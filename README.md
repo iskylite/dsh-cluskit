@@ -43,4 +43,4 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 3 张高保真 SVG 效果图（零改 DSH 原生壳的 Slot 增量挂载布局、4 类运维 ActionCard 画廊、RCCL + HSL 性能图表与双分母覆盖卡片）
+- [docs/UI/README.md](docs/UI/README.md) — 对齐真实 DSH 运行态视觉（`#0F1115` 主按钮 / `#FFFFFF` 主面 / `#F5F6F7` 侧栏 / `0.5px` 细描边）与方案 A 增量挂载边界，包含 3 张仅刻画插件自有内容的组件级 SVG 原型（个人运维助手主面板、ActionCard 与性能图表、右侧专属 Tab 与设置页内容）

@@ -18,7 +18,7 @@
 
 ### 1.2 核心卡片清单（参考原 A2UI 场景、按 DSH 风格重新设计）
 
-> 卡片视觉效果图见 [docs/UI/02-ops-action-cards-gallery.svg](../UI/02-ops-action-cards-gallery.svg) 与 [docs/UI/03-ops-charts-and-coverage-card.svg](../UI/03-ops-charts-and-coverage-card.svg)。
+> 卡片与图表视觉原型见 [docs/UI/02-ops-action-cards-and-charts.svg](../UI/02-ops-action-cards-and-charts.svg)。
 
 | Action Kind | 参考原 A2UI 卡片功能 | DSH 重构设计要点 | `reconcile()` 核对权威表 |
 | :--- | :--- | :--- | :--- |
@@ -33,33 +33,49 @@
 
 ## 2. 专业性能图表与运维界面（`plugin-ops-ui`）
 
-`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Clusclaw/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），业务逻辑与数据处理函数可直接复用，但**视觉语言完全遵循 DeepSeek Harness 原生 Design Tokens**（核对自 `third_party/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css` 与 `ui-action-cards/src/client/Card.module.css`）：
+`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Clusclaw/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），业务逻辑与数据处理函数可直接复用，但**视觉语言与交互控件 100% 对齐实测运行态的 DeepSeek Harness 原生 Design Tokens**（核对自 `third_party/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css`、`ui-action-cards/src/client/Card.module.css` 与本地 `dsh web` 实测页面）：
 
-- **品牌主色与交互色**：DeepSeek 蓝 `--dsw-static-deepseek-500`（`#4176E6`）与 `--dsw-static-deepseek-450`（`#5686FE`）、浅选中底色 `--dsw-static-deepseek-50`（`#EDF3FE`），取代原 Go 版的 `#5B5FC7` 靛紫色系；
-- **表面、描边与圆角**：主表面 `--dsw-alias-bg-layer-1`（`#FFFFFF`）、次级面 `--dsw-static-neutral-100`（`#F5F5F5`）、`0.5px` 细描边 `--dsw-alias-border-l2`（`#E5E5E5`）、卡片圆角 `--dsw-radius-lg`（`16px`）、内嵌块圆角 `8px`/`12px`、主字体系统字栈与等宽代码字体；
-- **语义色**：已核实/健康绿 `--dsw-static-green-500`（`#22C55E` / `#E6FAED`）、告警/待决琥珀 `--dsw-static-amber-500`（`#F59E0B` / `#FEF5E7`）、禁用/未知中性灰；
-- **卡片排版尺度**：对齐 `Card.module.css`，卡片内边距 `12px 20px 20px`、标题 `16px font-weight: 500`、正文 `13px line-height: 1.7`、状态条 `12px`。
+- **主按钮与文本对比体系（关键校正：主按钮并非蓝色，而是近黑色）**：
+  - 主操作按钮（CTA）：`--dsw-alias-button-primary-fill`（`#0F1115` / `rgb(15, 17, 21)`）配纯白字（`#FFFFFF`），悬停 `#43454A`；
+  - 次操作按钮（描边/幽灵）：纯白底 + `1px` 细边框 `#E5E7EB`，悬停 `--dsw-alias-interactive-bg-hover`；
+  - 文本三级阶梯：主文字 `--dsw-alias-label-primary`（`#0F1115`）、次级文字 `--dsw-alias-label-secondary`（`#61666B`）、说明弱文字 `--dsw-alias-label-tertiary`（`#81858C`）。
+- **克制的 DeepSeek 蓝强调体系**：`--dsw-alias-link` / `--dsw-static-deepseek-500`（`#4176E6`）与浅蓝底 `--dsw-static-deepseek-50`（`#EDF3FE`）仅用于**预览徽标、软底图标底块、激活标签下划线与链接**，不滥用大面积重蓝色顶栏或渐变头部。
+- **表面、描边与圆角**：
+  - 主区/右侧栏/设置弹窗背景 `--dsw-alias-bg-base`（`#FFFFFF`）；
+  - 左侧栏平台底色 `--dsw-alias-bg-module-platform`（`#F5F6F7`）；
+  - 内嵌卡片底色 `--dsw-alias-card-fill`（`#FAFAFA`）或纯白层 `--dsw-alias-bg-layer-1`（`#FFFFFF`）；
+  - 细描边 `--dsw-alias-border-l2`（`0.5px` `rgba(0, 0, 0, 0.1)`）；
+  - 圆角体系：卡片 `--dsw-radius-lg`（`16px`）、设置内卡与右栏卡片 `12px`、紧凑按钮 `--dsw-radius-md`（`8px`）、状态过滤胶囊全圆角或 `8px`。
+- **语义状态色**：
+  - 健康/已核实/只读证明：`--dsw-static-green-500`（`#22C55E` / 浅底 `#E6FAED`）；
+  - 待决/降级/物理占用提示：`--dsw-static-amber-500`（`#F59E0B` / 标签 `#DD8629` / 浅底 `#FEF5E7`）；
+  - 阻断/冲突/未授权：`--dsw-static-red-600`（`#EC1313` / 浅底 `#FEF2F2`）。
+- **卡片与一级面板尺度**：
+  - ActionCard（对齐 `Card.module.css`）：外边距 `16px 0`、内边距 `12px 20px 20px`、标题 `16px font-weight: 500`、正文 `13px line-height: 1.7`、状态条 `12px`；
+  - 一级导航面板（对齐 `TaskManagerPage.module.css`）：居中 `960px` 最大内容列、`28px` 顶部留白、H1 标题 `20px/28px font-weight: 500`、`32px` 紧凑操作按钮。
 
-### 2.1 `ui-slots` 界面挂载方案（一期收敛边界：无独立工作台大页面）
+### 2.1 方案 A：`ui-slots` 严格增量挂载规范（100% 复用 DSH 外壳）
 
-通过 `@deepseek-ai/dsh-client-ui-slots/client` 的 `SlotMap` 声明合并注册以下扩展位，保留桌面端 **1280 × 820（最小 1100 × 700）** 基准与平滑自适应；**一期不建设独立的「集群运维工作台」或「工作总览」全屏页面**，全部日常运维操作统一收口在「个人运维助手」：
+遵循 **「不碰任何 `single` 级外壳槽位，只做增量挂载（Additive Slots Only）」** 原则——`root`、`sidebar`、`rightbar`、`main.conversation`、`conversation.header`、`conversation.composer.bar`、`settings.header` 等 DSH 原生壳层保持 100% 原样，**严禁覆盖**；`plugin-ops-ui` 仅向以下官方扩展位贡献内容，桌面端以 **1280 × 820（最小 1100 × 700）** 为基准：
 
-1. **左侧栏顶部固定入口（`sidebar` 顶部扩展位）**：
-   - 在 `dsh` 原生「新建会话 / 普通会话列表」上方固定放置 **「个人运维助手」** 独立入口（带待处理决策/阻塞数量徽标）；
-   - 下方「普通会话列表」100% 保留 `dsh` 原生交互，仅在会话输入区提供「受控只读 MCP 按需启用」轻量开关（默认关闭）。
-2. **`main` (keyed slot) 唯一运维主面板**：
-   - 注册单一主视图 `cluskit-assistant` 承载「个人运维助手」的唯一持续时间线；
-   - 支持内嵌 `ActionCard`（发现/基准/POD/发布/图表）、`/` 命令与 `@` 材料/资产/任务引用补全。
-3. **`rightbar` (single slot) / `ui-sidebar-right` 任务详情抽屉**：
-   - 仅在「个人运维助手」内点击任意事项卡片或顶部事项胶囊时按需展开（复用 `ChatTaskDrawer.tsx`，380–412 px 宽度），提供「概览 / 运行与作业对账 / 双覆盖与证据 / 回执」四标签页；
-   - 切换查看不同事项时保留主输入区草稿、目标与阅读滚动位置；单事项可见时保留 **3.5 秒**落定刷新与 **7 秒**连续失败转 `待核对` 单飞轮询规则，关闭或切走时立即清理定时器与作废在途响应（D-19）。
-4. **`ui-settings` 原生设置页扩展分组**：
-   - 将低频管理功能直接挂入 `dsh` 原生设置页面，不另占主导航：
-     - **受控 MCP 网关**：stdio/HTTP 连接管理、离线预检握手、逐工具 `readOnlyHint` 审查与手动调试台；
-     - **备份与恢复**：一键导出 v3 清单备份、导入恢复及恢复隔离解除台；
-     - **RSI 经验与 Skill 提案**：经验候选审查、离线重放报告导入与 Skill 签核生效。
-5. **`action-cards` & Chat 内嵌视图**：
-   - 挂载 `BenchmarkChartsDisclosure`、`ClusterInventoryCard`、`DualCoverageView`。
+1. **左侧栏固定入口（`sidebar.panellist` + `sidebar.panellist.trailing`）**：
+   - 在与「插件」「自动化任务」同级的全局导航区注册 **「个人运维助手」**（携带待决/阻塞计数小角标），完全复用 `ui-sidebar` 的行高、选中灰色胶囊与折叠态行为；
+   - 下方「工作区与普通会话树」100% 保留 DSH 原生样式与交互。
+2. **主内容区（`main` keyed slot：`cluskit-assistant`）**：
+   - 点击左栏「个人运维助手」时，`ui-layout` 将主区切换至插件注册的 `cluskit-assistant` 面板（对齐 DSH 居中 `960px` 排版与对话流风格），承载全局唯一持续时间线；
+   - 顶部紧凑标题栏（`20px/500`「个人运维助手」+ 活跃事项过滤胶囊 + 待处理计数器，无厚重着色顶栏）；底部复用 DSH 白色圆角浮卡输入区，支持 `@task`、`@asset`、`@material` 与 `/` 命令补全（效果见 [01-ops-assistant-main-panel.svg](../UI/01-ops-assistant-main-panel.svg)）。
+3. **对话内交互卡片与图表（`conversation.chat.turnTail` + `ActionCardRegistry` + `conversation.chat.markdown.fence`）**：
+   - 全部 6 类 `ActionCardKind` 与 Recharts/HSL 热力图卡片在样式上完全遵循 `Card.module.css`（效果见 [02-ops-action-cards-and-charts.svg](../UI/02-ops-action-cards-and-charts.svg)）。
+4. **右侧栏专属标签页（`ctx.sidebarRightTabs.register()` + `sidebar.right.pane.tab` + `sidebar.right.pane.tab.title`）**：
+   - **完全复用 DSH 原生右侧栏（DockKit）外壳**——顶部的标签栏、分栏、全屏、收起按钮以及原生「开始 / 工作区文件 / 终端 / 文档预览」标签全部保留原样，**仅定制我们注册的「事项详情」Tab 内部面板内容**；
+   - 仅在「个人运维助手」内点击任意事项卡片或顶部事项胶囊时自动打开并切换至该专属 Tab（`380–412px` 宽），内部以干净的白色/浅灰卡片呈现「概览 / 作业对账 / 双覆盖与证据 / 回执」四子页签；
+   - 切换查看不同事项时保留主输入区草稿、目标与阅读滚动位置；单事项可见时保留 **3.5 秒**落定刷新与 **7 秒**连续失败转 `待核对` 单飞轮询规则，关闭或切走 Tab 时立即清理定时器与作废在途响应（D-19）。
+5. **原生设置弹窗内容页（`settings.section` + `settings.section.icon`）**：
+   - **完全复用 `ui-settings` 原生设置弹窗壳**（居中 `824×752` 白框、`设置 / 打开配置文件 / ×` 顶栏与左侧垂直导航），**仅向 `settings.section` 注册并定制设置页右侧内容区**：
+     - **受控 MCP 网关**：stdio/HTTP 连接行、`readOnlyHint: true` 绿标工具与被拦截写工具清单、离线预检握手；
+     - **备份恢复与 RSI 提案**：一键导出 v3 清单备份、恢复隔离（`recovery_quarantine`）状态条与解除台、RSI 经验候选与 Skill 签核生效卡片（效果见 [03-rightbar-tab-and-settings-content.svg](../UI/03-rightbar-tab-and-settings-content.svg)）。
+6. **普通会话按需 MCP 轻量开关（`conversation.input.right`）**：
+   - 仅在普通会话输入栏右下工具区增量挂入一个极简「只读 MCP」胶囊开关（**默认关闭 / 0 工具**）；点击展开极简勾浮层，只列出已通过 C-02 正向证明的只读工具，不影响普通会话原生体验。
 
 ### 2.2 单一持续时间线下的多任务防膨胀机制
 
