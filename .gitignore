@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+lib/
+build/
+coverage/
+.turbo/
+.vite/
+
+# Local runtime & SQLite artifacts
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

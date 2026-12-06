@@ -1,0 +1,40 @@
+# Clusclaw-Harness
+
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的新一代个人运维助手与集群运维工作台。本仓库承载 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，支持 **Desktop（macOS/Windows）** 与 **Linux 服务器 Web（24×7 常驻）** 同构部署。
+
+## 适配基线
+
+- **宿主版本**：[`iskylite/deepseek-harness`](https://github.com/iskylite/deepseek-harness) 锁定于 **`dsh-v0.2.3-alpha.4`**（Commit `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`）
+- **运行时依赖**：Node.js `^24.22.3 || >=26.13.1`（内置 `node:sqlite`）、`pnpm@11.28.5`
+- **子模块位置**：`third_party/deepseek-harness`（Git Submodule，指向个人 Fork 仓以便版本锁定、本地离线调试与最终产物打包）
+
+## 克隆与初始化
+
+```sh
+git clone --recursive https://github.com/iskylite/Clusclaw-Harness.git
+cd Clusclaw-Harness
+```
+
+若已普通克隆，请拉取子模块：
+
+```sh
+git submodule update --init --recursive
+```
+
+## 架构定位与设计原则
+
+1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-clusclaw` 中**仅替换 `id: mcp-manager`**（解决原生 MCP 不保留 `readOnlyHint` 注解及默认全量暴露工具的运维安全问题）。
+2. **单用户管控 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，保留完整个人受托工作流、确定性运维运行时与资产全生命周期状态机。
+   - **Desktop 模式**：复用 `dsh` Electron 壳（关窗后台保活，退出前拦截活跃任务/定时任务提醒）。
+   - **Linux Web 模式**：以 `dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。
+3. **双存储分离**：`dsh` 原生追加式 JSONL Session Log 仅负责对话轨迹与上下文派生；单文件本地 SQLite WAL 业务库（`ops.db`，基于 Node 24 原生 `node:sqlite` `DatabaseSync`）作为资产台账、状态机、`Operation/Wait` 对账、物理占用锁与双覆盖报告的唯一权威存储。
+
+## 详细设计规范（`docs/SPEC/`）
+
+- [00-总体架构与适配基线](docs/SPEC/00-总体架构与适配基线.md) — 版本锁定策略、第三方 Submodule 管理、纯插件边界、原功能取舍与保留清单、Desktop/Linux Web 双端架构
+- [01-存储与确定性运行时](docs/SPEC/01-存储与确定性运行时.md) — 双存储分离、`ops.db` 全表模型、短事务与 `TaskReasonSpec` 触发器、`Operation/Wait` 幂等对账与防重发恢复、离线备份校验
+- [02-受控MCP网关规范](docs/SPEC/02-受控MCP网关规范.md) — 替换 `mcp-manager` 的源码依据、可信接入与握手、逐工具授权、`readOnlyHint` 正向证明、Schema 漂移拦截与密钥脱敏
+- [03-资产发现与台账拓扑规范](docs/SPEC/03-资产发现与台账拓扑规范.md) — 周期发现与 D-09 短租约查证、三元硬件身份合并、完整资产状态机（含 D-17 整组拦截与在役交付闭环）、拓扑与健康趋势
+- [04-基准测试与POD运维规范](docs/SPEC/04-基准测试与POD运维规范.md) — Cluskit2 隔离执行器、双口径预演失效规则、物理占用锁、双分母覆盖报告、POD 验收上线（`accept`/`activate`）、NHC 独立复检与故障五步
+- [05-交互卡片图表与RSI进化规范](docs/SPEC/05-交互卡片图表与RSI进化规范.md) — `dsh-action-cards` 对账卡片（替代 A2UI 1.0 线协议）、Recharts + Heatmap 性能图表规范、`ui-slots` 界面复用、工作区材料/交付与 RSI 离线评测
+- [06-插件开发排期与验收矩阵](docs/SPEC/06-插件开发排期与验收矩阵.md) — 6 个插件包结构、`cordis.patch.yml` 装配模板、3 阶段（6–8 周）开发排期与完整回归验收矩阵
