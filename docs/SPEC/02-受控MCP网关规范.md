@@ -76,8 +76,31 @@
 
 ---
 
-## 5. 手动调试与受控业务调用通道
+## 5. 会话级作用域隔离与按需接入（`agent.ctx`）
+
+为保证普通会话“保持原生洁净、默认不暴露 MCP、可控按需读取”，`plugin-ops-mcp` 利用 Cordis / `dsh` 的 `agent.ctx` 每会话作用域注册机制，结合 `ops.db` 中的 `session_mcp_bindings` 表实现严格作用域隔离：
+
+### 5.1 绑定表与默认零暴露策略
+
+`session_mcp_bindings(session_id, connection_id, connection_revision, tool_name, enabled, updated_at)` 记录每个会话显式启用的只读 MCP 工具：
+1. **普通会话（默认关闭）**：任何新建或已有普通会话，在 `session_mcp_bindings` 中无绑定记录，**向其 `agent.ctx` 注入 0 个 MCP 工具**；模型既看不到工具 Schema，也无法调用任何 MCP 连接。
+2. **普通会话（可控按需开启）**：
+   - 用户可在该会话输入区或会话工具栏主动勾选需要开启的 MCP 连接/只读工具（仅列出已满足第 3 节 C-02 三重校验的 `readOnlyHint === true` 工具）；
+   - 注册句柄通过该会话专属的 `agent.ctx` 挂载（`agentCtx.tools.register(...)`），**绝不污染进程级全局 `ctx.tools` 或其他普通会话**；
+   - 解绑或会话关闭时，Cordis 自动回收该注册句柄；普通会话始终**不暴露**任务派发、`ActionCard` 运维写入及 Cluskit2 保留工具。
+3. **个人运维助手会话（`assistant_session_id`）**：
+   - 依助手绑定配置访问已授权只读 MCP 工具；
+   - 集群发现、基准派发、POD 交付等专用链路仍只通过 `plugin-cluster-ledger` 与 `plugin-cluskit-ops` 的受控接口和交互卡片运行。
+
+### 5.2 并发、漂移与忙会话守卫
+
+- **Schema / 连接漂移联动吊销**：一旦底层 MCP 连接配置变更、工具定义摘要漂移或管理员在设置页关闭某工具授权，全库立即失效相关 `session_mcp_bindings` 并同步销毁已挂载在各 `agent.ctx` 上的工具注册；
+- **忙会话安全守卫**：当目标会话正在执行模型 Turn 时，禁止就地增删或切换其 MCP 绑定（返回版本冲突提示），待当前 Turn 结算后再变更，保证同一请求序列内的工具目录稳定性（Prompt Cache 友好）。
+
+---
+
+## 6. 手动调试与受控业务调用通道
 
 对于已同步但**未进入模型自动工具集**的工具（如需要手动排查的辅助只读工具，或经过管理员审查批准的受控动作）：
-- 用户可在工作台的「工具与连接 → 调试台」手填 JSON 参数（由前端按 `inputSchema` 预校验）主动发起调用，回执同样落库 `mcp_connection_calls` 并应用 12 秒超时与脱敏；
-- 需要触发设备/集群变更的操作，绝不开放给大模型直接自由调用，必须走 `03`/`04` 规范定义的预演确认卡（`ActionCardKind`）和 `Operation` 账本。
+- 用户可在「设置 → 受控 MCP 网关 → 调试台」手填 JSON 参数（由前端按 `inputSchema` 预校验）主动发起调用，回执同样落库 `mcp_connection_calls` 并应用 12 秒超时与脱敏；
+- 需要触发设备/集群变更的操作，绝不开放给大模型直接自由调用，必须由「个人运维助手」走 `03`/`04` 规范定义的预演确认卡（`ActionCardKind`）和 `Operation` 账本。

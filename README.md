@@ -24,7 +24,9 @@ git submodule update --init --recursive
 ## 架构定位与设计原则
 
 1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-clusclaw` 中**仅替换 `id: mcp-manager`**（解决原生 MCP 不保留 `readOnlyHint` 注解及默认全量暴露工具的运维安全问题）。
-2. **单用户管控 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，保留完整个人受托工作流、确定性运维运行时与资产全生命周期状态机。
+2. **双入口明确分离 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，界面形态采用 **「左侧固定个人运维助手（单一持续时间线）+ 原生普通会话」**（一期聚焦个人运维助手与右侧详情抽屉，暂不建独立运维工作台页面）：
+   - **个人运维助手**：全局唯一持续时间线，完整承接集群运维持续流程、多任务并发派发与资产状态机推进；
+   - **普通会话**：100% 保持 `dsh` 原生体验，禁止触发运维任务派发；**默认不接入任何 MCP**，仅支持按会话可控勾选启用已授权只读 MCP。
    - **Desktop 模式**：复用 `dsh` Electron 壳（关窗后台保活，退出前拦截活跃任务/定时任务提醒）。
    - **Linux Web 模式**：以 `dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。
 3. **双存储分离**：`dsh` 原生追加式 JSONL Session Log 仅负责对话轨迹与上下文派生；单文件本地 SQLite WAL 业务库（`ops.db`，基于 Node 24 原生 `node:sqlite` `DatabaseSync`）作为资产台账、状态机、`Operation/Wait` 对账、物理占用锁与双覆盖报告的唯一权威存储。
@@ -41,4 +43,4 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 3 张高保真 SVG 效果图（多会话/多任务布局、4 类运维 ActionCard 画廊、RCCL + HSL 性能图表与双分母覆盖卡片）
+- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 SVG 效果图（注：`01-workspace-layout-modes.svg` 待按“固定个人运维助手单时间线 + 无独立工作台”做新一轮视觉对齐后更新）

@@ -40,22 +40,35 @@
 - **语义色**：已核实/健康绿 `--dsw-static-green-500`（`#22C55E` / `#E6FAED`）、告警/待决琥珀 `--dsw-static-amber-500`（`#F59E0B` / `#FEF5E7`）、禁用/未知中性灰；
 - **卡片排版尺度**：对齐 `Card.module.css`，卡片内边距 `12px 20px 20px`、标题 `16px font-weight: 500`、正文 `13px line-height: 1.7`、状态条 `12px`。
 
-### 2.1 `ui-slots` 界面挂载方案
+### 2.1 `ui-slots` 界面挂载方案（一期收敛边界：无独立工作台大页面）
 
-通过 `@deepseek-ai/dsh-client-ui-slots/client` 的 `SlotMap` 声明合并注册以下扩展位，保留桌面端 **1280 × 820（最小 1100 × 700）** 基准与平滑自适应（效果见 [docs/UI/](../UI/README.md)）：
+通过 `@deepseek-ai/dsh-client-ui-slots/client` 的 `SlotMap` 声明合并注册以下扩展位，保留桌面端 **1280 × 820（最小 1100 × 700）** 基准与平滑自适应；**一期不建设独立的「集群运维工作台」或「工作总览」全屏页面**，全部日常运维操作统一收口在「个人运维助手」：
 
-1. **`main` (keyed slot) 新增运维主视图**：
-   - **运维工作台（`operations`）**：整合资产台账/发现状态（`setup-status`）、拓扑编辑器（`AssetTopology`）、基准执行与双覆盖查看、POD 上线与五步故障排查（复用 `OperationsPage.tsx`、`DiscoveryPanel.tsx`、`PodOnboarding.tsx`、`PodIncidents.tsx`）；
-   - **工作总览（`overview`）**：按待决定、处理中、最近完成排列受托任务与待办事项；
-   - **MCP 网关与连接（`ops-connections`）**：可信接入表单、逐工具 `readOnlyHint` 审查开关、手动调试台与脱敏调用历史；
-   - **恢复与备份台（`ops-recovery`）**：`backup`/`restore` 状态、隔离门禁查看与在途 `Operation` 原键查证。
-2. **`rightbar` (single slot) / `ui-sidebar-right` 任务详情抽屉**：
-   - 复用 `ChatTaskDrawer.tsx`（380–412 px 宽度），提供「概览 / 运行 / 产物 / 回执」四标签页；
-   - 单事项可见时保留 **3.5 秒**落定刷新与 **7 秒**连续失败转 `待核对` 单飞轮询规则，切换会话或关栏时立即清理定时器与作废在途响应（D-19）。
-3. **`action-cards` & Chat 内嵌视图**：
+1. **左侧栏顶部固定入口（`sidebar` 顶部扩展位）**：
+   - 在 `dsh` 原生「新建会话 / 普通会话列表」上方固定放置 **「个人运维助手」** 独立入口（带待处理决策/阻塞数量徽标）；
+   - 下方「普通会话列表」100% 保留 `dsh` 原生交互，仅在会话输入区提供「受控只读 MCP 按需启用」轻量开关（默认关闭）。
+2. **`main` (keyed slot) 唯一运维主面板**：
+   - 注册单一主视图 `cluskit-assistant` 承载「个人运维助手」的唯一持续时间线；
+   - 支持内嵌 `ActionCard`（发现/基准/POD/发布/图表）、`/` 命令与 `@` 材料/资产/任务引用补全。
+3. **`rightbar` (single slot) / `ui-sidebar-right` 任务详情抽屉**：
+   - 仅在「个人运维助手」内点击任意事项卡片或顶部事项胶囊时按需展开（复用 `ChatTaskDrawer.tsx`，380–412 px 宽度），提供「概览 / 运行与作业对账 / 双覆盖与证据 / 回执」四标签页；
+   - 切换查看不同事项时保留主输入区草稿、目标与阅读滚动位置；单事项可见时保留 **3.5 秒**落定刷新与 **7 秒**连续失败转 `待核对` 单飞轮询规则，关闭或切走时立即清理定时器与作废在途响应（D-19）。
+4. **`ui-settings` 原生设置页扩展分组**：
+   - 将低频管理功能直接挂入 `dsh` 原生设置页面，不另占主导航：
+     - **受控 MCP 网关**：stdio/HTTP 连接管理、离线预检握手、逐工具 `readOnlyHint` 审查与手动调试台；
+     - **备份与恢复**：一键导出 v3 清单备份、导入恢复及恢复隔离解除台；
+     - **RSI 经验与 Skill 提案**：经验候选审查、离线重放报告导入与 Skill 签核生效。
+5. **`action-cards` & Chat 内嵌视图**：
    - 挂载 `BenchmarkChartsDisclosure`、`ClusterInventoryCard`、`DualCoverageView`。
 
-### 2.2 HPC / AI 性能图表精确数据规则（必须完整移植）
+### 2.2 单一持续时间线下的多任务防膨胀机制
+
+由于「个人运维助手」长期只有一条连续时间线，必须防止多任务并发推进把模型上下文迅速撑爆：
+1. **主时间线只留“摘要 + 卡片指针”**：模型回复正文与 `ActionCard` 仅保留当前决策摘要与状态徽标；繁重的逐节点实测表格、原始 `Cluskit2` 日志、拓扑明细全部留在 `ops.db`，按需在右侧抽屉渲染或通过只读查询按切片取用；
+2. **显式目标靶向（`@task` / 卡片快捷续办）**：在时间线中可针对某一运行中或已暂停事项补充要求、调优先级或执行控制（经由 `task_followups` 绑定准确 `target_task_id` 与 `control_revision`），不会误伤同时间线上的其他并行事项；
+3. **上下文压缩与结构化重注入**：复用 `dsh-compaction-basic` 自动折叠过期轮次，并在每轮 `agent/pre-step` 从 `ops.db` 注入精简的“当前活跃/待决定事项索引摘要”，确保时间线连续运行数周依然保持低 Token 消耗与准确的任务指向。
+
+### 2.3 HPC / AI 性能图表精确数据规则（必须完整移植）
 
 直接移植 `Clusclaw/web/src/assistantCharts.ts`、`benchmarkChartData.ts`（基于 `Recharts` 折线/散点/柱图 + 自定义 React `Heatmap` 有向矩阵），严格遵守原视觉与口径契约：
 
