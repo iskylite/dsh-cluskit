@@ -1,6 +1,6 @@
-# Clusclaw-Harness
+# dsh-cluskit
 
-基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的新一代个人运维助手与集群运维工作台。本仓库承载 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，支持 **Desktop（macOS/Windows）** 与 **Linux 服务器 Web（24×7 常驻）** 同构部署。
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的新一代个人运维助手与集群运维工作台。本仓库承载原 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，支持 **Desktop（macOS/Windows）** 与 **Linux 服务器 Web（24×7 常驻）** 同构部署。
 
 ## 适配基线
 
@@ -11,8 +11,8 @@
 ## 克隆与初始化
 
 ```sh
-git clone --recursive https://github.com/iskylite/Clusclaw-Harness.git
-cd Clusclaw-Harness
+git clone --recursive https://github.com/iskylite/dsh-cluskit.git
+cd dsh-cluskit
 ```
 
 若已普通克隆，请拉取子模块：
@@ -36,5 +36,9 @@ git submodule update --init --recursive
 - [02-受控MCP网关规范](docs/SPEC/02-受控MCP网关规范.md) — 替换 `mcp-manager` 的源码依据、可信接入与握手、逐工具授权、`readOnlyHint` 正向证明、Schema 漂移拦截与密钥脱敏
 - [03-资产发现与台账拓扑规范](docs/SPEC/03-资产发现与台账拓扑规范.md) — 周期发现与 D-09 短租约查证、三元硬件身份合并、完整资产状态机（含 D-17 整组拦截与在役交付闭环）、拓扑与健康趋势
 - [04-基准测试与POD运维规范](docs/SPEC/04-基准测试与POD运维规范.md) — Cluskit2 隔离执行器、双口径预演失效规则、物理占用锁、双分母覆盖报告、POD 验收上线（`accept`/`activate`）、NHC 独立复检与故障五步
-- [05-交互卡片图表与RSI进化规范](docs/SPEC/05-交互卡片图表与RSI进化规范.md) — `dsh-action-cards` 对账卡片（替代 A2UI 1.0 线协议）、Recharts + Heatmap 性能图表规范、`ui-slots` 界面复用、工作区材料/交付与 RSI 离线评测
+- [05-交互卡片图表与RSI进化规范](docs/SPEC/05-交互卡片图表与RSI进化规范.md) — `dsh-action-cards` 对账卡片（沿用 A2UI 卡片分类与安全语义、原生 DSH 视觉重构）、Recharts + Heatmap 性能图表规范、`ui-slots` 界面复用、工作区材料/交付与 RSI 离线评测
 - [06-插件开发排期与验收矩阵](docs/SPEC/06-插件开发排期与验收矩阵.md) — 6 个插件包结构、`cordis.patch.yml` 装配模板、3 阶段（6–8 周）开发排期与完整回归验收矩阵
+
+## 界面视觉原型（`docs/UI/`）
+
+- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 3 张高保真 SVG 效果图（多会话/多任务布局、4 类运维 ActionCard 画廊、RCCL + HSL 性能图表与双分母覆盖卡片）

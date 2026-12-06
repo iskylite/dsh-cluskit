@@ -1,8 +1,10 @@
 # 05 — 交互卡片、专业运维图表与 RSI 进化规范（`plugin-ops-ui` + `plugin-rsi-eval`）
 
-## 1. 受控交互卡片体系（`dsh-action-cards` 替代原 A2UI 1.0）
+## 1. 受控交互卡片体系（沿用 A2UI 分类与安全语义 + `dsh-action-cards` 原生重构）
 
-原 Go 版通过自定义 A2UI 1.0 JSON 线协议让后端生成白名单 UI 组件并防止模型伪造动作。在 `dsh` 中，原生已存在设计高度一致的 **`@deepseek-ai/dsh-action-cards`**（`third_party/deepseek-harness/packages/interaction/action-cards/src/index.ts`）和前端 **`@deepseek-ai/dsh-client-ui-action-cards`**，因此无需再造第二套线协议：
+原 Go 版通过自定义 A2UI 1.0 JSON 线协议让后端生成白名单 UI 组件并防止模型伪造动作。在 `dsh` 中，原生已存在设计理念高度一致的 **`@deepseek-ai/dsh-action-cards`**（`third_party/deepseek-harness/packages/interaction/action-cards/src/index.ts`）与前端 **`@deepseek-ai/dsh-client-ui-action-cards`**。
+
+因此本方案采取 **「借鉴 A2UI 卡片分类与安全语义 + 采用 DSH 原生框架与视觉样式灵活重构」** 的策略——不照搬旧版紫框样式与独立线协议，而是把每一类业务卡片注册为原生的 `ActionCardKind`：
 
 ### 1.1 `ActionCardKind` 契约映射
 
@@ -14,25 +16,33 @@
    - 若读库失败，动作被拒为不可用（Fail-Closed）；
 4. **回放与兼容降级**：历史 Session 回放或详情不兼容时，仅读取 `ops.db` 已保存快照做确定性文本/结构渲染，**零模型请求、零现场探测、零重放动作**。
 
-### 1.2 核心卡片清单
+### 1.2 核心卡片清单（参考原 A2UI 场景、按 DSH 风格重新设计）
 
-| Action Kind | 用途 | `reconcile()` 核对权威表 |
-| :--- | :--- | :--- |
-| `clusclaw.discovery.admit` | 发现候选批次纳管确认（支持行内编辑归属/角色/位置标签） | `discovery_candidates` + `ops_assets` |
-| `clusclaw.benchmark.preview` | 基准方案受理/修订预演确认（展示冲突/占用与差异） | `benchmark_plans` + `physical_holds` |
-| `clusclaw.pod.delivery` | POD 验收（`accept`）与上线（`activate`）确认 | `pod_deliveries` + `pod_acceptance_evidence` |
-| `clusclaw.publication.save` | 工作区 `outputs/` 写入覆盖 Diff 确认（SHA-256 绑定） | `publications` |
-| `clusclaw.ops.query_card` | 只读事实卡（任务进度、资产台账、提供方状态、覆盖摘要） | `ops.db` 只读投影 |
+> 卡片视觉效果图见 [docs/UI/02-ops-action-cards-gallery.svg](../UI/02-ops-action-cards-gallery.svg) 与 [docs/UI/03-ops-charts-and-coverage-card.svg](../UI/03-ops-charts-and-coverage-card.svg)。
+
+| Action Kind | 参考原 A2UI 卡片功能 | DSH 重构设计要点 | `reconcile()` 核对权威表 |
+| :--- | :--- | :--- | :--- |
+| `clusclaw.discovery.admit` | 发现候选纳管卡 | 保持 DSH 卡片圆角与层级；行内紧凑展示硬件三元徽标（SN/UUID/MAC）、冲突警示胶囊与位置/归属行内编辑 | `discovery_candidates` + `ops_assets` |
+| `clusclaw.benchmark.preview` | 基准受理/修订预演卡 | 展示 `snapshotDigest` / `reviseBenchmark` 差异、物理占用检测状态、测项清单与跳过说明 | `benchmark_plans` + `physical_holds` |
+| `clusclaw.pod.delivery` | POD 验收与上线卡 | 展示双分母覆盖条（受理基线 vs 修订计划）、NHC 独立复检状态与「验收 / 上线」分段确认按钮 | `pod_deliveries` + `pod_acceptance_evidence` |
+| `clusclaw.mcp.review` | 受控 MCP 工具审查卡 | 清晰区分 `readOnlyHint: true` 绿标工具与被拦截写工具（`destructiveHint` / 未声明注解），支持一键同步/逐项开关 | `mcp_connections` + `mcp_connection_tools` |
+| `clusclaw.publication.save` | 工作区 `outputs/` 写入审批 | 内嵌 DSH 原生 `DiffBlock` 风格差异预览与 `SHA-256` 摘要绑定 | `publications` |
+| `clusclaw.ops.query_card` | 只读事实卡与性能图表卡 | 嵌入 Recharts 折线/散点/柱图或 HSL/ROCm 热力图矩阵（支持图例联动、悬停与 CSV 导出） | `ops.db` 只读投影 |
 
 ---
 
 ## 2. 专业性能图表与运维界面（`plugin-ops-ui`）
 
-`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Clusclaw/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），可以直接抽取并复用原仓成熟的视觉规范与组件。
+`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Clusclaw/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），业务逻辑与数据处理函数可直接复用，但**视觉语言完全遵循 DeepSeek Harness 原生 Design Tokens**（核对自 `third_party/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css` 与 `ui-action-cards/src/client/Card.module.css`）：
+
+- **品牌主色与交互色**：DeepSeek 蓝 `--dsw-static-deepseek-500`（`#4176E6`）与 `--dsw-static-deepseek-450`（`#5686FE`）、浅选中底色 `--dsw-static-deepseek-50`（`#EDF3FE`），取代原 Go 版的 `#5B5FC7` 靛紫色系；
+- **表面、描边与圆角**：主表面 `--dsw-alias-bg-layer-1`（`#FFFFFF`）、次级面 `--dsw-static-neutral-100`（`#F5F5F5`）、`0.5px` 细描边 `--dsw-alias-border-l2`（`#E5E5E5`）、卡片圆角 `--dsw-radius-lg`（`16px`）、内嵌块圆角 `8px`/`12px`、主字体系统字栈与等宽代码字体；
+- **语义色**：已核实/健康绿 `--dsw-static-green-500`（`#22C55E` / `#E6FAED`）、告警/待决琥珀 `--dsw-static-amber-500`（`#F59E0B` / `#FEF5E7`）、禁用/未知中性灰；
+- **卡片排版尺度**：对齐 `Card.module.css`，卡片内边距 `12px 20px 20px`、标题 `16px font-weight: 500`、正文 `13px line-height: 1.7`、状态条 `12px`。
 
 ### 2.1 `ui-slots` 界面挂载方案
 
-通过 `@deepseek-ai/dsh-client-ui-slots/client` 的 `SlotMap` 声明合并注册以下扩展位，保留桌面端 **1280 × 820（最小 1100 × 700）** 与 `#5B5FC7` 蓝紫主题基线：
+通过 `@deepseek-ai/dsh-client-ui-slots/client` 的 `SlotMap` 声明合并注册以下扩展位，保留桌面端 **1280 × 820（最小 1100 × 700）** 基准与平滑自适应（效果见 [docs/UI/](../UI/README.md)）：
 
 1. **`main` (keyed slot) 新增运维主视图**：
    - **运维工作台（`operations`）**：整合资产台账/发现状态（`setup-status`）、拓扑编辑器（`AssetTopology`）、基准执行与双覆盖查看、POD 上线与五步故障排查（复用 `OperationsPage.tsx`、`DiscoveryPanel.tsx`、`PodOnboarding.tsx`、`PodIncidents.tsx`）；

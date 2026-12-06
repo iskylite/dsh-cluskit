@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <style>
+      .font { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; }
+      .muted { fill: #6B7280; }
+      .primary-text { fill: #111827; }
+      .sec-text { fill: #4B5563; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="720" fill="#F7F8FA"/>
+
+  <!-- Main Card Frame (DSH style: 16px radius, white, 0.5/1px border) -->
+  <rect x="32" y="28" width="1216" height="664" rx="16" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="60" y="66" class="font primary-text" font-size="17" font-weight="600">POD7 性能证据与双分母覆盖卡片 (clusclaw.ops.query_card)</text>
+  <rect x="520" y="48" width="136" height="24" rx="12" fill="#E6FAED"/>
+  <text x="534" y="64" class="font" font-size="11.5" font-weight="500" fill="#166534">当前适用性: current</text>
+  <rect x="666" y="48" width="152" height="24" rx="12" fill="#EDF3FE"/>
+  <text x="678" y="64" class="font" font-size="11.5" font-weight="500" fill="#4176E6">job_id: ck2_20261206_77</text>
+
+  <!-- Export / Switch Baseline controls -->
+  <rect x="1032" y="46" width="90" height="28" rx="8" fill="#F5F5F5"/>
+  <text x="1048" y="64" class="font sec-text" font-size="12">对比历史</text>
+  <rect x="1130" y="46" width="92" height="28" rx="8" fill="#4176E6"/>
+  <text x="1146" y="64" class="font" font-size="12" font-weight="500" fill="#FFFFFF">导出 CSV</text>
+
+  <!-- D-19 Double-Denominator Summary Strip -->
+  <rect x="60" y="88" width="1162" height="70" rx="12" fill="#FAFAFA" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="80" y="114" class="font primary-text" font-size="13" font-weight="600">D-19 双分母覆盖（同一 SQLite 快照）</text>
+  <text x="80" y="138" class="font sec-text" font-size="12">受理时基线 (required)：8 / 10 节点组达标（2 节点待补测，不被修订掩盖）</text>
+  <line x1="620" y1="100" x2="620" y2="146" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="646" y="114" class="font primary-text" font-size="13" font-weight="600">修订后计划 (planned)：8 / 8 已实测达标</text>
+  <text x="646" y="138" class="font muted" font-size="12">注：原委托跳过项仍保留在 required 分母，不自动生成免测批准</text>
+
+  <!-- LEFT CHART PANEL: RCCL AllReduce Line Chart (Recharts) -->
+  <rect x="60" y="176" width="566" height="444" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="82" y="206" class="font primary-text" font-size="14" font-weight="600">RCCL AllReduce · BusBW vs 消息大小（断线留空）</text>
+  <text x="82" y="226" class="font muted" font-size="11.5">单位：GB/s · dtype: fp16 · placement: 40-DCU-CrossNode · 缺失轮次禁止插值</text>
+
+  <!-- Interactive Keyboard Legend Pills -->
+  <rect x="82" y="240" width="118" height="24" rx="12" fill="#EDF3FE" stroke="#4176E6" stroke-width="1"/>
+  <circle cx="96" cy="252" r="4" fill="#4176E6"/>
+  <text x="106" y="256" class="font" font-size="11" fill="#4176E6">BusBW (实测)</text>
+
+  <rect x="208" y="240" width="118" height="24" rx="12" fill="#E6FAED" stroke="#22C55E" stroke-width="1"/>
+  <circle cx="222" cy="252" r="4" fill="#22C55E"/>
+  <text x="232" y="256" class="font" font-size="11" fill="#166534">AlgBW (实测)</text>
+
+  <rect x="334" y="240" width="106" height="24" rx="12" fill="#FEF5E7"/>
+  <circle cx="348" cy="252" r="4" fill="#F59E0B"/>
+  <text x="358" y="256" class="font" font-size="11" fill="#B45309">缺测断点 (null)</text>
+
+  <!-- Chart Grid & Axes -->
+  <line x1="120" y1="286" x2="120" y2="546" stroke="#D1D5DB" stroke-width="1"/>
+  <line x1="120" y1="546" x2="594" y2="546" stroke="#D1D5DB" stroke-width="1"/>
+  <line x1="120" y1="336" x2="594" y2="336" stroke="#F3F4F6" stroke-width="1"/>
+  <line x1="120" y1="386" x2="594" y2="386" stroke="#F3F4F6" stroke-width="1"/>
+  <line x1="120" y1="436" x2="594" y2="436" stroke="#F3F4F6" stroke-width="1"/>
+  <line x1="120" y1="486" x2="594" y2="486" stroke="#F3F4F6" stroke-width="1"/>
+
+  <!-- Y Axis Labels -->
+  <text x="76" y="292" class="font mono muted" font-size="10.5">200</text>
+  <text x="76" y="340" class="font mono muted" font-size="10.5">160</text>
+  <text x="76" y="390" class="font mono muted" font-size="10.5">120</text>
+  <text x="82" y="440" class="font mono muted" font-size="10.5">80</text>
+  <text x="82" y="490" class="font mono muted" font-size="10.5">40</text>
+  <text x="92" y="550" class="font mono muted" font-size="10.5">0</text>
+
+  <!-- X Axis Labels -->
+  <text x="140" y="566" class="font mono muted" font-size="10.5">1M</text>
+  <text x="218" y="566" class="font mono muted" font-size="10.5">8M</text>
+  <text x="296" y="566" class="font mono muted" font-size="10.5">64M</text>
+  <text x="374" y="566" class="font mono muted" font-size="10.5">256M</text>
+  <text x="456" y="566" class="font mono muted" font-size="10.5">1G</text>
+  <text x="536" y="566" class="font mono muted" font-size="10.5">4G</text>
+
+  <!-- Line 1 (BusBW) with intentional gap at 256M (missing round) -->
+  <polyline fill="none" stroke="#4176E6" stroke-width="2.5" points="148,510 226,456 304,378"/>
+  <polyline fill="none" stroke="#4176E6" stroke-width="2.5" points="464,332 544,324"/>
+  <!-- Line 2 (AlgBW) with intentional gap at 256M -->
+  <polyline fill="none" stroke="#22C55E" stroke-width="2" stroke-dasharray="5 3" points="148,496 226,432 304,344"/>
+  <polyline fill="none" stroke="#22C55E" stroke-width="2" stroke-dasharray="5 3" points="464,300 544,292"/>
+
+  <!-- Missing round marker band at 256M -->
+  <rect x="356" y="286" width="60" height="260" fill="#FEF5E7" fill-opacity="0.55"/>
+  <text x="364" y="422" class="font" font-size="10.5" fill="#B45309">缺测留空</text>
+
+  <!-- Data Dots -->
+  <circle cx="148" cy="510" r="4" fill="#4176E6"/>
+  <circle cx="226" cy="456" r="4" fill="#4176E6"/>
+  <circle cx="304" cy="378" r="4" fill="#4176E6"/>
+  <circle cx="464" cy="332" r="4" fill="#4176E6"/>
+  <circle cx="544" cy="324" r="4" fill="#4176E6"/>
+
+  <text x="82" y="598" class="font muted" font-size="11">读屏与明细表分别标明：0 值 (0 GB/s) / 未测 (untested) / 断线丢失 (unavailable)</text>
+
+  <!-- RIGHT CHART PANEL: HSL Directed Heatmap Matrix (Custom React Heatmap) -->
+  <rect x="656" y="176" width="566" height="444" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="678" y="206" class="font primary-text" font-size="14" font-weight="600">HSL 有向互联矩阵 · 源节点:卡 × 目标节点:卡</text>
+  <text x="678" y="226" class="font muted" font-size="11.5">指标：单向实测带宽 (GB/s) · 严格按物理拓扑坐标展示，不从顺序猜测 Rank</text>
+
+  <!-- Matrix Headers -->
+  <text x="772" y="264" class="font mono sec-text" font-size="11">p7c0:0</text>
+  <text x="850" y="264" class="font mono sec-text" font-size="11">p7c0:1</text>
+  <text x="928" y="264" class="font mono sec-text" font-size="11">p7c1:0</text>
+  <text x="1006" y="264" class="font mono sec-text" font-size="11">p7c1:1</text>
+  <text x="1084" y="264" class="font mono sec-text" font-size="11">p7c2:0</text>
+
+  <!-- Row Labels -->
+  <text x="688" y="308" class="font mono sec-text" font-size="11">p7c0:0</text>
+  <text x="688" y="366" class="font mono sec-text" font-size="11">p7c0:1</text>
+  <text x="688" y="424" class="font mono sec-text" font-size="11">p7c1:0</text>
+  <text x="688" y="482" class="font mono sec-text" font-size="11">p7c1:1</text>
+  <text x="688" y="540" class="font mono sec-text" font-size="11">p7c2:0</text>
+
+  <!-- Row 1 -->
+  <rect x="758" y="280" width="72" height="50" rx="6" fill="#F3F4F6"/><text x="786" y="309" class="font mono muted" font-size="11">—</text>
+  <rect x="836" y="280" width="72" height="50" rx="6" fill="#4176E6"/><text x="854" y="309" class="font mono" font-size="11" fill="#FFFFFF">196.4</text>
+  <rect x="914" y="280" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="932" y="309" class="font mono" font-size="11" fill="#111827">98.2</text>
+  <rect x="992" y="280" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="1010" y="309" class="font mono" font-size="11" fill="#111827">97.8</text>
+  <rect x="1070" y="280" width="72" height="50" rx="6" fill="#B7C8FE"/><text x="1088" y="309" class="font mono" font-size="11" fill="#111827">95.1</text>
+
+  <!-- Row 2 -->
+  <rect x="758" y="338" width="72" height="50" rx="6" fill="#4176E6"/><text x="776" y="367" class="font mono" font-size="11" fill="#FFFFFF">196.1</text>
+  <rect x="836" y="338" width="72" height="50" rx="6" fill="#F3F4F6"/><text x="864" y="367" class="font mono muted" font-size="11">—</text>
+  <rect x="914" y="338" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="932" y="367" class="font mono" font-size="11" fill="#111827">98.0</text>
+  <rect x="992" y="338" width="72" height="50" rx="6" fill="#FEF5E7" stroke="#F59E0B" stroke-width="1"/><text x="1010" y="367" class="font mono" font-size="11" fill="#B45309">41.3</text>
+  <rect x="1070" y="338" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="1088" y="367" class="font mono" font-size="11" fill="#111827">96.5</text>
+
+  <!-- Row 3 -->
+  <rect x="758" y="396" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="776" y="425" class="font mono" font-size="11" fill="#111827">97.9</text>
+  <rect x="836" y="396" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="854" y="425" class="font mono" font-size="11" fill="#111827">98.1</text>
+  <rect x="914" y="396" width="72" height="50" rx="6" fill="#F3F4F6"/><text x="942" y="425" class="font mono muted" font-size="11">—</text>
+  <rect x="992" y="396" width="72" height="50" rx="6" fill="#4176E6"/><text x="1010" y="425" class="font mono" font-size="11" fill="#FFFFFF">195.8</text>
+  <rect x="1070" y="396" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="1088" y="425" class="font mono" font-size="11" fill="#111827">97.2</text>
+
+  <!-- Row 4 -->
+  <rect x="758" y="454" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="776" y="483" class="font mono" font-size="11" fill="#111827">98.0</text>
+  <rect x="836" y="454" width="72" height="50" rx="6" fill="#FEF5E7" stroke="#F59E0B" stroke-width="1"/><text x="854" y="483" class="font mono" font-size="11" fill="#B45309">42.0</text>
+  <rect x="914" y="454" width="72" height="50" rx="6" fill="#4176E6"/><text x="932" y="483" class="font mono" font-size="11" fill="#FFFFFF">195.5</text>
+  <rect x="992" y="454" width="72" height="50" rx="6" fill="#F3F4F6"/><text x="1020" y="483" class="font mono muted" font-size="11">—</text>
+  <rect x="1070" y="454" width="72" height="50" rx="6" fill="#E5E7EB"/><text x="1086" y="483" class="font mono muted" font-size="10.5">未测</text>
+
+  <!-- Row 5 -->
+  <rect x="758" y="512" width="72" height="50" rx="6" fill="#B7C8FE"/><text x="776" y="541" class="font mono" font-size="11" fill="#111827">95.4</text>
+  <rect x="836" y="512" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="854" y="541" class="font mono" font-size="11" fill="#111827">96.8</text>
+  <rect x="914" y="512" width="72" height="50" rx="6" fill="#7AAAFF"/><text x="932" y="541" class="font mono" font-size="11" fill="#111827">97.0</text>
+  <rect x="992" y="512" width="72" height="50" rx="6" fill="#E5E7EB"/><text x="1008" y="541" class="font mono muted" font-size="10.5">未测</text>
+  <rect x="1070" y="512" width="72" height="50" rx="6" fill="#F3F4F6"/><text x="1098" y="541" class="font mono muted" font-size="11">—</text>
+
+  <!-- Heatmap Legend -->
+  <text x="678" y="598" class="font muted" font-size="11">色阶：深蓝(机内高带宽 &gt;190) · 浅蓝(跨机正常 95+) · 琥珀(降级告警 &lt;50) · 灰(未测)</text>
+
+  <!-- Card Footer Traceability -->
+  <text x="60" y="662" class="font muted" font-size="12">证据来源：ops.db 快照 @ 2026-12-06T19:20:00Z · 解析器 hsl-parser@v2 · 未测单元明确标为“未测”</text>
+</svg>
