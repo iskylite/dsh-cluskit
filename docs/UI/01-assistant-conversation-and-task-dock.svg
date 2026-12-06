@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 860" width="1120" height="860">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="composerShadow" x="-4%" y="-10%" width="108%" height="135%">
+      <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <!-- Pure white DSH native ui-conversation canvas -->
+  <rect x="0" y="0" width="1120" height="860" fill="#FFFFFF" />
+
+  <!-- Centered reading & conversation column (exact DSH ui-conversation visual rhythm) -->
+  <g transform="translate(100, 0)">
+
+    <!-- ==================== NATIVE DSH CONVERSATION HEADER (NO standalone "+ 发起" button) ==================== -->
+    <g transform="translate(0, 14)">
+      <text x="0" y="20" class="sans" font-size="15.5" font-weight="500" fill="#0F1115">个人运维助手</text>
+      <!-- Subtle top-right native conversation icons (Session panel & More & Rightbar toggle) -->
+      <text x="920" y="20" text-anchor="end" class="sans" font-size="12" fill="#81858C">会话面板   ⋯   右侧栏</text>
+
+      <!-- Native DSH Tab strip: 对话 (active blue underline) | 轨迹 | ... -->
+      <text x="0" y="48" class="sans" font-size="13" font-weight="500" fill="#0F1115">对话</text>
+      <rect x="0" y="56" width="28" height="2" rx="1" fill="#4176E6" />
+      <text x="52" y="48" class="sans" font-size="13" fill="#61666B">轨迹</text>
+      <text x="102" y="48" class="sans" font-size="13" fill="#81858C">⋯</text>
+      <line x1="0" y1="58" x2="920" y2="58" stroke="#EAECEF" stroke-width="1" />
+    </g>
+
+    <!-- ==================== NATIVE MESSAGE STREAM (Strict seq order + In-place card updates) ==================== -->
+
+    <!-- Turn 1: User message bubble (right-aligned, clean light gray) -->
+    <g transform="translate(0, 86)">
+      <rect x="372" y="0" width="548" height="38" rx="12" fill="#F5F6F7" />
+      <text x="388" y="23.5" class="sans" font-size="13.5" fill="#0F1115">检查 pod-rack-04 昨晚新增节点，并同步汇报 rack-02 RCCL 压测进度。</text>
+    </g>
+
+    <!-- Turn 2: Concise Assistant response + In-Place Updating Cards -->
+    <g transform="translate(0, 140)">
+      <text x="0" y="16" class="sans" font-size="13.5" fill="#0F1115">已同步核对当前运行作业与发现候选列表（卡片将在原地实时刷新状态，点击可直接定位或在右侧栏查看详情）：</text>
+
+      <!-- In-Place Live-Updating Task Progress Card (Anchored to T-2041) -->
+      <g transform="translate(0, 30)">
+        <rect x="0" y="0" width="920" height="72" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <circle cx="20" cy="24" r="4.5" fill="#4176E6" />
+        <text x="34" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL AllReduce 基准（8x DCU）</text>
+        <rect x="366" y="14" width="84" height="20" rx="10" fill="#EDF3FE" />
+        <text x="408" y="27.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">运行中 · 68%</text>
+
+        <text x="34" y="53" class="sans" font-size="12" fill="#61666B">当前阶段：BusBW 256M–1G 消息测试中 · 机台已互斥锁定 · 原地每 3.5 秒核对对账（不新增刷屏消息）</text>
+
+        <!-- Clean progress bar -->
+        <rect x="640" y="19" width="144" height="6" rx="3" fill="#EBEEF2" />
+        <rect x="640" y="19" width="98" height="6" rx="3" fill="#4176E6" />
+
+        <rect x="802" y="18" width="102" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="853" y="38" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">查看详情 ›</text>
+      </g>
+
+      <!-- Inline ActionCard: Discovery Review (Anchored to T-2042) -->
+      <g transform="translate(0, 114)">
+        <rect x="0" y="0" width="920" height="196" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="20" y="30" class="sans" font-size="15.5" font-weight="500" fill="#0F1115">T-2042 · pod-rack-04 新发现节点待复核纳管（3 台）</text>
+        <rect x="408" y="15" width="76" height="20" rx="10" fill="#FEF5E7" />
+        <text x="446" y="28.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">待确认动作</text>
+        <text x="900" y="28" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">发现复核卡</text>
+
+        <text x="20" y="54" class="sans" font-size="13" fill="#61666B">已完成 SN + 系统 UUID + 永久 MAC 三元身份去重校验，其中 node-g403 与历史台账 MAC 重叠已拦截。</text>
+
+        <!-- 2-row hardware check table -->
+        <rect x="20" y="68" width="880" height="66" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="34" y="90" class="mono" font-size="11.5" fill="#0F1115">node-g401 / g402  ·  SN: CN94K018, CN94K019  ·  DC-East / Rack-04</text>
+        <rect x="794" y="76" width="90" height="20" rx="10" fill="#E6FAED" />
+        <text x="839" y="89.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">三元校验通过</text>
+
+        <line x1="34" y1="102" x2="886" y2="102" stroke="#EAECEF" stroke-width="0.75" />
+
+        <text x="34" y="122" class="mono" font-size="11.5" fill="#0F1115">node-g403  ·  MAC: 0c:42:a1:8f:10:09（与在役节点 gpu-old-07 冲突）</text>
+        <rect x="794" y="109" width="90" height="20" rx="10" fill="#FEF2F2" />
+        <text x="839" y="122.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#EC1313">MAC 冲突隔离</text>
+
+        <!-- ActionCard Footer -->
+        <text x="20" y="168" class="sans" font-size="12" fill="#81858C">提交前自动核对最新台账修订与发现租约（点击后卡片原地结算为已确认结果）</text>
+        <g transform="translate(620, 148)">
+          <rect x="0" y="0" width="98" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+          <text x="49" y="20.5" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">右侧核对详情</text>
+          <rect x="108" y="0" width="172" height="32" rx="8" fill="#0F1115" />
+          <text x="194" y="20.5" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#FFFFFF">确认纳管 2 台合规节点</text>
+        </g>
+      </g>
+
+      <!-- Native Assistant message action row matching final_step_29.png -->
+      <text x="0" y="328" class="sans" font-size="11.5" fill="#81858C">复制   ·   标记为纠正（沉淀经验）   ·   用量 14.2K tok   23:02</text>
+    </g>
+
+    <!-- ==================== NATIVE DSH COMPOSER + TOP TASK DOCK (conversation.input.dock) ==================== -->
+    <g transform="translate(0, 494)">
+
+      <!-- 1. Active Ops Task List Dock directly above Composer (exact TodoPanel style) -->
+      <rect x="0" y="0" width="920" height="170" rx="14" fill="#FAFAFA" stroke="#E5E7EB" stroke-width="1" />
+
+      <!-- Collapsible Dock Header (matches TodoPanel.tsx header bar) -->
+      <text x="18" y="26" class="sans" font-size="13" font-weight="500" fill="#0F1115">活跃运维事项清单</text>
+      <text x="140" y="26" class="sans" font-size="12" fill="#61666B">1 待确认  ·  1 运行中  ·  1 调查中  ·  2 已验收</text>
+      <text x="902" y="26" text-anchor="end" class="sans" font-size="12" fill="#61666B">收起 ⌄</text>
+      <line x1="14" y1="38" x2="906" y2="38" stroke="#EAECEF" stroke-width="0.75" />
+
+      <!-- Row 1: T-2041 Running -->
+      <g transform="translate(14, 46)">
+        <rect x="0" y="0" width="892" height="34" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
+        <circle cx="16" cy="17" r="4" fill="#4176E6" />
+        <text x="28" y="21" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准压测</text>
+        <rect x="242" y="8" width="70" height="18" rx="9" fill="#EDF3FE" />
+        <text x="277" y="20.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#4176E6">运行中 68%</text>
+        <text x="324" y="21" class="sans" font-size="11.5" fill="#61666B">已锁定 8 台机 · 当前无故障</text>
+
+        <rect x="674" y="5" width="64" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="706" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">@ 续办</text>
+        <rect x="744" y="5" width="68" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="778" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">定位消息</text>
+        <rect x="818" y="5" width="66" height="24" rx="6" fill="#EBEEF2" />
+        <text x="851" y="21" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">详情 ›</text>
+      </g>
+
+      <!-- Row 2: T-2042 Pending Decision -->
+      <g transform="translate(14, 86)">
+        <rect x="0" y="0" width="892" height="34" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
+        <circle cx="16" cy="17" r="4" fill="#F59E0B" />
+        <text x="28" y="21" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2042 · pod-rack-04 发现候选纳管</text>
+        <rect x="242" y="8" width="56" height="18" rx="9" fill="#FEF5E7" />
+        <text x="270" y="20.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#DD8629">待确认</text>
+        <text x="310" y="21" class="sans" font-size="11.5" fill="#61666B">2 台待纳管 · 1 台 MAC 冲突隔离</text>
+
+        <rect x="674" y="5" width="64" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="706" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">@ 续办</text>
+        <rect x="744" y="5" width="68" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="778" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">定位消息</text>
+        <rect x="818" y="5" width="66" height="24" rx="6" fill="#EBEEF2" />
+        <text x="851" y="21" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">详情 ›</text>
+      </g>
+
+      <!-- Row 3: T-2043 Incident Step -->
+      <g transform="translate(14, 126)">
+        <rect x="0" y="0" width="892" height="34" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
+        <circle cx="16" cy="17" r="4" fill="#EC1313" />
+        <text x="28" y="21" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2043 · node-g108 PCIe 掉卡故障排查</text>
+        <rect x="266" y="8" width="92" height="18" rx="9" fill="#FEF2F2" />
+        <text x="312" y="20.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">步骤2/5 根因调查</text>
+        <text x="368" y="21" class="sans" font-size="11.5" fill="#61666B">只读观测中 · 禁用写操作</text>
+
+        <rect x="674" y="5" width="64" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="706" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">@ 续办</text>
+        <rect x="744" y="5" width="68" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="778" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">定位消息</text>
+        <rect x="818" y="5" width="66" height="24" rx="6" fill="#EBEEF2" />
+        <text x="851" y="21" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">详情 ›</text>
+      </g>
+
+      <!-- 2. Native DSH Floating Composer (100% reused, only adds optional @target chip inside attachment bar) -->
+      <g transform="translate(0, 180)">
+        <rect x="0" y="0" width="920" height="128" rx="20" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#composerShadow)" />
+
+        <!-- Native attachment/target pill inside composer top (removable) -->
+        <rect x="16" y="14" width="184" height="24" rx="8" fill="#EDF3FE" />
+        <text x="26" y="30" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">续办目标：@T-2041   ×</text>
+        <rect x="208" y="14" width="136" height="24" rx="8" fill="#F5F6F7" />
+        <text x="218" y="30" class="sans" font-size="11.5" fill="#61666B">📎 materials/plan.yaml</text>
+
+        <text x="18" y="64" class="sans" font-size="13.5" fill="#9CA3AF">发消息或创建运维任务，/ 调用指令，@ 引用事项、资产或文件</text>
+
+        <!-- Native DSH bottom composer controls (identical to final_step_29.png) -->
+        <circle cx="30" cy="102" r="14" fill="#F5F6F7" />
+        <text x="30" y="107" text-anchor="middle" class="sans" font-size="16" fill="#0F1115">+</text>
+        <text x="58" y="106" class="sans" font-size="12" fill="#61666B">受控网关模式 ▾</text>
+
+        <text x="858" y="106" text-anchor="end" class="sans" font-size="12" fill="#61666B">DeepSeek-Reasoner · 标准 ▾</text>
+        <circle cx="892" cy="102" r="16" fill="#0F1115" />
+        <text x="892" y="107" text-anchor="middle" class="sans" font-size="14" font-weight="600" fill="#FFFFFF">↑</text>
+      </g>
+
+      <!-- 3. Native DSH Telemetry Bar below composer (matching final_step_29.png) -->
+      <text x="10" y="330" class="sans" font-size="11" fill="#81858C">12 轮 48 步 · 142 tok/s     ·     68.4K tok · 缓存命中 62%     ·     上下文已用 24%</text>
+    </g>
+
+  </g>
+</svg>

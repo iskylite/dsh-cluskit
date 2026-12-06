@@ -1,0 +1,207 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 840" width="1160" height="840">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1160" height="840" fill="#F8F9FA" />
+
+  <!-- Top title strip -->
+  <g transform="translate(24, 16)">
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab 全功能页（上篇：概览与故障五步 + 作业对账与物理锁）</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">复用 DSH 原生 DockKit 顶栏与「开始/文件/终端」标签 · 仅定制内部详情内容</text>
+  </g>
+
+  <!-- ==================== LEFT PANEL: 概览 子页签 (含故障五步 observe_only=true) ==================== -->
+  <g transform="translate(24, 54)">
+    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+
+    <!-- Native DSH DockKit Top Tab Bar -->
+    <rect x="1" y="1" width="542" height="44" rx="13" fill="#FAFAFA" />
+    <line x1="1" y1="45" x2="543" y2="45" stroke="#EAECEF" stroke-width="1" />
+    <text x="18" y="27" class="sans" font-size="12.5" fill="#61666B">开始</text>
+    <text x="64" y="27" class="sans" font-size="12.5" fill="#61666B">文件</text>
+    <rect x="108" y="8" width="152" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+    <circle cx="124" cy="22" r="4" fill="#EC1313" />
+    <text x="134" y="26" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">事项详情 · T-2043</text>
+    <text x="526" y="26" text-anchor="end" class="sans" font-size="11" fill="#81858C">分栏   全屏   收起</text>
+
+    <!-- Inside our Tab Body -->
+    <g transform="translate(20, 62)">
+      <!-- Title & Live Poll Status -->
+      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2043 · node-g108 PCIe 掉卡故障处置</text>
+      <text x="504" y="20" text-anchor="end" class="sans" font-size="11.5" fill="#15803D">● 实时刷新 3.5s</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">目标资产：pod-rack-01 / node-g108 · 当前九态：<tspan fill="#DD8629" font-weight="500">在役 → 维护中</tspan></text>
+
+      <!-- 4 Sub-Tabs inside our Rightbar Tab -->
+      <g transform="translate(0, 56)">
+        <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
+        <rect x="4" y="3" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览</text>
+        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">作业对账</text>
+        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">双覆盖与证据</text>
+        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
+      </g>
+
+      <!-- Card 1: 资产状态与物理控制 -->
+      <g transform="translate(0, 106)">
+        <rect x="0" y="0" width="504" height="122" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">事项摘要与生命周期状态</text>
+        <rect x="404" y="10" width="84" height="20" rx="10" fill="#FEF5E7" />
+        <text x="446" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">维护中 MAINT</text>
+
+        <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="16" y="58" class="sans" font-size="12" fill="#61666B">原因码：<tspan class="mono" fill="#0F1115">INCIDENT_PCIE_LINK_DROP</tspan> · 触发器校验通过</text>
+        <text x="16" y="80" class="sans" font-size="12" fill="#61666B">整组关联：<tspan fill="#0F1115">POD-A01（已按 D-17 摘除出在役调度池）</tspan></text>
+        <text x="16" y="102" class="sans" font-size="12" fill="#61666B">控制意图：<tspan class="mono" fill="#0F1115">none</tspan> · 修订号：<tspan class="mono" fill="#0F1115">r2</tspan> · 切换本页保留底部输入草稿</text>
+      </g>
+
+      <!-- Card 2: 故障五步处置流程 (observe_only=true 护栏) -->
+      <g transform="translate(0, 242)">
+        <rect x="0" y="0" width="504" height="360" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="16" y="26" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">故障五步调查流程</text>
+        <rect x="336" y="11" width="152" height="20" rx="10" fill="#EDF3FE" />
+        <text x="412" y="24.5" text-anchor="middle" class="mono" font-size="10.5" font-weight="500" fill="#4176E6">observe_only=true</text>
+
+        <line x1="16" y1="40" x2="488" y2="40" stroke="#EAECEF" stroke-width="0.75" />
+
+        <!-- Step 1 -->
+        <circle cx="28" cy="64" r="9" fill="#E6FAED" />
+        <text x="28" y="68" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#15803D">✓</text>
+        <text x="46" y="62" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">步骤 1：只读观测采集（已完成）</text>
+        <text x="46" y="80" class="sans" font-size="11.5" fill="#61666B">已收集 dmesg AER 错误、rocm-smi 拓扑与 IB 误码快照</text>
+
+        <!-- Step 2 (Active) -->
+        <circle cx="28" cy="122" r="9" fill="#EDF3FE" />
+        <text x="28" y="126" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#4176E6">2</text>
+        <text x="46" y="120" class="sans" font-size="12.5" font-weight="500" fill="#4176E6">步骤 2：根因调查（当前阶段 · 只读约束）</text>
+        <text x="46" y="138" class="sans" font-size="11.5" fill="#61666B">仅输出证据链对比（严禁大模型直接认领根因或修改设备状态）</text>
+        <rect x="46" y="148" width="438" height="44" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="56" y="166" class="mono" font-size="11" fill="#0F1115">候选证据：GPU-3 PCIe Gen5 降速至 x4，温度 42°C 正常</text>
+        <text x="56" y="182" class="sans" font-size="11" fill="#61666B">需人工复核确认是否为 riser 接触不良或主板链路故障</text>
+
+        <!-- Step 3 -->
+        <circle cx="28" cy="222" r="9" fill="#F5F6F7" />
+        <text x="28" y="226" text-anchor="middle" class="sans" font-size="11" fill="#81858C">3</text>
+        <text x="46" y="220" class="sans" font-size="12.5" fill="#61666B">步骤 3：物理隔离与换件维护</text>
+        <text x="46" y="238" class="sans" font-size="11.5" fill="#81858C">若更换硬件，触发资产验收覆盖自动降级</text>
+
+        <!-- Step 4 -->
+        <circle cx="28" cy="272" r="9" fill="#F5F6F7" />
+        <text x="28" y="276" text-anchor="middle" class="sans" font-size="11" fill="#81858C">4</text>
+        <text x="46" y="270" class="sans" font-size="12.5" fill="#61666B">步骤 4：独立 NHC 健康复检（禁止模型自验修复）</text>
+        <text x="46" y="288" class="sans" font-size="11.5" fill="#81858C">必须通过独立 nhc 确定性工具重跑链路检验</text>
+
+        <!-- Step 5 -->
+        <circle cx="28" cy="322" r="9" fill="#F5F6F7" />
+        <text x="28" y="326" text-anchor="middle" class="sans" font-size="11" fill="#81858C">5</text>
+        <text x="46" y="320" class="sans" font-size="12.5" fill="#61666B">步骤 5：修复验收并恢复「在役」</text>
+        <text x="46" y="338" class="sans" font-size="11.5" fill="#81858C">需人工签署验收确认卡后解除隔离</text>
+      </g>
+
+      <!-- Action bar -->
+      <g transform="translate(0, 622)">
+        <rect x="0" y="0" width="114" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="57" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂停调查推进</text>
+        <rect x="124" y="0" width="128" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="188" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">在对话中引用续办</text>
+        <rect x="262" y="0" width="242" height="32" rx="8" fill="#0F1115" />
+        <text x="383" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认根因证据并进入步骤 3</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT PANEL: 作业对账 子页签 (Operation/Wait + 物理锁) ==================== -->
+  <g transform="translate(592, 54)">
+    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+
+    <!-- Native DSH DockKit Top Tab Bar -->
+    <rect x="1" y="1" width="542" height="44" rx="13" fill="#FAFAFA" />
+    <line x1="1" y1="45" x2="543" y2="45" stroke="#EAECEF" stroke-width="1" />
+    <text x="18" y="27" class="sans" font-size="12.5" fill="#61666B">开始</text>
+    <text x="64" y="27" class="sans" font-size="12.5" fill="#61666B">文件</text>
+    <rect x="108" y="8" width="152" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+    <circle cx="124" cy="22" r="4" fill="#4176E6" />
+    <text x="134" y="26" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">事项详情 · T-2041</text>
+    <text x="526" y="26" text-anchor="end" class="sans" font-size="11" fill="#81858C">分栏   全屏   收起</text>
+
+    <!-- Inside our Tab Body -->
+    <g transform="translate(20, 62)">
+      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（8x DCU）</text>
+      <text x="504" y="20" text-anchor="end" class="sans" font-size="11.5" fill="#15803D">● 单飞轮询 3.5s</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">若连续 7 秒查证失败自动转「待核对」，关闭页签立即作废在途请求</text>
+
+      <!-- 4 Sub-Tabs inside our Rightbar Tab -->
+      <g transform="translate(0, 56)">
+        <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
+        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">概览</text>
+        <rect x="128" y="3" width="120" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">作业对账</text>
+        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">双覆盖与证据</text>
+        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
+      </g>
+
+      <!-- Panel 1: Operation / Wait 账本 -->
+      <g transform="translate(0, 106)">
+        <rect x="0" y="0" width="504" height="224" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">Operation / Wait 防重发账本</text>
+        <rect x="382" y="10" width="106" height="20" rx="10" fill="#EDF3FE" />
+        <text x="435" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">WAIT_RUNNING</text>
+
+        <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
+
+        <text x="16" y="58" class="sans" font-size="12" fill="#61666B">本地 Operation ID</text>
+        <text x="488" y="58" text-anchor="end" class="mono" font-size="12" fill="#0F1115">op_98c1a7f2</text>
+
+        <text x="16" y="82" class="sans" font-size="12" fill="#61666B">幂等 Request Key（先落盘后外发）</text>
+        <text x="488" y="82" text-anchor="end" class="mono" font-size="12" fill="#0F1115">rccl_rack02_20261206_1124</text>
+
+        <text x="16" y="106" class="sans" font-size="12" fill="#61666B">Cluskit2 远端 Job ID</text>
+        <text x="488" y="106" text-anchor="end" class="mono" font-size="12" fill="#0F1115">cb_job_04912</text>
+
+        <text x="16" y="130" class="sans" font-size="12" fill="#61666B">提交后崩溃恢复策略</text>
+        <text x="488" y="130" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#15803D">按原 request_key Lookup 对账（零重发）</text>
+
+        <text x="16" y="154" class="sans" font-size="12" fill="#61666B">最近一次外呼核对</text>
+        <text x="488" y="154" text-anchor="end" class="sans" font-size="12" fill="#0F1115">2 秒前返回进度 68%（256M AllReduce）</text>
+
+        <rect x="16" y="172" width="472" height="36" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="28" y="194" class="sans" font-size="11.5" fill="#61666B">事务边界：短事务外呼前落盘 PENDING → 收到响应仅作幂等结果写回</text>
+      </g>
+
+      <!-- Panel 2: Physical Hold Lock -->
+      <g transform="translate(0, 344)">
+        <rect x="0" y="0" width="504" height="148" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">物理占用互斥锁（physical_holds）</text>
+        <rect x="402" y="10" width="86" height="20" rx="10" fill="#FEF5E7" />
+        <text x="445" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">独占锁定中</text>
+
+        <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="16" y="58" class="mono" font-size="12" fill="#0F1115">node-r201 .. node-r208（共 8 台机台）</text>
+        <text x="16" y="82" class="sans" font-size="12" fill="#61666B">所属组互斥：<tspan fill="#0F1115">POD-A02 整组被同一作业锁定（阻断并发基准与上线）</tspan></text>
+        <text x="16" y="106" class="sans" font-size="12" fill="#61666B">释放条件：<tspan fill="#0F1115">作业到达终态并完成双覆盖账本落盘后自动解锁</tspan></text>
+        <text x="16" y="130" class="sans" font-size="11.5" fill="#81858C">排队中关联请求：无（若有冲突任务将在预演阶段拦截提示）</text>
+      </g>
+
+      <!-- Panel 3: 控制指令补充队列 -->
+      <g transform="translate(0, 506)">
+        <rect x="0" y="0" width="504" height="100" rx="12" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="16" y="24" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">已挂接的续办指令队列（task_followups）</text>
+        <text x="16" y="48" class="sans" font-size="12" fill="#61666B">• 暂无待处理补充要求（暂停期间新发要求仅安全收件、不抢跑）</text>
+        <text x="16" y="72" class="sans" font-size="11.5" fill="#81858C">控制动作与修订号严格对应，不会误伤并行运行的其他事项</text>
+      </g>
+
+      <!-- Action Footer -->
+      <g transform="translate(0, 622)">
+        <rect x="0" y="0" width="122" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="61" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">原键 Lookup 核对</text>
+        <rect x="132" y="0" width="112" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="188" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">请求暂停 (Pause)</text>
+        <rect x="254" y="0" width="250" height="32" rx="8" fill="#0F1115" />
+        <text x="379" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">在底部输入框选中此事项续办</text>
+      </g>
+    </g>
+  </g>
+</svg>

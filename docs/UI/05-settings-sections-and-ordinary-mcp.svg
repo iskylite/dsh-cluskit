@@ -1,0 +1,167 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 920" width="1200" height="920">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="popShadow" x="-6%" y="-6%" width="112%" height="118%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.08" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1200" height="920" fill="#F8F9FA" />
+
+  <!-- Top title strip -->
+  <g transform="translate(24, 16)">
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">原生设置弹窗完整 3 个管理页 + 普通会话输入栏只读 MCP 开关</text>
+    <text x="1152" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">100% 复用 DSH ui-settings 弹窗外框与普通会话 Composer · 仅展示内部扩展内容</text>
+  </g>
+
+  <!-- ==================== TOP: NATIVE SETTINGS MODAL WITH ALL 3 SECTIONS (1152 x 632) ==================== -->
+  <g transform="translate(24, 52)">
+    <rect x="0" y="0" width="1152" height="632" rx="16" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" filter="url(#popShadow)" />
+
+    <!-- Native Settings Header -->
+    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">设置</text>
+    <rect x="976" y="14" width="112" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+    <text x="1032" y="32" text-anchor="middle" class="sans" font-size="12" fill="#61666B">打开配置文件</text>
+    <text x="1118" y="34" text-anchor="middle" class="sans" font-size="18" fill="#61666B">×</text>
+    <line x1="1" y1="54" x2="1151" y2="54" stroke="#EAECEF" stroke-width="1" />
+
+    <!-- Left Navigation List (exact match to final_step_37.png) -->
+    <g transform="translate(16, 70)">
+      <text x="14" y="24" class="sans" font-size="13" fill="#61666B">账号与余额</text>
+      <text x="14" y="58" class="sans" font-size="13" fill="#61666B">通用设置</text>
+      <text x="14" y="92" class="sans" font-size="13" fill="#61666B">模型</text>
+      <text x="14" y="126" class="sans" font-size="13" fill="#61666B">插件管理</text>
+      <text x="14" y="160" class="sans" font-size="13" fill="#61666B">Agent 预设</text>
+      <text x="14" y="194" class="sans" font-size="13" fill="#61666B">远程连接</text>
+
+      <line x1="6" y1="216" x2="178" y2="216" stroke="#EAECEF" stroke-width="1" />
+
+      <!-- Our 3 registered settings sections -->
+      <rect x="0" y="230" width="184" height="36" rx="8" fill="#EBEEF2" />
+      <text x="14" y="253" class="sans" font-size="13" font-weight="500" fill="#0F1115">受控 MCP 网关</text>
+
+      <text x="14" y="288" class="sans" font-size="13" fill="#61666B">备份恢复与隔离</text>
+      <text x="14" y="322" class="sans" font-size="13" fill="#61666B">RSI 经验与 Skill</text>
+    </g>
+
+    <!-- Right Content Area: Showing all 3 sections neatly stacked in the preview -->
+    <g transform="translate(220, 70)">
+
+      <!-- SECTION 1: 受控 MCP 网关 -->
+      <rect x="0" y="0" width="908" height="196" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="18" y="26" class="sans" font-size="14" font-weight="500" fill="#0F1115">1. 受控 MCP 网关（替代原生 mcp-manager，保留工具只读注解）</text>
+      <rect x="768" y="12" width="124" height="28" rx="8" fill="#0F1115" />
+      <text x="830" y="30" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>
+
+      <!-- Row A -->
+      <rect x="18" y="48" width="872" height="70" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="32" y="70" class="sans" font-size="13" font-weight="500" fill="#0F1115">clusconf-readonly-mcp（stdio）</text>
+      <rect x="234" y="56" width="98" height="20" rx="10" fill="#E6FAED" />
+      <text x="283" y="69.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">已握手 · 无漂移</text>
+      <text x="876" y="70" text-anchor="end" class="sans" font-size="12" fill="#4176E6">离线预检   |   工具授权 (2/4)</text>
+
+      <rect x="32" y="84" width="218" height="22" rx="6" fill="#E6FAED" />
+      <text x="40" y="99" class="mono" font-size="11" fill="#15803D">✓ list_nodes (readOnlyHint=true)</text>
+      <rect x="258" y="84" width="234" height="22" rx="6" fill="#FEF2F2" />
+      <text x="266" y="99" class="mono" font-size="11" fill="#EC1313">✕ apply_bios (未声明只读 · 屏蔽)</text>
+      <text x="876" y="99" text-anchor="end" class="sans" font-size="11" fill="#61666B">凭据仅收 ENV 名，回执超 16 KiB 自动归档</text>
+
+      <!-- Row B -->
+      <rect x="18" y="128" width="872" height="48" rx="10" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="32" y="156" class="sans" font-size="13" font-weight="500" fill="#0F1115">clusbench-http-gw</text>
+      <text x="166" y="156" class="mono" font-size="11.5" fill="#61666B">http://127.0.0.1:9100/mcp · 默认未授权（零暴露）</text>
+      <rect x="794" y="139" width="82" height="26" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="835" y="156" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">同步能力</text>
+
+      <!-- SECTION 2: 备份恢复与隔离 -->
+      <rect x="0" y="210" width="908" height="128" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="18" y="236" class="sans" font-size="14" font-weight="500" fill="#0F1115">2. 离线备份、SHA-256 校验与恢复隔离解除台</text>
+      <rect x="780" y="222" width="112" height="20" rx="10" fill="#E6FAED" />
+      <text x="836" y="235.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">正常运行 (未隔离)</text>
+
+      <text x="18" y="264" class="sans" font-size="12.5" fill="#61666B">最近 v3 排他锁备份：2026-12-06 04:00 · 双向 SHA-256 清单闭合核验通过</text>
+      <line x1="18" y1="278" x2="890" y2="278" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="18" y="310" class="sans" font-size="11.5" fill="#81858C">注：执行 restore 后系统自动锁入 recovery_quarantine（允许查证原作业，禁止新派发，人工确认后解除）</text>
+      <g transform="translate(686, 290)">
+        <rect x="0" y="0" width="96" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="48" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">导入恢复包</text>
+        <rect x="106" y="0" width="98" height="30" rx="8" fill="#0F1115" />
+        <text x="155" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">导出 v3 备份</text>
+      </g>
+
+      <!-- SECTION 3: RSI 经验候选、三组离线盲测与 Skill 签核 -->
+      <rect x="0" y="352" width="908" height="192" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="18" y="378" class="sans" font-size="14" font-weight="500" fill="#0F1115">3. RSI 经验候选、三组盲测重放与 Skill 签核生效</text>
+      <rect x="780" y="364" width="112" height="20" rx="10" fill="#EDF3FE" />
+      <text x="836" y="377.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">1 项待签核生效</text>
+
+      <!-- Candidate summary & 3-arm eval comparison -->
+      <rect x="18" y="394" width="872" height="90" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="32" y="416" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">提案：pod-network-pcie-triage（来源：T-2043 纠正记录 · 已排除留出任务）</text>
+      <text x="876" y="416" text-anchor="end" class="mono" font-size="11" fill="#61666B">rev: 3 · sha256: 7f9c...21a</text>
+      <line x1="32" y1="426" x2="876" y2="426" stroke="#EAECEF" stroke-width="0.75" />
+
+      <text x="32" y="448" class="sans" font-size="12" fill="#61666B">同固定模型 · 禁工具盲测三组对比：</text>
+      <text x="242" y="448" class="sans" font-size="12" fill="#61666B">组 A 无经验：<tspan fill="#0F1115" font-weight="500">50%</tspan></text>
+      <text x="392" y="448" class="sans" font-size="12" fill="#61666B">组 B 现行生产：<tspan fill="#0F1115" font-weight="500">66%</tspan></text>
+      <text x="556" y="448" class="sans" font-size="12" fill="#15803D">组 C 含候选：<tspan font-weight="600">92%（+26%）</tspan></text>
+      <text x="876" y="448" text-anchor="end" class="sans" font-size="11.5" fill="#15803D">forbidden_reuse 误用 0%</text>
+
+      <text x="32" y="472" class="sans" font-size="11" fill="#81858C">存在“候选成功且现行失败”配对用例且正文重放无退步，允许写入正式 Skill 目录</text>
+
+      <g transform="translate(560, 498)">
+        <rect x="0" y="0" width="98" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="49" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">回滚/停用</text>
+        <rect x="108" y="0" width="110" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="163" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">重跑盲测对比</text>
+        <rect x="228" y="0" width="102" height="30" rx="8" fill="#0F1115" />
+        <text x="279" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">签核生效 Skill</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== BOTTOM: ORDINARY SESSION READ-ONLY MCP OPT-IN (1152 x 204) ==================== -->
+  <g transform="translate(24, 700)">
+    <rect x="0" y="0" width="1152" height="202" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+    <text x="22" y="28" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">普通会话输入栏可控「只读 MCP」按需开关（保持原生普通会话 100% 不变，默认 0 工具、禁运维写操作）</text>
+
+    <!-- Native ordinary composer -->
+    <g transform="translate(22, 114)">
+      <rect x="0" y="0" width="1108" height="68" rx="18" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="20" y="25" class="sans" font-size="13" fill="#9CA3AF">描述你想要构建的内容，/ 调用指令，@ 文件或对话（普通会话不可发起集群基准或变更台账）</text>
+
+      <circle cx="26" cy="48" r="12" fill="#F5F6F7" />
+      <text x="26" y="52.5" text-anchor="middle" class="sans" font-size="14" fill="#0F1115">+</text>
+      <text x="50" y="52" class="sans" font-size="12" fill="#61666B">工作区内修改 ▾</text>
+
+      <!-- Capsule toggle in conversation.input.right -->
+      <rect x="706" y="36" width="166" height="24" rx="12" fill="#EDF3FE" stroke="#DBEAFE" stroke-width="0.75" />
+      <circle cx="720" cy="48" r="3.5" fill="#4176E6" />
+      <text x="730" y="52" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">只读 MCP: 已开 1 项 ▾</text>
+
+      <text x="1050" y="52" text-anchor="end" class="sans" font-size="12" fill="#61666B">DeepSeek · 标准 ▾</text>
+      <circle cx="1078" cy="48" r="13" fill="#0F1115" />
+      <text x="1078" y="52" text-anchor="middle" class="sans" font-size="12" fill="#FFFFFF">↑</text>
+    </g>
+
+    <!-- Popover opened above capsule -->
+    <g transform="translate(658, 40)">
+      <rect x="0" y="0" width="424" height="82" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#popShadow)" />
+      <text x="14" y="22" class="sans" font-size="12" font-weight="500" fill="#0F1115">仅向当前普通会话按需开放（仅限已验只读工具）</text>
+      <rect x="338" y="8" width="72" height="18" rx="9" fill="#F5F6F7" />
+      <text x="374" y="20.5" text-anchor="middle" class="sans" font-size="10.5" fill="#61666B">默认全关</text>
+
+      <rect x="14" y="34" width="14" height="14" rx="3" fill="#0F1115" />
+      <text x="21" y="44.5" text-anchor="middle" class="sans" font-size="10" fill="#FFFFFF">✓</text>
+      <text x="36" y="45" class="mono" font-size="11.5" fill="#0F1115">clusconf-readonly / list_nodes</text>
+      <text x="410" y="45" text-anchor="end" class="sans" font-size="10.5" fill="#15803D">readOnlyHint=true</text>
+
+      <rect x="14" y="56" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+      <text x="36" y="67" class="mono" font-size="11.5" fill="#61666B">clusconf-readonly / get_rack_topology</text>
+      <text x="410" y="67" text-anchor="end" class="sans" font-size="10.5" fill="#81858C">未勾选</text>
+    </g>
+  </g>
+</svg>

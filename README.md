@@ -43,4 +43,4 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 对齐真实 DSH 运行态视觉（`#0F1115` 主按钮 / `#FFFFFF` 主面 / `#F5F6F7` 侧栏 / `0.5px` 细描边）与方案 A 增量挂载边界，包含 3 张仅刻画插件自有内容的组件级 SVG 原型（个人运维助手主面板、ActionCard 与性能图表、右侧专属 Tab 与设置页内容）
+- [docs/UI/README.md](docs/UI/README.md) — 最大化复用 DeepSeek Harness 原生 `ui-conversation` / Composer / DockKit / `ui-settings` 壳层，包含 5 张完整功能级 SVG 原型（活跃事项 Dock 与主对话流、全部 6 类 ActionCard 与性能图表、右侧「事项详情」4 子页签全功能视图、设置弹窗 3 个配置页与普通会话只读 MCP 开关）
