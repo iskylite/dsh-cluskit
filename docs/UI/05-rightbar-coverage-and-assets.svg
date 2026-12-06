@@ -9,28 +9,32 @@
   <rect x="0" y="0" width="1160" height="840" fill="#F8F9FA" />
 
   <g transform="translate(24, 16)">
-    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab 全功能页（下篇：双覆盖与证据 + 回执与资产台账）</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">所有明细表格与原始证据留在数据库按需读取 · 不撑爆主会话上下文</text>
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（3/3）：「双覆盖与证据」+「回执与资产」</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">严格对齐 DSH 右侧栏实测样式 · 大表格与历史证据按需在此加载，不挤占主聊天上下文</text>
   </g>
 
-  <!-- ==================== LEFT PANEL: 双覆盖与证据 子页签 ==================== -->
+  <!-- ==================== LEFT PANEL: 双覆盖与证据 ==================== -->
   <g transform="translate(24, 54)">
-    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
 
-    <!-- Native DSH DockKit Top Tab Bar -->
-    <rect x="1" y="1" width="542" height="44" rx="13" fill="#FAFAFA" />
-    <line x1="1" y1="45" x2="543" y2="45" stroke="#EAECEF" stroke-width="1" />
-    <text x="18" y="27" class="sans" font-size="12.5" fill="#61666B">开始</text>
-    <text x="64" y="27" class="sans" font-size="12.5" fill="#61666B">文件</text>
-    <rect x="108" y="8" width="152" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-    <circle cx="124" cy="22" r="4" fill="#22C55E" />
-    <text x="134" y="26" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">事项详情 · POD-B03</text>
-    <text x="526" y="26" text-anchor="end" class="sans" font-size="11" fill="#81858C">分栏   全屏   收起</text>
+    <!-- Exact 38px DSH DockKit header -->
+    <g transform="translate(0, 0)">
+      <rect x="10" y="10" width="144" height="28" rx="8" fill="#F1F3F5" />
+      <circle cx="24" cy="24" r="4" fill="#22C55E" />
+      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · POD3</text>
+      <text x="142" y="28" text-anchor="middle" class="sans" font-size="12" fill="#81858C">×</text>
+      <text x="168" y="28.5" class="sans" font-size="13" fill="#61666B">文件</text>
+      <line x1="210" y1="17" x2="210" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
+      <text x="224" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
+      <text x="274" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
+      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+    </g>
 
-    <g transform="translate(20, 62)">
+    <g transform="translate(20, 56)">
       <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">POD-B03 · 整组交付验收门禁</text>
-      <text x="504" y="20" text-anchor="end" class="sans" font-size="11.5" fill="#15803D">● 证据有效期内</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">16 节点集群 · 满足独立 NHC 复检 + 修订覆盖 100% 才允许切换在役</text>
+      <rect x="404" y="5" width="100" height="20" rx="10" fill="#E6FAED" />
+      <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">证据有效期内</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">16 节点集群 · 满足独立复检通过 + 修订覆盖 100% 方可切换在役</text>
 
       <!-- 4 Sub-Tabs -->
       <g transform="translate(0, 56)">
@@ -57,82 +61,86 @@
         <rect x="274" y="64" width="216" height="6" rx="3" fill="#4176E6" />
       </g>
 
-      <!-- Benchmark Items Table -->
+      <!-- Benchmark Items Table (aligned columns) -->
       <g transform="translate(0, 208)">
         <rect x="0" y="0" width="504" height="196" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">逐测项覆盖清单（不可判定节点不计入通过率分子）</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">逐测项覆盖清单（未测/不可判定节点不计入通过率）</text>
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
         <text x="16" y="58" class="mono" font-size="12" fill="#0F1115">HPL / HPL-MxP</text>
-        <text x="230" y="58" class="sans" font-size="11.5" fill="#61666B">16/16 节点实测达标</text>
+        <text x="190" y="58" class="sans" font-size="11.5" fill="#61666B">16/16 节点实测达标</text>
         <rect x="418" y="45" width="70" height="18" rx="9" fill="#E6FAED" />
         <text x="453" y="57.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">通过</text>
 
         <text x="16" y="88" class="mono" font-size="12" fill="#0F1115">RCCL AllReduce</text>
-        <text x="230" y="88" class="sans" font-size="11.5" fill="#61666B">16/16 节点 · 268.4 GB/s</text>
+        <text x="190" y="88" class="sans" font-size="11.5" fill="#61666B">16/16 节点 · 268.4 GB/s</text>
         <rect x="418" y="75" width="70" height="18" rx="9" fill="#E6FAED" />
         <text x="453" y="87.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">通过</text>
 
         <text x="16" y="118" class="mono" font-size="12" fill="#0F1115">HSL 有向矩阵</text>
-        <text x="230" y="118" class="sans" font-size="11.5" fill="#61666B">已完成全部拓扑方向核对</text>
+        <text x="190" y="118" class="sans" font-size="11.5" fill="#61666B">已完成全部拓扑方向核对</text>
         <rect x="418" y="105" width="70" height="18" rx="9" fill="#E6FAED" />
         <text x="453" y="117.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">通过</text>
 
         <text x="16" y="148" class="mono" font-size="12" fill="#61666B">OSU-Barrier (×2)</text>
-        <text x="230" y="148" class="sans" font-size="11.5" fill="#61666B">修订审批跳过（非强测项）</text>
+        <text x="190" y="148" class="sans" font-size="11.5" fill="#61666B">修订审批跳过（非强测项）</text>
         <rect x="418" y="135" width="70" height="18" rx="9" fill="#FEF5E7" />
         <text x="453" y="147.5" text-anchor="middle" class="sans" font-size="10.5" fill="#DD8629">已跳过</text>
 
-        <text x="16" y="180" class="sans" font-size="11" fill="#81858C">提示：换件或新故障将自动清除本表已验收覆盖标志并降级待核对</text>
+        <text x="16" y="180" class="sans" font-size="11" fill="#81858C">注：若发生硬件换件或退回维修，本表已通过验收标志自动清零</text>
       </g>
 
       <!-- NHC Independent Evidence Card -->
       <g transform="translate(0, 418)">
         <rect x="0" y="0" width="504" height="184" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">独立 NHC 复检与 TTL 证据门禁</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">独立健康检查复检与时效门禁</text>
         <rect x="378" y="10" width="110" height="20" rx="10" fill="#E6FAED" />
-        <text x="433" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">NHC 复检通过</text>
+        <text x="433" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">复检已通过</text>
 
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="58" class="sans" font-size="12" fill="#61666B">证据编号：<tspan class="mono" fill="#0F1115">nhc_ev_20261206_04</tspan>（独立只读复检，非模型口头确认）</text>
+        <text x="16" y="58" class="sans" font-size="12" fill="#61666B">证据编号：<tspan class="mono" fill="#0F1115">nhc_ev_20261206_04</tspan>（独立确定性检查结果）</text>
         <text x="16" y="82" class="sans" font-size="12" fill="#61666B">检查维度：<tspan fill="#0F1115">GPU ECC=0 · PCIe Gen5 x16 正常 · IB 链路 UP</tspan></text>
-        <text x="16" y="106" class="sans" font-size="12" fill="#61666B">证据 TTL：<tspan fill="#15803D" font-weight="500">剩余 23 小时 56 分钟</tspan>（过期后禁止直接 Activate）</text>
-        <text x="16" y="130" class="sans" font-size="12" fill="#61666B">硬件核对：<tspan fill="#0F1115">16 台硬件三元 SN/UUID/MAC 与验收时 100% 一致</tspan></text>
+        <text x="16" y="106" class="sans" font-size="12" fill="#61666B">有效倒计时：<tspan fill="#15803D" font-weight="500">剩余 23 小时 56 分钟</tspan>（过期禁止直接上线）</text>
+        <text x="16" y="130" class="sans" font-size="12" fill="#61666B">硬件三元比对：<tspan fill="#0F1115">16 台物理身份与验收时 100% 吻合</tspan></text>
 
         <rect x="16" y="142" width="472" height="28" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="28" y="160" class="sans" font-size="11" fill="#61666B">状态跃迁路径：待交付 (Accept 签名完成) → 在役 (Activate)</text>
+        <text x="28" y="160" class="sans" font-size="11" fill="#61666B">当前允许流转：待交付（已签署完成验收） → 确认上线切换为在役</text>
       </g>
 
       <!-- Action Footer -->
-      <g transform="translate(0, 622)">
+      <g transform="translate(0, 628)">
         <rect x="0" y="0" width="142" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="71" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">重跑独立 NHC 复检</text>
+        <text x="71" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">重跑独立健康复检</text>
         <rect x="152" y="0" width="132" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="218" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看原始性能图表</text>
+        <text x="218" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看完整性能曲线</text>
         <rect x="294" y="0" width="210" height="32" rx="8" fill="#0F1115" />
-        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认 Activate 切换整组在役</text>
+        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认上线并切换整组在役</text>
       </g>
     </g>
   </g>
 
-  <!-- ==================== RIGHT PANEL: 回执与资产 子页签 (材料/产物校验 + 硬件三元与趋势拓扑) ==================== -->
+  <!-- ==================== RIGHT PANEL: 回执与资产 ==================== -->
   <g transform="translate(592, 54)">
-    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+    <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
 
-    <!-- Native DSH DockKit Top Tab Bar -->
-    <rect x="1" y="1" width="542" height="44" rx="13" fill="#FAFAFA" />
-    <line x1="1" y1="45" x2="543" y2="45" stroke="#EAECEF" stroke-width="1" />
-    <text x="18" y="27" class="sans" font-size="12.5" fill="#61666B">开始</text>
-    <text x="64" y="27" class="sans" font-size="12.5" fill="#61666B">文件</text>
-    <rect x="108" y="8" width="152" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-    <circle cx="124" cy="22" r="4" fill="#4176E6" />
-    <text x="134" y="26" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">事项详情 · POD-B03</text>
-    <text x="526" y="26" text-anchor="end" class="sans" font-size="11" fill="#81858C">分栏   全屏   收起</text>
+    <!-- Exact 38px DSH DockKit header -->
+    <g transform="translate(0, 0)">
+      <rect x="10" y="10" width="144" height="28" rx="8" fill="#F1F3F5" />
+      <circle cx="24" cy="24" r="4" fill="#4176E6" />
+      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · POD3</text>
+      <text x="142" y="28" text-anchor="middle" class="sans" font-size="12" fill="#81858C">×</text>
+      <text x="168" y="28.5" class="sans" font-size="13" fill="#61666B">文件</text>
+      <line x1="210" y1="17" x2="210" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
+      <text x="224" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
+      <text x="274" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
+      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+    </g>
 
-    <g transform="translate(20, 62)">
+    <g transform="translate(20, 56)">
       <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">POD-B03 · 交付回执与资产台账</text>
-      <text x="504" y="20" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">SHA-256 校验通过</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">完整展示工作区输入材料、输出产物验真及关联物理资产台账</text>
+      <rect x="404" y="5" width="100" height="20" rx="10" fill="#E6FAED" />
+      <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">文件哈希已验</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">展示个人运维助手工作目录下材料/产物验真、三元硬件身份与 7 天趋势</text>
 
       <!-- 4 Sub-Tabs -->
       <g transform="translate(0, 56)">
@@ -144,49 +152,50 @@
         <text x="439" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">回执与资产</text>
       </g>
 
-      <!-- Panel 1: Materials & Outputs Publication Receipts -->
+      <!-- Panel 1: Materials & Outputs -->
       <g transform="translate(0, 106)">
         <rect x="0" y="0" width="504" height="162" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">工作区材料快照与 outputs/ 发布回执</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">助手目录输入材料与输出交付验真</text>
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
-        <text x="16" y="56" class="sans" font-size="11.5" font-weight="500" fill="#61666B">输入材料（单轮限 4 份 × 32 KiB 纯文本快照）：</text>
-        <text x="16" y="76" class="mono" font-size="11.5" fill="#0F1115">• materials/pod-b03-spec.yaml  (14.2 KiB · sha256: 4b2a...8c)</text>
+        <text x="16" y="56" class="sans" font-size="11.5" font-weight="500" fill="#61666B">输入材料快照（点击上方「文件」Tab 可直接浏览）：</text>
+        <text x="16" y="76" class="mono" font-size="11.5" fill="#0F1115">• materials/pod-b03-spec.yaml  (14.2 KiB)</text>
 
         <line x1="16" y1="90" x2="488" y2="90" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="110" class="sans" font-size="11.5" font-weight="500" fill="#61666B">已验收输出产物（原子发布 + 验收复核 SHA-256）：</text>
+        <text x="16" y="110" class="sans" font-size="11.5" font-weight="500" fill="#61666B">已确认发布成果（原子写入 + 验收复核摘要）：</text>
         <text x="16" y="130" class="mono" font-size="11.5" fill="#0F1115">• outputs/pod-b03-acceptance.md</text>
         <rect x="382" y="116" width="106" height="18" rx="9" fill="#E6FAED" />
         <text x="435" y="128.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">哈希未篡改</text>
-        <text x="26" y="148" class="mono" font-size="10.5" fill="#81858C">sha256: 9a7f14b22c8e01f3d884e19c... · 模型回执: DeepSeek-Reasoner</text>
+        <text x="26" y="148" class="sans" font-size="11" fill="#81858C">SHA-256: 9a7f14b2... · 推理回执可在消息右下角「用量」中查看</text>
       </g>
 
-      <!-- Panel 2: Asset Hardware Triad Ledger -->
+      <!-- Panel 2: Hardware Triad Ledger -->
       <g transform="translate(0, 282)">
         <rect x="0" y="0" width="504" height="164" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">关联物理资产三元台账（抽样展示 2 / 16 台）</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">关联物理资产三元台账（共 16 台，展示前 2 台）</text>
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
         <rect x="16" y="46" width="472" height="48" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
         <text x="26" y="64" class="sans" font-size="12" font-weight="500" fill="#0F1115">node-b301（DC-East / Rack-03 / U04）</text>
-        <text x="476" y="64" text-anchor="end" class="sans" font-size="11" fill="#4176E6">待交付 · 覆盖 100%</text>
+        <rect x="396" y="51" width="80" height="18" rx="9" fill="#EDF3FE" />
+        <text x="436" y="63.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付 100%</text>
         <text x="26" y="82" class="mono" font-size="10.5" fill="#61666B">SN: CN95A001 · sys_uuid: 81ab... · perm_mac: 0c:42:a1:9a:01:10</text>
 
         <rect x="16" y="102" width="472" height="48" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
         <text x="26" y="120" class="sans" font-size="12" font-weight="500" fill="#0F1115">node-b302（DC-East / Rack-03 / U06）</text>
-        <text x="476" y="120" text-anchor="end" class="sans" font-size="11" fill="#4176E6">待交付 · 覆盖 100%</text>
+        <rect x="396" y="107" width="80" height="18" rx="9" fill="#EDF3FE" />
+        <text x="436" y="119.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付 100%</text>
         <text x="26" y="138" class="mono" font-size="10.5" fill="#61666B">SN: CN95A002 · sys_uuid: 81ab... · perm_mac: 0c:42:a1:9a:01:14</text>
       </g>
 
-      <!-- Panel 3: 7d Health Trend & Read-Only Topology Summary -->
+      <!-- Panel 3: 7d Health Trend -->
       <g transform="translate(0, 460)">
         <rect x="0" y="0" width="504" height="146" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">7 日在役率趋势与只读拓扑链路</text>
-        <text x="488" y="24" text-anchor="end" class="sans" font-size="11" fill="#61666B">24h / 7d / 30d 聚合</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">7 日健康趋势与只读拓扑概览</text>
+        <text x="488" y="24" text-anchor="end" class="sans" font-size="11" fill="#61666B">近 24 小时 / 7 天 / 30 天</text>
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
-        <!-- Mini stacked bar / sparkline for 7d -->
-        <text x="16" y="60" class="sans" font-size="11.5" fill="#61666B">近 7 天节点健康与故障分布（堆叠柱状）：</text>
+        <text x="16" y="60" class="sans" font-size="11.5" fill="#61666B">近 7 天节点在役率与故障分布：</text>
         <g transform="translate(16, 72)">
           <rect x="0" y="10" width="24" height="30" rx="3" fill="#4176E6" />
           <rect x="34" y="10" width="24" height="30" rx="3" fill="#4176E6" />
@@ -197,19 +206,19 @@
           <rect x="170" y="10" width="24" height="30" rx="3" fill="#4176E6" />
           <rect x="204" y="10" width="24" height="30" rx="3" fill="#4176E6" />
           <text x="242" y="22" class="sans" font-size="11.5" fill="#0F1115">IB Leaf-03/04 上行冗余正常</text>
-          <text x="242" y="38" class="sans" font-size="11" fill="#61666B">12-03 曾出现 1 次短暂告警已闭环</text>
+          <text x="242" y="38" class="sans" font-size="11" fill="#61666B">12-03 曾发生 1 次瞬时告警已闭环</text>
         </g>
-        <text x="16" y="132" class="sans" font-size="11" fill="#81858C">注：无覆盖节点不计入健康率，空轮次留空展示</text>
+        <text x="16" y="132" class="sans" font-size="11" fill="#81858C">注：无覆盖节点与空轮次显式留空，不混入 0 值误导判断</text>
       </g>
 
       <!-- Action Footer -->
-      <g transform="translate(0, 622)">
+      <g transform="translate(0, 628)">
         <rect x="0" y="0" width="146" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="73" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">展开完整拓扑编辑器</text>
-        <rect x="156" y="0" width="166" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="239" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">标记上次输出为纠正</text>
-        <rect x="332" y="0" width="172" height="32" rx="8" fill="#0F1115" />
-        <text x="418" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">打开 outputs/ 验收文件</text>
+        <text x="73" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">打开资产拓扑视图</text>
+        <rect x="156" y="0" width="146" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="229" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">在对话中引用续办</text>
+        <rect x="312" y="0" width="192" height="32" rx="8" fill="#0F1115" />
+        <text x="408" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">在「文件」页签打开报告</text>
       </g>
     </g>
   </g>
