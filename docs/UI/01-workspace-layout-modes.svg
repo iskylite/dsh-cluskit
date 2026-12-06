@@ -10,209 +10,215 @@
     </style>
   </defs>
 
-  <!-- Outer Desktop Frame -->
-  <rect width="1280" height="820" fill="#F7F8FA"/>
-  <rect x="0" y="0" width="1280" height="820" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <!-- Outer Desktop Window (True DSH 3-column AppFrame: no fake top bar) -->
+  <rect width="1280" height="820" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
 
-  <!-- Top Bar (44px DSH Desktop Chrome) -->
-  <rect x="0" y="0" width="1280" height="44" fill="#FAFAFA"/>
-  <line x1="0" y1="44" x2="1280" y2="44" stroke="#E5E5E5" stroke-width="1"/>
-  <!-- Traffic lights -->
+  <!-- ===================================================================== -->
+  <!-- LEFT COLUMN: DSH Native SidebarRoot (x: 0..252)                        -->
+  <!-- ===================================================================== -->
+  <rect x="0" y="0" width="252" height="820" rx="12" fill="#F9FAFB"/>
+  <rect x="240" y="0" width="12" height="820" fill="#F9FAFB"/>
+  <line x1="252" y1="0" x2="252" y2="820" stroke="#E5E5E5" stroke-width="1"/>
+
+  <!-- Top Brand Row: macOS traffic lights + DSH Brand + Collapse Icon (Native) -->
   <circle cx="20" cy="22" r="5.5" fill="#FF5F57"/>
   <circle cx="38" cy="22" r="5.5" fill="#FEBC2E"/>
   <circle cx="56" cy="22" r="5.5" fill="#28C840"/>
-  <!-- Brand + Breadcrumb -->
-  <text x="82" y="26" class="font" font-size="13" font-weight="600" fill="#111827">dsh-cluskit</text>
-  <rect x="164" y="12" width="108" height="20" rx="10" fill="#EDF3FE"/>
-  <text x="174" y="25" class="font" font-size="11" font-weight="500" fill="#4176E6">Desktop · 在线</text>
+  <!-- DeepSeek Brand Mark + Name -->
+  <circle cx="84" cy="22" r="9" fill="#4176E6"/>
+  <text x="80" y="25.5" class="font" font-size="10" font-weight="700" fill="#FFFFFF">D</text>
+  <text x="100" y="26" class="font primary-text" font-size="13.5" font-weight="600">DeepSeek</text>
+  <!-- Collapse icon (right of brand row) -->
+  <rect x="218" y="12" width="22" height="20" rx="5" fill="#EFEFEF"/>
+  <text x="224" y="26" class="font sec-text" font-size="11">◧</text>
 
-  <!-- Search box -->
-  <rect x="430" y="9" width="380" height="26" rx="8" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="444" y="26" class="font muted" font-size="12">搜索会话、资产 SN、POD 或任务号…</text>
+  <!-- Native "+ 新建会话" Row (subtle native button, NOT heavy blue) -->
+  <rect x="12" y="46" width="228" height="32" rx="8" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="24" y="66" class="font primary-text" font-size="12.5">✎  新建会话</text>
+  <text x="214" y="66" class="font muted" font-size="10.5">⌘N</text>
 
-  <!-- Right Top Controls: DeepSeek Official Account + Ops DB status -->
-  <rect x="970" y="11" width="110" height="22" rx="11" fill="#E6FAED"/>
-  <circle cx="983" cy="22" r="4" fill="#22C55E"/>
-  <text x="992" y="26" class="font" font-size="11" font-weight="500" fill="#166534">ops.db WAL 正常</text>
-  <rect x="1090" y="10" width="174" height="24" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <circle cx="1104" cy="22" r="7" fill="#4176E6"/>
-  <text x="1101" y="25" class="font" font-size="9" font-weight="600" fill="#FFFFFF">D</text>
-  <text x="1117" y="26" class="font sec-text" font-size="11">DeepSeek 官方账号 · 已登录</text>
+  <!-- Native sidebar.panellist Section (Global Panel Icons) -->
+  <!-- 1) ADDITIVE PLUGIN ENTRY: Personal Ops Assistant -->
+  <rect x="10" y="88" width="232" height="38" rx="8" fill="#EDF3FE" stroke="#4176E6" stroke-width="1" stroke-dasharray="4 2"/>
+  <text x="22" y="111" class="font" font-size="12.5" font-weight="600" fill="#4176E6">🛡  个人运维助手</text>
+  <!-- Native sidebar.panellist.trailing badge -->
+  <rect x="172" y="98" width="20" height="18" rx="9" fill="#4176E6"/>
+  <text x="179" y="111" class="font" font-size="10.5" font-weight="600" fill="#FFFFFF">2</text>
+  <rect x="196" y="98" width="40" height="18" rx="5" fill="#FFFFFF"/>
+  <text x="200" y="110" class="font" font-size="9" font-weight="600" fill="#4176E6">插件项</text>
 
-  <!-- LEFT SIDEBAR (248px) -->
-  <rect x="0" y="44" width="248" height="776" fill="#FAFAFA"/>
-  <line x1="248" y1="44" x2="248" y2="820" stroke="#E5E5E5" stroke-width="1"/>
+  <!-- 2) Native DSH sidebar.panellist entries kept intact -->
+  <rect x="12" y="130" width="228" height="30" rx="8" fill="transparent"/>
+  <text x="22" y="149" class="font sec-text" font-size="12.5">🕒  定时任务</text>
+  <text x="180" y="149" class="font muted" font-size="9.5">DSH 原生</text>
 
-  <!-- New Session Button -->
-  <rect x="14" y="58" width="220" height="34" rx="10" fill="#4176E6"/>
-  <text x="86" y="79" class="font" font-size="13" font-weight="500" fill="#FFFFFF">+ 新建会话</text>
+  <rect x="12" y="162" width="228" height="30" rx="8" fill="transparent"/>
+  <text x="22" y="181" class="font sec-text" font-size="12.5">🧩  插件</text>
+  <text x="180" y="181" class="font muted" font-size="9.5">DSH 原生</text>
 
-  <!-- Global Workbench Navigation (main slot entries) -->
-  <text x="16" y="114" class="font muted" font-size="11" font-weight="600">工作台视图 (MAIN SLOTS)</text>
+  <line x1="14" y1="202" x2="238" y2="202" stroke="#E5E5E5" stroke-width="1"/>
 
-  <rect x="12" y="124" width="224" height="32" rx="8" fill="#EDF3FE"/>
-  <text x="26" y="144" class="font" font-size="12.5" font-weight="600" fill="#4176E6">💬 对话与当前事项</text>
+  <!-- Native sidebar.workspaces Region (100% Untouched DSH Multi-Session List) -->
+  <text x="16" y="222" class="font muted" font-size="11" font-weight="600">普通会话（DSH 原生不变）</text>
+  <rect x="12" y="232" width="228" height="28" rx="7" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="22" y="250" class="font muted" font-size="11.5">🔍 搜索会话…</text>
 
-  <rect x="12" y="160" width="224" height="32" rx="8" fill="transparent"/>
-  <text x="26" y="180" class="font primary-text" font-size="12.5">🖥️ 集群运维工作台</text>
-  <rect x="184" y="167" width="44" height="18" rx="9" fill="#FEF5E7"/>
-  <text x="192" y="180" class="font" font-size="10" font-weight="600" fill="#B45309">2 待决</text>
+  <!-- Native Ordinary Sessions (Cannot dispatch ops tasks; MCP opt-in only) -->
+  <rect x="12" y="270" width="228" height="44" rx="8" fill="transparent"/>
+  <text x="22" y="289" class="font primary-text" font-size="12.5">编写日志解析 Python 脚本</text>
+  <text x="22" y="305" class="font muted" font-size="10.5">原生会话 · MCP 默认未接入</text>
 
-  <rect x="12" y="196" width="224" height="32" rx="8" fill="transparent"/>
-  <text x="26" y="216" class="font primary-text" font-size="12.5">🔌 受控 MCP 网关 (3)</text>
+  <rect x="12" y="320" width="228" height="44" rx="8" fill="transparent"/>
+  <text x="22" y="339" class="font primary-text" font-size="12.5">分析 clusconf 输出 JSON</text>
+  <text x="22" y="355" class="font muted" font-size="10.5">原生会话 · 已手动启用只读 MCP</text>
 
-  <rect x="12" y="232" width="224" height="32" rx="8" fill="transparent"/>
-  <text x="26" y="252" class="font primary-text" font-size="12.5">💾 备份、恢复与 RSI</text>
+  <rect x="12" y="370" width="228" height="44" rx="8" fill="transparent"/>
+  <text x="22" y="389" class="font primary-text" font-size="12.5">重构告警收敛脚本</text>
+  <text x="22" y="405" class="font muted" font-size="10.5">原生会话 · Bash / Creator 可用</text>
 
-  <line x1="16" y1="278" x2="232" y2="278" stroke="#E5E5E5" stroke-width="1"/>
+  <!-- Native Sidebar Footer: Settings (contains MCP/Backup/RSI cards) + Account -->
+  <line x1="14" y1="734" x2="238" y2="734" stroke="#E5E5E5" stroke-width="1"/>
+  <rect x="12" y="742" width="228" height="32" rx="8" fill="transparent"/>
+  <text x="22" y="762" class="font sec-text" font-size="12.5">⚙  设置</text>
+  <text x="96" y="762" class="font muted" font-size="10">(含 MCP / 备份 / RSI 组)</text>
 
-  <!-- Multi-Session List (shows hybrid multi-session + ordinary chat) -->
-  <text x="16" y="300" class="font muted" font-size="11" font-weight="600">多会话列表（按主题自由隔离）</text>
+  <rect x="12" y="778" width="228" height="34" rx="8" fill="transparent"/>
+  <circle cx="28" cy="795" r="9" fill="#4176E6"/>
+  <text x="24" y="799" class="font" font-size="10" font-weight="600" fill="#FFFFFF">D</text>
+  <text x="44" y="799" class="font primary-text" font-size="12">DeepSeek 官方账号</text>
 
-  <!-- Active Session: Multi-task inside one session -->
-  <rect x="12" y="312" width="224" height="58" rx="10" fill="#FFFFFF" stroke="#4176E6" stroke-width="1.2"/>
-  <text x="22" y="332" class="font primary-text" font-size="12.5" font-weight="600">POD7 纳管与全套基准推进</text>
-  <text x="22" y="349" class="font muted" font-size="11">单会话内含 2 个并行事项 · 1 运行中</text>
-  <rect x="22" y="355" width="48" height="8" rx="4" fill="#EDF3FE"/>
+  <!-- ===================================================================== -->
+  <!-- CENTER COLUMN: main slot -> cluskit-assistant (x: 252..900, w: 648)   -->
+  <!-- ===================================================================== -->
+  <rect x="252" y="0" width="648" height="820" fill="#FFFFFF"/>
+  <line x1="900" y1="0" x2="900" y2="820" stroke="#E5E5E5" stroke-width="1"/>
 
-  <!-- Session 2 -->
-  <rect x="12" y="378" width="224" height="48" rx="10" fill="transparent"/>
-  <text x="22" y="398" class="font primary-text" font-size="12.5">POD2 p2c0 DCU 故障排查</text>
-  <text x="22" y="414" class="font muted" font-size="11">五步故障 · 等待 NHC 独立复检</text>
+  <!-- Clean DSH Conversation Header (48px) -->
+  <text x="276" y="30" class="font primary-text" font-size="14.5" font-weight="600">个人运维助手</text>
+  <rect x="372" y="14" width="142" height="20" rx="10" fill="#EDF3FE"/>
+  <text x="382" y="28" class="font" font-size="10.5" font-weight="500" fill="#4176E6">单一持续时间线 · 2 活跃</text>
+  <rect x="852" y="12" width="32" height="24" rx="6" fill="#F5F5F5"/>
+  <text x="862" y="28" class="font sec-text" font-size="12">◨</text>
+  <line x1="252" y1="48" x2="900" y2="48" stroke="#E5E5E5" stroke-width="1"/>
 
-  <!-- Session 3: Pure coding / ordinary chat -->
-  <rect x="12" y="434" width="224" height="48" rx="10" fill="transparent"/>
-  <text x="22" y="454" class="font primary-text" font-size="12.5">编写日志解析 Python 脚本</text>
-  <text x="22" y="470" class="font muted" font-size="11">普通对话 / 原生 Bash 模式</text>
+  <!-- User Bubble 1 (DSH style: #EDF3FE pill) -->
+  <rect x="526" y="68" width="350" height="40" rx="14" fill="#EDF3FE"/>
+  <text x="542" y="92" class="font primary-text" font-size="13">用 clusconf 对 POD7 网段做一次只读发现，核验硬件身份</text>
 
-  <!-- Session 4 -->
-  <rect x="12" y="490" width="224" height="48" rx="10" fill="transparent"/>
-  <text x="22" y="510" class="font primary-text" font-size="12.5">每日定时巡检计划配置</text>
-  <text x="22" y="526" class="font muted" font-size="11">dsh-schedule · 02:00 UTC 触发</text>
+  <!-- Assistant Turn 1 + Settled DSH ActionCard -->
+  <circle cx="284" cy="134" r="12" fill="#4176E6"/>
+  <text x="279" y="138" class="font" font-size="10" font-weight="700" fill="#FFFFFF">DS</text>
+  <text x="306" y="138" class="font primary-text" font-size="13">已通过受控 MCP (clusconf) 完成扫描，10 台节点符合三元硬件身份验证：</text>
 
-  <!-- Bottom Sidebar Hint -->
-  <rect x="14" y="754" width="220" height="52" rx="10" fill="#F3F4F6"/>
-  <text x="24" y="774" class="font sec-text" font-size="11" font-weight="600">原生能力全保留</text>
-  <text x="24" y="792" class="font muted" font-size="10.5">Bash / Creator / Goal / Subagent 可用</text>
+  <!-- Native DSH ActionCard frame (16px radius, 0.5px border) -->
+  <rect x="306" y="152" width="570" height="84" rx="16" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="326" y="178" class="font primary-text" font-size="14.5" font-weight="500">发现批次纳管 · POD7-Batch-1206</text>
+  <rect x="562" y="164" width="58" height="20" rx="10" fill="#E6FAED"/>
+  <text x="574" y="178" class="font" font-size="11" fill="#166534">已纳管</text>
+  <text x="326" y="200" class="font sec-text" font-size="12">SN + 系统 UUID + Redfish UUID 交叉印证通过 (10/10 节点)，无 IP 误合并</text>
+  <text x="326" y="222" class="font muted" font-size="11">Operation: op_disc_091 · 已写入 ops.db</text>
+  <text x="770" y="222" class="font brand" font-size="11.5" font-weight="500">在右栏查看详情 →</text>
 
-  <!-- CENTER CONVERSATION PANE (x: 248..900, width: 652) -->
-  <rect x="248" y="44" width="652" height="776" fill="#FFFFFF"/>
-  <line x1="900" y1="44" x2="900" y2="820" stroke="#E5E5E5" stroke-width="1"/>
+  <!-- User Bubble 2 (Concurrent Task 2 on the SAME persistent timeline) -->
+  <rect x="498" y="254" width="378" height="40" rx="14" fill="#EDF3FE"/>
+  <text x="514" y="278" class="font primary-text" font-size="13">接着对 POD7 发起全套基准预演（40 卡 SM=60 含 DeepEP）</text>
 
-  <!-- Session Header (48px) -->
-  <rect x="248" y="44" width="652" height="48" fill="#FFFFFF"/>
-  <line x1="248" y1="92" x2="900" y2="92" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="270" y="73" class="font primary-text" font-size="14" font-weight="600">POD7 纳管与全套基准推进</text>
-  <rect x="448" y="61" width="118" height="20" rx="10" fill="#EDF3FE"/>
-  <text x="458" y="75" class="font" font-size="11" font-weight="500" fill="#4176E6">本会话关联 2 个事项</text>
-  <rect x="786" y="60" width="96" height="24" rx="8" fill="#F5F5F5"/>
-  <text x="798" y="76" class="font sec-text" font-size="11">折叠右栏 ▸</text>
+  <!-- Assistant Turn 2 + Active DSH ActionCard -->
+  <circle cx="284" cy="320" r="12" fill="#4176E6"/>
+  <text x="279" y="324" class="font" font-size="10" font-weight="700" fill="#FFFFFF">DS</text>
+  <text x="306" y="324" class="font primary-text" font-size="13">已生成基准预演方案，并检查全部叶节点物理占用（当前均空闲）：</text>
 
-  <!-- User Bubble 1 -->
-  <rect x="520" y="108" width="356" height="42" rx="12" fill="#EDF3FE"/>
-  <text x="536" y="133" class="font primary-text" font-size="13">用 clusconf 对 POD7 网段做一次只读发现，核验硬件身份</text>
+  <rect x="306" y="338" width="570" height="184" rx="16" fill="#FFFFFF" stroke="#4176E6" stroke-width="1.2"/>
+  <text x="326" y="366" class="font primary-text" font-size="15" font-weight="500">基准执行预演 · POD7 全套基准 (40 卡 SM=60)</text>
+  <rect x="786" y="350" width="70" height="22" rx="11" fill="#FEF5E7"/>
+  <text x="798" y="365" class="font" font-size="11" fill="#B45309">待你确认</text>
 
-  <!-- Assistant Reply 1 + Task 1 ActionCard (Settled) -->
-  <circle cx="282" cy="178" r="13" fill="#4176E6"/>
-  <text x="277" y="182" class="font" font-size="11" font-weight="700" fill="#FFFFFF">DS</text>
-  <text x="306" y="182" class="font primary-text" font-size="13">已通过受控 MCP (clusconf) 完成只读扫描，共 10 台符合三元硬件身份验证：</text>
+  <text x="326" y="390" class="font sec-text" font-size="12.5">包含测项：HPL · RCCL AllReduce · OSU · STREAM · HSL 矩阵 · DeepEP</text>
+  <rect x="326" y="404" width="530" height="46" rx="10" fill="#FAFAFA" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="340" y="423" class="font mono sec-text" font-size="11">snapshotDigest: sha256:9f84c2...a1e  |  物理占用: 10/10 空闲 (0 冲突)</text>
+  <text x="340" y="441" class="font sec-text" font-size="11.5">点击确认时由 reconcile() 实时核对 physical_holds 与 Cluskit2 stdio 状态</text>
 
-  <!-- DSH ActionCard 1 (Settled compact card) -->
-  <rect x="306" y="196" width="570" height="86" rx="14" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="324" y="220" class="font primary-text" font-size="14" font-weight="500">发现批次纳管 · POD7-Batch-1206</text>
-  <rect x="556" y="206" width="66" height="20" rx="10" fill="#E6FAED"/>
-  <text x="568" y="220" class="font" font-size="11" font-weight="500" fill="#166534">已纳管</text>
-  <text x="324" y="242" class="font sec-text" font-size="12">SN + 系统 UUID + Redfish UUID 交叉印证通过 (10/10 节点)，无 IP 误合并</text>
-  <text x="324" y="266" class="font muted" font-size="11">Operation: op_disc_091 · 已写入 ops.db</text>
-  <text x="772" y="266" class="font brand" font-size="11.5" font-weight="500">在右栏查看详情 →</text>
+  <rect x="646" y="472" width="66" height="30" rx="8" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="667" y="491" class="font sec-text" font-size="12">取消</text>
+  <rect x="720" y="472" width="66" height="30" rx="8" fill="#F5F5F5"/>
+  <text x="739" y="491" class="font primary-text" font-size="12">详情</text>
+  <rect x="794" y="472" width="64" height="30" rx="8" fill="#4176E6"/>
+  <text x="802" y="491" class="font" font-size="12" font-weight="500" fill="#FFFFFF">确认派发</text>
 
-  <!-- User Bubble 2 (Second task in SAME session) -->
-  <rect x="498" y="298" width="378" height="42" rx="12" fill="#EDF3FE"/>
-  <text x="514" y="323" class="font primary-text" font-size="13">接着对 POD7 发起全套基准预演（40 卡 SM=60 含 DeepEP）</text>
+  <!-- DSH Native-Styled Composer at Bottom -->
+  <rect x="276" y="688" width="600" height="112" rx="16" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
+  <text x="296" y="718" class="font muted" font-size="13">给个人运维助手发送指令，用 @ 靶向指定任务/资产，或 / 查看运维命令…</text>
+  <!-- Bottom Composer Row (Native DSH style) -->
+  <rect x="292" y="758" width="32" height="28" rx="8" fill="#F5F5F5"/>
+  <text x="303" y="777" class="font sec-text" font-size="14">+</text>
+  <rect x="332" y="758" width="142" height="28" rx="8" fill="#F5F5F5"/>
+  <text x="342" y="776" class="font sec-text" font-size="11.5">deepseek-v4-pro ▾</text>
+  <rect x="482" y="758" width="122" height="28" rx="8" fill="#E6FAED"/>
+  <text x="492" y="776" class="font" font-size="11" fill="#166534">🛡 只读 MCP 3 启用</text>
+  <circle cx="848" cy="772" r="14" fill="#4176E6"/>
+  <text x="843" y="777" class="font" font-size="13" font-weight="700" fill="#FFFFFF">↑</text>
 
-  <!-- Assistant Reply 2 + Task 2 ActionCard (Pending confirmation, active in rightbar) -->
-  <circle cx="282" cy="368" r="13" fill="#4176E6"/>
-  <text x="277" y="372" class="font" font-size="11" font-weight="700" fill="#FFFFFF">DS</text>
-  <text x="306" y="372" class="font primary-text" font-size="13">已生成基准预演方案，并检查全部叶节点物理占用（当前均空闲）：</text>
+  <!-- ===================================================================== -->
+  <!-- RIGHT COLUMN: DSH ui-sidebar-right / DockKit (x: 900..1280, w: 380)   -->
+  <!-- ===================================================================== -->
+  <rect x="900" y="0" width="380" height="820" fill="#FAFAFA"/>
 
-  <!-- DSH ActionCard 2 (Active, highlighted border) -->
-  <rect x="306" y="386" width="570" height="194" rx="16" fill="#FFFFFF" stroke="#4176E6" stroke-width="1.2"/>
-  <text x="326" y="414" class="font primary-text" font-size="15.5" font-weight="500">基准执行预演 · POD7 全套基准 (40 卡 SM=60)</text>
-  <rect x="786" y="398" width="72" height="22" rx="11" fill="#FEF5E7"/>
-  <text x="798" y="413" class="font" font-size="11" font-weight="500" fill="#B45309">待你确认</text>
+  <!-- Native DockKit Tab Strip (shows additive Ops Detail tab alongside native File/Terminal tabs) -->
+  <rect x="900" y="0" width="380" height="48" fill="#FFFFFF"/>
+  <line x1="900" y1="48" x2="1280" y2="48" stroke="#E5E5E5" stroke-width="1"/>
+  <!-- Active additive DockKit tab -->
+  <rect x="912" y="10" width="140" height="28" rx="7" fill="#EDF3FE" stroke="#4176E6" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="922" y="28" class="font" font-size="11.5" font-weight="600" fill="#4176E6">📋 事项详情 · POD7</text>
+  <!-- Native DockKit tabs preserved -->
+  <rect x="1060" y="10" width="58" height="28" rx="7" fill="transparent"/>
+  <text x="1074" y="28" class="font muted" font-size="11.5">文件</text>
+  <rect x="1122" y="10" width="58" height="28" rx="7" fill="transparent"/>
+  <text x="1136" y="28" class="font muted" font-size="11.5">终端</text>
+  <text x="1218" y="28" class="font muted" font-size="10">DockKit</text>
 
-  <text x="326" y="438" class="font sec-text" font-size="12.5">包含测项：HPL · RCCL AllReduce · OSU · STREAM · HSL 矩阵 · DeepEP</text>
-  <rect x="326" y="452" width="530" height="46" rx="10" fill="#F9FAFB" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="340" y="471" class="font mono sec-text" font-size="11">snapshotDigest: sha256:9f84c2...a1e  |  物理占用检查: 10/10 节点空闲 (0 冲突)</text>
-  <text x="340" y="489" class="font sec-text" font-size="11.5">提交前将通过 reconcile() 复核 physical_holds 互斥锁与 Cluskit2 stdio 就绪状态</text>
-
-  <text x="326" y="520" class="font muted" font-size="11.5">适配器：benchmark.cluskit_stdio（专用隔离通道，不进入模型自动工具集）</text>
-
-  <!-- Card Footer Buttons -->
-  <rect x="614" y="534" width="72" height="30" rx="8" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="638" y="553" class="font sec-text" font-size="12">取消</text>
-  <rect x="694" y="534" width="84" height="30" rx="8" fill="#F5F5F5"/>
-  <text x="710" y="553" class="font primary-text" font-size="12">在右栏编辑</text>
-  <rect x="786" y="534" width="72" height="30" rx="8" fill="#4176E6"/>
-  <text x="798" y="553" class="font" font-size="12" font-weight="500" fill="#FFFFFF">确认派发</text>
-
-  <!-- Composer Area (Bottom of Center Column) -->
-  <rect x="270" y="692" width="608" height="110" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1"/>
-  <text x="288" y="720" class="font muted" font-size="13">输入运维指令、普通对话，或用 / 调用命令与 @ 引用材料/资产…</text>
-  <!-- Bottom Composer Toolbar -->
-  <rect x="284" y="762" width="76" height="26" rx="7" fill="#F5F5F5"/>
-  <text x="295" y="779" class="font sec-text" font-size="11.5">+ 材料</text>
-  <rect x="368" y="762" width="142" height="26" rx="7" fill="#F5F5F5"/>
-  <text x="379" y="779" class="font sec-text" font-size="11.5">🤖 deepseek-v4-pro ▾</text>
-  <rect x="518" y="762" width="124" height="26" rx="7" fill="#E6FAED"/>
-  <text x="528" y="779" class="font" font-size="11" fill="#166534">🛡 只读 MCP 3 已授权</text>
-  <rect x="802" y="760" width="62" height="28" rx="8" fill="#4176E6"/>
-  <text x="820" y="778" class="font" font-size="12" font-weight="500" fill="#FFFFFF">发送</text>
-
-  <!-- RIGHT SIDEBAR (ui-sidebar-right / DockKit, width: 380, x: 900..1280) -->
-  <rect x="900" y="44" width="380" height="776" fill="#FAFAFA"/>
-  <!-- Header -->
-  <rect x="900" y="44" width="380" height="48" fill="#FFFFFF"/>
-  <line x1="900" y1="92" x2="1280" y2="92" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="920" y="73" class="font primary-text" font-size="13.5" font-weight="600">事项详情 · POD7 基准推进</text>
-  <rect x="1186" y="60" width="78" height="22" rx="11" fill="#EDF3FE"/>
-  <text x="1196" y="75" class="font" font-size="11" font-weight="500" fill="#4176E6">3.5s 单飞轮询</text>
-
-  <!-- 4 Tabs -->
-  <rect x="916" y="104" width="348" height="32" rx="8" fill="#F3F4F6"/>
-  <rect x="920" y="108" width="80" height="24" rx="6" fill="#FFFFFF"/>
-  <text x="947" y="124" class="font primary-text" font-size="12" font-weight="600">概览</text>
-  <text x="1014" y="124" class="font sec-text" font-size="12">作业对账</text>
-  <text x="1096" y="124" class="font sec-text" font-size="12">双覆盖</text>
-  <text x="1184" y="124" class="font sec-text" font-size="12">回执证据</text>
+  <!-- Inside Ops Detail Tab: 4 Sub-tabs -->
+  <rect x="916" y="60" width="348" height="32" rx="8" fill="#EFEFEF"/>
+  <rect x="920" y="64" width="80" height="24" rx="6" fill="#FFFFFF"/>
+  <text x="947" y="80" class="font primary-text" font-size="12" font-weight="600">概览</text>
+  <text x="1014" y="80" class="font sec-text" font-size="12">作业对账</text>
+  <text x="1096" y="80" class="font sec-text" font-size="12">双覆盖</text>
+  <text x="1184" y="80" class="font sec-text" font-size="12">回执证据</text>
 
   <!-- Control Header & Status -->
-  <rect x="916" y="148" width="348" height="96" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="932" y="170" class="font primary-text" font-size="12.5" font-weight="600">控制状态：待确认派发</text>
-  <text x="932" y="190" class="font mono muted" font-size="11">control_intent: run  |  control_revision: 3</text>
-  <text x="932" y="208" class="font mono muted" font-size="11">physical_holds: 未加锁（预演阶段）</text>
-  <rect x="932" y="216" width="66" height="20" rx="6" fill="#F5F5F5"/>
-  <text x="945" y="230" class="font sec-text" font-size="11">暂停派发</text>
-  <rect x="1006" y="216" width="66" height="20" rx="6" fill="#F5F5F5"/>
-  <text x="1019" y="230" class="font sec-text" font-size="11">跳过测项</text>
+  <rect x="916" y="104" width="348" height="100" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="932" y="128" class="font primary-text" font-size="12.5" font-weight="600">控制状态：待确认派发</text>
+  <rect x="1172" y="112" width="80" height="20" rx="10" fill="#EDF3FE"/>
+  <text x="1182" y="126" class="font" font-size="10" fill="#4176E6">3.5s 单飞轮询</text>
+  <text x="932" y="148" class="font mono muted" font-size="11">control_intent: run  |  control_revision: 3</text>
+  <text x="932" y="166" class="font mono muted" font-size="11">physical_holds: 未加锁（预演阶段）</text>
+  <rect x="932" y="176" width="68" height="20" rx="6" fill="#F5F5F5"/>
+  <text x="944" y="190" class="font sec-text" font-size="11">暂停派发</text>
+  <rect x="1008" y="176" width="68" height="20" rx="6" fill="#F5F5F5"/>
+  <text x="1020" y="190" class="font sec-text" font-size="11">跳过测项</text>
 
   <!-- Target Assets Summary -->
-  <rect x="916" y="256" width="348" height="176" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="932" y="280" class="font primary-text" font-size="12.5" font-weight="600">冻结影响对象（POD7 · 10 节点）</text>
-  <text x="932" y="302" class="font mono sec-text" font-size="11">• p7c0 ~ p7c9 (asset_state: 待调试)</text>
-  <text x="932" y="322" class="font mono sec-text" font-size="11">• 物理持有锁: 0 冲突 / 0 未知占用</text>
-  <text x="932" y="342" class="font mono sec-text" font-size="11">• NHC 独立健康绑定: nhc-mcp (rev #4)</text>
-  <text x="932" y="362" class="font mono sec-text" font-size="11">• 受理基线必测项: 6 项 (100% 保留)</text>
-  <rect x="932" y="380" width="316" height="36" rx="8" fill="#EDF3FE"/>
-  <text x="944" y="402" class="font" font-size="11.5" fill="#4176E6">关窗不停止本地 Host，重启后按原 job_id 自动对账</text>
+  <rect x="916" y="216" width="348" height="172" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="932" y="240" class="font primary-text" font-size="12.5" font-weight="600">冻结影响对象（POD7 · 10 节点）</text>
+  <text x="932" y="262" class="font mono sec-text" font-size="11">• p7c0 ~ p7c9 (asset_state: 待调试)</text>
+  <text x="932" y="282" class="font mono sec-text" font-size="11">• 物理持有锁: 0 冲突 / 0 未知占用</text>
+  <text x="932" y="302" class="font mono sec-text" font-size="11">• NHC 独立健康绑定: nhc-mcp (rev #4)</text>
+  <text x="932" y="322" class="font mono sec-text" font-size="11">• 受理基线必测项: 6 项 (100% 保留)</text>
+  <rect x="932" y="340" width="316" height="34" rx="8" fill="#EDF3FE"/>
+  <text x="944" y="361" class="font" font-size="11.5" fill="#4176E6">关窗不停止本地 Host，重启按原 job_id 对账</text>
 
-  <!-- Recent Operation / Wait Trail -->
-  <rect x="916" y="444" width="348" height="170" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
-  <text x="932" y="468" class="font primary-text" font-size="12.5" font-weight="600">确定性 Operation / Wait 轨迹</text>
-  <text x="932" y="492" class="font mono sec-text" font-size="11">[已完成] op_disc_091 · clusconf discover</text>
-  <text x="944" y="510" class="font muted" font-size="11">key: req_20261206_01 · 10/10 身份合并</text>
-  <line x1="932" y1="524" x2="1248" y2="524" stroke="#F3F4F6" stroke-width="1"/>
-  <text x="932" y="544" class="font mono" font-size="11" fill="#B45309">[待确认] op_bench_preview_092</text>
-  <text x="944" y="562" class="font muted" font-size="11">将在确认瞬间写 physical_holds 再发 bench_run</text>
-  <text x="944" y="582" class="font muted" font-size="11">若应答丢失：仅按原键 task_status 查证，绝不重发</text>
+  <!-- Operation / Wait Trail -->
+  <rect x="916" y="400" width="348" height="168" rx="12" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="932" y="424" class="font primary-text" font-size="12.5" font-weight="600">确定性 Operation / Wait 轨迹</text>
+  <text x="932" y="448" class="font mono sec-text" font-size="11">[已完成] op_disc_091 · clusconf discover</text>
+  <text x="944" y="466" class="font muted" font-size="11">key: req_20261206_01 · 10/10 身份合并</text>
+  <line x1="932" y1="480" x2="1248" y2="480" stroke="#F3F4F6" stroke-width="1"/>
+  <text x="932" y="500" class="font mono" font-size="11" fill="#B45309">[待确认] op_bench_preview_092</text>
+  <text x="944" y="518" class="font muted" font-size="11">将在确认瞬间写 physical_holds 再发 bench_run</text>
+  <text x="944" y="538" class="font muted" font-size="11">若应答丢失：仅按原键 task_status 查证，绝不重发</text>
+
+  <!-- Boundary Legend Box at bottom right -->
+  <rect x="916" y="728" width="348" height="76" rx="10" fill="#FFFFFF" stroke="#E5E5E5" stroke-width="1"/>
+  <text x="930" y="750" class="font primary-text" font-size="11.5" font-weight="600">DSH UI 改造边界说明</text>
+  <text x="930" y="770" class="font sec-text" font-size="11">• 虚线蓝框为插件通过 ui-slots 增量注册的入口/Tab</text>
+  <text x="930" y="788" class="font sec-text" font-size="11">• 其余三栏外壳、会话列表、文件/终端/设置均 100% 原生不变</text>
 </svg>

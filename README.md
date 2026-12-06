@@ -43,4 +43,4 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 SVG 效果图（注：`01-workspace-layout-modes.svg` 待按“固定个人运维助手单时间线 + 无独立工作台”做新一轮视觉对齐后更新）
+- [docs/UI/README.md](docs/UI/README.md) — DeepSeek Harness 原生视觉规范与 3 张高保真 SVG 效果图（零改 DSH 原生壳的 Slot 增量挂载布局、4 类运维 ActionCard 画廊、RCCL + HSL 性能图表与双分母覆盖卡片）
