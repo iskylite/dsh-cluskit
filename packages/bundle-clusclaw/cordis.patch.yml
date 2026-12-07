@@ -19,3 +19,6 @@
     - id: clusclaw-rsi-eval
       name: '@clusclaw/plugin-rsi-eval'
       inject: [clusclawDb, sessions, systemPrompt, llm, typert, sessionQuery]
+    - id: clusclaw-ops-ui
+      name: '@clusclaw/plugin-ops-ui'
+      inject: [clusclawDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert]

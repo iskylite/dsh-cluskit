@@ -1,0 +1,338 @@
+import {test,expect,type Page,type TestInfo} from '@playwright/test'
+import {prepareOfflineAdapter,fixtureModelPolicy,fixtureCredential,physicalPostReceipts,routerModel,workerModel} from './m9-support-provider.ts'
+import {
+ privateProfile,startHost,openWithAuth,nativeComposer,newNativeSession,assistantIdentity,
+ fixtureHistory,runningTask,testTask,testJob,persistedPolicy,fixtureTaskState,fixtureAssistantOnlyTool,
+ fixtureWorkspaceMaterial,fixtureFollowupMaterials,materialPath,
+} from './m9-support.ts'
+
+const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
+const dock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
+const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
+const policy=(p:Page)=>p.getByTestId('cluskit-policy')
+const policyCombo=(p:Page)=>policy(p).getByRole('combobox',{name:'模型策略'})
+const tree=(p:Page)=>p.getByTestId('cluskit-activity-tree')
+const banner=(p:Page)=>p.getByTestId('cluskit-recovery-banner')
+const nativePanel=(p:Page)=>p.locator('button[data-session-panel-toggle]')
+const otherOpsUnderWrongTask=(parent:ReturnType<typeof tree>,task:string,job:string)=>parent.locator(':scope > ul > li').filter({hasText:task}).locator('ul > li').filter({hasText:job})
+const scopedIds=['cluskit-todo-panel','cluskit-policy','cluskit-policy-summary','cluskit-recovery-banner','cluskit-activity-tree']
+async function noOps(p:Page){
+ await expect(nativeComposer(p)).toHaveCount(1)
+ await expect(nativeComposer(p)).toBeVisible()
+ await expect(p.locator('[data-cluskit-session-ui],'+scopedIds.map(id=>'[data-testid="'+id+'"]').join(','))).toHaveCount(0)
+ await expect(p.getByText('运维任务',{exact:true})).toHaveCount(0)
+}
+// The global native action reuses a blank session in the currently active
+// workspace. Use the actual Default workspace action to leave the assistant.
+async function ordinarySession(p:Page){
+ const workspace=p.locator('[role=treeitem][data-row-key^="workspace:"]').filter({has:p.getByText(/^Default workspace$|^默认工作区$/i)})
+ await workspace.hover({timeout:8000})
+ await workspace.getByRole('button',{name:/^New session in Default workspace$|^在“默认工作区”中新建会话$/i}).click({timeout:8000})
+ await noOps(p)
+}
+async function assistant(p:Page){
+ await expect(entry(p)).toHaveCount(1)
+ await expect(entry(p)).toBeVisible()
+ const nativeEntry=p.getByRole('button',{name:'个人运维助手',exact:true})
+ await expect(nativeEntry).toHaveCount(1)
+ // Wait for the actual owner RPC and prove its business result first. Checking
+ // DOM before cold native session IO finishes races the browser on a busy Mac.
+ const [navigation]=await Promise.all([
+  p.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/openAssistant'&&r.request().method()==='POST'),
+  nativeEntry.click(),
+ ])
+ expect(navigation.ok()).toBe(true)
+ const envelope=await navigation.json() as {result?:{ok?:boolean}}
+ expect(envelope.result?.ok).toBe(true)
+ await expect(nativeComposer(p)).toHaveCount(1)
+ await expect(nativeComposer(p)).toBeVisible()
+ await expect(dock(p)).toBeVisible()
+ await expect(policy(p)).toBeVisible()
+ // A long, real provider/model identifier must not push the Settings action off-screen.
+ const settings=p.getByTestId('cluskit-policy-summary').getByRole('button',{name:/配置策略/})
+ await expect(settings).toBeInViewport({ratio:1})
+ const area=await settings.boundingBox()
+ expect(area).not.toBeNull()
+ expect(area!.x+area!.width).toBeLessThanOrEqual(p.viewportSize()!.width)
+}
+function browserTrace(p:Page){
+ const failures:string[]=[]
+ p.on('pageerror',e=>failures.push(e.message))
+ p.on('console',e=>{if(e.type()==='error')failures.push(e.text())})
+ p.on('response',async response=>{
+  if(new URL(response.url()).pathname!=='/api/cluskit.ui/openAssistant')return
+  try{
+   const result=(await response.json() as {result?:{ok?:boolean;error?:{code?:unknown}}}).result
+   const code=typeof result?.error?.code==='string'?result.error.code.replace(/[^a-z0-9_/:.-]/gi,'').slice(0,100):'unavailable'
+   failures.push('assistant open RPC '+response.status()+' '+(result?.ok?'accepted':code))
+  }catch{failures.push('assistant open RPC '+response.status()+' non-JSON')}
+ })
+ p.on('requestfailed',request=>{
+  if(new URL(request.url()).pathname==='/api/cluskit.ui/openAssistant')
+   failures.push('assistant open RPC fetch failed: '+request.failure()?.errorText)
+ })
+ return ()=>failures.slice(-18).map(s=>s.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')).join('\n')
+}
+async function capture(p:Page,info:TestInfo,name:string){
+ const path=info.outputPath(name+'.png')
+ await p.screenshot({path})
+ await info.attach(name,{path,contentType:'image/png'})
+}
+
+test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy staging, ordinary zero ops nodes',async({page,context},info)=>{
+ const browserLogs=browserTrace(page)
+ const profile=await privateProfile()
+ let host:Awaited<ReturnType<typeof startHost>>|undefined,peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
+ try{
+  peer=await prepareOfflineAdapter(profile.home)
+  host=await startHost(profile,fixtureCredential)
+  await openWithAuth(page,context,host,true)
+  expect(page.viewportSize()).toEqual({width:1280,height:820})
+  await newNativeSession(page).click()
+  await noOps(page)
+  // Check ordinary interaction using the real native ContentEditable, not an
+  // app-provided editor or a stub session vdom.
+  const native=nativeComposer(page)
+  await native.fill('M9 普通会话草稿')
+  await expect(native).toContainText('M9 普通会话草稿')
+  await assistant(page)
+  await expect.poll(()=>assistantIdentity(profile.home)).not.toBeNull()
+  const identity=assistantIdentity(profile.home)!
+  await ordinarySession(page)
+  await assistant(page)
+  expect(assistantIdentity(profile.home)).toBe(identity)
+  await expect(entry(page)).toHaveCount(1)
+  // Create controlled stored fixtures only while this isolated host has
+  // shut down. The resumed browser reads real persisted tasks through RPC.
+  await page.goto('about:blank')
+  await host.close();host=undefined
+  const persisted=await fixtureHistory(profile.home,identity)
+  await fixtureWorkspaceMaterial(profile.home)
+  await fixtureModelPolicy(profile.home)
+
+  host=await startHost(profile,fixtureCredential)
+  await openWithAuth(page,context,host,false)
+  await assistant(page)
+  expect(assistantIdentity(profile.home)).toBe(identity)
+  const heroToggle=page.locator('summary').filter({hasText:'运维任务'})
+  await expect(heroToggle).toBeVisible()
+  await heroToggle.click()
+  const heroTask=tree(page).getByTestId('cluskit-activity-task').filter({hasText:testTask})
+  await expect(heroTask.getByText('远端作业 '+testJob,{exact:true})).toBeVisible()
+  await heroTask.getByRole('button',{name:'查看详情',exact:false}).click()
+  await expect(heroTask.getByText('任务编号：#'+persisted.pending,{exact:true})).toBeVisible()
+  await capture(page,info,'M9-无消息时原生欢迎区仍可查看任务-1280×820')
+  await heroToggle.click()
+  const fold=dock(page).getByRole('button').filter({hasText:/任务|事项/}).first()
+  await expect(fold).toHaveAttribute('aria-expanded','false')
+  await expect(dock(page).getByText(testTask,{exact:true})).toHaveCount(0)
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded','true')
+  await expect(dock(page).getByText(testTask,{exact:true})).toBeVisible()
+  await expect(dock(page).getByText(runningTask,{exact:true})).toBeVisible()
+  const pendingRow=dock(page).getByRole('listitem').filter({hasText:testTask})
+  await expect(pendingRow).toHaveCount(1)
+  await pendingRow.getByRole('button',{name:/查看详情/u}).click()
+  const details=dock(page).getByRole('region',{name:'事项详情'})
+  await expect(details.getByText(testTask,{exact:true})).toBeVisible()
+  await details.getByRole('button',{name:'暂停',exact:true}).click()
+  await expect.poll(()=>fixtureTaskState(profile.home,persisted.pending)).toEqual({task:{intent:'pause',revision:2},followups:[]})
+  await expect(details.getByRole('button',{name:'继续执行',exact:true})).toBeVisible()
+  await pendingRow.getByRole('button',{name:/续办/u}).click()
+  await expect(dock(page).getByText('续办目标：@'+persisted.pending,{exact:true})).toBeVisible()
+  const draft=dock(page).getByRole('textbox',{name:'补充要求'})
+  await draft.fill('只核对选中任务，不启动其他作业。')
+  const otherRow=dock(page).getByRole('listitem').filter({hasText:runningTask})
+  await otherRow.getByRole('button',{name:/续办/u}).click()
+  await expect(draft).toHaveValue('')
+  await pendingRow.getByRole('button',{name:/续办/u}).click()
+  await expect(draft).toHaveValue('只核对选中任务，不启动其他作业。')
+  await expect(nativeComposer(page)).toBeEmpty()
+  await dock(page).getByText('添加工作区材料',{exact:true}).click()
+  await dock(page).getByRole('textbox',{name:'材料文件路径'}).fill(materialPath)
+  await dock(page).getByRole('button',{name:'添加',exact:true}).click()
+  await expect(dock(page).getByText(materialPath,{exact:true})).toBeVisible()
+  await dock(page).getByRole('button',{name:'提交续办',exact:true}).click()
+  await expect.poll(()=>fixtureTaskState(profile.home,persisted.pending)).toMatchObject({task:{intent:'pause',revision:2},
+    followups:[{state:'queued',content:'只核对选中任务，不启动其他作业。'}]})
+  await expect(dock(page).getByText('补充要求已提交。',{exact:true})).toBeVisible()
+  expect(fixtureFollowupMaterials(profile.home,persisted.pending)).toEqual([
+   {sessionId:identity,path:expect.stringMatching(/^materials\/snapshot-.*\.md$/u),sha256:expect.stringMatching(/^[a-f0-9]{64}$/u)},
+  ])
+  expect(fixtureFollowupMaterials(profile.home,persisted.other)).toEqual([])
+  await capture(page,info,'M9-助手展开任务-1280×820')
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded','false')
+  await expect(dock(page).getByText(testTask,{exact:true})).toHaveCount(0)
+
+  // The locked native host shows the Session panel toggle for a transcript,
+  // not the blank hero. Start an actual local test exchange through its editor.
+  peer.release()
+  await nativeComposer(page).fill('M9 核对原生会话中的任务面板')
+  await nativeComposer(page).press('Enter')
+  await expect(page.getByRole('paragraph').filter({hasText:/^M9 本地首轮进行中 · 回执完整$/u})).toBeVisible()
+  await expect(nativePanel(page)).toHaveCount(1)
+  await nativePanel(page).click()
+  await expect(nativePanel(page)).toHaveAttribute('aria-expanded','true')
+  await expect(tree(page)).toBeVisible()
+  const owner=tree(page).locator(':scope > ul > li').filter({hasText:testTask})
+  await expect(owner).toHaveCount(1)
+  await expect(owner.getByText(testTask,{exact:true})).toBeVisible()
+  const nested=owner.locator('ul > li').filter({hasText:testJob})
+  await expect(nested).toHaveCount(1)
+  await expect(nested.getByText(/远端作业/u)).toBeVisible()
+  await expect(otherOpsUnderWrongTask(tree(page),runningTask,testJob)).toHaveCount(0)
+  await capture(page,info,'M9-原生会话面板两级-1280×820')
+  await nativePanel(page).click()
+
+  await expect(summary(page)).toBeVisible()
+  await expect(summary(page)).toContainText('路由')
+  await expect(summary(page)).toContainText('执行')
+  await expect(summary(page)).toContainText('评测')
+  await policyCombo(page).selectOption('single_model')
+  await expect(policyCombo(page)).toHaveValue('single_model')
+  const current=()=>persistedPolicy(profile.home)
+  await expect.poll(current).toEqual([
+   {mode:'staged_routing',active:1,revision:1},{mode:'single_model',active:0,revision:2},
+  ])
+  // A click stages the next turn; it does not overwrite the active row.
+  // The streaming case below exercises the native adapter through a local peer.
+  await capture(page,info,'M9-下一回合模型策略-1280×820')
+  await ordinarySession(page)
+  if(await nativePanel(page).isVisible()){
+   await nativePanel(page).click()
+   await expect(tree(page)).toHaveCount(0)
+  }
+  await capture(page,info,'M9-普通会话无运维节点-1280×820')
+  await assistant(page)
+  expect(assistantIdentity(profile.home)).toBe(identity)
+  expect(host.logs()).not.toMatch(/skipping incompatible|uncaught exception/i)
+ }catch(e){
+  const state=await Promise.resolve().then(()=>assistantIdentity(profile.home)).catch(()=>null)
+  const logs='assistant authority created: '+Boolean(state)+'\n'+browserLogs()+'\n'+(host?.logs()??'')
+  await info.attach('M9 sanitized host and browser failure', {body:Buffer.from(logs),contentType:'text/plain'})
+  throw e
+ }finally{
+  await host?.close()
+  await peer?.close()
+  await profile.close()
+ }
+})
+
+test('native restore quarantine banner is limited to the persisted assistant and keeps the ordinary composer available',async({page,context},info)=>{
+ const browserLogs=browserTrace(page)
+ const profile=await privateProfile()
+ let host:Awaited<ReturnType<typeof startHost>>|undefined
+ try{
+  host=await startHost(profile)
+  await openWithAuth(page,context,host,true)
+  await newNativeSession(page).click()
+  await noOps(page)
+  await assistant(page)
+  const id=assistantIdentity(profile.home)!
+  expect(id).toBeTruthy()
+  await page.goto('about:blank')
+  await host.close();host=undefined
+  await fixtureHistory(profile.home,id,{quarantine:true})
+  host=await startHost(profile)
+  await openWithAuth(page,context,host,false)
+  await assistant(page)
+  await expect(banner(page)).toBeVisible()
+  await expect(banner(page)).toContainText(/恢复隔离|待核对/u)
+  await expect(policyCombo(page)).toBeDisabled()
+  await capture(page,info,'M9-仅助手恢复隔离-1280×820')
+  await ordinarySession(page)
+  await assistant(page)
+  await expect(banner(page)).toBeVisible()
+  expect(assistantIdentity(profile.home)).toBe(id)
+ }catch(e){
+  const state=await Promise.resolve().then(()=>assistantIdentity(profile.home)).catch(()=>null)
+  const logs='assistant authority created: '+Boolean(state)+'\n'+browserLogs()+'\n'+(host?.logs()??'')
+  await info.attach('M9 sanitized host and browser failure', {body:Buffer.from(logs),contentType:'text/plain'})
+  throw e
+ }finally{
+  await host?.close()
+  await profile.close()
+ }
+})
+
+test('browser policy change leaves a real in-flight host stream intact and selects the next model on the next turn',async({page,context},info)=>{
+ const browserLogs=browserTrace(page)
+ const profile=await privateProfile()
+ let host:Awaited<ReturnType<typeof startHost>>|undefined,peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
+ try{
+  peer=await prepareOfflineAdapter(profile.home)
+  const transport=peer
+  host=await startHost(profile, fixtureCredential)
+  await openWithAuth(page,context,host,true)
+  await newNativeSession(page).click()
+  await noOps(page)
+  await assistant(page)
+  await page.goto('about:blank')
+  await host.close();host=undefined
+
+  await fixtureModelPolicy(profile.home)
+  const scopedTool=await fixtureAssistantOnlyTool(profile.home,assistantIdentity(profile.home)!)
+  host=await startHost(profile,fixtureCredential)
+  await openWithAuth(page,context,host,false)
+  await assistant(page)
+  const composer=nativeComposer(page)
+  await composer.fill('本地首轮验证，不访问外部节点')
+  await composer.press('Enter')
+  await expect.poll(transport.receipts,{timeout:10_000}).toEqual([{model:routerModel,phase:'enter'}])
+  await expect(page.getByText('M9 本地首轮进行中',{exact:true})).toBeVisible()
+
+  await policyCombo(page).selectOption('single_model')
+  await expect(policyCombo(page)).toHaveValue('single_model')
+  await expect.poll(()=>persistedPolicy(profile.home)).toEqual([
+    {mode:'staged_routing',active:1,revision:1},{mode:'single_model',active:0,revision:2},
+  ])
+  await expect(page.getByText('M9 本地首轮进行中',{exact:true})).toBeVisible()
+  expect(await transport.receipts()).toEqual([{model:routerModel,phase:'enter'}])
+  await capture(page,info,'M9-正在流式输出时暂存新策略-1280×820')
+  transport.release()
+  await expect(page.getByText('M9 本地首轮进行中 · 回执完整',{exact:true})).toBeVisible()
+  await expect.poll(transport.receipts).toEqual([{model:routerModel,phase:'enter'},{model:routerModel,phase:'complete'}])
+
+  await composer.fill('本地下回合验证策略生效')
+  await composer.press('Enter')
+  await expect(page.getByText('M9 本地下回合 · 回执完整',{exact:true})).toBeVisible()
+  await expect.poll(transport.receipts).toEqual([
+    {model:routerModel,phase:'enter'},{model:routerModel,phase:'complete'},
+    {model:workerModel,phase:'enter'},{model:workerModel,phase:'complete'},
+  ])
+  await expect.poll(()=>persistedPolicy(profile.home)).toEqual([{mode:'single_model',active:1,revision:2}])
+  const posts=transport.posts()
+  expect(posts).toHaveLength(2)
+  expect(posts.every(post=>post.privateSection&&post.output===128&&!post.ordinary&&post.tools.includes(scopedTool))).toBe(true)
+  expect(physicalPostReceipts(profile.home)).toEqual(posts.map(({bytes,sha256,output})=>({bytes,sha256,output})))
+  await capture(page,info,'M9-下回合仅用新策略-1280×820')
+
+  // Always send through the genuine *ordinary* native model runner: the
+  // fixture observes actual outgoing Messages, not a private flat tool list.
+  await ordinarySession(page)
+  await page.getByRole('button',{name:/^Select model$|^选择模型$/i}).click()
+  await page.getByRole('menuitemradio',{name:workerModel,exact:true}).click()
+  await expect(page.getByRole('button',{name:/Select model, current fixture-worker|选择模型.*fixture-worker/i})).toBeVisible()
+  await composer.fill('M9 普通会话工具隔离检查')
+  await composer.press('Enter')
+  await expect(page.getByRole('paragraph').filter({hasText:/^M9 普通会话回执 · 回执完整$/u})).toBeVisible()
+  const ordinary=transport.posts().filter(post=>post.ordinary)
+  // The native title helper may also see this message; the actual AgentLoop
+  // has native tools, while every matching outbound request must exclude MCP.
+  expect(ordinary.some(post=>post.tools.length>0&&post.model===workerModel)).toBe(true)
+  expect(ordinary.every(post=>!post.privateSection)).toBe(true)
+  expect(ordinary.flatMap(post=>post.tools).filter(name=>/^mcp__|^cluskit\./u.test(name))).toEqual([])
+  await capture(page,info,'M9-普通会话真实回执无运维区-1280×820')
+  expect(physicalPostReceipts(profile.home)).toHaveLength(2)
+ }catch(e){
+  const state=await Promise.resolve().then(()=>assistantIdentity(profile.home)).catch(()=>null)
+  const logs='assistant authority created: '+Boolean(state)+'\n'+browserLogs()+'\n'+(host?.logs()??'')
+  await info.attach('M9 sanitized host and browser failure', {body:Buffer.from(logs),contentType:'text/plain'})
+  throw e
+ }finally{
+  await host?.close()
+  await peer?.close()
+  await profile.close()
+ }
+})

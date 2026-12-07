@@ -63,7 +63,9 @@ test('native web shell: authenticated startup, open a real session, visible comp
     await page.addLocatorHandler(providerModal,dismissProvider)
     await newSession.click({timeout:12_000})
     await expect(page.locator('[data-composer-input][contenteditable="true"]').first()).toBeVisible({timeout:15_000})
-    await expect(page.getByText('个人运维助手',{exact:true})).toHaveCount(0)
+    // M9 adds a permanent navigation entry, never an operations component in a native ordinary conversation.
+    await expect(page.getByTestId('cluskit-assistant-entry')).toHaveCount(1)
+    await expect(page.locator('[data-testid=cluskit-todo-panel],[data-testid=cluskit-policy],[data-testid=cluskit-policy-summary],[data-testid=cluskit-activity-tree],[data-testid=cluskit-recovery-banner]')).toHaveCount(0)
     // The profile must launch the real plugin, not merely contain its configuration row.
     const file=join(home,'clusclaw','ops.db')
     expect((await stat(file)).isFile()).toBe(true)

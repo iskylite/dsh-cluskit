@@ -61,7 +61,7 @@
 1. **左侧栏固定入口（`sidebar.panellist` + `sidebar.panellist.trailing`）**：
    - 在与「插件」「自动化任务」同级的全局导航区注册 **「个人运维助手」**（携带待决计数小角标），直接复用 `ui-sidebar` 行高与选中态；
    - 点击后通过 `SessionProvider` 绑定唯一持久的 `assistant_session_id`，**100% 复用 DSH 原生 `ui-conversation` 渲染**（原生 `对话 / 轨迹` 顶部标签、右上角 3 图标、消息流与右下 Hover 工具栏/Token 弹窗、`28px` 圆角浮动 Composer）；
-   - **模型策略切换与下方摘要替换**：Composer 右下模型选择器切换当前 **「模型策略」**（`按阶段路由（默认）` / `单模型` / `仅确定性查询`），明确**仅针对新任务或旧任务的下一回合生效**（不打断在途回合）；Composer 正下方 `conversation.composer.bar`（DSH 实测插槽，`kind: 'single'`）用 **当前模型策略配置摘要条**（`路由: … · 执行: … · 评测: …`，点击直达设置页）替代普通会话的累计 Token 统计；
+   - **模型策略切换与下方摘要替换**：Composer 右下模型选择器切换当前 **「模型策略」**（`按阶段路由（默认）` / `单模型` / `仅确定性查询`），明确**仅针对新任务或旧任务的下一回合生效**（不打断在途回合）；Composer 正下方 `conversation.composer.dock`（原生输入卡下方的列表插槽）用 **当前模型策略配置摘要条**（`路由: … · 执行: … · 评测: …`，点击直达设置页）替代普通会话的累计 Token 统计；
    - 消息右下角复用 DSH 原生 `conversation.chat.assistant-actions` Hover 操作栏与原生 Token 用量弹窗（不另做独立用量条），仅在 Hover 栏末尾增量挂载 **「标记为纠正」**（用于沉淀 RSI 经验）。
 2. **原生 Composer 上方活跃任务清单（`conversation.input.dock`）+ 右上角 3 按钮（`ui-session-panel` / 更多 / `ui-sidebar-right`）**：
    - 在个人运维助手 Composer 正上方 `conversation.input.dock` **100% 复刻 DSH 原生 `TodoPanel` 折叠与展开两态样式**（实拍图对齐：折叠态单行白底 `16px` 胶囊 `任务 · 2 已验收 · 2 进行中 · 1 待确认 ⌃`；展开态内缩白卡、无分割线、`StateDot` 绿/蓝/橙/红圆点列表，每行右侧轻量提供 `@ 续办 · 定位 · 查看详情 ›`）；

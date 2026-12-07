@@ -1,0 +1,153 @@
+import type { TaskChild, TaskItem, UiState } from '../src/contract.ts'
+import type { PolicyMode } from '../src/policy.ts'
+
+export interface Snapshot {
+ readonly current:string|null
+ readonly data:UiState|null
+ readonly phase:'loading'|'ready'|'disconnected'
+}
+export type StateReader=(session:string|null,signal:AbortSignal)=>Promise<UiState>
+export function assistantOnly(state:Snapshot):boolean {
+ return state.current!==null&&state.data?.assistantSessionId===state.current&&state.data.items!==undefined&&state.data.policy!==undefined
+}
+/** One polling request per selection. A late reply never mounts UI into another Session. */
+export class AssistantStore {
+ private snap:Snapshot={current:null,data:null,phase:'loading'}
+ private readonly listeners=new Set<()=>void>()
+ private controller:AbortController|undefined
+ private timer:ReturnType<typeof setTimeout>|undefined
+ private stopped=false
+ constructor(private readonly read:StateReader,private readonly delay=4500){}
+ snapshot=()=>this.snap
+ subscribe=(fn:()=>void)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn)}}
+ private emit(next:Snapshot){this.snap=next;for(const fn of this.listeners)fn()}
+ select(current:string|null){
+  if(this.snap.current===current&&this.controller!==undefined)return
+  const data=this.snap.data
+  this.emit({current,data:data?{assistantSessionId:data.assistantSessionId,recovery:data.recovery,pendingCount:data.pendingCount}:null,phase:'loading'})
+  this.refresh()
+ }
+ opened(id:string){
+  const state=this.snap.data
+  this.emit({...this.snap,data:{assistantSessionId:id,pendingCount:state?.pendingCount??0,recovery:state?.recovery??{quarantined:false,generation:0}}})
+ }
+ refresh=()=>{
+  this.controller?.abort()
+  if(this.timer!==undefined)clearTimeout(this.timer)
+  if(this.stopped)return
+  const control=new AbortController(),current=this.snap.current
+  this.controller=control
+  void this.read(current,control.signal).then(data=>{
+   if(!control.signal.aborted&&this.controller===control)this.emit({current,data,phase:'ready'})
+  },()=>{
+   if(!control.signal.aborted&&this.controller===control)this.emit({...this.snap,phase:'disconnected'})
+  }).finally(()=>{
+   if(!control.signal.aborted&&this.controller===control)this.timer=setTimeout(this.refresh,this.delay)
+  })
+ }
+ close(){
+  this.stopped=true
+  this.controller?.abort()
+  if(this.timer!==undefined)clearTimeout(this.timer)
+  this.listeners.clear()
+ }
+}
+export type TaskTone='blue'|'amber'|'green'|'gray'|'red'
+export interface TaskLabel {text:string;tone:TaskTone}
+export function taskLabel(t:TaskItem):TaskLabel {
+ if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
+ if(t.status==='cancelled'||t.controlIntent==='stop')return {text:t.status==='cancelled'?'已取消':'正在停止',tone:'gray'}
+ if(t.reason==='reconciliation_required')return {text:'待核对',tone:'amber'}
+ if(t.controlIntent==='pause')return {text:t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停',tone:'amber'}
+ if(t.status==='waiting_user')return {text:'待确认',tone:'amber'}
+ if(t.status==='interrupted')return {text:t.reason.endsWith('failed')?'执行失败':'已中断',tone:'red'}
+ if(t.reason==='queued'||t.reason==='waiting_dependencies')return {text:'排队中',tone:'gray'}
+ return {text:'进行中',tone:'blue'}
+}
+export function childLabel(t:TaskChild):TaskLabel {
+ switch(t.status){
+  case 'completed':case 'succeeded':case 'done':return {text:'已完成',tone:'green'}
+  case 'ended':return {text:'已结束',tone:'gray'}
+  case 'failed':case 'error':return {text:'失败',tone:'red'}
+  case 'unknown':case 'reconciliation_required':case 'awaiting_confirmation':return {text:'待核对',tone:'amber'}
+  case 'dispatched':case 'running':case 'active':case 'remote_running':return {text:t.kind==='operation'?'远端运行中':'运行中',tone:'blue'}
+  case 'cancelled':case 'aborted':case 'interrupted': return {text:'已停止',tone:'gray'}
+  default:return {text:'等待执行',tone:'gray'}
+ }
+}
+export function islandStatus(t:TaskItem):'queued'|'running'|'stopping'|'done'|'failed'|'inactive' {
+ if(t.status==='completed'||t.status==='cancelled')return 'done'
+ if(t.controlIntent==='stop')return 'stopping'
+ if(t.controlIntent==='pause')return t.children.some(c=>['running','dispatched','active','remote_running'].includes(c.status))?'running':'inactive'
+ if(t.status==='interrupted')return 'failed'
+ if(t.status==='waiting_user')return 'queued'
+ return t.reason==='queued'||t.reason==='waiting_dependencies'?'queued':'running'
+}
+export function counts(items:readonly TaskItem[]){
+ return {accepted:items.filter(x=>x.accepted).length,
+  running:items.filter(x=>islandStatus(x)==='running').length,
+  pending:items.filter(x=>x.status==='waiting_user'||x.reason==='reconciliation_required').length}
+}
+export const policyLabels:Record<PolicyMode,string>={staged_routing:'按阶段路由（默认）',single_model:'单模型统一执行',deterministic_only:'仅确定性查询（零模型）'}
+
+interface ObservableSource {
+ subscribe(listener:()=>void):()=>void
+}
+export function waitForProjection(sources:readonly ObservableSource[],predicate:()=>boolean,signal:AbortSignal,timeoutMs:number,timeoutCode:string):Promise<void>{
+ return new Promise((resolve,reject)=>{
+  let settled=false
+  let timer:ReturnType<typeof setTimeout>|undefined
+  const unsubscribers:(()=>void)[]=[]
+  const finish=(error?:unknown)=>{
+   if(settled)return
+   settled=true
+   if(timer!==undefined)clearTimeout(timer)
+   signal.removeEventListener('abort',abort)
+   for(const unsubscribe of unsubscribers)unsubscribe()
+   if(error!==undefined)reject(error);else resolve()
+  }
+  const abort=()=>finish(signal.reason??new Error('navigation_cancelled'))
+  const read=()=>{if(predicate())finish()}
+  if(signal.aborted){abort();return}
+  if(predicate()){finish();return}
+  timer=setTimeout(()=>finish(new Error(timeoutCode)),timeoutMs)
+  signal.addEventListener('abort',abort,{once:true})
+  for(const source of sources){
+   if(settled)break
+   const off=source.subscribe(read)
+   if(settled)off();else unsubscribers.push(off)
+  }
+  read()
+ })
+}
+export class UiCallError extends Error {
+ constructor(readonly code:string){super(code)}
+}
+/** Browser fetch's declared transport failures; never fold auth/DB/business errors into retries. */
+export function transientOpenError(error:unknown,generationChanged:boolean):boolean {
+ if(error instanceof UiCallError){
+  return error.code==='gateway/cancelled'&&generationChanged
+ }
+ if(error instanceof TypeError&&/^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|fetch failed)$/i.test(error.message))return true
+ return error instanceof Error&&/^transport failure for \/api\/cluskit\.ui\/openAssistant: HTTP (502|503|504)$/.test(error.message)
+}
+export async function retryAssistantOpen<T>(input:{
+ waitReady:()=>Promise<number>;currentGeneration:()=>number|undefined;operation:()=>Promise<T>;signal:AbortSignal
+}):Promise<T>{
+ for(let attempt=0;attempt<3;attempt++){
+  input.signal.throwIfAborted()
+  const generation=await input.waitReady()
+  input.signal.throwIfAborted()
+  try{return await input.operation()}catch(e){
+   input.signal.throwIfAborted()
+   if(attempt===2||!transientOpenError(e,generation!==input.currentGeneration()))throw e
+   await new Promise<void>((resolve,reject)=>{
+    const settled=()=>{input.signal.removeEventListener('abort',aborted);resolve()}
+    const timer=setTimeout(settled,attempt===0?120:350)
+    const aborted=()=>{clearTimeout(timer);input.signal.removeEventListener('abort',aborted);reject(input.signal.reason)}
+    if(input.signal.aborted)aborted();else input.signal.addEventListener('abort',aborted,{once:true})
+   })
+  }
+ }
+ throw new Error('assistant_connection_unavailable')
+}

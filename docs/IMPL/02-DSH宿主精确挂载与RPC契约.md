@@ -38,7 +38,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
     - id: clusclaw-ops-ui
       name: '@clusclaw/plugin-ops-ui'
-      inject: [slots, sidebarRight, sidebarRightTabs, sessionActivities, sessions, remote, locale]
+      inject: [clusclawDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert] # 服务端；浏览器扩展由清单 dsh.client 单独装配
 ```
 
 ---
@@ -80,7 +80,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | :--- | :--- | :--- | :--- |
 | **`sidebar.panellist`**<br>`sidebar.panellist.trailing` | `list` / `root` | `ui-sidebar/src/client/contract/slots.ts` | 注册全局唯一左侧入口 **`个人运维助手`**（不新增“集群概览”等独立导航）与待确认角标数 |
 | **`conversation.input.dock`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L355` | 仅当 `sessionId === assistantSessionId` 时渲染 **复刻原生 `TodoPanel` 两态组件**（折叠白胶囊 / 展开 `StateDot` 单行列表 + `@ 续办 / 定位 / 查看详情`） |
-| **`conversation.composer.bar`** | `single` / `session-maybe` | `ui-conversation/src/client/apply.ts#L354` | 仅在个人运维助手会话挂载 **当前模型策略配置摘要条**（`路由 / 执行 / 评测`，点击跳设置页；并把右下模型选单适配为策略选择器） |
+| **`conversation.composer.dock`** / **`conversation.input.model`** | `list` / `single`，session | `ui-conversation/src/client/contract/slots.ts`、`skeleton/InputBar.tsx` | 摘要使用原生输入卡**下方**的 dock；策略选择器属于右侧 model 槽。切换只暂存偏好，在新的原生回合边界生效。保留 `conversation.composer.bar`（整个输入组件）、草稿、附件和上下文用量计。 |
 | **`ctx.sessionActivities.registerSource(...)`**<br>`conversation.session.panel.activity.icon` | Service + `keyed` Slot | `ui-session-panel/README.zh.md#L62` | 向右上角按钮 1 灵动岛与 `280px` 面板注入 **「一级：运维任务 → 二级缩进：远端作业 / 子智能体」** 两级树 |
 | **`conversation.session.header.actions`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L459` | 按钮 2「更多操作」按需追加「导出运维审计包（脱敏）」与「跳过至 Cluskit 运维设置」 |
 | **`conversation.chat.turnTail`**<br>**`conversation.chat.markdown.fence`** | `ActionCards` 原生通道 | `ui-action-cards/src/client/mount.ts` | 渲染 6 类受控 `ActionCard`（底栏按钮统一 **`查看详情`** + 9 态圆角 Tag）与 `cluskit-chart` Recharts/Heatmap 图表 |
@@ -88,7 +88,13 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **`ctx.sidebarRightTabs.register(...)`**<br>**`sidebar.right.pane.tab`** + **`.tab.title`** | Service + `keyed` Slot | `ui-sidebar-right` / `ui-sidebar-documentpreview` | 注册 DockKit 右栏专属 Tab：**`cluskit-matter-detail`（概览/作业对账/双覆盖/回执与资产）**、**`cluskit-asset-topology`**、**`cluskit-perf-chart`**、**`cluskit-bench-revise`**（严格使用 `28×28` 头部尺寸，并与原生 `文件` / `终端` 共存） |
 | **`settings.section`** | `list` / `root` | `ui-settings-account` | 仅注册唯一设置入口 `id: 'cluskit-ops'`（`Cluskit 运维`），内部顶部分段 4 子页：**受控 MCP 管理 / 模型策略 / 备份与恢复 / Skill 管理** |
 
-> **普通会话零侵入门禁**：以上与业务强相关的前端 Slot（`input.dock`、`composer.bar`、`sessionActivities`、`assistant-actions` 纠正钮）在 `renderer` 入口必须判断 `sessionId === assistantSessionId`；普通会话保持 100% 原生组件，仅受 `plugin-ops-mcp` 后端工具列表按授权注入控制。
+> **普通会话零侵入门禁**：以上与业务强相关的前端 Slot（`input.dock`、`composer.dock`、`sessionActivities`、`assistant-actions` 纠正钮）在 `renderer` 入口必须判断 `sessionId === assistantSessionId`；普通会话保持 100% 原生组件，仅受 `plugin-ops-mcp` 后端工具列表按授权注入控制。
+
+**M9，装配和回合边界（锁定版本）。** 服务端行使用表中真实服务；浏览器端从 `package.json#dsh.client` 与 `exports["./client"]` 装入。入口先恢复或创建持久助手所归属的原生工作区，再使用 `uiWorkspace.openSession` 打开同一个会话，不把 cwd 字符串当作工作区成员关系。单会话选择发生变化时撤销旧运维槽，保持普通会话的输入组件与原有统计。原生空会话英雄区尚未绘制 `conversation.composer.dock`（`ui-conversation/src/client/skeleton/InputBar.tsx`），只在该形态使用英雄区的扩展位；产生对话后回到输入卡下方，不重复显示。
+
+策略选择写入**待生效**策略，不改在途回合的已接纳配置。宿主 `agent/inbox/claimed` 在 inbox 变更已经提交、当前回合首次模型解析之前触发；按真实 session + turn 在这个边界最多采纳一次，再由 pre-step / 每次请求前的已有门禁核验。不可在 `session/event(turn/start)` 的同步提交监听器中重入写原生日志。恢复隔离时允许打开已经存在、已绑定的助手以核查记录；不能新建助手、放行新作业或更改策略。
+
+侧栏入口是原生 `sidebar.panellist` 的全局唯一默认固定项，不创建新一级工作台。该版本 `ui-sidebar/src/client/panel-pins.ts` 唯一不可取消固定的内建 ID 是 `plugins`；自定义入口默认可见、用户可以用宿主的“更多”手动隐藏/恢复。隐藏导航不删除助手或改变其身份。
 
 ---
 
@@ -195,3 +201,17 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 - 每个宿主准备尝试对应 `rsi_wire_attempts`；同一次尝试的真实 POST 可有多条 `rsi_transport_proofs`。armed 表示本地准许发送，不能证明服务端收到。进程被终止后未收尾的记录标为结果未知，不推断完成，也不重放。宿主原生 fork 有时没有父会话编号；即使表面只剩压缩摘要也检查真实继承日志，不能把运维上下文带入普通会话。
 - `cluskit.rsi.admitMaterial/readMaterialChunk/stageArtifact/previewPublication/confirmPublication/rejectPublication/reconcilePublication/verifyAcceptance` 均只接受 owner；会话身份与本地工作目录由宿主解析，不由浏览器传入。运行目录严格跟随 `workingDirectory.get(session)`，拒绝把远程环境误判为本地。24 小时预览绑定原件、目标、旧 SHA、意图与修订；同目录暂存，覆盖时先捕获并复核旧目录项，再使用无覆盖的原子发布，避免竞争覆盖第三方内容。失应答只按原请求、受控 inode 与 SHA 查证；验收再读全套输出。受控工作区、MCP 及私有工具均不向普通会话开放。
 - 已签 Skill 私有投影只在 `$DSH_HOME/clusclaw/skills-private/<摘要>/SKILL.md`，不加入普通会话的原生 Skill 扫描根。允许在解除恢复隔离后从签核证据重建同一不可变正文；备用目录、HTML/SVG、Shell 与其余惰性资源不进入可调用 Skill。
+
+### M9：助手会话与任务清单的实际前端/服务端契约
+
+仅受信 owner 的原生 Typert 连接可用 `cluskit.ui/<方法>`（`/api`，参数包在 `args.request` 内）。这五个入口不是模型工具，普通会话不会因此获得操作权限。客户端传入的会话 ID 仅用于定位，不能声明自己是助手。
+
+| 方法 | 输入 | 权威结果与拒绝条件 |
+|---|---|---|
+| `state` | `{sessionId?}` | 全局返回固定入口身份、待办数和恢复状态；仅与持久助手 ID 匹配时返回任务树、模型策略和全量统计。验收数按当前有效验收签核，不把任务完成当验收通过；待办列表的条数上限不影响总数。定位只能使用同任务、同会话真实存在的回合。未知/普通会话不返回业务详情。 |
+| `openAssistant` | `{}` | 建立或打开唯一原生时间线；再次点击及重启不产生第二条。已落盘的助手用原生 sessionQuery 只读核验 ID 与非派生身份，不因浏览历史抢占 JSONL 写锁；真正发送消息仍走原生写锁。只有宿主明确返回会话不存在才创建已预留的新身份。恢复隔离不允许创建或重新绑定，仅允许核对既有记录。 |
+| `stagePolicy` | `{sessionId,mode,expectedRevision}` | 比对最新修订，只暂存下一回合偏好；同一修订的重复选择不叠加变更；过期、隔离或跨会话请求拒绝。 |
+| `control` | `{sessionId,taskId,intent,expectedControlRevision,reason}` | 对指定任务执行已实现的暂停、继续或停止控制；不以列表次序推断对象，不释放缺乏证据的物理占用。 |
+| `submitFollowup` | `{sessionId,taskId,requestKey,expectedControlRevision,expectedRevision,content,materialIds?}` | 只向同会话的确定任务提交，引用材料必须属于该会话；暂停时仅排队，不提前唤起执行。 |
+
+后续右栏/设置接收已校验来源的目标导航（不授权操作）：`cluskit-ui:task-detail` 携带当前会话与任务 ID，`cluskit-ui:settings` 携带目标子页。处理方须重新按当前可见会话核对对象。任何业务写入仍走上述或相应领域的受控 RPC；浏览器事件不是授权依据。

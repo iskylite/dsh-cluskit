@@ -11,8 +11,8 @@
 | M5 | verified | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
 | M6 | verified | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
 | M7 | verified | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
-| M8 | verified | 本行所属原子提交（下条里程碑回填 SHA）；见下方 G6 实跑 |
-| M9 | pending | 尚未开始 |
+| M8 | verified | `6e4d4b053b1691fc515ea2716391cff8ac8052b2`；见下方 G6 实跑 |
+| M9 | verified | 本行所属原子提交（下个里程碑回填 SHA）；见下方真实 Chrome 及宿主回归 |
 | M10 | pending | 尚未开始 |
 | M11 | pending | 尚未开始 |
 | M12 | pending | 尚未开始 |
@@ -81,3 +81,13 @@
 - 同一 session 的宿主工作目录、材料快照/分片、24h 预览、拒绝/确认及验收复核：实际 SQLite + 本地 FS + owner/非 owner Typert。外部覆盖、对掉目录/软链、工作目录变化、原件丢失及文件内容变化均有负例；丢回执只核原 inode 和摘要。记忆真实来源只披露原始同会话 180 个 Unicode 字符；M7 换件和解析版本变化使相应记忆和 Skill 退出召回，历史快照不改写。
 - 四形态手工导入、ZIP/文件边界、批次幂等、脏预检、只读预览 20 项皆通过；不同盲测臂由同一锁定模型独立调用、holdout 与答案隔离、人工核签、防旧审批和灾后复原。**未执行 Skill 附件**；未接现场集群、未发送商业模型请求，也未改锁定宿主。
 - 原子提交由 `git log -1 --format=%H --fixed-strings --grep="feat(rsi-eval): verify M8 model admission and reviewed knowledge lifecycle"` 得到。宿主 Slot、模型最后发送边界与工作区接线差异已同步 IMPL 01/02。
+
+### M9 实测证据
+
+- 最终同一代码快照在 Mac 串行实跑；`pnpm typecheck`、`pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-ops-ui/tsconfig.json`、`pnpm test --reporter=json` 退出 0：42 个测试文件，**356 passed / 0 failed / 0 skipped**（其中 M9 新增：浏览器装配 2、状态和连接隔离 4、宿主策略/材料/真实写锁 5）。`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html` **4 passed / 0 failed / 0 skipped，49.9 秒**：M1 shell 和 M9 三个真实 Chrome 场景，1280×820。启动与桌面端分发仍按后续里程碑另验。保留 5 秒 DOM 断言，实际点击后还要求原生 owner RPC 接受、策略按钮完整在视窗内。锁定宿主状态干净；`git diff --cached --check` 退出 0。
+
+- 个人助手打开的是持久化的原生 DSH 会话，而非另建工作台。新建、重复点击、宿主重启均只使用同一个助手 ID；绑定真实原生工作区后才打开，避免空会话只显示无法输入的工作区提示。原生重连期间只重试有明确网络性质的错误；离开入口即取消，已取得助手 ID 时不因工作区投影延迟再次创建。已有时间线始终只读获取：即使另一个原生写者持有 JSONL 写锁也能打开历史；不抢锁、不删锁，不改变真正发送消息的原生限制。助手默认固定在原生导航；锁定宿主允许用户将自定义入口收进「更多」，未侵入宿主强制禁止取消固定。
+- 助手 Todo/摘要/模型选择器/恢复提醒和两级任务→外部作业/子智能体活动均按实际会话挂载、卸载。空白会话与已有对话使用宿主实际提供的不同挂载点，原生可编辑输入框不替换；模型名再长也不能把「配置策略」推到屏幕外。这里只统计**有验收证据**的任务。真实受控操作核对：暂停目标任务、向它提交补充要求与工作区材料，核对持久化材料快照 SHA、队列目标和无兄弟任务串写。未授权/跨会话及恢复隔离写入均有拒绝用例。
+- 真实 Chrome 中切换模型策略不会截断在途流；下一回合选用新策略。使用锁定原生 DeepSeek Messages 适配器与本机隔离的 HTTP/SSE 接收器，核对线上格式的实际请求体摘要、字节、输出预算及工具名单。助手流有显式授权的只读 MCP；普通原生会话真实发出请求、正常收流，所有同轮普通请求均无运维上下文和 MCP；没有把回环接收器说成公网模型或真实集群。仅助手恢复隔离，普通输入框仍可正常使用。
+- 浏览器截图及 HTML 报告随测试生成在 `test-results/m9-*/`、`playwright-report/index.html`，含助手任务展开、两级面板、在途策略/下一回合、普通会话与隔离状态。未把测试登录令牌、临时数据库或构建产物提交到 Git。后续 M10/M11 的右栏及设置页不计入 M9 已验证范围。
+- 精确提交由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M9 native assistant timeline and scoped task controls"` 获取，下一里程碑回填。

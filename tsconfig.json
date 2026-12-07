@@ -13,14 +13,23 @@
       ],
       "@clusclaw/plugin-rsi-eval": [
         "./packages/plugin-rsi-eval/src/index.ts"
+      ],
+      "@clusclaw/plugin-cluskit-ops": [
+        "./packages/plugin-cluskit-ops/src/index.ts"
+      ],
+      "@clusclaw/plugin-ops-ui": [
+        "./packages/plugin-ops-ui/src/index.ts"
       ]
-    }
+    },
+    "jsx": "react-jsx"
   },
   "include": [
     "scripts/**/*.ts",
     "packages/**/*.ts",
     "tests/**/*.ts",
-    "*.config.ts"
+    "*.config.ts",
+    "packages/**/*.tsx",
+    "tests/**/*.tsx"
   ],
   "exclude": [
     "node_modules",
