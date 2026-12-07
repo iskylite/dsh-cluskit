@@ -108,7 +108,9 @@
 
         <rect x="18" y="124" width="552" height="56" rx="10" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
         <text x="30" y="146" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">pod-acceptance-gatekeeper（修订 v1 · 校验指纹 31c9...77b）</text>
-        <text x="30" y="166" class="sans" font-size="11.5" fill="#61666B">开放范围：仅个人运维助手 · 签核于 2026-11-28</text>
+        <rect x="330" y="132" width="86" height="20" rx="10" fill="#FEF5E7" />
+        <text x="373" y="145.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#DD8629">拓扑变更 · 待复审</text>
+        <text x="30" y="166" class="sans" font-size="11.5" fill="#61666B">开放范围：暂停自动注入（等待复审）· 签核于 2026-11-28</text>
         <rect x="424" y="138" width="62" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="455" y="156" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">回滚</text>
         <rect x="494" y="138" width="62" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />

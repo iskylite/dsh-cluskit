@@ -61,7 +61,7 @@
 1. **左侧栏固定入口（`sidebar.panellist` + `sidebar.panellist.trailing`）**：
    - 在与「插件」「自动化任务」同级的全局导航区注册 **「个人运维助手」**（携带待决计数小角标），直接复用 `ui-sidebar` 行高与选中态；
    - 点击后通过 `SessionProvider` 绑定唯一持久的 `assistant_session_id`，**100% 复用 DSH 原生 `ui-conversation` 渲染**（原生 `对话 / 轨迹` 顶部标签、右上角 3 图标、消息流与右下 Hover 工具栏/Token 弹窗、`28px` 圆角浮动 Composer）；
-   - **模型策略切换与下方摘要替换**：Composer 右下模型选择器切换当前 **「模型策略」**（`按阶段路由（默认）` / `单模型` / `仅确定性查询`），明确**仅针对新任务或旧任务的下一回合生效**（不打断在途回合）；Composer 正下方 `conversation.composer.dock` 用 **当前模型策略配置摘要条**（`路由: … · 执行: … · 评测: …`，点击直达设置页）替代普通会话的累计 Token 统计；
+   - **模型策略切换与下方摘要替换**：Composer 右下模型选择器切换当前 **「模型策略」**（`按阶段路由（默认）` / `单模型` / `仅确定性查询`），明确**仅针对新任务或旧任务的下一回合生效**（不打断在途回合）；Composer 正下方 `conversation.composer.bar`（DSH 实测插槽，`kind: 'single'`）用 **当前模型策略配置摘要条**（`路由: … · 执行: … · 评测: …`，点击直达设置页）替代普通会话的累计 Token 统计；
    - 消息右下角复用 DSH 原生 `conversation.chat.assistant-actions` Hover 操作栏与原生 Token 用量弹窗（不另做独立用量条），仅在 Hover 栏末尾增量挂载 **「标记为纠正」**（用于沉淀 RSI 经验）。
 2. **原生 Composer 上方活跃任务清单（`conversation.input.dock`）+ 右上角 3 按钮（`ui-session-panel` / 更多 / `ui-sidebar-right`）**：
    - 在个人运维助手 Composer 正上方 `conversation.input.dock` **100% 复刻 DSH 原生 `TodoPanel` 折叠与展开两态样式**（实拍图对齐：折叠态单行白底 `16px` 胶囊 `任务 · 2 已验收 · 2 进行中 · 1 待确认 ⌃`；展开态内缩白卡、无分割线、`StateDot` 绿/蓝/橙/红圆点列表，每行右侧轻量提供 `@ 续办 · 定位 · 查看详情 ›`）；
@@ -87,8 +87,11 @@
 
 1. **先实测 DSH Web 再画图/编码**：任何新页面或组件设计前，必须运行本地 `dsh web` 或核对 `third_party/deepseek-harness` 源码 DOM 与 CSS 尺寸（如右栏宽 `380px`、页签栏总高 `38px` / `.tabStrip` 内容带 `28px` / 右侧三钮 `.iconButton` `28×28px` + `15×15px` 矢量图标、弹窗 `824×752`），严禁凭空编造结构或用缩放失真的文字代替标准矢量图标。
 2. **全局跳转去向明确、按钮与 9 态标签全统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有跨视图动作钮（如 `05` 号图「打开资产拓扑视图」→ 右栏 DockKit「资产台账与拓扑」Tab、「查看完整性能曲线」→ 右栏新建「性能曲线」Tab、「在『文件』页签打开报告」→ 切至原生「文件」Tab）必须在页面与 `docs/UI/README.md` 建立清晰映射；所有资产九态生命周期状态无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
-3. **面向用户的通俗中文文案**：UI 界面（标题、徽标、状态胶囊、提示）**禁止**直接暴露内部代码字段或布尔表达式（禁止出现 `observe_only=true`、`readOnlyHint=true`、`destructiveHint=true`、`WAIT_RUNNING`、`recovery_quarantine` 等技术符号），必须转为易懂中文（如 **`仅只读观测`**、**`已验只读`**、**`危险写操作`**、**`远端运行中`**、**`恢复隔离中`**）。
+3. **面向用户的通俗中文文案**：UI 界面（标题、徽标、状态胶囊、提示）**禁止**直接暴露内部代码字段或布尔表达式（禁止出现 `observe_only=true`、`readOnlyHint=true`、`destructiveHint=true`、`WAIT_RUNNING`、`recovery_quarantine` 等技术符号），必须转为易懂中文（如 **`仅只读观测`**、**`已验只读`**、**`危险写操作`**、**`远端运行中`**、**`恢复隔离中`**、**`待复审`**）。
 4. **「工作区」概念归属明确**：`plugin-ops-ui` 中的工作区直接复用 DSH 会话自身的 **`workingDirectory`**（对应 DockKit 原生 `文件` Tab 与会话面板「环境」路径），`materials/` 与 `outputs/` 即是个人运维助手专属工作目录下的两个受控子目录。
+5. **恢复隔离全局警示与 `stale` 漂移显性联动**：
+   - 当 `ops.db` 处于 `recovery_quarantine = true` 时，个人运维助手时间线顶部必须渲染**阻断警示横幅**（「当前处于恢复隔离期：历史作业可原键查证，已暂停新派发与定时发现 · `前去解除隔离`」），直达 `07` 号图；
+   - 当硬件换件或拓扑变更触发 UModel 漂移后，[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg) 的对应 Skill 列表行与对话中按需展开的「记忆来源（限 180 字摘录）」必须显示琥珀色 **`待复审`** 徽标并暂停自动注入，直到人工复审恢复。
 
 #### 2.1.2 双轨任务推进与卡片按钮职责全表（运行时直推 vs. Agent 介入）
 

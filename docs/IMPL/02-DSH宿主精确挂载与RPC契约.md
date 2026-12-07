@@ -1,0 +1,144 @@
+# `IMPL-02` — DeepSeek Harness 宿主精确挂载与 RPC 接口契约
+
+> 本文全部 Cordis Service、事件名、`ui-slots` 槽位与 `ActionCards` 类型定义均逐一核对自 `third_party/deepseek-harness`（`dsh-v0.2.3-alpha.4`），**可直接照搬用于编码接线，无需跨文档猜测 API**。
+
+---
+
+## 1. `bundle-clusclaw/cordis.patch.yml` 精确插件装配
+
+在继承 `dsh` 官方 `web-app` / `desktop` 基础层之后，通过 `bundle-clusclaw/cordis.patch.yml` 完成以下唯一内核替换与 5 个业务插件注入：
+
+```yaml
+# 1) 替换原生 mcp-manager（解决丢失 readOnlyHint 注解与默认全量暴露风险）
+- id: mcp-manager
+  name: '@clusclaw/plugin-ops-mcp'
+  inject: [clusclawDb, credentials, agentLoop]
+
+# 2) 按拓扑依赖序增量插入其余 5 个纯插件（服务端 + 客户端）
+- insert:
+    - id: clusclaw-ops-store
+      name: '@clusclaw/plugin-ops-store'
+      config:
+        dbPath: 'clusclaw/ops.db'   # 相对 $DSH_HOME
+
+    - id: clusclaw-cluster-ledger
+      name: '@clusclaw/plugin-cluster-ledger'
+      inject: [clusclawDb, schedule, ssh, opsMcp]
+
+    - id: clusclaw-ops-engine
+      name: '@clusclaw/plugin-cluskit-ops'
+      inject: [clusclawDb, clusterLedger, opsMcp, actionCards, agents]
+
+    - id: clusclaw-rsi-eval
+      name: '@clusclaw/plugin-rsi-eval'
+      inject: [clusclawDb, clusterLedger, opsMcp, skillFilesystem, sessionQuery, llm]
+
+    - id: clusclaw-ops-ui
+      name: '@clusclaw/plugin-ops-ui'
+      inject: [slots, sidebarRight, sidebarRightTabs, sessionActivities, sessions, remote, locale]
+```
+
+---
+
+## 2. 后端 Cordis 服务接口与 `dsh-agent-loop` 真实事件挂载
+
+### 2.1 插件间共享 Cordis Services（挂载于 `ctx`）
+
+| 服务名 (`ctx.<key>`) | 注册包 | 核心对外方法与边界 |
+| :--- | :--- | :--- |
+| **`ctx.clusclawDb`** | `plugin-ops-store` | `readTx(fn)`, `writeTx(fn)`（`BEGIN IMMEDIATE` 同步封装）, `getRuntimeState()`, `backup(outDir)`, `restore(backupDir)` |
+| **`ctx.opsMcp`** | `plugin-ops-mcp` | `previewConfig()`, `saveConnection()`, `handshake()`, `syncTools()`, `authorizeTool()`, `testTool()`, `getSessionTools(sessionId, isAssistant)` |
+| **`ctx.clusterLedger`** | `plugin-cluster-ledger` | `getInventorySummary()`, `getTrends()`, `runImmediateScan()`, `admitCandidates()`, `manualRegister()`, `applyLifecycle()`, `editTopology()` |
+| **`ctx.cluskitOps`** | `plugin-cluskit-ops` | `previewProfile()`, `reviseBenchmark()`, `skipStep()`, `toggleDispatch()`, `getDoubleCoverage()`, `podAccept()`, `podActivate()`, `runNhc()`, `reconcileOperation()`, `advanceIncidentStep()` |
+| **`ctx.rsiEval`** | `plugin-rsi-eval` | `assembleContextManifest()`, `checkRunWireMandate()`, `markCorrection()`, `previewSkillImport()`, `importSkillDraft()`, `runThreeArmReplay()`, `signSkillProposal()`, `markStaleForEntityChange()` |
+
+### 2.2 `dsh-agent-loop` 精确事件拦截（依据 `packages/core/agent-loop`）
+
+1. **`ctx.on('agent/pre-step', async ({ agent, turn, modelSelection }, next) => ...)`**：
+   - 若当前 `sessionId` 为个人运维助手且绑定或引用了 `task_id`：
+     - 从 `ops.db` 检查 `runtime_state.recovery_quarantine` 与 `tasks.control_intent === 'run'` + `control_revision`；若处于恢复隔离或暂停，直接返回阻断（拒绝 LLM 调用）；
+     - 若模型策略模式为 `deterministic_only`（未配模型/零模型兜底），阻止 LLM 发起并将提示引导至斜杠命令或 Track A；
+     - 调用 `ctx.rsiEval.assembleContextManifest(...)` 抽取 UModel 1–2 跳子图、活跃占用、`memories`（排除 `stale`/`revoked`）与启用 Skill，落库 `context_manifests` 并执行 `checkRunWireMandate()` 终检。
+2. **`ctx.on('agent/turn-stopping', async ({ agent, turn }) => ...)`**：
+   - 在 `writeTx` 内原子落盘本轮产出 `artifacts` 引用；
+   - **不可覆盖守卫**：若运行在途期间 `tasks.control_intent` 已被用户切为 `'pause'` 或 `'stop'`，只保存客观产出，**严禁**将 `tasks.status` 改回 `'active'`。
+3. **`ctx.on('agent/status', ...)` / `ctx.on('agent/error', ...)`**：
+   - 将推理中状态与异常投影到两级会话面板（`sessionActivities`）并同步刷新锚定卡片。
+
+---
+
+## 3. 前端 `plugin-ops-ui` 真实 `ui-slots` 精确挂载清单
+
+全部 Slot 名称均已核对自 `packages/client/ui-conversation/src/client/apply.ts`、`ui-sidebar/src/client/contract/slots.ts`、`ui-session-panel`、`ui-sidebar-right`、`ui-chat/src/client/contract/slots.ts` 与 `ui-settings-account`：
+
+| 真实 Slot / API 标识 | 类型 & 作用域 | 宿主包源码基准 | `plugin-ops-ui` 注入行为 |
+| :--- | :--- | :--- | :--- |
+| **`sidebar.panellist`**<br>`sidebar.panellist.trailing` | `list` / `root` | `ui-sidebar/src/client/contract/slots.ts` | 注册全局唯一左侧入口 **`个人运维助手`**（不新增“集群概览”等独立导航）与待确认角标数 |
+| **`conversation.input.dock`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L355` | 仅当 `sessionId === assistantSessionId` 时渲染 **复刻原生 `TodoPanel` 两态组件**（折叠白胶囊 / 展开 `StateDot` 单行列表 + `@ 续办 / 定位 / 查看详情`） |
+| **`conversation.composer.bar`** | `single` / `session-maybe` | `ui-conversation/src/client/apply.ts#L354` | 仅在个人运维助手会话挂载 **当前模型策略配置摘要条**（`路由 / 执行 / 评测`，点击跳设置页；并把右下模型选单适配为策略选择器） |
+| **`ctx.sessionActivities.registerSource(...)`**<br>`conversation.session.panel.activity.icon` | Service + `keyed` Slot | `ui-session-panel/README.zh.md#L62` | 向右上角按钮 1 灵动岛与 `280px` 面板注入 **「一级：运维任务 → 二级缩进：远端作业 / 子智能体」** 两级树 |
+| **`conversation.session.header.actions`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L459` | 按钮 2「更多操作」按需追加「导出运维审计包（脱敏）」与「跳过至 Cluskit 运维设置」 |
+| **`conversation.chat.turnTail`**<br>**`conversation.chat.markdown.fence`** | `ActionCards` 原生通道 | `ui-action-cards/src/client/mount.ts` | 渲染 6 类受控 `ActionCard`（底栏按钮统一 **`查看详情`** + 9 态圆角 Tag）与 `cluskit-chart` Recharts/Heatmap 图表 |
+| **`conversation.chat.assistant-actions`** | `list` / `session` | `ui-chat/src/client/contract/slots.ts#L523` | 仅在消息右下 Hover 栏追加 **「标记为纠正」**（复用原生复制/点赞/Token 用量弹窗） |
+| **`ctx.sidebarRightTabs.register(...)`**<br>**`sidebar.right.pane.tab`** + **`.tab.title`** | Service + `keyed` Slot | `ui-sidebar-right` / `ui-sidebar-documentpreview` | 注册 DockKit 右栏专属 Tab：**`cluskit-matter-detail`（概览/作业对账/双覆盖/回执与资产）**、**`cluskit-asset-topology`**、**`cluskit-perf-chart`**、**`cluskit-bench-revise`**（严格使用 `28×28` 头部尺寸，并与原生 `文件` / `终端` 共存） |
+| **`settings.section`** | `list` / `root` | `ui-settings-account` | 仅注册唯一设置入口 `id: 'cluskit-ops'`（`Cluskit 运维`），内部顶部分段 4 子页：**受控 MCP 管理 / 模型策略 / 备份与恢复 / Skill 管理** |
+
+> **普通会话零侵入门禁**：以上与业务强相关的前端 Slot（`input.dock`、`composer.bar`、`sessionActivities`、`assistant-actions` 纠正钮）在 `renderer` 入口必须判断 `sessionId === assistantSessionId`；普通会话保持 100% 原生组件，仅受 `plugin-ops-mcp` 后端工具列表按授权注入控制。
+
+---
+
+## 4. `ActionCardKind<Details>` 6 类交互卡片契约
+
+全部 6 类卡片在 `plugin-cluskit-ops` / `plugin-cluster-ledger` / `plugin-ops-mcp` / `plugin-rsi-eval` 服务端通过 DSH 原生 `ActionCards.registerKind(kind)` 注册（源码见 `packages/interaction/action-cards/src/index.ts#L74`）：
+
+| Card `action` 标识 | `verbs`（全部支持内建 `dismiss`） | `reconcile(agent, proposal)` 语义 |
+| :--- | :--- | :--- |
+| **`cluskit.discovery.review`** | `admit_selected` (`writes: true`), `defer` | 核对 `batch_id` 与 `discovery_scan_leases`，已全部纳管/过期则原地结算 |
+| **`cluskit.benchmark.preview`** | `lock_and_start` (`writes: true`), `request_revise` | 校验受理前 `snapshotDigest` 或 `reviseBenchmark` 修订边界与 `physical_holds` 空闲 |
+| **`cluskit.pod.delivery_gate`** | `accept_only` (`writes: true`), `activate_in_service` (`writes: true`) | 核对双分母覆盖、`nhc_evidences` 未过期、无换件与成员快照一致性 |
+| **`cluskit.mcp.tool_review`** | `rehandshake`, `save_authorized_tools` (`writes: true`) | 复核 `connection_revision`、`definition_digest` 与服务端 `readOnlyHint: true` 正向证明 |
+| **`cluskit.workspace.publish`** | `confirm_publish` (`writes: true`), `reject` | 核对 24h `expires_at`、工作区目标当前 `SHA-256` 与 `expected_old_sha256` |
+| **`cluskit.chart.metric_view`** | `refresh_snapshot`（切换系列/表/导出 CSV 在客户端纯本地执行） | 复核当前对目标资产的读取有效性与最新 `operation_id` 证据状态 |
+
+---
+
+## 5. `TypertRemoteService` 前后端统一 RPC 与错误码契约
+
+`plugin-cluskit-ops` / `plugin-ops-mcp` / `plugin-cluster-ledger` / `plugin-rsi-eval` 对 `plugin-ops-ui` 暴露的 **Track A 确定性 RPC 方法清单**（基于 DSH 原生 `TypertRemoteService` WebSocket 多路复用 `/api/remote.mux`）：
+
+### 5.1 核心 RPC 接口表
+
+| 服务域 | RPC 方法名 | 核心入参（必含乐观锁/幂等键） | 核心返回值与 UI 联动 |
+| :--- | :--- | :--- | :--- |
+| **任务与控制** | `cluskit.tasks.listDock` | `{ sessionId }` | 返回 `TodoPanel` 列表与 `ui-session-panel` 两级（Task → Operation/Subagent）活动树 |
+| **任务与控制** | `cluskit.tasks.control` | `{ taskId, intent: 'run'\|'pause'\|'stop', expectedControlRevision, reason }` | 事务更新 `control_intent` 并调用 `agent.abort()`；返回最新 `task` |
+| **任务与控制** | `cluskit.tasks.submitFollowup` | `{ taskId, requestKey, expectedRevision, expectedControlRevision, content, materialIds }` | 幂等写入 `task_followups`；暂停期仅排队不唤醒 `AgentLoop` |
+| **发现与台账** | `cluskit.ledger.topologySnapshot` | `{ filterState?, cursor? }` | 返回 UModel `Entity + Link + Data` 拓扑、7 态 `setup-status` 与异常列表 |
+| **发现与台账** | `cluskit.ledger.saveDiscoveryPlan` | `{ planId?, sourceKind, scope, cronExpr, timezone, misfirePolicy, revision }` | 校验 SSH 指纹/`env:` 引用后注册至 `dsh-schedule` |
+| **发现与台账** | `cluskit.ledger.scanNow` / `manualRegister` | `{ requestKey, scopeOrAsset }` | 建 D-09 短租约扫描，或幂等录入离线 `manual` 设备 |
+| **发现与台账** | `cluskit.ledger.applyLifecycle` | `{ objectRef, targetState, reason, requestKey, expectedRevision }` | 校验 D-17 占用锁 / 退役处置证据后写入 `asset_lifecycle_receipts` |
+| **发现与台账** | `cluskit.ledger.previewTopologyEdit` / `commitTopologyEdit` | `{ changes, expectedTopologyRevision }` | 返回影响预览集合；若有 `physical_holds` 占用则阻断迁移；变更后触发 `stale` 联动 |
+| **基准与 POD** | `cluskit.bench.manageProfileDraft` / `publishProfile` | `{ draftId?, profileId?, specJson, revision }` | 编辑草稿 / 发布新版本 / 切换默认（使旧未受理 `snapshotDigest` 失效） |
+| **基准与 POD** | `cluskit.bench.pollOperation` | `{ taskId, operationId }` | **单飞控频接口**：读 `ops_operations` + Cluskit2 控制面存活；受前端 `AbortController` 管控 |
+| **基准与 POD** | `cluskit.bench.reviseAccepted` / `skipStep` | `{ taskId, stepEdits, skipStepId?, syncCurrentValues?, requestKey, revision }` | 锁定已派发 `Operation`，仅修订/跳过 `queued` 步并更新 `planned` 口径 |
+| **基准与 POD** | `cluskit.bench.reconcileUnknown` / `doubleCoverage` | `{ operationId }` / `{ taskId }` | 原键 Lookup 对账；同事务投影双分母与 `current_applicability` |
+| **POD 与故障** | `cluskit.pod.accept` / `activate` / `runNhc` | `{ podRef, taskId, revision, requestKey }` | 严格校验两步分离门禁（换件/成员变/TTL 过期均拒绝上线） |
+| **POD 与故障** | `cluskit.incident.create` / `advanceStep` | `{ targetRef, stepNo, partsReplaced?, evidenceId?, revision }` | 建单或直推步骤 1–5；`partsReplaced=true` 同步触发降级与 `stale` 标记 |
+| **受控 MCP** | `cluskit.mcp.preview` / `save` / `handshake` / `syncTools` / `saveToolScope` | `{ connectionId?, transport, config, secrets?, previewDigest?, revision }` | 支持 `stdio / ssh_stdio / streamable_http / http_sse`；验证 `readOnlyHint: true` 后才可开放助手/普通会话 |
+| **模型与隔离** | `cluskit.policy.saveModelPolicy` | `{ policyId, mode, routerRef?, workerRef?, evalRef?, expectedRevision }` | 仅对新任务或现有任务下一回合生效；`0` 改动不递增修订 |
+| **模型与隔离** | `cluskit.store.backup` / `restore` / `releaseQuarantine` | `{ targetDir, releaseNote? }` | v3 SHA-256 备份/双向闭合恢复/人工核对后解除 `recovery_quarantine` |
+| **Skill 与 RSI** | `cluskit.rsi.previewImport` / `commitImportDraft` / `readBundleFile` | `{ bundlePayload, expectedSourceSha256?, previewBinding? }` | 支持 4 形态 + 两层目录批量 32 包导入为**惰性草稿**；只读查看资源内容 |
+| **Skill 与 RSI** | `cluskit.rsi.runReplay` / `signProposal` / `rollbackOrDisable` / `clearStale` | `{ proposalId?, skillId, version, revision }` | 三组盲测对比、人工签核发布、`stale` 复审恢复或回滚停用 |
+
+### 5.2 标准化确定性错误码（UI 局部拦截并显示下一步动作）
+
+| 错误码 | 触发场景与界面处理 |
+| :--- | :--- |
+| **`revision_conflict`** | 并发修改同一 `Task / MCP / Policy / Asset / Skill`；UI **保留草稿不丢失**并拉取最新状态提示对比重试 |
+| **`hold_conflict`** | D-17 整组占用锁拦截或重复发起独占基准；返回持有方 `holder_ref` 与释放条件，禁用按钮并跳往「作业对账」 |
+| **`quarantine_active`** | 恢复隔离期内尝试派发新扫描或新基准；仅放行原键只读查证，提示点击顶部横幅直达 `07` 号图解除隔离 |
+| **`ssh_host_key_untrusted`** | `ssh_stdio` 或发现源缺少 `SHA256` 指纹/`known_hosts` 或指纹失配；阻止握手并在 `12` 号图表单局部高亮 |
+| **`read_only_hint_missing`** / **`schema_drift_revoked`** | MCP 工具无 `readOnlyHint: true`、`destructiveHint: true` 或 Schema 漂移；Fail-Closed 自动取消授权并禁用勾选 |
+| **`preview_digest_mismatch`** | MCP 或 Skill 批量导入在「预检 → 确认」之间文件或配置被改动；阻止入库并保留输入提示重新预检 |
+| **`stale_review_required`** | 硬件换件或拓扑变动导致 Skill/Memory 被标 `待复审`；停止自动注入并在 `08` 号图提供复审确认入口 |
+| **`invalid_task_status_reason`** | SQLite 触发器拦截非法状态原因码，事务回滚不留脏状态 |

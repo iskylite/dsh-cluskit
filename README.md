@@ -42,6 +42,12 @@ git submodule update --init --recursive
 - [06-插件开发排期与验收矩阵](docs/SPEC/06-插件开发排期与验收矩阵.md) — 6 个插件包结构、`cordis.patch.yml` 装配模板、3 阶段（6–8 周）开发排期与完整回归验收矩阵
 - [07-统一对象模型上下文与记忆RSI规范](docs/SPEC/07-统一对象模型上下文与记忆RSI规范.md) — 「轻量 UModel 骨架 + 强约束业务本体」对象体系、位置/归属/依赖/日志/故障/占用联查、`ContextManifest` 发送门禁、实体锚定持久记忆与变更漂移（`stale`）联动闭环
 
+## 工程落地总装文档（`docs/IMPL/`，代码级单一事实源）
+
+- [01-ops-db完整DDL与状态迁移表](docs/IMPL/01-ops-db完整DDL与状态迁移表.md) — PRAGMA 契约、6 大业务域完整可执行 SQLite DDL、`TaskReasonSpec` 触发器与合法状态跃迁矩阵
+- [02-DSH宿主精确挂载与RPC契约](docs/IMPL/02-DSH宿主精确挂载与RPC契约.md) — 经 `dsh-v0.2.3-alpha.4` 源码核验的 `cordis.patch.yml`、Cordis 服务/事件、`ui-slots` 精确映射（含 `conversation.composer.bar`）、6 类 `ActionCardKind` 与全量 `TypertRemoteService` RPC/错误码清单
+- [03-分步实施手册与门禁清单](docs/IMPL/03-分步实施手册与门禁清单.md) — 按严格依赖拓扑拆分的 **M1 → M12** 原子施工步、产出文件与每步必过自动化验收门禁
+
 ## 界面视觉原型（`docs/UI/`）
 
 - [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、统一九态 Tag 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**

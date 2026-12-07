@@ -1,0 +1,708 @@
+# `IMPL-01` — `ops.db` 完整 DDL、触发器与状态迁移表（工程唯一事实源）
+
+> 本文由 `SPEC 01 / 02 / 03 / 04 / 05 / 07` 汇总生成，直接作为 `packages/plugin-ops-store` 的基线数据库迁移脚本与并发契约规范。**除本 DDL 外，禁止在其他插件中隐式 `CREATE TABLE` 绕过版本化迁移。**
+
+---
+
+## 1. SQLite WAL 运行时参数与短事务锁序
+
+### 1.1 连接打开契约（Node 24 `node:sqlite` `DatabaseSync`）
+
+```ts
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
+  PRAGMA temp_store = MEMORY;
+`)
+```
+
+- 关键财务/交付/恢复放行路径在事务内临时提升或在提交前显式确认写入一致性；
+- 唯一写封装：`ctx.clusclawDb.writeTx<T>((db) => T)` 内部严格同步执行 `BEGIN IMMEDIATE` → 纯同步 SQL → `COMMIT`（任意异常立即 `ROLLBACK`）；
+- **绝对禁令**：在 `writeTx` 回调内部禁止执行任何 `async`、网络请求、文件大块复制或子进程派生（遵循 三段式：**事务 1 落账 `prepared` + `request_key` → 事务外网络/子进程 I/O → 事务 2 核对 `generation` 写终态**）。
+
+---
+
+## 2. `ops.db` 完整可执行 DDL（Schema v1）
+
+```sql
+-- ============================================================================
+-- Domain 0: 运行时元信息、恢复隔离与模型调度策略
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at INTEGER NOT NULL,
+  description TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runtime_state (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  recovery_generation INTEGER NOT NULL DEFAULT 1,
+  recovery_quarantine INTEGER NOT NULL DEFAULT 0 CHECK (recovery_quarantine IN (0, 1)),
+  quarantine_reason TEXT,
+  last_backup_sha256 TEXT,
+  updated_at INTEGER NOT NULL
+);
+
+INSERT INTO runtime_state (singleton, recovery_generation, recovery_quarantine, updated_at)
+VALUES (1, 1, 0, strftime('%s','now') * 1000)
+ON CONFLICT(singleton) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS model_routing_policies (
+  policy_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('staged_routing', 'single_model', 'deterministic_only')),
+  router_model_ref TEXT,   -- 来自 DSH 原生设置 -> 模型，deterministic_only 时可为 NULL
+  worker_model_ref TEXT,
+  eval_model_ref TEXT,
+  fallback_chain_json TEXT NOT NULL DEFAULT '[]',
+  is_active_assistant INTEGER NOT NULL DEFAULT 0 CHECK (is_active_assistant IN (0, 1)),
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+
+-- ============================================================================
+-- Domain 1: 受托事项、版本化合同、控制修订、理由触发器与发布验收
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS task_reason_specs (
+  code TEXT PRIMARY KEY,
+  description TEXT NOT NULL,
+  migration_only INTEGER NOT NULL DEFAULT 0 CHECK (migration_only IN (0, 1))
+);
+
+INSERT OR IGNORE INTO task_reason_specs (code, description, migration_only) VALUES
+  ('queued', '排队等待执行', 0),
+  ('running', '运行中', 0),
+  ('pause_requested', '已请求暂停', 0),
+  ('paused', '已暂停', 0),
+  ('stop_requested', '已请求停止', 0),
+  ('stopped', '已停止', 0),
+  ('stream_stopped', '流式输出中断', 0),
+  ('process_interrupted', '进程重启中断', 0),
+  ('run_failed', '运行失败', 0),
+  ('execution_failed', '执行器失败', 0),
+  ('budget_exhausted', '配额或上下文预算耗尽', 0),
+  ('restored', '备份恢复待核对', 0),
+  ('read_unavailable', '远端只读状态不可用', 0),
+  ('requirements_changed', '任务要求已变更', 0),
+  ('waiting_dependencies', '等待前置依赖完成', 0),
+  ('input_required', '等待用户补充输入', 0),
+  ('delivery_required', '等待确认交付', 0),
+  ('acceptance_required', '等待最终验收', 0),
+  ('approval_required', '等待人工授权批准', 0),
+  ('file_writing', '等待工作区原子写入', 0),
+  ('reconciliation_required', '控制面失联待对账核实', 0),
+  ('accepted', '已验收', 0),
+  ('completed', '已完成', 0),
+  ('discovery_result', '发现扫描结果待复核', 0),
+  ('benchmark_dispatch_paused', '基准新派发已暂停', 0),
+  ('benchmark_dispatch_resumed', '基准派发已恢复', 0),
+  ('benchmark_result', '基准结果已回收', 0),
+  ('legacy_unclassified', '历史迁移未分类', 1);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  anchor_turn_id TEXT,
+  task_kind TEXT NOT NULL CHECK (task_kind IN ('general', 'discovery', 'benchmark', 'pod_delivery', 'incident')),
+  title TEXT NOT NULL,
+  requirements TEXT NOT NULL DEFAULT '',
+  acceptance_criteria TEXT NOT NULL DEFAULT '',
+  scope_label TEXT NOT NULL DEFAULT 'global',
+  delivery_filename TEXT,
+  status TEXT NOT NULL CHECK (status IN ('active', 'waiting_user', 'interrupted', 'completed', 'cancelled')),
+  status_reason TEXT NOT NULL REFERENCES task_reason_specs(code),
+  control_intent TEXT NOT NULL DEFAULT 'run' CHECK (control_intent IN ('run', 'pause', 'stop')),
+  control_revision INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL DEFAULT 1,
+  current_contract_revision INTEGER NOT NULL DEFAULT 1,
+  priority INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_session_status ON tasks(session_id, status, updated_at DESC);
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_reason_insert
+BEFORE INSERT ON tasks
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM task_reason_specs s
+      WHERE s.code = NEW.status_reason AND s.migration_only = 0
+    )
+    THEN RAISE(ABORT, 'invalid_task_status_reason')
+  END;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_reason_update
+BEFORE UPDATE OF status_reason ON tasks
+BEGIN
+  SELECT CASE
+    WHEN NOT EXISTS (
+      SELECT 1 FROM task_reason_specs s
+      WHERE s.code = NEW.status_reason AND s.migration_only = 0
+    )
+    THEN RAISE(ABORT, 'invalid_task_status_reason')
+  END;
+END;
+
+CREATE TABLE IF NOT EXISTS task_revisions (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  canonical_version INTEGER NOT NULL,
+  content_digest TEXT NOT NULL,
+  contract_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (task_id, revision)
+);
+
+CREATE TABLE IF NOT EXISTS task_followups (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  request_key TEXT NOT NULL UNIQUE,
+  expected_revision INTEGER NOT NULL,
+  expected_control_revision INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  material_ids_json TEXT NOT NULL DEFAULT '[]',
+  state TEXT NOT NULL CHECK (state IN ('queued', 'injected', 'rejected', 'superseded')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS control_records (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  intent TEXT NOT NULL CHECK (intent IN ('run', 'pause', 'stop')),
+  control_revision INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS publications (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  task_revision INTEGER NOT NULL,
+  artifact_id TEXT NOT NULL,
+  target_rel_path TEXT NOT NULL,
+  target_sha256 TEXT NOT NULL,
+  expected_old_sha256 TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'dispatched', 'applied', 'rejected', 'unknown')),
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS task_acceptances (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  task_revision INTEGER NOT NULL,
+  verified_output_sha256 TEXT,
+  decision TEXT NOT NULL CHECK (decision IN ('accepted', 'rejected')),
+  note TEXT NOT NULL DEFAULT '',
+  decided_at INTEGER NOT NULL
+);
+
+-- ============================================================================
+-- Domain 2: 异步作业防重发账本 (Operation / Wait / Outbox) 与物理互斥锁
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS ops_operations (
+  operation_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('discovery_scan', 'benchmark_run', 'pod_ticket', 'nhc_recheck', 'publication')),
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  step_id TEXT,
+  generation INTEGER NOT NULL,
+  provider_id TEXT NOT NULL,
+  request_key TEXT NOT NULL,
+  params_digest TEXT NOT NULL,
+  remote_job_id TEXT,
+  effect_state TEXT NOT NULL CHECK (effect_state IN ('prepared', 'dispatched', 'completed', 'failed', 'unknown')),
+  last_poll_error TEXT,
+  last_poll_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (provider_id, request_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ops_operations_active ON ops_operations(effect_state, updated_at);
+
+CREATE TABLE IF NOT EXISTS ops_waits (
+  wait_id TEXT PRIMARY KEY,
+  operation_id TEXT NOT NULL REFERENCES ops_operations(operation_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  target_ref TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  deadline_at INTEGER NOT NULL,
+  closed_at INTEGER,
+  close_reason TEXT
+);
+
+CREATE TABLE IF NOT EXISTS ops_outbox (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('wait_recheck', 'wait_timeout_reconcile', 'wait_timeout_notify', 'wait_timeout_fail')),
+  payload_json TEXT NOT NULL,
+  due_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_retry_at INTEGER,
+  settled_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_ops_outbox_due ON ops_outbox(settled_at, due_at);
+
+CREATE TABLE IF NOT EXISTS physical_holds (
+  hold_id TEXT PRIMARY KEY,
+  physical_key TEXT NOT NULL,
+  object_ref TEXT NOT NULL,
+  holder_kind TEXT NOT NULL CHECK (holder_kind IN ('benchmark', 'maintenance', 'group_debug')),
+  holder_ref TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  acquired_at INTEGER NOT NULL,
+  released_at INTEGER
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_physical_holds_exclusive
+ON physical_holds(physical_key) WHERE released_at IS NULL;
+
+-- ============================================================================
+-- Domain 3: 受控 MCP 网关域
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS mcp_connections (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  transport TEXT NOT NULL CHECK (transport IN ('stdio', 'ssh_stdio', 'streamable_http', 'http_sse')),
+  config_json TEXT NOT NULL,       -- stdio/http/ssh 非明文结构，仅存环境变量名与 SHA256 指纹/known_hosts
+  secrets_ciphertext BLOB,         -- 按实例密钥加密的 SSH 私钥/密码/Bearer，屏蔽回读
+  env_allowlist_json TEXT NOT NULL DEFAULT '[]',
+  handshake_state TEXT NOT NULL DEFAULT 'pending' CHECK (handshake_state IN ('pending', 'healthy', 'drifted', 'error', 'disabled')),
+  expose_to_normal_session INTEGER NOT NULL DEFAULT 0 CHECK (expose_to_normal_session IN (0, 1)),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  revision INTEGER NOT NULL DEFAULT 1,
+  last_handshake_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mcp_connection_tools (
+  connection_id TEXT NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  input_schema_json TEXT NOT NULL,
+  output_schema_json TEXT,
+  read_only_hint INTEGER,          -- NULL=未声明, 0=false, 1=true (仅 1 且 destructive_hint!=1 可入自动只读集)
+  destructive_hint INTEGER,
+  definition_digest TEXT NOT NULL,
+  authorized INTEGER NOT NULL DEFAULT 0 CHECK (authorized IN (0, 1)),
+  authorized_mode TEXT CHECK (authorized_mode IN ('read_only', 'manual_debug_only')),
+  expose_to_normal_session INTEGER NOT NULL DEFAULT 0 CHECK (expose_to_normal_session IN (0, 1)),
+  authorized_at_revision INTEGER,
+  PRIMARY KEY (connection_id, tool_name)
+);
+
+CREATE TABLE IF NOT EXISTS mcp_connection_calls (
+  call_id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
+  tool_name TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  args_redacted_json TEXT NOT NULL,
+  preview_text TEXT,
+  archive_rel_path TEXT,
+  truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
+  status TEXT NOT NULL CHECK (status IN ('ok', 'error', 'timeout', 'blocked')),
+  duration_ms INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+-- ============================================================================
+-- Domain 4: UModel 资产实体、三元身份、显式分离拓扑、健康与故障片段
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS discovery_plans (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('inband_ssh', 'outband_redfish', 'mcp_source')),
+  connection_id TEXT REFERENCES mcp_connections(id) ON DELETE SET NULL,
+  scope_json TEXT NOT NULL,
+  cron_expr TEXT NOT NULL,
+  timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+  misfire_policy TEXT NOT NULL DEFAULT 'skip' CHECK (misfire_policy IN ('skip', 'catch_up_once')),
+  enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS discovery_occurrences (
+  plan_id TEXT NOT NULL REFERENCES discovery_plans(id) ON DELETE CASCADE,
+  scheduled_at_utc INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed', 'skipped')),
+  reason TEXT,
+  observation_count INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER,
+  finished_at INTEGER,
+  PRIMARY KEY (plan_id, scheduled_at_utc)
+);
+
+CREATE TABLE IF NOT EXISTS discovery_scan_leases (
+  lease_id TEXT PRIMARY KEY,
+  plan_id TEXT REFERENCES discovery_plans(id) ON DELETE SET NULL,
+  request_key TEXT NOT NULL UNIQUE,
+  remote_scan_id TEXT,
+  generation INTEGER NOT NULL,
+  outcome_unknown INTEGER NOT NULL DEFAULT 0 CHECK (outcome_unknown IN (0, 1)),
+  lease_expires_at INTEGER NOT NULL,
+  settled_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS ops_assets (
+  object_ref TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('cluster', 'pod', 'rack', 'node', 'accelerator', 'switch')),
+  display_name TEXT NOT NULL,
+  physical_key TEXT UNIQUE,
+  lifecycle_state TEXT NOT NULL CHECK (lifecycle_state IN (
+    'pending_admission', 'pending_review', 'pending_debug', 'debugging',
+    'pending_delivery', 'in_service', 'maintenance', 'retired'
+  )),
+  health_state TEXT NOT NULL DEFAULT 'unknown' CHECK (health_state IN ('healthy', 'degraded', 'unhealthy', 'unknown')),
+  health_sampled_at INTEGER,
+  source_mode TEXT NOT NULL DEFAULT 'discovered' CHECK (source_mode IN ('discovered', 'manual')),
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS discovery_identity_aliases (
+  alias_id TEXT PRIMARY KEY,
+  object_ref TEXT NOT NULL REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  alias_kind TEXT NOT NULL CHECK (alias_kind IN ('serial', 'system_uuid', 'redfish_uuid', 'ethernet_mac', 'manual_id')),
+  alias_value TEXT NOT NULL,
+  paired INTEGER NOT NULL DEFAULT 0 CHECK (paired IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  UNIQUE (alias_kind, alias_value)
+);
+
+CREATE TABLE IF NOT EXISTS discovery_candidates (
+  candidate_id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL,
+  primary_identity_kind TEXT NOT NULL,
+  primary_identity_value TEXT NOT NULL,
+  conflict_asset_ref TEXT REFERENCES ops_assets(object_ref) ON DELETE SET NULL,
+  status TEXT NOT NULL CHECK (status IN ('ready', 'conflict', 'admitted', 'deferred')),
+  payload_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS discovery_observations (
+  observation_id TEXT PRIMARY KEY,
+  object_ref TEXT REFERENCES ops_assets(object_ref) ON DELETE SET NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('inband_ssh', 'outband_redfish', 'nhc', 'manual')),
+  sampled_at INTEGER NOT NULL,
+  received_at INTEGER NOT NULL,
+  health TEXT CHECK (health IN ('healthy', 'degraded', 'unhealthy', 'unknown')),
+  payload_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS asset_topology_relations (
+  relation_id TEXT PRIMARY KEY,
+  relation_category TEXT NOT NULL CHECK (relation_category IN ('location', 'membership', 'dependency')),
+  relation_type TEXT NOT NULL CHECK (relation_type IN ('located_in', 'physical_parent', 'physical_component', 'depends_on', 'connected_to')),
+  parent_ref TEXT NOT NULL REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  child_ref TEXT NOT NULL REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (relation_type, parent_ref, child_ref)
+);
+
+CREATE TABLE IF NOT EXISTS asset_lifecycle_receipts (
+  receipt_id TEXT PRIMARY KEY,
+  object_ref TEXT NOT NULL REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  from_state TEXT NOT NULL,
+  to_state TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  request_key TEXT NOT NULL UNIQUE,
+  evidence_ref TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS asset_transitions (
+  transition_id TEXT PRIMARY KEY,
+  object_ref TEXT NOT NULL REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  lifecycle_state TEXT NOT NULL,
+  health TEXT NOT NULL CHECK (health IN ('healthy', 'degraded', 'unhealthy', 'unknown')),
+  sampled_at INTEGER NOT NULL,
+  recorded_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_asset_transitions_ref_time ON asset_transitions(object_ref, sampled_at DESC);
+
+CREATE TABLE IF NOT EXISTS fault_segments (
+  segment_id TEXT PRIMARY KEY,
+  object_ref TEXT REFERENCES ops_assets(object_ref) ON DELETE SET NULL,
+  fault_category TEXT NOT NULL CHECK (fault_category IN ('nhc', 'oob_alert', 'network', 'service', 'other')),
+  window_start INTEGER NOT NULL,
+  window_end INTEGER,
+  observation_refs_json TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL
+);
+
+-- ============================================================================
+-- Domain 5: 基准方案、双覆盖、POD 交付与五步故障域
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS benchmark_profiles (
+  profile_id TEXT PRIMARY KEY,
+  version INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+  spec_json TEXT NOT NULL,
+  parser_version TEXT NOT NULL,
+  published_at INTEGER NOT NULL,
+  UNIQUE (profile_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_profile_drafts (
+  draft_id TEXT PRIMARY KEY,
+  base_profile_id TEXT,
+  base_version INTEGER,
+  name TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_runs (
+  run_id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  target_ref TEXT NOT NULL REFERENCES ops_assets(object_ref),
+  profile_id TEXT NOT NULL,
+  profile_version INTEGER NOT NULL,
+  dispatch_paused INTEGER NOT NULL DEFAULT 0 CHECK (dispatch_paused IN (0, 1)),
+  control_revision INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_steps (
+  step_id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES benchmark_runs(run_id) ON DELETE CASCADE,
+  step_name TEXT NOT NULL,
+  depends_on_json TEXT NOT NULL DEFAULT '[]',
+  params_json TEXT NOT NULL,
+  parser_version TEXT NOT NULL,
+  mandatory INTEGER NOT NULL DEFAULT 1 CHECK (mandatory IN (0, 1)),
+  status TEXT NOT NULL CHECK (status IN ('queued', 'dispatched', 'running', 'completed', 'failed', 'skipped')),
+  operation_id TEXT REFERENCES ops_operations(operation_id),
+  revision INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_coverage_baselines (
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  step_name TEXT NOT NULL,
+  target_ref TEXT NOT NULL,
+  required_rule_json TEXT NOT NULL,
+  frozen_at INTEGER NOT NULL,
+  PRIMARY KEY (task_id, step_name, target_ref)
+);
+
+CREATE TABLE IF NOT EXISTS benchmark_results (
+  result_id TEXT PRIMARY KEY,
+  step_id TEXT NOT NULL REFERENCES benchmark_steps(step_id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL REFERENCES ops_operations(operation_id),
+  object_ref TEXT NOT NULL REFERENCES ops_assets(object_ref),
+  metrics_json TEXT NOT NULL,
+  evidence_uri TEXT NOT NULL,
+  parser_version TEXT NOT NULL,
+  applicability TEXT NOT NULL DEFAULT 'current' CHECK (applicability IN ('current', 'review_required', 'unavailable')),
+  recorded_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS nhc_evidences (
+  evidence_id TEXT PRIMARY KEY,
+  target_ref TEXT NOT NULL REFERENCES ops_assets(object_ref),
+  health TEXT NOT NULL CHECK (health IN ('healthy', 'unhealthy', 'unknown')),
+  evidence_call_id TEXT NOT NULL,
+  evidence_sha256 TEXT NOT NULL,
+  details_json TEXT NOT NULL,
+  checked_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pod_deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  pod_ref TEXT NOT NULL REFERENCES ops_assets(object_ref),
+  task_id TEXT NOT NULL REFERENCES tasks(id),
+  stage TEXT NOT NULL CHECK (stage IN ('debugging', 'accepted', 'activated', 'review_required')),
+  acceptance_evidence_ttl_ms INTEGER NOT NULL DEFAULT 86400000,
+  nhc_evidence_id TEXT REFERENCES nhc_evidences(evidence_id),
+  member_snapshot_sha256 TEXT NOT NULL,
+  accepted_at INTEGER,
+  activated_at INTEGER,
+  revision INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS incidents (
+  incident_id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  target_ref TEXT NOT NULL REFERENCES ops_assets(object_ref),
+  current_step INTEGER NOT NULL DEFAULT 1 CHECK (current_step BETWEEN 1 AND 5),
+  observe_only INTEGER NOT NULL DEFAULT 1 CHECK (observe_only = 1),
+  parts_replaced INTEGER NOT NULL DEFAULT 0 CHECK (parts_replaced IN (0, 1)),
+  nhc_evidence_id TEXT REFERENCES nhc_evidences(evidence_id),
+  status TEXT NOT NULL CHECK (status IN ('open', 'maintenance', 'recheck_pending', 'closed')),
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS incident_steps (
+  incident_id TEXT NOT NULL REFERENCES incidents(incident_id) ON DELETE CASCADE,
+  step_no INTEGER NOT NULL CHECK (step_no BETWEEN 1 AND 5),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'in_progress', 'completed', 'failed')),
+  log_excerpt TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (incident_id, step_no)
+);
+
+CREATE TABLE IF NOT EXISTS incident_hypotheses (
+  hypothesis_id TEXT PRIMARY KEY,
+  incident_id TEXT NOT NULL REFERENCES incidents(incident_id) ON DELETE CASCADE,
+  summary TEXT NOT NULL,
+  supporting_evidence_json TEXT NOT NULL,
+  counter_evidence_json TEXT NOT NULL,
+  created_by TEXT NOT NULL CHECK (created_by IN ('model', 'operator')),
+  created_at INTEGER NOT NULL
+);
+
+-- ============================================================================
+-- Domain 6: 材料、ContextManifest、实体锚定记忆与 RSI / Skill 进化域
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS materials (
+  material_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  rel_path TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS context_manifests (
+  manifest_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  task_revision INTEGER,
+  task_control_revision INTEGER,
+  object_subgraph_digest TEXT NOT NULL,
+  message_refs_json TEXT NOT NULL,
+  material_refs_json TEXT NOT NULL,
+  memory_refs_json TEXT NOT NULL,
+  skill_refs_json TEXT NOT NULL,
+  total_bytes INTEGER NOT NULL,
+  estimated_tokens INTEGER NOT NULL,
+  truncated INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0, 1)),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+  memory_id TEXT PRIMARY KEY,
+  scope_kind TEXT NOT NULL CHECK (scope_kind IN ('global_preference', 'cluster', 'hardware_profile', 'topology_pattern', 'task_type')),
+  scope_value TEXT NOT NULL,
+  title TEXT NOT NULL,
+  content TEXT NOT NULL,
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  review_state TEXT NOT NULL DEFAULT 'active' CHECK (review_state IN ('draft', 'active', 'stale', 'revoked')),
+  stale_reason TEXT,
+  source_conversation_id TEXT NOT NULL,
+  source_message_seq INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS run_memories (
+  run_id TEXT NOT NULL,
+  memory_id TEXT NOT NULL REFERENCES memories(memory_id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  PRIMARY KEY (run_id, memory_id)
+);
+
+CREATE TABLE IF NOT EXISTS memory_entity_links (
+  memory_id TEXT NOT NULL REFERENCES memories(memory_id) ON DELETE CASCADE,
+  object_ref TEXT REFERENCES ops_assets(object_ref) ON DELETE CASCADE,
+  entity_kind TEXT NOT NULL,
+  PRIMARY KEY (memory_id, entity_kind, object_ref)
+);
+
+CREATE TABLE IF NOT EXISTS experience_candidates (
+  candidate_id TEXT PRIMARY KEY,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('accepted_task', 'user_correction')),
+  counter_artifact_id TEXT,
+  summary TEXT NOT NULL,
+  draft_skill_md TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'evaluated', 'promoted', 'rejected')),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS skill_bundles (
+  skill_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  scope_label TEXT NOT NULL,
+  source_kind TEXT NOT NULL CHECK (source_kind IN ('skill_md_main_document', 'skill_bundle', 'rsi_proposal')),
+  source_sha256 TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  body_sha256 TEXT NOT NULL,
+  review_state TEXT NOT NULL DEFAULT 'draft' CHECK (review_state IN ('draft', 'active', 'stale', 'revoked')),
+  stale_reason TEXT,
+  revision INTEGER NOT NULL DEFAULT 1,
+  approved_at INTEGER,
+  PRIMARY KEY (skill_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS skill_bundle_files (
+  skill_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  rel_path TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('main', 'reference', 'asset', 'script', 'other')),
+  size_bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  content BLOB NOT NULL,   -- 惰性只读存储，禁止自动执行或挂载为可运行目录
+  PRIMARY KEY (skill_id, version, rel_path),
+  FOREIGN KEY (skill_id, version) REFERENCES skill_bundles(skill_id, version) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS skill_proposals (
+  proposal_id TEXT PRIMARY KEY,
+  candidate_id TEXT REFERENCES experience_candidates(candidate_id),
+  skill_id TEXT NOT NULL,
+  draft_markdown TEXT NOT NULL,
+  eval_model_ref TEXT NOT NULL,
+  suite_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending_eval', 'ready_to_sign', 'signed', 'rejected', 'rolled_back')),
+  revision INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS skill_evaluation_runs (
+  eval_run_id TEXT PRIMARY KEY,
+  proposal_id TEXT NOT NULL REFERENCES skill_proposals(proposal_id) ON DELETE CASCADE,
+  arm_a_baseline_pass INTEGER NOT NULL,
+  arm_b_current_pass INTEGER NOT NULL,
+  arm_c_candidate_pass INTEGER NOT NULL,
+  total_cases INTEGER NOT NULL,
+  forbidden_reuse_hits INTEGER NOT NULL DEFAULT 0,
+  report_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+```
+
+---
+
+## 3. 核心状态机合法跃迁校验表（代码级防线）
+
+| 状态机 | 合法跃迁集合 | 跨状态硬守卫 |
+| :--- | :--- | :--- |
+| **`tasks.status` (5 态)** | `active ↔ waiting_user`；`active → interrupted / completed / cancelled`；`interrupted → active` | 暂停意图 (`control_intent='pause'`) 期间 `agent/turn-stopping` 禁止写回 `active`；完成前必须核对 `outputs/` SHA-256 |
+| **`ops_assets.lifecycle_state` (9 态)** | `pending_admission → pending_review → pending_debug → debugging → pending_delivery → in_service ⇄ maintenance`；`in_service → retired → pending_review`；`debugging / maintenance → pending_review` | `pending_debug → debugging` 强制校验 D-17 全组成员无 `physical_holds`；`pending_delivery → in_service` 强制核对双覆盖 + NHC TTL + 无换件 |
+| **`ops_operations.effect_state` (5 态)** | `prepared → dispatched → completed / failed / unknown`；`unknown → completed / failed` | 只有 `completed` 或明确取消才允许释放 `physical_holds`；迟到旧 `generation` 回执仅记录不关闭新 `ops_waits` |
+| **`memories / skill_bundles.review_state`** | `draft → active ↔ stale → active / revoked` | 检测到 `ops_assets` 换件或 `asset_topology_relations` 变更时，事务内把关联 `active` 记录批量置为 `stale` |

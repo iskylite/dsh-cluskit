@@ -101,6 +101,7 @@
       <g transform="translate(0, 354)">
         <rect x="0" y="0" width="504" height="122" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">周期自动发现计划（接入 DSH 定时调度）</text>
+        <text x="394" y="24" text-anchor="end" class="sans" font-size="11" fill="#4176E6">配置来源/Redfish ›</text>
         <rect x="404" y="10" width="84" height="20" rx="10" fill="#E6FAED" />
         <text x="446" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">已开启</text>
 
@@ -113,8 +114,9 @@
       <!-- Card 3: Quick Deterministic Ledger Actions -->
       <g transform="translate(0, 490)">
         <rect x="0" y="0" width="504" height="114" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">台账直查与单节点/整组快捷核对</text>
-        <text x="16" y="48" class="sans" font-size="12" fill="#61666B">• 核对「待交付 → 在役」前需确认整组内不存在降级或未复检节点；</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">台账直查、手工入库与全生命周期快捷动作</text>
+        <text x="488" y="24" text-anchor="end" class="sans" font-size="11" fill="#4176E6">+ 手工入库 / 基准模板 ›</text>
+        <text x="16" y="48" class="sans" font-size="12" fill="#61666B">• 支持手工录入离线节点、单节点退役/重新接管与拓扑影响预览；</text>
         <text x="16" y="70" class="sans" font-size="12" fill="#61666B">• 任何台账查询与立即发现扫描均为确定性工具直跑，不消耗模型 Token。</text>
       </g>
 
