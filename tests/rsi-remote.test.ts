@@ -1,0 +1,140 @@
+import {createRequire} from 'node:module'
+import {pathToFileURL} from 'node:url'
+import {mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {createHash} from 'node:crypto'
+import {expect,it} from 'vitest'
+import * as Rsi from '../packages/plugin-rsi-eval/src/index.ts'
+import * as Ops from '../packages/plugin-ops-store/src/index.ts'
+import type {hostReplayModel} from '../packages/plugin-rsi-eval/src/replay-eval.ts'
+type GenerateOptions=Parameters<Parameters<typeof hostReplayModel>[0]['stream']>[0]
+
+const req=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
+const base=createRequire(req.resolve('@deepseek-ai/dsh-base/package.json'))
+const load=(name:string,from=base)=>import(pathToFileURL(from.resolve(name)).href)
+
+it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model replay; guest cannot write or sign',async()=>{
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-m8-remote-')))
+ const nativeWorkspace=join(home,'selected-workspace'),decoy=join(home,'workspace')
+ for(const root of [nativeWorkspace,decoy])mkdirSync(join(root,'materials'),{mode:0o700,recursive:true})
+ const reviewedMaterial='This is the exact owner-reviewed session Files content.\n'
+ writeFileSync(join(nativeWorkspace,'materials','record.md'),reviewedMaterial,{mode:0o600})
+ writeFileSync(join(decoy,'materials','record.md'),'a different app-home decoy',{mode:0o600})
+ const materialSha=createHash('sha256').update(reviewedMaterial).digest('hex')
+ const oldHome=process.env.DSH_HOME;process.env.DSH_HOME=home
+ const {Context}=await load('@deepseek-ai/cordis',req),ctx=new Context()
+ const llm=await load('@deepseek-ai/dsh-llm')
+ const [sessionData,sessionTypes]=await Promise.all([load('@deepseek-ai/dsh-session-data'),load('@deepseek-ai/dsh-session')])
+ const received:string[]=[]
+ class OfflineModelFixture extends llm.LlmAdapter {
+  async *stream(q:GenerateOptions){
+   expect(q.provider).toBe('rsi-test-provider');expect(q.model).toBe('rsi-test-model');expect(q.tools).toEqual([]);expect(q.sessionId).toBeUndefined()
+   const payload=JSON.stringify(q.messages)
+   received.push(payload)
+   yield {type:'text-delta',index:0,text:payload.includes('Owner accepted run guidance')?'matched-answer':'baseline only'}
+   yield {type:'usage',usage:{inputTokens:24,outputTokens:4}}
+   yield {type:'finish',reason:{kind:'stop'}}
+  }
+ }
+ let detach:(()=>void)|undefined
+ try{
+  for(const name of ['dsh-typert-registry','dsh-api-remote-access','dsh-api-gateway','dsh-session-store','dsh-session-projection','dsh-system-prompt','dsh-fs-local'])
+   await ctx.plugin((await load('@deepseek-ai/'+name)).default)
+  await ctx.plugin((await load('@deepseek-ai/dsh-working-directory')).default,{defaultDirectory:decoy})
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
+  await ctx.plugin(llm.default);ctx.llm.registerAdapter(['rsi-test-provider'],new OfflineModelFixture())
+  await ctx.plugin(Ops)
+  await ctx.plugin(Rsi)
+  const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)
+  const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
+  const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.rsi',method,args:{request}})
+  const sid=sessionTypes.SessionId('rsi-owned-session'),data=new sessionData.ArraySessionData({
+   header:sessionTypes.buildSessionHeader(sid,{cwd:nativeWorkspace}),events:[],inheritedEventCount:sessionTypes.SessionLogOffset(0),
+  })
+  const session=ctx.sessions.prepare(data,{mode:'create'})
+  detach=ctx.sessions.enter(session);ctx.sessions.announce(session)
+  const taskId=ctx.clusclawDb.tasks.createTask(sid,'Owner correction source')
+  ctx.clusclawDb.tasks.bindTurn(taskId,1,1)
+  ctx.clusclawDb.writeTx((db:Parameters<Parameters<import('../packages/plugin-ops-store/src/index.ts').OpsStore['writeTx']>[0]>[0])=>
+   db.prepare('INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,?)').run(sid))
+  session.append('turn/start',{turn:1})
+  const message=session.append('user/message',llm.createUserMessage({content:[{type:'text',text:'Verified owner preference from the actual session'}],source:{kind:'user'}}),{surfaceOp:'append'})
+  const correction=llm.createAssistantMessage({content:[{type:'text',text:'Original guidance'}],source:{provider:'rsi-test-provider',model:'rsi-test-model'}})
+  session.append('assistant/message',{turn:1,step:1,stream:[],message:correction},{surfaceOp:'append'})
+  session.append('turn/end',{turn:1,reason:{kind:'completed'}})
+
+  // The actual committed working-directory projection is the same one native
+  // Files uses. Identical relative names exist in a different app-home root.
+  expect(ctx.workingDirectory.get(session)).toBe(nativeWorkspace)
+  const q={relPath:'materials/record.md',expectedSha256:materialSha,requestKey:'native-workspace-proof'}
+  await expect(send('admitMaterial',q,guest)).rejects.toThrow()
+  await expect(send('admitMaterial',{...q,sessionId:'other-session'})).rejects.toThrow()
+  await expect(send('admitMaterial',{...q,workspace:decoy})).rejects.toThrow()
+  await expect(send('admitMaterial',{...q,relPath:join(decoy,'materials','record.md')})).rejects.toThrow()
+  await expect(send('admitMaterial',{...q,relPath:'../workspace/materials/record.md'})).rejects.toThrow()
+  const material=await send('admitMaterial',q)
+  expect(material).toMatchObject({sizeBytes:Buffer.byteLength(reviewedMaterial),sha256:materialSha,injectable:true})
+  const read={materialId:material.materialId}
+  await expect(send('readMaterialChunk',read,guest)).rejects.toThrow()
+  await expect(send('readMaterialChunk',{...read,sessionId:'other-session'})).rejects.toThrow()
+  const chunk=await send('readMaterialChunk',read)
+  expect(Buffer.from(chunk.contentBase64,'base64').toString()).toBe(reviewedMaterial)
+  // The canonical DSH event selects a non-local environment; the local path is
+  // still real/readable, but cannot be used as an implicit fallback.
+  session.append('workspace-root/change',{cwd:nativeWorkspace,environment:{id:'isolated-remote-fixture',cwd:'/remote/workspace'}})
+  expect(ctx.workingDirectory.environment(session)).toEqual({id:'isolated-remote-fixture',cwd:'/remote/workspace'})
+  await expect(send('admitMaterial',{...q,requestKey:'remote-should-fail'})).rejects.toThrow('local_session_workspace_unavailable')
+  await expect(send('readMaterialChunk',read)).rejects.toThrow('local_session_workspace_unavailable')
+  session.append('workspace-root/change',{cwd:nativeWorkspace})
+  expect(await send('readMaterialChunk',read)).toEqual(chunk)
+
+  const skill={kind:'document',filename:'SKILL.md',document:'---\nname: isolated-reference\ndescription: Owner reference\n---\n安全说明\n'}
+  const preview=await send('previewImport',{bundlePayload:skill})
+  expect(preview.candidates).toHaveLength(1)
+  const select=preview.candidates[0]
+  const draft={bundlePayload:skill,selections:[{candidatePath:select.candidatePath,scopeLabel:select.scopeLabel,
+    expectedSourceSha256:select.sourceSha256,previewBinding:select.previewBinding}],requestKey:'upload-owner'}
+  await expect(send('commitImportDraft',draft,guest)).rejects.toThrow()
+  const imported=(await send('commitImportDraft',draft)).drafts[0]
+  expect(imported).toMatchObject({version:1,reviewState:'draft'})
+  expect(await send('readBundleFile',{skillId:imported.skillId,version:1,path:'SKILL.md'})).toMatchObject({content:skill.document})
+  await expect(send('readBundleFile',{skillId:imported.skillId,version:1,path:'SKILL.md'},guest)).rejects.toThrow()
+  await expect(send('bindSkill',{skillId:imported.skillId,version:1,revision:1,enabled:true})).rejects.toThrow()
+
+  const memory={sourceConversationId:sid,sourceMessageSeq:message.seq,requestKey:'new-owner-memory',title:'优先校验原件',
+   content:'回收原始文件后再签收',scopeKind:'global_preference',scopeValue:'global'}
+  await expect(send('createMemory',memory,guest)).rejects.toThrow()
+  const m=await send('createMemory',memory)
+  await expect(send('reviewMemory',{memoryId:m.memoryId,expectedRevision:1,requestKey:'review',reason:'用户复核实际来源'}))
+   .resolves.toMatchObject({revision:2})
+  await expect(send('pinMemory',{memoryId:m.memoryId,expectedRevision:2,requestKey:'pin',pinned:true}))
+   .resolves.toMatchObject({revision:3})
+  expect(await send('listMemories',{})).toEqual([expect.objectContaining({reviewState:'active',pinned:true,revision:3})])
+  expect(await send('memorySource',{memoryId:m.memoryId,revision:3})).toMatchObject({excerpt:'Verified owner preference from the actual session'})
+
+  const {candidateId}=await send('markCorrection',{taskId,assistantMessageId:correction.id,correction:'使用核验后的操作说明'})
+  const model={provider:'rsi-test-provider',model:'rsi-test-model',revision:1}
+  await expect(send('bindEvalPolicy',model,guest)).rejects.toThrow()
+  expect(await send('bindEvalPolicy',model)).toMatchObject({revision:2})
+  await send('freezeSuite',{suiteId:'rsi-suite',cases:[{goal:'Confirm the evidence',scope_label:'global',prompt:'Lab scenario',
+   required_text:['matched-answer'],forbidden_reuse:['private-grading-rubric'],holdout_task_ids:[]}]})
+  const p=await send('createProposal',{candidateId,skillId:'owner-signed',draftMarkdown:'Owner accepted run guidance',suiteId:'rsi-suite',expectedPolicyRevision:2})
+  await expect(send('runReplay',p,guest)).rejects.toThrow()
+  expect(received).toHaveLength(0)
+  const evaluated=await send('runReplay',p)
+  expect(evaluated.report).toMatchObject({eligible:true,positivePairs:1,regressionPairs:0,forbiddenHits:0})
+  expect(received).toHaveLength(3)
+  expect(received.every(x=>!x.includes('private-grading-rubric'))).toBe(true)
+  const sign={proposalId:p.proposalId,revision:evaluated.revision}
+  await expect(send('signProposal',sign,guest)).rejects.toThrow()
+  for(const x of [{score:1},{path:'/private/not-a-skill'},{isOwner:true}])
+   await expect(send('signProposal',{...sign,...x})).rejects.toThrow()
+  expect(await send('signProposal',sign)).toEqual({skillId:'owner-signed',version:1,revision:1})
+  expect(await send('bindSkill',{skillId:'owner-signed',version:1,revision:1,enabled:true})).toEqual({enabled:true})
+ }finally{
+  detach?.();await ctx.fiber.dispose()
+  if(oldHome===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=oldHome
+  rmSync(home,{recursive:true,force:true})
+ }
+},15_000)

@@ -10,8 +10,8 @@
 | M4 | verified | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
 | M5 | verified | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
 | M6 | verified | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
-| M7 | verified | `feat(cluskit-ops): verify M7 benchmark evidence and POD delivery gates`；见下方实测 |
-| M8 | pending | 尚未开始 |
+| M7 | verified | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
+| M8 | verified | 本行所属原子提交（下条里程碑回填 SHA）；见下方 G6 实跑 |
 | M9 | pending | 尚未开始 |
 | M10 | pending | 尚未开始 |
 | M11 | pending | 尚未开始 |
@@ -73,3 +73,11 @@
 - 真实文件 SQLite + 两个独立子进程 MCP 测试服务：两台节点从发现/纳管及整组 D-17 阻断进入调试；原键找回作业、取得第二页和逐项原件；即使单机全过，缺组测或跳过不能替代。完成验收后登记换件，即时降级并拒绝上线；新身份观测、独立复检及人工签收后仍须重新调试、重新验收。原生 NHC 未知、缺项、无覆盖及复检期间变更均不可上线。重新验收再独立复检健康，才将整个 POD 与成员推进在役。不把模拟的外部固件/作业数据当作现场执行记录。
 - 原件：核对实际 Cluskit2-MCP 源码的原键、任务编号、结果代际、RawLogStore 分段、校验和、测项/轮次及有向组。拒绝用命令行汇总、整个回包或用户提供的路径/哈希代替原件；不把潜在的 HTTP/DCU/RCCL 原件能力算作已验证。owner 历史成绩比较先核实双方原件、口径及单位，不可比只并列。DSH 源码核实后将同一插件的三个 RPC 命名空间合并到**一个** package/face contribution，保留三个独立远程服务；实际 owner 成功、非 owner 拒绝、普通模型没有运维工具。实现契约与 v5 全量 DDL 同步见 IMPL-01/02、SPEC-04。
 - M7 精确提交由 `git log -1 --format=%H --fixed-strings --grep="feat(cluskit-ops): verify M7 benchmark evidence and POD delivery gates"` 查询，下一里程碑回填。
+
+### M8 实测证据
+
+- 本地 Node 24：`pnpm typecheck`、`pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-rsi-eval/tsconfig.json` 全部退出 0。`pnpm test --reporter=json`：39 个文件，**345 passed / 0 failed / 0 skipped**；其中 M8 专项 12 个文件 **96/96**。Vitest 同时最多 4 个进程以减轻多个独立 SQLite/native host 对同一磁盘的争用；保留原有 5 秒测试时限和所有断言。`pnpm test:e2e --reporter=line`：本地 Chrome、1280×820，原生 Web shell **1/1**，7.8 秒；此数不是后续运维 UI 的验收。
+- G6：正式 v5→v6 的迁移没有将旧选材冒充真实请求。真实 DSH AgentLoop 完整执行、重试、准备期间任务或路由或选择变化、取消、嵌套 fork 压缩、SIGKILL 后同库重开均实跑；同一授权被撤销再授予也不能发送旧 MCP 结果。512 KiB、材料/消息来源、保留工具对与 90% token 窗口双重门禁。锁定原生 DeepSeek Messages 适配器访问**本机 HTTP 接收器**，核对实际序列化摘要/字节及失败 0 POST；完整 clusclaw-web 200 个装配项证实两条官方路线均可启用。非可证明的运维路线禁止外发；不把本地证据说成收费线上模型调用。
+- 同一 session 的宿主工作目录、材料快照/分片、24h 预览、拒绝/确认及验收复核：实际 SQLite + 本地 FS + owner/非 owner Typert。外部覆盖、对掉目录/软链、工作目录变化、原件丢失及文件内容变化均有负例；丢回执只核原 inode 和摘要。记忆真实来源只披露原始同会话 180 个 Unicode 字符；M7 换件和解析版本变化使相应记忆和 Skill 退出召回，历史快照不改写。
+- 四形态手工导入、ZIP/文件边界、批次幂等、脏预检、只读预览 20 项皆通过；不同盲测臂由同一锁定模型独立调用、holdout 与答案隔离、人工核签、防旧审批和灾后复原。**未执行 Skill 附件**；未接现场集群、未发送商业模型请求，也未改锁定宿主。
+- 原子提交由 `git log -1 --format=%H --fixed-strings --grep="feat(rsi-eval): verify M8 model admission and reviewed knowledge lifecycle"` 得到。宿主 Slot、模型最后发送边界与工作区接线差异已同步 IMPL 01/02。

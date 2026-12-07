@@ -186,6 +186,15 @@ function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolD
         }
         return [{ type: 'text', text: value.preview }]
       },
+      presentationMeta(_args, value) {
+        if (typeof value !== 'object' || value === null || Array.isArray(value) || typeof value.callId !== 'string') {
+          throw new Error('invalid_mcp_receipt')
+        }
+        // The native session log links this tool-only receipt pointer to
+        // tool/call; presentation metadata is never sent to the model.
+        return { kind: 'clusclaw-mcp-receipt', callId: value.callId, connectionRevision: item.revision,
+          authorizationEpoch: item.epoch, definitionDigest: item.digest }
+      },
     },
     async execute(args, exec) {
       // The native scope removes stale entries; this check also covers calls

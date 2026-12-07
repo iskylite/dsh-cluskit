@@ -34,7 +34,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
     - id: clusclaw-rsi-eval
       name: '@clusclaw/plugin-rsi-eval'
-      inject: [clusclawDb, clusterLedger, opsMcp, skillFilesystem, sessionQuery, llm]
+      inject: [clusclawDb, sessions, systemPrompt, llm, typert, sessionQuery]
 
     - id: clusclaw-ops-ui
       name: '@clusclaw/plugin-ops-ui'
@@ -61,7 +61,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
    - 若当前 `sessionId` 为个人运维助手且绑定或引用了 `task_id`：
      - 从 `ops.db` 检查 `runtime_state.recovery_quarantine` 与 `tasks.control_intent === 'run'` + `control_revision`；若处于恢复隔离或暂停，直接返回阻断（拒绝 LLM 调用）；
      - 若模型策略模式为 `deterministic_only`（未配模型/零模型兜底），阻止 LLM 发起并将提示引导至斜杠命令或 Track A；
-     - 调用 `ctx.rsiEval.assembleContextManifest(...)` 抽取 UModel 1–2 跳子图、活跃占用、`memories`（排除 `stale`/`revoked`）与启用 Skill，落库 `context_manifests` 并执行 `checkRunWireMandate()` 终检。
+     - 调用 `ctx.rsiEval.assembleContextManifest(...)` 抽取 UModel 1–2 跳子图、活跃占用、`memories`（排除 `stale`/`revoked`）与启用 Skill，记录选材，但不宣称已经发出。锁定宿主 `core/agent-loop/src/agent.ts` 的 pre-step 只执行一次，而每次 provider 重试都重新准备模型并刷新 required runtime context。使用 `agent/pre-step` + `systemPrompt.context` 保存选材凭证，通过 `llm/stream` 对每个标记的 AgentLoop 请求独立执行 `checkRunWireMandate()`，核验 session、turn、step、signal、当前修订与隔离代。记录最终宿主输入及散列，不冒充提供商 HTTP 字节或已收到回答。失败与未发出分别留证。原生 `skill-filesystem` 仅注册 discovery provider，并没有 `ctx.skillFilesystem` 写服务。未签草稿与资源只入数据库；签核后只把主文档发布到私有目录，按会话显式绑定，普通会话不可见。
 2. **`ctx.on('agent/turn-stopping', async ({ agent, turn }) => ...)`**：
    - 在 `writeTx` 内原子落盘本轮产出 `artifacts` 引用；
    - **不可覆盖守卫**：若运行在途期间 `tasks.control_intent` 已被用户切为 `'pause'` 或 `'stop'`，只保存客观产出，**严禁**将 `tasks.status` 改回 `'active'`。
@@ -182,3 +182,16 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | `cluskit.incident` | `create({targetRef,expectedGeneration,requestKey,taskId?,originalOperationId?})`；`detail({incidentId})`；后续变更均带 `incidentId,expectedRevision,expectedGeneration,requestKey`。`addHypothesis` 另传 `summary,supportingObservationIds,counterObservationIds`；`advanceStep` 另传 `stepNo:2/3/5,note,observationIds?,confirmedHypothesisId?`；`recordReplacement` 另传 `note,componentRef?`；`recheck` 另传 `note`，只重检同一故障。不能提交客户端的“已修好”、自报健康或伪造证据。 |
 
 M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident` 的个人会话入口在 M9–M11 接线。单靠 RPC 测试不算这些 UI 已交付。
+
+### M8 实施补充：知识的来源与生效边界
+
+- 用户选定的引用使用 `cluskit.rsi.bindTurnInputs`，只绑定权威助手会话的指定回合/委托。已签 Skill 必须另行 `bindSkill`；普通会话不挂运维上下文，也不注册这组工具。读取记忆来源须持相同会话且版本有效；仅显示真实、同一消息的前 180 个 Unicode 字符。
+- `previewImport/commitImportDraft/bundleDetail/readBundleFile` 只处理惰性数据；未签材料、附件与脚本不会因“导入成功”而获得执行或列表暴露。签核私有正文与自动探索的全局技能目录分开。
+- `freezeSuite → createProposal → runReplay → signProposal` 以固定的显式评测路由、同一套隐藏评分条件与零工具运行 A/B/C；持留、无配对收益、任一退步、权限或范围变化均不能生效。模型输出不是人工签字；仅 owner 的 Typert RPC 可签核、回滚和复审。
+- `systemPrompt.context({required:true,interpolate:false})` 可以在宿主准备每次请求时刷新；`llm/stream` 收到的冻结消息才是输入凭证。选择、拦截、交给适配器、适配器完整结束分别记录；序列化与摘要覆盖消息和工具声明，不宣称获得供应商私有网络报文。输出上限未知、图像开销不可证、预算仍超限或依赖过期均不发。辅助标题/摘要请求不可借用此权限；过大的历史只在宿主表面替换完整可裁轮次，不删除原始 JSONL。
+- 私有 M4 工具的真实返回由 `presentationMeta` 附上受控调用号、授权代和定义散列；只承认与原生工具调用有准确引用关系、同会话同回合且当前授权仍有效的结果。不从文本反推工具回执。
+
+- **实际发送的边界**：上面的 `llm/stream` 是宿主适配器交接，不等同于 HTTP。对锁定的原生 DeepSeek 官方密钥/账号路线，额外使用两处已核实的扩展：序列化 Messages 请求体时计算 UTF-8 字节、摘要及 Token 预算；原生适配器每次真正 POST 的同步头回调再次核验修订、控制意图、工具原授权代及恢复代。失败立即取消同一信号，不添加自定义请求头。项目 profile 仅关闭可选包清单上报；运维请求排除上传原始会话日志，普通会话保留宿主正常行为。实际扩展组合或路线身份不受本版支持时，运维请求明确报不能安全发送，普通会话不受限。精确 POST 守卫的证据为本地 HTTP，不是付费线上模型测试。
+- 每个宿主准备尝试对应 `rsi_wire_attempts`；同一次尝试的真实 POST 可有多条 `rsi_transport_proofs`。armed 表示本地准许发送，不能证明服务端收到。进程被终止后未收尾的记录标为结果未知，不推断完成，也不重放。宿主原生 fork 有时没有父会话编号；即使表面只剩压缩摘要也检查真实继承日志，不能把运维上下文带入普通会话。
+- `cluskit.rsi.admitMaterial/readMaterialChunk/stageArtifact/previewPublication/confirmPublication/rejectPublication/reconcilePublication/verifyAcceptance` 均只接受 owner；会话身份与本地工作目录由宿主解析，不由浏览器传入。运行目录严格跟随 `workingDirectory.get(session)`，拒绝把远程环境误判为本地。24 小时预览绑定原件、目标、旧 SHA、意图与修订；同目录暂存，覆盖时先捕获并复核旧目录项，再使用无覆盖的原子发布，避免竞争覆盖第三方内容。失应答只按原请求、受控 inode 与 SHA 查证；验收再读全套输出。受控工作区、MCP 及私有工具均不向普通会话开放。
+- 已签 Skill 私有投影只在 `$DSH_HOME/clusclaw/skills-private/<摘要>/SKILL.md`，不加入普通会话的原生 Skill 扫描根。允许在解除恢复隔离后从签核证据重建同一不可变正文；备用目录、HTML/SVG、Shell 与其余惰性资源不进入可调用 Skill。

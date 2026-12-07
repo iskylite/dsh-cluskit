@@ -1,0 +1,178 @@
+import {createServer} from 'node:http'
+import {createRequire} from 'node:module'
+import {createHash} from 'node:crypto'
+import {pathToFileURL} from 'node:url'
+import {dirname,join} from 'node:path'
+import {setImmediate as tick} from 'node:timers/promises'
+import {installProviderWire,isSealedProductProfile} from '../../packages/plugin-rsi-eval/dist/provider-wire.js'
+
+const [home] = process.argv.slice(2)
+if (!home || process.env.DSH_HOME !== home) throw Error('expected isolated provider fixture home')
+const req = createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
+const base = createRequire(req.resolve('@deepseek-ai/dsh-base/package.json'))
+const load = (name, from=base) => import(pathToFileURL(from.resolve(name)).href)
+const pin=req('./package.json').version
+if (pin!=='0.2.3-alpha.4') throw Error('unexpected host version')
+const {Context}=await load('@deepseek-ai/cordis',req)
+const llm=await load('@deepseek-ai/dsh-llm')
+const {default:Loader}=await load('@deepseek-ai/cordis-plugin-loader')
+const {buildSessionHeader}=await load('@deepseek-ai/dsh-session')
+
+const posts=[]
+const model='deepseek-flash',provider='deepseek-official'
+const hash=b=>createHash('sha256').update(b).digest('hex')
+const wireServer=createServer(async (request,response)=>{
+  try {
+    const chunks=[]
+    for await (const chunk of request) chunks.push(chunk)
+    const body=Buffer.concat(chunks)
+    posts.push({path:request.url,method:request.method,bytes:body.length,sha256:hash(body),
+      guardHeader:Object.hasOwn(request.headers,'x-deepseek-harness-cluskit-guard'),
+      guardField:Object.hasOwn(JSON.parse(body),'cluskit_request_guard'),
+      nativeRawLog:Object.hasOwn(JSON.parse(body),'dsh_session_log')})
+    response.writeHead(200,{'content-type':'text/event-stream'})
+    const rows=[
+      ['message_start',{message:{id:'msg_fixture_guard',type:'message',role:'assistant',model,
+        content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:8,output_tokens:0}}}],
+      ['content_block_start',{index:0,content_block:{type:'text',text:''}}],
+      ['content_block_delta',{index:0,delta:{type:'text_delta',text:'local verified response'}}],
+      ['content_block_stop',{index:0}],['message_delta',{delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:4}}],
+      ['message_stop',{}],
+    ]
+    for (const [type,row] of rows) response.write('event: '+type+'\ndata: '+JSON.stringify({type,...row})+'\n\n')
+    response.end()
+  } catch(error) { response.destroy(error) }
+})
+await new Promise((resolve,reject)=>{
+  wireServer.once('error',reject).listen(0,'127.0.0.1',resolve)
+})
+const address=wireServer.address()
+if (address===null || typeof address==='string') throw Error('unexpected loopback address')
+const ctx=new Context(), sessions=[]
+let state='fresh',confirmedBoundary=0
+try {
+  await ctx.plugin(llm.default)
+  await ctx.plugin(Loader,{baseUrl:pathToFileURL(dirname(base.resolve('./package.json'))).href+'/'})
+  await ctx.loader.create({id:'deepseek-llm-api-extensions',name:'@deepseek-ai/dsh-deepseek-llm-api-extensions'})
+  const registryEntry=ctx.loader.resolve('deepseek-llm-api-extensions')
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-store')).default)
+  await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
+  await ctx.loader.create({id:'session-log-deepseek',name:'@deepseek-ai/dsh-session-log-deepseek',config:{enabled:true}})
+  // This disabled inventory plugin does not use agents; the native service is
+  // required to satisfy its declared injection on the production mounting path.
+  ctx.provide('agents',{get:()=>undefined})
+  await ctx.loader.create({id:'plugin-package-inventory-deepseek',name:'@deepseek-ai/dsh-plugin-package-inventory-deepseek',config:{enabled:false}})
+  const inventory=ctx.loader.resolve('plugin-package-inventory-deepseek')
+  async function seedSession(id){
+    const data=await ctx.sessionData.create(buildSessionHeader(id),{})
+    const session=ctx.sessions.prepare(data,{mode:'create'})
+    await data.flush()
+    const detach=ctx.sessions.enter(session)
+    sessions.push(async()=>{await data.close();detach()})
+    ctx.sessions.announce(session)
+    session.append('turn/start',{turn:1})
+    session.append('user/message',llm.createUserMessage({
+      content:[{type:'text',text:'raw historical marker outside admitted context'}],source:{kind:'user'},
+    }),{surfaceOp:'append'})
+    return session
+  }
+  await seedSession('m8-admitted')
+  await seedSession('ordinary-other')
+  ctx.provide('deepseekAuth',{
+    connect:()=>()=>{},
+    authorize:async()=>{
+      if (state==='credential-wait') {
+        await tick()
+        state='changed'
+      }
+      if (state==='detach-wait') {
+        await tick()
+        await registryEntry.fiber.dispose()
+      }
+      return {headers:{'x-api-key':'test-only-loopback-placeholder'}}
+    },
+  })
+  await ctx.loader.create({id:'llm-deepseek',name:'@deepseek-ai/dsh-llm-deepseek-api-key',
+    config:{baseURL:'http://127.0.0.1:'+address.port,maxTokens:128}})
+  await ctx.loader.await()
+  const canonicalRoute=ctx.loader.resolve('llm-deepseek')
+  const nativeProfile=isSealedProductProfile(ctx,provider)
+  if(!nativeProfile)throw Error('real native product roster did not seal')
+  const sealed=installProviderWire(ctx,{fixtureRoutes:['explicit-in-process-fixture']})
+  ctx.deepseekLlmApiExtensions.register('inert_late_fixture',{
+    async prepare(req){
+      if (req.sessionId==='m8-late') {
+        await tick()
+        state='changed'
+      }
+      // This extension is only a chronology probe; it never contributes payload.
+      return undefined
+    },
+  })
+  const cases=[]
+  async function invoke(name,{body='你好 from native physical fixture',route=provider,doesChange=false}={}){
+    const signal=new AbortController(),proofs=[],before=posts.length,streamOutcome=[]
+    const sessionId='m8-'+name
+    let nextCount=0,error=null,abort=null
+    const guard={provider:route,sessionId,signal:signal.signal,
+      abort:(reason)=>{abort=reason;signal.abort(Error(reason))},
+      check:(proof)=>{
+        if (state==='changed' && doesChange) throw Error('fixture_rights_revision_changed')
+        if(proof) {proofs.push(proof);confirmedBoundary++}
+      },
+    }
+    let prepared
+    if (route===provider) prepared=await ctx.llm.prepareCall({provider,model,maxTokens:128},signal.signal)
+    try{
+      for await (const chunk of sealed.stream(guard,()=>{
+        nextCount++
+        if (!prepared) return (async function*() {yield {type:'finish',reason:{kind:'stop'}}})()
+        return prepared.stream({...prepared.config,sessionId,
+          messages:[{role:'user',content:[{type:'text',text:body}]}],tools:[],signal:signal.signal})
+      })){
+        if (chunk.type==='finish') streamOutcome.push(chunk.reason.kind)
+      }
+    } catch(e) { error=e instanceof Error?e.message:String(e) }
+    const item={name,error,abort,nextCount,postCount:posts.length-before,proofs,streamOutcome}
+    cases.push(item)
+    return item
+  }
+  await invoke('admitted')
+  state='credential-wait'
+  await invoke('after-auth',{doesChange:true})
+  state='fresh'
+  await invoke('late',{doesChange:true})
+  state='fresh'
+  await invoke('oversized',{body:'🧪'.repeat(140_000)})
+  await invoke('unsupported',{route:'openai-opaque'})
+  await invoke('test-adapter',{route:'explicit-in-process-fixture'})
+  await inventory.update({config:{enabled:true}})
+  await ctx.loader.await()
+  await invoke('unsealed')
+  await inventory.update({config:{enabled:false}})
+  await ctx.loader.await()
+  await ctx.loader.create({id:'forged-native-like-id',name:'@deepseek-ai/cordis-plugin-timer'})
+  await ctx.loader.await()
+  await invoke('unknown-loader-id')
+  await ctx.loader.remove('forged-native-like-id')
+  await ctx.loader.await()
+  const genuineNamespace=canonicalRoute.moduleNamespace
+  canonicalRoute.moduleNamespace={apply:()=>{}}
+  await invoke('forged-native-module')
+  canonicalRoute.moduleNamespace=genuineNamespace
+  const headerlessReplay=await ctx.llm.prepareCall({provider,model,maxTokens:128})
+  const ordinary=[]
+  for await (const chunk of headerlessReplay.stream({...headerlessReplay.config,sessionId:'ordinary-other',
+    messages:[{role:'user',content:[{type:'text',text:'independent ordinary session'}]}],tools:[]})){
+    if(chunk.type==='finish')ordinary.push(chunk.reason.kind)
+  }
+  state='detach-wait'
+  await invoke('detached')
+  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,confirmedBoundary}))
+} finally {
+  wireServer.closeAllConnections()
+  await new Promise(resolve=>wireServer.close(resolve))
+  for (const close of sessions.reverse()) await close()
+  await ctx.fiber.dispose()
+}

@@ -1,0 +1,51 @@
+import {execFile} from 'node:child_process'
+import {mkdtemp,rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
+import {expect,it} from 'vitest'
+
+interface WireFixture {
+  pin:string;nativeProfile:boolean
+  posts:{path:string;method:string;bytes:number;sha256:string;guardHeader:boolean;guardField:boolean;nativeRawLog:boolean}[]
+  cases:{name:string;error:string|null;abort:string|null;nextCount:number;postCount:number;streamOutcome:string[];
+    proofs:{bytes:number;sha256:string;estimatedTokens:number;maxTokens:number;sequence:number}[]}[]
+  ordinary:string[]
+  confirmedBoundary:number
+}
+
+const run=promisify(execFile)
+const fixture=fileURLToPath(new URL('./fixtures/rsi-provider-wire.mjs',import.meta.url))
+it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes, rejects unknown routes without affecting ordinary',async()=>{
+  const home=await mkdtemp(join(tmpdir(),'cluskit-m8-provider-wire-'))
+  try {
+    const result=await run(process.execPath,[fixture,home],{cwd:home,timeout:15_000,maxBuffer:64*1024,
+      env:{HOME:home,USERPROFILE:home,DSH_HOME:home,DSH_AGENTS_HOME:join(home,'agents'),DSH_TELEMETRY_DISABLED:'1',DSH_SESSION_LOG_ALLOW_CUSTOM_ENDPOINTS:'127.0.0.1',
+        ...(process.env.PATH===undefined?{}:{PATH:process.env.PATH})}})
+    const record=result.stdout.split('\n').find(line=>line.startsWith('rsi-wire: '))
+    expect(record,result.stderr+'\n'+result.stdout).toBeDefined()
+    const report=JSON.parse(record!.slice('rsi-wire: '.length)) as WireFixture
+    expect(report.pin).toBe('0.2.3-alpha.4')
+    expect(report.nativeProfile).toBe(true)
+    expect(report.posts).toHaveLength(2)
+    const selected=Object.fromEntries(report.cases.map(c=>[c.name,c]))
+    expect(selected.admitted).toMatchObject({error:null,abort:null,nextCount:1,postCount:1,streamOutcome:['stop'],
+      proofs:[{bytes:report.posts[0]!.bytes,sha256:report.posts[0]!.sha256,maxTokens:128,sequence:1}]})
+    expect(report.posts).toMatchObject([
+      {path:'/v1/messages',method:'POST',guardField:false,guardHeader:false,nativeRawLog:false},
+      {path:'/v1/messages',method:'POST',guardField:false,guardHeader:false,nativeRawLog:true},
+    ])
+    for (const key of ['after-auth','late']) expect(selected[key]).toMatchObject({
+      error:'fixture_rights_revision_changed',abort:'fixture_rights_revision_changed',nextCount:1,postCount:0,proofs:[],
+    })
+    expect(selected.oversized).toMatchObject({error:'ops_physical_wire_budget_exceeded',nextCount:1,postCount:0,proofs:[]})
+    for (const key of ['unsupported','unsealed','unknown-loader-id','forged-native-module']) expect(selected[key]).toMatchObject({
+      error:'ops_physical_wire_unavailable',nextCount:0,postCount:0,proofs:[],
+    })
+    expect(selected.detached).toMatchObject({error:'ops_physical_wire_detached',abort:'ops_physical_wire_detached',nextCount:1,postCount:0,proofs:[]})
+    expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
+    expect(report.ordinary).toEqual(['stop'])
+    expect(report.confirmedBoundary).toBe(1)
+  } finally {await rm(home,{recursive:true,force:true})}
+},20_000)
