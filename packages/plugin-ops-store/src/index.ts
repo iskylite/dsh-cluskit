@@ -4,6 +4,8 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { TaskControl } from './control.ts'
 import { openStore } from './inspect.ts'
+import { backup } from './backup.ts'
+import { restore, releaseQuarantine } from './restore.ts'
 import { OpsDatabase } from './db.ts'
 
 export { TaskControl, OpsDatabase, openStore }
@@ -11,11 +13,24 @@ export interface OpsStore {
   readTx:OpsDatabase['readTx']
   writeTx:OpsDatabase['writeTx']
   getRuntimeState:OpsDatabase['getRuntimeState']
+  releaseQuarantine:(generation:number,note:string)=>ReturnType<typeof releaseQuarantine>
   tasks:TaskControl
 }
 declare module '@deepseek-ai/cordis' {interface Context {clusclawDb:OpsStore}}
 export const name='clusclaw-ops-store'
-export function apply(ctx:Context){
+export function apply(ctx:Context, config:{offline?:boolean}={}){
+  if(config.offline){
+    const args=ctx.get('cmdlineArgs'), ready=ctx.get('appReady'), exit=ctx.get('appExit')
+    if(!args||!ready||!exit)throw new Error('offline command needs a DSH launcher')
+    ctx.effect(()=>ready.onReady(()=>{
+      try{
+        const [action,path,...rest]=args.get(),home=resolveDshHome()
+        if(!path||rest.length||!['backup','restore'].includes(action??''))throw new Error('usage: dsh clusclaw backup|restore <archive-directory>')
+        console.log(JSON.stringify(action==='backup'?backup(home,path):restore(home,path)));exit(0)
+      }catch(e){console.error('clusclaw:',e instanceof Error?e.message:String(e));exit(1)}
+    }))
+    return
+  }
   const store=openStore(resolveDshHome(),db=>new TaskControl(db).recoverAfterRestart())
   ctx.effect(()=>()=>store.close())
   const db=store.db, tasks=new TaskControl(db)
@@ -42,5 +57,8 @@ export function apply(ctx:Context){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),tasks})
+  ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
 }
+
+export { backup } from './backup.ts'
+export { restore, originalLookup, assertDispatchAllowed, releaseQuarantine } from './restore.ts'

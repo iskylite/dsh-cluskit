@@ -147,3 +147,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **`preview_digest_mismatch`** | MCP 或 Skill 批量导入在「预检 → 确认」之间文件或配置被改动；阻止入库并保留输入提示重新预检 |
 | **`stale_review_required`** | 硬件换件或拓扑变动导致 Skill/Memory 被标 `待复审`；停止自动注入并在 `08` 号图提供复审确认入口 |
 | **`invalid_task_status_reason`** | SQLite 触发器拦截非法状态原因码，事务回滚不留脏状态 |
+
+### 离线维护入口的宿主事实（M3）
+
+锁定版 `apps/cli/src/args.ts` 将 `dsh clusclaw backup <dir>` 展开为选择 `clusclaw` Profile 并传入应用参数；并非向宿主注册新的 Commander 子命令。独立离线 Profile 只装配 store 的维护入口，使用 `packages/boot/cmdline/src/index.ts` 已有的 `ctx.cmdlineArgs.get()`、`ctx.appReady.onReady()` 和 `ctx.appExit(code)`，不启动 Web、Agent 或调度器。原生附件来自 `packages/attachment/attachment-local/src/index.ts` 的 `$DSH_HOME/attachments/v1`，必须与会话一并备份。手工解除隔离须提供**当前恢复代际 + 非空人工核验说明**，过期代际拒绝；不得再启用历史授权。

@@ -52,5 +52,8 @@ export class OpsDatabase {
   writeTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,true,fn)}
   readTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,false,fn)}
   getRuntimeState(){return this.readTx(db=>db.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!)}
+  /** SQLite requires VACUUM INTO outside transactions; caller holds the instance owner lock. */
+  vacuumInto(newFile:string){this.#db.prepare('VACUUM INTO ?').run(newFile)}
+  dataVersion(){return this.#db.prepare('PRAGMA data_version').get()!.data_version}
   close(){this.#db.close()}
 }

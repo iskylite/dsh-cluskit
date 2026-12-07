@@ -72,3 +72,18 @@ pnpm exec dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --no-open
 ```
 
 验证使用 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSCLAW_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。
+
+### 离线备份/恢复（M3）
+
+先停止使用同一 `DSH_HOME` 的 Web/Desktop 实例；在线锁冲突会拒绝执行，不强杀现有进程。路径是 v3 **目录包**，不是压缩文件：
+
+```sh
+export DSH_HOME="$HOME/.clusclaw-dsh"
+pnpm profile:install clusclaw
+pnpm exec dsh clusclaw backup /path/outside-home/backup-v3
+pnpm exec dsh clusclaw restore /path/outside-home/backup-v3
+```
+
+备份目录不得已存在。恢复替换指定实例的受管会话、上传、原生附件（`attachments/v1`）、应用工作区和业务库；不会扫描其它会话 cwd，不替换宿主配置或目标的实例密钥。优先恢复到新的专用 `DSH_HOME`；若已有目标包含归档未覆盖的活跃外部作业、等待或物理占用则拒绝覆盖。跨多个受管目录使用持锁恢复日志，切换中断时普通宿主拒绝启动；重新执行离线恢复可先回滚中断的切换。
+
+恢复后只允许按原提供方、原请求键核对在途作业。须人工核对环境、当前代际及连接后才解除隔离，放行本身不会自动恢复旧授权、启用发现计划或新派发测试。SHA-256 校验用于完整性验证，不是发布者签名；只从可信来源恢复。程序保存的实例密钥和连接凭据不随包迁移。会话及业务文件原文会保留，其中自行写入的私人资料仍应按敏感文件管理。

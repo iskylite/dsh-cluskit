@@ -13,7 +13,7 @@ function schemaContract(){
   try{scratch.exec(initSql);return {ddl:JSON.stringify(objects(scratch)), reasons:JSON.stringify(reasons(scratch))}}finally{scratch.close()}
 }
 const contract=schemaContract()
-function inspectDb(file:string){
+export function inspectDb(file:string){
   // Even a read-only SQLite WAL connection can create SHM in its directory.
   // Validate a private DB + WAL copy, never alter the inspected installation.
   const tmp=mkdtempSync(join(tmpdir(),'clusclaw-inspect-')), target=join(tmp,'ops.db')
@@ -35,6 +35,7 @@ export function inspectAll(home:string){
   if(h && !h.isDirectory())throw new Error('invalid DSH home')
   const d=stat(dir)
   if(!d)return {dir,file,key,fresh:true}
+  if(stat(join(dir,'restore-installing')))throw new Error('incomplete offline restore: run restore again to roll back before opening')
   if(!d.isDirectory()||(d.mode&0o077)!==0||d.uid!==process.getuid?.())throw new Error('unsafe operations directory')
   for(const f of readdirSync(dir)){
     const s=lstatSync(join(dir,f))
@@ -43,23 +44,29 @@ export function inspectAll(home:string){
   const files=['ops.db','ops.db-wal','ops.db-shm','instance.key','owner.sqlite']
   for(const f of files){const s=stat(join(dir,f));if(s&&(!s.isFile()||s.nlink!==1||(s.mode&0o077)!==0))throw new Error('unsafe store file: '+f)}
   if(!stat(file)){
-    if(readdirSync(dir).length)throw new Error('orphaned operations data without ops.db')
+    if(readdirSync(dir).some(name=>name!=='owner.sqlite'))throw new Error('orphaned operations data without ops.db')
     return {dir,file,key,fresh:true}
   }
   if(!stat(key)||readFileSync(key).length!==32)throw new Error('instance key missing or invalid')
   inspectDb(file);return {dir,file,key,fresh:false}
 }
-export function openStore(home:string, start:(db:OpsDatabase)=>void){
-  const plan=inspectAll(home)
-  mkdirSync(plan.dir,{recursive:true,mode:0o700})
-  const lockPath=join(plan.dir,'owner.sqlite')
+export function acquireStoreOwner(home:string){
+  const dir=join(home,'clusclaw')
+  if(stat(home)&&!stat(home)!.isDirectory())throw new Error('unsafe DSH home')
+  if(stat(dir)&&(!stat(dir)!.isDirectory()||(stat(dir)!.mode&0o077)!==0||stat(dir)!.uid!==process.getuid?.()))throw new Error('unsafe operations directory')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const lockPath=join(dir,'owner.sqlite')
+  const s=stat(lockPath);if(s&&(!s.isFile()||s.nlink!==1||(s.mode&0o077)!==0||s.uid!==process.getuid?.()))throw new Error('unsafe owner lock')
   if(!stat(lockPath)){try{closeSync(openSync(lockPath,'wx',0o600))}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}}
   const owner=new DatabaseSync(lockPath)
+  try{owner.exec('PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE');return owner}catch(e){owner.close();throw e}
+}
+export function openStore(home:string, start:(db:OpsDatabase)=>void){
+  inspectAll(home) // refuse damaged instances without creating or modifying a lock file
+  const owner=acquireStoreOwner(home)
   let db:OpsDatabase|undefined
   try{
-    // Kernel releases this independent SQLite lock even on SIGKILL; never steal
-    // an apparent live Turn from another web/desktop process sharing this home.
-    owner.exec('BEGIN EXCLUSIVE')
+    const plan=inspectAll(home)
     if(plan.fresh){
       writeFileSync(plan.key,randomBytes(32),{flag:'wx',mode:0o600})
       closeSync(openSync(plan.file,'wx',0o600))

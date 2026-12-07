@@ -4,10 +4,10 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFil
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { root, bundle, prepareBundle } from './prepare-bundle.ts'
-export type Surface = 'clusclaw-web' | 'clusclaw-desktop'
+export type Surface = 'clusclaw-web' | 'clusclaw-desktop' | 'clusclaw'
 export function installProfile(home: string, surface: Surface): string {
   prepareBundle()
-  const dir = join(resolve(home), 'profiles',surface === 'clusclaw-web' ? surface : 'desktop')
+  const dir = join(resolve(home), 'profiles',surface === 'clusclaw-desktop' ? 'desktop' : surface)
   const manifest = readFileSync(join(root,'profiles',surface,'package.json'),'utf8')
   const target = join(dir,'package.json')
   if (lstatSync(target,{throwIfNoEntry:false}) && readFileSync(target,'utf8') !== manifest)
@@ -21,12 +21,17 @@ export function installProfile(home: string, surface: Surface): string {
     if (realpathSync(link) !== realpathSync(packagePath)) throw new Error('Conflicting bundle: '+link)
   } else symlinkSync(packagePath,link,'dir')
   }
+  if(surface==='clusclaw'){
+    const patch=join(dir,'cordis.patch.yml'), source=readFileSync(join(root,'profiles',surface,'cordis.patch.yml'),'utf8')
+    if(lstatSync(patch,{throwIfNoEntry:false})){if(readFileSync(patch,'utf8')!==source)throw new Error('conflicting maintenance profile')}
+    else writeFileSync(patch,source,{flag:'wx',mode:0o600})
+  }
   if (!lstatSync(target,{throwIfNoEntry:false})) writeFileSync(target,manifest,{flag:'wx',mode:0o600})
   return dir
 }
 export const privateHome = () => process.env.DSH_HOME || join(homedir(),'.clusclaw-dsh')
 if (import.meta.main) {
   const surface = process.argv[2] ?? 'clusclaw-web'
-  if (surface !== 'clusclaw-web' && surface !== 'clusclaw-desktop') throw new Error('Expected clusclaw-web or clusclaw-desktop')
+  if (surface !== 'clusclaw-web' && surface !== 'clusclaw-desktop' && surface !== 'clusclaw') throw new Error('Expected clusclaw-web or clusclaw-desktop')
   console.log(installProfile(privateHome(),surface))
 }
