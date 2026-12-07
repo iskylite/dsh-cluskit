@@ -4,3 +4,5 @@
     - id: mcp-manager
       name: '@clusclaw/plugin-ops-mcp'
       disabled: true
+    - id: clusclaw-ops-store
+      name: '@clusclaw/plugin-ops-store'

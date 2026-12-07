@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { spawn } from 'node:child_process'
+import { stat } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -49,9 +51,24 @@ test('native web shell: authenticated startup, open a real session, visible comp
     await expect(notice).toBeVisible({timeout:12_000})
     await notice.getByRole('button',{name:'Continue'}).click()
     await expect(notice).toHaveCount(0)
+    // On first boot the host may additionally show account setup ("Get started")
+    // or its failure view ("Could not sign in"). Both have an official Close.
+    // Cloud account enrollment is separate from the Web session cookie above.
+    const providerModal=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i})
+    const dismissProvider=()=>providerModal.getByRole('button',{name:'Close',exact:true}).click()
+    if(await providerModal.waitFor({state:'visible',timeout:4_000}).then(()=>true,e=>{
+      if(e instanceof Error && e.name==='TimeoutError')return false
+      throw e
+    }))await dismissProvider()
+    await page.addLocatorHandler(providerModal,dismissProvider)
     await newSession.click({timeout:12_000})
     await expect(page.locator('[data-composer-input][contenteditable="true"]').first()).toBeVisible({timeout:15_000})
     await expect(page.getByText('个人运维助手',{exact:true})).toHaveCount(0)
+    // The profile must launch the real plugin, not merely contain its configuration row.
+    const file=join(home,'clusclaw','ops.db')
+    expect((await stat(file)).isFile()).toBe(true)
+    const verification=new DatabaseSync(file,{readOnly:true})
+    try{expect(verification.prepare('SELECT version FROM schema_migrations').all()).toEqual([{version:1}])}finally{verification.close()}
     expect(redact(output)).not.toMatch(/name mismatch|skipping incompatible|uncaught exception/i)
   } finally {
     if(child.exitCode===null && child.signalCode===null)child.kill('SIGTERM')

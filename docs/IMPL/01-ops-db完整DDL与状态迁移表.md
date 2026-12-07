@@ -204,6 +204,26 @@ CREATE TABLE IF NOT EXISTS task_acceptances (
   decided_at INTEGER NOT NULL
 );
 
+
+-- DSH 是消息、用量、工具产出的权威；这里只绑定受托回合、保存客观事件引用。
+CREATE TABLE IF NOT EXISTS task_turns (
+  session_id TEXT NOT NULL, turn INTEGER NOT NULL CHECK(turn > 0),
+  task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  control_revision INTEGER NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('bound','running','ended','interrupted')),
+  outcome TEXT, PRIMARY KEY(session_id,turn)
+);
+CREATE TABLE IF NOT EXISTS task_turn_facts (
+  session_id TEXT NOT NULL, turn INTEGER NOT NULL, seq INTEGER NOT NULL,
+  event_type TEXT NOT NULL, usage_json TEXT,
+  PRIMARY KEY(session_id,seq), FOREIGN KEY(session_id,turn) REFERENCES task_turns ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS task_followup_messages (
+  followup_id TEXT PRIMARY KEY REFERENCES task_followups(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL, turn INTEGER NOT NULL, message_id TEXT NOT NULL UNIQUE,
+  FOREIGN KEY(session_id,turn) REFERENCES task_turns ON DELETE CASCADE
+);
+
 -- ============================================================================
 -- Domain 2: 异步作业防重发账本 (Operation / Wait / Outbox) 与物理互斥锁
 -- ============================================================================

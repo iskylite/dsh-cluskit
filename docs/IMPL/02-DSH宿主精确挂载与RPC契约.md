@@ -65,6 +65,8 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 2. **`ctx.on('agent/turn-stopping', async ({ agent, turn }) => ...)`**：
    - 在 `writeTx` 内原子落盘本轮产出 `artifacts` 引用；
    - **不可覆盖守卫**：若运行在途期间 `tasks.control_intent` 已被用户切为 `'pause'` 或 `'stop'`，只保存客观产出，**严禁**将 `tasks.status` 改回 `'active'`。
+   - 锁定宿主 `packages/core/agent/src/runtime-types.ts` 的 pre-step 有 `messages/step/signal`，收尾只有 `agent/turn/signal`；无 artifacts 或 usage 入参。宿主 JSONL 的 `assistant/message`、`tool/result` 才是用量、产出回执的事实源。以会话、回合、原始 seq 关联，不凭空推导完成状态。
+   - `agent-loop/src/agent.ts` 的 abort/reject 可能跳过 turn-stopping。订阅 post-commit `session/event(session,event)`、冷加载时按需读 `session.readEvents` 补录，结算以 `turn/end` 为准。绑定采用显式 session+turn+task+控制版本，不按会话猜测“最近任务”。暂停只在事务提交后调用 `agent.cancel`，保留收件箱；不取消同一会话内其他任务的 Turn。
 3. **`ctx.on('agent/status', ...)` / `ctx.on('agent/error', ...)`**：
    - 将推理中状态与异常投影到两级会话面板（`sessionActivities`）并同步刷新锚定卡片。
 
@@ -114,7 +116,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | 服务域 | RPC 方法名 | 核心入参（必含乐观锁/幂等键） | 核心返回值与 UI 联动 |
 | :--- | :--- | :--- | :--- |
 | **任务与控制** | `cluskit.tasks.listDock` | `{ sessionId }` | 返回 `TodoPanel` 列表与 `ui-session-panel` 两级（Task → Operation/Subagent）活动树 |
-| **任务与控制** | `cluskit.tasks.control` | `{ taskId, intent: 'run'\|'pause'\|'stop', expectedControlRevision, reason }` | 事务更新 `control_intent` 并调用 `agent.abort()`；返回最新 `task` |
+| **任务与控制** | `cluskit.tasks.control` | `{ taskId, intent: 'run'\|'pause'\|'stop', expectedControlRevision, reason }` | 事务更新 `control_intent` 并调用 `agent.cancel({kind:'user'}, {keepInbox:true})`；返回最新 `task` |
 | **任务与控制** | `cluskit.tasks.submitFollowup` | `{ taskId, requestKey, expectedRevision, expectedControlRevision, content, materialIds }` | 幂等写入 `task_followups`；暂停期仅排队不唤醒 `AgentLoop` |
 | **发现与台账** | `cluskit.ledger.topologySnapshot` | `{ filterState?, cursor? }` | 返回 UModel `Entity + Link + Data` 拓扑、7 态 `setup-status` 与异常列表 |
 | **发现与台账** | `cluskit.ledger.saveDiscoveryPlan` | `{ planId?, sourceKind, scope, cronExpr, timezone, misfirePolicy, revision }` | 校验 SSH 指纹/`env:` 引用后注册至 `dsh-schedule` |

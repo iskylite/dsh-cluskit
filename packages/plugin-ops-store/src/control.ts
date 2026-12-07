@@ -1,0 +1,131 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { OpsDatabase, type Row, type Sql } from './db.ts'
+
+export type Intent='run'|'pause'|'stop'
+export interface Followup {taskId:string;requestKey:string;expectedRevision:number;expectedControlRevision:number;content:string;materialIds?:readonly string[]}
+const task=(db:Sql,id:string)=>{const r=db.prepare('SELECT * FROM tasks WHERE id=?').get(id);if(!r)throw new Error('task_not_found');return r}
+const binding=(db:Sql,session:string,turn:number)=>db.prepare('SELECT * FROM task_turns WHERE session_id=? AND turn=?').get(session,turn)
+const allowed=(db:Sql,b:Row)=>{
+  const t=task(db,String(b.task_id))
+  return ['bound','running'].includes(String(b.state)) && t.status==='active' && t.control_intent==='run' && t.control_revision===b.control_revision &&
+    db.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine===0 &&
+    !db.prepare("SELECT 1 FROM model_routing_policies WHERE is_active_assistant=1 AND mode='deterministic_only'").get()
+}
+export class TaskControl {
+  readonly db:OpsDatabase
+  #live=new Map<string,{turn:number;taskId:string;cancel:()=>void}>()
+  constructor(db:OpsDatabase){this.db=db}
+  createTask(session:string,title:string,kind:'general'|'discovery'|'benchmark'|'pod_delivery'|'incident'='general'){
+    if(!session||!title.trim())throw new Error('missing task identity')
+    const id=randomUUID(),now=Date.now(),body=JSON.stringify({requirements:'',acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:[]})
+    this.db.writeTx(d=>{
+      d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,'active','queued',?,?)").run(id,session,kind,title,now,now)
+      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(id,1,1,createHash('sha256').update(body).digest('hex'),body,now)
+    })
+    return id
+  }
+  control(id:string,intent:Intent,expected:number,reason:string){
+    if(!reason.trim())throw new Error('control reason required')
+    const result=this.db.writeTx(d=>{
+      const t=task(d,id)
+      if(t.control_revision!==expected)throw new Error('stale_control_revision')
+      if(t.status==='completed'||t.status==='cancelled')throw new Error('terminal_task')
+      if(intent===t.control_intent && !(intent==='run'&&t.status==='interrupted'))return t
+      const n=expected+1, now=Date.now()
+      if(intent==='run' && d.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine)throw new Error('recovery_quarantine')
+      d.prepare('UPDATE tasks SET status=?,status_reason=?,control_intent=?,control_revision=?,updated_at=? WHERE id=?')
+        .run(intent==='pause'?'interrupted':intent==='stop'?'cancelled':'active', intent==='pause'?'paused':intent==='stop'?'stopped':'queued',intent,n,now,id)
+      d.prepare('INSERT INTO control_records VALUES(?,?,?,?,?,?)').run(randomUUID(),id,intent,n,reason,now)
+      // Carry only exact, still-current paused inputs into this explicitly resumed revision.
+      if(intent==='run')d.prepare("UPDATE task_followups SET state='superseded',updated_at=? WHERE task_id=? AND state='queued' AND (expected_control_revision<>? OR expected_revision<>?)").run(now,id,expected,t.revision!)
+      if(intent==='stop')d.prepare("UPDATE task_followups SET state='rejected',updated_at=? WHERE task_id=? AND state='queued'").run(now,id)
+      return task(d,id)
+    })
+    const live=this.#live.get(String(result.session_id))
+    if(intent!=='run' && live?.taskId===id)live.cancel()
+    return result
+  }
+  followup(input:Followup){
+    const {taskId,requestKey,expectedRevision,expectedControlRevision,content}=input, materials=JSON.stringify(input.materialIds??[])
+    if(!requestKey||!content.trim())throw new Error('invalid follow-up')
+    return this.db.writeTx(d=>{
+      const prior=d.prepare('SELECT * FROM task_followups WHERE request_key=?').get(requestKey)
+      if(prior){
+        if(prior.task_id!==taskId||prior.content!==content||prior.material_ids_json!==materials||prior.expected_revision!==expectedRevision||prior.expected_control_revision!==expectedControlRevision)throw new Error('request_key_conflict')
+        return prior
+      }
+      const t=task(d,taskId)
+      if(t.revision!==expectedRevision||t.control_revision!==expectedControlRevision)throw new Error('stale_task_revision')
+      if(t.status==='cancelled'||t.status==='completed')throw new Error('terminal_task')
+      const id=randomUUID(),now=Date.now()
+      d.prepare("INSERT INTO task_followups VALUES(?,?,?,?,?,?,?,'queued',?,?)").run(id,taskId,requestKey,expectedRevision,expectedControlRevision,content,materials,now,now)
+      return d.prepare('SELECT * FROM task_followups WHERE id=?').get(id)!
+    })
+  }
+  /** Bind the exact next Turn before its caller wakes the host. No 'latest task' lookup. */
+  bindTurn(id:string,turn:number,expected:number){
+    this.db.writeTx(d=>{
+      const t=task(d,id)
+      if(!Number.isSafeInteger(turn)||turn<1||t.control_revision!==expected||t.control_intent!=='run'||t.status!=='active')throw new Error('turn_not_admissible')
+      d.prepare("INSERT INTO task_turns VALUES(?,?,?,?,'bound',NULL)").run(t.session_id!,turn,id,expected)
+    })
+  }
+  isBound(session:string,turn:number){return this.db.readTx(d=>Boolean(binding(d,session,turn)))}
+  hasSession(session:string){return this.db.readTx(d=>Boolean(d.prepare('SELECT 1 FROM task_turns WHERE session_id=? LIMIT 1').get(session)))}
+  check(session:string,turn:number){return this.db.readTx(d=>{const b=binding(d,session,turn);return !b||allowed(d,b)})}
+  admit(session:string,turn:number,cancel:()=>void):UserMessage[]|false {
+    const res=this.db.writeTx(d=>{
+      const b=binding(d,session,turn);if(!b||!allowed(d,b))return false
+      const id=String(b.task_id),t=task(d,id)
+      d.prepare("UPDATE task_turns SET state='running' WHERE session_id=? AND turn=?").run(session,turn)
+      d.prepare("UPDATE tasks SET status_reason='running',updated_at=? WHERE id=? AND status_reason='queued'").run(Date.now(),id)
+      const messages=d.prepare(`SELECT f.* FROM task_followups f WHERE f.task_id=? AND f.state='queued'
+        AND f.expected_revision=? AND (f.expected_control_revision=? OR (f.expected_control_revision=?-1 AND EXISTS
+        (SELECT 1 FROM control_records WHERE task_id=f.task_id AND intent='run' AND control_revision=?)))
+        ORDER BY f.created_at,f.rowid`).all(id,t.revision!,b.control_revision!,b.control_revision!,b.control_revision!)
+        .map(f=>{
+          const message=createUserMessage({content:[{type:'text',text:String(f.content)}],source:{kind:'user'}})
+          // Only a durable user/message with this stable id counts as injected.
+          d.prepare(`INSERT INTO task_followup_messages VALUES(?,?,?,?) ON CONFLICT(followup_id)
+            DO UPDATE SET session_id=excluded.session_id,turn=excluded.turn,message_id=excluded.message_id`).run(f.id!,session,turn,message.id)
+          return message
+        })
+      return {id,messages}
+    })
+    if(!res)return false
+    this.#live.set(session,{taskId:res.id,turn,cancel});return res.messages
+  }
+  observe(session:string,event:SessionEvent){
+    if(!['assistant/message','assistant/attempt','tool/result','turn/end','user/message'].includes(event.type))return
+    if(event.type==='user/message'){
+      this.db.writeTx(d=>d.prepare(`UPDATE task_followups SET state='injected',updated_at=? WHERE state='queued' AND id IN
+        (SELECT followup_id FROM task_followup_messages WHERE session_id=? AND message_id=?)`).run(event.time,session,event.data.id));return
+    }
+    if(event.type!=='assistant/message'&&event.type!=='assistant/attempt'&&event.type!=='tool/result'&&event.type!=='turn/end')return
+    const turn=event.data.turn
+    if(!this.isBound(session,turn))return
+    this.db.writeTx(d=>{
+      d.prepare('INSERT INTO task_turn_facts VALUES(?,?,?,?,?) ON CONFLICT(session_id,seq) DO NOTHING')
+        .run(session,turn,event.seq,event.type,event.type==='assistant/message'&&event.data.usage?JSON.stringify(event.data.usage):null)
+      if(event.type==='turn/end'){
+        const b=binding(d,session,turn)!
+        if(b.state!=='ended') {
+          const kind=event.data.reason.kind
+          d.prepare("UPDATE task_turns SET state=?,outcome=? WHERE session_id=? AND turn=?").run(kind==='interrupted'?'interrupted':'ended',kind,session,turn)
+          const reason=kind==='interrupted'?'process_interrupted':kind==='error'?'run_failed':kind==='aborted'?'stream_stopped':kind==='max-tokens'?'budget_exhausted':undefined
+          if(reason)d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run' AND control_revision=?").run(reason,Date.now(),b.task_id!,b.control_revision!)
+        }
+      }
+    })
+    if(event.type==='turn/end' && this.#live.get(session)?.turn===turn)this.#live.delete(session)
+  }
+  recoverAfterRestart(){
+    this.db.writeTx(d=>{
+      d.prepare(`UPDATE tasks SET status='interrupted',status_reason='process_interrupted',updated_at=?
+        WHERE status='active' AND control_intent='run' AND EXISTS (SELECT 1 FROM task_turns b WHERE b.task_id=tasks.id AND b.control_revision=tasks.control_revision AND b.state IN ('running','bound'))`).run(Date.now())
+      d.exec("UPDATE task_turns SET state='interrupted', outcome='process_interrupted' WHERE state IN ('bound','running')")
+    })
+  }
+}

@@ -4,8 +4,8 @@
 
 | 里程碑 | 状态 | 提交 / 实测证据 |
 |---|---|---|
-| M1 | verified | 本提交 `feat(bundle): verify M1 native Clusclaw profiles`；精确提交号可用下列命令读取 |
-| M2 | pending | 尚未开始 |
+| M1 | verified | `082d04d25ecf2e13eac1387f2eced22437765e62` |
+| M2 | verified | `feat(ops-store): complete M2 SQLite store and task control gates`；见下方实测 |
 | M3 | pending | 尚未开始 |
 | M4 | pending | 尚未开始 |
 | M5 | pending | 尚未开始 |
@@ -26,3 +26,12 @@
 - 本提交自身无法包含自身 SHA（写入会改变 SHA）：
 
   `git log -1 --format=%H --fixed-strings --grep="feat(bundle): verify M1 native Clusclaw profiles"`
+
+
+### M2 实测证据
+
+- Node 24.22.3 原生 `DatabaseSync`，实例独占锁、WAL、5 秒忙等待、`BEGIN IMMEDIATE`、同步事务回滚、回调离开后 SQL 句柄失效。DDL 与 IMPL-01 逐字比对，含 M2 明确增加的 3 张宿主回合绑定/收据映射表；消息原文、工具产出与模型用量仍以原宿主 JSONL 为准。仅匹配准确任务和控制修订，绝不按会话“取最新事项”。
+- `pnpm typecheck` 退出 0；`pnpm test`：3 个文件、27 passed / 0 failed / 0 skipped。非法、迁移专用和 NULL 原因码在 INSERT / OR IGNORE / OR REPLACE 及 UPDATE 路径均拒绝；同一事务先改其他表随后触发 ABORT，重开文件确认此前修改未落地；独立 SQLite 写连接争锁得到原始 SQLITE_BUSY，回调 0 次，释放后可继续写。
+- G1 重启测试：真实锁定宿主 AgentLoop + 文件 JSONL、隔离离线测试模型适配器；在首轮真实 model request 内对进程发 SIGKILL，重启插件和宿主，以原 `turn/end(interrupted)` 对账；请求计数 1 → 重启后 0，原物理锁和不相关任务无变化。暂停后补充仅排队，迟到正常收尾/错误回执保留事实但不改控制头；无效所有者、迁移漂移、缺密钥、损坏目录均在消费者启动前阻断。
+- `CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line`：1 passed / 0 failed / 0 skipped，1280×820 真实 Profile 登录及创建会话；额外断言运行实例的 `ops.db` 已迁移到 v1。首轮回归发现宿主预览公告后可能还有「Get started / Could not sign in」账号设置弹窗；按原生 Close 操作后通过，未改产品设置，未验证云端模型登录。
+- `git diff --check` 退出 0，锁定宿主无改动。M2 自身 SHA 由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-store): complete M2 SQLite store and task control gates"` 读取，下一里程碑记录精确值。

@@ -1,0 +1,56 @@
+import { DatabaseSync, constants as c, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
+import { types } from 'node:util'
+import { readFileSync } from 'node:fs'
+
+export type Row = Record<string,SQLOutputValue>
+export const initSql=readFileSync(new URL('../migrations/001_init.sql',import.meta.url),'utf8')
+export interface Query {
+  get(...args:SQLInputValue[]):Row|undefined
+  all(...args:SQLInputValue[]):Row[]
+  run(...args:SQLInputValue[]):{ changes:number|bigint; lastInsertRowid:number|bigint }
+}
+export interface Sql { prepare(sql:string):Query; exec(sql:string):void }
+type Sync<T> = T extends PromiseLike<unknown> ? never : T
+const forbidden=new Set([c.SQLITE_ATTACH,c.SQLITE_DETACH,c.SQLITE_TRANSACTION,c.SQLITE_SAVEPOINT,c.SQLITE_PRAGMA])
+const ro=new Set([c.SQLITE_SELECT,c.SQLITE_READ,c.SQLITE_FUNCTION,c.SQLITE_RECURSIVE])
+/** Revoke even prepared statement handles when the callback returns. */
+function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>):T {
+  if(types.isAsyncFunction(fn)) throw new TypeError('transaction callback must be synchronous')
+  if(db.isTransaction) throw new Error('nested transaction')
+  db.exec(write?'BEGIN IMMEDIATE':'BEGIN') // No lock acquired? Preserve SQLITE_BUSY, never run callback/ROLLBACK.
+  let open=true
+  function guard(){if(!open)throw new Error('expired transaction')}
+  const sql:Sql={
+    exec(text){guard();db.exec(text)},
+    prepare(text){guard();const s=db.prepare(text);return {
+      get(...v){guard();return s.get(...v)},all(...v){guard();return s.all(...v)},run(...v){guard();return s.run(...v)}
+    }}
+  }
+  try {
+    db.setAuthorizer(action=>(write?!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY)
+    const value=fn(sql)
+    if(value!=null && typeof (value as {then?:unknown}).then==='function') throw new TypeError('transaction callback must be synchronous')
+    open=false; db.setAuthorizer(null); db.exec('COMMIT');return value
+  }catch(error){
+    open=false;db.setAuthorizer(null)
+    if(db.isTransaction){try{db.exec('ROLLBACK')}catch(undo){throw new AggregateError([error,undo],'transaction and rollback failed',{cause:error})}}
+    throw error
+  }
+}
+export class OpsDatabase {
+  #db:DatabaseSync
+  constructor(file:string,fresh:boolean){
+    this.#db=new DatabaseSync(file)
+    try{
+      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
+      if(fresh)this.writeTx(db=>{
+        db.exec(initSql)
+        db.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(1,Date.now(),'Initial Clusclaw operations schema')
+      })
+    }catch(e){this.#db.close();throw e}
+  }
+  writeTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,true,fn)}
+  readTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,false,fn)}
+  getRuntimeState(){return this.readTx(db=>db.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!)}
+  close(){this.#db.close()}
+}
