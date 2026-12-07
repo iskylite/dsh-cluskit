@@ -6,8 +6,8 @@
 |---|---|---|
 | M1 | verified | `082d04d25ecf2e13eac1387f2eced22437765e62` |
 | M2 | verified | `469b1ffaa4bd6aa26df715207fba5a8ad984834a`；见下方实测 |
-| M3 | verified | `feat(ops-store): seal M3 offline backups and quarantine restores`；见下方实测 |
-| M4 | pending | 尚未开始 |
+| M3 | verified | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
+| M4 | verified | `feat(ops-mcp): enforce M4 scoped tool authorization and verified transports`；见下方实测 |
 | M5 | pending | 尚未开始 |
 | M6 | pending | 尚未开始 |
 | M7 | pending | 尚未开始 |
@@ -42,3 +42,11 @@
 - 实际 `dsh clusclaw backup` 与 `restore` 子进程分别返回 0。快照在独占锁内、SQL 事务外 `VACUUM INTO`，剔除精确凭据列、撤销授权后二次压实；拒绝未结发布、归档增删/字节漂移、软硬链、同哈希换 inode、伪造匹配哈希但缺少触发器的数据库。宿主原生历史附件与用户会话原样保留。
 - 恢复原请求键可查，新请求键不可查；其他占用/Wait 不释放、任务中断、计划暂停，目标有包外存活证据拒绝覆盖；旧代际或空说明不能解隔离，放行有持久记录。真实 `SIGKILL` 打断跨目录切换后，普通启动被拒，离线重试从日志回滚并完成恢复，保留实例密钥，清理本次恢复暂存。未运行生产集群、未改锁定宿主。
 - 第一轮专项揭示空库获取所有者锁可产生 `owner.sqlite-journal`，导致误判孤儿数据。空锁数据库使用内存 rollback journal 保留同一 OS 独占锁，不改业务库 WAL 策略；并发第二所有者与异常退出均实测。M3 专项并非全部 G6（交付、RSI 在后续阶段）；本提交哈希由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-store): seal M3 offline backups and quarantine restores"` 获取。
+
+### M4 实测证据
+
+- 仅启用受控管理器，不挂默认 DSH MCP 客户端；离线预检和保存不发网络/不启动子进程。真正握手、同步目录、编译 Schema 后，工具仍未授权。按连接修订、工具完整定义摘要和授权代次检查；普通会话默认零工具，连接或 Schema 漂移立即撤权。只读未显式声明、声明破坏性、业务专用名和通用转发器都拒绝模型直调。
+- Node 24.22.3，`pnpm typecheck` 退出 0；`pnpm test --reporter=dot`：8 文件，86 passed / 0 failed / 0 skipped。其中新增 39 项：真实 stdio 网关 15，四种传输 11，v1/v2 存储迁移与旧包恢复 10，真实宿主工具作用域与 Typert 3。
+- 本机临时 MCP 服务实跑 stdio、独立验证跳板和目标的 SSH、Streamable HTTP 及旧 HTTP SSE；校验错误指纹、带端口的 hashed known_hosts、撤销密钥、代理认证、HTTP 跨源凭据保护。真实子进程已复现并修复环境值轮换可能泄露旧值：连接池按实际凭据快照刷新，预览、SQLite 和磁盘归档逐一断言无明文。超长输出区分 16 KiB / 1 MiB；12 秒未应答保留发送前写入的同一调用号、标记不确定，重连不重发；明确 JSON-RPC 错误不误报为无回执。
+- 锁定宿主的 AgentLoop、Typert 调用身份与实际工具表：普通会话（含 PTC 内层）和根作用域起始零 MCP，授权后仅对应会话可见，忙会话拒绝扩大权限，撤权后即使手持旧定义也不能执行；非 owner 不能管理连接。宿主接口差异已同步 IMPL-02。
+- `CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line`：1 passed / 0 failed / 0 skipped；真实 `dsh --profile clusclaw-web` 登录、新建普通会话、原生 composer 与 v2 库。未连接生产节点，未验证 M5/M6 的派发或 M11 设置界面。锁定宿主无改动。M4 自身 SHA 可由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-mcp): enforce M4 scoped tool authorization and verified transports"` 读取，下一里程碑登记。

@@ -1,9 +1,9 @@
 import { DatabaseSync, constants as c, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
 import { types } from 'node:util'
-import { readFileSync } from 'node:fs'
+import { migrate, readSchemaVersion } from './migrations.ts'
+export { initSql } from './migrations.ts'
 
 export type Row = Record<string,SQLOutputValue>
-export const initSql=readFileSync(new URL('../migrations/001_init.sql',import.meta.url),'utf8')
 export interface Query {
   get(...args:SQLInputValue[]):Row|undefined
   all(...args:SQLInputValue[]):Row[]
@@ -14,7 +14,7 @@ type Sync<T> = T extends PromiseLike<unknown> ? never : T
 const forbidden=new Set([c.SQLITE_ATTACH,c.SQLITE_DETACH,c.SQLITE_TRANSACTION,c.SQLITE_SAVEPOINT,c.SQLITE_PRAGMA])
 const ro=new Set([c.SQLITE_SELECT,c.SQLITE_READ,c.SQLITE_FUNCTION,c.SQLITE_RECURSIVE])
 /** Revoke even prepared statement handles when the callback returns. */
-function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>):T {
+function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migration=false):T {
   if(types.isAsyncFunction(fn)) throw new TypeError('transaction callback must be synchronous')
   if(db.isTransaction) throw new Error('nested transaction')
   db.exec(write?'BEGIN IMMEDIATE':'BEGIN') // No lock acquired? Preserve SQLITE_BUSY, never run callback/ROLLBACK.
@@ -27,7 +27,13 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>):T {
     }}
   }
   try {
-    db.setAuthorizer(action=>(write?!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY)
+    db.setAuthorizer((action,arg1,arg2)=>{
+      // SQLite ALTER ADD COLUMN CHECK performs its own read-only targeted integrity check.
+      // Only the internal, static migration can admit this special authorizer callback.
+      const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&arg1==='quick_check'&&
+        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls')
+      return (write?catalogCheck||!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY
+    })
     const value=fn(sql)
     if(value!=null && typeof (value as {then?:unknown}).then==='function') throw new TypeError('transaction callback must be synchronous')
     open=false; db.setAuthorizer(null); db.exec('COMMIT');return value
@@ -39,18 +45,16 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>):T {
 }
 export class OpsDatabase {
   #db:DatabaseSync
-  constructor(file:string,fresh:boolean){
+  constructor(file:string,fresh:boolean,migrateExisting=false){
     this.#db=new DatabaseSync(file)
     try{
       this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
-      if(fresh)this.writeTx(db=>{
-        db.exec(initSql)
-        db.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(1,Date.now(),'Initial Clusclaw operations schema')
-      })
+      if(fresh||migrateExisting)transact(this.#db,true,db=>migrate(db,fresh),true)
     }catch(e){this.#db.close();throw e}
   }
   writeTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,true,fn)}
   readTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,false,fn)}
+  schemaVersion(){return this.readTx(readSchemaVersion)}
   getRuntimeState(){return this.readTx(db=>db.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!)}
   /** SQLite requires VACUUM INTO outside transactions; caller holds the instance owner lock. */
   vacuumInto(newFile:string){this.#db.prepare('VACUUM INTO ?').run(newFile)}

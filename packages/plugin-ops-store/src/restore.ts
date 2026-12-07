@@ -101,7 +101,7 @@ export function restore(homePath:string,from:string){
   same(manifest.files,archiveFiles(stage).entries,'copied archive differs')
   same(digest,readManifest(path).digest,'manifest changed during restore')
   const file=join(stage,'clusclaw','ops.db');inspectDb(file)
-  const candidate=new OpsDatabase(file,false)
+  const candidate=new OpsDatabase(file,false,true)
   let owner:ReturnType<typeof acquireStoreOwner>|undefined
   let closed=false
   try{

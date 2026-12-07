@@ -42,7 +42,7 @@ describe('pinned host profiles',()=>{
     expect(dump.status,dump.stderr).toBe(0)
     expect(dump.stderr).not.toMatch(/skipping|skipped|mismatch|not found/i)
     expect(dump.stdout.match(/^\s*- id: mcp-manager\s*$/gmu)).toHaveLength(1)
-    expect(dump.stdout).toContain("id: mcp-manager\n  name: '@clusclaw/plugin-ops-mcp'\n  disabled: true")
+    expect(dump.stdout).toContain("id: mcp-manager\n  name: '@clusclaw/plugin-ops-mcp'\n  inject:\n    - clusclawDb\n    - tools\n    - typert")
     expect(dump.stdout).not.toContain("name: '@deepseek-ai/dsh-mcp-manager'")
     expect(dump.stdout).toContain("name: '@deepseek-ai/dsh-web-app/startup'")
   },20_000)

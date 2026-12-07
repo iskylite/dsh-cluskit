@@ -1,8 +1,7 @@
-# This is the only installation-owned MCP manager. No native MCP client is
-# exposed during bring-up. M4 enables this row together with its tested plugin.
+# Private profile replaces the native auto-registering MCP manager. Nothing is opened until the owner requests a handshake.
 - insert:
-    - id: mcp-manager
-      name: '@clusclaw/plugin-ops-mcp'
-      disabled: true
     - id: clusclaw-ops-store
       name: '@clusclaw/plugin-ops-store'
+    - id: mcp-manager
+      name: '@clusclaw/plugin-ops-mcp'
+      inject: [clusclawDb, tools, typert]

@@ -31,7 +31,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
      expect(external.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='trigger'").get()?.n).toBe(2)
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(28)
-   expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM schema_migrations').get()?.n)).toBe(1)
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2}])
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})
@@ -89,7 +89,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
      if(bad==='malformed')writeFileSync(file,'invalid database')
      if(bad==='unsafe-mode')chmodSync(dir,0o755)
      if(bad==='bad-version'||bad==='missing-trigger'){
-       const x=new DatabaseSync(file);try{x.exec(bad==='bad-version'?'UPDATE schema_migrations SET version=90':'DROP TRIGGER trg_tasks_reason_insert')}finally{x.close()}
+       const x=new DatabaseSync(file);try{x.exec(bad==='bad-version'?'UPDATE schema_migrations SET version=90 WHERE version=2':'DROP TRIGGER trg_tasks_reason_insert')}finally{x.close()}
      }
    }
    const files=readdirSync(dir),readable=existsSync(file),original=readable?readFileSync(file):undefined

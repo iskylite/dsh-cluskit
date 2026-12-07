@@ -3,16 +3,10 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
-import { initSql, OpsDatabase } from './db.ts'
+import { OpsDatabase } from './db.ts'
+import { verifySchema } from './migrations.ts'
 
 const stat=(p:string)=>lstatSync(p,{throwIfNoEntry:false})
-const objects=(d:DatabaseSync)=>d.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all()
-const reasons=(d:DatabaseSync)=>d.prepare('SELECT code,migration_only FROM task_reason_specs ORDER BY code').all()
-function schemaContract(){
-  const scratch=new DatabaseSync(':memory:')
-  try{scratch.exec(initSql);return {ddl:JSON.stringify(objects(scratch)), reasons:JSON.stringify(reasons(scratch))}}finally{scratch.close()}
-}
-const contract=schemaContract()
 export function inspectDb(file:string){
   // Even a read-only SQLite WAL connection can create SHM in its directory.
   // Validate a private DB + WAL copy, never alter the inspected installation.
@@ -22,10 +16,7 @@ export function inspectDb(file:string){
     const check=new DatabaseSync(target)
     try{
       if(check.prepare('PRAGMA quick_check').get()?.quick_check!=='ok'||check.prepare('PRAGMA foreign_key_check').all().length)throw new Error('SQLite integrity failure')
-      if(JSON.stringify(objects(check))!==contract.ddl)throw new Error('unexpected SQLite schema (table/index/trigger drift)')
-      const versions=check.prepare('SELECT version FROM schema_migrations ORDER BY version').all()
-      if(versions.length!==1||versions[0]?.version!==1)throw new Error('unsupported ops.db migration version')
-      if(JSON.stringify(reasons(check))!==contract.reasons||!check.prepare('SELECT 1 FROM runtime_state WHERE singleton=1').get())throw new Error('incomplete ops.db metadata')
+      return verifySchema(check)
     }finally{check.close()}
   }finally{rmSync(tmp,{recursive:true,force:true})}
 }
@@ -61,7 +52,7 @@ export function acquireStoreOwner(home:string){
   const owner=new DatabaseSync(lockPath)
   try{owner.exec('PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE');return owner}catch(e){owner.close();throw e}
 }
-export function openStore(home:string, start:(db:OpsDatabase)=>void){
+export function openStore(home:string, start:(db:OpsDatabase)=>void, options:{preserveVersion?:boolean}={}){
   inspectAll(home) // refuse damaged instances without creating or modifying a lock file
   const owner=acquireStoreOwner(home)
   let db:OpsDatabase|undefined
@@ -71,7 +62,7 @@ export function openStore(home:string, start:(db:OpsDatabase)=>void){
       writeFileSync(plan.key,randomBytes(32),{flag:'wx',mode:0o600})
       closeSync(openSync(plan.file,'wx',0o600))
     }
-    db=new OpsDatabase(plan.file,plan.fresh)
+    db=new OpsDatabase(plan.file,plan.fresh,!options.preserveVersion)
     start(db)
     const opened=db
     return {db:opened,close(){try{opened.close()}finally{owner.close()}}}

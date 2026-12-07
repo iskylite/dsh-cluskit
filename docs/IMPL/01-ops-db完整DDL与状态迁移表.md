@@ -726,3 +726,44 @@ CREATE TABLE IF NOT EXISTS skill_evaluation_runs (
 | **`ops_assets.lifecycle_state` (9 态)** | `pending_admission → pending_review → pending_debug → debugging → pending_delivery → in_service ⇄ maintenance`；`in_service → retired → pending_review`；`debugging / maintenance → pending_review` | `pending_debug → debugging` 强制校验 D-17 全组成员无 `physical_holds`；`pending_delivery → in_service` 强制核对双覆盖 + NHC TTL + 无换件 |
 | **`ops_operations.effect_state` (5 态)** | `prepared → dispatched → completed / failed / unknown`；`unknown → completed / failed` | 只有 `completed` 或明确取消才允许释放 `physical_holds`；迟到旧 `generation` 回执仅记录不关闭新 `ops_waits` |
 | **`memories / skill_bundles.review_state`** | `draft → active ↔ stale → active / revoked` | 检测到 `ops_assets` 换件或 `asset_topology_relations` 变更时，事务内把关联 `active` 记录批量置为 `stale` |
+
+## 4. M4 增量迁移（`002_controlled_mcp.sql`）
+
+- 先在独立 SQLite 副本核对完整性、外键、全部版本号、基线 DDL 和 TaskReasonSpec，再取得与应用、备份和恢复共用的实例独占锁，复核后以同步 `BEGIN IMMEDIATE` 完成迁移。v1 演进为 v2，不以伪造版本号跳过结构校验，旧工具目录、已脱敏调用历史与密文保留；因缺少授权时的摘要/版本证明，旧授权全部撤销并强制重新握手、同步和人工授权。
+- 普通会话显式开放来自原有连接与工具行上的授权开关，辅以连接修订、工具摘要、Schema 验证和 epoch；`mcp_tool_exposure_policies` 是只读投影，无独立权限写入表。助手唯一、持久的会话身份使用 `mcp_session_authority`；普通会话临时工具注册依据该投影及 Gateway 准入规则在会话作用域生成，不通过另一张表复制授权事实。
+- v1 历史调用默认使用修订 `1`（旧版未单独记修订），保留历史结果类别；新调用必须写入真实连接版本与是否丢应答。备份不升级源库，原生 `VACUUM INTO` 包仍可装入 v1/v2；恢复在暂存库上完成升级、密文移除与所有授权撤销，复核后才切换受管目录。
+
+```sql
+ALTER TABLE mcp_connection_tools ADD COLUMN authorized_digest TEXT;
+ALTER TABLE mcp_connection_tools ADD COLUMN schema_error TEXT;
+ALTER TABLE mcp_connection_tools ADD COLUMN authorization_epoch INTEGER NOT NULL DEFAULT 0 CHECK (authorization_epoch >= 0);
+
+ALTER TABLE mcp_connection_calls ADD COLUMN connection_revision INTEGER NOT NULL DEFAULT 1 CHECK (connection_revision >= 1);
+ALTER TABLE mcp_connection_calls ADD COLUMN outcome_unknown INTEGER NOT NULL DEFAULT 0 CHECK (outcome_unknown IN (0, 1));
+
+CREATE TABLE mcp_session_authority (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  assistant_session_id TEXT NOT NULL UNIQUE CHECK (length(assistant_session_id) > 0)
+);
+
+-- A v1 grant is missing its reviewed digest. Preserve the directory and call history,
+-- but require a fresh handshake, Schema validation and explicit re-authorization.
+UPDATE mcp_connections
+SET handshake_state = CASE WHEN enabled = 0 THEN 'disabled' ELSE 'pending' END,
+    expose_to_normal_session = 0,
+    last_handshake_at = NULL;
+UPDATE mcp_connection_tools
+SET authorized = 0, authorized_mode = NULL, authorized_at_revision = NULL, expose_to_normal_session = 0;
+
+-- A projection, not a second authority: UI never enables ordinary exposure by writing a parallel table.
+CREATE VIEW mcp_tool_exposure_policies AS
+SELECT t.connection_id, c.revision AS connection_revision, t.tool_name,
+       (c.expose_to_normal_session = 1 AND t.expose_to_normal_session = 1) AS expose_to_ordinary_sessions,
+       (c.enabled = 1 AND c.handshake_state = 'healthy' AND t.authorized = 1
+        AND t.authorized_mode IS 'read_only' AND t.read_only_hint IS 1 AND t.destructive_hint IS NOT 1
+        AND t.schema_error IS NULL AND t.authorized_at_revision IS c.revision
+        AND t.authorized_digest IS t.definition_digest) AS enabled,
+       c.updated_at
+FROM mcp_connection_tools AS t
+JOIN mcp_connections AS c ON c.id = t.connection_id;
+```

@@ -15,7 +15,8 @@ export function installProfile(home: string, surface: Surface): string {
   const modules = join(dir,'node_modules','@clusclaw')
   mkdirSync(modules,{recursive:true,mode:0o700})
   execFileSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages/plugin-ops-store/tsconfig.json')])
-  for(const [packageName, packagePath] of [['bundle-clusclaw',bundle],['plugin-ops-store',join(root,'packages/plugin-ops-store')]] as const){
+  if(surface!=='clusclaw') execFileSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages/plugin-ops-mcp/tsconfig.json')])
+  for(const [packageName, packagePath] of [['bundle-clusclaw',bundle],['plugin-ops-store',join(root,'packages/plugin-ops-store')],...(surface==='clusclaw'?[]:[['plugin-ops-mcp',join(root,'packages/plugin-ops-mcp')] as const])] as const){
   const link = join(modules,packageName)
   if (lstatSync(link,{throwIfNoEntry:false})) {
     if (realpathSync(link) !== realpathSync(packagePath)) throw new Error('Conflicting bundle: '+link)

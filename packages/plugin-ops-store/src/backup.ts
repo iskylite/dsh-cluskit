@@ -11,34 +11,60 @@ const hash=(s:Buffer|string)=>createHash('sha256').update(s).digest('hex')
 export function rejectUnsettled(db:OpsDatabase){
  if(db.readTx(d=>d.prepare("SELECT 1 FROM publications WHERE status IN ('unknown','dispatched') LIMIT 1").get()))fail('publication_unsettled: reconcile pending external writes before backup or restore')
 }
-function safeConfig(value:unknown):void{
- if(Array.isArray(value)){value.forEach(safeConfig);return}
+const variable=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(x)
+const variables=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(variable)
+const reference=(x:unknown):x is string=>typeof x==='string'&&x.startsWith('env:')&&variable(x.slice(4))
+function safeConfig(value:unknown, refs:Set<string>):void{
+ if(typeof value==='string'&&/^https?:\/\//i.test(value)){
+  const u=new URL(value)
+  if(u.username||u.password||u.search||u.hash)fail('unsafe credential-bearing MCP endpoint')
+ }
+ if(Array.isArray(value)){value.forEach(v=>safeConfig(v,refs));return}
  if(!value||typeof value!=='object')return
  for(const [k,v] of Object.entries(value)){
-   // Never archive legacy inline credentials just because a URL/argv/config is inside ops.db.
-   if(/^(?:password|passphrase|private[_-]?key|api[_-]?key|bearer|token|authorization|secret|headers|env)$/i.test(k) && v!=null
-      && !(typeof v==='string'&&/^env:[A-Za-z_][A-Za-z0-9_]*$/.test(v))
-      && !(k==='env'&&Array.isArray(v)&&v.every(x=>typeof x==='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(x))))
-     fail('unsafe inline MCP credential configuration')
-   if(typeof v==='string'&&/^https?:\/\//i.test(v)){const u=new URL(v);if(u.username||u.password||u.search||u.hash)fail('unsafe credential-bearing MCP endpoint')}
-   safeConfig(v)
+   const key=k.toLowerCase().replace(/[^a-z0-9]/g,'')
+   if(key==='env'){
+    if(!variables(v))throw new Error('unsafe inline MCP credential configuration')
+    for(const name of v)refs.add(name)
+   }else if(key==='bearerref'){
+    if(reference(v))refs.add(v.slice(4))
+    else if(v!=='stored')fail('unsafe inline MCP credential configuration')
+   }else if(/(?:password|passphrase|privatekey|apikey|bearer|token|authorization|secret)$/.test(key)||key==='headers'){
+    // In particular, reject old plaintext or hand-edited rows hidden inside ops.db.
+    if(reference(v))refs.add(v.slice(4))
+    else if(v!=null)fail('unsafe inline MCP credential configuration')
+   }
+   safeConfig(v,refs)
  }
+}
+function sshEndpoint(c:unknown){
+ if(!c||typeof c!=='object'||Array.isArray(c))throw new Error('invalid SSH endpoint baseline')
+ const {host,port}=c as {host?:unknown;port?:unknown}
+ if(typeof host!=='string'||!/^[A-Za-z0-9.:[\]_-]+$/.test(host))throw new Error('invalid SSH host')
+ if(port===undefined)return host
+ if(typeof port!=='number'||!Number.isInteger(port)||port<1||port>65535)throw new Error('invalid SSH port')
+ // Bracket IPv6 to separate the port without altering a hostname.
+ const label=host.includes(':')&&!host.startsWith('[')?'['+host+']':host
+ return label+':'+port
 }
 function dependencies(db:OpsDatabase):Dependency[]{
  return db.readTx(d=>d.prepare('SELECT id,transport,env_allowlist_json,config_json FROM mcp_connections ORDER BY id').all()).map(r=>{
   const vars:unknown=JSON.parse(String(r.env_allowlist_json)), c=JSON.parse(String(r.config_json))
-  if(!Array.isArray(vars)||!vars.every(x=>typeof x==='string'&&/^[A-Za-z_][A-Za-z0-9_]*$/.test(x))||!c||typeof c!=='object'||Array.isArray(c))fail('invalid MCP dependency baseline')
-  safeConfig(c)
+  if(!variables(vars)||!c||typeof c!=='object'||Array.isArray(c))throw new Error('invalid MCP dependency baseline')
+  const refs=new Set(vars)
+  safeConfig(c,refs)
   let endpoint=''
   if(typeof c.url==='string'){const u=new URL(c.url);if(!['http:','https:'].includes(u.protocol))fail('invalid MCP URL');endpoint=u.origin+u.pathname}
-  else if(typeof c.host==='string'){if(!/^[A-Za-z0-9.:[\]_-]+$/.test(c.host))fail('invalid SSH host');endpoint=c.host+(Number.isInteger(c.port)?':'+c.port:'')}
-  else if(typeof c.command==='string'){endpoint=c.command}
-  return {connection:String(r.id),transport:String(r.transport),endpoint,variables:[...new Set(vars as string[])].sort()}
+  else if(c.target)endpoint=c.jump?sshEndpoint(c.jump)+' → '+sshEndpoint(c.target):sshEndpoint(c.target)
+  else if(typeof c.host==='string')endpoint=sshEndpoint(c)
+  else if(typeof c.command==='string')endpoint=c.command
+  return {connection:String(r.id),transport:String(r.transport),endpoint,variables:[...refs].sort()}
  })
 }
 function revoke(db:OpsDatabase){
+ const advanced=db.schemaVersion()===2?' ,authorized_digest=NULL,authorization_epoch=authorization_epoch+1':''
  db.writeTx(d=>d.exec(`UPDATE mcp_connections SET secrets_ciphertext=NULL, enabled=0,handshake_state='pending',last_handshake_at=NULL,expose_to_normal_session=0;
- UPDATE mcp_connection_tools SET authorized=0,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0`))
+ UPDATE mcp_connection_tools SET authorized=0,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0${advanced}`))
 }
 export {revoke,dependencies}
 export function readManifest(dir:string){
@@ -55,7 +81,7 @@ export function backup(home:string,to:string){
  const target=disjoint(home,resolve(to),false)
  if(stat(target))fail('backup destination exists')
  if(inspectAll(home).fresh)fail('no initialized store')
- const owner=openStore(home,()=>{});let stage:string|undefined, scratch:string|undefined
+ const owner=openStore(home,()=>{},{preserveVersion:true});let stage:string|undefined, scratch:string|undefined
  try{
   const db=owner.db;rejectUnsettled(db);const v=db.dataVersion()
   stage=mkdtempSync(join(dirname(target),'.clusclaw-backup-'));scratch=mkdtempSync(join(dirname(target),'.clusclaw-vacuum-'))

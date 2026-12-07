@@ -15,7 +15,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 - insert:
     - id: mcp-manager
       name: '@clusclaw/plugin-ops-mcp'
-      inject: [clusclawDb, credentials, agentLoop]
+      inject: [clusclawDb, tools, typert]  # 插件自身另声明 agents 依赖
 
 # 2) 按拓扑依赖序增量插入其余 5 个纯插件（服务端 + 客户端）
 - insert:
@@ -50,7 +50,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | 服务名 (`ctx.<key>`) | 注册包 | 核心对外方法与边界 |
 | :--- | :--- | :--- |
 | **`ctx.clusclawDb`** | `plugin-ops-store` | `readTx(fn)`, `writeTx(fn)`（`BEGIN IMMEDIATE` 同步封装）, `getRuntimeState()`, `backup(outDir)`, `restore(backupDir)` |
-| **`ctx.opsMcp`** | `plugin-ops-mcp` | `previewConfig()`, `saveConnection()`, `handshake()`, `syncTools()`, `authorizeTool()`, `testTool()`, `getSessionTools(sessionId, isAssistant)` |
+| **`ctx.opsMcp`** | `plugin-ops-mcp` | `preview()`、`save()`、`handshake()`、`syncTools()`、`saveToolScope()`、`debug()`；`tools(sessionId)` 根据服务端持久身份判定；`bindAssistant(sessionId)` 仅供受信宿主注册，禁止出现在 RPC |
 | **`ctx.clusterLedger`** | `plugin-cluster-ledger` | `getInventorySummary()`, `getTrends()`, `runImmediateScan()`, `admitCandidates()`, `manualRegister()`, `applyLifecycle()`, `editTopology()` |
 | **`ctx.cluskitOps`** | `plugin-cluskit-ops` | `previewProfile()`, `reviseBenchmark()`, `skipStep()`, `toggleDispatch()`, `getDoubleCoverage()`, `podAccept()`, `podActivate()`, `runNhc()`, `reconcileOperation()`, `advanceIncidentStep()` |
 | **`ctx.rsiEval`** | `plugin-rsi-eval` | `assembleContextManifest()`, `checkRunWireMandate()`, `markCorrection()`, `previewSkillImport()`, `importSkillDraft()`, `runThreeArmReplay()`, `signSkillProposal()`, `markStaleForEntityChange()` |
@@ -129,7 +129,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **基准与 POD** | `cluskit.bench.reconcileUnknown` / `doubleCoverage` | `{ operationId }` / `{ taskId }` | 原键 Lookup 对账；同事务投影双分母与 `current_applicability` |
 | **POD 与故障** | `cluskit.pod.accept` / `activate` / `runNhc` | `{ podRef, taskId, revision, requestKey }` | 严格校验两步分离门禁（换件/成员变/TTL 过期均拒绝上线） |
 | **POD 与故障** | `cluskit.incident.create` / `advanceStep` | `{ targetRef, stepNo, partsReplaced?, evidenceId?, revision }` | 建单或直推步骤 1–5；`partsReplaced=true` 同步触发降级与 `stale` 标记 |
-| **受控 MCP** | `cluskit.mcp.preview` / `save` / `handshake` / `syncTools` / `saveToolScope` | `{ connectionId?, transport, config, secrets?, previewDigest?, revision }` | 支持 `stdio / ssh_stdio / streamable_http / http_sse`；验证 `readOnlyHint: true` 后才可开放助手/普通会话 |
+| **受控 MCP** | `cluskit.mcp` 的 `preview / save / handshake / syncTools / saveToolScope / debug / list` | 每个业务方法只接收一个 `{ request: {...} }`；`list` 无参数；字段见 M4 节 | 服务端核对 owner；授权绑定连接修订与工具摘要，普通会话逐工具显式开放 |
 | **模型与隔离** | `cluskit.policy.saveModelPolicy` | `{ policyId, mode, routerRef?, workerRef?, evalRef?, expectedRevision }` | 仅对新任务或现有任务下一回合生效；`0` 改动不递增修订 |
 | **模型与隔离** | `cluskit.store.backup` / `restore` / `releaseQuarantine` | `{ targetDir, releaseNote? }` | v3 SHA-256 备份/双向闭合恢复/人工核对后解除 `recovery_quarantine` |
 | **Skill 与 RSI** | `cluskit.rsi.previewImport` / `commitImportDraft` / `readBundleFile` | `{ bundlePayload, expectedSourceSha256?, previewBinding? }` | 支持 4 形态 + 两层目录批量 32 包导入为**惰性草稿**；只读查看资源内容 |
@@ -151,3 +151,12 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 ### 离线维护入口的宿主事实（M3）
 
 锁定版 `apps/cli/src/args.ts` 将 `dsh clusclaw backup <dir>` 展开为选择 `clusclaw` Profile 并传入应用参数；并非向宿主注册新的 Commander 子命令。独立离线 Profile 只装配 store 的维护入口，使用 `packages/boot/cmdline/src/index.ts` 已有的 `ctx.cmdlineArgs.get()`、`ctx.appReady.onReady()` 和 `ctx.appExit(code)`，不启动 Web、Agent 或调度器。原生附件来自 `packages/attachment/attachment-local/src/index.ts` 的 `$DSH_HOME/attachments/v1`，必须与会话一并备份。手工解除隔离须提供**当前恢复代际 + 非空人工核验说明**，过期代际拒绝；不得再启用历史授权。
+
+
+### 受控 MCP 的真实宿主接线（M4）
+
+- **连接管理属于 Host，不属于模型。** `packages/plugin-ops-mcp/src/index.ts` 用固定版的 `TypertRemoteService` 绑定 `clusclawMcpRemote`，以 `ctx.typert.register(contribution)` 注册 `cluskit.mcp` 名空间的调用描述符。实际端点标识是 `cluskit.mcp/<method>`。每次读取或变更都从真实调用上下文 `this.ctx.invocation.peer.principal` 核验 owner；不接收主体身份、会话角色或授权之外的任意额外字段。它不是产品 UI 自己实现的通用 HTTP 管理路由，也不是模型工具。
+- **准确的请求形状。** `preview({config})`；`save({name,config,previewDigest,connectionId?,revision?,secrets?})`；`handshake/syncTools({connectionId,revision})`；`saveToolScope({connectionId,revision,toolName,digest,authorized,ordinary,mode?})`；`debug({connectionId,revision,toolName,digest,args})`；`list()`。Typert wire 把以上业务对象放入参数 `request`。输入和返回验证分别在 RPC 边界与网关业务层处理。列表只返回公开配置及凭据状态布尔值。
+- **工具注册属于 Agent。** 锁定版 `core/agent/src/runtime-types.ts` 的 `agent/created` 是串行的，在首个 Turn 前安装 `agent.ctx.tools.register(ToolDefinition)`；`agent/status` 观察忙闲；`agent/disposed` 回收。工具已在 `agent-loop/src/agent.ts` 的 `preStep` 中于 `agent/pre-step` 之前由 `ToolStep.capture` 冻结，因此禁止在那里临时向当前轮注入。任意合规的已绑定会话通过真实作用域使用工具，而不是向根注册器投放。PTC 普通会话即使有原生 `run_code`，也不能从嵌套绑定看见未开放工具。
+- **隔离与撤权。** 助手 ID 由受信业务服务传给 `ctx.opsMcp.bindAssistant(sessionId)` 并持久化。未绑定时全部为普通会话；客户端不能自报助手。普通会话只有经逐工具只读授权并显式开放的工具；忙时不扩大可见范围，收回权限即时撤除注册。执行端校验实际 Agent 身份，随后由网关重核 Schema 摘要、连接修订、授权时代、会话范围和恢复隔离；取消通过 `exec.signal` 传递。调用的规范输出先校验并脱敏再构造回执，宿主 renderer 只投影最终回执，不能接触原文凭据。
+- **兼容边界。** 原生 `mcpManager` 的 OAuth 注册 API 不作为受控连接或挂载入口恢复；保留的是官方 Web/桌面外壳和工具注册器，不是自动加载原始 MCP 工具。旧版配置不会被隐式导入为受信限权连接。
