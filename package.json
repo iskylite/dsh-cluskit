@@ -9,7 +9,7 @@
     "prepare:bundle": "node scripts/prepare-bundle.ts",
     "profile:install": "node scripts/install-profile.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run",
+    "test": "node scripts/build-plugins.ts && vitest run",
     "test:e2e": "playwright test",
     "start:web": "node scripts/start-web.ts"
   },

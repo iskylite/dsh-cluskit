@@ -1,5 +1,5 @@
 /** Install only into the explicitly chosen private Clusclaw profile. Never replace user-owned files or packages. */
-import { execFileSync } from 'node:child_process'
+import {buildPlugins,runtimePlugins} from './build-plugins.ts'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -15,10 +15,8 @@ export function installProfile(home: string, surface: Surface): string {
   const modules = join(dir,'node_modules','@clusclaw')
   mkdirSync(modules,{recursive:true,mode:0o700})
   const plugins = surface === 'clusclaw'
-    ? ['plugin-ops-store'] : ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger']
-  for (const plugin of plugins) execFileSync(process.execPath, [
-    join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages',plugin,'tsconfig.json')
-  ])
+    ? ['plugin-ops-store'] : runtimePlugins
+  buildPlugins(plugins)
   for (const packageName of ['bundle-clusclaw', ...plugins]) {
     const packagePath = packageName === 'bundle-clusclaw' ? bundle : join(root,'packages',packageName)
     const link = join(modules,packageName)

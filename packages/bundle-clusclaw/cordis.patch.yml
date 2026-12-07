@@ -8,3 +8,6 @@
     - id: clusclaw-ledger
       name: '@clusclaw/plugin-cluster-ledger'
       inject: [clusclawDb, opsMcp, typert]
+    - id: clusclaw-ops-engine
+      name: '@clusclaw/plugin-cluskit-ops'
+      inject: [clusclawDb, typert]

@@ -1,0 +1,158 @@
+import type { Context } from '@deepseek-ai/cordis'
+import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-typert-registry'
+import type { OpsStore } from '@clusclaw/plugin-ops-store'
+import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
+import { OperationEngine, operationSnapshot, type DispatchRequest } from './operations.ts'
+import { OperationOutbox, pollDelay } from './outbox.ts'
+import { freezeBenchmarkPreflight, type BenchmarkPreflightIntent, type BenchmarkAdapterCapacity } from './preflight.ts'
+
+export {CluskitPool, OperationEngine, OperationOutbox}
+export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
+export const name='clusclaw-ops-engine'
+export const inject=['clusclawDb','typert']
+const namespace='cluskit.bench', serviceKey='clusclawBenchRemote', packageName='@clusclaw/plugin-cluskit-ops'
+type Limits=Omit<BenchmarkAdapterCapacity,'providerId'|'available'>
+export interface Config {
+  benchmark?: {
+    cluskit_stdio?: Omit<Extract<BenchProviderConfig,{type:'stdio'}>,'type'>
+    fixed_http?: Omit<Extract<BenchProviderConfig,{type:'http'}>,'type'>
+    limits?: Limits
+  }
+}
+function record(value:unknown,keys:readonly string[],code='invalid_benchmark_configuration'):Record<string,unknown>{
+ if(!value||typeof value!=='object'||Array.isArray(value)||![Object.prototype,null].includes(Object.getPrototypeOf(value))||Object.keys(value).some(k=>!keys.includes(k)))throw Error(code)
+ return value as Record<string,unknown>
+}
+const validId=(s:unknown):s is string=>typeof s==='string'&&s.length<=250&&/^[a-zA-Z0-9_.:@/+-]+$/u.test(s)
+export function configuration(input:Config):{provider:BenchProviderConfig|null;limits:Limits|null}{
+ record(input,['benchmark'])
+ if(input.benchmark===undefined)return {provider:null,limits:null}
+ const b=input.benchmark;record(b,['cluskit_stdio','fixed_http','limits'])
+ if((b.cluskit_stdio===undefined)===(b.fixed_http===undefined))throw Error('exactly_one_benchmark_provider_required')
+ const limits=b.limits
+ if(limits!==undefined){
+  record(limits,['revision','maxNodes','maxDevices','maxConcurrentOperations','maxParallelism','observationMaxAgeMs'])
+  for(const [key,min,max] of [['revision',1,Number.MAX_SAFE_INTEGER],['maxNodes',1,4096],['maxDevices',0,65536],['maxConcurrentOperations',1,4096],['maxParallelism',1,4096],['observationMaxAgeMs',1,86400000]] as const){
+    const n=limits[key];if(key==='observationMaxAgeMs'&&n===undefined)continue
+    if(typeof n!=='number'||!Number.isSafeInteger(n)||n<min||n>max)throw Error('invalid_benchmark_limits')
+  }
+ }
+ let provider:BenchProviderConfig
+ if(b.cluskit_stdio!==undefined){
+  record(b.cluskit_stdio,['command','env']);provider={...b.cluskit_stdio,type:'stdio'}
+ }else{
+  record(b.fixed_http,['url','bearerEnv']);provider={...b.fixed_http!,type:'http'}
+ }
+ return {provider,limits:limits?Object.freeze({...limits}):null}
+}
+export class CluskitOps {
+ readonly #pool:CluskitPool|null
+ readonly #engine:OperationEngine|null
+ readonly #outbox:OperationOutbox|null
+ readonly #store:OpsStore
+ readonly #limits:Limits|null
+ #handshake:Promise<void>|undefined
+ #ready=false
+ #closed=false
+ constructor(store:OpsStore,config:Config={}){
+  this.#store=store
+  const {provider,limits}=configuration(config)
+  this.#pool=provider?new CluskitPool(provider):null
+  this.#limits=limits
+  this.#engine=this.#pool?new OperationEngine(store,this.#pool,()=>this.capacity()):null
+  this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id)):null
+ }
+ private capacity():BenchmarkAdapterCapacity{
+  if(!this.#pool||!this.#limits)throw Error('operator_capacity_required')
+  return {...this.#limits,providerId:this.#pool.providerId,available:this.#ready}
+ }
+ private activate(readOnly=false){
+  if(this.#closed)return Promise.reject(Error('benchmark_engine_closed'))
+  if(!this.#pool)return Promise.reject(Error('benchmark_provider_unconfigured'))
+  if(!readOnly&&this.#store.getRuntimeState().recovery_quarantine!==0)return Promise.reject(Error('recovery_quarantine'))
+  if(!this.#handshake)this.#handshake=this.#pool.start().then(result=>{
+    this.#ready=result.canDispatch
+  }).finally(()=>{this.#handshake=undefined})
+  return this.#handshake
+ }
+ start(warn:(message:string)=>void){
+  if(!this.#pool)return
+  if(!this.#store.getRuntimeState().recovery_quarantine)
+    void this.activate().catch(()=>warn('基准提供方尚未就绪；没有下发作业'))
+  this.#outbox!.start(()=>warn('基准后台对账未完成；保留占用并按原请求核对'))
+ }
+ async preparePreflight(intent:BenchmarkPreflightIntent){
+  await this.activate()
+  return this.#store.readTx(d=>freezeBenchmarkPreflight(d,intent,this.capacity()))
+ }
+ /** Internal service for the accepted, owner-approved run path; never Typert or a model Tool. */
+ async dispatchAccepted(request:DispatchRequest){
+  await this.activate()
+  return this.#engine!.dispatch(request)
+ }
+ async reconcileOperation(taskId:string,operationId:string,manual=false){
+  const head=operationSnapshot(this.#store,taskId,operationId)
+  if(head.waitClosed||!this.#engine||!this.#pool||(!manual&&this.#store.getRuntimeState().recovery_quarantine))return head
+  // Validate the local binding before connecting to any endpoint. Lookup never dispatches.
+  if(head.providerId===this.#pool.providerId)await this.activate(true).catch(()=>{this.#ready=false})
+  return this.#engine.reconcileOperation(taskId,operationId)
+ }
+ pollOperation(taskId:string,operationId:string){
+  const row=operationSnapshot(this.#store,taskId,operationId)
+  if(!row.waitClosed&&(row.lastPollAt===null||Date.now()-row.lastPollAt>=pollDelay))return this.reconcileOperation(taskId,operationId)
+  return Promise.resolve(row)
+ }
+ async reconcileUnknown(operationId:string,restoredGeneration?:number){
+  const row=this.#store.readTx(d=>d.prepare("SELECT task_id FROM ops_operations WHERE operation_id=? AND kind='benchmark_run'").get(operationId))
+  if(!row||typeof row.task_id!=='string')throw Error('benchmark_operation_not_found')
+  if(restoredGeneration===undefined)return this.reconcileOperation(row.task_id,operationId,true)
+  const state=this.#store.getRuntimeState(),head=operationSnapshot(this.#store,row.task_id,operationId)
+  if(state.recovery_quarantine!==0||state.recovery_generation!==restoredGeneration||head.generation>=restoredGeneration)throw Error('restored_settlement_not_authorized')
+  if(!this.#engine||!this.#pool||this.#pool.providerId!==head.providerId)throw Error('original_provider_unavailable')
+  await this.activate(true)
+  return this.#engine.settleRestoredOperation(row.task_id,operationId,restoredGeneration)
+ }
+ async close(){
+  this.#closed=true
+  try{await this.#outbox?.close()}finally{
+   try{await this.#engine?.close();await this.#handshake?.catch(()=>{})}finally{await this.#pool?.close()}
+  }
+ }
+}
+declare module '@deepseek-ai/cordis' {
+ interface Context {cluskitOps:CluskitOps;clusclawBenchRemote:BenchRemote}
+}
+const codec={mode:'src-json'} as const
+function descriptor(method:'pollOperation'|'reconcileUnknown'):InvocationDescriptor{
+ return {id:packageName+'#'+namespace+'/'+method,service:serviceKey,namespace,method,invocation:{kind:'direct'},
+ parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}
+}
+export class BenchRemote extends TypertRemoteService{
+ static inject=['cluskitOps','typert']
+ constructor(ctx:Context){super(ctx,serviceKey,{namespace})
+  ctx.typert.register({package:packageName,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[descriptor('pollOperation'),descriptor('reconcileUnknown')]})
+ }
+ private owner(){
+  if(this.ctx.invocation?.peer.principal.kind!=='owner')throw Error('benchmark_owner_required')
+  return this.ctx.cluskitOps
+ }
+ pollOperation(raw:unknown){
+  const service=this.owner(),q=record(raw,['taskId','operationId'],'invalid_benchmark_request')
+  if(!validId(q.taskId)||!validId(q.operationId))throw Error('invalid_benchmark_request')
+  return service.pollOperation(q.taskId,q.operationId)
+ }
+ reconcileUnknown(raw:unknown){
+  const service=this.owner(),q=record(raw,['operationId','confirmRestoredSettlement','expectedRecoveryGeneration'],'invalid_benchmark_request')
+  if(!validId(q.operationId))throw Error('invalid_benchmark_request')
+  if(q.confirmRestoredSettlement===undefined&&q.expectedRecoveryGeneration===undefined)return service.reconcileUnknown(q.operationId)
+  if(q.confirmRestoredSettlement!==true||typeof q.expectedRecoveryGeneration!=='number'||!Number.isSafeInteger(q.expectedRecoveryGeneration)||q.expectedRecoveryGeneration<2)throw Error('invalid_restored_settlement_request')
+  return service.reconcileUnknown(q.operationId,q.expectedRecoveryGeneration)
+ }
+}
+export async function apply(ctx:Context,config:Config={}){
+ const service=new CluskitOps(ctx.clusclawDb,config)
+ ctx.provide('cluskitOps',service)
+ await ctx.plugin(BenchRemote)
+ ctx.effect(()=>{service.start(message=>ctx.logger.warn(message));return ()=>service.close()})
+}

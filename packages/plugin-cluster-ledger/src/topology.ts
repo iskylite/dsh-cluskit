@@ -112,9 +112,12 @@ function holds(sql:Sql,graph:Graph,refs:Set<string>):Hold[]{
   holdId:String(r.hold_id),objectRef:String(r.object_ref),physicalKey:String(r.physical_key),holderKind:String(r.holder_kind),holderRef:String(r.holder_ref),acquiredAt:Number(r.acquired_at),
  }))
 }
-function scope(g:Graph,objectRef:string){
+function membershipIndexes(g:Graph){
+ return {f:indexEdges(g.edges,'parentRef',membership),r:indexEdges(g.edges,'childRef',membership)}
+}
+function scope(g:Graph,objectRef:string,index=membershipIndexes(g)){
  cleanRef(objectRef);if(!g.assets.has(objectRef))fail('unknown_object_ref')
- const f=indexEdges(g.edges,'parentRef',membership),r=indexEdges(g.edges,'childRef',membership)
+ const {f,r}=index
  const descendants=traversed([objectRef],f,'childRef')
  for(const ref of descendants){
   if((r.get(ref)?.length??0)>1||(r.get(ref)??[]).some(e=>checkPair(e,g.assets)))fail('topology_unknown')
@@ -136,6 +139,20 @@ function scope(g:Graph,objectRef:string){
 }
 /** Caller holds the write transaction when the result guards any mutation. */
 export function physicalLeaves(sql:Sql,objectRef:string):string[]{return scope(load(sql),objectRef).leaves}
+/** Batch admission: inspect one graph and one set of locks in the caller's writeTx,
+ * even when a workload spans thousands of nodes; retain the same M5 scope rules. */
+export function unlockedPhysicalLeaves(sql:Sql,targets:Iterable<string>):string[]{
+ const graph=load(sql),indices=membershipIndexes(graph),refs=new Set<string>(),leaves=new Set<string>()
+ for(const requested of targets){
+  const part=scope(graph,requested,indices)
+  if(!part.leaves.length)fail('physical_members_required')
+  for(const r of part.refs)refs.add(r)
+  for(const r of part.leaves)leaves.add(r)
+ }
+ const conflicts=holds(sql,graph,refs)
+ if(conflicts.length)throw new TopologyError('hold_conflict',conflicts)
+ return sorted(leaves)
+}
 export function assertNoPhysicalHolds(sql:Sql,objectRef:string):void{
  const graph=load(sql)
  const conflicts=holds(sql,graph,scope(graph,objectRef).refs)

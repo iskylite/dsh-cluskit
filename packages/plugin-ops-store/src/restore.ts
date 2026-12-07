@@ -26,11 +26,20 @@ export function releaseQuarantine(db:OpsDatabase,expectedGeneration:number,note:
 }
 function protectLiveEvidence(target:OpsDatabase,candidate:OpsDatabase){
  rejectUnsettled(target)
- for(const [table,key,where] of [
-  ['ops_operations','operation_id',"effect_state IN ('prepared','dispatched','unknown')"],
+ const live="SELECT operation_id FROM ops_operations WHERE effect_state IN ('prepared','dispatched','unknown') OR operation_id IN (SELECT holder_ref FROM physical_holds WHERE released_at IS NULL) OR operation_id IN (SELECT operation_id FROM ops_waits WHERE closed_at IS NULL)"
+ const records:[string,string,string][]=[
+  ['ops_operations','operation_id',"operation_id IN ("+live+")"],
   ['physical_holds','hold_id','released_at IS NULL'],['ops_waits','wait_id','closed_at IS NULL'],
   ['discovery_scan_leases','lease_id','settled_at IS NULL']
- ] as const){
+ ]
+ if(target.schemaVersion()>=4)records.push(
+  ['ops_operation_bindings','operation_id','operation_id IN ('+live+')'],
+  ['ops_hold_members','hold_id','operation_id IN ('+live+')'],
+  ['ops_recovery_lookups','attempt_id','operation_id IN ('+live+')'],
+  ['ops_effect_receipts','receipt_id','operation_id IN ('+live+')'],
+  ['ops_outbox','id','settled_at IS NULL']
+ )
+ for(const [table,key,where] of records){
   const rows=target.readTx(d=>d.prepare('SELECT * FROM '+table+' WHERE '+where).all())
   candidate.readTx(d=>{const find=d.prepare('SELECT * FROM '+table+' WHERE '+key+'=?')
    for(const row of rows){

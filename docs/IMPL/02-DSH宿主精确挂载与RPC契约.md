@@ -30,7 +30,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
     - id: clusclaw-ops-engine
       name: '@clusclaw/plugin-cluskit-ops'
-      inject: [clusclawDb, clusterLedger, opsMcp, actionCards, agents]
+      inject: [clusclawDb, typert]  # M6：独立基准池，不依赖对话 Agent；M7+ 再装相应业务服务
 
     - id: clusclaw-rsi-eval
       name: '@clusclaw/plugin-rsi-eval'
@@ -126,7 +126,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **基准与 POD** | `cluskit.bench.manageProfileDraft` / `publishProfile` | `{ draftId?, profileId?, specJson, revision }` | 编辑草稿 / 发布新版本 / 切换默认（使旧未受理 `snapshotDigest` 失效） |
 | **基准与 POD** | `cluskit.bench.pollOperation` | `{ taskId, operationId }` | **单飞控频接口**：读 `ops_operations` + Cluskit2 控制面存活；受前端 `AbortController` 管控 |
 | **基准与 POD** | `cluskit.bench.reviseAccepted` / `skipStep` | `{ taskId, stepEdits, skipStepId?, syncCurrentValues?, requestKey, revision }` | 锁定已派发 `Operation`，仅修订/跳过 `queued` 步并更新 `planned` 口径 |
-| **基准与 POD** | `cluskit.bench.reconcileUnknown` / `doubleCoverage` | `{ operationId }` / `{ taskId }` | 原键 Lookup 对账；同事务投影双分母与 `current_applicability` |
+| **基准与 POD** | `cluskit.bench.reconcileUnknown` / `doubleCoverage` | `{ operationId }` / `{ taskId }` | 原键 Lookup 对账；仅在恢复隔离解除后，所有者可显式传 `confirmRestoredSettlement: true, expectedRecoveryGeneration` 重新获取原作业的退出证据以结清原占用，不接受客户端传退出证据或直接解锁；同事务投影双分母与 `current_applicability` |
 | **POD 与故障** | `cluskit.pod.accept` / `activate` / `runNhc` | `{ podRef, taskId, revision, requestKey }` | 严格校验两步分离门禁（换件/成员变/TTL 过期均拒绝上线） |
 | **POD 与故障** | `cluskit.incident.create` / `advanceStep` | `{ targetRef, stepNo, partsReplaced?, evidenceId?, revision }` | 建单或直推步骤 1–5；`partsReplaced=true` 同步触发降级与 `stale` 标记 |
 | **受控 MCP** | `cluskit.mcp` 的 `preview / save / handshake / syncTools / saveToolScope / debug / list` | 每个业务方法只接收一个 `{ request: {...} }`；`list` 无参数；字段见 M4 节 | 服务端核对 owner；授权绑定连接修订与工具摘要，普通会话逐工具显式开放 |

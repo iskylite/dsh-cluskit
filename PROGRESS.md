@@ -8,8 +8,8 @@
 | M2 | verified | `469b1ffaa4bd6aa26df715207fba5a8ad984834a`；见下方实测 |
 | M3 | verified | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
 | M4 | verified | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
-| M5 | verified | `feat(ledger): verify M5 discovery, identity, lifecycle and topology`；见下方实测 |
-| M6 | pending | 尚未开始 |
+| M5 | verified | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
+| M6 | verified | `feat(cluskit-ops): verify M6 original-key recovery and physical hold gates`；见下方实测 |
 | M7 | pending | 尚未开始 |
 | M8 | pending | 尚未开始 |
 | M9 | pending | 尚未开始 |
@@ -57,3 +57,10 @@
 - 固化 D-09 原提供方、连接修订、范围、时点与原键；丢失应答只读查原键、随后按原作业号翻页，NOT_FOUND/INCOMPLETE 不重派；恢复隔离期间不自动纳管。TCP/stdio 传输沿用 M4 安全门禁。实测原始发现页部分成功仍保留可信证据、缺证据覆盖为空、待发计划被新修订替换时零派发并释放该次未发送扫描（不操作物理锁）。原生 Cluskit2-MCP `e60dab7` 本机非 root 实际协商 MCP 2026-07-28，目录 18、原键查询 NOT_FOUND；不提权，此身份没有 discover。真实 scan 业务位于隔离的本地协议夹具，**没有连接生产集群**。
 - 身份合并只接收可信整机 SN、双侧证实的系统 UUID 或永久物理以太网 MAC；不猜测同 IP/名称，不混用 Manager 身份。独立 MAC 只允许有说明的逐项人工登记为本地 ID。全批次确认含 34 个合格项、重复请求与确认前新冲突分别核验。D-17 在单次事务检查全部显式叶节点、加速卡、别名和祖先占用；任一冲突零迁移，账本动作不起基准。未受理的绕过交付请求一律拒绝。UTC 24h/7d/30d 数据不把未知当健康/在役，拓扑编辑含预览摘要和提交时占用再核。
 - 锁定 Node 24.22.3：`pnpm typecheck` 退出 0；`pnpm test --reporter=dot` 14 文件、125 passed / 0 failed / 0 skipped（16.75 秒）；`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line` 1280×820，1 passed / 0 failed / 0 skipped（8.2 秒）；`git diff --check` 退出 0，锁定 DSH 无改动。Commit 以 `git log -1 --format=%H --fixed-strings --grep="feat(ledger): verify M5 discovery, identity, lifecycle and topology"` 复核；下一里程碑回填精确 SHA。
+
+### M6 实测证据
+
+- Node 24.22.3：`pnpm typecheck` 和 `pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-cluskit-ops/tsconfig.json` 退出 0。`pnpm test --reporter=json` 全量 20 文件，188 passed / 0 failed / 0 skipped。M6 63 项：宿主权限 2、跨进程原生协议 1、SQLite 占用和迁移 22、Operation/Wait 与崩溃恢复 14、传输与可信安装 10、预检与目标 14。真实 `dsh --profile clusclaw-web`、1280×820、原生会话与 SQLite v4：`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line` 1 passed / 0 failed / 0 skipped（5.0s）。`git diff --check` 为 0，锁定宿主无改动。
+- 新任务先在一个短同步事务内冻结提供方、原键、请求、Wait 和全部物理目标；握手后再次核对管理地址、身份、资源和整组占用。地址变换、叶子冲突、卡缺失、规模不符或用户暂停均不发。原生 `bench_run(sync:false)` 返回的是 `task_id`；按原键查询时只传 `tool:bench_run` 与原 `idempotency_key`，不混传会绕开原键的作业号。两个独立进程 SIGKILL 窗口分别覆盖发送前、对端受理后丢应答：恢复零重发，NOT_FOUND 也不能证明任务未运行。
+- 只有同一原作业的终态、EXITED、明显肯定的 `remote_exit_verified`、有效原生退出代标记及匹配的 Wait/锁才能一起结案解锁；普通完成、取消回执、超时、迟到旧 Wait 均不能。真实备份→恢复之后自动流程不接管旧锁；只有人工解除隔离、明确授权当前恢复代，再用原提供方/键独立查出有效新证据，才可对账释放旧作业的精确占用。本阶段的步骤完成只表示进程退出，不构成测试成绩、验收覆盖或资产激活，均须由 M7 验证。
+- 对照本机 Cluskit2-MCP 源码修正 IMPL-01 的迁移、IMPL-02 的真实 Typert 接线及 SPEC-04 的原生字段/退出条件；没有带密封退出的 TREE/MPI 结果不伪造证明。实际纯 Go 编译了本机参考版本，Mac 非 root 运行 `clusbench mcp` 明确拒绝启动，未提权、未连生产。正向长任务链路使用真实 SQLite、stdio 子进程与协议夹具；HTTP 是本地测试端点，不把这些记录当作现场基准或生产 HTTP 服务验收。提交可由 `git log -1 --format=%H --fixed-strings --grep="feat(cluskit-ops): verify M6 original-key recovery and physical hold gates"` 查询。

@@ -29,11 +29,37 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    try{
      expect(external.prepare('PRAGMA journal_mode').get()).toEqual({journal_mode:'wal'})
      expect(external.prepare("SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).toEqual([
-       {name:'trg_discovery_lease_original_binding'},{name:'trg_tasks_reason_insert'},{name:'trg_tasks_reason_update'}
+       {name:'forbid_managed_hold_replacement'},
+       {name:'forbid_managed_member_replacement'},
+       {name:'forbid_managed_operation_replacement'},
+       {name:'forbid_ops_effect_receipts_replacement'},
+       {name:'forbid_ops_hold_releases_replacement'},
+       {name:'forbid_ops_operation_bindings_replacement'},
+       {name:'forbid_recovery_lookup_replacement'},
+       {name:'forbid_wait_replacement'},
+       {name:'guard_managed_hold'},
+       {name:'immutable_effect_receipt'},
+       {name:'immutable_hold_member'},
+       {name:'immutable_hold_release'},
+       {name:'immutable_managed_wait'},
+       {name:'immutable_operation_binding'},
+       {name:'immutable_operation_key'},
+       {name:'immutable_recovery_lookup'},
+       {name:'proved_hold_release'},
+       {name:'retained_effect_receipt'},
+       {name:'retained_hold_member'},
+       {name:'retained_hold_release'},
+       {name:'retained_managed_wait'},
+       {name:'retained_operation_binding'},
+       {name:'retained_recovery_lookup'},
+       {name:'seal_hold_set_at_wait'},
+       {name:'trg_discovery_lease_original_binding'},
+       {name:'trg_tasks_reason_insert'},
+       {name:'trg_tasks_reason_update'}
      ])
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(28)
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3}])
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4}])
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

@@ -5,11 +5,13 @@ import type { Sql } from './db.ts'
 export const initSql=readFileSync(new URL('../migrations/001_init.sql',import.meta.url),'utf8')
 export const controlledMcpSql=readFileSync(new URL('../migrations/002_controlled_mcp.sql',import.meta.url),'utf8')
 export const clusterLedgerSql=readFileSync(new URL('../migrations/003_cluster_ledger.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=3
+export const operationsSql=readFileSync(new URL('../migrations/004_operations.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=4
 const steps=[
   {version:1,sql:initSql,label:'Initial Clusclaw operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
   {version:3,sql:clusterLedgerSql,label:'Cluster identity, discovery lease and topology evidence'},
+  {version:4,sql:operationsSql,label:'Immutable provider binding, operation receipts and proved hold release'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

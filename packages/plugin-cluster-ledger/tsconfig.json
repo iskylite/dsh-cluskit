@@ -1,1 +1,1 @@
-{"extends":"../../tsconfig.base.json","compilerOptions":{"rootDir":"src","outDir":"dist","noEmit":false,"rewriteRelativeImportExtensions":true,"declaration":true},"include":["src/**/*.ts"]}
+{"extends":"../../tsconfig.base.json","compilerOptions":{"rootDir":"src","outDir":"dist","noEmit":false,"rewriteRelativeImportExtensions":true,"declaration":true,"composite":true,"tsBuildInfoFile":"./dist/.tsbuildinfo"},"include":["src/**/*.ts"],"references":[{"path":"../plugin-ops-store"},{"path":"../plugin-ops-mcp"}]}

@@ -9,6 +9,7 @@ import {Topology,type TopologyCommit,type TopologyEdit,type InventoryQuery} from
 import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycle.ts'
 import {clusterTrends,type TrendRange} from './trends.ts'
 
+export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
 export {Lifecycle,lifecycleStates,AssetIdentity,Topology,DiscoveryService,clusterTrends}
 export const name='clusclaw-cluster-ledger'
 export const inject=['clusclawDb','opsMcp','typert']

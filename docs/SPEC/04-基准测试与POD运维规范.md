@@ -16,6 +16,31 @@
 
 ---
 
+### 1.3 M6 的生产接线和可核对边界
+
+- 专用池随 **Clusclaw 服务端** 存活，不附着在会话、浏览器或某次模型 Turn 上；普通会话不注册其工具。没有配置提供方时也能查看已有作业，不启动子进程、不请求网络。配置只允许 `benchmark.cluskit_stdio`（固定安装根下的 `bin/clusbench mcp` 和四个绝对路径）或 `benchmark.fixed_http`（固定 Streamable HTTP 端点）之一。启动验证目录/工具清单，不发测试；可调度数量来自运维者显式配置的 `limits`，**不把工具目录视为容量证明**。
+- 以下是**配置字段示例**，不是发布包预置端点。将字段放在私有运维 Profile 的 `clusclaw-ops-engine` 插件 `config` 下：
+  ```yaml
+  benchmark:
+    cluskit_stdio:
+      command: /opt/cluskit/bin/clusbench
+      env:
+        CLUS_ROOT: /opt/cluskit
+        CLUS_TASK_DIR: /srv/cluskit/tasks
+        CLUSKIT_LOG_DIR: /var/log/cluskit
+        CLUS_CONFIG_FILE: /opt/cluskit/etc/cluskit.yaml
+    limits:
+      revision: 1
+      maxNodes: 2
+      maxDevices: 8
+      maxConcurrentOperations: 1
+      maxParallelism: 2
+  ```
+  HTTP 替代配置用 `fixed_http: {url: https://operator.example/mcp, bearerEnv: CLUSKIT_BENCH_TOKEN}`；其中 `bearerEnv` 是环境变量**名**。原生 Go 从**实际可执行文件位置**定位安装根，不单凭 `CLUS_ROOT` 切换。在 HTTP 端不能据本地路径宣称验证远端安装目录，需现场已部署可信桥接服务，并非原生 stdio 会自己开放 HTTP。上游 `cmd/clusbench/mcp_cmd.go:newMCPCmd` 要求 root，本插件不提权。
+- 原生请求：首次 `bench_run({…, idempotency_key: 原键, sync: false})`；回执的作业号字段是 `task_id`。重启／丢回执仅 `task_status({tool: "bench_run", idempotency_key: 原键})`，不传 `task_id`（原生优先以它查询，会绕开键匹配）；若之前绑定了 ID，必须比较响应 ID。查不到、响应丢失、身份或目录不符一律不重发。`task_recover` 是回放，不是存在性或退出证明。参阅 Cluskit2-MCP 的 `internal/mcp/tools/tools_task.go` 与 `internal/mcp/lifecycle/lifecycle_submit.go`。
+- `COMPLETE`/失败/取消只是状态；结束信号本身不授权释放物理锁。须在原键查证的同一作业上取得 `remote_exit_verified: true`、`remote_execution_state: EXITED` 和有效远端执行代号。它是 Go 的作业代号，不是本地恢复代数。原生 `bench_remote_exit.go` 目前为部分受管 SSH 单机／批量单机路径出具退出证明；没有证明的 Tree、MPI 等保留占用并待核对，不假借“已完成”释放。进程失联/EOF 也不能承诺远端继续运行。**已退出不等于基准成绩有效或 POD 验收通过**，结果、覆盖、签署由后续业务门禁决定。
+- 普通进程重启保持数据库代数；对账可以接回原 Wait。**备份恢复是另一种情况**：新恢复代际、隔离态下，仅人工触发的 Lookup 可读取旧作业事实，不能以迟到回执释放旧锁或改写新状态。「解除恢复隔离」不是「释放所有硬件」。如需结清某项旧作业，所有者必须在解除隔离后明确确认当前恢复代，由系统在此代重新对原提供方和原键查证；只可结清这一个原 Wait 和其原有物理锁，不能引用缓存/旧回执。无足够证据的任何入口都不可强制解锁。
+
 ## 2. 预演失效规则、修订控制与跳过合同
 
 ### 2.1 两条不可混用的预演失效规则（对齐 `总体设计 §3.2`）

@@ -10,6 +10,8 @@ import {
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import { Gateway, type ConnectionRef, type ExposedTool, type SaveConnection, type ToolRef, type ToolScope } from './gateway.ts'
 
+export {openClient} from './transport.ts'
+export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
 export const name = 'clusclaw-ops-mcp'
@@ -269,3 +271,5 @@ export async function apply(ctx: Context): Promise<void> {
   for (const agent of ctx.agents.list()) attach(agent)
   await ctx.plugin(OpsMcpRemote)
 }
+
+export {compile as compileMcpSchema,canonical as canonicalMcpJson} from './security.ts'
