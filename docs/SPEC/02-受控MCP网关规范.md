@@ -82,11 +82,11 @@
 
 ### 5.1 绑定表、集中式范围授权与默认零暴露策略
 
-`mcp_tool_exposure_policies(connection_id, connection_revision, tool_name, expose_to_ordinary_sessions, enabled, updated_at)` 与会话级配置统一在 **「设置 → 受控 MCP 网关」** 管理（**不向普通会话 UI 塞入额外按钮或开关，保持普通会话 100% 原生界面洁净**）：
+`mcp_tool_exposure_policies(connection_id, connection_revision, tool_name, expose_to_ordinary_sessions, enabled, updated_at)` 与完整连接配置统一在 **「设置 → Cluskit 运维 → 受控 MCP 管理」** 中管理（**本插件完整覆盖并替代原生 `mcp-manager`，额外增加开放范围控制，同时不向普通会话 UI 塞入额外按钮**）：
 
 1. **普通会话（默认零暴露）**：未在 MCP 设置页显式打开「开放给普通会话」的只读工具，向普通会话 `agent.ctx` 注入 **0 个** MCP 工具；模型既看不到工具 Schema，也无法调用任何 MCP 连接。
 2. **普通会话（在 MCP 设置页显式开启只读开放后）**：
-   - 仅当工具同时满足第 3 节 **「人工授权 + 服务端声明只读 + 参数校验」** 且在「受控 MCP 网关」设置页勾选 **「同步开放给普通会话」** 时，才通过普通会话各自的 `agent.ctx`（`agentCtx.tools.register(...)`）按只读白名单挂载；
+   - 仅当工具同时满足第 3 节 **「人工授权 + 服务端声明只读 + 参数校验」** 且在「受控 MCP 管理」设置页勾选 **「同步开放给普通会话」** 时，才通过普通会话各自的 `agent.ctx`（`agentCtx.tools.register(...)`）按只读白名单挂载；
    - 普通会话始终**绝对不暴露**任务派发、`ActionCard` 运维写入及 Cluskit2 变更类保留工具。
 3. **个人运维助手会话（`assistant_session_id`）**：
    - 依个人运维助手规则访问全部已授权只读工具；

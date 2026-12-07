@@ -34,7 +34,7 @@
       <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（正常同步态）</text>
       <rect x="396" y="5" width="108" height="20" rx="10" fill="#E6FAED" />
       <text x="450" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">实时同步正常</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">正在每 3.5 秒串行确认一次远端进度（前一个未回来绝不发下一个）</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">常规基准每 5s 查询控制面存活（联机/大内存 HPL 10s，计算期无输出不误报）</text>
 
       <!-- 4 Sub-Tabs -->
       <g transform="translate(0, 56)">
@@ -117,10 +117,10 @@
     </g>
 
     <g transform="translate(20, 56)">
-      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（失联保护态）</text>
-      <rect x="396" y="5" width="108" height="20" rx="10" fill="#FEF5E7" />
-      <text x="450" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">状态待核对 (&gt;7s)</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">连续两轮（超过 7 秒）未收到远端回执 · 已只读冻结界面并保留机台锁定</text>
+      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（控制面失联保护）</text>
+      <rect x="380" y="5" width="124" height="20" rx="10" fill="#FEF5E7" />
+      <text x="442" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">状态待核对 (&gt;30s)</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">控制面查询连续 30 秒超时失联（联机/CPU HPL 阈值放宽至 60 秒）· 保留机台锁</text>
 
       <!-- 4 Sub-Tabs -->
       <g transform="translate(0, 56)">
@@ -135,10 +135,10 @@
       <!-- Degradation Warning Banner -->
       <g transform="translate(0, 106)">
         <rect x="0" y="0" width="504" height="106" rx="12" fill="#FEF5E7" stroke="#FDE68A" stroke-width="0.75" />
-        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#B45309">为何转为「状态待核对」？</text>
-        <text x="16" y="46" class="sans" font-size="12" fill="#92400E">1. 远端 Cluskit2 连续 7 秒未返回心跳，不代表机器故障或作业失败；</text>
-        <text x="16" y="66" class="sans" font-size="12" fill="#92400E">2. 为防重复派发烧毁正在运行测试，系统禁止自动重发，并保留物理锁定；</text>
-        <text x="16" y="86" class="sans" font-size="12" fill="#92400E">3. 请点下方按钮用原请求键重新查证，确认未执行后再决定是否续跑。</text>
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#B45309">为何转为「状态待核对」？（按任务类型分级判断）</text>
+        <text x="16" y="46" class="sans" font-size="12" fill="#92400E">1. 联机/大内存 CPU HPL 求解期间 10+ 分钟无新日志但控制面存活，仍算正常运行；</text>
+        <text x="16" y="66" class="sans" font-size="12" fill="#92400E">2. 仅当控制面连续失联（查证 15s / 常规基准 30s / HPL 60s）才转待核对防重发；</text>
+        <text x="16" y="86" class="sans" font-size="12" fill="#92400E">3. 失联期间保持物理互斥锁，请点下方按钮用原请求键重新核实远端作业实况。</text>
       </g>
 
       <!-- Preserved Last Known Facts -->
@@ -151,7 +151,7 @@
         <text x="488" y="60" text-anchor="end" class="mono" font-size="12" fill="#0F1115">rccl_rack02_20261206_1124</text>
 
         <text x="16" y="86" class="sans" font-size="12" fill="#61666B">最后可信进度</text>
-        <text x="488" y="86" text-anchor="end" class="sans" font-size="12" fill="#0F1115">68%（9 秒前确认）</text>
+        <text x="488" y="86" text-anchor="end" class="sans" font-size="12" fill="#0F1115">68%（35 秒前控制面失联前最后回执）</text>
 
         <text x="16" y="112" class="sans" font-size="12" fill="#61666B">设备锁状态</text>
         <text x="488" y="112" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#DD8629">保持 rack-02 独占锁定（严禁误释放）</text>

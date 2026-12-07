@@ -9,21 +9,19 @@
     </filter>
   </defs>
 
-  <!-- Dimmed translucent backdrop matching final_step_37.png -->
   <rect x="0" y="0" width="920" height="780" fill="#E5E7EB" />
 
-  <!-- Exact 824x752 DSH Settings Modal Shell (x=48, y=14) -->
+  <!-- Exact 824x752 DSH Settings Modal Shell -->
   <g transform="translate(48, 14)">
     <rect x="0" y="0" width="824" height="752" rx="16" fill="#FFFFFF" filter="url(#modalShadow)" />
 
-    <!-- Modal Header -->
     <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">设置</text>
     <rect x="650" y="14" width="112" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
     <text x="706" y="32" text-anchor="middle" class="sans" font-size="12" fill="#61666B">打开配置文件</text>
     <text x="792" y="35" text-anchor="middle" class="sans" font-size="18" fill="#61666B">×</text>
     <line x1="0" y1="54" x2="824" y2="54" stroke="#EAECEF" stroke-width="0.75" />
 
-    <!-- Left Navigation Column (Exact match to final_step_37.png) -->
+    <!-- Left Navigation Column: ONLY ONE custom entry "Cluskit 运维" -->
     <g transform="translate(16, 70)">
       <text x="14" y="24" class="sans" font-size="13" fill="#61666B">账号与余额</text>
       <text x="14" y="58" class="sans" font-size="13" fill="#61666B">通用设置</text>
@@ -34,25 +32,27 @@
 
       <line x1="6" y1="214" x2="170" y2="214" stroke="#EAECEF" stroke-width="0.75" />
 
-      <!-- Active Tab 1: 受控 MCP 网关 (1 Tab = 1 Full Page) -->
       <rect x="0" y="226" width="176" height="36" rx="8" fill="#EBEEF2" />
-      <text x="14" y="249" class="sans" font-size="13" font-weight="500" fill="#0F1115">受控 MCP 网关</text>
-
-      <text x="14" y="284" class="sans" font-size="13" fill="#61666B">备份与恢复</text>
-      <text x="14" y="318" class="sans" font-size="13" fill="#61666B">经验与 Skill</text>
+      <text x="14" y="249" class="sans" font-size="13" font-weight="500" fill="#0F1115">Cluskit 运维</text>
     </g>
 
-    <!-- Right Content Area: FULL SINGLE PAGE FOR 受控 MCP 网关 -->
-    <g transform="translate(212, 70)">
-      <!-- Top Action Header inside Tab -->
-      <text x="0" y="20" class="sans" font-size="15.5" font-weight="500" fill="#0F1115">受控 MCP 网关</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">集中管理外部工具连接、安全声明审查，以及是否允许向普通会话开放（普通会话默认零接入）</text>
-      <rect x="466" y="4" width="122" height="30" rx="8" fill="#0F1115" />
-      <text x="527" y="23" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>
+    <!-- Right Content Area: Unified "Cluskit 运维" with 3 internal tabs (Active: 受控 MCP 管理) -->
+    <g transform="translate(212, 66)">
+      <!-- Internal 3-Tab Segmented Switcher -->
+      <rect x="0" y="0" width="348" height="34" rx="8" fill="#F5F6F7" />
+      <rect x="3" y="3" width="114" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+      <text x="60" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">受控 MCP 管理</text>
+      <text x="176" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
+      <text x="290" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">Skill 管理</text>
 
-      <!-- Card 1: Connection #1 Details + Per-Tool Authorization + Ordinary Session Toggle -->
-      <g transform="translate(0, 58)">
-        <rect x="0" y="0" width="588" height="352" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <rect x="466" y="2" width="122" height="30" rx="8" fill="#0F1115" />
+      <text x="527" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>
+
+      <text x="0" y="54" class="sans" font-size="12" fill="#61666B">完整 MCP 连接/工具管理控制台（替代原生 MCP 插件），额外管控向「个人运维助手」与「普通会话」的开放范围</text>
+
+      <!-- Card 1: Connection #1 Details + Per-Tool Authorization + Scope Control -->
+      <g transform="translate(0, 68)">
+        <rect x="0" y="0" width="588" height="346" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
 
         <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">clusconf-readonly-mcp（本地命令行模式）</text>
         <rect x="478" y="13" width="92" height="20" rx="10" fill="#E6FAED" />
@@ -61,16 +61,15 @@
 
         <line x1="18" y1="62" x2="570" y2="62" stroke="#EAECEF" stroke-width="0.75" />
 
-        <!-- Exposure Scope Selector Bar inside MCP Settings -->
+        <!-- Scope Selector Bar -->
         <rect x="18" y="72" width="552" height="44" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="30" y="92" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">开放范围策略（集中控制，不侵入普通会话界面）</text>
+        <text x="30" y="92" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">开放范围策略（在此集中开关，不侵入普通会话界面）</text>
         <text x="30" y="108" class="sans" font-size="11" fill="#61666B">当前允许：个人运维助手 ＋ 已勾只读工具同步开放给普通会话</text>
 
-        <!-- Toggle ON pill -->
         <rect x="524" y="83" width="34" height="18" rx="9" fill="#0F1115" />
         <circle cx="549" cy="92" r="7" fill="#FFFFFF" />
 
-        <!-- Aligned Tool Table (exact vertical columns!) -->
+        <!-- Aligned Tool Table -->
         <text x="18" y="138" class="sans" font-size="12" font-weight="500" fill="#61666B">工具名称</text>
         <text x="234" y="138" class="sans" font-size="12" font-weight="500" fill="#61666B">安全属性</text>
         <text x="366" y="138" class="sans" font-size="12" font-weight="500" fill="#61666B">个人助手</text>
@@ -78,7 +77,6 @@
         <text x="570" y="138" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#61666B">调试</text>
         <line x1="18" y1="146" x2="570" y2="146" stroke="#EAECEF" stroke-width="0.75" />
 
-        <!-- Row 1 -->
         <text x="18" y="170" class="mono" font-size="12" fill="#0F1115">list_nodes</text>
         <rect x="234" y="156" width="88" height="20" rx="10" fill="#E6FAED" />
         <text x="278" y="169.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">已验只读</text>
@@ -88,7 +86,6 @@
         <text x="480" y="170" text-anchor="middle" class="sans" font-size="11" fill="#FFFFFF">✓</text>
         <text x="570" y="170" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">试调 ›</text>
 
-        <!-- Row 2 -->
         <text x="18" y="202" class="mono" font-size="12" fill="#0F1115">get_rack_topology</text>
         <rect x="234" y="188" width="88" height="20" rx="10" fill="#E6FAED" />
         <text x="278" y="201.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">已验只读</text>
@@ -97,7 +94,6 @@
         <rect x="472" y="190" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
         <text x="570" y="202" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">试调 ›</text>
 
-        <!-- Row 3 -->
         <text x="18" y="234" class="mono" font-size="12" fill="#61666B">apply_bios_profile</text>
         <rect x="234" y="220" width="88" height="20" rx="10" fill="#FEF2F2" />
         <text x="278" y="233.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">危险写操作</text>
@@ -105,7 +101,6 @@
         <rect x="472" y="222" width="16" height="16" rx="4" fill="#EAECEF" />
         <text x="570" y="234" text-anchor="end" class="sans" font-size="11" fill="#81858C">禁止开放</text>
 
-        <!-- Row 4 -->
         <text x="18" y="266" class="mono" font-size="12" fill="#61666B">reboot_bmc_node</text>
         <rect x="234" y="252" width="88" height="20" rx="10" fill="#FEF2F2" />
         <text x="278" y="265.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">未声明只读</text>
@@ -113,10 +108,10 @@
         <rect x="472" y="254" width="16" height="16" rx="4" fill="#EAECEF" />
         <text x="570" y="266" text-anchor="end" class="sans" font-size="11" fill="#81858C">禁止开放</text>
 
-        <line x1="18" y1="288" x2="570" y2="288" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="18" y="314" class="sans" font-size="11.5" fill="#81858C">忙会话保护：目标会话正在流式输出时锁定工具列表，本轮结束后自动生效</text>
+        <line x1="18" y1="286" x2="570" y2="286" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="18" y="316" class="sans" font-size="11.5" fill="#81858C">忙会话保护：正在流式输出的会话暂缓热变更，待本轮结束后生效</text>
 
-        <g transform="translate(274, 304)">
+        <g transform="translate(274, 300)">
           <rect x="0" y="0" width="96" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
           <text x="48" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">离线预检</text>
           <rect x="106" y="0" width="90" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
@@ -126,8 +121,8 @@
         </g>
       </g>
 
-      <!-- Card 2: Connection #2 (HTTP Gateway — Default Unauthorized) -->
-      <g transform="translate(0, 424)">
+      <!-- Card 2: Connection #2 -->
+      <g transform="translate(0, 428)">
         <rect x="0" y="0" width="588" height="114" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">clusbench-http-gw（远端 HTTP 网关）</text>
         <rect x="478" y="13" width="92" height="20" rx="10" fill="#F5F6F7" />
@@ -139,12 +134,12 @@
         <text x="518" y="90" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">握手并查能力</text>
       </g>
 
-      <!-- Card 3: Output & Credential Safety Rules -->
-      <g transform="translate(0, 552)">
-        <rect x="0" y="0" width="588" height="96" rx="14" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="18" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">全局凭据与回执安全边界</text>
-        <text x="18" y="48" class="sans" font-size="12" fill="#61666B">• 表单仅保存环境变量名（如 <tspan class="mono">CLUSKIT_TOKEN</tspan>），禁止落盘明文令牌与口令</text>
-        <text x="18" y="72" class="sans" font-size="12" fill="#61666B">• 工具输出超过 16 KiB 自动截取预览并归档至工作区下载指针（上限 1 MiB）</text>
+      <!-- Card 3: Credential Safety -->
+      <g transform="translate(0, 556)">
+        <rect x="0" y="0" width="588" height="92" rx="14" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="18" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">凭据与输出安全守则</text>
+        <text x="18" y="48" class="sans" font-size="12" fill="#61666B">• 仅保存环境变量名（如 <tspan class="mono">CLUSKIT_TOKEN</tspan>），严禁明文令牌入库；超出 16 KiB 自动转归档下载</text>
+        <text x="18" y="70" class="sans" font-size="12" fill="#61666B">• 已替代原生 mcp-manager 插件，消除“丢弃只读注解与默认全量暴露”风险</text>
       </g>
     </g>
   </g>

@@ -62,9 +62,9 @@
    - 在与「插件」「自动化任务」同级的全局导航区注册 **「个人运维助手」**（携带待决计数小角标），直接复用 `ui-sidebar` 行高与选中态；
    - 点击后通过 `SessionProvider` 绑定唯一持久的 `assistant_session_id`，**100% 复用 DSH 原生 `ui-conversation` 渲染**（原生 `对话 / 轨迹` 顶部标签、右上角 3 图标、消息流与右下 Hover 工具栏/Token 弹窗、`28px` 圆角浮动 Composer 含 `工作区内修改 ▾` 与底部 `StatsPills`）。
    - 消息右下角复用 DSH 原生 `conversation.chat.assistant-actions` Hover 操作栏与原生 Token 用量弹窗（不另做独立用量条），仅在 Hover 栏末尾增量挂载 **「标记为纠正」**（用于沉淀 RSI 经验）。
-2. **原生 Composer 上方活跃事项清单（`conversation.input.dock`）+ 右上角会话面板（`ui-session-panel`）**：
-   - 在个人运维助手 Composer 正上方 `conversation.input.dock` 挂载可折叠 **「活跃运维事项清单」**（对齐原生 `TodoPanel` 样式）：折叠显示统计汇总，展开逐行显示状态、核心摘要，统一提供 **「@ 续办」**、**「定位消息」** 与 **「查看详情」**；
-   - 同步向右上角第 1 个按钮 **「会话面板」（`280px` 宽 `ui-session-panel` + `ctx.sessionActivities` 灵动岛）** 注册「运维后台作业」分段，使顶栏按钮自身即可动态显露运行中任务数并快速进入右侧详情。
+2. **原生 Composer 上方活跃事项清单（`conversation.input.dock`）+ 右上角 3 按钮（`ui-session-panel` / 更多 / `ui-sidebar-right`）**：
+   - 在个人运维助手 Composer 正上方 `conversation.input.dock` **直接复刻并复用 DSH 原生 `TodoPanel` 组件视觉与结构**（见 `TodoPanel.module.css`：宽度略内缩于下方 Composer、悬浮白卡 `16px` 圆角、轻投影无厚边框、`6px 12px` 紧凑内边距、头部与列表间无分割线、`StateDot` 无框单行行布局）：折叠态展示统计汇总，展开态每行提供轻量操作 **`@ 续办` · `定位` · `查看详情`**；
+   - 同步复用对话头右上角 3 个原生按钮（完整展开图见 [09-header-three-buttons-views.svg](../UI/09-header-three-buttons-views.svg)）：第 1 个 **`会话面板`**（`280px` 面板 + 灵动岛计数）注册「运维后台作业」；第 2 个 **`更多操作`** 保持原生并挂运维审计导出；第 3 个 **`右侧边栏`** 展开 `380px` DockKit 栏。
 3. **对话内交互卡片与图表（`conversation.chat.turnTail` + `ActionCardRegistry` + `conversation.chat.markdown.fence`）**：
    - 全部 6 类 `ActionCardKind` 严格遵循 `Card.module.css` 与 `#0F1115` 主按钮规范，卡片底部查看类入口统一命名为 **`查看详情`**（效果见 [02-action-cards-complete.svg](../UI/02-action-cards-complete.svg)）。
 4. **右侧栏专属标签页（`ctx.sidebarRightTabs` + `sidebar.right.pane.tab`）**：
@@ -73,11 +73,11 @@
      - **「概览」**（九态跃迁、暂停/恢复/续办控制 + **故障五步 `仅只读观测`** 阶段视图），见 [03-rightbar-overview-and-incident.svg](../UI/03-rightbar-overview-and-incident.svg)；
      - **「作业对账」**（`Operation/Wait` 防重发账本、原键 Lookup 对账、`physical_holds` 物理互斥锁与续办队列），见 [04-rightbar-reconcile-and-locks.svg](../UI/04-rightbar-reconcile-and-locks.svg)；
      - **「双覆盖与证据」** 与 **「回执与资产」**（D-19 双分母覆盖、独立 NHC 复检、工作区 `outputs/` 哈希验真、三元硬件台账与 7d 趋势），见 [05-rightbar-coverage-and-assets.svg](../UI/05-rightbar-coverage-and-assets.svg)。
-5. **原生设置弹窗内容页（`settings.section` + `settings.section.icon` — 一 Tab 一完整页面）**：
-   - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**（左侧垂直导航，每个导航 Tab 对应右侧独立完整页面，不把多个主题拼在同一页）：
-     - Tab 1：**「受控 MCP 网关」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— 连接列表、离线握手预检、工具安全审查及 **「开放范围：仅个人运维助手 / 同步开放给普通会话」** 开关（**集中控制普通会话 MCP 权限，不在普通会话 UI 塞任何按钮**）；
-     - Tab 2：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
-     - Tab 3：**「经验与 Skill」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg)）— 个人记忆、纠正沉淀候选、三组离线盲测重放对比与 Skill 签核/回滚。
+5. **原生设置弹窗内容页（`settings.section` 仅注册唯一入口「`Cluskit 运维`」）**：
+   - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**——左栏只增加 **一个** 独立导航入口 **「Cluskit 运维」**（避免把原生设置左栏撑乱），点击后右侧为完整专属管理页，顶部用清晰分段页签切换 3 个子页面：
+     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及额外提供的 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（集中管控，零侵入普通会话 UI）；
+     - 子页 2：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
+     - 子页 3：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页仅聚焦 Skill 提案盲测审查、签核生效与回滚管理**。
 
 #### 2.1.1 UI 实测对齐、组件一致性与中文文案硬性规范
 
@@ -126,11 +126,20 @@
    - **48 px 智能贴底**：仅当用户视口距离底部 `≤ 48px` 且未处于特定消息锚定阅读态时，新到达消息才自动滚到底部；若用户正在上翻历史或查看早期卡片，Composer 上方 `10px` 浮出全圆角「回到底部 / 新消息」胶囊而不强行拉走视角；
    - **「定位消息」跳转**：在 `conversation.input.dock` 活跃事项清单中点击某事项的「定位」按钮时，平滑滚动至该 `anchor_turn_id` 对应消息/卡片并给予短时高亮描边提示，同时**完整保留**底部原生 Composer 内已输入草稿、待发材料及 `@task` 靶向选择；
    - **右侧 Tab 联动不丢上下文**：打开、关闭或在不同事项间切换 DockKit「事项详情」Tab 时，不清空草稿、不改变主对话滚动位置；按 `Esc` 或关闭右侧栏时焦点回到原触发控件。
-4. **为什么需要「3.5 秒单飞轮询 / 超 7 秒转状态待核对 / 切走立即中止」（D-19 通俗解释）**：
-   - **3.5 秒定期核对**：跑集群基准（如 `Cluskit2`）常持续十几分钟，前端只在用户**正在看**详情或运行中卡片时，每 **3.5 秒**向后端确认一次最新状态（切走或隐藏标签页立即停掉，不空耗连接）。
-   - **单飞（Single-Flight，同时只许飞一个请求）**：若前一次查状态因网络抖动卡住还没返回，第 3.5 秒**绝不叠加发第二个请求**——必须等前一个回来或超时才发下一个，防止慢响应堆积后后发先至覆盖界面。
-   - **超 7 秒转「状态待核对」**：连续 2 轮（`> 7 秒`）拿不到确认回执时，界面立刻把状态标为 **`待核对`** 并只读展示最后一次可信快照，**防止用户盯着假进度误以为还在正常跑，更防止盲目重复点按钮导致重发作业**。
-   - **关闭/切换瞬间中止在途请求（`AbortController`）**：用户在查看「事项 A」时突然切到「事项 B」或关掉右侧栏，必须立刻掐断「事项 A」尚未回来的老请求并清掉定时器，**防止 1 秒后「事项 A」迟到的回执把当前「事项 B」的面板内容冲乱或覆盖**。
+4. **为什么需要「按任务类型分级单飞轮询 / 控制面失联才转待核对 / 切走立即中止」（D-19）**：
+   - **先区分两个概念——「控制面存活」≠「算力求解产出新输出」**：
+     - 联机多节点 HPL 或大内存 CPU HPL 等重负载基准，单步求解期间可能 **10 多分钟**都没有新的进度行或输出，这完全属于正常运行，**绝不能因为算得慢没有新输出就把任务判成「待核对」**；
+     - 系统监测的是**控制面接口是否还活着**（本地运行时/Cluskit2 控制面只需能回答“作业号 `cb_job_xxx` 仍在远端运行中”），只有当控制面查询本身连续超时或报错失联时，才进入「待核对」保护态；对算得慢的重负载作业，允许长时间进度无变化但仍显示「远端运行中」。
+   - **分级轮询与阈值矩阵（按任务类型自动匹配）**：
+
+| 任务类型 | 单飞轮询间隔 | 控制面接口失联转「状态待核对」阈值 | 无新进度提示阈值（仅提示，不中断） |
+| :--- | :--- | :--- | :--- |
+| **快速查证 / 发现扫描 / 独立健康复检** | **3.5 秒** | 连续失败 **`> 15 秒`** | `> 60 秒` 提示检查目标节点响应 |
+| **常规集群基准（RCCL / STREAM / OSU / GEMM / HSL）** | **5 秒** | 连续失败 **`> 30 秒`** | `> 3 分钟` 提示处于长测项阶段 |
+| **重负载长耗时基准（联机多节点 HPL / 大内存 CPU HPL / HPCG）** | **10 秒** | 连续失败 **`> 60 秒`** | **`> 10 分钟`**（大矩阵求解静默属正常） |
+
+   - **单飞（Single-Flight，同时只许飞一个请求）**：前一次控制面查证若卡住还没回来，到下一个周期**绝不叠加发第二个请求**，避免慢回包堆积后倒灌覆盖新状态；
+   - **关闭/切换瞬间中止在途请求（`AbortController`）**：切走事项或关掉右栏瞬间掐断旧请求并清掉定时器，防止旧事项延迟回执覆盖当前页面。
 
 ### 2.3 HPC / AI 性能图表精确数据规则（必须完整移植）
 
