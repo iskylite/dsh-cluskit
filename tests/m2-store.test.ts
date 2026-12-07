@@ -199,7 +199,9 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    }
    const files=readdirSync(dir),readable=existsSync(file),original=readable?readFileSync(file):undefined
    expect(()=>openStore(h,start)).toThrow();expect(start).not.toHaveBeenCalled()
-   expect(readdirSync(dir)).toEqual(files);if(original)expect(readFileSync(file)).toEqual(original)
+   expect(readdirSync(dir)).toEqual(files)
+   // Compare every on-disk byte, including length, without enumerating a multi-MiB Buffer as JS object properties.
+   if(original)expect(readFileSync(file).equals(original)).toBe(true)
  })
  it('refuses a second live host owner without disturbing first host or task',()=>{
    const s=open(),id=s.t.createTask('s','task');s.t.bindTurn(id,1,1);s.t.admit('s',1,()=>{})

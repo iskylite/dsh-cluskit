@@ -1,4 +1,5 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test'
+import {awaitNativeWorkspace} from './m11-support.ts'
 import {prepareOfflineAdapter,fixtureModelPolicy,fixtureCredential,physicalPostReceipts,routerModel,workerModel} from './m9-support-provider.ts'
 import {
  privateProfile,startHost,openWithAuth,nativeComposer,newNativeSession,assistantIdentity,
@@ -88,6 +89,7 @@ test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,true)
   expect(page.viewportSize()).toEqual({width:1280,height:820})
+  await awaitNativeWorkspace(page)
   await newNativeSession(page).click()
   await noOps(page)
   // Check ordinary interaction using the real native ContentEditable, not an
@@ -226,6 +228,7 @@ test('native restore quarantine banner is limited to the persisted assistant and
  try{
   host=await startHost(profile)
   await openWithAuth(page,context,host,true)
+  await awaitNativeWorkspace(page)
   await newNativeSession(page).click()
   await noOps(page)
   await assistant(page)
@@ -265,6 +268,7 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   const transport=peer
   host=await startHost(profile, fixtureCredential)
   await openWithAuth(page,context,host,true)
+  await awaitNativeWorkspace(page)
   await newNativeSession(page).click()
   await noOps(page)
   await assistant(page)

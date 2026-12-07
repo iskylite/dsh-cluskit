@@ -1,4 +1,6 @@
 import {expect,test,type Page} from '@playwright/test'
+import {attachLiveNavigation,awaitNativeWorkspace,openSettingsPage} from './m11-support.ts'
+import {openAssistant} from './m10-support.ts'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {newNativeSession,nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
@@ -6,19 +8,7 @@ import {fixtureCredential,offlineProvider,prepareOfflineAdapter,routerModel,work
 
 const view=(p:Page)=>p.getByTestId('cluskit-policy-settings')
 async function openPolicy(page:Page){
- const settings=page.getByRole('dialog',{name:/^settings$|^设置$/i})
- const account=page.getByRole('button',{name:/^account menu$|^账号菜单$/i})
- const direct=page.getByRole('button',{name:/^settings$|^设置$/i})
- if(await settings.count()===0){
-  if(await direct.count()>0)await direct.first().click()
-  else{
-   await account.first().click()
-   await page.getByRole('menuitem',{name:/^settings$|^设置$/i}).click()
-  }
- }
- await expect(settings).toBeVisible()
- await settings.getByRole('button',{name:'Cluskit 运维',exact:true}).click()
- await settings.getByRole('tab',{name:'模型策略',exact:true}).click()
+ await openSettingsPage(page,'policy',{settleFirstRun:true})
  await expect(view(page).getByRole('button',{name:'刷新模型目录'})).toBeVisible({timeout:15000})
 }
 const route=(model:string)=>JSON.stringify([offlineProvider,model])
@@ -32,24 +22,29 @@ function policyRows(home:string){
 test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲突不丢草稿、仅下一回合生效',async({page,context},info)=>{
  const profile=await privateProfile()
  let peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
+ let second:Page|undefined
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  try{
   peer=await prepareOfflineAdapter(profile.home)
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,true)
+  await awaitNativeWorkspace(page)
   await newNativeSession(page).click()
   await expect(nativeComposer(page).first()).toBeVisible()
   await expect(view(page)).toHaveCount(0)
-  const entry=page.getByTestId('cluskit-assistant-entry')
-  await entry.click()
+  await expect(page.getByTestId('cluskit-assistant-entry')).toBeVisible()
+  await openAssistant(page)
   await expect(page.getByTestId('cluskit-policy').first()).toBeVisible()
   const baseline=policyRows(profile.home)[0]!
   await openPolicy(page)
   await expect(combo(page,'执行模型（Worker）').locator('option').filter({hasText:workerModel})).toHaveCount(1)
   await expect(combo(page,'执行模型（Worker）').locator('option').filter({hasText:routerModel})).toHaveCount(1)
-  const second=await context.newPage()
+  second=await context.newPage()
   await second.goto(host.origin,{waitUntil:'domcontentloaded'})
   await expect(newNativeSession(second)).toBeVisible()
+  // The static toolbar precedes the connected workspace list, especially in a second renderer.
+  await expect(second.getByRole('treeitem').filter({has:second.getByText(/^Default workspace$|^默认工作区$/iu)}).first()).toBeVisible()
+  await expect(second.getByRole('button',{name:/^(?:Access mode, current:|访问模式)/iu})).toBeVisible()
   await openPolicy(second)
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
@@ -91,6 +86,13 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await expect(page.getByText(/M9 本地下回合/).first()).toBeVisible({timeout:20000})
   expect(policyRows(profile.home)).toMatchObject([{active:1,mode:'single_model',worker:offlineProvider+'/'+workerModel}])
   expect(peer.posts().some(p=>p.model===workerModel&&p.privateSection)).toBe(true)
- }catch(e){throw Error('Native M11 model policy failed. '+host?.logs().slice(-4200),{cause:e})}
+ }catch(e){
+  await attachLiveNavigation(info,page,'M11 model policy live native navigation before teardown')
+  if(second){
+   await attachLiveNavigation(info,second,'M11 second model settings window before teardown')
+   await info.attach('M11 second window: bounded structural diagnostics',{body:JSON.stringify({connectedWorkspace:await second.locator('[data-row-key^="workspace:"]').count(),settings:await view(second).count(),reading:await view(second).getByRole('status').count(),readAlert:await view(second).getByRole('alert').count(),canRetry:await view(second).getByRole('button',{name:'重新读取'}).count()}),contentType:'application/json'})
+  }
+  throw Error('Native M11 model policy failed. '+host?.logs().slice(-4200),{cause:e})
+ }
  finally{await host?.close();await peer?.close();await profile.close()}
 })

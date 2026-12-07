@@ -6,7 +6,7 @@ import {SessionId,type SessionHeader} from '@deepseek-ai/dsh-session'
 import type {Agent,ModelSelection} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
-import {SessionQueryError} from '@deepseek-ai/dsh-session-query'
+import {types} from 'node:util'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@clusclaw/plugin-ops-mcp'
@@ -22,6 +22,12 @@ declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
 }}
 interface TurnModel {turn:number;route:ModelSelection|null}
 const sameRoute=(a:ModelSelection,b:ModelSelection)=>a.provider===b.provider&&a.model===b.model&&a.reasoningEffort===b.reasoningEffort
+/** Desktop can load an independently packaged copy of the exact same DSH
+ * contract. Prototype identity is not stable across those two module graphs. */
+export function isMissingAssistantTimeline(error:unknown):boolean{
+ return types.isNativeError(error)&&error.name==='SessionQueryError'&&
+   Object.getOwnPropertyDescriptor(error,'code')?.value==='SESSION_QUERY_SESSION_NOT_FOUND'
+}
 async function privateWorkspace(){
  let path=await realpath(resolveDshHome())
  for(const part of ['clusclaw','workspaces','assistant']){
@@ -70,7 +76,7 @@ export function installOpsUiHost(ctx:Context){
      assertHeader(observed.header,observed.inheritedEventCount)
      header=observed.header
     }catch(error){
-     if(!(error instanceof SessionQueryError)||error.code!=='SESSION_QUERY_SESSION_NOT_FOUND')throw error
+     if(!isMissingAssistantTimeline(error))throw error
     }
    }
    if(header){

@@ -1,6 +1,8 @@
-# dsh-cluskit
+# DeepSeek OpeHarness
 
-基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的新一代个人运维助手与集群运维工作台。本仓库承载原 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，支持 **Desktop（macOS/Windows）** 与 **Linux 服务器 Web（24×7 常驻）** 同构部署。
+产品名 **DeepSeek OpeHarness**；仓库名与 Profile 仍使用 `dsh-cluskit` / `clusclaw-web`，不迁移原有个人数据。
+
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
 
 ## 适配基线
 
@@ -87,3 +89,20 @@ pnpm exec dsh clusclaw restore /path/outside-home/backup-v3
 备份目录不得已存在。恢复替换指定实例的受管会话、上传、原生附件（`attachments/v1`）、应用工作区和业务库；不会扫描其它会话 cwd，不替换宿主配置或目标的实例密钥。优先恢复到新的专用 `DSH_HOME`；若已有目标包含归档未覆盖的活跃外部作业、等待或物理占用则拒绝覆盖。跨多个受管目录使用持锁恢复日志，切换中断时普通宿主拒绝启动；重新执行离线恢复可先回滚中断的切换。
 
 恢复后只允许按原提供方、原请求键核对在途作业。须人工核对环境、当前代际及连接后才解除隔离，放行本身不会自动恢复旧授权、启用发现计划或新派发测试。SHA-256 校验用于完整性验证，不是发布者签名；只从可信来源恢复。程序保存的实例密钥和连接凭据不随包迁移。会话及业务文件原文会保留，其中自行写入的私人资料仍应按敏感文件管理。
+
+
+### 安装与启动正式包（M12）
+
+- **macOS**：打开 `DeepSeek-OpeHarness-…-adhoc.dmg`，把 **DeepSeek OpeHarness.app** 拷贝至自己的应用目录。不会替换原来的 DeepSeek Harness，也不接管其 `dsh://`。启动：`open "$HOME/Applications/DeepSeek OpeHarness.app"`（若复制到系统应用目录则使用 `/Applications`）。这是本地 ad-hoc 签名，不是 Apple 公证发行版。数据默认在 `~/.clusclaw-dsh`；首次独立验证请使用新的 `DSH_HOME`，不要将旧版原始 DSH 数据目录作为目标。
+- **Linux Web（本轮按用户决定延期，尚未签发 Linux 安装包）**：以下为保留的部署设计；恢复 Linux 验收并发布后，选择与 Linux CPU 架构匹配的 `.run`，先 `sh ./包名.run --verify`，再 `sh ./包名.run --extract-to /绝对路径/未存在的发行目录`。验证外部发布 SHA-256 与包内校验不是同一件事。不会自动写防火墙、代理、服务或旧数据。服务账户、TLS、反代与 `current` 安装说明见 [Linux 部署](packages/bundle-clusclaw/deploy/linux/README.md)；完成一次安装后的启动命令为 `sudo systemctl start clusclaw-web.service`。运行要求 Node ≥24.22.3 的 24.x，发行包携带应用依赖及静态资源，启动不需要 pnpm 或下载依赖。
+- **本地 Web 开发**仍用 `pnpm start:web`，界面的产品显示名相同；它不是 Linux 原生系统服务或桌面包的替代验收。
+- 双端均不自动启用原生会话重放插件。离线备份/恢复涉及服务停机；未验证可独立存活的维护助手时使用 M11 手工停机与离线命令，绝不由运行中的服务自我终止。
+
+**维护者发行流程。** 在干净产品工作树准备 Node 24.22.3+ 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
+
+```sh
+pnpm install --prod --frozen-lockfile
+node scripts/stage-release.mjs seal
+```
+
+构建需要访问依赖仓库或具有相应目标架构的完整 pnpm 缓存；可以显式加 `--offline` 使用缓存。不可将 Mac 的 node_modules 复制为 Linux 版本。包构建走项目内 `scripts/m12-linux-package.mjs <Linux已封装目录> <输出目录>` 或 `scripts/m12-desktop-package.mjs <同一提交的已构建宿主副本> <macOS已封装目录> <输出目录>`。后者使用锁定的 alpha.4 源码、Electron 原生壳及正式资源，既不是开发服务器快捷方式，也不使用本机安装的旧 alpha.2。验证/限制与 G1–G7 逐项索引见 [M12 验收索引](docs/verification/m12-gates.md)。

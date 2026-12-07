@@ -1,11 +1,11 @@
 // Build only the project-owned browser face. DSH's immutable module table supplies React
 // and Cordis (a second React singleton breaks hooks). The pinned host accepts exactly a
 // named package factory plus lazy stylesheet metadata; it does not import arbitrary ESM.
-import {randomUUID} from 'node:crypto'
-import {readFileSync,writeFileSync,mkdirSync,renameSync,rmSync} from 'node:fs'
+import {readFileSync,mkdirSync} from 'node:fs'
 import {join,relative} from 'node:path'
 import {rolldown} from 'rolldown'
 import {root} from './prepare-bundle.ts'
+import {writeGeneratedFile} from './write-generated-file.ts'
 
 const dir=join(root,'packages/plugin-ops-ui')
 const name='@clusclaw/plugin-ops-ui'
@@ -36,14 +36,16 @@ export async function buildUiClient(){
   try{
     const result=await bundler.generate({format:'cjs',exports:'named',codeSplitting:false})
     if(result.output.length!==1||result.output[0]?.type!=='chunk')throw Error('Unexpected browser output graph')
-    const entries=[...styles].map(([key,css])=>JSON.stringify(key)+':{text:()=>'+JSON.stringify(css)+'}').join(',')
+    // Rolldown loads CSS concurrently. Preserve a deterministic cascade: application base,
+    // common settings, then feature-local sheets in bytewise path order.
+    const layer=(key:string)=>key==='client/style.css'?0:key==='client/settings.css'?1:2
+    const entries=[...styles].sort(([a],[b])=>layer(a)-layer(b)||(a<b?-1:a>b?1:0)).map(([key,css])=>JSON.stringify(key)+':{text:()=>'+JSON.stringify(css)+'}').join(',')
     const wrapped='window.__ModuleLoader__.load({ id:'+JSON.stringify(name)+',factory:(require)=>{\n'
       +'var module={exports:{}};var exports=module.exports;\n'+result.output[0].code+'\nreturn module.exports;},'
       +'meta:()=>({stylesheets:{'+entries+'}})});\n'
     const out=join(dir,'dist/client.js');mkdirSync(join(dir,'dist'),{recursive:true})
     // Concurrent Web/Desktop profile preparation must never expose a partial factory.
-    const tmp=out+'.'+randomUUID()+'.tmp'
-    try{writeFileSync(tmp,wrapped,{flag:'wx'});renameSync(tmp,out)}finally{rmSync(tmp,{force:true})}
+    writeGeneratedFile(out,wrapped)
   }finally{await bundler.close()}
 }
 if(import.meta.main)await buildUiClient()

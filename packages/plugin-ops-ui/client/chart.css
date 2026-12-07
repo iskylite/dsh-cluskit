@@ -40,6 +40,22 @@
 .cluskit-chart-swatch-zero { border-color:#E1E2EB; background:var(--panel); }
 .cluskit-chart-swatch-max { background:color-mix(in srgb, var(--accent) 36%, var(--surface)); }
 .cluskit-chart-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.cluskit-chart-viewport { box-sizing:border-box; position:static; width:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:transparent; color:inherit; }
+.cluskit-chart-viewport:modal {
+  position:fixed; inset:0; height:100dvh; padding:0 clamp(16px,4vw,56px) 24px; overflow:auto; overscroll-behavior:contain;
+  background:var(--dsw-alias-bg-layer-1,light-dark(#fff,#181c23)); color:var(--dsw-alias-label-primary,light-dark(#171b24,#f0f2f6));
+}
+.cluskit-chart-viewport-bar { display:flex; align-items:center; justify-content:flex-end; min-width:0; }
+.cluskit-chart-viewport-bar strong { margin-inline-end:auto; }
+.cluskit-chart-viewport-bar button {
+  display:inline-grid; place-items:center; flex:0 0 28px; width:28px; height:28px; padding:0; border:0; border-radius:6px;
+  background:transparent; color:inherit; cursor:pointer;
+}
+.cluskit-chart-viewport-bar button:hover { background:var(--dsw-alias-fill-secondary,light-dark(#edf1f5,#353a42)); }
+.cluskit-chart-viewport-bar button:focus-visible { outline:2px solid var(--dsw-alias-accent,#4176e6); outline-offset:2px; }
+.cluskit-chart-viewport:modal .cluskit-chart-viewport-bar { position:sticky; top:0; z-index:2; padding:10px 0; background:inherit; }
+.cluskit-chart-viewport:modal .cluskit-chart { max-width:none; }
+.cluskit-chart-viewport:modal .cluskit-chart-plot { height:clamp(220px,58dvh,760px); }
 .cluskit-chart-report { min-width:0; margin:.5rem 0; }
 .cluskit-chart-report label { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
 .cluskit-chart-report select { min-width:0; max-width:100%; }

@@ -16,6 +16,7 @@ import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/c
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
 import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, policyLabels, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {installProductIdentity} from './product-identity.tsx'
 import {installSettings} from './settings.tsx'
 import {displayPolicyRef} from './settings-policy.tsx'
 import {installDock} from './dock.tsx'
@@ -308,6 +309,7 @@ function Opening({open}:{open:(signal:AbortSignal,progress:(phase:'connect'|'ope
 }
 export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
+ installProductIdentity(ctx,slots)
  const sessions=ctx.get('sessions') as unknown as ISessions
  const call=callThrough(ctx),store=new AssistantStore((session,signal)=>call<UiState>('state',session?{sessionId:session}:{},signal))
  installSettings(ctx,store)

@@ -1,0 +1,29 @@
+[Unit]
+Description=DeepSeek OpeHarness personal operations assistant
+After=network.target
+
+[Service]
+Type=exec
+User=clusclaw
+Group=clusclaw
+StateDirectory=clusclaw
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/clusclaw
+Environment=DSH_HOME=/var/lib/clusclaw
+Environment=HOME=/var/lib/clusclaw
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/clusclaw/clusclaw-web.env
+ExecStart=/usr/bin/env node /opt/clusclaw/current/deploy/linux/clusclaw-web.mjs
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/clusclaw
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=45s
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

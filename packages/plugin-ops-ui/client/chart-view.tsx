@@ -1,14 +1,68 @@
-import {useMemo,useState} from 'react'
+import {useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react'
 import {makeChartTiles,trendPlots,type TrendChartData,type BenchmarkChartSnapshot} from './chart-data.ts'
 import {AssistantChartView,measured} from './chart-plot.tsx'
 
+/** One live chart tree: changing presentation must not reset the Recharts
+ * controls, selected metric, heatmap focus, or the range exported to CSV. */
+function ChartViewport({children,expandable}:{children:ReactNode;expandable:boolean}){
+ const view=useRef<HTMLDialogElement>(null),control=useRef<HTMLButtonElement>(null)
+ const [expanded,setExpanded]=useState(false)
+ function collapse(){
+  const node=view.current
+  if(!node?.isConnected)return
+  if(node.matches(':modal'))node.close()
+  if(!node.open)node.show()
+  setExpanded(false)
+  control.current?.focus({preventScroll:true})
+ }
+ function toggle(){
+  const node=view.current
+  if(!node)return
+  if(node.matches(':modal')){collapse();return}
+  // Promote the existing inline surface rather than remounting its contents.
+  if(node.open)node.close()
+  node.showModal()
+  setExpanded(true)
+  control.current?.focus({preventScroll:true})
+ }
+ useLayoutEffect(()=>{
+  if(!expanded)return
+  const node=view.current
+  if(!node)return
+  const doc=node.ownerDocument
+  // Do not let the host close the Dock when Escape targets an inner chart.
+  // Leave the default key action to the browser's own modal cancel event.
+  const escape=(e:KeyboardEvent)=>{
+   if(e.key==='Escape'&&Array.from(doc.querySelectorAll('dialog:modal')).at(-1)===node)e.stopImmediatePropagation()
+  }
+  doc.addEventListener('keydown',escape,true)
+  return ()=>doc.removeEventListener('keydown',escape,true)
+ },[expanded])
+ const action=expanded?'退出全屏':'全屏放大性能图表'
+ return <dialog className="cluskit-chart-viewport" ref={view} open role={expanded?'dialog':'none'}
+  aria-label={expanded?'全屏性能图表':undefined} aria-modal={expanded||undefined}
+  onClose={event=>{if(event.currentTarget.isConnected&&!event.currentTarget.open)collapse()}}
+  onCancel={event=>{if(event.currentTarget.matches(':modal')){event.preventDefault();collapse()}}}>
+  {(expandable||expanded)&&<div className="cluskit-chart-viewport-bar">
+   {expanded&&<strong>性能图表</strong>}
+   <button ref={control} type="button" aria-label={action} title={action} aria-expanded={expanded} onClick={toggle}>
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+     <path d={expanded?'M2 5h3V2M11 2v3h3M5 14v-3H2m12 0h-3v3':'M5 2H2v3m9-3h3v3M2 11v3h3m6 0h3v-3'}
+      stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+   </button>
+  </div>}
+  {children}
+ </dialog>
+}
 /** The loader belongs to the owner-scoped Dock/Card. All controls below are local display only. */
 export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测记录。'}:
  {snapshot:BenchmarkChartSnapshot|null;emptyText?:string}){
  const tiles=useMemo(()=>snapshot?makeChartTiles(snapshot):[],[snapshot])
  const [selected,select]=useState(''),tile=tiles.find(t=>t.id===selected)??tiles[0]
  if(!snapshot)return <p className="cluskit-muted" role="status">{emptyText}</p>
- return <section className="cluskit-chart-report" aria-label="性能图表">
+ return <ChartViewport expandable={Boolean(tile||snapshot.residuals.length)}>
+  <section className="cluskit-chart-report" aria-label="性能图表">
   {snapshot.warnings.map(w=><p key={w} className="cluskit-muted">{w}</p>)}
   {!tile&&!snapshot.residuals.length&&<p className="cluskit-muted" role="status">{emptyText} 缺测不代表零。</p>}
   {tiles.length>1&&<label>测量指标
@@ -27,7 +81,8 @@ export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测
     {r.threshold===null?' · 阈值未知':' / 该轮冻结阈值 '+measured(r.threshold)} · {r.verdict==='passed'?'通过':r.verdict==='failed'?'未通过':'判定未知'}</summary>
     <p>原证据 <code>{r.evidenceRef}</code></p></details>)}
   </section>}
- </section>
+  </section>
+ </ChartViewport>
 }
 
 export function ClusterTrendCharts({data}:{data:TrendChartData}){

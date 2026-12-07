@@ -2,20 +2,20 @@
 
 状态以真实门禁为准；测试未运行不计为通过。
 
-| 里程碑 | 状态 | 提交 / 实测证据 |
-|---|---|---|
-| M1 | verified | `082d04d25ecf2e13eac1387f2eced22437765e62` |
-| M2 | verified | `469b1ffaa4bd6aa26df715207fba5a8ad984834a`；见下方实测 |
-| M3 | verified | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
-| M4 | verified | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
-| M5 | verified | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
-| M6 | verified | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
-| M7 | verified | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
-| M8 | verified | `6e4d4b053b1691fc515ea2716391cff8ac8052b2`；见下方 G6 实跑 |
-| M9 | verified | `d54d29ca1bd765555a0825b9e87bda395542c795`；见下方真实 Chrome 及宿主回归 |
-| M10 | verified | `0446f7b1ad7fbaa2d6d15c47048f177f1e879266`；48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
-| M11 | verified | 全仓 399/399；真实 Chrome 13/13；提交定位及 G7 设置证据见下 |
-| M12 | pending | 尚未开始 |
+| 里程碑 | 状态 | 单测 / 浏览器 E2E（当期全量） | 提交 / 实测证据 |
+|---|---|---|---|
+| M1 | verified | 5 / 1 | `082d04d25ecf2e13eac1387f2eced22437765e62` |
+| M2 | verified | 27 / 1 | `469b1ffaa4bd6aa26df715207fba5a8ad984834a`；见下方实测 |
+| M3 | verified | 47 / 1 | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
+| M4 | verified | 86 / 1 | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
+| M5 | verified | 125 / 1 | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
+| M6 | verified | 188 / 1 | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
+| M7 | verified | 249 / 1 | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
+| M8 | verified | 345 / 1 | `6e4d4b053b1691fc515ea2716391cff8ac8052b2`；见下方 G6 实跑 |
+| M9 | verified | 356 / 4 | `d54d29ca1bd765555a0825b9e87bda395542c795`；见下方真实 Chrome 及宿主回归 |
+| M10 | verified | 381 / 6 | `0446f7b1ad7fbaa2d6d15c47048f177f1e879266`；48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
+| M11 | verified | 399 / 13 | `a63340d96a64f55bb4914bb55c04a8abe1dacb6d`；全仓 399/399；真实 Chrome 13/13；提交定位及 G7 设置证据见下 |
+| M12 | verified | 412 / 16 | 当前范围：macOS App；Linux/systemd/TLS 完整系统验收、Linux 版本发行由用户明确延期，不判通过。 |
 
 ### M1 实测证据
 
@@ -111,3 +111,19 @@
 - 一次性离线维护由本人显式安排。真实浏览器验证：宿主活跃时不会复制或替换文件，主动停止后专用工作进程才持 M3 原排他锁完成导出 v3，重开页面看到真实摘要；再次安排恢复后核对原工作区字节和第 2 代隔离。错误代际不放行，经本人双项复核并填写说明后解除隔离，原外部作业、Wait 与物理占用保持不变。待办可取消、过期失效、实例/清单变化拒绝；不能证明后台进程能在停机时存活的平台明确回退到真实维护 CLI，不自动停服务。固定宿主无修改。
 - 处理了实际验收发现的问题：顶层 eager AbortController 导致极简宿主模块加载失败，改为挂载时才获取；嵌套对话框曾把 Escape 传给父设置窗口，已按顶层焦点修复。没有修改原测试条件来消除这些失败。
 - 完整 SHA 由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M11 native settings and guarded maintenance"` 获取，下一里程碑回填。M12（包括双端打包和现场验证）不计入本次通过。
+
+
+### M12 发行验收范围与独立证据
+
+- **2026-12-08（UTC+8）范围调整**：按用户最新要求先签收 Mac App **DeepSeek OpeHarness**。Linux 应用发行、Web 服务形式的 systemd/TLS/断线重连实测暂缓；不是通过。保留单元/反代模板与既有独立环境验证；已停止本轮专用 Linux 容器及构建，不改 2222、既有 Docker 工作负载。后续使用 205 作为新版 `clusmcp` 远程 stdio MCP 服务端，与是否交付 Linux App 无关。
+- **Mac 正式应用依赖闭包**：ARM64，打包及包内 Node 24.22.3，固定 DSH `0.2.3-alpha.4` / `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`，私有工作目录外的一份生产安装。六插件发布内容指纹（不等于 DMG 的 SHA）`8dc13920187ce60846533f94e0157ae9abb190ac354a2c6f6294494298594f08`；冻结依赖锁 SHA-256 `5cc00b1c73176847b65f3d9173bce839909046ea3a285e15adeee6d772a6f7c6`。`node scripts/m12-release-preflight.mjs <发布目录>` 调包内 DSH 原生命令输出六插件、受控 MCP 管理器恰一个、无 session-auto-resume。
+- **实际本机 Web 佐证，不作为 Electron 安装或 Linux 验收**：`node scripts/m12-release-web.mjs <发布目录>`，退出 0。通过 DSH 原生登录与真实 Chrome 1280×820 显示新名；普通会话运维节点为 0、运维助手策略可见、SQLite 的助手身份唯一并完成七个迁移。截图保存在 `dist/m12/evidence/`。工程的浏览器/业务用例与负例总索引见 [M12 门禁](docs/verification/m12-gates.md)。
+
+- **全仓类型与单元门禁（首次完整复验）**：锁定 Node 24.22.3，`pnpm typecheck && pnpm test` 退出 0；Vitest 56 个文件，408 passed / 0 failed / 0 skipped（58.45 秒）。最终 Mac 载荷复验 57 个文件、412 passed / 0 failed / 0 skipped（31.54 秒），含锁定宿主不同模块实例上的首次会话和原生中英文本地标题。拥载首跑发现资料库保护测试将整个数据库当 JS 对象枚举；改用原生 Buffer 全字节等同比较，既不缩小比较范围，也不加大任何断言或用例超时。
+
+- **真实 macOS 安装包**：`DeepSeek-OpeHarness-0.2.3-alpha.4-arm64-adhoc.dmg`，583,902,050 字节，SHA-256 `95c23f86019c167741aefeddc6bdb3184b6ebb3c62f86ebd8a9102f816140f92`。镜像执行 `hdiutil verify` 通过；从只读挂载卷将严格校验的 App 安装进 `~/Applications/DeepSeek OpeHarness.app`，Downloads 副本重新计算一致。实际 `Electron 44.11.5`、`Node 24.22.3` 和私有 Desktop Profile 已启动；1280×820 真窗口从品牌侧栏点进个人运维助手，打开真实任务面板，不是 Web 模拟。没有改原 `/Applications/DeepSeek Harness.app`、原协议处理程序或其用户数据。签名为本机 ad-hoc，非 Apple 公证。
+- **原生退出门禁**：`node scripts/m12-desktop-check.mjs "$HOME/Applications/DeepSeek OpeHarness.app" --expected-seal=8dc13920187ce60846533f94e0157ae9abb190ac354a2c6f6294494298594f08` 退出 0。关窗后宿主保活；仅已启用未来计划、仅未结作业、两者并存分别在系统原生提醒显示对应理由；分别实点取消，原作业请求键与物理占用不变；无计划/无在途时退出成功。另起隔离实例，以 `--approve-isolated-quit` 在「作业和计划同时存在」时真实点击系统“退出”，确认进程正常退出，原请求键、Wait、占用、隔离代数和计划未变，无外部重发。此处作业是隔离实例的测试数据，不是在生产集群执行。锁定上游系统退出提示标题仍写「退出 DeepSeek Harness？」；应用、菜单栏应用名、会话窗口与侧栏显示名均为 DeepSeek OpeHarness，不把原生静态翻译冒充已更名。
+- **真实平台暴露并闭环的两处差异**：原生本地构建标题走固定中/英文本地化，该路径与发行版 Web 不同，现只替换品牌或其完整标题后缀。宿主和插件各自装载同版错误类，按原型判断会错把首次个人会话缺失当不可恢复错误；现仅精确接受固定的原生错误类型及代码，权限/存储异常继续拒绝。安装后的首个助手会话实点通过。
+
+- **最终 G1–G7 回归**：当前主线 `pnpm typecheck`、`pnpm test`、`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e` 都实际退出 0。单元/集成 57 文件、412 passed / 0 failed / 0 skipped；真实 Chrome 1280×820 全量 16 passed / 0 failed / 0 skipped（2.6 分钟，串行、无自动重试）。独立双窗口模型测试额外 3/3。普通会话没有默认 MCP/运维 UI，授予一项读取后真调用一次、收回后不可再用；健康、资产换件与恢复、方案原键对账、运行中取消、惰性 Skill、受控图表、真实文件报告等的正/负例见 [G1–G7 索引](docs/verification/m12-gates.md)。本轮没有把本机模型收件器替代 `group/mxflash`，也没有以本地 MCP 夹具冒充 205 的真实服务。
+- 锁定的宿主源码和子模块指针均未修改；`git diff --cached --check` 通过。M12 代码提交由 `git log -1 --format=%H --fixed-strings --grep="feat(bundle): verify M12 DeepSeek OpeHarness Mac release and G1-G7 gates"` 定位。

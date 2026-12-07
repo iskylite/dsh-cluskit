@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { privateProfile, startHost, openWithAuth, newNativeSession } from './m9-support.ts'
-import { openSettingsPage } from './m11-support.ts'
+import { attachLiveNavigation,awaitNativeWorkspace,openSettingsPage } from './m11-support.ts'
 import { invoke,rpc } from './m10-support.ts'
 import { openStore } from '../../packages/plugin-ops-store/src/inspect.ts'
 import { BackupQueue } from '../../packages/plugin-ops-ui/src/settings-backup-queue.ts'
@@ -53,9 +53,10 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
 
     host=await startHost(profile)
     await openWithAuth(page,context,host,true)
+    await awaitNativeWorkspace(page)
     await newNativeSession(page).click()
     await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
-    let settings=await openSettingsPage(page,'recovery'),panel=settings.getByTestId('cluskit-settings-backup')
+    let settings=await openSettingsPage(page,'recovery',{settleFirstRun:true}),panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel).toContainText('此实例尚未记录备份清单指纹')
     await arrange(panel,'backup',archive)
     await page.waitForTimeout(1400) // Wait past one real independent lock check.
@@ -76,7 +77,7 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
 
     host=await startHost(profile)
     await openWithAuth(page,context,host,false)
-    settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
+    settings=await openSettingsPage(page,'recovery',{settleFirstRun:true});panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel.getByTestId('cluskit-offline-job')).toContainText('已校验并完成')
     await arrange(panel,'restore',archive)
     expect(authority(profile.home).runtime.generation).toBe(1)
@@ -93,7 +94,7 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
 
     host=await startHost(profile)
     await openWithAuth(page,context,host,false)
-    settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
+    settings=await openSettingsPage(page,'recovery',{settleFirstRun:true});panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel.getByRole('heading',{name:'恢复隔离中（第 2 代）',exact:true})).toBeVisible()
     await panel.getByRole('button',{name:'复核留存未结作业',exact:true}).click()
     await expect(panel.getByRole('region',{name:'留存作业',exact:true})).toContainText('remote-manual-evidence')
@@ -117,5 +118,8 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
       runtime:{generation:2,quarantined:0,digest,review:expect.stringContaining('未结作业和节点占用保持原状')},
       held:{released:null},wait:{closed:null},operation:{originalKey:'m11-original-unique',state:'unknown'},
     })
-  } finally{await host?.close();await profile.close()}
+  }catch(error){
+    await attachLiveNavigation(info,page,'M11 backup live native navigation before teardown')
+    throw error
+  }finally{await host?.close();await profile.close()}
 })

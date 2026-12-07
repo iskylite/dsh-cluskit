@@ -1,11 +1,50 @@
-import {expect,type Page} from '@playwright/test'
+import {expect,type Page,type TestInfo} from '@playwright/test'
 export {openWithAuth as authenticate} from './m9-support.ts'
 
+// The sidebar buttons are present on the static shell, before its initial
+// sessions projection and Composer permissions have been delivered by DSH.
+export async function awaitNativeWorkspace(page:Page){
+ await expect(page.getByRole('treeitem',{name:/^(?:New Session|新建会话)$/iu,exact:true,selected:true})).toBeVisible()
+ await expect(page.getByRole('button',{name:/^(?:Access mode, current:|访问模式)/iu})).toBeVisible()
+}
+export async function attachLiveNavigation(info:TestInfo,page:Page,where:string){
+ if(page.isClosed())return
+ // No response bodies, URLs, cookies, titles, prompts or form values.
+ const state=await page.evaluate(()=>({
+  reconnecting:!!document.querySelector('button[aria-label="Reconnecting, reconnect now"]'),
+  accountMenuExpanded:document.querySelector('button[aria-label="Account menu"]')?.getAttribute('aria-expanded'),
+  settings:!!document.querySelector('[data-shortcut-modal="settings"]'),
+  assistantOpening:!!document.querySelector('.cluskit-opening'),
+  composer:!!document.querySelector('[data-composer-input][contenteditable="true"]'),
+  policy:!!document.querySelector('[data-testid="cluskit-policy"]'),
+ })).catch(()=>null)
+ if(state)await info.attach(where,{body:JSON.stringify(state),contentType:'application/json'})
+}
 const tabName={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 /** Open the installed DSH Settings shell through its native sidebar control,
  * then discover the Cluskit contribution by the same accessible navigation
  * used by an operator. No synthetic settings route or DOM class dependency. */
-export async function openSettingsPage(page:Page,section:keyof typeof tabName){
+export async function openSettingsPage(page:Page,section:keyof typeof tabName,{settleFirstRun=false}={}){
+ const onboarding=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i})
+ const preview=page.getByRole('dialog',{name:/^preview notice$/i})
+ if(settleFirstRun){
+  await page.removeLocatorHandler(onboarding)
+  await page.removeLocatorHandler(preview)
+ }
+ const dismiss=async()=>{
+  if(await preview.isVisible()){
+   await preview.getByRole('button',{name:'Continue',exact:true}).click()
+   await expect(preview).toBeHidden()
+   return true
+  }
+  if(await onboarding.isVisible()){
+   await onboarding.getByRole('button',{name:'Close',exact:true}).click()
+   await expect(onboarding).toBeHidden()
+   return true
+  }
+  return false
+ }
+ if(settleFirstRun)await dismiss()
  const modal=page.getByRole('dialog',{name:/^(?:Settings|设置)$/iu})
  if(!await modal.isVisible()){
   const direct=page.getByRole('button',{name:/^(?:Settings|设置)$/iu,exact:true})
@@ -13,8 +52,31 @@ export async function openSettingsPage(page:Page,section:keyof typeof tabName){
   await expect(direct.or(account).first()).toBeVisible({timeout:20000})
   if(await direct.first().isVisible())await direct.first().click()
   else{
-   await account.first().click()
-   await page.getByRole('menuitem',{name:/^(?:Settings|设置)$/iu,exact:true}).click()
+   const launcher=account.first()
+   const item=page.getByRole('menuitem',{name:/^(?:Settings|设置)$/iu,exact:true})
+   if(!settleFirstRun){await launcher.click();await item.click()}
+   else{
+    // An onboarding dialog appearing after the launcher click can close the
+    // portalled menu on dismissal. Reopen only in that observed native case.
+    let entered=false
+    for(let attempt=0;attempt<3;attempt++){
+     if(await dismiss())continue
+     try{
+      if(await launcher.getAttribute('aria-expanded')!=='true')await launcher.click({timeout:5000})
+      await expect(item.or(preview).or(onboarding).filter({visible:true}).first()).toBeVisible()
+      if(await dismiss())continue
+      await item.click({timeout:5000})
+      await expect(modal.or(preview).or(onboarding).filter({visible:true}).first()).toBeVisible()
+      if(await dismiss()&&!await modal.isVisible())continue
+      entered=true;break
+     }catch(error){
+      // The overlay can appear between the visibility check and the click.
+      // Never reissue a click on any other failure.
+      if(!await dismiss())throw error
+     }
+    }
+    if(!entered)throw Error('Native Settings menu did not remain open after the first-run dialogs were dismissed')
+   }
   }
  }
  await expect(modal).toBeVisible()

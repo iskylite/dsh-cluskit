@@ -7,6 +7,7 @@ import {installOpsCards} from './cards.ts'
 import {installPolicySettings} from './settings-policy.ts'
 import {settingsBackupInvocations,registerSettingsBackup} from './settings-backup.ts'
 import {DockDataService} from './dock-data.ts'
+import {installDesktopLifecycle} from './desktop-lifecycle.ts'
 import {modes,type PolicyMode} from './policy.ts'
 export const name='clusclaw-ops-ui'
 export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','clusclawLedger','rsiEval','actionCards','llm','typert']
@@ -80,7 +81,9 @@ export class OpsUiRemote extends TypertRemoteService{
 }
 export async function apply(ctx:Context){
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
- ctx.provide('cluskitUi',{...installOpsUiHost(ctx),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
+ const host=installOpsUiHost(ctx)
+ installDesktopLifecycle(ctx,host)
+ ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,

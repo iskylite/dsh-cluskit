@@ -10,6 +10,10 @@
 
 Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官方 Web Bundle 构建派生层，保留浏览器、鉴权及全部 preset，仅移除原生 manager 一行注册，再从本项目 `cordis.patch.yml` 插入同 ID 的受控 manager。生成器校验上游版本、补丁清单与文件摘要，升级有差异必须重新核验。Desktop 在同一组合之后保留官方私有 `@deepseek-ai/dsh-desktop-host`，其 Electron 入口由 `apps/desktop-host/src/index.ts` 调用 `loadProfileDirectory`，不是 Web CLI 的别名。两路不得向第三方目录写入。M1 暂禁用受控行，M4 的真实插件与授权门禁完成时才启用；其余插件随所属里程碑插入，禁止预先注册空实现。
 
+**M12 原生 Desktop 的真实入口（不改宿主）。** 发行包以独立应用 ID 和数据目录启动锁定的 Electron。打包入口在加载原生主进程前安装 canonical `desktop` Profile，并保留 `@deepseek-ai/dsh-desktop-host`。宿主 `apps/desktop-host/src/update-tasks.ts` 用 `ctx.jobs.list` 检查活动，`quit-inspection.ts` 通过 `ctx.waterfall('workspace/session-activity', …)` 在已加载会话中检查非空 `kind:'schedule'`；不扫描产品数据库。新增桥接仅在本产品 Desktop 启用：在业务写事务**已提交后**读出未结外部操作，把它投影为个人助手所属的原生活动作业；对真正启用、未隔离且复核仍有效的计划返回原生日程项。没有提交的更改、普通会话、无法执行的计划不产生虚假活动；关闭窗口或清理监听不取消外部任务、不释放占用、不重发。对应 `packages/plugin-ops-ui/src/desktop-lifecycle.ts`、`packages/plugin-ops-store/src/db.ts`。显示名使用宿主 `sidebar.brand.name`，产品文档标题只替换宿主品牌本身或有明确分隔符的标题后缀。原生 AppFrame.tsx 使用 DSH_CLIENT_TITLE；未定义时回退到锁定宿主 zh/en 的 brand.localBuild（DSH 本地构建 / DSH Local Build）。保留当前会话名或独立文档标题。
+
+**原生 Desktop 的双重依赖装载边界。** 宿主和插件独立解析相同版本的 session-query，故不能按 Error 构造函数引用判断会话是否存在。仅当真实原生 Error 类型名为 SessionQueryError，且其自身数据属性 code 严格等于 SESSION_QUERY_SESSION_NOT_FOUND，才按首次新建会话处理。网络故障、持久化失败、普通对象、仅含同名文本或其他错误仍原样失败；不改变会话所有者、工作区、代际和历史校验。对应 packages/plugin-ops-ui/src/host.ts 与 tests/m12-desktop-session-boundary.test.ts。
+
 ```yaml
 # M4 启用后的唯一受控注册。M1 的实际清单显式 disabled: true。
 - insert:

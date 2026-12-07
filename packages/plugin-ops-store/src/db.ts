@@ -45,6 +45,9 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
 }
 export class OpsDatabase {
   #db:DatabaseSync
+  #writeObservers=new Set<() => undefined>()
+  #notifyingWriteObservers=false
+  #changeCount?:ReturnType<DatabaseSync['prepare']>
   constructor(file:string,fresh:boolean,migrateExisting=false){
     this.#db=new DatabaseSync(file)
     try{
@@ -52,12 +55,39 @@ export class OpsDatabase {
       if(fresh||migrateExisting)transact(this.#db,true,db=>migrate(db,fresh),true)
     }catch(e){this.#db.close();throw e}
   }
-  writeTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,true,fn)}
+  writeTx<T>(fn:(db:Sql)=>Sync<T>):T{
+    if(this.#notifyingWriteObservers)throw Error('write observer must not start a transaction')
+    if(!this.#writeObservers.size)return transact(this.#db,true,fn)
+    if(!this.#changeCount){
+      this.#changeCount=this.#db.prepare('SELECT total_changes() AS n')
+      this.#changeCount.setReadBigInts(true)
+    }
+    const before=this.#changeCount.get()!.n
+    const result=transact(this.#db,true,fn)
+    // Only a successful COMMIT reaches this point. total_changes() counts writes
+    // including trigger-induced DB changes; reads and missed update targets don't notify.
+    this.#notifyingWriteObservers=true
+    try{
+      if(this.#changeCount.get()!.n!==before){
+        for(const observer of [...this.#writeObservers]){
+          if(!this.#writeObservers.has(observer))continue
+          try{observer()}catch{/* Optional projections must not turn a durable write into a failed receipt. */}
+        }
+      }
+    }finally{this.#notifyingWriteObservers=false}
+    return result
+  }
+  /** Synchronous local post-commit notification; callers must only read or queue work. */
+  onWriteCommit(observer:()=>undefined){
+    if(typeof observer!=='function'||types.isAsyncFunction(observer))throw TypeError('write observer must be synchronous')
+    this.#writeObservers.add(observer)
+    return ()=>{this.#writeObservers.delete(observer)}
+  }
   readTx<T>(fn:(db:Sql)=>Sync<T>):T{return transact(this.#db,false,fn)}
   schemaVersion(){return this.readTx(readSchemaVersion)}
   getRuntimeState(){return this.readTx(db=>db.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!)}
   /** SQLite requires VACUUM INTO outside transactions; caller holds the instance owner lock. */
   vacuumInto(newFile:string){this.#db.prepare('VACUUM INTO ?').run(newFile)}
   dataVersion(){return this.#db.prepare('PRAGMA data_version').get()!.data_version}
-  close(){this.#db.close()}
+  close(){this.#writeObservers.clear();this.#db.close()}
 }

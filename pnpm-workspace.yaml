@@ -8,3 +8,7 @@ allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': true
   koffi: true
   node-pty: true
+  # ssh2's own installer treats its native crypto accelerator as optional.
+  # Use the shipped JS + Node crypto implementation; never compile arbitrary extras at install.
+  ssh2: false
+  cpu-features: false

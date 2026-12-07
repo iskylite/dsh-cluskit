@@ -12,6 +12,7 @@ export { TaskControl, OpsDatabase, openStore }
 export interface OpsStore {
   readTx:OpsDatabase['readTx']
   writeTx:OpsDatabase['writeTx']
+  onWriteCommit?:OpsDatabase['onWriteCommit']
   getRuntimeState:OpsDatabase['getRuntimeState']
   releaseQuarantine:(generation:number,note:string)=>ReturnType<typeof releaseQuarantine>
   tasks:TaskControl
@@ -57,7 +58,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
+  ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'

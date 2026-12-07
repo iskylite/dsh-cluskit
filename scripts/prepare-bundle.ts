@@ -1,6 +1,7 @@
 /** Materialize the pinned, unmodified upstream Web surface except for its single MCP registration. */
 import { createHash } from 'node:crypto'
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync } from 'node:fs'
+import {writeGeneratedFile} from './write-generated-file.ts'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,7 +33,7 @@ export function prepareBundle(): void {
   })
   for (const [dest, text] of outputs) {
     mkdirSync(dirname(dest),{recursive:true})
-    writeFileSync(dest,text)
+    writeGeneratedFile(dest,text)
   }
 }
 if (import.meta.main) prepareBundle()
