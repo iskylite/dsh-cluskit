@@ -1,18 +1,20 @@
 import type {Context} from '@deepseek-ai/cordis'
-import {TypertRemoteService} from '@deepseek-ai/dsh-typert-protocol'
+import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import {installOpsUiHost,type OpsUiHost} from './host.ts'
 import {fail,fields,id,revision,text,uiNamespace} from './contract.ts'
 import {installOpsCards} from './cards.ts'
+import {installPolicySettings} from './settings-policy.ts'
+import {settingsBackupInvocations,registerSettingsBackup} from './settings-backup.ts'
 import {DockDataService} from './dock-data.ts'
 import {modes,type PolicyMode} from './policy.ts'
 export const name='clusclaw-ops-ui'
-export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','clusclawLedger','rsiEval','actionCards','typert']
+export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','clusclawLedger','rsiEval','actionCards','llm','typert']
 const pkg='@clusclaw/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['state','openAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart'] as const
+const methods=['state','openAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
- cluskitUi:OpsUiHost&{dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
+ cluskitUi:OpsUiHost&{policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
  cluskitUiRemote:OpsUiRemote
 }}
 const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
@@ -20,6 +22,9 @@ export class OpsUiRemote extends TypertRemoteService{
  static inject=['cluskitUi','typert']
  constructor(ctx:Context){super(ctx,'cluskitUiRemote',{namespace:uiNamespace})}
  private owner(){if(this.ctx.invocation?.peer.principal.kind!=='owner')return fail('ops_ui_owner_required');return this.ctx.cluskitUi}
+ policySettings(input:unknown){return this.owner().policySettings.get(input,this.ctx.invocation?.signal)}
+ savePolicySettings(input:unknown){return this.owner().policySettings.save(input,this.ctx.invocation?.signal)}
+ probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}
  state(input:unknown){const h=this.owner(),q=fields(input,'sessionId');return h.service.state(q.sessionId===undefined?undefined:id(q.sessionId))}
  openAssistant(input:unknown){const h=this.owner();fields(input);return h.openAssistant()}
  stagePolicy(input:unknown){
@@ -75,10 +80,11 @@ export class OpsUiRemote extends TypertRemoteService{
 }
 export async function apply(ctx:Context){
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
- ctx.provide('cluskitUi',{...installOpsUiHost(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
- ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({
+ ctx.provide('cluskitUi',{...installOpsUiHost(ctx),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
+ ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,
- }))})
+ }))]})
+ await registerSettingsBackup(ctx)
  await ctx.plugin(OpsUiRemote)
 }

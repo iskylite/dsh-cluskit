@@ -60,5 +60,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
 }
 
-export { backup } from './backup.ts'
+export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'
+export { acquireStoreOwner } from './inspect.ts'
+export { disjoint } from './archive-files.ts'
 export { restore, originalLookup, assertDispatchAllowed, releaseQuarantine } from './restore.ts'

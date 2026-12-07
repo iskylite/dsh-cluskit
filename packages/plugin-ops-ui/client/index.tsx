@@ -16,6 +16,8 @@ import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/c
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
 import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, policyLabels, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {installSettings} from './settings.tsx'
+import {displayPolicyRef} from './settings-policy.tsx'
 import {installDock} from './dock.tsx'
 import {installBusinessCards,CardSources} from './biz-cards.tsx'
 import './style.css'
@@ -127,7 +129,7 @@ function Policy({store,call,part}:Shared&{part:'select'|'summary'}){
    store.refresh()
   }catch(e){setError(feedback(e));store.refresh()}finally{setInflight(false)}
  }
- const next=active.effectiveNext,changed=active.active.mode!==next.mode
+ const next=active.effectiveNext,changed=JSON.stringify(active.active)!==JSON.stringify(next)
  if(part==='select')return <div className="cluskit-policy" data-testid="cluskit-policy" data-cluskit-session-ui>
   <label className="cluskit-policy-select">
    <span className="cluskit-sr">模型策略</span>
@@ -139,7 +141,7 @@ function Policy({store,call,part}:Shared&{part:'select'|'summary'}){
  </div>
  return <div className="cluskit-policy-summary" data-testid="cluskit-policy-summary" data-cluskit-session-ui>
    <Icon kind="settings" size={14}/>
-   <span>模型策略：{next.mode==='deterministic_only'?'不调用模型':`路由 ${next.router??'未配置'} · 执行 ${next.worker??'未配置'} · 评测 ${next.eval??'未配置'}`}</span>
+   <span>模型策略：{next.mode==='deterministic_only'?'不调用模型':`路由 ${displayPolicyRef(next.router)} · 执行 ${displayPolicyRef(next.worker)} · 评测 ${displayPolicyRef(next.eval)}`}</span>
    <span role="status">{changed?`当前：${policyLabels[active.active.mode]}；`:''}仅对新任务或下一回合生效</span>
    <button type="button" className="cluskit-link" onClick={()=>goSettings('policy')}>配置策略 ›</button>
  </div>
@@ -308,6 +310,7 @@ export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
  const sessions=ctx.get('sessions') as unknown as ISessions
  const call=callThrough(ctx),store=new AssistantStore((session,signal)=>call<UiState>('state',session?{sessionId:session}:{},signal))
+ installSettings(ctx,store)
  installDock(ctx,store)
  installBusinessCards(ctx,store,call)
  const locator=createLocator(),shared={store,call,locator}

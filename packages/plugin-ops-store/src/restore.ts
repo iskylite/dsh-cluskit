@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { OpsDatabase } from './db.ts'
 import { acquireStoreOwner, inspectAll, inspectDb } from './inspect.ts'
 import { archiveFiles, disjoint, fail, mkdir, plainAncestors, roots, same, stat, syncDir } from './archive-files.ts'
-import { dependencies, readManifest, rejectUnsettled, revoke } from './backup.ts'
+import { dependencies, readManifest, rejectUnsettled, revoke, type OfflineStoreGuard } from './backup.ts'
 
 export function assertDispatchAllowed(db:OpsDatabase){
  if(db.getRuntimeState().recovery_quarantine!==0)fail('quarantine_active')
@@ -104,10 +104,26 @@ function install(home:string,stage:string,fresh:boolean){
  }catch(e){try{rollback(home)}catch(undo){throw new AggregateError([e,undo],'restore failed; offline recovery required')}throw e}
 }
 /** Offline only; no plugin worker or network client starts while replacing the wrapped roots. */
-export function restore(homePath:string,from:string){
+export function restore(homePath:string,from:string,scheduled?:{guard:OfflineStoreGuard;manifestDigest:string}){
  const home=resolve(homePath), path=resolve(from)
+ // A scheduled restore belongs only to the exact previously reviewed instance.
+ // Hold the SAME owner lock from the guard through install; no lock release/reacquire.
+ const locked=scheduled?acquireStoreOwner(home):undefined
+ try {
+  if(scheduled){
+   const current=inspectAll(home)
+   if(current.fresh)fail('backup_instance_changed')
+   const db=new OpsDatabase(current.file,false)
+   try{rejectUnsettled(db);scheduled.guard(db)}finally{db.close()}
+  }
+  return restoreArchive(home,path,locked,scheduled?.manifestDigest)
+ }finally{locked?.close()}
+}
+function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquireStoreOwner>,manifestDigest?:string){
  // Validate the entire archive before creating a target or acquiring a state-changing handle.
- const {manifest,digest}=readManifest(path), initial=archiveFiles(path)
+ const {manifest,digest}=readManifest(path)
+ if(manifestDigest!==undefined&&manifestDigest!==digest)fail('backup_archive_changed')
+ const initial=archiveFiles(path)
  same(manifest.files,initial.entries,'manifest closure/hash mismatch')
  disjoint(home,path,true)
  if(!stat(home))mkdir(home)
@@ -124,7 +140,8 @@ export function restore(homePath:string,from:string){
    rejectUnsettled(candidate)
    const oldGen=Number(candidate.getRuntimeState().recovery_generation)
    same(oldGen,manifest.generation,'generation mismatch');same(dependencies(candidate),manifest.dependencies,'dependency baseline mismatch')
-   owner=acquireStoreOwner(home);rollback(home)
+   if(!locked)owner=acquireStoreOwner(home)
+   rollback(home)
    const target=inspectAll(home);let targetGen=0
    if(!target.fresh){
     const current=new OpsDatabase(target.file,false)

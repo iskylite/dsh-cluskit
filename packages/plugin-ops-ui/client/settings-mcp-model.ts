@@ -1,0 +1,159 @@
+import type {ConnectionConfig} from '@clusclaw/plugin-ops-mcp'
+
+type Ssh=Extract<ConnectionConfig,{transport:'ssh_stdio'}>['target']
+export type Transport='stdio'|'ssh_stdio'|'http'
+export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh['auth'];trust:'fingerprint'|'knownHosts';fingerprint:string;knownHosts:string}
+export interface Draft {name:string;transport:Transport;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
+ httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
+export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
+ schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean}
+export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;
+ hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
+export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
+export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:'read_only'|'manual_debug_only'}
+export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:''})
+export const emptyDraft=():Draft=>({name:'',transport:'stdio',command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
+ httpMode:'streamable_http',url:'',bearer:'none',bearerEnv:''})
+export function fromConnection(c:ConnectionRow|undefined):Draft{
+ const d=emptyDraft()
+ if(!c)return d
+ d.name=c.name
+ const cfg=c.config
+ const host=(e:Ssh):EndpointDraft=>({host:e.host,port:String(e.port),username:e.username,auth:e.auth,
+  trust:e.fingerprint?'fingerprint':'knownHosts',fingerprint:e.fingerprint??'',knownHosts:e.knownHosts??''})
+ if(cfg.transport==='stdio'||cfg.transport==='ssh_stdio'){
+  d.transport=cfg.transport;d.command=cfg.command;d.args=cfg.args.join('\n')
+  if(cfg.transport==='stdio')d.env=cfg.env.join(', ')
+  if(cfg.transport==='ssh_stdio'){d.target=host(cfg.target);d.jumpEnabled=!!cfg.jump;if(cfg.jump)d.jump=host(cfg.jump)}
+ }else{
+  d.transport='http';d.httpMode=cfg.transport;d.url=cfg.url;d.bearer=cfg.bearerRef==='stored'?'stored':cfg.bearerRef?.startsWith('env:')?'env':'none'
+  d.bearerEnv=d.bearer==='env'?cfg.bearerRef?.slice(4)??'':''
+ }
+ return d
+}
+export function fingerprintValid(s:string){
+ if(!/^SHA256:[A-Za-z0-9+/]{43}$/u.test(s))return false
+ try{return btoa(atob(s.slice(7))).replace(/=+$/u,'')===s.slice(7)}catch{return false}
+}
+const envName=(v:string)=>/^[A-Za-z_][A-Za-z0-9_]{0,127}$/u.test(v)&&!['__proto__','constructor','prototype'].includes(v)
+const fail=(code:string):never=>{throw Error(code)}
+function absolute(value:string,remote:boolean){
+ const s=value.trim()
+ if(!s||s.length>4096||/[\0\r\n]/u.test(s)||!(s.startsWith('/')||!remote&&/^(?:[a-z]:[\\/]|\\\\[^\\])/iu.test(s)))return fail('absolute_path_required')
+ return s
+}
+function endpoint(d:EndpointDraft,who:'target'|'jump'):Ssh{
+ const host=d.host.trim().toLowerCase(),username=d.username.trim(),port=Number(d.port||22)
+ if(!host||host.length>253||/[\s/\\@]/u.test(host)||!/^[-A-Za-z0-9_.@]{1,128}$/u.test(username)||
+   !/^\d+$/u.test(d.port||'22')||!Number.isInteger(port)||port<1||port>65535)return fail('invalid_'+who+'_ssh_endpoint')
+ if(d.trust==='fingerprint'){
+  const fingerprint=d.fingerprint.trim()
+  if(!fingerprintValid(fingerprint))return fail(who+'_fingerprint_invalid')
+  return {host,username,port,auth:d.auth,fingerprint}
+ }
+ if(!d.knownHosts.trim())return fail(who+'_known_hosts_required')
+ return {host,username,port,auth:d.auth,knownHosts:absolute(d.knownHosts,false)}
+}
+function lines(s:string){return s===''?[]:s.replace(/\r\n/gu,'\n').split('\n')}
+function args(s:string){
+ const a=lines(s)
+ if(a.length>128||a.some(x=>x.length>4096||/[\0\r]/u.test(x)))return fail('invalid_args')
+ if(a.some(x=>/^--?(?:password|passphrase|token|api[-_]key|authorization|bearer|secret)(?:[=\s]|$)/iu.test(x)||x.includes('PRIVATE KEY-----')))
+  return fail('credentials_must_use_secret_slot')
+ return a
+}
+export function publicDraft(d:Draft):{name:string;config:ConnectionConfig}{
+ const name=d.name.trim()
+ if(!name||name.length>120||/[\x00-\x1f\x7f]/u.test(name))return fail('invalid_name')
+ if(d.transport==='stdio'){
+  const env=[...new Set(d.env.split(/[\s,，]+/u).filter(Boolean))].sort()
+  if(env.length>128||!env.every(envName))return fail('invalid_env_name')
+  return {name,config:{transport:'stdio',command:absolute(d.command,false),args:args(d.args),env}}
+ }
+ if(d.transport==='ssh_stdio'){
+  const target=endpoint(d.target,'target'),jump=d.jumpEnabled?endpoint(d.jump,'jump'):undefined
+  return {name,config:{transport:'ssh_stdio',command:absolute(d.command,true),args:args(d.args),target,...(jump?{jump}:{})}}
+ }
+ let u:URL
+ try{u=new URL(d.url.trim())}catch{return fail('untrusted_http_endpoint')}
+ if((u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))||u.username||u.password||u.href.includes('?')||u.href.includes('#'))
+  return fail('untrusted_http_endpoint')
+ const env=d.bearerEnv.trim()
+ if(d.bearer==='env'&&!envName(env))return fail('invalid_env_name')
+ const bearerRef=d.bearer==='stored'?'stored':d.bearer==='env'?'env:'+env:undefined
+ return {name,config:{url:u.href,transport:d.httpMode,...(bearerRef?{bearerRef}:{})}}
+}
+export const stamp=(v:unknown):string=>JSON.stringify(v,(_,x:unknown)=>x!==null&&typeof x==='object'&&!Array.isArray(x)?
+ Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x)
+export function credentialFields(c:ConnectionConfig):{name:SecretField;required:boolean}[]{
+ if(c.transport==='ssh_stdio'){
+  return (['target','jump'] as const).flatMap<{name:SecretField;required:boolean}>(scope=>{
+   const e=c[scope]
+   if(e?.auth==='password')return [{name:scope==='target'?'targetPassword':'jumpPassword',required:true}]
+   if(e?.auth==='private_key')return [{name:scope==='target'?'targetPrivateKey':'jumpPrivateKey',required:true},
+    {name:scope==='target'?'targetPassphrase':'jumpPassphrase',required:false}]
+   return []
+  })
+ }
+ return 'bearerRef'in c&&c.bearerRef==='stored'?[{name:'bearer',required:true}]:[]
+}
+/** Credentials never participate in public draft, diff or offline preview. The caller reads them only at confirmation. */
+export function makeSave(d:Draft,checked:{stamp:string;config:ConnectionConfig;digest:string},row:ConnectionRow|undefined,read:(name:SecretField)=>string){
+ const p=publicDraft(d)
+ if(checked.stamp!==stamp(p))throw Error('preview_digest_mismatch')
+ const unchanged=row&&stamp(row.config)===stamp(checked.config)
+ const secrets:Partial<Record<SecretField,string>>={}
+ for(const {name,required} of credentialFields(checked.config)){
+  const value=read(name)
+  if(!value){
+   const stored= name==='bearer'?row?.hasBearer:name.endsWith('Password')?row?.hasPassword:row?.hasPrivateKey
+   if(required&&!(unchanged&&stored))throw Error('credential_unavailable')
+  }else if(new TextEncoder().encode(value).length>1048576||value.includes('\0')||name==='bearer'&&/[\s\x00-\x1f\x7f]/u.test(value))
+   throw Error('invalid_secret_value')
+  else secrets[name]=value
+ }
+ return {...p,config:checked.config,previewDigest:checked.digest,...(row?{connectionId:row.connectionId,revision:row.revision}:{}),
+  ...(Object.keys(secrets).length?{secrets}:{})}
+}
+const internalTools=new Set(['bench_run','task_stream','task_status','task_list','task_topo','task_cancel','task_artifacts','task_recover','discover','nhc'])
+export function toolEligibility(c:ConnectionRow,t:ToolRow){
+ if(internalTools.has(t.toolName)||t.toolName.startsWith('clus_call'))return {allowed:false,label:'受控业务专用'}
+ if(t.destructiveHint===true)return {allowed:false,label:'危险写操作'}
+ if(t.readOnlyHint===false)return {allowed:false,label:'声明为非只读'}
+ if(t.readOnlyHint!==true)return {allowed:false,label:'未声明只读'}
+ if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义变更 · 待复核'}
+ if(!c.enabled||c.handshakeState!=='healthy')return {allowed:false,label:'未完成连接验证'}
+ return {allowed:true,label:'已验只读'}
+}
+export function toolDraft(c:ConnectionRow,t:ToolRow):ScopeDraft{
+ return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,ordinary:t.ordinary,
+  mode:t.mode==='manual_debug_only'?'manual_debug_only':'read_only'}
+}
+export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
+ const t=c?.tools.find(x=>x.toolName===d.toolName)
+ return !!c&&!!t&&c.revision===d.revision&&t.digest===d.digest&&(!d.authorized||toolEligibility(c,t).allowed)
+}
+export function configSummary(c:ConnectionConfig){
+ if(c.transport==='stdio')return c.command+(c.args.length?' · '+c.args.length+' 个参数':'')
+ if(c.transport==='ssh_stdio')return `${c.target.username}@${c.target.host}:${c.target.port} · ${c.command}`
+ return c.url
+}
+export function message(error:unknown){
+ const s=error instanceof Error?error.message:''
+ if(/revision_conflict|session_busy|stale/u.test(s))return /session_busy/u.test(s)?'会话正在输出，扩大授权请等本轮结束后重试。':'服务配置已被修改。已保留草稿，请核对最新修订后再预检。'
+ if(/preview_digest_mismatch/u.test(s))return '表单已更改，请重新离线预检。'
+ if(/target_fingerprint/u.test(s))return '目标主机的 SHA256 指纹无效。请从可信渠道核对完整指纹。'
+ if(/jump_fingerprint/u.test(s))return '跳板机的 SHA256 指纹无效。跳板机和目标主机须独立核验。'
+ if(/known_hosts_required/u.test(s))return '请选择目标端各自可信的 known_hosts 绝对路径。'
+ if(/host_key|fingerprint|known_hosts/u.test(s))return '主机密钥不可信或不匹配。未连接，请核对目标与跳板机的信任依据。'
+ if(/invalid_.*ssh_endpoint/u.test(s))return '主机名、SSH 用户名或端口填写不完整。'
+ if(/absolute_path_required/u.test(s))return '请选择可执行文件或 known_hosts 的绝对路径。'
+ if(/invalid_env_name/u.test(s))return '仅可填写环境变量名称，不能填写变量值。'
+ if(/untrusted_http_endpoint/u.test(s))return '远端只接受 HTTPS 地址；仅本机回环允许 HTTP，且 URL 不得含凭据、查询或片段。'
+ if(/credential|invalid_secret_value/u.test(s))return '认证凭据缺失或格式不对。请在专用凭据栏重新输入。'
+ if(/invalid_name/u.test(s))return '请输入服务名称。'
+ if(/schema|read_only_hint/u.test(s))return '工具定义已变更或不能证明为只读，未授权。请同步目录后重新核验。'
+ if(/quarantine/u.test(s))return '正在恢复隔离，暂不能更改连接或授权。'
+ if(/timeout|abort|transport/u.test(s))return '未得到连接确认，请先核对服务状态，再决定是否重试。'
+ return '此操作暂未完成，请核对配置、连接状态和授权后重试。'
+}

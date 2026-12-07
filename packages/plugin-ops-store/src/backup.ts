@@ -77,13 +77,14 @@ export function readManifest(dir:string){
  return {manifest:m,digest:hash(bytes)}
 }
 /** Terminal/offline path. A lock conflict is a refusal, not permission to suspend a running owner. */
-export function backup(home:string,to:string){
+export type OfflineStoreGuard=(owner:OpsDatabase)=>void
+export function backup(home:string,to:string,guard?:OfflineStoreGuard){
  const target=disjoint(home,resolve(to),false)
  if(stat(target))fail('backup destination exists')
  if(inspectAll(home).fresh)fail('no initialized store')
  const owner=openStore(home,()=>{},{preserveVersion:true});let stage:string|undefined, scratch:string|undefined
  try{
-  const db=owner.db;rejectUnsettled(db);const v=db.dataVersion()
+  const db=owner.db;rejectUnsettled(db);guard?.(db);const v=db.dataVersion()
   stage=mkdtempSync(join(dirname(target),'.clusclaw-backup-'));scratch=mkdtempSync(join(dirname(target),'.clusclaw-vacuum-'))
   const raw=join(scratch,'source.db'),final=join(stage,'clusclaw','ops.db')
   mkdir(dirname(final));db.vacuumInto(raw);chmodSync(raw,0o600)

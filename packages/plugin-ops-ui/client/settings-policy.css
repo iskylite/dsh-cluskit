@@ -1,0 +1,29 @@
+.cluskit-policy-settings{display:grid;gap:12px;font-size:13px;line-height:1.5;color:inherit;min-width:0}
+.cluskit-policy-intro{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.cluskit-policy-intro p,.cluskit-policy-settings h3,.cluskit-policy-binding p,.cluskit-policy-hint{margin:0}
+.cluskit-policy-intro button{flex-shrink:0}
+.cluskit-policy-card{padding:12px 14px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:14px;display:grid;gap:10px;min-width:0}
+.cluskit-policy-card h3,.cluskit-policy-card legend{font-size:14px;font-weight:650}
+.cluskit-policy-mode-list{border:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;min-width:0;margin:0}
+.cluskit-policy-mode-list legend{padding-right:8px;margin-bottom:8px}
+.cluskit-policy-mode-list label,.cluskit-policy-binding{display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:9px;background:color-mix(in srgb,currentColor 2%,transparent)}
+.cluskit-policy-mode-list label:has(input:checked){border-color:#6286d5;background:color-mix(in srgb,#4676e5 9%,transparent)}
+.cluskit-policy-mode-list small{display:block}
+.cluskit-policy-current{display:flex;justify-content:flex-end;gap:10px;font-size:11px}
+.cluskit-policy-current span,.cluskit-policy-chip{border-radius:999px;padding:2px 7px;background:color-mix(in srgb,currentColor 7%,transparent)}
+.cluskit-policy-chip{font-size:10px;white-space:nowrap}
+.cluskit-policy-chip[data-domain=router]{color:#4176e6;background:#edf3fe}
+.cluskit-policy-chip[data-domain=worker]{color:#187441;background:#e6faed}
+.cluskit-policy-chip[data-domain=eval]{color:#9a5c13;background:#fef5e7}
+.cluskit-policy-binding{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,37%);gap:14px}
+.cluskit-policy-binding :is(p,small),.cluskit-policy-hint{font-size:12px;color:var(--dsw-alias-label-secondary,#61666b)}
+.cluskit-policy-selects{display:grid;gap:3px;min-width:0}
+.cluskit-policy-settings :is(select,button){font:inherit;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);background:Canvas;color:inherit;border-radius:8px;padding:5px 8px;min-height:29px}
+.cluskit-policy-settings button:enabled{cursor:pointer}
+.cluskit-policy-settings select{max-width:100%;text-overflow:ellipsis}
+.cluskit-policy-settings button:disabled{opacity:.48}
+.cluskit-policy-settings button.cluskit-policy-primary{background:#0f1115;color:#fff;border-color:#0f1115}
+.cluskit-policy-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.cluskit-policy-notice{margin:0;border:1px solid #c9832d70;padding:7px 9px;border-radius:8px}
+.cluskit-policy-settings :is(button,select,input):focus-visible{outline:2px solid #6487e0;outline-offset:2px}
+@media(max-width:600px){.cluskit-policy-mode-list{grid-template-columns:1fr}.cluskit-policy-binding{grid-template-columns:1fr}.cluskit-policy-intro{flex-wrap:wrap}}

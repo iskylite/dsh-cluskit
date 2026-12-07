@@ -1,0 +1,28 @@
+.ckd{border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:12px;padding:10px 12px;margin-top:12px;font-size:13px;color:inherit;min-width:0}
+.ckd summary{font-size:14px;font-weight:650;cursor:pointer}
+.ckd-body,.ckd-fields,.ckd-review{display:grid;gap:9px}
+.ckd p,.ckd-plans{margin:4px 0;padding:0}
+.ckd-plans{list-style:none}
+.ckd-plans li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 8px;border-bottom:1px solid var(--dsw-alias-border-l2,#e5e7eb);align-items:center;padding:6px 0;overflow-wrap:anywhere}
+.ckd-plans li small{display:block;opacity:.76}
+.ckd-schedule{grid-column:1/-1}
+.ckd-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ckd :is(button,input,select,textarea){font:inherit;color:inherit}
+.ckd button,.ckd :is(input:not([type=checkbox]),textarea,select){padding:4px 8px;min-height:28px;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);border-radius:8px;background:Canvas;box-sizing:border-box;min-width:0}
+.ckd button:enabled{cursor:pointer}
+.ckd button:disabled{opacity:.5}
+.ckd fieldset{margin:0;min-width:0;border:1px solid var(--dsw-alias-border-l2,#e5e7eb);padding:8px;border-radius:10px}
+.ckd legend{font-weight:650}
+.ckd-fields{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}
+.ckd :is(label:not(.ckd-check)){display:grid;gap:3px;min-width:0}
+.ckd-check{display:flex;align-items:center;gap:5px}
+.ckd-wide{grid-column:1/-1}
+.ckd-review{margin-top:8px;padding:7px 9px;border-radius:8px;background:color-mix(in srgb,currentColor 4%,transparent);overflow-wrap:anywhere}
+.ckd-review dl{display:grid;grid-template-columns:6.5em 1fr;gap:4px;margin:0}
+.ckd-review dl>div{display:contents}
+.ckd-review dd{margin:0}.ckd-review dt{opacity:.75}
+.ckd-review code{font-size:11px}
+.ckd-tag{border-radius:999px;padding:1px 6px;background:color-mix(in srgb,currentColor 6%,transparent);white-space:nowrap}
+.ckd-tag[data-tone=enabled]{color:#24694a;background:#e6faed}.ckd-tag[data-tone=unavailable]{color:#805119;background:#fdf0d9}
+.ckd button.ckd-primary{background:#0f1115;color:white;border-color:#0f1115;width:max-content}
+.ckd :is(button,summary,input,textarea,select):focus-visible{outline:2px solid #6487e0;outline-offset:2px}

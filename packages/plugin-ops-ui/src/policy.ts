@@ -1,10 +1,12 @@
 import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import {ReasoningEffortId} from '@deepseek-ai/dsh-llm'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 export const modes=['staged_routing','single_model','deterministic_only'] as const
 export type PolicyMode=(typeof modes)[number]
 export interface PolicyView {mode:PolicyMode;router:string|null;worker:string|null;eval:string|null}
 export interface PolicyState {active:PolicyView;effectiveNext:PolicyView;revision:number}
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
+const detailedPolicy='下回合详细模型策略'
 const activeId='clusclaw-assistant-policy',nextId='clusclaw-assistant-pending'
 const missing:PolicyView={mode:'staged_routing',router:null,worker:null,eval:null}
 function view(row:ReturnType<ReturnType<Tx['prepare']>['get']>):PolicyView{
@@ -28,7 +30,7 @@ export function policyState(tx:Tx):PolicyState{
 }
 export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  if(current(tx))return
- const route=model?model.provider+'/'+model.model:null
+ const route=model?encodeRoute(model):null
  tx.prepare('INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at) VALUES(?,?,?,?,?,?,1,1,?)')
  .run(activeId,'个人运维助手','staged_routing',route,route,null,now)
 }
@@ -45,6 +47,27 @@ export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevisio
  .run(nextId,'下回合模型策略',mode,router,worker,ev,Math.max(1,p.revision)+1,now)
  return policyState(tx)
 }
+/** Full settings save stages one atomically fenced profile. It never rewrites an active turn. */
+export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:number,now:number):PolicyState{
+ assertNotQuarantined(tx)
+ const p=policyState(tx)
+ if(p.revision!==expectedRevision)throw Error('model_policy_revision_conflict')
+ if(!modes.includes(requested.mode))throw Error('invalid_assistant_policy')
+ const {mode,router,worker,eval:ev}=requested
+ for(const ref of [router,worker,ev])decodeRoute(ref)
+ const pending=staged(tx)
+ const evalRow=tx.prepare('SELECT provider,model,reasoning_effort FROM rsi_eval_policy WHERE singleton=1').get()
+ const selection=decodeRoute(ev)
+ const evalChanged=(evalRow?.provider??null)!==(selection?.provider??null)||
+  (evalRow?.model??null)!==(selection?.model??null)||(evalRow?.reasoning_effort??null)!==(selection?.reasoningEffort??null)
+ if(p.effectiveNext.mode===mode&&p.effectiveNext.router===router&&p.effectiveNext.worker===worker&&p.effectiveNext.eval===ev&&
+    (!evalChanged||pending?.display_name===detailedPolicy))return p
+ tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
+ VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET display_name=excluded.display_name,mode=excluded.mode,router_model_ref=excluded.router_model_ref,
+ worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
+ .run(nextId,detailedPolicy,mode,router,worker,ev,Math.max(1,p.revision)+1,now)
+ return policyState(tx)
+}
 export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:ModelSelection|undefined,now:number){
  assertAssistant(tx,session);assertNotQuarantined(tx)
  seedPolicy(tx,defaultRoute,now)
@@ -53,15 +76,37 @@ export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:Mo
   if(Number(pending.revision)<=Number(active.revision))throw Error('model_policy_revision_conflict')
   tx.prepare('UPDATE model_routing_policies SET mode=?,router_model_ref=?,worker_model_ref=?,eval_model_ref=?,revision=?,updated_at=? WHERE policy_id=? AND is_active_assistant=1')
    .run(pending.mode!,pending.router_model_ref!,pending.worker_model_ref!,pending.eval_model_ref!,pending.revision!,now,active.policy_id!)
+  if(pending.display_name===detailedPolicy){
+   const selected=decodeRoute(typeof pending.eval_model_ref==='string'?pending.eval_model_ref:null)
+   const values=[selected?.provider??null,selected?.model??null,selected?.reasoningEffort??null]
+   tx.prepare(`UPDATE rsi_eval_policy SET provider=?, model=?,reasoning_effort=?,revision=revision+1
+    WHERE singleton=1 AND (provider IS NOT ? OR model IS NOT ? OR reasoning_effort IS NOT ?)`).run(...values,...values)
+  }
   tx.prepare('DELETE FROM model_routing_policies WHERE policy_id=? AND is_active_assistant=0').run(nextId)
  }
  const p=policyState(tx),bound=tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(session,turn)
- const model=p.active.mode==='deterministic_only'?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
+ const model=p.active.mode==='deterministic_only'||p.active.mode==='staged_routing'&&(!p.active.router||!p.active.worker)?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
  return {profile:p.active,revision:p.revision,route:decodeRoute(model)}
 }
+export function encodeRoute(selection:ModelSelection):string{
+ const {provider,model,reasoningEffort}=selection
+ return reasoningEffort===undefined?provider+'/'+model:JSON.stringify([provider,model,reasoningEffort])
+}
 export function decodeRoute(ref:string|null):ModelSelection|null{
- if(!ref)return null
- const at=ref.indexOf('/'),provider=ref.slice(0,at),model=ref.slice(at+1)
- if(at<=0||!model||ref.length>512||/[\x00-\x20\x7f]/.test(ref))throw Error('invalid_assistant_policy_route')
- return {provider,model}
+ if(ref===null)return null
+ let provider:unknown,model:unknown,effort:unknown
+ if(ref.startsWith('[')){
+  let v:unknown
+  try{v=JSON.parse(ref)}catch{throw Error('invalid_assistant_policy_route')}
+  if(!Array.isArray(v)||v.length!==3)throw Error('invalid_assistant_policy_route')
+  ;[provider,model,effort]=v
+  if(typeof effort!=='string'||!/^[^\x00-\x20\x7f]{1,100}$/u.test(effort))throw Error('invalid_assistant_policy_route')
+ }else{
+  const at=ref.indexOf('/')
+  provider=ref.slice(0,at);model=ref.slice(at+1)
+  if(at<=0)throw Error('invalid_assistant_policy_route')
+ }
+ if(ref.length>900||typeof provider!=='string'||typeof model!=='string'||!provider||!model||/[\x00-\x20\x7f]/u.test(provider+'/'+model)||provider.includes('/'))
+  throw Error('invalid_assistant_policy_route')
+ return {provider,model,...typeof effort==='string'?{reasoningEffort:ReasoningEffortId(effort)}:{}}
 }

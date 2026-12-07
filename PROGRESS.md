@@ -13,8 +13,8 @@
 | M7 | verified | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
 | M8 | verified | `6e4d4b053b1691fc515ea2716391cff8ac8052b2`；见下方 G6 实跑 |
 | M9 | verified | `d54d29ca1bd765555a0825b9e87bda395542c795`；见下方真实 Chrome 及宿主回归 |
-| M10 | verified | 48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
-| M11 | pending | 尚未开始 |
+| M10 | verified | `0446f7b1ad7fbaa2d6d15c47048f177f1e879266`；48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
+| M11 | verified | 全仓 399/399；真实 Chrome 13/13；提交定位及 G7 设置证据见下 |
 | M12 | pending | 尚未开始 |
 
 ### M1 实测证据
@@ -101,3 +101,13 @@
 
 - 最终本机 Node 24.22.3 / pnpm 11.28.5：`pnpm typecheck`、`pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-ops-ui/tsconfig.json` 均退出 0。`pnpm test --maxWorkers=1 --reporter=json` 实测 **48 个文件，381 passed / 0 failed / 0 skipped / 0 todo**；其中 M10 卡片领域 4、重载 1、原生卡片 3、图表 7、右栏数据 5、轮询 5，共 25 项。源码产物重建后，`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html` **6 passed / 0 failed / 0 skipped，1.0 分钟**，含 M1、M9 及两项新 G5。七张 M10 浏览器截图在 `test-results/m10-native-*/`，全套报告 `playwright-report/index.html`。这些本地生成物未入 Git。
 - 锁定宿主仍为 `dsh-v0.2.3-alpha.4`，工作树干净。当前里程碑提交由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M10 scoped action cards charts and native task dock"` 获取，下一里程碑回填，避免编造自引用 SHA。
+
+### M11 实测证据
+
+- Node 24.22.3、pnpm 11.28.5；`pnpm typecheck`、`pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-ops-ui/tsconfig.json` 退出 0。`pnpm test --maxWorkers=1 --reporter=json`：53 文件，399 passed / 0 failed / 0 skipped / 0 todo。`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html` 在 1280×820 串行实跑 13 passed / 0 failed / 0 skipped（1.9 分钟），覆盖 M1/M9/M10 和 M11 的 7 个真实浏览器场景。截图在 `test-results/m11-*/`，完整报告在 `playwright-report/index.html`。未提交测试令牌、数据库或本地截图。
+- 唯一原生设置入口，四个子页；从助手摘要直达模型页，键盘选择与 Escape/Tab 焦点符合原生弹窗，普通会话不会响应运维专用跳转。MCP 开启、本机 Stdio/双跳 SSH/HTTP-SSE 预检与登记分开；坏 URL 和独立坏目标/跳板指纹拒绝，登记不启动进程。隔离 stdio 上验证握手不会同步目录，显式同步才出现原工具。两窗冲突保留草稿；人工授予助手的一项只读工具实际调用一次、输出脱敏，普通会话默认仍为零。来源明确、三摘要复核、范围和 Cron/时区确认后的发现计划默认停用；只保存不会扫描。
+- 模型页使用宿主模型池和真实最后发送门禁。用户主动试答才向本机隔离 HTTP 发出一条固定短句，零工具、无会话、无集群数据；两窗配置竞争失效时留下草稿，不改在途模型，验证下一实际回合才采纳新策略。此处未使用真实 Magpie、不声称模型功能现场通过。
+- Skill 文件、单目录、ZIP、两层批量目录均从真实文件选择控件验证到业务库；加密 ZIP 拒绝，变更作用域须重新预检。四份草稿全部惰性、零绑定，原文/脚本只读、恶意标记没有出网或执行。注入真实的换件变更使已存版本出现待复审提示。
+- 一次性离线维护由本人显式安排。真实浏览器验证：宿主活跃时不会复制或替换文件，主动停止后专用工作进程才持 M3 原排他锁完成导出 v3，重开页面看到真实摘要；再次安排恢复后核对原工作区字节和第 2 代隔离。错误代际不放行，经本人双项复核并填写说明后解除隔离，原外部作业、Wait 与物理占用保持不变。待办可取消、过期失效、实例/清单变化拒绝；不能证明后台进程能在停机时存活的平台明确回退到真实维护 CLI，不自动停服务。固定宿主无修改。
+- 处理了实际验收发现的问题：顶层 eager AbortController 导致极简宿主模块加载失败，改为挂载时才获取；嵌套对话框曾把 Escape 传给父设置窗口，已按顶层焦点修复。没有修改原测试条件来消除这些失败。
+- 完整 SHA 由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M11 native settings and guarded maintenance"` 获取，下一里程碑回填。M12（包括双端打包和现场验证）不计入本次通过。

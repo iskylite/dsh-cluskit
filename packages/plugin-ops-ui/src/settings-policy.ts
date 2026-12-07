@@ -1,0 +1,158 @@
+import type {Context} from '@deepseek-ai/cordis'
+import type {ModelSelection} from '@deepseek-ai/dsh-agent'
+import {ReasoningEffortId,type LlmResolvedModelInfo} from '@deepseek-ai/dsh-llm'
+import type {} from '@clusclaw/plugin-rsi-eval'
+import {fields,revision} from './contract.ts'
+import {assertNotQuarantined,decodeRoute,encodeRoute,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
+
+export type Role='router'|'worker'|'eval'
+export const roles=['router','worker','eval'] as const
+export interface SettingsRoute {provider:string;model:string;reasoningEffort?:string}
+export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
+export interface ModelChoice {
+ provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;nativeToolUpdates:boolean;
+ efforts:readonly {id:string;name:string}[];defaultEffort?:string
+}
+export interface PolicySettingsSnapshot {
+ revision:number;active:PolicyDraft;draft:PolicyDraft;models:ModelChoice[];unavailable:number;quarantined:boolean;
+}
+export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed'}[]}
+const token=(s:unknown,max:number)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\x00-\x20\x7f]/u.test(s)
+const display=(s:string)=>s.replace(/[\x00-\x1f\x7f]/gu,'').slice(0,150)
+function route(raw:unknown):ModelSelection|null{
+ if(raw===null)return null
+ const q=fields(raw,'provider','model','reasoningEffort')
+ if(!token(q.provider,200)||!token(q.model,480)||String(q.provider).includes('/')||q.reasoningEffort!==undefined&&!token(q.reasoningEffort,100))throw Error('invalid_assistant_policy_route')
+ return {provider:String(q.provider),model:String(q.model),...typeof q.reasoningEffort==='string'?{reasoningEffort:ReasoningEffortId(q.reasoningEffort)}:{}}
+}
+function draftOf(raw:ReturnType<typeof policyState>['active']):PolicyDraft{
+ return {mode:raw.mode,router:decodeRoute(raw.router),worker:decodeRoute(raw.worker),eval:decodeRoute(raw.eval)}
+}
+function request(input:unknown){
+ const q=fields(input,'mode','router','worker','eval','expectedRevision'),mode=q.mode as PolicyMode
+ if(!modes.includes(mode))throw Error('invalid_assistant_policy')
+ const r={mode,router:route(q.router),worker:route(q.worker),eval:route(q.eval)}
+ // Without the required stages, do not silently use an unselected default.
+ if((mode==='staged_routing'&&(!r.router||!r.worker))||(mode==='single_model'&&!r.worker))r.mode='deterministic_only'
+ return {...r,expectedRevision:revision(q.expectedRevision,0)}
+}
+const bounded=(signal?:AbortSignal)=>AbortSignal.any([AbortSignal.timeout(12_000),...signal?[signal]:[]])
+async function abortable<T>(signal:AbortSignal,work:()=>Promise<T>):Promise<T>{
+ signal.throwIfAborted()
+ let off=()=>{}
+ try{return await Promise.race([work(),new Promise<never>((_,reject)=>{
+  const abort=()=>reject(signal.reason)
+  off=()=>signal.removeEventListener('abort',abort)
+  if(signal.aborted)abort()
+  else signal.addEventListener('abort',abort,{once:true})
+ })])}finally{off()}
+}
+const hasBudget=(info:LlmResolvedModelInfo)=>Boolean(info.context&&info.defaultMaxTokens&&info.defaultMaxTokens<info.context.contextWindow*.9)
+export function installPolicySettings(ctx:Context){
+ const store=ctx.clusclawDb,llm=ctx.llm
+ const proof=(provider:string)=>ctx.get('rsiEval')?.manifest.supportsPolicyRoute(provider)===true
+ function state(){
+  return store.readTx(tx=>{
+   const p=policyState(tx),isolation=tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine
+   return {active:draftOf(p.active),draft:draftOf(p.effectiveNext),revision:p.revision,quarantined:isolation!==0}
+  })
+ }
+ const fence=(expected:number)=>store.readTx(tx=>{
+  assertNotQuarantined(tx)
+  if(policyState(tx).revision!==expected)throw Error('model_policy_revision_conflict')
+ })
+ const verify=async(selected:ModelSelection,signal:AbortSignal)=>{
+  if(!proof(selected.provider))throw Error('model_policy_unproven_route')
+  try{
+   const listed=await abortable(signal,()=>llm.listModels(selected.provider))
+   if(!listed.some(m=>m.id===selected.model))throw Error('model_policy_unavailable')
+   const info=await abortable(signal,()=>llm.resolveModelInfo(selected.provider,selected.model,signal))
+   if(!hasBudget(info)||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('model_policy_unproven_capabilities')
+   if(selected.reasoningEffort!==undefined&&!info.reasoning?.efforts.some(e=>e.id===selected.reasoningEffort))throw Error('model_policy_effort_unavailable')
+   if(!proof(selected.provider))throw Error('model_policy_unproven_route')
+   return selected // Do not replace an explicitly chosen effort with a provider default.
+  }catch(error){
+   signal.throwIfAborted()
+   if(error instanceof Error&&/^model_policy_[a-z_]+$/u.test(error.message))throw error
+   throw Error('model_policy_unavailable')
+  }
+ }
+ function distinct(q:Omit<ReturnType<typeof request>,'expectedRevision'>){
+  const byRef=new Map<string,{route:ModelSelection;roles:Role[]}>()
+  for(const role of roles){
+   const selected=q[role]
+   if(!selected)continue
+   const key=encodeRoute(selected),found=byRef.get(key)
+   if(found)found.roles.push(role)
+   else byRef.set(key,{route:selected,roles:[role]})
+  }
+  return [...byRef.values()]
+ }
+ return {
+  async get(input:unknown,parent?:AbortSignal):Promise<PolicySettingsSnapshot>{
+   fields(input)
+   parent?.throwIfAborted()
+   const current=state()
+   if(current.quarantined)return {...current,models:[],unavailable:0}
+   const signal=bounded(parent)
+   // The native catalog itself is a view over listProviders/listModels/resolveModelInfo.
+   // Read those same live services, but expose no provider failures' raw messages or credentials.
+   const groups=await Promise.all(llm.listProviders().map(async p=>{
+    try{
+     const rows=(await abortable(signal,()=>llm.listModels(p.id))).slice(0,240)
+     const choices:ModelChoice[]=[]
+     // A single unusable model must not blank every other model of its provider.
+     for(const row of rows){
+      try{
+       const m=await abortable(signal,()=>llm.resolveModelInfo(p.id,row.id,signal))
+       const selectable=hasBudget(m)&&(!m.inputModalities||m.inputModalities.includes('text'))
+       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:proof(p.id),budget:selectable,nativeToolUpdates:m.toolUpdate!==undefined,
+        efforts:m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[],...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
+      }catch{if(signal.aborted)break}
+     }
+     return {choices,failed:rows.length>choices.length}
+    }catch{return {choices:[],failed:true}}
+   }))
+   parent?.throwIfAborted()
+   const latest=state()
+   return {...latest,models:latest.quarantined?[]:groups.flatMap(g=>g.choices),unavailable:groups.filter(g=>g.failed).length}
+  },
+  async save(input:unknown,parent?:AbortSignal){
+   const q=request(input),signal=bounded(parent)
+   fence(q.expectedRevision)
+   const selected=q.mode==='deterministic_only'?[]:distinct({...q,router:q.mode==='single_model'?null:q.router})
+   await Promise.all(selected.map(r=>verify(r.route,signal)))
+   signal.throwIfAborted()
+   // Do not hold the write lock while a provider discovers live route metadata.
+   return store.writeTx(tx=>{
+    if(selected.some(s=>!proof(s.route.provider)))throw Error('model_policy_unproven_route')
+    const previous=policyState(tx).effectiveNext
+    // A mode switch does not wipe dormant bindings; disabled inputs cannot
+    // supply a previously unknown route, even in a hand-made RPC request.
+    const next=q.mode==='deterministic_only'?{...previous,mode:q.mode}:{
+     mode:q.mode,router:q.mode==='single_model'?previous.router:q.router&&encodeRoute(q.router),
+     worker:q.worker&&encodeRoute(q.worker),eval:q.eval&&encodeRoute(q.eval),
+    }
+    const saved=stageDetailedPolicy(tx,next,q.expectedRevision,Date.now())
+    return {revision:saved.revision,active:draftOf(saved.active),draft:draftOf(saved.effectiveNext),quarantined:false}
+   })
+  },
+  async probe(input:unknown,parent?:AbortSignal):Promise<PolicyProbeResult>{
+   const q=request(input)
+   fence(q.expectedRevision)
+   if(q.mode==='deterministic_only')throw Error('model_policy_probe_disabled')
+   const selected=distinct({...q,router:q.mode==='single_model'?null:q.router})
+   const check=()=>{parent?.throwIfAborted();fence(q.expectedRevision)}
+   const checked:PolicyProbeResult['checked']=[]
+   for(const row of selected){
+    check()
+    try{
+     await verify(row.route,bounded(parent))
+     await ctx.rsiEval.manifest.probePolicyRoute(row.route,check,parent)
+     checked.push({roles:row.roles,state:'answered'})
+    }catch{check();checked.push({roles:row.roles,state:'not_confirmed'})}
+   }
+   return {checked}
+  },
+ }
+}

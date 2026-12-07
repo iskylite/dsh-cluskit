@@ -1,0 +1,47 @@
+import {expect,test} from '@playwright/test'
+import {newNativeSession,nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {fixtureCredential,prepareOfflineAdapter} from './m9-support-provider.ts'
+import {openOrdinary} from './m10-support.ts'
+
+test('G7: assistant opens exact native section, keyboard switches four views, ordinary scope cannot trigger settings deep link',async({page,context})=>{
+ const profile=await privateProfile()
+ let peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
+ let host:Awaited<ReturnType<typeof startHost>>|undefined
+ try {
+  peer=await prepareOfflineAdapter(profile.home)
+  host=await startHost(profile,fixtureCredential)
+  page.setDefaultTimeout(10000)
+  await openWithAuth(page,context,host,true)
+  await newNativeSession(page).click()
+  await expect(nativeComposer(page)).toBeVisible()
+  const settings=page.locator('[data-shortcut-modal=settings]')
+  await page.getByTestId('cluskit-assistant-entry').click()
+  await expect(page.getByTestId('cluskit-policy-summary')).toBeVisible({timeout:14000})
+  await page.getByTestId('cluskit-policy-summary').getByRole('button',{name:/配置策略/}).click()
+  await expect(settings).toHaveCount(1)
+  await expect(settings.getByRole('tab',{name:'模型策略'})).toHaveAttribute('aria-selected','true')
+  await expect(settings.getByRole('button',{name:'Cluskit 运维',exact:true})).toHaveAttribute('aria-current','true')
+  await expect(settings.getByRole('tab')).toHaveCount(4)
+  const tabs=settings.getByRole('tablist',{name:'Cluskit 运维设置'})
+  await tabs.getByRole('tab',{name:'模型策略'}).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(tabs.getByRole('tab',{name:'备份与恢复'})).toBeFocused()
+  await expect(settings.getByTestId('cluskit-settings-backup')).toBeVisible()
+  await page.keyboard.press('End')
+  await expect(tabs.getByRole('tab',{name:'Skill 管理'})).toHaveAttribute('aria-selected','true')
+  await expect(page.getByTestId('cluskit-settings-skills')).toBeVisible()
+  await page.keyboard.press('Home')
+  await expect(tabs.getByRole('tab',{name:'受控 MCP 管理'})).toBeFocused()
+  const rect=await settings.boundingBox()
+  expect(rect).not.toBeNull()
+  expect(rect?.width).toBe(824)
+  expect(rect!.y+rect!.height).toBeLessThanOrEqual(820)
+  await page.keyboard.press('Escape')
+  await expect(settings).toHaveCount(0)
+  await openOrdinary(page)
+  const claimed=await page.evaluate(()=>!window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'policy'},cancelable:true})))
+  expect(claimed).toBe(false)
+  await expect(settings).toHaveCount(0)
+  await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
+ }finally{await host?.close();await peer?.close();await profile.close()}
+})

@@ -113,7 +113,7 @@ export function installOpsUiHost(ctx:Context){
   try{
    const frozen=db.writeTx(tx=>beginPolicyTurn(tx,session.id,turn,defaults,Date.now()))
    const route=frozen.route
-    ? (defaults?.provider===frozen.route.provider&&defaults.model===frozen.route.model?defaults:frozen.route):null
+    ? (frozen.route.reasoningEffort===undefined&&defaults?.provider===frozen.route.provider&&defaults.model===frozen.route.model?defaults:frozen.route):null
    if(route)agent.model.select(route)
    currentTurns.set(agent,{turn,route})
   }catch(error){ctx.logger.warn('Cluskit could not admit the next model policy',error)}

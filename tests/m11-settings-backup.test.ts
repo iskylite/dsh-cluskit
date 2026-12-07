@@ -1,0 +1,254 @@
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { expect, it } from 'vitest'
+import { TaskControl } from '../packages/plugin-ops-store/src/control.ts'
+import type { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
+import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
+import { backup } from '../packages/plugin-ops-store/src/backup.ts'
+import { assertDispatchAllowed, originalLookup, releaseQuarantine, restore } from '../packages/plugin-ops-store/src/restore.ts'
+import { BackupQueue,backupInstanceDigest } from '../packages/plugin-ops-ui/src/settings-backup-queue.ts'
+import { performScheduledBackup } from '../packages/plugin-ops-ui/src/settings-backup-worker.ts'
+import { registerSettingsBackup, SettingsBackup, settingsBackupInvocations } from '../packages/plugin-ops-ui/src/settings-backup.ts'
+
+const store = (db: OpsDatabase) => ({
+  readTx: db.readTx.bind(db), writeTx: db.writeTx.bind(db), getRuntimeState: db.getRuntimeState.bind(db),
+  releaseQuarantine: (g: number, n: string) => releaseQuarantine(db, g, n), tasks: new TaskControl(db),
+})
+const cleanup = (path: string) => rmSync(path, { force: true, recursive: true })
+function testDirs() {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-m11-backup-'))
+  const home = join(root, 'source'), dest = join(root, 'restored'), arc = join(root, 'original')
+  mkdirSync(home, { mode: 0o700 })
+  return { root, home, dest, arc }
+}
+function prepare(home: string) {
+  const handle = openStore(home, () => {})
+  try {
+    const t = new TaskControl(handle.db).createTask('assistant', '回收旧机器测试记录')
+    const ordinary = new TaskControl(handle.db).createTask('ordinary', '非助手标题不得被运维设置取回')
+    handle.db.writeTx(sql => {
+      sql.exec("INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,'assistant')")
+      const op = sql.prepare("INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,remote_job_id,params_digest,effect_state,created_at,updated_at) VALUES(?,'benchmark_run',?,1,'saved-provider',?,?, 'sha','unknown',1,1)")
+      op.run('job-a', t, 'original-key', 'remote-a')
+      op.run('job-b', ordinary, 'other-key', null)
+      sql.exec(`INSERT INTO physical_holds VALUES('hold-a','physical-a','node-a','benchmark','job-a',1,1,NULL);
+        INSERT INTO ops_waits VALUES('wait-a','job-a','poll','a',1,10,NULL,NULL);
+        INSERT INTO mcp_connections(id,name,transport,config_json,secrets_ciphertext,env_allowlist_json,created_at,updated_at)
+          VALUES('relay','本机网关','streamable_http','{"url":"https://provider.test/mcp","bearerRef":"env:BACKUP_FIXTURE_TOKEN"}',X'414141','["BACKUP_FIXTURE_TOKEN"]',1,1),
+                ('cold','停用端点','http_sse','{"url":"https://standby.test/mcp","bearerRef":"env:BACKUP_FIXTURE_MISSING"}',NULL,'["BACKUP_FIXTURE_MISSING"]',1,1);
+        INSERT INTO mcp_connection_tools(connection_id,tool_name,input_schema_json,definition_digest,authorized,authorized_mode,authorized_at_revision)
+          VALUES('relay','summary','{}','abc',1,'read_only',1);
+        INSERT INTO discovery_plans(id,name,source_kind,scope_json,cron_expr,updated_at)
+          VALUES('p','p','mcp_source','{}','* * * * *',1)`)
+    })
+    return t
+  } finally { handle.close() }
+}
+
+it('projects a real sealed restore, requires fresh reviewed generation, and never releases held resources or old grants', () => {
+  const f = testDirs()
+  try {
+    const taskId = prepare(f.home)
+    const result = backup(f.home, f.arc)
+    expect(restore(f.dest, f.arc)).toEqual({ generation: 2, quarantined: true, sha256: result.sha256 })
+    const app = openStore(f.dest, () => {})
+    try {
+      const projection = new SettingsBackup(store(app.db), () => f.dest, { BACKUP_FIXTURE_TOKEN: 'credential-never-return-this' })
+      const overview = projection.status()
+      expect(overview).toMatchObject({ quarantined: true, generation: 2, outstanding: { jobs: 2, holds: 1, waits: 1, publications: 0 }, lastArchiveFingerprint: result.sha256 })
+      expect(overview.review?.jobs).toEqual([
+        { id: 'job-a', title: '回收旧机器测试记录', taskId, sessionId: 'assistant', state: 'unknown', provider: 'saved-provider', remoteJobId: 'remote-a', unsettled: true },
+        { id: 'job-b', title: null, taskId: null, sessionId: null, state: 'unknown', provider: 'saved-provider', remoteJobId: null, unsettled: true },
+      ])
+      expect(overview.review?.connections).toEqual([
+        { name: '停用端点', enabled: false, handshakeRecorded: false, requiresCredentials: false },
+        { name: '本机网关', enabled: false, handshakeRecorded: false, requiresCredentials: false },
+      ])
+      expect(overview.review?.environment).toEqual([{ name: 'BACKUP_FIXTURE_MISSING', present: false }, { name: 'BACKUP_FIXTURE_TOKEN', present: true }])
+      const white = JSON.stringify(overview.review)
+      for (const forbidden of ['credential-never-return-this', 'provider.test', 'original-key', '非助手标题']) expect(white).not.toContain(forbidden)
+      const opts = { expectedGeneration: 2, reviewDigest: overview.review!.digest, reviewJobs: true, reviewedJobs: true, reviewedEnvironment: true, releaseNote: '两台设备已按原记录核对，未结占用继续保留' }
+      const { reviewJobs: _unsupported, ...input } = opts
+      expect(() => projection.release(opts)).toThrow('invalid_ops_ui_request')
+      expect(() => projection.release({ ...input, reviewedJobs: false })).toThrow('backup_review_required')
+      expect(() => projection.release({ ...input, reviewedEnvironment: 'true' })).toThrow('backup_review_required')
+      expect(() => projection.release({ ...input, releaseNote: '  ' })).toThrow('invalid_ops_ui_request')
+      expect(() => projection.release({ ...input, expectedGeneration: 1 })).toThrow('stale_recovery_generation')
+      app.db.writeTx(sql => sql.prepare("UPDATE ops_waits SET version=2 WHERE wait_id='wait-a'").run())
+      expect(() => projection.release(input)).toThrow('stale_recovery_review')
+      expect(() => assertDispatchAllowed(app.db)).toThrow('quarantine_active')
+      const fresh = { ...input, reviewDigest: projection.status().review!.digest }
+      expect(projection.release(fresh)).toEqual({ generation: 2, releasedAt: expect.any(Number) })
+      expect(projection.status()).toMatchObject({ generation: 2, quarantined: false, review: null, outstanding: overview.outstanding })
+      expect(originalLookup(app.db, 'saved-provider', 'original-key')).toEqual({ providerId: 'saved-provider', requestKey: 'original-key', remoteJobId: 'remote-a' })
+      expect(app.db.readTx(sql => [
+        sql.prepare("SELECT version, closed_at FROM ops_waits WHERE wait_id='wait-a'").get(),
+        sql.prepare("SELECT released_at FROM physical_holds WHERE hold_id='hold-a'").get(),
+        sql.prepare("SELECT authorized FROM mcp_connection_tools WHERE connection_id='relay'").get(),
+        sql.prepare("SELECT enabled FROM discovery_plans WHERE id='p'").get(),
+      ])).toEqual([{ version: 2, closed_at: null }, { released_at: null }, { authorized: 0 }, { enabled: 0 }])
+      expect(JSON.parse(String(app.db.getRuntimeState().quarantine_reason))).toMatchObject({ generation: 2, review: expect.stringContaining(fresh.reviewDigest) })
+      expect(() => projection.release(fresh)).toThrow('stale_recovery_generation')
+    } finally { app.close() }
+  } finally { cleanup(f.root) }
+})
+
+it('prepares exact offline argv on an online store without file access, refuses overlaps and unsettled publications', () => {
+  const f = testDirs()
+  try {
+    const task = prepare(f.home)
+    const app = openStore(f.home, () => {})
+    try {
+      const ui = new SettingsBackup(store(app.db), () => f.home)
+      expect(() => ui.handoff('backup', { targetDir: './relative' })).toThrow('backup_absolute_directory_required')
+      expect(() => ui.handoff('restore', { targetDir: '/bad\nline' })).toThrow('backup_absolute_directory_required')
+      expect(() => ui.handoff('backup', { targetDir: join(f.home, 'new') })).toThrow('backup_directory_overlaps_instance')
+      expect(() => ui.handoff('restore', { targetDir: f.root })).toThrow('backup_directory_overlaps_instance')
+      expect(() => new SettingsBackup(store(app.db), () => f.home, {}, false).handoff('restore', { targetDir: f.arc })).toThrow('backup_offline_host_unsupported')
+      const shellPath = join(f.root, "归档 ' $name")
+      const handoff = ui.handoff('backup', { targetDir: shellPath })
+      expect(handoff).toMatchObject({ mode: 'offline_handoff', action: 'backup', path: shellPath })
+      const shim = 'dsh(){ printf "%s\\n" "$DSH_HOME" "$@"; }; '
+      const decoded = spawnSync('/bin/sh', ['-c', shim + handoff.command], { env: { name: 'must-not-expand' }, encoding: 'utf8' })
+      expect(decoded.status).toBe(0)
+      expect(decoded.stdout.trimEnd().split('\n')).toEqual([f.home, 'clusclaw', 'backup', shellPath])
+      expect(ui.handoff('restore', { targetDir: f.arc })).toMatchObject({ mode: 'offline_handoff', action: 'restore', path: f.arc })
+      expect(existsSync(shellPath)).toBe(false)
+      expect(existsSync(f.arc)).toBe(false)
+      expect(() => backup(f.home, shellPath)).toThrow(/lock|busy/i)
+      app.db.writeTx(sql => sql.prepare('INSERT INTO publications VALUES(?,?,1,?,?,?,NULL,?,1,1,1)').run('pub', task, 'p', 'outputs/check', 'abc', 'unknown'))
+      expect(ui.status().outstanding.publications).toBe(1)
+      expect(() => ui.handoff('backup', { targetDir: f.arc })).toThrow('backup_publication_unsettled')
+      expect(() => ui.handoff('restore', { targetDir: f.arc })).toThrow('backup_publication_unsettled')
+      expect(existsSync(f.arc)).toBe(false)
+      expect(app.db.getRuntimeState().last_backup_sha256).toBeNull()
+    } finally { app.close() }
+  } finally { cleanup(f.root) }
+})
+
+it('rejects non-owner access and forged review fields at the actual Typert gateway', async () => {
+  const f = testDirs()
+  const req = createRequire(import.meta.url), dsh = createRequire(req.resolve('@deepseek-ai/dsh/package.json'))
+  const base = createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
+  const load = (name: string, source = base) => import(pathToFileURL(source.resolve(name)).href) as Promise<any>
+  const { Context } = await load('@deepseek-ai/cordis', dsh), host = new Context()
+  const conn = openStore(f.home, () => {})
+  try {
+    for (const name of ['typert-registry', 'api-remote-access', 'api-gateway']) await host.plugin((await load('@deepseek-ai/dsh-' + name)).default)
+    host.provide('clusclawDb', store(conn.db))
+    host.typert.register({ package: '@clusclaw/plugin-ops-ui', face: 'host', schemas: [],
+      model: { objects: [], services: [], events: [] }, invocations: settingsBackupInvocations })
+    await registerSettingsBackup(host)
+    const { Peer } = await load('@deepseek-ai/dsh-client-connection', req)
+    const owner = new Peer(host, { principal: { kind: 'owner' } }), guest = new Peer(host, { principal: { kind: 'non-owner' } })
+    const call = (peer: typeof owner, method: string, request: object) => host.typertGateway
+      .invoke({ peer, namespace: 'cluskit.store', method, args: { request } })
+    const reads = () => [call(guest, 'status', { isOwner: true }), call(guest, 'backup', { targetDir: f.arc }),
+      call(guest, 'restore', { targetDir: f.arc }), call(guest, 'releaseQuarantine', {})]
+    await Promise.all(reads().map(p => expect(p).rejects.toMatchObject({ code: 'remote-access/denied' })))
+    // Even a too-permissive future host policy cannot turn a guest into a
+    // backup owner. This grant exists only in the disposable test Context.
+    const drop = host.remoteAccess.registerPolicy('non-owner', { bindings: () => [{
+      resource: { kind: 'global' },
+      role: { name: 'fixture-backup', resource: 'global', actions: settingsBackupInvocations.map(i => i.namespace + '/' + i.method) },
+    }] })
+    try { await Promise.all(reads().map(p => expect(p).rejects.toThrow('backup_owner_required'))) }
+    finally { drop() }
+    await expect(call(owner, 'releaseQuarantine', { expectedGeneration: 1, holdsReleased: true })).rejects.toThrow('invalid_ops_ui_request')
+    await expect(call(owner, 'status', {})).resolves.toMatchObject({ generation: 1, quarantined: false, review: null })
+    expect(existsSync(f.arc)).toBe(false)
+  } finally { await host.fiber.dispose();conn.close();cleanup(f.root) }
+})
+
+it('waits for the real online lock; only the guarded helper completes an actual backup and valid same-instance restore',async()=>{
+  const f=testDirs()
+  try{
+    prepare(f.home)
+    const live=openStore(f.home,()=>{}),queue=new BackupQueue(f.home)
+    let worker:Promise<void>|undefined
+    const start=(home:string,id:string)=>{worker=performScheduledBackup(home,id,20)}
+    const ui=new SettingsBackup(store(live.db),()=>f.home,{},true,start)
+    const create={action:'backup',targetDir:f.arc,expectedGeneration:1,requestKey:randomUUID(),confirmed:true}
+    const request=ui.schedule(create)
+    try{
+      expect(request.state).toBe('waiting')
+      expect(ui.schedule(create).id).toBe(request.id)
+      expect(()=>ui.schedule({...create,requestKey:randomUUID()})).toThrow('backup_schedule_in_progress')
+      await delay(160)
+      expect(ui.status().latestSchedule?.state).toBe('waiting')
+      expect(existsSync(f.arc)).toBe(false)
+    }finally{live.close()}
+    await worker
+    const done=queue.get(request.id)!
+    expect(done).toMatchObject({id:request.id,state:'completed',result:{generation:1,sha256:expect.stringMatching(/^[a-f0-9]{64}$/)}})
+    expect(existsSync(join(f.arc,'manifest.json'))).toBe(true)
+
+    const next=openStore(f.home,()=>{})
+    const restored=new SettingsBackup(store(next.db),()=>f.home,{},true,start)
+    let receipt
+    try{
+      expect(restored.status().latestSchedule).toMatchObject({state:'completed'})
+      receipt=restored.schedule({action:'restore',targetDir:f.arc,expectedGeneration:1,requestKey:randomUUID(),confirmed:true})
+      await delay(120)
+      expect(queue.get(receipt.id)?.state).toBe('waiting')
+      expect(next.db.getRuntimeState().recovery_generation).toBe(1)
+    }finally{next.close()}
+    await worker
+    expect(queue.get(receipt!.id)).toMatchObject({state:'completed',result:{generation:2,sha256:done.result!.sha256}})
+    const final=openStore(f.home,()=>{})
+    try{
+      expect(final.db.getRuntimeState()).toMatchObject({recovery_generation:2,recovery_quarantine:1,last_backup_sha256:done.result!.sha256})
+      expect(originalLookup(final.db,'saved-provider','original-key').remoteJobId).toBe('remote-a')
+      expect(final.db.readTx(sql=>sql.prepare("SELECT released_at FROM physical_holds WHERE hold_id='hold-a'").get()?.released_at)).toBe(null)
+      expect(releaseQuarantine(final.db,2,'核对后放行').generation).toBe(2)
+    }finally{final.close()}
+  }finally{cleanup(f.root)}
+})
+
+it('does not touch payloads on cancel, expiry, changed generation or replaced restore manifest',async()=>{
+  const f=testDirs()
+  try{
+    prepare(f.home);const initial=backup(f.home,f.arc)
+    const cancelledPath=join(f.root,'cancelled'),expiredPath=join(f.root,'expired'),stalePath=join(f.root,'stale')
+    const live=openStore(f.home,()=>{}),ui=new SettingsBackup(store(live.db),()=>f.home,{},true,()=>{})
+    const request=(targetDir:string,action='backup')=>({action,targetDir,expectedGeneration:1,requestKey:randomUUID(),confirmed:true})
+    let cancelled:string,expired:string,stale:string,source:string
+    try{
+      const requests=new BackupQueue(f.home,()=>Date.now()-16*60_000)
+      const longer=new BackupQueue(f.home)
+      expect(()=>ui.schedule({...request(stalePath),expectedGeneration:2})).toThrow('stale_recovery_generation')
+      expect(()=>ui.schedule({...request(stalePath),confirmed:false})).toThrow('backup_schedule_confirmation_required')
+      expect(()=>ui.schedule(request(join(f.root,'absent'),'restore'))).toThrow('backup_archive_directory_required')
+      cancelled=ui.schedule(request(cancelledPath)).id
+      expect(ui.cancelSchedule({requestId:cancelled,expectedGeneration:1})).toMatchObject({state:'cancelled'})
+      expired=randomUUID()
+      requests.request({id:expired,action:'backup',path:expiredPath,expectedGeneration:1,instanceDigest:backupInstanceDigest(f.home),archiveDigest:null})
+      longer.settleExpiry()
+      stale=ui.schedule(request(stalePath)).id
+      live.db.writeTx(sql=>sql.prepare('UPDATE runtime_state SET recovery_generation=2 WHERE singleton=1').run())
+    }finally{live.close()}
+    for(const id of [cancelled!,expired!,stale!])await performScheduledBackup(f.home,id,15)
+    const queue=new BackupQueue(f.home)
+    expect([queue.get(cancelled!)?.state,queue.get(expired!)?.state,queue.get(stale!)?.state]).toEqual(['cancelled','expired','failed'])
+    expect(queue.get(stale!)?.reason).toBe('instance_changed')
+    for(const p of [cancelledPath,expiredPath,stalePath])expect(existsSync(p)).toBe(false)
+    const next=openStore(f.home,()=>{})
+    try{
+      const current=new SettingsBackup(store(next.db),()=>f.home,{},true,()=>{})
+      source=current.schedule({...request(f.arc,'restore'),expectedGeneration:2}).id
+    }finally{next.close()}
+    // Whitespace is valid JSON, but names a different immutable input receipt.
+    const {appendFileSync}=await import('node:fs');appendFileSync(join(f.arc,'manifest.json'),'\n')
+    await performScheduledBackup(f.home,source!,15)
+    expect(queue.get(source!)).toMatchObject({state:'failed',reason:'archive_changed'})
+    const verify=openStore(f.home,()=>{})
+    try{expect(verify.db.getRuntimeState()).toMatchObject({recovery_generation:2,recovery_quarantine:0,last_backup_sha256:initial.sha256})}
+    finally{verify.close()}
+  }finally{cleanup(f.root)}
+})

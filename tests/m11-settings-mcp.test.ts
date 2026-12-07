@@ -1,0 +1,84 @@
+import {expect,it,vi} from 'vitest'
+import {previewConfig} from '../packages/plugin-ops-mcp/src/config.ts'
+import {emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,
+ type ConnectionRow,type Draft,type ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
+
+const good='SHA256:'+Buffer.from(new Uint8Array(32).fill(79)).toString('base64').slice(0,-1)
+const checked=(d:Draft)=>{const p=publicDraft(d);return {...previewConfig(p.config),stamp:stamp(p)}}
+const local=():Draft=>({...emptyDraft(),name:'Local MCP',command:'/opt/cluskit/bin/clusmcp',args:'--domains=clusconf\nvalue with spaces',env:'FOO,BAR,FOO'})
+const ssh=():Draft=>({...emptyDraft(),name:'SSH MCP',transport:'ssh_stdio',command:'/opt/cluskit/bin/clusmcp',target:{...emptyEndpoint(),host:'Node.Example',username:'ops',fingerprint:good}})
+function row(d:Draft):ConnectionRow{
+ const p=publicDraft(d)
+ return {name:d.name,config:p.config,connectionId:'c1',revision:4,enabled:true,handshakeState:'healthy',
+  hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,tools:[]}
+}
+it('keeps three transport previews equivalent to the server, with no credential read and no SSH environment forwarding',()=>{
+ const original=local(),p=publicDraft(original)
+ expect(p.config).toEqual({transport:'stdio',command:'/opt/cluskit/bin/clusmcp',args:['--domains=clusconf','value with spaces'],env:['BAR','FOO']})
+ expect(previewConfig(p.config).config).toEqual(p.config)
+ for(const httpMode of ['streamable_http','http_sse'] as const){
+  const form:Draft={...emptyDraft(),name:'TLS MCP',transport:'http',httpMode,url:'https://mcp.example/mcp',bearer:'env',bearerEnv:'MCP_KEY'}
+  expect(checked(form).config).toEqual({transport:httpMode,url:'https://mcp.example/mcp',bearerRef:'env:MCP_KEY'})
+ }
+ const host={...ssh(),env:'NO_FORWARDING'}
+ expect(checked(host).config).not.toHaveProperty('env')
+ expect(previewConfig(publicDraft(host).config).config).toEqual(publicDraft(host).config)
+ expect(()=>checked({...original,env:'MCP_KEY=secret'})).toThrow('invalid_env_name')
+ expect(()=>checked({...original,args:'--token=x'})).toThrow('credentials_must_use_secret_slot')
+ expect(()=>checked({...emptyDraft(),name:'HTTP',transport:'http',url:'http://public.example'})).toThrow('untrusted_http_endpoint')
+ expect(()=>checked({...emptyDraft(),name:'HTTP',transport:'http',url:'https://public.example/?token=x'})).toThrow('untrusted_http_endpoint')
+})
+it('rejects the target and jump independently and does not silently weaken SSH trust',()=>{
+ const base=ssh(),withJump={...base,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump'}}
+ expect(fingerprintValid(good)).toBe(true)
+ const wrongPad=good.slice(0,-1)+'B'
+ expect(fingerprintValid(wrongPad)).toBe(false)
+ expect(()=>checked({...base,target:{...base.target,fingerprint:wrongPad}})).toThrow('target_fingerprint_invalid')
+ expect(()=>checked(withJump)).toThrow('jump_fingerprint_invalid')
+ const known={...withJump,jump:{...withJump.jump,trust:'knownHosts' as const,knownHosts:'/var/known_hosts'}}
+ expect(checked(known).config).toMatchObject({target:{fingerprint:good},jump:{knownHosts:'/var/known_hosts'}})
+ expect(()=>checked({...known,jump:{...known.jump,knownHosts:'relative'}})).toThrow('absolute_path_required')
+})
+it('serializes secrets only after the exact preview and never carries them to an altered endpoint',()=>{
+ const start=ssh(),form={...start,target:{...start.target,auth:'password' as const}},receipt=checked(form),secret=vi.fn(()=> 'sensitive-in-dom')
+ expect(receipt.stamp).not.toContain('sensitive-in-dom')
+ expect(JSON.stringify(receipt)).not.toContain('targetPassword')
+ expect(makeSave(form,receipt,undefined,secret)).toMatchObject({secrets:{targetPassword:'sensitive-in-dom'}})
+ expect(secret).toHaveBeenCalledExactlyOnceWith('targetPassword')
+ secret.mockClear()
+ expect(()=>makeSave({...form,name:'Name changed'},receipt,undefined,secret)).toThrow('preview_digest_mismatch')
+ expect(secret).not.toHaveBeenCalled()
+ const existing={...row(form),hasPassword:true}
+ const onlyPublic=fromConnection(existing)
+ expect(onlyPublic.target.auth).toBe('password')
+ expect(JSON.stringify(onlyPublic)).not.toContain('targetPassword')
+ expect(makeSave(form,receipt,existing,()=> '')).toMatchObject({connectionId:'c1',revision:4})
+ expect(makeSave(form,receipt,existing,()=> '')).not.toHaveProperty('secrets')
+ const changed={...form,target:{...form.target,host:'different.example'}}
+ expect(()=>makeSave(changed,checked(changed),existing,()=> '')).toThrow('credential_unavailable')
+})
+it('retains original user draft and requires explicit new compare-and-swap revision after a conflict',()=>{
+ const form={...local(),name:'my edited name'},r=row(local()),preview=checked(form)
+ expect(makeSave(form,preview,r,()=> '')).toMatchObject({name:'my edited name',revision:4})
+ const newer={...r,revision:5,name:'concurrent edit'}
+ // The UI retains form and re-previews it on explicit rebase, not the newer name.
+ const retried=makeSave(form,checked(form),newer,()=> '')
+ expect(retried).toMatchObject({name:'my edited name',revision:5})
+ expect(retried).not.toHaveProperty('secrets')
+ expect(message(Error('revision_conflict: unexpected backend text secret=bad'))).not.toContain('bad')
+})
+it('requires a healthy exact catalog and disables drifted, reserved, write and unannotated tools',()=>{
+ const valid:ToolRow={toolName:'inspect_nodes',digest:'d'.repeat(64),description:'Read',inputSchema:{},readOnlyHint:true,destructiveHint:false,schemaError:null,authorized:false,mode:null,ordinary:false}
+ const c={...row(local()),tools:[valid]}
+ expect(toolEligibility(c,valid)).toEqual({allowed:true,label:'已验只读'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:null})).toEqual({allowed:false,label:'未声明只读'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:false})).toEqual({allowed:false,label:'声明为非只读'})
+ expect(toolEligibility(c,{...valid,destructiveHint:true})).toEqual({allowed:false,label:'危险写操作'})
+ for(const t of [{...valid,readOnlyHint:null},{...valid,destructiveHint:true},{...valid,toolName:'bench_run'},{...valid,schemaError:'schema_changed'}])
+  expect(toolEligibility(c,t).allowed).toBe(false)
+ const grant={...toolDraft(c,valid),authorized:true}
+ expect(scopeCurrent(c,grant)).toBe(true)
+ expect(scopeCurrent({...c,revision:99},grant)).toBe(false)
+ expect(scopeCurrent({...c,tools:[{...valid,digest:'e'.repeat(64)}]},grant)).toBe(false)
+ expect(scopeCurrent({...c,handshakeState:'drifted'},grant)).toBe(false)
+})

@@ -70,7 +70,11 @@ function checkEnvelope(o:GenerateOptions,f:Frame,m:Measurement,window:number,out
  if(m.bytes>maxBytes||m.estimated+output!>Math.floor(window*.9))fail('ops_context_budget_exceeded')
 }
 const shorten=(code:unknown)=>code instanceof Error&&/^[a-z_]{2,96}$/.test(code.message)?code.message:'context_proof_unavailable'
-export interface ManifestInspection {selectionFor(session:string,turn:number):Record<string,SQLOutputValue>[]}
+export interface ManifestInspection {
+ selectionFor(session:string,turn:number):Record<string,SQLOutputValue>[]
+ supportsPolicyRoute(provider:string):boolean
+ probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<void>
+}
 export function installManifest(ctx:Context,materialsRoot:string|((session:Session)=>string),wireOptions:ProviderWireOptions={}):ManifestInspection{
  const wire=installProviderWire(ctx,wireOptions)
  const store=ctx.clusclawDb, frames=new Map<string,Frame>()
@@ -192,5 +196,34 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
  ctx.on('session/event',(s,e)=>{if(e.type==='turn/end'&&isOps(s.id))settle(s.id,e)})
  ctx.on('session/created',async s=>{if(isOps(s.id))for(const e of await s.readEvents(s.inheritedEventCount))settle(s.id,e)})
  ctx.effect(()=>()=>frames.clear())
- return {selectionFor(session:string,turn:number){return store.readTx(tx=>tx.prepare('SELECT * FROM rsi_context_selections WHERE session_id=? AND turn=? ORDER BY created_at,rowid').all(session,turn))}}
+ return {
+  selectionFor(session:string,turn:number){return store.readTx(tx=>tx.prepare('SELECT * FROM rsi_context_selections WHERE session_id=? AND turn=? ORDER BY created_at,rowid').all(session,turn))},
+  supportsPolicyRoute(provider:string){return wire.supports(provider)},
+  // A consenting owner can test a route. This cannot carry a Session, its
+  // history or any caller-controlled input, and reuses the same native POST fence.
+  async probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal){
+   const stop=new AbortController(),signal=AbortSignal.any([stop.signal,AbortSignal.timeout(18_000),...parent?[parent]:[]])
+   check()
+   if(!wire.supports(route.provider))throw Error('ops_physical_wire_unavailable')
+   const prepared=await ctx.llm.prepareCall({...route,maxTokens:256},signal)
+   if(prepared.config.provider!==route.provider||prepared.config.model!==route.model||
+     (route.reasoningEffort!==undefined&&prepared.config.reasoningEffort!==route.reasoningEffort))throw Error('model_policy_route_changed')
+   const messages:GenerateOptions['messages']=[{role:'user',content:[{type:'text',text:'Reply with OK only.'}]}]
+   let body=false,finished=false,replied=false
+   try{
+    const stream=wire.stream({provider:route.provider,signal,abort:reason=>stop.abort(Error(reason)),check:proof=>{
+     check()
+     if(proof){if(proof.maxTokens!==256||proof.bytes>8192)throw Error('model_policy_probe_budget');body=true}
+    }},()=>prepared.stream({...prepared.config,messages,tools:[],signal}))
+    for await(const chunk of stream){
+     if(finished||chunk.type==='tool-call-delta'||chunk.type==='block-start'&&chunk.blockType==='tool-call'||
+       chunk.type==='block-end'&&chunk.block.type==='tool-call')throw Error('model_policy_probe_invalid_reply')
+     if(chunk.type==='text-delta'&&chunk.text.trim()||chunk.type==='block-end'&&chunk.block.type==='text'&&chunk.block.text.trim())replied=true
+     if(chunk.type==='finish'){if(chunk.reason.kind!=='stop')throw Error('model_policy_probe_incomplete');finished=true}
+    }
+    signal.throwIfAborted()
+    if(!body||!replied||!finished)throw Error('model_policy_probe_incomplete')
+   }finally{stop.abort()}
+  },
+ }
 }

@@ -74,7 +74,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
 ## 3. 前端 `plugin-ops-ui` 真实 `ui-slots` 精确挂载清单
 
-全部 Slot 名称均已核对自 `packages/client/ui-conversation/src/client/apply.ts`、`ui-sidebar/src/client/contract/slots.ts`、`ui-session-panel`、`ui-sidebar-right`、`ui-chat/src/client/contract/slots.ts` 与 `ui-settings-account`：
+全部 Slot 名称均已核对自 `packages/client/ui-conversation/src/client/apply.ts`、`ui-sidebar/src/client/contract/slots.ts`、`ui-session-panel`、`ui-sidebar-right`、`ui-chat/src/client/contract/slots.ts` 与原生 `ui-settings` 契约、`ui-settings-general` 外壳：
 
 | 真实 Slot / API 标识 | 类型 & 作用域 | 宿主包源码基准 | `plugin-ops-ui` 注入行为 |
 | :--- | :--- | :--- | :--- |
@@ -86,7 +86,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **`conversation.chat.turnTail`**<br>**`conversation.chat.markdown.fence`** | `ActionCards` 原生通道 | `ui-action-cards/src/client/mount.ts` | 渲染 6 类受控 `ActionCard`（底栏按钮统一 **`查看详情`** + 9 态圆角 Tag）与 `cluskit-chart` Recharts/Heatmap 图表 |
 | **`conversation.chat.assistant-actions`** | `list` / `session` | `ui-chat/src/client/contract/slots.ts#L523` | 仅在消息右下 Hover 栏追加 **「标记为纠正」**（复用原生复制/点赞/Token 用量弹窗） |
 | **`ctx.sidebarRightTabs.register(...)`**<br>**`sidebar.right.pane.tab`** + **`.tab.title`** | Service + `keyed` Slot | `ui-sidebar-right` / `ui-sidebar-documentpreview` | 注册 DockKit 右栏专属 Tab：**`cluskit-matter-detail`（概览/作业对账/双覆盖/回执与资产）**、**`cluskit-asset-topology`**、**`cluskit-perf-chart`**、**`cluskit-bench-revise`**（严格使用 `28×28` 头部尺寸，并与原生 `文件` / `终端` 共存） |
-| **`settings.section`** | `list` / `root` | `ui-settings-account` | 仅注册唯一设置入口 `id: 'cluskit-ops'`（`Cluskit 运维`），内部顶部分段 4 子页：**受控 MCP 管理 / 模型策略 / 备份与恢复 / Skill 管理** |
+| **`settings.section`** | `list` / `root` | `client/ui-settings/src/client/contract/slots.ts` + `ui-settings-general/src/client/SettingsRoot.tsx` | 仅注册唯一设置入口 `id: 'cluskit-ops'`（`Cluskit 运维`），内部顶部分段 4 子页：**受控 MCP 管理 / 模型策略 / 备份与恢复 / Skill 管理** |
 
 > **普通会话零侵入门禁**：以上与业务强相关的前端 Slot（`input.dock`、`composer.dock`、`sessionActivities`、`assistant-actions` 纠正钮）在 `renderer` 入口必须判断 `sessionId === assistantSessionId`；普通会话保持 100% 原生组件，仅受 `plugin-ops-mcp` 后端工具列表按授权注入控制。
 
@@ -144,8 +144,8 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **POD 与故障** | `cluskit.pod.accept` / `activate` / `runNhc` | `{ podRef, taskId, revision, requestKey }` | 严格校验两步分离门禁（换件/成员变/TTL 过期均拒绝上线） |
 | **POD 与故障** | `cluskit.incident.create` / `advanceStep` | `{ targetRef, stepNo, partsReplaced?, evidenceId?, revision }` | 建单或直推步骤 1–5；`partsReplaced=true` 同步触发降级与 `stale` 标记 |
 | **受控 MCP** | `cluskit.mcp` 的 `preview / save / handshake / syncTools / saveToolScope / debug / list` | 每个业务方法只接收一个 `{ request: {...} }`；`list` 无参数；字段见 M4 节 | 服务端核对 owner；授权绑定连接修订与工具摘要，普通会话逐工具显式开放 |
-| **模型与隔离** | `cluskit.policy.saveModelPolicy` | `{ policyId, mode, routerRef?, workerRef?, evalRef?, expectedRevision }` | 仅对新任务或现有任务下一回合生效；`0` 改动不递增修订 |
-| **模型与隔离** | `cluskit.store.backup` / `restore` / `releaseQuarantine` | `{ targetDir, releaseNote? }` | v3 SHA-256 备份/双向闭合恢复/人工核对后解除 `recovery_quarantine` |
+| **模型与隔离** | `cluskit.ui/savePolicySettings` | `{ mode, router, worker, eval, expectedRevision }` | 仅对新任务或现有任务下一回合生效；`0` 改动不递增修订 |
+| **模型与隔离** | `cluskit.store.backup` / `restore` / `releaseQuarantine` | `{targetDir}` / `{expectedGeneration, reviewDigest, reviewedJobs, reviewedEnvironment, releaseNote}`（详见 M11） | 离线维护命令预览 / 复核后解除隔离；确认安排维护用独立 schedule 接口 |
 | **Skill 与 RSI** | `cluskit.rsi.previewImport` / `commitImportDraft` / `readBundleFile` | `{ bundlePayload, expectedSourceSha256?, previewBinding? }` | 支持 4 形态 + 两层目录批量 32 包导入为**惰性草稿**；只读查看资源内容 |
 | **Skill 与 RSI** | `cluskit.rsi.runReplay` / `signProposal` / `rollbackOrDisable` / `clearStale` | `{ proposalId?, skillId, version, revision }` | 三组盲测对比、人工签核发布、`stale` 复审恢复或回滚停用 |
 
@@ -223,3 +223,12 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 | `submitFollowup` | `{sessionId,taskId,requestKey,expectedControlRevision,expectedRevision,content,materialIds?}` | 只向同会话的确定任务提交，引用材料必须属于该会话；暂停时仅排队，不提前唤起执行。 |
 
 后续右栏/设置接收已校验来源的目标导航（不授权操作）：`cluskit-ui:task-detail` 携带当前会话与任务 ID，`cluskit-ui:settings` 携带目标子页。处理方须重新按当前可见会话核对对象。任何业务写入仍走上述或相应领域的受控 RPC；浏览器事件不是授权依据。
+
+### M11 原生设置与配置边界（锁定宿主实码）
+
+- `settings.section` 是 root/list，由 `settings.section.view` 按 ID 挂载，页面只收到 `close()`。导航图标是同 ID 的 `settings.section.icon`。设置面板为宿主唯一的导航和弹窗，不存在任意插件可调用的全局 `ctx.settings.open()`。会话摘要、隔离提醒使用原生 launcher 和本插件的 section 导航；不能依靠浏览器事件取得业务权限。几何以宿主原生宽 824px、自适应视口高度为准，不克隆一个固定框。
+- MCP 配置预检与登记都不接触对端，显式握手和同步之后才有可审查工具；连接修订、工具签名及人工授权分开。普通会话不因设置保存自动获得工具。SSH 逐个验证目标与跳板，分别使用明确指纹或严格的 known_hosts；SSH 远端不支持发送任意环境变量，仅本地 Stdio 支持环境名称白名单。秘密只在显式保存时送达，列表不回显秘密；版本冲突保留非秘密草稿并重新预检。
+- `cluskit.ui/policySettings`、`savePolicySettings`、`probePolicySettings` 都在 owner 端检查权限。模型目录由与宿主原生模型页相同的 provider/model 服务读取，实际能力以最后一次发出请求的物理发送边界为准。Router / Worker / Eval 连同推理强度以一个修订暂存，下一次真实助手回合才采纳；设置不会中断在途回合或改变普通会话。显式试答只发送固定的无工具、无会话内容短句；不证明模型能进行工具调用。
+- `cluskit.store/status|backup|restore|releaseQuarantine`：运行中可由本人预览离线命令，或在支持独立维护进程的环境明确确认 `schedule`。后者把一次有期请求存入实例私有维护队列并启动专用 Node 子进程（无 shell）。工作期间不复制、不覆盖、不停止宿主；15 分钟内由本人停机后，重取真实排他锁，在锁内核对原实例/代际/当前请求，恢复另校验所选清单摘要。等待中可由 `cancelScheduled` 取消；生效后由维护队列记录实际 v3 结果而非预先报成功。受 systemd 整组回收或缺少独立 Node 能力时明确给出手工 CLI，不假设后台进程可存活。v3 产物为带清单的目录，不是原型示意压缩包。手工释放必须复核实际恢复代数、当前未结任务和环境摘要并记录说明；不会恢复旧工具授权、重派发、旁路外部查证或释放物理占用。定期操作遵循同一离线维护窗口，未部署外部调度时不宣称已配置自动备份。
+- `cluskit.rsi/previewImport`、`commitImportDraft`、`bundleDetail`、`readBundleFile`：只处理显式选择的文档/目录/ZIP/批量文件字节，不将浏览器本地路径当作服务端读取授权。预检绑定版本、内容和作用域，编辑后重新预检。资源和原文只读且惰性；普通会话不会自动得到导入内容。
+- 同一受控 MCP 子页折叠区可登记定时发现计划，默认不启用。服务器在 `saveDiscoveryPlan` 复验来源、版本与三项专用只读工具摘要，操作者逐次核对目标、时区、Cron 与漏跑策略。仅登记不开启扫描；即时扫描和手工入库仍在助手右栏，普通会话没有新增入口。

@@ -1,0 +1,370 @@
+import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode,type FormEvent} from 'react'
+import type {SkillFileMeta,SkillRef} from '../../plugin-rsi-eval/src/skill-import.ts'
+import type {ReplayReport} from '../../plugin-rsi-eval/src/replay-eval.ts'
+import {
+ prepareSkillUpload,skillDisplayBytes,skillError,skillScopes,skillSelections,skillStateLabel,skillTextBlocks,
+ type PreparedUpload,type SkillImportPreview,type SkillStored,type UploadKind,
+} from './settings-skills-model.ts'
+import './settings-skills.css'
+
+export type SkillSettingsCall=<T>(uri:string,input:object,signal?:AbortSignal)=>Promise<T>
+export interface SkillSettingsProps {call:SkillSettingsCall;signal?:AbortSignal|undefined;quarantined?:boolean|undefined}
+type Shared={call:SkillSettingsCall;signal:AbortSignal|undefined;quarantined:boolean}
+type FileView=SkillFileMeta&{encoding:'utf-8'|'base64';content:string}
+type BundleDetail=SkillStored&{files:SkillFileMeta[]}
+type Candidate={candidateId:string;taskId:string|null;sourceKind:string;summary:string;draftMarkdown:string;status:string}
+type Proposal={proposalId:string;skillId:string;status:string;revision:number;suiteId:string;publishedVersion:number|null}
+type ReplayList={candidates:Candidate[];proposals:Proposal[];suites:{suiteId:string;caseCount:number}[]}
+type Report={status:string;revision:number;draftMarkdown:string;report:ReplayReport|null}
+type Memory={title:string;memoryId:string;reviewState:string;pinned:boolean}
+const uri=(method:string)=>'cluskit.rsi/'+method
+const bundleKey=(row:SkillRef)=>row.skillId+'@'+row.version
+const uploadLabels:Record<UploadKind,string>={document:'SKILL.md 单文件',directory:'单目录',zip:'ZIP 压缩包',batch:'两层目录批量'}
+const roles:Record<SkillFileMeta['role'],string>={main:'主文档',reference:'参考文档',asset:'资源',script:'惰性脚本',other:'附带文件'}
+const reasons:Record<string,string>={hardware_changed:'关联硬件已更换。',topology_changed:'关联拓扑已变化。',parser_version_changed:'测项的结果解析版本已更新。',parts_replaced:'已记录换件。'}
+const short=(sha:string)=>sha.length>16?sha.slice(0,8)+'…'+sha.slice(-6):sha
+function localSignal(parent:AbortSignal|undefined,local:AbortSignal){return parent?AbortSignal.any([parent,local]):local}
+function skillRef({skillId,version}:SkillRef):SkillRef{return {skillId,version}}
+function Notes({value}:{value:string|null}){return value?<p className="cluskit-sk-status" role="status">{value}</p>:null}
+function Tag({value}:{value:SkillStored['reviewState']}){return <span className="cluskit-sk-tag" data-state={value}>{skillStateLabel[value]}</span>}
+function Modal({title,children,onClose,busy=false}:{title:string;children:ReactNode;onClose:()=>void;busy?:boolean}){
+ const ref=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),label=useId()
+ useLayoutEffect(()=>{
+  const node=ref.current
+  if(!node)return
+  const doc=node.ownerDocument,opener=doc.activeElement
+  node.showModal()
+  const outer=(e:KeyboardEvent)=>{
+   if((e.key!=='Escape'&&e.key!=='Tab')||Array.from(doc.querySelectorAll('dialog:modal')).at(-1)!==node)return
+   // The host Settings shell also listens on document, including when a form
+   // control disables itself and focus briefly falls back to the body.
+   e.stopImmediatePropagation()
+   if(e.key!=='Tab')return
+   const tabs=Array.from(node.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]'))
+    .filter(el=>el.tabIndex>=0&&!el.matches(':disabled,input[type=radio]:not(:checked)')&&el.getClientRects().length>0)
+   const first=tabs[0],last=tabs.at(-1),active=doc.activeElement
+   if(!first||!node.contains(active)||active===heading.current||(e.shiftKey?active===first:active===last)){
+    e.preventDefault()
+    const target=(e.shiftKey?last:first)??heading.current
+    target?.focus({preventScroll:true})
+   }
+  }
+  doc.addEventListener('keydown',outer,true)
+  return ()=>{
+   doc.removeEventListener('keydown',outer,true)
+   if(node.open)node.close()
+   if(opener instanceof HTMLElement&&opener.isConnected)opener.focus({preventScroll:true})
+  }
+ },[])
+ useLayoutEffect(()=>{
+  const node=ref.current
+  if(node?.open&&!node.contains(node.ownerDocument.activeElement))heading.current?.focus({preventScroll:true})
+ },[busy])
+ return <dialog ref={ref} aria-labelledby={label} className="cluskit-sk-modal"
+  onClose={e=>{if(e.currentTarget.isConnected&&!e.currentTarget.open)onClose()}} onCancel={e=>{if(busy)e.preventDefault()}}>
+  <div className="cluskit-sk-modal-header"><h2 id={label} ref={heading} tabIndex={-1}>{title}</h2><button type="button" aria-label="关闭" disabled={busy} onClick={()=>ref.current?.close()}>×</button></div>
+  {children}
+ </dialog>
+}
+function inlineText(text:string):ReactNode[]{
+ const out:ReactNode[]=[]
+ const markers=/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/gu
+ let at=0
+ for(const m of text.matchAll(markers)){
+  if(m.index>at)out.push(text.slice(at,m.index))
+  const raw=m[0]
+  out.push(raw[0]==='`'?<code key={m.index}>{raw.slice(1,-1)}</code>:raw.startsWith('**')?<strong key={m.index}>{raw.slice(2,-2)}</strong>:<em key={m.index}>{raw.slice(1,-1)}</em>)
+  at=m.index+raw.length
+ }
+ if(at<text.length)out.push(text.slice(at))
+ return out
+}
+function Preview({source}:{source:string}){
+ return <div className="cluskit-sk-markdown" data-testid="cluskit-skill-inert-preview">
+  {skillTextBlocks(source).map((b,i)=>b.kind==='heading'?<div key={i} role="heading" aria-level={Math.min(6,(b.level??1)+2)} className="cluskit-sk-heading">{inlineText(b.text)}</div>
+   :b.kind==='code'?<pre key={i}>{b.text}</pre>
+   :b.kind==='bullet'?<p key={i} className="cluskit-sk-bullet">{inlineText(b.text)}</p>
+   :<p key={i}>{inlineText(b.text)}</p>)}
+ </div>
+}
+function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;onDone:(n:number)=>void}){
+ const [kind,setKind]=useState<UploadKind>('document'),[upload,setUpload]=useState<PreparedUpload|null>(null),[busy,setBusy]=useState(false)
+ const [preview,setPreview]=useState<SkillImportPreview|null>(null),[checked,setChecked]=useState<string[]>([]),[edit,setEdit]=useState<Record<string,string>>({})
+ const [dirty,setDirty]=useState(false),[error,setError]=useState<string|null>(null)
+ const input=useRef<HTMLInputElement>(null),change=useRef<AbortController|null>(null)
+ const commitKey=useRef<{signature:string;requestKey:string}|null>(null)
+ const invalidated=useRef(0),kindGroup=useId(),folder=kind==='directory'||kind==='batch'
+ useEffect(()=>()=>change.current?.abort(),[])
+ function fresh(next:UploadKind){
+  invalidated.current++;change.current?.abort();setKind(next);setUpload(null);setPreview(null);setDirty(false);setChecked([]);setEdit({});setError(null);setBusy(false)
+ }
+ async function choose(files:File[]){
+  const gen=++invalidated.current
+  change.current?.abort();const controller=new AbortController();change.current=controller
+  setUpload(null);setPreview(null);setDirty(false);setChecked([]);setEdit({});setError(null);setBusy(true)
+  let msg:string|null=null
+  try{
+   const value=await prepareSkillUpload(kind,files,localSignal(shared.signal,controller.signal))
+   if(gen===invalidated.current)setUpload(value)
+  }catch(e){msg=e instanceof TypeError?'所选 SKILL.md 不是有效的 UTF-8 文本。':skillError(e)}
+  finally{if(gen===invalidated.current){setBusy(false);setError(msg)}}
+ }
+ async function preflight(){
+  if(!upload||busy)return
+  setError(null);setBusy(true)
+  try{
+   const scopes=preview?skillScopes(edit,preview):undefined
+   const response=await shared.call<SkillImportPreview>(uri('previewImport'),{bundlePayload:upload.bundlePayload,...scopes?{scopes}:{}},shared.signal)
+   setPreview(response);setDirty(false);setEdit({})
+   const available=response.candidates.flatMap(x=>'error'in x?[]:[x])
+   // Conflicting candidates are deliberately left unselected for a choice.
+   setChecked(available.filter(x=>checked.includes(x.candidatePath)||!preview&&!x.conflicts.length).map(x=>x.candidatePath))
+  }catch(e){setError(skillError(e))}
+  finally{setBusy(false)}
+ }
+ const conflict=Boolean(preview?.candidates.some(c=>!('error'in c)&&checked.includes(c.candidatePath)&&c.conflicts.some(x=>checked.includes(x))))
+ async function commit(){
+  if(!upload||!preview||busy||dirty||conflict||shared.quarantined)return
+  setError(null);setBusy(true)
+  try{
+   const selections=skillSelections(preview,checked),signature=JSON.stringify(selections)
+   if(commitKey.current?.signature!==signature)commitKey.current={signature,requestKey:crypto.randomUUID()}
+   const r=await shared.call<{drafts:SkillRef[]}>(uri('commitImportDraft'),{bundlePayload:upload.bundlePayload,selections,requestKey:commitKey.current.requestKey},shared.signal)
+   onDone(r.drafts.length)
+  }catch(e){setError(skillError(e));setDirty(true)}
+  finally{setBusy(false)}
+ }
+ return <Modal title="手动导入 Skill" onClose={onClose} busy={busy}>
+  <div className="cluskit-sk-body">
+   <fieldset className="cluskit-sk-source"><legend>从本机选择文件或目录</legend>{Object.entries(uploadLabels).map(([v,label])=>
+    <label key={v}><input type="radio" name={kindGroup} value={v} checked={kind===v} disabled={busy} onChange={()=>fresh(v as UploadKind)}/>{label}</label>)}</fieldset>
+   <div className="cluskit-sk-file"><input ref={input} key={kind} type="file" aria-label={folder?'选择 Skill 目录':'选择 Skill 文件'} disabled={busy}
+    {...(folder?{webkitdirectory:'',multiple:true}:{accept:kind==='zip'?'.zip':'.md'})}
+    onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';if(files.length)void choose(files)}}/>
+   {upload&&<span>已选择 {skillDisplayBytes(upload.size)} · 忽略 {upload.ignored+(preview?.ignored??0)} 个系统元数据</span>}</div>
+   {preview&&<div className="cluskit-sk-group" aria-label="候选 Skill">
+    <h3>发现 {preview.candidates.length} 个候选（上限 32）</h3>
+    {preview.candidates.map(c=><div key={c.candidatePath} className="cluskit-sk-candidate">
+     {'error'in c?<><strong>{c.candidatePath}</strong><span className="cluskit-sk-tag" data-state="stale">不可导入</span><p>{skillError(c.error)}</p></>:
+     <><label><input type="checkbox" checked={checked.includes(c.candidatePath)} disabled={busy} onChange={e=>{const selected=e.currentTarget.checked;setChecked(rows=>selected?[...rows,c.candidatePath]:rows.filter(x=>x!==c.candidatePath))}}/> {c.name}</label>
+      <span className="cluskit-sk-tag" data-state="active">预检通过</span>
+      <p>{c.candidatePath} · {c.files.length} 个文件 · {skillDisplayBytes(c.sizeBytes)}</p>
+      <p>{(['main','reference','asset','script','other'] as const).flatMap(role=>{const count=c.files.filter(f=>f.role===role).length;return count?[roles[role]+' ×'+count]:[]}).join(' · ')}</p>
+      <label>作用域 <input value={edit[c.candidatePath]??c.scopeLabel} maxLength={40} disabled={busy} onChange={e=>{const v=e.target.value;setEdit(r=>({...r,[c.candidatePath]:v}));setDirty(true)}}/></label>
+      <small title={c.sourceSha256}>内容摘要 {short(c.sourceSha256)}</small>
+      {c.conflicts.length>0&&<p>和其他候选内容或作用域冲突，请只选一个。</p>}</>}
+    </div>)}
+   </div>}
+   <aside className="cluskit-sk-note"><strong>导入只创建惰性草稿</strong><p>主文档不超过 48 KiB，单文件不超过 1 MiB，单包不超过 128 个文件 / 4 MiB，批量不超过 32 MiB。ZIP 不接受软链、隐藏文件或加密内容。</p><p>脚本、HTML 和 SVG 只存档，不自动注入或执行。更改作用域后需要重新预检。</p></aside>
+   <Notes value={error}/>
+  </div>
+  <div className="cluskit-sk-footer"><button type="button" disabled={busy} onClick={onClose}>取消</button>
+   <button type="button" disabled={!upload||busy} onClick={()=>void preflight()}>{busy?'处理中…':'批量离线预检'}</button>
+   <button type="button" className="cluskit-sk-primary" disabled={!preview||busy||!checked.length||dirty||conflict||shared.quarantined} onClick={()=>void commit()}>确认导入 {checked.length} 个草稿</button></div>
+ </Modal>
+}
+
+function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:SkillStored;versions:SkillStored[];onClose:()=>void;onChanged:()=>void}){
+ const [detail,setDetail]=useState<BundleDetail|null>(null),[file,setFile]=useState<FileView|null>(null),[prior,setPrior]=useState<FileView|null>(null)
+ const [path,setPath]=useState('SKILL.md'),[tab,setTab]=useState<'preview'|'source'|'diff'>('preview'),[error,setError]=useState<string|null>(null)
+ const [action,setAction]=useState<'disable'|'rollback'|null>(null),[busy,setBusy]=useState(false)
+ const previous=versions.filter(x=>x.skillId===row.skillId&&x.version<row.version).sort((a,b)=>b.version-a.version)[0]
+ const restore=versions.filter(x=>x.skillId===row.skillId&&x.version<row.version&&x.reviewState==='revoked'&&String(x.sourceKind)==='rsi_proposal').sort((a,b)=>b.version-a.version)[0]
+ const signed=String(row.sourceKind)==='rsi_proposal'
+ const readFile=(of:SkillRef,filePath:string,sig:AbortSignal)=>shared.call<FileView>(uri('readBundleFile'),{...skillRef(of),path:filePath},sig)
+ useEffect(()=>{
+  const controller=new AbortController(),sig=localSignal(shared.signal,controller.signal)
+  void shared.call<BundleDetail>(uri('bundleDetail'),skillRef(row),sig).then(x=>{if(!sig.aborted)setDetail(x)},e=>{if(!sig.aborted)setError(skillError(e))})
+  return ()=>controller.abort()
+ },[row.skillId,row.version,shared.signal,shared.call])
+ useEffect(()=>{
+  const controller=new AbortController(),sig=localSignal(shared.signal,controller.signal)
+  setFile(null);setPrior(null);setError(null)
+  void readFile(row,path,sig).then(x=>{if(!sig.aborted)setFile(x)},e=>{if(!sig.aborted)setError(skillError(e))})
+  if(tab==='diff'&&previous)void readFile(previous,'SKILL.md',sig).then(x=>{if(!sig.aborted)setPrior(x)},e=>{if(!sig.aborted)setError(skillError(e))})
+  return ()=>controller.abort()
+ },[row.skillId,row.version,path,tab,previous?.version,shared.signal,shared.call])
+ async function change(enabled?:boolean){
+  if(busy||shared.quarantined)return
+  setBusy(true);setError(null)
+  try{
+   if(enabled!==undefined){
+    await shared.call(uri('bindSkill'),{...skillRef(row),revision:row.revision,enabled},shared.signal)
+    setError(enabled?'已为个人运维助手启用。':'已取消个人运维助手引用。')
+   }else{
+    await shared.call(uri('rollbackOrDisable'),{...skillRef(row),revision:row.revision,...action==='rollback'&&restore?{restoreVersion:restore.version}:{}},shared.signal)
+    onChanged();onClose()
+   }
+  }catch(e){setError(skillError(e))}
+  finally{setBusy(false)}
+ }
+ function switchView(next:'preview'|'source'|'diff'){setPath('SKILL.md');setTab(next)}
+ return <Modal title="Skill 内容与附带资源只读查看器" onClose={onClose} busy={busy}>
+  <div className="cluskit-sk-body">
+   <div className="cluskit-sk-line"><h3>{row.scopeLabel}</h3><Tag value={row.reviewState}/><span>版本 v{row.version} · <code title={row.sourceSha256}>{short(row.sourceSha256)}</code></span></div>
+   {row.reviewState==='stale'&&<p className="cluskit-sk-note">{row.staleReason?reasons[row.staleReason]??'关联依据已变化。':'关联依据已变化。'}此版本已停止注入。核对现状、用新证据完成评测后可复审。</p>}
+   <div className="cluskit-sk-tab" aria-label="源码与渲染视图">
+    <button type="button" aria-pressed={tab==='preview'} onClick={()=>switchView('preview')}>渲染预览</button>
+    <button type="button" aria-pressed={tab==='source'&&path==='SKILL.md'} onClick={()=>switchView('source')}>SKILL.md 原文源码</button>
+    <button type="button" aria-pressed={tab==='diff'} disabled={!previous} onClick={()=>switchView('diff')}>版本差异{previous?'（对比 v'+previous.version+'）':''}</button>
+   </div>
+   {!file?<p>正在读取已存档内容…</p>:file.encoding==='base64'?<div className="cluskit-sk-code"><p>二进制内容不执行，仅显示原始 Base64。</p><pre>{file.content}</pre></div>:
+    tab==='preview'&&path==='SKILL.md'?<Preview source={file.content}/>:
+    tab==='diff'?<div className="cluskit-sk-diff"><div><h4>上一版 v{previous?.version}</h4><pre>{prior?.content??'正在读取上一版…'}</pre></div>
+    <div><h4>当前版 v{row.version}</h4><pre>{file.content}</pre></div></div>:<pre className="cluskit-sk-code" data-testid="cluskit-skill-source">{file.content}</pre>}
+   {detail&&<div className="cluskit-sk-group"><h3>附带资源 · 只读惰性存档</h3>
+    {detail.files.filter(f=>f.path!=='SKILL.md').length===0?<p>该版本没有附带资源。</p>:<ul className="cluskit-sk-list">
+     {detail.files.filter(f=>f.path!=='SKILL.md').map(f=><li key={f.path}><strong>{f.path}</strong><span>{roles[f.role]} · {skillDisplayBytes(f.sizeBytes)}</span>
+      <button type="button" onClick={()=>{setPath(f.path);setTab('source')}}>{f.role==='script'?'查看源码':'只读查看'}</button></li>)}</ul>}
+   </div>}
+   <Notes value={error}/>
+   {action&&<div className="cluskit-sk-confirm"><strong>{action==='rollback'?'确认回滚至 v'+restore?.version+'？':'确认停用此 Skill？'}</strong>
+    <button type="button" disabled={busy} onClick={()=>setAction(null)}>取消</button>
+    <button type="button" disabled={busy||shared.quarantined} onClick={()=>void change()}>确认</button></div>}
+  </div>
+  <div className="cluskit-sk-footer"><button type="button" disabled={busy} onClick={onClose}>返回 Skill 管理</button>
+   {row.reviewState==='active'&&<><button type="button" disabled={busy||shared.quarantined} onClick={()=>void change(true)}>为个人运维助手启用</button>
+     <button type="button" disabled={busy||shared.quarantined} onClick={()=>void change(false)}>取消助手引用</button></>}
+   {signed&&row.reviewState==='active'&&restore&&<button type="button" disabled={busy||shared.quarantined} onClick={()=>setAction('rollback')}>回滚至 v{restore.version}</button>}
+   {signed&&(row.reviewState==='active'||row.reviewState==='stale')&&<button type="button" disabled={busy||shared.quarantined} onClick={()=>setAction('disable')}>停用此 Skill</button>}
+  </div>
+ </Modal>
+}
+
+const defaultSuite={id:'',goal:'',prompt:'',scope:'',required:'',forbidden:'',holdout:''}
+const byLine=(s:string)=>s.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean)
+function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:ReplayList|null;bundles:SkillStored[];reload:()=>void}){
+ const [selected,setSelected]=useState(''),[edition,setEdition]=useState<Report|null>(null),[copy,setCopy]=useState(false)
+ const [work,setWork]=useState(false),[message,setMessage]=useState<string|null>(null)
+ const [newCandidate,setNewCandidate]=useState(''),[newSuite,setNewSuite]=useState(''),[newId,setNewId]=useState(''),[draft,setDraft]=useState('')
+ const [suite,setSuite]=useState(defaultSuite),[confirm,setConfirm]=useState(false)
+ const current=state?.proposals.find(p=>p.proposalId===selected)
+ const stale=current?bundles.find(b=>b.skillId===current.skillId&&b.reviewState==='stale'):undefined
+ useEffect(()=>{
+  if(!selected)return
+  const c=new AbortController(),signal=localSignal(shared.signal,c.signal)
+  setEdition(null);setConfirm(false)
+  void shared.call<Report>(uri('getReplayReport'),{proposalId:selected},signal).then(r=>{if(!signal.aborted)setEdition(r)},e=>{if(!signal.aborted)setMessage(skillError(e))})
+  return ()=>c.abort()
+ },[selected,current?.revision,shared.signal,shared.call])
+ const eligible=edition?.status==='ready_to_sign'&&edition.report?.eligible===true
+ async function doWork(fn:()=>Promise<void>){
+  if(work||shared.quarantined)return
+  setWork(true);setMessage(null)
+  try{await fn()}catch(e){setMessage(skillError(e))}finally{setWork(false)}
+ }
+ async function create(e:FormEvent){
+  e.preventDefault()
+  await doWork(async()=>{
+   const meta=await shared.call<{revision:number}>(uri('getEvalPolicy'),{},shared.signal)
+   const r=await shared.call<{proposalId:string}>(uri('createProposal'),{candidateId:newCandidate,skillId:newId.trim(),draftMarkdown:draft,suiteId:newSuite,expectedPolicyRevision:meta.revision},shared.signal)
+   setSelected(r.proposalId);reload();setMessage('已建立评测提案，尚未生效。')
+  })
+ }
+ async function freeze(e:FormEvent){
+  e.preventDefault()
+  await doWork(async()=>{
+   await shared.call(uri('freezeSuite'),{suiteId:suite.id.trim(),cases:[{goal:suite.goal,prompt:suite.prompt,scope_label:suite.scope,
+    required_text:byLine(suite.required),forbidden_reuse:byLine(suite.forbidden),holdout_task_ids:byLine(suite.holdout)}]},shared.signal)
+   setNewSuite(suite.id.trim());setSuite(defaultSuite);reload();setMessage('已冻结留出用例。')
+  })
+ }
+ async function replay(){
+  if(!current||!edition)return
+  await doWork(async()=>{
+   const r=await shared.call<{revision:number;report:ReplayReport}>(uri('runReplay'),{proposalId:current.proposalId,revision:edition.revision},shared.signal)
+   setEdition({...edition,...r,status:r.report.eligible?'ready_to_sign':'rejected'});reload();setMessage('离线三组评测已结束。')
+  })
+ }
+ async function sign(){
+  if(!current||!edition||!eligible||!confirm)return
+  await doWork(async()=>{
+   if(stale)await shared.call(uri('clearStale'),{...skillRef(stale),revision:stale.revision,proposalId:current.proposalId,proposalRevision:edition.revision},shared.signal)
+   else await shared.call(uri('signProposal'),{proposalId:current.proposalId,revision:edition.revision},shared.signal)
+   setConfirm(false);reload();setMessage('人工签核已完成。可以在对应版本中选择为助手启用。')
+  })
+ }
+ return <section className="cluskit-sk-group" aria-label="Skill 提案与离线评测">
+  <h3>Skill 提案与离线评测</h3><p>候选来自对话纠正或实际任务验收。三组使用同一已固定的评测模型，不启用任何工具。</p>
+  {state?.proposals.length?<label>提案 <select value={selected} onChange={e=>setSelected(e.target.value)}>
+   <option value="">选择待核对提案</option>{state.proposals.map(p=><option key={p.proposalId} value={p.proposalId}>{p.skillId} · v{p.revision}</option>)}</select></label>:
+   <p>暂无提案。可以用已沉淀的经验和冻结用例建立提案。</p>}
+  {edition&&<div className="cluskit-sk-report">
+   {edition.report?<><div className="cluskit-sk-metrics">{(['A','B','C'] as const).map((arm,i)=><div key={arm}><strong>组 {arm} · {['无经验基线','现行策略','候选策略'][i]}</strong>
+    <span>通过 {edition.report!.passCount[arm]} / {edition.report!.totalCases}</span></div>)}</div>
+    <p>候选净增 {edition.report.positivePairs} 个正向配对 · 退步 {edition.report.regressionPairs} · 禁复用命中 {edition.report.forbiddenHits}</p>
+    <details><summary>逐例结果</summary><table><thead><tr><th>用例</th><th>组 A</th><th>组 B</th><th>组 C</th></tr></thead><tbody>
+     {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></details></>:<p>还没有完整的离线评测结果。</p>}
+   <div className="cluskit-sk-line"><button type="button" disabled={work||shared.quarantined||!['pending_eval','ready_to_sign','rejected'].includes(edition.status)} onClick={()=>void replay()}>{edition.report?'重跑离线评测':'运行离线评测'}</button>
+    <button type="button" onClick={()=>setCopy(true)}>预览 SKILL.md</button>
+    <button type="button" disabled={work||shared.quarantined||!eligible} onClick={()=>setConfirm(true)}>{stale?'复审生效':'签核生效'}</button></div>
+   {confirm&&<div className="cluskit-sk-confirm"><strong>确认签核这个版本？</strong><button type="button" onClick={()=>setConfirm(false)}>取消</button>
+    <button type="button" disabled={work||shared.quarantined||!eligible} onClick={()=>void sign()}>确认签核</button></div>}
+  </div>}
+  {copy&&edition&&<Modal title="提案 SKILL.md 预览" onClose={()=>setCopy(false)}><div className="cluskit-sk-body"><Preview source={edition.draftMarkdown}/></div></Modal>}
+  <details className="cluskit-sk-details"><summary>从经验建立提案</summary><form onSubmit={create} className="cluskit-sk-form">
+   <label>来源经验 <select value={newCandidate} required onChange={e=>{const v=e.target.value;setNewCandidate(v);const c=state?.candidates.find(x=>x.candidateId===v);setDraft(c?.draftMarkdown??'')}}>
+    <option value="">选择来源</option>{state?.candidates.map(c=><option key={c.candidateId} value={c.candidateId}>{c.summary.slice(0,85)}</option>)}</select></label>
+   <label>评测套件 <select value={newSuite} required onChange={e=>setNewSuite(e.target.value)}><option value="">选择冻结用例</option>{state?.suites.map(x=><option key={x.suiteId} value={x.suiteId}>{x.suiteId}（{x.caseCount} 例）</option>)}</select></label>
+   <label>Skill 名称 <input required maxLength={80} value={newId} onChange={e=>setNewId(e.target.value)}/></label>
+   <label>候选 Skill 正文<textarea required rows={4} maxLength={48000} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
+   <button type="submit" disabled={work||shared.quarantined}>建立提案</button>
+  </form></details>
+  <details className="cluskit-sk-details"><summary>冻结新的评测用例</summary><form className="cluskit-sk-form" onSubmit={freeze}>
+   {([['id','套件名称',true],['goal','本例目标',true],['prompt','发给评测模型的输入',true],['scope','专业范围',true],['required','必须命中（每行一项）',true],['forbidden','禁止复用（每行一项）',false],['holdout','留出的真实任务 ID（每行一项）',false]] as const).map(([key,label,required])=>
+    <label key={key}>{label}{['prompt','required','forbidden','holdout'].includes(key)?<textarea required={required} rows={2} value={suite[key]} onChange={e=>setSuite(v=>({...v,[key]:e.target.value}))}/>:
+    <input required={required} value={suite[key]} onChange={e=>setSuite(v=>({...v,[key]:e.target.value}))}/>}</label>)}
+   <button type="submit" disabled={work||shared.quarantined}>冻结用例</button>
+  </form></details>
+  <Notes value={work?'操作正在进行…':message}/>
+ </section>
+}
+
+export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps){
+ const [bundles,setBundles]=useState<SkillStored[]>([]),[replay,setReplay]=useState<ReplayList|null>(null),[memories,setMemories]=useState<Memory[]>([])
+ const [loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null)
+ const [importing,setImporting]=useState(false),[chosen,setChosen]=useState<string|null>(null),[generation,setGeneration]=useState(0)
+ const shared:Shared={call,signal,quarantined},picked=bundles.find(b=>bundleKey(b)===chosen),reload=()=>setGeneration(n=>n+1)
+ useEffect(()=>{
+  const c=new AbortController(),request=localSignal(signal,c.signal)
+  setLoading(true);setError(null)
+  const opts={limit:20}
+  void Promise.allSettled([
+   call<SkillStored[]>(uri('listBundles'),{},request),
+   call<ReplayList>(uri('listReplay'),{},request),
+   call<Memory[]>(uri('listMemories'),opts,request),
+  ]).then(([a,b,m])=>{
+   if(request.aborted)return
+   if(a.status==='fulfilled')setBundles(a.value)
+   if(b.status==='fulfilled')setReplay(b.value)
+   if(m.status==='fulfilled')setMemories(m.value)
+   const failed=[a,b,m].find(v=>v.status==='rejected')
+   if(failed?.status==='rejected')setError(skillError(failed.reason))
+   setLoading(false)
+  })
+  return ()=>c.abort()
+ },[call,signal,generation])
+ return <div className="cluskit-sk-settings" data-testid="cluskit-settings-skills">
+  <header className="cluskit-sk-header"><div><h2>Skill 管理</h2><p>审查由对话与任务产生的经验，管理版本和惰性资源。</p></div>
+  <div className="cluskit-sk-line"><button type="button" disabled={loading} onClick={reload}>刷新</button><button type="button" className="cluskit-sk-primary" disabled={quarantined} onClick={()=>setImporting(true)}>＋ 手动导入 Skill</button></div></header>
+  {quarantined&&<p className="cluskit-sk-note">恢复隔离期间只读；导入、签核、启用、停用和评测暂不可用。</p>}
+  <Notes value={error??message}/>
+  {loading&&<p role="status">正在读取已保存的版本…</p>}
+  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload}/>
+  <section className="cluskit-sk-group" aria-label="已保存 Skill 版本"><h3>已保存 Skill 版本</h3>
+   {!loading&&bundles.length===0&&<p>暂无已保存的 Skill。</p>}
+   <ul className="cluskit-sk-list">
+    {bundles.map(b=><li key={bundleKey(b)}><div><strong>{b.scopeLabel}</strong><p>版本 v{b.version} · <code title={b.sourceSha256}>{short(b.sourceSha256)}</code></p></div>
+     <Tag value={b.reviewState}/>
+     <button type="button" onClick={()=>setChosen(bundleKey(b))}>只读查看</button></li>)}
+   </ul>
+  </section>
+  <section className="cluskit-sk-group" aria-label="个人长期记忆只读概览"><h3>个人长期记忆</h3>
+   <p>只读概览。可以在个人运维助手对话中维护记忆；当前显示 {memories.length} 条。</p>
+   <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong>{m.pinned&&<span>已置顶</span>}
+    <span>{m.reviewState==='active'?'已生效':m.reviewState==='stale'?'待复审':m.reviewState==='revoked'?'已撤销':'草稿'}</span></li>)}</ul>
+  </section>
+  {importing&&<ImportDialog shared={shared} onClose={()=>setImporting(false)} onDone={n=>{setImporting(false);setMessage('已导入 '+n+' 个未启用草稿。');reload()}}/>}
+  {picked&&<Viewer key={bundleKey(picked)} row={picked} versions={bundles} shared={shared} onClose={()=>setChosen(null)} onChanged={reload}/>}
+ </div>
+}

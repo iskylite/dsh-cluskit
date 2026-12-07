@@ -21,4 +21,4 @@
       inject: [clusclawDb, sessions, systemPrompt, llm, typert, sessionQuery]
     - id: clusclaw-ops-ui
       name: '@clusclaw/plugin-ops-ui'
-      inject: [clusclawDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert, cluskitOps, clusclawLedger, rsiEval, actionCards]
+      inject: [clusclawDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert, cluskitOps, clusclawLedger, rsiEval, actionCards, llm]
