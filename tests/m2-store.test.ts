@@ -37,6 +37,12 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
        {name:'benchmark_baseline_no_replace'},
        {name:'benchmark_baseline_retained'},
        {name:'benchmark_cells_after_commit'},
+       {name:'benchmark_chart_receipt_no_delete'},
+       {name:'benchmark_chart_receipt_no_replace'},
+       {name:'benchmark_chart_receipt_no_update'},
+       {name:'benchmark_chart_sample_no_delete'},
+       {name:'benchmark_chart_sample_no_replace'},
+       {name:'benchmark_chart_sample_no_update'},
        {name:'benchmark_profiles_immutable'},
        {name:'benchmark_profiles_no_replace'},
        {name:'benchmark_profiles_retained'},
@@ -130,7 +136,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
      ])
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(28)
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6}])
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7}])
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

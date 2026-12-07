@@ -16,9 +16,11 @@ import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/c
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
 import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, policyLabels, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {installDock} from './dock.tsx'
+import {installBusinessCards,CardSources} from './biz-cards.tsx'
 import './style.css'
 
-export const inject=['slots','connection','sessions','uiWorkspace','layout','sessionActivities']
+export const inject=['slots','connection','sessions','uiWorkspace','layout','sessionActivities','actionCards','sidebarRight','sidebarRightTabs']
 const PANEL='cluskit-assistant'
 const DETAIL='cluskit-ui:task-detail'
 const SETTINGS='cluskit-ui:settings'
@@ -29,7 +31,7 @@ function workspaceReady(list:WorkspaceList|undefined,id:string,sessionId:string,
  return waitForProjection([list],()=>list.getSnapshot().items.some(x=>x.workspaceId===id&&x.sessionIds.includes(sessionId)),
   signal,10_000,'assistant_workspace_unavailable')
 }
-type Method='state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitMaterial'
+type Method='state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitMaterial'|'offerCard'|'cardView'|'dockChart'|'cardSources'|'actCard'
 type OpenSection='policy'|'recovery'
 type Call=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
 const none:readonly SessionActivity[]=[]
@@ -163,9 +165,8 @@ function TaskDock({store,call,locator}:Shared){
  const requestTarget=useRef<string|null>(null)
  const replayKey=useRef<{content:string;id:string}|null>(null)
  useEffect(()=>{if(target!==null)input.current?.focus()},[target])
- if(!assistantOnly(s)||!s.data?.items||!s.current)return null
- const items=s.data.items,totals=s.data.counts??counts(items),selected=items.find(t=>t.id===picked),follow=items.find(t=>t.id===target)
- const unavailable=s.phase==='disconnected'||s.data.recovery.quarantined
+ const items=s.data?.items??[],totals=s.data?.counts??counts(items),selected=items.find(t=>t.id===picked),follow=items.find(t=>t.id===target)
+ const unavailable=s.phase==='disconnected'||s.data?.recovery.quarantined===true
  const start=(task:TaskItem)=>{
   if(target===task.id){input.current?.focus();return}
   if(target)targetDrafts.current.set(target,{text:draft,files:materials})
@@ -173,6 +174,17 @@ function TaskDock({store,call,locator}:Shared){
   requestTarget.current=task.id;setTarget(task.id);setDraft(previous?.text??'');setMaterials(previous?.files??[]);setMaterial('')
   setExpand(true);setMessage(null);replayKey.current=null
  }
+ useEffect(()=>{
+  const onTarget=(evt:Event)=>{const e=evt as CustomEvent<{sessionId?:string;taskId?:string}>;if(!assistantOnly(s)||e.detail?.sessionId!==s.current)return
+   const t=items.find(t=>t.id===e.detail.taskId);if(!t)return
+   if(evt.type==='cluskit-ui:task-reference'){if(unavailable||['completed','cancelled'].includes(t.status))return;start(t)}
+   else if(!locator.locate(t)){setMessage('原始消息未在当前视图中。')}
+   e.preventDefault()
+  }
+  window.addEventListener('cluskit-ui:task-reference',onTarget);window.addEventListener('cluskit-ui:task-locate',onTarget)
+  return ()=>{window.removeEventListener('cluskit-ui:task-reference',onTarget);window.removeEventListener('cluskit-ui:task-locate',onTarget)}
+ })
+ if(!assistantOnly(s)||!s.data?.items||!s.current)return null
  const details=(task:TaskItem)=>{if(!openTaskDetail(task,s.current))setPicked(picked===task.id?null:task.id)}
  const resetDraft=()=>{
   if(target)targetDrafts.current.delete(target)
@@ -216,6 +228,7 @@ function TaskDock({store,call,locator}:Shared){
      </div>
     </li>
    })}</ul>}
+   <CardSources key={s.current} sessionId={s.current} tasks={items} call={call}/>
    {selected&&<section className="cluskit-detail" aria-label="事项详情"><TaskFacts task={selected}/>
     {['active','waiting_user','interrupted'].includes(selected.status)&&selected.controlIntent!=='stop'&&
      <button type="button" disabled={unavailable||busy} className="cluskit-link" onClick={async()=>{
@@ -295,6 +308,8 @@ export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
  const sessions=ctx.get('sessions') as unknown as ISessions
  const call=callThrough(ctx),store=new AssistantStore((session,signal)=>call<UiState>('state',session?{sessionId:session}:{},signal))
+ installDock(ctx,store)
+ installBusinessCards(ctx,store,call)
  const locator=createLocator(),shared={store,call,locator}
  const mountSession=()=>{
   const releases=[

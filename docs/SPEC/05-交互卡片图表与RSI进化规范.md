@@ -22,12 +22,12 @@
 
 | Action Kind | 参考原 A2UI 卡片功能 | DSH 重构设计要点 | `reconcile()` 核对权威表 |
 | :--- | :--- | :--- | :--- |
-| `clusclaw.discovery.admit` | 发现候选纳管卡 | 保持 DSH 卡片圆角与层级；行内紧凑展示硬件三元徽标（SN/UUID/MAC）、冲突警示胶囊与位置/归属行内编辑 | `discovery_candidates` + `ops_assets` |
-| `clusclaw.benchmark.preview` | 基准受理/修订预演卡 | 展示 `snapshotDigest` / `reviseBenchmark` 差异、物理占用检测状态、测项清单与跳过说明 | `benchmark_plans` + `physical_holds` |
-| `clusclaw.pod.delivery` | POD 验收与上线卡 | 展示双分母覆盖条（受理基线 vs 修订计划）、NHC 独立复检状态与「验收 / 上线」分段确认按钮 | `pod_deliveries` + `pod_acceptance_evidence` |
-| `clusclaw.mcp.review` | 受控 MCP 工具审查卡 | 清晰区分 `readOnlyHint: true` 绿标工具与被拦截写工具（`destructiveHint` / 未声明注解），支持一键同步/逐项开关 | `mcp_connections` + `mcp_connection_tools` |
-| `clusclaw.publication.save` | 工作区 `outputs/` 写入审批 | 内嵌 DSH 原生 `DiffBlock` 风格差异预览与 `SHA-256` 摘要绑定 | `publications` |
-| `clusclaw.ops.query_card` | 只读事实卡与性能图表卡 | 嵌入 Recharts 折线/散点/柱图或 HSL/ROCm 热力图矩阵（支持图例联动、悬停与 CSV 导出） | `ops.db` 只读投影 |
+| `cluskit.discovery.review` | 发现候选纳管卡 | 保持 DSH 卡片圆角与层级；行内紧凑展示硬件三元徽标（SN/UUID/MAC）、冲突警示胶囊与位置/归属行内编辑 | `discovery_candidates` + `ops_assets` |
+| `cluskit.benchmark.preview` | 基准受理/修订预演卡 | 展示 `snapshotDigest` / `reviseBenchmark` 差异、物理占用检测状态、测项清单与跳过说明 | `benchmark_plans` + `physical_holds` |
+| `cluskit.pod.delivery_gate` | POD 验收与上线卡 | 展示双分母覆盖条（受理基线 vs 修订计划）、NHC 独立复检状态与「验收 / 上线」分段确认按钮 | `pod_deliveries` + `pod_acceptance_evidence` |
+| `cluskit.mcp.tool_review` | 受控 MCP 工具审查卡 | 清晰区分 `readOnlyHint: true` 绿标工具与被拦截写工具（`destructiveHint` / 未声明注解），支持一键同步/逐项开关 | `mcp_connections` + `mcp_connection_tools` |
+| `cluskit.workspace.publish` | 工作区 `outputs/` 写入审批 | 内嵌 DSH 原生 `DiffBlock` 风格差异预览与 `SHA-256` 摘要绑定 | `publications` |
+| `cluskit.chart.metric_view` | 只读事实卡与性能图表卡 | 嵌入 Recharts 折线/散点/柱图或 HSL/ROCm 热力图矩阵（支持图例联动、悬停与 CSV 导出） | `ops.db` 只读投影 |
 
 ---
 

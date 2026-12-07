@@ -104,8 +104,8 @@ export function installOpsUiHost(ctx:Context){
  // AgentLoop opens turn/start, commits its inbox claim, emits inbox/claimed
  // synchronously, THEN captures model.current() for pre-step. The native
  // session/event publication itself forbids a reentrant model/selection append.
- ctx.on('agent/inbox/claimed',({agent,turn})=>{
-  if(agent.id!==authorized())return
+ ctx.on('agent/inbox/claimed',({agent,turn,message})=>{
+  if(message.source.kind==='cluskit-card-offer'||agent.id!==authorized())return
   const session=agent.session
   if(session.header.isSeeded||session.header.parentSession||session.header.origin||currentTurns.get(agent)?.turn===turn)return
   currentTurns.set(agent,{turn,route:null}) // fail closed on an exception

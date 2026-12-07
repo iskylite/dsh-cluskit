@@ -123,6 +123,12 @@ export class CluskitOps {
   await this.activate(true)
   return this.#evidence.collect(taskId,operationId)
  }
+ async chartProgress(taskId:string,operationId:string,signal?:AbortSignal){
+  if(!this.#evidence||this.#store.getRuntimeState().recovery_quarantine!==0)return
+  await this.activate(true)
+  signal?.throwIfAborted()
+  return this.#evidence.chartProgress(taskId,operationId,signal)
+ }
  compareResults(leftResultId:string,rightResultId:string){return this.#store.readTx(d=>compareBenchResults(d,leftResultId,rightResultId))}
  readOriginal(resultId:string){return this.#store.readTx(d=>readBenchOriginal(d,resultId))}
  coverage(taskId:string){return this.#store.readTx(d=>{

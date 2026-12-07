@@ -126,9 +126,10 @@ export class CluskitPool {
   const canDispatch=usable(tools.get('bench_run'),'bench_run')&&usable(tools.get('task_status'),'task_status')
   return {providerId:this.providerId,catalogDigest:digest,canDispatch}
  }
- async #wire(providerId:string,requestKey:string,expected:string,name:ToolName,args:Record<string,unknown>,known?:string,beforeSend?:()=>void){
+ async #wire(providerId:string,requestKey:string,expected:string,name:ToolName,args:Record<string,unknown>,known?:string,beforeSend?:()=>void,callerSignal?:AbortSignal){
   if(providerId!==this.providerId||!opaque(requestKey)||known!==undefined&&!job(known)||!this.#pin||expected!==this.#pin)return fail('benchmark_binding_mismatch')
-  const client=await this.#client(),epoch=this.#epoch,signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(12_000)])
+  const signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(12_000),...callerSignal?[callerSignal]:[]])
+  const client=await bounded(this.#client(),signal),epoch=this.#epoch
   const {digest,tools}=await this.#catalog(client,signal)
   if(epoch!==this.#epoch||expected!==digest)return fail('benchmark_catalog_changed')
   const t=tools.get(name)
@@ -149,6 +150,24 @@ export class CluskitPool {
  async lookup(providerId:string,key:string,known:string|undefined,expectedDigest:string){
   const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},known)
   return receipt(providerId,key,digest,raw,true,known)
+ }
+ /** Read-only chart samples use a proved original-key lookup before a bounded native cursor read. */
+ async chartEvents(providerId:string,key:string,jobId:string,expectedDigest:string,fromSeq:number,signal?:AbortSignal){
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:false},jobId,undefined,signal)
+  const status=receipt(providerId,key,digest,raw,true,jobId)
+  if(status.jobId!==jobId||!['accepted','running','completed','failed','cancelled'].includes(status.state))return fail('benchmark_chart_source_unavailable')
+  const {raw:p}=await this.#wire(providerId,key,expectedDigest,'task_stream',
+    {task_id:jobId,from_seq:fromSeq,limit:128,wait_ms:0,event_filter:'stage_progress'},jobId,undefined,signal)
+  const next=p.next_seq
+  if(p.task_id!==jobId||!Array.isArray(p.events)||p.events.length>128||typeof next!=='number'||!Number.isSafeInteger(next)||
+    next<fromSeq||typeof p.terminal!=='boolean')return fail('invalid_benchmark_chart_cursor')
+  let prior=fromSeq-1
+  for(const value of p.events){
+   if(!plain(value)||typeof value.seq!=='number'||!Number.isSafeInteger(value.seq)||value.seq<=prior||value.seq>=next||
+    value.task_id!==jobId||value.main_id!==jobId||value.event!=='stage_progress')return fail('invalid_benchmark_chart_event')
+   prior=value.seq
+  }
+  return {events:p.events as unknown[],next,terminal:p.terminal}
  }
  /** Private business API, no agent/RPC accepts a remote job ID without its stored original key. */
  async evidenceEvents(providerId:string,key:string,jobId:string,expectedDigest:string){

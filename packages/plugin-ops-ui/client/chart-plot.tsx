@@ -1,0 +1,185 @@
+// Port of the original Clusclaw Recharts and directed matrix renderers.
+import {useEffect,useId,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar} from 'recharts'
+import {convertUnit,displayUnits,type ChartModel,type Heatmap,type Plot} from './chart-model.ts'
+import {saveChartCsv} from './chart-data.ts'
+import './chart.css'
+
+const number=new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:7})
+export const measured=(v:number|null)=>v===null?'缺测':number.format(v)
+const colors=['#5B5FC7','#a64a2d','#54753c','#8056a0','#257873','#9c4563','#847036','#4c659f','#66538d','#4e746c','#945265','#6d6746'].map((light,i)=>'var(--cluskit-chart-series-'+i+', '+light+')')
+export function alignedRows(m:Plot){
+  const rows=new Map<string,{key:string;x:number;label:string;values:(number|null)[]}>()
+  m.series.forEach((series,i)=>{
+    const occurrences=new Map<string,number>()
+    for(const p of series.points){
+      const base=JSON.stringify([p.x,p.label??null]),seen=occurrences.get(base)??0,key=base+':'+seen
+      occurrences.set(base,seen+1)
+      const r=rows.get(key)??{key,x:p.x,label:p.label??number.format(p.x),values:Array<number|null>(m.series.length).fill(null)}
+      r.values[i]=p.value;rows.set(key,r)
+    }
+  })
+  return [...rows.values()].sort((a,b)=>a.x-b.x)
+}
+function Pager({page,setPage,n,step,name}:{page:number;setPage:(v:number)=>void;n:number;step:number;name:string}){
+  if(n<=step)return null
+  return <nav className="cluskit-chart-page" aria-label={name+'分页'}>
+    <button type="button" disabled={page===0} onClick={()=>setPage(page-1)} aria-label={'上一页'+name}>上一页</button>
+    <span>{name} {page*step+1}–{Math.min(n,(page+1)*step)} / {n}</span>
+    <button type="button" disabled={(page+1)*step>=n} onClick={()=>setPage(page+1)} aria-label={'下一页'+name}>下一页</button>
+  </nav>
+}
+const axisNumber=(v:number)=>v!==0&&(Math.abs(v)<0.0001||Math.abs(v)>=1e9)?v.toExponential(2):new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:5}).format(v)
+function suggested(base:string,magnitude:number){
+  const options=displayUnits(base)
+  if(!magnitude||!Number.isFinite(magnitude)||options.length<2||magnitude>=1&&magnitude<1000)return base
+  // Use the original decimal/binary convention for automatic display. Explicit choices include both.
+  const candidates=options.filter(u=>base.includes('iB')===u.includes('iB')).map(unit=>({unit,n:convertUnit(magnitude,base,unit)}))
+    .filter(p=>p.n!==null&&p.n>=1&&p.n<1024)
+  return candidates.sort((a,b)=>a.n!-b.n!)[0]?.unit??base
+}
+function Units({label,base,active,select}:{label:string;base:string;active:string;select:(v:string)=>void}){
+  const options=displayUnits(base)
+  return options.length<2?null:<label>{label}<select aria-label={label} value={active} onChange={e=>select(e.target.value)}>{options.map(u=><option key={u} value={u}>{u}</option>)}</select></label>
+}
+function ChartHeader({id,title,children}:{id:string;title:string;children?:ReactNode}){
+  return <figcaption className="cluskit-chart-header"><span id={id}>{title}</span>
+    {children&&<span className="cluskit-chart-header-actions">{children}</span>}</figcaption>
+}
+function CartesianView({m,titleID}:{m:Plot;titleID:string}){
+  const [table,setTable]=useState(false),[offset,setOffset]=useState(0),[inspect,setInspect]=useState('')
+  const [hidden,setHidden]=useState<Set<string>>(()=>new Set()),[yUnit,setYUnit]=useState(''),[xUnit,setXUnit]=useState('')
+  const [range,setRange]=useState<{lo:number;hi:number}>()
+  const rows=useMemo(()=>alignedRows(m),[m]),visible=m.series.flatMap((s,i)=>hidden.has(s.label)?[]:[i])
+  const mag=useMemo(()=>m.series.reduce((max,s)=>s.points.reduce((n,p)=>Math.max(n,Math.abs(convertUnit(p.value,s.unit??m.unit,m.unit)??0)),max),0),[m])
+  const uy=displayUnits(m.unit).includes(yUnit)?yUnit:suggested(m.unit,mag)
+  const ux=m.xUnit?(displayUnits(m.xUnit).includes(xUnit)?xUnit:suggested(m.xUnit,Math.max(Math.abs(rows[0]?.x??0),Math.abs(rows.at(-1)?.x??0)))):''
+  // Numeric coordinates and annotations have different units. "Column 256"
+  // is not 256%, and an RCCL element count is not the message size in bytes.
+  const coord=(r:typeof rows[number],display=false)=>{
+    if(m.xType==='category')return r.label
+    if(m.timeAxis)return r.label
+    const n=display?formattedX(r.x):number.format(r.x)
+    const unit=display&&ux?' '+ux:''
+    return n+unit+(r.label===number.format(r.x)?'':' · '+r.label)
+  }
+  const inRange=range?rows.filter(r=>r.x>=range.lo&&r.x<=range.hi):rows
+  const step=table?24:128,page=Math.max(0,Math.min(Math.ceil(inRange.length/step)-1,Math.floor(offset/step))),start=page*step
+  const pageRows=inRange.slice(start,start+step)
+  const selected=rows.find(r=>r.key===inspect),sel=selected??pageRows[0]
+  const formattedX=(n:number)=>m.timeAxis?new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):m.xUnit&&ux?axisNumber(convertUnit(n,m.xUnit,ux)??n):axisNumber(n)
+  const valueAt=(row:typeof rows[number],i:number)=>convertUnit(row.values[i]??null,m.series[i]!.unit??m.unit,uy)
+  const data=pageRows.map((r,i)=>Object.assign({x:r.x,category:i,name:r.label,key:r.key},Object.fromEntries(visible.map(j=>['s'+j,valueAt(r,j)]))))
+  const ys=pageRows.flatMap(row=>visible.flatMap(i=>{const v=valueAt(row,i);return v===null?[]:[v]}))
+  const min=ys.length?Math.min(...ys):0,max=ys.length?Math.max(...ys):1
+  const pad=(max-min)*.06||Math.abs(max)*.05||1
+  const domain:[number,number]=m.kind==='bar'?[Math.min(min,0),Math.max(max,max===min&&max===0?1:0)]:
+    [min===0&&max>=0?0:Number.isFinite(min-pad)?min-pad:min,Number.isFinite(max+pad)?max+pad:max]
+  const known=inRange.some(r=>visible.some(i=>valueAt(r,i)!==null)),xName=m.xLabel+(ux?'（'+ux+'）':'')
+  const tick={fill:'var(--muted)',fontSize:11}
+  function zoom(){
+    if(inRange.length<2||!sel)return
+    const mid=Math.max(0,inRange.indexOf(sel)),length=Math.max(1,Math.ceil(inRange.length/2))
+    const a=Math.max(0,Math.min(inRange.length-length,mid-Math.floor(length/2)))
+    setRange({lo:inRange[a]!.x,hi:inRange[a+length-1]!.x});setOffset(0)
+  }
+  return <>
+    <ChartHeader id={titleID} title={m.title}><Units label="显示单位" base={m.unit} active={uy} select={setYUnit}/>
+      <button type="button" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</button>
+      <button type="button" disabled={!visible.length||!pageRows.length} onClick={()=>saveChartCsv([
+        [m.xLabel+(m.xUnit?'（'+m.xUnit+'）':''),...visible.map(i=>m.series[i]!.label+'（'+(m.series[i]!.unit??m.unit)+'）')],
+        ...pageRows.map(r=>[m.xType==='number'&&!m.timeAxis?r.x:coord(r),...visible.map(i=>r.values[i]??null)]),
+      ])}>导出当前 CSV</button></ChartHeader>
+    <div className="cluskit-chart-tools cluskit-chart-controls"><span className="cluskit-chart-axis-summary">{xName} · {m.yLabel}（{uy}）</span>
+      {m.xUnit&&<Units label="横轴单位" base={m.xUnit} active={ux} select={setXUnit}/>}
+      {rows.length>1&&m.xType==='number'&&<><button type="button" onClick={zoom} disabled={inRange.length<2}>放大选点附近</button>
+        {range&&<><span>范围 {formattedX(range.lo)} 至 {formattedX(range.hi)} {ux}</span><button type="button" onClick={()=>{setRange(undefined);setOffset(0)}}>重置范围</button></>}</>}
+    </div>
+    {m.series.length>1&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><button key={s.label} type="button" aria-pressed={!hidden.has(s.label)}
+      onClick={()=>setHidden(old=>{const next=new Set(old);if(next.has(s.label))next.delete(s.label);else next.add(s.label);return next})}>
+      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</button>)}</div>}
+    {!known&&<p className="cluskit-muted" role="status">{visible.length?'没有可绘制的数值。缺测不代表零。':'请选择至少一条数据系列。'}</p>}
+    {table?<div className="cluskit-chart-scroll"><table><caption className="cluskit-chart-sr">{m.title}；每列为原始采集单位。</caption><thead><tr><th scope="col">{m.xLabel}{m.xUnit&&'（'+m.xUnit+'）'}</th>
+      {visible.map(i=><th scope="col" key={i}>{m.series[i]!.label}（{m.series[i]!.unit??m.unit}）</th>)}</tr></thead><tbody>{pageRows.map(r=><tr key={r.key}>
+        <th scope="row">{coord(r)}</th>{visible.map(i=><td key={i}>{measured(r.values[i]??null)}</td>)}</tr>)}</tbody></table></div>:
+      known&&<div className="cluskit-chart-plot" role="img" aria-label={m.title+'。横轴：'+xName+'；纵轴：'+m.yLabel+'，单位 '+uy+'。完整原始数值可在数据表中查看。'}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+        <ComposedChart data={data} margin={{top:10,right:16,bottom:6,left:0}} onClick={state=>{
+          const i=Number(state.activeTooltipIndex),entry=state.activeTooltipIndex==null?undefined:pageRows[i];if(entry)setInspect(entry.key)
+        }}>
+          <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="3 4"/>
+          <XAxis tick={tick} tickMargin={6} minTickGap={18} tickLine={false} axisLine={false} dataKey={m.xType==='category'?'category':'x'}
+            type={m.xType==='category'?'category':'number'} domain={['dataMin','dataMax']} allowDuplicatedCategory={false}
+            tickFormatter={m.xType==='category'?(i:number)=>pageRows[i]?.label??'':formattedX}/>
+          <YAxis domain={m.stacked?['auto','auto']:domain} tickCount={5} tick={tick} tickLine={false} axisLine={false} tickFormatter={axisNumber} width={64} />
+          <Tooltip content={({active,payload})=>{
+            const row=pageRows.find(r=>r.key===payload?.[0]?.payload?.key)
+            return active&&row?<div className="cluskit-chart-tooltip"><strong>{coord(row,true)}</strong>
+              {visible.map(i=><div key={i}>{m.series[i]!.label}：{measured(valueAt(row,i))} {uy}{(m.series[i]!.unit??m.unit)!==uy&&'（原始 '+measured(row.values[i]??null)+' '+(m.series[i]!.unit??m.unit)+'）'}</div>)}</div>:null
+          }}/>
+          {visible.map(i=>{
+            const s=m.series[i]!,props={dataKey:'s'+i,name:s.label,isAnimationActive:false}
+            if(m.kind==='bar')return <Bar key={s.label} {...props} fill={colors[i]!} {...(m.stacked?{stackId:'faults'}:{radius:[3,3,0,0] as [number,number,number,number]})} maxBarSize={46}/>
+            if(m.kind==='scatter')return <Scatter key={s.label} {...props} fill={colors[i]!}/>
+            return <Line key={s.label} {...props} type="linear" connectNulls={false} stroke={colors[i]!} strokeWidth={2} {...(i%2?{strokeDasharray:'5 3'}:{})} dot={pageRows.length<80?{r:2,strokeWidth:1}:false} activeDot={{r:4}}/>
+          })}
+        </ComposedChart></ResponsiveContainer></div>}
+    {rows.length>1&&<details className="cluskit-chart-inspect"><summary>查看采样点</summary>
+      <label>采样点 <select aria-label="采样点" value={sel?.key??''} onChange={e=>setInspect(e.target.value)}>
+        {sel&&!pageRows.some(r=>sel.key===r.key)&&<option value={sel.key}>{coord(sel)}</option>}
+        {pageRows.map(r=><option key={r.key} value={r.key}>{coord(r)}</option>)}</select></label>
+      {sel&&<p>{visible.map(i=>m.series[i]!.label+'：'+measured(sel.values[i]??null)+' '+(m.series[i]!.unit??m.unit)).join('；')}</p>}
+    </details>}
+    <Pager page={page} setPage={p=>setOffset(p*step)} n={inRange.length} step={step} name="数据点"/>
+  </>
+}
+function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
+  const [row,setRow]=useState(''),[col,setCol]=useState(''),[heat,setHeat]=useState(true),[unit,setUnit]=useState('')
+  const tableRef=useRef<HTMLTableElement>(null),pendingFocus=useRef(false)
+  const sizeR=10,sizeC=8,ri=Math.max(0,m.rows.indexOf(row)),ci=Math.max(0,m.columns.indexOf(col))
+  const display=displayUnits(m.unit).includes(unit)?unit:m.unit
+  const setR=(i:number)=>setRow(m.rows[i]??''),setC=(i:number)=>setCol(m.columns[i]??'')
+  const rs=Math.floor(ri/sizeR)*sizeR,cs=Math.floor(ci/sizeC)*sizeC
+  const [min,max]=useMemo(()=>{let lo=Infinity,hi=-Infinity;for(const row of m.cells)for(const v of row)if(v!==null){lo=Math.min(lo,v);hi=Math.max(hi,v)}return [lo,hi]},[m])
+  useEffect(()=>{if(pendingFocus.current){pendingFocus.current=false;tableRef.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus()}},[ri,ci])
+  function move(e:KeyboardEvent,rn:number,cn:number){
+    const coords:Record<string,[number,number]>={ArrowRight:[rn,cn+1],ArrowLeft:[rn,cn-1],ArrowUp:[rn-1,cn],ArrowDown:[rn+1,cn],Home:[rn,0],End:[rn,m.columns.length-1]}
+    const at=coords[e.key];if(!at)return;e.preventDefault()
+    const rr=Math.max(0,Math.min(m.rows.length-1,at[0])),cc=Math.max(0,Math.min(m.columns.length-1,at[1]))
+    if(rr===ri&&cc===ci)return
+    pendingFocus.current=true;setR(rr);setC(cc)
+  }
+  if(!m.rows.length||!m.columns.length)return <><ChartHeader id={titleID} title={m.title}/><p className="cluskit-muted" role="status">没有可显示的矩阵记录。</p></>
+  const val=m.cells[ri]?.[ci]??null,cellLabel=(value:number|null)=>value===null?'未测':m.unit==='access'?(value===0?'不可达':'可达'):measured(convertUnit(value,m.unit,display))
+  return <><ChartHeader id={titleID} title={m.title}><Units label="矩阵显示单位" base={m.unit} active={display} select={setUnit}/>
+    <button type="button" aria-pressed={!heat} onClick={()=>setHeat(!heat)}>{heat?'仅看数值':'显示热力'}</button>
+    <button type="button" onClick={()=>saveChartCsv([
+      [m.yLabel+' / '+m.xLabel+'（'+m.unit+'）',...m.columns.slice(cs,cs+sizeC)],
+      ...m.rows.slice(rs,rs+sizeR).map((v,i)=>[v,...m.cells[rs+i]!.slice(cs,cs+sizeC)]),
+    ])}>导出当前 CSV</button></ChartHeader>
+    <div className="cluskit-chart-tools"><span>行：{m.yLabel} · 列：{m.xLabel} · {display}</span></div>
+    <div className="cluskit-chart-scroll cluskit-chart-matrix"><table ref={tableRef}><caption className="cluskit-chart-sr">{m.title}。方向键选择单元格，Home、End 到行首、行尾。缺测不代表零。</caption>
+      <thead><tr><th scope="col">{m.yLabel} ↓ / {m.xLabel} →</th>{m.columns.slice(cs,cs+sizeC).map(col=><th scope="col" key={col}>{col}</th>)}</tr></thead>
+      <tbody>{m.rows.slice(rs,rs+sizeR).map((row,rr)=><tr key={row}><th scope="row">{row}</th>
+        {m.columns.slice(cs,cs+sizeC).map((col,cc)=>{const rn=rs+rr,cn=cs+cc,v=m.cells[rn]?.[cn]??null,active=ri===rn&&ci===cn
+          const intensity=v===null?0:max===min?.55:(v-min)/(max-min)
+          const isZero=v===0
+          return <td key={col}><button type="button" tabIndex={active?0:-1} aria-label={row+' → '+col+'：'+cellLabel(v)+(v===null||m.unit==='access'?'':' '+display)}
+            onClick={()=>{setR(rn);setC(cn)}} onKeyDown={e=>move(e,rn,cn)} className={v===null?'cluskit-chart-missing':undefined} data-zero={isZero?'true':undefined}
+            style={heat&&v!==null&&!isZero?{background:'color-mix(in srgb, var(--accent) '+Math.round(8+intensity*28)+'%, var(--surface))'}:undefined}>{cellLabel(v)}</button></td>})}</tr>)}</tbody></table></div>
+    {heat&&Number.isFinite(min)&&<div className="cluskit-chart-matrix-legend" aria-label="热力图例">
+      <span><i className="cluskit-chart-swatch cluskit-chart-swatch-missing" aria-hidden="true"/>缺测</span>
+      <span><i className="cluskit-chart-swatch cluskit-chart-swatch-zero" aria-hidden="true"/>{m.unit==='access'?'不可达':'实测 0'}</span>
+      <span><i className="cluskit-chart-swatch cluskit-chart-swatch-max" aria-hidden="true"/>{m.unit==='access'?'可达':measured(convertUnit(max,m.unit,display))+' '+display}</span>
+    </div>}
+    <div className="cluskit-chart-tools"><span aria-live="polite">{m.rows[ri]} → {m.columns[ci]}：{cellLabel(val)}{val!==null&&m.unit!=='access'&&' '+display}{val!==null&&display!==m.unit&&'（原始 '+measured(val)+' '+m.unit+'）'}</span>
+      {heat&&m.unit!=='access'&&Number.isFinite(min)&&<span>色阶：{measured(convertUnit(min,m.unit,display))} 至 {measured(convertUnit(max,m.unit,display))} {display}</span>}</div>
+    <Pager page={Math.floor(ri/sizeR)} setPage={v=>setR(v*sizeR)} n={m.rows.length} step={sizeR} name="行"/>
+    <Pager page={Math.floor(ci/sizeC)} setPage={v=>setC(v*sizeC)} n={m.columns.length} step={sizeC} name="列"/>
+  </>
+}
+export function AssistantChartView({model}:{model:ChartModel}){
+  const title=useId()
+  return <figure className="cluskit-chart" aria-labelledby={title}>
+    {model.kind==='heatmap'?<MatrixView m={model} titleID={title}/>:<CartesianView key={JSON.stringify([model.kind==='bar'?'bar':'xy',model.xType,model.xUnit,model.unit,model.xLabel,model.yLabel])} m={model} titleID={title}/>}</figure>
+}

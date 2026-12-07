@@ -16,12 +16,15 @@ export async function buildUiClient(){
   const manifest=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'))
   const externals=new Set<string>([...platform,...(manifest.dsh.client.external??[])])
   const styles=new Map<string,string>()
-  const bundler=await rolldown({input:join(dir,'client/index.tsx'),platform:'browser',transform:{jsx:'react-jsx'},
+  const bundler=await rolldown({input:join(dir,'client/index.tsx'),platform:'browser',transform:{jsx:'react-jsx',define:{"process.env.NODE_ENV":JSON.stringify("production")}},
     external: id=>externals.has(id),
     plugins:[{name:'dsh-scoped-ui-assets',
-      resolveId(id){if(id.startsWith('.') || id.startsWith('/'))return null
-        if(!externals.has(id))throw new Error('Undeclared browser runtime dependency: '+id)
-        return {id,external:true}},
+      resolveId(id,importer){if(id.startsWith('.') || id.startsWith('/'))return null
+        if(externals.has(id))return {id,external:true}
+        // Only the explicit Recharts import may add a browser library. Resolve its
+        // pinned npm graph normally, but keep React/ReactDOM on the DSH singleton.
+        if(id==='recharts'||importer?.replaceAll('\\','/').includes('/node_modules/.pnpm/'))return null
+        throw new Error('Undeclared browser runtime dependency: '+id)},
       load(id){if(!id.endsWith('.css'))return null
         const key=relative(dir,id)
         if(!key.startsWith('client/'))throw new Error('Styles must belong to the client package')

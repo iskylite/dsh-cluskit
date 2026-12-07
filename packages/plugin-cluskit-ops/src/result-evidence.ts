@@ -1,4 +1,5 @@
 import {createHash} from "node:crypto"
+import {chartWire} from './chart-wire.ts'
 
 import type {OpsStore} from '@clusclaw/plugin-ops-store'
 import type {CluskitPool} from './cluskit-pool.ts'
@@ -116,7 +117,7 @@ function load(tx:CoverageTx,taskId:string,operationId:string){
  return {row,frozen,targetNodes,cells,args:record(decode(row.params_json)?.args),providerId:row.provider_id,requestKey:row.request_key,remoteJobId:row.remote_job_id,providerRevision:row.provider_revision}
 }
 function build(status:ReturnType<typeof load>,events:unknown[],now:number){
- const output:{id:string;targetRef:string;observedAt:number;nativeId:string;metrics:Record<string,Metric>;binding:MeasurementBinding;rule:CoverageRule;nativeMetrics:Record<string,unknown>;device:unknown;success:boolean;selector:OriginalSelector}[]=[]
+ const output:{id:string;targetRef:string;observedAt:number;nativeId:string;metrics:Record<string,Metric>;binding:MeasurementBinding;rule:CoverageRule;nativeMetrics:Record<string,unknown>;device:unknown;success:boolean;selector:OriginalSelector;chart:string|null}[]=[]
  for(const event of events){
   const ev=record(event),d=record(ev?.data),r=record(d?.row),m=record(d?.metrics)
   if(!ev||ev.event!=='result'||ev.task_id!==status.remoteJobId||ev.main_id!==status.remoteJobId||ev.stage!=='benchmark'||!int(ev.seq)||
@@ -152,7 +153,7 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
    if(!Number.isSafeInteger(sequence))continue
    const selector:OriginalSelector={id,generation:generation!,sequence,benchmark:r.benchmark,item:d.item_index,step:d.step-1,nodes,
       ...(pair?{pair:nodes}:{}),...(Number.isSafeInteger(group)?{group}:{})}
-   output.push({id,targetRef,observedAt:at,nativeId:d.result_id,metrics:observedMetrics(rule,m),binding,rule,nativeMetrics:m,device,success:r.status==='succeeded'&&(ev.code===undefined||ev.code===0),selector})
+   output.push({id,targetRef,observedAt:at,nativeId:d.result_id,metrics:observedMetrics(rule,m),binding,rule,nativeMetrics:m,device,success:r.status==='succeeded'&&(ev.code===undefined||ev.code===0),selector,chart:chartWire(d,r)})
   }
  }
  return output
@@ -161,6 +162,66 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
 /** Owner/engine service, with no public path for passing in a result, file name or hash. */
 export class BenchmarkEvidence {
  constructor(readonly store:Store,readonly provider:Provider,readonly now:()=>number=Date.now){}
+ readonly #charts=new Map<string,Promise<void>>()
+ chartProgress(taskId:string,operationId:string,signal?:AbortSignal){
+  if(!('chartEvents' in this.provider)||typeof this.provider.chartEvents!=='function')return Promise.resolve()
+  const key=JSON.stringify([taskId,operationId]),existing=this.#charts.get(key)
+  if(existing)return existing
+  const provider=this.provider as Provider&Pick<CluskitPool,'chartEvents'>
+  const request=this.#chartProgress(provider,taskId,operationId,signal).finally(()=>{this.#charts.delete(key)})
+  this.#charts.set(key,request);return request
+ }
+ async #chartProgress(provider:Provider&Pick<CluskitPool,'chartEvents'>,taskId:string,operationId:string,signal?:AbortSignal){
+  signal?.throwIfAborted()
+  const ready=this.store.readTx(tx=>({head:load(tx,taskId,operationId),cursor:tx.prepare('SELECT * FROM benchmark_chart_cursors WHERE operation_id=?').get(operationId)}))
+  const {head,cursor}=ready
+  if(cursor?.terminal===1||cursor&&this.now()-Number(cursor.sampled_at)<4000)return
+  const from=Number(cursor?.next_seq??1)
+  const page=await provider.chartEvents(head.providerId,head.requestKey,head.remoteJobId,head.providerRevision,from,...signal?[signal]:[])
+  signal?.throwIfAborted()
+  const samples:{sampleId:string;sourceSeq:number;targetRef:string;packet:string}[]=[]
+  for(const value of page.events){
+   const e=record(value),d=record(e?.data),sample=d?.sample_id,step=d?.step,seq=e?.seq,benchmark=d?.benchmark,
+    maxStep=int(head.args?.iterations)?head.args.iterations:1
+   if(!e||!d||e.stage!=='benchmark'||e.state!=='running'||d.event!=='BENCH_MEASUREMENT'||!int(seq)||
+      !int(step)||step<1||step>maxStep||typeof benchmark!=='string'||benchmark!==head.args?.benchmark||typeof sample!=='string'||
+      !Array.isArray(d.observations)||d.observations.length>128)continue
+   const sampleKey=/^[A-Za-z0-9._-]{1,80}:(hpl|osu|rccl):0:(0|[1-9][0-9]*):([1-9][0-9]*):([1-9][0-9]*)$/u.exec(sample)
+   if(!sampleKey||d.group!=='group-'+sampleKey[2]||Number(sampleKey[3])!==step)continue
+   const owners=head.cells.flatMap(c=>{
+    const r=asRule(decode(c.required_rule_json));if(!r||r.benchmark!==benchmark||r.scopeKind!=='group')return []
+    const members=r.memberRefs.map(ref=>head.targetNodes.get(ref))
+    if(members.some((m,i)=>!m||m.key!==r.memberKeys[i])||!sameParts(d.nodes,members.map(m=>m!.address)))return []
+    return [{refs:r.memberRefs,target:String(c.target_ref)}]
+   })
+   if(owners.length!==1)continue
+   const packet=chartWire(d,{status:'succeeded',device:d.device})
+   if(packet===null)continue
+   samples.push({sampleId:sample,sourceSeq:seq,targetRef:owners[0]!.target,
+    packet:JSON.stringify({benchmark,round:step,targets:owners[0]!.refs,data:JSON.parse(packet),sampleOrdinal:Number(sampleKey[4])})})
+  }
+  this.store.writeTx(tx=>{
+   const current=load(tx,taskId,operationId)
+   if(current.providerId!==head.providerId||current.requestKey!==head.requestKey||current.remoteJobId!==head.remoteJobId||current.providerRevision!==head.providerRevision||
+      current.row.generation!==head.row.generation||digestEvidence(current.cells)!==digestEvidence(head.cells))throw Error('benchmark_chart_binding_changed')
+   const row=tx.prepare('SELECT next_seq,terminal FROM benchmark_chart_cursors WHERE operation_id=?').get(operationId)
+   if((row?.next_seq??1)!==from||row?.terminal===1)return
+   const count=Number(tx.prepare('SELECT count(*) AS total FROM benchmark_chart_samples WHERE operation_id=?').get(operationId)?.total??0)
+   let n=count
+   for(const p of samples){
+    const known=tx.prepare('SELECT packet_json FROM benchmark_chart_samples WHERE operation_id=? AND sample_id=?').get(operationId,p.sampleId)
+    if(known){if(known.packet_json!==p.packet)throw Error('conflicting_chart_progress_replay');continue}
+    if(n>=4096)break
+    tx.prepare('INSERT INTO benchmark_chart_samples(operation_id,sample_id,source_seq,target_ref,packet_json) VALUES(?,?,?,?,?)')
+     .run(operationId,p.sampleId,p.sourceSeq,p.targetRef,p.packet)
+    n++
+   }
+   tx.prepare(`INSERT INTO benchmark_chart_cursors(operation_id,next_seq,terminal,sampled_at,overflow)
+    VALUES(?,?,?,?,?) ON CONFLICT(operation_id) DO UPDATE SET next_seq=excluded.next_seq,terminal=excluded.terminal,
+      sampled_at=excluded.sampled_at,overflow=excluded.overflow`)
+    .run(operationId,page.next,page.terminal||n>=4096?1:0,this.now(),n>=4096?1:0)
+  })
+ }
  async collect(taskId:string,operationId:string){
   const head=this.store.readTx(tx=>load(tx,taskId,operationId))
   const events=await this.provider.evidenceEvents(head.providerId,head.requestKey,head.remoteJobId,head.providerRevision)
@@ -180,18 +241,33 @@ export class BenchmarkEvidence {
    if(current.providerId!==head.providerId||current.requestKey!==head.requestKey||current.remoteJobId!==head.remoteJobId||current.providerRevision!==head.providerRevision||
      digestEvidence(current.cells)!==digestEvidence(head.cells))throw Error('benchmark_evidence_binding_changed')
    for(const r of observed){
-    const evidenceId=r.originalSha?r.id+'-original':r.id
+    const evidenceId=r.originalSha?r.id+'-original':r.id,when=this.now()
     const found=tx.prepare('SELECT remote_fingerprint,original_sha256 FROM benchmark_result_sources WHERE result_id=? OR result_id=?').all(r.id,r.id+'-original')
     if(found.some(v=>v.remote_fingerprint!==r.fingerprint||v.original_sha256!==null&&r.originalSha!==null&&v.original_sha256!==r.originalSha))throw Error('conflicting_benchmark_replay')
-    if(found.length&&(!r.originalSha||found.some(v=>v.original_sha256!==null)))continue
-    const when=this.now(),uri='clusclaw://benchmark-evidence/'+evidenceId
+    if(found.length&&(!r.originalSha||found.some(v=>v.original_sha256!==null))){
+     const stored=tx.prepare('SELECT result_id FROM benchmark_result_sources WHERE result_id=? OR result_id=? ORDER BY original_sha256 DESC LIMIT 1').get(r.id,r.id+'-original')
+     if(stored?.result_id)saveChartObservation(tx,String(stored.result_id),r.chart,when)
+     continue
+    }
+    const uri='clusclaw://benchmark-evidence/'+evidenceId
     tx.prepare(`INSERT INTO benchmark_results(result_id,step_id,operation_id,object_ref,metrics_json,evidence_uri,parser_version,applicability,recorded_at)
       VALUES(?,?,?,?,?,?,?, ?,?)`).run(evidenceId,current.row.step_id!,operationId,r.targetRef,JSON.stringify(r.metrics),uri,r.rule.parserVersion,r.binding.measured?'current':'review_required',when)
     tx.prepare(`INSERT INTO benchmark_result_sources(result_id,provider_id,request_key,provider_revision,remote_job_id,native_result_id,remote_fingerprint,
       original_sha256,original_bytes,rule_binding_json,observed_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(evidenceId,head.providerId,head.requestKey,head.providerRevision,
       head.remoteJobId,r.nativeId,r.fingerprint,r.originalSha,r.original,JSON.stringify(r.binding),r.observedAt)
+    saveChartObservation(tx,evidenceId,r.chart,when)
    }
    return coverageReport(tx,{taskId,targetRef:String(current.row.root_ref),now:this.now()})
   })
  }
+}
+
+function saveChartObservation(tx:CoverageTx,resultId:string,proof:string|null,when:number){
+ if(proof===null)return
+ const prior=tx.prepare('SELECT observation_json FROM benchmark_chart_receipts WHERE result_id=?').get(resultId)
+ if(prior){
+  if(prior.observation_json!==proof)throw Error('conflicting_chart_observation_replay')
+  return
+ }
+ tx.prepare('INSERT INTO benchmark_chart_receipts(result_id,observation_json,recorded_at) VALUES(?,?,?)').run(resultId,proof,when)
 }

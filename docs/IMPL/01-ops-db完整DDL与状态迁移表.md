@@ -1658,3 +1658,7 @@ CREATE TABLE rsi_transport_proofs (
  PRIMARY KEY(attempt_id,sequence)
 );
 ```
+
+## M10：只读图表的证据投影（迁移 007）
+
+可执行定义：`packages/plugin-ops-store/migrations/007_chart_receipts.sql`。`benchmark_chart_receipts` 以真实结果来源为主键封存限长的原始观测；`benchmark_chart_samples` 按原始 operation 与来源序号幂等记录观测；`benchmark_chart_cursors` 记下读取位置、终止及截断。前两表不可覆盖或删除。不授予派发/执行权限，不结算作业，不改变验收覆盖分母；历史无观测不补零或编造时间点。

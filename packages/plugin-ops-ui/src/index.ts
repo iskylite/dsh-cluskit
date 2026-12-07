@@ -3,16 +3,19 @@ import {TypertRemoteService} from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import {installOpsUiHost,type OpsUiHost} from './host.ts'
 import {fail,fields,id,revision,text,uiNamespace} from './contract.ts'
+import {installOpsCards} from './cards.ts'
+import {DockDataService} from './dock-data.ts'
 import {modes,type PolicyMode} from './policy.ts'
 export const name='clusclaw-ops-ui'
-export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','typert']
+export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','clusclawLedger','rsiEval','actionCards','typert']
 const pkg='@clusclaw/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['state','openAssistant','stagePolicy','control','submitFollowup'] as const
+const methods=['state','openAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
- cluskitUi:OpsUiHost
+ cluskitUi:OpsUiHost&{dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
  cluskitUiRemote:OpsUiRemote
 }}
+const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
 export class OpsUiRemote extends TypertRemoteService{
  static inject=['cluskitUi','typert']
  constructor(ctx:Context){super(ctx,'cluskitUiRemote',{namespace:uiNamespace})}
@@ -43,9 +46,36 @@ export class OpsUiRemote extends TypertRemoteService{
   if(r.state==='queued')h.wakeFollowup(sessionId)
   return r
  }
+ cardView(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).view(input)}
+ cardSources(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).sources(input)}
+ dockChart(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','taskId','operationId')
+  return h.dock.chart({...dockTarget(q),...q.operationId===undefined?{}:{operationId:id(q.operationId)}},this.ctx.invocation?.signal)
+ }
+ actCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).act(input)}
+ offerCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).offer(input)}
+ dockOverview(input:unknown){const h=this.owner();return h.dock.overview(dockTarget(fields(input,'sessionId','taskId')))}
+ dockOperations(input:unknown){const h=this.owner();return h.dock.operations(dockTarget(fields(input,'sessionId','taskId')))}
+ dockCoverage(input:unknown){const h=this.owner();return h.dock.coverage(dockTarget(fields(input,'sessionId','taskId')))}
+ dockReceipts(input:unknown){const h=this.owner();return h.dock.receipts(dockTarget(fields(input,'sessionId','taskId')))}
+ dockRevision(input:unknown){const h=this.owner();return h.dock.revision(dockTarget(fields(input,'sessionId','taskId')))}
+ dockOriginal(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','taskId','resultId')
+  return h.dock.original({...dockTarget(q),resultId:id(q.resultId)})
+ }
+ dockPoll(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','taskId','operationId','sinceSeq')
+  return h.dock.poll({...dockTarget(q),operationId:id(q.operationId),...q.sinceSeq===undefined?{}:{sinceSeq:revision(q.sinceSeq,0)}},this.ctx.invocation?.signal)
+ }
+ dockTopology(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','filterState','cursor','limit')
+  return h.dock.topology({sessionId:id(q.sessionId),...q.filterState===undefined?{}:{filterState:id(q.filterState)},
+   ...q.cursor===undefined?{}:{cursor:id(q.cursor)},...q.limit===undefined?{}:{limit:revision(q.limit)}})
+ }
 }
 export async function apply(ctx:Context){
- ctx.provide('cluskitUi',installOpsUiHost(ctx))
+ const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
+ ctx.provide('cluskitUi',{...installOpsUiHost(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,

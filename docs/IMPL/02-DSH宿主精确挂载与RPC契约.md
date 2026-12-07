@@ -100,7 +100,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
 ## 4. `ActionCardKind<Details>` 6 类交互卡片契约
 
-全部 6 类卡片在 `plugin-cluskit-ops` / `plugin-cluster-ledger` / `plugin-ops-mcp` / `plugin-rsi-eval` 服务端通过 DSH 原生 `ActionCards.registerKind(kind)` 注册（源码见 `packages/interaction/action-cards/src/index.ts#L74`）：
+6 类卡片由 `plugin-ops-ui` 在宿主侧通过 **`ctx.actionCards.register(kind)`** 注册；域内条件仍由 ledger、bench、MCP、RSI 服务逐项裁决。锁定 DSH 的真实类型是 `ActionCardKind<Details>`（`packages/interaction/action-cards/src/index.ts`），客户端同名服务则调用 **`ctx.actionCards.register({action,locale,Body})`**（`packages/client/ui-action-cards/src/client/registry.ts`）。两者不可互换：
 
 | Card `action` 标识 | `verbs`（全部支持内建 `dismiss`） | `reconcile(agent, proposal)` 语义 |
 | :--- | :--- | :--- |
@@ -112,6 +112,14 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **`cluskit.chart.metric_view`** | `refresh_snapshot`（切换系列/表/导出 CSV 在客户端纯本地执行） | 复核当前对目标资产的读取有效性与最新 `operation_id` 证据状态 |
 
 ---
+
+### M10 实际挂载与来源
+
+- 宿主按已完成回合的第一段合法 `action-card` 建议生成原生投影。**普通 Markdown、卡片标题、动作名和卡内 JSON 都不是授权**。这六类卡只接受服务器按实际领域预演、工具名录、绑定作业或工作区凭据签发的原生消息；回执绑定实例、会话、回合、消息 ID 和恢复代数。重播只读；点击时再次查库，过期、跨会话、丢证明和授权漂移不执行原操作。
+- 原生 `conversation.chat.turnTail` **是 list，不是 single**。仅在原生 action-cards 的同名 cell 增加来源门禁，普通会话不渲染保留运维类型；其他种类仍交还原生组件。异常运维卡不显示模型自填标题、链接或参数。用户从展开任务清单的「在会话中查看」按实有来源生成卡；已计算过的修订预演另从对应预演页出示。
+- Dom / RPC：`cluskit.ui/cardSources`、`offerCard`、`cardView`、`actCard` 限所有者与唯一助手；`actCard` 发起原生对账和动作，不是第二套执行器。右栏点击调用 `ctx.sidebarRight.openTabIn(sessionId,kind,{params})`，实体和任务关联仍由服务端核对。四种原生标签定义用 `ctx.sidebarRightTabs`，`sidebar.right.pane.tab[.title]` 使用定义 id；不增设全局入口。原生事项详情内再切「概览 / 作业对账 / 双覆盖与证据 / 回执与资产」。
+- 右栏查询为 `cluskit.ui/dockOverview, dockOperations, dockPoll, dockCoverage, dockReceipts, dockTopology, dockRevision, dockOriginal, dockChart`。离开可见标签或切换任务中止当前显示请求，不取消远程作业；依据原键回执的控制面连续失败计时，不用“性能输出多久没变”判定失联。远端仅已受理或排队的回执不能显示“远端运行中”，作业 ID 单独存在也不能证明正在执行。
+- 资产模型以 SPEC03 / IMPL01 的八个可持久化状态为准；「全部」是第九个筛选选择，不是可写入的生命周期；**绝无借出态**。所有有效状态共享同一圆角 Tag。
 
 ## 5. `TypertRemoteService` 前后端统一 RPC 与错误码契约
 

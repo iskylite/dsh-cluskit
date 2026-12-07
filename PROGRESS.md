@@ -12,8 +12,8 @@
 | M6 | verified | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
 | M7 | verified | `1d8b8c41d15bb46cf15b80657a7e2194fa299fd6`；见下方实测 |
 | M8 | verified | `6e4d4b053b1691fc515ea2716391cff8ac8052b2`；见下方 G6 实跑 |
-| M9 | verified | 本行所属原子提交（下个里程碑回填 SHA）；见下方真实 Chrome 及宿主回归 |
-| M10 | pending | 尚未开始 |
+| M9 | verified | `d54d29ca1bd765555a0825b9e87bda395542c795`；见下方真实 Chrome 及宿主回归 |
+| M10 | verified | 48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
 | M11 | pending | 尚未开始 |
 | M12 | pending | 尚未开始 |
 
@@ -91,3 +91,13 @@
 - 真实 Chrome 中切换模型策略不会截断在途流；下一回合选用新策略。使用锁定原生 DeepSeek Messages 适配器与本机隔离的 HTTP/SSE 接收器，核对线上格式的实际请求体摘要、字节、输出预算及工具名单。助手流有显式授权的只读 MCP；普通原生会话真实发出请求、正常收流，所有同轮普通请求均无运维上下文和 MCP；没有把回环接收器说成公网模型或真实集群。仅助手恢复隔离，普通输入框仍可正常使用。
 - 浏览器截图及 HTML 报告随测试生成在 `test-results/m9-*/`、`playwright-report/index.html`，含助手任务展开、两级面板、在途策略/下一回合、普通会话与隔离状态。未把测试登录令牌、临时数据库或构建产物提交到 Git。后续 M10/M11 的右栏及设置页不计入 M9 已验证范围。
 - 精确提交由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M9 native assistant timeline and scoped task controls"` 获取，下一里程碑回填。
+
+### M10 实测证据
+
+- 六类原生卡片按服务端确定的事项签发。普通 Markdown 不能取得写权限；受控通道会复核所有者、助手、任务归属、原消息、恢复代数及当前预演。打开卡片无需模型重算；重复提交不扩大选择，超期、越界、握手目录漂移、文件被外部修改或资产验收依据变化时均不执行原操作。原生卡片入口、真实 SQLite、隔离工作区和本机 MCP 分开验；没有把以上本地结果算成在线集群验证。
+- 事项详情、资产拓扑、图表、方案修订挂在原生 DockKit。现有会话草稿及其焦点不被替换；大任务的计算输出静默不等于控制面失联，只有匹配原请求键与作业的运行回执才显示「远端运行中」。离开或切换事项立即中止显示查询，而不取消作业或重复下发。G5 Chrome 在 1280×820 实查四个详情子页、38px 顶栏、三个 28×28 按钮与 15×15 图标；旧卡没有产生新执行，普通会话即使模型回复含保留卡片语法也没有运维卡、轮询或 MCP 工具。
+- 原生图表从已绑定来源读取测量值：明确区分实测零、缺测、保留断线；只导出当前可见系列；DCU STREAM 五项逐项显示，HSL 保留有向非对称矩阵。SQLite v7 附加不可变的测量快照和有界的原键在线采样凭据；只有有效的原始证据才进既有验收流程，绘图数据不替代通过凭据。测试数据库和回环 MCP 均隔离，没有连接现场模型或节点。
+- 回归找到并修复两个跨组件问题：热加载时必须由插件自己持有六个原生卡片正文的注销函数，否则整个插件会因重复注册退出；右栏暂停事项后也必须同步 Composer 中的控制版本，否则下一次真实续办会被存储并发守卫拒绝。没有通过删除断言、放宽超时或关闭守卫来消除失败。
+
+- 最终本机 Node 24.22.3 / pnpm 11.28.5：`pnpm typecheck`、`pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-ops-ui/tsconfig.json` 均退出 0。`pnpm test --maxWorkers=1 --reporter=json` 实测 **48 个文件，381 passed / 0 failed / 0 skipped / 0 todo**；其中 M10 卡片领域 4、重载 1、原生卡片 3、图表 7、右栏数据 5、轮询 5，共 25 项。源码产物重建后，`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html` **6 passed / 0 failed / 0 skipped，1.0 分钟**，含 M1、M9 及两项新 G5。七张 M10 浏览器截图在 `test-results/m10-native-*/`，全套报告 `playwright-report/index.html`。这些本地生成物未入 Git。
+- 锁定宿主仍为 `dsh-v0.2.3-alpha.4`，工作树干净。当前里程碑提交由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-ui): verify M10 scoped action cards charts and native task dock"` 获取，下一里程碑回填，避免编造自引用 SHA。
