@@ -38,12 +38,13 @@
 
     <!-- Right Content Area: Unified "Cluskit 运维" with 3 internal tabs (Active: 受控 MCP 管理) -->
     <g transform="translate(212, 66)">
-      <!-- Internal 3-Tab Segmented Switcher -->
-      <rect x="0" y="0" width="348" height="34" rx="8" fill="#F5F6F7" />
+      <!-- Internal 4-Tab Segmented Switcher -->
+      <rect x="0" y="0" width="444" height="34" rx="8" fill="#F5F6F7" />
       <rect x="3" y="3" width="114" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
       <text x="60" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">受控 MCP 管理</text>
-      <text x="176" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
-      <text x="290" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">Skill 管理</text>
+      <text x="168" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">模型策略</text>
+      <text x="276" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
+      <text x="386" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">Skill 管理</text>
 
       <rect x="466" y="2" width="122" height="30" rx="8" fill="#0F1115" />
       <text x="527" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>

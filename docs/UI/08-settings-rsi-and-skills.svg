@@ -38,12 +38,13 @@
 
     <!-- Right Content Area: Active sub-tab = Skill 管理 (Memories & corrections happen in chat) -->
     <g transform="translate(212, 66)">
-      <!-- Internal 3-Tab Segmented Switcher -->
-      <rect x="0" y="0" width="348" height="34" rx="8" fill="#F5F6F7" />
+      <!-- Internal 4-Tab Segmented Switcher -->
+      <rect x="0" y="0" width="444" height="34" rx="8" fill="#F5F6F7" />
       <text x="60" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">受控 MCP 管理</text>
-      <text x="175" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
-      <rect x="234" y="3" width="110" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-      <text x="289" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">Skill 管理</text>
+      <text x="168" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">模型策略</text>
+      <text x="276" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
+      <rect x="334" y="3" width="106" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+      <text x="387" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">Skill 管理</text>
 
       <text x="0" y="54" class="sans" font-size="12" fill="#61666B">注：日常记忆与纠正主要在「个人运维助手」对话中自然沉淀，此处集中审查 Skill 提案、盲测对比与签核回滚</text>
 

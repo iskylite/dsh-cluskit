@@ -43,4 +43,4 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（复刻原生 `TodoPanel` 任务清单、分级轮询与单一「`Cluskit 运维`」设置入口），提供全流程覆盖的 9 张 SVG 原型（含对话头右上角 3 按钮各自展开视图）
+- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、统一九态 Tag、分级轮询与单一 `Cluskit 运维` 4 页签设置入口），提供 **11 张全业务闭环 SVG 原型**

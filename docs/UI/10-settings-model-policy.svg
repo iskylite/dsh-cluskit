@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 780" width="920" height="780">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="modalShadow" x="-5%" y="-5%" width="110%" height="114%">
+      <feDropShadow dx="0" dy="8" stdDeviation="18" flood-color="#0F1115" flood-opacity="0.10" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="920" height="780" fill="#E5E7EB" />
+
+  <!-- Exact 824x752 DSH Settings Modal Shell -->
+  <g transform="translate(48, 14)">
+    <rect x="0" y="0" width="824" height="752" rx="16" fill="#FFFFFF" filter="url(#modalShadow)" />
+
+    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">设置</text>
+    <rect x="650" y="14" width="112" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+    <text x="706" y="32" text-anchor="middle" class="sans" font-size="12" fill="#61666B">打开配置文件</text>
+    <text x="792" y="35" text-anchor="middle" class="sans" font-size="18" fill="#61666B">×</text>
+    <line x1="0" y1="54" x2="824" y2="54" stroke="#EAECEF" stroke-width="0.75" />
+
+    <!-- Left Navigation Column: ONLY ONE custom entry "Cluskit 运维" -->
+    <g transform="translate(16, 70)">
+      <text x="14" y="24" class="sans" font-size="13" fill="#61666B">账号与余额</text>
+      <text x="14" y="58" class="sans" font-size="13" fill="#61666B">通用设置</text>
+      <text x="14" y="92" class="sans" font-size="13" fill="#61666B">模型</text>
+      <text x="14" y="126" class="sans" font-size="13" fill="#61666B">插件管理</text>
+      <text x="14" y="160" class="sans" font-size="13" fill="#61666B">Agent 预设</text>
+      <text x="14" y="194" class="sans" font-size="13" fill="#61666B">远程连接</text>
+
+      <line x1="6" y1="214" x2="170" y2="214" stroke="#EAECEF" stroke-width="0.75" />
+
+      <rect x="0" y="226" width="176" height="36" rx="8" fill="#EBEEF2" />
+      <text x="14" y="249" class="sans" font-size="13" font-weight="500" fill="#0F1115">Cluskit 运维</text>
+    </g>
+
+    <!-- Right Content Area: Active sub-tab = 模型策略 -->
+    <g transform="translate(212, 66)">
+      <!-- Internal 4-Tab Segmented Switcher -->
+      <rect x="0" y="0" width="444" height="34" rx="8" fill="#F5F6F7" />
+      <text x="60" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">受控 MCP 管理</text>
+      <rect x="118" y="3" width="100" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+      <text x="168" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">模型策略</text>
+      <text x="276" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">备份与恢复</text>
+      <text x="386" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">Skill 管理</text>
+
+      <rect x="466" y="2" width="122" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="527" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">前往「模型」添加 ›</text>
+
+      <text x="0" y="54" class="sans" font-size="12" fill="#61666B">直接复用 DSH 原生「设置 → 模型」提供方与密钥池（不重复配置凭据），定义个人运维助手阶段模型策略</text>
+
+      <!-- Card 1: 运行策略模式与切换作用域声明 -->
+      <g transform="translate(0, 68)">
+        <rect x="0" y="0" width="588" height="146" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">默认调度模式与生效边界</text>
+        <rect x="466" y="13" width="104" height="20" rx="10" fill="#EDF3FE" />
+        <text x="518" y="26.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">配置修订 #4</text>
+
+        <line x1="18" y1="42" x2="570" y2="42" stroke="#EAECEF" stroke-width="0.75" />
+
+        <!-- 3 Policy Preset Pills -->
+        <g transform="translate(18, 56)">
+          <rect x="0" y="0" width="176" height="44" rx="10" fill="#EDF3FE" stroke="#4176E6" stroke-width="1" />
+          <text x="14" y="19" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">● 按阶段路由（默认）</text>
+          <text x="14" y="35" class="sans" font-size="10.5" fill="#4176E6">分诊轻模型 + 执行强推理</text>
+
+          <rect x="188" y="0" width="176" height="44" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+          <text x="202" y="19" class="sans" font-size="12.5" fill="#0F1115">○ 单模型统一执行</text>
+          <text x="202" y="35" class="sans" font-size="10.5" fill="#61666B">全阶段固定单一选定模型</text>
+
+          <rect x="376" y="0" width="176" height="44" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+          <text x="390" y="19" class="sans" font-size="12.5" fill="#0F1115">○ 仅确定性查询（零模型）</text>
+          <text x="390" y="35" class="sans" font-size="10.5" fill="#61666B">不调 LLM，纯命令与账本推进</text>
+        </g>
+
+        <text x="18" y="126" class="sans" font-size="11.5" fill="#81858C">生效时机：无论在此页还是底部输入框切换策略，仅作用于「新发起任务」或「旧任务的下一回合」，绝不打断在途流</text>
+      </g>
+
+      <!-- Card 2: Router / Worker / Eval 阶段绑定表 -->
+      <g transform="translate(0, 228)">
+        <rect x="0" y="0" width="588" height="278" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">阶段模型绑定明细（下拉源自动同步「设置 → 模型」）</text>
+        <line x1="18" y1="42" x2="570" y2="42" stroke="#EAECEF" stroke-width="0.75" />
+
+        <!-- Row 1: Router -->
+        <rect x="18" y="54" width="552" height="62" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="32" y="76" class="sans" font-size="13" font-weight="500" fill="#0F1115">路由模型（Router）</text>
+        <rect x="158" y="61" width="96" height="18" rx="9" fill="#EDF3FE" />
+        <text x="206" y="73.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#4176E6">意图分诊</text>
+        <text x="32" y="98" class="sans" font-size="11.5" fill="#61666B">负责多任务归属识别、补充要求匹配、轻量只读快速应答</text>
+        <rect x="378" y="68" width="178" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="392" y="88" class="sans" font-size="12" fill="#0F1115">DeepSeek-V3.2 · 快捷  ▾</text>
+
+        <!-- Row 2: Worker -->
+        <rect x="18" y="126" width="552" height="62" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="32" y="148" class="sans" font-size="13" font-weight="500" fill="#0F1115">执行模型（Worker）</text>
+        <rect x="158" y="133" width="96" height="18" rx="9" fill="#E6FAED" />
+        <text x="206" y="145.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">编排分析</text>
+        <text x="32" y="170" class="sans" font-size="11.5" fill="#61666B">负责参数预演推导、故障只读根因比对、工作区报告起草</text>
+        <rect x="378" y="140" width="178" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="392" y="160" class="sans" font-size="12" fill="#0F1115">DeepSeek-Reasoner · 标准 ▾</text>
+
+        <!-- Row 3: Eval -->
+        <rect x="18" y="198" width="552" height="62" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="32" y="220" class="sans" font-size="13" font-weight="500" fill="#0F1115">评测模型（Eval）</text>
+        <rect x="158" y="205" width="96" height="18" rx="9" fill="#FEF5E7" />
+        <text x="206" y="217.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#DD8629">盲测冻结</text>
+        <text x="32" y="242" class="sans" font-size="11.5" fill="#61666B">Skill 提案三组离线重放固定评测器（全流程禁工具同口径对比）</text>
+        <rect x="378" y="212" width="178" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="392" y="232" class="sans" font-size="12" fill="#0F1115">DeepSeek-V3.2 · 零温度 ▾</text>
+      </g>
+
+      <!-- Card 3: Save, Conflict Draft Retention & Zero-Model Guarantee -->
+      <g transform="translate(0, 520)">
+        <rect x="0" y="0" width="588" height="128" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="18" y="26" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">策略校验与版本保存</text>
+        <line x1="18" y1="38" x2="570" y2="38" stroke="#EAECEF" stroke-width="0.75" />
+
+        <text x="18" y="60" class="sans" font-size="12" fill="#61666B">• 未选择任何模型时，自动回退为「仅确定性查询（零模型）」，卡片审批与采集照常工作</text>
+        <text x="18" y="82" class="sans" font-size="12" fill="#61666B">• 保存前核对 <tspan class="mono">配置修订 #4</tspan> 与工具/结构化能力，若遇并发冲突保留草稿提示确认</text>
+
+        <g transform="translate(366, 90)">
+          <rect x="0" y="0" width="96" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+          <text x="48" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">试答连通性</text>
+          <rect x="106" y="0" width="98" height="30" rx="8" fill="#0F1115" />
+          <text x="155" y="19" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">保存策略 #5</text>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

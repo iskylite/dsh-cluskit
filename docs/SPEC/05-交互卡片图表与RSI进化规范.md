@@ -60,11 +60,12 @@
 
 1. **左侧栏固定入口（`sidebar.panellist` + `sidebar.panellist.trailing`）**：
    - 在与「插件」「自动化任务」同级的全局导航区注册 **「个人运维助手」**（携带待决计数小角标），直接复用 `ui-sidebar` 行高与选中态；
-   - 点击后通过 `SessionProvider` 绑定唯一持久的 `assistant_session_id`，**100% 复用 DSH 原生 `ui-conversation` 渲染**（原生 `对话 / 轨迹` 顶部标签、右上角 3 图标、消息流与右下 Hover 工具栏/Token 弹窗、`28px` 圆角浮动 Composer 含 `工作区内修改 ▾` 与底部 `StatsPills`）。
+   - 点击后通过 `SessionProvider` 绑定唯一持久的 `assistant_session_id`，**100% 复用 DSH 原生 `ui-conversation` 渲染**（原生 `对话 / 轨迹` 顶部标签、右上角 3 图标、消息流与右下 Hover 工具栏/Token 弹窗、`28px` 圆角浮动 Composer）；
+   - **模型策略切换与下方摘要替换**：Composer 右下模型选择器切换当前 **「模型策略」**（`按阶段路由（默认）` / `单模型` / `仅确定性查询`），明确**仅针对新任务或旧任务的下一回合生效**（不打断在途回合）；Composer 正下方 `conversation.composer.dock` 用 **当前模型策略配置摘要条**（`路由: … · 执行: … · 评测: …`，点击直达设置页）替代普通会话的累计 Token 统计；
    - 消息右下角复用 DSH 原生 `conversation.chat.assistant-actions` Hover 操作栏与原生 Token 用量弹窗（不另做独立用量条），仅在 Hover 栏末尾增量挂载 **「标记为纠正」**（用于沉淀 RSI 经验）。
-2. **原生 Composer 上方活跃事项清单（`conversation.input.dock`）+ 右上角 3 按钮（`ui-session-panel` / 更多 / `ui-sidebar-right`）**：
-   - 在个人运维助手 Composer 正上方 `conversation.input.dock` **直接复刻并复用 DSH 原生 `TodoPanel` 组件视觉与结构**（见 `TodoPanel.module.css`：宽度略内缩于下方 Composer、悬浮白卡 `16px` 圆角、轻投影无厚边框、`6px 12px` 紧凑内边距、头部与列表间无分割线、`StateDot` 无框单行行布局）：折叠态展示统计汇总，展开态每行提供轻量操作 **`@ 续办` · `定位` · `查看详情`**；
-   - 同步复用对话头右上角 3 个原生按钮（完整展开图见 [09-header-three-buttons-views.svg](../UI/09-header-three-buttons-views.svg)）：第 1 个 **`会话面板`**（`280px` 面板 + 灵动岛计数）注册「运维后台作业」；第 2 个 **`更多操作`** 保持原生并挂运维审计导出；第 3 个 **`右侧边栏`** 展开 `380px` DockKit 栏。
+2. **原生 Composer 上方活跃任务清单（`conversation.input.dock`）+ 右上角 3 按钮（`ui-session-panel` / 更多 / `ui-sidebar-right`）**：
+   - 在个人运维助手 Composer 正上方 `conversation.input.dock` **100% 复刻 DSH 原生 `TodoPanel` 折叠与展开两态样式**（实拍图对齐：折叠态单行白底 `16px` 胶囊 `任务 · 2 已验收 · 2 进行中 · 1 待确认 ⌃`；展开态内缩白卡、无分割线、`StateDot` 绿/蓝/橙/红圆点列表，每行右侧轻量提供 `@ 续办 · 定位 · 查看详情 ›`）；
+   - 右上角第 1 个按钮 **`会话面板`**（`280px` 面板 + 灵动岛计数）按严格两级层级呈现：**一级主体为「运维任务」**，旗下按需**缩进挂载「↳ 远端作业」与「↳ 子智能体（任务的某一个承担者）」**，绝不把子智能体拆成与任务割裂的独立平级栏（完整展开图见 [09-header-three-buttons-views.svg](../UI/09-header-three-buttons-views.svg)）。
 3. **对话内交互卡片与图表（`conversation.chat.turnTail` + `ActionCardRegistry` + `conversation.chat.markdown.fence`）**：
    - 全部 6 类 `ActionCardKind` 严格遵循 `Card.module.css` 与 `#0F1115` 主按钮规范，卡片底部查看类入口统一命名为 **`查看详情`**（效果见 [02-action-cards-complete.svg](../UI/02-action-cards-complete.svg)）。
 4. **右侧栏专属标签页（`ctx.sidebarRightTabs` + `sidebar.right.pane.tab`）**：
@@ -74,15 +75,18 @@
      - **「作业对账」**（`Operation/Wait` 防重发账本、原键 Lookup 对账、`physical_holds` 物理互斥锁与续办队列），见 [04-rightbar-reconcile-and-locks.svg](../UI/04-rightbar-reconcile-and-locks.svg)；
      - **「双覆盖与证据」** 与 **「回执与资产」**（D-19 双分母覆盖、独立 NHC 复检、工作区 `outputs/` 哈希验真、三元硬件台账与 7d 趋势），见 [05-rightbar-coverage-and-assets.svg](../UI/05-rightbar-coverage-and-assets.svg)。
 5. **原生设置弹窗内容页（`settings.section` 仅注册唯一入口「`Cluskit 运维`」）**：
-   - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**——左栏只增加 **一个** 独立导航入口 **「Cluskit 运维」**（避免把原生设置左栏撑乱），点击后右侧为完整专属管理页，顶部用清晰分段页签切换 3 个子页面：
-     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及额外提供的 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（集中管控，零侵入普通会话 UI）；
-     - 子页 2：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
-     - 子页 3：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页仅聚焦 Skill 提案盲测审查、签核生效与回滚管理**。
+   - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**——左栏只增加 **一个** 独立导航入口 **「Cluskit 运维」**，右侧通过顶部分段页签切换 4 个完整子页面：
+     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（零侵入普通会话 UI）；
+     - 子页 2：**「模型策略」**（[10-settings-model-policy.svg](../UI/10-settings-model-policy.svg)）— 直接从 DSH 原生 `设置 → 模型` 池中选取模型，分别绑定 **`路由 (Router)` / `执行 (Worker)` / `盲测评测 (Eval)`** 三阶段模型及 **`仅确定性查询（零模型）`** 模式，明确新策略仅对新任务或下回合生效；
+     - 子页 3：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
+     - 子页 4：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页仅聚焦 Skill 提案盲测审查、签核生效与回滚管理**。
+6. **补充完整闭环右栏页签（资产拓扑 + 已受理基准修订预演 + 零模型确定性兜底）**：
+   - 见 [11-rightbar-topology-and-benchmark-revise.svg](../UI/11-rightbar-topology-and-benchmark-revise.svg)：补齐「打开资产拓扑视图」（机架/节点/IB 拓扑与 9 态过滤、定时发现状态）与「已受理基准修订预演（`reviseBenchmark` 锁定已派发、仅改未派发测项）」以及未配置模型时的纯确定性运维操作界面。
 
 #### 2.1.1 UI 实测对齐、组件一致性与中文文案硬性规范
 
 1. **先实测 DSH Web 再画图/编码**：任何新页面或组件设计前，必须运行本地 `dsh web` 核对真实渲染与 DOM 像素尺寸（如右栏宽 `380px`、页签栏高 `38px`、弹窗 `824×752`），严禁凭空编造结构。
-2. **全局按钮与对齐一致**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**（禁止同一产品内混用「右侧核对详情」「查看回执 ›」「详情 ›」）；卡片头部状态胶囊、列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐，禁止参差错位。
+2. **全局按钮与 9 态标签全统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有资产九态生命周期状态（`待纳管 / 待复核 / 待调试 / 调试中 / 待交付 / 在役 / 维护中 / 已退役`）无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
 3. **面向用户的通俗中文文案**：UI 界面（标题、徽标、状态胶囊、提示）**禁止**直接暴露内部代码字段或布尔表达式（禁止出现 `observe_only=true`、`readOnlyHint=true`、`destructiveHint=true`、`WAIT_RUNNING`、`recovery_quarantine` 等技术符号），必须转为易懂中文（如 **`仅只读观测`**、**`已验只读`**、**`危险写操作`**、**`远端运行中`**、**`恢复隔离中`**）。
 4. **「工作区」概念归属明确**：`plugin-ops-ui` 中的工作区直接复用 DSH 会话自身的 **`workingDirectory`**（对应 DockKit 原生 `文件` Tab 与会话面板「环境」路径），`materials/` 与 `outputs/` 即是个人运维助手专属工作目录下的两个受控子目录。
 

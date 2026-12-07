@@ -39,7 +39,12 @@
     <rect x="20" y="218" width="272" height="34" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
     <text x="32" y="239" class="sans" font-size="12" fill="#61666B">机架位置：<tspan fill="#0F1115" font-weight="500">DC-East / Rack-04 / U12</tspan></text>
     <rect x="302" y="218" width="272" height="34" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-    <text x="314" y="239" class="sans" font-size="12" fill="#61666B">状态跃迁：<tspan fill="#0F1115" font-weight="500">待复核 → 待调试</tspan></text>
+    <text x="314" y="239" class="sans" font-size="12" fill="#61666B">状态跃迁：</text>
+    <rect x="376" y="225" width="54" height="20" rx="10" fill="#FEF5E7" />
+    <text x="403" y="238.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">待复核</text>
+    <text x="438" y="239" class="sans" font-size="12" fill="#81858C">→</text>
+    <rect x="454" y="225" width="54" height="20" rx="10" fill="#EDF3FE" />
+    <text x="481" y="238.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">待调试</text>
 
     <line x1="20" y1="274" x2="574" y2="274" stroke="#EAECEF" stroke-width="0.75" />
     <text x="20" y="294" class="sans" font-size="11.5" fill="#81858C">发现租约 30s 内有效 · 确认后原地刷新卡片状态</text>
