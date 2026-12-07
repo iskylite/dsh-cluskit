@@ -1,0 +1,10 @@
+packages:
+  - packages/*
+# Never discover or install workspaces in the locked, read-only host.
+allowBuilds:
+  esbuild: true
+  sharp: true
+  protobufjs: false
+  '@deepseek-ai/dsh-subprocess-local': true
+  koffi: true
+  node-pty: true

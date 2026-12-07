@@ -1,0 +1,6 @@
+# This is the only installation-owned MCP manager. No native MCP client is
+# exposed during bring-up. M4 enables this row together with its tested plugin.
+- insert:
+    - id: mcp-manager
+      name: '@clusclaw/plugin-ops-mcp'
+      disabled: true

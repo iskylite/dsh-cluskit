@@ -51,3 +51,24 @@ git submodule update --init --recursive
 ## 界面视觉原型（`docs/UI/`）
 
 - [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、统一九态 Tag 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
+
+### 本地开发与宿主验证（M1 起）
+
+使用 Node 24（至少 24.22.3）和 pnpm 11.28.5。所有命令都从本仓库根目录运行，不在宿主子模块内安装依赖。首次准备：
+
+```sh
+git submodule update --init third_party/deepseek-harness
+pnpm install --frozen-lockfile
+pnpm prepare:bundle
+pnpm start:web
+```
+
+`start:web` 只在本机回环地址 `127.0.0.1:3080` 提供原生 DSH Web 界面，输出的一次性登录 URL 不要对外分享。默认创建独立的 `~/.clusclaw-dsh`，不会覆盖原 DeepSeek Harness Profile。若要直接使用 DSH CLI：
+
+```sh
+export DSH_HOME="$HOME/.clusclaw-dsh"
+pnpm profile:install clusclaw-web
+pnpm exec dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --no-open
+```
+
+验证使用 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSCLAW_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。

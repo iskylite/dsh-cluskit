@@ -6,13 +6,16 @@
 
 ## 1. `bundle-clusclaw/cordis.patch.yml` 精确插件装配
 
-在继承 `dsh` 官方 `web-app` / `desktop` 基础层之后，通过 `bundle-clusclaw/cordis.patch.yml` 完成以下唯一内核替换与 5 个业务插件注入：
+**锁定宿主的真实补丁语义。** `vendor/include/src/patch.ts` 的 `applyPatches` 把非 insert 行的 `name` 当作“原名匹配”而非赋值；同 ID 再 insert 也不会删除旧行。直接写 `id: mcp-manager, name: @clusclaw/plugin-ops-mcp` 会静默跳过，不可使用。唯一原生注册位于 `packages/bundle/web-app/cordis.patch.yml`，不在 base。
+
+Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官方 Web Bundle 构建派生层，保留浏览器、鉴权及全部 preset，仅移除原生 manager 一行注册，再从本项目 `cordis.patch.yml` 插入同 ID 的受控 manager。生成器校验上游版本、补丁清单与文件摘要，升级有差异必须重新核验。Desktop 在同一组合之后保留官方私有 `@deepseek-ai/dsh-desktop-host`，其 Electron 入口由 `apps/desktop-host/src/index.ts` 调用 `loadProfileDirectory`，不是 Web CLI 的别名。两路不得向第三方目录写入。M1 暂禁用受控行，M4 的真实插件与授权门禁完成时才启用；其余插件随所属里程碑插入，禁止预先注册空实现。
 
 ```yaml
-# 1) 替换原生 mcp-manager（解决丢失 readOnlyHint 注解与默认全量暴露风险）
-- id: mcp-manager
-  name: '@clusclaw/plugin-ops-mcp'
-  inject: [clusclawDb, credentials, agentLoop]
+# M4 启用后的唯一受控注册。M1 的实际清单显式 disabled: true。
+- insert:
+    - id: mcp-manager
+      name: '@clusclaw/plugin-ops-mcp'
+      inject: [clusclawDb, credentials, agentLoop]
 
 # 2) 按拓扑依赖序增量插入其余 5 个纯插件（服务端 + 客户端）
 - insert:

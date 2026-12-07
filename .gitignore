@@ -23,3 +23,7 @@ data/
 *.log
 .DS_Store
 Thumbs.db
+
+# Isolated verification artifacts (never commit session tokens or browser data)
+playwright-report/
+test-results/

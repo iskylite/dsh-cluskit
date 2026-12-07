@@ -1,0 +1,12 @@
+{
+  "name": "@clusclaw/clusclaw-web-profile",
+  "private": true,
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@clusclaw/bundle-clusclaw"
+      ]
+    }
+  }
+}

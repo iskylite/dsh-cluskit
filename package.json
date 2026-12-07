@@ -1,0 +1,26 @@
+{
+  "name": "dsh-cluskit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.28.5",
+  "engines": { "node": "^24.22.3" },
+  "scripts": {
+    "prepare:bundle": "node scripts/prepare-bundle.ts",
+    "profile:install": "node scripts/install-profile.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "start:web": "node scripts/start-web.ts"
+  },
+  "dependencies": {
+    "@clusclaw/bundle-clusclaw": "workspace:*",
+    "@deepseek-ai/dsh": "0.2.3-alpha.4"
+  },
+  "devDependencies": {
+    "@types/node": "24.12.2",
+    "@playwright/test": "1.59.1",
+    "typescript": "6.0.3",
+    "vitest": "4.1.11"
+  }
+}
