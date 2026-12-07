@@ -15,7 +15,7 @@
 | M9 | verified | 356 / 4 | `d54d29ca1bd765555a0825b9e87bda395542c795`；见下方真实 Chrome 及宿主回归 |
 | M10 | verified | 381 / 6 | `0446f7b1ad7fbaa2d6d15c47048f177f1e879266`；48 个文件 381/381；实际 Chrome 6/6；提交定位及 G5 证据见下 |
 | M11 | verified | 399 / 13 | `a63340d96a64f55bb4914bb55c04a8abe1dacb6d`；全仓 399/399；真实 Chrome 13/13；提交定位及 G7 设置证据见下 |
-| M12 | verified | 412 / 16 | 当前范围：macOS App；Linux/systemd/TLS 完整系统验收、Linux 版本发行由用户明确延期，不判通过。 |
+| M12 | verified | 412 / 16 | `d7121d48cce77f1cd313f190b9e9142f158141a3`；当前范围：macOS App；Linux/systemd/TLS 完整系统验收、Linux 版本发行由用户明确延期，不判通过。 |
 
 ### M1 实测证据
 
