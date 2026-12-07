@@ -30,7 +30,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
     - id: clusclaw-ops-engine
       name: '@clusclaw/plugin-cluskit-ops'
-      inject: [clusclawDb, typert]  # M6：独立基准池，不依赖对话 Agent；M7+ 再装相应业务服务
+      inject: [clusclawDb, opsMcp, typert]  # M7：独立池 + 明确授权的 NHC 网关
 
     - id: clusclaw-rsi-eval
       name: '@clusclaw/plugin-rsi-eval'
@@ -168,3 +168,17 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 - `scanNow` 只接收已审核计划和原请求键。嵌套 `ops_operations`/任意 MCP 路径都不是此 RPC 的参数。收件后真实数据来源是 `command_results[].data.asset_discovery` 与封印的最终事件；未知回执覆盖率为空，只查原 provider 和键。接到陈旧观测不覆盖新故障，恢复隔离允许查证、禁止自动纳管。
 - 批次 UI 读 `previewDiscoveryBatch({batchId})`；再以 `batchId+previewDigest+requestKey` 调用 `admitDiscoveryBatch`（可指定候选，否则取整个批次）或 `deferDiscoveryBatch`（带全部选中的 ID 和非空原因）。`reviewUnpairedMac` 只接受单一候选和人工核查说明；允许登记成本地资产，不把孤立 MAC 自动登记为身份别名。
 - `assetDetail({objectRef})` 展示可公开的别名、按真实采样时间排序的观测与历史；`clusterTrends({range:'24h'|'7d'|'30d'})` 返回 UTC 桶、健康未知不冒充成功。`recordDisposition` 保存 owner 的处置凭据，退役/重新接管时必须与对象、修订、恢复代际一致。`applyLifecycle` 对整组操作要求 `expectedTopologyRevision`；`commitTopologyEdit` 还要求预览返回的 `previewDigest`。此层不可越过 POD 专用 `accept/activate` 或独立故障复检。
+
+### M7：实际可调用的基准、POD 和故障 RPC
+
+锁定宿主 `packages/typert/registry/src/service.ts:register` 将 (package, face) 作为唯一键，不能按 namespace 分三次注册。插件对三个 Remote 服务**一次注册全部描述符**；方法均核验实际调用的 owner，普通聊天工具表不添加任何入口。参数经 `args:{request:{…}}` 发送。下表取代上方同名方法的概略参数示意。
+
+| 命名空间 | 实际方法与输入 |
+| --- | --- |
+| `cluskit.bench` 方案 | `listProfiles({})`；`profileDetail({draftId})` 或 `({profileId,version})`；`manageProfileDraft({profileId,name?,spec?,baseVersion?,draftId?,expectedRevision?,requestKey})`，可只给已发布基版来复制草稿；`publishProfile({draftId,expectedRevision,requestKey})`；`setDefault({profileId,version,expectedEpoch,requestKey})`。 |
+| `cluskit.bench` 受理和修订 | `previewAdmission({taskId,targetRef,bindings:[{stepName,targets:[{objectRef,deviceRefs}]}],profileId?,version?})` 后 `admit` 另传 `snapshotDigest,requestKey`。服务端生成权威分母，调用方不能提交分母或成绩。`previewRevision({taskId,runId,stepEdits,originalInstruction?,syncCurrentValues?})` 后 `reviseAccepted` 另传摘要与原键；`skipStep({taskId,runId,stepId,expectedRevision,reason,requestKey})`；`dispatchControl({taskId,runId,paused,expectedControlRevision,requestKey})`。 |
+| `cluskit.bench` 读数 | `runDetail({taskId})` 显示阶步及最后派发/取证原因。`collectEvidence({taskId,operationId})` 由服务端去原提供方拉取，不接收 stdout、外部文件名、数据或哈希；`doubleCoverage({taskId})` 用同一只读快照返回 required、planned、当时实测与当前适用性。`readOriginal({resultId})` 由服务端校验保存的原件，不接收外部路径；`compareResults({leftResultId,rightResultId})` 仅在授权且两侧范围、规模、实际配置、版本、量纲一致时给出数值差，否则只并列展示。旧原键查证接口仍在，不提供直接下发或强制释放的 RPC。 |
+| `cluskit.pod` | 首次绑定 `bindNhc({connectionId,revision,digest,expectedGeneration,requestKey})`；`nhcSource({})` 查询，`unbindNhc({sourceRevision,expectedGeneration,requestKey})` 撤销；`runNhc({targetRef,expectedGeneration?,requestKey})` 自行读取管理地址。`accept / activate({podRef,taskId,revision,requestKey,expectedGeneration?})`，无旧交付记录时 accept 的 revision 为 0。 |
+| `cluskit.incident` | `create({targetRef,expectedGeneration,requestKey,taskId?,originalOperationId?})`；`detail({incidentId})`；后续变更均带 `incidentId,expectedRevision,expectedGeneration,requestKey`。`addHypothesis` 另传 `summary,supportingObservationIds,counterObservationIds`；`advanceStep` 另传 `stepNo:2/3/5,note,observationIds?,confirmedHypothesisId?`；`recordReplacement` 另传 `note,componentRef?`；`recheck` 另传 `note`，只重检同一故障。不能提交客户端的“已修好”、自报健康或伪造证据。 |
+
+M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident` 的个人会话入口在 M9–M11 接线。单靠 RPC 测试不算这些 UI 已交付。

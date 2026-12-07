@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto'
+import {isIP} from 'node:net'
 import {ProtocolError,type Client} from '@modelcontextprotocol/client'
 import type {OpsStore} from '@clusclaw/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
@@ -233,6 +234,54 @@ export class Gateway {
    const pin=JSON.parse(String(row.binding_json)) as DiscoveryAuthority
    if(pin.connectionId!==row.provider_id||pin.revision!==row.provider_revision)fail('provider_binding_mismatch')
    return {row,pin}
+ }
+ /** NHC is reserved: owner may bind a reviewed source to this one deterministic read-only use. */
+ nhcCatalog(q:ConnectionRef&{digest:string}){
+   this.usable()
+   const c=this.conn(q.connectionId,q.revision),t=this.row({...q,toolName:'nhc'})
+   verifyDiscoveryProvider(previewConfig(JSON.parse(String(c.config_json))).config)
+   if(t.schema_error||t.read_only_hint!==1||t.destructive_hint===1)fail('nhc_source_unavailable')
+   const schema=JSON.parse(String(t.input_schema_json))
+   if(!object(schema.properties)||!['nodes','sync','protocol'].every(k=>Object.hasOwn(schema.properties,k)))fail('nhc_native_contract_unavailable')
+ }
+ async callNhc(checkId:string,fence:()=>void,external?:AbortSignal){
+   validId(checkId)
+   const readBinding=()=>{
+    const row=this.db.readTx(d=>d.prepare(`SELECT b.*,n.addresses_json FROM nhc_source_binding b JOIN nhc_checks n
+      ON n.connection_id=b.connection_id AND n.connection_revision=b.connection_revision AND n.tool_digest=b.tool_digest
+      AND n.binding_revision=b.revision AND n.generation=b.generation JOIN runtime_state s
+      ON s.singleton=1 AND s.recovery_generation=b.generation AND s.recovery_quarantine=0
+      WHERE n.check_id=? AND n.evidence_id IS NULL`).get(checkId))??fail('nhc_binding_changed')
+    return {connectionId:String(row.connection_id),revision:Number(row.connection_revision),digest:String(row.tool_digest),addresses:JSON.parse(String(row.addresses_json)) as unknown}
+   }
+   const q=readBinding(),toolName='nhc',addresses=q.addresses
+   if(!Array.isArray(addresses)||!addresses.length||addresses.length>4096||new Set(addresses).size!==addresses.length||addresses.some(s=>typeof s!=='string'||!isIP(s)))return fail('invalid_nhc_scope')
+   const args={nodes:addresses.join(','),protocol:'ssh',sync:true}
+   this.nhcCatalog(q)
+   // Native NHC permits 300 seconds per site batch (no storage check). Keep handshake bounded,
+   // but do not impose a 12-second generic diagnostic deadline on actual independent checks.
+   const limit=AbortSignal.timeout(330_000),signal=external?AbortSignal.any([external,limit]):limit
+   const connectSignal=AbortSignal.any([signal,AbortSignal.timeout(12_000)])
+   const wire=this.client(q,signal),client=await bounded(wire.client,connectSignal),start=Date.now()
+   await this.checkedCatalog(q,client,AbortSignal.any([connectSignal,wire.signal]),wire.values)
+   const latest=this.row({...q,toolName})
+   if(!compile(JSON.parse(String(latest.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
+   live(wire.signal);this.nhcCatalog(readBinding());fence()
+   this.db.writeTx(d=>d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown) VALUES(?,?,?,'nhc','@independent-nhc',?,'timeout',0,?,1)")
+    .run(checkId,q.connectionId,q.revision,JSON.stringify(args),start))
+   try{
+    const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,timeout:330_000}),wire.signal)
+    live(wire.signal);this.nhcCatalog(readBinding());fence()
+    if(!object(result.structuredContent)||latest.output_schema_json&&!compile(JSON.parse(String(latest.output_schema_json)))(result.structuredContent))fail('MCP_INVALID_RESULT')
+    // Native NHC flags real alarms as an error with structured receipts; no such
+    // response can ever be interpreted as healthy, but preserve its negative evidence.
+    const value=scrub(result.structuredContent,wire.values) as Record<string,unknown>,isError=result.isError===true
+    const text=JSON.stringify(value),preview=cap(text,16384)
+    const path=archive(this.home,checkId,text)
+    this.db.writeTx(d=>d.prepare('UPDATE mcp_connection_calls SET preview_text=?,archive_rel_path=?,truncated=?,status=?,duration_ms=?,outcome_unknown=0 WHERE call_id=?')
+     .run(preview.text,path,Number(preview.truncated),isError?'error':'ok',Date.now()-start,checkId))
+    return {callId:checkId,structured:value,isError,wireDigest:hash(value)}
+   }catch(e){if(wire.signal.aborted)void this.drop(q.connectionId);throw new Error(cap(String(scrub(error(e),wire.values)),600).text)}
  }
  /** Only the immutable lease can form a discovery request. Never exposes a generic domain call to the model/RPC. */
  async dispatchDiscoveryLease(leaseId:string,version:number,external?:AbortSignal){

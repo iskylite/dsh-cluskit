@@ -29,6 +29,18 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    try{
      expect(external.prepare('PRAGMA journal_mode').get()).toEqual({journal_mode:'wal'})
      expect(external.prepare("SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name").all()).toEqual([
+       {name:'benchmark_admission_immutable'},
+       {name:'benchmark_admission_no_replace'},
+       {name:'benchmark_admission_retained'},
+       {name:'benchmark_already_committed'},
+       {name:'benchmark_baseline_immutable'},
+       {name:'benchmark_baseline_no_replace'},
+       {name:'benchmark_baseline_retained'},
+       {name:'benchmark_cells_after_commit'},
+       {name:'benchmark_profiles_immutable'},
+       {name:'benchmark_profiles_no_replace'},
+       {name:'benchmark_profiles_retained'},
+       {name:'benchmark_result_source_is_bound'},
        {name:'forbid_managed_hold_replacement'},
        {name:'forbid_managed_member_replacement'},
        {name:'forbid_managed_operation_replacement'},
@@ -38,28 +50,51 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
        {name:'forbid_recovery_lookup_replacement'},
        {name:'forbid_wait_replacement'},
        {name:'guard_managed_hold'},
+       {name:'immutable_attributed_benchmark_result'},
+       {name:'immutable_benchmark_result_source_delete'},
+       {name:'immutable_benchmark_result_source_replace'},
+       {name:'immutable_benchmark_result_source_update'},
        {name:'immutable_effect_receipt'},
        {name:'immutable_hold_member'},
        {name:'immutable_hold_release'},
+       {name:'immutable_incident_command'},
+       {name:'immutable_incident_recheck'},
        {name:'immutable_managed_wait'},
+       {name:'immutable_nhc_check'},
+       {name:'immutable_nhc_evidence'},
+       {name:'immutable_nhc_evidence_binding'},
        {name:'immutable_operation_binding'},
        {name:'immutable_operation_key'},
+       {name:'immutable_pod_acceptance_basis'},
+       {name:'immutable_pod_acceptance_basis_insert'},
        {name:'immutable_recovery_lookup'},
+       {name:'immutable_settled_nhc_check_insert'},
+       {name:'incident_advance_guard'},
+       {name:'incident_starts_observing'},
        {name:'proved_hold_release'},
+       {name:'qualified_incident_unique_target'},
+       {name:'retain_nhc_check'},
+       {name:'retain_nhc_evidence_binding'},
+       {name:'retain_pod_acceptance_basis'},
        {name:'retained_effect_receipt'},
        {name:'retained_hold_member'},
        {name:'retained_hold_release'},
+       {name:'retained_incident_command'},
+       {name:'retained_incident_recheck'},
        {name:'retained_managed_wait'},
        {name:'retained_operation_binding'},
+       {name:'retained_qualified_incident'},
        {name:'retained_recovery_lookup'},
        {name:'seal_hold_set_at_wait'},
        {name:'trg_discovery_lease_original_binding'},
        {name:'trg_tasks_reason_insert'},
-       {name:'trg_tasks_reason_update'}
+       {name:'trg_tasks_reason_update'},
+       {name:'unique_incident_command'},
+       {name:'unique_incident_recheck'},
      ])
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(28)
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4}])
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5}])
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

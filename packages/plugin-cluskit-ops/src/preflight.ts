@@ -160,7 +160,7 @@ interface Observation {
   macs: string[]
   health: string | null
 }
-const unavailable = new Set(['pending_admission', 'pending_review', 'retired'])
+const unavailable = new Set(['pending_admission', 'pending_review', 'maintenance', 'retired'])
 const toToken = (v: unknown) => typeof v === 'string' ? v : null
 const mapOf = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null
@@ -328,7 +328,11 @@ function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterC
   const targets: FrozenBenchmarkTarget[] = intent.targets.map(t => {
     const node = assertAsset(t.objectRef, 'node'), path = graph.chain(node.objectRef)
     if (intent.scope === 'pod' && path[0]?.parentRef !== selectedRoot.objectRef) fail('benchmark_pod_membership_mismatch', node.objectRef)
-    for (const edge of path) if (isHeld(assets.get(edge.parentRef))) fail('hold_conflict', edge.parentRef)
+    for (const edge of path) {
+      const parent = assets.get(edge.parentRef)
+      if (parent?.lifecycle === 'maintenance') fail('benchmark_target_unavailable', edge.parentRef)
+      if (isHeld(parent)) fail('hold_conflict', edge.parentRef)
+    }
     // A whole-node reservation overlaps every installed card, even if a step
     // selects just a subset or is CPU-only; never bypass an existing narrower hold.
     const installed = graph.children.get(node.objectRef) ?? []

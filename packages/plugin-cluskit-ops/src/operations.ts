@@ -1,3 +1,4 @@
+import {assertQualityDependencies} from './benchmark-runner.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {SQLOutputValue} from 'node:sqlite'
 import type {OpsStore} from '@clusclaw/plugin-ops-store'
@@ -76,7 +77,8 @@ export class OperationEngine{
    if(s.target_ref!==q.frozen.intent.targetRef||s.parser_version!==q.frozen.intent.parserVersion||q.frozen.intent.verification!=='auto_verifiable')throw Error('benchmark_contract_mismatch')
    const deps:unknown=JSON.parse(String(s.depends_on_json))
    if(!Array.isArray(deps)||deps.some(k=>!id(k)||d.prepare('SELECT status FROM benchmark_steps WHERE run_id=? AND step_id=?').get(s.run_id!,k)?.status!=='completed'))throw Error('benchmark_dependency_unsatisfied')
-   const now=this.now(),targets=assertFrozenBenchmarkPreflight(d,q.frozen,cap,now)
+   const now=this.now();assertQualityDependencies(d,q.taskId,q.stepId,now)
+   const targets=assertFrozenBenchmarkPreflight(d,q.frozen,cap,now)
    const args=savedArgs(q.frozen,JSON.parse(String(s.params_json))),opId=randomUUID()
    d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,step_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
     VALUES(?,'benchmark_run',?,?,?,?,?,?,'prepared',?,?)`).run(opId,q.taskId,q.stepId,q.generation,provider,q.requestKey,hash(args),now,now)
@@ -103,6 +105,7 @@ export class OperationEngine{
        t?.status!=='active'||t.control_intent!=='run'||t.control_revision!==q.controlRevision||t.revision!==q.taskRevision||
        s?.status!=='dispatched'||s.operation_id!==claim.opId||s.revision!==q.stepRevision||s.dispatch_paused!==0||s.run_revision!==q.runRevision)throw Error('benchmark_pre_send_fence')
     // Observe current endpoint/identity/topology/capacity again, discounting only this verified committed hold set.
+    assertQualityDependencies(d,q.taskId,q.stepId,this.now())
     assertFrozenBenchmarkPreflight(d,q.frozen,this.capacity(),this.now(),claim.opId)
    }))}
    catch{return this.#record(q.taskId,claim.opId,null,'submit_outcome_unknown',row)}

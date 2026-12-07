@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import {basename,dirname,isAbsolute,join,normalize} from 'node:path'
 import {homedir} from 'node:os'
 import {InstallationPin} from './pool-installation.ts'
+import {nativeOriginals,type OriginalSelector} from './coverage-originals.ts'
 import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,type ConnectionConfig} from '@clusclaw/plugin-ops-mcp'
 
 const paths=['CLUS_ROOT','CLUS_TASK_DIR','CLUSKIT_LOG_DIR','CLUS_CONFIG_FILE'] as const
@@ -14,7 +15,7 @@ export interface BenchReceipt {
  exitProven:boolean;remoteExitGeneration?:string
 }
 type Client=Awaited<ReturnType<typeof openClient>>
-type ToolName='bench_run'|'task_status'
+type ToolName='bench_run'|'task_status'|'task_stream'
 type Tool={name:string;inputSchema:Record<string,unknown>;outputSchema?:Record<string,unknown>|undefined;annotations?:Record<string,unknown>|undefined}
 type Catalog={digest:string;tools:Map<string,Tool>}
 const fail=(s:string):never=>{throw Error(s)}
@@ -47,6 +48,7 @@ function requiredProps(t:Tool|undefined,checks:Record<string,string>){
 }
 function usable(t:Tool|undefined,type:ToolName){
  if(!t)return false
+ if(type==='task_stream')return t.annotations?.readOnlyHint===true&&t.annotations.destructiveHint!==true&&requiredProps(t,{task_id:'string',from_seq:'integer',limit:'integer',wait_ms:'integer',event_filter:'string'})
  return type==='bench_run'?requiredProps(t,{idempotency_key:'string',sync:'boolean',nodes:'string',benchmark:'string'}):
   t.annotations?.readOnlyHint===true&&t.annotations.destructiveHint!==true&&requiredProps(t,{idempotency_key:'string',tool:'string',include_results:'boolean'})
 }
@@ -137,14 +139,42 @@ export class CluskitPool {
   signal.throwIfAborted();beforeSend?.()
   const r=await bounded(client.request({method:'tools/call',params:{name,arguments:args}},{timeout:12_000,signal}),signal)
   if(epoch!==this.#epoch||r.isError===true||!plain(r.structuredContent)||validate&&!validate(r.structuredContent))return fail('benchmark_outcome_uncertain')
-  return receipt(providerId,requestKey,digest,r.structuredContent,name==='task_status',known)
+  return {digest,raw:r.structuredContent}
  }
- dispatch(providerId:string,key:string,args:Record<string,unknown>,expectedDigest:string,beforeSend?:()=>void){
+ async dispatch(providerId:string,key:string,args:Record<string,unknown>,expectedDigest:string,beforeSend?:()=>void){
   if(!plain(args)||['idempotency_key','task_id','sync','help_args','prepare_only','hostfile','bench_configs','suite','template','exclude'].some(k=>Object.hasOwn(args,k)))return Promise.reject(Error('untrusted_benchmark_control'))
-  return this.#wire(providerId,key,expectedDigest,'bench_run',{...structuredClone(args),idempotency_key:key,sync:false},undefined,beforeSend)
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'bench_run',{...structuredClone(args),idempotency_key:key,sync:false},undefined,beforeSend)
+  return receipt(providerId,key,digest,raw,false)
  }
- lookup(providerId:string,key:string,known:string|undefined,expectedDigest:string){
-  return this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},known)
+ async lookup(providerId:string,key:string,known:string|undefined,expectedDigest:string){
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},known)
+  return receipt(providerId,key,digest,raw,true,known)
+ }
+ /** Private business API, no agent/RPC accepts a remote job ID without its stored original key. */
+ async evidenceEvents(providerId:string,key:string,jobId:string,expectedDigest:string){
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},jobId)
+  const status=receipt(providerId,key,digest,raw,true,jobId)
+  if(status.jobId!==jobId||status.state!=='completed')return fail('benchmark_not_completed')
+  if(!Array.isArray(raw.results)||raw.results.length>1000)return fail('benchmark_result_page_missing')
+  const events=[...raw.results]
+  let next=raw.results_next_seq??1,complete=raw.results_complete===true
+  for(let page=0;!complete&&page<16;page++){
+   if(typeof next!=='number'||!Number.isSafeInteger(next)||next<1)return fail('invalid_benchmark_cursor')
+   const {raw:p}=await this.#wire(providerId,key,expectedDigest,'task_stream',{task_id:jobId,from_seq:next,limit:200,wait_ms:0,event_filter:'result|summary'},jobId)
+   if(p.task_id!==jobId||p.state!=='COMPLETE'||!Array.isArray(p.events)||p.events.length>200||
+      typeof p.next_seq!=='number'||!Number.isSafeInteger(p.next_seq)||p.next_seq<next||events.length+p.events.length>4096||
+      p.next_seq===next&&(p.terminal!==true||p.events.length>0))return fail('incomplete_benchmark_stream')
+   events.push(...p.events);next=p.next_seq;complete=p.terminal===true
+  }
+  if(!complete)return fail('incomplete_benchmark_stream')
+  return events
+ }
+ async originalLogs(jobId:string,digest:string,selectors:readonly OriginalSelector[]){
+  if(!job(jobId)||digest!==this.#pin)return fail('benchmark_binding_mismatch')
+  if(this.#transport.transport!=='stdio')return new Map<string,Buffer>()
+  await this.#checkInstallation();const logs=await nativeOriginals(this.#values.CLUS_TASK_DIR!,jobId,selectors)
+  await this.#checkInstallation()
+  return logs
  }
  async close(){this.#lifetime.abort();const p=this.#opening;if(p){const c=await p.catch(()=>null);await c?.close()}this.#opening=null}
 }

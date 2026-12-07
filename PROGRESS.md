@@ -9,8 +9,8 @@
 | M3 | verified | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
 | M4 | verified | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
 | M5 | verified | `cbd113c251525c6ad871c9835ea514c792a80688`；见下方实测 |
-| M6 | verified | `feat(cluskit-ops): verify M6 original-key recovery and physical hold gates`；见下方实测 |
-| M7 | pending | 尚未开始 |
+| M6 | verified | `5bc39998b5bfcd8212e2dc724313f11c3ad902f3`；见下方实测 |
+| M7 | verified | `feat(cluskit-ops): verify M7 benchmark evidence and POD delivery gates`；见下方实测 |
 | M8 | pending | 尚未开始 |
 | M9 | pending | 尚未开始 |
 | M10 | pending | 尚未开始 |
@@ -64,3 +64,12 @@
 - 新任务先在一个短同步事务内冻结提供方、原键、请求、Wait 和全部物理目标；握手后再次核对管理地址、身份、资源和整组占用。地址变换、叶子冲突、卡缺失、规模不符或用户暂停均不发。原生 `bench_run(sync:false)` 返回的是 `task_id`；按原键查询时只传 `tool:bench_run` 与原 `idempotency_key`，不混传会绕开原键的作业号。两个独立进程 SIGKILL 窗口分别覆盖发送前、对端受理后丢应答：恢复零重发，NOT_FOUND 也不能证明任务未运行。
 - 只有同一原作业的终态、EXITED、明显肯定的 `remote_exit_verified`、有效原生退出代标记及匹配的 Wait/锁才能一起结案解锁；普通完成、取消回执、超时、迟到旧 Wait 均不能。真实备份→恢复之后自动流程不接管旧锁；只有人工解除隔离、明确授权当前恢复代，再用原提供方/键独立查出有效新证据，才可对账释放旧作业的精确占用。本阶段的步骤完成只表示进程退出，不构成测试成绩、验收覆盖或资产激活，均须由 M7 验证。
 - 对照本机 Cluskit2-MCP 源码修正 IMPL-01 的迁移、IMPL-02 的真实 Typert 接线及 SPEC-04 的原生字段/退出条件；没有带密封退出的 TREE/MPI 结果不伪造证明。实际纯 Go 编译了本机参考版本，Mac 非 root 运行 `clusbench mcp` 明确拒绝启动，未提权、未连生产。正向长任务链路使用真实 SQLite、stdio 子进程与协议夹具；HTTP 是本地测试端点，不把这些记录当作现场基准或生产 HTTP 服务验收。提交可由 `git log -1 --format=%H --fixed-strings --grep="feat(cluskit-ops): verify M6 original-key recovery and physical hold gates"` 查询。
+
+
+### M7 实测证据
+
+- Node 24.22.3；`pnpm typecheck` 与 `pnpm exec tsc --build --force --stopBuildOnErrors packages/plugin-cluskit-ops/tsconfig.json` 均退出 0。`pnpm test --reporter=json` 全仓 27 个文件 **249 passed / 0 failed / 0 skipped**，其中 M7 新增 61 项（方案/预演 9、原件/双分母/历史对比 11、独立 NHC/交付 21、故障 15、跨流程 3、真实 Typert 1、实际迁移 1）。`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line` 实跑本地 Web 宿主、1280×820、真实普通会话与原生输入栏、SQLite v5，**1 passed / 0 failed / 0 skipped**（5.6 秒）。这不是 M9–M12 的新增 UI 验收。`git diff --check` 退出 0；锁定宿主、原 Clusclaw、Cluskit2-MCP 均未修改，未访问生产集群或提权。
+- G4 跟踪：默认 A→B→A 使受理前卡失效，不使已受理的修订预演失效；正式应用才修改未派发测项，不改原基线、原作业、在途占用或已承诺项。后续依赖必须有可归因的合格成绩；即便已收到退出证明，如果缺查证原件，子项不会被发送。另实测在最终发送前一刻证据到期，确认没有向服务发送子项，并保留已承诺占用，只按原键查证。
+- 真实文件 SQLite + 两个独立子进程 MCP 测试服务：两台节点从发现/纳管及整组 D-17 阻断进入调试；原键找回作业、取得第二页和逐项原件；即使单机全过，缺组测或跳过不能替代。完成验收后登记换件，即时降级并拒绝上线；新身份观测、独立复检及人工签收后仍须重新调试、重新验收。原生 NHC 未知、缺项、无覆盖及复检期间变更均不可上线。重新验收再独立复检健康，才将整个 POD 与成员推进在役。不把模拟的外部固件/作业数据当作现场执行记录。
+- 原件：核对实际 Cluskit2-MCP 源码的原键、任务编号、结果代际、RawLogStore 分段、校验和、测项/轮次及有向组。拒绝用命令行汇总、整个回包或用户提供的路径/哈希代替原件；不把潜在的 HTTP/DCU/RCCL 原件能力算作已验证。owner 历史成绩比较先核实双方原件、口径及单位，不可比只并列。DSH 源码核实后将同一插件的三个 RPC 命名空间合并到**一个** package/face contribution，保留三个独立远程服务；实际 owner 成功、非 owner 拒绝、普通模型没有运维工具。实现契约与 v5 全量 DDL 同步见 IMPL-01/02、SPEC-04。
+- M7 精确提交由 `git log -1 --format=%H --fixed-strings --grep="feat(cluskit-ops): verify M7 benchmark evidence and POD delivery gates"` 查询，下一里程碑回填。

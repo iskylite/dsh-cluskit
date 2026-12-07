@@ -6,12 +6,14 @@ export const initSql=readFileSync(new URL('../migrations/001_init.sql',import.me
 export const controlledMcpSql=readFileSync(new URL('../migrations/002_controlled_mcp.sql',import.meta.url),'utf8')
 export const clusterLedgerSql=readFileSync(new URL('../migrations/003_cluster_ledger.sql',import.meta.url),'utf8')
 export const operationsSql=readFileSync(new URL('../migrations/004_operations.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=4
+export const benchmarkDeliverySql=readFileSync(new URL('../migrations/005_benchmark_delivery.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=5
 const steps=[
   {version:1,sql:initSql,label:'Initial Clusclaw operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
   {version:3,sql:clusterLedgerSql,label:'Cluster identity, discovery lease and topology evidence'},
   {version:4,sql:operationsSql,label:'Immutable provider binding, operation receipts and proved hold release'},
+  {version:5,sql:benchmarkDeliverySql,label:'Benchmark plans, qualified evidence, delivery and incident gates'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

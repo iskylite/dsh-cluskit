@@ -1,5 +1,16 @@
+import type {SQLOutputValue} from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
-import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
+import {BenchActions,PodRemote,IncidentRemote,registerQualificationRoutes} from './qualification-remote.ts'
+import {BenchmarkRunner} from './benchmark-runner.ts'
+import {BenchmarkProfiles} from './profiles.ts'
+import {BenchmarkRevisions,type AdmissionInput,type AdmissionApply} from './revisions.ts'
+import {BenchmarkEvidence,autoVerifiableEvidence} from './result-evidence.ts'
+import {coverageReport} from './coverage.ts'
+import {compareBenchResults,readBenchOriginal} from './coverage-history.ts'
+import {Incidents} from './incidents.ts'
+import {NhcService,verifyNhcEvidence} from './nhc.ts'
+import {PodDelivery} from './pod-delivery.ts'
+import type {Gateway} from '@clusclaw/plugin-ops-mcp'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { OpsStore } from '@clusclaw/plugin-ops-store'
 import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
@@ -11,7 +22,7 @@ export {CluskitPool, OperationEngine, OperationOutbox}
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
 export const name='clusclaw-ops-engine'
 export const inject=['clusclawDb','typert']
-const namespace='cluskit.bench', serviceKey='clusclawBenchRemote', packageName='@clusclaw/plugin-cluskit-ops'
+
 type Limits=Omit<BenchmarkAdapterCapacity,'providerId'|'available'>
 export interface Config {
   benchmark?: {
@@ -55,11 +66,27 @@ export class CluskitOps {
  #handshake:Promise<void>|undefined
  #ready=false
  #closed=false
- constructor(store:OpsStore,config:Config={}){
+ readonly profiles:BenchmarkProfiles
+ readonly revisions:BenchmarkRevisions
+ readonly nhc:NhcService
+ readonly pod:PodDelivery
+ readonly incidents:Incidents
+ readonly #runner:BenchmarkRunner|null
+ readonly #evidence:BenchmarkEvidence|null
+ constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'>){
   this.#store=store
   const {provider,limits}=configuration(config)
   this.#pool=provider?new CluskitPool(provider):null
   this.#limits=limits
+  const canVerify=(benchmark:string,parser:string,cards:number)=>cards===0&&autoVerifiableEvidence(benchmark,parser)
+  this.profiles=new BenchmarkProfiles(store,undefined,Date.now,canVerify)
+  this.revisions=new BenchmarkRevisions(store,()=>this.capacity(),{canVerify})
+  const noHealthProvider=():never=>{throw Error('independent_nhc_gateway_unavailable')}
+  this.nhc=new NhcService(store,gateway??{nhcCatalog:noHealthProvider,callNhc:noHealthProvider})
+  this.pod=new PodDelivery(store,this.nhc)
+  this.incidents=new Incidents(store,{run:q=>this.nhc.run(q),verify:verifyNhcEvidence})
+  this.#evidence=this.#pool?new BenchmarkEvidence(store,this.#pool):null
+  this.#runner=this.#pool&&limits?new BenchmarkRunner(store,this.revisions,q=>this.dispatchAccepted(q),(t,o)=>this.collectEvidence(t,o)):null
   this.#engine=this.#pool?new OperationEngine(store,this.#pool,()=>this.capacity()):null
   this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id)):null
  }
@@ -80,8 +107,38 @@ export class CluskitOps {
   if(!this.#pool)return
   if(!this.#store.getRuntimeState().recovery_quarantine)
     void this.activate().catch(()=>warn('基准提供方尚未就绪；没有下发作业'))
+  this.#runner?.start(()=>warn('基准推进未完成；请查看该任务的派发或证据状态'))
   this.#outbox!.start(()=>warn('基准后台对账未完成；保留占用并按原请求核对'))
  }
+ async previewAdmission(q:AdmissionInput){
+  if(this.#pool)await this.activate()
+  return this.revisions.previewAdmission(q)
+ }
+ async admit(q:AdmissionApply){
+  if(this.#pool)await this.activate()
+  return this.revisions.admit(q)
+ }
+ async collectEvidence(taskId:string,operationId:string){
+  if(!this.#evidence)throw Error('benchmark_provider_unconfigured')
+  await this.activate(true)
+  return this.#evidence.collect(taskId,operationId)
+ }
+ compareResults(leftResultId:string,rightResultId:string){return this.#store.readTx(d=>compareBenchResults(d,leftResultId,rightResultId))}
+ readOriginal(resultId:string){return this.#store.readTx(d=>readBenchOriginal(d,resultId))}
+ coverage(taskId:string){return this.#store.readTx(d=>{
+  const r=d.prepare('SELECT target_ref FROM benchmark_runs WHERE task_id=?').all(taskId)
+  if(r.length>1)throw Error('ambiguous_benchmark_run')
+  return coverageReport(d,{taskId,targetRef:String(r[0]?.target_ref??'')})
+ })}
+ runDetail(taskId:string):{run:Record<string,SQLOutputValue>;steps:Record<string,SQLOutputValue>[]} {return this.#store.readTx(d=>{
+  const r=d.prepare('SELECT * FROM benchmark_runs WHERE task_id=?').all(taskId)
+  if(r.length!==1)throw Error('admitted_benchmark_run_missing')
+  return {run:r[0]!,steps:d.prepare(`SELECT s.step_id,s.step_name,s.status,s.mandatory,s.revision,s.operation_id,s.depends_on_json,
+    dispatch.outcome AS dispatch_reason,evidence.outcome AS evidence_state FROM benchmark_steps s
+    LEFT JOIN benchmark_progress_queue dispatch ON dispatch.step_id=s.step_id AND dispatch.work_kind='dispatch'
+    LEFT JOIN benchmark_progress_queue evidence ON evidence.step_id=s.step_id AND evidence.work_kind='evidence'
+    WHERE s.run_id=? ORDER BY s.rowid`).all(r[0]!.run_id!)}
+ })}
  async preparePreflight(intent:BenchmarkPreflightIntent){
   await this.activate()
   return this.#store.readTx(d=>freezeBenchmarkPreflight(d,intent,this.capacity()))
@@ -115,7 +172,7 @@ export class CluskitOps {
  }
  async close(){
   this.#closed=true
-  try{await this.#outbox?.close()}finally{
+  try{await Promise.all([this.#runner?.close(),this.pod.close(),this.nhc.close(),this.#outbox?.close()])}finally{
    try{await this.#engine?.close();await this.#handshake?.catch(()=>{})}finally{await this.#pool?.close()}
   }
  }
@@ -123,16 +180,7 @@ export class CluskitOps {
 declare module '@deepseek-ai/cordis' {
  interface Context {cluskitOps:CluskitOps;clusclawBenchRemote:BenchRemote}
 }
-const codec={mode:'src-json'} as const
-function descriptor(method:'pollOperation'|'reconcileUnknown'):InvocationDescriptor{
- return {id:packageName+'#'+namespace+'/'+method,service:serviceKey,namespace,method,invocation:{kind:'direct'},
- parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}
-}
-export class BenchRemote extends TypertRemoteService{
- static inject=['cluskitOps','typert']
- constructor(ctx:Context){super(ctx,serviceKey,{namespace})
-  ctx.typert.register({package:packageName,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[descriptor('pollOperation'),descriptor('reconcileUnknown')]})
- }
+export class BenchRemote extends BenchActions{
  private owner(){
   if(this.ctx.invocation?.peer.principal.kind!=='owner')throw Error('benchmark_owner_required')
   return this.ctx.cluskitOps
@@ -151,8 +199,11 @@ export class BenchRemote extends TypertRemoteService{
  }
 }
 export async function apply(ctx:Context,config:Config={}){
- const service=new CluskitOps(ctx.clusclawDb,config)
+ const service=new CluskitOps(ctx.clusclawDb,config,ctx.get('opsMcp'))
  ctx.provide('cluskitOps',service)
+ registerQualificationRoutes(ctx)
  await ctx.plugin(BenchRemote)
+ await ctx.plugin(PodRemote)
+ await ctx.plugin(IncidentRemote)
  ctx.effect(()=>{service.start(message=>ctx.logger.warn(message));return ()=>service.close()})
 }

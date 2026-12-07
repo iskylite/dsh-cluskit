@@ -27,6 +27,13 @@ export function acquirePhysicalHolds(d:Tx,q:Acquire,now:number){
  if(q.expectedTopologyRevision!==undefined&&q.expectedTopologyRevision!==current.topology_revision)throw Error('stale_topology_revision')
  if(!Array.isArray(q.objectRefs)||q.objectRefs.length===0||q.objectRefs.length>65536||q.objectRefs.some(x=>typeof x!=='string'||!x.trim()))throw Error('invalid_hold_targets')
  const objects=unlockedPhysicalLeaves(d,new Set(q.objectRefs))
+ // A direct card request cannot escape its parent node's maintenance isolation.
+ // Resolve the inherited fence in one indexed query for the entire target set.
+ if(d.prepare(`WITH RECURSIVE scope(ref) AS (
+    SELECT value FROM json_each(?) UNION SELECT r.parent_ref FROM asset_topology_relations r
+      JOIN scope s ON r.child_ref=s.ref WHERE r.relation_category='membership')
+    SELECT 1 FROM scope s JOIN ops_assets a ON a.object_ref=s.ref WHERE a.lifecycle_state='maintenance' LIMIT 1`)
+   .get(JSON.stringify(objects)))throw Error('asset_not_admitted_for_execution')
  const asset=d.prepare('SELECT physical_key,kind,lifecycle_state FROM ops_assets WHERE object_ref=?')
  const refs=objects.map(ref=>{
   const a=asset.get(ref)
