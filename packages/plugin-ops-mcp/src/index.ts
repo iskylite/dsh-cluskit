@@ -10,7 +10,8 @@ import {
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
 import { Gateway, type ConnectionRef, type ExposedTool, type SaveConnection, type ToolRef, type ToolScope } from './gateway.ts'
 
-export { Gateway } from './gateway.ts'
+export { Gateway, discoveryArgs } from './gateway.ts'
+export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
 export const name = 'clusclaw-ops-mcp'
 export const inject = ['clusclawDb', 'tools', 'agents', 'typert']
 export const mcpRemoteNamespace = 'cluskit.mcp'

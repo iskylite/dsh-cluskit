@@ -119,9 +119,9 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **任务与控制** | `cluskit.tasks.control` | `{ taskId, intent: 'run'\|'pause'\|'stop', expectedControlRevision, reason }` | 事务更新 `control_intent` 并调用 `agent.cancel({kind:'user'}, {keepInbox:true})`；返回最新 `task` |
 | **任务与控制** | `cluskit.tasks.submitFollowup` | `{ taskId, requestKey, expectedRevision, expectedControlRevision, content, materialIds }` | 幂等写入 `task_followups`；暂停期仅排队不唤醒 `AgentLoop` |
 | **发现与台账** | `cluskit.ledger.topologySnapshot` | `{ filterState?, cursor? }` | 返回 UModel `Entity + Link + Data` 拓扑、7 态 `setup-status` 与异常列表 |
-| **发现与台账** | `cluskit.ledger.saveDiscoveryPlan` | `{ planId?, sourceKind, scope, cronExpr, timezone, misfirePolicy, revision }` | 校验 SSH 指纹/`env:` 引用后注册至 `dsh-schedule` |
-| **发现与台账** | `cluskit.ledger.scanNow` / `manualRegister` | `{ requestKey, scopeOrAsset }` | 建 D-09 短租约扫描，或幂等录入离线 `manual` 设备 |
-| **发现与台账** | `cluskit.ledger.applyLifecycle` | `{ objectRef, targetState, reason, requestKey, expectedRevision }` | 校验 D-17 占用锁 / 退役处置证据后写入 `asset_lifecycle_receipts` |
+| **发现与台账** | `cluskit.ledger.saveDiscoveryPlan` | `{ planId?, sourceKind, scope, cronExpr, timezone, misfirePolicy, revision }` | 校验绑定及明确复核的 3 个工具摘要；使用锁定 `dsh-schedule` 的 cron/IANA 时区算法，由插件计时器派发，不为扫描创建聊天会话 |
+| **发现与台账** | `cluskit.ledger.scanNow` / `manualRegister` | `{ planId, revision?, requestKey } / { requestKey, asset, reason? }` | 建 D-09 短租约扫描，或幂等录入离线 `manual` 设备 |
+| **发现与台账** | `cluskit.ledger.applyLifecycle` | `{ objectRef, targetState, reason, requestKey, expectedRevision, expectedGeneration, expectedTopologyRevision?, evidenceRef? }` | 校验 D-17 占用锁 / 退役处置证据后写入 `asset_lifecycle_receipts` |
 | **发现与台账** | `cluskit.ledger.previewTopologyEdit` / `commitTopologyEdit` | `{ changes, expectedTopologyRevision }` | 返回影响预览集合；若有 `physical_holds` 占用则阻断迁移；变更后触发 `stale` 联动 |
 | **基准与 POD** | `cluskit.bench.manageProfileDraft` / `publishProfile` | `{ draftId?, profileId?, specJson, revision }` | 编辑草稿 / 发布新版本 / 切换默认（使旧未受理 `snapshotDigest` 失效） |
 | **基准与 POD** | `cluskit.bench.pollOperation` | `{ taskId, operationId }` | **单飞控频接口**：读 `ops_operations` + Cluskit2 控制面存活；受前端 `AbortController` 管控 |
@@ -160,3 +160,11 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 - **工具注册属于 Agent。** 锁定版 `core/agent/src/runtime-types.ts` 的 `agent/created` 是串行的，在首个 Turn 前安装 `agent.ctx.tools.register(ToolDefinition)`；`agent/status` 观察忙闲；`agent/disposed` 回收。工具已在 `agent-loop/src/agent.ts` 的 `preStep` 中于 `agent/pre-step` 之前由 `ToolStep.capture` 冻结，因此禁止在那里临时向当前轮注入。任意合规的已绑定会话通过真实作用域使用工具，而不是向根注册器投放。PTC 普通会话即使有原生 `run_code`，也不能从嵌套绑定看见未开放工具。
 - **隔离与撤权。** 助手 ID 由受信业务服务传给 `ctx.opsMcp.bindAssistant(sessionId)` 并持久化。未绑定时全部为普通会话；客户端不能自报助手。普通会话只有经逐工具只读授权并显式开放的工具；忙时不扩大可见范围，收回权限即时撤除注册。执行端校验实际 Agent 身份，随后由网关重核 Schema 摘要、连接修订、授权时代、会话范围和恢复隔离；取消通过 `exec.signal` 传递。调用的规范输出先校验并脱敏再构造回执，宿主 renderer 只投影最终回执，不能接触原文凭据。
 - **兼容边界。** 原生 `mcpManager` 的 OAuth 注册 API 不作为受控连接或挂载入口恢复；保留的是官方 Web/桌面外壳和工具注册器，不是自动加载原始 MCP 工具。旧版配置不会被隐式导入为受信限权连接。
+
+### M5 台账 RPC 与发现执行边界（已核验钉住的宿主）
+
+- `cluskit.ledger` 采用和 M4 相同的 Typert `{ request: {...} }` 调用封装，所有成员在实际调用上下文检查 owner。不注册为 Agent 工具；普通会话没有发现或台账操作入口。传入请求不接受自报的身份/权限。`listDiscoveryPlans({})` 与 `topologySnapshot({})` 只查本地配置/记录，不进行隐式握手和现场试探。
+- 计划由 owner 通过 `saveDiscoveryPlan` 确认连接、范围、时区和三项原生工具的目录摘要（`discover/task_status/task_stream`），计划修订与连接修订分开。支持已确认的本地或 SSH-stdio Cluskit2，严格校验 MCP 跳板/目标与向下 SSH 策略。**信任的是 owner 确认部署的提供方；不是仅凭文件名验证二进制来源。** 若实际提供方不向该账号开放 `discover`（真实 Cluskit2 默认只对 root 开放）、连接漂移或无法证明向下 SSH 策略，就显示来源不可用，不自动提权。凭据留在提供方可信配置，不把明文送进幂等扫描与历史记录。
+- `scanNow` 只接收已审核计划和原请求键。嵌套 `ops_operations`/任意 MCP 路径都不是此 RPC 的参数。收件后真实数据来源是 `command_results[].data.asset_discovery` 与封印的最终事件；未知回执覆盖率为空，只查原 provider 和键。接到陈旧观测不覆盖新故障，恢复隔离允许查证、禁止自动纳管。
+- 批次 UI 读 `previewDiscoveryBatch({batchId})`；再以 `batchId+previewDigest+requestKey` 调用 `admitDiscoveryBatch`（可指定候选，否则取整个批次）或 `deferDiscoveryBatch`（带全部选中的 ID 和非空原因）。`reviewUnpairedMac` 只接受单一候选和人工核查说明；允许登记成本地资产，不把孤立 MAC 自动登记为身份别名。
+- `assetDetail({objectRef})` 展示可公开的别名、按真实采样时间排序的观测与历史；`clusterTrends({range:'24h'|'7d'|'30d'})` 返回 UTC 桶、健康未知不冒充成功。`recordDisposition` 保存 owner 的处置凭据，退役/重新接管时必须与对象、修订、恢复代际一致。`applyLifecycle` 对整组操作要求 `expectedTopologyRevision`；`commitTopologyEdit` 还要求预览返回的 `previewDigest`。此层不可越过 POD 专用 `accept/activate` 或独立故障复检。

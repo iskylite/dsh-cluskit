@@ -120,7 +120,7 @@ function httpTransport(c:Extract<ConnectionConfig,{url:string}>,values:Record<st
 export async function openClient(config:ConnectionConfig,secrets:Record<string,string>,signal:AbortSignal,onListChanged:()=>void):Promise<Client>{
  const {config:c}=previewConfig(config)
  signal.throwIfAborted()
- const client=new Client({name:'clusclaw-ops-gateway',version:'0.1.0'},{capabilities:{},inputRequired:{autoFulfill:false}})
+ const client=new Client({name:'clusclaw-ops-gateway',version:'0.1.0'},{capabilities:{},versionNegotiation:{mode:'auto'},inputRequired:{autoFulfill:false}})
  client.setNotificationHandler('notifications/tools/list_changed',()=>onListChanged())
  const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets):httpTransport(c,secrets)
  let rejectAbort:(e:Error)=>void

@@ -31,7 +31,7 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
       // SQLite ALTER ADD COLUMN CHECK performs its own read-only targeted integrity check.
       // Only the internal, static migration can admit this special authorizer callback.
       const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&arg1==='quick_check'&&
-        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls')
+        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='discovery_scan_leases'||arg2==='runtime_state')
       return (write?catalogCheck||!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY
     })
     const value=fn(sql)

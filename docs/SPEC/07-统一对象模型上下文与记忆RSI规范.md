@@ -58,7 +58,7 @@
 ## 3. 轻量业务本体（State × Action 强绑定）
 
 系统以两条**正交状态轴**驱动可控流转：
-- **资产生命周期 9 态**（`asset_lifecycle_receipts`）：`待纳管` → `待复核` → `待调试` → `调试中` → `待交付` → `在役` ↔ `维护中` / `借出` / `已退役`；
+- **单用户资产生命周期 8 态**（`asset_lifecycle_receipts`）：`待纳管` → `待复核` → `待调试` → `调试中` → `待交付` → `在役` ↔ `维护中` / `已退役`；
 - **运行健康 4 态**（`asset_transitions.health`）：`healthy` / `degraded` / `unhealthy` / `unknown`（缺测即 `unknown`，绝不以 `0` 或历史通过冒充健康）。
 
 每个实体暴露明确绑定前置守卫的 **受控 Action 契约**（模型只能提议调用 Action 并由确定性宿主执行）：

@@ -28,11 +28,18 @@ function protectLiveEvidence(target:OpsDatabase,candidate:OpsDatabase){
  rejectUnsettled(target)
  for(const [table,key,where] of [
   ['ops_operations','operation_id',"effect_state IN ('prepared','dispatched','unknown')"],
-  ['physical_holds','hold_id','released_at IS NULL'],['ops_waits','wait_id','closed_at IS NULL']
+  ['physical_holds','hold_id','released_at IS NULL'],['ops_waits','wait_id','closed_at IS NULL'],
+  ['discovery_scan_leases','lease_id','settled_at IS NULL']
  ] as const){
   const rows=target.readTx(d=>d.prepare('SELECT * FROM '+table+' WHERE '+where).all())
   candidate.readTx(d=>{const find=d.prepare('SELECT * FROM '+table+' WHERE '+key+'=?')
-   for(const row of rows)same(row,find.get(row[key]!),'target has unrepresented live evidence: '+table)
+   for(const row of rows){
+    const restored=find.get(row[key]!)
+    // Old stores do not have the additive lease metadata. Compare every field
+    // the live instance actually knows without rejecting a legitimate upgrade.
+    const unchanged=restored&&Object.fromEntries(Object.keys(row).map(k=>[k,restored[k]]))
+    same(row,unchanged,'target has unrepresented live evidence: '+table)
+   }
   })
  }
 }

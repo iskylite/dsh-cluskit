@@ -14,13 +14,17 @@ export function installProfile(home: string, surface: Surface): string {
     throw new Error('Profile already exists with different contents: '+target)
   const modules = join(dir,'node_modules','@clusclaw')
   mkdirSync(modules,{recursive:true,mode:0o700})
-  execFileSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages/plugin-ops-store/tsconfig.json')])
-  if(surface!=='clusclaw') execFileSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages/plugin-ops-mcp/tsconfig.json')])
-  for(const [packageName, packagePath] of [['bundle-clusclaw',bundle],['plugin-ops-store',join(root,'packages/plugin-ops-store')],...(surface==='clusclaw'?[]:[['plugin-ops-mcp',join(root,'packages/plugin-ops-mcp')] as const])] as const){
-  const link = join(modules,packageName)
-  if (lstatSync(link,{throwIfNoEntry:false})) {
-    if (realpathSync(link) !== realpathSync(packagePath)) throw new Error('Conflicting bundle: '+link)
-  } else symlinkSync(packagePath,link,'dir')
+  const plugins = surface === 'clusclaw'
+    ? ['plugin-ops-store'] : ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger']
+  for (const plugin of plugins) execFileSync(process.execPath, [
+    join(root,'node_modules/typescript/bin/tsc'),'-p',join(root,'packages',plugin,'tsconfig.json')
+  ])
+  for (const packageName of ['bundle-clusclaw', ...plugins]) {
+    const packagePath = packageName === 'bundle-clusclaw' ? bundle : join(root,'packages',packageName)
+    const link = join(modules,packageName)
+    if (lstatSync(link,{throwIfNoEntry:false})) {
+      if (realpathSync(link) !== realpathSync(packagePath)) throw new Error('Conflicting bundle: '+link)
+    } else symlinkSync(packagePath,link,'dir')
   }
   if(surface==='clusclaw'){
     const patch=join(dir,'cordis.patch.yml'), source=readFileSync(join(root,'profiles',surface,'cordis.patch.yml'),'utf8')

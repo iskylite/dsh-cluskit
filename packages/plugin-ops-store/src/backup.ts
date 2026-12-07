@@ -62,7 +62,7 @@ function dependencies(db:OpsDatabase):Dependency[]{
  })
 }
 function revoke(db:OpsDatabase){
- const advanced=db.schemaVersion()===2?' ,authorized_digest=NULL,authorization_epoch=authorization_epoch+1':''
+ const advanced=db.schemaVersion()>=2?' ,authorized_digest=NULL,authorization_epoch=authorization_epoch+1':''
  db.writeTx(d=>d.exec(`UPDATE mcp_connections SET secrets_ciphertext=NULL, enabled=0,handshake_state='pending',last_handshake_at=NULL,expose_to_normal_session=0;
  UPDATE mcp_connection_tools SET authorized=0,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0${advanced}`))
 }

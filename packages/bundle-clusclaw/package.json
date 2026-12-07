@@ -5,6 +5,6 @@
   "type": "module",
   "files": ["dist", "cordis.patch.yml"],
   "exports": {"./package.json":"./package.json"},
-  "dependencies": {"@clusclaw/plugin-ops-mcp":"workspace:*","@clusclaw/plugin-ops-store":"workspace:*","@deepseek-ai/dsh-web-app":"0.2.3-alpha.4"},
+  "dependencies": {"@clusclaw/plugin-cluster-ledger":"workspace:*","@clusclaw/plugin-ops-mcp":"workspace:*","@clusclaw/plugin-ops-store":"workspace:*","@deepseek-ai/dsh-web-app":"0.2.3-alpha.4"},
   "dsh": {"bundle":{"patch":["./dist/cordis.patch.yml","./dist/presets/standard.patch.yml","./dist/presets/ptc.patch.yml","./dist/presets/minimal.patch.yml","./dist/presets/cordis.patch.yml","./cordis.patch.yml"]}}
 }

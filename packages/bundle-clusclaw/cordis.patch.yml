@@ -5,3 +5,6 @@
     - id: mcp-manager
       name: '@clusclaw/plugin-ops-mcp'
       inject: [clusclawDb, tools, typert]
+    - id: clusclaw-ledger
+      name: '@clusclaw/plugin-cluster-ledger'
+      inject: [clusclawDb, opsMcp, typert]

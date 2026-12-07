@@ -7,8 +7,8 @@
 | M1 | verified | `082d04d25ecf2e13eac1387f2eced22437765e62` |
 | M2 | verified | `469b1ffaa4bd6aa26df715207fba5a8ad984834a`；见下方实测 |
 | M3 | verified | `dc39b2fe596d93e20839ba80a5b05d31d6e2d8c2`；见下方实测 |
-| M4 | verified | `feat(ops-mcp): enforce M4 scoped tool authorization and verified transports`；见下方实测 |
-| M5 | pending | 尚未开始 |
+| M4 | verified | `4ad2dfcc0ce2a97c2003816d5ffa1e91ee8eb7b9`；见下方实测 |
+| M5 | verified | `feat(ledger): verify M5 discovery, identity, lifecycle and topology`；见下方实测 |
 | M6 | pending | 尚未开始 |
 | M7 | pending | 尚未开始 |
 | M8 | pending | 尚未开始 |
@@ -50,3 +50,10 @@
 - 本机临时 MCP 服务实跑 stdio、独立验证跳板和目标的 SSH、Streamable HTTP 及旧 HTTP SSE；校验错误指纹、带端口的 hashed known_hosts、撤销密钥、代理认证、HTTP 跨源凭据保护。真实子进程已复现并修复环境值轮换可能泄露旧值：连接池按实际凭据快照刷新，预览、SQLite 和磁盘归档逐一断言无明文。超长输出区分 16 KiB / 1 MiB；12 秒未应答保留发送前写入的同一调用号、标记不确定，重连不重发；明确 JSON-RPC 错误不误报为无回执。
 - 锁定宿主的 AgentLoop、Typert 调用身份与实际工具表：普通会话（含 PTC 内层）和根作用域起始零 MCP，授权后仅对应会话可见，忙会话拒绝扩大权限，撤权后即使手持旧定义也不能执行；非 owner 不能管理连接。宿主接口差异已同步 IMPL-02。
 - `CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line`：1 passed / 0 failed / 0 skipped；真实 `dsh --profile clusclaw-web` 登录、新建普通会话、原生 composer 与 v2 库。未连接生产节点，未验证 M5/M6 的派发或 M11 设置界面。锁定宿主无改动。M4 自身 SHA 可由 `git log -1 --format=%H --fixed-strings --grep="feat(ops-mcp): enforce M4 scoped tool authorization and verified transports"` 读取，下一里程碑登记。
+
+### M5 实测证据
+
+- G3 专项 39 项：发现租约/现代 MCP 8、身份准入 12、D-17 生命周期 5、拓扑趋势 10、真实宿主 RPC 1、存储迁移及恢复 3。IMPL-01 的 SQLite CHECK 与 SPEC-03 流程图只定义八态，原 SPEC-07 §3 所称的第九态为「借出」，已按明确禁借还要求删除遗留定义；不以未知健康、覆盖率或虚构状态凑数。此处验证 M5 边界，不代表 M7 的 accept/activate 或 M10 的界面验收。
+- 固化 D-09 原提供方、连接修订、范围、时点与原键；丢失应答只读查原键、随后按原作业号翻页，NOT_FOUND/INCOMPLETE 不重派；恢复隔离期间不自动纳管。TCP/stdio 传输沿用 M4 安全门禁。实测原始发现页部分成功仍保留可信证据、缺证据覆盖为空、待发计划被新修订替换时零派发并释放该次未发送扫描（不操作物理锁）。原生 Cluskit2-MCP `e60dab7` 本机非 root 实际协商 MCP 2026-07-28，目录 18、原键查询 NOT_FOUND；不提权，此身份没有 discover。真实 scan 业务位于隔离的本地协议夹具，**没有连接生产集群**。
+- 身份合并只接收可信整机 SN、双侧证实的系统 UUID 或永久物理以太网 MAC；不猜测同 IP/名称，不混用 Manager 身份。独立 MAC 只允许有说明的逐项人工登记为本地 ID。全批次确认含 34 个合格项、重复请求与确认前新冲突分别核验。D-17 在单次事务检查全部显式叶节点、加速卡、别名和祖先占用；任一冲突零迁移，账本动作不起基准。未受理的绕过交付请求一律拒绝。UTC 24h/7d/30d 数据不把未知当健康/在役，拓扑编辑含预览摘要和提交时占用再核。
+- 锁定 Node 24.22.3：`pnpm typecheck` 退出 0；`pnpm test --reporter=dot` 14 文件、125 passed / 0 failed / 0 skipped（16.75 秒）；`CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line` 1280×820，1 passed / 0 failed / 0 skipped（8.2 秒）；`git diff --check` 退出 0，锁定 DSH 无改动。Commit 以 `git log -1 --format=%H --fixed-strings --grep="feat(ledger): verify M5 discovery, identity, lifecycle and topology"` 复核；下一里程碑回填精确 SHA。

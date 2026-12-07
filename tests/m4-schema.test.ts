@@ -41,7 +41,7 @@ describe('M4 controlled gateway storage',()=>{
   const start=vi.fn(),h=openStore(home,start),{db}=h
   try{
    expect(start).toHaveBeenCalledOnce()
-   expect(versions(file)).toEqual([{version:1},{version:2}])
+   expect(versions(file)).toEqual([{version:1},{version:2},{version:3}])
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connections').get())).toMatchObject({handshake_state:'pending',expose_to_normal_session:0,revision:5,secrets_ciphertext:Uint8Array.from([97,98,99])})
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools').get())).toMatchObject({authorized:0,authorization_epoch:0,authorized_at_revision:null,authorized_digest:null})
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_calls').get())).toMatchObject({call_id:'old-call',connection_revision:1,outcome_unknown:0,duration_ms:200})
@@ -72,7 +72,7 @@ describe('M4 controlled gateway storage',()=>{
   expect(start).not.toHaveBeenCalled()
   expect(readFileSync(file)).toEqual(before)
  })
- it('restores a genuine v1 archive through v2 staging while never upgrading or revoking the source instance',()=>{
+ it('restores a genuine v1 archive through current staging while never upgrading or revoking the source instance',()=>{
   const outer=scratch(),source=join(outer,'old'),dest=join(outer,'new'),archive=join(outer,'archive'),file=v1(source)
   backup(source,archive)
   expect(versions(file)).toEqual([{version:1}]);expect(versions(join(archive,'clusclaw/ops.db'))).toEqual([{version:1}])
@@ -80,7 +80,7 @@ describe('M4 controlled gateway storage',()=>{
   expect(restore(dest,archive)).toMatchObject({quarantined:true,generation:2})
   const h=openStore(dest,()=>{})
   try{
-    expect(h.db.schemaVersion()).toBe(2)
+    expect(h.db.schemaVersion()).toBe(3)
     expect(h.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections').get())).toMatchObject({enabled:0,handshake_state:'pending',secrets_ciphertext:null})
     expect(h.db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools').get())).toMatchObject({authorized:0,authorized_digest:null,authorization_epoch:1})
   }finally{h.close()}

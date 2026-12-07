@@ -4,6 +4,9 @@ import type {OpsStore} from '@clusclaw/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
 import {openClient} from './transport.ts'
 import {archive,canonical,cap,compile,fail,hash,object,reserved,scrub,seal,unseal} from './security.ts'
+import {discoveryArgs,discoveryTools,verifyDiscoveryProvider,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
+export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
+export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>
 export interface ConnectionRef{connectionId:string;revision:number}
 export interface ToolRef extends ConnectionRef{toolName:string;digest:string}
@@ -165,7 +168,7 @@ export class Gateway {
      throw e
    }
  }
- private async catalog(q:ConnectionRef,client:Client,signal:AbortSignal,values:Record<string,string>){
+ private async readWireCatalog(client:Client,signal:AbortSignal){
    // Request explicit pages. listTools() may return a cached catalogue; callTool() may itself retry. Neither is authoritative for these gates.
    const all:CatalogTool[]=[],seen=new Set<string>(),names=new Set<string>();let cursor:string|undefined
    do{
@@ -177,6 +180,10 @@ export class Gateway {
      cursor=page.nextCursor
      if(cursor!==undefined){if(!cursor||seen.has(cursor)||seen.size>=256)fail('invalid_catalog_pagination');seen.add(cursor)}
    }while(cursor!==undefined)
+   return {all,names}
+ }
+ private async catalog(q:ConnectionRef,client:Client,signal:AbortSignal,values:Record<string,string>){
+   const {all,names}=await this.readWireCatalog(client,signal)
    const rows=all.map(t=>{
      const def={name:t.name,description:t.description??'',input:t.inputSchema,output:t.outputSchema??null,annotations:t.annotations??null}
      if(canonical(scrub(def,values))!==canonical(def))fail('secret_in_tool_catalog')
@@ -201,6 +208,86 @@ export class Gateway {
      return drift
    })
    if(changed)this.changed()
+ }
+ /** Read-only setup/plan proof. No request or process spawn. Only an owner-reviewed exact native catalogue qualifies. */
+ discoveryCatalog(pin:DiscoveryAuthority){
+   const c=this.conn(pin.connectionId,pin.revision)
+   if(c.enabled!==1||c.handshake_state!=='healthy')fail('source_unavailable')
+   verifyDiscoveryProvider(previewConfig(JSON.parse(String(c.config_json))).config)
+   for(const name of discoveryTools){
+     const digest=this.discoveryDigest(pin,name),row=this.row({...pin,toolName:name,digest})
+     if(row.schema_error||row.read_only_hint!==1||row.destructive_hint===1)fail('source_unavailable')
+   }
+ }
+ discoveryCatalogAvailable(){
+   return this.list().some(c=>{
+     const find=(name:DiscoveryTool)=>c.tools.find(t=>t.toolName===name)?.digest??''
+     try{this.discoveryCatalog({connectionId:c.connectionId,revision:c.revision,discoverDigest:find('discover'),statusDigest:find('task_status'),streamDigest:find('task_stream')});return true}catch{return false}
+   })
+ }
+ private discoveryDigest(pin:DiscoveryAuthority,name:DiscoveryTool){
+   return name==='discover'?pin.discoverDigest:name==='task_status'?pin.statusDigest:pin.streamDigest
+ }
+ private originalDiscovery(leaseId:string,expectedVersion:number){
+   const row=this.db.readTx(d=>d.prepare("SELECT * FROM discovery_scan_leases WHERE lease_id=? AND version=? AND settled_at IS NULL").get(leaseId,expectedVersion))??fail('stale_discovery_lease')
+   const pin=JSON.parse(String(row.binding_json)) as DiscoveryAuthority
+   if(pin.connectionId!==row.provider_id||pin.revision!==row.provider_revision)fail('provider_binding_mismatch')
+   return {row,pin}
+ }
+ /** Only the immutable lease can form a discovery request. Never exposes a generic domain call to the model/RPC. */
+ async dispatchDiscoveryLease(leaseId:string,version:number,external?:AbortSignal){
+   this.usable()
+   const {row,pin}=this.originalDiscovery(leaseId,version)
+   const saved=JSON.parse(String(row.binding_json)) as {kind:DiscoveryKind;scope:unknown;planRevision:number}
+   const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])])
+   this.discoveryCatalog(pin)
+   const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
+   const args={...discoveryArgs(saved.kind,saved.scope),idempotency_key:String(row.request_key),sync:false}
+   return this.discoveryWire(pin,client,wire.values,wire.signal,'discover',args,()=>{
+     this.usable();this.discoveryCatalog(pin)
+     // Bind the one-shot claim to the unchanged owner-reviewed plan, exact connection
+     // and runtime generation after all waiting and immediately before network send.
+     const changes=this.db.writeTx(d=>d.prepare(`UPDATE discovery_scan_leases SET submitted_at=?
+       WHERE lease_id=? AND version=? AND settled_at IS NULL AND submitted_at IS NULL AND generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0)
+       AND EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_scan_leases.plan_id AND p.connection_id=discovery_scan_leases.provider_id AND p.revision=? AND (?=0 OR p.enabled=1))`).run(Date.now(),leaseId,version,saved.planRevision,String(row.request_key).startsWith('schedule:')?1:0).changes)
+     if(!changes)fail('discovery_claim_not_current')
+   })
+ }
+ async observeDiscoveryLease(leaseId:string,version:number,fromSeq?:number,external?:AbortSignal){
+   if(this.stopped)fail('gateway_closed')
+   const {row,pin}=this.originalDiscovery(leaseId,version)
+   const id=row.remote_scan_id
+   const name=fromSeq===undefined?'task_status':'task_stream'
+   if(fromSeq!==undefined&&(typeof id!=='string'||!Number.isSafeInteger(fromSeq)||fromSeq<1))fail('invalid_discovery_cursor')
+   const args=fromSeq!==undefined?{task_id:id,from_seq:fromSeq,limit:200,wait_ms:0,event_filter:'result|summary'}:id?{task_id:id,include_results:true}:{idempotency_key:String(row.request_key),tool:'discover',include_results:true}
+   const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])])
+   // Recovery is intentionally a separate *read-only* path. Scope, provider
+   // revision, original request key and accepted task id come only from the lease.
+   if(this.db.getRuntimeState().recovery_quarantine===0&&this.conn(pin.connectionId,pin.revision).enabled===1){
+     const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
+     return this.discoveryWire(pin,client,wire.values,wire.signal,name,args,()=>{this.originalDiscovery(leaseId,version)})
+   }
+   const {cfg,values}=this.values(pin)
+   const client=await openClient(cfg,values,signal,()=>{})
+   try{return await this.discoveryWire(pin,client,values,signal,name,args,()=>{this.originalDiscovery(leaseId,version)})}
+   finally{await client.close()}
+ }
+ private async discoveryWire(pin:DiscoveryAuthority,client:Client,values:Record<string,string>,signal:AbortSignal,name:DiscoveryTool,args:Record<string,unknown>,claim:()=>void){
+   const cfg=previewConfig(JSON.parse(String(this.conn(pin.connectionId,pin.revision).config_json))).config
+   verifyDiscoveryProvider(cfg)
+   try{
+     const {all}=await this.readWireCatalog(client,signal)
+     const t=all.find(t=>t.name===name)??fail('source_unavailable')
+     const def={name:t.name,description:t.description??'',input:t.inputSchema,output:t.outputSchema??null,annotations:t.annotations??null}
+     if(canonical(scrub(def,values))!==canonical(def)||t.annotations?.readOnlyHint!==true||t.annotations.destructiveHint===true||hash(def)!==this.discoveryDigest(pin,name))fail('schema_drift_revoked')
+     const input=compile(t.inputSchema),output=t.outputSchema===undefined?undefined:compile(t.outputSchema)
+     if(!input(args))fail('MCP_INVALID_ARGUMENTS')
+     live(signal);this.conn(pin.connectionId,pin.revision);claim()
+     const result=await bounded(client.request({method:'tools/call',params:{name,arguments:args}},{signal,timeout:12000}),signal)
+     if(result.isError===true)fail('MCP_DISCOVERY_TOOL_ERROR')
+     if(!object(result.structuredContent)||output&&!output(result.structuredContent))fail('MCP_INVALID_RESULT')
+     return scrub(result.structuredContent,values) as Record<string,unknown>
+   }catch(e){throw new Error(cap(String(scrub(error(e),values)),600).text)}
  }
  setBusy(id:string,v:boolean){if(v)this.busy.add(id);else this.busy.delete(id)}
  bindAssistant(id:string){

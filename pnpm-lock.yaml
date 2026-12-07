@@ -30,6 +30,9 @@ importers:
 
   packages/bundle-clusclaw:
     dependencies:
+      '@clusclaw/plugin-cluster-ledger':
+        specifier: workspace:*
+        version: link:../plugin-cluster-ledger
       '@clusclaw/plugin-ops-mcp':
         specifier: workspace:*
         version: link:../plugin-ops-mcp
@@ -39,6 +42,27 @@ importers:
       '@deepseek-ai/dsh-web-app':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(e975937cb1c7eabeb9a092197332f4e1)
+
+  packages/plugin-cluster-ledger:
+    dependencies:
+      '@clusclaw/plugin-ops-mcp':
+        specifier: workspace:*
+        version: link:../plugin-ops-mcp
+      '@clusclaw/plugin-ops-store':
+        specifier: workspace:*
+        version: link:../plugin-ops-store
+      '@deepseek-ai/cordis':
+        specifier: 4.2.0-alpha.3
+        version: 4.2.0-alpha.3(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)
+      '@deepseek-ai/dsh-schedule':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(7fa8e8bb90f9a06908eca96b0dec9cee)
+      '@deepseek-ai/dsh-typert-protocol':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))
+      '@deepseek-ai/dsh-typert-registry':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
 
   packages/plugin-ops-mcp:
     dependencies:
