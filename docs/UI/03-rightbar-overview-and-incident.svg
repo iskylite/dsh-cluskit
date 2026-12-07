@@ -32,8 +32,14 @@
       <!-- + Add tab button (28x28) -->
       <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
 
-      <!-- Right-side native icons: 分栏 | 全屏 | 收起右侧边栏 -->
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <!-- Right-side native iconButtons (28x28 hit box, gap 4px, 15x15 vector icons) -->
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <!-- Inside our Tab Body -->
@@ -106,6 +112,7 @@
         <rect x="286" y="0" width="218" height="32" rx="8" fill="#0F1115" />
         <text x="395" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">跳转到消息流锚定卡片</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「在对话中引用续办」→ 填入左栏 Composer；「跳转到卡片」→ 滚动定位左栏锚点</text>
     </g>
   </g>
 
@@ -123,7 +130,13 @@
       <line x1="202" y1="17" x2="202" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="216" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
       <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <g transform="translate(20, 56)">
@@ -200,6 +213,7 @@
         <rect x="270" y="0" width="234" height="32" rx="8" fill="#0F1115" />
         <text x="387" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认根因并进入物理隔离</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「确认根因并进入物理隔离」→ Track A 直推写库并刷新左栏消息流原故障卡</text>
     </g>
   </g>
 </svg>

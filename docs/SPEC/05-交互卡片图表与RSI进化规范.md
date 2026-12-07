@@ -69,24 +69,24 @@
 3. **对话内交互卡片与图表（`conversation.chat.turnTail` + `ActionCardRegistry` + `conversation.chat.markdown.fence`）**：
    - 全部 6 类 `ActionCardKind` 严格遵循 `Card.module.css` 与 `#0F1115` 主按钮规范，卡片底部查看类入口统一命名为 **`查看详情`**（效果见 [02-action-cards-complete.svg](../UI/02-action-cards-complete.svg)）。
 4. **右侧栏专属标签页（`ctx.sidebarRightTabs` + `sidebar.right.pane.tab`）**：
-   - **100% 复用 DSH 原生 `380px` 右侧 DockKit 栏**——实测顶栏高 `38px`、无底色填充与无底边框、激活 Tab 为 `#F1F3F5` `8px` 圆角胶囊配 `×` 关闭钮、非激活 Tab 透明且间距带 `0.5px` 竖隔线、带 `+` 新建钮及右侧 `28×28` `分栏 / 全屏 / 收起` 图标；同时直接保留原生 `文件`、`终端` 页签用于浏览助手工作区（`workingDirectory`）下的 `materials/` 与 `outputs/`；
+   - **100% 复用 DSH 原生 `380px` 右侧 DockKit 栏**——对齐 `dockkit.module.css` 源码实测几何：`.tabStrip` 总高 **`38px`**（顶部 `10px` 留白 + **`28px`** 内容带，`gap: 4px`）、无底色与无底边框；左侧 `.tab` 高度 **`28px`**（激活项 `#F1F3F5` `8px` 圆角胶囊配 `20×20px` `×` 关闭钮，非激活项透明配 `0.5px` 竖隔线），`+` 新建钮为 **`28×28px`**；**右侧三个控制按钮（`分栏 / 全屏 / 收起`）必须与左侧 Tab 严格同高对齐，每个 `.iconButton` 命中区为 `28×28px`（`padding: 6px`）、内部矢量图标 `15×15px`（`gap: 4px`）**（所有右侧栏 SVG 已据此校准；同时保留原生 `文件`、`终端` 页签用于浏览工作区 `materials/` 与 `outputs/`）；
    - **仅定制我们注册的「事项详情」Tab 内部 4 个功能子页**：
      - **「概览」**（九态跃迁、暂停/恢复/续办控制 + **故障五步 `仅只读观测`** 阶段视图），见 [03-rightbar-overview-and-incident.svg](../UI/03-rightbar-overview-and-incident.svg)；
      - **「作业对账」**（`Operation/Wait` 防重发账本、原键 Lookup 对账、`physical_holds` 物理互斥锁与续办队列），见 [04-rightbar-reconcile-and-locks.svg](../UI/04-rightbar-reconcile-and-locks.svg)；
      - **「双覆盖与证据」** 与 **「回执与资产」**（D-19 双分母覆盖、独立 NHC 复检、工作区 `outputs/` 哈希验真、三元硬件台账与 7d 趋势），见 [05-rightbar-coverage-and-assets.svg](../UI/05-rightbar-coverage-and-assets.svg)。
 5. **原生设置弹窗内容页（`settings.section` 仅注册唯一入口「`Cluskit 运维`」）**：
    - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**——左栏只增加 **一个** 独立导航入口 **「Cluskit 运维」**，右侧通过顶部分段页签切换 4 个完整子页面：
-     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（零侵入普通会话 UI）；
+     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置（新增/编辑模态框见 [12-settings-mcp-add-config.svg](../UI/12-settings-mcp-add-config.svg)，支持 `stdio` / `ssh_stdio` Remote Stdio / `streamable_http & http_sse`）、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（零侵入普通会话 UI）；
      - 子页 2：**「模型策略」**（[10-settings-model-policy.svg](../UI/10-settings-model-policy.svg)）— 直接从 DSH 原生 `设置 → 模型` 池中选取模型，分别绑定 **`路由 (Router)` / `执行 (Worker)` / `盲测评测 (Eval)`** 三阶段模型及 **`仅确定性查询（零模型）`** 模式，明确新策略仅对新任务或下回合生效；
      - 子页 3：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
-     - 子页 4：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页仅聚焦 Skill 提案盲测审查、签核生效与回滚管理**。
+     - 子页 4：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg) 与 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页聚焦 Skill 手动多形态导入、正文/资源只读查看、三组离线盲测审查、签核生效与回滚管理**。
 6. **补充完整闭环右栏页签（资产拓扑 + 已受理基准修订预演 + 零模型确定性兜底）**：
    - 见 [11-rightbar-topology-and-benchmark-revise.svg](../UI/11-rightbar-topology-and-benchmark-revise.svg)：补齐「打开资产拓扑视图」（机架/节点/IB 拓扑与 9 态过滤、定时发现状态）与「已受理基准修订预演（`reviseBenchmark` 锁定已派发、仅改未派发测项）」以及未配置模型时的纯确定性运维操作界面。
 
 #### 2.1.1 UI 实测对齐、组件一致性与中文文案硬性规范
 
-1. **先实测 DSH Web 再画图/编码**：任何新页面或组件设计前，必须运行本地 `dsh web` 核对真实渲染与 DOM 像素尺寸（如右栏宽 `380px`、页签栏高 `38px`、弹窗 `824×752`），严禁凭空编造结构。
-2. **全局按钮与 9 态标签全统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有资产九态生命周期状态（`待纳管 / 待复核 / 待调试 / 调试中 / 待交付 / 在役 / 维护中 / 已退役`）无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
+1. **先实测 DSH Web 再画图/编码**：任何新页面或组件设计前，必须运行本地 `dsh web` 或核对 `third_party/deepseek-harness` 源码 DOM 与 CSS 尺寸（如右栏宽 `380px`、页签栏总高 `38px` / `.tabStrip` 内容带 `28px` / 右侧三钮 `.iconButton` `28×28px` + `15×15px` 矢量图标、弹窗 `824×752`），严禁凭空编造结构或用缩放失真的文字代替标准矢量图标。
+2. **全局跳转去向明确、按钮与 9 态标签全统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有跨视图动作钮（如 `05` 号图「打开资产拓扑视图」→ 右栏 DockKit「资产台账与拓扑」Tab、「查看完整性能曲线」→ 右栏新建「性能曲线」Tab、「在『文件』页签打开报告」→ 切至原生「文件」Tab）必须在页面与 `docs/UI/README.md` 建立清晰映射；所有资产九态生命周期状态无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
 3. **面向用户的通俗中文文案**：UI 界面（标题、徽标、状态胶囊、提示）**禁止**直接暴露内部代码字段或布尔表达式（禁止出现 `observe_only=true`、`readOnlyHint=true`、`destructiveHint=true`、`WAIT_RUNNING`、`recovery_quarantine` 等技术符号），必须转为易懂中文（如 **`仅只读观测`**、**`已验只读`**、**`危险写操作`**、**`远端运行中`**、**`恢复隔离中`**）。
 4. **「工作区」概念归属明确**：`plugin-ops-ui` 中的工作区直接复用 DSH 会话自身的 **`workingDirectory`**（对应 DockKit 原生 `文件` Tab 与会话面板「环境」路径），`materials/` 与 `outputs/` 即是个人运维助手专属工作目录下的两个受控子目录。
 
@@ -178,6 +178,11 @@
      - 组 B：现行生产策略；
      - 组 C：含保留候选经验。
    - 产出结构化报告（成功率、命中 `forbidden_reuse` 误用率、已知 Token 覆盖与耗时）。
-3. **Skill 提案与签核生效**：
-   - 仅当报告存在“候选成功且现行失败”的配对用例时，允许生成 Skill 提案；
-   - 执行正文重放对比（无退步且无新增误用）后，才开放「确认生效」，经人工签核（校验 `proposal_id`、`version`、`revision`、`sha256`）将正式 `SKILL.md` 写入 `dsh-skill-filesystem` 生效目录；支持一键回滚或停用。
+3. **Skill 手动 4 形态导入、只读内容查看与提案签核**：
+   - **手动导入 4 种来源形态**（对齐原 Clusclaw `SkillBundleFile.ts` / `skill_bundle.go`，界面见 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）：
+     1. 单个 `SKILL.md` 文档（上限 `48 KiB`）；
+     2. 单目录（根目录含 `SKILL.md`，附带 `references/`、`assets/`、`scripts/` 等资源）；
+     3. ZIP 压缩包（支持根目录直接包含 `SKILL.md` 或单层外包目录，拒绝符号链接、隐藏文件与加密包）；
+     4. **两层/多层目录批量多 Skill 扫描**：前端递归扫描（`maxDepth = 8`、`maxCandidates = 32`、单包 `≤ 128` 文件 / 单文件 `≤ 1 MiB` / 单包 `≤ 4 MiB` / 批量总计 `≤ 32 MiB`），自动忽略 `.DS_Store`、`._*`、`__MACOSX`；展示全部候选供勾选与设置作用域；
+   - **预检 → 惰性草稿落库与内容只读查看**：逐项或批量走离线预检（返回文件角色 `main / reference / asset / script`、字节数、`source_sha256`、`preview_binding`），确认后仅保存为**未启用草稿**（附带脚本/HTML/SVG 均保持惰性，禁止自动执行或直接注入模型）；点击任一已保存 Skill 可在「Skill 管理」详情区复用 `ui-sidebar-documentpreview` 风格切换 **`渲染预览` / `SKILL.md 源码`** 并只读浏览 `references/`、`scripts/`、`assets/` 资源清单；
+   - **RSI 提案签核与漂移联动**：仅当离线重放存在“候选成功且现行失败”的配对用例且正文重放无退步时，才开放「确认生效」，经人工签核写入 `dsh-skill-filesystem`；若底层 `ops.db` 发生硬件换件或拓扑边变更，受影响 Skill 自动标记 **`待复审（stale）`**（详见 [07-统一对象模型上下文与记忆RSI规范](07-统一对象模型上下文与记忆RSI规范.md)）。

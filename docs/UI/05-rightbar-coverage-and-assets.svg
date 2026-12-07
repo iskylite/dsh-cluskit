@@ -27,7 +27,13 @@
       <line x1="210" y1="17" x2="210" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="224" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
       <text x="274" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <g transform="translate(20, 56)">
@@ -116,6 +122,7 @@
         <rect x="294" y="0" width="210" height="32" rx="8" fill="#0F1115" />
         <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认上线并切换整组在役</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「查看完整性能曲线」→ 右栏新开「性能曲线」Tab（见 02 卡片详图，可 ⛶ 全屏）</text>
     </g>
   </g>
 
@@ -133,7 +140,13 @@
       <line x1="210" y1="17" x2="210" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="224" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
       <text x="274" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <g transform="translate(20, 56)">
@@ -220,6 +233,7 @@
         <rect x="312" y="0" width="192" height="32" rx="8" fill="#0F1115" />
         <text x="408" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">在「文件」页签打开报告</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「打开资产拓扑视图」→ 右栏「资产台账与拓扑」Tab（11 号图）；「打开报告」→ 原生「文件」Tab</text>
     </g>
   </g>
 </svg>

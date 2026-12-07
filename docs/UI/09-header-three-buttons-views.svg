@@ -51,29 +51,29 @@
         <!-- Task 1 (Level 1) + Indented Remote Job (Level 2) -->
         <rect x="0" y="0" width="256" height="52" rx="8" fill="#F5F6F7" />
         <circle cx="14" cy="15" r="3.5" fill="#4176E6" />
-        <text x="26" y="19" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准</text>
-        <text x="234" y="19" text-anchor="end" class="sans" font-size="11" fill="#4176E6">68%</text>
-        <text x="246" y="19" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
+        <text x="26" y="19" class="sans" font-size="12" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL</text>
+        <text x="236" y="19" text-anchor="end" class="sans" font-size="11" fill="#4176E6">68%</text>
+        <text x="248" y="19" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
         <text x="26" y="39" class="sans" font-size="11" fill="#61666B">↳ 远端作业 cb_job_04912 · 运行中</text>
 
         <!-- Task 2 (Level 1, waiting user decision) -->
         <circle cx="14" cy="70" r="3.5" fill="#F59E0B" />
-        <text x="26" y="74" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2042 · pod-rack-04 发现纳管</text>
-        <text x="234" y="74" text-anchor="end" class="sans" font-size="11" fill="#DD8629">待确认</text>
-        <text x="246" y="74" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
+        <text x="26" y="74" class="sans" font-size="12" font-weight="500" fill="#0F1115">T-2042 · rack-04 纳管</text>
+        <text x="236" y="74" text-anchor="end" class="sans" font-size="11" fill="#DD8629">待确认</text>
+        <text x="248" y="74" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
 
         <!-- Task 3 (Level 1) + Indented Read-Only Subagent (Level 2 executor of this task) -->
         <circle cx="14" cy="108" r="3.5" fill="#EC1313" />
-        <text x="26" y="112" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">T-2043 · node-g108 掉卡排查</text>
-        <text x="234" y="112" text-anchor="end" class="sans" font-size="11" fill="#EC1313">2/5</text>
-        <text x="246" y="112" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
+        <text x="26" y="112" class="sans" font-size="12" font-weight="500" fill="#0F1115">T-2043 · g108 掉卡排查</text>
+        <text x="236" y="112" text-anchor="end" class="sans" font-size="11" fill="#EC1313">2/5</text>
+        <text x="248" y="112" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
         <text x="26" y="132" class="sans" font-size="11" fill="#61666B">↳ 子智能体：日志只读分析 · 1分12秒</text>
 
         <!-- Task 4 (Level 1 settled) -->
         <circle cx="14" cy="164" r="3.5" fill="#22C55E" />
-        <text x="26" y="168" class="sans" font-size="12.5" fill="#61666B">T-2038 · POD-A12 交付上线</text>
-        <text x="234" y="168" text-anchor="end" class="sans" font-size="11" fill="#81858C">已验收</text>
-        <text x="246" y="168" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
+        <text x="26" y="168" class="sans" font-size="12" fill="#61666B">T-2038 · POD-A12 交付</text>
+        <text x="236" y="168" text-anchor="end" class="sans" font-size="11" fill="#81858C">已验收</text>
+        <text x="248" y="168" text-anchor="end" class="sans" font-size="12" fill="#81858C">›</text>
       </g>
 
       <text x="16" y="302" class="sans" font-size="11.5" fill="#81858C">⌄ 显示其余 2 个已结项任务</text>
@@ -148,7 +148,13 @@
       <line x1="146" y1="17" x2="146" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="158" y="28.5" class="sans" font-size="13" fill="#61666B">事项详情</text>
       <text x="228" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="364" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫   ⛶   ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="289.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="296" y1="17.5" x2="296" y2="30.5" />
+        <path d="M321.5,21.5 V17.5 H325.5 M330.5,17.5 H334.5 V21.5 M334.5,26.5 V30.5 H330.5 M325.5,30.5 H321.5 V26.5" />
+        <rect x="353.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="362.5" y1="17.5" x2="362.5" y2="30.5" />
+      </g>
 
       <!-- Centered DSH Native "开始" Guide View (exact replica of final_step_29.png!) -->
       <circle cx="190" cy="140" r="24" fill="#F5F6F7" />

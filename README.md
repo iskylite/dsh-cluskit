@@ -40,7 +40,8 @@ git submodule update --init --recursive
 - [04-基准测试与POD运维规范](docs/SPEC/04-基准测试与POD运维规范.md) — Cluskit2 隔离执行器、双口径预演失效规则、物理占用锁、双分母覆盖报告、POD 验收上线（`accept`/`activate`）、NHC 独立复检与故障五步
 - [05-交互卡片图表与RSI进化规范](docs/SPEC/05-交互卡片图表与RSI进化规范.md) — `dsh-action-cards` 对账卡片（沿用 A2UI 卡片分类与安全语义、原生 DSH 视觉重构）、Recharts + Heatmap 性能图表规范、`ui-slots` 界面复用、工作区材料/交付与 RSI 离线评测
 - [06-插件开发排期与验收矩阵](docs/SPEC/06-插件开发排期与验收矩阵.md) — 6 个插件包结构、`cordis.patch.yml` 装配模板、3 阶段（6–8 周）开发排期与完整回归验收矩阵
+- [07-统一对象模型上下文与记忆RSI规范](docs/SPEC/07-统一对象模型上下文与记忆RSI规范.md) — 「轻量 UModel 骨架 + 强约束业务本体」对象体系、位置/归属/依赖/日志/故障/占用联查、`ContextManifest` 发送门禁、实体锚定持久记忆与变更漂移（`stale`）联动闭环
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、统一九态 Tag、分级轮询与单一 `Cluskit 运维` 4 页签设置入口），提供 **11 张全业务闭环 SVG 原型**
+- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、统一九态 Tag 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**

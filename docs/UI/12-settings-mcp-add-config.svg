@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 820" width="1160" height="820">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="modalShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="6" stdDeviation="16" flood-color="#0F1115" flood-opacity="0.08" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1160" height="820" fill="#F8F9FA" />
+
+  <g transform="translate(24, 16)">
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">设置 → Cluskit 运维 → 受控 MCP 管理：新增 / 编辑 MCP 服务配置（三协议支持）</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">由 06 号图「+ 新增 MCP 服务」弹出 · 支持本地 Stdio / 远程 Stdio (SSH) / HTTP 与 SSE</text>
+  </g>
+
+  <!-- ==================== LEFT MODAL: 新增 MCP 服务 (远程 SSH Stdio 展开态) ==================== -->
+  <g transform="translate(24, 54)">
+    <rect x="0" y="0" width="544" height="740" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#modalShadow)" />
+
+    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">新增受控 MCP 服务</text>
+    <text x="518" y="34" text-anchor="end" class="sans" font-size="18" fill="#81858C">×</text>
+    <line x1="0" y1="52" x2="544" y2="52" stroke="#EAECEF" stroke-width="0.75" />
+
+    <g transform="translate(24, 68)">
+      <!-- Service Name -->
+      <text x="0" y="14" class="sans" font-size="12" font-weight="500" fill="#0F1115">服务名称（工具命名空间前缀）</text>
+      <rect x="0" y="22" width="496" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+      <text x="12" y="42" class="mono" font-size="12" fill="#0F1115">cluskit2-prod-205</text>
+
+      <!-- Transport Mode Switcher (3 modes) -->
+      <text x="0" y="74" class="sans" font-size="12" font-weight="500" fill="#0F1115">连接传输协议</text>
+      <g transform="translate(0, 82)">
+        <rect x="0" y="0" width="496" height="34" rx="8" fill="#F5F6F7" />
+        <text x="82" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">本地 Stdio</text>
+        <rect x="166" y="3" width="164" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="248" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">远程 Stdio (SSH)</text>
+        <text x="414" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">HTTP / SSE</text>
+      </g>
+
+      <!-- SSH Target Host Card -->
+      <g transform="translate(0, 128)">
+        <rect x="0" y="0" width="496" height="218" rx="12" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">SSH 目标主机与可信核验</text>
+
+        <text x="14" y="44" class="sans" font-size="11" fill="#61666B">目标主机</text>
+        <rect x="14" y="50" width="218" height="28" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="24" y="68" class="mono" font-size="11.5" fill="#0F1115">10.10.205.12</text>
+
+        <text x="242" y="44" class="sans" font-size="11" fill="#61666B">端口</text>
+        <rect x="242" y="50" width="70" height="28" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="252" y="68" class="mono" font-size="11.5" fill="#0F1115">22</text>
+
+        <text x="322" y="44" class="sans" font-size="11" fill="#61666B">SSH 用户名</text>
+        <rect x="322" y="50" width="160" height="28" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="332" y="68" class="mono" font-size="11.5" fill="#0F1115">clusops</text>
+
+        <text x="14" y="96" class="sans" font-size="11" fill="#61666B">认证方式</text>
+        <rect x="14" y="102" width="468" height="28" rx="7" fill="#EFEFF2" />
+        <text x="92" y="120" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">密码认证</text>
+        <rect x="172" y="104" width="152" height="24" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="248" y="120" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">私钥认证（已加密保存）</text>
+        <text x="404" y="120" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">SSH Agent</text>
+
+        <text x="14" y="148" class="sans" font-size="11" fill="#61666B">主机密钥信任依据（强制配置，禁止跳过主机指纹校验）</text>
+        <rect x="14" y="156" width="136" height="26" rx="6" fill="#EDF3FE" stroke="#DBEAFE" stroke-width="0.75" />
+        <text x="82" y="173" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">SHA256 指纹校验</text>
+        <rect x="158" y="156" width="324" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="168" y="173" class="mono" font-size="11" fill="#0F1115">SHA256:4kP9xM2bR7qL8sT0wN3vY5cH1zQ8a</text>
+        <text x="14" y="202" class="sans" font-size="11" fill="#81858C">也可选「严格 known_hosts 文件校验」；指纹失配或缺失即阻止握手</text>
+      </g>
+
+      <!-- Optional JumpHost Section -->
+      <g transform="translate(0, 358)">
+        <rect x="0" y="0" width="496" height="74" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="14" y="24" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">启用 SSH 跳板机（JumpHost，可选）</text>
+        <rect x="448" y="11" width="34" height="18" rx="9" fill="#0F1115" />
+        <circle cx="473" cy="20" r="7" fill="#FFFFFF" />
+        <text x="14" y="46" class="mono" font-size="11" fill="#0F1115">bastion@10.10.1.205:22 · 私钥认证 · SHA256:9mL2...vR1x</text>
+        <text x="14" y="62" class="sans" font-size="11" fill="#61666B">跳板与目标主机独立核验指纹与凭据，回读仅返回布尔标记，不暴露私钥正文</text>
+      </g>
+
+      <!-- Remote Command, Args & Env Var Names -->
+      <g transform="translate(0, 444)">
+        <text x="0" y="14" class="sans" font-size="12" font-weight="500" fill="#0F1115">远端可执行命令绝对路径与参数</text>
+        <rect x="0" y="22" width="496" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="12" y="41" class="mono" font-size="11.5" fill="#0F1115">/opt/cluskit/bin/clusmcp --domains=clusconf,clusbench,clusops</text>
+
+        <text x="0" y="70" class="sans" font-size="12" font-weight="500" fill="#0F1115">允许透传的环境变量名（仅填变量名，严禁填入明文密钥）</text>
+        <rect x="0" y="78" width="496" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="12" y="97" class="mono" font-size="11.5" fill="#0F1115">CLUSKIT_TOKEN, CLUSKIT_READONLY_PROFILE</text>
+      </g>
+
+      <!-- Action Footer -->
+      <g transform="translate(0, 610)">
+        <rect x="0" y="0" width="136" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="68" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">取消返回 06 号图</text>
+        <rect x="146" y="0" width="144" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="218" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">离线预检（不发包）</text>
+        <rect x="300" y="0" width="196" height="32" rx="8" fill="#0F1115" />
+        <text x="398" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认登记（待握手）</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN: 本地 Stdio & HTTP/SSE 字段速览 + 状态机 ==================== -->
+  <g transform="translate(592, 54)">
+    <!-- Top Card: Other Two Transports -->
+    <rect x="0" y="0" width="544" height="392" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+    <text x="22" y="30" class="sans" font-size="14" font-weight="500" fill="#0F1115">另外两种传输协议专属配置（切换顶部分段即显）</text>
+    <line x1="22" y1="42" x2="522" y2="42" stroke="#EAECEF" stroke-width="0.75" />
+
+    <!-- Local Stdio Box -->
+    <g transform="translate(22, 56)">
+      <rect x="0" y="0" width="500" height="142" rx="12" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="14" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">模式 1：本地 Stdio（宿主子进程）</text>
+      <rect x="396" y="10" width="90" height="20" rx="10" fill="#FEF5E7" />
+      <text x="441" y="23.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#DD8629">非进程沙箱</text>
+      <text x="14" y="48" class="sans" font-size="11.5" fill="#61666B">命令路径（绝对路径）：<tspan class="mono" fill="#0F1115">/opt/cluskit/bin/clusmcp</tspan></text>
+      <text x="14" y="70" class="sans" font-size="11.5" fill="#61666B">参数（逐行参数列表）：<tspan class="mono" fill="#0F1115">--domains=clusconf.info</tspan></text>
+      <text x="14" y="92" class="sans" font-size="11.5" fill="#61666B">环境白名单（只存名）：<tspan class="mono" fill="#0F1115">CLUSKIT_TOKEN</tspan></text>
+      <text x="14" y="120" class="sans" font-size="11" fill="#81858C">提示：本地 Stdio 以当前宿主用户权限启动，保存配置时不会启动进程，点握手才运行</text>
+    </g>
+
+    <!-- HTTP / SSE Box -->
+    <g transform="translate(22, 212)">
+      <rect x="0" y="0" width="500" height="160" rx="12" fill="#EDF3FE" fill-opacity="0.45" stroke="#DBEAFE" stroke-width="0.75" />
+      <text x="14" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">模式 3：HTTP / SSE（Streamable HTTP &amp; 兼容 HTTP SSE）</text>
+
+      <rect x="14" y="36" width="290" height="26" rx="6" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="0.75" />
+      <rect x="17" y="39" width="144" height="20" rx="4" fill="#EDF3FE" />
+      <text x="89" y="53" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">Streamable HTTP</text>
+      <text x="232" y="53" text-anchor="middle" class="sans" font-size="11" fill="#61666B">HTTP SSE（兼容旧端）</text>
+
+      <text x="14" y="82" class="sans" font-size="11.5" fill="#61666B">服务端 URL：<tspan class="mono" fill="#0F1115">https://mcp.cluster.internal/mcp</tspan>（或本机回环 http://127.0.0.1）</text>
+      <text x="14" y="104" class="sans" font-size="11.5" fill="#61666B">Bearer 凭据：<tspan class="mono" fill="#0F1115">env:CLUSKIT_HTTP_TOKEN</tspan>（或加密保存、屏蔽明文回读）</text>
+      <text x="14" y="132" class="sans" font-size="11" fill="#61666B">独立隔离：该连接 SSE 通道与浏览器订阅运行态 SSE 完全独立，超时限制 12 秒</text>
+    </g>
+
+    <!-- Bottom Card: 4-Step Trusted Lifecycle -->
+    <g transform="translate(0, 408)">
+      <rect x="0" y="0" width="544" height="332" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="22" y="30" class="sans" font-size="14" font-weight="500" fill="#0F1115">四步受控接入状态机（防止模型偷连与静默越权）</text>
+      <line x1="22" y1="42" x2="522" y2="42" stroke="#EAECEF" stroke-width="0.75" />
+
+      <g transform="translate(22, 58)">
+        <circle cx="12" cy="14" r="10" fill="#E6FAED" />
+        <text x="12" y="18" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#15803D">1</text>
+        <text x="32" y="14" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">离线预检（Preview）</text>
+        <text x="32" y="32" class="sans" font-size="11.5" fill="#61666B">仅本地核验绝对路径、URL 协议、SSH 指纹与变量名格式；不读取密钥、不启进程</text>
+
+        <circle cx="12" cy="68" r="10" fill="#EDF3FE" />
+        <text x="12" y="72" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#4176E6">2</text>
+        <text x="32" y="68" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">登记连接（Save，默认待握手）</text>
+        <text x="32" y="86" class="sans" font-size="11.5" fill="#61666B">核验预检快照指纹一致后写入 ops.db；修改任意参数均需重新预检后方可覆盖</text>
+
+        <circle cx="12" cy="122" r="10" fill="#EDF3FE" />
+        <text x="12" y="126" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#4176E6">3</text>
+        <text x="32" y="122" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">显式握手并同步工具目录</text>
+        <text x="32" y="140" class="sans" font-size="11.5" fill="#61666B">在 06 号图点击「握手并查能力」后读取工具列表与服务端只读注解；新工具默认禁用</text>
+
+        <circle cx="12" cy="176" r="10" fill="#FEF5E7" />
+        <text x="12" y="180" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#DD8629">4</text>
+        <text x="32" y="176" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">逐工具只读证明审查 + 开放范围控制</text>
+        <text x="32" y="194" class="sans" font-size="11.5" fill="#61666B">仅「已验只读」且无 Schema 漂移的工具可勾选开放给「个人运维助手」或「普通会话」</text>
+
+        <rect x="0" y="216" width="500" height="36" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="12" y="238" class="sans" font-size="11.5" fill="#61666B">去向说明：登记完成后返回 06 号图「受控 MCP 管理」，对新连接执行握手与逐工具勾选</text>
+      </g>
+    </g>
+  </g>
+</svg>

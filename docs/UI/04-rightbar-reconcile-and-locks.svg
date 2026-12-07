@@ -27,7 +27,13 @@
       <line x1="202" y1="17" x2="202" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="216" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
       <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <g transform="translate(20, 56)">
@@ -96,6 +102,7 @@
         <rect x="280" y="0" width="224" height="32" rx="8" fill="#0F1115" />
         <text x="392" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">在对话中引用此事项续办</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「在对话中引用此事项续办」→ 填入左栏 Composer；「查证/暂停」→ Track A 原地更新</text>
     </g>
   </g>
 
@@ -113,7 +120,13 @@
       <line x1="202" y1="17" x2="202" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
       <text x="216" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
       <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-      <text x="526" y="28" text-anchor="end" class="sans" font-size="12" fill="#61666B">◫    ⛶    ◧</text>
+      <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
+        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+      </g>
     </g>
 
     <g transform="translate(20, 56)">
@@ -169,6 +182,7 @@
         <rect x="294" y="0" width="210" height="32" rx="8" fill="#0F1115" />
         <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">按原请求键手动重新对账</text>
       </g>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「暂不处理返回」→ 回到上一「概览」子页签；「重新对账」→ 按原键查证</text>
     </g>
   </g>
 </svg>
