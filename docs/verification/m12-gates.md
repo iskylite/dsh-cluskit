@@ -41,3 +41,9 @@
     PLAYWRIGHT_HTML_OPEN=never CLUSKIT_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html
 
 本地生成的测试报告与截图不入 Git。DMG、Linux systemd/TLS 反代、现场模型与集群设备验收各自记录，不能用此本地检查替代。故障五步逐个按钮、六类卡全部在 Chrome 点击、以及每个横跨页面的入口，没有以少数代表场景冒充逐一实测。
+
+### 2026-12-08 虎鲸品牌 macOS 复验
+
+在源码提交 `e35205005c769ccde41866d5b1e07230f230c1e4` 和固定 Node `24.22.3` 上，类型检查退出 0、单测 417/417、实际 Chrome E2E 16/16（均 0 失败、0 跳过）。独立锁定宿主的完整原生构建、生产闭包预检、真实浏览器发布检查、全量 DMG（未复用 App）、只读挂载签名与实际图标／ASAR 欢迎图检查、独立实装与批准退出均退出 0。实际收据、制品和闭包摘要见根目录 `PROGRESS.md` 的 2026-12-08 虎鲸版签收。
+
+保证：新包无 `CFBundleURLTypes` 登记，安装前后原版 `dsh://` 关联路径不变；所有 App 验证使用临时隔离 profile；没有触碰个人数据和原版 App，也没有将测试结果扩展为 Linux 发布或真实集群验收。
