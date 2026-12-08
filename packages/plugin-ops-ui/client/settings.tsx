@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react'
+import {useEffect,useState,useSyncExternalStore} from 'react'
+import {SegmentedTabs,type SegmentedTab} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {Context} from '@deepseek-ai/cordis'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -13,6 +14,8 @@ import './settings.css'
 
 const tabs={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 type Page=keyof typeof tabs
+const tab=(value:Page):SegmentedTab<Page>=>({value,label:tabs[value],id:'cluskit-tab-'+value,panelId:'cluskit-pane-'+value})
+const tabItems=[tab('mcp'),tab('policy'),tab('recovery'),tab('skills')] as const
 const navId='cluskit-ops'
 const dialog=()=>document.querySelector<HTMLElement>('[role=dialog][data-shortcut-modal=settings]')
 const nav=()=>dialog()?.querySelector<HTMLElement>('[data-cluskit-settings-glyph]')?.closest('button')
@@ -31,7 +34,6 @@ export function installSettings(ctx:Context,store:AssistantStore){
   const [page,set]=useState<Page>(()=>pending??'mcp')
   const [modelNavError,setError]=useState(false)
   const data=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
-  const buttons=useRef<Partial<Record<Page,HTMLButtonElement|null>>>({})
   const [life]=useState(()=>new AbortController())
   useEffect(()=>{pending=undefined;setOpen=set;return()=>{setOpen=undefined;life.abort()}},[life])
   const openNativeModels=()=>{
@@ -43,11 +45,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
    close();window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId,taskId},cancelable:true}))
   }
   return <div className="cluskit-settings" data-testid="cluskit-settings">
-   <div role="tablist" aria-label="Cluskit 运维设置" className="cluskit-settings-tabs">
-   {(Object.keys(tabs) as Page[]).map((id,i,ids)=><button key={id} ref={b=>{buttons.current[id]=b}} type="button" role="tab" id={'cluskit-tab-'+id} aria-controls={'cluskit-pane-'+id}
-    aria-selected={id===page} tabIndex={id===page?0:-1} onClick={()=>{setError(false);set(id)}}
-    onKeyDown={e=>{const next=e.key==='ArrowRight'?ids[(i+1)%ids.length]:e.key==='ArrowLeft'?ids[(i+ids.length-1)%ids.length]:e.key==='Home'?ids[0]:e.key==='End'?ids.at(-1):undefined
-    if(next){e.preventDefault();setError(false);set(next);buttons.current[next]?.focus()}}}>{tabs[id]}</button>)}</div>
+   <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
     {page==='mcp'&&<><McpSettings connection={connection}/><DiscoverySettings connection={connection}/></>}
     {page==='policy'&&<PolicySettings call={call} openNativeModels={openNativeModels} onSaved={store.refresh}/>}

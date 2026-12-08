@@ -1,5 +1,6 @@
 import {test,expect,type Page,type TestInfo,type Request} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
+import {chooseMenuItem} from './native-controls.ts'
 import {fixtureCredential,fixtureModelPolicy} from './m9-support-provider.ts'
 import {privateProfile,startHost,openWithAuth,nativeComposer,assistantIdentity} from './m9-support.ts'
 import {
@@ -272,13 +273,13 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
 
   await card.getByRole('button',{name:'查看详情',exact:true}).click()
   const dock=rightPane(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')
-  const selector=dock.getByRole('combobox',{name:'测量指标',exact:true})
+  const selector=dock.getByRole('button',{name:/^测量指标(?:：|$)/u})
   await expect(selector).toBeVisible()
-  await selector.selectOption({label:(await selector.getByRole('option').allTextContents()).find(x=>x.includes('STREAM 带宽'))!})
+  await chooseMenuItem(page,selector,/STREAM 带宽/u)
   for(const name of ['Copy','Mul','Add','Triad','Dot'])await expect(dock.getByRole('button',{name,exact:true})).toHaveAttribute('aria-pressed','true')
   await expect(dock.getByRole('button',{name:'Scale',exact:true})).toHaveCount(0)
   await snap(page,info,'M10-STREAM-DCU五项')
-  await selector.selectOption({label:(await selector.getByRole('option').allTextContents()).find(x=>x.includes('双向带宽')&&x.includes('HSL'))!})
+  await chooseMenuItem(page,selector,/(?=.*双向带宽)(?=.*HSL)/u)
   const none=dock.getByRole('button',{name:'m10-n300:0 → m10-n300:0：未测',exact:true})
   const zero=dock.getByRole('button',{name:'m10-n300:0 → m10-n301:0：0 GB/s',exact:true})
   await expect(none).toBeVisible()

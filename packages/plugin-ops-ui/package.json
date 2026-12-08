@@ -1,6 +1,6 @@
 {
   "name": "@cluskit/plugin-ops-ui",
-  "version": "0.0.0-alpha01",
+  "version": "0.0.0-alpha02",
   "private": true,
   "type": "module",
   "exports": {
@@ -44,6 +44,7 @@
     "@deepseek-ai/dsh-client-ui-dockkit": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-client-ui-layout": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-client-ui-model-selection": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-client-ui-renderer": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-client-ui-session": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-client-ui-session-panel": "0.2.3-alpha.4",

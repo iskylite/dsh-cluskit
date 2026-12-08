@@ -1,6 +1,9 @@
-import {useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {useContext,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {Button,Tooltip} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import {makeChartTiles,trendPlots,type TrendChartData,type BenchmarkChartSnapshot} from './chart-data.ts'
-import {AssistantChartView,measured} from './chart-plot.tsx'
+import {AssistantChartView,ChartMenuPortal,measured} from './chart-plot.tsx'
 
 /** One live chart tree: changing presentation must not reset the Recharts
  * controls, selected metric, heatmap focus, or the range exported to CSV. */
@@ -33,7 +36,7 @@ function ChartViewport({children,expandable}:{children:ReactNode;expandable:bool
   // Do not let the host close the Dock when Escape targets an inner chart.
   // Leave the default key action to the browser's own modal cancel event.
   const escape=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'&&Array.from(doc.querySelectorAll('dialog:modal')).at(-1)===node)e.stopImmediatePropagation()
+   if(e.key==='Escape'&&Array.from(doc.querySelectorAll('dialog:modal')).at(-1)===node&&!node.querySelector('[role="menu"]'))e.stopImmediatePropagation()
   }
   doc.addEventListener('keydown',escape,true)
   return ()=>doc.removeEventListener('keydown',escape,true)
@@ -45,14 +48,14 @@ function ChartViewport({children,expandable}:{children:ReactNode;expandable:bool
   onCancel={event=>{if(event.currentTarget.matches(':modal')){event.preventDefault();collapse()}}}>
   {(expandable||expanded)&&<div className="cluskit-chart-viewport-bar">
    {expanded&&<strong>性能图表</strong>}
-   <button ref={control} type="button" aria-label={action} title={action} aria-expanded={expanded} onClick={toggle}>
+   <Tooltip label={action} side="left"><Button ref={control} variant="ghost" size="sm" aria-label={action} aria-expanded={expanded} onClick={toggle}>
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
      <path d={expanded?'M2 5h3V2M11 2v3h3M5 14v-3H2m12 0h-3v3':'M5 2H2v3m9-3h3v3M2 11v3h3m6 0h3v-3'}
       stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
     </svg>
-   </button>
+   </Button></Tooltip>
   </div>}
-  {children}
+  <ChartMenuPortal.Provider value={!expanded}>{children}</ChartMenuPortal.Provider>
  </dialog>
 }
 /** The loader belongs to the owner-scoped Dock/Card. All controls below are local display only. */
@@ -62,27 +65,33 @@ export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测
  const [selected,select]=useState(''),tile=tiles.find(t=>t.id===selected)??tiles[0]
  if(!snapshot)return <p className="cluskit-muted" role="status">{emptyText}</p>
  return <ChartViewport expandable={Boolean(tile||snapshot.residuals.length)}>
-  <section className="cluskit-chart-report" aria-label="性能图表">
+  <BenchmarkChartReport snapshot={snapshot} emptyText={emptyText} tiles={tiles} tile={tile} select={select}/>
+ </ChartViewport>
+}
+
+function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select}:{
+ snapshot:BenchmarkChartSnapshot;emptyText:string;tiles:ReturnType<typeof makeChartTiles>;
+ tile:ReturnType<typeof makeChartTiles>[number]|undefined;select:(value:string)=>void;
+}){
+ const portal=useContext(ChartMenuPortal)
+ return <section className="cluskit-chart-report" aria-label="性能图表">
   {snapshot.warnings.map(w=><p key={w} className="cluskit-muted">{w}</p>)}
   {!tile&&!snapshot.residuals.length&&<p className="cluskit-muted" role="status">{emptyText} 缺测不代表零。</p>}
-  {tiles.length>1&&<label>测量指标
-   <select value={tile?.id??''} onChange={e=>select(e.currentTarget.value)}>
-    {tiles.map(t=><option key={t.id} value={t.id}>{t.model.title} · {t.description}</option>)}
-   </select>
-  </label>}
+  {tiles.length>1&&<DshSelect label="测量指标" value={tile?.id??''} onChange={select} portal={portal}
+    options={tiles.map(t=>({value:t.id,label:t.model.title+' · '+t.description}))}/>}
   {tile&&<section key={tile.id}>
    <p className="cluskit-muted">{tile.description} · {tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</p>
    <AssistantChartView model={tile.model}/>
-   <details><summary>查看证据来源</summary><ul>{tile.references.slice(0,32).map(ref=><li key={ref}><small>{ref}</small></li>)}</ul>
-   {tile.references.length>32&&<p>另有 {tile.references.length-32} 条关联记录。</p>}</details>
+   <OpsDisclosure title="查看证据来源"><ul>{tile.references.slice(0,32).map(ref=><li key={ref}><small>{ref}</small></li>)}</ul>
+   {tile.references.length>32&&<p>另有 {tile.references.length-32} 条关联记录。</p>}</OpsDisclosure>
   </section>}
   {!!snapshot.residuals.length&&<section aria-label="残差与精化判定"><h3>残差与精化判定</h3>
-   {snapshot.residuals.map(r=><details key={r.id}><summary>{r.targets.join('、')}{r.round!==undefined&&' · 第 '+r.round+' 轮'} · {measured(r.value)}
-    {r.threshold===null?' · 阈值未知':' / 该轮冻结阈值 '+measured(r.threshold)} · {r.verdict==='passed'?'通过':r.verdict==='failed'?'未通过':'判定未知'}</summary>
-    <p>原证据 <code>{r.evidenceRef}</code></p></details>)}
+   {snapshot.residuals.map(r=><OpsDisclosure key={r.id}
+    title={r.targets.join('、')+(r.round===undefined?'':' · 第 '+r.round+' 轮')+' · '+measured(r.value)
+    +(r.threshold===null?' · 阈值未知':' / 该轮冻结阈值 '+measured(r.threshold))+' · '+(r.verdict==='passed'?'通过':r.verdict==='failed'?'未通过':'判定未知')}>
+    <p>原证据 <code>{r.evidenceRef}</code></p></OpsDisclosure>)}
   </section>}
   </section>
- </ChartViewport>
 }
 
 export function ClusterTrendCharts({data}:{data:TrendChartData}){

@@ -9,14 +9,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { root } from '../../scripts/prepare-bundle.ts'
 import { installProfile } from '../../scripts/install-profile.ts'
+import { isolatedHostEnv } from './native-controls.ts'
 const redact=(text:string)=>text.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 test('native web shell: authenticated startup, open a real session, visible composer',async({page,context})=>{
   const dir=await mkdtemp(join(tmpdir(),'cluskit-web-e2e-'))
   const home=join(dir,'home')
   installProfile(home,'cluskit-web')
-  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/KEY|SECRET|TOKEN|PASSWORD/i.test(name)))
   const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port','3080','--no-open'],{
-    cwd:dir,env:{...env,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},
+    cwd:dir,env:isolatedHostEnv(home,dir),
     stdio:['ignore','pipe','pipe'],
   })
   const closed=once(child,'close')

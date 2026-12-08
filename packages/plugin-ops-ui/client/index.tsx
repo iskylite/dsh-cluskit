@@ -15,10 +15,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
-import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, policyLabels, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
 import {installProductIdentity} from './product-identity.tsx'
 import {installSettings} from './settings.tsx'
-import {displayPolicyRef} from './settings-policy.tsx'
+import {PolicyPicker} from './policy-picker.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
+import {assistantHeroRules,installNewSessionNavigation,type WorkspaceList} from './session-navigation.tsx'
 import {installDock} from './dock.tsx'
 import {installBusinessCards,CardSources} from './biz-cards.tsx'
 import './style.css'
@@ -28,7 +30,6 @@ const PANEL='cluskit-assistant'
 const DETAIL='cluskit-ui:task-detail'
 const SETTINGS='cluskit-ui:settings'
 type Open={sessionId:string;workspaceId?:string}
-type WorkspaceList={getSnapshot():{items:readonly {workspaceId:string;path:string;sessionIds:readonly string[]}[]};subscribe(read:()=>void):()=>void}
 function workspaceReady(list:WorkspaceList|undefined,id:string,sessionId:string,signal:AbortSignal):Promise<void>{
  if(!list)return Promise.reject(new Error('assistant_workspace_unavailable'))
  return waitForProjection([list],()=>list.getSnapshot().items.some(x=>x.workspaceId===id&&x.sessionIds.includes(sessionId)),
@@ -118,34 +119,23 @@ function Recovery({store}:Shared){
    <button type="button" className="cluskit-link" onClick={()=>goSettings('recovery')}>解除隔离 ›</button>
  </div>
 }
-function Policy({store,call,part}:Shared&{part:'select'|'summary'}){
+function Policy({store,call}:Shared){
  const s=useData(store),[inflight,setInflight]=useState(false),[error,setError]=useState<string|null>(null)
+ const writing=useRef(false)
  const active=assistantOnly(s)?s.data?.policy:undefined
  if(!active||s.current===null)return null
+ const disabled=s.phase==='disconnected'||s.data?.recovery.quarantined===true
  const select=async(mode:PolicyMode)=>{
-  if(inflight||mode===active.effectiveNext.mode)return
-  setInflight(true);setError(null)
+  if(disabled||writing.current||mode===active.effectiveNext.mode)return
+  // Gate duplicate selections synchronously, before the pending state renders.
+  writing.current=true;setInflight(true);setError(null)
   try{
    await call<PolicyState>('stagePolicy',{sessionId:s.current,mode,expectedRevision:active.revision})
    store.refresh()
-  }catch(e){setError(feedback(e));store.refresh()}finally{setInflight(false)}
+  }catch(e){setError(feedback(e));store.refresh()}finally{writing.current=false;setInflight(false)}
  }
- const next=active.effectiveNext,changed=JSON.stringify(active.active)!==JSON.stringify(next)
- if(part==='select')return <div className="cluskit-policy" data-testid="cluskit-policy" data-cluskit-session-ui>
-  <label className="cluskit-policy-select">
-   <span className="cluskit-sr">模型策略</span>
-   <select aria-label="模型策略" value={next.mode} onChange={e=>{void select(e.target.value as PolicyMode)}} disabled={inflight||s.phase==='disconnected'||s.data?.recovery.quarantined}>
-    {Object.entries(policyLabels).map(([v,label])=><option key={v} value={v}>{label}</option>)}
-   </select>
-  </label>
-  {error&&<span role="alert" className="cluskit-error">{error}</span>}
- </div>
- return <div className="cluskit-policy-summary" data-testid="cluskit-policy-summary" data-cluskit-session-ui>
-   <Icon kind="settings" size={14}/>
-   <span>{next.mode==='deterministic_only'?'不调用模型':`路由 ${displayPolicyRef(next.router)} · 执行 ${displayPolicyRef(next.worker)} · 评测 ${displayPolicyRef(next.eval)}`}</span>
-   {changed&&<span role="status">当前：{policyLabels[active.active.mode]}，下回合生效</span>}
-   <button type="button" className="cluskit-link" onClick={()=>goSettings('policy')}>配置 ›</button>
- </div>
+ return <PolicyPicker state={active} disabled={disabled} pending={inflight}
+  error={error} onSelect={mode=>{void select(mode)}} onConfigure={()=>goSettings('policy')}/>
 }
 function TaskFacts({task}:{task:TaskItem}){
  const badge=taskLabel(task)
@@ -250,14 +240,14 @@ function TaskDock({store,call,locator}:Shared){
    <label className="cluskit-sr" htmlFor={list+'-draft'}>补充要求</label>
    <textarea ref={input} id={list+'-draft'} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="补充说明或下一步指令…" rows={2} maxLength={10000}/>
    <button type="submit" className="cluskit-send" disabled={unavailable||busy||attaching||!draft.trim()}>提交补充</button>
-   <details className="cluskit-followup-materials"><summary>添加工作区材料{materials.length?`（${materials.length}）`:''}</summary>
-    <div><label htmlFor={list+'-material'} className="cluskit-sr">材料文件路径</label>
+   <OpsDisclosure className="cluskit-followup-materials" title={`添加工作区材料${materials.length?`（${materials.length}）`:''}`}>
+    <div className="cluskit-followup-material-row"><label htmlFor={list+'-material'} className="cluskit-sr">材料文件路径</label>
      <input type="text" id={list+'-material'} value={material} onChange={e=>setMaterial(e.target.value)} placeholder="materials/记录.md" disabled={unavailable||attaching||materials.length>=4}/>
      <button type="button" className="cluskit-link" disabled={unavailable||attaching||!material.trim()||materials.length>=4} onClick={()=>{void attach()}}>添加</button>
     </div>
     {materials.length>0&&<ul>{materials.map(item=><li key={item.materialId}><span>{item.path}</span>
      <button type="button" className="cluskit-link" aria-label={`移除 ${item.path}`} onClick={()=>setMaterials(rows=>rows.filter(x=>x.materialId!==item.materialId))}>×</button></li>)}</ul>}
-   </details>
+   </OpsDisclosure>
   </form>}
   {message&&<p role="status" className="cluskit-feedback">{message}</p>}
  </section>
@@ -287,13 +277,12 @@ function ActivityTree({store,locator}:Shared){
 }
 function HeroNotices(props:Shared){
  const scope=useData(props.store)
- if(!assistantOnly(scope))return null
- return <div className="cluskit-hero-notices">
+ if(!assistantOnly(scope)||(!scope.data?.recovery.quarantined&&!scope.data?.items?.length))return null
+ return <div className="cluskit-hero-notices" data-cluskit-hero-notice>
   <Recovery {...props}/>
-  <Policy {...props} part="summary"/>
-  {Boolean(scope.data?.items?.length)&&<details className="cluskit-hero-activity">
-   <summary><Icon kind="tasks" size={14}/> 运维任务</summary><ActivityTree {...props}/>
-  </details>}
+  {Boolean(scope.data?.items?.length)&&<OpsDisclosure className="cluskit-hero-activity" title="运维任务">
+   <ActivityTree {...props}/>
+  </OpsDisclosure>}
  </div>
 }
 function Opening({open}:{open:(signal:AbortSignal,progress:(phase:'connect'|'opening')=>void)=>Promise<void>}){
@@ -325,8 +314,8 @@ export function apply(ctx:Context){
   const releases=[
    slots.inject('conversation.input.dock',()=>slots.register({name:'conversation.input.dock',id:'cluskit-task-dock',order:80},()=> <TaskDock {...shared}/>)),
    slots.inject('conversation.input.model',()=>slots.register({name:'conversation.input.model',priority:-10},
-    ()=> <Policy {...shared} part="select"/>)),
-   slots.inject('conversation.composer.dock',()=>slots.register({name:'conversation.composer.dock',id:'activity',order:0,priority:-10},()=> <Policy {...shared} part="summary"/>)),
+    ()=> <Policy {...shared}/>)),
+   slots.inject('conversation.composer.dock',()=>slots.register({name:'conversation.composer.dock',id:'activity',order:0,priority:-10},()=>null)),
    slots.inject('conversation.composer.dock',()=>slots.register({name:'conversation.composer.dock',id:'usage',order:1,priority:-10},()=>null)),
    // Pinned InputBar mounts its below-card dock only for a non-hero session.
    // The native options seat is its mutually exclusive blank-session outlet.
@@ -386,6 +375,8 @@ export function apply(ctx:Context){
  // Workspace/sidebar updates only affect local visibility. They do not invalidate
  // assistant state and must never issue a fresh snapshot RPC.
  let workspaceList:WorkspaceList|undefined
+ installNewSessionNavigation(ctx,slots,sessions,store,()=>
+  (ctx.get('workspaces') as unknown as {list:WorkspaceList}|undefined)?.list)
  const style=document.createElement('style')
  style.setAttribute('data-cluskit-hidden-workspace','')
  const sync=()=>{
@@ -399,6 +390,7 @@ export function apply(ctx:Context){
    const sid=store.snapshot().data?.assistantSessionId
    if(sid){
     const escaped=CSS.escape(sid)
+    rules.push(...assistantHeroRules(sid))
     rules.push(`span:has(> [role="treeitem"][data-row-key="session:${escaped}"]),[role="treeitem"][data-row-key="session:${escaped}"]{display:none!important}`)
    }
    const next=rules.join('\n')
@@ -409,7 +401,7 @@ export function apply(ctx:Context){
   const off=store.subscribe(sync)
   sync()
   return ()=>{off();style.remove()}
- },'cluskit: hide assistant workspace group')
+ },'cluskit: scope-owned assistant Workspace and Hero')
  ctx.inject(['workspaces' as never],scope=>{
   const list=(scope.get('workspaces' as never) as unknown as {list:WorkspaceList}|undefined)?.list
   if(!list)return

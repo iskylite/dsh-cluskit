@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto'
 import {openStore} from '../../packages/plugin-ops-store/src/inspect.ts'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import {isolatedHostEnv} from './native-controls.ts'
 
 export const g7Credential={CLUSKIT_G7_LOOPBACK_TOKEN:'isolated-g7-placeholder'} as const
 export const g7Prompts={
@@ -108,9 +109,8 @@ export async function startG7Host(profile:{home:string;dir:string},credentials:R
  const {port}=bound
  await new Promise<void>((resolve,reject)=>reservation.close(e=>e?reject(e):resolve()))
  const {home,dir}=profile,base='http://127.0.0.1:'+port
- const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|SECRET|TOKEN|PASSWORD|PROXY/iu.test(k)))
  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port',String(port),'--no-open'],{
-  cwd:dir,env:{...clean,...credentials,HOME:home,USERPROFILE:home,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},
+  cwd:dir,env:isolatedHostEnv(home,dir,credentials),
   stdio:['ignore','pipe','pipe'],
  })
  const stopped=once(child,'close'),resources=[child.stdout,child.stderr]

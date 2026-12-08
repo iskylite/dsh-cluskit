@@ -1,0 +1,132 @@
+/* Trigger chrome follows the pinned permission chip and default-model field.
+   The menu itself is supplied by DSH, including its viewport fallbacks. */
+.cluskit-dsh-select {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.cluskit-dsh-select-trigger {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cluskit-dsh-select--composer .cluskit-dsh-select-trigger {
+  gap: 4px;
+  max-inline-size: min(220px, 100%);
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.cluskit-dsh-select--field {
+  inline-size: 100%;
+}
+
+.cluskit-dsh-select--field .cluskit-dsh-select-trigger {
+  gap: 8px;
+  inline-size: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border: .5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (hover: hover) {
+  .cluskit-dsh-select-trigger:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.cluskit-dsh-select-trigger:focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+/* The native settings model field uses a border-colored focus indicator. */
+.cluskit-dsh-select--field .cluskit-dsh-select-trigger:focus-visible {
+  box-shadow: none;
+  border-color: var(--dsw-alias-state-business-primary);
+}
+
+.cluskit-dsh-select-trigger:is(:disabled, [aria-disabled='true']) {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.cluskit-dsh-select--field .cluskit-dsh-select-trigger:is(:disabled, [aria-disabled='true']) {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.cluskit-dsh-select-icon,
+.cluskit-dsh-select-chevron {
+  display: inline-flex;
+  flex: none;
+}
+
+.cluskit-dsh-select-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cluskit-dsh-select-value {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluskit-dsh-select-chevron {
+  color: var(--dsw-alias-label-caption);
+  transition: transform 120ms ease;
+}
+
+.cluskit-dsh-select--field .cluskit-dsh-select-chevron {
+  margin-inline-start: auto;
+}
+
+.cluskit-dsh-select--field .cluskit-dsh-select-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.cluskit-dsh-select-trigger[aria-expanded='true'] .cluskit-dsh-select-chevron {
+  transform: rotate(180deg);
+}
+
+@container (max-width: 460px) {
+  /* Match the native permission chip; its combined ARIA label stays intact. */
+  .cluskit-dsh-select--composer .cluskit-dsh-select-icon ~ .cluskit-dsh-select-value {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cluskit-dsh-select-chevron {
+    transition: none;
+  }
+}
+
+/* Do not truncate the popup copy: opening it reveals even 60+ character
+   labels to pointer, keyboard and touch users without widening the trigger. */
+.cluskit-dsh-select-option {
+  display: block;
+  min-inline-size: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,7 @@
-import React,{useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
+import {Button,Checkbox,IconCloseOutlineRegular,IconPlusOutlineRegular,Modal,Tag,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {SettingsInput,SettingsRadio,SettingsTextarea} from './settings-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,
@@ -17,48 +20,32 @@ function mcpInvoke(connection:ConnectionHandle):Invoke{
 const labels:Record<Draft['transport'],string>={stdio:'本地 Stdio',ssh_stdio:'远程 Stdio (SSH)',http:'HTTP / SSE'}
 const stateLabel:Record<string,string>={pending:'待握手 · 未授权',healthy:'已握手 · 无漂移',drifted:'定义变更 · 待复核',unhealthy:'连接异常',failed:'连接异常',error:'连接异常'}
 const scopeKey=(s:{connectionId:string;toolName:string})=>JSON.stringify([s.connectionId,s.toolName])
+const authOptions=[{value:'agent',label:'SSH Agent'},{value:'password',label:'密码认证'},{value:'private_key',label:'私钥认证'}] as const
+const trustOptions=[{value:'fingerprint',label:'SHA256 指纹校验'},{value:'knownHosts',label:'严格 known_hosts 文件'}] as const
+const httpOptions=[{value:'streamable_http',label:'Streamable HTTP'},{value:'http_sse',label:'HTTP SSE（兼容旧端）'}] as const
+const credentialOptions=[{value:'none',label:'不使用'},{value:'env',label:'读取宿主环境变量'},{value:'stored',label:'加密保存'}] as const
+const healthTone=(row:ConnectionRow):TagTone=>!row.enabled?'neutral':row.handshakeState==='healthy'?'success':row.handshakeState==='drifted'?'warning':row.handshakeState==='pending'?'neutral':'danger'
 function TextField({label,value,onValue,placeholder,type='text'}:{label:string;value:string;onValue:(v:string)=>void;placeholder?:string;type?:string}){
- return <label className="ckm-field"><span>{label}</span><input type={type} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false} autoCapitalize="off"/></label>
+ return <label className="ckm-field"><span>{label}</span><SettingsInput type={type} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false} autoCapitalize="off"/></label>
 }
 function Area({label,value,onValue,placeholder}:{label:string;value:string;onValue:(v:string)=>void;placeholder?:string}){
- return <label className="ckm-field"><span>{label}</span><textarea rows={3} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false}/></label>
+ return <label className="ckm-field"><span>{label}</span><SettingsTextarea rows={3} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false}/></label>
 }
-function Dialog({title,onClose,busy,children}:{title:string;onClose:()=>void;busy?:boolean;children:React.ReactNode}){
- const root=useRef<HTMLDialogElement>(null),heading=useRef<HTMLHeadingElement>(null),titleId=useId()
- useLayoutEffect(()=>{
-  const d=root.current;if(!d)return
-  const doc=d.ownerDocument
-  if(!d.open)d.showModal()
-  const outer=(e:KeyboardEvent)=>{
-   // The pinned Settings shell handles these on document. A control disabled
-   // during preview may momentarily move focus to body; relying on an inner
-   // bubbling handler would close both layers. Keep the browser's own default.
-   const top=Array.from(doc.querySelectorAll('dialog:modal')).at(-1)
-   if(top===d&&(e.key==='Escape'||e.key==='Tab'))e.stopImmediatePropagation()
-  }
-  doc.addEventListener('keydown',outer,true)
-  // Removing the element releases the native modal top layer. Calling
-  // close() in effect cleanup would queue an unrelated close event across
-  // StrictMode or a reused native settings slot.
-  return ()=>doc.removeEventListener('keydown',outer,true)
- },[])
- useLayoutEffect(()=>{
-  const d=root.current
-  if(d?.open&&!d.contains(d.ownerDocument.activeElement))heading.current?.focus({preventScroll:true})
- },[busy])
- return <dialog className="ckm ckm-dialog" ref={root} aria-labelledby={titleId} onCancel={e=>{e.preventDefault();if(!busy)onClose()}}>
-  <div className="ckm-dialog-head"><h3 id={titleId} ref={heading} tabIndex={-1}>{title}</h3>
-   <button type="button" className="ckm-icon" aria-label="关闭" title="关闭" disabled={busy} onClick={onClose}>×</button></div>
+function Dialog({title,onClose,busy,children}:{title:string;onClose:()=>void;busy?:boolean;children:ReactNode}){
+ const close=()=>{if(!busy)onClose()}
+ return <Modal open headless title={title} className="ckm ckm-dialog" shortcutModal="cluskit-mcp" onClose={close}>
+  <div className="ckm-dialog-head"><h3>{title}</h3>
+   <Button size="sm" variant="ghost" className="ckm-icon" aria-label="关闭" title="关闭" disabled={busy} onClick={close}><IconCloseOutlineRegular size={14}/></Button></div>
   {children}
- </dialog>
+ </Modal>
 }
 function Secret({name,label,area,existing}:{name:SecretField;label:string;area?:boolean;existing?:boolean}){
  const place=existing?'已保存的凭据不会回填；留空仅在配置未变时沿用':'仅在确认登记时送往宿主机加密保存'
  return <label className="ckm-field"><span>{label}</span>{area?
-  <textarea name={name} rows={3} autoComplete="off" spellCheck={false} placeholder={place} data-secret/>:
-  <input name={name} type="password" autoComplete="new-password" placeholder={place} data-secret/>}</label>
+  <SettingsTextarea name={name} rows={3} autoComplete="off" spellCheck={false} placeholder={place} data-secret/>:
+  <SettingsInput name={name} type="password" autoComplete="new-password" placeholder={place} data-secret/>}</label>
 }
-function EndpointFields({prefix,e,onValue,existing}:{prefix:'target'|'jump';e:EndpointDraft;onValue:(n:EndpointDraft)=>void;existing:boolean}){
+function EndpointFields({prefix,e,onValue,existing,disabled}:{prefix:'target'|'jump';e:EndpointDraft;onValue:(n:EndpointDraft)=>void;existing:boolean;disabled:boolean}){
  const title=prefix==='target'?'SSH 目标主机与可信核验':'SSH 跳板机与可信核验'
  const name=prefix==='target'?'目标主机':'跳板机'
  const set=<K extends keyof EndpointDraft,>(k:K)=>(v:EndpointDraft[K])=>onValue({...e,[k]:v})
@@ -70,10 +57,8 @@ function EndpointFields({prefix,e,onValue,existing}:{prefix:'target'|'jump';e:En
    <TextField label={name+'用户名'} value={e.username} onValue={set('username')}/>
   </div>
   <div className="ckm-fields ckm-two">
-   <label className="ckm-field"><span>{name}认证方式</span><select value={e.auth} onChange={x=>set('auth')(x.currentTarget.value as EndpointDraft['auth'])}>
-    <option value="agent">SSH Agent</option><option value="password">密码认证</option><option value="private_key">私钥认证</option></select></label>
-   <label className="ckm-field"><span>{name}密钥核验</span><select value={e.trust} onChange={x=>set('trust')(x.currentTarget.value as EndpointDraft['trust'])}>
-    <option value="fingerprint">SHA256 指纹校验</option><option value="knownHosts">严格 known_hosts 文件</option></select></label>
+   <div className="ckm-field"><span>{name}认证方式</span><DshSelect label={name+'认证方式'} value={e.auth} options={authOptions} disabled={disabled} onChange={set('auth')}/></div>
+   <div className="ckm-field"><span>{name}密钥核验</span><DshSelect label={name+'密钥核验'} value={e.trust} options={trustOptions} disabled={disabled} onChange={set('trust')}/></div>
   </div>
   {e.trust==='fingerprint'?<TextField label={name+' SHA256 指纹'} value={e.fingerprint} onValue={set('fingerprint')} placeholder="SHA256:…（完整指纹）"/>:
     <TextField label={name+' known_hosts 绝对路径'} value={e.knownHosts} onValue={set('knownHosts')} placeholder="/home/you/.ssh/known_hosts"/>}
@@ -89,6 +74,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
  const [anchor,setAnchor]=useState(base),[draft,setDraft]=useState(()=>fromConnection(base)),[checked,setChecked]=useState<{stamp:string;config:ConnectionConfig;digest:string}>()
  const [latest,setLatest]=useState<ConnectionRow>(),[conflict,setConflict]=useState(false)
  const [busy,setBusy]=useState<'checking'|'saving'|null>(null),[feedback,setFeedback]=useState(''),[confirmed,setConfirmed]=useState(false)
+ const transportGroup=useId()
  const form=useRef<HTMLFormElement>(null),alive=useRef(true),flight=useRef<AbortController|undefined>(undefined)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;flight.current?.abort()}},[])
  const set=<K extends keyof Draft,>(k:K)=>(v:Draft[K])=>{setDraft(d=>({...d,[k]:v}));setChecked(undefined);setFeedback('');setConfirmed(false)}
@@ -139,12 +125,11 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
     {anchor&&<p className="ckm-help">保存配置后须重新握手，并重新确认现有的逐工具授权。</p>}
     <fieldset disabled={busy!==null||confirmed} className="ckm-reset">
      <TextField label="服务名称（工具命名空间前缀）" value={draft.name} onValue={set('name')}/>
-     <fieldset className="ckm-transport"><legend>连接传输协议</legend>{(Object.keys(labels) as Draft['transport'][]).map(k=><label key={k} data-selected={draft.transport===k}>
-       <input type="radio" name="transport" value={k} checked={draft.transport===k} onChange={()=>{clearCredentials();set('transport')(k)}}/>{labels[k]}</label>)}</fieldset>
+     <fieldset className="ckm-transport"><legend>连接传输协议</legend>{(Object.keys(labels) as Draft['transport'][]).map(k=><SettingsRadio key={k} name={transportGroup} value={k} checked={draft.transport===k} disabled={busy!==null||confirmed} onChange={()=>{clearCredentials();set('transport')(k)}}>{labels[k]}</SettingsRadio>)}</fieldset>
      {draft.transport==='ssh_stdio'&&<>
-      <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor}/>
-      <label className="ckm-toggle"><input type="checkbox" checked={draft.jumpEnabled} onChange={e=>set('jumpEnabled')(e.currentTarget.checked)}/>启用 SSH 跳板机（可选）</label>
-      {draft.jumpEnabled&&<EndpointFields prefix="jump" e={draft.jump} onValue={set('jump')} existing={!!anchor}/>}
+      <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor} disabled={busy!==null||confirmed}/>
+      <Checkbox checked={draft.jumpEnabled} disabled={busy!==null||confirmed} onChange={set('jumpEnabled')} label="启用 SSH 跳板机（可选）"/>
+      {draft.jumpEnabled&&<EndpointFields prefix="jump" e={draft.jump} onValue={set('jump')} existing={!!anchor} disabled={busy!==null||confirmed}/>}
       <p className="ckm-help">目标与跳板各自核验，不能跳过。known_hosts 路径位于运行 Cluskit 的主机。远程 Stdio 不转发本地环境变量，请在受控远端服务配置中设置。</p>
      </>}
      {(draft.transport==='stdio'||draft.transport==='ssh_stdio')&&<>
@@ -157,10 +142,9 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
      </>}
      {draft.transport==='http'&&<>
       <div className="ckm-fields ckm-two">
-       <label className="ckm-field"><span>HTTP 握手方式</span><select value={draft.httpMode} onChange={e=>set('httpMode')(e.currentTarget.value as Draft['httpMode'])}>
-         <option value="streamable_http">Streamable HTTP</option><option value="http_sse">HTTP SSE（兼容旧端）</option></select></label>
-       <label className="ckm-field"><span>Bearer 凭据来源</span><select value={draft.bearer} onChange={e=>{clearCredentials();set('bearer')(e.currentTarget.value as Draft['bearer'])}}>
-         <option value="none">不使用</option><option value="env">读取宿主环境变量</option><option value="stored">加密保存</option></select></label>
+       <div className="ckm-field"><span>HTTP 握手方式</span><DshSelect label="HTTP 握手方式" value={draft.httpMode} options={httpOptions} disabled={busy!==null||confirmed} onChange={set('httpMode')}/></div>
+       <div className="ckm-field"><span>Bearer 凭据来源</span><DshSelect label="Bearer 凭据来源" value={draft.bearer} options={credentialOptions} disabled={busy!==null||confirmed}
+        onChange={value=>{clearCredentials();set('bearer')(value)}}/></div>
       </div>
       <TextField label="服务端 URL" value={draft.url} onValue={set('url')} placeholder="https://mcp.example/mcp"/>
       {draft.bearer==='env'&&<TextField label="Bearer 环境变量名" value={draft.bearerEnv} onValue={set('bearerEnv')} placeholder="CLUSKIT_TOKEN"/>}
@@ -173,14 +157,14 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
     {conflict&&<section className="ckm-conflict" aria-label="连接配置冲突">
      <strong>你的草稿已保留，凭据请重新输入。</strong>
      {latest?<><dl><dt>开始编辑时的修订</dt><dd>{anchor?.revision}</dd><dt>服务最新修订</dt><dd>{latest.revision}</dd><dt>服务端配置</dt><dd>{latest.name} · {configSummary(latest.config)}</dd><dt>你的草稿</dt><dd>{draft.name||'未命名'} · {labels[draft.transport]}</dd></dl>
-       <button type="button" disabled={busy!==null} onClick={()=>{setAnchor(latest);setConflict(false);setLatest(undefined);setChecked(undefined);setFeedback('已选用最新修订为基础，草稿未覆盖。请重新预检再确认。')}}>保留草稿，按最新修订重新预检</button></>:
+       <Button variant="outline" disabled={busy!==null} onClick={()=>{setAnchor(latest);setConflict(false);setLatest(undefined);setChecked(undefined);setFeedback('已选用最新修订为基础，草稿未覆盖。请重新预检再确认。')}}>保留草稿，按最新修订重新预检</Button></>:
        <p>无法取回最新修订。请关闭此表单并刷新列表；不会自动提交。</p>}
     </section>}
    </div>
    <div className="ckm-actions">
-    <button type="button" onClick={onDismiss} disabled={busy!==null}>取消</button>
-    <button type="button" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</button>
-    <button type="submit" className="ckm-primary" disabled={!checked||busy!==null||conflict||confirmed}>{busy==='saving'?'登记中…':'确认登记（待握手）'}</button>
+    <Button variant="outline" onClick={onDismiss} disabled={busy!==null}>取消</Button>
+    <Button variant="outline" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</Button>
+    <Button type="submit" variant="primary" disabled={!checked||busy!==null||conflict||confirmed}>{busy==='saving'?'登记中…':'确认登记（待握手）'}</Button>
    </div>
   </form>
  </Dialog>
@@ -209,7 +193,7 @@ function Debug({connection,tool,invoke,onClose}:{connection:ConnectionRow;tool:T
    {error&&<p className="ckm-alert" role="alert">{error}</p>}
    {result&&<><pre className="ckm-json" role="status" aria-label="已脱敏试调结果">{result.preview}</pre>{result.truncated&&<p className="ckm-help">结果较长，这里只展示脱敏后的预览。</p>}</>}
   </div>
-  <div className="ckm-actions"><button type="button" disabled={busy} onClick={onClose}>关闭</button><button type="button" className="ckm-primary" disabled={busy} onClick={()=>void run()}>{busy?'调用中…':'运行只读试调'}</button></div>
+  <div className="ckm-actions"><Button variant="outline" disabled={busy} onClick={onClose}>关闭</Button><Button variant="primary" disabled={busy} onClick={()=>void run()}>{busy?'调用中…':'运行只读试调'}</Button></div>
  </Dialog>
 }
 
@@ -274,8 +258,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
  useEffect(()=>{if(connectionId&&rows?.some(r=>r.connectionId===connectionId))highlight.current?.scrollIntoView({block:'nearest'})},[connectionId,rows])
  return <div className="ckm ckm-page" data-testid="settings-mcp-page">
   <div className="ckm-title"><div><h3>受控 MCP 管理</h3><p>手动连接、核验工具和设置开放范围。普通会话默认没有 MCP 工具。</p></div>
-   <button type="button" className="ckm-primary" onClick={()=>setEdit({})} disabled={!!busy}>＋ 新增 MCP 服务</button></div>
-  {error&&<p className="ckm-alert" role="alert">{error} <button type="button" onClick={()=>{setError('');void refresh()}}>刷新列表</button></p>}
+   <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} onClick={()=>setEdit({})} disabled={!!busy}>新增 MCP 服务</Button></div>
+  {error&&<p className="ckm-alert" role="alert">{error} <Button variant="outline" onClick={()=>{setError('');void refresh()}}>刷新列表</Button></p>}
   {note&&<p className="ckm-note" role="status">{note}</p>}
   {rows===undefined&&!error&&<p role="status">正在读取 MCP 服务…</p>}
   {rows?.length===0&&<p className="ckm-empty">还没有登记 MCP 服务。先离线预检再登记，新服务不会自动连接。</p>}
@@ -284,31 +268,31 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
    const blocked=!!busy
    return <article key={row.connectionId} className="ckm-card" ref={row.connectionId===connectionId?highlight:undefined}>
     <header><div><h4>{row.name}</h4><p>{configSummary(row.config)}{row.hasPassword||row.hasPrivateKey||row.hasBearer?' · 已加密保存凭据':''}</p></div>
-    <span className="ckm-status" data-state={row.handshakeState}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</span></header>
+    <Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag></header>
     {row.tools.length>0&&<>
      <div className="ckm-scope"><strong>开放范围策略</strong><p>先授权给个人助手；普通会话必须再逐项明确勾选。只读试调不代表已开放给模型。</p></div>
      <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名称</th><th scope="col">安全属性</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">调试</th></tr></thead><tbody>
       {row.tools.map(t=>{
        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       return <tr key={t.toolName}><th scope="row">{t.toolName}</th><td><span className="ckm-status" data-state={trust.allowed?'healthy':t.destructiveHint===true||t.readOnlyHint!==true?'danger':'blocked'}>{trust.label}</span></td>
-        <td>{trust.allowed?<input type="checkbox" aria-label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode==='read_only'} disabled={blocked||stale}
-         onChange={e=>stage(row,t,{authorized:e.currentTarget.checked,ordinary:e.currentTarget.checked&&draft.ordinary,mode:'read_only'})}/>:<span aria-label="不允许授权">—</span>}</td>
-        <td>{trust.allowed?<input type="checkbox" aria-label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
-         onChange={e=>stage(row,t,{ordinary:e.currentTarget.checked})}/>:<span aria-label="不允许开放">—</span>}</td>
-        <td>{trust.allowed?<div className="ckm-debug"><button type="button" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</button>
-          <label><input type="checkbox" aria-label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
-           onChange={e=>stage(row,t,{authorized:e.currentTarget.checked,ordinary:false,mode:'manual_debug_only'})}/>仅手动</label></div>:<span className="ckm-help">禁止开放</span>}</td>
+       return <tr key={t.toolName}><th scope="row">{t.toolName}</th><td><Tag tone={trust.allowed?'success':t.destructiveHint===true||t.readOnlyHint!==true?'danger':'warning'}>{trust.label}</Tag></td>
+        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode==='read_only'} disabled={blocked||stale}
+         onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:'read_only'})}/>:<span aria-label="不允许授权">—</span>}</td>
+        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
+         onChange={next=>stage(row,t,{ordinary:next})}/>:<span aria-label="不允许开放">—</span>}</td>
+        <td>{trust.allowed?<div className="ckm-debug"><Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>
+          <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
+           onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动</span></span></div>:<span className="ckm-help">禁止开放</span>}</td>
        </tr>
       })}</tbody></table></div>
     </>}
     {stale&&<p className="ckm-alert" role="alert">工具或连接修订已变化，旧草稿不会自动执行。
-     <button type="button" onClick={()=>{setScopes(s=>Object.fromEntries(Object.entries(s).filter(([,d])=>d.connectionId!==row.connectionId)));setScopeConflicts(old=>new Set([...old].filter(id=>id!==row.connectionId)))}}>清除此连接的旧策略草稿</button></p>}
+     <Button variant="outline" onClick={()=>{setScopes(s=>Object.fromEntries(Object.entries(s).filter(([,d])=>d.connectionId!==row.connectionId)));setScopeConflicts(old=>new Set([...old].filter(id=>id!==row.connectionId)))}}>清除此连接的旧策略草稿</Button></p>}
     <footer>
      <span className="ckm-help">{changed.length?changed.length+' 项策略尚未保存。':'会话输出期间不会扩张授权。'}</span>
-     <div className="ckm-card-buttons"><button type="button" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</button>
-     <button type="button" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</button>
-     <button type="button" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':row.handshakeState==='pending'?'握手并查能力':'同步能力'}</button>
-     {row.tools.length>0&&<button type="button" className="ckm-primary" disabled={blocked||!changed.length||stale} onClick={()=>void saveScopes(row)}>保存策略</button>}</div>
+     <div className="ckm-card-buttons"><Button variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
+     <Button variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
+     <Button variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':row.handshakeState==='pending'?'握手并查能力':'同步能力'}</Button>
+     {row.tools.length>0&&<Button variant="primary" disabled={blocked||!changed.length||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>}</div>
     </footer>
    </article>
   })}

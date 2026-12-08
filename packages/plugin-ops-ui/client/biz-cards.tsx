@@ -1,4 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
+import {Button,Checkbox} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {ActionCardBodyProps,ActionCardRegistry} from '@deepseek-ai/dsh-client-ui-action-cards/client'
@@ -7,7 +10,7 @@ import type {PropsRuntime,InjectFace,PropsLocale,HostObservable,Translate} from 
 import type {CardView,CardAction} from '../src/cards-domains.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
 import {BenchmarkChartView} from './chart-view.tsx'
-import {AssetTag} from './dock-pages.tsx'
+import {AssetTag,Tag} from './dock-pages.tsx'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import './biz-cards.css'
 type Call=<T>(method:'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
@@ -20,7 +23,7 @@ const labels={
 const verbs:Record<string,string>={
  admit_selected:'确认纳管选中设备',defer:'暂缓处理',lock_and_start:'确认预演并执行',request_revise:'调整测试方案',
  accept_only:'签署验收',activate_in_service:'确认上线',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
- confirm_publish:'确认发布至 outputs/',reject:'拒绝写入',refresh_snapshot:'刷新快照',dismiss:'关闭卡片',
+ confirm_publish:'确认发布成果',reject:'拒绝写入',refresh_snapshot:'刷新快照',dismiss:'关闭卡片',
 }
 const primaryVerbs = new Set(['admit_selected','lock_and_start','accept_only','activate_in_service','rehandshake','confirm_publish','refresh_snapshot'])
 const stati:Record<CardView['state'],string>={open:'可操作',settled:'已处理',expired:'已失效',unavailable:'暂不可用'}
@@ -69,29 +72,29 @@ function BusinessBody({wire,sessionId,decision,act,call}:{wire:Body['proposal'];
  const {action,facts:f,state,subject}=view
  const pick=(id:string)=>choose(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])
  const rows=arr(f.candidates),tools=arr(f.tools)
- const allow=state==='open'&&!inFlight&&!decision?.phase.match(/^(?:dismissed|expired|settled|rejected)$/)
+ const allow=state==='open'&&!decision?.phase.match(/^(?:dismissed|expired|settled|rejected)$/)
  const describe=()=>{if(!subject.taskId||!openDock(sessionId,subject.taskId,action==='cluskit.chart.metric_view'?'cluskit-perf-chart':'cluskit-matter-detail'))show(v=>!v)}
  return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-cluskit-session-ui>
-  <header><h3>{view.title}</h3><span className="cluskit-tag" data-tone={state==='open'?'blue':state==='settled'?'green':'amber'}>{stati[state]}</span></header>
+  <header><h3>{view.title}</h3><Tag label={stati[state]} tone={state==='open'?'blue':state==='settled'?'green':'amber'}/></header>
   <p>{view.brief}</p>
-  {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><label><input type="checkbox" checked={checked.includes(id)} disabled={!allow||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/><strong>{val(r.label)}</strong></label>
-   <span className="cluskit-tag" data-tone={r.state==='conflict'?'amber':'gray'}>{candidates[val(r.state)]??'待核对'}</span><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
+  {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><Checkbox label={val(r.label)} checked={checked.includes(id)} disabled={!allow||inFlight||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/>
+   <Tag label={candidates[val(r.state)]??'待核对'} tone={r.state==='conflict'?'amber':'gray'}/><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
    {detail&&<small>位置：{val(r.location??r.assetRef,'未配置')}</small>}</li>})}</ul>}
-  {action==='cluskit.benchmark.preview'&&<><Facts entries={[['预演摘要',val(f.digest,'当前预演不可用')],['基线测项',val(f.required,Array.isArray(f.required)?String(f.required.length):'以清单为准')]]}/>
+  {action==='cluskit.benchmark.preview'&&<><Facts entries={[['预演校验值',val(f.digest,'当前预演不可用')],['计划测项',val(f.required,Array.isArray(f.required)?String(f.required.length):'以清单为准')]]}/>
    {arr(f.steps).map(x=><p key={val(x.name)}>{val(x.name)}{typeof x.targets==='number'?' · '+x.targets+' 个目标':''}</p>)}{typeof f.reason==='string'&&<p>{f.reason}</p>}</>}
   {action==='cluskit.pod.delivery_gate'&&<><Facts entries={[['交付对象',val(f.name)],['资产状态',<AssetTag state={val(f.assetState)}/>],['独立健康复检',val(f.nhc)]]}/><Denom title="受理基线" row={obj(f.required)}/><Denom title="修订计划" row={obj(f.planned)}/></>}
   {action==='cluskit.mcp.tool_review'&&<><strong>{val(f.name)}</strong><ul className="cluskit-card-items">{tools.map(t=><li key={val(t.name)}>
    <strong>{val(t.name)}</strong> <small>{t.allowed?'已证明只读':'不允许自动使用'} · {t.authorized?'已授权':'未授权'}</small>
-   {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<button type="button" onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</button>}
+   {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<Button variant="outline" size="sm" disabled={inFlight} onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</Button>}
   </li>)}</ul></>}
   {action==='cluskit.workspace.publish'&&<><Facts entries={[['目标文件',val(f.path)],['原 SHA-256',val(f.oldSha256,'新文件')],['新 SHA-256',val(f.digest)],['有效期至',typeof f.expiresAt==='number'?new Date(f.expiresAt).toLocaleString():'未知']]}/>
    {f.diff!=null&&<pre aria-label="文件改动预览">{diffText(f.diff)}</pre>}</>}
   {action==='cluskit.chart.metric_view'&&<><p>{val(f.title)} · {taskStates[val(f.status)]??'待核对'}</p><Chart target={{sessionId,...subject}} revision={rev} call={call}/></>}
   {detail&&<Facts entries={Object.entries(subject).map(([k,v])=>[({taskId:'任务',batchId:'发现批次',assetRef:'资产',podRef:'POD',connectionId:'连接',publicationId:'发布回执',operationId:'作业'} as Record<string,string>)[k]??'关联记录',v])}/>}
   {state==='expired'&&<p role="status">原依据已变化，这张卡片已失效。请重新预演或复核。</p>}
-  <footer><button type="button" onClick={describe}>查看详情</button>
-   {allow&&view.actions.filter(v=>Object.hasOwn(verbs,v)&&v!=='save_authorized_tools').map(v=><button type="button" key={v} data-primary={primaryVerbs.has(v)||undefined} disabled={inFlight||(['admit_selected','defer'].includes(v)&&(!checked.length||(v==='admit_selected'&&rows.some(r=>checked.includes(val(r.id))&&r.state!=='ready'))))} onClick={()=>void run(v,['admit_selected','defer'].includes(v)?{candidateIds:checked}:undefined)}>{verbs[v]}</button>)}
-   {allow&&<button type="button" onClick={()=>void run('dismiss')}>关闭卡片</button>}
+  <footer aria-busy={inFlight}><Button variant="outline" size="sm" onClick={describe}>查看详情</Button>
+   {allow&&view.actions.filter(v=>Object.hasOwn(verbs,v)&&v!=='save_authorized_tools').map(v=><Button key={v} variant={primaryVerbs.has(v)?'primary':'outline'} size="sm" disabled={inFlight||(['admit_selected','defer'].includes(v)&&(!checked.length||(v==='admit_selected'&&rows.some(r=>checked.includes(val(r.id))&&r.state!=='ready'))))} onClick={()=>void run(v,['admit_selected','defer'].includes(v)?{candidateIds:checked}:undefined)}>{verbs[v]}</Button>)}
+   {allow&&<Button variant="ghost" size="sm" disabled={inFlight} onClick={()=>void run('dismiss')}>关闭卡片</Button>}
   </footer>
   {message&&<p role="status">{message}</p>}
  </div>
@@ -162,10 +165,10 @@ export function CardSources({call,sessionId,tasks}:{call:Call;sessionId:string;t
   void call<Source[]>('cardSources',{sessionId,...taskId?{taskId}:{}},c.signal).then(r=>{if(!c.signal.aborted)set(r)},()=>{if(!c.signal.aborted)feedback('未能读取可用事项。')})
   return ()=>c.abort()
  },[open,sessionId,taskId,call])
- return <details className="cluskit-card-sources" onToggle={e=>toggle(e.currentTarget.open)}><summary>在会话中查看</summary>
-  {open&&tasks.length>0&&<label>关联事项 <select value={taskId??''} onChange={e=>change(e.currentTarget.value)}><option value="">发现与连接</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title} · #{t.id}</option>)}</select></label>}
+ return <OpsDisclosure className="cluskit-card-sources" onOpenChange={toggle} title="在会话中查看">
+  {open&&tasks.length>0&&<DshSelect label="关联事项" value={taskId??''} onChange={change} options={[{value:'',label:'发现与连接'},...tasks.map(t=>({value:t.id,label:t.title+' · #'+t.id}))]}/>}
   {open&&!sources&&!notice&&<p>正在读取可用事项…</p>}{sources?.length===0&&<p>当前没有需要展示的卡片。</p>}
-  {sources?.map(r=><button key={JSON.stringify(r.request)} type="button" disabled={busy} onClick={async()=>{wait(true);feedback('')
+  {sources?.map(r=><Button key={JSON.stringify(r.request)} variant="outline" size="sm" disabled={busy} onClick={async()=>{wait(true);feedback('')
     try{await call('offerCard',r.request);feedback('卡片已加入会话。')}catch{feedback('未能出示卡片，请检查原事项。')}finally{wait(false)}
-  }}>{r.label}</button>)}{notice&&<p role="status">{notice}</p>}</details>
+  }}>{r.label}</Button>)}{notice&&<p role="status">{notice}</p>}</OpsDisclosure>
 }

@@ -1,0 +1,41 @@
+.cluskit-policy {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  gap: 4px;
+  min-inline-size: 0;
+  font-size: 12px;
+}
+
+.cluskit-policy-summary {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: 7px 8px 3px;
+  margin-block-start: 3px;
+  border-block-start: .5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.cluskit-policy-summary dl {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+}
+
+.cluskit-policy-summary dl > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+}
+
+.cluskit-policy-summary dd {
+  min-inline-size: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.cluskit-policy-summary p {
+  margin: 4px 0 0;
+}

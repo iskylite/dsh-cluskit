@@ -1,5 +1,6 @@
 import {expect,test,type Locator,type Page,type Request,type Response} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
+import {chooseMenuItem} from './native-controls.ts'
 import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {fixtureCredential,fixtureModelPolicy} from './m9-support-provider.ts'
 import {invoke,modelPeer,openAssistant,prepareHistory,rcclOperation,seedChartWitnesses} from './m10-support.ts'
@@ -70,7 +71,7 @@ function watchChartRead(page:Page,origin:string,sessionId:string,taskId:string){
     const report=dock?.querySelector('section[aria-label="性能图表"]')
     return {dock:!!dock,target:dock?.getAttribute('data-cluskit-dock-task')===task,
      state:alert.includes('未能读取记录')?'read_error':dock?.querySelector('[role=status]')?.textContent?.includes('正在读取记录')?'loading':report?'report':'other',
-     report:!!report,metrics:report?.querySelector('select')?.options.length??0,
+     report:!!report,metricPicker:!!report?.querySelector('button[aria-label^="测量指标"]'),
      inlineCardCharts:document.querySelectorAll('section[data-action-card] [aria-label="性能图表"]').length}
    },{selector:chartDock,task:taskId}).catch(()=>({pageUnavailable:true}))
    // URLs, session/operation identifiers, headers and result content stay out
@@ -115,17 +116,15 @@ test('G5 native performance chart fills the viewport without losing filters, ran
   await page.locator('section[data-action-card='+JSON.stringify(cardId)+']').getByRole('button',{name:'查看详情',exact:true}).click()
   const dock=page.locator(chartDock)
   const report=dock.getByRole('region',{name:'性能图表',exact:true})
-  const metric=report.getByRole('combobox',{name:'测量指标',exact:true})
+  const metric=report.getByRole('button',{name:/^测量指标(?:：|$)/u})
   await expect(metric).toBeVisible()
-  const rccl=(await metric.getByRole('option').allTextContents()).find(v=>v.includes('RCCL 通信带宽'))
-  if(!rccl)throw new Error('Verified RCCL fixture did not reach the Dock')
-  await metric.selectOption({label:rccl})
-  const metricId=await metric.inputValue()
+  const rccl=await chooseMenuItem(page,metric,/RCCL 通信带宽/u)
+  await expect(metric).toHaveAccessibleName('测量指标：'+rccl)
   const inlinePlot=report.locator('.cluskit-chart-plot')
   await expect(inlinePlot.locator('.recharts-line-curve')).toHaveCount(2)
   const inlineSize=await inlinePlot.boundingBox()
   if(!inlineSize)throw new Error('Native Recharts figure has no inline geometry')
-  await report.getByRole('combobox',{name:'显示单位',exact:true}).selectOption('MB/s')
+  await chooseMenuItem(page,report.getByRole('button',{name:/^显示单位(?:：|$)/u}),'MB/s')
   await report.getByRole('button',{name:'BusBW',exact:true}).click()
   await report.getByRole('button',{name:'放大选点附近',exact:true}).click()
   await report.getByRole('button',{name:'查看数据表',exact:true}).click()
@@ -143,8 +142,15 @@ test('G5 native performance chart fills the viewport without losing filters, ran
   expect(await modal.boundingBox()).toMatchObject({x:0,y:0,width:1280,height:820})
   const exit=modal.getByRole('button',{name:'退出全屏',exact:true})
   await expect(exit).toBeFocused()
-  await expect(metric).toHaveValue(metricId)
-  await expect(modal.getByRole('combobox',{name:'显示单位',exact:true})).toHaveValue('MB/s')
+  await expect(metric).toHaveAccessibleName('测量指标：'+rccl)
+  const fullscreenUnit=modal.getByRole('button',{name:'显示单位：MB/s',exact:true})
+  await expect(fullscreenUnit).toBeVisible()
+  await fullscreenUnit.press('ArrowDown')
+  await expect(modal.getByRole('menuitem',{name:'MB/s',exact:true})).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(modal.getByRole('menuitem',{name:'MB/s',exact:true})).toHaveCount(0)
+  await expect(fullscreenUnit).toBeFocused()
+  await expect(modal).toBeVisible()
   await expect(modal.getByRole('button',{name:'BusBW',exact:true})).toHaveAttribute('aria-pressed','false')
   await expect(modal.getByRole('button',{name:'重置范围',exact:true})).toBeVisible()
   await expect(modal.getByRole('table')).toBeVisible()
@@ -160,13 +166,11 @@ test('G5 native performance chart fills the viewport without losing filters, ran
   await expect(modal).toHaveCount(0)
   await expect(trigger).toBeFocused()
   await expect(report).toBeVisible()
-  await expect(metric).toHaveValue(metricId)
+  await expect(metric).toHaveAccessibleName('测量指标：'+rccl)
   await expect(report.getByRole('button',{name:'查看数据表',exact:true})).toBeVisible()
   await expect(report.getByRole('button',{name:'BusBW',exact:true})).toHaveAttribute('aria-pressed','false')
   // Directed heatmap roving focus selects a cell other than the initial one.
-  const hsl=(await metric.getByRole('option').allTextContents()).find(v=>v.includes('HSL')&&v.includes('双向带宽'))
-  if(!hsl)throw new Error('Verified HSL fixture did not reach the Dock')
-  await metric.selectOption({label:hsl})
+  await chooseMenuItem(page,metric,/(?=.*双向带宽)(?=.*HSL)/u)
   const from=report.getByRole('button',{name:'m10-n300:0 → m10-n300:0：未测',exact:true})
   await from.focus()
   await from.press('ArrowRight')

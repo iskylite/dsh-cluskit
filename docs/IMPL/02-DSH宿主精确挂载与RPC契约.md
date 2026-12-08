@@ -84,7 +84,9 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | :--- | :--- | :--- | :--- |
 | **`sidebar.panellist`**<br>`sidebar.panellist.trailing` | `list` / `root` | `ui-sidebar/src/client/contract/slots.ts` | 注册全局唯一左侧入口 **`个人运维助手`**（不新增“集群概览”等独立导航）与待确认角标数 |
 | **`conversation.input.dock`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L355` | 仅当 `sessionId === assistantSessionId` 时渲染 **复刻原生 `TodoPanel` 两态组件**（折叠白胶囊 / 展开 `StateDot` 单行列表 + `@ 续办 / 定位 / 查看详情`） |
-| **`conversation.composer.dock`** / **`conversation.input.model`** | `list` / `single`，session | `ui-conversation/src/client/contract/slots.ts`、`skeleton/InputBar.tsx` | 摘要使用原生输入卡**下方**的 dock；策略选择器属于右侧 model 槽。切换只暂存偏好，在新的原生回合边界生效。保留 `conversation.composer.bar`（整个输入组件）、草稿、附件和上下文用量计。 |
+| **`sidebar.session.action`** | `hoc` / `root` | `ui-sidebar/src/client/SidebarRoot.tsx`、`ui-workspace/src/client/navigation.ts` | 保留原生「新会话」按钮。若原生隐式目标可能是运维助手工作区，或此时正打开全局面板，则退出该视图并向普通工作区打开原生草稿；不修改普通会话的常规新建行为。 |
+| **`conversation.hero.workspace`** / **`conversation.hero.agentPreset`** | `single` / root、session-maybe | `ui-conversation/src/client/skeleton/ConversationContent.tsx` | 助手空会话不显示工作区触发器、工作区弹层和原生 Agent 预设。宿主工作区按钮写在弹层 Slot 的同级，插件通过唯一会话标识与稳定 Slot 锚精确限定其显示；任何普通会话原样保留两项控件。 |
+| **`conversation.input.model`** / **`conversation.composer.dock`** | `single` / `list`，session | `ui-conversation/src/client/contract/slots.ts`、`skeleton/InputBar.tsx` | 助手右侧 model 槽显示路由策略，展开原生形制菜单才显示路由／执行／评测摘要和「配置」入口；输入卡上下方均不常驻摘要。切换只暂存偏好，在新的原生回合边界生效。保留原生 `conversation.composer.bar`、草稿与附件。 |
 | **`ctx.sessionActivities.registerSource(...)`**<br>`conversation.session.panel.activity.icon` | Service + `keyed` Slot | `ui-session-panel/README.zh.md#L62` | 向右上角按钮 1 灵动岛与 `280px` 面板注入 **「一级：运维任务 → 二级缩进：远端作业 / 子智能体」** 两级树 |
 | **`conversation.session.header.actions`** | `list` / `session` | `ui-conversation/src/client/apply.ts#L459` | 按钮 2「更多操作」按需追加「导出运维审计包（脱敏）」与「跳过至 Cluskit 运维设置」 |
 | **`conversation.chat.turnTail`**<br>**`conversation.chat.markdown.fence`** | `ActionCards` 原生通道 | `ui-action-cards/src/client/mount.ts` | 渲染 6 类受控 `ActionCard`（底栏按钮统一 **`查看详情`** + 9 态圆角 Tag）与 `cluskit-chart` Recharts/Heatmap 图表 |
@@ -94,11 +96,11 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
 > **普通会话零侵入门禁**：以上与业务强相关的前端 Slot（`input.dock`、`composer.dock`、`sessionActivities`、`assistant-actions` 纠正钮）在 `renderer` 入口必须判断 `sessionId === assistantSessionId`；普通会话保持 100% 原生组件，仅受 `plugin-ops-mcp` 后端工具列表按授权注入控制。
 
-**M9，装配和回合边界（锁定版本）。** 服务端行使用表中真实服务；浏览器端从 `package.json#dsh.client` 与 `exports["./client"]` 装入。入口先恢复或创建持久助手所归属的原生工作区，再使用 `uiWorkspace.openSession` 打开同一个会话，不把 cwd 字符串当作工作区成员关系。单会话选择发生变化时撤销旧运维槽，保持普通会话的输入组件与原有统计。原生空会话英雄区尚未绘制 `conversation.composer.dock`（`ui-conversation/src/client/skeleton/InputBar.tsx`），只在该形态使用英雄区的扩展位；产生对话后回到输入卡下方，不重复显示。
+**M9，装配和回合边界（锁定版本）。** 服务端行使用表中真实服务；浏览器端从 `package.json#dsh.client` 与 `exports["./client"]` 装入。入口先恢复或创建持久助手所归属的原生工作区，再使用 `uiWorkspace.openSession` 打开同一个会话，不把 cwd 字符串当作工作区成员关系。单会话选择发生变化时撤销旧运维槽，保持普通会话的工作区、Agent 预设、输入组件与原有统计。只针对持久化助手会话去除 Hero 的工作区与原生预设交互；恢复隔离和已有任务仍可在对应 Hero 扩展位提示。路由策略和阶段模型明细共用输入框右侧菜单，不在 Hero 或输入框上下方重复渲染。
 
-策略选择写入**待生效**策略，不改在途回合的已接纳配置。宿主 `agent/inbox/claimed` 在 inbox 变更已经提交、当前回合首次模型解析之前触发；按真实 session + turn 在这个边界最多采纳一次，再由 pre-step / 每次请求前的已有门禁核验。不可在 `session/event(turn/start)` 的同步提交监听器中重入写原生日志。恢复隔离时允许打开已经存在、已绑定的助手以核查记录；不能新建助手、放行新作业或更改策略。
+策略选择写入**待生效**策略，不改在途回合的已接纳配置。宿主 `agent/inbox/claimed` 在 inbox 变更已经提交、当前回合首次模型解析之前触发；按真实 session + turn 在这个边界最多采纳一次，再由 pre-step / 每次请求前的已有门禁核验。不可在 `session/event(turn/start)` 的同步提交监听器中重入写原生日志。智能路由在无任务绑定的回合用 Router，已有任务绑定的回合用 Worker；单模型策略用 Worker，确定性模式不发模型请求。这里是助手回合的模型选择，不等于创建一个独立子智能体，也不改确定性基准调度器。宿主「标准模式」属于原生空会话的 Agent 预设，可影响该会话的工具/运行组合，不读取或写入这些阶段策略，故助手主页不展示它。恢复隔离时允许打开已经存在、已绑定的助手以核查记录；不能新建助手、放行新作业或更改策略。
 
-侧栏入口是原生 `sidebar.panellist` 的全局唯一默认固定项，不创建新一级工作台。该版本 `ui-sidebar/src/client/panel-pins.ts` 唯一不可取消固定的内建 ID 是 `plugins`；自定义入口默认可见、用户可以用宿主的“更多”手动隐藏/恢复。隐藏导航不删除助手或改变其身份。
+侧栏入口是原生 `sidebar.panellist` 的全局唯一默认固定项，不创建新一级工作台。该版本 `ui-sidebar/src/client/panel-pins.ts` 唯一不可取消固定的内建 ID 是 `plugins`；自定义入口默认可见、用户可以用宿主的“更多”手动隐藏/恢复。隐藏导航不删除助手或改变其身份。同一侧栏的原生「新会话」由 `client/session-navigation.tsx` 接入 `sidebar.session.action`：切出当前全局面板/助手后，显式排除助手专属目录或含持久化助手的历史工作区，优先使用当前普通工作区，其次使用最近的普通工作区，再通过原生 `connectWorkspace` 与 `openSession` 切到它的草稿。若没有可用普通工作区，使用不指定会话 ID 的原生 `sessions.create()` 进入普通会话，不登记新的工作区。短暂等待视图没有侧栏入口；后续导航取消过时结果，不会被迟到的助手或普通会话创建抢回。
 
 ---
 
@@ -230,7 +232,7 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 
 ### M11 原生设置与配置边界（锁定宿主实码）
 
-- `settings.section` 是 root/list，由 `settings.section.view` 按 ID 挂载，页面只收到 `close()`。导航图标是同 ID 的 `settings.section.icon`。设置面板为宿主唯一的导航和弹窗，不存在任意插件可调用的全局 `ctx.settings.open()`。会话摘要、隔离提醒使用原生 launcher 和本插件的 section 导航；不能依靠浏览器事件取得业务权限。几何以宿主原生宽 824px、自适应视口高度为准，不克隆一个固定框。
+- `settings.section` 是 root/list，由 `settings.section.view` 按 ID 挂载，页面只收到 `close()`。导航图标是同 ID 的 `settings.section.icon`。设置面板为宿主唯一的导航和弹窗，不存在任意插件可调用的全局 `ctx.settings.open()`。模型策略菜单内的「配置」和隔离提醒使用原生设置入口与本插件的 section 导航；不能依靠浏览器事件取得业务权限。几何以宿主原生宽 824px、自适应视口高度为准，不克隆一个固定框。
 - MCP 配置预检与登记都不接触对端，显式握手和同步之后才有可审查工具；连接修订、工具签名及人工授权分开。普通会话不因设置保存自动获得工具。SSH 逐个验证目标与跳板，分别使用明确指纹或严格的 known_hosts；SSH 远端不支持发送任意环境变量，仅本地 Stdio 支持环境名称白名单。秘密只在显式保存时送达，列表不回显秘密；版本冲突保留非秘密草稿并重新预检。
 - `cluskit.ui/policySettings`、`savePolicySettings`、`probePolicySettings` 都在 owner 端检查权限。模型目录由与宿主原生模型页相同的 provider/model 服务读取，实际能力以最后一次发出请求的物理发送边界为准。Router / Worker / Eval 连同推理强度以一个修订暂存，下一次真实助手回合才采纳；设置不会中断在途回合或改变普通会话。显式试答只发送固定的无工具、无会话内容短句；不证明模型能进行工具调用。
 - `cluskit.store/status|backup|restore|releaseQuarantine`：运行中可由本人预览离线命令，或在支持独立维护进程的环境明确确认 `schedule`。后者把一次有期请求存入实例私有维护队列并启动专用 Node 子进程（无 shell）。工作期间不复制、不覆盖、不停止宿主；15 分钟内由本人停机后，重取真实排他锁，在锁内核对原实例/代际/当前请求，恢复另校验所选清单摘要。等待中可由 `cancelScheduled` 取消；生效后由维护队列记录实际 v3 结果而非预先报成功。受 systemd 整组回收或缺少独立 Node 能力时明确给出手工 CLI，不假设后台进程可存活。v3 产物为带清单的目录，不是原型示意压缩包。手工释放必须复核实际恢复代数、当前未结任务和环境摘要并记录说明；不会恢复旧工具授权、重派发、旁路外部查证或释放物理占用。定期操作遵循同一离线维护窗口，未部署外部调度时不宣称已配置自动备份。

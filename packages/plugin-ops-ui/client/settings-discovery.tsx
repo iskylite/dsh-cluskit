@@ -2,9 +2,15 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope} from '@cluskit/plugin-ops-mcp'
 import type {ConnectionRow} from './settings-mcp-model.ts'
+import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-discovery.css'
 
 const sources={inband_ssh:'带内 SSH',outband_redfish:'带外 Redfish',mcp_source:'联合发现（SSH 与 Redfish）'} satisfies Record<DiscoveryKind,string>
+const sourceOptions=(Object.keys(sources) as DiscoveryKind[]).map(value=>({value,label:sources[value]}))
+const rangeOptions=[{value:'targets',label:'指定目标'},{value:'ipRange',label:'IPv4 范围'}] as const
+const misfireOptions=[{value:'skip',label:'跳过'},{value:'catch_up_once',label:'仅补跑一次'}] as const
 const tools=[['discover','读取资产信息'],['task_status','核对原发现作业'],['task_stream','读取查证事件']] as const
 type Plan={planId:string;revision:number;connectionId:string;name:string;sourceKind:DiscoveryKind;scope:DiscoveryScope;cronExpr:string;timezone:string;
  misfirePolicy:'skip'|'catch_up_once';enabled:boolean;review:DiscoveryBinding;nextScheduledAt:number|null}
@@ -94,7 +100,7 @@ export function discoveryPlanRequest(d:DiscoveryDraft,connection:ConnectionRow|u
 function safeError(e:unknown){
  const v=e instanceof Error?e.message.toLowerCase():''
  if(/quarantine/u.test(v))return '恢复隔离中暂不能保存发现计划。'
- if(/conflict/u.test(v))return '配置已变化，保留当前草稿。请重新核对修订。'
+ if(/conflict/u.test(v))return '配置已变化，当前草稿已保留。请重新核对最新设置。'
  if(/source_unavailable|policy_unverified|stale_definition/u.test(v))return '发现来源不可用。先核对连接、握手状态和只读能力，再重新复核。'
  if(/discovery_name/u.test(v))return '请输入 1 到 120 字的计划名称。'
  if(/timezone|time.zone/u.test(v))return '请输入有效 IANA 时区，例如 UTC 或 Asia/Shanghai。'
@@ -109,9 +115,9 @@ function Rows({plans,connections,onEdit}:{plans:Plan[];connections:ConnectionRow
   const c=connections.find(x=>x.connectionId===p.connectionId),r=reviewedDiscoverySource(c)
   const current=!!r&&r.revision===p.review.revision&&r.discoverDigest===p.review.discoverDigest&&r.statusDigest===p.review.statusDigest&&r.streamDigest===p.review.streamDigest
   return <li key={p.planId}>
-   <span><strong>{p.name}</strong><small>{sources[p.sourceKind]} · {c?.name??'未找到来源'} · 版本 #{p.revision}</small></span>
-   <span className="ckd-tag" data-tone={!current?'unavailable':p.enabled?'enabled':'disabled'}>{!current?'来源待复核':p.enabled?'已启用':'已停用'}</span>
-   <button type="button" onClick={()=>onEdit(p)}>编辑发现计划</button>
+   <span><strong>{p.name}</strong><small>{sources[p.sourceKind]} · {c?.name??'未找到来源'} · 版本 {p.revision}</small></span>
+   <Tag tone={!current?'warning':p.enabled?'success':'neutral'}>{!current?'来源待复核':p.enabled?'已启用':'已停用'}</Tag>
+   <Button variant="outline" onClick={()=>onEdit(p)}>编辑发现计划</Button>
    <small className="ckd-schedule">{p.cronExpr} · {p.timezone}{p.enabled&&current&&p.nextScheduledAt? ' · 下次 '+new Intl.DateTimeFormat('zh-CN',{timeZone:p.timezone,dateStyle:'short',timeStyle:'short'}).format(p.nextScheduledAt):''}</small>
   </li>
  })}</ul>
@@ -166,60 +172,57 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
   }finally{if(!c.signal.aborted)working(false);editing.current=false}
  }
  const selected=data?.connections.find(c=>c.connectionId===draft?.connectionId)
- return <details className="ckd" data-testid="cluskit-discovery-settings" onToggle={e=>toggle(e.currentTarget.open)}>
-  <summary>发现计划</summary>
+ return <SettingsDisclosure className="ckd" testId="cluskit-discovery-settings" title="发现计划" open={open} onOpenChange={toggle}>
   {open&&<div className="ckd-body">
    <p>管理使用已复核 Cluskit2 连接的定时只读发现。登记与修改不会立即扫描。即时发现和手工录入仍在资产台账。</p>
-   <div className="ckd-actions"><button type="button" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</button>
-    <button type="button" onClick={()=>void load()} disabled={busy}>刷新发现来源</button></div>
+   <div className="ckd-actions"><Button variant="primary" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
+    <Button variant="outline" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button></div>
    {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}
-    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先在上方登记并握手。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
+    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先在上方登记并测试连接。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
    {draft&&<fieldset disabled={busy}>
     <legend>{draft.planId?'编辑发现计划':'新增发现计划'}</legend>
     <div className="ckd-fields">
-    <label>计划名称<input maxLength={120} value={draft.name} onChange={e=>update({name:e.currentTarget.value})}/></label>
-    <label>发现来源<select value={draft.connectionId} onChange={e=>update({connectionId:e.currentTarget.value})}>
-     <option value="">请选择已核对的连接</option>
-     {!!draft.connectionId&&!selected&&<option value={draft.connectionId} disabled>原连接已移除</option>}
-     {data?.connections.map(c=><option key={c.connectionId} value={c.connectionId} disabled={!reviewedDiscoverySource(c)}>
-      {c.name}{reviewedDiscoverySource(c)?'':'（来源不可用）'}</option>)}
-    </select></label>
-    <label>发现方式<select value={draft.sourceKind} onChange={e=>update({sourceKind:e.currentTarget.value as DiscoveryKind,bmcRange:'',bmcMap:''})}>
-     {Object.entries(sources).map(([s,t])=><option key={s} value={s}>{t}</option>)}</select></label>
-    <label>范围类型<select value={draft.rangeMode} onChange={e=>update({rangeMode:e.currentTarget.value as DiscoveryDraft['rangeMode'],range:'',bmcRange:'',bmcMap:''})}>
-     <option value="targets">指定目标</option><option value="ipRange">IPv4 范围</option></select></label>
+    <label>计划名称<SettingsInput maxLength={120} value={draft.name} onChange={e=>update({name:e.currentTarget.value})}/></label>
+    <div className="ckd-field"><span>发现来源</span><DshSelect label="发现来源" value={draft.connectionId} disabled={busy}
+     options={[{value:'',label:'请选择已核对的连接'},...(draft.connectionId&&!selected?[{value:draft.connectionId,label:'原连接已移除',disabled:true}]:[]),
+      ...(data?.connections.map(c=>{const ready=!!reviewedDiscoverySource(c);return {value:c.connectionId,label:c.name+(ready?'':'（来源不可用）'),disabled:!ready}})??[])]}
+     onChange={value=>update({connectionId:value})}/></div>
+    <div className="ckd-field"><span>发现方式</span><DshSelect label="发现方式" value={draft.sourceKind} options={sourceOptions}
+     disabled={busy} onChange={value=>update({sourceKind:value,bmcRange:'',bmcMap:''})}/></div>
+    <div className="ckd-field"><span>范围类型</span><DshSelect label="范围类型" value={draft.rangeMode} options={rangeOptions}
+     disabled={busy} onChange={value=>update({rangeMode:value,range:'',bmcRange:'',bmcMap:''})}/></div>
     <label className="ckd-wide">{draft.rangeMode==='targets'?'目标主机名或 IPv4':'IPv4 范围（CIDR 或起止地址）'}
-     <textarea rows={2} maxLength={65536} value={draft.range} onChange={e=>update({range:e.currentTarget.value})}
+     <SettingsTextarea rows={2} maxLength={65536} value={draft.range} onChange={e=>update({range:e.currentTarget.value})}
       placeholder={draft.rangeMode==='targets'?'例如 node-a, node-b':'例如 192.0.2.10-192.0.2.12 或 192.0.2.32/29'}/></label>
     {draft.sourceKind==='mcp_source'&&draft.rangeMode==='ipRange'&&<label className="ckd-wide">独立带外 IPv4 范围（可选）
-     <textarea rows={2} maxLength={2048} value={draft.bmcRange} onChange={e=>update({bmcRange:e.currentTarget.value,bmcMap:''})}/></label>}
+     <SettingsTextarea rows={2} maxLength={2048} value={draft.bmcRange} onChange={e=>update({bmcRange:e.currentTarget.value,bmcMap:''})}/></label>}
     {draft.sourceKind==='mcp_source'&&!draft.bmcRange.trim()&&<label className="ckd-wide">节点到带外地址映射（可选）
-     <textarea rows={2} maxLength={65536} value={draft.bmcMap} onChange={e=>update({bmcMap:e.currentTarget.value})} placeholder="例如 node-a=198.51.100.8"/></label>}
-    <label>Cron（五段）<input maxLength={160} value={draft.cronExpr} onChange={e=>update({cronExpr:e.currentTarget.value})} placeholder="例如 0 3 * * *"/></label>
-    <label>IANA 时区<input maxLength={80} value={draft.timezone} onChange={e=>update({timezone:e.currentTarget.value})} placeholder="UTC 或 Asia/Shanghai"/></label>
-    <label>错过计划时间时<select value={draft.misfirePolicy} onChange={e=>update({misfirePolicy:e.currentTarget.value as Plan['misfirePolicy']})}>
-     <option value="skip">跳过</option><option value="catch_up_once">仅补跑一次</option></select></label>
-    <label className="ckd-check"><input type="checkbox" checked={draft.enabled} onChange={e=>update({enabled:e.currentTarget.checked})}/>保存后启用定时发现</label>
+     <SettingsTextarea rows={2} maxLength={65536} value={draft.bmcMap} onChange={e=>update({bmcMap:e.currentTarget.value})} placeholder="例如 node-a=198.51.100.8"/></label>}
+    <label>Cron（五段）<SettingsInput maxLength={160} value={draft.cronExpr} onChange={e=>update({cronExpr:e.currentTarget.value})} placeholder="例如 0 3 * * *"/></label>
+    <label>IANA 时区<SettingsInput maxLength={80} value={draft.timezone} onChange={e=>update({timezone:e.currentTarget.value})} placeholder="UTC 或 Asia/Shanghai"/></label>
+    <div className="ckd-field"><span>错过计划时间时</span><DshSelect label="错过计划时间时" value={draft.misfirePolicy} options={misfireOptions}
+     disabled={busy} onChange={value=>update({misfirePolicy:value})}/></div>
+    <Checkbox className="ckd-check" checked={draft.enabled} disabled={busy} onChange={enabled=>update({enabled})} label="保存后启用定时发现"/>
     </div>
-    {conflict&&<div className="ckd-review" aria-label="发现计划配置冲突" role="region"><p>其他窗口已保存「{conflict.name}」版本 #{conflict.revision}。当前草稿仍保留。</p>
-     <button type="button" onClick={()=>{setDraft({...draft,revision:conflict.revision});setConflict(null);reset();setError('')}}>保留草稿并重新复核</button>{' '}
-     <button type="button" onClick={()=>begin(conflict)}>使用最新版本</button>
+    {conflict&&<div className="ckd-review" aria-label="发现计划配置冲突" role="region"><p>其他窗口已保存「{conflict.name}」版本 {conflict.revision}。当前草稿仍保留。</p>
+     <Button variant="outline" onClick={()=>{setDraft({...draft,revision:conflict.revision});setConflict(null);reset();setError('')}}>保留草稿并重新复核</Button>{' '}
+     <Button variant="outline" onClick={()=>begin(conflict)}>使用最新版本</Button>
     </div>}
-    <div className="ckd-actions"><button type="button" onClick={()=>{setDraft(null);setConflict(null);reset();setError('')}}>取消编辑</button>
-     <button type="button" onClick={createReview} disabled={!reviewedDiscoverySource(selected)||!!conflict}>复核发现计划</button></div>
+    <div className="ckd-actions"><Button variant="outline" onClick={()=>{setDraft(null);setConflict(null);reset();setError('')}}>取消编辑</Button>
+     <Button variant="outline" onClick={createReview} disabled={!reviewedDiscoverySource(selected)||!!conflict}>复核发现计划</Button></div>
     {review&&<div className="ckd-review" role="region" aria-label="复核范围与发现来源">
-     <strong>{review.name} · {sources[review.sourceKind]} · {selected?.name}（连接版本 #{review.review.revision}）</strong>
+     <strong>{review.name} · {sources[review.sourceKind]} · {selected?.name}（已核对的连接）</strong>
      <dl><dt>目标范围</dt><dd>{(review.scope.targets??review.scope.ipRange??[]).join('、')}</dd>
       {review.scope.bmcRange&&<><dt>带外范围</dt><dd>{review.scope.bmcRange.join('、')}</dd></>}
       {!!review.scope.bmcMap&&<><dt>带外映射</dt><dd>{Object.entries(review.scope.bmcMap).map(([k,v])=>k+'='+v).join('、')}</dd></>}
       <dt>时间</dt><dd>{review.cronExpr} · {review.timezone} · {review.misfirePolicy==='skip'?'错过后跳过':'仅补跑一次'} · {review.enabled?'启用':'保存为停用'}</dd>
-      {tools.map(([,name],i)=><div key={name}><dt>{name}</dt><dd><code>{[review.review.discoverDigest,review.review.statusDigest,review.review.streamDigest][i]}</code></dd></div>)}
+      {tools.map(([,name])=><div key={name}><dt>{name}</dt><dd>已核对只读能力</dd></div>)}
      </dl>
-     <label className="ckd-check"><input type="checkbox" checked={agree} onChange={e=>setAgree(e.currentTarget.checked)}/>已核对连接、工具、只读范围和计划时间</label>
-     <button type="button" className="ckd-primary" onClick={()=>void save()} disabled={!agree||busy}>确认保存发现计划</button>
+     <Checkbox className="ckd-check" checked={agree} disabled={busy} onChange={setAgree} label="已核对连接、工具、只读范围和计划时间"/>
+     <Button variant="primary" onClick={()=>void save()} disabled={!agree||busy}>确认保存发现计划</Button>
     </div>}
    </fieldset>}
    {error&&<p role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
   </div>}
- </details>
+ </SettingsDisclosure>
 }

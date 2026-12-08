@@ -79,6 +79,12 @@ export async function openSettingsPage(page:Page,section:keyof typeof tabName,{s
    }
   }
  }
+ if(settleFirstRun){
+  // The host can mount first-run onboarding after Settings is already open.
+  // Do not let that genuine overlay swallow an unrelated tab/section click.
+  await page.addLocatorHandler(preview,()=>preview.getByRole('button',{name:'Continue',exact:true}).click(),{times:1})
+  await page.addLocatorHandler(onboarding,()=>onboarding.getByRole('button',{name:'Close',exact:true}).click(),{times:1})
+ }
  await expect(modal).toBeVisible()
  const entry=modal.getByRole('button',{name:'Cluskit 运维',exact:true})
  await expect(entry).toHaveCount(1)
@@ -86,7 +92,14 @@ export async function openSettingsPage(page:Page,section:keyof typeof tabName,{s
  const tabs=modal.getByRole('tablist',{name:'Cluskit 运维设置',exact:true})
  await expect(tabs.getByRole('tab')).toHaveCount(4)
  const target=tabs.getByRole('tab',{name:tabName[section],exact:true})
- if(await target.getAttribute('aria-selected')!=='true')await target.click()
+ if(await target.getAttribute('aria-selected')!=='true'){
+  try{await target.click({timeout:12_000})}
+  catch(error){
+   // Retry only if the known first-run overlay actually stole this action.
+   if(!settleFirstRun||!await dismiss())throw error
+   await target.click({timeout:12_000})
+  }
+ }
  await expect(target).toHaveAttribute('aria-selected','true')
  return modal
 }

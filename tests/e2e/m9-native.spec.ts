@@ -1,5 +1,6 @@
 import {test,expect,type Page,type TestInfo} from '@playwright/test'
 import {awaitNativeWorkspace} from './m11-support.ts'
+import {chooseMenuItem} from './native-controls.ts'
 import {prepareOfflineAdapter,fixtureModelPolicy,fixtureCredential,physicalPostReceipts,routerModel,workerModel} from './m9-support-provider.ts'
 import {
  privateProfile,startHost,openWithAuth,nativeComposer,newNativeSession,assistantIdentity,
@@ -11,7 +12,7 @@ const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
 const dock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
 const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
 const policy=(p:Page)=>p.getByTestId('cluskit-policy')
-const policyCombo=(p:Page)=>policy(p).getByRole('combobox',{name:'模型策略'})
+const policyCombo=(p:Page)=>policy(p).getByRole('button',{name:/^路由策略/u})
 const tree=(p:Page)=>p.getByTestId('cluskit-activity-tree')
 const banner=(p:Page)=>p.getByTestId('cluskit-recovery-banner')
 const nativePanel=(p:Page)=>p.locator('button[data-session-panel-toggle]')
@@ -23,13 +24,10 @@ async function noOps(p:Page){
  await expect(p.locator('[data-cluskit-session-ui],'+scopedIds.map(id=>'[data-testid="'+id+'"]').join(','))).toHaveCount(0)
  await expect(p.getByText('运维任务',{exact:true})).toHaveCount(0)
 }
-// The global native action reuses a blank session in the currently active
-// workspace. Use the actual Default workspace action to leave the assistant.
 async function ordinarySession(p:Page){
- const workspace=p.locator('[role=treeitem][data-row-key^="workspace:"]').filter({has:p.getByText(/^Default workspace$|^默认工作区$/i)})
- await workspace.hover({timeout:8000})
- await workspace.getByRole('button',{name:/^New session in Default workspace$|^在“默认工作区”中新建会话$/i}).click({timeout:8000})
+ await newNativeSession(p).click({timeout:8000})
  await noOps(p)
+ await awaitNativeWorkspace(p)
 }
 async function assistant(p:Page){
  await expect(entry(p)).toHaveCount(1)
@@ -48,12 +46,7 @@ async function assistant(p:Page){
  await expect(nativeComposer(p)).toHaveCount(1)
  await expect(nativeComposer(p)).toBeVisible()
  await expect(policy(p)).toBeVisible()
- // A long, real provider/model identifier must not push the Settings action off-screen.
- const settings=p.getByTestId('cluskit-policy-summary').getByRole('button',{name:/配置/})
- await expect(settings).toBeInViewport({ratio:1})
- const area=await settings.boundingBox()
- expect(area).not.toBeNull()
- expect(area!.x+area!.width).toBeLessThanOrEqual(p.viewportSize()!.width)
+ await expect(summary(p)).toHaveCount(0)
 }
 function browserTrace(p:Page){
  const failures:string[]=[]
@@ -117,7 +110,7 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await assistant(page)
   await expect(dock(page)).toBeVisible()
   expect(assistantIdentity(profile.home)).toBe(identity)
-  const heroToggle=page.locator('summary').filter({hasText:'运维任务'})
+  const heroToggle=page.getByRole('button',{name:'运维任务',exact:true})
   await expect(heroToggle).toBeVisible()
   await heroToggle.click()
   const heroTask=tree(page).getByTestId('cluskit-activity-task').filter({hasText:testTask})
@@ -188,12 +181,66 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await capture(page,info,'M9-原生会话面板两级-1280×820')
   await nativePanel(page).click()
 
+  await expect(summary(page)).toHaveCount(0)
+  const route=policyCombo(page)
+  await expect(route).toHaveAttribute('aria-haspopup','menu')
+  await route.focus()
+  await route.press('ArrowDown')
+  const smart=page.getByRole('menuitem',{name:'智能路由',exact:true})
+  const single=page.getByRole('menuitem',{name:'单模型',exact:true})
+  await expect(smart).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(single).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await expect(smart).toBeFocused()
   await expect(summary(page)).toBeVisible()
   await expect(summary(page)).toContainText('路由')
   await expect(summary(page)).toContainText('执行')
   await expect(summary(page)).toContainText('评测')
-  await policyCombo(page).selectOption('single_model')
-  await expect(policyCombo(page)).toHaveValue('single_model')
+  const settings=page.getByRole('menuitem',{name:/^配置/u})
+  await expect(settings).toBeInViewport({ratio:1})
+  const area=await settings.boundingBox()
+  expect(area).not.toBeNull()
+  expect(area!.x+area!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await capture(page,info,'M9-输入区策略菜单-1280×820')
+  await page.keyboard.press('Escape')
+  await expect(summary(page)).toHaveCount(0)
+  await expect(route).toBeFocused()
+  await route.click()
+  await expect(summary(page)).toBeVisible()
+  // An upward menu can legitimately overlap the editor center. Pick an
+  // uncovered point inside the real editor to exercise outside dismissal.
+  await nativeComposer(page).click({position:{x:12,y:12},timeout:8000})
+  await expect(summary(page)).toHaveCount(0)
+  await expect(nativeComposer(page)).toBeFocused()
+  await route.press('ArrowDown')
+  await expect(smart).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(single).toBeFocused()
+  // Delay only delivery of the real RPC response. The picker must remain
+  // focusable and ignore another activation until the staged result arrives.
+  const stage='**/api/cluskit.ui/stagePolicy'
+  let releaseStage!:()=>void
+  const stagedResponse=new Promise<void>(resolve=>{releaseStage=resolve})
+  const stagedRequests:string[]=[]
+  page.on('request',r=>{if(new URL(r.url()).pathname==='/api/cluskit.ui/stagePolicy')stagedRequests.push(r.method())})
+  await page.route(stage,async intercepted=>{
+   const response=await intercepted.fetch()
+   await stagedResponse
+   await intercepted.fulfill({response})
+  },{times:1})
+  try{
+   await page.keyboard.press('Enter')
+   await expect(route).toHaveAttribute('aria-disabled','true')
+   await expect(route).toBeFocused()
+   await route.press('Enter')
+   await expect(summary(page)).toHaveCount(0)
+   await expect.poll(()=>stagedRequests).toEqual(['POST'])
+  }finally{releaseStage()}
+  await expect(route).toContainText('单模型')
+  await expect(summary(page)).toHaveCount(0)
+  await expect(route).toBeFocused()
+  expect(stagedRequests).toEqual(['POST'])
   const current=()=>persistedPolicy(profile.home)
   await expect.poll(current).toEqual([
    {mode:'staged_routing',active:1,revision:1},{mode:'single_model',active:0,revision:2},
@@ -287,8 +334,8 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   await expect.poll(transport.receipts,{timeout:10_000}).toEqual([{model:routerModel,phase:'enter'}])
   await expect(page.getByText('M9 本地首轮进行中',{exact:true})).toBeVisible()
 
-  await policyCombo(page).selectOption('single_model')
-  await expect(policyCombo(page)).toHaveValue('single_model')
+  await chooseMenuItem(page,policyCombo(page),'单模型')
+  await expect(policyCombo(page)).toContainText('单模型')
   await expect.poll(()=>persistedPolicy(profile.home)).toEqual([
     {mode:'staged_routing',active:1,revision:1},{mode:'single_model',active:0,revision:2},
   ])

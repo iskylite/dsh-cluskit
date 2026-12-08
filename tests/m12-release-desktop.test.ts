@@ -34,7 +34,7 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
   mode:'full',needsUpstream:true}
  const plan=dryRunPlan(c)
  expect(plan.mode).toBe('full')
- expect(plan.version).toBe('0.0.0-alpha01')
+ expect(plan.version).toBe('0.0.0-alpha02')
  expect(plan.upstreamSetup[3][1]).toEqual(['run','package:desktop:dir','mac-arm64','--unsigned'])
  expect(plan.copy[1][1]).toBe(c.upstreamBuilt)
  expect(plan.package[1]).toHaveLength(5)
@@ -110,7 +110,7 @@ it('pins the eight first-party manifests, keeping the host dependency version in
  expect(packages).toHaveLength(7)
  for(const path of [resolve('package.json'),...packages]){
   const manifest=JSON.parse(readFileSync(path,'utf8'))
-  expect(manifest.version).toBe('0.0.0-alpha01')
+  expect(manifest.version).toBe('0.0.0-alpha02')
   for(const [name,version] of Object.entries(manifest.dependencies??{})){
    if(name.startsWith('@cluskit/'))expect(version).toBe('workspace:*')
   }
@@ -120,9 +120,10 @@ it('pins the eight first-party manifests, keeping the host dependency version in
 
 it('preserves the exact prerelease in artifact names while giving Apple only numeric bundle fields',()=>{
  expect(productVersionKey).toBe('CluskitReleaseVersion')
- expect(desktopVersion(productVersion)).toEqual({version:'0.0.0-alpha01',shortVersion:'0.0.0',bundleVersion:'1'})
- expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-0.0.0-alpha01-arm64-adhoc.dmg')
- expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-0.0.0-alpha01-x64-adhoc.dmg')
+ expect(desktopVersion(productVersion)).toEqual({version:'0.0.0-alpha02',shortVersion:'0.0.0',bundleVersion:'2'})
+ expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-0.0.0-alpha02-arm64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-0.0.0-alpha02-x64-adhoc.dmg')
+ expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:'0.0.0',bundleVersion:'1'})
  expect(()=>desktopVersion('0.0.0-alpha00')).toThrow()
  expect(()=>desktopVersion('0.2.3-alpha.4')).toThrow()
 })

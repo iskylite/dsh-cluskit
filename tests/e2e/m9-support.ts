@@ -12,6 +12,7 @@ import {installProfile} from '../../scripts/install-profile.ts'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {Gateway} from '../../packages/plugin-ops-mcp/src/gateway.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
+import {isolatedHostEnv} from './native-controls.ts'
 
 const redact=(s:string)=>s.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 const loopback='127.0.0.1'
@@ -31,9 +32,8 @@ export async function privateProfile(){
 }
 export async function startHost(profile:Pick<Awaited<ReturnType<typeof privateProfile>>,'home'|'dir'>, fixtureEnvironment:Readonly<Record<string,string>>={}){
  const {dir,home}=profile,port=await freePort()
- const publicEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|SECRET|TOKEN|PASSWORD|PROXY/i.test(k)))
  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host',loopback,'--port',String(port),'--no-open'],{
-  cwd:dir,env:{...publicEnv,...fixtureEnvironment,HOME:home,USERPROFILE:home,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},stdio:['ignore','pipe','pipe'],
+  cwd:dir,env:isolatedHostEnv(home,dir,fixtureEnvironment),stdio:['ignore','pipe','pipe'],
  })
  const closed=once(child,'close')
  let output=''
@@ -58,7 +58,8 @@ export async function startHost(profile:Pick<Awaited<ReturnType<typeof privatePr
  }catch(e){await close();throw e}
 }
 export const nativeComposer=(p:Page)=>p.locator('[data-composer-input][contenteditable="true"]')
-export const newNativeSession=(p:Page)=>p.getByRole('button',{name:/^new session$|^新建会话$/i}).first()
+// The brand and the native plus control share the same accessible text.
+export const newNativeSession=(p:Page)=>p.locator('[data-slot="sidebar.session.action"]').getByRole('button',{name:/^new session$|^新建会话$/i})
 export async function openWithAuth(page:Page,context:BrowserContext,host:Pick<Awaited<ReturnType<typeof startHost>>,'signIn'|'origin'>,firstBoot:boolean){
  const exchange=await fetch(host.signIn,{redirect:'manual',signal:AbortSignal.timeout(10_000)})
  expect(exchange.status).toBe(303)

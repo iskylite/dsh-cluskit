@@ -36,7 +36,7 @@
 
 ## 当前 Mac 发布口径
 
-产品版 `0.0.0-alpha01` 走 `pnpm release:desktop --output <仓外全新绝对路径>`。默认隔离校验，不覆盖个人 App。封缄清单、Electron、签名 App 的 `CluskitReleaseVersion` 和 DMG 名须一致；Apple 两个数值版本字段另行校验。查看输出目录内的 `release-receipt.json`、`desktop-check.log` 和 DMG SHA-256 旁车。
+产品版 `0.0.0-alpha02` 走 `pnpm release:desktop --output <仓外全新绝对路径>`。默认隔离校验，不覆盖个人 App。封缄清单、Electron、签名 App 的 `CluskitReleaseVersion` 和 DMG 名须一致；Apple 两个数值版本字段另行校验。查看输出目录内的 `release-receipt.json`、`desktop-check.log` 和 DMG SHA-256 旁车。
 
 ## 重跑
 

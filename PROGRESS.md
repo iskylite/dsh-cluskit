@@ -143,3 +143,8 @@
 - 针对原版数据路径，使用系统账号主目录，并在任何 mkdir 前检查原版 `.dsh` 的本名、子目录、祖先及物理别名。原生「关于」的 17 个字段在一次性构建副本内按原始 Git blob 校验后替换，保留原生退出文案和归属；静态核对了真实 pinned 编译结果。沿用原虎鲸 PNG 图标源，不复用旧 App 或其签名。
 - Node 24.22.3：`pnpm typecheck` 退出 0；`pnpm test --maxWorkers=1` 退出 0（58 文件、435 passed / 0 failed / 0 skipped）；`CLUSKIT_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line --trace retain-on-failure` 退出 0（16 passed / 0 failed / 0 skipped，1280×820，5.5 分钟）；`git diff --check` 退出 0，宿主子模块工作树及指针无改动。
 - 上文已有 DMG/实装验收是历史版本记录，不是 alpha01 产物。alpha01 成品以此提交实际出包生成的 `release-receipt.json`、`desktop-check.log` 和对应 SHA-256 旁车为准；未将旧包或临时测试产物纳入发布清单。
+
+### 0.0.0-alpha02 桌面发行目标（macOS arm64）
+
+- 本轮 Cluskit 交互和原生菜单对齐使用独立版本 `0.0.0-alpha02`，不覆盖上方的 alpha01 验收记录。八份一方清单、封缄清单、Electron 产品版本、DMG 名和包内 `CluskitReleaseVersion` 使用完整版本；Apple 数字段为 `CFBundleShortVersionString=0.0.0`、`CFBundleVersion=2`。宿主继续锁定 `dsh-v0.2.3-alpha.4`；不沿用 alpha01 的签名应用重打。
+- 发行凭证以本次正式构建完成后生成的 `release-receipt.json`、`desktop-check.log` 和对应 DMG SHA-256 为准。

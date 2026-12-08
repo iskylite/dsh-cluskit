@@ -1,4 +1,5 @@
-import {expect,test,type Page} from '@playwright/test'
+import {expect,test,type Locator,type Page} from '@playwright/test'
+import {chooseMenuItem} from './native-controls.ts'
 import {attachLiveNavigation,awaitNativeWorkspace,openSettingsPage} from './m11-support.ts'
 import {openAssistant} from './m10-support.ts'
 import {join} from 'node:path'
@@ -11,8 +12,14 @@ async function openPolicy(page:Page){
  await openSettingsPage(page,'policy',{settleFirstRun:true})
  await expect(view(page).getByRole('button',{name:'刷新模型目录'})).toBeVisible({timeout:15000})
 }
-const route=(model:string)=>JSON.stringify([offlineProvider,model])
-const combo=(p:Page,field:'路由模型（Router）'|'执行模型（Worker）'|'评测模型（Eval）')=>view(p).getByRole('combobox',{name:field,exact:true})
+const worker=(p:Page)=>view(p).getByRole('button',{name:/^执行模型(?:：|$)/u})
+const longName='FixtureWorkerProductionValidationLongModelLabel_A12345678901234567890123456789012345678901234567890'
+async function hasNoHorizontalOverflow(modal:Locator,pane:Locator){
+ await expect(modal).toBeInViewport({ratio:1})
+ await expect(pane).toBeVisible()
+ await expect.poll(()=>pane.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1)
+ await expect.poll(()=>modal.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1)
+}
 function policyRows(home:string){
  const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT mode,revision,worker_model_ref AS worker,is_active_assistant AS active FROM model_routing_policies ORDER BY is_active_assistant DESC').all()}
@@ -25,7 +32,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
  let second:Page|undefined
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  try{
-  peer=await prepareOfflineAdapter(profile.home)
+  peer=await prepareOfflineAdapter(profile.home,{workerName:longName})
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,true)
   await awaitNativeWorkspace(page)
@@ -37,8 +44,18 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await expect(page.getByTestId('cluskit-policy').first()).toBeVisible()
   const baseline=policyRows(profile.home)[0]!
   await openPolicy(page)
-  await expect(combo(page,'执行模型（Worker）').locator('option').filter({hasText:workerModel})).toHaveCount(1)
-  await expect(combo(page,'执行模型（Worker）').locator('option').filter({hasText:routerModel})).toHaveCount(1)
+  const modal=page.getByRole('dialog',{name:/^(?:Settings|设置)$/iu})
+  const picker=worker(page)
+  const longOption=page.getByRole('menuitem',{name:new RegExp('^'+longName+' · ','u')})
+  await expect(picker).toHaveAttribute('aria-haspopup','menu')
+  await picker.click()
+  await expect(longOption).toHaveCount(1)
+  await expect(page.getByRole('menuitem',{name:/^fixture-router · /u})).toHaveCount(1)
+  await expect(longOption).toContainText(longName)
+  await expect(longOption).toBeInViewport({ratio:1})
+  await page.keyboard.press('Escape')
+  await expect(longOption).toHaveCount(0)
+  await expect(picker).toBeFocused()
   second=await context.newPage()
   await second.goto(host.origin,{waitUntil:'domcontentloaded'})
   await expect(newNativeSession(second)).toBeVisible()
@@ -49,7 +66,24 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
   await view(page).getByRole('radio',{name:/单模型/}).check()
-  await combo(page,'执行模型（Worker）').selectOption(route(workerModel))
+  await chooseMenuItem(page,picker,new RegExp('^'+longName+' · ','u'))
+  await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
+  for(const width of [1280,760]){
+   await page.setViewportSize({width,height:820})
+   await hasNoHorizontalOverflow(modal,view(page))
+   await expect(picker).toBeInViewport({ratio:1})
+   await expect(picker).toHaveAttribute('title',new RegExp(longName,'u'))
+   await picker.press('ArrowDown')
+   await expect(longOption).toBeVisible()
+   await expect(longOption).toHaveAccessibleName(new RegExp(longName,'u'))
+   await expect(longOption).toBeInViewport({ratio:1})
+   await expect.poll(()=>longOption.evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1)
+   await page.screenshot({path:info.outputPath(`M11-完整模型名菜单-${width}x820.png`),animations:'disabled'})
+   await page.keyboard.press('Escape')
+   await expect(longOption).toHaveCount(0)
+   await expect(picker).toBeFocused()
+  }
+  await page.setViewportSize({width:1280,height:820})
   expect(peer.posts()).toHaveLength(0)
   await view(page).getByRole('button',{name:'试答连通性'}).click()
   await expect(view(page).getByRole('group',{name:'确认试答'})).toBeVisible()
@@ -66,12 +100,12 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await expect(view(second).getByText(/策略已保存/)).toBeVisible()
   await view(page).getByRole('button',{name:/保存策略/}).click()
   await expect(view(page).getByRole('alert').filter({hasText:'当前草稿已保留'})).toBeVisible({timeout:15000})
-  await expect(combo(page,'执行模型（Worker）')).toHaveValue(route(workerModel))
+  await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
   expect(policyRows(profile.home)).toMatchObject([baseline,{active:0,mode:'deterministic_only',worker:baseline.worker}])
   await page.screenshot({path:info.outputPath('M11-模型策略冲突保留草稿.png')})
 
   await view(page).getByRole('button',{name:'保留草稿并核对新版'}).click()
-  await expect(combo(page,'执行模型（Worker）')).toHaveValue(route(workerModel))
+  await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
   await view(page).getByRole('button',{name:/保存策略/}).click()
   await expect(view(page).getByText(/策略已保存/)).toBeVisible()
   expect(policyRows(profile.home)).toMatchObject([baseline,{active:0,mode:'single_model',worker:offlineProvider+'/'+workerModel}])

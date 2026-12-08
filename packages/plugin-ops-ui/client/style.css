@@ -82,28 +82,6 @@
 .cluskit-target { color: #3269c8; font-size: 11px; }
 .cluskit-followup textarea { resize: vertical; min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ck-line); border-radius: 8px; padding: 7px; }
 .cluskit-send { min-height: 28px; font: inherit; background: #303847; color: white; border: 1px solid transparent; border-radius: 8px; padding-inline: 8px; }
-.cluskit-policy { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 9px; min-width: 0; font-size: 11.5px; }
-/* 与原生 InputBar .select 同一配方：无边框、透明底、13px/500、28px 行高。
-   箭头用 CSS 绘制的 V 形（构建器禁止 CSS 内联资源），位置与原生的 right 4px center 对齐。 */
-.cluskit-policy-select { position: relative; display: inline-flex; align-items: center; }
-.cluskit-policy-select select {
-  appearance: none; max-width: 220px; height: 28px; padding: 0 20px 0 8px;
-  border: none; border-radius: var(--dsw-radius-sm, 6px); background-color: transparent;
-  color: var(--dsw-alias-label-secondary, #61666b);
-  font-size: 13px; line-height: 20px; font-weight: 500; cursor: pointer;
-}
-.cluskit-policy-select::after {
-  content: ''; position: absolute; right: 8px; top: 50%; width: 6px; height: 6px;
-  border-inline-end: 1.4px solid var(--dsw-alias-label-tertiary, #81858c);
-  border-block-end: 1.4px solid var(--dsw-alias-label-tertiary, #81858c);
-  transform: translateY(-70%) rotate(45deg); pointer-events: none;
-}
-@media (hover:hover) { .cluskit-policy-select select:hover { background-color: var(--dsw-alias-interactive-bg-hover, #f2f3f5); } }
-.cluskit-policy-select select:disabled { opacity: .5; cursor: default; }
-.cluskit-policy-summary {
-  display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; color: var(--dsh-color-text-secondary, #61666b);
-}
-.cluskit-policy-summary span { overflow-wrap: anywhere; }
 .cluskit-error { color: #bb3434; }
 .cluskit-recovery {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 25px;
@@ -117,7 +95,7 @@
 }
 @media(prefers-color-scheme:dark) {
  .cluskit-todo { --ck-line: var(--dsh-color-border, #484a51); --ck-surface: var(--dsh-color-bg,#25262a); color: var(--dsh-color-text,#f0f1f4); }
- .cluskit-quiet,.cluskit-empty,.cluskit-feedback,.cluskit-link.cluskit-muted,.cluskit-task-name small,.cluskit-todo-toggle span,.cluskit-policy-summary,.cluskit-opening { color: var(--dsh-color-text-secondary,#b9bfc9); }
+ .cluskit-quiet,.cluskit-empty,.cluskit-feedback,.cluskit-link.cluskit-muted,.cluskit-task-name small,.cluskit-todo-toggle span,.cluskit-opening { color: var(--dsh-color-text-secondary,#b9bfc9); }
  .cluskit-link,.cluskit-target,.cluskit-tag[data-tone=blue],.cluskit-state-dot[data-tone=blue] { color: #8db5ff; }
  .cluskit-tag[data-tone=amber],.cluskit-state-dot[data-tone=amber] { color: #f0b86d; }
  .cluskit-tag[data-tone=green],.cluskit-state-dot[data-tone=green] { color: #7edca8; }
@@ -126,8 +104,7 @@
  .cluskit-recovery { color: #ffc988; background: #322717; border-color: #705332; }
 }
 
-/* The pinned hero options share a no-shrink row with native workspace controls.
-   Bound our own grid track; long provider/model IDs must wrap within the card. */
+/* Keep the hero recovery and task controls within their own layout track. */
 .cluskit-hero-notices {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
   min-width: 0; max-inline-size: min(27rem, 40vw); white-space: normal;
@@ -142,11 +119,9 @@
 .cluskit-activity-detail { border-top: 1px solid var(--dsh-color-border, #ddd); padding-top: 5px; display: grid; gap: 3px; font-size: 11px; }
 .cluskit-hero-activity,.cluskit-followup-materials { min-width: 0; font-size: 12px; }
 .cluskit-hero-activity { border: 1px solid var(--dsh-color-border, #ddd); border-radius: 9px; padding: 4px 7px; max-width: 270px; }
-.cluskit-hero-activity summary,.cluskit-followup-materials summary { cursor: pointer; }
-.cluskit-hero-activity summary svg { vertical-align: text-bottom; }
 .cluskit-hero-activity .cluskit-activity-tree { max-height: 230px; overflow: auto; overscroll-behavior: contain; }
 .cluskit-followup-materials { grid-column: 1/-1; }
-.cluskit-followup-materials div { display: flex; gap: 5px; align-items: center; padding-top: 5px; }
+.cluskit-followup-material-row { display: flex; gap: 5px; align-items: center; padding-top: 5px; }
 .cluskit-followup-materials input { min-width: 0; flex: 1; color: inherit; background: transparent; border: 1px solid var(--dsh-color-border, #ddd); border-radius: 5px; padding: 4px 6px; font: inherit; }
 .cluskit-followup-materials ul { padding: 0; margin: 3px 0 0; list-style: none; }
 .cluskit-followup-materials li { display: flex; justify-content: space-between; align-items: center; min-width: 0; gap: 5px; }

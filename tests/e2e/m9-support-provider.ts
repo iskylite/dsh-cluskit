@@ -13,7 +13,7 @@ export interface FixtureReceipt {model:string;phase:'enter'|'complete'|'interrup
 export interface FixturePost {model:string;bytes:number;sha256:string;output:number;tools:string[];privateSection:boolean;ordinary:boolean}
 /** The constrained test peer implements only Messages on 127.0.0.1. The
  * launched app uses its real pinned native HTTP adapter and wire guard. */
-export async function prepareOfflineAdapter(home:string){
+export async function prepareOfflineAdapter(home:string,{workerName=workerModel}:{workerName?:string}={}){
  const receipts:FixtureReceipt[]=[],posts:FixturePost[]=[]
  let letFirstFinish!:()=>void,firstFinished=false
  const firstGate=new Promise<void>(r=>{letFirstFinish=r})
@@ -68,7 +68,7 @@ export async function prepareOfflineAdapter(home:string){
   await writeFile(patch,JSON.stringify([{id:'llm-deepseek',config:{
     baseURL:'http://127.0.0.1:'+a.port,
     apiKeyEnv:Object.keys(fixtureCredential)[0],maxTokens:128,thinking:'disabled',
-    models:[routerModel,workerModel].map(id=>({id,name:id,contextWindow:131072,maxTokens:128})),
+    models:[routerModel,workerModel].map(id=>({id,name:id===workerModel?workerName:id,contextWindow:131072,maxTokens:128})),
   }}]),{flag:'wx',mode:0o600})
   return {receipts:()=>[...receipts],posts:()=>[...posts],release:()=>{if(!firstFinished){firstFinished=true;letFirstFinish()}},close}
  }catch(e){await close();throw e}

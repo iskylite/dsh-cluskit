@@ -1,9 +1,15 @@
 // Port of the original Cluskit Recharts and directed matrix renderers.
-import {useEffect,useId,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {createContext,useContext,useEffect,useId,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
+import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar} from 'recharts'
 import {convertUnit,displayUnits,type ChartModel,type Heatmap,type Plot} from './chart-model.ts'
 import {saveChartCsv} from './chart-data.ts'
 import './chart.css'
+
+// Menus can leave a clipped inline card, but must stay within the native full-screen dialog.
+export const ChartMenuPortal=createContext(true)
 
 const number=new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:7})
 export const measured=(v:number|null)=>v===null?'缺测':number.format(v)
@@ -24,9 +30,9 @@ export function alignedRows(m:Plot){
 function Pager({page,setPage,n,step,name}:{page:number;setPage:(v:number)=>void;n:number;step:number;name:string}){
   if(n<=step)return null
   return <nav className="cluskit-chart-page" aria-label={name+'分页'}>
-    <button type="button" disabled={page===0} onClick={()=>setPage(page-1)} aria-label={'上一页'+name}>上一页</button>
+    <Button variant="outline" size="sm" disabled={page===0} onClick={()=>setPage(page-1)} aria-label={'上一页'+name}>上一页</Button>
     <span>{name} {page*step+1}–{Math.min(n,(page+1)*step)} / {n}</span>
-    <button type="button" disabled={(page+1)*step>=n} onClick={()=>setPage(page+1)} aria-label={'下一页'+name}>下一页</button>
+    <Button variant="outline" size="sm" disabled={(page+1)*step>=n} onClick={()=>setPage(page+1)} aria-label={'下一页'+name}>下一页</Button>
   </nav>
 }
 const axisNumber=(v:number)=>v!==0&&(Math.abs(v)<0.0001||Math.abs(v)>=1e9)?v.toExponential(2):new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:5}).format(v)
@@ -39,14 +45,15 @@ function suggested(base:string,magnitude:number){
   return candidates.sort((a,b)=>a.n!-b.n!)[0]?.unit??base
 }
 function Units({label,base,active,select}:{label:string;base:string;active:string;select:(v:string)=>void}){
-  const options=displayUnits(base)
-  return options.length<2?null:<label>{label}<select aria-label={label} value={active} onChange={e=>select(e.target.value)}>{options.map(u=><option key={u} value={u}>{u}</option>)}</select></label>
+  const options=displayUnits(base),portal=useContext(ChartMenuPortal)
+  return options.length<2?null:<DshSelect label={label} value={active} onChange={select} portal={portal} options={options.map(u=>({value:u,label:u}))}/>
 }
 function ChartHeader({id,title,children}:{id:string;title:string;children?:ReactNode}){
   return <figcaption className="cluskit-chart-header"><span id={id}>{title}</span>
-    {children&&<span className="cluskit-chart-header-actions">{children}</span>}</figcaption>
+    {children&&<div className="cluskit-chart-header-actions">{children}</div>}</figcaption>
 }
 function CartesianView({m,titleID}:{m:Plot;titleID:string}){
+  const portal=useContext(ChartMenuPortal)
   const [table,setTable]=useState(false),[offset,setOffset]=useState(0),[inspect,setInspect]=useState('')
   const [hidden,setHidden]=useState<Set<string>>(()=>new Set()),[yUnit,setYUnit]=useState(''),[xUnit,setXUnit]=useState('')
   const [range,setRange]=useState<{lo:number;hi:number}>()
@@ -85,19 +92,19 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
   }
   return <>
     <ChartHeader id={titleID} title={m.title}><Units label="显示单位" base={m.unit} active={uy} select={setYUnit}/>
-      <button type="button" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</button>
-      <button type="button" disabled={!visible.length||!pageRows.length} onClick={()=>saveChartCsv([
+      <Button variant="outline" size="sm" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</Button>
+      <Button variant="outline" size="sm" disabled={!visible.length||!pageRows.length} onClick={()=>saveChartCsv([
         [m.xLabel+(m.xUnit?'（'+m.xUnit+'）':''),...visible.map(i=>m.series[i]!.label+'（'+(m.series[i]!.unit??m.unit)+'）')],
         ...pageRows.map(r=>[m.xType==='number'&&!m.timeAxis?r.x:coord(r),...visible.map(i=>r.values[i]??null)]),
-      ])}>导出当前 CSV</button></ChartHeader>
+      ])}>导出当前 CSV</Button></ChartHeader>
     <div className="cluskit-chart-tools cluskit-chart-controls"><span className="cluskit-chart-axis-summary">{xName} · {m.yLabel}（{uy}）</span>
       {m.xUnit&&<Units label="横轴单位" base={m.xUnit} active={ux} select={setXUnit}/>}
-      {rows.length>1&&m.xType==='number'&&<><button type="button" onClick={zoom} disabled={inRange.length<2}>放大选点附近</button>
-        {range&&<><span>范围 {formattedX(range.lo)} 至 {formattedX(range.hi)} {ux}</span><button type="button" onClick={()=>{setRange(undefined);setOffset(0)}}>重置范围</button></>}</>}
+      {rows.length>1&&m.xType==='number'&&<><Button variant="outline" size="sm" onClick={zoom} disabled={inRange.length<2}>放大选点附近</Button>
+        {range&&<><span>范围 {formattedX(range.lo)} 至 {formattedX(range.hi)} {ux}</span><Button variant="outline" size="sm" onClick={()=>{setRange(undefined);setOffset(0)}}>重置范围</Button></>}</>}
     </div>
-    {m.series.length>1&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><button key={s.label} type="button" aria-pressed={!hidden.has(s.label)}
+    {m.series.length>1&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><Button key={s.label} variant="outline" size="sm" aria-pressed={!hidden.has(s.label)}
       onClick={()=>setHidden(old=>{const next=new Set(old);if(next.has(s.label))next.delete(s.label);else next.add(s.label);return next})}>
-      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</button>)}</div>}
+      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}</div>}
     {!known&&<p className="cluskit-muted" role="status">{visible.length?'没有可绘制的数值。缺测不代表零。':'请选择至少一条数据系列。'}</p>}
     {table?<div className="cluskit-chart-scroll"><table><caption className="cluskit-chart-sr">{m.title}；每列为原始采集单位。</caption><thead><tr><th scope="col">{m.xLabel}{m.xUnit&&'（'+m.xUnit+'）'}</th>
       {visible.map(i=><th scope="col" key={i}>{m.series[i]!.label}（{m.series[i]!.unit??m.unit}）</th>)}</tr></thead><tbody>{pageRows.map(r=><tr key={r.key}>
@@ -124,12 +131,11 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
             return <Line key={s.label} {...props} type="linear" connectNulls={false} stroke={colors[i]!} strokeWidth={2} {...(i%2?{strokeDasharray:'5 3'}:{})} dot={pageRows.length<80?{r:2,strokeWidth:1}:false} activeDot={{r:4}}/>
           })}
         </ComposedChart></ResponsiveContainer></div>}
-    {rows.length>1&&<details className="cluskit-chart-inspect"><summary>查看采样点</summary>
-      <label>采样点 <select aria-label="采样点" value={sel?.key??''} onChange={e=>setInspect(e.target.value)}>
-        {sel&&!pageRows.some(r=>sel.key===r.key)&&<option value={sel.key}>{coord(sel)}</option>}
-        {pageRows.map(r=><option key={r.key} value={r.key}>{coord(r)}</option>)}</select></label>
+    {rows.length>1&&<OpsDisclosure className="cluskit-chart-inspect" title="查看采样点">
+      <DshSelect label="采样点" value={sel?.key??''} onChange={setInspect} portal={portal}
+        options={[...(sel&&!pageRows.some(r=>sel.key===r.key)?[sel]:[]),...pageRows].map(r=>({value:r.key,label:coord(r)}))}/>
       {sel&&<p>{visible.map(i=>m.series[i]!.label+'：'+measured(sel.values[i]??null)+' '+(m.series[i]!.unit??m.unit)).join('；')}</p>}
-    </details>}
+    </OpsDisclosure>}
     <Pager page={page} setPage={p=>setOffset(p*step)} n={inRange.length} step={step} name="数据点"/>
   </>
 }
@@ -152,11 +158,11 @@ function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
   if(!m.rows.length||!m.columns.length)return <><ChartHeader id={titleID} title={m.title}/><p className="cluskit-muted" role="status">没有可显示的矩阵记录。</p></>
   const val=m.cells[ri]?.[ci]??null,cellLabel=(value:number|null)=>value===null?'未测':m.unit==='access'?(value===0?'不可达':'可达'):measured(convertUnit(value,m.unit,display))
   return <><ChartHeader id={titleID} title={m.title}><Units label="矩阵显示单位" base={m.unit} active={display} select={setUnit}/>
-    <button type="button" aria-pressed={!heat} onClick={()=>setHeat(!heat)}>{heat?'仅看数值':'显示热力'}</button>
-    <button type="button" onClick={()=>saveChartCsv([
+    <Button variant="outline" size="sm" aria-pressed={!heat} onClick={()=>setHeat(!heat)}>{heat?'仅看数值':'显示热力'}</Button>
+    <Button variant="outline" size="sm" onClick={()=>saveChartCsv([
       [m.yLabel+' / '+m.xLabel+'（'+m.unit+'）',...m.columns.slice(cs,cs+sizeC)],
       ...m.rows.slice(rs,rs+sizeR).map((v,i)=>[v,...m.cells[rs+i]!.slice(cs,cs+sizeC)]),
-    ])}>导出当前 CSV</button></ChartHeader>
+    ])}>导出当前 CSV</Button></ChartHeader>
     <div className="cluskit-chart-tools"><span>行：{m.yLabel} · 列：{m.xLabel} · {display}</span></div>
     <div className="cluskit-chart-scroll cluskit-chart-matrix"><table ref={tableRef}><caption className="cluskit-chart-sr">{m.title}。方向键选择单元格，Home、End 到行首、行尾。缺测不代表零。</caption>
       <thead><tr><th scope="col">{m.yLabel} ↓ / {m.xLabel} →</th>{m.columns.slice(cs,cs+sizeC).map(col=><th scope="col" key={col}>{col}</th>)}</tr></thead>
@@ -164,9 +170,9 @@ function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
         {m.columns.slice(cs,cs+sizeC).map((col,cc)=>{const rn=rs+rr,cn=cs+cc,v=m.cells[rn]?.[cn]??null,active=ri===rn&&ci===cn
           const intensity=v===null?0:max===min?.55:(v-min)/(max-min)
           const isZero=v===0
-          return <td key={col}><button type="button" tabIndex={active?0:-1} aria-label={row+' → '+col+'：'+cellLabel(v)+(v===null||m.unit==='access'?'':' '+display)}
+          return <td key={col}><Button variant="ghost" size="sm" tabIndex={active?0:-1} aria-label={row+' → '+col+'：'+cellLabel(v)+(v===null||m.unit==='access'?'':' '+display)}
             onClick={()=>{setR(rn);setC(cn)}} onKeyDown={e=>move(e,rn,cn)} className={v===null?'cluskit-chart-missing':undefined} data-zero={isZero?'true':undefined}
-            style={heat&&v!==null&&!isZero?{background:'color-mix(in srgb, var(--accent) '+Math.round(8+intensity*28)+'%, var(--surface))'}:undefined}>{cellLabel(v)}</button></td>})}</tr>)}</tbody></table></div>
+            style={heat&&v!==null&&!isZero?{background:'color-mix(in srgb, var(--accent) '+Math.round(8+intensity*28)+'%, var(--surface))'}:undefined}>{cellLabel(v)}</Button></td>})}</tr>)}</tbody></table></div>
     {heat&&Number.isFinite(min)&&<div className="cluskit-chart-matrix-legend" aria-label="热力图例">
       <span><i className="cluskit-chart-swatch cluskit-chart-swatch-missing" aria-hidden="true"/>缺测</span>
       <span><i className="cluskit-chart-swatch cluskit-chart-swatch-zero" aria-hidden="true"/>{m.unit==='access'?'不可达':'实测 0'}</span>
