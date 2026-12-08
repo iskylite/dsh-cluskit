@@ -1,6 +1,6 @@
 {
   "name": "@cluskit/plugin-cluster-ledger",
-  "version": "0.1.0",
+  "version": "0.0.0-alpha01",
   "private": true,
   "type": "module",
   "exports": {

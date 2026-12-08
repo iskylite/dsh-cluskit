@@ -28,11 +28,15 @@
 
 **最终同一主线回归：** `pnpm typecheck`、`pnpm test`（57 文件、412 通过）与 `pnpm test:e2e`（1280×820、真实 Chrome 16 通过、2.6 分钟）均退出 0，未跳过任何用例。
 
-## Mac 发行包现场（非 Linux / 非生产集群）
+## 原 M12 Mac 发行包现场（历史记录；非 Linux / 非生产集群）
 
 - 载荷指纹：`8dc13920187ce60846533f94e0157ae9abb190ac354a2c6f6294494298594f08`；arm64 ad-hoc DMG SHA-256：`95c23f86019c167741aefeddc6bdb3184b6ebb3c62f86ebd8a9102f816140f92`。前者标识插件和发布配置，不是 DMG 或提交哈希。宿主固定在 `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`。打包时 `sourceBase` 是 M11；M12 通过后原子提交，见仓库根进度。
 - 真正从验证过的只读 DMG 安装至 `~/Applications/DeepSeek OpeHarness.app`；包内 Electron 44.11.5、Node 24.22.3，隔离测试数据，未替换系统 DSH。应用首次建立助手会话、普通 Web 对照、后台保活、三类原生退出理由和真实点取消、空闲直接退出均有实测；另以全新隔离实例实点“有计划且有作业”时的“退出”，见进程正常退出、原键/占用不变且零重发。没有复用系统已装的 alpha.2。已禁用对原应用的更新源和 URI 接管；本机签名不等于 Apple 公证。系统退出标题仍来自不可修改的上游静态翻译。
 - macOS 原生相关代码与验收：[守卫](../../packages/plugin-ops-ui/src/desktop-lifecycle.ts)、[已提交状态观测单测](../../tests/desktop-lifecycle.test.ts)、[跨模块错误类型判别](../../tests/m12-desktop-session-boundary.test.ts)、[安装及生命周期](../../scripts/m12-desktop-check.mjs)、[真实系统弹窗证人](../../scripts/m12-desktop-native-alert.swift)。实际操作只对本轮验收进程进行；无法读取系统弹窗不可以视为通过。Windows 未验证、Linux 发行由用户延期；配置模板验证不能当成已签收的 Linux 包。
+
+## 当前 Mac 发布口径
+
+产品版 `0.0.0-alpha01` 走 `pnpm release:desktop --output <仓外全新绝对路径>`。默认隔离校验，不覆盖个人 App。封缄清单、Electron、签名 App 的 `CluskitReleaseVersion` 和 DMG 名须一致；Apple 两个数值版本字段另行校验。查看输出目录内的 `release-receipt.json`、`desktop-check.log` 和 DMG SHA-256 旁车。
 
 ## 重跑
 

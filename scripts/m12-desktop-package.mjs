@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, createReadStream, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { desktopDmgName, productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 
 export const desktopHostPin = 'da0d9842537f4ce472691d53ad9467eaa5a0b0a8'
 const toolFolder = dirname(fileURLToPath(import.meta.url))
@@ -36,7 +37,8 @@ function replaceFirstPartyPayload(source,staged,output,sourceRoot,release){
   verify(app)
   const resources=join(app,'Contents','Resources','cluskit')
   const old=JSON.parse(readFileSync(join(resources,'release.json'),'utf8'))
-  for(const field of ['product','host','platform','arch','node','lockSha256']){
+  verifyDesktopBundleVersion(app,release.version)
+  for(const field of ['product','version','host','platform','arch','node','lockSha256']){
     if(old[field]!==release[field])throw new Error('Desktop runtime closure changed; rebuild the Desktop bundle.')
   }
   if(!readFileSync(join(resources,'scripts/bootstrap-profile.mjs')).equals(readFileSync(join(staged,'scripts/bootstrap-profile.mjs'))))
@@ -247,6 +249,35 @@ export function writeOpsWelcomeBrand(sourceRoot) {
   return {path: relative.split(sep).join('/'), bytes: Buffer.byteLength(written)}
 }
 
+/** Derive only About branding from the compiled pinned Mac shell. Leave native quit and attribution text alone. */
+export function rebrandDesktopAbout(compiled) {
+  const expected = {aboutMenu:8,aboutProduct:8,applicationName:1}, seen = {}
+  const contents = compiled.replace(/^(\s*)(aboutMenu|aboutProduct|applicationName): "([^"\r\n]*DeepSeek Harness[^"\r\n]*)",$/gmu,
+    (_line,indent,field,label) => {
+      seen[field] = (seen[field] ?? 0) + 1
+      return `${indent}${field}: "${label.replace('DeepSeek Harness','DeepSeek OPS-HARNESS')}",`
+    })
+  for (const [field,count] of Object.entries(expected))
+    if (seen[field] !== count) throw new Error('Pinned Desktop About marker changed: '+field)
+  return contents
+}
+
+function writeDesktopAbout(source) {
+  const app = join(source,'apps','desktop')
+  // Confirm both inputs match the pinned Git blobs, not merely a claimed checkout HEAD.
+  for (const [name,expected] of [
+    ['src/main.ts','8453e33dfd4643e63c9ceb33d59de27d0d641317'],
+    ['src/locale.ts','ea261784b1cb11fb0ba97bacf20273b73a88e7ce'],
+  ]) {
+    const file=join(app,name),bytes=readFileSync(file)
+    const gitBlob=createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')
+    if (gitBlob!==expected) throw new Error('Pinned Desktop About source changed: '+name)
+  }
+  const entry=join(app,'lib','main.js')
+  if (realpathSync(entry)!==entry) throw new Error('Packaged Desktop main entry is not in the disposable checkout.')
+  writeFileSync(entry,rebrandDesktopAbout(readFileSync(entry,'utf8')))
+}
+
 /** A prepackaged app keeps its signed app.asar; only a full build stages and reports a new welcome asset. */
 export function prepareWelcomeBrand(source, reusableApp) {
   return reusableApp ? {} : {welcomeBrand: writeOpsWelcomeBrand(source)}
@@ -267,11 +298,12 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
     throw new Error('Complete the pinned upstream package:desktop:dir mac-'+process.arch+' --unsigned first.')
   }
   const release = JSON.parse(readFileSync(join(staged,'release.json'),'utf8'))
-  if (release.host !== desktopHostPin || release.node !== '24.22.3' || release.platform !== 'darwin' || release.arch !== process.arch ||
+  if (release.product !== 'dsh-cluskit' || release.version !== productVersion || release.host !== desktopHostPin || release.node !== '24.22.3' || release.platform !== 'darwin' || release.arch !== process.arch ||
       !/^[0-9a-f]{64}$/u.test(release.payloadSha256))
     throw new Error('Desktop requires a seal from the same pinned Mac platform and architecture.')
-  if (existsSync(output)) throw new Error('Use a new output directory; no installed app is ever overwritten.')
-  mkdirSync(output, { recursive:true })
+  // mkdir the leaf exclusively, even if a concurrent process creates it after validation.
+  mkdirSync(dirname(output), { recursive:true })
+  mkdirSync(output)
   // The pinned config supplies native archive filters, extra resources and local signing. Never
   // forward publish/signing inputs when preparing an ad-hoc build.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:CSC_|WIN_CSC_|APPLE_|DOWNLOAD_|DSH_DESKTOP_)/iu.test(k)))
@@ -286,6 +318,7 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
   // 首次安装小窗的品牌图在 electron-builder 收集 renderer 之前写入一次性构建树，
   // 这样 app.asar 的内容哈希、asar 完整性清单与签名都基于最终字节计算。
   const brandReceipt = prepareWelcomeBrand(source, reusableApp)
+  if (!reusableApp) writeDesktopAbout(source)
   const buildArgs = ['exec','electron-builder','--config',join(toolFolder,'m12-desktop-builder.mjs'),'--mac','--'+process.arch,'--publish','never']
   if (target==='directory') buildArgs.push('--dir')
   if(reusableApp){
@@ -293,14 +326,14 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
     buildArgs.push('--prepackaged',replaceFirstPartyPayload(reusableApp,staged,output,source,release))
   }
   execFileSync('pnpm', buildArgs, {cwd:app,env,stdio:'inherit'})
-  if (target==='directory') return {directory:output,...brandReceipt}
-  const dmg = join(output,`DeepSeek-OPS-HARNESS-0.2.3-alpha.4-${process.arch}-adhoc.dmg`)
+  if (target==='directory') return {directory:output,version:release.version,...brandReceipt}
+  const dmg = join(output,desktopDmgName(release.version,process.arch))
   execFileSync('/usr/bin/hdiutil', ['verify',dmg], {stdio:'inherit'})
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(dmg)) hash.update(chunk)
   const sha256 = hash.digest('hex')
   writeFileSync(dmg+'.sha256',sha256+'  '+basename(dmg)+'\n', {flag:'wx'})
-  return {dmg,sha256,host:desktopHostPin,productSource:release.sourceBase,firstPartySha256:release.payloadSha256,...brandReceipt,signed:'adhoc',notarized:false}
+  return {dmg,sha256,version:release.version,host:desktopHostPin,productSource:release.sourceBase,firstPartySha256:release.payloadSha256,...brandReceipt,signed:'adhoc',notarized:false}
 }
 if (import.meta.main) {
   const [source,stage,dest,target,reusableApp] = process.argv.slice(2)

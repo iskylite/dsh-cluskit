@@ -135,3 +135,11 @@
 - 仓外一次性副本完整编译并通过 pinned `package:desktop:dir mac-arm64 --unsigned` 和原生 smoke。生产闭包 `pnpm install --prod --frozen-lockfile`、封缄、`m12-release-preflight.mjs`、真实 Chrome `m12-release-web.mjs` 均退出 0。发布预检确认 6 个插件、1 个 MCP 管理器、私有 home；Web 检查确认普通会话运维节点 0、助手策略可见、会话身份持久、迁移 7。`payloadSha256=7dbfbf11d02e17dbdb28d2f4a1de87b7787c0b656bc4990cbe42e70c93e44d81`；`lockSha256=12c43f523821af3126b20f6c6736c299175a51bb6a75aa655b3728f95eab7773`。
 - 全量品牌 DMG 构建未传 `reusableApp`。`~/Downloads/DeepSeek-OPS-HARNESS-0.2.3-alpha.4-arm64-adhoc.dmg`，583,319,346 bytes，SHA-256 `c76a09112a8b8f02d9a0d59c6ade2874c6ab06e37e826c674e23d1083348febb`，配套 `.sha256` 在 Downloads 复算通过。`hdiutil verify`、挂载后独立 ad-hoc 签名、实际欢迎图／图标检查、隔离装载验证均通过。
 - 旧 OpeHarness App 和旧 DMG 已移至废纸篓的可恢复目录。`m12-desktop-check.mjs <dmg> --install --expected-seal=…` 实装至 `~/Applications/DeepSeek OPS-HARNESS.app`，退出 0；实装 App 的 `--approve-isolated-quit` 退出 0。三个关停场景的真实 AXPress Cancel、关窗保活、空闲退出及明确批准退出已通过；批准退出保持原请求键、Wait、持有与恢复记录，未向对端发送调用。新包未登记 URL 协议，安装前后 `dsh://` 首选仍是 `/Applications/DeepSeek Harness.app`。回归只使用隔离临时 `DSH_HOME`，未访问原版或派生 App 的个人数据目录。本段不改写历史 OpeHarness 记录。
+
+### 0.0.0-alpha01 发布前核验（macOS arm64）
+
+- 根清单和七个 workspace 包统一为 `0.0.0-alpha01`。封缄清单、Electron `app.getVersion()` 的打包配置、签名 `Info.plist` 自有字段 `CluskitReleaseVersion` 和 DMG 名使用完整版本；Apple 数字字段为 `CFBundleShortVersionString=0.0.0`、`CFBundleVersion=1`。宿主仍为 `dsh-v0.2.3-alpha.4` / `da0d9842537f4ce472691d53ad9467eaa5a0b0a8` / Electron 44.11.5，Profile 选择器保持原结构。
+- 一键发布固定 Node 24.22.3，要求干净的已提交工作树，校验封缄的源码提交与新路径；默认只读 DMG 隔离检查，不安装、不覆盖。全量与快速重打 dry-run 均退出 0（重打使用临时 ad-hoc 签名的同版本参数夹具，不当作成品）；签名旧版作为重打输入正确拒绝，脏树正式打包也在写入前拒绝。
+- 针对原版数据路径，使用系统账号主目录，并在任何 mkdir 前检查原版 `.dsh` 的本名、子目录、祖先及物理别名。原生「关于」的 17 个字段在一次性构建副本内按原始 Git blob 校验后替换，保留原生退出文案和归属；静态核对了真实 pinned 编译结果。沿用原虎鲸 PNG 图标源，不复用旧 App 或其签名。
+- Node 24.22.3：`pnpm typecheck` 退出 0；`pnpm test --maxWorkers=1` 退出 0（58 文件、435 passed / 0 failed / 0 skipped）；`CLUSKIT_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line --trace retain-on-failure` 退出 0（16 passed / 0 failed / 0 skipped，1280×820，5.5 分钟）；`git diff --check` 退出 0，宿主子模块工作树及指针无改动。
+- 上文已有 DMG/实装验收是历史版本记录，不是 alpha01 产物。alpha01 成品以此提交实际出包生成的 `release-receipt.json`、`desktop-check.log` 和对应 SHA-256 旁车为准；未将旧包或临时测试产物纳入发布清单。

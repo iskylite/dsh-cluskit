@@ -9,9 +9,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, expect } from '@playwright/test'
+import { productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 
 const input = realpathSync(process.argv[2] ?? '')
 assert.equal(process.platform,'darwin')
+assert.equal(process.versions.node,'24.22.3')
 const installing=process.argv.includes('--install')
 const approving=process.argv.includes('--approve-isolated-quit')
 if(approving)assert.ok(!installing&&input.endsWith('.app')&&!process.argv.includes('--boot-only'),
@@ -43,7 +45,10 @@ if(input.endsWith('.dmg')){
   assert.equal(copy.status,0,copy.stderr)
   const verified=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(verified.status,0,verified.stderr)
-  if(expectedSeal)assert.equal(productSeal(prepared).payloadSha256,expectedSeal,'Mounted artifact is not the final qualified release')
+  const stagedSeal=productSeal(prepared)
+  assert.equal(stagedSeal.version,productVersion)
+  verifyDesktopBundleVersion(prepared,productVersion)
+  if(expectedSeal)assert.equal(stagedSeal.payloadSha256,expectedSeal,'Mounted artifact is not the final qualified release')
   assert.equal(lstatSync(app,{throwIfNoEntry:false}),undefined,'App destination is no longer empty')
   renameSync(prepared,app)
   // Atomic rename inside the same owner-only directory preserves the verified inode.
@@ -74,13 +79,15 @@ function appValue(key) {
 const bin = join(app,'Contents','MacOS',appValue('CFBundleExecutable'))
 assert.equal(appValue('CFBundleIdentifier'),'com.iskylite.dshcluskit')
 assert.equal(appValue('CFBundleName'),'DeepSeek OPS-HARNESS')
-assert.equal(appValue('CFBundleShortVersionString'),'0.2.3-alpha.4')
+const verifiedVersion=verifyDesktopBundleVersion(app,productVersion)
 if(!signatureVerified){
  const signature=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{encoding:'utf8',timeout:120_000})
  assert.equal(signature.status,0,signature.stderr)
 }
 assert.equal(existsSync(join(app,'Contents','Resources','app-update.yml')),false,'Derivative must not point at the stock updater')
 const embedded=productSeal(app)
+assert.equal(embedded.version,productVersion)
+console.log('Verified packaged product version:',JSON.stringify(verifiedVersion))
 if(expectedSeal)assert.equal(embedded.payloadSha256,expectedSeal)
 assert.equal(embedded.host,'da0d9842537f4ce472691d53ad9467eaa5a0b0a8')
 assert.equal(embedded.platform,'darwin')
@@ -106,7 +113,12 @@ const proc=await _electron.launch({executablePath:bin,args:['--lang=zh-CN'],env:
 const nativeChild=proc.process() // ElectronApplication.process() is disposed after real app.quit.
 try{
  const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),versions:{electron:process.versions.electron,node:process.versions.node}}))
+ assert.equal(meta.version,productVersion,'Electron must report the exact product prerelease version')
  assert.equal(meta.name,'DeepSeek OPS-HARNESS')
+ const aboutMenu=await proc.evaluate(({Menu})=>Menu.getApplicationMenu()?.items
+  .flatMap(item=>item.submenu?.items??[]).find(item=>item.role==='about')?.label)
+ assert.match(aboutMenu??'',/DeepSeek OPS-HARNESS/u,'Native About menu must use the product name')
+ console.log('Verified native About menu:',aboutMenu)
  assert.equal(stockSchemeHandler(),priorSchemeHandler,'The stock DSH protocol association was changed')
  assert.equal(meta.userData,join(realpathSync(home),'electron'))
  assert.deepEqual(meta.versions,{electron:'44.11.5',node:'24.22.3'})
@@ -137,6 +149,7 @@ try{
  await expect(workspace).toHaveTitle(/DeepSeek OPS-HARNESS/u,{timeout:15_000})
  // 侧栏品牌是 SVG 词标（原生 BrandWordmark 几何 + OPS-HARNESS 徽章），不是文本节点。
  await expect(workspace.locator('[data-cluskit-wordmark]')).toBeVisible()
+ await expect(workspace.locator('[data-cluskit-brand-mark]')).toBeVisible()
  const assistantButton=sidebarButton(workspace)
  await expect(assistantButton).toHaveCount(1)
  const [opened]=await Promise.all([

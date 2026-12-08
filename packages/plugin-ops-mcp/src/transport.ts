@@ -1,13 +1,15 @@
 import { spawn } from 'node:child_process'
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { open } from 'node:fs/promises'
-import { constants } from 'node:fs'
+import { constants, readFileSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
 import ssh2 from 'ssh2'
 import type { Client as SSH, ClientChannel, ConnectConfig } from 'ssh2'
 import { Client, SSEClientTransport, StreamableHTTPClientTransport, ReadBuffer, serializeMessage,
  type JSONRPCMessage, type Transport, type FetchLike } from '@modelcontextprotocol/client'
 import { previewConfig, type ConnectionConfig, type SshHost } from './config.ts'
+
+const {version: productVersion} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),'utf8')) as {version:string}
 
 const fault=(code:string)=>new Error(code)
 const fingerprint=(key:Buffer)=>'SHA256:'+createHash('sha256').update(key).digest('base64').replace(/=+$/,'')
@@ -120,7 +122,7 @@ function httpTransport(c:Extract<ConnectionConfig,{url:string}>,values:Record<st
 export async function openClient(config:ConnectionConfig,secrets:Record<string,string>,signal:AbortSignal,onListChanged:()=>void):Promise<Client>{
  const {config:c}=previewConfig(config)
  signal.throwIfAborted()
- const client=new Client({name:'cluskit-ops-gateway',version:'0.1.0'},{capabilities:{},versionNegotiation:{mode:'auto'},inputRequired:{autoFulfill:false}})
+ const client=new Client({name:'cluskit-ops-gateway',version:productVersion},{capabilities:{},versionNegotiation:{mode:'auto'},inputRequired:{autoFulfill:false}})
  client.setNotificationHandler('notifications/tools/list_changed',()=>onListChanged())
  const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets):httpTransport(c,secrets)
  let rejectAbort:(e:Error)=>void

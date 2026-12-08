@@ -1,13 +1,13 @@
 # DeepSeek OPS-HARNESS
 
-产品名 **DeepSeek OPS-HARNESS**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
+产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.0-alpha01`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
 基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
 
 ## 适配基线
 
 - **宿主版本**：[`iskylite/deepseek-harness`](https://github.com/iskylite/deepseek-harness) 锁定于 **`dsh-v0.2.3-alpha.4`**（Commit `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`）
-- **运行时依赖**：Node.js `^24.22.3 || >=26.13.1`（内置 `node:sqlite`）、`pnpm@11.28.5`
+- **运行时依赖**：Node.js `24.22.3`（内置 `node:sqlite`；项目验证与打包锁定此版本）、`pnpm@11.28.5`
 - **子模块位置**：`third_party/deepseek-harness`（Git Submodule，指向个人 Fork 仓以便版本锁定、本地离线调试与最终产物打包）
 
 ## 克隆与初始化
@@ -52,7 +52,7 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、统一九态 Tag 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
+- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、八态统一 Tag（筛选另含「全部」） 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
 
 ### 本地开发与宿主验证（M1 起）
 
@@ -98,7 +98,26 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 - **本地 Web 开发**仍用 `pnpm start:web`，界面的产品显示名相同；它不是 Linux 原生系统服务或桌面包的替代验收。
 - 双端均不自动启用原生会话重放插件。离线备份/恢复涉及服务停机；未验证可独立存活的维护助手时使用 M11 手工停机与离线命令，绝不由运行中的服务自我终止。
 
-**维护者发行流程。** 在干净产品工作树准备 Node 24.22.3+ 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
+### 一键打包 macOS 桌面版
+
+在 macOS（Apple Silicon 或 Intel）的干净产品工作树使用 **Node `24.22.3`**。输出目录必须是仓库外不存在的绝对路径。默认生成 ad-hoc 签名 DMG、做隔离检查，**不安装**。
+
+```sh
+# 查看完整计划，不构建或创建目录；去掉 --dry-run 执行全量打包
+pnpm release:desktop --output "$HOME/Downloads/ops-harness-0.0.0-alpha01" --dry-run
+
+# 复用仓外已构建的锁定上游，不重新构建 Electron 宿主
+pnpm release:desktop --upstream-built "$HOME/build/dsh-pinned" --output "$HOME/Downloads/ops-harness-reuse"
+
+# 快速重打：仅替换同一产品版本的签名派生 App 的六个一方插件与 release.json，只输出 DMG
+pnpm release:desktop --upstream-built "$HOME/build/dsh-pinned" --repack "$HOME/Applications/DeepSeek OPS-HARNESS.app" --output "$HOME/Downloads/ops-harness-repack"
+```
+
+未指定 `--upstream-built` 时，默认在 `~/Library/Caches/DeepSeek-OPS-HARNESS-upstream/` 下按上游提交及架构准备或复用构建，可用 `--upstream-cache /绝对路径` 自定义缓存根。首次冷构建需要完整 Node 24.22.3 发行版（含 `include/node/node_api.h`），或者改用已经构建好的 `--upstream-built`。仓内 `third_party/deepseek-harness` 只能作为只读来源，不能作为已构建目录。`--offline` 只约束发布 kit 的依赖安装，已有缓存不完整时会失败；`--target directory` 不支持 `--repack`。只有 `--install` 才会向 `~/Applications` 安装，目标已存在就拒绝覆盖；需要实装后验证原生退出，再显式加 `--approve-isolated-quit`。其余选项见 `pnpm release:desktop --help`。
+
+正式通过后，输出目录包含签名 App、DMG、SHA-256 旁车、`release-receipt.json` 和 `desktop-check.log`。DMG、封缄清单、Electron 和签名 App 的 `CluskitReleaseVersion` 保留完整的 `0.0.0-alpha01`；Apple 数字段分别为 `CFBundleShortVersionString=0.0.0`、`CFBundleVersion=1`。Mac 原生「关于」使用产品名和包内虎鲸图标；退出对话的原宿主文案及归属信息保留。宿主和上游依赖仍固定在 `0.2.3-alpha.4`。
+
+**维护者发行流程。** 在干净产品工作树准备 Node 24.22.3 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
 
 ```sh
 pnpm install --prod --frozen-lockfile

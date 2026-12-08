@@ -25,6 +25,9 @@ export function stageKit(target){
  // No accidental overwrites; a new release is produced beside an installed release, never over it.
  if(existsSync(dir))throw Error('release directory already exists: '+dir)
  if(!existsSync(join(root,'.git')))throw Error('kit must be built from the product checkout')
+ const version=json(join(root,'package.json')).version
+ for(const name of names)if(json(join(root,'packages',name,'package.json')).version!==version)
+  throw Error('product and workspace version differ: '+name)
  const pin=execFileSync('git',['-C',join(root,'third_party/deepseek-harness'),'rev-parse','HEAD'],{encoding:'utf8'}).trim()
  if(pin!=='da0d9842537f4ce472691d53ad9467eaa5a0b0a8')throw Error('unexpected host source pin: '+pin)
  execFileSync(process.execPath,['scripts/prepare-bundle.ts'],{cwd:root,stdio:'inherit'})
@@ -36,11 +39,11 @@ export function stageKit(target){
   const pkg='packages/'+name,m=json(join(root,pkg,'package.json'))
   for(const f of ['package.json',...m.files])copy(join(root,pkg,f),join(dir,pkg,f))
  }
- writeFileSync(join(dir,'release-kit.json'),JSON.stringify({product:'dsh-cluskit',version:json(join(root,'package.json')).version,payloadSha256:payloadDigest(dir),sourceBase:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),host:pin,lockSha256:createHash('sha256').update(readFileSync(join(root,'pnpm-lock.yaml'))).digest('hex')},null,2)+'\n')
+ writeFileSync(join(dir,'release-kit.json'),JSON.stringify({product:'dsh-cluskit',version,payloadSha256:payloadDigest(dir),sourceBase:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),host:pin,lockSha256:createHash('sha256').update(readFileSync(join(root,'pnpm-lock.yaml'))).digest('hex')},null,2)+'\n')
 }
 export function sealRelease(dir=root){
  if(!existsSync(join(dir,'release-kit.json')))throw Error('not a release kit')
- if(Number(process.versions.node.split('.')[0])!==24 || (Number(process.versions.node.split('.')[1])<22||Number(process.versions.node.split('.')[1])===22&&Number(process.versions.node.split('.')[2])<3))throw Error('sealing must use the pinned Node 24 toolchain')
+ if(process.versions.node!=='24.22.3')throw Error('sealing must use Node 24.22.3')
  const manifest=json(join(dir,'release-kit.json')),scope=join(dir,'node_modules','@cluskit')
  if(manifest.payloadSha256!==payloadDigest(dir))throw Error('first-party release files changed after staging')
  if(createHash('sha256').update(readFileSync(join(dir,'pnpm-lock.yaml'))).digest('hex')!==manifest.lockSha256)throw Error('dependency lock changed after staging')

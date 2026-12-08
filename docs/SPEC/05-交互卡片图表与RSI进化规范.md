@@ -81,12 +81,12 @@
      - 子页 3：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
      - 子页 4：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg) 与 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页聚焦 Skill 手动多形态导入、正文/资源只读查看、三组离线盲测审查、签核生效与回滚管理**。
 6. **补充完整闭环右栏页签（资产拓扑 + 已受理基准修订预演 + 零模型确定性兜底）**：
-   - 见 [11-rightbar-topology-and-benchmark-revise.svg](../UI/11-rightbar-topology-and-benchmark-revise.svg)：补齐「打开资产拓扑视图」（机架/节点/IB 拓扑与 9 态过滤、定时发现状态）与「已受理基准修订预演（`reviseBenchmark` 锁定已派发、仅改未派发测项）」以及未配置模型时的纯确定性运维操作界面。
+   - 见 [11-rightbar-topology-and-benchmark-revise.svg](../UI/11-rightbar-topology-and-benchmark-revise.svg)：补齐「打开资产拓扑视图」（机架/节点/IB 拓扑与「全部」＋八态过滤、定时发现状态）与「已受理基准修订预演（`reviseBenchmark` 锁定已派发、仅改未派发测项）」以及未配置模型时的纯确定性运维操作界面。
 
 #### 2.1.1 UI 实测对齐、组件一致性与中文文案硬性规范
 
 1. **先实测 DSH Web 再画图/编码**：任何新页面或组件设计前，必须运行本地 `dsh web` 或核对 `third_party/deepseek-harness` 源码 DOM 与 CSS 尺寸（如右栏宽 `380px`、页签栏总高 `38px` / `.tabStrip` 内容带 `28px` / 右侧三钮 `.iconButton` `28×28px` + `15×15px` 矢量图标、弹窗 `824×752`），严禁凭空编造结构或用缩放失真的文字代替标准矢量图标。
-2. **全局跳转去向明确、按钮与 9 态标签全统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有跨视图动作钮（如 `05` 号图「打开资产拓扑视图」→ 右栏 DockKit「资产台账与拓扑」Tab、「查看完整性能曲线」→ 右栏新建「性能曲线」Tab、「在『文件』页签打开报告」→ 切至原生「文件」Tab）必须在页面与 `docs/UI/README.md` 建立清晰映射；所有资产九态生命周期状态无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
+2. **全局跳转去向明确、按钮与资产状态标签统一**：所有触发打开右侧详情的按钮统一命名为 **`查看详情`**；所有跨视图动作钮（如 `05` 号图「打开资产拓扑视图」→ 右栏 DockKit「资产台账与拓扑」Tab、「查看完整性能曲线」→ 右栏新建「性能曲线」Tab、「在『文件』页签打开报告」→ 切至原生「文件」Tab）必须在页面与 `docs/UI/README.md` 建立清晰映射；全部八种资产生命周期状态无论出现在交互卡片还是右侧栏中，**必须全部渲染为统一样式的圆角状态 Tag 胶囊**（如 `[待复核] → [待调试]`），严禁使用普通纯文本混排；列表行状态与权限标签必须按固定纵轴右对齐或等宽列对齐。
 3. **面向用户的通俗中文文案**：UI 界面（标题、徽标、状态胶囊、提示）**禁止**直接暴露内部代码字段或布尔表达式（禁止出现 `observe_only=true`、`readOnlyHint=true`、`destructiveHint=true`、`WAIT_RUNNING`、`recovery_quarantine` 等技术符号），必须转为易懂中文（如 **`仅只读观测`**、**`已验只读`**、**`危险写操作`**、**`远端运行中`**、**`恢复隔离中`**、**`待复审`**）。
 4. **「工作区」概念归属明确**：`plugin-ops-ui` 中的工作区直接复用 DSH 会话自身的 **`workingDirectory`**（对应 DockKit 原生 `文件` Tab 与会话面板「环境」路径），`materials/` 与 `outputs/` 即是个人运维助手专属工作目录下的两个受控子目录。
 5. **恢复隔离全局警示与 `stale` 漂移显性联动**：

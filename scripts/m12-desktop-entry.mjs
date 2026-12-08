@@ -2,17 +2,16 @@
 import { app, dialog } from 'electron'
 import { spawnSync } from 'node:child_process'
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { userInfo } from 'node:os'
+import { join } from 'node:path'
+import { resolveDesktopHome } from './m12-desktop-home.mjs'
 
 try {
-  const home = process.env.DSH_HOME?.trim() || join(homedir(), '.dsh-cluskit')
-  if (!isAbsolute(home) || resolve(home) === '/' || resolve(home) === join(homedir(), '.dsh') || resolve(home) === homedir())
-    throw new Error('Cluskit requires its own absolute DSH_HOME, separate from DeepSeek Harness.')
-  mkdirSync(home, { recursive: true, mode: 0o700 })
-  const safeHome = realpathSync(home)
-  if (safeHome === '/' || safeHome === join(realpathSync(homedir()), '.dsh') || safeHome === realpathSync(homedir()))
-    throw new Error('Cluskit cannot share the native DeepSeek Harness data directory.')
+  // Use the account's actual home, not a caller-controlled HOME override.
+  const user = userInfo().homedir
+  const safeHome = resolveDesktopHome(process.env.DSH_HOME?.trim() || join(user,'.dsh-cluskit'),user)
+  mkdirSync(safeHome,{recursive:true,mode:0o700})
+  if (realpathSync(safeHome)!==safeHome) throw new Error('Cluskit DSH_HOME changed during preparation.')
   const homeStat = lstatSync(safeHome)
   if (!homeStat.isDirectory() || (homeStat.mode & 0o022) !== 0 || (process.getuid && homeStat.uid !== process.getuid()))
     throw new Error('Cluskit DSH_HOME must be an owner-controlled directory.')

@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { desktopDmgName, desktopVersion, productVersion, productVersionKey } from './m12-desktop-version.mjs'
 
 const absolute = name => {
   const input = process.env[name]
@@ -13,6 +14,8 @@ const absolute = name => {
 const source = absolute('CLUSKIT_DESKTOP_SOURCE')
 const staged = absolute('CLUSKIT_DESKTOP_STAGED')
 const output = absolute('CLUSKIT_DESKTOP_OUTPUT')
+const release = desktopVersion(JSON.parse(readFileSync(join(staged,'release.json'),'utf8')).version)
+if (release.version !== productVersion) throw new Error('Desktop seal does not match the product version.')
 const repo = dirname(fileURLToPath(import.meta.url))
 const orcaAppIcon = realpathSync(fileURLToPath(new URL('../packages/bundle-cluskit/assets/icon-macos.png', import.meta.url)))
 const app = join(source, 'apps', 'desktop')
@@ -34,12 +37,12 @@ export default {
   ...upstream,
   appId,
   productName: 'DeepSeek OPS-HARNESS',
-  artifactName: 'DeepSeek-OPS-HARNESS-${version}-${arch}-adhoc.${ext}',
+  artifactName: desktopDmgName(release.version,'${arch}').replace(/\.dmg$/u,'.${ext}'),
   directories: { ...upstream.directories, output },
   // The derivative package must not advertise the same custom URL handler as the stock installed App.
   protocols: [],
-  extraMetadata: { ...metadata, name: '@cluskit/desktop', productName: 'DeepSeek OPS-HARNESS', main: 'lib/m12-desktop-entry.mjs' },
-  files: [...upstream.files, { from: repo, to: 'lib', filter: ['m12-desktop-entry.mjs'] }],
+  extraMetadata: { ...metadata, version: release.version, name: '@cluskit/desktop', productName: 'DeepSeek OPS-HARNESS', main: 'lib/m12-desktop-entry.mjs' },
+  files: [...upstream.files, { from: repo, to: 'lib', filter: ['m12-desktop-entry.mjs','m12-desktop-home.mjs'] }],
   // FileSet globs may omit PNPM's hidden virtual store. Copy the already sealed,
   // relocatable closure before signing, preserving its relative links and native modes.
   async afterPack(context) {
@@ -56,7 +59,10 @@ export default {
       if (!resolved.startsWith(realpathSync(destination)+'/')) throw new Error('Packaged resource escaped the application bundle.')
     }
   },
-  mac: { ...upstream.mac, icon: orcaAppIcon, target: targets, notarize: false, identity: '-' },
+  mac: { ...upstream.mac, icon: orcaAppIcon, target: targets,
+    bundleShortVersion: release.shortVersion, bundleVersion: release.bundleVersion,
+    extendInfo: { ...upstream.mac.extendInfo, [productVersionKey]:release.version },
+    notarize: false, identity: '-' },
   dmg: { ...upstream.dmg, format: 'UDZO', sign: false, writeUpdateInfo: false },
   publish: null,
 }

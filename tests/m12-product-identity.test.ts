@@ -21,7 +21,7 @@ it.each(['DSH 本地构建','DSH Local Build'])('rebrands the pinned desktop she
  expect(productDocumentTitle(`My ${brand} notes`)).toBe(`My ${brand} notes`)
 })
 
-const {opsWelcomeBrand,prepareWelcomeBrand}=await import(pathToFileURL(resolve('scripts/m12-desktop-package.mjs')).href)
+const {opsWelcomeBrand,prepareWelcomeBrand,rebrandDesktopAbout}=await import(pathToFileURL(resolve('scripts/m12-desktop-package.mjs')).href)
 
 it('renders the pinned welcome artwork as one balanced 472×40 SVG with a centered OPS badge',()=>{
  const svg:string=opsWelcomeBrand(resolve('third_party/deepseek-harness'))
@@ -59,4 +59,19 @@ it('renders the pinned welcome artwork as one balanced 472×40 SVG with a center
 
 it('does not access unused source artwork or claim a new welcome asset when repackaging a signed app',()=>{
  expect(prepareWelcomeBrand(resolve('does-not-exist'),'/signed/DeepSeek OPS-HARNESS.app')).toEqual({})
+})
+
+
+it('rebrands only the pinned native About presentation and rejects a missing expected marker',()=>{
+ const locale=readFileSync(resolve('third_party/deepseek-harness/apps/desktop/src/locale.ts'),'utf8')
+ // Rollup uses double quotes for these compiled locale values.
+ const fields=locale.replace(/^(\s*(?:aboutMenu|aboutProduct): )'([^']+)',/gmu,'$1"$2",')
+ const native='\n  applicationName: "DeepSeek Harness",\n  attributions: "DeepSeek Harness",'
+ const compiled=fields+native
+ const branded=rebrandDesktopAbout(compiled)
+ expect(branded).toContain('aboutMenu: "关于 DeepSeek OPS-HARNESS"')
+ expect(branded).toContain('applicationName: "DeepSeek OPS-HARNESS"')
+ expect(branded).toContain("quitApplication: '退出 DeepSeek Harness'")
+ expect(branded).toContain('attributions: "DeepSeek Harness"')
+ expect(()=>rebrandDesktopAbout(fields)).toThrow(/Pinned Desktop About marker changed/u)
 })
