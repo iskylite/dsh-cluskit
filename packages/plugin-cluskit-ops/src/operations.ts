@@ -1,7 +1,7 @@
 import {assertQualityDependencies} from './benchmark-runner.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {SQLOutputValue} from 'node:sqlite'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import type {BenchReceipt as Receipt,CluskitPool} from './cluskit-pool.ts'
 import {assertFrozenBenchmarkPreflight,validateBenchmarkTargetArguments,type BenchmarkAdapterCapacity,type FrozenBenchmarkPreflight} from './preflight.ts'
 import {acquirePhysicalHolds,releasePhysicalHolds,beginRecoveryLookup,confirmRecoveryLookup} from './physical-holds.ts'

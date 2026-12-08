@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
-import type {} from '@clusclaw/plugin-ops-store'
+import type {} from '@cluskit/plugin-ops-store'
 import { hostReplayModel, ReplayEval, type CorrectionSource } from './replay-eval.ts'
 
 /** The browser provides a pointer, never a message body, turn-nonce or evidence. */
@@ -14,7 +14,7 @@ export function installReplay(ctx:Context,privateSkillsRoot:string):ReplayEval {
       return event?{sessionId,messageId,seq:Number(event.seq)}:null
     }catch{return null}
   }
-  const svc=new ReplayEval(ctx.clusclawDb,hostReplayModel(ctx.llm),privateSkillsRoot,{getAssistantSource})
+  const svc=new ReplayEval(ctx.cluskitDb,hostReplayModel(ctx.llm),privateSkillsRoot,{getAssistantSource})
   const sweep=()=>{
     try{svc.syncAccepted()}
     catch{ctx.logger.warn('RSI accepted-task evidence sweep deferred')}

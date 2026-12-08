@@ -197,7 +197,7 @@ describe('G4 explicit reviewed-generation reconciliation after offline restore',
   }finally{original.close()}
   const snapshot=backup(home,archive)
   expect(restore(dest,archive)).toMatchObject({generation:2,quarantined:true,sha256:snapshot.sha256})
-  const db=new OpsDatabase(join(dest,'clusclaw','ops.db'),false);dbs.add(db)
+  const db=new OpsDatabase(join(dest,'cluskit','ops.db'),false);dbs.add(db)
   return {q,opId,db,e:engine(db,p,()=>now+5000)}
  }
  it('ordinary lookups only audit; explicit lookup after review releases independently proved old original holds and no newer holds',async()=>{

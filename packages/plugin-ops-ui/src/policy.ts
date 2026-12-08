@@ -1,4 +1,4 @@
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {ReasoningEffortId} from '@deepseek-ai/dsh-llm'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 export const modes=['staged_routing','single_model','deterministic_only'] as const
@@ -7,7 +7,7 @@ export interface PolicyView {mode:PolicyMode;router:string|null;worker:string|nu
 export interface PolicyState {active:PolicyView;effectiveNext:PolicyView;revision:number}
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 const detailedPolicy='下回合详细模型策略'
-const activeId='clusclaw-assistant-policy',nextId='clusclaw-assistant-pending'
+const activeId='cluskit-assistant-policy',nextId='cluskit-assistant-pending'
 const missing:PolicyView={mode:'staged_routing',router:null,worker:null,eval:null}
 function view(row:ReturnType<ReturnType<Tx['prepare']>['get']>):PolicyView{
  if(!row)return {...missing}
@@ -32,7 +32,7 @@ export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  if(current(tx))return
  const route=model?encodeRoute(model):null
  tx.prepare('INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at) VALUES(?,?,?,?,?,?,1,1,?)')
- .run(activeId,'个人运维助手','staged_routing',route,route,null,now)
+ .run(activeId,'运维助手','staged_routing',route,route,null,now)
 }
 export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevision:number,now:number):PolicyState{
  assertAssistant(tx,session);assertNotQuarantined(tx)

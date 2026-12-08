@@ -1,8 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
-import type {Gateway} from '@clusclaw/plugin-ops-mcp'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
-import {physicalLeaves} from '@clusclaw/plugin-cluster-ledger'
+import type {Gateway} from '@cluskit/plugin-ops-mcp'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {physicalLeaves} from '@cluskit/plugin-cluster-ledger'
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Wire=Pick<Gateway,'nhcCatalog'|'callNhc'>

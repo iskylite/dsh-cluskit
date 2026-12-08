@@ -52,13 +52,13 @@ function protectLiveEvidence(target:OpsDatabase,candidate:OpsDatabase){
   })
  }
 }
-const files=[...roots,'clusclaw/ops.db','clusclaw/instance.key'] as const
+const files=[...roots,'cluskit/ops.db','cluskit/instance.key'] as const
 interface Intent {name:string;existed:boolean;install:boolean}
 const journalName='restore-installing'
 // Installation is multi-root. The durable intent and retained originals, not multiple
 // renames pretending to be atomic, make the transition recoverable under the owner lock.
 function rollback(home:string){
- const marker=join(home,'clusclaw',journalName)
+ const marker=join(home,'cluskit',journalName)
  if(!stat(marker))return
  if(!lstatSync(marker).isDirectory())fail('unsafe restore marker')
  const recipe=join(marker,'intent.json')
@@ -79,13 +79,13 @@ function rollback(home:string){
  if(s)rmSync(abandoned,{recursive:true});rmSync(marker,{recursive:true});syncDir(dirname(marker))
 }
 function install(home:string,stage:string,fresh:boolean){
- const marker=join(home,'clusclaw',journalName);mkdirSync(marker,{mode:0o700})
+ const marker=join(home,'cluskit',journalName);mkdirSync(marker,{mode:0o700})
  try{
   const intents=files.map(name=>{
    plainAncestors(home,name)
    const present=stat(join(home,name))
    if(present&&present.isSymbolicLink())fail('refusing to replace linked target')
-   return {name,existed:Boolean(present),install:name==='clusclaw/instance.key'?fresh:Boolean(stat(join(stage,name)))}
+   return {name,existed:Boolean(present),install:name==='cluskit/instance.key'?fresh:Boolean(stat(join(stage,name)))}
   })
   // Commit the intent atomically; an interrupted write cannot become a half-parsed journal.
   const tempRecipe=join(stage,'install-intent.json')
@@ -93,7 +93,7 @@ function install(home:string,stage:string,fresh:boolean){
   writeFileSync(tempRecipe,JSON.stringify({intents,stageName:basename(stage),dev:String(st.dev),ino:String(st.ino)}),{flag:'wx',mode:0o600,flush:true})
   renameSync(tempRecipe,join(marker,'intent.json'));syncDir(marker);syncDir(dirname(marker))
   for(const [n,i] of intents.entries()){
-   if(i.name==='clusclaw/instance.key'&&!fresh)continue
+   if(i.name==='cluskit/instance.key'&&!fresh)continue
    const p=join(home,i.name)
    if(!i.existed&&!i.install)continue
    mkdir(dirname(p))
@@ -132,7 +132,7 @@ function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquir
   const copied=archiveFiles(path,stage);same(initial,copied,'archive changed during restore')
   same(manifest.files,archiveFiles(stage).entries,'copied archive differs')
   same(digest,readManifest(path).digest,'manifest changed during restore')
-  const file=join(stage,'clusclaw','ops.db');inspectDb(file)
+  const file=join(stage,'cluskit','ops.db');inspectDb(file)
   const candidate=new OpsDatabase(file,false,true)
   let owner:ReturnType<typeof acquireStoreOwner>|undefined
   let closed=false
@@ -147,7 +147,7 @@ function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquir
     const current=new OpsDatabase(target.file,false)
     try{protectLiveEvidence(current,candidate);targetGen=Number(current.getRuntimeState().recovery_generation)}finally{current.close()}
     if(stat(target.file+'-wal')||stat(target.file+'-shm'))fail('target database still open')
-   }else writeFileSync(join(stage,'clusclaw','instance.key'),randomBytes(32),{flag:'wx',mode:0o600,flush:true})
+   }else writeFileSync(join(stage,'cluskit','instance.key'),randomBytes(32),{flag:'wx',mode:0o600,flush:true})
    const gen=Math.max(targetGen,oldGen)+1
    if(!Number.isSafeInteger(gen))fail('recovery generation exhausted')
    revoke(candidate)

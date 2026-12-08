@@ -85,8 +85,8 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
  const owner=openStore(home,()=>{},{preserveVersion:true});let stage:string|undefined, scratch:string|undefined
  try{
   const db=owner.db;rejectUnsettled(db);guard?.(db);const v=db.dataVersion()
-  stage=mkdtempSync(join(dirname(target),'.clusclaw-backup-'));scratch=mkdtempSync(join(dirname(target),'.clusclaw-vacuum-'))
-  const raw=join(scratch,'source.db'),final=join(stage,'clusclaw','ops.db')
+  stage=mkdtempSync(join(dirname(target),'.cluskit-backup-'));scratch=mkdtempSync(join(dirname(target),'.cluskit-vacuum-'))
+  const raw=join(scratch,'source.db'),final=join(stage,'cluskit','ops.db')
   mkdir(dirname(final));db.vacuumInto(raw);chmodSync(raw,0o600)
   const snap=new OpsDatabase(raw,false)
   let generation:number, deps:Dependency[]

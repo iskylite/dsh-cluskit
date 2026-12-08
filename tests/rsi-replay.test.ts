@@ -13,8 +13,8 @@ const hostBase=createRequire(host.resolve('@deepseek-ai/dsh-base/package.json'))
 import { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
 import { ReplayEval, hostReplayModel, type ReplayInput, type ReplayModel } from '../packages/plugin-rsi-eval/src/replay-eval.ts'
 import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
-import { backup as clusclawBackup } from '../packages/plugin-ops-store/src/backup.ts'
-import { restore as clusclawRestore, releaseQuarantine } from '../packages/plugin-ops-store/src/restore.ts'
+import { backup as cluskitBackup } from '../packages/plugin-ops-store/src/backup.ts'
+import { restore as cluskitRestore, releaseQuarantine } from '../packages/plugin-ops-store/src/restore.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { sha } from '../packages/plugin-rsi-eval/src/skill-publish.ts'
 
@@ -243,10 +243,10 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     mkdirSync(home,{mode:0o700})
     openStore(home,()=>{}).close()
     const from=new DatabaseSync(join(f.dir,'ops.db'),{readOnly:true})
-    try{await sqliteBackup(from,join(home,'clusclaw','ops.db'))}finally{from.close()}
-    clusclawBackup(home,archive)
-    expect(clusclawRestore(destination,archive)).toMatchObject({quarantined:true,generation:2})
-    const reopened=openStore(destination,()=>{}),privateRoot=join(destination,'clusclaw','skills-private')
+    try{await sqliteBackup(from,join(home,'cluskit','ops.db'))}finally{from.close()}
+    cluskitBackup(home,archive)
+    expect(cluskitRestore(destination,archive)).toMatchObject({quarantined:true,generation:2})
+    const reopened=openStore(destination,()=>{}),privateRoot=join(destination,'cluskit','skills-private')
     const after=new ReplayEval(reopened.db,async()=>{throw new Error('restore unexpectedly dispatched a model')},privateRoot)
     try{
       expect(existsSync(privateRoot)).toBe(false)

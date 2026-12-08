@@ -61,7 +61,7 @@ const nativeOwners = {
 const nativeRoutes = new Set(Object.keys(nativeOwners))
 /**
  * Exact row IDs/specifiers from the pinned alpha.4 Base/Web/agent-preset/
- * Desktop patch files and the bundled six Clusclaw rows. The first table only
+ * Desktop patch files and the bundled six Cluskit rows. The first table only
  * compresses spelling; it is not a wildcard for packages in the DSH namespace.
  */
 const dshIdPkgPairs = new Map<string,string>(`
@@ -87,11 +87,11 @@ web-deepseek-api web-fetch-http web-search-deepseek workflow-ptc working-directo
 for (const line of `
 approval @deepseek-ai/dsh-user-approval
 authentication-token @deepseek-ai/dsh-host-authentication-token
-clusclaw-ledger @clusclaw/plugin-cluster-ledger
-clusclaw-ops-engine @clusclaw/plugin-cluskit-ops
-clusclaw-ops-store @clusclaw/plugin-ops-store
-clusclaw-ops-ui @clusclaw/plugin-ops-ui
-clusclaw-rsi-eval @clusclaw/plugin-rsi-eval
+cluskit-ledger @cluskit/plugin-cluster-ledger
+cluskit-ops-engine @cluskit/plugin-cluskit-ops
+cluskit-ops-store @cluskit/plugin-ops-store
+cluskit-ops-ui @cluskit/plugin-ops-ui
+cluskit-rsi-eval @cluskit/plugin-rsi-eval
 compaction cordis:group
 connection @deepseek-ai/dsh-client-connection
 credentials @deepseek-ai/dsh-credentials-local
@@ -106,7 +106,7 @@ job-controller @deepseek-ai/dsh-api-job-controller
 jobs @deepseek-ai/dsh-jobs-local
 llm-deepseek @deepseek-ai/dsh-llm-deepseek-api-key
 locale @deepseek-ai/dsh-client-locale
-mcp-manager @clusclaw/plugin-ops-mcp
+mcp-manager @cluskit/plugin-ops-mcp
 modules @deepseek-ai/dsh-client-modules
 open-in-app @deepseek-ai/dsh-host-open-in-app
 permission @deepseek-ai/dsh-permission-presets

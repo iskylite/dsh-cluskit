@@ -1,5 +1,5 @@
 {
-  "name": "@clusclaw/plugin-cluster-ledger",
+  "name": "@cluskit/plugin-cluster-ledger",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "dist"
   ],
   "dependencies": {
-    "@clusclaw/plugin-ops-store": "workspace:*",
-    "@clusclaw/plugin-ops-mcp": "workspace:*",
+    "@cluskit/plugin-ops-store": "workspace:*",
+    "@cluskit/plugin-ops-mcp": "workspace:*",
     "@deepseek-ai/cordis": "4.2.0-alpha.3",
     "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4",

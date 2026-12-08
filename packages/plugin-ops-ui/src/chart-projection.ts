@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import type {BenchmarkChartSnapshot,ChartAxis,ChartBinding,ChartMatrix,ChartResidual,ChartSeries} from './chart-contract.ts'
 import {hplLines,measuredNumber,osuLines,streamLines} from './chart-parsers.ts'
 
@@ -37,7 +37,7 @@ const nodeAlias=(x:string)=>{
 }
 const stringList=(x:unknown):x is string[]=>Array.isArray(x)&&x.length<=1024&&x.every(label)&&new Set(x).size===x.length
 const later=(a:ChartSeries,b:ChartSeries)=>Number(b.axis==='progress_pct')-Number(a.axis==='progress_pct')
-const evidenceUri=(v:unknown):v is string=>typeof v==='string'&&/^clusclaw:\/\/benchmark-evidence\/bench-evidence-[a-z0-9]{64}(?:-original)?$/u.test(v)
+const evidenceUri=(v:unknown):v is string=>typeof v==='string'&&/^cluskit:\/\/benchmark-evidence\/bench-evidence-[a-z0-9]{64}(?:-original)?$/u.test(v)
 const warn=(s:Set<string>,message:string)=>{if(s.size<20)s.add(message)}
 
 export function chartSnapshot(tx:Tx,{taskId,operationId}:{taskId:string;operationId?:string}):BenchmarkChartSnapshot{
@@ -203,7 +203,7 @@ export function chartSnapshot(tx:Tx,{taskId,operationId}:{taskId:string;operatio
     !integer(p.round)||p.round<1||!integer(p.sampleOrdinal)||!Array.isArray(observations)||observations.length>128)continue
   const benchmark=recipe(p.benchmark),operationId=r.operation_id,round=p.round,targets=p.targets
   const source=r.effect_state==='completed'||r.effect_state==='failed'?'event_replay':'progress_event'
-  const ref='clusclaw://benchmark-sample/'+id(operationId,r.sample_id,r.source_seq)
+  const ref='cluskit://benchmark-sample/'+id(operationId,r.sample_id,r.source_seq)
   for(const raw of observations){
    const o=obj(raw),dims=obj(o?.dimensions),value=measuredNumber(o?.value),unit=o?.unit
    if(value===null||typeof unit!=='string'||budget<=0)continue

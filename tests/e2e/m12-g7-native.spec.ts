@@ -35,7 +35,7 @@ test('G7 native 1280×820 ordinary scope is opt-in, exactly one read-only wire, 
   const control=join(p.dir,'g7-mcp.json'),wire=join(p.dir,'g7-stdio-events.txt')
   await writeFile(control,'{}',{mode:0o600})
   peer=await prepareG7Peer(p.home)
-  const env={...g7Credential,CLUSCLAW_G2_TEST_CREDENTIAL:'g7-private-fixture-token'}
+  const env={...g7Credential,CLUSKIT_G2_TEST_CREDENTIAL:'g7-private-fixture-token'}
   const assistant=await arrangeG7Assistant(p.home)
   await fixtureHistory(p.home,assistant) // protected work items that ordinary conversations must not mutate
   phase='native private profile login'
@@ -46,7 +46,7 @@ test('G7 native 1280×820 ordinary scope is opt-in, exactly one read-only wire, 
   expect(assistantIdentity(p.home)).toBe(assistant)
   phase='register real test-only MCP'
   const config={transport:'stdio',command:process.execPath,args:[
-   fileURLToPath(new URL('../fixtures/m4-gateway-stdio.mjs',import.meta.url)),control,wire],env:['CLUSCLAW_G2_TEST_CREDENTIAL']}
+   fileURLToPath(new URL('../fixtures/m4-gateway-stdio.mjs',import.meta.url)),control,wire],env:['CLUSKIT_G2_TEST_CREDENTIAL']}
   const prepared=await invoke<{digest:string;config:object}>(page,'cluskit.mcp/preview',{config})
   const connected=await invoke<{connectionId:string;revision:number}>(page,'cluskit.mcp/save',{name:'G7 受控只读试验台',previewDigest:prepared.digest,config:prepared.config})
   await invoke(page,'cluskit.mcp/syncTools',connected)

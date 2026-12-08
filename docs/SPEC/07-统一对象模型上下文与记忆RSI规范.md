@@ -4,9 +4,9 @@
 
 ---
 
-## 1. 选型结论与原 Clusclaw 演进教训
+## 1. 选型结论与原 Cluskit 演进教训
 
-在原 Go 版 Clusclaw（v135 → v136 演进及调研 `OpsHarness / SDO / G-Memory`）中，早期曾设计通用 `domain_object_types`、`domain_relation_types`、`operational_cases` 与重型通用双时态引擎，并在生产实践中**主动退役**了这批过重元数据表。经验教训表明：
+在原 Go 版 Cluskit（v135 → v136 演进及调研 `OpsHarness / SDO / G-Memory`）中，早期曾设计通用 `domain_object_types`、`domain_relation_types`、`operational_cases` 与重型通用双时态引擎，并在生产实践中**主动退役**了这批过重元数据表。经验教训表明：
 - **不做重型 RDF / OWL 运行时元模型**：通用动态 Schema 会增加 SQLite 事务路径复杂度、模糊状态所有权，并造成模型推理时的结构漂移；
 - **收敛为「轻量 UModel 骨架 + 强约束业务本体（Operational Ontology）」融合方案**：
   1. **轻量 UModel 骨架（Entity – Link – Data 统一挂接）**：所有物理与业务事实围绕稳定主键 `object_ref` 统一挂载，实现“从任意资产/故障/任务入口一跳联查全链路”；
@@ -33,7 +33,7 @@
 
 ### 2.2 三类显式分离关系边（Link）
 
-严格遵循原 Clusclaw §5.2 原则——**位置、归属、拓扑依赖必须分表/分类型显式存储**，全部沉淀于 `asset_topology_relations`：
+严格遵循原 Cluskit §5.2 原则——**位置、归属、拓扑依赖必须分表/分类型显式存储**，全部沉淀于 `asset_topology_relations`：
 
 1. **`located_in`（物理位置链）**：`DC → Rack → U 位 → Node`，仅表达空间部署坐标，位置移动不自动变更业务归属权。
 2. **`belongs_to`（权属与结构归属）**：`physical_parent` / `physical_component`，决定 `POD` 整组成员校验、D-17 整组占用锁与整组上线门禁边界。

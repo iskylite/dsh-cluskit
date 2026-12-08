@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {apply as installOpsUi} from '../packages/plugin-ops-ui/src/index.ts'
 import {installOpsUiHost} from '../packages/plugin-ops-ui/src/host.ts'
@@ -97,7 +97,7 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
   const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.ui',method,args:{request}})
   const service=ctx.cluskitUi.service
-  ctx.clusclawDb.writeTx((tx:any)=>{
+  ctx.cluskitDb.writeTx((tx:any)=>{
    tx.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
    seedPolicy(tx,{provider,model:route},1)
    tx.prepare('UPDATE model_routing_policies SET worker_model_ref=? WHERE is_active_assistant=1').run(provider+'/'+worker)
@@ -124,7 +124,7 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
   ordinary.followup(message('ordinary'))
   await ordinary.whenIdle()
   expect(received.at(-1)).toEqual({model:'native',aborted:false})
-  ctx.clusclawDb.writeTx((tx:any)=>{tx.prepare('UPDATE runtime_state SET recovery_quarantine=1').run()})
+  ctx.cluskitDb.writeTx((tx:any)=>{tx.prepare('UPDATE runtime_state SET recovery_quarantine=1').run()})
   const before=assistant.session.seq
   expect(await send('openAssistant',{})).toEqual({sessionId:'assistant'})
   expect(assistant.session.seq).toBe(before)
@@ -172,7 +172,7 @@ it('counts signed acceptances independently of bounded recent history and locate
  }finally{db.close();rmSync(path,{recursive:true,force:true})}
 })
 
-it('opens the exact durable assistant read-only while another native JSONL persistence owns its writer', async()=>{
+it.each([false,true])('opens the exact durable assistant without claiming its writer and only repairs the registered group title outside quarantine (quarantined=%s)', async(quarantined)=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-writer-held-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis',dsh),writer=new Context(),reader=new Context()
@@ -195,15 +195,64 @@ it('opens the exact durable assistant read-only while another native JSONL persi
   await reader.plugin((await load('@deepseek-ai/dsh-workspace')).default)
   await reader.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
   await reader.plugin(Ops)
-  reader.clusclawDb.writeTx((tx:any)=>tx.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(sessionId))
-  const workspace=await reader.workspaceRegistry.create(cwd,'运维工作区')
+  reader.cluskitDb.writeTx((tx:any)=>tx.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(sessionId))
+  // The host may discover cwd via the persisted header before create() runs.
+  const workspace=await reader.workspaceRegistry.create(cwd)
   await workspace.attachSession(sessionId)
+  await workspace.setTitle('个人运维助手')
+  expect(workspace.title).toBe('个人运维助手')
+  const setTitle=vi.spyOn(workspace,'setTitle')
+  if(quarantined)reader.cluskitDb.writeTx((tx:any)=>tx.prepare('UPDATE runtime_state SET recovery_quarantine=1 WHERE singleton=1').run())
   const host=installOpsUiHost(reader)
   await expect(reader.sessionPersistence.open(sessionId,'write')).rejects.toMatchObject({name:'SessionAlreadyOwnedError'})
   expect(await host.openAssistant()).toEqual({sessionId,workspaceId:workspace.id})
+  expect(setTitle).toHaveBeenCalledTimes(quarantined?0:1)
+  expect(workspace.title).toBe(quarantined?'个人运维助手':'运维助手')
   expect(reader.sessions.get(sessionId)).toBeUndefined() // navigation did not resume the Agent
   expect((await held.read()).events.map((e:any)=>e.type)).toEqual(['turn/start']) // no recovery writes
   await expect(reader.sessionPersistence.open(sessionId,'write')).rejects.toMatchObject({name:'SessionAlreadyOwnedError'})
+ }finally{
+  await held?.close();await reader.fiber.dispose();await writer.fiber.dispose()
+  if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior
+  rmSync(home,{recursive:true,force:true})
+ }
+})
+
+it('reuses the assistant workspace and retires the old sidebar group title instead of adding a group',async()=>{
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-retitle-'))),prior=process.env.DSH_HOME
+ process.env.DSH_HOME=home
+ const {Context}=await load('@deepseek-ai/cordis',dsh),writer=new Context(),reader=new Context()
+ const jsonl=await load('@deepseek-ai/dsh-session-persistence-jsonl')
+ const sessionId='session-cluskit-real-retitle-test',root=join(home,'sessions'),
+  cwd=join(home,'cluskit','workspaces','assistant')
+ let held:any
+ try{
+  await writer.plugin(jsonl,{root,compression:'none'})
+  const {buildSessionHeader}=await load('@deepseek-ai/dsh-session')
+  held=await writer.sessionPersistence.create(buildSessionHeader(sessionId,{cwd}))
+  await held.append([{type:'turn/start',seq:0,time:Date.now(),data:{turn:1}}])
+  await reader.plugin(jsonl,{root,compression:'none'})
+  await reader.plugin((await load('@deepseek-ai/dsh-session-store')).default)
+  await reader.plugin((await load('@deepseek-ai/dsh-session-projection')).default)
+  await reader.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
+  await reader.plugin((await load('@deepseek-ai/dsh-storage')).default)
+  await reader.plugin(await load('@deepseek-ai/dsh-storage-json'),{root:join(home,'storages')})
+  await reader.plugin(await load('@deepseek-ai/dsh-storage-domain'),{backend:'json'})
+  await reader.plugin((await load('@deepseek-ai/dsh-workspace')).default)
+  await reader.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
+  await reader.plugin(Ops)
+  reader.cluskitDb.writeTx((tx:any)=>tx.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(sessionId))
+  // 助手目录必须排在 Ops 之后创建：~/.dsh-cluskit/cluskit 里出现没有 ops.db 的子目录会被判为损坏实例。
+  // 目录与插件私有目录同规则：0700。
+  mkdirSync(cwd,{recursive:true,mode:0o700})
+  // 旧版本遗留：助手目录上已有工作区，标题仍是「运维工作区」。
+  const stale=await reader.workspaceRegistry.create(cwd,'运维工作区')
+  const host=installOpsUiHost(reader)
+  expect(await host.openAssistant()).toEqual({sessionId,workspaceId:stale.id})
+  expect(stale.title).toBe('运维助手')
+  // 重复打开只会复用同一实体，侧栏不会多出一行分组。
+  expect(await host.openAssistant()).toEqual({sessionId,workspaceId:stale.id})
+  expect(reader.workspaceRegistry.list().map((w:any)=>[w.path,w.title])).toEqual([[cwd,'运维助手']])
  }finally{
   await held?.close();await reader.fiber.dispose();await writer.fiber.dispose()
   if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior

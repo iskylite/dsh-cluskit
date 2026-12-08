@@ -1,5 +1,5 @@
 {
-  "name": "@clusclaw/plugin-ops-ui",
+  "name": "@cluskit/plugin-ops-ui",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,11 +12,11 @@
     "dist"
   ],
   "dependencies": {
-    "@clusclaw/plugin-cluskit-ops": "workspace:*",
-    "@clusclaw/plugin-cluster-ledger": "workspace:*",
-    "@clusclaw/plugin-ops-mcp": "workspace:*",
-    "@clusclaw/plugin-ops-store": "workspace:*",
-    "@clusclaw/plugin-rsi-eval": "workspace:*",
+    "@cluskit/plugin-cluskit-ops": "workspace:*",
+    "@cluskit/plugin-cluster-ledger": "workspace:*",
+    "@cluskit/plugin-ops-mcp": "workspace:*",
+    "@cluskit/plugin-ops-store": "workspace:*",
+    "@cluskit/plugin-rsi-eval": "workspace:*",
     "@deepseek-ai/cordis": "4.2.0-alpha.3",
     "@deepseek-ai/dsh-action-cards": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-agent": "0.2.3-alpha.4",

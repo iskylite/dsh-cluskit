@@ -23,7 +23,7 @@ const privateSection='cluskit-ops-context'
 const requests=[],retryHooks=[],prepares=[]
 let handle, taskId, forkReport
 const forks=[]
-const read=(q,...p)=>ctx.clusclawDb.readTx(d=>d.prepare(q).all(...p))
+const read=(q,...p)=>ctx.cluskitDb.readTx(d=>d.prepare(q).all(...p))
 const print=(data)=>process.stdout.write('rsi-host: '+JSON.stringify({pid:process.pid,pin,...data})+'\n')
 const user=(value)=>llm.createUserMessage({content:[{type:'text',text:value}],source:{kind:'user'}})
 const hasRaw=(d)=>d?.source?.kind==='runtime-context'&&(d.source.sections??[]).some(x=>x.name===privateSection)
@@ -34,14 +34,14 @@ class Adapter extends llm.LlmAdapter {
  }
  async prepareCall(provider,model,signal){
   prepares.push({provider,model,activeSelections:read("SELECT count(*) n FROM rsi_context_selections WHERE state='selected'")[0].n})
-  if(phase==='revise'&&prepares.length===1)ctx.clusclawDb.writeTx(d=>{
+  if(phase==='revise'&&prepares.length===1)ctx.cluskitDb.writeTx(d=>{
    if(d.prepare("UPDATE tasks SET revision=revision+1 WHERE id=?").run(taskId).changes!==1)throw Error('challenge must modify the existing task')
   })
-  if(phase==='policy'&&prepares.length===1)ctx.clusclawDb.writeTx(d=>{
+  if(phase==='policy'&&prepares.length===1)ctx.cluskitDb.writeTx(d=>{
    if(d.prepare("UPDATE model_routing_policies SET revision=revision+1 WHERE policy_id='m8-host'").run().changes!==1)
      throw Error('challenge must modify the active policy')
   })
-  if(phase==='overlay'&&prepares.length===1)ctx.clusclawDb.writeTx(d=>{
+  if(phase==='overlay'&&prepares.length===1)ctx.cluskitDb.writeTx(d=>{
     d.prepare('INSERT INTO rsi_turn_inputs(session_id,turn,task_id,object_refs_json,material_ids_json,created_at) VALUES(?,1,?,?,?,?)')
       .run(sessionId,taskId,'["changed-overlay"]','[]',Date.now())
   })
@@ -107,14 +107,14 @@ try{
   if(!taskId)throw Error('prior proven receipt fixture was not persisted')
   handle=await ctx.agents.resume({resumeSessionId:sessionId,agentOptions})
  }else{
- ctx.clusclawDb.writeTx(d=>{
+ ctx.cluskitDb.writeTx(d=>{
   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(assistantId)
   d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,worker_model_ref,is_active_assistant,updated_at) VALUES('m8-host','Offline host fixture','single_model',?,1,?)").run(provider+'/'+model,Date.now())
  })
  handle=await ctx.agents.create({sessionId,agentOptions})
  if(phase!=='ordinary'){
-  taskId=ctx.clusclawDb.tasks.createTask(sessionId,'Do a test-receipt bound action')
-  ctx.clusclawDb.tasks.bindTurn(taskId,1,1)
+  taskId=ctx.cluskitDb.tasks.createTask(sessionId,'Do a test-receipt bound action')
+  ctx.cluskitDb.tasks.bindTurn(taskId,1,1)
  }
  handle.agent.followup(user('M8 run on offline fixture only'))
  }

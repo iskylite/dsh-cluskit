@@ -1,5 +1,0 @@
-- insert:
-    - id: clusclaw-maintenance
-      name: '@clusclaw/plugin-ops-store'
-      config:
-        offline: true

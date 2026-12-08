@@ -29,7 +29,7 @@ it('real Typert owner can inspect saved work when provider is absent, while gues
   await ctx.plugin((await load('@deepseek-ai/dsh-typert-registry')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-remote-access')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-gateway')).default)
-  ctx.provide('clusclawDb',store);await ctx.plugin(Bench)
+  ctx.provide('cluskitDb',store);await ctx.plugin(Bench)
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',req),owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const invoke=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.bench',method,args:{request}})
   db.writeTx(d=>{
@@ -52,7 +52,7 @@ it('real Typert owner can inspect saved work when provider is absent, while gues
   await expect(invoke('reconcileUnknown',{operationId:'op',confirmRestoredSettlement:true,expectedRecoveryGeneration:2})).rejects.toThrow('original_provider_unavailable')
 
   await expect(invoke('reconcileUnknown',{operationId:'op'},guest)).rejects.toThrow()
-  expect(()=>ctx.clusclawBenchRemote.reconcileUnknown({operationId:'op'})).toThrow('benchmark_owner_required')
+  expect(()=>ctx.cluskitBenchRemote.reconcileUnknown({operationId:'op'})).toThrow('benchmark_owner_required')
   for(const method of ['dispatch','dispatchAccepted','bench_run','cancel','activate','releasePhysicalHolds','preparePreflight','pollRemote','start','close'])await expect(invoke(method,{})).rejects.toThrow()
   expect(db.readTx(d=>d.prepare("SELECT (SELECT count(*) FROM ops_operations) ops,(SELECT count(*) FROM ops_effect_receipts) evidence,(SELECT count(*) FROM physical_holds) holds").get())).toEqual({ops:1,evidence:0,holds:0})
  }finally{await ctx.fiber.dispose();handle.close();rmSync(home,{recursive:true,force:true})}

@@ -1,0 +1,24 @@
+# Native Messages does not publish final merged extension bytes. The project profile omits
+# only optional package telemetry so its per-POST admission can bound the complete body.
+- id: plugin-package-inventory-deepseek
+  config:
+    enabled: false
+# Private profile replaces the native auto-registering MCP manager. Nothing is opened until the owner requests a handshake.
+- insert:
+    - id: cluskit-ops-store
+      name: '@cluskit/plugin-ops-store'
+    - id: mcp-manager
+      name: '@cluskit/plugin-ops-mcp'
+      inject: [cluskitDb, tools, typert]
+    - id: cluskit-ledger
+      name: '@cluskit/plugin-cluster-ledger'
+      inject: [cluskitDb, opsMcp, typert]
+    - id: cluskit-ops-engine
+      name: '@cluskit/plugin-cluskit-ops'
+      inject: [cluskitDb, opsMcp, typert]
+    - id: cluskit-rsi-eval
+      name: '@cluskit/plugin-rsi-eval'
+      inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery]
+    - id: cluskit-ops-ui
+      name: '@cluskit/plugin-ops-ui'
+      inject: [cluskitDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert, cluskitOps, cluskitLedger, rsiEval, actionCards, llm]

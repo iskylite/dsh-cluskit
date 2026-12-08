@@ -8,7 +8,9 @@ import {root} from './prepare-bundle.ts'
 import {writeGeneratedFile} from './write-generated-file.ts'
 
 const dir=join(root,'packages/plugin-ops-ui')
-const name='@clusclaw/plugin-ops-ui'
+const name='@cluskit/plugin-ops-ui'
+const orcaSvgId='\0cluskit-orca-mark'
+const orcaSvgImport='../../bundle-cluskit/assets/orca-mark-mono.svg?raw'
 const platform=new Set(['react','react/jsx-runtime','react-dom','react-dom/client','@deepseek-ai/cordis',
   'zod','@tanstack/react-virtual','@deepseek-ai/dsh-client-store','@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives','@deepseek-ai/dsh-client-ui-dockkit'])
@@ -19,13 +21,20 @@ export async function buildUiClient(){
   const bundler=await rolldown({input:join(dir,'client/index.tsx'),platform:'browser',transform:{jsx:'react-jsx',define:{"process.env.NODE_ENV":JSON.stringify("production")}},
     external: id=>externals.has(id),
     plugins:[{name:'dsh-scoped-ui-assets',
-      resolveId(id,importer){if(id.startsWith('.') || id.startsWith('/'))return null
+      resolveId(id,importer){
+        if(id===orcaSvgImport&&importer===join(dir,'client/product-identity.tsx'))return orcaSvgId
+        if(id.startsWith('.') || id.startsWith('/'))return null
         if(externals.has(id))return {id,external:true}
         // Only the explicit Recharts import may add a browser library. Resolve its
         // pinned npm graph normally, but keep React/ReactDOM on the DSH singleton.
         if(id==='recharts'||importer?.replaceAll('\\','/').includes('/node_modules/.pnpm/'))return null
         throw new Error('Undeclared browser runtime dependency: '+id)},
-      load(id){if(!id.endsWith('.css'))return null
+      load(id){
+        if(id===orcaSvgId){
+          const svg=readFileSync(join(root,'packages/bundle-cluskit/assets/orca-mark-mono.svg'),'utf8')
+          return {code:'export default '+JSON.stringify(svg),moduleType:'js'}
+        }
+        if(!id.endsWith('.css'))return null
         const key=relative(dir,id)
         if(!key.startsWith('client/'))throw new Error('Styles must belong to the client package')
         const css=readFileSync(id,'utf8')

@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
 import {basename,extname,isAbsolute,join,normalize} from 'node:path'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {matchedMemories} from './memories.ts'
 import {SessionLogOffset,type Session} from '@deepseek-ai/dsh-session'
 
@@ -301,7 +301,7 @@ export function pairedContextReceipts(
   const callSeq=e.sourceEventSeqs[0],msg=dataObject(d.message),source=dataObject(msg?.source),meta=dataObject(d.meta)
   if(!validInt(callSeq)||callSeq>=e.seq||!msg||msg.role!=='tool'||msg.isError===true||d.error!==undefined||
    !safe(msg.id)||visibleMessageIds&&!visibleMessageIds.has(msg.id)||!source||source.kind!=='tool'||
-   !meta||meta.kind!=='clusclaw-mcp-receipt'||typeof meta.callId!=='string'||!validInt(meta.connectionRevision)||
+   !meta||meta.kind!=='cluskit-mcp-receipt'||typeof meta.callId!=='string'||!validInt(meta.connectionRevision)||
    !validInt(meta.authorizationEpoch)||!sha(meta.definitionDigest)||
    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(meta.callId))continue
   const call=calls.get(callSeq)

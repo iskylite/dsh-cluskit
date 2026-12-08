@@ -1,0 +1,12 @@
+{
+  "name": "@cluskit/cluskit-web-profile",
+  "private": true,
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@cluskit/bundle-cluskit"
+      ]
+    }
+  }
+}

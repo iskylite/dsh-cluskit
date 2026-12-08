@@ -4,9 +4,9 @@
 
 ---
 
-## 1. `bundle-clusclaw/cordis.patch.yml` 精确插件装配
+## 1. `bundle-cluskit/cordis.patch.yml` 精确插件装配
 
-**锁定宿主的真实补丁语义。** `vendor/include/src/patch.ts` 的 `applyPatches` 把非 insert 行的 `name` 当作“原名匹配”而非赋值；同 ID 再 insert 也不会删除旧行。直接写 `id: mcp-manager, name: @clusclaw/plugin-ops-mcp` 会静默跳过，不可使用。唯一原生注册位于 `packages/bundle/web-app/cordis.patch.yml`，不在 base。
+**锁定宿主的真实补丁语义。** `vendor/include/src/patch.ts` 的 `applyPatches` 把非 insert 行的 `name` 当作“原名匹配”而非赋值；同 ID 再 insert 也不会删除旧行。直接写 `id: mcp-manager, name: @cluskit/plugin-ops-mcp` 会静默跳过，不可使用。唯一原生注册位于 `packages/bundle/web-app/cordis.patch.yml`，不在 base。
 
 Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官方 Web Bundle 构建派生层，保留浏览器、鉴权及全部 preset，仅移除原生 manager 一行注册，再从本项目 `cordis.patch.yml` 插入同 ID 的受控 manager。生成器校验上游版本、补丁清单与文件摘要，升级有差异必须重新核验。Desktop 在同一组合之后保留官方私有 `@deepseek-ai/dsh-desktop-host`，其 Electron 入口由 `apps/desktop-host/src/index.ts` 调用 `loadProfileDirectory`，不是 Web CLI 的别名。两路不得向第三方目录写入。M1 暂禁用受控行，M4 的真实插件与授权门禁完成时才启用；其余插件随所属里程碑插入，禁止预先注册空实现。
 
@@ -18,31 +18,31 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 # M4 启用后的唯一受控注册。M1 的实际清单显式 disabled: true。
 - insert:
     - id: mcp-manager
-      name: '@clusclaw/plugin-ops-mcp'
-      inject: [clusclawDb, tools, typert]  # 插件自身另声明 agents 依赖
+      name: '@cluskit/plugin-ops-mcp'
+      inject: [cluskitDb, tools, typert]  # 插件自身另声明 agents 依赖
 
 # 2) 按拓扑依赖序增量插入其余 5 个纯插件（服务端 + 客户端）
 - insert:
-    - id: clusclaw-ops-store
-      name: '@clusclaw/plugin-ops-store'
+    - id: cluskit-ops-store
+      name: '@cluskit/plugin-ops-store'
       config:
-        dbPath: 'clusclaw/ops.db'   # 相对 $DSH_HOME
+        dbPath: 'cluskit/ops.db'   # 相对 $DSH_HOME
 
-    - id: clusclaw-cluster-ledger
-      name: '@clusclaw/plugin-cluster-ledger'
-      inject: [clusclawDb, schedule, ssh, opsMcp]
+    - id: cluskit-cluster-ledger
+      name: '@cluskit/plugin-cluster-ledger'
+      inject: [cluskitDb, schedule, ssh, opsMcp]
 
-    - id: clusclaw-ops-engine
-      name: '@clusclaw/plugin-cluskit-ops'
-      inject: [clusclawDb, opsMcp, typert]  # M7：独立池 + 明确授权的 NHC 网关
+    - id: cluskit-ops-engine
+      name: '@cluskit/plugin-cluskit-ops'
+      inject: [cluskitDb, opsMcp, typert]  # M7：独立池 + 明确授权的 NHC 网关
 
-    - id: clusclaw-rsi-eval
-      name: '@clusclaw/plugin-rsi-eval'
-      inject: [clusclawDb, sessions, systemPrompt, llm, typert, sessionQuery]
+    - id: cluskit-rsi-eval
+      name: '@cluskit/plugin-rsi-eval'
+      inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery]
 
-    - id: clusclaw-ops-ui
-      name: '@clusclaw/plugin-ops-ui'
-      inject: [clusclawDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert] # 服务端；浏览器扩展由清单 dsh.client 单独装配
+    - id: cluskit-ops-ui
+      name: '@cluskit/plugin-ops-ui'
+      inject: [cluskitDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert] # 服务端；浏览器扩展由清单 dsh.client 单独装配
 ```
 
 ---
@@ -53,7 +53,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
 | 服务名 (`ctx.<key>`) | 注册包 | 核心对外方法与边界 |
 | :--- | :--- | :--- |
-| **`ctx.clusclawDb`** | `plugin-ops-store` | `readTx(fn)`, `writeTx(fn)`（`BEGIN IMMEDIATE` 同步封装）, `getRuntimeState()`, `backup(outDir)`, `restore(backupDir)` |
+| **`ctx.cluskitDb`** | `plugin-ops-store` | `readTx(fn)`, `writeTx(fn)`（`BEGIN IMMEDIATE` 同步封装）, `getRuntimeState()`, `backup(outDir)`, `restore(backupDir)` |
 | **`ctx.opsMcp`** | `plugin-ops-mcp` | `preview()`、`save()`、`handshake()`、`syncTools()`、`saveToolScope()`、`debug()`；`tools(sessionId)` 根据服务端持久身份判定；`bindAssistant(sessionId)` 仅供受信宿主注册，禁止出现在 RPC |
 | **`ctx.clusterLedger`** | `plugin-cluster-ledger` | `getInventorySummary()`, `getTrends()`, `runImmediateScan()`, `admitCandidates()`, `manualRegister()`, `applyLifecycle()`, `editTopology()` |
 | **`ctx.cluskitOps`** | `plugin-cluskit-ops` | `previewProfile()`, `reviseBenchmark()`, `skipStep()`, `toggleDispatch()`, `getDoubleCoverage()`, `podAccept()`, `podActivate()`, `runNhc()`, `reconcileOperation()`, `advanceIncidentStep()` |
@@ -168,12 +168,12 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 
 ### 离线维护入口的宿主事实（M3）
 
-锁定版 `apps/cli/src/args.ts` 将 `dsh clusclaw backup <dir>` 展开为选择 `clusclaw` Profile 并传入应用参数；并非向宿主注册新的 Commander 子命令。独立离线 Profile 只装配 store 的维护入口，使用 `packages/boot/cmdline/src/index.ts` 已有的 `ctx.cmdlineArgs.get()`、`ctx.appReady.onReady()` 和 `ctx.appExit(code)`，不启动 Web、Agent 或调度器。原生附件来自 `packages/attachment/attachment-local/src/index.ts` 的 `$DSH_HOME/attachments/v1`，必须与会话一并备份。手工解除隔离须提供**当前恢复代际 + 非空人工核验说明**，过期代际拒绝；不得再启用历史授权。
+锁定版 `apps/cli/src/args.ts` 将 `dsh cluskit backup <dir>` 展开为选择 `cluskit` Profile 并传入应用参数；并非向宿主注册新的 Commander 子命令。独立离线 Profile 只装配 store 的维护入口，使用 `packages/boot/cmdline/src/index.ts` 已有的 `ctx.cmdlineArgs.get()`、`ctx.appReady.onReady()` 和 `ctx.appExit(code)`，不启动 Web、Agent 或调度器。原生附件来自 `packages/attachment/attachment-local/src/index.ts` 的 `$DSH_HOME/attachments/v1`，必须与会话一并备份。手工解除隔离须提供**当前恢复代际 + 非空人工核验说明**，过期代际拒绝；不得再启用历史授权。
 
 
 ### 受控 MCP 的真实宿主接线（M4）
 
-- **连接管理属于 Host，不属于模型。** `packages/plugin-ops-mcp/src/index.ts` 用固定版的 `TypertRemoteService` 绑定 `clusclawMcpRemote`，以 `ctx.typert.register(contribution)` 注册 `cluskit.mcp` 名空间的调用描述符。实际端点标识是 `cluskit.mcp/<method>`。每次读取或变更都从真实调用上下文 `this.ctx.invocation.peer.principal` 核验 owner；不接收主体身份、会话角色或授权之外的任意额外字段。它不是产品 UI 自己实现的通用 HTTP 管理路由，也不是模型工具。
+- **连接管理属于 Host，不属于模型。** `packages/plugin-ops-mcp/src/index.ts` 用固定版的 `TypertRemoteService` 绑定 `cluskitMcpRemote`，以 `ctx.typert.register(contribution)` 注册 `cluskit.mcp` 名空间的调用描述符。实际端点标识是 `cluskit.mcp/<method>`。每次读取或变更都从真实调用上下文 `this.ctx.invocation.peer.principal` 核验 owner；不接收主体身份、会话角色或授权之外的任意额外字段。它不是产品 UI 自己实现的通用 HTTP 管理路由，也不是模型工具。
 - **准确的请求形状。** `preview({config})`；`save({name,config,previewDigest,connectionId?,revision?,secrets?})`；`handshake/syncTools({connectionId,revision})`；`saveToolScope({connectionId,revision,toolName,digest,authorized,ordinary,mode?})`；`debug({connectionId,revision,toolName,digest,args})`；`list()`。Typert wire 把以上业务对象放入参数 `request`。输入和返回验证分别在 RPC 边界与网关业务层处理。列表只返回公开配置及凭据状态布尔值。
 - **工具注册属于 Agent。** 锁定版 `core/agent/src/runtime-types.ts` 的 `agent/created` 是串行的，在首个 Turn 前安装 `agent.ctx.tools.register(ToolDefinition)`；`agent/status` 观察忙闲；`agent/disposed` 回收。工具已在 `agent-loop/src/agent.ts` 的 `preStep` 中于 `agent/pre-step` 之前由 `ToolStep.capture` 冻结，因此禁止在那里临时向当前轮注入。任意合规的已绑定会话通过真实作用域使用工具，而不是向根注册器投放。PTC 普通会话即使有原生 `run_code`，也不能从嵌套绑定看见未开放工具。
 - **隔离与撤权。** 助手 ID 由受信业务服务传给 `ctx.opsMcp.bindAssistant(sessionId)` 并持久化。未绑定时全部为普通会话；客户端不能自报助手。普通会话只有经逐工具只读授权并显式开放的工具；忙时不扩大可见范围，收回权限即时撤除注册。执行端校验实际 Agent 身份，随后由网关重核 Schema 摘要、连接修订、授权时代、会话范围和恢复隔离；取消通过 `exec.signal` 传递。调用的规范输出先校验并脱敏再构造回执，宿主 renderer 只投影最终回执，不能接触原文凭据。
@@ -212,7 +212,7 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 - **实际发送的边界**：上面的 `llm/stream` 是宿主适配器交接，不等同于 HTTP。对锁定的原生 DeepSeek 官方密钥/账号路线，额外使用两处已核实的扩展：序列化 Messages 请求体时计算 UTF-8 字节、摘要及 Token 预算；原生适配器每次真正 POST 的同步头回调再次核验修订、控制意图、工具原授权代及恢复代。失败立即取消同一信号，不添加自定义请求头。项目 profile 仅关闭可选包清单上报；运维请求排除上传原始会话日志，普通会话保留宿主正常行为。实际扩展组合或路线身份不受本版支持时，运维请求明确报不能安全发送，普通会话不受限。精确 POST 守卫的证据为本地 HTTP，不是付费线上模型测试。
 - 每个宿主准备尝试对应 `rsi_wire_attempts`；同一次尝试的真实 POST 可有多条 `rsi_transport_proofs`。armed 表示本地准许发送，不能证明服务端收到。进程被终止后未收尾的记录标为结果未知，不推断完成，也不重放。宿主原生 fork 有时没有父会话编号；即使表面只剩压缩摘要也检查真实继承日志，不能把运维上下文带入普通会话。
 - `cluskit.rsi.admitMaterial/readMaterialChunk/stageArtifact/previewPublication/confirmPublication/rejectPublication/reconcilePublication/verifyAcceptance` 均只接受 owner；会话身份与本地工作目录由宿主解析，不由浏览器传入。运行目录严格跟随 `workingDirectory.get(session)`，拒绝把远程环境误判为本地。24 小时预览绑定原件、目标、旧 SHA、意图与修订；同目录暂存，覆盖时先捕获并复核旧目录项，再使用无覆盖的原子发布，避免竞争覆盖第三方内容。失应答只按原请求、受控 inode 与 SHA 查证；验收再读全套输出。受控工作区、MCP 及私有工具均不向普通会话开放。
-- 已签 Skill 私有投影只在 `$DSH_HOME/clusclaw/skills-private/<摘要>/SKILL.md`，不加入普通会话的原生 Skill 扫描根。允许在解除恢复隔离后从签核证据重建同一不可变正文；备用目录、HTML/SVG、Shell 与其余惰性资源不进入可调用 Skill。
+- 已签 Skill 私有投影只在 `$DSH_HOME/cluskit/skills-private/<摘要>/SKILL.md`，不加入普通会话的原生 Skill 扫描根。允许在解除恢复隔离后从签核证据重建同一不可变正文；备用目录、HTML/SVG、Shell 与其余惰性资源不进入可调用 Skill。
 
 ### M9：助手会话与任务清单的实际前端/服务端契约
 

@@ -15,8 +15,8 @@ it('warns only for unsettled Work and eligible schedules, keeping uncertain evid
   const drifting={...plan,planId:'p2',connectionId:'drifting'}
   const dormant={...plan,planId:'p3',enabled:false}
   const ctx={
-   clusclawDb:store.db,
-   clusclawLedger:{discovery:{listPlans:()=>[plan,drifting,dormant]}},
+   cluskitDb:store.db,
+   cluskitLedger:{discovery:{listPlans:()=>[plan,drifting,dormant]}},
    opsMcp:{discoveryCatalog:({connectionId}:{connectionId:string})=>{if(connectionId==='drifting')throw Error('drift')}},
   } as unknown as Context
   store.db.writeTx(sql=>{
@@ -40,7 +40,7 @@ it('warns only for unsettled Work and eligible schedules, keeping uncertain evid
 })
 
 it('does not register native activity on the Web host',()=>{
- vi.stubEnv('CLUSCLAW_DESKTOP_SHELL',undefined)
+ vi.stubEnv('CLUSKIT_DESKTOP_SHELL',undefined)
  try{
   const inject=vi.fn()
   installDesktopLifecycle({inject} as unknown as Context,{openAssistant:vi.fn()})
@@ -57,7 +57,7 @@ it('uses the actual pinned DSH local JobRegistry and hides the watch from ordina
  const home=join(root,'home');mkdirSync(home,{mode:0o700})
  const store=openStore(home,()=>{})
  const ctx=new Context()
- vi.stubEnv('CLUSCLAW_DESKTOP_SHELL','1')
+ vi.stubEnv('CLUSKIT_DESKTOP_SHELL','1')
  try{
   const assistant='session-cluskit-persisted', events:{type:string;awaited?:boolean}[]=[]
   // Only the owner's test Agent is a fixture; JobRegistry, Cordis scopes,
@@ -65,8 +65,8 @@ it('uses the actual pinned DSH local JobRegistry and hides the watch from ordina
   const agent={id:assistant,ctx,session:{append:vi.fn()}}
   const provide=(key:string,value:unknown)=>(ctx.provide as (k:string,v:unknown)=>void)(key,value)
   provide('agents',{get:(id:string)=>id===assistant?agent:undefined})
-  provide('clusclawDb',store.db)
-  provide('clusclawLedger',{discovery:{listPlans:()=>[]}})
+  provide('cluskitDb',store.db)
+  provide('cluskitLedger',{discovery:{listPlans:()=>[]}})
   await ctx.plugin(Registry)
   const jobs=ctx.get('jobs')
   expect(jobs).toBeDefined()
@@ -81,7 +81,7 @@ it('uses the actual pinned DSH local JobRegistry and hides the watch from ordina
     INSERT INTO ops_operations(operation_id,kind,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
       VALUES('running','benchmark_run',1,'isolated-test','original-key','x','unknown',1,1);
     INSERT INTO ops_waits VALUES('waiting','running','poll','n1',1,10,NULL,NULL)`))
-  expect(jobs.list(assistant)).toEqual([expect.objectContaining({kind:'clusclaw-watch',status:'running'})])
+  expect(jobs.list(assistant)).toEqual([expect.objectContaining({kind:'cluskit-watch',status:'running'})])
   expect(openAssistant).not.toHaveBeenCalled()
   expect(jobs.list('ordinary')).toEqual([])
   store.db.writeTx(sql=>sql.exec('UPDATE ops_waits SET closed_at=10'))

@@ -4,9 +4,9 @@
 
 通过核对 `third_party/deepseek-harness/packages/mcp/` 源码，已确认原生实现存在两处无法满足集群运维安全契约的硬缺口：
 1. **丢失工具只读注解**：在 [packages/mcp/mcp-client/src/tools.ts](file:///Users/iskylite/Mine/02-Code/00-Codes/deepseek-harness/packages/mcp/mcp-client/src/tools.ts)（L207–L272 & L402–L451）中，`syncTools()` 从 `@modelcontextprotocol/client` 的 `listTools` 读取工具时，仅保留 `name`、`description`、`inputSchema`、`outputSchema` 与 `taskRequired`，**直接丢弃了 MCP 协议标准字段 `tool.annotations`（即 `readOnlyHint` 与 `destructiveHint`）**。
-2. **默认全量暴露**：`mcp-manager`（[packages/mcp/mcp-manager/src/index.ts](file:///Users/iskylite/Mine/02-Code/00-Codes/deepseek-harness/packages/mcp/mcp-manager/src/index.ts)）在连接握手成功后，会直接将服务端声明的所有工具注册到模型工具集（`ctx.tools` 或按需 Loader），缺少 Clusclaw 的**“默认未授权 → 逐工具审查授权 → 只读正向证明”**机制。
+2. **默认全量暴露**：`mcp-manager`（[packages/mcp/mcp-manager/src/index.ts](file:///Users/iskylite/Mine/02-Code/00-Codes/deepseek-harness/packages/mcp/mcp-manager/src/index.ts)）在连接握手成功后，会直接将服务端声明的所有工具注册到模型工具集（`ctx.tools` 或按需 Loader），缺少 Cluskit 的**“默认未授权 → 逐工具审查授权 → 只读正向证明”**机制。
 
-因此，在 `bundle-clusclaw/cordis.patch.yml` 中使用 `@clusclaw/plugin-ops-mcp` **覆盖 `id: mcp-manager` 行**，直接基于 `@modelcontextprotocol/client` 与其内置的 `AjvJsonSchemaValidator` 构建受控 MCP 网关。
+因此，在 `bundle-cluskit/cordis.patch.yml` 中使用 `@cluskit/plugin-ops-mcp` **覆盖 `id: mcp-manager` 行**，直接基于 `@modelcontextprotocol/client` 与其内置的 `AjvJsonSchemaValidator` 构建受控 MCP 网关。
 
 ---
 

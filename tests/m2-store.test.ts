@@ -10,12 +10,12 @@ import { root } from '../scripts/prepare-bundle.ts'
 
 type SessionEvent = Parameters<TaskControl['observe']>[1]
 const temps:string[]=[], cleanup:(()=>void)[]=[]
-function temp(){const h=mkdtempSync(join(tmpdir(),'clusclaw-g1-'));temps.push(h);return h}
+function temp(){const h=mkdtempSync(join(tmpdir(),'cluskit-g1-'));temps.push(h);return h}
 function open(h=temp()){
   const handle=openStore(h,d=>new TaskControl(d).recoverAfterRestart());let alive=true
   const close=()=>{if(alive){alive=false;handle.close()}}
   cleanup.push(close)
-  const db=handle.db;return {h,db,t:new TaskControl(db),close,path:join(h,'clusclaw','ops.db')}
+  const db=handle.db;return {h,db,t:new TaskControl(db),close,path:join(h,'cluskit','ops.db')}
 }
 afterEach(()=>{for(const fn of cleanup.splice(0).reverse())fn();for(const h of temps.splice(0))rmSync(h,{force:true,recursive:true})})
 const insert="INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,'s','general','task','active',?,1,1)"
@@ -183,7 +183,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    expect(db.readTx(count)).toBe(0)
  })
  it.each(['linked-dir','symlink','orphan-wal','orphan-journal','bad-key','lost-key','malformed','bad-version','missing-trigger','unsafe-mode'])('inspect rejects %s before any consumer or mutation',bad=>{
-   const h=temp(),dir=join(h,'clusclaw'),file=join(dir,'ops.db'),start=vi.fn()
+   const h=temp(),dir=join(h,'cluskit'),file=join(dir,'ops.db'),start=vi.fn()
    if(bad==='linked-dir'){const target=temp();symlinkSync(target,dir)}
    else if(bad.startsWith('orphan')){mkdirSync(dir,{mode:0o700});writeFileSync(file+(bad==='orphan-wal'?'-wal':'-journal'),'preserve',{mode:0o600})}
    else{

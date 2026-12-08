@@ -3,9 +3,9 @@ import type {Context} from '@deepseek-ai/cordis'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-workspace'
-import type {} from '@clusclaw/plugin-ops-store'
-import type {} from '@clusclaw/plugin-ops-mcp'
-import type {} from '@clusclaw/plugin-cluster-ledger'
+import type {} from '@cluskit/plugin-ops-store'
+import type {} from '@cluskit/plugin-ops-mcp'
+import type {} from '@cluskit/plugin-cluster-ledger'
 import {assistantId} from './policy.ts'
 import type {OpsUiHost} from './host.ts'
 
@@ -13,7 +13,7 @@ type Activity = { active: boolean; plans: { id: string; label: string }[] }
 
 /** Unresolved effects count even in quarantine; enabled scans cannot run there. No projection writes or calls to a peer. */
 export function inspectDesktopActivity(ctx: Context): Activity {
-  const state = ctx.clusclawDb.readTx(tx => ({
+  const state = ctx.cluskitDb.readTx(tx => ({
     active: tx.prepare(`SELECT 1 WHERE EXISTS (
       SELECT 1 FROM ops_operations o JOIN ops_waits w USING(operation_id)
       WHERE o.effect_state IN ('prepared','dispatched','unknown') AND w.closed_at IS NULL
@@ -21,7 +21,7 @@ export function inspectDesktopActivity(ctx: Context): Activity {
     OR EXISTS (SELECT 1 FROM publications WHERE status IN ('dispatched','unknown'))`).get() !== undefined,
     quarantined: tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine !== 0,
   }))
-  const plans = state.quarantined ? [] : ctx.clusclawLedger.discovery.listPlans().filter(plan => {
+  const plans = state.quarantined ? [] : ctx.cluskitLedger.discovery.listPlans().filter(plan => {
     if (!plan.enabled || typeof plan.nextScheduledAt !== 'number') return false
     try { ctx.opsMcp.discoveryCatalog({connectionId:plan.connectionId,...plan.review});return true } catch { return false }
   }).map(plan=>({id:plan.planId,label:plan.name}))
@@ -29,17 +29,17 @@ export function inspectDesktopActivity(ctx: Context): Activity {
 }
 
 export function installDesktopLifecycle(ctx: Context, host: Pick<OpsUiHost,'openAssistant'>): void {
-  if (process.env.CLUSCLAW_DESKTOP_SHELL !== '1') return
+  if (process.env.CLUSKIT_DESKTOP_SHELL !== '1') return
   ctx.inject(['jobs'], (native) => {
     const jobs = native.get('jobs')
-    const store = native.clusclawDb
+    const store = native.cluskitDb
     const subscribe = store.onWriteCommit
-    if (!jobs || !subscribe) throw new Error('Clusclaw Desktop needs the native jobs and committed store lifecycle')
+    if (!jobs || !subscribe) throw new Error('Cluskit Desktop needs the native jobs and committed store lifecycle')
     let stopped = false, checking = false, reported = false
     let settleJob: (() => void) | undefined
     native.on('workspace/session-activity', async ({sessionId}, next) => {
       const rest = await next()
-      if (sessionId !== native.clusclawDb.readTx(assistantId)) return rest
+      if (sessionId !== native.cluskitDb.readTx(assistantId)) return rest
       const {plans} = inspectDesktopActivity(native)
       return plans.length ? [...rest,{kind:'schedule',items:plans}] : rest
     })
@@ -61,7 +61,7 @@ export function installDesktopLifecycle(ctx: Context, host: Pick<OpsUiHost,'open
         const state = inspectDesktopActivity(native)
         if (!state.active) settleJob?.()
         if (!state.active && !state.plans.length) return
-        const persisted = native.clusclawDb.readTx(assistantId)
+        const persisted = native.cluskitDb.readTx(assistantId)
         // Loading a cold session may write its native persistence. Leave this
         // strictly outside the synchronous post-commit observer.
         if(afterCommit && (!persisted || !native.agents.get(SessionId(persisted)))){
@@ -78,7 +78,7 @@ export function installDesktopLifecycle(ctx: Context, host: Pick<OpsUiHost,'open
         // Removing it does not alter Wait, operation claims, holds, retries or credentials.
         const id = jobs.start({
           // Native JobRegistry treats merged kind names as an opaque id prefix.
-          kind:'clusclaw-watch', label:'跟踪未结运维作业', owner:sessionId,
+          kind:'cluskit-watch', label:'跟踪未结运维作业', owner:sessionId,
           run:()=>{
             let resolveOutcome!: (outcome: {status:'completed'|'killed'}) => void
             const done = new Promise<{status:'completed'|'killed'}>(resolve=>{resolveOutcome=resolve})
@@ -88,16 +88,16 @@ export function installDesktopLifecycle(ctx: Context, host: Pick<OpsUiHost,'open
         })
         reported = false
         void collect(id,sessionId).catch(() => {
-          if (!watch.signal.aborted) native.logger.warn('Clusclaw could not collect its local quit watch')
+          if (!watch.signal.aborted) native.logger.warn('Cluskit could not collect its local quit watch')
         })
       } catch {
         // Do not emit target names or endpoint/configuration data into native logs.
-        if (!reported) native.logger.warn('Clusclaw could not attach its native quit activity; retrying locally')
+        if (!reported) native.logger.warn('Cluskit could not attach its native quit activity; retrying locally')
         reported = true
       } finally { checking = false }
     }
     native.effect(() => {
-      const detach = jobs.attachController('clusclaw-desktop-observer')
+      const detach = jobs.attachController('cluskit-desktop-observer')
       const unlisten = subscribe.call(store,()=>{void refresh(true)})
       void refresh()
       const interval = setInterval(() => { void refresh() }, 500)

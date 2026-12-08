@@ -7,10 +7,10 @@ import type {Agent,ModelSelection} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import {types} from 'node:util'
-import type {} from '@deepseek-ai/dsh-workspace'
+import type {Workspace} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type {} from '@clusclaw/plugin-ops-mcp'
-import type {} from '@clusclaw/plugin-ops-store'
+import type {} from '@cluskit/plugin-ops-mcp'
+import type {} from '@cluskit/plugin-ops-store'
 import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,seedPolicy} from './policy.ts'
@@ -28,9 +28,43 @@ export function isMissingAssistantTimeline(error:unknown):boolean{
  return types.isNativeError(error)&&error.name==='SessionQueryError'&&
    Object.getOwnPropertyDescriptor(error,'code')?.value==='SESSION_QUERY_SESSION_NOT_FOUND'
 }
+/** 助手工作区的显示标题；侧栏对每个 workspace 实体都渲染一行分组，标题就是用户看到的分组名。 */
+const assistantWorkspaceTitle='运维助手'
+/** 旧版本给助手分组用的标题；它们只由本插件写过，所以见到就能安全改名。 */
+const retiredAssistantWorkspaceTitles=new Set(['运维工作区','个人运维助手'])
+/** 助手专属目录相对 DSH_HOME 的路径分段，建目录与算路径共用。 */
+const assistantSegments=['cluskit','workspaces','assistant']
+/** 助手专属目录的规范路径；只拼路径，不创建目录，DSH_HOME 还不存在时返回 undefined。 */
+const assistantDirectory=()=>realpath(resolveDshHome()).then(home=>join(home,...assistantSegments),()=>undefined)
+/**
+ * 把已有助手分组就地改名，不再新建实体。
+ * 只改两种工作区：助手专属目录上的实体，以及标题仍是本插件旧标题的实体。
+ * 修复历史未分组助手时 cwd 来自会话 header，可能落在用户自有目录，
+ * 那种工作区若已被用户改过名就保持原样。
+ * @param workspace - 已存在的工作区实体。
+ */
+async function retireAssistantTitle(workspace:Workspace){
+ if(workspace.title===assistantWorkspaceTitle)return
+ if(!retiredAssistantWorkspaceTitles.has(workspace.title)&&workspace.path!==await assistantDirectory())return
+ await workspace.setTitle(assistantWorkspaceTitle)
+}
+/**
+ * 复用助手目录上已有的工作区，只在确实不存在时创建，避免同一目录堆出多行分组。
+ * @param ctx - 宿主上下文，读取 workspaceRegistry。
+ * @param path - 助手工作区的绝对目录。
+ * @returns 已存在或新建的助手工作区。
+ */
+async function assistantWorkspace(ctx:Context,path:string){
+ const registry=ctx.workspaceRegistry
+ // 目录已消失时 resolveByPath 拒绝，沿用 create 抛出的同一个不可用错误。
+ const existing=await registry.resolveByPath(path).catch(()=>undefined)
+ if(!existing)return registry.create(path,assistantWorkspaceTitle)
+ await retireAssistantTitle(existing)
+ return existing
+}
 async function privateWorkspace(){
  let path=await realpath(resolveDshHome())
- for(const part of ['clusclaw','workspaces','assistant']){
+ for(const part of assistantSegments){
   path=join(path,part)
   try{await mkdir(path,{mode:0o700})}catch(e){if(typeof e!=='object'||e===null||!('code' in e)||e.code!=='EEXIST')throw e}
   const st=await lstat(path)
@@ -40,7 +74,7 @@ async function privateWorkspace(){
  return path
 }
 export function installOpsUiHost(ctx:Context){
- const db=ctx.clusclawDb
+ const db=ctx.cluskitDb
  const authorized=()=>db.readTx(assistantId)
  const nativeDefault=()=>ctx.get('agentDefaultModel')?.currentSelection()
  const currentTurns=new WeakMap<Agent,TurnModel>()
@@ -82,13 +116,17 @@ export function installOpsUiHost(ctx:Context){
    if(header){
     db.readTx(tx=>assertAssistant(tx,sid))
     const registered=existingWorkspace()
-    if(registered)return {sessionId,workspaceId:registered.id}
-    if(db.getRuntimeState().recovery_quarantine!==0)return {sessionId} // inspect even a legacy ungrouped timeline
+    // Isolation permits inspecting the timeline, never repairing its workspace or title.
+    if(db.getRuntimeState().recovery_quarantine!==0)return registered?{sessionId,workspaceId:registered.id}:{sessionId}
+    if(registered){
+     await retireAssistantTitle(registered)
+     return {sessionId,workspaceId:registered.id}
+    }
     // Repair older ungrouped assistant without acquiring its Session log writer.
     const cwd=header.cwd
     if(!cwd)throw Error('assistant_workspace_unavailable')
     verify()
-    const workspace=await ctx.workspaceRegistry.create(cwd,'运维工作区')
+    const workspace=await assistantWorkspace(ctx,cwd)
     verify()
     await workspace.attachSession(sessionId)
     return {sessionId,workspaceId:workspace.id}
@@ -97,7 +135,7 @@ export function installOpsUiHost(ctx:Context){
    if(!sid.startsWith('session-cluskit-'))throw Error('assistant_timeline_unavailable')
    const cwd=await privateWorkspace()
    verify()
-   const workspace=await ctx.workspaceRegistry.create(cwd,'运维工作区')
+   const workspace=await assistantWorkspace(ctx,cwd)
    verify()
    const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
@@ -155,7 +193,7 @@ export function installOpsUiHost(ctx:Context){
    const next=ctx.agents.turnBoundaryOf(a.session).lastTurn+1
    const task=db.readTx(tx=>{
     if(tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)return
-    const policy=tx.prepare("SELECT mode,worker_model_ref FROM model_routing_policies WHERE is_active_assistant=1 OR policy_id='clusclaw-assistant-pending' ORDER BY is_active_assistant LIMIT 1").get()
+    const policy=tx.prepare("SELECT mode,worker_model_ref FROM model_routing_policies WHERE is_active_assistant=1 OR policy_id='cluskit-assistant-pending' ORDER BY is_active_assistant LIMIT 1").get()
     if(!policy||!policy.worker_model_ref||policy.mode==='deterministic_only')return
     if(tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(sessionId,next))return
     return tx.prepare(`SELECT t.id,t.control_revision FROM tasks t JOIN task_followups f ON f.task_id=t.id

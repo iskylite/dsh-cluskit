@@ -7,15 +7,15 @@ import {TypertRemoteService} from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {} from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-query'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {Memories,extractMemorySource,type MemorySourceReader} from './memories.ts'
 import {WorkspaceIO} from './workspace-io.ts'
 import {SkillImports} from './skill-import.ts'
 import {installReplay} from './replay-host.ts'
 import {installManifest} from './context-manifest.ts'
 import type {ReplayEval} from './replay-eval.ts'
-export const name='clusclaw-rsi-eval'
-export const inject=['clusclawDb','sessions','systemPrompt','llm','typert','sessionQuery']
+export const name='cluskit-rsi-eval'
+export const inject=['cluskitDb','sessions','systemPrompt','llm','typert','sessionQuery']
 const id=(s:unknown):s is string=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=250&&!/[\x00-\x1f\x7f]/.test(s)
 const num=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=1
 const ids=(v:unknown,n:number):v is string[]=>Array.isArray(v)&&v.length<=n&&v.every(id)&&new Set(v).size===v.length
@@ -58,10 +58,10 @@ export class RsiEval {
   })
  }
 }
-declare module '@deepseek-ai/cordis' {interface Context {rsiEval:RsiEval;clusclawRsiRemote:RsiRemote}}
+declare module '@deepseek-ai/cordis' {interface Context {rsiEval:RsiEval;cluskitRsiRemote:RsiRemote}}
 export class RsiRemote extends TypertRemoteService{
  static inject=['rsiEval','typert']
- constructor(ctx:Context){super(ctx,'clusclawRsiRemote',{namespace:'cluskit.rsi'})}
+ constructor(ctx:Context){super(ctx,'cluskitRsiRemote',{namespace:'cluskit.rsi'})}
  private owner(){if(this.ctx.invocation?.peer.principal.kind!=='owner')throw Error('rsi_owner_required');return this.ctx.rsiEval}
  previewImport(q:unknown){return this.owner().skills.previewImport(only(q,'bundlePayload','scopes'))}
  commitImportDraft(q:unknown){return this.owner().skills.commitImportDraft(only(q,'bundlePayload','selections','requestKey'))}
@@ -99,7 +99,7 @@ export class RsiRemote extends TypertRemoteService{
  manifest(q:unknown){const s=this.owner(),{turn}=only<{turn:number}>(q,'turn');if(!num(turn))throw Error('invalid_turn');return s.manifest.selectionFor(s.assistant(),turn)}
 }
 export async function apply(ctx:Context){
- const home=resolveDshHome(),replay=installReplay(ctx,join(home,'clusclaw','skills-private'))
+ const home=resolveDshHome(),replay=installReplay(ctx,join(home,'cluskit','skills-private'))
  const reader:MemorySourceReader=async(session,seq)=>{
   const id=SessionId(session),live=ctx.sessions.get(id)
   if(live)return extractMemorySource(session,seq,await live.readEvents(SessionLogOffset(seq),SessionLogOffset(seq+1)),live.inheritedEventCount)
@@ -119,13 +119,13 @@ export async function apply(ctx:Context){
  const workspaceFor=(sid:string)=>{
   const dir=rootFor(sid),key=JSON.stringify([sid,dir])
   let io=workspaces.get(key)
-  if(!io){io=new WorkspaceIO(ctx.clusclawDb,dir,Date.now,()=>{try{return rootFor(sid)===dir}catch{return false}});workspaces.set(key,io)}
+  if(!io){io=new WorkspaceIO(ctx.cluskitDb,dir,Date.now,()=>{try{return rootFor(sid)===dir}catch{return false}});workspaces.set(key,io)}
   return io
  }
  ctx.effect(()=>()=>workspaces.clear())
- ctx.provide('rsiEval',new RsiEval(ctx.clusclawDb,replay,reader,installManifest(ctx,s=>join(rootFor(s.id),'materials')),workspaceFor))
- const pkg='@clusclaw/plugin-rsi-eval',codec={mode:'src-json'} as const
+ ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,installManifest(ctx,s=>join(rootFor(s.id),'materials')),workspaceFor))
+ const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const
  const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','markCorrection','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
- ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({id:pkg+'#cluskit.rsi/'+method,service:'clusclawRsiRemote',namespace:'cluskit.rsi',method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))})
+ ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({id:pkg+'#cluskit.rsi/'+method,service:'cluskitRsiRemote',namespace:'cluskit.rsi',method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))})
  await ctx.plugin(RsiRemote)
 }

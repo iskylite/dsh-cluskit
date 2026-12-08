@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const root = fileURLToPath(new URL('../', import.meta.url))
-export const bundle = join(root, 'packages/bundle-clusclaw')
+export const bundle = join(root, 'packages/bundle-cluskit')
 const source = join(root, 'third_party/deepseek-harness/packages/bundle/web-app')
 const pins: Readonly<Record<string,string>> = {
   'cordis.patch.yml':'de124339d49f109024e597c6e0483752d47f073679e55ac2618f7691a17844d4',

@@ -11,7 +11,7 @@ export const contextRsiSql=readFileSync(new URL('../migrations/006_context_rsi.s
 export const chartReceiptsSql=readFileSync(new URL('../migrations/007_chart_receipts.sql',import.meta.url),'utf8')
 export const latestSchemaVersion=7
 const steps=[
-  {version:1,sql:initSql,label:'Initial Clusclaw operations schema'},
+  {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
   {version:3,sql:clusterLedgerSql,label:'Cluster identity, discovery lease and topology evidence'},
   {version:4,sql:operationsSql,label:'Immutable provider binding, operation receipts and proved hold release'},

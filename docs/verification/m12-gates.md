@@ -38,6 +38,6 @@
 
     pnpm typecheck
     pnpm test --maxWorkers=1
-    PLAYWRIGHT_HTML_OPEN=never CLUSCLAW_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html
+    PLAYWRIGHT_HTML_OPEN=never CLUSKIT_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e --reporter=line,html
 
 本地生成的测试报告与截图不入 Git。DMG、Linux systemd/TLS 反代、现场模型与集群设备验收各自记录，不能用此本地检查替代。故障五步逐个按钮、六类卡全部在 Chrome 点击、以及每个横跨页面的入口，没有以少数代表场景冒充逐一实测。

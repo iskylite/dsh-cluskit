@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { disjoint, readManifest, type OpsStore } from '@clusclaw/plugin-ops-store'
+import { disjoint, readManifest, type OpsStore } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
@@ -55,7 +55,7 @@ export class SettingsBackup {
   status(): BackupSettingsStatus {
     const home=this.home(),scheduleSupported=this.canLock && this.launch!==null
     // Keep optional maintenance metadata separate from the short ops read.
-    const latestSchedule=this.canLock && existsSync(resolve(home,'clusclaw','offline-backup.sqlite'))?new BackupQueue(home).latestCurrent():null
+    const latestSchedule=this.canLock && existsSync(resolve(home,'cluskit','offline-backup.sqlite'))?new BackupQueue(home).latestCurrent():null
     return this.store.readTx(sql => {
       const s = sql.prepare('SELECT recovery_generation, recovery_quarantine, last_backup_sha256 FROM runtime_state WHERE singleton=1').get()
       if (!s) return fail('backup_state_unavailable')
@@ -117,7 +117,7 @@ export class SettingsBackup {
     if (uncertain) return fail('backup_publication_unsettled')
     // A command preview is all an online owner can obtain. Do not probe the path,
     // acquire the offline lock, copy files, spawn a shell, or stop the host.
-    return { mode: 'offline_handoff', action, path, command: `DSH_HOME=${quote(home)} dsh clusclaw ${action} ${quote(path)}` }
+    return { mode: 'offline_handoff', action, path, command: `DSH_HOME=${quote(home)} dsh cluskit ${action} ${quote(path)}` }
   }
 
   schedule(request:unknown):ScheduledBackupReceipt {
@@ -163,15 +163,15 @@ export class SettingsBackup {
   }
 }
 
-const serviceKey = 'cluskitBackupRemote', pkg = '@clusclaw/plugin-ops-ui', codec = { mode: 'src-json' } as const
+const serviceKey = 'cluskitBackupRemote', pkg = '@cluskit/plugin-ops-ui', codec = { mode: 'src-json' } as const
 const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled'] satisfies BackupSettingsMethod[]
 declare module '@deepseek-ai/cordis' { interface Context { cluskitBackupRemote: SettingsBackupRemote } }
 export class SettingsBackupRemote extends TypertRemoteService {
-  static inject = ['clusclawDb', 'typert']
+  static inject = ['cluskitDb', 'typert']
   private readonly backupStore: SettingsBackup
   constructor(ctx: Context) {
     super(ctx, serviceKey, { namespace: settingsBackupNamespace })
-    this.backupStore = new SettingsBackup(ctx.clusclawDb)
+    this.backupStore = new SettingsBackup(ctx.cluskitDb)
   }
   private owner() {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') return fail('backup_owner_required')

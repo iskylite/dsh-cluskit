@@ -1,4 +1,4 @@
-import type {ConnectionConfig} from '@clusclaw/plugin-ops-mcp'
+import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
 type Ssh=Extract<ConnectionConfig,{transport:'ssh_stdio'}>['target']
 export type Transport='stdio'|'ssh_stdio'|'http'

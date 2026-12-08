@@ -13,7 +13,7 @@
 
   <g transform="translate(24, 16)">
     <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">设置 → Cluskit 运维 → Skill 管理：4 形态批量导入向导 &amp; 内容只读查看器</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">由 08 号图「+ 手动导入 Skill」与「预览 SKILL.md」触发 · 对齐原 Clusclaw 四形态与惰性草稿规范</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">由 08 号图「+ 手动导入 Skill」与「预览 SKILL.md」触发 · 对齐原 Cluskit 四形态与惰性草稿规范</text>
   </g>
 
   <!-- ==================== LEFT CARD: 手动导入 Skill（支持单文件/单目录/ZIP/两层目录批量） ==================== -->

@@ -11,18 +11,18 @@ import { root } from '../scripts/prepare-bundle.ts'
 
 const dirs:string[]=[]
 function scratch(){
- const dir=mkdtempSync(join(tmpdir(),'clusclaw-m4-schema-'))
+ const dir=mkdtempSync(join(tmpdir(),'cluskit-m4-schema-'))
  dirs.push(dir)
  return dir
 }
 afterEach(()=>{for(const d of dirs.splice(0))rmSync(d,{recursive:true,force:true})})
 function v1(home:string){
- const dir=join(home,'clusclaw'),path=join(dir,'ops.db')
+ const dir=join(home,'cluskit'),path=join(dir,'ops.db')
  mkdirSync(dir,{mode:0o700,recursive:true})
  writeFileSync(join(dir,'instance.key'),Buffer.alloc(32),{mode:0o600})
  const old=new DatabaseSync(path)
  try{old.exec(initSql)
-  old.exec(`INSERT INTO schema_migrations VALUES(1,1,'Initial Clusclaw operations schema');
+  old.exec(`INSERT INTO schema_migrations VALUES(1,1,'Initial Cluskit operations schema');
   INSERT INTO mcp_connections(id,name,transport,config_json,secrets_ciphertext,handshake_state,expose_to_normal_session,revision,created_at,updated_at)
   VALUES('conn','old','streamable_http','{"url":"https://example.test/mcp"}',X'616263','healthy',1,5,1,1);
   INSERT INTO mcp_connection_tools(connection_id,tool_name,input_schema_json,read_only_hint,definition_digest,authorized,authorized_mode,authorized_at_revision,expose_to_normal_session)
@@ -75,7 +75,7 @@ describe('M4 controlled gateway storage',()=>{
  it('restores a genuine v1 archive through current staging while never upgrading or revoking the source instance',()=>{
   const outer=scratch(),source=join(outer,'old'),dest=join(outer,'new'),archive=join(outer,'archive'),file=v1(source)
   backup(source,archive)
-  expect(versions(file)).toEqual([{version:1}]);expect(versions(join(archive,'clusclaw/ops.db'))).toEqual([{version:1}])
+  expect(versions(file)).toEqual([{version:1}]);expect(versions(join(archive,'cluskit/ops.db'))).toEqual([{version:1}])
   const old=new DatabaseSync(file,{readOnly:true});try{expect(old.prepare('SELECT authorized FROM mcp_connection_tools').get()?.authorized).toBe(1)}finally{old.close()}
   expect(restore(dest,archive)).toMatchObject({quarantined:true,generation:2})
   const h=openStore(dest,()=>{})
@@ -110,7 +110,7 @@ describe('M4 controlled gateway storage',()=>{
    {connection:'store',transport:'streamable_http',endpoint:'https://example.test/mcp',variables:[]}
   ])
   expect(readFileSync(join(arc,'workspace','mcp','evidence.json'),'utf8')).toBe('{"receipt":"retained"}')
-  const snap=join(arc,'clusclaw','ops.db')
+  const snap=join(arc,'cluskit','ops.db')
   expect(readFileSync(snap).includes('privatedata')).toBe(false)
   expect(readFileSync(snap).includes('env-value-must-not-be-in-package')).toBe(false)
   const s=new DatabaseSync(snap,{readOnly:true})

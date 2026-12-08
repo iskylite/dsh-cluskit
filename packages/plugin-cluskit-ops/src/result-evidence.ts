@@ -1,7 +1,7 @@
 import {createHash} from "node:crypto"
 import {chartWire} from './chart-wire.ts'
 
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitPool} from './cluskit-pool.ts'
 import {coverageReport,digestEvidence,asRule,record,decode,type CoverageTx,type CoverageRule,type Metric,type MeasurementBinding} from './coverage.ts'
 import {sameParts,sameEndpoint,type OriginalSelector} from './coverage-originals.ts'
@@ -249,7 +249,7 @@ export class BenchmarkEvidence {
      if(stored?.result_id)saveChartObservation(tx,String(stored.result_id),r.chart,when)
      continue
     }
-    const uri='clusclaw://benchmark-evidence/'+evidenceId
+    const uri='cluskit://benchmark-evidence/'+evidenceId
     tx.prepare(`INSERT INTO benchmark_results(result_id,step_id,operation_id,object_ref,metrics_json,evidence_uri,parser_version,applicability,recorded_at)
       VALUES(?,?,?,?,?,?,?, ?,?)`).run(evidenceId,current.row.step_id!,operationId,r.targetRef,JSON.stringify(r.metrics),uri,r.rule.parserVersion,r.binding.measured?'current':'review_required',when)
     tx.prepare(`INSERT INTO benchmark_result_sources(result_id,provider_id,request_key,provider_revision,remote_job_id,native_result_id,remote_fingerprint,

@@ -2,22 +2,22 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "paths": {
-      "@clusclaw/plugin-cluster-ledger": [
+      "@cluskit/plugin-cluster-ledger": [
         "./packages/plugin-cluster-ledger/src/index.ts"
       ],
-      "@clusclaw/plugin-ops-mcp": [
+      "@cluskit/plugin-ops-mcp": [
         "./packages/plugin-ops-mcp/src/index.ts"
       ],
-      "@clusclaw/plugin-ops-store": [
+      "@cluskit/plugin-ops-store": [
         "./packages/plugin-ops-store/src/index.ts"
       ],
-      "@clusclaw/plugin-rsi-eval": [
+      "@cluskit/plugin-rsi-eval": [
         "./packages/plugin-rsi-eval/src/index.ts"
       ],
-      "@clusclaw/plugin-cluskit-ops": [
+      "@cluskit/plugin-cluskit-ops": [
         "./packages/plugin-cluskit-ops/src/index.ts"
       ],
-      "@clusclaw/plugin-ops-ui": [
+      "@cluskit/plugin-ops-ui": [
         "./packages/plugin-ops-ui/src/index.ts"
       ]
     },

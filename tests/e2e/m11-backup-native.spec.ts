@@ -19,7 +19,7 @@ async function arrange(panel:Locator,action:'backup'|'restore',directory:string)
   const handoff=panel.getByTestId('cluskit-offline-backup-command')
   await expect(handoff).toBeVisible()
   await handoff.getByText('手动执行命令',{exact:true}).click()
-  await expect(handoff.getByRole('textbox')).toHaveValue(new RegExp('dsh clusclaw '+action+' '))
+  await expect(handoff.getByRole('textbox')).toHaveValue(new RegExp('dsh cluskit '+action+' '))
   const submit=panel.getByRole('button',{name:action==='backup'?'安排离线备份':'安排离线恢复',exact:true})
   await expect(submit).toBeDisabled()
   await panel.getByRole('checkbox',{name:action==='backup'?/确认向该目录创建新备份/u:/确认此备份来源可信/u}).check()
@@ -27,7 +27,7 @@ async function arrange(panel:Locator,action:'backup'|'restore',directory:string)
   await expect(panel.getByTestId('cluskit-offline-job')).toContainText('等待实例退出')
 }
 function authority(home:string){
-  const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+  const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
   try{return {
     runtime:db.prepare('SELECT recovery_generation AS generation,recovery_quarantine AS quarantined,last_backup_sha256 AS digest,quarantine_reason AS review FROM runtime_state WHERE singleton=1').get()!,
     held:db.prepare("SELECT released_at AS released FROM physical_holds WHERE hold_id='m11-backup-h'").get(),

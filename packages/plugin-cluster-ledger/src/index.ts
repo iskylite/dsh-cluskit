@@ -1,8 +1,8 @@
 import type {Context} from '@deepseek-ai/cordis'
 import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
-import type {Gateway} from '@clusclaw/plugin-ops-mcp'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
+import type {Gateway} from '@cluskit/plugin-ops-mcp'
 import {AssetIdentity,type ManualAsset} from './identity.ts'
 import {DiscoveryService,type DiscoveryPlanInput,type ScanNowInput} from './discovery.ts'
 import {Topology,type TopologyCommit,type TopologyEdit,type InventoryQuery} from './topology.ts'
@@ -11,10 +11,10 @@ import {clusterTrends,type TrendRange} from './trends.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
 export {Lifecycle,lifecycleStates,AssetIdentity,Topology,DiscoveryService,clusterTrends}
-export const name='clusclaw-cluster-ledger'
-export const inject=['clusclawDb','opsMcp','typert']
+export const name='cluskit-cluster-ledger'
+export const inject=['cluskitDb','opsMcp','typert']
 export const ledgerNamespace='cluskit.ledger'
-const serviceKey='clusclawLedgerRemote',packageName='@clusclaw/plugin-cluster-ledger'
+const serviceKey='cluskitLedgerRemote',packageName='@cluskit/plugin-cluster-ledger'
 export class Ledger {
  readonly identity:AssetIdentity;readonly topology:Topology;readonly lifecycle:Lifecycle;readonly discovery:DiscoveryService
  constructor(readonly store:OpsStore,provider:Gateway) {
@@ -23,7 +23,7 @@ export class Ledger {
  }
 }
 declare module '@deepseek-ai/cordis' {
- interface Context {clusclawLedger:Ledger;clusclawLedgerRemote:LedgerRemote}
+ interface Context {cluskitLedger:Ledger;cluskitLedgerRemote:LedgerRemote}
 }
 const methods=['topologySnapshot','saveDiscoveryPlan','listDiscoveryPlans','scanNow','manualRegister','clusterTrends','applyLifecycle','recordDisposition','previewTopologyEdit','commitTopologyEdit','previewDiscoveryBatch','admitDiscoveryBatch','deferDiscoveryBatch','reviewUnpairedMac','assetDetail'] as const
 const codec={mode:'src-json'} as const
@@ -51,11 +51,11 @@ function observedFacts(raw:unknown){
  return facts
 }
 export class LedgerRemote extends TypertRemoteService {
- static inject=['clusclawLedger','typert']
+ static inject=['cluskitLedger','typert']
  constructor(ctx:Context){super(ctx,serviceKey,{namespace:ledgerNamespace});ctx.typert.register({package:packageName,face:'host',schemas:[],model:{services:[],events:[],objects:[]},invocations:methods.map(descriptor)})}
  private owner(){
   if(this.ctx.invocation?.peer.principal.kind!=='owner')throw Error('ledger_owner_required')
-  return this.ctx.clusclawLedger
+  return this.ctx.cluskitLedger
  }
  topologySnapshot(request:unknown):ReturnType<Topology['snapshot']>&{setupStatus:ReturnType<DiscoveryService['setupStatus']>;recoveryGeneration:number}{
   const l=this.owner(),q=fields<InventoryQuery>(request,['filterState','cursor','limit'])
@@ -92,8 +92,8 @@ export class LedgerRemote extends TypertRemoteService {
  }
 }
 export async function apply(ctx:Context){
- const ledger=new Ledger(ctx.clusclawDb,ctx.opsMcp)
- ctx.provide('clusclawLedger',ledger)
+ const ledger=new Ledger(ctx.cluskitDb,ctx.opsMcp)
+ ctx.provide('cluskitLedger',ledger)
  await ctx.plugin(LedgerRemote)
  ctx.effect(()=>{ledger.discovery.start(()=>ctx.logger.warn('资产发现定时核对未完成；下次仍按原扫描凭据核对'));return ()=>ledger.discovery.close()})
 }

@@ -1,7 +1,7 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import {ReasoningEffortId,type LlmResolvedModelInfo} from '@deepseek-ai/dsh-llm'
-import type {} from '@clusclaw/plugin-rsi-eval'
+import type {} from '@cluskit/plugin-rsi-eval'
 import {fields,revision} from './contract.ts'
 import {assertNotQuarantined,decodeRoute,encodeRoute,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
 
@@ -49,7 +49,7 @@ async function abortable<T>(signal:AbortSignal,work:()=>Promise<T>):Promise<T>{
 }
 const hasBudget=(info:LlmResolvedModelInfo)=>Boolean(info.context&&info.defaultMaxTokens&&info.defaultMaxTokens<info.context.contextWindow*.9)
 export function installPolicySettings(ctx:Context){
- const store=ctx.clusclawDb,llm=ctx.llm
+ const store=ctx.cluskitDb,llm=ctx.llm
  const proof=(provider:string)=>ctx.get('rsiEval')?.manifest.supportsPolicyRoute(provider)===true
  function state(){
   return store.readTx(tx=>{

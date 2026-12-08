@@ -28,7 +28,7 @@ const PANEL='cluskit-assistant'
 const DETAIL='cluskit-ui:task-detail'
 const SETTINGS='cluskit-ui:settings'
 type Open={sessionId:string;workspaceId?:string}
-type WorkspaceList={getSnapshot():{items:readonly {workspaceId:string;sessionIds:readonly string[]}[]};subscribe(read:()=>void):()=>void}
+type WorkspaceList={getSnapshot():{items:readonly {workspaceId:string;path:string;sessionIds:readonly string[]}[]};subscribe(read:()=>void):()=>void}
 function workspaceReady(list:WorkspaceList|undefined,id:string,sessionId:string,signal:AbortSignal):Promise<void>{
  if(!list)return Promise.reject(new Error('assistant_workspace_unavailable'))
  return waitForProjection([list],()=>list.getSnapshot().items.some(x=>x.workspaceId===id&&x.sessionIds.includes(sessionId)),
@@ -114,8 +114,8 @@ function Recovery({store}:Shared){
  const view=useData(store)
  if(!assistantOnly(view)||!view.data?.recovery.quarantined)return null
  return <div role="status" className="cluskit-recovery" data-testid="cluskit-recovery-banner" data-cluskit-session-ui>
-   <Icon kind="alert"/><span>当前处于恢复隔离期：可查证历史作业，已暂停新派发和定时发现</span>
-   <button type="button" className="cluskit-link" onClick={()=>goSettings('recovery')}>前去解除隔离</button>
+   <Icon kind="alert"/><span>恢复隔离中：仅可查看历史记录，已暂停新任务与定时巡检</span>
+   <button type="button" className="cluskit-link" onClick={()=>goSettings('recovery')}>解除隔离 ›</button>
  </div>
 }
 function Policy({store,call,part}:Shared&{part:'select'|'summary'}){
@@ -142,9 +142,9 @@ function Policy({store,call,part}:Shared&{part:'select'|'summary'}){
  </div>
  return <div className="cluskit-policy-summary" data-testid="cluskit-policy-summary" data-cluskit-session-ui>
    <Icon kind="settings" size={14}/>
-   <span>模型策略：{next.mode==='deterministic_only'?'不调用模型':`路由 ${displayPolicyRef(next.router)} · 执行 ${displayPolicyRef(next.worker)} · 评测 ${displayPolicyRef(next.eval)}`}</span>
-   <span role="status">{changed?`当前：${policyLabels[active.active.mode]}；`:''}仅对新任务或下一回合生效</span>
-   <button type="button" className="cluskit-link" onClick={()=>goSettings('policy')}>配置策略 ›</button>
+   <span>{next.mode==='deterministic_only'?'不调用模型':`路由 ${displayPolicyRef(next.router)} · 执行 ${displayPolicyRef(next.worker)} · 评测 ${displayPolicyRef(next.eval)}`}</span>
+   {changed&&<span role="status">当前：{policyLabels[active.active.mode]}，下回合生效</span>}
+   <button type="button" className="cluskit-link" onClick={()=>goSettings('policy')}>配置 ›</button>
  </div>
 }
 function TaskFacts({task}:{task:TaskItem}){
@@ -169,6 +169,8 @@ function TaskDock({store,call,locator}:Shared){
  const replayKey=useRef<{content:string;id:string}|null>(null)
  useEffect(()=>{if(target!==null)input.current?.focus()},[target])
  const items=s.data?.items??[],totals=s.data?.counts??counts(items),selected=items.find(t=>t.id===picked),follow=items.find(t=>t.id===target)
+ const summaryParts=[totals.running>0?`${totals.running} 进行中`:'',totals.pending>0?`${totals.pending} 待确认`:'',totals.accepted>0?`${totals.accepted} 已验收`:''].filter(Boolean)
+ const summaryText=summaryParts.length>0?summaryParts.join(' · '):`${items.length} 项`
  const unavailable=s.phase==='disconnected'||s.data?.recovery.quarantined===true
  const start=(task:TaskItem)=>{
   if(target===task.id){input.current?.focus();return}
@@ -187,7 +189,8 @@ function TaskDock({store,call,locator}:Shared){
   window.addEventListener('cluskit-ui:task-reference',onTarget);window.addEventListener('cluskit-ui:task-locate',onTarget)
   return ()=>{window.removeEventListener('cluskit-ui:task-reference',onTarget);window.removeEventListener('cluskit-ui:task-locate',onTarget)}
  })
- if(!assistantOnly(s)||!s.data?.items||!s.current)return null
+ // 只有确实存在任务项时才占用 Composer 上方的槽位；空清单保持原生空白。
+ if(!assistantOnly(s)||!s.data?.items||s.data.items.length===0||!s.current)return null
  const details=(task:TaskItem)=>{if(!openTaskDetail(task,s.current))setPicked(picked===task.id?null:task.id)}
  const resetDraft=()=>{
   if(target)targetDrafts.current.delete(target)
@@ -212,25 +215,25 @@ function TaskDock({store,call,locator}:Shared){
   try{
    await call('submitFollowup',{sessionId:s.current,taskId:follow.id,requestKey:key,expectedRevision:follow.revision,expectedControlRevision:follow.controlRevision,content:text,materialIds})
    if(requestTarget.current===follow.id)resetDraft()
-   setMessage('补充要求已提交。');store.refresh()
+   setMessage('补充说明已提交。');store.refresh()
   }catch(e){setMessage(feedback(e));store.refresh()}finally{setBusy(false)}
  }
  return <section aria-label="任务清单" className="cluskit-todo" data-expanded={expand} data-testid="cluskit-todo-panel" data-cluskit-session-ui>
   <button aria-expanded={expand} aria-controls={list} className="cluskit-todo-toggle" onClick={()=>setExpand(v=>!v)} type="button">
-   <Icon kind="tasks"/><strong>任务</strong><span>{totals.accepted} 已验收 · {totals.running} 进行中 · {totals.pending} 待确认</span><i><Icon kind="chevron"/></i>
+   <Icon kind="tasks"/><strong>任务</strong><span>{summaryText}</span><i><Icon kind="chevron"/></i>
   </button>
   {expand&&<div className="cluskit-todo-body" id={list}>
-   {items.length===0?<p className="cluskit-empty">暂无运维任务</p>:<ul className="cluskit-task-list">{items.map(task=>{
+   <ul className="cluskit-task-list">{items.map(task=>{
     const badge=taskLabel(task)
     return <li key={task.id} className="cluskit-task-row">
      <span className="cluskit-state-dot" data-tone={badge.tone} aria-label={badge.text}/>
      <div className="cluskit-task-name"><span title={task.title}>{task.title}</span><small>#{task.id}</small></div>
-     <div className="cluskit-row-actions"><button type="button" className="cluskit-link cluskit-muted" disabled={unavailable||['completed','cancelled'].includes(task.status)} onClick={()=>start(task)}>@ 续办</button>
+     <div className="cluskit-row-actions"><button type="button" className="cluskit-link cluskit-muted" disabled={unavailable||['completed','cancelled'].includes(task.status)} onClick={()=>start(task)}>补充</button>
       <button type="button" className="cluskit-link cluskit-muted" disabled={!task.anchorTurnId} onMouseDown={e=>e.preventDefault()} onClick={()=>{if(!locator.locate(task))setMessage('这条任务的原始消息未在当前视图中。')}}>定位</button>
       <button type="button" className="cluskit-link" aria-expanded={picked===task.id} onClick={()=>details(task)}>查看详情 <span aria-hidden="true">›</span></button>
      </div>
     </li>
-   })}</ul>}
+   })}</ul>
    <CardSources key={s.current} sessionId={s.current} tasks={items} call={call}/>
    {selected&&<section className="cluskit-detail" aria-label="事项详情"><TaskFacts task={selected}/>
     {['active','waiting_user','interrupted'].includes(selected.status)&&selected.controlIntent!=='stop'&&
@@ -242,11 +245,11 @@ function TaskDock({store,call,locator}:Shared){
    </section>}
   </div>}
   {follow&&<form className="cluskit-followup" onSubmit={e=>{e.preventDefault();void submit()}}>
-   <div><span className="cluskit-target" title={follow.title}>续办目标：@{follow.id}</span>
-    <button className="cluskit-link cluskit-muted" aria-label="取消续办" type="button" onClick={resetDraft}>×</button></div>
+   <div><span className="cluskit-target" title={follow.title}>补充至 @{follow.id}</span>
+    <button className="cluskit-link cluskit-muted" aria-label="取消补充" type="button" onClick={resetDraft}>×</button></div>
    <label className="cluskit-sr" htmlFor={list+'-draft'}>补充要求</label>
-   <textarea ref={input} id={list+'-draft'} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="补充要求" rows={2} maxLength={10000}/>
-   <button type="submit" className="cluskit-send" disabled={unavailable||busy||attaching||!draft.trim()}>提交续办</button>
+   <textarea ref={input} id={list+'-draft'} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="补充说明或下一步指令…" rows={2} maxLength={10000}/>
+   <button type="submit" className="cluskit-send" disabled={unavailable||busy||attaching||!draft.trim()}>提交补充</button>
    <details className="cluskit-followup-materials"><summary>添加工作区材料{materials.length?`（${materials.length}）`:''}</summary>
     <div><label htmlFor={list+'-material'} className="cluskit-sr">材料文件路径</label>
      <input type="text" id={list+'-material'} value={material} onChange={e=>setMaterial(e.target.value)} placeholder="materials/记录.md" disabled={unavailable||attaching||materials.length>=4}/>
@@ -284,9 +287,11 @@ function ActivityTree({store,locator}:Shared){
 }
 function HeroNotices(props:Shared){
  const scope=useData(props.store)
+ if(!assistantOnly(scope))return null
  return <div className="cluskit-hero-notices">
-  <Recovery {...props}/><Policy {...props} part="summary"/>
-  {assistantOnly(scope)&&Boolean(scope.data?.items?.length)&&<details className="cluskit-hero-activity">
+  <Recovery {...props}/>
+  <Policy {...props} part="summary"/>
+  {Boolean(scope.data?.items?.length)&&<details className="cluskit-hero-activity">
    <summary><Icon kind="tasks" size={14}/> 运维任务</summary><ActivityTree {...props}/>
   </details>}
  </div>
@@ -304,8 +309,8 @@ function Opening({open}:{open:(signal:AbortSignal,progress:(phase:'connect'|'ope
   return ()=>control.abort()
  },[open,attempt])
  return <div className="cluskit-opening" role="status">{error?
-  <><p>未能打开个人运维助手：{error}</p><button type="button" onClick={()=>setAttempt(a=>a+1)}>重试</button></>:
-  phase==='connect'?'正在连接运维工作区…':'正在打开个人运维助手…'}</div>
+  <><p>未能打开运维助手：{error}</p><button type="button" onClick={()=>setAttempt(a=>a+1)}>重试</button></>:
+  phase==='connect'?'正在连接运维助手…':'正在打开运维助手…'}</div>
 }
 export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
@@ -378,8 +383,45 @@ export function apply(ctx:Context){
  ctx.effect(()=>ctx.layout.panelInfo.subscribe(onSelection),'cluskit: native panel selection')
  ctx.effect(()=>ctx.on('connection/reset',store.refresh),'cluskit: host session reset')
  ctx.effect(()=>()=>{mounted?.();locator.clear();store.close()},'cluskit: release conversation data')
+ // Workspace/sidebar updates only affect local visibility. They do not invalidate
+ // assistant state and must never issue a fresh snapshot RPC.
+ let workspaceList:WorkspaceList|undefined
+ const style=document.createElement('style')
+ style.setAttribute('data-cluskit-hidden-workspace','')
+ const sync=()=>{
+   const rules:string[]=[]
+   for(const item of workspaceList?.getSnapshot().items??[]){
+    if(item.path.replaceAll('\\','/').endsWith('/cluskit/workspaces/assistant')){
+     const id=CSS.escape(item.workspaceId)
+     rules.push(`div:has(> [role="treeitem"][data-row-key="workspace:${id}"], > span > [role="treeitem"][data-row-key="workspace:${id}"]){display:none!important}`)
+    }
+   }
+   const sid=store.snapshot().data?.assistantSessionId
+   if(sid){
+    const escaped=CSS.escape(sid)
+    rules.push(`span:has(> [role="treeitem"][data-row-key="session:${escaped}"]),[role="treeitem"][data-row-key="session:${escaped}"]{display:none!important}`)
+   }
+   const next=rules.join('\n')
+   if(next!==style.textContent)style.textContent=next
+ }
+ ctx.effect(()=>{
+  document.head.appendChild(style)
+  const off=store.subscribe(sync)
+  sync()
+  return ()=>{off();style.remove()}
+ },'cluskit: hide assistant workspace group')
+ ctx.inject(['workspaces' as never],scope=>{
+  const list=(scope.get('workspaces' as never) as unknown as {list:WorkspaceList}|undefined)?.list
+  if(!list)return
+  scope.effect(()=>{
+   workspaceList=list
+   const off=list.subscribe(sync)
+   sync()
+   return ()=>{off();if(workspaceList===list){workspaceList=undefined;sync()}}
+  },'cluskit: watch workspaces for hidden group')
+ })
  onSelection()
- slots.inject('sidebar.panellist',()=>slots.register({name:'sidebar.panellist',id:PANEL,order:-100,label:'个人运维助手'},
+ slots.inject('sidebar.panellist',()=>slots.register({name:'sidebar.panellist',id:PANEL,order:-100,label:'运维助手'},
   ({size}:PropsRuntime<'sidebar.panellist'>)=><span data-testid="cluskit-assistant-entry" className="cluskit-side-glyph"><Icon size={size}/></span>))
  slots.inject('sidebar.panellist.trailing',()=>slots.register({name:'sidebar.panellist.trailing',id:PANEL},
   ({wide}:PropsRuntime<'sidebar.panellist.trailing'>)=>{const count=useData(store).data?.pendingCount??0

@@ -34,7 +34,7 @@ async function ordinarySession(p:Page){
 async function assistant(p:Page){
  await expect(entry(p)).toHaveCount(1)
  await expect(entry(p)).toBeVisible()
- const nativeEntry=p.getByRole('button',{name:'个人运维助手',exact:true})
+ const nativeEntry=p.getByRole('button',{name:'运维助手',exact:true})
  await expect(nativeEntry).toHaveCount(1)
  // Wait for the actual owner RPC and prove its business result first. Checking
  // DOM before cold native session IO finishes races the browser on a busy Mac.
@@ -47,10 +47,9 @@ async function assistant(p:Page){
  expect(envelope.result?.ok).toBe(true)
  await expect(nativeComposer(p)).toHaveCount(1)
  await expect(nativeComposer(p)).toBeVisible()
- await expect(dock(p)).toBeVisible()
  await expect(policy(p)).toBeVisible()
  // A long, real provider/model identifier must not push the Settings action off-screen.
- const settings=p.getByTestId('cluskit-policy-summary').getByRole('button',{name:/配置策略/})
+ const settings=p.getByTestId('cluskit-policy-summary').getByRole('button',{name:/配置/})
  await expect(settings).toBeInViewport({ratio:1})
  const area=await settings.boundingBox()
  expect(area).not.toBeNull()
@@ -80,7 +79,7 @@ async function capture(p:Page,info:TestInfo,name:string){
  await info.attach(name,{path,contentType:'image/png'})
 }
 
-test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy staging, ordinary zero ops nodes',async({page,context},info)=>{
+test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy staging, ordinary zero ops nodes',async({page,context},info)=>{
  const browserLogs=browserTrace(page)
  const profile=await privateProfile()
  let host:Awaited<ReturnType<typeof startHost>>|undefined,peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
@@ -98,6 +97,7 @@ test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy
   await native.fill('M9 普通会话草稿')
   await expect(native).toContainText('M9 普通会话草稿')
   await assistant(page)
+  await expect(dock(page)).toHaveCount(0)
   await expect.poll(()=>assistantIdentity(profile.home)).not.toBeNull()
   const identity=assistantIdentity(profile.home)!
   await ordinarySession(page)
@@ -115,6 +115,7 @@ test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,false)
   await assistant(page)
+  await expect(dock(page)).toBeVisible()
   expect(assistantIdentity(profile.home)).toBe(identity)
   const heroToggle=page.locator('summary').filter({hasText:'运维任务'})
   await expect(heroToggle).toBeVisible()
@@ -140,24 +141,24 @@ test('native Clusclaw 1280×820: singleton timeline, two-level task dock, policy
   await details.getByRole('button',{name:'暂停新工作',exact:true}).click()
   await expect.poll(()=>fixtureTaskState(profile.home,persisted.pending)).toEqual({task:{intent:'pause',revision:2},followups:[]})
   await expect(details.getByRole('button',{name:'恢复推进',exact:true})).toBeVisible()
-  await pendingRow.getByRole('button',{name:/续办/u}).click()
-  await expect(dock(page).getByText('续办目标：@'+persisted.pending,{exact:true})).toBeVisible()
+  await pendingRow.getByRole('button',{name:/补充/u}).click()
+  await expect(dock(page).getByText('补充至 @'+persisted.pending,{exact:true})).toBeVisible()
   const draft=dock(page).getByRole('textbox',{name:'补充要求'})
   await draft.fill('只核对选中任务，不启动其他作业。')
   const otherRow=dock(page).getByRole('listitem').filter({hasText:runningTask})
-  await otherRow.getByRole('button',{name:/续办/u}).click()
+  await otherRow.getByRole('button',{name:/补充/u}).click()
   await expect(draft).toHaveValue('')
-  await pendingRow.getByRole('button',{name:/续办/u}).click()
+  await pendingRow.getByRole('button',{name:/补充/u}).click()
   await expect(draft).toHaveValue('只核对选中任务，不启动其他作业。')
   await expect(nativeComposer(page)).toBeEmpty()
   await dock(page).getByText('添加工作区材料',{exact:true}).click()
   await dock(page).getByRole('textbox',{name:'材料文件路径'}).fill(materialPath)
   await dock(page).getByRole('button',{name:'添加',exact:true}).click()
   await expect(dock(page).getByText(materialPath,{exact:true})).toBeVisible()
-  await dock(page).getByRole('button',{name:'提交续办',exact:true}).click()
+  await dock(page).getByRole('button',{name:'提交补充',exact:true}).click()
   await expect.poll(()=>fixtureTaskState(profile.home,persisted.pending)).toMatchObject({task:{intent:'pause',revision:2},
     followups:[{state:'queued',content:'只核对选中任务，不启动其他作业。'}]})
-  await expect(dock(page).getByText('补充要求已提交。',{exact:true})).toBeVisible()
+  await expect(dock(page).getByText('补充说明已提交。',{exact:true})).toBeVisible()
   expect(fixtureFollowupMaterials(profile.home,persisted.pending)).toEqual([
    {sessionId:identity,path:expect.stringMatching(/^materials\/snapshot-.*\.md$/u),sha256:expect.stringMatching(/^[a-f0-9]{64}$/u)},
   ])

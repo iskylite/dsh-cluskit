@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useId,useLayoutEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
-import type {ConnectionConfig} from '@clusclaw/plugin-ops-mcp'
+import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,
  type ConnectionRow,type Draft,type EndpointDraft,type ScopeDraft,type SecretField,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'

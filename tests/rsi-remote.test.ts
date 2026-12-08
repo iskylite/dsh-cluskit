@@ -54,9 +54,9 @@ it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model 
   })
   const session=ctx.sessions.prepare(data,{mode:'create'})
   detach=ctx.sessions.enter(session);ctx.sessions.announce(session)
-  const taskId=ctx.clusclawDb.tasks.createTask(sid,'Owner correction source')
-  ctx.clusclawDb.tasks.bindTurn(taskId,1,1)
-  ctx.clusclawDb.writeTx((db:Parameters<Parameters<import('../packages/plugin-ops-store/src/index.ts').OpsStore['writeTx']>[0]>[0])=>
+  const taskId=ctx.cluskitDb.tasks.createTask(sid,'Owner correction source')
+  ctx.cluskitDb.tasks.bindTurn(taskId,1,1)
+  ctx.cluskitDb.writeTx((db:Parameters<Parameters<import('../packages/plugin-ops-store/src/index.ts').OpsStore['writeTx']>[0]>[0])=>
    db.prepare('INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,?)').run(sid))
   session.append('turn/start',{turn:1})
   const message=session.append('user/message',llm.createUserMessage({content:[{type:'text',text:'Verified owner preference from the actual session'}],source:{kind:'user'}}),{surfaceOp:'append'})

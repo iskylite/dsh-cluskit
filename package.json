@@ -16,7 +16,7 @@
     "start:web": "node scripts/start-web.ts"
   },
   "dependencies": {
-    "@clusclaw/bundle-clusclaw": "workspace:*",
+    "@cluskit/bundle-cluskit": "workspace:*",
     "@deepseek-ai/dsh": "0.2.3-alpha.4"
   },
   "devDependencies": {

@@ -3,7 +3,7 @@ import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-ty
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {CluskitOps} from './index.ts'
 
-const packageName='@clusclaw/plugin-cluskit-ops'
+const packageName='@cluskit/plugin-cluskit-ops'
 const codec={mode:'src-json'} as const
 const benchActions=['listProfiles','profileDetail','manageProfileDraft','publishProfile','setDefault','previewAdmission','admit','previewRevision','reviseAccepted','skipStep','dispatchControl','doubleCoverage','collectEvidence','runDetail','compareResults','readOriginal'] as const
 const podActions=['nhcSource','bindNhc','unbindNhc','runNhc','accept','activate'] as const
@@ -14,9 +14,9 @@ export function descriptors(namespace:string,service:string,methods:readonly str
 // Pinned DSH accepts precisely one contribution per package + face (registry/src/service.ts).
 export function registerQualificationRoutes(ctx:Context){
  ctx.typert.register({package:packageName,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[
-  ...descriptors('cluskit.bench','clusclawBenchRemote',[...benchActions,'pollOperation','reconcileUnknown']),
-  ...descriptors('cluskit.pod','clusclawPodRemote',podActions),
-  ...descriptors('cluskit.incident','clusclawIncidentRemote',incidentActions),
+  ...descriptors('cluskit.bench','cluskitBenchRemote',[...benchActions,'pollOperation','reconcileUnknown']),
+  ...descriptors('cluskit.pod','cluskitPodRemote',podActions),
+  ...descriptors('cluskit.incident','cluskitIncidentRemote',incidentActions),
  ]})
 }
 export function owner(ctx:Context):CluskitOps{
@@ -34,7 +34,7 @@ export function requiredId(value:unknown){
 const task=(q:unknown)=>requiredId(only<{taskId:unknown}>(q,'taskId').taskId)
 export class BenchActions extends TypertRemoteService {
  static inject=['cluskitOps','typert']
- constructor(ctx:Context){super(ctx,'clusclawBenchRemote',{namespace:'cluskit.bench'})}
+ constructor(ctx:Context){super(ctx,'cluskitBenchRemote',{namespace:'cluskit.bench'})}
  listProfiles(request:unknown){const s=owner(this.ctx);only(request);return s.profiles.listProfiles()}
  profileDetail(request:unknown){return owner(this.ctx).profiles.profileDetail(only(request,'profileId','version','draftId'))}
  manageProfileDraft(request:unknown){return owner(this.ctx).profiles.manageProfileDraft(only(request,'draftId','profileId','baseVersion','name','spec','expectedRevision','requestKey'))}
@@ -54,7 +54,7 @@ export class BenchActions extends TypertRemoteService {
 }
 export class PodRemote extends TypertRemoteService{
  static inject=['cluskitOps','typert']
- constructor(ctx:Context){super(ctx,'clusclawPodRemote',{namespace:'cluskit.pod'})}
+ constructor(ctx:Context){super(ctx,'cluskitPodRemote',{namespace:'cluskit.pod'})}
  nhcSource(q:unknown){const s=owner(this.ctx);only(q);return s.nhc.source()}
  bindNhc(q:unknown){return owner(this.ctx).nhc.bindSource(only(q,'connectionId','revision','digest','requestKey','expectedGeneration'))}
  unbindNhc(q:unknown){return owner(this.ctx).nhc.unbindSource(only(q,'requestKey','expectedGeneration','sourceRevision'))}
@@ -65,7 +65,7 @@ export class PodRemote extends TypertRemoteService{
 const note=['incidentId','expectedRevision','expectedGeneration','requestKey','note']
 export class IncidentRemote extends TypertRemoteService{
  static inject=['cluskitOps','typert']
- constructor(ctx:Context){super(ctx,'clusclawIncidentRemote',{namespace:'cluskit.incident'})}
+ constructor(ctx:Context){super(ctx,'cluskitIncidentRemote',{namespace:'cluskit.incident'})}
  detail(q:unknown){return owner(this.ctx).incidents.detail(requiredId(only<{incidentId:unknown}>(q,'incidentId').incidentId))}
  create(q:unknown){return owner(this.ctx).incidents.create(only(q,'targetRef','requestKey','expectedGeneration','taskId','originalOperationId'))}
  addHypothesis(q:unknown){return owner(this.ctx).incidents.addHypothesis(only(q,'incidentId','expectedRevision','expectedGeneration','requestKey','summary','supportingObservationIds','counterObservationIds'),'operator')}
@@ -73,4 +73,4 @@ export class IncidentRemote extends TypertRemoteService{
  recordReplacement(q:unknown){return owner(this.ctx).incidents.recordReplacement(only(q,...note,'componentRef'))}
  recheck(q:unknown){return owner(this.ctx).incidents.recheck(only(q,...note))}
 }
-declare module '@deepseek-ai/cordis' {interface Context {clusclawPodRemote:PodRemote;clusclawIncidentRemote:IncidentRemote}}
+declare module '@deepseek-ai/cordis' {interface Context {cluskitPodRemote:PodRemote;cluskitIncidentRemote:IncidentRemote}}

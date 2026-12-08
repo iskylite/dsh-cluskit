@@ -2,10 +2,10 @@
 // All admissions, calls, polling and result ingestion go through the released host.
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
-const root='/opt/clusclaw/current',home='/var/lib/clusclaw'
+const root='/opt/cluskit/current',home='/var/lib/cluskit'
 const req=createRequire(join(root,'package.json'))
-const {openStore,TaskControl}=await import(req.resolve('@clusclaw/plugin-ops-store'))
-const {AssetIdentity,Lifecycle,Topology}=await import(req.resolve('@clusclaw/plugin-cluster-ledger'))
+const {openStore,TaskControl}=await import(req.resolve('@cluskit/plugin-ops-store'))
+const {AssetIdentity,Lifecycle,Topology}=await import(req.resolve('@cluskit/plugin-cluster-ledger'))
 const owner=openStore(home,()=>{})
 try{
   const db=owner.db

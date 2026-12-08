@@ -55,7 +55,7 @@ async function invoke(home: string, phase: 'crash' | 'restart') {
 }
 
 it('survives SIGKILL during a real pinned DSH AgentLoop request and recovers without making another Run', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'clusclaw-m2-agent-crash-'))
+  const root = await mkdtemp(join(tmpdir(), 'cluskit-m2-agent-crash-'))
   try {
     const before = await invoke(root, 'crash')
     expect(before).toMatchObject({

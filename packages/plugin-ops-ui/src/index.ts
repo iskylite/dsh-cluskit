@@ -9,9 +9,9 @@ import {settingsBackupInvocations,registerSettingsBackup} from './settings-backu
 import {DockDataService} from './dock-data.ts'
 import {installDesktopLifecycle} from './desktop-lifecycle.ts'
 import {modes,type PolicyMode} from './policy.ts'
-export const name='clusclaw-ops-ui'
-export const inject=['clusclawDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','clusclawLedger','rsiEval','actionCards','llm','typert']
-const pkg='@clusclaw/plugin-ops-ui',codec={mode:'src-json'} as const
+export const name='cluskit-ops-ui'
+export const inject=['cluskitDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
+const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
 const methods=['state','openAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
@@ -83,7 +83,7 @@ export async function apply(ctx:Context){
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
  const host=installOpsUiHost(ctx)
  installDesktopLifecycle(ctx,host)
- ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.clusclawDb,ctx.get('cluskitOps'),ctx.get('clusclawLedger')?.topology)})
+ ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,

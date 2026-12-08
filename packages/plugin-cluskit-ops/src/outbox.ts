@@ -1,4 +1,4 @@
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Db=Parameters<Parameters<Store['readTx']>[0]>[0]

@@ -29,7 +29,7 @@ async function select(p:Page,kind:string,path:string){
  return modal
 }
 function seedActualDrift(home:string){
- const sql=new DatabaseSync(join(home,'clusclaw','ops.db'))
+ const sql=new DatabaseSync(join(home,'cluskit','ops.db'))
  try{
   sql.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE')
   const text=markdown('drift-witness','Previously reviewed.'),digest=createHash('sha256').update(text).digest('hex')
@@ -128,7 +128,7 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   await view('native-folder').click()
   await viewer.getByRole('button',{name:'查看源码',exact:true}).click()
   await expect(viewer.getByTestId('cluskit-skill-source')).toHaveText(script)
-  const d=new DatabaseSync(join(p.home,'clusclaw','ops.db'),{readOnly:true})
+  const d=new DatabaseSync(join(p.home,'cluskit','ops.db'),{readOnly:true})
   try {
    expect(d.prepare('SELECT count(*) n FROM skill_bundles WHERE review_state=\'draft\'').get()?.n).toBe(4)
    expect(d.prepare('SELECT scope_label FROM skill_bundles WHERE scope_label=?').get('现场检查范围')?.scope_label).toBe('现场检查范围')

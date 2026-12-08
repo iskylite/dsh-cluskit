@@ -1,6 +1,6 @@
 import type {SQLOutputValue} from 'node:sqlite'
 import {createHash,randomUUID} from 'node:crypto'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {expandBenchmarkPlan,type BenchmarkPlanItem} from './preflight.ts'
 
 export type ProfileStore=Pick<OpsStore,'readTx'|'writeTx'>

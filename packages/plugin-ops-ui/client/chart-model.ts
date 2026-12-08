@@ -1,4 +1,4 @@
-// Port of Clusclaw/web/src/assistantCharts.ts; local view models only, not external chart catalogs.
+// Port of Cluskit/web/src/assistantCharts.ts; local view models only, not external chart catalogs.
 type Common={title:string;xLabel:string;yLabel:string;unit:string}
 export type PlotPoint={x:number;label?:string;value:number|null}
 export type Plot=Common&{kind:'line'|'scatter'|'bar';xType:'number'|'category';xUnit?:string;timeAxis?:boolean;stacked?:boolean;series:{label:string;unit?:string;points:PlotPoint[]}[]}

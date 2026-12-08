@@ -18,8 +18,8 @@
 
 ### 1.3 M6 的生产接线和可核对边界
 
-- 专用池随 **Clusclaw 服务端** 存活，不附着在会话、浏览器或某次模型 Turn 上；普通会话不注册其工具。没有配置提供方时也能查看已有作业，不启动子进程、不请求网络。配置只允许 `benchmark.cluskit_stdio`（固定安装根下的 `bin/clusbench mcp` 和四个绝对路径）或 `benchmark.fixed_http`（固定 Streamable HTTP 端点）之一。启动验证目录/工具清单，不发测试；可调度数量来自运维者显式配置的 `limits`，**不把工具目录视为容量证明**。
-- 以下是**配置字段示例**，不是发布包预置端点。将字段放在私有运维 Profile 的 `clusclaw-ops-engine` 插件 `config` 下：
+- 专用池随 **Cluskit 服务端** 存活，不附着在会话、浏览器或某次模型 Turn 上；普通会话不注册其工具。没有配置提供方时也能查看已有作业，不启动子进程、不请求网络。配置只允许 `benchmark.cluskit_stdio`（固定安装根下的 `bin/clusbench mcp` 和四个绝对路径）或 `benchmark.fixed_http`（固定 Streamable HTTP 端点）之一。启动验证目录/工具清单，不发测试；可调度数量来自运维者显式配置的 `limits`，**不把工具目录视为容量证明**。
+- 以下是**配置字段示例**，不是发布包预置端点。将字段放在私有运维 Profile 的 `cluskit-ops-engine` 插件 `config` 下：
   ```yaml
   benchmark:
     cluskit_stdio:

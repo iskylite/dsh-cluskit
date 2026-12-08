@@ -64,7 +64,7 @@ export async function prepareOfflineAdapter(home:string){
  }
  try{
   const a=server.address();if(!a||typeof a==='string')throw Error('could not establish test loopback')
-  const patch=join(home,'profiles','clusclaw-web','cordis.patch.yml')
+  const patch=join(home,'profiles','cluskit-web','cordis.patch.yml')
   await writeFile(patch,JSON.stringify([{id:'llm-deepseek',config:{
     baseURL:'http://127.0.0.1:'+a.port,
     apiKeyEnv:Object.keys(fixtureCredential)[0],maxTokens:128,thinking:'disabled',
@@ -74,7 +74,7 @@ export async function prepareOfflineAdapter(home:string){
  }catch(e){await close();throw e}
 }
 export async function fixtureModelPolicy(home:string){
- const file=join(home,'clusclaw','ops.db')
+ const file=join(home,'cluskit','ops.db')
  await chmod(file,0o600)
  const db=new OpsDatabase(file,false)
  try{
@@ -88,6 +88,6 @@ export async function fixtureModelPolicy(home:string){
  }finally{db.close()}
 }
 export function physicalPostReceipts(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT body_bytes AS bytes,payload_sha AS sha256,output_tokens AS output FROM rsi_transport_proofs ORDER BY created_at,rowid').all()}finally{db.close()}
 }

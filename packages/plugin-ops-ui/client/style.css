@@ -1,3 +1,10 @@
+/* 侧栏词标：SVG 与原生 BrandWordmark 同源（同样的字母路径、反色胶囊几何与 24px 高度），
+   只是把胶囊里的 HARNESS 换成 OPS-HARNESS。 */
+.cluskit-wordmark {
+  /* 内联 SVG 词标：viewBox 26 0 180.132 24，高度对齐 SidebarRoot .brandName 的 24px 行高。
+     字形与反色胶囊都在 SVG 里绘制，颜色继承侧栏文本色（原生 BrandWordmark 用 currentColor）。 */
+  display: block; flex: none; height: 24px; width: auto; color: inherit;
+}
 .cluskit-side-glyph { display: inline-flex; }
 .cluskit-quiet,.cluskit-muted,.cluskit-empty,.cluskit-feedback {
   color: var(--dsh-color-text-secondary, #61666b);
@@ -23,24 +30,27 @@
 }
 .cluskit-pending[data-wide=false] { display: block; height: 6px; min-width: 6px; padding: 0; }
 .cluskit-todo {
-  --ck-line: var(--dsh-color-border, #e5e7eb);
-  --ck-surface: var(--dsh-color-bg, #fff);
-  box-sizing: border-box; min-width: 0;
-  width: max-content; max-width: 100%; margin-inline: auto; font-size: 13px;
-  color: var(--dsh-color-text, #161719); background: var(--ck-surface);
-  border: 1px solid var(--ck-line); border-radius: 18px;
-  box-shadow: 0 1px 3px #171b2310;
+  --ck-line: var(--dsw-alias-separator, #e5e7eb);
+  --ck-surface: var(--dsw-specific-menu, #fff);
+  /* 对齐原生 TodoPanel：与 Composer 卡片同宽同位，而不是居中收缩。 */
+  box-sizing: border-box; flex: none; overflow: hidden; min-width: 0; margin: 0 auto;
+  width: calc(100% - var(--dsh-composer-side-clearance, 16px) * 2 - var(--dsh-composer-dock-inset, 8px) * 4);
+  max-width: calc(var(--dsh-composer-card-max-width, 768px) - var(--dsh-composer-dock-inset, 8px) * 4);
+  font-size: 13px;
+  color: var(--dsw-alias-label-primary, #161719); background: var(--ck-surface);
+  border: 0; border-radius: var(--dsw-radius-lg, 14px);
+  backdrop-filter: var(--dsw-menu-backdrop-filter, none);
+  box-shadow: var(--dsw-elevation-panel, 0 1px 3px #171b2310);
 }
-.cluskit-todo[data-expanded=true],.cluskit-todo:has(.cluskit-followup) { width: 100%; border-radius: 14px; }
 .cluskit-todo-toggle {
   display: flex; align-items: center; gap: 8px; padding: 0 12px;
   min-height: 34px; width: 100%; border-radius: inherit; text-align: left;
 }
-.cluskit-todo-toggle strong { font-weight: 550; white-space: nowrap; }
+.cluskit-todo-toggle strong { font-size: 13px; font-weight: 500; white-space: nowrap; }
 .cluskit-todo-toggle span { color: var(--dsh-color-text-secondary, #61666b); font-size: 12px; }
 .cluskit-todo-toggle i { display: inline-flex; margin-inline-start: auto; }
 .cluskit-todo-toggle[aria-expanded=true] i { transform: rotate(180deg); }
-.cluskit-todo-body { border-top: 1px solid var(--ck-line); max-height: 235px; overflow: auto; overscroll-behavior: contain; }
+.cluskit-todo-body { padding: 2px 12px 6px; max-height: 180px; overflow: auto; overscroll-behavior: contain; }
 .cluskit-empty,.cluskit-feedback { margin: 0; padding: 8px 12px; font-size: 12px; }
 .cluskit-task-list,.cluskit-activity-tree ul,.cluskit-children { margin: 0; padding: 0; list-style: none; }
 .cluskit-task-row {
@@ -73,7 +83,23 @@
 .cluskit-followup textarea { resize: vertical; min-width: 0; font: inherit; color: inherit; background: transparent; border: 1px solid var(--ck-line); border-radius: 8px; padding: 7px; }
 .cluskit-send { min-height: 28px; font: inherit; background: #303847; color: white; border: 1px solid transparent; border-radius: 8px; padding-inline: 8px; }
 .cluskit-policy { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 9px; min-width: 0; font-size: 11.5px; }
-.cluskit-policy-select select { font: inherit; color: var(--dsh-color-text, #161719); background: var(--dsh-color-bg, #fff); border: 1px solid var(--dsh-color-border, #ddd); border-radius: 7px; max-width: 16em; min-height: 24px; }
+/* 与原生 InputBar .select 同一配方：无边框、透明底、13px/500、28px 行高。
+   箭头用 CSS 绘制的 V 形（构建器禁止 CSS 内联资源），位置与原生的 right 4px center 对齐。 */
+.cluskit-policy-select { position: relative; display: inline-flex; align-items: center; }
+.cluskit-policy-select select {
+  appearance: none; max-width: 220px; height: 28px; padding: 0 20px 0 8px;
+  border: none; border-radius: var(--dsw-radius-sm, 6px); background-color: transparent;
+  color: var(--dsw-alias-label-secondary, #61666b);
+  font-size: 13px; line-height: 20px; font-weight: 500; cursor: pointer;
+}
+.cluskit-policy-select::after {
+  content: ''; position: absolute; right: 8px; top: 50%; width: 6px; height: 6px;
+  border-inline-end: 1.4px solid var(--dsw-alias-label-tertiary, #81858c);
+  border-block-end: 1.4px solid var(--dsw-alias-label-tertiary, #81858c);
+  transform: translateY(-70%) rotate(45deg); pointer-events: none;
+}
+@media (hover:hover) { .cluskit-policy-select select:hover { background-color: var(--dsw-alias-interactive-bg-hover, #f2f3f5); } }
+.cluskit-policy-select select:disabled { opacity: .5; cursor: default; }
 .cluskit-policy-summary {
   display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; color: var(--dsh-color-text-secondary, #61666b);
 }
@@ -97,7 +123,6 @@
  .cluskit-tag[data-tone=green],.cluskit-state-dot[data-tone=green] { color: #7edca8; }
  .cluskit-tag[data-tone=red],.cluskit-state-dot[data-tone=red],.cluskit-error { color: #f09794; }
  .cluskit-tag[data-tone=gray],.cluskit-state-dot[data-tone=gray] { color: #b9bfc9; }
- .cluskit-policy-select select { color: var(--dsh-color-text,#f0f1f4); background: var(--dsh-color-bg,#25262a); border-color: var(--dsh-color-border,#484a51); }
  .cluskit-recovery { color: #ffc988; background: #322717; border-color: #705332; }
 }
 
@@ -107,8 +132,6 @@
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
   min-width: 0; max-inline-size: min(27rem, 40vw); white-space: normal;
 }
-.cluskit-hero-notices .cluskit-policy-summary { min-inline-size: 0; font-size: 12px; line-height: 1.4; }
-.cluskit-hero-notices .cluskit-policy-summary span { min-inline-size: 0; max-inline-size: 100%; white-space: normal; }
 [data-cluskit-focus-turn] {
   border-radius: 10px;
   outline: 2px solid var(--dsh-color-accent, #4176e6);

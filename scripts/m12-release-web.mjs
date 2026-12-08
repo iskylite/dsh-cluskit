@@ -18,9 +18,9 @@ mkdirSync(home,{mode:0o700});const env={DSH_HOME:home,DSH_AGENTS_HOME:join(home,
 const server=createServer();server.listen(0,'127.0.0.1');await once(server,'listening');const port=server.address().port;await new Promise(done=>server.close(done))
 let proc,browser,done
 try{
- execFileSync(process.execPath,[join(stage,'scripts/bootstrap-profile.mjs'),'clusclaw-web'],{cwd:temp,env,stdio:'pipe'})
+ execFileSync(process.execPath,[join(stage,'scripts/bootstrap-profile.mjs'),'cluskit-web'],{cwd:temp,env,stdio:'pipe'})
  const cli=join(stage,'node_modules/@deepseek-ai/dsh/lib/bin.js')
- proc=spawn(process.execPath,[cli,'--profile','clusclaw-web','--host','127.0.0.1','--port',String(port),'--no-open'],{cwd:temp,env,stdio:['ignore','pipe','pipe']})
+ proc=spawn(process.execPath,[cli,'--profile','cluskit-web','--host','127.0.0.1','--port',String(port),'--no-open'],{cwd:temp,env,stdio:['ignore','pipe','pipe']})
  done=once(proc,'close');let out='';for(const stream of [proc.stdout,proc.stderr])stream.on('data',chunk=>out=(out+chunk).slice(-65536))
  let link;const deadline=Date.now()+120000;while(Date.now()<deadline&&proc.exitCode===null&&proc.signalCode===null){
   link=out.match(/dsh web: (http:\/\/[^\s\x1b]+)/u)?.[1];if(link)break;await sleep(150)
@@ -29,7 +29,7 @@ try{
  const url=new URL(link),origin='http://127.0.0.1:'+port;assert.equal(url.origin,origin);assert(url.searchParams.get('token'))
  const exchange=await fetch(url,{redirect:'manual'});assert.equal(exchange.status,303)
  const pair=exchange.headers.getSetCookie()[0].split(';')[0],delim=pair.indexOf('=')
- browser=await chromium.launch({...(process.env.CLUSCLAW_CHROMIUM_EXECUTABLE?{executablePath:process.env.CLUSCLAW_CHROMIUM_EXECUTABLE}:{})})
+ browser=await chromium.launch({...(process.env.CLUSKIT_CHROMIUM_EXECUTABLE?{executablePath:process.env.CLUSKIT_CHROMIUM_EXECUTABLE}:{})})
  const ctx=await browser.newContext({viewport:{width:1280,height:820},locale:'en-US'});await ctx.addCookies([{name:pair.slice(0,delim),value:pair.slice(delim+1),url:origin,httpOnly:true}]);const page=await ctx.newPage()
  await page.goto(origin,{waitUntil:'domcontentloaded'});const notice=page.getByRole('dialog',{name:'Preview Notice'});await expect(notice).toBeVisible({timeout:90000});await notice.getByRole('button',{name:'Continue'}).click()
  const provider=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i});await page.addLocatorHandler(provider,()=>provider.getByRole('button',{name:'Close',exact:true}).click())
@@ -39,13 +39,13 @@ try{
  await workspace.hover()
  await workspace.getByRole('button',{name:/^New session in Default workspace$|^在“默认工作区”中新建会话$/i}).click({timeout:45000})
  await expect(page.locator('[data-composer-input][contenteditable="true"]').first()).toBeVisible();await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
- await expect(page).toHaveTitle(/(?:^| — )DeepSeek OpeHarness$/u);await expect(page.getByText('DeepSeek OpeHarness',{exact:true}).first()).toBeVisible()
- const output=process.env.CLUSCLAW_RELEASE_EVIDENCE;if(output){mkdirSync(output,{recursive:true,mode:0o700});await page.screenshot({path:join(output,'Web-发布包-普通会话.png')})}
+ await expect(page).toHaveTitle(/(?:^| — )DeepSeek OPS-HARNESS$/u);await expect(page.locator('[data-cluskit-wordmark]')).toBeVisible()
+ const output=process.env.CLUSKIT_RELEASE_EVIDENCE;if(output){mkdirSync(output,{recursive:true,mode:0o700});await page.screenshot({path:join(output,'Web-发布包-普通会话.png')})}
  await page.getByTestId('cluskit-assistant-entry').click();await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:60000})
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true});try{
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true});try{
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mcp_session_authority WHERE assistant_session_id IS NOT NULL').get().n,1)
   assert.deepEqual(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5,6,7])
  }finally{db.close()}
  if(output)await page.screenshot({path:join(output,'Web-发布包-个人助手.png')})
- console.log(JSON.stringify({release:receipt.payloadSha256,host:receipt.host,target:receipt.platform+'-'+receipt.arch,stageOutsideCheckout:true,ready:true,authenticated:true,product:'DeepSeek OpeHarness',viewport:'1280x820',ordinaryOpsNodes:0,assistantPolicy:true,storedAssistantIdentity:true,migrations:7},null,2))
+ console.log(JSON.stringify({release:receipt.payloadSha256,host:receipt.host,target:receipt.platform+'-'+receipt.arch,stageOutsideCheckout:true,ready:true,authenticated:true,product:'DeepSeek OPS-HARNESS',viewport:'1280x820',ordinaryOpsNodes:0,assistantPolicy:true,storedAssistantIdentity:true,migrations:7},null,2))
 }finally{await browser?.close();if(proc&&proc.exitCode===null&&proc.signalCode===null){proc.kill('SIGTERM');const t=setTimeout(()=>proc.kill('SIGKILL'),10000);try{await done}finally{clearTimeout(t)}}rmSync(temp,{recursive:true,force:true})}

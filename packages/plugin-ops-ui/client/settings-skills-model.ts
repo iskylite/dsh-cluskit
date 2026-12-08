@@ -19,7 +19,7 @@ export function skillError(error:unknown){
  if(/main_document_missing|skill_main|document_not_found|utf8|front_matter|skill_document/u.test(msg))return '未找到有效的 UTF-8 SKILL.md，或主文档格式不正确。'
  if(/tool|holdout|rubric|grading/u.test(msg))return '留出用例、评分规则或工具隔离校验未通过，请核对后重试。'
  if(/model|eval_policy|not_evaluable|provider/u.test(msg))return '评测模型或评测条件尚未就绪。请核对已固定的评测模型和用例。'
- if(/assistant_session_required/u.test(msg))return '请先打开个人运维助手，再启用经过签核的 Skill。'
+ if(/assistant_session_required/u.test(msg))return '请先打开运维助手，再启用经过签核的 Skill。'
  if(/owner|scope_denied/u.test(msg))return '当前账号没有执行此操作的权限。'
  if(/directory_selection/u.test(msg))return '浏览器没有返回完整目录结构，请改用 ZIP 或单文件导入。'
  return '操作未完成，原有内容未更改。请核对所选内容或稍后重试。'

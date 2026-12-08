@@ -40,11 +40,11 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
   const {home,arc,dest,t}=fixture();const h=openStore(home,()=>{});h.db.writeTx(d=>d.prepare('INSERT INTO publications VALUES(?,?,1,?,?,?,NULL,?,1,1,1)').run('pub',t,'a','outputs/x','x','pending'));h.close()
   const b=backup(home,arc),m=readManifest(arc);expect(b.sha256).toBe(m.digest)
   expect(m.manifest.dependencies).toEqual([{connection:'p',transport:'http_sse',endpoint:'https://example.test/service',variables:['MCP_TOKEN']}])
-  expect(readdirSync(join(arc,'clusclaw'))).toEqual(['ops.db']);expect(existsSync(join(arc,'.credentials.yaml'))).toBe(false)
-  expect(readFileSync(join(arc,'clusclaw','ops.db')).includes('CIPHERPAID')).toBe(false)
+  expect(readdirSync(join(arc,'cluskit'))).toEqual(['ops.db']);expect(existsSync(join(arc,'.credentials.yaml'))).toBe(false)
+  expect(readFileSync(join(arc,'cluskit','ops.db')).includes('CIPHERPAID')).toBe(false)
   expect(restore(dest,arc)).toMatchObject({generation:2,quarantined:true})
   expect(readFileSync(join(dest,'attachments/v1/blob'),'utf8')).toBe('attachment')
-  expect(readFileSync(join(dest,'clusclaw/instance.key'))).not.toEqual(readFileSync(join(home,'clusclaw/instance.key')))
+  expect(readFileSync(join(dest,'cluskit/instance.key'))).not.toEqual(readFileSync(join(home,'cluskit/instance.key')))
   const restored=openStore(dest,()=>{});try{
    const db=restored.db
    expect(()=>assertDispatchAllowed(db)).toThrow('quarantine_active');expect(originalLookup(db,'p','original')).toEqual({providerId:'p',requestKey:'original',remoteJobId:'job'})
@@ -58,7 +58,7 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
    expect(releaseQuarantine(db,2,'现场核验')).toMatchObject({generation:2,review:'现场核验'});assertDispatchAllowed(db)
    expect(db.getRuntimeState().quarantine_reason).toContain('现场核验');expect(()=>releaseQuarantine(db,2,'again')).toThrow('stale')
   }finally{restored.close()}
-  const key=readFileSync(join(dest,'clusclaw/instance.key'));expect(restore(dest,arc).generation).toBe(3);expect(readFileSync(join(dest,'clusclaw/instance.key'))).toEqual(key)
+  const key=readFileSync(join(dest,'cluskit/instance.key'));expect(restore(dest,arc).generation).toBe(3);expect(readFileSync(join(dest,'cluskit/instance.key'))).toEqual(key)
  })
  it.each(['added','missing','changed','extra-dir','link','hardlink','manifest-path','unsupported','broken-db'])('rejects %s before mutating a target',value=>{
   const {home,arc,dest}=fixture();backup(home,arc);const f=join(arc,'sessions/s.jsonl'),m=join(arc,'manifest.json')
@@ -69,15 +69,15 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
   if(value==='link'){rmSync(f);symlinkSync(join(home,'sessions/s.jsonl'),f)}
   if(value==='hardlink')linkSync(f,join(arc,'uploads/alias'))
   if(value==='manifest-path'||value==='unsupported'){const obj=JSON.parse(readFileSync(m,'utf8'));if(value==='unsupported')obj.version=2;else obj.files[0].path='../../outside';writeFileSync(m,JSON.stringify(obj))}
-  if(value==='broken-db')writeFileSync(join(arc,'clusclaw/ops.db'),'corrupt')
+  if(value==='broken-db')writeFileSync(join(arc,'cluskit/ops.db'),'corrupt')
   expect(()=>restore(dest,arc)).toThrow();expect(existsSync(dest)).toBe(false)
  })
  it('rejects a tampered DB even if hashes/length in the untrusted archive match',async()=>{
   const {home,arc,dest}=fixture();backup(home,arc)
-  const file=join(arc,'clusclaw/ops.db'),bad=new DatabaseSync(file);bad.exec('DROP TRIGGER trg_tasks_reason_insert');bad.close()
+  const file=join(arc,'cluskit/ops.db'),bad=new DatabaseSync(file);bad.exec('DROP TRIGGER trg_tasks_reason_insert');bad.close()
   const {archiveFiles}=await import('../packages/plugin-ops-store/src/archive-files.ts'),m=readManifest(arc).manifest;m.files=archiveFiles(arc).entries
   writeFileSync(join(arc,'manifest.json'),JSON.stringify(m))
-  expect(()=>restore(dest,arc)).toThrow('SQLite schema');expect(existsSync(join(dest,'clusclaw/ops.db'))).toBe(false)
+  expect(()=>restore(dest,arc)).toThrow('SQLite schema');expect(existsSync(join(dest,'cluskit/ops.db'))).toBe(false)
  })
  it('refuses to discard live target evidence which postdates the archive',()=>{
   const {home,arc}=fixture();backup(home,arc);const live=openStore(home,()=>{});live.db.writeTx(d=>d.exec("INSERT INTO physical_holds VALUES('new','node2','obj2','maintenance','repair',1,2,NULL)"));live.close()
@@ -116,14 +116,14 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
   `
   const death=spawnSync(process.execPath,['--input-type=module','-e',program,home,arc],{cwd:root,timeout:10000,encoding:'utf8'})
   expect(death.signal,death.stderr).toBe('SIGKILL')
-  expect(readFileSync(join(home,'clusclaw/restore-installing/old-0/s.jsonl'),'utf8')).toBe('post-backup user message')
+  expect(readFileSync(join(home,'cluskit/restore-installing/old-0/s.jsonl'),'utf8')).toBe('post-backup user message')
   expect(()=>openStore(home,()=>{throw new Error('must not start')})).toThrow('incomplete offline restore')
   expect(restore(home,arc)).toMatchObject({generation:2,quarantined:true});expect(readFileSync(join(home,'sessions/s.jsonl'),'utf8')).toBe('user log')
-  expect(existsSync(join(home,'clusclaw/restore-installing'))).toBe(false);expect(readdirSync(home).filter(n=>n.startsWith('.restore-stage-'))).toEqual([])
+  expect(existsSync(join(home,'cluskit/restore-installing'))).toBe(false);expect(readdirSync(home).filter(n=>n.startsWith('.restore-stage-'))).toEqual([])
  })
  it('uses an actual dsh maintenance CLI, not the live host or a mock launcher',()=>{
-  const {home,arc}=fixture();installProfile(home,'clusclaw')
-  const call=(action:string)=>spawnSync(join(root,'node_modules/.bin/dsh'),['clusclaw',action,arc],{encoding:'utf8',env:{...process.env,DSH_HOME:home},timeout:20000})
+  const {home,arc}=fixture();installProfile(home,'cluskit')
+  const call=(action:string)=>spawnSync(join(root,'node_modules/.bin/dsh'),['cluskit',action,arc],{encoding:'utf8',env:{...process.env,DSH_HOME:home},timeout:20000})
   const b=call('backup');expect(b.status,b.stderr+b.stdout).toBe(0);expect(b.stdout).toContain('"sha256"')
   const restored=call('restore');expect(restored.status,restored.stderr+restored.stdout).toBe(0);expect(restored.stdout).toContain('"quarantined":true')
  },50000)

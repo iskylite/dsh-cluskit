@@ -10,7 +10,7 @@ import { restore } from '../packages/plugin-ops-store/src/restore.ts'
 import { root } from '../scripts/prepare-bundle.ts'
 
 const dirs:string[]=[]
-const temp=()=>{const t=mkdtempSync(join(tmpdir(),'clusclaw-m5-schema-'));dirs.push(t);return t}
+const temp=()=>{const t=mkdtempSync(join(tmpdir(),'cluskit-m5-schema-'));dirs.push(t);return t}
 afterEach(()=>{for(const t of dirs.splice(0))rmSync(t,{force:true,recursive:true})})
 const history=`INSERT INTO discovery_plans (id,name,source_kind,scope_json,cron_expr,updated_at)
 VALUES('plan','read-only','mcp_source','{}','* * * * *',1);
@@ -18,7 +18,7 @@ INSERT INTO discovery_scan_leases (lease_id,plan_id,request_key,remote_scan_id,g
 VALUES('old','plan','old-key','old-remote',1,1,0);
 INSERT INTO ops_assets (object_ref,kind,display_name,lifecycle_state,created_at,updated_at) VALUES('node','node','Node','pending_review',1,1);`
 function v2(home:string){
- const dir=join(home,'clusclaw'),p=join(dir,'ops.db')
+ const dir=join(home,'cluskit'),p=join(dir,'ops.db')
  mkdirSync(dir,{recursive:true,mode:0o700});writeFileSync(join(dir,'instance.key'),Buffer.alloc(32),{mode:0o600})
  const db=new DatabaseSync(p)
  try{db.exec(initSql);db.exec(controlledMcpSql);db.exec("INSERT INTO schema_migrations VALUES(1,1,'base'),(2,2,'controlled');"+history)}

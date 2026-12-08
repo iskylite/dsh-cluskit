@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {assertNoPhysicalHolds, physicalLeaves} from './topology.ts'
 
 type Store = Pick<OpsStore, 'readTx'|'writeTx'>

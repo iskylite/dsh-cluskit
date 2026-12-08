@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
-import {assertNoPhysicalHolds,physicalLeaves} from '@clusclaw/plugin-cluster-ledger'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {assertNoPhysicalHolds,physicalLeaves} from '@cluskit/plugin-cluster-ledger'
 import {coverageReport} from './coverage.ts'
 import {checkGeneration,verifyNhcEvidence,type NhcService,type NhcResult} from './nhc.ts'
 type Store=Pick<OpsStore,'writeTx'|'readTx'>

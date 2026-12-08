@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {lstat,mkdir,realpath} from 'node:fs/promises'
 import {spawn} from 'node:child_process'
 import {basename,extname,isAbsolute,join,normalize} from 'node:path'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 type WorkspaceStore=Pick<OpsStore,'readTx'|'writeTx'>
 type Tx=Parameters<Parameters<WorkspaceStore['writeTx']>[0]>[0]
@@ -167,8 +167,8 @@ const removeOwn=(dir:Anchored,path:string,inode:string)=>boundOp(dir,'remove',ba
 async function publicState(dir:Anchored,path:string,expectedIdentity:string,expectedSha:string):Promise<boolean>{
  try{const r=await anchoredFile(dir,path);return r?.identity===expectedIdentity&&r.sha256===expectedSha}catch{return false}
 }
-const oldName=(dir:string,uuid:string)=>join(dir,'.clusclaw-'+uuid+'.old')
-const tmpName=(dir:string,uuid:string)=>join(dir,'.clusclaw-'+uuid+'.tmp')
+const oldName=(dir:string,uuid:string)=>join(dir,'.cluskit-'+uuid+'.old')
+const tmpName=(dir:string,uuid:string)=>join(dir,'.cluskit-'+uuid+'.tmp')
 interface DisplayDiff {kind:'create'|'replace'|'unchanged';prefixLines:number;suffixLines:number;before:string;after:string;truncated:boolean}
 function excerpt(bytes:string,limit=4096){let n=0,out='';for(const v of bytes){n+=Buffer.byteLength(v);if(n>limit)break;out+=v}return out}
 function diff(old:FileSnapshot|null,next:Buffer):DisplayDiff{

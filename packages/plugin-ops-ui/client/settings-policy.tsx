@@ -6,8 +6,8 @@ import './settings-policy.css'
 export type PolicySettingsCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
 type Props={call:PolicySettingsCall;openNativeModels:()=>void;onSaved?:()=>void}
 type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
-const modes={staged_routing:['按阶段路由（默认）','分诊与执行可用不同模型'],single_model:['单模型统一执行','路由与执行共用所选模型'],
- deterministic_only:['仅确定性查询（零模型）','不调用模型，继续使用确定性工作流']} as const
+const modes={staged_routing:['智能路由','分诊与执行可用不同模型'],single_model:['单模型','路由与执行共用所选模型'],
+ deterministic_only:['仅规则（不调模型）','不调用模型，继续使用确定性工作流']} as const
 const roles=['router','worker','eval'] as const
 const roleCopy={router:['路由模型（Router）','意图分诊','识别补充要求、定位事项，回答轻量只读问题。'],
  worker:['执行模型（Worker）','编排分析','分析预演参数、比较故障证据、起草报告。'],
@@ -129,7 +129,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const locked=before.quarantined||busy
  const ready=hasRequired(draft),allowProbe=ready&&draft.mode!=='deterministic_only'
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
-  <div className="cluskit-policy-intro"><p>直接使用 DSH 原生「设置 → 模型」中的提供方。这里不另存密钥，只配置个人运维助手。</p>
+  <div className="cluskit-policy-intro"><p>直接使用 DSH 原生「设置 → 模型」中的提供方。这里不另存密钥，只配置运维助手。</p>
    <button type="button" onClick={openNativeModels}>前往「模型」添加 ›</button></div>
   <div className="cluskit-policy-card">
    <div className="cluskit-policy-current">
@@ -150,7 +150,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   </div>
   <div className="cluskit-policy-card">
    <h3>策略校验与版本保存</h3>
-   {!ready&&<p role="status">当前策略未选齐必要模型；保存后会使用「仅确定性查询（零模型）」。</p>}
+   {!ready&&<p role="status">当前策略未选齐必要模型；保存后会使用「仅规则（不调模型）」。</p>}
    <p className="cluskit-policy-hint">保存前核对原生模型、能力、推理强度及配置修订。卡片审批及只读采集不要求模型。</p>
    {before.quarantined&&<p role="status">恢复隔离中，可核对配置，暂不能试答或保存。</p>}
    {conflict&&<div className="cluskit-policy-notice" role="alert">

@@ -7,7 +7,7 @@ import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {contextSelectionPlan,pairedContextReceipts,selectContext,type ContextInput,type ContextReadTx} from '../packages/plugin-rsi-eval/src/context-selection.ts'
 
 const hash=(v:string|Buffer)=>createHash('sha256').update(v).digest('hex')
-const sid='clusclaw-session', tid='task-origin'
+const sid='cluskit-session', tid='task-origin'
 const taskContract=JSON.stringify({requirements:'比较原值',acceptance_criteria:'要有原件',scope_label:'POD',materials:[],object_refs:['node-a']})
 const model='registered-model-a'
 function asset(t:ContextReadTx,ref:string,kind:string){
@@ -141,7 +141,7 @@ it('resolves actual native tool/call→tool/result pairs, not tool text, mismatc
  const before={type:'tool/call',seq:52,data:{turn:8,step:1,callId:'native-call',name:toolName,arguments:'{}'}}
  const result={type:'tool/result',seq:54,surfaceOp:'append',sourceEventSeqs:[52],data:{turn:8,step:1,
   message:{id:'surface-result',role:'tool',toolCallId:'native-call',source:{kind:'tool',callId:'native-call'},content:[{type:'text',text:JSON.stringify({callId:rid})}]},
-  meta:{kind:'clusclaw-mcp-receipt',callId:rid,connectionRevision:1,authorizationEpoch:4,definitionDigest:hash('schema')}}}
+  meta:{kind:'cluskit-mcp-receipt',callId:rid,connectionRevision:1,authorizationEpoch:4,definitionDigest:hash('schema')}}}
  const v=new Set(['surface-result'])
  expect(pairedContextReceipts([before,result],8,2,50,v)).toEqual([{receiptId:rid,publicToolName:toolName,callSeq:52,resultSeq:54,messageId:'surface-result',connectionRevision:1,authorizationEpoch:4,definitionDigest:hash('schema')}])
  for(const rows of [[result],[before,{...result,data:{...result.data,meta:undefined}}], [before,{...result,sourceEventSeqs:[53]}],

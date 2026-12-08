@@ -18,7 +18,7 @@ const { Context } = await load('@deepseek-ai/cordis', dshRequire)
 const llm = await load('@deepseek-ai/dsh-llm')
 const ctx = new Context()
 const report = (data) => process.stdout.write(`m2-fixture: ${JSON.stringify(data)}\n`)
-const readOps = (query, ...params) => ctx.clusclawDb.readTx(db => db.prepare(query).all(...params))
+const readOps = (query, ...params) => ctx.cluskitDb.readTx(db => db.prepare(query).all(...params))
 let activeHandle
 let requests = 0
 
@@ -59,10 +59,10 @@ try {
 
   if (phase === 'crash') {
     activeHandle = await ctx.agents.create({ sessionId, agentOptions })
-    const tasks = ctx.clusclawDb.tasks
+    const tasks = ctx.cluskitDb.tasks
     const taskId = tasks.createTask(sessionId, 'Bound interrupted task')
     tasks.createTask('unrelated-session', 'Unrelated queued task')
-    ctx.clusclawDb.writeTx(db => db.prepare(
+    ctx.cluskitDb.writeTx(db => db.prepare(
       "INSERT INTO physical_holds(hold_id,physical_key,object_ref,holder_kind,holder_ref,generation,acquired_at) VALUES('hold','fixture-physical','fixture-node','benchmark',?,1,?)",
     ).run(taskId, Date.now()))
     tasks.bindTurn(taskId, 1, 1)

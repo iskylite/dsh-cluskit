@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
-import {unlockedPhysicalLeaves} from '@clusclaw/plugin-cluster-ledger'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {unlockedPhysicalLeaves} from '@cluskit/plugin-cluster-ledger'
 
 type Tx = Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
 interface Identity {operationId:string; generation:number}

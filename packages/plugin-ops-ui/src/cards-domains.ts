@@ -1,9 +1,9 @@
 import type {Context} from '@deepseek-ai/cordis'
-import type {} from '@clusclaw/plugin-cluster-ledger'
-import type {} from '@clusclaw/plugin-cluskit-ops'
-import type {} from '@clusclaw/plugin-rsi-eval'
-import type {} from '@clusclaw/plugin-ops-mcp'
-import type {} from '@clusclaw/plugin-ops-store'
+import type {} from '@cluskit/plugin-cluster-ledger'
+import type {} from '@cluskit/plugin-cluskit-ops'
+import type {} from '@cluskit/plugin-rsi-eval'
+import type {} from '@cluskit/plugin-ops-mcp'
+import type {} from '@cluskit/plugin-ops-store'
 import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards'
 import {z} from 'zod'
 import {fields,id,text} from './contract.ts'
@@ -44,14 +44,14 @@ export interface CardView {action:CardAction;title:string;brief:string;state:Car
 const reservedMcpTool=(name:string)=>name.startsWith('clus_call')||['bench_run','task_stream','task_status','task_list','task_topo',
  'task_cancel','task_artifacts','task_recover','discover','nhc'].includes(name)
 const summary=(b:unknown)=>String(b??'').replace(/[\u0000-\u001f\u007f]/gu,' ').slice(0,160)
-const checks=(ctx:Context,session:string)=>ctx.clusclawDb.readTx(d=>{
+const checks=(ctx:Context,session:string)=>ctx.cluskitDb.readTx(d=>{
  assertAssistant(d,session)
  const r=d.prepare('SELECT recovery_quarantine,recovery_generation FROM runtime_state WHERE singleton=1').get()!
  return {quarantined:r.recovery_quarantine!==0,generation:Number(r.recovery_generation)}
 })
 export {checks as cardAuthority}
 function scopeTask(ctx:Context,session:string,taskId:string){
- return ctx.clusclawDb.readTx(d=>{
+ return ctx.cluskitDb.readTx(d=>{
   assertAssistant(d,session)
   const r=d.prepare(`SELECT t.id,t.status,t.title,t.revision FROM tasks t WHERE t.id=? AND t.session_id=?`).get(taskId,session)
   if(!r)throw Error('card_scope_denied')
@@ -59,10 +59,10 @@ function scopeTask(ctx:Context,session:string,taskId:string){
  })
 }
 function discovery(ctx:Context,id:string,generation:number){
- const lease=ctx.clusclawDb.readTx(d=>d.prepare('SELECT generation,settled_at,outcome_unknown,remote_scan_id FROM discovery_scan_leases WHERE lease_id=?').get(id))
+ const lease=ctx.cluskitDb.readTx(d=>d.prepare('SELECT generation,settled_at,outcome_unknown,remote_scan_id FROM discovery_scan_leases WHERE lease_id=?').get(id))
  if(!lease||lease.generation!==generation||typeof lease.settled_at!=='number'||lease.outcome_unknown!==0||!lease.remote_scan_id)throw Error('card_discovery_receipt_required')
- const batch=ctx.clusclawLedger.identity.previewBatch(id)
- const hardware=ctx.clusclawDb.readTx(d=>d.prepare(`SELECT candidate_id,(SELECT a.display_name FROM asset_topology_relations r JOIN ops_assets a ON a.object_ref=r.parent_ref WHERE r.child_ref=c.admitted_asset_ref AND r.relation_category='location' ORDER BY r.relation_id LIMIT 1) location,
+ const batch=ctx.cluskitLedger.identity.previewBatch(id)
+ const hardware=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT candidate_id,(SELECT a.display_name FROM asset_topology_relations r JOIN ops_assets a ON a.object_ref=r.parent_ref WHERE r.child_ref=c.admitted_asset_ref AND r.relation_category='location' ORDER BY r.relation_id LIMIT 1) location,
   json_extract(payload_json,'$.observedSerial[0]') serial,
   json_extract(payload_json,'$.observedUuid[0]') uuid,
   json_extract(payload_json,'$.observedMac[0]') mac
@@ -70,7 +70,7 @@ function discovery(ctx:Context,id:string,generation:number){
  return {...batch,hardware:new Map(hardware.map(r=>[r.candidate_id,r]))}
 }
 function pod(ctx:Context,taskId:string,podRef:string){
- return ctx.clusclawDb.readTx(d=>{
+ return ctx.cluskitDb.readTx(d=>{
   const bound=d.prepare("SELECT 1 FROM benchmark_runs WHERE task_id=? AND target_ref=?").get(taskId,podRef)
   const asset=d.prepare("SELECT object_ref,display_name,lifecycle_state FROM ops_assets WHERE object_ref=? AND kind='pod'").get(podRef)
   if(!bound||!asset)throw Error('card_scope_denied')
@@ -80,7 +80,7 @@ function pod(ctx:Context,taskId:string,podRef:string){
  })
 }
 function publication(ctx:Context,session:string,pid:string){
- const p=ctx.clusclawDb.readTx(d=>d.prepare(`SELECT p.*,b.session_id,b.generation,b.preview_digest,b.diff_json
+ const p=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT p.*,b.session_id,b.generation,b.preview_digest,b.diff_json
  FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id WHERE p.id=? AND b.session_id=?`).get(pid,session))
  if(!p)throw Error('card_publication_unavailable')
  scopeTask(ctx,session,String(p.task_id))
@@ -89,7 +89,7 @@ function publication(ctx:Context,session:string,pid:string){
     diff:z.json().parse(JSON.parse(String(p.diff_json)))}
 }
 function catalog(ctx:Context,cid:string){
- return ctx.clusclawDb.readTx(d=>{
+ return ctx.cluskitDb.readTx(d=>{
   const c=d.prepare('SELECT revision,name,handshake_state,enabled FROM mcp_connections WHERE id=?').get(cid)
   if(!c||c.enabled!==1)throw Error('card_mcp_unavailable')
   const tools=d.prepare(`SELECT tool_name,definition_digest,read_only_hint,destructive_hint,authorized,authorization_epoch,
@@ -159,7 +159,7 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    if('admission'in p.input){
     const input=p.input.admission as Admission
     out.subject.assetRef=input.targetRef
-    const existing=ctx.clusclawDb.readTx(d=>d.prepare('SELECT run_id FROM benchmark_runs WHERE task_id=?').get(taskId))
+    const existing=ctx.cluskitDb.readTx(d=>d.prepare('SELECT run_id FROM benchmark_runs WHERE task_id=?').get(taskId))
     if(existing){out.state='settled';out.facts={runId:String(existing.run_id),status:String(t.status)};break}
     try{
      const fresh=ctx.cluskitOps.revisions.previewAdmission(input)
@@ -204,7 +204,7 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
   }
   case 'cluskit.chart.metric_view':{
    const t=scopeTask(ctx,session,p.taskId)
-   const target=ctx.clusclawDb.readTx(d=>{
+   const target=ctx.cluskitDb.readTx(d=>{
     const filter=p.operationId?d.prepare('SELECT operation_id,effect_state,generation FROM ops_operations WHERE task_id=? AND operation_id=?').get(p.taskId,p.operationId):
      d.prepare('SELECT operation_id,effect_state,generation FROM ops_operations WHERE task_id=? ORDER BY updated_at DESC,operation_id LIMIT 1').get(p.taskId)
     if(p.operationId&&!filter)throw Error('card_scope_denied')
@@ -232,8 +232,8 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    if(ids.some(i=>!visible.some(c=>c.id===i&&(verb==='defer'?c.state!=='admitted':c.state==='ready'))))throw Error('card_scope_denied')
    const reason=q.reason===undefined?(verb==='defer'?'用户暂缓选定候选':'用户确认纳管选定候选'):text(q.reason,500)
    const r={batchId:p.batchId,previewDigest:p.digest,candidateIds:ids,requestKey,reason}
-   if(verb==='admit_selected')ctx.clusclawLedger.identity.admitBatch(r)
-   else ctx.clusclawLedger.identity.deferBatch(r)
+   if(verb==='admit_selected')ctx.cluskitLedger.identity.admitBatch(r)
+   else ctx.cluskitLedger.identity.deferBatch(r)
    return 'applied'
   }
   case 'cluskit.benchmark.preview':{

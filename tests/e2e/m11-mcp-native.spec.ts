@@ -81,7 +81,7 @@ test('M11 native MCP protocol modal independently validates target/jump, blocks 
   await expect(dialog(page)).toHaveCount(0)
   await expect(manager(page)).toBeVisible() // native underlying Settings stays open
   expect(peer.posts()).toHaveLength(0)
-  const db=new DatabaseSync(join(p.home,'clusclaw','ops.db'),{readOnly:true})
+  const db=new DatabaseSync(join(p.home,'cluskit','ops.db'),{readOnly:true})
   try{expect(db.prepare('SELECT count(*) AS n FROM mcp_connections').get()).toEqual({n:0})}finally{db.close()}
  }finally{await host?.close();await peer?.close();await p.close()}
 })
@@ -95,12 +95,12 @@ test('M11 native MCP no-spawn registration, two-tab revision conflict and scoped
   // Exercise two owner tabs without the unrelated, automatically opened
   // cloud sign-in step racing Settings in the second tab. This is the
   // pinned host's dedicated option and applies only to this private fixture.
-  const patch=join(p.home,'profiles','clusclaw-web','cordis.patch.yml')
+  const patch=join(p.home,'profiles','cluskit-web','cordis.patch.yml')
   const overlay=JSON.parse(await readFile(patch,'utf8')) as object[]
   await writeFile(patch,JSON.stringify([...overlay,{id:'ui-settings-models',config:{credentialOnboarding:false}}]))
   const mutable=join(p.dir,'mcp-fixture-options.json'),wire=join(p.dir,'mcp-fixture-wire.txt')
   await writeFile(mutable,'{}',{mode:0o600})
-  const secret='isolated-diagnostic-token-for-m11',env='CLUSCLAW_G2_TEST_CREDENTIAL'
+  const secret='isolated-diagnostic-token-for-m11',env='CLUSKIT_G2_TEST_CREDENTIAL'
   host=await startHost(p,{...fixtureCredential,[env]:secret})
   await openWithAuth(page,context,host,true)
   await workspaceReady(page)
@@ -176,7 +176,7 @@ test('M11 native MCP no-spawn registration, two-tab revision conflict and scoped
    await c.getByRole('button',{name:'保存策略',exact:true}).click()
    await expect(manager(other).getByRole('status')).toContainText('已保存 1 项授权')
    await expect(ordinary).not.toBeChecked()
-   const db=new DatabaseSync(join(p.home,'clusclaw','ops.db'),{readOnly:true})
+   const db=new DatabaseSync(join(p.home,'cluskit','ops.db'),{readOnly:true})
    try{
     expect(db.prepare('SELECT tool_name,authorized,expose_to_normal_session FROM mcp_connection_tools WHERE authorized=1').all())
      .toEqual([{tool_name:'read_sample',authorized:1,expose_to_normal_session:0}])

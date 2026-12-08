@@ -88,7 +88,7 @@ export function counts(items:readonly TaskItem[]){
   running:items.filter(x=>islandStatus(x)==='running').length,
   pending:items.filter(x=>x.status==='waiting_user'||x.reason==='reconciliation_required').length}
 }
-export const policyLabels:Record<PolicyMode,string>={staged_routing:'按阶段路由（默认）',single_model:'单模型统一执行',deterministic_only:'仅确定性查询（零模型）'}
+export const policyLabels:Record<PolicyMode,string>={staged_routing:'智能路由',single_model:'单模型',deterministic_only:'仅规则（不调模型）'}
 
 interface ObservableSource {
  subscribe(listener:()=>void):()=>void

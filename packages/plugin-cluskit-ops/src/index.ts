@@ -10,9 +10,9 @@ import {compareBenchResults,readBenchOriginal} from './coverage-history.ts'
 import {Incidents} from './incidents.ts'
 import {NhcService,verifyNhcEvidence} from './nhc.ts'
 import {PodDelivery} from './pod-delivery.ts'
-import type {Gateway} from '@clusclaw/plugin-ops-mcp'
+import type {Gateway} from '@cluskit/plugin-ops-mcp'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import type { OpsStore } from '@clusclaw/plugin-ops-store'
+import type { OpsStore } from '@cluskit/plugin-ops-store'
 import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
 import { OperationEngine, operationSnapshot, type DispatchRequest } from './operations.ts'
 import { OperationOutbox, pollDelay } from './outbox.ts'
@@ -20,8 +20,8 @@ import { freezeBenchmarkPreflight, type BenchmarkPreflightIntent, type Benchmark
 
 export {CluskitPool, OperationEngine, OperationOutbox}
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
-export const name='clusclaw-ops-engine'
-export const inject=['clusclawDb','typert']
+export const name='cluskit-ops-engine'
+export const inject=['cluskitDb','typert']
 
 type Limits=Omit<BenchmarkAdapterCapacity,'providerId'|'available'>
 export interface Config {
@@ -184,7 +184,7 @@ export class CluskitOps {
  }
 }
 declare module '@deepseek-ai/cordis' {
- interface Context {cluskitOps:CluskitOps;clusclawBenchRemote:BenchRemote}
+ interface Context {cluskitOps:CluskitOps;cluskitBenchRemote:BenchRemote}
 }
 export class BenchRemote extends BenchActions{
  private owner(){
@@ -205,7 +205,7 @@ export class BenchRemote extends BenchActions{
  }
 }
 export async function apply(ctx:Context,config:Config={}){
- const service=new CluskitOps(ctx.clusclawDb,config,ctx.get('opsMcp'))
+ const service=new CluskitOps(ctx.cluskitDb,config,ctx.get('opsMcp'))
  ctx.provide('cluskitOps',service)
  registerQualificationRoutes(ctx)
  await ctx.plugin(BenchRemote)

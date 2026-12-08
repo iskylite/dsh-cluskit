@@ -6,8 +6,9 @@ import {hplTitle,invoke,openAssistant,openOrdinary,prepareHistory,rcclOperation,
 import {arrangeG7Assistant,g7Credential,prepareG7Peer,startG7Host} from './m12-g7-support.ts'
 
 async function branded(p:Page){
- await expect(p).toHaveTitle(/(?:^| — )DeepSeek OpeHarness$/u)
- await expect(p.getByText('DeepSeek OpeHarness',{exact:true}).first()).toBeVisible()
+ await expect(p).toHaveTitle(/(?:^| — )DeepSeek OPS-HARNESS$/u)
+ // 侧栏品牌是 SVG 词标（原生 BrandWordmark 几何 + OPS-HARNESS 徽章），不是文本节点。
+ await expect(p.locator('[data-cluskit-wordmark]')).toBeVisible()
 }
 const right=(p:Page)=>p.locator('[data-sidebar-right-session]')
 const tasks=(p:Page)=>p.getByTestId('cluskit-todo-panel')
@@ -47,7 +48,7 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   const preview=await invoke<{publicationId:string;previewDigest:string;expectedOldSha256:null}>(page,'cluskit.rsi/previewPublication',{
    taskId:data.hpl,expectedRevision:1,artifactId,targetRelPath:target,requestKey:'m12-native-report-preview'})
   await invoke(page,'cluskit.rsi/confirmPublication',{publicationId:preview.publicationId,previewDigest:preview.previewDigest,expectedOldSha256:preview.expectedOldSha256})
-  expect(await readFile(join(p.home,'clusclaw','workspaces','assistant',target),'utf8')).toBe(body)
+  expect(await readFile(join(p.home,'cluskit','workspaces','assistant',target),'utf8')).toBe(body)
 
   proofStep='open actual chart from native card'
   const {cardId}=await invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{sessionId,action:'cluskit.chart.metric_view',taskId:data.hpl,operationId:rcclOperation})
@@ -80,7 +81,7 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await expect(assetRow).toContainText(data.asset)
   await details(page)
   await right(page).getByRole('button',{name:'在对话中引用续办',exact:true}).click()
-  await expect(tasks(page).getByText('续办目标：@'+data.hpl,{exact:true})).toBeVisible()
+  await expect(tasks(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
   await expect(tasks(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()
   await expect(nativeComposer(page)).toContainText(phase.draft)
 

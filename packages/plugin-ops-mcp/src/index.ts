@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@clusclaw/plugin-ops-store'
+import type {} from '@cluskit/plugin-ops-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -14,17 +14,17 @@ export {openClient} from './transport.ts'
 export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
-export const name = 'clusclaw-ops-mcp'
-export const inject = ['clusclawDb', 'tools', 'agents', 'typert']
+export const name = 'cluskit-ops-mcp'
+export const inject = ['cluskitDb', 'tools', 'agents', 'typert']
 export const mcpRemoteNamespace = 'cluskit.mcp'
-const serviceKey = 'clusclawMcpRemote'
-const packageName = '@clusclaw/plugin-ops-mcp'
+const serviceKey = 'cluskitMcpRemote'
+const packageName = '@cluskit/plugin-ops-mcp'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Server-only MCP gateway. Assistant binding is deliberately not a Remote method. */
     opsMcp: Gateway
-    clusclawMcpRemote: OpsMcpRemote
+    cluskitMcpRemote: OpsMcpRemote
   }
 }
 
@@ -192,7 +192,7 @@ function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolD
         }
         // The native session log links this tool-only receipt pointer to
         // tool/call; presentation metadata is never sent to the model.
-        return { kind: 'clusclaw-mcp-receipt', callId: value.callId, connectionRevision: item.revision,
+        return { kind: 'cluskit-mcp-receipt', callId: value.callId, connectionRevision: item.revision,
           authorizationEpoch: item.epoch, definitionDigest: item.digest }
       },
     },
@@ -206,7 +206,7 @@ function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolD
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  const gateway = new Gateway(ctx.clusclawDb, resolveDshHome())
+  const gateway = new Gateway(ctx.cluskitDb, resolveDshHome())
   ctx.provide('opsMcp', gateway)
   const bindings = new Map<Agent, Map<string, Registration>>()
 
@@ -238,7 +238,7 @@ export async function apply(ctx: Context): Promise<void> {
       } catch {
         // A host tool owns the same name, or the agent is already disposing.
         // Do not replace it and do not report the new MCP definition as active.
-        ctx.logger.warn('clusclaw-ops-mcp: scoped tool registration refused')
+        ctx.logger.warn('cluskit-ops-mcp: scoped tool registration refused')
       }
     }
   }

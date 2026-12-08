@@ -1,4 +1,4 @@
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {coverageReport,type CoverageTx} from './coverage.ts'
 import type {BenchmarkRevisions} from './revisions.ts'
 import type {DispatchRequest} from './operations.ts'

@@ -66,7 +66,7 @@ export async function prepareG7Peer(home:string){
  try{
   const addr=server.address()
   if(!addr||typeof addr==='string')throw Error('M12 loopback unavailable')
-  await writeFile(join(home,'profiles','clusclaw-web','cordis.patch.yml'),JSON.stringify([{id:'llm-deepseek',config:{
+  await writeFile(join(home,'profiles','cluskit-web','cordis.patch.yml'),JSON.stringify([{id:'llm-deepseek',config:{
    baseURL:'http://127.0.0.1:'+addr.port,apiKeyEnv:Object.keys(g7Credential)[0],maxTokens:128,thinking:'disabled',
    models:[{id:'deepseek-flash',name:'Local M12 wire test',contextWindow:131072,maxTokens:128}],
   }}]),{flag:'wx',mode:0o600})
@@ -74,7 +74,7 @@ export async function prepareG7Peer(home:string){
  }catch(e){await close();throw e}
 }
 export function authoritativeOps(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{
   return {
    tasks:db.prepare('SELECT id,status,control_revision FROM tasks ORDER BY id').all(),
@@ -109,7 +109,7 @@ export async function startG7Host(profile:{home:string;dir:string},credentials:R
  await new Promise<void>((resolve,reject)=>reservation.close(e=>e?reject(e):resolve()))
  const {home,dir}=profile,base='http://127.0.0.1:'+port
  const clean=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|SECRET|TOKEN|PASSWORD|PROXY/iu.test(k)))
- const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','clusclaw-web','--host','127.0.0.1','--port',String(port),'--no-open'],{
+ const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port',String(port),'--no-open'],{
   cwd:dir,env:{...clean,...credentials,HOME:home,USERPROFILE:home,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},
   stdio:['ignore','pipe','pipe'],
  })

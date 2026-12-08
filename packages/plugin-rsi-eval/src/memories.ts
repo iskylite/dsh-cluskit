@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {parserBindings,type ParserBinding} from './drift-guard.ts'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>

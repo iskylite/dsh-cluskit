@@ -56,10 +56,10 @@ export const managedFiles=(home:string,dest?:string)=>scan(home,roots,dest)
 export function archiveFiles(dir:string,dest?:string){
  if(!lstatSync(dir).isDirectory())fail('not a directory archive')
  const names=readdirSync(dir).filter(x=>x!=='manifest.json').sort()
- if(!names.includes('clusclaw')||names.some(n=>!['sessions','uploads','workspace','attachments','clusclaw'].includes(n)))fail('unexpected or missing archive root')
- for(const [p,only] of [['clusclaw','ops.db'],['attachments','v1']] as const){if(names.includes(p)&&(!lstatSync(join(dir,p)).isDirectory()||readdirSync(join(dir,p)).join()!==only))fail('unexpected archive content: '+p)}
+ if(!names.includes('cluskit')||names.some(n=>!['sessions','uploads','workspace','attachments','cluskit'].includes(n)))fail('unexpected or missing archive root')
+ for(const [p,only] of [['cluskit','ops.db'],['attachments','v1']] as const){if(names.includes(p)&&(!lstatSync(join(dir,p)).isDirectory()||readdirSync(join(dir,p)).join()!==only))fail('unexpected archive content: '+p)}
  const scanned=scan(dir,names,dest)
- if(!scanned.entries.some(e=>e.path==='clusclaw/ops.db'&&e.kind==='file'))fail('missing database file')
+ if(!scanned.entries.some(e=>e.path==='cluskit/ops.db'&&e.kind==='file'))fail('missing database file')
  for(const root of roots){const e=scanned.entries.find(x=>x.path===root);if(e&&e.kind!=='dir')fail('expected managed directory: '+root)}
  return scanned
 }

@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {unlockedPhysicalLeaves} from '@clusclaw/plugin-cluster-ledger'
+import {unlockedPhysicalLeaves} from '@cluskit/plugin-cluster-ledger'
 import type {DispatchRequest} from './operations.ts'
 import type {CoverageRule} from './coverage.ts'
 import {freezeBenchmarkPreflight,validateBenchmarkTargetArguments,type BenchmarkAdapterCapacity,type BenchmarkPreflightIntent,type FrozenBenchmarkPreflight} from './preflight.ts'

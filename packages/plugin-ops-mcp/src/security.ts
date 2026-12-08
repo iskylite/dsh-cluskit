@@ -12,7 +12,7 @@ export function canonical(value:unknown):string{
 }
 export const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex')
 export const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
-function key(home:string){return readFileSync(join(home,'clusclaw','instance.key'))}
+function key(home:string){return readFileSync(join(home,'cluskit','instance.key'))}
 export function seal(home:string,id:string,values:Record<string,string>){
  if(!Object.keys(values).length)return null
  const iv=randomBytes(12),a=createCipheriv('aes-256-gcm',key(home),iv);a.setAAD(Buffer.from('mcp:'+id))
@@ -46,7 +46,7 @@ export function cap(text:string,max:number){
 }
 export function archive(home:string,id:string,text:string){
  let dir=home
- for(const name of ['workspace','clusclaw-mcp-receipts']){
+ for(const name of ['workspace','cluskit-mcp-receipts']){
    dir=join(dir,name)
    try{mkdirSync(dir,{mode:0o700})}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}
    const s=lstatSync(dir);if(!s.isDirectory()||s.uid!==process.getuid?.()||(s.mode&0o022))fail('unsafe_archive_directory')
@@ -62,7 +62,7 @@ export function archive(home:string,id:string,text:string){
  }
  const fd=openSync(join(dir,name),constants.O_CREAT|constants.O_EXCL|constants.O_NOFOLLOW|constants.O_WRONLY,0o600)
  try{writeFileSync(fd,bytes,{flush:true})}finally{closeSync(fd)}
- return 'workspace/clusclaw-mcp-receipts/'+name
+ return 'workspace/cluskit-mcp-receipts/'+name
 }
 const compiled=new Map<string,(v:unknown)=>boolean>()
 export function compile(schema:unknown){

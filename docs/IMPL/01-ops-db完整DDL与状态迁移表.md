@@ -19,7 +19,7 @@ db.exec(`
 ```
 
 - 关键财务/交付/恢复放行路径在事务内临时提升或在提交前显式确认写入一致性；
-- 唯一写封装：`ctx.clusclawDb.writeTx<T>((db) => T)` 内部严格同步执行 `BEGIN IMMEDIATE` → 纯同步 SQL → `COMMIT`（任意异常立即 `ROLLBACK`）；
+- 唯一写封装：`ctx.cluskitDb.writeTx<T>((db) => T)` 内部严格同步执行 `BEGIN IMMEDIATE` → 纯同步 SQL → `COMMIT`（任意异常立即 `ROLLBACK`）；
 - **绝对禁令**：在 `writeTx` 回调内部禁止执行任何 `async`、网络请求、文件大块复制或子进程派生（遵循 三段式：**事务 1 落账 `prepared` + `request_key` → 事务外网络/子进程 I/O → 事务 2 核对 `generation` 写终态**）。
 
 ---

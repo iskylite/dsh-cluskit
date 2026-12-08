@@ -11,11 +11,11 @@ import { root } from '../../scripts/prepare-bundle.ts'
 import { installProfile } from '../../scripts/install-profile.ts'
 const redact=(text:string)=>text.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 test('native web shell: authenticated startup, open a real session, visible composer',async({page,context})=>{
-  const dir=await mkdtemp(join(tmpdir(),'clusclaw-web-e2e-'))
+  const dir=await mkdtemp(join(tmpdir(),'cluskit-web-e2e-'))
   const home=join(dir,'home')
-  installProfile(home,'clusclaw-web')
+  installProfile(home,'cluskit-web')
   const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/KEY|SECRET|TOKEN|PASSWORD/i.test(name)))
-  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','clusclaw-web','--host','127.0.0.1','--port','3080','--no-open'],{
+  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port','3080','--no-open'],{
     cwd:dir,env:{...env,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},
     stdio:['ignore','pipe','pipe'],
   })
@@ -67,7 +67,7 @@ test('native web shell: authenticated startup, open a real session, visible comp
     await expect(page.getByTestId('cluskit-assistant-entry')).toHaveCount(1)
     await expect(page.locator('[data-testid=cluskit-todo-panel],[data-testid=cluskit-policy],[data-testid=cluskit-policy-summary],[data-testid=cluskit-activity-tree],[data-testid=cluskit-recovery-banner]')).toHaveCount(0)
     // The profile must launch the real plugin, not merely contain its configuration row.
-    const file=join(home,'clusclaw','ops.db')
+    const file=join(home,'cluskit','ops.db')
     expect((await stat(file)).isFile()).toBe(true)
     const verification=new DatabaseSync(file,{readOnly:true})
     try{expect(verification.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7}])}finally{verification.close()}

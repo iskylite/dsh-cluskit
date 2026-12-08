@@ -1,5 +1,5 @@
 {
-  "name": "@clusclaw/plugin-ops-store",
+  "name": "@cluskit/plugin-ops-store",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -20,7 +20,7 @@ const expectedSeal=process.argv.find(value=>value.startsWith('--expected-seal=')
 if(installing)assert.match(expectedSeal??'',/^[0-9a-f]{64}$/u,'Real installation requires the exact expected first-party seal')
 const log = mkdtempSync(join(tmpdir(),'opeharness-m12-native-'))
 function productSeal(appPath){
- return JSON.parse(readFileSync(join(appPath,'Contents','Resources','clusclaw','release.json'),'utf8'))
+ return JSON.parse(readFileSync(join(appPath,'Contents','Resources','cluskit','release.json'),'utf8'))
 }
 let app=input, signatureVerified=false
 if(input.endsWith('.dmg')){
@@ -32,14 +32,14 @@ if(input.endsWith('.dmg')){
  const ownership=lstatSync(install)
  assert.ok(ownership.isDirectory()&&!ownership.isSymbolicLink(), 'App install directory must be a real directory')
  assert.ok((ownership.mode&0o022)===0&&ownership.uid===process.getuid(), 'App install directory must be owned by this user')
- app=join(install,'DeepSeek OpeHarness.app')
+ app=join(install,'DeepSeek OPS-HARNESS.app')
  assert.equal(lstatSync(app,{throwIfNoEntry:false}),undefined,'Refusing to replace an existing App')
  const attach=spawnSync('/usr/bin/hdiutil',['attach',input,'-readonly','-nobrowse','-mountpoint',mount],{encoding:'utf8',timeout:120_000})
  assert.equal(attach.status,0,attach.stderr)
  const copyStage=mkdtempSync(join(install,'.opeharness-install-'))
  try{
-  const prepared=join(copyStage,'DeepSeek OpeHarness.app')
-  const copy=spawnSync('/usr/bin/ditto',[join(mount,'DeepSeek OpeHarness.app'),prepared],{encoding:'utf8',timeout:120_000})
+  const prepared=join(copyStage,'DeepSeek OPS-HARNESS.app')
+  const copy=spawnSync('/usr/bin/ditto',[join(mount,'DeepSeek OPS-HARNESS.app'),prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(copy.status,0,copy.stderr)
   const verified=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(verified.status,0,verified.stderr)
@@ -55,7 +55,7 @@ if(input.endsWith('.dmg')){
   assert.equal(detached.status,0,detached.stderr)
  }
 }
-assert.equal(app.split('/').at(-1),'DeepSeek OpeHarness.app')
+assert.equal(app.split('/').at(-1),'DeepSeek OPS-HARNESS.app')
 const home = join(log,'dsh-home')
 mkdirSync(home,{mode:0o700})
 // Populate only pinned native Workspace V2 persistence in this test-owned home,
@@ -73,7 +73,7 @@ function appValue(key) {
 }
 const bin = join(app,'Contents','MacOS',appValue('CFBundleExecutable'))
 assert.equal(appValue('CFBundleIdentifier'),'com.iskylite.dshcluskit')
-assert.equal(appValue('CFBundleName'),'DeepSeek OpeHarness')
+assert.equal(appValue('CFBundleName'),'DeepSeek OPS-HARNESS')
 assert.equal(appValue('CFBundleShortVersionString'),'0.2.3-alpha.4')
 if(!signatureVerified){
  const signature=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{encoding:'utf8',timeout:120_000})
@@ -106,19 +106,19 @@ const proc=await _electron.launch({executablePath:bin,args:['--lang=zh-CN'],env:
 const nativeChild=proc.process() // ElectronApplication.process() is disposed after real app.quit.
 try{
  const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),versions:{electron:process.versions.electron,node:process.versions.node}}))
- assert.equal(meta.name,'DeepSeek OpeHarness')
+ assert.equal(meta.name,'DeepSeek OPS-HARNESS')
  assert.equal(stockSchemeHandler(),priorSchemeHandler,'The stock DSH protocol association was changed')
  assert.equal(meta.userData,join(realpathSync(home),'electron'))
  assert.deepEqual(meta.versions,{electron:'44.11.5',node:'24.22.3'})
  const doc=JSON.parse(readFileSync(join(home,'profiles','desktop','package.json'),'utf8'))
  assert.ok(doc.dsh.profile.bundles.includes('@deepseek-ai/dsh-desktop-host'))
- assert.ok(doc.dsh.profile.bundles.includes('@clusclaw/bundle-clusclaw'))
+ assert.ok(doc.dsh.profile.bundles.includes('@cluskit/bundle-cluskit'))
  const page=await proc.firstWindow({timeout:120_000})
  const native=await proc.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>({id:w.id,url:w.webContents.getURL()})))
  console.log('Native application and isolated Desktop profile ready; private backend/window count:',native.length)
- const assistant=/^(?:个人运维助手|Personal Operations)$/u
+ const assistant=/^(?:运维助手|Operations Assistant)$/u
  const sidebarButton=candidate=>candidate.getByRole('button',{name:assistant,exact:true}).filter({
-  has:candidate.locator('[data-slot="sidebar.panellist"] [data-plugin="@clusclaw/plugin-ops-ui"]'),
+  has:candidate.locator('[data-slot="sidebar.panellist"] [data-plugin="@cluskit/plugin-ops-ui"]'),
  })
  let workspace
  const expire=Date.now()+120_000
@@ -134,8 +134,9 @@ try{
   if(!workspace)await sleep(200)
  }
  assert.ok(workspace,'Native packaged host never exposed the personal operations entry: '+page.url())
- await expect(workspace).toHaveTitle(/DeepSeek OpeHarness/u,{timeout:15_000})
- await expect(workspace.getByText('DeepSeek OpeHarness',{exact:true})).toBeVisible()
+ await expect(workspace).toHaveTitle(/DeepSeek OPS-HARNESS/u,{timeout:15_000})
+ // 侧栏品牌是 SVG 词标（原生 BrandWordmark 几何 + OPS-HARNESS 徽章），不是文本节点。
+ await expect(workspace.locator('[data-cluskit-wordmark]')).toBeVisible()
  const assistantButton=sidebarButton(workspace)
  await expect(assistantButton).toHaveCount(1)
  const [opened]=await Promise.all([
@@ -146,7 +147,8 @@ try{
  assert.equal(opened.status(),200)
  const openedEnvelope=await opened.json()
  assert.equal(openedEnvelope.result?.ok,true,'The real Desktop assistant open failed: '+(openedEnvelope.result?.error?.code??'no receipt'))
- await expect(workspace.getByTestId('cluskit-todo-panel')).toBeVisible({timeout:40_000})
+ await expect(workspace.getByTestId('cluskit-policy')).toBeVisible({timeout:40_000})
+ await expect(workspace.getByTestId('cluskit-todo-panel')).toHaveCount(0)
  const main=await proc.browserWindow(workspace)
  await main.evaluate(win=>{win.setContentSize(1280,820);win.center()})
  await workspace.screenshot({path:join(log,'M12-Desktop-真实窗口.png')})
@@ -183,7 +185,7 @@ try{
   const pr=await invoke('cluskit.mcp/preview',{config:cfg})
   const con=await invoke('cluskit.mcp/save',{name:'M12 隔离发现来源',config:pr.config,previewDigest:pr.digest})
   await invoke('cluskit.mcp/syncTools',con)
-  const dbFile=join(home,'clusclaw','ops.db')
+  const dbFile=join(home,'cluskit','ops.db')
   assert.ok(lstatSync(dbFile).isFile())
   const read=dbAction=>{
    const db=new DatabaseSync(dbFile,{readOnly:true});try{return dbAction(db)}finally{db.close()}

@@ -1,7 +1,7 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {createCronScheduleRecord,resolveCronOccurrence,ScheduleId} from '@deepseek-ai/dsh-schedule'
-import {discoveryArgs,type DiscoveryAuthority,type DiscoveryBinding,type DiscoveryKind,type DiscoveryScope,type Gateway} from '@clusclaw/plugin-ops-mcp'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import {discoveryArgs,type DiscoveryAuthority,type DiscoveryBinding,type DiscoveryKind,type DiscoveryScope,type Gateway} from '@cluskit/plugin-ops-mcp'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import type {AssetIdentity} from './identity.ts'
 import {discoveryReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
 

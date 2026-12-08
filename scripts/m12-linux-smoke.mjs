@@ -11,23 +11,23 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
 
 const scripts=dirname(fileURLToPath(import.meta.url)),checkout=realpathSync(join(scripts,'..'))
-const runtimeFiles=['release.json','node_modules/@deepseek-ai/dsh/package.json','profiles/clusclaw-web/package.json',
-  'scripts/bootstrap-profile.mjs','deploy/linux/clusclaw-web.service','deploy/linux/nginx.conf']
+const runtimeFiles=['release.json','node_modules/@deepseek-ai/dsh/package.json','profiles/cluskit-web/package.json',
+  'scripts/bootstrap-profile.mjs','deploy/linux/cluskit-web.service','deploy/linux/nginx.conf']
 const [input,volume,...extras]=process.argv.slice(2)
 let mount
 if(input==='--volume'){
  assert(volume&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,96}$/u.test(volume)&&extras.length===0,'expected isolated Docker release volume name')
- mount='type=volume,source='+volume+',target=/opt/clusclaw/current,readonly'
+ mount='type=volume,source='+volume+',target=/opt/cluskit/current,readonly'
 }else{
  const release=input&&realpathSync(input),within=release&&relative(checkout,release)
  assert(release&&within&&!volume&&(isAbsolute(within)||within==='..'||within.startsWith('..'+sep)), 'pass an extracted package directory outside the checkout')
  for(const path of runtimeFiles)assert(existsSync(join(release,path)), 'missing released file '+path)
- mount='type=bind,source='+release+',target=/opt/clusclaw/current,readonly'
+ mount='type=bind,source='+release+',target=/opt/cluskit/current,readonly'
 }
-const image=process.env.CLUSCLAW_LINUX_LAB_IMAGE??'clusclaw-m12-linux-verification:local'
+const image=process.env.CLUSKIT_LINUX_LAB_IMAGE??'cluskit-m12-linux-verification:local'
 const docker=process.env.DOCKER_BIN??(process.platform==='darwin'?'/Applications/Docker.app/Contents/Resources/bin/docker':'docker')
 const lab='dsh-m12-'+randomBytes(6).toString('hex')
-const proof=process.env.CLUSCLAW_LINUX_EVIDENCE_DIR?resolve(process.env.CLUSCLAW_LINUX_EVIDENCE_DIR):null
+const proof=process.env.CLUSKIT_LINUX_EVIDENCE_DIR?resolve(process.env.CLUSKIT_LINUX_EVIDENCE_DIR):null
 if(proof)mkdirSync(proof,{mode:0o700,recursive:true})
 const secret=randomBytes(24).toString('hex'),user='witness',auth='Basic '+Buffer.from(user+':'+secret).toString('base64')
 const redact=value=>String(value).replace(/([?&]token=)[^\s\u001b)]+/gu,'$1<redacted>').replace(/(dsh-auth-[A-Za-z0-9_-]{43}=)[^;\s]+/gu,'$1<redacted>').replaceAll(secret,'<redacted>')
@@ -46,9 +46,9 @@ async function waitFor(fn,ms=30000){
  do{try{const v=await fn();if(v)return v}catch(e){last=e}await delay(250)}while(Date.now()<until)
  throw Error(last?redact(last):'verification condition timed out')
 }
-function testTls({port,ca,path='/',credentials,host='clusclaw.test:'+port,method='GET',payload}){
+function testTls({port,ca,path='/',credentials,host='cluskit.test:'+port,method='GET',payload}){
  return new Promise((yes,no)=>{
-  const r=request({host:'127.0.0.1',port,servername:'clusclaw.test',ca,path,method,headers:{host,
+  const r=request({host:'127.0.0.1',port,servername:'cluskit.test',ca,path,method,headers:{host,
     ...credentials?{Authorization:credentials}:{},...payload?{'Content-Type':'application/json'}:{}}},
     res=>{const authorized=res.socket.authorized;res.resume();res.on('end',()=>yes({status:res.statusCode,headers:res.headers,authorized}))})
   r.setTimeout(6000,()=>r.destroy(Error('TLS test timed out')))
@@ -81,23 +81,23 @@ async function witnessedJob(page){
 }
 const stateInContainer=()=>JSON.parse(run('node','--input-type=module','-e',`
  import {DatabaseSync} from 'node:sqlite';
- const d=new DatabaseSync('/var/lib/clusclaw/clusclaw/ops.db',{readOnly:true});
+ const d=new DatabaseSync('/var/lib/cluskit/cluskit/ops.db',{readOnly:true});
  const op=d.prepare("SELECT operation_id,request_key,remote_job_id,effect_state FROM ops_operations WHERE kind='benchmark_run'").all();
  const results=d.prepare("SELECT COUNT(*) AS n FROM benchmark_results").get().n;
  const openWait=d.prepare("SELECT COUNT(*) AS n FROM ops_waits WHERE closed_at IS NULL").get().n;
  const holds=d.prepare("SELECT COUNT(*) AS n FROM physical_holds WHERE released_at IS NULL AND holder_kind='benchmark'").get().n;
  console.log(JSON.stringify({op,results,openWait,holds}));d.close();
 `))
-function logs(pid){return cli(['exec',lab,'journalctl','-u','clusclaw-web.service','-o','cat','-n','80','--no-pager',...pid?['_PID='+pid]:[]],{allow:true})}
+function logs(pid){return cli(['exec',lab,'journalctl','-u','cluskit-web.service','-o','cat','-n','80','--no-pager',...pid?['_PID='+pid]:[]],{allow:true})}
 function loopbackOnly(){
  const listening=run('ss','-H','-ltn','sport = :3080')
  assert.match(listening,/\b127\.0\.0\.1:3080\b/u)
  assert.doesNotMatch(listening,/0\.0\.0\.0:3080|\[::\]:3080|\*:3080/u)
 }
 async function boot(origin){
- run('systemctl','start','clusclaw-web.service')
+ run('systemctl','start','cluskit-web.service')
  return await waitFor(()=>{
-   const main=run('systemctl','show','clusclaw-web.service','--property=MainPID','--value').trim()
+   const main=run('systemctl','show','cluskit-web.service','--property=MainPID','--value').trim()
    if(!main||main==='0')return null
    const launch=logs(main).match(/dsh web: (https:\/\/[^\s\u001b]+)/gu)?.at(-1)?.slice('dsh web: '.length)
    if(!launch)return null
@@ -134,11 +134,11 @@ async function view(origin,{launch,storageState,allowPreview=true}={}){
    if(allowPreview)await page.addLocatorHandler(preview,()=>preview.getByRole('button',{name:'Continue',exact:true}).click())
    const setup=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i})
    await page.addLocatorHandler(setup,()=>setup.getByRole('button',{name:'Close',exact:true}).click())
-   const enter=page.getByRole('button',{name:'个人运维助手',exact:true})
+   const enter=page.getByRole('button',{name:/^(?:运维助手|Operations Assistant)$/u})
    await expect(enter).toBeVisible({timeout:25000})
    await expect.poll(()=>socket.some(e=>e.status===101),{timeout:16000}).toBe(true)
    await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/openAssistant'&&r.request().method()==='POST'),enter.click()])
-   await expect(page.getByTestId('cluskit-todo-panel')).toBeVisible({timeout:25000})
+   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:25000})
    return {context,page,socket}
  }catch(e){await context.close();throw e}
 }
@@ -147,49 +147,49 @@ try{
    '--mount',mount,'--publish','127.0.0.1::443',image])
  const port=Number(cli(['port',lab,'443/tcp']).trim().match(/^127\.0\.0\.1:(\d+)$/u)?.[1])
  assert(Number.isSafeInteger(port)&&port>0)
- const origin='https://clusclaw.test:'+port
+ const origin='https://cluskit.test:'+port
  await waitFor(()=>run('systemctl','show','--property=Version').includes('Version='),20000)
- if(input==='--volume')for(const file of runtimeFiles)run('test','-e','/opt/clusclaw/current/'+file)
- run('test','!','-e','/opt/clusclaw/current/.git')
- const sealed=JSON.parse(run('cat','/opt/clusclaw/current/release.json'))
+ if(input==='--volume')for(const file of runtimeFiles)run('test','-e','/opt/cluskit/current/'+file)
+ run('test','!','-e','/opt/cluskit/current/.git')
+ const sealed=JSON.parse(run('cat','/opt/cluskit/current/release.json'))
  assert.equal(sealed.host,'da0d9842537f4ce472691d53ad9467eaa5a0b0a8')
  assert.equal(sealed.platform,'linux')
  assert.equal(sealed.arch,run('node','-p','process.arch').trim())
  step('sealed-release',{host:sealed.host,arch:sealed.arch,locked:sealed.lockSha256})
  script(`# No state here belongs to the user's host or cluster.
-  useradd --system --home-dir /var/lib/clusclaw --shell /usr/sbin/nologin clusclaw
-  for dir in /var/lib/clusclaw /var/lib/clusclaw/profiles /var/lib/clusclaw/profiles/clusclaw-web \
-   /var/lib/clusclaw/fixture /var/lib/clusclaw/fixture/install /var/lib/clusclaw/fixture/install/bin \
-   /var/lib/clusclaw/fixture/tasks /var/lib/clusclaw/fixture/logs; do
-    install -d -o clusclaw -g clusclaw -m 0700 "$dir"
+  useradd --system --home-dir /var/lib/cluskit --shell /usr/sbin/nologin cluskit
+  for dir in /var/lib/cluskit /var/lib/cluskit/profiles /var/lib/cluskit/profiles/cluskit-web \
+   /var/lib/cluskit/fixture /var/lib/cluskit/fixture/install /var/lib/cluskit/fixture/install/bin \
+   /var/lib/cluskit/fixture/tasks /var/lib/cluskit/fixture/logs; do
+    install -d -o cluskit -g cluskit -m 0700 "$dir"
   done
-  printf '{}\\n' >/var/lib/clusclaw/fixture/cluskit.yaml
-  chown clusclaw:clusclaw /var/lib/clusclaw/fixture/cluskit.yaml
-  chmod 0600 /var/lib/clusclaw/fixture/cluskit.yaml
-  install -d /etc/clusclaw/tls
-  openssl req -x509 -newkey rsa:2048 -days 1 -nodes -subj /CN=clusclaw.test -addext 'subjectAltName=DNS:clusclaw.test' \
-    -keyout /etc/clusclaw/tls/privkey.pem -out /etc/clusclaw/tls/fullchain.pem >/dev/null 2>&1
-  echo "$2" | htpasswd -ciB /etc/clusclaw/htpasswd witness >/dev/null
-  chown root:www-data /etc/clusclaw/htpasswd && chmod 0640 /etc/clusclaw/htpasswd
-  printf 'CLUSCLAW_PUBLIC_URL=%s\\n' "$1" >/etc/clusclaw/clusclaw-web.env
-  install -m 0644 /opt/clusclaw/current/deploy/linux/clusclaw-web.service /etc/systemd/system/clusclaw-web.service
-  sed 's/clusclaw.example.internal/clusclaw.test/g' /opt/clusclaw/current/deploy/linux/nginx.conf >/etc/nginx/conf.d/clusclaw.conf
+  printf '{}\\n' >/var/lib/cluskit/fixture/cluskit.yaml
+  chown cluskit:cluskit /var/lib/cluskit/fixture/cluskit.yaml
+  chmod 0600 /var/lib/cluskit/fixture/cluskit.yaml
+  install -d /etc/cluskit/tls
+  openssl req -x509 -newkey rsa:2048 -days 1 -nodes -subj /CN=cluskit.test -addext 'subjectAltName=DNS:cluskit.test' \
+    -keyout /etc/cluskit/tls/privkey.pem -out /etc/cluskit/tls/fullchain.pem >/dev/null 2>&1
+  echo "$2" | htpasswd -ciB /etc/cluskit/htpasswd witness >/dev/null
+  chown root:www-data /etc/cluskit/htpasswd && chmod 0640 /etc/cluskit/htpasswd
+  printf 'CLUSKIT_PUBLIC_URL=%s\\n' "$1" >/etc/cluskit/cluskit-web.env
+  install -m 0644 /opt/cluskit/current/deploy/linux/cluskit-web.service /etc/systemd/system/cluskit-web.service
+  sed 's/cluskit.example.internal/cluskit.test/g' /opt/cluskit/current/deploy/linux/nginx.conf >/etc/nginx/conf.d/cluskit.conf
   rm -f /etc/nginx/sites-enabled/default
   nginx -t
-  systemd-analyze verify /etc/systemd/system/clusclaw-web.service
+  systemd-analyze verify /etc/systemd/system/cluskit-web.service
   systemctl daemon-reload
   systemctl restart nginx
-  cat >/var/lib/clusclaw/profiles/clusclaw-web/cordis.patch.yml <<'PATCH'
-- id: clusclaw-ops-engine
+  cat >/var/lib/cluskit/profiles/cluskit-web/cordis.patch.yml <<'PATCH'
+- id: cluskit-ops-engine
   config:
     benchmark:
       cluskit_stdio:
-        command: /var/lib/clusclaw/fixture/install/bin/clusbench
+        command: /var/lib/cluskit/fixture/install/bin/clusbench
         env:
-          CLUS_ROOT: /var/lib/clusclaw/fixture/install
-          CLUS_TASK_DIR: /var/lib/clusclaw/fixture/tasks
-          CLUSKIT_LOG_DIR: /var/lib/clusclaw/fixture/logs
-          CLUS_CONFIG_FILE: /var/lib/clusclaw/fixture/cluskit.yaml
+          CLUS_ROOT: /var/lib/cluskit/fixture/install
+          CLUS_TASK_DIR: /var/lib/cluskit/fixture/tasks
+          CLUSKIT_LOG_DIR: /var/lib/cluskit/fixture/logs
+          CLUS_CONFIG_FILE: /var/lib/cluskit/fixture/cluskit.yaml
       limits:
         revision: 1
         maxNodes: 1
@@ -198,14 +198,14 @@ try{
         maxParallelism: 1
         observationMaxAgeMs: 300000
 PATCH
-  chmod 0600 /var/lib/clusclaw/profiles/clusclaw-web/cordis.patch.yml
-  chown clusclaw:clusclaw /var/lib/clusclaw/profiles/clusclaw-web/cordis.patch.yml
+  chmod 0600 /var/lib/cluskit/profiles/cluskit-web/cordis.patch.yml
+  chown cluskit:cluskit /var/lib/cluskit/profiles/cluskit-web/cordis.patch.yml
  `,origin,secret)
- for(const [file,target] of [['m12-linux-bench-peer.mjs','/var/lib/clusclaw/fixture/install/bin/clusbench'],['m12-linux-seed.mjs','/var/lib/clusclaw/fixture/seed.mjs']]){
+ for(const [file,target] of [['m12-linux-bench-peer.mjs','/var/lib/cluskit/fixture/install/bin/clusbench'],['m12-linux-seed.mjs','/var/lib/cluskit/fixture/seed.mjs']]){
    cli(['cp',join(scripts,file),lab+':'+target])
-   run('chown','clusclaw:clusclaw',target);run('chmod','0700',target)
+   run('chown','cluskit:cluskit',target);run('chmod','0700',target)
  }
- const ca=run('cat','/etc/clusclaw/tls/fullchain.pem')
+ const ca=run('cat','/etc/cluskit/tls/fullchain.pem')
  const certificate=new X509Certificate(ca)
  const pin=createHash('sha256').update(certificate.publicKey.export({type:'spki',format:'der'})).digest('base64')
  const listener=await testTls({port,ca})
@@ -215,16 +215,16 @@ PATCH
  const pid1=run('cat','/proc/1/comm').trim();assert.equal(pid1,'systemd')
  step('systemd-and-proxy',{pid1,nginx:script('/usr/sbin/nginx -v 2>&1').trim(),tls:'trusted exact fixture SAN',unauthorized:401,otherHost:421})
 
- browser=await chromium.launch({...(process.env.CLUSCLAW_CHROMIUM_EXECUTABLE?{executablePath:process.env.CLUSCLAW_CHROMIUM_EXECUTABLE}:{}),
-   args:['--host-resolver-rules=MAP clusclaw.test 127.0.0.1','--no-proxy-server','--ignore-certificate-errors-spki-list='+pin]})
+ browser=await chromium.launch({...(process.env.CLUSKIT_CHROMIUM_EXECUTABLE?{executablePath:process.env.CLUSKIT_CHROMIUM_EXECUTABLE}:{}),
+   args:['--host-resolver-rules=MAP cluskit.test 127.0.0.1','--no-proxy-server','--ignore-certificate-errors-spki-list='+pin]})
  let started=await boot(origin)
  assert.equal((await testTls({port,ca,credentials:auth})).status,401,'proxy authentication must not replace DSH sign-in')
  let app=await view(origin,started)
  const originalSession=(await api(app.page,'cluskit.ui/state')).assistantSessionId
  assert(originalSession)
  await app.context.close()
- run('systemctl','stop','clusclaw-web.service')
- const {sessionId,taskId,pod,objectRef}=JSON.parse(run('runuser','-u','clusclaw','--','node','/var/lib/clusclaw/fixture/seed.mjs'))
+ run('systemctl','stop','cluskit-web.service')
+ const {sessionId,taskId,pod,objectRef}=JSON.parse(run('runuser','-u','cluskit','--','node','/var/lib/cluskit/fixture/seed.mjs'))
  assert.equal(sessionId,originalSession)
  started=await boot(origin)
  app=await view(origin,started)
@@ -251,15 +251,15 @@ PATCH
  const preservedCookie=await app.context.storageState()
  await app.context.setOffline(true)
  await app.context.close()
- run('runuser','-u','clusclaw','--','touch','/var/lib/clusclaw/fixture/tasks/finish-after-browser-close')
+ run('runuser','-u','cluskit','--','touch','/var/lib/cluskit/fixture/tasks/finish-after-browser-close')
  const settled=await waitFor(()=>{
    const db=stateInContainer()
    return db.op.length===1&&db.op[0].effect_state==='completed'&&db.openWait===0&&db.holds===0&&db.results===1?db:null
  },40000)
  assert.equal(settled.op[0].operation_id,opened.op[0].operation_id)
  assert.equal(settled.op[0].remote_job_id,opened.op[0].remote_job_id)
- assert.equal(run('systemctl','show','clusclaw-web.service','--property=MainPID','--value').trim(),started.main)
- const calls=run('cat','/var/lib/clusclaw/fixture/tasks/calls.jsonl').trim().split('\n').map(line=>JSON.parse(line))
+ assert.equal(run('systemctl','show','cluskit-web.service','--property=MainPID','--value').trim(),started.main)
+ const calls=run('cat','/var/lib/cluskit/fixture/tasks/calls.jsonl').trim().split('\n').map(line=>JSON.parse(line))
  assert.equal(calls.filter(c=>c.name==='bench_run').length,1)
  const lookups=calls.filter(c=>c.name==='task_status')
  assert(lookups.length>=1)
@@ -275,7 +275,7 @@ PATCH
  await expect(jobPanel).toContainText(settled.op[0].remote_job_id)
  if(proof)await rejoined.page.screenshot({path:join(proof,'Linux-TLS-reconnect-settled-1280x820.png')})
  await rejoined.context.close()
- const access=run('cat','/var/log/nginx/clusclaw-access.log')
+ const access=run('cat','/var/log/nginx/cluskit-access.log')
  assert.doesNotMatch(access,/token=|\/\?/)
  assert.match(access,/\/api\/remote\.mux 101 /u)
  step('reconnect',{sameAssistant:true,ws:101,completed:'evidence_recorded',secretsInAccessLog:false})

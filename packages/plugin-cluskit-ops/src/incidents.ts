@@ -1,7 +1,7 @@
 import {createHash, randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
-import {assertNoPhysicalHolds} from '@clusclaw/plugin-cluster-ledger'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import {assertNoPhysicalHolds} from '@cluskit/plugin-cluster-ledger'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Sql=Parameters<Parameters<Store['writeTx']>[0]>[0]

@@ -50,7 +50,7 @@ test('M11 发现计划通过已审三工具登记，缺范围与来源均拒绝�
   await r.getByRole('button',{name:'确认保存发现计划'}).click()
   await expect(tool.getByRole('status')).toContainText('计划已保存为停用')
   await expect(tool.getByRole('listitem').filter({hasText:'POD 测试只读发现'})).toContainText('已停用')
-  const db=new DatabaseSync(join(p.home,'clusclaw','ops.db'),{readOnly:true})
+  const db=new DatabaseSync(join(p.home,'cluskit','ops.db'),{readOnly:true})
   try{
    expect(db.prepare('SELECT name,enabled,timezone,connection_id AS connection FROM discovery_plans').all())
     .toEqual([{name:'POD 测试只读发现',enabled:0,timezone:'UTC',connection:ready.connectionId}])

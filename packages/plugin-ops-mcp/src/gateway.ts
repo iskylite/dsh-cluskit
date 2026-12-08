@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
 import {ProtocolError,type Client} from '@modelcontextprotocol/client'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
 import {openClient} from './transport.ts'
 import {archive,canonical,cap,compile,fail,hash,object,reserved,scrub,seal,unseal} from './security.ts'

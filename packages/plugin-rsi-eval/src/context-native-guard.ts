@@ -33,7 +33,7 @@ const failure=(reason='native_managed_tool_history_unverifiable'):never=>{throw 
 const sourceKind=(m:Shape|null)=>object(m?.source)?.kind
 function receiptFrom(o:Output,c:Call,message:Shape,cut:number):Managed{
  const meta=object(o.data.meta),src=object(o.message.source)
- if(!meta||meta.kind!=='clusclaw-mcp-receipt'||typeof meta.callId!=='string'||!uuid.test(meta.callId)||
+ if(!meta||meta.kind!=='cluskit-mcp-receipt'||typeof meta.callId!=='string'||!uuid.test(meta.callId)||
   !seq(meta.connectionRevision)||meta.connectionRevision<1||!seq(meta.authorizationEpoch)||
   typeof meta.definitionDigest!=='string'||!hex.test(meta.definitionDigest)||
   !native.test(c.name)||c.seq<cut||o.seq<cut||c.seq>=o.seq||o.data.turn!==c.turn||o.data.step!==c.step||
@@ -82,7 +82,7 @@ export async function prepareNativeGuard(session:Subject,messages:readonly unkno
   if(e.type==='tool/result'){
    const msg=object(d.message),meta=object(d.meta)
    const citations=e.sourceEventSeqs,linked=Array.isArray(citations)&&citations.some(c=>seq(c)&&tainted.has(c))
-   if(meta?.kind==='clusclaw-mcp-receipt'||linked||nonempty(msg?.toolCallId)&&managedCalls.has(msg.toolCallId))tainted.add(i)
+   if(meta?.kind==='cluskit-mcp-receipt'||linked||nonempty(msg?.toolCallId)&&managedCalls.has(msg.toolCallId))tainted.add(i)
    if(!visible.has(i)||!msg||!nonempty(msg.id))continue
    if(outputsById.has(msg.id)){ambiguous.add(msg.id);continue}
    outputsById.set(msg.id,{seq:i,message:msg,data:d,citations:e.surfaceOp==='append'?e.sourceEventSeqs:null})

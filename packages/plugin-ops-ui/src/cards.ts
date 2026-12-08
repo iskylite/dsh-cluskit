@@ -20,7 +20,7 @@ const body=z.strictObject({schema:z.literal(1),session:z.string(),turn:z.number(
  generation:z.number().int().nonnegative(),proof})
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
 function instanceKey(){
- const fd=openSync(join(resolveDshHome(),'clusclaw','instance.key'),constants.O_RDONLY|constants.O_NOFOLLOW)
+ const fd=openSync(join(resolveDshHome(),'cluskit','instance.key'),constants.O_RDONLY|constants.O_NOFOLLOW)
  try{
   const s=fstatSync(fd)
   if(!s.isFile()||s.size!==32||(s.mode&0o077)!==0||process.getuid&&s.uid!==process.getuid())throw Error('card_key_unavailable')
@@ -157,7 +157,7 @@ export function installOpsCards(ctx:Context){
    const q=fields(input,'sessionId','taskId'),sessionId=id(q.sessionId),taskId=q.taskId===undefined?undefined:id(q.taskId)
    const {generation,quarantined}=cardAuthority(ctx,sessionId)
    if(quarantined)return []
-   return ctx.clusclawDb.readTx(d=>{
+   return ctx.cluskitDb.readTx(d=>{
     const out:Array<{label:string;request:{sessionId:string;action:CardAction;[name:string]:string}}>=[]
     const add=(label:string,action:CardAction,refs:Record<string,string>)=>out.push({label,request:{sessionId,action,...refs}})
     if(taskId){

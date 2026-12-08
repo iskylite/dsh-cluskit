@@ -40,7 +40,7 @@ describe('G4 stable physical resource fencing and authoritative exit receipts',(
  })
  it('upgrades a genuine v3 database while leaving unbound old operations, request keys and held hardware intact',()=>{
   const home=mkdtempSync(join(tmpdir(),'g4-upgrade-'));roots.push(home)
-  const dir=join(home,'clusclaw'),file=join(dir,'ops.db');mkdirSync(dir,{mode:0o700})
+  const dir=join(home,'cluskit'),file=join(dir,'ops.db');mkdirSync(dir,{mode:0o700})
   writeFileSync(join(dir,'instance.key'),Buffer.alloc(32),{mode:0o600})
   const v3=new DatabaseSync(file)
   try{

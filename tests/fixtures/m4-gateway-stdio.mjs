@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const [, , controlPath, eventsPath] = process.argv
-const testSecret = process.env.CLUSCLAW_G2_TEST_CREDENTIAL
+const testSecret = process.env.CLUSKIT_G2_TEST_CREDENTIAL
 const proof = { readOnlyHint: true, destructiveHint: false }
 const empty = { type: 'object', additionalProperties: false }
 const arg = {
@@ -54,7 +54,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     send(id, {
       protocolVersion: params.protocolVersion,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'clusclaw-g2-stdio-test-peer', version: '1.0.0' },
+      serverInfo: { name: 'cluskit-g2-stdio-test-peer', version: '1.0.0' },
     })
   } else if (method === 'tools/list') {
     record('list')

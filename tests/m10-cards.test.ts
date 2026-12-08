@@ -45,7 +45,7 @@ it('fails closed on unproven discovery lease, foreign operations, stale generati
    d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
     VALUES('early-local','benchmark_run',?,1,'known','early-original','digest','prepared',1,1)`).run(mine)
   })
-  const ctx={clusclawDb:db} as unknown as Context
+  const ctx={cluskitDb:db} as unknown as Context
   const hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
   const chart={action:'cluskit.chart.metric_view',taskId:mine} as const
   await expect(cardSnapshot(ctx,'normal',chart,1,hash)).rejects.toThrow('assistant_scope_denied')
@@ -84,7 +84,7 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
   expect(opened).toMatchObject({ok:true,value:{sessionId:expect.any(String)}})
   const sid=opened!.value.sessionId
   await host.close();host=undefined
-  const db=new OpsDatabase(join(profile.home,'clusclaw','ops.db'),false)
+  const db=new OpsDatabase(join(profile.home,'cluskit','ops.db'),false)
   let taskId:string
   const batchId='card-discovery-native-test',at=Date.now()
   try{
@@ -129,7 +129,7 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
   expect(admitted,'native admission '+JSON.stringify(admitted)).toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})
   // Delayed duplicate proposes the other candidate, but a settled card never reopens or admits it.
   await expect(invoke('actCard',{sessionId:sid,cardId:reviewId,verb:'admit_selected',payload:{candidateIds:[candidates[1]!.id]}})).resolves.toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})
-  const verify=new OpsDatabase(join(profile.home,'clusclaw','ops.db'),false)
+  const verify=new OpsDatabase(join(profile.home,'cluskit','ops.db'),false)
   try{expect(verify.readTx(d=>d.prepare("SELECT status FROM discovery_candidates WHERE batch_id=? ORDER BY status").all(batchId))).toMatchObject([{status:'admitted'},{status:'ready'}])}finally{verify.close()}
  }catch(error){
   // startHost redacts login tokens before exposing process logs to failing tests.

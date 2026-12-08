@@ -19,7 +19,7 @@ it('publishes the approved three namespaces through real DSH Typert, with no pee
   await ctx.plugin((await load('@deepseek-ai/dsh-typert-registry')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-remote-access')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-gateway')).default)
-  ctx.provide('clusclawDb',store);ctx.provide('opsMcp',gateway);await ctx.plugin(Bench)
+  ctx.provide('cluskitDb',store);ctx.provide('opsMcp',gateway);await ctx.plugin(Bench)
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',req),owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(ns:string,method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.'+ns,method,args:{request}})
   const draft={profileId:'smoke',name:'CPU HPL 验收',requestKey:'draft-one',spec:{steps:[{id:'node-hpl',dependsOn:[],mandatory:true,

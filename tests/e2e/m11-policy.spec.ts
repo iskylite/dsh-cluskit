@@ -14,7 +14,7 @@ async function openPolicy(page:Page){
 const route=(model:string)=>JSON.stringify([offlineProvider,model])
 const combo=(p:Page,field:'路由模型（Router）'|'执行模型（Worker）'|'评测模型（Eval）')=>view(p).getByRole('combobox',{name:field,exact:true})
 function policyRows(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT mode,revision,worker_model_ref AS worker,is_active_assistant AS active FROM model_routing_policies ORDER BY is_active_assistant DESC').all()}
  finally{db.close()}
 }
@@ -48,7 +48,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await openPolicy(second)
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
-  await view(page).getByRole('radio',{name:/单模型统一执行/}).check()
+  await view(page).getByRole('radio',{name:/单模型/}).check()
   await combo(page,'执行模型（Worker）').selectOption(route(workerModel))
   expect(peer.posts()).toHaveLength(0)
   await view(page).getByRole('button',{name:'试答连通性'}).click()
@@ -61,7 +61,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   expect(policyRows(profile.home)).toEqual([baseline])
 
   // Window 2 saves a new revision first. Window 1 cannot silently overwrite it.
-  await view(second).getByRole('radio',{name:/仅确定性查询/}).check()
+  await view(second).getByRole('radio',{name:/仅规则/}).check()
   await view(second).getByRole('button',{name:/保存策略/}).click()
   await expect(view(second).getByText(/策略已保存/)).toBeVisible()
   await view(page).getByRole('button',{name:/保存策略/}).click()

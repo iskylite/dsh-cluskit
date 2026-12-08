@@ -8,7 +8,7 @@ import { Gateway } from '../packages/plugin-ops-mcp/src/gateway.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 
 const fixture = fileURLToPath(new URL('./fixtures/m4-gateway-stdio.mjs', import.meta.url))
-const envName = 'CLUSCLAW_G2_TEST_CREDENTIAL'
+const envName = 'CLUSKIT_G2_TEST_CREDENTIAL'
 const cleanup: Array<() => void | Promise<void>> = []
 const assistant = 'assistant-g2'
 const ordinary = 'ordinary-g2'
@@ -26,7 +26,7 @@ afterEach(async () => {
 })
 
 function setup() {
-  const home = mkdtempSync(join(tmpdir(), 'clusclaw-g2-'))
+  const home = mkdtempSync(join(tmpdir(), 'cluskit-g2-'))
   cleanup.push(() => rmSync(home, { recursive: true, force: true }))
   const store = openStore(home, () => {})
   cleanup.push(() => store.close())
@@ -61,7 +61,7 @@ function setup() {
   const archive = (rel: unknown) => {
     if (typeof rel !== 'string' || !rel) throw new Error('fixture call did not produce an archive')
     // archive_rel_path is relative to the application working directory inside DSH home.
-    const candidates = [resolve(home, rel), resolve(home, 'clusclaw', rel)]
+    const candidates = [resolve(home, rel), resolve(home, 'cluskit', rel)]
     for (const candidate of candidates) {
       if (!candidate.startsWith(home + '/')) throw new Error('archive path escaped DSH home')
       if (existsSync(candidate)) return readFileSync(candidate)
@@ -316,7 +316,7 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(archive.toString('utf8')).toContain('TRUNCATED')
     expect(archive.includes(Buffer.from(secret))).toBe(false)
     for (const file of ['ops.db', 'ops.db-wal']) {
-      const path = join(f.home, 'clusclaw', file)
+      const path = join(f.home, 'cluskit', file)
       if (existsSync(path)) expect(readFileSync(path).includes(Buffer.from(secret))).toBe(false)
     }
   })

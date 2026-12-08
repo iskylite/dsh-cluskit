@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 const root=dirname(dirname(fileURLToPath(import.meta.url)))
-const names=['bundle-clusclaw','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
+const names=['bundle-cluskit','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
 const json=f=>JSON.parse(readFileSync(f,'utf8'))
 const copy=(src,dst)=>{mkdirSync(dirname(dst),{recursive:true});cpSync(src,dst,{recursive:true,verbatimSymlinks:true,errorOnExist:true,force:false,filter:p=>!(p.endsWith('.tsbuildinfo')||p.endsWith('.DS_Store'))})}
 const inside=(path,base)=>path===base||path.startsWith(base+sep)
@@ -31,7 +31,7 @@ export function stageKit(target){
  execFileSync(process.execPath,['scripts/build-plugins.ts'],{cwd:root,stdio:'inherit'})
  mkdirSync(dir,{recursive:true})
  for(const f of ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','profiles','scripts/bootstrap-profile.mjs','scripts/stage-release.mjs'])copy(join(root,f),join(dir,f))
- copy(join(root,'packages/bundle-clusclaw/deploy/linux'),join(dir,'deploy/linux'))
+ copy(join(root,'packages/bundle-cluskit/deploy/linux'),join(dir,'deploy/linux'))
  for(const name of names){
   const pkg='packages/'+name,m=json(join(root,pkg,'package.json'))
   for(const f of ['package.json',...m.files])copy(join(root,pkg,f),join(dir,pkg,f))
@@ -41,7 +41,7 @@ export function stageKit(target){
 export function sealRelease(dir=root){
  if(!existsSync(join(dir,'release-kit.json')))throw Error('not a release kit')
  if(Number(process.versions.node.split('.')[0])!==24 || (Number(process.versions.node.split('.')[1])<22||Number(process.versions.node.split('.')[1])===22&&Number(process.versions.node.split('.')[2])<3))throw Error('sealing must use the pinned Node 24 toolchain')
- const manifest=json(join(dir,'release-kit.json')),scope=join(dir,'node_modules','@clusclaw')
+ const manifest=json(join(dir,'release-kit.json')),scope=join(dir,'node_modules','@cluskit')
  if(manifest.payloadSha256!==payloadDigest(dir))throw Error('first-party release files changed after staging')
  if(createHash('sha256').update(readFileSync(join(dir,'pnpm-lock.yaml'))).digest('hex')!==manifest.lockSha256)throw Error('dependency lock changed after staging')
  if(json(join(dir,'node_modules','@deepseek-ai/dsh/package.json')).version!=='0.2.3-alpha.4')throw Error('unexpected DSH CLI')
@@ -60,7 +60,7 @@ export function sealRelease(dir=root){
  }}
  check(join(dir,'node_modules'));check(join(dir,'packages'))
  // File roots which are expected to resolve without any development/deployment environment.
- for(const file of ['node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@clusclaw/plugin-ops-ui/dist/client.js','node_modules/@clusclaw/plugin-ops-store/migrations','node_modules/@clusclaw/bundle-clusclaw/dist/cordis.patch.yml'])if(!existsSync(join(dir,file)))throw Error('missing published file '+file)
+ for(const file of ['node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@cluskit/plugin-ops-ui/dist/client.js','node_modules/@cluskit/plugin-ops-store/migrations','node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml'])if(!existsSync(join(dir,file)))throw Error('missing published file '+file)
  writeFileSync(join(dir,'release.json'),JSON.stringify({...manifest,platform:process.platform,arch:process.arch,node:process.versions.node},null,2)+'\n')
 }
 if(import.meta.main){const [cmd,out]=process.argv.slice(2);if(cmd==='kit'&&out)stageKit(out);else if(cmd==='seal'&&!out)sealRelease();else throw Error('usage: node scripts/stage-release.mjs kit <new-directory> | seal (inside installed kit)')}

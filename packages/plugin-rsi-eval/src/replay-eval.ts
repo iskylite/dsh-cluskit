@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { SQLOutputValue } from 'node:sqlite'
-import type { OpsDatabase } from '@clusclaw/plugin-ops-store'
+import type { OpsDatabase } from '@cluskit/plugin-ops-store'
 import { ReasoningEffortId, type LlmRuntime, type TokenUsage } from '@deepseek-ai/dsh-llm'
 import { attachSkillDependencies } from './drift-guard.ts'
 import { publishedMarkdown, requireSkillName, sha, SkillProjection } from './skill-publish.ts'

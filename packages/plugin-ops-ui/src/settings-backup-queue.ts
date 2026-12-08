@@ -24,7 +24,7 @@ function ensurePrivateFile(file: string, forCreate: boolean) {
 }
 function privateDir(home: string) {
   if (typeof process.getuid !== 'function') throw Error('backup_offline_host_unsupported')
-  const dir = join(realpathSync(home), 'clusclaw')
+  const dir = join(realpathSync(home), 'cluskit')
   const info = lstatSync(dir)
   if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0) throw Error('backup_sidecar_unsafe')
   return dir

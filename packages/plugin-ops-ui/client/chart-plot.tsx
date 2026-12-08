@@ -1,4 +1,4 @@
-// Port of the original Clusclaw Recharts and directed matrix renderers.
+// Port of the original Cluskit Recharts and directed matrix renderers.
 import {useEffect,useId,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react'
 import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar} from 'recharts'
 import {convertUnit,displayUnits,type ChartModel,type Heatmap,type Plot} from './chart-model.ts'

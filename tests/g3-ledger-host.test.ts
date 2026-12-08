@@ -19,7 +19,7 @@ it('real DSH owner RPC reaches the same SQLite ledger; guest, spoofed owner, mod
   await ctx.plugin((await load('@deepseek-ai/dsh-typert-registry')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-remote-access')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-api-gateway')).default)
-  ctx.provide('clusclawDb',store);ctx.provide('opsMcp',provider)
+  ctx.provide('cluskitDb',store);ctx.provide('opsMcp',provider)
   await ctx.plugin(Ledger)
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',dsh),owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const invoke=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.ledger',method,args:{request}})
@@ -42,6 +42,6 @@ it('real DSH owner RPC reaches the same SQLite ledger; guest, spoofed owner, mod
   expect(res).toMatchObject({revision:2,changed:[{toState:'pending_debug'}]})
   expect(await invoke('clusterTrends',{range:'7d'})).toMatchObject({range:'7d'})
   expect(store.readTx(s=>s.prepare('SELECT (SELECT count(*) FROM ops_operations) jobs,(SELECT count(*) FROM mcp_connection_calls) calls').get())).toEqual({jobs:0,calls:0})
-  expect(()=>ctx.clusclawLedgerRemote.assetDetail({objectRef:created.objectRef})).toThrow('ledger_owner_required')
+  expect(()=>ctx.cluskitLedgerRemote.assetDetail({objectRef:created.objectRef})).toThrow('ledger_owner_required')
  }finally{await ctx.fiber.dispose();await provider.close();handle.close();rmSync(home,{recursive:true,force:true})}
 })

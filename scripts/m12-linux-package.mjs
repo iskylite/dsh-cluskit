@@ -9,7 +9,7 @@ import {pipeline} from 'node:stream/promises'
 async function digest(file){const h=createHash('sha256');for await(const b of createReadStream(file))h.update(b);return h.digest('hex')}
 function header(sum){return `#!/bin/sh
 set -eu
-# DeepSeek OpeHarness Linux runtime. Extraction never starts or reconfigures a service.
+# DeepSeek OPS-HARNESS Linux runtime. Extraction never starts or reconfigures a service.
 umask 022
 self=$0
 offset=$(awk '/^__OPEHARNESS_PAYLOAD_BELOW__$/{ print NR+1; exit }' "$self")
@@ -34,7 +34,7 @@ case \${1:-help} in
     [ ! -e "$stage" ] || { echo 'Destination was created concurrently; not replacing it.' >&2; exit 1; }
     trap - EXIT HUP INT TERM
     printf 'Installed files: %s\\nDeployment guide: %s/deploy/linux/README.md\\n' "$2" "$2" ;;
-  *) printf '%s\\n' 'DeepSeek OpeHarness: --verify | --extract-to NEW_ABSOLUTE_DIRECTORY'; exit 2 ;;
+  *) printf '%s\\n' 'DeepSeek OPS-HARNESS: --verify | --extract-to NEW_ABSOLUTE_DIRECTORY'; exit 2 ;;
 esac
 exit 0
 __OPEHARNESS_PAYLOAD_BELOW__
@@ -52,7 +52,7 @@ try{
  const [code]=await once(child,'exit');if(code!==0)throw Error('packing tar failed ('+code+')')
  await writeFile(file,header(await digest(tar)),{flag:'wx',mode:0o755})
  await pipeline(createReadStream(tar),createWriteStream(file,{flags:'a'}))
- const final=join(output,'DeepSeek-OpeHarness-'+m.version+'-linux-'+(m.arch==='x64'?'amd64':m.arch)+'.run')
+ const final=join(output,'DeepSeek-OPS-HARNESS-'+m.version+'-linux-'+(m.arch==='x64'?'amd64':m.arch)+'.run')
  const sha256=await digest(file)
  await link(file,final) // publication is atomic, and never overwrites an earlier package.
  await writeFile(final+'.sha256',sha256+'  '+basename(final)+'\n',{flag:'wx'})

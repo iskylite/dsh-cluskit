@@ -39,7 +39,7 @@ function call(s:ReturnType<typeof fixture>['session'],options:{wireName?:string;
  })},{surfaceOp:'append'})
  const actual=s.append('tool/call',{turn,step:1,name,callId,arguments:'{}'})
  const message=llm.createToolResultMessage({callId,content:text(options.payload??preview),isError:options.isError??false})
- const grant= options.withoutMeta||name!==wire?{}:{meta:{kind:'clusclaw-mcp-receipt',callId:receipt,connectionRevision:1,authorizationEpoch:2,definitionDigest:token}}
+ const grant= options.withoutMeta||name!==wire?{}:{meta:{kind:'cluskit-mcp-receipt',callId:receipt,connectionRevision:1,authorizationEpoch:2,definitionDigest:token}}
  const result=s.append('tool/result',{turn,step:1,message,...grant},{surfaceOp:'append',sourceEventSeqs:[options.seqOffset===0?request.seq:actual.seq]})
  s.append('assistant/message',{turn,step:2,stream:[],message:llm.createAssistantMessage({content:text('clean summary'),source:llmsrc})},{surfaceOp:'append'})
  s.append('turn/end',{turn,reason:{kind:'completed'}})

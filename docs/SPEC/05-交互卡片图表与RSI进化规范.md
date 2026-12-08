@@ -33,7 +33,7 @@
 
 ## 2. 专业性能图表与运维界面（`plugin-ops-ui`）
 
-`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Clusclaw/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），业务逻辑与数据处理函数可直接复用，但**视觉语言与交互控件 100% 对齐实测运行态的 DeepSeek Harness 原生 Design Tokens**（核对自 `third_party/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css`、`ui-action-cards/src/client/Card.module.css` 与本地 `dsh web` 实测页面）：
+`dsh` 前端（React 19 + `ui-slots` + `ui-dockkit`）与原 `Cluskit/web/src` 技术栈完全一致（均为 React 19 + TypeScript + Vite），业务逻辑与数据处理函数可直接复用，但**视觉语言与交互控件 100% 对齐实测运行态的 DeepSeek Harness 原生 Design Tokens**（核对自 `third_party/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css`、`ui-action-cards/src/client/Card.module.css` 与本地 `dsh web` 实测页面）：
 
 - **主按钮与文本对比体系（关键校正：主按钮并非蓝色，而是近黑色）**：
   - 主操作按钮（CTA）：`--dsw-alias-button-primary-fill`（`#0F1115` / `rgb(15, 17, 21)`）配纯白字（`#FFFFFF`），悬停 `#43454A`；
@@ -150,7 +150,7 @@
 
 ### 2.3 HPC / AI 性能图表精确数据规则（必须完整移植）
 
-直接移植 `Clusclaw/web/src/assistantCharts.ts`、`benchmarkChartData.ts`（基于 `Recharts` 折线/散点/柱图 + 自定义 React `Heatmap` 有向矩阵），严格遵守原视觉与口径契约：
+直接移植 `Cluskit/web/src/assistantCharts.ts`、`benchmarkChartData.ts`（基于 `Recharts` 折线/散点/柱图 + 自定义 React `Heatmap` 有向矩阵），严格遵守原视觉与口径契约：
 
 | 基准/运维图表 | 数据映射与呈现契约 |
 | :--- | :--- |
@@ -182,7 +182,7 @@
      - 组 C：含保留候选经验。
    - 产出结构化报告（成功率、命中 `forbidden_reuse` 误用率、已知 Token 覆盖与耗时）。
 3. **Skill 手动 4 形态导入、只读内容查看与提案签核**：
-   - **手动导入 4 种来源形态**（对齐原 Clusclaw `SkillBundleFile.ts` / `skill_bundle.go`，界面见 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）：
+   - **手动导入 4 种来源形态**（对齐原 Cluskit `SkillBundleFile.ts` / `skill_bundle.go`，界面见 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）：
      1. 单个 `SKILL.md` 文档（上限 `48 KiB`）；
      2. 单目录（根目录含 `SKILL.md`，附带 `references/`、`assets/`、`scripts/` 等资源）；
      3. ZIP 压缩包（支持根目录直接包含 `SKILL.md` 或单层外包目录，拒绝符号链接、隐藏文件与加密包）；

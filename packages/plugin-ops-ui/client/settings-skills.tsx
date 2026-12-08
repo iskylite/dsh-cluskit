@@ -190,7 +190,7 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
   try{
    if(enabled!==undefined){
     await shared.call(uri('bindSkill'),{...skillRef(row),revision:row.revision,enabled},shared.signal)
-    setError(enabled?'已为个人运维助手启用。':'已取消个人运维助手引用。')
+    setError(enabled?'已为运维助手启用。':'已取消运维助手引用。')
    }else{
     await shared.call(uri('rollbackOrDisable'),{...skillRef(row),revision:row.revision,...action==='rollback'&&restore?{restoreVersion:restore.version}:{}},shared.signal)
     onChanged();onClose()
@@ -223,7 +223,7 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
     <button type="button" disabled={busy||shared.quarantined} onClick={()=>void change()}>确认</button></div>}
   </div>
   <div className="cluskit-sk-footer"><button type="button" disabled={busy} onClick={onClose}>返回 Skill 管理</button>
-   {row.reviewState==='active'&&<><button type="button" disabled={busy||shared.quarantined} onClick={()=>void change(true)}>为个人运维助手启用</button>
+   {row.reviewState==='active'&&<><button type="button" disabled={busy||shared.quarantined} onClick={()=>void change(true)}>为运维助手启用</button>
      <button type="button" disabled={busy||shared.quarantined} onClick={()=>void change(false)}>取消助手引用</button></>}
    {signed&&row.reviewState==='active'&&restore&&<button type="button" disabled={busy||shared.quarantined} onClick={()=>setAction('rollback')}>回滚至 v{restore.version}</button>}
    {signed&&(row.reviewState==='active'||row.reviewState==='stale')&&<button type="button" disabled={busy||shared.quarantined} onClick={()=>setAction('disable')}>停用此 Skill</button>}
@@ -360,7 +360,7 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
    </ul>
   </section>
   <section className="cluskit-sk-group" aria-label="个人长期记忆只读概览"><h3>个人长期记忆</h3>
-   <p>只读概览。可以在个人运维助手对话中维护记忆；当前显示 {memories.length} 条。</p>
+   <p>只读概览。可以在运维助手对话中维护记忆；当前显示 {memories.length} 条。</p>
    <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong>{m.pinned&&<span>已置顶</span>}
     <span>{m.reviewState==='active'?'已生效':m.reviewState==='stale'?'待复审':m.reviewState==='revoked'?'已撤销':'草稿'}</span></li>)}</ul>
   </section>

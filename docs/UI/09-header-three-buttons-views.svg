@@ -41,7 +41,7 @@
       <!-- Section 1: 环境 (100% Native) -->
       <text x="16" y="26" class="sans" font-size="12" font-weight="500" fill="#81858C">环境</text>
       <rect x="12" y="34" width="256" height="32" rx="8" fill="transparent" />
-      <text x="20" y="54" class="sans" font-size="12.5" fill="#0F1115">📁 clusclaw · <tspan fill="#81858C">~/.dsh/clusclaw/w...</tspan></text>
+      <text x="20" y="54" class="sans" font-size="12.5" fill="#0F1115">📁 cluskit · <tspan fill="#81858C">~/.dsh/cluskit/w...</tspan></text>
 
       <!-- Section 2: Level 1 运维任务 + Level 2 缩进执行者 (远端作业 / 子智能体) -->
       <text x="16" y="88" class="sans" font-size="12" font-weight="500" fill="#81858C">运维任务</text>

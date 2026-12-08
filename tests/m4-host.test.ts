@@ -45,12 +45,12 @@ afterEach(async () => {
 
 async function setup() {
   expect(dsh('./package.json').version).toBe('0.2.3-alpha.4')
-  const home = mkdtempSync(join(tmpdir(), 'clusclaw-m4-host-'))
+  const home = mkdtempSync(join(tmpdir(), 'cluskit-m4-host-'))
   cleanup.push(() => rmSync(home, { recursive: true, force: true }))
   vi.stubEnv('DSH_HOME', home)
   vi.stubEnv('DSH_AGENTS_HOME', join(home, 'agents'))
   const secret = 'm4-local-test-' + randomUUID()
-  const envKey = 'CLUSCLAW_G2_TEST_CREDENTIAL'
+  const envKey = 'CLUSKIT_G2_TEST_CREDENTIAL'
   vi.stubEnv(envKey, secret)
 
   // The real pinned Cordis host, registries, persisted AgentLoop and Peer. The
@@ -117,7 +117,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     await expect(f.rpc('list', undefined, f.nonOwner)).rejects.toThrow()
     await expect(f.rpc('preview', { config: f.config, isOwner: true })).rejects.toThrow('invalid_mcp_request')
     await expect(f.rpc('bindAssistant', { sessionId: 'visitor' })).rejects.toThrow()
-    expect(() => f.ctx.clusclawMcpRemote.list()).toThrow('mcp_owner_required')
+    expect(() => f.ctx.cluskitMcpRemote.list()).toThrow('mcp_owner_required')
     expect(f.launched()).toBe(false)
     const ref = await f.catalog()
     await expect(f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: true }, f.nonOwner)).rejects.toThrow()
@@ -151,7 +151,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
 
     const accepted = await f.ctx.tools.execute({ agent: assistant, calls, signal })
     expect(f.calls()).toEqual(['call:read_sample'])
-    expect(JSON.stringify(accepted)).toContain('[REDACTED:CLUSCLAW_G2_TEST_CREDENTIAL]')
+    expect(JSON.stringify(accepted)).toContain('[REDACTED:CLUSKIT_G2_TEST_CREDENTIAL]')
     expect(JSON.stringify(accepted)).not.toContain(f.secret)
 
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: true })

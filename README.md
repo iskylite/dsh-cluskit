@@ -1,8 +1,8 @@
-# DeepSeek OpeHarness
+# DeepSeek OPS-HARNESS
 
-产品名 **DeepSeek OpeHarness**；仓库名与 Profile 仍使用 `dsh-cluskit` / `clusclaw-web`，不迁移原有个人数据。
+产品名 **DeepSeek OPS-HARNESS**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
-基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Clusclaw 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
 
 ## 适配基线
 
@@ -25,12 +25,12 @@ git submodule update --init --recursive
 
 ## 架构定位与设计原则
 
-1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-clusclaw` 中**仅替换 `id: mcp-manager`**（解决原生 MCP 不保留 `readOnlyHint` 注解及默认全量暴露工具的运维安全问题）。
+1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-cluskit` 中**仅替换 `id: mcp-manager`**（解决原生 MCP 不保留 `readOnlyHint` 注解及默认全量暴露工具的运维安全问题）。
 2. **双入口明确分离 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，界面形态采用 **「左侧固定个人运维助手（单一持续时间线）+ 原生普通会话」**（一期聚焦个人运维助手与右侧详情抽屉，暂不建独立运维工作台页面）：
    - **个人运维助手**：全局唯一持续时间线，完整承接集群运维持续流程、多任务并发派发与资产状态机推进；
    - **普通会话**：100% 保持 `dsh` 原生体验，禁止触发运维任务派发；**默认不接入任何 MCP**，仅支持按会话可控勾选启用已授权只读 MCP。
    - **Desktop 模式**：复用 `dsh` Electron 壳（关窗后台保活，退出前拦截活跃任务/定时任务提醒）。
-   - **Linux Web 模式**：以 `dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。
+   - **Linux Web 模式**：以 `dsh --profile cluskit-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。
 3. **双存储分离**：`dsh` 原生追加式 JSONL Session Log 仅负责对话轨迹与上下文派生；单文件本地 SQLite WAL 业务库（`ops.db`，基于 Node 24 原生 `node:sqlite` `DatabaseSync`）作为资产台账、状态机、`Operation/Wait` 对账、物理占用锁与双覆盖报告的唯一权威存储。
 
 ## 详细设计规范（`docs/SPEC/`）
@@ -65,25 +65,25 @@ pnpm prepare:bundle
 pnpm start:web
 ```
 
-`start:web` 只在本机回环地址 `127.0.0.1:3080` 提供原生 DSH Web 界面，输出的一次性登录 URL 不要对外分享。默认创建独立的 `~/.clusclaw-dsh`，不会覆盖原 DeepSeek Harness Profile。若要直接使用 DSH CLI：
+`start:web` 只在本机回环地址 `127.0.0.1:3080` 提供原生 DSH Web 界面，输出的一次性登录 URL 不要对外分享。默认创建独立的 `~/.dsh-cluskit`，不会覆盖原 DeepSeek Harness Profile。若要直接使用 DSH CLI：
 
 ```sh
-export DSH_HOME="$HOME/.clusclaw-dsh"
-pnpm profile:install clusclaw-web
-pnpm exec dsh --profile clusclaw-web --host 127.0.0.1 --port 3080 --no-open
+export DSH_HOME="$HOME/.dsh-cluskit"
+pnpm profile:install cluskit-web
+pnpm exec dsh --profile cluskit-web --host 127.0.0.1 --port 3080 --no-open
 ```
 
-验证使用 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSCLAW_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。
+验证使用 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSKIT_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。
 
 ### 离线备份/恢复（M3）
 
 先停止使用同一 `DSH_HOME` 的 Web/Desktop 实例；在线锁冲突会拒绝执行，不强杀现有进程。路径是 v3 **目录包**，不是压缩文件：
 
 ```sh
-export DSH_HOME="$HOME/.clusclaw-dsh"
-pnpm profile:install clusclaw
-pnpm exec dsh clusclaw backup /path/outside-home/backup-v3
-pnpm exec dsh clusclaw restore /path/outside-home/backup-v3
+export DSH_HOME="$HOME/.dsh-cluskit"
+pnpm profile:install cluskit
+pnpm exec dsh cluskit backup /path/outside-home/backup-v3
+pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 ```
 
 备份目录不得已存在。恢复替换指定实例的受管会话、上传、原生附件（`attachments/v1`）、应用工作区和业务库；不会扫描其它会话 cwd，不替换宿主配置或目标的实例密钥。优先恢复到新的专用 `DSH_HOME`；若已有目标包含归档未覆盖的活跃外部作业、等待或物理占用则拒绝覆盖。跨多个受管目录使用持锁恢复日志，切换中断时普通宿主拒绝启动；重新执行离线恢复可先回滚中断的切换。
@@ -93,8 +93,8 @@ pnpm exec dsh clusclaw restore /path/outside-home/backup-v3
 
 ### 安装与启动正式包（M12）
 
-- **macOS**：打开 `DeepSeek-OpeHarness-…-adhoc.dmg`，把 **DeepSeek OpeHarness.app** 拷贝至自己的应用目录。不会替换原来的 DeepSeek Harness，也不接管其 `dsh://`。启动：`open "$HOME/Applications/DeepSeek OpeHarness.app"`（若复制到系统应用目录则使用 `/Applications`）。这是本地 ad-hoc 签名，不是 Apple 公证发行版。数据默认在 `~/.clusclaw-dsh`；首次独立验证请使用新的 `DSH_HOME`，不要将旧版原始 DSH 数据目录作为目标。
-- **Linux Web（本轮按用户决定延期，尚未签发 Linux 安装包）**：以下为保留的部署设计；恢复 Linux 验收并发布后，选择与 Linux CPU 架构匹配的 `.run`，先 `sh ./包名.run --verify`，再 `sh ./包名.run --extract-to /绝对路径/未存在的发行目录`。验证外部发布 SHA-256 与包内校验不是同一件事。不会自动写防火墙、代理、服务或旧数据。服务账户、TLS、反代与 `current` 安装说明见 [Linux 部署](packages/bundle-clusclaw/deploy/linux/README.md)；完成一次安装后的启动命令为 `sudo systemctl start clusclaw-web.service`。运行要求 Node ≥24.22.3 的 24.x，发行包携带应用依赖及静态资源，启动不需要 pnpm 或下载依赖。
+- **macOS**：打开 `DeepSeek-OPS-HARNESS-…-adhoc.dmg`，把 **DeepSeek OPS-HARNESS.app** 拷贝至自己的应用目录。不会替换原来的 DeepSeek Harness，也不接管其 `dsh://`。启动：`open "$HOME/Applications/DeepSeek OPS-HARNESS.app"`（若复制到系统应用目录则使用 `/Applications`）。这是本地 ad-hoc 签名，不是 Apple 公证发行版。数据默认在 `~/.dsh-cluskit`；首次独立验证请使用新的 `DSH_HOME`，不要将旧版原始 DSH 数据目录作为目标。
+- **Linux Web（本轮按用户决定延期，尚未签发 Linux 安装包）**：以下为保留的部署设计；恢复 Linux 验收并发布后，选择与 Linux CPU 架构匹配的 `.run`，先 `sh ./包名.run --verify`，再 `sh ./包名.run --extract-to /绝对路径/未存在的发行目录`。验证外部发布 SHA-256 与包内校验不是同一件事。不会自动写防火墙、代理、服务或旧数据。服务账户、TLS、反代与 `current` 安装说明见 [Linux 部署](packages/bundle-cluskit/deploy/linux/README.md)；完成一次安装后的启动命令为 `sudo systemctl start cluskit-web.service`。运行要求 Node ≥24.22.3 的 24.x，发行包携带应用依赖及静态资源，启动不需要 pnpm 或下载依赖。
 - **本地 Web 开发**仍用 `pnpm start:web`，界面的产品显示名相同；它不是 Linux 原生系统服务或桌面包的替代验收。
 - 双端均不自动启用原生会话重放插件。离线备份/恢复涉及服务停机；未验证可独立存活的维护助手时使用 M11 手工停机与离线命令，绝不由运行中的服务自我终止。
 

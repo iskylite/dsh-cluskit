@@ -17,7 +17,7 @@ import {PodDelivery} from '../packages/plugin-cluskit-ops/src/pod-delivery.ts'
 import {coverageReport} from '../packages/plugin-cluskit-ops/src/coverage.ts'
 
 const sid='cards-owner',hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
-const testContext=(db:OpsDatabase,rest:object={})=>({clusclawDb:db,...rest}) as unknown as Context
+const testContext=(db:OpsDatabase,rest:object={})=>({cluskitDb:db,...rest}) as unknown as Context
 function directory(){return realpathSync(mkdtempSync(join(tmpdir(),'m10-card-domains-')))}
 function bind(db:OpsDatabase){db.writeTx(d=>d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(sid))}
 function node(db:OpsDatabase,now:number,pod=false){

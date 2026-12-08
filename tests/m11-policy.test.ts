@@ -19,7 +19,7 @@ function fixture(){
   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
   seedPolicy(d,{provider:'official',model:'default'},1)
  })
- const svc=installPolicySettings({clusclawDb:db,llm:{
+ const svc=installPolicySettings({cluskitDb:db,llm:{
   listProviders:()=>Object.keys(known).map(id=>({id,name:id})),
   listModels:async (provider:string)=>{await listHook();if(provider==='broken')throw Error('test-key-do-not-export');return known[provider]!.map(id=>info(provider,id))},
   resolveModelInfo:async(provider:string,id:string)=>info(provider,id),

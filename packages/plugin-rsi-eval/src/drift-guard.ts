@@ -1,4 +1,4 @@
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 type Tx=Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
 export interface ParserBinding {benchmark:string;parserVersion:string}
 export interface SkillDependencyInput {skillId:string;version:number;objectRefs:readonly string[];parsers:readonly ParserBinding[]}

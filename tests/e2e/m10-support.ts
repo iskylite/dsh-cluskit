@@ -55,7 +55,7 @@ export async function modelPeer(home:string){
  try{
   const addr=server.address()
   if(!addr||typeof addr==='string')throw Error('no local model listener')
-  await writeFile(join(home,'profiles','clusclaw-web','cordis.patch.yml'),JSON.stringify([{id:'llm-deepseek',config:{
+  await writeFile(join(home,'profiles','cluskit-web','cordis.patch.yml'),JSON.stringify([{id:'llm-deepseek',config:{
    baseURL:'http://127.0.0.1:'+addr.port,apiKeyEnv:Object.keys(fixtureCredential)[0],thinking:'disabled',maxTokens:512,
    models:[routerModel,workerModel].map(id=>({id,name:id,contextWindow:131072,maxTokens:512})),
   }}]),{flag:'wx',mode:0o600})
@@ -64,7 +64,7 @@ export async function modelPeer(home:string){
 }
 
 export function prepareHistory(home:string,sessionId:string){
- const file=join(home,'clusclaw','ops.db'), db=new OpsDatabase(file,false),tasks=new TaskControl(db)
+ const file=join(home,'cluskit','ops.db'), db=new OpsDatabase(file,false),tasks=new TaskControl(db)
  try {
   const hpl=tasks.createTask(sessionId,hplTitle,'benchmark'),second=tasks.createTask(sessionId,secondTitle,'general')
   tasks.bindTurn(hpl,101,1)
@@ -117,7 +117,7 @@ export const rcclOperation='m10-chart-rccl',streamOperation='m10-chart-stream',h
  * These measured values are synthetic, are never sent to a field node, and
  * are deliberately not marked as accepted coverage. */
 export function seedChartWitnesses(home:string,h:{hpl:string;asset:string}){
- const db=new OpsDatabase(join(home,'clusclaw','ops.db'),false)
+ const db=new OpsDatabase(join(home,'cluskit','ops.db'),false)
  const at=Date.now()-10_000,prov='m10-safe-local-fixture',rev='m10-native-chart-rev'
  const hsh=(v:string)=>createHash('sha256').update(v).digest('hex')
  const nodeA='m10-n300',nodeB='m10-n301'
@@ -140,7 +140,7 @@ export function seedChartWitnesses(home:string,h:{hpl:string;asset:string}){
     op.run(id,h.hpl,s,prov,key,digest,job,clock-1_000,clock)
     step.run(s,benchmark,JSON.stringify({args:{benchmark,device:'dcu',mode:type==='node'?'single':'mp'}}),parser,id)
     bind.run(id,rev,digest,JSON.stringify({memberRefs:members}))
-    result.run(rid,s,id,h.asset,'clusclaw://benchmark-evidence/'+rid,parser,clock)
+    result.run(rid,s,id,h.asset,'cluskit://benchmark-evidence/'+rid,parser,clock)
     source.run(rid,prov,key,rev,job,digest.slice(0,32)+':1',digest,JSON.stringify({benchmark,scopeKind:type,memberRefs:members,round:1,measured:false}),clock)
     const observation=chartWire(data,{status:'succeeded',device:'dcu',...row})
     if(!observation)throw Error('chart fixture did not pass the actual native result sanitizer')
@@ -158,11 +158,11 @@ export function seedChartWitnesses(home:string,h:{hpl:string;asset:string}){
 }
 
 export function candidateStates(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT batch_id AS batch,status,admitted_asset_ref AS asset FROM discovery_candidates ORDER BY batch_id').all()}finally{db.close()}
 }
 export function listOperations(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT operation_id AS id,remote_job_id AS job,request_key AS original FROM ops_operations ORDER BY operation_id').all()}finally{db.close()}
 }
 
@@ -185,10 +185,10 @@ export async function invoke<T>(p:Page,method:string,request:Record<string,unkno
 
 export async function openAssistant(p:Page){
  const [response]=await Promise.all([p.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/openAssistant'&&r.request().method()==='POST'),
-  p.getByRole('button',{name:'个人运维助手',exact:true}).click()])
+  p.getByRole('button',{name:'运维助手',exact:true}).click()])
  expect(response.ok()).toBe(true)
  expect((await response.json() as {result:{ok:boolean}}).result.ok).toBe(true)
- await expect(p.getByTestId('cluskit-todo-panel')).toBeVisible()
+ await expect(p.getByTestId('cluskit-policy')).toBeVisible()
  await expect(nativeComposer(p)).toHaveCount(1)
 }
 export async function openOrdinary(p:Page){

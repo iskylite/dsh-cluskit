@@ -3,7 +3,7 @@ import {basename,dirname,isAbsolute,join,normalize} from 'node:path'
 import {homedir} from 'node:os'
 import {InstallationPin} from './pool-installation.ts'
 import {nativeOriginals,type OriginalSelector} from './coverage-originals.ts'
-import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,type ConnectionConfig} from '@clusclaw/plugin-ops-mcp'
+import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,type ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
 const paths=['CLUS_ROOT','CLUS_TASK_DIR','CLUSKIT_LOG_DIR','CLUS_CONFIG_FILE'] as const
 export type BenchProviderConfig =

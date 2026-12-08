@@ -10,7 +10,7 @@ const stat=(p:string)=>lstatSync(p,{throwIfNoEntry:false})
 export function inspectDb(file:string){
   // Even a read-only SQLite WAL connection can create SHM in its directory.
   // Validate a private DB + WAL copy, never alter the inspected installation.
-  const tmp=mkdtempSync(join(tmpdir(),'clusclaw-inspect-')), target=join(tmp,'ops.db')
+  const tmp=mkdtempSync(join(tmpdir(),'cluskit-inspect-')), target=join(tmp,'ops.db')
   try{
     copyFileSync(file,target); if(stat(file+'-wal'))copyFileSync(file+'-wal',target+'-wal')
     const check=new DatabaseSync(target)
@@ -21,7 +21,7 @@ export function inspectDb(file:string){
   }finally{rmSync(tmp,{recursive:true,force:true})}
 }
 export function inspectAll(home:string){
-  const dir=join(home,'clusclaw'), file=join(dir,'ops.db'), key=join(dir,'instance.key')
+  const dir=join(home,'cluskit'), file=join(dir,'ops.db'), key=join(dir,'instance.key')
   const h=stat(home)
   if(h && !h.isDirectory())throw new Error('invalid DSH home')
   const d=stat(dir)
@@ -42,7 +42,7 @@ export function inspectAll(home:string){
   inspectDb(file);return {dir,file,key,fresh:false}
 }
 export function acquireStoreOwner(home:string){
-  const dir=join(home,'clusclaw')
+  const dir=join(home,'cluskit')
   if(stat(home)&&!stat(home)!.isDirectory())throw new Error('unsafe DSH home')
   if(stat(dir)&&(!stat(dir)!.isDirectory()||(stat(dir)!.mode&0o077)!==0||stat(dir)!.uid!==process.getuid?.()))throw new Error('unsafe operations directory')
   mkdirSync(dir,{recursive:true,mode:0o700})

@@ -1,4 +1,4 @@
-# Verification only; this image is not the redistributable Clusclaw release.
+# Verification only; this image is not the redistributable Cluskit release.
 FROM node:24-bookworm-slim
 RUN mkdir -p /etc/ssl/certs \
     && node -e "require('node:fs').writeFileSync('/etc/ssl/certs/ca-certificates.crt', require('node:tls').rootCertificates.join('\n')+'\n')" \

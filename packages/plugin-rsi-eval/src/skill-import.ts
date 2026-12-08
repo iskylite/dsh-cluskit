@@ -1,7 +1,7 @@
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto'
 import {crc32,inflateRawSync} from 'node:zlib'
 import {isMap,isScalar,parseDocument} from 'yaml'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Sql=Parameters<Parameters<Store['writeTx']>[0]>[0]
@@ -260,7 +260,7 @@ function finish(mode:Prepared['mode'],candidatePath:string,files:File[],ignored:
  if(main.length!==1||main[0]?.path!=='SKILL.md')fail('skill_single_main_required')
  const doc=parseSkillDocument(main[0].content)
  const prepared=files.sort((a,b)=>Buffer.compare(Buffer.from(a.path),Buffer.from(b.path))).map(f=>({...f,role:role(f.path),sizeBytes:f.content.length,sha256:hash(f.content)}))
- // Keep the original Clusclaw Go canonical byte identity, independent of
+ // Keep the original Cluskit Go canonical byte identity, independent of
  // deflate mode, ZIP file order, container name and timestamps.
  const legacyManifest=JSON.stringify(prepared.map(({path,role,sizeBytes,sha256})=>({path,size:sizeBytes,role,sha256})))
    .replace(/[&<>\u2028\u2029]/gu,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))

@@ -4,26 +4,26 @@ import {dirname,join,resolve,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 const base=dirname(dirname(fileURLToPath(import.meta.url)))
 const inspect=p=>lstatSync(p,{throwIfNoEntry:false})
-const pkgs=['bundle-clusclaw','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
+const pkgs=['bundle-cluskit','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
 const mkdir=p=>{if(inspect(p)){if(!inspect(p).isDirectory())throw Error('not a private directory: '+p)}else mkdirSync(p,{mode:0o700})}
 export function bootstrap(surface,home=process.env.DSH_HOME,release=base){
- if(!['clusclaw-web','clusclaw-desktop','clusclaw'].includes(surface))throw Error('unknown profile')
+ if(!['cluskit-web','cluskit-desktop','cluskit'].includes(surface))throw Error('unknown profile')
  if(!home||!isAbsolute(home)||resolve(home)==='/')throw Error('DSH_HOME must name a private absolute directory')
  const sealed=JSON.parse(readFileSync(join(release,'release.json'),'utf8'))
- if(sealed.product!=='dsh-cluskit'||sealed.host!=='da0d9842537f4ce472691d53ad9467eaa5a0b0a8'||sealed.platform!==process.platform||sealed.arch!==process.arch)throw Error('wrong target or unsealed Clusclaw release')
+ if(sealed.product!=='dsh-cluskit'||sealed.host!=='da0d9842537f4ce472691d53ad9467eaa5a0b0a8'||sealed.platform!==process.platform||sealed.arch!==process.arch)throw Error('wrong target or unsealed Cluskit release')
  mkdirSync(dirname(home),{recursive:true});mkdir(home)
  const profiles=join(home,'profiles');mkdir(profiles)
- const dir=join(profiles,surface==='clusclaw-desktop'?'desktop':surface);mkdir(dir)
+ const dir=join(profiles,surface==='cluskit-desktop'?'desktop':surface);mkdir(dir)
  const template=join(release,'profiles',surface)
- const marker=join(dir,'.clusclaw-release-links.json'),existing=inspect(marker)
+ const marker=join(dir,'.cluskit-release-links.json'),existing=inspect(marker)
  if(existing&&!existing.isFile())throw Error('invalid private profile link receipt')
  const prior=existing?JSON.parse(readFileSync(marker,'utf8')):null
- const names=surface==='clusclaw'?['plugin-ops-store']:pkgs
- const files=['package.json',...(surface==='clusclaw'?['cordis.patch.yml']:[])],links={}
+ const names=surface==='cluskit'?['plugin-ops-store']:pkgs
+ const files=['package.json',...(surface==='cluskit'?['cordis.patch.yml']:[])],links={}
  // Refuse to replace a preexisting unmanaged/retargeted file or symlink, including dangling links.
  for(const f of files){const dest=join(dir,f),s=inspect(dest);if(s&&(!s.isFile()||!readFileSync(dest).equals(readFileSync(join(template,f)))))throw Error('existing profile differs: '+dest)}
- const modules=join(dir,'node_modules'),scope=join(modules,'@clusclaw');mkdir(modules);mkdir(scope)
- for(const name of names){const link=join(scope,name),target=join(release,'node_modules','@clusclaw',name),s=inspect(link)
+ const modules=join(dir,'node_modules'),scope=join(modules,'@cluskit');mkdir(modules);mkdir(scope)
+ for(const name of names){const link=join(scope,name),target=join(release,'node_modules','@cluskit',name),s=inspect(link)
   if(!inspect(target))throw Error('release dependency missing: '+name)
   if(s&&(!s.isSymbolicLink()||(readlinkSync(link)!==target&&readlinkSync(link)!==prior?.[name])))throw Error('foreign package in profile: '+name)
   links[name]=target

@@ -1,5 +1,5 @@
 {
-  "name": "@clusclaw/bundle-clusclaw",
+  "name": "@cluskit/bundle-cluskit",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,13 +11,13 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@clusclaw/plugin-cluskit-ops": "workspace:*",
-    "@clusclaw/plugin-cluster-ledger": "workspace:*",
-    "@clusclaw/plugin-ops-mcp": "workspace:*",
-    "@clusclaw/plugin-ops-store": "workspace:*",
+    "@cluskit/plugin-cluskit-ops": "workspace:*",
+    "@cluskit/plugin-cluster-ledger": "workspace:*",
+    "@cluskit/plugin-ops-mcp": "workspace:*",
+    "@cluskit/plugin-ops-store": "workspace:*",
     "@deepseek-ai/dsh-web-app": "0.2.3-alpha.4",
-    "@clusclaw/plugin-rsi-eval": "workspace:*",
-    "@clusclaw/plugin-ops-ui": "workspace:*"
+    "@cluskit/plugin-rsi-eval": "workspace:*",
+    "@cluskit/plugin-ops-ui": "workspace:*"
   },
   "dsh": {
     "bundle": {

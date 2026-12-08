@@ -1,4 +1,4 @@
-import type { OpsStore } from '@clusclaw/plugin-ops-store'
+import type { OpsStore } from '@cluskit/plugin-ops-store'
 
 export type TrendRange='24h'|'7d'|'30d'
 type ReadStore=Pick<OpsStore,'readTx'>

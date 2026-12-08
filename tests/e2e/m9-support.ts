@@ -26,13 +26,13 @@ async function freePort(){
 }
 export async function privateProfile(){
  const dir=await mkdtemp(join(tmpdir(),'cluskit-m9-chrome-')),home=join(dir,'home')
- try{installProfile(home,'clusclaw-web')}catch(e){await rm(dir,{recursive:true,force:true});throw e}
+ try{installProfile(home,'cluskit-web')}catch(e){await rm(dir,{recursive:true,force:true});throw e}
  return {dir,home,close:()=>rm(dir,{recursive:true,force:true})}
 }
 export async function startHost(profile:Pick<Awaited<ReturnType<typeof privateProfile>>,'home'|'dir'>, fixtureEnvironment:Readonly<Record<string,string>>={}){
  const {dir,home}=profile,port=await freePort()
  const publicEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/KEY|SECRET|TOKEN|PASSWORD|PROXY/i.test(k)))
- const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','clusclaw-web','--host',loopback,'--port',String(port),'--no-open'],{
+ const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host',loopback,'--port',String(port),'--no-open'],{
   cwd:dir,env:{...publicEnv,...fixtureEnvironment,HOME:home,USERPROFILE:home,DSH_HOME:home,DSH_AGENTS_HOME:join(dir,'agents'),DSH_TELEMETRY_DISABLED:'1',SSH_CONNECTION:'',SSH_TTY:''},stdio:['ignore','pipe','pipe'],
  })
  const closed=once(child,'close')
@@ -81,7 +81,7 @@ export async function openWithAuth(page:Page,context:BrowserContext,host:Pick<Aw
  await page.addLocatorHandler(provider,()=>provider.getByRole('button',{name:'Close',exact:true}).click())
 }
 export function assistantIdentity(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{
   const ids=db.prepare('SELECT assistant_session_id FROM mcp_session_authority').all()
   if(ids.length!==1||typeof ids[0]?.assistant_session_id!=='string')return null
@@ -94,7 +94,7 @@ export const testJob='bench-m9-local-fixture'
 /** Arrange test-owned history with real storage APIs while the temporary
  * DSH host is stopped. Nothing here dispatches to a cluster or provider. */
 export async function fixtureHistory(home:string,sessionId:string,{quarantine=false}={}){
- const file=join(home,'clusclaw','ops.db')
+ const file=join(home,'cluskit','ops.db')
  await chmod(file,0o600)
  const db=new OpsDatabase(file,false)
  try{
@@ -110,11 +110,11 @@ export async function fixtureHistory(home:string,sessionId:string,{quarantine=fa
  }finally{db.close()}
 }
 export function persistedPolicy(home:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return db.prepare('SELECT mode,is_active_assistant AS active,revision FROM model_routing_policies ORDER BY is_active_assistant DESC,policy_id').all()}finally{db.close()}
 }
 export function fixtureTaskState(home:string,taskId:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{return {
   task:db.prepare('SELECT control_intent AS intent,control_revision AS revision FROM tasks WHERE id=?').get(taskId),
   followups:db.prepare('SELECT state,content FROM task_followups WHERE task_id=? ORDER BY rowid').all(taskId),
@@ -125,7 +125,7 @@ export function fixtureTaskState(home:string,taskId:string){
 export async function fixtureAssistantOnlyTool(home:string,sessionId:string){
  const state=join(home,'m9-mcp-stdio-state.json'),events=join(home,'m9-mcp-stdio-events.txt')
  await writeFile(state,'{}',{flag:'wx',mode:0o600})
- const db=new OpsDatabase(join(home,'clusclaw','ops.db'),false)
+ const db=new OpsDatabase(join(home,'cluskit','ops.db'),false)
  const gateway=new Gateway(db,home)
  try{
   const config={transport:'stdio',command:process.execPath,args:[join(root,'tests','fixtures','m4-gateway-stdio.mjs'),state,events],env:[]}
@@ -144,13 +144,13 @@ export async function fixtureAssistantOnlyTool(home:string,sessionId:string){
 
 export const materialPath='materials/m9-local-note.md'
 export async function fixtureWorkspaceMaterial(home:string){
- const workspace=join(home,'clusclaw','workspaces','assistant')
+ const workspace=join(home,'cluskit','workspaces','assistant')
  await mkdir(join(workspace,'materials'),{mode:0o700})
  await writeFile(join(workspace,materialPath),'# M9 本地验收材料\n只用于独立浏览器验证，不能触发任何集群操作。\n',{flag:'wx',mode:0o600})
 }
 /** Compare the actual RSI material snapshot and its durable followup binding. */
 export function fixtureFollowupMaterials(home:string,taskId:string){
- const db=new DatabaseSync(join(home,'clusclaw','ops.db'),{readOnly:true})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{
   const followup=db.prepare('SELECT material_ids_json AS ids FROM task_followups WHERE task_id=? ORDER BY rowid DESC LIMIT 1').get(taskId)
   if(typeof followup?.ids!=='string')return []

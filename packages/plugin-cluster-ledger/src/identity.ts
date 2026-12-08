@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { isIP } from 'node:net'
-import type { OpsStore } from '@clusclaw/plugin-ops-store'
+import type { OpsStore } from '@cluskit/plugin-ops-store'
 
 type Store = Pick<OpsStore, 'readTx' | 'writeTx'>
 type Tx = Parameters<Parameters<OpsStore['writeTx']>[0]>[0]

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto'
-import {canonicalMcpJson} from '@clusclaw/plugin-ops-mcp'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import {canonicalMcpJson} from '@cluskit/plugin-ops-mcp'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 export type CoverageTx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 export interface CoverageRule {

@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { acquireStoreOwner, backup, restore, type OfflineStoreGuard } from '@clusclaw/plugin-ops-store'
+import { acquireStoreOwner, backup, restore, type OfflineStoreGuard } from '@cluskit/plugin-ops-store'
 import { BackupQueue, backupInstanceDigest, scheduledId } from './settings-backup-queue.ts'
 import type { ScheduledBackupReceipt } from './settings-backup-contract.ts'
 

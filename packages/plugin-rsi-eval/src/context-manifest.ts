@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-store'
 import {isAgentLoopRequest,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {OpsStore} from '@clusclaw/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {contextReceiptPairs,contextSelectionPlan,selectContext,type ContextInput,type ContextReadTx,type ContextSelection} from './context-selection.ts'
 import {assertNativeGuard,prepareNativeGuard,type NativeGuardProof} from './context-native-guard.ts'
 import {installProviderWire,type ProviderWireOptions} from './provider-wire.ts'
@@ -77,7 +77,7 @@ export interface ManifestInspection {
 }
 export function installManifest(ctx:Context,materialsRoot:string|((session:Session)=>string),wireOptions:ProviderWireOptions={}):ManifestInspection{
  const wire=installProviderWire(ctx,wireOptions)
- const store=ctx.clusclawDb, frames=new Map<string,Frame>()
+ const store=ctx.cluskitDb, frames=new Map<string,Frame>()
  // The host service owns the single runtime lock. A newly mounted admission fence cannot
  // infer whether an older adapter consumed/finished its bytes before an unclean shutdown.
  store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state='indeterminate',reason='process_interrupted_after_admission' WHERE state='admitted'").run())

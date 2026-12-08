@@ -50,7 +50,7 @@ function stored(tx:CoverageTx,id:string){
  JOIN benchmark_steps s ON s.step_id=r.step_id AND s.operation_id=o.operation_id AND s.parser_version=r.parser_version
  JOIN benchmark_runs b ON b.run_id=s.run_id AND b.task_id=o.task_id
  WHERE r.result_id=?`).get(cap,id)
- if(!r||!token(r.evidence_uri)||r.evidence_uri!=='clusclaw://benchmark-evidence/'+id||
+ if(!r||!token(r.evidence_uri)||r.evidence_uri!=='cluskit://benchmark-evidence/'+id||
   !token(r.operation_id)||!token(r.remote_job_id)||!token(r.task_id)||!token(r.object_ref)||!token(r.step_name)||!token(r.provider_id)||
   typeof r.native_result_id!=='string'||!/^[0-9a-f]{32}:[1-9][0-9]*$/u.test(r.native_result_id)||!positive(r.observed_at))return fail('historical_benchmark_result_unavailable')
  const binding=projectBinding(r.rule_binding_json,String(r.parser_version),r.params_digest),raw=decode(r.metrics_json)

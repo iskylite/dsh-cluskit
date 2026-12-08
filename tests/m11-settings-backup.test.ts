@@ -117,7 +117,7 @@ it('prepares exact offline argv on an online store without file access, refuses 
       const shim = 'dsh(){ printf "%s\\n" "$DSH_HOME" "$@"; }; '
       const decoded = spawnSync('/bin/sh', ['-c', shim + handoff.command], { env: { name: 'must-not-expand' }, encoding: 'utf8' })
       expect(decoded.status).toBe(0)
-      expect(decoded.stdout.trimEnd().split('\n')).toEqual([f.home, 'clusclaw', 'backup', shellPath])
+      expect(decoded.stdout.trimEnd().split('\n')).toEqual([f.home, 'cluskit', 'backup', shellPath])
       expect(ui.handoff('restore', { targetDir: f.arc })).toMatchObject({ mode: 'offline_handoff', action: 'restore', path: f.arc })
       expect(existsSync(shellPath)).toBe(false)
       expect(existsSync(f.arc)).toBe(false)
@@ -141,8 +141,8 @@ it('rejects non-owner access and forged review fields at the actual Typert gatew
   const conn = openStore(f.home, () => {})
   try {
     for (const name of ['typert-registry', 'api-remote-access', 'api-gateway']) await host.plugin((await load('@deepseek-ai/dsh-' + name)).default)
-    host.provide('clusclawDb', store(conn.db))
-    host.typert.register({ package: '@clusclaw/plugin-ops-ui', face: 'host', schemas: [],
+    host.provide('cluskitDb', store(conn.db))
+    host.typert.register({ package: '@cluskit/plugin-ops-ui', face: 'host', schemas: [],
       model: { objects: [], services: [], events: [] }, invocations: settingsBackupInvocations })
     await registerSettingsBackup(host)
     const { Peer } = await load('@deepseek-ai/dsh-client-connection', req)

@@ -1,5 +1,5 @@
 {
-  "name": "@clusclaw/plugin-rsi-eval",
+  "name": "@cluskit/plugin-rsi-eval",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "dist"
   ],
   "dependencies": {
-    "@clusclaw/plugin-ops-store": "workspace:*",
+    "@cluskit/plugin-ops-store": "workspace:*",
     "@deepseek-ai/cordis": "4.2.0-alpha.3",
     "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4",

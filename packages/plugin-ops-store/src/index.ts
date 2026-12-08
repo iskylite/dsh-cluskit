@@ -17,8 +17,8 @@ export interface OpsStore {
   releaseQuarantine:(generation:number,note:string)=>ReturnType<typeof releaseQuarantine>
   tasks:TaskControl
 }
-declare module '@deepseek-ai/cordis' {interface Context {clusclawDb:OpsStore}}
-export const name='clusclaw-ops-store'
+declare module '@deepseek-ai/cordis' {interface Context {cluskitDb:OpsStore}}
+export const name='cluskit-ops-store'
 export function apply(ctx:Context, config:{offline?:boolean}={}){
   if(config.offline){
     const args=ctx.get('cmdlineArgs'), ready=ctx.get('appReady'), exit=ctx.get('appExit')
@@ -26,9 +26,9 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
     ctx.effect(()=>ready.onReady(()=>{
       try{
         const [action,path,...rest]=args.get(),home=resolveDshHome()
-        if(!path||rest.length||!['backup','restore'].includes(action??''))throw new Error('usage: dsh clusclaw backup|restore <archive-directory>')
+        if(!path||rest.length||!['backup','restore'].includes(action??''))throw new Error('usage: dsh cluskit backup|restore <archive-directory>')
         console.log(JSON.stringify(action==='backup'?backup(home,path):restore(home,path)));exit(0)
-      }catch(e){console.error('clusclaw:',e instanceof Error?e.message:String(e));exit(1)}
+      }catch(e){console.error('cluskit:',e instanceof Error?e.message:String(e));exit(1)}
     }))
     return
   }
@@ -58,7 +58,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('clusclawDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
+  ctx.provide('cluskitDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'

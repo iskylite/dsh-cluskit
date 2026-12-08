@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
-import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope} from '@clusclaw/plugin-ops-mcp'
+import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope} from '@cluskit/plugin-ops-mcp'
 import type {ConnectionRow} from './settings-mcp-model.ts'
 import './settings-discovery.css'
 

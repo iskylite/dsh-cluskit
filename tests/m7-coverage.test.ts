@@ -141,7 +141,7 @@ function retainedRepeat(db:OpsDatabase,source:string,n:number,variant:{changeArg
   d.prepare('INSERT INTO ops_operation_bindings(operation_id,provider_revision,input_digest,target_snapshot_json) VALUES(?,?,?,?)').run(op,revision,params,'{}')
   d.prepare("UPDATE benchmark_steps SET operation_id=?,status='completed' WHERE step_id=?").run(op,step)
   d.prepare(`INSERT INTO benchmark_results(result_id,step_id,operation_id,object_ref,metrics_json,evidence_uri,parser_version,applicability,recorded_at)
-     VALUES(?,?,?,'a',?,?,?,'current',?)`).run(resultId,step,op,JSON.stringify(metrics),'clusclaw://benchmark-evidence/'+resultId,parser,now)
+     VALUES(?,?,?,'a',?,?,?,'current',?)`).run(resultId,step,op,JSON.stringify(metrics),'cluskit://benchmark-evidence/'+resultId,parser,now)
   d.prepare(`INSERT INTO benchmark_result_sources(result_id,provider_id,request_key,provider_revision,remote_job_id,native_result_id,remote_fingerprint,original_sha256,original_bytes,rule_binding_json,observed_at)
     VALUES(?,'provider',?,?,?,?,?,?,?,?,?)`).run(resultId,key,revision,remote,gen+':'+n,params,sha,original,JSON.stringify(binding),at)
  })
@@ -171,7 +171,7 @@ it('owner original reader returns byte-for-byte UTF8 without inferring proof fro
  const invalid=Buffer.from([0x61,0xff])
  const tamper=[retainedRepeat(f.db,source,3,{original:Buffer.from('tampered')}),retainedRepeat(f.db,source,4,{original:invalid,sha256:createHash('sha256').update(invalid).digest('hex')})]
  for(const id of tamper)expect(()=>read(id)).toThrow('benchmark_original_unavailable')
- for(const invalidId of ['/etc/hosts','../measurement.log','clusclaw://benchmark-evidence/'+source])expect(()=>read(invalidId)).toThrow('invalid_benchmark_result_id')
+ for(const invalidId of ['/etc/hosts','../measurement.log','cluskit://benchmark-evidence/'+source])expect(()=>read(invalidId)).toThrow('invalid_benchmark_result_id')
 })
 it('keeps the original but makes an affected node’s earlier result inapplicable after its parent configuration changed',async()=>{
  const f=setup();f.archive();expect((await f.collect()).ready).toBe(true)

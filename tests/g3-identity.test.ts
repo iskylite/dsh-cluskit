@@ -14,7 +14,7 @@ const sample = (o: Partial<DiscoverySample> = {}): DiscoverySample => ({
 const nic = (value = MAC) => ({ value, permanent: true, physicalEthernet: true })
 const errors: Array<() => void> = []
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'clusclaw-g3-id-'))
+  const dir = mkdtempSync(join(tmpdir(), 'cluskit-g3-id-'))
   const store = openStore(dir, () => {})
   errors.push(() => { try { store.close() } finally { rmSync(dir, { recursive: true, force: true }) } })
   const service = new AssetIdentity(store.db)
