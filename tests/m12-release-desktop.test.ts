@@ -38,6 +38,13 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
  expect(plan.upstreamSetup[3][1]).toEqual(['run','package:desktop:dir','mac-arm64','--unsigned'])
  expect(plan.copy[1][1]).toBe(c.upstreamBuilt)
  expect(plan.package[1]).toHaveLength(5)
+ expect(plan.package[1][3]).toBe('/tmp/dsh-desktop-<temp>/package-out')
+ expect(plan.artifacts).toEqual([
+  '/tmp/never-created/DeepSeek-OPS-HARNESS-0.0.0-alpha02-arm64-adhoc.dmg',
+  '/tmp/never-created/DeepSeek-OPS-HARNESS-0.0.0-alpha02-arm64-adhoc.dmg.sha256',
+ ])
+ expect(plan.receipt).toBeUndefined()
+ expect(plan.acceptanceLog).toBeUndefined()
  expect(plan.install[1]).toEqual(['install','--prod','--frozen-lockfile','--offline'])
  expect(plan.check[1]).toEqual(['/repo/scripts/m12-desktop-check.mjs','<new DMG>','--expected-seal=<payloadSha256>'])
  expect(plan.installRequested).toBe(false)

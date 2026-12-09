@@ -1,6 +1,6 @@
 /** Local macOS release orchestration. Existing M12 scripts own packaging and acceptance. */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -190,6 +190,7 @@ const setupSteps = (c,path) => [
 
 function releaseSteps(c,scratch,artifact,seal) {
   const kit = join(scratch,'sealed-kit'), source = join(scratch,'upstream')
+  const packageOutput = c.args.target === 'dmg' ? join(scratch,'package-out') : c.output
   const nodeCommand = (script,args,cwd = c.checkout) => [process.execPath,[join(c.checkout,'scripts',script),...args],cwd]
   const check = [artifact,'--expected-seal='+seal,...(c.args.install ? ['--install'] : [])]
   return {
@@ -198,13 +199,14 @@ function releaseSteps(c,scratch,artifact,seal) {
     install: ['pnpm',['install','--prod','--frozen-lockfile',...(c.args.offline ? ['--offline'] : [])],kit],
     seal: [process.execPath,['scripts/stage-release.mjs','seal'],kit],
     preflight: nodeCommand('m12-release-preflight.mjs',[kit]),
-    package: nodeCommand('m12-desktop-package.mjs',[source,kit,c.output,c.args.target,...(c.repack ? [c.repack] : [])]),
+    package: nodeCommand('m12-desktop-package.mjs',[source,kit,packageOutput,c.args.target,...(c.repack ? [c.repack] : [])]),
     ...(c.args.check ? {check:nodeCommand('m12-desktop-check.mjs',check)} : {}),
     ...(c.args['approve-isolated-quit'] ? {quit:nodeCommand('m12-desktop-check.mjs',[c.installedApp,'--expected-seal='+seal,'--approve-isolated-quit'])} : {}),
   }
 }
 export function dryRunPlan(c) {
   const scratch = join(c.tempParent,'dsh-desktop-<temp>')
+  const dmgName = desktopDmgName(productVersion,c.arch)
   return {
     dryRun:true, version:productVersion, mode:c.mode, arch:c.arch, node, host, target:c.args.target, output:c.output,
     upstreamBuilt:c.upstreamBuilt, upstreamPreparation:c.needsUpstream ? 'build into cache' : 'reuse verified checkout',
@@ -212,8 +214,9 @@ export function dryRunPlan(c) {
     beforePackage:'Use a scratch copy and restore only its pristine welcome asset from the pinned commit.',
     ...releaseSteps(c,scratch,c.args.target==='dmg' ? '<new DMG>' : '<new output App>','<payloadSha256>'),
     checkRequested:c.args.check, installRequested:!!c.args.install, quitRequested:!!c.args['approve-isolated-quit'], keepTemp:!!c.args['keep-temp'],
-    receipt:join(c.output,'release-receipt.json'),
-    ...(c.args.check ? {acceptanceLog:join(c.output,'desktop-check.log')} : {}),
+    ...(c.args.target==='dmg'
+      ? {artifacts:[join(c.output,dmgName),join(c.output,dmgName+'.sha256')]}
+      : {receipt:join(c.output,'release-receipt.json'), ...(c.args.check ? {acceptanceLog:join(c.output,'desktop-check.log')} : {})}),
     cleanup:'Remove only our own scratch workspace on success unless --keep-temp; never remove an input or cache.',
   }
 }
@@ -251,6 +254,15 @@ function runAcceptance([executable,args,cwd],env,log) {
   if (result.error) throw result.error
   if (result.status!==0) throw new Error('Desktop acceptance did not pass; see '+log)
 }
+function moveArtifact(source, destination) {
+  try {
+    renameSync(source, destination)
+  } catch (error) {
+    if (error?.code !== 'EXDEV') throw error
+    copyFileSync(source, destination, constants.COPYFILE_EXCL)
+    unlinkSync(source)
+  }
+}
 function appFrom(output) {
   const apps = [join(output,appName),...readdirSync(output,{withFileTypes:true}).filter(item=>item.isDirectory())
     .map(item=>join(output,item.name,appName))]
@@ -269,6 +281,9 @@ async function main() {
   console.error('Reusable pinned upstream: '+c.upstreamBuilt)
   const scratch = mkdtempSync(join(c.tempParent,'dsh-desktop-'))
   try {
+    const dmgOnly = args.target === 'dmg'
+    const packageOutput = dmgOnly ? join(scratch,'package-out') : c.output
+    const logDir = dmgOnly ? scratch : c.output
     let steps = releaseSteps(c,scratch)
     run(steps.stage,env)
     run(steps.install,env)
@@ -289,29 +304,42 @@ async function main() {
     const stdout = execFileSync(executable,argv,{cwd,env,encoding:'utf8',maxBuffer:16*1024*1024,stdio:['ignore','pipe','inherit']})
     const receipt = packagedReceipt(stdout.trim())
     if (receipt.version!==version) throw new Error('Packaged release version does not match the kit.')
-    if (args.target==='dmg' && (receipt.dmg!==join(c.output,desktopDmgName(version,c.arch)) ||
-      !info(receipt.dmg)?.isFile() || receipt.firstPartySha256!==payloadSha256 ||
-      !sha256.test(receipt.sha256??'') || receipt.host!==host))
+    if (dmgOnly && (receipt.dmg!==join(packageOutput,desktopDmgName(version,c.arch)) ||
+      !info(receipt.dmg)?.isFile() || !info(receipt.dmg+'.sha256')?.isFile() ||
+      receipt.firstPartySha256!==payloadSha256 || !sha256.test(receipt.sha256??'') || receipt.host!==host))
       throw new Error('Invalid DMG packaging receipt.')
-    if (args.target==='directory' && receipt.directory!==c.output) throw new Error('Invalid directory packaging receipt.')
-    const app = appFrom(c.output)
+    if (!dmgOnly && receipt.directory!==packageOutput) throw new Error('Invalid directory packaging receipt.')
+    const app = appFrom(packageOutput)
     const macVersion = verifyDesktopBundleVersion(app,version)
     steps = releaseSteps(c,scratch,receipt.dmg??app,payloadSha256)
-    const acceptanceLog = steps.check && join(c.output,'desktop-check.log')
-    const quitLog = steps.quit && join(c.output,'desktop-quit.log')
+    const acceptanceLog = steps.check && join(logDir,'desktop-check.log')
+    const quitLog = steps.quit && join(logDir,'desktop-quit.log')
     if (steps.check) runAcceptance(steps.check,env,acceptanceLog)
     if (steps.quit) runAcceptance(steps.quit,env,quitLog)
-    const receiptPath = join(c.output,'release-receipt.json')
-    const result = {version,macVersion,mode:c.mode,arch:c.arch,node,host,sourceBase,payloadSha256,lockSha256,app,
-      ...(receipt.dmg ? {dmg:receipt.dmg,dmgBytes:info(receipt.dmg).size} : {directory:receipt.directory}),
+    let dmg = null, dmgSha256File = null, dmgBytes = null
+    if (dmgOnly) {
+      if (newPath(c.output)!==c.output) throw new Error('Output path changed during packaging.')
+      mkdirSync(dirname(c.output),{recursive:true})
+      mkdirSync(c.output)
+      dmg = join(c.output,basename(receipt.dmg))
+      dmgSha256File = dmg+'.sha256'
+      dmgBytes = info(receipt.dmg).size
+      moveArtifact(receipt.dmg,dmg)
+      moveArtifact(receipt.dmg+'.sha256',dmgSha256File)
+    }
+    const receiptPath = dmgOnly ? null : join(c.output,'release-receipt.json')
+    const result = {version,macVersion,mode:c.mode,arch:c.arch,node,host,sourceBase,payloadSha256,lockSha256,
+      ...(dmgOnly
+        ? {dmg,dmgSha256File,dmgBytes}
+        : {app,directory:receipt.directory,receiptPath,...(acceptanceLog?{acceptanceLog}:{}),...(quitLog?{quitLog}:{})}),
       dmgSha256:receipt.sha256??null,upstreamBuilt:c.upstreamBuilt,checked:!!steps.check,
-      installed:!!args.install,quitVerified:!!steps.quit,receiptPath,
-      ...(args.install?{installedApp:c.installedApp}:{}),...(acceptanceLog?{acceptanceLog}:{}),...(quitLog?{quitLog}:{}),
+      installed:!!args.install,quitVerified:!!steps.quit,
+      ...(args.install?{installedApp:c.installedApp}:{}),
       ...(receipt.welcomeBrand?{welcomeBrand:receipt.welcomeBrand}:{}),
-      ...(args['keep-temp']?{temporary:scratch}:{}),
+      ...(args['keep-temp']?{temporary:scratch,...(dmgOnly&&acceptanceLog?{acceptanceLog}:{}),...(dmgOnly&&quitLog?{quitLog}:{})}:{}),
     }
     const serialized = JSON.stringify(result,null,2)+'\n'
-    writeFileSync(receiptPath,serialized,{flag:'wx',mode:0o600})
+    if (receiptPath) writeFileSync(receiptPath,serialized,{flag:'wx',mode:0o600})
     if (!args['keep-temp']) rmSync(scratch,{recursive:true})
     process.stdout.write(serialized)
   } catch (err) {
