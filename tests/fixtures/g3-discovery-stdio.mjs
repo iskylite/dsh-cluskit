@@ -5,6 +5,7 @@ const get=()=>JSON.parse(readFileSync(control,'utf8'))
 const remote='discover-g3-abc'
 const schema=(keys,required=[])=>({type:'object',additionalProperties:false,properties:Object.fromEntries(Object.entries(keys).map(([k,v])=>[k,{type:v,...(v==='array'?{items:{type:'string'}}:{})}])),required})
 const definitions=[
+ {name:'scan_hosts',inputSchema:schema({targets:'array'},['targets'])},
  {name:'discover',inputSchema:schema({protocol:'string',nodes:'string',ip_range:'array',bmc_range:'array',bmc_map:'array',idempotency_key:'string',sync:'boolean'},['protocol','idempotency_key','sync'])},
  {name:'task_status',inputSchema:schema({task_id:'string',idempotency_key:'string',tool:'string',include_results:'boolean'})},
  {name:'task_stream',inputSchema:schema({task_id:'string',from_seq:'integer',limit:'integer',wait_ms:'integer',event_filter:'string'},['task_id','from_seq'])}
@@ -31,6 +32,10 @@ createInterface({input:process.stdin}).on('line',line=>{
  if(method!=='tools/call')return
  const {name,arguments:a}=params,c=get()
  appendFileSync(log,JSON.stringify({name,args:a})+'\n')
+ if(name==='scan_hosts'){
+   if(c.fail)return send({resultType:'complete',isError:true,content:[{type:'text',text:'fixture failure'}]})
+   return content({inventory:[{ip:'192.0.2.8',host:'synthetic',sn:'THIRD-PARTY-01'},{ip:'192.0.2.9',host:'other',sn:'THIRD-PARTY-02'}]})
+ }
  if(name==='discover'){
    writeFileSync(provider,JSON.stringify({request:a.idempotency_key,target:a.nodes??'192.0.2.8'}))
    if(c.loseAccept){process.exit(0);return}

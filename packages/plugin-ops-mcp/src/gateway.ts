@@ -5,7 +5,8 @@ import {ensureToolComponent,formatOpsError,publicToolName,riskTier,saveConnectio
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
 import {isRetryableTransportFailure,lastTransportFailure,openClient} from './transport.ts'
 import {archive,canonical,cap,compile,fail,hash,object,scrub,seal,unseal} from './security.ts'
-import {discoveryArgs,discoveryTools,verifyDiscoveryProvider,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
+import { mcpPlan,renderPlanArgs,type McpPlan,type PlanPurpose,type PlanJson,type PlanArgs } from './plan.ts'
+import {discoveryArgs,discoveryTools,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
 export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>
@@ -256,11 +257,83 @@ export class Gateway {
    if(changed)this.changed()
    return {tainted:new Set(rows.filter(r=>r.digest===null).map(r=>r.raw.name)),version}
  }
+ /** Plan bindings are independent of normal chat grants. Review freezes the
+  * connection revision, exact schema digest and deterministic arguments.
+  * Validating a plan never connects to the server or dispatches a call. */
+ planCatalog(input:McpPlan,purpose:PlanPurpose,revision?:number){
+   this.usable()
+   const plan=mcpPlan(input),connection=this.conn(plan.connectionId,revision)
+   const ref={connectionId:plan.connectionId,revision:Number(connection.revision),toolName:plan.toolName,digest:plan.toolDigest}
+   const row=this.row(ref)
+   if(row.schema_error)fail('mcp_plan_tool_unavailable')
+   const risk=rowRisk(plan.toolName,row)
+   if((purpose!=='benchmark'&&risk!=='read')||(purpose==='benchmark'&&risk==='destructive'))fail('mcp_plan_tool_risk')
+   let status,statusOutputSchema:Record<string,unknown>|undefined
+   if(plan.statusTool){
+     const tool=plan.statusTool
+     status={...ref,toolName:tool.toolName,digest:tool.toolDigest}
+     const r=this.row(status)
+     if(r.schema_error||rowRisk(tool.toolName,r)!=='read')fail('mcp_plan_status_unavailable')
+     if(r.output_schema_json)statusOutputSchema=JSON.parse(String(r.output_schema_json)) as Record<string,unknown>
+   }
+   return {plan,ref,status,statusOutputSchema,risk,inputSchema:JSON.parse(String(row.input_schema_json)) as Record<string,unknown>,name:String(connection.display_name??connection.name)}
+ }
+ checkPlanPreview(q:ConnectionRef,text:string){
+   if(scrub(text,this.values(q).values)!==text)fail('mcp_confirmation_arguments_unsafe')
+ }
+ /** Private deterministic-domain transport. A caller may only read through
+  * this entry point. Side-effecting providers require their Operation engine
+  * and separate immutable admission before dispatch. Metadata is never a grant. */
+ async readPlannedTool(input:McpPlan,purpose:Exclude<PlanPurpose,'benchmark'>,revision:number,bindings:Readonly<Record<string,PlanJson|undefined>>,
+                         claim:()=>void,external?:AbortSignal,lookup=false){
+   const selected=this.planCatalog(input,purpose,revision)
+   const tool=lookup?selected.plan.statusTool:selected.plan
+   if(!tool)throw Error('mcp_plan_status_unavailable')
+   return this.plannedTool(input,purpose,revision,renderPlanArgs(tool.argsTemplate,bindings),claim,external,lookup?'status':'run')
+ }
+ // Internal deterministic benchmark provider only, not registered with RPC or the model.
+ // The dispatcher holds a single committed Operation send right and supplies its final fence.
+ async callPlannedBenchmark(input:McpPlan,revision:number,args:PlanArgs,beforeSend:()=>void,phase:'run'|'status'|'stream',
+                            external?:AbortSignal,streamDigest?:string){
+   return this.plannedTool(input,'benchmark',revision,args,beforeSend,external,phase,streamDigest)
+ }
+ private async plannedTool(input:McpPlan,purpose:PlanPurpose,revision:number,args:PlanArgs,claim:()=>void,
+                           external:AbortSignal|undefined,phase:'run'|'status'|'stream',streamDigest?:string){
+   const selection=this.planCatalog(input,purpose,revision)
+   let ref=phase==='status'?selection.status:selection.ref
+   if(phase==='stream'){
+     if(purpose!=='benchmark'||selection.plan.resultMapping!=='cluskit2')throw Error('benchmark_native_contract_unavailable')
+     const t=this.list().find(c=>c.connectionId===selection.ref.connectionId)?.tools.find(x=>x.toolName==='task_stream')
+     if(!t||t.digest!==streamDigest||t.schemaError||t.readOnlyHint!==true||t.destructiveHint===true)throw Error('benchmark_native_contract_unavailable')
+     ref={...selection.ref,toolName:t.toolName,digest:t.digest}
+   }
+   if(!ref)throw Error('mcp_plan_status_unavailable')
+   const reviewed=this.row(ref)
+   if(!compile(JSON.parse(String(reviewed.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
+   const deadline=AbortSignal.timeout(purpose==='nhc'?330000:12000)
+   const wire=this.client(ref,external?AbortSignal.any([deadline,external]):deadline)
+   const get=AbortSignal.any([wire.signal,AbortSignal.timeout(12000)])
+   const client=await bounded(wire.client,get)
+   const catalog=await this.checkedCatalog(ref,client,get,wire.values,ref.toolName)
+   this.planCatalog(selection.plan,purpose,revision)
+   live(wire.signal)
+   if(wire.pool.catalogVersion!==catalog)fail('catalog_changed_during_inspection')
+   if(canonical(args)!==canonical(scrub(args,wire.values)))fail('invalid_mcp_plan_arguments')
+   claim()
+   const result=await bounded(client.request({method:'tools/call',params:{name:ref.toolName,arguments:args}},
+     {signal:wire.signal,timeout:purpose==='nhc'?330000:12000}),wire.signal)
+   if(wire.pool.catalogVersion!==catalog)await this.checkedCatalog(ref,client,get,wire.values,ref.toolName)
+   this.planCatalog(selection.plan,purpose,revision)
+   if(reviewed.output_schema_json&&(result.structuredContent===undefined||!compile(JSON.parse(String(reviewed.output_schema_json)))(result.structuredContent)))fail('MCP_INVALID_RESULT')
+   const modelData=scrub(result.structuredContent??result.content,wire.values)
+   const serialized=canonical(modelData)
+   if(Buffer.byteLength(serialized)>(purpose==='benchmark'?4*1024*1024:32*1024))fail('mcp_plan_result_too_large')
+   return {data:JSON.parse(serialized) as PlanJson,isError:result.isError===true}
+ }
  /** Read-only setup/plan proof. No request or process spawn. Only an owner-reviewed exact native catalogue qualifies. */
  discoveryCatalog(pin:DiscoveryAuthority){
    const c=this.conn(pin.connectionId,pin.revision)
    if(c.enabled!==1||c.handshake_state!=='healthy')fail('source_unavailable')
-   verifyDiscoveryProvider(previewConfig(JSON.parse(String(c.config_json))).config)
    for(const name of discoveryTools){
      const digest=this.discoveryDigest(pin,name),row=this.row({...pin,toolName:name,digest})
      if(row.schema_error||row.read_only_hint!==1||row.destructive_hint===1)fail('source_unavailable')
@@ -282,10 +355,14 @@ export class Gateway {
    return {row,pin}
  }
  /** The owner may bind a reviewed NHC source independently of model tool exposure. */
- nhcCatalog(q:ConnectionRef&{digest:string}){
+ nhcCatalog(q:ConnectionRef&{digest:string;selection?:McpPlan}){
    this.usable()
-   const c=this.conn(q.connectionId,q.revision),t=this.row({...q,toolName:'nhc'})
-   verifyDiscoveryProvider(previewConfig(JSON.parse(String(c.config_json))).config)
+   if(q.selection){
+     const t=this.planCatalog(q.selection,'nhc',q.revision)
+     if(t.ref.connectionId!==q.connectionId||t.ref.digest!==q.digest||q.selection.statusTool)fail('nhc_binding_changed')
+     return
+   }
+   const t=this.row({...q,toolName:'nhc'})
    if(t.schema_error||t.read_only_hint!==1||t.destructive_hint===1)fail('nhc_source_unavailable')
    const schema=JSON.parse(String(t.input_schema_json))
    if(!object(schema.properties)||!['nodes','sync','protocol'].every(k=>Object.hasOwn(schema.properties,k)))fail('nhc_native_contract_unavailable')
@@ -295,14 +372,16 @@ export class Gateway {
    const readBinding=()=>{
     const row=this.db.readTx(d=>d.prepare(`SELECT b.*,n.addresses_json FROM nhc_source_binding b JOIN nhc_checks n
       ON n.connection_id=b.connection_id AND n.connection_revision=b.connection_revision AND n.tool_digest=b.tool_digest
-      AND n.binding_revision=b.revision AND n.generation=b.generation JOIN runtime_state s
+      AND n.binding_revision=b.revision AND n.generation=b.generation AND n.tool_name=b.tool_name JOIN runtime_state s
       ON s.singleton=1 AND s.recovery_generation=b.generation AND s.recovery_quarantine=0
       WHERE n.check_id=? AND n.evidence_id IS NULL`).get(checkId))??fail('nhc_binding_changed')
-    return {connectionId:String(row.connection_id),revision:Number(row.connection_revision),digest:String(row.tool_digest),addresses:JSON.parse(String(row.addresses_json)) as unknown}
+    return {connectionId:String(row.connection_id),revision:Number(row.connection_revision),digest:String(row.tool_digest),addresses:JSON.parse(String(row.addresses_json)) as unknown,
+     toolName:String(row.tool_name),...(row.tool_plan_json===null?{}:{selection:mcpPlan(JSON.parse(String(row.tool_plan_json)))})}
    }
-   const q=readBinding(),toolName='nhc',addresses=q.addresses
+   const q=readBinding(),toolName=q.toolName,addresses=q.addresses
    if(!Array.isArray(addresses)||!addresses.length||addresses.length>4096||new Set(addresses).size!==addresses.length||addresses.some(s=>typeof s!=='string'||!isIP(s)))return fail('invalid_nhc_scope')
-   const args={nodes:addresses.join(','),protocol:'ssh',sync:true}
+   const args=q.selection?renderPlanArgs(q.selection.argsTemplate,{targets:addresses as string[],targetsCsv:addresses.join(','),requestKey:checkId}):
+    {nodes:addresses.join(','),protocol:'ssh',sync:true}
    this.nhcCatalog(q)
    // Native NHC permits 300 seconds per site batch (no storage check). Keep handshake bounded,
    // but do not impose a 12-second generic diagnostic deadline on actual independent checks.
@@ -313,8 +392,9 @@ export class Gateway {
    const latest=this.row({...q,toolName})
    if(!compile(JSON.parse(String(latest.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
    live(wire.signal);this.nhcCatalog(readBinding());fence()
-   this.db.writeTx(d=>d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown) VALUES(?,?,?,'nhc','@independent-nhc',?,'timeout',0,?,1)")
-    .run(checkId,q.connectionId,q.revision,JSON.stringify(args),start))
+   if(canonical(args)!==canonical(scrub(args,wire.values)))fail('invalid_mcp_plan_arguments')
+   this.db.writeTx(d=>d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown) VALUES(?,?,?,?,'@independent-nhc',?,'timeout',0,?,1)")
+    .run(checkId,q.connectionId,q.revision,toolName,JSON.stringify(args),start))
    try{
     const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,timeout:330_000}),wire.signal)
     live(wire.signal);this.nhcCatalog(readBinding());fence()
@@ -368,8 +448,6 @@ export class Gateway {
    finally{await client.close()}
  }
  private async discoveryWire(pin:DiscoveryAuthority,client:Client,values:Record<string,string>,signal:AbortSignal,name:DiscoveryTool,args:Record<string,unknown>,claim:()=>void){
-   const cfg=previewConfig(JSON.parse(String(this.conn(pin.connectionId,pin.revision).config_json))).config
-   verifyDiscoveryProvider(cfg)
    try{
      const {all}=await this.readWireCatalog(client,signal)
      const t=all.find(t=>t.name===name)??fail('source_unavailable')

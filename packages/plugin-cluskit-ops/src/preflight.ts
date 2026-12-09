@@ -419,6 +419,11 @@ export function validateBenchmarkTargetArguments(frozen: FrozenBenchmarkPrefligh
     if (Object.hasOwn(raw, key) && raw[key] !== target[key]) fail('benchmark_scope_override')
   }
   if (raw.device !== undefined && raw.device !== (target.dcu ? 'dcu' : 'cpu')) fail('benchmark_scope_override')
+  if (frozen.providerId.startsWith('mcp-model-benchmark:')) {
+    // Physical allocation and concurrency stay common; tool-specific modes in
+    // an owner-approved external template are checked by that peer's schema.
+    return { ...raw, ...target, device: target.dcu ? 'dcu' : 'cpu' }
+  }
   const bench = typeof raw.benchmark === 'string' ? raw.benchmark.trim().toLowerCase() : 'hpl'
   const fixedDCU = bench.startsWith('rccl:') || bench === 'rocm-bandwidth-test'
   if (fixedDCU && !target.dcu || raw.mode === 'separate' && !target.dcu) fail('benchmark_device_unverified')

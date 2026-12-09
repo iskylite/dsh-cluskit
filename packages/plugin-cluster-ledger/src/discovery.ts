@@ -1,20 +1,22 @@
+import {isIP} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
 import {createCronScheduleRecord,resolveCronOccurrence,ScheduleId} from '@deepseek-ai/dsh-schedule'
-import {discoveryArgs,type DiscoveryAuthority,type DiscoveryBinding,type DiscoveryKind,type DiscoveryScope,type Gateway} from '@cluskit/plugin-ops-mcp'
+import {discoveryArgs,discoveryAddressInScope,mcpPlan,renderPlanArgs,compileMcpSchema,type McpPlan,type PlanJson,type DiscoveryAuthority,type DiscoveryBinding,type DiscoveryKind,type DiscoveryScope,type Gateway} from '@cluskit/plugin-ops-mcp'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
-import type {AssetIdentity} from './identity.ts'
+import {canonicalSerial,type AssetIdentity,type DiscoverySample} from './identity.ts'
 import {discoveryReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
-type Provider=Pick<Gateway,'discoveryCatalog'|'discoveryCatalogAvailable'|'dispatchDiscoveryLease'|'observeDiscoveryLease'>
+type Provider=Pick<Gateway,'discoveryCatalog'|'discoveryCatalogAvailable'|'dispatchDiscoveryLease'|'observeDiscoveryLease'|'planCatalog'|'readPlannedTool'>
 type Policy='skip'|'catch_up_once'
 type Reason='recovery_quarantine'|'misfire'|'original_scan_pending'|'source_unavailable'
 export interface DiscoveryPlanInput{
  planId?:string;name:string;sourceKind:DiscoveryKind;connectionId:string;scope:DiscoveryScope;
  cronExpr:string;timezone:string;misfirePolicy:Policy;revision?:number;enabled?:boolean;review:DiscoveryBinding
 }
+export interface ToolDiscoveryPlanInput extends Omit<DiscoveryPlanInput,'review'|'connectionId'> { selection:McpPlan }
 export interface ScanNowInput{planId:string;requestKey:string;revision?:number}
 const tickMillis=5_000,leaseMillis=30_000
 const fail=(code:string):never=>{throw new Error(code)}
@@ -31,6 +33,25 @@ function planBinding(p:Row):DiscoveryAuthority&{kind:DiscoveryKind;scope:Discove
  const {scope,review}=JSON.parse(String(p.scope_json)) as {scope:DiscoveryScope;review:DiscoveryBinding}
  return {...review,connectionId:String(p.connection_id),kind:String(p.source_kind) as DiscoveryKind,scope}
 }
+type ThirdPartyBinding={connectionId:string;revision:number;kind:DiscoveryKind;scope:DiscoveryScope;selection:McpPlan;planRevision:number}
+const planRow=(d:Tx,id:string)=>d.prepare('SELECT * FROM discovery_mcp_plans WHERE plan_id=?').get(id)
+const nativeReview=(d:Tx,id:string)=>d.prepare('SELECT * FROM discovery_native_review WHERE plan_id=?').get(id)
+const driftCodes=/^(?:schema_drift_revoked|unknown_tool|mcp_plan_tool_unavailable|mcp_plan_tool_risk|mcp_plan_status_unavailable|revision_conflict|unknown_connection)$/u
+const bindingVars=(scope:DiscoveryScope,key:string):Record<string,PlanJson|undefined>=>({
+ targets:scope.targets,targetsCsv:scope.targets?.join(','),ipRange:scope.ipRange,bmcRange:scope.bmcRange,requestKey:key,
+})
+function genericBinding(d:Tx,p:Row){
+ const g=planRow(d,String(p.id));if(!g)return undefined
+ const {scope}=JSON.parse(String(p.scope_json)) as {scope:DiscoveryScope}
+ return {connectionId:String(p.connection_id),revision:Number(g.connection_revision),kind:String(p.source_kind) as DiscoveryKind,
+  scope,selection:mcpPlan(JSON.parse(String(g.tool_plan_json))),planRevision:Number(p.revision)} satisfies ThirdPartyBinding
+}
+function notice(d:Tx,generation:number,planId:string,kind:'mapping'|'needs_review',reason:string,identity:string,at:number){
+ const assistant=d.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id
+ if(typeof assistant!=='string')return
+ d.prepare(`INSERT INTO mcp_business_notices(notice_id,session_id,generation,plan_id,kind,reason,created_at)
+  VALUES(?,?,?,?,?,?,?) ON CONFLICT(notice_id) DO NOTHING`).run(hash([kind,planId,identity,generation,assistant].join(':')),assistant,generation,planId,kind,reason,at)
+}
 export class DiscoveryService {
  private replay=new Map<string,Promise<void>>()
  private stopping=new AbortController()
@@ -38,7 +59,7 @@ export class DiscoveryService {
  private report:(error:unknown)=>void=()=>console.warn('discovery_background_persistence_failure')
  private timerActive=false
  constructor(private store:Store,private provider:Provider,private identity:Pick<AssetIdentity,'ingestIn'>,private time:()=>number=Date.now){}
- savePlan(input:DiscoveryPlanInput){
+ savePlan(input:DiscoveryPlanInput,settle?:(d:Tx)=>void){
    const {planId:id=randomUUID(),name,connectionId,sourceKind,scope,cronExpr,timezone,misfirePolicy,revision,enabled=true,review}=input
    if(!validId(id)||!validId(connectionId)||typeof name!=='string'||!name.trim()||name.length>120||typeof cronExpr!=='string'||cronExpr.length>160||typeof timezone!=='string'||timezone.length>80||
       !['skip','catch_up_once'].includes(misfirePolicy)||typeof enabled!=='boolean'||!record(review)||Object.keys(review).length!==4||!finite(review.revision)||review.revision<1||!grant(review.discoverDigest)||!grant(review.statusDigest)||!grant(review.streamDigest))fail('invalid_discovery_plan')
@@ -50,22 +71,93 @@ export class DiscoveryService {
      if(current(d).recovery_quarantine!==0)fail('quarantine_active')
      const p=d.prepare(planSql).get(id)
      if(input.planId!==undefined&&(!p||p.revision!==revision))fail('revision_conflict')
+     settle?.(d)
      if(!p){
        d.prepare('INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at,cursor_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,next)
        return {planId:id,revision:1,nextScheduledAt:next}
      }
+     if(planRow(d,id)&&d.prepare(activeSql).get(id))fail('pending_original_scan')
+     d.prepare('DELETE FROM discovery_mcp_plans WHERE plan_id=?').run(id)
+     d.prepare('DELETE FROM discovery_native_review WHERE plan_id=?').run(id)
      const cursor=p.cron_expr===rule.expression&&p.timezone===rule.timeZone&&p.enabled===1&&p.cursor_at_utc!==null?Number(p.cursor_at_utc):next
      d.prepare('UPDATE discovery_plans SET name=?,source_kind=?,connection_id=?,scope_json=?,cron_expr=?,timezone=?,misfire_policy=?,enabled=?,updated_at=?,cursor_at_utc=?,revision=revision+1 WHERE id=? AND revision=?').run(name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,cursor,id,revision!)
      return {planId:id,revision:Number(revision)+1,nextScheduledAt:cursor}
    })
  }
- listPlans(){
-   return this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans ORDER BY name,id').all()).map(p=>{
-     const binding=planBinding(p)
-     return {planId:String(p.id),name:String(p.name),connectionId:binding.connectionId,sourceKind:binding.kind,scope:binding.scope,revision:Number(p.revision),
-       review:{revision:binding.revision,discoverDigest:binding.discoverDigest,statusDigest:binding.statusDigest,streamDigest:binding.streamDigest},
-       cronExpr:String(p.cron_expr),timezone:String(p.timezone),misfirePolicy:p.misfire_policy,enabled:p.enabled===1,nextScheduledAt:p.cursor_at_utc}
+ /** Confirmed owner flow only. Selecting and validating a tool never opens
+  * it or runs a scan; manual/scheduled execution claims its own frozen lease. */
+ saveToolPlan(input:ToolDiscoveryPlanInput,settle?:(d:Tx)=>void){
+   const selection=mcpPlan(input.selection)
+   const prepared=this.provider.planCatalog(selection,'discovery')
+   const {ref}=prepared
+   const known=selection.toolName==='discover'?this.discoveryDefaults(ref.connectionId,ref.revision):undefined
+   const native=known&&known.discoverDigest===ref.digest&&grant(known.statusDigest)&&grant(known.streamDigest)&&
+    record(prepared.inputSchema.properties)&&['protocol','idempotency_key','sync'].every(k=>Object.hasOwn(prepared.inputSchema.properties as object,k))
+   if(native)return this.savePlan({...input,connectionId:selection.connectionId,review:known},settle)
+   if(selection.resultMapping==='cluskit2')fail('invalid_discovery_fast_path')
+   const {planId:id=randomUUID(),name,sourceKind,scope,cronExpr,timezone,misfirePolicy,revision,enabled=true}=input
+   if(!validId(id)||typeof name!=='string'||!name.trim()||name.length>120||typeof cronExpr!=='string'||cronExpr.length>160||
+    typeof timezone!=='string'||timezone.length>80||!['skip','catch_up_once'].includes(misfirePolicy)||typeof enabled!=='boolean')fail('invalid_discovery_plan')
+   discoveryArgs(sourceKind,scope)
+   const tokens=Object.values(selection.argsTemplate).flatMap(v=>v&&typeof v==='object'&&!Array.isArray(v)?[v.$cluskit]:[])
+   if(scope.targets&&!tokens.some(t=>t==='targets'||t==='targetsCsv')||scope.ipRange&&!tokens.includes('ipRange')||
+      scope.bmcRange&&!tokens.includes('bmcRange')||scope.bmcMap)fail('mcp_plan_scope_template_required')
+   const initial=renderPlanArgs(selection.argsTemplate,bindingVars(scope,'plan-validation-key'))
+   if(!compileMcpSchema(prepared.inputSchema)(initial))fail('MCP_INVALID_ARGUMENTS')
+   if(selection.statusTool){
+     const probe=renderPlanArgs(selection.statusTool.argsTemplate,bindingVars(scope,'plan-validation-key'))
+     // An async recovery query can only look up the immutable original key.
+     if(!Object.values(probe).includes('plan-validation-key')||!Object.values(initial).includes('plan-validation-key'))fail('mcp_plan_status_original_key_required')
+   }
+   const now=this.time(),rule=cron(id,cronExpr,timezone,now),next=Date.parse(rule.scheduledAt)
+   const connectionId=ref.connectionId,selectionJson=JSON.stringify(selection),snapshot=JSON.stringify({scope})
+   return this.store.writeTx(d=>{
+    if(current(d).recovery_quarantine!==0)fail('quarantine_active')
+    const p=d.prepare(planSql).get(id)
+    if(input.planId!==undefined&&(!p||p.revision!==revision))fail('revision_conflict')
+    if(p&&d.prepare(activeSql).get(id))fail('pending_original_scan')
+    settle?.(d)
+    if(!p)d.prepare('INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at,cursor_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(id,name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,next)
+    else d.prepare('UPDATE discovery_plans SET name=?,source_kind=?,connection_id=?,scope_json=?,cron_expr=?,timezone=?,misfire_policy=?,enabled=?,updated_at=?,cursor_at_utc=?,revision=revision+1 WHERE id=? AND revision=?')
+      .run(name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,next,id,revision!)
+    d.prepare('DELETE FROM discovery_native_review WHERE plan_id=?').run(id)
+    d.prepare(`INSERT INTO discovery_mcp_plans(plan_id,connection_revision,tool_plan_json) VALUES(?,?,?) ON CONFLICT(plan_id) DO UPDATE SET
+     connection_revision=excluded.connection_revision,tool_plan_json=excluded.tool_plan_json,review_state='ready',failure_count=0,review_reason=NULL`)
+      .run(id,ref.revision,selectionJson)
+    return {planId:id,revision:p?Number(revision)+1:1,nextScheduledAt:next}
    })
+ }
+ private discoveryDefaults(connectionId:string,revision:number):DiscoveryBinding{
+   return this.store.readTx(d=>{
+    const pick=(name:string)=>String(d.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(connectionId,name)?.definition_digest??'')
+    return {revision,discoverDigest:pick('discover'),statusDigest:pick('task_status'),streamDigest:pick('task_stream')}
+   })
+ }
+ private verifyPlan(p:Row){
+   const binding=this.store.readTx(d=>genericBinding(d,p))
+   if(!binding){
+     if(this.store.readTx(d=>nativeReview(d,String(p.id))?.review_state)==='needs_review')fail('mcp_plan_needs_review')
+     this.provider.discoveryCatalog(planBinding(p));return
+   }
+   const state=this.store.readTx(d=>planRow(d,String(p.id)))
+   if(state?.review_state!=='ready')fail('mcp_plan_needs_review')
+   this.provider.planCatalog(binding.selection,'discovery',binding.revision)
+ }
+ isPlanAvailable(id:string){
+   const plan=this.store.readTx(d=>d.prepare(planSql).get(id))
+   if(!plan)return false
+   try{this.verifyPlan(plan);return true}catch{return false}
+ }
+ listPlans(){
+   return this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans ORDER BY name,id').all().map(p=>{
+     const generic=genericBinding(d,p),binding=generic??planBinding(p),g=generic?planRow(d,String(p.id)):nativeReview(d,String(p.id))
+     const review=generic?undefined:planBinding(p)
+     return {planId:String(p.id),name:String(p.name),connectionId:binding.connectionId,sourceKind:binding.kind,scope:binding.scope,revision:Number(p.revision),
+       ...(review?{review:{revision:review.revision,discoverDigest:review.discoverDigest,statusDigest:review.statusDigest,streamDigest:review.streamDigest}}:
+        {selection:generic!.selection}),...(generic||g?.review_state==='needs_review'?{reviewState:g?.review_state??'ready',reviewReason:g?.review_reason??null}:{}),
+       cronExpr:String(p.cron_expr),timezone:String(p.timezone),misfirePolicy:p.misfire_policy,enabled:p.enabled===1,nextScheduledAt:p.cursor_at_utc}
+   }))
  }
  scanNow(input:ScanNowInput){
    if(!validId(input.planId)||!validId(input.requestKey)||input.requestKey.startsWith('schedule:'))fail('invalid_discovery_request')
@@ -75,7 +167,7 @@ export class DiscoveryService {
    if(pre){if(pre.plan_id!==p.id)fail('discovery_request_key_conflict');return this.project(pre)}
    if(input.revision!==undefined&&input.revision!==p.revision)fail('revision_conflict')
    if(this.store.getRuntimeState().recovery_quarantine!==0)fail('quarantine_active')
-   this.provider.discoveryCatalog(planBinding(p))
+   this.verifyPlan(p)
    const lease=this.store.writeTx(d=>{
      if(current(d).recovery_quarantine!==0)fail('quarantine_active')
      if(d.prepare(activeSql).get(input.planId))fail('pending_original_scan')
@@ -87,7 +179,7 @@ export class DiscoveryService {
    return this.project(lease)
  }
  private claim(d:Tx,p:Row,when:number,key:string,now:number){
-   const id=randomUUID(),binding=planBinding(p),gen=current(d).recovery_generation!
+   const id=randomUUID(),binding=genericBinding(d,p)??planBinding(p),gen=current(d).recovery_generation!
    d.prepare('INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,binding_json) VALUES(?,?,?,?,1,?,?,?,?,?)').run(id,p.id!,key,gen,now+leaseMillis,binding.connectionId,binding.revision,when,JSON.stringify({...binding,planRevision:Number(p.revision)}))
    d.prepare("INSERT INTO discovery_occurrences(plan_id,scheduled_at_utc,status,reason,started_at,lease_id) VALUES(?,?,'queued','pending_original_scan',?,?)").run(p.id!,when,now,id)
    return d.prepare(leaseSql).get(id)!
@@ -104,6 +196,8 @@ export class DiscoveryService {
    const id=String(lease.lease_id),version=Number(lease.version),signal=this.stopping.signal
    if(signal.aborted)return
    this.store.writeTx(d=>d.prepare("UPDATE discovery_occurrences SET status='running' WHERE lease_id=? AND status='queued'").run(id))
+   const generic=JSON.parse(String(lease.binding_json)) as Partial<ThirdPartyBinding>
+   if(generic.selection)return this.dispatchGeneric(lease,generic as ThirdPartyBinding,false)
    try{
      const result=await this.provider.dispatchDiscoveryLease(id,version,signal)
      const remote=remoteDiscoveryId(result.task_id)
@@ -122,8 +216,141 @@ export class DiscoveryService {
        })
        if(closed)return
      }
+     if(error instanceof Error&&driftCodes.test(error.message))this.store.writeTx(d=>{
+       this.updateNativeReview(d,String(lease.plan_id),Number(generic.planRevision),Number(lease.generation),false,true)
+     })
      this.unknown(id,version)
    }
+ }
+ private updateNativeReview(d:Tx,id:string,rev:number,generation:number,success:boolean,immediate=false){
+   if(current(d).recovery_generation!==generation||current(d).recovery_quarantine!==0||d.prepare(planSql).get(id)?.revision!==rev||planRow(d,id))return
+   const old=nativeReview(d,id)
+   if(old?.review_state==='needs_review')return
+   const count=success?0:Number(old?.failure_count??0)+1
+   const reason=immediate?'mcp_plan_schema_changed':count>=2?'mcp_plan_provider_failed':null
+   d.prepare(`INSERT INTO discovery_native_review VALUES(?,?,?,?) ON CONFLICT(plan_id) DO UPDATE SET
+    failure_count=excluded.failure_count,review_state=excluded.review_state,review_reason=excluded.review_reason`).run(id,count,reason?'needs_review':'ready',reason)
+   if(reason)notice(d,generation,id,'needs_review',reason,String(rev),this.time())
+ }
+ private reviewFailure(d:Tx,lease:Row,reason:string,immediate:boolean){
+   // Only the same saved revision may be parked. An old callback may not
+   // poison a concurrently edited/reviewed replacement.
+   d.prepare(`UPDATE discovery_mcp_plans SET failure_count=failure_count+1,
+    review_state=CASE WHEN ?=1 OR failure_count+1>=2 THEN 'needs_review' ELSE review_state END,
+    review_reason=CASE WHEN ?=1 OR failure_count+1>=2 THEN ? ELSE review_reason END
+    WHERE plan_id=? AND EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_mcp_plans.plan_id AND p.revision=?)`)
+     .run(Number(immediate),Number(immediate),reason,lease.plan_id!,Number((JSON.parse(String(lease.binding_json)) as ThirdPartyBinding).planRevision))
+   const current=planRow(d,String(lease.plan_id))
+   if(current?.review_state==='needs_review')notice(d,Number(lease.generation),String(lease.plan_id),'needs_review',reason,
+     String((JSON.parse(String(lease.binding_json)) as ThirdPartyBinding).planRevision),this.time())
+ }
+ private async dispatchGeneric(lease:Row,b:ThirdPartyBinding,lookup:boolean){
+   const id=String(lease.lease_id),version=Number(lease.version),key=String(lease.request_key)
+   // Without lookup, unresolved results remain unresolved. An expired worker
+   // cannot construct replacement arguments or manufacture a completion.
+   if(lookup&&!b.selection.statusTool)return this.unknown(id,version)
+   const claims=()=>{
+     this.store.writeTx(d=>{
+       const rt=current(d),l=d.prepare(leaseSql).get(id)
+       if(rt.recovery_quarantine!==0||l?.version!==version||l.settled_at!==null||l.generation!==rt.recovery_generation)
+         fail('discovery_claim_not_current')
+       if(lookup)return
+       const p=d.prepare(planSql).get(lease.plan_id!),g=planRow(d,String(lease.plan_id))
+       if(!p||p.revision!==b.planRevision||g?.review_state!=='ready'||p.connection_id!==b.connectionId||
+          key.startsWith('schedule:')&&p.enabled!==1||
+          !d.prepare('UPDATE discovery_scan_leases SET submitted_at=? WHERE lease_id=? AND submitted_at IS NULL').run(this.time(),id).changes)
+         fail('discovery_claim_not_current')
+     })
+   }
+   try{
+     const {data,isError}=await this.provider.readPlannedTool(b.selection,'discovery',b.revision,bindingVars(b.scope,key),claims,this.stopping.signal,lookup)
+     // A configured lookup speaks the explicit original-key envelope.
+     // Never mistake a README/help response or 'not found' during eventual
+     // consistency for the authoritative result of the pending scan.
+     if(lookup&&(!record(data)||data.requestKey!==key||data.state!=='completed'||!Object.hasOwn(data,'result')))
+       return this.unknown(id,version)
+     if(!lookup&&!isError&&b.selection.statusTool){
+       this.unknown(id,version)
+       await this.dispatchGeneric(lease,b,true)
+       return
+     }
+     const now=this.time()
+     this.store.writeTx(d=>{
+      const l=d.prepare(leaseSql).get(id),rt=current(d)
+      if(!l||l.version!==version||l.settled_at!==null||rt.recovery_quarantine!==0||l.generation!==rt.recovery_generation)throw Error('stale_discovery_lease')
+      if(isError)this.reviewFailure(d,l,'mcp_plan_provider_failed',false)
+      else{
+       const payload=JSON.stringify(lookup?(data as Record<string,PlanJson>).result:data)
+       d.prepare('INSERT INTO discovery_mcp_results(lease_id,generation,payload_json,payload_sha256,created_at) VALUES(?,?,?,?,?)').run(id,l.generation!,payload,hash(payload),now)
+       d.prepare('UPDATE discovery_mcp_plans SET failure_count=0 WHERE plan_id=?').run(l.plan_id!)
+       notice(d,Number(l.generation),String(l.plan_id),'mapping',id,id,now)
+      }
+      d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,settled_at=?,remote_scan_id=? WHERE lease_id=? AND version=?')
+       .run(now,'review:'+id,id,version)
+      d.prepare("UPDATE discovery_occurrences SET status=?,reason=?,finished_at=? WHERE lease_id=?")
+       .run(isError?'failed':'completed',isError?'mcp_plan_provider_failed':'mcp_mapping_required',now,id)
+     })
+   }catch(e){
+     const reason=e instanceof Error?e.message:''
+     const availability=driftCodes.test(reason)
+     const now=this.time()
+     const settled=this.store.writeTx(d=>{
+       const l=d.prepare(leaseSql).get(id)
+       if(!l||l.version!==version||l.settled_at!==null)return true
+       if(reason!=='discovery_claim_not_current')this.reviewFailure(d,l,availability?'mcp_plan_schema_changed':'mcp_plan_provider_failed',availability)
+       if(l.submitted_at!==null)return false // unknown sends are never reconstructed
+       d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,settled_at=? WHERE lease_id=? AND version=?').run(now,id,version)
+       d.prepare("UPDATE discovery_occurrences SET status='failed',reason=?,finished_at=? WHERE lease_id=?").run(availability?'mcp_plan_schema_changed':'mcp_plan_provider_failed',now,id)
+       return true
+     })
+     if(!settled)this.unknown(id,version)
+   }
+ }
+ /** Return only the redacted sealed payload for the active assistant. The
+  * model must return an explicit evidence-bound draft, not device state. */
+ mappingSource(leaseId:string){
+   if(!validId(leaseId))return fail('invalid_discovery_request')
+   return this.store.readTx(d=>{
+     const state=current(d)
+     const row=d.prepare('SELECT * FROM discovery_mcp_results WHERE lease_id=? AND generation=? AND pending=1').get(leaseId,state.recovery_generation!)
+     if(!row||state.recovery_quarantine!==0)return fail('mcp_mapping_unavailable')
+     return {leaseId,sha256:String(row.payload_sha256),data:JSON.parse(String(row.payload_json)) as PlanJson}
+   })
+ }
+ mapCandidates(leaseId:string,sha256:string,proposed:unknown){
+   if(!validId(leaseId)||!grant(sha256)||!Array.isArray(proposed)||!proposed.length||proposed.length>256)fail('invalid_mcp_mapping')
+   const now=this.time()
+   return this.store.writeTx(d=>{
+     const state=current(d),l=d.prepare(leaseSql).get(leaseId)
+     const r=d.prepare('SELECT * FROM discovery_mcp_results WHERE lease_id=? AND generation=? AND pending=1').get(leaseId,state.recovery_generation!)
+     if(!l||!r||state.recovery_quarantine!==0||r.payload_sha256!==sha256||hash(String(r.payload_json))!==sha256)throw Error('mcp_mapping_unavailable')
+     const b=JSON.parse(String(l.binding_json)) as ThirdPartyBinding
+     const payload=JSON.parse(String(r.payload_json)) as PlanJson
+     const rows:Set<PlanJson>[]=[]
+     const collect=(v:PlanJson)=>{
+       if(Array.isArray(v)){for(const x of v)collect(x);return}
+       if(v!==null&&typeof v==='object'){
+        const list=Object.values(v)
+        rows.push(new Set(list.filter(i=>typeof i==='string')))
+        for(const x of list)collect(x)
+       }
+     }
+     collect(payload)
+     const channel=b.kind==='outband_redfish'?'outband_redfish':'inband_ssh'
+     const observations=(proposed as unknown[]).map((x):DiscoverySample=>{
+       if(!record(x)||Object.keys(x).some(k=>!['hostname','address','serial','kind'].includes(k))||
+        !(x.kind==='node'||x.kind==='switch')||typeof x.address!=='string'||!isIP(x.address)||
+        x.hostname!==undefined&&typeof x.hostname!=='string'||typeof x.serial!=='string'||!canonicalSerial(x.serial)||
+        !rows.some(fields=>fields.has(x.address as string)&&fields.has(x.serial as string)&&(x.hostname===undefined||fields.has(x.hostname as string))))return fail('mcp_mapping_not_in_evidence')
+       if(!discoveryAddressInScope(b.scope,x.address,typeof x.hostname==='string'?x.hostname:undefined))fail('mcp_mapping_outside_scope')
+       return {channel,sourceKey:'mcp:'+b.connectionId,sampledAt:Number(r.created_at),address:x.address,serial:x.serial,kind:x.kind,
+        ...(typeof x.hostname==='string'?{hostname:x.hostname}:{})}
+     })
+     const out=this.identity.ingestIn(d,{batchId:leaseId,observations,receivedAt:now,allowEnrichment:false})
+     d.prepare('UPDATE discovery_mcp_results SET pending=0,mapped_at=? WHERE lease_id=? AND pending=1').run(now,leaseId)
+     d.prepare('UPDATE discovery_occurrences SET reason=NULL,observation_count=? WHERE lease_id=?').run(out.observationCount,leaseId)
+     return {batchId:leaseId,observationCount:out.observationCount}
+   })
  }
  private unknown(id:string,version:number){
    const now=this.time()
@@ -135,6 +362,8 @@ export class DiscoveryService {
  private async observe(id:string,version:number){
    const signal=this.stopping.signal;if(signal.aborted)return
    const l=this.store.readTx(d=>d.prepare(leaseSql).get(id));if(!l||l.version!==version||l.settled_at!==null)return
+   const generic=JSON.parse(String(l.binding_json)) as Partial<ThirdPartyBinding>
+   if(generic.selection)return this.dispatchGeneric(l,generic as ThirdPartyBinding,true)
    try{
      const status=await this.provider.observeDiscoveryLease(id,version,undefined,signal)
      const state=taskState(status.state),job=remoteDiscoveryId(status.task_id)
@@ -171,10 +400,14 @@ export class DiscoveryService {
        if(!snapshot||snapshot.version!==version||snapshot.remote_scan_id!==job||snapshot.settled_at!==null)fail('stale_discovery_lease')
        const runtime=current(d)
        const registered=this.identity.ingestIn(d,{batchId:id,observations:receipt.observations,receivedAt:now,allowEnrichment:runtime.recovery_quarantine===0&&runtime.recovery_generation===l.generation})
+       this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
        d.prepare('UPDATE discovery_occurrences SET status=?,reason=?,observation_count=?,finished_at=? WHERE lease_id=?').run(receipt.success?'completed':'failed',receipt.reason,registered.observationCount,now,id)
      })
-   }catch{this.unknown(id,version)}
+   }catch(e){
+     if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),false,true))
+     this.unknown(id,version)
+   }
  }
  /** Eligible after an original worker's 30-second lease; take over for read-only lookup, not dispatch. */
  reconcilePending(now=this.time()){
@@ -197,7 +430,18 @@ export class DiscoveryService {
      const id=String(p.id),first=Number(p.cursor_at_utc),rule=cron(id,String(p.cron_expr),String(p.timezone),first-60_000)
      const resolved=resolveCronOccurrence({...rule,scheduledAt:new Date(first).toISOString()},now)
      const last=Date.parse(resolved.occurrenceAt)
-     let source=true;try{this.provider.discoveryCatalog(planBinding(p))}catch{source=false}
+     let source=true
+     try{this.verifyPlan(p)}catch(e){
+      source=false
+      const generic=this.store.readTx(d=>genericBinding(d,p))
+      if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>{
+       if(Number(current(d).recovery_quarantine)!==0)return
+       if(!generic){this.updateNativeReview(d,id,Number(p.revision),Number(current(d).recovery_generation),false,true);return}
+       const changed=d.prepare(`UPDATE discovery_mcp_plans SET review_state='needs_review',review_reason='mcp_plan_schema_changed' WHERE plan_id=? AND
+        EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_mcp_plans.plan_id AND p.revision=?)`).run(id,p.revision!)
+       if(changed.changes)notice(d,Number(current(d).recovery_generation),id,'needs_review','mcp_plan_schema_changed',String(p.revision),now)
+      })
+     }
      const dispatched=this.store.writeTx(d=>{
        const latest=d.prepare(planSql).get(id);if(!latest||latest.cursor_at_utc!==first||latest.revision!==p.revision||latest.enabled!==1)return undefined
        let outcome:Row|undefined,at=first, iterations=0
@@ -243,7 +487,7 @@ export class DiscoveryService {
    if(!p)return this.provider.discoveryCatalogAvailable()?state('no_active_plan'):state('source_unavailable')
    const snap=this.store.readTx(d=>d.prepare('SELECT o.*,l.outcome_unknown,l.coverage FROM discovery_occurrences o LEFT JOIN discovery_scan_leases l ON l.lease_id=o.lease_id WHERE o.plan_id=? ORDER BY o.scheduled_at_utc DESC LIMIT 1').get(p.id!))
    if(!snap||snap.status!=='skipped'){
-     try{this.provider.discoveryCatalog(planBinding(p))}catch{if(!snap||!snap.outcome_unknown)return state('source_unavailable')}
+     try{this.verifyPlan(p)}catch{if(!snap||!snap.outcome_unknown)return state('source_unavailable')}
    }
    if(p.enabled!==1&&(!snap||snap.status!=='skipped'))return state('no_active_plan')
    const projection=!snap||snap.status==='queued'||snap.status==='running'?'waiting_for_result':snap.status==='failed'?'run_failed':snap.status==='skipped'?'run_skipped':snap.observation_count?'observations_available':'no_observations'

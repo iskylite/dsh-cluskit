@@ -19,16 +19,17 @@ const fs=require('node:fs'),{createInterface}=require('node:readline'),path=requ
 if(process.argv[2]!=='mcp')process.exit(1)
 const root=path.dirname(__filename),mode=()=>fs.readFileSync(path.join(root,'mode'),'utf8')
 const annotations=()=>({readOnlyHint:mode()!=='missinghint',destructiveHint:mode()==='destructive'})
-const tool=()=>({name:'nhc',description:mode()==='drift'?'changed':'Read-only NHC',annotations:annotations(),inputSchema:{type:'object',additionalProperties:false,required:['nodes','protocol','sync'],properties:{nodes:{type:'string'},protocol:{type:'string',enum:['ssh']},sync:{type:'boolean'}}}})
+const tool=()=>({name:mode().startsWith('third-')?'health_nodes':'nhc',description:mode()==='drift'?'changed':'Read-only NHC',annotations:annotations(),inputSchema:{type:'object',additionalProperties:false,required:mode().startsWith('third-')?['hosts']:['nodes','protocol','sync'],properties:mode().startsWith('third-')?{hosts:{type:'array',items:{type:'string'}}}:{nodes:{type:'string'},protocol:{type:'string',enum:['ssh']},sync:{type:'boolean'}}}})
 createInterface({input:process.stdin}).on('line',line=>{
  const {id,method,params}=JSON.parse(line);if(id===undefined)return
  const out=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+'\\n')
  if(method==='server/discover')return out({resultType:'complete',supportedVersions:['2026-07-28'],ttlMs:0,cacheScope:'private',capabilities:{tools:{}},_meta:{'io.modelcontextprotocol/serverInfo':{name:'m7-clusconf',version:'1'}}})
  if(method==='tools/list')return out({resultType:'complete',ttlMs:0,cacheScope:'private',tools:[tool()]})
- if(method!=='tools/call'||params.name!=='nhc')return out({resultType:'complete',isError:true,content:[]})
+ if(method!=='tools/call'||params.name!==tool().name)return out({resultType:'complete',isError:true,content:[]})
  fs.appendFileSync(path.join(root,'wire'),JSON.stringify(params.arguments)+'\\n')
- const m=mode(),nodes=params.arguments.nodes.split(','),bad=m==='unhealthy'
+ const m=mode(),nodes=params.arguments.hosts??params.arguments.nodes.split(','),bad=m==='unhealthy'
  if(m==='loss')return process.exit(0)
+ if(m==='third-untyped')return out({resultType:'complete',content:[],structuredContent:{healthy:true,nodes}})
  const rows=nodes.map((node,i)=>({node,state:bad&&i===0?'failed':'succeeded',code:bad&&i===0?1:0,data:{health:bad&&i===0?'unhealthy':'healthy',source:'nhc',protocol:'ssh',exit_code:0,truncated:m==='truncated'}}))
  if(m==='missing')rows.pop()
  if(m==='duplicate')rows.push(rows[0])
@@ -70,6 +71,17 @@ describe('M7 independent native NHC authority',()=>{
   expect(f.db.readTx(d=>verifyNhcEvidence(d,{evidenceId:r.evidenceId,targetRef:'pod',requestKey:q.requestKey,notBefore:100_000,now:100_000}))).toEqual(r)
   f.nhc.unbindSource({requestKey:'revoke-nhc',expectedGeneration:1,sourceRevision:1})
   expect(()=>f.db.readTx(d=>verifyNhcEvidence(d,{evidenceId:r.evidenceId,targetRef:'pod',notBefore:100_000,now:100_001}))).toThrow()
+ })
+ it.each(['third-normal','third-untyped'])('uses a selected named NHC and actual scoped arguments: %s',async mode=>{
+  const f=fixture();f.options(mode)
+  const synced=await f.gw.syncTools(f.conn),t=synced.tools!.find(t=>t.toolName==='health_nodes')!
+  const selection={connectionId:f.conn.connectionId,toolName:t.toolName,toolDigest:t.digest,argsTemplate:{hosts:{$cluskit:'targets'}},resultMapping:'model' as const}
+  f.nhc.bindSource({...f.conn,digest:t.digest,selection,requestKey:'bind-named',expectedGeneration:1})
+  expect(f.wire()).toEqual([])
+  const out=await f.nhc.run({targetRef:'pod',requestKey:'run-named'})
+  expect(out.health).toBe(mode==='third-normal'?'healthy':'unknown')
+  expect(f.wire()).toEqual([{hosts:['192.0.2.1','192.0.2.2']}])
+  expect(f.db.readTx(d=>d.prepare('SELECT tool_name FROM mcp_connection_calls WHERE call_id=?').get(out.evidenceCallId))).toEqual({tool_name:'health_nodes'})
  })
  it.each(['unhealthy','missing','duplicate','nonterminal','unrelated','truncated','loss','error-with-positive'])('never reports health from incomplete native evidence: %s',async mode=>{
   const f=fixture();f.options(mode);await bind(f)

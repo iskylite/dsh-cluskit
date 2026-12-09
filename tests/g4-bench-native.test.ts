@@ -2,11 +2,12 @@ import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} fr
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect,it} from 'vitest'
+import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
 import {CluskitOps,type Config} from '../packages/plugin-cluskit-ops/src/index.ts'
 import type {BenchmarkPreflightIntent} from '../packages/plugin-cluskit-ops/src/preflight.ts'
 import {openStore,TaskControl,releaseQuarantine} from '../packages/plugin-ops-store/src/index.ts'
 
-it('accepted step → separate native-protocol stdio → lost ack → reopen -> old-key lookup -> sealed exit; complete alone never authorizes release',async()=>{
+it.each(['fixed','directory','external'] as const)('%s adapter: accepted step → real local stdio → lost ack → reopen → old-key lookup → sealed exit',async kind=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-m6-native-')))
  const root=join(home,'install'),logs=join(home,'log'),tasks=join(home,'tasks'),cfg=join(home,'site.yaml'),bin=join(root,'bin','clusbench')
  for(const dir of [join(root,'bin'),logs,tasks])mkdirSync(dir,{mode:0o700,recursive:true})
@@ -17,12 +18,31 @@ it('accepted step → separate native-protocol stdio → lost ack → reopen -> 
  mode({loseReply:true})
  const config:Config={benchmark:{cluskit_stdio:{command:bin,env:{CLUS_ROOT:root,CLUS_TASK_DIR:tasks,CLUSKIT_LOG_DIR:logs,CLUS_CONFIG_FILE:cfg}},
   limits:{revision:1,maxNodes:1,maxDevices:0,maxConcurrentOperations:1,maxParallelism:1}}}
- const open=()=>{
+ let directory:Config['benchmark']
+ let connectionId:string
+ const open=async()=>{
+
   const handle=openStore(home,()=>{}),d=handle.db
   const store={readTx:d.readTx.bind(d),writeTx:d.writeTx.bind(d),getRuntimeState:d.getRuntimeState.bind(d),tasks:new TaskControl(d),releaseQuarantine:(g:number,n:string)=>releaseQuarantine(d,g,n)}
-  return {handle,store,ops:new CluskitOps(store,config)}
+  const gateway=new Gateway(d,home)
+  if(kind!=='fixed'&&!directory){
+   process.env.CLUSKIT_PLAN_TEST_LOGS=logs;process.env.CLUSKIT_PLAN_TEST_TASKS=tasks
+   const command=join(home,'reviewed-mcp-service')
+   writeFileSync(command,'#!/bin/sh\n'+(kind==='external'?'export CLUSKIT_TEST_EXTERNAL=1\n':'')+'export CLUSKIT_LOG_DIR="$CLUSKIT_PLAN_TEST_LOGS" CLUS_TASK_DIR="$CLUSKIT_PLAN_TEST_TASKS"\nexec '+JSON.stringify(bin)+'\n',{mode:0o700})
+   const preview=gateway.preview({transport:'stdio',command,env:['CLUSKIT_PLAN_TEST_LOGS','CLUSKIT_PLAN_TEST_TASKS']})
+   const c=gateway.save({name:'Reviewed directory fixture',config:preview.config,previewDigest:preview.digest})
+   const synced=await gateway.syncTools(c)
+   const get=(name:string)=>synced.tools!.find(t=>t.toolName===name)!.digest
+   connectionId=c.connectionId
+   const external=kind==='external',run=external?'third_submit':'bench_run',status=external?'third_status':'task_status'
+   const key=external?'requestKey':'idempotency_key'
+   directory={mcp_directory:{revision:c.revision,selection:{connectionId,toolName:run,toolDigest:get(run),resultMapping:external?'model':'cluskit2',
+    argsTemplate:{[key]:{$cluskit:'requestKey'},...external?{work:{$cluskit:'benchmarkArgs'}}:{nodes:{$cluskit:'targetsCsv'}}},statusTool:{toolName:status,toolDigest:get(status),
+     argsTemplate:{[key]:{$cluskit:'requestKey'}}}}},limits:config.benchmark!.limits!}
+  }
+  return {handle,store,gateway,ops:new CluskitOps(store,directory?{benchmark:directory}:config,gateway)}
  }
- let f=open()
+ let f=await open()
  const now=Date.now(),intent:BenchmarkPreflightIntent={targetRef:'node:m6',scope:'node',targets:[{objectRef:'node:m6',deviceRefs:[]}],nodeCount:1,deviceCount:0,concurrency:1,verification:'auto_verifiable',parserVersion:'stream:v1'}
  try{
   f.store.writeTx(d=>{
@@ -37,8 +57,8 @@ it('accepted step → separate native-protocol stdio → lost ack → reopen -> 
   const req={taskId:'ticket',stepId:'s',requestKey:'m6-original',generation:1,taskRevision:1,controlRevision:1,stepRevision:1,runRevision:1,frozen}
   const lost=await f.ops.dispatchAccepted(req)
   expect(lost).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null})
-  await f.ops.close();f.handle.close();mode({state:'COMPLETE'})
-  f=open()
+  await f.ops.close();await f.gateway.close();f.handle.close();mode({state:'COMPLETE'})
+  f=await open()
   const op=lost.operationId,uncertain=await f.ops.reconcileUnknown(op)
   const holds=()=>Number(f.store.readTx(d=>d.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL').get()!.n))
   expect(uncertain).toMatchObject({operationId:op,state:'unknown',waitClosed:false,reason:'remote_exit_unproven'})
@@ -48,8 +68,14 @@ it('accepted step → separate native-protocol stdio → lost ack → reopen -> 
   expect(done).toMatchObject({operationId:op,remoteJobId:uncertain.remoteJobId,state:'completed',waitClosed:true})
   expect(holds()).toBe(0)
   const wire=(readFileSync(join(logs,'calls.jsonl'),'utf8').trim().split('\n').map(x=>JSON.parse(x)) as {name?:string;args?:Record<string,unknown>}[]).filter(x=>x.name)
-  expect(wire.map(x=>x.name)).toEqual(['bench_run','task_status','task_status'])
-  expect(wire[0]!.args).toMatchObject({nodes:'192.0.2.91',benchmark:'stream',sync:false,idempotency_key:'m6-original',device:'cpu',fanout:1})
-  for(const x of wire.slice(1)){expect(x.args).toMatchObject({tool:'bench_run',idempotency_key:'m6-original'});expect(x.args).not.toHaveProperty('task_id')}
- }finally{await f.ops.close();f.handle.close();rmSync(home,{recursive:true,force:true})}
+  if(kind==='external'){
+   expect(wire.map(x=>x.name)).toEqual(['third_submit','third_status','third_status'])
+   expect(wire[0]!.args).toMatchObject({requestKey:'m6-original',work:{nodes:'192.0.2.91',benchmark:'stream',device:'cpu',fanout:1}})
+   for(const x of wire.slice(1))expect(x.args).toEqual({requestKey:'m6-original'})
+  }else{
+   expect(wire.map(x=>x.name)).toEqual(['bench_run','task_status','task_status'])
+   expect(wire[0]!.args).toMatchObject({nodes:'192.0.2.91',benchmark:'stream',sync:false,idempotency_key:'m6-original',device:'cpu',fanout:1})
+   for(const x of wire.slice(1)){expect(x.args).toMatchObject({tool:'bench_run',idempotency_key:'m6-original'});expect(x.args).not.toHaveProperty('task_id')}
+  }
+ }finally{await f.ops.close();await f.gateway.close();f.handle.close();delete process.env.CLUSKIT_PLAN_TEST_LOGS;delete process.env.CLUSKIT_PLAN_TEST_TASKS;rmSync(home,{recursive:true,force:true})}
 })

@@ -3,12 +3,29 @@ import {basename,dirname,isAbsolute,join,normalize} from 'node:path'
 import {homedir} from 'node:os'
 import {InstallationPin} from './pool-installation.ts'
 import {nativeOriginals,type OriginalSelector} from './coverage-originals.ts'
-import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,type ConnectionConfig} from '@cluskit/plugin-ops-mcp'
+import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,mcpPlan,renderPlanArgs,type McpPlan,type PlanArgs,type Gateway,type ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
 const paths=['CLUS_ROOT','CLUS_TASK_DIR','CLUSKIT_LOG_DIR','CLUS_CONFIG_FILE'] as const
 export type BenchProviderConfig =
  | {type:'stdio';command:string;env:Record<typeof paths[number],string>}
  | {type:'http';url:string;bearerEnv?:string}
+ | {type:'directory';selection:McpPlan;revision:number}
+
+type DirectoryGateway=Pick<Gateway,'planCatalog'|'callPlannedBenchmark'|'list'>
+type DirectoryPin={selection:McpPlan;revision:number}
+const placeholder=(value:unknown,key:string)=>plain(value)&&Object.keys(value).length===1&&value.$cluskit===key
+function directoryPin(selection:McpPlan,revision:number):DirectoryPin{
+ const plan=mcpPlan(selection)
+ if(!Number.isSafeInteger(revision)||revision<1||!plan.statusTool||plan.statusTool.toolName===plan.toolName)
+  return fail('benchmark_status_binding_required')
+ const a=Object.values(plan.argsTemplate),b=Object.values(plan.statusTool.argsTemplate)
+ if(!a.some(v=>placeholder(v,'requestKey'))||!b.some(v=>placeholder(v,'requestKey'))||
+    !a.some(v=>['targetsCsv','targets','benchmarkArgs'].some(k=>placeholder(v,k)))||b.some(v=>placeholder(v,'jobId')))
+  return fail('benchmark_original_key_binding_required')
+ if(plan.resultMapping==='cluskit2'&&(plan.toolName!=='bench_run'||plan.statusTool.toolName!=='task_status'))
+  return fail('benchmark_native_contract_unavailable')
+ return {selection:plan,revision}
+}
 export interface BenchReceipt {
  providerId:string;requestKey:string;jobId:string|null;catalogDigest:string
  state:'accepted'|'running'|'completed'|'failed'|'cancelled'|'unknown'|'not_found'
@@ -25,7 +42,7 @@ const opaque=(x:unknown):x is string=>typeof x==='string'&&x.trim()===x&&!!x&&Bu
 const job=(x:unknown):x is string=>opaque(x)&&Buffer.byteLength(x)<=128&&!/[+.:/\\\s]/u.test(x)
 const has=(x:Record<string,unknown>,ks:readonly string[])=>Object.keys(x).every(k=>ks.includes(k))
 function fixedPath(v:unknown):v is string{return opaque(v)&&isAbsolute(v)&&normalize(v)===v&&v!=='/'}
-function config(raw:BenchProviderConfig):{transport:ConnectionConfig;values:Record<string,string>} {
+function config(raw:Exclude<BenchProviderConfig,{type:'directory'}>):{transport:ConnectionConfig;values:Record<string,string>} {
  if(!plain(raw))return fail('invalid_benchmark_provider')
  if(raw.type==='stdio'){
   if(!has(raw,['type','command','env'])||!plain(raw.env)||!has(raw.env,paths)||!paths.every(k=>fixedPath(raw.env[k]))||
@@ -72,22 +89,54 @@ function receipt(providerId:string,requestKey:string,catalogDigest:string,raw:Re
  return {...base,state,jobId:raw.task_id,...(proven?{exitProven:true,remoteExitGeneration:raw.remote_exit_generation as string}:{})}
 }
 
+function externalExitSchema(schema:Record<string,unknown>|undefined){
+ if(!plain(schema?.properties))return false
+ const props=schema.properties
+ if(!Object.entries({requestKey:'string',jobId:'string',state:'string',executionState:'string',exitVerified:'boolean',exitGeneration:'string'})
+  .every(([key,type])=>plain(props[key])&&props[key].type===type))return false
+ return Array.isArray(schema.required)&&['requestKey','state'].every(key=>(schema.required as unknown[]).includes(key))
+}
+
+/** The model only projects human-reviewable data. This original-key typed
+ * receipt comes directly from the explicitly configured provider; model content
+ * does not enter Operation/Wait or provide an exit attestation. */
+function directoryReceipt(providerId:string,requestKey:string,catalogDigest:string,raw:Record<string,unknown>,known:string|undefined,looking:boolean):BenchReceipt{
+ const base={providerId,requestKey,catalogDigest,exitProven:false}
+ if(raw.requestKey!==requestKey||known!==undefined&&raw.jobId!==known)return fail('provider_correlation_mismatch')
+ if(looking&&raw.state==='not_found'&&raw.jobId===undefined)return {...base,state:'not_found',jobId:null}
+ if(!job(raw.jobId))return fail('invalid_benchmark_receipt')
+ const normalized=raw.state
+ const state=normalized==='accepted'||normalized==='running'||normalized==='completed'||normalized==='failed'||normalized==='cancelled'?normalized:'unknown'
+ const terminal=state==='completed'||state==='cancelled'||state==='failed'
+ const exitProven=looking&&terminal&&raw.executionState==='EXITED'&&raw.exitVerified===true&&
+  typeof raw.exitGeneration==='string'&&/^[0-9a-f]{32}$/u.test(raw.exitGeneration)
+ return {...base,state,jobId:raw.jobId,...exitProven?{exitProven:true,remoteExitGeneration:raw.exitGeneration as string}:{}}
+}
+
 /** One owner-configured provider connection for the host lifetime. Never registered as chat tools.
  * Original-key lookup always uses the native task_status argument form: including task_id would bypass its key check.
  */
 export class CluskitPool {
  readonly providerId:string
- #transport:ConnectionConfig;#values:Record<string,string>;#pin:string|null=null;#opening:Promise<Client>|null=null
+ #transport:ConnectionConfig|null=null;#values:Record<string,string>={};#pin:string|null=null;#opening:Promise<Client>|null=null
+ #directory:DirectoryPin|null=null;#gateway:DirectoryGateway|null=null;#streamDigest:string|undefined
  #lifetime=new AbortController();#epoch=0
  #installation=new InstallationPin();#installationPin:string|null=null
  get catalogDigest(){return this.#pin}
- constructor(source:BenchProviderConfig){
+ constructor(source:BenchProviderConfig,gateway?:DirectoryGateway){
+  if(source.type==='directory'){
+   const pin=directoryPin(source.selection,source.revision)
+   if(!gateway)throw Error('benchmark_directory_unavailable')
+   this.#directory=pin;this.#gateway=gateway
+   this.providerId=(pin.selection.resultMapping==='model'?'mcp-model-benchmark:':'mcp-benchmark:')+hash(pin)
+   return
+  }
   const {transport,values}=config(source);this.#transport=transport;this.#values=values
   // Changing endpoint, paths or configured credential identity must not route old operation keys to another provider.
   this.providerId='clusbench:'+hash({transport,binding:hash(values)})
  }
  async #checkInstallation(){
-  if(this.#transport.transport!=='stdio')return null
+  if(this.#transport?.transport!=='stdio')return null
   const pin=await this.#installation.check(this.#transport.command,this.#values)
   if(this.#installationPin!==null&&pin!==this.#installationPin)throw Error('benchmark_installation_changed')
   this.#installationPin=pin;return pin
@@ -97,6 +146,7 @@ export class CluskitPool {
   this.#lifetime.signal.throwIfAborted()
   if(!this.#opening){
    const signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(12_000)])
+   if(!this.#transport)throw Error('benchmark_directory_unavailable')
    const pending=openClient(this.#transport,this.#values,signal,()=>{this.#epoch++}).then(client=>{
     client.onclose=()=>{if(this.#opening===pending){this.#opening=null;this.#epoch++}}
     return client
@@ -119,6 +169,18 @@ export class CluskitPool {
   return {digest,tools}
  }
  async start():Promise<{providerId:string;catalogDigest:string;canDispatch:boolean}>{
+  if(this.#directory){
+   const {selection,revision}=this.#directory,gateway=this.#gateway!
+   this.#lifetime.signal.throwIfAborted()
+   const checked=gateway.planCatalog(selection,'benchmark',revision)
+   if(selection.resultMapping==='model'&&!externalExitSchema(checked.statusOutputSchema))return fail('benchmark_external_status_contract_required')
+   const stream=selection.resultMapping==='cluskit2'?gateway.list().find(x=>x.connectionId===selection.connectionId)?.tools.find(x=>
+    x.toolName==='task_stream'&&!x.schemaError&&x.readOnlyHint===true&&x.destructiveHint!==true):undefined
+   const digest=hash({selection,revision,streamDigest:stream?.digest??null})
+   if(this.#pin&&this.#pin!==digest)return fail('benchmark_catalog_changed')
+   this.#pin=digest;this.#streamDigest=stream?.digest
+   return {providerId:this.providerId,catalogDigest:digest,canDispatch:true}
+  }
   const client=await this.#client(),signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(12_000)]),epoch=this.#epoch
   const {digest,tools}=await this.#catalog(client,signal)
   if(epoch!==this.#epoch||this.#pin&&this.#pin!==digest)return fail('benchmark_catalog_changed')
@@ -129,6 +191,14 @@ export class CluskitPool {
  async #wire(providerId:string,requestKey:string,expected:string,name:ToolName,args:Record<string,unknown>,known?:string,beforeSend?:()=>void,callerSignal?:AbortSignal){
   if(providerId!==this.providerId||!opaque(requestKey)||known!==undefined&&!job(known)||!this.#pin||expected!==this.#pin)return fail('benchmark_binding_mismatch')
   const signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(12_000),...callerSignal?[callerSignal]:[]])
+  if(this.#directory){
+   const {selection,revision}=this.#directory,mode=name==='bench_run'?'run':name==='task_status'?'status':'stream'
+   if(mode==='run'&&!beforeSend)return fail('benchmark_pre_send_fence')
+   if(mode==='stream'&&!this.#streamDigest)return fail('benchmark_native_contract_unavailable')
+   const {data,isError}=await this.#gateway!.callPlannedBenchmark(selection,revision,args as PlanArgs,beforeSend??(()=>{}),mode,signal,this.#streamDigest)
+   if(isError||!plain(data))return fail('benchmark_outcome_uncertain')
+   return {digest:expected,raw:data as Record<string,unknown>}
+  }
   const client=await bounded(this.#client(),signal),epoch=this.#epoch
   const {digest,tools}=await this.#catalog(client,signal)
   if(epoch!==this.#epoch||expected!==digest)return fail('benchmark_catalog_changed')
@@ -144,15 +214,39 @@ export class CluskitPool {
  }
  async dispatch(providerId:string,key:string,args:Record<string,unknown>,expectedDigest:string,beforeSend?:()=>void){
   if(!plain(args)||['idempotency_key','task_id','sync','help_args','prepare_only','hostfile','bench_configs','suite','template','exclude'].some(k=>Object.hasOwn(args,k)))return Promise.reject(Error('untrusted_benchmark_control'))
-  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'bench_run',{...structuredClone(args),idempotency_key:key,sync:false},undefined,beforeSend)
-  return receipt(providerId,key,digest,raw,false)
+  const native={...structuredClone(args),idempotency_key:key,sync:false}
+  const selected=this.#directory?.selection
+  let params:Record<string,unknown>=native
+  if(selected){
+   const targets=typeof args.nodes==='string'?args.nodes.split(','):undefined
+   const mapped=renderPlanArgs(selected.argsTemplate,{requestKey:key,targetsCsv:typeof args.nodes==='string'?args.nodes:undefined,
+    targets,benchmarkArgs:args as PlanArgs})
+   if(selected.resultMapping==='cluskit2'){
+    // The native adapter is defined by the original deterministic admission.
+    // Template bindings may supply its exact request key and targets, not override accepted CLI semantics.
+    if(mapped.idempotency_key!==key||mapped.nodes!==args.nodes||Object.entries(mapped).some(([k,v])=>!Object.hasOwn(native,k)||canonicalMcpJson(v)!==canonicalMcpJson(native[k as keyof typeof native])))
+     return fail('benchmark_native_template_mismatch')
+   }else params=mapped
+  }
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'bench_run',params,undefined,beforeSend)
+  return selected?.resultMapping==='model'?directoryReceipt(providerId,key,digest,raw,undefined,false):receipt(providerId,key,digest,raw,false)
  }
  async lookup(providerId:string,key:string,known:string|undefined,expectedDigest:string){
-  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},known)
-  return receipt(providerId,key,digest,raw,true,known)
+  const native={idempotency_key:key,tool:'bench_run',include_results:true}
+  const selected=this.#directory?.selection
+  let params:Record<string,unknown>=native
+  if(selected){
+   const mapped=renderPlanArgs(selected.statusTool!.argsTemplate,{requestKey:key})
+   if(selected.resultMapping==='cluskit2'){
+    if(mapped.idempotency_key!==key||Object.entries(mapped).some(([k,v])=>!Object.hasOwn(native,k)||canonicalMcpJson(v)!==canonicalMcpJson(native[k as keyof typeof native])))return fail('benchmark_native_template_mismatch')
+   }else params=mapped
+  }
+  const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',params,known)
+  return selected?.resultMapping==='model'?directoryReceipt(providerId,key,digest,raw,known,true):receipt(providerId,key,digest,raw,true,known)
  }
  /** Read-only chart samples use a proved original-key lookup before a bounded native cursor read. */
  async chartEvents(providerId:string,key:string,jobId:string,expectedDigest:string,fromSeq:number,signal?:AbortSignal){
+  if(this.#directory?.selection.resultMapping==='model')return fail('benchmark_chart_source_unavailable')
   const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:false},jobId,undefined,signal)
   const status=receipt(providerId,key,digest,raw,true,jobId)
   if(status.jobId!==jobId||!['accepted','running','completed','failed','cancelled'].includes(status.state))return fail('benchmark_chart_source_unavailable')
@@ -171,6 +265,7 @@ export class CluskitPool {
  }
  /** Private business API, no agent/RPC accepts a remote job ID without its stored original key. */
  async evidenceEvents(providerId:string,key:string,jobId:string,expectedDigest:string){
+  if(this.#directory?.selection.resultMapping==='model')return fail('benchmark_result_page_missing')
   const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},jobId)
   const status=receipt(providerId,key,digest,raw,true,jobId)
   if(status.jobId!==jobId||status.state!=='completed')return fail('benchmark_not_completed')
@@ -190,7 +285,7 @@ export class CluskitPool {
  }
  async originalLogs(jobId:string,digest:string,selectors:readonly OriginalSelector[]){
   if(!job(jobId)||digest!==this.#pin)return fail('benchmark_binding_mismatch')
-  if(this.#transport.transport!=='stdio')return new Map<string,Buffer>()
+  if(this.#transport?.transport!=='stdio')return new Map<string,Buffer>()
   await this.#checkInstallation();const logs=await nativeOriginals(this.#values.CLUS_TASK_DIR!,jobId,selectors)
   await this.#checkInstallation()
   return logs

@@ -3,6 +3,7 @@ import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-ty
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import {installOpsUiHost,type OpsUiHost} from './host.ts'
 import {fail,fields,id,revision,text,uiNamespace} from './contract.ts'
+import {installMcpPlanning} from './mcp-planning.ts'
 import {installOpsCards} from './cards.ts'
 import {installPolicySettings} from './settings-policy.ts'
 import {settingsBackupInvocations,registerSettingsBackup} from './settings-backup.ts'
@@ -81,6 +82,7 @@ export class OpsUiRemote extends TypertRemoteService{
 }
 export async function apply(ctx:Context){
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
+ if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx)
  const host=installOpsUiHost(ctx)
  installDesktopLifecycle(ctx,host)
  ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})

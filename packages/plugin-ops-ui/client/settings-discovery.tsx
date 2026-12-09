@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
-import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope} from '@cluskit/plugin-ops-mcp'
-import type {ConnectionRow} from './settings-mcp-model.ts'
+import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope,McpPlan} from '@cluskit/plugin-ops-mcp'
+import {unverifiedHost,type ConnectionRow} from './settings-mcp-model.ts'
 import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
@@ -22,18 +22,11 @@ const initial=():DiscoveryDraft=>({name:'',connectionId:'',sourceKind:'inband_ss
 const draftOf=(p:Plan):DiscoveryDraft=>({...initial(),planId:p.planId,revision:p.revision,name:p.name,connectionId:p.connectionId,sourceKind:p.sourceKind,
  rangeMode:p.scope.targets?'targets':'ipRange',range:(p.scope.targets??p.scope.ipRange??[]).join('\n'),bmcRange:p.scope.bmcRange?.join('\n')??'',
  bmcMap:Object.entries(p.scope.bmcMap??{}).map(([k,v])=>k+'='+v).join('\n'),cronExpr:p.cronExpr,timezone:p.timezone,misfirePolicy:p.misfirePolicy,enabled:p.enabled})
-const strict='CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING=yes'
-const clusconf=(s:string)=>s.startsWith('/')&&s.split('/').at(-1)==='clusconf'
 const digest=/^[0-9a-f]{64}$/u
 export function reviewedDiscoverySource(c:ConnectionRow|undefined):DiscoveryBinding|null{
  if(!c?.enabled||c.handshakeState!=='healthy')return null
- const x=c.config,local=x.transport==='stdio'&&clusconf(x.command)&&x.args.length===1&&x.args[0]==='mcp',
-    ssh=x.transport==='ssh_stdio'&&x.command==='/usr/bin/env'&&x.args.length===3&&x.args[0]===strict&&clusconf(x.args[1]!)&&x.args[2]==='mcp'&&
-      !!(x.target.fingerprint||x.target.knownHosts)&&(!x.jump||!!(x.jump.fingerprint||x.jump.knownHosts))
- if(!local&&!ssh)return null
  const entries=tools.map(([name])=>c.tools.find(t=>t.toolName===name))
  if(!entries.every(r=>r?.readOnlyHint===true&&r.destructiveHint!==true&&r.schemaError===null&&digest.test(r.digest)))return null
- // These three methods are reserved for the deterministic lease, not granted to a general agent.
  return {revision:c.revision,discoverDigest:entries[0]!.digest,statusDigest:entries[1]!.digest,streamDigest:entries[2]!.digest}
 }
 const fail=(code:string):never=>{throw Error(code)}
@@ -110,21 +103,24 @@ function safeError(e:unknown){
  if(/bmc_map|bmc_range/u.test(v))return '带外地址映射不正确；请使用 节点名=带外地址（可含端口）。'
  return '未能核对发现计划。没有执行发现，请检查连接和配置后重试。'
 }
-function Rows({plans,connections,onEdit}:{plans:Plan[];connections:ConnectionRow[];onEdit:(p:Plan)=>void}){
+type ListedPlan=Plan|(Omit<Plan,'review'>&{selection:McpPlan;reviewState:string;reviewReason:string|null})
+function Rows({plans,connections,onEdit}:{plans:ListedPlan[];connections:ConnectionRow[];onEdit:(p:Plan)=>void}){
  return <ul className="ckd-plans">{plans.map(p=>{
   const c=connections.find(x=>x.connectionId===p.connectionId),r=reviewedDiscoverySource(c)
-  const current=!!r&&r.revision===p.review.revision&&r.discoverDigest===p.review.discoverDigest&&r.statusDigest===p.review.statusDigest&&r.streamDigest===p.review.streamDigest
+  const current='review' in p?('reviewState' in p?p.reviewState!=='needs_review':true)&&!!r&&r.revision===p.review.revision&&r.discoverDigest===p.review.discoverDigest&&r.statusDigest===p.review.statusDigest&&r.streamDigest===p.review.streamDigest:
+    p.reviewState==='ready'&&!!c?.tools.some(t=>t.toolName===p.selection.toolName&&t.digest===p.selection.toolDigest&&!t.schemaError)
   return <li key={p.planId}>
    <span><strong>{p.name}</strong><small>{sources[p.sourceKind]} · {c?.name??'未找到来源'} · 版本 {p.revision}</small></span>
+   {c&&unverifiedHost(c.config)&&<Tag tone="danger">未校验主机身份</Tag>}
    <Tag tone={!current?'warning':p.enabled?'success':'neutral'}>{!current?'来源待复核':p.enabled?'已启用':'已停用'}</Tag>
-   <Button variant="outline" onClick={()=>onEdit(p)}>编辑发现计划</Button>
+   {'review' in p?<Button variant="outline" onClick={()=>onEdit(p)}>编辑发现计划</Button>:<small>{p.selection.toolName} · 从助手复核计划</small>}
    <small className="ckd-schedule">{p.cronExpr} · {p.timezone}{p.enabled&&current&&p.nextScheduledAt? ' · 下次 '+new Intl.DateTimeFormat('zh-CN',{timeZone:p.timezone,dateStyle:'short',timeStyle:'short'}).format(p.nextScheduledAt):''}</small>
   </li>
  })}</ul>
 }
 
 export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
- const [open,toggle]=useState(false),[data,setData]=useState<{plans:Plan[];connections:ConnectionRow[]}|null>(null)
+ const [open,toggle]=useState(false),[data,setData]=useState<{plans:ListedPlan[];connections:ConnectionRow[]}|null>(null)
  const [draft,setDraft]=useState<DiscoveryDraft|null>(null),[review,setReview]=useState<PlanRequest|null>(null),[agree,setAgree]=useState(false)
  const [conflict,setConflict]=useState<Plan|null>(null),[busy,working]=useState(false),[error,setError]=useState(''),[note,setNote]=useState('')
  const core=useRef<AbortController|null>(null)
@@ -135,7 +131,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
   return result.value as T
  },[connection])
  const read=useCallback(async(signal:AbortSignal)=>{
-  const [plans,connections]=await Promise.all([call<Plan[]>('cluskit.ledger/listDiscoveryPlans',signal,{}),call<ConnectionRow[]>('cluskit.mcp/list',signal)])
+  const [plans,connections]=await Promise.all([call<ListedPlan[]>('cluskit.ledger/listDiscoveryPlans',signal,{}),call<ConnectionRow[]>('cluskit.mcp/list',signal)])
   return {plans,connections}
  },[call])
  const reset=()=>{setReview(null);setAgree(false)}
@@ -167,7 +163,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
    reset();setError(safeError(e))
    try{
     const v=await read(c.signal)
-    if(!c.signal.aborted){setData(v);const latest=v.plans.find(x=>x.planId===review.planId);if(latest&&latest.revision!==review.revision)setConflict(latest)}
+    if(!c.signal.aborted){setData(v);const latest=v.plans.find(x=>x.planId===review.planId);if(latest&&'review' in latest&&latest.revision!==review.revision)setConflict(latest)}
    }catch{/* keep the draft and original revision if refresh could not certify a replacement */}
   }finally{if(!c.signal.aborted)working(false);editing.current=false}
  }

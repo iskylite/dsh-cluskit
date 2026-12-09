@@ -4,12 +4,13 @@ import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import type {Gateway} from '@cluskit/plugin-ops-mcp'
 import {AssetIdentity,type ManualAsset} from './identity.ts'
-import {DiscoveryService,type DiscoveryPlanInput,type ScanNowInput} from './discovery.ts'
+import {DiscoveryService,type DiscoveryPlanInput,type ToolDiscoveryPlanInput,type ScanNowInput} from './discovery.ts'
 import {Topology,type TopologyCommit,type TopologyEdit,type InventoryQuery} from './topology.ts'
 import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycle.ts'
 import {clusterTrends,type TrendRange} from './trends.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
+export type {ToolDiscoveryPlanInput}
 export {Lifecycle,lifecycleStates,AssetIdentity,Topology,DiscoveryService,clusterTrends}
 export const name='cluskit-cluster-ledger'
 export const inject=['cluskitDb','opsMcp','typert']
@@ -25,7 +26,7 @@ export class Ledger {
 declare module '@deepseek-ai/cordis' {
  interface Context {cluskitLedger:Ledger;cluskitLedgerRemote:LedgerRemote}
 }
-const methods=['topologySnapshot','saveDiscoveryPlan','listDiscoveryPlans','scanNow','manualRegister','clusterTrends','applyLifecycle','recordDisposition','previewTopologyEdit','commitTopologyEdit','previewDiscoveryBatch','admitDiscoveryBatch','deferDiscoveryBatch','reviewUnpairedMac','assetDetail'] as const
+const methods=['topologySnapshot','saveDiscoveryPlan','saveDiscoveryToolPlan','listDiscoveryPlans','scanNow','manualRegister','clusterTrends','applyLifecycle','recordDisposition','previewTopologyEdit','commitTopologyEdit','previewDiscoveryBatch','admitDiscoveryBatch','deferDiscoveryBatch','reviewUnpairedMac','assetDetail'] as const
 const codec={mode:'src-json'} as const
 function descriptor(method:typeof methods[number]):InvocationDescriptor{
  return {id:`${packageName}#${ledgerNamespace}/${method}`,service:serviceKey,namespace:ledgerNamespace,method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}
@@ -64,6 +65,7 @@ export class LedgerRemote extends TypertRemoteService {
  }
  listDiscoveryPlans(request:unknown){const l=this.owner();fields(request,[]);return l.discovery.listPlans()}
  saveDiscoveryPlan(request:unknown){const l=this.owner();return l.discovery.savePlan(fields<DiscoveryPlanInput>(request,['planId','name','sourceKind','connectionId','scope','cronExpr','timezone','misfirePolicy','revision','enabled','review']))}
+ saveDiscoveryToolPlan(request:unknown){const l=this.owner();return l.discovery.saveToolPlan(fields<ToolDiscoveryPlanInput>(request,['planId','name','sourceKind','scope','cronExpr','timezone','misfirePolicy','revision','enabled','selection'],['name','sourceKind','scope','cronExpr','timezone','misfirePolicy','selection']))}
  scanNow(request:unknown){const l=this.owner();return l.discovery.scanNow(fields<ScanNowInput>(request,['planId','requestKey','revision'],['planId','requestKey']))}
  manualRegister(request:unknown){
   const l=this.owner(),q=fields<Parameters<AssetIdentity['manualRegister']>[0]>(request,['requestKey','asset','reason'],['requestKey','asset'])

@@ -10,13 +10,13 @@ const valid:ConnectionRow={connectionId:'local',revision:2,name:'测试 Cluskit2
 const draft:DiscoveryDraft={name:'类目核验',connectionId:'local',sourceKind:'mcp_source',rangeMode:'targets',range:'node-a\nnode-b',
  bmcRange:'',bmcMap:'node-a=198.51.100.8:443',cronExpr:'0 3 * * *',timezone:'UTC',misfirePolicy:'skip',enabled:false}
 
-it('pins three current reserved tool digests without broad agent grants and refuses unknown or drifted capabilities',()=>{
+it('pins three current capability digests across reviewed transports without broad agent grants and refuses unknown or drifted capabilities',()=>{
  expect(reviewedDiscoverySource(valid)).toEqual({revision:2,discoverDigest:'1'.repeat(64),statusDigest:'2'.repeat(64),streamDigest:'3'.repeat(64)})
  expect(reviewedDiscoverySource({...valid,handshakeState:'drifted'})).toBeNull()
  expect(reviewedDiscoverySource({...valid,tools:valid.tools.slice(0,2)})).toBeNull()
  expect(reviewedDiscoverySource({...valid,tools:[{...valid.tools[0]!,readOnlyHint:null},...valid.tools.slice(1)]})).toBeNull()
  expect(reviewedDiscoverySource({...valid,tools:[{...valid.tools[0]!,destructiveHint:true},...valid.tools.slice(1)]})).toBeNull()
- expect(reviewedDiscoverySource({...valid,config:{transport:'streamable_http',url:'https://example.test/mcp'}})).toBeNull()
+ expect(reviewedDiscoverySource({...valid,config:{transport:'streamable_http',url:'https://example.test/mcp'}})).toEqual(reviewedDiscoverySource(valid))
 })
 it('builds only a bounded canonical scope, explicit IANA time zone, zero default dispatch and typed edit revision',()=>{
  expect(discoveryPlanRequest({...draft,planId:'p',revision:7},valid)).toEqual({...Object.fromEntries(

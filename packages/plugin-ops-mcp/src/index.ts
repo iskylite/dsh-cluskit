@@ -14,6 +14,7 @@ import { Gateway, type ConnectionRef, type ExposedTool, type SaveConnection, typ
 export {openClient} from './transport.ts'
 export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
+export {discoveryAddressInScope} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
 export const name = 'cluskit-ops-mcp'
 export const inject = ['cluskitDb', 'tools', 'agents', 'typert']
@@ -305,3 +306,5 @@ export async function apply(ctx: Context): Promise<void> {
 }
 
 export {compile as compileMcpSchema,canonical as canonicalMcpJson} from './security.ts'
+
+export {mcpPlan,renderPlanArgs,type McpPlan,type PlanTool,type PlanArgs,type PlanJson,type PlanPurpose} from './plan.ts'

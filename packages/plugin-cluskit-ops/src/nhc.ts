@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
-import type {Gateway} from '@cluskit/plugin-ops-mcp'
+import {mcpPlan,renderPlanArgs,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {physicalLeaves} from '@cluskit/plugin-cluster-ledger'
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
@@ -9,7 +9,7 @@ type Wire=Pick<Gateway,'nhcCatalog'|'callNhc'>
 export type Health='healthy'|'unhealthy'|'unknown'
 export interface NhcRequest{targetRef:string;requestKey:string;expectedGeneration?:number;expiresWithinMs?:number}
 export interface NhcResult{evidenceId:string;targetRef:string;requestKey:string;health:Health;checkedAt:number;expiresAt:number;scopeDigest:string;evidenceCallId:string}
-export interface NhcSourceRequest{connectionId:string;revision:number;digest:string;requestKey:string;expectedGeneration:number}
+export interface NhcSourceRequest{connectionId:string;revision:number;digest:string;requestKey:string;expectedGeneration:number;selection?:McpPlan}
 export interface NhcRevokeRequest{requestKey:string;expectedGeneration:number;sourceRevision:number}
 const MAX_AGE=86400_000, TTL=300_000
 const fail=(c:string):never=>{throw Error(c)}
@@ -74,7 +74,7 @@ function inbandScope(d:Tx,ref:string,now:number){
  return {targets,uncovered,digest:hash({ref,targets,uncovered,members})}
 }
 const bound=(d:Tx)=>d.prepare(`SELECT b.* FROM nhc_source_binding b JOIN mcp_connections c ON c.id=b.connection_id AND c.revision=b.connection_revision
- JOIN mcp_connection_tools t ON t.connection_id=c.id AND t.tool_name='nhc' AND t.definition_digest=b.tool_digest
+ JOIN mcp_connection_tools t ON t.connection_id=c.id AND t.tool_name=b.tool_name AND t.definition_digest=b.tool_digest
  JOIN runtime_state r ON r.singleton=1 AND r.recovery_generation=b.generation AND r.recovery_quarantine=0
  WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND t.destructive_hint IS NOT 1`).get()
 function result(d:Tx,evidenceId:string):NhcResult{
@@ -91,9 +91,9 @@ export function verifyNhcEvidence(d:Tx,q:{evidenceId:string;targetRef:string;req
   r.scopeDigest!==inbandScope(d,q.targetRef,q.now).digest)fail('healthy_nhc_evidence_required')
  const audited=d.prepare(`SELECT 1 FROM nhc_evidence_bindings b JOIN nhc_checks n ON n.check_id=b.check_id JOIN mcp_connection_calls c ON c.call_id=n.check_id
    JOIN nhc_evidences e ON e.evidence_id=b.evidence_id WHERE e.evidence_id=? AND e.evidence_sha256=b.wire_digest
-   AND b.generation=? AND n.generation=b.generation AND n.evidence_id=e.evidence_id AND n.binding_revision=? AND n.connection_id=? AND n.connection_revision=? AND n.tool_digest=?
-   AND c.connection_id=n.connection_id AND c.connection_revision=n.connection_revision AND c.status='ok' AND c.outcome_unknown=0 AND c.tool_name='nhc' AND c.session_id='@independent-nhc'
-   AND e.evidence_call_id=c.call_id AND length(e.evidence_sha256)=64`).get(q.evidenceId,s!.generation!,s!.revision!,s!.connection_id!,s!.connection_revision!,s!.tool_digest!)
+   AND b.generation=? AND n.generation=b.generation AND n.evidence_id=e.evidence_id AND n.binding_revision=? AND n.connection_id=? AND n.connection_revision=? AND n.tool_digest=? AND n.tool_name=c.tool_name
+   AND c.connection_id=n.connection_id AND c.connection_revision=n.connection_revision AND c.status='ok' AND c.outcome_unknown=0 AND c.tool_name=? AND c.session_id='@independent-nhc'
+   AND e.evidence_call_id=c.call_id AND length(e.evidence_sha256)=64`).get(q.evidenceId,s!.generation!,s!.revision!,s!.connection_id!,s!.connection_revision!,s!.tool_digest!,s!.tool_name!)
  if(!audited)fail('healthy_nhc_evidence_required')
  return r
 }
@@ -120,14 +120,23 @@ export class NhcService{
  #lifetime=new AbortController()
  constructor(readonly store:Store,readonly gateway:Wire,readonly now=Date.now){}
  source(){return this.store.readTx(d=>{
-  const s=bound(d);return s?{connectionId:String(s.connection_id),revision:Number(s.revision),connectionRevision:Number(s.connection_revision),toolDigest:String(s.tool_digest)}:null
+  const s=bound(d);return s?{connectionId:String(s.connection_id),revision:Number(s.revision),connectionRevision:Number(s.connection_revision),toolDigest:String(s.tool_digest),toolName:String(s.tool_name)}:null
  })}
  bindSource(q:NhcSourceRequest){
   if(!validId(q.connectionId)||!validId(q.requestKey)||!Number.isSafeInteger(q.expectedGeneration)||!Number.isSafeInteger(q.revision)||q.revision<1||!/^[0-9a-f]{64}$/u.test(q.digest))fail('invalid_nhc_binding')
-  this.gateway.nhcCatalog(q)
+  const selection=q.selection===undefined?undefined:mcpPlan(q.selection)
+  if(selection){
+   const sample='192.0.2.1'
+   const args=renderPlanArgs(selection.argsTemplate,{targets:[sample],targetsCsv:sample,requestKey:'validation-only'})
+   if(!JSON.stringify(args).includes(sample)||selection.statusTool)fail('nhc_scope_template_required')
+  }
+  this.gateway.nhcCatalog({...q,...selection?{selection}:{}})
   return this.#sourceAction(q.requestKey,q.expectedGeneration,{kind:'bind',q},(d,generation,v)=>{
-   d.prepare(`INSERT INTO nhc_source_binding VALUES(1,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET connection_id=excluded.connection_id,
-    connection_revision=excluded.connection_revision,tool_digest=excluded.tool_digest,generation=excluded.generation,revision=excluded.revision,updated_at=excluded.updated_at`).run(q.connectionId,q.revision,q.digest,generation,v,this.now())
+   d.prepare(`INSERT INTO nhc_source_binding(singleton,connection_id,connection_revision,tool_digest,generation,revision,updated_at,tool_name,tool_plan_json)
+    VALUES(1,?,?,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET connection_id=excluded.connection_id,
+    connection_revision=excluded.connection_revision,tool_digest=excluded.tool_digest,generation=excluded.generation,revision=excluded.revision,
+    updated_at=excluded.updated_at,tool_name=excluded.tool_name,tool_plan_json=excluded.tool_plan_json`)
+    .run(q.connectionId,q.revision,q.digest,generation,v,this.now(),selection?.toolName??'nhc',selection?JSON.stringify(selection):null)
    return {bindingRevision:v,connectionId:q.connectionId}
   })
  }
@@ -162,8 +171,8 @@ export class NhcService{
     return {replay:true as const,id:String(prior.check_id),evidence:prior.evidence_id===null?null:String(prior.evidence_id)}
    }
    const s=bound(d)??fail('nhc_source_unavailable'),scope=inbandScope(d,q.targetRef,start),id=randomUUID()
-   d.prepare(`INSERT INTO nhc_checks(check_id,request_key,target_ref,generation,binding_revision,connection_id,connection_revision,tool_digest,scope_digest,addresses_json,requested_at,request_digest)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,q.requestKey,q.targetRef,generation,s.revision!,s.connection_id!,s.connection_revision!,s.tool_digest!,scope.digest,JSON.stringify(scope.uncovered.length?[]:scope.targets.map(t=>t.addr)),start,digest)
+   d.prepare(`INSERT INTO nhc_checks(check_id,request_key,target_ref,generation,binding_revision,connection_id,connection_revision,tool_digest,scope_digest,addresses_json,requested_at,request_digest,tool_name)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,q.requestKey,q.targetRef,generation,s.revision!,s.connection_id!,s.connection_revision!,s.tool_digest!,scope.digest,JSON.stringify(scope.uncovered.length?[]:scope.targets.map(t=>t.addr)),start,digest,s.tool_name!)
    return {replay:false as const,id,scope,generation,sourceRevision:Number(s.revision)}
   })
   if(plan.replay){

@@ -1,9 +1,6 @@
 import {isIP} from 'node:net'
-import {posix} from 'node:path'
-import type {ConnectionConfig} from './config.ts'
 import {fail,object} from './security.ts'
 
-export const strictDiscoveryEnv='CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING'
 export type DiscoveryKind='inband_ssh'|'outband_redfish'|'mcp_source'
 export interface DiscoveryScope {
  targets?:string[]
@@ -60,13 +57,11 @@ export function discoveryArgs(kind:DiscoveryKind,value:unknown):Record<string,un
  return {protocol,...(targets?{nodes:(targets as string[]).join(',')}:{ip_range:ip}),...(bmc===undefined?{}:{bmc_range:bmc}),...(mappings?.length?{bmc_map:mappings}:{})}
 }
 
-/** The MCP peer's host pin is not a substitute for verifying the managed hosts it dials. */
-export function verifyDiscoveryProvider(c:ConnectionConfig){
- const trustedPath=(path:string)=>posix.isAbsolute(path)&&posix.basename(path)==='clusconf'
- if(c.transport==='stdio'&&trustedPath(c.command)&&c.args.length===1&&c.args[0]==='mcp'){
-   if(c.env.includes(strictDiscoveryEnv)&&!['yes','true','1','on'].includes(process.env[strictDiscoveryEnv]?.trim().toLowerCase()??''))fail('ssh_discovery_policy_unverified')
-   return
- }
- if(c.transport==='ssh_stdio'&&c.command==='/usr/bin/env'&&c.args.length===3&&c.args[0]===strictDiscoveryEnv+'=yes'&&trustedPath(c.args[1]!)&&c.args[2]==='mcp')return
- fail('ssh_discovery_policy_unverified')
+export function discoveryAddressInScope(scope:DiscoveryScope,address:string,hostname?:string){
+ if(scope.targets)return scope.targets.includes(address)||!!hostname&&scope.targets.includes(hostname)
+ if(isIP(address)!==4)return false
+ const n=address.split('.').reduce((sum,p)=>sum*256+Number(p),0)
+ return [...(scope.ipRange??[]),...(scope.bmcRange??[])].some(r=>{
+  const [start,end]=countRange(r);return n>=start!&&n<=end!
+ })
 }

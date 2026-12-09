@@ -10,7 +10,7 @@ import {compareBenchResults,readBenchOriginal} from './coverage-history.ts'
 import {Incidents} from './incidents.ts'
 import {NhcService,verifyNhcEvidence} from './nhc.ts'
 import {PodDelivery} from './pod-delivery.ts'
-import type {Gateway} from '@cluskit/plugin-ops-mcp'
+import {mcpPlan,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { OpsStore } from '@cluskit/plugin-ops-store'
 import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
@@ -28,6 +28,7 @@ export interface Config {
   benchmark?: {
     cluskit_stdio?: Omit<Extract<BenchProviderConfig,{type:'stdio'}>,'type'>
     fixed_http?: Omit<Extract<BenchProviderConfig,{type:'http'}>,'type'>
+    mcp_directory?: {selection:McpPlan;revision:number}
     limits?: Limits
   }
 }
@@ -39,8 +40,8 @@ const validId=(s:unknown):s is string=>typeof s==='string'&&s.length<=250&&/^[a-
 export function configuration(input:Config):{provider:BenchProviderConfig|null;limits:Limits|null}{
  record(input,['benchmark'])
  if(input.benchmark===undefined)return {provider:null,limits:null}
- const b=input.benchmark;record(b,['cluskit_stdio','fixed_http','limits'])
- if((b.cluskit_stdio===undefined)===(b.fixed_http===undefined))throw Error('exactly_one_benchmark_provider_required')
+ const b=input.benchmark;record(b,['cluskit_stdio','fixed_http','mcp_directory','limits'])
+ if([b.cluskit_stdio,b.fixed_http,b.mcp_directory].filter(x=>x!==undefined).length!==1)throw Error('exactly_one_benchmark_provider_required')
  const limits=b.limits
  if(limits!==undefined){
   record(limits,['revision','maxNodes','maxDevices','maxConcurrentOperations','maxParallelism','observationMaxAgeMs'])
@@ -52,6 +53,10 @@ export function configuration(input:Config):{provider:BenchProviderConfig|null;l
  let provider:BenchProviderConfig
  if(b.cluskit_stdio!==undefined){
   record(b.cluskit_stdio,['command','env']);provider={...b.cluskit_stdio,type:'stdio'}
+ }else if(b.mcp_directory!==undefined){
+  const d=record(b.mcp_directory,['selection','revision'])
+  if(typeof d.revision!=='number'||!Number.isSafeInteger(d.revision)||d.revision<1)throw Error('invalid_benchmark_configuration')
+  provider={type:'directory',selection:mcpPlan(d.selection),revision:d.revision}
  }else{
   record(b.fixed_http,['url','bearerEnv']);provider={...b.fixed_http!,type:'http'}
  }
@@ -73,10 +78,10 @@ export class CluskitOps {
  readonly incidents:Incidents
  readonly #runner:BenchmarkRunner|null
  readonly #evidence:BenchmarkEvidence|null
- constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'>){
+ constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'|'planCatalog'|'callPlannedBenchmark'|'list'>){
   this.#store=store
   const {provider,limits}=configuration(config)
-  this.#pool=provider?new CluskitPool(provider):null
+  this.#pool=provider?new CluskitPool(provider,gateway):null
   this.#limits=limits
   const canVerify=(benchmark:string,parser:string,cards:number)=>cards===0&&autoVerifiableEvidence(benchmark,parser)
   this.profiles=new BenchmarkProfiles(store,undefined,Date.now,canVerify)

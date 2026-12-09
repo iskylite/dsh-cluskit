@@ -70,7 +70,7 @@ test('native web shell: authenticated startup, open a real session, visible comp
     const file=join(home,'cluskit','ops.db')
     expect((await stat(file)).isFile()).toBe(true)
     const verification=new DatabaseSync(file,{readOnly:true})
-    try{expect(verification.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9}])}finally{verification.close()}
+    try{expect(verification.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10}])}finally{verification.close()}
     expect(redact(output)).not.toMatch(/name mismatch|skipping incompatible|uncaught exception/i)
   } finally {
     if(child.exitCode===null && child.signalCode===null)child.kill('SIGTERM')

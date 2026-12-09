@@ -23,7 +23,9 @@ export function inspectDesktopActivity(ctx: Context): Activity {
   }))
   const plans = state.quarantined ? [] : ctx.cluskitLedger.discovery.listPlans().filter(plan => {
     if (!plan.enabled || typeof plan.nextScheduledAt !== 'number') return false
-    try { ctx.opsMcp.discoveryCatalog({connectionId:plan.connectionId,...plan.review});return true } catch { return false }
+    if(plan.reviewState==='needs_review')return false
+    if('review' in plan&&plan.review){try{ctx.opsMcp.discoveryCatalog({connectionId:plan.connectionId,...plan.review});return true}catch{return false}}
+    return ctx.cluskitLedger.discovery.isPlanAvailable(plan.planId)
   }).map(plan=>({id:plan.planId,label:plan.name}))
   return {active:state.active,plans}
 }

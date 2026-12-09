@@ -56,7 +56,7 @@ export class PodRemote extends TypertRemoteService{
  static inject=['cluskitOps','typert']
  constructor(ctx:Context){super(ctx,'cluskitPodRemote',{namespace:'cluskit.pod'})}
  nhcSource(q:unknown){const s=owner(this.ctx);only(q);return s.nhc.source()}
- bindNhc(q:unknown){return owner(this.ctx).nhc.bindSource(only(q,'connectionId','revision','digest','requestKey','expectedGeneration'))}
+ bindNhc(q:unknown){return owner(this.ctx).nhc.bindSource(only(q,'connectionId','revision','digest','requestKey','expectedGeneration','selection'))}
  unbindNhc(q:unknown){return owner(this.ctx).nhc.unbindSource(only(q,'requestKey','expectedGeneration','sourceRevision'))}
  runNhc(q:unknown){return owner(this.ctx).nhc.run(only(q,'targetRef','requestKey','expectedGeneration'))}
  accept(q:unknown){return owner(this.ctx).pod.accept(only(q,'podRef','taskId','revision','requestKey','expectedGeneration'))}

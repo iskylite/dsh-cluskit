@@ -148,3 +148,9 @@
 
 - 本轮 Cluskit 交互和原生菜单对齐使用独立版本 `0.0.0-alpha02`，不覆盖上方的 alpha01 验收记录。八份一方清单、封缄清单、Electron 产品版本、DMG 名和包内 `CluskitReleaseVersion` 使用完整版本；Apple 数字段为 `CFBundleShortVersionString=0.0.0`、`CFBundleVersion=2`。宿主继续锁定 `dsh-v0.2.3-alpha.4`；不沿用 alpha01 的签名应用重打。
 - 发行凭证以本次正式构建完成后生成的 `release-receipt.json`、`desktop-check.log` 和对应 DMG SHA-256 为准。
+
+### 可用性重构
+
+- 阶段 1（D1–D4、C1–C4/C9、E1/E2）：`a2a8b66`；`pnpm typecheck && pnpm test` 516/516；原浏览器运行留下 15 个通过，遗漏的 3 个用例另跑 3/3。
+- 阶段 2（B1–B4、E3）：`2283dc4`；`pnpm typecheck && pnpm test` 518/518；锁定宿主原生审批用例通过。全量浏览器原为 18 通过、1 个旧标签断言失败；更新该断言为新契约后定向通过。
+- 阶段 3（A1–A7、F1–F3）：`pnpm typecheck && pnpm test` 64 文件、524/524；`pnpm test:e2e m1-shell.spec.ts m11-discovery.spec.ts usability-mcp-discovery.spec.ts` 3/3（46.2s）。第三方发现经原生审批、确定性只读执行、原始回执映射与候选复核入库；基准通过已核验目录绑定，第三方状态必须提供原键与确定性退出回执，LLM 不提供退出证据；保留旧 Cluskit2 快速路径及来源回归。

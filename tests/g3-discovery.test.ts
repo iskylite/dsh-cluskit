@@ -5,8 +5,6 @@ import {fileURLToPath} from 'node:url'
 import {afterEach,expect,it,vi} from 'vitest'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
-import {previewConfig} from '../packages/plugin-ops-mcp/src/config.ts'
-import {verifyDiscoveryProvider} from '../packages/plugin-ops-mcp/src/discovery.ts'
 import {DiscoveryService,type DiscoveryPlanInput} from '../packages/plugin-cluster-ledger/src/discovery.ts'
 import {AssetIdentity} from '../packages/plugin-cluster-ledger/src/identity.ts'
 import {discoveryReceipt} from '../packages/plugin-cluster-ledger/src/discovery-receipt.ts'
@@ -37,7 +35,7 @@ async function setup(options:Record<string,unknown>={}){
  const input:DiscoveryPlanInput={name:'read-only synthetic inventory',sourceKind:'mcp_source',connectionId:c.connectionId,
    scope:{targets:['synthetic']},cronExpr:'0 * * * *',timezone:'Asia/Shanghai',misfirePolicy:'skip',
    review:{revision:c.revision,discoverDigest:d('discover'),statusDigest:d('task_status'),streamDigest:d('task_stream')}}
- return {home,c,gateway,identity,service,store,input,settings,time:()=>now,at:(t:number)=>{now=t},
+ return {home,c,gateway,identity,service,store,input,settings,d,time:()=>now,at:(t:number)=>{now=t},
    wire:()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(l=>JSON.parse(l) as {name:string;args:Record<string,unknown>}):[]}
 }
 it('projects source, plan and running without probe; job anchor is stored before polling pages',async()=>{
@@ -126,21 +124,49 @@ it('distinguishes no observations, a sealed failure, stale review and an unavail
  expect(()=>f.service.scanNow({...p,requestKey:'g3-stale-review'})).toThrow('schema_drift_revoked')
  expect(f.wire().filter(x=>x.name==='discover')).toHaveLength(2)
 })
-it('rejects untrusted SSH delegation, invalid or oversized scopes before dispatch',async()=>{
+it('rejects invalid or oversized scopes without dispatch and recognizes the native catalogue independently of the command spelling',async()=>{
  const f=await setup()
  for(const scope of [{ipRange:['192.0.2.0/22']},{targets:['a','a']},{targets:['a:22']},{targets:['a'],bmcRange:['198.51.100.1/32']},{ipRange:['192.0.2.0/24'],bmcRange:['192.0.2.3/32']}])
   expect(()=>f.service.savePlan({...f.input,scope})).toThrow()
- const p=f.gateway.preview({transport:'stdio',command:'/usr/local/bin/clusconf',args:['mcp'],env:['CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING']})
- vi.stubEnv('CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING','0')
- expect(()=>verifyDiscoveryProvider(p.config)).toThrow('ssh_discovery_policy_unverified')
- expect(()=>verifyDiscoveryProvider(previewConfig({transport:'streamable_http',url:'http://127.0.0.1'}).config)).toThrow('ssh_discovery_policy_unverified')
- vi.stubEnv('CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING','yes')
- expect(()=>verifyDiscoveryProvider(p.config)).not.toThrow()
- const target={host:'127.0.0.1',username:'test',auth:'agent',knownHosts:'/fixture/m4/known_hosts'}
- const remote=(command:string,args:string[])=>previewConfig({transport:'ssh_stdio',command,args,target}).config
- expect(()=>verifyDiscoveryProvider(remote('/opt/cluskit/bin/clusconf',['mcp']))).toThrow('ssh_discovery_policy_unverified')
- expect(()=>verifyDiscoveryProvider(remote('/usr/bin/env',['CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING=yes','/opt/cluskit/bin/clusconf','mcp']))).not.toThrow()
+ const config={transport:'stdio',command:process.execPath,args:[fixture],env:['DSH_G3_CONTROL','DSH_G3_LOG','DSH_G3_PROVIDER']}
+ const checked=f.gateway.preview(config),ref=f.gateway.save({name:'same tools, different command',config,previewDigest:checked.digest})
+ const directory=await f.gateway.syncTools(ref),digest=(n:string)=>directory.tools!.find(t=>t.toolName===n)!.digest
+ expect(()=>f.gateway.discoveryCatalog({...ref,discoverDigest:digest('discover'),statusDigest:digest('task_status'),streamDigest:digest('task_stream')})).not.toThrow()
  expect(f.wire()).toEqual([])
+})
+it('executes an explicitly reviewed third-party read plan, then maps only same-row observations into review candidates',async()=>{
+ const f=await setup()
+ const selection={connectionId:f.c.connectionId,toolName:'scan_hosts',toolDigest:f.d('scan_hosts'),
+  argsTemplate:{targets:{$cluskit:'targets'}},resultMapping:'model' as const}
+ const plan=f.service.saveToolPlan({...f.input,selection,enabled:true})
+ expect(f.wire()).toEqual([]) // a saved/approved plan is not an immediate dispatch
+ const r=f.service.scanNow({...plan,requestKey:'third-party-original'})
+ await f.service.drain()
+ expect(f.wire()).toEqual([{name:'scan_hosts',args:{targets:['synthetic']}}])
+ const evidence=f.service.mappingSource(r.leaseId)
+ expect(evidence.data).toMatchObject({inventory:[{host:'synthetic',ip:'192.0.2.8',sn:'THIRD-PARTY-01'},{host:'other',ip:'192.0.2.9',sn:'THIRD-PARTY-02'}]})
+ expect(()=>f.service.mapCandidates(r.leaseId,evidence.sha256,[{kind:'node',address:'192.0.2.8',hostname:'synthetic',serial:'THIRD-PARTY-02'}])).toThrow('mcp_mapping_not_in_evidence')
+ expect(()=>f.service.mapCandidates(r.leaseId,evidence.sha256,[{kind:'node',address:'192.0.2.9',hostname:'other',serial:'THIRD-PARTY-02'}])).toThrow('mcp_mapping_outside_scope')
+ expect(f.service.mapCandidates(r.leaseId,evidence.sha256,[{kind:'node',address:'192.0.2.8',hostname:'synthetic',serial:'THIRD-PARTY-01'}])).toMatchObject({observationCount:1})
+ expect(f.identity.previewBatch(r.leaseId).items.filter(x=>x.status==='ready').length).toBe(1)
+ expect(()=>f.service.mappingSource(r.leaseId)).toThrow('mcp_mapping_unavailable')
+ expect(f.store.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM ops_assets').get()?.n)).toBe(0)
+})
+it('parks a scheduled third-party plan after two explicit failures with a durable assistant notice',async()=>{
+ const f=await setup({fail:true})
+ f.gateway.bindAssistant('fixture-assistant')
+ const selection={connectionId:f.c.connectionId,toolName:'scan_hosts',toolDigest:f.d('scan_hosts'),
+  argsTemplate:{targets:{$cluskit:'targets'}},resultMapping:'model' as const}
+ const p=f.service.saveToolPlan({...f.input,selection,enabled:true,cronExpr:'* * * * *'})
+ f.at(p.nextScheduledAt);f.service.tick();await f.service.drain()
+ expect(f.service.listPlans()[0]).toMatchObject({reviewState:'ready'})
+ f.at(p.nextScheduledAt+60000);f.service.tick();await f.service.drain()
+ expect(f.service.listPlans()[0]).toMatchObject({reviewState:'needs_review',reviewReason:'mcp_plan_provider_failed'})
+ f.at(p.nextScheduledAt+120000);f.service.tick();await f.service.drain()
+ expect(f.wire().map(w=>w.name)).toEqual(['scan_hosts','scan_hosts'])
+ expect(f.store.db.readTx(d=>d.prepare('SELECT session_id,kind,reason FROM mcp_business_notices').all())).toEqual([
+  {session_id:'fixture-assistant',kind:'needs_review',reason:'mcp_plan_provider_failed'}
+ ])
 })
 it('positive UUID/MAC correlation needs observed peers; never turns manager UUID into hardware proof',()=>{
  const uuid='fae84fc0-895c-4ca2-b93b-b84f3868722e', mac='08:11:22:33:44:55'
