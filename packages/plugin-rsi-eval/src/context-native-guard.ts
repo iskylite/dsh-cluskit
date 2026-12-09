@@ -4,6 +4,8 @@ import type {ToolResultMessage} from '@deepseek-ai/dsh-llm'
 import {publicToolName,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {ContextReadTx} from './context-selection.ts'
 
+import {omittedToolMessage} from './context-history.ts'
+
 type Subject=Pick<Session,'id'|'seq'|'inheritedEventCount'|'surface'|'deriveMessages'|'deriveEventMessage'|'readEvents'|'append'>
 type Result=SessionEvent<'tool/result'>
 type Call=SessionEvent<'tool/call'>
@@ -125,7 +127,17 @@ export async function prepareNativeGuard(session:Subject,store:Pick<OpsStore,'re
    const valid=p&&orig&&counts.get(p.receipt)===1?verifiedText(tx,String(session.id),p,orig):null
    let replacement:string|null=quarantineText
    if(p&&valid!==null){
-    if(!p.success)replacement=valid
+    // Reclamation may replace ONLY previously authorized content with the
+    // exact deterministic metadata marker. A caller-supplied marker or raw
+    // fragment is not itself evidence: resolve the previous event locally,
+    // then bind receipt, source edge, full content and result identity.
+    const trusted=orig&&(p.success?orig.data.message:safeResult(orig.data.message,valid))
+    const prev=e.surfaceOp!=='append'&&e.surfaceOp.startSeq===e.surfaceOp.endSeq&&
+     e.sourceEventSeqs?.length===1&&e.sourceEventSeqs[0]===e.surfaceOp.startSeq?history[e.surfaceOp.startSeq]:undefined
+    const marker=trusted&&prev?.type==='tool/result'&&digest(prev.data.message)===digest(trusted)&&
+     digest(current)===digest(omittedToolMessage(trusted,prev.seq))
+    if(marker)replacement=null // no raw receipt preview is re-injected for omitted results
+    else if(!p.success)replacement=valid
     else if(orig&&digest(current)===digest(orig.data.message)){replacement=null;verifiedSuccessIds.add(current.id)}
    }
    if(replacement===null)continue

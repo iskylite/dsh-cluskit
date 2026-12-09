@@ -1,4 +1,4 @@
-import {createUserMessage,type ContextFormed,type Message,type UserMessage} from '@deepseek-ai/dsh-llm'
+import {createUserMessage,type ContextFormed,type Message,type ToolResultMessage,type UserMessage} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-compaction'
 import {createSystemMessage} from '@deepseek-ai/dsh-llm/message'
 import type {Session,SessionSeq,SessionEvent,SessionEventInput} from '@deepseek-ai/dsh-session'
@@ -9,8 +9,9 @@ declare module '@deepseek-ai/dsh-llm' {
   'cluskit-history-fence':{kind:'cluskit-history-fence';form:'notice';summary:string}
  }
 }
+import {conservativeReserve,contextByteCeiling,opsContextPressure,type OpsContextPressure} from './context-budget.ts'
+
 const contextName='cluskit-ops-context'
-const hardBytes=512*1024
 type AgentSession=Readonly<{session:Session}>
 type Part={name:string;text:string}
 interface Node {seq:SessionSeq;event:SessionEvent;message:Message|null;turn:number|null}
@@ -70,28 +71,57 @@ function price(value:unknown):Price{
  const encoded=JSON.stringify(value),ascii=encoded.replace(/[^\x00-\x7f]/gu,'').length, bytes=Buffer.byteLength(encoded,'utf8')+1
  return {bytes,tokens:bytes-ascii+Math.ceil(ascii/3)}
 }
-function stillFits(size:Price,window:number,output:number){
- return size.bytes<=hardBytes&&size.tokens+output<=Math.floor(window*0.9)
+/** Local transcript references are relative to this session, never a filesystem
+ * path or a capability to retrieve content. Do not echo a tool-controlled
+ * snippet or an error object: this marker must be safe even on partial errors. */
+export function omittedToolMessage(m:ToolResultMessage,sourceSeq:SessionSeq):ToolResultMessage{
+ const bytes=Buffer.byteLength(JSON.stringify(m.content))
+ const text='[已省略工具结果] '+(m.isError?'调用失败':'调用返回')+'；'+m.content.length+' 个内容块，'+bytes+' 字节。原文见本机会话事件 #'+sourceSeq+'。'
+ return {...m,content:[{type:'text',text}]}
+}
+export interface HistoryOptions{
+ /** Fence stale projections and cap each result; give native compaction first chance at total pressure. */
+ onlySanitize?:boolean
+ actions?:string[]
+ onPressure?:(pressure:OpsContextPressure)=>void
+ /** Non-message overhead from the fully assembled request, when available. */
+ extra?:Readonly<Price>
+ /** Only owner-proven native summaries qualify for a safe provenance-only
+  * replacement. A legacy opaque checkpoint is not automatically trusted. */
+ trustedCheckpointSeqs?:ReadonlySet<SessionSeq>
+}
+export function toolResultByteLimit(window:number){
+ // Don't let one tool take the entire input; large windows still do not need
+ // to replay more than 64 KiB of any one result on every later model step.
+ return Math.min(64*1024,Math.floor(contextByteCeiling(window)/8))
+}
+function retainedToolCost(m:ToolResultMessage):Price{
+ const base=price(m)
+ // File blocks are already on disk and enter as small host-generated handles;
+ // a retained image can expand to substantially more than its JSON reference.
+ const extra=m.content.reduce((n,b)=>b.type==='image'&&!b.offloaded?n+Math.ceil(b.attachment.bytes/3)*4:n,0)
+ return plus(base,{bytes:extra,tokens:extra})
 }
 /**
- * Stage a durable *surface* override before the irreversible provider boundary.
- * The real session keeps every original log event and provenance. This does not
- * summarize with another model or turn notices into false human messages.
- *
- * Only complete, balanced oldest turns are eligible for full omission. Current
- * input, immutable contract/text, system/developer deltas, and paired active
- * tools are never trimmed. Atomic Session.append commits the whole cut together.
+ * Replace on the public Session surface only. Even after a restart, the human
+ * transcript contains every original append event. The atomic batch is
+ * guarded by the same event sequence AND surface generation we inspected.
+ * Caller invokes this after the native guard and only on the ops private route.
  */
-export async function prepareContextHistory(agent:AgentSession,turn:number,pending:readonly UserMessage[],text:string,window:number,output:number):Promise<boolean>{
+export async function prepareContextHistory(agent:AgentSession,turn:number,pending:readonly UserMessage[],text:string,window:number,output:number,options:HistoryOptions={}):Promise<boolean>{
  if(!Number.isSafeInteger(turn)||turn<1||!Number.isSafeInteger(window)||window<1||!Number.isSafeInteger(output)||output<0||typeof text!=='string')return false
+ const reserve=output||conservativeReserve(window),limit=toolResultByteLimit(window)
+ const pressure=(n:Price)=>opsContextPressure({estimated:n.tokens,bytes:n.bytes,reserve,window})
+ const fits=(n:Price)=>!pressure(n).exceeded.length
  const session=agent.session
  const generation=session.surface.contentGeneration,initialSeq=session.seq
  const activeNodes=[...session.surface.nodes],activeSet=new Set(activeNodes)
- const mandatory=pending.reduce((n,m)=>plus(n,price(m)),plus(price(text),{bytes:256,tokens:86}))
- if(!stillFits(mandatory,window,output))return false
+ const pendingContext=pending.some(m=>runtimeParts(m)?.some(p=>p.name===contextName&&p.text===text))
+ let mandatory=pending.reduce((n,m)=>plus(n,price(m)),plus({bytes:256,tokens:86},options.extra??zero))
  const events=await session.readEvents()
  if(session.seq!==initialSeq||session.surface.contentGeneration!==generation)return false
- const history=new Map<SessionSeq,SessionEvent>(), visible=new Map<SessionSeq,Node>(),complete=new Set<number>(),stale=new Set<SessionSeq>()
+ const history=new Map<SessionSeq,SessionEvent>(),visible=new Map<SessionSeq,Node>(),complete=new Set<number>(),stale=new Set<SessionSeq>()
+ const eventTurns=new Map<SessionSeq,number|null>()
  let open:number|null=null
  for(const event of events){
   history.set(event.seq,event)
@@ -100,50 +130,110 @@ export async function prepareContextHistory(agent:AgentSession,turn:number,pendi
    if(event.data.turn===open&&event.data.reason.kind==='completed')complete.add(event.data.turn)
    open=null
   }
-  if(event.type==='user/message'&&runtimeParts(event.data)?.some(part=>part.name===contextName))stale.add(event.seq)
-  if(activeSet.has(event.seq))visible.set(event.seq,{seq:event.seq,event,message:session.deriveEventMessage(event),turn:open})
+  if(event.type==='user/message'&&runtimeParts(event.data)?.some(p=>p.name===contextName))stale.add(event.seq)
+  // Content-only rewrites and local notices may have been recorded many
+  // turns after their origin. An opaque span covering multiple turns never
+  // becomes an ordinary completed turn just because its replacement is old.
+  let owner=event.type==='tool/result'||event.type==='assistant/message'?event.data.turn:open
+  if(event.type==='user/message'&&event.surfaceOp!=='append'){
+   const from=eventTurns.get(event.surfaceOp.startSeq),to=eventTurns.get(event.surfaceOp.endSeq)
+   owner=from!==undefined&&from===to?from:null
+  }
+  eventTurns.set(event.seq,owner)
+  if(activeSet.has(event.seq))visible.set(event.seq,{seq:event.seq,event,message:session.deriveEventMessage(event),turn:owner})
  }
- // Never apply cuts for another concurrently amended live turn.
  if(open!==turn||visible.size!==activeNodes.length)return false
  const nodes=activeNodes.map(seq=>visible.get(seq)!)
- if(nodes.some(n=>matchesStaleSummary(n,history,stale)))return false
+ const activeContext=nodes.some(n=>n.turn===turn&&runtimeParts(n.message)?.some(p=>p.name===contextName&&p.text===text))
+ if(!pendingContext&&!activeContext)mandatory=plus(mandatory,price(text))
+ if(!options.onlySanitize&&!fits(mandatory)){options.onPressure?.(pressure(mandatory));return false}
  const strips=new Map<SessionSeq,Span>()
  for(const n of nodes){
+  if(matchesStaleSummary(n,history,stale)){
+   if(!options.trustedCheckpointSeqs?.has(n.seq))return false
+   strips.set(n.seq,{nodes:[n],message:notice('先前摘要包含已换版运维信息，原文仅供本地查阅。','过期运维摘要已省略')})
+   continue
+  }
   const p=runtimeParts(n.message)
-  if(p?.some(x=>x.name===contextName))strips.set(n.seq,{nodes:[n],message:retainedSections(p)})
+  if(!p?.some(x=>x.name===contextName))continue
+  if(!pendingContext&&n.turn===turn&&p.filter(x=>x.name===contextName).every(x=>x.text===text))continue
+  strips.set(n.seq,{nodes:[n],message:retainedSections(p)})
  }
- let cost=nodes.reduce((n,node)=>plus(n,strips.has(node.seq)?price(strips.get(node.seq)!.message):node.message?price(node.message):zero),mandatory)
- const omitted:Span[]=[]
- if(!stillFits(cost,window,output)){
-  if(output===0)return false // Unknown reservation is not sufficient reason to evict history.
+ const initialPrices=new Map(nodes.map(n=>[n.seq,n.message?.role==='tool'?retainedToolCost(n.message):n.message?price(n.message):zero]))
+ const projectedPrice=(n:Node)=>strips.has(n.seq)?price(strips.get(n.seq)!.message):initialPrices.get(n.seq)!
+ let cost=nodes.reduce((n,node)=>plus(n,projectedPrice(node)),mandatory)
+ const tools=new Map<SessionSeq,SessionEventInput>(),omitted:Span[]=[]
+ const actionCounts=new Map<string,number>()
+ const count=(s:string)=>actionCounts.set(s,(actionCounts.get(s)??0)+1)
+ const shrinkTool=(n:Node,reason:string)=>{
+  if(n.message?.role!=='tool'||n.event.type!=='tool/result'||tools.has(n.seq))return
+  if(n.event.surfaceOp!=='append'&&n.event.surfaceOp.startSeq===n.event.surfaceOp.endSeq){
+   const prev=history.get(n.event.surfaceOp.startSeq)
+   if(prev?.type==='tool/result'&&JSON.stringify(n.message.content)===JSON.stringify(omittedToolMessage(prev.data.message,prev.seq).content))return
+  }
+  const m=omittedToolMessage(n.message,n.seq),saved=minus(initialPrices.get(n.seq)!,price(m))
+  if(saved.bytes<=0||saved.tokens<=0)return
+  cost=minus(cost,saved);count(reason)
+  tools.set(n.seq,['tool/result',{...n.event.data,message:m},
+   {surfaceOp:{op:'replace',startSeq:n.seq,endSeq:n.seq},sourceEventSeqs:[n.seq]}])
+ }
+ // A per-result cap applies even when the whole conversation is far below
+ // its ceiling. No disk writes outside the already durable session log.
+ for(const n of nodes)if(n.message?.role==='tool'&&initialPrices.get(n.seq)!.bytes>limit)shrinkTool(n,'tool_size_cap')
+ if(!options.onlySanitize&&!fits(cost)){
   const byTurn=new Map<number,{first:number;last:number;nodes:Node[]}>()
   for(const [i,node] of nodes.entries()){
    if(node.turn===null||node.turn>=turn||!complete.has(node.turn))continue
    const group=byTurn.get(node.turn)
-   if(group){group.last=i;group.nodes.push(node)}
-   else byTurn.set(node.turn,{first:i,last:i,nodes:[node]})
+   if(group){group.last=i;group.nodes.push(node)}else byTurn.set(node.turn,{first:i,last:i,nodes:[node]})
   }
   for(const [,g] of [...byTurn].sort(([a],[b])=>a-b)){
-   if(stillFits(cost,window,output))break
-   if(g.last-g.first+1!==g.nodes.length||!paired(g.nodes)||
+   if(fits(cost))break
+   if(g.last-g.first+1!==g.nodes.length||
     !g.nodes.some(n=>n.message?.role==='user'&&n.message.source.kind==='user')||
-    !g.nodes.some(n=>n.message?.role==='assistant')||
-    g.nodes.some(n=>n.message?.role==='user'&&n.message.source.kind!=='user'&&n.event.type==='user/message'&&
-      (!stale.has(n.seq)||runtimeParts(n.message)?.some(p=>p.name!==contextName))))continue
-   const saved=g.nodes.reduce((n,m)=>plus(n,strips.has(m.seq)?price(strips.get(m.seq)!.message):m.message?price(m.message):zero),zero)
-   const marker=notice('一轮更早、已完整结束的对话仅从本次模型上下文省略；原始用户消息、回复和配对工具记录仍可查看。','早期完整轮次已从模型上下文省略')
-   const shrinks=minus(saved,price(marker))
-   if(shrinks.bytes<=0||shrinks.tokens<=0)continue
-   cost=minus(cost,shrinks)
-   for(const n of g.nodes)strips.delete(n.seq)
-   omitted.push({nodes:g.nodes,message:marker})
+    !g.nodes.some(n=>n.message?.role==='assistant'))continue
+   // Keep other plugins' control context and nonhuman notices. They are
+   // boundaries, not a reason to give up on a whole completed turn. Never
+   // slice across a call/result pair or remove only part of an unbalanced turn.
+   const segments:Node[][]=[]
+   let segment:Node[]=[]
+   for(const n of g.nodes){
+    const m=n.message,p=runtimeParts(m)
+    const keep=m?.role==='system'||m?.role==='developer'||(m?.role==='user'&&m.source.kind!=='user'&&
+     !(p&&p.length>0&&p.every(x=>x.name===contextName)))
+    if(keep){if(segment.length)segments.push(segment);segment=[]}else segment.push(n)
+   }
+   if(segment.length)segments.push(segment)
+   if(!segments.every(paired))continue
+   for(const span of segments){
+    if(fits(cost))break
+    if(!span.some(n=>n.message?.role==='user'||n.message?.role==='assistant'))continue
+    const saved=span.reduce((v,n)=>plus(v,tools.has(n.seq)&&n.message?.role==='tool'?price(omittedToolMessage(n.message,n.seq)):projectedPrice(n)),zero)
+    const marker=notice('更早、已完整结束的对话片段仅从本次模型上下文省略；原始用户消息、回复和配对工具记录仍可查看。','早期已完成轮次的片段已从模型上下文省略')
+    const shrinks=minus(saved,price(marker))
+    if(shrinks.bytes<=0||shrinks.tokens<=0)continue
+    cost=minus(cost,shrinks)
+    for(const n of span){strips.delete(n.seq);tools.delete(n.seq)}
+    omitted.push({nodes:span,message:marker});count('completed_turn')
+   }
   }
  }
- if(!stillFits(cost,window,output))return false // leave the durable session unchanged on failure
+ // Within the active turn, keep the call, result identity, order, and outcome;
+ // replace only result content. Walk the native surface oldest first, never
+ // omitting user instructions, tool inputs, receipts' raw history or ACLs.
+ for(const n of nodes){
+  if(options.onlySanitize||fits(cost))break
+  if(n.turn===turn)shrinkTool(n,'current_turn_tool')
+ }
+ options.actions?.push(...[...actionCounts].map(([kind,n])=>kind+':'+n))
+ options.onPressure?.(pressure(cost))
+ if(!options.onlySanitize&&!fits(cost))return false
  const batch:SessionEventInput[]=[...strips.values(),...omitted].map(s=>{
   const seqs=s.nodes.map(n=>n.seq)
   return ['user/message',s.message,{surfaceOp:{op:'replace',startSeq:seqs[0]!,endSeq:seqs.at(-1)!},sourceEventSeqs:seqs}]
  })
+ if(session.seq!==initialSeq||session.surface.contentGeneration!==generation)return false
+ batch.push(...tools.values())
  if(batch.length)session.append(batch)
  return true
 }

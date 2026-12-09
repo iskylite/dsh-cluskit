@@ -1,0 +1,16 @@
+/* Locked DSH InputBar puts its built-in ContextMeter just outside the public
+   dock list. Only its own named positioning anchor is suppressed, and only
+   beside our private-session seat. Activity, usage, and ordinary docks stay native. */
+[data-composer-dock]:has([data-cluskit-ops-pressure]) > span[style*="--dsh-context-"] { display: none; }
+.cluskit-pressure-trigger {
+ display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 0;
+ padding: 1px 8px; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary);
+ font: inherit; font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+ line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px)); font-variant-numeric: tabular-nums;
+ white-space: nowrap; cursor: pointer;
+}
+.cluskit-pressure-trigger:hover,.cluskit-pressure-trigger[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
+.cluskit-pressure-trigger[data-over] { font-weight: 600; }
+.cluskit-pressure-details dl { margin: 0; }
+.cluskit-pressure-details dl > div { display: flex; justify-content: space-between; flex-wrap: wrap; column-gap: 1em; padding-block: 4px; }
+.cluskit-pressure-details dd { margin: 0; font-variant-numeric: tabular-nums; }

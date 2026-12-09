@@ -144,6 +144,7 @@ describe('M8 admission on the real pinned DSH AgentLoop',()=>{
    expect(before.jsonlTypes).not.toContain('turn/end')
    expect(before.attempts[0]?.manifest_id).toMatch(/^[0-9a-f-]+$/u)
    const after=await readFixture('reopen',home);actualTurn(after)
+   expect(after.jsonlTypes).toContain('plugin:cluskit/context-pressure')
    expect(after.pid).not.toBe(before.pid)
    expect(after.requests).toEqual([]);expect(after.prepares).toEqual([])
    expect(after.attempts).toMatchObject([{ordinal:1,state:'indeterminate',reason:'process_interrupted_after_admission',

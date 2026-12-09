@@ -1,4 +1,4 @@
-/** Materialize the pinned, unmodified upstream Web surface except for its single MCP registration. */
+/** Materialize the pinned, unmodified upstream Web surface with its single MCP registration and four preset-local compaction backends selected by the product. */
 import { createHash } from 'node:crypto'
 import { readFileSync, mkdirSync } from 'node:fs'
 import {writeGeneratedFile} from './write-generated-file.ts'
@@ -20,6 +20,13 @@ export function stripNativeManager(text: string): string {
   if (text.split(nativeRow).length !== 2) throw new Error('Pinned Web MCP registration is missing, changed or ambiguous')
   return text.replace(nativeRow,'')
 }
+// Web disables its root compactor. Each of the four presets has its own scoped
+// service and keeps its upstream hooks, options and region implementation.
+const nativeCompactionRow = "              - id: compaction-basic\n                name: '@deepseek-ai/dsh-compaction-basic'\n"
+export function selectCompactionBackend(text:string):string {
+  if(text.split(nativeCompactionRow).length!==2)throw Error('Pinned preset compaction registration is missing, changed or ambiguous')
+  return text.replace(nativeCompactionRow,nativeCompactionRow.replace('@deepseek-ai/dsh-compaction-basic','@cluskit/plugin-rsi-eval/native-compaction'))
+}
 export function prepareBundle(): void {
   const manifest = JSON.parse(readFileSync(join(source,'package.json'),'utf8'))
   const paths = Object.keys(pins)
@@ -29,7 +36,7 @@ export function prepareBundle(): void {
   const outputs = paths.map(path => {
     const text = readFileSync(join(source,path),'utf8')
     if (createHash('sha256').update(text).digest('hex') !== pins[path]) throw new Error('Unexpected upstream patch: '+path)
-    return [join(bundle,'dist',path),path === 'cordis.patch.yml' ? stripNativeManager(text) : text] as const
+    return [join(bundle,'dist',path),path === 'cordis.patch.yml' ? stripNativeManager(text) : selectCompactionBackend(text)] as const
   })
   for (const [dest, text] of outputs) {
     mkdirSync(dirname(dest),{recursive:true})

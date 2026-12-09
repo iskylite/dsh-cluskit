@@ -208,6 +208,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-llm@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)))
+      '@deepseek-ai/dsh-session-projection':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-session-data@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-session@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-llm@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)))))(@deepseek-ai/dsh-session@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-llm@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))))
       '@deepseek-ai/dsh-session-query':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(adcee242eec1f94087b3c96420935718)
@@ -296,6 +299,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-workspace':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
+      '@deepseek-ai/dsh-token-meter':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(e4c0f3a070f1500259f20cdabe017911)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -317,6 +323,9 @@ importers:
       '@deepseek-ai/dsh-compaction':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(cbe406d302908f5a8b09e4c2fdf92f3e)
+      '@deepseek-ai/dsh-compaction-basic':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(780c2489799dc1d93ecd9abbc48fa710)
       '@deepseek-ai/dsh-deepseek-llm-api-extensions':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)

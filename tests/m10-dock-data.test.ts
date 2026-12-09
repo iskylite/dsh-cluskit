@@ -91,7 +91,7 @@ it('checks the actual Typert owner and authoritative session on every Dock read'
  const load=(name:string,mod=base)=>import(pathToFileURL(mod.resolve(name)).href) as Promise<any>
  const {Context}=await load('@deepseek-ai/cordis',dsh),ctx=new Context()
  try{
-  for(const name of ['typert-registry','api-remote-access','api-gateway'])await ctx.plugin((await load('@deepseek-ai/dsh-'+name)).default)
+  for(const name of ['typert-registry','api-remote-access','api-gateway','session-projection'])await ctx.plugin((await load('@deepseek-ai/dsh-'+name)).default)
   ctx.provide('cluskitDb',f.store)
   await installUi(ctx)
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)

@@ -12,6 +12,7 @@ import {apply as applyPiAiProviderRow} from '@deepseek-ai/dsh-llm-pi-ai/provider
 import NativeDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-native'
 import BrowseDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-browse'
 import type {StreamChunk} from '@deepseek-ai/dsh-llm'
+import {contextByteCeiling} from './context-budget.ts'
 
 declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions' {
   interface DeepSeekLlmApiExtensionMap { cluskit_request_guard: null }
@@ -35,6 +36,8 @@ export interface ProviderWireGuard {
   readonly sessionId?: string|undefined
   readonly purpose?: string|undefined
   readonly signal: AbortSignal
+  /** Same per-route bound already applied to the host envelope. */
+  readonly byteCeiling?: number
   /** Sync SQLite/domain fence. A proof is supplied at native body finalization or at pi-ai header preparation. */
   check(proof?: NativeWireProof): void
   /** Must synchronously abort the exact signal observed by the native adapter. */
@@ -230,7 +233,8 @@ workspace-files @deepseek-ai/dsh-api-workspace-files
 }
 
 // Alpha.3 ships the public FiberState as a declaration-only const enum.
-const pinnedRow=(options:{id?:string;name?:string})=>typeof options.id==='string'&&typeof options.name==='string'&&dshIdPkgPairs.get(options.id)===options.name
+const pinnedRow=(options:{id?:string;name?:string})=>typeof options.id==='string'&&typeof options.name==='string'&&
+ (dshIdPkgPairs.get(options.id)===options.name||options.id==='compaction-basic'&&options.name==='@cluskit/plugin-rsi-eval/native-compaction')
 const fiberState={active:2 as FiberState.ACTIVE,failed:3 as FiberState.FAILED,disposed:4 as FiberState.DISPOSED}
 const valueAt=(value:unknown,key:string):unknown=>
   (value!==null&&(typeof value==='object'||typeof value==='function'))?Reflect.get(value,key):undefined
@@ -302,7 +306,7 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
     return provider===undefined?registered.some(row=>matches(row.id)):matches(provider)
   }catch{return false}
 }
-const limit = 512 * 1024
+const defaultWireCeiling = contextByteCeiling(128*1024)
 const errorCode = (error: unknown) => error instanceof Error && /^[a-z_]{2,96}$/u.test(error.message)
   ? error.message : 'ops_physical_wire_blocked'
 
@@ -397,12 +401,18 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
           const bytes = Buffer.byteLength(raw)
           const maxTokens = request.body.max_tokens
           if (typeof maxTokens !== 'number' || !Number.isSafeInteger(maxTokens) || maxTokens < 1) throw Error('unknown_output_reservation')
-          if (bytes > limit) throw Error('ops_physical_wire_budget_exceeded')
           // Conservative UTF-8 upper estimate as in the request-envelope guard;
           // one byte per non-ASCII byte, one token per three ASCII characters.
           const ascii = raw.replace(/[^\x00-\x7f]/gu, '').length
           const estimatedTokens = Math.ceil(ascii/3) + bytes - ascii
-          frame.pending = {bytes,maxTokens,estimatedTokens,sha256:createHash('sha256').update(raw).digest('hex')}
+          const proof={bytes,maxTokens,estimatedTokens,sha256:createHash('sha256').update(raw).digest('hex')}
+          if(bytes>(frame.guard.byteCeiling??defaultWireCeiling)){
+            // Report the measured denial before stopping the physical adapter;
+            // the independent guard still blocks if the reporting hook returns.
+            frame.guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
+            throw Error('ops_physical_wire_budget_exceeded')
+          }
+          frame.pending = proof
           frame.guard.check()
         } catch (error) {
           deny(frame,error)
@@ -424,6 +434,7 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
           if (!proof) throw Error('ops_physical_body_not_observed')
           frame.guard.signal.throwIfAborted()
           frame.guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
+          if(proof.bytes>(frame.guard.byteCeiling??defaultWireCeiling))throw Error('ops_physical_wire_budget_exceeded')
         } catch (error) {
           deny(frame,error)
         }

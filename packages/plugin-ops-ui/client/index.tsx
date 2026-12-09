@@ -20,6 +20,7 @@ import {installProductIdentity} from './product-identity.tsx'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
 import {mountOpsTurnError} from './ops-error-view.tsx'
+import {mountOpsPressure} from './context-pressure.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {assistantHeroRules,installNewSessionNavigation,type WorkspaceList} from './session-navigation.tsx'
 import {installDock} from './dock.tsx'
@@ -314,6 +315,7 @@ export function apply(ctx:Context){
  const mountSession=()=>{
   const releases=[
    mountOpsTurnError(slots),
+   mountOpsPressure(slots,store),
    slots.inject('conversation.input.dock',()=>slots.register({name:'conversation.input.dock',id:'cluskit-task-dock',order:80},()=> <TaskDock {...shared}/>)),
    slots.inject('conversation.input.model',()=>slots.register({name:'conversation.input.model',priority:-10},
     ()=> <Policy {...shared}/>)),

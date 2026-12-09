@@ -3,23 +3,24 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { bundle, nativeRow, prepareBundle, root, stripNativeManager } from '../scripts/prepare-bundle.ts'
+import { bundle, nativeRow, prepareBundle, root, selectCompactionBackend, stripNativeManager } from '../scripts/prepare-bundle.ts'
 import { installProfile } from '../scripts/install-profile.ts'
 const dirs:string[]=[]
 function temp(){const dir=mkdtempSync(join(tmpdir(),'cluskit-profile-test-')); dirs.push(dir); return dir}
 afterEach(()=>{for(const dir of dirs.splice(0)) rmSync(dir,{recursive:true,force:true})})
 describe('pinned host profiles',()=>{
-  it('preserves all five upstream layers byte-for-byte except the native manager registration',()=>{
+  it('preserves all five upstream layers byte-for-byte except the exact MCP and preset-local compaction registration rows',()=>{
     prepareBundle()
     const upstream=join(root,'third_party/deepseek-harness/packages/bundle/web-app')
     const manifest=JSON.parse(readFileSync(join(upstream,'package.json'),'utf8'))
     for (const path of manifest.dsh.bundle.patch as string[]) {
       const text=readFileSync(join(upstream,path),'utf8')
-      expect(readFileSync(join(bundle,'dist',path),'utf8')).toBe(path==='./cordis.patch.yml'?text.replace(nativeRow,''):text)
+      expect(readFileSync(join(bundle,'dist',path),'utf8')).toBe(path==='./cordis.patch.yml'?text.replace(nativeRow,''):text.replace("name: '@deepseek-ai/dsh-compaction-basic'","name: '@cluskit/plugin-rsi-eval/native-compaction'"))
     }
   })
   it('refuses a changed or duplicated registration',()=>{
     expect(()=>stripNativeManager('')).toThrow('missing')
+    expect(()=>selectCompactionBackend('')).toThrow('missing')
     expect(()=>stripNativeManager(nativeRow+nativeRow)).toThrow('ambiguous')
   })
   it('never overwrites an unrelated profile',()=>{

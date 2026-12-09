@@ -12,7 +12,7 @@ interface WireFixture {
   cases:{name:string;error:string|null;abort:string|null;nextCount:number;postCount:number;streamOutcome:string[];
     proofs:{bytes:number;sha256:string;estimatedTokens:number;maxTokens:number;sequence:number}[]}[]
   ordinary:string[]
-  confirmedBoundary:number
+  measuredBoundaries:number
   piKinds:Record<string,string|null>
   piCases:{name:string;error:string|null;abort:string|null;entered:number;postCount:number;outcomes:string[];
     proofs:{sequence:number;sha256:string}[];envelope:{sha256:string}}[]
@@ -45,14 +45,15 @@ it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes
     for (const key of ['after-auth','late']) expect(selected[key]).toMatchObject({
       error:'fixture_rights_revision_changed',abort:'fixture_rights_revision_changed',nextCount:1,postCount:0,proofs:[],
     })
-    expect(selected.oversized).toMatchObject({error:'ops_physical_wire_budget_exceeded',nextCount:1,postCount:0,proofs:[]})
+    expect(selected.oversized).toMatchObject({error:'ops_physical_wire_budget_exceeded',nextCount:1,postCount:0,proofs:[{bytes:expect.any(Number),maxTokens:128,sequence:1,sha256:expect.stringMatching(/^[a-f0-9]{64}$/u)}]})
+    expect(selected.oversized!.proofs[0]!.bytes).toBeGreaterThan(512*1024)
     for (const key of ['unsupported','unsealed','unknown-loader-id','forged-native-module']) expect(selected[key]).toMatchObject({
       error:'ops_physical_wire_unavailable',nextCount:0,postCount:0,proofs:[],
     })
     expect(selected.detached).toMatchObject({error:'ops_physical_wire_detached',abort:'ops_physical_wire_detached',nextCount:1,postCount:0,proofs:[]})
     expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
     expect(report.ordinary).toEqual(['stop'])
-    expect(report.confirmedBoundary).toBe(1)
+    expect(report.measuredBoundaries).toBe(2) // One transmitted body, one measured denial.
     expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null})
     expect(report.noConfiguredDefault).toBe(true)
     const pi=Object.fromEntries(report.piCases.map(c=>[c.name,c]))

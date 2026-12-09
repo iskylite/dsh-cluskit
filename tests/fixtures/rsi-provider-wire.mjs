@@ -58,7 +58,7 @@ await new Promise((resolve,reject)=>{
 const address=wireServer.address()
 if (address===null || typeof address==='string') throw Error('unexpected loopback address')
 const ctx=new Context(), sessions=[]
-let state='fresh',confirmedBoundary=0
+let state='fresh',measuredBoundaries=0
 try {
   await ctx.plugin(llm.default)
   await ctx.plugin(Loader,{baseUrl:pathToFileURL(dirname(base.resolve('./package.json'))).href+'/'})
@@ -128,7 +128,7 @@ try {
       abort:(reason)=>{abort=reason;signal.abort(Error(reason))},
       check:(proof)=>{
         if (state==='changed' && doesChange) throw Error('fixture_rights_revision_changed')
-        if(proof) {proofs.push(proof);confirmedBoundary++}
+        if(proof) {proofs.push(proof);measuredBoundaries++}
       },
     }
     let prepared
@@ -255,7 +255,7 @@ try {
   }
   state='detach-wait'
   await invoke('detached')
-  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,confirmedBoundary,piKinds,piCases,piPosts,ordinaryPi,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
+  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,measuredBoundaries,piKinds,piCases,piPosts,ordinaryPi,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
 } finally {
   wireServer.closeAllConnections()
   await new Promise(resolve=>wireServer.close(resolve))

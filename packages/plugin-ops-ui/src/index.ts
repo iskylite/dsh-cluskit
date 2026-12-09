@@ -10,8 +10,9 @@ import {settingsBackupInvocations,registerSettingsBackup} from './settings-backu
 import {DockDataService} from './dock-data.ts'
 import {installDesktopLifecycle} from './desktop-lifecycle.ts'
 import {modes,type PolicyMode} from './policy.ts'
+import {installOpsContextPressureProjection} from './context-pressure-projection.ts'
 export const name='cluskit-ops-ui'
-export const inject=['cluskitDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
+export const inject=['cluskitDb','opsMcp','agents','sessions','sessionController','sessionQuery','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
 const methods=['state','openAssistant','rebindAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
 
@@ -82,6 +83,7 @@ export class OpsUiRemote extends TypertRemoteService{
  }
 }
 export async function apply(ctx:Context){
+ await installOpsContextPressureProjection(ctx)
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
  if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx)
  const host=installOpsUiHost(ctx)
