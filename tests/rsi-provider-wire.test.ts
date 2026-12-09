@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -75,3 +75,15 @@ it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes
 
   } finally {await rm(home,{recursive:true,force:true})}
 },20_000)
+
+it('resolves identity-bearing modules as exact peers of the packaged desktop host',async()=>{
+  const manifest=JSON.parse(await readFile(new URL('../packages/plugin-rsi-eval/package.json',import.meta.url),'utf8'))
+  // The real desktop host loads modules from app.asar; the linked Cluskit
+  // plugin consumes peers from that host instead of a second physical copy.
+  for(const name of ['deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
+    'llm-deepseek-api-key','llm-deepseek-account','llm-pi-ai','host-directory-picker-native','host-directory-picker-browse']){
+    const specifier='@deepseek-ai/dsh-'+name
+    expect(manifest.peerDependencies?.[specifier]).toBe('0.2.3-alpha.4')
+    expect(manifest.dependencies?.[specifier]).toBeUndefined()
+  }
+})
