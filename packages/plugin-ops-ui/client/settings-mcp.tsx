@@ -275,18 +275,19 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     <div className="ckm-tags"><Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag>
      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
     {row.tools.length>0&&<>
-     <div className="ckm-scope"><strong>开放范围策略</strong><p>先授权给个人助手；普通会话必须再逐项明确勾选。只读试调不代表已开放给模型。</p></div>
-     <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名称</th><th scope="col">安全属性</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">调试</th></tr></thead><tbody>
+     <div className="ckm-scope"><strong>开放范围策略</strong><p>普通会话仅能另行开放只读工具。写入需逐次确认，破坏性操作需确认两次。</p></div>
+     <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名</th><th scope="col">风险等级</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">需确认</th><th scope="col">调试</th></tr></thead><tbody>
       {row.tools.map(t=>{
        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       return <tr key={t.toolName}><th scope="row">{t.toolName}</th><td><Tag tone={trust.allowed?'success':t.destructiveHint===true||t.readOnlyHint!==true?'danger':'warning'}>{trust.label}</Tag></td>
-        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode==='read_only'} disabled={blocked||stale}
-         onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:'read_only'})}/>:<span aria-label="不允许授权">—</span>}</td>
-        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
+       return <tr key={t.toolName}><th scope="row">{t.toolName}</th><td><Tag tone={trust.risk==='destructive'?'danger':trust.risk==='write'||!trust.allowed?'warning':'success'}>{trust.label}</Tag></td>
+        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode!=='manual_debug_only'} disabled={blocked||stale}
+         onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:trust.risk==='read'?'read_only':'confirmed'})}/>:<span aria-label="待核验">—</span>}</td>
+        <td>{trust.allowed&&trust.risk==='read'?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
          onChange={next=>stage(row,t,{ordinary:next})}/>:<span aria-label="不允许开放">—</span>}</td>
-        <td>{trust.allowed?<div className="ckm-debug"><Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>
+        <td>{trust.risk==='destructive'?'两次':trust.risk==='write'?'一次':'不需要'}</td>
+        <td>{trust.allowed&&trust.risk==='read'?<div className="ckm-debug"><Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>
           <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
-           onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动</span></span></div>:<span className="ckm-help">禁止开放</span>}</td>
+           onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动</span></span></div>:<span className="ckm-help">仅只读可试调</span>}</td>
        </tr>
       })}</tbody></table></div>
     </>}

@@ -1,24 +1,38 @@
 import {randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
 import {ProtocolError,type Client} from '@modelcontextprotocol/client'
-import {ensureToolComponent,formatOpsError,publicToolName,saveConnectionIdentity,type OpsStore} from '@cluskit/plugin-ops-store'
+import {ensureToolComponent,formatOpsError,publicToolName,riskTier,saveConnectionIdentity,type McpRisk,type McpToolMode,type OpsStore} from '@cluskit/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
 import {isRetryableTransportFailure,lastTransportFailure,openClient} from './transport.ts'
-import {archive,canonical,cap,compile,fail,hash,object,reserved,scrub,seal,unseal} from './security.ts'
+import {archive,canonical,cap,compile,fail,hash,object,scrub,seal,unseal} from './security.ts'
 import {discoveryArgs,discoveryTools,verifyDiscoveryProvider,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
 export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>
 export interface ConnectionRef{connectionId:string;revision:number}
 export interface ToolRef extends ConnectionRef{toolName:string;digest:string}
-export interface ExposedTool extends ToolRef{epoch:number;publicName:string;description:string;inputSchema:Record<string,unknown>}
+export interface ExposedTool extends ToolRef{risk:McpRisk;epoch:number;publicName:string;description:string;inputSchema:Record<string,unknown>}
 export interface SaveConnection{connectionId?:string;revision?:number;name:string;config:unknown;previewDigest:string;secrets?:Record<string,string>}
-export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:'read_only'|'manual_debug_only'}
+export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:McpToolMode}
+export interface ConfirmationPrompt {risk:Exclude<McpRisk,'read'>; connectionName:string; toolName:string; endpoint:string; argumentsJson:string; phase:1|2}
+export type ConfirmCall=(prompt:Readonly<ConfirmationPrompt>,signal:AbortSignal)=>Promise<boolean>
 export interface Receipt{callId:string;preview:string;truncated:boolean}
 type CatalogTool=Awaited<ReturnType<Client['listTools']>>['tools'][number]
 interface Pool {revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean}
 const resetGrant='authorized=0,authorized_digest=NULL,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0,authorization_epoch=authorization_epoch+1'
 const noSession='@owner-debug'
+const rowRisk=(name:string,row:{read_only_hint?:unknown;destructive_hint?:unknown})=>
+ riskTier({toolName:name,readOnlyHint:row.read_only_hint===1,destructiveHint:row.destructive_hint===1})
+const hasDisplayControl=(text:string)=>/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text)
+const escapedApprovalArgs=(text:string)=>text.replace(/[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+function approvalEndpoint(c:ConnectionConfig):string{
+ if(c.transport==='stdio')return c.command
+ if(c.transport==='ssh_stdio'){
+   const endpoint=(x:typeof c.target)=>x.username+'@'+x.host+':'+x.port+(x.hostKeyCheck===false?' [未校验主机身份]':'')
+   return (c.jump?endpoint(c.jump)+' → ':'')+endpoint(c.target)+' · '+c.command
+ }
+ return c.url
+}
 const error=(e:unknown)=>e instanceof Error?e.message:String(e)
 function diagnostic(e:unknown,values:Record<string,string>){
  const safe=(text:string)=>cap(String(scrub(text,values))
@@ -267,7 +281,7 @@ export class Gateway {
    if(pin.connectionId!==row.provider_id||pin.revision!==row.provider_revision)fail('provider_binding_mismatch')
    return {row,pin}
  }
- /** NHC is reserved: owner may bind a reviewed source to this one deterministic read-only use. */
+ /** The owner may bind a reviewed NHC source independently of model tool exposure. */
  nhcCatalog(q:ConnectionRef&{digest:string}){
    this.usable()
    const c=this.conn(q.connectionId,q.revision),t=this.row({...q,toolName:'nhc'})
@@ -382,12 +396,13 @@ export class Gateway {
  private assistant(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(id))}
  saveToolScope(q:ToolScope){
    this.usable();const r=this.row(q),mode=q.mode??'read_only'
-   if(typeof q.authorized!=='boolean'||typeof q.ordinary!=='boolean'||!['read_only','manual_debug_only'].includes(mode))fail('invalid_tool_scope')
+   if(typeof q.authorized!=='boolean'||typeof q.ordinary!=='boolean'||!['read_only','manual_debug_only','confirmed'].includes(mode))fail('invalid_tool_scope')
    const allow=q.authorized,ordinary=allow&&q.ordinary
-   if(allow&&(r.schema_error||reserved.has(q.toolName)||q.toolName.startsWith('clus_call')))fail(r.schema_error?'invalid_schema':'reserved_tool')
-   if(allow&&(r.read_only_hint!==1||r.destructive_hint===1))fail('read_only_hint_missing')
+   if(allow&&r.schema_error)fail('invalid_schema')
+   const risk=rowRisk(q.toolName,r)
+   if(allow&&(risk==='read'?mode==='confirmed':mode!=='confirmed'))fail('invalid_tool_scope')
    if(ordinary&&mode!=='read_only')fail('invalid_tool_scope')
-   const widening=allow&&(r.authorized!==1||mode==='read_only'&&r.authorized_mode!=='read_only'||ordinary&&r.expose_to_normal_session!==1)
+   const widening=allow&&(r.authorized!==1||mode!=='manual_debug_only'&&r.authorized_mode!==mode||ordinary&&r.expose_to_normal_session!==1)
    if(widening&&[...this.busy].some(id=>ordinary||this.assistant(id)))fail('revision_conflict: session_busy')
    this.db.writeTx(d=>{const u=d.prepare('UPDATE mcp_connection_tools SET authorized=?,authorized_mode=?,authorized_at_revision=?,authorized_digest=?,expose_to_normal_session=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND EXISTS(SELECT 1 FROM mcp_connections WHERE id=? AND revision=?)').run(allow?1:0,allow?mode:null,allow?q.revision:null,allow?q.digest:null,ordinary?1:0,q.connectionId,q.toolName,q.digest,q.connectionId,q.revision)
      if(!u.changes)fail('revision_conflict')
@@ -397,37 +412,80 @@ export class Gateway {
  tools(sessionId:string):ExposedTool[]{
    if(!sessionId||this.stopped||this.db.getRuntimeState().recovery_quarantine!==0)return []
    const assistant=this.assistant(sessionId)
-   return this.db.readTx(d=>d.prepare(`SELECT t.*,c.revision FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1 AND t.authorized_mode='read_only' AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.schema_error IS NULL AND t.read_only_hint=1 AND t.destructive_hint IS NOT 1 AND (?=1 OR t.expose_to_normal_session=1) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).filter(r=>!reserved.has(String(r.tool_name))&&!String(r.tool_name).startsWith('clus_call')).map(r=>{
-     const cid=String(r.connection_id),raw=String(r.tool_name)
-     return {connectionId:cid,revision:Number(r.revision),toolName:raw,digest:String(r.definition_digest),epoch:Number(r.authorization_epoch),publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}
+   return this.db.readTx(d=>d.prepare(`SELECT t.*,c.revision FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
+     WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1
+     AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.schema_error IS NULL
+     AND (?=1 OR t.expose_to_normal_session=1) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).flatMap(r=>{
+     const cid=String(r.connection_id),raw=String(r.tool_name),risk=rowRisk(raw,r)
+     if(risk==='read'?r.authorized_mode!=='read_only':!assistant||r.authorized_mode!=='confirmed')return []
+     return [{connectionId:cid,revision:Number(r.revision),toolName:raw,digest:String(r.definition_digest),epoch:Number(r.authorization_epoch),risk,
+       publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}]
    }))
  }
  private guard(q:ToolRef,id:string,epoch:number,manual:boolean){
-   this.usable();const r=this.row(q)
-   if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.read_only_hint!==1||r.destructive_hint===1||r.schema_error||reserved.has(q.toolName)||q.toolName.startsWith('clus_call'))fail('tool_not_authorized')
-   if(!manual&&(r.authorized_mode!=='read_only'||(!this.assistant(id)&&r.expose_to_normal_session!==1)))fail('session_not_authorized')
+   this.usable();const r=this.row(q),risk=rowRisk(q.toolName,r)
+   if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
+   if(manual){
+     if(risk!=='read'||!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
+   }else{
+     if(risk==='read'?r.authorized_mode!=='read_only':r.authorized_mode!=='confirmed')fail('tool_not_authorized')
+     if(!this.assistant(id)&&(risk!=='read'||r.expose_to_normal_session!==1))fail('session_not_authorized')
+   }
    return r
  }
- call(id:string,q:ExposedTool,args:unknown,signal?:AbortSignal,nativeCallId?:string){return this.execute(id,q,q.epoch,args,false,signal,nativeCallId)}
+ call(id:string,q:ExposedTool,args:unknown,signal?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall){
+   return this.execute(id,q,q.epoch,args,false,signal,nativeCallId,confirm)
+ }
  debug(q:ToolRef&{args:unknown}){return this.execute(noSession,q,undefined,q.args,true)}
- private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string):Promise<Receipt>{
-   const start=Date.now(),callId=randomUUID(),limit=AbortSignal.timeout(12000),signal=external?AbortSignal.any([limit,external]):limit
+ private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall):Promise<Receipt>{
+   const start=Date.now(),callId=randomUUID()
+   let signal=external??AbortSignal.timeout(12000)
    const c=this.conn(q.connectionId),connectionName=String(c.display_name??c.name)
    // Capture the historical public name from the tool registration when possible (even for a stale closure).
    const currentName=this.db.readTx(d=>publicToolName(d,q.connectionId,q.toolName))
    const publicName=!manual&&'publicName' in q&&typeof q.publicName==='string'?q.publicName:currentName
    let awaitingReply=false,claimed=false,classification='blocked',unknown=false,value:unknown,failed:string|null=null,detail:string|null=null
-   let values:Record<string,string>={},attempted:Pool|undefined,connected:Client|undefined,retried=false,epoch=initialEpoch
+   let values:Record<string,string>={},attempted:Pool|undefined,connected:Client|undefined,retried=false,epoch=initialEpoch,confirmationGeneration:number|undefined
    const precise=(e:unknown)=>connected&&!signal.aborted&&isRetryableTransportFailure(e)?lastTransportFailure(connected)??e:e
    try{
      epoch??=Number(this.row(q).authorization_epoch)
      const r=this.guard(q,id,epoch,manual)
      if(publicName!==currentName)fail('tool_not_authorized')
-     values=this.values(q).values
+     const connection=this.values(q)
+     values=connection.values
      if(!object(args)||!compile(JSON.parse(String(r.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
+     const risk=rowRisk(q.toolName,r),approvalValues=risk==='read'?undefined:canonical(values)
+     const assertGeneration=()=>{
+       if(confirmationGeneration!==undefined&&this.db.getRuntimeState().recovery_generation!==confirmationGeneration)
+         fail('mcp_confirmation_stale')
+     }
+     if(risk!=='read'){
+       if(!confirm||!nativeCallId||!external)throw new Error('mcp_confirmation_unavailable')
+       validId(nativeCallId)
+       const exact=canonical(args),shown=escapedApprovalArgs(exact),endpoint=approvalEndpoint(connection.cfg)
+       const displayed=[connectionName,q.toolName,endpoint,args]
+       if(Buffer.byteLength(shown)+Buffer.byteLength(endpoint)>4096||canonical(scrub(displayed,values))!==canonical(displayed)||
+          [connectionName,q.toolName,endpoint].some(hasDisplayControl))fail('mcp_confirmation_arguments_unsafe')
+       // Both the human and wire see the exact canonical snapshot. A caller or
+       // the approval UI cannot substitute arguments between these operations.
+       args=JSON.parse(exact)
+       confirmationGeneration=Number(this.db.getRuntimeState().recovery_generation)
+       const approvalSignal=AbortSignal.any([external,AbortSignal.timeout(180000)])
+       for(const phase of (risk==='destructive'?[1,2]:[1]) as (1|2)[]){
+         live(approvalSignal);assertGeneration();this.guard(q,id,epoch,manual)
+         if(this.db.readTx(d=>d.prepare('SELECT 1 FROM mcp_connection_calls WHERE session_id=? AND native_call_id=? AND send_with_confirmation=1').get(id,nativeCallId)))
+           fail('mcp_confirmation_already_sent')
+         if(!await bounded(confirm(Object.freeze({risk,connectionName,toolName:q.toolName,endpoint,argumentsJson:shown,phase}),approvalSignal),approvalSignal))
+           fail('mcp_confirmation_denied')
+         live(approvalSignal)
+       }
+     }
+     const wireLimit=AbortSignal.timeout(12000)
+     signal=external?AbortSignal.any([external,signal,wireLimit]):wireLimit
      const prepare=async()=>{
-       live(signal);this.guard(q,id,epoch!,manual)
+       live(signal);assertGeneration();this.guard(q,id,epoch!,manual)
        const wire=this.client(q,signal);attempted=wire.pool;connected=undefined;values=wire.values
+       if(approvalValues!==undefined&&canonical(values)!==approvalValues)fail('mcp_confirmation_stale')
        const client=await bounded(wire.client,wire.signal);connected=client
        const version=await this.checkedCatalog(q,client,wire.signal,wire.values,q.toolName)
        const latest=this.guard(q,id,epoch!,manual);live(wire.signal)
@@ -441,11 +499,15 @@ export class Gateway {
        prepared=await prepare()
      }
      const {wire,client,latest,version}=prepared
-     live(wire.signal);this.guard(q,id,epoch,manual)
+     live(wire.signal);assertGeneration();this.guard(q,id,epoch,manual)
      if(wire.pool.catalogVersion!==version)fail('catalog_changed_during_inspection')
      // Persist the original call id before handing bytes to the wire. From here no retry path exists.
-     this.db.writeTx(d=>d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown,connection_name,public_name,authorization_epoch,definition_digest,native_call_id) VALUES(?,?,?,?,?,?,'timeout',0,?,1,?,?,?,?,?)")
-       .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null))
+     this.db.writeTx(d=>{
+       if(risk!=='read'&&d.prepare('SELECT 1 FROM mcp_connection_calls WHERE session_id=? AND native_call_id=? AND send_with_confirmation=1').get(id,nativeCallId!))
+         fail('mcp_confirmation_already_sent')
+       d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown,connection_name,public_name,authorization_epoch,definition_digest,native_call_id,send_with_confirmation) VALUES(?,?,?,?,?,?,'timeout',0,?,1,?,?,?,?,?,?)")
+        .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,Number(risk!=='read'))
+     })
      claimed=true;awaitingReply=true
      const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
      awaitingReply=false

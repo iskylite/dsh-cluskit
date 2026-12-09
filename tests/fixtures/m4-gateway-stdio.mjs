@@ -30,7 +30,9 @@ const definitions = state => [
   },
   { name: 'read_unproven', inputSchema: empty },
   { name: 'read_denied', inputSchema: empty, annotations: { ...proof, readOnlyHint: false } },
-  { name: 'mutating_sample', inputSchema: empty, annotations: { ...proof, destructiveHint: true } },
+   { name: 'mutating_sample', inputSchema: state.writeDrift ? {...arg,maxProperties:1} : arg, annotations: { ...proof, destructiveHint: true } },
+  { name: 'write_sample', inputSchema: arg, annotations: {readOnlyHint:false} },
+  { name: 'clus_call_example', inputSchema: empty, annotations: proof },
   { name: 'bench_run', inputSchema: empty, annotations: proof },
   { name: 'broken_schema', inputSchema: { ...empty, nonsenseKeyword: true }, annotations: proof },
   { name: 'external_schema', inputSchema: { ...empty, $ref: 'https://schemas.invalid/test.json' }, annotations: proof },
@@ -75,6 +77,7 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/tools/list_changed'})+'\n')
     }
     if (name === 'read_sample') send(id, echo('fixture:' + params.arguments.query + ':' + testSecret))
+    else if (name === 'write_sample' || name === 'mutating_sample') send(id, echo('fixture-only receipt: ' + params.arguments.query))
     else if (name === 'no_structured_result') send(id, { content: content('no structured content') })
     else if (name === 'invalid_structured_result') send(id, { content: content('invalid result'), structuredContent: { value: 3 } })
     else if (name === 'read_large') send(id, { content: content(testSecret + '界'.repeat(400_000) + testSecret) })

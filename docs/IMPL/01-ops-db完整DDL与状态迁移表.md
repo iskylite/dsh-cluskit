@@ -1699,3 +1699,10 @@ CREATE TABLE rsi_native_history_notices (
  PRIMARY KEY(session_id,event_seq,reason)
 );
 ```
+
+### MIG-009：MCP 风险等级与单次领用
+
+- 迁移重建工具授权表以增加 `authorized_mode='confirmed'`（仅运维助手）。原有授权、Schema 摘要及 epoch 不主动提升或重置。
+- `mcp_tool_exposure_policies.enabled` 仍只表示已人工授权、明确声明只读、未声明破坏性、当前目录匹配的自动调用能力。动态代理至少按写入处理。
+- `mcp_connection_calls.send_with_confirmation=1` 仅在用户确认完毕、最终校验通过且即将发出请求时写入。原始 `(session_id, native_call_id)` 的唯一索引让同一个已确认调用不可重放；丢应答亦不解绑。拒绝与取消不会制造已发送回执。
+- 同一模型调用内通过宿主公开的 `ctx.approval.request` 串行请求一次或两次一次性批准，原始工具调用保持等待并返回结果。不使用只支持每回合一张卡的 ActionCards 提案折叠器。审批日志记录原始 call ID、审批 ID、风险与结果；仅脱敏、安全可完整展示的参数发送给审批 UI。

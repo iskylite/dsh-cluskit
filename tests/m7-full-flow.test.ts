@@ -155,7 +155,8 @@ async function bindNhc(store:TestStore,install:TestInstall){
  const source=new NhcService(store.db,store.gateway)
  source.bindSource({...ref,digest:tool!.digest,requestKey:'bind-g4-nhc',expectedGeneration:1})
  expect(store.gateway.tools('owner-session')).toEqual([])
- expect(()=>store.gateway.saveToolScope({...ref,toolName:'nhc',digest:tool!.digest,authorized:true,ordinary:true})).toThrow()
+ // Binding a known adapter is not a public grant; only an explicit scope update can offer it.
+ expect(store.gateway.tools('ordinary-ungranted')).toEqual([])
  return source
 }
 async function replaceAndRecheck(store:TestStore,source:NhcService,node:string,originalOperationId:string,install:TestInstall){

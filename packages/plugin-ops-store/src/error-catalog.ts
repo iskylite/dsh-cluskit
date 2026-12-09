@@ -34,6 +34,11 @@ export const opsErrorCatalog={
  ops_physical_wire_unavailable:copy('无法核验模型发送路径','此提供方未能通过当前运维请求的发送前核验。','请检查提供方和模型策略，并测试连接。'),
  assistant_already_bound:copy('运维助手已绑定','另一个会话已关联为运维助手。','请打开已有助手，或检查会话绑定设置。'),
  reserved_tool:copy('工具需受控调用','此业务工具不能直接开放给模型调用。','请使用已审核的业务流程。'),
+ mcp_confirmation_unavailable:copy('无法请求用户确认','本次操作未能进入原生确认流程，未发送请求。','请在当前运维助手内重试，并保持会话打开。'),
+ mcp_confirmation_denied:copy('未确认 MCP 操作','用户未同意，本次请求未发送。','如确有需要，请重新发起并逐项核对。'),
+ mcp_confirmation_stale:copy('操作确认已失效','运维运行代数已变化，本次请求未发送。','请在当前设置下重新核对并确认。'),
+ mcp_confirmation_arguments_unsafe:copy('参数无法安全展示','参数包含凭据、控制字符或超出审批显示上限，本次请求未发送。','请缩小操作范围，勿在参数中填写连接凭据。'),
+ mcp_confirmation_already_sent:copy('该请求已发送过','原始调用编号已经领用，系统没有重发。','请先查询原调用的执行结果。'),
  credential_unavailable:copy('连接凭据不可用','所选认证方式没有可用凭据。','请检查凭据配置，不要在会话内粘贴密码或密钥。'),
 } as const satisfies Record<string,OpsErrorCopy>
 const generic=copy('运维请求失败','本次操作未能完成。','请按调用编号核对日志。')

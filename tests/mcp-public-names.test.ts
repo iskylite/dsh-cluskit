@@ -53,7 +53,7 @@ it('migrates a real v7 DB without manufacturing grant/error proof, preserving th
   for(let pass=0;pass<2;pass++){
    const db=new OpsDatabase(file,false,true)
    try{db.readTx(tx=>{
-    expect(tx.prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1').get()?.version).toBe(8)
+    expect(tx.prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1').get()?.version).toBe(9)
     expect(publicToolName(tx,'c','check')).toBe('mcp__my_cluster__check')
     const oldName='mcp__'+createHash('sha256').update(JSON.stringify(['c','check'])).digest('hex').slice(0,12)+'__check'
     expect(tx.prepare("SELECT public_name,error_code,error_detail,authorization_epoch,definition_digest FROM mcp_connection_calls WHERE call_id='r'").get())

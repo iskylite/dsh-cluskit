@@ -85,15 +85,16 @@ it('retains original user draft and requires explicit new compare-and-swap revis
  expect(retried).not.toHaveProperty('secrets')
  expect(message(Error('revision_conflict: unexpected backend text secret=bad'))).not.toContain('bad')
 })
-it('requires a healthy exact catalog and disables drifted, reserved, write and unannotated tools',()=>{
+it('uses one risk classifier for healthy tools without a name deny-list',()=>{
  const valid:ToolRow={toolName:'inspect_nodes',digest:'d'.repeat(64),description:'Read',inputSchema:{},readOnlyHint:true,destructiveHint:false,schemaError:null,authorized:false,mode:null,ordinary:false}
  const c={...row(local()),tools:[valid]}
- expect(toolEligibility(c,valid)).toEqual({allowed:true,label:'已验只读'})
- expect(toolEligibility(c,{...valid,readOnlyHint:null})).toEqual({allowed:false,label:'未声明只读'})
- expect(toolEligibility(c,{...valid,readOnlyHint:false})).toEqual({allowed:false,label:'声明为非只读'})
- expect(toolEligibility(c,{...valid,destructiveHint:true})).toEqual({allowed:false,label:'危险写操作'})
- for(const t of [{...valid,readOnlyHint:null},{...valid,destructiveHint:true},{...valid,toolName:'bench_run'},{...valid,schemaError:'schema_changed'}])
-  expect(toolEligibility(c,t).allowed).toBe(false)
+ expect(toolEligibility(c,valid)).toEqual({allowed:true,label:'只读',risk:'read'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:null})).toEqual({allowed:true,label:'写入',risk:'write'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:false})).toEqual({allowed:true,label:'写入',risk:'write'})
+ expect(toolEligibility(c,{...valid,destructiveHint:true})).toEqual({allowed:true,label:'破坏性',risk:'destructive'})
+ expect(toolEligibility(c,{...valid,toolName:'bench_run'}).risk).toBe('read')
+ expect(toolEligibility(c,{...valid,toolName:'clus_call_example'}).risk).toBe('write')
+ expect(toolEligibility(c,{...valid,schemaError:'schema_changed'}).allowed).toBe(false)
  const grant={...toolDraft(c,valid),authorized:true}
  expect(scopeCurrent(c,grant)).toBe(true)
  expect(scopeCurrent({...c,revision:99},grant)).toBe(false)

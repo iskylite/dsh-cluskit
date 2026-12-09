@@ -1,3 +1,4 @@
+import {riskTier,type McpToolMode} from '../../plugin-ops-store/src/mcp-risk.ts'
 import {opsFailureMessage} from './ops-error-view.tsx'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
@@ -13,7 +14,7 @@ export interface ToolRow {toolName:string;digest:string;description:string;input
 export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
-export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:'read_only'|'manual_debug_only'}
+export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:McpToolMode}
 export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:'',insecureAck:false})
 export const emptyDraft=():Draft=>({name:'',transport:'stdio',command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
  httpMode:'streamable_http',url:'',bearer:'none',bearerEnv:''})
@@ -124,19 +125,16 @@ export function makeSave(d:Draft,checked:{stamp:string;config:ConnectionConfig;d
  return {...p,config:checked.config,previewDigest:checked.digest,...(row?{connectionId:row.connectionId,revision:row.revision}:{}),
   ...(Object.keys(secrets).length?{secrets}:{})}
 }
-const internalTools=new Set(['bench_run','task_stream','task_status','task_list','task_topo','task_cancel','task_artifacts','task_recover','discover','nhc'])
 export function toolEligibility(c:ConnectionRow,t:ToolRow){
- if(internalTools.has(t.toolName)||t.toolName.startsWith('clus_call'))return {allowed:false,label:'受控业务专用'}
- if(t.destructiveHint===true)return {allowed:false,label:'危险写操作'}
- if(t.readOnlyHint===false)return {allowed:false,label:'声明为非只读'}
- if(t.readOnlyHint!==true)return {allowed:false,label:'未声明只读'}
- if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义变更 · 待复核'}
- if(!c.enabled||c.handshakeState!=='healthy')return {allowed:false,label:'未完成连接验证'}
- return {allowed:true,label:'已验只读'}
+ const risk=riskTier(t)
+ if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义变更 · 待复核',risk}
+ if(!c.enabled||c.handshakeState!=='healthy')return {allowed:false,label:'未完成连接验证',risk}
+ return {allowed:true,label:risk==='read'?'只读':risk==='write'?'写入':'破坏性',risk}
 }
 export function toolDraft(c:ConnectionRow,t:ToolRow):ScopeDraft{
- return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,ordinary:t.ordinary,
-  mode:t.mode==='manual_debug_only'?'manual_debug_only':'read_only'}
+ const risk=riskTier(t)
+ return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,
+  ordinary:risk==='read'&&t.ordinary,mode:risk!=='read'?'confirmed':t.mode==='manual_debug_only'?'manual_debug_only':'read_only'}
 }
 export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
  const t=c?.tools.find(x=>x.toolName===d.toolName)
@@ -168,7 +166,7 @@ export function message(error:unknown){
  if(/untrusted_http_endpoint/u.test(s))return '远端只接受 HTTPS 地址；仅本机回环允许 HTTP，且 URL 不得含凭据、查询或片段。'
  if(/credential|invalid_secret_value/u.test(s))return '认证凭据缺失或格式不对。请在专用凭据栏重新输入。'
  if(/invalid_name/u.test(s))return '请输入服务名称。'
- if(/schema|read_only_hint/u.test(s))return '工具定义已变更或不能证明为只读，未授权。请同步目录后重新核验。'
+ if(/schema|read_only_hint/u.test(s))return '工具定义或开放范围不符，未授权。请同步目录后重新核验。'
  if(/quarantine/u.test(s))return '正在恢复隔离，暂不能更改连接或授权。'
  if(/timeout|abort|transport/u.test(s))return '未得到连接确认，请先核对服务状态，再决定是否重试。'
  return '此操作暂未完成，请核对配置、连接状态和授权后重试。'

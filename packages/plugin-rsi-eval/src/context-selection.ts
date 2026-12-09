@@ -1,3 +1,4 @@
+import {riskTier} from '@cluskit/plugin-ops-store'
 import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
@@ -132,7 +133,6 @@ function validRelPath(v:unknown){
  const parts=v.split('/')
  return parts.length<=8&&parts.every(p=>p&&p!=='.'&&p!=='..'&&!p.startsWith('.'))&&['.md','.txt','.log','.csv','.tsv','.json','.yaml','.yml'].includes(extname(v).toLowerCase())
 }
-const privateToolSet=new Set(['bench_run','task_stream','task_status','task_list','task_topo','task_cancel','task_artifacts','task_recover','discover','nhc'])
 export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):SelectionPlan|null{
  if(!safe(input.sessionId))return fail('invalid_context_session')
  if(tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id!==input.sessionId)return null
@@ -214,7 +214,7 @@ export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):Select
  for(const id of strings([...pairNames.keys()],32)){
   const r=receipts.get(input.sessionId,id)
   if(!r||!safe(r.tool_name)||!safe(r.connection_id)||!validInt(r.connection_revision)||!validInt(r.authorization_epoch)||
-     privateToolSet.has(r.tool_name)||r.tool_name.startsWith('clus_call')||
+     riskTier({toolName:r.tool_name,readOnlyHint:true})!=='read'||
      typeof r.preview_text!=='string'||typeof r.args_redacted_json!=='string')continue
   const publicName=r.public_name??publicToolName(tx,r.connection_id,r.tool_name)
   const pair=pairNames.get(id)

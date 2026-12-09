@@ -1,3 +1,4 @@
+import {riskTier} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
 import type {} from '@cluskit/plugin-cluskit-ops'
@@ -40,9 +41,6 @@ export type Proof=z.infer<typeof proof>
 export type CardState='open'|'settled'|'expired'|'unavailable'
 export interface CardView {action:CardAction;title:string;brief:string;state:CardState;actions:string[];subject:Record<string,string>;facts:ActionCardFields}
 
-// Built-in operation providers are never added to the ordinary tools review/control surface.
-const reservedMcpTool=(name:string)=>name.startsWith('clus_call')||['bench_run','task_stream','task_status','task_list','task_topo',
- 'task_cancel','task_artifacts','task_recover','discover','nhc'].includes(name)
 const summary=(b:unknown)=>String(b??'').replace(/[\u0000-\u001f\u007f]/gu,' ').slice(0,160)
 const checks=(ctx:Context,session:string)=>ctx.cluskitDb.readTx(d=>{
  assertAssistant(d,session)
@@ -95,12 +93,12 @@ function catalog(ctx:Context,cid:string){
   const tools=d.prepare(`SELECT tool_name,definition_digest,read_only_hint,destructive_hint,authorized,authorization_epoch,
    authorized_digest,authorized_at_revision,schema_error FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name LIMIT 501`).all(cid)
   if(tools.length>500)throw Error('card_mcp_catalog_too_large')
-  const data=tools.map(t=>({name:String(t.tool_name),digest:String(t.definition_digest),allowed:t.read_only_hint===1&&t.destructive_hint!==1&&!t.schema_error&&!reservedMcpTool(String(t.tool_name)),
+  const data=tools.map(t=>({name:String(t.tool_name),digest:String(t.definition_digest),allowed:!t.schema_error, risk:riskTier({toolName:String(t.tool_name),readOnlyHint:t.read_only_hint===1,destructiveHint:t.destructive_hint===1}),
    authorized:t.authorized===1&&t.authorized_at_revision===c.revision&&t.authorized_digest===t.definition_digest,epoch:Number(t.authorization_epoch??0)}))
   return {revision:Number(c.revision),name:summary(c.name),state:String(c.handshake_state),tools:data}
  })
 }
-function catalogFacts(c:ReturnType<typeof catalog>){return {revision:c.revision,state:c.state,tools:c.tools.map(({name,digest,allowed})=>({name,digest,allowed}))}}
+function catalogFacts(c:ReturnType<typeof catalog>){return {revision:c.revision,state:c.state,tools:c.tools.map(({name,digest,allowed,risk})=>({name,digest,allowed,risk}))}}
 function discoveryReason(status:string){
  if(status==='conflict')return '硬件身份有冲突，不能直接纳管。'
  if(status==='deferred')return '尚待复核，或已暂缓处理。'
@@ -259,7 +257,7 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    if(typeof q.authorized!=='boolean')throw Error('invalid_ops_card_request')
    const tool=catalog(ctx,p.connectionId).tools.find(t=>t.name===toolName&&t.digest===digest)
    if(!tool||(q.authorized&&!tool.allowed))throw Error('card_scope_denied')
-   ctx.opsMcp.saveToolScope({connectionId:p.connectionId,revision:p.revision,toolName,digest,authorized:q.authorized,ordinary:false})
+   ctx.opsMcp.saveToolScope({connectionId:p.connectionId,revision:p.revision,toolName,digest,authorized:q.authorized,ordinary:false,mode:tool.risk==='read'?'read_only':'confirmed'})
    return 'applied'
   }
   case 'cluskit.workspace.publish':{

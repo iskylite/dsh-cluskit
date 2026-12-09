@@ -84,7 +84,7 @@ function BusinessBody({wire,sessionId,decision,act,call}:{wire:Body['proposal'];
    {arr(f.steps).map(x=><p key={val(x.name)}>{val(x.name)}{typeof x.targets==='number'?' · '+x.targets+' 个目标':''}</p>)}{typeof f.reason==='string'&&<p>{f.reason}</p>}</>}
   {action==='cluskit.pod.delivery_gate'&&<><Facts entries={[['交付对象',val(f.name)],['资产状态',<AssetTag state={val(f.assetState)}/>],['独立健康复检',val(f.nhc)]]}/><Denom title="受理基线" row={obj(f.required)}/><Denom title="修订计划" row={obj(f.planned)}/></>}
   {action==='cluskit.mcp.tool_review'&&<><strong>{val(f.name)}</strong><ul className="cluskit-card-items">{tools.map(t=><li key={val(t.name)}>
-   <strong>{val(t.name)}</strong> <small>{t.allowed?'已证明只读':'不允许自动使用'} · {t.authorized?'已授权':'未授权'}</small>
+   <strong>{val(t.name)}</strong> <small>{!t.allowed?'待复核':t.risk==='destructive'?'破坏性 · 逐次二次确认':t.risk==='write'?'写入 · 逐次确认':'只读'} · {t.authorized?'已授权':'未授权'}</small>
    {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<Button variant="outline" size="sm" disabled={inFlight} onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</Button>}
   </li>)}</ul></>}
   {action==='cluskit.workspace.publish'&&<><Facts entries={[['目标文件',val(f.path)],['原 SHA-256',val(f.oldSha256,'新文件')],['新 SHA-256',val(f.digest)],['有效期至',typeof f.expiresAt==='number'?new Date(f.expiresAt).toLocaleString():'未知']]}/>

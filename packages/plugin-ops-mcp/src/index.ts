@@ -3,6 +3,7 @@ import type {} from '@cluskit/plugin-ops-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   TypertRemoteService,
   type InvocationDescriptor,
@@ -146,7 +147,7 @@ export class OpsMcpRemote extends TypertRemoteService {
     const q = fields(request, [...toolFields, 'authorized', 'ordinary', 'mode'])
     const scope: ToolScope = { ...toolRef(q), authorized: boolean(q.authorized), ordinary: boolean(q.ordinary) }
     if (q.mode !== undefined) {
-      if (q.mode !== 'read_only' && q.mode !== 'manual_debug_only') invalid()
+      if (q.mode !== 'read_only' && q.mode !== 'manual_debug_only' && q.mode !== 'confirmed') invalid()
       scope.mode = q.mode
     }
     return gateway.saveToolScope(scope)
@@ -169,12 +170,12 @@ const sameGrant = (a: ExposedTool, b: ExposedTool): boolean =>
   a.connectionId === b.connectionId && a.toolName === b.toolName &&
   a.revision === b.revision && a.digest === b.digest && a.epoch === b.epoch
 
-function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolDefinition {
+function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: ExposedTool): ToolDefinition {
   return {
     name: item.publicName,
     description: item.description,
     parameters: item.inputSchema,
-    timeoutMs: 12_000,
+    timeoutMs: item.risk==='read'?12_000:195_000,
     output: {
       schema: {
         type: 'object', additionalProperties: false, required: ['callId', 'preview', 'truncated'],
@@ -200,7 +201,29 @@ function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolD
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
-      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId)
+      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId, async (prompt, signal) => {
+        // Only the live host's direct model invocation can ask. Never carry an
+        // approval capability through nested programs, RPC, or restored logs.
+        const approval = ctx.get('approval')
+        if (!approval||ctx.agents.get(agent.id)!==agent||agent.id!==agent.session.id||
+            agent.status!=='running'||!exec.toolStep||exec.parent||exec.callId!==exec.rootCallId||
+            agent.session.header.origin||agent.session.header.parentSession||agent.session.header.isSeeded||agent.session.inheritedEventCount!==0)
+          throw new Error('mcp_confirmation_unavailable')
+        const zh = prompt.risk==='destructive'
+          ? (prompt.phase===1?'破坏性操作（确认 1/2）':'破坏性操作（二次确认 2/2）')
+          : '写入操作（确认 1/1）'
+        const en = prompt.risk==='destructive'
+          ? (prompt.phase===1?'Destructive operation (1/2)':'Destructive operation · final confirmation (2/2)')
+          : 'Write operation (1/1)'
+        const details = JSON.stringify([prompt.connectionName,prompt.toolName,item.publicName,prompt.endpoint])
+        return await approval.request({agent,toolName:item.publicName,callId:exec.callId,signal,
+          // Approval audit retains the category, not the arguments. Full,
+          // inert JSON is for the client only, never markdown or model context.
+          reason:'cluskit.mcp.write_confirm: '+prompt.risk+' '+prompt.phase,
+          displayReason:{en:en+' · Connection / tool: '+details+' · Arguments: '+prompt.argumentsJson,
+            zh:zh+' · 连接 / 工具：'+details+' · 参数：'+prompt.argumentsJson},
+        })==='allowed-once'
+      })
     },
   }
 }
@@ -233,7 +256,7 @@ export async function apply(ctx: Context): Promise<void> {
     for (const [name, item] of desired) {
       if (registered.has(name)) continue
       try {
-        const dispose = agent.ctx.tools.register(definitionFor(gateway, agent, item))
+        const dispose = agent.ctx.tools.register(definitionFor(ctx, gateway, agent, item))
         registered.set(name, { item, dispose })
       } catch {
         // A host tool owns the same name, or the agent is already disposing.

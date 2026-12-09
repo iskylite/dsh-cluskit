@@ -68,3 +68,4 @@ export { restore, originalLookup, assertDispatchAllowed, releaseQuarantine } fro
 
 export { publicToolName, saveConnectionIdentity, ensureToolComponent } from './mcp-names.ts'
 export { formatOpsError, lookupOpsError, findOpsError, opsErrorCatalog } from './error-catalog.ts'
+export { riskTier, type McpRisk, type McpToolMode } from './mcp-risk.ts'

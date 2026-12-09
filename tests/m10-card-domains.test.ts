@@ -32,7 +32,7 @@ function node(db:OpsDatabase,now:number,pod=false){
   }
  })
 }
-it('review syncs a real local MCP catalog, refuses unproven/reserved grants, and expires old definitions after resync',async()=>{
+it('review syncs a real local MCP catalog, requires applicable risk scopes, and expires old definitions after resync',async()=>{
  const home=directory(),storage=openStore(home,()=>{}),gateway=new Gateway(storage.db,home),db=storage.db
  try{
   gateway.bindAssistant(sid)
@@ -48,12 +48,17 @@ it('review syncs a real local MCP catalog, refuses unproven/reserved grants, and
   await expect(actOnCard(ctx,sid,empty,'rehandshake',undefined,initial,'sync-card',1)).resolves.toBe('refreshed')
   expect((await cardSnapshot(ctx,sid,empty,1,hash)).state).toBe('expired')
   const proof=await makeProof(ctx,sid,action,{connectionId:saved.connectionId},hash),card=await cardSnapshot(ctx,sid,proof,1,hash)
-  const tools=card.facts.tools as unknown as Array<{name:string;digest:string;allowed:boolean}>
-  for(const toolName of ['mutating_sample','read_unproven','bench_run']){
-   const tool=tools.find(t=>t.name===toolName)!
-   expect(tool.allowed).toBe(false)
-   await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName,digest:tool.digest,authorized:true},card,'deny',1)).rejects.toThrow('card_scope_denied')
-  }
+  const tools=card.facts.tools as unknown as Array<{name:string;digest:string;allowed:boolean;risk:string}>
+  for(const [toolName,risk] of [['mutating_sample','destructive'],['read_unproven','write'],['bench_run','read']])
+   expect(tools.find(t=>t.name===toolName)).toMatchObject({allowed:true,risk})
+  const invalid=tools.find(t=>t.name==='broken_schema')!
+  expect(invalid.allowed).toBe(false)
+  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:invalid.name,digest:invalid.digest,authorized:true},card,'deny',1)).rejects.toThrow('card_scope_denied')
+  const destructive=tools.find(t=>t.name==='mutating_sample')!
+  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:destructive.name,digest:destructive.digest,authorized:true},card,'confirm-risk',1)).resolves.toBe('applied')
+  expect(gateway.tools(sid)).toMatchObject([{toolName:'mutating_sample',risk:'destructive'}])
+  await expect(gateway.debug({connectionId:saved.connectionId,revision:saved.revision,toolName:destructive.name,digest:destructive.digest,args:{query:'not authorized directly'}})).rejects.toThrow(/tool_not_authorized/)
+  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:destructive.name,digest:destructive.digest,authorized:false},card,'revoke-risk',1)).resolves.toBe('applied')
   const tool=tools.find(t=>t.name==='read_sample')!
   expect(tool.allowed).toBe(true)
   await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:tool.name,digest:tool.digest,authorized:true},card,'grant',1)).resolves.toBe('applied')

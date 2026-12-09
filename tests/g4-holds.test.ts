@@ -36,7 +36,7 @@ function release(db:OpsDatabase,outcome:Outcome='completed'){return db.writeTx(d
 describe('G4 stable physical resource fencing and authoritative exit receipts',()=>{
  it('tracks exactly the authoritative fourth migration, never weakens earlier DDLs',()=>{
   const ddl=readFileSync(new URL('../docs/IMPL/01-ops-db完整DDL与状态迁移表.md',import.meta.url),'utf8').split('```sql\n')[4]?.split('\n```')[0]?.trim()
-  expect(ddl).toBe(operationsSql.trim());expect(database().schemaVersion()).toBe(8)
+  expect(ddl).toBe(operationsSql.trim());expect(database().schemaVersion()).toBe(9)
  })
  it('upgrades a genuine v3 database while leaving unbound old operations, request keys and held hardware intact',()=>{
   const home=mkdtempSync(join(tmpdir(),'g4-upgrade-'));roots.push(home)
@@ -51,7 +51,7 @@ describe('G4 stable physical resource fencing and authoritative exit receipts',(
     INSERT INTO physical_holds VALUES('legacy-hold','phys-N1','N1','benchmark','one',1,1,NULL)`)
   }finally{v3.close();chmodSync(file,0o600)}
   const h=openStore(home,()=>{});try{
-   expect(h.db.schemaVersion()).toBe(8)
+   expect(h.db.schemaVersion()).toBe(9)
    expect(originalLookup(h.db,'peer','key-one')).toEqual({providerId:'peer',requestKey:'key-one',remoteJobId:'bench-1'})
    expect(()=>release(h.db)).toThrow('original_operation_binding_required')
    expect(h.db.readTx(d=>d.prepare('SELECT * FROM ops_operation_bindings').all())).toEqual([])

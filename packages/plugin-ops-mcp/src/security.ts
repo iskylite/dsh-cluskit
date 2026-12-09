@@ -25,7 +25,6 @@ export function unseal(home:string,id:string,blob:unknown):Record<string,string>
  return JSON.parse(Buffer.concat([d.update(b.subarray(12,-16)),d.final()]).toString('utf8')) as Record<string,string>
  }catch{return fail('invalid_credential_envelope')}
 }
-export const reserved=new Set(['bench_run','task_stream','task_status','task_list','task_topo','task_cancel','task_artifacts','task_recover','discover','nhc','clus_call','clus_call_readonly','clus_call_mutating'])
 export function scrub(value:unknown,values:Record<string,string>):unknown{
  const list=Object.entries(values).filter(([,v])=>v.length).sort((a,b)=>b[1].length-a[1].length)
  const str=(s:string)=>list.reduce((v,[k,secret])=>v.split(secret).join('[REDACTED:'+k+']'),s)

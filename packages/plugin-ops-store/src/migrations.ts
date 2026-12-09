@@ -11,7 +11,8 @@ export const benchmarkDeliverySql=readFileSync(new URL('../migrations/005_benchm
 export const contextRsiSql=readFileSync(new URL('../migrations/006_context_rsi.sql',import.meta.url),'utf8')
 export const chartReceiptsSql=readFileSync(new URL('../migrations/007_chart_receipts.sql',import.meta.url),'utf8')
 export const mcpUsabilitySql=readFileSync(new URL('../migrations/008_mcp_usability.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=8
+export const mcpRiskSql=readFileSync(new URL('../migrations/009_mcp_risk.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=9
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -21,6 +22,7 @@ const steps=[
   {version:6,sql:contextRsiSql,label:'Context selection, guarded model attempts and signed experience'},
   {version:7,sql:chartReceiptsSql,label:'Immutable scoped chart observations'},
   {version:8,sql:mcpUsabilitySql,label:'Stable public MCP aliases, error receipts and history isolation'},
+  {version:9,sql:mcpRiskSql,label:'MCP risk modes and one-shot confirmed dispatch claims'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 
