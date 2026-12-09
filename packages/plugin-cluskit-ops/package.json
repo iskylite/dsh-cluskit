@@ -13,7 +13,9 @@
   "dependencies": {
     "@cluskit/plugin-cluster-ledger": "workspace:*",
     "@cluskit/plugin-ops-mcp": "workspace:*",
-    "@cluskit/plugin-ops-store": "workspace:*",
+    "@cluskit/plugin-ops-store": "workspace:*"
+  },
+  "peerDependencies": {
     "@deepseek-ai/cordis": "4.2.0-alpha.3",
     "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
     "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4"

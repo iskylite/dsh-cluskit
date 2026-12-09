@@ -80,10 +80,16 @@ it('resolves identity-bearing modules as exact peers of the packaged desktop hos
   const manifest=JSON.parse(await readFile(new URL('../packages/plugin-rsi-eval/package.json',import.meta.url),'utf8'))
   // The real desktop host loads modules from app.asar; the linked Cluskit
   // plugin consumes peers from that host instead of a second physical copy.
-  for(const name of ['deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
+  expect(manifest.peerDependencies?.['@deepseek-ai/cordis']).toBe('4.2.0-alpha.3')
+  for(const name of ['llm','deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
     'llm-deepseek-api-key','llm-deepseek-account','llm-pi-ai','host-directory-picker-native','host-directory-picker-browse']){
     const specifier='@deepseek-ai/dsh-'+name
     expect(manifest.peerDependencies?.[specifier]).toBe('0.2.3-alpha.4')
     expect(manifest.dependencies?.[specifier]).toBeUndefined()
+  }
+  for(const pkg of ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']){
+    const pluginManifest=JSON.parse(await readFile(new URL(`../packages/${pkg}/package.json`,import.meta.url),'utf8'))
+    const hostDeps=Object.keys(pluginManifest.dependencies??{}).filter(dep=>dep.startsWith('@deepseek-ai/'))
+    expect(hostDeps,pkg).toEqual([])
   }
 })
