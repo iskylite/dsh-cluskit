@@ -317,8 +317,6 @@ export function apply(ctx:Context){
    slots.inject('conversation.input.dock',()=>slots.register({name:'conversation.input.dock',id:'cluskit-task-dock',order:80},()=> <TaskDock {...shared}/>)),
    slots.inject('conversation.input.model',()=>slots.register({name:'conversation.input.model',priority:-10},
     ()=> <Policy {...shared}/>)),
-   slots.inject('conversation.composer.dock',()=>slots.register({name:'conversation.composer.dock',id:'activity',order:0,priority:-10},()=>null)),
-   slots.inject('conversation.composer.dock',()=>slots.register({name:'conversation.composer.dock',id:'usage',order:1,priority:-10},()=>null)),
    // Pinned InputBar mounts its below-card dock only for a non-hero session.
    // The native options seat is its mutually exclusive blank-session outlet.
    slots.inject('conversation.hero.options',()=>slots.register({name:'conversation.hero.options',id:'cluskit-assistant-hero',order:90},

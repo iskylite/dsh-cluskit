@@ -167,6 +167,9 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await nativeComposer(page).fill('M9 核对原生会话中的任务面板')
   await nativeComposer(page).press('Enter')
   await expect(page.getByRole('paragraph').filter({hasText:/^M9 本地首轮进行中 · 回执完整$/u})).toBeVisible()
+  // The assistant keeps the native composer statistics; the ops plugin must not shadow them.
+  await expect(page.locator('[data-composer-stat="activity"]')).toBeVisible()
+  await expect(page.locator('[data-composer-stat="usage"]')).toBeVisible()
   await expect(nativePanel(page)).toHaveCount(1)
   await nativePanel(page).click()
   await expect(nativePanel(page)).toHaveAttribute('aria-expanded','true')
