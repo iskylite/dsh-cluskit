@@ -153,5 +153,8 @@
 
 - 阶段 1（D1–D4、C1–C4/C9、E1/E2）：`a2a8b66`；`pnpm typecheck && pnpm test` 516/516；原浏览器运行留下 15 个通过，遗漏的 3 个用例另跑 3/3。
 - 阶段 2（B1–B4、E3）：`2283dc4`；`pnpm typecheck && pnpm test` 518/518；锁定宿主原生审批用例通过。全量浏览器原为 18 通过、1 个旧标签断言失败；更新该断言为新契约后定向通过。
-- 阶段 3（A1–A7、F1–F3）：`pnpm typecheck && pnpm test` 64 文件、524/524；`pnpm test:e2e m1-shell.spec.ts m11-discovery.spec.ts usability-mcp-discovery.spec.ts` 3/3（46.2s）。第三方发现经原生审批、确定性只读执行、原始回执映射与候选复核入库；基准通过已核验目录绑定，第三方状态必须提供原键与确定性退出回执，LLM 不提供退出证据；保留旧 Cluskit2 快速路径及来源回归。
-- 阶段 4（C5–C8）：`pnpm typecheck && pnpm test` 64 文件、525/525；标题/换绑和模型设置定向原生 E2E 2/2，pi-ai/M9 原有策略与隔离用例定向 4/4。最新一条用户消息与序号出站/落账，晚到旧标题无效；原生手动改名、助手换绑后旧历史只留本地、新会话身份重启后保持。无法物理核验的发送及未知预算明确告警，真实授权、可计算上限、严格 Eval 门禁不变。
+- 阶段 3（A1–A7、F1–F3）：`b87be27`；`pnpm typecheck && pnpm test` 64 文件、524/524；`pnpm test:e2e m1-shell.spec.ts m11-discovery.spec.ts usability-mcp-discovery.spec.ts` 3/3（46.2s）。第三方发现经原生审批、确定性只读执行、原始回执映射与候选复核入库；基准通过已核验目录绑定，第三方状态必须提供原键与确定性退出回执，LLM 不提供退出证据；保留旧 Cluskit2 快速路径及来源回归。
+- 阶段 4（C5–C8）：`93987cc`；`pnpm typecheck && pnpm test` 64 文件、525/525；标题/换绑和模型设置定向原生 E2E 2/2，pi-ai/M9 原有策略与隔离用例定向 4/4。最新一条用户消息与序号出站/落账，晚到旧标题无效；原生手动改名、助手换绑后旧历史只留本地、新会话身份重启后保持。无法物理核验的发送及未知预算明确告警，真实授权、可计算上限、严格 Eval 门禁不变。
+
+- 阶段 5（A8）：对齐 SPEC 00/02/03/04/05/07、IMPL 03 与 README，逐项记录原约束 → 新约束 → 原因；SPEC 04 的目录示例经实际编译后的配置解析器校验。统一浏览器审批夹具的普通会话路径，确保真实发出一次普通对话且零 MCP、不以侧栏标题代替消息回执；未放宽审批和重启断言。
+- 最终回归（macOS、Node `24.22.3`）：`pnpm typecheck` 退出 0；`pnpm test` 64 文件、525 通过、0 失败、0 跳过（22.99s，退出 0）；`CLUSKIT_CHROMIUM_EXECUTABLE="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" pnpm test:e2e` 使用锁定宿主、1280×820 和本机隔离夹具，全量 21 通过、0 失败、0 跳过（2.6 分钟，退出 0，1 worker）。末三项为标题与换绑（10.2s）、同轮审批及拒绝/取消/重启（8.3s）、第三方发现与候选纳管（7.0s）。未在生产服务器调度、未发包/安装、未推送；上游源码和指针保持原样。

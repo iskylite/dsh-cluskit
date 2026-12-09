@@ -76,7 +76,7 @@
      - **「双覆盖与证据」** 与 **「回执与资产」**（D-19 双分母覆盖、独立 NHC 复检、工作区 `outputs/` 哈希验真、三元硬件台账与 7d 趋势），见 [05-rightbar-coverage-and-assets.svg](../UI/05-rightbar-coverage-and-assets.svg)。
 5. **原生设置弹窗内容页（`settings.section` 仅注册唯一入口「`Cluskit 运维`」）**：
    - **100% 复用 `824×752` 原生 `ui-settings` 弹窗**——左栏只增加 **一个** 独立导航入口 **「Cluskit 运维」**，右侧通过顶部分段页签切换 4 个完整子页面：
-     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置（新增/编辑模态框见 [12-settings-mcp-add-config.svg](../UI/12-settings-mcp-add-config.svg)，支持 `stdio` / `ssh_stdio` Remote Stdio / `streamable_http & http_sse`）、环境变量遮盖、离线握手、能力同步、逐工具审查、手动试调及 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（零侵入普通会话 UI）；
+     - 子页 1：**「受控 MCP 管理」**（[06-settings-mcp-gateway.svg](../UI/06-settings-mcp-gateway.svg)）— **完整替代其他已安装 MCP 管理插件**，覆盖增删配置（新增/编辑模态框见 [12-settings-mcp-add-config.svg](../UI/12-settings-mcp-add-config.svg)，支持 `stdio` / `ssh_stdio` Remote Stdio / `streamable_http & http_sse`）、环境变量遮盖、离线握手、能力同步、逐工具审查、只读试调及 **「开放范围：个人运维助手 / 同步开放给普通会话」** 控制（零侵入普通会话 UI）；
      - 子页 2：**「模型策略」**（[10-settings-model-policy.svg](../UI/10-settings-model-policy.svg)）— 直接从 DSH 原生 `设置 → 模型` 池中选取模型，分别绑定 **`路由 (Router)` / `执行 (Worker)` / `盲测评测 (Eval)`** 三阶段模型及 **`仅确定性查询（零模型）`** 模式，明确新策略仅对新任务或下回合生效；
      - 子页 3：**「备份与恢复」**（[07-settings-backup-and-quarantine.svg](../UI/07-settings-backup-and-quarantine.svg)）— v3 SHA-256 备份导出/导入、定期策略与 **「恢复隔离中」** 解除台；
      - 子页 4：**「Skill 管理」**（[08-settings-rsi-and-skills.svg](../UI/08-settings-rsi-and-skills.svg) 与 [13-settings-skill-import-and-viewer.svg](../UI/13-settings-skill-import-and-viewer.svg)）— **说明：日常记忆整理与「标记为纠正」主要在个人运维助手对话内自然完成，此处设置页聚焦 Skill 手动多形态导入、正文/资源只读查看、三组离线盲测审查、签核生效与回滚管理**。
@@ -95,25 +95,29 @@
 
 #### 2.1.2 双轨任务推进与卡片按钮职责全表（运行时直推 vs. Agent 介入）
 
+> **本次对齐（原约束 → 新约束 → 原因）**：发现、基准和 NHC 只允许人工配置 → Track B 允许模型提议经目录核验的草稿，Track A 在操作者批准后推进 → 既能理解意图，也保持业务状态、原键复验与物理证据确定。
+
+模型可调用 `ops_propose_discovery_plan`、`ops_propose_benchmark`、`ops_propose_health_check`；各自的原生审批显示连接、工具、风险、参数与摘要，不能依模型自行下发。定时发现出现持续失败或工具变化时通知助手重新选工具。第三方发现仍复用既有的发现候选纳管业务卡；工具的逐调用批准使用宿主原生 Approval，而不是占用既有业务 ActionCard 槽。
+
 | 界面位置 | 按钮 / 动作 | 执行轨道 | 执行机制与结果联动 |
 | :--- | :--- | :--- | :--- |
 | 发现复核卡 | `确认纳管合规节点` / `暂缓忽略` | **Track A（直推，免 Agent）** | RPC 核验发现租约 → `ops.db` 短事务入库为`待调试` → 原地结算原卡 + 发变更轻通知 |
-| 基准预演卡 | `锁定机台并启动基准` | **Track A（直推，免 Agent）** | 检查 `physical_holds` 互斥与指纹 → 落盘 `Operation` 并派发 `Cluskit2` → 原地转`远端运行中` |
+| 基准预演卡 | `锁定机台并启动基准` | **Track A（直推，免 Agent）** | 检查 `physical_holds` 互斥与指纹 → 落盘 `Operation` 并派发至已审基准适配器 → 原地转`远端运行中` |
 | 基准预演卡 | `修订测项预演`（口头改参） | **Track B（Agent 介入）** | 将目标任务写入 Composer 引用，由 Agent 只读核算差异并产出新版预演卡（再走 Track A） |
 | POD 交付卡 | `仅签署完成验收` / `确认上线切换在役` | **Track A（直推，免 Agent）** | 核查双覆盖、NHC 证据未过期及无换件降级 → 短事务切`在役` + 释放占用锁 |
 | MCP 审查卡 | `重新握手校验` / `保存选中只读工具` | **Track A（直推，免 Agent）** | `plugin-ops-mcp` 握手比对摘要 → 更新授权与暴露策略（立即刷新普通会话工具集） |
 | 成果发布卡 | `确认发布至工作区` / `拒绝写入` | **Track A（直推，免 Agent）** | 比对旧文件哈希 → 同目录临时文件原子重命名写入 `outputs/` → 原地结算 |
 | 图表查询卡 | `切换明细数据表` / `导出 CSV` | **本地客户端计算** | 仅对当前已授权卡片可见数据本地切表或导出 CSV，不调模型、不发远程改库 |
 | 右栏「概览/故障」 | `暂停` / `恢复` / `推进维护步骤` | **Track A（直推，免 Agent）** | 更新 `control_intent` / `incident_steps` → `agent.abort()`；步骤 2 根因分析走 Track B 只读调查 |
-| 右栏「作业对账」 | `原键 Lookup 核对` | **Track A（直推，免 Agent）** | 按原 `request_key` 查询 `Cluskit2` 状态并接回 Wait 或结案（不重发新作业） |
-| 右栏「双覆盖与证据」| `重跑独立 NHC 复检` | **Track A（直推，免 Agent）** | 直接触发 `nhc` 确定性健康复检（禁止大模型口头代替复检） |
+| 右栏「作业对账」 | `原键 Lookup 核对` | **Track A（直推，免 Agent）** | 在原提供方按 `request_key` 查询状态并接回 Wait 或结案（不重发新作业） |
+| 右栏「双覆盖与证据」| `重跑独立 NHC 复检` | **Track A（直推，免 Agent）** | 通过已审 NHC 绑定触发确定性健康复检（禁止大模型口头代替复检） |
 | 右栏「回执与资产」| `在对话中引用续办` / `标记为纠正` | **Track B（填入/沉淀）** | 填入 `@task` 到 Composer 待用户发问，或写入纠正样本供设置页离线重放 |
-| 设置页（三 Tab） | MCP 开放开关 / `导出或恢复备份` / `解除隔离` / `签核或回滚 Skill` | **Track A（直推，免 Agent）** | 纯管理配置与确定性后端服务直连，零 LLM 介入 |
+| 设置页 | MCP 开放开关 / `导出或恢复备份` / `解除隔离` / `签核或回滚 Skill` | **Track A（直推，免 Agent）** | 纯管理配置与确定性后端服务直连，零 LLM 介入 |
 | 任一位置 | **`查看详情`** | **前端导航联动** | 打开/切换右栏 DockKit「事项详情」Tab 到对应事项；完整保留主输入框草稿与滚动位置 |
 
 ### 2.2 单一持续时间线下的多任务防膨胀机制
 
-由于「个人运维助手」长期只有一条连续时间线，必须防止多任务并发推进把模型上下文迅速撑爆：
+由于每个时刻只有一条活跃的个人运维助手时间线，必须防止多任务并发推进把模型上下文迅速撑爆：
 1. **主时间线只留“摘要 + 卡片指针”**：模型回复正文与 `ActionCard` 仅保留当前决策摘要与状态徽标；繁重的逐节点实测表格、原始 `Cluskit2` 日志、拓扑明细全部留在 `ops.db`，按需在右侧「事项详情」Tab 渲染或通过只读查询按切片取用；
 2. **显式目标靶向（`conversation.input.dock` 选定 / `@task` 续办）**：在时间线中可针对某一运行中或已暂停事项补充要求、调优先级或执行控制（经由 `task_followups` 绑定准确 `target_task_id` 与 `control_revision`），不会误伤同时间线上的其他并行事项；
 3. **上下文压缩与结构化重注入**：复用 `dsh-compaction-basic` 自动折叠过期轮次，并在每轮 `agent/pre-step` 从 `ops.db` 注入精简的“当前活跃/待决定事项索引摘要”，确保时间线连续运行数周依然保持低 Token 消耗与准确的任务指向。

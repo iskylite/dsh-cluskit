@@ -25,9 +25,9 @@ git submodule update --init --recursive
 
 ## 架构定位与设计原则
 
-1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-cluskit` 中**仅替换 `id: mcp-manager`**（解决原生 MCP 不保留 `readOnlyHint` 注解及默认全量暴露工具的运维安全问题）。
+1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-cluskit` 中使用受控 MCP 网关替换 `mcp-manager`，并由一方插件接替默认标题生成器（仍使用宿主公开标题服务，只发送最新用户文本）。两项均不修改上游源码。
 2. **双入口明确分离 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，界面形态采用 **「左侧固定个人运维助手（单一持续时间线）+ 原生普通会话」**（一期聚焦个人运维助手与右侧详情抽屉，暂不建独立运维工作台页面）：
-   - **个人运维助手**：全局唯一持续时间线，完整承接集群运维持续流程、多任务并发派发与资产状态机推进；
+   - **个人运维助手**：同一时间只激活一个，必要时可由操作者换绑；当前助手承接集群运维持续流程、多任务并发派发与资产状态机推进；
    - **普通会话**：100% 保持 `dsh` 原生体验，禁止触发运维任务派发；**默认不接入任何 MCP**，仅支持按会话可控勾选启用已授权只读 MCP。
    - **Desktop 模式**：复用 `dsh` Electron 壳（关窗后台保活，退出前拦截活跃任务/定时任务提醒）。
    - **Linux Web 模式**：以 `dsh --profile cluskit-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。

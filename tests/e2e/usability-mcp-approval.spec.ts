@@ -65,7 +65,8 @@ async function openRequest(page:Page,s:Scenario){
  const c=nativeComposer(page)
  await expect(c).toBeVisible()
  await c.fill(prompt(s))
- await page.getByRole('button',{name:/^Send message$|^发送消息$/i}).click()
+ await c.press('Enter')
+ await expect(page.getByText(prompt(s),{exact:true})).toBeVisible({timeout:10_000})
 }
 async function expectApproval(page:Page,s:Scenario,step:'1/1'|'1/2'|'2/2'){
  await expect(approval(page)).toHaveCount(1,{timeout:20_000})
@@ -162,17 +163,15 @@ test('Stage 2: same-turn native human approvals, one dispatch, refusal/cancel/re
   const actual=['call:mutating_sample','call:write_sample']
   expect(await calls()).toEqual(actual)
   phase='ordinary has neither write tools nor confirmation UI'
-  const ordinary=await context.newPage()
-  await openWithAuth(ordinary,context,host,false)
-  const plain=ordinary.locator('[role=treeitem][data-row-key^="workspace:"]').filter({has:ordinary.getByText(/^Default workspace$|^默认工作区$/i)})
+  const plain=page.locator('[role=treeitem][data-row-key^="workspace:"]').filter({has:page.getByText(/^Default workspace$|^默认工作区$/i)})
   await plain.hover();await plain.getByRole('button',{name:/^New session in Default workspace$|^在“默认工作区”中新建会话$/i}).click()
-  await openRequest(ordinary,'ordinary')
-  await expect(ordinary.getByText(reply('ordinary'),{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
+  await openRequest(page,'ordinary')
+  await expect(page.getByRole('paragraph').filter({hasText:reply('ordinary')})).toBeVisible({timeout:20_000})
   expect(peer.turns.some(x=>x.scenario==='ordinary'&&x.tools.length>0)).toBe(true)
   expect(peer.turns.filter(x=>x.scenario==='ordinary').flatMap(x=>x.tools.filter(n=>n.startsWith('mcp__')))).toEqual([])
-  await expect(approval(ordinary)).toHaveCount(0)
-  await ordinary.close()
   await expect(approval(page)).toHaveCount(0);expect(await calls()).toEqual(actual)
+  await openAssistant(page)
   phase='host restart withdraws pending confirmation'
   await second('restart',actual)
   const stale=allow(page)

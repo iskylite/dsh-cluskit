@@ -1,13 +1,14 @@
 # 04 — 基准测试与 POD 运维规范（`plugin-cluskit-ops`）
 
-## 1. 隔离的 Cluskit2 基准执行器
+## 1. 隔离的基准执行器与 MCP 目录适配器
 
 ### 1.1 适配器边界与专用工具隔离
 
-`plugin-cluskit-ops` 独立管理基准提供方连接（`benchmark.cluskit_stdio` 或固定 HTTP 提供方，二选一），**严禁把以下保留工具混入普通模型自动工具集**：
-- 保留工具名：`bench_run`、`task_stream`、`task_status`、`task_list`、`task_topo`、`task_cancel`、`task_artifacts`、`task_recover`；
-- **专用 stdio 约束**：固定 `CLUS_ROOT`、`CLUS_TASK_DIR`、`CLUSKIT_LOG_DIR`、`CLUS_CONFIG_FILE`，启动时仅握手校验目录摘要，不自动提权或派发作业；
-- **执行隔离**：基准作业按**受托 `Operation` → 远端 `job_id` → `Wait`** 推进，与普通 `dsh` 对话 Turn 生命周期完全解耦（页面关闭、模型中止均不影响远端在途基准）。
+**原约束 → 新约束 → 原因**：独立固定二进制/HTTP 提供方与工具名封禁 → 从 MCP 连接目录选择已审能力，保留固定提供方兼容与 Cluskit2 回执快速路径 → 消除重复接入凭据，又不允许模型取得确定性作业推进权。
+
+- 个人助手仅提议基准/NHC 草稿。批准草稿不等同于立即派发，基准仍由操作者按原受托流程、锁定目标与容量后发起。
+- 基准作业按受托 `Operation` → 远端 `job_id` → `Wait` 推进，与模型回合解耦。只读状态工具必须按同一提供方与原请求键查证；错误、超时、重启不重发；无能验证物理退出的回执不释放占用。
+- 独立 NHC 来源绑定保存工具名、摘要、版本和目标模板；第三方工具可以使用其他名字或参数，实际目标仍来自已验证的节点位置。不能仅凭模型或不完整回包宣告健康。
 
 ### 1.2 从零接入与方案展开校验
 
@@ -18,8 +19,36 @@
 
 ### 1.3 M6 的生产接线和可核对边界
 
-- 专用池随 **Cluskit 服务端** 存活，不附着在会话、浏览器或某次模型 Turn 上；普通会话不注册其工具。没有配置提供方时也能查看已有作业，不启动子进程、不请求网络。配置只允许 `benchmark.cluskit_stdio`（固定安装根下的 `bin/clusbench mcp` 和四个绝对路径）或 `benchmark.fixed_http`（固定 Streamable HTTP 端点）之一。启动验证目录/工具清单，不发测试；可调度数量来自运维者显式配置的 `limits`，**不把工具目录视为容量证明**。
-- 以下是**配置字段示例**，不是发布包预置端点。将字段放在私有运维 Profile 的 `cluskit-ops-engine` 插件 `config` 下：
+- 专用池随 **Cluskit 服务端** 存活，不附着在会话、浏览器或某次模型 Turn 上；普通会话不注册其工具。没有配置提供方时也能查看已有作业，不启动子进程、不请求网络。新配置优先使用 `benchmark.mcp_directory`（`revision` 与 `selection`：连接 ID、工具名、Schema 摘要、参数模板及只读状态工具）；`benchmark.cluskit_stdio` 与 `benchmark.fixed_http` 仅为兼容入口，三种只能配置一种。启动验证目录/工具清单，不发测试；可调度数量来自运维者显式配置的 `limits`，**不把工具目录视为容量证明**。
+- 第三方状态必须声明并从原键查询返回结构化字段：`requestKey`、`jobId`、`state`，物理退出另需 `executionState: EXITED`、`exitVerified: true` 与 32 位十六进制 `exitGeneration`；机器直接校验证据，模型映射不具备此权限。原生图表与测项原始证据仍依赖受支持的原生数据格式，不把第三方状态冒充基准质量证据。
+- 新接入示例（实际连接 ID、修订和两份 SHA-256 必须取自已同步目录）：
+
+  ```yaml
+  benchmark:
+    mcp_directory:
+      revision: 1
+      selection:
+        connectionId: "<连接 ID>"
+        toolName: bench_run
+        toolDigest: "<下发工具的 64 位 SHA-256>"
+        argsTemplate:
+          nodes: { $cluskit: targetsCsv }
+          idempotency_key: { $cluskit: requestKey }
+        statusTool:
+          toolName: task_status
+          toolDigest: "<状态工具的 64 位 SHA-256>"
+          argsTemplate:
+            idempotency_key: { $cluskit: requestKey }
+        resultMapping: cluskit2
+    limits:
+      revision: 1
+      maxNodes: 2
+      maxDevices: 0
+      maxConcurrentOperations: 1
+      maxParallelism: 1
+  ```
+
+- 以下是**旧固定 stdio 配置示例**，不是发布包预置端点。将字段放在私有运维 Profile 的 `cluskit-ops-engine` 插件 `config` 下：
   ```yaml
   benchmark:
     cluskit_stdio:
