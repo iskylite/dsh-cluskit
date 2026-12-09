@@ -1,6 +1,7 @@
 {
   "name": "dsh-cluskit",
-  "version": "0.0.0-alpha02",
+  "version": "0.0.1",
+  "desktopBuildNumber": 3,
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.28.5",

@@ -1,6 +1,6 @@
 # DeepSeek OPS-HARNESS
 
-产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.0-alpha02`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
+产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.1`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
 基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
 
@@ -104,7 +104,7 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 
 ```sh
 # 查看完整计划，不构建或创建目录；去掉 --dry-run 执行全量打包
-pnpm release:desktop --output "$HOME/Downloads/ops-harness-0.0.0-alpha02" --dry-run
+pnpm release:desktop --output "$HOME/Downloads/ops-harness-0.0.1" --dry-run
 
 # 复用仓外已构建的锁定上游，不重新构建 Electron 宿主
 pnpm release:desktop --upstream-built "$HOME/build/dsh-pinned" --output "$HOME/Downloads/ops-harness-reuse"
@@ -115,7 +115,7 @@ pnpm release:desktop --upstream-built "$HOME/build/dsh-pinned" --repack "$HOME/A
 
 未指定 `--upstream-built` 时，默认在 `~/Library/Caches/DeepSeek-OPS-HARNESS-upstream/` 下按上游提交及架构准备或复用构建，可用 `--upstream-cache /绝对路径` 自定义缓存根。首次冷构建需要完整 Node 24.22.3 发行版（含 `include/node/node_api.h`），或者改用已经构建好的 `--upstream-built`。仓内 `third_party/deepseek-harness` 只能作为只读来源，不能作为已构建目录。`--offline` 只约束发布 kit 的依赖安装，已有缓存不完整时会失败；`--target directory` 不支持 `--repack`。只有 `--install` 才会向 `~/Applications` 安装，目标已存在就拒绝覆盖；需要实装后验证原生退出，再显式加 `--approve-isolated-quit`。其余选项见 `pnpm release:desktop --help`。
 
-正式通过后，输出目录包含签名 App、DMG、SHA-256 旁车、`release-receipt.json` 和 `desktop-check.log`。DMG、封缄清单、Electron 和签名 App 的 `CluskitReleaseVersion` 保留完整的 `0.0.0-alpha02`；Apple 数字段分别为 `CFBundleShortVersionString=0.0.0`、`CFBundleVersion=2`。Mac 原生「关于」使用产品名和包内虎鲸图标；退出对话的原宿主文案及归属信息保留。宿主和上游依赖仍固定在 `0.2.3-alpha.4`。
+默认 DMG 模式仅输出 DMG 和 SHA-256 旁车，结构化验收回执打印到终端。DMG、封缄清单、Electron 和签名 App 的 `CluskitReleaseVersion` 使用 `0.0.1`；Apple 数字段为 `CFBundleShortVersionString=0.0.1` 与 `CFBundleVersion=3`（根清单 `desktopBuildNumber`）。Mac 原生「关于」使用产品名和包内虎鲸图标；退出对话的原宿主文案及归属信息保留。宿主和上游依赖仍固定在 `0.2.3-alpha.4`。
 
 **维护者发行流程。** 在干净产品工作树准备 Node 24.22.3 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
 
