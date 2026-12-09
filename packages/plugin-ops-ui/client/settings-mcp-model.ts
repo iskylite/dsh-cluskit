@@ -2,7 +2,9 @@ import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
 type Ssh=Extract<ConnectionConfig,{transport:'ssh_stdio'}>['target']
 export type Transport='stdio'|'ssh_stdio'|'http'
-export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh['auth'];trust:'fingerprint'|'knownHosts';fingerprint:string;knownHosts:string}
+export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh['auth'];trust:'fingerprint'|'knownHosts'|'none';fingerprint:string;knownHosts:string;
+ /** Owner acknowledgement for "none"; UI-only, never part of the stored public config. */
+ insecureAck:boolean}
 export interface Draft {name:string;transport:Transport;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
@@ -11,7 +13,7 @@ export interface ConnectionRow {connectionId:string;revision:number;name:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
 export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:'read_only'|'manual_debug_only'}
-export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:''})
+export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:'',insecureAck:false})
 export const emptyDraft=():Draft=>({name:'',transport:'stdio',command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
  httpMode:'streamable_http',url:'',bearer:'none',bearerEnv:''})
 export function fromConnection(c:ConnectionRow|undefined):Draft{
@@ -19,8 +21,8 @@ export function fromConnection(c:ConnectionRow|undefined):Draft{
  if(!c)return d
  d.name=c.name
  const cfg=c.config
- const host=(e:Ssh):EndpointDraft=>({host:e.host,port:String(e.port),username:e.username,auth:e.auth,
-  trust:e.fingerprint?'fingerprint':'knownHosts',fingerprint:e.fingerprint??'',knownHosts:e.knownHosts??''})
+ const host=(e:Ssh):EndpointDraft=>{const trust=e.hostKeyCheck===false?'none':e.fingerprint?'fingerprint':'knownHosts'
+  return {host:e.host,port:String(e.port),username:e.username,auth:e.auth,trust,fingerprint:e.fingerprint??'',knownHosts:e.knownHosts??'',insecureAck:trust==='none'}}
  if(cfg.transport==='stdio'||cfg.transport==='ssh_stdio'){
   d.transport=cfg.transport;d.command=cfg.command;d.args=cfg.args.join('\n')
   if(cfg.transport==='stdio')d.env=cfg.env.join(', ')
@@ -46,6 +48,12 @@ function endpoint(d:EndpointDraft,who:'target'|'jump'):Ssh{
  const host=d.host.trim().toLowerCase(),username=d.username.trim(),port=Number(d.port||22)
  if(!host||host.length>253||/[\s/\\@]/u.test(host)||!/^[-A-Za-z0-9_.@]{1,128}$/u.test(username)||
    !/^\d+$/u.test(d.port||'22')||!Number.isInteger(port)||port<1||port>65535)return fail('invalid_'+who+'_ssh_endpoint')
+ if(d.trust==='none'){
+  // Skipping verification is allowed only after an explicit per-endpoint risk
+  // acknowledgement; the checkbox is never pre-checked for a new endpoint.
+  if(!d.insecureAck)return fail(who+'_host_key_check_ack_required')
+  return {host,username,port,auth:d.auth,hostKeyCheck:false}
+ }
  if(d.trust==='fingerprint'){
   const fingerprint=d.fingerprint.trim()
   if(!fingerprintValid(fingerprint))return fail(who+'_fingerprint_invalid')
@@ -133,9 +141,13 @@ export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
  const t=c?.tools.find(x=>x.toolName===d.toolName)
  return !!c&&!!t&&c.revision===d.revision&&t.digest===d.digest&&(!d.authorized||toolEligibility(c,t).allowed)
 }
+/** True when either SSH hop is stored without any host-identity check, so the risk stays visible. */
+export function unverifiedHost(c:ConnectionConfig){
+ return c.transport==='ssh_stdio'&&(c.target.hostKeyCheck===false||c.jump?.hostKeyCheck===false)
+}
 export function configSummary(c:ConnectionConfig){
  if(c.transport==='stdio')return c.command+(c.args.length?' · '+c.args.length+' 个参数':'')
- if(c.transport==='ssh_stdio')return `${c.target.username}@${c.target.host}:${c.target.port} · ${c.command}`
+ if(c.transport==='ssh_stdio')return `${c.target.username}@${c.target.host}:${c.target.port} · ${c.command}`+(unverifiedHost(c)?' · 未校验主机身份':'')
  return c.url
 }
 export function message(error:unknown){
@@ -145,7 +157,9 @@ export function message(error:unknown){
  if(/target_fingerprint/u.test(s))return '目标主机的 SHA256 指纹无效。请从可信渠道核对完整指纹。'
  if(/jump_fingerprint/u.test(s))return '跳板机的 SHA256 指纹无效。跳板机和目标主机须独立核验。'
  if(/known_hosts_required/u.test(s))return '请选择目标端各自可信的 known_hosts 绝对路径。'
- if(/host_key|fingerprint|known_hosts/u.test(s))return '主机密钥不可信或不匹配。未连接，请核对目标与跳板机的信任依据。'
+ if(/jump_host_key_check_ack_required/u.test(s))return '跳板机：跳过主机密钥校验前必须勾选风险确认。不核验对方身份时，中间人、伪造主机或被替换的密钥都无法被发现。'
+ if(/target_host_key_check_ack_required/u.test(s))return '目标主机：跳过主机密钥校验前必须勾选风险确认。不核验对方身份时，中间人、伪造主机或被替换的密钥都无法被发现。'
+ if(/host_key|fingerprint|known_hosts/u.test(s))return '主机密钥不可信或不匹配。未连接，请核对目标与跳板机的信任依据，或显式选择跳过校验并确认风险。'
  if(/invalid_.*ssh_endpoint/u.test(s))return '主机名、SSH 用户名或端口填写不完整。'
  if(/absolute_path_required/u.test(s))return '请选择可执行文件或 known_hosts 的绝对路径。'
  if(/invalid_env_name/u.test(s))return '仅可填写环境变量名称，不能填写变量值。'

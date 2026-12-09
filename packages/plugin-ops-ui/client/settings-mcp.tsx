@@ -4,7 +4,7 @@ import {DshSelect} from './dsh-select.tsx'
 import {SettingsInput,SettingsRadio,SettingsTextarea} from './settings-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
-import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,
+import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type EndpointDraft,type ScopeDraft,type SecretField,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'
 
@@ -21,7 +21,7 @@ const labels:Record<Draft['transport'],string>={stdio:'本地 Stdio',ssh_stdio:'
 const stateLabel:Record<string,string>={pending:'待握手 · 未授权',healthy:'已握手 · 无漂移',drifted:'定义变更 · 待复核',unhealthy:'连接异常',failed:'连接异常',error:'连接异常'}
 const scopeKey=(s:{connectionId:string;toolName:string})=>JSON.stringify([s.connectionId,s.toolName])
 const authOptions=[{value:'agent',label:'SSH Agent'},{value:'password',label:'密码认证'},{value:'private_key',label:'私钥认证'}] as const
-const trustOptions=[{value:'fingerprint',label:'SHA256 指纹校验'},{value:'knownHosts',label:'严格 known_hosts 文件'}] as const
+const trustOptions=[{value:'fingerprint',label:'SHA256 指纹校验'},{value:'knownHosts',label:'严格 known_hosts 文件'},{value:'none',label:'跳过主机密钥校验（不安全）'}] as const
 const httpOptions=[{value:'streamable_http',label:'Streamable HTTP'},{value:'http_sse',label:'HTTP SSE（兼容旧端）'}] as const
 const credentialOptions=[{value:'none',label:'不使用'},{value:'env',label:'读取宿主环境变量'},{value:'stored',label:'加密保存'}] as const
 const healthTone=(row:ConnectionRow):TagTone=>!row.enabled?'neutral':row.handshakeState==='healthy'?'success':row.handshakeState==='drifted'?'warning':row.handshakeState==='pending'?'neutral':'danger'
@@ -60,8 +60,12 @@ function EndpointFields({prefix,e,onValue,existing,disabled}:{prefix:'target'|'j
    <div className="ckm-field"><span>{name}认证方式</span><DshSelect label={name+'认证方式'} value={e.auth} options={authOptions} disabled={disabled} onChange={set('auth')}/></div>
    <div className="ckm-field"><span>{name}密钥核验</span><DshSelect label={name+'密钥核验'} value={e.trust} options={trustOptions} disabled={disabled} onChange={set('trust')}/></div>
   </div>
-  {e.trust==='fingerprint'?<TextField label={name+' SHA256 指纹'} value={e.fingerprint} onValue={set('fingerprint')} placeholder="SHA256:…（完整指纹）"/>:
-    <TextField label={name+' known_hosts 绝对路径'} value={e.knownHosts} onValue={set('knownHosts')} placeholder="/home/you/.ssh/known_hosts"/>}
+  {e.trust==='fingerprint'&&<TextField label={name+' SHA256 指纹'} value={e.fingerprint} onValue={set('fingerprint')} placeholder="SHA256:…（完整指纹）"/>}
+  {e.trust==='knownHosts'&&<TextField label={name+' known_hosts 绝对路径'} value={e.knownHosts} onValue={set('knownHosts')} placeholder="/home/you/.ssh/known_hosts"/>}
+  {e.trust==='none'&&<div className="ckm-risk" data-testid={'mcp-'+prefix+'-unverified'}>
+   <p className="ckm-risk-text">不核验对方身份：无法发现中间人、伪造主机或被替换的密钥，密码、私钥与命令可能被截获。仅限隔离实验网或临时排障；能从可信渠道核对时，请改用 SHA256 指纹或严格 known_hosts。</p>
+   <Checkbox className="ckm-risk-ack" checked={e.insecureAck} disabled={disabled} label={name+'跳过主机密钥校验（我已知悉中间人风险）'} onChange={set('insecureAck')}/>
+  </div>}
   {e.auth==='password'&&<Secret name={prefix==='target'?'targetPassword':'jumpPassword'} label={name+'密码'} existing={existing}/>}
   {e.auth==='private_key'&&<>
    <Secret name={prefix==='target'?'targetPrivateKey':'jumpPrivateKey'} label={name+'私钥正文'} existing={existing} area/>
@@ -130,7 +134,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
       <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor} disabled={busy!==null||confirmed}/>
       <Checkbox checked={draft.jumpEnabled} disabled={busy!==null||confirmed} onChange={set('jumpEnabled')} label="启用 SSH 跳板机（可选）"/>
       {draft.jumpEnabled&&<EndpointFields prefix="jump" e={draft.jump} onValue={set('jump')} existing={!!anchor} disabled={busy!==null||confirmed}/>}
-      <p className="ckm-help">目标与跳板各自核验，不能跳过。known_hosts 路径位于运行 Cluskit 的主机。远程 Stdio 不转发本地环境变量，请在受控远端服务配置中设置。</p>
+      <p className="ckm-help">目标与跳板各自核验：SHA256 指纹、严格 known_hosts，或显式跳过并确认风险。known_hosts 路径位于运行 Cluskit 的主机。远程 Stdio 不转发本地环境变量，请在受控远端服务配置中设置。</p>
      </>}
      {(draft.transport==='stdio'||draft.transport==='ssh_stdio')&&<>
       <TextField label={draft.transport==='stdio'?'本地可执行文件绝对路径':'远端可执行文件绝对路径'} value={draft.command} onValue={set('command')} placeholder={draft.transport==='stdio'?'/path/to/tool':'/opt/cluskit/bin/clusmcp'}/>
@@ -268,7 +272,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
    const blocked=!!busy
    return <article key={row.connectionId} className="ckm-card" ref={row.connectionId===connectionId?highlight:undefined}>
     <header><div><h4>{row.name}</h4><p>{configSummary(row.config)}{row.hasPassword||row.hasPrivateKey||row.hasBearer?' · 已加密保存凭据':''}</p></div>
-    <Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag></header>
+    <div className="ckm-tags"><Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag>
+     {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
     {row.tools.length>0&&<>
      <div className="ckm-scope"><strong>开放范围策略</strong><p>先授权给个人助手；普通会话必须再逐项明确勾选。只读试调不代表已开放给模型。</p></div>
      <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名称</th><th scope="col">安全属性</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">调试</th></tr></thead><tbody>

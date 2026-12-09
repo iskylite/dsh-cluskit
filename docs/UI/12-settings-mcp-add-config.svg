@@ -64,12 +64,12 @@
         <text x="248" y="120" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">私钥认证（已加密保存）</text>
         <text x="404" y="120" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">SSH Agent</text>
 
-        <text x="14" y="148" class="sans" font-size="11" fill="#61666B">主机密钥信任依据（强制配置，禁止跳过主机指纹校验）</text>
+        <text x="14" y="148" class="sans" font-size="11" fill="#61666B">主机密钥信任依据（指纹 / 严格 known_hosts / 确认后跳过）</text>
         <rect x="14" y="156" width="136" height="26" rx="6" fill="#EDF3FE" stroke="#DBEAFE" stroke-width="0.75" />
         <text x="82" y="173" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">SHA256 指纹校验</text>
         <rect x="158" y="156" width="324" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
         <text x="168" y="173" class="mono" font-size="11" fill="#0F1115">SHA256:4kP9xM2bR7qL8sT0wN3vY5cH1zQ8a</text>
-        <text x="14" y="202" class="sans" font-size="11" fill="#81858C">也可选「严格 known_hosts 文件校验」；指纹失配或缺失即阻止握手</text>
+        <text x="14" y="202" class="sans" font-size="11" fill="#81858C">也可选「严格 known_hosts 文件」或在勾选风险确认后跳过；指纹缺失/失配即阻止握手</text>
       </g>
 
       <!-- Optional JumpHost Section -->
@@ -79,7 +79,7 @@
         <rect x="448" y="11" width="34" height="18" rx="9" fill="#0F1115" />
         <circle cx="473" cy="20" r="7" fill="#FFFFFF" />
         <text x="14" y="46" class="mono" font-size="11" fill="#0F1115">bastion@10.10.1.205:22 · 私钥认证 · SHA256:9mL2...vR1x</text>
-        <text x="14" y="62" class="sans" font-size="11" fill="#61666B">跳板与目标主机独立核验指纹与凭据，回读仅返回布尔标记，不暴露私钥正文</text>
+        <text x="14" y="62" class="sans" font-size="11" fill="#61666B">跳板与目标独立核验，跳过校验时持续标注风险；回读仅返回布尔标记，不暴露私钥正文</text>
       </g>
 
       <!-- Remote Command, Args & Env Var Names -->

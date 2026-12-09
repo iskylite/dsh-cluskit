@@ -120,6 +120,11 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     const ssh = { transport: 'ssh_stdio', command: '/bin/true', args: [],
       target: { host: 'target.invalid', username: 'test', auth: 'agent' } }
     expect(() => gateway.preview(ssh)).toThrow(/ssh_host_key_untrusted/i)
+    expect(gateway.preview({ ...ssh, target: { ...ssh.target, hostKeyCheck: false } }).config)
+      .toMatchObject({ target: { hostKeyCheck: false } })
+    expect(() => gateway.preview({
+      ...ssh, target: { ...ssh.target, hostKeyCheck: true },
+    })).toThrow(/ssh_host_key_untrusted/i)
     expect(() => gateway.preview({
       ...ssh, target: { ...ssh.target, knownHosts: '/fixture/known_hosts' },
       jump: { host: 'jump.invalid', username: 'test', auth: 'agent' },

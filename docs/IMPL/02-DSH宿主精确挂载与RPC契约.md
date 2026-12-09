@@ -162,7 +162,7 @@ Web Profile 依次装入官方 base 和本项目 bundle；后者从锁定的官�
 | **`revision_conflict`** | 并发修改同一 `Task / MCP / Policy / Asset / Skill`；UI **保留草稿不丢失**并拉取最新状态提示对比重试 |
 | **`hold_conflict`** | D-17 整组占用锁拦截或重复发起独占基准；返回持有方 `holder_ref` 与释放条件，禁用按钮并跳往「作业对账」 |
 | **`quarantine_active`** | 恢复隔离期内尝试派发新扫描或新基准；仅放行原键只读查证，提示点击顶部横幅直达 `07` 号图解除隔离 |
-| **`ssh_host_key_untrusted`** | `ssh_stdio` 或发现源缺少 `SHA256` 指纹/`known_hosts` 或指纹失配；阻止握手并在 `12` 号图表单局部高亮 |
+| **`ssh_host_key_untrusted`** | `ssh_stdio` 或发现源缺少 `SHA256` 指纹/`known_hosts`、同时声明多个信任依据，或指纹失配；阻止握手并在 `12` 号图表单局部高亮 |
 | **`read_only_hint_missing`** / **`schema_drift_revoked`** | MCP 工具无 `readOnlyHint: true`、`destructiveHint: true` 或 Schema 漂移；Fail-Closed 自动取消授权并禁用勾选 |
 | **`preview_digest_mismatch`** | MCP 或 Skill 批量导入在「预检 → 确认」之间文件或配置被改动；阻止入库并保留输入提示重新预检 |
 | **`stale_review_required`** | 硬件换件或拓扑变动导致 Skill/Memory 被标 `待复审`；停止自动注入并在 `08` 号图提供复审确认入口 |
@@ -234,7 +234,7 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 ### M11 原生设置与配置边界（锁定宿主实码）
 
 - `settings.section` 是 root/list，由 `settings.section.view` 按 ID 挂载，页面只收到 `close()`。导航图标是同 ID 的 `settings.section.icon`。设置面板为宿主唯一的导航和弹窗，不存在任意插件可调用的全局 `ctx.settings.open()`。模型策略菜单内的「配置」和隔离提醒使用原生设置入口与本插件的 section 导航；不能依靠浏览器事件取得业务权限。几何以宿主原生宽 824px、自适应视口高度为准，不克隆一个固定框。
-- MCP 配置预检与登记都不接触对端，显式握手和同步之后才有可审查工具；连接修订、工具签名及人工授权分开。普通会话不因设置保存自动获得工具。SSH 逐个验证目标与跳板，分别使用明确指纹或严格的 known_hosts；SSH 远端不支持发送任意环境变量，仅本地 Stdio 支持环境名称白名单。秘密只在显式保存时送达，列表不回显秘密；版本冲突保留非秘密草稿并重新预检。
+- MCP 配置预检与登记都不接触对端，显式握手和同步之后才有可审查工具；连接修订、工具签名及人工授权分开。普通会话不因设置保存自动获得工具。SSH 逐个验证目标与跳板，分别使用明确指纹、严格的 known_hosts，或经逐端点风险确认后显式跳过（`hostKeyCheck: false`，列表与表单持续标注未校验身份）；SSH 远端不支持发送任意环境变量，仅本地 Stdio 支持环境名称白名单。秘密只在显式保存时送达，列表不回显秘密；版本冲突保留非秘密草稿并重新预检。
 - `cluskit.ui/policySettings`、`savePolicySettings`、`probePolicySettings` 都在 owner 端检查权限。模型目录由与宿主原生模型页相同的 provider/model 服务读取，实际能力以最后一次发出请求的物理发送边界为准。Router / Worker / Eval 连同推理强度以一个修订暂存，下一次真实助手回合才采纳；设置不会中断在途回合或改变普通会话。显式试答只发送固定的无工具、无会话内容短句；不证明模型能进行工具调用。
 - `cluskit.store/status|backup|restore|releaseQuarantine`：运行中可由本人预览离线命令，或在支持独立维护进程的环境明确确认 `schedule`。后者把一次有期请求存入实例私有维护队列并启动专用 Node 子进程（无 shell）。工作期间不复制、不覆盖、不停止宿主；15 分钟内由本人停机后，重取真实排他锁，在锁内核对原实例/代际/当前请求，恢复另校验所选清单摘要。等待中可由 `cancelScheduled` 取消；生效后由维护队列记录实际 v3 结果而非预先报成功。受 systemd 整组回收或缺少独立 Node 能力时明确给出手工 CLI，不假设后台进程可存活。v3 产物为带清单的目录，不是原型示意压缩包。手工释放必须复核实际恢复代数、当前未结任务和环境摘要并记录说明；不会恢复旧工具授权、重派发、旁路外部查证或释放物理占用。定期操作遵循同一离线维护窗口，未部署外部调度时不宣称已配置自动备份。
 - `cluskit.rsi/previewImport`、`commitImportDraft`、`bundleDetail`、`readBundleFile`：只处理显式选择的文档/目录/ZIP/批量文件字节，不将浏览器本地路径当作服务端读取授权。预检绑定版本、内容和作用域，编辑后重新预检。资源和原文只读且惰性；普通会话不会自动得到导入内容。

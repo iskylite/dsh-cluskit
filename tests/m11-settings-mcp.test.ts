@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest'
 import {previewConfig} from '../packages/plugin-ops-mcp/src/config.ts'
-import {emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,
+import {configSummary,emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 
 const good='SHA256:'+Buffer.from(new Uint8Array(32).fill(79)).toString('base64').slice(0,-1)
@@ -38,6 +38,24 @@ it('rejects the target and jump independently and does not silently weaken SSH t
  const known={...withJump,jump:{...withJump.jump,trust:'knownHosts' as const,knownHosts:'/var/known_hosts'}}
  expect(checked(known).config).toMatchObject({target:{fingerprint:good},jump:{knownHosts:'/var/known_hosts'}})
  expect(()=>checked({...known,jump:{...known.jump,knownHosts:'relative'}})).toThrow('absolute_path_required')
+})
+it('allows an explicit host-key check opt-out only with a per-endpoint risk acknowledgement',()=>{
+ const base=ssh(),skip={...base.target,trust:'none' as const,fingerprint:'',insecureAck:false}
+ expect(()=>checked({...base,target:skip})).toThrow('target_host_key_check_ack_required')
+ const form={...base,target:{...skip,insecureAck:true}}
+ expect(checked(form).config).toMatchObject({target:{hostKeyCheck:false}})
+ expect(previewConfig(publicDraft(form).config).config).toEqual(publicDraft(form).config)
+ expect(fromConnection(row(form)).target).toMatchObject({trust:'none',insecureAck:true})
+ expect(unverifiedHost(checked(form).config)).toBe(true)
+ expect(configSummary(checked(form).config)).toContain('未校验主机身份')
+ expect(unverifiedHost(checked(local()).config)).toBe(false)
+ const withJump={...form,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump',trust:'none' as const}}
+ expect(()=>checked(withJump)).toThrow('jump_host_key_check_ack_required')
+ expect(message(new Error('jump_host_key_check_ack_required'))).toContain('跳板机')
+ expect(message(new Error('target_host_key_check_ack_required'))).toContain('目标主机')
+ expect(checked({...withJump,jump:{...withJump.jump,insecureAck:true}}).config).toMatchObject({jump:{hostKeyCheck:false}})
+ for(const target of [{hostKeyCheck:false,fingerprint:good},{hostKeyCheck:true},{hostKeyCheck:false,knownHosts:'/var/known_hosts'}])
+  expect(()=>previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'node.example',username:'u',auth:'agent',...target}})).toThrow('ssh_host_key_untrusted')
 })
 it('serializes secrets only after the exact preview and never carries them to an altered endpoint',()=>{
  const start=ssh(),form={...start,target:{...start.target,auth:'password' as const}},receipt=checked(form),secret=vi.fn(()=> 'sensitive-in-dom')

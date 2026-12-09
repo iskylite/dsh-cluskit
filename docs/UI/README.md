@@ -39,7 +39,7 @@
 11. **[11-rightbar-topology-and-benchmark-revise.svg](11-rightbar-topology-and-benchmark-revise.svg)**（`1160 × 840`）
     - 左为右栏 **「资产台账与拓扑」** 页签（机架/节点/IB 拓扑、「全部」＋八态筛选与定时发现计划）；右为 **「已受理基准修订预演（锁定已派发、只改未派发测项）」** + **「未配置模型时的纯确定性运维兜底态」**。
 12. **[12-settings-mcp-add-config.svg](12-settings-mcp-add-config.svg)**（`1160 × 820`）
-    - 从 `06` 号图点击 **「+ 新增 MCP 服务」** 弹出的完整配置弹窗：覆盖 **本地 `Stdio` / 远程 `Stdio (SSH + 跳板机 + 强制 SHA256 指纹)` / `Streamable HTTP & HTTP SSE`** 三协议切换与「预检 → 登记 → 显式握手 → 逐工具审查」四步受控接入状态机。
+    - 从 `06` 号图点击 **「+ 新增 MCP 服务」** 弹出的完整配置弹窗：覆盖 **本地 `Stdio` / 远程 `Stdio (SSH + 跳板机 + SHA256 指纹/严格 known_hosts/确认后跳过)` / `Streamable HTTP & HTTP SSE`** 三协议切换与「预检 → 登记 → 显式握手 → 逐工具审查」四步受控接入状态机。
 13. **[13-settings-skill-import-and-viewer.svg](13-settings-skill-import-and-viewer.svg)**（`1160 × 820`）
     - 从 `08` 号图点击 **「+ 手动导入 Skill」**（支持 `SKILL.md` 单文件 / 单目录 / ZIP 压缩包 / 两层目录批量扫描多个 Skill、逐项作用域、离线预检与惰性未启用草稿）与点击 **「预览 SKILL.md」** 展开的只读内容及附带资源查看器。
 

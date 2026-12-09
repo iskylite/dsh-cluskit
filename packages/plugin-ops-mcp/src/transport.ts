@@ -26,6 +26,9 @@ function matchHost(pattern:string,host:string):boolean{
 }
 async function verifier(host:SshHost):Promise<(raw:Buffer)=>boolean>{
  if(host.fingerprint)return raw=>fingerprint(raw)===host.fingerprint
+ // Only an explicit, stored hostKeyCheck:false skips host-key evidence; a missing
+ // trust basis still fails closed before any socket or credential is used.
+ if(host.hostKeyCheck===false)return ()=>true
  if(!host.knownHosts)throw fault('ssh_host_key_untrusted')
  const file=await open(host.knownHosts,constants.O_RDONLY|constants.O_NONBLOCK)
  let text:string

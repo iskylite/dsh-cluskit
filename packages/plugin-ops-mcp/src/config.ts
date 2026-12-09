@@ -5,6 +5,8 @@ import { isAbsolute, posix } from 'node:path'
 export interface SshHost {
   host:string; port:number; username:string; auth:'password'|'private_key'|'agent'
   fingerprint?:string; knownHosts?:string
+  /** Owner explicitly unchecked this endpoint's host key. Recorded, never implied by omission. */
+  hostKeyCheck?:false
 }
 export type ConnectionConfig =
  | {transport:'stdio'; command:string; args:string[]; env:string[]}
@@ -38,13 +40,20 @@ function list(v:unknown,names=false):string[]{
   return names?[...new Set(a)].sort():a
 }
 function endpoint(v:unknown):SshHost{
- const o=object(v,['host','port','username','auth','fingerprint','knownHosts']),host=str(o.host,253).toLowerCase(),username=str(o.username,128)
+ const o=object(v,['host','port','username','auth','fingerprint','knownHosts','hostKeyCheck']),host=str(o.host,253).toLowerCase(),username=str(o.username,128)
  if(!isIP(host)&&!host.split('.').every(label=>/^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label)))return fail('invalid_ssh_endpoint')
  const port=o.port===undefined?22:o.port
  if(typeof port!=='number'||!Number.isInteger(port)||port<1||port>65535||!/^[-A-Za-z0-9_.@]+$/.test(username))return fail('invalid_ssh_endpoint')
  const auth=o.auth;if(auth!=='agent'&&auth!=='private_key'&&auth!=='password')return fail('invalid_ssh_auth')
- if(own(o,'fingerprint')===own(o,'knownHosts'))return fail('ssh_host_key_untrusted')
- if(own(o,'fingerprint')){
+ // Exactly one trust basis: a pinned fingerprint, a strict known_hosts file, or an
+ // explicit hostKeyCheck:false. Silently accepting a key is never the default.
+ const pinned=own(o,'fingerprint'),strict=own(o,'knownHosts'),skip=own(o,'hostKeyCheck')
+ if(Number(pinned)+Number(strict)+Number(skip)!==1)return fail('ssh_host_key_untrusted')
+ if(skip){
+  if(o.hostKeyCheck!==false)return fail('ssh_host_key_untrusted')
+  return {host,port,username,auth,hostKeyCheck:false}
+ }
+ if(pinned){
   const fingerprint=str(o.fingerprint,60)
   if(!/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint)||Buffer.from(fingerprint.slice(7),'base64').toString('base64').replace(/=+$/,'')!==fingerprint.slice(7))return fail('ssh_host_key_untrusted')
   return {host,port,username,auth,fingerprint}

@@ -29,6 +29,10 @@
 .ckm-table tbody th { font-weight: 550; overflow-wrap: anywhere; max-inline-size: 160px; }
 .ckm-table :is(th,td):nth-child(3),.ckm-table :is(th,td):nth-child(4) { text-align: center; }
 .ckm-debug,.ckm-manual { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; }
+.ckm-tags { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; align-items: center; }
+.ckm-risk { display: grid; gap: 6px; padding: 8px 9px; border: 1px solid var(--dsw-alias-state-error-secondary, var(--ckm-border)); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); min-inline-size: 0; }
+.ckm-risk-text { font-size: 12px; line-height: 1.55; color: var(--dsw-alias-label-error, var(--ckm-fg)); overflow-wrap: anywhere; }
+.ckm-risk-ack { font-size: 12px; }
 .ckm-check-icon { position: relative; }
 .ckm-check-icon > span:last-child { position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden; white-space: nowrap; }
 .ckm-note,.ckm-alert,.ckm-empty { padding: 9px 11px; border: 1px solid var(--ckm-border); border-radius: var(--dsw-radius-md); line-height: 1.55; overflow-wrap: anywhere; }

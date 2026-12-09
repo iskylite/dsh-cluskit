@@ -17,7 +17,7 @@
 | 传输类型 | 允许的端点与运行参数 | 凭据与环境约束 |
 | :--- | :--- | :--- |
 | **`stdio`（本地 Stdio）** | 必须使用可执行程序的**绝对路径**，参数逐行配置；严格校验环境变量**名称**列表 | 仅允许声明需要从宿主机环境透传的环境变量名（如 `CLUSKIT_TOKEN`），**绝不接收、保存或向模型/日志透传明文密钥**；stdio 子进程以当前宿主用户权限运行（UI 明确标注“非进程沙箱”） |
-| **`ssh_stdio`（Remote Stdio / SSH 远程 Stdio）** | 指定目标主机 `host / port / username`、远端命令绝对路径与参数；可选启用 **跳板机（JumpHost）** | 支持 `password` / `private_key` / `agent` 三种认证，凭据加密存储（`has_password/has_private_key/has_passphrase` 只返布尔标记）；**强制目标与跳板机各自配置 `SHA256` 主机密钥指纹或显式 `known_hosts` 校验**，缺少可信依据禁止握手 |
+| **`ssh_stdio`（Remote Stdio / SSH 远程 Stdio）** | 指定目标主机 `host / port / username`、远端命令绝对路径与参数；可选启用 **跳板机（JumpHost）** | 支持 `password` / `private_key` / `agent` 三种认证，凭据加密存储（`has_password/has_private_key/has_passphrase` 只返布尔标记）；**目标与跳板机各自必须显式选择一种信任依据：`SHA256` 主机密钥指纹、严格 `known_hosts` 文件，或经逐端点风险确认后跳过校验**；三者只能选一，缺少信任依据禁止握手，跳过校验的连接在列表中持续标注「未校验主机身份」 |
 | **`streamable_http` / `http_sse`（HTTP / SSE）** | 支持 `https://` 以及回环地址（`127.0.0.1` / `localhost` / `[::1]`）上的 `http://`；兼容旧版独立 **HTTP SSE** 端点与现行 Streamable HTTP 切换 | Bearer 凭据通过 `env:<VAR_NAME>` 引用运行环境变量，或按实例加密保存并屏蔽回读；该连接 SSE 流与浏览器订阅运行态 SSE 完全独立 |
 
 - **可信配置入口原型**：在 `设置 → Cluskit 运维 → 受控 MCP 管理` 点击「+ 新增 MCP 服务」或「编辑连接」时弹出完整配置模态框（覆盖上述 `stdio` / `ssh_stdio` / `streamable_http · http_sse` 切换与四步接入状态机，见 [12-settings-mcp-add-config.svg](../UI/12-settings-mcp-add-config.svg)）。

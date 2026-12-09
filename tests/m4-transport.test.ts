@@ -38,6 +38,15 @@ describe('M4 offline / isolated transports',()=>{
   expect(()=>previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'localhost',auth:'agent',username:'tester',knownHosts:'/not/read'},jump:{host:'jump',username:'tester',auth:'agent'}})).toThrow('ssh_host_key_untrusted')
   for(const bad of [{transport:'stdio',command:'echo'},{transport:'stdio',command:'/abs',env:{TOKEN:'secret'}},{transport:'stdio',command:'/abs',args:['--token=secret']},{transport:'streamable_http',url:'http://example.com/'},{transport:'http_sse',url:'https://host/?token=hidden'},{transport:'http_sse',url:'https://alice@host'}])expect(()=>previewConfig(bad)).toThrow()
   expect(()=>validateStoredSecrets(previewConfig({transport:'streamable_http',url:'https://example.org',bearerRef:'env:TEST'}).config,{bearer:'unused'})).toThrow()
+  expect(previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'node.example',username:'tester',auth:'agent',hostKeyCheck:false}}).config)
+   .toMatchObject({target:{hostKeyCheck:false}})
+  expect(()=>previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'node.example',username:'tester',auth:'agent',hostKeyCheck:true}})).toThrow('ssh_host_key_untrusted')
+ })
+ it('dials an explicitly unchecked endpoint without host-key evidence, and only when that opt-out is stored',async()=>{
+  const x=await ssh(),{fingerprint:_,...target}=x.config.target
+  const cl=await connect({...x.config,target:{...target,hostKeyCheck:false}},x.secrets)
+  expect((await cl.listTools()).tools).toEqual([])
+  expect(x.a.stats.passwords).toBe(1);expect(x.a.stats.execs).toHaveLength(1)
  })
  it('stdio completes initialize / list / call on subprocess with exact argument & environment allowlists',async()=>{
   const c=previewConfig({transport:'stdio',command:process.execPath,args:[peer,'a b','literal;test'],env:['APP_TOKEN']}).config
