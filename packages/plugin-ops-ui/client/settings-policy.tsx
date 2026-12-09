@@ -36,7 +36,7 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
  const value=current===null?'':routes(current)
  const available=models.map(model=>{
   const name=model.modelName+' · '+model.providerName
-  const state=!model.proven?'运维通道尚未核验':!model.budget?'模型能力尚未核验':undefined
+  const state=!model.proven?'该提供方暂不支持用于运维':!model.budget?'上下文预算未就绪或不支持文本输入':undefined
   return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!!state}
  })
  const options=[{value:'',label:'未配置'},...(current&&!r?[{value,label:label(models,current)+'（不在当前模型列表）',disabled:true}]:[]),...available]
@@ -45,7 +45,7 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-binding">
   <div className="cluskit-policy-binding-copy"><strong>{title}</strong> <Tag tone="neutral">{badge}</Tag><p>{body}</p>
-   {r&&(!r.proven||!r.budget)&&<small>该模型的运维能力尚未核验，不能保存。</small>}</div>
+   {r&&(!r.proven||!r.budget)&&<small>该模型不满足运维通道或上下文预算要求，不能保存。</small>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
     if(!next){update(null);return}
@@ -62,7 +62,7 @@ function errorText(error:unknown){
  const code=error instanceof Error?error.message:''
  if(code.includes('quarantine'))return '处于恢复隔离期，模型策略暂不可写。'
  if(code.includes('effort'))return '模型的推理强度已变化，请重新选择。'
- if(code.includes('unproven'))return '无法核验所选模型的运维通道或输入预算，请更换模型。'
+ if(code.includes('unproven'))return '所选模型不满足运维通道或上下文预算要求，请检查模型配置或更换模型。'
  if(code.includes('unavailable'))return '所选模型已不可用，请重新核对原生模型目录。'
  return '此次请求没有收到确认，未清除当前草稿。'
 }
@@ -123,7 +123,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const locked=before.quarantined||busy
  const ready=hasRequired(draft),allowProbe=ready&&draft.mode!=='deterministic_only'
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
-  <div className="cluskit-policy-intro"><p>直接使用 DSH 原生「设置 → 模型」中的提供方。这里不另存密钥，只配置运维助手。</p>
+  <div className="cluskit-policy-intro"><p>沿用 DSH「设置 → 模型」中的 DeepSeek 官方及 pi-ai 兼容提供方（如 Magpie），不另存密钥。这里的策略只作用于运维助手。</p>
    <Button variant="outline" onClick={openNativeModels}>前往「模型」添加 ›</Button></div>
   <div className="cluskit-policy-card">
    <div className="cluskit-policy-current">

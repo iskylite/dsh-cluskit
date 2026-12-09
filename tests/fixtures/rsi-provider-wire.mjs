@@ -18,7 +18,7 @@ const llm=await load('@deepseek-ai/dsh-llm')
 const {default:Loader}=await load('@deepseek-ai/cordis-plugin-loader')
 const {buildSessionHeader}=await load('@deepseek-ai/dsh-session')
 
-const posts=[]
+const posts=[],piPosts=[]
 const model='deepseek-flash',provider='deepseek-official'
 const hash=b=>createHash('sha256').update(b).digest('hex')
 const wireServer=createServer(async (request,response)=>{
@@ -26,11 +26,20 @@ const wireServer=createServer(async (request,response)=>{
     const chunks=[]
     for await (const chunk of request) chunks.push(chunk)
     const body=Buffer.concat(chunks)
-    posts.push({path:request.url,method:request.method,bytes:body.length,sha256:hash(body),
+    const isChat=request.url==='/v1/chat/completions'
+    ;(isChat?piPosts:posts).push({path:request.url,method:request.method,bytes:body.length,sha256:hash(body),
       guardHeader:Object.hasOwn(request.headers,'x-deepseek-harness-cluskit-guard'),
       guardField:Object.hasOwn(JSON.parse(body),'cluskit_request_guard'),
       nativeRawLog:Object.hasOwn(JSON.parse(body),'dsh_session_log')})
     response.writeHead(200,{'content-type':'text/event-stream'})
+    if(isChat){
+      const event={id:'chatcmpl-policy-fixture',object:'chat.completion.chunk',created:1,model:'group/mxflash'}
+      for(const [delta,finish_reason] of [[{role:'assistant',content:'ok'},null],[{},'stop']]){
+        response.write('data: '+JSON.stringify({...event,choices:[{index:0,delta,finish_reason}]})+'\n\n')
+      }
+      response.end('data: [DONE]\n\n')
+      return
+    }
     const rows=[
       ['message_start',{message:{id:'msg_fixture_guard',type:'message',role:'assistant',model,
         content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:8,output_tokens:0}}}],
@@ -161,6 +170,83 @@ try {
   canonicalRoute.moduleNamespace={apply:()=>{}}
   await invoke('forged-native-module')
   canonicalRoute.moduleNamespace=genuineNamespace
+  // Use the shipped pi-ai adapter, plugin row and its real SDK against a
+  // loopback OpenAI-compatible server, not a stream/headers callback mock.
+  const piRoute='magpie-loopback',rowRoute='standalone-fixture',piModel='group/mxflash'
+  process.env.M8_PI_FIXTURE_KEY='test-only-loopback-placeholder'
+  const piProfile={api:'openai-completions',baseURL:'http://127.0.0.1:'+address.port+'/v1',
+    apiKeyEnv:'M8_PI_FIXTURE_KEY',models:[{id:piModel,contextWindow:8192}]}
+  await ctx.loader.create({id:'llm-pi-ai',name:'@deepseek-ai/dsh-llm-pi-ai',config:{providers:{[piRoute]:piProfile}}})
+  await ctx.loader.create({id:'fixture-gateway-row',name:'@deepseek-ai/dsh-llm-pi-ai/provider',
+    config:{provider:rowRoute,...piProfile}})
+  await ctx.loader.await()
+  const piEntry=ctx.loader.resolve('llm-pi-ai'), rowEntry=ctx.loader.resolve('fixture-gateway-row')
+  const piKinds={dict:sealed.routeKind(piRoute),row:sealed.routeKind(rowRoute),native:sealed.routeKind(provider),
+    fixture:sealed.routeKind('explicit-in-process-fixture'),absent:sealed.routeKind('unregistered-route')}
+  const piCases=[]
+  let eligible=true,currentControl=null
+  ctx.on('llm-pi-ai/request-headers',(request,_headers,next)=>{
+    if(request.sessionId==='pi-rights')eligible=false
+    if(request.sessionId==='pi-budget')eligible=false
+    if(request.sessionId==='pi-abort')currentControl.abort(Error('fixture_cancelled'))
+    return next()
+  })
+  async function piInvoke(name,route=piRoute,guardChange={},requestChange={},nextRoute=route){
+    const controller=new AbortController();currentControl=controller;eligible=true
+    const proofs=[],outcomes=[],before=piPosts.length
+    let error=null,abort=null,entered=0
+    const sessionId='pi-'+name
+    const body={provider:route,model:piModel,messages:[{role:'user',content:[{type:'text',text:'ok?'}]}],tools:[],maxTokens:256,sessionId}
+    const raw=JSON.stringify(body),envelope={bytes:Buffer.byteLength(raw),estimatedTokens:Math.ceil(raw.length/3),maxTokens:256,sha256:hash(raw)}
+    const guard={provider:route,model:piModel,sessionId,signal:controller.signal,envelopeProof:envelope,...guardChange,
+      abort:reason=>{abort=reason;controller.abort(Error(reason))},check:proof=>{
+        if(!eligible)throw Error(name==='budget'?'fixture_budget_changed':'fixture_rights_revision_changed')
+        if(proof){
+          if(!Object.isFrozen(proof))throw Error('proof_not_frozen')
+          proofs.push(proof)
+        }
+      }}
+    try{
+      const prepared=await ctx.llm.prepareCall({provider:nextRoute,model:piModel,maxTokens:256})
+      for await(const chunk of sealed.stream(guard,()=>{
+        entered++
+        return prepared.stream({...body,...prepared.config,...requestChange,signal:controller.signal})
+      }))if(chunk.type==='finish')outcomes.push(chunk.reason.kind)
+    }catch(e){error=e instanceof Error?e.message:String(e)}
+    piCases.push({name,error,abort,entered,postCount:piPosts.length-before,outcomes,proofs,envelope})
+  }
+  await piInvoke('success')
+  await piInvoke('row',rowRoute)
+  await piInvoke('rights')
+  await piInvoke('budget')
+  await piInvoke('abort')
+  await piInvoke('missing-proof',piRoute,{envelopeProof:undefined})
+  await piInvoke('session',piRoute,{}, {sessionId:'different'})
+  await piInvoke('purpose',piRoute,{purpose:'other'})
+  await piInvoke('model',piRoute,{model:'wrong'})
+  await piInvoke('provider',piRoute,{}, {},rowRoute)
+  const orig=piEntry.moduleNamespace
+  piEntry.moduleNamespace={apply:()=>{}}
+  await piInvoke('spoof-adapter')
+  piEntry.moduleNamespace=orig
+  const origRow=rowEntry.moduleNamespace
+  rowEntry.moduleNamespace={apply:()=>{}}
+  await piInvoke('spoof-row',rowRoute)
+  rowEntry.moduleNamespace=origRow
+  // The catalog directory publishes unconfigured model addresses as well.
+  // Registering an unrelated adapter at one of them does not make it pi-ai.
+  const opaque=ctx.llm.registerAdapter(['openai'],new class extends llm.LlmAdapter{
+    async *stream(){throw Error('must_not_dispatch')}
+  }())
+  piKinds.opaque=sealed.routeKind('openai')
+  opaque()
+  const ordinaryPi=[]
+  const piPrepared=await ctx.llm.prepareCall({provider:piRoute,model:piModel,maxTokens:256})
+  for await(const chunk of piPrepared.stream({...piPrepared.config,sessionId:'ordinary-pi',tools:[],
+    messages:[{role:'user',content:[{type:'text',text:'ordinary'}]}]})){
+    if(chunk.type==='finish')ordinaryPi.push(chunk.reason.kind)
+  }
+  const piInfo=await ctx.llm.resolveModelInfo(piRoute,piModel)
   const headerlessReplay=await ctx.llm.prepareCall({provider,model,maxTokens:128})
   const ordinary=[]
   for await (const chunk of headerlessReplay.stream({...headerlessReplay.config,sessionId:'ordinary-other',
@@ -169,7 +255,7 @@ try {
   }
   state='detach-wait'
   await invoke('detached')
-  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,confirmedBoundary}))
+  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,confirmedBoundary,piKinds,piCases,piPosts,ordinaryPi,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
 } finally {
   wireServer.closeAllConnections()
   await new Promise(resolve=>wireServer.close(resolve))

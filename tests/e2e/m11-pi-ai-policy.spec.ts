@@ -1,0 +1,81 @@
+import {expect,test} from '@playwright/test'
+import {createServer} from 'node:http'
+import {writeFile} from 'node:fs/promises'
+import {join} from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
+import {chooseMenuItem} from './native-controls.ts'
+import {awaitNativeWorkspace,openSettingsPage} from './m11-support.ts'
+import {openAssistant} from './m10-support.ts'
+import {nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+
+test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按明确上限发送',async({page,context})=>{
+ const profile=await privateProfile(), model='group/mxflash-fixture', credential='loopback-pi-ai-test-only'
+ const posts:Array<{model:string;max_tokens?:number;max_completion_tokens?:number;tools?:unknown[];messages:unknown}>=[], badRequests:string[]=[]
+ const server=createServer(async(req,res)=>{
+  try{
+   const chunks:Buffer[]=[]
+   for await(const c of req)chunks.push(Buffer.from(c))
+   if(req.url!=='/v1/chat/completions'||req.method!=='POST'||req.headers.authorization!=='Bearer '+credential){
+    badRequests.push((req.method??'')+' '+(req.url??''));res.writeHead(404).end();return
+   }
+   const body=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+   posts.push(body)
+   const text=JSON.stringify(body.messages).includes('Reply with OK only.')?'OK':'PI-AI 下回合回执'
+   const base={id:'pi-fixture-'+posts.length,object:'chat.completion.chunk',created:1,model}
+   res.writeHead(200,{'Content-Type':'text/event-stream'})
+   for(const row of [{delta:{role:'assistant',content:text},finish_reason:null},{delta:{},finish_reason:'stop'}])
+    res.write('data: '+JSON.stringify({...base,choices:[{index:0,...row}]})+'\n\n')
+   res.end('data: [DONE]\n\n')
+  }catch(e){res.destroy(e instanceof Error?e:Error('loopback peer error'))}
+ })
+ let host:Awaited<ReturnType<typeof startHost>>|undefined
+ try{
+  await new Promise<void>((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
+  const addr=server.address();if(!addr||typeof addr==='string')throw Error('could not start loopback')
+  await writeFile(join(profile.home,'profiles','cluskit-web','cordis.patch.yml'),JSON.stringify([{id:'llm-pi-ai',config:{providers:{
+   magpie:{displayName:'Magpie Fixture',api:'openai-completions',baseURL:'http://127.0.0.1:'+addr.port+'/v1',
+    apiKeyEnv:'CLUSKIT_PI_AI_TEST',models:[{id:model,name:'mxflash fixture',contextWindow:65536,input:['text']}]},
+  }}}]),{flag:'wx',mode:0o600})
+  host=await startHost(profile,{CLUSKIT_PI_AI_TEST:credential})
+  await openWithAuth(page,context,host,true)
+  await awaitNativeWorkspace(page)
+  await openAssistant(page)
+  await openSettingsPage(page,'policy',{settleFirstRun:true})
+  const policy=page.getByTestId('cluskit-policy-settings')
+  await policy.getByRole('radio',{name:/单模型/}).check()
+  await chooseMenuItem(page,policy.getByRole('button',{name:/^执行模型(?:：|$)/u}),/^mxflash fixture · Magpie Fixture$/u)
+  await policy.getByRole('button',{name:'试答连通性'}).click()
+  expect(posts).toHaveLength(0)
+  await policy.getByRole('button',{name:'确认发送试答'}).click()
+  await expect(policy.getByRole('list',{name:'连通性结果'})).toContainText('收到实际回复',{timeout:20000})
+  expect(posts).toHaveLength(1)
+  expect(posts[0]!.model).toBe(model)
+  expect(posts[0]!.max_tokens??posts[0]!.max_completion_tokens).toBe(256)
+  expect(posts[0]!.tools??[]).toEqual([])
+  expect(JSON.stringify(posts[0]!.messages)).not.toContain('经授权的运维上下文')
+
+  await policy.getByRole('button',{name:/保存策略/}).click()
+  await expect(policy.getByText(/策略已保存/)).toBeVisible()
+  await page.keyboard.press('Escape')
+  const composer=nativeComposer(page).first()
+  await composer.fill('pi-ai 网关模型下一回合测试')
+  await composer.press('Enter')
+  await expect(page.getByText('PI-AI 下回合回执',{exact:false}).first()).toBeVisible({timeout:25000})
+  expect(posts).toHaveLength(2)
+  expect(posts[1]!.model).toBe(model)
+  expect(posts[1]!.max_tokens??posts[1]!.max_completion_tokens).toBe(16384)
+  expect(JSON.stringify(posts[1]!.messages)).toContain('经授权的运维上下文')
+  expect(badRequests).toEqual([])
+  const db=new DatabaseSync(join(profile.home,'cluskit','ops.db'),{readOnly:true})
+  try{
+   expect(db.prepare("SELECT worker_model_ref AS worker FROM model_routing_policies WHERE is_active_assistant=1").get()).toMatchObject({worker:'magpie/'+model})
+   expect(db.prepare('SELECT t.decision,t.output_tokens,t.payload_sha=w.envelope_sha256 AS matches_envelope FROM rsi_transport_proofs t JOIN rsi_wire_attempts w USING(attempt_id) WHERE w.provider=?').all('magpie'))
+    .toEqual([{decision:'armed',output_tokens:16384,matches_envelope:1}])
+  }finally{db.close()}
+ }catch(e){throw Error('pi-ai policy fixture failed: '+host?.logs().slice(-4200),{cause:e})}
+ finally{
+  await host?.close()
+  if(server.listening){const done=new Promise<void>(resolve=>server.close(()=>resolve()));server.closeAllConnections();await done}
+  await profile.close()
+ }
+})

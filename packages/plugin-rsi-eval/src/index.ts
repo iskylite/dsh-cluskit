@@ -14,6 +14,7 @@ import {SkillImports} from './skill-import.ts'
 import {installReplay} from './replay-host.ts'
 import {installManifest} from './context-manifest.ts'
 import type {ReplayEval} from './replay-eval.ts'
+export {resolvePolicyOutputReserve} from './policy-output-reserve.ts'
 export const name='cluskit-rsi-eval'
 export const inject=['cluskitDb','sessions','systemPrompt','llm','typert','sessionQuery']
 const id=(s:unknown):s is string=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=250&&!/[\x00-\x1f\x7f]/.test(s)
@@ -99,7 +100,7 @@ export class RsiRemote extends TypertRemoteService{
  manifest(q:unknown){const s=this.owner(),{turn}=only<{turn:number}>(q,'turn');if(!num(turn))throw Error('invalid_turn');return s.manifest.selectionFor(s.assistant(),turn)}
 }
 export async function apply(ctx:Context){
- const home=resolveDshHome(),replay=installReplay(ctx,join(home,'cluskit','skills-private'))
+ const home=resolveDshHome()
  const reader:MemorySourceReader=async(session,seq)=>{
   const id=SessionId(session),live=ctx.sessions.get(id)
   if(live)return extractMemorySource(session,seq,await live.readEvents(SessionLogOffset(seq),SessionLogOffset(seq+1)),live.inheritedEventCount)
@@ -123,7 +124,9 @@ export async function apply(ctx:Context){
   return io
  }
  ctx.effect(()=>()=>workspaces.clear())
- ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,installManifest(ctx,s=>join(rootFor(s.id),'materials')),workspaceFor))
+ const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'))
+ const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation)
+ ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,manifest,workspaceFor))
  const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const
  const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','markCorrection','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({id:pkg+'#cluskit.rsi/'+method,service:'cluskitRsiRemote',namespace:'cluskit.rsi',method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))})

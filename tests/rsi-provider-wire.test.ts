@@ -13,6 +13,12 @@ interface WireFixture {
     proofs:{bytes:number;sha256:string;estimatedTokens:number;maxTokens:number;sequence:number}[]}[]
   ordinary:string[]
   confirmedBoundary:number
+  piKinds:Record<string,string|null>
+  piCases:{name:string;error:string|null;abort:string|null;entered:number;postCount:number;outcomes:string[];
+    proofs:{sequence:number;sha256:string}[];envelope:{sha256:string}}[]
+  piPosts: WireFixture['posts']
+  ordinaryPi:string[]
+  noConfiguredDefault:boolean
 }
 
 const run=promisify(execFile)
@@ -47,5 +53,25 @@ it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes
     expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
     expect(report.ordinary).toEqual(['stop'])
     expect(report.confirmedBoundary).toBe(1)
+    expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null})
+    expect(report.noConfiguredDefault).toBe(true)
+    const pi=Object.fromEntries(report.piCases.map(c=>[c.name,c]))
+    expect(report.piPosts).toHaveLength(3) // dict, standalone row, ordinary session
+    for(const post of report.piPosts)expect(post).toMatchObject({path:'/v1/chat/completions',method:'POST',guardHeader:false,guardField:false})
+    for(const [index,key] of ['success','row'].entries()){
+      expect(pi[key]).toMatchObject({error:null,abort:null,entered:1,postCount:1,outcomes:['stop'],
+        proofs:[{...pi[key]!.envelope,sequence:1}]})
+      // The DSH envelope evidence is not a claim about SDK-serialized HTTP bytes.
+      expect(pi[key]!.proofs[0]!.sha256).not.toBe(report.piPosts[index]!.sha256)
+    }
+    expect(report.ordinaryPi).toEqual(['stop'])
+    for(const [key,error] of Object.entries({rights:'fixture_rights_revision_changed',budget:'fixture_budget_changed',
+      abort:'fixture_cancelled','missing-proof':'ops_physical_body_not_observed',
+      ...Object.fromEntries(['provider','session','purpose','model'].map(k=>[k,'ops_physical_request_identity_mismatch']))})){
+      expect(pi[key],key).toMatchObject({error,abort:error,entered:1,postCount:0,proofs:[]})
+    }
+    for(const key of ['spoof-adapter','spoof-row'])expect(pi[key]).toMatchObject({
+      error:'ops_physical_wire_unavailable',entered:0,postCount:0,proofs:[]})
+
   } finally {await rm(home,{recursive:true,force:true})}
 },20_000)

@@ -9,11 +9,12 @@ import {beginPolicyTurn,policyState,seedPolicy,stagePolicy} from '../packages/pl
 
 function fixture(){
  const dir=mkdtempSync(join(tmpdir(),'cluskit-m11-model-policy-')),db=new OpsDatabase(join(dir,'ops.db'),true)
- const allow=new Set(['official'])
- const known:Record<string,string[]>={official:['default','router','group/worker','eval'],foreign:['listed-but-unproven'],broken:[]}
+ const kinds=new Map<string,'native'|'pi-ai'|'fixture'>([['official','native'],['magpie','pi-ai']])
+ const capabilities=new Map<string,Record<string,unknown>>([['magpie/group/mxflash',{defaultMaxTokens:undefined}]])
+ const known:Record<string,string[]>={official:['default','router','group/worker','eval'],magpie:['group/mxflash'],foreign:['listed-but-unproven'],broken:[]}
  const attempts:string[]=[]
  const info=(provider:string,id:string)=>({provider,id,name:id,context:{contextWindow:32768},defaultMaxTokens:1500,toolUpdate:'in-history',
-  reasoning:{efforts:[{id:'high',name:'高'}],defaultEffort:'high'}})
+  reasoning:{efforts:[{id:'high',name:'高'}],defaultEffort:'high'},...capabilities.get(provider+'/'+id)})
  let listHook:()=>void|Promise<void>=()=>{}
  db.writeTx(d=>{
   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
@@ -23,10 +24,10 @@ function fixture(){
   listProviders:()=>Object.keys(known).map(id=>({id,name:id})),
   listModels:async (provider:string)=>{await listHook();if(provider==='broken')throw Error('test-key-do-not-export');return known[provider]!.map(id=>info(provider,id))},
   resolveModelInfo:async(provider:string,id:string)=>info(provider,id),
- },get:(k:string)=>k==='rsiEval'?{manifest:{supportsPolicyRoute:(p:string)=>allow.has(p)}}:undefined,rsiEval:{manifest:{
+ },get:(k:string)=>k==='rsiEval'?{manifest:{policyRouteKind:(p:string)=>kinds.get(p)??null}}:undefined,rsiEval:{manifest:{
   probePolicyRoute:async(r:{model:string},check:()=>void)=>{check();attempts.push(r.model)},
  }}} as unknown as Context)
- return {db,svc,known,allow,attempts,hook:(fn:typeof listHook)=>{listHook=fn},close:()=>{db.close();rmSync(dir,{recursive:true,force:true})}}
+ return {db,svc,known,kinds,capabilities,attempts,hook:(fn:typeof listHook)=>{listHook=fn},close:()=>{db.close();rmSync(dir,{recursive:true,force:true})}}
 }
 const base={mode:'staged_routing',router:{provider:'official',model:'router'},worker:{provider:'official',model:'group/worker',reasoningEffort:'high'},
  eval:{provider:'official',model:'eval',reasoningEffort:'high'},expectedRevision:1} as const
@@ -59,7 +60,7 @@ it('rejects forged routes, unknown effort and catalog drift; quarantined setting
   await expect(f.svc.save({...base,worker:{provider:'official',model:'guessed-model'}})).rejects.toThrow('model_policy_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,reasoningEffort:'guessed'}})).rejects.toThrow('model_policy_effort_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,apiKey:'NEVER'}})).rejects.toThrow('invalid_ops_ui_request')
-  f.hook(()=>{f.allow.delete('official')})
+  f.hook(()=>{f.kinds.delete('official')})
   await expect(f.svc.save(base)).rejects.toThrow('model_policy_unproven_route')
   expect(f.db.readTx(policyState).revision).toBe(1)
   expect(await f.svc.save({...base,mode:'staged_routing',router:null,worker:null})).toMatchObject({draft:{mode:'deterministic_only',router:{model:'default'},worker:{model:'default'},eval:null}})
@@ -86,6 +87,64 @@ it('does not dispatch a stale preflight after another tab saves during native ca
   await f.svc.save({...base,mode:'deterministic_only'})
   release()
   await rejected
+  expect(f.attempts).toEqual([])
+ }finally{f.close()}
+})
+
+
+const magpie={provider:'magpie',model:'group/mxflash'}
+const single=(worker:{provider:string;model:string})=>({mode:'single_model',router:null,worker,eval:null,expectedRevision:1})
+
+it('lists, probes and saves a proven pi-ai route without a declared output limit; all three roles retain the exact gateway model id',async()=>{
+ const f=fixture()
+ try{
+  f.capabilities.set('magpie/group/mxflash',{context:{contextWindow:4096},inputModalities:['text']}) // explicit output below the admission ceiling
+  expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({model:'group/mxflash',proven:true,budget:true})
+  f.capabilities.set('magpie/group/mxflash',{context:{contextWindow:4096},defaultMaxTokens:undefined,inputModalities:['text']})
+  expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({model:'group/mxflash',proven:true,budget:true})
+  const q={...base,router:magpie,worker:magpie,eval:magpie}
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['router','worker','eval'],state:'answered'}]})
+  expect(f.attempts).toEqual(['group/mxflash'])
+  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{router:magpie,worker:magpie,eval:magpie}})
+ }finally{f.close()}
+})
+
+it.each([
+ ['small window',{context:{contextWindow:4095}}],
+ ['fractional window',{context:{contextWindow:8192.5}}],
+ ['missing window',{context:undefined}],
+ ['non-finite window',{context:{contextWindow:Infinity}}],
+ ['zero output',{defaultMaxTokens:0}],
+ ['negative output',{defaultMaxTokens:-1}],
+ ['fractional output',{defaultMaxTokens:128.5}],
+ ['non-finite output',{defaultMaxTokens:NaN}],
+ ['null output',{defaultMaxTokens:null}],
+ ['output equal to safety ceiling',{context:{contextWindow:10_000},defaultMaxTokens:9_000}],
+ ['image only',{inputModalities:['image']}],
+ ['empty modalities',{inputModalities:[]}],
+] as const)('never saves or invokes a pi-ai route with %s',async(_label,metadata)=>{
+ const f=fixture()
+ try{
+  f.capabilities.set('magpie/group/mxflash',metadata)
+  expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false})
+  await expect(f.svc.save(single(magpie))).rejects.toThrow('model_policy_unproven_capabilities')
+  expect(await f.svc.probe(single(magpie))).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
+  expect(f.db.readTx(policyState).revision).toBe(1)
+  expect(f.attempts).toEqual([])
+ }finally{f.close()}
+})
+
+it('does not borrow the pi-ai fallback for a native route or grant authority to a provider that merely lists a model',async()=>{
+ const f=fixture()
+ try{
+  f.capabilities.set('official/default',{defaultMaxTokens:undefined})
+  const native=single({provider:'official',model:'default'}),foreign=single({provider:'foreign',model:'listed-but-unproven'})
+  const {models}=await f.svc.get({})
+  expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false})
+  expect(models.find(x=>x.provider==='foreign')).toMatchObject({proven:false,budget:false})
+  await expect(f.svc.save(native)).rejects.toThrow('model_policy_unproven_capabilities')
+  await expect(f.svc.save(foreign)).rejects.toThrow('model_policy_unproven_route')
+  for(const q of [native,foreign])expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })

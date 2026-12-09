@@ -1,7 +1,7 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import {ReasoningEffortId,type LlmResolvedModelInfo} from '@deepseek-ai/dsh-llm'
-import type {} from '@cluskit/plugin-rsi-eval'
+import {resolvePolicyOutputReserve} from '@cluskit/plugin-rsi-eval'
 import {fields,revision} from './contract.ts'
 import {assertNotQuarantined,decodeRoute,encodeRoute,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
 
@@ -47,10 +47,17 @@ async function abortable<T>(signal:AbortSignal,work:()=>Promise<T>):Promise<T>{
   else signal.addEventListener('abort',abort,{once:true})
  })])}finally{off()}
 }
-const hasBudget=(info:LlmResolvedModelInfo)=>Boolean(info.context&&info.defaultMaxTokens&&info.defaultMaxTokens<info.context.contextWindow*.9)
+type RouteKind=Parameters<typeof resolvePolicyOutputReserve>[0]
+function selectable(kind:RouteKind,info:LlmResolvedModelInfo):boolean{
+ return resolvePolicyOutputReserve(kind,info.context?.contextWindow,info.defaultMaxTokens)!==null
+  &&(info.inputModalities===undefined||Array.isArray(info.inputModalities)&&info.inputModalities.includes('text'))
+}
 export function installPolicySettings(ctx:Context){
  const store=ctx.cluskitDb,llm=ctx.llm
- const proof=(provider:string)=>ctx.get('rsiEval')?.manifest.supportsPolicyRoute(provider)===true
+ const routeKind=(provider:string):RouteKind=>ctx.get('rsiEval')?.manifest.policyRouteKind(provider)??null
+ const assertSameKind=(provider:string,expected:RouteKind)=>{
+  if(!expected||routeKind(provider)!==expected)throw Error('model_policy_unproven_route')
+ }
  function state(){
   return store.readTx(tx=>{
    const p=policyState(tx),isolation=tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine
@@ -62,15 +69,16 @@ export function installPolicySettings(ctx:Context){
   if(policyState(tx).revision!==expected)throw Error('model_policy_revision_conflict')
  })
  const verify=async(selected:ModelSelection,signal:AbortSignal)=>{
-  if(!proof(selected.provider))throw Error('model_policy_unproven_route')
+  const kind=routeKind(selected.provider)
+  if(!kind)throw Error('model_policy_unproven_route')
   try{
    const listed=await abortable(signal,()=>llm.listModels(selected.provider))
    if(!listed.some(m=>m.id===selected.model))throw Error('model_policy_unavailable')
    const info=await abortable(signal,()=>llm.resolveModelInfo(selected.provider,selected.model,signal))
-   if(!hasBudget(info)||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('model_policy_unproven_capabilities')
+   assertSameKind(selected.provider,kind)
+   if(!selectable(kind,info))throw Error('model_policy_unproven_capabilities')
    if(selected.reasoningEffort!==undefined&&!info.reasoning?.efforts.some(e=>e.id===selected.reasoningEffort))throw Error('model_policy_effort_unavailable')
-   if(!proof(selected.provider))throw Error('model_policy_unproven_route')
-   return selected // Do not replace an explicitly chosen effort with a provider default.
+   return kind
   }catch(error){
    signal.throwIfAborted()
    if(error instanceof Error&&/^model_policy_[a-z_]+$/u.test(error.message))throw error
@@ -105,8 +113,8 @@ export function installPolicySettings(ctx:Context){
      for(const row of rows){
       try{
        const m=await abortable(signal,()=>llm.resolveModelInfo(p.id,row.id,signal))
-       const selectable=hasBudget(m)&&(!m.inputModalities||m.inputModalities.includes('text'))
-       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:proof(p.id),budget:selectable,nativeToolUpdates:m.toolUpdate!==undefined,
+       const kind=routeKind(p.id)
+       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),nativeToolUpdates:m.toolUpdate!==undefined,
         efforts:m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[],...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
       }catch{if(signal.aborted)break}
      }
@@ -121,11 +129,11 @@ export function installPolicySettings(ctx:Context){
    const q=request(input),signal=bounded(parent)
    fence(q.expectedRevision)
    const selected=q.mode==='deterministic_only'?[]:distinct({...q,router:q.mode==='single_model'?null:q.router})
-   await Promise.all(selected.map(r=>verify(r.route,signal)))
+   const verified=await Promise.all(selected.map(async({route})=>({provider:route.provider,kind:await verify(route,signal)})))
    signal.throwIfAborted()
    // Do not hold the write lock while a provider discovers live route metadata.
    return store.writeTx(tx=>{
-    if(selected.some(s=>!proof(s.route.provider)))throw Error('model_policy_unproven_route')
+    for(const {provider,kind} of verified)assertSameKind(provider,kind)
     const previous=policyState(tx).effectiveNext
     // A mode switch does not wipe dormant bindings; disabled inputs cannot
     // supply a previously unknown route, even in a hand-made RPC request.
@@ -147,8 +155,10 @@ export function installPolicySettings(ctx:Context){
    for(const row of selected){
     check()
     try{
-     await verify(row.route,bounded(parent))
-     await ctx.rsiEval.manifest.probePolicyRoute(row.route,check,parent)
+     const kind=await verify(row.route,bounded(parent))
+     const guard=()=>{check();assertSameKind(row.route.provider,kind)}
+     guard()
+     await ctx.rsiEval.manifest.probePolicyRoute(row.route,guard,parent)
      checked.push({roles:row.roles,state:'answered'})
     }catch{check();checked.push({roles:row.roles,state:'not_confirmed'})}
    }

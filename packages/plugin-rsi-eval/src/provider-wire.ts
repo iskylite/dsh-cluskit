@@ -7,6 +7,8 @@ import {apply as applySessionLog} from '@deepseek-ai/dsh-session-log-deepseek'
 import {apply as applyPackageInventory} from '@deepseek-ai/dsh-plugin-package-inventory-deepseek'
 import {apply as applyOfficialProvider} from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import {apply as applyAccountProvider} from '@deepseek-ai/dsh-llm-deepseek-account'
+import {apply as applyPiAiProvider} from '@deepseek-ai/dsh-llm-pi-ai'
+import {apply as applyPiAiProviderRow} from '@deepseek-ai/dsh-llm-pi-ai/provider'
 import NativeDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-native'
 import BrowseDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-browse'
 import type {StreamChunk} from '@deepseek-ai/dsh-llm'
@@ -17,7 +19,7 @@ declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions' {
 }
 
 export interface NativeWireProof {
-  /** Exact serialized Messages bytes when external body contributors are off. */
+  /** Native: serialized Messages body. Pi-ai: admitted DSH envelope, NOT SDK HTTP bytes. */
   readonly bytes: number
   readonly sha256: string
   readonly estimatedTokens: number
@@ -27,10 +29,13 @@ export interface NativeWireProof {
 
 export interface ProviderWireGuard {
   readonly provider: string
+  readonly model?: string|undefined
+  /** The budgeted DSH envelope already checked by the caller, for pi-ai's headers-only seam. */
+  readonly envelopeProof?: Omit<NativeWireProof,'sequence'>
   readonly sessionId?: string|undefined
   readonly purpose?: string|undefined
   readonly signal: AbortSignal
-  /** Sync SQLite/domain fence. A proof is supplied at each actual native POST. */
+  /** Sync SQLite/domain fence. A proof is supplied at native body finalization or at pi-ai header preparation. */
   check(proof?: NativeWireProof): void
   /** Must synchronously abort the exact signal observed by the native adapter. */
   abort(reason: string): void
@@ -47,8 +52,11 @@ export interface ProviderWireOptions {
   fixtureRoutes?: readonly string[]
 }
 
+type WireRouteKind = 'native'|'pi-ai'|'fixture'
+const piRowPackage='@deepseek-ai/dsh-llm-pi-ai/provider'
 interface Active {
   readonly guard: ProviderWireGuard
+  readonly kind: 'native'|'pi-ai'
   pending?: Omit<NativeWireProof, 'sequence'>
   sequence: number
   error?: string
@@ -242,7 +250,7 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
   try{
     const loader=ctx.get('loader'), llm=ctx.get('llm')
     if(!loader||!llm)return false
-    const active=new Map<string,{moduleNamespace:unknown;effectiveConfig:unknown;declaredConfig:unknown}>()
+    const active=new Map<string,{specifier:string;moduleNamespace:unknown;effectiveConfig:unknown;declaredConfig:unknown}>()
     const seen=new Set<string>()
     let hasRuntimePicker=false
     for(const entry of loader.entries()){
@@ -250,12 +258,16 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
       if(!fiber||fiber.state===fiberState.disposed||fiber.state===fiberState.failed)continue
       const {id,config}=entry.options
       if(seen.has(id))return false
-      if(!pinnedRow(entry.options)){
+      // The pinned host lets a deployment name a standalone provider row. The
+      // ID is not its identity: forbid reserved IDs and require the real export.
+      const piRow=entry.options.name===piRowPackage&&!dshIdPkgPairs.has(id)&&
+        valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow
+      if(!piRow&&!pinnedRow(entry.options)){
         if(hasRuntimePicker||!auditedRuntimePicker(entry))return false
         hasRuntimePicker=true
       }
       seen.add(id)
-      if(fiber.state===fiberState.active)active.set(id,{moduleNamespace:entry.moduleNamespace,effectiveConfig:fiber.effectiveConfig,declaredConfig:config})
+      if(fiber.state===fiberState.active)active.set(id,{specifier:entry.options.name,moduleNamespace:entry.moduleNamespace,effectiveConfig:fiber.effectiveConfig,declaredConfig:config})
     }
     if(hasRuntimePicker&&!active.has('directory-picker'))return false
     const inventory=active.get('plugin-package-inventory-deepseek')
@@ -265,13 +277,29 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
     if(!ext||valueAt(ext.moduleNamespace,'default')!==Registry||!log||valueAt(log.moduleNamespace,'apply')!==applySessionLog)return false
     const configured=llm.listConfigurableProviders(), registered=llm.listProviders()
     const matches=(route:string)=>{
-      if(!nativeRoutes.has(route))return false
+      if(!nativeRoutes.has(route)){
+        const pi=active.get('llm-pi-ai')
+        if(!pi||valueAt(pi.moduleNamespace,'apply')!==applyPiAiProvider||
+          !registered.some(row=>row.id===route))return false
+        const address=configured.find(row=>row.provider===route)
+        if(!address||address.error)return false
+        if(address.settingsNs==='llm-pi-ai'){
+          // The directory advertises the whole catalog even when another
+          // adapter serves a catalog name. Only an actual dict declaration counts.
+          const dict=valueAt(pi.declaredConfig,'providers')
+          return address.settingsPath.length===2&&address.settingsPath[0]==='providers'&&
+            address.settingsPath[1]===route&&dict!==null&&typeof dict==='object'&&Object.hasOwn(dict,route)
+        }
+        const row=active.get(address.settingsNs)
+        return address.settingsPath.length===0&&row?.specifier===piRowPackage&&
+          valueAt(row.moduleNamespace,'apply')===applyPiAiProviderRow&&valueAt(row.effectiveConfig,'provider')===route
+      }
       const owner=nativeOwners[route as keyof typeof nativeOwners]
       return valueAt(active.get(owner.entry)?.moduleNamespace,'apply')===owner.apply &&
         configured.some(item=>item.provider===route&&item.settingsNs===owner.entry&&item.settingsPath.length===0) &&
         registered.some(item=>item.id===route)
     }
-    return provider===undefined?[...nativeRoutes].some(matches):matches(provider)
+    return provider===undefined?registered.some(row=>matches(row.id)):matches(provider)
   }catch{return false}
 }
 const limit = 512 * 1024
@@ -291,7 +319,13 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
   const sealed = (provider:string) => registryReady && retiring.size===0 && ctx.get('deepseekLlmApiExtensions') !== undefined
     && (exclusionReady || ctx.get('sessionLogDeepSeek') === undefined)
     && (options.nativeBodySealed?.(provider) ?? isSealedProductProfile(ctx,provider))
-  const supports = (provider: string) => testRoutes.has(provider) || (nativeRoutes.has(provider) && sealed(provider))
+  const routeKind = (provider: string): WireRouteKind|null => {
+    if(testRoutes.has(provider)) return 'fixture'
+    if(nativeRoutes.has(provider)) return sealed(provider)?'native':null
+    // The native-only assertion is never authority for a third-party transport.
+    return registryReady&&retiring.size===0&&isSealedProductProfile(ctx,provider)?'pi-ai':null
+  }
+  const supports=(provider:string)=>routeKind(provider)!==null
   const sameIdentity = (guard: ProviderWireGuard, sessionId?: string, purpose?: string) =>
     guard.sessionId === sessionId && guard.purpose === purpose
   function deny(frame: Active, error: unknown): void {
@@ -326,13 +360,37 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     child.effect(() => {exclusionReady=true;return () => {exclusionReady=false;withdraw()}})
   })
 
+  // Pinned pi-ai resolves credentials, model and endpoint before this synchronous
+  // waterfall, then calls streamSimple. We observe (not mutate) headers, finish
+  // the waterfall first, and fence immediately before returning to the adapter.
+  ctx.on('llm-pi-ai/request-headers',(request,_headers,next)=>{
+    const frame=scopes.getStore()
+    if(!frame)return next()
+    const {guard}=frame
+    try {
+      if(frame.kind!=='pi-ai'||request.provider!==guard.provider||request.model!==guard.model||
+        !sameIdentity(guard,request.sessionId,request.purpose))throw Error('ops_physical_request_identity_mismatch')
+      const headers=next()
+      if(frame.error)throw Error(frame.error)
+      if(routeKind(guard.provider)!=='pi-ai')throw Error('ops_physical_wire_unavailable')
+      guard.signal.throwIfAborted()
+      const proof=guard.envelopeProof
+      if(!proof)throw Error('ops_physical_body_not_observed')
+      guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
+      return headers
+    }catch(error){
+      deny(frame,error)
+      throw Error(frame.error)
+    }
+  },{prepend:true})
+
   ctx.inject(['deepseekLlmApiExtensions'], child => {
     child.deepseekLlmApiExtensions.register('cluskit_request_guard', {
       prepare(request) {
         const frame = scopes.getStore()
         if (!frame) return
         try {
-          if (!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
+          if (frame.kind!=='native'||!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
           if (!sealed(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
           if (frame.pending) throw Error('ops_physical_body_not_consumed')
           const raw = JSON.stringify({...request.body})
@@ -358,7 +416,7 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
         const frame = scopes.getStore()
         if (!frame) return
         try {
-          if (!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
+          if (frame.kind!=='native'||!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
           if (!sealed(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
           if (frame.error) throw Error(frame.error)
           const proof = frame.pending
@@ -378,14 +436,15 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
 
   function stream(guard: ProviderWireGuard, next: () => AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
     return (async function*() {
-      if (!supports(guard.provider)) throw Error('ops_physical_wire_unavailable')
+      const kind=routeKind(guard.provider)
+      if (!kind) throw Error('ops_physical_wire_unavailable')
       guard.signal.throwIfAborted()
       guard.check()
-      if (testRoutes.has(guard.provider)) {
+      if (kind==='fixture') {
         yield* next()
         return
       }
-      const frame: Active={guard,sequence:0}
+      const frame: Active={guard,kind,sequence:0}
       // Async generator bodies run on iteration, not when constructed. Scope
       // every pull; concurrent ordinary requests never inherit this guard.
       let iterator:AsyncIterator<StreamChunk>|undefined, ended=false
@@ -412,5 +471,5 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     })()
   }
 
-  return { supports, stream }
+  return { supports, routeKind, stream }
 }
