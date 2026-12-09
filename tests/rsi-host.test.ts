@@ -9,8 +9,9 @@ import {describe,expect,it} from 'vitest'
 
 const run=promisify(execFile)
 const fixture=fileURLToPath(new URL('./fixtures/rsi-host.mjs',import.meta.url))
-type Phase='success'|'retry'|'revise'|'policy'|'overlay'|'cancel'|'ordinary'|'fork'|'reopen'
+type Phase='success'|'retry'|'revise'|'policy'|'overlay'|'cancel'|'ordinary'|'fork'|'reopen'|'guard-history'
 interface Report {
+ guardMessages:{id:string;content:{type:string;text:string}[]}[][]; guardOriginals:unknown[];
  pid:number; pin:string; taskId?:string; requests:{provider:string;model:string;sections:string[];tools:string[];manifests:number;maxTokens:number}[];
  prepares:{provider:string;model:string;activeSelections:number}[];
  retryHooks:{sessionId:string;turn:number;step:number;code:string}[];
@@ -74,6 +75,17 @@ describe('M8 admission on the real pinned DSH AgentLoop',()=>{
   expect(q.attempts[0]!.estimated_tokens).toBe(q.manifests[0]!.estimated_tokens)
   expect(q.selections).toMatchObject([{turn:1,step:1,task_revision:1,control_revision:1,state:'ended'}])
   expect(q.jsonlTypes).toEqual(expect.arrayContaining(['request/header','assistant/message','turn/end']))
+ },15_000)
+ it('completes the next actual native step after a failed sibling and quarantines only the unaudited fourth call before adapter dispatch',async()=>{
+  const q=await invoke('guard-history');actualTurn(q)
+  expect(q.endings[0]?.reason).toMatchObject({kind:'completed'})
+  expect(q.guardMessages).toHaveLength(2)
+  expect(q.guardMessages[1]!.map(r=>[r.id,r.content.map(b=>b.text)])).toEqual([
+   ['native-guard-0',['SSH 连接中断，请重试。']],['native-guard-1',['measured 1']],['native-guard-2',['measured 2']],
+   ['native-guard-3',['[已隔离：该工具结果无法在审计账本中验证]']],
+  ])
+  expect(JSON.stringify(q.guardMessages)).not.toContain('do-not-export')
+  expect(JSON.stringify(q.guardOriginals)).toContain('do-not-export-raw-3')
  },15_000)
  it('accounts for each real AgentLoop retry without creating a new turn or reusing a manifest',async()=>{
   const q=await invoke('retry');actualTurn(q)

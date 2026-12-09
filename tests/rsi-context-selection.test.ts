@@ -1,3 +1,4 @@
+import {publicToolName} from '../packages/plugin-ops-store/src/index.ts'
 import {afterEach,beforeEach,describe,expect,it} from 'vitest'
 import {createHash} from 'node:crypto'
 import {mkdtempSync,mkdirSync,realpathSync,rmSync,writeFileSync,symlinkSync} from 'node:fs'
@@ -116,7 +117,7 @@ describe('M8 authorized context selection, no privilege promotion',()=>{
  })
  it('emits only scoped paired, scrubbed MCP receipts under an aggregate 16 KiB budget and revocation changes the pin',async()=>{
   db.writeTx(receipts)
-  const pairFor=(receiptId:string)=>({receiptId,publicToolName:'mcp__'+hash(JSON.stringify(['peer','metrics'])).slice(0,12)+'__metrics',
+  const pairFor=(receiptId:string)=>({receiptId,publicToolName:db.readTx(tx=>publicToolName(tx,'peer','metrics')),
     callSeq:5,resultSeq:6,messageId:'out',connectionRevision:1,authorizationEpoch:4,definitionDigest:hash('schema')})
   const input={receiptPairs:['wrong','timeout','oversized','ok'].map(pairFor)}
   const s=(await select(input))!

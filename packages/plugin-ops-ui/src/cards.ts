@@ -174,7 +174,7 @@ export function installOpsCards(ctx:Context){
       AND l.remote_scan_id IS NOT NULL AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict'))
       ORDER BY l.settled_at DESC LIMIT 12`).all(generation))
       add('发现候选复核 · '+String(r.lease_id).slice(0,12),'cluskit.discovery.review',{batchId:String(r.lease_id)})
-    for(const r of d.prepare("SELECT id,name FROM mcp_connections WHERE enabled=1 ORDER BY name,id LIMIT 12").all())
+    for(const r of d.prepare("SELECT id,coalesce(display_name,name) AS name FROM mcp_connections WHERE enabled=1 ORDER BY name,id LIMIT 12").all())
      add('MCP 工具审查 · '+String(r.name).slice(0,100),'cluskit.mcp.tool_review',{connectionId:String(r.id)})
     return out
    })

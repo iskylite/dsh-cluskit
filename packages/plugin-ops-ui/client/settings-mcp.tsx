@@ -13,7 +13,7 @@ type Invoke=<T>(method:Method,request?:object,signal?:AbortSignal)=>Promise<T>
 function mcpInvoke(connection:ConnectionHandle):Invoke{
  return async<T,>(method:Method,request?:object,signal?:AbortSignal)=>{
   const r=await connection.rpc.call('/api','cluskit.mcp/'+method,{args:request===undefined?{}:{request}},signal)
-  if(!r.ok){const e=r.error as {code?:unknown;message?:unknown};throw Error([e.code,e.message].filter(x=>typeof x==='string').join(' ').slice(0,512))}
+  if(!r.ok){const e=r.error as {code?:unknown;message?:unknown};throw Error([e.code,e.message].filter(x=>typeof x==='string').join(' ').slice(0,2400))}
   return r.value as T
  }
 }

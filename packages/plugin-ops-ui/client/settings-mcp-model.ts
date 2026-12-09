@@ -1,3 +1,4 @@
+import {opsFailureMessage} from './ops-error-view.tsx'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 
 type Ssh=Extract<ConnectionConfig,{transport:'ssh_stdio'}>['target']
@@ -152,6 +153,7 @@ export function configSummary(c:ConnectionConfig){
 }
 export function message(error:unknown){
  const s=error instanceof Error?error.message:''
+ const known=opsFailureMessage(s);if(known)return known
  if(/revision_conflict|session_busy|stale/u.test(s))return /session_busy/u.test(s)?'会话正在输出，扩大授权请等本轮结束后重试。':'服务配置已被修改。已保留草稿，请核对最新修订后再预检。'
  if(/preview_digest_mismatch/u.test(s))return '表单已更改，请重新离线预检。'
  if(/target_fingerprint/u.test(s))return '目标主机的 SHA256 指纹无效。请从可信渠道核对完整指纹。'

@@ -65,3 +65,6 @@ export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'
 export { acquireStoreOwner } from './inspect.ts'
 export { disjoint } from './archive-files.ts'
 export { restore, originalLookup, assertDispatchAllowed, releaseQuarantine } from './restore.ts'
+
+export { publicToolName, saveConnectionIdentity, ensureToolComponent } from './mcp-names.ts'
+export { formatOpsError, lookupOpsError, findOpsError, opsErrorCatalog } from './error-catalog.ts'

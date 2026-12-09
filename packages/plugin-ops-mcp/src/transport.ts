@@ -12,6 +12,42 @@ import { previewConfig, type ConnectionConfig, type SshHost } from './config.ts'
 const {version: productVersion} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url),'utf8')) as {version:string}
 
 const fault=(code:string)=>new Error(code)
+type SshHop='target'|'jump'
+type WireError=Error&{code:string;detail:string}
+const lost=new WeakMap<Client,WireError>()
+export const lastTransportFailure=(client:Client):WireError|undefined=>lost.get(client)
+const cleanText=(message:string,values:Record<string,string>)=>{
+ // The client/peer may include auth material in arbitrary message text. Scrub
+ // before clipping; never forward stacks, command lines or stderr.
+ for(const secret of Object.values(values).filter(Boolean).sort((a,b)=>b.length-a.length))message=message.split(secret).join('[REDACTED]')
+ return message.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[REDACTED]')
+  .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi,'$1[REDACTED]@')
+  .replace(/\b(Bearer|Basic)\s+[^\s,;]+/gi,'$1 [REDACTED]')
+  .replace(/\b(password|passphrase|token|api[_-]?key|authorization|secret)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,'$1=[REDACTED]')
+  .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,512)
+}
+/** Only structured, scrubbed details cross the local connection boundary. */
+function sshFailure(prefix:string,hop:SshHop,error:unknown,values:Record<string,string>,endpoint:SshHost):WireError{
+ const raw=error instanceof Error?error as NodeJS.ErrnoException&{level?:string}:undefined
+ const field=(x:unknown)=>typeof x==='string'&&/^[a-z0-9_-]{1,48}$/i.test(x)&&cleanText(x,values)===x?x:undefined
+ const code=field(raw?.code),level=field(raw?.level)
+ const reason=code??(level==='client-authentication'?'AUTHENTICATION':level==='client-timeout'?'ETIMEDOUT':level??'SSH_ERROR')
+ const key=prefix==='ssh_transport_failed'?prefix+':'+reason:prefix
+ const detail=[hop==='jump'?'跳板机 (jump)':'目标机 (target)','host='+cleanText(endpoint.host+':'+endpoint.port,values),code&&'code='+code,level&&'level='+level,raw&&cleanText(raw.message,values)].filter(Boolean).join(' · ')
+ return Object.assign(new Error(key+' '+detail),{code:key,detail})
+}
+const transient=new Set(['CONNECTION_CLOSED','REQUEST_TIMEOUT','ECONNRESET','ECONNREFUSED','EHOSTUNREACH','ENETUNREACH','ETIMEDOUT','EPIPE','EAI_AGAIN','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT','transport_closed','ssh_transport_closed','transport_not_ready','transport_write_failed'])
+/** Preflight only. A transport classification never grants permission to replay a submitted tool call. */
+export function isRetryableTransportFailure(error:unknown):boolean{
+ if(!(error instanceof Error))return false
+ const e=error as Error&{code?:unknown}
+ const code=typeof e.code==='string'?e.code:e.message.split(/\s/,1)[0]!
+ if(code.startsWith('ssh_transport_failed:'))return transient.has(code.slice('ssh_transport_failed:'.length))||code==='ssh_transport_failed:client-socket'
+ if(transient.has(code))return true
+ // Fetch uses a generic TypeError with a structured system cause. Never retry
+ // application errors just because their free text contains a network word.
+ return e instanceof TypeError&&e.cause instanceof Error&&transient.has(String((e.cause as NodeJS.ErrnoException).code))
+}
 const fingerprint=(key:Buffer)=>'SHA256:'+createHash('sha256').update(key).digest('base64').replace(/=+$/,'')
 function matchHost(pattern:string,host:string):boolean{
  if(pattern.startsWith('|1|')){
@@ -57,10 +93,12 @@ class PipeTransport implements Transport {
  private readonly cancels:Array<()=>void>=[]
  private closed=false
  private pipe?:Pipe
- constructor(private readonly config:Extract<ConnectionConfig,{transport:'stdio'|'ssh_stdio'}>,private readonly values:Record<string,string>){}
+ constructor(private readonly config:Extract<ConnectionConfig,{transport:'stdio'|'ssh_stdio'}>,private readonly values:Record<string,string>,private readonly onFailure:(e:WireError)=>void){}
  private alive(){if(this.closed)throw fault('transport_closed')}
  private async dial(h:SshHost,role:'target'|'jump',sock?:ClientChannel):Promise<SSH>{
-  const verify=await verifier(h);this.alive()
+  let verify:(raw:Buffer)=>boolean
+  try{verify=await verifier(h)}catch(e){throw sshFailure('ssh_host_key_untrusted',role,e,this.values,h)}
+  this.alive()
   const ssh=new ssh2.Client();this.cancels.push(()=>ssh.destroy())
   const auth:ConnectConfig={}
   if(h.auth==='password'){const p=this.values[role+'Password'];if(!p)throw fault('credential_unavailable');auth.password=p}
@@ -68,10 +106,10 @@ class PipeTransport implements Transport {
   else{const sock=process.env.SSH_AUTH_SOCK;if(!sock)throw fault('credential_unavailable');auth.agent=sock}
   let mismatch=false
   return new Promise((resolve,reject)=>{
-   ssh.on('error',()=>{const e=fault(mismatch?'ssh_host_key_untrusted':'ssh_transport_failed');reject(e);this.onerror?.(e)})
-   ssh.once('close',()=>{reject(fault('ssh_transport_closed'));void this.close()})
+   ssh.on('error',err=>{const e=sshFailure(mismatch?'ssh_host_key_untrusted':'ssh_transport_failed',role,err,this.values,h);this.onFailure(e);reject(e);this.onerror?.(e)})
+   ssh.once('close',()=>{const e=sshFailure('ssh_transport_closed',role,undefined,this.values,h);if(!this.closed)this.onFailure(e);reject(e);void this.close()})
    ssh.once('ready',()=>resolve(ssh))
-   ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:12000,
+   ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:12000,keepaliveInterval:15000,keepaliveCountMax:3,
     hostVerifier:(raw:Buffer)=>{const ok=verify(raw);if(!ok)mismatch=true;return ok}})
   })
  }
@@ -90,11 +128,11 @@ class PipeTransport implements Transport {
     let socket:ClientChannel|undefined
     if(c.jump){
       const jump=await this.dial(c.jump,'jump');this.alive()
-      socket=await new Promise<ClientChannel>((ok,no)=>jump.forwardOut('127.0.0.1',0,c.target.host,c.target.port,(err,channel)=>err?no(fault('ssh_jump_forward_failed')):ok(channel)))
+      socket=await new Promise<ClientChannel>((ok,no)=>jump.forwardOut('127.0.0.1',0,c.target.host,c.target.port,(err,channel)=>err?no(sshFailure('ssh_jump_forward_failed','jump',err,this.values,c.jump!)):ok(channel)))
     }
     const remote=await this.dial(c.target,'target',socket);this.alive()
     const cmd=[c.command,...c.args].map(quote).join(' ')
-    const channel=await new Promise<ClientChannel>((ok,no)=>remote.exec(cmd,{pty:false},(err,stream)=>err?no(fault('remote_command_failed')):ok(stream)))
+    const channel=await new Promise<ClientChannel>((ok,no)=>remote.exec(cmd,{pty:false},(err,stream)=>err?no(sshFailure('remote_command_failed','target',err,this.values,c.target)):ok(stream)))
     channel.stderr.resume();channel.on('close',()=>void this.close())
     this.pipe={reader:channel,writer:channel}
   }
@@ -127,7 +165,7 @@ export async function openClient(config:ConnectionConfig,secrets:Record<string,s
  signal.throwIfAborted()
  const client=new Client({name:'cluskit-ops-gateway',version:productVersion},{capabilities:{},versionNegotiation:{mode:'auto'},inputRequired:{autoFulfill:false}})
  client.setNotificationHandler('notifications/tools/list_changed',()=>onListChanged())
- const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets):httpTransport(c,secrets)
+ const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets,e=>{if(!lost.has(client))lost.set(client,e)}):httpTransport(c,secrets)
  let rejectAbort:(e:Error)=>void
  const interrupted=new Promise<never>((_,no)=>{rejectAbort=no})
  const abort=()=>{rejectAbort(fault('connection_aborted'));void t.close().catch(()=>{})}

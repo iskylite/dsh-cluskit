@@ -72,7 +72,7 @@ export class SettingsBackup {
       if (!quarantined) return { ...base, review: null }
 
       // Only owner-safe fields leave the server. Do not read secrets_ciphertext or any raw tool reply.
-      const connectionRows = sql.prepare(`SELECT id,name,revision,enabled,handshake_state,last_handshake_at,env_allowlist_json,config_json
+      const connectionRows = sql.prepare(`SELECT id,coalesce(display_name,name) AS name,revision,enabled,handshake_state,last_handshake_at,env_allowlist_json,config_json
         FROM mcp_connections ORDER BY id`).all()
       const names = new Set<string>()
       const connections = connectionRows.map(row => {

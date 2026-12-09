@@ -1,5 +1,5 @@
 // Real stdio MCP test peer. Its only copy of fixture credentials is the child environment.
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const [, , controlPath, eventsPath] = process.argv
@@ -53,15 +53,27 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     record('initialize')
     send(id, {
       protocolVersion: params.protocolVersion,
-      capabilities: { tools: { listChanged: false } },
+      capabilities: { tools: { listChanged: true } },
       serverInfo: { name: 'cluskit-g2-stdio-test-peer', version: '1.0.0' },
     })
   } else if (method === 'tools/list') {
     record('list')
-    send(id, { tools: definitions(JSON.parse(readFileSync(controlPath, 'utf8'))) })
+    const state = JSON.parse(readFileSync(controlPath, 'utf8'))
+    if (state.dropList) {
+      if (state.dropList === 'once') writeFileSync(controlPath, JSON.stringify({ ...state, dropList: false }))
+      process.exit(0)
+    }
+    if (state.slowList) await new Promise(r => setTimeout(r, 140))
+    send(id, { tools: definitions(state) })
   } else if (method === 'tools/call') {
     const name = params.name
     record('call:' + name)
+    const state=JSON.parse(readFileSync(controlPath,'utf8'))
+    if (state.dropCall) process.exit(0)
+    if (state.notifyOnCall) {
+      writeFileSync(controlPath, JSON.stringify({ ...state, notifyOnCall: false, inputDrift: state.notifyOnCall==='drift' }))
+      process.stdout.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/tools/list_changed'})+'\n')
+    }
     if (name === 'read_sample') send(id, echo('fixture:' + params.arguments.query + ':' + testSecret))
     else if (name === 'no_structured_result') send(id, { content: content('no structured content') })
     else if (name === 'invalid_structured_result') send(id, { content: content('invalid result'), structuredContent: { value: 3 } })

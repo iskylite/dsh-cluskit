@@ -44,8 +44,8 @@ try{
  await page.getByTestId('cluskit-assistant-entry').click();await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:60000})
  const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true});try{
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mcp_session_authority WHERE assistant_session_id IS NOT NULL').get().n,1)
-  assert.deepEqual(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5,6,7])
+  assert.deepEqual(db.prepare('SELECT version FROM schema_migrations ORDER BY version').all().map(x=>x.version),[1,2,3,4,5,6,7,8])
  }finally{db.close()}
  if(output)await page.screenshot({path:join(output,'Web-发布包-个人助手.png')})
- console.log(JSON.stringify({release:receipt.payloadSha256,host:receipt.host,target:receipt.platform+'-'+receipt.arch,stageOutsideCheckout:true,ready:true,authenticated:true,product:'DeepSeek OPS-HARNESS',viewport:'1280x820',ordinaryOpsNodes:0,assistantPolicy:true,storedAssistantIdentity:true,migrations:7},null,2))
+ console.log(JSON.stringify({release:receipt.payloadSha256,host:receipt.host,target:receipt.platform+'-'+receipt.arch,stageOutsideCheckout:true,ready:true,authenticated:true,product:'DeepSeek OPS-HARNESS',viewport:'1280x820',ordinaryOpsNodes:0,assistantPolicy:true,storedAssistantIdentity:true,migrations:8},null,2))
 }finally{await browser?.close();if(proc&&proc.exitCode===null&&proc.signalCode===null){proc.kill('SIGTERM');const t=setTimeout(()=>proc.kill('SIGKILL'),10000);try{await done}finally{clearTimeout(t)}}rmSync(temp,{recursive:true,force:true})}

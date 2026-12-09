@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRequire } from 'node:module'
+import { EventEmitter } from 'node:events'
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer, type ServerResponse } from 'node:http'
 import { createHmac } from 'node:crypto'
@@ -6,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openClient } from '../packages/plugin-ops-mcp/src/transport.ts'
+import { openClient, isRetryableTransportFailure } from '../packages/plugin-ops-mcp/src/transport.ts'
 import { previewConfig,resolveSecrets,validateStoredSecrets } from '../packages/plugin-ops-mcp/src/config.ts'
 const peer=fileURLToPath(new URL('./fixtures/m4-transport-peer.mjs',import.meta.url))
 const ends:Array<()=>unknown>=[]
@@ -70,6 +72,42 @@ describe('M4 offline / isolated transports',()=>{
   expect(x.b.stats.accepted).toBe(0);expect(x.a.stats.accepted).toBe(0);expect(x.b.stats.forwarded).toBe(0)
   await expect(connect({...x.config,target:{...x.config.target,fingerprint:x.b.fingerprint}},x.secrets)).rejects.toThrow('ssh_host_key_untrusted')
   expect(x.b.stats.forwarded).toBe(1);expect(x.a.stats.accepted).toBe(0);expect(x.a.stats.execs).toEqual([])
+ })
+ it('reports the failing SSH hop and level for actual authentication failures; neither password is exposed',async()=>{
+  const x=await ssh()
+  for(const role of ['jump','target'] as const){
+   const e=await connect(x.config,{...x.secrets,[role+'Password']:'wrong-test-credential'}).then(()=>null,e=>e)
+   expect(e).toMatchObject({code:'ssh_transport_failed:AUTHENTICATION',detail:expect.stringContaining(role)})
+   expect(e.detail).toContain('level=client-authentication');expect(e.detail).toContain('authentication')
+   expect(e.message).not.toContain('wrong-test-credential');expect(isRetryableTransportFailure(e)).toBe(false)
+  }
+ })
+ it('configures both real SSH clients with bounded keepalives without changing host verification',async()=>{
+  const req=createRequire(new URL('../packages/plugin-ops-mcp/package.json',import.meta.url))
+  const proto=req('ssh2').Client.prototype as {connect(options:{keepaliveInterval?:number;keepaliveCountMax?:number;hostVerifier?:unknown}):unknown}
+  const inspect=vi.spyOn(proto,'connect')
+  try{
+   const x=await ssh(),c=await connect(x.config,x.secrets);expect((await c.listTools()).tools).toEqual([])
+   expect(inspect.mock.calls).toHaveLength(2)
+   for(const [opts] of inspect.mock.calls)expect(opts).toMatchObject({keepaliveInterval:15000,keepaliveCountMax:3,hostVerifier:expect.any(Function)})
+  }finally{inspect.mockRestore()}
+ })
+ it('returns structured reset details without including stored or inline secrets, control sequences or private keys',async()=>{
+  const req=createRequire(new URL('../packages/plugin-ops-mcp/package.json',import.meta.url))
+  const proto=req('ssh2').Client.prototype as EventEmitter&{connect():unknown}
+  const inspect=vi.spyOn(proto,'connect').mockImplementationOnce(function(this:EventEmitter){
+   const msg='read ECONNRESET; password=unseen-token; Bearer other-token; configured-secret; -----BEGIN PRIVATE KEY-----LEAK-----END PRIVATE KEY-----'
+   queueMicrotask(()=>this.emit('error',Object.assign(Error(msg),{code:'ECONNRESET',level:'client-socket'})))
+   return this
+  })
+  try{
+   const target={host:'localhost',port:22,auth:'password',username:'tester',hostKeyCheck:false}
+   const e=await connect({transport:'ssh_stdio',target,command:'/example'},{targetPassword:'configured-secret'}).then(()=>null,e=>e)
+   expect(e).toMatchObject({code:'ssh_transport_failed:ECONNRESET',detail:expect.stringContaining('read ECONNRESET')})
+   expect(e.detail).toContain('target');expect(e.detail).toContain('level=client-socket')
+   expect(e.message).not.toMatch(/unseen-token|other-token|configured-secret|LEAK/);expect(isRetryableTransportFailure(e)).toBe(true)
+   expect(isRetryableTransportFailure(Error('business error mentions ECONNRESET'))).toBe(false)
+  }finally{inspect.mockRestore()}
  })
  it('strict known_hosts accepts hashed endpoint and private key; wrong port or revoked key fails closed',async()=>{
   const x=await ssh(),path=join(x.dir,'known_hosts'),salt=Buffer.alloc(20,0xa5)

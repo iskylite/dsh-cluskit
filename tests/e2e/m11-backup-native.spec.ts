@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from '@playwright/test'
+import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -12,6 +12,18 @@ import { BackupQueue } from '../../packages/plugin-ops-ui/src/settings-backup-qu
 import type { BackupSettingsStatus } from '../../packages/plugin-ops-ui/src/settings-backup-contract.ts'
 
 test.use({ viewport:{width:1280,height:820}, locale:'en-US' })
+async function openBackupPage(page:Page, context:BrowserContext, host:Awaited<ReturnType<typeof startHost>>, firstBoot:boolean){
+  await openWithAuth(page,context,host,firstBoot)
+  // This isolated profile has no credential and intentionally remains signed out.
+  // Finish the real provider onboarding step before opening Settings: if its
+  // dialog arrives after Settings portals, its Close button can be occluded.
+  const onboarding=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i})
+  await page.removeLocatorHandler(onboarding)
+  await expect(onboarding).toBeVisible({timeout:20_000})
+  await onboarding.getByRole('button',{name:'Close',exact:true}).click({timeout:5_000})
+  await expect(onboarding).toBeHidden()
+  await awaitNativeWorkspace(page)
+}
 async function arrange(panel:Locator,action:'backup'|'restore',directory:string){
   await panel.getByRole('button',{name:action==='backup'?'立即导出备份':'选择备份目录恢复',exact:true}).click()
   await panel.getByLabel('宿主机备份目录（绝对路径）',{exact:true}).fill(directory)
@@ -39,10 +51,10 @@ function authority(home:string){
   }}finally{db.close()}
 }
 
-test('owner safely arranges real offline v3 backup and restore, then reviews actual recovery in native Chrome',async({page,context},info)=>{
+test('owner safely arranges real offline v3 backup and restore, then reviews actual recovery in native Chrome',async({page:initialPage,context},info)=>{
   test.setTimeout(120_000)
   const profile=await privateProfile(),archive=join(profile.dir,'archive-v3')
-  let host:Awaited<ReturnType<typeof startHost>>|undefined
+  let host:Awaited<ReturnType<typeof startHost>>|undefined,page=initialPage
   try{
     const initial=openStore(profile.home,()=>{})
     try{
@@ -55,11 +67,10 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     await writeFile(join(profile.home,'workspace','before.txt'),'M11 real offline archive fixture',{mode:0o600})
 
     host=await startHost(profile)
-    await openWithAuth(page,context,host,true)
-    await awaitNativeWorkspace(page)
+    await openBackupPage(page,context,host,true)
     await newNativeSession(page).click()
     await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
-    let settings=await openSettingsPage(page,'recovery',{settleFirstRun:true}),panel=settings.getByTestId('cluskit-settings-backup')
+    let settings=await openSettingsPage(page,'recovery'),panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel).toContainText('此实例尚无备份校验记录。')
     await arrange(panel,'backup',archive)
     await page.waitForTimeout(1400) // Wait past one real independent lock check.
@@ -79,8 +90,11 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     await writeFile(join(profile.home,'workspace','before.txt'),'modified after backup',{mode:0o600})
 
     host=await startHost(profile)
-    await openWithAuth(page,context,host,false)
-    settings=await openSettingsPage(page,'recovery',{settleFirstRun:true});panel=settings.getByTestId('cluskit-settings-backup')
+    // Each host restart has its own origin and client; do not carry over
+    // any Page-scoped locator handlers or reconnect state from its predecessor.
+    await page.close();page=await context.newPage()
+    await openBackupPage(page,context,host,false)
+    settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel.getByTestId('cluskit-offline-job')).toContainText('已校验并完成')
     await arrange(panel,'restore',archive)
     expect(authority(profile.home).runtime.generation).toBe(1)
@@ -96,8 +110,11 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     })
 
     host=await startHost(profile)
-    await openWithAuth(page,context,host,false)
-    settings=await openSettingsPage(page,'recovery',{settleFirstRun:true});panel=settings.getByTestId('cluskit-settings-backup')
+    // Each host restart has its own origin and client; do not carry over
+    // any Page-scoped locator handlers or reconnect state from its predecessor.
+    await page.close();page=await context.newPage()
+    await openBackupPage(page,context,host,false)
+    settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
     await expect(panel.getByRole('heading',{name:'恢复后复核中',exact:true})).toBeVisible()
     await panel.getByRole('button',{name:'复核留存未结作业',exact:true}).click()
     await expect(panel.getByRole('region',{name:'留存作业',exact:true})).toContainText('remote-manual-evidence')

@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
+import { migrateMcpNames } from './mcp-names.ts'
 import type { Sql } from './db.ts'
 
 export const initSql=readFileSync(new URL('../migrations/001_init.sql',import.meta.url),'utf8')
@@ -9,7 +10,8 @@ export const operationsSql=readFileSync(new URL('../migrations/004_operations.sq
 export const benchmarkDeliverySql=readFileSync(new URL('../migrations/005_benchmark_delivery.sql',import.meta.url),'utf8')
 export const contextRsiSql=readFileSync(new URL('../migrations/006_context_rsi.sql',import.meta.url),'utf8')
 export const chartReceiptsSql=readFileSync(new URL('../migrations/007_chart_receipts.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=7
+export const mcpUsabilitySql=readFileSync(new URL('../migrations/008_mcp_usability.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=8
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -18,6 +20,7 @@ const steps=[
   {version:5,sql:benchmarkDeliverySql,label:'Benchmark plans, qualified evidence, delivery and incident gates'},
   {version:6,sql:contextRsiSql,label:'Context selection, guarded model attempts and signed experience'},
   {version:7,sql:chartReceiptsSql,label:'Immutable scoped chart observations'},
+  {version:8,sql:mcpUsabilitySql,label:'Stable public MCP aliases, error receipts and history isolation'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 
@@ -51,6 +54,7 @@ export function migrate(d:Sql,fresh:boolean){
   for(const step of steps){
     if(step.version<=version)continue
     d.exec(step.sql)
+    if(step.version===8)migrateMcpNames(d)
     d.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(step.version,Date.now(),step.label)
     verifySchema(d)
   }

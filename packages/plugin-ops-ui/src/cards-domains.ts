@@ -90,7 +90,7 @@ function publication(ctx:Context,session:string,pid:string){
 }
 function catalog(ctx:Context,cid:string){
  return ctx.cluskitDb.readTx(d=>{
-  const c=d.prepare('SELECT revision,name,handshake_state,enabled FROM mcp_connections WHERE id=?').get(cid)
+  const c=d.prepare('SELECT revision,coalesce(display_name,name) AS name,handshake_state,enabled FROM mcp_connections WHERE id=?').get(cid)
   if(!c||c.enabled!==1)throw Error('card_mcp_unavailable')
   const tools=d.prepare(`SELECT tool_name,definition_digest,read_only_hint,destructive_hint,authorized,authorization_epoch,
    authorized_digest,authorized_at_revision,schema_error FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name LIMIT 501`).all(cid)

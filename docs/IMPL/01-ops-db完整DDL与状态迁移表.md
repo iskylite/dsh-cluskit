@@ -1662,3 +1662,40 @@ CREATE TABLE rsi_transport_proofs (
 ## M10：只读图表的证据投影（迁移 007）
 
 可执行定义：`packages/plugin-ops-store/migrations/007_chart_receipts.sql`。`benchmark_chart_receipts` 以真实结果来源为主键封存限长的原始观测；`benchmark_chart_samples` 按原始 operation 与来源序号幂等记录观测；`benchmark_chart_cursors` 记下读取位置、终止及截断。前两表不可覆盖或删除。不授予派发/执行权限，不结算作业，不改变验收覆盖分母；历史无观测不补零或编造时间点。
+
+## 迁移 008：受管 MCP 可读名和错误收据（阶段 1）
+
+显示名允许重复，连接 slug、原始工具到公开工具名的映射在同步事务中分配；不把内部连接 ID 写到新工具名中。已有工具调用只回填当时确定使用的旧公开名，不从当前授权反推历史凭据、错误详情或授权版本。会话单条隔离或压缩摘要提示只记来源序号与原因，不复制原始内容。
+
+```sql
+-- Display labels may repeat. The older UNIQUE name column remains an internal
+-- storage key for v1 backups; neither that key nor connection_id is a public slug.
+ALTER TABLE mcp_connections ADD COLUMN display_name TEXT;
+ALTER TABLE mcp_connections ADD COLUMN public_slug TEXT;
+CREATE UNIQUE INDEX idx_mcp_connection_slug ON mcp_connections(public_slug);
+CREATE TABLE mcp_tool_components (
+ connection_id TEXT NOT NULL REFERENCES mcp_connections(id) ON DELETE CASCADE,
+ tool_name TEXT NOT NULL,
+ component TEXT NOT NULL CHECK (length(component) BETWEEN 1 AND 41),
+ PRIMARY KEY(connection_id,tool_name),
+ UNIQUE(connection_id,component)
+);
+-- Snapshot what was actually advertised/called, independent of a later rename
+-- or revocation. Historical failures have no invented detail/grant attestation.
+ALTER TABLE mcp_connection_calls ADD COLUMN public_name TEXT;
+ALTER TABLE mcp_connection_calls ADD COLUMN native_call_id TEXT;
+ALTER TABLE mcp_connection_calls ADD COLUMN connection_name TEXT;
+ALTER TABLE mcp_connection_calls ADD COLUMN authorization_epoch INTEGER;
+ALTER TABLE mcp_connection_calls ADD COLUMN definition_digest TEXT;
+ALTER TABLE mcp_connection_calls ADD COLUMN error_code TEXT;
+ALTER TABLE mcp_connection_calls ADD COLUMN error_detail TEXT;
+
+-- One decision per original event; never persist untrusted output in this audit.
+CREATE TABLE rsi_native_history_notices (
+ session_id TEXT NOT NULL,
+ event_seq INTEGER NOT NULL CHECK(event_seq >= 0),
+ reason TEXT NOT NULL,
+ created_at INTEGER NOT NULL,
+ PRIMARY KEY(session_id,event_seq,reason)
+);
+```

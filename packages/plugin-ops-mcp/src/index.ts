@@ -200,7 +200,7 @@ function definitionFor(gateway: Gateway, agent: Agent, item: ExposedTool): ToolD
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
-      return gateway.call(agent.session.id, item, args, exec.signal)
+      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId)
     },
   }
 }

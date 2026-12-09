@@ -114,8 +114,10 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   const downstream=await next()
   if(downstream.kind==='reject'||signal.aborted)return {kind:'reject'}
   const p=store.readTx(checkPolicy),input:ContextInput=store.readTx(tx=>frozenInput(tx,agent.id,turn))
-  const visible=new Set(agent.session.deriveMessages().map(m=>String(m.id)))
-  input.receiptPairs=await contextReceiptPairs(agent.session,turn,step,visible)
+  const nativeGuard=await prepareNativeGuard(agent.session,store)
+  // Quarantine preserves the native message ID. Only exact, verified successes
+  // may be re-injected through the supplemental receipt summary.
+  input.receiptPairs=await contextReceiptPairs(agent.session,turn,step,nativeGuard.verifiedSuccessIds)
   const selectedRoot=typeof materialsRoot==='string'?materialsRoot:materialsRoot(agent.session)
   const selected=await selectContext(store,input,selectedRoot);if(!selected)throw Error('assistant_authority_lost')
   const info=await ctx.llm.resolveModelInfo(modelSelection.provider,modelSelection.model,signal)
@@ -130,7 +132,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    if(!await prepareContextHistory(agent,turn,downstream.messages,f.body,window,reserve??0))throw Error('context_history_cannot_be_safely_admitted')
    f.trimmed=agent.session.surface.replaceGeneration!==before
    const visibleSurface=agent.session.deriveMessages()
-   f.nativeGuard=await prepareNativeGuard(agent.session,visibleSurface)
+   f.nativeGuard=nativeGuard
    store.readTx(tx=>{checkRunWireMandate(tx,f);assertNativeGuard(tx,f.nativeGuard!,visibleSurface)});frames.set(agent.id,f)
   }catch(e){store.writeTx(tx=>tx.prepare("UPDATE rsi_context_selections SET state='rejected',reason=? WHERE selection_id=?").run(shorten(e),f.id));throw e}
   return downstream

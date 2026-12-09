@@ -31,7 +31,7 @@ describe('M5 native SQLite schema',()=>{
    const home=temp();v2(home)
    const h=openStore(home,()=>{})
    try{
-    expect(h.db.schemaVersion()).toBe(7)
+    expect(h.db.schemaVersion()).toBe(8)
     expect(h.db.getRuntimeState().topology_revision).toBe(1)
     expect(h.db.readTx(d=>d.prepare("SELECT * FROM discovery_scan_leases WHERE lease_id='old'").get())).toEqual({
      lease_id:'old',plan_id:'plan',request_key:'old-key',remote_scan_id:'old-remote',generation:1,
@@ -71,7 +71,7 @@ describe('M5 native SQLite schema',()=>{
   expect(restore(destination,archive)).toMatchObject({generation:2,quarantined:true})
   const current=openStore(destination,()=>{})
   try{
-   expect(current.db.schemaVersion()).toBe(7)
+   expect(current.db.schemaVersion()).toBe(8)
    current.db.writeTx(d=>d.exec(`INSERT INTO discovery_scan_leases (lease_id,plan_id,request_key,generation,lease_expires_at,scheduled_at_utc,provider_id,provider_revision,outcome_unknown)
        VALUES('newer','plan','newer-key',2,0,20,'other-connection',1,1)`))
   }finally{current.close()}

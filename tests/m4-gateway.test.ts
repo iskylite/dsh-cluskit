@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as transport from '../packages/plugin-ops-mcp/src/transport.ts'
 import { Gateway } from '../packages/plugin-ops-mcp/src/gateway.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 
@@ -20,6 +21,7 @@ afterEach(async () => {
       try { await close() } catch (error) { errors.push(error) }
     }
   } finally {
+    vi.restoreAllMocks()
     vi.unstubAllEnvs()
   }
   if (errors.length) throw new AggregateError(errors, 'G2 cleanup failed')
@@ -34,7 +36,7 @@ function setup() {
   cleanup.push(async () => { await gateway.close() })
   const control = join(home, 'fixture-state.json')
   const events = join(home, 'fixture-events.txt')
-  const change = (state: { inputDrift?: boolean; annotationDrift?: boolean; emitSecretMetadata?: boolean; omitSample?: boolean }) => {
+  const change = (state: { inputDrift?: boolean; annotationDrift?: boolean; emitSecretMetadata?: boolean; omitSample?: boolean; dropList?: false|'once'|'always'; dropCall?: boolean; slowList?: boolean; notifyOnCall?: 'same'|'drift' }) => {
     writeFileSync(control, JSON.stringify(state), { mode: 0o600 })
   }
   change({})
@@ -381,6 +383,90 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(row).toMatchObject({ status: 'error', outcome_unknown: 0, connection_revision: c.revision })
     expect(f.archive(row?.archive_rel_path).toString('utf8')).not.toContain(f.secret)
     expect(f.log().filter(e => e === 'call:read_rpc_error')).toHaveLength(1)
+  })
+  it('reconnects once on a pre-dispatch ECONNRESET and gives a readable public name to each same-named connection', async () => {
+    const f=setup(),a=await f.connect(),b=await f.connect()
+    await a.grant('read_health');await b.grant('read_health')
+    const first=a.published('read_health'),second=b.published('read_health')
+    expect(first.publicName).toMatch(/^mcp__G2[_-]fixture__read_health$/i)
+    expect(second.publicName).toBe(first.publicName.replace('__read_health','_2__read_health'))
+    const open=vi.spyOn(transport,'openClient').mockRejectedValueOnce(Object.assign(new Error('read ECONNRESET'),{code:'ECONNRESET'}))
+    const result=await f.gateway.call(assistant,first,{})
+    expect(result.preview).toContain('fixture:ok')
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(1)
+    expect(f.latestCall('read_health')).toMatchObject({status:'ok',public_name:first.publicName,connection_name:'G2 fixture',authorization_epoch:first.epoch,definition_digest:first.digest})
+  })
+  it('shares a single replacement pool across three concurrent calls after a preflight disconnect', async()=>{
+    const f=setup(),c=await f.connect()
+    await c.grant('read_health')
+    const tool=c.published('read_health'),before=f.log().filter(e=>e==='started').length
+    f.change({dropList:'once'})
+    const rs=await Promise.all(Array.from({length:3},()=>f.gateway.call(assistant,tool,{})))
+    expect(new Set(rs.map(r=>r.callId)).size).toBe(3)
+    expect(f.log().filter(e=>e==='started').length-before).toBe(2)
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(3)
+    expect(c.published('read_health').epoch).toBe(tool.epoch)
+  })
+  it('keeps verified grants after both preflight attempts fail and never issues the tool request',async()=>{
+    const f=setup(),c=await f.connect();await c.grant('read_health')
+    const tool=c.published('read_health'),before=f.log().filter(e=>e==='started').length
+    f.change({dropList:'always'})
+    const failure=await f.gateway.call(assistant,tool,{}).catch((e:Error)=>e)
+    expect(failure).toBeInstanceOf(Error)
+    const row=f.latestCall('read_health')
+    expect(row).toMatchObject({status:'error',outcome_unknown:0,connection_name:'G2 fixture',public_name:tool.publicName,error_detail:(failure as Error).message})
+    expect((failure as Error).message).toContain('(call '+row?.call_id+')')
+    expect((failure as Error).message).not.toContain(f.secret)
+    expect(f.log().filter(e=>e==='started').length-before).toBe(2)
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(0)
+    expect(c.published('read_health').epoch).toBe(tool.epoch)
+    f.change({})
+    expect((await f.gateway.call(assistant,tool,{})).preview).toContain('fixture:ok')
+  })
+  it('retiring a caller cannot abort a concurrent peer catalog check',async()=>{
+    const f=setup(),c=await f.connect();await c.grant('read_health')
+    const tool=c.published('read_health'),before=f.log().filter(e=>e==='list').length,abort=new AbortController()
+    f.change({slowList:true})
+    const first=f.gateway.call(assistant,tool,{},abort.signal).catch((e:Error)=>e)
+    const second=f.gateway.call(assistant,tool,{})
+    await expect.poll(()=>f.log().filter(e=>e==='list').length).toBeGreaterThan(before)
+    abort.abort()
+    expect(await first).toBeInstanceOf(Error)
+    expect((await second).preview).toContain('fixture:ok')
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(1)
+  })
+  it('treats a directory notification as a hint; only a verified changed tool loses its grant',async()=>{
+    const f=setup(),c=await f.connect()
+    await c.grant('read_health');await c.grant('read_sample')
+    const stable=c.published('read_health'),before=c.published('read_sample')
+    f.change({notifyOnCall:'same'})
+    await f.gateway.call(assistant,stable,{},undefined,'native-health-1')
+    expect(c.published('read_sample').epoch).toBe(before.epoch)
+    expect(f.latestCall('read_health')).toMatchObject({native_call_id:'native-health-1'})
+    f.change({notifyOnCall:'drift'})
+    await f.gateway.call(assistant,stable,{})
+    await expect.poll(()=>f.select(c.connectionId,'read_sample').authorized).toBe(false)
+    expect(c.published('read_health').epoch).toBe(stable.epoch)
+    await expect(f.gateway.call(assistant,before,{query:'do not send'},undefined,'native-sample-1')).rejects.toThrow('schema_drift_revoked')
+    expect(f.latestCall('read_sample')).toMatchObject({native_call_id:'native-sample-1',outcome_unknown:0})
+    expect(f.log().filter(e=>e==='call:read_sample')).toHaveLength(0)
+  })
+  it('does not report successful evidence or lose the call ID when the archive cannot be created',async()=>{
+    const f=setup(),c=await f.connect();await c.grant('read_health')
+    mkdirSync(join(f.home,'workspace'),{recursive:true,mode:0o700})
+    writeFileSync(join(f.home,'workspace','cluskit-mcp-receipts'),'not a directory')
+    const failure=await f.gateway.call(assistant,c.published('read_health'),{}).catch((e:Error)=>e)
+    expect(failure).toBeInstanceOf(Error)
+    expect(f.latestCall('read_health')).toMatchObject({error_code:'receipt_archive_failed',error_detail:(failure as Error).message,status:'error',outcome_unknown:0,archive_rel_path:null})
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(1)
+  })
+  it('records an immediate remote disconnect after send as unknown without replay', async()=>{
+    const f=setup(),c=await f.connect();await c.grant('read_health')
+    f.change({dropCall:true})
+    await expect(f.gateway.call(assistant,c.published('read_health'),{})).rejects.toThrow('outcome_unknown')
+    expect(f.log().filter(e=>e==='call:read_health')).toHaveLength(1)
+    expect(f.latestCall('read_health')).toMatchObject({status:'timeout',outcome_unknown:1,error_code:'outcome_unknown'})
   })
   it('records unknown before dispatch, settles the same id after the real 12-second loss, and never replays', async () => {
     const f = setup()

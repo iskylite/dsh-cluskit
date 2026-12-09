@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
 import {basename,extname,isAbsolute,join,normalize} from 'node:path'
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {publicToolName,type OpsStore} from '@cluskit/plugin-ops-store'
 import {matchedMemories} from './memories.ts'
 import {SessionLogOffset,type Session} from '@deepseek-ai/dsh-session'
 
@@ -201,7 +201,7 @@ export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):Select
   const entry={materialId:id,sha256:row.sha256,sizeBytes:row.size_bytes,relPath:String(row.rel_path),mimeType:row.mime_type}
   materialPlan.push(entry);reference.materials.push({materialId:id,sha256:row.sha256,sizeBytes:row.size_bytes})
  }
- const receipts=tx.prepare(`SELECT q.call_id,q.connection_id,q.connection_revision,q.tool_name,q.args_redacted_json,q.preview_text,q.truncated,
+ const receipts=tx.prepare(`SELECT q.call_id,q.connection_id,q.connection_revision,q.tool_name,q.public_name,q.args_redacted_json,q.preview_text,q.truncated,
    t.authorization_epoch,t.definition_digest FROM mcp_connection_calls q JOIN mcp_connections c ON c.id=q.connection_id AND c.revision=q.connection_revision
    JOIN mcp_connection_tools t ON t.connection_id=c.id AND t.tool_name=q.tool_name
    WHERE q.session_id=? AND q.call_id=? AND q.status='ok' AND q.outcome_unknown=0 AND c.enabled=1 AND c.handshake_state='healthy'
@@ -216,7 +216,7 @@ export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):Select
   if(!r||!safe(r.tool_name)||!safe(r.connection_id)||!validInt(r.connection_revision)||!validInt(r.authorization_epoch)||
      privateToolSet.has(r.tool_name)||r.tool_name.startsWith('clus_call')||
      typeof r.preview_text!=='string'||typeof r.args_redacted_json!=='string')continue
-  const publicName='mcp__'+digest(JSON.stringify([r.connection_id,r.tool_name])).slice(0,12)+'__'+r.tool_name.replace(/[^A-Za-z0-9_-]/gu,'_').slice(0,43)
+  const publicName=r.public_name??publicToolName(tx,r.connection_id,r.tool_name)
   const pair=pairNames.get(id)
   if(!pair||pair.publicToolName!==publicName||pair.connectionRevision!==r.connection_revision||
      pair.authorizationEpoch!==r.authorization_epoch||pair.definitionDigest!==r.definition_digest)continue
@@ -293,7 +293,7 @@ export function pairedContextReceipts(
   const e=dataObject(opaque),d=dataObject(e?.data)
   if(!e||!d||!validInt(e.seq)||e.seq<liveFromSeq||d.turn!==turn||!validInt(d.step)||d.step>=beforeStep)continue
   if(e.type==='tool/call'){
-   if(!safe(d.callId)||typeof d.name!=='string'||!/^mcp__[0-9a-f]{12}__[A-Za-z0-9_-]{1,43}$/u.test(d.name))continue
+   if(!safe(d.callId)||typeof d.name!=='string'||!d.name.startsWith('mcp__'))continue
    if(calls.has(e.seq)){calls.delete(e.seq);continue}
    calls.set(e.seq,{step:d.step,callId:d.callId,name:d.name});continue
   }
