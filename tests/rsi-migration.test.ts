@@ -18,7 +18,7 @@ it('preserves prior manifests and does not invent model admission, replay, or si
   }finally{old.close()}
   const db=new OpsDatabase(file,false,true)
   try{
-   expect(db.schemaVersion()).toBe(10)
+   expect(db.schemaVersion()).toBe(11)
    const counts=db.readTx(d=>['context_manifests','rsi_context_selections','rsi_wire_attempts','rsi_session_skills','skill_proposals'].map(t=>d.prepare('SELECT count(*) n FROM '+t).get()!.n))
    expect(counts).toEqual([1,0,0,0,0])
    const doc=readFileSync(new URL('../docs/IMPL/01-ops-db完整DDL与状态迁移表.md',import.meta.url),'utf8').split('```sql\n')[6]!.split('\n```')[0]

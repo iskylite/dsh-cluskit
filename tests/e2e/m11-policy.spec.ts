@@ -117,7 +117,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   const composer=nativeComposer(page).first()
   await composer.fill('M11 下回合模型切换真实验证')
   await composer.press('Enter')
-  await expect(page.getByText(/M9 本地下回合/).first()).toBeVisible({timeout:20000})
+  await expect(page.getByRole('paragraph').filter({hasText:/^M9 本地下回合 · 回执完整$/u})).toBeVisible({timeout:20000})
   expect(policyRows(profile.home)).toMatchObject([{active:1,mode:'single_model',worker:offlineProvider+'/'+workerModel}])
   expect(peer.posts().some(p=>p.model===workerModel&&p.privateSection)).toBe(true)
  }catch(e){

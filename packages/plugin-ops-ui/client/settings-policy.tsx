@@ -34,10 +34,12 @@ function ModePicker({draft,update,disabled}:{draft:PolicyDraft;update:(p:PolicyD
 function RoutePicker({role,models,current,disabled,update}:{role:Role;models:ModelChoice[];current:SettingsRoute|null;disabled:boolean;update:(r:SettingsRoute|null)=>void}){
  const [title,badge,body]=roleCopy[role],r=match(models,current),knownEffort=current?.reasoningEffort!==undefined&&r?.efforts.some(e=>e.id===current.reasoningEffort)
  const value=current===null?'':routes(current)
+ const usable=(m:ModelChoice)=>role==='eval'?m.proven&&m.budget:m.canUseForConversation
  const available=models.map(model=>{
   const name=model.modelName+' · '+model.providerName
-  const state=!model.proven?'该提供方暂不支持用于运维':!model.budget?'上下文预算未就绪或不支持文本输入':undefined
-  return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!!state}
+  const allowed=usable(model)
+  const state=!allowed?'能力不满足此用途':!model.proven?'发送路径未核验':!model.budget?'使用估算预算':undefined
+  return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!allowed}
  })
  const options=[{value:'',label:'未配置'},...(current&&!r?[{value,label:label(models,current)+'（不在当前模型列表）',disabled:true}]:[]),...available]
  const efforts=[{value:'',label:'提供方默认'+(r?.defaultEffort?' · '+(r.efforts.find(e=>e.id===r.defaultEffort)?.name??r.defaultEffort):'')},
@@ -45,11 +47,11 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-binding">
   <div className="cluskit-policy-binding-copy"><strong>{title}</strong> <Tag tone="neutral">{badge}</Tag><p>{body}</p>
-   {r&&(!r.proven||!r.budget)&&<small>该模型不满足运维通道或上下文预算要求，不能保存。</small>}</div>
+   {r&&(!r.proven||!r.budget)&&<small>{usable(r)?'可保存为对话模型；未核验的发送路径或估算预算将在本轮记录。':'该模型不满足此用途，不能保存。'}</small>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
     if(!next){update(null);return}
-    const selected=models.find(model=>routes(model)===next&&model.proven&&model.budget)
+    const selected=models.find(model=>routes(model)===next&&usable(model))
     if(selected)update(selectedRoute(selected))
    }}/>
    {current&&(!disabled&&r?.efforts.length||current.reasoningEffort!==undefined)?

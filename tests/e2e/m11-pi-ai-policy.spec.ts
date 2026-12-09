@@ -19,8 +19,10 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
     badRequests.push((req.method??'')+' '+(req.url??''));res.writeHead(404).end();return
    }
    const body=JSON.parse(Buffer.concat(chunks).toString('utf8'))
-   posts.push(body)
-   const text=JSON.stringify(body.messages).includes('Reply with OK only.')?'OK':'PI-AI 下回合回执'
+   const messageBytes=JSON.stringify(body.messages)
+   const title=messageBytes.includes('Generate the session title from this JSON array of human messages:')
+   if(!title)posts.push(body)
+   const text=title?'隔离网关标题':messageBytes.includes('Reply with OK only.')?'OK':'PI-AI 下回合回执'
    const base={id:'pi-fixture-'+posts.length,object:'chat.completion.chunk',created:1,model}
    res.writeHead(200,{'Content-Type':'text/event-stream'})
    for(const row of [{delta:{role:'assistant',content:text},finish_reason:null},{delta:{},finish_reason:'stop'}])
@@ -60,7 +62,7 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
   const composer=nativeComposer(page).first()
   await composer.fill('pi-ai 网关模型下一回合测试')
   await composer.press('Enter')
-  await expect(page.getByText('PI-AI 下回合回执',{exact:false}).first()).toBeVisible({timeout:25000})
+  await expect(page.getByRole('paragraph').filter({hasText:/^PI-AI 下回合回执$/u})).toBeVisible({timeout:25000})
   expect(posts).toHaveLength(2)
   expect(posts[1]!.model).toBe(model)
   expect(posts[1]!.max_tokens??posts[1]!.max_completion_tokens).toBe(16384)

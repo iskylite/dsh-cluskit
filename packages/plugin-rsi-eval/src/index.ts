@@ -13,6 +13,7 @@ import {WorkspaceIO} from './workspace-io.ts'
 import {SkillImports} from './skill-import.ts'
 import {installReplay} from './replay-host.ts'
 import {installManifest} from './context-manifest.ts'
+import {installLatestTitle} from './latest-title.ts'
 import type {ReplayEval} from './replay-eval.ts'
 export {resolvePolicyOutputReserve} from './policy-output-reserve.ts'
 export const name='cluskit-rsi-eval'
@@ -125,6 +126,7 @@ export async function apply(ctx:Context){
  }
  ctx.effect(()=>()=>workspaces.clear())
  const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'))
+ installLatestTitle(ctx)
  const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation)
  ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,manifest,workspaceFor))
  const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const

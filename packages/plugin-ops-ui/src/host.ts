@@ -78,7 +78,7 @@ export function installOpsUiHost(ctx:Context){
  const authorized=()=>db.readTx(assistantId)
  const nativeDefault=()=>ctx.get('agentDefaultModel')?.currentSelection()
  const currentTurns=new WeakMap<Agent,TurnModel>()
- let opening:Promise<{sessionId:string;workspaceId?:string}>|undefined,closed=false
+ let opening:Promise<{sessionId:string;workspaceId?:string}>|undefined,replacing=false,closed=false
  const childRecords=new Map<string,{taskId:string;item:TaskChild}>()
  // A live child is classified only when its actual parent and still-open Turn
  // match a persisted task edge, never from a child title or display text.
@@ -144,6 +144,25 @@ export function installOpsUiHost(ctx:Context){
   }
   opening=run().finally(()=>{opening=undefined})
   return opening
+ }
+ async function rebindAssistant(expected:string){
+  if(replacing||opening)throw Error('assistant_rebind_busy')
+  replacing=true
+  try{
+   db.readTx(tx=>{assertAssistant(tx,expected);assertNotQuarantined(tx)})
+   const old=await ctx.sessionController.resolveAgent(SessionId(expected))
+   if('error' in old)throw Error('assistant_timeline_unavailable')
+   const {agent}=old
+   const stillIdle=()=>agent.status==='idle'&&!agent.inbox.nextTurn.length&&!agent.inbox.nextStep.length
+   if(!stillIdle())throw Error('assistant_rebind_busy')
+   const workspace=await assistantWorkspace(ctx,await privateWorkspace())
+   const sessionId=SessionId('session-cluskit-'+randomUUID())
+   const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
+   if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
+   if(!stillIdle())throw Error('assistant_rebind_busy')
+   ctx.opsMcp.rebindAssistant(expected,sessionId,Number(agent.session.seq))
+   return {sessionId,workspaceId:workspace.id,previousSessionId:expected}
+  }finally{replacing=false}
  }
  // AgentLoop opens turn/start, commits its inbox claim, emits inbox/claimed
  // synchronously, THEN captures model.current() for pre-step. The native
@@ -226,6 +245,6 @@ export function installOpsUiHost(ctx:Context){
   }).catch(error=>{ctx.logger.warn('Cluskit followup remains queued',error)}).finally(()=>pumps.delete(a))
  }
  ctx.effect(()=>()=>{closed=true;childRecords.clear();pumps.clear()})
- return {service,openAssistant,wakeFollowup}
+ return {service,openAssistant,rebindAssistant,wakeFollowup}
 }
 export type OpsUiHost=ReturnType<typeof installOpsUiHost>

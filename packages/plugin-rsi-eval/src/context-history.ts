@@ -1,5 +1,6 @@
 import {createUserMessage,type ContextFormed,type Message,type UserMessage} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-compaction'
+import {createSystemMessage} from '@deepseek-ai/dsh-llm/message'
 import type {Session,SessionSeq,SessionEvent,SessionEventInput} from '@deepseek-ai/dsh-session'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -145,4 +146,40 @@ export async function prepareContextHistory(agent:AgentSession,turn:number,pendi
  })
  if(batch.length)session.append(batch)
  return true
+}
+
+const retiredSummary='已换绑：先前的运维会话仅供本地查阅'
+/** Only replace the demoted prefix on the projected model surface. Native logs
+ * and prior human/assistant messages remain available for local audit. */
+export function redactRetiredHistory(session:Session,cutoff:number,turn:number,step:number){
+ const head=session.surface.nodes[0],prior=session.surface.nodes.filter(seq=>seq<=cutoff)
+ const batch:SessionEventInput[]=[]
+ if(head!==undefined&&head===prior[0]&&session.deriveMessages()[0]?.role==='system'){
+  prior.shift()
+  // The pinned surface reserves node zero for a same-type exact replacement.
+  // Send no text from that archived system projection; the ordinary runtime
+  // will supply its current system prompt through the normal API.
+  batch.push(['system/message',{turn,step,message:createSystemMessage('')},
+   {surfaceOp:{op:'replace',startSeq:head,endSeq:head},sourceEventSeqs:[head]}])
+ }
+ if(prior.length)batch.push(['user/message',notice(
+  '这个会话已转成普通会话。原有运维历史没有发送给模型；从换绑后的新消息继续。',
+  retiredSummary),{surfaceOp:{op:'replace',startSeq:prior[0]!,endSeq:prior.at(-1)!},sourceEventSeqs:prior}])
+ if(batch.length)session.append(batch)
+}
+/** An opaque checkpoint cannot make the private prefix eligible again. */
+export async function assertRetiredHistory(session:Session,cutoff:number){
+ const events=await session.readEvents(),active=[...session.surface.nodes]
+ const map=new Map(events.map(e=>[e.seq,e])),seen=new Set<SessionSeq>()
+ while(active.length){
+  const seq=active.pop()!
+  if(seen.has(seq))continue
+  seen.add(seq)
+  if(seq<=cutoff)throw Error('former_assistant_context_blocked')
+  const e=map.get(seq)
+  if(!e)throw Error('former_assistant_context_blocked')
+  if(e.type==='user/message'&&e.data.source.kind==='cluskit-history-fence'&&e.data.source.summary===retiredSummary)continue
+  if(e.type==='system/message'&&e.data.message.content.length===0)continue
+  active.push(...e.sourceEventSeqs??[])
+ }
 }

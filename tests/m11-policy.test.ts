@@ -56,7 +56,7 @@ it('stages exact three-route selection in SQLite, leaves the active turn unchang
 it('rejects forged routes, unknown effort and catalog drift; quarantined settings are read-only; zero-mode does not rely on a network route',async()=>{
  const f=fixture()
  try{
-  await expect(f.svc.save({...base,worker:{provider:'foreign',model:'listed-but-unproven'}})).rejects.toThrow('model_policy_unproven_route')
+  await expect(f.svc.save({...base,eval:{provider:'foreign',model:'listed-but-unproven'}})).rejects.toThrow('model_policy_unproven_route')
   await expect(f.svc.save({...base,worker:{provider:'official',model:'guessed-model'}})).rejects.toThrow('model_policy_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,reasoningEffort:'guessed'}})).rejects.toThrow('model_policy_effort_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,apiKey:'NEVER'}})).rejects.toThrow('invalid_ops_ui_request')
@@ -112,7 +112,6 @@ it('lists, probes and saves a proven pi-ai route without a declared output limit
 it.each([
  ['small window',{context:{contextWindow:4095}}],
  ['fractional window',{context:{contextWindow:8192.5}}],
- ['missing window',{context:undefined}],
  ['non-finite window',{context:{contextWindow:Infinity}}],
  ['zero output',{defaultMaxTokens:0}],
  ['negative output',{defaultMaxTokens:-1}],
@@ -134,7 +133,7 @@ it.each([
  }finally{f.close()}
 })
 
-it('does not borrow the pi-ai fallback for a native route or grant authority to a provider that merely lists a model',async()=>{
+it('saves a recognized conversational route with unknown sizing or wire, but never falsely probes or assigns it for Eval',async()=>{
  const f=fixture()
  try{
   f.capabilities.set('official/default',{defaultMaxTokens:undefined})
@@ -142,9 +141,24 @@ it('does not borrow the pi-ai fallback for a native route or grant authority to 
   const {models}=await f.svc.get({})
   expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false})
   expect(models.find(x=>x.provider==='foreign')).toMatchObject({proven:false,budget:false})
-  await expect(f.svc.save(native)).rejects.toThrow('model_policy_unproven_capabilities')
-  await expect(f.svc.save(foreign)).rejects.toThrow('model_policy_unproven_route')
   for(const q of [native,foreign])expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
+  expect(f.attempts).toEqual([])
+  await expect(f.svc.save({...native,eval:native.worker})).rejects.toThrow('model_policy_unproven_capabilities')
+  await expect(f.svc.save({...foreign,eval:foreign.worker})).rejects.toThrow('model_policy_unproven_route')
+  expect(await f.svc.save(native)).toMatchObject({revision:2,draft:{worker:native.worker}})
+  expect(await f.svc.save({...foreign,expectedRevision:2})).toMatchObject({revision:3,draft:{worker:foreign.worker}})
+ }finally{f.close()}
+})
+
+it('admits absent context window for a real listed conversation model but still refuses strict Eval and wire probing',async()=>{
+ const f=fixture()
+ try{
+  f.capabilities.set('magpie/group/mxflash',{context:undefined})
+  expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
+  const q=single(magpie)
+  await expect(f.svc.save({...q,eval:magpie})).rejects.toThrow('model_policy_unproven_capabilities')
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
+  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{worker:magpie}})
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })

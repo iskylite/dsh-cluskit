@@ -13,7 +13,7 @@ import {modes,type PolicyMode} from './policy.ts'
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','sessionController','sessionQuery','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['state','openAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
+const methods=['state','openAssistant','rebindAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
  cluskitUi:OpsUiHost&{policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
@@ -29,6 +29,7 @@ export class OpsUiRemote extends TypertRemoteService{
  probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}
  state(input:unknown){const h=this.owner(),q=fields(input,'sessionId');return h.service.state(q.sessionId===undefined?undefined:id(q.sessionId))}
  openAssistant(input:unknown){const h=this.owner();fields(input);return h.openAssistant()}
+ rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId');return h.rebindAssistant(id(q.expectedSessionId))}
  stagePolicy(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','mode','expectedRevision')
   if(!modes.includes(q.mode as PolicyMode))return fail('invalid_assistant_policy')

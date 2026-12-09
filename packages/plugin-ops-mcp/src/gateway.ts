@@ -471,6 +471,17 @@ export class Gateway {
      if(!existing)d.prepare('INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,?)').run(id)
    });this.changed()
  }
+ /** Only the owner UI can supply a new private root and precise idle cutoff. */
+ rebindAssistant(previous:string,id:string,cutoff:number){
+   validId(previous);validId(id);this.usable()
+   if(previous===id||!Number.isSafeInteger(cutoff)||cutoff<0||this.busy.has(previous)||this.busy.has(id))fail('assistant_rebind_busy')
+   this.db.writeTx(d=>{
+     if(d.prepare('SELECT 1 FROM mcp_retired_assistants WHERE session_id=?').get(id))fail('assistant_rebind_conflict')
+     if(d.prepare('UPDATE mcp_session_authority SET assistant_session_id=? WHERE singleton=1 AND assistant_session_id=?').run(id,previous).changes!==1)
+       fail('assistant_rebind_conflict')
+     d.prepare('INSERT INTO mcp_retired_assistants VALUES(?,?,?,?)').run(previous,cutoff,id,Date.now())
+   });this.changed()
+ }
  private assistant(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(id))}
  saveToolScope(q:ToolScope){
    this.usable();const r=this.row(q),mode=q.mode??'read_only'

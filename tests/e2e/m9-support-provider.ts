@@ -32,28 +32,30 @@ export async function prepareOfflineAdapter(home:string,{workerName=workerModel}
    }
    const bytes=Buffer.concat(chunks),body=JSON.parse(bytes.toString('utf8')) as {model:string;max_tokens:number;tools?:{name:string}[];messages:unknown}
    if(![routerModel,workerModel].includes(body.model))throw Error('unexpected test model')
-   const ordinary=JSON.stringify(body.messages).includes('M9 普通会话工具隔离检查')
-   const isFirst=!ordinary&&body.model===routerModel
-   posts.push({model:body.model,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),output:body.max_tokens,
+   const payload=JSON.stringify(body.messages)
+   const title=payload.includes('Generate the session title from this JSON array of human messages:')
+   const ordinary=payload.includes('M9 普通会话工具隔离检查')
+   const isFirst=!title&&!ordinary&&body.model===routerModel
+   if(!title)posts.push({model:body.model,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),output:body.max_tokens,
     tools:(body.tools??[]).map(t=>t.name),ordinary,privateSection:JSON.stringify(body.messages).includes('经授权的运维上下文')})
-   if(!ordinary)receipts.push({model:body.model,phase:'enter'})
+   if(!title&&!ordinary)receipts.push({model:body.model,phase:'enter'})
    let complete=false
-   res.on('close',()=>{if(!ordinary&&!complete)receipts.push({model:body.model,phase:'interrupted'})})
+   res.on('close',()=>{if(!title&&!ordinary&&!complete)receipts.push({model:body.model,phase:'interrupted'})})
    res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-cache'})
    const send=(type:string,row:object)=>res.write('event: '+type+'\ndata: '+JSON.stringify({type,...row})+'\n\n')
-   const prefix=ordinary?'M9 普通会话回执':isFirst?'M9 本地首轮进行中':'M9 本地下回合'
+   const prefix=title?'隔离 M9 标题':ordinary?'M9 普通会话回执':isFirst?'M9 本地首轮进行中':'M9 本地下回合'
    send('message_start',{message:{id:'msg_m9_loopback_'+posts.length,type:'message',role:'assistant',model:body.model,
     content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:35,output_tokens:0}}})
    send('content_block_start',{index:0,content_block:{type:'text',text:''}})
    send('content_block_delta',{index:0,delta:{type:'text_delta',text:prefix}})
    if(isFirst)await firstGate
    if(res.destroyed)return
-   send('content_block_delta',{index:0,delta:{type:'text_delta',text:' · 回执完整'}})
+   send('content_block_delta',{index:0,delta:{type:'text_delta',text:title?'':' · 回执完整'}})
    send('content_block_stop',{index:0})
    send('message_delta',{delta:{stop_reason:'end_turn',stop_sequence:null},usage:{output_tokens:18}})
    send('message_stop',{})
    complete=true
-   if(!ordinary)receipts.push({model:body.model,phase:'complete'})
+   if(!title&&!ordinary)receipts.push({model:body.model,phase:'complete'})
    res.end()
   }catch(e){res.destroy(e instanceof Error?e:Error('loopback fixture failure'))}
  })

@@ -10,7 +10,7 @@ export const roles=['router','worker','eval'] as const
 export interface SettingsRoute {provider:string;model:string;reasoningEffort?:string}
 export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
 export interface ModelChoice {
- provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;nativeToolUpdates:boolean;
+ provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;nativeToolUpdates:boolean;
  efforts:readonly {id:string;name:string}[];defaultEffort?:string
 }
 export interface PolicySettingsSnapshot {
@@ -52,11 +52,21 @@ function selectable(kind:RouteKind,info:LlmResolvedModelInfo):boolean{
  return resolvePolicyOutputReserve(kind,info.context?.contextWindow,info.defaultMaxTokens)!==null
   &&(info.inputModalities===undefined||Array.isArray(info.inputModalities)&&info.inputModalities.includes('text'))
 }
+const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0
+function safeForConversation(kind:RouteKind,info:LlmResolvedModelInfo){
+ const window=info.context?.contextWindow,output=info.defaultMaxTokens
+ if(info.inputModalities&&!info.inputModalities.includes('text'))return false
+ // Unknown advertisement may use a warning. Explicit invalid/broken
+ // metadata is not the same as absent sizing and cannot be saved.
+ if(window!==undefined&&(!positive(window)||kind==='pi-ai'&&window<4096))return false
+ if(output!==undefined&&(!positive(output)||window!==undefined&&output>=window*.9))return false
+ return true
+}
 export function installPolicySettings(ctx:Context){
  const store=ctx.cluskitDb,llm=ctx.llm
  const routeKind=(provider:string):RouteKind=>ctx.get('rsiEval')?.manifest.policyRouteKind(provider)??null
  const assertSameKind=(provider:string,expected:RouteKind)=>{
-  if(!expected||routeKind(provider)!==expected)throw Error('model_policy_unproven_route')
+  if(routeKind(provider)!==expected)throw Error('model_policy_unproven_route')
  }
  function state(){
   return store.readTx(tx=>{
@@ -68,15 +78,15 @@ export function installPolicySettings(ctx:Context){
   assertNotQuarantined(tx)
   if(policyState(tx).revision!==expected)throw Error('model_policy_revision_conflict')
  })
- const verify=async(selected:ModelSelection,signal:AbortSignal)=>{
+ const verify=async(selected:ModelSelection,signal:AbortSignal,strict:boolean)=>{
   const kind=routeKind(selected.provider)
-  if(!kind)throw Error('model_policy_unproven_route')
+  if(strict&&!kind)throw Error('model_policy_unproven_route')
   try{
    const listed=await abortable(signal,()=>llm.listModels(selected.provider))
    if(!listed.some(m=>m.id===selected.model))throw Error('model_policy_unavailable')
    const info=await abortable(signal,()=>llm.resolveModelInfo(selected.provider,selected.model,signal))
    assertSameKind(selected.provider,kind)
-   if(!selectable(kind,info))throw Error('model_policy_unproven_capabilities')
+   if(!(strict?selectable(kind,info):safeForConversation(kind,info)))throw Error('model_policy_unproven_capabilities')
    if(selected.reasoningEffort!==undefined&&!info.reasoning?.efforts.some(e=>e.id===selected.reasoningEffort))throw Error('model_policy_effort_unavailable')
    return kind
   }catch(error){
@@ -114,7 +124,7 @@ export function installPolicySettings(ctx:Context){
       try{
        const m=await abortable(signal,()=>llm.resolveModelInfo(p.id,row.id,signal))
        const kind=routeKind(p.id)
-       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),nativeToolUpdates:m.toolUpdate!==undefined,
+       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),canUseForConversation:safeForConversation(kind,m),nativeToolUpdates:m.toolUpdate!==undefined,
         efforts:m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[],...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
       }catch{if(signal.aborted)break}
      }
@@ -129,7 +139,7 @@ export function installPolicySettings(ctx:Context){
    const q=request(input),signal=bounded(parent)
    fence(q.expectedRevision)
    const selected=q.mode==='deterministic_only'?[]:distinct({...q,router:q.mode==='single_model'?null:q.router})
-   const verified=await Promise.all(selected.map(async({route})=>({provider:route.provider,kind:await verify(route,signal)})))
+   const verified=await Promise.all(selected.map(async({route,roles})=>({provider:route.provider,kind:await verify(route,signal,roles.includes('eval'))})))
    signal.throwIfAborted()
    // Do not hold the write lock while a provider discovers live route metadata.
    return store.writeTx(tx=>{
@@ -155,7 +165,7 @@ export function installPolicySettings(ctx:Context){
    for(const row of selected){
     check()
     try{
-     const kind=await verify(row.route,bounded(parent))
+     const kind=await verify(row.route,bounded(parent),true)
      const guard=()=>{check();assertSameKind(row.route.provider,kind)}
      guard()
      await ctx.rsiEval.manifest.probePolicyRoute(row.route,guard,parent)

@@ -1,3 +1,6 @@
+# Replace just the pinned first-prompt title generator. The native title service and storage remain unchanged.
+- id: session-title-llm
+  disabled: true
 # Native Messages does not publish final merged extension bytes. The project profile omits
 # only optional package telemetry so its per-POST admission can bound the complete body.
 - id: plugin-package-inventory-deepseek
@@ -18,7 +21,7 @@
       inject: [cluskitDb, opsMcp, typert]
     - id: cluskit-rsi-eval
       name: '@cluskit/plugin-rsi-eval'
-      inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery]
+      inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery, sessionTitle]
     - id: cluskit-ops-ui
       name: '@cluskit/plugin-ops-ui'
       inject: [cluskitDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert, cluskitOps, cluskitLedger, rsiEval, actionCards, llm]
