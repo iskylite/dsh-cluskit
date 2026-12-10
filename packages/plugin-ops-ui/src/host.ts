@@ -13,7 +13,7 @@ import type {} from '@cluskit/plugin-ops-mcp'
 import type {} from '@cluskit/plugin-ops-store'
 import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
-import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,seedPolicy} from './policy.ts'
+import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,decodeRoute,policyState,seedPolicy} from './policy.ts'
 import {OpsUiService} from './service.ts'
 import type {TaskChild} from './contract.ts'
 
@@ -74,7 +74,7 @@ async function privateWorkspace(){
  return path
 }
 export function installOpsUiHost(ctx:Context){
- const db=ctx.cluskitDb
+ const db=ctx.cluskitDb,splitUi=db.controlPlane?.role==='ui'
  const authorized=()=>db.readTx(assistantId)
  const nativeDefault=()=>ctx.get('agentDefaultModel')?.currentSelection()
  const currentTurns=new WeakMap<Agent,TurnModel>()
@@ -142,7 +142,10 @@ export function installOpsUiHost(ctx:Context){
    db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,nativeDefault(),Date.now())})
    return {sessionId,workspaceId:workspace.id}
   }
-  opening=run().finally(()=>{opening=undefined})
+  opening=run().then(result=>{
+   attachFollowups(result.sessionId)
+   return result
+  }).finally(()=>{opening=undefined})
   return opening
  }
  async function rebindAssistant(expected:string){
@@ -161,6 +164,7 @@ export function installOpsUiHost(ctx:Context){
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
    if(!stillIdle())throw Error('assistant_rebind_busy')
    ctx.opsMcp.rebindAssistant(expected,sessionId,Number(agent.session.seq))
+   attachFollowups(sessionId)
    return {sessionId,workspaceId:workspace.id,previousSessionId:expected}
   }finally{replacing=false}
  }
@@ -202,49 +206,100 @@ export function installOpsUiHost(ctx:Context){
   const found=childRecords.get(info.runId)
   if(found)found.item.status=info.stopReason==='completed'?'completed':'ended'
  })
+ type Tx=Parameters<Parameters<typeof db.readTx>[0]>[0]
+ function eligibleFollowup(tx:Tx,sessionId:string,next?:number){
+  if(assistantId(tx)!==sessionId||tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)return
+  const policy=policyState(tx).effectiveNext
+  if(policy.mode==='deterministic_only'||!decodeRoute(policy.worker)||policy.mode==='staged_routing'&&!decodeRoute(policy.router))return
+  if(next!==undefined&&tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(sessionId,next))return
+  const task=tx.prepare(`SELECT t.id,t.revision,t.control_revision FROM tasks t JOIN task_followups f ON f.task_id=t.id
+    WHERE t.session_id=? AND t.status='active' AND t.control_intent='run' AND f.state='queued' AND f.expected_revision=t.revision
+    AND (f.expected_control_revision=t.control_revision OR (f.expected_control_revision=t.control_revision-1 AND EXISTS
+      (SELECT 1 FROM control_records r WHERE r.task_id=t.id AND r.intent='run' AND r.control_revision=t.control_revision)))
+    ORDER BY f.created_at,f.rowid LIMIT 1`).get(sessionId)
+  if(typeof task?.id!=='string'||typeof task.revision!=='number'||typeof task.control_revision!=='number')return
+  const rows=tx.prepare(`SELECT f.material_ids_json FROM task_followups f WHERE f.task_id=? AND f.state='queued' AND f.expected_revision=?
+    AND (f.expected_control_revision=? OR (f.expected_control_revision=?-1 AND EXISTS
+      (SELECT 1 FROM control_records r WHERE r.task_id=f.task_id AND r.intent='run' AND r.control_revision=?)))`)
+    .all(task.id,task.revision,task.control_revision,task.control_revision,task.control_revision)
+  const materials=new Set<string>()
+  for(const row of rows){
+   const values:unknown=JSON.parse(String(row.material_ids_json))
+   if(!Array.isArray(values))return
+   for(const id of values){if(typeof id!=='string')return;materials.add(id)}
+  }
+  if(!rows.length||materials.size>4)return
+  for(const id of materials)if(!tx.prepare('SELECT 1 FROM materials WHERE material_id=? AND session_id=?').get(id,sessionId))return
+  return {taskId:task.id,controlRevision:task.control_revision,materials:[...materials]}
+ }
  const pumps=new Set<Agent>()
  function wakeFollowup(sessionId:string){
   const a=ctx.agents.get(SessionId(sessionId))
-  if(!a||pumps.has(a)||closed)return
+  if(!a||pumps.has(a)||closed||replacing)return
+  const {header,inheritedEventCount}=a.session
+  if(header.id!==sessionId||header.isSeeded||header.parentSession||header.origin||inheritedEventCount!==0)return
   pumps.add(a)
   void a.whenIdle().then(()=>{
-   if(closed||a.id!==authorized()||a.status!=='idle'||(a.inbox.nextTurn.length||a.inbox.nextStep.length))return
+   if(closed||replacing||ctx.agents.get(a.id)!==a||a.status!=='idle'||a.inbox.nextTurn.length||a.inbox.nextStep.length)return
    const next=ctx.agents.turnBoundaryOf(a.session).lastTurn+1
-   const task=db.readTx(tx=>{
-    if(tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)return
-    const policy=tx.prepare("SELECT mode,worker_model_ref FROM model_routing_policies WHERE is_active_assistant=1 OR policy_id='cluskit-assistant-pending' ORDER BY is_active_assistant LIMIT 1").get()
-    if(!policy||!policy.worker_model_ref||policy.mode==='deterministic_only')return
-    if(tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(sessionId,next))return
-    return tx.prepare(`SELECT t.id,t.control_revision FROM tasks t JOIN task_followups f ON f.task_id=t.id
-      WHERE t.session_id=? AND t.status='active' AND t.control_intent='run' AND f.state='queued' AND f.expected_revision=t.revision
-      AND (f.expected_control_revision=t.control_revision OR (f.expected_control_revision=t.control_revision-1 AND EXISTS
-        (SELECT 1 FROM control_records r WHERE r.task_id=t.id AND r.intent='run' AND r.control_revision=t.control_revision)))
-      ORDER BY f.created_at,f.rowid LIMIT 1`).get(sessionId)
-   })
-   if(!task)return
-   // Reserve the exact turn and its same-session material selection under one
-   // synchronous transaction, then wake the native inbox without duplicating
-   // the stored user followup text. No external task is launched here.
+   if(!db.readTx(tx=>eligibleFollowup(tx,sessionId,next)))return
+   // Take the exact turn under a write lock and recheck the selected policy,
+   // authority, revisions and same-session material against peer commits.
    const bound=db.writeTx(tx=>{
-    assertAssistant(tx,sessionId);assertNotQuarantined(tx)
-    const t=tx.prepare("SELECT revision,control_revision FROM tasks WHERE id=? AND session_id=? AND status='active' AND control_intent='run'").get(task.id!,sessionId)
-    if(!t||t.control_revision!==task.control_revision)return false
-    const staged=tx.prepare(`SELECT f.material_ids_json FROM task_followups f WHERE f.task_id=? AND f.state='queued' AND f.expected_revision=?
-      AND (f.expected_control_revision=? OR (f.expected_control_revision=?-1 AND EXISTS
-        (SELECT 1 FROM control_records r WHERE r.task_id=f.task_id AND r.intent='run' AND r.control_revision=?)))`)
-      .all(task.id!,t.revision!,t.control_revision!,t.control_revision!,t.control_revision!)
-    const refs=[...new Set(staged.flatMap(row=>JSON.parse(String(row.material_ids_json)) as string[]))]
-    if(!staged.length||refs.length>4)return false
-    for(const m of refs)if(!tx.prepare('SELECT 1 FROM materials WHERE material_id=? AND session_id=?').get(m,sessionId))return false
-    tx.prepare("INSERT INTO task_turns VALUES(?,?,?,?,'bound',NULL)").run(sessionId,next,task.id!,t.control_revision!)
-    if(refs.length)tx.prepare('INSERT INTO rsi_turn_inputs VALUES(?,?,?,?,?,?)').run(sessionId,next,task.id!,'[]',JSON.stringify(refs),Date.now())
+    const queued=eligibleFollowup(tx,sessionId,next)
+    if(!queued)return false
+    tx.prepare("INSERT INTO task_turns VALUES(?,?,?,?,'bound',NULL)").run(sessionId,next,queued.taskId,queued.controlRevision)
+    if(queued.materials.length)tx.prepare('INSERT INTO rsi_turn_inputs VALUES(?,?,?,?,?,?)')
+     .run(sessionId,next,queued.taskId,'[]',JSON.stringify(queued.materials),Date.now())
     return true
    })
    if(!bound)return
    a.followup(createUserMessage({content:[{type:'text',text:'继续已绑定的事项。'}],source:{kind:'cluskit-followup-wake'}}))
   }).catch(error=>{ctx.logger.warn('Cluskit followup remains queued',error)}).finally(()=>pumps.delete(a))
  }
+ // A database notification never opens a timeline or calls a model itself.
+ // Only explicitly opened/rebound assistants can resume a cold writer, and
+ // only for an already queued, currently admissible turn.
+ let selectedFollowups:string|undefined,checkQueued=false,allowResume=false
+ const resolving=new Set<string>()
+ async function checkFollowups(sessionId:string,resume:boolean){
+  if(closed||replacing||selectedFollowups!==sessionId)return
+  if(!db.readTx(tx=>eligibleFollowup(tx,sessionId)))return
+  if(!ctx.agents.get(SessionId(sessionId))){
+   if(!resume||resolving.has(sessionId))return
+   resolving.add(sessionId)
+   try{
+    const reopened=await ctx.sessionController.resolveAgent(SessionId(sessionId))
+    if('error' in reopened)throw Error('assistant_timeline_unavailable')
+   }finally{resolving.delete(sessionId)}
+  }
+  if(!closed&&selectedFollowups===sessionId)wakeFollowup(sessionId)
+ }
+ function scheduleFollowups(resume=false){
+  if(closed||!selectedFollowups)return
+  allowResume ||= resume
+  if(checkQueued)return
+  checkQueued=true
+  queueMicrotask(()=>{
+   checkQueued=false
+   const sessionId=selectedFollowups,mayResume=allowResume
+   allowResume=false
+   if(!closed&&sessionId)void checkFollowups(sessionId,mayResume)
+    .catch(error=>{if(!closed)ctx.logger.warn('Cluskit followup remains queued',error)})
+  })
+ }
+ function attachFollowups(sessionId:string){
+  if(!splitUi)return
+  selectedFollowups=sessionId
+  scheduleFollowups(true)
+ }
+ const subscribe=db.onWriteCommit
+ if(splitUi&&subscribe)ctx.effect(()=>subscribe.call(db,()=>{scheduleFollowups()}),'Cluskit: observe followup queue notifications')
  ctx.effect(()=>()=>{closed=true;childRecords.clear();pumps.clear()})
- return {service,openAssistant,rebindAssistant,wakeFollowup}
+ return {service,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
+  // An owner RPC has explicitly submitted or resumed a queued followup.
+  if(splitUi&&sessionId===selectedFollowups)scheduleFollowups(true)
+  else wakeFollowup(sessionId)
+ }}
 }
 export type OpsUiHost=ReturnType<typeof installOpsUiHost>

@@ -14,7 +14,8 @@ export const mcpUsabilitySql=readFileSync(new URL('../migrations/008_mcp_usabili
 export const mcpRiskSql=readFileSync(new URL('../migrations/009_mcp_risk.sql',import.meta.url),'utf8')
 export const mcpBusinessPlansSql=readFileSync(new URL('../migrations/010_mcp_business_plans.sql',import.meta.url),'utf8')
 export const assistantRebindSql=readFileSync(new URL('../migrations/011_assistant_rebind.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=11
+export const benchmarkProposalsSql=readFileSync(new URL('../migrations/012_benchmark_proposals.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=12
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -27,6 +28,7 @@ const steps=[
   {version:9,sql:mcpRiskSql,label:'MCP risk modes and one-shot confirmed dispatch claims'},
   {version:10,sql:mcpBusinessPlansSql,label:'Reviewed MCP business plan selections and unmapped results'},
   {version:11,sql:assistantRebindSql,label:'Archive demoted assistant history without transferring authority'},
+  {version:12,sql:benchmarkProposalsSql,label:'Confirmed benchmark proposals awaiting native owner action'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

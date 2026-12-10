@@ -1,3 +1,4 @@
+import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {riskTier} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
@@ -28,7 +29,7 @@ const revision=z.strictObject({taskId:ID,runId:ID,stepEdits:z.array(z.strictObje
  syncCurrentValues:z.boolean().optional(),originalInstruction:z.string().max(2000).optional()})
 type Admission=Parameters<Context['cluskitOps']['previewAdmission']>[0]
 type Revision=Parameters<Context['cluskitOps']['revisions']['previewRevision']>[0]
-const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision})])
+const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision}),z.strictObject({draftId:ID})])
 export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('cluskit.discovery.review'),batchId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.benchmark.preview'),input:benchInput,digest:SHA}),
@@ -104,7 +105,7 @@ function discoveryReason(status:string){
  if(status==='deferred')return '尚待复核，或已暂缓处理。'
  return ''
 }
-const benchTask=(q:z.infer<typeof benchInput>)=>'admission'in q?q.admission.taskId:q.revision.taskId
+const benchTask=(q:Exclude<z.infer<typeof benchInput>,{draftId:string}>)=>'admission'in q?q.admission.taskId:q.revision.taskId
 // Only the bounded, approved domain fields are signed; no arbitrary command, URI, credential, or title travels inside a card.
 export async function makeProof(ctx:Context,session:string,action:CardAction,request:Record<string,unknown>,hash:(v:unknown)=>string):Promise<Proof>{
  const {generation,quarantined}=checks(ctx,session);if(quarantined)throw Error('recovery_quarantine')
@@ -114,7 +115,14 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    return {action,batchId:p.batchId,digest:p.previewDigest}
   }
   case 'cluskit.benchmark.preview':{
-   const input=benchInput.parse(request),taskId=benchTask(input);scopeTask(ctx,session,taskId)
+   const input=benchInput.parse(request)
+   if('draftId'in input){
+    const draft=ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,generation,input.draftId,false))
+    // The card reports the confirmed snapshot, never silently rebases it.
+    // cardSnapshot marks subsequent inventory/availability drift non-actionable.
+    return {action,input,digest:draft.digest}
+   }
+   const taskId=benchTask(input);scopeTask(ctx,session,taskId)
    const p='admission'in input?await ctx.cluskitOps.previewAdmission(input.admission as Admission):
     ctx.cluskitOps.revisions.previewRevision(input.revision as Revision)
    return {action,input,digest:p.snapshotDigest}
@@ -152,22 +160,38 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    break
   }
   case 'cluskit.benchmark.preview':{
-   const taskId=benchTask(p.input),t=scopeTask(ctx,session,taskId)
+   const q=p.input
+   const draft='draftId'in q?ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,expectedGeneration,q.draftId,false)):null
+   if(draft&&draft.digest!==p.digest)throw Error('stale_benchmark_admission_preview')
+   const src='draftId'in q?{admission:draft!.input}:q
+   const taskId=benchTask(src),t=scopeTask(ctx,session,taskId)
    out.subject={taskId}
-   if('admission'in p.input){
-    const input=p.input.admission as Admission
+   if('admission'in src){
+    const input=src.admission as Admission
     out.subject.assetRef=input.targetRef
     const existing=ctx.cluskitDb.readTx(d=>d.prepare('SELECT run_id FROM benchmark_runs WHERE task_id=?').get(taskId))
     if(existing){out.state='settled';out.facts={runId:String(existing.run_id),status:String(t.status)};break}
+    if(draft&&!draft.routeCurrent){out.state='expired';out.facts={reason:'已核验的执行端发生变化，请重新提议。'};break}
     try{
-     const fresh=ctx.cluskitOps.revisions.previewAdmission(input)
-     out.facts={required:fresh.required,steps:fresh.steps.map(s=>({name:s.stepName,targets:s.targets.length})),digest:fresh.snapshotDigest}
+     let fresh:ReturnType<Context['cluskitOps']['revisions']['previewAdmission']>
+     try{fresh=ctx.cluskitOps.revisions.previewAdmission(input)}
+     catch(e){
+      // A reopened desktop may have no warm adapter. Check capabilities, not
+      // dispatch, before reporting that the still-valid preview is unavailable.
+      if(!draft||!(e instanceof Error)||e.message!=='benchmark_adapter_unavailable')throw e
+      fresh=await ctx.cluskitOps.previewAdmission(input)
+     }
+     out.facts={profile:fresh.binding.profileId,version:fresh.binding.version,required:fresh.required,
+      scopeNodes:fresh.binding.members.length,
+      nodes:new Set(fresh.steps.flatMap(s=>s.targets.map(n=>n.objectRef))).size,
+      devices:new Set(fresh.steps.flatMap(s=>s.targets.flatMap(n=>n.deviceRefs))).size,
+      steps:fresh.steps.map(s=>({name:s.stepName,targets:s.targets.length})),digest:fresh.snapshotDigest}
      if(fresh.snapshotDigest!==p.digest)out.state='expired'
     }catch{out.state='unavailable';out.facts={reason:'资源占用、连接或测试条件已变化，请重新预演。'}}
    }else{
     try{
-     const fresh=ctx.cluskitOps.revisions.previewRevision(p.input.revision as Revision)
-     out.facts={runId:p.input.revision.runId,digest:fresh.snapshotDigest,steps:p.input.revision.stepEdits.map(s=>({name:s.stepId}))}
+     const fresh=ctx.cluskitOps.revisions.previewRevision(src.revision as Revision)
+     out.facts={runId:src.revision.runId,digest:fresh.snapshotDigest,steps:src.revision.stepEdits.map(s=>({name:s.stepId}))}
      if(fresh.snapshotDigest!==p.digest)out.state='expired'
     }catch{out.state='unavailable';out.facts={reason:'当前待修订步骤不可用，请重新预演。'}}
    }
@@ -237,7 +261,16 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
   case 'cluskit.benchmark.preview':{
    if(verb==='request_revise'){fields(payload??{});return 'revising'} // the user edits a new draft, no provider from this verb
    fields(payload??{})
-   if('admission'in p.input)await ctx.cluskitOps.admit({...p.input.admission as Admission,snapshotDigest:p.digest,requestKey})
+   if('draftId'in p.input){
+    const draftId=p.input.draftId
+    const read=(d:Parameters<typeof loadBenchmarkDraft>[0])=>{
+     const row=loadBenchmarkDraft(d,session,generation,draftId)
+     if(row.digest!==p.digest)throw Error('stale_benchmark_admission_preview')
+     return row
+    }
+    const draft=ctx.cluskitDb.readTx(read)
+    await ctx.cluskitOps.admit({...draft.input,snapshotDigest:p.digest,requestKey:'benchmark-card:'+draftId},d=>{read(d)})
+   }else if('admission'in p.input)await ctx.cluskitOps.admit({...p.input.admission as Admission,snapshotDigest:p.digest,requestKey})
    else ctx.cluskitOps.revisions.reviseAccepted({...p.input.revision as Revision,snapshotDigest:p.digest,requestKey})
    return 'applied'
   }

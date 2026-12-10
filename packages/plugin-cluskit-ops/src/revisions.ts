@@ -1,3 +1,6 @@
+import {plannedBenchmarkProviderId} from './cluskit-pool.ts'
+import type {McpPlan} from '@cluskit/plugin-ops-mcp'
+import {resolveProposalBinding,type ProposalSelection} from './proposal-binding.ts'
 import {randomUUID} from 'node:crypto'
 import {unlockedPhysicalLeaves} from '@cluskit/plugin-cluster-ledger'
 import type {DispatchRequest} from './operations.ts'
@@ -84,11 +87,13 @@ function collectCells(d:ProfileTx,step:PersistedStep):Cell[]{
    return {targetRef,rule:{...rule,memberRefs:[targetRef],memberKeys:[memberKeys[i]!],...(cardKeys.length?{deviceIds:cardKeys}:{})}}
   })
 }
-function makeAdmission(d:ProfileTx,q:AdmissionInput,adapter:()=>BenchmarkAdapterCapacity,now:number,parsers?:ReadonlySet<string>,canVerify?:VerifyEvidence){
+function makeAdmission(d:ProfileTx,q:AdmissionInput,adapter:()=>BenchmarkAdapterCapacity,now:number,parsers?:ReadonlySet<string>,canVerify?:VerifyEvidence,previewOnly=false){
  const b=inputs(q),generation=allowed(d),head=defaultProfile(d),profileId=q.profileId??head.profileId,version=q.version??head.version
  if(!profileId||!version)return die('benchmark_default_missing')
  const t=task(d,q.taskId),profile=loadProfile(d,profileId,version,parsers,canVerify),{root,targets}=nodesFor(d,q.targetRef)
- if(t.control_intent!=='run'||t.status!=='active')return die('benchmark_task_not_dispatchable')
+ const awaiting=previewOnly&&t.status==='waiting_user'&&t.status_reason==='approval_required'&&
+  !!d.prepare('SELECT 1 FROM benchmark_plan_previews WHERE task_id=?').get(q.taskId)
+ if(t.control_intent!=='run'||t.status!=='active'&&!awaiting)return die('benchmark_task_not_dispatchable')
  if(d.prepare('SELECT 1 FROM benchmark_runs WHERE task_id=?').get(q.taskId))return die('benchmark_already_admitted')
  const expectedRoot=targets.slice().sort()
  const steps=profile.spec.steps.map(spec=>{
@@ -129,17 +134,31 @@ function edits(q:RevisionInput){
 export class BenchmarkRevisions {
  readonly now:()=>number
  constructor(readonly store:ProfileStore,readonly capacity:()=>BenchmarkAdapterCapacity,readonly options:Options={}){this.now=options.now??Date.now}
+ resolveProposal(d:ProfileTx,selection:ProposalSelection,directory?:{selection:McpPlan;revision:number}){
+  const cap=this.capacity()
+  if(directory&&plannedBenchmarkProviderId(directory.selection,directory.revision)!==cap.providerId)throw Error('benchmark_plan_provider_mismatch')
+  return resolveProposalBinding(d,selection)
+ }
+ previewProposalIn(d:ProfileTx,q:AdmissionInput){
+  return makeAdmission(d,q,this.capacity,this.now(),this.options.parsers,this.options.canVerify).snapshotDigest
+ }
  previewAdmission(q:AdmissionInput){
   return this.store.readTx(d=>{
-   const p=makeAdmission(d,q,this.capacity,this.now(),this.options.parsers,this.options.canVerify)
+   const p=makeAdmission(d,q,this.capacity,this.now(),this.options.parsers,this.options.canVerify,true)
    return {snapshotDigest:p.snapshotDigest,binding:p.binding,steps:p.steps.map(({spec,intent})=>({stepName:spec.id,verification:spec.verification,targets:intent.targets})),required:p.cells.reduce((n,group,i)=>n+(p.steps[i]?.spec.mandatory?group.length:0),0)}
   })
  }
- admit(q:AdmissionApply){
+ admit(q:AdmissionApply,guard?:(d:ProfileTx)=>void){
   const {snapshotDigest,requestKey,...input}=q
   if(!sha(snapshotDigest))return die('invalid_benchmark_preview')
   const now=this.now()
-  return this.store.writeTx(d=>command(d,requestKey,'benchmark_admit',q,now,()=>{
+  return this.store.writeTx(d=>{
+   if(guard)guard(d)
+   else if(d.prepare('SELECT 1 FROM benchmark_plan_previews WHERE task_id=?').get(input.taskId))throw Error('benchmark_preview_card_required')
+   return command(d,requestKey,'benchmark_admit',q,now,()=>{
+   // Move the draft shell to the runnable queue only with the authenticated
+   // card, atomically with preflight + run insertion. A failure rolls it back.
+   if(guard)d.prepare("UPDATE tasks SET status='active',status_reason='queued',updated_at=? WHERE id=? AND status='waiting_user' AND status_reason='approval_required' AND control_intent='run'").run(now,input.taskId)
    const p=makeAdmission(d,input,this.capacity,now,this.options.parsers,this.options.canVerify)
    if(p.snapshotDigest!==snapshotDigest)return die('stale_benchmark_admission_preview')
    const runId=randomUUID(),steps=new Map(p.steps.map(s=>[s.spec.id,randomUUID()]))
@@ -159,7 +178,7 @@ export class BenchmarkRevisions {
     }
    }
    return {runId,revision:1,controlRevision:1,steps:[...steps].map(([stepName,stepId])=>({stepName,stepId}))}
-  }))
+  })})
  }
  private revision(d:ProfileTx,q:RevisionInput,now:number){
   edits(q)

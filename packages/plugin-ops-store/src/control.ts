@@ -16,14 +16,19 @@ const allowed=(db:Sql,b:Row)=>{
 export class TaskControl {
   readonly db:OpsDatabase
   #live=new Map<string,{turn:number;taskId:string;cancel:()=>void}>()
-  constructor(db:OpsDatabase){this.db=db}
+  private readonly detachedBenchmarks:boolean
+  constructor(db:OpsDatabase,detachedBenchmarks=false){this.db=db;this.detachedBenchmarks=detachedBenchmarks}
+  // Closing/replaying a conversational turn must not interrupt the separately owned, admitted run.
+  private get sessionFailureScope(){return this.detachedBenchmarks?' AND NOT EXISTS (SELECT 1 FROM benchmark_runs r WHERE r.task_id=tasks.id)':''}
   createTask(session:string,title:string,kind:'general'|'discovery'|'benchmark'|'pod_delivery'|'incident'='general'){
+    return this.db.writeTx(d=>TaskControl.createTaskIn(d,session,title,kind))
+  }
+  /** For an atomic product operation that also records the new task’s provenance. */
+  static createTaskIn(d:Sql,session:string,title:string,kind:'general'|'discovery'|'benchmark'|'pod_delivery'|'incident'){
     if(!session||!title.trim())throw new Error('missing task identity')
     const id=randomUUID(),now=Date.now(),body=JSON.stringify({requirements:'',acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:[]})
-    this.db.writeTx(d=>{
-      d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,'active','queued',?,?)").run(id,session,kind,title,now,now)
-      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(id,1,1,createHash('sha256').update(body).digest('hex'),body,now)
-    })
+    d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,'active','queued',?,?)").run(id,session,kind,title,now,now)
+    d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(id,1,1,createHash('sha256').update(body).digest('hex'),body,now)
     return id
   }
   control(id:string,intent:Intent,expected:number,reason:string){
@@ -115,7 +120,7 @@ export class TaskControl {
           const kind=event.data.reason.kind
           d.prepare("UPDATE task_turns SET state=?,outcome=? WHERE session_id=? AND turn=?").run(kind==='interrupted'?'interrupted':'ended',kind,session,turn)
           const reason=kind==='interrupted'?'process_interrupted':kind==='error'?'run_failed':kind==='aborted'?'stream_stopped':kind==='max-tokens'?'budget_exhausted':undefined
-          if(reason)d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run' AND control_revision=?").run(reason,Date.now(),b.task_id!,b.control_revision!)
+          if(reason)d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run' AND control_revision=?"+this.sessionFailureScope).run(reason,Date.now(),b.task_id!,b.control_revision!)
         }
       }
     })
@@ -124,7 +129,7 @@ export class TaskControl {
   recoverAfterRestart(){
     this.db.writeTx(d=>{
       d.prepare(`UPDATE tasks SET status='interrupted',status_reason='process_interrupted',updated_at=?
-        WHERE status='active' AND control_intent='run' AND EXISTS (SELECT 1 FROM task_turns b WHERE b.task_id=tasks.id AND b.control_revision=tasks.control_revision AND b.state IN ('running','bound'))`).run(Date.now())
+        WHERE status='active' AND control_intent='run'${this.sessionFailureScope} AND EXISTS (SELECT 1 FROM task_turns b WHERE b.task_id=tasks.id AND b.control_revision=tasks.control_revision AND b.state IN ('running','bound'))`).run(Date.now())
       d.exec("UPDATE task_turns SET state='interrupted', outcome='process_interrupted' WHERE state IN ('bound','running')")
     })
   }

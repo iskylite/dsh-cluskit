@@ -21,7 +21,7 @@ const labels={
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
- admit_selected:'确认纳管选中设备',defer:'暂缓处理',lock_and_start:'确认预演并执行',request_revise:'调整测试方案',
+ admit_selected:'确认纳管选中设备',defer:'暂缓处理',lock_and_start:'锁定并启动',request_revise:'调整测试方案',
  accept_only:'签署验收',activate_in_service:'确认上线',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
  confirm_publish:'确认发布成果',reject:'拒绝写入',refresh_snapshot:'刷新快照',dismiss:'关闭卡片',
 }
@@ -80,7 +80,7 @@ function BusinessBody({wire,sessionId,decision,act,call}:{wire:Body['proposal'];
   {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><Checkbox label={val(r.label)} checked={checked.includes(id)} disabled={!allow||inFlight||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/>
    <Tag label={candidates[val(r.state)]??'待核对'} tone={r.state==='conflict'?'amber':'gray'}/><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
    {detail&&<small>位置：{val(r.location??r.assetRef,'未配置')}</small>}</li>})}</ul>}
-  {action==='cluskit.benchmark.preview'&&<><Facts entries={[['预演校验值',val(f.digest,'当前预演不可用')],['计划测项',val(f.required,Array.isArray(f.required)?String(f.required.length):'以清单为准')]]}/>
+  {action==='cluskit.benchmark.preview'&&<><Facts entries={[['预演校验值',val(f.digest,'当前预演不可用')],['已发布方案',typeof f.profile==='string'?f.profile+' · v'+String(f.version):'见关联事项'],['目标范围节点',val(f.scopeNodes,'—')],['本方案选用节点',val(f.nodes,'—')],['选用设备',val(f.devices,'—')],['测项数量',Array.isArray(f.steps)?String(f.steps.length):'—'],['必测验收项',val(f.required,'—')]]}/>
    {arr(f.steps).map(x=><p key={val(x.name)}>{val(x.name)}{typeof x.targets==='number'?' · '+x.targets+' 个目标':''}</p>)}{typeof f.reason==='string'&&<p>{f.reason}</p>}</>}
   {action==='cluskit.pod.delivery_gate'&&<><Facts entries={[['交付对象',val(f.name)],['资产状态',<AssetTag state={val(f.assetState)}/>],['独立健康复检',val(f.nhc)]]}/><Denom title="受理基线" row={obj(f.required)}/><Denom title="修订计划" row={obj(f.planned)}/></>}
   {action==='cluskit.mcp.tool_review'&&<><strong>{val(f.name)}</strong><ul className="cluskit-card-items">{tools.map(t=><li key={val(t.name)}>

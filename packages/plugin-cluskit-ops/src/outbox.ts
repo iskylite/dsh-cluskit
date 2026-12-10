@@ -21,7 +21,7 @@ export class OperationOutbox{
  #timer:ReturnType<typeof setInterval>|undefined
  #active:Promise<void>|undefined
  #closed=false
- constructor(readonly store:Store,readonly reconcile:(taskId:string,id:string)=>Promise<unknown>,readonly now=Date.now){}
+ constructor(readonly store:Store,readonly reconcile:(taskId:string,id:string)=>Promise<unknown>,readonly now=Date.now,readonly ownerRequests?:(()=>Promise<void>)|undefined){}
  /** Reconstruct read-only work from the durable operation, never from a serialized network command. */
  recover(){
   this.store.writeTx(d=>{
@@ -37,6 +37,8 @@ export class OperationOutbox{
   if(this.#active)return this.#active
   // Defer execution until the single-flight handle is installed.
   this.#active=Promise.resolve().then(async()=>{
+   if(this.#closed)return
+   await this.ownerRequests?.()
    if(this.#closed)return
    const due=this.store.readTx(d=>d.prepare(`SELECT o.operation_id,o.task_id FROM ops_operations o JOIN ops_operation_bindings b USING(operation_id)
     JOIN ops_outbox x ON x.id='bench-lookup:'||o.operation_id JOIN runtime_state r ON r.singleton=1

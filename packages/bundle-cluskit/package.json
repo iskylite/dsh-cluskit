@@ -5,7 +5,9 @@
   "type": "module",
   "files": [
     "dist",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "control-plane.mjs",
+    "CONTROL-PLANE.md"
   ],
   "exports": {
     "./package.json": "./package.json"

@@ -57,6 +57,9 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
        {name:'forbid_wait_replacement'},
        {name:'guard_managed_hold'},
        {name:'immutable_attributed_benchmark_result'},
+       {name:'immutable_benchmark_preview'},
+       {name:'immutable_benchmark_preview_no_delete'},
+       {name:'immutable_benchmark_preview_no_replace'},
        {name:'immutable_benchmark_result_source_delete'},
        {name:'immutable_benchmark_result_source_replace'},
        {name:'immutable_benchmark_result_source_update'},
@@ -136,7 +139,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
      ])
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(28)
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11}])
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12}])
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

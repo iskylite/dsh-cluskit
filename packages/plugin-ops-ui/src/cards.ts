@@ -6,7 +6,7 @@ import type {Context} from '@deepseek-ai/cordis'
 import type {ActionCardDecision,ActionCardFields,ActionCardProposal,ActionCardResult} from '@deepseek-ai/dsh-action-cards'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
-import {createAssistantMessage,createUserMessage,freezeMessage} from '@deepseek-ai/dsh-llm'
+import {createAssistantMessage,createUserMessage,freezeMessage,MessageId} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {z} from 'zod'
 import {fields,id} from './contract.ts'
@@ -122,17 +122,68 @@ export function installOpsCards(ctx:Context){
   if(state.quarantined||state.generation!==q.generation)return {kind:'enter',messages:[]}
   signal.throwIfAborted()
   const seed=createAssistantMessage({content:[],source:{provider:'cluskit-runtime',model:'deterministic-card'}})
-  const token=sealCard(key(),{schema:1,cardId:seed.id,turn,session:agent.session.id,generation:q.generation,proof:q.proof})
+  const srcInput=q.proof.action==='cluskit.benchmark.preview'?q.proof.input:null
+  const stableId=srcInput&&'draftId'in srcInput?MessageId(srcInput.draftId):seed.id
+  const existing=ctx.actionCards.view(agent.session).proposals[stableId]
+  if(existing){
+   const prior=checkCard(key(),agent.session.id,existing)
+   if(prior.generation!==q.generation||digest(prior.proof)!==digest(q.proof))throw Error('card_origin_unverified')
+   q.settle(stableId);return {kind:'enter',messages:[]}
+  }
+  const token=sealCard(key(),{schema:1,cardId:stableId,turn,session:agent.session.id,generation:q.generation,proof:q.proof})
   const kind=kinds[q.proof.action]
   const fields={action:q.proof.action,title:kind.title,brief:kind.brief,details:token}
   const fence=`${kind.brief}\n\n\x60\x60\x60action-card\n${JSON.stringify(fields)}\n\x60\x60\x60\n`
-  const message=freezeMessage({...seed,content:[{type:'text',text:fence}]})
+  const message=freezeMessage({...seed,id:stableId,content:[{type:'text',text:fence}]})
   agent.session.append('step/start',{turn,step})
   try{agent.session.append('assistant/message',{message,stream:[],turn,step},{surfaceOp:'append'})}
   finally{agent.session.append('step/end',{turn,step})}
   q.settle(message.id)
   return {kind:'enter',messages:[]}
  },{prepend:true})
+ const inFlight=new Set<string>(),retryAt=new Map<string,number>()
+ async function offer(input:unknown){
+   if(typeof input!=='object'||input===null||Array.isArray(input))throw Error('invalid_ops_card_request')
+   const {sessionId:raw,action:a,...request}=input as Record<string,unknown>
+   const session=id(raw)
+   if(typeof a!=='string'||!Object.hasOwn(kinds,a))throw Error('invalid_ops_card_request')
+   const draftId=a==='cluskit.benchmark.preview'&&typeof request.draftId==='string'?request.draftId:undefined
+   if(draftId&&inFlight.has(draftId))throw Error('card_offer_busy')
+   if(draftId)inFlight.add(draftId)
+   const mark=(cardId:string)=>{
+    if(draftId){ctx.cluskitDb.writeTx(d=>d.prepare('UPDATE benchmark_plan_previews SET presented_at=? WHERE draft_id=? AND session_id=? AND presented_at IS NULL').run(Date.now(),draftId,session));retryAt.delete(draftId)}
+    return {cardId}
+   }
+   try{
+   const {generation,quarantined}=cardAuthority(ctx,session);if(quarantined)throw Error('recovery_quarantine')
+   if(draftId){
+    const s=ctx.sessions.get(SessionId(session))
+    const existing=s&&ctx.actionCards.view(s).proposals[draftId]
+    if(existing){const v=checkCard(key(),session,existing)
+     if(v.generation!==generation||v.proof.action!=='cluskit.benchmark.preview'||!('draftId'in v.proof.input)||v.proof.input.draftId!==draftId)throw Error('card_origin_unverified')
+     return mark(existing.cardId)
+    }
+   }
+   const p=await makeProof(ctx,session,a as CardAction,request,digest)
+   const v=await cardSnapshot(ctx,session,p,generation,digest)
+   if(v.state!=='open'&&!(draftId&&(v.state==='expired'||v.state==='unavailable')))throw Error('card_subject_unavailable')
+   // Native editable navigation and actual issuance require normal writer ownership.
+   const loaded=await ctx.sessionController.resolveAgent(SessionId(session))
+   if('error'in loaded)throw Error('assistant_session_unavailable')
+   const {agent}=loaded
+   rootAgent(agent)
+   if(agent.status!=='idle'||agent.inbox.nextTurn.length>0||agent.inbox.nextStep.length>0)throw Error('assistant_turn_busy')
+   const message=createUserMessage({source:{kind:'cluskit-card-offer'},content:[{type:'text',text:'打开已核对的运维事项'}]})
+   let settle:(cardId:string)=>void=()=>{}
+   const done=new Promise<string>(resolve=>{settle=resolve})
+   queued.set(message.id,{generation,proof:p,settle})
+   try{
+    agent.followup(message)
+    const cardId=await Promise.race([done,agent.whenIdle().then(()=>{throw Error('card_offer_not_admitted')})])
+    return mark(cardId)
+   }finally{queued.delete(message.id)}
+   }finally{if(draftId)inFlight.delete(draftId)}
+ }
  return {
   async act(input:unknown):Promise<ActionCardResult>{
    const q=fields(input,'sessionId','cardId','verb','payload'),session=id(q.sessionId),cardId=id(q.cardId),verb=id(q.verb)
@@ -160,6 +211,10 @@ export function installOpsCards(ctx:Context){
    return ctx.cluskitDb.readTx(d=>{
     const out:Array<{label:string;request:{sessionId:string;action:CardAction;[name:string]:string}}>=[]
     const add=(label:string,action:CardAction,refs:Record<string,string>)=>out.push({label,request:{sessionId,action,...refs}})
+    for(const p of d.prepare(`SELECT p.draft_id,t.title FROM benchmark_plan_previews p JOIN tasks t ON t.id=p.task_id
+      WHERE p.session_id=? AND p.generation=? AND (? IS NULL OR p.task_id=?) AND NOT EXISTS(SELECT 1 FROM benchmark_runs r WHERE r.task_id=p.task_id)
+      ORDER BY p.created_at DESC LIMIT 32`).all(sessionId,generation,taskId??null,taskId??null))
+      add('基准测试预演 · '+String(p.title).slice(0,100),'cluskit.benchmark.preview',{draftId:String(p.draft_id)})
     if(taskId){
      if(!d.prepare('SELECT 1 FROM tasks WHERE session_id=? AND id=?').get(sessionId,taskId))throw Error('card_scope_denied')
      if(d.prepare('SELECT 1 FROM benchmark_runs WHERE task_id=?').get(taskId)||d.prepare('SELECT 1 FROM ops_operations WHERE task_id=? AND generation=?').get(taskId,generation))
@@ -195,30 +250,17 @@ export function installOpsCards(ctx:Context){
     return view
    }catch{return null} // malformed/foreign Markdown does not become a business card
   },
-  async offer(input:unknown){
-   if(typeof input!=='object'||input===null||Array.isArray(input))throw Error('invalid_ops_card_request')
-   const {sessionId:raw,action:a,...request}=input as Record<string,unknown>
-   const session=id(raw)
-   if(typeof a!=='string'||!Object.hasOwn(kinds,a))throw Error('invalid_ops_card_request')
-   const {generation,quarantined}=cardAuthority(ctx,session);if(quarantined)throw Error('recovery_quarantine')
-   const p=await makeProof(ctx,session,a as CardAction,request,digest)
-   const v=await cardSnapshot(ctx,session,p,generation,digest)
-   if(v.state!=='open')throw Error('card_subject_unavailable')
-   // Native editable navigation and actual issuance require normal writer ownership.
-   const loaded=await ctx.sessionController.resolveAgent(SessionId(session))
-   if('error'in loaded)throw Error('assistant_session_unavailable')
-   const {agent}=loaded
-   rootAgent(agent)
-   if(agent.status!=='idle'||agent.inbox.nextTurn.length>0||agent.inbox.nextStep.length>0)throw Error('assistant_turn_busy')
-   const message=createUserMessage({source:{kind:'cluskit-card-offer'},content:[{type:'text',text:'打开已核对的运维事项'}]})
-   let settle:(cardId:string)=>void=()=>{}
-   const done=new Promise<string>(resolve=>{settle=resolve})
-   queued.set(message.id,{generation,proof:p,settle})
-   try{
-    agent.followup(message)
-    const cardId=await Promise.race([done,agent.whenIdle().then(()=>{throw Error('card_offer_not_admitted')})])
-    return {cardId}
-   }finally{queued.delete(message.id)}
+  offer,
+  async flushPending(agent:Agent){
+   if(agent.status!=='idle'||agent.inbox.nextTurn.length||agent.inbox.nextStep.length)return
+   const {generation,quarantined}=cardAuthority(ctx,agent.id);if(quarantined)return
+   const pending=ctx.cluskitDb.readTx(d=>d.prepare("SELECT draft_id FROM benchmark_plan_previews WHERE session_id=? AND generation=? AND presented_at IS NULL ORDER BY created_at,draft_id LIMIT 16").all(agent.id,generation))
+   for(const row of pending){
+    const draftId=String(row.draft_id)
+    if(inFlight.has(draftId)||(retryAt.get(draftId)??0)>Date.now())continue
+    try{await offer({sessionId:agent.id,action:'cluskit.benchmark.preview',draftId})}catch{retryAt.set(draftId,Date.now()+30000)}
+    break
+   }
   },
  }
 }

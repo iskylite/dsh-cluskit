@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, expect } from '@playwright/test'
 import { productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
+import { verifyProductFiles } from './stage-release.mjs'
 
 const input = realpathSync(process.argv[2] ?? '')
 assert.equal(process.platform,'darwin')
@@ -85,6 +86,15 @@ if(!signatureVerified){
  assert.equal(signature.status,0,signature.stderr)
 }
 assert.equal(existsSync(join(app,'Contents','Resources','app-update.yml')),false,'Derivative must not point at the stock updater')
+const resources=join(app,'Contents','Resources'), product=join(resources,'cluskit')
+verifyProductFiles(product)
+// Resolve every daemon import using the delivered Node and product packages, never developer dependencies or credentials.
+const daemonProbe=spawnSync(join(resources,'runtime/primary-runtime/dependencies/node/bin/node'),
+ [join(product,'packages/bundle-cluskit/control-plane.mjs'),'--help'],
+ {cwd:home,env:{HOME:home,DSH_HOME:home,LANG:'C',PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:30_000})
+assert.equal(daemonProbe.status,0,daemonProbe.error?.message??daemonProbe.stderr)
+assert.match(daemonProbe.stdout,/Usage: node control-plane\.mjs --home/u)
+console.log('PASS packaged control-plane CLI, documentation, migration 012 and six plugin entrypoints')
 const embedded=productSeal(app)
 assert.equal(embedded.version,productVersion)
 console.log('Verified packaged product version:',JSON.stringify(verifiedVersion))

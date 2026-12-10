@@ -1,6 +1,6 @@
 import {afterEach,describe,expect,it} from 'vitest'
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,symlinkSync,readlinkSync,rmSync,existsSync,lstatSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {dirname,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {writeGeneratedFile} from '../scripts/write-generated-file.ts'
 import {pathToFileURL} from 'node:url'
@@ -71,4 +71,34 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
   symlinkSync(asset,join(root,'symlink'))
   expect(()=>writeGeneratedFile(join(root,'symlink'),'wrong')).toThrow('not a regular file')
   expect(readFileSync(asset,'utf8')).toBe('authority: revised\n')
+})
+
+const {requiredProductFiles,verifyProductFiles}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
+describe('release kit and desktop control-plane payload',()=>{
+ const daemon='node_modules/@cluskit/bundle-cluskit/control-plane.mjs'
+ const manual='node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md'
+ const migration='node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql'
+ const files=[daemon,manual,migration,...names.filter(x=>x.startsWith('plugin-')).map(x=>'node_modules/@cluskit/'+x+'/dist/index.js')]
+ function fixture(){
+  const dir=newDir()
+  for(const path of requiredProductFiles){const dest=join(dir,path);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,'payload')}
+  return dir
+ }
+ it('accepts a complete payload and requires each runnable plugin, the native compactor, daemon, instructions and proposal migration',()=>{
+  expect(requiredProductFiles).toEqual(expect.arrayContaining([...files,'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js']))
+  expect(()=>verifyProductFiles(fixture())).not.toThrow()
+ })
+ it.each(files)('refuses to qualify a release missing %s (even if its parent directory exists)',(file)=>{
+  const dir=fixture();rmSync(join(dir,file));expect(()=>verifyProductFiles(dir)).toThrow(file)
+ })
+ it('rejects empty bytes and an otherwise valid entry that traverses a foreign directory',()=>{
+  const dir=fixture(),entry=join(dir,daemon);writeFileSync(entry,'');expect(()=>verifyProductFiles(dir)).toThrow(daemon)
+  const folder=dirname(entry),elsewhere=newDir()
+  for(const path of [daemon,manual,'node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml']){
+   const dest=join(elsewhere,path.slice(path.indexOf('bundle-cluskit/')+'bundle-cluskit/'.length))
+   mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,'foreign')
+  }
+  rmSync(folder,{recursive:true});symlinkSync(elsewhere,folder)
+  expect(()=>verifyProductFiles(dir)).toThrow(/escaped release root/u)
+ })
 })

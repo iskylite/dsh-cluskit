@@ -6,7 +6,7 @@ import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {canonicalSerial,type AssetIdentity,type DiscoverySample} from './identity.ts'
 import {discoveryReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
 
-type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>
+type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'|'controlPlane'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
 type Provider=Pick<Gateway,'discoveryCatalog'|'discoveryCatalogAvailable'|'dispatchDiscoveryLease'|'observeDiscoveryLease'|'planCatalog'|'readPlannedTool'>
@@ -175,7 +175,7 @@ export class DiscoveryService {
      while(d.prepare('SELECT 1 FROM discovery_occurrences WHERE plan_id=? AND scheduled_at_utc=?').get(input.planId,when))when++
      return this.claim(d,p,when,input.requestKey,now)
    })
-   this.run(String(lease.lease_id),()=>this.dispatch(lease))
+   if(this.store.controlPlane?.role!=='ui')this.run(String(lease.lease_id),()=>this.dispatch(lease))
    return this.project(lease)
  }
  private claim(d:Tx,p:Row,when:number,key:string,now:number){
@@ -195,7 +195,10 @@ export class DiscoveryService {
  private async dispatch(lease:Row){
    const id=String(lease.lease_id),version=Number(lease.version),signal=this.stopping.signal
    if(signal.aborted)return
-   this.store.writeTx(d=>d.prepare("UPDATE discovery_occurrences SET status='running' WHERE lease_id=? AND status='queued'").run(id))
+   if(this.store.controlPlane?.role==='ui')throw Error('control_plane_daemon_required')
+   if(!this.store.writeTx(d=>d.prepare(`UPDATE discovery_occurrences SET status='running' WHERE lease_id=? AND status='queued'
+     AND EXISTS(SELECT 1 FROM discovery_scan_leases l JOIN runtime_state s ON s.singleton=1
+       WHERE l.lease_id=? AND l.version=? AND l.generation=s.recovery_generation AND s.recovery_quarantine=0 AND l.settled_at IS NULL)`).run(id,id,version)).changes)return
    const generic=JSON.parse(String(lease.binding_json)) as Partial<ThirdPartyBinding>
    if(generic.selection)return this.dispatchGeneric(lease,generic as ThirdPartyBinding,false)
    try{
@@ -411,8 +414,12 @@ export class DiscoveryService {
  }
  /** Eligible after an original worker's 30-second lease; take over for read-only lookup, not dispatch. */
  reconcilePending(now=this.time()){
-   if(this.stopping.signal.aborted)return
-   const eligible=this.store.readTx(d=>d.prepare('SELECT * FROM discovery_scan_leases WHERE settled_at IS NULL AND lease_expires_at<=? AND provider_id IS NOT NULL ORDER BY lease_expires_at LIMIT 50').all(now))
+   if(this.store.controlPlane?.role==='ui'||this.stopping.signal.aborted)return
+   const eligible=this.store.readTx(d=>d.prepare(`SELECT * FROM discovery_scan_leases l WHERE settled_at IS NULL
+     AND lease_expires_at<=? AND provider_id IS NOT NULL AND NOT (? AND submitted_at IS NULL
+       AND generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1) AND EXISTS(
+        SELECT 1 FROM discovery_occurrences o WHERE o.lease_id=l.lease_id AND o.status='queued'))
+     ORDER BY lease_expires_at LIMIT 50`).all(now,Number(this.store.controlPlane?.role==='daemon')))
    for(const l of eligible){
      const id=String(l.lease_id);if(this.replay.has(id))continue
      const v=this.store.writeTx(d=>{
@@ -423,7 +430,15 @@ export class DiscoveryService {
    }
  }
  tick(now=this.time()){
-   if(!finite(now)||this.stopping.signal.aborted)return
+   if(this.store.controlPlane?.role==='ui'||!finite(now)||this.stopping.signal.aborted)return
+   if(this.store.controlPlane?.role==='daemon'){
+     // queued + never submitted is positive local proof of no send; running/unknown follows only the original-key lookup.
+     const pending=this.store.readTx(d=>d.prepare(`SELECT l.* FROM discovery_scan_leases l
+       JOIN discovery_occurrences o USING(lease_id) JOIN runtime_state r ON r.singleton=1
+       WHERE o.status='queued' AND l.submitted_at IS NULL AND l.settled_at IS NULL AND r.recovery_quarantine=0
+       AND l.generation=r.recovery_generation ORDER BY o.started_at LIMIT 50`).all())
+     for(const l of pending)this.run(String(l.lease_id),()=>this.dispatch(l))
+   }
    this.reconcilePending(now)
    const list=this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans WHERE enabled=1 AND cursor_at_utc IS NOT NULL AND cursor_at_utc<=? ORDER BY cursor_at_utc,id LIMIT 100').all(now))
    for(const p of list){
@@ -463,7 +478,7 @@ export class DiscoveryService {
    }
  }
  start(report:(error:unknown)=>void=this.report){
-   if(this.timerActive||this.stopping.signal.aborted)return
+   if(this.store.controlPlane?.role==='ui'||this.timerActive||this.stopping.signal.aborted)return
    this.report=report
    this.timerActive=true
    const wake=()=>{

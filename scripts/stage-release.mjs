@@ -12,6 +12,26 @@ const names=['bundle-cluskit','plugin-ops-store','plugin-ops-mcp','plugin-cluste
 const json=f=>JSON.parse(readFileSync(f,'utf8'))
 const copy=(src,dst)=>{mkdirSync(dirname(dst),{recursive:true});cpSync(src,dst,{recursive:true,verbatimSymlinks:true,errorOnExist:true,force:false,filter:p=>!(p.endsWith('.tsbuildinfo')||p.endsWith('.DS_Store'))})}
 const inside=(path,base)=>path===base||path.startsWith(base+sep)
+// Check the files reached by ordinary package resolution, not just their parent directories.
+// Used on both the sealed kit and the signed desktop copy.
+export const requiredProductFiles=Object.freeze([
+ 'node_modules/@deepseek-ai/dsh/lib/bin.js',
+ 'node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml',
+ 'node_modules/@cluskit/bundle-cluskit/control-plane.mjs',
+ 'node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md',
+ 'node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql',
+ 'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js',
+ 'node_modules/@cluskit/plugin-ops-ui/dist/client.js',
+ ...names.filter(n=>n.startsWith('plugin-')).map(n=>'node_modules/@cluskit/'+n+'/dist/index.js'),
+])
+export function verifyProductFiles(directory){
+ const base=realpathSync(directory)
+ for(const file of requiredProductFiles){
+  const path=join(base,file),st=lstatSync(path,{throwIfNoEntry:false})
+  if(!st?.isFile()||st.size===0)throw Error('missing or invalid published file: '+file)
+  if(!inside(realpathSync(path),base))throw Error('published file escaped release root: '+file)
+ }
+}
 function payloadDigest(dir){
  const hash=createHash('sha256'),paths=[]
  const collect=(f)=>{const abs=join(dir,f),st=lstatSync(abs);if(st.isDirectory()){for(const x of readdirSync(abs).sort())if(x!=='node_modules')collect(join(f,x))}
@@ -63,7 +83,7 @@ export function sealRelease(dir=root){
  }}
  check(join(dir,'node_modules'));check(join(dir,'packages'))
  // File roots which are expected to resolve without any development/deployment environment.
- for(const file of ['node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@cluskit/plugin-ops-ui/dist/client.js','node_modules/@cluskit/plugin-ops-store/migrations','node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml'])if(!existsSync(join(dir,file)))throw Error('missing published file '+file)
+ verifyProductFiles(dir)
  writeFileSync(join(dir,'release.json'),JSON.stringify({...manifest,platform:process.platform,arch:process.arch,node:process.versions.node},null,2)+'\n')
 }
 if(import.meta.main){const [cmd,out]=process.argv.slice(2);if(cmd==='kit'&&out)stageKit(out);else if(cmd==='seal'&&!out)sealRelease();else throw Error('usage: node scripts/stage-release.mjs kit <new-directory> | seal (inside installed kit)')}

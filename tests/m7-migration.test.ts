@@ -17,7 +17,7 @@ it('upgrades an actual v4 database with a malformed default and leaves all legac
   }finally{prior.close()}
   const store=new OpsDatabase(file,false,true)
   try{
-   expect(store.schemaVersion()).toBe(11)
+   expect(store.schemaVersion()).toBe(12)
    const rows=store.readTx(d=>({
     published:d.prepare('SELECT profile_id,version FROM benchmark_profiles').all(),archived:d.prepare('SELECT profile_id,version FROM benchmark_unpublishable_v4_profiles').all(),
     default:d.prepare('SELECT profile_id,version,epoch FROM benchmark_profile_default').get(),

@@ -85,7 +85,7 @@ export class OpsUiRemote extends TypertRemoteService{
 export async function apply(ctx:Context){
  await installOpsContextPressureProjection(ctx)
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
- if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx)
+ if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx,cards)
  const host=installOpsUiHost(ctx)
  installDesktopLifecycle(ctx,host)
  ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})

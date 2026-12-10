@@ -65,7 +65,7 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   host=await startHost(p)
   seedActualDrift(p.home)
   await openWithAuth(page,context,host,true)
-  const settings=await openSettingsPage(page,'skills')
+  const settings=await openSettingsPage(page,'skills',{settleFirstRun:true})
   await expect(panel(page)).toBeVisible()
   await expect(panel(page).getByText('拓扑变更 · 待复审',{exact:true})).toBeVisible()
   expect(page.viewportSize()).toEqual({width:1280,height:820})

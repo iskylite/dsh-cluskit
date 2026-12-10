@@ -26,6 +26,10 @@ function directoryPin(selection:McpPlan,revision:number):DirectoryPin{
   return fail('benchmark_native_contract_unavailable')
  return {selection:plan,revision}
 }
+export function plannedBenchmarkProviderId(selection:McpPlan,revision:number){
+ const pin=directoryPin(selection,revision)
+ return (pin.selection.resultMapping==='model'?'mcp-model-benchmark:':'mcp-benchmark:')+hash(pin)
+}
 export interface BenchReceipt {
  providerId:string;requestKey:string;jobId:string|null;catalogDigest:string
  state:'accepted'|'running'|'completed'|'failed'|'cancelled'|'unknown'|'not_found'
@@ -128,7 +132,7 @@ export class CluskitPool {
    const pin=directoryPin(source.selection,source.revision)
    if(!gateway)throw Error('benchmark_directory_unavailable')
    this.#directory=pin;this.#gateway=gateway
-   this.providerId=(pin.selection.resultMapping==='model'?'mcp-model-benchmark:':'mcp-benchmark:')+hash(pin)
+   this.providerId=plannedBenchmarkProviderId(pin.selection,pin.revision)
    return
   }
   const {transport,values}=config(source);this.#transport=transport;this.#values=values

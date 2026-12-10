@@ -47,6 +47,7 @@ export class OpsDatabase {
   #db:DatabaseSync
   #writeObservers=new Set<() => undefined>()
   #notifyingWriteObservers=false
+  #peerTimer?:ReturnType<typeof setInterval>
   #changeCount?:ReturnType<DatabaseSync['prepare']>
   constructor(file:string,fresh:boolean,migrateExisting=false){
     this.#db=new DatabaseSync(file)
@@ -66,16 +67,25 @@ export class OpsDatabase {
     const result=transact(this.#db,true,fn)
     // Only a successful COMMIT reaches this point. total_changes() counts writes
     // including trigger-induced DB changes; reads and missed update targets don't notify.
-    this.#notifyingWriteObservers=true
-    try{
-      if(this.#changeCount.get()!.n!==before){
-        for(const observer of [...this.#writeObservers]){
-          if(!this.#writeObservers.has(observer))continue
-          try{observer()}catch{/* Optional projections must not turn a durable write into a failed receipt. */}
-        }
-      }
-    }finally{this.#notifyingWriteObservers=false}
+    if(this.#changeCount.get()!.n!==before)this.#notify()
     return result
+  }
+  #notify(){
+    this.#notifyingWriteObservers=true
+    try{for(const observer of [...this.#writeObservers]){
+      if(!this.#writeObservers.has(observer))continue
+      try{observer()}catch{/* A projection failure must not invalidate a committed write. */}
+    }}finally{this.#notifyingWriteObservers=false}
+  }
+  /** data_version changes for commits from other connections, not this one's own writes. */
+  watchPeerCommits(){
+    if(this.#peerTimer)return
+    let v=this.dataVersion()
+    this.#peerTimer=setInterval(()=>{
+      const next=this.dataVersion()
+      if(next!==v){v=next;this.#notify()}
+    },1000)
+    this.#peerTimer.unref()
   }
   /** Synchronous local post-commit notification; callers must only read or queue work. */
   onWriteCommit(observer:()=>undefined){
@@ -89,5 +99,5 @@ export class OpsDatabase {
   /** SQLite requires VACUUM INTO outside transactions; caller holds the instance owner lock. */
   vacuumInto(newFile:string){this.#db.prepare('VACUUM INTO ?').run(newFile)}
   dataVersion(){return this.#db.prepare('PRAGMA data_version').get()!.data_version}
-  close(){this.#writeObservers.clear();this.#db.close()}
+  close(){clearInterval(this.#peerTimer);this.#writeObservers.clear();this.#db.close()}
 }

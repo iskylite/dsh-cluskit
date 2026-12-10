@@ -20,7 +20,7 @@ export function inspectDb(file:string){
     }finally{check.close()}
   }finally{rmSync(tmp,{recursive:true,force:true})}
 }
-export function inspectAll(home:string){
+export function inspectAll(home:string, live=false){
   const dir=join(home,'cluskit'), file=join(dir,'ops.db'), key=join(dir,'instance.key')
   const h=stat(home)
   if(h && !h.isDirectory())throw new Error('invalid DSH home')
@@ -39,18 +39,36 @@ export function inspectAll(home:string){
     return {dir,file,key,fresh:true}
   }
   if(!stat(key)||readFileSync(key).length!==32)throw new Error('instance key missing or invalid')
-  inspectDb(file);return {dir,file,key,fresh:false}
+  if(live){
+    // The companion process may commit while we open. Inspect one coherent WAL snapshot.
+    const check=new DatabaseSync(file,{readOnly:true})
+    try{
+      check.exec('PRAGMA busy_timeout=5000; BEGIN')
+      if(check.prepare('PRAGMA quick_check').get()?.quick_check!=='ok'||check.prepare('PRAGMA foreign_key_check').all().length)throw Error('SQLite integrity failure')
+      verifySchema(check)
+    }finally{check.close()}
+  }else inspectDb(file)
+  return {dir,file,key,fresh:false}
 }
-export function acquireStoreOwner(home:string){
+export function acquireStoreOwner(home:string, mode:'exclusive'|'shared'='exclusive'){
   const dir=join(home,'cluskit')
   if(stat(home)&&!stat(home)!.isDirectory())throw new Error('unsafe DSH home')
   if(stat(dir)&&(!stat(dir)!.isDirectory()||(stat(dir)!.mode&0o077)!==0||stat(dir)!.uid!==process.getuid?.()))throw new Error('unsafe operations directory')
   mkdirSync(dir,{recursive:true,mode:0o700})
   const lockPath=join(dir,'owner.sqlite')
+  return sqliteLock(lockPath,mode)
+}
+/** Locks contain no application data. Keep their inodes permanently; the kernel releases them on process death. */
+export function sqliteLock(lockPath:string,mode:'exclusive'|'shared',waitMs=0){
   const s=stat(lockPath);if(s&&(!s.isFile()||s.nlink!==1||(s.mode&0o077)!==0||s.uid!==process.getuid?.()))throw new Error('unsafe owner lock')
   if(!stat(lockPath)){try{closeSync(openSync(lockPath,'wx',0o600))}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}}
   const owner=new DatabaseSync(lockPath)
-  try{owner.exec('PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE');return owner}catch(e){owner.close();throw e}
+  try{
+    owner.exec('PRAGMA busy_timeout='+waitMs+'; PRAGMA journal_mode=MEMORY')
+    // BEGIN alone is deferred. Touch the schema to actually hold a shared lock.
+    owner.exec(mode==='exclusive'?'BEGIN EXCLUSIVE':'BEGIN; SELECT count(*) FROM sqlite_schema')
+    return owner
+  }catch(e){owner.close();throw e}
 }
 export function openStore(home:string, start:(db:OpsDatabase)=>void, options:{preserveVersion?:boolean}={}){
   inspectAll(home) // refuse damaged instances without creating or modifying a lock file

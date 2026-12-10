@@ -32,6 +32,10 @@ export function inspectDesktopActivity(ctx: Context): Activity {
 
 export function installDesktopLifecycle(ctx: Context, host: Pick<OpsUiHost,'openAssistant'>): void {
   if (process.env.CLUSKIT_DESKTOP_SHELL !== '1') return
+  // The pinned quit inspector only has “interrupted” and “will not run”
+  // warnings. Neither is true for work owned by the independent control plane.
+  // The native host still warns for its own active agent turns and schedules.
+  if (ctx.cluskitDb.controlPlane?.role === 'ui') return
   ctx.inject(['jobs'], (native) => {
     const jobs = native.get('jobs')
     const store = native.cluskitDb

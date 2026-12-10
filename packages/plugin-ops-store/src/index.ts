@@ -7,9 +7,12 @@ import { openStore } from './inspect.ts'
 import { backup } from './backup.ts'
 import { restore, releaseQuarantine } from './restore.ts'
 import { OpsDatabase } from './db.ts'
+import { openRuntimeStore, type ControlPlane } from './control-plane.ts'
+export {openRuntimeStore,type ControlPlane}
 
 export { TaskControl, OpsDatabase, openStore }
 export interface OpsStore {
+  controlPlane?:ControlPlane
   readTx:OpsDatabase['readTx']
   writeTx:OpsDatabase['writeTx']
   onWriteCommit?:OpsDatabase['onWriteCommit']
@@ -32,9 +35,9 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
     }))
     return
   }
-  const store=openStore(resolveDshHome(),db=>new TaskControl(db).recoverAfterRestart())
+  const store=openRuntimeStore(resolveDshHome(),'ui',(db,role)=>new TaskControl(db,role==='ui').recoverAfterRestart())
   ctx.effect(()=>()=>store.close())
-  const db=store.db, tasks=new TaskControl(db)
+  const db=store.db, tasks=new TaskControl(db,store.controlPlane.role==='ui')
   const ready=new WeakMap<Session,Promise<void>>()
   async function replay(session:Session){
     if(!tasks.hasSession(session.id))return
@@ -58,7 +61,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('cluskitDb',{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
+  ctx.provide('cluskitDb',{controlPlane:store.controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n)=>releaseQuarantine(db,g,n),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'

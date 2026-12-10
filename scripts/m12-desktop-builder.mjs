@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { desktopDmgName, desktopVersion, productVersion, productVersionKey } from './m12-desktop-version.mjs'
+import { verifyProductFiles } from './stage-release.mjs'
 
 const absolute = name => {
   const input = process.env[name]
@@ -53,11 +54,7 @@ export default {
       execFileSync('/usr/bin/ditto', [join(staged,path),join(destination,path)])
     if (!readFileSync(join(destination,'release.json')).equals(readFileSync(join(staged,'release.json'))))
       throw new Error('Packaged first-party release seal changed.')
-    for (const path of ['node_modules/@cluskit/plugin-ops-ui/dist/client.js',
-      'node_modules/@deepseek-ai/dsh/lib/bin.js','node_modules/@cluskit/plugin-ops-store/dist/index.js']) {
-      const resolved = realpathSync(join(destination,path))
-      if (!resolved.startsWith(realpathSync(destination)+'/')) throw new Error('Packaged resource escaped the application bundle.')
-    }
+    verifyProductFiles(destination)
   },
   mac: { ...upstream.mac, icon: orcaAppIcon, target: targets,
     bundleShortVersion: release.shortVersion, bundleVersion: release.bundleVersion,

@@ -10,11 +10,12 @@ import {compareBenchResults,readBenchOriginal} from './coverage-history.ts'
 import {Incidents} from './incidents.ts'
 import {NhcService,verifyNhcEvidence} from './nhc.ts'
 import {PodDelivery} from './pod-delivery.ts'
-import {mcpPlan,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
+import {canonicalMcpJson,mcpPlan,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { OpsStore } from '@cluskit/plugin-ops-store'
 import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
 import { OperationEngine, operationSnapshot, type DispatchRequest } from './operations.ts'
+import {queueOwnerLookup,runOwnerLookups} from './owner-lookup.ts'
 import { OperationOutbox, pollDelay } from './outbox.ts'
 import { freezeBenchmarkPreflight, type BenchmarkPreflightIntent, type BenchmarkAdapterCapacity } from './preflight.ts'
 
@@ -80,6 +81,12 @@ export class CluskitOps {
  readonly #evidence:BenchmarkEvidence|null
  constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'|'planCatalog'|'callPlannedBenchmark'|'list'>){
   this.#store=store
+  if(store.controlPlane&&store.controlPlane.role!=='embedded'){
+   const shared:Config=store.controlPlane.benchmark===undefined?{}:{benchmark:store.controlPlane.benchmark as NonNullable<Config['benchmark']>}
+   // A profile override may repeat the canonical deployment config, but must never point the UI at another provider.
+   if(Object.keys(config).length&&canonicalMcpJson(config)!==canonicalMcpJson(shared))throw Error('control_plane_provider_config_mismatch')
+   config=shared
+  }
   const {provider,limits}=configuration(config)
   this.#pool=provider?new CluskitPool(provider,gateway):null
   this.#limits=limits
@@ -93,7 +100,7 @@ export class CluskitOps {
   this.#evidence=this.#pool?new BenchmarkEvidence(store,this.#pool):null
   this.#runner=this.#pool&&limits?new BenchmarkRunner(store,this.revisions,q=>this.dispatchAccepted(q),(t,o)=>this.collectEvidence(t,o)):null
   this.#engine=this.#pool?new OperationEngine(store,this.#pool,()=>this.capacity()):null
-  this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id)):null
+  this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id),Date.now,store.controlPlane?.role==='daemon'?()=>runOwnerLookups(store,(op,restored)=>this.reconcileUnknown(op,restored)):undefined):null
  }
  private capacity():BenchmarkAdapterCapacity{
   if(!this.#pool||!this.#limits)throw Error('operator_capacity_required')
@@ -109,27 +116,29 @@ export class CluskitOps {
   return this.#handshake
  }
  start(warn:(message:string)=>void){
-  if(!this.#pool)return
+  if(!this.#pool||this.#store.controlPlane?.role==='ui')return
   if(!this.#store.getRuntimeState().recovery_quarantine)
     void this.activate().catch(()=>warn('基准提供方尚未就绪；没有下发作业'))
   this.#runner?.start(()=>warn('基准推进未完成；请查看该任务的派发或证据状态'))
   this.#outbox!.start(()=>warn('基准后台对账未完成；保留占用并按原请求核对'))
  }
+ async prepareAdmissionPreview(){if(this.#pool)await this.activate()}
  async previewAdmission(q:AdmissionInput){
-  if(this.#pool)await this.activate()
+  await this.prepareAdmissionPreview()
   return this.revisions.previewAdmission(q)
  }
- async admit(q:AdmissionApply){
+ async admit(q:AdmissionApply,guard?:Parameters<BenchmarkRevisions['admit']>[1]){
   if(this.#pool)await this.activate()
-  return this.revisions.admit(q)
+  return this.revisions.admit(q,guard)
  }
  async collectEvidence(taskId:string,operationId:string){
+  if(this.#store.controlPlane?.role==='ui')throw Error('control_plane_daemon_required')
   if(!this.#evidence)throw Error('benchmark_provider_unconfigured')
   await this.activate(true)
   return this.#evidence.collect(taskId,operationId)
  }
  async chartProgress(taskId:string,operationId:string,signal?:AbortSignal){
-  if(!this.#evidence||this.#store.getRuntimeState().recovery_quarantine!==0)return
+  if(this.#store.controlPlane?.role==='ui'||!this.#evidence||this.#store.getRuntimeState().recovery_quarantine!==0)return
   await this.activate(true)
   signal?.throwIfAborted()
   return this.#evidence.chartProgress(taskId,operationId,signal)
@@ -156,11 +165,13 @@ export class CluskitOps {
  }
  /** Internal service for the accepted, owner-approved run path; never Typert or a model Tool. */
  async dispatchAccepted(request:DispatchRequest){
+  if(this.#store.controlPlane?.role==='ui')throw Error('control_plane_daemon_required')
   await this.activate()
   return this.#engine!.dispatch(request)
  }
  async reconcileOperation(taskId:string,operationId:string,manual=false){
   const head=operationSnapshot(this.#store,taskId,operationId)
+  if(this.#store.controlPlane?.role==='ui')return head
   if(head.waitClosed||!this.#engine||!this.#pool||(!manual&&this.#store.getRuntimeState().recovery_quarantine))return head
   // Validate the local binding before connecting to any endpoint. Lookup never dispatches.
   if(head.providerId===this.#pool.providerId)await this.activate(true).catch(()=>{this.#ready=false})
@@ -168,22 +179,34 @@ export class CluskitOps {
  }
  pollOperation(taskId:string,operationId:string){
   const row=operationSnapshot(this.#store,taskId,operationId)
+  if(this.#store.controlPlane?.role==='ui')return Promise.resolve(row)
   if(!row.waitClosed&&(row.lastPollAt===null||Date.now()-row.lastPollAt>=pollDelay))return this.reconcileOperation(taskId,operationId)
   return Promise.resolve(row)
  }
  async reconcileUnknown(operationId:string,restoredGeneration?:number){
   const row=this.#store.readTx(d=>d.prepare("SELECT task_id FROM ops_operations WHERE operation_id=? AND kind='benchmark_run'").get(operationId))
   if(!row||typeof row.task_id!=='string')throw Error('benchmark_operation_not_found')
-  if(restoredGeneration===undefined)return this.reconcileOperation(row.task_id,operationId,true)
   const state=this.#store.getRuntimeState(),head=operationSnapshot(this.#store,row.task_id,operationId)
+  if(restoredGeneration===undefined){
+   if(this.#store.controlPlane?.role!=='ui')return this.reconcileOperation(row.task_id,operationId,true)
+   if(!head.waitClosed)queueOwnerLookup(this.#store,operationId,Number(state.recovery_generation),false)
+   return head
+  }
   if(state.recovery_quarantine!==0||state.recovery_generation!==restoredGeneration||head.generation>=restoredGeneration)throw Error('restored_settlement_not_authorized')
   if(!this.#engine||!this.#pool||this.#pool.providerId!==head.providerId)throw Error('original_provider_unavailable')
+  if(this.#store.controlPlane?.role==='ui'){
+   queueOwnerLookup(this.#store,operationId,restoredGeneration,true)
+   return head
+  }
   await this.activate(true)
   return this.#engine.settleRestoredOperation(row.task_id,operationId,restoredGeneration)
  }
  async close(){
   this.#closed=true
-  try{await Promise.all([this.#runner?.close(),this.pod.close(),this.nhc.close(),this.#outbox?.close()])}finally{
+  try{
+   const all=await Promise.allSettled([this.#runner?.close(),this.pod.close(),this.nhc.close(),this.#outbox?.close()])
+   const err=all.find(r=>r.status==='rejected');if(err)throw err.reason
+  }finally{
    try{await this.#engine?.close();await this.#handshake?.catch(()=>{})}finally{await this.#pool?.close()}
   }
  }
