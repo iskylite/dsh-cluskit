@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // This process intentionally does not load DSH, UI, agent sessions or model providers.
 import {isAbsolute,resolve} from 'node:path'
-import {pathToFileURL} from 'node:url'
 import {openRuntimeStore,releaseQuarantine,TaskControl} from '@cluskit/plugin-ops-store'
 import {Gateway} from '@cluskit/plugin-ops-mcp'
 import {Ledger} from '@cluskit/plugin-cluster-ledger'
@@ -30,7 +29,8 @@ export async function serve(home,stop){
     }finally{try{await gateway?.close()}finally{close()}}
   }
 }
-if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+// Node resolves symlinks in import.meta.url, unlike argv[1] (e.g. macOS /var → /private/var).
+if(import.meta.main){
   const args=process.argv.slice(2)
   if(args.length===1&&args[0]==='--help')console.log('Usage: node control-plane.mjs --home <absolute DSH home>\nRequires an owner-only cluskit-control-plane.json in that home; SIGTERM/SIGINT performs a draining shutdown.')
   else if(args.length!==2||args[0]!=='--home'||!isAbsolute(args[1])){console.error('Usage: node control-plane.mjs --home <absolute DSH home>');process.exitCode=2}

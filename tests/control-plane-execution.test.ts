@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -17,6 +17,20 @@ import { openStore, TaskControl } from '../packages/plugin-ops-store/src/index.t
 const project=(path:string)=>fileURLToPath(new URL(path,import.meta.url))
 const entry=project('../packages/bundle-cluskit/control-plane.mjs')
 
+it('runs the real daemon CLI through symlinked install paths; importing the same module never starts a service',()=>{
+ const home=mkdtempSync(join(tmpdir(),'dsh-daemon-alias-'))
+ try{
+  const alias=join(home,'daemon-alias.mjs');symlinkSync(entry,alias)
+  const opts={cwd:home,env:{HOME:home,DSH_HOME:home,PATH:process.env.PATH},encoding:'utf8' as const,timeout:15_000}
+  const help=spawnSync(process.execPath,[alias,'--help'],opts)
+  expect(help.status).toBe(0);expect(help.stdout).toContain('Usage: node control-plane.mjs --home')
+  const missing=spawnSync(process.execPath,[alias,'--home',home],opts)
+  expect(missing.status).toBe(1);expect(missing.stderr).toContain('missing_control_plane_config')
+  const library=spawnSync(process.execPath,['--input-type=module','--eval',"const {serve}=await import('./daemon-alias.mjs');console.log(typeof serve)"],opts)
+  expect(library.status).toBe(0);expect(library.stdout.trim()).toBe('function')
+  expect(existsSync(join(home,'cluskit','ops.db'))).toBe(false)
+ }finally{rmSync(home,{recursive:true,force:true})}
+})
 function installation(home:string) {
  const root=join(home,'install'), tasks=join(home,'tasks'), logs=join(home,'logs'), config=join(home,'cluskit.yml')
  const bench=join(root,'bin','clusbench'), conf=join(root,'bin','clusconf'), scanLog=join(home,'scan.jsonl')
