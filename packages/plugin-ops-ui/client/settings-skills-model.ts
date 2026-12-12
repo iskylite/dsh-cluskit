@@ -12,6 +12,7 @@ export function skillDisplayBytes(bytes:number){
 }
 export function skillError(error:unknown){
  const msg=error instanceof Error?error.message:String(error??'')
+ if(/skill_body_size_invalid/u.test(msg))return 'Skill 正文不能为空，UTF-8 正文最多 32 KiB。请调整正文后重新签核或启用。'
  if(/preview_digest_mismatch|revision_conflict|already_saved|request_key_conflict/u.test(msg))return '内容、范围或版本已变化。已保留选择，请重新预检后再保存。'
  if(/quarantine/u.test(msg))return '恢复隔离期间只能查看，不能更改 Skill 或发起评测。'
  if(/symlink|hidden|unsafe|archive|zip|crc|duplicate_skill|invalid_skill_path/u.test(msg))return '文件路径或压缩包安全校验未通过。请使用普通文件，并移除被拒绝的项目。'

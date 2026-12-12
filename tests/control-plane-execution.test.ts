@@ -13,6 +13,7 @@ import { BenchmarkProfiles, type ProfileStep } from '../packages/plugin-cluskit-
 import { BenchmarkRevisions } from '../packages/plugin-cluskit-ops/src/revisions.ts'
 import { Gateway } from '../packages/plugin-ops-mcp/src/gateway.ts'
 import { openStore, TaskControl } from '../packages/plugin-ops-store/src/index.ts'
+import {benchmarkDomainOwner} from './fixtures/benchmark-domain-owner.ts'
 
 const project=(path:string)=>fileURLToPath(new URL(path,import.meta.url))
 const entry=project('../packages/bundle-cluskit/control-plane.mjs')
@@ -52,7 +53,11 @@ function installation(home:string) {
 
 async function seed(home:string,p:ReturnType<typeof installation>){
  const handle=openStore(home,()=>{}),db=handle.db,assets=new AssetIdentity(db)
- const gateway=new Gateway(db,home),pool=new CluskitPool({type:'stdio',...p.stdio})
+ const pool=new CluskitPool({type:'stdio',...p.stdio})
+ expect((await pool.start()).canDispatch).toBe(true)
+ const domain=await benchmarkDomainOwner(db,home,pool,()=>({...p.limits,providerId:pool.providerId,available:true}))
+ const gateway=new Gateway({readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),actionAuthority:domain.authority},home)
+ domain.effects.registerAdapter(gateway.createActionAdapter(domain.authority))
  // Yesterday's schedule presents exactly one already-due occurrence; the real daemon decides whether to dispatch it.
  const now=new Date(),savedAt=now.getTime()-86_400_000
  const discovery=new DiscoveryService(db,gateway,assets,()=>savedAt)
@@ -60,6 +65,7 @@ async function seed(home:string,p:ReturnType<typeof installation>){
   const preview=gateway.preview({transport:'stdio',command:p.conf,args:['mcp'],env:[]})
   const c=gateway.save({name:'隔离定时发现',config:preview.config,previewDigest:preview.digest})
   const tools=(await gateway.syncTools(c)).tools!,digest=(name:string)=>tools.find(t=>t.toolName===name)!.digest
+  for(const name of ['discover','task_status','task_stream'])gateway.reviewToolSemantics({...c,sessionId:'owner-session',toolName:name,digest:digest(name),effect:'read',action:'domain.discovery_'+name,expectedRevision:0,expectedBindingRevision:1,requestKey:'discovery-semantic:'+name})
   const plan=discovery.savePlan({name:'合成台账',sourceKind:'mcp_source',connectionId:c.connectionId,
    scope:{targets:['synthetic']},cronExpr:now.getUTCMinutes()+' '+now.getUTCHours()+' * * *',timezone:'UTC',misfirePolicy:'catch_up_once',
    review:{revision:c.revision,discoverDigest:digest('discover'),statusDigest:digest('task_status'),streamDigest:digest('task_stream')}})
@@ -81,14 +87,18 @@ async function seed(home:string,p:ReturnType<typeof installation>){
    metrics:{Rmax:{unit:'TFLOPS',min:0.005}},weight:1,acceptanceEvidenceTtlMs:300000}
   const draft=profiles.manageProfileDraft({profileId:'background-hpl',name:'后台基准',spec:{steps:[step]},requestKey:'draft'})
   const published=profiles.publishProfile({draftId:draft.draftId,expectedRevision:draft.revision,requestKey:'publish'})
-  const {canDispatch}=await pool.start()
-  expect(canDispatch).toBe(true)
   const taskId=new TaskControl(db).createTask('owner-session','后台收集结果','benchmark')
-  const revisions=new BenchmarkRevisions(db,()=>({...p.limits,providerId:pool.providerId,available:canDispatch}))
   const input={taskId,targetRef:pod,...published,bindings:[{stepName:'hpl',targets:[{objectRef:node,deviceRefs:[]}]}]}
-  const admitted=revisions.admit({...input,snapshotDigest:revisions.previewAdmission(input).snapshotDigest,requestKey:'admit-background'})
-  return {plan:plan.planId,step:admitted.steps[0]!.stepId,node}
- }finally{try{await Promise.all([discovery.close(),pool.close(),gateway.close()])}finally{handle.close()}}
+  // Fresh identity evidence after the public lifecycle transition, followed by
+  // an actual typed owner command and both destructive confirmations.
+  await delay(2)
+  assets.recordBatch({batchId:'post-lifecycle-observation',observations:[{channel:'inband_ssh',sampledAt:Date.now(),address:'192.0.2.71',hostname:'test-node',serial:'DAEMON-0071',health:'healthy'}]})
+  const domainPreview=domain.preview(input),approved=domain.approve(domainPreview)
+  expect(approved.decision).toBe('approve')
+  const stepRow=db.readTx(d=>d.prepare('SELECT step_id FROM benchmark_steps WHERE run_id=?').get(domainPreview.runId))!
+  expect(db.readTx(d=>d.prepare('SELECT count(*) n FROM ops_operations').get()!.n)).toBe(0)
+  return {plan:plan.planId,taskId,step:String(stepRow.step_id),node}
+ }finally{try{await Promise.all([discovery.close(),domain.close(),pool.close(),gateway.close()])}finally{handle.close()}}
 }
 
 function launch(home:string){
@@ -145,8 +155,8 @@ it('headless process runs scheduled discovery and dispatch; after an ungraceful 
    effect_state:'completed',provider_id:op.provider_id,request_key:op.request_key}])
   expect(ledger.prepare('SELECT remote_exit_verified FROM ops_effect_receipts WHERE operation_id=? AND remote_exit_verified=1').all(op.operation_id!)).toHaveLength(1)
   expect(ledger.prepare('SELECT closed_at FROM ops_waits WHERE operation_id=?').get(op.operation_id!)!.closed_at).toBeTypeOf('number')
-  expect(ledger.prepare('SELECT settled_at FROM ops_outbox WHERE id=?').get('bench-lookup:'+op.operation_id)!.settled_at).toBeTypeOf('number')
-  expect(held()).toBe(0)
+  expect(ledger.prepare('SELECT settled_at FROM ops_outbox WHERE id=?').get('action-lookup:'+op.operation_id)!.settled_at).toBeTypeOf('number')
+  expect(held()).toBe(1) // Exit and actual metrics do not impersonate owner release.
   const result=ledger.prepare('SELECT object_ref,evidence_uri,parser_version FROM benchmark_results WHERE step_id=? AND operation_id=?').all(q.step,op.operation_id!)
   expect(result).toHaveLength(1);expect(result[0]).toMatchObject({object_ref:q.node,parser_version:'cluskit-hpl-v1',evidence_uri:expect.any(String)})
   const wire=calls(benchLog)
@@ -155,5 +165,14 @@ it('headless process runs scheduled discovery and dispatch; after an ungraceful 
   expect(lookups.length).toBeGreaterThan(0)
   for(const l of lookups){expect(l.args).toMatchObject({tool:'bench_run',idempotency_key:op.request_key});expect(l.args).not.toHaveProperty('task_id')}
   expect(calls(p.scanLog).filter(x=>x.name==='discover')).toHaveLength(1)
+  await daemon.stop('SIGTERM');daemon=undefined
+  const ownerHandle=openStore(home,()=>{}),ownerPool=new CluskitPool({type:'stdio',...p.stdio})
+  try{
+   await ownerPool.start()
+   const owner=await benchmarkDomainOwner(ownerHandle.db,home,ownerPool,()=>({...p.limits,providerId:ownerPool.providerId,available:true}))
+   try{expect(owner.verify(q.taskId)).toEqual({released:true})}finally{await owner.close()}
+  }finally{await ownerPool.close();ownerHandle.close()}
+  expect(held()).toBe(0)
+  expect(calls(benchLog).filter(x=>x.name==='bench_run')).toHaveLength(1)
  }finally{try{await daemon?.stop('SIGKILL')}finally{db?.close();vi.unstubAllEnvs();rmSync(home,{recursive:true,force:true})}}
 },60_000)

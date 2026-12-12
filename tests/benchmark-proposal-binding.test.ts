@@ -1,15 +1,24 @@
 import {afterEach,expect,it} from 'vitest'
 import type {Context} from '@deepseek-ai/cordis'
 import {createHash} from 'node:crypto'
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {openStore} from '../packages/plugin-ops-store/src/index.ts'
+import {AssetIdentity,Lifecycle} from '../packages/plugin-cluster-ledger/src/index.ts'
+import {CluskitPool} from '../packages/plugin-cluskit-ops/src/cluskit-pool.ts'
+import {benchmarkDomainOwner} from './fixtures/benchmark-domain-owner.ts'
+import {provision} from './fixtures/benchmark-witness.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
+import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {BenchmarkProfiles,type ProfileStep} from '../packages/plugin-cluskit-ops/src/profiles.ts'
 import {BenchmarkRevisions} from '../packages/plugin-cluskit-ops/src/revisions.ts'
 import {plannedBenchmarkProviderId} from '../packages/plugin-cluskit-ops/src/cluskit-pool.ts'
-import {loadBenchmarkDraft,saveBenchmarkDraft} from '../packages/plugin-ops-ui/src/benchmark-draft.ts'
+import {acceptBenchmarkDraftIn,loadBenchmarkDraft,saveBenchmarkDraft} from '../packages/plugin-ops-ui/src/benchmark-draft.ts'
 import {makeProof,cardSnapshot,actOnCard} from '../packages/plugin-ops-ui/src/cards-domains.ts'
 
-const dbs:OpsDatabase[]=[],hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
-afterEach(()=>{for(const db of dbs.splice(0))db.close()})
+const dbs:OpsDatabase[]=[],cleanup:(()=>Promise<void>)[]=[],hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
+afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();for(const db of dbs.splice(0))db.close()})
 const route={selection:{connectionId:'approved-peer',toolName:'bench_run',toolDigest:'c'.repeat(64),argsTemplate:{job:{$cluskit:'requestKey'},targets:{$cluskit:'targets'}},
  resultMapping:'cluskit2' as const,statusTool:{toolName:'task_status',toolDigest:'d'.repeat(64),argsTemplate:{job:{$cluskit:'requestKey'}}}},revision:2}
 function setup(){
@@ -35,6 +44,18 @@ function setup(){
  const save=(id='draft-1')=>saveBenchmarkDraft(ctx,{id,call:'call-1',session:'owner',generation:1,title:'checked proposal',selection:choice,expected:resolved()})
  return {db,ctx,profiles,revisions,choice,save,resolved,step}
 }
+it('will not draft on ambiguous, missing or partial owner mentions, even when the Router proposes a benchmark',()=>{
+ const {db,revisions,profiles,step}=setup()
+ const accept=(quote:string)=>db.writeTx(d=>acceptBenchmarkDraftIn(revisions,d,{sessionId:'owner',inputId:'quoted-input',quote}))
+ for(const quote of ['node Owner checked profile','My POD10 Owner checked profile','Other-My POD Owner checked profile','My POD Owner checked profile2','My POD','Owner checked profile']){
+  expect(accept(quote)).toBeUndefined()
+ }
+ const second=profiles.manageProfileDraft({name:'Owner checked profile',profileId:'other',spec:{steps:[step]},requestKey:'other-draft'})
+ profiles.publishProfile({draftId:second.draftId,expectedRevision:second.revision,requestKey:'other-publish'})
+ expect(accept('My POD Owner checked profile')).toBeUndefined()
+ for(const table of ['tasks','benchmark_plan_previews','benchmark_runs','ops_operations','physical_holds'])
+  expect(db.readTx(d=>d.prepare('SELECT count(*) n FROM '+table).get()!.n)).toBe(0)
+})
 it('resolves only a published pin/default and an exact unique ledger target; aligns DCU indices across nodes',()=>{
  const {db,choice,profiles,revisions,resolved}=setup()
  expect(resolved()).toEqual({targetRef:'pod',profileId:'published',version:1,bindings:[{stepName:'check',targets:[{objectRef:'n1',deviceRefs:['a']},{objectRef:'n2',deviceRefs:['b']}]}]})
@@ -61,26 +82,58 @@ it('makes a replay-safe durable card; refuses admission before card action and r
  expect(()=>db.writeTx(d=>d.exec('DELETE FROM benchmark_plan_previews'))).toThrow('immutable benchmark preview')
  const p=await makeProof(ctx,'owner','cluskit.benchmark.preview',{draftId:'draft-1'},hash)
  const s=await cardSnapshot(ctx,'owner',p,1,hash)
- expect(s).toMatchObject({state:'open',facts:{nodes:2,scopeNodes:2,devices:2,profile:'published',version:1}})
+ expect(s).toMatchObject({state:'open',actions:['authorize_benchmark_work','request_revise'],facts:{protocol:2,domainReady:false,scopeNodes:2,profile:'published',version:1,
+  steps:[{supported:false,mandatory:true,auditTargets:['n1','a','n2','b']}]}})
+ await expect(actOnCard(ctx,'owner',p,'lock_and_start',{},s,'legacy-card',1)).rejects.toThrow('card_action_not_offered')
+ const legacy={action:'cluskit.benchmark.preview' as const,input:{draftId:'draft-1'},digest:result.snapshotDigest}
+ expect(await cardSnapshot(ctx,'owner',legacy,1,hash)).toMatchObject({state:'expired',actions:[]})
+ await expect(actOnCard(ctx,'owner',legacy,'authorize_benchmark_work',{},s,'old-proof-new-verb',1)).rejects.toThrow('benchmark_action_reauthorization_required')
  expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_runs').all())).toHaveLength(0)
  db.writeTx(d=>d.exec('UPDATE runtime_state SET topology_revision=topology_revision+1'))
- expect(await cardSnapshot(ctx,'owner',p,1,hash)).toMatchObject({state:'expired',actions:[]})
- await expect(actOnCard(ctx,'owner',p,'lock_and_start',{},s,'old-card',1)).rejects.toThrow('stale_benchmark_admission_preview')
+ const expired=await cardSnapshot(ctx,'owner',p,1,hash)
+ expect(expired).toMatchObject({state:'expired',actions:[]})
+ await expect(actOnCard(ctx,'owner',p,'authorize_benchmark_work',{},expired,'old-card',1)).rejects.toThrow('card_action_not_offered')
  expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_runs').all())).toHaveLength(0)
 })
 it('concurrent duplicate owner decisions cannot dispatch twice; recovery quarantine and changed owner block even a signed snapshot',async()=>{
- const {db,ctx,save}=setup();save()
- const p=await makeProof(ctx,'owner','cluskit.benchmark.preview',{draftId:'draft-1'},hash),s=await cardSnapshot(ctx,'owner',p,1,hash)
- const click=()=>actOnCard(ctx,'owner',p,'lock_and_start',{},s,'owner-action',1)
+ const home=mkdtempSync(join(tmpdir(),'benchmark-proposal-card-')),install=provision(home),handle=openStore(home,()=>{}),db=handle.db,pool=new CluskitPool(install.source)
+ await pool.start()
+ const capacity=()=>({available:true,revision:1,providerId:pool.providerId,maxNodes:1,maxDevices:0,maxConcurrentOperations:1,maxParallelism:1}),domain=await benchmarkDomainOwner(db,home,pool,capacity)
+ cleanup.push(async()=>{try{await domain.close();await pool.close()}finally{handle.close();rmSync(home,{recursive:true,force:true})}})
+ const identity=new AssetIdentity(db),observation={channel:'inband_ssh' as const,address:'192.0.2.45',serial:'PROPOSAL-CARD-0045',hostname:'proposal-node',health:'healthy' as const}
+ identity.recordBatch({batchId:'card-inventory',observations:[{...observation,sampledAt:Date.now()}]})
+ const targetRef=identity.admitBatch({batchId:'card-inventory',previewDigest:identity.previewBatch('card-inventory').previewDigest,requestKey:'admit-card-node'}).items[0]!.objectRef!
+ for(const targetState of ['pending_debug','debugging'] as const)new Lifecycle(db).apply({objectRef:targetRef,targetState,expectedRevision:Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(targetRef)!.revision)),expectedGeneration:1,requestKey:'card-'+targetState,reason:'本人确认隔离协议库存用于本地卡片验收'})
+ await new Promise(done=>setTimeout(done,2));identity.recordBatch({batchId:'card-fresh-inventory',observations:[{...observation,sampledAt:Date.now()}]})
+ const profiles=new BenchmarkProfiles(db),profile=profiles.manageProfileDraft({profileId:'card-hpl',name:'Card HPL',requestKey:'card-profile',spec:{steps:[{id:'hpl',scopeKind:'node',nodeCount:1,deviceCount:0,dependsOn:[],mandatory:true,verification:'auto_verifiable',concurrency:1,args:{benchmark:'hpl',protocol:'ssh',mode:'single',percent:0.01},metrics:{Rmax:{unit:'TFLOPS',min:0.005}},parserVersion:'cluskit-hpl-v1',weight:1,acceptanceEvidenceTtlMs:300000}]}})
+ profiles.publishProfile({draftId:profile.draftId,expectedRevision:profile.revision,requestKey:'card-profile-publish'})
+ const ctx={cluskitDb:{readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),actionAuthority:domain.authority},cluskitOps:{profiles,revisions:domain.revisions,previewAdmission:domain.revisions.previewAdmission.bind(domain.revisions),prepareAdmissionPreview:async()=>{await pool.start()}}} as unknown as Context
+ const selection={targetRef,profileId:'card-hpl',version:1},saved=saveBenchmarkDraft(ctx,{id:'draft-1',call:'card-proposal-call',session:'owner-session',generation:1,title:'已核对的单节点基准',selection,expected:db.readTx(d=>domain.revisions.resolveProposal(d,selection))})
+ const rows=(name:string)=>db.readTx(d=>d.prepare('SELECT * FROM '+name).all())
+ const starts=()=>{try{return readFileSync(join(install.tasks,'bench-calls.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.name==='bench_run')}catch{return []}}
+ const p=await makeProof(ctx,'owner-session','cluskit.benchmark.preview',{draftId:'draft-1'},hash),s=await cardSnapshot(ctx,'owner-session',p,1,hash)
+ const click=()=>actOnCard(ctx,'owner-session',p,'authorize_benchmark_work',{},s,'owner-action',1)
  db.writeTx(d=>d.exec('UPDATE runtime_state SET recovery_quarantine=1'))
  await expect(click()).rejects.toThrow('recovery_quarantine')
- db.writeTx(d=>{d.exec("UPDATE runtime_state SET recovery_quarantine=0");d.exec("UPDATE mcp_session_authority SET assistant_session_id='other'")})
+ db.writeTx(d=>d.exec("UPDATE runtime_state SET recovery_quarantine=0"))
+ expect(await Promise.all([click(),click()])).toEqual(['benchmark_previewed','benchmark_previewed'])
+ expect(rows('benchmark_runs')).toHaveLength(1);expect(rows('benchmark_steps')).toHaveLength(1);expect(rows('action_owner_commands')).toHaveLength(1)
+ expect(rows('action_mandates')).toEqual([]);expect(rows('ops_operations')).toEqual([]);expect(rows('physical_holds')).toEqual([]);expect(starts()).toEqual([])
+ const previewed=await cardSnapshot(ctx,'owner-session',p,1,hash)
+ expect(previewed).toMatchObject({state:'open',facts:{domainReady:true},actions:['approve_benchmark_work','reject_benchmark_work']})
+ const first=()=>actOnCard(ctx,'owner-session',p,'approve_benchmark_work',{},previewed,'owner-first-confirm',1)
+ expect(await Promise.all([first(),first()])).toEqual(['confirm_required','confirm_required'])
+ expect(rows('action_mandates')).toEqual([]);expect(starts()).toEqual([])
+ const confirmed=await cardSnapshot(ctx,'owner-session',p,1,hash),final=()=>actOnCard(ctx,'owner-session',p,'approve_benchmark_work_final',{},confirmed,'owner-final-confirm',1)
+ expect(await Promise.all([final(),final()])).toEqual(['approved','approved'])
+ const mandates=rows('action_mandates');expect(mandates).toHaveLength(1)
+ const [a,b]=await Promise.all([domain.effects.dispatch(String(mandates[0]!.mandate_id)),domain.effects.dispatch(String(mandates[0]!.mandate_id))])
+ expect(a.operationId).toBe(b.operationId);expect(rows('ops_operations')).toHaveLength(1);expect(starts()).toHaveLength(1)
+ expect(rows('benchmark_steps')[0]!.operation_id).toBe(a.operationId)
+ expect(db.readTx(d=>d.prepare('SELECT id,status,status_reason FROM tasks').get())).toEqual({id:saved.taskId,status:'active',status_reason:'queued'})
+ new AssistantIdentity(db).rebind({sessionId:'owner-session',targetSessionId:'other',expectedRevision:1,requestKey:'owner-display-move',cutoff:0})
  await expect(click()).rejects.toThrow('assistant_scope_denied')
- db.writeTx(d=>d.exec("UPDATE mcp_session_authority SET assistant_session_id='owner'"))
- await Promise.all([click(),click()])
- expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_runs').all())).toHaveLength(1)
- expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_steps').all())).toHaveLength(1)
- expect(db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks').get())).toEqual({status:'active',status_reason:'queued'})
+ expect(starts()).toHaveLength(1)
 })
 it('binds the confirmed MCP draft to the exact directory revision, body, call and session',()=>{
  const {db,ctx,revisions,choice}=setup(),body=JSON.stringify({selection:route.selection,...choice}),sha=createHash('sha256').update(body).digest('hex')

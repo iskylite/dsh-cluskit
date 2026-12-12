@@ -1,0 +1,306 @@
+import {spawn} from 'node:child_process'
+import {mkdtempSync,mkdirSync,realpathSync,writeFileSync,rmSync,unlinkSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {createServer} from 'node:http'
+import {DatabaseSync} from 'node:sqlite'
+import {setTimeout as delay} from 'node:timers/promises'
+import {expect,it} from 'vitest'
+import {AssistantRecoveryRequests,type AssistantRecoveryCall} from '../packages/plugin-ops-ui/client/assistant-recovery.tsx'
+import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
+import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
+import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
+const probe=fileURLToPath(new URL('./fixtures/p7-session-probe.mjs',import.meta.url))
+const daemon=fileURLToPath(new URL('../packages/bundle-cluskit/control-plane.mjs',import.meta.url)),ui=fileURLToPath(new URL('./fixtures/p7-ui-cognition.mjs',import.meta.url))
+function peer(path:string,home:string,args:string[]=[]){
+ const child=spawn(process.execPath,[path,...args],{env:{HOME:home,DSH_HOME:home,PATH:process.env.PATH,P7_LOCAL_FIXTURE_KEY:'local-protocol-only',DSH_TELEMETRY_DISABLED:'1'},stdio:['pipe','pipe','pipe']})
+ let log='';for(const s of [child.stdout,child.stderr])s?.on('data',b=>{log+=String(b)})
+ const ended=new Promise<void>(ok=>child.once('close',()=>ok()))
+ return {child,ended,log:()=>log,async stop(signal:NodeJS.Signals='SIGTERM'){if(child.exitCode===null&&child.signalCode===null)child.kill(signal);await ended}}
+}
+async function until<T>(get:()=>T|undefined,log:()=>string=()=>'',ms=20000):Promise<T>{
+ const end=Date.now()+ms
+ while(Date.now()<end){const v=get();if(v!==undefined)return v;await delay(35)}
+ throw Error('P7 wait expired: '+log())
+}
+const event=(p:ReturnType<typeof peer>,state:string)=>until(()=>p.log().split('\n').flatMap(l=>{try{const v=JSON.parse(l);return v.state===state?[v]:[]}catch{return []}})[0],p.log)
+function ownerRpc(display:ReturnType<typeof peer>){
+  let serial=0
+  return async(method:string,request:object,guest=false)=>{
+   const id=++serial;display.child.stdin!.write(JSON.stringify({id,method,request,guest})+'\n')
+   const reply=await until(()=>display.log().split('\n').flatMap(l=>{try{const q=JSON.parse(l);return q.state==='reply'&&q.id===id?[q]:[]}catch{return []}})[0],display.log)
+   if(reply.error)throw Error(reply.error);return reply.result
+  }
+}
+async function fixture(mode:'question'|'gate-worker'|'ready'|'hold-worker'|'hold-router'='ready',configured=true){
+ const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-p7-cognition-'))),requests:any[]=[],sockets=new Set<any>()
+ let unblock!:()=>void
+ const gate=new Promise<void>(resolve=>{unblock=resolve})
+ const server=createServer(async(req,res)=>{
+  const chunks=[];for await(const b of req)chunks.push(Buffer.from(b));const body=JSON.parse(Buffer.concat(chunks).toString())
+  requests.push(body)
+  const tools=(body.tools??[]).map((t:any)=>t.function.name),router=tools.includes('assistant_router_propose')
+  if(!router&&mode==='hold-worker'||router&&mode==='hold-router'){req.on('close',()=>{});return}
+  let name:string,args:any
+  if(router){
+   const text=body.messages.filter((m:any)=>m.role==='user').map((m:any)=>typeof m.content==='string'?m.content:m.content.map((b:any)=>b.text??'').join('')).findLast((t:string)=>t.includes('"inputs"'))
+   const raw=JSON.parse(text),batch=raw.frozenBatch??raw
+   name='assistant_router_propose';args={decisions:batch.inputs.map((i:any)=>({inputId:i.inputId,intents:[{kind:'accept',quote:i.content,title:'离线原话调查'}]}))}
+  }else{
+   if(mode==='gate-worker')await gate
+   const read=body.messages.some((m:any)=>m.role==='tool')
+   name=read?'assistant_worker_report':'assistant_worker_context'
+   args=read?{requestKey:'p7-ready',kind:'ready',summary:'已离线读取事项并整理报告，等待用户验收。'}:{}
+  }
+  if(mode==='question'&&name==='assistant_worker_report'){name='assistant_worker_question';args={requestKey:'t11-question',prompt:'请确认所需成果。',options:['继续','等待']}}
+  const common={id:'p7-'+requests.length,object:'chat.completion.chunk',created:1,model:'p7-model'},id='p7-call-'+requests.length
+  res.writeHead(200,{'content-type':'text/event-stream'})
+  res.write('data: '+JSON.stringify({...common,choices:[{index:0,delta:{role:'assistant',tool_calls:[{index:0,id,type:'function',function:{name,arguments:JSON.stringify(args)}}]},finish_reason:null}]})+'\n\n')
+  res.write('data: '+JSON.stringify({...common,choices:[{index:0,delta:{},finish_reason:'tool_calls'}],usage:{prompt_tokens:100,completion_tokens:20,total_tokens:120}})+'\n\n')
+  res.end('data: [DONE]\n\n')
+ })
+ server.on('connection',s=>{sockets.add(s);s.on('close',()=>sockets.delete(s))})
+ await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok));const address=server.address() as {port:number}
+ mkdirSync(join(home,'profiles','cluskit-web'),{recursive:true,mode:0o700})
+ writeFileSync(join(home,'profiles','cluskit-web','cordis.patch.yml'),JSON.stringify([{id:'llm-pi-ai',config:{providers:{'p7-fixture':{api:'openai-completions',baseURL:'http://127.0.0.1:'+address.port+'/v1',apiKeyEnv:'P7_LOCAL_FIXTURE_KEY',models:[{id:'p7-model',contextWindow:131072,input:['text']}]}}}}]),{mode:0o600})
+ writeFileSync(join(home,'cluskit-control-plane.json'),JSON.stringify({version:1,...configured?{cognition:{profile:'cluskit-web'}}:{}}),{mode:0o600})
+ const peers:ReturnType<typeof peer>[]=[]
+ const start=(path:string,args:string[]=[])=>{const p=peer(path,home,args);peers.push(p);return p}
+ const rows=(sql:string)=>{const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true});try{return db.prepare(sql).all() as any[]}finally{db.close()}}
+ return {home,requests,rows,start,releaseWorker:()=>{mode='ready';unblock()},setMode:(next:typeof mode)=>{mode=next},async close(){for(const p of peers.reverse())await p.stop('SIGKILL');for(const s of sockets)s.destroy();await new Promise<void>(ok=>server.close(()=>ok()));rmSync(home,{recursive:true,force:true})}}
+}
+// applyResult publishes the wait/report first. Residency is released by a
+// second transaction after the native writer has flushed and disposed.
+const drained="NOT EXISTS (SELECT 1 FROM run_assignments WHERE state<>'ended' OR ended_at IS NULL)"
+it('keeps production Router/Worker cognition in the sole daemon after the UI exits, and drains native writers on SIGTERM',async()=>{
+ const f=await fixture()
+ try{
+  const owner=f.start(daemon,['--home',f.home]);expect(await event(owner,'ready')).toMatchObject({cognitionEnabled:true,cognitionReason:'cognition_enabled'})
+  const display=f.start(ui,['--select-test-model']),admitted=await event(display,'admitted');expect(admitted).toMatchObject({role:'ui',routerEnabled:false,state:'admitted'})
+  await display.stop();expect(display.child.exitCode,display.log()).toBe(0)
+  await until(()=>f.rows("SELECT status,status_reason FROM tasks WHERE session_id='p7-root' AND "+drained).find(r=>r.status==='waiting_user'&&r.status_reason==='acceptance_required'),owner.log)
+  expect(f.requests.length).toBeGreaterThanOrEqual(3)
+  expect(f.rows("SELECT count(*) n FROM rsi_transport_proofs WHERE decision='armed'")[0].n).toBe(f.requests.length)
+  expect(f.rows("SELECT count(*) n FROM rsi_context_selections WHERE session_id='p7-root'")[0].n).toBe(0)
+  expect(f.rows('SELECT state FROM run_assignments')).toEqual([{state:'ended'}])
+  const rootRead=f.start(probe,['p7-root','write']);expect(await event(rootRead,'probe')).toMatchObject({acquired:true,count:admitted.rootEventCount});await rootRead.ended
+  const sessionId=String(f.rows('SELECT execution_session_id FROM router_epochs ORDER BY rowid DESC LIMIT 1')[0].execution_session_id)
+  const held=f.start(probe,[sessionId,'write']);expect(await event(held,'probe')).toMatchObject({acquired:false});await held.ended
+  expect(f.rows("SELECT state FROM rsi_wire_attempts WHERE state IN ('blocked','indeterminate')")).toEqual([])
+  expect(f.rows('SELECT count(*) n FROM assistant_projection_outbox WHERE projected_at IS NULL')[0]?.n).toBeGreaterThan(0)
+  expect(()=>acquireRuntimeOwner(f.home,'daemon')).toThrow()
+  owner.child.kill('SIGSTOP')
+  try{expect(()=>acquireRuntimeOwner(f.home,'daemon')).toThrow();const contender=f.start(daemon,['--home',f.home]);await contender.ended;expect(contender.child.exitCode).toBe(1)}finally{owner.child.kill('SIGCONT')}
+  await owner.stop();expect(owner.child.exitCode,owner.log()).toBe(0)
+  const fresh=acquireRuntimeOwner(f.home,'daemon');fresh.close()
+  const released=f.start(probe,[sessionId,'write']);expect(await event(released,'probe')).toMatchObject({acquired:true});await released.ended
+  expect(f.rows('SELECT state FROM run_assignments')).toEqual([{state:'ended'}])
+ }finally{await f.close()}
+},45000)
+it('retains a killed model wire as unknown and does not automatically replay its Worker input under a new owner',async()=>{
+ const f=await fixture('hold-worker')
+ try{
+  const first=f.start(daemon,['--home',f.home]);expect(await event(first,'ready')).toMatchObject({cognitionEnabled:true})
+  const display=f.start(ui,['--select-test-model']);await event(display,'admitted');await display.stop()
+  await until(()=>f.requests.find(q=>q.tools?.some((t:any)=>t.function.name==='assistant_worker_context')),first.log)
+  await first.stop('SIGKILL')
+  const count=f.requests.length,next=f.start(daemon,['--home',f.home]);expect(await event(next,'ready')).toMatchObject({cognitionEnabled:true})
+  await until(()=>f.rows("SELECT state FROM run_model_charges WHERE state='unknown'")[0],next.log)
+  await delay(1300)
+  expect(f.requests).toHaveLength(count)
+  expect(f.rows("SELECT status,status_reason FROM tasks WHERE session_id='p7-root'")).toEqual([{status:'interrupted',status_reason:'reconciliation_required'}])
+  expect(f.rows("SELECT w.state,w.reason FROM rsi_wire_attempts w JOIN rsi_context_selections s USING(selection_id) WHERE json_extract(s.refs_json,'$.workerRunId') IS NOT NULL")).toContainEqual({state:'indeterminate',reason:'process_interrupted_after_admission'})
+  await next.stop();expect(next.child.exitCode,next.log()).toBe(0)
+ }finally{await f.close()}
+},45000)
+it('keeps an existing split daemon with no cognition configuration at zero model sends',async()=>{
+ const f=await fixture('ready',false)
+ try{
+  const owner=f.start(daemon,['--home',f.home]);expect(await event(owner,'ready')).toMatchObject({cognitionEnabled:false,cognitionReason:'cognition_not_configured'})
+  const display=f.start(ui);await event(display,'admitted');await display.stop();await delay(1100)
+  expect(f.requests).toHaveLength(0)
+  expect(f.rows("SELECT state FROM assistant_inputs")).toEqual([{state:'pending_route'}])
+  await owner.stop();expect(owner.child.exitCode,owner.log()).toBe(0)
+ }finally{await f.close()}
+},25000)
+it('cancels only an in-flight local model on SIGTERM, drains its Session, and releases ownership without resending',async()=>{
+ const f=await fixture('hold-worker')
+ try{
+  const owner=f.start(daemon,['--home',f.home]);expect(await event(owner,'ready')).toMatchObject({cognitionEnabled:true})
+  const display=f.start(ui,['--select-test-model']);await event(display,'admitted');await display.stop()
+  await until(()=>f.requests.find(q=>q.tools?.some((t:any)=>t.function.name==='assistant_worker_context')),owner.log)
+  const count=f.requests.length,sessionId=String(f.rows('SELECT execution_session_id FROM run_assignments ORDER BY rowid DESC LIMIT 1')[0].execution_session_id)
+  const held=f.start(probe,[sessionId,'write']);expect(await event(held,'probe')).toMatchObject({acquired:false});await held.ended
+  await owner.stop();expect(owner.child.exitCode,owner.log()).toBe(0)
+  expect(f.requests).toHaveLength(count)
+  expect(f.rows('SELECT state FROM run_assignments')).toEqual([{state:'ended'}])
+  expect(f.rows('SELECT state FROM run_model_charges')).toContainEqual({state:'unknown'})
+  const released=f.start(probe,[sessionId,'write']);expect(await event(released,'probe')).toMatchObject({acquired:true});await released.ended
+  const next=acquireRuntimeOwner(f.home,'daemon');next.close()
+ }finally{await f.close()}
+},25000)
+
+it('disables cognition at the public daemon entry when the existing profile is missing, with no profile contents or model sends',async()=>{
+ const f=await fixture()
+ try{
+  unlinkSync(join(f.home,'profiles','cluskit-web','cordis.patch.yml'))
+  const owner=f.start(daemon,['--home',f.home]);expect(await event(owner,'ready')).toMatchObject({cognitionEnabled:false,cognitionReason:'cognition_profile_missing'})
+  const display=f.start(ui);await event(display,'admitted');await display.stop();await delay(1100)
+  expect(f.requests).toHaveLength(0)
+  expect(owner.log()).not.toContain('P7_LOCAL_FIXTURE_KEY')
+  expect(f.rows('SELECT state FROM assistant_inputs')).toEqual([{state:'pending_route'}])
+  await owner.stop();expect(owner.child.exitCode,owner.log()).toBe(0)
+ }finally{await f.close()}
+},25000)
+
+it('executes frozen public split UI resolve/retry commands through the sole daemon, preserving unknown charges and lost-ACK identity',async()=>{
+ const f=await fixture('hold-router')
+ try{
+  const first=f.start(daemon,['--home',f.home]);expect(await event(first,'ready')).toMatchObject({cognitionEnabled:true})
+  const display=f.start(ui,['--select-test-model']);await event(display,'admitted');await until(()=>f.requests[0],first.log)
+  await first.stop('SIGKILL')
+  const next=f.start(daemon,['--home',f.home]);expect(await event(next,'ready')).toMatchObject({cognitionEnabled:true})
+  const rpc=ownerRpc(display)
+  const status=await rpc('assistantTimeline',{sessionId:'p7-root',limit:1}),attempt=status.unresolvedAttempts[0]
+  expect(attempt).toBeDefined()
+  await expect(rpc('routerControlPreview',{sessionId:'p7-root',kind:'resolve_unknown',batchId:attempt.batchId,attemptId:attempt.attemptId},true)).rejects.toThrow(/ops_ui_owner_required|access denied/u)
+  let keys=0,loseAck=false
+  const writes:{method:string;body:any}[]=[]
+  const call:AssistantRecoveryCall=async(method,request)=>{
+   const result=await rpc(method,request)
+   if(method==='retryAssistant'||method==='resolveRouterAttempt'){writes.push({method,body:structuredClone(request)});if(loseAck){loseAck=false;throw Error('fixture_lost_ack_after_durable_queue')}}
+   return result
+  }
+  const controls=new AssistantRecoveryRequests('p7-root',call,()=>true,()=> 'split-control-'+ ++keys)
+  expect(await controls.reconcile(attempt)).toBe(false)
+  await until(()=>f.rows("SELECT result_json FROM router_owner_actions WHERE kind='cognition_command_v1'").find(r=>JSON.parse(r.result_json).state==='settled'),next.log)
+  expect(await controls.reconcile(attempt)).toBe(true)
+  expect(f.requests).toHaveLength(1)
+  expect(f.rows("SELECT state FROM router_model_charges")).toEqual([{state:'unknown'}])
+  const original=f.rows("SELECT result_json FROM router_owner_actions WHERE kind='abandon_unknown'")[0].result_json
+  next.child.kill('SIGSTOP')
+  try{
+   f.setMode('ready');loseAck=true
+   await expect(controls.retry()).rejects.toThrow('fixture_lost_ack')
+   expect(await controls.retry()).toBe(false)
+   expect(writes.filter(w=>w.method==='retryAssistant')).toHaveLength(1)
+  }finally{next.child.kill('SIGCONT')}
+  await until(()=>f.rows("SELECT status,status_reason FROM tasks").find(r=>r.status==='waiting_user'&&r.status_reason==='acceptance_required'),next.log)
+  expect(await controls.retry()).toBe(true)
+  expect(keys).toBe(2)
+  const retry=writes.find(w=>w.method==='retryAssistant')!.body
+  expect(await rpc('retryAssistant',retry)).toMatchObject({state:'settled',outcome:'completed',duplicate:true})
+  await expect(rpc('retryAssistant',{...retry,previewDigest:'b'.repeat(64)})).rejects.toThrow('request_key_conflict')
+  expect(f.rows("SELECT result_json FROM router_owner_actions WHERE kind='abandon_unknown'")[0].result_json).toBe(original)
+  expect(f.rows("SELECT state FROM router_model_charges WHERE state='unknown'")).toEqual([{state:'unknown'}])
+  expect(f.requests).toHaveLength(4)
+  await until(()=>f.rows("SELECT count(*) n FROM assistant_projection_outbox p WHERE NOT EXISTS(SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id='p7-root' AND x.projected_at IS NOT NULL)")[0].n===0?true:undefined,display.log)
+  const rootRead=f.start(probe,['p7-root','read']),rootState=await event(rootRead,'probe');expect(rootState.acquired).toBe(true);expect(rootState.types.filter((t:string)=>t==='plugin:cluskit/assistant-output').length).toBeGreaterThan(1);await rootRead.ended
+  const count=f.requests.length;await delay(1100);expect(f.requests).toHaveLength(count)
+  await display.stop();await next.stop();expect(next.child.exitCode,next.log()).toBe(0)
+ }finally{await f.close()}
+},45000)
+
+it.each(['valid','rebound','changed-receipt'])('T11: real owner Typert parks one exact child and only the split daemon takes the resumed parent: %s',async drift=>{
+ const f=await fixture('question')
+ try{
+  const owner=f.start(daemon,['--home',f.home]);expect(await event(owner,'ready')).toMatchObject({role:'daemon',cognitionEnabled:true})
+  const display=f.start(ui,['--select-test-model']);expect(await event(display,'admitted')).toMatchObject({role:'ui',routerEnabled:false})
+  const rpc=ownerRpc(display),sessionId='p7-root',denied=/ops_ui_owner_required|access denied/u
+  const parent=await until(()=>f.rows("SELECT task_id FROM run_questions WHERE state='pending' AND "+drained)[0]?.task_id,owner.log)
+  const [question]=await rpc('runtimeQuestions',{sessionId,taskId:parent})
+  const settings=await rpc('runtimeSettings',{sessionId})
+  await rpc('configureRuntime',{sessionId,requestKey:'one-slot',expectedRevision:settings.revision,modelSlots:1,maxResident:3,maxCalls:8,maxTokens:131072})
+  expect(f.rows("SELECT state FROM run_assignments")).toEqual([{state:'ended'}])
+  f.setMode('gate-worker')
+  await rpc('admitAssistant',{sessionId,clientMessageId:'t11-child',content:'另建独立事项，只读整理一份独立的说明，交给我验收。'})
+  const child=await until(()=>f.rows('SELECT task_id FROM run_assignments ORDER BY rowid DESC').find(a=>a.task_id!==parent)?.task_id,owner.log)
+  const read=(taskId:string)=>rpc('runtimeTask',{sessionId,taskId})
+  const [childRun]=(await read(child)).runs
+  const target={sessionId,taskId:parent,questionId:question.questionId,dependsOnTaskId:child,expectedChildRunId:childRun.runId}
+  const preview='previewRuntimeChildWait',park='parkRuntimeChildWait',candidate='runtimeChildReconfirmation',confirm='reconfirmRuntimeChildWait'
+  const seed=await rpc(preview,target)
+  expect(seed).toMatchObject({...target,expectedVersion:question.version,expectedRunId:question.runId,
+   requiredContractHash:expect.stringMatching(/^[a-f0-9]{64}$/u),expectedFence:expect.any(Number)})
+  await expect(rpc(preview,target,true)).rejects.toThrow(denied)
+  await expect(rpc(preview,{...target,taskId:child})).rejects.toThrow()
+  await expect(rpc(preview,{...target,expectedChildRunId:question.runId})).rejects.toThrow()
+  await expect(rpc(preview,{...target,extra:true})).rejects.toThrow()
+  expect(f.rows('SELECT * FROM run_dependencies')).toHaveLength(0)
+  const request={...seed,requestKey:'explicit-child',answer:'等待指定版本的验收成果'}
+  await expect(rpc(park,request,true)).rejects.toThrow(denied)
+  for(const change of [{sessionId:'detached'},{expectedBindingRevision:seed.expectedBindingRevision+1},{expectedGeneration:seed.expectedGeneration+1},
+   {expectedFence:seed.expectedFence+1},{requiredContractHash:'0'.repeat(64)},{taskId:child},{expectedChildRunId:question.runId},{bypass:true}]){
+   await expect(rpc(park,{...request,...change})).rejects.toThrow()
+  }
+  expect(f.rows('SELECT * FROM run_dependencies')).toHaveLength(0)
+  const {result:waiting,request:parked}=drift==='valid'
+   ?await (await import('./fixtures/t11-child-panel.ts')).exerciseChildPanel(rpc,{sessionId,taskId:parent},seed,'park')
+   :{result:await rpc(park,request),request}
+  expect(waiting).toMatchObject({successorRunId:null,duplicate:false})
+  await expect(rpc(park,parked)).resolves.toMatchObject({successorRunId:null,duplicate:true})
+  await expect(rpc(park,{...parked,answer:'冲突'})).rejects.toThrow()
+  const lookup={sessionId,taskId:parent}
+  const control=(intent:string,expectedControlRevision:number)=>rpc('control',{...lookup,intent,expectedControlRevision,reason:'暂停后需要重新核对成果'})
+  await control('pause',seed.expectedControlRevision)
+  f.releaseWorker()
+  await until(()=>f.rows("SELECT id FROM tasks WHERE status_reason='acceptance_required' AND "+drained).find(r=>r.id===child),owner.log)
+  const childView=await read(child),[report]=childView.reports
+  expect(report.kind).toBe('ready')
+  await expect(rpc(candidate,lookup,true)).rejects.toThrow(denied)
+  expect(await rpc(candidate,lookup)).toBeNull()
+  const accept={sessionId,taskId:child,expectedRevision:childView.task.revision,expectedControlRevision:childView.task.controlRevision,
+   reportId:report.reportId,requestKey:'t11-accept'}
+  await expect(rpc('acceptRuntimeReport',accept)).resolves.toMatchObject({state:'completed',duplicate:false})
+  expect(await rpc(candidate,lookup)).toBeNull()
+  await control('run',seed.expectedControlRevision+1)
+  const proof=await rpc(candidate,lookup)
+  expect(proof).toMatchObject({taskId:parent,dependsOnTaskId:child,expectedControlRevision:seed.expectedControlRevision+2,
+   reportId:report.reportId,expectedReportSha256:report.sha256})
+  const resume={...proof,requestKey:'explicit-resume'}
+  await expect(rpc(confirm,resume,true)).rejects.toThrow(denied)
+  for(const change of [{sessionId:'detached'},{expectedBindingRevision:proof.expectedBindingRevision+1},{expectedGeneration:proof.expectedGeneration+1},
+   {taskId:child},{reportId:'wrong'},{expectedReportSha256:'0'.repeat(64)},{expectedControlRevision:seed.expectedControlRevision},{bypass:true}]){
+   await expect(rpc(confirm,{...resume,...change})).rejects.toThrow()
+  }
+  expect((await read(parent)).runs).toHaveLength(1)
+  // No daemon online: an owner command may queue, never run a model in this UI.
+  await owner.stop();expect(owner.child.exitCode,owner.log()).toBe(0)
+  const calls=f.requests.length
+  const {result,request:confirmed}=drift==='valid'
+   ?await (await import('./fixtures/t11-child-panel.ts')).exerciseChildPanel(rpc,lookup,proof)
+   :{result:await rpc(confirm,resume),request:resume}
+  expect(result).toMatchObject({successorRunId:expect.any(String),duplicate:false})
+  await expect(rpc(confirm,confirmed)).resolves.toEqual({...result,duplicate:true})
+  await expect(rpc(confirm,{...resume,requestKey:'too-late'})).rejects.toThrow()
+  expect(await rpc(candidate,lookup)).toBeNull()
+  expect(f.rows("SELECT state FROM task_runs WHERE cause_kind='wait_group'")).toEqual([{state:'queued'}])
+  expect(f.requests).toHaveLength(calls)
+  await display.stop()
+  if(drift!=='valid'){
+   // Both real peers have exited. Simulate an offline binding change or corrupt
+   // the test acceptance only; no positive path is ever seeded directly.
+   const offline=openStore(f.home,()=>{})
+   try{
+    if(drift==='rebound')new AssistantIdentity(offline.db).rebind({sessionId,targetSessionId:'new-display',
+     expectedRevision:proof.expectedBindingRevision,requestKey:'move-display',cutoff:0})
+    else offline.db.writeTx(d=>d.prepare("UPDATE task_acceptances SET verified_output_sha256=? WHERE task_id=?").run('0'.repeat(64),child))
+   }finally{offline.close()}
+  }
+  const next=f.start(daemon,['--home',f.home]);await event(next,'ready')
+  if(drift!=='valid'){
+   const state=await until(()=>f.rows("SELECT state FROM task_runs WHERE cause_kind='wait_group'").find(r=>r.state!=='queued'),next.log)
+   expect(state.state).toBe('interrupted')
+   expect(f.rows("SELECT id FROM tasks WHERE status='interrupted' AND status_reason='reconciliation_required'")).toEqual([{id:parent}])
+   expect(f.rows("SELECT * FROM run_assignments JOIN task_runs USING(run_id) WHERE cause_kind='wait_group'")).toHaveLength(0)
+   expect(f.requests).toHaveLength(calls)
+   return
+  }
+  await until(()=>f.rows("SELECT id FROM tasks WHERE status_reason='acceptance_required' AND "+drained).find(r=>r.id===parent),next.log)
+  expect(f.rows("SELECT run_id FROM task_runs WHERE cause_kind='wait_group'")).toEqual([{run_id:result.successorRunId}])
+  expect(f.rows('SELECT required_report_id FROM run_dependencies')).toEqual([{required_report_id:report.reportId}])
+  expect(f.requests).toHaveLength(calls+2)
+  expect(f.rows("SELECT state FROM run_assignments WHERE state<>'ended'")).toHaveLength(0)
+ }finally{f.releaseWorker();await f.close()}
+},45000)

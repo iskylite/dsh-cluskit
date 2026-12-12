@@ -1,4 +1,5 @@
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {createHash} from 'node:crypto'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
 import {chartSnapshot} from './chart-projection.ts'
@@ -9,7 +10,7 @@ import type {AssetState,DockAsset,DockBenchmark,DockCoverage,DockDenominator,Doc
 type Store=Pick<OpsStore,'readTx'>
 type Tx=Parameters<Parameters<Store['readTx']>[0]>[0]
 type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
-type Engine=Pick<CluskitOps,'pollOperation'|'coverage'|'readOriginal'>&{chartProgress?(taskId:string,operationId:string,signal?:AbortSignal):Promise<unknown>}
+type Engine=Pick<CluskitOps,'pollOperation'|'coverage'|'readOriginal'>&{revisions?:Pick<CluskitOps['revisions'],'retestOriginIn'>&Partial<Pick<CluskitOps['revisions'],'readPodCoverageIn'>>;chartProgress?(taskId:string,operationId:string,signal?:AbortSignal):Promise<unknown>}
 type Topology=Pick<Ledger['topology'],'snapshot'>
 const states:readonly AssetState[]=['pending_admission','pending_review','pending_debug','debugging','pending_delivery','in_service','maintenance','retired']
 const workloadArgs=new Set(['benchmark','device','mode','protocol','timeout','iterations','group_size','percent','trace','dcu','fanout','numa','alg','ibperf_hcas','ibperf_runtime'])
@@ -30,7 +31,7 @@ const receiptText:Record<string,string>={
 const outcome=(v:unknown)=>{const k=String(v);return Object.hasOwn(receiptText,k)?k:'unknown'}
 const task=(tx:Tx,q:DockTarget)=>{
  assertAssistant(tx,q.sessionId)
- return tx.prepare('SELECT * FROM tasks WHERE id=? AND session_id=?').get(q.taskId,q.sessionId)??fail('assistant_task_scope_denied')
+ return assertTaskAssistantIn(tx,q.sessionId,q.taskId)
 }
 function asset(r:Row):DockAsset{
  if(!states.includes(r.lifecycle_state as AssetState))return fail('invalid_asset_lifecycle')
@@ -124,6 +125,35 @@ function operationFor(tx:Tx,q:DockPollInput){
 const digest=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v)?v:undefined
 const path=(v:unknown)=>typeof v==='string'&&v.startsWith('outputs/')&&v.length<=500&&!/[\\:\x00-\x1f\x7f]/.test(v)&&v.split('/').every(c=>c&&!c.startsWith('.'))?v:undefined
 
+// History, not live authority. Verify the three append-only records agree;
+// don't expose recipient, review key, file path, action or original bytes.
+function reviewHistory(tx:Tx,taskId:string):DockReceipt[]{
+ const rows=tx.prepare(`SELECT * FROM action_owner_receipts WHERE kind='external_review_decide_v1'
+  AND CASE WHEN json_valid(result_json) THEN json_extract(result_json,'$.taskId') END=?
+  ORDER BY created_at DESC,request_key LIMIT 10`).all(taskId)
+ const find=tx.prepare('SELECT * FROM action_owner_receipts WHERE request_key=?')
+ const hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
+ const history:DockReceipt[]=[]
+ for(const row of rows){
+  const key=String(row.request_key).replace(/:decide$/u,'')
+  if(!/^external-review-v1:[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/u.test(key)||row.request_key!==key+':decide')continue
+  const result=JSON.parse(String(row.result_json))
+  const {decision,...confirmed}=result,{confirmationDigest,...preview}=confirmed
+  const sha256=digest(preview.selection?.sha256),id=digest(preview.previewDigest)
+  if(!id||!sha256||preview.taskId!==taskId||preview.dispatchable!==false||preview.localOnly!==true||
+     preview.destinationVerified!==false||!['approve','reject'].includes(decision)||!['handoff','review'].includes(preview.purpose)||
+     confirmationDigest!==hash(['external-review-confirm-v1',id]))continue
+  const first=find.get(key+':preview'),second=find.get(key+':confirm')
+  const valid=(item:Row,step:string,record:object)=>item.kind==='external_review_'+step+'_v1'&&
+   item.result_json===JSON.stringify(record)&&item.params_digest===hash([key,item.kind,record])
+  if(!first||!second||!valid(first,'preview',preview)||!valid(second,'confirm',confirmed)||!valid(row,'decide',result)||
+    first.created_at!==preview.createdAt||number(first.created_at)>number(second.created_at)||
+    number(second.created_at)>number(row.created_at)||number(row.created_at)>=number(preview.expiresAt))continue
+  history.push({id:'review:'+id,kind:'external_review',label:preview.purpose==='handoff'?'交接用途 · 未外发':'审阅用途 · 未外发',
+   status:decision==='approve'?'review_approved':'review_rejected',at:number(row.created_at),sha256})
+ }
+ return history
+}
 export class DockDataService{
  constructor(private readonly store:Store,private readonly engine?:Engine,private readonly inventory?:Topology){}
  overview(q:DockTarget):DockOverview{
@@ -134,7 +164,7 @@ export class DockDataService{
    const target=targetAsset(tx,i?.target_ref??p?.pod_ref??run?.targetRef)
    const incident=i?{id:field(i.incident_id),targetRef:field(i.target_ref),stage:number(i.current_step),status:field(i.status),revision:number(i.revision),
     steps:tx.prepare('SELECT step_no,status,log_excerpt FROM incident_steps WHERE incident_id=? ORDER BY step_no').all(i.incident_id!).map(x=>({number:number(x.step_no),status:field(x.status),note:incidentNote(x.log_excerpt)}))}:undefined
-   const delivery=p?{id:field(p.delivery_id),podRef:field(p.pod_ref),stage:field(p.stage),revision:number(p.revision),
+   const delivery=p?{id:field(p.delivery_id),...(p.scope_kind==='node'?{targetRef:field(p.pod_ref),scopeKind:'node' as const}:{podRef:field(p.pod_ref)}),stage:field(p.stage),revision:number(p.revision),
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
    return {task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label)},
@@ -164,16 +194,43 @@ export class DockDataService{
   })
  }
  coverage(q:DockTarget):DockCoverage{
-  if(!this.store.readTx(tx=>{task(tx,q);return Boolean(benchmark(tx,q.taskId))})||!this.engine)return {coverage:null}
-  const r=this.engine.coverage(q.taskId)
-  this.store.readTx(tx=>task(tx,q))
+  const revisions=this.engine?.revisions
+  const admitted=this.store.readTx(tx=>{
+   task(tx,q)
+   if(!benchmark(tx,q.taskId))return
+   return {pod:revisions?.readPodCoverageIn?.(tx,q)}
+  })
+  if(!admitted||!this.engine)return {coverage:null}
+  const {pod}=admitted,r=pod?.report??this.engine.coverage(q.taskId)
+  const retestPreview=pod?undefined:this.store.readTx(tx=>{
+   task(tx,q)
+   // Only interrogate the current task's adopted run. A new display binding
+   // may read history but cannot inherit the old binding's affordance.
+   if(!revisions||r.ready||r.required.state!=='available'||r.planned.state!=='available'||
+     ![...r.required.cells,...r.planned.cells].every(c=>c.scopeKind==='node'&&c.reason==='stale_evidence'))return
+   const owner=assertAssistantDisplayIn(tx,q.sessionId)
+   const row=tx.prepare(`SELECT b.target_ref,b.profile_id,b.profile_version,c.generation
+    FROM action_plans p JOIN benchmark_action_adoptions a ON a.plan_id=p.plan_id AND a.run_id=p.benchmark_run_id
+    JOIN action_owner_commands c ON c.command_id=a.command_id AND c.task_id=p.task_id
+    JOIN benchmark_runs b ON b.run_id=a.run_id AND b.task_id=p.task_id
+    JOIN ops_assets t ON t.object_ref=b.target_ref AND t.kind='node'
+    WHERE p.task_id=? AND c.assistant_id=? AND c.owner_session_id=? AND c.binding_revision=?`)
+    .get(q.taskId,owner.assistantId,q.sessionId,owner.revision)
+   if(!row)return
+   const seed={sessionId:q.sessionId,expectedBindingRevision:owner.revision,targetRef:String(row.target_ref),
+    profileId:String(row.profile_id),version:Number(row.profile_version),
+    retest:{taskId:q.taskId,expectedGeneration:Number(row.generation),basisDigest:r.basisDigest}}
+   // The same transaction-safe source guard also runs on draft creation
+   // and on first authorization. Never project an origin hash as a grant.
+   try{revisions.retestOriginIn(tx,seed);return seed}catch{return}
+  })
   const project=(d:typeof r.required):DockDenominator=>({...d,cells:d.cells.map(c=>{
    const o=c.historical_observation
    return {stepName:c.stepName,targetRef:c.targetRef,scopeKind:c.scopeKind,status:c.status,reason:c.reason,passed:c.passed,validUntil:c.validUntil,
     historical_observation:o?{resultId:o.resultId,operationId:o.operationId,remoteJobId:o.remoteJobId,providerId:o.providerId,evidenceUri:o.evidenceUri,
      originalSha256:o.originalSha256,nativeResultId:o.nativeResultId,observedAt:o.observedAt,metrics:o.metrics}:null}
   })})
-  return {coverage:{...r,required:project(r.required),planned:project(r.planned)}}
+  return {coverage:{...r,required:project(r.required),planned:project(r.planned)},...pod?.podImpact?{podImpact:pod.podImpact}:{},...retestPreview?{retestPreview}:{}}
  }
  async chart(q:DockTarget&{operationId?:string},signal?:AbortSignal):Promise<BenchmarkChartSnapshot>{
   signal?.throwIfAborted()
@@ -209,9 +266,9 @@ export class DockDataService{
   })
   return engine.readOriginal(q.resultId)
  }
- receipts(q:DockTarget):DockReceipts{
+ receipts(q:DockTarget,reconcile?:(tx:Tx,publicationId:string)=>DockReceipt['reconcileRef']):DockReceipts{
   return this.store.readTx(tx=>{
-   task(tx,q)
+   const t=task(tx,q)
    const receipts:DockReceipt[]=[]
    for(const r of tx.prepare(`SELECT x.* FROM ops_effect_receipts x JOIN ops_operations o USING(operation_id) WHERE o.task_id=?
     AND x.provider_id=o.provider_id AND x.request_key=o.request_key AND x.generation=o.generation
@@ -221,9 +278,15 @@ export class DockDataService{
     const sha256=digest(r.verified_output_sha256)
     receipts.push({id:field(r.id),kind:'acceptance',label:'成果验收',status:field(r.decision),at:number(r.decided_at),...sha256?{sha256}:{}})
    }
-   for(const r of tx.prepare('SELECT * FROM publications WHERE task_id=? ORDER BY updated_at DESC,id LIMIT 20').all(q.taskId)){
-    const sha256=digest(r.target_sha256), rel=path(r.target_rel_path)
-    receipts.push({id:field(r.id),kind:'publication',label:'工作区成果',status:field(r.status),at:number(r.updated_at),...sha256?{sha256}:{},...rel?{path:rel}:{}})
+   for(const r of tx.prepare(`SELECT p.*,b.publication_id AS original
+     FROM publications p LEFT JOIN rsi_publication_bindings b ON b.publication_id=p.id
+      AND b.stage_identity IS NOT NULL AND b.session_id=? AND b.generation=(SELECT recovery_generation FROM runtime_state WHERE recovery_quarantine=0)
+      AND b.contract_revision=(SELECT current_contract_revision FROM tasks WHERE id=p.task_id AND session_id=b.session_id)
+     WHERE p.task_id=? ORDER BY p.updated_at DESC,p.id LIMIT 20`).all(q.sessionId,q.taskId)){
+    const sha256=digest(r.target_sha256), rel=r.status==='applied'&&r.original&&sha256?path(r.target_rel_path):undefined
+    const ref=sha256&&(r.status==='unknown'||r.status==='dispatched')&&field(r.id)===r.id?reconcile?.(tx,r.id):undefined
+    receipts.push({id:field(r.id),kind:'publication',label:'工作区成果',status:field(r.status),at:number(r.updated_at),...sha256?{sha256}:{},
+     ...rel?{path:rel}:{},...ref&&ref.sha256===sha256?{reconcileRef:ref}:{}})
    }
    for(const r of tx.prepare(`SELECT r.result_id,r.object_ref,r.applicability,r.operation_id,s.observed_at,s.original_sha256 FROM benchmark_results r
     JOIN benchmark_result_sources s USING(result_id) JOIN ops_operations o ON o.operation_id=r.operation_id
@@ -241,6 +304,37 @@ export class DockDataService{
       SELECT h.object_ref FROM ops_hold_members h JOIN ops_operations o USING(operation_id) WHERE o.task_id=? UNION
       SELECT c.target_ref FROM benchmark_plan_cells c JOIN benchmark_runs b USING(run_id) WHERE b.task_id=? AND c.active=1
     ) ORDER BY object_ref LIMIT 100`).all(q.taskId,q.taskId,q.taskId,q.taskId,q.taskId).map(asset)
+   // Metadata only; the preview reader independently verifies every field.
+   if(t.status==='completed'&&t.control_intent==='run'&&t.session_id===q.sessionId){
+    const latest=tx.prepare(`SELECT a.id,r.recovery_generation AS generation
+     FROM task_acceptances a JOIN runtime_state r ON r.singleton=1 AND r.recovery_quarantine=0
+     WHERE a.task_id=? AND a.task_revision=? AND a.decision='accepted'
+     AND NOT EXISTS(SELECT 1 FROM task_acceptances n WHERE n.task_id=a.task_id AND n.rowid>a.rowid)
+     AND NOT EXISTS(SELECT 1 FROM publications p WHERE p.task_id=a.task_id AND p.status IN('pending','unknown','dispatched'))`)
+     .get(q.taskId,t.current_contract_revision!)
+    if(latest){
+     const base={acceptanceId:String(latest.id),generation:Number(latest.generation),bindingRevision:assertAssistantDisplayIn(tx,q.sessionId).revision}
+     const members=tx.prepare(`SELECT x.publication_id,p.artifact_id,x.sha256 FROM rsi_acceptance_outputs x
+      JOIN publications p ON p.id=x.publication_id AND p.task_id=? AND p.status='applied' AND p.target_sha256=x.sha256
+      JOIN rsi_publication_bindings b ON b.publication_id=p.id AND b.generation=? AND b.artifact_id=p.artifact_id
+      WHERE x.acceptance_id=? LIMIT 33`).all(q.taskId,base.generation,base.acceptanceId)
+     if(members.length>0&&members.length<=32)for(const m of members){
+      const item=receipts.find(x=>x.kind==='publication'&&x.id===m.publication_id&&x.sha256===m.sha256)
+      if(item&&item.sha256)item.previewRef={...base,kind:'artifact',publicationId:item.id,artifactId:String(m.artifact_id),sha256:item.sha256}
+     }
+     const item=receipts.find(x=>x.kind==='acceptance'&&x.id===base.acceptanceId)
+     if(item?.sha256&&!members.length){
+      const reports=tx.prepare(`SELECT z.result_id,a.run_id FROM run_results z JOIN run_assignments a USING(assignment_id)
+       JOIN task_runs r ON r.run_id=a.run_id AND r.task_id=a.task_id
+       JOIN task_acceptances t ON t.id=? AND t.note='runtime report '||z.result_id AND t.verified_output_sha256=z.body_hash
+       WHERE a.task_id=? AND r.generation=? AND r.state='completed' AND z.kind='ready'
+       AND NOT EXISTS(SELECT 1 FROM rsi_acceptance_outputs x WHERE x.acceptance_id=t.id) LIMIT 2`).all(item.id,q.taskId,base.generation)
+      if(reports.length===1)item.previewRef={...base,kind:'report',reportId:String(reports[0]!.result_id),runId:String(reports[0]!.run_id),sha256:item.sha256}
+     }
+    }
+   }
+   // Never crowd out a hold or unresolved operation with historical reviews.
+   if(receipts.length<100)receipts.push(...reviewHistory(tx,q.taskId).slice(0,100-receipts.length))
    return {receipts:receipts.sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id)).slice(0,100),assets}
   })
  }

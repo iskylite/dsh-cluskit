@@ -1,0 +1,55 @@
+import type {Context} from '@deepseek-ai/cordis'
+import type {ConversationMatchHandler,ConversationNodeDefinitionInput} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
+import {z} from 'zod'
+
+const recordType='plugin:cluskit/assistant-output'
+const encoder=new TextEncoder()
+const item=z.strictObject({
+ projectionId:z.string().min(1),messageId:z.string().min(1),inputId:z.string().min(1).nullable(),ownerCommandId:z.string().min(1).optional(),
+ kind:z.enum(['input','reply']),content:z.string().max(48*1024),
+}).refine(value=>value.inputId!==null?value.ownerCommandId===undefined:value.ownerCommandId!==undefined&&value.kind==='reply').refine(value=>encoder.encode(value.content).byteLength<=48*1024)
+type Item=z.infer<typeof item>
+type State=Item&{readonly seq:number;readonly time:number}
+type Event=Parameters<ConversationMatchHandler>[0]
+
+function parse(event:Event):State|null{
+ if(String(event.type)!==recordType||!('ignorable' in event)||event.ignorable!==true
+  ||!Number.isSafeInteger(event.seq)||event.seq<0||!Number.isFinite(event.time)||event.time<0)return null
+ const result=item.safeParse(event.data)
+ return result.success?{...result.data,seq:event.seq,time:event.time}:null
+}
+
+/** Only presentation nodes are emitted; durable records remain plugin records. */
+const definition:ConversationNodeDefinitionInput<State>={
+ kind:'cluskit-assistant-output',target:'chat',
+ match:{[recordType]:event=>{
+  const state=parse(event)
+  return state?{id:state.messageId,role:'start'}:null
+ }},
+ start:(_context,match)=>{
+  const state=parse(match.event)
+  if(!state)throw new Error('assistant_timeline_invalid_record')
+  return state
+ },
+ // One fixed business message has one row. Replayed/conflicting duplicates
+ // cannot replace the first durable record's content, seq, time, or role.
+ update:context=>context.state,
+ buildViewNode:context=>{
+  const state=context.state
+  if(!state)return null
+  const common={key:context.key,id:context.id,target:'chat' as const,anchorSeq:state.seq,
+   location:{kind:'session' as const},visibility:'visible' as const}
+  if(state.kind==='input')return {...common,kind:'user',data:{kind:'user',seq:state.seq,time:state.time,
+   content:[{type:'text',text:state.content}],source:null}} satisfies ChatNode<'user'>
+  // Native AssistantChatData requires numeric coordinates. Session location
+  // owns placement; these structural zeroes publish no Turn/Step facts.
+  return {...common,kind:'assistant-step',data:{status:'settled',turn:0,step:0,
+   blocks:[{kind:'text',text:state.content}],time:state.time}} satisfies ChatNode<'assistant-step'>
+ },
+}
+
+/** Reuse the native Chat user/assistant renderers, history, and scroll container. */
+export function installNativeAssistantTimeline(ctx:Context):()=>void{
+ return ctx.uiConversation.events.register(definition)
+}

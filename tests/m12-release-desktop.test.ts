@@ -1,13 +1,13 @@
 import {afterEach,expect,it} from 'vitest'
-import {spawnSync} from 'node:child_process'
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,symlinkSync} from 'node:fs'
+import {execFileSync,spawnSync} from 'node:child_process'
+import {cpSync,copyFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,symlinkSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
 const script=resolve('scripts/release-desktop.mjs')
 const {parseReleaseArgs,dryRunPlan,releaseEnvironment}=await import(pathToFileURL(script).href)
-const {desktopDmgName,desktopVersion,productVersion,productVersionKey}=await import(pathToFileURL(resolve('scripts/m12-desktop-version.mjs')).href)
+const {desktopDmgName,verifyDesktopBundleVersion,desktopVersion,productVersion,productVersionKey,upstreamRelease,packageVersion,packageVersionFor,linuxRunName}=await import(pathToFileURL(resolve('scripts/m12-desktop-version.mjs')).href)
 const {resolveDesktopHome}=await import(pathToFileURL(resolve('scripts/m12-desktop-home.mjs')).href)
 const temp:string[]=[]
 const fixture=()=>{const p=realpathSync(mkdtempSync(join(tmpdir(),'dsh-desktop-plan-test-')));temp.push(p);return p}
@@ -34,14 +34,17 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
   mode:'full',needsUpstream:true}
  const plan=dryRunPlan(c)
  expect(plan.mode).toBe('full')
- expect(plan.version).toBe('0.0.5')
+ expect(plan.version).toBe('0.0.6')
+ expect(plan.packageVersion).toBe('0.2.3-alpha.4+cluskit.0.0.6')
+ expect(plan.upstreamRelease).toBe('0.2.3-alpha.4')
+ expect(plan.host).toBe('da0d9842537f4ce472691d53ad9467eaa5a0b0a8')
  expect(plan.upstreamSetup[3][1]).toEqual(['run','package:desktop:dir','mac-arm64','--unsigned'])
  expect(plan.copy[1][1]).toBe(c.upstreamBuilt)
  expect(plan.package[1]).toHaveLength(5)
  expect(plan.package[1][3]).toBe('/tmp/dsh-desktop-<temp>/package-out')
  expect(plan.artifacts).toEqual([
-  '/tmp/never-created/DeepSeek-OPS-HARNESS-0.0.5-arm64-adhoc.dmg',
-  '/tmp/never-created/DeepSeek-OPS-HARNESS-0.0.5-arm64-adhoc.dmg.sha256',
+  '/tmp/never-created/DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg',
+  '/tmp/never-created/DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg.sha256',
  ])
  expect(plan.receipt).toBeUndefined()
  expect(plan.acceptanceLog).toBeUndefined()
@@ -52,7 +55,7 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
 })
 
 it('uses the repack App as the fifth packaging argument and gates installed quit on explicit request',()=>{
- const repack='/past release/DeepSeek OPS-HARNESS.app',installedApp='/home/Applications/DeepSeek OPS-HARNESS.app'
+ const repack='/past release/DeepSeek Harness.app',installedApp='/home/Applications/DeepSeek Harness.app'
  const plan=dryRunPlan({args:parseReleaseArgs([...out,'--repack',repack,'--dry-run','--install','--approve-isolated-quit']),
   checkout:'/repo',tempParent:'/tmp',output:out[1],arch:'x64',upstreamBuilt:'/ready',mode:'repack',needsUpstream:false,repack,installedApp})
  expect(plan.upstreamSetup).toEqual([])
@@ -81,15 +84,51 @@ it('does not forward external publishing, architecture or runtime injection into
  expect(env.HTTPS_PROXY).toBe('https://example.com')
 })
 
-it('CLI validates an output symlink and the physically locked upstream, and leaves the dry-run tree untouched',()=>{
- const scratch=fixture(),output=join(scratch,'new-output'),cache=join(scratch,'new-cache'),alias=join(scratch,'locked-alias')
- const run=(...args:string[])=>spawnSync(process.execPath,[script,'--dry-run',...args],{encoding:'utf8',timeout:25_000})
+// A fresh APFS copy invalidates the index stat cache for 25k files. One real
+// read-only status took 5.37s cold; keep the existing CLI budget local to these
+// physical tests. Never refresh the user's index or substitute the git binary.
+const physicalBudget=25_000
+const pin='da0d9842537f4ce472691d53ad9467eaa5a0b0a8'
+const tag='dsh-v0.2.3-alpha.4'
+const git=(cwd:string,...args:string[])=>execFileSync('/usr/bin/git',args,{
+ cwd,encoding:'utf8',env:{...releaseEnvironment(),GIT_ALLOW_PROTOCOL:'file',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'},
+}).trim()
+const assertPhysicalPin=(cwd:string)=>{
+ expect(realpathSync(git(cwd,'rev-parse','--show-toplevel'))).toBe(cwd)
+ expect(git(cwd,'rev-parse','HEAD','refs/tags/'+tag+'^{}')).toBe(pin+'\n'+pin)
+ expect(git(cwd,'rev-parse','--shared-index-path')).toBe('')
+}
+const dryCli=(cwd:string,...args:string[])=>spawnSync(process.execPath,[join(cwd,'scripts','release-desktop.mjs'),'--dry-run',...args],{
+ cwd,encoding:'utf8',timeout:physicalBudget,
+})
+
+it('CLI validates the physical checkout and exact release tag without creating output or cache',()=>{
+ const scratch=fixture(),output=join(scratch,'new-output'),cache=join(scratch,'new-cache')
  if(process.platform!=='darwin'){
-  const result=run('--output',output)
+  const result=dryCli(resolve(),'--output',output)
   expect(result.status).toBe(1);expect(result.stderr).toMatch(/macOS arm64 or x64/u)
   return
  }
- const welcome=resolve('third_party','deepseek-harness')
+ assertPhysicalPin(resolve('third_party','deepseek-harness'))
+ const dry=dryCli(resolve(),'--output',output,'--upstream-cache',cache)
+ expect(dry.status).toBe(0)
+ expect(JSON.parse(dry.stdout)).toMatchObject({output,mode:'full',dryRun:true,host:pin,upstreamRelease:'0.2.3-alpha.4'})
+ expect(existsSync(output)).toBe(false)
+ expect(existsSync(cache)).toBe(false)
+},physicalBudget)
+
+it.runIf(process.platform==='darwin')('CLI rejects aliases, checkout output, dangling links and an actually dirty pin',()=>{
+ // A fresh local clone shares only read-only objects. The CLI still opens
+ // the real index and runs unmodified status checks on every invocation.
+ const scratch=fixture(),checkout=join(scratch,'checkout'),welcome=join(checkout,'third_party','deepseek-harness')
+ mkdirSync(join(checkout,'third_party'),{recursive:true})
+ for(const dir of ['scripts','packages/plugin-ops-store/migrations'])
+  cpSync(resolve(dir),join(checkout,dir),{recursive:true})
+ copyFileSync(resolve('package.json'),join(checkout,'package.json'))
+ git(checkout,'-c','advice.detachedHead=false','clone','--quiet','--local','--shared','--branch',tag,'--',resolve('third_party','deepseek-harness'),welcome)
+ assertPhysicalPin(welcome)
+ const run=(...args:string[])=>dryCli(checkout,...args)
+ const output=join(scratch,'new-output'),cache=join(scratch,'new-cache'),alias=join(scratch,'locked-alias')
  symlinkSync(welcome,alias,'dir')
  const denied=run('--output',output,'--upstream-built',alias)
  expect(denied.status).toBe(1)
@@ -99,25 +138,26 @@ it('CLI validates an output symlink and the physically locked upstream, and leav
  const refused=run('--output',taken,'--upstream-cache',cache)
  expect(refused.status).toBe(1)
  expect(refused.stderr).toMatch(/Refusing to overwrite existing path/u)
- const dry=run('--output',output,'--upstream-cache',cache)
- expect(dry.status).toBe(0)
- expect(JSON.parse(dry.stdout)).toMatchObject({output,mode:'full',dryRun:true})
- expect(existsSync(output)).toBe(false)
- expect(existsSync(cache)).toBe(false)
- const inCheckout=resolve('scripts','never-created-release-directory')
+ const inCheckout=join(checkout,'scripts','never-created-release-directory')
  const deniedOutput=run('--output',inCheckout,'--upstream-cache',cache)
  expect(deniedOutput.status).toBe(1)
  expect(deniedOutput.stderr).toMatch(/overlaps a protected checkout/u)
  expect(existsSync(inCheckout)).toBe(false)
-})
-
+ writeFileSync(join(welcome,'untracked-release-fixture'),'dirty',{flag:'wx'})
+ expect(git(welcome,'status','--porcelain','--untracked-files=normal')).toBe('?? untracked-release-fixture')
+ const dirty=run('--output',output,'--upstream-cache',cache)
+ expect(dirty.status).toBe(1)
+ expect(dirty.stderr).toMatch(/locked upstream worktree is not clean/u)
+ expect(existsSync(output)).toBe(false)
+ expect(existsSync(cache)).toBe(false)
+},physicalBudget)
 
 it('pins the eight first-party manifests, keeping the host dependency version independent',()=>{
  const packages=readdirSync(resolve('packages'),{withFileTypes:true}).filter(d=>d.isDirectory()).map(d=>resolve('packages',d.name,'package.json'))
  expect(packages).toHaveLength(7)
  for(const path of [resolve('package.json'),...packages]){
   const manifest=JSON.parse(readFileSync(path,'utf8'))
-  expect(manifest.version).toBe('0.0.5')
+  expect(manifest.version).toBe('0.0.6')
   for(const [name,version] of Object.entries(manifest.dependencies??{})){
    if(name.startsWith('@cluskit/'))expect(version).toBe('workspace:*')
   }
@@ -125,19 +165,36 @@ it('pins the eight first-party manifests, keeping the host dependency version in
  expect(JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']).toBe('0.2.3-alpha.4')
 })
 
-it('preserves stable and numbered alpha release identities while giving Apple numeric bundle fields',()=>{
+it('preserves stable and numbered alpha release identities while preserving the stock short version and numeric Apple build',()=>{
  expect(productVersionKey).toBe('CluskitReleaseVersion')
- expect(desktopVersion(productVersion)).toEqual({version:'0.0.5',shortVersion:'0.0.5',bundleVersion:'7'})
- expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-0.0.5-arm64-adhoc.dmg')
- expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-0.0.5-x64-adhoc.dmg')
- expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:'0.0.0',bundleVersion:'1'})
- expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:'0.0.0',bundleVersion:'2'})
- expect(()=>desktopVersion('0.0.6')).toThrow(/positive desktop build number/u)
+ expect(desktopVersion(productVersion)).toEqual({version:'0.0.6',shortVersion:'0.2.3-alpha.4',bundleVersion:'8'})
+ expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-x64-adhoc.dmg')
+ expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:'0.2.3-alpha.4',bundleVersion:'1'})
+ expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:'0.2.3-alpha.4',bundleVersion:'2'})
+ expect(()=>desktopVersion('0.0.7')).toThrow(/positive desktop build number/u)
  expect(()=>desktopVersion('0.0.0-alpha00')).toThrow()
  expect(()=>desktopVersion('00.0.1')).toThrow()
  expect(()=>desktopVersion('0.2.3-alpha.4')).toThrow()
 })
 
+
+it('uses the exact pinned release plus private build metadata only for distribution names',()=>{
+ expect(upstreamRelease).toBe('0.2.3-alpha.4')
+ expect(packageVersion).toBe(upstreamRelease+'+cluskit.'+productVersion)
+ for(const manifest of ['package.json','apps/desktop/package.json'])
+  expect(JSON.parse(readFileSync(resolve('third_party/deepseek-harness',manifest),'utf8')).version).toBe(upstreamRelease)
+ expect(desktopDmgName(productVersion,'${arch}')).toBe('DeepSeek-Harness-'+packageVersion+'-${arch}-adhoc.dmg')
+ expect(linuxRunName(upstreamRelease,productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-amd64.run')
+ expect(linuxRunName(upstreamRelease,productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-arm64.run')
+ expect(packageVersionFor('1.2.3','0.0.5-alpha01')).toBe('1.2.3+cluskit.0.0.5-alpha01')
+ expect(desktopVersion(productVersion).bundleVersion).toBe('8')
+ expect(()=>desktopVersion(packageVersion)).toThrow()
+ for(const bad of ['^0.2.3','0.2.3-alpha.4+sha','0.2.3-','0.2.3/alpha','1.2.3-alpha..4','1.2.3-alpha.04',null]){
+  expect(()=>packageVersionFor(bad,productVersion)).toThrow()
+  expect(()=>packageVersionFor(upstreamRelease,bad)).toThrow()
+ }
+})
 
 it('rejects a stock DSH home, descendants, ancestors and physical aliases before creating directories',()=>{
  const root=fixture(), user=join(root,'owner'), state=join(root,'original-state'), stock=join(user,'.dsh')
@@ -151,4 +208,43 @@ it('rejects a stock DSH home, descendants, ancestors and physical aliases before
  const accepted=join(user,'.dsh-cluskit','independent')
  expect(resolveDesktopHome(accepted,user)).toBe(accepted)
  expect(existsSync(accepted)).toBe(false)
+})
+
+it('retains the pinned icon, welcome and native About sources; rejects substituted artwork',async()=>{
+ const {verifyNativeDesktopBrand}=await import(pathToFileURL(resolve('scripts/m12-desktop-package.mjs')).href)
+ const source=realpathSync('third_party/deepseek-harness')
+ const root=fixture()
+ const app='apps/desktop'
+ const files=['resources/icon-macos.png','renderer/assets/welcome-brand.svg','src/main.ts','src/locale.ts']
+ for(const file of files){
+  mkdirSync(join(root,app,file,'..'),{recursive:true})
+  copyFileSync(join(source,app,file),join(root,app,file))
+ }
+ expect(()=>verifyNativeDesktopBrand(root)).not.toThrow()
+ for(const file of files){
+  const to=join(root,app,file)
+  expect(readFileSync(to).equals(readFileSync(join(source,app,file)))).toBe(true)
+  writeFileSync(to,'replaced')
+  expect(()=>verifyNativeDesktopBrand(root)).toThrow(/Pinned Desktop/u)
+  copyFileSync(join(source,app,file),to)
+ }
+})
+
+it.skipIf(process.platform!=='darwin')('checks native name, private identity and host version before comparison handoff without launching an App',()=>{
+ const dir=fixture(),contents=join(dir,'Contents')
+ mkdirSync(contents)
+ const keys={CFBundleName:'DeepSeek Harness',CFBundleIdentifier:'com.iskylite.dshcluskit',
+  CluskitQualification:'comparison-only',CluskitPackageVersion:packageVersion,CluskitReleaseVersion:productVersion,
+  CFBundleShortVersionString:upstreamRelease,CFBundleVersion:desktopVersion(productVersion).bundleVersion}
+ const check=(patch:Record<string,string>)=>{
+  const pairs=Object.entries({...keys,...patch}).map(([k,v])=>'<key>'+k+'</key><string>'+v+'</string>').join('')
+  writeFileSync(join(contents,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>'+pairs+'</dict></plist>')
+  return verifyDesktopBundleVersion(dir,productVersion,{comparison:true})
+ }
+ expect(check({})).toEqual(desktopVersion(productVersion))
+ expect(check({CFBundleDisplayName:'DeepSeek Harness'})).toEqual(desktopVersion(productVersion))
+ for(const [key,wrong] of Object.entries({CFBundleName:'OPS Harness',CFBundleDisplayName:'OPS Harness',CFBundleIdentifier:'org.example.incorrect',
+  CFBundleShortVersionString:productVersion,CluskitQualification:'qualified'})){
+  expect(()=>check({[key]:wrong})).toThrow(key+' mismatch:')
+ }
 })

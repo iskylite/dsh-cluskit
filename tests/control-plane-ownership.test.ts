@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,writeFileSync,statSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {spawnSync,spawn} from 'node:child_process'
@@ -14,21 +14,36 @@ function home(){
 }
 const openCode=`import {openRuntimeStore} from "./packages/plugin-ops-store/dist/index.js";
 const handle=openRuntimeStore(process.argv[1],process.argv[2],()=>{});`
-it('kernel role locks survive suspension, release on death, and exclude offline mutation while either participant is live',async()=>{
- const dir=home(),ui=openRuntimeStore(dir,'ui',()=>{})
- let closed=false;cleanup.push(()=>{if(!closed)ui.close()})
- const child=spawn(process.execPath,['--input-type=module','-e',openCode+'console.log("held");setInterval(()=>{},10000)',dir,'daemon'],{stdio:['ignore','pipe','pipe']})
+it.each(['daemon','ui'] as const)('kernel %s role locks survive GC and suspension, release on death, and exclude offline mutation while either participant is live',async heldRole=>{
+ const dir=home(),peerRole=heldRole==='daemon'?'ui':'daemon',peer=openRuntimeStore(dir,peerRole,()=>{})
+ let closed=false;cleanup.push(()=>{if(!closed)peer.close()})
+ // An empty timer keeps the process alive but not the store handle. Its
+ // native SQLite connections may then be finalized before SIGSTOP. Retain
+ // the actual handle just as production's shutdown scope does, and collect
+ // garbage before claiming that a live role is held.
+ const holderCode=`import {statSync} from 'node:fs';`+openCode+`
+const keepAlive=setInterval(()=>handle.db.getRuntimeState(),10000);
+process.on('SIGTERM',()=>{clearInterval(keepAlive);handle.close();process.exit(0)});
+setImmediate(()=>{global.gc();const st=statSync(process.argv[1]+"/.cluskit-control-locks/"+process.argv[2]+".sqlite");console.log(JSON.stringify({state:"held",role:process.argv[2],pid:process.pid,dev:st.dev,ino:st.ino}))});`
+ const child=spawn(process.execPath,['--expose-gc','--input-type=module','-e',holderCode,dir,heldRole],{stdio:['ignore','pipe','pipe']})
  const ended=once(child,'exit');cleanup.push(async()=>{if(child.exitCode===null&&!child.signalCode){child.kill('SIGKILL');await ended}})
  const first=await Promise.race([once(child.stdout,'data').then(a=>String(a[0]).trim()),ended.then(x=>String(x))])
- expect(first).toBe('held');child.kill('SIGSTOP')
+ const ready=JSON.parse(first)
+ expect(ready).toMatchObject({state:'held',role:heldRole,pid:child.pid})
+ const lockPath=join(dir,'.cluskit-control-locks',heldRole+'.sqlite'),inode=statSync(lockPath)
+ expect({dev:ready.dev,ino:ready.ino}).toEqual({dev:inode.dev,ino:inode.ino})
+ expect(child.kill('SIGSTOP')).toBe(true)
+ await expect.poll(()=>spawnSync('ps',['-o','stat=','-p',String(child.pid)],{encoding:'utf8'}).stdout.trim(),{timeout:2000,interval:20}).toMatch(/^T/u)
  for(const role of ['ui','daemon']){
   const duplicate=spawnSync(process.execPath,['--input-type=module','-e',openCode,dir,role],{encoding:'utf8'})
-  expect(duplicate.status).toBe(1);expect(duplicate.stderr).toMatch(/locked/)
+  expect(duplicate.status,JSON.stringify({role,heldRole,parentPid:process.pid,childPid:child.pid,stdout:duplicate.stdout,stderr:duplicate.stderr})).toBe(1);expect(duplicate.stderr).toMatch(/locked/)
  }
- expect(()=>acquireStoreOwner(dir)).toThrow(/locked/);ui.close();closed=true
+ expect({dev:statSync(lockPath).dev,ino:statSync(lockPath).ino}).toEqual({dev:inode.dev,ino:inode.ino})
+ expect(()=>acquireStoreOwner(dir)).toThrow(/locked/);peer.close();closed=true
  expect(()=>openStore(dir,()=>{})).toThrow(/locked/)
  child.kill('SIGKILL');await ended
- const replacement=openRuntimeStore(dir,'daemon',()=>{});replacement.close()
+ const replacement=openRuntimeStore(dir,heldRole,()=>{});replacement.close()
+ expect({dev:statSync(lockPath).dev,ino:statSync(lockPath).ino}).toEqual({dev:inode.dev,ino:inode.ino})
  const exclusive=acquireStoreOwner(dir);try{expect(()=>openRuntimeStore(dir,'ui',()=>{})).toThrow(/locked/)}finally{exclusive.close()}
 },30000)
 it('uses the same provider snapshot, not a second scheduler when one process is already active',()=>{

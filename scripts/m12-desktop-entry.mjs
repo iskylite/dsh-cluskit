@@ -53,11 +53,11 @@ try {
 } catch (error) {
   console.error(error)
   app.once('ready', () => {
-    dialog.showErrorBox('DeepSeek OPS-HARNESS 无法启动', '无法验证应用数据目录或安装内置配置。现有数据未覆盖，请检查日志。')
+    dialog.showErrorBox('DeepSeek Harness 无法启动', '无法验证应用数据目录或安装内置配置。现有数据未覆盖，请检查日志。')
     app.exit(1)
   })
   if (app.isReady()) {
-    dialog.showErrorBox('DeepSeek OPS-HARNESS 无法启动', '无法验证应用数据目录或安装内置配置。现有数据未覆盖，请检查日志。')
+    dialog.showErrorBox('DeepSeek Harness 无法启动', '无法验证应用数据目录或安装内置配置。现有数据未覆盖，请检查日志。')
     app.exit(1)
   }
 }

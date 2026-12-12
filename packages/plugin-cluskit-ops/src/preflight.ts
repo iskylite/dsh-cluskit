@@ -238,7 +238,7 @@ function observations(tx: Tx, notBefore: number, now: number) {
   }
   return { byRef, byAddress }
 }
-function freshNode(tx: Tx, objectRef: string, obs: ReturnType<typeof observations>, drift: number) {
+function freshNode(tx: Tx, objectRef: string, obs: ReturnType<typeof observations>, drift: number,allowUnhealthy=false) {
   const aliases = tx.prepare(`SELECT alias_kind,alias_value FROM discovery_identity_aliases WHERE object_ref=? AND
     (alias_kind='serial' OR (alias_kind IN ('system_uuid','ethernet_mac') AND paired=1)) ORDER BY alias_kind,alias_value`).all(objectRef)
   if (aliases.length === 0) fail('benchmark_identity_unverified', objectRef)
@@ -253,12 +253,34 @@ function freshNode(tx: Tx, objectRef: string, obs: ReturnType<typeof observation
   const latest = obs.byRef.get(objectRef)?.[0]
   if (!latest || latest.sampledAt <= drift || !latest.address) return fail('benchmark_management_endpoint_unverified', objectRef)
   if (!proves(latest)) fail('benchmark_identity_unverified', objectRef)
-  if (latest.health === 'unhealthy') fail('benchmark_target_unavailable', objectRef)
+  if (latest.health === 'unhealthy'&&!allowUnhealthy) fail('benchmark_target_unavailable', objectRef)
   const ambiguous = obs.byRef.get(objectRef)?.some(o => o.sampledAt === latest.sampledAt && (o.address !== latest.address || !proves(o)))
     || obs.byAddress.get(latest.address)?.some(o => (o.objectRef !== null && o.objectRef !== objectRef)
-      || (o.sampledAt >= latest.sampledAt && (!proves(o) || o.health === 'unhealthy')))
+      || (o.sampledAt >= latest.sampledAt && (!proves(o) || o.health === 'unhealthy'&&!allowUnhealthy)))
   if (ambiguous) fail('benchmark_management_endpoint_conflict', objectRef)
   return { observation: {...latest, address:latest.address}, identityDigest: digest(aliases) }
+}
+
+/** Identity evidence for human-reviewed maintenance Actions. Unhealthy is a
+ * fact to repair, not permission to weaken identity or endpoint correlation. */
+export function actionTargetEvidence(tx:Tx,objectRef:string,now:number,maxAge=day){
+ const rows=tx.prepare('SELECT object_ref,kind,physical_key,lifecycle_state,revision FROM ops_assets ORDER BY object_ref').all()
+ const assets=new Map(rows.map(row=>[String(row.object_ref),{objectRef:String(row.object_ref),kind:String(row.kind),
+  physicalKey:toToken(row.physical_key),lifecycle:String(row.lifecycle_state),revision:Number(row.revision)}]))
+ const asset=assets.get(objectRef)
+ if(!asset||!['node','switch','accelerator'].includes(asset.kind)||!asset.physicalKey||['pending_admission','pending_review','retired'].includes(asset.lifecycle))return fail('action_target_not_admitted',objectRef)
+ const graph=membershipGraph(tx,assets),chain=graph.chain(objectRef)
+ let source=objectRef
+ if(asset.kind==='accelerator'){
+  const edge=chain[0],identity=edge?.metadata?.deviceIdentity
+  if(!edge||assets.get(edge.parentRef)?.kind!=='node'||typeof identity!=='string'||!identity||graph.cardIdentities.get(identity)?.length!==1)return fail('action_device_identity_unverified',objectRef)
+  source=edge.parentRef
+ }
+ const drift=Number(tx.prepare('SELECT max(observed_at) at FROM asset_drift_events WHERE object_ref IN (?,?)').get(objectRef,source)?.at??-1)
+ const proof=freshNode(tx,source,observations(tx,now-maxAge,now),drift,true)
+ return {asset,sourceObjectRef:source,identityDigest:proof.identityDigest,address:proof.observation.address,
+  observationId:proof.observation.id,sampledAt:proof.observation.sampledAt,
+  membership:chain.map(edge=>({relationId:edge.relationId,parentRef:edge.parentRef,childRef:edge.childRef,revision:edge.revision})),drift}
 }
 
 function verifiedOwnHolds(tx: Tx, operationId: string, expected: FrozenBenchmarkPreflight, generation: number) {
@@ -290,7 +312,23 @@ function verifiedOwnHolds(tx: Tx, operationId: string, expected: FrozenBenchmark
   return ids
 }
 
-function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterCapacity, now: number, expected?: FrozenBenchmarkPreflight, ownOperationId?: string) {
+export interface BenchmarkReservationDiscount {planId:string;holdIds:readonly string[]}
+/** A plan may discount only its exact current root members. The remaining
+ * preflight still checks every ancestor/installed card and competing alias. */
+function verifiedReservationHolds(tx:Tx,q:BenchmarkReservationDiscount,generation:number){
+ if(!validIdentifier(q.planId)||!Array.isArray(q.holdIds)||!q.holdIds.length||q.holdIds.length>16||new Set(q.holdIds).size!==q.holdIds.length)fail('benchmark_pre_send_hold_binding')
+ const rows=tx.prepare(`SELECT m.hold_id,m.object_ref,m.physical_key,h.object_ref AS actual_ref,h.physical_key AS actual_key,
+  h.holder_ref,h.holder_kind,h.generation,h.released_at,r.generation AS root_generation
+  FROM action_reservations r JOIN action_reservation_members m USING(reservation_id)
+  JOIN physical_holds h USING(hold_id) WHERE r.plan_id=? ORDER BY m.hold_id`).all(q.planId)
+ const ids=new Set(q.holdIds)
+ if(rows.length!==ids.size)fail('benchmark_pre_send_hold_binding')
+ for(const row of rows)if(!ids.has(String(row.hold_id))||row.holder_ref!==q.planId||row.holder_kind!=='maintenance'||
+  row.generation!==generation||row.root_generation!==generation||row.released_at!==null||row.object_ref!==row.actual_ref||row.physical_key!==row.actual_key)fail('benchmark_pre_send_hold_binding')
+ return ids
+}
+
+function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterCapacity, now: number, expected?: FrozenBenchmarkPreflight, ownOperationId?: string, ownReservation?:BenchmarkReservationDiscount) {
   const intent = intentShape(raw), cap = capacity(current)
   const state = tx.prepare('SELECT topology_revision,recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get()
   if (!state || state.recovery_quarantine !== 0) return fail('quarantine_active')
@@ -311,7 +349,7 @@ function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterC
   const drifts = new Map(driftRows.map(r => [String(r.object_ref), Number(r.at)]))
   const fingerprints: unknown[] = []
   const addresses = new Set<string>(), deviceIdentities = new Set<string>()
-  const ownHolds = ownOperationId === undefined ? new Set<string>()
+  const ownHolds = ownReservation ? verifiedReservationHolds(tx,ownReservation,Number(state.recovery_generation)) : ownOperationId === undefined ? new Set<string>()
     : verifiedOwnHolds(tx, ownOperationId, expected ?? fail('benchmark_frozen_plan_invalid'), Number(state.recovery_generation))
   const held = new Set<string>()
   for (const a of tx.prepare("SELECT hold_id, object_ref, physical_key FROM physical_holds WHERE released_at IS NULL").all()) {
@@ -366,11 +404,17 @@ function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterC
     return { objectRef: node.objectRef, physicalKey: node.physicalKey, address: observation.address,
       observationId: observation.id, sampledAt: observation.sampledAt, devices }
   })
-  const busy = tx.prepare(`SELECT COUNT(*) AS n FROM ops_operations op WHERE op.provider_id=? AND op.kind='benchmark_run' AND (? IS NULL OR op.operation_id<>?) AND (
+  const busy = tx.prepare(`SELECT COUNT(*) AS n FROM ops_operations op WHERE op.provider_id=? AND op.kind IN ('benchmark_run','action') AND (? IS NULL OR op.operation_id<>?) AND (
     op.effect_state IN ('prepared','dispatched','unknown') OR EXISTS (
       SELECT 1 FROM physical_holds h WHERE h.holder_kind='benchmark' AND h.holder_ref=op.operation_id AND h.released_at IS NULL
+    ) OR EXISTS (
+      SELECT 1 FROM action_hold_usages u LEFT JOIN action_hold_usage_settlements s
+       ON s.operation_id=u.operation_id AND s.hold_id=u.hold_id WHERE u.operation_id=op.operation_id AND s.operation_id IS NULL
     ))`).get(cap.providerId, ownOperationId ?? null, ownOperationId ?? null)
-  if (Number(busy?.n) >= cap.maxConcurrentOperations) fail('benchmark_provider_capacity_busy')
+  // Editing an already reserved plan is not a new execution admission. The
+  // commit and final-send assertion always have an expected frozen snapshot
+  // and must enforce the real current provider capacity again.
+  if ((expected!==undefined||ownReservation===undefined)&&Number(busy?.n) >= cap.maxConcurrentOperations) fail('benchmark_provider_capacity_busy')
   const result: FrozenBenchmarkPreflight = { intent, providerId: cap.providerId, providerRevision: cap.revision,
     topologyRevision: Number(state.topology_revision), inventoryDigest: digest([intent, cap, state.recovery_generation,
       selectedRoot.physicalKey, selectedRoot.revision, fingerprints]), targets }
@@ -379,8 +423,8 @@ function build(tx: Tx, raw: BenchmarkPreflightIntent, current: BenchmarkAdapterC
 }
 
 /** Uses only the authority available in SQLite plus the provider's pinned local settings; never probe under writeTx. */
-export function freezeBenchmarkPreflight(tx: Tx, intent: BenchmarkPreflightIntent, adapter: BenchmarkAdapterCapacity, now = Date.now()) {
-  return build(tx, intent, adapter, now)
+export function freezeBenchmarkPreflight(tx: Tx, intent: BenchmarkPreflightIntent, adapter: BenchmarkAdapterCapacity, now = Date.now(), ownReservation?:BenchmarkReservationDiscount) {
+  return build(tx, intent, adapter, now,undefined,undefined,ownReservation)
 }
 
 /**
@@ -390,9 +434,9 @@ export function freezeBenchmarkPreflight(tx: Tx, intent: BenchmarkPreflightInten
  * exact hold members and capacity slot are then excluded.
  */
 export function assertFrozenBenchmarkPreflight(tx: Tx, frozen: FrozenBenchmarkPreflight, adapter: BenchmarkAdapterCapacity,
-  now = Date.now(), ownOperationId?: string): PhysicalTarget[] {
+  now = Date.now(), ownOperationId?: string, ownReservation?:BenchmarkReservationDiscount): PhysicalTarget[] {
   if (!frozen || !Array.isArray(frozen.targets)) return fail('benchmark_frozen_plan_invalid')
-  const checked = build(tx, frozen.intent, adapter, now, frozen, ownOperationId)
+  const checked = build(tx, frozen.intent, adapter, now, frozen, ownOperationId,ownReservation)
   if (checked.inventoryDigest !== frozen.inventoryDigest || digest(benchmarkTargetArguments(checked)) !== digest(benchmarkTargetArguments(frozen))
     || digest(physicalTargets(checked)) !== digest(physicalTargets(frozen))) fail('benchmark_inventory_changed')
   return physicalTargets(checked)
@@ -407,6 +451,23 @@ export function benchmarkTargetArguments(frozen: FrozenBenchmarkPreflight): { no
   if (new Set(cardMasks).size !== 1) fail('benchmark_device_mask_not_representable')
   const dcu = cardMasks[0]
   return { nodes: frozen.targets.map(t => t.address).join(','), fanout: frozen.intent.concurrency, ...(dcu ? {dcu} : {}) }
+}
+
+// The pinned native CLI auto-pairs even when mode is omitted or "single".
+// Reuse its launch classification for ordering, admission and member retests.
+function nativeBenchmarkRoute(raw: Record<string, unknown>) {
+  const bench = typeof raw.benchmark === 'string' ? raw.benchmark.trim().toLowerCase() : 'hpl'
+  const osuName = bench.startsWith('osu:') ? bench.slice(4).replace(/^osu_/u, '') : bench
+  const p2p = ['bw','bibw','latency','mbw_mr'].includes(osuName)
+  return { bench, p2p, autoGroup: bench === 'alltoall' && raw.mode !== 'mp' }
+}
+
+export function requiresLinkedBenchmarkTargets(providerId: string, raw: Record<string, unknown>) {
+  if (['mp','osu'].includes(String(raw.mode))) return true
+  // External templates own their names; don't infer native aliases for them.
+  if (providerId.startsWith('mcp-model-benchmark:')) return false
+  const { p2p, autoGroup } = nativeBenchmarkRoute(raw)
+  return p2p || autoGroup
 }
 
 /** Accept one immutable published run; paths, suites and skip switches must not override the frozen intent. */
@@ -424,7 +485,7 @@ export function validateBenchmarkTargetArguments(frozen: FrozenBenchmarkPrefligh
     // an owner-approved external template are checked by that peer's schema.
     return { ...raw, ...target, device: target.dcu ? 'dcu' : 'cpu' }
   }
-  const bench = typeof raw.benchmark === 'string' ? raw.benchmark.trim().toLowerCase() : 'hpl'
+  const { bench, p2p, autoGroup } = nativeBenchmarkRoute(raw)
   const fixedDCU = bench.startsWith('rccl:') || bench === 'rocm-bandwidth-test'
   if (fixedDCU && !target.dcu || raw.mode === 'separate' && !target.dcu) fail('benchmark_device_unverified')
   if (raw.mode === 'mp' && frozen.intent.nodeCount < 2 || raw.mode === 'osu' && frozen.intent.nodeCount < 2
@@ -432,11 +493,9 @@ export function validateBenchmarkTargetArguments(frozen: FrozenBenchmarkPrefligh
   // In the pinned clusbench adapter mode='osu' is not an alias for --multi.
   // The legacy bw/bibw/latency route auto-pairs and alltoall is an auto-group,
   // while an explicit osu:<collective> becomes MPI only under mode='mp'.
-  const osuName = bench.startsWith('osu:') ? bench.slice(4).replace(/^osu_/u, '') : bench
-  const p2p = ['bw','bibw','latency','mbw_mr'].includes(osuName)
   if (p2p && (frozen.intent.nodeCount !== 2 || raw.mode === 'separate'
     || raw.alg !== undefined && !['random','bin:1'].includes(String(raw.alg)))) fail('benchmark_scale_mismatch')
-  if (bench === 'alltoall' && raw.mode !== 'mp' &&
+  if (autoGroup &&
     (raw.mode === 'separate' || frozen.intent.nodeCount < 2 || frozen.intent.nodeCount % 2 !== 0
     || raw.alg !== undefined && !['bin','bin:1'].includes(String(raw.alg)))) fail('benchmark_scale_mismatch')
   if (bench.startsWith('osu:') && !p2p && raw.mode !== 'mp') fail('benchmark_scale_mismatch')
@@ -445,4 +504,19 @@ export function validateBenchmarkTargetArguments(frozen: FrozenBenchmarkPrefligh
     fail('benchmark_invalid_hpl_percent')
   }
   return { ...raw, ...target, ...group, device: target.dcu ? 'dcu' : 'cpu' }
+}
+
+/** Node-scoped independent CPU measurements are insensitive to the ordering
+ * of the exact same physical endpoints. Action's canonical target snapshot may
+ * order them differently from the immutable legacy domain preflight. */
+export function validateBenchmarkBusinessArguments(frozen:FrozenBenchmarkPreflight,raw:Record<string,unknown>,actual:Record<string,unknown>){
+ const expected=validateBenchmarkTargetArguments(frozen,raw),comparison={...expected}
+ if(frozen.intent.deviceCount===0&&!requiresLinkedBenchmarkTargets(frozen.providerId,raw)&&typeof actual.nodes==='string'){
+  const actualNodes=actual.nodes.split(','),expectedNodes=expected.nodes.split(',')
+  if(new Set(actualNodes).size!==actualNodes.length||actualNodes.length!==expectedNodes.length||actualNodes.slice().sort().join(',')!==expectedNodes.slice().sort().join(','))fail('benchmark_contract_mismatch')
+  comparison.nodes=actual.nodes
+ }
+ const sorted=(value:Record<string,unknown>)=>Object.entries(value).sort(([a],[b])=>a.localeCompare(b))
+ if(digest(sorted(actual))!==digest(sorted(comparison)))fail('benchmark_contract_mismatch')
+ return expected
 }

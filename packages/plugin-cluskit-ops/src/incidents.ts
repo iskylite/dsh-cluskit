@@ -1,7 +1,13 @@
 import {createHash, randomUUID} from 'node:crypto'
-import {isIP} from 'node:net'
-import {assertNoPhysicalHolds} from '@cluskit/plugin-cluster-ledger'
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {assertConsistentMaintenanceOriginIn,assertNoPhysicalHolds,incidentRecheckFenceIn,currentNhcRecheckIn as currentRecheck} from '@cluskit/plugin-cluster-ledger'
+import type {Context} from '@deepseek-ai/cordis'
+import {assertRepairAccessIn,freshRepairAddressIn,releaseRepairIn,type RepairPermit} from './incident-manual-guard.ts'
+import {manualRepairViewIn,type WorkOrderReader} from './incident-manual-repair.ts'
+import {servingDigest} from './serving-contract.ts'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,readIncidentReviewSourceIn,type OpsStore} from '@cluskit/plugin-ops-store'
+
+import {manualRepairProposal,repairBasisIn,type RepairProposal} from './incident-repair.ts'
+import type {ServingService} from './serving-service.ts'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Sql=Parameters<Parameters<Store['writeTx']>[0]>[0]
@@ -9,7 +15,7 @@ type Row=NonNullable<ReturnType<ReturnType<Sql['prepare']>['get']>>
 type Health='healthy'|'unhealthy'|'unknown'
 export interface IncidentNhcReceipt {evidenceId:string; requestKey:string; targetRef:string; health:Health}
 export interface IncidentNhc {
-  run(q:{targetRef:string;requestKey:string;expectedGeneration:number}):Promise<IncidentNhcReceipt>
+  run(q:{targetRef:string;requestKey:string;expectedGeneration:number},trustedFence?:(d:Sql)=>void):Promise<IncidentNhcReceipt>
   verify(d:Sql,q:{targetRef:string;requestKey:string;evidenceId:string;notBefore:number;now:number}):IncidentNhcReceipt
 }
 export interface StartIncident {targetRef:string;requestKey:string;expectedGeneration:number;taskId?:string;originalOperationId?:string}
@@ -19,12 +25,13 @@ export interface AdvanceIncident extends IncidentNote {stepNo:2|3|5; observation
 export interface IncidentHypothesis extends IncidentMutation {summary:string;supportingObservationIds:string[];counterObservationIds:string[]}
 export interface IncidentReplacement extends IncidentNote {componentRef?:string}
 export interface IncidentDetail {
+  manualRepair?:ReturnType<typeof manualRepairViewIn>;
   incidentId:string; taskId:string|null; targetRef:string; stepNo:number; observeOnly:true;
   partsReplaced:boolean; status:string; revision:number; updatedAt:number;
   nhcEvidenceId:string|null; readOnly:boolean; finalLifecycle:string|null; confirmedHypothesisId:string|null;
   steps:{stepNo:number;status:string;note:string|null;updatedAt:number}[];
   observationIds:string[];
-  hypotheses:{hypothesisId:string;summary:string;supportingObservationIds:string[];counterObservationIds:string[];createdBy:string}[];
+  hypotheses:{hypothesisId:string;summary:string;supportingObservationIds:string[];counterObservationIds:string[];createdBy:string;repairProposal?:RepairProposal}[];
   rechecks:{attemptId:string;outcome:string;startedAt:number;settledAt:number|null;evidenceId:string|null}[];
 }
 
@@ -84,18 +91,45 @@ function link(d:Sql,i:string,observations:readonly string[]){
   for(const obs of observations)insert.run(i,obs)
 }
 function relatedOperation(d:Sql,o:string,t:string){
-  if(!d.prepare("SELECT 1 FROM ops_operations o JOIN ops_hold_members m ON o.operation_id=m.operation_id WHERE o.operation_id=? AND o.kind='benchmark_run' AND m.object_ref=?")
-    .get(o,t))fail('incident_operation_unbound')
+  if(!d.prepare(`SELECT 1 FROM ops_operations o JOIN ops_hold_members m ON o.operation_id=m.operation_id WHERE o.operation_id=? AND o.kind='benchmark_run' AND m.object_ref=?
+   UNION ALL SELECT 1 FROM ops_operations o JOIN action_operation_links l USING(operation_id)
+   JOIN benchmark_action_steps b ON b.step_execution_id=l.step_execution_id AND b.step_id=o.step_id
+   JOIN benchmark_steps bs ON bs.step_id=b.step_id AND bs.run_id=b.run_id AND bs.operation_id=o.operation_id
+   JOIN benchmark_runs br ON br.run_id=b.run_id AND br.task_id=o.task_id
+   JOIN action_hold_usages u USING(operation_id) JOIN action_reservation_members m USING(hold_id)
+   WHERE o.operation_id=? AND o.kind='action' AND m.object_ref=?`)
+    .get(o,t,o,t))fail('incident_operation_unbound')
 }
 function previousJobSettled(d:Sql,o:string|null,t:string){
   if(!o)return
   relatedOperation(d,o,t)
   if(!d.prepare(`SELECT 1 FROM ops_operations o JOIN ops_waits w ON w.operation_id=o.operation_id
      JOIN ops_hold_members m ON m.operation_id=o.operation_id JOIN ops_hold_releases l ON l.hold_id=m.hold_id
-     WHERE o.operation_id=? AND o.effect_state IN ('completed','failed') AND w.closed_at IS NOT NULL AND m.object_ref=?`).get(o,t))
+     WHERE o.operation_id=? AND o.effect_state IN ('completed','failed') AND w.closed_at IS NOT NULL AND m.object_ref=?
+     UNION ALL SELECT 1 FROM ops_operations o JOIN ops_waits w USING(operation_id) JOIN action_operation_links l USING(operation_id)
+     JOIN benchmark_action_steps b ON b.step_execution_id=l.step_execution_id AND b.step_id=o.step_id
+     JOIN benchmark_steps bs ON bs.step_id=b.step_id AND bs.run_id=b.run_id AND bs.operation_id=o.operation_id
+     JOIN benchmark_runs br ON br.run_id=b.run_id AND br.task_id=o.task_id
+     JOIN action_hold_usages u USING(operation_id) JOIN action_hold_usage_settlements s ON s.operation_id=u.operation_id AND s.hold_id=u.hold_id
+     JOIN action_reservation_members m ON m.hold_id=u.hold_id JOIN physical_holds h ON h.hold_id=m.hold_id
+     WHERE o.operation_id=? AND o.kind='action' AND o.effect_state IN ('completed','failed') AND w.closed_at IS NOT NULL AND m.object_ref=? AND h.released_at IS NOT NULL`).get(o,t,o,t))
     fail('incident_original_operation_unsettled')
 }
+function assertCurrentRecheck(d:Sql,attempt:Row,t:string){
+ if(!currentRecheck(d,attempt,t))fail('independent_recheck_required')
+}
+// For new admission decisions only. A superseded health check must not erase
+// history, strand original-key reconciliation, or block approved compensation.
+export function currentIncidentRecheckIn(d:Sql,incidentId:string){
+ const attempt=d.prepare(`SELECT r.*,i.target_ref FROM incidents i
+  JOIN incident_qualification q USING(incident_id)
+  JOIN incident_rechecks r ON r.attempt_id=q.recheck_attempt_id AND r.incident_id=i.incident_id
+  JOIN runtime_state s ON s.singleton=1 AND s.recovery_generation=r.generation
+  WHERE i.incident_id=? AND r.outcome='healthy' AND r.evidence_id=i.nhc_evidence_id`).get(incidentId)
+ return !!attempt&&currentRecheck(d,attempt,String(attempt.target_ref))
+}
 function independent(d:Sql,nhc:IncidentNhc,attempt:Row,e:string,t:string,now:number){
+ assertCurrentRecheck(d,attempt,t)
  const proof=nhc.verify(d,{targetRef:t,requestKey:String(attempt.request_key),evidenceId:e,notBefore:Number(attempt.started_at),now})
  if(proof.evidenceId!==e||proof.targetRef!==t||proof.requestKey!==attempt.request_key||proof.health!=='healthy')fail('independent_recheck_required')
  const record=d.prepare("SELECT checked_at FROM nhc_evidences WHERE evidence_id=? AND target_ref=? AND health='healthy' AND checked_at>=? AND checked_at<=? AND expires_at>?").get(e,t,attempt.started_at!,now,now)
@@ -106,18 +140,52 @@ function needsPostReplacementObservation(d:Sql,t:string,replacedAt:unknown,check
  if(typeof replacedAt!=='number')return
  // The independent probe must be matched to a *post-replacement* binding. A
  // copied serial, old cfg or operator label isn't a physical observation.
- const observed=d.prepare(`SELECT json_extract(payload_json,'$.address') AS address FROM discovery_observations
-    WHERE object_ref=? AND channel='inband_ssh' AND sampled_at>? AND sampled_at<=? AND received_at<=?
-    AND json_valid(payload_json)
-    ORDER BY sampled_at DESC,received_at DESC,observation_id LIMIT 1`).get(t,replacedAt,checkedBy,checkedBy)
- if(typeof observed?.address!=='string'||isIP(observed.address)===0)fail('replacement_awaiting_identity_review')
+ if(!freshRepairAddressIn(d,t,replacedAt,checkedBy))fail('replacement_awaiting_identity_review')
+}
+
+/** Immutable handoff evidence, not a lifecycle transition or action approval. */
+export interface IncidentRequalificationHandoff {
+ incidentId:string;incidentRevision:number;incidentTaskId:string;targetRef:string;physicalKey:string;
+ generation:number;recheckAttemptId:string;evidenceId:string;checkedAt:number;assetRevision:number;retainedAt:number;
+}
+export const incidentRequalificationKind='incident_requalification_handoff'
+export const incidentProbeResultPrefix='probe-result:'
+export function assertIncidentRequalificationIn(d:Sql,sessionId:string,proof:IncidentRequalificationHandoff){
+ runtime(d,proof.generation)
+ assertAssistantDisplayIn(d,sessionId)
+ assertTaskAssistantIn(d,sessionId,proof.incidentTaskId)
+ const i=head(d,proof.incidentId),q=qualification(d,proof.incidentId),a=asset(d,proof.targetRef)
+ if(i.revision!==proof.incidentRevision||i.current_step!==5||i.status==='closed'||i.task_id!==proof.incidentTaskId||
+  i.target_ref!==proof.targetRef||i.nhc_evidence_id!==proof.evidenceId||q.recheck_attempt_id!==proof.recheckAttemptId||
+  q.previous_state!=='in_service'||a.kind!=='node'||a.physical_key!==proof.physicalKey)fail('incident_requalification_changed')
+}
+
+function repairProposals(d:Sql,i:string,now:number){
+ const commands=d.prepare(`SELECT detail_json FROM incident_commands WHERE incident_id=? AND action='hypothesis'
+  AND json_type(detail_json,'$.repairProposal') IS NOT NULL`).all(i)
+ const proposals=new Map<string,RepairProposal|null>()
+ if(!commands.length)return proposals
+ const basis=repairBasisIn(d,i,now)
+ for(const command of commands){
+  const {hypothesisId,repairProposal:plan}=JSON.parse(String(command.detail_json)) as {hypothesisId:string;repairProposal:RepairProposal|null}
+  proposals.set(hypothesisId,plan&&basis&&Object.entries(basis).every(([key,v])=>plan[key as keyof RepairProposal]===v)?plan:null)
+ }
+ return proposals
 }
 
 export class Incidents {
  constructor(private readonly store:Store,private readonly nhc:IncidentNhc,private readonly now:()=>number=Date.now){}
- detail(incidentId:string){return this.store.readTx(d=>this.#detail(d,id(incidentId)))}
+ assertOriginalIn(d:Sql,i:string){previousJobSettled(d,qualification(d,i).original_operation_id as string|null,String(head(d,i).target_ref))}
+ detail(incidentId:string,reader?:WorkOrderReader){
+  return this.store.readTx(d=>{
+   const incident=this.#detail(d,id(incidentId))
+   if(reader)incident.manualRepair=manualRepairViewIn(d,incident.incidentId,incident.taskId,incident.targetRef,reader)
+   return incident
+  })
+ }
  #detail(d:Sql,i:string):IncidentDetail{
    const h=head(d,i),base=d.prepare('SELECT * FROM incident_qualification WHERE incident_id=?').get(i)
+   const proposals=repairProposals(d,i,this.now())
    return {incidentId:i,taskId:h.task_id as string|null,targetRef:String(h.target_ref),stepNo:Number(h.current_step),observeOnly:true,
     partsReplaced:h.parts_replaced===1,status:String(h.status),revision:Number(h.revision),updatedAt:Number(h.updated_at),
     nhcEvidenceId:h.nhc_evidence_id as string|null,readOnly:!base,
@@ -125,6 +193,7 @@ export class Incidents {
     steps:d.prepare('SELECT step_no AS stepNo,status,log_excerpt AS note,updated_at AS updatedAt FROM incident_steps WHERE incident_id=? ORDER BY step_no').all(i).map(r=>({stepNo:Number(r.stepNo),status:String(r.status),note:r.note as string|null,updatedAt:Number(r.updatedAt)})),
     observationIds:d.prepare('SELECT observation_id FROM incident_observation_links WHERE incident_id=? ORDER BY observation_id').all(i).map(r=>String(r.observation_id)),
     hypotheses:d.prepare('SELECT * FROM incident_hypotheses WHERE incident_id=? ORDER BY created_at,hypothesis_id').all(i).map(r=>({
+       ...(proposals.get(String(r.hypothesis_id))?{repairProposal:proposals.get(String(r.hypothesis_id))!}:{}),
        hypothesisId:String(r.hypothesis_id),summary:String(r.summary),supportingObservationIds:JSON.parse(String(r.supporting_evidence_json)) as string[],
        counterObservationIds:JSON.parse(String(r.counter_evidence_json)) as string[],createdBy:String(r.created_by)})),
     confirmedHypothesisId:(base?.confirmed_hypothesis_id as string|null|undefined)??null,
@@ -133,9 +202,13 @@ export class Incidents {
       settledAt:r.settledAt===null?null:Number(r.settledAt),evidenceId:r.evidenceId as string|null}))}
  }
  create(q:StartIncident){
+   const i=this.store.writeTx(d=>this.createIn(d,q))
+   return this.detail(i)
+ }
+ /** Trusted synchronous composition only; not a peer/model RPC. */
+ createIn(d:Sql,q:StartIncident):string{
    const t=id(q.targetRef),key=id(q.requestKey),gen=positive(q.expectedGeneration),task=q.taskId===undefined?null:id(q.taskId),
     op=q.originalOperationId===undefined?null:id(q.originalOperationId),digest=hash([t,key,gen,task,op])
-   const i=this.store.writeTx(d=>{
      runtime(d,gen); const old=existing(d,key,'create',digest);if(old)return String(old.incident_id)
      const a=asset(d,t)
      if(!['node','switch'].includes(String(a.kind))||!maintainable.includes(String(a.lifecycle_state)))fail('incident_target_ineligible')
@@ -149,8 +222,6 @@ export class Incidents {
      for(let n=1;n<=5;n++)insert.run(i,n,n===1?'in_progress':'pending',now)
      save(d,key,'create',i,digest,1,gen,{targetRef:t,taskId:task,originalOperationId:op},now)
      return i
-   })
-   return this.detail(i)
  }
  // Hypothesis storage is not an action capability: it has no adjudication,
  // maintenance, execution or closure branch, even with source='model'.
@@ -167,7 +238,10 @@ export class Incidents {
      const hypothesisId='hypothesis:'+randomUUID()
      d.prepare('INSERT INTO incident_hypotheses(hypothesis_id,incident_id,summary,supporting_evidence_json,counter_evidence_json,created_by,created_at) VALUES(?,?,?,?,?,?,?)')
       .run(hypothesisId,f.i,s,JSON.stringify(support),JSON.stringify(counter),source,now)
-     save(d,f.key,'hypothesis',f.i,digest,f.rev+1,f.gen,{hypothesisId},now)
+     const basis=repairBasisIn(d,f.i,now)
+     const monitored=basis||d.prepare('SELECT 1 FROM health_episodes WHERE incident_id=?').get(f.i)
+     const repairProposal=basis?manualRepairProposal(basis,{hypothesisId,source,supportingObservationIds:support,counterObservationIds:counter}):null
+     save(d,f.key,'hypothesis',f.i,digest,f.rev+1,f.gen,{hypothesisId,...(monitored?{repairProposal}:{})},now)
      transition(d,{i:f.i,rev:f.rev,step:2,status:String(h.status),now})
    })
    return this.detail(f.i)
@@ -194,13 +268,20 @@ export class Incidents {
     if(n===3){
       const selected=d.prepare('SELECT * FROM incident_hypotheses WHERE incident_id=? AND hypothesis_id=?').get(f.i,hypothesis)
       if(!selected)fail('incident_confirmed_hypothesis_required')
+      // A stale monitored proposal may not fall back to an unbound note.
+      // This is still only the existing manual maintenance ledger entry.
+      if(repairProposals(d,f.i,now).get(String(hypothesis))===null)fail('incident_repair_proposal_changed')
       const supporting=ids(JSON.parse(String(selected.supporting_evidence_json))),counter=ids(JSON.parse(String(selected.counter_evidence_json)))
       if(supporting.some(ref=>counter.includes(ref)))fail('incident_evidence_not_distinct')
       for(const obs of [...supporting,...counter])observation(d,obs,target,now)
       const state=String(a.lifecycle_state);if(!maintainable.includes(state))fail('incident_asset_changed')
       if(state!=='maintenance')changeAsset(d,a,state,'maintenance',now)
-      d.prepare('UPDATE incident_qualification SET previous_state=?,maintained_at=?,confirmed_hypothesis_id=? WHERE incident_id=?').run(state,now,hypothesis,f.i)
-      save(d,f.key,action,f.i,digest,f.rev+1,f.gen,{note,hypothesisId:hypothesis,stateBefore:state},now)
+      // A ledger-first isolation already captured the origin in its own
+      // transaction. Keep that same origin in both qualification and the
+      // immutable command consumed by the benchmark maintenance fence.
+      const stateBefore=state==='maintenance'&&base.previous_state==='in_service'?'in_service':state
+      d.prepare('UPDATE incident_qualification SET previous_state=?,maintained_at=?,confirmed_hypothesis_id=? WHERE incident_id=?').run(stateBefore,now,hypothesis,f.i)
+      save(d,f.key,action,f.i,digest,f.rev+1,f.gen,{note,hypothesisId:hypothesis,stateBefore},now)
       step(d,f.i,2,'completed',now);step(d,f.i,3,'in_progress',now,note)
       transition(d,{i:f.i,rev:f.rev,step:3,status:'maintenance',now})
       return
@@ -210,7 +291,12 @@ export class Incidents {
       fail('independent_recheck_required')
     const proof=independent(d,this.nhc,last,String(h.nhc_evidence_id),target,now)
     needsPostReplacementObservation(d,target,base.replaced_at,Number(proof.checked_at))
-    const lifecycle=h.parts_replaced===0&&base.previous_state==='in_service'?'in_service':'pending_review'
+    const lifecycle='pending_review'
+    // Independent NHC proves health, not scheduler admission, traffic or a
+    // stable business probe. Keep maintenance responsibility until the shared
+    // serving adapter can establish those facts; do not close first.
+    if(base.previous_state==='in_service')fail('incident_serving_adapter_unavailable')
+    assertConsistentMaintenanceOriginIn(d,target)
     save(d,f.key,action,f.i,digest,f.rev+1,f.gen,{note,lifecycle,evidenceId:h.nhc_evidence_id,attemptId:last.attempt_id},now)
     d.prepare('UPDATE incident_qualification SET closed_at=? WHERE incident_id=?').run(now,f.i)
     step(d,f.i,5,'completed',now,note)
@@ -219,13 +305,90 @@ export class Incidents {
    })
    return this.detail(f.i)
  }
- recordReplacement(q:IncidentReplacement){
+ closeAfterServing(q:IncidentNote&{sessionId:string;servingPlanId:string},serving:Pick<ServingService,'incidentRecoveryEvidenceIn'>,caller?:Pick<Context,'invocation'>){
+  const f=requested(q),note=text(q.note),sessionId=id(q.sessionId),servingPlanId=id(q.servingPlanId)
+  const digest=hash(['verified-serving-close',f,note,sessionId,servingPlanId])
+  this.store.writeTx(d=>{
+   runtime(d,f.gen);const owner=assertAssistantDisplayIn(d,sessionId)
+   const task=head(d,f.i).task_id;if(typeof task!=='string')fail('incident_task_unbound')
+   assertTaskAssistantIn(d,sessionId,task)
+   if(existing(d,f.key,'close',digest))return
+   const {h,base,target}=owned(d,f,5),now=this.now()
+   if(base.previous_state!=='in_service'||!h.nhc_evidence_id||asset(d,target).lifecycle_state!=='in_service')fail('incident_fresh_serving_recovery_required')
+   assertNoPhysicalHolds(d,target)
+   previousJobSettled(d,base.original_operation_id as string|null,target)
+   const last=d.prepare("SELECT * FROM incident_rechecks WHERE attempt_id=? AND incident_id=? AND outcome='healthy'").get(base.recheck_attempt_id!,f.i)
+   if(!last||last.generation!==f.gen||last.evidence_id!==h.nhc_evidence_id)fail('independent_recheck_required')
+   assertCurrentRecheck(d,last,target)
+   const evidence=serving.incidentRecoveryEvidenceIn(d,{sessionId,servingPlanId,incidentId:f.i})
+   if(evidence.generation!==f.gen||evidence.targetRef!==target||evidence.scopeKind!=='node')fail('incident_serving_close_scope_mismatch')
+   save(d,f.key,'close',f.i,digest,f.rev+1,f.gen,{note,lifecycle:'in_service',evidenceId:h.nhc_evidence_id,recovery:evidence},now)
+   d.prepare('UPDATE incident_qualification SET closed_at=? WHERE incident_id=?').run(now,f.i)
+   step(d,f.i,5,'completed',now,note)
+   transition(d,{i:f.i,rev:f.rev,step:5,status:'closed',now,evidence:String(h.nhc_evidence_id)})
+   // Only the existing owner RPC supplies the invocation. A direct service call,
+   // even with a valid session, is not an owner-reviewed experience source.
+   try{
+    const principal=caller?.invocation?.peer.principal.kind
+    if(principal!=='owner')return
+    const source=readIncidentReviewSourceIn(d,{sessionId,incidentId:f.i,expectedRevision:f.rev+1,
+      expectedGeneration:f.gen,expectedBindingRevision:owner.revision},principal)
+    if(!source||source.closeDigest!==digest)return
+    const failed=d.prepare('SELECT source_json FROM serving_observations WHERE observation_id=?').get(source.failedObservationId)
+    if(!failed||servingDigest(JSON.parse(String(failed.source_json)).result.raw)!==source.failedDigest)return
+    const eventKey=hash(['incident-recovery-event-v1',f.key])
+    const basis=[eventKey,'incident_recovery_review',1,digest,f.gen,owner.revision,source.assistantSha256,
+      source.physicalKeySha256,source.assetRevision,source.contractRevision,source.contractSha256,
+      source.controlRevision,source.sourceSha256] as const
+    d.prepare(`INSERT INTO incident_recovery_review_events(event_key,kind,version,close_digest,generation,binding_revision,
+      assistant_sha256,physical_key_sha256,asset_revision,contract_revision,contract_sha256,control_revision,
+      source_sha256,trigger_sha256,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(...basis,hash(['incident-review-trigger-v1',...basis,now]),now)
+   }catch{
+    // No event on missing or stale optional evidence or a rejected insert.
+    // Never retry the close or infer an event later. The store's COMMIT
+    // still propagates fatal transaction errors and rolls back both facts.
+   }
+  })
+  return this.detail(f.i)
+ }
+ retainRequalification(q:IncidentMutation&{sessionId:string}):IncidentRequalificationHandoff{
+  const f=requested(q),sessionId=id(q.sessionId),digest=hash([f,sessionId])
+  if(f.key.startsWith(incidentProbeResultPrefix))fail('invalid_incident_reference')
+  return this.store.writeTx(d=>{
+   runtime(d,f.gen);assertAssistantDisplayIn(d,sessionId)
+   const h=head(d,f.i);if(typeof h.task_id!=='string')fail('incident_task_unbound')
+   assertTaskAssistantIn(d,sessionId,h.task_id)
+   const old=d.prepare('SELECT * FROM serving_owner_receipts WHERE request_key=?').get(f.key)
+   if(old){
+    if(old.kind!==incidentRequalificationKind||old.input_digest!==digest)fail('request_key_conflict')
+    return JSON.parse(String(old.result_json)) as IncidentRequalificationHandoff
+   }
+   const {base,target}=owned(d,f,5),a=asset(d,target),now=this.now()
+   if(!incidentRecheckFenceIn(d,f.i))fail('incident_task_not_active')
+   if(base.previous_state!=='in_service'||a.lifecycle_state!=='maintenance'||a.kind!=='node'||typeof a.physical_key!=='string'||!a.physical_key)
+    fail('incident_requalification_ineligible')
+   assertNoPhysicalHolds(d,target)
+   previousJobSettled(d,base.original_operation_id as string|null,target)
+   const last=d.prepare("SELECT * FROM incident_rechecks WHERE attempt_id=? AND incident_id=? AND outcome='healthy'").get(base.recheck_attempt_id!,f.i)
+   if(!last||last.generation!==f.gen||last.asset_revision!==a.revision||typeof h.nhc_evidence_id!=='string'||h.nhc_evidence_id!==last.evidence_id)
+    fail('independent_recheck_required')
+   const evidence=independent(d,this.nhc,last,h.nhc_evidence_id,target,now)
+   needsPostReplacementObservation(d,target,base.replaced_at,Number(evidence.checked_at))
+   const proof:IncidentRequalificationHandoff={incidentId:f.i,incidentRevision:f.rev,incidentTaskId:h.task_id,targetRef:target,
+    physicalKey:a.physical_key,generation:f.gen,recheckAttemptId:String(last.attempt_id),evidenceId:h.nhc_evidence_id,
+    checkedAt:Number(evidence.checked_at),assetRevision:Number(a.revision),retainedAt:now}
+   d.prepare('INSERT INTO serving_owner_receipts VALUES(?,?,?,?,?)').run(f.key,incidentRequalificationKind,digest,JSON.stringify(proof),now)
+   return proof
+  })
+ }
+ recordReplacement(q:IncidentReplacement,permit?:RepairPermit){
    const f=requested(q),note=text(q.note),component=q.componentRef===undefined?null:id(q.componentRef),digest=hash([f,note,component])
    this.store.writeTx(d=>{
     runtime(d,f.gen);if(existing(d,f.key,'replace',digest))return
     const {target}=owned(d,f,3,4,5),a=asset(d,target),now=this.now()
     if(a.lifecycle_state!=='maintenance')fail('incident_asset_changed')
-    assertNoPhysicalHolds(d,target)
+    assertRepairAccessIn(d,f.i,target,permit,'replace',f.key,now)
     if(component&&!d.prepare("SELECT 1 FROM asset_topology_relations r JOIN ops_assets x ON x.object_ref=r.child_ref WHERE r.relation_type='physical_component' AND r.parent_ref=? AND r.child_ref=? AND x.kind='accelerator'").get(target,component))fail('incident_component_unbound')
     const upstream=d.prepare(`WITH RECURSIVE affected(ref) AS (SELECT ? UNION SELECT r.parent_ref FROM asset_topology_relations r JOIN affected a
       ON r.child_ref=a.ref WHERE r.relation_category='membership')
@@ -249,14 +412,19 @@ export class Incidents {
    })
    return this.detail(f.i)
  }
- async recheck(q:IncidentNote){
+ async recheck(q:IncidentNote,permit?:RepairPermit){
    const f=requested(q),note=text(q.note),digest=hash([f,note])
    const claim=this.store.writeTx(d=>{
     runtime(d,f.gen);if(existing(d,f.key,'recheck',digest))return null
     const {base,target}=owned(d,f,3,4,5),a=asset(d,target),now=this.now()
     if(a.lifecycle_state!=='maintenance')fail('incident_asset_changed')
-    assertNoPhysicalHolds(d,target)
+    // NhcService deliberately replays or joins a matching key. A new incident
+    // attempt must not borrow a check started before its claim, even at the
+    // same clock tick. An exact incident replay has already returned above.
+    if(d.prepare('SELECT 1 FROM nhc_checks WHERE request_key=?').get(f.key))fail('nhc_request_key_conflict')
+    const sourcePin=assertRepairAccessIn(d,f.i,target,permit,'check',f.key,now)
     previousJobSettled(d,base.original_operation_id as string|null,target)
+    const recheckFence=incidentRecheckFenceIn(d,f.i)??fail('incident_task_not_active')
     needsPostReplacementObservation(d,target,base.replaced_at,now)
     const running=d.prepare("SELECT * FROM incident_rechecks WHERE incident_id=? AND outcome='running'").get(f.i)
     if(running){
@@ -264,23 +432,25 @@ export class Incidents {
       d.prepare("UPDATE incident_rechecks SET outcome='superseded',settled_at=? WHERE attempt_id=? AND outcome='running'").run(now,running.attempt_id!)
     }
     const attempt='recheck:'+randomUUID(),rev=f.rev+1
-    save(d,f.key,'recheck',f.i,digest,rev,f.gen,{note,attemptId:attempt},now)
+    save(d,f.key,'recheck',f.i,digest,rev,f.gen,{note,attemptId:attempt,recheckFence},now)
     d.prepare("INSERT INTO incident_rechecks(attempt_id,incident_id,request_key,revision,generation,asset_revision,started_at,expires_at,outcome) VALUES(?,?,?,?,?,?,?,?,'running')")
      .run(attempt,f.i,f.key,rev,f.gen,a.revision!,now,now+RECHECK_TTL)
     d.prepare('UPDATE incident_qualification SET recheck_attempt_id=? WHERE incident_id=?').run(attempt,f.i)
     step(d,f.i,3,'completed',now);step(d,f.i,4,'in_progress',now,note);step(d,f.i,5,'pending',now)
     transition(d,{i:f.i,rev:f.rev,step:4,status:'recheck_pending',now})
-    return {attempt,target,rev}
+    return {attempt,target,rev,recheckFence,sourcePin}
    })
    if(claim){
     let receipt:IncidentNhcReceipt|null=null
-    try{receipt=await this.nhc.run({targetRef:claim.target,requestKey:f.key,expectedGeneration:f.gen})}catch{/* Never turn lack of read evidence into successful repair. */}
+    try{receipt=await this.nhc.run({targetRef:claim.target,requestKey:f.key,expectedGeneration:f.gen},
+      permit?d=>assertRepairAccessIn(d,f.i,claim.target,permit,'check',f.key,this.now(),claim.sourcePin):undefined)}catch{/* Never turn lack of read evidence into successful repair. */}
     this.store.writeTx(d=>{
       const attempt=d.prepare('SELECT * FROM incident_rechecks WHERE attempt_id=?').get(claim.attempt),now=this.now()
       if(!attempt||attempt.outcome!=='running')return
       const h=head(d,f.i),base=qualification(d,f.i),a=asset(d,claim.target)
       const r=d.prepare('SELECT recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get()!
-      if(base.recheck_attempt_id!==claim.attempt||h.revision!==claim.rev||h.current_step!==4||r.recovery_generation!==f.gen||r.recovery_quarantine!==0){
+      if(base.recheck_attempt_id!==claim.attempt||h.revision!==claim.rev||h.current_step!==4||
+        r.recovery_generation!==f.gen||r.recovery_quarantine!==0||incidentRecheckFenceIn(d,f.i)!==claim.recheckFence){
         d.prepare("UPDATE incident_rechecks SET outcome='superseded',settled_at=? WHERE attempt_id=?").run(now,claim.attempt);return
       }
       let health:Health='unknown',evidenceId:string|null=null
@@ -288,7 +458,8 @@ export class Incidents {
         try{
           const ref=id(receipt.evidenceId)
           if(receipt.health==='healthy'){
-            assertNoPhysicalHolds(d,claim.target)
+            assertRepairAccessIn(d,f.i,claim.target,permit,'check',f.key,now,claim.sourcePin)
+            previousJobSettled(d,base.original_operation_id as string|null,claim.target)
             const proof=independent(d,this.nhc,attempt,ref,claim.target,now)
             needsPostReplacementObservation(d,claim.target,base.replaced_at,Number(proof.checked_at))
             health='healthy';evidenceId=ref
@@ -308,6 +479,7 @@ export class Incidents {
       step(d,f.i,4,health==='healthy'?'completed':'failed',now,health==='healthy'?'独立复检通过':health==='unhealthy'?'独立复检未通过':'未取得有效独立复检证据')
       if(health==='healthy')step(d,f.i,5,'in_progress',now)
       transition(d,{i:f.i,rev:claim.rev,step:health==='healthy'?5:4,status:'recheck_pending',now,...(evidenceId&&health==='healthy'?{evidence:evidenceId}:{})})
+      if(permit&&health==='healthy')releaseRepairIn(d,permit,claim.attempt,now)
     })
    }
    return this.detail(f.i)

@@ -1,5 +1,6 @@
 import type {SQLOutputValue} from 'node:sqlite'
 import {createHash,randomUUID} from 'node:crypto'
+import {join} from 'node:path'
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {SessionId,SessionLogOffset,type Session,type SessionEvent,type SessionSeq} from '@deepseek-ai/dsh-session'
@@ -7,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import {appendPluginRecord} from '@deepseek-ai/dsh-session-store'
 import {isAgentLoopRequest,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import {formatOpsError,type OpsStore} from '@cluskit/plugin-ops-store'
+import {currentAssistantIn,formatOpsError,type OpsStore} from '@cluskit/plugin-ops-store'
 import {contextReceiptPairs,contextSelectionPlan,selectContext,type ContextInput,type ContextReadTx,type ContextSelection} from './context-selection.ts'
 import {assertNativeGuard,prepareNativeGuard,type NativeGuardProof} from './context-native-guard.ts'
 import {installProviderWire,type ProviderWireOptions} from './provider-wire.ts'
@@ -17,6 +18,10 @@ import {freezeRunMemories} from './memories.ts'
 import {assertLatestTitle} from './latest-title.ts'
 import {OpsContextBudgetError,conservativeReserve,contextByteCeiling,opsContextPressure,type OpsContextPressure} from './context-budget.ts'
 import {requestNativeCompaction,takePrivateSummaryPermit,withPrivateCompactionStep} from './native-compaction.ts'
+import {createModelSlots} from './model-slots.ts'
+import {installWorkerManifest,type WorkerRunRef,type WorkerRegistrationOptions} from './worker-manifest.ts'
+import {installRouterManifest,type RouterEpochRef,type RouterRegistrationOptions} from './router-manifest.ts'
+import {sessionWorkspaceRoot} from './material-source.ts'
 
 declare module '@deepseek-ai/dsh-session/types'{
  interface PluginRecordMap {
@@ -30,7 +35,7 @@ const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const pos=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0
 const policy=(tx:ContextReadTx)=>tx.prepare('SELECT policy_id,mode,revision FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 2').all()
 const fail=(code:string):never=>{throw Error(code)}
-const assistant=(tx:ContextReadTx,s:string)=>tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id===s
+const assistant=(tx:ContextReadTx,s:string)=>currentAssistantIn(tx)?.displaySessionId===s
 const validIds=(v:unknown,n:number):v is string[]=>Array.isArray(v)&&v.length<=n&&v.every(x=>typeof x==='string'&&x.length>0&&x.length<=250)&&new Set(v).size===v.length
 function checkPolicy(tx:ContextReadTx){
  const p=policy(tx);if(p.length!==1||p[0]!.mode==='deterministic_only')fail('ops_model_policy_not_enabled')
@@ -112,13 +117,22 @@ export interface ManifestInspection {
  policyRouteKind(provider:string):PolicyRouteKind
  guardPolicyEvaluation(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
  probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<void>
+ registerWorker(agent:Agent,ref:WorkerRunRef,options?:WorkerRegistrationOptions):()=>void
+ registerRouter(agent:Agent,ref:RouterEpochRef,options?:RouterRegistrationOptions):()=>void
+ reconcileRouterUsage(agent:Agent):Promise<void>
+ workerContext(ref:WorkerRunRef):ReturnType<ReturnType<typeof installWorkerManifest>['workerContext']>
+ refreshSlotCapacity?():void
+ modelSlots():{active:number;queued:number;limit:number}
 }
 export function installManifest(ctx:Context,materialsRoot:string|((session:Session)=>string),wireOptions:ProviderWireOptions={}):ManifestInspection{
  const wire=installProviderWire(ctx,wireOptions)
  const store=ctx.cluskitDb, frames=new Map<string,Frame>()
+ const slots=createModelSlots(()=>(store as OpsStore&{runtime?:{modelSlotLimit?:number}}).runtime?.modelSlotLimit??2)
+ const workers=installWorkerManifest(ctx,wire,slots)
+ const routers=installRouterManifest(ctx,wire,slots)
  // The host service owns the single runtime lock. A newly mounted admission fence cannot
  // infer whether an older adapter consumed/finished its bytes before an unclean shutdown.
- store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state='indeterminate',reason='process_interrupted_after_admission' WHERE state='admitted'").run())
+ if(store.controlPlane?.role!=='ui')store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state='indeterminate',reason='process_interrupted_after_admission' WHERE state='admitted'").run())
  const isOps=(s:string)=>store.readTx(tx=>assistant(tx,s))
  const priorPrivate=(s:string)=>store.readTx(tx=>Boolean(tx.prepare('SELECT 1 FROM rsi_context_selections WHERE session_id=? LIMIT 1').get(s)))
  const retired=(s:string)=>store.readTx(tx=>{
@@ -133,7 +147,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    const seen=new Set<string>([s.id]);let h=s.header
    for(let i=0;h.parentSession;i++){
     const p=h.parentSession;if(seen.has(p)||i>=64)return true
-    if(isOps(p)||priorPrivate(p))return true
+    if(isOps(p)||workers.managed(p)||routers.managed(p)||priorPrivate(p))return true
     seen.add(p);const live=ctx.sessions.get(p);h=live?.header??(await ctx.sessionQuery.readSession(p)).session
    }
    // Current ordinary native forks may omit parentSession. Inspect their original append-only
@@ -141,7 +155,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    if(s.inheritedEventCount===0)return false
    const seed=await s.readEvents(undefined,s.inheritedEventCount)
    return seed.some(e=>e.type==='user/message'&&(String(e.data.source.kind)==='cluskit-history-fence'||(String(e.data.source.kind)==='runtime-context'&&
-    ((e.data.source as {sections?:{name:string}[]}).sections??[]).some(x=>x.name===name))))
+    ((e.data.source as {sections?:{name:string}[]}).sections??[]).some(x=>x.name===name||x.name==='cluskit-worker-context'||x.name==='cluskit-router-context'))))
   }
   const promise=investigate();inheritance.set(s,promise);return promise
  }
@@ -150,6 +164,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   const f=agent&&frames.get(agent.id);return f&&f.agent===agent&&f.signal===signal?f.body:''
  }})
  ctx.on('agent/pre-step',async({agent,turn,step,signal,messages,modelSelection},next)=>{
+  if(workers.managed(agent.id)||routers.managed(agent.id))return next()
   if(!isOps(agent.id)){
    const cutoff=retired(agent.id)
    if(cutoff!==null&&!await hasPrivateSeed(agent.session)){
@@ -167,7 +182,13 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   // may be re-injected through the supplemental receipt summary.
   input.receiptPairs=await contextReceiptPairs(agent.session,turn,step,nativeGuard.verifiedSuccessIds)
   const selectedRoot=typeof materialsRoot==='string'?materialsRoot:materialsRoot(agent.session)
-  const selected=await selectContext(store,input,selectedRoot);if(!selected)throw Error('assistant_authority_lost')
+  const selected=await selectContext(store,input,async material=>{
+   if(material.sourceSessionId===agent.id||typeof materialsRoot==='string')return selectedRoot
+   const live=ctx.sessions.get(SessionId(material.sourceSessionId))
+   if(live)return materialsRoot(live)
+   const saved=await ctx.sessionQuery.readSession(SessionId(material.sourceSessionId))
+   return join(sessionWorkspaceRoot(saved,ctx.get('workingDirectory')?.defaultDirectory),'materials')
+  });if(!selected)throw Error('assistant_authority_lost')
   const info=await ctx.llm.resolveModelInfo(modelSelection.provider,modelSelection.model,signal)
   if(info.inputModalities&&!info.inputModalities.includes('text'))fail('ops_model_text_input_unavailable')
   const kind=wire.routeKind(modelSelection.provider),budget=turnBudget(kind,info.context?.contextWindow,agent.options.maxTokens??info.defaultMaxTokens)
@@ -263,6 +284,8 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
  },{prepend:true})
  ctx.on('llm/stream',(o,next)=>{
   if(!o.sessionId)return next()
+  if(workers.managed(o.sessionId))return workers.stream(o,next)
+  if(routers.managed(o.sessionId))return routers.stream(o,next)
   if(o.purpose==='session-title')return (async function*(){
    await assertLatestTitle(o,retired(o.sessionId!)??-1);yield* next()
   })()
@@ -282,7 +305,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
     })()
    }
    if(priorPrivate(o.sessionId))throw Error('former_assistant_context_blocked')
-   if(o.messages.some(m=>m.role==='user'&&'source' in m&&String(m.source.kind)==='runtime-context'&&((m.source as {sections?:{name:string}[]}).sections??[]).some(s=>s.name===name)))throw Error('inherited_private_context_blocked')
+   if(o.messages.some(m=>m.role==='user'&&'source' in m&&String(m.source.kind)==='runtime-context'&&((m.source as {sections?:{name:string}[]}).sections??[]).some(s=>s.name===name||s.name==='cluskit-worker-context'||s.name==='cluskit-router-context')))throw Error('inherited_private_context_blocked')
    const subject=ctx.sessions.get(SessionId(o.sessionId))
    if(subject&&(subject.header.parentSession||subject.header.isSeeded))return (async function*(){if(await hasPrivateSeed(subject))throw Error('inherited_private_context_blocked');yield* next()})()
    return next()
@@ -292,6 +315,8 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    if(!permit||!f||permit.agent!==f.agent||permit.turnSignal!==f.signal||permit.provider!==f.provider||permit.model!==f.model)
     throw Error('private_session_auxiliary_request_blocked')
    return (async function*(){
+    const release=await slots.acquire(permit.signal)
+    try{
     const assertSummary=()=>{
      permit.assertCurrent()
      if(frames.get(permit.agent.id)!==f)fail('model_attempt_not_bound')
@@ -319,10 +344,13 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
        if(p.exceeded.length)throw new OpsContextBudgetError(p,['检查原生摘要的发送体'])
       }
      }},next)
+    }finally{release()}
    })()
   }
   if(!f||f.signal!==o.signal)throw Error('model_attempt_not_bound')
   return (async function*():AsyncGenerator<StreamChunk>{
+   const release=await slots.acquire(f.signal)
+   try{
    const attemptId=randomUUID(),mid=randomUUID(),now=Date.now(),observed=f.agent.session.requestContext()
    const observedWindow=observed?.provider===o.provider&&observed.model===o.model?observed.contextWindow:undefined
    const window=pos(observedWindow)?observedWindow:f.window
@@ -414,6 +442,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
     if(f.signal.aborted)end='cancelled'
     store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state=? WHERE attempt_id=? AND state='admitted'").run(end,attemptId))
    }
+   }finally{release()}
   })()
  },{prepend:true})
  const settle=(session:string,e:SessionEvent)=>{
@@ -425,10 +454,17 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
  ctx.on('session/created',async s=>{if(isOps(s.id))for(const e of await s.readEvents(s.inheritedEventCount))settle(s.id,e)})
  ctx.effect(()=>()=>frames.clear())
  return {
+  registerWorker:workers.registerWorker,
+  registerRouter:routers.registerRouter,
+  reconcileRouterUsage:routers.reconcileRouterUsage,
+  workerContext:workers.workerContext,
+  modelSlots:slots.state,
+  refreshSlotCapacity:slots.refreshCapacity,
   selectionFor(session:string,turn:number){return store.readTx(tx=>tx.prepare('SELECT * FROM rsi_context_selections WHERE session_id=? AND turn=? ORDER BY created_at,rowid').all(session,turn))},
   supportsPolicyRoute(provider:string){return wire.supports(provider)},
   policyRouteKind(provider:string){return wire.routeKind(provider)},
   guardPolicyEvaluation(o,check,next){
+   const protectedEvaluation=()=>{
    const kind=wire.routeKind(o.provider)
    if(kind!=='pi-ai'){
     // Standalone owner-authorized blind replay predates ops route policy.
@@ -461,6 +497,11 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
       }},next)
     }finally{stop.abort()}
    })()
+   }
+   return (async function*(){
+    const signal=o.signal??new AbortController().signal,release=await slots.acquire(signal)
+    try{signal.throwIfAborted();check();yield* protectedEvaluation()}finally{release()}
+   })()
   },
   // A consenting owner can test a route. This cannot carry a Session, its
   // history or any caller-controlled input, and reuses the guarded send path.
@@ -477,7 +518,9 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    const options:GenerateOptions={...prepared.config,messages,tools:[],signal}
    const m=measureEnvelope(options)
    let body=false,finished=false,replied=false
+   const release=await slots.acquire(signal)
    try{
+    signal.throwIfAborted();check()
     const stream=wire.stream({provider:route.provider,signal,...(kind==='pi-ai'?{model:route.model,envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens:256}}:{}),abort:reason=>stop.abort(Error(reason)),check:proof=>{
      check()
      if(proof){
@@ -494,7 +537,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
     }
     signal.throwIfAborted()
     if(!body||!replied||!finished)throw Error('model_policy_probe_incomplete')
-   }finally{stop.abort()}
+   }finally{release();stop.abort()}
   },
  }
 }

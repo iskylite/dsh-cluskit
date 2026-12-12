@@ -10,7 +10,6 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {root} from '../../scripts/prepare-bundle.ts'
 import {installProfile} from '../../scripts/install-profile.ts'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
-import {Gateway} from '../../packages/plugin-ops-mcp/src/gateway.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
 import {isolatedHostEnv} from './native-controls.ts'
 
@@ -123,24 +122,26 @@ export function fixtureTaskState(home:string,taskId:string){
 }
 
 /** Owner authorizes a real read-only local MCP fixture for the assistant only. */
-export async function fixtureAssistantOnlyTool(home:string,sessionId:string){
+export async function fixtureAssistantOnlyTool(home:string,page:Page,sessionId:string){
+ const {invoke}=await import('./m10-support.ts')
  const state=join(home,'m9-mcp-stdio-state.json'),events=join(home,'m9-mcp-stdio-events.txt')
  await writeFile(state,'{}',{flag:'wx',mode:0o600})
- const db=new OpsDatabase(join(home,'cluskit','ops.db'),false)
- const gateway=new Gateway(db,home)
+ const config={transport:'stdio',command:process.execPath,args:[join(root,'tests','fixtures','m4-gateway-stdio.mjs'),state,events],env:[]}
+ const preview=await invoke<{digest:string;config:object}>(page,'cluskit.mcp/preview',{config})
+ const saved=await invoke<{connectionId:string;revision:number}>(page,'cluskit.mcp/save',{name:'M9 isolated MCP peer',config:preview.config,previewDigest:preview.digest})
+ const synced=await invoke<{tools:{toolName:string;digest:string}[]}>(page,'cluskit.mcp/syncTools',saved)
+ const read=synced.tools.find(tool=>tool.toolName==='read_sample')
+ if(!read)throw Error('isolated MCP peer did not advertise read_sample')
+ const ref={...saved,toolName:read.toolName,digest:read.digest}
+ const owner=await invoke<{binding:{revision:number}}>(page,'cluskit.ui/assistantActions',{sessionId,limit:1})
+ await invoke(page,'cluskit.mcp/reviewToolSemantics',{...ref,sessionId,expectedBindingRevision:owner.binding.revision,
+  requestKey:'m9-review-read-sample',expectedRevision:0,effect:'read',action:'m9.sample.read'})
+ await invoke(page,'cluskit.mcp/saveToolScope',{...ref,authorized:true,ordinary:false,mode:'read_only'})
+ const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{
-  const config={transport:'stdio',command:process.execPath,args:[join(root,'tests','fixtures','m4-gateway-stdio.mjs'),state,events],env:[]}
-  const saved=gateway.save({name:'M9 isolated MCP peer',config,previewDigest:gateway.preview(config).digest})
-  await gateway.handshake(saved)
-  const synced=await gateway.syncTools(saved)
-  const read=synced.tools?.find(tool=>tool.toolName==='read_sample')
-  if(!read)throw Error('isolated MCP peer did not advertise read_sample')
-  gateway.saveToolScope({...saved,toolName:read.toolName,digest:read.digest,authorized:true,ordinary:false})
-  const first=gateway.tools(sessionId)
-  expect(first).toHaveLength(1)
-  expect(gateway.tools('ordinary-never-bound')).toHaveLength(0)
-  return first[0]!.publicName
- }finally{await gateway.close();db.close()}
+  expect(db.prepare('SELECT connection_id,tool_name,definition_digest,expose_to_normal_session FROM mcp_connection_tools WHERE authorized=1').all())
+   .toEqual([{connection_id:saved.connectionId,tool_name:read.toolName,definition_digest:read.digest,expose_to_normal_session:0}])
+ }finally{db.close()}
 }
 
 export const materialPath='materials/m9-local-note.md'

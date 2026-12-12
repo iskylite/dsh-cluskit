@@ -1,4 +1,4 @@
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,type OpsStore} from '@cluskit/plugin-ops-store'
 import {assistantId,assertAssistant,assertNotQuarantined,policyState,stagePolicy,type PolicyMode} from './policy.ts'
 import {fail,type ControlInput,type FollowupInput,type TaskChild,type TaskItem,type UiState} from './contract.ts'
 
@@ -27,11 +27,11 @@ const projected=`SELECT t.*,
   (SELECT turn FROM task_turns u WHERE u.task_id=t.id AND u.session_id=t.session_id
     ORDER BY CASE WHEN CAST(u.turn AS TEXT)=t.anchor_turn_id THEN 0 ELSE 1 END,u.turn LIMIT 1) AS anchor
  FROM tasks t`
-function item(row:Row,children:TaskChild[]):TaskItem{
+function item(row:Row,children:TaskChild[],displaySessionId:string):TaskItem{
  const intent=String(row.control_intent)
  if(intent!=='run'&&intent!=='pause'&&intent!=='stop')return fail('invalid_task_intent')
  return {id:String(row.id),title:bounded(row.title),status:String(row.status),accepted:row.accepted===1,reason:String(row.status_reason),controlIntent:intent,
-  controlRevision:Number(row.control_revision),revision:Number(row.revision),anchorTurnId:typeof row.anchor==='number'&&Number.isSafeInteger(row.anchor)&&row.anchor>0?String(row.anchor):null,
+  controlRevision:Number(row.control_revision),revision:Number(row.revision),anchorTurnId:row.session_id===displaySessionId&&typeof row.anchor==='number'&&Number.isSafeInteger(row.anchor)&&row.anchor>0?String(row.anchor):null,
   updatedAt:Number(row.updated_at),children}
 }
 export class OpsUiService{
@@ -40,23 +40,24 @@ export class OpsUiService{
   return this.db.readTx(tx=>{
    const assistantSessionId=assistantId(tx),state=tx.prepare('SELECT recovery_quarantine,recovery_generation FROM runtime_state WHERE singleton=1').get()
    if(!state)throw Error('runtime_state_unavailable')
-   const result:UiState={assistantSessionId,recovery:{quarantined:state.recovery_quarantine!==0,generation:Number(state.recovery_generation)},pendingCount:0}
+   const binding=currentAssistantIn(tx)
+   const result:UiState={assistantSessionId,...binding?{assistantId:binding.assistantId,bindingRevision:binding.revision}:{},recovery:{quarantined:state.recovery_quarantine!==0,generation:Number(state.recovery_generation)},pendingCount:0}
    if(!assistantSessionId)return result
    if(sessionId!==assistantSessionId){
-    result.pendingCount=Number(tx.prepare(`SELECT count(*) AS n FROM tasks t WHERE t.session_id=? AND
+    result.pendingCount=Number(tx.prepare(`SELECT count(*) AS n FROM tasks t WHERE ${assistantObjectScopeSql('task','t.id')} AND
      (t.status='waiting_user' OR (t.status IN ('active','interrupted') AND EXISTS(
       SELECT 1 FROM ops_operations o WHERE o.task_id=t.id AND o.effect_state='unknown')))`).get(assistantSessionId)?.n??0)
     return result
    }
-   const totals=tx.prepare(`WITH s AS (${projected} WHERE t.session_id=?) SELECT
+   const totals=tx.prepare(`WITH s AS (${projected} WHERE ${assistantObjectScopeSql('task','t.id')}) SELECT
     coalesce(sum(accepted),0) AS accepted,coalesce(sum(status='active' AND needs_confirmation=0 AND accepted=0),0) AS running,
     coalesce(sum(needs_confirmation),0) AS pending FROM s`).get(sessionId)!
    result.counts={accepted:Number(totals.accepted),running:Number(totals.running),pending:Number(totals.pending)}
    result.pendingCount=result.counts.pending
-   const order=` WHERE t.session_id=? AND t.status `,p=` ORDER BY t.priority DESC,t.updated_at DESC,t.id LIMIT 80`
+   const order=` WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status `,p=` ORDER BY t.priority DESC,t.updated_at DESC,t.id LIMIT 80`
    const active=tx.prepare(projected+order+"IN ('active','waiting_user','interrupted')"+p).all(sessionId)
    const recent=tx.prepare(projected+order+"IN ('completed','cancelled') ORDER BY t.updated_at DESC,t.id LIMIT 20").all(sessionId)
-   result.items=[...active,...recent].map(row=>item(row,[...childrenFor(tx,String(row.id)),...this.subagents(String(row.id))]))
+   result.items=[...active,...recent].map(row=>item(row,[...childrenFor(tx,String(row.id)),...this.subagents(String(row.id))],sessionId))
    result.policy=policyState(tx)
    return result
   })
@@ -68,17 +69,35 @@ export class OpsUiService{
   this.db.readTx(tx=>{
    assertAssistant(tx,session)
    if(!permitIsolated)assertNotQuarantined(tx)
-   if(!tx.prepare('SELECT 1 FROM tasks WHERE id=? AND session_id=?').get(task,session))fail('assistant_task_scope_denied')
-   for(const m of materials)if(!tx.prepare('SELECT 1 FROM materials WHERE material_id=? AND session_id=?').get(m,session))fail('material_scope_denied')
+   assertTaskAssistantIn(tx,session,task)
+   for(const m of materials)assertMaterialAssistantIn(tx,session,m)
   })
  }
- control(q:ControlInput){
-  this.guard(q.sessionId,q.taskId,[])
-  this.db.tasks.control(q.taskId,q.intent,q.expectedControlRevision,q.reason)
-  return this.db.readTx(tx=>item(tx.prepare(projected+' WHERE t.id=? AND t.session_id=?').get(q.taskId,q.sessionId)!,childrenFor(tx,q.taskId)))
+ control(q:ControlInput,owner?:()=>true){
+  if(q.intent==='stop'){
+   this.db.tasks.control(q.taskId,q.intent,q.expectedControlRevision,q.reason,tx=>{
+    if(owner?.()!==true)return fail('ops_ui_owner_required')
+    if(assertAssistantDisplayIn(tx,q.sessionId).revision!==q.expectedBindingRevision)return fail('assistant_binding_conflict')
+    assertNotQuarantined(tx)
+    if(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation!==q.expectedGeneration)
+     return fail('stale_recovery_generation')
+    if(assertTaskAssistantIn(tx,q.sessionId,q.taskId).revision!==q.expectedRevision)return fail('stale_task_revision')
+    return true
+   })
+  }else{
+   this.guard(q.sessionId,q.taskId,[])
+   this.db.tasks.control(q.taskId,q.intent,q.expectedControlRevision,q.reason)
+  }
+  return this.db.readTx(tx=>item(tx.prepare(projected+' WHERE t.id=?').get(q.taskId)!,childrenFor(tx,q.taskId),q.sessionId))
  }
  submitFollowup(q:FollowupInput){
   this.guard(q.sessionId,q.taskId,q.materialIds)
+  if(this.db.runtime?.isManagedTask(q.taskId)){
+   const receipt=this.db.assistantInbox?.admit({sessionId:q.sessionId,taskId:q.taskId,clientMessageId:'followup:'+q.requestKey,
+    expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision,content:q.content,materialIds:q.materialIds})??fail('assistant_admission_unavailable')
+   // Keep the queued API for assigned work; a terminal follow-up is only a saved question.
+   return {id:receipt.inputId,state:receipt.state==='assigned'?'queued':receipt.state,admissionState:receipt.state,duplicate:receipt.duplicate}
+  }
   const {sessionId:_,...f}=q
   const r=this.db.tasks.followup(f)
   return {id:String(r.id),state:String(r.state)}

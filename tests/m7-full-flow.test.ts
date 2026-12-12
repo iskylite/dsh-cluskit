@@ -17,13 +17,20 @@ import {PodDelivery} from '../packages/plugin-cluskit-ops/src/pod-delivery.ts'
 import {Incidents} from '../packages/plugin-cluskit-ops/src/incidents.ts'
 
 import {provision} from './fixtures/benchmark-witness.ts'
+import {benchmarkDomainOwner} from './fixtures/benchmark-domain-owner.ts'
 type TestInstall=ReturnType<typeof provision>
 async function open(home:string,install:TestInstall){
- const handle=openStore(home,()=>{}),db=handle.db,pool=new CluskitPool(install.source),gateway=new Gateway(db,home)
+ const handle=openStore(home,()=>{}),db=handle.db,pool=new CluskitPool(install.source)
  const capacity=()=>({providerId:pool.providerId,available:true,revision:1,maxNodes:2,maxDevices:0,maxConcurrentOperations:1,maxParallelism:2})
  const engine=new OperationEngine(db,pool,capacity)
- const close=async()=>{try{await engine.close();await gateway.close()}finally{try{await pool.close()}finally{handle.close()}}}
- try{expect((await pool.start()).canDispatch).toBe(true);return {db,pool,gateway,engine,close}}
+ let domain:Awaited<ReturnType<typeof benchmarkDomainOwner>>|undefined,gateway:Gateway|undefined
+ const close=async()=>{try{await domain?.close();await engine.close();await gateway?.close()}finally{try{await pool.close()}finally{handle.close()}}}
+ try{
+  expect((await pool.start()).canDispatch).toBe(true);domain=await benchmarkDomainOwner(db,home,pool,capacity)
+  gateway=new Gateway({readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),actionAuthority:domain.authority},home)
+  domain.effects.registerAdapter(gateway.createActionAdapter(domain.authority))
+  return {db,pool,gateway,engine,domain,close}
+ }
  catch(error){await close();throw error}
 }
 type TestStore=Awaited<ReturnType<typeof open>>
@@ -57,24 +64,39 @@ const rows=(store:TestStore,pod:string)=>store.db.readTx(d=>d.prepare('SELECT re
 const wire=(dir:string,name:string)=>readFileSync(join(dir,name+'-calls.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line) as {name:string;args:Record<string,unknown>})
 const held=(store:TestStore)=>Number(store.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM physical_holds WHERE released_at IS NULL').get()!.n))
 const cap=(store:TestStore)=>()=>({providerId:store.pool.providerId,available:true,revision:1,maxNodes:2,maxDevices:0,maxConcurrentOperations:1,maxParallelism:2})
-function admittedRun(store:TestStore,pod:string,nodes:string[],p:{profileId:string;version:number},stepNames:string[]){
+const opView=(store:TestStore,id:string)=>({...store.domain.authority.original(id),...store.db.readTx(d=>{
+ const row=d.prepare('SELECT w.closed_at,o.last_poll_error FROM ops_operations o JOIN ops_waits w USING(operation_id) WHERE o.operation_id=?').get(id)!
+ return {waitClosed:row.closed_at!==null,reason:row.last_poll_error}
+})})
+async function admittedRun(store:TestStore,pod:string,nodes:string[],p:{profileId:string;version:number},stepNames:string[]){
  const taskId=new TaskControl(store.db).createTask('owner-session','验收 '+p.profileId,'benchmark')
- const revisions=new BenchmarkRevisions(store.db,cap(store))
+ // Trusted fixture publisher re-observes the same physical identities after
+ // lifecycle/topology changes; approval cannot rely on an older endpoint fact.
+ await new Promise(done=>setTimeout(done,2))
+ new AssetIdentity(store.db).recordBatch({batchId:'work-observation:'+taskId,observations:nodes.map(objectRef=>{
+  const row=store.db.readTx(d=>d.prepare("SELECT payload_json FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' ORDER BY sampled_at DESC,rowid DESC LIMIT 1").get(objectRef))!
+  const observed=JSON.parse(String(row.payload_json)) as {address:string;serial:string;hostname:string}
+  return {address:observed.address,serial:observed.serial,hostname:observed.hostname,channel:'inband_ssh' as const,sampledAt:Date.now(),health:'healthy' as const}
+ })})
+ const revisions=store.domain.revisions
  const input={taskId,targetRef:pod,...p,bindings:stepNames.map(stepName=>({stepName,targets:nodes.map(objectRef=>({objectRef,deviceRefs:[]}))}))}
- const snapshot=revisions.previewAdmission(input),admit=revisions.admit({...input,snapshotDigest:snapshot.snapshotDigest,requestKey:'admit:'+taskId})
+ const preview=store.domain.preview(input);store.domain.approve(preview)
+ const admit={runId:preview.runId,revision:preview.domainRevision,controlRevision:preview.domainControlRevision,
+  steps:store.db.readTx(d=>d.prepare('SELECT step_id,step_name FROM benchmark_steps WHERE run_id=? ORDER BY rowid').all(preview.runId)).map(row=>({stepId:String(row.step_id),stepName:String(row.step_name)}))}
  return {taskId,admit,revisions}
 }
 const report=(store:TestStore,pod:string,taskId:string)=>store.db.readTx(d=>coverageReport(d,{taskId,targetRef:pod}))
 async function runBench(store:TestStore,taskId:string,stepId:string,revisions:BenchmarkRevisions){
- const draft=revisions.getDispatchRequest(taskId,stepId)
- const started=await store.engine.dispatch(draft)
- expect(started).toMatchObject({state:'dispatched',waitClosed:false})
+ const started=await store.domain.dispatch(taskId,stepId)
+ expect(started).toMatchObject({state:'dispatched'})
  expect(held(store)).toBe(2)
- const done=await store.engine.reconcileOperation(taskId,started.operationId)
- expect(done).toMatchObject({state:'completed',waitClosed:true})
- expect(held(store)).toBe(0)
+ const done=await store.domain.effects.reconcile(started.operationId)
+ expect(done).toMatchObject({state:'completed'})
+ expect(held(store)).toBe(2) // Remote exit settles usage, not the plan reservation.
  const evidence=new BenchmarkEvidence(store.db,store.pool)
  await evidence.collect(taskId,done.operationId)
+ const target=store.db.readTx(d=>d.prepare('SELECT target_ref FROM benchmark_runs WHERE task_id=?').get(taskId))!
+ if(report(store,String(target.target_ref),taskId).ready){store.domain.verify(taskId);expect(held(store)).toBe(0)}
  return done
 }
 async function bindNhc(store:TestStore,install:TestInstall){
@@ -84,6 +106,7 @@ async function bindNhc(store:TestStore,install:TestInstall){
  const list=await store.gateway.syncTools(ref)
  const tool=list.tools?.find(t=>t.toolName==='nhc')
  expect(tool).toMatchObject({readOnlyHint:true,destructiveHint:false,authorized:false})
+ store.gateway.reviewToolSemantics({...ref,sessionId:'owner-session',toolName:'nhc',digest:tool!.digest,effect:'read',action:'domain.nhc_read',expectedRevision:0,expectedBindingRevision:1,requestKey:'review-g4-nhc'})
  const source=new NhcService(store.db,store.gateway)
  source.bindSource({...ref,digest:tool!.digest,requestKey:'bind-g4-nhc',expectedGeneration:1})
  expect(store.gateway.tools('owner-session')).toEqual([])
@@ -97,7 +120,7 @@ async function replaceAndRecheck(store:TestStore,source:NhcService,node:string,o
  const current=JSON.parse(String(latest.payload_json)) as {address:string;serial:string;hostname:string}
  const record=(batchId:string,sampledAt:number)=>ledger.recordBatch({batchId,observations:[{address:current.address,serial:current.serial,hostname:current.hostname,channel:'inband_ssh',sampledAt,health:'healthy'}]})
  record('before-pod7-component-exchange',Date.now())
- const obs=store.db.readTx(d=>d.prepare("SELECT observation_id FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' ORDER BY rowid").all(node).map(u=>String(u.observation_id)))
+ const obs=store.db.readTx(d=>d.prepare("SELECT observation_id FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' ORDER BY rowid DESC LIMIT 2").all(node).map(u=>String(u.observation_id)).reverse())
  expect(obs).toHaveLength(2)
  const ticket=incidents.create({targetRef:node,requestKey:'incident-g4-open',expectedGeneration:1,originalOperationId})
  const input=(revision:number,requestKey:string)=>({incidentId:ticket.incidentId,expectedRevision:revision,expectedGeneration:1,requestKey})
@@ -143,38 +166,48 @@ it('G4 tracks actual persisted discovery, lost acknowledgement, original evidenc
   const profiles=new BenchmarkProfiles(store.db)
   const mixed=publish(profiles,'both-scopes',[hpl,group]), single=publish(profiles,'single-node-hpl',[hpl])
   profiles.setDefault({...mixed,expectedEpoch:1,requestKey:'g4-default-first'})
-  const m=admittedRun(store,pod,nodes,mixed,['hpl','mpi-hpl'])
+  const m=await admittedRun(store,pod,nodes,mixed,['hpl','mpi-hpl'])
   const mStep=m.admit.steps.find(s=>s.stepName==='hpl')!.stepId, mGroup=m.admit.steps.find(s=>s.stepName==='mpi-hpl')!.stepId
-  const stale=m.revisions.getDispatchRequest(m.taskId,mStep)
+  const stale=store.domain.mandateFor(m.taskId,mStep)
   m.revisions.dispatchControl({taskId:m.taskId,runId:m.admit.runId,paused:true,expectedControlRevision:1,requestKey:'g4-pause'})
   m.revisions.dispatchControl({taskId:m.taskId,runId:m.admit.runId,paused:false,expectedControlRevision:2,requestKey:'g4-resume'})
-  await expect(store.engine.dispatch(stale)).rejects.toThrow('benchmark_step_not_dispatchable')
+  await expect(store.domain.effects.dispatch(stale)).rejects.toThrow('benchmark_step_not_dispatchable')
+  store.domain.approve(store.domain.rePreview(m.taskId))
   await runBench(store,m.taskId,mStep,m.revisions)
   expect(report(store,pod,m.taskId)).toMatchObject({ready:false,required:{total:3,passed:2},planned:{total:3,passed:2}})
   expect(report(store,pod,m.taskId).required.cells.find(c=>c.scopeKind==='group')).toMatchObject({passed:false,historical_observation:null})
   m.revisions.skipStep({taskId:m.taskId,runId:m.admit.runId,stepId:mGroup,expectedRevision:3,reason:'不把未跑组测当通过',requestKey:'g4-skip-mpi'})
   expect(report(store,pod,m.taskId)).toMatchObject({ready:false,required:{total:3,passed:2},planned:{total:2,passed:2}})
+  store.domain.handoff(m.taskId)
+  expect(held(store)).toBe(0)
+  const initialSource=await bindNhc(store,install),initialPods=new PodDelivery(store.db,initialSource)
+  expect(()=>initialPods.accept({podRef:pod,taskId:m.taskId,revision:0,expectedGeneration:1,requestKey:'g4-accept-no-group'})).toThrow('delivery_coverage_required')
 
-  const acceptedRun=admittedRun(store,pod,nodes,single,['hpl'])
-  const stepId=acceptedRun.admit.steps[0]!.stepId, original=acceptedRun.revisions.getDispatchRequest(acceptedRun.taskId,stepId)
+  const acceptedRun=await admittedRun(store,pod,nodes,single,['hpl'])
+  const stepId=acceptedRun.admit.steps[0]!.stepId, original=store.domain.authority.prepareApproved(store.domain.mandateFor(acceptedRun.taskId,stepId))
   install.mode({loseReply:true})
-  const lost=await store.engine.dispatch(original)
-  expect(lost).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null})
+  const lost=await store.domain.dispatch(acceptedRun.taskId,stepId)
+  expect(opView(store,lost.operationId)).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null})
   expect(held(store)).toBe(2)
   await store.close();store=undefined;install.mode({});store=await open(home,install)
-  const done=await store.engine.reconcileOperation(acceptedRun.taskId,lost.operationId)
+  await store.domain.effects.reconcile(lost.operationId)
+  const done=opView(store,lost.operationId)
   expect(done).toMatchObject({state:'completed',waitClosed:true,requestKey:original.requestKey})
-  expect(held(store)).toBe(0)
+  expect(held(store)).toBe(2)
   expect(report(store,pod,acceptedRun.taskId).ready).toBe(false)
 
-  const source=await bindNhc(store,install),pods=new PodDelivery(store.db,source)
+  const source=new NhcService(store.db,store.gateway),pods=new PodDelivery(store.db,source)
+  const nhcBinding=store.db.readTx(d=>d.prepare('SELECT connection_id,connection_revision,tool_digest FROM nhc_source_binding').get())!
+  store.gateway.nhcCatalog({connectionId:String(nhcBinding.connection_id),revision:Number(nhcBinding.connection_revision),digest:String(nhcBinding.tool_digest)})
   const accept={podRef:pod,taskId:acceptedRun.taskId,revision:0,expectedGeneration:1,requestKey:'g4-first-accept'}
-  expect(()=>pods.accept({...accept,taskId:m.taskId,requestKey:'g4-accept-no-group'})).toThrow('delivery_coverage_required')
-  expect(()=>pods.accept(accept)).toThrow('delivery_coverage_required')
+  expect(()=>pods.accept(accept)).toThrow('hold_conflict')
+  expect(report(store,pod,acceptedRun.taskId).ready).toBe(false)
   const evidence=new BenchmarkEvidence(store.db,store.pool)
   const first=await evidence.collect(acceptedRun.taskId,done.operationId)
   expect(first).toMatchObject({ready:true,required:{total:2,passed:2},planned:{total:2,passed:2}})
   expect(first.required.cells.every(c=>c.historical_observation?.remoteJobId===done.remoteJobId&&c.historical_observation.originalSha256)).toBe(true)
+  store.domain.verify(acceptedRun.taskId)
+  expect(held(store)).toBe(0)
   const accepted=pods.accept(accept)
   expect(accepted.stage).toBe('accepted')
   expect([pod,...nodes].every(ref=>lifecycle(store!,ref).lifecycle_state==='pending_delivery')).toBe(true)
@@ -187,7 +220,7 @@ it('G4 tracks actual persisted discovery, lost acknowledgement, original evidenc
   await expect(pods.activate({...accept,revision:accepted.revision,requestKey:'g4-activate-old-acceptance'})).rejects.toThrow('delivery_requires_current_acceptance')
   expect(lifecycle(store,pod).lifecycle_state).toBe('pending_delivery')
 
-  const renewed=admittedRun(store,pod,nodes,single,['hpl'])
+  const renewed=await admittedRun(store,pod,nodes,single,['hpl'])
   await runBench(store,renewed.taskId,renewed.admit.steps[0]!.stepId,renewed.revisions)
   const newer=pods.accept({...accept,taskId:renewed.taskId,requestKey:'g4-reaccept-new-results'})
   expect(newer.stage).toBe('accepted')
@@ -196,10 +229,11 @@ it('G4 tracks actual persisted discovery, lost acknowledgement, original evidenc
   expect(lifecycle(store,pod).lifecycle_state).toBe('pending_delivery')
   install.nhcMode({health:'healthy'})
   const activation={...accept,taskId:renewed.taskId,revision:newer.revision,requestKey:'g4-activate-current'}
-  const result=await pods.activate(activation)
-  expect(result).toMatchObject({stage:'activated',nhc:{health:'healthy'}})
-  expect(await pods.activate(activation)).toEqual(result)
-  expect([pod,...nodes].every(ref=>lifecycle(store!,ref).lifecycle_state==='in_service')).toBe(true)
+  await expect(pods.activate(activation)).rejects.toThrow('delivery_serving_adapter_unavailable')
+  expect(rows(store,pod).find(row=>row.revision===newer.revision)).toMatchObject({stage:'accepted'})
+  expect([pod,...nodes].every(ref=>lifecycle(store!,ref).lifecycle_state==='pending_delivery')).toBe(true)
+  expect(store.db.readTx(d=>d.prepare('SELECT health FROM nhc_evidences ORDER BY rowid DESC LIMIT 1').get()!.health)).toBe('healthy')
+  expect(store.db.readTx(d=>d.prepare('SELECT count(*) n FROM pod_delivery_actions WHERE request_key=?').get(activation.requestKey)!.n)).toBe(0)
   const bench=wire(install.tasks,'bench')
   expect(bench.filter(x=>x.name==='bench_run')).toHaveLength(3)
   expect(bench.filter(x=>x.name==='bench_run'&&x.args.idempotency_key===original.requestKey)).toHaveLength(1)
@@ -221,7 +255,7 @@ it('G4 background runner sends one step at a time and requires verified prerequi
   new Lifecycle(f.db).apply({objectRef:pod,targetState:'debugging',reason:'启动整组调试',requestKey:'runner-start-debug',expectedRevision:Number(lifecycle(f,pod).revision),expectedTopologyRevision:2,expectedGeneration:1})
   const profiles=new BenchmarkProfiles(f.db),profile=publish(profiles,'runner-gate',[hpl,{...hpl,id:'hpl-followup',dependsOn:['hpl']}])
   profiles.setDefault({...profile,expectedEpoch:1,requestKey:'runner-default'})
-  const plan=admittedRun(f,pod,nodes,profile,['hpl','hpl-followup'])
+  const plan=await admittedRun(f,pod,nodes,profile,['hpl','hpl-followup'])
   const {taskId,revisions,admit}=plan,first=admit.steps[0]!.stepId,child=admit.steps[1]!.stepId
   const evidence=new BenchmarkEvidence(f.db,f.pool)
   let schedulerAt=Date.now()
@@ -232,21 +266,22 @@ it('G4 background runner sends one step at a time and requires verified prerequi
   const queue=(id:string,kind:'dispatch'|'evidence')=>f.db.readTx(d=>d.prepare('SELECT attempts,outcome,due_at FROM benchmark_progress_queue WHERE step_id=? AND work_kind=?').get(id,kind))
   const control=(paused:boolean,expectedControlRevision:number,requestKey:string)=>revisions.dispatchControl({taskId,runId:admit.runId,paused,expectedControlRevision,requestKey})
 
-  const firstTick=loop.tick()
-  expect(loop.tick()).toBe(firstTick)
+  const firstTick=f.domain.effects.tick()
+  expect(f.domain.effects.tick()).toBe(firstTick)
   await firstTick
   expect(sendCount()).toBe(1)
-  expect(step(first)).toMatchObject({status:'running'})
+  expect(step(first)).toMatchObject({status:'dispatched'})
   expect(step(child)).toMatchObject({status:'queued',operation_id:null})
   const operationId=String(step(first).operation_id)
   control(true,1,'runner-pause-unsettled')
   await loop.tick()
   expect(held(f)).toBe(2)
-  expect(f.engine.snapshot(taskId,operationId)).toMatchObject({waitClosed:false, state:'dispatched'})
+  expect(opView(f,operationId)).toMatchObject({waitClosed:false, state:'dispatched'})
   expect(sendCount()).toBe(1)
-  const terminal=await f.engine.reconcileOperation(taskId,operationId)
+  await f.domain.effects.reconcile(operationId)
+  const terminal=opView(f,operationId)
   expect(terminal).toMatchObject({waitClosed:true,state:'completed'})
-  expect(held(f)).toBe(0)
+  expect(held(f)).toBe(2)
 
   const original=join(install.tasks,terminal.remoteJobId!,'hpl-2.log')
   renameSync(original,original+'.temporarily-unavailable')
@@ -254,12 +289,13 @@ it('G4 background runner sends one step at a time and requires verified prerequi
   expect(queue(first,'evidence')).toMatchObject({outcome:'evidence_needs_review',attempts:1})
   expect(report(f,pod,taskId).planned.cells.filter(c=>c.stepName==='hpl'&&c.passed)).toHaveLength(1)
   control(false,2,'runner-resume-unqualified')
-  await expect(f.engine.dispatch(revisions.getDispatchRequest(taskId,child))).rejects.toThrow('benchmark_dependency_unqualified')
+  f.domain.approve(f.domain.rePreview(taskId))
+  await expect(f.domain.dispatch(taskId,child)).rejects.toThrow('benchmark_dependency_unqualified')
   expect(step(child)).toMatchObject({status:'queued',operation_id:null})
   await loop.tick()
   const blocked=queue(child,'dispatch')
-  expect(blocked?.outcome).toBe('benchmark_dependency_unqualified')
-  expect(Number(blocked?.due_at)).toBeGreaterThan(schedulerAt)
+  expect(blocked).toBeUndefined() // Adopted steps never enter the legacy dispatch producer.
+  await f.domain.effects.tick()
   expect(sendCount()).toBe(1)
   const i=wireCalls().length
   await loop.tick()
@@ -273,12 +309,17 @@ it('G4 background runner sends one step at a time and requires verified prerequi
   await retry
   expect(report(f,pod,taskId).planned.cells.filter(c=>c.stepName==='hpl'&&c.passed)).toHaveLength(2)
   expect(queue(first,'evidence')).toMatchObject({outcome:'evidence_recorded'})
-  expect(step(child)).toMatchObject({status:'running'})
+  await f.domain.effects.tick()
+  expect(step(child)).toMatchObject({status:'dispatched'})
   expect(sendCount()).toBe(2)
   expect(new Set(wireCalls().filter(c=>c.name==='bench_run').map(c=>c.args.idempotency_key)).size).toBe(2)
-  expect(await f.engine.reconcileOperation(taskId,String(step(child).operation_id))).toMatchObject({waitClosed:true})
+  await f.domain.effects.reconcile(String(step(child).operation_id))
+  expect(opView(f,String(step(child).operation_id))).toMatchObject({waitClosed:true})
   await loop.tick()
   expect(report(f,pod,taskId)).toMatchObject({ready:true,required:{total:4,passed:4},planned:{total:4,passed:4}})
+  expect(held(f)).toBe(2)
+  f.domain.verify(taskId)
+  expect(held(f)).toBe(0)
   await loop.tick()
   expect(sendCount()).toBe(2)
   expect(queue(child,'evidence')).toMatchObject({outcome:'evidence_recorded',attempts:1})
@@ -289,43 +330,39 @@ it('G4 background runner sends one step at a time and requires verified prerequi
 
 it('G4 rechecks prerequisite TTL immediately before the first native send, and retains the admitted hold on an interrupted dispatch',async()=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-cluskit-g4-ttl-'))),install=provision(home)
- let store:TestStore|undefined,fenced:OperationEngine|undefined
+ let store:TestStore|undefined
  try{
   const f=store=await open(home,install),{pod,nodes}=nodesAndPod(f)
   new Lifecycle(f.db).apply({objectRef:pod,targetState:'debugging',reason:'启动整组调试',requestKey:'ttl-start-debug',expectedRevision:Number(lifecycle(f,pod).revision),expectedTopologyRevision:2,expectedGeneration:1})
   const profiles=new BenchmarkProfiles(f.db),profile=publish(profiles,'ttl-gate',[hpl,{...hpl,id:'hpl-queued',dependsOn:['hpl']}])
   profiles.setDefault({...profile,expectedEpoch:1,requestKey:'ttl-default'})
-  const {taskId,revisions,admit}=admittedRun(f,pod,nodes,profile,['hpl','hpl-queued'])
+  const {taskId,revisions,admit}=await admittedRun(f,pod,nodes,profile,['hpl','hpl-queued'])
   await runBench(f,taskId,admit.steps[0]!.stepId,revisions)
 
-  const child=revisions.getDispatchRequest(taskId,admit.steps[1]!.stepId)
+  const child=f.domain.authority.prepareApproved(f.domain.mandateFor(taskId,admit.steps[1]!.stepId))
   let now=Date.now(),fenceReached=false
-  const provider={
-   providerId:f.pool.providerId,catalogDigest:f.pool.catalogDigest,lookup:f.pool.lookup.bind(f.pool),
-   dispatch:(...args:Parameters<CluskitPool['dispatch']>)=>{
-    const [id,key,parameters,catalogDigest,preSend]=args
-    return f.pool.dispatch(id,key,parameters,catalogDigest,()=>{
-     fenceReached=true
-     // Advance after local admission and after the real transport's catalogue
-     // handshake, before the provider can receive this child bench_run.
-     now+=hpl.acceptanceEvidenceTtlMs+1
-     preSend?.()
-    })
-   },
+  f.domain.clock.now=()=>now
+  f.domain.hook.beforeStart=()=>{
+   fenceReached=true
+   // Advance after the real asynchronous transport preparation and durable
+   // Operation commitment, immediately before consumeStartPermit's final fence.
+   now+=hpl.acceptanceEvidenceTtlMs+1
   }
-  const engine=fenced=new OperationEngine(f.db,provider,cap(f),()=>now)
-  const attempt=await engine.dispatch(child)
+  const attempt=await f.domain.effects.dispatch(child.actionMandateId)
   expect(fenceReached).toBe(true)
-  expect(attempt).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null,reason:'submit_outcome_unknown'})
+  expect(opView(f,attempt.operationId)).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null})
+  expect(f.db.readTx(d=>d.prepare("SELECT wire_at FROM action_transport_attempts WHERE operation_id=? AND phase='start'").get(attempt.operationId))).toEqual({wire_at:null})
   expect(held(f)).toBe(2)
   const sends=wire(install.tasks,'bench').filter(x=>x.name==='bench_run')
   expect(sends).toHaveLength(1)
   expect(sends[0]!.args.idempotency_key).not.toBe(child.requestKey)
-  const proof=await engine.reconcileOperation(taskId,attempt.operationId)
-  expect(proof).toMatchObject({state:'unknown',reason:'original_key_not_found',waitClosed:false,requestKey:child.requestKey})
-  expect(held(f)).toBe(2)
+  await f.close();store=undefined;store=await open(home,install)
+  await store.domain.effects.reconcile(attempt.operationId)
+  const proof=opView(store,attempt.operationId)
+  expect(proof).toMatchObject({state:'unknown',waitClosed:false,requestKey:child.requestKey})
+  expect(held(store)).toBe(2)
   expect(wire(install.tasks,'bench').at(-1)).toMatchObject({name:'task_status',args:{tool:'bench_run',idempotency_key:child.requestKey}})
  }finally{
-  try{await fenced?.close();await store?.close()}finally{rmSync(home,{recursive:true,force:true})}
+  try{await store?.close()}finally{rmSync(home,{recursive:true,force:true})}
  }
 },45000)

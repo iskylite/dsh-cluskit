@@ -12,3 +12,5 @@ allowBuilds:
   # Use the shipped JS + Node crypto implementation; never compile arbitrary extras at install.
   ssh2: false
   cpu-features: false
+patchedDependencies:
+  '@deepseek-ai/dsh-client-ui-conversation@0.2.3-alpha.4': patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch

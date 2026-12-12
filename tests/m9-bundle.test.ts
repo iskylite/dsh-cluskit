@@ -12,7 +12,7 @@ describe('M9 build, actual pinned loader contract',()=>{
   it('ships a lazy browser face in the host composition, with shared React and package-local styles',()=>{
     const require=createRequire(join(dir,'package.json')),rows:BrowserModule[]=[]
     const script=readFileSync(join(dir,manifest.exports['./client']),'utf8')
-    runInNewContext(script,{window:{__ModuleLoader__:{load:(row:BrowserModule)=>rows.push(row)}}})
+    runInNewContext(script,{TextEncoder,window:{__ModuleLoader__:{load:(row:BrowserModule)=>rows.push(row)}}})
     expect(rows).toHaveLength(1)
     const row=rows[0]!
     expect(row.id).toBe(manifest.name)
@@ -21,9 +21,11 @@ describe('M9 build, actual pinned loader contract',()=>{
     expect(face.apply).toBeTypeOf('function')
     expect(face.inject).toEqual(expect.arrayContaining(['connection','slots','sessionActivities']))
     expect(seen).toEqual(expect.arrayContaining(['react','react/jsx-runtime']))
+    expect(seen).not.toContain('@deepseek-ai/dsh-client-ui-primitives/client')
     const styles=row.meta().stylesheets
     expect(Object.keys(styles)).toContain('client/style.css')
     expect(styles['client/style.css']?.text()).toContain('.cluskit-')
+    expect(Object.keys(styles).some(key=>key.startsWith('native/conversation/'))).toBe(false)
   })
   it('server and client are published distinctly; no experimental host workspaces used as runtime dependencies',()=>{
     const require=createRequire(join(dir,'package.json'))

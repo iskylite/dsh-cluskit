@@ -3,7 +3,7 @@ import {reviewedDiscoverySource,discoveryPlanRequest,type DiscoveryDraft} from '
 import type {ConnectionRow,ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 
 const tool=(toolName:string,digest:string):ToolRow=>({toolName,digest,description:'fixture',inputSchema:{},readOnlyHint:true,destructiveHint:false,
- schemaError:null,authorized:false,mode:null,ordinary:false})
+ semanticEffect:'read',schemaError:null,authorized:false,mode:null,ordinary:false})
 const valid:ConnectionRow={connectionId:'local',revision:2,name:'测试 Cluskit2',config:{transport:'stdio',command:'/private/fixture/clusconf',args:['mcp'],env:[]},
  enabled:true,handshakeState:'healthy',hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,
  tools:[tool('discover','1'.repeat(64)),tool('task_status','2'.repeat(64)),tool('task_stream','3'.repeat(64))]}
@@ -17,6 +17,13 @@ it('pins three current capability digests across reviewed transports without bro
  expect(reviewedDiscoverySource({...valid,tools:[{...valid.tools[0]!,readOnlyHint:null},...valid.tools.slice(1)]})).toBeNull()
  expect(reviewedDiscoverySource({...valid,tools:[{...valid.tools[0]!,destructiveHint:true},...valid.tools.slice(1)]})).toBeNull()
  expect(reviewedDiscoverySource({...valid,config:{transport:'streamable_http',url:'https://example.test/mcp'}})).toEqual(reviewedDiscoverySource(valid))
+})
+it('rejects read hints when any required tool lacks current owner-reviewed read semantics',()=>{
+ for(const untrusted of valid.tools)for(const semanticEffect of [null,'device_write','local_write'] as const){
+  const connection={...valid,tools:valid.tools.map(row=>row===untrusted?{...row,semanticEffect}:row)}
+  expect(reviewedDiscoverySource(connection)).toBeNull()
+  expect(()=>discoveryPlanRequest(draft,connection)).toThrow('source_unavailable')
+ }
 })
 it('builds only a bounded canonical scope, explicit IANA time zone, zero default dispatch and typed edit revision',()=>{
  expect(discoveryPlanRequest({...draft,planId:'p',revision:7},valid)).toEqual({...Object.fromEntries(

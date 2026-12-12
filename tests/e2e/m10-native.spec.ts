@@ -1,3 +1,4 @@
+import {openCardReview} from './card-review-support.ts'
 import {test,expect,type Page,type TestInfo,type Request} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import {chooseMenuItem} from './native-controls.ts'
@@ -45,6 +46,21 @@ async function geometry(p:Page){
  expect(new Set(shape.map(x=>x.y)).size).toBe(1)
  for(const {w,h,iw,ih} of shape)expect([w,h,iw,ih]).toEqual([28,28,15,15])
 }
+// prepareHistory restores a chart per task plus one node delivery. The
+// composer appears before the native writer has finished these three turns.
+// Check the real projections and idle receipt rather than retrying offerCard.
+async function waitForHistory(page:Page,sessionId:string,history:{hpl:string;asset:string}){
+ const restored=page.locator('section[data-action-card]').filter({has:page.getByTestId('cluskit-business-card')})
+ await expect(restored).toHaveCount(3,{timeout:20000})
+ const delivery=restored.filter({has:page.getByRole('heading',{name:'交付确认',exact:true})})
+ const cardId=await delivery.getAttribute('data-action-card')
+ expect(await invoke(page,'cluskit.ui/cardView',{sessionId,cardId})).toMatchObject({
+  action:'cluskit.delivery.gate',state:'open',subject:{taskId:history.hpl,assetRef:history.asset},
+ })
+ expect(await invoke(page,'session/wait',{sessionId,maxMessages:1})).toMatchObject({
+  reason:'idle',state:{active:true,running:false,queue:[],pendingInput:[]},
+ })
+}
 function pollIds(req:Request){
  const frame=req.postDataJSON() as {payload:{args:{request:{taskId:string;operationId:string}}}}
  return frame.payload.args.request
@@ -80,42 +96,61 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,false)
   await openAssistant(page)
+  await waitForHistory(page,sessionId!,history)
   const priorOps=listOperations(profile.home)
 
   const offer=(request:Record<string,unknown>)=>invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{sessionId,...request})
   const first=await offer({action:'cluskit.discovery.review',batchId:firstBatch})
   const firstCard=business(page,first.cardId)
   await expect(firstCard).toBeVisible()
-  await expect(firstCard).toContainText(readyNode)
+  const firstReview=await openCardReview(page,first.cardId)
+  await expect(firstReview).toContainText(readyNode)
+  await expect(firstReview).not.toContainText(forbidden)
   await expect(firstCard).not.toContainText(forbidden)
   await expect(firstCard.getByRole('button',{name:'查看详情',exact:true})).toHaveCount(1)
-  const nominate=firstCard.getByRole('checkbox')
+  const nominate=firstReview.getByRole('checkbox')
   if(await nominate.count())await nominate.first().check()
-  const admit=firstCard.getByRole('button',{name:/^确认纳管/u})
+  const admit=firstReview.getByRole('button',{name:/^确认纳管/u})
   await expect(admit).toBeEnabled()
   await admit.click()
   await expect.poll(()=>candidateStates(profile.home)).toEqual([
    {batch:firstBatch,status:'admitted',asset:expect.any(String)},
    {batch:staleBatch,status:'ready',asset:null},
   ])
+  await expect(firstCard).toContainText('已处理')
+  await expect(firstReview.getByTestId('cluskit-card-review-body')).toContainText('已处理')
+  await expect(firstReview.getByRole('button',{name:/^确认纳管/u})).toHaveCount(0)
   await expect(firstCard.getByRole('button',{name:/^确认纳管/u})).toHaveCount(0)
   await expect(business(page,first.cardId)).toHaveCount(1) // same durable Card/Turn, not a new reply
   await snap(page,info,'M10-已验证发现卡原地结算')
 
   const stale=await offer({action:'cluskit.discovery.review',batchId:staleBatch})
   const staleCard=business(page,stale.cardId)
-  await expect(staleCard).toContainText(staleNode)
-  const staleCheckbox=staleCard.getByRole('checkbox')
+  const staleReview=await openCardReview(page,stale.cardId)
+  await expect(firstReview).toHaveCount(0)
+  await expect(staleReview).toContainText(staleNode)
+  const staleCheckbox=staleReview.getByRole('checkbox')
   if(await staleCheckbox.count())await staleCheckbox.first().check()
-  const staleAction=staleCard.getByRole('button',{name:/^确认纳管/u})
+  const staleAction=staleReview.getByRole('button',{name:/^确认纳管/u})
   await expect(staleAction).toBeEnabled()
   await invoke(page,'cluskit.ledger/deferDiscoveryBatch',{batchId:staleBatch,previewDigest:history.stale.previewDigest,
    candidateIds:[history.stale.items[0]!.candidateId],reason:'隔离验收：第二窗口已确认暂缓',requestKey:'m10-isolated-second-window'})
+  const staleWrites:Request[]=[]
+  const track=(r:Request)=>{if(r.url().endsWith('/api/cluskit.ui/actCard')&&r.postDataJSON()?.payload?.args?.request?.cardId===stale.cardId)staleWrites.push(r)}
+  page.on('request',track)
   await staleAction.click()
   await expect.poll(()=>candidateStates(profile.home)).toEqual([
    {batch:firstBatch,status:'admitted',asset:expect.any(String)},
    {batch:staleBatch,status:'deferred',asset:null},
   ])
+  // Another owner deferred the entire batch, so it settled (not expired).
+  // The stale click must first re-read and refuse, never send actCard.
+  await expect(staleReview.getByRole('status')).toContainText('当前状态或授权已变化，请核对原卡片。')
+  await expect(staleReview.getByTestId('cluskit-card-review-body')).toContainText('已暂缓')
+  await expect(staleCard).toContainText('已处理')
+  page.off('request',track)
+  expect(staleWrites).toHaveLength(0)
+  await expect(staleReview.getByRole('button',{name:/^确认纳管/u})).toHaveCount(0)
   await expect(staleCard.getByRole('button',{name:/^确认纳管/u})).toHaveCount(0)
   await expect(staleCard).toHaveCount(1)
   expect(peer.calls()).toHaveLength(0) // stale reconciliation is Track A, zero model inference
@@ -240,12 +275,14 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,false)
   await openAssistant(page)
+  await waitForHistory(page,sessionId!,h)
   const {cardId}=await invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{
    sessionId,action:'cluskit.chart.metric_view',taskId:h.hpl,operationId:rcclOperation,
   })
   const card=business(page,cardId)
   await expect(card).toBeVisible()
-  const report=card.getByRole('region',{name:'性能图表',exact:true})
+  const review=await openCardReview(page,cardId)
+  const report=review.getByRole('region',{name:'性能图表',exact:true})
   await expect(report.getByRole('img',{name:/RCCL 通信带宽/u})).toBeVisible()
   const alg=report.getByRole('button',{name:'AlgBW',exact:true}),bus=report.getByRole('button',{name:'BusBW',exact:true})
   await expect(alg).toHaveAttribute('aria-pressed','true')
@@ -271,7 +308,7 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
   expect(csv.trimEnd().replaceAll(String.fromCharCode(13), '').split(String.fromCharCode(10)).slice(-3)).toEqual(['1024,0','2048,','4096,168'])
   await snap(page,info,'M10-RCCL当前曲线零值缺口与原始CSV')
 
-  await card.getByRole('button',{name:'查看详情',exact:true}).click()
+  await review.getByRole('button',{name:'全部性能图表',exact:true}).click()
   const dock=rightPane(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')
   const selector=dock.getByRole('button',{name:/^测量指标(?:：|$)/u})
   await expect(selector).toBeVisible()

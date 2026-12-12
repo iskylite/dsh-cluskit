@@ -1,5 +1,5 @@
 import type { TaskChild, TaskItem, UiState } from '../src/contract.ts'
-import type { PolicyMode } from '../src/policy.ts'
+import type { PolicyMode, PolicyState } from '../src/policy.ts'
 
 export interface Snapshot {
  readonly current:string|null
@@ -31,6 +31,20 @@ export class AssistantStore {
   const state=this.snap.data
   this.emit({...this.snap,data:{assistantSessionId:id,pendingCount:state?.pendingCount??0,recovery:state?.recovery??{quarantined:false,generation:0}}})
  }
+ /** Project only the server's successful staged policy. The receipt is
+  * not authority to replace a binding, clear quarantine or activate a turn.
+  * The caller still refreshes the complete snapshot after this projection. */
+ policyReceipt(origin:Snapshot,mode:PolicyMode,receipt:PolicyState){
+  const now=this.snap,before=origin.data,data=now.data
+  if(this.stopped||origin.phase!=='ready'||now.phase!=='ready'||!assistantOnly(origin)||!assistantOnly(now)||
+   !before?.policy||!data?.policy||origin.current!==now.current||
+   !before.assistantId||before.assistantId!==data.assistantId||
+   !Number.isSafeInteger(before.bindingRevision)||before.bindingRevision!==data.bindingRevision||
+   before.recovery.quarantined||data.recovery.quarantined||before.recovery.generation!==data.recovery.generation||
+   before.policy.revision!==data.policy.revision||receipt.revision!==data.policy.revision+1||
+   receipt.effectiveNext.mode!==mode)return
+  this.emit({...now,data:{...data,policy:receipt}})
+ }
  refresh=()=>{
   this.controller?.abort()
   if(this.timer!==undefined)clearTimeout(this.timer)
@@ -53,12 +67,21 @@ export class AssistantStore {
  }
 }
 export type TaskTone='blue'|'amber'|'green'|'gray'|'red'
-export interface TaskLabel {text:string;tone:TaskTone}
+export interface TaskLabel {text:string;tone:TaskTone;secondary?:'待确认'|'远端待核对'}
 export function taskLabel(t:TaskItem):TaskLabel {
  if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
- if(t.status==='cancelled'||t.controlIntent==='stop')return {text:t.status==='cancelled'?'已取消':'正在停止',tone:'gray'}
- if(t.reason==='reconciliation_required')return {text:'待核对',tone:'amber'}
- if(t.controlIntent==='pause')return {text:t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停',tone:'amber'}
+ if(t.controlIntent==='stop'){
+  const pending=t.children.some(c=>c.kind==='operation'&&c.remoteJobId&&['unknown','awaiting_confirmation','dispatched','remote_running','running','queued','accepted'].includes(c.status))
+  return {text:t.status==='cancelled'?'本地已停止':'正在停止',tone:'gray',...pending?{secondary:'远端待核对' as const}:{}}
+ }
+ if(t.status==='cancelled')return {text:'已取消',tone:'gray'}
+ if(t.reason==='reconciliation_required'&&!(t.status==='waiting_user'&&t.controlIntent==='pause'))return {text:'待核对',tone:'amber'}
+ if(t.controlIntent==='pause'){
+  const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停'
+  // A pause freezes new work, not the owner's pending decision. Never infer
+  // waiting_user from amber tone, a running child or the aggregate count.
+  return t.status==='waiting_user'?{text,tone:'amber',secondary:'待确认'}:{text,tone:'amber'}
+ }
  if(t.status==='waiting_user')return {text:'待确认',tone:'amber'}
  if(t.status==='interrupted')return {text:t.reason.endsWith('failed')?'执行失败':'已中断',tone:'red'}
  if(t.reason==='queued'||t.reason==='waiting_dependencies')return {text:'排队中',tone:'gray'}

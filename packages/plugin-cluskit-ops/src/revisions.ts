@@ -1,3 +1,6 @@
+import {memberSourceIn} from './pod-cell-basis.ts'
+import {podCoverageIn} from './pod-impact.ts'
+import {affectedRetestOriginIn,assertRetestPreviewIn} from './benchmark-retest.ts'
 import {plannedBenchmarkProviderId} from './cluskit-pool.ts'
 import type {McpPlan} from '@cluskit/plugin-ops-mcp'
 import {resolveProposalBinding,type ProposalSelection} from './proposal-binding.ts'
@@ -5,7 +8,7 @@ import {randomUUID} from 'node:crypto'
 import {unlockedPhysicalLeaves} from '@cluskit/plugin-cluster-ledger'
 import type {DispatchRequest} from './operations.ts'
 import type {CoverageRule} from './coverage.ts'
-import {freezeBenchmarkPreflight,validateBenchmarkTargetArguments,type BenchmarkAdapterCapacity,type BenchmarkPreflightIntent,type FrozenBenchmarkPreflight} from './preflight.ts'
+import {requiresLinkedBenchmarkTargets,freezeBenchmarkPreflight,validateBenchmarkTargetArguments,type BenchmarkAdapterCapacity,type BenchmarkPreflightIntent,type FrozenBenchmarkPreflight,type BenchmarkReservationDiscount} from './preflight.ts'
 import {allowed,benchmarkArgs,benchmarkDigest,command,defaultProfile,die,identifier,keys,loadProfile,metricRules,nonempty,record,token,type MetricRule,type ProfileStep,type ProfileStore,type ProfileTx,type VerifyEvidence} from './profiles.ts'
 
 interface Target {objectRef:string;deviceRefs:string[]}
@@ -63,10 +66,13 @@ function nodesFor(d:ProfileTx,ref:string){
  if(!targets.length)return die('benchmark_exact_scope_required')
  return {root,targets}
 }
-function buildStep(d:ProfileTx,step:ProfileStep,rootRef:string,scope:'node'|'pod',targets:Target[],adapter:()=>BenchmarkAdapterCapacity,now:number):PersistedStep{
+function buildStep(d:ProfileTx,step:ProfileStep,rootRef:string,scope:'node'|'pod',targets:Target[],adapter:()=>BenchmarkAdapterCapacity,now:number,discount?:BenchmarkReservationDiscount):PersistedStep{
  const intent:BenchmarkPreflightIntent={targetRef:rootRef,scope,targets,nodeCount:step.nodeCount,deviceCount:step.deviceCount,concurrency:step.concurrency,verification:step.verification,parserVersion:step.parserVersion}
  if(step.nodeCount!==targets.length||step.deviceCount!==targets.reduce((n,t)=>n+t.deviceRefs.length,0))return die('benchmark_exact_scope_required')
- const frozen=step.verification==='auto_verifiable'?freezeBenchmarkPreflight(d,intent,adapter(),now):null
+ const frozen=step.verification==='auto_verifiable'?freezeBenchmarkPreflight(d,intent,adapter(),now,discount):null
+ // Never materialize a linked observation as N independent cells. Leave
+ // published history and manual evidence readable under their original rules.
+ if(frozen&&step.scopeKind==='node'&&requiresLinkedBenchmarkTargets(frozen.providerId,step.args))return die('benchmark_group_mode_mismatch')
  return {intent,args:step.args,frozen,spec:step}
 }
 function collectCells(d:ProfileTx,step:PersistedStep):Cell[]{
@@ -118,6 +124,7 @@ function makeAdmission(d:ProfileTx,q:AdmissionInput,adapter:()=>BenchmarkAdapter
   taskRevision:Number(t.revision),controlRevision:Number(t.control_revision)}
  const cells=steps.map(step=>collectCells(d,step))
  const snapshotDigest=benchmarkDigest({binding,steps:steps.map((s,i)=>[s.intent,s.spec,s.frozen?.inventoryDigest??null,cells[i]])})
+ assertRetestPreviewIn(d,q,snapshotDigest,now)
  return {binding,steps,cells,snapshotDigest}
 }
 function edits(q:RevisionInput){
@@ -134,6 +141,9 @@ function edits(q:RevisionInput){
 export class BenchmarkRevisions {
  readonly now:()=>number
  constructor(readonly store:ProfileStore,readonly capacity:()=>BenchmarkAdapterCapacity,readonly options:Options={}){this.now=options.now??Date.now}
+ memberSourceIn(d:ProfileTx,q:Parameters<typeof memberSourceIn>[1]){return memberSourceIn(d,q,this.now())}
+ readPodCoverageIn(d:ProfileTx,q:Parameters<typeof podCoverageIn>[1]){return podCoverageIn(d,q,this.now())}
+ retestOriginIn(d:ProfileTx,q:Parameters<typeof affectedRetestOriginIn>[1]){return affectedRetestOriginIn(d,q,this.now())}
  resolveProposal(d:ProfileTx,selection:ProposalSelection,directory?:{selection:McpPlan;revision:number}){
   const cap=this.capacity()
   if(directory&&plannedBenchmarkProviderId(directory.selection,directory.revision)!==cap.providerId)throw Error('benchmark_plan_provider_mismatch')
@@ -142,17 +152,19 @@ export class BenchmarkRevisions {
  previewProposalIn(d:ProfileTx,q:AdmissionInput){
   return makeAdmission(d,q,this.capacity,this.now(),this.options.parsers,this.options.canVerify).snapshotDigest
  }
- previewAdmission(q:AdmissionInput){
-  return this.store.readTx(d=>{
+ previewAdmission(q:AdmissionInput){return this.store.readTx(d=>this.previewAdmissionIn(d,q))}
+ previewAdmissionIn(d:ProfileTx,q:AdmissionInput){
    const p=makeAdmission(d,q,this.capacity,this.now(),this.options.parsers,this.options.canVerify,true)
    return {snapshotDigest:p.snapshotDigest,binding:p.binding,steps:p.steps.map(({spec,intent})=>({stepName:spec.id,verification:spec.verification,targets:intent.targets})),required:p.cells.reduce((n,group,i)=>n+(p.steps[i]?.spec.mandatory?group.length:0),0)}
-  })
  }
  admit(q:AdmissionApply,guard?:(d:ProfileTx)=>void){
+  return this.store.writeTx(d=>this.admitIn(d,q,guard))
+ }
+ /** Used by the authenticated domain producer in its owner-command transaction. */
+ admitIn(d:ProfileTx,q:AdmissionApply,guard?:(d:ProfileTx)=>void){
   const {snapshotDigest,requestKey,...input}=q
   if(!sha(snapshotDigest))return die('invalid_benchmark_preview')
   const now=this.now()
-  return this.store.writeTx(d=>{
    if(guard)guard(d)
    else if(d.prepare('SELECT 1 FROM benchmark_plan_previews WHERE task_id=?').get(input.taskId))throw Error('benchmark_preview_card_required')
    return command(d,requestKey,'benchmark_admit',q,now,()=>{
@@ -178,15 +190,18 @@ export class BenchmarkRevisions {
     }
    }
    return {runId,revision:1,controlRevision:1,steps:[...steps].map(([stepName,stepId])=>({stepName,stepId}))}
-  })})
+  })
  }
  private revision(d:ProfileTx,q:RevisionInput,now:number){
   edits(q)
   const gen=allowed(d),t=task(d,q.taskId),r=run(d,q.taskId,q.runId)
   if(gen!==r.generation)return die('benchmark_recovery_fence')
   const rows=d.prepare("SELECT step_id,status,operation_id,revision FROM benchmark_steps WHERE run_id=? ORDER BY step_id").all(q.runId)
+  const plan=d.prepare('SELECT plan_id FROM action_plans WHERE task_id=?').get(q.taskId)
+  const holds=plan?d.prepare('SELECT m.hold_id FROM action_reservations r JOIN action_reservation_members m USING(reservation_id) WHERE r.plan_id=? ORDER BY m.hold_id').all(plan.plan_id!):[]
+  const discount=plan&&holds.length?{planId:String(plan.plan_id),holdIds:holds.map(h=>String(h.hold_id))}:undefined
   // Freeze the entire dispatch boundary, not only the rows being edited.
-  const committed=d.prepare("SELECT operation_id,step_id,provider_id,request_key,params_digest FROM ops_operations WHERE task_id=? AND kind='benchmark_run' ORDER BY operation_id").all(q.taskId)
+  const committed=d.prepare("SELECT operation_id,step_id,provider_id,request_key,params_digest FROM ops_operations WHERE task_id=? AND kind IN ('benchmark_run','action') ORDER BY operation_id").all(q.taskId)
   const changes=q.stepEdits.map(edit=>{
    const item=d.prepare('SELECT * FROM benchmark_steps WHERE run_id=? AND step_id=?').get(q.runId,edit.stepId)
    if(!item||item.status!=='queued'||item.operation_id!==null||committed.some(o=>o.step_id===edit.stepId))
@@ -200,7 +215,7 @@ export class BenchmarkRevisions {
    const args=edit.args?benchmarkArgs({...old.args,...edit.args}):old.args
    for(const field of ['benchmark','device','mode','group_size'])if(args[field]!==old.args[field])return die('benchmark_contract_change_not_supported')
    const spec={...old.spec,args,metrics:edit.metrics?metricRules(edit.metrics):old.spec.metrics}
-   const next=buildStep(d,spec,old.intent.targetRef,old.intent.scope,old.intent.targets,this.capacity,now)
+   const next=buildStep(d,spec,old.intent.targetRef,old.intent.scope,old.intent.targets,this.capacity,now,discount)
    // Synchronization is explicit; it updates verified facts, never silently substitutes hardware or a provider.
    if(old.frozen){
     if(!next.frozen||next.frozen.providerId!==old.frozen.providerId||next.frozen.providerRevision!==old.frozen.providerRevision||
@@ -218,10 +233,13 @@ export class BenchmarkRevisions {
  }
  previewRevision(q:RevisionInput){return this.store.readTx(d=>this.revision(d,q,this.now()))}
  reviseAccepted(q:RevisionApply){
+  return this.store.writeTx(d=>this.reviseIn(d,q))
+ }
+ reviseIn(d:ProfileTx,q:RevisionApply){
   const {snapshotDigest,requestKey,...input}=q
   if(!sha(snapshotDigest))return die('invalid_benchmark_preview')
   const now=this.now()
-  return this.store.writeTx(d=>command(d,requestKey,'benchmark_revise',q,now,()=>{
+  return command(d,requestKey,'benchmark_revise',q,now,()=>{
    const p=this.revision(d,input,now)
    if(p.snapshotDigest!==snapshotDigest)return die('stale_benchmark_revision_preview')
    for(const c of p.changes){
@@ -234,7 +252,7 @@ export class BenchmarkRevisions {
    }
    d.prepare('UPDATE benchmark_runs SET revision=revision+1,updated_at=? WHERE run_id=?').run(now,q.runId)
    return {runId:q.runId,revision:p.revision+1}
-  }))
+  })
  }
  dispatchControl(q:GateInput){
   if(!keys(q,['taskId','runId','paused','expectedControlRevision','requestKey'])||!identifier(q.taskId)||!identifier(q.runId)||typeof q.paused!=='boolean'||!token(q.expectedControlRevision))return die('invalid_benchmark_dispatch_control')
@@ -258,7 +276,7 @@ export class BenchmarkRevisions {
    const gen=allowed(d);task(d,q.taskId);const r=run(d,q.taskId,q.runId)
    if(gen!==r.generation||r.revision!==q.expectedRevision)return die('stale_benchmark_revision')
    const s=d.prepare("SELECT * FROM benchmark_steps WHERE run_id=? AND step_id=? AND status='queued' AND operation_id IS NULL").get(q.runId,q.stepId)
-   if(!s||d.prepare("SELECT 1 FROM ops_operations WHERE kind='benchmark_run' AND step_id=?").get(q.stepId))return die('benchmark_step_committed')
+   if(!s||d.prepare("SELECT 1 FROM ops_operations WHERE kind IN ('benchmark_run','action') AND step_id=?").get(q.stepId))return die('benchmark_step_committed')
    d.prepare('UPDATE benchmark_plan_cells SET active=0 WHERE step_id=? AND active=1').run(q.stepId)
    d.prepare("UPDATE benchmark_steps SET status='skipped',revision=revision+1 WHERE step_id=?").run(q.stepId)
    d.prepare('UPDATE benchmark_runs SET revision=revision+1,updated_at=? WHERE run_id=?').run(now,q.runId)

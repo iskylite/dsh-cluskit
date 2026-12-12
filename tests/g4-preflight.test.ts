@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { BenchmarkProfiles } from '../packages/plugin-cluskit-ops/src/profiles.ts'
+import { BenchmarkRevisions } from '../packages/plugin-cluskit-ops/src/revisions.ts'
 import { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
 import {
   assertFrozenBenchmarkPreflight, benchmarkTargetArguments, expandBenchmarkPlan, freezeBenchmarkPreflight,
-  validateBenchmarkTargetArguments, type BenchmarkAdapterCapacity, type BenchmarkPlanItem, type BenchmarkPreflightIntent, type FrozenBenchmarkPreflight,
+  validateBenchmarkBusinessArguments, validateBenchmarkTargetArguments, type BenchmarkAdapterCapacity, type BenchmarkPlanItem, type BenchmarkPreflightIntent, type FrozenBenchmarkPreflight,
 } from '../packages/plugin-cluskit-ops/src/preflight.ts'
 
 const at = 10_000_000
@@ -215,6 +217,42 @@ describe('G4 trusted benchmark preflight', () => {
     expect(()=>validateBenchmarkTargetArguments(pair,{benchmark:'osu:allreduce',mode:'osu'})).toThrow('benchmark_scale_mismatch')
     expect(()=>validateBenchmarkTargetArguments(pair,{benchmark:'osu:allreduce'})).toThrow('benchmark_scale_mismatch')
     expect(validateBenchmarkTargetArguments(pair,{benchmark:'osu:allreduce',mode:'mp'})).toMatchObject({mode:'mp',group_size:2})
+  })
+  it('preserves the direction of implicit pairs and auto-groups but accepts independent HPL endpoint ordering',()=>{
+    const db=fixture(),cpu=freeze(db,intent({deviceCount:0,targets:['n2','n1'].map(objectRef=>({objectRef,deviceRefs:[]}))}))
+    for(const benchmark of ['bw','bibw','latency','mbw_mr','osu:bw','OSU:osu_latency','alltoall','hpl']){
+      for(const raw of [{benchmark},{benchmark,mode:'single'}]){
+        const expected=validateBenchmarkTargetArguments(cpu,raw)
+        expect(validateBenchmarkBusinessArguments(cpu,raw,expected)).toEqual(expected)
+        const reverse=()=>validateBenchmarkBusinessArguments(cpu,raw,{...expected,nodes:'192.0.2.1,192.0.2.2'})
+        if(benchmark==='hpl')expect(reverse()).toEqual(expected)
+        else expect(reverse).toThrow('benchmark_contract_mismatch')
+      }
+    }
+  })
+  it('refuses independent node cells for implicit native pairs or groups at preview and admission, not for HPL',()=>{
+    const db=fixture(),profiles=new BenchmarkProfiles(db,undefined,()=>at),revisions=new BenchmarkRevisions(db,()=>cap,{now:()=>at})
+    db.writeTx(d=>d.exec("INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES('t','s','benchmark','test','active','queued',1,1)"))
+    const targets=['n2','n1'].map(objectRef=>({objectRef,deviceRefs:[]}))
+    for(const benchmark of ['bw','alltoall','hpl']){
+      const draft=profiles.manageProfileDraft({profileId:benchmark,name:benchmark,requestKey:'draft-'+benchmark,spec:{steps:[{
+        id:'step',dependsOn:[],mandatory:true,verification:'auto_verifiable',scopeKind:'node',nodeCount:2,deviceCount:0,concurrency:2,
+        parserVersion:benchmark==='hpl'?'cluskit-hpl-v1':'cluskit-osu-v1',args:benchmark==='bw'?{benchmark}:{benchmark,mode:'single'},
+        metrics:{score:{unit:'count',min:1}},weight:1,acceptanceEvidenceTtlMs:10000
+      }]}})
+      const published=profiles.publishProfile({draftId:draft.draftId,expectedRevision:draft.revision,requestKey:'publish-'+benchmark})
+      const q={taskId:'t',targetRef:'pod7',...published,bindings:[{stepName:'step',targets}]}
+      const admit=(snapshotDigest:string)=>revisions.admit({...q,snapshotDigest,requestKey:'admit-'+benchmark})
+      if(benchmark==='hpl'){
+        const preview=revisions.previewAdmission(q)
+        expect(preview.required).toBe(2)
+        admit(preview.snapshotDigest)
+      }else{
+        expect(()=>revisions.previewAdmission(q)).toThrow('benchmark_group_mode_mismatch')
+        expect(()=>admit('a'.repeat(64))).toThrow('benchmark_group_mode_mismatch')
+      }
+      expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_plan_cells').all())).toHaveLength(benchmark==='hpl'?2:0)
+    }
   })
   it('orders dependencies while retaining the original mandatory/manual/unwired distinctions and rejects non-DAG or unknown contracts', () => {
     const item = (id:string,dependsOn:string[],verification:BenchmarkPlanItem['verification']='auto_verifiable'):BenchmarkPlanItem =>

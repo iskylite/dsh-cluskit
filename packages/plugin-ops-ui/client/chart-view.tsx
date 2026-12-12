@@ -1,62 +1,69 @@
 import {useContext,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react'
-import {Button,Tooltip} from '@deepseek-ai/dsh-client-ui-primitives'
+import {createPortal} from 'react-dom'
+import {Button,IconCloseOutlineRegular,IconFullscreenOutlineRegular,Modal,Tooltip} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {makeChartTiles,trendPlots,type TrendChartData,type BenchmarkChartSnapshot} from './chart-data.ts'
 import {AssistantChartView,ChartMenuPortal,measured} from './chart-plot.tsx'
 
-/** One live chart tree: changing presentation must not reset the Recharts
- * controls, selected metric, heatmap focus, or the range exported to CSV. */
+/** A portal with a changing destination remounts its children. Keep one
+ * destination for the life of the chart and move only that DOM container. */
+function placeChart(slot:HTMLElement,chart:HTMLElement){
+ if(typeof slot.moveBefore==='function'&&slot.isConnected&&chart.isConnected)slot.moveBefore(chart,null)
+ else slot.append(chart)
+}
+
 function ChartViewport({children,expandable}:{children:ReactNode;expandable:boolean}){
- const view=useRef<HTMLDialogElement>(null),control=useRef<HTMLButtonElement>(null)
+ const inline=useRef<HTMLDivElement>(null),fullscreen=useRef<HTMLDivElement>(null)
+ const trigger=useRef<HTMLButtonElement>(null)
+ const [chart,setChart]=useState<HTMLDivElement|null>(null)
  const [expanded,setExpanded]=useState(false)
- function collapse(){
-  const node=view.current
-  if(!node?.isConnected)return
-  if(node.matches(':modal'))node.close()
-  if(!node.open)node.show()
-  setExpanded(false)
-  control.current?.focus({preventScroll:true})
- }
- function toggle(){
-  const node=view.current
-  if(!node)return
-  if(node.matches(':modal')){collapse();return}
-  // Promote the existing inline surface rather than remounting its contents.
-  if(node.open)node.close()
-  node.showModal()
-  setExpanded(true)
-  control.current?.focus({preventScroll:true})
- }
  useLayoutEffect(()=>{
-  if(!expanded)return
-  const node=view.current
-  if(!node)return
-  const doc=node.ownerDocument
-  // Do not let the host close the Dock when Escape targets an inner chart.
-  // Leave the default key action to the browser's own modal cancel event.
-  const escape=(e:KeyboardEvent)=>{
-   if(e.key==='Escape'&&Array.from(doc.querySelectorAll('dialog:modal')).at(-1)===node&&!node.querySelector('[role="menu"]'))e.stopImmediatePropagation()
+  const slot=inline.current!,node=slot.ownerDocument.createElement('div')
+  slot.append(node)
+  setChart(node)
+  return ()=>node.remove()
+ },[])
+ useLayoutEffect(()=>{
+  const slot=inline.current,layer=fullscreen.current
+  if(!expanded||!chart||!slot||!layer)return
+  // Hold the sidebar's scroll extent. A table which fits the larger viewport
+  // loses its horizontal offset when its overflow disappears; restore it only
+  // if the user returns to the same live table.
+  const scrolls=Array.from(chart.querySelectorAll<HTMLElement>('.cluskit-chart-scroll'),node=>({node,left:node.scrollLeft,top:node.scrollTop}))
+  slot.style.blockSize=slot.getBoundingClientRect().height+'px'
+  placeChart(layer,chart)
+  return ()=>{
+   placeChart(slot,chart)
+   slot.style.removeProperty('block-size')
+   for(const {node,left,top} of scrolls)if(chart.contains(node)){node.scrollLeft=left;node.scrollTop=top}
   }
-  doc.addEventListener('keydown',escape,true)
-  return ()=>doc.removeEventListener('keydown',escape,true)
- },[expanded])
- const action=expanded?'退出全屏':'全屏放大性能图表'
- return <dialog className="cluskit-chart-viewport" ref={view} open role={expanded?'dialog':'none'}
-  aria-label={expanded?'全屏性能图表':undefined} aria-modal={expanded||undefined}
-  onClose={event=>{if(event.currentTarget.isConnected&&!event.currentTarget.open)collapse()}}
-  onCancel={event=>{if(event.currentTarget.matches(':modal')){event.preventDefault();collapse()}}}>
+ },[chart,expanded])
+ function close(){
+  // A state-preserving DOM move also carries focus. Hand it back before
+  // React records the focused chart control for this closing commit.
+  if(chart?.contains(chart.ownerDocument.activeElement))trigger.current?.focus({preventScroll:true})
+  setExpanded(false)
+ }
+ return <>
   {(expandable||expanded)&&<div className="cluskit-chart-viewport-bar">
-   {expanded&&<strong>性能图表</strong>}
-   <Tooltip label={action} side="left"><Button ref={control} variant="ghost" size="sm" aria-label={action} aria-expanded={expanded} onClick={toggle}>
-    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-     <path d={expanded?'M2 5h3V2M11 2v3h3M5 14v-3H2m12 0h-3v3':'M5 2H2v3m9-3h3v3M2 11v3h3m6 0h3v-3'}
-      stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
+   <Tooltip label="全屏放大性能图表" side="left"><Button ref={trigger} variant="ghost" size="sm" aria-label="全屏放大性能图表"
+    aria-haspopup="dialog" aria-expanded={expanded} onClick={e=>{e.currentTarget.focus({preventScroll:true});setExpanded(true)}}>
+    <IconFullscreenOutlineRegular size={15} aria-hidden="true"/>
    </Button></Tooltip>
   </div>}
-  <ChartMenuPortal.Provider value={!expanded}>{children}</ChartMenuPortal.Provider>
- </dialog>
+  <div className="cluskit-chart-slot" ref={inline}/>
+  <Modal headless open={expanded} title="全屏性能图表" className="cluskit-chart-viewport" onClose={close}>
+   <div className="cluskit-chart-viewport-bar">
+    <strong>性能图表</strong>
+    <Tooltip label="退出全屏" side="left"><Button variant="ghost" size="sm" data-modal-autofocus aria-label="退出全屏" onClick={close}>
+     <IconCloseOutlineRegular size={15} aria-hidden="true"/>
+    </Button></Tooltip>
+   </div>
+   <div className="cluskit-chart-slot" ref={fullscreen}/>
+  </Modal>
+  {chart&&createPortal(<ChartMenuPortal.Provider value={!expanded}>{children}</ChartMenuPortal.Provider>,chart)}
+ </>
 }
 /** The loader belongs to the owner-scoped Dock/Card. All controls below are local display only. */
 export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测记录。'}:

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,6 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { root } from '../../scripts/prepare-bundle.ts'
 import { installProfile } from '../../scripts/install-profile.ts'
+import { latestSchemaVersion } from '../../packages/plugin-ops-store/src/migrations.ts'
+import { nativeClient,nativeFlavor } from '../native-input-pin.ts'
+import { openCluskitSettings } from './m11-support.ts'
 import { isolatedHostEnv } from './native-controls.ts'
 const redact=(text:string)=>text.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 test('native web shell: authenticated startup, open a real session, visible composer',async({page,context})=>{
@@ -43,7 +47,29 @@ test('native web shell: authenticated startup, open a real session, visible comp
     if(!cookie) throw new Error('Host issued no browser authentication cookie')
     const split=cookie.indexOf('=')
     await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:ready.origin,httpOnly:true}])
+    // The web host strips the source map comment when it serves plugin bundles.
+    const compiled=nativeClient.toString('utf8').replace(/\s*\/\/# sourceMappingURL=client\.js\.map\s*$/u,'')
+    const loaded:Promise<boolean>[]=[]
+    page.on('response',r=>{
+      if(/javascript|ecmascript/u.test(r.headers()['content-type']??''))loaded.push(r.body().then(bytes=>bytes.includes(compiled),()=>false))
+    })
     await page.goto(ready.origin,{waitUntil:'domcontentloaded',timeout:25_000})
+    const configurationRpc=async(method:string,request:object)=>{
+      const path='cluskit.configuration/'+method
+      const response=await page.request.post(ready!.origin+'/api/'+path,{headers:{origin:ready!.origin},data:{type:'client-request',rpcId:randomUUID(),method:path,payload:{args:{request}}}})
+      return (await response.json()).result
+    }
+    expect(await configurationRpc('options',{})).toMatchObject({ok:true,value:[]})
+    const admission={sessionId:'unbound',expectedBindingRevision:1,expectedGeneration:1}
+    expect(await configurationRpc('publishAdmissionAudit',{...admission,batchId:'no-batch',objectRef:'no-node',profileId:'no-profile',expectedProfileRevision:1,baselineRef:{id:'dtk',version:1}})).toMatchObject({ok:false})
+    expect(await configurationRpc('withdrawAdmissionAudit',{...admission,requestKey:'not-published'})).toMatchObject({ok:false})
+    expect(await configurationRpc('changeProfiles',{})).toMatchObject({ok:true,value:[]})
+    expect(await configurationRpc('preflightChange',{profileId:'not-configured',sessionId:'unused',draft:{}})).toMatchObject({ok:false})
+    expect(await configurationRpc('retainChange',{profileId:'not-configured',sessionId:'unused',requestKey:'test-unbound',expectedEvidenceDigest:'a'.repeat(64),draft:{}})).toMatchObject({ok:false})
+    expect(await configurationRpc('publishBaseline',{id:'e2e-dtk',version:1,expected:{'dtk.version':'26.10'}})).toMatchObject({ok:true,value:{id:'e2e-dtk',version:1}})
+    expect(await configurationRpc('enqueue',{profileId:'not-configured',targetRefs:['unknown-node'],baselineRef:{id:'e2e-dtk',version:1},requestKey:'e2e-config',expectedGeneration:1})).toMatchObject({ok:false})
+    expect(await configurationRpc('status',{requestKey:'e2e-config'})).toMatchObject({ok:true,value:null})
+    expect(await configurationRpc('sampleDrain',{sessionId:'unbound',draftKey:'none',objectRef:'node',requestKey:'e2e-no-drain',expectedEvidenceDigest:'a'.repeat(64)})).toMatchObject({ok:false})
     const newSession=page.getByRole('button',{name:/^new session$|^新建会话$/i}).first()
     await expect(newSession).toBeVisible({timeout:45_000})
     // The pinned alpha presents a first-run preview notice on a fresh profile.
@@ -63,14 +89,41 @@ test('native web shell: authenticated startup, open a real session, visible comp
     await page.addLocatorHandler(providerModal,dismissProvider)
     await newSession.click({timeout:12_000})
     await expect(page.locator('[data-composer-input][contenteditable="true"]').first()).toBeVisible({timeout:15_000})
-    // M9 adds a permanent navigation entry, never an operations component in a native ordinary conversation.
-    await expect(page.getByTestId('cluskit-assistant-entry')).toHaveCount(1)
+    expect((await Promise.all(loaded)).some(Boolean),'Browser must have loaded the pinned '+nativeFlavor+' conversation client').toBe(true)
+    const entry=page.getByTestId('cluskit-assistant-entry')
+    if(nativeFlavor==='legacy-bridge'){
+      await expect(entry).toHaveCount(1)
+    }else{
+      // A missing plugin is NOT a pass. Verify the positive, non-interactive
+      // status in native Settings and that closing it preserves an unsent draft.
+      await expect(entry).toHaveCount(0)
+      const composer=page.locator('[data-composer-input][contenteditable="true"]')
+      await expect(composer).toHaveCount(1)
+      await composer.fill('仅普通会话草稿，不发送')
+      const {modal}=await openCluskitSettings(page)
+      const status=modal.getByTestId('cluskit-assistant-unavailable')
+      await expect(status).toBeVisible()
+      await expect(status).toHaveAttribute('role','status')
+      await expect(status).toContainText('运维助手未启用，仅普通会话可用。')
+      await expect(status).toContainText('当前宿主未提供助手所需的原生输入接口。')
+      await expect(status.locator('button,a,input,select,textarea,[role="button"],[contenteditable]')).toHaveCount(0)
+      await expect(modal.getByRole('tablist',{name:'Cluskit 运维设置'})).toHaveCount(0)
+      await expect(page.getByTestId('cluskit-settings')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(modal).toBeHidden()
+      await expect(composer).toBeEditable()
+      await expect(composer).toContainText('仅普通会话草稿，不发送')
+      await expect(entry).toHaveCount(0)
+    }
     await expect(page.locator('[data-testid=cluskit-todo-panel],[data-testid=cluskit-policy],[data-testid=cluskit-policy-summary],[data-testid=cluskit-activity-tree],[data-testid=cluskit-recovery-banner]')).toHaveCount(0)
     // The profile must launch the real plugin, not merely contain its configuration row.
     const file=join(home,'cluskit','ops.db')
     expect((await stat(file)).isFile()).toBe(true)
     const verification=new DatabaseSync(file,{readOnly:true})
-    try{expect(verification.prepare('SELECT version FROM schema_migrations ORDER BY version').all()).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12}])}finally{verification.close()}
+    try{
+      const applied=verification.prepare('SELECT version FROM schema_migrations ORDER BY version').all()
+      expect(applied).toEqual(Array.from({length:latestSchemaVersion},(_,i)=>({version:i+1})))
+    }finally{verification.close()}
     expect(redact(output)).not.toMatch(/name mismatch|skipping incompatible|uncaught exception/i)
   } finally {
     if(child.exitCode===null && child.signalCode===null)child.kill('SIGTERM')

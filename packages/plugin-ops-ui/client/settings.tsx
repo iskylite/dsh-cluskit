@@ -1,5 +1,5 @@
 import {useEffect,useState,useSyncExternalStore} from 'react'
-import {SegmentedTabs,type SegmentedTab} from '@deepseek-ai/dsh-client-ui-primitives'
+import {IconSlidersTwoOutlineRegular,SegmentedTabs,type SegmentedTab} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {Context} from '@deepseek-ai/cordis'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -18,7 +18,10 @@ const tab=(value:Page):SegmentedTab<Page>=>({value,label:tabs[value],id:'cluskit
 const tabItems=[tab('mcp'),tab('policy'),tab('recovery'),tab('skills')] as const
 const navId='cluskit-ops'
 const dialog=()=>document.querySelector<HTMLElement>('[role=dialog][data-shortcut-modal=settings]')
-const nav=()=>dialog()?.querySelector<HTMLElement>('[data-cluskit-settings-glyph]')?.closest('button')
+// The host exposes no section opener to settings.section, and the row has no
+// section id in the DOM. Mark our native icon, not the translated label or glyph.
+const navIconClass='cluskit-settings-nav-icon'
+const nav=()=>dialog()?.querySelector('nav button .'+navIconClass)?.closest('button')
 const names=new Set(['Models','模型','模型设定','模型設定','モデル','Modelos','Modèles','Modelle','Модели'])
 export function installSettings(ctx:Context,store:AssistantStore){
  const slots=ctx.get('slots') as unknown as SlotRegistry
@@ -64,10 +67,20 @@ export function installSettings(ctx:Context,store:AssistantStore){
   const timeout=setTimeout(()=>stop(true),8000)
   const stop=(expire=true)=>{observe.disconnect();clearTimeout(timeout);disposeJump=undefined;if(expire)pending=undefined}
   disposeJump=stop;observe.observe(document.body,{childList:true,subtree:true})
-  if(dialog()){e.preventDefault();nav()?.click();stop(false)}
+  if(dialog()){e.preventDefault();const button=nav();if(button){button.click();stop(false)}}
  };window.addEventListener('cluskit-ui:settings',jump);return()=>{disposeJump?.();window.removeEventListener('cluskit-ui:settings',jump)}},'cluskit: native settings deep link')
+ registerSettingsSection(slots,Settings)
+}
+
+export function installUnavailableSettings(slots:SlotRegistry){
+ registerSettingsSection(slots,()=><section className="cluskit-settings" role="status" data-testid="cluskit-assistant-unavailable">
+  <p>运维助手未启用，仅普通会话可用。</p>
+  <p>当前宿主未提供助手所需的原生输入接口。</p>
+ </section>)
+}
+
+function registerSettingsSection(slots:SlotRegistry,Settings:(props:{close:()=>void})=>React.ReactElement){
  slots.inject('settings.section',()=>slots.register({name:'settings.section',id:navId,order:72,label:()=> 'Cluskit 运维'},Settings))
  slots.inject('settings.section.icon',()=>slots.register({name:'settings.section.icon',id:navId},({size})=>
-  <svg data-cluskit-settings-glyph="" aria-hidden="true" width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
-   <path d="M3 5h14M3 10h14M3 15h14M7 3v4m6 1v4m-5 1v4"/></svg>))
+  <IconSlidersTwoOutlineRegular size={size} className={navIconClass}/>))
 }

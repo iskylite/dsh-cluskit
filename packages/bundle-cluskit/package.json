@@ -1,13 +1,18 @@
 {
   "name": "@cluskit/bundle-cluskit",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "type": "module",
   "files": [
     "dist",
     "cordis.patch.yml",
     "control-plane.mjs",
-    "CONTROL-PLANE.md"
+    "cognition.mjs",
+    "CONTROL-PLANE.md",
+    "assistant-headless.mjs",
+    "assistant-headless.md",
+    "watchdog.mjs",
+    "WATCHDOG.md"
   ],
   "exports": {
     "./package.json": "./package.json"

@@ -1,11 +1,16 @@
+import {previewIncidentReviewIn,consumeIncidentReviewsIn} from './incident-retrospective.ts'
+import type {RuntimeOwner} from '@cluskit/plugin-ops-store'
 import { randomUUID } from 'node:crypto'
 import type { SQLOutputValue } from 'node:sqlite'
-import type { OpsDatabase } from '@cluskit/plugin-ops-store'
+import {assistantObjectScopeSql,currentAssistantIn,type OpsDatabase,type OpsStore} from '@cluskit/plugin-ops-store'
 import { ReasoningEffortId, type GenerateOptions, type LlmRuntime, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm'
 import { attachSkillDependencies } from './drift-guard.ts'
 import { publishedMarkdown, requireSkillName, sha, SkillProjection } from './skill-publish.ts'
+import {skillBodyByteLimit} from './skill-contract.ts'
+import {projectionCorrectionIn,projectionCurrentIn,type ProjectionReceipt} from './projection-correction.ts'
+import {assertPortableExperience,draftExperience} from './experience-worker.ts'
 
-type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
+type Store=Pick<OpsDatabase,'readTx'|'writeTx'>&Pick<OpsStore,'controlPlane'>
 type Row=Record<string,SQLOutputValue>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 export interface EvalPolicy { revision:number; provider:string|null; model:string|null; reasoningEffort:string|null }
@@ -22,16 +27,21 @@ export interface ReplayReport {
   forbiddenHits:number;forbiddenRate:number;elapsedMs:number;usageCoverage:{known:number;total:number};eligible:boolean;cases:ReplayCaseReport[];
 }
 export interface CorrectionSource {sessionId:string;messageId:string;seq:number}
-export interface CorrectionRequest {taskId:string;assistantMessageId:string;correction:string;counterArtifactId?:string}
+export interface CorrectionRequest {taskId:string;assistantMessageId:string;projectionId?:string;correction:string;counterArtifactId?:string}
 export interface ProposalRequest {candidateId:string;skillId:string;draftMarkdown:string;suiteId:string;expectedPolicyRevision:number}
-type Source={taskId:string;scope:string;entities:string[];evidence:string;at:number;entityDigest:string;unavailable?:true;localMessage?:CorrectionSource}
-type Production={skillId:string;version:number;revision:number;scope:string;body:string;taskIds:string[]|null;bodyHash:string}
+type PendingCorrection={
+  version:1; correction:string; counter:string|null; contractRevision:number; summary:string;
+  generation:number; assistantId:string; bindingRevision:number; controlRevision:number; inputSha256:string
+}
+type Source={taskId:string;scope:string;entities:string[];evidence:string;at:number;entityDigest:string;acceptanceSha256?:string;pendingCorrection?:PendingCorrection;draftReceipt?:ReturnType<typeof draftExperience>['receipt'];unavailable?:true;localMessage?:CorrectionSource;projection?:ProjectionReceipt}
+type Production={skillId:string;version:number;revision:number;scope:string;body:string;taskIds:string[]|null;bodyHash:string;withheld?:true}
 type Snapshot={
   row:Row;binding:Row;policy:LivePolicy;suite:ReplayInput[];suiteDigest:string;
   candidateBody:string;candidateTaskIds:string[];production:Production[];basis:string;generation:number
 }
 export interface ReplayServiceOpts {
   now?:()=>number
+  getProjectionSession?:(sessionId:string)=>Promise<unknown>
   getAssistantSource?:(sessionId:string,messageId:string)=>Promise<CorrectionSource|null>
 }
 
@@ -41,7 +51,7 @@ const ID=/^[a-zA-Z0-9][a-zA-Z0-9_.:@/+\-]{0,249}$/
 const fail=(error:string):never=>{throw new Error(error)}
 const normalized=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\p{White_Space}+/gu,' ').trim()
 function identifier(v:unknown):string {return typeof v==='string'&&ID.test(v)?v:fail('rsi_invalid_identifier')}
-function markdown(v:unknown,max=32*1024):string {
+function markdown(v:unknown,max=skillBodyByteLimit):string {
   if(typeof v!=='string'||!v.trim()||Buffer.byteLength(v)>max||/[\0\x01-\x08\x0b\x0c\x0e-\x1f]/.test(v)||
     /<\/?(?:script|iframe|object|embed|svg|html)\b|(?:javascript|file):/i.test(v)||RISKY_SECRET.test(v))fail('rsi_invalid_or_sensitive_text')
   return (v as string).trim()
@@ -127,18 +137,80 @@ function candidateSummary(db:Tx,taskId:string,scope:string):{text:string;entitie
   const source=`任务范围：${scope}。对象类型：${[...kinds].sort().map(([k,v])=>`${k} ${v}`).join('、')||'无' }。执行凭据计数：${trace.map(r=>`${String(r.kind)}/${String(r.effect_state)} ${String(r.n)}`).join('、')||'无'}。`
   return {entities:objects,text:unavailable?source+'对象范围过大，不能自动评测或签核。':source,unavailable}
 }
-function freezeCandidate(db:Tx,key:string,kind:'accepted_task'|'user_correction',source:Source,summary:string,draft:string,counter:string|null,now:number):string{
-  const existing=db.prepare('SELECT candidate_id FROM rsi_candidate_sources WHERE source_key=?').get(key)
+// Immutable input receipt. Bind the source fact, logical owner, current display
+// fence, task control fence and restore generation, not the lifetime of a PID.
+function queuedDigest(source:Source,p:Omit<PendingCorrection,'inputSha256'>){
+  return sha(JSON.stringify([p.version,p.generation,p.assistantId,p.bindingRevision,p.controlRevision,p.contractRevision,
+    source.taskId,source.localMessage?.sessionId,source.localMessage?.messageId,source.localMessage?.seq,
+    // Old assistant/message receipts keep their exact original digest.
+    ...(source.projection?[source.projection]:[]),source.evidence,source.at,source.scope,source.entities,source.entityDigest,p.correction,p.counter,p.summary]))
+}
+function freezeCandidate(db:Tx,key:string,kind:'accepted_task'|'user_correction',source:Source,summary:string,draft:string,counter:string|null,now:number,enqueueOnly=false):string{
+  const existing=db.prepare('SELECT candidate_id,source_json FROM rsi_candidate_sources WHERE source_key=?').get(key)
   if(existing){
-    const before=db.prepare('SELECT draft_skill_md,counter_artifact_id FROM experience_candidates WHERE candidate_id=?').get(existing.candidate_id!)
-    if(before?.draft_skill_md!==draft||before.counter_artifact_id!==counter)fail('revision_conflict')
+    const before=db.prepare('SELECT draft_skill_md,counter_artifact_id,status FROM experience_candidates WHERE candidate_id=?').get(existing.candidate_id!)
+    const previous=detach<Source>(existing,'source_json')
+    if(before?.status==='rejected'||!sourceAcceptanceCurrent(db,previous,true))fail('rsi_stale_candidate_source')
+    if(JSON.stringify(previous.projection)!==JSON.stringify(source.projection))fail('revision_conflict')
+    const same=previous.pendingCorrection?previous.pendingCorrection.correction===draft:previous.draftReceipt
+      ? previous.draftReceipt.correctionSha256===sha(draft)&&previous.draftReceipt.bodySha256===sha(String(before?.draft_skill_md))
+      : before?.draft_skill_md===draft
+    if(!same||before?.counter_artifact_id!==counter)fail('revision_conflict')
     return String(existing.candidate_id)
+  }
+  // Keep rejected evidence as such. Never infer an approved Skill from a successful operation.
+  if(!source.unavailable){
+    const task=db.prepare('SELECT current_contract_revision,scope_label,control_revision FROM tasks WHERE id=?').get(source.taskId)
+    if(!task||scopeLabel(task.scope_label)!==source.scope||!sourceAcceptanceCurrent(db,source))throw Error('rsi_stale_candidate_source')
+    const event={taskId:source.taskId,evidence:key,scope:source.scope,contractRevision:Number(task.current_contract_revision),summary}
+    if(enqueueOnly&&kind==='user_correction'){
+      // Split UI can bind an owner event, never consume it. An empty body is not a proposal.
+      assertPortableExperience(summary)
+      const owner=currentAssistantIn(db)!
+      const pending={version:1 as const,correction:draft,counter,contractRevision:event.contractRevision,summary,
+        generation:assertNotQuarantined(db),assistantId:owner.assistantId,bindingRevision:owner.revision,controlRevision:Number(task.control_revision)}
+      source={...source,pendingCorrection:{...pending,inputSha256:queuedDigest(source,pending)}}
+      draft=''
+    }else{
+      const result=draftExperience(kind==='accepted_task'?{...event,kind,proof:source.acceptanceSha256!}:
+        {...event,kind,correction:draft,counter,...(source.projection?{sourceKind:'projection' as const}:{})})
+      source={...source,draftReceipt:result.receipt}
+      draft=result.body
+    }
   }
   const id=randomUUID()
   db.prepare('INSERT INTO experience_candidates(candidate_id,task_id,source_kind,counter_artifact_id,summary,draft_skill_md,status,created_at) VALUES(?,?,?,?,?,?,?,?)')
     .run(id,source.taskId,kind,counter,summary,draft,source.unavailable?'rejected':'pending',now)
   db.prepare('INSERT INTO rsi_candidate_sources(candidate_id,source_key,source_json) VALUES(?,?,?)').run(id,key,JSON.stringify(source))
   return id
+}
+function queuedDraft(source:Source,event:PendingCorrection):string{
+  return draftExperience({kind:'user_correction',scope:source.scope,evidence:source.evidence,taskId:source.taskId,
+    summary:event.summary,correction:event.correction,contractRevision:event.contractRevision,counter:event.counter,
+    ...(source.projection?{sourceKind:'projection' as const}:{})}).body
+}
+/** Same immutable source and candidate id after crashes. Never retry by creating a new event. */
+function consumeCorrections(db:Tx){
+  const rows=db.prepare(`SELECT e.candidate_id,e.task_id,e.counter_artifact_id,s.source_json,s.source_key
+    FROM experience_candidates e JOIN rsi_candidate_sources s USING(candidate_id)
+    WHERE e.status='pending' AND e.source_kind='user_correction' AND e.draft_skill_md=''
+    ORDER BY e.created_at,e.candidate_id LIMIT 32`).all()
+  for(const row of rows){
+    const source=detach<Source>(row,'source_json'),event=source.pendingCorrection!
+    let draft=''
+    if(event?.version===1&&(source.localMessage||source.projection)&&source.taskId===row.task_id&&source.evidence===row.source_key&&!source.unavailable&&
+      sourceAcceptanceCurrent(db,source,true)&&sourceParsersCurrent(db,source.taskId)&&
+      sha(JSON.stringify(entityProof(db,source.entities)))===source.entityDigest&&
+      event.counter===row.counter_artifact_id&&(!event.counter||db.prepare('SELECT 1 FROM publications WHERE artifact_id=? AND task_id=?').get(event.counter,source.taskId))){
+      try{
+        draft=queuedDraft(source,event)
+      }catch(error){
+        if(!(error instanceof Error)||!['skill_body_size_invalid','rsi_invalid_or_sensitive_text','rsi_invalid_experience_source'].includes(error.message))throw error
+      }
+    }
+    db.prepare("UPDATE experience_candidates SET status=?,draft_skill_md=? WHERE candidate_id=? AND status='pending' AND draft_skill_md=''")
+      .run(draft?'pending':'rejected',draft,row.candidate_id!)
+  }
 }
 function assertNotQuarantined(db:Tx){
   const runtime=state(db)
@@ -167,8 +239,22 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
   if(central.some(p=>p.mode==='deterministic_only'))throw new Error('rsi_eval_disabled')
   const suite=validateSuite(detach<ReplayInput[]>(su,'cases_json'))
   const production=skills(db).filter(p=>suite.some(c=>applies(p.scope,c.scope_label)))
+  // Replay is a reader of production guidance too. An active row does not
+  // prove its source is still current. Retain only the excluded reference
+  // in this snapshot, never change the historical signature or its metrics.
+  for(const item of production){
+    try{assertSignedSkillCurrentIn(db,item.skillId,item.version)}
+    catch(error){
+      if(!(error instanceof Error)||!['worker_skill_source_stale','rsi_invalid_or_sensitive_text'].includes(error.message))throw error
+      item.withheld=true
+      item.body=''
+    }
+  }
   const entities=detach<string[]>(binding,'entity_refs_json')
   const candidateBody=markdown(row.draft_markdown)
+  // A replay/sign request can refer to a proposal frozen by an older binary.
+  assertPortableExperience(candidateBody)
+  assertPortableExperience(String(binding.target_scope))
   const sourceRow=db.prepare('SELECT source_json FROM rsi_candidate_sources WHERE candidate_id=?').get(row.candidate_id!)
   if(!sourceRow||typeof sourceRow.source_json!=='string'||binding.source_digest!==sha(sourceRow.source_json))throw new Error('rsi_source_changed')
   const source=detach<Source>(sourceRow,'source_json')
@@ -179,7 +265,9 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
     target:binding.target_scope,origin:binding.source_digest,entities:entityProof(db,entities),
     epoch:evaluationEpoch(db,source),
     versionCursor:db.prepare('SELECT max(version) v FROM skill_bundles WHERE skill_id=?').get(row.skill_id!)?.v??null,
-    production:production.map(p=>[p.skillId,p.version,p.revision,p.scope,p.bodyHash,p.taskIds]),
+    // Preserve existing valid bases byte for byte; a withdrawal invalidates
+    // a pending send, the final result write and any later human signing.
+    production:production.map(p=>[p.skillId,p.version,p.revision,p.scope,p.bodyHash,p.taskIds,...(p.withheld?['withheld']:[])]),
   }))
   return {row,binding,policy:live as LivePolicy,suite,suiteDigest:String(su.digest),
     candidateBody,candidateTaskIds:detach<string[]>(binding,'source_task_ids_json'),production,basis,generation}
@@ -193,6 +281,11 @@ function preparedArms(s:Snapshot,c:ReplayInput){
   const available:Production[]=[]
   let bytes=0
   for(const p of inScope){
+    if(p.withheld)continue
+    // RSI-origin production skills can predate the portability gate.
+    if(p.taskIds!==null){
+      try{assertPortableExperience(p.body)}catch{continue}
+    }
     if((p.taskIds===null&&c.holdout_task_ids.length>0)||p.taskIds?.some(t=>c.holdout_task_ids.includes(t))||
       collision(p.body,c)||includesHeldId(p.body,held)||RISKY_SECRET.test(p.body)||bytes+Buffer.byteLength(p.body)>64*1024)continue
     available.push(p)
@@ -269,14 +362,59 @@ function parserLinks(db:Tx,taskId:string):ParserLink[]{
   }
   return [...found.values()].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))
 }
-function sourceAcceptanceCurrent(db:Tx,source:Source):boolean{
-  if(source.localMessage)return true
-  if(source.evidence.startsWith('task:'))return db.prepare(`SELECT 1 FROM task_acceptances a JOIN tasks t ON t.id=a.task_id
-    WHERE a.id=? AND a.task_id=? AND a.decision='accepted' AND t.status='completed' AND t.current_contract_revision=a.task_revision`)
-    .get(source.evidence.slice(5),source.taskId)!==undefined
-  if(source.evidence.startsWith('pod:'))return db.prepare(`SELECT 1 FROM pod_acceptance_bases a JOIN pod_deliveries p ON a.delivery_id=p.delivery_id
-    WHERE a.acceptance_id=? AND p.task_id=? AND p.stage IN ('accepted','activated') AND p.accepted_at=a.accepted_at`)
-    .get(source.evidence.slice(4),source.taskId)!==undefined
+function correctionFactIn(db:Tx,taskId:string,source:CorrectionSource):boolean{
+  return db.prepare(`SELECT 1 FROM task_turn_facts f JOIN task_turns t USING(session_id,turn)
+    WHERE f.session_id=? AND f.seq=? AND f.event_type='assistant/message' AND t.task_id=?`)
+    .get(source.sessionId,source.seq,taskId)!==undefined
+}
+function sourceAcceptanceCurrent(db:Tx,source:Source,allowQueued=false):boolean{
+  const assistant=currentAssistantIn(db)
+  if(!assistant)return false
+  const task=db.prepare('SELECT current_contract_revision,scope_label,control_revision FROM tasks t WHERE t.id=? AND '+assistantObjectScopeSql('task','t.id'))
+    .get(source.taskId,assistant.displaySessionId)
+  if(!task||String(task.scope_label).trim()!==source.scope||
+    source.draftReceipt&&task.current_contract_revision!==source.draftReceipt.contractRevision||
+    source.pendingCorrection&&task.current_contract_revision!==source.pendingCorrection.contractRevision)return false
+  const queued=source.pendingCorrection
+  if(queued&&(queued.version!==1||queued.generation!==state(db).generation||queued.assistantId!==assistant.assistantId||
+    queued.bindingRevision!==assistant.revision||queued.controlRevision!==task.control_revision||
+    queued.inputSha256!==queuedDigest(source,queued)))return false
+  if(queued){
+    const candidate=db.prepare(`SELECT e.* FROM experience_candidates e JOIN rsi_candidate_sources s USING(candidate_id)
+      WHERE s.source_key=? AND e.source_kind='user_correction'`).get(source.evidence)
+    if(!candidate||candidate.status==='rejected'||candidate.task_id!==source.taskId||candidate.summary!==queued.summary||
+       candidate.counter_artifact_id!==queued.counter)return false
+    // The immutable input receipt and versioned renderer fix the only valid
+    // output. A nonempty candidate alone never authorizes proposal or reuse.
+    if(candidate.draft_skill_md===''?(!allowQueued||candidate.status!=='pending'):candidate.draft_skill_md!==queuedDraft(source,queued))return false
+  }
+  if(source.projection){
+    const receipt=source.projection
+    return !source.localMessage&&receipt.taskId===source.taskId&&
+      source.evidence==='correction:'+sha(JSON.stringify([source.taskId,receipt.sessionId,receipt.messageId]))&&
+      projectionCurrentIn(db,receipt)&&JSON.stringify(boundedEntities(db,source.taskId))===JSON.stringify(source.entities)&&
+      sha(JSON.stringify(entityProof(db,source.entities)))===source.entityDigest
+  }
+  if(source.localMessage){
+    const {sessionId,messageId}=source.localMessage
+    return source.evidence==='correction:'+sha(JSON.stringify([source.taskId,sessionId,messageId]))&&
+      correctionFactIn(db,source.taskId,source.localMessage)
+  }
+  if(source.evidence.startsWith('task:')){
+    const acceptance=db.prepare(`SELECT a.verified_output_sha256 FROM task_acceptances a JOIN tasks t ON t.id=a.task_id
+      WHERE a.id=? AND a.task_id=? AND a.decision='accepted' AND a.decided_at=? AND t.status='completed'
+        AND t.current_contract_revision=a.task_revision AND length(a.verified_output_sha256)=64
+        AND a.verified_output_sha256 NOT GLOB '*[^0-9a-f]*'`).get(source.evidence.slice(5),source.taskId,source.at)
+    // Older immutable sources bound only the original acceptance ID and time.
+    return !!acceptance&&(source.acceptanceSha256===undefined||acceptance.verified_output_sha256===source.acceptanceSha256)
+  }
+  if(source.evidence.startsWith('pod:')||source.evidence.startsWith('node:')){
+    const acceptance=db.prepare(`SELECT a.coverage_digest FROM pod_acceptance_bases a JOIN pod_deliveries p ON a.delivery_id=p.delivery_id
+      JOIN ops_assets asset ON asset.object_ref=p.pod_ref AND asset.kind=p.scope_kind
+      WHERE a.acceptance_id=? AND p.task_id=? AND p.scope_kind=? AND p.stage IN ('accepted','activated') AND p.accepted_at=a.accepted_at AND a.accepted_at=?`)
+      .get(source.evidence.slice(source.evidence.indexOf(':')+1),source.taskId,source.evidence.startsWith('node:')?'node':'pod',source.at)
+    return !!acceptance&&(source.acceptanceSha256===undefined||acceptance.coverage_digest===source.acceptanceSha256)
+  }
   return false
 }
 function sourceParsersCurrent(db:Tx,taskId:string):boolean{
@@ -305,6 +443,42 @@ function evaluationEpoch(db:Tx,source:Source):string{
       }):[],
     parsers,
   ]))
+}
+/** Shared deterministic owner transaction, including headless operation without a model profile. */
+export function syncExperienceIn(db:Tx,now:()=>number=Date.now,owner?:RuntimeOwner):{newCandidates:number}{
+  if(state(db).quarantine)return {newCandidates:0}
+  const assistant=currentAssistantIn(db)
+  if(!assistant)return {newCandidates:0}
+  consumeCorrections(db)
+  const accepted=db.prepare(`SELECT t.id,t.scope_label,'task:'||a.id AS evidence,a.decided_at AS at,a.verified_output_sha256 AS proof
+     FROM task_acceptances a JOIN tasks t ON t.id=a.task_id AND t.current_contract_revision=a.task_revision
+     WHERE a.decision='accepted' AND t.status='completed' AND length(a.verified_output_sha256)=64
+       AND a.verified_output_sha256 NOT GLOB '*[^0-9a-f]*'
+       AND ${assistantObjectScopeSql('task','t.id')}
+       AND NOT EXISTS(SELECT 1 FROM rsi_candidate_sources s WHERE s.source_key='task:'||a.id)
+    UNION ALL
+    SELECT t.id,t.scope_label,(CASE p.scope_kind WHEN 'node' THEN 'node:' ELSE 'pod:' END)||a.acceptance_id,a.accepted_at,a.coverage_digest
+     FROM pod_acceptance_bases a JOIN pod_deliveries p ON a.delivery_id=p.delivery_id
+     JOIN ops_assets asset ON asset.object_ref=p.pod_ref AND asset.kind=p.scope_kind
+     JOIN tasks t ON t.id=p.task_id WHERE p.stage IN ('accepted','activated') AND a.accepted_at=p.accepted_at
+       AND ${assistantObjectScopeSql('task','t.id')} AND NOT EXISTS(
+       SELECT 1 FROM rsi_candidate_sources s WHERE s.source_key=(CASE p.scope_kind WHEN 'node' THEN 'node:' ELSE 'pod:' END)||a.acceptance_id)
+    ORDER BY at,evidence LIMIT 32`).all(assistant.displaySessionId,assistant.displaySessionId)
+  let created=owner?consumeIncidentReviewsIn(db,owner,now):0
+  for(const a of accepted){
+    if(typeof a.proof!=='string'||! /^[a-f0-9]{64}$/.test(a.proof))continue
+    const taskId=String(a.id)
+    let scope='scope-unavailable',unknown=false
+    try{const label=scopeLabel(a.scope_label);assertPortableExperience(label);scope=label}catch{unknown=true}
+    const summary=candidateSummary(db,taskId,scope)
+    const late=summary.entities.some(ref=>db.prepare('SELECT 1 FROM asset_drift_events WHERE object_ref=? AND observed_at>? LIMIT 1').get(ref,a.at!)!==undefined)
+    const source:Source={taskId,scope,entities:summary.entities,evidence:String(a.evidence),at:Number(a.at),acceptanceSha256:a.proof,entityDigest:sha(JSON.stringify(entityProof(db,summary.entities))),
+      ...(summary.unavailable||unknown||late?{unavailable:true}:{})}
+    const draft=`参考已签收凭据及以下执行摘要；排查新对象前重新确认范围、现场条件和证据时效。\n\n${summary.text}`
+    freezeCandidate(db,source.evidence,'accepted_task',source,summary.text,draft,null,now())
+    created++
+  }
+  return {newCandidates:created}
 }
 export class ReplayEval {
   private readonly now:()=>number
@@ -344,77 +518,119 @@ export class ReplayEval {
   }
   /** Pull authoritative acceptance rows, never terminal execution or client claims. Safe at startup and after true acceptance. */
   syncAccepted():{newCandidates:number}{
-    return this.store.writeTx(db=>{
-      if(state(db).quarantine)return {newCandidates:0}
-      const accepted=db.prepare(`SELECT t.id,t.scope_label,'task:'||a.id AS evidence,a.decided_at AS at,a.verified_output_sha256 AS proof
-         FROM task_acceptances a JOIN tasks t ON t.id=a.task_id AND t.current_contract_revision=a.task_revision
-         WHERE a.decision='accepted' AND t.status='completed' AND length(a.verified_output_sha256)=64
-           AND a.verified_output_sha256 NOT GLOB '*[^0-9a-f]*'
-           AND t.session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1)
-           AND NOT EXISTS(SELECT 1 FROM rsi_candidate_sources s WHERE s.source_key='task:'||a.id)
-        UNION ALL
-        SELECT t.id,t.scope_label,'pod:'||a.acceptance_id,a.accepted_at,a.coverage_digest
-         FROM pod_acceptance_bases a JOIN pod_deliveries p ON a.delivery_id=p.delivery_id
-         JOIN tasks t ON t.id=p.task_id WHERE p.stage IN ('accepted','activated') AND a.accepted_at=p.accepted_at
-           AND t.session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1) AND NOT EXISTS(
-           SELECT 1 FROM rsi_candidate_sources s WHERE s.source_key='pod:'||a.acceptance_id)
-        ORDER BY at,evidence LIMIT 32`).all()
-      let created=0
-      for(const a of accepted){
-        if(typeof a.proof!=='string'||! /^[a-f0-9]{64}$/.test(a.proof))continue
-        const taskId=String(a.id)
-        let scope='scope-unavailable',unknown=false
-        try{scope=scopeLabel(a.scope_label)}catch{unknown=true}
-        const summary=candidateSummary(db,taskId,scope)
-        const late=summary.entities.some(ref=>db.prepare('SELECT 1 FROM asset_drift_events WHERE object_ref=? AND observed_at>? LIMIT 1').get(ref,a.at!)!==undefined)
-        const source:Source={taskId,scope,entities:summary.entities,evidence:String(a.evidence),at:Number(a.at),entityDigest:sha(JSON.stringify(entityProof(db,summary.entities))),
-          ...(summary.unavailable||unknown||late?{unavailable:true}:{})}
-        const draft=`参考已签收凭据及以下执行摘要；排查新对象前重新确认范围、现场条件和证据时效。\n\n${summary.text}`
-        freezeCandidate(db,source.evidence,'accepted_task',source,summary.text,draft,null,this.now())
-        created++
-      }
-      return {newCandidates:created}
+    if(this.store.controlPlane?.role==='ui')return {newCandidates:0}
+    return this.store.writeTx(db=>syncExperienceIn(db,this.now))
+  }
+  /** Explicit owner request only, never part of the runtime task poll. One
+   * bounded page is filtered before and after the host read. A cursor orders
+   * rows within that task fence, never authorizes a read or a correction. */
+  previewIncidentReview(q:Parameters<typeof previewIncidentReviewIn>[1],principalKind:unknown,
+    matchesConfigIn:Parameters<typeof previewIncidentReviewIn>[3]){
+    if(principalKind!=='owner')return fail('rsi_owner_required')
+    if(this.signal.signal.aborted)return {state:'unavailable'} as const
+    return this.store.readTx(db=>previewIncidentReviewIn(db,q,principalKind,matchesConfigIn))
+  }
+  async listCorrectionSources(q:{sessionId:string;taskId:string;limit?:number;before?:string},principalKind?:string){
+    if(principalKind!=='owner')return fail('rsi_owner_required')
+    const taskId=identifier(q.taskId),sessionId=identifier(q.sessionId),limit=q.limit===undefined?5:q.limit
+    if(!INTEGER(limit)||limit>5)fail('invalid_rsi_request')
+    const before=q.before===undefined?undefined:identifier(q.before)
+    const fence=(db:Tx)=>{
+      const owner=currentAssistantIn(db),generation=assertNotQuarantined(db)
+      const task=db.prepare(`SELECT t.current_contract_revision,t.control_revision,t.revision
+        FROM tasks t JOIN assistant_task_owners o ON o.task_id=t.id
+        WHERE t.id=? AND t.session_id=? AND o.assistant_id=? AND t.control_intent='run' AND t.status<>'cancelled'`)
+        .get(taskId,sessionId,owner?.assistantId??null)
+      if(!owner||owner.displaySessionId!==sessionId||!task)return fail('rsi_task_not_found')
+      return {sessionId,taskId,assistantId:owner.assistantId,bindingRevision:owner.revision,generation,
+        taskRevision:Number(task.revision),contractRevision:Number(task.current_contract_revision),controlRevision:Number(task.control_revision)}
+    }
+    const cursor=(scope:ReturnType<typeof fence>,row:number)=>row+':'+sha(JSON.stringify([scope,row]))
+    const {scope,rows}=this.store.readTx(db=>{
+      const scope=fence(db),bound=before===undefined?Number.MAX_SAFE_INTEGER:Number(before.split(':')[0])
+      if(!INTEGER(bound)||before!==undefined&&cursor(scope,bound)!==before)fail('rsi_invalid_cursor')
+      const rows=db.prepare(`SELECT p.rowid AS pos,p.projection_id,p.message_id,p.content
+        FROM assistant_projection_outbox p JOIN assistant_projection_owners o USING(projection_id)
+        JOIN assistant_projection_deliveries d USING(projection_id,assistant_id)
+        WHERE p.rowid<? AND p.session_id=? AND o.assistant_id=? AND p.kind='reply' AND p.projected_at IS NOT NULL
+          AND d.message_id=p.message_id AND d.display_session_id=p.session_id AND d.projected_at IS NOT NULL
+          AND length(CAST(p.content AS BLOB)) BETWEEN 1 AND 49152
+          AND EXISTS(SELECT 1 FROM work_mandates m WHERE m.task_id=? AND m.assistant_id=o.assistant_id
+            AND m.contract_revision=? AND m.issued_control=? AND m.generation=? AND m.binding_revision=?
+            AND m.issuer_input_id IS p.input_id AND m.issuer_command_id IS p.owner_command_id
+            AND NOT EXISTS(SELECT 1 FROM work_mandate_revocations r WHERE r.mandate_id=m.mandate_id))
+        ORDER BY p.rowid DESC LIMIT ?`).all(bound,sessionId,scope.assistantId,taskId,scope.contractRevision,scope.controlRevision,
+          scope.generation,scope.bindingRevision,limit+1)
+      return {scope,rows}
+    })
+    const snapshot=rows.length?await this.options.getProjectionSession?.(sessionId):null
+    if(rows.length&&!snapshot)fail('rsi_correction_source_unverified')
+    return this.store.readTx(db=>{
+      if(JSON.stringify(scope)!==JSON.stringify(fence(db)))fail('revision_conflict')
+      const items=rows.slice(0,limit).flatMap(row=>{
+        const messageId=String(row.message_id),projectionId=String(row.projection_id),content=String(row.content)
+        const receipt=projectionCorrectionIn(db,{...scope,messageId,projectionId},snapshot,principalKind)
+        if(!receipt||receipt.contentSha256!==sha(content))return []
+        const key='correction:'+sha(JSON.stringify([taskId,sessionId,messageId]))
+        const recorded=!!db.prepare('SELECT 1 FROM rsi_candidate_sources WHERE source_key=?').get(key)
+        return [{messageId,projectionId,seq:receipt.seq,content,contentSha256:receipt.contentSha256,recorded}]
+      })
+      return {taskId,generation:scope.generation,bindingRevision:scope.bindingRevision,taskRevision:scope.taskRevision,
+        controlRevision:scope.controlRevision,contractRevision:scope.contractRevision,items,
+        ...(rows.length>limit?{nextCursor:cursor(scope,Number(rows[limit-1]!.pos))}:{})}
     })
   }
-  async markCorrection(q:CorrectionRequest):Promise<{candidateId:string}>{
+  async markCorrection(q:CorrectionRequest,principalKind?:string):Promise<{candidateId:string}>{
     const taskId=identifier(q.taskId),messageId=identifier(q.assistantMessageId)
+    const projectionId=q.projectionId===undefined?undefined:identifier(q.projectionId)
+    if(projectionId&&principalKind!=='owner')throw new Error('rsi_owner_required')
     const correction=markdown(q.correction)
+    assertPortableExperience(correction)
     const counter=q.counterArtifactId===undefined?null:identifier(q.counterArtifactId)
     const before=this.store.readTx(db=>{
       const generation=assertNotQuarantined(db)
-      const task=db.prepare('SELECT id,session_id,revision FROM tasks WHERE id=? AND session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1)').get(taskId)
+      const task=db.prepare('SELECT id,session_id,revision,current_contract_revision,control_revision FROM tasks WHERE id=? AND session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1)').get(taskId)
       if(!task)throw new Error('rsi_task_not_found')
-      return {sessionId:String(task.session_id),revision:Number(task.revision),generation}
+      return {sessionId:String(task.session_id),revision:Number(task.revision),generation,
+        bindingRevision:currentAssistantIn(db)?.revision??0,contractRevision:Number(task.current_contract_revision),controlRevision:Number(task.control_revision)}
     })
-    const sourceRef=await this.options.getAssistantSource?.(before.sessionId,messageId)
-    if(!sourceRef||!INTEGER(sourceRef.seq)||sourceRef.sessionId!==before.sessionId||sourceRef.messageId!==messageId)
+    // Never fall back between a projected reply and a native model message.
+    const snapshot=projectionId?await this.options.getProjectionSession?.(before.sessionId):undefined
+    const sourceRef=projectionId?undefined:await this.options.getAssistantSource?.(before.sessionId,messageId)
+    if(!projectionId&&(!sourceRef||!INTEGER(sourceRef.seq)||sourceRef.sessionId!==before.sessionId||sourceRef.messageId!==messageId))
       throw new Error('rsi_correction_source_unverified')
     return this.store.writeTx(db=>{
       if(assertNotQuarantined(db)!==before.generation)throw new Error('revision_conflict')
       const task=db.prepare('SELECT session_id,revision,scope_label FROM tasks WHERE id=? AND session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1)').get(taskId)
-      const fact=db.prepare(`SELECT 1 AS found FROM task_turn_facts f JOIN task_turns t USING(session_id,turn)
-        WHERE f.session_id=? AND f.seq=? AND f.event_type='assistant/message' AND t.task_id=?`).get(before.sessionId,sourceRef.seq,taskId)
-      if(task?.session_id!==before.sessionId||task.revision!==before.revision||!fact)throw new Error('rsi_correction_source_unverified')
+      const projection=projectionId?projectionCorrectionIn(db,{...before,taskId,messageId,projectionId},snapshot,principalKind):null
+      if(task?.session_id!==before.sessionId||task.revision!==before.revision||
+        (projectionId?!projection:!sourceRef||!correctionFactIn(db,taskId,sourceRef)))
+        throw new Error('rsi_correction_source_unverified')
       if(counter!==null&&!db.prepare('SELECT 1 FROM publications WHERE artifact_id=? AND task_id=?').get(counter,taskId))
         throw new Error('rsi_counter_artifact_not_in_task')
       const scope=scopeLabel(task.scope_label),summary=candidateSummary(db,taskId,scope)
+      assertPortableExperience(summary.text)
       const key=`correction:${sha(JSON.stringify([taskId,before.sessionId,messageId]))}`
-      const origin:Source={taskId,scope,entities:summary.entities,evidence:key,at:this.now(),entityDigest:sha(JSON.stringify(entityProof(db,summary.entities))),localMessage:sourceRef,
+      const origin:Source={taskId,scope,entities:summary.entities,evidence:key,at:this.now(),entityDigest:sha(JSON.stringify(entityProof(db,summary.entities))),
+        ...(projection?{projection}:{localMessage:sourceRef!}),
         ...(summary.unavailable?{unavailable:true}:{})}
-      return {candidateId:freezeCandidate(db,key,'user_correction',origin,summary.text,correction,counter,this.now())}
+      return {candidateId:freezeCandidate(db,key,'user_correction',origin,summary.text,correction,counter,this.now(),this.store.controlPlane?.role==='ui')}
     })
   }
   createProposal(q:ProposalRequest):{proposalId:string;revision:number}{
     const candidateId=identifier(q.candidateId),skillId=requireSkillName(q.skillId),suiteId=identifier(q.suiteId)
     const draft=markdown(q.draftMarkdown)
+    assertPortableExperience(draft)
     if(!INTEGER(q.expectedPolicyRevision))throw new Error('revision_conflict')
     return this.store.writeTx(db=>{
       assertNotQuarantined(db)
+      if(db.prepare("SELECT 1 FROM experience_candidates WHERE candidate_id=? AND source_kind='incident_recovery_review'").get(candidateId))
+        throw new Error('rsi_incident_review_draft_only')
       const configured=policy(db)
       if(!configured.provider||!configured.model||configured.revision!==q.expectedPolicyRevision)
         throw new Error('rsi_missing_eval_policy')
       const candidate=db.prepare(`SELECT e.task_id,s.source_json FROM experience_candidates e
-        JOIN rsi_candidate_sources s USING(candidate_id) WHERE e.candidate_id=?`).get(candidateId)
+        JOIN rsi_candidate_sources s USING(candidate_id) WHERE e.candidate_id=? AND e.draft_skill_md<>'' AND e.status<>'rejected'`).get(candidateId)
       const suite=db.prepare('SELECT cases_json,digest FROM rsi_eval_suites WHERE suite_id=?').get(suiteId)
       if(!candidate||typeof candidate.source_json!=='string'||!candidate.task_id||
         !suite||typeof suite.cases_json!=='string'||sha(suite.cases_json)!==suite.digest)throw new Error('rsi_invalid_proposal_source')
@@ -438,7 +654,7 @@ export class ReplayEval {
     // reconstructs candidates when no live listener existed during acceptance.
     this.syncAccepted()
     return this.store.readTx(db=>({
-      candidates:db.prepare(`SELECT e.* FROM experience_candidates e JOIN rsi_candidate_sources USING(candidate_id)
+      candidates:db.prepare(`SELECT e.* FROM experience_candidates e JOIN rsi_candidate_sources USING(candidate_id) WHERE e.draft_skill_md<>'' AND e.source_kind<>'incident_recovery_review'
         ORDER BY e.created_at DESC,e.candidate_id LIMIT 100`).all().map(r=>({
           candidateId:String(r.candidate_id),taskId:r.task_id===null?null:String(r.task_id),sourceKind:String(r.source_kind),
           summary:String(r.summary),draftMarkdown:String(r.draft_skill_md),status:String(r.status),
@@ -580,16 +796,22 @@ export class ReplayEval {
       const generation=assertNotQuarantined(db)
       const receipt=projectionReceipt(db,skillId,q.version,'active')
       if(receipt.revision!==q.revision)throw new Error('revision_conflict')
+      assertSignedSkillCurrentIn(db,skillId,q.version)
       return {generation,receipt}
     })
     const initial=capture()
+    const recheck=()=>{
+      const current=capture()
+      if(initial.generation!==current.generation||initial.receipt.digest!==current.receipt.digest)
+        throw new Error('revision_conflict')
+    }
     if(!await this.projection.verify(skillId,initial.receipt.body)){
+      // File verification can yield. Check before recreating even inert text.
+      recheck()
       if(await this.projection.publish(skillId,initial.receipt.body)!==initial.receipt.digest)
         throw new Error('rsi_projection_content_mismatch')
     }
-    const current=capture()
-    if(initial.generation!==current.generation||initial.receipt.digest!==current.receipt.digest)
-      throw new Error('revision_conflict')
+    recheck()
     return {skillId,version:q.version,revision:q.revision}
   }
   async rollbackOrDisable(q:{skillId:string;version:number;revision:number;restoreVersion?:number}):Promise<{skillId:string;revision:number;restoredVersion:number|null}>{
@@ -647,6 +869,8 @@ function signingSnapshot(db:Tx,id:string,revision:number,stale?:{skillId:string;
   return live
 }
 function projectionReceipt(db:Tx,skillId:string,version:number,stateName:'active'|'revoked'):{body:string;digest:string;revision:number}{
+  // A/B/C reviewed only the proposal's text in its frozen scope. A bundle
+  // with extra resources (including scripts) cannot inherit that receipt.
   const r=db.prepare(`SELECT b.instructions,b.body_sha256,b.source_sha256,b.approved_at,b.revision,
     f.content,f.sha256,f.size_bytes,e.report_json,e.forbidden_reuse_hits,e.total_cases
     FROM skill_bundles b JOIN rsi_skill_sources s USING(skill_id,version)
@@ -656,14 +880,25 @@ function projectionReceipt(db:Tx,skillId:string,version:number,stateName:'active
     JOIN skill_bundle_files f USING(skill_id,version)
     WHERE b.skill_id=? AND b.version=? AND b.review_state=? AND b.source_kind='rsi_proposal'
       AND f.rel_path='SKILL.md' AND f.role='main' AND p.status='signed'
+      AND p.skill_id=b.skill_id AND p.draft_markdown=b.instructions AND q.target_scope=b.scope_label
+      AND NOT EXISTS (SELECT 1 FROM skill_bundle_files other WHERE other.skill_id=b.skill_id
+        AND other.version=b.version AND other.rel_path<>'SKILL.md')
       AND q.published_version=b.version AND q.result_basis IS NOT NULL`).get(skillId,version,stateName)
   if(!r||typeof r.instructions!=='string'||!INTEGER(r.approved_at)||r.body_sha256!==sha(r.instructions)||
      !(r.content instanceof Uint8Array)||r.size_bytes!==r.content.byteLength||r.forbidden_reuse_hits!==0||!INTEGER(r.total_cases))
     throw new Error('rsi_signed_projection_unavailable')
+  // Recheck old signatures at worker selection, chunk reads, final sends,
+  // rollback and projection repair without ever mutating audit originals.
+  assertPortableExperience(r.instructions)
   const expected=publishedMarkdown(skillId,r.instructions),digest=sha(expected),report=detach<ReplayReport>(r,'report_json')
   if(r.source_sha256!==digest||r.sha256!==digest||sha(r.content)!==digest||!report.eligible||
     report.positivePairs<1||report.regressionPairs!==0||report.forbiddenHits!==0)throw new Error('rsi_signed_projection_unavailable')
   return {body:r.instructions,digest,revision:Number(r.revision)}
+}
+function signedSourceCurrent(db:Tx,row:Row):boolean{
+  const source=sourceOrigin(db,row)
+  return !source.unavailable&&sourceAcceptanceCurrent(db,source)&&sourceParsersCurrent(db,source.taskId)&&
+    row.entity_basis===evaluationEpoch(db,source)
 }
 function restoreCandidate(db:Tx,skillId:string,version:number|undefined):{body:string;digest:string;basis:string}|undefined{
   if(version===undefined)return undefined
@@ -672,7 +907,19 @@ function restoreCandidate(db:Tx,skillId:string,version:number|undefined):{body:s
     JOIN skill_proposals p USING(proposal_id)
     WHERE b.skill_id=? AND b.version=? AND b.review_state='revoked' AND b.stale_reason='superseded'`).get(skillId,version)
   if(!row||typeof row.body!=='string'||row.body_sha256!==sha(row.body)||
-    row.entity_basis!==evaluationEpoch(db,sourceOrigin(db,row)))throw new Error('stale_review_required')
+    !signedSourceCurrent(db,row))throw new Error('stale_review_required')
   const signed=projectionReceipt(db,skillId,version,'revoked')
   return {...signed,basis:sha(JSON.stringify([row,signed.digest]))}
+}
+/** Signed versions remain usable only while their original reviewed source
+ * and dependencies are current. Supersession alone is not a dangerous revoke. */
+export function assertSignedSkillCurrentIn(db:Tx,skillId:string,version:number):void{
+ // A changed bundle label cannot turn a signed version into a plain import.
+ const b=db.prepare(`SELECT b.source_kind,b.review_state,s.proposal_id FROM skill_bundles b
+  LEFT JOIN rsi_skill_sources s USING(skill_id,version) WHERE b.skill_id=? AND b.version=?`).get(skillId,version)
+ if(!b||b.source_kind!=='rsi_proposal'&&b.proposal_id===null)return
+ projectionReceipt(db,skillId,version,b.review_state==='active'?'active':'revoked')
+ const source=db.prepare(`SELECT s.entity_basis,p.candidate_id FROM rsi_skill_sources s JOIN skill_proposals p USING(proposal_id)
+  WHERE s.skill_id=? AND s.version=?`).get(skillId,version)
+ if(!source||!signedSourceCurrent(db,source))throw Error('worker_skill_source_stale')
 }

@@ -22,6 +22,8 @@ export interface TaskItem {
 }
 export interface UiState {
  assistantSessionId:string|null
+ assistantId?:string
+ bindingRevision?:number
  recovery:{quarantined:boolean;generation:number}
  pendingCount:number
  counts?:{accepted:number;running:number;pending:number}
@@ -37,13 +39,12 @@ export interface FollowupInput {
  content:string
  materialIds:string[]
 }
-export interface ControlInput {
+export type ControlInput = {
  sessionId:string
  taskId:string
- intent:'run'|'pause'|'stop'
  expectedControlRevision:number
  reason:string
-}
+} & ({intent:'run'|'pause'} | {intent:'stop';expectedRevision:number;expectedBindingRevision:number;expectedGeneration:number})
 export const fail=(name:string):never=>{throw Error(name)}
 export function fields(value:unknown,...keys:string[]):Record<string,unknown>{
  if(typeof value!=='object'||value===null||Array.isArray(value)||![null,Object.prototype].includes(Object.getPrototypeOf(value))

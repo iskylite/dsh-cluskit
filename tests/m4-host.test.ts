@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 import * as OpsMcp from '../packages/plugin-ops-mcp/src/index.ts'
 import * as Store from '../packages/plugin-ops-store/src/index.ts'
 
@@ -74,6 +75,8 @@ async function setup() {
   await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default, { agents: [] })
   await ctx.plugin(Store)
   await ctx.plugin(OpsMcp)
+  const reviewer=installFixtureReadReviewer(ctx.cluskitDb,ctx.opsMcp)
+  cleanup.push(reviewer.close)
 
   const { Peer } = await load('@deepseek-ai/dsh-client-connection', dsh)
   const owner = new Peer(ctx, { principal: { kind: 'owner' } })
@@ -107,7 +110,7 @@ async function setup() {
     return { ...saved, toolName: tool.toolName, digest: tool.digest }
   }
 
-  return { ctx, llm, rpc, config, secret, launched, nonOwner, create, names, catalog, calls }
+  return { ctx, llm, rpc, reviewer, config, secret, launched, nonOwner, create, names, catalog, calls }
 }
 
 describe('M4 controlled MCP on the pinned DSH Host', () => {
@@ -133,6 +136,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     expect(f.names(ordinary)).toEqual([])
     expect(f.names(assistant)).toEqual([])
     f.ctx.opsMcp.bindAssistant(assistant.session.id)
+    f.reviewer.review(ref,assistant.session.id)
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: false })
     const [published] = f.names(assistant)
     expect(published).toMatch(/^mcp__/u)
@@ -193,6 +197,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     const unmount = ptc.mountRoot()
     cleanup.push(unmount)
     f.ctx.opsMcp.bindAssistant(assistant.session.id)
+    f.reviewer.review(ref,assistant.session.id)
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: false })
     const [published] = f.names(assistant)
     expect(published).toMatch(/^mcp__/u)

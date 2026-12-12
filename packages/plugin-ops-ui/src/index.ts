@@ -11,37 +11,224 @@ import {DockDataService} from './dock-data.ts'
 import {installDesktopLifecycle} from './desktop-lifecycle.ts'
 import {modes,type PolicyMode} from './policy.ts'
 import {installOpsContextPressureProjection} from './context-pressure-projection.ts'
+import {assistantTimelineProjection} from './assistant-admission.ts'
+import {assertAssistant,assertNotQuarantined} from './policy.ts'
+import {resolveAssistantAttachments,type AssistantAttachmentsRequest} from './assistant-attachments.ts'
+import {installAssistantActions,type AssistantActions} from './assistant-actions.ts'
+import {installAssistantSources,type AssistantSourcePage} from './assistant-sources.ts'
 export const name='cluskit-ops-ui'
-export const inject=['cluskitDb','opsMcp','agents','sessions','sessionController','sessionQuery','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
+export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['state','openAssistant','rebindAssistant','stagePolicy','control','submitFollowup','dockOverview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
+const methods=['benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
- cluskitUi:OpsUiHost&{policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
+ cluskitUi:OpsUiHost&{actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
  cluskitUiRemote:OpsUiRemote
 }}
 const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
 export class OpsUiRemote extends TypertRemoteService{
- static inject=['cluskitUi','typert']
+ static inject=['cluskitUi','cluskitDb','typert']
  constructor(ctx:Context){super(ctx,'cluskitUiRemote',{namespace:uiNamespace})}
  private owner(){if(this.ctx.invocation?.peer.principal.kind!=='owner')return fail('ops_ui_owner_required');return this.ctx.cluskitUi}
+ private runtime(sessionId:string,write=false){
+  this.owner()
+  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);if(write)assertNotQuarantined(tx)})
+  return this.ctx.cluskitDb.runtime??fail('assistant_runtime_unavailable')
+ }
+ benchmarkDraftOptions(input:unknown){return this.owner().actions.benchmarkOptions(input)}
+ prepareBenchmarkDraft(input:unknown){return this.owner().actions.prepareBenchmarkDraft(input)}
+ previewConfiguredBenchmarkAction(input:unknown){return this.owner().actions.configuredBenchmarkPreview(input)}
+ reviewConfiguredBenchmarkAction(input:unknown){return this.owner().actions.configuredBenchmarkReview(input)}
+ previewBenchmarkWork(input:unknown){return this.owner().actions.previewBenchmark(input)}
+ approveBenchmarkWork(input:unknown){return this.owner().actions.approveBenchmark(input)}
+ benchmarkWorkReceipt(input:unknown){return this.owner().actions.benchmarkReceipt(input)}
+ cancelAction(input:unknown){return this.owner().actions.cancel(input)}
+ handoffActionReservation(input:unknown){return this.owner().actions.handoff(input)}
+ assistantActions(input:unknown){return this.owner().actions.state(input)}
+ reviewActionBinding(input:unknown){return this.owner().actions.reviewBinding(input)}
+ adoptActionWork(input:unknown){return this.owner().actions.adopt(input)}
+ previewAction(input:unknown){return this.owner().actions.preview(input)}
+ decideAction(input:unknown){return this.owner().actions.decide(input)}
+ revokeActionWork(input:unknown){return this.owner().actions.revoke(input)}
+ withdrawActionApproval(input:unknown){return this.owner().actions.withdraw(input)}
+ releaseActionReservation(input:unknown){return this.owner().actions.release(input)}
+ assistantSources(input:unknown):AssistantSourcePage{const h=this.owner(),q=fields(input,'sessionId','taskId','sourceCursor','subscriptionCursor','limit');return h.sources.state(id(q.sessionId),q.taskId===undefined?undefined:id(q.taskId),{
+  ...q.sourceCursor===undefined?{}:{sourceCursor:id(q.sourceCursor)},...q.subscriptionCursor===undefined?{}:{subscriptionCursor:id(q.subscriptionCursor)},...q.limit===undefined?{}:{limit:revision(q.limit)},
+ })}
+ publishAssistantSchedule(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration','firstUtc','intervalMs','misfire','enabled','context')
+  return h.sources.publishSchedule(q as Parameters<typeof h.sources.publishSchedule>[0])
+ }
+ disableAssistantSchedule(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration')
+  return h.sources.disableSchedule(q as Parameters<typeof h.sources.disableSchedule>[0])
+ }
+ configureAssistantSource(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','sourceId','kind','scope','mode','expectedRevision','requestKey','enabled')
+  return h.sources.configure(q as Parameters<typeof h.sources.configure>[0])
+ }
+ subscribeAssistantSource(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','sourceId','taskId','mode','expectedRevision','expectedTaskRevision','expectedControlRevision','requestKey','enabled','fromSequence')
+  return h.sources.subscribe(q as Parameters<typeof h.sources.subscribe>[0])
+ }
+ handbackAssistantInput(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','taskId','inputId','expectedRevision','expectedControlRevision','expectedOwnershipRevision','requestKey','reason')
+  const inbox=this.ctx.cluskitDb.assistantInbox??fail('assistant_runtime_unavailable')
+  const result=inbox.returnInput({sessionId:id(q.sessionId),taskId:id(q.taskId),inputId:id(q.inputId),expectedRevision:revision(q.expectedRevision),
+   expectedControlRevision:revision(q.expectedControlRevision),expectedOwnershipRevision:revision(q.expectedOwnershipRevision),requestKey:id(q.requestKey),reason:text(q.reason,2048)})
+  h.workers.wake();h.admission.wake(id(q.sessionId));void h.admission.project(id(q.sessionId)).catch(()=>{})
+  return result
+ }
+ runtimeTask(input:unknown){
+  const q=fields(input,'sessionId','taskId','limit'),sessionId=id(q.sessionId),limit=q.limit===undefined?20:revision(q.limit)
+  if(limit>50)return fail('invalid_ops_ui_request')
+  return this.runtime(sessionId).snapshot(sessionId,id(q.taskId),limit)
+ }
+ runtimeQuestions(input:unknown){
+  const q=fields(input,'sessionId','taskId'),sessionId=id(q.sessionId)
+  return this.runtime(sessionId).questions(sessionId,q.taskId===undefined?undefined:id(q.taskId))
+ }
+ runtimeSettings(input:unknown){const q=fields(input,'sessionId');return this.runtime(id(q.sessionId)).settings()}
+ configureRuntime(input:unknown){
+  const q=fields(input,'sessionId','expectedRevision','requestKey','modelSlots','maxResident','maxCalls','maxTokens'),sessionId=id(q.sessionId)
+  const result=this.runtime(sessionId,true).configure({sessionId,expectedRevision:revision(q.expectedRevision),requestKey:id(q.requestKey),
+   modelSlots:revision(q.modelSlots),maxResident:revision(q.maxResident),maxCalls:revision(q.maxCalls),maxTokens:revision(q.maxTokens)})
+  this.owner().workers.wake()
+  return result
+ }
+ addRuntimeDependency(input:unknown){
+  const q=fields(input,'sessionId','taskId','dependsOnTaskId','requiredContractRevision','requestKey','expectedRevision','expectedControlRevision'),sessionId=id(q.sessionId)
+  const result=this.runtime(sessionId,true).addDependency({sessionId,taskId:id(q.taskId),dependsOnTaskId:id(q.dependsOnTaskId),
+   requiredContractRevision:revision(q.requiredContractRevision),requestKey:id(q.requestKey),expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision)})
+  this.owner().workers.wake()
+  return result
+ }
+ previewRuntimeChildWait(input:unknown):ReturnType<import('@cluskit/plugin-ops-store').TaskRuntime['previewChildWait']>{
+  const q=fields(input,'sessionId','taskId','questionId','dependsOnTaskId','expectedChildRunId'),sessionId=id(q.sessionId)
+  return this.runtime(sessionId).previewChildWait({...dockTarget(q),questionId:id(q.questionId),
+   dependsOnTaskId:id(q.dependsOnTaskId),expectedChildRunId:id(q.expectedChildRunId)})
+ }
+ parkRuntimeChildWait(input:unknown){
+  const q=fields(input,'sessionId','taskId','questionId','dependsOnTaskId','expectedChildRunId','expectedBindingRevision',
+   'expectedRunId','expectedVersion','expectedGeneration','expectedFence','expectedRevision','expectedControlRevision',
+   'expectedChildControlRevision','requiredContractHash','requiredContractRevision','requestKey','answer')
+  const result=this.runtime(id(q.sessionId),true).answerWaitingForChild({...dockTarget(q),questionId:id(q.questionId),
+   dependsOnTaskId:id(q.dependsOnTaskId),expectedChildRunId:id(q.expectedChildRunId),expectedBindingRevision:revision(q.expectedBindingRevision),
+   expectedRunId:id(q.expectedRunId),expectedVersion:revision(q.expectedVersion),expectedGeneration:revision(q.expectedGeneration),
+   expectedFence:revision(q.expectedFence),expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),
+   expectedChildControlRevision:revision(q.expectedChildControlRevision),requiredContractHash:id(q.requiredContractHash),
+   requiredContractRevision:revision(q.requiredContractRevision),requestKey:id(q.requestKey),answer:text(q.answer,8192)})
+  if(!result.duplicate)this.owner().workers.wake()
+  return result
+ }
+ runtimeChildReconfirmation(input:unknown){
+  const {sessionId,taskId}=dockTarget(fields(input,'sessionId','taskId'))
+  return this.runtime(sessionId).childReconfirmation(sessionId,taskId)
+ }
+ reconfirmRuntimeChildWait(input:unknown){
+  const q=fields(input,'sessionId','taskId','waitId','answerDigest','expectedRevision','expectedControlRevision','expectedGeneration',
+   'expectedBindingRevision','dependsOnTaskId','requiredContractRevision','reportId','expectedReportSha256','requestKey')
+  const result=this.runtime(id(q.sessionId),true).reconfirmChildWait({...dockTarget(q),waitId:id(q.waitId),answerDigest:id(q.answerDigest),
+   expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),expectedGeneration:revision(q.expectedGeneration),
+   expectedBindingRevision:revision(q.expectedBindingRevision),dependsOnTaskId:id(q.dependsOnTaskId),requiredContractRevision:revision(q.requiredContractRevision),
+   reportId:id(q.reportId),expectedReportSha256:id(q.expectedReportSha256),requestKey:id(q.requestKey)})
+  if(!result.duplicate)this.owner().workers.wake()
+  return result
+ }
+ answerRuntimeQuestion(input:unknown){
+  const q=fields(input,'sessionId','questionId','expectedVersion','expectedRevision','expectedControlRevision','requestKey','answer'),sessionId=id(q.sessionId)
+  const result=this.runtime(sessionId,true).answer({sessionId,questionId:id(q.questionId),expectedVersion:revision(q.expectedVersion),
+   expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),requestKey:id(q.requestKey),answer:text(q.answer,8192)})
+  this.owner().workers.wake()
+  return result
+ }
+ acceptRuntimeReport(input:unknown){
+  const q=fields(input,'sessionId','taskId','expectedRevision','expectedControlRevision','reportId','requestKey'),sessionId=id(q.sessionId)
+  return this.runtime(sessionId,true).accept({sessionId,taskId:id(q.taskId),expectedRevision:revision(q.expectedRevision),
+   expectedControlRevision:revision(q.expectedControlRevision),reportId:id(q.reportId),requestKey:id(q.requestKey)})
+ }
+ rejectRuntimeReport(input:unknown){
+  const q=fields(input,'sessionId','taskId','reportId','requestKey','expectedRevision','expectedControlRevision','expectedGeneration','expectedBindingRevision','expectedReportSha256','reason'),sessionId=id(q.sessionId)
+  const result=this.runtime(sessionId,true).rejectReport({sessionId,taskId:id(q.taskId),reportId:id(q.reportId),requestKey:id(q.requestKey),
+   expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),expectedGeneration:revision(q.expectedGeneration),
+   expectedBindingRevision:revision(q.expectedBindingRevision),expectedReportSha256:id(q.expectedReportSha256),reason:text(q.reason,2048)})
+  if(!result.duplicate)this.owner().workers.wake()
+  return result
+ }
+ wakeRuntime(input:unknown){
+  const q=fields(input,'sessionId'),sessionId=id(q.sessionId)
+  this.runtime(sessionId,true)
+  this.owner().workers.wake()
+  return {state:'queued'}
+ }
  policySettings(input:unknown){return this.owner().policySettings.get(input,this.ctx.invocation?.signal)}
  savePolicySettings(input:unknown){return this.owner().policySettings.save(input,this.ctx.invocation?.signal)}
  probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}
  state(input:unknown){const h=this.owner(),q=fields(input,'sessionId');return h.service.state(q.sessionId===undefined?undefined:id(q.sessionId))}
  openAssistant(input:unknown){const h=this.owner();fields(input);return h.openAssistant()}
- rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId');return h.rebindAssistant(id(q.expectedSessionId))}
+ rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId','expectedBindingRevision','requestKey');return h.rebindAssistant(id(q.expectedSessionId),revision(q.expectedBindingRevision),id(q.requestKey))}
+ admitAssistantAttachments(input:unknown){return this.owner().admitAttachments(input as AssistantAttachmentsRequest)}
+ admitAssistant(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','taskId','expectedRevision','expectedControlRevision','materialIds')
+  const raw=q.materialIds??[]
+  if(!Array.isArray(raw)||raw.length>4)return fail('invalid_ops_ui_request')
+  const materialIds=raw.map(id)
+  if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
+  return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,
+   ...q.taskId===undefined?{}:{taskId:id(q.taskId)},...q.expectedRevision===undefined?{}:{expectedRevision:revision(q.expectedRevision)},
+   ...q.expectedControlRevision===undefined?{}:{expectedControlRevision:revision(q.expectedControlRevision)}})
+ }
+ private routerCommand(q:Record<string,unknown>,kind:'retry'|'resolve_unknown'){
+  const inputIds=q.inputIds
+  if(!Array.isArray(inputIds)||inputIds.length>16||new Set(inputIds).size!==inputIds.length)return fail('invalid_ops_ui_request')
+  return {sessionId:id(q.sessionId),kind,requestKey:id(q.requestKey),previewDigest:id(q.previewDigest),expectedGeneration:revision(q.expectedGeneration),expectedBindingRevision:revision(q.expectedBindingRevision),expectedPolicyRevision:revision(q.expectedPolicyRevision,0),inputIds:inputIds.map(id),...kind==='resolve_unknown'?{batchId:id(q.batchId),attemptId:id(q.attemptId),note:text(q.note,1000)}:{}}
+ }
+ routerControlPreview(input:unknown){
+  this.owner();const q=fields(input,'sessionId','kind','batchId','attemptId')
+  if(q.kind!=='retry'&&q.kind!=='resolve_unknown')return fail('invalid_ops_ui_request')
+  return this.ctx.cluskitDb.router!.controlPreview({sessionId:id(q.sessionId),kind:q.kind,...q.kind==='resolve_unknown'?{batchId:id(q.batchId),attemptId:id(q.attemptId)}:{}})
+ }
+ routerControlReceipt(input:unknown){
+  this.owner();const q=fields(input,'sessionId','requestKey');return this.ctx.cluskitDb.router!.controlReceipt({sessionId:id(q.sessionId),requestKey:id(q.requestKey)})
+ }
+ retryAssistant(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','requestKey','previewDigest','expectedGeneration','expectedBindingRevision','expectedPolicyRevision','inputIds')
+  return h.admission.retry(q.requestKey===undefined?id(q.sessionId):this.routerCommand(q,'retry'))
+ }
+ assistantTimeline(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','limit','before')
+  const limit=q.limit===undefined?50:revision(q.limit)
+  if(limit>50)return fail('invalid_ops_ui_request')
+  return h.admission.timeline(id(q.sessionId),limit,q.before===undefined?undefined:id(q.before))
+ }
+ resolveRouterAttempt(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','batchId','attemptId','requestKey','note','previewDigest','expectedGeneration','expectedBindingRevision','expectedPolicyRevision','inputIds'),sessionId=id(q.sessionId)
+  const router=this.ctx.cluskitDb.router??fail('assistant_router_unavailable')
+  if(q.previewDigest!==undefined)return router.submitControl(this.routerCommand(q,'resolve_unknown'))
+  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx)})
+  if(this.ctx.cluskitDb.controlPlane?.role==='ui')return fail('router_command_preview_required')
+  return router.abandonUnknown({sessionId,batchId:id(q.batchId),attemptId:id(q.attemptId),requestKey:id(q.requestKey),note:text(q.note,1000)})
+ }
  stagePolicy(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','mode','expectedRevision')
   if(!modes.includes(q.mode as PolicyMode))return fail('invalid_assistant_policy')
   return h.service.stage(id(q.sessionId),q.mode as PolicyMode,revision(q.expectedRevision,0))
  }
  control(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','taskId','intent','expectedControlRevision','reason')
+  const h=this.owner(),keys=['sessionId','taskId','intent','expectedControlRevision','reason']
+  const q=fields(input,...keys,'expectedRevision','expectedBindingRevision','expectedGeneration')
   if(q.intent!=='run'&&q.intent!=='pause'&&q.intent!=='stop')return fail('invalid_ops_ui_request')
   const sessionId=id(q.sessionId)
-  const r=h.service.control({sessionId,taskId:id(q.taskId),intent:q.intent,expectedControlRevision:revision(q.expectedControlRevision),reason:text(q.reason,512)})
-  if(q.intent==='run')h.wakeFollowup(sessionId)
+  const target={sessionId,taskId:id(q.taskId),expectedControlRevision:revision(q.expectedControlRevision),reason:text(q.reason,512)}
+  if(q.intent==='stop')return h.service.control({...target,intent:'stop',expectedRevision:revision(q.expectedRevision),
+   expectedBindingRevision:revision(q.expectedBindingRevision),expectedGeneration:revision(q.expectedGeneration)},()=>{this.owner();return true})
+  fields(q,...keys)
+  const r=h.service.control({...target,intent:q.intent})
+  if(q.intent==='run'){
+   if(this.ctx.cluskitDb.runtime?.isManagedTask(id(q.taskId)))h.workers.wake()
+   else h.wakeFollowup(sessionId)
+  }
   return r
  }
  submitFollowup(input:unknown){
@@ -52,7 +239,10 @@ export class OpsUiRemote extends TypertRemoteService{
   if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
   const sessionId=id(q.sessionId),r=h.service.submitFollowup({sessionId,taskId:id(q.taskId),expectedControlRevision:revision(q.expectedControlRevision),
    expectedRevision:revision(q.expectedRevision),requestKey:id(q.requestKey),content:text(q.content),materialIds})
-  if(r.state==='queued')h.wakeFollowup(sessionId)
+  // Dispatch by the committed receipt, not a second lookup of a mutable task.
+  if('admissionState' in r){
+   if(r.admissionState==='assigned'&&!r.duplicate)h.workers.wake()
+  }else if(r.state==='queued')h.wakeFollowup(sessionId)
   return r
  }
  cardView(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).view(input)}
@@ -63,10 +253,34 @@ export class OpsUiRemote extends TypertRemoteService{
  }
  actCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).act(input)}
  offerCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).offer(input)}
+ dockIncidentReview(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','taskId','incidentId','expectedRevision','expectedControlRevision',
+    'expectedGeneration','expectedBindingRevision','expectedPreviewSha256')
+  const ref={...dockTarget(q),incidentId:id(q.incidentId),expectedRevision:revision(q.expectedRevision),
+    expectedControlRevision:revision(q.expectedControlRevision),expectedGeneration:revision(q.expectedGeneration),
+    expectedBindingRevision:revision(q.expectedBindingRevision),
+    ...q.expectedPreviewSha256===undefined?{}:{expectedPreviewSha256:id(q.expectedPreviewSha256)}}
+  if(ref.expectedPreviewSha256!==undefined&&!/^[a-f0-9]{64}$/u.test(ref.expectedPreviewSha256))return fail('invalid_ops_ui_request')
+  try{
+   return this.ctx.rsiEval.replay.previewIncidentReview(ref,this.ctx.invocation?.peer.principal.kind,
+     (db,planId)=>this.ctx.cluskitOps.serving.reviewProfileCurrentIn(db,planId))
+  }catch{return {state:'unavailable'} as const}
+ }
  dockOverview(input:unknown){const h=this.owner();return h.dock.overview(dockTarget(fields(input,'sessionId','taskId')))}
  dockOperations(input:unknown){const h=this.owner();return h.dock.operations(dockTarget(fields(input,'sessionId','taskId')))}
  dockCoverage(input:unknown){const h=this.owner();return h.dock.coverage(dockTarget(fields(input,'sessionId','taskId')))}
- dockReceipts(input:unknown){const h=this.owner();return h.dock.receipts(dockTarget(fields(input,'sessionId','taskId')))}
+ dockReceipts(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','taskId','publicationId','preview','previewOffset','download'),target=dockTarget(q)
+  if(Object.hasOwn(q,'preview')){
+   if(Object.hasOwn(q,'publicationId')||(Object.hasOwn(q,'download')&&q.download!==true))return fail('invalid_ops_ui_request')
+   const offset=Object.hasOwn(q,'previewOffset')?revision(q.previewOffset):0
+   return this.ctx.rsiEval.previewReceipt(this.ctx,target,q.preview,offset,q.download===true)
+  }
+  if(Object.hasOwn(q,'previewOffset')||Object.hasOwn(q,'download'))return fail('invalid_ops_ui_request')
+  if(q.publicationId===undefined)return h.dock.receipts(target,(tx,pid)=>this.ctx.rsiEval.reconciliationRefIn(tx,this.ctx,target,pid))
+  return this.ctx.rsiEval.workspace.verifiedPublicationPath({...target,publicationId:id(q.publicationId)})
+ }
  dockRevision(input:unknown){const h=this.owner();return h.dock.revision(dockTarget(fields(input,'sessionId','taskId')))}
  dockOriginal(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','taskId','resultId')
@@ -84,11 +298,12 @@ export class OpsUiRemote extends TypertRemoteService{
 }
 export async function apply(ctx:Context){
  await installOpsContextPressureProjection(ctx)
+ await ctx.sessionProjections.register(assistantTimelineProjection)
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
  if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx,cards)
- const host=installOpsUiHost(ctx)
+ const host=installOpsUiHost(ctx,cards?{onDisplayBound:sessionId=>cards.rebuild(sessionId)}:{})
  installDesktopLifecycle(ctx,host)
- ctx.provide('cluskitUi',{...host,policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
+ ctx.provide('cluskitUi',{...host,actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,
@@ -96,3 +311,5 @@ export async function apply(ctx:Context){
  await registerSettingsBackup(ctx)
  await ctx.plugin(OpsUiRemote)
 }
+
+export {installAssistantCognition} from './assistant-cognition.ts'

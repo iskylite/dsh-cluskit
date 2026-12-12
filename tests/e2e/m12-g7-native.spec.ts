@@ -49,7 +49,12 @@ test('G7 native 1280×820 ordinary scope is opt-in, exactly one read-only wire, 
    fileURLToPath(new URL('../fixtures/m4-gateway-stdio.mjs',import.meta.url)),control,wire],env:['CLUSKIT_G2_TEST_CREDENTIAL']}
   const prepared=await invoke<{digest:string;config:object}>(page,'cluskit.mcp/preview',{config})
   const connected=await invoke<{connectionId:string;revision:number}>(page,'cluskit.mcp/save',{name:'G7 受控只读试验台',previewDigest:prepared.digest,config:prepared.config})
-  await invoke(page,'cluskit.mcp/syncTools',connected)
+  const catalog=await invoke<{tools:{toolName:string;digest:string}[]}>(page,'cluskit.mcp/syncTools',connected)
+  const readTool=catalog.tools.find(tool=>tool.toolName==='read_sample')
+  expect(readTool).toBeDefined()
+  const owner=await invoke<{binding:{revision:number}}>(page,'cluskit.ui/assistantActions',{sessionId:assistant,limit:1})
+  await invoke(page,'cluskit.mcp/reviewToolSemantics',{...connected,toolName:'read_sample',digest:readTool!.digest,sessionId:assistant,
+   expectedBindingRevision:owner.binding.revision,requestKey:'g7-review-read-sample',expectedRevision:0,effect:'read',action:'g7.sample.read'})
   await invoke(page,'cluskit.ledger/manualRegister',{requestKey:'g7-owned-asset',asset:{kind:'node',displayName:'G7 隔离测试资产'},reason:'用来证明普通会话不得推进资产状态'})
   const before=authoritativeOps(p.home)
   expect(before.tasks).toHaveLength(2)

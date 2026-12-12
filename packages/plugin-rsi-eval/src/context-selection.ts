@@ -3,8 +3,10 @@ import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {lstat,open,realpath} from 'node:fs/promises'
 import {basename,extname,isAbsolute,join,normalize} from 'node:path'
-import {publicToolName,type OpsStore} from '@cluskit/plugin-ops-store'
+import {currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,publicToolName,type OpsStore} from '@cluskit/plugin-ops-store'
+import {materialWorkspaceSourceIn,materialWorkspacePath,type MaterialWorkspaceSource} from './material-source.ts'
 import {matchedMemories} from './memories.ts'
+import {enabledSkillsIn} from './worker-skills.ts'
 import {SessionLogOffset,type Session} from '@deepseek-ai/dsh-session'
 
 export type ContextReadTx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
@@ -25,7 +27,8 @@ export interface ContextReferences {
  receipts:{callId:string;connectionId:string;connectionRevision:number;authorizationEpoch:number;sha256:string}[]
 }
 export interface ContextBlock {kind:'委托与资产'|'已复审记忆'|'已启用技能'|'附带资料'|'工具调用回执';text:string}
-interface MaterialPlan {materialId:string;sha256:string;sizeBytes:number;relPath:string;mimeType:string}
+interface MaterialPlan {materialId:string;sourceSessionId:string;sha256:string;sizeBytes:number;relPath:string;mimeType:string;workspaceSource?:MaterialWorkspaceSource}
+export type MaterialRootResolver=string|((material:Readonly<MaterialPlan>)=>string|Promise<string>)
 export interface ContextSelection {
  sessionId:string;taskId:string|null;taskRevision:number|null;taskControlRevision:number|null;recoveryGeneration:number
  references:ContextReferences
@@ -52,13 +55,14 @@ const maxGroup=64,materialLimit=32*1024,receiptLimit=16*1024
 /** Credential filters are a defense in depth, not an authorization substitute:
  * only claimed sources reach this renderer. Text is serialized as source data,
  * never advertised as a new system/tool instruction. */
-function redact(v:string){
+export function redactContextText(v:string){
  return v.replace(/-----BEGIN [^\r\n-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^\r\n-]*PRIVATE KEY-----|$)/g,'[已隐藏凭据]')
  .replace(/("?(?:authorization|proxy-authorization)"?\s*[:=]\s*)(?:"[^"\r\n]*"|[^,}\r\n]+)/gi,'$1[已隐藏凭据]')
  .replace(/("?(?:api[-_ ]?key|access[-_ ]?token|refresh[-_ ]?token|client[-_ ]?secret|secret|token|password|passphrase)"?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s,;}]+)/gi,'$1[已隐藏凭据]')
  .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi,'Bearer [已隐藏凭据]')
  .replace(/\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|AKIA[A-Z0-9]{16})\b/gu,'[已隐藏凭据]')
 }
+const redact=redactContextText
 const clean=(v:unknown,max:number):string=>typeof v==='string'&&Buffer.byteLength(v)<=max?redact(v):''
 function mandatory(v:unknown,max:number){
  if(typeof v!=='string'||Buffer.byteLength(v)>max)throw Error('mandatory_context_source_too_large')
@@ -135,12 +139,13 @@ function validRelPath(v:unknown){
 }
 export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):SelectionPlan|null{
  if(!safe(input.sessionId))return fail('invalid_context_session')
- if(tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id!==input.sessionId)return null
+ if(currentAssistantIn(tx)?.displaySessionId!==input.sessionId)return null
  const state=tx.prepare('SELECT recovery_generation,recovery_quarantine,topology_revision FROM runtime_state WHERE singleton=1').get()
  if(!state||!validInt(state.recovery_generation))return fail('invalid_context_runtime')
  if(state.recovery_quarantine!==0)return fail('recovery_quarantine')
  if(input.taskId!==undefined&&!safe(input.taskId))return fail('invalid_context_task')
- const task=input.taskId===undefined?null:tx.prepare('SELECT * FROM tasks WHERE id=? AND session_id=?').get(input.taskId,input.sessionId)??null
+ let task:ReturnType<typeof assertTaskAssistantIn>|null=null
+ if(input.taskId!==undefined)try{task=assertTaskAssistantIn(tx,input.sessionId,input.taskId)}catch{return fail('context_task_not_owned_by_session')}
  if(input.taskId&&!task)return fail('context_task_not_owned_by_session')
  if(task&&(!validInt(task.revision)||!validInt(task.control_revision)||task.control_intent!=='run'||task.status!=='active'))return fail('context_task_not_running')
  const revision=task?tx.prepare('SELECT contract_json,content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(task.id!,task.current_contract_revision!):undefined
@@ -174,31 +179,25 @@ export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):Select
   memoryData.push({id:m.memoryId,title,content})
  }
  if(memoryData.length)blocks.push(block('已复审记忆',memoryData))
- const skills=tx.prepare(`SELECT b.skill_id,b.version,b.revision,b.body_sha256,b.instructions
-  FROM rsi_session_skills s JOIN skill_bundles b ON b.skill_id=s.skill_id AND b.version=s.version AND b.revision=s.skill_revision
-  WHERE s.session_id=? AND b.review_state='active' AND length(CAST(b.instructions AS BLOB))<=8192
-  ORDER BY s.bound_at,s.skill_id LIMIT 17`).all(input.sessionId)
+ const skills=enabledSkillsIn(tx,input.sessionId,task?String(task.scope_label):undefined)
  const skillData=[]
- for(const s of skills.slice(0,16)){
-  if(!safe(s.skill_id)||!validInt(s.version)||!validInt(s.revision)||!sha(s.body_sha256)||typeof s.instructions!=='string'||
-    digest(s.instructions)!==s.body_sha256)continue
-  const summary=clean(s.instructions,8192)
-  if(!summary)continue
-  reference.skills.push({skillId:s.skill_id,version:s.version,revision:s.revision,bodySha256:s.body_sha256})
-  skillData.push({id:s.skill_id,version:s.version,'补充参考':summary})
+ for(const s of skills){
+  const body=tx.prepare('SELECT instructions FROM skill_bundles WHERE skill_id=? AND version=?').get(s.skillId,s.version)!
+  reference.skills.push({skillId:s.skillId,version:s.version,revision:s.revision,bodySha256:s.bodySha256})
+  skillData.push({id:s.skillId,version:s.version,'补充参考':redact(String(body.instructions))})
  }
- if(skills.length>16)truncated=true
  if(skillData.length)blocks.push(block('已启用技能',skillData))
  const ids=[...new Set([...strings(input.materialIds,32),...strings(contract?.materials,32)])],materialPlan:MaterialPlan[]=[]
- const material=tx.prepare('SELECT material_id,sha256,size_bytes,rel_path,mime_type FROM materials WHERE session_id=? AND material_id=?')
  for(const id of ids){
-  const row=material.get(input.sessionId,id)
+  let row:ReturnType<typeof assertMaterialAssistantIn>|undefined
+  try{row=assertMaterialAssistantIn(tx,input.sessionId,id)}catch{/* Ordinary pre-membership material never enters the assistant context. */}
   if(!row||!validRelPath(row.rel_path)||!sha(row.sha256)||!validInt(row.size_bytes)||row.size_bytes<1||row.size_bytes>materialLimit||
    typeof row.mime_type!=='string'||!/^(?:text\/(?:plain|markdown|csv|tab-separated-values|yaml|x-log)|application\/(?:json|yaml|x-yaml))(?:;\s*charset\s*=\s*utf-8)?$/i.test(row.mime_type)){
    truncated=true;continue
   }
   if(materialPlan.length>=4){truncated=true;break}
-  const entry={materialId:id,sha256:row.sha256,sizeBytes:row.size_bytes,relPath:String(row.rel_path),mimeType:row.mime_type}
+  const workspaceSource=materialWorkspaceSourceIn(tx,row)
+  const entry={materialId:id,sourceSessionId:String(row.session_id),sha256:row.sha256,sizeBytes:row.size_bytes,relPath:String(row.rel_path),mimeType:row.mime_type,...workspaceSource?{workspaceSource}:{}}
   materialPlan.push(entry);reference.materials.push({materialId:id,sha256:row.sha256,sizeBytes:row.size_bytes})
  }
  const receipts=tx.prepare(`SELECT q.call_id,q.connection_id,q.connection_revision,q.tool_name,q.public_name,q.args_redacted_json,q.preview_text,q.truncated,
@@ -236,6 +235,7 @@ export function contextSelectionPlan(tx:ContextReadTx,input:ContextInput):Select
 }
 
 async function materialFile(root:string,p:MaterialPlan){
+ if(p.workspaceSource)root=join(materialWorkspacePath(p.workspaceSource),'materials')
  if(!isAbsolute(root)||normalize(root)!==root)return fail('invalid_materials_root')
  const path=p.relPath.startsWith('materials/')?p.relPath.slice(10):p.relPath
  if(!validRelPath(path))return fail('invalid_material_path')
@@ -265,11 +265,11 @@ async function materialFile(root:string,p:MaterialPlan){
 /** Material reads and SHA verification happen outside SQLite transactions. If an
  * already granted, selected file changed, block instead of erasing its reference
  * and silently sending a materially weaker request. */
-export async function selectContext(store:Store,input:ContextInput,materialsRoot?:string):Promise<ContextSelection|null>{
+export async function selectContext(store:Store,input:ContextInput,materialsRoot?:MaterialRootResolver):Promise<ContextSelection|null>{
  const plan=store.readTx(tx=>contextSelectionPlan(tx,input))
  if(!plan)return null
- if(plan.materialPlan.length&&!materialsRoot)return fail('materials_working_directory_required')
- const payload=await Promise.all(plan.materialPlan.map(p=>materialFile(materialsRoot!,p)))
+ if(plan.materialPlan.some(p=>!p.workspaceSource)&&!materialsRoot)return fail('materials_working_directory_required')
+ const payload=await Promise.all(plan.materialPlan.map(async p=>materialFile(p.workspaceSource?'':typeof materialsRoot==='function'?await materialsRoot(p):materialsRoot!,p)))
  const rechecked=store.readTx(tx=>contextSelectionPlan(tx,input))
  if(!rechecked||rechecked.sourcesDigest!==plan.sourcesDigest)return fail('context_sources_changed')
  const {materialPlan:_plan,...selected}=plan

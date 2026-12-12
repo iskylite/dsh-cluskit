@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {expect,it} from 'vitest'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
-import {initSql,controlledMcpSql,clusterLedgerSql,operationsSql,benchmarkDeliverySql} from '../packages/plugin-ops-store/src/migrations.ts'
+import {latestSchemaVersion,initSql,controlledMcpSql,clusterLedgerSql,operationsSql,benchmarkDeliverySql} from '../packages/plugin-ops-store/src/migrations.ts'
 it('upgrades an actual v4 database with a malformed default and leaves all legacy records identifiable without inventing a default or acceptance',()=>{
  const root=mkdtempSync(join(tmpdir(),'m7-db-')),file=join(root,'ops.db')
  try{
@@ -17,7 +17,7 @@ it('upgrades an actual v4 database with a malformed default and leaves all legac
   }finally{prior.close()}
   const store=new OpsDatabase(file,false,true)
   try{
-   expect(store.schemaVersion()).toBe(12)
+   expect(store.schemaVersion()).toBe(latestSchemaVersion)
    const rows=store.readTx(d=>({
     published:d.prepare('SELECT profile_id,version FROM benchmark_profiles').all(),archived:d.prepare('SELECT profile_id,version FROM benchmark_unpublishable_v4_profiles').all(),
     default:d.prepare('SELECT profile_id,version,epoch FROM benchmark_profile_default').get(),

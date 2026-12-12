@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {setImmediate as checkpoint} from 'node:timers/promises'
 import {Context} from '@deepseek-ai/cordis'
 import {expect,it,vi} from 'vitest'
-import {TaskControl,openRuntimeStore} from '../packages/plugin-ops-store/src/index.ts'
+import {TaskControl,openRuntimeStore,AssistantIdentity} from '../packages/plugin-ops-store/src/index.ts'
 import {installDesktopLifecycle} from '../packages/plugin-ops-ui/src/desktop-lifecycle.ts'
 import {installOpsUiHost} from '../packages/plugin-ops-ui/src/host.ts'
 import {seedPolicy} from '../packages/plugin-ops-ui/src/policy.ts'
@@ -23,7 +23,8 @@ function fixture(){
   const unsubscribe=ui.db.onWriteCommit(observer)
   return ()=>{disposeQueueObserver();unsubscribe()}
  })
- provider('cluskitDb',{controlPlane:ui.controlPlane,readTx:ui.db.readTx.bind(ui.db),writeTx:ui.db.writeTx.bind(ui.db),
+ const identity=new AssistantIdentity(ui.db)
+ provider('cluskitDb',{assistantIdentity:identity,controlPlane:ui.controlPlane,readTx:ui.db.readTx.bind(ui.db),writeTx:ui.db.writeTx.bind(ui.db),
   getRuntimeState:ui.db.getRuntimeState.bind(ui.db),tasks:new TaskControl(ui.db),onWriteCommit})
  let lastTurn=4,waitForIdle=()=>Promise.resolve()
  const cwd=join(home,'cluskit','workspaces','assistant')
@@ -50,9 +51,7 @@ function fixture(){
   return {sessionId}
  })
  const bindAssistant=vi.fn()
- const rebindAssistant=vi.fn((old:string,id:string)=>{
-  ui.db.writeTx(d=>d.prepare('UPDATE mcp_session_authority SET assistant_session_id=? WHERE assistant_session_id=?').run(id,old))
- })
+ const rebindAssistant=vi.fn((old:string,id:string,cutoff:number,options:{expectedRevision:number;requestKey:string})=>identity.rebind({sessionId:old,targetSessionId:id,cutoff,...options}))
  provider('sessions',{get:()=>undefined})
  provider('agents',{get:(id:string)=>agents.get(id),turnBoundaryOf:()=>({lastTurn})})
  provider('workspaceRegistry',{list:()=>[workspace],resolveByPath:async()=>workspace})
@@ -87,7 +86,8 @@ function fixture(){
 it('resumes the exact queued private assistant on open and reads peer commits only after attachment',async()=>{
  const f=fixture()
  try{
-  await vi.waitFor(()=>expect(f.onWriteCommit).toHaveBeenCalledOnce())
+  // Followup delivery and native timeline projection each own one observer.
+  await vi.waitFor(()=>expect(f.onWriteCommit).toHaveBeenCalledTimes(2))
   const peerNotices=vi.fn(()=>undefined)
   f.ui.db.onWriteCommit(peerNotices)
   f.queue(ordinary,'ordinary must stay isolated')
@@ -120,7 +120,7 @@ it('resumes the exact queued private assistant on open and reads peer commits on
   expect(f.resolveAgent).toHaveBeenCalledExactlyOnceWith(assistant)
   expect(f.bound()).toEqual([{session:assistant,turn:5,task:first},{session:assistant,turn:6,task:second}])
   await f.dispose()
-  expect(f.disposeQueueObserver).toHaveBeenCalledOnce()
+  expect(f.disposeQueueObserver).toHaveBeenCalledTimes(2)
   peerNotices.mockClear()
   f.end(second,6)
   f.queue(assistant,'arrived after closing UI')
@@ -150,7 +150,7 @@ it('does not load a cold agent for paused, stale or quarantined followups, and r
   expect(f.resolveAgent).not.toHaveBeenCalled()
   expect(f.followup).not.toHaveBeenCalled()
   f.daemon.db.writeTx(d=>d.exec('UPDATE runtime_state SET recovery_quarantine=0'))
-  const replacement=await f.host.rebindAssistant(assistant)
+  const replacement=await f.host.rebindAssistant(assistant,1,'desktop-rebind')
   await checkpoint()
   expect(replacement.sessionId).not.toBe(assistant)
   expect(f.resolveAgent).toHaveBeenCalledExactlyOnceWith(assistant) // explicit rebind verifies old idle state

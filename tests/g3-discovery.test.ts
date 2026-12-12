@@ -3,8 +3,10 @@ import {dirname,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {afterEach,expect,it,vi} from 'vitest'
+import {openRuntimeStore} from '../packages/plugin-ops-store/src/control-plane.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
+import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 import {DiscoveryService,type DiscoveryPlanInput} from '../packages/plugin-cluster-ledger/src/discovery.ts'
 import {AssetIdentity} from '../packages/plugin-cluster-ledger/src/identity.ts'
 import {discoveryReceipt} from '../packages/plugin-cluster-ledger/src/discovery-receipt.ts'
@@ -15,7 +17,7 @@ function temporary(){
  const home=mkdtempSync(join(tmpdir(),'dsh-d09-'));clean.push(()=>rmSync(home,{recursive:true,force:true}));return home
 }
 afterEach(async()=>{for(const f of clean.splice(0).reverse())await f();vi.unstubAllEnvs()})
-async function setup(options:Record<string,unknown>={}){
+async function setup(options:Record<string,unknown>={},split=false){
  const home=temporary(),control=join(home,'peer-options.json'),log=join(home,'wire-log.jsonl'),provider=join(home,'peer-ledger.json')
  const settings=(cfg:Record<string,unknown>)=>writeFileSync(control,JSON.stringify(cfg))
  settings(options)
@@ -24,18 +26,22 @@ async function setup(options:Record<string,unknown>={}){
  mkdirSync(dirname(command),{mode:0o700})
  // Disposable loopback MCP fixture, never the installed site utility.
  writeFileSync(command,'#!/bin/sh\nexec '+JSON.stringify(process.execPath)+' '+JSON.stringify(fixture)+'\n',{mode:0o700})
- const store=openStore(home,()=>{});clean.push(()=>store.close())
- const gateway=new Gateway(store.db,home);clean.push(()=>gateway.close())
+ if(split)writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
+ const store=split?openRuntimeStore(home,'ui',()=>{}):openStore(home,()=>{});clean.push(()=>store.close())
+ if('controlPlane' in store)Object.assign(store.db,{controlPlane:store.controlPlane})
+ const gateway=new Gateway(store.db,home);clean.push(()=>gateway.close());gateway.bindAssistant('fixture-assistant')
+ const reviewer=installFixtureReadReviewer(store.db,gateway);clean.push(reviewer.close)
  const identity=new AssetIdentity(store.db)
  let now=Date.parse('2026-12-07T01:00:23Z')
  const service=new DiscoveryService(store.db,gateway,identity,()=>now);clean.push(()=>service.close())
  const preview=gateway.preview({transport:'stdio',command,args:['mcp'],env:['DSH_G3_CONTROL','DSH_G3_LOG','DSH_G3_PROVIDER']})
  const c=gateway.save({name:'g3 local fixture',config:preview.config,previewDigest:preview.digest})
  const received=await gateway.syncTools(c),d=(name:string)=>received.tools!.find(t=>t.toolName===name)!.digest
+ for(const name of ['discover','task_status','task_stream','scan_hosts'])reviewer.review({...c,toolName:name,digest:d(name)},'fixture-assistant')
  const input:DiscoveryPlanInput={name:'read-only synthetic inventory',sourceKind:'mcp_source',connectionId:c.connectionId,
    scope:{targets:['synthetic']},cronExpr:'0 * * * *',timezone:'Asia/Shanghai',misfirePolicy:'skip',
    review:{revision:c.revision,discoverDigest:d('discover'),statusDigest:d('task_status'),streamDigest:d('task_stream')}}
- return {home,c,gateway,identity,service,store,input,settings,d,time:()=>now,at:(t:number)=>{now=t},
+ return {home,c,gateway,identity,service,store,input,settings,d,reviewer,time:()=>now,at:(t:number)=>{now=t},
    wire:()=>existsSync(log)?readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(l=>JSON.parse(l) as {name:string;args:Record<string,unknown>}):[]}
 }
 it('projects source, plan and running without probe; job anchor is stored before polling pages',async()=>{
@@ -79,7 +85,7 @@ it('pre-wire durable original lease, lost acceptance and restart reconcile only 
  expect(f.wire().filter(x=>x.name==='discover')).toHaveLength(1)
  expect(f.store.db.readTx(d=>d.prepare('SELECT version,remote_scan_id,settled_at FROM discovery_scan_leases WHERE lease_id=?').get(first.leaseId))).toMatchObject({version:3,remote_scan_id:'discover-g3-abc',settled_at:f.time()})
 })
-it('quarantine skips new scheduled and manual work, but exact original job MAY settle without management changes',async()=>{
+it('quarantine retains an unpinned legacy discovery lease as unknown and never silently backfills a reviewed principal',async()=>{
  const f=await setup({running:true})
  const p=f.service.savePlan(f.input)
  f.service.scanNow({...p,requestKey:'g3-restored'})
@@ -90,7 +96,10 @@ it('quarantine skips new scheduled and manual work, but exact original job MAY s
  f.at(p.nextScheduledAt)
  f.service.tick(f.time());await f.service.drain()
  expect(f.service.setupStatus(p.planId)).toMatchObject({status:'run_skipped',reason:'recovery_quarantine'})
- expect(f.store.db.readTx(d=>d.prepare('SELECT settled_at FROM discovery_scan_leases').get())?.settled_at).toBe(f.time())
+ expect(f.store.db.readTx(d=>d.prepare('SELECT settled_at,outcome_unknown FROM discovery_scan_leases').get())).toEqual({settled_at:null,outcome_unknown:1})
+ // The pre-Action discovery lease has no frozen semantic/principal pin.
+ // It stays unresolved rather than manufacturing a reviewed provider identity.
+ expect(f.wire().filter(x=>x.name==='task_status')).toHaveLength(1)
  expect(f.store.db.readTx(d=>d.prepare('SELECT count(*) n FROM ops_assets').get())?.n).toBe(0)
  expect(f.wire().filter(x=>x.name==='discover')).toHaveLength(1)
  expect(f.wire().at(-1)?.args).toEqual({task_id:'discover-g3-abc',include_results:true})
@@ -131,6 +140,7 @@ it('rejects invalid or oversized scopes without dispatch and recognizes the nati
  const config={transport:'stdio',command:process.execPath,args:[fixture],env:['DSH_G3_CONTROL','DSH_G3_LOG','DSH_G3_PROVIDER']}
  const checked=f.gateway.preview(config),ref=f.gateway.save({name:'same tools, different command',config,previewDigest:checked.digest})
  const directory=await f.gateway.syncTools(ref),digest=(n:string)=>directory.tools!.find(t=>t.toolName===n)!.digest
+ for(const toolName of ['discover','task_status','task_stream'])f.reviewer.review({...ref,toolName,digest:digest(toolName)},'fixture-assistant')
  expect(()=>f.gateway.discoveryCatalog({...ref,discoverDigest:digest('discover'),statusDigest:digest('task_status'),streamDigest:digest('task_stream')})).not.toThrow()
  expect(f.wire()).toEqual([])
 })
@@ -194,4 +204,147 @@ it('cannot dispatch a reserved lease after a concurrent plan revision supersedes
  expect(next.leaseId).not.toBe(initial.leaseId)
  await f.service.drain()
  expect(f.wire().filter(x=>x.name==='discover').map(x=>x.args.idempotency_key)).toEqual(['g3-explicit-new-review'])
+})
+
+async function splitDiscovery(){
+ const f=await setup({},true)
+ const daemon=openRuntimeStore(f.home,'daemon',()=>{});clean.push(()=>daemon.close())
+ const db=Object.assign(daemon.db,{controlPlane:daemon.controlPlane})
+ const gateway=new Gateway(db,f.home);clean.push(()=>gateway.close())
+ const reviewer=installFixtureReadReviewer(db,gateway);clean.push(reviewer.close)
+ const service=new DiscoveryService(db,gateway,new AssetIdentity(db),f.time);clean.push(()=>service.close())
+ const selection={connectionId:f.c.connectionId,toolName:'scan_hosts',toolDigest:f.d('scan_hosts'),
+  argsTemplate:{targets:{$cluskit:'targets'}},resultMapping:'model' as const}
+ return {...f,daemon:service,plan:{...f.input,selection,enabled:true,cronExpr:'* * * * *',misfirePolicy:'catch_up_once' as const}}
+}
+it('B02 owner rename must not drop due third-party discovery slots across split UI and daemon',async()=>{
+ const f=await splitDiscovery()
+ const first=f.service.saveToolPlan(f.plan)
+ f.at(first.nextScheduledAt+65_000)
+ const edited=f.service.saveToolPlan({...f.plan,planId:first.planId,revision:first.revision,name:'renamed'})
+ f.service.tick();await f.service.drain()
+ expect(f.wire()).toEqual([])
+ f.daemon.tick();f.daemon.tick();await f.daemon.drain()
+ const occurrences=f.store.db.readTx(d=>d.prepare('SELECT scheduled_at_utc,status,reason FROM discovery_occurrences ORDER BY scheduled_at_utc').all())
+ expect({cursor:edited.nextScheduledAt,occurrences,wire:f.wire()}).toEqual({
+  cursor:first.nextScheduledAt,occurrences:[
+    {scheduled_at_utc:first.nextScheduledAt,status:'skipped',reason:'misfire'},
+    {scheduled_at_utc:first.nextScheduledAt+60_000,status:'completed',reason:'mcp_mapping_required'}],
+  wire:[{name:'scan_hosts',args:{targets:['synthetic']}}]})
+})
+
+function renewScanHead(f:Awaited<ReturnType<typeof splitDiscovery>>){
+   const original=f.reviewer.authority.bindings('fixture-assistant').find(b=>b.definition.toolName==='scan_hosts')!
+   for(const [i,action] of ['fixture.alt',original.definition.action].entries()){
+    f.gateway.reviewToolSemantics({...f.c,sessionId:'fixture-assistant',toolName:'scan_hosts',digest:f.d('scan_hosts'),
+      bindingId:original.bindingRef.bindingId,expectedRevision:original.revision+i,expectedBindingRevision:1,
+      effect:'read',action,requestKey:'b02.review.'+i})
+   }
+   const renewed=f.reviewer.authority.bindings('fixture-assistant').find(b=>b.definition.toolName==='scan_hosts')!
+   expect(renewed.bindingRef.sha256).toBe(original.bindingRef.sha256)
+   expect(renewed.authorizationEpoch).toBeGreaterThan(original.authorizationEpoch)
+}
+it.each(['scope','zone','schedule','pause','policy','generation','review','legacy'] as const)('B02 must not carry old due slots across %s',async change=>{
+ const f=await splitDiscovery()
+ const p=f.service.saveToolPlan(f.plan)
+ f.at(p.nextScheduledAt+65_000)
+ if(change==='generation')f.store.db.writeTx(d=>d.exec('UPDATE runtime_state SET recovery_generation=recovery_generation+1'))
+ if(change==='review')renewScanHead(f)
+ if(change==='legacy'){
+   f.store.db.writeTx(d=>d.prepare('UPDATE discovery_plans SET scope_json=? WHERE id=?').run(JSON.stringify({scope:f.plan.scope}),p.planId))
+   expect(f.service.listPlans()[0]?.scope).toEqual(f.plan.scope)
+ }
+ const edited=f.service.saveToolPlan({...f.plan,planId:p.planId,revision:p.revision,name:'renamed',
+   ...change==='scope'?{scope:{targets:['other']}}:change==='zone'?{timezone:'UTC'}:change==='schedule'?{cronExpr:'*/2 * * * *'}:
+     change==='pause'?{enabled:false}:change==='policy'?{misfirePolicy:'skip'}:{}})
+ expect(edited.nextScheduledAt).toBeGreaterThan(f.time())
+ if(change==='pause'){
+  const resumed=f.service.saveToolPlan({...f.plan,planId:p.planId,revision:edited.revision,name:'resumed'})
+  expect(resumed.nextScheduledAt).toBeGreaterThan(f.time())
+ }
+ f.daemon.tick();await f.daemon.drain()
+ expect(f.wire()).toEqual([])
+ expect(f.store.db.readTx(d=>d.prepare('SELECT * FROM discovery_occurrences').all())).toEqual([])
+})
+it('B02 keeps a queued scan on its own reviewed revision, hides cursor proof from plans, leases and calls',async()=>{
+ const f=await splitDiscovery()
+ const p=f.service.saveToolPlan(f.plan)
+ const old=f.service.scanNow({...p,requestKey:'b02-queued'})
+ expect(()=>f.service.saveToolPlan({...f.plan,...p,name:'cannot steal'})).toThrow('pending_original_scan')
+ expect(()=>f.service.scanNow({...p,requestKey:'b02-duplicate'})).toThrow('pending_original_scan')
+ const proof=f.store.db.readTx(d=>JSON.parse(String(d.prepare('SELECT scope_json FROM discovery_plans').get()!.scope_json)).cursorReview as string)
+ expect(proof).toMatch(/^[0-9a-f]{64}$/u)
+ const shown=f.service.listPlans(),lease=f.store.db.readTx(d=>d.prepare('SELECT * FROM discovery_scan_leases').get())
+ expect(shown[0]).toMatchObject({scope:f.plan.scope,selection:f.plan.selection})
+ expect(JSON.stringify({shown,lease})).not.toMatch(new RegExp('cursorReview|'+proof))
+ f.service.tick();await f.service.drain();expect(f.wire()).toEqual([])
+ f.daemon.tick();f.daemon.tick();await f.daemon.drain()
+ expect(f.service.scanNow({...p,requestKey:'b02-queued'})).toMatchObject({leaseId:old.leaseId,state:'settled'})
+ expect(f.wire()).toEqual([{name:'scan_hosts',args:{targets:['synthetic']}}])
+})
+it('B02 lost native acceptance is reconciled only against its original key, never converted to another producer',async()=>{
+ const f=await splitDiscovery();f.settings({loseAccept:true})
+ const p=f.service.savePlan(f.input)
+ const r=f.service.scanNow({...p,requestKey:'b02-original'})
+ f.daemon.tick();await f.daemon.drain()
+ expect(()=>f.service.saveToolPlan({...f.plan,...p})).toThrow('pending_original_scan')
+ f.settings({});f.at(f.time()+31_000)
+ f.daemon.tick();f.daemon.tick();await f.daemon.drain()
+ expect(f.wire()).toEqual([
+  {name:'discover',args:{nodes:'synthetic',protocol:'both',idempotency_key:'b02-original',sync:false}},
+  {name:'task_status',args:{idempotency_key:'b02-original',tool:'discover',include_results:true}}])
+ expect(f.service.scanNow({...p,requestKey:'b02-original'})).toMatchObject({leaseId:r.leaseId,state:'settled'})
+})
+it('B02 malformed internal proof or one smuggled into scope cannot become a read request',async()=>{
+ const f=await splitDiscovery()
+ const p=f.service.saveToolPlan(f.plan)
+ for(const e of [{scope:f.plan.scope,cursorReview:'invalid'},{scope:{...f.plan.scope,cursorReview:'0'.repeat(64)}}]){
+  f.store.db.writeTx(d=>d.prepare('UPDATE discovery_plans SET scope_json=? WHERE id=?').run(JSON.stringify(e),p.planId))
+  expect(()=>f.service.listPlans()).toThrow('invalid_discovery_scope')
+  expect(()=>f.service.scanNow({...p,requestKey:'b02-bad'})).toThrow('invalid_discovery_scope')
+ }
+ expect(f.wire()).toEqual([])
+})
+it('B02 rechecks inherited historical slots before dispatch, without reinterpreting them under a replacement review',async()=>{
+ const f=await splitDiscovery()
+ const p=f.service.saveToolPlan(f.plan)
+ f.at(p.nextScheduledAt+65_000)
+ const changed=f.service.saveToolPlan({...f.plan,...p,name:'renamed'})
+ expect(changed.nextScheduledAt).toBe(p.nextScheduledAt)
+ f.daemon.tick()
+ renewScanHead(f)
+ await f.daemon.drain()
+ expect(f.wire()).toEqual([])
+ expect(f.store.db.readTx(d=>d.prepare('SELECT submitted_at,settled_at FROM discovery_scan_leases').get()))
+   .toEqual({submitted_at:null,settled_at:expect.any(Number)})
+})
+it('B02 rename does not erase a read failure and re-review cannot catch up an old parked slot',async()=>{
+ const f=await splitDiscovery()
+ f.settings({fail:true})
+ const p=f.service.saveToolPlan(f.plan)
+ f.at(p.nextScheduledAt);f.daemon.tick();await f.daemon.drain()
+ const renamed=f.service.saveToolPlan({...f.plan,...p,name:'renamed'})
+ f.at(renamed.nextScheduledAt);f.daemon.tick();await f.daemon.drain()
+ expect(f.service.listPlans()[0]).toMatchObject({reviewState:'needs_review'})
+ f.at(renamed.nextScheduledAt+65_000)
+ const edited=f.service.saveToolPlan({...f.plan,...renamed,name:'new review'})
+ expect(edited.nextScheduledAt).toBeGreaterThan(f.time())
+ f.daemon.tick();await f.daemon.drain()
+ expect(f.wire().map(x=>x.name)).toEqual(['scan_hosts','scan_hosts'])
+})
+it('B02 old records lacking cursor proof still run normally via their original read path',async()=>{
+ const f=await splitDiscovery()
+ const p=f.service.saveToolPlan(f.plan)
+ f.store.db.writeTx(d=>d.prepare('UPDATE discovery_plans SET scope_json=? WHERE id=?').run(JSON.stringify({scope:f.plan.scope}),p.planId))
+ f.at(p.nextScheduledAt);f.daemon.tick();await f.daemon.drain()
+ expect(f.wire()).toEqual([{name:'scan_hosts',args:{targets:['synthetic']}}])
+})
+it('B02 malformed stored review cannot prevent an independent due plan from advancing',async()=>{
+ const f=await splitDiscovery()
+ const bad=f.service.saveToolPlan(f.plan),ok=f.service.saveToolPlan({...f.plan,name:'other',scope:{targets:['other']}})
+ f.store.db.writeTx(d=>d.prepare('UPDATE discovery_plans SET scope_json=? WHERE id=?').run(JSON.stringify({scope:f.plan.scope,cursorReview:false}),bad.planId))
+ f.at(ok.nextScheduledAt);f.daemon.tick();await f.daemon.drain()
+ expect(f.wire()).toEqual([{name:'scan_hosts',args:{targets:['other']}}])
+ expect(f.store.db.readTx(d=>d.prepare('SELECT status,reason FROM discovery_occurrences WHERE plan_id=?').get(bad.planId)))
+   .toEqual({status:'skipped',reason:'source_unavailable'})
 })

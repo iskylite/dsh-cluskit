@@ -1,3 +1,4 @@
+import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import {afterEach,describe,expect,it} from 'vitest'
 import {mkdtempSync,rmSync,readFileSync,chmodSync,mkdirSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -6,8 +7,8 @@ import {OpsDatabase,type Sql} from '../packages/plugin-ops-store/src/db.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {backup} from '../packages/plugin-ops-store/src/backup.ts'
 import {DatabaseSync} from 'node:sqlite'
-import {originalLookup,releaseQuarantine,restore} from '../packages/plugin-ops-store/src/restore.ts'
-import {clusterLedgerSql,controlledMcpSql,initSql,operationsSql} from '../packages/plugin-ops-store/src/migrations.ts'
+import {originalLookup,restore} from '../packages/plugin-ops-store/src/restore.ts'
+import {latestSchemaVersion,clusterLedgerSql,controlledMcpSql,initSql,operationsSql} from '../packages/plugin-ops-store/src/migrations.ts'
 import {acquirePhysicalHolds,releasePhysicalHolds,beginRecoveryLookup,confirmRecoveryLookup} from '../packages/plugin-cluskit-ops/src/physical-holds.ts'
 
 const dbs:OpsDatabase[]=[],roots:string[]=[]
@@ -36,7 +37,7 @@ function release(db:OpsDatabase,outcome:Outcome='completed'){return db.writeTx(d
 describe('G4 stable physical resource fencing and authoritative exit receipts',()=>{
  it('tracks exactly the authoritative fourth migration, never weakens earlier DDLs',()=>{
   const ddl=readFileSync(new URL('../docs/IMPL/01-ops-db完整DDL与状态迁移表.md',import.meta.url),'utf8').split('```sql\n')[4]?.split('\n```')[0]?.trim()
-  expect(ddl).toBe(operationsSql.trim());expect(database().schemaVersion()).toBe(12)
+  expect(ddl).toBe(operationsSql.trim());expect(database().schemaVersion()).toBe(latestSchemaVersion)
  })
  it('upgrades a genuine v3 database while leaving unbound old operations, request keys and held hardware intact',()=>{
   const home=mkdtempSync(join(tmpdir(),'g4-upgrade-'));roots.push(home)
@@ -51,7 +52,7 @@ describe('G4 stable physical resource fencing and authoritative exit receipts',(
     INSERT INTO physical_holds VALUES('legacy-hold','phys-N1','N1','benchmark','one',1,1,NULL)`)
   }finally{v3.close();chmodSync(file,0o600)}
   const h=openStore(home,()=>{});try{
-   expect(h.db.schemaVersion()).toBe(12)
+   expect(h.db.schemaVersion()).toBe(latestSchemaVersion)
    expect(originalLookup(h.db,'peer','key-one')).toEqual({providerId:'peer',requestKey:'key-one',remoteJobId:'bench-1'})
    expect(()=>release(h.db)).toThrow('original_operation_binding_required')
    expect(h.db.readTx(d=>d.prepare('SELECT * FROM ops_operation_bindings').all())).toEqual([])
@@ -138,7 +139,7 @@ describe('G4 stable physical resource fencing and authoritative exit receipts',(
   try{
    const begin=()=>live.db.writeTx(d=>beginRecoveryLookup(d,q,10))
    const check=(attemptId:string,receiptId:string)=>live.db.writeTx(d=>confirmRecoveryLookup(d,{...q,attemptId,receiptId},15))
-   expect(begin).toThrow('fresh_recovery_review_required');releaseQuarantine(live.db,2,'operator reviewed restored instance')
+   expect(begin).toThrow('fresh_recovery_review_required');releaseReviewed(live.db,home,2,'operator reviewed restored instance')
    const first=begin();expect(check(first,'before-restore')).toBe(false)
    live.db.writeTx(d=>proof(d,'failed',{receipt_id:'uncertain',recovery_attempt_id:first,outcome:'unknown',remote_exit_verified:0,received_at:11}))
    expect(check(first,'uncertain')).toBe(false)

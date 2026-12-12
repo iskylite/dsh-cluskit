@@ -41,9 +41,9 @@ it('durably stages without revising the active M8 policy; owner change applies e
 it('projects actual task → remote job without leaking task or policy to an ordinary session; followups stay queued when paused',()=>{
  const path=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-service-'))),db=new Ops.OpsDatabase(join(path,'ops.db'),true)
  try{
+  new Ops.AssistantIdentity(db).bind('assistant')
   const tasks=new Ops.TaskControl(db),privateTask=tasks.createTask('assistant','POD 测试','benchmark'),other=tasks.createTask('ordinary','不应泄漏')
   db.writeTx(d=>{
-   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
    d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,remote_job_id,effect_state,created_at,updated_at)
     VALUES('operation','benchmark_run',?,1,'provider','key','digest','cb_job_04912','dispatched',1,1)`).run(privateTask)
   })
@@ -60,7 +60,7 @@ it('projects actual task → remote job without leaking task or policy to an ord
  }finally{db.close();rmSync(path,{recursive:true,force:true})}
 })
 
-it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on next turn but leaves ordinary native turns alone',async()=>{
+it('keeps an in-flight bound Worker AgentLoop model streaming; applies zero-model on next bound turn but leaves ordinary native turns alone',async()=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-native-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis',dsh)
@@ -93,7 +93,7 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
   ctx.llm.registerAdapter([provider],new Adapter())
   for(const x of ['typert-registry','api-remote-access','api-gateway'])await ctx.plugin((await load('@deepseek-ai/dsh-'+x)).default)
   await installOpsUi(ctx)
-  const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)
+  const {Peer}=await load('@deepseek-ai/dsh-client-connection',createRequire(new URL('../packages/plugin-ops-ui/package.json',import.meta.url)))
   const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.ui',method,args:{request}})
   const service=ctx.cluskitUi.service
@@ -103,6 +103,8 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
    tx.prepare('UPDATE model_routing_policies SET worker_model_ref=? WHERE is_active_assistant=1').run(provider+'/'+worker)
   })
   const assistant=(await ctx.agents.create({sessionId:'assistant',agentOptions:{provider,model:'wrong',maxTokens:128}})).agent
+  const task=ctx.cluskitDb.tasks.createTask('assistant','已授权的旧Worker任务')
+  ctx.cluskitDb.tasks.bindTurn(task,1,1)
   const message=(s:string)=>llm.createUserMessage({content:[{type:'text',text:s}],source:{kind:'user'}})
   assistant.followup(message('first'))
   const entered=await Promise.race([enter.promise.then(()=>true),assistant.whenIdle().then(()=>false)])
@@ -115,7 +117,8 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
   expect(await send('stagePolicy',{sessionId:'assistant',mode:'deterministic_only',expectedRevision:1})).toMatchObject({active:{mode:'staged_routing'},effectiveNext:{mode:'deterministic_only'}})
   release.resolve()
   await assistant.whenIdle()
-  expect(received).toEqual([{model:route,aborted:false}])
+  expect(received).toEqual([{model:worker,aborted:false}])
+  ctx.cluskitDb.tasks.bindTurn(task,2,1)
   assistant.followup(message('second'))
   await assistant.whenIdle()
   expect(received).toHaveLength(1)
@@ -142,6 +145,7 @@ it('keeps an in-flight pinned AgentLoop model streaming; applies zero-model on n
 it('counts signed acceptances independently of bounded recent history and locates only authentic same-task turns',()=>{
  const path=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-counts-'))),db=new Ops.OpsDatabase(join(path,'ops.db'),true)
  try{
+  new Ops.AssistantIdentity(db).bind('assistant')
   const tasks=new Ops.TaskControl(db)
   const running=tasks.createTask('assistant','实际定位'),foreign=tasks.createTask('ordinary','普通会话定位'),
    oldAccepted=tasks.createTask('assistant','已验收但不在列表窗口'),newAccepted=tasks.createTask('assistant','最近已验收'),
@@ -149,7 +153,6 @@ it('counts signed acceptances independently of bounded recent history and locate
   tasks.bindTurn(running,4,1);tasks.bindTurn(running,7,1);tasks.bindTurn(foreign,99,1)
   const filler=Array.from({length:22},(_,i)=>tasks.createTask('assistant','旧的完成事项 '+i))
   db.writeTx(d=>{
-   d.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run()
    const done=d.prepare("UPDATE tasks SET status='completed',status_reason='benchmark_result',updated_at=? WHERE id=?")
    const record=d.prepare("INSERT INTO task_acceptances VALUES(?,?,1,?,?,'',?)")
    for(const [index,task] of [oldAccepted,...filler,onlyCompleted,newAccepted,rejected].entries())done.run(index+1,task)

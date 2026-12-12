@@ -1,5 +1,6 @@
 import {useLayoutEffect,useState,type ReactNode,type ComponentProps} from 'react'
 import {Button,DisclosureRow,IconChevronDownOutlineRegular,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
+import {MultilineField} from './multiline-field.tsx'
 import './ops-content-controls.css'
 
 export function OpsDisclosure({title,children,className,onOpenChange}:{title:string;children:ReactNode;className?:string;onOpenChange?:(open:boolean)=>void}){
@@ -10,7 +11,7 @@ export function OpsDisclosure({title,children,className,onOpenChange}:{title:str
 }
 
 export function OpsTextArea({className,...props}:ComponentProps<'textarea'>){
- return <textarea {...props} className={['cluskit-content-textarea',className].filter(Boolean).join(' ')}/>
+ return <MultilineField {...props} className={['cluskit-content-textarea',className].filter(Boolean).join(' ')}/>
 }
 
 type Confirmation={title:string;description:string;confirmLabel:string;key:string}

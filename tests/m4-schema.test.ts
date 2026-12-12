@@ -3,7 +3,7 @@ import { chmodSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync } fro
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { controlledMcpSql,initSql } from '../packages/plugin-ops-store/src/migrations.ts'
+import {latestSchemaVersion, controlledMcpSql,initSql } from '../packages/plugin-ops-store/src/migrations.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { backup,readManifest } from '../packages/plugin-ops-store/src/backup.ts'
 import { restore } from '../packages/plugin-ops-store/src/restore.ts'
@@ -41,7 +41,7 @@ describe('M4 controlled gateway storage',()=>{
   const start=vi.fn(),h=openStore(home,start),{db}=h
   try{
    expect(start).toHaveBeenCalledOnce()
-   expect(versions(file)).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12}])
+   expect(versions(file)).toEqual(Array.from({length:latestSchemaVersion},(_,i)=>({version:i+1})))
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connections').get())).toMatchObject({handshake_state:'pending',expose_to_normal_session:0,revision:5,secrets_ciphertext:Uint8Array.from([97,98,99])})
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools').get())).toMatchObject({authorized:0,authorization_epoch:0,authorized_at_revision:null,authorized_digest:null})
    expect(db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_calls').get())).toMatchObject({call_id:'old-call',connection_revision:1,outcome_unknown:0,duration_ms:200})
@@ -80,7 +80,7 @@ describe('M4 controlled gateway storage',()=>{
   expect(restore(dest,archive)).toMatchObject({quarantined:true,generation:2})
   const h=openStore(dest,()=>{})
   try{
-    expect(h.db.schemaVersion()).toBe(12)
+    expect(h.db.schemaVersion()).toBe(latestSchemaVersion)
     expect(h.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections').get())).toMatchObject({enabled:0,handshake_state:'pending',secrets_ciphertext:null})
     expect(h.db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools').get())).toMatchObject({authorized:0,authorized_digest:null,authorization_epoch:1})
   }finally{h.close()}

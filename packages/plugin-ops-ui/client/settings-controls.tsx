@@ -1,5 +1,6 @@
-import {forwardRef,useState,type InputHTMLAttributes,type ReactNode,type TextareaHTMLAttributes} from 'react'
+import {forwardRef,useState,type InputHTMLAttributes,type ReactNode,type ComponentProps} from 'react'
 import {DisclosureRow,IconChevronDownOutlineRegular,Input} from '@deepseek-ai/dsh-client-ui-primitives'
+import {MultilineField} from './multiline-field.tsx'
 
 const withClass=(base:string,extra?:string)=>extra?base+' '+extra:base
 
@@ -11,16 +12,8 @@ export const SettingsInput=forwardRef<HTMLInputElement,InputHTMLAttributes<HTMLI
 )
 
 /** Long-form settings fields use the same borders, focus and label tokens as host Input. */
-export function SettingsTextarea({className,...props}:TextareaHTMLAttributes<HTMLTextAreaElement>){
- return <textarea {...props} className={withClass('ck-settings-textarea',className)} />
-}
-
-/** Match DSH plugin registry's styled, keyboard-operable native radio pattern. */
-export function SettingsRadio({children,className,...props}:InputHTMLAttributes<HTMLInputElement>&{children:ReactNode}){
- return <label className={withClass('ck-settings-radio',className)}>
-  <input {...props} type="radio"/>
-  <span>{children}</span>
- </label>
+export function SettingsTextarea({className,...props}:ComponentProps<'textarea'>){
+ return <MultilineField {...props} className={withClass('ck-settings-textarea',className)} />
 }
 
 export function SettingsDisclosure({title,children,className,testId,open,onOpenChange}:{

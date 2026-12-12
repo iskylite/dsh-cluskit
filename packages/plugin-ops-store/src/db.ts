@@ -30,8 +30,9 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
     db.setAuthorizer((action,arg1,arg2)=>{
       // SQLite ALTER ADD COLUMN CHECK performs its own read-only targeted integrity check.
       // Only the internal, static migration can admit this special authorizer callback.
-      const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&arg1==='quick_check'&&
-        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='discovery_scan_leases'||arg2==='runtime_state')
+      const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&(
+        arg1==='defer_foreign_keys'&&arg2==='ON'||arg1==='quick_check'&&
+        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='discovery_scan_leases'||arg2==='runtime_state'||arg2==='run_inputs'))
       return (write?catalogCheck||!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY
     })
     const value=fn(sql)
@@ -52,7 +53,7 @@ export class OpsDatabase {
   constructor(file:string,fresh:boolean,migrateExisting=false){
     this.#db=new DatabaseSync(file)
     try{
-      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
+      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
       if(fresh||migrateExisting)transact(this.#db,true,db=>migrate(db,fresh),true)
     }catch(e){this.#db.close();throw e}
   }

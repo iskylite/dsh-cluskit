@@ -1,6 +1,6 @@
 import {expect,test,type Locator,type Page} from '@playwright/test'
 import {chooseMenuItem} from './native-controls.ts'
-import {attachLiveNavigation,awaitNativeWorkspace,openSettingsPage} from './m11-support.ts'
+import {attachLiveNavigation,awaitNativeWorkspace,openSettingsPage,policyProposal} from './m11-support.ts'
 import {openAssistant} from './m10-support.ts'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
@@ -32,7 +32,8 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
  let second:Page|undefined
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  try{
-  peer=await prepareOfflineAdapter(profile.home,{workerName:longName})
+  const prompt='M11 下回合模型切换真实验证',reply='M9 本地下回合 · 回执完整'
+  peer=await prepareOfflineAdapter(profile.home,{workerName:longName,routerProposal:messages=>policyProposal(messages,prompt,reply)})
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,true)
   await awaitNativeWorkspace(page)
@@ -65,7 +66,11 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await openPolicy(second)
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
-  await view(page).getByRole('radio',{name:/单模型/}).check()
+  const mode=view(page).getByRole('button',{name:/^默认调度模式：/u})
+  await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/分诊与执行可用不同模型.*路由与执行共用所选模型.*不调用模型，继续使用确定性工作流/u)
+  await chooseMenuItem(page,mode,'单模型')
+  await expect(mode).toHaveAccessibleName('默认调度模式：单模型')
+  await expect(view(page).getByRole('button',{name:/^路由模型：/u})).toBeDisabled()
   await chooseMenuItem(page,picker,new RegExp('^'+longName+' · ','u'))
   await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
   for(const width of [1280,760]){
@@ -95,7 +100,11 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   expect(policyRows(profile.home)).toEqual([baseline])
 
   // Window 2 saves a new revision first. Window 1 cannot silently overwrite it.
-  await view(second).getByRole('radio',{name:/仅规则/}).check()
+  const otherMode=view(second).getByRole('button',{name:/^默认调度模式：/u})
+  await chooseMenuItem(second,otherMode,'仅规则（不调模型）')
+  await expect(otherMode).toHaveAccessibleName('默认调度模式：仅规则（不调模型）')
+  await expect(worker(second)).toBeDisabled()
+  await expect(view(second).getByRole('button',{name:'试答连通性'})).toBeDisabled()
   await view(second).getByRole('button',{name:/保存策略/}).click()
   await expect(view(second).getByText(/策略已保存/)).toBeVisible()
   await view(page).getByRole('button',{name:/保存策略/}).click()
@@ -115,11 +124,12 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await page.keyboard.press('Escape')
 
   const composer=nativeComposer(page).first()
-  await composer.fill('M11 下回合模型切换真实验证')
+  await composer.fill(prompt)
   await composer.press('Enter')
-  await expect(page.getByRole('paragraph').filter({hasText:/^M9 本地下回合 · 回执完整$/u})).toBeVisible({timeout:20000})
+  await expect(page.getByText(reply,{exact:true})).toBeVisible({timeout:20000})
   expect(policyRows(profile.home)).toMatchObject([{active:1,mode:'single_model',worker:offlineProvider+'/'+workerModel}])
-  expect(peer.posts().some(p=>p.model===workerModel&&p.privateSection)).toBe(true)
+  expect(peer.posts()).toHaveLength(2)
+  expect(peer.posts()[1]).toMatchObject({model:workerModel,ordinary:false,privateSection:true,output:4096,tools:expect.arrayContaining(['assistant_router_propose'])})
  }catch(e){
   await attachLiveNavigation(info,page,'M11 model policy live native navigation before teardown')
   if(second){

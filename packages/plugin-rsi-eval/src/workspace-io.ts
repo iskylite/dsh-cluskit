@@ -1,8 +1,14 @@
+import type {Context} from '@deepseek-ai/cordis'
 import {createHash,randomUUID} from 'node:crypto'
 import {lstat,mkdir,realpath} from 'node:fs/promises'
+import {lstatSync,realpathSync} from 'node:fs'
 import {spawn} from 'node:child_process'
-import {basename,extname,isAbsolute,join,normalize} from 'node:path'
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {basename,extname,isAbsolute,join,normalize,relative,sep} from 'node:path'
+import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
+import {verifiedReceipt} from './accepted-receipt.ts'
+import {assertArtifactOriginIn,reportArtifactId,assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assertMaterialAssistantIn,sourceSessionsIn,type AssistantBinding,type OpsStore} from '@cluskit/plugin-ops-store'
+import {redactContextText} from './context-selection.ts'
+import {materialWorkspaceSourceIn,materialWorkspacePath} from './material-source.ts'
 
 type WorkspaceStore=Pick<OpsStore,'readTx'|'writeTx'>
 type Tx=Parameters<Parameters<WorkspaceStore['writeTx']>[0]>[0]
@@ -33,9 +39,9 @@ function relPath(raw:string,prefix:'materials'|'outputs'){
  return parts
 }
 const exactRequest=(v:unknown)=>id(v)?v:fail('invalid_workspace_request_key')
-function authority(tx:Tx,session:string){
- if(!id(session)||tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id!==session)
-  return fail('workspace_owner_session_required')
+function authority(tx:Tx,session:string,trustedSource=false){
+ if(!id(session))return fail('workspace_owner_session_required')
+ try{if(trustedSource)assertLogicalSourceIn(tx,session);else assertAssistantDisplayIn(tx,session)}catch{return fail('workspace_owner_session_required')}
  const r=tx.prepare('SELECT recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get()
  if(!r||r.recovery_quarantine!==0||!positive(r.recovery_generation))return fail('recovery_quarantine')
  return r.recovery_generation
@@ -43,7 +49,8 @@ function authority(tx:Tx,session:string){
 function task(tx:Tx,q:{sessionId:string;taskId:string;expectedRevision:number}){
  const generation=authority(tx,q.sessionId)
  if(!id(q.taskId)||!positive(q.expectedRevision))return fail('invalid_workspace_task')
- const row=tx.prepare('SELECT * FROM tasks WHERE id=? AND session_id=?').get(q.taskId,q.sessionId)
+ let row:ReturnType<ReturnType<Tx['prepare']>['get']>
+ try{row=assertTaskAssistantIn(tx,q.sessionId,q.taskId)}catch{return fail('workspace_task_revision_conflict')}
  if(!row||row.revision!==q.expectedRevision||row.control_intent!=='run'||row.status==='cancelled')return fail('workspace_task_revision_conflict')
  return {row,generation,control:Number(row.control_revision),contract:Number(row.current_contract_revision)}
 }
@@ -56,14 +63,14 @@ function put(tx:Tx,key:string,action:string,binding:string,oid:string,generation
  tx.prepare('INSERT INTO rsi_workspace_requests VALUES(?,?,?,?,?,?,?)').run(key,action,binding,oid,generation,status,now)
 }
 interface FileSnapshot {bytes:Buffer;sha256:string;identity:string;fingerprint:string}
-interface DirectorySnapshot {path:string;identity:string}
+interface DirectorySnapshot {path:string;identity:string;mode:number}
 function identity(s:{dev:bigint;ino:bigint}){return [s.dev,s.ino].join(':')}
 function equivalent(x:FileSnapshot|null,y:FileSnapshot|null){return (x?.identity??null)===(y?.identity??null)&&(x?.sha256??null)===(y?.sha256??null)}
 async function safeDir(path:string,allowAlias=false){
  const s=await lstat(path,{bigint:true}),actual=await realpath(path)
  const alias=allowAlias&&process.platform==='darwin'&&/^\/(?:var|tmp|etc)\//u.test(path)?'/private'+path:path
  if(!s.isDirectory()||s.uid!==BigInt(process.geteuid?.()??-1)||(s.mode&0o022n)||actual!==path&&actual!==alias)return fail('unsafe_workspace_directory')
- return {path:actual,identity:identity(s)}
+ return {path:actual,identity:identity(s),mode:Number(s.mode)}
 }
 async function makeDir(path:string){
  try{await mkdir(path,{mode:0o700})}catch(e){if(code(e)!=='EEXIST')throw e}
@@ -183,7 +190,11 @@ function diff(old:FileSnapshot|null,next:Buffer):DisplayDiff{
   truncated:Buffer.byteLength(before)>4096||Buffer.byteLength(after)>4096}
 }
 export interface MaterialAdmission {sessionId:string;relPath:string;expectedSha256?:string;requestKey:string}
-export interface StageArtifact {sessionId:string;taskId:string;expectedRevision:number;filename:string;text:string;requestKey:string}
+export interface MaterialBytesAdmission {sessionId:string;filename:string;bytes:Uint8Array;requestKey:string;
+ source:{kind:'native-file-upload';receiptId:string;attachmentId:string;name:string;sha256:string}}
+type ReportRef=Omit<Extract<Parameters<typeof verifiedReceipt>[2],{kind:'report'}>,'sessionId'|'taskId'>
+export type StageArtifact={sessionId:string;taskId:string;expectedRevision:number;filename:string;requestKey:string}&(
+ {text:string;reportRef?:never}|{reportRef:ReportRef;text?:never})
 export interface PreviewPublication {sessionId:string;taskId:string;expectedRevision:number;artifactId:string;targetRelPath:string;requestKey:string}
 export interface ConfirmPublication {sessionId:string;publicationId:string;previewDigest:string;expectedOldSha256:string|null}
 export interface VerifyAcceptance {sessionId:string;taskId:string;expectedRevision:number;publicationIds:string[];requestKey:string;note?:string}
@@ -200,18 +211,154 @@ function publication(tx:Tx,session:string,pid:string){
  if(!id(pid))return fail('invalid_workspace_publication')
  const p=tx.prepare(`SELECT p.*, b.session_id,b.generation,b.contract_revision,b.control_revision,b.workspace_digest,b.dir_identity,b.preview_digest,
   b.target_identity,b.diff_json,b.staged_id,b.stage_identity FROM publications p
-  JOIN rsi_publication_bindings b ON b.publication_id=p.id WHERE p.id=? AND b.session_id=?`).get(pid,session)
- return p??fail('workspace_publication_unavailable')
+  JOIN rsi_publication_bindings b ON b.publication_id=p.id WHERE p.id=?`).get(pid)
+ if(!p)return fail('workspace_publication_unavailable')
+ let owner:ReturnType<typeof assertTaskAssistantIn>
+ try{owner=assertTaskAssistantIn(tx,session,String(p.task_id))}catch{return fail('workspace_publication_unavailable')}
+ if(p.session_id!==owner.session_id)return fail('workspace_publication_unavailable')
+ return p
 }
-function eligible(tx:Tx,session:string,p:PublicationRow){
+function approvalDigest(p:PublicationRow,owner:AssistantBinding){
+ return digest([p.id,p.session_id,p.task_id,p.task_revision,p.control_revision,p.contract_revision,p.generation,p.artifact_id,p.target_sha256,
+  p.target_rel_path,p.workspace_digest,p.dir_identity,p.expected_old_sha256,p.target_identity,JSON.parse(String(p.diff_json)),p.expires_at,owner])
+}
+const outputName=(path:string)=>path.normalize('NFC').toLocaleLowerCase('en-US')
+/** A claim excludes concurrent writes; releasing it does not transfer ownership
+ * of the output. Keep the same Unicode key as acceptance (SQLite NOCASE is
+ * ASCII-only). Check before reading a diff and again under the writer lock.
+ * Never disclose another task's name/content or assume an unbound legacy row
+ * belongs to this workspace. An unresolved write is reconciled by ID only. */
+function outputAvailable(tx:Tx,workspace:string,target:string,taskId:string){
+ const name=outputName(target),pathKey=digest([workspace,name])
+ if(tx.prepare('SELECT 1 FROM rsi_output_claims WHERE path_key=?').get(pathKey))return fail('workspace_publication_target_busy')
+ // Page within the current snapshot: rowid is only a scan cursor, never identity.
+ // A restore re-creates directories, so an earlier generation's digest
+ // cannot identify or exclude the current destination. Reserve that name
+ // without granting the old approval or reading the prior owner's bytes.
+ const query=tx.prepare(`SELECT p.rowid AS cursor,p.target_rel_path,p.status,b.workspace_digest
+  FROM publications p LEFT JOIN rsi_publication_bindings b ON b.publication_id=p.id
+  WHERE p.rowid>? AND p.status IN ('applied','dispatched','unknown')
+   AND (b.publication_id IS NULL OR b.generation<>(SELECT recovery_generation FROM runtime_state WHERE singleton=1)
+    OR (b.workspace_digest=? AND (p.task_id<>? OR p.status<>'applied')))
+  ORDER BY p.rowid LIMIT 128`)
+ let cursor=Number.MIN_SAFE_INTEGER
+ for(;;){
+  const rows=query.all(cursor,workspace,taskId)
+  for(const row of rows){
+   const path=outputName(String(row.target_rel_path))
+   if(path!==name&&!(row.workspace_digest===null&&'outputs/'+path===name))continue
+   if(row.workspace_digest!==workspace)return fail('workspace_publication_target_unverified')
+   return fail(row.status==='applied'?'workspace_publication_target_owned':'workspace_publication_target_busy')
+  }
+  if(rows.length<128)return pathKey
+  cursor=Number(rows.at(-1)!.cursor)
+ }
+}
+function eligible(tx:Tx,session:string,p:PublicationRow,confirm=false){
  const t=task(tx,{sessionId:session,taskId:String(p.task_id),expectedRevision:Number(p.task_revision)})
  if(t.generation!==p.generation||t.control!==p.control_revision||t.contract!==p.contract_revision)return fail('workspace_publication_revision_conflict')
+ if(confirm&&approvalDigest(p,assertAssistantDisplayIn(tx,session))!==p.preview_digest)return fail('workspace_preview_binding_changed')
+}
+// The immutable BLOB only proves content. Its unique committed stage request
+// identifies the owner's input revision and recovery generation. A logical
+// assistant may change display between stage and a NEW preview; the original
+// digest still belongs to its historical display, not an unrelated assistant.
+function assertArtifactSource(tx:Tx,session:string,p:PublicationRow){
+ assertArtifactOriginIn(tx,String(p.artifact_id))
+ const rows=tx.prepare(`SELECT a.filename,r.input_digest,r.state,r.generation FROM artifacts a
+  JOIN rsi_workspace_requests r ON r.action='artifact' AND r.object_id=a.artifact_id
+  JOIN tasks t ON t.id=a.task_id AND t.session_id=a.session_id
+  WHERE a.artifact_id=? AND a.task_id=? AND a.task_revision=? AND a.sha256=? LIMIT 2`)
+  .all(p.artifact_id!,p.task_id!,p.contract_revision!,p.target_sha256!)
+ const source=rows[0]
+ if(rows.length!==1||!source||source.state!=='applied'||source.generation!==p.generation||typeof source.filename!=='string')
+  return fail('workspace_artifact_source_changed')
+ const parts=source.filename.split('/')
+ const matches=(sid:string)=>source.input_digest===digest([sid,p.task_id,p.task_revision,parts,p.target_sha256])
+ if(!matches(session)&&!sourceSessionsIn(tx,session).some(matches))return fail('workspace_artifact_source_changed')
 }
 function artifact(tx:Tx,session:string,taskId:string,aid:string){
- const a=tx.prepare('SELECT * FROM artifacts WHERE artifact_id=? AND session_id=? AND task_id=?').get(aid,session,taskId)
+ const owner=assertTaskAssistantIn(tx,session,taskId)
+ const a=tx.prepare('SELECT * FROM artifacts WHERE artifact_id=? AND session_id=? AND task_id=?').get(aid,owner.session_id!,taskId)
  if(!a||!validSha(a.sha256)||!(a.content instanceof Uint8Array)||a.content.byteLength!==a.size_bytes||a.content.byteLength>max||
     sha(a.content)!==a.sha256)return fail('workspace_artifact_unavailable')
  return {id:String(a.artifact_id),sha256:a.sha256,bytes:Buffer.from(a.content),filename:String(a.filename),revision:Number(a.task_revision)}
+}
+
+// Compare metadata to the pinned read, not to a new path-based read. This
+// narrows the observation window; SQLite cannot lock out external POSIX writers.
+interface PublicationProof {directories:DirectorySnapshot[];path:string;fingerprint:string}
+function unchangedAtSettlement(proof:PublicationProof){
+ try{
+  const uid=BigInt(process.geteuid?.()??-1)
+  for(const d of proof.directories){
+   const s=lstatSync(d.path,{bigint:true})
+   if(!s.isDirectory()||s.uid!==uid||identity(s)!==d.identity||Number(s.mode)!==d.mode||realpathSync.native(d.path)!==d.path)return false
+  }
+  const f=lstatSync(proof.path,{bigint:true})
+  return f.isFile()&&f.uid===uid&&f.nlink===1n&&
+   [f.dev,f.ino,f.size,f.mtimeNs,f.ctimeNs,f.mode].join(':')===proof.fingerprint
+ }catch{return false}
+}
+export interface PublicationCheck {
+ sessionId:string;taskId:string;publicationId:string;generation:number;bindingRevision:number
+ expectedRevision:number;expectedControlRevision:number;contractRevision:number;previewDigest:string;sha256:string
+}
+type CheckActor=Pick<Context,'invocation'>
+const checkKeys=['sessionId','taskId','publicationId','generation','bindingRevision','expectedRevision','expectedControlRevision','contractRevision','previewDigest','sha256'] as const
+// A lookup can settle an effect and release its claim. A publication ID alone
+// does not prove which assistant binding or result the operator reviewed.
+export function publicationCheck(input:unknown):PublicationCheck{
+ if(!input||typeof input!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(input))||
+    Object.keys(input).length!==checkKeys.length||!checkKeys.every(k=>Object.hasOwn(input,k)))return fail('invalid_publication_check')
+ const q={...input} as PublicationCheck
+ if(!id(q.sessionId)||!id(q.taskId)||!id(q.publicationId)||!positive(q.generation)||!positive(q.bindingRevision)||
+    !positive(q.expectedRevision)||!positive(q.expectedControlRevision)||!positive(q.contractRevision)||
+    !validSha(q.previewDigest)||!validSha(q.sha256))return fail('invalid_publication_check')
+ return q
+}
+function checkPublicationIn(tx:Tx,actor:CheckActor,q:PublicationCheck){
+ const active=actor.invocation
+ if(active?.peer.principal.kind!=='owner'||active.signal?.aborted)return fail('rsi_owner_required')
+ const p=publication(tx,q.sessionId,q.publicationId)
+ const applied=p.status==='applied'
+ if(!applied&&p.status!=='unknown'&&p.status!=='dispatched'||p.task_id!==q.taskId||p.task_revision!==q.expectedRevision||
+    p.control_revision!==q.expectedControlRevision||p.contract_revision!==q.contractRevision||p.generation!==q.generation||
+    p.preview_digest!==q.previewDigest||p.target_sha256!==q.sha256||
+    assertAssistantDisplayIn(tx,q.sessionId).revision!==q.bindingRevision)return fail('workspace_publication_revision_conflict')
+ // Recompute the original approval on this binding; never refresh it from a newer display.
+ eligible(tx,q.sessionId,p,true)
+ const op='publication:'+q.publicationId
+ const records=tx.prepare(`SELECT o.effect_state,w.wait_id,w.kind,w.target_ref,w.version,w.deadline_at,w.closed_at,w.close_reason
+   FROM ops_operations o JOIN ops_waits w ON w.operation_id=o.operation_id
+   WHERE o.operation_id=? AND o.task_id=? AND o.kind='publication' AND o.provider_id='rsi:local-workspace'
+    AND o.generation=? AND o.request_key=? AND o.params_digest=? LIMIT 2`).all(op,q.taskId,q.generation,q.publicationId,q.previewDigest)
+ const wait=records[0]
+ const claim=tx.prepare('SELECT path_key FROM rsi_output_claims WHERE publication_id=?').get(q.publicationId)
+ if(records.length!==1||!wait||wait.wait_id!==op+'-wait'||wait.kind!=='workspace_publication'||
+    wait.target_ref!==p.target_rel_path||wait.deadline_at!==p.expires_at)return fail('workspace_publication_evidence_mismatch')
+ if(applied){
+  if(wait.effect_state!=='completed'||wait.version!==2||wait.closed_at!==p.updated_at||wait.close_reason!=='applied'||claim)
+   return fail('workspace_publication_evidence_mismatch')
+ }else if(wait.effect_state!==p.status||wait.version!==1||wait.closed_at!==null||wait.close_reason!==null||
+   claim?.path_key!==digest([p.workspace_digest,outputName(String(p.target_rel_path))]))return fail('workspace_publication_evidence_mismatch')
+ return p
+}
+
+// Project only an existing operation that can be checked. This is a read of
+// the caller's receipt snapshot, not a new approval or a file inspection.
+export function reconciliationRefIn(tx:Tx,actor:CheckActor,target:{sessionId:string;taskId:string},publicationId:string):PublicationCheck|undefined{
+ try{
+  if(actor.invocation?.peer.principal.kind!=='owner'||actor.invocation.signal?.aborted)return
+  const p=publication(tx,target.sessionId,publicationId)
+  if((p.status!=='unknown'&&p.status!=='dispatched')||p.task_id!==target.taskId||
+     typeof p.stage_identity!=='string'||!/^\d+:\d+$/u.test(p.stage_identity)||!id(p.staged_id))return
+  const ref=publicationCheck({sessionId:target.sessionId,taskId:target.taskId,publicationId,generation:p.generation,
+   bindingRevision:assertAssistantDisplayIn(tx,target.sessionId).revision,expectedRevision:p.task_revision,
+   expectedControlRevision:p.control_revision,contractRevision:p.contract_revision,previewDigest:p.preview_digest,sha256:p.target_sha256})
+  checkPublicationIn(tx,actor,ref)
+  return ref
+ }catch{return undefined} // Incomplete historical evidence may still be listed, never acted on.
 }
 
 export class WorkspaceIO {
@@ -226,16 +373,17 @@ export class WorkspaceIO {
   if(checkCurrent)this.#assertCurrent()
   const root=await safeDir(this.workingDirectory,true),sub=join(root.path,kind)
   if(checkCurrent)this.#assertCurrent()
-  let current=create?await makeDir(sub):await safeDir(sub),combined=[root.identity,current.identity]
-  for(const part of parts.slice(0,-1)){current=await safeDir(join(current.path,part));combined.push(current.identity)}
+  let current=create?await makeDir(sub):await safeDir(sub),directories=[root,current]
+  for(const part of parts.slice(0,-1)){current=await safeDir(join(current.path,part));directories.push(current)}
   if(checkCurrent)this.#assertCurrent()
-  return {path:join(current.path,parts.at(-1)!),dir:current.path,directoryIdentity:current.identity,dirIdentity:digest(combined),workspace:digest([root.path,root.identity])}
+  return {path:join(current.path,parts.at(-1)!),dir:current.path,directoryIdentity:current.identity,directories,dirIdentity:digest(directories.map(d=>d.identity)),workspace:digest([root.path,root.identity])}
  }
- #material(tx:Tx,session:string,mid:string):MaterialView{
+ #material(tx:Tx,session:string,mid:string,trustedSource=false):MaterialView{
   this.#assertCurrent()
-  authority(tx,session)
+  authority(tx,session,trustedSource)
   if(!id(mid))return fail('invalid_workspace_material')
-  const r=tx.prepare('SELECT * FROM materials WHERE material_id=? AND session_id=?').get(mid,session)
+  let r:ReturnType<typeof assertMaterialAssistantIn>
+  try{r=assertMaterialAssistantIn(tx,session,mid)}catch{return fail('workspace_material_unavailable')}
   if(!r||!validSha(r.sha256)||!positive(r.size_bytes)||r.size_bytes>max)return fail('workspace_material_unavailable')
   return {materialId:mid,relPath:String(r.rel_path),sizeBytes:r.size_bytes,sha256:r.sha256,injectable:r.size_bytes<=32*1024}
  }
@@ -290,29 +438,144 @@ export class WorkspaceIO {
    return proof
   })
  }
- async readMaterialChunk(q:{sessionId:string;materialId:string;offset?:number;limit?:number}){
-  const grant=this.store.readTx(tx=>this.#material(tx,q.sessionId,q.materialId)),offset=q.offset??0,limit=q.limit??32768
-  if(!Number.isSafeInteger(offset)||offset<0||offset>grant.sizeBytes||!positive(limit)||limit>32768)return fail('invalid_workspace_chunk')
-  const target=await this.#target('materials',relPath(grant.relPath,'materials')),snapshot=await anchoredFile(target,target.path)
-  if(!snapshot||snapshot.sha256!==grant.sha256||snapshot.bytes.length!==grant.sizeBytes)return fail('workspace_material_digest_changed')
-  if(!same(grant,this.store.readTx(tx=>this.#material(tx,q.sessionId,q.materialId))))return fail('workspace_material_admission_conflict')
+ async readMaterialChunk(q:{sessionId:string;materialId:string;offset?:number;limit?:number}){return this.#readMaterialChunk(q,false)}
+ /** Host-derived archive root. A native display name or RPC path never
+  * chooses a workspace, and external working directories cannot be archived. */
+ async materialWorkspaceRelRoot():Promise<string>{
   this.#assertCurrent()
-  const body=snapshot.bytes.subarray(offset,offset+limit)
-  return {...grant,offset,nextOffset:offset+body.length,eof:offset+body.length===grant.sizeBytes,contentBase64:body.toString('base64')}
+  const home=await safeDir(resolveDshHome(),true),workspace=await safeDir(this.workingDirectory,true)
+  this.#assertCurrent()
+  const root=relative(home.path,workspace.path).split(sep).join('/')
+  if(!(root==='workspace'||root.startsWith('workspace/')||root==='cluskit/workspaces'||root.startsWith('cluskit/workspaces/'))
+   ||root.split('/').some(part=>!part||part==='.'||part==='..'||/[\\\x00-\x1f\x7f]/u.test(part)))return fail('workspace_material_external_root_unsupported')
+  return root
  }
- stageArtifact(q:StageArtifact){
+ /** Host-only intake of bytes already resolved from a Session-owned native receipt.
+  * It uses the same pinned-directory, exclusive-write and fsync publication as
+  * local workspace admissions; a display name is never a source path. */
+ async admitMaterialBytes(q:MaterialBytesAdmission):Promise<MaterialView>{
+  this.#assertCurrent()
+  const key=exactRequest(q.requestKey),parts=relPath(q.filename,'materials')
+  if(parts.length!==1||parts[0]!==q.filename)return fail('unsafe_workspace_path')
+  const workspaceRelRoot=await this.materialWorkspaceRelRoot()
+  const mimeType=mime(q.filename)
+  if(!(q.bytes instanceof Uint8Array)||q.bytes.length===0||q.bytes.length>max)return fail('workspace_file_too_large')
+  const bytes=Buffer.from(q.bytes),sha256=sha(bytes),text=safeText(bytes)
+  if(/<\s*\/?\s*(?:script|iframe|object|embed|svg)\b/iu.test(text))return fail('workspace_unsuitable_material')
+  if(!q.source||q.source.kind!=='native-file-upload'||!id(q.source.receiptId)||q.source.name!==q.filename
+   ||q.source.sha256!==sha256||q.source.attachmentId!=='sha256:'+sha256)return fail('workspace_material_source_invalid')
+  const source={kind:q.source.kind,receiptId:q.source.receiptId,attachmentId:q.source.attachmentId,
+   name:q.filename,mimeType,sha256,workspaceRelRoot},sourceJson=JSON.stringify(source),sourceDigest=digest(source)
+  const claim=digest([q.sessionId,'native-bytes',q.filename,sha256,sourceDigest])
+  const head=this.store.readTx(tx=>({generation:authority(tx,q.sessionId),existing:prior(tx,key,'material',claim,authority(tx,q.sessionId))}))
+  if(head.existing){
+   const saved=this.store.readTx(tx=>{
+    const view=this.#material(tx,q.sessionId,String(head.existing!.object_id))
+    const origin=tx.prepare('SELECT source_json,source_digest FROM rsi_material_sources WHERE material_id=?').get(view.materialId)
+    if(origin?.source_json!==sourceJson||origin.source_digest!==sourceDigest)return fail('workspace_material_admission_conflict')
+    return view
+   })
+   const dst=await this.#target('materials',relPath(saved.relPath,'materials')),witness=await anchoredFile(dst,dst.path,true)
+   if(!witness||witness.sha256!==sha256||witness.bytes.length!==bytes.length)return fail('workspace_material_admission_unsettled')
+   if(await this.materialWorkspaceRelRoot()!==workspaceRelRoot)return fail('workspace_material_root_changed')
+   return this.store.writeTx(tx=>{
+    this.#assertCurrent()
+    const g=authority(tx,q.sessionId),r=prior(tx,key,'material',claim,g)
+    if(g!==head.generation||r?.object_id!==saved.materialId||!same(saved,this.#material(tx,q.sessionId,saved.materialId)))return fail('workspace_material_admission_conflict')
+    tx.prepare("UPDATE rsi_workspace_requests SET state='applied' WHERE request_key=? AND state='prepared'").run(key)
+    return saved
+   })
+  }
+  const mid=randomUUID(),saved='snapshot-'+mid+extname(q.filename).toLowerCase(),relative='materials/'+saved
+  const dst=await this.#target('materials',[saved],true)
+  this.store.writeTx(tx=>{
+   this.#assertCurrent()
+   const g=authority(tx,q.sessionId)
+   if(g!==head.generation||prior(tx,key,'material',claim,g))return fail('workspace_material_admission_conflict')
+   put(tx,key,'material',claim,mid,g,this.now(),'prepared')
+   tx.prepare('INSERT INTO materials VALUES(?,?,?,?,?,?,?)').run(mid,q.sessionId,relative,mimeType,bytes.length,sha256,this.now())
+   tx.prepare('INSERT INTO rsi_material_sources(material_id,source_json,source_digest) VALUES(?,?,?)').run(mid,sourceJson,sourceDigest)
+  })
+  this.#assertCurrent()
+  const inode=await writePrivate(dst,dst.path,bytes)
+  await syncDirectory(dst)
+  if(!await publicState(dst,dst.path,inode,sha256))return fail('workspace_material_digest_changed')
+  if(await this.materialWorkspaceRelRoot()!==workspaceRelRoot)return fail('workspace_material_root_changed')
+  return this.store.writeTx(tx=>{
+   this.#assertCurrent()
+   const g=authority(tx,q.sessionId)
+   if(g!==head.generation||prior(tx,key,'material',claim,g)?.object_id!==mid)return fail('workspace_material_admission_conflict')
+   const proof=this.#material(tx,q.sessionId,mid)
+   if(proof.sha256!==sha256||proof.sizeBytes!==bytes.length||proof.relPath!==relative)return fail('workspace_material_admission_conflict')
+   tx.prepare("UPDATE rsi_workspace_requests SET state='applied' WHERE request_key=? AND state='prepared'").run(key)
+   return proof
+  })
+ }
+ /** Host-only Worker view. Redact the complete verified source before slicing,
+  * so a credential crossing a chunk boundary cannot escape the filter. */
+ async readRedactedMaterialChunk(q:{sessionId:string;materialId:string;offset?:number;limit?:number}){return this.#readMaterialChunk(q,true)}
+ async #readMaterialChunk(q:{sessionId:string;materialId:string;offset?:number;limit?:number},redacted:boolean){
+  const inspect=(tx:Tx)=>({grant:this.#material(tx,q.sessionId,q.materialId,redacted),source:materialWorkspaceSourceIn(tx,assertMaterialAssistantIn(tx,q.sessionId,q.materialId))})
+  const proof=this.store.readTx(inspect),grant=proof.grant,offset=q.offset??0,limit=q.limit??32768
+  if(!Number.isSafeInteger(offset)||offset<0||!positive(limit)||limit>32768)return fail('invalid_workspace_chunk')
+  const io=proof.source?new WorkspaceIO(this.store,materialWorkspacePath(proof.source),this.now):this
+  const target=await io.#target('materials',relPath(grant.relPath,'materials')),snapshot=await anchoredFile(target,target.path)
+  if(!snapshot||snapshot.sha256!==grant.sha256||snapshot.bytes.length!==grant.sizeBytes)return fail('workspace_material_digest_changed')
+  if(!same(proof,this.store.readTx(inspect)))return fail('workspace_material_admission_conflict')
+  this.#assertCurrent()
+  const view=redacted?Buffer.from(redactContextText(safeText(snapshot.bytes)),'utf8'):snapshot.bytes
+  if(offset>view.length||redacted&&offset<view.length&&(view[offset]!&0xc0)===0x80)return fail('invalid_workspace_chunk')
+  let end=Math.min(view.length,offset+limit)
+  if(redacted)while(end<view.length&&(view[end]!&0xc0)===0x80)end--
+  if(end===offset&&offset<view.length)return fail('invalid_workspace_chunk')
+  const body=view.subarray(offset,end)
+  return {...grant,offset,nextOffset:end,eof:end===view.length,contentBase64:body.toString('base64'),
+   ...redacted?{viewSha256:sha(view),viewSizeBytes:view.length,redacted:true}:{}}
+ }
+ stageArtifact(q:StageArtifact,actor?:Pick<Context,'invocation'>){
   this.#assertCurrent()
   const key=exactRequest(q.requestKey),parts=relPath(q.filename,'outputs');mime(parts.at(-1)!)
+  if('reportRef' in q){
+   const ref=q.reportRef
+   if(!actor||'text' in q||!ref||ref.kind!=='report'||'sessionId' in ref||'taskId' in ref||
+      mime(parts.at(-1)!)!=='application/json')return fail('invalid_workspace_artifact')
+   // Strict owner-selected approved report only. No preview text, latest-version
+   // lookup, file access, publication or send. Capture proof in this writer.
+   return this.store.writeTx(tx=>{
+    this.#assertCurrent()
+    const t=task(tx,q),filename=parts.join('/')
+    const {bytes,contractSha256,acceptKey}=verifiedReceipt(actor,{readTx:fn=>fn(tx)},{...ref,sessionId:q.sessionId,taskId:q.taskId})
+    const aid=reportArtifactId({...ref,stageKey:key,filename,sessionId:q.sessionId,taskId:q.taskId,taskRevision:q.expectedRevision,
+     controlRevision:t.control,contractRevision:t.contract,contractSha256,acceptKey,sizeBytes:bytes.length})
+    const binding=digest([q.sessionId,q.taskId,q.expectedRevision,parts,ref.sha256])
+    const earlier=prior(tx,key,'artifact',binding,t.generation)
+    if(earlier){
+     if(earlier.object_id!==aid)return fail('workspace_request_key_conflict')
+    }else{
+     const at=this.now()
+     tx.prepare('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?)').run(aid,q.taskId,q.sessionId,t.contract,filename,ref.sha256,bytes.length,bytes,at)
+     put(tx,key,'artifact',binding,aid,t.generation,at)
+     tx.prepare(`INSERT INTO artifact_origins(artifact_id,stage_key,intent_hash,session_id,task_id,task_rev,control_rev,
+       contract_rev,contract_hash,generation,binding_rev,run_id,report_id,acceptance_id,accept_key,sha,size_bytes)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(aid,key,aid.slice('report:'.length),q.sessionId,q.taskId,q.expectedRevision,
+       t.control,t.contract,contractSha256,t.generation,ref.bindingRevision,ref.runId,ref.reportId,ref.acceptanceId,acceptKey,ref.sha256,bytes.length)
+    }
+    assertArtifactOriginIn(tx,aid)
+    return {artifactId:aid,filename,sha256:ref.sha256,sizeBytes:bytes.length,taskRevision:t.contract}
+   })
+  }
   if(typeof q.text!=='string'||!q.text||Buffer.byteLength(q.text)>max)return fail('invalid_workspace_artifact')
   const bytes=Buffer.from(q.text,'utf8');if(safeText(bytes)!==q.text)return fail('workspace_invalid_utf8')
   const sha256=sha(bytes),binding=digest([q.sessionId,q.taskId,q.expectedRevision,parts,sha256]),filename=parts.join('/')
   return this.store.writeTx(tx=>{
    this.#assertCurrent()
    const t=task(tx,q),earlier=prior(tx,key,'artifact',binding,t.generation),aid=earlier?String(earlier.object_id):randomUUID()
+   if(earlier&&aid.startsWith('report:'))return fail('workspace_request_key_conflict')
    if(!earlier){
-    tx.prepare('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?)').run(aid,q.taskId,q.sessionId,t.contract,filename,sha256,bytes.length,bytes,this.now())
+    tx.prepare('INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?)').run(aid,q.taskId,t.row.session_id!,t.contract,filename,sha256,bytes.length,bytes,this.now())
     put(tx,key,'artifact',binding,aid,t.generation,this.now())
-   }
+   }else assertArtifactSource(tx,q.sessionId,{task_id:q.taskId,artifact_id:aid,task_revision:q.expectedRevision,
+    contract_revision:t.contract,generation:t.generation,target_sha256:sha256})
    return {artifactId:aid,filename,sha256,sizeBytes:bytes.length,taskRevision:t.contract}
   })
  }
@@ -323,24 +586,32 @@ export class WorkspaceIO {
   const head=this.store.readTx(tx=>{
    const t=task(tx,q),earlier=prior(tx,key,'preview',requestBinding,t.generation),a=artifact(tx,q.sessionId,q.taskId,q.artifactId)
    if(a.revision!==t.contract)return fail('workspace_artifact_revision_conflict')
-   return {t,a,earlier}
+   const source={task_id:q.taskId,artifact_id:a.id,task_revision:q.expectedRevision,contract_revision:t.contract,generation:t.generation,target_sha256:a.sha256}
+   assertArtifactSource(tx,q.sessionId,source)
+   return {t,a,earlier,source}
   })
   this.#assertCurrent()
   if(head.earlier)return this.store.readTx(tx=>display(publication(tx,q.sessionId,String(head.earlier!.object_id))))
-  const target=await this.#target('outputs',wanted,true),before=await anchoredFile(target,target.path,true),preview=diff(before,head.a.bytes)
-  const pid=randomUUID(),at=this.now(),expires=at+ttl,canonical='outputs/'+wanted.join('/')
-  const signed=digest([pid,q.sessionId,q.taskId,q.expectedRevision,head.t.control,head.t.contract,head.t.generation,
-    head.a.id,head.a.sha256,canonical,target.workspace,target.dirIdentity,before?.sha256??null,before?.identity??null,preview,expires])
+  const target=await this.#target('outputs',wanted,true),canonical='outputs/'+wanted.join('/')
+  this.store.readTx(tx=>outputAvailable(tx,target.workspace,canonical,q.taskId))
+  const before=await anchoredFile(target,target.path,true),preview=diff(before,head.a.bytes)
+  const pid=randomUUID(),at=this.now(),expires=at+ttl
   return this.store.writeTx(tx=>{
    this.#assertCurrent()
    const t=task(tx,q),earlier=prior(tx,key,'preview',requestBinding,t.generation)
+   assertArtifactSource(tx,q.sessionId,head.source)
    if(earlier)return display(publication(tx,q.sessionId,String(earlier.object_id)))
    if(t.generation!==head.t.generation||t.control!==head.t.control||t.contract!==head.t.contract)return fail('workspace_publication_revision_conflict')
+   outputAvailable(tx,target.workspace,canonical,q.taskId)
+   const signed=approvalDigest({id:pid,session_id:t.row.session_id!,task_id:q.taskId,task_revision:q.expectedRevision,control_revision:t.control,
+    contract_revision:t.contract,generation:t.generation,artifact_id:head.a.id,target_sha256:head.a.sha256,target_rel_path:canonical,
+    workspace_digest:target.workspace,dir_identity:target.dirIdentity,expected_old_sha256:before?.sha256??null,target_identity:before?.identity??null,
+    diff_json:JSON.stringify(preview),expires_at:expires},assertAssistantDisplayIn(tx,q.sessionId))
    tx.prepare("INSERT INTO publications VALUES(?,?,?,?,?,?,?,'pending',?,?,?)")
     .run(pid,q.taskId,q.expectedRevision,head.a.id,canonical,head.a.sha256,before?.sha256??null,expires,at,at)
    tx.prepare(`INSERT INTO rsi_publication_bindings(publication_id,artifact_id,session_id,generation,contract_revision,control_revision,workspace_digest,dir_identity,preview_digest,target_identity,diff_json)
     VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(pid,head.a.id,q.sessionId,t.generation,t.contract,t.control,target.workspace,target.dirIdentity,signed,before?.identity??null,JSON.stringify(preview))
+    .run(pid,head.a.id,t.row.session_id!,t.generation,t.contract,t.control,target.workspace,target.dirIdentity,signed,before?.identity??null,JSON.stringify(preview))
    put(tx,key,'preview',requestBinding,pid,t.generation,at)
    return display(publication(tx,q.sessionId,pid))
   })
@@ -353,8 +624,10 @@ export class WorkspaceIO {
    if(p.preview_digest!==q.previewDigest||p.expected_old_sha256!==q.expectedOldSha256)return fail('workspace_preview_binding_changed')
    if(p.status==='applied')return {p,a:null}
    if(p.status!=='pending')return fail('workspace_publication_not_pending')
-   eligible(tx,q.sessionId,p)
+   eligible(tx,q.sessionId,p,true)
+   assertArtifactSource(tx,q.sessionId,p)
    if(this.now()>=Number(p.expires_at))return fail('workspace_publication_expired')
+   outputAvailable(tx,String(p.workspace_digest),String(p.target_rel_path),String(p.task_id))
    return {p,a:artifact(tx,q.sessionId,String(p.task_id),String(p.artifact_id))}
   })
   this.#assertCurrent()
@@ -363,13 +636,13 @@ export class WorkspaceIO {
   if(t.workspace!==p.workspace_digest||t.dirIdentity!==p.dir_identity||
     (before?.identity??null)!==p.target_identity||(before?.sha256??null)!==p.expected_old_sha256||
     a.sha256!==p.target_sha256)return fail('workspace_publication_target_changed')
-  const nonce=randomUUID(),tmp=tmpName(t.dir,nonce),park=oldName(t.dir,nonce),op='publication:'+q.publicationId,
-   pathKey=digest([t.workspace,String(p.target_rel_path).normalize('NFC').toLocaleLowerCase('en-US')])
+  const nonce=randomUUID(),tmp=tmpName(t.dir,nonce),park=oldName(t.dir,nonce),op='publication:'+q.publicationId
   this.store.writeTx(tx=>{
    this.#assertCurrent()
-   const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v)
+   const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v,true)
    if(v.status!=='pending'||v.preview_digest!==p.preview_digest||this.now()>=Number(v.expires_at))return fail('workspace_publication_revision_conflict')
-   if(tx.prepare('SELECT 1 FROM rsi_output_claims WHERE path_key=?').get(pathKey))return fail('workspace_publication_target_busy')
+   assertArtifactSource(tx,q.sessionId,v)
+   const pathKey=outputAvailable(tx,t.workspace,String(v.target_rel_path),String(v.task_id))
    const at=this.now()
    tx.prepare('INSERT INTO rsi_output_claims VALUES(?,?,?)').run(pathKey,q.publicationId,at)
    tx.prepare('UPDATE rsi_publication_bindings SET staged_id=? WHERE publication_id=?').run(nonce,q.publicationId)
@@ -386,7 +659,7 @@ export class WorkspaceIO {
    stage=await writePrivate(t,tmp,a.bytes);await syncDirectory(t)
    this.store.writeTx(tx=>{
     this.#assertCurrent()
-    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v)
+    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v,true)
     if(v.status!=='dispatched'||v.staged_id!==nonce||this.now()>=Number(v.expires_at))return fail('workspace_publication_revision_conflict')
     tx.prepare('UPDATE rsi_publication_bindings SET stage_identity=? WHERE publication_id=?').run(stage,q.publicationId)
     tx.prepare("UPDATE ops_operations SET effect_state='dispatched',updated_at=? WHERE operation_id=? AND effect_state='prepared'").run(this.now(),op)
@@ -406,7 +679,8 @@ export class WorkspaceIO {
    const active=await this.#target('outputs',parts)
    if(active.dirIdentity!==t.dirIdentity||active.workspace!==t.workspace)return fail('workspace_publication_target_changed')
    this.store.readTx(tx=>{
-    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v)
+    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v,true)
+    assertArtifactSource(tx,q.sessionId,v)
     if(v.status!=='dispatched'||v.stage_identity!==stage||this.now()>=Number(v.expires_at))return fail('workspace_publication_revision_conflict')
    })
    this.#assertCurrent()
@@ -421,7 +695,7 @@ export class WorkspaceIO {
    if(currentTarget.dirIdentity!==t.dirIdentity||currentTarget.workspace!==t.workspace||
       !await publicState(t,t.path,stage,a.sha256))return fail('workspace_publication_target_changed')
    const out=this.store.writeTx(tx=>{
-    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v)
+    const v=publication(tx,q.sessionId,q.publicationId);eligible(tx,q.sessionId,v,true)
     if(v.status!=='dispatched'||v.stage_identity!==stage)return fail('workspace_publication_revision_conflict')
     this.#finish(tx,q.publicationId,'applied');return display(publication(tx,q.sessionId,q.publicationId))
    })
@@ -467,26 +741,67 @@ export class WorkspaceIO {
    this.#finish(tx,q.publicationId,'rejected');return display(publication(tx,q.sessionId,q.publicationId))
   })
  }
- async reconcilePublication(q:{sessionId:string;publicationId:string}):Promise<PublicationPreview>{
-  this.#assertCurrent()
-  const p=this.store.readTx(tx=>publication(tx,q.sessionId,q.publicationId))
-  this.#assertCurrent()
-  if(this.#publishing.has(q.publicationId)||p.status!=='dispatched'&&p.status!=='unknown')return display(p)
-  let proven=false
+ async reconcilePublication(actor:CheckActor,input:PublicationCheck){
+  const q=publicationCheck(input)
+  const snapshot=(tx:Tx)=>{
+   this.#assertCurrent()
+   return checkPublicationIn(tx,actor,q)
+  }
+  const result=(row:PublicationRow)=>({...q,state:row.status as 'applied'|'unknown'|'dispatched'})
+  const p=this.store.readTx(snapshot)
+  // A settled receipt is historical, not permission to open/rewrite today's path.
+  if(p.status==='applied'||this.#publishing.has(q.publicationId))return result(p)
+  let proof:PublicationProof|undefined
   if(typeof p.stage_identity==='string')try{
    const t=await this.#target('outputs',relPath(String(p.target_rel_path),'outputs'))
-   proven=t.workspace===p.workspace_digest&&t.dirIdentity===p.dir_identity&&await publicState(t,t.path,p.stage_identity,String(p.target_sha256))
-  }catch{/* No equivalent-path assumptions. */}
+   if(t.workspace===p.workspace_digest&&t.dirIdentity===p.dir_identity){
+    const original=await anchoredFile(t,t.path)
+    if(original?.identity===p.stage_identity&&original.sha256===q.sha256)
+     proof={directories:t.directories,path:t.path,fingerprint:original.fingerprint}
+   }
+  }catch{/* Never infer an effect from the path alone. */}
+  // No evidence means no transition, even for a possibly active dispatch.
+  const verified=proof
+  if(!verified)return this.store.readTx(tx=>result(snapshot(tx)))
   return this.store.writeTx(tx=>{
-   this.#assertCurrent()
-   const current=publication(tx,q.sessionId,q.publicationId)
-   if(this.#publishing.has(q.publicationId)||current.status!=='dispatched'&&current.status!=='unknown')return display(current)
-   let guarded=false
-   try{eligible(tx,q.sessionId,current);guarded=true}catch{/* Before restore evidence or revised contract remains unknown. */}
-   if(proven&&guarded&&current.stage_identity===p.stage_identity)this.#finish(tx,q.publicationId,'applied')
-   else if(current.status==='dispatched')this.#finish(tx,q.publicationId,'unknown')
-   return display(publication(tx,q.sessionId,q.publicationId))
+   const current=snapshot(tx)
+   if(current.status==='applied'||this.#publishing.has(q.publicationId))return result(current)
+   if(!same(p,current))return fail('workspace_publication_revision_conflict')
+   if(!unchangedAtSettlement(verified))return fail('workspace_publication_target_changed')
+   this.#finish(tx,q.publicationId,'applied')
+   return result(snapshot(tx))
   })
+ }
+ // Read-only preflight for the current Session's native Files tab. Do not
+ // issue acceptance, recover a write, or project a historical root by name.
+ async verifiedPublicationPath(q:{sessionId:string;taskId:string;publicationId:string}){
+  const snapshot=(tx:Tx)=>{
+   this.#assertCurrent()
+   const p=publication(tx,q.sessionId,q.publicationId)
+   if(p.status!=='applied'||p.session_id!==q.sessionId||p.task_id!==q.taskId||typeof p.stage_identity!=='string')
+    return fail('workspace_publication_unavailable')
+   const t=assertTaskAssistantIn(tx,q.sessionId,q.taskId)
+   if(authority(tx,q.sessionId)!==p.generation||t.current_contract_revision!==p.contract_revision)
+    return fail('workspace_publication_revision_conflict')
+   assertArtifactSource(tx,q.sessionId,p)
+   const a=artifact(tx,q.sessionId,q.taskId,String(p.artifact_id))
+   if(a.revision!==p.contract_revision||a.sha256!==p.target_sha256)return fail('workspace_artifact_unavailable')
+   const path=String(p.target_rel_path),workspace=String(p.workspace_digest)
+   // Only an output-specific acceptance can attest this publication. An
+   // unrelated Worker report decision is not a file approval or rejection.
+   if(tx.prepare(`SELECT 1 FROM rsi_acceptance_outputs x LEFT JOIN task_acceptances a ON a.id=x.acceptance_id
+    WHERE x.publication_id=? AND (a.id IS NULL OR a.task_id<>? OR a.task_revision<>? OR a.decision<>'accepted'
+      OR x.sha256<>? OR x.target_rel_path<>?) LIMIT 1`).get(q.publicationId,q.taskId,a.revision,a.sha256,path))
+    return fail('workspace_acceptance_output_changed')
+   outputAvailable(tx,workspace,path,q.taskId)
+   return {publicationId:q.publicationId,path,sha256:a.sha256,workspace,dir:p.dir_identity,stage:p.stage_identity,artifactId:a.id,binding:assertAssistantDisplayIn(tx,q.sessionId)}
+  }
+  const original=this.store.readTx(snapshot)
+  const target=await this.#target('outputs',relPath(original.path,'outputs'))
+  if(target.workspace!==original.workspace||target.dirIdentity!==original.dir||
+     !await publicState(target,target.path,original.stage,original.sha256)||
+     !same(original,this.store.readTx(snapshot)))return fail('workspace_publication_target_changed')
+  return {publicationId:q.publicationId,path:original.path,sha256:original.sha256}
  }
  async verifyAcceptance(q:VerifyAcceptance){
   this.#assertCurrent()
@@ -502,18 +817,19 @@ export class WorkspaceIO {
      tx.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND effect_state IN ('prepared','dispatched','unknown')").get(q.taskId)||
      tx.prepare('SELECT 1 FROM ops_waits w JOIN ops_operations o USING(operation_id) WHERE o.task_id=? AND w.closed_at IS NULL').get(q.taskId))
     return fail('workspace_external_work_unsettled')
-   const applied=tx.prepare(`SELECT p.id,p.target_rel_path,p.target_sha256,b.workspace_digest,b.dir_identity,b.stage_identity
+   const applied=tx.prepare(`SELECT p.id,p.task_id,p.artifact_id,p.task_revision,b.contract_revision,b.generation,p.target_rel_path,p.target_sha256,b.workspace_digest,b.dir_identity,b.stage_identity
     FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id
     WHERE p.task_id=? AND p.status='applied' AND b.session_id=? AND b.contract_revision=? AND b.generation=?
-    ORDER BY p.updated_at DESC,p.id DESC LIMIT 1025`).all(q.taskId,q.sessionId,t.contract,t.generation)
+    ORDER BY p.updated_at DESC,p.id DESC LIMIT 1025`).all(q.taskId,t.row.session_id!,t.contract,t.generation)
    if(applied.length>1024)return fail('workspace_acceptance_scope_too_large')
    const latest=new Map<string,PublicationRow>()
    for(const p of applied){
-    const path=String(p.target_rel_path).normalize('NFC').toLocaleLowerCase('en-US')
+    const path=outputName(String(p.target_rel_path))
     if(!latest.has(path))latest.set(path,p)
    }
    const proof=[...latest.values()].sort((a,b)=>String(a.id).localeCompare(String(b.id)))
    if(!same(proof.map(p=>p.id).slice().sort(),ids))return fail('workspace_acceptance_requires_latest_outputs')
+   for(const p of proof)assertArtifactSource(tx,q.sessionId,p)
    return {proof,t,previous}
   }
   const start=this.store.readTx(snapshot)
@@ -521,7 +837,9 @@ export class WorkspaceIO {
    const output:{publicationId:string;path:string;sha256:string;fingerprint:string}[]=[]
    for(const p of start.proof){
     const path=String(p.target_rel_path),t=await this.#target('outputs',relPath(path,'outputs')),now=await anchoredFile(t,t.path,true)
-    if(!now||now.sha256!==p.target_sha256||t.workspace!==p.workspace_digest||t.dirIdentity!==p.dir_identity)return fail('workspace_acceptance_output_changed')
+    // As in reconciliation, equal bytes alone do not prove the staged entry.
+    // Rollback re-links the original inode; a fresh approval binds a new one.
+    if(!now||now.identity!==p.stage_identity||now.sha256!==p.target_sha256||t.workspace!==p.workspace_digest||t.dirIdentity!==p.dir_identity)return fail('workspace_acceptance_output_changed')
     output.push({publicationId:String(p.id),path,sha256:now.sha256,fingerprint:now.fingerprint})
    }
    return output

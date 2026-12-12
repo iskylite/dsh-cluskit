@@ -32,6 +32,48 @@ it('M9 scope fence discards late assistant responses and removes session UI imme
   expect(pending).toHaveLength(4)
  }finally{store.close()}
 })
+it('projects the acknowledged next policy immediately and ignores superseded reads while the next refresh is pending',async()=>{
+ const source={...valid,assistantId:'logical',bindingRevision:4},receipt={...source.policy,revision:2,effectiveNext:{...empty,mode:'single_model' as const}}
+ const reads:((data:UiState)=>void)[]=[]
+ const store=new AssistantStore(()=>new Promise(resolve=>reads.push(resolve)))
+ try{
+  store.select('ops');reads[0]!(source);await update()
+  const origin=store.snapshot()
+  store.refresh()
+  store.policyReceipt(origin,'single_model',receipt)
+  store.refresh()
+  reads[1]!(source);await update()
+  expect(store.snapshot().data).toEqual({...source,policy:receipt})
+  expect(store.snapshot().data?.policy?.active.mode).toBe('staged_routing')
+  const newer={...source,policy:{...receipt,revision:3,effectiveNext:{...empty,mode:'deterministic_only' as const}}}
+  reads[2]!(newer);await update()
+  store.policyReceipt(origin,'single_model',receipt)
+  expect(store.snapshot().data).toEqual(newer)
+ }finally{store.close()}
+})
+it('never projects a policy receipt across a different session, binding, logical assistant, generation or quarantine',async()=>{
+ const source={...valid,assistantId:'logical',bindingRevision:4},receipt={...source.policy,revision:2,effectiveNext:{...empty,mode:'single_model' as const}}
+ let response:UiState=source
+ const store=new AssistantStore(async()=>response)
+ try{
+  store.select('ops');await update()
+  const origin=store.snapshot()
+  store.policyReceipt(origin,'single_model',{...receipt,revision:3})
+  store.policyReceipt(origin,'deterministic_only',receipt)
+  expect(store.snapshot()).toBe(origin)
+  for(const changed of [{bindingRevision:5},{assistantId:'other'},{recovery:{generation:2,quarantined:false}},
+   {recovery:{generation:1,quarantined:true}},{assistantSessionId:'replacement'}]){
+   response={...source,...changed};store.refresh();await update()
+   const previous=store.snapshot()
+   store.policyReceipt(origin,'single_model',receipt)
+   expect(store.snapshot()).toBe(previous)
+  }
+  store.select('ordinary');await update()
+  const ordinary=store.snapshot()
+  store.policyReceipt(origin,'single_model',receipt)
+  expect(store.snapshot()).toBe(ordinary)
+ }finally{store.close()}
+})
 it('M9 reconciled status copy distinguishes in-flight cancellation, paused remote, missing receipts and ended children',()=>{
  const task=(o:Partial<TaskItem>):TaskItem=>({id:'t',title:'s',status:'active',accepted:false,reason:'queued',controlIntent:'run',controlRevision:1,anchorTurnId:null,revision:1,updatedAt:0,children:[],...o})
  const child={id:'op',label:'reconciled',kind:'operation',status:'remote_running'} as const
@@ -84,4 +126,18 @@ it('M9 retries only bounded transient fetch errors, never any business failure o
   await expect(retryAssistantOpen({...input,async operation(){sends++;throw exception}})).rejects.toBe(exception)
   expect(sends).toBe(before+1)
  }
+})
+
+it('M9 keeps a paused waiting task visible in the pending total without duplicating the primary status',()=>{
+ const task:TaskItem={id:'dual',title:'确认报告',status:'waiting_user',reason:'acceptance_required',controlIntent:'pause',
+  controlRevision:4,anchorTurnId:null,revision:7,updatedAt:0,children:[]}
+ expect(counts([task]).pending).toBe(1)
+ expect(taskLabel(task)).toEqual({text:'已暂停',tone:'amber',secondary:'待确认'})
+ expect(taskLabel({...task,children:[{id:'op',label:'远端',kind:'operation',status:'remote_running'}]})).toEqual({
+  text:'已暂停新工作 · 在途继续',tone:'amber',secondary:'待确认'})
+ expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待确认',tone:'amber'})
+ expect(taskLabel({...task,status:'active',reason:'running'})).toEqual({text:'已暂停',tone:'amber'})
+ expect(taskLabel({...task,status:'interrupted',reason:'reconciliation_required'})).toEqual({text:'待核对',tone:'amber'})
+ expect(taskLabel({...task,status:'completed',accepted:true})).toEqual({text:'已验收',tone:'green'})
+ expect(taskLabel({...task,status:'cancelled'})).toEqual({text:'已取消',tone:'gray'})
 })

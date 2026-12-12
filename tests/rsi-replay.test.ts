@@ -1,3 +1,4 @@
+import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,12 +12,14 @@ const load=(n:string)=>import(pathToFileURL(require.resolve(n)).href)
 const host=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
 const hostBase=createRequire(host.resolve('@deepseek-ai/dsh-base/package.json'))
 import { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
+import { AssistantIdentity } from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import { ReplayEval, hostReplayModel, type ReplayInput, type ReplayModel } from '../packages/plugin-rsi-eval/src/replay-eval.ts'
 import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
 import { backup as cluskitBackup } from '../packages/plugin-ops-store/src/backup.ts'
-import { restore as cluskitRestore, releaseQuarantine } from '../packages/plugin-ops-store/src/restore.ts'
+import { restore as cluskitRestore } from '../packages/plugin-ops-store/src/restore.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { sha } from '../packages/plugin-rsi-eval/src/skill-publish.ts'
+import { assertWorkerSkillIn, enabledSkillsIn } from '../packages/plugin-rsi-eval/src/worker-skills.ts'
 
 const fixtures:{db:OpsDatabase;svc:ReplayEval;dir:string}[]=[]
 afterEach(()=>{for(const {db,svc,dir} of fixtures.splice(0)){svc.close();db.close();rmSync(dir,{recursive:true,force:true})}})
@@ -36,10 +39,10 @@ function setup(answer?:(content:string,call:number)=>string,options:{edge?:boole
   const svc=new ReplayEval(db,model,root,{now:()=>ms++,getAssistantSource:async(sessionId,messageId)=>
     ['recorded','other-task','new-record'].includes(messageId)?{sessionId,messageId,seq:messageId==='recorded'?11:messageId==='new-record'?13:12}:null})
   fixtures.push({db,svc,dir})
+  new AssistantIdentity(db).bind('owned')
   db.writeTx(d=>{
     d.exec(`INSERT INTO tasks(id,session_id,task_kind,title,scope_label,status,status_reason,created_at,updated_at)
      VALUES('t','owned','benchmark','POD7 验收','POD7','completed','accepted',0,0),('other','owned','general','别的任务','POD7','active','queued',0,0);
-     INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,'owned');
      INSERT INTO task_turns(session_id,turn,task_id,control_revision,state) VALUES('owned',1,'t',1,'ended'),('owned',2,'other',1,'ended');
      INSERT INTO task_turn_facts(session_id,turn,seq,event_type) VALUES('owned',1,11,'assistant/message'),('owned',2,12,'assistant/message'),('owned',1,13,'assistant/message');`)
     if(!options.noAccepted)d.prepare(`INSERT INTO task_acceptances(id,task_id,task_revision,verified_output_sha256,decision,decided_at)
@@ -141,6 +144,32 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     if(edge==='candidate-held')expect(f.seen.every(t=>!t.includes('candidate-reviewed-text')&&!t.includes('production-known-text'))).toBe(true)
     await expect(f.svc.signProposal({proposalId:p.proposalId,revision})).rejects.toThrow('rsi_replay_not_signable')
   })
+  it.each(['acceptance digest','correction fact'])('rejects stale %s between replay and human signing',async kind=>{
+    const f=setup(),p=await f.proposal(undefined,undefined,undefined,kind==='correction fact'?'recorded':undefined)
+    const {revision,report}=await f.svc.runReplay(p)
+    expect(report.eligible).toBe(true)
+    f.db.writeTx(d=>{
+      if(kind==='correction fact')d.exec("UPDATE task_turn_facts SET turn=2 WHERE seq=11")
+      else d.prepare("UPDATE task_acceptances SET verified_output_sha256=? WHERE id='acc'").run(sha('replacement'))
+    })
+    await expect(f.svc.signProposal({...p,revision})).rejects.toThrow('rsi_stale_candidate_source')
+    expect(existsSync(f.root)).toBe(false)
+    expect(f.seen).toHaveLength(3)
+  })
+  it('blocks signed Worker guidance when the original acceptance is revoked, without deleting audit bytes',async()=>{
+    const f=setup(),p=await f.proposal()
+    const signed=await f.svc.signProposal({...p,revision:(await f.svc.runReplay(p)).revision})
+    f.db.writeTx(d=>d.prepare("INSERT INTO rsi_session_skills VALUES('owned',?,?,?,?)").run(signed.skillId,signed.version,signed.revision,Date.now()))
+    const enabled=()=>f.db.readTx(d=>enabledSkillsIn(d,'owned','POD7'))
+    const ref=enabled()[0]!
+    const read=()=>f.db.readTx(d=>assertWorkerSkillIn(d,'owned',ref))
+    expect(read()).toBe('candidate-reviewed-text')
+    f.db.writeTx(d=>d.exec("UPDATE task_acceptances SET decision='rejected' WHERE id='acc'"))
+    expect(read).toThrow('worker_skill_source_stale')
+    expect(enabled).toThrow('worker_skill_source_stale')
+    expect(readdirSync(f.root)).toHaveLength(1)
+    expect(f.seen).toHaveLength(3)
+  })
   it('blocks a changed evaluation policy, deterministic-only policy or source drift before signing',async()=>{
     const f=setup(undefined,{edge:true})
     const p=await f.proposal()
@@ -175,11 +204,12 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
       expect(f.svc.getReplayReport({proposalId:p.proposalId})).toMatchObject({status:'pending_eval',revision:1,report:null})
     }finally{svc.close()}
   })
-  it('refuses grading secrets in the scenario and any candidate from a different conversation',async()=>{
+  it('refuses grading secrets while retaining accepted Tasks across a same-assistant display rebind',async()=>{
     const f=setup()
     expect(()=>f.svc.freezeSuite({suiteId:'invalid',cases:[input({prompt:'should never leak hidden-answer-42'})]})).toThrow('rsi_grading_leak')
-    f.db.writeTx(d=>d.exec("UPDATE mcp_session_authority SET assistant_session_id='different' WHERE singleton=1"))
-    expect(f.svc.syncAccepted()).toEqual({newCandidates:0})
+    expect(new AssistantIdentity(f.db).rebind({sessionId:'owned',targetSessionId:'different',expectedRevision:1,requestKey:'replay-owner-change',cutoff:13}))
+      .toMatchObject({displaySessionId:'different',revision:2,duplicate:false})
+    expect(f.svc.syncAccepted()).toEqual({newCandidates:1})
     await expect(f.svc.markCorrection({taskId:'t',assistantMessageId:'recorded',correction:'correction'})).rejects.toThrow('rsi_task_not_found')
     expect(f.seen).toHaveLength(0)
   })
@@ -218,6 +248,17 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     expect(f.db.readTx(d=>d.prepare("SELECT count(*) n FROM skill_bundles WHERE review_state='active'").get()!.n)).toBe(0)
     expect(readdirSync(f.root)).toHaveLength(2)
   })
+  it('cannot restore a superseded Skill whose source was withdrawn; the new version is still independently disableable',async()=>{
+    const f=setup(text=>text.includes('candidate-new')||text.includes('candidate-reviewed-text')&&!text.includes('New version scenario')?'accomplished':'')
+    const p1=await f.proposal()
+    const v1=await f.svc.signProposal({...p1,revision:(await f.svc.runReplay(p1)).revision})
+    const p2=await f.proposal([input({prompt:'New version scenario'})],'triage','candidate-new','new-record')
+    const v2=await f.svc.signProposal({...p2,revision:(await f.svc.runReplay(p2)).revision})
+    f.db.writeTx(d=>d.exec("UPDATE task_acceptances SET decision='rejected' WHERE id='acc'"))
+    await expect(f.svc.rollbackOrDisable({...v2,restoreVersion:v1.version})).rejects.toThrow('stale_review_required')
+    expect(f.db.readTx(d=>d.prepare("SELECT version FROM skill_bundles WHERE review_state='active'").all())).toEqual([{version:v2.version}])
+    await expect(f.svc.rollbackOrDisable(v2)).resolves.toMatchObject({restoredVersion:null})
+  })
   it('requires fresh correction and new replay for a stale Skill and links both touching entities',async()=>{
     const f=setup(text=>text.includes('candidate-new')||text.includes('candidate-reviewed-text')?'accomplished':'',{edge:true})
     const p1=await f.proposal()
@@ -246,13 +287,16 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     try{await sqliteBackup(from,join(home,'cluskit','ops.db'))}finally{from.close()}
     cluskitBackup(home,archive)
     expect(cluskitRestore(destination,archive)).toMatchObject({quarantined:true,generation:2})
-    const reopened=openStore(destination,()=>{}),privateRoot=join(destination,'cluskit','skills-private')
+    const elsewhere=openStore(destination,()=>{})
+    try{expect(()=>releaseReviewed(elsewhere.db,destination,2,'已核对恢复实例及签核记录')).toThrow('recovery_source_fence_required')}finally{elsewhere.close()}
+    expect(cluskitRestore(home,archive)).toMatchObject({quarantined:true,generation:2})
+    const reopened=openStore(home,()=>{}),privateRoot=join(home,'cluskit','skills-private')
     const after=new ReplayEval(reopened.db,async()=>{throw new Error('restore unexpectedly dispatched a model')},privateRoot)
     try{
       expect(existsSync(privateRoot)).toBe(false)
       await expect(after.repairProjection(s2)).rejects.toThrow('quarantine_active')
       expect(existsSync(privateRoot)).toBe(false)
-      releaseQuarantine(reopened.db,2,'已核对恢复实例及签核记录')
+      releaseReviewed(reopened.db,home,2,'已核对恢复实例及签核记录')
       await expect(after.repairProjection({...s2,revision:9})).rejects.toThrow('revision_conflict')
       expect(existsSync(privateRoot)).toBe(false)
       expect(await after.repairProjection(s2)).toEqual(s2)

@@ -11,7 +11,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, expect } from '@playwright/test'
 import { productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 import { verifyProductFiles } from './stage-release.mjs'
+import { desktopBlockers } from './m12-desktop-package.mjs'
 
+// Direct invocation must not mount/copy a DMG, create an installation tree
+// or start a desktop host that can register dsh:// before it is qualified.
+if (desktopBlockers.length) throw Error('Not qualified: '+desktopBlockers.join(', '))
 const input = realpathSync(process.argv[2] ?? '')
 assert.equal(process.platform,'darwin')
 assert.equal(process.versions.node,'24.22.3')
@@ -21,7 +25,7 @@ if(approving)assert.ok(!installing&&input.endsWith('.app')&&!process.argv.includ
  'An approved active-quit test can only run from an existing App with a new isolated test profile.')
 const expectedSeal=process.argv.find(value=>value.startsWith('--expected-seal='))?.slice('--expected-seal='.length)
 if(installing)assert.match(expectedSeal??'',/^[0-9a-f]{64}$/u,'Real installation requires the exact expected first-party seal')
-const log = mkdtempSync(join(tmpdir(),'opeharness-m12-native-'))
+const log = realpathSync(mkdtempSync(join(tmpdir(),'opeharness-m12-native-')))
 function productSeal(appPath){
  return JSON.parse(readFileSync(join(appPath,'Contents','Resources','cluskit','release.json'),'utf8'))
 }
@@ -35,14 +39,14 @@ if(input.endsWith('.dmg')){
  const ownership=lstatSync(install)
  assert.ok(ownership.isDirectory()&&!ownership.isSymbolicLink(), 'App install directory must be a real directory')
  assert.ok((ownership.mode&0o022)===0&&ownership.uid===process.getuid(), 'App install directory must be owned by this user')
- app=join(install,'DeepSeek OPS-HARNESS.app')
+ app=join(install,'DeepSeek Harness.app')
  assert.equal(lstatSync(app,{throwIfNoEntry:false}),undefined,'Refusing to replace an existing App')
  const attach=spawnSync('/usr/bin/hdiutil',['attach',input,'-readonly','-nobrowse','-mountpoint',mount],{encoding:'utf8',timeout:120_000})
  assert.equal(attach.status,0,attach.stderr)
  const copyStage=mkdtempSync(join(install,'.opeharness-install-'))
  try{
-  const prepared=join(copyStage,'DeepSeek OPS-HARNESS.app')
-  const copy=spawnSync('/usr/bin/ditto',[join(mount,'DeepSeek OPS-HARNESS.app'),prepared],{encoding:'utf8',timeout:120_000})
+  const prepared=join(copyStage,'DeepSeek Harness.app')
+  const copy=spawnSync('/usr/bin/ditto',[join(mount,'DeepSeek Harness.app'),prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(copy.status,0,copy.stderr)
   const verified=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(verified.status,0,verified.stderr)
@@ -61,7 +65,7 @@ if(input.endsWith('.dmg')){
   assert.equal(detached.status,0,detached.stderr)
  }
 }
-assert.equal(app.split('/').at(-1),'DeepSeek OPS-HARNESS.app')
+assert.equal(app.split('/').at(-1),'DeepSeek Harness.app')
 const home = join(log,'dsh-home')
 mkdirSync(home,{mode:0o700})
 // Populate only pinned native Workspace V2 persistence in this test-owned home,
@@ -79,7 +83,7 @@ function appValue(key) {
 }
 const bin = join(app,'Contents','MacOS',appValue('CFBundleExecutable'))
 assert.equal(appValue('CFBundleIdentifier'),'com.iskylite.dshcluskit')
-assert.equal(appValue('CFBundleName'),'DeepSeek OPS-HARNESS')
+assert.equal(appValue('CFBundleName'),'DeepSeek Harness')
 const verifiedVersion=verifyDesktopBundleVersion(app,productVersion)
 if(!signatureVerified){
  const signature=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{encoding:'utf8',timeout:120_000})
@@ -124,10 +128,10 @@ const nativeChild=proc.process() // ElectronApplication.process() is disposed af
 try{
  const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),versions:{electron:process.versions.electron,node:process.versions.node}}))
  assert.equal(meta.version,productVersion,'Electron must report the exact product prerelease version')
- assert.equal(meta.name,'DeepSeek OPS-HARNESS')
+ assert.equal(meta.name,'DeepSeek Harness')
  const aboutMenu=await proc.evaluate(({Menu})=>Menu.getApplicationMenu()?.items
   .flatMap(item=>item.submenu?.items??[]).find(item=>item.role==='about')?.label)
- assert.match(aboutMenu??'',/DeepSeek OPS-HARNESS/u,'Native About menu must use the product name')
+ assert.match(aboutMenu??'',/DeepSeek Harness/u,'Native About menu must use the product name')
  console.log('Verified native About menu:',aboutMenu)
  assert.equal(stockSchemeHandler(),priorSchemeHandler,'The stock DSH protocol association was changed')
  assert.equal(meta.userData,join(realpathSync(home),'electron'))
@@ -136,6 +140,15 @@ try{
  assert.ok(doc.dsh.profile.bundles.includes('@deepseek-ai/dsh-desktop-host'))
  assert.ok(doc.dsh.profile.bundles.includes('@cluskit/bundle-cluskit'))
  const page=await proc.firstWindow({timeout:120_000})
+ const monitor=await page.context().newCDPSession(page)
+ monitor.on('Runtime.consoleAPICalled',event=>{
+  for(const arg of event.args){
+   const msg=String(arg.description??arg.value??'')
+   for(const label of ['native_submission_adapter_unavailable','session/workspace-attach-failed','@cluskit/plugin-ops-ui: failed'])
+    if(msg.includes(label))console.warn('Renderer diagnostic:',label)
+  }
+ })
+ await monitor.send('Runtime.enable')
  const native=await proc.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().map(w=>({id:w.id,url:w.webContents.getURL()})))
  console.log('Native application and isolated Desktop profile ready; private backend/window count:',native.length)
  const assistant=/^(?:运维助手|Operations Assistant)$/u
@@ -156,10 +169,7 @@ try{
   if(!workspace)await sleep(200)
  }
  assert.ok(workspace,'Native packaged host never exposed the personal operations entry: '+page.url())
- await expect(workspace).toHaveTitle(/DeepSeek OPS-HARNESS/u,{timeout:15_000})
- // 侧栏品牌是 SVG 词标（原生 BrandWordmark 几何 + OPS-HARNESS 徽章），不是文本节点。
- await expect(workspace.locator('[data-cluskit-wordmark]')).toBeVisible()
- await expect(workspace.locator('[data-cluskit-brand-mark]')).toBeVisible()
+ await expect(workspace).toHaveTitle(/(?:^| — )DSH (?:本地构建|Local Build)$/u,{timeout:15_000})
  const assistantButton=sidebarButton(workspace)
  await expect(assistantButton).toHaveCount(1)
  const [opened]=await Promise.all([
@@ -171,10 +181,64 @@ try{
  const openedEnvelope=await opened.json()
  assert.equal(openedEnvelope.result?.ok,true,'The real Desktop assistant open failed: '+(openedEnvelope.result?.error?.code??'no receipt'))
  await expect(workspace.getByTestId('cluskit-policy')).toBeVisible({timeout:40_000})
- await expect(workspace.getByTestId('cluskit-todo-panel')).toHaveCount(0)
+ const toolsPanel=workspace.getByTestId('cluskit-todo-panel')
+ await expect(toolsPanel).toHaveCount(1)
+ const emptyList=toolsPanel.getByRole('button',{name:/^任务清单.*0 项/u})
+ await expect(emptyList).toBeVisible()
+ await expect(emptyList).toHaveAttribute('aria-expanded','false')
+ await expect(toolsPanel.getByRole('button')).toHaveCount(1)
+ await emptyList.press('Enter')
+ await expect(toolsPanel.getByText('暂无运维任务',{exact:true})).toBeVisible()
+ await expect(toolsPanel.locator('.cluskit-task-row')).toHaveCount(0)
+ await expect(toolsPanel).not.toContainText(/在会话中查看|新建基准任务|审核当前基准执行端|MCP 工具审查/u)
+ await expect(toolsPanel.getByRole('button')).toHaveCount(1)
+ await emptyList.press('Space')
+ await expect(emptyList).toHaveAttribute('aria-expanded','false')
+ const nativeInput=workspace.locator('[data-composer-input][contenteditable="true"]')
+ await expect(nativeInput).toHaveCount(1)
+ await expect(nativeInput).toBeVisible()
+ console.log('PASS unique assistant entry, openAssistant HTTP 200 ok, policy, task panel and one native composer',new Date().toISOString())
+ const brand=workspace.locator('[data-slot="sidebar.brand.name"][data-plugin="@deepseek-ai/dsh-client-ui-sidebar"] [data-copy-version]')
+ const mark=workspace.locator('[data-slot="sidebar.brand.mark"][data-plugin="@deepseek-ai/dsh-client-ui-sidebar"] [data-copy-version] svg')
+ const fish=/FISH_LOGO_PATH = '([^']+)'/u.exec(readFileSync(new URL('../third_party/deepseek-harness/packages/client/ui-primitives/src/client/FishLogo.tsx',import.meta.url),'utf8'))?.[1]
+ assert.ok(fish)
+ const nativeVersion='0.2.3-alpha.4-'+productSeal(app).host.slice(0,7)
+ const verifySidebar=async()=>{
+  await expect(workspace.locator('[data-cluskit-wordmark],[data-cluskit-brand-mark],[data-cluskit-version]')).toHaveCount(0)
+  await expect(brand).toBeVisible()
+  await expect(brand.locator(':scope > span').first()).toHaveText(/^DSH (?:本地构建|Local Build)$/u)
+  await expect(brand.locator(':scope > span').nth(1)).toHaveText(nativeVersion)
+  await expect(mark).toBeVisible()
+  await expect(mark).toHaveAttribute('viewBox','0 0 23.16 17.04')
+  await expect(mark.locator('path')).toHaveAttribute('d',fish)
+ }
+ await verifySidebar()
+ const toggle=workspace.locator('[data-sidebar-toggle]')
+ await toggle.click()
+ await expect(brand).toHaveCount(0)
+ // On macOS the collapsed sidebar width is zero. The native opener
+ // moves to shell.leading; never force a click through the outgoing rail.
+ const opener=workspace.locator('[data-shell-leading] [data-sidebar-opener]')
+ await expect(opener).toHaveCount(1)
+ await expect(opener).toBeVisible()
+ await expect.poll(()=>opener.evaluate(el=>{
+  const box=el.getBoundingClientRect()
+  return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+ })).toBe(true)
+ await workspace.screenshot({path:join(log,'M12-collapsed.png')})
+ await opener.click()
+ await expect(brand).toBeVisible()
+ await verifySidebar()
+ await expect(nativeInput).toBeVisible()
+ await expect(workspace.getByTestId('cluskit-policy')).toBeVisible()
+ console.log('PASS native DSH sidebar, FishLogo and collapse/expand; build: '+nativeVersion+' product version:',verifiedVersion.version,new Date().toISOString())
  const main=await proc.browserWindow(workspace)
  await main.evaluate(win=>{win.setContentSize(1280,820);win.center()})
- await workspace.screenshot({path:join(log,'M12-Desktop-真实窗口.png')})
+ await expect.poll(()=>brand.evaluate(el=>{
+  const box=el.getBoundingClientRect()
+  return box.x>=0&&box.width>0&&el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
+ })).toBe(true)
+ await workspace.screenshot({path:join(log,'M12-Desktop-真实窗口.png'),animations:'disabled'})
  console.log('PASS packaged Desktop title, visible personal assistant and private Workspace 1280×820:',log)
  if(!process.argv.includes('--boot-only')){
   // macOS close is the genuine pinned BrowserWindow.close path, not exit or renderer disposal.
@@ -215,6 +279,24 @@ try{
   }
   const met=read(db=>db.prepare('SELECT tool_name,definition_digest FROM mcp_connection_tools WHERE connection_id=?').all(con.connectionId))
   const digest=name=>met.find(t=>t.tool_name===name)?.definition_digest
+  // The isolated discovery peer needs the same exact owner reviews as a real source.
+  // A successful handshake or a readOnlyHint is not a semantic authorization.
+  const sessionId=openedEnvelope.result.value.sessionId
+  const {binding}=await invoke('cluskit.ui/assistantActions',{sessionId,limit:1})
+  assert.equal(binding.displaySessionId,sessionId)
+  const tools=['discover','task_status','task_stream']
+  const sourceTools=async()=> (await invoke('cluskit.mcp/list')).find(c=>c.connectionId===con.connectionId).tools
+  const beforeReview=await sourceTools()
+  for(const toolName of tools){
+   const tool=beforeReview.find(t=>t.toolName===toolName)
+   assert.equal(tool.semanticEffect,null,'New discovery tool must not be auto-approved')
+   assert.equal(tool.digest,digest(toolName))
+   await invoke('cluskit.mcp/reviewToolSemantics',{connectionId:con.connectionId,revision:con.revision,toolName,digest:tool.digest,
+    sessionId,expectedBindingRevision:binding.revision,requestKey:'m12-review-'+toolName,expectedRevision:0,effect:'read',action:'fixture.inventory.'+toolName})
+  }
+  const reviewed=await sourceTools()
+  for(const name of tools)assert.equal(reviewed.find(t=>t.toolName===name&&t.digest===digest(name))?.semanticEffect,'read')
+  assert.equal(existsSync(fixtureLog),false,'Reviewing the catalogue must not invoke discovery')
   const planData={name:'未来发现计划',sourceKind:'inband_ssh',connectionId:con.connectionId,scope:{targets:['fixture-host']},
    cronExpr:'0 0 1 1 *',timezone:'UTC',misfirePolicy:'skip',enabled:true,
    review:{revision:con.revision,discoverDigest:digest('discover'),statusDigest:digest('task_status'),streamDigest:digest('task_stream')}}

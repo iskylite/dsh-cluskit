@@ -1,9 +1,11 @@
 import {expect,test,type Page} from '@playwright/test'
+import {chooseMenuItem} from './native-controls.ts'
 import {access,readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {DatabaseSync} from 'node:sqlite'
 import {newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {openAssistant} from './m10-support.ts'
 import {openSettingsPage} from './m11-support.ts'
 import {fixtureCredential,prepareOfflineAdapter} from './m9-support-provider.ts'
 
@@ -46,7 +48,15 @@ test('M11 native MCP protocol modal independently validates target/jump, blocks 
   expect(page.viewportSize()).toEqual({width:1280,height:820})
   await expect(confirm(page)).toBeDisabled()
   await nameField(page).fill('独立指纹预检')
-  await page.getByRole('radio',{name:'远程 Stdio (SSH)',exact:true}).check()
+  const transport=dialog(page).getByRole('button',{name:/^连接传输协议：/u})
+  await expect(transport).toHaveAccessibleName('连接传输协议：本地 Stdio')
+  await transport.press('ArrowDown')
+  await expect(page.getByRole('menuitem',{name:'本地 Stdio',exact:true})).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem',{name:'远程 Stdio (SSH)',exact:true})).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(transport).toBeFocused()
+  await expect(transport).toHaveAccessibleName('连接传输协议：远程 Stdio (SSH)')
   await page.getByLabel('目标主机',{exact:true}).fill('target.invalid')
   await page.getByLabel('目标主机用户名',{exact:true}).fill('test-owner')
   await page.getByLabel('远端可执行文件绝对路径',{exact:true}).fill('/opt/test/clusmcp')
@@ -89,7 +99,11 @@ test('M11 native MCP protocol modal independently validates target/jump, blocks 
   await expect(dialog(page).getByRole('status')).toContainText('离线预检通过')
   await expect(confirm(page)).toBeEnabled()
   await page.screenshot({path:info.outputPath('M11-MCP-双端跳过主机密钥校验-1280x820.png')})
-  await page.getByRole('radio',{name:'HTTP / SSE',exact:true}).check()
+  // Choosing the already-selected transport must not invalidate preflight.
+  await chooseMenuItem(page,transport,'远程 Stdio (SSH)')
+  await expect(confirm(page)).toBeEnabled()
+  await chooseMenuItem(page,transport,'HTTP / SSE')
+  await expect(transport).toHaveAccessibleName('连接传输协议：HTTP / SSE')
   const handshake=dialog(page).getByRole('button',{name:/^HTTP 握手方式/u})
   await expect(handshake).toHaveAttribute('aria-haspopup','menu')
   await handshake.click()
@@ -129,7 +143,8 @@ test('M11 native MCP no-spawn registration, two-tab revision conflict and scoped
   host=await startHost(p,{...fixtureCredential,[env]:secret})
   await openWithAuth(page,context,host,true)
   await workspaceReady(page)
-  await openSettingsPage(page,'mcp')
+  await openAssistant(page)
+  await openSettingsPage(page,'mcp',{settleFirstRun:true})
   // The shared M9 helper auto-clicks the independent native provider onboarding
   // modal during model tests. Once Settings is open it must not try to interact
   // with that inert backdrop underneath this native modal's top layer.
@@ -151,7 +166,9 @@ test('M11 native MCP no-spawn registration, two-tab revision conflict and scoped
   try{
    await other.goto(host.origin)
    await expect(newNativeSession(other)).toBeVisible()
-   await workspaceReady(other)
+   // The second renderer resumes the active owner's assistant, not a blank ordinary session.
+   await expect(other.getByTestId('cluskit-policy')).toBeVisible()
+   await expect(other.getByRole('button',{name:/^Access mode, current:/u})).toBeVisible()
    const notice=other.getByRole('dialog',{name:/^preview notice$/i})
    await other.addLocatorHandler(notice,()=>notice.getByRole('button',{name:'Continue',exact:true}).click(),{times:1})
    const provider=other.getByRole('dialog',{name:/^(Get started|Could not sign in)$/iu})
@@ -192,18 +209,22 @@ test('M11 native MCP no-spawn registration, two-tab revision conflict and scoped
    expect(await exists(wire)).toBe(true)
    const ordinary=c.getByRole('checkbox',{name:'read_sample 开放给普通会话',exact:true})
    const personal=c.getByRole('checkbox',{name:'read_sample 开放给个人助手',exact:true})
+   for(const name of ['read_sample','mutating_sample','bench_run']){
+    const unreviewed=c.getByRole('row').filter({has:other.getByRole('rowheader').filter({hasText:name})})
+    await expect(unreviewed.getByRole('cell',{name:'待语义审核',exact:true})).toBeVisible()
+    await expect(unreviewed.getByRole('checkbox')).toHaveCount(0)
+    await expect(unreviewed.getByRole('button',{name:/试调/u})).toHaveCount(0)
+   }
+   const sample=c.getByRole('row',{name:/read_sample/u})
+   await sample.getByRole('button',{name:'审核语义'}).click()
+   const review=dialog(other,'审核工具语义')
+   await review.getByRole('button',{name:/^实际影响/u}).click()
+   await other.getByRole('menuitem',{name:'整个工具只读取证',exact:true}).click()
+   await review.getByRole('button',{name:'确认审核并发布能力'}).click()
+   await expect(sample.getByRole('cell',{name:'已审核只读',exact:true})).toBeVisible()
    await expect(ordinary).not.toBeChecked()
    await expect(ordinary).toBeDisabled()
    await expect(personal).not.toBeChecked()
-   const destructive=c.getByRole('row',{name:/mutating_sample/u})
-   await expect(destructive.getByRole('cell',{name:'破坏性',exact:true})).toBeVisible()
-   await expect(destructive.getByRole('cell',{name:'两次',exact:true})).toBeVisible()
-   await expect(destructive.getByRole('checkbox',{name:'mutating_sample 开放给个人助手'})).not.toBeChecked()
-   await expect(destructive.getByRole('checkbox',{name:'mutating_sample 开放给普通会话'})).toHaveCount(0)
-   await expect(destructive.getByRole('button',{name:/试调/u})).toHaveCount(0)
-   const legacyName=c.getByRole('row',{name:/bench_run/u})
-   await expect(legacyName.getByRole('cell',{name:'只读',exact:true})).toBeVisible()
-   await expect(legacyName.getByRole('checkbox',{name:'bench_run 开放给个人助手'})).not.toBeChecked()
    await personal.check()
    await c.getByRole('button',{name:'保存策略',exact:true}).click()
    await expect(manager(other).getByRole('status')).toContainText('已保存 1 项授权')

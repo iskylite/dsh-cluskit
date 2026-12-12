@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {coverageReport,benchmarkComparable,type CoverageRule} from '../packages/plugin-cluskit-ops/src/coverage.ts'
 import {BenchmarkEvidence,autoVerifiableEvidence} from '../packages/plugin-cluskit-ops/src/result-evidence.ts'
+import {DeliveryService} from '../packages/plugin-cluskit-ops/src/delivery.ts'
 import {nativeOriginals} from '../packages/plugin-cluskit-ops/src/coverage-originals.ts'
 
 const now=1_795_900_000_000,at=now-20,revision='b'.repeat(64),params='d'.repeat(64),gen='01ab'.repeat(8),job='m7-native-job'
@@ -147,6 +148,37 @@ function retainedRepeat(db:OpsDatabase,source:string,n:number,variant:{changeArg
  })
  return resultId
 }
+it.each(['valid','same-length substitution','wrong digest','missing','invalid UTF8','embedded NUL'])('rechecks retained original bytes before qualification and signing: %s',async kind=>{
+ const f=setup();f.archive()
+ const source=(await f.collect()).required.cells[0]!.historical_observation!.resultId
+ // Simulate a damaged import at insertion, not a mutation of an immutable
+ // source. Both rows may claim the same hash; only the second one is damaged.
+ const original=Buffer.from(bytes)
+ if(kind==='same-length substitution')original[0]=0x58
+ if(kind==='invalid UTF8')original[0]=0xff
+ if(kind==='embedded NUL')original[0]=0
+ const sha256=kind==='wrong digest'?'0'.repeat(64):kind==='same-length substitution'?undefined:createHash('sha256').update(original).digest('hex')
+ const id=retainedRepeat(f.db,source,2,{original,missing:kind==='missing',...sha256?{sha256}:{}})
+ f.db.writeTx(d=>{
+  d.exec(`INSERT INTO benchmark_plan_cells SELECT 'repeat-cell',run_id,'step-repeat-2','repeat',scope_kind,target_ref,mandatory,required_rule_json,active FROM benchmark_plan_cells WHERE cell_id='c';
+   INSERT INTO benchmark_coverage_baselines SELECT task_id,'repeat',target_ref,required_rule_json,frozen_at FROM benchmark_coverage_baselines WHERE task_id='t' AND step_name='item'`)
+ })
+ const report=f.read(),valid=kind==='valid'
+ expect(report.ready).toBe(valid)
+ for(const layer of [report.required,report.planned]){
+  expect(layer).toMatchObject({passed:valid?2:1,total:2})
+  expect(layer.cells.find(c=>c.stepName==='item')).toMatchObject({passed:true,historical_observation:{resultId:source}})
+  expect(layer.cells.find(c=>c.stepName==='repeat')).toMatchObject({passed:valid,historical_observation:{resultId:id,originalSha256:valid?sha256:null}})
+ }
+ const delivery=new DeliveryService(f.db,()=>now),q={taskId:'t',targetRef:f.target,scopeKind:'node' as const,revision:0}
+ const preview=delivery.preview(q)
+ expect(preview.ready).toBe(valid)
+ const accept=()=>delivery.accept({...q,requestKey:'sign',previewDigest:preview.previewDigest})
+ if(valid)expect(accept()).toMatchObject({stage:'accepted',serving:'unknown'})
+ else expect(accept).toThrow('delivery_coverage_required')
+ expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM pod_acceptance_bases').get()!.n)).toBe(valid?1:0)
+ expect(f.seen).toHaveLength(1)
+})
 it('historical comparison matches dimensions across independent original runs but never labels side-by-side deltas',async()=>{
  const {compareBenchResults}=await import('../packages/plugin-cluskit-ops/src/coverage-history.ts')
  const f=setup();f.archive();const source=(await f.collect()).required.cells[0]!.historical_observation!.resultId

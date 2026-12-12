@@ -1,3 +1,4 @@
+import {channel} from 'node:diagnostics_channel'
 import {createServer} from 'node:http'
 import {createRequire} from 'node:module'
 import {createHash} from 'node:crypto'
@@ -18,7 +19,8 @@ const llm=await load('@deepseek-ai/dsh-llm')
 const {default:Loader}=await load('@deepseek-ai/cordis-plugin-loader')
 const {buildSessionHeader}=await load('@deepseek-ai/dsh-session')
 
-const posts=[],piPosts=[]
+const posts=[],piPosts=[],lateRevocations=[]
+let recordBoundary
 const model='deepseek-flash',provider='deepseek-official'
 const hash=b=>createHash('sha256').update(b).digest('hex')
 const wireServer=createServer(async (request,response)=>{
@@ -26,6 +28,7 @@ const wireServer=createServer(async (request,response)=>{
     const chunks=[]
     for await (const chunk of request) chunks.push(chunk)
     const body=Buffer.concat(chunks)
+    recordBoundary?.('received',body.length)
     const isChat=request.url==='/v1/chat/completions'
     ;(isChat?piPosts:posts).push({path:request.url,method:request.method,bytes:body.length,sha256:hash(body),
       guardHeader:Object.hasOwn(request.headers,'x-deepseek-harness-cluskit-guard'),
@@ -57,6 +60,30 @@ await new Promise((resolve,reject)=>{
 })
 const address=wireServer.address()
 if (address===null || typeof address==='string') throw Error('unexpected loopback address')
+// Negative control only. Observe this fixture's loopback client after encoding,
+// never replace fetch, mutate requests or install a production interceptor.
+// A header/envelope check is not a veto immediately before socket dispatch.
+async function observeRevocation(path, current, revoke, run) {
+  const created=channel('undici:request:create'),sending=channel('undici:client:sendHeaders')
+  const events=[]
+  recordBoundary=(event,bytes)=>events.push({event,bytes,current:current()})
+  const matches=request=>String(request.origin)==='http://127.0.0.1:'+address.port&&request.path===path
+  const onCreate=({request})=>{
+    if(!matches(request))return
+    recordBoundary('encoded',request.contentLength)
+    revoke()
+  }
+  const onSend=({request})=>{if(matches(request))recordBoundary('sending',request.contentLength)}
+  created.subscribe(onCreate)
+  sending.subscribe(onSend)
+  try { await run() }
+  finally {
+    sending.unsubscribe(onSend)
+    created.unsubscribe(onCreate)
+    recordBoundary=undefined
+  }
+  lateRevocations.push({path,events})
+}
 const ctx=new Context(), sessions=[]
 let state='fresh',measuredBoundaries=0
 try {
@@ -128,7 +155,7 @@ try {
       abort:(reason)=>{abort=reason;signal.abort(Error(reason))},
       check:(proof)=>{
         if (state==='changed' && doesChange) throw Error('fixture_rights_revision_changed')
-        if(proof) {proofs.push(proof);measuredBoundaries++}
+        if(proof) {recordBoundary?.('guard',proof.bytes);proofs.push(proof);measuredBoundaries++}
       },
     }
     let prepared
@@ -148,6 +175,8 @@ try {
     return item
   }
   await invoke('admitted')
+  await observeRevocation('/v1/messages',()=>state!=='changed',()=>{state='changed'},
+    ()=>invoke('after-encoding',{doesChange:true}))
   state='credential-wait'
   await invoke('after-auth',{doesChange:true})
   state='fresh'
@@ -203,6 +232,7 @@ try {
         if(!eligible)throw Error(name==='budget'?'fixture_budget_changed':'fixture_rights_revision_changed')
         if(proof){
           if(!Object.isFrozen(proof))throw Error('proof_not_frozen')
+          recordBoundary?.('guard',proof.bytes)
           proofs.push(proof)
         }
       }}
@@ -217,6 +247,8 @@ try {
   }
   await piInvoke('success')
   await piInvoke('row',rowRoute)
+  await observeRevocation('/v1/chat/completions',()=>eligible,()=>{eligible=false},
+    ()=>piInvoke('after-encoding'))
   await piInvoke('rights')
   await piInvoke('budget')
   await piInvoke('abort')
@@ -255,7 +287,7 @@ try {
   }
   state='detach-wait'
   await invoke('detached')
-  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,measuredBoundaries,piKinds,piCases,piPosts,ordinaryPi,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
+  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,measuredBoundaries,piKinds,piCases,piPosts,ordinaryPi,lateRevocations,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
 } finally {
   wireServer.closeAllConnections()
   await new Promise(resolve=>wireServer.close(resolve))

@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {zstdDecompressSync} from 'node:zlib'
 import {nativeComposer,openWithAuth,privateProfile} from './m9-support.ts'
 import {invoke,openAssistant} from './m10-support.ts'
+import {awaitNativeWorkspace} from './m11-support.ts'
 import {DatabaseSync} from 'node:sqlite'
 import {arrangeG7Assistant,g7Credential,startG7Host} from './m12-g7-support.ts'
 
@@ -71,13 +72,16 @@ async function titlePeer(home:string){
   return {posts,conversations,hasAbortedA:()=>closedA,releaseLate:()=>late?.(),close}
  }catch(e){await close();throw e}
 }
-test('Stage 4: latest-only auxiliary title bytes, selection audit and stale answer cancellation on the pinned host',async({page,context})=>{
+test('Stage 4: ordinary Harness latest-only auxiliary title bytes, selection audit and stale answer cancellation on the pinned host',async({page,context})=>{
  test.setTimeout(150_000)
  const p=await privateProfile(),peer=await titlePeer(p.home)
  let host:Awaited<ReturnType<typeof startG7Host>>|undefined
  try{
-  const session=await arrangeG7Assistant(p.home)
-  host=await startG7Host(p,g7Credential);await openWithAuth(page,context,host,true);await openAssistant(page)
+  const assistant=await arrangeG7Assistant(p.home)
+  host=await startG7Host(p,g7Credential);await openWithAuth(page,context,host,true);await awaitNativeWorkspace(page)
+  // The operational display is not a general chat. Exercise the native
+  // title provider only on a new, ordinary Harness conversation.
+  await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
   const send=async(s:string)=>{
    await nativeComposer(page).fill(s)
    await page.getByRole('button',{name:/^Send message$|^发送消息$/i}).click()
@@ -86,6 +90,9 @@ test('Stage 4: latest-only auxiliary title bytes, selection audit and stale answ
   await expect(page.getByText('本地第一轮完成',{exact:true})).toBeVisible({timeout:20_000})
   await expect.poll(()=>peer.posts.length).toBe(1)
   expect(peer.posts[0]!.selection).toEqual([{seq:expect.any(Number),text:A}])
+  const session=await page.locator('[data-conversation-session]').getAttribute('data-conversation-session')
+  if(!session)throw Error('No ordinary Harness session identity')
+  expect(session).not.toBe(assistant)
   const precedingTitle=(await log(p.home,session)).filter(e=>e.type==='session/title').at(-1)?.data.title
   expect(precedingTitle).toEqual(expect.any(String))
   await send(B)
@@ -110,14 +117,21 @@ test('Stage 4: latest-only auxiliary title bytes, selection audit and stale answ
   const rename=await invoke<{title:string}>(page,'session/rename',{sessionId:session,title:'本地手动标题'})
   expect(rename.title).toBe('本地手动标题')
   await expect.poll(async()=>(await log(p.home,session)).filter(e=>e.type==='session/title').at(-1)?.data.title).toBe('本地手动标题')
-  const replaced=await invoke<{sessionId:string;previousSessionId:string}>(page,'cluskit.ui/rebindAssistant',{expectedSessionId:session})
-  expect(replaced.previousSessionId).toBe(session);expect(replaced.sessionId).not.toBe(session)
-  await expect(invoke(page,'cluskit.ui/rebindAssistant',{expectedSessionId:session})).rejects.toThrow('assistant_scope_denied')
+  await openAssistant(page)
+  expect((await log(p.home,assistant)).some(e=>e.type==='session/title-llm-request')).toBe(false)
+  const state=await invoke<{bindingRevision:number}>(page,'cluskit.ui/state',{sessionId:assistant})
+  const rebind={expectedSessionId:assistant,expectedBindingRevision:state.bindingRevision,requestKey:'latest-title-rebind'}
+  const replaced=await invoke<{sessionId:string;previousSessionId:string}>(page,'cluskit.ui/rebindAssistant',rebind)
+  expect(replaced.previousSessionId).toBe(assistant);expect(replaced.sessionId).not.toBe(assistant)
+  expect(await invoke(page,'cluskit.ui/rebindAssistant',rebind)).toMatchObject({...replaced,duplicate:true})
+  await expect(invoke(page,'cluskit.ui/rebindAssistant',{...rebind,requestKey:'stale-latest-title-rebind'})).rejects.toThrow('assistant_scope_denied')
   const db=new DatabaseSync(join(p.home,'cluskit','ops.db'),{readOnly:true})
   try{
    expect(db.prepare('SELECT assistant_session_id FROM mcp_session_authority').get()).toEqual({assistant_session_id:replaced.sessionId})
-   expect(db.prepare('SELECT session_id,replacement_session_id FROM mcp_retired_assistants').get()).toEqual({session_id:session,replacement_session_id:replaced.sessionId})
+   expect(db.prepare('SELECT session_id,replacement_session_id FROM mcp_retired_assistants').get()).toEqual({session_id:assistant,replacement_session_id:replaced.sessionId})
   }finally{db.close()}
+  // A retired assistant must have no operational scope or title injection.
+  await expect(page.getByTestId('cluskit-policy')).toHaveCount(0)
   await send(C)
   await expect(page.getByText('旧会话普通回复',{exact:true})).toBeVisible({timeout:20_000})
   const ordinary=peer.conversations.find(body=>body.includes(C))

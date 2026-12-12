@@ -23,5 +23,5 @@ try{
  assert.deepEqual(plugins,['plugin-cluster-ledger','plugin-cluskit-ops','plugin-ops-mcp','plugin-ops-store','plugin-ops-ui','plugin-rsi-eval'].map(x=>'@cluskit/'+x).sort())
  assert.equal(all.filter(x=>x.id==='mcp-manager').length,1)
  assert.equal(all.some(x=>x.name==='@deepseek-ai/dsh-mcp-manager'||/session-auto-resume/.test(x.id+' '+x.name)),false)
- console.log(JSON.stringify({product:'DeepSeek OPS-HARNESS',target:[m.platform,m.arch],node:m.node,payload:m.payloadSha256,plugins,mcpManagers:1,sessionAutoResume:false,privateHome:true},null,2))
+ console.log(JSON.stringify({product:'DeepSeek Harness',target:[m.platform,m.arch],node:m.node,payload:m.payloadSha256,plugins,mcpManagers:1,sessionAutoResume:false,privateHome:true},null,2))
 }finally{rmSync(home,{recursive:true,force:true})}

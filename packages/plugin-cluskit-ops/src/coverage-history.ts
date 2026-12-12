@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto'
+import type {FrozenAction} from '@cluskit/plugin-ops-store'
 import {benchmarkComparable,decode,digestEvidence,record,type CoverageTx,type MeasurementBinding,type Metric,type Observed} from './coverage.ts'
+import {validateBenchmarkBusinessArguments,type FrozenBenchmarkPreflight} from './preflight.ts'
 
 const cap=262144
 const hash=(x:unknown):x is string=>typeof x==='string'&&/^[0-9a-f]{64}$/u.test(x)
@@ -40,11 +42,11 @@ function projectBinding(raw:unknown,expectedParser:string,expectedArgs:unknown):
 function stored(tx:CoverageTx,id:string){
  if(typeof id!=='string'||!/^bench-evidence-[0-9a-f]{64}(?:-original)?$/u.test(id))return fail('invalid_benchmark_result_id')
  const r=tx.prepare(`SELECT r.result_id,r.operation_id,r.object_ref,r.metrics_json,r.parser_version,r.evidence_uri,
-  a.provider_id,a.remote_job_id,a.native_result_id,a.observed_at,a.original_sha256,a.rule_binding_json,
+  a.provider_id,a.remote_job_id,a.native_result_id,a.observed_at,a.original_sha256,a.rule_binding_json,a.request_key,p.provider_revision,
   CASE WHEN length(a.original_bytes) BETWEEN 1 AND ? THEN a.original_bytes END AS original_bytes,
-  s.step_name,o.task_id,o.params_digest
+  s.step_id,s.step_name,s.params_json,b.run_id,o.task_id,o.params_digest,o.kind
  FROM benchmark_results r JOIN benchmark_result_sources a USING(result_id)
- JOIN ops_operations o ON o.operation_id=r.operation_id AND o.kind='benchmark_run' AND o.step_id=r.step_id
+ JOIN ops_operations o ON o.operation_id=r.operation_id AND o.kind IN('benchmark_run','action') AND o.step_id=r.step_id
   AND a.provider_id=o.provider_id AND a.request_key=o.request_key AND a.remote_job_id=o.remote_job_id
  JOIN ops_operation_bindings p ON p.operation_id=o.operation_id AND p.provider_revision=a.provider_revision
  JOIN benchmark_steps s ON s.step_id=r.step_id AND s.operation_id=o.operation_id AND s.parser_version=r.parser_version
@@ -53,7 +55,20 @@ function stored(tx:CoverageTx,id:string){
  if(!r||!token(r.evidence_uri)||r.evidence_uri!=='cluskit://benchmark-evidence/'+id||
   !token(r.operation_id)||!token(r.remote_job_id)||!token(r.task_id)||!token(r.object_ref)||!token(r.step_name)||!token(r.provider_id)||
   typeof r.native_result_id!=='string'||!/^[0-9a-f]{32}:[1-9][0-9]*$/u.test(r.native_result_id)||!positive(r.observed_at))return fail('historical_benchmark_result_unavailable')
- const binding=projectBinding(r.rule_binding_json,String(r.parser_version),r.params_digest),raw=decode(r.metrics_json)
+ let argumentDigest=r.params_digest
+ if(r.kind==='action'){
+  const link=tx.prepare(`SELECT a.frozen_json,s.preflight_json,s.preflight_hash FROM action_operation_links a
+   JOIN benchmark_action_steps s USING(step_execution_id) WHERE a.operation_id=? AND s.step_id=? AND s.run_id=?`).get(r.operation_id,r.step_id!,r.run_id!)
+  const frozen=link?decode(link.frozen_json) as unknown as FrozenAction:undefined,preflight=record(frozen?.domainPreflight)??decode(link?.preflight_json)
+  if(!frozen)return fail('historical_benchmark_result_unavailable')
+  if(!frozen.domain||frozen.domain.kind!=='benchmark'||frozen.domain.runId!==r.run_id||frozen.domain.stepId!==r.step_id||frozen.operationId!==r.operation_id||frozen.taskId!==r.task_id||
+   frozen.providerId!==r.provider_id||frozen.providerRevision!==r.provider_revision||frozen.requestKey!==r.request_key||digestEvidence(preflight)!==frozen.domain.preflightHash||
+   digestEvidence(frozen.wireArgs??frozen.args)!==r.params_digest)fail('historical_benchmark_result_unavailable')
+  const {idempotency_key,sync,...business}=frozen.args as Record<string,unknown>
+  if(idempotency_key!==frozen.requestKey||sync!==false)fail('historical_benchmark_result_unavailable')
+  argumentDigest=digestEvidence(validateBenchmarkBusinessArguments(preflight as unknown as FrozenBenchmarkPreflight,record(decode(r.params_json)?.args)??{},business))
+ }
+ const binding=projectBinding(r.rule_binding_json,String(r.parser_version),argumentDigest),raw=decode(r.metrics_json)
  if(!raw||Object.keys(raw).length>128)return fail('invalid_historical_measurement')
  const metrics:Record<string,Metric>=Object.create(null)
  for(const [key,val] of Object.entries(raw)){

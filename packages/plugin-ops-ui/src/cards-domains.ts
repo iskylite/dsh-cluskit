@@ -1,5 +1,8 @@
+import {providerReviewPin,providerReviewSchema,providerStateIn,publishProvider} from './benchmark-provider-review.ts'
 import {loadBenchmarkDraft} from './benchmark-draft.ts'
-import {riskTier} from '@cluskit/plugin-ops-store'
+import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
+import {readDeliveryCard} from './delivery-cards.ts'
+import {riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
 import type {} from '@cluskit/plugin-cluskit-ops'
@@ -12,10 +15,12 @@ import {fields,id,text} from './contract.ts'
 import {assertAssistant} from './policy.ts'
 
 export const kinds={
+ 'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后逐次批准。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
  'cluskit.discovery.review':{title:'发现候选复核',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
- 'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后再应用。',verbs:{lock_and_start:{global:true,writes:true},request_revise:{global:true}}},
- 'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'验收签署与上线分别确认，上线仍需独立复检。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
- 'cluskit.mcp.tool_review':{title:'MCP 工具审查',brief:'仅可授权服务端明确证明为只读、且定义未变化的工具。',verbs:{rehandshake:{global:true,writes:true},save_authorized_tools:{global:true,writes:true}}},
+ 'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后再应用。',verbs:{publish_benchmark_provider:{global:true,writes:true},authorize_benchmark_work:{global:true,writes:true},approve_benchmark_work:{global:true,writes:true},approve_benchmark_work_final:{global:true,writes:true},reject_benchmark_work:{global:true,writes:true},request_revise:{global:true}}},
+ 'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'签署资产台账验收；实际服务准入尚未接入。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
+ 'cluskit.delivery.gate':{title:'交付确认',brief:'核对对象和实测依据后签署台账验收；实际服务准入尚未接入。',verbs:{accept_only:{global:true,writes:true}}},
+ 'cluskit.mcp.tool_review':{title:'MCP 工具审查',brief:'仅可授权已完成语义审核、且定义未变化的只读工具。',verbs:{rehandshake:{global:true,writes:true},save_authorized_tools:{global:true,writes:true}}},
  'cluskit.workspace.publish':{title:'工作区成果发布',brief:'核对待写文件、目标路径及已有文件摘要。',verbs:{confirm_publish:{global:true,writes:true},reject:{global:true,writes:true}}},
  'cluskit.chart.metric_view':{title:'运维查询与图表',brief:'读取已授权事项及原始结果的已知状态，不重新派发任务。',verbs:{refresh_snapshot:{global:true}}},
 } as const
@@ -29,11 +34,13 @@ const revision=z.strictObject({taskId:ID,runId:ID,stepEdits:z.array(z.strictObje
  syncCurrentValues:z.boolean().optional(),originalInstruction:z.string().max(2000).optional()})
 type Admission=Parameters<Context['cluskitOps']['previewAdmission']>[0]
 type Revision=Parameters<Context['cluskitOps']['revisions']['previewRevision']>[0]
-const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision}),z.strictObject({draftId:ID})])
+const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision}),z.strictObject({draftId:ID}),z.strictObject({existing:z.strictObject({taskId:ID,runId:ID})})])
 export const proof=z.discriminatedUnion('action',[
+ z.strictObject({action:z.literal('cluskit.action.review'),taskId:ID,reviewId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.discovery.review'),batchId:ID,digest:SHA}),
- z.strictObject({action:z.literal('cluskit.benchmark.preview'),input:benchInput,digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.benchmark.preview'),input:benchInput,digest:SHA,work:benchmarkWorkProof.optional(),providerReview:providerReviewSchema.optional()}),
  z.strictObject({action:z.literal('cluskit.pod.delivery_gate'),taskId:ID,podRef:ID,revision:Rev,stage:z.enum(['debugging','accepted','review_required','activated'])}),
+ z.strictObject({action:z.literal('cluskit.delivery.gate'),taskId:ID,targetRef:ID,scopeKind:z.enum(['node','pod']),revision:Rev,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.mcp.tool_review'),connectionId:ID,revision:Rev,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.workspace.publish'),publicationId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.chart.metric_view'),taskId:ID,operationId:ID.optional()}),
@@ -52,9 +59,7 @@ export {checks as cardAuthority}
 function scopeTask(ctx:Context,session:string,taskId:string){
  return ctx.cluskitDb.readTx(d=>{
   assertAssistant(d,session)
-  const r=d.prepare(`SELECT t.id,t.status,t.title,t.revision FROM tasks t WHERE t.id=? AND t.session_id=?`).get(taskId,session)
-  if(!r)throw Error('card_scope_denied')
-  return r
+  try{return assertTaskAssistantIn(d,session,taskId)}catch{throw Error('card_scope_denied')}
  })
 }
 function discovery(ctx:Context,id:string,generation:number){
@@ -80,9 +85,10 @@ function pod(ctx:Context,taskId:string,podRef:string){
 }
 function publication(ctx:Context,session:string,pid:string){
  const p=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT p.*,b.session_id,b.generation,b.preview_digest,b.diff_json
- FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id WHERE p.id=? AND b.session_id=?`).get(pid,session))
+ FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id WHERE p.id=?`).get(pid))
  if(!p)throw Error('card_publication_unavailable')
  scopeTask(ctx,session,String(p.task_id))
+ ctx.cluskitDb.readTx(d=>assertLogicalSourceIn(d,String(p.session_id)))
  return {...p,generation:Number(p.generation),id:String(p.id),taskId:String(p.task_id),digest:SHA.parse(p.preview_digest),old:p.expected_old_sha256 as string|null,
     status:String(p.status),expiry:Number(p.expires_at),relative:String(p.target_rel_path),sha:String(p.target_sha256),
     diff:z.json().parse(JSON.parse(String(p.diff_json)))}
@@ -94,8 +100,11 @@ function catalog(ctx:Context,cid:string){
   const tools=d.prepare(`SELECT tool_name,definition_digest,read_only_hint,destructive_hint,authorized,authorization_epoch,
    authorized_digest,authorized_at_revision,schema_error FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name LIMIT 501`).all(cid)
   if(tools.length>500)throw Error('card_mcp_catalog_too_large')
-  const data=tools.map(t=>({name:String(t.tool_name),digest:String(t.definition_digest),allowed:!t.schema_error, risk:riskTier({toolName:String(t.tool_name),readOnlyHint:t.read_only_hint===1,destructiveHint:t.destructive_hint===1}),
-   authorized:t.authorized===1&&t.authorized_at_revision===c.revision&&t.authorized_digest===t.definition_digest,epoch:Number(t.authorization_epoch??0)}))
+  const data=tools.map(t=>{
+   const semantic=ctx.cluskitDb.actionAuthority?.semanticForToolIn(d,{connectionId:cid,revision:Number(c.revision),toolName:String(t.tool_name),digest:String(t.definition_digest)})
+   return {name:String(t.tool_name),digest:String(t.definition_digest),allowed:!t.schema_error&&semantic?.effect==='read',risk:semantic?.effect==='read'?'read':riskTier({toolName:String(t.tool_name),readOnlyHint:t.read_only_hint===1,destructiveHint:t.destructive_hint===1}),
+    authorized:t.authorized===1&&t.authorized_at_revision===c.revision&&t.authorized_digest===t.definition_digest&&semantic?.effect==='read',epoch:Number(t.authorization_epoch??0)}
+  })
   return {revision:Number(c.revision),name:summary(c.name),state:String(c.handshake_state),tools:data}
  })
 }
@@ -105,27 +114,41 @@ function discoveryReason(status:string){
  if(status==='deferred')return '尚待复核，或已暂缓处理。'
  return ''
 }
-const benchTask=(q:Exclude<z.infer<typeof benchInput>,{draftId:string}>)=>'admission'in q?q.admission.taskId:q.revision.taskId
+const benchTask=(q:Exclude<z.infer<typeof benchInput>,{draftId:string}>)=>'admission'in q?q.admission.taskId:'revision'in q?q.revision.taskId:q.existing.taskId
 // Only the bounded, approved domain fields are signed; no arbitrary command, URI, credential, or title travels inside a card.
 export async function makeProof(ctx:Context,session:string,action:CardAction,request:Record<string,unknown>,hash:(v:unknown)=>string):Promise<Proof>{
  const {generation,quarantined}=checks(ctx,session);if(quarantined)throw Error('recovery_quarantine')
  switch(action){
+  case 'cluskit.action.review':{
+   const q=fields(request,'taskId','reviewId'),taskId=id(q.taskId),reviewId=id(q.reviewId)
+   scopeTask(ctx,session,taskId)
+   const review=ctx.cluskitDb.actionAuthority?.review(session,reviewId)
+   if(!review?.preview||review.taskId!==taskId)throw Error('action_preview_not_found')
+   return {action,taskId,reviewId,digest:review.preview.previewDigest}
+  }
   case 'cluskit.discovery.review':{
    const q=fields(request,'batchId'),p=discovery(ctx,id(q.batchId),generation)
    return {action,batchId:p.batchId,digest:p.previewDigest}
   }
   case 'cluskit.benchmark.preview':{
    const input=benchInput.parse(request)
-   if('draftId'in input){
-    const draft=ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,generation,input.draftId,false))
-    // The card reports the confirmed snapshot, never silently rebases it.
-    // cardSnapshot marks subsequent inventory/availability drift non-actionable.
-    return {action,input,digest:draft.digest}
+   let taskId:string,digest:string,providerReview:Awaited<ReturnType<typeof providerReviewPin>>
+   if('draftId'in input){const draft=ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,generation,input.draftId,false));taskId=draft.input.taskId;digest=draft.digest;providerReview=await providerReviewPin(ctx,draft)}
+   else{
+    taskId=benchTask(input);benchmarkTaskIn(ctx,session,taskId)
+    if('existing'in input){
+     const row=ctx.cluskitDb.readTx(d=>d.prepare('SELECT revision,control_revision FROM benchmark_runs WHERE task_id=? AND run_id=?').get(taskId,input.existing.runId))
+     if(!row)throw Error('admitted_benchmark_run_missing')
+     digest=hash({existing:input.existing,revision:row.revision,controlRevision:row.control_revision})
+    }else{const fresh='admission'in input?await ctx.cluskitOps.previewAdmission(input.admission as Admission):ctx.cluskitOps.revisions.previewRevision(input.revision as Revision);digest=fresh.snapshotDigest}
    }
-   const taskId=benchTask(input);scopeTask(ctx,session,taskId)
-   const p='admission'in input?await ctx.cluskitOps.previewAdmission(input.admission as Admission):
-    ctx.cluskitOps.revisions.previewRevision(input.revision as Revision)
-   return {action,input,digest:p.snapshotDigest}
+   return {action,input,digest,work:makeBenchmarkWork(ctx,session,taskId,digest,input,hash),...providerReview?{providerReview}:{}}
+  }
+  case 'cluskit.delivery.gate':{
+   const q=fields(request,'taskId','targetRef','scopeKind'),taskId=id(q.taskId),targetRef=id(q.targetRef),scopeKind=z.enum(['node','pod']).parse(q.scopeKind)
+   scopeTask(ctx,session,taskId)
+   const current=readDeliveryCard(ctx,{taskId,targetRef,scopeKind},generation)
+   return {action,taskId,targetRef,scopeKind,revision:current.state.revision,digest:current.preview.previewDigest}
   }
   case 'cluskit.pod.delivery_gate':{
    const q=fields(request,'taskId','podRef'),taskId=id(q.taskId),podRef=id(q.podRef)
@@ -151,61 +174,96 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
  const kind=kinds[p.action]
  const out:CardView={action:p.action,title:kind.title,brief:kind.brief,state:'open',actions:Object.keys(kind.verbs),subject:{},facts:{}}
  switch(p.action){
+  case 'cluskit.action.review':{
+   const task=scopeTask(ctx,session,p.taskId),review=ctx.cluskitDb.actionAuthority?.review(session,p.reviewId),preview=review?.preview
+   if(!review||review.taskId!==p.taskId||!preview)throw Error('action_preview_not_found')
+   const body=z.record(z.string(),z.json()).parse(preview.body),executions=z.array(z.record(z.string(),z.json())).parse(body.executions)
+   const binding=ctx.cluskitDb.readTx(d=>assertAssistantDisplayIn(d,session))
+   out.subject={taskId:p.taskId,reviewId:p.reviewId}
+   out.facts={steps:actionFacts(ctx,preview),expiresAt:preview.expiresAt,destructive:executions.some(raw=>z.record(z.string(),z.json()).parse(raw.binding).risk==='destructive'),confirmationPhase:review.confirmationPhase}
+   if(['approve','reject','withdrawn'].includes(review.state))out.state='settled'
+   else if(review.state==='expired'||preview.previewDigest!==p.digest||preview.expiresAt<=Date.now()||body.contractRevision!==task.current_contract_revision||body.controlRevision!==task.control_revision||body.bindingRevision!==binding?.revision)out.state='expired'
+   else out.actions=task.control_intent==='run'?[review.confirmationPhase===1?'confirm_action_final':'confirm_action','reject_action']:['reject_action']
+   break
+  }
   case 'cluskit.discovery.review':{
    const d=discovery(ctx,p.batchId,generation)
    out.subject={batchId:p.batchId}
+   if(!quarantined&&generation===expectedGeneration&&d.items.some(c=>c.status==='admitted')){
+    const next=ctx.cluskitOps.configurationAudit.admissionNextStep(p.batchId,generation)
+    if(next)out.brief+=' 首次纳管未自动发起配置核对。'+({
+     review:'请先完成资产复核。',source:'请先配置并审核只读版本来源。',baseline:'请先发布配置基线。',
+     identity:'请先复核目标身份和带内地址。',split:'每次最多选择 16 个目标，分批核对。',select:'可选择只读来源和已发布的基线版本，核实目标后手动发起。',
+    })[next]
+   }
    out.facts={candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,...Object.fromEntries(['serial','uuid','mac','location'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
    if(d.items.every(c=>c.status==='admitted'||c.status==='deferred'))out.state='settled'
    else if(d.previewDigest!==p.digest)out.state='expired'
    break
   }
   case 'cluskit.benchmark.preview':{
-   const q=p.input
-   const draft='draftId'in q?ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,expectedGeneration,q.draftId,false)):null
-   if(draft&&draft.digest!==p.digest)throw Error('stale_benchmark_admission_preview')
-   const src='draftId'in q?{admission:draft!.input}:q
-   const taskId=benchTask(src),t=scopeTask(ctx,session,taskId)
-   out.subject={taskId}
-   if('admission'in src){
-    const input=src.admission as Admission
-    out.subject.assetRef=input.targetRef
-    const existing=ctx.cluskitDb.readTx(d=>d.prepare('SELECT run_id FROM benchmark_runs WHERE task_id=?').get(taskId))
-    if(existing){out.state='settled';out.facts={runId:String(existing.run_id),status:String(t.status)};break}
-    if(draft&&!draft.routeCurrent){out.state='expired';out.facts={reason:'已核验的执行端发生变化，请重新提议。'};break}
-    try{
-     let fresh:ReturnType<Context['cluskitOps']['revisions']['previewAdmission']>
-     try{fresh=ctx.cluskitOps.revisions.previewAdmission(input)}
-     catch(e){
-      // A reopened desktop may have no warm adapter. Check capabilities, not
-      // dispatch, before reporting that the still-valid preview is unavailable.
-      if(!draft||!(e instanceof Error)||e.message!=='benchmark_adapter_unavailable')throw e
-      fresh=await ctx.cluskitOps.previewAdmission(input)
-     }
-     out.facts={profile:fresh.binding.profileId,version:fresh.binding.version,required:fresh.required,
-      scopeNodes:fresh.binding.members.length,
-      nodes:new Set(fresh.steps.flatMap(s=>s.targets.map(n=>n.objectRef))).size,
-      devices:new Set(fresh.steps.flatMap(s=>s.targets.flatMap(n=>n.deviceRefs))).size,
-      steps:fresh.steps.map(s=>({name:s.stepName,targets:s.targets.length})),digest:fresh.snapshotDigest}
-     if(fresh.snapshotDigest!==p.digest)out.state='expired'
-    }catch{out.state='unavailable';out.facts={reason:'资源占用、连接或测试条件已变化，请重新预演。'}}
-   }else{
-    try{
-     const fresh=ctx.cluskitOps.revisions.previewRevision(src.revision as Revision)
-     out.facts={runId:src.revision.runId,digest:fresh.snapshotDigest,steps:src.revision.stepEdits.map(s=>({name:s.stepId}))}
-     if(fresh.snapshotDigest!==p.digest)out.state='expired'
-    }catch{out.state='unavailable';out.facts={reason:'当前待修订步骤不可用，请重新预演。'}}
+   if(!p.work){out.state='expired';out.facts={reason:'旧预演尚未获得本次动作授权，请重新打开预演。'};break}
+   const work=p.work,receipt=ctx.cluskitDb.actionAuthority?.benchmarkWorkReceipt({sessionId:session,requestKey:work.requestKey})
+   out.subject={taskId:work.owner.taskId}
+   if(receipt){
+    const viewed=benchmarkReceiptFacts(ctx,session,receipt)
+    out.facts=viewed.facts
+    if(['approve','reject','withdrawn'].includes(viewed.view.review.state))out.state='settled'
+    else if(!viewed.view.current)out.state='expired'
+    else out.actions=[viewed.view.review.confirmationPhase===1?'approve_benchmark_work_final':'approve_benchmark_work','reject_benchmark_work']
+    break
    }
+   const existingRunId='existing'in p.input?p.input.existing.runId:undefined
+   if(existingRunId&&!ctx.cluskitDb.readTx(d=>d.prepare("SELECT 1 FROM benchmark_steps WHERE run_id=? AND status='queued' AND operation_id IS NULL LIMIT 1").get(existingRunId))){
+    out.state='settled';out.facts={protocol:2,reason:'本次步骤已承诺或完成，请查看原作业。'};break
+   }
+   const task=benchmarkTaskIn(ctx,session,work.owner.taskId),binding=ctx.cluskitDb.readTx(d=>assertAssistantDisplayIn(d,session))
+   const draftId='draftId'in p.input?p.input.draftId:undefined
+   const draft=draftId?ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,generation,draftId,false)):null
+   const input=draft?{admission:draft.input}:p.input
+   try{out.facts=initialBenchmarkFacts(ctx,session,work.owner.taskId,input)}catch{out.state='unavailable';out.facts={protocol:2,reason:'当前方案、对象或执行端暂不可用，请重新核对。'}}
+   const current=makeBenchmarkWork(ctx,session,work.owner.taskId,p.digest,p.input,hash)
+   let currentDigest=p.digest
+   try{
+    if(draft)currentDigest=ctx.cluskitOps.revisions.previewAdmission(draft.input).snapshotDigest
+    if(!draft&&'admission'in p.input)currentDigest=ctx.cluskitOps.revisions.previewAdmission(p.input.admission as Admission).snapshotDigest
+   }catch(error){
+    if(!(error instanceof Error)||!error.message.startsWith('benchmark_retest_'))throw error
+    out.state='expired';out.facts={protocol:2,reason:'重测依据已失效，请重新核对原任务。'};break
+   }
+   if(!draft&&'revision'in p.input)currentDigest=ctx.cluskitOps.revisions.previewRevision(p.input.revision as Revision).snapshotDigest
+   if(task.revision!==work.owner.expectedTaskRevision||task.control_revision!==work.owner.expectedControlRevision||binding.revision!==work.owner.expectedBindingRevision||current.requestKey!==work.requestKey||currentDigest!==p.digest||draft&&(!draft.routeCurrent||draft.digest!==p.digest))out.state='expired'
+   out.actions=['authorize_benchmark_work','request_revise']
+   if(out.state==='open'&&(p.providerReview||draft?.issuer.kind==='input'&&ctx.cluskitOps.revisions.capacity().providerId.startsWith('clusbench:'))){
+    try{
+     if(ctx.cluskitDb.readTx(d=>providerStateIn(ctx,d,session,p,generation))==='missing'){
+      const {providerId,providerRevision,toolName,toolDigest,previewDigest}=p.providerReview!
+      out.facts={...out.facts,providerReview:{providerId,providerRevision,toolName,toolDigest,previewDigest}}
+      out.actions=['publish_benchmark_provider']
+     }
+    }catch{out.state='expired';out.facts={protocol:2,reason:'当前能力或来源已变化，请重新核对。'}}
+   }
+   break
+  }
+  case 'cluskit.delivery.gate':{
+   scopeTask(ctx,session,p.taskId)
+   const current=readDeliveryCard(ctx,{taskId:p.taskId,targetRef:p.targetRef,scopeKind:p.scopeKind},generation)
+   out.subject={taskId:p.taskId,assetRef:p.targetRef}
+   out.facts=current.facts
+   if(current.state.stage==='accepted'||current.state.stage==='activated')out.state='settled'
+   else if(current.state.revision!==p.revision||current.preview.previewDigest!==p.digest)out.state='expired'
+   else out.actions=current.preview.ready?['accept_only']:[]
    break
   }
   case 'cluskit.pod.delivery_gate':{
    scopeTask(ctx,session,p.taskId);const d=pod(ctx,p.taskId,p.podRef)
    out.subject={taskId:p.taskId,assetRef:p.podRef}
    const cover=ctx.cluskitOps.coverage(p.taskId)
-   out.facts={name:summary(d.asset.display_name),assetState:String(d.asset.lifecycle_state),stage:d.stage,nhc:d.nhcEvidence,
+   out.facts={name:summary(d.asset.display_name),assetState:String(d.asset.lifecycle_state),stage:d.stage,nhc:d.nhcEvidence,serviceAdmission:'未知（尚未接入实际服务准入）',
     required:{passed:cover.required.passed,total:cover.required.total},planned:{passed:cover.planned.passed,total:cover.planned.total}}
    if(d.stage==='activated')out.state='settled'
    else if(d.revision!==p.revision||d.stage!==p.stage)out.state='expired'
-   else out.actions=d.stage==='accepted'?['activate_in_service']:cover.ready?['accept_only']:[]
+   else out.actions=d.stage==='accepted'?[]:cover.ready?['accept_only']:[]
    break
   }
   case 'cluskit.mcp.tool_review':{
@@ -246,6 +304,15 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
 export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,payload:ActionCardFields|undefined,snapshot:CardView,requestKey:string,generation:number){
  if(snapshot.action!==p.action||snapshot.state!=='open'||!snapshot.actions.includes(verb))throw Error('card_action_not_offered')
  switch(p.action){
+  case 'cluskit.action.review':{
+   fields(payload??{})
+   const authority=ctx.cluskitDb.actionAuthority,task=scopeTask(ctx,session,p.taskId),review=authority?.review(session,p.reviewId),preview=review?.preview
+   if(!authority||!preview||review.taskId!==p.taskId||preview.previewDigest!==p.digest)throw Error('action_preview_stale')
+   const result=authority.decide({sessionId:session,taskId:p.taskId,expectedTaskRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedBindingRevision:preview.bindingRevision,requestKey,
+    reviewId:p.reviewId,previewDigest:p.digest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:verb==='reject_action'?'reject':'approve',
+    ...verb==='reject_action'?{}:{confirmationPhase:verb==='confirm_action_final'?2 as const:1 as const}})
+   return result.decision==='confirm_required'?'confirm_required':result.decision==='approve'?'approved':'rejected'
+  }
   case 'cluskit.discovery.review':{
    const q=fields(payload??{},'candidateIds','reason')
    const ids=z.array(ID).min(1).max(250).parse(q.candidateIds)
@@ -259,20 +326,36 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    return 'applied'
   }
   case 'cluskit.benchmark.preview':{
-   if(verb==='request_revise'){fields(payload??{});return 'revising'} // the user edits a new draft, no provider from this verb
+   if(verb==='publish_benchmark_provider'){await publishProvider(ctx,session,p,generation,requestKey,payload);return 'refreshed'}
    fields(payload??{})
-   if('draftId'in p.input){
-    const draftId=p.input.draftId
-    const read=(d:Parameters<typeof loadBenchmarkDraft>[0])=>{
-     const row=loadBenchmarkDraft(d,session,generation,draftId)
-     if(row.digest!==p.digest)throw Error('stale_benchmark_admission_preview')
-     return row
+   if(!p.work)throw Error('benchmark_action_reauthorization_required')
+   if(verb==='request_revise')return 'revising'
+   const authority=ctx.cluskitDb.actionAuthority
+   if(!authority)throw Error('action_authority_unavailable')
+   const work=p.work
+   if(verb==='authorize_benchmark_work'){
+    const existing=authority.benchmarkWorkReceipt({sessionId:session,requestKey:work.requestKey})
+    if(!existing){
+     await ctx.cluskitOps.prepareAdmissionPreview()
+     const draftId='draftId'in p.input?p.input.draftId:undefined
+     const draft=draftId?ctx.cluskitDb.readTx(d=>loadBenchmarkDraft(d,session,generation,draftId)):null
+     const input=draft?{admission:draft.input}:p.input
+     const request='admission'in input?{kind:'admission' as const,input:input.admission,snapshotDigest:p.digest}:'revision'in input?{kind:'revision' as const,input:input.revision,snapshotDigest:p.digest}:{kind:'existing' as const}
+     const runId='revision'in input?input.revision.runId:'existing'in input?input.existing.runId:undefined
+     authority.previewBenchmarkWork({...work.owner,requestKey:work.requestKey,issuer:draft?.issuer??{kind:'typed_command'},...runId?{runId}:{},request:z.json().parse(JSON.parse(JSON.stringify(request))),expectedDomainRevision:work.domainRevision,expectedDomainControlRevision:work.domainControlRevision,expectedPlanRevision:work.planRevision})
     }
-    const draft=ctx.cluskitDb.readTx(read)
-    await ctx.cluskitOps.admit({...draft.input,snapshotDigest:p.digest,requestKey:'benchmark-card:'+draftId},d=>{read(d)})
-   }else if('admission'in p.input)await ctx.cluskitOps.admit({...p.input.admission as Admission,snapshotDigest:p.digest,requestKey})
-   else ctx.cluskitOps.revisions.reviseAccepted({...p.input.revision as Revision,snapshotDigest:p.digest,requestKey})
-   return 'applied'
+    return 'benchmark_previewed'
+   }
+   const receipt=authority.benchmarkWorkReceipt({sessionId:session,requestKey:work.requestKey})
+   if(!receipt)throw Error('benchmark_action_preview_required')
+   const result=authority.approveBenchmarkWork({...receipt.ownerCAS,requestKey,domainPreviewId:receipt.domainPreviewId,domainDigest:receipt.domainDigest,actionRefs:receipt.actionPreview.actions,
+    decision:verb==='reject_benchmark_work'?'reject':'approve',...verb==='reject_benchmark_work'?{}:{confirmationPhase:verb==='approve_benchmark_work_final'?2 as const:1 as const}})
+   return result.decision==='confirm_required'?'confirm_required':result.decision==='approve'?'approved':'rejected'
+  }
+  case 'cluskit.delivery.gate':{
+   fields(payload??{})
+   const result=ctx.cluskitOps.delivery.accept({targetRef:p.targetRef,scopeKind:p.scopeKind,taskId:p.taskId,revision:p.revision,requestKey,previewDigest:p.digest,expectedGeneration:generation})
+   return result.stage==='accepted'?'applied':'requires_review'
   }
   case 'cluskit.pod.delivery_gate':{
    fields(payload??{})
@@ -290,14 +373,15 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    if(typeof q.authorized!=='boolean')throw Error('invalid_ops_card_request')
    const tool=catalog(ctx,p.connectionId).tools.find(t=>t.name===toolName&&t.digest===digest)
    if(!tool||(q.authorized&&!tool.allowed))throw Error('card_scope_denied')
-   ctx.opsMcp.saveToolScope({connectionId:p.connectionId,revision:p.revision,toolName,digest,authorized:q.authorized,ordinary:false,mode:tool.risk==='read'?'read_only':'confirmed'})
+   ctx.opsMcp.saveToolScope({connectionId:p.connectionId,revision:p.revision,toolName,digest,authorized:q.authorized,ordinary:false,mode:'read_only'})
    return 'applied'
   }
   case 'cluskit.workspace.publish':{
    fields(payload??{})
    const v=publication(ctx,session,p.publicationId)
-   if(verb==='reject')ctx.rsiEval.workspace.rejectPublication({sessionId:session,publicationId:p.publicationId,previewDigest:p.digest})
-   else await ctx.rsiEval.workspace.confirmPublication({sessionId:session,publicationId:p.publicationId,previewDigest:p.digest,expectedOldSha256:v.old})
+   const workspace=await ctx.rsiEval.workspaceForPublication(p.publicationId)
+   if(verb==='reject')workspace.rejectPublication({sessionId:session,publicationId:p.publicationId,previewDigest:p.digest})
+   else await workspace.confirmPublication({sessionId:session,publicationId:p.publicationId,previewDigest:p.digest,expectedOldSha256:v.old})
    return verb==='reject'?'rejected':'applied'
   }
   case 'cluskit.chart.metric_view': fields(payload??{});return 'refreshed'

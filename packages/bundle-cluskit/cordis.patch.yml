@@ -24,4 +24,4 @@
       inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery, sessionTitle]
     - id: cluskit-ops-ui
       name: '@cluskit/plugin-ops-ui'
-      inject: [cluskitDb, opsMcp, agents, sessions, sessionController, workspaceRegistry, sessionQuery, agentDefaultModel, typert, cluskitOps, cluskitLedger, rsiEval, actionCards, llm]
+      inject: [cluskitDb, opsMcp, agents, sessions, fileUploads, attachments, sessionController, workspaceRegistry, sessionQuery, sessionPersistence, agentDefaultModel, typert, cluskitOps, cluskitLedger, rsiEval, actionCards, llm]

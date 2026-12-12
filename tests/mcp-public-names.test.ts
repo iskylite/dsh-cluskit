@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
 import { OpsDatabase, type Sql } from '../packages/plugin-ops-store/src/db.ts'
 import { ensureToolComponent, publicToolName, saveConnectionIdentity } from '../packages/plugin-ops-store/src/mcp-names.ts'
-import { initSql, controlledMcpSql, clusterLedgerSql, operationsSql, benchmarkDeliverySql, contextRsiSql, chartReceiptsSql, mcpUsabilitySql } from '../packages/plugin-ops-store/src/migrations.ts'
+import {latestSchemaVersion, initSql, controlledMcpSql, clusterLedgerSql, operationsSql, benchmarkDeliverySql, contextRsiSql, chartReceiptsSql, mcpUsabilitySql } from '../packages/plugin-ops-store/src/migrations.ts'
 
 function add(tx:Sql,cid:string,label:string){
  const {name,slug,displayName}=saveConnectionIdentity(tx,cid,label)
@@ -53,7 +53,7 @@ it('migrates a real v7 DB without manufacturing grant/error proof, preserving th
   for(let pass=0;pass<2;pass++){
    const db=new OpsDatabase(file,false,true)
    try{db.readTx(tx=>{
-    expect(tx.prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1').get()?.version).toBe(12)
+    expect(tx.prepare('SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1').get()?.version).toBe(latestSchemaVersion)
     expect(publicToolName(tx,'c','check')).toBe('mcp__my_cluster__check')
     const oldName='mcp__'+createHash('sha256').update(JSON.stringify(['c','check'])).digest('hex').slice(0,12)+'__check'
     expect(tx.prepare("SELECT public_name,error_code,error_detail,authorization_epoch,definition_digest FROM mcp_connection_calls WHERE call_id='r'").get())

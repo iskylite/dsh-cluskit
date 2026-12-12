@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach,describe,expect,it } from 'vitest'
-import { clusterLedgerSql,controlledMcpSql,initSql } from '../packages/plugin-ops-store/src/migrations.ts'
+import {latestSchemaVersion, clusterLedgerSql,controlledMcpSql,initSql } from '../packages/plugin-ops-store/src/migrations.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { backup } from '../packages/plugin-ops-store/src/backup.ts'
 import { restore } from '../packages/plugin-ops-store/src/restore.ts'
@@ -31,7 +31,7 @@ describe('M5 native SQLite schema',()=>{
    const home=temp();v2(home)
    const h=openStore(home,()=>{})
    try{
-    expect(h.db.schemaVersion()).toBe(12)
+    expect(h.db.schemaVersion()).toBe(latestSchemaVersion)
     expect(h.db.getRuntimeState().topology_revision).toBe(1)
     expect(h.db.readTx(d=>d.prepare("SELECT * FROM discovery_scan_leases WHERE lease_id='old'").get())).toEqual({
      lease_id:'old',plan_id:'plan',request_key:'old-key',remote_scan_id:'old-remote',generation:1,
@@ -71,7 +71,7 @@ describe('M5 native SQLite schema',()=>{
   expect(restore(destination,archive)).toMatchObject({generation:2,quarantined:true})
   const current=openStore(destination,()=>{})
   try{
-   expect(current.db.schemaVersion()).toBe(12)
+   expect(current.db.schemaVersion()).toBe(latestSchemaVersion)
    current.db.writeTx(d=>d.exec(`INSERT INTO discovery_scan_leases (lease_id,plan_id,request_key,generation,lease_expires_at,scheduled_at_utc,provider_id,provider_revision,outcome_unknown)
        VALUES('newer','plan','newer-key',2,0,20,'other-connection',1,1)`))
   }finally{current.close()}

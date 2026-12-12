@@ -1,24 +1,18 @@
-import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync,lstatSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { disjoint, readManifest, type OpsStore } from '@cluskit/plugin-ops-store'
+import { disjoint, recoveryReviewIn, readManifest, type OpsStore } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
 import { BackupQueue,backupInstanceDigest,scheduledId } from './settings-backup-queue.ts'
-import { settingsBackupNamespace, type BackupReviewJob, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
+import { settingsBackupNamespace, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
 
 type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'>
-const liveJobs = `o.effect_state IN ('prepared','dispatched','unknown')
- OR EXISTS (SELECT 1 FROM ops_waits w WHERE w.operation_id=o.operation_id AND w.closed_at IS NULL)
- OR EXISTS (SELECT 1 FROM physical_holds h WHERE h.holder_ref=o.operation_id AND h.released_at IS NULL)`
-const count = (row: { n?: unknown } | undefined) => Number(row?.n ?? 0)
 const digestShape = /^[0-9a-f]{64}$/u
-const envKey = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u
 const pathText = (v: unknown): string => {
   if (typeof v !== 'string' || !isAbsolute(v) || Buffer.byteLength(v, 'utf8') > 4096 || /[\x00-\x1f\x7f]/u.test(v))
     return fail('backup_absolute_directory_required')
@@ -56,56 +50,7 @@ export class SettingsBackup {
     const home=this.home(),scheduleSupported=this.canLock && this.launch!==null
     // Keep optional maintenance metadata separate from the short ops read.
     const latestSchedule=this.canLock && existsSync(resolve(home,'cluskit','offline-backup.sqlite'))?new BackupQueue(home).latestCurrent():null
-    return this.store.readTx(sql => {
-      const s = sql.prepare('SELECT recovery_generation, recovery_quarantine, last_backup_sha256 FROM runtime_state WHERE singleton=1').get()
-      if (!s) return fail('backup_state_unavailable')
-      const generation = Number(s.recovery_generation), quarantined = s.recovery_quarantine === 1
-      const outstanding = {
-        jobs: count(sql.prepare('SELECT COUNT(*) AS n FROM ops_operations o WHERE ' + liveJobs).get()),
-        holds: count(sql.prepare('SELECT COUNT(*) AS n FROM physical_holds WHERE released_at IS NULL').get()),
-        waits: count(sql.prepare('SELECT COUNT(*) AS n FROM ops_waits WHERE closed_at IS NULL').get()),
-        publications: count(sql.prepare("SELECT COUNT(*) AS n FROM publications WHERE status IN ('unknown','dispatched')").get()),
-      }
-      const last = s.last_backup_sha256
-      const base = { generation, quarantined, offlineSupported: this.canLock, scheduleSupported, latestSchedule, outstanding,
-        lastArchiveFingerprint: typeof last === 'string' && digestShape.test(last) ? last : null }
-      if (!quarantined) return { ...base, review: null }
-
-      // Only owner-safe fields leave the server. Do not read secrets_ciphertext or any raw tool reply.
-      const connectionRows = sql.prepare(`SELECT id,coalesce(display_name,name) AS name,revision,enabled,handshake_state,last_handshake_at,env_allowlist_json,config_json
-        FROM mcp_connections ORDER BY id`).all()
-      const names = new Set<string>()
-      const connections = connectionRows.map(row => {
-        try {
-          const list: unknown = JSON.parse(String(row.env_allowlist_json))
-          if (!Array.isArray(list) || list.some(k => typeof k !== 'string' || !envKey.test(k))) return fail('backup_review_environment_invalid')
-          for (const k of list) names.add(k)
-          const c = JSON.parse(String(row.config_json))
-          const requiresCredentials = c.bearerRef === 'stored' || [c.target, c.jump].some(h => h?.auth === 'private_key' || h?.auth === 'password')
-          return { name: String(row.name), enabled: row.enabled === 1, handshakeRecorded: row.handshake_state === 'healthy' && row.last_handshake_at !== null, requiresCredentials }
-        } catch { return fail('backup_review_environment_invalid') }
-      })
-      const environment = [...names].sort().map(name => ({ name, present: typeof this.env[name] === 'string' && this.env[name]!.length > 0 && Object.hasOwn(this.env,name) }))
-      const rows = sql.prepare(`SELECT o.operation_id,o.provider_id,o.request_key,o.remote_job_id,o.effect_state,o.updated_at,o.generation,
-        CASE WHEN a.assistant_session_id IS NOT NULL THEN t.title END AS title,
-        CASE WHEN a.assistant_session_id IS NOT NULL THEN t.id END AS task,
-        a.assistant_session_id AS session,
-        o.effect_state IN ('prepared','dispatched','unknown') AS unsettled
-        FROM ops_operations o LEFT JOIN tasks t ON o.task_id=t.id
-        LEFT JOIN mcp_session_authority a ON t.session_id=a.assistant_session_id
-        WHERE ` + liveJobs + ' ORDER BY o.operation_id').all()
-      const jobs: BackupReviewJob[] = rows.slice(0, 100).map(row => ({
-        id: String(row.operation_id), provider: String(row.provider_id), title: row.title === null ? null : String(row.title),
-        taskId: row.task === null ? null : String(row.task), sessionId: row.session === null ? null : String(row.session),
-        remoteJobId: row.remote_job_id === null ? null : String(row.remote_job_id),
-        state: row.effect_state as BackupReviewJob['state'], unsettled: row.unsettled === 1,
-      }))
-      const holds = sql.prepare('SELECT hold_id,generation,holder_ref,physical_key FROM physical_holds WHERE released_at IS NULL ORDER BY hold_id').all()
-      const waits = sql.prepare('SELECT wait_id,operation_id,version FROM ops_waits WHERE closed_at IS NULL ORDER BY wait_id').all()
-      const publications = sql.prepare("SELECT id,status,updated_at FROM publications WHERE status IN ('unknown','dispatched') ORDER BY id").all()
-      const digest = createHash('sha256').update(JSON.stringify({ generation, last, rows, holds, waits, publications, connectionRows, environment })).digest('hex')
-      return { ...base, review: { digest, jobs, connections, environment } }
-    })
+    return this.store.readTx(sql => ({...recoveryReviewIn(sql,this.env),offlineSupported:this.canLock,scheduleSupported,latestSchedule}))
   }
 
   handoff(action: 'backup' | 'restore', request: unknown): OfflineBackupHandoff {
@@ -153,12 +98,7 @@ export class SettingsBackup {
     const generation = revision(q.expectedGeneration), note = text(q.releaseNote, 1200).trim()
     if (q.reviewedJobs !== true || q.reviewedEnvironment !== true || typeof q.reviewDigest !== 'string' || !digestShape.test(q.reviewDigest))
       return fail('backup_review_required')
-    const current = this.status()
-    if (!current.quarantined || !current.review || current.generation !== generation) return fail('stale_recovery_generation')
-    if (current.review.digest !== q.reviewDigest) return fail('stale_recovery_review')
-    // No await between the read and the CAS write in the same exclusive instance.
-    // The canonical M3 release opens no connection, settles no Wait, and releases no hold/grant.
-    const receipt = this.store.releaseQuarantine(generation, note + '\n核对记录 SHA-256: ' + current.review.digest)
+    const receipt=this.store.releaseQuarantine(generation,note,{reviewDigest:q.reviewDigest,reviewedJobs:true,reviewedEnvironment:true})
     return { generation: receipt.generation, releasedAt: receipt.releasedAt }
   }
 }

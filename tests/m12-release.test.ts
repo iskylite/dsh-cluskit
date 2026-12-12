@@ -4,6 +4,8 @@ import {dirname,join,resolve} from 'node:path'
 import {tmpdir} from 'node:os'
 import {writeGeneratedFile} from '../scripts/write-generated-file.ts'
 import {pathToFileURL} from 'node:url'
+import {createRequire} from 'node:module'
+import {realpathSync} from 'node:fs'
 
 const {bootstrap}=await import(pathToFileURL(resolve('scripts/bootstrap-profile.mjs')).href)
 const roots:string[]=[]
@@ -73,17 +75,46 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
   expect(readFileSync(asset,'utf8')).toBe('authority: revised\n')
 })
 
-const {requiredProductFiles,verifyProductFiles}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
+const {requiredProductFiles,verifyProductFiles,copyKitInputs,payloadDigest}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
 describe('release kit and desktop control-plane payload',()=>{
  const daemon='node_modules/@cluskit/bundle-cluskit/control-plane.mjs'
+ const cognition='node_modules/@cluskit/bundle-cluskit/cognition.mjs'
  const manual='node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md'
  const migration='node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql'
- const files=[daemon,manual,migration,...names.filter(x=>x.startsWith('plugin-')).map(x=>'node_modules/@cluskit/'+x+'/dist/index.js')]
+ const web='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app'
+ const conversation='@deepseek-ai/dsh-client-ui-conversation'
+ const installed=createRequire(realpathSync(join(web,'package.json'))).resolve(conversation+'/package.json')
+ const adapter=join(web,'node_modules',conversation,'lib/client.js')
+ const files=[daemon,cognition,manual,migration,
+  'node_modules/@cluskit/bundle-cluskit/assistant-headless.mjs',
+  'node_modules/@cluskit/bundle-cluskit/watchdog.mjs',
+  'node_modules/@cluskit/plugin-ops-store/migrations/021_action_authority.sql',
+  'node_modules/@cluskit/plugin-ops-store/migrations/031_incident_recovery_probe_refresh.sql',
+  'node_modules/@cluskit/plugin-ops-store/migrations/032_assistant_schedules.sql',
+  ...names.filter(x=>x.startsWith('plugin-')).map(x=>'node_modules/@cluskit/'+x+'/dist/index.js')]
  function fixture(){
   const dir=newDir()
-  for(const path of requiredProductFiles){const dest=join(dir,path);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,'payload')}
+  for(const path of requiredProductFiles){const dest=join(dir,path);mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,path.endsWith('.json')?'{}':'payload')}
+  mkdirSync(dirname(join(dir,adapter)),{recursive:true})
+  writeFileSync(join(dir,web,'node_modules',conversation,'package.json'),readFileSync(installed))
+  writeFileSync(join(dir,adapter),readFileSync(join(dirname(installed),'lib/client.js')))
   return dir
  }
+ it('copies the locked pnpm patch into an isolated kit and includes its bytes in the seal',()=>{
+  const dir=newDir(),patch='patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch'
+  copyKitInputs(dir)
+  for(const folder of ['packages','deploy'])mkdirSync(join(dir,folder))
+  expect(readFileSync(join(dir,'pnpm-workspace.yaml'),'utf8')).toContain(patch)
+  expect(readFileSync(join(dir,patch)).equals(readFileSync(patch))).toBe(true)
+  const digest=payloadDigest(dir)
+  writeFileSync(join(dir,patch),'changed')
+  expect(payloadDigest(dir)).not.toBe(digest)
+ })
+ it('rejects an unpatched production conversation client even with the development adapter installed',()=>{
+  const dir=fixture()
+  writeFileSync(join(dir,adapter),'unpatched')
+  expect(()=>verifyProductFiles(dir)).toThrow('InputHub adapter')
+ })
  it('accepts a complete payload and requires each runnable plugin, the native compactor, daemon, instructions and proposal migration',()=>{
   expect(requiredProductFiles).toEqual(expect.arrayContaining([...files,'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js']))
   expect(()=>verifyProductFiles(fixture())).not.toThrow()

@@ -10,7 +10,7 @@ export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh
 export interface Draft {name:string;transport:Transport;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
- schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean}
+ schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null}
 export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
@@ -126,13 +126,14 @@ export function makeSave(d:Draft,checked:{stamp:string;config:ConnectionConfig;d
   ...(Object.keys(secrets).length?{secrets}:{})}
 }
 export function toolEligibility(c:ConnectionRow,t:ToolRow){
- const risk=riskTier(t)
+ const risk=t.semanticEffect==='read'?'read':t.semanticEffect==='device_write'?'write':riskTier(t)
  if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义变更 · 待复核',risk}
  if(!c.enabled||c.handshakeState!=='healthy')return {allowed:false,label:'未完成连接验证',risk}
- return {allowed:true,label:risk==='read'?'只读':risk==='write'?'写入':'破坏性',risk}
+ if(t.semanticEffect!=='read')return {allowed:false,label:t.semanticEffect?'仅动作入口':'待语义审核',risk}
+ return {allowed:true,label:'已审核只读',risk}
 }
 export function toolDraft(c:ConnectionRow,t:ToolRow):ScopeDraft{
- const risk=riskTier(t)
+ const risk=t.semanticEffect==='read'?'read':riskTier(t)
  return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,
   ordinary:risk==='read'&&t.ordinary,mode:risk!=='read'?'confirmed':t.mode==='manual_debug_only'?'manual_debug_only':'read_only'}
 }

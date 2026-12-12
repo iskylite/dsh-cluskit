@@ -8,12 +8,21 @@ import { request } from 'node:https'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { chromium, expect } from '@playwright/test'
 
 const scripts=dirname(fileURLToPath(import.meta.url)),checkout=realpathSync(join(scripts,'..'))
 const runtimeFiles=['release.json','node_modules/@deepseek-ai/dsh/package.json','profiles/cluskit-web/package.json',
   'scripts/bootstrap-profile.mjs','deploy/linux/cluskit-web.service','deploy/linux/nginx.conf']
 const [input,volume,...extras]=process.argv.slice(2)
+// Explicit offline preflight of an extracted first-party slice. Exit before
+// Playwright, proof directories, Docker, or any released code are touched.
+if(input==='--check-split-only'){
+ assert(volume&&extras.length===0,'usage: node scripts/m12-linux-smoke.mjs --check-split-only /absolute/tmp/extracted-kit')
+ const {checkLinuxSplit}=await import('./check-linux-split.mjs')
+ const result=checkLinuxSplit(volume)
+ await new Promise((resolve,reject)=>process.stdout.write(JSON.stringify(result)+'\n',err=>err?reject(err):resolve()))
+ process.exit(0)
+}
+const { chromium, expect }=await import('@playwright/test')
 let mount
 if(input==='--volume'){
  assert(volume&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,96}$/u.test(volume)&&extras.length===0,'expected isolated Docker release volume name')
@@ -73,9 +82,10 @@ async function witnessedJob(page){
  const panel=page.getByTestId('cluskit-todo-panel')
  const toggle=panel.getByRole('button',{name:/^任务/u}).first()
  if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click()
- const row=panel.getByRole('listitem').filter({has:page.getByText('Linux 后台 HPL 对账验收',{exact:true})})
+ const title='Linux 后台 HPL 对账验收'
+ const row=panel.getByRole('listitem').filter({has:page.getByText(title,{exact:true})})
  await expect(row).toBeVisible({timeout:15000})
- await row.getByRole('button',{name:'查看详情',exact:true}).click()
+ await row.getByRole('button',{name:'查看详情：'+title,exact:true}).click()
  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'作业对账',exact:true}).click()
  return page.getByRole('tabpanel',{name:'作业对账',exact:true})
 }

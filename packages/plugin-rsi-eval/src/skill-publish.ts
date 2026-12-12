@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants as fsConstants, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, closeSync, unlinkSync, writeFileSync, fsyncSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
+import {assertSkillBody} from './skill-contract.ts'
 
 export function sha(value:string|Uint8Array){return createHash('sha256').update(value).digest('hex')}
 export function requireSkillName(value:unknown):string {
@@ -9,6 +10,7 @@ export function requireSkillName(value:unknown):string {
 }
 /** A versioned native SKILL.md, inert even if independently scanned by a host. No scripts or related files are projected. */
 export function publishedMarkdown(skillId:string,body:string):string {
+  assertSkillBody(body)
   return ['---',`name: ${requireSkillName(skillId)}`,'description: Cluskit reviewed operational guidance','disable-model-invocation: true','user-invocable: false','---','',body,''].join('\n')
 }
 /** Immutable private projection of approved text. The SQL row remains the sole exposure authority. */

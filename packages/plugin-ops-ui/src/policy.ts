@@ -1,4 +1,4 @@
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {currentAssistantIn,assertAssistantDisplayIn,type OpsStore} from '@cluskit/plugin-ops-store'
 import {ReasoningEffortId} from '@deepseek-ai/dsh-llm'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 export const modes=['staged_routing','single_model','deterministic_only'] as const
@@ -21,8 +21,9 @@ const current=(tx:Tx)=>{
  return rows[0]
 }
 const staged=(tx:Tx)=>tx.prepare('SELECT * FROM model_routing_policies WHERE policy_id=? AND is_active_assistant=0').get(nextId)
-export const assistantId=(tx:Tx)=>{const sid=tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id;return typeof sid==='string'?sid:null}
-export function assertAssistant(tx:Tx,id:string){if(assistantId(tx)!==id)throw Error('assistant_scope_denied')}
+/** Legacy export name: this is the current presentation Session, never the logical id. */
+export const assistantId=(tx:Tx)=>currentAssistantIn(tx)?.displaySessionId??null
+export function assertAssistant(tx:Tx,id:string){assertAssistantDisplayIn(tx,id)}
 export function assertNotQuarantined(tx:Tx){if(tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)throw Error('recovery_quarantine')}
 export function policyState(tx:Tx):PolicyState{
  const active=current(tx),pending=staged(tx)
@@ -71,6 +72,20 @@ export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:
 export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:ModelSelection|undefined,now:number){
  assertAssistant(tx,session);assertNotQuarantined(tx)
  seedPolicy(tx,defaultRoute,now)
+ promotePendingIn(tx,now)
+ const p=policyState(tx),bound=tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(session,turn)
+ const model=p.active.mode==='deterministic_only'||p.active.mode==='staged_routing'&&(!p.active.router||!p.active.worker)?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
+ return {profile:p.active,revision:p.revision,route:decodeRoute(model)}
+}
+/** A private Router claim does not emit inbox/claimed on the display Agent.
+ * Activate precisely its pinned revision in the batch admission transaction. */
+export function beginRouterPolicyIn(tx:Tx,session:string,revision:number,now:number){
+ assertAssistant(tx,session);assertNotQuarantined(tx)
+ if(policyState(tx).revision!==revision)throw Error('model_policy_revision_conflict')
+ if(!current(tx))seedPolicy(tx,undefined,now)
+ promotePendingIn(tx,now)
+}
+function promotePendingIn(tx:Tx,now:number){
  const active=current(tx)!,pending=staged(tx)
  if(pending){
   if(Number(pending.revision)<=Number(active.revision))throw Error('model_policy_revision_conflict')
@@ -84,9 +99,6 @@ export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:Mo
   }
   tx.prepare('DELETE FROM model_routing_policies WHERE policy_id=? AND is_active_assistant=0').run(nextId)
  }
- const p=policyState(tx),bound=tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(session,turn)
- const model=p.active.mode==='deterministic_only'||p.active.mode==='staged_routing'&&(!p.active.router||!p.active.worker)?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
- return {profile:p.active,revision:p.revision,route:decodeRoute(model)}
 }
 export function encodeRoute(selection:ModelSelection):string{
  const {provider,model,reasoningEffort}=selection

@@ -1,0 +1,150 @@
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach,expect,it} from 'vitest'
+import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
+import {acquireRuntimeOwner,type RuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
+import {rebindAssistantIdentityIn} from '../packages/plugin-ops-store/src/assistant-identity.ts'
+import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
+import {RouterState,type RouterBatchRef} from '../packages/plugin-ops-store/src/router-state.ts'
+import {beginRouterPolicyIn,stageDetailedPolicy} from '../packages/plugin-ops-ui/src/policy.ts'
+import {RouterContext} from '../packages/plugin-ops-store/src/router-context.ts'
+
+const cleanup:(()=>void)[]=[]
+afterEach(()=>{for(const f of cleanup.splice(0).reverse())f()})
+function fixture(){
+ const home=mkdtempSync(join(tmpdir(),'cluskit-router-store-')),handle=openStore(home,()=>{}),db=handle.db
+ let owner:RuntimeOwner=acquireRuntimeOwner(home,'embedded')
+ cleanup.push(()=>{owner.close();handle.close();rmSync(home,{recursive:true,force:true})})
+ db.writeTx(d=>{
+  d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
+  d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at) VALUES('router-store-policy','fixture','staged_routing','fixture/router','fixture/worker',NULL,1,1,1)").run()
+ })
+ const inbox=new AssistantInbox(db),context=new RouterContext(db)
+ const make=()=>new RouterState(db,owner,Date.now,(d,scope,id)=>context.validateIn(d,scope,id))
+ let router=make(),epoch=router.ensureEpoch({sourceSessionId:'assistant',modelRef:'fixture/router',policyRevision:1}),serial=0
+ const begin=(content='本次只需确认输入')=>{
+  const input=inbox.admit({sessionId:'assistant',clientMessageId:'input-'+ ++serial,content})
+  return router.beginBatch(epoch,{inputIds:[input.inputId],manifest:{inputs:[{inputId:input.inputId,content}]}})
+ }
+ const apply=(batch:RouterBatchRef)=>{
+  const ids=db.readTx(d=>d.prepare('SELECT input_id FROM assistant_route_batch_inputs WHERE batch_id=? ORDER BY ordinal').all(batch.batchId).map(r=>String(r.input_id)))
+  const decisions=ids.map(inputId=>({inputId,kind:'ignore' as const,reply:'已核对原话，仅记录。'}))
+  expect(router.storeProposal(batch,JSON.stringify({decisions}))).toMatchObject({stale:false})
+  inbox.commit({sessionId:'assistant',requestKey:batch.requestKey,decisions});router.markApplied(batch)
+ }
+ return {home,db,inbox,context,begin,apply,get router(){return router},get epoch(){return epoch},get owner(){return owner},
+  restart(){owner.close();owner=acquireRuntimeOwner(home,'embedded');router=make();return router.recover()},
+  rotate(){const r=router.rotateEpoch(epoch,{reason:'test-boundary'});epoch=r.epoch;return r}}
+}
+it('atomically binds exact batch inputs, uses stable delivery identities and preserves a private historical epoch identity',()=>{
+ const f=fixture(),b=f.begin('完整原话不能截断')
+ expect(f.router.context(f.epoch).batches[0]).toMatchObject({batchId:b.batchId,messageId:b.messageId,content:b.content,state:'pending'})
+ expect(()=>f.router.markIncluded(b,1)).toThrow('router_delivery_not_persisted')
+ f.router.markDelivered(b,12);f.router.markDelivered(b,12);f.router.markIncluded(b,1)
+ expect(f.router.context(f.epoch).batches[0]).toMatchObject({state:'included',sessionSeq:12,turn:1})
+ expect(()=>f.router.beginBatch(f.epoch,{inputIds:['invented'],manifest:{}})).toThrow('router_batch_active')
+ f.apply(b)
+ const before=f.db.readTx(d=>Number(d.prepare('SELECT count(*) AS n FROM assistant_route_batches').get()!.n))
+ expect(()=>f.router.beginBatch(f.epoch,{inputIds:['invented'],manifest:{inputs:[]}})).toThrow('assistant_input_not_pending')
+ expect(f.db.readTx(d=>Number(d.prepare('SELECT count(*) AS n FROM assistant_route_batches').get()!.n))).toBe(before)
+ const old=f.epoch,r=f.rotate()
+ expect(r.epoch.executionSessionId).not.toBe(old.executionSessionId)
+ expect(f.router.identity(old.executionSessionId)).toEqual(old)
+ expect(()=>f.router.assertCurrent(old)).toThrow('stale_router_epoch')
+})
+it('promotes the exact staged Router and Eval policy only on successful input admission',()=>{
+ const f=fixture()
+ f.db.writeTx(tx=>stageDetailedPolicy(tx,{mode:'single_model',router:null,worker:'fixture/worker',eval:'fixture/eval'},1,20))
+ const epoch=f.router.ensureEpoch({sourceSessionId:'assistant',modelRef:'fixture/worker',policyRevision:2})
+ const snapshot=()=>f.db.readTx(d=>({rows:d.prepare('SELECT revision FROM model_routing_policies ORDER BY revision').all(),
+  eval:d.prepare('SELECT model FROM rsi_eval_policy WHERE singleton=1').get()?.model}))
+ expect(()=>f.router.beginBatch(epoch,{inputIds:['missing'],manifest:{}},beginRouterPolicyIn)).toThrow('assistant_input_not_pending')
+ expect(snapshot()).toEqual({rows:[{revision:1},{revision:2}],eval:null})
+ const content='检查策略切换',input=f.inbox.admit({sessionId:'assistant',clientMessageId:'policy-claim',content})
+ const request={inputIds:[input.inputId],manifest:{inputs:[{inputId:input.inputId,content}]}}
+ const batch=f.router.beginBatch(epoch,request,beginRouterPolicyIn)
+ expect(snapshot()).toEqual({rows:[{revision:2}],eval:'eval'})
+ expect(batch).toMatchObject({policyRevision:2,modelRef:'fixture/worker'})
+ f.apply(batch)
+})
+it('checkpoints after eight applied batches and rotates without replaying their inputs or decisions',()=>{
+ const f=fixture()
+ for(let i=0;i<8;i++)f.apply(f.begin('独立输入 '+i))
+ expect(f.router.shouldRotate(f.epoch)).toMatchObject({needed:true,reason:'batch_limit'})
+ const original=f.db.readTx(d=>d.prepare('SELECT decision_id,results_json FROM assistant_decisions ORDER BY rowid').all())
+ const r=f.rotate()
+ expect(Buffer.byteLength(r.checkpoint.body)).toBeLessThanOrEqual(8192)
+ expect(r.batch).toBeUndefined();expect(f.router.context(r.epoch).batches).toEqual([])
+ expect(f.router.context(r.epoch).carriers).toEqual([expect.objectContaining({messageId:r.checkpoint.messageId,content:r.checkpoint.body,sourceKind:'user'})])
+ expect(f.db.readTx(d=>d.prepare('SELECT decision_id,results_json FROM assistant_decisions ORDER BY rowid').all())).toEqual(original)
+})
+it('moves an unfinished readonly batch through hard rotation while keeping its attempt and stable decision key',()=>{
+ const f=fixture(),b=f.begin('本批尚未形成决定')
+ f.router.markDelivered(b,2);f.router.markIncluded(b,1)
+ const r=f.rotate(),next=r.batch!
+ expect(next).toMatchObject({batchId:b.batchId,attemptId:b.attemptId,requestKey:b.requestKey})
+ expect(next.messageId).not.toBe(b.messageId)
+ expect(JSON.parse(next.content)).toMatchObject({continuation:{inputDisposition:'included_context'},frozenBatch:JSON.parse(b.content)})
+ expect(()=>f.router.assertCurrent(b,b.batchId)).toThrow('stale_router_epoch')
+ f.apply(next)
+ expect(f.db.readTx(d=>Number(d.prepare('SELECT count(*) n FROM assistant_decisions').get()!.n))).toBe(1)
+})
+it('retains a stale original proposal without applying it when policy changes before result persistence',()=>{
+ const f=fixture(),b=f.begin(),raw='{"decisions":[]}'
+ f.db.writeTx(d=>d.prepare('UPDATE model_routing_policies SET revision=2').run())
+ expect(f.router.storeProposal(b,raw)).toMatchObject({stale:true})
+ expect(f.db.readTx(d=>d.prepare('SELECT raw_text,stale_reason FROM router_proposals').get())).toEqual({raw_text:raw,stale_reason:'stale_router_proposal'})
+ expect(f.db.readTx(d=>d.prepare('SELECT state,raw_text FROM assistant_route_batches').get())).toEqual({state:'prepared',raw_text:null})
+ expect(f.router.failBatch(b,{code:'policy_changed',indeterminate:true})).toEqual({state:'unknown'})
+ expect(f.inbox.pending('assistant')).toEqual([])
+})
+it('recovers no unknown batch automatically and requires an explicit idempotent owner reconciliation before retry',()=>{
+ const f=fixture(),b=f.begin()
+ expect(f.restart()).toMatchObject({closedEpochs:1,unknownBatches:[{epochId:b.epochId,batchId:b.batchId,attemptId:b.attemptId}]})
+ expect(f.inbox.pending('assistant')).toEqual([])
+ const q={sessionId:'assistant',batchId:b.batchId,attemptId:b.attemptId,requestKey:'reconcile-1',note:'核对后结束原认知尝试，保留事实。'}
+ expect(f.router.abandonUnknown(q)).toMatchObject({state:'reconciled',duplicate:false})
+ expect(f.router.abandonUnknown(q)).toMatchObject({state:'reconciled',duplicate:true})
+ expect(()=>f.router.abandonUnknown({...q,note:'不同内容'})).toThrow('request_key_conflict')
+ expect(f.router.deferredInputIds('assistant')).toHaveLength(1)
+ f.router.clearDeferred('assistant');expect(f.router.deferredInputIds('assistant')).toEqual([])
+ expect(f.inbox.pending('assistant')).toHaveLength(1)
+ f.restart();expect(f.router.deferredInputIds('assistant')).toEqual([])
+})
+it('continues an interrupted reconciliation after the decision committed but its final owner receipt did not',()=>{
+ const f=fixture(),b=f.begin();f.router.failBatch(b,{code:'wire_cancelled',indeterminate:true})
+ let writes=0
+ const broken={readTx:f.db.readTx.bind(f.db),writeTx:<T,>(fn:Parameters<typeof f.db.writeTx<T>>[0]):T=>{if(++writes===4)throw Error('fault: final receipt unavailable');return f.db.writeTx(fn)}}
+ const router=new RouterState(broken,f.owner),q={sessionId:'assistant',batchId:b.batchId,attemptId:b.attemptId,requestKey:'reconcile-crash',note:'明确结束未明判断。'}
+ expect(()=>router.abandonUnknown(q)).toThrow('fault: final receipt unavailable')
+ expect(f.db.readTx(d=>d.prepare('SELECT state FROM assistant_route_batches').get()!.state)).toBe('committed')
+ expect(router.abandonUnknown(q)).toMatchObject({state:'reconciled'})
+ expect(f.db.readTx(d=>Number(d.prepare('SELECT count(*) n FROM assistant_decisions').get()!.n))).toBe(1)
+})
+it('persists known failed input deferral across unrelated commits and releases it only on an explicit retry',()=>{
+ const f=fixture(),b=f.begin()
+ f.router.failBatch(b,{code:'invalid_router_json',indeterminate:false})
+ const ids=f.db.readTx(d=>d.prepare('SELECT input_id FROM assistant_route_batch_inputs').all()).map(r=>String(r.input_id))
+ f.inbox.commit({sessionId:'assistant',requestKey:b.requestKey,decisions:ids.map(inputId=>({inputId,kind:'unavailable'}))});f.router.markApplied(b)
+ expect(f.router.deferredInputIds('assistant')).toEqual(ids)
+ f.restart();expect(f.router.deferredInputIds('assistant')).toEqual(ids)
+ f.router.clearDeferred('assistant');expect(f.router.deferredInputIds('assistant')).toEqual([])
+})
+
+it('checks policy on the current display only, preserving the source epoch and denying a forged owner after rebind',()=>{
+ const f=fixture(),epoch=f.epoch
+ const moved=f.db.writeTx(d=>rebindAssistantIdentityIn(d,{sessionId:'assistant',targetSessionId:'display-b',expectedRevision:1,requestKey:'switch-display',cutoff:0}))
+ const content='新入口的独立委托'
+ const input=f.inbox.admit({sessionId:moved.displaySessionId,clientMessageId:'after-rebind',content})
+ const request={inputIds:[input.inputId],manifest:{inputs:[{inputId:input.inputId,content}]}}
+ expect(()=>f.db.writeTx(d=>beginRouterPolicyIn(d,'assistant',epoch.policyRevision,Date.now()))).toThrow('assistant_scope_denied')
+ expect(()=>f.router.beginBatch({...epoch,sourceSessionId:'outsider'},request,beginRouterPolicyIn)).toThrow('assistant_scope_denied')
+ expect(()=>f.router.beginBatch({...epoch,ownerEpoch:'stale-owner'},request,beginRouterPolicyIn)).toThrow('stale_router_epoch')
+ expect(()=>f.router.beginBatch({...epoch,sourceSessionId:moved.displaySessionId},request,beginRouterPolicyIn)).toThrow('stale_router_epoch')
+ expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM assistant_route_batches').get()!.n)).toBe(0)
+ const batch=f.router.beginBatch(epoch,request,beginRouterPolicyIn)
+ expect(batch).toMatchObject(epoch)
+ expect(f.inbox.get(input.admissionId)).toMatchObject({sessionId:moved.displaySessionId,content})
+ expect(f.router.identity(epoch.executionSessionId)).toEqual(epoch)
+})

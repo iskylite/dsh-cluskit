@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {DatabaseSync} from 'node:sqlite'
 import {openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {fixtureCredential,prepareOfflineAdapter} from './m9-support-provider.ts'
-import {invoke} from './m10-support.ts'
+import {invoke,openAssistant} from './m10-support.ts'
 import {openSettingsPage} from './m11-support.ts'
 
 test('M11 发现计划通过已审三工具登记，缺范围与来源均拒绝且从未发起扫描',async({page,context},info)=>{
@@ -21,12 +21,14 @@ test('M11 发现计划通过已审三工具登记，缺范围与来源均拒绝�
   const env={DSH_G3_CONTROL:ctl,DSH_G3_LOG:log,DSH_G3_PROVIDER:receipt}
   host=await startHost(p,{...fixtureCredential,...env})
   await openWithAuth(page,context,host,true)
-  const dome=await openSettingsPage(page,'mcp')
+  await openAssistant(page)
+  const dome=await openSettingsPage(page,'mcp',{settleFirstRun:true})
   await page.removeLocatorHandler(page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i}))
   const cfg={transport:'stdio',command,args:['mcp'],env:Object.keys(env)}
   const pr=await invoke<{digest:string;config:object}>(page,'cluskit.mcp/preview',{config:cfg})
   const ready=await invoke<{connectionId:string;revision:number}>(page,'cluskit.mcp/save',{name:'隔离 Cluskit2 发现来源',config:pr.config,previewDigest:pr.digest})
-  await invoke(page,'cluskit.mcp/syncTools',ready)
+  const catalog=await invoke<{tools:Array<{toolName:string;digest:string}>}>(page,'cluskit.mcp/syncTools',ready)
+  const owner=await invoke<{assistantSessionId:string;bindingRevision:number}>(page,'cluskit.ui/state',{})
   const off=await invoke<{connectionId:string;revision:number}>(page,'cluskit.mcp/save',{name:'尚未握手的来源',config:pr.config,previewDigest:pr.digest})
   expect(ready.connectionId).not.toBe(off.connectionId)
   const tool=dome.getByTestId('cluskit-discovery-settings')
@@ -34,6 +36,14 @@ test('M11 发现计划通过已审三工具登记，缺范围与来源均拒绝�
   await expect(disclosure).toHaveAttribute('aria-expanded','false')
   await disclosure.press('Enter')
   await expect(disclosure).toHaveAttribute('aria-expanded','true')
+  await expect(tool).toContainText('没有可用的 Cluskit2 发现来源')
+  for(const name of ['discover','task_status','task_stream']){
+   const digest=catalog.tools.find(t=>t.toolName===name)!.digest
+   await invoke(page,'cluskit.mcp/reviewToolSemantics',{...ready,toolName:name,digest,sessionId:owner.assistantSessionId,
+    expectedBindingRevision:owner.bindingRevision,requestKey:'m11-review-'+name,expectedRevision:0,effect:'read',action:'fixture.discovery.'+name})
+  }
+  await tool.getByRole('button',{name:'刷新发现来源'}).click()
+  await expect(tool).not.toContainText('没有可用的 Cluskit2 发现来源')
   await tool.getByRole('button',{name:'新增发现计划'}).click()
   await expect(tool.getByRole('button',{name:'复核发现计划'})).toBeDisabled()
   await tool.getByLabel('计划名称').fill('POD 测试只读发现')

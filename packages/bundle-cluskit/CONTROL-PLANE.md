@@ -7,7 +7,7 @@
    ```sh
    node packages/bundle-cluskit/control-plane.mjs --home "/实际/DSH/home"
    ```
-   看到 `"state":"ready"` 表示已独占调度权，不代表提供方已连通。启动时不会创建 UI 会话或调用模型。需常驻时，用 launchd LaunchAgent（ProgramArguments 分别为 Node、上述脚本、--home、真实 home 的绝对路径，RunAtLoad 与 KeepAlive 为 true），或 systemd --user（ExecStart 同上、Restart=on-failure）托管。不要以 root 运行，不要清理或复制锁文件。CLI 在前台运行，SIGTERM/SIGINT 等待在途回调结束再交出所有权。退出终端不会自动注册系统服务。
+   看到 `"state":"ready"` 表示已独占调度权，不代表提供方已连通。未配置 cognition 时不会创建 UI 会话或调用模型。显式启用 cognition 后只运行已登记内部 Router/Worker，仍不创建显示 root 会话。需常驻时，用 launchd LaunchAgent（ProgramArguments 分别为 Node、上述脚本、--home、真实 home 的绝对路径，RunAtLoad 与 KeepAlive 为 true），或 systemd --user（ExecStart 同上、Restart=on-failure）托管。不要以 root 运行，不要清理或复制锁文件。CLI 在前台运行，SIGTERM/SIGINT 等待在途回调结束再交出所有权。退出终端不会自动注册系统服务。
    如果从 macOS 桌面包运行，使用实际 App 的绝对路径；脚本和 Node 均已随包安装，无需另装 Node：
    ```sh
    APP="/Applications/DeepSeek OPS-HARNESS.app"  # 若装在 ~/Applications，改为实际路径
@@ -18,4 +18,11 @@
 
 两种进程分别持唯一本地 SQLite 内核角色锁，一起持原 owner.sqlite 共享锁；旧客户端、离线备份/恢复需要同一文件的排他锁。锁没有可抢占的 TTL，SIGSTOP 不会失权，进程死亡由内核释放。业务、世代、物理占用、不可变请求键仍只记在 ops.db；锁目录仅含协调锁和配置摘要，不是第二套账本。仅限同一用户、同一主机、本地文件系统，不是跨主机 HA。
 
-分离模式的 Dock 读取 daemon 已提交的状态、已落库的图形观测和最终测量；查看图表本身不会向集群请求新的临时实时采样。用户明确点击“按原请求键查证”则是向同一 outbox 排入查证意图（不是结果回执），后台按原 provider/request_key 办理。桌面仍负责与主人的对话、授权以及即时交互操作，不在无人在线时开启模型会话。
+分离模式的 Dock 读取 daemon 已提交的状态、已落库的图形观测和最终测量；查看图表本身不会向集群请求新的临时实时采样。用户明确点击“按原请求键查证”则是向同一 outbox 排入查证意图（不是结果回执），后台按原 provider/request_key 办理。桌面负责原话受理、授权和显示投影；未配置 cognition 时无人在线不会开启模型会话。显式启用 cognition 后，daemon 可在 UI 离线时运行受限内部 Router/Worker，原生 root 时间线待 UI 重开再补投。
+
+
+## 可选后台认知
+
+要继续使用已有 profile 的 pi-ai 模型，在同一文件增加 `"cognition":{"profile":"cluskit-web"}`，并使进程的 `DSH_HOME` 与 `--home` 指向同一个真实绝对目录。daemon 只读取该 home 已有 `profiles/cluskit-web/cordis.patch.yml` 中受支持的静态 pi-ai provider 行；目录当前用户所有且不可被他人写，配置文件为单链接普通文件、0600。凭据仍由原 DSH credentials-local 按引用请求时解析，不在此文件另填密钥。配置缺失或不支持时 ready 明确显示 `cognitionEnabled:false` 与稳定 reason，不猜模型。
+
+启用后复用 embedded 同一 Router/Worker、RSI 最终发送守卫、Skill、模型槽和 Task 预算。UI 只提交与投影；daemon 不装 sessionController，也不 resolve 显示 root。SIGTERM 先停新领取并取消本地模型、flush/关闭内部 Session，再排空操作、关闭 Gateway，最后交出锁。SIGKILL 后未知 wire 保留 unknown/indeterminate，输入不会自动重发。当前只支持同用户、同机、静态 pi-ai profile；账号认证组合、动态 JS provider、热重载未交付，profile 更新需协调停两端重启。详见项目 `docs/verification/assistant-daemon-cognition-contract.md`。

@@ -16,6 +16,9 @@ import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,decodeRoute,policyState,seedPolicy} from './policy.ts'
 import {OpsUiService} from './service.ts'
 import type {TaskChild} from './contract.ts'
+import {installAssistantAdmission} from './assistant-admission.ts'
+import {installAssistantWorkers} from './assistant-workers.ts'
+import {currentAssistantIn} from '@cluskit/plugin-ops-store'
 
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
  'cluskit-followup-wake': {kind:'cluskit-followup-wake'}
@@ -73,7 +76,7 @@ async function privateWorkspace(){
  }
  return path
 }
-export function installOpsUiHost(ctx:Context){
+export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId:string)=>Promise<void>}={}){
  const db=ctx.cluskitDb,splitUi=db.controlPlane?.role==='ui'
  const authorized=()=>db.readTx(assistantId)
  const nativeDefault=()=>ctx.get('agentDefaultModel')?.currentSelection()
@@ -83,6 +86,8 @@ export function installOpsUiHost(ctx:Context){
  // A live child is classified only when its actual parent and still-open Turn
  // match a persisted task edge, never from a child title or display text.
  const service=new OpsUiService(db,taskId=>[...childRecords.values()].filter(c=>c.taskId===taskId).map(c=>c.item))
+ const admission=installAssistantAdmission(ctx)
+ const workers=installAssistantWorkers(ctx,{onOutput:sessionId=>{void admission.project(sessionId).catch(()=>{})}})
  function openAssistant(){
   if(opening)return opening
   const run=async()=>{
@@ -139,23 +144,42 @@ export function installOpsUiHost(ctx:Context){
    verify()
    const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
-   db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,nativeDefault(),Date.now())})
+   db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,undefined,Date.now())})
    return {sessionId,workspaceId:workspace.id}
   }
   opening=run().then(result=>{
    attachFollowups(result.sessionId)
+   // Reopening retries only the output projection. Pending cognitive work
+   // needs a fresh owner admission/retry, never a surprise model dispatch.
+   void admission.project(result.sessionId).catch(()=>{})
+   void options.onDisplayBound?.(result.sessionId).catch(()=>ctx.logger.warn('Cluskit card projection remains pending'))
    return result
   }).finally(()=>{opening=undefined})
   return opening
  }
- async function rebindAssistant(expected:string){
+ async function rebindAssistant(expected:string,expectedBindingRevision:number,requestKey:string){
+  const identity=db.assistantIdentity
+  if(!identity)throw Error('assistant_identity_unavailable')
+  // Read an exact original receipt before sampling a new cutoff or creating
+  // a Session. A historical receipt never rolls the current binding back.
+  const replay=identity.rebindReceipt({sessionId:expected,expectedRevision:expectedBindingRevision,requestKey})
+  if(replay){
+   const workspace=ctx.get('workspaceRegistry')?.list().find(w=>w.sessionIds.includes(SessionId(replay.targetSessionId)))
+   if(identity.current()?.displaySessionId===replay.targetSessionId){
+    await admission.project(replay.targetSessionId).catch(()=>ctx.logger.warn('Cluskit timeline projection remains pending'))
+    await options.onDisplayBound?.(replay.targetSessionId).catch(()=>ctx.logger.warn('Cluskit card projection remains pending'))
+   }
+   return {sessionId:replay.targetSessionId,...workspace?{workspaceId:workspace.id}:{},previousSessionId:expected,assistantId:replay.binding.assistantId,bindingRevision:replay.binding.revision,duplicate:true}
+  }
   if(replacing||opening)throw Error('assistant_rebind_busy')
   replacing=true
   try{
-   db.readTx(tx=>{assertAssistant(tx,expected);assertNotQuarantined(tx)})
+   const verify=()=>db.readTx(tx=>{assertAssistant(tx,expected);assertNotQuarantined(tx);if(currentAssistantIn(tx)?.revision!==expectedBindingRevision)throw Error('assistant_binding_conflict')})
+   verify()
    const old=await ctx.sessionController.resolveAgent(SessionId(expected))
    if('error' in old)throw Error('assistant_timeline_unavailable')
    const {agent}=old
+   if(agent.id!==expected||agent.session.header.id!==expected||agent.session.header.isSeeded||agent.session.header.origin||agent.session.header.parentSession||agent.session.inheritedEventCount!==0)throw Error('invalid_assistant_timeline')
    const stillIdle=()=>agent.status==='idle'&&!agent.inbox.nextTurn.length&&!agent.inbox.nextStep.length
    if(!stillIdle())throw Error('assistant_rebind_busy')
    const workspace=await assistantWorkspace(ctx,await privateWorkspace())
@@ -163,9 +187,12 @@ export function installOpsUiHost(ctx:Context){
    const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
    if(!stillIdle())throw Error('assistant_rebind_busy')
-   ctx.opsMcp.rebindAssistant(expected,sessionId,Number(agent.session.seq))
+   verify()
+   const binding=ctx.opsMcp.rebindAssistant(expected,sessionId,Number(agent.session.seq),{expectedRevision:expectedBindingRevision,requestKey})
    attachFollowups(sessionId)
-   return {sessionId,workspaceId:workspace.id,previousSessionId:expected}
+   await admission.project(sessionId).catch(()=>ctx.logger.warn('Cluskit display binding is saved; timeline projection remains pending'))
+   await options.onDisplayBound?.(sessionId).catch(()=>ctx.logger.warn('Cluskit display binding is saved; card projection remains pending'))
+   return {sessionId,workspaceId:workspace.id,previousSessionId:expected,assistantId:binding.assistantId,bindingRevision:binding.revision,duplicate:binding.duplicate}
   }finally{replacing=false}
  }
  // AgentLoop opens turn/start, commits its inbox claim, emits inbox/claimed
@@ -176,9 +203,23 @@ export function installOpsUiHost(ctx:Context){
   const session=agent.session
   if(session.header.isSeeded||session.header.parentSession||session.header.origin||currentTurns.get(agent)?.turn===turn)return
   currentTurns.set(agent,{turn,route:null}) // fail closed on an exception
-  const defaults=nativeDefault()
   try{
-   const frozen=db.writeTx(tx=>beginPolicyTurn(tx,session.id,turn,defaults,Date.now()))
+   // Session acceptance is not task admission. Never seed or consume
+   // a pending policy for a claim that pre-step must reject.
+   if(!db.tasks.isBound(agent.id,turn)){
+    // DSH requires a selection *before* pre-step, even for a rejection.
+    // Older agents without one may reuse only an existing active/default
+    // selection. Leave the frame closed: this is not permission to send.
+    if(!agent.model.current()){
+     const active=db.readTx(tx=>{assertAssistant(tx,session.id);assertNotQuarantined(tx);return policyState(tx).active})
+     const selection=decodeRoute(active.mode==='single_model'?active.worker:active.router)??nativeDefault()
+     if(selection)agent.model.select(selection)
+    }
+    return
+   }
+   // A legacy task binding does not authorize importing a native model.
+   const frozen=db.writeTx(tx=>beginPolicyTurn(tx,session.id,turn,undefined,Date.now()))
+   const defaults=frozen.route?nativeDefault():undefined
    const route=frozen.route
     ? (frozen.route.reasoningEffort===undefined&&defaults?.provider===frozen.route.provider&&defaults.model===frozen.route.model?defaults:frozen.route):null
    if(route)agent.model.select(route)
@@ -187,6 +228,10 @@ export function installOpsUiHost(ctx:Context){
  })
  ctx.on('agent/pre-step',async({agent,turn,modelSelection},next)=>{
   if(agent.id!==authorized())return next()
+  // The personal assistant's unbound native composer is retired. Cognitive
+  // input must first enter the durable public admission API; legacy bound
+  // followups alone retain their exact task/control guard until P2 migration.
+  if(!db.tasks.isBound(agent.id,turn))return {kind:'reject'}
   const frame=currentTurns.get(agent)
   if(!frame||frame.turn!==turn||!frame.route||!sameRoute(frame.route,modelSelection))return {kind:'reject'}
   return next()
@@ -296,7 +341,7 @@ export function installOpsUiHost(ctx:Context){
  const subscribe=db.onWriteCommit
  if(splitUi&&subscribe)ctx.effect(()=>subscribe.call(db,()=>{scheduleFollowups()}),'Cluskit: observe followup queue notifications')
  ctx.effect(()=>()=>{closed=true;childRecords.clear();pumps.clear()})
- return {service,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
+ return {service,admission,workers,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
   // An owner RPC has explicitly submitted or resumed a queued followup.
   if(splitUi&&sessionId===selectedFollowups)scheduleFollowups(true)
   else wakeFollowup(sessionId)

@@ -1,0 +1,267 @@
+import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
+import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {RuntimeQuestion,RuntimeTaskView,RuntimeWaitView,TaskRuntime} from '@cluskit/plugin-ops-store'
+import {assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
+import {ChildWait,childScope} from './child-wait.tsx'
+import {DshSelect} from './dsh-select.tsx'
+import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
+import {ActionTaskPanel} from './action-task.tsx'
+import type {ActionTaskMethod} from './action-task-model.ts'
+import './biz-cards.css'
+
+type Review={identity:string;reason:string;error:string}
+type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
+type Method=ActionTaskMethod|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'
+export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
+const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'执行失败',interrupted:'执行中断',cancelled:'已停止'}
+function reason(error:unknown){
+ const code=error instanceof Error?error.message:''
+ if(/unsettled|unhandled|unsatisfied/u.test(code))return '还有未完成的工作，请核对事项后再提交。'
+ if(/stale|revision|changed|superseded|not_admissible/u.test(code))return '事项已变化，请核对最新记录后再提交。'
+ if(/quarantine/u.test(code))return '恢复隔离期间暂不能提交。'
+ if(/scope|owner|forbidden|unauthorized/u.test(code))return '当前入口没有该事项的操作权限。'
+ return '未收到操作回执，内容已保留。重试会核对同一请求。'
+}
+function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,store,eligible}:{scope:Snapshot;store:AssistantStore;eligible:boolean;question:RuntimeQuestion;view:RuntimeTaskView;sessionId:string;call:RuntimeCall;disabled:boolean;refresh:()=>void;onSaved:()=>void}){
+ const id=useId(),[answer,setAnswer]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+ const locked=useRef(false),request=useRef<{fingerprint:string;key:string}|undefined>(undefined),alive=useRef(true)
+ useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
+ const [waiting,setWaiting]=useState(false)
+ const binding=eligible?childScope(scope,sessionId,view,question):null
+ const submit=async(park?:()=>Promise<void>,signal?:AbortSignal)=>{
+  if(waiting!==!!park||signal?.aborted)return
+  if(locked.current||disabled||!answer.trim())return
+  locked.current=true;setBusy(true);setMessage('')
+  try{
+   if(park)await park()
+   else{
+    const fingerprint=JSON.stringify([question.questionId,question.version,view.task.revision,view.task.controlRevision,answer])
+    if(request.current?.fingerprint!==fingerprint)request.current={fingerprint,key:crypto.randomUUID()}
+    await call('answerRuntimeQuestion',{sessionId,questionId:question.questionId,expectedVersion:question.version,
+     expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,requestKey:request.current.key,answer})
+   }
+   if(alive.current&&!signal?.aborted){setAnswer('');setMessage('答复已保存。');onSaved()}
+  }catch(error){if(alive.current&&!signal?.aborted){setMessage(reason(error));refresh()}}
+  finally{locked.current=false;if(alive.current)setBusy(false)}
+ }
+ return <section className="cluskit-card-frame">
+  <form className="cluskit-business-card" aria-labelledby={id+'-prompt'} method="post" aria-busy={busy} onSubmit={event=>{event.preventDefault();void submit()}}>
+   <header><h3 id={id+'-prompt'}>{question.prompt}</h3></header>
+   {question.options.length?<p><DshSelect label="选择答复" value={answer} options={question.options.map(option=>({value:option,label:option}))}
+    disabled={disabled} pending={busy} align="start" onChange={value=>{setAnswer(value);setMessage('')}}/></p>
+    :<p><label htmlFor={id+'-answer'}>补充信息</label><OpsTextArea id={id+'-answer'} name="answer" value={answer} required maxLength={2000} rows={3} readOnly={busy} disabled={disabled}
+     aria-describedby={message?id+'-status':undefined} onChange={event=>{setAnswer(event.target.value);setMessage('')}}/></p>}
+   {view.task.controlIntent==='pause'&&<p>任务已暂停；答复会保存，恢复后继续。</p>}
+   {waiting&&(binding?<ChildWait key={binding} {...{sessionId,scope,view,question,call,store,answer,busy}} save={(send,signal)=>void submit(send,signal)}/>:<p role="status">当前无法设置等待，请核对任务状态。</p>)}
+   <footer>{(waiting||binding)&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>setWaiting(!waiting)}>{waiting?'返回普通答复':'等待子任务验收'}</Button>}
+   {!waiting&&<Button variant="primary" type="submit" disabled={disabled||busy}>{busy?'正在保存…':'提交答复'}</Button>}</footer>
+   {message&&<p id={id+'-status'} role="status">{message}</p>}
+  </form>
+ </section>
+}
+
+type ChildProof=NonNullable<ReturnType<TaskRuntime['childReconfirmation']>>
+const proofKeys=['sessionId','taskId','waitId','answerDigest','expectedRevision','expectedControlRevision','expectedGeneration',
+ 'expectedBindingRevision','dependsOnTaskId','requiredContractRevision','reportId','expectedReportSha256'] satisfies (keyof ChildProof)[]
+/** Resume changes the control revision; it does not grant a new decision.
+ * An open dependency is only a read hint, never the authority to continue. */
+function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:string;view:RuntimeTaskView;wait:RuntimeWaitView;scope:Snapshot;store:AssistantStore;call:RuntimeCall;refresh:()=>void}){
+ const [proof,setProof]=useState<ChildProof|null|undefined>(undefined),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+ const active=useRef<AbortController|null>(null),locked=useRef(false)
+ const {taskId,revision,controlRevision}=view.task
+ const current=scope.data!
+ const valid=()=>{
+  const s=store.snapshot(),item=s.data?.items?.find(t=>t.id===taskId)
+  return s.phase==='ready'&&assistantOnly(s)&&s.current===sessionId&&s.data?.assistantId===current.assistantId&&
+   s.data?.bindingRevision===current.bindingRevision&&s.data?.recovery.generation===current.recovery.generation&&!s.data?.recovery.quarantined&&
+   item?.status==='waiting_user'&&item.reason==='input_required'&&item.controlIntent==='run'&&item.controlRevision===controlRevision&&item.revision===revision
+ }
+ useLayoutEffect(()=>{
+  const c=new AbortController()
+  active.current=c
+  const off=store.subscribe(()=>{if(!valid())c.abort()})
+  return ()=>{off();c.abort()}
+ },[store,call])
+ useEffect(()=>{
+  const abort=new AbortController()
+  void call<ChildProof|null>('runtimeChildReconfirmation',{sessionId,taskId},abort.signal).then(p=>{
+   if(abort.signal.aborted||active.current?.signal.aborted||!valid())return
+   if(!p||Object.keys(p).length!==proofKeys.length||!proofKeys.every(k=>Object.hasOwn(p,k))||p.sessionId!==sessionId||p.taskId!==taskId||p.waitId!==wait.waitId||p.dependsOnTaskId!==wait.targetRef||
+     p.requiredContractRevision!==wait.targetVersion||p.expectedRevision!==revision||p.expectedControlRevision!==controlRevision||
+     p.expectedBindingRevision!==current.bindingRevision||p.expectedGeneration!==current.recovery.generation||
+     typeof p.reportId!=='string'||!p.reportId.trim()||p.reportId.length>250||/[\x00-\x20\x7f]/u.test(p.reportId)||
+     ![p.expectedReportSha256,p.answerDigest].every(v=>typeof v==='string'&&/^[a-f0-9]{64}$/u.test(v))){
+    setProof(null);return
+   }
+   setProof(p)
+  },()=>{if(!abort.signal.aborted)setProof(null)})
+  return ()=>abort.abort()
+ },[call,sessionId,taskId,revision,controlRevision,wait,current])
+ if(!proof)return <p role="status">{message||(proof===undefined?'正在核对子任务成果…':'暂未核到本次等待所需的子任务验收记录。')}</p>
+ const identity=JSON.stringify(proof)
+ const confirm=async()=>{
+  const signal=active.current?.signal
+  if(locked.current||!signal||signal.aborted||!valid())return
+  // One immutable wait/control pair = one owner decision, including after a remount.
+  const requestKey='reconfirm:'+proof.waitId+':'+controlRevision
+  locked.current=true;setBusy(true);setMessage('')
+  try{
+   const result=await call<{successorRunId:string;duplicate:boolean}>('reconfirmRuntimeChildWait',{...proof,requestKey},signal)
+   if(!result?.successorRunId||typeof result.duplicate!=='boolean')throw Error('invalid_child_receipt')
+   if(!signal.aborted&&valid()){setProof(null);refresh()}
+  }catch{
+   if(!signal.aborted&&valid()){setProof(null);setMessage('确认结果待核对。请核对当前记录，重试仅使用原请求。');refresh()}
+  }finally{locked.current=false;if(!signal.aborted)setBusy(false)}
+ }
+ const child=current.items?.find(x=>x.id===proof.dependsOnTaskId)
+ return <section className="cluskit-card-frame" aria-label="子任务成果复核"><div className="cluskit-business-card" aria-busy={busy}>
+  <p>父任务已恢复。请重新确认是否使用这份已验收的子任务成果。</p>
+  <p>{child?.title?child.title+' · ':''}子任务编号：{proof.dependsOnTaskId} · 修订 {proof.requiredContractRevision}</p>
+  <p>报告编号：{proof.reportId}<br/>SHA-256：{proof.expectedReportSha256}</p>
+  <footer><ConfirmAction variant="primary" disabled={busy} onConfirm={()=>void confirm()}
+   confirmation={{key:identity,title:'确认使用子任务成果',description:'将使用报告 '+proof.reportId+' 继续「'+view.task.title+'」，不重新执行子任务。',confirmLabel:'确认继续父任务'}}>复核子任务成果</ConfirmAction></footer>
+  {message&&<p role="status">{message}</p>}
+ </div></section>
+}
+
+/** Only the open task and an explicitly selected child are read. The owner decides on an exact
+ * question/report revision; free text in the general composer cannot accept it. */
+export function RuntimeTaskPanel({sessionId,taskId,store,call}:{sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall}){
+ const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+ const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
+ const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
+ const [returningInput,setReturningInput]=useState<string|null>(null)
+ const locked=useRef(false),requestKeys=useRef(new Map<string,string>()),alive=useRef(true)
+ useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
+ const refresh=()=>{setAttempt(value=>value+1);store.refresh()}
+ useEffect(()=>{
+  const controller=new AbortController()
+  void call<RuntimeTaskView>('runtimeTask',{sessionId,taskId,limit:20},controller.signal).then(result=>{
+   if(!controller.signal.aborted){setView(result);setError(false)}
+  },()=>{if(!controller.signal.aborted)setError(true)})
+  return ()=>controller.abort()
+ },[sessionId,taskId,scope.data,attempt,call])
+ useEffect(()=>{
+  if(returningInput&&view?.inputs.some(input=>input.inputId===returningInput&&input.state==='handback')){
+   setMessage('已交回协调。');setReturningInput(null)
+  }
+ },[returningInput,view])
+ if(!view||view.task.taskId!==taskId)return error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:<p role="status">正在读取执行记录…</p>
+ const disabled=scope.phase==='disconnected'||scope.data?.recovery.quarantined===true
+ const questions=view.questions.filter(question=>question.state==='pending')
+ const latest=view.runs[0]
+ // The server returns reports in append order. Neither Run timestamps nor
+ // result clocks identify the current version after a clock correction.
+ const reports=view.reports.filter(r=>r.kind!=='progress'&&r.appliedAt!==null&&r.staleReason===null)
+ const item=scope.data?.items?.find(task=>task.id===taskId)
+ const childWaits=view.waits.filter(w=>w.kind==='dependency'&&w.state==='open'&&w.waitId.startsWith('child-result:'))
+ const reviewWait=childWaits.length===1&&!questions.length&&view.budget.unknown===0&&!disabled&&!error&&scope.phase==='ready'&&
+  !!scope.data?.assistantId&&Number.isSafeInteger(scope.data.bindingRevision)&&Number.isSafeInteger(scope.data.recovery.generation)&&
+  scope.current===sessionId&&assistantOnly(scope)&&item?.status==='waiting_user'&&item.reason==='input_required'&&item.controlIntent==='run'&&
+  view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&item.controlRevision===view.task.controlRevision&&item.revision===view.task.revision&&
+  view.runs.some(r=>r.state==='interrupted')?childWaits[0]:undefined
+ const ready=reports[0]?.kind==='ready'&&['waiting_user','completed'].includes(view.task.status)&&
+  !questions.length&&reports[0].reportId!==returned?.reportId?reports[0]:undefined
+ const history=reports.filter(report=>report.kind==='ready'&&report!==ready)
+ const reference=ready&&{sessionId,taskId,reportId:ready.reportId,expectedReportSha256:ready.sha256,
+  expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,
+  expectedGeneration:scope.data?.recovery.generation,expectedBindingRevision:scope.data?.bindingRevision}
+ const identity=JSON.stringify(reference)
+ const reviewable=!!reference&&assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!disabled&&!error&&
+  item?.revision===view.task.revision&&item.controlRevision===view.task.controlRevision&&item.status==='waiting_user'&&item.reason==='acceptance_required'&&item.accepted!==true&&
+  view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&item.controlIntent==='run'&&
+  Number.isSafeInteger(reference.expectedGeneration)&&Number.isSafeInteger(reference.expectedBindingRevision)&&/^[a-f0-9]{64}$/u.test(reference.expectedReportSha256)
+ const currentReview=reviewable&&review?.identity===identity
+ const instruction=review?.reason.trim()??''
+ const oversized=new TextEncoder().encode(instruction).byteLength>2048
+ const canReturn=currentReview&&!!instruction&&!instruction.includes('\0')&&!oversized
+ const reject=async()=>{
+  if(!review||!reference||!canReturn||locked.current)return
+  const fingerprint=JSON.stringify(['reject',identity,instruction])
+  let requestKey=requestKeys.current.get(fingerprint)
+  if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
+  locked.current=true;setBusy(true);setMessage('')
+  try{
+   const result=await call<ReworkReceipt>('rejectRuntimeReport',{...reference,requestKey,reason:instruction})
+   if(result?.state!=='rework_queued'||result.taskId!==taskId||result.reportId!==reference.reportId||
+    typeof result.duplicate!=='boolean'||typeof result.successorRunId!=='string'||!result.successorRunId.trim())throw Error('invalid_rework_receipt')
+   if(alive.current){setReturned(result);setReview(null);refresh()}
+  }catch(caught){if(alive.current){setReview({...review,error:reason(caught)});refresh()}}
+  finally{locked.current=false;if(alive.current)setBusy(false)}
+ }
+ const ownInputs=view.inputs.filter(input=>input.mode==='own'&&['assigned','delivered','included','handback'].includes(input.state))
+ const returnInput=async(input:RuntimeTaskView['inputs'][number])=>{
+  if(locked.current||disabled||input.mode!=='own'||!['assigned','delivered','included'].includes(input.state))return
+  const fingerprint=JSON.stringify(['return-input',taskId,input.inputId,input.ownershipRevision,view.task.revision,view.task.controlRevision])
+  let requestKey=requestKeys.current.get(fingerprint)
+  if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
+  locked.current=true;setBusy(true);setMessage('');setReturningInput(input.inputId)
+  try{
+   await call('handbackAssistantInput',{sessionId,taskId,inputId:input.inputId,expectedRevision:view.task.revision,
+    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理输入交回协调。'})
+   if(alive.current){setMessage('已交回协调。');refresh()}
+  }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
+  finally{locked.current=false;if(alive.current)setBusy(false)}
+ }
+ const accept=async()=>{
+  if(!ready||locked.current||!reviewable||review)return
+  const fingerprint=JSON.stringify([taskId,ready.reportId,view.task.revision,view.task.controlRevision])
+  let requestKey=requestKeys.current.get(fingerprint)
+  if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
+  locked.current=true;setBusy(true);setMessage('')
+  try{
+   await call('acceptRuntimeReport',{sessionId,taskId,reportId:ready.reportId,expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,requestKey})
+   if(alive.current){setMessage('已记录你的验收决定。');refresh()}
+  }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
+  finally{locked.current=false;if(alive.current)setBusy(false)}
+ }
+ return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
+  {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
+  {reviewWait&&<ChildReview key={JSON.stringify([sessionId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
+   taskId,view.task.revision,view.task.controlRevision,reviewWait.waitId,reviewWait.targetRef,reviewWait.targetVersion])}
+   sessionId={sessionId} view={view} wait={reviewWait} scope={scope} store={store} call={call} refresh={refresh}/>}
+  {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
+  {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="任务输入"><div className="cluskit-business-card" aria-busy={busy}>
+   <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
+    <p>{input.content}</p>
+    {input.state==='handback'?<Tag tone="quiet">已交回协调</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>交回协调</Button>}
+   </div></li>)}</ul>
+  </div></section>}
+  {ready&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
+   <p>{ready.summary}</p>
+   {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
+    <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
+    <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
+   </footer>}
+   {view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
+   </div>
+  </section>}
+  {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
+   <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
+    {currentReview&&ready?<>
+     <p>{view.task.title} · 修订 {view.task.revision}</p>
+     <p>{ready.summary}</p>
+     <p>报告编号：{ready.reportId}<br/>SHA-256：{ready.sha256}</p>
+     <p>保留原报告，安排一次只读返工。新报告需单独验收，不会自动发布或外发。</p>
+    </>:<p role="status">当前报告或授权已变化，请关闭后重新核对。</p>}
+    <p><label htmlFor={reasonId}>返工要求</label>
+     <OpsTextArea id={reasonId} rows={3} data-modal-autofocus required readOnly={busy||!currentReview}
+      value={review.reason} aria-invalid={oversized} onChange={event=>setReview({...review,reason:event.target.value,error:''})}/></p>
+    {oversized&&<p role="status">返工要求请控制在 2048 字节以内。</p>}
+    {review.error&&<p role="status">{review.error}</p>}
+    <footer><Button type="button" variant="outline" disabled={busy} onClick={()=>setReview(null)}>取消</Button>
+     <Button type="submit" variant="primary" disabled={!canReturn||busy}>{busy?'正在提交…':'确认返工'}</Button></footer>
+   </form>
+  </Modal>}
+  {returned&&returned.taskId===taskId&&<div className="cluskit-business-card"><p role="status">已驳回原报告，返工已入队。{returned.duplicate?'已核对原回执。':''}原报告：{returned.reportId}，返工编号：{returned.successorRunId}</p></div>}
+  {history.length>0&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
+   {history.map(report=><div key={report.reportId} className="cluskit-business-card">
+    <p>{report.summary}</p><p>报告编号：{report.reportId}<br/>SHA-256：{report.sha256}</p>
+   </div>)}
+  </OpsDisclosure>}
+  {view.budget.unknown>0&&<p role="status">有 {view.budget.unknown} 次模型用量未确认，预算暂按预留额度计算。</p>}
+  {message&&<p role="status">{message}</p>}
+  {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
+  <ActionTaskPanel key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+ </section>
+}

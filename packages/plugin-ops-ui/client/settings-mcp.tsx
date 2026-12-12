@@ -1,14 +1,17 @@
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Button,Checkbox,IconCloseOutlineRegular,IconPlusOutlineRegular,Modal,Tag,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,CodeBlock,JsonTree,type JsonTreeLabels,useClipboardCopy,IconPlusOutlineRegular,Modal,Tag,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
-import {SettingsInput,SettingsRadio,SettingsTextarea} from './settings-controls.tsx'
+import {SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
+import type {ActionAuthorityState,ActionBindingDefinition} from '@cluskit/plugin-ops-store'
+import {BenchmarkOwnerRequest as OwnerRequest} from './benchmark-draft.tsx'
 import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type EndpointDraft,type ScopeDraft,type SecretField,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'
 
-type Method='list'|'preview'|'save'|'handshake'|'syncTools'|'saveToolScope'|'debug'
+type Method='list'|'preview'|'save'|'handshake'|'syncTools'|'saveToolScope'|'reviewToolSemantics'|'reviewBenchmarkAction'|'debug'
 type Invoke=<T>(method:Method,request?:object,signal?:AbortSignal)=>Promise<T>
 function mcpInvoke(connection:ConnectionHandle):Invoke{
  return async<T,>(method:Method,request?:object,signal?:AbortSignal)=>{
@@ -31,11 +34,9 @@ function TextField({label,value,onValue,placeholder,type='text'}:{label:string;v
 function Area({label,value,onValue,placeholder}:{label:string;value:string;onValue:(v:string)=>void;placeholder?:string}){
  return <label className="ckm-field"><span>{label}</span><SettingsTextarea rows={3} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false}/></label>
 }
-function Dialog({title,onClose,busy,children}:{title:string;onClose:()=>void;busy?:boolean;children:ReactNode}){
- const close=()=>{if(!busy)onClose()}
- return <Modal open headless title={title} className="ckm ckm-dialog" shortcutModal="cluskit-mcp" onClose={close}>
-  <div className="ckm-dialog-head"><h3>{title}</h3>
-   <Button size="sm" variant="ghost" className="ckm-icon" aria-label="关闭" title="关闭" disabled={busy} onClick={close}><IconCloseOutlineRegular size={14}/></Button></div>
+function Dialog({title,onClose,busy,children,footer}:{title:string;onClose:()=>void;busy?:boolean;children:ReactNode;footer:ReactNode}){
+ return <Modal open title={title} closeLabel="关闭对话框" className="ckm ckm-dialog" shortcutModal="cluskit-mcp"
+  footer={footer} onClose={()=>{if(!busy)onClose()}}>
   {children}
  </Modal>
 }
@@ -78,7 +79,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
  const [anchor,setAnchor]=useState(base),[draft,setDraft]=useState(()=>fromConnection(base)),[checked,setChecked]=useState<{stamp:string;config:ConnectionConfig;digest:string}>()
  const [latest,setLatest]=useState<ConnectionRow>(),[conflict,setConflict]=useState(false)
  const [busy,setBusy]=useState<'checking'|'saving'|null>(null),[feedback,setFeedback]=useState(''),[confirmed,setConfirmed]=useState(false)
- const transportGroup=useId()
+ const formId=useId()
  const form=useRef<HTMLFormElement>(null),alive=useRef(true),flight=useRef<AbortController|undefined>(undefined)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;flight.current?.abort()}},[])
  const set=<K extends keyof Draft,>(k:K)=>(v:Draft[K])=>{setDraft(d=>({...d,[k]:v}));setChecked(undefined);setFeedback('');setConfirmed(false)}
@@ -123,13 +124,23 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
   }finally{if(flight.current===controller){flight.current=undefined;if(alive.current)setBusy(null)}}
  }
  const onDismiss=()=>{clearCredentials();onClose()}
- return <Dialog title={base?'编辑受控 MCP 服务':'新增受控 MCP 服务'} onClose={onDismiss} busy={busy!==null}>
-  <form ref={form} autoComplete="off" noValidate onSubmit={e=>{e.preventDefault();if(checked)void save();else void check()}}>
+ return <Dialog title={base?'编辑受控 MCP 服务':'新增受控 MCP 服务'} onClose={onDismiss} busy={busy!==null} footer={
+  <div className="ckm-actions">
+    <Button variant="outline" onClick={onDismiss} disabled={busy!==null}>取消</Button>
+    <Button variant="outline" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</Button>
+    <Button type="submit" form={formId} variant="primary" disabled={!checked||busy!==null||conflict||confirmed}>{busy==='saving'?'登记中…':'确认登记（待握手）'}</Button>
+   </div>
+ }>
+  <form id={formId} ref={form} autoComplete="off" noValidate onSubmit={e=>{e.preventDefault();if(checked)void save();else void check()}}>
    <div className="ckm-dialog-body">
     {anchor&&<p className="ckm-help">保存配置后须重新握手，并重新确认现有的逐工具授权。</p>}
     <fieldset disabled={busy!==null||confirmed} className="ckm-reset">
      <TextField label="服务名称（工具命名空间前缀）" value={draft.name} onValue={set('name')}/>
-     <fieldset className="ckm-transport"><legend>连接传输协议</legend>{(Object.keys(labels) as Draft['transport'][]).map(k=><SettingsRadio key={k} name={transportGroup} value={k} checked={draft.transport===k} disabled={busy!==null||confirmed} onChange={()=>{clearCredentials();set('transport')(k)}}>{labels[k]}</SettingsRadio>)}</fieldset>
+     <fieldset className="ckm-transport"><legend>连接传输协议</legend>
+      <DshSelect label="连接传输协议" value={draft.transport} disabled={busy!==null||confirmed}
+       options={(Object.keys(labels) as Draft['transport'][]).map(value=>({value,label:labels[value]}))}
+       onChange={value=>{clearCredentials();set('transport')(value)}}/>
+     </fieldset>
      {draft.transport==='ssh_stdio'&&<>
       <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor} disabled={busy!==null||confirmed}/>
       <Checkbox checked={draft.jumpEnabled} disabled={busy!==null||confirmed} onChange={set('jumpEnabled')} label="启用 SSH 跳板机（可选）"/>
@@ -165,13 +176,34 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
        <p>无法取回最新修订。请关闭此表单并刷新列表；不会自动提交。</p>}
     </section>}
    </div>
-   <div className="ckm-actions">
-    <Button variant="outline" onClick={onDismiss} disabled={busy!==null}>取消</Button>
-    <Button variant="outline" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</Button>
-    <Button type="submit" variant="primary" disabled={!checked||busy!==null||conflict||confirmed}>{busy==='saving'?'登记中…':'确认登记（待握手）'}</Button>
-   </div>
   </form>
  </Dialog>
+}
+const jsonLabels:JsonTreeLabels={
+ copyValue:'复制值',copyJson:'复制 JSON',copyPath:'复制路径',copyPrettyJson:'复制格式化 JSON',copyCompactJson:'复制紧凑 JSON',
+ copied:'已复制',copyFailed:'复制失败',collapseNode:'折叠节点',expandNode:'展开节点',copyButtonTitle:action=>action,
+}
+// Input schemas already arrive as structured data. JsonBlock truncates after 20,000
+// characters, so use JsonTree's expandable values and whole-object copy instead.
+export function McpSchema({schema}:{schema:unknown}){
+ const wrap=useRef(true)
+ if(schema===undefined)return null
+ return schema!==null&&typeof schema==='object'?
+  <JsonTree className="ckm-json" data={schema} label="工具参数定义" labels={jsonLabels} copyable
+   stringWrapping={{label:'自动换行',getDefault:()=>wrap.current,setDefault:value=>{wrap.current=value}}}/>:
+  <div className="ckm-json" aria-label="工具参数定义"><CodeBlock code={JSON.stringify(schema)} copyLabel="复制" copiedLabel="已复制"/></div>
+}
+export function McpDebugPreview({result}:{result:{preview:string;truncated:boolean}}){
+ // The redacted reply may be partial or contain repeated keys / non-JS integers.
+ // Never parse it. CodeBlock trims one display LF; copy the actual wire string.
+ const {copied,onCopy}=useClipboardCopy(result.preview)
+ return <>
+  <div role="status" className="ckm-json" aria-label="已脱敏试调结果">
+   <CodeBlock code={result.preview+'\n'} diff={false} showHeader={false} copyLabel="复制" copiedLabel="已复制"/>
+  </div>
+  {result.truncated&&<p className="ckm-help">结果较长，这里只展示脱敏后的预览。</p>}
+  <Button variant="outline" onClick={onCopy}>{copied?'已复制':'复制已脱敏结果'}</Button>
+ </>
 }
 function Debug({connection,tool,invoke,onClose}:{connection:ConnectionRow;tool:ToolRow;invoke:Invoke;onClose:()=>void}){
  const [args,setArgs]=useState('{}'),[result,setResult]=useState<{preview:string;truncated:boolean}>(),[error,setError]=useState(''),[busy,setBusy]=useState(false)
@@ -189,22 +221,104 @@ function Debug({connection,tool,invoke,onClose}:{connection:ConnectionRow;tool:T
   catch(e){if(!execution.signal.aborted)setError(message(e))}
   finally{if(flight.current===execution){flight.current=undefined;if(!execution.signal.aborted)setBusy(false)}}
  }
- return <Dialog title={'只读试调 · '+tool.toolName} onClose={onClose} busy={busy}>
+ return <Dialog title={'只读试调 · '+tool.toolName} onClose={onClose} busy={busy} footer={
+  <div className="ckm-actions"><Button variant="outline" disabled={busy} onClick={onClose}>关闭</Button><Button variant="primary" disabled={busy} onClick={()=>void run()}>{busy?'调用中…':'运行只读试调'}</Button></div>
+ }>
   <div className="ckm-dialog-body">
    <p className="ckm-help">按此时已核验的工具定义调用。结果由网关脱敏，不更改授权。请勿在参数中填写密码或令牌。</p>
-   <pre className="ckm-json" aria-label="工具参数定义">{JSON.stringify(tool.inputSchema,null,2)}</pre>
+   <McpSchema schema={tool.inputSchema}/>
    <Area label="试调参数（JSON 对象）" value={args} onValue={setArgs}/>
    {error&&<p className="ckm-alert" role="alert">{error}</p>}
-   {result&&<><pre className="ckm-json" role="status" aria-label="已脱敏试调结果">{result.preview}</pre>{result.truncated&&<p className="ckm-help">结果较长，这里只展示脱敏后的预览。</p>}</>}
+   {result&&<McpDebugPreview result={result}/>}
   </div>
-  <div className="ckm-actions"><Button variant="outline" disabled={busy} onClick={onClose}>关闭</Button><Button variant="primary" disabled={busy} onClick={()=>void run()}>{busy?'调用中…':'运行只读试调'}</Button></div>
+ </Dialog>
+}
+
+function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:ConnectionRow;tool:ToolRow;connection:ConnectionHandle;invoke:Invoke;onSaved:()=>void;onClose:()=>void}){
+ const [effect,setEffect]=useState(''),[action,setAction]=useState(tool.toolName),[target,setTarget]=useState('targets'),[risk,setRisk]=useState(tool.destructiveHint?'destructive':'write')
+ const [identity,setIdentity]=useState<{sessionId:string;revision:number}>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [bindings,setBindings]=useState<ActionAuthorityState['bindings']>([])
+ const [servingPreview,setServingPreview]=useState<{definition:ActionBindingDefinition;previewDigest:string}|null>(null),[previewing,setPreviewing]=useState(false)
+ const servingRequest=useRef(new OwnerRequest<Record<string,unknown>>())
+ const serving=effect==='serving_online'||effect==='serving_offline',servingKind=effect==='serving_online'?'online':'offline',frozen=servingRequest.current.pending
+ const life=useRef<AbortController|undefined>(undefined),request=useRef<{body:string;key:string}|undefined>(undefined),formId=useId()
+ useEffect(()=>{const c=new AbortController();life.current=c
+  void connection.rpc.call('/api','cluskit.ui/state',{args:{request:{}}},c.signal).then(async r=>{
+   if(c.signal.aborted)return
+   const state=r.ok?r.value as {assistantSessionId?:string;bindingRevision?:number}:undefined
+   if(!state?.assistantSessionId||!state.bindingRevision){setError('请先打开运维助手，再审核工具。');return}
+   const reviewed=await connection.rpc.call('/api','cluskit.ui/assistantActions',{args:{request:{sessionId:state.assistantSessionId}}},c.signal)
+   if(c.signal.aborted)return
+   if(!reviewed.ok){setError('已有审核记录未能读取，请重新打开审核。');return}
+   setBindings((reviewed.value as ActionAuthorityState).bindings)
+   setIdentity({sessionId:state.assistantSessionId,revision:state.bindingRevision})
+  }).catch(()=>{if(!c.signal.aborted)setError('当前助手身份未确认，请重新打开审核。')})
+  return ()=>c.abort()
+ },[connection])
+ useEffect(()=>{
+  if(frozen)return
+  setServingPreview(null)
+  if(!serving)return
+  const c=new AbortController();setPreviewing(true)
+  void connection.rpc.call('/api','cluskit.serving/bindingPreview',{args:{request:{connectionId:row.connectionId,revision:row.revision,kind:servingKind}}},c.signal).then(r=>{
+   if(c.signal.aborted)return
+   if(!r.ok){setError('服务能力定义未能核对，请检查连接或同步定义。');return}
+   setServingPreview(r.value as {definition:ActionBindingDefinition;previewDigest:string})
+  },()=>{if(!c.signal.aborted)setError('服务能力预演未确认，尚未发布。')}).finally(()=>{if(!c.signal.aborted)setPreviewing(false)})
+  return()=>c.abort()
+ },[connection,row.connectionId,row.revision,serving,servingKind,frozen])
+ const submit=async()=>{
+  if(!identity||busy)return
+  if(serving){
+   if(!frozen&&!servingPreview){setError('请先取得服务能力预演。');return}
+   const definition=servingPreview?.definition,existing=bindings.find(item=>item.definition.action===definition?.action&&item.definition.providerId==='mcp:'+row.connectionId&&item.definition.toolName===definition?.toolName)
+   const original=servingRequest.current.capture({sessionId:identity.sessionId,connectionId:row.connectionId,revision:row.revision,kind:servingKind,expectedBindingRevision:identity.revision,expectedRevision:existing?.revision??0,...existing?{bindingId:existing.bindingRef.bindingId}:{},expectedPreviewDigest:servingPreview?.previewDigest})
+   setBusy(true);setError('')
+   try{
+    const response=await connection.rpc.call('/api','cluskit.serving/bindingReview',{args:{request:original}},life.current?.signal)
+    if(!response.ok)throw Error([response.error.code,response.error.message].filter(value=>typeof value==='string').join(' '))
+    servingRequest.current.clear()
+    if(!life.current?.signal.aborted){onSaved();onClose()}
+   }catch(e){if(!life.current?.signal.aborted)setError(message(e))}
+   finally{if(!life.current?.signal.aborted)setBusy(false)}
+   return
+  }
+  if(!['read','device_write','benchmark'].includes(effect)){setError('请选择实际影响。');return}
+  const existing=bindings.find(item=>item.definition.action===action&&item.definition.providerId==='mcp:'+row.connectionId&&item.definition.toolName===(effect==='benchmark'?'bench_run':tool.toolName))
+  const body=JSON.stringify({connectionId:row.connectionId,revision:row.revision,...effect==='benchmark'?{}:{toolName:tool.toolName,digest:tool.digest},sessionId:identity.sessionId,expectedBindingRevision:identity.revision,
+   expectedRevision:existing?.revision??0,...existing?{bindingId:existing.bindingRef.bindingId}:{},...effect==='benchmark'?{}:{effect},action,...effect==='device_write'?{targetField:target,risk}:{}})
+  if(request.current?.body!==body)request.current={body,key:crypto.randomUUID()}
+  setBusy(true);setError('')
+  try{await invoke(effect==='benchmark'?'reviewBenchmarkAction':'reviewToolSemantics',{...JSON.parse(body),requestKey:request.current.key},life.current?.signal)
+   if(!life.current?.signal.aborted){onSaved();onClose()}
+  }catch(e){if(!life.current?.signal.aborted)setError(message(e))}
+  finally{if(!life.current?.signal.aborted)setBusy(false)}
+ }
+ return <Dialog title="审核工具语义" onClose={onClose} busy={busy} footer={
+  <div className="ckm-actions"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>取消</Button><Button type="submit" form={formId} variant="primary" disabled={busy||!identity}>{busy?'正在发布…':'确认审核并发布能力'}</Button></div>
+ }>
+  <form id={formId} method="post" aria-label="工具语义审核" onSubmit={e=>{e.preventDefault();void submit()}} aria-busy={busy}>
+   <p>{row.name} · {tool.toolName}</p>
+   <p>审核整个工具及全部参数范围。提供方提示仅供参考，发布能力不会启动设备动作。</p>
+   <p>提供方提示：{tool.destructiveHint?'破坏性':tool.readOnlyHint?'只读':'写入或未声明'}。</p>
+   <div className="ckm-fields"><label className="ckm-field"><span>实际影响</span><DshSelect label="实际影响" value={effect} options={[{value:'read',label:'整个工具只读取证'},{value:'device_write',label:'设备动作，逐次批准'},...row.tools.some(t=>t.toolName==='clus_tool_schema')?[{value:'benchmark',label:'Cluskit 基准测试，二次确认'},{value:'serving_online',label:'Slurm 节点服务准入，二次确认'},{value:'serving_offline',label:'Slurm 节点摘流量，二次确认'}]:[]]} disabled={busy||frozen} onChange={v=>{setEffect(v);setError('')}}/></label>
+    <label className="ckm-field"><span>能力名称</span><SettingsInput name="action" value={serving?'serving.'+servingKind:action} maxLength={120} required readOnly={busy||serving||frozen} onChange={e=>setAction(e.currentTarget.value)}/></label>
+    {effect==='device_write'&&<><label className="ckm-field"><span>目标对象数组字段</span><SettingsInput name="targetField" value={target} maxLength={128} required readOnly={busy} onChange={e=>setTarget(e.currentTarget.value)}/></label>
+     <label className="ckm-field"><span>风险</span><DshSelect label="风险" value={risk} options={[{value:'write',label:'写入'},{value:'destructive',label:'破坏性，二次确认'}]} disabled={busy} onChange={setRisk}/></label>
+     <p>仅执行一次；失联后人工核对。当前适配器没有接入自动查证、取消或回滚。</p></>}
+    {effect==='benchmark'&&<p>将固定基准测试调用与原键查证。取消能力以发布后的审核记录为准；取消回执不代表退出，质量验收与回滚仍须独立核对。</p>}
+    {serving&&<p>{previewing?'正在核对原生服务接口定义…':'将固定 Slurm 节点接口、原请求键和独立状态查证。实际动作须经交付计划预演与双确认；业务探针和稳定窗口另行核验。'}</p>}
+   </div>
+   <OpsDisclosure title="参数与审核依据"><McpSchema schema={serving?servingPreview?.definition.inputSchema:tool.inputSchema}/><p>定义：{serving?servingPreview?.definition.toolDigest??'尚未确认':tool.digest}</p></OpsDisclosure>
+   {error&&<p className="ckm-alert" role="status">{error}</p>}
+  </form>
  </Dialog>
 }
 
 export function McpSettings({connection,connectionId}:{connection:ConnectionHandle;connectionId?:string}){
  const invoke=useCallback<Invoke>((...args)=>mcpInvoke(connection)(...args),[connection])
  const [rows,setRows]=useState<ConnectionRow[]|undefined>(),[error,setError]=useState(''),[note,setNote]=useState('')
- const [edit,setEdit]=useState<{base?:ConnectionRow}>(),[debug,setDebug]=useState<{row:ConnectionRow;tool:ToolRow}>()
+ const [edit,setEdit]=useState<{base?:ConnectionRow}>(),[debug,setDebug]=useState<{row:ConnectionRow;tool:ToolRow}>(),[review,setReview]=useState<{row:ConnectionRow;tool:ToolRow}>()
  const [busy,setBusy]=useState(''),[scopes,setScopes]=useState<Record<string,ScopeDraft>>({}),[scopeConflicts,setScopeConflicts]=useState<ReadonlySet<string>>(()=>new Set())
  const current=useRef<AbortController|undefined>(undefined),mutation=useRef<AbortController|undefined>(undefined)
  const refresh=useCallback(async()=>{
@@ -275,16 +389,16 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     <div className="ckm-tags"><Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag>
      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
     {row.tools.length>0&&<>
-     <div className="ckm-scope"><strong>开放范围策略</strong><p>普通会话仅能另行开放只读工具。写入需逐次确认，破坏性操作需确认两次。</p></div>
+     <div className="ckm-scope"><strong>开放范围策略</strong><p>先审核工具语义，再开放只读范围。设备动作在任务中逐次预演与批准。</p></div>
      <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名</th><th scope="col">风险等级</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">需确认</th><th scope="col">调试</th></tr></thead><tbody>
       {row.tools.map(t=>{
        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       return <tr key={t.toolName}><th scope="row">{t.toolName}</th><td><Tag tone={trust.risk==='destructive'?'danger':trust.risk==='write'||!trust.allowed?'warning':'success'}>{trust.label}</Tag></td>
+       return <tr key={t.toolName}><th scope="row">{t.toolName} <Button variant="ghost" size="sm" disabled={blocked||!!t.schemaError||row.handshakeState!=='healthy'} onClick={()=>setReview({row,tool:t})}>审核语义</Button></th><td><Tag tone={trust.risk==='destructive'?'danger':trust.risk==='write'||!trust.allowed?'warning':'success'}>{trust.label}</Tag></td>
         <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode!=='manual_debug_only'} disabled={blocked||stale}
          onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:trust.risk==='read'?'read_only':'confirmed'})}/>:<span aria-label="待核验">—</span>}</td>
         <td>{trust.allowed&&trust.risk==='read'?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
          onChange={next=>stage(row,t,{ordinary:next})}/>:<span aria-label="不允许开放">—</span>}</td>
-        <td>{trust.risk==='destructive'?'两次':trust.risk==='write'?'一次':'不需要'}</td>
+        <td>{t.semanticEffect==='read'?'不需要':t.semanticEffect?'任务预演':'待审核'}</td>
         <td>{trust.allowed&&trust.risk==='read'?<div className="ckm-debug"><Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>
           <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
            onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动</span></span></div>:<span className="ckm-help">仅只读可试调</span>}</td>
@@ -302,7 +416,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     </footer>
    </article>
   })}
-  <section className="ckm-note"><strong>凭据与输出安全</strong><p>明文仅在专用凭据框短暂输入；列表仅显示是否已保存。远端身份无法核验、工具定义变化或不能证明只读时，不授予自动调用权限。</p></section>
+  <section className="ckm-note"><strong>凭据与输出安全</strong><p>明文仅在专用凭据框短暂输入；列表仅显示是否已保存。旧开放策略不等于语义审核。工具定义或身份变化后，需要重新审核。</p></section>
+  {review&&<SemanticReview row={review.row} tool={review.tool} connection={connection} invoke={invoke} onSaved={()=>{setNote('能力已发布，未启动设备动作。');void refresh()}} onClose={()=>setReview(undefined)}/>}
   {edit&&<Edit {...(edit.base?{base:edit.base}:{})} invoke={invoke} refresh={refresh} onSaved={()=>setNote('已登记 MCP 服务，未建立连接，也未授予任何工具权限。')} onClose={()=>setEdit(undefined)}/>}
   {debug&&<Debug connection={debug.row} tool={debug.tool} invoke={invoke} onClose={()=>setDebug(undefined)}/>}
  </div>

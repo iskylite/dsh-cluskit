@@ -2,7 +2,7 @@ import {useState,useSyncExternalStore} from 'react'
 import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {ContextBreakdownProjection} from '@deepseek-ai/dsh-token-meter/client'
-import {Modal} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {OpsContextPressure} from '../../plugin-rsi-eval/src/context-budget.ts'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {pressureReading,pressureLimitText} from './context-pressure-model.ts'
@@ -33,14 +33,14 @@ function Meter({p,composition}:{p:OpsContextPressure;composition:Parameters<type
  const reading=pressureReading(p.ratio),{over}=pressureLimitText(p)
  const label='上下文已用 '+reading+(over?'，'+over+'已超限':'')
  return <span data-cluskit-ops-pressure="" data-cluskit-session-ui="">
-  <button type="button" className="cluskit-pressure-trigger" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open}
+  <Button size="sm" className="cluskit-pressure-trigger" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open}
    data-over={over||undefined} onClick={()=>setOpen(true)}>
    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" strokeWidth="2">
     <circle cx="8" cy="8" r="6" stroke="var(--dsw-alias-border-l3)"/>
     <circle cx="8" cy="8" r="6" stroke="currentColor" pathLength="100"
      strokeDasharray={Math.min(100,100*p.ratio)+' 100'} transform="rotate(-90 8 8)"/>
    </svg>{reading}{over?' · '+over+'超限':''}
-  </button>
+  </Button>
   <Modal open={open} title={'上下文已用 '+reading} closeLabel="关闭" onClose={()=>setOpen(false)}>
    <PressureDetails p={p} composition={composition}/>
   </Modal>

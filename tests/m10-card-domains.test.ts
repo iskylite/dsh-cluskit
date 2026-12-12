@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import type {Context} from '@deepseek-ai/cordis'
 import {expect,it} from 'vitest'
+import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 import {actOnCard,cardSnapshot,makeProof} from '../packages/plugin-ops-ui/src/cards-domains.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
@@ -33,7 +34,7 @@ function node(db:OpsDatabase,now:number,pod=false){
  })
 }
 it('review syncs a real local MCP catalog, requires applicable risk scopes, and expires old definitions after resync',async()=>{
- const home=directory(),storage=openStore(home,()=>{}),gateway=new Gateway(storage.db,home),db=storage.db
+ const home=directory(),storage=openStore(home,()=>{}),gateway=new Gateway(storage.db,home),db=storage.db,reviewer=installFixtureReadReviewer(db,gateway)
  try{
   gateway.bindAssistant(sid)
   const state=join(home,'peer-state.json'),wire=join(home,'peer-wire.txt')
@@ -47,29 +48,26 @@ it('review syncs a real local MCP catalog, requires applicable risk scopes, and 
   expect(existsSync(wire)).toBe(false)
   await expect(actOnCard(ctx,sid,empty,'rehandshake',undefined,initial,'sync-card',1)).resolves.toBe('refreshed')
   expect((await cardSnapshot(ctx,sid,empty,1,hash)).state).toBe('expired')
-  const proof=await makeProof(ctx,sid,action,{connectionId:saved.connectionId},hash),card=await cardSnapshot(ctx,sid,proof,1,hash)
-  const tools=card.facts.tools as unknown as Array<{name:string;digest:string;allowed:boolean;risk:string}>
-  for(const [toolName,risk] of [['mutating_sample','destructive'],['read_unproven','write'],['bench_run','read']])
-   expect(tools.find(t=>t.name===toolName)).toMatchObject({allowed:true,risk})
-  const invalid=tools.find(t=>t.name==='broken_schema')!
-  expect(invalid.allowed).toBe(false)
-  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:invalid.name,digest:invalid.digest,authorized:true},card,'deny',1)).rejects.toThrow('card_scope_denied')
-  const destructive=tools.find(t=>t.name==='mutating_sample')!
-  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:destructive.name,digest:destructive.digest,authorized:true},card,'confirm-risk',1)).resolves.toBe('applied')
-  expect(gateway.tools(sid)).toMatchObject([{toolName:'mutating_sample',risk:'destructive'}])
-  await expect(gateway.debug({connectionId:saved.connectionId,revision:saved.revision,toolName:destructive.name,digest:destructive.digest,args:{query:'not authorized directly'}})).rejects.toThrow(/tool_not_authorized/)
-  await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:destructive.name,digest:destructive.digest,authorized:false},card,'revoke-risk',1)).resolves.toBe('applied')
+  const unreviewed=await makeProof(ctx,sid,action,{connectionId:saved.connectionId},hash),initialTools=await cardSnapshot(ctx,sid,unreviewed,1,hash)
+  const tools=initialTools.facts.tools as unknown as Array<{name:string;digest:string;allowed:boolean;risk:string}>
+  expect(tools.every(tool=>!tool.allowed)).toBe(true) // Hints and legacy grants are not semantic review.
+  for(const toolName of ['mutating_sample','read_unproven','bench_run','broken_schema']){
+   const tool=tools.find(t=>t.name===toolName)!
+   await expect(actOnCard(ctx,sid,unreviewed,'save_authorized_tools',{toolName,digest:tool.digest,authorized:true},initialTools,'deny-'+toolName,1)).rejects.toThrow('card_scope_denied')
+  }
   const tool=tools.find(t=>t.name==='read_sample')!
-  expect(tool.allowed).toBe(true)
+  reviewer.review({...saved,toolName:tool.name,digest:tool.digest},sid)
+  const proof=await makeProof(ctx,sid,action,{connectionId:saved.connectionId},hash),card=await cardSnapshot(ctx,sid,proof,1,hash)
+  expect((card.facts.tools as typeof tools).find(t=>t.name===tool.name)?.allowed).toBe(true)
   await expect(actOnCard(ctx,sid,proof,'save_authorized_tools',{toolName:tool.name,digest:tool.digest,authorized:true},card,'grant',1)).resolves.toBe('applied')
   expect(gateway.tools(sid)).toMatchObject([{toolName:'read_sample'}]);expect(gateway.tools('ordinary')).toEqual([])
-  expect((await cardSnapshot(ctx,sid,proof,1,hash)).state).toBe('open') // a chosen scope change is not schema drift
+  expect((await cardSnapshot(ctx,sid,proof,1,hash)).state).toBe('open')
   writeFileSync(state,JSON.stringify({inputDrift:true}))
   await gateway.syncTools(saved)
   expect((await cardSnapshot(ctx,sid,proof,1,hash)).state).toBe('expired')
   expect(gateway.tools(sid)).toEqual([])
   expect(readFileSync(wire,'utf8')).not.toContain('tools/call')
- }finally{await gateway.close();storage.close();rmSync(home,{recursive:true,force:true})}
+ }finally{reviewer.close();await gateway.close();storage.close();rmSync(home,{recursive:true,force:true})}
 },15000)
 
 it('publication compares actual workspace bytes before the native write and renders rejections/expiry without pretending success',async()=>{
@@ -78,7 +76,7 @@ it('publication compares actual workspace bytes before the native write and rend
  try{
   bind(db)
   const taskId=new TaskControl(db).createTask(sid,'Publish own artifact'),io=new WorkspaceIO(db,base)
-  const ctx=testContext(db,{rsiEval:{workspace:io}}),action='cluskit.workspace.publish'
+  const ctx=testContext(db,{rsiEval:{workspace:io,workspaceForPublication:async()=>io}}),action='cluskit.workspace.publish'
   const create=async(path:string,value:string)=>{
    const common={sessionId:sid,taskId,expectedRevision:1}
    const artifact=io.stageArtifact({...common,filename:'report.md',text:value,requestKey:'stage-'+path})
@@ -102,7 +100,7 @@ it('publication compares actual workspace bytes before the native write and rend
  }finally{db.close();rmSync(home,{recursive:true,force:true})}
 })
 
-it('benchmark card rechecks actual profile/default epoch and queues only the originally previewed bindings',async()=>{
+it('benchmark protocol 2 rechecks the profile/default epoch and preserves exact bindings before granting any work',async()=>{
  const db=new OpsDatabase(':memory:',true),now=Date.now(),clock=()=>now
  try{
   bind(db);node(db,now)
@@ -118,23 +116,29 @@ it('benchmark card rechecks actual profile/default epoch and queues only the ori
    profiles.publishProfile({draftId:candidate.draftId,expectedRevision:candidate.revision,requestKey:'publish-'+profileId})
   }
   const currentDefault=profiles.setDefault({profileId:'fast',version:1,expectedEpoch:1,requestKey:'initial-default'})
-  const ctx=testContext(db,{cluskitOps:{revisions,previewAdmission:revisions.previewAdmission.bind(revisions),admit:revisions.admit.bind(revisions)}})
+  const ctx=testContext(db,{cluskitOps:{profiles,revisions,previewAdmission:revisions.previewAdmission.bind(revisions),admit:revisions.admit.bind(revisions)}})
   const action='cluskit.benchmark.preview',request={admission:{taskId,targetRef:'n',bindings:[{stepName:'stream',targets:[{objectRef:'n',deviceRefs:[]}]}]}}
   const initial=await makeProof(ctx,sid,action,request,hash),old=await cardSnapshot(ctx,sid,initial,1,hash)
-  expect(old).toMatchObject({state:'open',actions:['lock_and_start','request_revise'],facts:{required:1}})
+  expect(old).toMatchObject({state:'open',actions:['authorize_benchmark_work','request_revise'],facts:{protocol:2,domainReady:false,profile:'fast'}})
+  expect(old.facts.steps).toMatchObject([{name:'stream',auditTargets:['n'],args:JSON.stringify({benchmark:'stream',iterations:1})}])
+  expect(initial.action==='cluskit.benchmark.preview'&&initial.input).toEqual(request)
+  await expect(actOnCard(ctx,sid,initial,'lock_and_start',undefined,old,'old-verb',1)).rejects.toThrow('card_action_not_offered')
   profiles.setDefault({profileId:'second',version:1,expectedEpoch:currentDefault.epoch,requestKey:'move-default'})
   expect((await cardSnapshot(ctx,sid,initial,1,hash)).state).toBe('expired')
-  await expect(actOnCard(ctx,sid,initial,'lock_and_start',undefined,old,'stale-admit',1)).rejects.toThrow('stale_benchmark_admission_preview')
+  await expect(actOnCard(ctx,sid,initial,'authorize_benchmark_work',undefined,await cardSnapshot(ctx,sid,initial,1,hash),'stale-admit',1)).rejects.toThrow('card_action_not_offered')
   expect(db.readTx(d=>d.prepare('SELECT * FROM benchmark_runs').all())).toEqual([])
   const current=await makeProof(ctx,sid,action,request,hash),v=await cardSnapshot(ctx,sid,current,1,hash)
-  await expect(actOnCard(ctx,sid,current,'lock_and_start',undefined,v,'admit-fresh',1)).resolves.toBe('applied')
-  expect(db.readTx(d=>d.prepare('SELECT profile_id,target_ref FROM benchmark_runs WHERE task_id=?').get(taskId))).toEqual({profile_id:'second',target_ref:'n'})
-  expect(db.readTx(d=>d.prepare('SELECT * FROM ops_operations').all())).toEqual([]) // test only approved scheduling, no external adapter
-  expect((await cardSnapshot(ctx,sid,current,1,hash)).state).toBe('settled')
+  expect(v).toMatchObject({state:'open',actions:['authorize_benchmark_work','request_revise'],facts:{protocol:2,domainReady:false,profile:'second'}})
+  expect(v.facts.steps).toMatchObject([{name:'stream',auditTargets:['n'],args:JSON.stringify({benchmark:'stream',iterations:2})}])
+  expect(current.action==='cluskit.benchmark.preview'&&current.input).toEqual(request)
+  expect(current.action==='cluskit.benchmark.preview'&&current.digest).not.toBe(initial.action==='cluskit.benchmark.preview'&&initial.digest)
+  // This read-only fixture cannot adopt/approve work. The separate real DSH
+  // public owner/card suite proves the full typed-command and two-phase path.
+  for(const table of ['benchmark_runs','action_owner_commands','work_mandates','action_mandates','ops_operations','physical_holds'])expect(db.readTx(d=>d.prepare('SELECT * FROM '+table).all())).toEqual([])
  }finally{db.close()}
 })
 
-it('POD card separates signing and activation; an event that invalidates signed coverage produces review, not a false success',async()=>{
+it('POD card signs the ledger but never offers activation without actual service admission; changed coverage is still rechecked',async()=>{
  const db=new OpsDatabase(':memory:',true),now=Date.now()
  try{
   bind(db);node(db,now-20,true)
@@ -166,9 +170,10 @@ it('POD card separates signing and activation; an event that invalidates signed 
   expect(nhcCalls).toBe(0)
   expect((await cardSnapshot(ctx,sid,signing,1,hash)).state).toBe('expired')
   const activation=await makeProof(ctx,sid,action,request,hash),activate=await cardSnapshot(ctx,sid,activation,1,hash)
-  expect(activate).toMatchObject({actions:['activate_in_service'],facts:{stage:'accepted',assetState:'pending_delivery'}})
+  expect(activate).toMatchObject({actions:[],facts:{stage:'accepted',assetState:'pending_delivery',serviceAdmission:'未知（尚未接入实际服务准入）'}})
+  await expect(actOnCard(ctx,sid,activation,'activate_in_service',undefined,activate,'unconnected-service',1)).rejects.toThrow('card_action_not_offered')
   db.writeTx(d=>d.prepare("UPDATE asset_topology_relations SET revision=2,updated_at=? WHERE relation_id='member'").run(now))
-  await expect(actOnCard(ctx,sid,activation,'activate_in_service',undefined,activate,'now-stale',1)).resolves.toBe('requires_review')
+  expect(await pod.activate({podRef:'pod',taskId,revision:1,requestKey:'now-stale',expectedGeneration:1})).toMatchObject({stage:'review_required'})
   expect(db.readTx(d=>d.prepare("SELECT stage FROM pod_deliveries WHERE task_id=?").get(taskId)?.stage)).toBe('review_required')
   expect(db.readTx(d=>d.prepare("SELECT lifecycle_state FROM ops_assets WHERE object_ref='pod'").get()?.lifecycle_state)).not.toBe('in_service')
   expect(nhcCalls).toBe(0)

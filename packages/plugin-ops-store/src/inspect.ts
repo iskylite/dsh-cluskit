@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { OpsDatabase } from './db.ts'
+import { validateArtifactOrigins } from './artifact-origin.ts'
 import { verifySchema } from './migrations.ts'
 
 const stat=(p:string)=>lstatSync(p,{throwIfNoEntry:false})
@@ -81,6 +82,7 @@ export function openStore(home:string, start:(db:OpsDatabase)=>void, options:{pr
       closeSync(openSync(plan.file,'wx',0o600))
     }
     db=new OpsDatabase(plan.file,plan.fresh,!options.preserveVersion)
+    validateArtifactOrigins(db)
     start(db)
     const opened=db
     return {db:opened,close(){try{opened.close()}finally{owner.close()}}}

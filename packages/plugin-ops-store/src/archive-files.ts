@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, writeSync, fsyncSync, realpathSync } from 'node:fs'
 import { dirname, join, basename, sep } from 'node:path'
 
-export const roots=['sessions','uploads','workspace','attachments/v1'] as const
+export const roots=['sessions','uploads','workspace','attachments/v1','cluskit/workspaces'] as const
 export const stat=(p:string)=>lstatSync(p,{throwIfNoEntry:false})
 export const fail=(message:string):never=>{throw new Error(message)}
 export const mkdir=(p:string)=>mkdirSync(p,{recursive:true,mode:0o700})
@@ -57,7 +57,11 @@ export function archiveFiles(dir:string,dest?:string){
  if(!lstatSync(dir).isDirectory())fail('not a directory archive')
  const names=readdirSync(dir).filter(x=>x!=='manifest.json').sort()
  if(!names.includes('cluskit')||names.some(n=>!['sessions','uploads','workspace','attachments','cluskit'].includes(n)))fail('unexpected or missing archive root')
- for(const [p,only] of [['cluskit','ops.db'],['attachments','v1']] as const){if(names.includes(p)&&(!lstatSync(join(dir,p)).isDirectory()||readdirSync(join(dir,p)).join()!==only))fail('unexpected archive content: '+p)}
+ if(!lstatSync(join(dir,'cluskit')).isDirectory())fail('unexpected archive content: cluskit')
+ const cluskit=readdirSync(join(dir,'cluskit'))
+ if(!cluskit.includes('ops.db')||cluskit.some(name=>name!=='ops.db'&&name!=='workspaces')||
+  cluskit.includes('workspaces')&&!lstatSync(join(dir,'cluskit','workspaces')).isDirectory())fail('unexpected archive content: cluskit')
+ if(names.includes('attachments')&&(!lstatSync(join(dir,'attachments')).isDirectory()||readdirSync(join(dir,'attachments')).join()!=='v1'))fail('unexpected archive content: attachments')
  const scanned=scan(dir,names,dest)
  if(!scanned.entries.some(e=>e.path==='cluskit/ops.db'&&e.kind==='file'))fail('missing database file')
  for(const root of roots){const e=scanned.entries.find(x=>x.path===root);if(e&&e.kind!=='dir')fail('expected managed directory: '+root)}

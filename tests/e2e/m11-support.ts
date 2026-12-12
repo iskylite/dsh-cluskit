@@ -1,6 +1,24 @@
 import {expect,type Page,type TestInfo} from '@playwright/test'
 export {openWithAuth as authenticate} from './m9-support.ts'
 
+// Reply only to the frozen, single-input policy check actually received over HTTP.
+export function policyProposal(messages:unknown,expected:string,reply:string){
+ if(!Array.isArray(messages))throw Error('Missing Router messages')
+ for(const message of [...messages].reverse()){
+  if(message?.role!=='user')continue
+  const blocks=typeof message.content==='string'?[message.content]:message.content.map((part:{text?:string})=>part.text??'')
+  for(const text of [...blocks].reverse()){
+   let batch
+   try{batch=JSON.parse(text)}catch{continue}
+   if(!Array.isArray(batch?.inputs))continue
+   const [input]=batch.inputs
+   if(batch.inputs.length!==1||input?.content!==expected||!input.inputId)throw Error('Unexpected policy Router batch')
+   return {decisions:[{inputId:input.inputId,intents:[{kind:'ignore',quote:input.content,reply}]}]}
+  }
+ }
+ throw Error('Missing policy Router batch')
+}
+
 // The sidebar buttons are present on the static shell, before its initial
 // sessions projection and Composer permissions have been delivered by DSH.
 export async function awaitNativeWorkspace(page:Page){
@@ -24,7 +42,7 @@ const tabName={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与
 /** Open the installed DSH Settings shell through its native sidebar control,
  * then discover the Cluskit contribution by the same accessible navigation
  * used by an operator. No synthetic settings route or DOM class dependency. */
-export async function openSettingsPage(page:Page,section:keyof typeof tabName,{settleFirstRun=false}={}){
+export async function openCluskitSettings(page:Page,{settleFirstRun=false}={}){
  const onboarding=page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i})
  const preview=page.getByRole('dialog',{name:/^preview notice$/i})
  if(settleFirstRun){
@@ -89,6 +107,11 @@ export async function openSettingsPage(page:Page,section:keyof typeof tabName,{s
  const entry=modal.getByRole('button',{name:'Cluskit 运维',exact:true})
  await expect(entry).toHaveCount(1)
  if(await entry.getAttribute('aria-current')!=='true')await entry.click()
+ return {modal,dismiss}
+}
+
+export async function openSettingsPage(page:Page,section:keyof typeof tabName,{settleFirstRun=false}={}){
+ const {modal,dismiss}=await openCluskitSettings(page,{settleFirstRun})
  const tabs=modal.getByRole('tablist',{name:'Cluskit 运维设置',exact:true})
  await expect(tabs.getByRole('tab')).toHaveCount(4)
  const target=tabs.getByRole('tab',{name:tabName[section],exact:true})

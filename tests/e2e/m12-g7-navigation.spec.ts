@@ -1,3 +1,4 @@
+import {openCardReview} from './card-review-support.ts'
 import {expect,test,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
@@ -6,10 +7,45 @@ import {hplTitle,invoke,openAssistant,openOrdinary,prepareHistory,rcclOperation,
 import {arrangeG7Assistant,authoritativeOps,g7Credential,prepareG7Peer,startG7Host} from './m12-g7-support.ts'
 import {chooseMenuItem} from './native-controls.ts'
 
-async function branded(p:Page){
- await expect(p).toHaveTitle(/(?:^| — )DeepSeek OPS-HARNESS$/u)
- // 侧栏品牌是 SVG 词标（原生 BrandWordmark 几何 + OPS-HARNESS 徽章），不是文本节点。
- await expect(p.locator('[data-cluskit-wordmark]')).toBeVisible()
+const official='@deepseek-ai/dsh-client-ui-brand-official'
+const sidebarMark=(p:Page)=>p.locator('[data-slot="sidebar.brand.mark"]')
+const sidebarName=(p:Page)=>p.locator('[data-slot="sidebar.brand.name"]')
+// The pinned npm Web host loads ui-brand-official. Its two SVGs are the
+// original UI; the version-copy badge belongs only to a non-official build.
+async function nativeIdentity(p:Page){
+ await expect(p).toHaveTitle(/(?:^| — )DeepSeek Harness$/u)
+ await expect(p.locator('[data-cluskit-wordmark],[data-cluskit-brand-mark],[data-cluskit-version]')).toHaveCount(0)
+ const mark=sidebarMark(p),name=sidebarName(p)
+ for(const slot of [mark,name]){
+  await expect(slot).toHaveAttribute('data-plugin',official)
+  await expect(slot.locator('[data-copy-version]')).toHaveCount(0)
+  await expect(slot.locator('svg')).toBeVisible()
+  await expect(slot.locator('svg')).toHaveAttribute('aria-hidden','true')
+ }
+ const assets='third_party/deepseek-harness/packages/client/ui-primitives/src/client'
+ const fish=await readFile(join(assets,'FishLogo.tsx'),'utf8')
+ const path=/export const FISH_LOGO_PATH = '([^']+)'/u.exec(fish)?.[1]
+ if(!path)throw Error('Missing pinned FishLogo path')
+ await expect(mark.locator('svg')).toHaveAttribute('viewBox','0 0 23.16 17.04')
+ await expect(mark.locator('svg path')).toHaveAttribute('d',path)
+ const lettering=await readFile(join(assets,'BrandWordmark.tsx'),'utf8')
+ const paths=Array.from(lettering.matchAll(/<path d="([^"]+)"/gu),match=>match[1])
+ expect(paths.length).toBeGreaterThan(0)
+ await expect(name.locator('svg')).toHaveAttribute('viewBox','26 0 156 24')
+ expect(await name.locator('svg path').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('d')))).toEqual(paths)
+ await expect(name.locator('svg > rect[width="52"][height="14"]')).toHaveCount(1)
+ return path
+}
+
+async function nativeRail(p:Page,path:string){
+ const toggle=p.locator('[data-sidebar-toggle]')
+ await toggle.click()
+ await expect(sidebarName(p)).toHaveCount(0)
+ await expect(sidebarMark(p)).toHaveAttribute('data-plugin',official)
+ await expect(toggle.locator('[data-slot="sidebar.brand.mark"] svg path')).toHaveAttribute('d',path)
+ await toggle.click()
+ await nativeIdentity(p)
+ await expect(p.getByTestId('cluskit-policy')).toBeVisible()
 }
 const right=(p:Page)=>p.locator('[data-sidebar-right-session]')
 const tasks=(p:Page)=>p.getByTestId('cluskit-todo-panel')
@@ -41,7 +77,8 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   host=await startG7Host(p,g7Credential)
   await openWithAuth(page,context,host,true)
   await openAssistant(page)
-  await branded(page)
+  const fishPath=await nativeIdentity(page)
+  await nativeRail(page,fishPath)
   expect(assistantIdentity(p.home)).toBe(sessionId)
   proofStep='publish and prove real file bytes'
   const {artifactId}=await invoke<{artifactId:string}>(page,'cluskit.rsi/stageArtifact',{
@@ -56,7 +93,8 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   const card=page.locator('[data-action-card='+JSON.stringify(cardId)+']')
   await expect(card.getByTestId('cluskit-business-card')).toBeVisible()
   await nativeComposer(page).fill(phase.draft)
-  await card.getByRole('button',{name:'查看详情',exact:true}).click()
+  const chartReview=await openCardReview(page,cardId)
+  await chartReview.getByRole('button',{name:'全部性能图表',exact:true}).click()
   await expect(right(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')).toBeVisible()
   await expect(nativeComposer(page)).toContainText(phase.draft)
   await details(page)
@@ -114,13 +152,14 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await expect(confirm).toHaveCount(0)
   proofStep='follow up from asset topology preserving the original draft'
   await details(page)
-  await right(page).getByRole('button',{name:'在对话中引用续办',exact:true}).click()
-  await expect(tasks(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
-  await expect(tasks(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()
+  await right(page).getByRole('button',{name:'补充任务',exact:true}).click()
+  await expect(right(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
+  await expect(right(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()
+  await expect(tasks(page).locator('textarea,input,form,select')).toHaveCount(0)
   await expect(nativeComposer(page)).toContainText(phase.draft)
 
   await openOrdinary(page)
-  await branded(page)
+  await nativeIdentity(page)
   await expect(right(page).locator('[data-cluskit-dock-tab],.cluskit-business-card')).toHaveCount(0)
   await expect(nativeComposer(page)).toBeVisible()
   expect(peer.posts()).toEqual([])

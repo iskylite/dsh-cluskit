@@ -13,7 +13,7 @@ export interface FixtureReceipt {model:string;phase:'enter'|'complete'|'interrup
 export interface FixturePost {model:string;bytes:number;sha256:string;output:number;tools:string[];privateSection:boolean;ordinary:boolean}
 /** The constrained test peer implements only Messages on 127.0.0.1. The
  * launched app uses its real pinned native HTTP adapter and wire guard. */
-export async function prepareOfflineAdapter(home:string,{workerName=workerModel}:{workerName?:string}={}){
+export async function prepareOfflineAdapter(home:string,{workerName=workerModel,routerProposal}:{workerName?:string;routerProposal?:(messages:unknown,model:string)=>object}={}){
  const receipts:FixtureReceipt[]=[],posts:FixturePost[]=[]
  let letFirstFinish!:()=>void,firstFinished=false
  const firstGate=new Promise<void>(r=>{letFirstFinish=r})
@@ -37,7 +37,7 @@ export async function prepareOfflineAdapter(home:string,{workerName=workerModel}
    const ordinary=payload.includes('M9 普通会话工具隔离检查')
    const isFirst=!title&&!ordinary&&body.model===routerModel
    if(!title)posts.push({model:body.model,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),output:body.max_tokens,
-    tools:(body.tools??[]).map(t=>t.name),ordinary,privateSection:JSON.stringify(body.messages).includes('经授权的运维上下文')})
+    tools:(body.tools??[]).map(t=>t.name),ordinary,privateSection:/经授权的运维上下文|内部Router批次索引/u.test(payload)})
    if(!title&&!ordinary)receipts.push({model:body.model,phase:'enter'})
    let complete=false
    res.on('close',()=>{if(!title&&!ordinary&&!complete)receipts.push({model:body.model,phase:'interrupted'})})
@@ -46,6 +46,17 @@ export async function prepareOfflineAdapter(home:string,{workerName=workerModel}
    const prefix=title?'隔离 M9 标题':ordinary?'M9 普通会话回执':isFirst?'M9 本地首轮进行中':'M9 本地下回合'
    send('message_start',{message:{id:'msg_m9_loopback_'+posts.length,type:'message',role:'assistant',model:body.model,
     content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:35,output_tokens:0}}})
+   if(routerProposal&&body.tools?.some(t=>t.name==='assistant_router_propose')){
+    const args=routerProposal(body.messages,body.model)
+    send('content_block_start',{index:0,content_block:{type:'tool_use',id:'policy-proposal-'+posts.length,name:'assistant_router_propose',input:{}}})
+    if(isFirst)await firstGate
+    if(res.destroyed)return
+    send('content_block_delta',{index:0,delta:{type:'input_json_delta',partial_json:JSON.stringify(args)}})
+    send('content_block_stop',{index:0})
+    send('message_delta',{delta:{stop_reason:'tool_use',stop_sequence:null},usage:{output_tokens:68}})
+    send('message_stop',{})
+    complete=true;receipts.push({model:body.model,phase:'complete'});res.end();return
+   }
    send('content_block_start',{index:0,content_block:{type:'text',text:''}})
    send('content_block_delta',{index:0,delta:{type:'text_delta',text:prefix}})
    if(isFirst)await firstGate
@@ -66,11 +77,12 @@ export async function prepareOfflineAdapter(home:string,{workerName=workerModel}
  }
  try{
   const a=server.address();if(!a||typeof a==='string')throw Error('could not establish test loopback')
+  const maxTokens=routerProposal?4096:128
   const patch=join(home,'profiles','cluskit-web','cordis.patch.yml')
   await writeFile(patch,JSON.stringify([{id:'llm-deepseek',config:{
     baseURL:'http://127.0.0.1:'+a.port,
-    apiKeyEnv:Object.keys(fixtureCredential)[0],maxTokens:128,thinking:'disabled',
-    models:[routerModel,workerModel].map(id=>({id,name:id===workerModel?workerName:id,contextWindow:131072,maxTokens:128})),
+    apiKeyEnv:Object.keys(fixtureCredential)[0],maxTokens,thinking:'disabled',
+    models:[routerModel,workerModel].map(id=>({id,name:id===workerModel?workerName:id,contextWindow:131072,maxTokens})),
   }}]),{flag:'wx',mode:0o600})
   return {receipts:()=>[...receipts],posts:()=>[...posts],release:()=>{if(!firstFinished){firstFinished=true;letFirstFinish()}},close}
  }catch(e){await close();throw e}

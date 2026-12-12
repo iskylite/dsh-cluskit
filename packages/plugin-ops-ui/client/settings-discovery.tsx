@@ -26,7 +26,7 @@ const digest=/^[0-9a-f]{64}$/u
 export function reviewedDiscoverySource(c:ConnectionRow|undefined):DiscoveryBinding|null{
  if(!c?.enabled||c.handshakeState!=='healthy')return null
  const entries=tools.map(([name])=>c.tools.find(t=>t.toolName===name))
- if(!entries.every(r=>r?.readOnlyHint===true&&r.destructiveHint!==true&&r.schemaError===null&&digest.test(r.digest)))return null
+ if(!entries.every(r=>r?.semanticEffect==='read'&&r.readOnlyHint===true&&r.destructiveHint!==true&&r.schemaError===null&&digest.test(r.digest)))return null
  return {revision:c.revision,discoverDigest:entries[0]!.digest,statusDigest:entries[1]!.digest,streamDigest:entries[2]!.digest}
 }
 const fail=(code:string):never=>{throw Error(code)}
@@ -94,6 +94,7 @@ function safeError(e:unknown){
  const v=e instanceof Error?e.message.toLowerCase():''
  if(/quarantine/u.test(v))return '恢复隔离中暂不能保存发现计划。'
  if(/conflict/u.test(v))return '配置已变化，当前草稿已保留。请重新核对最新设置。'
+ if(/mcp_semantics_review_required/u.test(v))return '发现工具的只读语义尚未审核或已失效。请重新审核三项工具，再刷新发现来源。'
  if(/source_unavailable|policy_unverified|stale_definition/u.test(v))return '发现来源不可用。先核对连接、握手状态和只读能力，再重新复核。'
  if(/discovery_name/u.test(v))return '请输入 1 到 120 字的计划名称。'
  if(/timezone|time.zone/u.test(v))return '请输入有效 IANA 时区，例如 UTC 或 Asia/Shanghai。'
@@ -174,7 +175,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
    <div className="ckd-actions"><Button variant="primary" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
     <Button variant="outline" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button></div>
    {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}
-    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先在上方登记并测试连接。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
+    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先同步能力，逐项审核 discover、task_status 和 task_stream 的只读语义，再刷新发现来源。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
    {draft&&<fieldset disabled={busy}>
     <legend>{draft.planId?'编辑发现计划':'新增发现计划'}</legend>
     <div className="ckd-fields">

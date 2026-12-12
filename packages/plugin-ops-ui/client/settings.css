@@ -10,22 +10,13 @@
 .cluskit-settings [role=tabpanel] { min-inline-size: 0; overflow-wrap: anywhere; }
 .ck-settings-input { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; }
 .ck-settings-input > input { inline-size: 100%; }
-.ck-settings-textarea {
-  box-sizing: border-box;
+.ck-settings-textarea.cluskit-multiline {
   inline-size: 100%;
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 5px 8px;
-  border: .5px solid var(--dsw-alias-border-l4);
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
   line-height: 1.5;
-  resize: vertical;
 }
-.ck-settings-textarea:focus { outline: none; border-color: var(--dsw-alias-state-business-primary); }
-.ck-settings-textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .ck-settings-radio {
   display: flex;
   align-items: flex-start;

@@ -52,3 +52,6 @@
 }
 .cluskit-card-sources { font-size: 12px; margin-block: 6px; }
 .cluskit-card-sources > button { margin: 3px; }
+/* Harness Modal owns viewport padding; its consumer caps and scrolls content. */
+.cluskit-business-modal { max-height: 100%; }
+.cluskit-business-modal-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }

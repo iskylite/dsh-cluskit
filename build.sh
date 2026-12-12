@@ -9,19 +9,19 @@ DEFAULT_OUT_DIR="$ROOT_DIR/dist"
 OUT_DIR="$DEFAULT_OUT_DIR"
 CUSTOM_RELEASE_OUTPUT=""
 DRY_RUN=0
+COMPARISON=0
 FORWARD_ARGS=()
 
 usage() {
   cat <<'EOF'
 Usage: ./build.sh [options]
 
-一键打包 macOS 桌面版（默认复用本地缓存的锁定上游并输出到 ./dist/）。
+仅构建 macOS 桌面版体积对照件。当前缺少原生接管接口，禁止安装和运行。
 
 常用选项:
-  --fast                     跳过打包后的隔离启动检查（等价于 --no-check）
+  --comparison-only          必须显式指定，仅用于体积与签名比对，非交付件
   --offline                  离线模式（传给 release-desktop.mjs 的 pnpm --offline）
-  --install                  打包并安装到 ~/Applications/DeepSeek OPS-HARNESS.app
-  --repack <signed.app>      复用已签名的同版本 App 快速重打（仅 dmg）
+  --install / --repack / --check   暂停，--fast、--no-check 不解除限制
   --target <dmg|directory>   输出格式，默认 dmg
   --out-dir <dir>            最终产物复制目录，默认 ./dist
   --dry-run                  仅打印打包计划，不执行构建或校验工作区干净度
@@ -32,6 +32,7 @@ Usage: ./build.sh [options]
 
 环境变量:
   CLUSKIT_NODE_BIN           显式指定 Node 24.22.3 可执行文件路径
+  CLUSKIT_COMPARISON_TOOLS_SHA256  仅对照：允许经独立核验的构建脚本差异，不接受业务或依赖改动
 EOF
 }
 
@@ -40,6 +41,11 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       usage
       exit 0
+      ;;
+    --comparison-only)
+      COMPARISON=1
+      FORWARD_ARGS+=("$1")
+      shift
       ;;
     --fast)
       FORWARD_ARGS+=("--no-check")
@@ -140,7 +146,9 @@ fi
 
 export PATH="$(dirname "$NODE_BIN"):$PATH"
 
-if [[ "$DRY_RUN" -eq 0 ]]; then
+# Comparison tools can be independently fingerprinted. release-desktop still
+# rejects any worktree delta outside that exact allowlist before staging HEAD.
+if [[ "$DRY_RUN" -eq 0 && ( "$COMPARISON" -eq 0 || -z "${CLUSKIT_COMPARISON_TOOLS_SHA256:-}" ) ]]; then
   DIRTY="$(git status --porcelain --untracked-files=normal)"
   if [[ -n "$DIRTY" ]]; then
     echo "错误: 正式打包要求 Git 工作区干净（scripts/release-desktop.mjs 会校验源码提交）。" >&2
@@ -192,15 +200,17 @@ if [[ -z "$CUSTOM_RELEASE_OUTPUT" ]]; then
   for item in "$RELEASE_OUTPUT"/*; do
     name="$(basename "$item")"
     dest="$OUT_DIR/$name"
+    if [[ -e "$dest" || -L "$dest" ]]; then
+      echo "已有产物，拒绝覆盖：$dest" >&2; exit 1
+    fi
     if [[ -d "$item" ]]; then
-      rm -rf "$dest"
       /usr/bin/ditto "$item" "$dest"
     else
-      mv -f "$item" "$dest"
+      mv -n "$item" "$dest"
     fi
     echo "    -> $dest"
   done
   shopt -u nullglob
 fi
 
-echo "==> 打包完成，耗时 ${ELAPSED}s"
+echo "==> 对照构建完成（非交付件，禁止安装或运行），耗时 ${ELAPSED}s"

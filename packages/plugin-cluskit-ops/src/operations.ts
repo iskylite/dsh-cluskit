@@ -8,7 +8,7 @@ import {acquirePhysicalHolds,releasePhysicalHolds,beginRecoveryLookup,confirmRec
 import {enqueueLookup,scheduleNext,settleLookup} from './outbox.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Db=Parameters<Parameters<Store['readTx']>[0]>[0]
-type Provider=Pick<CluskitPool,'providerId'|'catalogDigest'|'dispatch'|'lookup'>
+type Provider=Pick<CluskitPool,'providerId'|'catalogDigest'|'dispatch'|'lookup'>&{readonly requiresActionPermit?:boolean}
 export interface DispatchRequest{
  taskId:string;stepId:string;requestKey:string;generation:number;taskRevision:number;controlRevision:number;runRevision:number;stepRevision:number;frozen:FrozenBenchmarkPreflight
 }
@@ -67,6 +67,7 @@ export class OperationEngine{
    const old=d.prepare('SELECT o.operation_id,o.task_id,o.step_id,b.input_digest FROM ops_operations o LEFT JOIN ops_operation_bindings b USING(operation_id) WHERE o.provider_id=? AND o.request_key=?').get(provider,q.requestKey)
    if(old){if(old.task_id!==q.taskId||old.step_id!==q.stepId||old.input_digest!==signature)throw Error('benchmark_original_key_conflict')
     return {fresh:false as const,opId:String(old.operation_id)}}
+   if(this.pool.requiresActionPermit)throw Error('needs_action_adoption')
    const t=d.prepare("SELECT * FROM tasks WHERE id=? AND task_kind='benchmark'").get(q.taskId)
    const s=d.prepare('SELECT s.*,r.target_ref,r.task_id,r.revision AS run_revision,r.dispatch_paused FROM benchmark_steps s JOIN benchmark_runs r USING(run_id) WHERE s.step_id=? AND r.task_id=?').get(q.stepId,q.taskId)
    const runtime=d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!

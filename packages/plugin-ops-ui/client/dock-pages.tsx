@@ -1,5 +1,10 @@
-import {useCallback,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react'
+import {useCallback,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {Button,Checkbox,Input,SegmentedTabs,Tag as DshTag,type SegmentedTab,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {NhcResult} from '@cluskit/plugin-cluster-ledger'
+import {ReceiptReconcile} from './receipt-reconcile.tsx'
+import {ReceiptPreview,type ReceiptFileActions} from './receipt-preview.tsx'
+import {BenchmarkOwnerRequest,benchmarkProfileChoice,type BenchmarkDraftOptions} from './benchmark-draft.tsx'
+import type {BenchmarkDraftResult,BenchmarkDraftRequest} from '@cluskit/plugin-ops-store'
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
 import type {
@@ -9,22 +14,34 @@ import {emptyPoll,pollProfiles,startDockPoll,type PollReading} from './dock-poll
 import {BenchmarkChartView,ClusterTrendCharts} from './chart-view.tsx'
 import type {TrendChartData} from './chart-data.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
+import {localStop} from './local-stop.ts'
 import {taskLabel} from './model.ts'
+import type {AssistantStore} from './model.ts'
+import {RuntimeTaskPanel,type RuntimeCall} from './runtime-task.tsx'
+import {runtimeDockCall} from './dock-runtime-call.ts'
+import {HealthMonitor,type HealthUri} from './health-monitor.tsx'
+import {ServingPlan,type ServingUri} from './serving-plan.tsx'
+import {IncidentWorkOrder} from './incident-work-order.tsx'
+import {IncidentInvestigation,type IncidentDetail,type InvestigationTarget} from './incident-investigation.tsx'
 export type DockKind='cluskit-matter-detail'|'cluskit-asset-topology'|'cluskit-perf-chart'|'cluskit-bench-revise'
 export const dockKinds={
  'cluskit-matter-detail':'事项详情','cluskit-asset-topology':'资产台账与拓扑','cluskit-perf-chart':'性能曲线','cluskit-bench-revise':'基准修订预演',
 } satisfies Record<DockKind,string>
-type UiMethod='dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'
+type UiMethod='benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'
 type BenchMethod='reconcileUnknown'|'previewRevision'|'reviseAccepted'|'skipStep'
 type PodMethod='runNhc'|'activate'|'accept'
-type IncidentMethod='detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'
+type IncidentMethod='manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
 type LedgerMethod='assetDetail'|'clusterTrends'|'listDiscoveryPlans'|'scanNow'|'manualRegister'|'previewTopologyEdit'|'commitTopologyEdit'
-type Uri=`cluskit.ui/${UiMethod}`|`cluskit.bench/${BenchMethod}`|`cluskit.pod/${PodMethod}`|`cluskit.incident/${IncidentMethod}`|`cluskit.ledger/${LedgerMethod}`
+type Uri='cluskit.rsi/reconcilePublication'|`cluskit.ui/${UiMethod}`|`cluskit.bench/${BenchMethod}`|`cluskit.pod/${PodMethod}`|`cluskit.incident/${IncidentMethod}`|`cluskit.ledger/${LedgerMethod}`|HealthUri|ServingUri|'cluskit.delivery/read'
 export type DockCall=<T>(route:Uri,request:object,signal?:AbortSignal)=>Promise<T>
 type Read<T>={value:T|null;loading:boolean;error:boolean;refresh:()=>void}
 type Open=(kind:DockKind)=>void
 export interface DockBase {
  target:DockTarget; call:DockCall; visible:boolean; signal:AbortSignal; quarantined:boolean
+ assistantStore?:AssistantStore
+ fileActions?:ReceiptFileActions|undefined
+ synchronizing?:boolean
+ canReference?:boolean
  open:Open; openFiles:(path?:string)=>void; reference:()=>void; locate:()=>void; refreshScope:(signal:AbortSignal)=>Promise<void>
 }
 const text=(v:unknown)=>typeof v==='string'?v.slice(0,360):''
@@ -33,6 +50,7 @@ const visibleCell=(a:unknown)=>typeof a==='number'&&Number.isFinite(a)?String(a)
 const problem=(error:unknown)=>{
  const s=error instanceof Error?error.message:''
  if(/conflict|stale|revision|changed|drift/u.test(s))return '记录已变化，请重新核对当前信息。'
+ if(/incident_recovery_already_verified|incident_recovery_refresh_pending/u.test(s))return '当前服务核验状态已变化，请查看最新状态。'
  if(/quarantine/u.test(s))return '恢复隔离期间不能执行此操作。'
  if(/scope|forbidden|unauthor|owner/u.test(s))return '当前会话没有该事项的操作权限。'
  return '未能完成此操作。请核对依据、权限和连接后再试。'
@@ -56,32 +74,33 @@ function Wait<T>({read}:{read:Read<T>}){
  return read.error?<div className="cluskit-dock-warn" role="alert">未能读取记录。 <Button variant="outline" size="sm" onClick={read.refresh}>重试</Button></div>
   :<p role="status" className="cluskit-dock-info">正在读取记录…</p>
 }
-function useRead<T>(base:Pick<DockBase,'target'|'signal'|'visible'|'call'>,route:Uri,query:object):Read<T>{
+function useRead<T>(base:Pick<DockBase,'target'|'signal'|'visible'|'call'>,route:Uri,query:object,sourceVersion=''):Read<T>{
  const wire=JSON.stringify(query)
- const [rev,bump]=useState(0),[state,set]=useState<{key:string;value:T|null;error:boolean;loading:boolean}>({key:'',value:null,error:false,loading:true})
+ const [rev,bump]=useState(0),[state,set]=useState<{key:string;version:string;value:T|null;error:boolean;loading:boolean}>({key:'',version:'',value:null,error:false,loading:true})
  const key=JSON.stringify([base.target.sessionId,base.target.taskId,route,wire])
+ const version=JSON.stringify([rev,sourceVersion])
  const request=useMemo(()=>JSON.parse(wire) as object,[wire])
  const refresh=useCallback(()=>bump(x=>x+1),[])
  useLayoutEffect(()=>{
   if(!base.visible||base.signal.aborted)return
   const active=new AbortController(),signal=AbortSignal.any([active.signal,base.signal])
-  set(old=>({key,value:old.key===key?old.value:null,loading:true,error:false}))
+  set(old=>({key,version,value:old.key===key?old.value:null,loading:true,error:false}))
   void base.call<T>(route,request,signal).then(value=>{
-   if(!signal.aborted)set({key,value,loading:false,error:false})
+   if(!signal.aborted)set({key,version,value,loading:false,error:false})
   },()=>{
-   if(!signal.aborted)set(old=>({key,value:old.key===key?old.value:null,loading:false,error:true}))
+   if(!signal.aborted)set(old=>({key,version,value:old.key===key?old.value:null,loading:false,error:true}))
   })
   return ()=>active.abort()
- },[rev,key,base.call,base.signal,base.visible,route,request])
- return {value:base.visible&&state.key===key?state.value:null,loading:state.key!==key||state.loading,error:state.key===key&&state.error,refresh}
+ },[version,key,base.call,base.signal,base.visible,route,request])
+ return {value:base.visible&&state.key===key?state.value:null,loading:state.key!==key||state.version!==version||state.loading,error:state.key===key&&state.error,refresh}
 }
 function useCommand(b:DockBase,refresh:()=>void){
  const [busy,setBusy]=useState(false),[message,setMessage]=useState<string|null>(null)
  const active=useRef<AbortController|null>(null)
  const keys=useRef(new Map<string,string>())
  useLayoutEffect(()=>()=>{active.current?.abort();active.current=null},[b.visible,b.target.sessionId,b.target.taskId,b.signal])
- const run=async <T,>(route:Uri,q:object,{write=true,allowQuarantine=false,withKey=true}={}):Promise<T|null>=>{
-  if(active.current||!b.visible||b.signal.aborted||write&&b.quarantined&&!allowQuarantine)return null
+ const run=async <T,>(route:Uri,q:object,{write=true,allowQuarantine=false,withKey=true,verify}:{write?:boolean;allowQuarantine?:boolean;withKey?:boolean;verify?:(reply:T,key:string|undefined)=>boolean}={}):Promise<T|null>=>{
+  if(active.current||!b.visible||b.signal.aborted||write&&(b.synchronizing||b.quarantined&&!allowQuarantine))return null
   const c=new AbortController(),signal=AbortSignal.any([c.signal,b.signal]),digest=route+'\n'+JSON.stringify(q)
   let request=q
   if(write&&withKey){
@@ -96,6 +115,7 @@ function useCommand(b:DockBase,refresh:()=>void){
   try{
    const result=await b.call<T>(route,request,signal)
    if(signal.aborted)return null
+   if(verify&&!verify(result,keys.current.get(digest)))throw Error('reply_changed')
    if(write){
     keys.current.delete(digest)
     // Keep Composer/Todo targets on the same confirmed revision as this
@@ -114,67 +134,132 @@ function useCommand(b:DockBase,refresh:()=>void){
    if(active.current===c){active.current=null;if(!signal.aborted)setBusy(false)}
   }
  }
- return {busy,message,run}
+ return {busy:busy||b.synchronizing===true,message,run}
 }
 function Feedback({value}:{value:string|null}){return value?<p className="cluskit-dock-info" role="status">{value}</p>:null}
-function actionLabel(b:DockOverview){return b.task.controlIntent==='pause'?'恢复推进':'暂停新工作'}
+function canResume(b:DockOverview){return b.task.controlIntent==='pause'||b.task.status==='interrupted'}
+function actionLabel(b:DockOverview){return canResume(b)?'恢复推进':'暂停新工作'}
 function useTaskControl(b:DockBase,o:DockOverview,refresh:()=>void){
  const c=useCommand(b,refresh)
- return {...c,action:()=>c.run('cluskit.ui/control',{...b.target,intent:o.task.controlIntent==='pause'?'run':'pause',
-   expectedControlRevision:o.task.controlRevision,reason:o.task.controlIntent==='pause'?'用户在事项详情继续任务':'用户在事项详情暂停新工作'},{withKey:false}),
+ const [uncertain,mark]=useState<string|null>(null)
+ const snapshot=b.assistantStore?.snapshot()
+ const plan=!b.quarantined&&b.visible&&!b.signal.aborted&&!b.synchronizing?localStop(snapshot,b.target,o):undefined
+ const unknown=!!plan&&uncertain===plan.key
+ const stop=async()=>{
+  if(!plan||unknown||c.busy||localStop(b.assistantStore?.snapshot(),b.target,o)?.key!==plan.key)return
+  const result=await c.run<{id:string;status:string;controlIntent:string}>('cluskit.ui/control',plan.request,{withKey:false})
+  if(!b.signal.aborted&&(!result||result.id!==o.task.id||result.controlIntent!=='stop'||result.status!=='cancelled')){
+   mark(plan.key)
+   b.assistantStore?.refresh()
+   refresh()
+  }
+ }
+ return {...c,plan,stop,unknown,action:()=>c.run('cluskit.ui/control',{...b.target,intent:canResume(o)?'run':'pause',
+   expectedControlRevision:o.task.controlRevision,reason:canResume(o)?'用户在事项详情继续任务':'用户在事项详情暂停新工作'},{withKey:false}),
   allowed:!b.quarantined&&o.task.controlIntent!=='stop'&&['active','waiting_user','interrupted'].includes(o.task.status)}
 }
-function useIncidentRead(b:DockBase,incident:DockIncident){
- return useRead<IncidentDetail>(b,'cluskit.incident/detail',{incidentId:incident.id})
-}
-type IncidentDetail={incidentId:string;taskId:string|null;targetRef:string;stepNo:number;observeOnly:true;status:string;revision:number
- nhcEvidenceId:string|null;readOnly:boolean;partsReplaced:boolean;observationIds:string[];
- hypotheses:{hypothesisId:string;summary:string;supportingObservationIds:string[];counterObservationIds:string[]}[]}
-const incidentStages=['只读观测采集','根因调查','物理隔离与现场维护','独立健康检查复检','人工签署修复验收']
+const incidentStages=['只读观测采集','根因调查','人工维护登记','独立健康检查复检','人工签署修复验收']
 const incidentPhases:Record<string,string>={completed:'已完成',in_progress:'当前阶段',failed:'未通过',pending:'尚未开始',blocked:'待核对'}
+const workOrderLabels:Record<string,string>={
+ queued:'待核对排空状态',claimed_unknown:'已领取，排空结果待核对',withdrawn:'排空核对已撤回',not_drained:'未确认排空',
+ waiting_ticket:'等待人工维修回报',awaiting_rediscovery:'待核对维修后身份',
+ running:'复检已登记，结果待核对',superseded:'复检依据已变化',unhealthy:'独立复检未通过',recheck_verified:'本次独立复检已通过',
+}
+function workOrderLabel(repair:NonNullable<IncidentDetail['manualRepair']>){
+ // A report always carries a boolean: false means no replacement, not no report.
+ if(repair.stage==='unknown')return repair.partsReplaced===null?'排空结果待核对':'复检结果待核对'
+ return Object.hasOwn(workOrderLabels,repair.stage)?workOrderLabels[repair.stage]!:'待核对'
+}
 function Incident({b,o,i,refresh}:{b:DockBase;o:DockOverview;i:DockIncident;refresh:()=>void}){
- const data=useIncidentRead(b,i)
- const c=useCommand(b,()=>{data.refresh();refresh()})
- const [note,setNote]=useState(''),[hypothesis,setHypothesis]=useState(''),[ids,setIds]=useState('')
- const snapshot=data.value
- const evidence=ids.split(/[,，\n]/u).map(s=>s.trim()).filter(Boolean)
+ const version=JSON.stringify([i.revision,o.recoveryGeneration,o.task.controlRevision])
+ const expectedBindingRevision=b.assistantStore?.snapshot().data?.bindingRevision
+ const data=useRead<IncidentDetail>(b,'cluskit.incident/detail',{...b.target,incidentId:i.id,expectedBindingRevision},version)
+ const target=useRead<InvestigationTarget>({...b,visible:b.visible&&i.stage<=2},'cluskit.ledger/assetDetail',{objectRef:i.targetRef},version)
+ const recovery=useRead<{required:boolean;supported:boolean;handoffRetained:boolean;canRetain:boolean;serving:{servingPlanId:string;activatedAt:number}|null;refresh:{servingPlanId:string;state:'available'|'pending'|'verified'|'failed'|'unknown'}|null}>({...b,visible:b.visible&&data.value?.stepNo===5&&data.value?.status!=='closed'},'cluskit.serving/incidentRecoveryStatus',{sessionId:b.target.sessionId,incidentId:i.id},String(data.value?.revision??''))
+ const c=useCommand(b,()=>{data.refresh();recovery.refresh();refresh()})
+ const [note,setNote]=useState('')
+ const snapshot=data.value,probe=recovery.value?.refresh
  const q=snapshot?{incidentId:i.id,expectedRevision:snapshot.revision,expectedGeneration:o.recoveryGeneration,note:note.trim()}:null
- const buttonsAvailable=q&&snapshot&&snapshot.taskId===b.target.taskId&&!snapshot.readOnly&&snapshot.status!=='closed'&&!b.quarantined
+ const same=snapshot&&!data.error&&!data.loading&&snapshot.incidentId===i.id&&snapshot.targetRef===i.targetRef&&snapshot.taskId===b.target.taskId
+ const repair=same?snapshot.manualRepair:null
+ // Step 4 records both absent proof and a negative sample as failed. Only
+ // reinterpret that label for a matching, still-held work order.
+ const unknownCheck=repair?.stage==='unknown'&&repair.held&&typeof repair.partsReplaced==='boolean'&&
+  snapshot?.revision===i.revision&&snapshot.stepNo===i.stage&&i.stage===4
+ const buttonsAvailable=q&&same&&!repair?.blocked&&!repair?.historyOnly&&!b.synchronizing&&snapshot.stepNo===i.stage&&
+  snapshot.revision===i.revision&&!snapshot.readOnly&&snapshot.status!=='closed'&&!b.quarantined
  return <Box title="故障五步规范处置" aside={<Tag label="仅只读观测" tone="amber"/>}>
   <ol className="cluskit-dock-steps">{incidentStages.map((label,n)=>{
-   const step=i.steps.find(x=>x.number===n+1);return <li key={label}>
-    <strong>{label}</strong><Tag label={incidentPhases[step?.status??'pending']??'待核对'} tone={n+1===i.stage?'blue':'gray'}/>
+   const step=i.steps.find(x=>x.number===n+1)
+   const phase=unknownCheck&&step?.number===4&&step.status==='failed'?'待核对':incidentPhases[step?.status??'pending']??'待核对'
+   return <li key={label}>
+    <strong>{label}</strong><Tag label={phase} tone={n+1===i.stage?'blue':'gray'}/>
     {step?.note&&<small>{text(step.note)}</small>}
    </li>
   })}</ol>
   <Info>助手可比对证据，不能代你确认根因、标记修复或变更设备状态。</Info>
-  {!snapshot&&!data.error&&<Info>正在核对最新证据…</Info>}
+  {same&&snapshot.stepNo>=3&&<div className="cluskit-dock-form" role="group" aria-label="人工维修工单">
+   {repair&&<>
+    <Fields rows={[
+     ['维修工单',repair.ticketRef],['物理标识',repair.physicalKey],['恢复代次',String(repair.generation)],
+     ['工单记录',<Tag label={workOrderLabel(repair)} tone={repair.historyOnly?'gray':repair.blocked?'amber':'blue'}/>],
+     ['工单预约',repair.held?'仍保留':'无在用预约'],['换件回报',repair.partsReplaced===null?'未回报':repair.partsReplaced?'已换件':'未换件'],
+    ]}/>
+    <Info>{repair.historyOnly?'仅供核对历史记录，不能据此继续操作。':'工单回报不等于复检通过，复检通过也不代表已恢复服务。'}</Info>
+   </>}
+   {expectedBindingRevision!==undefined&&!c.busy&&snapshot.revision===i.revision&&snapshot.stepNo===i.stage&&
+    <IncidentWorkOrder b={b} snapshot={snapshot} controlRevision={o.task.controlRevision} refresh={()=>{data.refresh();refresh()}}
+     query={{...b.target,incidentId:i.id,expectedBindingRevision,expectedRevision:i.revision,expectedGeneration:o.recoveryGeneration}}/>}
+   <Button variant="outline" size="sm" disabled={!!b.synchronizing||c.busy} onClick={()=>{data.refresh();refresh()}}>刷新工单记录</Button>
+  </div>}
+  {data.loading&&!data.error&&<Info>正在核对最新证据…</Info>}
   {data.error&&<Wait read={data}/>}
   {buttonsAvailable&&<div className="cluskit-dock-form">
-   <label>人工核实说明<OpsTextArea value={note} maxLength={500} onChange={e=>setNote(e.currentTarget.value)}/></label>
-   {snapshot.stepNo===1&&<><label>观测记录编号（逗号分隔）<Input value={ids} onChange={e=>setIds(e.currentTarget.value)}/></label>
-    <Button variant="primary" size="sm" disabled={c.busy||!note.trim()||!evidence.length}
-     onClick={()=>{void c.run('cluskit.incident/advanceStep',{...q,stepNo:2,observationIds:evidence})}}>确认观测并进入根因调查</Button></>}
-   {snapshot.stepNo===2&&<>
-    <DshSelect label="人工确认的根因依据" value={hypothesis} onChange={setHypothesis}
-     options={[{value:'',label:'选择有证据的候选'},...snapshot.hypotheses.map(h=>({value:h.hypothesisId,label:text(h.summary)}))]}/>
-    <Button variant="primary" size="sm" disabled={c.busy||!note.trim()||!hypothesis}
-     onClick={()=>{void c.run('cluskit.incident/advanceStep',{...q,stepNo:3,confirmedHypothesisId:hypothesis})}}>确认根因并进入物理隔离</Button></>}
+   {snapshot.stepNo<=2?(target.loading||target.error||!target.value?<Wait read={target}/>:
+    <IncidentInvestigation key={JSON.stringify([b.target.sessionId,i.id,version,target.value.asset.physical_key,target.value.asset.revision])}
+     snapshot={snapshot} target={target.value} generation={o.recoveryGeneration}
+     busy={c.busy||o.task.controlIntent!=='run'||!['active','waiting_user'].includes(o.task.status)} run={c.run}/>)
+    :<label>人工核实说明<OpsTextArea value={note} maxLength={500} onChange={e=>setNote(e.currentTarget.value)}/></label>}
    {[3,4,5].includes(snapshot.stepNo)&&<Button variant="outline" size="sm" disabled={c.busy||!note.trim()} onClick={()=>{void c.run('cluskit.incident/recheck',q)}}>重跑独立健康检查</Button>}
    {snapshot.stepNo===3&&<ConfirmAction variant="outline" size="sm" disabled={c.busy||!note.trim()}
     confirmation={{title:'确认现场换件',description:'确认已完成现场换件。与换件相关的旧验收证据会失效。',confirmLabel:'确认换件',key:JSON.stringify(q)}}
     onConfirm={()=>{void c.run('cluskit.incident/recordReplacement',q)}}>确认已完成现场换件</ConfirmAction>}
-   {snapshot.stepNo===5&&<ConfirmAction variant="primary" size="sm" disabled={c.busy||!note.trim()||!snapshot.nhcEvidenceId}
-    confirmation={{title:'确认修复验收',description:'按独立复检证据签署修复验收。',confirmLabel:'确认签署',key:JSON.stringify([q,snapshot.nhcEvidenceId])}}
-    onConfirm={()=>{void c.run('cluskit.incident/advanceStep',{...q,stepNo:5})}}>签署修复验收</ConfirmAction>}
+   {snapshot.stepNo===5&&(recovery.loading||recovery.error||!recovery.value?<Wait read={recovery}/>:recovery.value.required?<>
+    {!recovery.value.supported&&<Info>当前对象不支持在此签署服务恢复，事故保持未关闭。</Info>}
+    {recovery.value.supported&&recovery.value.canRetain&&!recovery.value.handoffRetained&&!probe&&!recovery.value.serving&&
+     snapshot.status==='recheck_pending'&&snapshot.nhcEvidenceId&&o.asset?.ref===i.targetRef&&o.asset.state==='maintenance'&&
+     o.task.controlIntent==='run'&&['active','waiting_user'].includes(o.task.status)&&!c.busy&&!b.signal.aborted&&
+     <Info>如需重新验收，请先保存本次交接，再退出维护。保存时会核对复检证据，不会启动测试或恢复服务。</Info>}
+    {recovery.value.canRetain&&<Button variant="outline" size="sm" disabled={c.busy} onClick={()=>{void c.run('cluskit.incident/retainRequalification',{sessionId:b.target.sessionId,incidentId:q.incidentId,expectedRevision:q.expectedRevision,expectedGeneration:q.expectedGeneration})}}>保存复检交接</Button>}
+    {recovery.value.handoffRetained&&!recovery.value.serving&&<Info>{probe
+     ?probe.state==='pending'?'正在复核原计划，结果出来前不能关单。'
+      :probe.state==='failed'?'最近一次复核未通过。核对原因后，可重新发起只读复核。'
+      :probe.state==='unknown'?'最近一次复核未取得有效证据，事故保持未关闭。'
+      :'当前服务证据已过期，需复核原计划后再签署。'
+     :'交接已保存。完成重新资格测试后，在该测试的「实际服务交付」中关联本次事故；业务核验通过后再回来关单。'}
+     {' '}<Button variant="outline" size="sm" onClick={recovery.refresh}>查看最新状态</Button></Info>}
+    {probe&&probe.state!=='pending'&&!recovery.value.serving&&<ConfirmAction variant="outline" size="sm" disabled={c.busy}
+     confirmation={{title:'发起只读服务复核',description:'仅复查原节点的调度与业务稳定性，不会重新上线、释放预约或自动关单。',confirmLabel:'确认复核',key:JSON.stringify([i.id,q.expectedGeneration,probe.servingPlanId,probe.state])}}
+     onConfirm={()=>{void c.run('cluskit.serving/requestIncidentRecoveryRefresh',{sessionId:b.target.sessionId,incidentId:i.id,servingPlanId:probe.servingPlanId,expectedGeneration:q.expectedGeneration})}}>发起只读服务复核</ConfirmAction>}
+    {recovery.value.serving&&<ConfirmAction variant="primary" size="sm" disabled={c.busy||!note.trim()}
+     confirmation={{title:'确认关闭事故',description:'已核验这起事故关联的实际服务恢复。此操作只关单，不会重新上线或释放预约。',confirmLabel:'确认关单',key:JSON.stringify([q,recovery.value.serving.servingPlanId])}}
+     onConfirm={()=>{void c.run('cluskit.incident/closeAfterServing',{...q,sessionId:b.target.sessionId,servingPlanId:recovery.value!.serving!.servingPlanId})}}>签署服务恢复并关单</ConfirmAction>}
+   </>:<ConfirmAction variant="primary" size="sm" disabled={c.busy||!note.trim()||!snapshot.nhcEvidenceId}
+    confirmation={{title:'确认复检验收',description:'签署本次独立复检，不代表业务恢复。',confirmLabel:'确认签署',key:JSON.stringify([q,snapshot.nhcEvidenceId])}}
+    onConfirm={()=>{void c.run('cluskit.incident/advanceStep',{...q,stepNo:5})}}>签署复检验收</ConfirmAction>)}
   </div>}
   <Feedback value={c.message}/>
  </Box>
 }
 function Overview({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
- const ctl=useTaskControl(b,o,refresh),label=taskLabel({...o.task,anchorTurnId:null,updatedAt:0,children:[],controlIntent:o.task.controlIntent==='pause'?'pause':o.task.controlIntent==='stop'?'stop':'run'})
+ const [writes,setWrites]=useState(0)
+ const controls={...b,synchronizing:b.synchronizing||writes>0}
+ const current=b.assistantStore?.snapshot().data?.items?.find(x=>x.id===o.task.id)
+ const children=current?.revision===o.task.revision&&current.controlRevision===o.task.controlRevision?current.children:[]
+ const ctl=useTaskControl(controls,o,refresh),label=taskLabel({...o.task,anchorTurnId:null,updatedAt:0,children,controlIntent:o.task.controlIntent==='pause'?'pause':o.task.controlIntent==='stop'?'stop':'run'})
+ const runtimeCall=useMemo(()=>runtimeDockCall(<T,>(method:Parameters<RuntimeCall>[0],request:object,signal?:AbortSignal)=>b.call<T>('cluskit.ui/'+method as `cluskit.ui/${UiMethod}`,request,signal),refresh,change=>setWrites(value=>value+change)),[b.call,refresh])
  return <>
-  <Box title="事项摘要与当前阶段" aside={<Tag label={label.text} tone={label.tone}/>}>
+  <Box title="事项摘要与当前阶段" aside={<><Tag label={label.text} tone={label.tone}/>{label.secondary&&<Tag label={label.secondary} tone="amber"/>}</>}>
    <Fields rows={[[ '事项编号',<code>{o.task.id}</code>],['控制版本','第 '+o.task.controlRevision+' 版'],
     ...o.asset?[['影响资产',o.asset.name],['当前状态',<AssetTag state={o.asset.state}/>]] as [string,ReactNode][]:[]]}/>
    {o.asset&&<ol className="cluskit-dock-lifecycle" aria-label="资产生命周期">{Object.entries(assetNames).map(([state,label])=>
@@ -182,11 +267,16 @@ function Overview({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
      <Tag label={label} tone={state===o.asset!.state?tone[state as AssetState]:'gray'}/>
     </li>)}</ol>}
    <div className="cluskit-dock-actions">{ctl.allowed&&<Button variant="primary" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
-    <Button variant="outline" size="sm" onClick={b.reference}>在对话中引用续办</Button>
+    {ctl.plan&&!ctl.unknown&&<ConfirmAction variant="outline" size="sm" disabled={ctl.busy} onConfirm={()=>void ctl.stop()}
+     confirmation={{title:'停止本地推进：'+o.task.title,confirmLabel:'确认停止本地推进',key:ctl.plan.key,
+      description:'停止后无法恢复。已派发作业仍按原请求核对，不会取消远端作业或释放资源。'}}>停止本地推进</ConfirmAction>}
+    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
     <Button variant="outline" size="sm" onClick={b.locate}>定位原消息</Button>
     {o.benchmark&&<Button variant="outline" size="sm" onClick={()=>b.open('cluskit-bench-revise')}>修订未派发测项</Button>}</div>
-   <Feedback value={ctl.message}/>
+   {ctl.busy&&o.task.kind==='general'&&<Info>正在核对任务状态，暂不能停止。</Info>}
+   <Feedback value={ctl.unknown?'停止回执未确认，正在核对原任务。请重新打开详情核对，操作不会自动重发。':ctl.message}/>
   </Box>
+  {b.assistantStore&&<RuntimeTaskPanel key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}/>}
   {o.incident&&<Incident key={o.incident.id} b={b} o={o} i={o.incident} refresh={refresh}/>}
  </>
 }
@@ -261,7 +351,7 @@ function Jobs({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
     confirmation={canSettleRestored?{title:'核对恢复前的作业',description:'仅使用原作业请求编号查证。只有匹配到可信的退出记录，才结清原作业。',confirmLabel:'确认查证',key:JSON.stringify(request)}:undefined}
     onConfirm={()=>{void c.run('cluskit.bench/reconcileUnknown',request,{withKey:false,allowQuarantine:true})}}>按原请求键查证</ConfirmAction>:<Button variant="outline" size="sm" onClick={live.refresh}>刷新本地查证记录</Button>}
    {ctl.allowed&&<Button variant="outline" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
-   <Button variant="outline" size="sm" onClick={b.reference}>在对话中引用续办</Button></div>
+   <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button></div>
    <Feedback value={c.message??ctl.message}/>
   </Box>
   <Box title="物理设备互斥">
@@ -312,43 +402,158 @@ function Denominator({b,title,row}:{b:DockBase;title:string;row:DockDenominator}
   {row.cells.length>10&&<Button variant="outline" size="sm" onClick={()=>setExpanded(v=>!v)}>{expanded?'收起':'展开其余 '+(row.cells.length-10)+' 项'}</Button>}
  </Box>
 }
-type NhcReply={checkedAt?:number;validUntil?:number;result?:string;status?:string;outcome?:string;healthy?:boolean;evidenceId?:string|null}
+type Impact=NonNullable<DockCoverage['podImpact']>
+type MemberCell=Impact['required']['cells'][number]
+const cellKey=(cell:MemberCell)=>JSON.stringify([cell.targetRef,cell.stepName])
+// Both lists are evidence, never approval. Read the selected cell again via
+// the owner's resolver; there is no automatic choice, fallback or dispatch.
+function MemberRetest({b,impact,generation}:{b:DockBase;impact:Impact;generation:number}){
+ const [page,move]=useState(0),[selected,choose]=useState(''),[locked,lock]=useState(false)
+ const planned=new Set(impact.planned.cells.map(cellKey))
+ const cells=impact.required.cells.filter(row=>planned.has(cellKey(row)))
+ const shown=cells.slice(page*16,(page+1)*16),cell=shown.find(row=>cellKey(row)===selected)
+ if(!shown.length)return null
+ const disabled=locked||b.quarantined||b.synchronizing
+ return <Box title="成员复测">
+  <Info>独立复测需要另选已发布的单机方案，并重新审批。不改变原 POD 验收结果。</Info>
+  <DshSelect label="复测成员与测项" align="start" value={selected} disabled={!!disabled} onChange={choose}
+    options={[{value:'',label:'选择成员与测项'},...shown.map(row=>({value:cellKey(row),label:row.targetRef+' · '+row.stepName}))]}/>
+  {cells.length>16&&<div className="cluskit-dock-actions">
+   <Button size="sm" variant="outline" disabled={disabled||!page} onClick={()=>{choose('');move(page-1)}}>上一页</Button>
+   <Info>{page+1} / {Math.ceil(cells.length/16)}</Info>
+   <Button size="sm" variant="outline" disabled={disabled||(page+1)*16>=cells.length} onClick={()=>{choose('');move(page+1)}}>下一页</Button>
+  </div>}
+  {cell&&<MemberChoice key={selected} b={b} cell={cell} generation={generation} lock={lock}/>}
+ </Box>
+}
+function MemberChoice({b,cell,generation,lock}:{b:DockBase;cell:MemberCell;generation:number;lock:(value:boolean)=>void}){
+ const {sessionId,taskId}=b.target,{targetRef,stepName}=cell
+ const read=useRead<BenchmarkDraftOptions>(b,'cluskit.ui/benchmarkDraftOptions',
+  {sessionId,podCell:{taskId,memberRef:targetRef,stepName,expectedGeneration:generation}})
+ const [choice,select]=useState(''),[saved,save]=useState<BenchmarkDraftResult|null>(null)
+ const [pending,freeze]=useState(false),[shown,mark]=useState(false)
+ const identity=useRef(new BenchmarkOwnerRequest<Omit<BenchmarkDraftRequest,'requestKey'>>())
+ const c=useCommand(b,()=>{})
+ if(read.loading||read.error||!read.value)return <Wait read={read}/>
+ const options=read.value,source=options.memberSource,r=source?.retest
+ if(source?.proposed&&!pending)return <Info>已生成独立复测草案。请在消息区核对，不能重复创建。</Info>
+ if(!source||source.parentCredit!==false||source.approvalRequired!==true||source.targetRef!==targetRef||
+    source.expectedBindingRevision!==options.bindingRevision||!r||r.taskId!==taskId||r.memberStep!==stepName||
+    r.expectedGeneration!==generation||!/^[a-f0-9]{64}$/u.test(r.basisDigest))return <Info>当前无法核准该成员的原始记录。</Info>
+ const versions=options.profiles.versions,profile=versions.find(v=>benchmarkProfileChoice(v)===choice)
+ const blocked=b.quarantined||c.busy||shown
+ const create=async()=>{
+  if(!profile||blocked||saved)return
+  freeze(true);lock(true)
+  // Pin the full owner request across a lost response instead of silently
+  // rebasing the retry on a newer review digest.
+  const request=identity.current.capture({sessionId,expectedBindingRevision:source.expectedBindingRevision,
+   name:('独立复测 · '+stepName+' · '+targetRef).slice(0,200),targetRef,profileId:profile.profileId,version:profile.version,retest:r})
+  const draft=await c.run<BenchmarkDraftResult>('cluskit.ui/prepareBenchmarkDraft',request,{withKey:false})
+  if(draft?.draftId&&draft.taskId&&draft.taskId!==taskId&&draft.targetRef===targetRef&&draft.profileId===profile.profileId&&
+     draft.version===profile.version&&/^[a-f0-9]{64}$/u.test(draft.snapshotDigest))save(draft)
+ }
+ const offer=async()=>{
+  if(!saved||blocked)return
+  const card=await c.run<{cardId:string}>('cluskit.ui/offerCard',{sessionId,action:'cluskit.benchmark.preview',draftId:saved.draftId},{withKey:false})
+  if(card?.cardId){mark(true);lock(false)}
+ }
+ return <>
+  {source.limited&&<Info>仅核对了最近 128 个同名测项的单步方案。</Info>}
+  {!versions.length?<Info>暂无参数和验收标准完全一致的单机方案。请先发布匹配的独立方案。</Info>:<>
+   <DshSelect label="独立复测方案" align="start" value={choice} disabled={blocked||pending} onChange={select}
+    options={[{value:'',label:'选择已发布方案'},...versions.map(v=>({value:benchmarkProfileChoice(v),label:v.name+' · '+v.profileId+' · v'+v.version}))]}/>
+   {shown?<Info>草案已加入消息区，尚未批准执行。</Info>:
+    saved?<Button variant="outline" size="sm" disabled={blocked} onClick={()=>void offer()}>在消息区查看复测草案</Button>:
+    <Button variant="outline" size="sm" disabled={blocked||!profile} onClick={()=>void create()}>{pending?'核对并重试原请求':'生成独立复测草案'}</Button>}
+   <Feedback value={c.message}/>
+  </>}
+ </>
+}
+const nhcLabels={healthy:'健康',unhealthy:'异常',unknown:'未知'}
+function NhcEvidence({value,until}:{value:NhcResult|null;until:number|null|undefined}){
+ const [,tick]=useState(0)
+ useLayoutEffect(()=>{
+  if(!value)return
+  const delay=value.expiresAt-Date.now()
+  if(delay<=0)return
+  const timer=setTimeout(()=>tick(n=>n+1),delay+1)
+  return ()=>clearTimeout(timer)
+ },[value])
+ const expired=value&&value.expiresAt<=Date.now()
+ return <Fields rows={[
+  ['覆盖证据有效至',time(until)],
+  ['本次独立复检',value?expired?'复检证据已过期':<Tag label={nhcLabels[value.health]} tone={value.health==='healthy'?'green':value.health==='unhealthy'?'red':'amber'}/>:'当前未取得新复检证据'],
+  ...(value?[['复检对象',value.targetRef],['复检时间',time(value.checkedAt)],['复检证据有效至',time(value.expiresAt)]] as [string,ReactNode][]:[])
+ ]}/>
+}
 function Coverage({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
  const read=useRead<DockCoverage>(b,'cluskit.ui/dockCoverage',b.target)
  const c=useCommand(b,()=>{refresh();read.refresh()})
- const [nhc,setNhc]=useState<NhcReply|null>(null)
- const report=read.value?.coverage
- const ref=o.delivery?.podRef??o.benchmark?.targetRef
+ const [nhc,setNhc]=useState<NhcResult|null>(null),epoch=useRef(0)
+ const [healthOpen,setHealthOpen]=useState(false)
+ const [servingOpen,setServingOpen]=useState(false)
+ const report=read.value?.coverage,impact=read.value?.podImpact
+ const ref=o.delivery?.targetRef??o.delivery?.podRef??o.benchmark?.targetRef
  const fresh=report?.validUntil!=null&&report.validUntil>Date.now()
+ const owner=b.assistantStore?.snapshot()
+ // A delayed reply cannot cross a target or owner round trip, even A → B → A.
+ useLayoutEffect(()=>{
+  setNhc(null)
+  return ()=>{epoch.current++}
+ },[ref,b.target.sessionId,b.target.taskId,b.signal,b.visible,b.quarantined,o.recoveryGeneration,
+  owner?.current,owner?.phase,owner?.data?.bindingRevision,owner?.data?.recovery.generation])
+ const checkNhc=async(targetRef:string)=>{
+  const issued=++epoch.current
+  setNhc(null)
+  const reply=await c.run<NhcResult>('cluskit.pod/runNhc',{targetRef,expectedGeneration:o.recoveryGeneration},{
+   verify:(r,key)=>issued===epoch.current&&!!key&&r?.requestKey===key&&r.targetRef===targetRef&&
+    typeof r.evidenceId==='string'&&!!r.evidenceId.trim()&&typeof r.health==='string'&&Object.hasOwn(nhcLabels,r.health)&&
+    Number.isSafeInteger(r.checkedAt)&&r.checkedAt>0&&r.checkedAt<=Date.now()&&Number.isSafeInteger(r.expiresAt)&&
+    r.expiresAt>r.checkedAt&&r.expiresAt-r.checkedAt<=300000
+  })
+  if(issued===epoch.current&&!b.signal.aborted)setNhc(reply)
+ }
  if(!read.value)return <Wait read={read}/>
  return <>
+  {impact&&<Box title="POD 受影响范围" aside={<Tag label="仅供核对" tone="amber"/>}>
+   <Info>以下是原验收通过、当前需复核的测试项。未发起复测，未改变验收范围。</Info>
+   {([['原受理计划',impact.required],['当前修订计划',impact.planned]] as const).map(([title,axis])=>
+    <OpsDisclosure key={title} title={title+'：'+axis.cells.length+' / '+axis.total+' 项需复核'}>
+     {axis.cells.map(c=><div key={JSON.stringify([c.stepName,c.targetRef])}>{c.stepName} · {c.targetRef}</div>)}
+    </OpsDisclosure>)}
+  </Box>}
+  {impact&&impact.required.cells.length>0&&<MemberRetest key={JSON.stringify([b.target,o.recoveryGeneration,report?.basisDigest,impact.required.cells,impact.planned.cells])}
+    b={b} impact={impact} generation={o.recoveryGeneration}/>}
   {report?<><Denominator b={b} title="验收范围：原受理计划" row={report.required}/>
    <Denominator b={b} title="验收范围：当前修订计划" row={report.planned}/>
    <Info>换件、拓扑变更或证据过期都会重新核对覆盖。未测和无法判定不计入通过。</Info></>
    :<Info>该事项没有可用于验收的基准覆盖记录。</Info>}
   <Box title="独立健康复检与证据有效期" aside={<Tag label={fresh&&report?.ready?'覆盖证据有效':'待核对证据'} tone={fresh&&report?.ready?'green':'amber'}/>}>
-   <Fields rows={[[ '覆盖证据有效至',time(report?.validUntil)],['本次独立复检',nhc?.evidenceId?'已留存复检证据':'当前未取得新复检证据'],
-    ...(nhc?.checkedAt?[['复检时间',time(nhc.checkedAt)]] as [string,ReactNode][]:[])]}/>
+   <NhcEvidence value={nhc} until={report?.validUntil}/>
    <div className="cluskit-dock-actions">
     {ref&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy}
-     onClick={()=>{void c.run<NhcReply>('cluskit.pod/runNhc',{targetRef:ref,expectedGeneration:o.recoveryGeneration}).then(r=>{if(r)setNhc(r)})}}>重跑独立健康复检</Button>}
+     onClick={()=>void checkNhc(ref)}>重跑独立健康复检</Button>}
     <Button variant="outline" size="sm" onClick={()=>b.open('cluskit-perf-chart')}>查看完整性能曲线</Button>
+    {ref&&o.asset?.kind==='node'&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy} onClick={()=>setHealthOpen(true)}>健康观察规则</Button>}
+    {ref&&b.target.taskId&&['node','pod'].includes(o.asset?.kind??'')&&['accepted','activated'].includes(o.delivery?.stage??'')&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy} onClick={()=>setServingOpen(true)}>实际服务交付</Button>}
     {ref&&o.asset?.kind==='pod'&&o.delivery?.stage!=='activated'&&o.delivery?.stage!=='accepted'&&
      <ConfirmAction variant="primary" size="sm" disabled={b.quarantined||c.busy||!report?.ready||!fresh}
       confirmation={{title:'签署交付验收',description:'按当前实测证据和两项验收覆盖结果签署交付验收。此操作不会直接上线。',confirmLabel:'确认签署',key:JSON.stringify([b.target,ref,o.delivery?.revision,o.recoveryGeneration,report?.validUntil])}}
       onConfirm={()=>{if(report?.validUntil!=null&&report.validUntil>Date.now())void c.run('cluskit.pod/accept',{podRef:ref,taskId:b.target.taskId,revision:o.delivery?.revision??0,expectedGeneration:o.recoveryGeneration})}}>确认交付验收</ConfirmAction>}
-    {o.delivery?.stage==='accepted'&&<ConfirmAction variant="primary" size="sm" disabled={b.quarantined||c.busy||!report?.ready||!fresh}
-     confirmation={{title:'确认整组上线',description:'将发起独立复检。只有最新证据仍符合验收条件，整组才会切换为在役。',confirmLabel:'确认复检并上线',key:JSON.stringify([b.target,o.delivery.podRef,o.delivery.revision,o.recoveryGeneration,report?.validUntil])}}
-     onConfirm={()=>{if(report?.validUntil!=null&&report.validUntil>Date.now())
-      void c.run('cluskit.pod/activate',{podRef:o.delivery!.podRef,taskId:b.target.taskId,revision:o.delivery!.revision,expectedGeneration:o.recoveryGeneration})
-     }}>确认上线并切换整组在役</ConfirmAction>}
+    {ref&&o.asset?.kind==='node'&&o.delivery?.stage!=='activated'&&o.delivery?.stage!=='accepted'&&
+     <Button variant="primary" size="sm" disabled={b.quarantined||c.busy||!report?.ready||!fresh}
+      onClick={()=>{void c.run('cluskit.ui/offerCard',{sessionId:b.target.sessionId,action:'cluskit.delivery.gate',taskId:b.target.taskId,targetRef:ref,scopeKind:'node'},{withKey:false})}}>在会话中确认单节点交付</Button>}
    </div>
+   {o.delivery&&<Info>实际服务状态未知，尚未接入服务准入。台账验收与健康复检分别留存，不代表服务已上线。</Info>}
    <Feedback value={c.message}/>
   </Box>
+  {ref&&o.asset?.kind==='node'&&<HealthMonitor key={b.target.sessionId+'\u001f'+ref} open={healthOpen} targetRef={ref} targetName={o.asset.name} generation={o.recoveryGeneration} sessionId={b.target.sessionId} call={b.call} onClose={()=>setHealthOpen(false)} onChanged={()=>{refresh();b.assistantStore?.refresh()}}/>}
+  {ref&&b.target.taskId&&(o.asset?.kind==='node'||o.asset?.kind==='pod')&&<ServingPlan key={b.target.sessionId+'\u001f'+ref+'\u001f'+b.target.taskId} open={servingOpen} sessionId={b.target.sessionId} benchmarkTaskId={b.target.taskId} targetRef={ref} targetName={o.asset.name} scopeKind={o.asset.kind} generation={o.recoveryGeneration} bindingRevision={b.assistantStore?.snapshot().data?.bindingRevision??null} call={b.call} onClose={()=>setServingOpen(false)} onChanged={()=>{refresh();b.assistantStore?.refresh()}}/>}
  </>
 }
-const receiptKinds:Record<DockReceipt['kind'],string>={effect:'远端作业回执',acceptance:'验收记录',publication:'成果发布',measurement:'实测证据',physical_hold:'物理设备占用'}
-const receiptStatus:Record<string,string>={accepted:'已验收',activated:'在役',applied:'已发布',confirmed:'已确认',settled:'已结算',unknown:'待核对',
+const receiptKinds:Record<DockReceipt['kind'],string>={external_review:'外发审批记录',effect:'远端作业回执',acceptance:'验收记录',publication:'成果发布',measurement:'实测证据',physical_hold:'物理设备占用'}
+const receiptStatus:Record<string,string>={review_approved:'本地同意',review_rejected:'本地驳回',pending:'待确认',dispatched:'待查证',accepted:'已验收',activated:'历史上线回执',applied:'已发布',confirmed:'已确认',settled:'已结算',unknown:'待核对',
  completed:'已完成',prepared:'已登记',active:'占用中',observed:'已记录',invalidated:'证据已失效',failed:'失败',available:'可查阅',
  published:'已发布',released:'已释放',held:'占用中',rejected:'已驳回',current:'有效',verified:'已核对'}
 export const safeOutputPath=(s:unknown):s is string=>typeof s==='string'&&s.length<=500&&s.normalize('NFC')===s&&/^outputs\/[\p{L}\p{M}\p{N}_. -]+(?:\/[\p{L}\p{M}\p{N}_. -]+)*\.(?:md|txt|log|csv|tsv|json|ya?ml)$/iu.test(s)&&!s.split('/').some(p=>p.startsWith('.')||p.trim()!==p)
@@ -380,12 +585,21 @@ function Identity({b,asset}:{b:DockBase;asset:DockAsset}){
   ]}/>{!read.value.aliases.length&&<Info>未观测到可核对的整机身份。</Info>}</>:<Wait read={read}/>}
  </div>
 }
-function Receipts({b}:{b:DockBase}){
- const read=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target)
+function Receipts({b,version}:{b:DockBase;version:string}){
+ const read=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target,version)
  const [asset,setAsset]=useState('')
+ const check=useCommand(b,read.refresh)
+ const [notice,setNotice]=useState<{id:string;sha?:string;scope:string;message:string}>()
+ const context=JSON.stringify([b.target.sessionId,b.target.taskId,version])
+ const phase=b.assistantStore?.snapshot().phase
+ useLayoutEffect(()=>{setNotice(undefined)},[context,phase,b.quarantined])
+ const openReport=async(row:DockReceipt)=>{
+  const proof=await check.run<Pick<DockReceipt,'path'|'sha256'>&{publicationId:string}>('cluskit.ui/dockReceipts',{...b.target,publicationId:row.id},{write:false})
+  if(proof&&proof.publicationId===row.id&&proof.sha256===row.sha256&&proof.path===row.path&&safeOutputPath(proof.path))b.openFiles(proof.path)
+ }
  if(!read.value)return <Wait read={read}/>
  const selected=read.value.assets.find(a=>a.ref===asset)
- const publications=read.value.receipts.filter(r=>r.kind==='publication'&&safeOutputPath(r.path))
+ const publications=read.value.receipts.filter(r=>r.kind==='publication')
  return <>
   <Box title="工作区交付与回执">
    {!read.value.receipts.length&&<Info>暂无已留存回执。未取得证据的成果，不显示为已验真。</Info>}
@@ -394,8 +608,16 @@ function Receipts({b}:{b:DockBase}){
     <span>{text(row.label)}</span>{row.path&&<code>{text(row.path)}</code>}
     <small>{time(row.at)}</small>
     {row.sha256&&<OpsDisclosure title="查看已记录的 SHA-256"><code>{row.sha256}</code></OpsDisclosure>}
-    {row.kind==='publication'&&safeOutputPath(row.path)&&<Button variant="outline" size="sm" onClick={()=>b.openFiles(row.path)}>在「文件」页签打开报告</Button>}
+    {!read.loading&&!read.error&&row.reconcileRef&&<ReceiptReconcile b={b} row={row} finish={message=>{
+     if(row.sha256)setNotice({id:row.id,sha:row.sha256,scope:context,message})
+     read.refresh()
+    }}/>}
+    {row.kind==='publication'&&notice?.id===row.id&&notice.sha===row.sha256&&notice.scope===context&&
+     !b.quarantined&&!b.synchronizing&&phase==='ready'&&<p role="status">{notice.message}</p>}
+    {!read.loading&&!read.error&&row.previewRef&&<ReceiptPreview b={b} row={row}/>}
+    {row.kind==='publication'&&row.status==='applied'&&row.sha256&&safeOutputPath(row.path)&&<Button variant="outline" size="sm" disabled={check.busy||b.quarantined} onClick={()=>void openReport(row)}>在「文件」页签打开报告</Button>}
    </li>)}</ul>
+   <Feedback value={check.message}/>
    {!publications.length&&<Button variant="outline" size="sm" onClick={()=>b.openFiles()}>打开助手工作区文件</Button>}
   </Box>
   <Box title="关联物理资产">
@@ -404,7 +626,7 @@ function Receipts({b}:{b:DockBase}){
     {selected?.ref===a.ref&&<Identity b={b} asset={a}/>}</li>)}</ul>
    {!read.value.assets.length&&<Info>该事项没有已关联的资产。</Info>}
    <div className="cluskit-dock-actions"><Button variant="outline" size="sm" onClick={()=>b.open('cluskit-asset-topology')}>打开资产拓扑视图</Button>
-    <Button variant="outline" size="sm" onClick={b.reference}>在对话中引用续办</Button></div>
+    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button></div>
   </Box>
   <Trends b={b}/>
  </>
@@ -590,22 +812,28 @@ export function DockChartPage({b}:{b:DockBase}){
  </>
 }
 const sectionNames=['概览','作业对账','双覆盖与证据','回执与资产'] as const
+const noSubscription=()=>()=>{},noSnapshot=()=>null
 type Section=(typeof sectionNames)[number]
 export function DockMatterPage({b}:{b:DockBase}){
  const [section,setSection]=useState<Section>('概览')
  const id=useId(),panelId=id+'-panel'
  const tab=(value:Section,n:number):SegmentedTab<Section>=>({label:value,value,id:id+'-tab-'+n,panelId})
  const tabs=[tab(sectionNames[0],0),...sectionNames.slice(1).map((value,n)=>tab(value,n+1))] as const
- const read=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target)
+ const scope=useSyncExternalStore(b.assistantStore?.subscribe??noSubscription,b.assistantStore?.snapshot??noSnapshot,b.assistantStore?.snapshot??noSnapshot)
+ const task=scope?.current===b.target.sessionId?scope.data?.items?.find(item=>item.id===b.target.taskId):undefined
+ const sourceVersion=JSON.stringify([scope?.data?.bindingRevision,scope?.data?.recovery.generation,task?.revision,task?.controlRevision,task?.status,task?.controlIntent])
+ const read=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target,sourceVersion)
+ const current={...b,synchronizing:read.loading||read.error}
  const o=read.value
  return <>
   {o&&<header className="cluskit-dock-heading"><h2>{o.task.title}</h2><small>#{o.task.id}</small></header>}
   <SegmentedTabs size="sm" items={tabs} label="事项详情" className="cluskit-dock-nav" value={section} onChange={setSection}/>
+  {o&&read.error&&<Wait read={read}/>}
   <div role="tabpanel" id={panelId} aria-labelledby={id+'-tab-'+sectionNames.indexOf(section)}>
-   {!o?<Wait read={read}/>:section==='概览'?<Overview b={b} o={o} refresh={read.refresh}/>
-    :section==='作业对账'?<Jobs b={b} o={o} refresh={read.refresh}/>
-    :section==='双覆盖与证据'?<Coverage b={b} o={o} refresh={read.refresh}/>
-    :<Receipts b={b}/>}
+   {!o?<Wait read={read}/>:section==='概览'?<Overview b={current} o={o} refresh={read.refresh}/>
+    :section==='作业对账'?<Jobs b={current} o={o} refresh={read.refresh}/>
+    :section==='双覆盖与证据'?<Coverage b={current} o={o} refresh={read.refresh}/>
+    :<Receipts b={current} version={JSON.stringify([sourceVersion,task?.accepted,task?.updatedAt])}/>}
   </div>
  </>
 }

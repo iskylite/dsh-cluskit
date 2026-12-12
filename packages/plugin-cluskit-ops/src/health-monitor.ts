@@ -1,0 +1,211 @@
+import {createHash,randomUUID} from 'node:crypto'
+import type {SQLOutputValue} from 'node:sqlite'
+import {currentAssistantIn,TaskControl,type OpsStore} from '@cluskit/plugin-ops-store'
+import {canonicalMcpJson} from '@cluskit/plugin-ops-mcp'
+import {checkGeneration,type NhcResult,type NhcService} from './nhc.ts'
+import type {Incidents} from './incidents.ts'
+type Store=Pick<OpsStore,'readTx'|'writeTx'|'controlPlane'>
+type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
+type Row=Record<string,SQLOutputValue>
+export interface HealthRuleConfig{category:'nhc';onUnhealthy:'observe'|'open_incident';intervalMs:number;freshnessMs:number;unhealthyCount:number;recoveryCount:number;recoveryWindowMs:number}
+export interface HealthRuleInput extends HealthRuleConfig{ruleId?:string;targetRef:string;expectedRevision:number;expectedGeneration:number}
+export interface HealthSourcePin{connectionId:string;revision:number;connectionRevision:number;toolDigest:string;toolName:string}
+export interface HealthRulePreview{previewDigest:string;targetRef:string;physicalKey:string;sourcePin:HealthSourcePin;config:HealthRuleConfig}
+export interface HealthRuleView extends HealthRuleConfig{ruleId:string;targetRef:string;targetName:string;physicalKey:string;sourcePin:HealthSourcePin;revision:number;generation:number;enabled:boolean;nextDueAt:number|null;previewDigest:string}
+export interface HealthSampleReceipt{occurrenceId:string;sourceKey:string;state:string}
+export interface HealthSignalView{occurrenceId:string;sourceKey:string;state:string;evidenceId:string|null;sampledAt:number|null;health:string|null;reason:string|null}
+export interface HealthEpisodeView{episodeId:string;targetRef:string;targetName:string;physicalKey:string;category:'nhc';state:'active'|'resolved';firstSampleAt:number;lastSampleAt:number;resolvedAt:number|null;previousEpisodeId:string|null;incidentId:string|null;taskId:string|null;signals:HealthSignalView[]}
+const fail=(code:string):never=>{throw Error(code)},hash=(v:unknown)=>createHash('sha256').update(canonicalMcpJson(v)).digest('hex')
+const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:@/+\-]{1,250}$/u.test(v)
+const integer=(v:unknown,min:number,max=Number.MAX_SAFE_INTEGER)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max
+const config=(q:HealthRuleConfig):HealthRuleConfig=>({category:'nhc',onUnhealthy:q.onUnhealthy,intervalMs:q.intervalMs,freshnessMs:q.freshnessMs,unhealthyCount:q.unhealthyCount,recoveryCount:q.recoveryCount,recoveryWindowMs:q.recoveryWindowMs})
+const inputFields=['ruleId','targetRef','category','onUnhealthy','intervalMs','freshnessMs','unhealthyCount','recoveryCount','recoveryWindowMs','expectedRevision','expectedGeneration']
+function fields(q:unknown,allowed:readonly string[]):asserts q is Record<string,unknown>{if(!q||typeof q!=='object'||Array.isArray(q)||![Object.prototype,null].includes(Object.getPrototypeOf(q))||Object.keys(q).some(k=>!allowed.includes(k)))fail('invalid_health_request')}
+function input(q:HealthRuleInput,extra:readonly string[]=[]){
+ fields(q,[...inputFields,...extra]);if(!id(q.targetRef)||q.ruleId!==undefined&&!id(q.ruleId)||!integer(q.expectedRevision,0)||!integer(q.expectedGeneration,1)||
+  q.category!=='nhc'||!['observe','open_incident'].includes(q.onUnhealthy)||!integer(q.intervalMs,30000,300000)||!integer(q.freshnessMs,q.intervalMs,300000)||
+  !integer(q.unhealthyCount,1,10)||!integer(q.recoveryCount,1,10)||!integer(q.recoveryWindowMs,0,86400000))fail('invalid_health_rule')
+}
+function owner(d:Tx){return currentAssistantIn(d)??fail('health_owner_required')}
+function rule(d:Tx,ruleId:string){const r=d.prepare('SELECT * FROM health_rules WHERE rule_id=?').get(ruleId)??fail('health_rule_not_found');if(r.assistant_id!==owner(d).assistantId)fail('health_rule_scope_denied');return r}
+function target(d:Tx,ref:string){const a=d.prepare('SELECT kind,physical_key,lifecycle_state,display_name FROM ops_assets WHERE object_ref=?').get(ref)
+ if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||!a.physical_key||['pending_admission','pending_review','retired'].includes(String(a.lifecycle_state)))fail('health_target_not_eligible');return a!}
+function pinIn(d:Tx):HealthSourcePin|null{
+ const s=d.prepare(`SELECT b.* FROM nhc_source_binding b JOIN mcp_connections c ON c.id=b.connection_id AND c.revision=b.connection_revision
+ JOIN mcp_connection_tools t ON t.connection_id=c.id AND t.tool_name=b.tool_name AND t.definition_digest=b.tool_digest
+ WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND t.destructive_hint IS NOT 1`).get()
+ return s?{connectionId:String(s.connection_id),revision:Number(s.revision),connectionRevision:Number(s.connection_revision),toolDigest:String(s.tool_digest),toolName:String(s.tool_name)}:null
+}
+function previewIn(d:Tx,q:HealthRuleInput,pin:HealthSourcePin):HealthRulePreview{
+ checkGeneration(d,q.expectedGeneration);owner(d);const a=target(d,q.targetRef),r=q.ruleId?rule(d,q.ruleId):undefined
+ if(r&&(r.target_ref!==q.targetRef||r.category!==q.category))fail('immutable_health_rule_identity')
+ if(Number(r?.revision??0)!==q.expectedRevision)fail('stale_health_rule_revision')
+ if(hash(pinIn(d))!==hash(pin))fail('health_source_changed')
+ const body={targetRef:q.targetRef,physicalKey:String(a.physical_key),sourcePin:pin,config:config(q)}
+ return {...body,previewDigest:hash({body,ruleId:q.ruleId??null,revision:q.expectedRevision,generation:q.expectedGeneration,assistant:owner(d).assistantId})}
+}
+function view(d:Tx,r:Row):HealthRuleView{
+ const c=JSON.parse(String(r.config_json)) as HealthRuleConfig,p=JSON.parse(String(r.source_pin_json)) as HealthSourcePin,
+  q={...c,ruleId:String(r.rule_id),targetRef:String(r.target_ref),expectedRevision:Number(r.revision),expectedGeneration:Number(r.generation)}
+ // A stale binding remains visible and disableable; its saved digest does not
+ // silently become a fresh approval of the current source or physical target.
+ const body={targetRef:q.targetRef,physicalKey:String(r.physical_key),sourcePin:p,config:c}
+ return {...c,ruleId:q.ruleId,targetRef:q.targetRef,targetName:String(d.prepare('SELECT display_name FROM ops_assets WHERE object_ref=?').get(q.targetRef)?.display_name??q.targetRef),physicalKey:String(r.physical_key),sourcePin:p,revision:q.expectedRevision,generation:q.expectedGeneration,enabled:r.enabled===1,nextDueAt:r.next_due_at===null?null:Number(r.next_due_at),
+  previewDigest:hash({body,ruleId:q.ruleId,revision:q.expectedRevision,generation:q.expectedGeneration,assistant:String(r.assistant_id)})}
+}
+function previous<T>(d:Tx,key:string,kind:string,digest:string):T|undefined{
+ const r=d.prepare('SELECT * FROM health_rule_actions WHERE request_key=?').get(key);if(!r)return;rule(d,String(r.rule_id))
+ if(r.kind!==kind||r.params_digest!==digest)fail('health_request_key_conflict');return JSON.parse(String(r.receipt_json)) as T
+}
+function saveReceipt(d:Tx,key:string,kind:string,digest:string,ruleId:string,result:unknown,now:number){d.prepare('INSERT INTO health_rule_actions VALUES(?,?,?,?,?,?)').run(key,ruleId,kind,digest,JSON.stringify(result),now)}
+/** Reviewed NHC reads and local investigation causes only. No model, repair,
+ * service restoration or second device scheduler is installed here. */
+export class HealthMonitor{
+ #closed=false;#flight:Promise<void>|undefined
+ constructor(readonly store:Store,readonly nhc:Pick<NhcService,'source'|'run'>,readonly incidents:Pick<Incidents,'createIn'>,readonly now=Date.now){}
+ preview(q:HealthRuleInput):HealthRulePreview{input(q);const pin=this.nhc.source()??fail('nhc_source_unavailable');return this.store.readTx(d=>previewIn(d,q,pin))}
+ save(q:HealthRuleInput&{requestKey:string;previewDigest:string}):HealthRuleView{
+  input(q,['requestKey','previewDigest']);if(!id(q.requestKey)||typeof q.previewDigest!=='string')fail('invalid_health_request');const digest=hash(q)
+  const old=this.store.readTx(d=>previous<HealthRuleView>(d,q.requestKey,'save',digest));if(old)return old
+  const pin=this.nhc.source()??fail('nhc_source_unavailable')
+  return this.store.writeTx(d=>{
+   const replay=previous<HealthRuleView>(d,q.requestKey,'save',digest);if(replay)return replay
+   const p=previewIn(d,q,pin);if(p.previewDigest!==q.previewDigest)fail('health_preview_stale')
+   const now=this.now(),ruleId=q.ruleId??'health-rule:'+randomUUID(),assistant=owner(d)
+   if(q.ruleId)d.prepare('UPDATE health_rules SET physical_key=?,source_pin_json=?,config_json=?,revision=revision+1,enabled=0,generation=?,next_due_at=NULL,updated_at=? WHERE rule_id=?').run(p.physicalKey,JSON.stringify(pin),JSON.stringify(p.config),q.expectedGeneration,now,ruleId)
+   else{if(Number(d.prepare('SELECT count(*) n FROM health_rules').get()!.n)>=32)fail('health_rule_limit');d.prepare('INSERT INTO health_rules VALUES(?,?,?,?,?,?,?,1,0,?,NULL,?,?)').run(ruleId,assistant.assistantId,q.targetRef,'nhc',p.physicalKey,JSON.stringify(pin),JSON.stringify(p.config),q.expectedGeneration,now,now)}
+   this.#supersede(d,ruleId,now);const out=view(d,rule(d,ruleId));saveReceipt(d,q.requestKey,'save',digest,ruleId,out,now);return out
+  })
+ }
+ setEnabled(q:{ruleId:string;expectedRevision:number;expectedGeneration:number;requestKey:string;enabled:boolean;previewDigest?:string}):HealthRuleView{
+  fields(q,['ruleId','expectedRevision','expectedGeneration','requestKey','enabled','previewDigest']);if(!id(q.ruleId)||!id(q.requestKey)||typeof q.enabled!=='boolean'||!integer(q.expectedRevision,1)||!integer(q.expectedGeneration,1))fail('invalid_health_request')
+  const digest=hash(q);return this.store.writeTx(d=>{
+   const old=previous<HealthRuleView>(d,q.requestKey,'enable',digest);if(old)return old
+   checkGeneration(d,q.expectedGeneration);const r=rule(d,q.ruleId);if(r.revision!==q.expectedRevision)fail('stale_health_rule_revision')
+   if(q.enabled){const c=JSON.parse(String(r.config_json)) as HealthRuleConfig,p=previewIn(d,{...c,ruleId:q.ruleId,targetRef:String(r.target_ref),expectedRevision:q.expectedRevision,expectedGeneration:q.expectedGeneration},pinIn(d)??fail('nhc_source_unavailable'))
+    if(hash(p.sourcePin)!==hash(JSON.parse(String(r.source_pin_json)))||p.physicalKey!==r.physical_key||p.previewDigest!==q.previewDigest)fail('health_preview_stale')}
+   const now=this.now(),c=JSON.parse(String(r.config_json)) as HealthRuleConfig
+   d.prepare('UPDATE health_rules SET revision=revision+1,enabled=?,generation=?,next_due_at=?,updated_at=? WHERE rule_id=?').run(Number(q.enabled),q.expectedGeneration,q.enabled?now+c.intervalMs:null,now,q.ruleId)
+   this.#supersede(d,q.ruleId,now);const out=view(d,rule(d,q.ruleId));saveReceipt(d,q.requestKey,'enable',digest,q.ruleId,out,now);return out
+  })
+ }
+ sampleNow(q:{ruleId:string;expectedRevision:number;expectedGeneration:number;requestKey:string}):HealthSampleReceipt{
+  fields(q,['ruleId','expectedRevision','expectedGeneration','requestKey']);if(!id(q.ruleId)||!id(q.requestKey)||!integer(q.expectedRevision,1)||!integer(q.expectedGeneration,1))fail('invalid_health_request')
+  const digest=hash(q);return this.store.writeTx(d=>{const old=previous<HealthSampleReceipt>(d,q.requestKey,'sample',digest);if(old)return old
+   checkGeneration(d,q.expectedGeneration);const r=rule(d,q.ruleId);if(r.revision!==q.expectedRevision)fail('stale_health_rule_revision');this.#fence(d,r)
+   const out=this.#enqueue(d,r,'manual:'+q.requestKey,this.now());saveReceipt(d,q.requestKey,'sample',digest,q.ruleId,out,this.now());return out})
+ }
+ list(q:Record<string,never>={}):{rules:HealthRuleView[];episodes:HealthEpisodeView[]}{fields(q,[]);return this.store.readTx(d=>{const a=owner(d);return {
+  rules:d.prepare('SELECT * FROM health_rules WHERE assistant_id=? ORDER BY created_at,rule_id LIMIT 32').all(a.assistantId).map(r=>view(d,r)),
+  episodes:d.prepare('SELECT episode_id FROM health_episodes WHERE assistant_id=? ORDER BY first_sample_at DESC,episode_id LIMIT 32').all(a.assistantId).map(r=>this.#episode(d,String(r.episode_id),false))}})}
+ episode(q:{episodeId:string}):HealthEpisodeView{fields(q,['episodeId']);if(!id(q.episodeId))fail('invalid_health_request');return this.store.readTx(d=>this.#episode(d,q.episodeId,true))}
+ #episode(d:Tx,id:string,signals:boolean):HealthEpisodeView{
+  const e=d.prepare('SELECT e.*,a.display_name FROM health_episodes e JOIN ops_assets a ON a.object_ref=e.target_ref WHERE episode_id=? AND assistant_id=?').get(id,owner(d).assistantId)??fail('health_episode_not_found')
+  return {episodeId:id,targetRef:String(e.target_ref),targetName:String(e.display_name),physicalKey:String(e.physical_key),category:'nhc',state:e.state as 'active'|'resolved',firstSampleAt:Number(e.first_sample_at),lastSampleAt:Number(e.last_sample_at),resolvedAt:e.resolved_at===null?null:Number(e.resolved_at),previousEpisodeId:e.previous_episode_id as string|null,incidentId:e.incident_id as string|null,taskId:e.task_id as string|null,
+   signals:signals?d.prepare(`SELECT * FROM health_occurrences WHERE episode_id=? OR (rule_id=? AND rule_revision=?
+    AND sampled_at BETWEEN ? AND ? AND json_extract(rule_snapshot_json,'$.physical_key')=?) ORDER BY sampled_at DESC,created_at DESC LIMIT 32`)
+    .all(id,e.rule_id!,e.rule_revision!,e.first_sample_at!,e.last_sample_at!,e.physical_key!).map(o=>({occurrenceId:String(o.occurrence_id),sourceKey:String(o.source_key),state:String(o.state),evidenceId:o.evidence_id as string|null,sampledAt:o.sampled_at===null?null:Number(o.sampled_at),health:o.health as string|null,reason:o.reason as string|null})):[]}
+ }
+ #supersede(d:Tx,ruleId:string,now:number){d.prepare("UPDATE health_occurrences SET state='superseded',processed_at=?,reason='health_rule_changed' WHERE rule_id=? AND state='queued' AND processed_at IS NULL").run(now,ruleId)}
+ #fence(d:Tx,r:Row){
+  if(this.#closed)fail('health_monitor_closed');checkGeneration(d,Number(r.generation));const latest=rule(d,String(r.rule_id))
+  if(latest.revision!==r.revision||latest.enabled!==1)fail('health_rule_changed')
+  if(target(d,String(r.target_ref)).physical_key!==r.physical_key)fail('health_target_changed')
+  if(hash(pinIn(d))!==hash(JSON.parse(String(r.source_pin_json))))fail('health_source_changed')
+ }
+ #enqueue(d:Tx,r:Row,sourceKey:string,at:number):HealthSampleReceipt{
+  const existing=d.prepare('SELECT * FROM health_occurrences WHERE source_key=?').get(sourceKey)
+  if(existing)return {occurrenceId:String(existing.occurrence_id),sourceKey,state:String(existing.state)}
+  const occurrenceId='health-sample:'+randomUUID(),key='health-nhc:'+hash(occurrenceId)
+  d.prepare("INSERT INTO health_occurrences(occurrence_id,rule_id,rule_revision,generation,source_key,nhc_request_key,scheduled_at,created_at,state,rule_snapshot_json) VALUES(?,?,?,?,?,?,?,?,'queued',?)")
+   .run(occurrenceId,r.rule_id!,r.revision!,r.generation!,sourceKey,key,at,this.now(),JSON.stringify(r))
+  return {occurrenceId,sourceKey,state:'queued'}
+ }
+ tick():Promise<void>{
+  if(this.#closed||this.store.controlPlane?.role==='ui')return Promise.resolve()
+  if(this.#flight)return this.#flight
+  this.#flight=this.#tick().finally(()=>{this.#flight=undefined});return this.#flight
+ }
+ async #tick(){
+  const pending=this.store.writeTx(d=>{
+   if(d.prepare('SELECT recovery_quarantine FROM runtime_state').get()!.recovery_quarantine!==0)return []
+   if(!currentAssistantIn(d))return []
+   const a=owner(d),now=this.now()
+   for(const r of d.prepare('SELECT * FROM health_rules WHERE assistant_id=? AND enabled=1 AND next_due_at<=? ORDER BY next_due_at LIMIT 4').all(a.assistantId,now)){
+    try{this.#fence(d,r);if(!d.prepare("SELECT 1 FROM health_occurrences WHERE rule_id=? AND processed_at IS NULL AND state IN('queued','submitted','unknown')").get(r.rule_id!))this.#enqueue(d,r,'schedule:'+r.rule_id+':'+r.revision+':'+r.next_due_at,Number(r.next_due_at))}catch{/* visible saved rule stays stale, never silently repins */}
+    const c=JSON.parse(String(r.config_json)) as HealthRuleConfig;d.prepare('UPDATE health_rules SET next_due_at=? WHERE rule_id=? AND revision=?').run(now+c.intervalMs,r.rule_id!,r.revision!)
+   }
+   return d.prepare(`SELECT o.* FROM health_occurrences o JOIN health_rules r USING(rule_id) WHERE r.assistant_id=? AND o.processed_at IS NULL
+    AND o.state IN('queued','submitted','unknown') ORDER BY CASE o.state WHEN 'queued' THEN 0 ELSE 1 END,o.last_lookup_at,o.created_at,o.occurrence_id LIMIT 4`).all(a.assistantId)
+  })
+  for(const o of pending)await this.#sample(o)
+ }
+ async #sample(o:Row){
+  const snapshot=JSON.parse(String(o.rule_snapshot_json)) as Row
+  if(o.state==='queued'){
+   const claimed=this.store.writeTx(d=>{try{this.#fence(d,snapshot)}catch{d.prepare("UPDATE health_occurrences SET state='superseded',processed_at=?,reason='health_rule_changed' WHERE occurrence_id=? AND state='queued'").run(this.now(),o.occurrence_id!);return false}
+    return d.prepare("UPDATE health_occurrences SET state='submitted' WHERE occurrence_id=? AND state='queued' AND processed_at IS NULL").run(o.occurrence_id!).changes===1})
+   if(!claimed)return
+   try{await this.nhc.run({targetRef:String(snapshot.target_ref),requestKey:String(o.nhc_request_key),expectedGeneration:Number(o.generation),expiresWithinMs:Math.min(300000,(JSON.parse(String(snapshot.config_json)) as HealthRuleConfig).freshnessMs)},d=>this.#fence(d,snapshot))}
+   catch{this.store.writeTx(d=>d.prepare("UPDATE health_occurrences SET state='unknown',reason='original_nhc_unconfirmed' WHERE occurrence_id=? AND processed_at IS NULL").run(o.occurrence_id!))}
+  }
+  // Restart/in-flight path only reads the original persisted check/evidence.
+  // It never calls NHC again when submission is unresolved.
+  this.store.writeTx(d=>{
+   const current=d.prepare('SELECT * FROM health_occurrences WHERE occurrence_id=?').get(o.occurrence_id!);if(!current||current.processed_at!==null)return
+   const e=d.prepare(`SELECT e.*,n.binding_revision,n.connection_id,n.connection_revision,n.tool_digest,n.tool_name,n.target_ref AS checked_target,b.generation
+    FROM nhc_checks n JOIN nhc_evidences e ON e.evidence_id=n.evidence_id JOIN nhc_evidence_bindings b ON b.evidence_id=e.evidence_id AND b.check_id=n.check_id
+    WHERE n.request_key=?`).get(o.nhc_request_key!)
+   if(!e){d.prepare("UPDATE health_occurrences SET state='unknown',reason='original_nhc_unconfirmed',last_lookup_at=? WHERE occurrence_id=? AND processed_at IS NULL").run(this.now(),o.occurrence_id!);return}
+   const pin=JSON.parse(String(snapshot.source_pin_json)) as HealthSourcePin,now=this.now(),c=JSON.parse(String(snapshot.config_json)) as HealthRuleConfig
+   let reason:string|null=null
+   try{this.#fence(d,snapshot)}catch{reason='health_rule_changed'}
+   if(e.checked_target!==snapshot.target_ref||e.generation!==o.generation||e.binding_revision!==pin.revision||e.connection_id!==pin.connectionId||e.connection_revision!==pin.connectionRevision||e.tool_digest!==pin.toolDigest||e.tool_name!==pin.toolName)reason='health_evidence_unbound'
+   if(Number(e.checked_at)>now||now-Number(e.checked_at)>c.freshnessMs||Number(e.expires_at)<=now)reason='health_evidence_stale'
+   const s=d.prepare("SELECT * FROM health_states WHERE target_ref=? AND physical_key=? AND category='nhc'").get(snapshot.target_ref!,snapshot.physical_key!)
+   if(s&&Number(e.checked_at)<=Number(s.last_sample_at))reason='health_sample_out_of_order'
+   let episodeId=s?.active_episode_id as string|null??null
+   if(!reason)episodeId=this.#apply(d,snapshot,c,current,e,s)
+   d.prepare("UPDATE health_occurrences SET state='complete',evidence_id=?,sampled_at=?,health=?,processed_at=?,reason=?,episode_id=? WHERE occurrence_id=? AND processed_at IS NULL")
+    .run(e.evidence_id!,e.checked_at!,e.health!,now,reason,episodeId,o.occurrence_id!)
+  })
+ }
+ #apply(d:Tx,r:Row,c:HealthRuleConfig,o:Row,e:Row,s:Row|undefined):string|null{
+  const at=Number(e.checked_at),continuous=s&&at-Number(s.last_sample_at)<=c.freshnessMs&&s.last_rule_revision===r.revision,
+   bad=e.health==='unhealthy'?Math.min(10,(continuous?Number(s.bad_count):0)+1):0,
+   badSince=bad?(continuous&&s.bad_since!==null?Number(s.bad_since):at):null,
+   good=e.health==='healthy'?Math.min(10,(continuous?Number(s.good_count):0)+1):0,
+   since=good?(continuous&&s.good_since!==null?Number(s.good_since):at):null
+  let episodeId=s?.active_episode_id as string|null??null
+  if(!episodeId&&bad>=c.unhealthyCount){
+   const fingerprint=hash([r.target_ref,r.physical_key,'nhc']),old=d.prepare('SELECT episode_id FROM health_episodes WHERE target_ref=? AND category=? ORDER BY first_sample_at DESC,episode_id DESC LIMIT 1').get(r.target_ref!,'nhc')
+   episodeId='health-episode:'+randomUUID()
+   d.prepare("INSERT INTO health_episodes VALUES(?,?,?,?,?,?,'active',?,?,NULL,?,?,?,?,?,NULL,NULL,NULL)")
+    .run(episodeId,r.assistant_id!,r.target_ref!,r.physical_key!,'nhc',fingerprint,badSince,at,old?.episode_id??null,r.rule_id!,r.revision!,JSON.stringify(c),JSON.stringify({kind:'health_episode',sourceKey:o.source_key,evidenceId:e.evidence_id,ruleId:r.rule_id,ruleRevision:r.revision}))
+  }
+  if(episodeId){
+   const episode=d.prepare('SELECT * FROM health_episodes WHERE episode_id=?').get(episodeId)!,frozen=JSON.parse(String(episode.config_json)) as HealthRuleConfig
+   d.prepare('UPDATE health_episodes SET last_sample_at=? WHERE episode_id=?').run(at,episodeId)
+   if(e.health==='unhealthy'&&bad>=c.unhealthyCount&&c.onUnhealthy==='open_incident'&&episode.incident_id===null)this.#investigate(d,r,o,e,episodeId)
+   if(e.health==='healthy'&&good>=frozen.recoveryCount&&since!==null&&at-since>=frozen.recoveryWindowMs){d.prepare("UPDATE health_episodes SET state='resolved',resolved_at=? WHERE episode_id=?").run(at,episodeId);episodeId=null}
+  }
+  d.prepare("INSERT INTO health_states VALUES(?,?,'nhc',?,?,?,?,?,?,?) ON CONFLICT(target_ref,physical_key,category) DO UPDATE SET last_sample_at=excluded.last_sample_at,bad_count=excluded.bad_count,bad_since=excluded.bad_since,good_count=excluded.good_count,good_since=excluded.good_since,last_rule_revision=excluded.last_rule_revision,active_episode_id=excluded.active_episode_id")
+   .run(r.target_ref!,r.physical_key!,at,bad,badSince,good,since,r.revision!,episodeId)
+  // A resolving sample must remain associated with the resolved episode.
+  return episodeId??s?.active_episode_id as string|null??null
+ }
+ #investigate(d:Tx,r:Row,o:Row,e:Row,episodeId:string){
+  const assistant=owner(d);if(assistant.assistantId!==r.assistant_id)fail('health_rule_scope_denied')
+  const existing=d.prepare("SELECT i.incident_id,i.task_id FROM incidents i JOIN incident_qualification q USING(incident_id) WHERE i.target_ref=? AND i.status<>'closed' ORDER BY i.created_at LIMIT 1").get(r.target_ref!)
+  let taskId=existing?.task_id as string|null??null,incidentId=existing?.incident_id as string|undefined
+  if(taskId&&!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(taskId,assistant.assistantId))return
+  if(!incidentId){
+   taskId=TaskControl.createTaskIn(d,assistant.displaySessionId,'NHC 健康告警：待人工调查','incident')
+   d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(taskId)
+   incidentId=this.incidents.createIn(d,{targetRef:String(r.target_ref),taskId,expectedGeneration:Number(r.generation),requestKey:'health-incident:'+hash(episodeId)})
+  }
+  d.prepare('UPDATE health_episodes SET incident_id=?,task_id=?,incident_cause_json=? WHERE episode_id=? AND incident_id IS NULL')
+   .run(incidentId,taskId,JSON.stringify({kind:'health_episode',episodeId,ruleId:r.rule_id,ruleRevision:r.revision,sourceKey:o.source_key,evidenceId:e.evidence_id,action:'open_investigation_only'}),episodeId)
+ }
+ async close(){this.#closed=true;await this.#flight}
+}

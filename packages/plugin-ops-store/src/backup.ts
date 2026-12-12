@@ -1,12 +1,47 @@
-import { createHash } from 'node:crypto'
-import { chmodSync, constants, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {createHmac, createHash} from 'node:crypto'
+import { realpathSync, chmodSync, constants, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
 import { OpsDatabase } from './db.ts'
 import { openStore, inspectAll, inspectDb } from './inspect.ts'
+import {validateArtifactOrigins} from './artifact-origin.ts'
+import {validateNativeMaterialClosure} from './material-archive.ts'
 import { archiveFiles, disjoint, fail, managedFiles, mkdir, same, stat, syncDir, type Entry } from './archive-files.ts'
 
 export interface Dependency {connection:string; transport:string; endpoint:string; variables:string[]}
-export interface Manifest {version:3; generation:number; files:Entry[]; dependencies:Dependency[]}
+export interface SourceFence { version:1; authenticator:string }
+export interface Manifest {version:3; generation:number; files:Entry[]; dependencies:Dependency[]; sourceFence?:SourceFence}
+
+/** A local, same-boot continuity check only. It is NOT proof a previous
+ * writer stopped: only the offline exclusive install can record that fact.
+ * Neither the host boot identifier, file identities, paths nor the key are
+ * archived. A missing platform facility leaves the archive read-only. */
+export function localFenceMac(home:string,file:string,domain:'archive'|'installed',data:unknown):string|null{
+ try{
+  const boot=(process.platform==='darwin'
+    ?execFileSync('/usr/sbin/sysctl',['-n','kern.bootsessionuuid'],{encoding:'utf8',env:{},stdio:['ignore','pipe','ignore']})
+    :process.platform==='linux'?readFileSync('/proc/sys/kernel/random/boot_id','utf8'):'').trim()
+  if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/iu.test(boot))return null
+  const dir=join(home,'cluskit'), key=join(dir,'instance.key')
+  const identity=(p:string,folder=false)=>{
+   const st=lstatSync(p,{bigint:true})
+   if((folder?!st.isDirectory():!st.isFile()||st.nlink!==1n)||st.uid!==BigInt(process.getuid!())||(st.mode&0o077n)!==0n)throw Error('invalid_identity')
+   return [String(st.dev),String(st.ino)]
+  }
+  const basis=[boot,realpathSync(home),identity(dir,true),identity(join(dir,'owner.sqlite')),identity(key),identity(file)]
+  const fd=openSync(key,constants.O_NOFOLLOW|constants.O_RDONLY|constants.O_NONBLOCK)
+  try{
+   const st=fstatSync(fd,{bigint:true})
+   if(!st.isFile()||st.size!==32n||st.nlink!==1n||st.uid!==BigInt(process.getuid!())||(st.mode&0o077n)!==0n||
+    String(st.dev)!==basis[4]![0]||String(st.ino)!==basis[4]![1])return null
+   const secret=readFileSync(fd)
+   try{
+    if(secret.length!==32)return null
+    return createHmac('sha256',secret).update('dsh.local-restore/v1/'+domain+'\0').update(JSON.stringify([basis,data])).digest('hex')
+   }finally{secret.fill(0)}
+  }finally{closeSync(fd)}
+ }catch{return null}
+}
 const hash=(s:Buffer|string)=>createHash('sha256').update(s).digest('hex')
 export function rejectUnsettled(db:OpsDatabase){
  if(db.readTx(d=>d.prepare("SELECT 1 FROM publications WHERE status IN ('unknown','dispatched') LIMIT 1").get()))fail('publication_unsettled: reconcile pending external writes before backup or restore')
@@ -96,8 +131,19 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
   }finally{snap.close()}
   inspectDb(final)
   const initial=managedFiles(home,stage)
+  // Read the exact private VACUUM source, not the published DB: opening final
+  // with runtime WAL settings would change its header and let later read-only
+  // inspection create unsealed -wal/-shm files inside the archive.
+  const materialCopy=new OpsDatabase(raw,false)
+  try{validateArtifactOrigins(materialCopy);validateNativeMaterialClosure(materialCopy,stage)}finally{materialCopy.close()}
   const archived=archiveFiles(stage)
   const manifest:Manifest={version:3,generation,files:archived.entries,dependencies:deps}
+  // A quarantined copy cannot turn itself into a new authority by exporting
+  // another archive. Keep the original review fingerprint intact, too.
+  if(db.getRuntimeState().recovery_quarantine===0){
+    const authenticator=localFenceMac(home,join(home,'cluskit','ops.db'),'archive',manifest)
+    if(authenticator)manifest.sourceFence={version:1,authenticator}
+  }
   const bytes=JSON.stringify(manifest,null,2)+'\n'
   writeFileSync(join(stage,'manifest.json'),bytes,{flag:'wx',mode:0o600,flush:true})
   same(initial,managedFiles(home),'source changed before publish')
@@ -108,7 +154,7 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
   same(hash(bytes),readManifest(stage).digest,'manifest changed before publish')
   if(stat(target))fail('backup destination exists')
   syncDir(stage);renameSync(stage,target);stage=undefined;syncDir(dirname(target))
-  const digest=hash(bytes);db.writeTx(d=>d.prepare('UPDATE runtime_state SET last_backup_sha256=?,updated_at=? WHERE singleton=1').run(digest,Date.now()))
+  const digest=hash(bytes);db.writeTx(d=>d.prepare('UPDATE runtime_state SET last_backup_sha256=?,updated_at=? WHERE singleton=1 AND recovery_quarantine=0').run(digest,Date.now()))
   return {path:target,sha256:digest,generation,files:manifest.files.length}
  }finally{try{if(stage)rmSync(stage,{recursive:true,force:true});if(scratch)rmSync(scratch,{recursive:true,force:true})}finally{owner.close()}}
 }

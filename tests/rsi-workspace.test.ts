@@ -26,8 +26,18 @@ const count=(table:string)=>db.readTx(t=>t.prepare('SELECT count(*) AS n FROM '+
 const output=(name='result.md')=>join(workspace,'outputs',name)
 function stage(text:string,key='stage'){return io.stageArtifact({...base,filename:'result.md',text,requestKey:key})}
 async function preview(text:string,key='run',targetRelPath='outputs/result.md'){
- const a=stage(text,key+'-stage');return io.previewPublication({...base,artifactId:a.artifactId,requestKey:key+'-preview',targetRelPath})
+ const a=stage(text,key+'-stage')
+ const p=await io.previewPublication({...base,artifactId:a.artifactId,requestKey:key+'-preview',targetRelPath})
+ const frozen=db.readTx(tx=>tx.prepare(`SELECT b.revision AS bindingRevision,r.recovery_generation AS generation,
+   t.control_revision AS expectedControlRevision,t.current_contract_revision AS contractRevision
+   FROM assistant_display_bindings b,runtime_state r,tasks t WHERE b.display_session_id=? AND t.id=?`).get(sessionId,taskId)!)
+ const check={...base,publicationId:p.publicationId,sha256:p.targetSha256,previewDigest:p.previewDigest,
+  generation:Number(frozen.generation),bindingRevision:Number(frozen.bindingRevision),
+  expectedControlRevision:Number(frozen.expectedControlRevision),contractRevision:Number(frozen.contractRevision)}
+ return {...p,check}
 }
+// Direct store fixture; the real owner and guest RPCs are covered in publication-reconciliation.
+const actor={invocation:{peer:{principal:{kind:'owner'}}}} as Parameters<WorkspaceIO['reconcilePublication']>[0]
 const agree=(p:{publicationId:string;previewDigest:string;expectedOldSha256:string|null})=>({sessionId,publicationId:p.publicationId,previewDigest:p.previewDigest,expectedOldSha256:p.expectedOldSha256})
 it('admits exactly hashed owner material into stable immutable snapshot and uses that same approved source in context',async()=>{
  const path=join(workspace,'materials','note.md'),body='保留本轮原始文件；本地参数仅供参考。\n'
@@ -75,6 +85,48 @@ it('immutable artifact preview does not write; exact confirmation and SHA reread
  expect(db.readTx(t=>t.prepare('SELECT effect_state FROM ops_operations WHERE kind=\'publication\'').get()?.effect_state)).toBe('completed')
  expect(count('rsi_acceptance_outputs')).toBe(1)
 })
+it.each([false,true])('rejects same bytes on a replacement inode, including original-key revalidation (accepted=%s)',async accepted=>{
+ const p=await preview('同内容，不同原件');await io.confirmPublication(agree(p))
+ const q={...base,publicationIds:[p.publicationId],requestKey:'accept-inode'}
+ if(accepted)await io.verifyAcceptance(q)
+ // Create while the first inode is still alive to rule out immediate inode reuse.
+ writeFileSync(output('replacement.md'),'同内容，不同原件');renameSync(output('replacement.md'),output())
+ await expect(io.verifyAcceptance(q)).rejects.toThrow('workspace_acceptance_output_changed')
+ expect(count('task_acceptances')).toBe(accepted?1:0)
+ expect(count('rsi_acceptance_outputs')).toBe(accepted?1:0)
+ expect(count('ops_operations')).toBe(1)
+ expect(db.readTx(t=>t.prepare('SELECT status FROM tasks WHERE id=?').get(taskId)?.status)).toBe(accepted?'completed':'active')
+})
+it('accepts only the latest approved publication after an authorized replacement with identical bytes',async()=>{
+ const p=await preview('同一份内容');await io.confirmPublication(agree(p))
+ const next=await preview('同一份内容','approved-again')
+ expect(next.diff.kind).toBe('unchanged')
+ await io.confirmPublication(agree(next))
+ await expect(io.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'stale-id'})).rejects.toThrow('workspace_acceptance_requires_latest_outputs')
+ const a=await io.verifyAcceptance({...base,publicationIds:[next.publicationId],requestKey:'new-id'})
+ expect(a.outputs).toEqual([{publicationId:next.publicationId,path:'outputs/result.md',sha256:sha('同一份内容')}])
+ expect(count('task_acceptances')).toBe(1)
+})
+it('accepts the original publication after the exact parked file is restored on failed replacement',async()=>{
+ const p=await preview('已批准原件');await io.confirmPublication(agree(p))
+ const next=await preview('被拒的新版本','replacement')
+ let current=true
+ const switching=new WorkspaceIO({
+  writeTx:db.writeTx.bind(db),
+  readTx(fn){const result=db.readTx(fn);if(!existsSync(output()))current=false;return result},
+ },workspace,()=>now,()=>current)
+ await expect(switching.confirmPublication(agree(next))).rejects.toThrow('workspace_root_changed')
+ expect(results().map(r=>r.status)).toEqual(['applied','rejected'])
+ expect((await io.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'restored'})).verifiedOutputSha256).toBe(sha('已批准原件'))
+})
+it('does not infer an output identity from bytes when an applied record lacks its staging witness',async()=>{
+ const p=await preview('缺少身份记录')
+ // A restored, incomplete ledger can have a final status and bytes but no bound inode.
+ writeFileSync(output(),'缺少身份记录')
+ db.writeTx(tx=>tx.prepare("UPDATE publications SET status='applied' WHERE id=?").run(p.publicationId))
+ await expect(io.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'no-witness'})).rejects.toThrow('workspace_acceptance_output_changed')
+ expect(count('task_acceptances')).toBe(0);expect(count('ops_operations')).toBe(0)
+})
 it('stale expected old SHA, expiry, digest tamper, symlink and cross-session confirmations never overwrite bytes',async()=>{
  writeFileSync(output(),'原值')
  const p=await preview('新值')
@@ -108,6 +160,77 @@ it('overwrite uses the last exact file, retains original approval receipts and c
  expect(final.outputs.map(o=>o.path).sort()).toEqual(['outputs/other.md','outputs/result.md'])
  expect(count('rsi_acceptance_outputs')).toBe(2)
 })
+function secondOutputTask(){
+ const other={...base,taskId:'other-task'}
+ db.writeTx(t=>t.prepare("INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,?,'general','另一个任务','active','queued',?,?)").run(other.taskId,sessionId,now,now))
+ const a=io.stageArtifact({...other,filename:'result.md',text:'另一个任务的结果',requestKey:'other-task-stage'})
+ return {...other,artifactId:a.artifactId,targetRelPath:'outputs/result.md',requestKey:'other-task-preview'}
+}
+it('another task cannot preview or overwrite an applied same-name output after its transient claim is released',async()=>{
+ const p=await preview('第一份成果');await io.confirmPublication(agree(p))
+ await io.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'first-accept'})
+ expect(count('rsi_output_claims')).toBe(0)
+ const other=secondOutputTask()
+ await expect(io.previewPublication(other)).rejects.toThrow('workspace_publication_target_owned')
+ await expect(io.previewPublication({...other,targetRelPath:'RESULT.md'})).rejects.toThrow('workspace_publication_target_owned')
+ expect(readFileSync(output(),'utf8')).toBe('第一份成果')
+ expect(count('publications')).toBe(1);expect(count('ops_operations')).toBe(1)
+ const different=await io.previewPublication({...other,targetRelPath:'other.md'})
+ await io.confirmPublication(agree(different))
+ const root=join(home,'second-workspace');mkdirSync(root,{mode:0o700})
+ const independent=new WorkspaceIO(db,root,()=>now)
+ const separate=await independent.previewPublication({...other,requestKey:'independent-workspace'})
+ await independent.confirmPublication(agree(separate))
+ expect(readFileSync(join(root,'outputs','result.md'),'utf8')).toBe('另一个任务的结果')
+ expect(readFileSync(output(),'utf8')).toBe('第一份成果')
+})
+it('a pending preview must recheck same-name ownership in the claim transaction even after the winning file disappears',async()=>{
+ const stale=await io.previewPublication(secondOutputTask())
+ const winner=await preview('已抢先完成');await io.confirmPublication(agree(winner))
+ renameSync(output(),output('moved.md'))
+ await expect(io.confirmPublication(agree(stale))).rejects.toThrow('workspace_publication_target_owned')
+ expect(existsSync(output())).toBe(false);expect(readFileSync(output('moved.md'),'utf8')).toBe('已抢先完成')
+ expect(results().map(r=>r.status)).toEqual(['pending','applied'])
+ expect(count('ops_operations')).toBe(1);expect(count('rsi_output_claims')).toBe(0)
+})
+it('an unknown output cannot be reissued under a new key; only after original reconciliation can the owner replace it',async()=>{
+ const one=await preview('原始版本');let writes=0
+ const interrupted=new WorkspaceIO({readTx:db.readTx.bind(db),writeTx(fn){if(++writes===3)throw Error('lost finalize');return db.writeTx(fn)}},workspace,()=>now)
+ await expect(interrupted.confirmPublication(agree(one))).rejects.toThrow('workspace_publication_outcome_unknown')
+ await expect(preview('新版本','revised')).rejects.toThrow('workspace_publication_target_busy')
+ expect(count('publications')).toBe(1);expect(count('ops_operations')).toBe(1)
+ expect((await io.reconcilePublication(actor,one.check)).state).toBe('applied')
+ const next=await preview('新版本','revised')
+ expect(next.expectedOldSha256).toBe(sha('原始版本'));await io.confirmPublication(agree(next))
+ expect(readFileSync(output(),'utf8')).toBe('新版本')
+})
+it('unbound historical publications conservatively block their name but not unrelated destinations',async()=>{
+ db.writeTx(t=>t.prepare("INSERT INTO publications VALUES(?,?,1,?,?,?,NULL,'applied',1,1,1)").run('legacy',taskId,'old-artifact','outputs/RESULT.md',sha('old')))
+ await expect(preview('新内容')).rejects.toThrow('workspace_publication_target_unverified')
+ expect((await preview('另一目标','elsewhere','other.md')).state).toBe('pending')
+ expect(count('ops_operations')).toBe(0)
+})
+it('last writer check sees a same-name late legacy receipt beyond the first page without claiming the destination',async()=>{
+ const pending=await preview('新内容','late','Équipe.md')
+ let inject=true
+ const racing=new WorkspaceIO({readTx:db.readTx.bind(db),writeTx(fn){
+  // The destination was absent at both preview and file inspection. A prior
+  // writer commits its late receipt before our BEGIN IMMEDIATE.
+  if(inject){
+   inject=false
+   db.writeTx(tx=>{
+    const insert=tx.prepare("INSERT INTO publications VALUES(?,?,1,?,?,?,NULL,'applied',1,1,1)")
+    for(let i=0;i<128;i++)insert.run('past-'+i,taskId,'previous','outputs/archive-'+i+'.md',sha('old'))
+    insert.run('late-legacy',taskId,'previous','e\u0301quipe.md',sha('old'))
+   })
+  }
+  return db.writeTx(fn)
+ }},workspace,()=>now)
+ await expect(racing.confirmPublication(agree(pending))).rejects.toThrow('workspace_publication_target_unverified')
+ expect(existsSync(output('Équipe.md'))).toBe(false)
+ expect(count('ops_operations')).toBe(0);expect(count('rsi_output_claims')).toBe(0)
+ expect(results()[0]!.status).toBe('pending')
+})
 it('simulate lost SQLite finalize after filesystem publication; the original inode validates via lookup only, with no duplicate local write',async()=>{
  const p=await preview('只发布一次')
  let writes=0
@@ -116,7 +239,7 @@ it('simulate lost SQLite finalize after filesystem publication; the original ino
  expect(results().map(r=>r.status)).toEqual(['unknown']);expect(count('rsi_output_claims')).toBe(1)
  expect(readFileSync(output(),'utf8')).toBe('只发布一次')
  await expect(io.confirmPublication(agree(p))).rejects.toThrow('workspace_publication_not_pending')
- expect(await io.reconcilePublication({sessionId,publicationId:p.publicationId})).toMatchObject({state:'applied'})
+ expect(await io.reconcilePublication(actor,p.check)).toMatchObject({state:'applied'})
  expect(count('ops_operations')).toBe(1);expect(count('rsi_output_claims')).toBe(0)
 })
 it('same bytes on a new inode are not enough to reconcile an uncertain write',async()=>{
@@ -127,7 +250,7 @@ it('same bytes on a new inode are not enough to reconcile an uncertain write',as
  writeFileSync(output('replacement.md'),'必须和原写入物理身份一致');rmSync(output())
  // A symlink with the same apparent contents must likewise stay unresolved.
  symlinkSync(output('replacement.md'),output())
- expect(await io.reconcilePublication({sessionId,publicationId:p.publicationId})).toMatchObject({state:'unknown'})
+ expect(await io.reconcilePublication(actor,p.check)).toMatchObject({state:'unknown'})
  await expect(io.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'blocked'})).rejects.toThrow('workspace_external_work_unsettled')
  expect(count('rsi_output_claims')).toBe(1)
 })
@@ -154,7 +277,7 @@ it('a file arriving after the old version moved aside wins the atomic destinatio
  }},workspace,()=>now)
  await expect(racing.confirmPublication(agree(p))).rejects.toThrow('workspace_publication_outcome_unknown')
  expect(created).toBe(true);expect(readFileSync(output(),'utf8')).toBe('来自外部的并发写入')
- expect(await io.reconcilePublication({sessionId,publicationId:p.publicationId})).toMatchObject({state:'unknown'})
+ expect(await io.reconcilePublication(actor,p.check)).toMatchObject({state:'unknown'})
  expect(count('rsi_output_claims')).toBe(1)
 })
 
@@ -213,9 +336,9 @@ it('scope changes block reconciliation and output acceptance before their durabl
   readTx:db.readTx.bind(db),
   writeTx(fn){active=other;return db.writeTx(fn)},
  },workspace,()=>now,()=>active===workspace)
- await expect(switching.reconcilePublication({sessionId,publicationId:p.publicationId})).rejects.toThrow('workspace_root_changed')
+ await expect(switching.reconcilePublication(actor,p.check)).rejects.toThrow('workspace_root_changed')
  expect(results().map(r=>r.status)).toEqual(['unknown']);expect(count('rsi_output_claims')).toBe(1)
- expect(await io.reconcilePublication({sessionId,publicationId:p.publicationId})).toMatchObject({state:'applied'})
+ expect(await io.reconcilePublication(actor,p.check)).toMatchObject({state:'applied'})
  active=workspace
  await expect(switching.verifyAcceptance({...base,publicationIds:[p.publicationId],requestKey:'not-accepted'})).rejects.toThrow('workspace_root_changed')
  expect(count('task_acceptances')).toBe(0)

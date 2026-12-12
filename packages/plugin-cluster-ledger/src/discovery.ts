@@ -4,9 +4,10 @@ import {createCronScheduleRecord,resolveCronOccurrence,ScheduleId} from '@deepse
 import {discoveryArgs,discoveryAddressInScope,mcpPlan,renderPlanArgs,compileMcpSchema,type McpPlan,type PlanJson,type DiscoveryAuthority,type DiscoveryBinding,type DiscoveryKind,type DiscoveryScope,type Gateway} from '@cluskit/plugin-ops-mcp'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {canonicalSerial,type AssetIdentity,type DiscoverySample} from './identity.ts'
+import {retainNativeReceiptIn} from './native-receipt.ts'
 import {discoveryReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
 
-type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'|'controlPlane'>
+type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'|'controlPlane'|'actionAuthority'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
 type Provider=Pick<Gateway,'discoveryCatalog'|'discoveryCatalogAvailable'|'dispatchDiscoveryLease'|'observeDiscoveryLease'|'planCatalog'|'readPlannedTool'>
@@ -40,9 +41,17 @@ const driftCodes=/^(?:schema_drift_revoked|unknown_tool|mcp_plan_tool_unavailabl
 const bindingVars=(scope:DiscoveryScope,key:string):Record<string,PlanJson|undefined>=>({
  targets:scope.targets,targetsCsv:scope.targets?.join(','),ipRange:scope.ipRange,bmcRange:scope.bmcRange,requestKey:key,
 })
+// Private storage envelope, never a plan argument or part of the lease.
+function storedGenericScope(p:Row){
+ const envelope:unknown=JSON.parse(String(p.scope_json))
+ if(!record(envelope)||Object.keys(envelope).some(k=>k!=='scope'&&k!=='cursorReview')||
+    Object.hasOwn(envelope,'cursorReview')&&!grant(envelope.cursorReview))return fail('invalid_discovery_scope')
+ discoveryArgs(p.source_kind as DiscoveryKind,envelope.scope)
+ return envelope as {scope:DiscoveryScope;cursorReview?:string}
+}
 function genericBinding(d:Tx,p:Row){
  const g=planRow(d,String(p.id));if(!g)return undefined
- const {scope}=JSON.parse(String(p.scope_json)) as {scope:DiscoveryScope}
+ const {scope}=storedGenericScope(p)
  return {connectionId:String(p.connection_id),revision:Number(g.connection_revision),kind:String(p.source_kind) as DiscoveryKind,
   scope,selection:mcpPlan(JSON.parse(String(g.tool_plan_json))),planRevision:Number(p.revision)} satisfies ThirdPartyBinding
 }
@@ -110,23 +119,42 @@ export class DiscoveryService {
      if(!Object.values(probe).includes('plan-validation-key')||!Object.values(initial).includes('plan-validation-key'))fail('mcp_plan_status_original_key_required')
    }
    const now=this.time(),rule=cron(id,cronExpr,timezone,now),next=Date.parse(rule.scheduledAt)
-   const connectionId=ref.connectionId,selectionJson=JSON.stringify(selection),snapshot=JSON.stringify({scope})
+   const connectionId=ref.connectionId,selectionJson=JSON.stringify(selection)
    return this.store.writeTx(d=>{
     if(current(d).recovery_quarantine!==0)fail('quarantine_active')
     const p=d.prepare(planSql).get(id)
     if(input.planId!==undefined&&(!p||p.revision!==revision))fail('revision_conflict')
     if(p&&d.prepare(activeSql).get(id))fail('pending_original_scan')
+    // A display-only edit must not erase due slots or reset a prior read failure.
+    // Pin the read approvals for cursor continuity only, never as permission to send.
+    // Older plans without this proof, re-review and changed schedules start afresh.
+    const cursorReview=this.cursorReviewIn(d,id,ref.revision,selection)
+    const snapshot=JSON.stringify({scope,cursorReview}),old=p&&planRow(d,id)
+    if(p&&old)storedGenericScope(p)
+    const rename=p&&p.name!==name&&enabled&&p.enabled===1&&finite(p.cursor_at_utc)&&cursorReview!==undefined&&
+      p.source_kind===sourceKind&&p.connection_id===connectionId&&p.scope_json===snapshot&&p.cron_expr===rule.expression&&
+      p.timezone===rule.timeZone&&p.misfire_policy===misfirePolicy&&old?.review_state==='ready'&&
+      old.connection_revision===ref.revision&&old.tool_plan_json===selectionJson
+    const cursor=rename?Number(p.cursor_at_utc):next
     settle?.(d)
     if(!p)d.prepare('INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at,cursor_at_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(id,name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,next)
     else d.prepare('UPDATE discovery_plans SET name=?,source_kind=?,connection_id=?,scope_json=?,cron_expr=?,timezone=?,misfire_policy=?,enabled=?,updated_at=?,cursor_at_utc=?,revision=revision+1 WHERE id=? AND revision=?')
-      .run(name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,next,id,revision!)
+      .run(name,sourceKind,connectionId,snapshot,rule.expression,rule.timeZone,misfirePolicy,Number(enabled),now,cursor,id,revision!)
     d.prepare('DELETE FROM discovery_native_review WHERE plan_id=?').run(id)
-    d.prepare(`INSERT INTO discovery_mcp_plans(plan_id,connection_revision,tool_plan_json) VALUES(?,?,?) ON CONFLICT(plan_id) DO UPDATE SET
+    if(!rename)d.prepare(`INSERT INTO discovery_mcp_plans(plan_id,connection_revision,tool_plan_json) VALUES(?,?,?) ON CONFLICT(plan_id) DO UPDATE SET
      connection_revision=excluded.connection_revision,tool_plan_json=excluded.tool_plan_json,review_state='ready',failure_count=0,review_reason=NULL`)
       .run(id,ref.revision,selectionJson)
-    return {planId:id,revision:p?Number(revision)+1:1,nextScheduledAt:next}
+    return {planId:id,revision:p?Number(revision)+1:1,nextScheduledAt:cursor}
    })
+ }
+ private cursorReviewIn(d:Tx,id:string,revision:number,selection:McpPlan){
+   const tools=selection.statusTool?[selection,selection.statusTool]:[selection]
+   const pins=tools.map(t=>this.store.actionAuthority?.semanticForToolIn(d,{
+     connectionId:selection.connectionId,revision,toolName:t.toolName,digest:t.toolDigest,
+   }))
+   return pins.every(pin=>pin?.effect==='read')
+     ?hash(JSON.stringify(['discovery.cursor.review.v1',id,current(d).recovery_generation,pins])):undefined
  }
  private discoveryDefaults(connectionId:string,revision:number):DiscoveryBinding{
    return this.store.readTx(d=>{
@@ -180,7 +208,10 @@ export class DiscoveryService {
  }
  private claim(d:Tx,p:Row,when:number,key:string,now:number){
    const id=randomUUID(),binding=genericBinding(d,p)??planBinding(p),gen=current(d).recovery_generation!
-   d.prepare('INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,binding_json) VALUES(?,?,?,?,1,?,?,?,?,?)').run(id,p.id!,key,gen,now+leaseMillis,binding.connectionId,binding.revision,when,JSON.stringify({...binding,planRevision:Number(p.revision)}))
+   // Reconciliation may advance lease.generation. Preserve the original one
+   // in the immutable local pin, never in the provider's request arguments.
+   const native=!('selection' in binding)&&binding.kind==='inband_ssh'&&binding.scope.targets?.length===1&&isIP(binding.scope.targets[0]!)===4
+   d.prepare('INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,binding_json) VALUES(?,?,?,?,1,?,?,?,?,?)').run(id,p.id!,key,gen,now+leaseMillis,binding.connectionId,binding.revision,when,JSON.stringify({...binding,planRevision:Number(p.revision),...(native?{originGeneration:gen}:{})}))
    d.prepare("INSERT INTO discovery_occurrences(plan_id,scheduled_at_utc,status,reason,started_at,lease_id) VALUES(?,?,'queued','pending_original_scan',?,?)").run(p.id!,when,now,id)
    return d.prepare(leaseSql).get(id)!
  }
@@ -259,6 +290,13 @@ export class DiscoveryService {
          fail('discovery_claim_not_current')
        if(lookup)return
        const p=d.prepare(planSql).get(lease.plan_id!),g=planRow(d,String(lease.plan_id))
+       // A fresh schedule always starts after its edit. An already-due slot
+       // carried across a rename must still match the same review at final CAS.
+       if(p&&key.startsWith('schedule:')&&Number(lease.scheduled_at_utc)<=Number(p.updated_at)){
+         const {cursorReview}=storedGenericScope(p)
+         if(!cursorReview||cursorReview!==this.cursorReviewIn(d,String(p.id),b.revision,b.selection))
+           fail('discovery_claim_not_current')
+       }
        if(!p||p.revision!==b.planRevision||g?.review_state!=='ready'||p.connection_id!==b.connectionId||
           key.startsWith('schedule:')&&p.enabled!==1||
           !d.prepare('UPDATE discovery_scan_leases SET submitted_at=? WHERE lease_id=? AND submitted_at IS NULL').run(this.time(),id).changes)
@@ -406,6 +444,7 @@ export class DiscoveryService {
        this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
        d.prepare('UPDATE discovery_occurrences SET status=?,reason=?,observation_count=?,finished_at=? WHERE lease_id=?').run(receipt.success?'completed':'failed',receipt.reason,registered.observationCount,now,id)
+       if(Object.hasOwn(generic,'originGeneration'))retainNativeReceiptIn(d,id,events,state)
      })
    }catch(e){
      if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),false,true))
@@ -448,7 +487,8 @@ export class DiscoveryService {
      let source=true
      try{this.verifyPlan(p)}catch(e){
       source=false
-      const generic=this.store.readTx(d=>genericBinding(d,p))
+      // Do not reparse a rejected envelope and starve unrelated plans.
+      const generic=this.store.readTx(d=>planRow(d,id))
       if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>{
        if(Number(current(d).recovery_quarantine)!==0)return
        if(!generic){this.updateNativeReview(d,id,Number(p.revision),Number(current(d).recovery_generation),false,true);return}

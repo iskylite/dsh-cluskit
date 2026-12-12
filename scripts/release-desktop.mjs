@@ -1,16 +1,16 @@
 /** Local macOS release orchestration. Existing M12 scripts own packaging and acceptance. */
+import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { desktopHostPin as host } from './m12-desktop-package.mjs'
-import { desktopDmgName, productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
+import { desktopBlockers, desktopHostPin as host } from './m12-desktop-package.mjs'
+import { desktopDmgName, comparisonDmgName, productVersion, packageVersion, upstreamRelease, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const node = '24.22.3'
-const appName = 'DeepSeek OPS-HARNESS.app'
-const welcome = 'apps/desktop/renderer/assets/welcome-brand.svg'
+const appName = 'DeepSeek Harness.app'
 const sha256 = /^[0-9a-f]{64}$/u
 const help = `Usage: pnpm release:desktop --output <new-absolute-directory> [options]
 
@@ -18,12 +18,10 @@ const help = `Usage: pnpm release:desktop --output <new-absolute-directory> [opt
   --upstream-built <dir>    Reuse a built, pinned upstream checkout outside this repo
   --upstream-cache <dir>    Cache root (cannot combine with --upstream-built)
                             Default: ~/Library/Caches/DeepSeek-OPS-HARNESS-upstream
-  --repack <signed.app>     Reuse a signed OPS-HARNESS shell (DMG only)
+  --comparison-only         Build an unqualified comparison artifact, never launch or install
   --target <dmg|directory>  Default: dmg
   --offline                 Pass --offline to the sealed kit's production install
-  --check / --no-check      Isolated acceptance on by default for DMG only
-  --install                 Explicitly install from the DMG; never replace an installed App
-  --approve-isolated-quit   Verify active quit with isolated data after --install
+  --check / --install / --repack / --approve-isolated-quit   Blocked pending public native integration
   --keep-temp               Keep the scratch tree and sealed kit after success
   --dry-run                 Validate paths and print every step without writing or building
   --help                    Show this help
@@ -34,7 +32,7 @@ export function parseReleaseArgs(args) {
   const type = names => Object.fromEntries(names.map(n => [n, { type: 'boolean' }]))
   const { values, tokens } = parseArgs({ args, tokens: true, strict: true,
     options: {
-      ...type(['help','dry-run','offline','check','no-check','install','approve-isolated-quit','keep-temp']),
+      ...type(['help','dry-run','offline','comparison-only','check','no-check','install','approve-isolated-quit','keep-temp']),
       output: {type:'string'}, target: {type:'string'}, 'upstream-built': {type:'string'},
       'upstream-cache': {type:'string'}, repack: {type:'string'},
     },
@@ -56,7 +54,14 @@ export function parseReleaseArgs(args) {
     if ((path !== undefined || key === 'output') && (!path || !isAbsolute(path) || path.includes('\0')))
       throw new Error('--'+key+' requires an absolute path.')
   }
-  return { ...values, target, check: !values['no-check'] && (target === 'dmg' || values.check === true) }
+  if (values['comparison-only'] && (values.check || values.install || values.repack || values['approve-isolated-quit']))
+    throw Error('Comparison images cannot be launched, installed or repacked.')
+  return { ...values, target, check: !values['comparison-only'] && !values['no-check'] && (target === 'dmg' || values.check === true) }
+}
+
+export function requireComparison(args) {
+  if (!args['comparison-only'] || args.check || args.install || args.repack || args['approve-isolated-quit'])
+    throw Error('Not qualified: '+desktopBlockers.join(', ')+'. Only --comparison-only is available.')
 }
 
 export function releaseEnvironment(ambient = process.env) {
@@ -98,6 +103,34 @@ function cleanSource(checkout,env) {
     throw new Error('A real release must start from a clean committed product checkout; use --dry-run while editing.')
   return git(env,checkout,'rev-parse','HEAD').trim()
 }
+// A comparison-only trial can pin reviewed packaging tools separately from
+// the clean product source. stage reads product bytes from git archive HEAD.
+// No relaxed path exists for releases, user code, dependencies or upstream.
+const comparisonTools=[
+  'build.sh','scripts/release-desktop.mjs','scripts/m12-desktop-version.mjs',
+  'scripts/m12-desktop-builder.mjs','scripts/m12-desktop-closure.mjs',
+  'scripts/m12-desktop-package.mjs','scripts/m12-desktop-stage.mjs',
+  'scripts/m12-linux-package.mjs','tests/m12-release-desktop.test.ts','tests/m12-desktop-closure.test.ts',
+]
+export function toolDigest(dir){
+  const hash=createHash('sha256')
+  for(const name of comparisonTools){
+    const file=join(dir,name)
+    if(!info(file)?.isFile()||realpathSync(file)!==file)throw Error('Invalid comparison input: '+name)
+    hash.update(name+'\0').update(createHash('sha256').update(readFileSync(file)).digest())
+  }
+  return hash.digest('hex')
+}
+export function sourceRevision(c,env){
+  const expected=env.CLUSKIT_COMPARISON_TOOLS_SHA256
+  if(!expected)return cleanSource(c.checkout,env)
+  requireComparison(c.args)
+  if(!sha256.test(expected)||toolDigest(c.checkout)!==expected)throw Error('Comparison tool digest mismatch')
+  const rows=git(env,c.checkout,'status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none').split('\0')
+  for(const row of rows)if(row&&(![' M ','?? '].includes(row.slice(0,3))||!comparisonTools.includes(row.slice(3))))
+    throw Error('Unapproved changes outside comparison tools')
+  return git(env,c.checkout,'rev-parse','HEAD').trim()
+}
 function pinned(path, env) {
   const gitRoot = git(env,path,'rev-parse','--show-toplevel').trim()
   if (realpathSync(gitRoot) !== path || git(env,path,'rev-parse','HEAD').trim() !== host)
@@ -107,8 +140,8 @@ function verifyBuilt(path, arch, env) {
   directory(join(path,'.git'))
   pinned(path,env)
   const modifications = git(env,path,'diff','--no-ext-diff','--name-only','-z','HEAD','--').split('\0')
-  if (modifications.some(f => f && f !== welcome))
-    throw new Error('The built upstream checkout has tracked modifications (other than its welcome asset): '+path)
+  if (modifications.some(Boolean))
+    throw new Error('The built upstream checkout has tracked modifications: '+path)
   const mac = join(path,'apps','desktop','.desktop-build','targets','mac-'+arch)
   for (const [relative,isDir] of [
     ['electron',true], ['electron/Electron.app/Contents/MacOS/Electron',false],
@@ -124,7 +157,7 @@ function verifyBuilt(path, arch, env) {
   const runtime = json(join(mac,'runtime/versions.json'))
   const electronVersion = runRead('/usr/libexec/PlistBuddy',
     ['-c','Print :CFBundleShortVersionString',join(mac,'electron/Electron.app/Contents/Info.plist')],path,env).trim()
-  if (dsh.version!=='0.2.3-alpha.4' || runtime.node!==node || electronVersion!=='44.11.5')
+  if (dsh.version!==upstreamRelease || runtime.node!==node || electronVersion!=='44.11.5')
     throw new Error('The built upstream has incompatible DSH, Node or Electron metadata: '+path)
 }
 function verifySignedApp(path, arch, env) {
@@ -195,28 +228,29 @@ function releaseSteps(c,scratch,artifact,seal) {
   const check = [artifact,'--expected-seal='+seal,...(c.args.install ? ['--install'] : [])]
   return {
     copy: ['/bin/cp',['-cRP',c.upstreamBuilt,source],scratch],
-    stage: nodeCommand('stage-release.mjs',['kit',kit]),
+    stage: nodeCommand('m12-desktop-stage.mjs',['stage',kit,...(c.args.offline?['--offline']:[])]),
     install: ['pnpm',['install','--prod','--frozen-lockfile',...(c.args.offline ? ['--offline'] : [])],kit],
-    seal: [process.execPath,['scripts/stage-release.mjs','seal'],kit],
-    preflight: nodeCommand('m12-release-preflight.mjs',[kit]),
-    package: nodeCommand('m12-desktop-package.mjs',[source,kit,packageOutput,c.args.target,...(c.repack ? [c.repack] : [])]),
+    seal: nodeCommand('m12-desktop-stage.mjs',['seal',kit]),
+    preflight: nodeCommand('m12-desktop-stage.mjs',['preflight',kit]),
+    package: nodeCommand('m12-desktop-package.mjs',[source,kit,packageOutput,c.args.target,...(c.args['comparison-only'] ? ['--comparison-only'] : c.repack ? [c.repack] : [])]),
     ...(c.args.check ? {check:nodeCommand('m12-desktop-check.mjs',check)} : {}),
     ...(c.args['approve-isolated-quit'] ? {quit:nodeCommand('m12-desktop-check.mjs',[c.installedApp,'--expected-seal='+seal,'--approve-isolated-quit'])} : {}),
   }
 }
 export function dryRunPlan(c) {
   const scratch = join(c.tempParent,'dsh-desktop-<temp>')
-  const dmgName = desktopDmgName(productVersion,c.arch)
+  const dmgName = (c.args['comparison-only'] ? comparisonDmgName : desktopDmgName)(productVersion,c.arch)
   return {
-    dryRun:true, version:productVersion, mode:c.mode, arch:c.arch, node, host, target:c.args.target, output:c.output,
+    dryRun:true, qualified:false, blocked:!c.args['comparison-only'], blockedBy:desktopBlockers, version:productVersion, packageVersion, upstreamRelease, mode:c.mode, arch:c.arch, node, host, target:c.args.target, output:c.output,
     upstreamBuilt:c.upstreamBuilt, upstreamPreparation:c.needsUpstream ? 'build into cache' : 'reuse verified checkout',
     upstreamSetup:c.needsUpstream ? setupSteps(c,join(dirname(c.upstreamBuilt),'.preparing-<temp>','upstream')) : [],
-    beforePackage:'Use a scratch copy and restore only its pristine welcome asset from the pinned commit.',
+    beforePackage:'Verify the untouched pinned desktop runtime and stage only the external Cluskit overlay.',
     ...releaseSteps(c,scratch,c.args.target==='dmg' ? '<new DMG>' : '<new output App>','<payloadSha256>'),
     checkRequested:c.args.check, installRequested:!!c.args.install, quitRequested:!!c.args['approve-isolated-quit'], keepTemp:!!c.args['keep-temp'],
+    ...(c.args['comparison-only']?{receipt:join(c.output,'comparison-only-receipt.json')}:{}),
     ...(c.args.target==='dmg'
       ? {artifacts:[join(c.output,dmgName),join(c.output,dmgName+'.sha256')]}
-      : {receipt:join(c.output,'release-receipt.json'), ...(c.args.check ? {acceptanceLog:join(c.output,'desktop-check.log')} : {})}),
+      : {...(c.args.check ? {acceptanceLog:join(c.output,'desktop-check.log')} : {})}),
     cleanup:'Remove only our own scratch workspace on success unless --keep-temp; never remove an input or cache.',
   }
 }
@@ -270,13 +304,26 @@ function appFrom(output) {
   if (apps.length!==1) throw new Error('Unable to identify the packaged App in '+output)
   return apps[0]
 }
+// build.sh moves the comparison output directory to dist after this script exits.
+// Resolve artefacts relative to their receipt, never to the deleted staging path.
+export function comparisonPaths(dir,paths){
+  const result={pathBase:'receipt-directory'}
+  for(const [key,path] of Object.entries(paths)){
+    if(!isAbsolute(path)||!inside(path,dir))throw Error('Comparison artefact outside output')
+    result[key]=relative(dir,path)||'.'
+  }
+  return result
+}
 async function main() {
   const args = parseReleaseArgs(process.argv.slice(2))
   if (args.help) { console.log(help); return }
   const env = releaseEnvironment()
+  if (!args['dry-run']) requireComparison(args)
   const c = configuration(args,env)
   if (args['dry-run']) { console.log(JSON.stringify(dryRunPlan(c),null,2)); return }
-  const revision = cleanSource(c.checkout,env)
+  console.error('COMPARISON ONLY: '+desktopBlockers.join(', ')+'. Do not install or launch.')
+  const revision = sourceRevision(c,env)
+  if (c.needsUpstream && args.offline) throw Error('Offline comparison requires a prebuilt pinned desktop cache')
   if (c.needsUpstream) createUpstream(c,env)
   console.error('Reusable pinned upstream: '+c.upstreamBuilt)
   const scratch = mkdtempSync(join(c.tempParent,'dsh-desktop-'))
@@ -289,34 +336,33 @@ async function main() {
     run(steps.install,env)
     run(steps.seal,env)
     const { version, sourceBase, payloadSha256, lockSha256 } = json(join(scratch,'sealed-kit','release.json'))
-    if (version!==productVersion || sourceBase!==revision || cleanSource(c.checkout,env)!==revision ||
+    if (version!==productVersion || sourceBase!==revision || sourceRevision(c,env)!==revision ||
       !sha256.test(payloadSha256??'') || !sha256.test(lockSha256??''))
       throw new Error('Closed release kit does not match the committed product version or content digests.')
     run(steps.preflight,env)
     run(steps.copy,env)
-    const copiedWelcome = join(scratch,'upstream',welcome)
-    if (!info(copiedWelcome)?.isFile() || physical(copiedWelcome) !== copiedWelcome)
-      throw new Error('The scratch welcome asset is not a regular file in the copied source tree.')
-    writeFileSync(copiedWelcome,git(env,c.locked,'show',host+':'+welcome))
+    // Pinned DSH is immutable. packageDesktop validates the full runtime,
+    // including the original conversation client, before and after the build.
     if (newPath(c.output)!==c.output) throw new Error('Output path changed during staging.')
     if (args.install) checkInstallDestination(c.installedApp)
     const [executable,argv,cwd] = steps.package
     const stdout = execFileSync(executable,argv,{cwd,env,encoding:'utf8',maxBuffer:16*1024*1024,stdio:['ignore','pipe','inherit']})
     const receipt = packagedReceipt(stdout.trim())
-    if (receipt.version!==version) throw new Error('Packaged release version does not match the kit.')
-    if (dmgOnly && (receipt.dmg!==join(packageOutput,desktopDmgName(version,c.arch)) ||
+    if (receipt.qualified!==false || receipt.packageVersion!==packageVersion || receipt.upstreamRelease!==upstreamRelease || !sha256.test(receipt.runtimeManifest??'') || receipt.version!==version) throw new Error('Packaged release version does not match the kit.')
+    if (dmgOnly && (receipt.dmg!==join(packageOutput,comparisonDmgName(version,c.arch)) ||
       !info(receipt.dmg)?.isFile() || !info(receipt.dmg+'.sha256')?.isFile() ||
       receipt.firstPartySha256!==payloadSha256 || !sha256.test(receipt.sha256??'') || receipt.host!==host))
       throw new Error('Invalid DMG packaging receipt.')
     if (!dmgOnly && receipt.directory!==packageOutput) throw new Error('Invalid directory packaging receipt.')
     const app = appFrom(packageOutput)
-    const macVersion = verifyDesktopBundleVersion(app,version)
+    const macVersion = verifyDesktopBundleVersion(app,version,{comparison:true})
     steps = releaseSteps(c,scratch,receipt.dmg??app,payloadSha256)
     const acceptanceLog = steps.check && join(logDir,'desktop-check.log')
     const quitLog = steps.quit && join(logDir,'desktop-quit.log')
     if (steps.check) runAcceptance(steps.check,env,acceptanceLog)
     if (steps.quit) runAcceptance(steps.quit,env,quitLog)
     let dmg = null, dmgSha256File = null, dmgBytes = null
+    if(sourceRevision(c,env)!==revision)throw Error('Product checkout changed during comparison')
     if (dmgOnly) {
       if (newPath(c.output)!==c.output) throw new Error('Output path changed during packaging.')
       mkdirSync(dirname(c.output),{recursive:true})
@@ -327,15 +373,15 @@ async function main() {
       moveArtifact(receipt.dmg,dmg)
       moveArtifact(receipt.dmg+'.sha256',dmgSha256File)
     }
-    const receiptPath = dmgOnly ? null : join(c.output,'release-receipt.json')
-    const result = {version,macVersion,mode:c.mode,arch:c.arch,node,host,sourceBase,payloadSha256,lockSha256,
+    const receiptPath = join(c.output,'comparison-only-receipt.json')
+    const result = {qualified:false, comparisonOnly:true,toolsSha256:toolDigest(c.checkout), runtimeManifest:receipt.runtimeManifest,
+      blockedBy:desktopBlockers,version,packageVersion,upstreamRelease,macVersion,mode:c.mode,arch:c.arch,node,host,sourceBase,payloadSha256,lockSha256,
       ...(dmgOnly
-        ? {dmg,dmgSha256File,dmgBytes}
-        : {app,directory:receipt.directory,receiptPath,...(acceptanceLog?{acceptanceLog}:{}),...(quitLog?{quitLog}:{})}),
+        ? {...comparisonPaths(c.output,{dmg,dmgSha256File}),dmgBytes}
+        : {...comparisonPaths(c.output,{app,directory:receipt.directory,receiptPath}),...(acceptanceLog?{acceptanceLog}:{}),...(quitLog?{quitLog}:{})}),
       dmgSha256:receipt.sha256??null,upstreamBuilt:c.upstreamBuilt,checked:!!steps.check,
       installed:!!args.install,quitVerified:!!steps.quit,
       ...(args.install?{installedApp:c.installedApp}:{}),
-      ...(receipt.welcomeBrand?{welcomeBrand:receipt.welcomeBrand}:{}),
       ...(args['keep-temp']?{temporary:scratch,...(dmgOnly&&acceptanceLog?{acceptanceLog}:{}),...(dmgOnly&&quitLog?{quitLog}:{})}:{}),
     }
     const serialized = JSON.stringify(result,null,2)+'\n'

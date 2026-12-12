@@ -1,0 +1,30 @@
+[Unit]
+Description=Cluskit independent deterministic diagnostics
+After=cluskit-web.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=cluskit
+Group=cluskit
+StateDirectory=cluskit-watchdog
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/cluskit-watchdog
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node /opt/cluskit/current/packages/bundle-cluskit/watchdog.mjs --home /var/lib/cluskit --state-dir /var/lib/cluskit-watchdog
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/var/lib/cluskit
+InaccessiblePaths=-/var/lib/cluskit/cluskit/ops.db -/var/lib/cluskit/cluskit/ops.db-wal -/var/lib/cluskit/cluskit/ops.db-shm -/var/lib/cluskit/cluskit/instance.key -/var/lib/cluskit/profiles -/var/lib/cluskit/credentials
+InaccessiblePaths=-/var/lib/cluskit/cluskit-control-plane.json
+ReadWritePaths=/var/lib/cluskit-watchdog
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+
+[Install]
+WantedBy=multi-user.target

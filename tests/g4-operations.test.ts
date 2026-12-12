@@ -1,3 +1,4 @@
+import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import {afterEach,describe,expect,it} from 'vitest'
 import {spawnSync} from 'node:child_process'
 import {mkdirSync,mkdtempSync,rmSync,readFileSync,existsSync} from 'node:fs'
@@ -5,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {backup} from '../packages/plugin-ops-store/src/backup.ts'
-import {restore,releaseQuarantine} from '../packages/plugin-ops-store/src/restore.ts'
+import {restore} from '../packages/plugin-ops-store/src/restore.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {OperationEngine,type DispatchRequest} from '../packages/plugin-cluskit-ops/src/operations.ts'
 import {OperationOutbox} from '../packages/plugin-cluskit-ops/src/outbox.ts'
@@ -186,8 +187,10 @@ it('distinguishes new in-band endpoint evidence during handshake from this opera
  }
 })
 describe('G4 explicit reviewed-generation reconciliation after offline restore',()=>{
+ const restoredHandles:(()=>void)[]=[]
+ afterEach(()=>{for(const close of restoredHandles.splice(0))close()})
  async function restored(p:NativePool,fromUnbound=false){
-  const root=temp(),home=join(root,'live'),archive=join(root,'archive'),dest=join(root,'restored')
+  const root=temp(),home=join(root,'live'),archive=join(root,'archive')
   mkdirSync(home);const original=openStore(home,()=>{})
   let q!:DispatchRequest,opId!:string
   try{
@@ -196,17 +199,29 @@ describe('G4 explicit reviewed-generation reconciliation after offline restore',
    const op=await engine(original.db,source,()=>now).dispatch(q);opId=op.operationId
   }finally{original.close()}
   const snapshot=backup(home,archive)
-  expect(restore(dest,archive)).toMatchObject({generation:2,quarantined:true,sha256:snapshot.sha256})
-  const db=new OpsDatabase(join(dest,'cluskit','ops.db'),false);dbs.add(db)
-  return {q,opId,db,e:engine(db,p,()=>now+5000)}
+  expect(restore(home,archive)).toMatchObject({generation:2,quarantined:true,sha256:snapshot.sha256})
+  let current=openStore(home,()=>{})
+  restoredHandles.push(()=>current.close())
+  // Deliver the original in-flight completion through the current handle.
+  // No generation edits or synthetic restore receipts.
+  const e=new OperationEngine({readTx:fn=>current.db.readTx(fn),writeTx:fn=>current.db.writeTx(fn)},p,()=>cap,()=>now+5000)
+  function advance(){
+   current.close()
+   const next=join(root,'next')
+   backup(home,next)
+   expect(restore(home,next)).toMatchObject({generation:3,quarantined:true})
+   current=openStore(home,()=>{})
+   return current.db
+  }
+  return {q,opId,db:current.db,e,home,advance}
  }
  it('ordinary lookups only audit; explicit lookup after review releases independently proved old original holds and no newer holds',async()=>{
-  const peer=fake(()=>terminal()),{db,q,opId,e}=await restored(peer.pool,true)
+  const peer=fake(()=>terminal()),{db,q,opId,e,home}=await restored(peer.pool,true)
   await expect(e.settleRestoredOperation(q.taskId,opId,2)).rejects.toThrow()
   expect(peer.calls).toEqual([])
   expect((await e.reconcileOperation(q.taskId,opId)).waitClosed).toBe(false)
   expect(counts(db)).toMatchObject({held:1,waiting:1,pending:1})
-  releaseQuarantine(db,2,'已逐项核对备份后的资产与提供方')
+  releaseReviewed(db,home,2,'已逐项核对备份后的资产与提供方')
   db.writeTx(d=>d.exec("INSERT INTO physical_holds VALUES('new-hold','other-fixture','other-ref','maintenance','new-maintenance',2,3000001,NULL)"))
   await expect(e.settleRestoredOperation(q.taskId,opId,1)).rejects.toThrow()
   expect((await e.reconcileOperation(q.taskId,opId)).waitClosed).toBe(false)
@@ -220,8 +235,9 @@ describe('G4 explicit reviewed-generation reconciliation after offline restore',
  })
  it('records fresh negative and missing proof as ineligible; reuses no older success on a later generation shift',async()=>{
   let poll:()=>Receipt|Promise<Receipt>=()=>terminal()
-  const peer=fake(()=>poll()),{db,q,opId,e}=await restored(peer.pool)
-  releaseQuarantine(db,2,'已核对备份与现场独立凭据')
+  const peer=fake(()=>poll()),{db:second,q,opId,e,advance,home}=await restored(peer.pool)
+  let db=second
+  releaseReviewed(db,home,2,'已核对备份与现场独立凭据')
   await e.reconcileOperation(q.taskId,opId) // Recorded sealed old proof lacks a fresh recovery claim.
   for(const bad of [()=>{throw Error('network_timeout')},()=>({...terminal(),jobId:'different-job'}),
    ()=>({...terminal(),remoteExitGeneration:'bad'}),()=>({...accepted(),state:'not_found' as const,jobId:null})]){
@@ -231,11 +247,11 @@ describe('G4 explicit reviewed-generation reconciliation after offline restore',
   let finish!:(r:Receipt)=>void;poll=()=>new Promise(r=>finish=r)
   const settle=e.settleRestoredOperation(q.taskId,opId,2)
   await expect(e.settleRestoredOperation(q.taskId,opId,2)).rejects.toThrow('recovery_lookup_busy')
-  db.writeTx(d=>d.exec("UPDATE runtime_state SET recovery_generation=3,recovery_quarantine=1,quarantine_reason='restored'"))
+  db=advance()
   finish(terminal());expect((await settle).waitClosed).toBe(false)
   expect(counts(db)).toMatchObject({held:1,waiting:1})
   await expect(e.settleRestoredOperation(q.taskId,opId,2)).rejects.toThrow()
-  releaseQuarantine(db,3,'第三代记录独立核过');poll=()=>terminal()
+  releaseReviewed(db,home,3,'第三代记录独立核过');poll=()=>terminal()
   expect((await e.settleRestoredOperation(q.taskId,opId,3)).waitClosed).toBe(true)
   expect(peer.calls.filter(c=>c.kind==='dispatch')).toHaveLength(1) // from the source instance only
   expect(peer.calls.filter(c=>c.kind==='lookup').every(c=>c.key==='same-key'&&c.provider===cap.providerId&&c.job==='job-17')).toBe(true)

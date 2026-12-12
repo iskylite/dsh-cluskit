@@ -1,13 +1,16 @@
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {createHash} from 'node:crypto'
 import {expect,it} from 'vitest'
 import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
 import {CluskitOps,type Config} from '../packages/plugin-cluskit-ops/src/index.ts'
+import {CluskitPool} from '../packages/plugin-cluskit-ops/src/cluskit-pool.ts'
+import {OperationEngine} from '../packages/plugin-cluskit-ops/src/operations.ts'
 import type {BenchmarkPreflightIntent} from '../packages/plugin-cluskit-ops/src/preflight.ts'
 import {openStore,TaskControl,releaseQuarantine} from '../packages/plugin-ops-store/src/index.ts'
 
-it.each(['fixed','directory','external'] as const)('%s adapter: accepted step → real local stdio → lost ack → reopen → old-key lookup → sealed exit',async kind=>{
+it.each(['fixed','directory','external'] as const)('%s adapter: new legacy Start is denied; historical lost-ack work reopens through real original-key lookup and sealed exit',async kind=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-m6-native-')))
  const root=join(home,'install'),logs=join(home,'log'),tasks=join(home,'tasks'),cfg=join(home,'site.yaml'),bin=join(root,'bin','clusbench')
  for(const dir of [join(root,'bin'),logs,tasks])mkdirSync(dir,{mode:0o700,recursive:true})
@@ -55,7 +58,23 @@ it.each(['fixed','directory','external'] as const)('%s adapter: accepted step �
   })
   const frozen=await f.ops.preparePreflight(intent)
   const req={taskId:'ticket',stepId:'s',requestKey:'m6-original',generation:1,taskRevision:1,controlRevision:1,stepRevision:1,runRevision:1,frozen}
-  const lost=await f.ops.dispatchAccepted(req)
+  await expect(f.ops.dispatchAccepted(req)).rejects.toThrow('needs_action_adoption')
+  expect(f.store.readTx(d=>d.prepare('SELECT count(*) n FROM ops_operations').get()!.n)).toBe(0)
+  expect(f.store.readTx(d=>d.prepare('SELECT count(*) n FROM physical_holds').get()!.n)).toBe(0)
+  // Historical pre-adoption commitment fixture. The trusted in-memory provider
+  // initializes the original local ledger and loses its acknowledgement; it
+  // never crosses a real transport or grants a new production mandate. Actual
+  // approved Start/lost-ACK coverage lives in assistant-action-engine.test.ts.
+  const source=directory?.mcp_directory?{type:'directory' as const,...directory.mcp_directory}:{type:'stdio' as const,...config.benchmark!.cluskit_stdio!},oldPool=new CluskitPool(source,f.gateway)
+  const pin=await oldPool.start();await oldPool.close()
+  const oldEngine=new OperationEngine(f.store,{providerId:pin.providerId,catalogDigest:pin.catalogDigest,
+   async dispatch(){throw Error('historical_ack_lost')},async lookup(){throw Error('not_used_by_historical_fixture')}},
+   ()=>({...config.benchmark!.limits!,providerId:pin.providerId,available:true}))
+  const lost=await oldEngine.dispatch(req);await oldEngine.close()
+  // Initialize the provider's existing original-key index, without sending a
+  // current bench_run/third_submit. Native read/exit parsing stays real stdio.
+  const tid='bench-m6-'+createHash('sha256').update('m6-original').digest('hex').slice(0,16)
+  writeFileSync(join(tasks,tid+'.json'),JSON.stringify({key:'m6-original',tid}),{mode:0o600})
   expect(lost).toMatchObject({state:'unknown',waitClosed:false,remoteJobId:null})
   await f.ops.close();await f.gateway.close();f.handle.close();mode({state:'COMPLETE'})
   f=await open()
@@ -69,13 +88,11 @@ it.each(['fixed','directory','external'] as const)('%s adapter: accepted step �
   expect(holds()).toBe(0)
   const wire=(readFileSync(join(logs,'calls.jsonl'),'utf8').trim().split('\n').map(x=>JSON.parse(x)) as {name?:string;args?:Record<string,unknown>}[]).filter(x=>x.name)
   if(kind==='external'){
-   expect(wire.map(x=>x.name)).toEqual(['third_submit','third_status','third_status'])
-   expect(wire[0]!.args).toMatchObject({requestKey:'m6-original',work:{nodes:'192.0.2.91',benchmark:'stream',device:'cpu',fanout:1}})
-   for(const x of wire.slice(1))expect(x.args).toEqual({requestKey:'m6-original'})
+   expect(wire.map(x=>x.name)).toEqual(['third_status','third_status'])
+   for(const x of wire)expect(x.args).toEqual({requestKey:'m6-original'})
   }else{
-   expect(wire.map(x=>x.name)).toEqual(['bench_run','task_status','task_status'])
-   expect(wire[0]!.args).toMatchObject({nodes:'192.0.2.91',benchmark:'stream',sync:false,idempotency_key:'m6-original',device:'cpu',fanout:1})
-   for(const x of wire.slice(1)){expect(x.args).toMatchObject({tool:'bench_run',idempotency_key:'m6-original'});expect(x.args).not.toHaveProperty('task_id')}
+   expect(wire.map(x=>x.name)).toEqual(['task_status','task_status'])
+   for(const x of wire){expect(x.args).toMatchObject({tool:'bench_run',idempotency_key:'m6-original'});expect(x.args).not.toHaveProperty('task_id')}
   }
  }finally{await f.ops.close();await f.gateway.close();f.handle.close();delete process.env.CLUSKIT_PLAN_TEST_LOGS;delete process.env.CLUSKIT_PLAN_TEST_TASKS;rmSync(home,{recursive:true,force:true})}
 })

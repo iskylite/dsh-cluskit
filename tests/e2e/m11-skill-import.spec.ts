@@ -1,4 +1,5 @@
 import {expect,test,type Page} from '@playwright/test'
+import {chooseMenuItem} from './native-controls.ts'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {crc32} from 'node:zlib'
@@ -22,7 +23,9 @@ const panel=(p:Page)=>p.getByTestId('cluskit-settings-skills')
 async function select(p:Page,kind:string,path:string){
  await panel(p).getByRole('button',{name:/手动导入 Skill/u}).click()
  const modal=p.getByRole('dialog',{name:'手动导入 Skill',exact:true})
- await modal.getByRole('radio',{name:kind,exact:true}).check()
+ const source=modal.getByRole('button',{name:/^从本机选择文件或目录：/u})
+ await chooseMenuItem(p,source,kind)
+ await expect(source).toHaveAccessibleName('从本机选择文件或目录：'+kind)
  await modal.locator('input[type=file]').setInputFiles(path)
  await modal.getByRole('button',{name:'批量离线预检',exact:true}).click()
  await expect(modal.getByText('预检通过').first()).toBeVisible()
@@ -72,7 +75,7 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   const openImport=panel(page).getByRole('button',{name:/手动导入 Skill/u})
   await openImport.click()
   const bad=page.getByRole('dialog',{name:'手动导入 Skill',exact:true})
-  await bad.getByRole('radio',{name:'ZIP 压缩包',exact:true}).check()
+  await chooseMenuItem(page,bad.getByRole('button',{name:/^从本机选择文件或目录：/u}),'ZIP 压缩包')
   await bad.locator('input[type=file]').setInputFiles(join(p.dir,'encrypted.zip'))
   await bad.getByRole('button',{name:'批量离线预检',exact:true}).click()
   await expect(bad.getByRole('status')).toContainText('压缩包安全校验未通过')
@@ -119,7 +122,15 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   const viewer=page.getByRole('dialog',{name:'Skill 内容与附带资源只读查看器',exact:true}),parsed=viewer.getByTestId('cluskit-skill-inert-preview')
   await expect(parsed).toContainText(escaped)
   await expect(parsed.locator('img,svg,script,iframe,a[href]')).toHaveCount(0);expect(attempted).toBe(0)
-  await viewer.getByRole('button',{name:'SKILL.md 原文源码',exact:true}).click()
+  const tabs=viewer.getByRole('tablist',{name:'源码与渲染视图'})
+  const preview=tabs.getByRole('tab',{name:'渲染预览',exact:true})
+  const source=tabs.getByRole('tab',{name:'SKILL.md 原文源码',exact:true})
+  await expect(preview).toHaveAttribute('aria-selected','true')
+  await expect(tabs.getByRole('tab',{name:/版本差异/u})).toBeDisabled()
+  await preview.press('ArrowLeft')
+  await expect(source).toBeFocused()
+  await expect(source).toHaveAttribute('aria-selected','true')
+  await expect(viewer.getByRole('tabpanel',{name:'SKILL.md 原文源码'})).toBeVisible()
   await expect(viewer.getByTestId('cluskit-skill-source')).toContainText('name: native-single')
   await page.keyboard.press('Escape')
   await expect(viewer).toHaveCount(0)

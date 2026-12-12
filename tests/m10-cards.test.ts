@@ -9,6 +9,7 @@ import {checkCard,sealCard} from '../packages/plugin-ops-ui/src/cards.ts'
 import {cardSnapshot,kinds,makeProof} from '../packages/plugin-ops-ui/src/cards-domains.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../packages/plugin-ops-store/src/control.ts'
+import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {AssetIdentity} from '../packages/plugin-cluster-ledger/src/identity.ts'
 import {privateProfile,startHost} from './e2e/m9-support.ts'
 
@@ -29,15 +30,15 @@ it('binds each exact native proposal to instance, session, turn, action, and mes
  expect(payload).not.toContain('real-task') // model transcript cannot read stored instruction/asset params
  const forged=((receipt[0]==='A'?'B':'A')+receipt.slice(1))
  expect(()=>checkCard(key,'assistant',{...made,details:{receipt:forged}})).toThrow('card_origin_unverified')
- expect(Object.keys(kinds)).toHaveLength(6)
+ expect(Object.keys(kinds).sort()).toEqual(['cluskit.action.review','cluskit.benchmark.preview','cluskit.chart.metric_view','cluskit.delivery.gate','cluskit.discovery.review','cluskit.mcp.tool_review','cluskit.pod.delivery_gate','cluskit.workspace.publish'])
 })
 
 it('fails closed on unproven discovery lease, foreign operations, stale generations, and quarantine, using real SQLite triggers',async()=>{
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-card-snapshot-'))),db=new OpsDatabase(join(dir,'ops.db'),true)
  try{
+  new AssistantIdentity(db).bind('assistant')
   const tasks=new TaskControl(db),mine=tasks.createTask('assistant','Own task'),other=tasks.createTask('normal','Foreign task')
   db.writeTx(d=>{
-   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
    d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
     VALUES('foreign-live','benchmark_run',?,1,'known','foreign-original','digest','dispatched',1,1)`).run(other)
    // Legacy/invalid reverse attachment cannot change immutable tasks.session_id ownership.
@@ -127,6 +128,10 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
   await expect(invoke('actCard',{sessionId:sid,cardId:reviewId,verb:'admit_selected',payload:{candidateIds:['not-in-this-scan']}})).resolves.toMatchObject({ok:true,value:{status:'refused'}})
   const admitted=await invoke('actCard',{sessionId:sid,cardId:reviewId,verb:'admit_selected',payload:{candidateIds:[candidates[0]!.id]}})
   expect(admitted,'native admission '+JSON.stringify(admitted)).toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})
+  expect(openedReview!.value.brief).not.toContain('首次纳管')
+  await expect(invoke('cardView',{sessionId:sid,cardId:reviewId})).resolves.toMatchObject({ok:true,value:{
+   state:'settled',actions:[],brief:expect.stringContaining('首次纳管未自动发起配置核对。请先完成资产复核。')
+  }})
   // Delayed duplicate proposes the other candidate, but a settled card never reopens or admits it.
   await expect(invoke('actCard',{sessionId:sid,cardId:reviewId,verb:'admit_selected',payload:{candidateIds:[candidates[1]!.id]}})).resolves.toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})
   const verify=new OpsDatabase(join(profile.home,'cluskit','ops.db'),false)

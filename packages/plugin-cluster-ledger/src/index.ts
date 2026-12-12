@@ -10,6 +10,9 @@ import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycl
 import {clusterTrends,type TrendRange} from './trends.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
+export {assertConsistentMaintenanceOriginIn} from './lifecycle.ts'
+export {repairObservationPinIn} from './native-receipt.ts'
+export {nhcAddress,nhcInbandScope,boundNhcSourceIn,nhcResultIn,verifyNhcEvidence,incidentRecheckFenceIn,currentNhcRecheckIn,type Health as NhcHealth,type NhcResult} from './nhc-evidence.ts'
 export type {ToolDiscoveryPlanInput}
 export {Lifecycle,lifecycleStates,AssetIdentity,Topology,DiscoveryService,clusterTrends}
 export const name='cluskit-cluster-ledger'

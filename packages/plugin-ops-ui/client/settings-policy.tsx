@@ -1,7 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react'
 import {Button,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
-import {SettingsRadio} from './settings-controls.tsx'
 import type {ModelChoice,PolicyDraft,PolicyProbeResult,PolicySettingsSnapshot,Role,SettingsRoute} from '../src/settings-policy.ts'
 import type {PolicyMode} from '../src/policy.ts'
 import './settings-policy.css'
@@ -24,11 +23,14 @@ function label(models:ModelChoice[],r:SettingsRoute|null){
    (r.reasoningEffort?' · '+(m?.efforts.find(e=>e.id===r.reasoningEffort)?.name??r.reasoningEffort):'')
 }
 function ModePicker({draft,update,disabled}:{draft:PolicyDraft;update:(p:PolicyDraft)=>void;disabled:boolean}){
- const name=useId()
- return <fieldset className="cluskit-policy-mode-list" disabled={disabled}><legend>默认调度模式与生效边界</legend>
-  {(Object.entries(modes) as [PolicyMode,readonly [string,string]][]).map(([mode,[title,info]])=>
-   <SettingsRadio key={mode} name={name} value={mode} checked={draft.mode===mode} disabled={disabled} onChange={()=>update({...draft,mode})}>
-    <strong>{title}</strong><small>{info}</small></SettingsRadio>)}
+ const help=useId(),options=(Object.keys(modes) as PolicyMode[]).map(value=>({value,label:modes[value][0],title:modes[value][1]}))
+ return <fieldset className="cluskit-policy-mode-list" disabled={disabled} aria-describedby={help}><legend>默认调度模式与生效边界</legend>
+  <div className="cluskit-policy-selects" style={{gridColumn:'1 / -1'}}>
+   <DshSelect label="默认调度模式" value={draft.mode} options={options} disabled={disabled} onChange={mode=>update({...draft,mode})}/>
+  </div>
+  <div id={help} className="cluskit-policy-mode-list" style={{gridColumn:'1 / -1'}}>
+   {options.map(({value,label,title})=><div key={value}><strong>{label}</strong><small>{title}</small></div>)}
+  </div>
  </fieldset>
 }
 function RoutePicker({role,models,current,disabled,update}:{role:Role;models:ModelChoice[];current:SettingsRoute|null;disabled:boolean;update:(r:SettingsRoute|null)=>void}){
@@ -125,7 +127,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const locked=before.quarantined||busy
  const ready=hasRequired(draft),allowProbe=ready&&draft.mode!=='deterministic_only'
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
-  <div className="cluskit-policy-intro"><p>沿用 DSH「设置 → 模型」中的 DeepSeek 官方及 pi-ai 兼容提供方（如 Magpie），不另存密钥。这里的策略只作用于运维助手。</p>
+  <div className="cluskit-policy-intro"><p>沿用 DSH「设置 → 模型」中的 DeepSeek 官方及 pi-ai 兼容提供方（如 Magpie），不另存密钥。新助手不继承普通会话的默认模型。手动选择并保存后，助手可能开始处理之前收到、尚未处理的消息。</p>
    <Button variant="outline" onClick={openNativeModels}>前往「模型」添加 ›</Button></div>
   <div className="cluskit-policy-card">
    <div className="cluskit-policy-current">

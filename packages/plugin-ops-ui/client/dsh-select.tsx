@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState,type ReactNode} from 'react'
-import {IconChevronDownOutlineRegular,Menu,type MenuEntry} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChevronDownOutlineRegular,Menu,type MenuEntry} from '@deepseek-ai/dsh-client-ui-primitives'
 import './dsh-select.css'
 
 export interface DshSelectOption<T extends string> {
@@ -69,7 +69,8 @@ export function DshSelect<T extends string>({
    const option=options.find(candidate=>itemId(candidate.value)===id)
    if(option&&!option.disabled&&option.value!==value)onChange(option.value)
   }}
-  anchor={<button type="button" className="cluskit-dsh-select-trigger" disabled={disabled}
+  anchor={<Button variant={variant==='field'?'outline':'ghost'} size={variant==='field'?'md':'sm'}
+    className="cluskit-dsh-select-trigger" disabled={disabled}
     aria-haspopup="menu" aria-expanded={open} aria-disabled={pending||undefined} aria-label={selectedLabel===label?label:label+'：'+selectedLabel}
     title={selected?.title??selectedLabel}
     onClick={event=>{if(unavailable)return;setKeyboardOpen(event.detail===0);setRequested(!open)}}
@@ -81,7 +82,7 @@ export function DshSelect<T extends string>({
    {selectedIcon!==undefined&&<span className="cluskit-dsh-select-icon" aria-hidden="true">{selectedIcon}</span>}
    <span className="cluskit-dsh-select-value">{selectedLabel}</span>
    <span className="cluskit-dsh-select-chevron" aria-hidden="true"><IconChevronDownOutlineRegular/></span>
-  </button>}>
+  </Button>}>
   {menuBody}
  </Menu>
 }

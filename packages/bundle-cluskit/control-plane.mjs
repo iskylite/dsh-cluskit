@@ -1,33 +1,58 @@
 #!/usr/bin/env node
-// This process intentionally does not load DSH, UI, agent sessions or model providers.
+// A DSH cognition host is opt-in; without it this process sends no model requests.
 import {isAbsolute,resolve} from 'node:path'
-import {openRuntimeStore,releaseQuarantine,TaskControl} from '@cluskit/plugin-ops-store'
+import {openRuntimeStore,releaseQuarantine,TaskControl,TaskRuntime,ActionAuthority,AssistantIdentity,acquireRuntimeOwner,startRuntimeHealth,startAssistantSchedules,createAssistantRuntime} from '@cluskit/plugin-ops-store'
 import {Gateway} from '@cluskit/plugin-ops-mcp'
 import {Ledger} from '@cluskit/plugin-cluster-ledger'
 import {CluskitOps} from '@cluskit/plugin-cluskit-ops'
+import {bindExperienceOwner,registerSkillActionGuard,startExperienceConsumer} from '@cluskit/plugin-rsi-eval'
+import {startCognition} from './cognition.mjs'
 
 export async function serve(home,stop){
-  // Do not replay session turns here: a live desktop owns their lifecycle.
+  // Root display turns remain exclusively owned by the desktop.
   const {db,controlPlane,close}=openRuntimeStore(home,'daemon',()=>{})
-  const store={controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),
-    tasks:new TaskControl(db),releaseQuarantine:(generation,note)=>releaseQuarantine(db,generation,note)}
-  let gateway,ledger,ops
+  let owner,gateway,ledger,ops,health,contextGuard,cognition,schedules,experience
   try{
+    owner=acquireRuntimeOwner(home,controlPlane.role)
+    const store={controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),
+      ...createAssistantRuntime(db,owner),runtime:new TaskRuntime(db,owner),actionAuthority:new ActionAuthority(db,owner),assistantIdentity:new AssistantIdentity(db),
+      tasks:new TaskControl(db),releaseQuarantine:(generation,note,approval)=>releaseQuarantine(db,generation,note,approval,home)}
     gateway=new Gateway(store,home);ledger=new Ledger(store,gateway);ops=new CluskitOps(store,{},gateway)
+    bindExperienceOwner(store,owner)
+    cognition=await startCognition(home,store,controlPlane.cognition,ops.revisions)
     const warn=message=>console.error(message)
+    if(!cognition.enabled){
+      contextGuard=registerSkillActionGuard(store)
+      experience=startExperienceConsumer(db,owner,()=>warn('经验草案未入账，将按原凭据重试'))
+    }
     ledger.discovery.start(()=>warn('资产发现定时核对未完成；下次按原凭据核对'))
     ops.start(warn)
-    console.log(JSON.stringify({state:'ready',role:'daemon',pid:process.pid,benchmarkConfigured:controlPlane.benchmark!==undefined,home}))
+    schedules=startAssistantSchedules(db,owner,()=>warn('定时观测未入账，将按原计划重试'))
+    health=startRuntimeHealth(home,db,owner,()=>warn('Runtime health projection is unavailable'))
+    console.log(JSON.stringify({state:'ready',role:'daemon',pid:process.pid,benchmarkConfigured:controlPlane.benchmark!==undefined,actionConsumerInstalled:ops.actions!==null,cognitionEnabled:cognition.enabled,cognitionReason:cognition.reason,home}))
     // Service timers intentionally unref in DSH. Own a referenced handle here even when there is no UI/transport.
     const keepAlive=setInterval(()=>{},3600000)
     try{if(!stop.aborted)await new Promise(done=>stop.addEventListener('abort',done,{once:true}))}finally{clearInterval(keepAlive)}
   }finally{
-    // Wait for every in-flight effect before yielding ownership. On a process crash the original-key protocol takes over.
-    try{
-      const settled=await Promise.allSettled([ledger?.discovery.close(),ops?.close()])
-      const failure=settled.find(item=>item.status==='rejected');if(failure)throw failure.reason
-    }finally{try{await gateway?.close()}finally{close()}}
+    await drainServices({schedules,experience,cognition,ledger,ops,gateway,health,contextGuard,owner,close})
   }
+}
+/** Attempt every shutdown stage, retaining the owner until all native work has drained. */
+export async function drainServices({schedules,experience,cognition,ledger,ops,gateway,health,contextGuard,owner,close}){
+ const errors=[]
+ const attempt=async run=>{try{await run()}catch(e){errors.push(e)}}
+ await attempt(()=>experience?.close())
+ await attempt(()=>schedules?.close())
+ await attempt(()=>cognition?.stop())
+ await Promise.all([attempt(()=>ledger?.discovery.close()),attempt(()=>ops?.close())])
+ await attempt(()=>gateway?.close())
+ // Keep the RSI final Action validator alive until operation/gateway drain completes.
+ await attempt(()=>cognition?.close())
+ await attempt(()=>health?.close())
+ await attempt(()=>contextGuard?.())
+ await attempt(()=>owner?.close())
+ await attempt(()=>close())
+ if(errors.length)throw new AggregateError(errors,'control_plane_shutdown_failed')
 }
 // Node resolves symlinks in import.meta.url, unlike argv[1] (e.g. macOS /var → /private/var).
 if(import.meta.main){

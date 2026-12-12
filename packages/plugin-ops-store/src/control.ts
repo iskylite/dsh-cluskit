@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { OpsDatabase, type Row, type Sql } from './db.ts'
+import {resumeManagedTaskIn} from './task-runs.ts'
 
 export type Intent='run'|'pause'|'stop'
 export interface Followup {taskId:string;requestKey:string;expectedRevision:number;expectedControlRevision:number;content:string;materialIds?:readonly string[]}
@@ -31,14 +32,24 @@ export class TaskControl {
     d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(id,1,1,createHash('sha256').update(body).digest('hex'),body,now)
     return id
   }
-  control(id:string,intent:Intent,expected:number,reason:string){
+  control(id:string,intent:Intent,expected:number,reason:string,guardIn?:(d:Sql)=>true){
     if(!reason.trim())throw new Error('control reason required')
     const result=this.db.writeTx(d=>{
+      // The caller can bind owner authorization to the very same write as the CAS.
+      if(guardIn&&guardIn(d)!==true)throw Error('invalid_task_control_guard')
+      return TaskControl.controlIn(d,id,intent,expected,reason)
+    })
+    const live=this.#live.get(String(result.session_id))
+    if(intent!=='run' && live?.taskId===id)live.cancel()
+    return result
+  }
+  static controlIn(d:Sql,id:string,intent:Intent,expected:number,reason:string,now=Date.now()){
+      if(!reason.trim()||!['run','pause','stop'].includes(intent))throw new Error('invalid_task_intent')
       const t=task(d,id)
       if(t.control_revision!==expected)throw new Error('stale_control_revision')
       if(t.status==='completed'||t.status==='cancelled')throw new Error('terminal_task')
       if(intent===t.control_intent && !(intent==='run'&&t.status==='interrupted'))return t
-      const n=expected+1, now=Date.now()
+      const n=expected+1
       if(intent==='run' && d.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine)throw new Error('recovery_quarantine')
       d.prepare('UPDATE tasks SET status=?,status_reason=?,control_intent=?,control_revision=?,updated_at=? WHERE id=?')
         .run(intent==='pause'?'interrupted':intent==='stop'?'cancelled':'active', intent==='pause'?'paused':intent==='stop'?'stopped':'queued',intent,n,now,id)
@@ -46,11 +57,28 @@ export class TaskControl {
       // Carry only exact, still-current paused inputs into this explicitly resumed revision.
       if(intent==='run')d.prepare("UPDATE task_followups SET state='superseded',updated_at=? WHERE task_id=? AND state='queued' AND (expected_control_revision<>? OR expected_revision<>?)").run(now,id,expected,t.revision!)
       if(intent==='stop')d.prepare("UPDATE task_followups SET state='rejected',updated_at=? WHERE task_id=? AND state='queued'").run(now,id)
+      if(intent==='run')resumeManagedTaskIn(d,id,now)
       return task(d,id)
-    })
-    const live=this.#live.get(String(result.session_id))
-    if(intent!=='run' && live?.taskId===id)live.cancel()
-    return result
+  }
+  static reviseIn(d:Sql,id:string,q:{expectedRevision:number;expectedControlRevision:number;requirements:string;materialIds?:readonly string[]},now=Date.now()){
+    const t=task(d,id)
+    if(t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision)throw Error('stale_task_revision')
+    if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')
+    if(t.task_kind!=='general')throw Error('assistant_revise_requires_domain_handler')
+    if(!q.requirements.trim()||Buffer.byteLength(q.requirements)>48*1024)throw Error('invalid_task_requirements')
+    if(d.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine)throw Error('recovery_quarantine')
+    const prior=d.prepare('SELECT * FROM task_revisions WHERE task_id=? AND revision=?').get(id,t.current_contract_revision!)
+    if(!prior)throw Error('runtime_contract_missing')
+    const previous=JSON.parse(String(prior.contract_json)) as {materials?:string[]}
+    const body=JSON.stringify({...previous,requirements:q.requirements,materials:[...new Set([...(previous.materials??[]),...(q.materialIds??[])])]})
+    const revision=Number(t.current_contract_revision)+1,control=Number(t.control_revision)+1
+    d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(id,revision,Number(prior.canonical_version)+1,createHash('sha256').update(body).digest('hex'),body,now)
+    d.prepare('UPDATE tasks SET requirements=?,revision=revision+1,current_contract_revision=?,control_revision=?,status=?,status_reason=?,updated_at=? WHERE id=?')
+     .run(q.requirements,revision,control,t.control_intent==='run'?'active':'interrupted',t.control_intent==='run'?'requirements_changed':'paused',now,id)
+    d.prepare('INSERT INTO control_records VALUES(?,?,?,?,?,?)').run(randomUUID(),id,t.control_intent!,control,'requirements_changed',now)
+    d.prepare("UPDATE run_wait_groups SET closed_at=? WHERE closed_at IS NULL AND origin_run_id IN (SELECT run_id FROM task_runs WHERE task_id=? AND contract_revision<>?)").run(now,id,revision)
+    d.prepare("UPDATE run_questions SET state='superseded' WHERE task_id=? AND state='pending' AND contract_revision<>?").run(id,revision)
+    return task(d,id)
   }
   followup(input:Followup){
     const {taskId,requestKey,expectedRevision,expectedControlRevision,content}=input, materials=JSON.stringify(input.materialIds??[])

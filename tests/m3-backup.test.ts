@@ -1,3 +1,4 @@
+import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import { mkdtempSync, readdirSync, rmSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, existsSync, linkSync, renameSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -55,9 +56,19 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
    expect(db.readTx(d=>d.prepare('SELECT enabled FROM discovery_plans').get()?.enabled)).toBe(0)
    expect(db.readTx(d=>d.prepare('SELECT authorized FROM mcp_connection_tools').get()?.authorized)).toBe(0)
    expect(()=>releaseQuarantine(db,1,'reviewed')).toThrow('stale');expect(()=>releaseQuarantine(db,2,'  ')).toThrow('note')
-   expect(releaseQuarantine(db,2,'现场核验')).toMatchObject({generation:2,review:'现场核验'});assertDispatchAllowed(db)
-   expect(db.getRuntimeState().quarantine_reason).toContain('现场核验');expect(()=>releaseQuarantine(db,2,'again')).toThrow('stale')
+   expect(()=>releaseQuarantine(db,2,'现场核验')).toThrow('backup_review_required')
+   expect(()=>releaseReviewed(db,dest,2,'现场核验')).toThrow('recovery_source_fence_required')
+   expect(()=>assertDispatchAllowed(db)).toThrow('quarantine_active')
   }finally{restored.close()}
+  expect(restore(home,arc)).toMatchObject({generation:2,quarantined:true})
+  const local=openStore(home,()=>{})
+  try{
+   expect(releaseReviewed(local.db,home,2,'现场核验')).toMatchObject({generation:2})
+   assertDispatchAllowed(local.db)
+   expect(local.db.getRuntimeState().quarantine_reason).toContain('现场核验')
+   const receipt=JSON.parse(String(local.db.getRuntimeState().quarantine_reason))
+   expect(()=>releaseQuarantine(local.db,2,'again',{reviewedJobs:true,reviewedEnvironment:true,reviewDigest:receipt.reviewDigest},home)).toThrow('stale')
+  }finally{local.close()}
   const key=readFileSync(join(dest,'cluskit/instance.key'));expect(restore(dest,arc).generation).toBe(3);expect(readFileSync(join(dest,'cluskit/instance.key'))).toEqual(key)
  })
  it.each(['added','missing','changed','extra-dir','link','hardlink','manifest-path','unsupported','broken-db'])('rejects %s before mutating a target',value=>{

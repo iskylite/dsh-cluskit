@@ -85,19 +85,20 @@ it('retains original user draft and requires explicit new compare-and-swap revis
  expect(retried).not.toHaveProperty('secrets')
  expect(message(Error('revision_conflict: unexpected backend text secret=bad'))).not.toContain('bad')
 })
-it('uses one risk classifier for healthy tools without a name deny-list',()=>{
+it('requires explicit semantic review before exposure and keeps same-named true reads independent of metadata labels',()=>{
  const valid:ToolRow={toolName:'inspect_nodes',digest:'d'.repeat(64),description:'Read',inputSchema:{},readOnlyHint:true,destructiveHint:false,schemaError:null,authorized:false,mode:null,ordinary:false}
  const c={...row(local()),tools:[valid]}
- expect(toolEligibility(c,valid)).toEqual({allowed:true,label:'只读',risk:'read'})
- expect(toolEligibility(c,{...valid,readOnlyHint:null})).toEqual({allowed:true,label:'写入',risk:'write'})
- expect(toolEligibility(c,{...valid,readOnlyHint:false})).toEqual({allowed:true,label:'写入',risk:'write'})
- expect(toolEligibility(c,{...valid,destructiveHint:true})).toEqual({allowed:true,label:'破坏性',risk:'destructive'})
- expect(toolEligibility(c,{...valid,toolName:'bench_run'}).risk).toBe('read')
- expect(toolEligibility(c,{...valid,toolName:'clus_call_example'}).risk).toBe('write')
- expect(toolEligibility(c,{...valid,schemaError:'schema_changed'}).allowed).toBe(false)
- const grant={...toolDraft(c,valid),authorized:true}
- expect(scopeCurrent(c,grant)).toBe(true)
- expect(scopeCurrent({...c,revision:99},grant)).toBe(false)
- expect(scopeCurrent({...c,tools:[{...valid,digest:'e'.repeat(64)}]},grant)).toBe(false)
- expect(scopeCurrent({...c,handshakeState:'drifted'},grant)).toBe(false)
+ expect(toolEligibility(c,valid)).toEqual({allowed:false,label:'待语义审核',risk:'read'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:false}).allowed).toBe(false)
+ const reviewed={...valid,semanticEffect:'read' as const}
+ expect(toolEligibility(c,reviewed)).toEqual({allowed:true,label:'已审核只读',risk:'read'})
+ expect(toolEligibility(c,{...reviewed,toolName:'clus_call_example'}).risk).toBe('read')
+ expect(toolEligibility(c,{...valid,toolName:'bench_run'}).allowed).toBe(false)
+ expect(toolEligibility(c,{...valid,semanticEffect:'device_write'})).toEqual({allowed:false,label:'仅动作入口',risk:'write'})
+ expect(toolEligibility(c,{...reviewed,schemaError:'schema_changed'}).allowed).toBe(false)
+ const grant={...toolDraft(c,reviewed),authorized:true}
+ expect(scopeCurrent({...c,tools:[reviewed]},grant)).toBe(true)
+ expect(scopeCurrent({...c,revision:99,tools:[reviewed]},grant)).toBe(false)
+ expect(scopeCurrent({...c,tools:[{...reviewed,digest:'e'.repeat(64)}]},grant)).toBe(false)
+ expect(scopeCurrent({...c,handshakeState:'drifted',tools:[reviewed]},grant)).toBe(false)
 })

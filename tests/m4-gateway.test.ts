@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 import * as transport from '../packages/plugin-ops-mcp/src/transport.ts'
 import { Gateway } from '../packages/plugin-ops-mcp/src/gateway.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
@@ -34,6 +35,7 @@ function setup() {
   cleanup.push(() => store.close())
   const gateway = new Gateway(store.db, home)
   cleanup.push(async () => { await gateway.close() })
+  const reviewer=installFixtureReadReviewer(store.db,gateway);cleanup.push(reviewer.close)
   const control = join(home, 'fixture-state.json')
   const events = join(home, 'fixture-events.txt')
   const change = (state: { inputDrift?: boolean; annotationDrift?: boolean; emitSecretMetadata?: boolean; omitSample?: boolean; dropList?: false|'once'|'always'; dropCall?: boolean; writeDrift?:boolean; slowList?: boolean; notifyOnCall?: 'same'|'drift' }) => {
@@ -70,6 +72,7 @@ function setup() {
     }
     throw new Error('fixture call archive not found: ' + rel)
   }
+  const authorityReviewed=()=>reviewer.authority.bindings(assistant)
   const connect = async () => {
     const saved = await save()
     await gateway.handshake(saved)
@@ -77,11 +80,14 @@ function setup() {
     gateway.bindAssistant(assistant)
     return {
       ...saved,
-      grant: async (name: string, authorized = true, exposeOrdinary = false, mode?: 'read_only' | 'manual_debug_only' | 'confirmed') =>
-        gateway.saveToolScope({
-          ...saved, toolName: name, digest: select(saved.connectionId, name).digest,
-          authorized, ordinary: exposeOrdinary, ...(mode ? { mode } : {}),
-        }),
+      grant: async (name: string, authorized = true, exposeOrdinary = false, mode?: 'read_only' | 'manual_debug_only' | 'confirmed') =>{
+        const ref={...saved,toolName:name,digest:select(saved.connectionId,name).digest}
+        if(authorized&&mode!=='confirmed'&&['read_sample','read_large','read_slow','read_rpc_error','read_health','no_structured_result','invalid_structured_result'].includes(name)){
+          const previous=authorityReviewed().some(b=>b.definition.connectionId===saved.connectionId&&b.definition.toolName===name&&b.definition.toolDigest===ref.digest)
+          if(!previous)reviewer.review(ref,assistant)
+        }
+        return gateway.saveToolScope({...ref,authorized,ordinary:exposeOrdinary,...mode?{mode}:{}})
+      },
       published: (name: string, session = assistant) => {
         const tool = gateway.tools(session).find(t => t.toolName === name && t.connectionId === saved.connectionId)
         if (!tool) throw new Error('fixture tool not published: ' + name)
@@ -89,7 +95,7 @@ function setup() {
       },
     }
   }
-  return { home, store, gateway, config, secret, save, change, log, select, latestCall, archive, connect }
+  return { home, store, gateway, reviewer, config, secret, save, change, log, select, latestCall, archive, connect }
 }
 
 describe('G2: controlled MCP through a real stdio peer', () => {
@@ -179,72 +185,26 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
     expect((await f.gateway.call(ordinary, regranted, { query: 'new closure' })).preview).toContain('new closure')
   })
-  it('requires one-shot confirmation of the exact frozen args and same call; titles do not reserve read tools',async()=>{
-    const f=setup(),c=await f.connect()
-    await c.grant('bench_run')
-    expect(c.published('bench_run').risk).toBe('read')
-    await c.grant('write_sample',true,false,'confirmed')
-    await c.grant('mutating_sample',true,false,'confirmed')
-    await c.grant('clus_call_example',true,false,'confirmed')
-    expect(c.published('clus_call_example').risk).toBe('write')
-    await expect(c.grant('write_sample',true,true,'confirmed')).rejects.toThrow(/invalid_tool_scope/)
-    const req=c.published('mutating_sample'),signal=new AbortController().signal
-    const wire=()=>f.log().filter(x=>x.startsWith('call:'))
-    expect(f.gateway.tools(ordinary)).toEqual([])
-    const args={query:'frozen original'},confirm=vi.fn(async(p:{phase:number;argumentsJson:string})=>{
-      expect(wire()).toEqual([])
-      expect(JSON.parse(p.argumentsJson)).toEqual({query:'frozen original'})
-      args.query='changed by test caller'
-      return p.phase===1
-    })
-    await expect(f.gateway.call(assistant,req,args,signal,'native-denied',confirm)).rejects.toThrow(/mcp_confirmation_denied/)
-    expect(confirm.mock.calls.map(([p])=>p.phase)).toEqual([1,2])
-    expect(wire()).toEqual([])
-    await expect(f.gateway.call(assistant,req,{},signal,'native-bad',confirm)).rejects.toThrow(/MCP_INVALID_ARGUMENTS/)
-    await expect(f.gateway.call(assistant,req,{query:f.secret},signal,'native-secret',confirm)).rejects.toThrow(/mcp_confirmation_arguments_unsafe/)
-    await expect(f.gateway.call(assistant,req,{query:'no capability'},signal,'native-direct')).rejects.toThrow(/mcp_confirmation_unavailable/)
-    await expect(f.gateway.call(ordinary,req,{query:'foreign'},signal,'native-forged',confirm)).rejects.toThrow(/session_not_authorized/)
-    expect(confirm).toHaveBeenCalledTimes(2)
-    await expect(f.gateway.debug({...req,args:{query:'no debug bypass'}})).rejects.toThrow(/tool_not_authorized/)
-    const controller=new AbortController()
-    await expect(f.gateway.call(assistant,req,{query:'cancel'},controller.signal,'native-cancelled',async p=>{if(p.phase===2)controller.abort();return true})).rejects.toThrow()
-    expect(wire()).toEqual([])
-    const allow=vi.fn(async()=>{expect(wire()).toEqual([]);return true})
-    const result=await f.gateway.call(assistant,req,{query:'approved test'},signal,'native-allowed',allow)
-    expect(result.preview).toContain('approved test')
-    expect(allow).toHaveBeenCalledTimes(2)
-    expect(wire()).toEqual(['call:mutating_sample'])
-    await expect(f.gateway.call(assistant,req,{query:'duplicate'},signal,'native-allowed',allow)).rejects.toThrow(/mcp_confirmation_already_sent/)
-    expect(allow).toHaveBeenCalledTimes(2)
-    const write=vi.fn(async()=>true)
-    await f.gateway.call(assistant,c.published('write_sample'),{query:'single approval'},signal,'native-write',write)
-    expect(write).toHaveBeenCalledTimes(1)
-    expect(wire()).toEqual(['call:mutating_sample','call:write_sample'])
+  it('retires the generic confirmed-write path; even native approvals cannot substitute for Action authority',async()=>{
+    const f=setup(),c=await f.connect(),confirm=vi.fn(async()=>true)
+    for(const name of ['write_sample','mutating_sample','clus_call_example']){
+      await expect(c.grant(name,true,false,'confirmed')).rejects.toThrow('mcp_action_required')
+      const t=f.select(c.connectionId,name)
+      await expect(f.gateway.call(assistant,{...c,toolName:name,digest:t.digest,epoch:1,semanticKey:'legacy',risk:'write',publicName:'forged',description:'legacy',inputSchema:t.inputSchema}, {query:'old confirmation'},new AbortController().signal,'old-native-'+name,confirm)).rejects.toThrow()
+    }
+    await expect(c.grant('bench_run')).rejects.toThrow('mcp_semantics_review_required')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual([])
   })
-  it('rechecks catalog and authorization after confirmation, and never retries a sent confirmed write',async()=>{
-    const f=setup(),c=await f.connect(),signal=new AbortController().signal
-    await c.grant('mutating_sample',true,false,'confirmed')
-    const destructive=c.published('mutating_sample')
-    await expect(f.gateway.call(assistant,destructive,{query:'drift'},signal,'native-drift',async p=>{
-      if(p.phase===2)f.change({writeDrift:true})
-      return true
-    })).rejects.toThrow(/schema_drift_revoked/)
-    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual([])
-    await c.grant('write_sample',true,false,'confirmed')
-    const write=c.published('write_sample')
-    await expect(f.gateway.call(assistant,write,{query:'revoked in flight'},signal,'native-revoke',async()=>{
-      await c.grant('write_sample',false)
-      return true
-    })).rejects.toThrow(/tool_not_authorized/)
-    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual([])
-    f.change({dropCall:true,writeDrift:true})
-    await c.grant('write_sample',true,false,'confirmed')
-    const unknown=c.published('write_sample')
-    const approve=vi.fn(async()=>true)
-    await expect(f.gateway.call(assistant,unknown,{query:'lost response'},signal,'native-lost',approve)).rejects.toThrow(/outcome_unknown/)
-    await expect(f.gateway.call(assistant,unknown,{query:'must not replay'},signal,'native-lost',approve)).rejects.toThrow(/mcp_confirmation_already_sent/)
-    expect(approve).toHaveBeenCalledTimes(1)
-    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual(['call:write_sample'])
+  it('permits an explicitly reviewed true read with a formerly special raw name, without blessing its metadata alone',async()=>{
+    const f=setup(),c=await f.connect(),name='clus_call_example',t=f.select(c.connectionId,name)
+    await expect(c.grant(name)).rejects.toThrow('mcp_semantics_review_required')
+    f.reviewer.review({...c,toolName:name,digest:t.digest},assistant)
+    await c.grant(name,true,true)
+    const tool=c.published(name,ordinary)
+    expect(tool.risk).toBe('read')
+    await f.gateway.call(ordinary,tool,{})
+    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual(['call:clus_call_example'])
   })
   it('blocks widening during a busy Turn but revokes stale scope immediately; audited debug does not publish', async () => {
     const f = setup()
@@ -320,6 +280,7 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.gateway.tools(assistant)).toEqual([])
     expect(f.gateway.tools(ordinary)).toEqual([])
     const latest = f.select(revised.connectionId, 'read_sample')
+    f.reviewer.review({...revised,toolName:'read_sample',digest:latest.digest},assistant)
     f.gateway.saveToolScope({
       ...revised, toolName: 'read_sample', digest: latest.digest, authorized: true, ordinary: true,
     })
@@ -426,7 +387,9 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect((await f.gateway.call(assistant, tool, { query: 'before rotation' })).preview).toContain(label)
     const rotated = 'offline-g2-rotate-' + randomUUID()
     vi.stubEnv(envName, rotated)
-    const next = await f.gateway.call(assistant, tool, { query: 'during rotation' })
+    await expect(f.gateway.call(assistant, tool, { query: 'stale principal' })).rejects.toThrow()
+    f.reviewer.review({connectionId:c.connectionId,revision:c.revision,toolName:tool.toolName,digest:tool.digest},assistant)
+    const next = await f.gateway.call(assistant, c.published('read_sample'), { query: 'during rotation' })
     expect(next.preview).toContain(label)
     const row = f.latestCall('read_sample')
     const archive = f.archive(row?.archive_rel_path).toString('utf8')

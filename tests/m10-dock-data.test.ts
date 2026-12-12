@@ -5,7 +5,7 @@ import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {expect,it} from 'vitest'
 import {apply as installUi} from '../packages/plugin-ops-ui/src/index.ts'
-import {OpsDatabase,TaskControl,type OpsStore} from '../packages/plugin-ops-store/src/index.ts'
+import {OpsDatabase,TaskControl,AssistantIdentity,type OpsStore} from '../packages/plugin-ops-store/src/index.ts'
 import {Topology} from '../packages/plugin-cluster-ledger/src/topology.ts'
 import {DockDataService} from '../packages/plugin-ops-ui/src/dock-data.ts'
 
@@ -14,10 +14,10 @@ function fixture(){
  mkdirSync(join(home,'ops'))
  const db=new OpsDatabase(join(home,'ops','ops.db'),true),tasks=new TaskControl(db)
  const store:OpsStore={readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),tasks,getRuntimeState:()=>db.getRuntimeState(),releaseQuarantine:()=>{throw Error('not used')}}
+ new AssistantIdentity(db).bind('assistant')
  const taskId=tasks.createTask('assistant','HPL 长时任务','benchmark'),otherId=tasks.createTask('assistant','其他事项'),foreignId=tasks.createTask('ordinary','普通会话')
  const base={sessionId:'assistant',taskId}
  db.writeTx(tx=>{
-  tx.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run()
   tx.prepare("INSERT INTO ops_assets(object_ref,kind,display_name,physical_key,lifecycle_state,created_at,updated_at) VALUES('node:test','node','测试节点','physical:internal','debugging',1,1)").run()
   tx.prepare("INSERT INTO benchmark_runs(run_id,task_id,target_ref,profile_id,profile_version,created_at,updated_at) VALUES('run',?,'node:test','pinned-profile',1,1,1)").run(taskId)
   const op=tx.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,step_id,generation,provider_id,request_key,params_digest,remote_job_id,effect_state,last_poll_at,created_at,updated_at)
@@ -76,7 +76,7 @@ it('reports a bounded transport outage separate from the latest status; rechecks
   expect(r.operation).toMatchObject({state:'remote_running',control:'unreachable',firstControlFailureAt:720_000,lastSuccessfulControlAt:700_000,lastProgressAt:null,waitClosed:false})
   const delayed=new DockDataService(f.store,{
    async pollOperation(){
-    f.db.writeTx(d=>{d.prepare("UPDATE mcp_session_authority SET assistant_session_id='new-authority'").run()})
+    new AssistantIdentity(f.db).rebind({sessionId:'assistant',targetSessionId:'new-authority',expectedRevision:1,requestKey:'change-during-poll',cutoff:0})
     return {} as Awaited<ReturnType<import('../packages/plugin-cluskit-ops/src/index.ts').CluskitOps['pollOperation']>>
    },
    coverage(){throw Error('not exercised')},readOriginal(){throw Error('not exercised')},
@@ -94,7 +94,7 @@ it('checks the actual Typert owner and authoritative session on every Dock read'
   for(const name of ['typert-registry','api-remote-access','api-gateway','session-projection'])await ctx.plugin((await load('@deepseek-ai/dsh-'+name)).default)
   ctx.provide('cluskitDb',f.store)
   await installUi(ctx)
-  const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)
+  const {Peer}=await load('@deepseek-ai/dsh-client-connection',createRequire(new URL('../packages/plugin-ops-ui/package.json',import.meta.url)))
   const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(method:string,request:object,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.ui',method,args:{request}})
   await expect(send('dockOverview',f.base,guest)).rejects.toThrow()

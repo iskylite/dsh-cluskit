@@ -15,7 +15,8 @@ interface WireFixture {
   measuredBoundaries:number
   piKinds:Record<string,string|null>
   piCases:{name:string;error:string|null;abort:string|null;entered:number;postCount:number;outcomes:string[];
-    proofs:{sequence:number;sha256:string}[];envelope:{sha256:string}}[]
+    proofs:{bytes:number;sequence:number;sha256:string}[];envelope:{sha256:string}}[]
+  lateRevocations:{path:string;events:{event:string;bytes:number;current:boolean}[]}[]
   piPosts: WireFixture['posts']
   ordinaryPi:string[]
   noConfiguredDefault:boolean
@@ -23,7 +24,7 @@ interface WireFixture {
 
 const run=promisify(execFile)
 const fixture=fileURLToPath(new URL('./fixtures/rsi-provider-wire.mjs',import.meta.url))
-it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes, rejects unknown routes without affecting ordinary',async()=>{
+it('checks native and Pi authorizations through the last alpha.4 extension, but not after SDK encoding',async()=>{
   const home=await mkdtemp(join(tmpdir(),'cluskit-m8-provider-wire-'))
   try {
     const result=await run(process.execPath,[fixture,home],{cwd:home,timeout:15_000,maxBuffer:64*1024,
@@ -34,11 +35,12 @@ it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes
     const report=JSON.parse(record!.slice('rsi-wire: '.length)) as WireFixture
     expect(report.pin).toBe('0.2.3-alpha.4')
     expect(report.nativeProfile).toBe(true)
-    expect(report.posts).toHaveLength(2)
+    expect(report.posts).toHaveLength(3)
     const selected=Object.fromEntries(report.cases.map(c=>[c.name,c]))
     expect(selected.admitted).toMatchObject({error:null,abort:null,nextCount:1,postCount:1,streamOutcome:['stop'],
       proofs:[{bytes:report.posts[0]!.bytes,sha256:report.posts[0]!.sha256,maxTokens:128,sequence:1}]})
     expect(report.posts).toMatchObject([
+      {path:'/v1/messages',method:'POST',guardField:false,guardHeader:false,nativeRawLog:false},
       {path:'/v1/messages',method:'POST',guardField:false,guardHeader:false,nativeRawLog:false},
       {path:'/v1/messages',method:'POST',guardField:false,guardHeader:false,nativeRawLog:true},
     ])
@@ -53,17 +55,32 @@ it('fences actual pinned Messages HTTP after async auth/extensions, proves bytes
     expect(selected.detached).toMatchObject({error:'ops_physical_wire_detached',abort:'ops_physical_wire_detached',nextCount:1,postCount:0,proofs:[]})
     expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
     expect(report.ordinary).toEqual(['stop'])
-    expect(report.measuredBoundaries).toBe(2) // One transmitted body, one measured denial.
+    expect(report.measuredBoundaries).toBe(3) // Two transmitted bodies, one measured denial.
     expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null})
     expect(report.noConfiguredDefault).toBe(true)
     const pi=Object.fromEntries(report.piCases.map(c=>[c.name,c]))
-    expect(report.piPosts).toHaveLength(3) // dict, standalone row, ordinary session
+    expect(report.piPosts).toHaveLength(4) // dict, standalone row, late-revocation probe, ordinary session
     for(const post of report.piPosts)expect(post).toMatchObject({path:'/v1/chat/completions',method:'POST',guardHeader:false,guardField:false})
     for(const [index,key] of ['success','row'].entries()){
       expect(pi[key]).toMatchObject({error:null,abort:null,entered:1,postCount:1,outcomes:['stop'],
         proofs:[{...pi[key]!.envelope,sequence:1}]})
       // The DSH envelope evidence is not a claim about SDK-serialized HTTP bytes.
       expect(pi[key]!.proofs[0]!.sha256).not.toBe(report.piPosts[index]!.sha256)
+    }
+    // Pin-specific negative controls, NOT proof of safe delivery. No physical
+    // attempt may be qualified until revocation before dispatch produces zero I/O.
+    const lateNative=selected['after-encoding']!,latePi=pi['after-encoding']!
+    expect(lateNative.proofs[0]!.sha256).toBe(report.posts[1]!.sha256)
+    expect(latePi.proofs[0]!.sha256).not.toBe(report.piPosts[2]!.sha256)
+    expect(report.lateRevocations).toHaveLength(2)
+    for(const [index,[attempt,post]] of ([[lateNative,report.posts[1]!],[latePi,report.piPosts[2]!]] as const).entries()){
+      expect(attempt).toMatchObject({error:null,abort:null,postCount:1,proofs:[{sequence:1}]})
+      expect(report.lateRevocations[index]).toEqual({path:post.path,events:[
+        {event:'guard',bytes:attempt.proofs[0]!.bytes,current:true},
+        {event:'encoded',bytes:post.bytes,current:true},
+        {event:'sending',bytes:post.bytes,current:false},
+        {event:'received',bytes:post.bytes,current:false},
+      ]})
     }
     expect(report.ordinaryPi).toEqual(['stop'])
     for(const [key,error] of Object.entries({rights:'fixture_rights_revision_changed',budget:'fixture_budget_changed',

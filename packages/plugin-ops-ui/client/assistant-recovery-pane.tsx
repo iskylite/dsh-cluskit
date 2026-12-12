@@ -1,0 +1,80 @@
+import {useCallback,useSyncExternalStore} from 'react'
+import type {Context} from '@deepseek-ai/cordis'
+import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import {useDockFocus} from './card-review-pane.tsx'
+import {reviewScope,type ReviewNavigation} from './card-review.ts'
+import {AssistantRecoveryRequests,RecoveryDetails,type AssistantRecoveryCall} from './assistant-recovery.tsx'
+import type {AssistantStore} from './model.ts'
+
+const kind='cluskit-router-recovery',title='助手判断详情'
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+ interface SidebarRightTabParamsMap {'cluskit-router-recovery':ReviewNavigation}
+}
+
+type Target={intent:string;sessionId:string;scope:string;requests:AssistantRecoveryRequests}
+
+// This may be the first input: there need not be any Task yet. The host saves
+// only a navigation nonce, never an owner grant, request or invented task ID.
+export class RecoveryGate {
+ private active:Target|null=null
+ private readonly controls=new Map<string,AssistantRecoveryRequests>()
+ constructor(private snapshot:AssistantStore['snapshot'],private mounted:()=>string|undefined,private call:AssistantRecoveryCall){}
+ private scope(session:string){return reviewScope(this.snapshot(),this.mounted(),session)}
+ outstanding=(scope:string)=>!!this.controls.get(scope)?.outstanding
+ open(sessionId:string,scope:string){
+  if(this.scope(sessionId)!==scope)return null
+  const requests=this.controls.get(scope)??new AssistantRecoveryRequests(sessionId,this.call,preview=>{
+   const data=this.snapshot().data
+   return this.scope(sessionId)===scope&&(!preview||!!data&&preview.expectedGeneration===data.recovery.generation&&
+    preview.expectedBindingRevision===data.bindingRevision&&preview.expectedPolicyRevision===data.policy?.revision)
+  })
+  this.controls.set(scope,requests)
+  const intent=crypto.randomUUID()
+  this.active={sessionId,scope,intent,requests}
+  return {intent}
+ }
+ invalidate(){if(this.active&&this.scope(this.active.sessionId)!==this.active.scope)this.clear()}
+ clear(){this.active=null}
+ resolve(params:unknown):Target|null{
+  const a=this.active
+  return a&&params&&typeof params==='object'&&!Array.isArray(params)&&Object.keys(params).length===1&&
+   Object.hasOwn(params,'intent')&&'intent' in params&&params.intent===a.intent&&this.scope(a.sessionId)===a.scope?a:null
+ }
+}
+
+export function installRecoveryPane(ctx:Context,store:AssistantStore,call:AssistantRecoveryCall){
+ const sidebar=ctx.sidebarRight,tabs=ctx.sidebarRightTabs,slots=ctx.slots
+ const gate=new RecoveryGate(store.snapshot,sidebar.mounted.getSnapshot,call)
+ let active=true,invoker:WeakRef<HTMLElement>|undefined
+ ctx.effect(()=>tabs.register({id:kind,kind,title:()=>title,keepMounted:false}),'Cluskit: assistant recovery tab')
+ ctx.effect(()=>{
+  const invalidate=()=>gate.invalidate()
+  const unbind=store.subscribe(invalidate),unmount=sidebar.mounted.subscribe(invalidate)
+  return ()=>{active=false;gate.clear();unmount();unbind()}
+ },'Cluskit: expire recovery navigation on scope change')
+ function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
+  const {tab}=useTabInfo()
+  useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+  useSyncExternalStore(sidebar.mounted.subscribe,sidebar.mounted.getSnapshot,sidebar.mounted.getSnapshot)
+  const params=tab.navigation.params,target=gate.resolve(params)
+  const bound=useCallback(()=>active&&!!target&&gate.resolve(params)===target,[target])
+  const panel=useDockFocus(sidebar,tab,bound,invoker)
+  if(!tab.visible||tab.signal.aborted)return null
+  if(!target)return <p className="cluskit-dock-info" role="status">请从当前助手的判断状态重新打开。</p>
+  return <section ref={panel} tabIndex={-1} className="cluskit-dock-body" aria-label={title} data-cluskit-dock-tab={kind} data-cluskit-session-ui>
+   <RecoveryDetails key={target.intent} store={store} call={call} sessionId={target.sessionId} requests={target.requests}
+    live={()=>active&&!tab.signal.aborted&&gate.resolve(params)===target}/>
+  </section>
+ }
+ ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: assistant recovery body')
+ ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},()=><span>{title}</span>)),'Cluskit: assistant recovery title')
+ return {mounted:sidebar.mounted,outstanding:gate.outstanding,open:(sessionId:string,scope:string)=>{
+  if(!active||tabs.get(kind)?.id!==kind)return false
+  const params=gate.open(sessionId,scope)
+  if(!params)return false
+  invoker=document.activeElement instanceof HTMLElement?new WeakRef(document.activeElement):undefined
+  try{sidebar.openTab(kind,{params});return true}
+  catch{gate.clear();return false}
+ }}
+}

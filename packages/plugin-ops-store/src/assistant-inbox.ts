@@ -1,0 +1,441 @@
+import {createHash,randomUUID} from 'node:crypto'
+import type {OpsDatabase,Row,Sql} from './db.ts'
+import {enqueueRunIn,retireInputRunsIn} from './task-runs.ts'
+import {assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,sameAssistantIn,currentAssistantIn,stampAssistantObjectIn} from './assistant-identity.ts'
+import {issueReadPlanWorkMandateIn} from './action-authority.ts'
+import {TaskControl,type Intent} from './control.ts'
+
+type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
+export interface AssistantAdmission {
+ sessionId:string;clientMessageId:string;content:string;taskId?:string;
+ expectedRevision?:number;expectedControlRevision?:number;materialIds?:readonly string[]
+}
+export type AdmissionState='pending_route'|'assigned'|'readonly'
+export interface AdmissionReceipt {admissionId:string;triggerId:string;inputId:string;state:AdmissionState;taskId?:string;duplicate:boolean}
+export interface AssistantInput {
+ inputId:string;admissionId:string;triggerId:string;sessionId:string;content:string;
+ state:string;taskId?:string;materialIds:string[];createdAt:number
+ priorOwnership:{taskId:string;status:string;controlIntent:string;releaseReason:string|null}[]
+ parentInputId?:string;intentId?:string;originSpan?:{start:number;end:number}
+}
+export type AssistantDecisionKind='accept'|'attach'|'query'|'control'|'revise'|'clarify'|'ignore'|'unavailable'
+export interface AssistantIntentDecision {
+ kind:AssistantDecisionKind;quote:string;span?:{start:number;end:number};
+ benchmarkDraft?:true;
+ title?:string;reply?:string;taskId?:string;expectedRevision?:number;expectedControlRevision?:number;
+ materialIds?:readonly string[];querySnapshotId?:string;controlIntent?:Intent;requirements?:string
+}
+export interface AssistantFragment {proposal:AssistantIntentDecision;start:number;end:number}
+export type AssistantDecision=({inputId:string;kind:AssistantDecisionKind;intents?:never}&Omit<AssistantIntentDecision,'quote'|'span'|'kind'>&{quote?:string;span?:{start:number;end:number}})|{inputId:string;intents:readonly AssistantIntentDecision[];kind?:never}
+export interface AssistantCommit {sessionId:string;requestKey:string;decisions:readonly AssistantDecision[]}
+export interface DecisionResult {inputId:string;kind:AssistantDecisionKind;taskId?:string;intentId?:string;parentInputId?:string;revision?:number;controlRevision?:number}
+export interface AssistantProjection {
+ projectionId:string;sessionId:string;sourceSessionId?:string;messageId:string;content:string;kind:'input'|'reply';inputId:string|null;ownerCommandId?:string;createdAt:number
+}
+export type AssistantQueryResolverIn=(d:Sql,q:{sessionId:string;requestKey:string;snapshotId:string})=>{reply:string}
+export type BenchmarkIntakeIn=(d:Sql,q:{sessionId:string;inputId:string;quote:string})=>string|undefined
+const digest=(v:string)=>createHash('sha256').update(v).digest('hex')
+function canonical(value:unknown,depth=0):unknown {
+ if(depth>12)throw Error('invalid_assistant_decision')
+ if(value===null||typeof value==='string'||typeof value==='boolean')return value
+ if(typeof value==='number'){if(!Number.isFinite(value))throw Error('invalid_assistant_decision');return value}
+ if(Array.isArray(value))return value.map(v=>canonical(v,depth+1))
+ if(value&&typeof value==='object'&&[Object.prototype,null].includes(Object.getPrototypeOf(value)))return Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v,depth+1)]))
+ throw Error('invalid_assistant_decision')
+}
+const key=(s:unknown):s is string=>typeof s==='string'&&s.length>0&&s.length<=256&&!/[\u0000-\u001f\u007f]/u.test(s)
+function requireKey(s:unknown){if(!key(s))throw Error('invalid_assistant_input')}
+function bounded(s:unknown,max:number){if(typeof s!=='string'||!s.trim()||Buffer.byteLength(s)>max||s.includes('\u0000'))throw Error('invalid_assistant_input');return s}
+/** Pure source validation shared by native Router proposal correction and commit.
+ * Offsets are UTF-16 indices into this exact candidate content, never the parent
+ * Trigger's offsets. No SQL, version preflight, mutation or acceptance occurs. */
+export function validateAssistantFragments(content:string,intents:readonly AssistantIntentDecision[]):AssistantFragment[]{
+ bounded(content,48*1024)
+ if(!Array.isArray(intents)||!intents.length||intents.length>16)throw Error('assistant_intent_limit')
+ const ranges=intents.map(proposal=>{
+  bounded(proposal.quote,48*1024)
+  const start=proposal.span?.start??content.indexOf(proposal.quote),end=proposal.span?.end??start+proposal.quote.length
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>content.length||content.slice(start,end)!==proposal.quote||!proposal.span&&content.indexOf(proposal.quote,start+1)!==-1)throw Error('assistant_intent_span_mismatch')
+  const splitsSurrogate=(at:number)=>at>0&&at<content.length&&content.charCodeAt(at-1)>=0xd800&&content.charCodeAt(at-1)<=0xdbff&&content.charCodeAt(at)>=0xdc00&&content.charCodeAt(at)<=0xdfff
+  if(splitsSurrogate(start)||splitsSurrogate(end))throw Error('assistant_intent_span_mismatch')
+  return {proposal,start,end}
+ }).sort((a,b)=>a.start-b.start)
+ let cursor=0
+ for(const range of ranges){if(range.start<cursor||!/^[\s，,。.;；:：!?！？、]*$/u.test(content.slice(cursor,range.start)))throw Error('assistant_intent_coverage');cursor=range.end}
+ if(!/^[\s，,。.;；:：!?！？、]*$/u.test(content.slice(cursor)))throw Error('assistant_intent_coverage')
+ return ranges
+}
+function session(d:Sql,id:string){assertAssistantDisplayIn(d,id)}
+function live(d:Sql){if(d.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)throw Error('recovery_quarantine')}
+function target(d:Sql,sessionId:string,id:string,revision?:number,control?:number){
+ requireKey(id)
+ const t=assertTaskAssistantIn(d,sessionId,id)
+ if(!t)throw Error('assistant_task_scope_denied')
+ if(!Number.isSafeInteger(revision)||!Number.isSafeInteger(control)||t.revision!==revision||t.control_revision!==control)throw Error('stale_task_revision')
+ return t
+}
+function input(r:Row):AssistantInput {
+ const p=JSON.parse(String(r.payload_json)) as AssistantAdmission
+ return {inputId:String(r.input_id),admissionId:String(r.admission_id),triggerId:String(r.trigger_id),sessionId:String(r.session_id),content:typeof r.fragment_content==='string'?r.fragment_content:p.content,
+ state:String(r.state),...(typeof r.task_id==='string'?{taskId:r.task_id}:{}),materialIds:typeof r.fragment_material_ids_json==='string'?JSON.parse(r.fragment_material_ids_json) as string[]:[...(p.materialIds??[])],createdAt:Number(r.created_at),priorOwnership:[],
+ ...typeof r.parent_input_id==='string'?{parentInputId:r.parent_input_id}: {},
+ ...typeof r.intent_id==='string'?{intentId:r.intent_id,originSpan:{start:Number(r.span_start),end:Number(r.span_end)}}:{}}
+}
+const selectInput='SELECT i.*,t.payload_json,intent.intent_id,intent.span_start,intent.span_end FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id LEFT JOIN assistant_intents intent ON intent.derived_input_id=i.input_id'
+function receipt(r:Row,duplicate:boolean):AdmissionReceipt{const original=JSON.parse(String(r.payload_json)) as AssistantAdmission;return {admissionId:String(r.admission_id),triggerId:String(r.trigger_id),inputId:String(r.input_id),state:r.admission_state as AdmissionState,...original.taskId?{taskId:original.taskId}:{},duplicate}}
+const projection=(r:Row):AssistantProjection=>({projectionId:String(r.projection_id),sessionId:String(r.session_id),messageId:String(r.message_id),content:String(r.content),kind:r.kind as AssistantProjection['kind'],inputId:typeof r.input_id==='string'?r.input_id:null,...typeof r.owner_command_id==='string'?{ownerCommandId:r.owner_command_id}:{},createdAt:Number(r.created_at)})
+function enqueue(d:Sql,sid:string,id:string,kind:'input'|'reply',content:string,now:number){
+ d.prepare('INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at) VALUES(?,?,?,?,?,?,?)')
+  .run(randomUUID(),sid,id,randomUUID(),kind,content,now)
+}
+function own(d:Sql,id:string,t:Row,now:number){
+ d.prepare("INSERT INTO assistant_input_ownership(input_id,task_id,mode,state,task_revision,control_revision,updated_at) VALUES(?,?,'own','assigned',?,?,?)")
+  .run(id,t.id!,t.revision!,t.control_revision!,now)
+ d.prepare("UPDATE assistant_inputs SET state='assigned',task_id=?,updated_at=? WHERE input_id=?").run(t.id!,now,id)
+}
+function handedBackTo(d:Sql,inputId:string,taskId:string){
+ return Boolean(d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (
+  SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=?
+  UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id)
+  SELECT 1 FROM ancestors a JOIN assistant_input_ownership o ON o.input_id=a.input_id
+  WHERE o.task_id=? AND o.mode='own' AND o.state IN ('handback','released') LIMIT 1`).get(inputId,taskId))
+}
+export function beginAssistantRouteIn(d:Sql,q:{sessionId:string;inputIds:readonly string[];routeRef:string;policyRevision:number;manifest:unknown},now:number){
+ const {sessionId,inputIds,routeRef,policyRevision,manifest}=q
+ if(!Array.isArray(inputIds)||!inputIds.length||inputIds.length>16||new Set(inputIds).size!==inputIds.length||!Number.isSafeInteger(policyRevision)||policyRevision<0)throw Error('invalid_assistant_batch')
+ inputIds.forEach(requireKey);bounded(routeRef,900)
+ const json=JSON.stringify(manifest);bounded(json,64*1024);assertLogicalSourceIn(d,sessionId);live(d)
+ for(const id of inputIds)if(!d.prepare("SELECT 1 FROM assistant_inputs i WHERE i.input_id=? AND "+assistantObjectScopeSql('input','i.input_id')+" AND i.state='pending_route' AND NOT EXISTS(SELECT 1 FROM assistant_route_batch_inputs bi JOIN assistant_route_batches b ON b.batch_id=bi.batch_id WHERE bi.input_id=i.input_id AND b.state<>'committed')").get(id,sessionId))throw Error('assistant_input_not_pending')
+ const batchId=randomUUID(),attemptId=randomUUID(),requestKey='router:'+batchId,generation=d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation!
+ d.prepare("INSERT INTO assistant_route_batches(batch_id,attempt_id,request_key,session_id,route_ref,policy_revision,generation,manifest_json,state,created_at) VALUES(?,?,?,?,?,?,?,?,'prepared',?)").run(batchId,attemptId,requestKey,sessionId,routeRef,policyRevision,generation,json,now)
+ inputIds.forEach((id,i)=>d.prepare('INSERT INTO assistant_route_batch_inputs VALUES(?,?,?)').run(batchId,id,i))
+ return {batchId,attemptId,requestKey,generation:Number(generation)}
+}
+
+/** Business input is durable independently of DSH Session writers and LLM availability. */
+export class AssistantInbox {
+ private readonly db:Store
+ private readonly now:()=>number
+ private readonly queryResolver:AssistantQueryResolverIn|undefined
+ constructor(db:Store,now=Date.now,queryResolver?:AssistantQueryResolverIn){this.db=db;this.now=now;this.queryResolver=queryResolver}
+ admit(q:AssistantAdmission):AdmissionReceipt {
+  requireKey(q.sessionId);requireKey(q.clientMessageId);bounded(q.content,48*1024)
+  const ids=q.materialIds??[]
+  if(!Array.isArray(ids)||ids.length>4||new Set(ids).size!==ids.length)throw Error('invalid_assistant_input')
+  ids.forEach(requireKey)
+  if(q.taskId===undefined&&(q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))throw Error('invalid_assistant_input')
+  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
+  const hash=digest(canonical),now=this.now()
+  const result=this.db.writeTx(d=>{
+   session(d,q.sessionId)
+   const sid='assistant:'+q.sessionId
+   const hasIntents=String(d.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='assistant_inputs'").get()?.sql).includes('parent_input_id')
+   const previous=d.prepare('SELECT t.*,i.* FROM assistant_triggers t JOIN assistant_inputs i ON i.trigger_id=t.trigger_id WHERE t.source_id=? AND t.event_id=?'+(hasIntents?' AND i.parent_input_id IS NULL':'')).get(sid,q.clientMessageId)
+   if(previous){
+    if(previous.payload_digest===hash)return {receipt:receipt(previous,true)}
+    d.prepare('INSERT INTO assistant_input_conflicts VALUES(?,?,?,?,?) ON CONFLICT(trigger_id,payload_digest) DO NOTHING').run(randomUUID(),previous.trigger_id!,hash,canonical,now)
+    return {conflict:true}
+   }
+   for(const id of ids)assertMaterialAssistantIn(d,q.sessionId,id)
+   const t=q.taskId===undefined?undefined:target(d,q.sessionId,q.taskId,q.expectedRevision,q.expectedControlRevision)
+   const readonly=t&&(t.status==='completed'||t.status==='cancelled')
+   const state:AdmissionState=t?readonly?'readonly':'assigned':'pending_route'
+   d.prepare("INSERT INTO assistant_sources(source_id,session_id,kind,actor,created_at) VALUES(?,?,'owner_ui','owner',?) ON CONFLICT(source_id) DO NOTHING").run(sid,q.sessionId,now)
+   if(d.prepare('SELECT enabled FROM assistant_sources WHERE source_id=?').get(sid)?.enabled!==1)throw Error('assistant_source_disabled')
+   const thread=t?'task:'+t.id:'timeline:'+q.sessionId
+   d.prepare('INSERT INTO assistant_threads(thread_id,source_id,task_id) VALUES(?,?,?) ON CONFLICT(thread_id) DO NOTHING').run(thread,sid,t?.id??null)
+   d.prepare('UPDATE assistant_threads SET sequence=sequence+1 WHERE thread_id=?').run(thread)
+   const sequence=d.prepare('SELECT sequence FROM assistant_threads WHERE thread_id=?').get(thread)!.sequence!
+   const trigger=randomUUID(),id=randomUUID(),admission=randomUUID()
+   d.prepare('INSERT INTO assistant_triggers VALUES(?,?,?,?,?,?,?,?)').run(trigger,sid,q.clientMessageId,hash,canonical,thread,sequence,now)
+   d.prepare('INSERT INTO assistant_inputs(input_id,admission_id,trigger_id,session_id,task_id,state,admission_state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(id,admission,trigger,q.sessionId,t?.id??null,state,state,now,now)
+   if(t&&!readonly)own(d,id,t,now)
+   if(t&&!readonly&&t.control_intent==='run'&&t.status==='active'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(t.id!))enqueueRunIn(d,{taskId:String(t.id),causeKind:'task_input',causeRef:id,causeVersion:1,stage:'followup',inputIds:[id]},now)
+   enqueue(d,q.sessionId,id,'input',q.content,now)
+   if(readonly)enqueue(d,q.sessionId,id,'reply','该任务已结束，本条消息已保存为只读追问；新的工作需要重新委托。',now)
+   d.prepare('UPDATE assistant_sources SET cursor=cursor+1 WHERE source_id=?').run(sid)
+   return {receipt:{admissionId:admission,triggerId:trigger,inputId:id,state,...t?{taskId:String(t.id)}:{},duplicate:false}}
+  })
+  if(result.conflict)throw Error('assistant_event_conflict')
+  return result.receipt!
+ }
+ get(admissionId:string):AssistantInput|undefined {requireKey(admissionId);return this.db.readTx(d=>{const r=d.prepare(selectInput+' WHERE i.admission_id=? AND i.parent_input_id IS NULL').get(admissionId);return r?input(r):undefined})}
+ assertCanRebind(sessionId:string){this.db.readTx(d=>{session(d,sessionId);live(d)})}
+ pending(sessionId:string,limit=16):AssistantInput[] {
+  return this.pendingInputs(sessionId,limit,false)
+ }
+ pendingForRouter(sessionId:string,limit=16):AssistantInput[] {
+  return this.pendingInputs(sessionId,limit,true)
+ }
+ private pendingInputs(sessionId:string,limit:number,excludeDeferred:boolean):AssistantInput[] {
+  if(!Number.isSafeInteger(limit)||limit<1||limit>16)throw Error('invalid_assistant_page')
+  return this.db.readTx(d=>{(excludeDeferred?assertLogicalSourceIn:assertAssistantDisplayIn)(d,sessionId);return d.prepare(selectInput+" WHERE "+assistantObjectScopeSql('input','i.input_id')+" AND i.state='pending_route' AND NOT EXISTS(SELECT 1 FROM assistant_route_batch_inputs bi JOIN assistant_route_batches b ON b.batch_id=bi.batch_id WHERE bi.input_id=i.input_id AND b.state<>'committed')"+(excludeDeferred?" AND NOT EXISTS(SELECT 1 FROM router_deferred_inputs defer WHERE defer.input_id=i.input_id AND defer.released_at IS NULL)":"")+" ORDER BY i.created_at,i.rowid LIMIT ?").all(sessionId,limit).map(r=>({...input(r),priorOwnership:d.prepare(`SELECT o.task_id,t.status,t.control_intent,o.release_reason FROM assistant_input_ownership o JOIN tasks t ON t.id=o.task_id
+    WHERE o.input_id=? ORDER BY o.updated_at DESC,o.task_id LIMIT 8`).all(r.input_id!).map(o=>({taskId:String(o.task_id),status:String(o.status),controlIntent:String(o.control_intent),releaseReason:typeof o.release_reason==='string'?o.release_reason:null}))}))})
+ }
+ beginRoute(sessionId:string,inputIds:readonly string[],routeRef:string,policyRevision:number,manifest:unknown){
+  return this.db.writeTx(d=>beginAssistantRouteIn(d,{sessionId,inputIds,routeRef,policyRevision,manifest},this.now()))
+ }
+ storeRouteResult(attemptId:string,rawText:string,error?:string){
+  requireKey(attemptId)
+  if(typeof rawText!=='string'||Buffer.byteLength(rawText)>128*1024||error!==undefined&&(typeof error!=='string'||Buffer.byteLength(error)>2048))throw Error('invalid_assistant_result')
+  return this.db.writeTx(d=>{
+   const row=d.prepare('SELECT * FROM assistant_route_batches WHERE attempt_id=?').get(attemptId)
+   if(!row)throw Error('assistant_attempt_not_found')
+   if(row.state!=='prepared'){if(row.raw_text!==rawText||row.error!==(error??null))throw Error('assistant_result_conflict');return}
+   d.prepare("UPDATE assistant_route_batches SET state='result_stored',raw_text=?,error=?,result_at=? WHERE attempt_id=? AND state='prepared'").run(rawText,error??null,this.now(),attemptId)
+  })
+ }
+ routeResults(sessionId:string){return this.db.readTx(d=>{
+  assertLogicalSourceIn(d,sessionId)
+  return d.prepare("SELECT * FROM assistant_route_batches WHERE session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?)) AND state='result_stored' ORDER BY created_at,batch_id LIMIT 16").all(sessionId).map(r=>({batchId:String(r.batch_id),attemptId:String(r.attempt_id),requestKey:String(r.request_key),generation:Number(r.generation),rawText:String(r.raw_text),error:typeof r.error==='string'?r.error:null,
+   inputIds:d.prepare('SELECT input_id FROM assistant_route_batch_inputs WHERE batch_id=? ORDER BY ordinal').all(r.batch_id!).map(x=>String(x.input_id))}))
+ })}
+ commit(q:AssistantCommit,benchmarkIntake?:BenchmarkIntakeIn){
+  requireKey(q.requestKey)
+  if(!Array.isArray(q.decisions)||!q.decisions.length||q.decisions.length>16||new Set(q.decisions.map(x=>x.inputId)).size!==q.decisions.length)throw Error('invalid_assistant_decision')
+  const hash=digest(JSON.stringify(canonical(q.decisions))),legacyHash=digest(JSON.stringify(q.decisions)),now=this.now()
+  // Proposals survive validation/application failure. A rejected proposal and
+  // its unavailable fallback remain separate immutable observations.
+  const raw=JSON.stringify(q);bounded(raw,128*1024)
+  this.db.writeTx(d=>{assertLogicalSourceIn(d,q.sessionId);if(!d.prepare('SELECT 1 FROM assistant_decision_proposals WHERE session_id=? AND request_key=? AND params_digest=?').get(q.sessionId,q.requestKey,hash))d.prepare('INSERT INTO assistant_decision_proposals VALUES(?,?,?,?,?,?)').run(randomUUID(),q.sessionId,q.requestKey,hash,raw,now)})
+  return this.db.writeTx(d=>{
+   assertLogicalSourceIn(d,q.sessionId)
+   const prior=d.prepare('SELECT * FROM assistant_decisions WHERE request_key=?').get(q.requestKey)
+   if(prior){if(prior.params_digest!==hash&&prior.params_digest!==legacyHash||!sameAssistantIn(d,String(prior.session_id),q.sessionId))throw Error('request_key_conflict');return {decisionId:String(prior.decision_id),results:JSON.parse(String(prior.results_json)) as DecisionResult[],duplicate:true}}
+   live(d)
+   const batch=d.prepare('SELECT * FROM assistant_route_batches WHERE request_key=?').get(q.requestKey)
+   if(batch){
+    const ids=d.prepare('SELECT input_id FROM assistant_route_batch_inputs WHERE batch_id=? ORDER BY ordinal').all(batch.batch_id!).map(r=>String(r.input_id))
+    if(!sameAssistantIn(d,String(batch.session_id),q.sessionId)||batch.state!=='result_stored'||ids.length!==q.decisions.length||ids.some(id=>!q.decisions.some(x=>x.inputId===id)))throw Error('assistant_batch_conflict')
+    const revision=d.prepare('SELECT revision FROM model_routing_policies WHERE is_active_assistant=0 AND policy_id=?').get('cluskit-assistant-pending')?.revision??d.prepare('SELECT revision FROM model_routing_policies WHERE is_active_assistant=1').get()?.revision??0
+    const unavailableOnly=q.decisions.every(x=>x.intents?x.intents.every(i=>i.kind==='unavailable'):x.kind==='unavailable')
+    if(batch.policy_revision!==revision&&!unavailableOnly)throw Error('model_policy_revision_conflict')
+    if(batch.generation!==d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation&&!unavailableOnly)throw Error('stale_recovery_generation')
+   }
+   const results:DecisionResult[]=[],decisionId=randomUUID()
+   let expanded=0
+   for(const entry of q.decisions){
+    requireKey(entry.inputId)
+    const r=d.prepare(selectInput+' WHERE i.input_id=? AND '+assistantObjectScopeSql('input','i.input_id')).get(entry.inputId,q.sessionId)
+    if(!r)throw Error('assistant_input_not_pending')
+    const frozen=d.prepare("SELECT b.request_key FROM assistant_route_batch_inputs i JOIN assistant_route_batches b ON b.batch_id=i.batch_id WHERE i.input_id=? AND b.state<>'committed'").get(entry.inputId)
+    if(frozen&&frozen.request_key!==q.requestKey)throw Error('assistant_batch_conflict')
+    const original=input(r),legacy=!entry.intents
+    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','benchmarkDraft'])
+    if(Object.keys(entry).some(k=>!allowed.has(k)))throw Error('invalid_assistant_decision')
+    if(entry.intents&&Object.keys(entry).some(k=>k!=='inputId'&&k!=='intents'))throw Error('invalid_assistant_decision')
+    const proposals:readonly AssistantIntentDecision[]=entry.intents??[{...entry,quote:original.content}]
+    if(!proposals.length||proposals.length>16||(expanded+=proposals.length)>32)throw Error('assistant_intent_limit')
+    if(r.parent_input_id!==null&&r.parent_input_id!==undefined&&proposals.length!==1)throw Error('assistant_intent_split_conflict')
+    for(const proposal of proposals){
+     if(Object.keys(proposal).some(k=>!allowed.has(k))||Object.hasOwn(proposal,'intents'))throw Error('invalid_assistant_decision')
+     if(entry.intents&&Object.hasOwn(proposal,'inputId')||proposal.span&&Object.keys(proposal.span).some(k=>k!=='start'&&k!=='end'))throw Error('invalid_assistant_decision')
+    }
+    const ranges=validateAssistantFragments(original.content,proposals)
+    if(r.parent_input_id===null||r.parent_input_id===undefined){
+     const existing=d.prepare('SELECT span_start,span_end FROM assistant_intents WHERE parent_input_id=? ORDER BY span_start').all(entry.inputId)
+     if(existing.length&&(existing.length!==ranges.length||existing.some((e,i)=>e.span_start!==ranges[i]!.start||e.span_end!==ranges[i]!.end)))throw Error('assistant_intent_split_conflict')
+    }
+    for(const range of ranges){
+    let choice=range.proposal
+    if(!['accept','attach','query','control','revise','clarify','ignore','unavailable'].includes(choice.kind))throw Error('invalid_assistant_decision')
+    const materialIds=[...(choice.materialIds??(legacy||typeof r.parent_input_id==='string'||proposals.length===1?original.materialIds:[]))]
+    if(new Set(materialIds).size!==materialIds.length||materialIds.some(id=>!original.materialIds.includes(id)))throw Error('material_scope_denied')
+    let actualId=entry.inputId,intentId:string|undefined,intent:Row|undefined
+    if(typeof r.parent_input_id==='string'){
+     intent=d.prepare('SELECT * FROM assistant_intents WHERE derived_input_id=?').get(entry.inputId)
+     if(!intent||range.start!==0||range.end!==original.content.length||intent.quote!==choice.quote||intent.material_ids_json!==JSON.stringify(materialIds))throw Error('assistant_intent_split_conflict')
+     intentId=String(intent.intent_id)
+    }else if(!(legacy&&choice.kind==='unavailable')){
+     intentId='intent-'+digest(entry.inputId+':'+range.start+':'+range.end)
+     actualId=legacy?entry.inputId:'intent-input-'+digest(intentId)
+     intent=d.prepare('SELECT * FROM assistant_intents WHERE intent_id=?').get(intentId)
+     if(intent&&(intent.quote!==choice.quote||intent.material_ids_json!==JSON.stringify(materialIds)||intent.derived_input_id!==actualId))throw Error('assistant_intent_split_conflict')
+     if(!intent){
+      if(r.state!=='pending_route')throw Error('assistant_input_not_pending')
+      if(!legacy)d.prepare("INSERT INTO assistant_inputs(input_id,admission_id,trigger_id,session_id,state,admission_state,created_at,updated_at,parent_input_id,fragment_content,fragment_material_ids_json) VALUES(?,?,?,?,'pending_route','pending_route',?,?,?,?,?)").run(actualId,'intent-admission-'+digest(intentId),r.trigger_id!,r.session_id!,now,now,entry.inputId,choice.quote,JSON.stringify(materialIds))
+      d.prepare("INSERT INTO assistant_intents VALUES(?,?,?,?,?,?,?,?,'pending',NULL,?,NULL)").run(intentId,entry.inputId,actualId,range.start,range.end,choice.quote,JSON.stringify(materialIds),choice.kind,now)
+     }
+    }
+    const current=d.prepare(selectInput+' WHERE i.input_id=?').get(actualId)!
+    if(intent?.state==='committed'&&current.state!=='pending_route'){
+     const latest=d.prepare("SELECT result_json FROM assistant_intent_decisions WHERE intent_id=? AND disposition='committed' ORDER BY rowid DESC LIMIT 1").get(intentId!)
+     results.push(JSON.parse(String(latest?.result_json??intent.result_json)) as DecisionResult);continue
+    }
+    if(current.state!=='pending_route')throw Error('assistant_input_not_pending')
+    if(intent?.state==='committed'){
+     const owners=d.prepare("SELECT state FROM assistant_input_ownership WHERE input_id=? AND mode='own'").all(actualId)
+     if(!owners.length||owners.some(o=>o.state!=='released'&&o.state!=='handback'))throw Error('assistant_intent_not_handed_back')
+    }
+    if(['accept','attach','control','revise'].includes(choice.kind)&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=? UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id) SELECT 1 FROM ancestors a JOIN source_input_origins o ON o.input_id=a.input_id LIMIT 1`).get(actualId))throw Error('source_observation_not_mandate')
+    if(choice.reply!==undefined)bounded(choice.reply,16*1024)
+    if((choice.kind==='accept'||choice.kind==='attach')&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (
+     SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=? UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id)
+     SELECT 1 FROM ancestors a JOIN assistant_input_ownership o ON o.input_id=a.input_id JOIN tasks t ON t.id=o.task_id
+     WHERE o.state='released' AND o.release_reason='task_ended' AND t.status='cancelled' AND t.control_intent='stop' LIMIT 1`).get(actualId))throw Error('assistant_stopped_input_requires_new_event')
+    let taskId:string|undefined
+    let reply=choice.reply,revision:number|undefined,controlRevision:number|undefined
+    if(choice.benchmarkDraft!==undefined){
+     if(!batch||legacy||choice.kind!=='accept'||choice.benchmarkDraft!==true||materialIds.length||!benchmarkIntake)throw Error('invalid_benchmark_intake')
+     const source=d.prepare("SELECT s.kind,s.actor FROM assistant_sources s JOIN assistant_triggers t ON t.source_id=s.source_id WHERE t.trigger_id=?").get(r.trigger_id!)
+     if(source?.kind!=='owner_ui'||source.actor!=='owner')throw Error('action_owner_input_required')
+     const sessionId=assertLogicalSourceIn(d,q.sessionId).displaySessionId
+     taskId=benchmarkIntake(d,{sessionId,inputId:actualId,quote:choice.quote})
+     if(taskId){
+      const task=d.prepare("SELECT * FROM tasks WHERE id=? AND session_id=? AND task_kind='benchmark' AND status='waiting_user'").get(taskId,sessionId)
+      if(!task)throw Error('invalid_benchmark_intake')
+      stampAssistantObjectIn(d,'task',taskId,assertAssistantDisplayIn(d,sessionId).assistantId)
+      own(d,actualId,task,now)
+      reply='已生成基准草案，尚未执行。请核对预演卡并确认。'
+     }else{
+      choice={kind:'clarify',quote:choice.quote}
+      reply='请明确一个节点或 POD 名称，以及一个已发布的基准方案名称。尚未创建任务或下发作业。'
+     }
+    }else if(choice.kind==='accept'){
+     const title=bounded(choice.title,512),body=JSON.stringify({requirements:choice.quote,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
+     taskId=randomUUID()
+     d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?)").run(taskId,r.session_id!,title,choice.quote,now,now)
+     stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
+     d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+     own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+     issueReadPlanWorkMandateIn(d,taskId,actualId,now)
+     enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
+    }else if(choice.kind==='attach'){
+     const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision)
+     if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')
+     if(handedBackTo(d,actualId,String(t.id)))throw Error('assistant_handback_reassignment')
+     taskId=String(t.id);own(d,actualId,t,now)
+     if(t.control_intent==='run'&&t.status==='active'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(taskId))enqueueRunIn(d,{taskId,causeKind:'task_input',causeRef:actualId,causeVersion:1,stage:'followup',inputIds:[actualId]},now)
+    }else if(choice.kind==='control'){
+     const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision)
+     if(!choice.controlIntent||!['run','pause','stop'].includes(choice.controlIntent))throw Error('invalid_task_intent')
+     const changed=TaskControl.controlIn(d,String(t.id),choice.controlIntent,Number(t.control_revision),choice.quote,now)
+     taskId=String(t.id);revision=Number(changed.revision);controlRevision=Number(changed.control_revision);reply=({run:'已恢复任务推进。',pause:'已暂停任务推进。',stop:'已停止任务推进。'} as const)[choice.controlIntent]
+    }else if(choice.kind==='revise'){
+     const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision),requirements=bounded(choice.requirements??choice.quote,48*1024)
+     if(handedBackTo(d,actualId,String(t.id)))throw Error('assistant_handback_reassignment')
+     if(!choice.quote.includes(requirements))throw Error('assistant_revision_not_quoted')
+     const changed=TaskControl.reviseIn(d,String(t.id),{expectedRevision:Number(t.revision),expectedControlRevision:Number(t.control_revision),requirements,materialIds},now)
+     taskId=String(t.id);revision=Number(changed.revision);controlRevision=Number(changed.control_revision)
+     own(d,actualId,changed,now)
+     if(changed.control_intent==='run'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(taskId))enqueueRunIn(d,{taskId,causeKind:'revision',causeRef:actualId,causeVersion:Number(changed.current_contract_revision),stage:'revise',inputIds:[actualId]},now)
+     issueReadPlanWorkMandateIn(d,taskId!,actualId,now)
+     reply='已更新任务要求，版本 '+revision+'。'
+    }else if(choice.kind==='query'){
+     if(!choice.querySnapshotId||!this.queryResolver)throw Error('assistant_query_snapshot_required')
+     const snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId})
+     if(choice.reply!==undefined&&choice.reply!==snapshot.reply)throw Error('assistant_query_reply_mismatch')
+     reply=bounded(snapshot.reply,16*1024)
+    }
+    if(!['accept','attach','revise','unavailable'].includes(choice.kind))d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=?").run(now,actualId)
+    if(reply!==undefined)enqueue(d,String(r.session_id),actualId,'reply',reply,now)
+    const result:DecisionResult={inputId:actualId,kind:choice.kind,...taskId?{taskId}:{},...intentId?{intentId}:{},...actualId!==entry.inputId?{parentInputId:entry.inputId}:{},...revision===undefined?{}:{revision},...controlRevision===undefined?{}:{controlRevision}}
+    if(intentId){
+     const encoded=JSON.stringify(result)
+     if(intent?.state!=='committed')d.prepare('UPDATE assistant_intents SET kind=?,state=?,result_json=?,committed_at=? WHERE intent_id=?').run(choice.kind,choice.kind==='unavailable'?'pending':'committed',choice.kind==='unavailable'?null:encoded,choice.kind==='unavailable'?null:now,intentId)
+     d.prepare('INSERT INTO assistant_intent_decisions VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(),intentId,decisionId,q.requestKey,digest(JSON.stringify(canonical(choice))),encoded,choice.kind==='unavailable'?'pending':'committed',now)
+    }
+    results.push(result)
+    }
+    if(entry.intents&&r.parent_input_id===null)d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=?").run(now,entry.inputId)
+   }
+   d.prepare('INSERT INTO assistant_decisions VALUES(?,?,?,?,?,?)').run(decisionId,q.sessionId,q.requestKey,hash,JSON.stringify(results),now)
+   if(batch)d.prepare("UPDATE assistant_route_batches SET state='committed',committed_at=? WHERE batch_id=? AND state='result_stored'").run(now,batch.batch_id!)
+   return {decisionId,results,duplicate:false}
+  })
+ }
+ /** Internal delivery acknowledgments. The execution adapter must authenticate its Assignment before calling. */
+ advanceOwnership(q:{sessionId:string;inputId:string;taskId:string;expectedOwnershipRevision:number;state:'delivered'|'included'|'handled'}){
+  return this.db.writeTx(d=>{
+   assertLogicalSourceIn(d,q.sessionId)
+   const t=assertTaskAssistantIn(d,q.sessionId,q.taskId)
+   const o=d.prepare("SELECT * FROM assistant_input_ownership WHERE input_id=? AND task_id=? AND mode='own'").get(q.inputId,q.taskId)
+   if(!t||!o)throw Error('assistant_ownership_not_found')
+   if(o.revision!==q.expectedOwnershipRevision)throw Error('stale_ownership_revision')
+   const order=['assigned','delivered','included','handled'],from=order.indexOf(String(o.state)),to=order.indexOf(q.state)
+   if(from<0||to<1)throw Error('assistant_ownership_released')
+   if(to<from)return {state:String(o.state),revision:Number(o.revision)}
+   if(to>from+1)throw Error('assistant_ownership_transition')
+   if(to>from)d.prepare('UPDATE assistant_input_ownership SET state=?,updated_at=? WHERE input_id=? AND task_id=?').run(q.state,this.now(),q.inputId,q.taskId)
+   if(q.state==='handled')d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=? AND NOT EXISTS(SELECT 1 FROM assistant_input_ownership o WHERE o.input_id=assistant_inputs.input_id AND o.mode='own' AND o.state NOT IN ('handled','released','handback'))").run(this.now(),q.inputId)
+   return {state:q.state,revision:Number(o.revision)}
+  })
+ }
+ handback(q:{sessionId:string;inputId:string;taskId:string;expectedOwnershipRevision:number;reason:string}){
+  bounded(q.reason,2048)
+  return this.db.writeTx(d=>{
+   assertLogicalSourceIn(d,q.sessionId)
+   const o=d.prepare("SELECT o.* FROM assistant_input_ownership o JOIN tasks t ON t.id=o.task_id WHERE o.input_id=? AND o.task_id=? AND "+assistantObjectScopeSql('task','t.id')+" AND o.mode='own'").get(q.inputId,q.taskId,q.sessionId)
+   if(!o)throw Error('assistant_ownership_not_found')
+   if(o.revision!==q.expectedOwnershipRevision)throw Error('stale_ownership_revision')
+   if(o.state==='handled'||o.state==='released')throw Error('assistant_ownership_released')
+   if(o.state!=='handback')d.prepare("UPDATE assistant_input_ownership SET state='handback',release_reason=?,updated_at=? WHERE input_id=? AND task_id=?").run(q.reason,this.now(),q.inputId,q.taskId)
+   retireInputRunsIn(d,{taskId:q.taskId,inputId:q.inputId},this.now())
+   d.prepare("UPDATE assistant_inputs SET state='pending_route',task_id=NULL,updated_at=? WHERE input_id=? AND state='assigned' AND NOT EXISTS(SELECT 1 FROM assistant_input_ownership o WHERE o.input_id=assistant_inputs.input_id AND o.mode='own' AND o.state NOT IN ('released','handback'))").run(this.now(),q.inputId)
+   return {state:'handback' as const,revision:Number(o.revision)}
+  })
+ }
+ returnInput(q:{sessionId:string;taskId:string;inputId:string;expectedRevision:number;expectedControlRevision:number;expectedOwnershipRevision:number;requestKey:string;reason:string}){
+  requireKey(q.requestKey);bounded(q.reason,2048);const hash=digest(JSON.stringify(canonical(q))),now=this.now()
+  return this.db.writeTx(d=>{
+   session(d,q.sessionId);live(d)
+   const prior=d.prepare('SELECT * FROM assistant_input_owner_actions WHERE request_key=?').get(q.requestKey)
+   if(prior){if(!sameAssistantIn(d,String(prior.session_id),q.sessionId)||prior.params_digest!==hash)throw Error('request_key_conflict');return JSON.parse(String(prior.receipt_json)) as {state:'handback';revision:number}}
+   const t=target(d,q.sessionId,q.taskId,q.expectedRevision,q.expectedControlRevision)
+   if(t.status==='completed'||t.status==='cancelled'||t.control_intent==='stop')throw Error('terminal_task')
+   const o=d.prepare("SELECT * FROM assistant_input_ownership WHERE input_id=? AND task_id=? AND mode='own'").get(q.inputId,q.taskId)
+   if(!o)throw Error('assistant_ownership_not_found')
+   if(o.revision!==q.expectedOwnershipRevision)throw Error('stale_ownership_revision')
+   if(!['assigned','delivered','included'].includes(String(o.state)))throw Error('assistant_ownership_released')
+   d.prepare("UPDATE assistant_input_ownership SET state='handback',release_reason=?,updated_at=? WHERE input_id=? AND task_id=?").run(q.reason,now,q.inputId,q.taskId)
+   retireInputRunsIn(d,{taskId:q.taskId,inputId:q.inputId},now)
+   d.prepare("UPDATE assistant_inputs SET state='pending_route',task_id=NULL,updated_at=? WHERE input_id=? AND state='assigned' AND NOT EXISTS(SELECT 1 FROM assistant_input_ownership o WHERE o.input_id=assistant_inputs.input_id AND o.mode='own' AND o.state NOT IN ('released','handback'))").run(now,q.inputId)
+   const result={state:'handback' as const,revision:Number(o.revision)}
+   d.prepare('INSERT INTO assistant_input_owner_actions VALUES(?,?,?,?,?)').run(q.requestKey,q.sessionId,hash,JSON.stringify(result),now)
+   return result
+  })
+ }
+ private displayProjectionIn(d:Sql,sessionId:string,row:Row):AssistantProjection {
+  const logical=assertAssistantDisplayIn(d,sessionId),id=String(row.projection_id),existing=d.prepare('SELECT * FROM assistant_projection_deliveries WHERE projection_id=? AND display_session_id=?').get(id,sessionId)
+  const hex=digest(id+':'+sessionId).slice(0,32),messageId=existing?String(existing.message_id):row.session_id===sessionId?String(row.message_id):hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20)
+  if(!existing)d.prepare('INSERT INTO assistant_projection_deliveries VALUES(?,?,?,?,?,NULL)').run(id,sessionId,logical.assistantId,messageId,this.now())
+  return {...projection(row),sessionId,sourceSessionId:String(row.session_id),messageId}
+ }
+ // A drain walks a fixed rowid range in the original (created_at,rowid)
+ // order. Receipts shrink the pending set, so a page offset would skip rows.
+ outbox(sessionId:string,limit=20,page?:{from:number;through:number;after?:string}):AssistantProjection[]{
+  if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_assistant_page')
+  if(page&&(!Number.isSafeInteger(page.from)||!Number.isSafeInteger(page.through)||page.from<0||page.through<page.from))throw Error('invalid_assistant_page')
+  return this.db.writeTx(d=>{
+   session(d,sessionId)
+   const scope=assistantObjectScopeSql('projection','p.projection_id')
+   const anchor=page?.after===undefined?undefined:d.prepare('SELECT p.created_at,p.rowid FROM assistant_projection_outbox p WHERE p.projection_id=? AND '+scope).get(page.after,sessionId)
+   if(page?.after!==undefined&&!anchor)throw Error('invalid_assistant_cursor')
+   return d.prepare(`SELECT p.* FROM assistant_projection_outbox p WHERE ${scope}
+    AND NOT EXISTS(SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL)
+    ${page?'AND p.rowid>? AND p.rowid<=?':''} ${anchor?'AND (p.created_at,p.rowid)>(?,?)':''}
+    ORDER BY p.created_at,p.rowid LIMIT ?`)
+    .all(sessionId,sessionId,...page?[page.from,page.through]:[],...anchor?[anchor.created_at!,anchor.rowid!]:[],limit)
+    .map(r=>this.displayProjectionIn(d,sessionId,r))
+  })
+ }
+ timeline(sessionId:string,limit=50,before?:string):AssistantProjection[]{
+  if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_assistant_page');if(before!==undefined)requireKey(before)
+  return this.db.writeTx(d=>{session(d,sessionId);const boundary=before===undefined?undefined:d.prepare('SELECT rowid FROM assistant_projection_outbox WHERE projection_id=? AND '+assistantObjectScopeSql('projection','projection_id')).get(before,sessionId);if(before!==undefined&&!boundary)throw Error('invalid_assistant_cursor');return d.prepare('SELECT * FROM assistant_projection_outbox WHERE '+assistantObjectScopeSql('projection','projection_id')+' AND rowid<? ORDER BY rowid DESC LIMIT ?').all(sessionId,boundary?.rowid??Number.MAX_SAFE_INTEGER,limit).map(r=>this.displayProjectionIn(d,sessionId,r)).reverse()})
+ }
+ markProjected(projectionId:string,messageId:string,expected?:{sessionId:string;generation:number}){requireKey(projectionId);requireKey(messageId);this.db.writeTx(d=>{
+  let delivery=d.prepare('SELECT * FROM assistant_projection_deliveries WHERE projection_id=? AND message_id=?').get(projectionId,messageId)
+  if(expected){
+   // Session flush yields. Recheck ownership at the actual SQLite commit,
+   // not just before appending a presentation-only event.
+   const current=assertAssistantDisplayIn(d,expected.sessionId)
+   live(d)
+   if(delivery?.display_session_id!==expected.sessionId||delivery.assistant_id!==current.assistantId||
+     d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation!==expected.generation)
+    throw Error('assistant_projection_conflict')
+  }
+  if(!delivery){const original=d.prepare('SELECT * FROM assistant_projection_outbox WHERE projection_id=?').get(projectionId);if(!original||original.message_id!==messageId)throw Error('assistant_projection_conflict');const owner=d.prepare('SELECT assistant_id FROM assistant_projection_owners WHERE projection_id=?').get(projectionId);if(!owner)throw Error('assistant_projection_conflict');d.prepare('INSERT INTO assistant_projection_deliveries VALUES(?,?,?,?,?,NULL)').run(projectionId,original.session_id!,owner.assistant_id!,messageId,original.created_at!);delivery=d.prepare('SELECT * FROM assistant_projection_deliveries WHERE projection_id=? AND message_id=?').get(projectionId,messageId)!}
+  d.prepare('UPDATE assistant_projection_deliveries SET projected_at=? WHERE projection_id=? AND display_session_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!)
+  d.prepare('UPDATE assistant_projection_outbox SET projected_at=? WHERE projection_id=? AND session_id=? AND message_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!,messageId)
+ })}
+}

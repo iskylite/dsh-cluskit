@@ -3,7 +3,6 @@ import type {} from '@cluskit/plugin-ops-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   TypertRemoteService,
   type InvocationDescriptor,
@@ -14,6 +13,7 @@ import { Gateway, type ConnectionRef, type ExposedTool, type SaveConnection, typ
 export {openClient} from './transport.ts'
 export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
+export type {McpActionAdapter,PreparedMcpAction,PreparedBenchmarkMcpAction,PreparedCancelMcpAction} from './gateway.ts'
 export {discoveryAddressInScope} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
 export const name = 'cluskit-ops-mcp'
@@ -64,7 +64,7 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'handshake', 'syncTools', 'saveToolScope', 'debug', 'list'] as const
+const methods = ['preview', 'save', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
   return {
@@ -154,6 +154,20 @@ export class OpsMcpRemote extends TypertRemoteService {
     return gateway.saveToolScope(scope)
   }
 
+  reviewBenchmarkAction(request:unknown){
+    const gateway=this.owner(),q=fields(request,[...connectionFields,'sessionId','expectedBindingRevision','requestKey','bindingId','expectedRevision','action'])
+    return gateway.reviewBenchmarkAction({...connection(q),sessionId:text(q.sessionId,250),expectedBindingRevision:revision(q.expectedBindingRevision),requestKey:text(q.requestKey,250),action:text(q.action,120),
+      expectedRevision:typeof q.expectedRevision==='number'&&Number.isSafeInteger(q.expectedRevision)&&q.expectedRevision>=0?q.expectedRevision:invalid(),...q.bindingId===undefined?{}:{bindingId:text(q.bindingId,250)}},this.ctx.invocation?.signal)
+  }
+
+  reviewToolSemantics(request:unknown){
+    const gateway=this.owner(),q=fields(request,[...toolFields,'sessionId','expectedBindingRevision','requestKey','bindingId','expectedRevision','effect','action','targetField','risk'])
+    if(q.effect!=='read'&&q.effect!=='device_write'||q.risk!==undefined&&q.risk!=='write'&&q.risk!=='destructive')invalid()
+    return gateway.reviewToolSemantics({...toolRef(q),sessionId:text(q.sessionId,250),expectedBindingRevision:revision(q.expectedBindingRevision),requestKey:text(q.requestKey,250),
+      expectedRevision:typeof q.expectedRevision==='number'&&Number.isSafeInteger(q.expectedRevision)&&q.expectedRevision>=0?q.expectedRevision:invalid(),effect:q.effect,action:text(q.action,120),
+      ...q.bindingId===undefined?{}:{bindingId:text(q.bindingId,250)},...q.targetField===undefined?{}:{targetField:text(q.targetField,128)},...q.risk===undefined?{}:{risk:q.risk}})
+  }
+
   debug(request: unknown) {
     const gateway = this.owner()
     const q = fields(request, [...toolFields, 'args'])
@@ -169,7 +183,7 @@ interface Registration {
 }
 const sameGrant = (a: ExposedTool, b: ExposedTool): boolean =>
   a.connectionId === b.connectionId && a.toolName === b.toolName &&
-  a.revision === b.revision && a.digest === b.digest && a.epoch === b.epoch
+  a.revision === b.revision && a.digest === b.digest && a.epoch === b.epoch && a.semanticKey===b.semanticKey
 
 function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: ExposedTool): ToolDefinition {
   return {
@@ -202,29 +216,7 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
-      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId, async (prompt, signal) => {
-        // Only the live host's direct model invocation can ask. Never carry an
-        // approval capability through nested programs, RPC, or restored logs.
-        const approval = ctx.get('approval')
-        if (!approval||ctx.agents.get(agent.id)!==agent||agent.id!==agent.session.id||
-            agent.status!=='running'||!exec.toolStep||exec.parent||exec.callId!==exec.rootCallId||
-            agent.session.header.origin||agent.session.header.parentSession||agent.session.header.isSeeded||agent.session.inheritedEventCount!==0)
-          throw new Error('mcp_confirmation_unavailable')
-        const zh = prompt.risk==='destructive'
-          ? (prompt.phase===1?'破坏性操作（确认 1/2）':'破坏性操作（二次确认 2/2）')
-          : '写入操作（确认 1/1）'
-        const en = prompt.risk==='destructive'
-          ? (prompt.phase===1?'Destructive operation (1/2)':'Destructive operation · final confirmation (2/2)')
-          : 'Write operation (1/1)'
-        const details = JSON.stringify([prompt.connectionName,prompt.toolName,item.publicName,prompt.endpoint])
-        return await approval.request({agent,toolName:item.publicName,callId:exec.callId,signal,
-          // Approval audit retains the category, not the arguments. Full,
-          // inert JSON is for the client only, never markdown or model context.
-          reason:'cluskit.mcp.write_confirm: '+prompt.risk+' '+prompt.phase,
-          displayReason:{en:en+' · Connection / tool: '+details+' · Arguments: '+prompt.argumentsJson,
-            zh:zh+' · 连接 / 工具：'+details+' · 参数：'+prompt.argumentsJson},
-        })==='allowed-once'
-      })
+      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId)
     },
   }
 }
@@ -232,6 +224,18 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
 export async function apply(ctx: Context): Promise<void> {
   const gateway = new Gateway(ctx.cluskitDb, resolveDshHome())
   ctx.provide('opsMcp', gateway)
+  // The current assistant's legacy bound Turns must not regain raw process or
+  // delegated execution via a coding preset. Ordinary coding Sessions retain
+  // their native sandbox/approval policy. MCP names are encoded public names;
+  // a separately reviewed read tool with the same raw provider name is not
+  // classified here by that raw label.
+  const nativeExecution=new Set(['bash','pwsh','run_code','terminal','terminal_exec','subagent','subagent_fork'])
+  ctx.tools.guard(exec=>{
+    const sid=exec.agent?.session.id
+    if(!sid)return
+    const opsRoot=ctx.cluskitDb.readTx(d=>Boolean(d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(sid)))
+    if(opsRoot&&(exec.parent!==undefined||nativeExecution.has(exec.name)))return 'assistant_raw_execution_denied'
+  })
   const bindings = new Map<Agent, Map<string, Registration>>()
 
   function refresh(agent: Agent): void {
@@ -239,7 +243,7 @@ export async function apply(ctx: Context): Promise<void> {
     if (registered === undefined) return
     const desired = new Map<string, ExposedTool>()
     const collisions = new Set<string>()
-    for (const item of gateway.tools(agent.session.id)) {
+    for (const item of gateway.managedSession(agent.session.id)?[]:gateway.tools(agent.session.id)) {
       if (desired.has(item.publicName)) collisions.add(item.publicName)
       desired.set(item.publicName, item)
     }

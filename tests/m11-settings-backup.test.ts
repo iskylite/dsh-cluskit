@@ -1,3 +1,4 @@
+import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -7,18 +8,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
+import { AssistantIdentity } from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import { TaskControl } from '../packages/plugin-ops-store/src/control.ts'
 import type { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { backup } from '../packages/plugin-ops-store/src/backup.ts'
-import { assertDispatchAllowed, originalLookup, releaseQuarantine, restore } from '../packages/plugin-ops-store/src/restore.ts'
+import { assertDispatchAllowed, originalLookup, releaseQuarantine, type RecoveryApproval, restore } from '../packages/plugin-ops-store/src/restore.ts'
 import { BackupQueue,backupInstanceDigest } from '../packages/plugin-ops-ui/src/settings-backup-queue.ts'
 import { performScheduledBackup } from '../packages/plugin-ops-ui/src/settings-backup-worker.ts'
 import { registerSettingsBackup, SettingsBackup, settingsBackupInvocations } from '../packages/plugin-ops-ui/src/settings-backup.ts'
 
-const store = (db: OpsDatabase) => ({
+const store = (db: OpsDatabase, home?:string, env:NodeJS.ProcessEnv={}) => ({
   readTx: db.readTx.bind(db), writeTx: db.writeTx.bind(db), getRuntimeState: db.getRuntimeState.bind(db),
-  releaseQuarantine: (g: number, n: string) => releaseQuarantine(db, g, n), tasks: new TaskControl(db),
+  releaseQuarantine: (g: number, n: string, a?:RecoveryApproval) => releaseQuarantine(db, g, n, a, home, env), tasks: new TaskControl(db),
 })
 const cleanup = (path: string) => rmSync(path, { force: true, recursive: true })
 function testDirs() {
@@ -30,10 +32,10 @@ function testDirs() {
 function prepare(home: string) {
   const handle = openStore(home, () => {})
   try {
+    new AssistantIdentity(handle.db).bind('assistant')
     const t = new TaskControl(handle.db).createTask('assistant', '回收旧机器测试记录')
     const ordinary = new TaskControl(handle.db).createTask('ordinary', '非助手标题不得被运维设置取回')
     handle.db.writeTx(sql => {
-      sql.exec("INSERT INTO mcp_session_authority(singleton,assistant_session_id) VALUES(1,'assistant')")
       const op = sql.prepare("INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,remote_job_id,params_digest,effect_state,created_at,updated_at) VALUES(?,'benchmark_run',?,1,'saved-provider',?,?, 'sha','unknown',1,1)")
       op.run('job-a', t, 'original-key', 'remote-a')
       op.run('job-b', ordinary, 'other-key', null)
@@ -57,9 +59,16 @@ it('projects a real sealed restore, requires fresh reviewed generation, and neve
     const taskId = prepare(f.home)
     const result = backup(f.home, f.arc)
     expect(restore(f.dest, f.arc)).toEqual({ generation: 2, quarantined: true, sha256: result.sha256 })
-    const app = openStore(f.dest, () => {})
+    const foreign = openStore(f.dest, () => {})
     try {
-      const projection = new SettingsBackup(store(app.db), () => f.dest, { BACKUP_FIXTURE_TOKEN: 'credential-never-return-this' })
+      expect(() => releaseReviewed(foreign.db,f.dest,2,'not this root')).toThrow('recovery_source_fence_required')
+      expect(() => assertDispatchAllowed(foreign.db)).toThrow('quarantine_active')
+    } finally { foreign.close() }
+    expect(restore(f.home,f.arc)).toEqual({generation:2,quarantined:true,sha256:result.sha256})
+    const app = openStore(f.home, () => {})
+    try {
+      const env = { BACKUP_FIXTURE_TOKEN: 'credential-never-return-this' }
+      const projection = new SettingsBackup(store(app.db,f.home,env), () => f.home, env)
       const overview = projection.status()
       expect(overview).toMatchObject({ quarantined: true, generation: 2, outstanding: { jobs: 2, holds: 1, waits: 1, publications: 0 }, lastArchiveFingerprint: result.sha256 })
       expect(overview.review?.jobs).toEqual([
@@ -84,7 +93,8 @@ it('projects a real sealed restore, requires fresh reviewed generation, and neve
       expect(() => projection.release(input)).toThrow('stale_recovery_review')
       expect(() => assertDispatchAllowed(app.db)).toThrow('quarantine_active')
       const fresh = { ...input, reviewDigest: projection.status().review!.digest }
-      expect(projection.release(fresh)).toEqual({ generation: 2, releasedAt: expect.any(Number) })
+      const receipt = projection.release(fresh)
+      expect(receipt).toEqual({ generation: 2, releasedAt: expect.any(Number) })
       expect(projection.status()).toMatchObject({ generation: 2, quarantined: false, review: null, outstanding: overview.outstanding })
       expect(originalLookup(app.db, 'saved-provider', 'original-key')).toEqual({ providerId: 'saved-provider', requestKey: 'original-key', remoteJobId: 'remote-a' })
       expect(app.db.readTx(sql => [
@@ -94,7 +104,8 @@ it('projects a real sealed restore, requires fresh reviewed generation, and neve
         sql.prepare("SELECT enabled FROM discovery_plans WHERE id='p'").get(),
       ])).toEqual([{ version: 2, closed_at: null }, { released_at: null }, { authorized: 0 }, { enabled: 0 }])
       expect(JSON.parse(String(app.db.getRuntimeState().quarantine_reason))).toMatchObject({ generation: 2, review: expect.stringContaining(fresh.reviewDigest) })
-      expect(() => projection.release(fresh)).toThrow('stale_recovery_generation')
+      expect(projection.release(fresh)).toEqual(receipt)
+      expect(() => projection.release({...fresh, releaseNote:'changed'})).toThrow('stale_recovery_generation')
     } finally { app.close() }
   } finally { cleanup(f.root) }
 })
@@ -145,7 +156,7 @@ it('rejects non-owner access and forged review fields at the actual Typert gatew
     host.typert.register({ package: '@cluskit/plugin-ops-ui', face: 'host', schemas: [],
       model: { objects: [], services: [], events: [] }, invocations: settingsBackupInvocations })
     await registerSettingsBackup(host)
-    const { Peer } = await load('@deepseek-ai/dsh-client-connection', req)
+    const { Peer } = await load('@deepseek-ai/dsh-client-connection', createRequire(new URL('../packages/plugin-ops-ui/package.json', import.meta.url)))
     const owner = new Peer(host, { principal: { kind: 'owner' } }), guest = new Peer(host, { principal: { kind: 'non-owner' } })
     const call = (peer: typeof owner, method: string, request: object) => host.typertGateway
       .invoke({ peer, namespace: 'cluskit.store', method, args: { request } })
@@ -206,7 +217,7 @@ it('waits for the real online lock; only the guarded helper completes an actual 
       expect(final.db.getRuntimeState()).toMatchObject({recovery_generation:2,recovery_quarantine:1,last_backup_sha256:done.result!.sha256})
       expect(originalLookup(final.db,'saved-provider','original-key').remoteJobId).toBe('remote-a')
       expect(final.db.readTx(sql=>sql.prepare("SELECT released_at FROM physical_holds WHERE hold_id='hold-a'").get()?.released_at)).toBe(null)
-      expect(releaseQuarantine(final.db,2,'核对后放行').generation).toBe(2)
+      expect(releaseReviewed(final.db,f.home,2,'核对后放行').generation).toBe(2)
     }finally{final.close()}
   }finally{cleanup(f.root)}
 })

@@ -1,13 +1,19 @@
 import {createHash} from "node:crypto"
 import {chartWire} from './chart-wire.ts'
 
-import type {OpsStore} from '@cluskit/plugin-ops-store'
+import type {ActionOriginalKey,FrozenAction,OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitPool} from './cluskit-pool.ts'
 import {coverageReport,digestEvidence,asRule,record,decode,type CoverageTx,type CoverageRule,type Metric,type MeasurementBinding} from './coverage.ts'
 import {sameParts,sameEndpoint,type OriginalSelector} from './coverage-originals.ts'
+import {validateBenchmarkBusinessArguments,type FrozenBenchmarkPreflight} from './preflight.ts'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
-type Provider=Pick<CluskitPool,'evidenceEvents'|'originalLogs'>
+export interface BenchmarkEvidenceProvider extends Pick<CluskitPool,'evidenceEvents'|'originalLogs'> {
+ chartEvents?:CluskitPool['chartEvents']
+ actionEvidenceEvents?(original:ActionOriginalKey):Promise<unknown[]>
+ actionOriginalLogs?(original:ActionOriginalKey,selectors:readonly OriginalSelector[]):Promise<Map<string,Buffer>>
+}
+type Provider=BenchmarkEvidenceProvider
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)
 const number=(n:unknown):number|null=>finite(n)?n:typeof n==='string'&&/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(n)&&Number.isFinite(Number(n))?Number(n):null
 const int=(n:unknown):n is number=>finite(n)&&Number.isSafeInteger(n)
@@ -97,13 +103,26 @@ function observedMetrics(rule:CoverageRule,m:Record<string,unknown>){
 }
 
 function load(tx:CoverageTx,taskId:string,operationId:string){
- const row=tx.prepare(`SELECT o.*,b.provider_revision,b.target_snapshot_json,s.step_name,s.parser_version,s.params_json,r.target_ref AS root_ref,g.recovery_quarantine,g.recovery_generation
+ const row=tx.prepare(`SELECT o.*,b.provider_revision,b.target_snapshot_json,s.step_name,s.parser_version,s.params_json,r.run_id AS benchmark_run_id,r.target_ref AS root_ref,g.recovery_quarantine,g.recovery_generation
   FROM ops_operations o JOIN ops_operation_bindings b USING(operation_id) JOIN benchmark_steps s ON s.step_id=o.step_id AND s.operation_id=o.operation_id
   JOIN benchmark_runs r ON r.run_id=s.run_id AND r.task_id=o.task_id JOIN runtime_state g ON g.singleton=1
-  WHERE o.task_id=? AND o.operation_id=? AND o.kind='benchmark_run'`).get(taskId,operationId)
+  WHERE o.task_id=? AND o.operation_id=? AND o.kind IN ('benchmark_run','action')`).get(taskId,operationId)
  if(!row||row.recovery_quarantine!==0||row.generation!==row.recovery_generation||!row.remote_job_id||
-    typeof row.provider_id!=='string'||typeof row.request_key!=='string'||typeof row.remote_job_id!=='string'||!stable(row.provider_revision))throw Error('benchmark_evidence_binding_unavailable')
- const frozen=decode(row.target_snapshot_json)
+    typeof row.provider_id!=='string'||typeof row.request_key!=='string'||typeof row.remote_job_id!=='string'||typeof row.provider_revision!=='string'||!row.provider_revision.trim()||row.kind==='benchmark_run'&&!stable(row.provider_revision))throw Error('benchmark_evidence_binding_unavailable')
+ let frozen=decode(row.target_snapshot_json),original:ActionOriginalKey|undefined
+ if(row.kind==='action'){
+  const linked=tx.prepare(`SELECT s.preflight_json,s.preflight_hash,s.run_id,a.frozen_json,w.wait_id,w.version AS wait_version
+   FROM benchmark_action_steps s JOIN action_operation_links a USING(step_execution_id)
+   JOIN ops_waits w ON w.operation_id=a.operation_id WHERE s.step_id=? AND a.operation_id=?`).get(row.step_id!,operationId)
+  if(!linked)throw Error('benchmark_action_binding_missing')
+  const action=decode(linked.frozen_json) as unknown as FrozenAction,preflight=record(action?.domainPreflight)??decode(linked.preflight_json)
+  if(!action?.domain||action.domain.kind!=='benchmark'||action.domain.stepId!==row.step_id||action.domain.runId!==linked.run_id||linked.run_id!==row.benchmark_run_id||
+   action.operationId!==operationId||action.taskId!==taskId||action.providerId!==row.provider_id||action.providerRevision!==row.provider_revision||
+   action.requestKey!==row.request_key||digestEvidence(preflight)!==action.domain.preflightHash)throw Error('benchmark_action_binding_changed')
+  frozen=preflight
+  original={operationId,taskId,providerId:row.provider_id,providerRevision:row.provider_revision,requestKey:row.request_key,remoteJobId:row.remote_job_id,
+   generation:Number(row.generation),state:String(row.effect_state),waitId:String(linked.wait_id),waitVersion:Number(linked.wait_version),frozen:action}
+ }
  if(!frozen||!Array.isArray(frozen.targets)||!frozen.targets.length)throw Error('benchmark_evidence_scope_unavailable')
  const targetNodes=new Map<string,{address:string,key:string,devices:{physicalKey:string,index:number}[]}>()
  for(const value of frozen.targets){
@@ -114,7 +133,13 @@ function load(tx:CoverageTx,taskId:string,operationId:string){
   })})
  }
  const cells=tx.prepare('SELECT cell_id,target_ref,required_rule_json FROM benchmark_plan_cells WHERE step_id=? AND active=1 ORDER BY cell_id').all(row.step_id!)
- return {row,frozen,targetNodes,cells,args:record(decode(row.params_json)?.args),providerId:row.provider_id,requestKey:row.request_key,remoteJobId:row.remote_job_id,providerRevision:row.provider_revision}
+ let argumentDigest=String(row.params_digest)
+ if(original){
+  const {idempotency_key:ignoredKey,sync:ignoredSync,...business}=original.frozen.args as Record<string,unknown>
+  if(ignoredKey!==original.requestKey||ignoredSync!==false||digestEvidence(original.frozen.wireArgs??original.frozen.args)!==row.params_digest)throw Error('benchmark_action_binding_changed')
+  argumentDigest=digestEvidence(validateBenchmarkBusinessArguments(frozen as unknown as FrozenBenchmarkPreflight,record(decode(row.params_json)?.args)??{},business))
+ }
+ return {row,frozen,original,argumentDigest,targetNodes,cells,args:record(decode(row.params_json)?.args),providerId:row.provider_id,requestKey:row.request_key,remoteJobId:row.remote_job_id,providerRevision:row.provider_revision}
 }
 function build(status:ReturnType<typeof load>,events:unknown[],now:number){
  const output:{id:string;targetRef:string;observedAt:number;nativeId:string;metrics:Record<string,Metric>;binding:MeasurementBinding;rule:CoverageRule;nativeMetrics:Record<string,unknown>;device:unknown;success:boolean;selector:OriginalSelector;chart:string|null}[]=[]
@@ -131,7 +156,7 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
   if(!int(at)||!int(start)||start>measured||measured+precision<created||at>now||!['succeeded','failed','canceled','skipped'].includes(String(r.status)))continue
   for(const c of status.cells){
    const rule=asRule(decode(c.required_rule_json)),targetRef=String(c.target_ref)
-   if(!rule||rule.benchmark!==r.benchmark||rule.parserVersion!==status.row.parser_version||rule.argumentDigest!==status.row.params_digest)continue
+   if(!rule||rule.benchmark!==r.benchmark||rule.parserVersion!==status.row.parser_version||rule.argumentDigest!==status.argumentDigest)continue
    const members=rule.memberRefs.map(ref=>status.targetNodes.get(ref))
    if(members.some((n,i)=>!n||n.key!==rule.memberKeys[i]))continue
    const nodes=members.map(x=>x!.address)
@@ -146,7 +171,7 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
    const deviceIds:string[]=[],device=r.device
    if(device!=='cpu'||card||r.card_level===true||members.some(n=>n!.devices.length))deviceIds.push('unverified-device-scope')
    const binding:MeasurementBinding={benchmark:r.benchmark,scopeKind:rule.scopeKind,memberRefs:rule.memberRefs,memberKeys:rule.memberKeys,
-    argumentDigest:String(status.row.params_digest),parserVersion:rule.parserVersion,sampleScale:nodes.length,deviceIds,actualConfig:{},
+    argumentDigest:status.argumentDigest,parserVersion:rule.parserVersion,sampleScale:nodes.length,deviceIds,actualConfig:{},
     measured:false,round:d.step,expectedRounds:int(status.args?.iterations)?status.args.iterations:1,executionStart:Number(status.row.created_at)}
    const id='bench-evidence-'+digestEvidence([status.providerId,status.requestKey,status.remoteJobId,d.result_id,c.cell_id])
    const [generation,seq]=d.result_id.split(':'),sequence=Number(seq)
@@ -224,9 +249,12 @@ export class BenchmarkEvidence {
  }
  async collect(taskId:string,operationId:string){
   const head=this.store.readTx(tx=>load(tx,taskId,operationId))
-  const events=await this.provider.evidenceEvents(head.providerId,head.requestKey,head.remoteJobId,head.providerRevision)
+  const events=head.original?await (this.provider.actionEvidenceEvents?.(head.original)??Promise.reject(Error('benchmark_action_evidence_unavailable'))):
+   await this.provider.evidenceEvents(head.providerId,head.requestKey,head.remoteJobId,head.providerRevision)
   const rows=build(head,events,this.now())
-  const originals=await this.provider.originalLogs(head.remoteJobId,head.providerRevision,rows.filter(r=>r.success&&r.binding.deviceIds.length===0).map(r=>r.selector))
+  const selectors=rows.filter(r=>r.success&&r.binding.deviceIds.length===0).map(r=>r.selector)
+  const originals=head.original?await (this.provider.actionOriginalLogs?.(head.original,selectors)??Promise.resolve(new Map<string,Buffer>())):
+   await this.provider.originalLogs(head.remoteJobId,head.providerRevision,selectors)
   const observed=rows.map(r=>{
    const bytes=originals.get(r.id)
    let verified:ReturnType<typeof originalMetrics>=null

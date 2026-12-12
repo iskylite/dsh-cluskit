@@ -1,16 +1,34 @@
+import {ConfigurationDrainQueue} from './config-change-drain-queue.ts'
+import {ConfigurationChangePreflight,changePreflightProfiles,type ChangePreflightProfile} from './config-change-preflight.ts'
+import {ServingReadSources} from './serving-probe.ts'
+import {ConfigurationAudit} from './config-audit.ts'
+import {ConfigurationAuditControl,auditProfiles,type ConfigurationAuditProfile} from './config-audit-control.ts'
 import type {SQLOutputValue} from 'node:sqlite'
 import type { Context } from '@deepseek-ai/cordis'
-import {BenchActions,PodRemote,IncidentRemote,registerQualificationRoutes} from './qualification-remote.ts'
+import {BenchActions,PodRemote,DeliveryRemote,HealthRemote,ServingRemote,IncidentRemote,ConfigurationAuditRemote,registerQualificationRoutes} from './qualification-remote.ts'
 import {BenchmarkRunner} from './benchmark-runner.ts'
 import {BenchmarkProfiles} from './profiles.ts'
 import {BenchmarkRevisions,type AdmissionInput,type AdmissionApply} from './revisions.ts'
 import {BenchmarkEvidence,autoVerifiableEvidence} from './result-evidence.ts'
 import {coverageReport} from './coverage.ts'
 import {compareBenchResults,readBenchOriginal} from './coverage-history.ts'
+import {IncidentManualRepair} from './incident-manual-repair.ts'
 import {Incidents} from './incidents.ts'
 import {NhcService,verifyNhcEvidence} from './nhc.ts'
 import {PodDelivery} from './pod-delivery.ts'
+import {DeliveryService} from './delivery.ts'
+import {ServingService} from './serving-service.ts'
+import {mcpServingActionAdapter,type NativeServingGateway} from './serving-adapter.ts'
+import type {ServingProfileInput} from './serving-contract.ts'
+export {ServingService} from './serving-service.ts'
+export {mcpServingActionAdapter} from './serving-adapter.ts'
+export {ServingReadSources} from './serving-probe.ts'
+export type {ServingProfileInput,ServingPrepareRequest,ServingMutation} from './serving-contract.ts'
+import {HealthMonitor} from './health-monitor.ts'
+export {HealthMonitor,type HealthRuleInput,type HealthRuleConfig,type HealthRuleView,type HealthRulePreview,type HealthEpisodeView,type HealthSampleReceipt,type HealthSourcePin} from './health-monitor.ts'
+export {DeliveryService,type DeliveryScopeKind,type DeliveryPreviewRequest,type DeliveryAcceptRequest,type DeliveryReadRequest,type DeliveryPreview,type DeliveryReceipt,type DeliveryState} from './delivery.ts'
 import {canonicalMcpJson,mcpPlan,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
+import {createHash} from 'node:crypto'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type { OpsStore } from '@cluskit/plugin-ops-store'
 import { CluskitPool, type BenchProviderConfig } from './cluskit-pool.ts'
@@ -18,6 +36,20 @@ import { OperationEngine, operationSnapshot, type DispatchRequest } from './oper
 import {queueOwnerLookup,runOwnerLookups} from './owner-lookup.ts'
 import { OperationOutbox, pollDelay } from './outbox.ts'
 import { freezeBenchmarkPreflight, type BenchmarkPreflightIntent, type BenchmarkAdapterCapacity } from './preflight.ts'
+import {ActionRuntime} from './action-runtime.ts'
+import {ledgerActionTargets,validateActionReservation} from './action-targets.ts'
+import {benchmarkActionAdapter,configuredBenchmarkDefinition} from './benchmark-action-adapter.ts'
+import {mcpBenchmarkActionAdapter,type NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
+import {benchmarkActionDomain} from './benchmark-domain.ts'
+export {benchmarkActionDomain} from './benchmark-domain.ts'
+export {collectConfigurationPostcheck,recordConfigurationPostcheck} from './config-change-postcheck.ts'
+export {evaluateConfigurationProgress,evaluateConfigurationCompensation,collectConfigurationDrain,collectConfigurationProbe,readConfigurationOriginalIn} from './config-change-progress.ts'
+export {BenchmarkEvidence,type BenchmarkEvidenceProvider} from './result-evidence.ts'
+export {ActionRuntime,type ActionRuntimeOptions,type ActionCancelRequest,type ActionCancelResult} from './action-runtime.ts'
+export {ActionAdapterRegistry,type TypedActionAdapter,type PreparedAction,type PreparedActionCancel} from './action-adapter.ts'
+export {ledgerActionTargets} from './action-targets.ts'
+export {benchmarkActionAdapter,configuredBenchmarkDefinition} from './benchmark-action-adapter.ts'
+export {mcpBenchmarkActionAdapter,type NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
 
 export {CluskitPool, OperationEngine, OperationOutbox}
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
@@ -26,10 +58,14 @@ export const inject=['cluskitDb','typert']
 
 type Limits=Omit<BenchmarkAdapterCapacity,'providerId'|'available'>
 export interface Config {
+  serving?:{profiles:ServingProfileInput[]}
+  configurationAudit?:ConfigurationAuditProfile[]
+  configurationChange?:ChangePreflightProfile[]
   benchmark?: {
     cluskit_stdio?: Omit<Extract<BenchProviderConfig,{type:'stdio'}>,'type'>
     fixed_http?: Omit<Extract<BenchProviderConfig,{type:'http'}>,'type'>
     mcp_directory?: {selection:McpPlan;revision:number}
+    clusmcp?: {connectionId:string;revision:number}
     limits?: Limits
   }
 }
@@ -39,10 +75,11 @@ function record(value:unknown,keys:readonly string[],code='invalid_benchmark_con
 }
 const validId=(s:unknown):s is string=>typeof s==='string'&&s.length<=250&&/^[a-zA-Z0-9_.:@/+-]+$/u.test(s)
 export function configuration(input:Config):{provider:BenchProviderConfig|null;limits:Limits|null}{
- record(input,['benchmark'])
+ record(input,['benchmark','serving','configurationAudit','configurationChange'])
+ if(input.serving!==undefined){record(input.serving,['profiles']);if(!Array.isArray(input.serving.profiles))throw Error('invalid_serving_configuration')}
  if(input.benchmark===undefined)return {provider:null,limits:null}
- const b=input.benchmark;record(b,['cluskit_stdio','fixed_http','mcp_directory','limits'])
- if([b.cluskit_stdio,b.fixed_http,b.mcp_directory].filter(x=>x!==undefined).length!==1)throw Error('exactly_one_benchmark_provider_required')
+ const b=input.benchmark;record(b,['cluskit_stdio','fixed_http','mcp_directory','clusmcp','limits'])
+ if([b.cluskit_stdio,b.fixed_http,b.mcp_directory,b.clusmcp].filter(x=>x!==undefined).length!==1)throw Error('exactly_one_benchmark_provider_required')
  const limits=b.limits
  if(limits!==undefined){
   record(limits,['revision','maxNodes','maxDevices','maxConcurrentOperations','maxParallelism','observationMaxAgeMs'])
@@ -54,6 +91,10 @@ export function configuration(input:Config):{provider:BenchProviderConfig|null;l
  let provider:BenchProviderConfig
  if(b.cluskit_stdio!==undefined){
   record(b.cluskit_stdio,['command','env']);provider={...b.cluskit_stdio,type:'stdio'}
+ }else if(b.clusmcp!==undefined){
+  const p=record(b.clusmcp,['connectionId','revision'])
+  if(!validId(p.connectionId)||typeof p.revision!=='number'||!Number.isSafeInteger(p.revision)||p.revision<1)throw Error('invalid_benchmark_configuration')
+  provider={type:'clusmcp',connectionId:p.connectionId,revision:p.revision}
  }else if(b.mcp_directory!==undefined){
   const d=record(b.mcp_directory,['selection','revision'])
   if(typeof d.revision!=='number'||!Number.isSafeInteger(d.revision)||d.revision<1)throw Error('invalid_benchmark_configuration')
@@ -76,13 +117,26 @@ export class CluskitOps {
  readonly revisions:BenchmarkRevisions
  readonly nhc:NhcService
  readonly pod:PodDelivery
+ readonly delivery:DeliveryService
  readonly incidents:Incidents
+ readonly manualRepair:IncidentManualRepair
+ readonly health:HealthMonitor
+ readonly serving:ServingService
+ readonly configurationAudit:ConfigurationAuditControl
+ readonly configurationChange:ConfigurationChangePreflight
+ readonly configurationDrain:ConfigurationDrainQueue
+ readonly #offServingDomain:(()=>void)|undefined
+ #healthTimer:ReturnType<typeof setInterval>|undefined
  readonly #runner:BenchmarkRunner|null
  readonly #evidence:BenchmarkEvidence|null
- constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'|'planCatalog'|'callPlannedBenchmark'|'list'>){
+ readonly actions:ActionRuntime|null
+ readonly #offActionTargets:(()=>void)|undefined
+ readonly #offActionReservation:(()=>void)|undefined
+ readonly #offBenchmarkDomain:(()=>void)|undefined
+ constructor(store:OpsStore,config:Config={},gateway?:Pick<Gateway,'nhcCatalog'|'callNhc'|'planCatalog'|'callPlannedBenchmark'|'list'>&Partial<NativeBenchmarkGateway&NativeServingGateway&Pick<Gateway,'createActionAdapter'|'servingReadCatalogIn'|'readServingTool'|'previewServingAction'>>){
   this.#store=store
   if(store.controlPlane&&store.controlPlane.role!=='embedded'){
-   const shared:Config=store.controlPlane.benchmark===undefined?{}:{benchmark:store.controlPlane.benchmark as NonNullable<Config['benchmark']>}
+   const shared:Config={...store.controlPlane.benchmark===undefined?{}:{benchmark:store.controlPlane.benchmark as NonNullable<Config['benchmark']>},...store.controlPlane.serving===undefined?{}:{serving:store.controlPlane.serving as NonNullable<Config['serving']>},...store.controlPlane.configurationAudit===undefined?{}:{configurationAudit:auditProfiles(store.controlPlane.configurationAudit)},...store.controlPlane.configurationChange===undefined?{}:{configurationChange:changePreflightProfiles(store.controlPlane.configurationChange)}}
    // A profile override may repeat the canonical deployment config, but must never point the UI at another provider.
    if(Object.keys(config).length&&canonicalMcpJson(config)!==canonicalMcpJson(shared))throw Error('control_plane_provider_config_mismatch')
    config=shared
@@ -96,11 +150,52 @@ export class CluskitOps {
   const noHealthProvider=():never=>{throw Error('independent_nhc_gateway_unavailable')}
   this.nhc=new NhcService(store,gateway??{nhcCatalog:noHealthProvider,callNhc:noHealthProvider})
   this.pod=new PodDelivery(store,this.nhc)
-  this.incidents=new Incidents(store,{run:q=>this.nhc.run(q),verify:verifyNhcEvidence})
-  this.#evidence=this.#pool?new BenchmarkEvidence(store,this.#pool):null
+  this.delivery=new DeliveryService(store)
+  this.incidents=new Incidents(store,{run:(q,fence)=>this.nhc.run(q,fence),verify:verifyNhcEvidence})
+  this.health=new HealthMonitor(store,this.nhc,this.incidents)
+  const servingGateway=gateway?.servingReadCatalogIn&&gateway.readServingTool&&gateway.previewServingAction?gateway as Pick<Gateway,'servingReadCatalogIn'|'readServingTool'|'previewServingAction'>:undefined
+  this.serving=new ServingService(store,this.nhc,servingGateway,config.serving?.profiles??[])
+  this.manualRepair=new IncidentManualRepair(store,this.incidents,this.serving)
+  const auditReader=gateway?.servingReadCatalogIn&&gateway.readServingTool?gateway as Pick<Gateway,'servingReadCatalogIn'|'readServingTool'>:undefined
+  this.configurationAudit=new ConfigurationAuditControl(store,auditReader?new ConfigurationAudit(store,auditReader):undefined,auditProfiles(config.configurationAudit??[]))
+  const changeReader=auditReader?new ServingReadSources(store,auditReader):undefined
+  this.configurationChange=new ConfigurationChangePreflight(changePreflightProfiles(config.configurationChange??[]),store.actionAuthority,changeReader)
+  this.configurationDrain=new ConfigurationDrainQueue(store,this.configurationChange,this.configurationAudit,changeReader)
+  const evidencePool=this.#pool
+  this.#evidence=evidencePool?new BenchmarkEvidence(store,{
+   evidenceEvents:(...args)=>evidencePool.evidenceEvents(...args),originalLogs:(...args)=>evidencePool.originalLogs(...args),
+   actionEvidenceEvents:original=>original.providerId===evidencePool.providerId?evidencePool.actionEvidenceEvents(original):
+    gateway?.benchmarkEvidenceEvents?.(original)??Promise.reject(Error('benchmark_action_evidence_unavailable')),
+   actionOriginalLogs:(original,selectors)=>original.providerId===evidencePool.providerId?evidencePool.actionOriginalLogs(original,selectors):gateway?.benchmarkOriginalLogs?.(original,selectors)??Promise.resolve(new Map()),
+   chartEvents:(...args:Parameters<CluskitPool['chartEvents']>)=>evidencePool.chartEvents(...args),
+  }):null
   this.#runner=this.#pool&&limits?new BenchmarkRunner(store,this.revisions,q=>this.dispatchAccepted(q),(t,o)=>this.collectEvidence(t,o)):null
   this.#engine=this.#pool?new OperationEngine(store,this.#pool,()=>this.capacity()):null
   this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id),Date.now,store.controlPlane?.role==='daemon'?()=>runOwnerLookups(store,(op,restored)=>this.reconcileUnknown(op,restored)):undefined):null
+  const authority=store.actionAuthority
+  this.actions=authority?new ActionRuntime(authority,undefined,{consumer:store.controlPlane?.role!=='ui'}):null
+  if(authority&&this.actions){
+   this.#offServingDomain=authority.registerServingDomain(this.serving.domain)
+   if(gateway?.prepareServingAction&&gateway.lookupServingAction)this.actions.registerAdapter(mcpServingActionAdapter(gateway as NativeServingGateway,authority))
+   this.#offBenchmarkDomain=authority.registerBenchmarkDomain(benchmarkActionDomain(store,this.revisions,()=>this.capacity()))
+   this.#offActionTargets=authority.registerTargetResolver(ledgerActionTargets())
+   this.#offActionReservation=authority.registerReservationValidator(validateActionReservation)
+   if(gateway?.createActionAdapter)this.actions.registerAdapter(gateway.createActionAdapter(authority))
+   if(gateway?.prepareBenchmarkAction&&gateway.lookupBenchmarkAction&&gateway.actionConnectionIdentityIn){
+    const native=mcpBenchmarkActionAdapter(gateway as NativeBenchmarkGateway,authority),pool=this.#pool
+    if(pool){
+     const direct=benchmarkActionAdapter(pool,authority)
+     const adapterFor=(providerId:string)=>pool.progressive||providerId!==pool.providerId?native:direct
+     this.actions.registerAdapter({kind:'cluskit2_benchmark',
+      validateBindingIn:(d,b)=>adapterFor(b.providerId).validateBindingIn(d,b),
+      validateArgumentsIn:(d,b,a,t)=>adapterFor(b.providerId).validateArgumentsIn(d,b,a,t),
+      validateVerificationIn:(d,f,e)=>{const checker=adapterFor(f.providerId).validateVerificationIn;if(!checker)throw Error('action_verification_unavailable');checker(d,f,e)},
+      prepare:(f,s)=>adapterFor(f.providerId).prepare(f,s),
+      prepareCancel:(o,s)=>{const adapter=adapterFor(o.providerId);if(!adapter.prepareCancel)throw Error('action_cancel_adapter_unavailable');return adapter.prepareCancel(o,s)},
+      lookup:(o,s)=>adapterFor(o.providerId).lookup(o,s)})
+    }else this.actions.registerAdapter(native)
+   }else if(this.#pool)this.actions.registerAdapter(benchmarkActionAdapter(this.#pool,authority))
+  }
  }
  private capacity():BenchmarkAdapterCapacity{
   if(!this.#pool||!this.#limits)throw Error('operator_capacity_required')
@@ -116,13 +211,32 @@ export class CluskitOps {
   return this.#handshake
  }
  start(warn:(message:string)=>void){
-  if(!this.#pool||this.#store.controlPlane?.role==='ui')return
+  if(this.#store.controlPlane?.role==='ui')return
+  if(!this.#healthTimer){const tick=()=>{void Promise.allSettled([this.health.tick(),this.manualRepair.tick(),this.serving.tick(),this.configurationAudit.tick(),this.configurationDrain.tick()]).then(results=>{if(results.some(r=>r.status==='rejected'))warn('健康、配置或服务观察未完成；保留原信号与维护责任')})};this.#healthTimer=setInterval(tick,1000);this.#healthTimer.unref();tick()}
+  this.actions?.start(code=>warn('动作推进未完成：'+code))
+  if(!this.#pool)return
   if(!this.#store.getRuntimeState().recovery_quarantine)
     void this.activate().catch(()=>warn('基准提供方尚未就绪；没有下发作业'))
   this.#runner?.start(()=>warn('基准推进未完成；请查看该任务的派发或证据状态'))
   this.#outbox!.start(()=>warn('基准后台对账未完成；保留占用并按原请求核对'))
  }
  async prepareAdmissionPreview(){if(this.#pool)await this.activate()}
+ async previewConfiguredBenchmarkAction(action:string){
+  if(!this.#pool)throw Error('benchmark_provider_unconfigured')
+  await this.activate()
+  const definition=configuredBenchmarkDefinition(this.#pool,action),previewDigest=createHash('sha256').update(canonicalMcpJson(definition)).digest('hex')
+  return {definition,previewDigest}
+ }
+ async reviewConfiguredBenchmarkAction(q:{sessionId:string;expectedBindingRevision:number;requestKey:string;bindingId?:string;expectedRevision:number;action:string;expectedPreviewDigest:string}){
+  const authority=this.#store.actionAuthority
+  if(!authority||!this.#pool)throw Error('benchmark_action_domain_unavailable')
+  const {expectedPreviewDigest,action,...request}=q
+  const receipt=authority.bindingReviewReceipt({...request,definitionDigest:expectedPreviewDigest,action})
+  if(receipt)return receipt
+  const preview=await this.previewConfiguredBenchmarkAction(q.action)
+  if(q.expectedPreviewDigest!==preview.previewDigest)throw Error('benchmark_action_binding_preview_stale')
+  return authority.reviewBinding({...request,definition:preview.definition})
+ }
  async previewAdmission(q:AdmissionInput){
   await this.prepareAdmissionPreview()
   return this.revisions.previewAdmission(q)
@@ -203,11 +317,12 @@ export class CluskitOps {
  }
  async close(){
   this.#closed=true
+  clearInterval(this.#healthTimer)
   try{
-   const all=await Promise.allSettled([this.#runner?.close(),this.pod.close(),this.nhc.close(),this.#outbox?.close()])
+   const all=await Promise.allSettled([this.actions?.close(),this.configurationAudit.close(),this.configurationDrain.close(),this.#runner?.close(),this.pod.close(),this.health.close(),this.manualRepair.close(),this.serving.close(),this.nhc.close(),this.#outbox?.close()])
    const err=all.find(r=>r.status==='rejected');if(err)throw err.reason
   }finally{
-   try{await this.#engine?.close();await this.#handshake?.catch(()=>{})}finally{await this.#pool?.close()}
+   try{await this.#engine?.close();await this.#handshake?.catch(()=>{})}finally{try{this.#offServingDomain?.();this.#offBenchmarkDomain?.();this.#offActionTargets?.();this.#offActionReservation?.()}finally{await this.#pool?.close()}}
   }
  }
 }
@@ -238,6 +353,10 @@ export async function apply(ctx:Context,config:Config={}){
  registerQualificationRoutes(ctx)
  await ctx.plugin(BenchRemote)
  await ctx.plugin(PodRemote)
+ await ctx.plugin(DeliveryRemote)
+ await ctx.plugin(HealthRemote)
+ await ctx.plugin(ServingRemote)
  await ctx.plugin(IncidentRemote)
+ await ctx.plugin(ConfigurationAuditRemote)
  ctx.effect(()=>{service.start(message=>ctx.logger.warn(message));return ()=>service.close()})
 }

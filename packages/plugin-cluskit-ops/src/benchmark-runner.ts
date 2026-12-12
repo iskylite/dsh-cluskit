@@ -29,20 +29,23 @@ export class BenchmarkRunner {
   readonly dispatch:(request:DispatchRequest)=>Promise<unknown>,readonly collect:(taskId:string,operationId:string)=>Promise<unknown>,
   readonly now=Date.now){}
  private due():Work[]{
-  return this.db.readTx(d=>d.prepare(`WITH work AS (
+  return this.db.readTx(d=>{
+   const adopted=d.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='benchmark_action_adoptions'").get()
+   return d.prepare(`WITH work AS (
    SELECT t.id AS task,s.step_id AS step,s.operation_id AS op,r.revision AS rev,
     CASE WHEN s.status='completed' THEN 'evidence' ELSE 'dispatch' END AS k
    FROM tasks t JOIN benchmark_runs r ON r.task_id=t.id JOIN benchmark_run_bindings b USING(run_id)
    JOIN benchmark_steps s USING(run_id) JOIN runtime_state g ON g.singleton=1
    WHERE b.generation=g.recovery_generation AND g.recovery_quarantine=0 AND t.task_kind='benchmark'
     AND ((s.status='queued' AND s.operation_id IS NULL AND t.status='active' AND t.control_intent='run' AND r.dispatch_paused=0 AND
-           json_extract(s.params_json,'$.intent.verification')='auto_verifiable')
+           json_extract(s.params_json,'$.intent.verification')='auto_verifiable'
+           ${adopted?'AND NOT EXISTS(SELECT 1 FROM benchmark_action_adoptions a WHERE a.run_id=r.run_id)':''})
        OR (s.status='completed' AND s.operation_id IS NOT NULL)))
    SELECT w.*,q.attempts FROM work w LEFT JOIN benchmark_progress_queue q ON q.step_id=w.step AND q.work_kind=w.k
    WHERE q.step_id IS NULL OR q.revision<>w.rev OR q.due_at<=?
    ORDER BY CASE w.k WHEN 'evidence' THEN 0 ELSE 1 END,COALESCE(q.due_at,0),w.step LIMIT 16`).all(this.now()).map(r=>({
      taskId:String(r.task),stepId:String(r.step),opId:r.op===null?null:String(r.op),kind:r.k as Work['kind'],revision:Number(r.rev),attempts:Number(r.attempts??0),
-   })))
+   }))})
  }
  tick():Promise<void>{
   if(this.#closed)return Promise.resolve()
@@ -68,9 +71,12 @@ export class BenchmarkRunner {
      const reason=e instanceof Error&&/^[a-z][a-z0-9_]{2,80}$/u.test(e.message)?e.message:'benchmark_attempt_unavailable'
      code=reason;due=this.now()+Math.min(300000,1000*2**Math.min(w.attempts,9))
     }
-    this.db.writeTx(d=>d.prepare(`INSERT INTO benchmark_progress_queue(step_id,work_kind,revision,attempts,due_at,outcome) VALUES(?,?,?,?,?,?)
+    this.db.writeTx(d=>{
+     if(code==='needs_action_adoption')d.prepare("UPDATE tasks SET status='waiting_user',status_reason='needs_action_adoption',updated_at=? WHERE id=? AND status='active' AND control_intent='run'").run(this.now(),w.taskId)
+     d.prepare(`INSERT INTO benchmark_progress_queue(step_id,work_kind,revision,attempts,due_at,outcome) VALUES(?,?,?,?,?,?)
      ON CONFLICT(step_id,work_kind) DO UPDATE SET revision=excluded.revision,attempts=excluded.attempts,due_at=excluded.due_at,outcome=excluded.outcome`)
-     .run(w.stepId,w.kind,w.revision,w.attempts+1,due,code))
+     .run(w.stepId,w.kind,w.revision,w.attempts+1,due,code)
+    })
    }
   }).finally(()=>{this.#flight=undefined})
   return this.#flight

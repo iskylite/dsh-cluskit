@@ -23,6 +23,9 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
  const profile=await privateProfile()
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  let peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
+ const errors:string[]=[]
+ page.on('pageerror',error=>errors.push(error.stack??error.message))
+ page.on('console',message=>{if(message.type()==='error')errors.push(message.text())})
  try{
   peer=await prepareOfflineAdapter(profile.home)
   host=await startHost(profile,fixtureCredential)
@@ -32,6 +35,12 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   expect(ordinary).toBeTruthy()
   await expect(workspacePicker(page)).toBeVisible()
   await expect(agentPreset(page)).toBeVisible()
+  const nativeCard=page.locator('[data-composer-card]')
+  const nativeAppearance=await nativeCard.evaluate(element=>{
+   const style=getComputedStyle(element)
+   return {className:element.className,borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding}
+  })
+  await page.screenshot({path:info.outputPath('ordinary-native-composer.png')})
   await nativeComposer(page).fill('普通会话独立草稿')
   const assertOrdinary=async()=>{
    await expect(conversation(page)).toHaveAttribute('data-conversation-session',ordinary!)
@@ -53,6 +62,11 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
    return id
   }
   const id=await open()
+  expect(await nativeCard.evaluate(element=>{
+   const style=getComputedStyle(element)
+   return {className:element.className,borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding}
+  })).toEqual(nativeAppearance)
+  await page.screenshot({path:info.outputPath('assistant-native-composer.png')})
   await nativeComposer(page).fill('运维助手独立草稿')
   await newNativeSession(page).click()
   await assertOrdinary()
@@ -95,6 +109,8 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   expect(assistantIdentity(profile.home)).toBe(id)
   expect(peer.posts()).toEqual([])
  }catch(error){
+  await info.attach('page errors',{body:errors.join('\n')})
+  await page.screenshot({path:info.outputPath('failure.png')}).catch(()=>{})
   if(host)await info.attach('native host log',{body:host.logs().slice(-5000)})
   throw error
  }finally{await host?.close();await peer?.close();await profile.close()}

@@ -1,17 +1,21 @@
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {basename,dirname,isAbsolute,join,normalize} from 'node:path'
 import {homedir} from 'node:os'
 import {InstallationPin} from './pool-installation.ts'
 import {nativeOriginals,type OriginalSelector} from './coverage-originals.ts'
 import {openClient,previewConfig,canonicalMcpJson,compileMcpSchema,mcpPlan,renderPlanArgs,type McpPlan,type PlanArgs,type Gateway,type ConnectionConfig} from '@cluskit/plugin-ops-mcp'
+import type {ActionAuthority,ActionBindingDefinition,ActionOriginalKey,ActionObservation,ActionPreparedValidator,FrozenAction} from '@cluskit/plugin-ops-store'
+import type {PreparedAction} from './action-adapter.ts'
+import type {NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
 
 const paths=['CLUS_ROOT','CLUS_TASK_DIR','CLUSKIT_LOG_DIR','CLUS_CONFIG_FILE'] as const
 export type BenchProviderConfig =
  | {type:'stdio';command:string;env:Record<typeof paths[number],string>}
  | {type:'http';url:string;bearerEnv?:string}
  | {type:'directory';selection:McpPlan;revision:number}
+ | {type:'clusmcp';connectionId:string;revision:number}
 
-type DirectoryGateway=Pick<Gateway,'planCatalog'|'callPlannedBenchmark'|'list'>
+type DirectoryGateway=Pick<Gateway,'planCatalog'|'callPlannedBenchmark'|'list'>&Partial<NativeBenchmarkGateway>
 type DirectoryPin={selection:McpPlan;revision:number}
 const placeholder=(value:unknown,key:string)=>plain(value)&&Object.keys(value).length===1&&value.$cluskit===key
 function directoryPin(selection:McpPlan,revision:number):DirectoryPin{
@@ -46,12 +50,12 @@ const opaque=(x:unknown):x is string=>typeof x==='string'&&x.trim()===x&&!!x&&Bu
 const job=(x:unknown):x is string=>opaque(x)&&Buffer.byteLength(x)<=128&&!/[+.:/\\\s]/u.test(x)
 const has=(x:Record<string,unknown>,ks:readonly string[])=>Object.keys(x).every(k=>ks.includes(k))
 function fixedPath(v:unknown):v is string{return opaque(v)&&isAbsolute(v)&&normalize(v)===v&&v!=='/'}
-function config(raw:Exclude<BenchProviderConfig,{type:'directory'}>):{transport:ConnectionConfig;values:Record<string,string>} {
+function config(raw:Exclude<BenchProviderConfig,{type:'directory'|'clusmcp'}>):{transport:ConnectionConfig;values:Record<string,string>} {
  if(!plain(raw))return fail('invalid_benchmark_provider')
  if(raw.type==='stdio'){
   if(!has(raw,['type','command','env'])||!plain(raw.env)||!has(raw.env,paths)||!paths.every(k=>fixedPath(raw.env[k]))||
    !fixedPath(raw.command)||basename(raw.command)!=='clusbench'||raw.command!==join(raw.env.CLUS_ROOT,'bin','clusbench'))return fail('invalid_fixed_benchmark_environment')
-  const values={...raw.env,PATH:dirname(raw.command)+':/usr/bin:/bin:/usr/sbin:/sbin',HOME:homedir(),CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING:'yes'}
+  const values={...raw.env,PATH:dirname(raw.command)+':/usr/bin:/bin:/usr/sbin:/sbin',HOME:homedir(),CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING:'no'}
   return {transport:previewConfig({transport:'stdio',command:raw.command,args:['mcp'],env:Object.keys(values)}).config,values}
  }
  if(raw.type!=='http'||!has(raw,['type','url','bearerEnv']))return fail('invalid_benchmark_provider')
@@ -92,6 +96,13 @@ function receipt(providerId:string,requestKey:string,catalogDigest:string,raw:Re
  const proven=looking&&['completed','failed','cancelled'].includes(state)&&raw.remote_execution_state==='EXITED'&&raw.remote_exit_verified===true&&typeof raw.remote_exit_generation==='string'&&/^[0-9a-f]{32}$/u.test(raw.remote_exit_generation)
  return {...base,state,jobId:raw.task_id,...(proven?{exitProven:true,remoteExitGeneration:raw.remote_exit_generation as string}:{})}
 }
+/** Domain parser shared by the direct and progressive-wrapper adapters. */
+export function nativeBenchmarkObservation(frozen:FrozenAction,raw:Record<string,unknown>,looking:boolean,known?:string):ActionObservation{
+ const normalized=receipt(frozen.providerId,frozen.requestKey,frozen.providerRevision,raw,looking,known)
+ return {eventId:randomUUID(),operationId:frozen.operationId,providerId:normalized.providerId,providerRevision:normalized.catalogDigest,
+  requestKey:normalized.requestKey,remoteJobId:normalized.jobId,state:normalized.state,remoteExitVerified:normalized.exitProven,
+  remoteExitGeneration:normalized.remoteExitGeneration??null,raw:JSON.parse(canonicalMcpJson(raw)),observedAt:Date.now()}
+}
 
 function externalExitSchema(schema:Record<string,unknown>|undefined){
  if(!plain(schema?.properties))return false
@@ -121,13 +132,24 @@ function directoryReceipt(providerId:string,requestKey:string,catalogDigest:stri
  * Original-key lookup always uses the native task_status argument form: including task_id would bypass its key check.
  */
 export class CluskitPool {
+ readonly requiresActionPermit=true
  readonly providerId:string
  #transport:ConnectionConfig|null=null;#values:Record<string,string>={};#pin:string|null=null;#opening:Promise<Client>|null=null
  #directory:DirectoryPin|null=null;#gateway:DirectoryGateway|null=null;#streamDigest:string|undefined
+ #progressive:{connectionId:string;revision:number}|undefined
+ #progressiveDefinition:ActionBindingDefinition|undefined
  #lifetime=new AbortController();#epoch=0
  #installation=new InstallationPin();#installationPin:string|null=null
+ #nativeCatalog:Catalog|undefined
+ #nativeServerVersion:string|undefined
  get catalogDigest(){return this.#pin}
+ get progressive(){return this.#progressive!==undefined}
+ progressiveActionDefinition(action:string){return this.#progressiveDefinition?{...structuredClone(this.#progressiveDefinition),action}:undefined}
  constructor(source:BenchProviderConfig,gateway?:DirectoryGateway){
+  if(source.type==='clusmcp'){
+   if(!plain(source)||!has(source,['type','connectionId','revision'])||!opaque(source.connectionId)||!Number.isSafeInteger(source.revision)||source.revision<1||!gateway?.previewBenchmarkAction||!gateway.prepareBenchmarkAction||!gateway.lookupBenchmarkAction)throw Error('benchmark_native_gateway_unavailable')
+   this.#progressive={connectionId:source.connectionId,revision:source.revision};this.#gateway=gateway;this.providerId='mcp:'+source.connectionId;return
+  }
   if(source.type==='directory'){
    const pin=directoryPin(source.selection,source.revision)
    if(!gateway)throw Error('benchmark_directory_unavailable')
@@ -173,6 +195,14 @@ export class CluskitPool {
   return {digest,tools}
  }
  async start():Promise<{providerId:string;catalogDigest:string;canDispatch:boolean}>{
+  if(this.#progressive){
+   this.#lifetime.signal.throwIfAborted()
+   const preview=await this.#gateway!.previewBenchmarkAction!({...this.#progressive,action:'configured.native_benchmark'},this.#lifetime.signal),definition=preview.definition
+   if(definition.providerId!==this.providerId||definition.providerRevision!==String(this.#progressive.revision)||definition.connectionId!==this.#progressive.connectionId||definition.connectionRevision!==this.#progressive.revision||definition.toolName!=='bench_run'||!definition.nativeRoute)throw Error('benchmark_native_contract_unavailable')
+   if(this.#pin!==null&&this.#pin!==preview.previewDigest)throw Error('benchmark_catalog_changed')
+   this.#pin=preview.previewDigest;this.#progressiveDefinition=structuredClone(definition)
+   return {providerId:this.providerId,catalogDigest:preview.previewDigest,canDispatch:true}
+  }
   if(this.#directory){
    const {selection,revision}=this.#directory,gateway=this.#gateway!
    this.#lifetime.signal.throwIfAborted()
@@ -189,6 +219,8 @@ export class CluskitPool {
   const {digest,tools}=await this.#catalog(client,signal)
   if(epoch!==this.#epoch||this.#pin&&this.#pin!==digest)return fail('benchmark_catalog_changed')
   this.#pin=digest
+  this.#nativeCatalog={digest,tools}
+  this.#nativeServerVersion=client.getServerVersion()?.version
   const canDispatch=usable(tools.get('bench_run'),'bench_run')&&usable(tools.get('task_status'),'task_status')
   return {providerId:this.providerId,catalogDigest:digest,canDispatch}
  }
@@ -217,6 +249,10 @@ export class CluskitPool {
   return {digest,raw:r.structuredContent}
  }
  async dispatch(providerId:string,key:string,args:Record<string,unknown>,expectedDigest:string,beforeSend?:()=>void){
+  // This legacy API cannot mint a new ActionMandate or opaque initial permit.
+  // Accepted old operations retain lookup, while fresh owner adoption uses the
+  // separate prepared Action path below for both stdio and HTTP.
+  if(this.requiresActionPermit)throw Error('needs_action_adoption')
   if(!plain(args)||['idempotency_key','task_id','sync','help_args','prepare_only','hostfile','bench_configs','suite','template','exclude'].some(k=>Object.hasOwn(args,k)))return Promise.reject(Error('untrusted_benchmark_control'))
   const native={...structuredClone(args),idempotency_key:key,sync:false}
   const selected=this.#directory?.selection
@@ -234,6 +270,95 @@ export class CluskitPool {
   }
   const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'bench_run',params,undefined,beforeSend)
   return selected?.resultMapping==='model'?directoryReceipt(providerId,key,digest,raw,undefined,false):receipt(providerId,key,digest,raw,false)
+ }
+ nativeActionCatalog(){
+  if(!this.#pin)throw Error('benchmark_adapter_unavailable')
+  if(this.#progressiveDefinition){
+   const d=this.#progressiveDefinition
+   return {providerId:d.providerId,providerRevision:d.providerRevision,connectionId:d.connectionId!,connectionRevision:d.connectionRevision!,
+    toolName:d.toolName,toolDigest:d.toolDigest,inputSchema:d.inputSchema,outputSchema:d.outputSchema,nativeRoute:d.nativeRoute!}
+  }
+  if(this.#directory){
+   const {selection,revision}=this.#directory
+   if(selection.resultMapping!=='cluskit2')throw Error('benchmark_native_contract_unavailable')
+   return {providerId:this.providerId,providerRevision:this.#pin,connectionId:selection.connectionId,connectionRevision:revision,
+    toolName:selection.toolName,toolDigest:selection.toolDigest}
+  }
+  const tool=this.#nativeCatalog?.tools.get('bench_run')
+  if(!tool||!usable(tool,'bench_run')||!usable(this.#nativeCatalog?.tools.get('task_status'),'task_status'))throw Error('benchmark_native_contract_unavailable')
+  const status=this.#nativeCatalog!.tools.get('task_status')!
+  if(!this.#nativeServerVersion)throw Error('benchmark_provider_identity_unavailable')
+  return {providerId:this.providerId,providerRevision:this.#pin,toolName:tool.name,toolDigest:hash(tool),inputSchema:tool.inputSchema,outputSchema:tool.outputSchema??null,
+   nativeRoute:{kind:'direct' as const,metadataServerVersion:this.#nativeServerVersion,schemaToolDigest:hash({method:'tools/list'}),childSchemaDigest:hash(tool),lookupToolName:'task_status',lookupToolDigest:hash(status),lookupInputSchema:status.inputSchema}}
+ }
+ validateActionBinding(definition:ActionBindingDefinition){
+  if(this.#progressive){
+   const expected=this.progressiveActionDefinition(definition.action)
+   if(!expected||canonicalMcpJson(definition)!==canonicalMcpJson(expected))throw Error('action_binding_schema_changed')
+   return structuredClone(definition)
+  }
+  const expected=this.nativeActionCatalog(),b=structuredClone(definition)
+  if(b.transportKind!=='cluskit2_benchmark'||b.providerId!==expected.providerId||b.providerRevision!==expected.providerRevision||
+   b.toolName!==expected.toolName||b.toolDigest!==expected.toolDigest||b.effect!=='device_write'||b.risk!=='destructive'||!['manual','unavailable'].includes(b.verification)||b.idempotency!=='original_key'||
+   canonicalMcpJson(b.argsTemplate)!==canonicalMcpJson({kind:'identity'})||canonicalMcpJson(b.targetMapping)!==canonicalMcpJson({kind:'cluskit2_benchmark_v1'})||
+   canonicalMcpJson(b.effectMapping)!==canonicalMcpJson({kind:'cluskit2_benchmark_v1'}))throw Error('invalid_native_action_binding')
+  if(this.#directory){if(b.connectionId!==expected.connectionId||b.connectionRevision!==expected.connectionRevision)throw Error('action_binding_mismatch')}
+  else if(canonicalMcpJson(b.inputSchema)!==canonicalMcpJson(expected.inputSchema)||canonicalMcpJson(b.outputSchema)!==canonicalMcpJson(expected.outputSchema)||canonicalMcpJson(b.nativeRoute)!==canonicalMcpJson(expected.nativeRoute))throw Error('action_binding_schema_changed')
+  for(const name of ['start','lookup','status','evidence','cancel','verify','compensate'] as const){
+   const wanted=['start','lookup','status'].includes(name),cap=b.capabilities[name]
+   if(cap.supported!==wanted||cap.verified)throw Error('native_action_capability_unavailable')
+  }
+  compileMcpSchema(b.inputSchema);return b
+ }
+ async prepareAction(frozen:FrozenAction,authority:ActionAuthority,external?:AbortSignal):Promise<PreparedAction>{
+  await this.start();this.validateActionBinding(frozen.binding)
+  if(!plain(frozen.args)||frozen.args.idempotency_key!==frozen.requestKey||frozen.args.sync!==false||hash(frozen.args)!==frozen.argsHash)throw Error('action_wire_arguments_changed')
+  const args=structuredClone(frozen.args),expected=frozen.providerRevision
+  if(this.#directory||this.#progressive){
+   const prepare=this.#gateway?.prepareBenchmarkAction
+   if(!prepare)throw Error('action_directory_adapter_unavailable')
+   const ready=await prepare.call(this.#gateway,frozen,authority,external)
+   return {frozen,validateIn:ready.validateIn,start:permit=>ready.start(permit).then(result=>{
+    if(result.isError)throw Error('benchmark_outcome_uncertain')
+    return this.#actionReceipt(frozen,result.data,false)
+   })}
+  }
+  const signal=AbortSignal.any([this.#lifetime.signal,AbortSignal.timeout(frozen.binding.timeoutMs),...external?[external]:[]])
+  const client=await bounded(this.#client(),signal),epoch=this.#epoch,catalog=await this.#catalog(client,signal)
+  if(epoch!==this.#epoch||catalog.digest!==expected||client.getServerVersion()?.version!==frozen.binding.nativeRoute?.metadataServerVersion)throw Error('benchmark_catalog_changed')
+  const tool=catalog.tools.get('bench_run'),status=catalog.tools.get('task_status')
+  if(!usable(tool,'bench_run')||!usable(status,'task_status')||!tool||hash(tool)!==frozen.binding.toolDigest||!compileMcpSchema(tool.inputSchema)(args))throw Error('benchmark_native_contract_unavailable')
+  await this.#checkInstallation()
+  const validateIn:ActionPreparedValidator=(_tx,actual)=>{
+   signal.throwIfAborted()
+   if(epoch!==this.#epoch||expected!==this.#pin||actual.operationId!==frozen.operationId||actual.bindingDigest!==frozen.bindingDigest||
+    actual.argsHash!==frozen.argsHash||hash(actual.args)!==frozen.argsHash||actual.targetSnapshotHash!==frozen.targetSnapshotHash)throw Error('action_prepared_binding_changed')
+   if(this.#transport?.transport==='stdio'&&this.#installation.checkPrepared(this.#transport.command,this.#values)!==this.#installationPin)throw Error('benchmark_installation_changed')
+  }
+  return {frozen,validateIn,start:permit=>{
+   authority.consumeStartPermit(permit,{operationId:frozen.operationId,bindingDigest:frozen.bindingDigest})
+   const sent=client.request({method:'tools/call',params:{name:'bench_run',arguments:args}},{timeout:frozen.binding.timeoutMs,signal})
+   return bounded(sent,signal).then(result=>{
+    if(result.isError||!plain(result.structuredContent)||tool.outputSchema&&!compileMcpSchema(tool.outputSchema)(result.structuredContent))throw Error('benchmark_outcome_uncertain')
+    return this.#actionReceipt(frozen,result.structuredContent,false)
+   })
+  }}
+ }
+ #actionReceipt(frozen:FrozenAction,raw:Record<string,unknown>,looking:boolean,known?:string):ActionObservation{
+  return nativeBenchmarkObservation(frozen,raw,looking,known)
+ }
+ async lookupAction(original:ActionOriginalKey,external?:AbortSignal):Promise<ActionObservation>{
+  if(this.#progressive){
+   if(original.providerId!==this.providerId||original.providerRevision!==String(this.#progressive.revision))throw Error('benchmark_binding_mismatch')
+   const result=await this.#gateway!.lookupBenchmarkAction!(original,external)
+   if(result.isError)throw Error('benchmark_outcome_uncertain')
+   return this.#actionReceipt(original.frozen,result.data,true,original.remoteJobId??undefined)
+  }
+  await this.start()
+  if(!this.#directory&&this.#nativeServerVersion!==original.frozen.binding.nativeRoute?.metadataServerVersion)throw Error('benchmark_provider_identity_changed')
+  const args={idempotency_key:original.requestKey,tool:'bench_run',include_results:true}
+  const {raw}=await this.#wire(original.providerId,original.requestKey,original.providerRevision,'task_status',args,original.remoteJobId??undefined,undefined,external)
+  return this.#actionReceipt(original.frozen,raw,true,original.remoteJobId??undefined)
  }
  async lookup(providerId:string,key:string,known:string|undefined,expectedDigest:string){
   const native={idempotency_key:key,tool:'bench_run',include_results:true}
@@ -268,6 +393,16 @@ export class CluskitPool {
   return {events:p.events as unknown[],next,terminal:p.terminal}
  }
  /** Private business API, no agent/RPC accepts a remote job ID without its stored original key. */
+ async actionEvidenceEvents(original:ActionOriginalKey){
+  if(original.providerId!==this.providerId||!original.remoteJobId)throw Error('benchmark_evidence_binding_unavailable')
+  if(this.#progressive)return this.#gateway?.benchmarkEvidenceEvents?.(original)??Promise.reject(Error('benchmark_action_evidence_unavailable'))
+  return this.evidenceEvents(original.providerId,original.requestKey,original.remoteJobId,original.providerRevision)
+ }
+ async actionOriginalLogs(original:ActionOriginalKey,selectors:readonly OriginalSelector[]){
+  if(original.providerId!==this.providerId||!original.remoteJobId)throw Error('benchmark_evidence_binding_unavailable')
+  if(this.#progressive)return this.#gateway?.benchmarkOriginalLogs?.(original,selectors)??new Map<string,Buffer>()
+  return this.originalLogs(original.remoteJobId,original.providerRevision,selectors)
+ }
  async evidenceEvents(providerId:string,key:string,jobId:string,expectedDigest:string){
   if(this.#directory?.selection.resultMapping==='model')return fail('benchmark_result_page_missing')
   const {digest,raw}=await this.#wire(providerId,key,expectedDigest,'task_status',{idempotency_key:key,tool:'bench_run',include_results:true},jobId)

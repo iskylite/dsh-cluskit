@@ -5,9 +5,11 @@ import { installBusinessCards } from '../packages/plugin-ops-ui/client/biz-cards
 import { AssistantStore } from '../packages/plugin-ops-ui/client/model.ts'
 
 const actions = [
+  'cluskit.action.review',
   'cluskit.discovery.review',
   'cluskit.benchmark.preview',
   'cluskit.pod.delivery_gate',
+  'cluskit.delivery.gate',
   'cluskit.mcp.tool_review',
   'cluskit.workspace.publish',
   'cluskit.chart.metric_view',
@@ -15,7 +17,7 @@ const actions = [
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'
 
-it('removes all six Ops card bodies and restores the native reader on each plugin reload', async () => {
+it('removes all eight Ops card bodies and restores the native reader on each plugin reload', async () => {
   const host = new Context()
   // Only the slot surface is a fixture; the long-lived registry and the two
   // reloadable owners use the pinned host ActionCardRegistry and real Cordis fibers.

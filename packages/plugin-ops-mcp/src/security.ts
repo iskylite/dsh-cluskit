@@ -1,4 +1,4 @@
-import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto'
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto'
 import {readFileSync,lstatSync,mkdirSync,writeFileSync,openSync,closeSync,constants} from 'node:fs'
 import {join} from 'node:path'
 import {AjvJsonSchemaValidator,addFormats} from '@modelcontextprotocol/client/validators/ajv'
@@ -13,6 +13,10 @@ export function canonical(value:unknown):string{
 export const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex')
 export const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 function key(home:string){return readFileSync(join(home,'cluskit','instance.key'))}
+/** An instance-local opaque principal/config fingerprint, never a reusable credential. */
+export function credentialIdentity(home:string,connectionId:string,revision:number,config:unknown,values:Record<string,string>){
+ return createHmac('sha256',key(home)).update(canonical({domain:'cluskit-action-principal-v1',connectionId,revision,config,values})).digest('hex')
+}
 export function seal(home:string,id:string,values:Record<string,string>){
  if(!Object.keys(values).length)return null
  const iv=randomBytes(12),a=createCipheriv('aes-256-gcm',key(home),iv);a.setAAD(Buffer.from('mcp:'+id))

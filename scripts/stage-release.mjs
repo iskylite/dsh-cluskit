@@ -7,7 +7,14 @@ import {resolve,join,dirname,relative,sep,isAbsolute} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
+import {createRequire} from 'node:module'
 const root=dirname(dirname(fileURLToPath(import.meta.url)))
+// Only ship declared patch inputs. Do not copy unrelated local patches into the kit.
+const dependencyInputs=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml',
+ 'patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch']
+const webApp='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app/package.json'
+// SHA-256 of lib/client.js after applying the locked InputHub adapter patch.
+const conversationSha256='05b10de0d5491d0de4b81484f47f211a8bc559e7c751d47548e6e3e13a420f6a'
 const names=['bundle-cluskit','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
 const json=f=>JSON.parse(readFileSync(f,'utf8'))
 const copy=(src,dst)=>{mkdirSync(dirname(dst),{recursive:true});cpSync(src,dst,{recursive:true,verbatimSymlinks:true,errorOnExist:true,force:false,filter:p=>!(p.endsWith('.tsbuildinfo')||p.endsWith('.DS_Store'))})}
@@ -18,8 +25,13 @@ export const requiredProductFiles=Object.freeze([
  'node_modules/@deepseek-ai/dsh/lib/bin.js',
  'node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml',
  'node_modules/@cluskit/bundle-cluskit/control-plane.mjs',
+ 'node_modules/@cluskit/bundle-cluskit/cognition.mjs',
+ 'node_modules/@cluskit/bundle-cluskit/assistant-headless.mjs',
+ 'node_modules/@cluskit/bundle-cluskit/watchdog.mjs',
  'node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md',
- 'node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql',
+ webApp,
+ ...readdirSync(join(root,'packages/plugin-ops-store/migrations')).filter(f=>/^\d{3}_.*\.sql$/u.test(f))
+   .map(f=>'node_modules/@cluskit/plugin-ops-store/migrations/'+f),
  'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js',
  'node_modules/@cluskit/plugin-ops-ui/dist/client.js',
  ...names.filter(n=>n.startsWith('plugin-')).map(n=>'node_modules/@cluskit/'+n+'/dist/index.js'),
@@ -31,14 +43,24 @@ export function verifyProductFiles(directory){
   if(!st?.isFile()||st.size===0)throw Error('missing or invalid published file: '+file)
   if(!inside(realpathSync(path),base))throw Error('published file escaped release root: '+file)
  }
+ // Resolve through the production host, not the UI plugin's devDependencies.
+ const fromWebApp=createRequire(realpathSync(join(base,webApp)))
+ const pkg=fromWebApp.resolve('@deepseek-ai/dsh-client-ui-conversation/package.json')
+ const client=realpathSync(join(dirname(pkg),'lib/client.js'))
+ if(!inside(pkg,base)||!inside(client,base))throw Error('conversation adapter escaped release root')
+ if(createHash('sha256').update(readFileSync(client)).digest('hex')!==conversationSha256)
+  throw Error('unexpected conversation client: the pinned InputHub adapter is required')
 }
-function payloadDigest(dir){
+export function payloadDigest(dir){
  const hash=createHash('sha256'),paths=[]
  const collect=(f)=>{const abs=join(dir,f),st=lstatSync(abs);if(st.isDirectory()){for(const x of readdirSync(abs).sort())if(x!=='node_modules')collect(join(f,x))}
   else if(st.isFile())paths.push(f);else throw Error('product payload must contain regular files: '+f)}
- for(const p of ['profiles','packages','deploy','scripts','package.json','pnpm-lock.yaml','pnpm-workspace.yaml'])collect(p)
+ for(const p of ['profiles','packages','deploy','scripts',...dependencyInputs])collect(p)
  for(const f of paths.sort()){hash.update(f.split(sep).join('/')+'\0');hash.update(createHash('sha256').update(readFileSync(join(dir,f))).digest());}
  return hash.digest('hex')
+}
+export function copyKitInputs(dir){
+ for(const f of [...dependencyInputs,'profiles','scripts/bootstrap-profile.mjs','scripts/stage-release.mjs'])copy(join(root,f),join(dir,f))
 }
 export function stageKit(target){
  const dir=resolve(target)
@@ -53,7 +75,7 @@ export function stageKit(target){
  execFileSync(process.execPath,['scripts/prepare-bundle.ts'],{cwd:root,stdio:'inherit'})
  execFileSync(process.execPath,['scripts/build-plugins.ts'],{cwd:root,stdio:'inherit'})
  mkdirSync(dir,{recursive:true})
- for(const f of ['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','profiles','scripts/bootstrap-profile.mjs','scripts/stage-release.mjs'])copy(join(root,f),join(dir,f))
+ copyKitInputs(dir)
  copy(join(root,'packages/bundle-cluskit/deploy/linux'),join(dir,'deploy/linux'))
  for(const name of names){
   const pkg='packages/'+name,m=json(join(root,pkg,'package.json'))

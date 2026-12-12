@@ -1,3 +1,4 @@
+import {isUtf8} from 'node:buffer'
 import {createHash} from 'node:crypto'
 import {canonicalMcpJson} from '@cluskit/plugin-ops-mcp'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
@@ -80,7 +81,26 @@ function assess(rule:CoverageRule,o:Observed){
  }
  return 'passed'
 }
-function current(tx:CoverageTx,rule:CoverageRule,target:string,o:Observed,now:number){
+// A real maintenance command on a serving member is a durable boundary,
+// even after lifecycle review or case closure. A healthy NHC, an open case
+// or a manual lifecycle edit alone is not one. Match the run's generation
+// (not the current daemon's), exact member and physical key. Read once per
+// report; do not mutate historical results or invalidate unrelated members.
+export function maintenanceFenceIn(tx:CoverageTx,taskId:string){
+ const rows=tx.prepare(`SELECT b.run_id,b.admitted_at,i.target_ref,a.physical_key,max(c.saved_at) boundary
+  FROM benchmark_runs r JOIN benchmark_run_bindings b USING(run_id)
+  JOIN incident_commands c ON c.generation=b.generation AND c.action='maintain'
+  JOIN incident_qualification q ON q.incident_id=c.incident_id AND q.maintained_at=c.saved_at
+  JOIN incidents i ON i.incident_id=q.incident_id
+  JOIN ops_assets a ON a.object_ref=i.target_ref AND a.kind='node'
+  WHERE r.task_id=? AND q.previous_state='in_service' AND json_extract(c.detail_json,'$.stateBefore')='in_service'
+   AND json_extract(c.detail_json,'$.hypothesisId')=q.confirmed_hypothesis_id
+   AND i.target_ref IN (SELECT value FROM json_each(CASE WHEN json_valid(b.binding_json) THEN b.binding_json END,'$.members'))
+  GROUP BY b.run_id,i.target_ref,a.physical_key`).all(taskId)
+ return (runId:string,ref:string,key:string,start=Infinity)=>rows.some(r=>r.run_id===runId&&r.target_ref===ref&&
+  r.physical_key===key&&Number(r.boundary)>=Math.min(Number(r.admitted_at),start))
+}
+function current(tx:CoverageTx,rule:CoverageRule,target:string,o:Observed,now:number,runId:string,blocked:ReturnType<typeof maintenanceFenceIn>){
  if(!Number.isSafeInteger(o.observedAt)||o.observedAt<=0||o.observedAt>now||now-o.observedAt>=rule.acceptanceEvidenceTtlMs)return false
  const since=o.binding.executionStart??o.observedAt
  const asset=tx.prepare('SELECT kind,physical_key,lifecycle_state FROM ops_assets WHERE object_ref=?')
@@ -94,8 +114,8 @@ function current(tx:CoverageTx,rule:CoverageRule,target:string,o:Observed,now:nu
  UNION SELECT e.child_ref FROM m JOIN asset_topology_relations e ON e.parent_ref=m.ref AND e.relation_category='membership') SELECT ref FROM m WHERE ref=?`)
  for(const [i,ref] of rule.memberRefs.entries()){
   const a=asset.get(ref)
-  if(!a||a.kind!=='node'||a.physical_key!==rule.memberKeys[i]||['pending_admission','pending_review','maintenance','retired'].includes(String(a.lifecycle_state))||
-     drift.get(ref,since,since)||changed.get(ref,since)||rule.scopeKind==='group'&&!member.get(target,ref))return false
+  if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||a.physical_key!==rule.memberKeys[i]||['pending_admission','pending_review','maintenance','retired'].includes(String(a.lifecycle_state))||
+     blocked(runId,ref,a.physical_key,Math.min(since,o.observedAt))||drift.get(ref,since,since)||changed.get(ref,since)||rule.scopeKind==='group'&&!member.get(target,ref))return false
  }
  for(const device of rule.deviceIds??[]){
   const byKey=tx.prepare("SELECT object_ref FROM ops_assets WHERE physical_key=? AND kind='accelerator'").all(device)
@@ -112,10 +132,37 @@ export function coverageReport(tx:CoverageTx,input:{taskId:string,targetRef:stri
   FROM benchmark_plan_cells c JOIN benchmark_runs b USING(run_id) JOIN benchmark_steps s USING(step_id)
   WHERE b.task_id=? AND b.target_ref=? ORDER BY c.step_name,c.target_ref,c.cell_id`).all(taskId,targetRef)
  const required=plans.length?tx.prepare('SELECT step_name,target_ref,required_rule_json FROM benchmark_coverage_baselines WHERE task_id=? ORDER BY step_name,target_ref').all(taskId):[]
- const results=tx.prepare(`SELECT r.*,a.provider_id,a.remote_job_id,a.observed_at,a.original_sha256,a.native_result_id,
-  length(a.original_bytes) AS byte_length,a.rule_binding_json,s.step_name
+ const blocked=maintenanceFenceIn(tx,taskId)
+ const results=tx.prepare(`SELECT b.run_id,r.*,a.provider_id,a.remote_job_id,a.observed_at,a.original_sha256,a.native_result_id,
+  a.rule_binding_json,s.step_name
   FROM benchmark_results r JOIN benchmark_result_sources a USING(result_id) JOIN benchmark_steps s USING(step_id)
   JOIN benchmark_runs b USING(run_id) WHERE b.task_id=? AND b.target_ref=? ORDER BY a.observed_at DESC,r.result_id`).all(taskId,targetRef)
+ // Recheck the persisted original, not just its claimed digest/length. Fetch
+ // one bounded blob at a time; the same result can occur in both denominators.
+ // Never cache across snapshots or by digest (different rows can claim it).
+ const originals=new Map<string,string|null>()
+ const readOriginal=tx.prepare(`SELECT a.original_bytes FROM benchmark_result_sources a
+  JOIN benchmark_results r USING(result_id)
+  JOIN benchmark_steps s ON s.step_id=r.step_id AND s.operation_id=r.operation_id AND s.parser_version=r.parser_version
+  JOIN benchmark_runs b ON b.run_id=s.run_id
+  JOIN ops_operations o ON o.operation_id=r.operation_id AND o.task_id=b.task_id AND o.step_id=s.step_id
+   AND o.provider_id=a.provider_id AND o.request_key=a.request_key AND o.remote_job_id=a.remote_job_id
+  JOIN ops_operation_bindings p ON p.operation_id=o.operation_id AND p.provider_revision=a.provider_revision
+  WHERE a.result_id=? AND b.task_id=? AND b.target_ref=? AND a.observed_at>=o.created_at
+   AND (o.kind='benchmark_run' OR (o.kind='action' AND EXISTS(
+    SELECT 1 FROM benchmark_action_steps x JOIN action_operation_links l USING(step_execution_id)
+    WHERE x.step_id=s.step_id AND x.run_id=s.run_id AND l.operation_id=o.operation_id)))
+   AND typeof(a.original_bytes)='blob' AND length(a.original_bytes) BETWEEN 1 AND 262144`)
+ function verifiedOriginal(id:string,sha:unknown){
+  if(!hash(sha))return null
+  const prior=originals.get(id)
+  if(prior!==undefined)return prior
+  const raw=readOriginal.get(id,taskId,targetRef)?.original_bytes
+  const verified=raw instanceof Uint8Array&&isUtf8(raw)&&!raw.includes(0)&&
+   createHash('sha256').update(raw).digest('hex')===sha?sha:null
+  originals.set(id,verified)
+  return verified
+ }
  function cell(row:typeof plans[number],isPlan:boolean):CoverageCell{
   const rule=asRule(decode(row.required_rule_json)),stepName=String(row.step_name),target=String(row.target_ref)
   const base={stepName,targetRef:target,scopeKind:rule?.scopeKind??null}
@@ -127,7 +174,7 @@ export function coverageReport(tx:CoverageTx,input:{taskId:string,targetRef:stri
    const metrics:Record<string,Metric>=Object.create(null)
    for(const [k,v] of Object.entries(m)){const x=record(v);if(x&&finite(x.value)&&token(x.unit))metrics[k]={value:x.value,unit:x.unit}}
    const obs:Observed={resultId:String(r.result_id),operationId:String(r.operation_id),remoteJobId:String(r.remote_job_id),
-    providerId:String(r.provider_id),nativeResultId:String(r.native_result_id),evidenceUri:String(r.evidence_uri),originalSha256:hash(r.original_sha256)&&Number(r.byte_length)>0?r.original_sha256:null,
+    providerId:String(r.provider_id),nativeResultId:String(r.native_result_id),evidenceUri:String(r.evidence_uri),originalSha256:verifiedOriginal(String(r.result_id),r.original_sha256),
     observedAt:Number(r.observed_at),binding:b as unknown as MeasurementBinding,metrics}
    return [{r,obs,assessment:assess(rule,obs)}]
   })
@@ -145,7 +192,7 @@ export function coverageReport(tx:CoverageTx,input:{taskId:string,targetRef:stri
   const expected=mostRecent.obs.binding.expectedRounds??1,
     complete=integer(expected,1,1000)&&rounds.size===expected&&[...rounds.keys()].every(i=>i>=1&&i<=expected)
   const selected=[...rounds.values()].sort((a,b)=>(b.obs.binding.round??1)-(a.obs.binding.round??1)),head=selected[0]!
-  const valid=!conflicts&&complete&&selected.every(x=>x.assessment!=='unverified_original_or_scope'&&x.assessment!=='measurement_unavailable'&&x.r.applicability==='current'&&current(tx,rule,target,x.obs,now))
+  const valid=!conflicts&&complete&&selected.every(x=>x.assessment!=='unverified_original_or_scope'&&x.assessment!=='measurement_unavailable'&&x.r.applicability==='current'&&current(tx,rule,target,x.obs,now,String(x.r.run_id),blocked))
   const passed=valid&&selected.every(x=>x.assessment==='passed')
   return {...base,status:valid?'current':'review_required',reason:conflicts?'conflicting_measurements':!complete?'incomplete_rounds':valid?(passed?'passed':'threshold_not_met'):head.assessment==='passed'?'stale_evidence':head.assessment,
    passed,historical_observation:head.obs,historical_observations:selected.map(x=>x.obs),validUntil:valid?Math.min(...selected.map(x=>x.obs.observedAt+rule.acceptanceEvidenceTtlMs)):null}

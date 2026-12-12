@@ -5,9 +5,9 @@ import {
  prepareSkillUpload,skillDisplayBytes,skillError,skillScopes,skillSelections,skillStateLabel,skillTextBlocks,
  type PreparedUpload,type SkillImportPreview,type SkillStored,type UploadKind,
 } from './settings-skills-model.ts'
-import {Button,Checkbox,IconCloseOutlineRegular,IconPlusOutlineRegular,Modal as DshModal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,CodeBlock,DiffBlock,type DiffBlockLabels,useClipboardCopy,SegmentedControl,IconPlusOutlineRegular,Modal as DshModal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
-import {SettingsDisclosure,SettingsInput,SettingsRadio,SettingsTextarea} from './settings-controls.tsx'
+import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-skills.css'
 
 export type SkillSettingsCall=<T>(uri:string,input:object,signal?:AbortSignal)=>Promise<T>
@@ -30,10 +30,9 @@ function localSignal(parent:AbortSignal|undefined,local:AbortSignal){return pare
 function skillRef({skillId,version}:SkillRef):SkillRef{return {skillId,version}}
 function Notes({value}:{value:string|null}){return value?<p className="cluskit-sk-status" role="status">{value}</p>:null}
 function SkillState({value}:{value:SkillStored['reviewState']}){return <Tag tone={value==='active'?'success':value==='stale'?'warning':'neutral'}>{skillStateLabel[value]}</Tag>}
-function Modal({title,children,onClose,busy=false}:{title:string;children:ReactNode;onClose:()=>void;busy?:boolean}){
- const close=()=>{if(!busy)onClose()}
- return <DshModal open headless title={title} className="cluskit-sk-modal" shortcutModal="cluskit-skill" onClose={close}>
-  <div className="cluskit-sk-modal-header"><h2>{title}</h2><Button variant="ghost" size="sm" className="cluskit-sk-close" aria-label="关闭" disabled={busy} onClick={close}><IconCloseOutlineRegular size={14}/></Button></div>
+function Modal({title,children,footer,onClose,busy=false}:{title:string;children:ReactNode;footer?:ReactNode;onClose:()=>void;busy?:boolean}){
+ return <DshModal open title={title} closeLabel="关闭" className="cluskit-sk-modal" shortcutModal="cluskit-skill"
+  contentClassName="cluskit-sk-body" footer={footer} onClose={()=>{if(!busy)onClose()}}>
   {children}
  </DshModal>
 }
@@ -50,10 +49,46 @@ function inlineText(text:string):ReactNode[]{
  if(at<text.length)out.push(text.slice(at))
  return out
 }
-function Preview({source}:{source:string}){
+const diffLabels:DiffBlockLabels={
+ codeLabel:'SKILL.md',wrapLabel:'自动换行',unwrapLabel:'不换行',copy:'复制差异',copied:'已复制',
+ collapseAria:'收起差异',expandAria:n=>'展开其余 '+n+' 行差异',collapse:'收起差异',expand:n=>'展开其余 '+n+' 行',
+}
+export function SkillSource({content}:{content:string}){
+ // The native block trims one display LF. Keep all original terminators and
+ // copy directly from the archive, never from formatted DOM text.
+ const {copied,onCopy}=useClipboardCopy(content)
+ return <>
+  <Button variant="outline" onClick={onCopy}>{copied?'已复制':'复制原文'}</Button>
+  <div data-testid="cluskit-skill-source">
+   <CodeBlock code={content+'\n'} diff={false} showHeader={false} copyLabel="复制" copiedLabel="已复制"/>
+  </div>
+ </>
+}
+export function SkillComparison({file,prior,version,previous}:{
+ file:FileView;prior:FileView|null;version:number;previous:number|undefined
+}){
+ if(!prior)return <p>正在读取上一版…</p>
+ if(!previous||previous>=version||[file,prior].some(f=>f.path!=='SKILL.md'||f.encoding!=='utf-8'))return <p>没有可对照的主文档。</p>
+ const oldText=prior.content,newText=file.content
+ const terminator=oldText.endsWith('\n')!==newText.endsWith('\n')
+ return <>
+  <h4>上一版 v{previous} 与当前版 v{version}</h4>
+  {oldText===newText?<p>两版原文一致。</p>:<>
+   {terminator&&<p>{newText.endsWith('\n')?'当前版增加了末尾换行。':'当前版移除了末尾换行。'}</p>}
+   <DiffBlock diffs={[{path:'SKILL.md',oldText,newText}]} labels={diffLabels}/>
+  </>}
+  <SettingsDisclosure title="对照两版原文"><div className="cluskit-sk-diff">
+   <div><h4>上一版 v{previous}</h4><SkillSource content={oldText}/></div>
+   <div><h4>当前版 v{version}</h4><SkillSource content={newText}/></div>
+  </div></SettingsDisclosure>
+ </>
+}
+// MarkdownText permits network images and live links. Keep this untrusted
+// archive inert: text nodes and the native plain code viewer only.
+export function Preview({source}:{source:string}){
  return <div className="cluskit-sk-markdown" data-testid="cluskit-skill-inert-preview">
   {skillTextBlocks(source).map((b,i)=>b.kind==='heading'?<div key={i} role="heading" aria-level={Math.min(6,(b.level??1)+2)} className="cluskit-sk-heading">{inlineText(b.text)}</div>
-   :b.kind==='code'?<pre key={i}>{b.text}</pre>
+   :b.kind==='code'?<CodeBlock key={i} code={b.text+'\n'} diff={false} copyLabel="复制" copiedLabel="已复制"/>
    :b.kind==='bullet'?<p key={i} className="cluskit-sk-bullet">{inlineText(b.text)}</p>
    :<p key={i}>{inlineText(b.text)}</p>)}
  </div>
@@ -64,7 +99,7 @@ function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;on
  const [dirty,setDirty]=useState(false),[error,setError]=useState<string|null>(null)
  const input=useRef<HTMLInputElement>(null),change=useRef<AbortController|null>(null)
  const commitKey=useRef<{signature:string;requestKey:string}|null>(null)
- const invalidated=useRef(0),kindGroup=useId(),folder=kind==='directory'||kind==='batch'
+ const invalidated=useRef(0),folder=kind==='directory'||kind==='batch'
  useEffect(()=>()=>change.current?.abort(),[])
  function fresh(next:UploadKind){
   invalidated.current++;change.current?.abort();setKind(next);setUpload(null);setPreview(null);setDirty(false);setChecked([]);setEdit({});setError(null);setBusy(false)
@@ -105,10 +140,15 @@ function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;on
   }catch(e){setError(skillError(e));setDirty(true)}
   finally{setBusy(false)}
  }
- return <Modal title="手动导入 Skill" onClose={onClose} busy={busy}>
-  <div className="cluskit-sk-body">
-   <fieldset className="cluskit-sk-source"><legend>从本机选择文件或目录</legend>{Object.entries(uploadLabels).map(([v,label])=>
-    <SettingsRadio key={v} name={kindGroup} value={v} checked={kind===v} disabled={busy} onChange={()=>fresh(v as UploadKind)}>{label}</SettingsRadio>)}</fieldset>
+ return <Modal title="手动导入 Skill" onClose={onClose} busy={busy} footer={
+  <div className="cluskit-sk-footer"><Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
+   <Button variant="outline" disabled={!upload||busy} onClick={()=>void preflight()}>{busy?'处理中…':'批量离线预检'}</Button>
+   <Button variant="primary" disabled={!preview||busy||!checked.length||dirty||conflict||shared.quarantined} onClick={()=>void commit()}>确认导入 {checked.length} 个草稿</Button></div>
+ }>
+   <fieldset className="cluskit-sk-source"><legend>从本机选择文件或目录</legend>
+    <DshSelect label="从本机选择文件或目录" value={kind} disabled={busy} onChange={fresh}
+     options={(Object.keys(uploadLabels) as UploadKind[]).map(value=>({value,label:uploadLabels[value]}))}/>
+   </fieldset>
    <div className="cluskit-sk-file"><SettingsInput ref={input} key={kind} type="file" aria-label={folder?'选择 Skill 目录':'选择 Skill 文件'} disabled={busy}
     {...(folder?{webkitdirectory:'',multiple:true}:{accept:kind==='zip'?'.zip':'.md'})}
     onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';if(files.length)void choose(files)}}/>
@@ -128,10 +168,6 @@ function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;on
    </div>}
    <aside className="cluskit-sk-note"><strong>导入后只保存为未启用草稿</strong><p>主文档不超过 48 KiB，单文件不超过 1 MiB，单包不超过 128 个文件 / 4 MiB，批量不超过 32 MiB。ZIP 不接受软链、隐藏文件或加密内容。</p><p>脚本、HTML 和 SVG 只存档，不自动提供给模型或执行。更改作用域后需要重新预检。</p></aside>
    <Notes value={error}/>
-  </div>
-  <div className="cluskit-sk-footer"><Button variant="outline" disabled={busy} onClick={onClose}>取消</Button>
-   <Button variant="outline" disabled={!upload||busy} onClick={()=>void preflight()}>{busy?'处理中…':'批量离线预检'}</Button>
-   <Button variant="primary" disabled={!preview||busy||!checked.length||dirty||conflict||shared.quarantined} onClick={()=>void commit()}>确认导入 {checked.length} 个草稿</Button></div>
  </Modal>
 }
 
@@ -169,20 +205,35 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
   }catch(e){setError(skillError(e))}
   finally{setBusy(false)}
  }
+ const viewId=useId()
  function switchView(next:'preview'|'source'|'diff'){setPath('SKILL.md');setTab(next)}
- return <Modal title="Skill 内容与附带资源只读查看器" onClose={onClose} busy={busy}>
-  <div className="cluskit-sk-body">
+ return <Modal title="Skill 内容与附带资源只读查看器" onClose={onClose} busy={busy} footer={
+  <div className="cluskit-sk-footer"><Button variant="outline" disabled={busy} onClick={onClose}>返回 Skill 管理</Button>
+   {row.reviewState==='active'&&<><Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>void change(true)}>为运维助手启用</Button>
+     <Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>void change(false)}>取消助手引用</Button></>}
+   {signed&&row.reviewState==='active'&&restore&&<Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>setAction('rollback')}>回滚至 v{restore.version}</Button>}
+   {signed&&(row.reviewState==='active'||row.reviewState==='stale')&&<Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>setAction('disable')}>停用此 Skill</Button>}
+  </div>
+ }>
    <div className="cluskit-sk-line"><h3>{row.scopeLabel}</h3><SkillState value={row.reviewState}/><span>版本 v{row.version} · <code title={row.sourceSha256}>{short(row.sourceSha256)}</code></span></div>
    {row.reviewState==='stale'&&<p className="cluskit-sk-note">{row.staleReason?reasons[row.staleReason]??'关联依据已变化。':'关联依据已变化。'}助手已停止使用此版本。核对现状、用新证据完成评测后可复审。</p>}
-   <div className="cluskit-sk-tab" aria-label="源码与渲染视图">
-    <Button variant="outline" aria-pressed={tab==='preview'} onClick={()=>switchView('preview')}>渲染预览</Button>
-    <Button variant="outline" aria-pressed={tab==='source'&&path==='SKILL.md'} onClick={()=>switchView('source')}>SKILL.md 原文源码</Button>
-    <Button variant="outline" aria-pressed={tab==='diff'} disabled={!previous} onClick={()=>switchView('diff')}>版本差异{previous?'（对比 v'+previous.version+'）':''}</Button>
-   </div>
-   {!file?<p>正在读取已存档内容…</p>:file.encoding==='base64'?<div className="cluskit-sk-code"><p>二进制内容不执行，仅显示原始 Base64。</p><pre>{file.content}</pre></div>:
+   <SegmentedControl id={viewId} label="源码与渲染视图" value={tab} onChange={switchView}
+    options={[
+     {value:'preview',label:'渲染预览'},
+     {value:'source',label:'SKILL.md 原文源码'},
+     {value:'diff',label:'版本差异'+(previous?'（对比 v'+previous.version+'）':''),disabled:!previous},
+    ]}/>
+   {(['preview','source','diff'] as const).map(mode=><div key={mode} id={viewId+'-'+mode+'-panel'}
+    role="tabpanel" aria-labelledby={viewId+'-'+mode} hidden={mode!==tab} tabIndex={0}>
+    {mode===tab&&<>
+    {path!=='SKILL.md'&&<div className="cluskit-sk-line"><code>{path}</code>
+     <Button variant="outline" onClick={()=>switchView('source')}>返回 SKILL.md 原文</Button></div>}
+   {!file?<p>正在读取已存档内容…</p>:file.encoding==='base64'?<div className="cluskit-sk-code"><p>二进制内容不执行，仅显示原始 Base64。</p><SkillSource content={file.content}/></div>:
     tab==='preview'&&path==='SKILL.md'?<Preview source={file.content}/>:
-    tab==='diff'?<div className="cluskit-sk-diff"><div><h4>上一版 v{previous?.version}</h4><pre>{prior?.content??'正在读取上一版…'}</pre></div>
-    <div><h4>当前版 v{row.version}</h4><pre>{file.content}</pre></div></div>:<pre className="cluskit-sk-code" data-testid="cluskit-skill-source">{file.content}</pre>}
+    tab==='diff'?<SkillComparison file={file} prior={prior} version={row.version} previous={previous?.version}/>:
+    <SkillSource content={file.content}/>}
+    </>}
+   </div>)}
    {detail&&<div className="cluskit-sk-group"><h3>附带资源 · 仅供查看</h3>
     {detail.files.filter(f=>f.path!=='SKILL.md').length===0?<p>该版本没有附带资源。</p>:<ul className="cluskit-sk-list">
      {detail.files.filter(f=>f.path!=='SKILL.md').map(f=><li key={f.path}><strong>{f.path}</strong><span>{roles[f.role]} · {skillDisplayBytes(f.sizeBytes)}</span>
@@ -192,13 +243,6 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
    {action&&<div className="cluskit-sk-confirm"><strong>{action==='rollback'?'确认回滚至 v'+restore?.version+'？':'确认停用此 Skill？'}</strong>
     <Button variant="outline" disabled={busy} onClick={()=>setAction(null)}>取消</Button>
     <Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>void change()}>确认</Button></div>}
-  </div>
-  <div className="cluskit-sk-footer"><Button variant="outline" disabled={busy} onClick={onClose}>返回 Skill 管理</Button>
-   {row.reviewState==='active'&&<><Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>void change(true)}>为运维助手启用</Button>
-     <Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>void change(false)}>取消助手引用</Button></>}
-   {signed&&row.reviewState==='active'&&restore&&<Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>setAction('rollback')}>回滚至 v{restore.version}</Button>}
-   {signed&&(row.reviewState==='active'||row.reviewState==='stale')&&<Button variant="outline" disabled={busy||shared.quarantined} onClick={()=>setAction('disable')}>停用此 Skill</Button>}
-  </div>
  </Modal>
 }
 
@@ -273,7 +317,7 @@ function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:Repla
    {confirm&&<div className="cluskit-sk-confirm"><strong>确认签核这个版本？</strong><Button variant="outline" onClick={()=>setConfirm(false)}>取消</Button>
     <Button variant="outline" disabled={work||shared.quarantined||!eligible} onClick={()=>void sign()}>确认签核</Button></div>}
   </div>}
-  {copy&&edition&&<Modal title="提案 SKILL.md 预览" onClose={()=>setCopy(false)}><div className="cluskit-sk-body"><Preview source={edition.draftMarkdown}/></div></Modal>}
+  {copy&&edition&&<Modal title="提案 SKILL.md 预览" onClose={()=>setCopy(false)}><Preview source={edition.draftMarkdown}/></Modal>}
   <SettingsDisclosure className="cluskit-sk-details" title="从经验建立提案"><form onSubmit={create} className="cluskit-sk-form">
    <div className="cluskit-sk-field"><span>来源经验</span><DshSelect label="来源经验" value={newCandidate} disabled={work||shared.quarantined}
     options={[{value:'',label:'选择来源'},...(state?.candidates.map(c=>({value:c.candidateId,label:c.summary}))??[])]}
