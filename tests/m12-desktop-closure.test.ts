@@ -54,7 +54,7 @@ it('separates candidate and distribution names and preserves the original short 
  expect(plan.package[1].at(-1)).toBe('--comparison-only')
  expect(plan.check).toBeUndefined()
  expect(desktopVersion('0.0.6')).toEqual({shortVersion:upstreamRelease,version:'0.0.6',bundleVersion:'8'})
- expect(comparisonDmgName('0.0.6','arm64')).toBe('DeepSeek-Harness-'+packageVersion+'-arm64-adhoc-comparison-only.dmg')
+ expect(comparisonDmgName('0.0.6','arm64')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-arm64-adhoc-comparison-only.dmg')
 })
 it('refuses any change to the pinned host client even before reading the upstream verifier',async()=>{
  const d=fixture(),file=join(d,'.desktop-build/targets/mac-'+process.arch+'/dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib')

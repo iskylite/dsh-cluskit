@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, createReadStream, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { comparisonDmgName, productVersion, packageVersion, upstreamRelease } from './m12-desktop-version.mjs'
+import { desktopId, comparisonDmgName, productVersion, packageVersion, upstreamRelease } from './m12-desktop-version.mjs'
 
 import { preflightDesktop } from './m12-desktop-stage.mjs'
 import { verifyDesktopSource } from './m12-desktop-closure.mjs'
@@ -70,7 +70,7 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:CSC_|WIN_CSC_|APPLE_|DOWNLOAD_|DSH_DESKTOP_)/iu.test(k)))
   Object.assign(env, {
     CI:'true', CSC_IDENTITY_AUTO_DISCOVERY:'false',
-    DSH_DESKTOP_APP_ID:'com.iskylite.dshcluskit', DSH_DESKTOP_UNSIGNED:'1',
+    DSH_DESKTOP_APP_ID:desktopId, DSH_DESKTOP_UNSIGNED:'1',
     DSH_DESKTOP_TARGET_PLATFORM:'darwin', DSH_DESKTOP_TARGET_ARCH:process.arch,
     DSH_DESKTOP_BUILD_COMMIT:desktopHostPin,
     CLUSKIT_DESKTOP_SOURCE:source, CLUSKIT_DESKTOP_STAGED:staged, CLUSKIT_DESKTOP_OUTPUT:output,

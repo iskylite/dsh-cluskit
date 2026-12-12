@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { _electron, expect } from '@playwright/test'
-import { productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
+import { desktopApp,desktopId,desktopName,upstreamRelease,productVersion, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 import { verifyProductFiles } from './stage-release.mjs'
 import { desktopBlockers } from './m12-desktop-package.mjs'
 
@@ -39,14 +39,14 @@ if(input.endsWith('.dmg')){
  const ownership=lstatSync(install)
  assert.ok(ownership.isDirectory()&&!ownership.isSymbolicLink(), 'App install directory must be a real directory')
  assert.ok((ownership.mode&0o022)===0&&ownership.uid===process.getuid(), 'App install directory must be owned by this user')
- app=join(install,'DeepSeek Harness.app')
+ app=join(install,desktopApp)
  assert.equal(lstatSync(app,{throwIfNoEntry:false}),undefined,'Refusing to replace an existing App')
  const attach=spawnSync('/usr/bin/hdiutil',['attach',input,'-readonly','-nobrowse','-mountpoint',mount],{encoding:'utf8',timeout:120_000})
  assert.equal(attach.status,0,attach.stderr)
  const copyStage=mkdtempSync(join(install,'.opeharness-install-'))
  try{
-  const prepared=join(copyStage,'DeepSeek Harness.app')
-  const copy=spawnSync('/usr/bin/ditto',[join(mount,'DeepSeek Harness.app'),prepared],{encoding:'utf8',timeout:120_000})
+  const prepared=join(copyStage,desktopApp)
+  const copy=spawnSync('/usr/bin/ditto',[join(mount,desktopApp),prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(copy.status,0,copy.stderr)
   const verified=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',prepared],{encoding:'utf8',timeout:120_000})
   assert.equal(verified.status,0,verified.stderr)
@@ -65,7 +65,7 @@ if(input.endsWith('.dmg')){
   assert.equal(detached.status,0,detached.stderr)
  }
 }
-assert.equal(app.split('/').at(-1),'DeepSeek Harness.app')
+assert.equal(app.split('/').at(-1),desktopApp)
 const home = join(log,'dsh-home')
 mkdirSync(home,{mode:0o700})
 // Populate only pinned native Workspace V2 persistence in this test-owned home,
@@ -82,8 +82,8 @@ function appValue(key) {
   assert.equal(call.status,0,call.stderr);return call.stdout.trim()
 }
 const bin = join(app,'Contents','MacOS',appValue('CFBundleExecutable'))
-assert.equal(appValue('CFBundleIdentifier'),'com.iskylite.dshcluskit')
-assert.equal(appValue('CFBundleName'),'DeepSeek Harness')
+assert.equal(appValue('CFBundleIdentifier'),desktopId)
+assert.equal(appValue('CFBundleName'),desktopName)
 const verifiedVersion=verifyDesktopBundleVersion(app,productVersion)
 if(!signatureVerified){
  const signature=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{encoding:'utf8',timeout:120_000})
@@ -127,11 +127,11 @@ const proc=await _electron.launch({executablePath:bin,args:['--lang=zh-CN'],env:
 const nativeChild=proc.process() // ElectronApplication.process() is disposed after real app.quit.
 try{
  const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),versions:{electron:process.versions.electron,node:process.versions.node}}))
- assert.equal(meta.version,productVersion,'Electron must report the exact product prerelease version')
- assert.equal(meta.name,'DeepSeek Harness')
+ assert.equal(meta.version,upstreamRelease,'Electron must report the pinned upstream release')
+ assert.equal(meta.name,desktopName)
  const aboutMenu=await proc.evaluate(({Menu})=>Menu.getApplicationMenu()?.items
   .flatMap(item=>item.submenu?.items??[]).find(item=>item.role==='about')?.label)
- assert.match(aboutMenu??'',/DeepSeek Harness/u,'Native About menu must use the product name')
+ assert.match(aboutMenu??'',/DeepSeek Harness/u,'Preserve upstream About menu')
  console.log('Verified native About menu:',aboutMenu)
  assert.equal(stockSchemeHandler(),priorSchemeHandler,'The stock DSH protocol association was changed')
  assert.equal(meta.userData,join(realpathSync(home),'electron'))

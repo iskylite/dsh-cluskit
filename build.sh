@@ -16,7 +16,7 @@ usage() {
   cat <<'EOF'
 Usage: ./build.sh [options]
 
-仅构建 macOS 桌面版体积对照件。当前缺少原生接管接口，禁止安装和运行。
+仅构建 DeepSeek Harness Next 的 macOS 桌面版体积对照件。当前缺少原生接管接口，禁止安装和运行。
 
 常用选项:
   --comparison-only          必须显式指定，仅用于体积与签名比对，非交付件

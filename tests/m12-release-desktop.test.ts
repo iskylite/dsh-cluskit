@@ -34,6 +34,8 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
   mode:'full',needsUpstream:true}
  const plan=dryRunPlan(c)
  expect(plan.mode).toBe('full')
+ expect(plan.appName).toBe('DeepSeek Harness Next.app')
+ expect(plan.appId).toBe('com.iskylite.dshcluskit.next')
  expect(plan.version).toBe('0.0.6')
  expect(plan.packageVersion).toBe('0.2.3-alpha.4+cluskit.0.0.6')
  expect(plan.upstreamRelease).toBe('0.2.3-alpha.4')
@@ -43,8 +45,8 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
  expect(plan.package[1]).toHaveLength(5)
  expect(plan.package[1][3]).toBe('/tmp/dsh-desktop-<temp>/package-out')
  expect(plan.artifacts).toEqual([
-  '/tmp/never-created/DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg',
-  '/tmp/never-created/DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg.sha256',
+  '/tmp/never-created/DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg',
+  '/tmp/never-created/DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg.sha256',
  ])
  expect(plan.receipt).toBeUndefined()
  expect(plan.acceptanceLog).toBeUndefined()
@@ -55,7 +57,7 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
 })
 
 it('uses the repack App as the fifth packaging argument and gates installed quit on explicit request',()=>{
- const repack='/past release/DeepSeek Harness.app',installedApp='/home/Applications/DeepSeek Harness.app'
+ const repack='/past release/DeepSeek Harness Next.app',installedApp='/home/Applications/DeepSeek Harness Next.app'
  const plan=dryRunPlan({args:parseReleaseArgs([...out,'--repack',repack,'--dry-run','--install','--approve-isolated-quit']),
   checkout:'/repo',tempParent:'/tmp',output:out[1],arch:'x64',upstreamBuilt:'/ready',mode:'repack',needsUpstream:false,repack,installedApp})
  expect(plan.upstreamSetup).toEqual([])
@@ -168,8 +170,8 @@ it('pins the eight first-party manifests, keeping the host dependency version in
 it('preserves stable and numbered alpha release identities while preserving the stock short version and numeric Apple build',()=>{
  expect(productVersionKey).toBe('CluskitReleaseVersion')
  expect(desktopVersion(productVersion)).toEqual({version:'0.0.6',shortVersion:'0.2.3-alpha.4',bundleVersion:'8'})
- expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg')
- expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-x64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-x64-adhoc.dmg')
  expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:'0.2.3-alpha.4',bundleVersion:'1'})
  expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:'0.2.3-alpha.4',bundleVersion:'2'})
  expect(()=>desktopVersion('0.0.7')).toThrow(/positive desktop build number/u)
@@ -184,7 +186,7 @@ it('uses the exact pinned release plus private build metadata only for distribut
  expect(packageVersion).toBe(upstreamRelease+'+cluskit.'+productVersion)
  for(const manifest of ['package.json','apps/desktop/package.json'])
   expect(JSON.parse(readFileSync(resolve('third_party/deepseek-harness',manifest),'utf8')).version).toBe(upstreamRelease)
- expect(desktopDmgName(productVersion,'${arch}')).toBe('DeepSeek-Harness-'+packageVersion+'-${arch}-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'${arch}')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-${arch}-adhoc.dmg')
  expect(linuxRunName(upstreamRelease,productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-amd64.run')
  expect(linuxRunName(upstreamRelease,productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-arm64.run')
  expect(packageVersionFor('1.2.3','0.0.5-alpha01')).toBe('1.2.3+cluskit.0.0.5-alpha01')
@@ -230,10 +232,10 @@ it('retains the pinned icon, welcome and native About sources; rejects substitut
  }
 })
 
-it.skipIf(process.platform!=='darwin')('checks native name, private identity and host version before comparison handoff without launching an App',()=>{
+it.skipIf(process.platform!=='darwin')('checks Next name, private identity and host version before comparison handoff without launching an App',()=>{
  const dir=fixture(),contents=join(dir,'Contents')
  mkdirSync(contents)
- const keys={CFBundleName:'DeepSeek Harness',CFBundleIdentifier:'com.iskylite.dshcluskit',
+ const keys={CFBundleName:'DeepSeek Harness Next',CFBundleExecutable:'DeepSeek Harness Next',CFBundleIdentifier:'com.iskylite.dshcluskit.next',
   CluskitQualification:'comparison-only',CluskitPackageVersion:packageVersion,CluskitReleaseVersion:productVersion,
   CFBundleShortVersionString:upstreamRelease,CFBundleVersion:desktopVersion(productVersion).bundleVersion}
  const check=(patch:Record<string,string>)=>{
@@ -242,8 +244,10 @@ it.skipIf(process.platform!=='darwin')('checks native name, private identity and
   return verifyDesktopBundleVersion(dir,productVersion,{comparison:true})
  }
  expect(check({})).toEqual(desktopVersion(productVersion))
- expect(check({CFBundleDisplayName:'DeepSeek Harness'})).toEqual(desktopVersion(productVersion))
- for(const [key,wrong] of Object.entries({CFBundleName:'OPS Harness',CFBundleDisplayName:'OPS Harness',CFBundleIdentifier:'org.example.incorrect',
+ expect(()=>check({CFBundleURLTypes:'dsh'})).toThrow('Unexpected desktop URL registration')
+ expect(check({CFBundleDisplayName:'DeepSeek Harness Next'})).toEqual(desktopVersion(productVersion))
+ for(const [key,wrong] of Object.entries({CFBundleName:'DeepSeek Harness',CFBundleDisplayName:'DeepSeek Harness',
+  CFBundleExecutable:'DeepSeek Harness',CFBundleIdentifier:'com.iskylite.dshcluskit',
   CFBundleShortVersionString:productVersion,CluskitQualification:'qualified'})){
   expect(()=>check({[key]:wrong})).toThrow(key+' mismatch:')
  }

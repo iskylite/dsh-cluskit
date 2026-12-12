@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'))
+// Only packaging adopts Next. Never rename upstream UI strings, protocol or profile.
+export const desktopName = 'DeepSeek Harness Next'
+export const desktopApp = desktopName+'.app'
+export const desktopId = 'com.iskylite.dshcluskit.next'
+export const comparisonVolume = desktopName+' - Do not install'
 export const productVersion = manifest.version
 export const productVersionKey = 'CluskitReleaseVersion'
 
@@ -36,7 +41,7 @@ export function desktopVersion(version) {
 }
 
 export function desktopDmgName(version,arch) {
-  return `DeepSeek-Harness-${packageVersionFor(upstreamRelease,desktopVersion(version).version)}-${arch}-adhoc.dmg`
+  return `${desktopName.replaceAll(' ','-')}-${packageVersionFor(upstreamRelease,desktopVersion(version).version)}-${arch}-adhoc.dmg`
 }
 
 export function comparisonDmgName(version,arch) {
@@ -46,11 +51,12 @@ export function comparisonDmgName(version,arch) {
 export function verifyDesktopBundleVersion(app,version,{comparison=false}={}) {
   const expected = desktopVersion(version)
   // Comparison builds skip the launch check. Validate the private identifier
-  // and unmodified upstream name here, before releasing even a comparison receipt.
+  // and separate Next product name here, before releasing even a comparison receipt.
   const info = JSON.parse(execFileSync('/usr/bin/plutil',['-convert','json','-o','-',join(app,'Contents','Info.plist')],{encoding:'utf8'}))
+  if (Object.hasOwn(info,'CFBundleURLTypes')) throw new Error('Unexpected desktop URL registration')
   const keys = {
-    CFBundleIdentifier:'com.iskylite.dshcluskit',CFBundleName:'DeepSeek Harness',
-    ...(Object.hasOwn(info,'CFBundleDisplayName')?{CFBundleDisplayName:'DeepSeek Harness'}:{}),
+    CFBundleIdentifier:desktopId,CFBundleName:desktopName,CFBundleExecutable:desktopName,
+    ...(Object.hasOwn(info,'CFBundleDisplayName')?{CFBundleDisplayName:desktopName}:{}),
     CluskitQualification:comparison?'comparison-only':'qualified',CluskitPackageVersion:packageVersionFor(upstreamRelease,version),
     [productVersionKey]:expected.version,CFBundleShortVersionString:expected.shortVersion,CFBundleVersion:expected.bundleVersion,
   }

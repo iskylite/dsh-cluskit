@@ -119,10 +119,10 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 
 默认输出到 `dist/`，不覆盖已有文件。以 arm64 为例：
 
-- `DeepSeek-Harness-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
+- `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
 - `comparison-only-receipt.json` 标明 `comparisonOnly: true`、`qualified: false` 和阻塞原因。构建成功不等于正式验收通过。
 
-App 沿用上游名称 **DeepSeek Harness**、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.6`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.6`，构建号独立为 `CFBundleVersion=8`。
+macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。独立名称和 ID 不会隔离上游启动时的 `dsh://` 注册与默认 Profile，禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.6`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.6`，构建号独立为 `CFBundleVersion=8`。
 
 **维护者：Linux 发行流程（延期，本轮不执行）。** 在干净产品工作树准备 Node 24.22.3 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
 

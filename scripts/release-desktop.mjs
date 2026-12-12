@@ -6,11 +6,10 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { desktopBlockers, desktopHostPin as host } from './m12-desktop-package.mjs'
-import { desktopDmgName, comparisonDmgName, productVersion, packageVersion, upstreamRelease, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
+import { desktopApp as appName, desktopId, desktopDmgName, comparisonDmgName, productVersion, packageVersion, upstreamRelease, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const node = '24.22.3'
-const appName = 'DeepSeek Harness.app'
 const sha256 = /^[0-9a-f]{64}$/u
 const help = `Usage: pnpm release:desktop --output <new-absolute-directory> [options]
 
@@ -241,7 +240,7 @@ export function dryRunPlan(c) {
   const scratch = join(c.tempParent,'dsh-desktop-<temp>')
   const dmgName = (c.args['comparison-only'] ? comparisonDmgName : desktopDmgName)(productVersion,c.arch)
   return {
-    dryRun:true, qualified:false, blocked:!c.args['comparison-only'], blockedBy:desktopBlockers, version:productVersion, packageVersion, upstreamRelease, mode:c.mode, arch:c.arch, node, host, target:c.args.target, output:c.output,
+    dryRun:true, appName, appId:desktopId, qualified:false, blocked:!c.args['comparison-only'], blockedBy:desktopBlockers, version:productVersion, packageVersion, upstreamRelease, mode:c.mode, arch:c.arch, node, host, target:c.args.target, output:c.output,
     upstreamBuilt:c.upstreamBuilt, upstreamPreparation:c.needsUpstream ? 'build into cache' : 'reuse verified checkout',
     upstreamSetup:c.needsUpstream ? setupSteps(c,join(dirname(c.upstreamBuilt),'.preparing-<temp>','upstream')) : [],
     beforePackage:'Verify the untouched pinned desktop runtime and stage only the external Cluskit overlay.',
@@ -374,7 +373,7 @@ async function main() {
       moveArtifact(receipt.dmg+'.sha256',dmgSha256File)
     }
     const receiptPath = join(c.output,'comparison-only-receipt.json')
-    const result = {qualified:false, comparisonOnly:true,toolsSha256:toolDigest(c.checkout), runtimeManifest:receipt.runtimeManifest,
+    const result = {appName,appId:desktopId,qualified:false, comparisonOnly:true,toolsSha256:toolDigest(c.checkout), runtimeManifest:receipt.runtimeManifest,
       blockedBy:desktopBlockers,version,packageVersion,upstreamRelease,macVersion,mode:c.mode,arch:c.arch,node,host,sourceBase,payloadSha256,lockSha256,
       ...(dmgOnly
         ? {...comparisonPaths(c.output,{dmg,dmgSha256File}),dmgBytes}
