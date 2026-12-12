@@ -10,15 +10,17 @@ OUT_DIR="$DEFAULT_OUT_DIR"
 CUSTOM_RELEASE_OUTPUT=""
 DRY_RUN=0
 COMPARISON=0
+LOCAL_CHECK=0
 FORWARD_ARGS=()
 
 usage() {
   cat <<'EOF'
 Usage: ./build.sh [options]
 
-仅构建 DeepSeek Harness Next 的 macOS 桌面版体积对照件。当前缺少原生接管接口，禁止安装和运行。
+构建 DeepSeek Harness Next 的 macOS 本机验收包或体积对照件。正式发布仍需原生接口验收。
 
 常用选项:
+  --local-check              构建含运维助手的本机 DMG 并隔离验收，不安装
   --comparison-only          必须显式指定，仅用于体积与签名比对，非交付件
   --offline                  离线模式（传给 release-desktop.mjs 的 pnpm --offline）
   --install / --repack / --check   暂停，--fast、--no-check 不解除限制
@@ -41,6 +43,11 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       usage
       exit 0
+      ;;
+    --local-check)
+      LOCAL_CHECK=1
+      FORWARD_ARGS+=("$1")
+      shift
       ;;
     --comparison-only)
       COMPARISON=1
@@ -213,4 +220,8 @@ if [[ -z "$CUSTOM_RELEASE_OUTPUT" ]]; then
   shopt -u nullglob
 fi
 
-echo "==> 对照构建完成（非交付件，禁止安装或运行），耗时 ${ELAPSED}s"
+if [[ "$LOCAL_CHECK" -eq 1 ]]; then
+  echo "==> 本机 DMG 隔离验收通过，未安装，耗时 ${ELAPSED}s"
+else
+  echo "==> 对照构建完成（非交付件，禁止安装或运行），耗时 ${ELAPSED}s"
+fi

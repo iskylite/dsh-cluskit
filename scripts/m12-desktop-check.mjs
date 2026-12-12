@@ -15,7 +15,8 @@ import { desktopBlockers } from './m12-desktop-package.mjs'
 
 // Direct invocation must not mount/copy a DMG, create an installation tree
 // or start a desktop host that can register dsh:// before it is qualified.
-if (desktopBlockers.length) throw Error('Not qualified: '+desktopBlockers.join(', '))
+const local = process.argv.includes('--local-check')
+if (desktopBlockers.length && (!local || process.argv.includes('--install') || process.argv.includes('--approve-isolated-quit'))) throw Error('Not qualified: '+desktopBlockers.join(', '))
 const input = realpathSync(process.argv[2] ?? '')
 assert.equal(process.platform,'darwin')
 assert.equal(process.versions.node,'24.22.3')
@@ -24,7 +25,7 @@ const approving=process.argv.includes('--approve-isolated-quit')
 if(approving)assert.ok(!installing&&input.endsWith('.app')&&!process.argv.includes('--boot-only'),
  'An approved active-quit test can only run from an existing App with a new isolated test profile.')
 const expectedSeal=process.argv.find(value=>value.startsWith('--expected-seal='))?.slice('--expected-seal='.length)
-if(installing)assert.match(expectedSeal??'',/^[0-9a-f]{64}$/u,'Real installation requires the exact expected first-party seal')
+if(installing || local)assert.match(expectedSeal??'',/^[0-9a-f]{64}$/u,'Real installation requires the exact expected first-party seal')
 const log = realpathSync(mkdtempSync(join(tmpdir(),'opeharness-m12-native-')))
 function productSeal(appPath){
  return JSON.parse(readFileSync(join(appPath,'Contents','Resources','cluskit','release.json'),'utf8'))
@@ -52,7 +53,7 @@ if(input.endsWith('.dmg')){
   assert.equal(verified.status,0,verified.stderr)
   const stagedSeal=productSeal(prepared)
   assert.equal(stagedSeal.version,productVersion)
-  verifyDesktopBundleVersion(prepared,productVersion)
+  verifyDesktopBundleVersion(prepared,productVersion,{local})
   if(expectedSeal)assert.equal(stagedSeal.payloadSha256,expectedSeal,'Mounted artifact is not the final qualified release')
   assert.equal(lstatSync(app,{throwIfNoEntry:false}),undefined,'App destination is no longer empty')
   renameSync(prepared,app)
@@ -66,7 +67,7 @@ if(input.endsWith('.dmg')){
  }
 }
 assert.equal(app.split('/').at(-1),desktopApp)
-const home = join(log,'dsh-home')
+const home = join(log,'.dsh-cluskit-next')
 mkdirSync(home,{mode:0o700})
 // Populate only pinned native Workspace V2 persistence in this test-owned home,
 // so stock first-start does not create/reuse the user's Documents workspace.
@@ -84,7 +85,7 @@ function appValue(key) {
 const bin = join(app,'Contents','MacOS',appValue('CFBundleExecutable'))
 assert.equal(appValue('CFBundleIdentifier'),desktopId)
 assert.equal(appValue('CFBundleName'),desktopName)
-const verifiedVersion=verifyDesktopBundleVersion(app,productVersion)
+const verifiedVersion=verifyDesktopBundleVersion(app,productVersion,{local})
 if(!signatureVerified){
  const signature=spawnSync('/usr/bin/codesign',['--verify','--deep','--strict',app],{encoding:'utf8',timeout:120_000})
  assert.equal(signature.status,0,signature.stderr)
@@ -92,6 +93,17 @@ if(!signatureVerified){
 assert.equal(existsSync(join(app,'Contents','Resources','app-update.yml')),false,'Derivative must not point at the stock updater')
 const resources=join(app,'Contents','Resources'), product=join(resources,'cluskit')
 verifyProductFiles(product)
+if (local) {
+ const icon = readFileSync(new URL('../packages/bundle-cluskit/assets/next-icon-macos.png',import.meta.url))
+ assert.ok(readFileSync(join(resources,'icon.png')).equals(icon),'Next app icon mismatch')
+ const icns=join(resources,appValue('CFBundleIconFile'))
+ assert.ok(lstatSync(icns).isFile(),'Missing macOS icon')
+ const decoded=join(log,'Next.iconset')
+ const unpack=spawnSync('/usr/bin/iconutil',['--convert','iconset','-o',decoded,icns],{encoding:'utf8'})
+ assert.equal(unpack.status,0,unpack.stderr)
+ assert.ok(existsSync(join(decoded,'icon_512x512@2x.png')))
+ console.log('Verified Next macOS icon:',decoded)
+}
 // Resolve every daemon import using the delivered Node and product packages, never developer dependencies or credentials.
 const daemonProbe=spawnSync(join(resources,'runtime/primary-runtime/dependencies/node/bin/node'),
  [join(product,'packages/bundle-cluskit/control-plane.mjs'),'--help'],
@@ -123,10 +135,10 @@ function stockSchemeHandler(){
  return read.stdout.trim()
 }
 const priorSchemeHandler=stockSchemeHandler()
-const proc=await _electron.launch({executablePath:bin,args:['--lang=zh-CN'],env:{...controlledEnvironment,...fixtureEnv,DSH_HOME:home,DSH_DESKTOP_DIAGNOSTIC_FILE:join(log,'diagnostic.txt')},timeout:120_000})
+const proc=await _electron.launch({executablePath:bin,args:['--lang=zh-CN'],env:{...controlledEnvironment,...fixtureEnv,CLUSKIT_NEXT_TEST_ROOT:log,DSH_HOME:home,DSH_DESKTOP_DIAGNOSTIC_FILE:join(log,'diagnostic.txt')},timeout:120_000})
 const nativeChild=proc.process() // ElectronApplication.process() is disposed after real app.quit.
 try{
- const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),versions:{electron:process.versions.electron,node:process.versions.node}}))
+ const meta=await proc.evaluate(({app})=>({name:app.getName(),version:app.getVersion(),userData:app.getPath('userData'),sessionData:app.getPath('sessionData'),agents:process.env.DSH_AGENTS_HOME,versions:{electron:process.versions.electron,node:process.versions.node}}))
  assert.equal(meta.version,upstreamRelease,'Electron must report the pinned upstream release')
  assert.equal(meta.name,desktopName)
  const aboutMenu=await proc.evaluate(({Menu})=>Menu.getApplicationMenu()?.items
@@ -135,6 +147,8 @@ try{
  console.log('Verified native About menu:',aboutMenu)
  assert.equal(stockSchemeHandler(),priorSchemeHandler,'The stock DSH protocol association was changed')
  assert.equal(meta.userData,join(realpathSync(home),'electron'))
+ assert.equal(meta.sessionData,meta.userData)
+ assert.equal(meta.agents,join(home,'agents'))
  assert.deepEqual(meta.versions,{electron:'44.11.5',node:'24.22.3'})
  const doc=JSON.parse(readFileSync(join(home,'profiles','desktop','package.json'),'utf8'))
  assert.ok(doc.dsh.profile.bundles.includes('@deepseek-ai/dsh-desktop-host'))
@@ -198,16 +212,26 @@ try{
  await expect(nativeInput).toHaveCount(1)
  await expect(nativeInput).toBeVisible()
  console.log('PASS unique assistant entry, openAssistant HTTP 200 ok, policy, task panel and one native composer',new Date().toISOString())
- const brand=workspace.locator('[data-slot="sidebar.brand.name"][data-plugin="@deepseek-ai/dsh-client-ui-sidebar"] [data-copy-version]')
- const mark=workspace.locator('[data-slot="sidebar.brand.mark"][data-plugin="@deepseek-ai/dsh-client-ui-sidebar"] [data-copy-version] svg')
+ const official='[data-plugin="@deepseek-ai/dsh-client-ui-brand-official"]'
+ const wordmark=workspace.locator('[data-slot="sidebar.brand.name"][data-plugin="@cluskit/plugin-ops-ui"] svg[viewBox="0 0 188 24"]')
+ const brand=wordmark.locator('svg')
+ const badge=wordmark.locator('g[transform="translate(155.348 5.5)"]')
+ const mark=workspace.locator('[data-slot="sidebar.brand.mark"]'+official+' svg')
+ const lettering=readFileSync(new URL('../third_party/deepseek-harness/packages/client/ui-primitives/src/client/BrandWordmark.tsx',import.meta.url),'utf8')
+ const paths=Array.from(lettering.matchAll(/<path d="([^"]+)"/gu),match=>match[1])
+ assert.equal(paths.length,17)
  const fish=/FISH_LOGO_PATH = '([^']+)'/u.exec(readFileSync(new URL('../third_party/deepseek-harness/packages/client/ui-primitives/src/client/FishLogo.tsx',import.meta.url),'utf8'))?.[1]
  assert.ok(fish)
  const nativeVersion='0.2.3-alpha.4-'+productSeal(app).host.slice(0,7)
  const verifySidebar=async()=>{
   await expect(workspace.locator('[data-cluskit-wordmark],[data-cluskit-brand-mark],[data-cluskit-version]')).toHaveCount(0)
   await expect(brand).toBeVisible()
-  await expect(brand.locator(':scope > span').first()).toHaveText(/^DSH (?:本地构建|Local Build)$/u)
-  await expect(brand.locator(':scope > span').nth(1)).toHaveText(nativeVersion)
+  await expect(workspace.locator('[data-slot^="sidebar.brand."] [data-copy-version]')).toHaveCount(0)
+  await expect(badge.locator(':scope > path')).toHaveAttribute('fill','#F5222D')
+  await expect(badge.locator('g[fill="white"] path')).toHaveCount(4)
+  await expect(brand).toHaveAttribute('viewBox','26 0 156 24')
+  await expect(brand.locator('rect[width="52"][height="14"]')).toHaveCount(1)
+  assert.deepEqual(await brand.locator('path').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d'))),paths)
   await expect(mark).toBeVisible()
   await expect(mark).toHaveAttribute('viewBox','0 0 23.16 17.04')
   await expect(mark.locator('path')).toHaveAttribute('d',fish)
@@ -238,6 +262,9 @@ try{
   const box=el.getBoundingClientRect()
   return box.x>=0&&box.width>0&&el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
  })).toBe(true)
+ const box=await wordmark.boundingBox()
+ assert.ok(box && box.width===188 && box.height===24,'Unexpected native wordmark size')
+ await workspace.screenshot({path:join(log,'Next-sidebar.png'),clip:{x:0,y:0,width:280,height:145},animations:'disabled'})
  await workspace.screenshot({path:join(log,'M12-Desktop-真实窗口.png'),animations:'disabled'})
  console.log('PASS packaged Desktop title, visible personal assistant and private Workspace 1280×820:',log)
  if(!process.argv.includes('--boot-only')){
@@ -371,4 +398,5 @@ try{
  process.exitCode=1
 }finally{
  if(nativeChild.exitCode===null&&nativeChild.signalCode===null) nativeChild.kill('SIGKILL')
+ assert.equal(stockSchemeHandler(),priorSchemeHandler,'DSH protocol owner changed after launch')
 }

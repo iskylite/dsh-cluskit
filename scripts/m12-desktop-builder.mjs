@@ -1,9 +1,11 @@
 /* Build an independently packaged product using the pinned stock Electron shell. */
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { verifyProductFiles } from './stage-release.mjs'
+import { mkdirSync, existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { desktopId as appId, desktopName, comparisonVolume, comparisonDmgName, packageVersion, desktopVersion, productVersion, productVersionKey } from './m12-desktop-version.mjs'
+import { desktopId as appId, desktopName, comparisonVolume, comparisonDmgName, localDmgName, packageVersion, desktopVersion, productVersion, productVersionKey } from './m12-desktop-version.mjs'
 import { stageDesktopClosure } from './m12-desktop-closure.mjs'
 
 const absolute = name => {
@@ -27,8 +29,10 @@ if (upstream.productName !== 'DeepSeek Harness' || upstream.mac.icon !== join(ap
 if (upstream.appId!==appId || upstream.extraMetadata?.dshDesktopAppId!==appId) throw Error('Unexpected desktop application ID')
 const builds = { directory: ['dir'], dmg: ['dmg'] }
 const targets = builds[process.env.CLUSKIT_DESKTOP_TARGET ?? 'dmg']
-if (process.env.CLUSKIT_DESKTOP_COMPARISON !== '1' || !targets || process.env.DSH_DESKTOP_UNSIGNED !== '1' || process.env.DSH_DESKTOP_APP_ID !== appId)
+const integrated = process.env.CLUSKIT_DESKTOP_COMPARISON === '0'
+if ((!integrated && process.env.CLUSKIT_DESKTOP_COMPARISON !== '1') || !targets || process.env.DSH_DESKTOP_UNSIGNED !== '1' || process.env.DSH_DESKTOP_APP_ID !== appId)
   throw new Error('Cluskit Desktop requires an explicit local ad-hoc build with its own bundle ID.')
+const nextIcon = join(import.meta.dirname,'../packages/bundle-cluskit/assets/next-icon-macos.png')
 const local = createRequire(join(app, 'package.json'))
 const runtimeVersion = local('electron/package.json').version
 if (runtimeVersion !== '44.11.5') throw new Error('Unexpected Electron runtime version.')
@@ -40,9 +44,11 @@ if (upstream.publish || upstream.extraMetadata.dshMandatoryUpdatePolicy)
 export default {
   ...upstream,
   appId, productName:desktopName, executableName:desktopName,
+  extraResources: upstream.extraResources.map(resource =>
+    integrated && resource.to === 'icon.png' ? { ...resource, from:nextIcon } : resource),
   extraMetadata:{...upstream.extraMetadata,productName:desktopName,main},
   files: [...upstream.files, { from: import.meta.dirname, to: 'lib', filter: launcher }],
-  artifactName: comparisonDmgName(release.version,'${arch}').replace(/\.dmg$/u,'.${ext}'),
+  artifactName: (integrated ? localDmgName : comparisonDmgName)(release.version,'${arch}').replace(/\.dmg$/u,'.${ext}'),
   directories: { ...upstream.directories, output },
   // The derivative package must not advertise the same custom URL handler as the stock installed App.
   protocols: [],
@@ -61,15 +67,27 @@ export default {
         throw new Error('Unexpected Next archive content: ' + name)
     }
     const destination = join(resources, 'cluskit')
-    console.error('Desktop runtime packages:',stageDesktopClosure(staged,destination))
+    if (integrated) {
+      const { nextClientPaths } = await import('./next-input-adapter.mjs')
+      const runtime = join(app,'.desktop-build','targets','mac-'+process.arch)
+      for (const path of nextClientPaths) {
+        const client = 'dsh/' + path
+        if (!extractFile(archive,client).equals(readFileSync(join(runtime,client))))
+          throw Error('Packaged Desktop client mismatch: ' + path)
+      }
+      mkdirSync(join(destination,'scripts'),{recursive:true})
+      for (const path of ['release.json','profiles','packages','node_modules','scripts/bootstrap-profile.mjs'])
+        execFileSync('/usr/bin/ditto',[join(staged,path),join(destination,path)])
+      verifyProductFiles(destination)
+    } else console.error('Desktop runtime packages:',stageDesktopClosure(staged,destination))
   },
-  mac: { ...upstream.mac, target: targets, helperBundleId:appId+'.helper',
+  mac: { ...upstream.mac, icon:integrated ? nextIcon : upstream.mac.icon, target: targets, helperBundleId:appId+'.helper',
     bundleShortVersion: release.shortVersion, bundleVersion: release.bundleVersion,
-    extendInfo: { ...upstream.mac.extendInfo, [productVersionKey]:release.version, CluskitPackageVersion:packageVersion, CluskitQualification:'comparison-only' },
+    extendInfo: { ...upstream.mac.extendInfo, [productVersionKey]:release.version, CluskitPackageVersion:packageVersion, CluskitQualification:integrated?'local-check':'comparison-only' },
     notarize: false, identity: '-' },
   // Do not use dmg-builder's default drag-to-Applications layout for a
   // comparison image. This is a warning, not an OS-level installation lock.
-  dmg: { ...upstream.dmg, format: 'UDZO', sign: false, writeUpdateInfo: false,
+  dmg: integrated ? { ...upstream.dmg, title: desktopName+' Local', format:'UDZO', sign:false, writeUpdateInfo:false } : { ...upstream.dmg, format: 'UDZO', sign: false, writeUpdateInfo: false,
     title: comparisonVolume, backgroundColor: '#FFF7E3',
     window: { width: 520, height: 280 }, contents: [{type:'file',x:260,y:120}],
   },

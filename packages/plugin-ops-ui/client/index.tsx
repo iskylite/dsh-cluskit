@@ -21,6 +21,7 @@ import {PolicyPicker} from './policy-picker.tsx'
 import {mountOpsTurnError} from './ops-error-view.tsx'
 import {mountOpsPressure} from './context-pressure.tsx'
 import {assistantHeroRules,installNewSessionNavigation,type WorkspaceList} from './session-navigation.tsx'
+import {installNextWordmark} from './next-wordmark.tsx'
 import {installDock} from './dock.tsx'
 import {Button,DisclosureRow,IconAgentPresetOutlineRegular,IconChecklistOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {installBusinessCards} from './biz-cards.tsx'
@@ -234,6 +235,7 @@ function Opening({open}:{open:(signal:AbortSignal,progress:(phase:'connect'|'ope
 }
 export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
+ installNextWordmark(slots)
  // Stock hosts without a submission adapter can only explain the missing capability.
  // Do not mount any assistant state, input handlers, or active settings on that path.
  const conversation=ctx.get('conversation') as unknown as {input:object}

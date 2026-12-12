@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, createReadStream, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { desktopId, comparisonDmgName, productVersion, packageVersion, upstreamRelease } from './m12-desktop-version.mjs'
+import { desktopId, comparisonDmgName, localDmgName, productVersion, packageVersion, upstreamRelease } from './m12-desktop-version.mjs'
 
 import { preflightDesktop } from './m12-desktop-stage.mjs'
 import { verifyDesktopSource } from './m12-desktop-closure.mjs'
@@ -42,7 +42,8 @@ export function verifyNativeDesktopBrand(source) {
 }
 
 export async function packageDesktop(upstream, stage, destination, target = 'dmg', comparison) {
-  if (comparison!=='--comparison-only' || process.env.CLUSKIT_DESKTOP_CHECK_BEFORE_DMG==='1')
+  const integrated = comparison==='--local-check'
+  if ((!integrated && comparison!=='--comparison-only') || process.env.CLUSKIT_DESKTOP_CHECK_BEFORE_DMG==='1')
     throw Error('Unqualified isolation build only. No launch, installation or repack. '+desktopBlockers.join(', '))
   if (process.platform !== 'darwin' || !['x64','arm64'].includes(process.arch) || !['dmg','directory'].includes(target))
     throw new Error('This builder requires a matching macOS build host and a dmg or directory target.')
@@ -61,7 +62,11 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
   if (release.product !== 'dsh-cluskit' || release.version !== productVersion || release.host !== desktopHostPin || release.node !== '24.22.3' || release.platform !== 'darwin' || release.arch !== process.arch ||
       !/^[0-9a-f]{64}$/u.test(release.payloadSha256))
     throw new Error('Desktop requires a seal from the same pinned Mac platform and architecture.')
-  preflightDesktop(staged)
+  if (integrated) {
+    const { verifyProductFiles, payloadDigest } = await import('./stage-release.mjs')
+    verifyProductFiles(staged)
+    if (payloadDigest(staged) !== release.payloadSha256) throw Error('Changed sealed payload')
+  } else preflightDesktop(staged)
   // mkdir the leaf exclusively, even if a concurrent process creates it after validation.
   mkdirSync(dirname(output), { recursive:true })
   mkdirSync(output)
@@ -74,10 +79,16 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
     DSH_DESKTOP_TARGET_PLATFORM:'darwin', DSH_DESKTOP_TARGET_ARCH:process.arch,
     DSH_DESKTOP_BUILD_COMMIT:desktopHostPin,
     CLUSKIT_DESKTOP_SOURCE:source, CLUSKIT_DESKTOP_STAGED:staged, CLUSKIT_DESKTOP_OUTPUT:output,
-    CLUSKIT_DESKTOP_TARGET:target, CLUSKIT_DESKTOP_COMPARISON:'1',
+    CLUSKIT_DESKTOP_TARGET:target, CLUSKIT_DESKTOP_COMPARISON:integrated?'0':'1',
   })
   verifyNativeDesktopBrand(source)
-  const runtimeManifest = await verifyDesktopSource(app)
+  let runtimeManifest = await verifyDesktopSource(app)
+  let verifyRuntime = verifyDesktopSource
+  if (integrated) {
+    const { stageNextInput, verifyNextInput } = await import('./next-input-adapter.mjs')
+    runtimeManifest = await stageNextInput(app, staged)
+    verifyRuntime = verifyNextInput
+  }
   console.error('Pinned upstream runtime SHA256:',runtimeManifest)
   const main=join(app,'lib','main.js')
   if (realpathSync(main)!==main) throw new Error('Packaged Desktop entry escaped scratch tree.')
@@ -93,10 +104,10 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
   const buildArgs = ['exec','electron-builder','--config',join(toolFolder,'m12-desktop-builder.mjs'),'--mac','--'+process.arch,'--publish','never']
   if (target==='directory') buildArgs.push('--dir')
   execFileSync('pnpm', buildArgs, {cwd:app,env,stdio:'inherit'})
-  if (runtimeManifest !== await verifyDesktopSource(app)) throw Error('Host changed during desktop packaging')
+  if (runtimeManifest !== await verifyRuntime(app)) throw Error('Host changed during desktop packaging')
   const qualification = {qualified:false,blockedBy:desktopBlockers,packageVersion,upstreamRelease,runtimeManifest}
   if (target==='directory') return {directory:output,version:release.version,...qualification}
-  const dmg = join(output,comparisonDmgName(release.version,process.arch))
+  const dmg = join(output,(integrated ? localDmgName : comparisonDmgName)(release.version,process.arch))
   execFileSync('/usr/bin/hdiutil', ['verify',dmg], {stdio:'inherit'})
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(dmg)) hash.update(chunk)
@@ -106,6 +117,6 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
 }
 if (import.meta.main) {
   const [source,stage,dest,target,comparison,...rest] = process.argv.slice(2)
-  if (!source || !stage || !dest || rest.length) throw new Error('Usage: node scripts/m12-desktop-package.mjs <built-pinned-upstream> <sealed-mac-kit> <new-output> <directory|dmg> --comparison-only')
+  if (!source || !stage || !dest || rest.length) throw new Error('Usage: node scripts/m12-desktop-package.mjs <built-pinned-upstream> <sealed-mac-kit> <new-output> <directory|dmg> <--comparison-only|--local-check>')
   console.log(JSON.stringify(await packageDesktop(source,stage,dest,target,comparison),null,2))
 }

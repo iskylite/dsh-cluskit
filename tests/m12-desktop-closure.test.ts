@@ -152,3 +152,18 @@ it('keeps comparison references valid after build.sh moves the output directory'
  expect(resolve(b,receipt.dmgSha256File)).toBe(join(b,'comparison-only.dmg.sha256'))
  expect(()=>comparisonPaths(a,{dmg:join(b,'unknown.dmg')})).toThrow(/outside output/)
 })
+
+it('stages the complete desktop kit and requires isolated DMG acceptance for a local build',()=>{
+ const args=parseReleaseArgs([...out,'--local-check','--offline'])
+ const plan=dryRunPlan({args,checkout:'/repo',arch:'arm64',tempParent:'/tmp',output:out[1],upstreamBuilt:'/stock',needsUpstream:false})
+ expect(plan.qualified).toBe(false)
+ expect(plan.blocked).toBe(false)
+ expect(plan.stage[1].slice(0,2)).toEqual(['/repo/scripts/stage-release.mjs','kit'])
+ expect(plan.seal[1][1]).toBe('seal')
+ expect(plan.preflight[1][0]).toBe('/repo/scripts/m12-release-preflight.mjs')
+ expect(plan.package[1]).toContain('--local-check')
+ expect(plan.check[1]).toContain('--local-check')
+ expect(plan.artifacts[0]).toMatch(/-local\.dmg$/)
+ for(const flags of [['--no-check'],['--comparison-only'],['--install'],['--repack','/tmp/a.app'],['--target','directory']])
+   expect(()=>parseReleaseArgs([...out,'--local-check',...flags])).toThrow()
+})

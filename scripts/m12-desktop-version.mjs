@@ -44,11 +44,15 @@ export function desktopDmgName(version,arch) {
   return `${desktopName.replaceAll(' ','-')}-${packageVersionFor(upstreamRelease,desktopVersion(version).version)}-${arch}-adhoc.dmg`
 }
 
+export function localDmgName(version,arch) {
+  return desktopDmgName(version,arch).replace(/\.dmg$/u,'-local.dmg')
+}
+
 export function comparisonDmgName(version,arch) {
   return desktopDmgName(version,arch).replace(/\.dmg$/u,'-comparison-only.dmg')
 }
 
-export function verifyDesktopBundleVersion(app,version,{comparison=false}={}) {
+export function verifyDesktopBundleVersion(app,version,{comparison=false,local=false}={}) {
   const expected = desktopVersion(version)
   // Comparison builds skip the launch check. Validate the private identifier
   // and separate Next product name here, before releasing even a comparison receipt.
@@ -57,7 +61,7 @@ export function verifyDesktopBundleVersion(app,version,{comparison=false}={}) {
   const keys = {
     CFBundleIdentifier:desktopId,CFBundleName:desktopName,CFBundleExecutable:desktopName,
     ...(Object.hasOwn(info,'CFBundleDisplayName')?{CFBundleDisplayName:desktopName}:{}),
-    CluskitQualification:comparison?'comparison-only':'qualified',CluskitPackageVersion:packageVersionFor(upstreamRelease,version),
+    CluskitQualification:local?'local-check':comparison?'comparison-only':'qualified',CluskitPackageVersion:packageVersionFor(upstreamRelease,version),
     [productVersionKey]:expected.version,CFBundleShortVersionString:expected.shortVersion,CFBundleVersion:expected.bundleVersion,
   }
   for (const [key,value] of Object.entries(keys)) {

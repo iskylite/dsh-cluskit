@@ -102,22 +102,28 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 
 ### 发行状态（M12）
 
-- **macOS：正式发布阻塞。** 目前缺少[普通输入接管、最终序列化请求逐次否决、独立 Profile 交接](docs/verification/assistant-native-host-contract.md)三项公开能力。DMG 只用于体积与签名比对，**禁止安装、启动或分发**。
+- **macOS：正式发布阻塞。** 目前缺少[普通输入接管、最终序列化请求逐次否决、独立 Profile 交接](docs/verification/assistant-native-host-contract.md)三项公开能力。本机验收包使用私有适配，不能作为正式发行版。体积对照件禁止安装、启动或分发。
 - **Linux Web（本轮按用户决定延期，尚未签发 Linux 安装包）**：以下为保留的部署设计；恢复 Linux 验收并发布后，选择与 Linux CPU 架构匹配的 `.run`，先 `sh ./包名.run --verify`，再 `sh ./包名.run --extract-to /绝对路径/未存在的发行目录`。验证外部发布 SHA-256 与包内校验不是同一件事。不会自动写防火墙、代理、服务或旧数据。服务账户、TLS、反代与 `current` 安装说明见 [Linux 部署](packages/bundle-cluskit/deploy/linux/README.md)；完成一次安装后的启动命令为 `sudo systemctl start cluskit-web.service`。运行要求 Node ≥24.22.3 的 24.x，发行包携带应用依赖及静态资源，启动不需要 pnpm 或下载依赖。
 - **本地 Web 开发**仍用 `pnpm start:web`，界面的产品显示名相同；它不是 Linux 原生系统服务或桌面包的替代验收。
 - 双端均不自动启用原生会话重放插件。离线备份/恢复涉及服务停机；未验证可独立存活的维护助手时使用 M11 手工停机与离线命令，绝不由运行中的服务自我终止。
 
-### macOS 桌面对照构建（不构建 Web 包）
+### macOS 桌面构建
 
 在干净的 macOS 工作树使用 Node `24.22.3` 和 pnpm `11.28.5`。离线构建需要与锁定提交和架构匹配的仓外预构建宿主，以及完整的依赖缓存；缓存不全会失败。`third_party/deepseek-harness` 只读。
+
+含运维助手的本机验收包使用 `./build.sh --offline --local-check`。脚本重建插件，验证依赖和上游清单，仅在临时构建副本中装入会话输入适配和同版本原生品牌组件（鲸鱼图标与 deepseek HARNESS 字标），再核对清单其余条目。签名后从 DMG 复制到临时目录，隔离验证助手、任务面板、关闭窗口、退出提醒和协议归属。验收通过才输出 `*-adhoc-local.dmg`、摘要与 `local-check-receipt.json`。不支持跳过检查、安装或重打。该验证未覆盖模型实际发送前的逐次否决。
+
+Next 的 macOS 侧栏沿用原生鲸鱼和 HARNESS 字标，右侧拼接曙光红 NEXT。应用图标使用 `packages/bundle-cluskit/assets/next-icon-macos.svg`，修改后运行 `node scripts/render-next-icon.mjs` 更新 1024 像素 PNG。
+
+仅比较体积和签名时运行
 
 ```sh
 ./build.sh --offline --comparison-only
 ```
 
-构建必须显式指定 `--comparison-only`。`--install`、`--repack`、`--check` 和 `--approve-isolated-quit` 均不可用。`--fast` 和 `--no-check` 不解除限制。
+对照构建必须显式指定 `--comparison-only`。`--install`、`--repack`、`--check` 和 `--approve-isolated-quit` 均不可用。`--fast` 和 `--no-check` 不解除限制。
 
-默认输出到 `dist/`，不覆盖已有文件。以 arm64 为例：
+默认输出到 `dist/`，不覆盖已有文件。以 arm64 对照件为例：
 
 - `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
 - `comparison-only-receipt.json` 标明 `comparisonOnly: true`、`qualified: false` 和阻塞原因。构建成功不等于正式验收通过。
