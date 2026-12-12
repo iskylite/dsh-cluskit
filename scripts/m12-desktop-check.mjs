@@ -258,7 +258,7 @@ try{
  console.log('PASS native DSH sidebar, FishLogo and collapse/expand; build: '+nativeVersion+' product version:',verifiedVersion.version,new Date().toISOString())
  const main=await proc.browserWindow(workspace)
  await main.evaluate(win=>{win.setContentSize(1280,820);win.center()})
- await expect.poll(()=>brand.evaluate(el=>{
+ await expect.poll(()=>wordmark.evaluate(el=>{
   const box=el.getBoundingClientRect()
   return box.x>=0&&box.width>0&&el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2))
  })).toBe(true)
