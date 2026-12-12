@@ -86,6 +86,10 @@ export async function packageDesktop(upstream, stage, destination, target = 'dmg
     const native=new RegExp('^\\s*'+field+': "[^"\\r\\n]*DeepSeek Harness[^"\\r\\n]*",$','gmu')
     if ((compiled.match(native)??[]).length!==count) throw new Error('Pinned Desktop About marker changed: '+field)
   }
+  const cliLabels = compiled.match(/^\s*cliCommandMenu: "[^"\r\n]*",$/gmu) ?? []
+  if (cliLabels.length !== 8 || cliLabels.some(label => !/\bdsh\b/iu.test(label)) ||
+      compiled.split('commandManager.show()').length !== 2)
+    throw new Error('Review Next CLI menu isolation for this Desktop version.')
   const buildArgs = ['exec','electron-builder','--config',join(toolFolder,'m12-desktop-builder.mjs'),'--mac','--'+process.arch,'--publish','never']
   if (target==='directory') buildArgs.push('--dir')
   execFileSync('pnpm', buildArgs, {cwd:app,env,stdio:'inherit'})

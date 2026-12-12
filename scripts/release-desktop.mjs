@@ -8,6 +8,8 @@ import { parseArgs } from 'node:util'
 import { desktopBlockers, desktopHostPin as host } from './m12-desktop-package.mjs'
 import { desktopApp as appName, desktopId, desktopDmgName, comparisonDmgName, productVersion, packageVersion, upstreamRelease, verifyDesktopBundleVersion } from './m12-desktop-version.mjs'
 
+import { nextHomeName } from './next-desktop-isolation.mjs'
+
 const root = resolve(import.meta.dirname, '..')
 const node = '24.22.3'
 const sha256 = /^[0-9a-f]{64}$/u
@@ -107,6 +109,7 @@ function cleanSource(checkout,env) {
 // No relaxed path exists for releases, user code, dependencies or upstream.
 const comparisonTools=[
   'build.sh','scripts/release-desktop.mjs','scripts/m12-desktop-version.mjs',
+  'scripts/m12-desktop-entry.mjs','scripts/next-desktop-isolation.mjs','scripts/m12-desktop-home.mjs',
   'scripts/m12-desktop-builder.mjs','scripts/m12-desktop-closure.mjs',
   'scripts/m12-desktop-package.mjs','scripts/m12-desktop-stage.mjs',
   'scripts/m12-linux-package.mjs','tests/m12-release-desktop.test.ts','tests/m12-desktop-closure.test.ts',
@@ -185,7 +188,7 @@ function configuration(args, env) {
   if (git(env,locked,'status','--porcelain','--untracked-files=normal'))
     throw new Error('The locked upstream worktree is not clean.')
   const protectedPaths = [locked, join(checkout,'.git'), '/Applications',join(home,'Applications'),
-    ...['.dsh','.dsh-cluskit','.clusclaw-dsh'].map(d=>physical(join(home,d)))]
+    ...['.dsh',nextHomeName,'.dsh-cluskit','.clusclaw-dsh'].map(d=>physical(join(home,d)))]
   if (protectedPaths.some(p=>inside(tempParent,p)) || inside(tempParent,checkout))
     throw new Error('The temp directory must be outside the checkout, application and user state directories.')
   const output = newPath(args.output)

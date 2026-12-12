@@ -122,7 +122,11 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 - `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
 - `comparison-only-receipt.json` 标明 `comparisonOnly: true`、`qualified: false` 和阻塞原因。构建成功不等于正式验收通过。
 
-macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。独立名称和 ID 不会隔离上游启动时的 `dsh://` 注册与默认 Profile，禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.6`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.6`，构建号独立为 `CFBundleVersion=8`。
+macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。对照件仍禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.6`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.6`，构建号独立为 `CFBundleVersion=8`。
+
+Next 使用本仓库的独立 Electron 入口，先将数据、Agents、Electron 配置与日志定位到 `~/.dsh-cluskit-next/`，再加载原版 `lib/main.js`。入口不沿用外部 `DSH_HOME` 或 `DSH_AGENTS_HOME`，在 Next 进程内拦截 `dsh://` 注册，并隐藏管理全局 `dsh` 命令的菜单。打包时校验入口、上游主文件、应用标识及更新配置。这些措施不代表上游已经提供正式的独立 Profile 接口。
+
+更新上游时保留本仓库的入口和打包配置，同步版本、提交及校验摘要，复核上游对目录、协议、命令菜单和更新服务的处理。运行 `pnpm exec vitest run tests/next-desktop-isolation.test.ts tests/m12-release-desktop.test.ts tests/m12-desktop-closure.test.ts` 并重新构建对照件。正式发布前仍须在独立测试账户验证双开、升级、卸载和官方协议归属。
 
 **维护者：Linux 发行流程（延期，本轮不执行）。** 在干净产品工作树准备 Node 24.22.3 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
 

@@ -1,5 +1,5 @@
 /* Build an independently packaged product using the pinned stock Electron shell. */
-import { readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -32,19 +32,35 @@ if (process.env.CLUSKIT_DESKTOP_COMPARISON !== '1' || !targets || process.env.DS
 const local = createRequire(join(app, 'package.json'))
 const runtimeVersion = local('electron/package.json').version
 if (runtimeVersion !== '44.11.5') throw new Error('Unexpected Electron runtime version.')
+const { extractFile } = createRequire(local.resolve('app-builder-lib'))('@electron/asar')
+const launcher = ['m12-desktop-entry.mjs', 'next-desktop-isolation.mjs', 'm12-desktop-home.mjs']
+const main = 'lib/' + launcher[0]
+if (upstream.publish || upstream.extraMetadata.dshMandatoryUpdatePolicy)
+  throw new Error('Next cannot use the official update service.')
 export default {
   ...upstream,
   appId, productName:desktopName, executableName:desktopName,
-  extraMetadata:{...upstream.extraMetadata,productName:desktopName},
+  extraMetadata:{...upstream.extraMetadata,productName:desktopName,main},
+  files: [...upstream.files, { from: import.meta.dirname, to: 'lib', filter: launcher }],
   artifactName: comparisonDmgName(release.version,'${arch}').replace(/\.dmg$/u,'.${ext}'),
   directories: { ...upstream.directories, output },
   // The derivative package must not advertise the same custom URL handler as the stock installed App.
   protocols: [],
-  // The upstream archive, manifest, launcher and metadata belong to the host.
-  // Only stage our own sidecar. No ASAR entry injection or protocol monkey patch.
+  // Verify the actual archive, including the unchanged upstream entry, before signing.
   async afterPack(context) {
     await upstream.afterPack(context)
-    const destination = join(context.packager.getResourcesDir(context.appOutDir), 'cluskit')
+    const resources = context.packager.getResourcesDir(context.appOutDir)
+    const archive = join(resources, 'app.asar')
+    const manifest = JSON.parse(extractFile(archive, 'package.json').toString())
+    if (manifest.main !== main || manifest.productName !== desktopName || manifest.dshDesktopAppId !== appId ||
+        manifest.dshMandatoryUpdatePolicy || existsSync(join(resources, 'app-update.yml')))
+      throw new Error('Unexpected Next entry, identity or updater')
+    for (const name of [...launcher, 'main.js']) {
+      const original = name === 'main.js' ? join(app, 'lib', name) : join(import.meta.dirname, name)
+      if (!extractFile(archive, 'lib/' + name).equals(readFileSync(original)))
+        throw new Error('Unexpected Next archive content: ' + name)
+    }
+    const destination = join(resources, 'cluskit')
     console.error('Desktop runtime packages:',stageDesktopClosure(staged,destination))
   },
   mac: { ...upstream.mac, target: targets, helperBundleId:appId+'.helper',
