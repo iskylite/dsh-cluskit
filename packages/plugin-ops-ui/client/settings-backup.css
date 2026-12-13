@@ -1,23 +1,63 @@
-.cluskit-backup { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; min-inline-size: 0; font-size: 13px; line-height: 1.52; color: var(--dsw-alias-label-primary); }
-.cluskit-backup p,.cluskit-backup h3 { margin: 0; }
-.cluskit-backup p { color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
-.cluskit-backup article { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; padding: 13px 15px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px; min-inline-size: 0; }
-.cluskit-backup article > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.cluskit-backup h3 { font-size: 14px; }
-.cluskit-backup code { overflow-wrap: anywhere; }
-.cluskit-backup-quarantine { background: var(--dsw-alias-bg-layer-2); }
-.cluskit-backup-normal { font-size: 12px; }
-.cluskit-backup-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-.cluskit-backup form,.cluskit-backup fieldset,.cluskit-backup-command .ck-settings-disclosure-content,.cluskit-backup-schedule {
-  display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; min-inline-size: 0;
+.cluskit-backup {
+  container: cluskit-backup / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 12px;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
 }
-.cluskit-backup fieldset { margin: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
-.cluskit-backup form > label,.cluskit-backup-command label { min-inline-size: 0; }
-.cluskit-backup-command label { display: grid; grid-template-columns: minmax(0,1fr); gap: 4px; }
-.cluskit-backup-command :is(textarea,button),.cluskit-backup form :is(input,textarea) { max-inline-size: 100%; }
-.cluskit-backup-command .ck-settings-disclosure-content > button { justify-self: start; }
-.cluskit-backup-jobs { display: grid; gap: 7px; padding-inline-start: 0; list-style: none; }
-.cluskit-backup-jobs li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-inline-size: 0; }
-.cluskit-backup-jobs li > div { min-inline-size: 0; overflow-wrap: anywhere; }
-.cluskit-backup-jobs span { display: block; font-size: 12px; color: var(--dsw-alias-label-secondary); }
-.cluskit-backup [role=alert] { color: var(--dsw-alias-label-primary); }
+.cluskit-backup p,
+.cluskit-backup-jobs span {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.cluskit-backup [role=alert] { color: var(--dsw-alias-label-error); }
+.cluskit-backup h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.cluskit-backup header,
+.cluskit-backup-actions,
+.cluskit-backup-jobs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cluskit-backup-actions { justify-content: flex-end; }
+.cluskit-backup article,
+.cluskit-backup form,
+.cluskit-backup fieldset,
+.cluskit-backup-command .ck-settings-disclosure-content,
+.cluskit-backup-schedule,
+.cluskit-backup-jobs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-inline-size: 0;
+}
+.cluskit-backup article {
+  padding-block: 4px 12px;
+  border-bottom: .5px solid var(--dsw-alias-border-l2);
+}
+.cluskit-backup .cluskit-backup-row {
+  grid-template-columns: minmax(0, 1fr) 156px;
+  align-items: center;
+  gap: 20px;
+}
+.cluskit-backup-row h3 { margin-bottom: 4px; font-size: 13px; font-weight: 500; }
+.cluskit-backup-row > button { width: 100%; }
+.cluskit-backup fieldset { margin: 0; padding: 0; border: 0; }
+.cluskit-backup legend { padding: 0 0 8px; font-weight: 500; }
+.cluskit-backup :is(input, textarea, button) { max-inline-size: 100%; }
+.cluskit-backup-command label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.cluskit-backup-command .ck-settings-disclosure-content > button { justify-self: end; }
+.cluskit-backup-jobs { margin: 0 0 8px; list-style: none; padding: 0; }
+.cluskit-backup-jobs li > div { min-inline-size: 0; }
+.cluskit-backup-jobs span { display: block; }
+@container cluskit-backup (max-width: 440px) {
+  .cluskit-backup .cluskit-backup-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

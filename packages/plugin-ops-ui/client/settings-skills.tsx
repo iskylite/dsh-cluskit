@@ -145,10 +145,10 @@ function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;on
    <Button variant="outline" disabled={!upload||busy} onClick={()=>void preflight()}>{busy?'处理中…':'批量离线预检'}</Button>
    <Button variant="primary" disabled={!preview||busy||!checked.length||dirty||conflict||shared.quarantined} onClick={()=>void commit()}>确认导入 {checked.length} 个草稿</Button></div>
  }>
-   <fieldset className="cluskit-sk-source"><legend>从本机选择文件或目录</legend>
+   <div className="cluskit-sk-field"><span>从本机选择文件或目录</span>
     <DshSelect label="从本机选择文件或目录" value={kind} disabled={busy} onChange={fresh}
      options={(Object.keys(uploadLabels) as UploadKind[]).map(value=>({value,label:uploadLabels[value]}))}/>
-   </fieldset>
+   </div>
    <div className="cluskit-sk-file"><SettingsInput ref={input} key={kind} type="file" aria-label={folder?'选择 Skill 目录':'选择 Skill 文件'} disabled={busy}
     {...(folder?{webkitdirectory:'',multiple:true}:{accept:kind==='zip'?'.zip':'.md'})}
     onChange={e=>{const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';if(files.length)void choose(files)}}/>
@@ -157,11 +157,11 @@ function ImportDialog({shared,onClose,onDone}:{shared:Shared;onClose:()=>void;on
     <h3>发现 {preview.candidates.length} 个候选（上限 32）</h3>
     {preview.candidates.map(c=><div key={c.candidatePath} className="cluskit-sk-candidate">
      {'error'in c?<><strong>{c.candidatePath}</strong><Tag tone="warning">不可导入</Tag><p>{skillError(c.error)}</p></>:
-     <><Checkbox checked={checked.includes(c.candidatePath)} disabled={busy} label={c.name} onChange={selected=>setChecked(rows=>selected?[...rows,c.candidatePath]:rows.filter(x=>x!==c.candidatePath))}/>
-      <Tag tone="success">预检通过</Tag>
+     <><div className="cluskit-sk-line"><Checkbox checked={checked.includes(c.candidatePath)} disabled={busy} label={c.name} onChange={selected=>setChecked(rows=>selected?[...rows,c.candidatePath]:rows.filter(x=>x!==c.candidatePath))}/>
+      <Tag tone="success">预检通过</Tag></div>
       <p>{c.candidatePath} · {c.files.length} 个文件 · {skillDisplayBytes(c.sizeBytes)}</p>
       <p>{(['main','reference','asset','script','other'] as const).flatMap(role=>{const count=c.files.filter(f=>f.role===role).length;return count?[roles[role]+' ×'+count]:[]}).join(' · ')}</p>
-      <label>作用域 <SettingsInput value={edit[c.candidatePath]??c.scopeLabel} maxLength={40} disabled={busy} onChange={e=>{const v=e.target.value;setEdit(r=>({...r,[c.candidatePath]:v}));setDirty(true)}}/></label>
+      <label className="cluskit-sk-field">作用域 <SettingsInput value={edit[c.candidatePath]??c.scopeLabel} maxLength={40} disabled={busy} onChange={e=>{const v=e.target.value;setEdit(r=>({...r,[c.candidatePath]:v}));setDirty(true)}}/></label>
       <small title={c.sourceSha256}>内容摘要 {short(c.sourceSha256)}</small>
       {c.conflicts.length>0&&<p>和其他候选内容或作用域冲突，请只选一个。</p>}</>}
     </div>)}
@@ -301,10 +301,11 @@ function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:Repla
   })
  }
  return <section className="cluskit-sk-group" aria-label="Skill 提案与离线评测">
-  <h3>Skill 提案与离线评测</h3><p>候选来自对话纠正或实际任务验收。三组使用同一已固定的评测模型，不启用任何工具。</p>
+  <h3>提案与离线评测</h3>
+  <p>从对话纠正或任务验收中提取经验。三组评测固定使用同一模型，不调用工具。</p>
   {state?.proposals.length?<div className="cluskit-sk-field"><span>提案</span><DshSelect label="提案" value={selected} onChange={setSelected}
    options={[{value:'',label:'选择待核对提案'},...state.proposals.map(p=>({value:p.proposalId,label:p.skillId+' · 第 '+p.revision+' 版'}))]}/></div>:
-   <p>暂无提案。可以用已沉淀的经验和冻结用例建立提案。</p>}
+   state&&<p>暂无提案。选择已有经验和冻结用例即可建立提案。</p>}
   {edition&&<div className="cluskit-sk-report">
    {edition.report?<><div className="cluskit-sk-metrics">{(['A','B','C'] as const).map((arm,i)=><div key={arm}><strong>组 {arm} · {['无经验基线','现行策略','候选策略'][i]}</strong>
     <span>通过 {edition.report!.passCount[arm]} / {edition.report!.totalCases}</span></div>)}</div>
@@ -364,23 +365,28 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
   return ()=>c.abort()
  },[call,signal,generation])
  return <div className="cluskit-sk-settings" data-testid="cluskit-settings-skills">
-  <header className="cluskit-sk-header"><div><h2>Skill 管理</h2><p>审查由对话与任务产生的经验，管理 Skill 版本和附带文件。</p></div>
-  <div className="cluskit-sk-line"><Button variant="outline" size="sm" disabled={loading} onClick={reload}>刷新</Button><Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} disabled={quarantined} onClick={()=>setImporting(true)}>手动导入 Skill</Button></div></header>
-  {quarantined&&<p className="cluskit-sk-note">恢复隔离期间只读；导入、签核、启用、停用和评测暂不可用。</p>}
-  <Notes value={error??message}/>
-  {loading&&<p role="status">正在读取已保存的版本…</p>}
-  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload}/>
-  <section className="cluskit-sk-group" aria-label="已保存 Skill 版本"><h3>已保存 Skill 版本</h3>
+  <section className="cluskit-sk-group" aria-label="已保存 Skill 版本">
+   <header className="cluskit-sk-header">
+    <h3>已保存 Skill 版本</h3>
+    <div className="cluskit-sk-line">
+     <Button variant="ghost" size="sm" disabled={loading} onClick={reload}>刷新</Button>
+     <Button variant="outline" size="sm" icon={<IconPlusOutlineRegular size={13}/>} disabled={quarantined} onClick={()=>setImporting(true)}>手动导入 Skill</Button>
+    </div>
+   </header>
+   {quarantined&&<p className="cluskit-sk-note">恢复隔离期间只读，导入、签核、启用、停用和评测暂不可用。</p>}
+   <Notes value={error??message}/>
+   {loading&&<p role="status">正在读取已保存的版本…</p>}
    {!loading&&bundles.length===0&&<p>暂无已保存的 Skill。</p>}
    <ul className="cluskit-sk-list">
     {bundles.map(b=><li key={bundleKey(b)}><div><strong>{b.scopeLabel}</strong><p>版本 v{b.version} · <code title={b.sourceSha256}>{short(b.sourceSha256)}</code></p></div>
      <SkillState value={b.reviewState}/>
-     <Button variant="outline" onClick={()=>setChosen(bundleKey(b))}>只读查看</Button></li>)}
+     <Button size="sm" variant="outline" onClick={()=>setChosen(bundleKey(b))}>只读查看</Button></li>)}
    </ul>
   </section>
+  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload}/>
   <section className="cluskit-sk-group" aria-label="个人长期记忆只读概览"><h3>个人长期记忆</h3>
-   <p>只读概览。可以在运维助手对话中维护记忆；当前显示 {memories.length} 条。</p>
-   <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong>{m.pinned&&<span>已置顶</span>}
+   <p>当前显示 {memories.length} 条，仅供查看。请在运维助手对话中管理记忆。</p>
+   <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong><span>{m.pinned&&'已置顶'}</span>
     <span>{m.reviewState==='active'?'已生效':m.reviewState==='stale'?'待复审':m.reviewState==='revoked'?'已撤销':'草稿'}</span></li>)}</ul>
   </section>
   {importing&&<ImportDialog shared={shared} onClose={()=>setImporting(false)} onDone={n=>{setImporting(false);setMessage('已导入 '+n+' 个未启用草稿。');reload()}}/>}

@@ -132,7 +132,12 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   </section>
   const blocked = state.outstanding.publications > 0
   return <section className="cluskit-backup" data-testid="cluskit-settings-backup" aria-label="备份与恢复">
-    <p>完整校验后离线导出或恢复此实例的数据，不与运行中的实例同时读写。</p>
+    <header>
+      <h3>离线备份与恢复</h3>
+      {!state.quarantined && <p>实例未处于恢复隔离</p>}
+    </header>
+    <p>实例退出并完成校验后才能导出或恢复数据，也可在宿主机终端手动执行。</p>
+    {blocked && <p role="alert">仍有保存结果待核对，暂不能创建备份或恢复。</p>}
     {loadFailed && <p role="alert">未能刷新状态，以下为上次记录。 <Button variant="outline" onClick={() => refresh(r => r + 1)}>重新读取</Button></p>}
     {scheduled&&<article data-testid="cluskit-offline-job" aria-label="最近一次离线请求">
       <header><h3>{scheduled.action==='backup'?'离线备份':'离线恢复'}</h3><Tag tone={scheduled.state==='failed'?'danger':scheduled.state==='completed'?'success':'neutral'}>{scheduleLabels[scheduled.state]}</Tag></header>
@@ -144,8 +149,8 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       </SettingsDisclosure>}
       {scheduled.state==='waiting'&&<div className="cluskit-backup-actions"><Button variant="outline" disabled={busy} onClick={cancel}>取消离线安排</Button></div>}
     </article>}
-    {state.quarantined ? <article className="cluskit-backup-quarantine">
-      <header><h3>恢复后复核中</h3><span>暂不自动发起作业</span></header>
+    {state.quarantined && <article className="cluskit-backup-quarantine">
+      <header><h3>恢复后复核中</h3><Tag tone="warning">暂不自动发起作业</Tag></header>
       <Advisory value={state}/>
       <div className="cluskit-backup-actions">
         <Button variant="outline" aria-expanded={showJobs} onClick={() => setShowJobs(v => !v)}>复核留存未结作业</Button>
@@ -171,17 +176,20 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           </div>
         </fieldset>
       </form>}
-    </article> : <p className="cluskit-backup-normal">实例未处于恢复隔离</p>}
-    <article><header><h3>导出一致性离线备份</h3></header>
-      <p>包含运维记录、会话、文件与附件，以及助手工作目录，不迁移连接凭据或实例密钥。备份中的对话及文件原文仍应妥善保管。</p>
-      <p>{blocked ? '仍有保存结果待核对，暂不能创建备份或恢复。' : '实例正常退出后会校验并保存备份，也可以在终端手动执行。'}</p>
-      <div className="cluskit-backup-actions"><Button variant="primary" disabled={busy || blocked || loadFailed || !state.offlineSupported} onClick={() => openArchive('backup')}>{actions.backup}</Button></div>
+    </article>}
+    <article className="cluskit-backup-row">
+      <div>
+        <h3>导出备份</h3>
+        <p>包含运维记录、会话、文件、附件和助手工作目录，不迁移连接凭据或实例密钥。请妥善保管对话和文件原文。</p>
+      </div>
+      <Button variant="primary" aria-expanded={archiveAction==='backup'} disabled={busy || blocked || loadFailed || !state.offlineSupported} onClick={() => openArchive('backup')}>{actions.backup}</Button>
     </article>
-    <article><header><h3>从备份恢复</h3></header>
-      {state.lastArchiveFingerprint ? <SettingsDisclosure title="查看详情"><p>这是最近一次备份或恢复记录的校验指纹，不代表备份目前仍在原位置。</p><code>{state.lastArchiveFingerprint}</code></SettingsDisclosure>
-        : <p>此实例尚无备份校验记录。</p>}
-      <p>请选择可信来源的备份目录（非压缩包）。恢复会替换目标实例中由助手管理的数据，建议先在新实例中验证。</p>
-      <div className="cluskit-backup-actions"><Button variant="outline" disabled={busy || blocked || loadFailed || !state.offlineSupported} onClick={() => openArchive('restore')}>{actions.restore}</Button></div>
+    <article className="cluskit-backup-row">
+      <div>
+        <h3>从备份恢复</h3>
+        <p>恢复会替换当前实例中由助手管理的数据。请选择可信的备份目录（非压缩包），建议先在新实例中验证。</p>
+      </div>
+      <Button variant="outline" aria-expanded={archiveAction==='restore'} disabled={busy || blocked || loadFailed || !state.offlineSupported} onClick={() => openArchive('restore')}>{actions.restore}</Button>
     </article>
     {archiveAction && <article aria-label={archiveAction === 'backup' ? '离线备份命令' : '离线恢复命令'}>
       <header><h3>{archiveAction === 'backup' ? '离线备份命令' : '离线恢复命令'}</h3></header>
@@ -198,10 +206,10 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         {state.scheduleSupported ? <div className="cluskit-backup-schedule">
           <Checkbox checked={confirmSchedule} onChange={setConfirmSchedule}
             label={archiveAction==='backup'?'确认向该目录创建新备份。':'确认此备份来源可信，并允许替换当前实例的受管数据。'}/>
+          <p>登记后最多等待 15 分钟，只有实例退出且数据目录无人使用时才执行。等待期间可以取消。</p>
           <div className="cluskit-backup-actions"><Button variant="primary"
             disabled={busy||blocked||loadFailed||outstandingSchedule||!confirmSchedule} onClick={schedule}>
             {archiveAction==='backup'?'安排离线备份':'安排离线恢复'}</Button></div>
-          <p>登记后最多等待 15 分钟，只有实例退出且数据目录无人使用时才执行；等待期间可以取消。</p>
         </div> : <p>当前运行方式不能启动独立维护进程，请使用宿主终端。</p>}
         <SettingsDisclosure className="cluskit-backup-command" testId="cluskit-offline-backup-command" title="手动执行命令">
           <label>在宿主终端运行（尚未执行）<SettingsTextarea readOnly value={handoff.command} onFocus={e => e.currentTarget.select()}/></label>
@@ -213,6 +221,8 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       </section>}
     </article>}
     {!state.offlineSupported && <p>当前运行方式不支持离线备份和恢复，无法在此准备命令。</p>}
+    {state.lastArchiveFingerprint ? <SettingsDisclosure title="最近一次校验指纹"><p>这是最近一次备份或恢复记录的校验指纹，不代表备份目前仍在原位置。</p><code>{state.lastArchiveFingerprint}</code></SettingsDisclosure>
+      : <p>此实例尚无备份校验记录。</p>}
     <SettingsDisclosure title="定期备份"><p>在宿主机的维护窗口安排计划任务，使用每次不同的备份目录。在线实例仍持有排他锁时，离线命令会拒绝备份，不自动停止服务。此页面不会创建或启用计划任务。</p></SettingsDisclosure>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status" aria-live="polite">{notice}</p>}

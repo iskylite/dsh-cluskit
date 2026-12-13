@@ -375,12 +375,12 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
  const highlight=useRef<HTMLDivElement>(null)
  useEffect(()=>{if(connectionId&&rows?.some(r=>r.connectionId===connectionId))highlight.current?.scrollIntoView({block:'nearest'})},[connectionId,rows])
  return <div className="ckm ckm-page" data-testid="settings-mcp-page">
-  <div className="ckm-title"><div><h3>受控 MCP 管理</h3><p>手动连接、核验工具和设置开放范围。普通会话默认没有 MCP 工具。</p></div>
+  <div className="ckm-title"><div><h3>MCP 服务</h3>
+   <p>{rows?.length===0?'暂无服务。登记前需离线预检，登记后不会自动连接。':'手动连接服务，核验工具并设置开放范围。'}</p></div>
    <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} onClick={()=>setEdit({})} disabled={!!busy}>新增 MCP 服务</Button></div>
   {error&&<p className="ckm-alert" role="alert">{error} <Button variant="outline" onClick={()=>{setError('');void refresh()}}>刷新列表</Button></p>}
   {note&&<p className="ckm-note" role="status">{note}</p>}
   {rows===undefined&&!error&&<p role="status">正在读取 MCP 服务…</p>}
-  {rows?.length===0&&<p className="ckm-empty">还没有登记 MCP 服务。先离线预检再登记，新服务不会自动连接。</p>}
   {rows?.map(row=>{
    const changed=Object.values(scopes).filter(q=>q.connectionId===row.connectionId),stale=scopeConflicts.has(row.connectionId)||changed.some(q=>!scopeCurrent(row,q))
    const blocked=!!busy
@@ -389,8 +389,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     <div className="ckm-tags"><Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag>
      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
     {row.tools.length>0&&<>
-     <div className="ckm-scope"><strong>开放范围策略</strong><p>先审核工具语义，再开放只读范围。设备动作在任务中逐次预演与批准。</p></div>
-     <div className="ckm-table-scroll"><table className="ckm-table"><thead><tr><th scope="col">工具名</th><th scope="col">风险等级</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">需确认</th><th scope="col">调试</th></tr></thead><tbody>
+     <p className="ckm-help">先审核工具语义，再开放只读范围。设备动作需逐次预演与批准。</p>
+     <div className="ckm-table-scroll"><table className="ckm-table" aria-label={row.name+' 工具开放范围'}><thead><tr><th scope="col">工具名</th><th scope="col">风险等级</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">需确认</th><th scope="col">调试</th></tr></thead><tbody>
       {row.tools.map(t=>{
        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
        return <tr key={t.toolName}><th scope="row">{t.toolName} <Button variant="ghost" size="sm" disabled={blocked||!!t.schemaError||row.handshakeState!=='healthy'} onClick={()=>setReview({row,tool:t})}>审核语义</Button></th><td><Tag tone={trust.risk==='destructive'?'danger':trust.risk==='write'||!trust.allowed?'warning':'success'}>{trust.label}</Tag></td>
@@ -409,14 +409,18 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
      <Button variant="outline" onClick={()=>{setScopes(s=>Object.fromEntries(Object.entries(s).filter(([,d])=>d.connectionId!==row.connectionId)));setScopeConflicts(old=>new Set([...old].filter(id=>id!==row.connectionId)))}}>清除此连接的旧策略草稿</Button></p>}
     <footer>
      <span className="ckm-help">{changed.length?changed.length+' 项策略尚未保存。':'会话输出期间不会扩张授权。'}</span>
-     <div className="ckm-card-buttons"><Button variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
-     <Button variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
-     <Button variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':row.handshakeState==='pending'?'握手并查能力':'同步能力'}</Button>
-     {row.tools.length>0&&<Button variant="primary" disabled={blocked||!changed.length||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>}</div>
+     <div className="ckm-card-buttons"><Button size="sm" variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
+     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
+     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':row.handshakeState==='pending'?'握手并查能力':'同步能力'}</Button>
+     {row.tools.length>0&&<Button size="sm" variant="primary" disabled={blocked||!changed.length||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>}</div>
     </footer>
    </article>
   })}
-  <section className="ckm-note"><strong>凭据与输出安全</strong><p>明文仅在专用凭据框短暂输入；列表仅显示是否已保存。旧开放策略不等于语义审核。工具定义或身份变化后，需要重新审核。</p></section>
+  <section className="ckm-guidance">
+   <h4>凭据与授权</h4>
+   <p>只在专用凭据框输入明文。服务列表仅显示凭据是否已保存。</p>
+   <p>普通会话默认无权使用工具。已有授权不能替代语义审核，工具定义或身份变化后需重新审核。</p>
+  </section>
   {review&&<SemanticReview row={review.row} tool={review.tool} connection={connection} invoke={invoke} onSaved={()=>{setNote('能力已发布，未启动设备动作。');void refresh()}} onClose={()=>setReview(undefined)}/>}
   {edit&&<Edit {...(edit.base?{base:edit.base}:{})} invoke={invoke} refresh={refresh} onSaved={()=>setNote('已登记 MCP 服务，未建立连接，也未授予任何工具权限。')} onClose={()=>setEdit(undefined)}/>}
   {debug&&<Debug connection={debug.row} tool={debug.tool} invoke={invoke} onClose={()=>setDebug(undefined)}/>}

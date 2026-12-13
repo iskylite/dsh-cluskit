@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react'
-import {Button,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import type {ModelChoice,PolicyDraft,PolicyProbeResult,PolicySettingsSnapshot,Role,SettingsRoute} from '../src/settings-policy.ts'
 import type {PolicyMode} from '../src/policy.ts'
@@ -11,9 +11,9 @@ type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
 const modes={staged_routing:['智能路由','分诊与执行可用不同模型'],single_model:['单模型','路由与执行共用所选模型'],
  deterministic_only:['仅规则（不调模型）','不调用模型，继续使用确定性工作流']} as const
 const roles=['router','worker','eval'] as const
-const roleCopy={router:['路由模型','意图分诊','识别补充要求、定位事项，回答轻量只读问题。'],
- worker:['执行模型','编排分析','分析预演参数、比较故障证据、起草报告。'],
- eval:['评测模型','离线评测','用于三组 Skill 离线盲测。三组使用同一模型，不调用工具。']} as const
+const roleCopy={router:['路由模型','识别意图，分配任务并回答简单问题。'],
+ worker:['执行模型','分析预演参数、比对故障证据并起草报告。'],
+ eval:['评测模型','三组 Skill 共用模型盲测，不调用工具。']} as const
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
 const selectedRoute=(option:ModelChoice)=>({provider:option.provider,model:option.model})
 function match(models:ModelChoice[],r:SettingsRoute|null){return r===null?undefined:models.find(m=>m.provider===r.provider&&m.model===r.model)}
@@ -24,17 +24,17 @@ function label(models:ModelChoice[],r:SettingsRoute|null){
 }
 function ModePicker({draft,update,disabled}:{draft:PolicyDraft;update:(p:PolicyDraft)=>void;disabled:boolean}){
  const help=useId(),options=(Object.keys(modes) as PolicyMode[]).map(value=>({value,label:modes[value][0],title:modes[value][1]}))
- return <fieldset className="cluskit-policy-mode-list" disabled={disabled} aria-describedby={help}><legend>默认调度模式与生效边界</legend>
-  <div className="cluskit-policy-selects" style={{gridColumn:'1 / -1'}}>
-   <DshSelect label="默认调度模式" value={draft.mode} options={options} disabled={disabled} onChange={mode=>update({...draft,mode})}/>
+ return <div className="cluskit-policy-row" role="group" aria-label="默认调度模式与生效边界" aria-describedby={help}>
+  <div>
+   <h3>默认调度模式</h3>
+   <p>{modes[draft.mode][1]}</p>
+   <span hidden id={help}>{options.map(o=>o.label+'：'+o.title).join('。')}</span>
   </div>
-  <div id={help} className="cluskit-policy-mode-list" style={{gridColumn:'1 / -1'}}>
-   {options.map(({value,label,title})=><div key={value}><strong>{label}</strong><small>{title}</small></div>)}
-  </div>
- </fieldset>
+  <DshSelect label="默认调度模式" value={draft.mode} options={options} disabled={disabled} onChange={mode=>update({...draft,mode})}/>
+ </div>
 }
 function RoutePicker({role,models,current,disabled,update}:{role:Role;models:ModelChoice[];current:SettingsRoute|null;disabled:boolean;update:(r:SettingsRoute|null)=>void}){
- const [title,badge,body]=roleCopy[role],r=match(models,current),knownEffort=current?.reasoningEffort!==undefined&&r?.efforts.some(e=>e.id===current.reasoningEffort)
+ const [title,body]=roleCopy[role],r=match(models,current),knownEffort=current?.reasoningEffort!==undefined&&r?.efforts.some(e=>e.id===current.reasoningEffort)
  const value=current===null?'':routes(current)
  const usable=(m:ModelChoice)=>role==='eval'?m.proven&&m.budget:m.canUseForConversation
  const available=models.map(model=>{
@@ -47,9 +47,9 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
  const efforts=[{value:'',label:'提供方默认'+(r?.defaultEffort?' · '+(r.efforts.find(e=>e.id===r.defaultEffort)?.name??r.defaultEffort):'')},
   ...(current?.reasoningEffort!==undefined&&!knownEffort?[{value:current.reasoningEffort,label:current.reasoningEffort+'（不再提供）',disabled:true}]:[]),
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
- return <div className="cluskit-policy-binding">
-  <div className="cluskit-policy-binding-copy"><strong>{title}</strong> <Tag tone="neutral">{badge}</Tag><p>{body}</p>
-   {r&&(!r.proven||!r.budget)&&<small>{usable(r)?'可保存为对话模型；未核验的发送路径或估算预算将在本轮记录。':'该模型不满足此用途，不能保存。'}</small>}</div>
+ return <div className="cluskit-policy-row">
+  <div><h3>{title}</h3><p>{body}</p>
+   {r&&(!r.proven||!r.budget)&&<p>{usable(r)?'可保存为对话模型；未核验的发送路径或估算预算将在本轮记录。':'该模型不满足此用途，不能保存。'}</p>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
     if(!next){update(null);return}
@@ -57,8 +57,10 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
     if(selected)update(selectedRoute(selected))
    }}/>
    {current&&(!disabled&&r?.efforts.length||current.reasoningEffort!==undefined)?
-    <DshSelect label={title+'推理强度'} value={current.reasoningEffort??''} options={efforts} disabled={disabled||!r?.efforts.length}
-     onChange={next=>update({provider:current.provider,model:current.model,...next?{reasoningEffort:next}:{}})}/>:null}
+    <div className="cluskit-policy-effort"><span>推理强度</span>
+     <DshSelect label={title+'推理强度'} value={current.reasoningEffort??''} options={efforts} disabled={disabled||!r?.efforts.length}
+     onChange={next=>update({provider:current.provider,model:current.model,...next?{reasoningEffort:next}:{}})}/>
+    </div>:null}
   </div>
  </div>
 }
@@ -109,7 +111,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
     const response=await call<State>('cluskit.ui/savePolicySettings',requested,c.signal)
     if(!c.signal.aborted){
      setBefore({...before,...response});setDraft(response.draft)
-     setNote('策略已保存。只对新任务或下一回合生效；在途回复不中断。')
+     setNote('策略已保存。')
      onSaved?.()
     }
    }
@@ -127,29 +129,25 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const locked=before.quarantined||busy
  const ready=hasRequired(draft),allowProbe=ready&&draft.mode!=='deterministic_only'
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
-  <div className="cluskit-policy-intro"><p>沿用 DSH「设置 → 模型」中的 DeepSeek 官方及 pi-ai 兼容提供方（如 Magpie），不另存密钥。新助手不继承普通会话的默认模型。手动选择并保存后，助手可能开始处理之前收到、尚未处理的消息。</p>
-   <Button variant="outline" onClick={openNativeModels}>前往「模型」添加 ›</Button></div>
-  <div className="cluskit-policy-card">
-   <div className="cluskit-policy-current">
-    <Tag tone="neutral">当前策略版本 {before.revision}</Tag>
-    {!same(before.active,before.draft)&&<Tag tone="warning">已保存，待下一回合</Tag>}
+  <ModePicker draft={draft} update={update} disabled={locked}/>
+  <div className="cluskit-policy-toolbar">
+   <h3>模型配置</h3>
+   <div className="cluskit-policy-actions">
+    <Button size="sm" variant="ghost" onClick={()=>void run('refresh')} disabled={busy}>刷新模型目录</Button>
+    <Button size="sm" variant="outline" onClick={openNativeModels}>前往「模型」添加</Button>
    </div>
-   <ModePicker draft={draft} update={update} disabled={locked}/>
-   <p className="cluskit-policy-hint">仅对「新发起任务」或「旧任务的下一回合」生效，绝不打断在途回复。</p>
   </div>
-  <div className="cluskit-policy-card" aria-labelledby="cluskit-policy-select-title">
-   <h3 id="cluskit-policy-select-title">阶段模型绑定明细</h3>
+  <div>
    {roles.map(role=><RoutePicker key={role} role={role} models={before.models} current={draft[role]}
     disabled={locked||draft.mode==='deterministic_only'||draft.mode==='single_model'&&role==='router'}
     update={r=>update({...draft,[role]:r})}/>)}
    {before.models.length===0&&<p>原生目录没有可用模型，可继续使用确定性查询。</p>}
    {before.unavailable>0&&<p>{before.unavailable} 个提供方的模型目录未完整读取。</p>}
-   <Button variant="outline" onClick={()=>void run('refresh')} disabled={busy}>刷新模型目录</Button>
   </div>
-  <div className="cluskit-policy-card">
-   <h3>核对与保存策略</h3>
-   {!ready&&<p role="status">当前策略未选齐必要模型；保存后会使用「仅规则（不调模型）」。</p>}
-   <p className="cluskit-policy-hint">保存前核对原生模型、能力、推理强度及当前设置。卡片审批及只读采集不要求模型。</p>
+  <div className="cluskit-policy-footer">
+   {!ready&&<p role="status">必要模型未选齐，保存后将使用「仅规则（不调模型）」。</p>}
+   <p>助手使用 DSH 模型目录，不另存密钥，不继承普通会话的默认模型。</p>
+   <p>更改对新任务或下一回合生效，不中断当前回复。保存后可能开始处理积压消息。</p>
    {before.quarantined&&<p role="status">恢复隔离中，可核对配置，暂不能试答或保存。</p>}
    {conflict&&<div className="cluskit-policy-notice" role="alert">
     <strong>策略已由其他窗口保存为版本 {conflict.revision}。当前草稿已保留。</strong>
@@ -165,8 +163,12 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
      <Button variant="outline" onClick={()=>confirm(false)}>不试答</Button>
      <Button variant="outline" onClick={()=>void run('probe')} disabled={locked||!!conflict}>确认发送试答</Button>
     </div></div>}
-   <div className="cluskit-policy-actions"><Button variant="outline" onClick={()=>confirm(v=>!v)} disabled={locked||!allowProbe||!!conflict}>试答连通性</Button>
-    <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||same(draft,before.draft)}>保存策略 #{Math.max(1,before.revision)+1}</Button>
+   <div className="cluskit-policy-toolbar">
+    <p>策略版本 {before.revision}{!same(before.active,before.draft)&&' · 待下一回合生效'}</p>
+    <div className="cluskit-policy-actions">
+     <Button variant="outline" onClick={()=>confirm(v=>!v)} disabled={locked||!allowProbe||!!conflict}>试答连通性</Button>
+     <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||same(draft,before.draft)}>保存策略</Button>
+    </div>
    </div>
   </div>
  </section>

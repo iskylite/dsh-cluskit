@@ -171,9 +171,11 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
  const selected=data?.connections.find(c=>c.connectionId===draft?.connectionId)
  return <SettingsDisclosure className="ckd" testId="cluskit-discovery-settings" title="发现计划" open={open} onOpenChange={toggle}>
   {open&&<div className="ckd-body">
-   <p>管理使用已复核 Cluskit2 连接的定时只读发现。登记与修改不会立即扫描。即时发现和手工录入仍在资产台账。</p>
-   <div className="ckd-actions"><Button variant="primary" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
-    <Button variant="outline" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button></div>
+   <p>定时发现仅使用已复核的 Cluskit2 连接，只读运行。保存不会立即扫描。即时发现和手工录入请前往资产台账。</p>
+   <div className="ckd-actions">
+    <Button size="sm" variant="ghost" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button>
+    <Button size="sm" variant="outline" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
+   </div>
    {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}
     {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先同步能力，逐项审核 discover、task_status 和 task_stream 的只读语义，再刷新发现来源。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
    {draft&&<fieldset disabled={busy}>
