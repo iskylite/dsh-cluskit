@@ -5,6 +5,7 @@ import {installOpsUiHost,type OpsUiHost} from './host.ts'
 import {fail,fields,id,revision,text,uiNamespace} from './contract.ts'
 import {installMcpPlanning} from './mcp-planning.ts'
 import {installOpsCards} from './cards.ts'
+import {buildStatus} from './build-status.ts'
 import {installPolicySettings} from './settings-policy.ts'
 import {settingsBackupInvocations,registerSettingsBackup} from './settings-backup.ts'
 import {DockDataService} from './dock-data.ts'
@@ -19,7 +20,7 @@ import {installAssistantSources,type AssistantSourcePage} from './assistant-sour
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','policySettings','savePolicySettings','probePolicySettings'] as const
+const methods=['benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
  cluskitUi:OpsUiHost&{actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
@@ -161,6 +162,7 @@ export class OpsUiRemote extends TypertRemoteService{
   this.owner().workers.wake()
   return {state:'queued'}
  }
+ buildStatus(input:unknown){this.owner();fields(input);return buildStatus()}
  policySettings(input:unknown){return this.owner().policySettings.get(input,this.ctx.invocation?.signal)}
  savePolicySettings(input:unknown){return this.owner().policySettings.save(input,this.ctx.invocation?.signal)}
  probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}

@@ -14,6 +14,7 @@ import './settings.css'
 
 const tabs={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 type Page=keyof typeof tabs
+type BuildStatus={running:string;restartRequired:boolean}
 const tab=(value:Page):SegmentedTab<Page>=>({value,label:tabs[value],id:'cluskit-tab-'+value,panelId:'cluskit-pane-'+value})
 const tabItems=[tab('mcp'),tab('policy'),tab('recovery'),tab('skills')] as const
 const navId='cluskit-ops'
@@ -36,9 +37,30 @@ export function installSettings(ctx:Context,store:AssistantStore){
  function Settings({close}:{close:()=>void}){
   const [page,set]=useState<Page>(()=>pending??'mcp')
   const [modelNavError,setError]=useState(false)
+  const [build,setBuild]=useState<BuildStatus|null>(null)
   const data=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
   const [life]=useState(()=>new AbortController())
   useEffect(()=>{pending=undefined;setOpen=set;return()=>{setOpen=undefined;life.abort()}},[life])
+  useEffect(()=>{
+   let pendingCheck:AbortController|undefined
+   const refresh=()=>{
+    if(document.hidden)return
+    pendingCheck?.abort()
+    const check=new AbortController()
+    pendingCheck=check
+    void call<BuildStatus|null>('cluskit.ui/buildStatus',{},check.signal).then(status=>{
+     if(!check.signal.aborted)setBuild(status)
+    }).catch(()=>{/* An older host can still serve the settings without build metadata. */})
+   }
+   refresh()
+   window.addEventListener('focus',refresh)
+   document.addEventListener('visibilitychange',refresh)
+   return ()=>{
+    pendingCheck?.abort()
+    window.removeEventListener('focus',refresh)
+    document.removeEventListener('visibilitychange',refresh)
+   }
+  },[])
   const openNativeModels=()=>{
    const button=Array.from(dialog()?.querySelectorAll<HTMLButtonElement>('nav button')??[]).find(b=>names.has(b.textContent?.trim()??''))
    if(button){setError(false);button.click()}else setError(true)
@@ -48,6 +70,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
    close();window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId,taskId},cancelable:true}))
   }
   return <div className="cluskit-settings" data-testid="cluskit-settings">
+   {build?.restartRequired&&<p className="cluskit-settings-restart" role="status">插件已更新，请完全退出并重新打开 DSH 以加载新版本。</p>}
    <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
     {page==='mcp'&&<><McpSettings connection={connection}/><DiscoverySettings connection={connection}/></>}
@@ -55,7 +78,9 @@ export function installSettings(ctx:Context,store:AssistantStore){
     {page==='recovery'&&<BackupSettings call={backup} onReleased={store.refresh} {...assistantOnly(data)?{onReview:review}:{}}/>}
     {page==='skills'&&<SkillSettings call={call} signal={life.signal} quarantined={!!data.data?.recovery.quarantined}/>}
     {modelNavError&&<p role="alert">未找到宿主模型设置页，请从设置左栏选择模型。</p>}
-   </section></div>
+   </section>
+   {build?.running&&<p className="cluskit-settings-build">{build.running}</p>}
+  </div>
  }
  ctx.effect(()=>{const jump=(e:Event)=>{
   if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'))return

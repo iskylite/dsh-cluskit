@@ -1,0 +1,19 @@
+- insert:
+    - id: cluskit-ops-store
+      name: '@cluskit/plugin-ops-store'
+    - id: cluskit-mcp-manager
+      name: '@cluskit/plugin-ops-mcp'
+      inject: [cluskitDb, tools, typert]
+    - id: cluskit-ledger
+      name: '@cluskit/plugin-cluster-ledger'
+      inject: [cluskitDb, opsMcp, typert]
+    - id: cluskit-ops-engine
+      name: '@cluskit/plugin-cluskit-ops'
+      inject: [cluskitDb, opsMcp, typert]
+    - id: cluskit-rsi-eval
+      config: {standalone: true}
+      name: '@cluskit/plugin-rsi-eval'
+      inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery, sessionTitle]
+    - id: cluskit-ops-ui
+      name: '@cluskit/plugin-ops-ui'
+      inject: [cluskitDb, opsMcp, agents, sessions, fileUploads, attachments, sessionController, workspaceRegistry, sessionQuery, sessionPersistence, agentDefaultModel, typert, cluskitOps, cluskitLedger, rsiEval, actionCards, llm]

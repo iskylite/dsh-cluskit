@@ -9,6 +9,7 @@
     "node": "^24.22.3"
   },
   "scripts": {
+    "build:plugin": "node scripts/build-plugin.ts",
     "prepare:bundle": "node scripts/prepare-bundle.ts",
     "profile:install": "node scripts/install-profile.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",

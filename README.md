@@ -4,6 +4,12 @@
 
 基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，分别提供 macOS Apple Silicon DMG 和 Linux Web 自解压包的构建脚本。
 
+## 在官方 DeepSeek Harness 中安装插件
+
+本分支的独立插件适配 **0.3.0-rc.1**。安装依赖后执行 `pnpm build:plugin`，将构建命令输出的 `.tgz` 绝对路径粘贴到官方 App 的插件安装框。安装时需要访问 npm 以获取第三方依赖。**安装或更新后请完全退出并重新打开 DSH。** 在「设置 → Cluskit 运维」底部可查看本次启动时的版本、构建号和内容摘要。覆盖安装后若检测到磁盘版本变化，页面顶部会提示重启。首次从没有版本检测功能的旧包升级时，请主动重启。
+
+文件名采用 `dsh-cluskit-<版本>-<提交次数>.<UTC日期>+git<12位提交号>.noarch.tgz`。工作区有未提交改动时使用 `+workspace<12位打包内容摘要>`，同时生成同名 `.sha256` 校验文件。
+
 ## 适配基线
 
 - **宿主版本**：[`iskylite/deepseek-harness`](https://github.com/iskylite/deepseek-harness) 锁定于 **`dsh-v0.2.3-alpha.4`**（Commit `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`）
