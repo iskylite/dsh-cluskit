@@ -2,7 +2,7 @@
 
 产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.6`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
-基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，本轮发行目标是 macOS Apple Silicon；不声称已验证 Windows，也不把暂缓的 Linux 发布算作通过。
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，分别提供 macOS Apple Silicon DMG 和 Linux Web 自解压包的构建脚本。
 
 ## 适配基线
 
@@ -103,7 +103,15 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 ### 发行状态（M12）
 
 - **macOS：正式发布阻塞。** 目前缺少[普通输入接管、最终序列化请求逐次否决、独立 Profile 交接](docs/verification/assistant-native-host-contract.md)三项公开能力。本机验收包使用私有适配，不能作为正式发行版。体积对照件禁止安装、启动或分发。
-- **Linux Web（本轮按用户决定延期，尚未签发 Linux 安装包）**：以下为保留的部署设计；恢复 Linux 验收并发布后，选择与 Linux CPU 架构匹配的 `.run`，先 `sh ./包名.run --verify`，再 `sh ./包名.run --extract-to /绝对路径/未存在的发行目录`。验证外部发布 SHA-256 与包内校验不是同一件事。不会自动写防火墙、代理、服务或旧数据。服务账户、TLS、反代与 `current` 安装说明见 [Linux 部署](packages/bundle-cluskit/deploy/linux/README.md)；完成一次安装后的启动命令为 `sudo systemctl start cluskit-web.service`。运行要求 Node ≥24.22.3 的 24.x，发行包携带应用依赖及静态资源，启动不需要 pnpm 或下载依赖。
+- **Linux Web** 使用与服务器架构匹配的 `.run`。在包所在目录执行以下命令，示例假设只有一份包，目标目录尚不存在。包内含 Node 和应用依赖，解压不会改动系统服务。以普通用户启动，浏览器使用终端打印的私有登录链接。远程访问及 systemd、HTTPS 配置见 [Linux 部署](packages/bundle-cluskit/deploy/linux/README.md)。
+
+  ```sh
+  sha256sum -c ./*.run.sha256
+  sh ./*.run --verify
+  sh ./*.run --extract-to "$HOME/cluskit-web"
+  "$HOME/cluskit-web/deploy/linux/start-web.sh"
+  ```
+
 - **本地 Web 开发**仍用 `pnpm start:web`，界面的产品显示名相同；它不是 Linux 原生系统服务或桌面包的替代验收。
 - 双端均不自动启用原生会话重放插件。离线备份/恢复涉及服务停机；未验证可独立存活的维护助手时使用 M11 手工停机与离线命令，绝不由运行中的服务自我终止。
 
@@ -111,14 +119,14 @@ pnpm exec dsh cluskit restore /path/outside-home/backup-v3
 
 在干净的 macOS 工作树使用 Node `24.22.3` 和 pnpm `11.28.5`。离线构建需要与锁定提交和架构匹配的仓外预构建宿主，以及完整的依赖缓存；缓存不全会失败。`third_party/deepseek-harness` 只读。
 
-含运维助手的本机验收包使用 `./build.sh --offline --local-check`。脚本重建插件，验证依赖和上游清单，仅在临时构建副本中装入会话输入适配和同版本原生品牌组件（鲸鱼图标与 deepseek HARNESS 字标），再核对清单其余条目。签名后从 DMG 复制到临时目录，隔离验证助手、任务面板、关闭窗口、退出提醒和协议归属。验收通过才输出 `*-adhoc-local.dmg`、摘要与 `local-check-receipt.json`。不支持跳过检查、安装或重打。该验证未覆盖模型实际发送前的逐次否决。
+含运维助手的本机验收包使用 `./build-dmg.sh --offline --local-check`。脚本重建插件，验证依赖和上游清单，仅在临时构建副本中装入会话输入适配和同版本原生品牌组件（鲸鱼图标与 deepseek HARNESS 字标），再核对清单其余条目。签名后从 DMG 复制到临时目录，隔离验证助手、任务面板、关闭窗口、退出提醒和协议归属。验收通过才输出 `*-adhoc-local.dmg`、摘要与 `local-check-receipt.json`。不支持跳过检查、安装或重打。该验证未覆盖模型实际发送前的逐次否决。
 
 Next 的 macOS 侧栏沿用原生鲸鱼和 HARNESS 字标，右侧拼接曙光红 NEXT。应用图标使用 `packages/bundle-cluskit/assets/next-icon-macos.svg`，修改后运行 `node scripts/render-next-icon.mjs` 更新 1024 像素 PNG。
 
 仅比较体积和签名时运行
 
 ```sh
-./build.sh --offline --comparison-only
+./build-dmg.sh --offline --comparison-only
 ```
 
 对照构建必须显式指定 `--comparison-only`。`--install`、`--repack`、`--check` 和 `--approve-isolated-quit` 均不可用。`--fast` 和 `--no-check` 不解除限制。
@@ -134,11 +142,11 @@ Next 使用本仓库的独立 Electron 入口，先将数据、Agents、Electron
 
 更新上游时保留本仓库的入口和打包配置，同步版本、提交及校验摘要，复核上游对目录、协议、命令菜单和更新服务的处理。运行 `pnpm exec vitest run tests/next-desktop-isolation.test.ts tests/m12-release-desktop.test.ts tests/m12-desktop-closure.test.ts` 并重新构建对照件。正式发布前仍须在独立测试账户验证双开、升级、卸载和官方协议归属。
 
-**维护者：Linux 发行流程（延期，本轮不执行）。** 在干净产品工作树准备 Node 24.22.3 与 pnpm 11.28.5，`pnpm install --frozen-lockfile` 后运行 `node scripts/stage-release.mjs kit /绝对路径/全新kit`。仅导出发布清单允许的六插件、Bundle、Profile 和锁文件；不带工作区、子模块、账户、会话或密钥。把 kit 移至目标操作系统/架构后，在它的根目录执行：
+### Linux Web 打包
 
-```sh
-pnpm install --prod --frozen-lockfile
-node scripts/stage-release.mjs seal
-```
+构建机使用 Node 24.22.3 官方二进制发行版和 pnpm 11.28.5，准备 Python 3、make、C++ 编译器供原生依赖使用。如果 Node 许可证不在安装前缀下的 `LICENSE`，用 `NODE_LICENSE` 指定其路径。在已初始化上游子模块的源码目录执行 `pnpm install --frozen-lockfile`。
 
-构建需要访问依赖仓库或具有相应目标架构的完整 pnpm 缓存；可以显式加 `--offline` 使用缓存。不可将 Mac 的 node_modules 复制为 Linux 版本。包构建走项目内 `scripts/m12-linux-package.mjs <Linux已封装目录> <输出目录>`。验证/限制与 G1–G7 逐项索引见 [M12 验收索引](docs/verification/m12-gates.md)。
+- 在目标架构的 Linux 服务器上直接运行 `./build-web-run.sh`。
+- 从 Mac 跨机打包时，先运行 `./build-web-run.sh --prepare /tmp/cluskit-web-build`，把这个新目录复制到 Linux 服务器或容器，在该目录执行 `./build-web-run.sh`。准备阶段仅导出插件、运行配置、锁文件和打包脚本。生产依赖安装、封装和打包均在 Linux 完成。
+
+默认输出到构建目录的 `dist/`，包含 `.run` 和 `.run.sha256`。已有同名包时用 `--out-dir 新目录`。目标架构依赖缓存完整时可用 `--offline`。完整系统服务与反代验收范围见 [M12 验收索引](docs/verification/m12-gates.md)。

@@ -1,6 +1,10 @@
 # DeepSeek OPS-HARNESS Linux Web 部署
 
-发布目录包含锁定的 DSH 和产品依赖闭包、浏览器资源、三个原生 Profile。选用与主机平台/架构一致的正式包，核对发布 SHA-256 后解包到例如 `/opt/cluskit/releases/<版本>`，所有者为 root，服务用户只能读。将 `/opt/cluskit/current` 指向该版本。运行机要有 Node 24.22.3 或同一主版本的更新版，以及 systemd、Nginx 1.19.3 或以上；运行阶段不执行 pnpm 安装或访问软件仓库。
+发布目录包含锁定的 DSH 和产品依赖闭包、浏览器资源、三个原生 Profile。选用与主机平台/架构一致的正式包，核对发布 SHA-256 后解包到例如 `/opt/cluskit/releases/<版本>`，所有者为 root，服务用户只能读。将 `/opt/cluskit/current` 指向该版本。包内自带 Node 24.22.3。正式部署需要 systemd、Nginx 1.19.3 或以上；运行阶段不执行 pnpm 安装或访问软件仓库。
+
+临时试运行时，以非 root 用户在解包目录执行 `./deploy/linux/start-web.sh`。默认数据目录为 `$HOME/.cluskit-web`，可用 `DSH_HOME` 指定当前用户独占的绝对路径（0700）。服务只监听 `127.0.0.1:3080`，远程浏览器可先通过 SSH 将本机 3080 转发到服务器回环地址的 3080，再打开终端打印的私有登录链接。按 Ctrl+C 停止。
+
+## systemd 部署
 
 1. 通过 `sudo useradd --system --home-dir /var/lib/cluskit --shell /usr/sbin/nologin cluskit` 创建独占账户，服务端数据目录 `/var/lib/cluskit` 由 systemd 创建并限该账户读写（0700）。安装包、Nginx 配置与 TLS 私钥不得给服务账户写权限。
 2. 将 `cluskit-web.service` 安装至 `/etc/systemd/system/`；将 `cluskit-web.env.example` 复制到 `/etc/cluskit/cluskit-web.env`，把域名改为实际浏览器访问的 HTTPS 源。必需的运行环境变量仅在此主机另行配给，环境文件按需由 root 限权，不写入发布包。
@@ -31,9 +35,9 @@
 
 ```sh
 sudo systemctl stop cluskit-web.service
-sudo -u cluskit env DSH_HOME=/var/lib/cluskit node /opt/cluskit/current/deploy/linux/cluskit-web.mjs backup /srv/private-backups/cluskit-v3
+sudo -u cluskit env DSH_HOME=/var/lib/cluskit /opt/cluskit/current/bin/node /opt/cluskit/current/deploy/linux/cluskit-web.mjs backup /srv/private-backups/cluskit-v3
 # 恢复示例（替换此实例的受管数据，需人工核实），勿当作备份后自动执行：
-# sudo -u cluskit env DSH_HOME=/var/lib/cluskit node /opt/cluskit/current/deploy/linux/cluskit-web.mjs restore /srv/private-backups/cluskit-v3
+# sudo -u cluskit env DSH_HOME=/var/lib/cluskit /opt/cluskit/current/bin/node /opt/cluskit/current/deploy/linux/cluskit-web.mjs restore /srv/private-backups/cluskit-v3
 sudo systemctl start cluskit-web.service
 ```
 

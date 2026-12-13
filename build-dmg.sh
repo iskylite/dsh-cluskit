@@ -15,7 +15,7 @@ FORWARD_ARGS=()
 
 usage() {
   cat <<'EOF'
-Usage: ./build.sh [options]
+Usage: ./build-dmg.sh [options]
 
 构建 DeepSeek Harness Next 的 macOS 本机验收包或体积对照件。正式发布仍需原生接口验收。
 
@@ -161,7 +161,7 @@ if [[ "$DRY_RUN" -eq 0 && ( "$COMPARISON" -eq 0 || -z "${CLUSKIT_COMPARISON_TOOL
     echo "错误: 正式打包要求 Git 工作区干净（scripts/release-desktop.mjs 会校验源码提交）。" >&2
     echo "当前未提交变更:" >&2
     printf '%s\n' "$DIRTY" >&2
-    echo "请先提交变更（例如 git add -A && git commit ...），或先运行 ./build.sh --dry-run 预览计划。" >&2
+    echo "请先提交变更（例如 git add -A && git commit ...），或先运行 ./build-dmg.sh --dry-run 预览计划。" >&2
     exit 1
   fi
 fi

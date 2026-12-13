@@ -111,7 +111,7 @@ function cleanSource(checkout,env) {
 // the clean product source. stage reads product bytes from git archive HEAD.
 // No relaxed path exists for releases, user code, dependencies or upstream.
 const comparisonTools=[
-  'build.sh','scripts/release-desktop.mjs','scripts/m12-desktop-version.mjs',
+  'build-dmg.sh','scripts/release-desktop.mjs','scripts/m12-desktop-version.mjs',
   'scripts/m12-desktop-entry.mjs','scripts/next-desktop-isolation.mjs','scripts/m12-desktop-home.mjs',
   'scripts/m12-desktop-builder.mjs','scripts/m12-desktop-closure.mjs',
   'scripts/m12-desktop-package.mjs','scripts/m12-desktop-stage.mjs',
@@ -313,7 +313,7 @@ function appFrom(output) {
   if (apps.length!==1) throw new Error('Unable to identify the packaged App in '+output)
   return apps[0]
 }
-// build.sh moves the comparison output directory to dist after this script exits.
+// build-dmg.sh moves the comparison output directory to dist after this script exits.
 // Resolve artefacts relative to their receipt, never to the deleted staging path.
 export function comparisonPaths(dir,paths){
   const result={pathBase:'receipt-directory'}

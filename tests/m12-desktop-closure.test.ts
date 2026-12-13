@@ -143,7 +143,7 @@ it('refuses a mismatched tool digest and any request that is not only for compar
  expect(()=>sourceRevision({checkout:fixture(),args:parseReleaseArgs(out)},env)).toThrow(/Not qualified/)
  expect(()=>sourceRevision({checkout:fixture(),args:parseReleaseArgs([...out,'--comparison-only'])},env)).toThrow(/tool digest mismatch/)
 })
-it('keeps comparison references valid after build.sh moves the output directory',async()=>{
+it('keeps comparison references valid after build-dmg.sh moves the output directory',async()=>{
  const {comparisonPaths}=await script('release-desktop')
  const a=fixture(),b=fixture()
  const receipt=comparisonPaths(a,{dmg:join(a,'comparison-only.dmg'),dmgSha256File:join(a,'comparison-only.dmg.sha256')})
