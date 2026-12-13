@@ -15,7 +15,7 @@ import {BenchmarkChartView,ClusterTrendCharts} from './chart-view.tsx'
 import type {TrendChartData} from './chart-data.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
 import {localStop} from './local-stop.ts'
-import {taskLabel} from './model.ts'
+import {assistantOnly,taskLabel} from './model.ts'
 import type {AssistantStore} from './model.ts'
 import {RuntimeTaskPanel,type RuntimeCall} from './runtime-task.tsx'
 import {runtimeDockCall} from './dock-runtime-call.ts'
@@ -172,7 +172,7 @@ function workOrderLabel(repair:NonNullable<IncidentDetail['manualRepair']>){
 }
 function Incident({b,o,i,refresh}:{b:DockBase;o:DockOverview;i:DockIncident;refresh:()=>void}){
  const version=JSON.stringify([i.revision,o.recoveryGeneration,o.task.controlRevision])
- const expectedBindingRevision=b.assistantStore?.snapshot().data?.bindingRevision
+ const scope=b.assistantStore?.snapshot(),expectedBindingRevision=scope?.data?.bindingRevision
  const data=useRead<IncidentDetail>(b,'cluskit.incident/detail',{...b.target,incidentId:i.id,expectedBindingRevision},version)
  const target=useRead<InvestigationTarget>({...b,visible:b.visible&&i.stage<=2},'cluskit.ledger/assetDetail',{objectRef:i.targetRef},version)
  const recovery=useRead<{required:boolean;supported:boolean;handoffRetained:boolean;canRetain:boolean;serving:{servingPlanId:string;activatedAt:number}|null;refresh:{servingPlanId:string;state:'available'|'pending'|'verified'|'failed'|'unknown'}|null}>({...b,visible:b.visible&&data.value?.stepNo===5&&data.value?.status!=='closed'},'cluskit.serving/incidentRecoveryStatus',{sessionId:b.target.sessionId,incidentId:i.id},String(data.value?.revision??''))
@@ -182,6 +182,15 @@ function Incident({b,o,i,refresh}:{b:DockBase;o:DockOverview;i:DockIncident;refr
  const q=snapshot?{incidentId:i.id,expectedRevision:snapshot.revision,expectedGeneration:o.recoveryGeneration,note:note.trim()}:null
  const same=snapshot&&!data.error&&!data.loading&&snapshot.incidentId===i.id&&snapshot.targetRef===i.targetRef&&snapshot.taskId===b.target.taskId
  const repair=same?snapshot.manualRepair:null
+ // Signing the final incident step does not accept the investigation task.
+ const current=scope?.data?.items?.find(item=>item.id===b.target.taskId)
+ const awaitingOutcome=same&&snapshot.status==='closed'&&i.status==='closed'&&snapshot.revision===i.revision&&
+  snapshot.stepNo===i.stage&&i.stage===5&&!!snapshot.finalLifecycle&&!snapshot.readOnly&&!repair?.historyOnly&&
+  scope?.phase==='ready'&&assistantOnly(scope)&&scope.current===b.target.sessionId&&Number.isSafeInteger(expectedBindingRevision)&&
+  scope.data?.recovery.generation===o.recoveryGeneration&&!scope.data.recovery.quarantined&&!b.quarantined&&!b.synchronizing&&
+  o.task.kind==='incident'&&current?.id===o.task.id&&current.revision===o.task.revision&&current.controlRevision===o.task.controlRevision&&
+  o.task.status==='waiting_user'&&current.status===o.task.status&&o.task.reason==='input_required'&&current.reason===o.task.reason&&
+  o.task.controlIntent==='run'&&current.controlIntent==='run'&&o.task.accepted===false&&current.accepted===false
  // Step 4 records both absent proof and a negative sample as failed. Only
  // reinterpret that label for a matching, still-held work order.
  const unknownCheck=repair?.stage==='unknown'&&repair.held&&typeof repair.partsReplaced==='boolean'&&
@@ -189,6 +198,7 @@ function Incident({b,o,i,refresh}:{b:DockBase;o:DockOverview;i:DockIncident;refr
  const buttonsAvailable=q&&same&&!repair?.blocked&&!repair?.historyOnly&&!b.synchronizing&&snapshot.stepNo===i.stage&&
   snapshot.revision===i.revision&&!snapshot.readOnly&&snapshot.status!=='closed'&&!b.quarantined
  return <Box title="故障五步规范处置" aside={<Tag label="仅只读观测" tone="amber"/>}>
+  {awaitingOutcome&&<Fields rows={[['故障单','已关闭'],['调查成果','尚未验收']]}/>}
   <ol className="cluskit-dock-steps">{incidentStages.map((label,n)=>{
    const step=i.steps.find(x=>x.number===n+1)
    const phase=unknownCheck&&step?.number===4&&step.status==='failed'?'待核对':incidentPhases[step?.status??'pending']??'待核对'
@@ -577,9 +587,12 @@ type AssetDetail={asset:Record<string,unknown>;aliases:Record<string,unknown>[];
 const identityLabel:Record<string,string>={serial:'整机序列号',system_uuid:'整机 UUID',permanent_mac:'永久硬件地址',sn:'整机序列号',uuid:'整机 UUID',mac:'永久硬件地址'}
 function Identity({b,asset}:{b:DockBase;asset:DockAsset}){
  const read=useRead<AssetDetail>(b,'cluskit.ledger/assetDetail',{objectRef:asset.ref})
+ const observation=read.value?.observations?.find(o=>o.channel==='inband_ssh')
+ const kernel=text((observation?.facts as {kernel?:unknown}|undefined)?.kernel)
  return <div className="cluskit-dock-identity">
   {read.value?<><Fields rows={[
    ['资产编号',asset.ref],['最近观测',time(typeof read.value.asset.health_sampled_at==='number'?read.value.asset.health_sampled_at:null)],
+   ...(kernel&&typeof observation?.sampled_at==='number'?[['内核版本（观测）',kernel+' · '+time(observation.sampled_at)] as [string,ReactNode]]:[]),
    ...read.value.aliases.filter(a=>Object.hasOwn(identityLabel,String(a.alias_kind))).slice(0,12).map((a,n):[string,ReactNode]=>[
     (identityLabel[String(a.alias_kind)]??'硬件身份')+(n?' · '+(n+1):''),text(a.alias_value)]),
   ]}/>{!read.value.aliases.length&&<Info>未观测到可核对的整机身份。</Info>}</>:<Wait read={read}/>}

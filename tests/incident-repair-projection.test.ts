@@ -75,3 +75,38 @@ it.each([
   expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/runtimeTask','cluskit.incident/detail',...stage==='unhealthy'?['cluskit.incident/manualRepairOptions']:[]]))
  }finally{await act(async()=>root.unmount());store.close()}
 })
+
+it.each(['closed','accepted','open','stale','other task','other owner','binding denied','no decision'] as const)(
+ 'incident closure and task acceptance stay distinct: %s',async scenario=>{
+ const {win,act,createRoot,createElement,DockMatterPage}=ui
+ const page=win.document,root=createRoot(page.getElementById('root')),target={sessionId:'s',taskId:'t'}
+ const accepted=scenario==='accepted',open=scenario==='open'
+ const task={id:'t',kind:'incident',title:'核对维修',revision:1,controlRevision:1,controlIntent:'run',children:[],
+  status:accepted?'completed':'waiting_user',reason:accepted?'accepted':'input_required',accepted:scenario==='no decision'?undefined:accepted}
+ const data={assistantSessionId:scenario==='other owner'?'other':'s',assistantId:'owner',bindingRevision:3,
+  recovery:{generation:1,quarantined:false},items:[task],pendingCount:0,policy:{}}
+ const store=new AssistantStore(async()=>structuredClone(data as never))
+ store.select('s');await Promise.resolve()
+ const incident={id:'i',targetRef:'asset',stage:5,status:open?'recheck_pending':'closed',revision:9,
+  steps:[{number:5,status:open?'in_progress':'completed',note:null}]}
+ const reads:string[]=[]
+ const b={target,assistantStore:store,visible:true,quarantined:false,signal:new AbortController().signal,
+  call:async(route:string,q:object)=>{
+   reads.push(route)
+   if(route==='cluskit.ui/dockOverview')return {task,incident,recoveryGeneration:1}
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.serving/incidentRecoveryStatus')return null
+   if(route!=='cluskit.incident/detail')throw Error(route)
+   expect(q).toEqual({...target,incidentId:'i',expectedBindingRevision:3})
+   if(scenario==='binding denied')throw Error('incident_repair_owner_changed')
+   return {taskId:scenario==='other task'?'other':'t',incidentId:'i',targetRef:'asset',stepNo:5,
+    status:incident.status,revision:scenario==='stale'?8:9,readOnly:false,finalLifecycle:open?null:'in_service'}
+  }}
+ try{
+  await act(async()=>root.render(createElement(DockMatterPage,{b})))
+  const fields=Object.fromEntries(Array.from(page.querySelectorAll('dt') as NodeListOf<HTMLElement>,n=>[n.textContent,n.nextElementSibling?.textContent]))
+  if(scenario==='closed')expect(fields).toMatchObject({'故障单':'已关闭','调查成果':'尚未验收'})
+  else expect(fields).not.toHaveProperty('调查成果')
+  if(accepted)expect(page.body.textContent).toContain('已验收')
+  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/runtimeTask','cluskit.incident/detail',...open?['cluskit.serving/incidentRecoveryStatus']:[]]))
+ }finally{await act(async()=>root.unmount());store.close()}
+})

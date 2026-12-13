@@ -1,0 +1,9 @@
+{
+  "name": "cluskit-windows-build",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "electron-builder": "26.17.0",
+    "pnpm": "11.28.5"
+  }
+}

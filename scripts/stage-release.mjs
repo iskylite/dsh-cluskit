@@ -36,15 +36,17 @@ export const requiredProductFiles=Object.freeze([
  'node_modules/@cluskit/plugin-ops-ui/dist/client.js',
  ...names.filter(n=>n.startsWith('plugin-')).map(n=>'node_modules/@cluskit/'+n+'/dist/index.js'),
 ])
-export function verifyProductFiles(directory){
+export function verifyProductFiles(directory,{hoisted=false}={}){
  const base=realpathSync(directory)
- for(const file of requiredProductFiles){
+ const host=hoisted?'node_modules/@deepseek-ai/dsh-web-app/package.json':webApp
+ for(const entry of requiredProductFiles){
+  const file=entry===webApp?host:entry
   const path=join(base,file),st=lstatSync(path,{throwIfNoEntry:false})
   if(!st?.isFile()||st.size===0)throw Error('missing or invalid published file: '+file)
   if(!inside(realpathSync(path),base))throw Error('published file escaped release root: '+file)
  }
  // Resolve through the production host, not the UI plugin's devDependencies.
- const fromWebApp=createRequire(realpathSync(join(base,webApp)))
+ const fromWebApp=createRequire(realpathSync(join(base,host)))
  const pkg=fromWebApp.resolve('@deepseek-ai/dsh-client-ui-conversation/package.json')
  const client=realpathSync(join(dirname(pkg),'lib/client.js'))
  if(!inside(pkg,base)||!inside(client,base))throw Error('conversation adapter escaped release root')

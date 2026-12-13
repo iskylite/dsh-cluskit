@@ -61,11 +61,19 @@ const fixture = [
  "})",
 ].join('\n')
 
+// A kernel shebang splits "DeepSeek Harness Next.app" at the first space.
+// The shell execs the exact test runtime; Node sees the exec as a comment.
+// Keep argv[1] intact: the same witness serves clusbench and clusconf.
+export function writeNodeWitness(bin:string,source:string){
+ const executable="'"+process.execPath.replaceAll("'","'\\''")+"'"
+ writeFileSync(bin,`#!/bin/sh\n':' //; exec ${executable} "$0" "$@"\n`+source,{mode:0o700})
+}
+
 export function provision(home:string){
  const dirs={root:join(home,'install'),tasks:join(home,'tasks'),logs:join(home,'logs')}
  for(const path of [join(dirs.root,'bin'),dirs.tasks,dirs.logs])mkdirSync(path,{recursive:true,mode:0o700})
  const bench=join(dirs.root,'bin','clusbench'),nhc=join(dirs.root,'bin','clusconf'),cfg=join(home,'cluskit.yaml')
- for(const bin of [bench,nhc])writeFileSync(bin,'#!'+process.execPath+'\n'+fixture,{mode:0o700})
+ for(const bin of [bench,nhc])writeNodeWitness(bin,fixture)
  writeFileSync(cfg,'{}',{mode:0o600})
  const source:BenchProviderConfig={type:'stdio',command:bench,env:{CLUS_ROOT:dirs.root,CLUS_TASK_DIR:dirs.tasks,CLUSKIT_LOG_DIR:dirs.logs,CLUS_CONFIG_FILE:cfg}}
  return {...dirs,source,nhc,mode:(value:object)=>writeFileSync(join(dirs.tasks,'bench-control.json'),JSON.stringify(value),{mode:0o600}),nhcMode:(value:object)=>writeFileSync(join(dirs.tasks,'nhc-control.json'),JSON.stringify(value),{mode:0o600})}

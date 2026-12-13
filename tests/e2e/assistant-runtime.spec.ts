@@ -83,9 +83,14 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   await input.fill('只核对给定清单 [1,2,3]，先询问报告标题，收到答案后生成只读报告。')
   await composer.getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   const dock=page.getByTestId('cluskit-todo-panel')
-  await expect(dock).toBeVisible({timeout:25000})
-  await dock.getByRole('button',{name:/^任务/u}).click()
-  await dock.getByRole('button',{name:/查看详情/u}).click()
+  // The empty disclosure exists before the Router has even admitted this task.
+  // Open the pending task only after the worker's question reaches the list.
+  const toggle=dock.getByRole('button',{name:/^任务清单/u})
+  await expect(toggle).toHaveAccessibleName(/1 待确认/u,{timeout:25000})
+  await expect(toggle).toHaveAttribute('aria-expanded','false')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded','true')
+  await dock.getByRole('button',{name:'查看详情：浏览器只读报告',exact:true}).click()
   const task=page.getByTestId('cluskit-runtime-task')
   await expect(task.getByText('报告使用什么标题？',{exact:true})).toBeVisible({timeout:25000})
   await page.screenshot({path:info.outputPath('worker-question.png'),animations:'disabled'})

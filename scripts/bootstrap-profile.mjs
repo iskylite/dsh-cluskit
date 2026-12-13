@@ -18,6 +18,7 @@ export function bootstrap(surface,home=process.env.DSH_HOME,release=base){
  const marker=join(dir,'.cluskit-release-links.json'),existing=inspect(marker)
  if(existing&&!existing.isFile())throw Error('invalid private profile link receipt')
  const prior=existing?JSON.parse(readFileSync(marker,'utf8')):null
+ const linkType=process.platform==='win32'?'junction':'dir'
  const names=surface==='cluskit'?['plugin-ops-store']:pkgs
  const files=['package.json',...(surface==='cluskit'?['cordis.patch.yml']:[])],links={}
  // Refuse to replace a preexisting unmanaged/retargeted file or symlink, including dangling links.
@@ -28,7 +29,7 @@ export function bootstrap(surface,home=process.env.DSH_HOME,release=base){
   if(s&&(!s.isSymbolicLink()||(readlinkSync(link)!==target&&readlinkSync(link)!==prior?.[name])))throw Error('foreign package in profile: '+name)
   links[name]=target
  }
- for(const name of names){const link=join(scope,name),target=links[name];if(inspect(link)){if(readlinkSync(link)===target)continue;const tmp=link+'.'+process.pid+'.tmp';symlinkSync(target,tmp,'dir');try{renameSync(tmp,link)}catch(e){unlinkSync(tmp);throw e}}else symlinkSync(target,link,'dir')}
+ for(const name of names){const link=join(scope,name),target=links[name];if(inspect(link)){if(readlinkSync(link)===target)continue;const tmp=link+'.'+process.pid+'.tmp';symlinkSync(target,tmp,linkType);try{renameSync(tmp,link)}catch(e){unlinkSync(tmp);throw e}}else symlinkSync(target,link,linkType)}
  for(const f of files)if(!inspect(join(dir,f)))writeFileSync(join(dir,f),readFileSync(join(template,f)),{flag:'wx',mode:0o600})
  const receipt=JSON.stringify(links)+'\n'
  if(!existing||readFileSync(marker,'utf8')!==receipt){const tmp=marker+'.'+process.pid+'.tmp';writeFileSync(tmp,receipt,{flag:'wx',mode:0o600});renameSync(tmp,marker)}

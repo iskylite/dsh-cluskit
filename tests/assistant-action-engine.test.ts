@@ -1,4 +1,5 @@
 import {releaseReviewed} from './fixtures/recovery-owner.ts'
+import {writeNodeWitness} from './fixtures/benchmark-witness.ts'
 import {afterEach,expect,it} from 'vitest'
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync,mkdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -299,7 +300,7 @@ it('uses the requested per-invocation no-hostcheck policy and rejects the old di
  const home=mkdtempSync(join(tmpdir(),'action-legacy-gate-'));cleanup.push(async()=>rmSync(home,{recursive:true,force:true}))
  for(const p of ['bin','tasks','logs'])mkdirSync(join(home,p))
  const command=join(home,'bin','clusbench'),log=join(home,'logs','calls.jsonl'),env={CLUS_ROOT:home,CLUS_TASK_DIR:join(home,'tasks'),CLUSKIT_LOG_DIR:join(home,'logs'),CLUS_CONFIG_FILE:join(home,'cluskit.json')}
- writeFileSync(command,'#!'+process.execPath+'\n'+readFileSync(new URL('./fixtures/m6-pool.mjs',import.meta.url),'utf8'),{mode:0o700});writeFileSync(env.CLUS_CONFIG_FILE,'{}')
+ writeNodeWitness(command,readFileSync(new URL('./fixtures/m6-pool.mjs',import.meta.url),'utf8'));writeFileSync(env.CLUS_CONFIG_FILE,'{}')
  const pool=new CluskitPool({type:'stdio',command,env});cleanup.push(()=>pool.close())
  const pin=await pool.start()
  expect(JSON.parse(readFileSync(log,'utf8').trim()).env.CLUSKIT_MCP_SSH_STRICT_HOST_KEY_CHECKING).toBe('no')
@@ -311,7 +312,7 @@ it('requires a real newly approved opaque permit for direct stdio Start, retaini
  const h=await fixture(),home=join(h.home,'direct')
  for(const p of ['bin','tasks','logs'])mkdirSync(join(home,p),{recursive:true})
  const command=join(home,'bin','clusbench'),env={CLUS_ROOT:home,CLUS_TASK_DIR:join(home,'tasks'),CLUSKIT_LOG_DIR:join(home,'logs'),CLUS_CONFIG_FILE:join(home,'site.json')},log=join(env.CLUSKIT_LOG_DIR,'calls.jsonl')
- writeFileSync(command,'#!'+process.execPath+'\n'+readFileSync(new URL('./fixtures/m6-pool.mjs',import.meta.url),'utf8'),{mode:0o700});writeFileSync(env.CLUS_CONFIG_FILE,'{}')
+ writeNodeWitness(command,readFileSync(new URL('./fixtures/m6-pool.mjs',import.meta.url),'utf8'));writeFileSync(env.CLUS_CONFIG_FILE,'{}')
  const pool=new CluskitPool({type:'stdio',command,env});cleanup.push(()=>pool.close())
  await useDirectPool(h,pool)
  const plan=h.plan(),op=await h.effects.dispatch(plan.mandates[0]!)

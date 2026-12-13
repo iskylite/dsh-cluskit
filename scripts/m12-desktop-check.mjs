@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -213,9 +213,9 @@ try{
  await expect(nativeInput).toBeVisible()
  console.log('PASS unique assistant entry, openAssistant HTTP 200 ok, policy, task panel and one native composer',new Date().toISOString())
  const official='[data-plugin="@deepseek-ai/dsh-client-ui-brand-official"]'
- const wordmark=workspace.locator('[data-slot="sidebar.brand.name"][data-plugin="@cluskit/plugin-ops-ui"] svg[viewBox="0 0 188 24"]')
+ const wordmark=workspace.locator('[data-slot="sidebar.brand.name"][data-plugin="@cluskit/plugin-ops-ui"] [data-next-wordmark]')
  const brand=wordmark.locator('svg')
- const badge=wordmark.locator('g[transform="translate(155.348 5.5)"]')
+ const badge=wordmark.locator('img[alt=""][draggable="false"]')
  const mark=workspace.locator('[data-slot="sidebar.brand.mark"]'+official+' svg')
  const lettering=readFileSync(new URL('../third_party/deepseek-harness/packages/client/ui-primitives/src/client/BrandWordmark.tsx',import.meta.url),'utf8')
  const paths=Array.from(lettering.matchAll(/<path d="([^"]+)"/gu),match=>match[1])
@@ -227,8 +227,18 @@ try{
   await expect(workspace.locator('[data-cluskit-wordmark],[data-cluskit-brand-mark],[data-cluskit-version]')).toHaveCount(0)
   await expect(brand).toBeVisible()
   await expect(workspace.locator('[data-slot^="sidebar.brand."] [data-copy-version]')).toHaveCount(0)
-  await expect(badge.locator(':scope > path')).toHaveAttribute('fill','#F5222D')
-  await expect(badge.locator('g[fill="white"] path')).toHaveCount(4)
+  await expect(badge).toBeVisible()
+  const asset=await badge.evaluate(async image=>{
+   await image.decode()
+   const box=image.getBoundingClientRect(),parent=image.parentElement.getBoundingClientRect()
+   return {src:image.getAttribute('src'),width:image.naturalWidth,height:image.naturalHeight,
+    aligned:box.x===parent.x&&box.y===parent.y&&box.width===188&&box.height===24}
+  })
+  assert.ok(asset.aligned&&asset.width===188&&asset.height===24,'NEXT badge is not aligned to the native name')
+  assert.ok(asset.src?.startsWith('data:image/svg+xml,'))
+  // The complete red plate plus all four original glyph paths, not just the image tag.
+  const artwork=decodeURIComponent(asset.src.slice('data:image/svg+xml,'.length))
+  assert.equal(createHash('sha256').update(artwork).digest('hex'),'14a260e7dfb0ebafe1998baf4f8e01183fadbca013794a5e897431162aaf31f7')
   await expect(brand).toHaveAttribute('viewBox','26 0 156 24')
   await expect(brand.locator('rect[width="52"][height="14"]')).toHaveCount(1)
   assert.deepEqual(await brand.locator('path').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d'))),paths)

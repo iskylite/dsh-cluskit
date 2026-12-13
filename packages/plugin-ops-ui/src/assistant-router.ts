@@ -1,10 +1,8 @@
-import {join} from 'node:path'
-import {lstat,mkdir,realpath} from 'node:fs/promises'
+import {prepareWorkspace} from './private-workspace.ts'
 import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
-import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
 import {RouterContext,validateAssistantFragments,assistantObjectScopeSql,type AssistantDecision,type AssistantInput,type RouterEpochRef,type RouterBatchRef,type RouterCheckpoint} from '@cluskit/plugin-ops-store'
@@ -41,14 +39,9 @@ export function parseRouterProposal(raw:string,inputIds:readonly string[]):Assis
  return JSON.parse(JSON.stringify(inputIds.map(id=>q.decisions.find(d=>d.inputId===id)!))) as AssistantDecision[]
 }
 async function directory(ref:RouterEpochRef){
- let path=await realpath(resolveDshHome())
- for(const part of ['cluskit','workspaces','router',ref.epochId]){
-  if(!/^[a-zA-Z0-9_-]+$/u.test(part))throw Error('invalid_router_workspace')
-  path=join(path,part);try{await mkdir(path,{mode:0o700})}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e}
-  const st=await lstat(path)
-  if(!st.isDirectory()||st.isSymbolicLink()||await realpath(path)!==path||(process.getuid&&st.uid!==process.getuid())||(st.mode&0o022)!==0)throw Error('untrusted_router_workspace')
- }
- return path
+ const parts=['cluskit','workspaces','router',ref.epochId]
+ if(parts.some(part=>!/^[a-zA-Z0-9_-]+$/u.test(part)))throw Error('invalid_router_workspace')
+ return prepareWorkspace(parts,'untrusted_router_workspace')
 }
 class CheckpointCompaction extends BasicCompactionEngine {
  checkpoint:RouterCheckpoint|undefined

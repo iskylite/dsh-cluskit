@@ -124,13 +124,12 @@ function load(tx:CoverageTx,taskId:string,operationId:string){
    generation:Number(row.generation),state:String(row.effect_state),waitId:String(linked.wait_id),waitVersion:Number(linked.wait_version),frozen:action}
  }
  if(!frozen||!Array.isArray(frozen.targets)||!frozen.targets.length)throw Error('benchmark_evidence_scope_unavailable')
- const targetNodes=new Map<string,{address:string,key:string,devices:{physicalKey:string,index:number}[]}>()
+ const targetNodes=new Map<string,{address:string,key:string,hasDevices:boolean}>()
  for(const value of frozen.targets){
   const r=record(value)
   if(!r||typeof r.address!=='string'||typeof r.objectRef!=='string'||typeof r.physicalKey!=='string'||!Array.isArray(r.devices))throw Error('benchmark_evidence_scope_unavailable')
-  targetNodes.set(r.objectRef,{address:r.address,key:r.physicalKey,devices:r.devices.flatMap(v=>{
-   const d=record(v);return d&&typeof d.physicalKey==='string'&&int(d.index)?[{physicalKey:d.physicalKey,index:d.index}]:[]
-  })})
+  // An incomplete device entry is not an empty CPU-only selection.
+  targetNodes.set(r.objectRef,{address:r.address,key:r.physicalKey,hasDevices:r.devices.length>0})
  }
  const cells=tx.prepare('SELECT cell_id,target_ref,required_rule_json FROM benchmark_plan_cells WHERE step_id=? AND active=1 ORDER BY cell_id').all(row.step_id!)
  let argumentDigest=String(row.params_digest)
@@ -154,6 +153,15 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
   // finish in its starting second, while SQLite's admission retains ms.
   const precision=/T\d\d:\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/u.test(end)?999:0,at=Math.max(created,measured)
   if(!int(at)||!int(start)||start>measured||measured+precision<created||at>now||!['succeeded','failed','canceled','skipped'].includes(String(r.status)))continue
+  // ResultEventData projects the row's fields into data.metrics and per-point
+  // dimensions. Check presence: DCU=0 is a card, whereas NUMA=0 is a CPU scope.
+  const native=record(r.metrics),fields=record(native?.fields)
+  const card=[m,fields].some(v=>v&&(Object.hasOwn(v,'DCU')||Object.hasOwn(v,'Card')))||
+   Array.isArray(d.observations)&&d.observations.some(p=>record(record(p)?.dimensions)?.device_index!==undefined)
+  // Older projections omit the nested metrics. If supplied, the business
+  // verdict and any reported process exit must agree with the event.
+  const success=r.status==='succeeded'&&(ev.state===undefined||ev.state===r.status)&&(ev.code===undefined||ev.code===0)&&
+   (r.metrics===undefined||native?.state==='PASSED'&&(native.code===undefined||native.code===0)&&(native.raw_exit===undefined||native.raw_exit===0))
   for(const c of status.cells){
    const rule=asRule(decode(c.required_rule_json)),targetRef=String(c.target_ref)
    if(!rule||rule.benchmark!==r.benchmark||rule.parserVersion!==status.row.parser_version||rule.argumentDigest!==status.argumentDigest)continue
@@ -161,7 +169,6 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
    if(members.some((n,i)=>!n||n.key!==rule.memberKeys[i]))continue
    const nodes=members.map(x=>x!.address)
    const group=Number(d.group_id??(/^group-([0-9]+)$/.exec(String(d.group??''))?.[1]??NaN)),pair=record(d.ibperf)
-   const card=record(m.Card)
    if(rule.scopeKind==='node'){
     if(targetRef!==rule.memberRefs[0]||!sameEndpoint(ev.node,nodes[0]!)||!sameEndpoint(r.node,nodes[0]!)||d.group||d.group_id!==undefined||d.nodes!==undefined&&!sameParts(d.nodes,nodes)||pair||r.osu_pair_group||r.group)continue
    }else if(!sameParts(d.nodes,nodes)||(!pair&&!Number.isSafeInteger(group))||pair&&(!sameEndpoint(pair.server_node,nodes[0]!)||!sameEndpoint(pair.client_node,nodes[1]!)||nodes.length!==2))continue
@@ -169,7 +176,8 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
    // This verifier currently attests CPU logs; accelerator rows are historical until
    // a native archive carries a complete matching independent physical inventory.
    const deviceIds:string[]=[],device=r.device
-   if(device!=='cpu'||card||r.card_level===true||members.some(n=>n!.devices.length))deviceIds.push('unverified-device-scope')
+   if(device!=='cpu'||d.device!==undefined&&d.device!==device||card||r.card_level!==undefined&&r.card_level!==false||
+      rule.deviceIds?.length||members.some(n=>n!.hasDevices))deviceIds.push('unverified-device-scope')
    const binding:MeasurementBinding={benchmark:r.benchmark,scopeKind:rule.scopeKind,memberRefs:rule.memberRefs,memberKeys:rule.memberKeys,
     argumentDigest:status.argumentDigest,parserVersion:rule.parserVersion,sampleScale:nodes.length,deviceIds,actualConfig:{},
     measured:false,round:d.step,expectedRounds:int(status.args?.iterations)?status.args.iterations:1,executionStart:Number(status.row.created_at)}
@@ -178,7 +186,7 @@ function build(status:ReturnType<typeof load>,events:unknown[],now:number){
    if(!Number.isSafeInteger(sequence))continue
    const selector:OriginalSelector={id,generation:generation!,sequence,benchmark:r.benchmark,item:d.item_index,step:d.step-1,nodes,
       ...(pair?{pair:nodes}:{}),...(Number.isSafeInteger(group)?{group}:{})}
-   output.push({id,targetRef,observedAt:at,nativeId:d.result_id,metrics:observedMetrics(rule,m),binding,rule,nativeMetrics:m,device,success:r.status==='succeeded'&&(ev.code===undefined||ev.code===0),selector,chart:chartWire(d,r)})
+   output.push({id,targetRef,observedAt:at,nativeId:d.result_id,metrics:observedMetrics(rule,m),binding,rule,nativeMetrics:m,device,success,selector,chart:chartWire(d,r)})
   }
  }
  return output
@@ -261,7 +269,9 @@ export class BenchmarkEvidence {
    if(bytes&&r.success&&r.binding.deviceIds.length===0)try{verified=originalMetrics(r.rule,r.nativeMetrics,bytes,r.device)}catch{/* disagreeing bytes cannot score */}
    const metrics=verified?.metrics??r.metrics,binding={...r.binding,actualConfig:verified?.dimensions??{},measured:!!verified},
          original=verified?bytes!:null
-   return {...r,metrics,binding,original,fingerprint:digestEvidence([r.nativeId,r.targetRef,r.observedAt,r.nativeMetrics,r.binding]),
+   // Preserve successful fingerprints (including late original delivery),
+   // but never let the same result ID turn a failed observation into a pass.
+   return {...r,metrics,binding,original,fingerprint:digestEvidence([r.nativeId,r.targetRef,r.observedAt,r.nativeMetrics,r.binding,...(r.success?[]:['unsuccessful'])]),
       originalSha:original?createHash('sha256').update(original).digest('hex'):null}
   })
   return this.store.writeTx(tx=>{

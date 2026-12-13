@@ -46,7 +46,9 @@ function rowSample(provider:string,lease:string,row:Record<string,unknown>):Disc
    return {channel,sampledAt,kind,sourceKey:'mcp:'+provider,...optionalText('hostname',o.hostname),...optionalText('address',ip),
      ...(trust?{...optionalText('serial',o.serial),...(kind==='node'?optionalText('systemUuid',o.uuid):{}),permanentMacs:macs}:{}),
      ...optionalText('deviceCorrelation',rel),...(health==='OK'?{health:'healthy'}:health==='WARNING'?{health:'degraded'}:health==='CRITICAL'?{health:'unhealthy'}:{}),
-     details:{...optionalText('manufacturer',o.manufacturer),...optionalText('model',o.model),...optionalText('os',o.os),...optionalText('cpu',o.cpu??o.processor_model),...(memory===undefined?{}:{memoryKiB:channel==='inband_ssh'?Math.floor(memory/1024):memory*1024*1024})}}
+     details:{...optionalText('manufacturer',o.manufacturer),...optionalText('model',o.model),...optionalText('os',o.os),
+      ...(trust&&channel==='inband_ssh'&&row.status==='succeeded'&&!channels.ssh?optionalText('kernel',o.kernel):{}),
+      ...optionalText('cpu',o.cpu??o.processor_model),...(memory===undefined?{}:{memoryKiB:channel==='inband_ssh'?Math.floor(memory/1024):memory*1024*1024})}}
  }
  if(s)result.push(sample('inband_ssh',s,s.node_type==='switch'?'switch':'node',s.address,correlation,!conflict&&!strongConflict))
  for(const rAsset of inspect)result.push(sample('outband_redfish',rAsset,rAsset.kind==='switch'?'switch':'node',r!.address,rAsset===paired?correlation:undefined,!conflict&&!strongConflict&&r?.identity_incomplete!==true))

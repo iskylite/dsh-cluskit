@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import {join} from 'node:path'
-import {lstat,mkdir,realpath} from 'node:fs/promises'
+import {prepareWorkspace} from './private-workspace.ts'
+import {realpath} from 'node:fs/promises'
 import type {Context} from '@deepseek-ai/cordis'
 import {SessionId,type SessionHeader} from '@deepseek-ai/dsh-session'
 import type {Agent,ModelSelection} from '@deepseek-ai/dsh-agent'
@@ -66,15 +67,7 @@ async function assistantWorkspace(ctx:Context,path:string){
  return existing
 }
 async function privateWorkspace(){
- let path=await realpath(resolveDshHome())
- for(const part of assistantSegments){
-  path=join(path,part)
-  try{await mkdir(path,{mode:0o700})}catch(e){if(typeof e!=='object'||e===null||!('code' in e)||e.code!=='EEXIST')throw e}
-  const st=await lstat(path)
-  if(!st.isDirectory()||st.isSymbolicLink()||await realpath(path)!==path||(process.getuid&&st.uid!==process.getuid())||(st.mode&0o022)!==0)
-   throw Error('untrusted_assistant_workspace')
- }
- return path
+ return prepareWorkspace(assistantSegments,'untrusted_assistant_workspace')
 }
 export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId:string)=>Promise<void>}={}){
  const db=ctx.cluskitDb,splitUi=db.controlPlane?.role==='ui'

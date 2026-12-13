@@ -8,6 +8,7 @@ import {DiscoveryService,type DiscoveryPlanInput,type ToolDiscoveryPlanInput,typ
 import {Topology,type TopologyCommit,type TopologyEdit,type InventoryQuery} from './topology.ts'
 import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycle.ts'
 import {clusterTrends,type TrendRange} from './trends.ts'
+import {observedKernelIn} from './discovery-kernel.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
 export {assertConsistentMaintenanceOriginIn} from './lifecycle.ts'
@@ -90,8 +91,13 @@ export class LedgerRemote extends TypertRemoteService {
   return l.store.readTx(d=>{
    const asset=d.prepare('SELECT object_ref,kind,display_name,physical_key,lifecycle_state,health_state,health_sampled_at,source_mode,revision FROM ops_assets WHERE object_ref=?').get(ref)
    if(!asset)throw Error('unknown_asset')
+   const kernel=observedKernelIn(d,l.store.actionAuthority,ref,Date.now())
    return {asset,aliases:d.prepare('SELECT alias_kind,alias_value,paired FROM discovery_identity_aliases WHERE object_ref=? ORDER BY alias_kind,alias_value').all(ref),
-    observations:d.prepare('SELECT observation_id,channel,sampled_at,received_at,health,payload_json FROM discovery_observations WHERE object_ref=? ORDER BY sampled_at DESC,observation_id LIMIT 100').all(ref).map(({payload_json,...record})=>({...record,facts:observedFacts(payload_json)})),
+    observations:d.prepare('SELECT observation_id,channel,sampled_at,received_at,health,payload_json FROM discovery_observations WHERE object_ref=? ORDER BY sampled_at DESC,observation_id LIMIT 100').all(ref).map(({payload_json,...record})=>{
+     const facts=observedFacts(payload_json)
+     if(kernel&&record.observation_id===kernel.observationId)facts.kernel=kernel.kernel
+     return {...record,facts}
+    }),
     history:d.prepare('SELECT transition_id,lifecycle_state,health,sampled_at,recorded_at FROM asset_transitions WHERE object_ref=? ORDER BY recorded_at DESC,rowid DESC LIMIT 100').all(ref)}
   })
  }

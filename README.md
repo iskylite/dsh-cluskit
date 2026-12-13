@@ -142,6 +142,10 @@ Next 使用本仓库的独立 Electron 入口，先将数据、Agents、Electron
 
 更新上游时保留本仓库的入口和打包配置，同步版本、提交及校验摘要，复核上游对目录、协议、命令菜单和更新服务的处理。运行 `pnpm exec vitest run tests/next-desktop-isolation.test.ts tests/m12-release-desktop.test.ts tests/m12-desktop-closure.test.ts` 并重新构建对照件。正式发布前仍须在独立测试账户验证双开、升级、卸载和官方协议归属。
 
+### Windows x64 桌面测试包
+
+在 Windows x64 的项目根目录运行 `.\build-exe.ps1`，生成内置 Node 服务和运维助手的 Electron 窗口及 NSIS 安装包。需要已初始化的上游子模块或完整 Windows 构建源码包。详见 [Windows 构建与限制](scripts/windows/README.md)。
+
 ### Linux Web 打包
 
 构建机使用 Node 24.22.3 官方二进制发行版和 pnpm 11.28.5，准备 Python 3、make、C++ 编译器供原生依赖使用。如果 Node 许可证不在安装前缀下的 `LICENSE`，用 `NODE_LICENSE` 指定其路径。在已初始化上游子模块的源码目录执行 `pnpm install --frozen-lockfile`。

@@ -1,6 +1,7 @@
 import {constants,closeSync,fstatSync,lstatSync,openSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
+import {privateAccess} from './private-access.ts'
 import type {OpsDatabase} from './db.ts'
 import {assertRuntimeOwner,type RuntimeOwner} from './runtime-owner.ts'
 
@@ -45,7 +46,7 @@ function privateFile(path:string){
  const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK)
  try{
   const st=fstatSync(fd)
-  if(!st.isFile()||st.nlink!==1||st.uid!==process.getuid?.()||(st.mode&0o077)||st.size>32768)throw Error('unsafe_runtime_health')
+  if(!st.isFile()||st.nlink!==1||!privateAccess(path,st)||st.size>32768)throw Error('unsafe_runtime_health')
   return readFileSync(fd,'utf8')
  }finally{closeSync(fd)}
 }
@@ -70,7 +71,7 @@ export function startRuntimeHealth(home:string,db:Pick<OpsDatabase,'readTx'>,own
  assertRuntimeOwner(owner)
  const path=join(home,'cluskit','runtime-health.json')
  const existing=lstatSync(path,{throwIfNoEntry:false})
- if(existing&&(existing.isSymbolicLink()||!existing.isFile()||existing.uid!==process.getuid?.()||existing.nlink!==1||(existing.mode&0o077)))throw Error('unsafe_runtime_health')
+ if(existing&&(existing.isSymbolicLink()||!existing.isFile()||existing.nlink!==1||!privateAccess(path,existing)))throw Error('unsafe_runtime_health')
  let closed=false,lastFailure:number|undefined
  const publish=(stopped=false)=>{
   const temp=path+'.'+randomUUID()+'.tmp'

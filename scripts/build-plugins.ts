@@ -43,7 +43,7 @@ export function verifyPluginBuild(dir=root,plugins:readonly string[]=runtimePlug
     if(sources.length!==info.fileNames.filter((f:string)=>f.startsWith('../src/')).length)
       throw Error('Changed TypeScript source set: '+name)
     for(const file of sources){
-      const record=info.fileInfos[info.fileNames.indexOf('../src/'+file)]
+      const record=info.fileInfos[info.fileNames.indexOf('../src/'+file.replaceAll('\\','/'))]
       const sha=createHash('sha256').update(readFileSync(join(base,'src',file))).digest('hex')
       const js=lstatSync(join(dist,file.slice(0,-3)+'.js'),{throwIfNoEntry:false})
       if((record?.version??record)!==sha||(!file.endsWith('.d.ts')&&(!js?.isFile()||!js.size)))

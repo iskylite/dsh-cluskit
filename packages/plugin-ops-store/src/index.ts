@@ -18,6 +18,7 @@ import {AssistantIdentity,assistantObjectScopeSql} from './assistant-identity.ts
 import {AssistantSchedules,startAssistantSchedules} from './assistant-schedules.ts'
 import {SourceSubscriptions} from './source-subscriptions.ts'
 import { openRuntimeStore, type ControlPlane } from './control-plane.ts'
+export {privateAccess,windowsPrivateAccess} from './private-access.ts'
 export {openRuntimeStore,type ControlPlane}
 export {nativeSourceIn,nativeReceiptIn} from './native-discovery-receipt.ts'
 

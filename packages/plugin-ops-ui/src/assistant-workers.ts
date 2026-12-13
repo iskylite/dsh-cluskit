@@ -1,11 +1,9 @@
-import {join} from 'node:path'
-import {lstat,mkdir,realpath} from 'node:fs/promises'
+import {prepareWorkspace} from './private-workspace.ts'
 import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
-import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import type {RunRef,WorkerClaim,WorkerReport} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {decodeRoute} from './policy.ts'
@@ -40,15 +38,9 @@ const jsonOutput={schema:{type:'object' as const,additionalProperties:true},rend
 interface Resident {ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean}
 
 async function workerDirectory(claim:RunRef){
- let path=await realpath(resolveDshHome())
- for(const part of ['cluskit','workspaces','tasks',claim.taskId,claim.runId]){
-  if(!/^[a-zA-Z0-9_-]+$/u.test(part))throw Error('invalid_worker_workspace_identity')
-  path=join(path,part)
-  try{await mkdir(path,{mode:0o700})}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error}
-  const st=await lstat(path)
-  if(!st.isDirectory()||st.isSymbolicLink()||await realpath(path)!==path||(process.getuid&&st.uid!==process.getuid())||(st.mode&0o022)!==0)throw Error('untrusted_worker_workspace')
- }
- return path
+ const parts=['cluskit','workspaces','tasks',claim.taskId,claim.runId]
+ if(parts.some(part=>!/^[a-zA-Z0-9_-]+$/u.test(part)))throw Error('invalid_worker_workspace_identity')
+ return prepareWorkspace(parts,'untrusted_worker_workspace')
 }
 const fixedMessage=(messageId:string,content:string):UserMessage=>Object.freeze({id:MessageId(messageId),role:'user',source:{kind:'user' as const},content:[{type:'text' as const,text:content}]})
 const safeFailure=(error:unknown)=>types.isNativeError(error)?/^[a-z_]{2,96}$/u.test(error.message)?error.message:

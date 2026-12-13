@@ -377,6 +377,25 @@ async function scene(remote,complete=false){
  }
  return evidence
 }
+// Metadata review is the only scope evaluated on schema 36. Do not widen
+// scene()'s separate model/fixture gate, or accept unreviewed schema versions.
+export async function verifyReadonly205(host,evidence){
+ const {verifySchema}=await import('../packages/plugin-ops-store/dist/migrations.js')
+ assert(evidence.requests.length===0&&!evidence.fatal&&!evidence.forwarderRejections?.length,'Metadata-only acceptance attempted model usage')
+ return host.inspect(db=>{
+  const version=verifySchema(db)
+  assert([21,22,36].includes(version),'Unsupported metadata-only Action schema: '+version)
+  assert(evidence.schemaVersion===undefined||evidence.schemaVersion===version,'Action schema changed during metadata review')
+  assert(db.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine===0,'Metadata review refused in recovery quarantine')
+  // This disposable profile must have zero responsibility, even if an action
+  // has already finished or is outside the owner projection's current page.
+  for(const table of ['action_proposals','action_review_confirmations','action_review_decisions','action_mandates',
+   'action_transport_attempts','ops_operations','action_reservations','physical_holds','router_model_charges','run_model_charges','rsi_wire_attempts']){
+   assert(!db.prepare('SELECT 1 FROM '+table+' LIMIT 1').get(),'Metadata-only scope violated: '+table)
+  }
+  return version
+ })
+}
 async function readonly205(remote){
  const privateRoot=join(homedir(),'.codex/private-infra/x40')
  readFileSync(join(privateRoot,'connection.md'),'utf8')
@@ -391,8 +410,7 @@ async function readonly205(remote){
    evidence.actions.push({namespace,method,request:secret?{...request,secrets:'[private in-memory submission omitted]'}:request,result});return result
   }
   const {sessionId}=await call('openAssistant')
-  evidence.schemaVersion=host.inspect(db=>db.prepare('SELECT max(version) version FROM schema_migrations').get().version)
-  assert([21,22].includes(evidence.schemaVersion),'Use an explicitly built schema21/22 runtime before Action acceptance')
+  evidence.schemaVersion=await verifyReadonly205(host,evidence)
   const before=await call('assistantActions',{sessionId})
   const endpoint=address=>({host:address,port:22,username:'root',auth:'password',hostKeyCheck:false})
   const config={transport:'ssh_stdio',command:'/opt/cluskit/bin/clusmcp',args:[],target:endpoint('10.2.209.205'),jump:endpoint('10.2.209.202')}
@@ -404,8 +422,10 @@ async function readonly205(remote){
   const reviewed=await call('reviewBenchmarkAction',{...connection,sessionId,expectedBindingRevision:before.binding.revision,requestKey:randomUUID(),expectedRevision:0,action:'bench.formal205'},'cluskit.mcp')
   const after=await call('assistantActions',{sessionId}),binding=after.bindings.find(item=>item.bindingRef.bindingId===reviewed.bindingId)
   assert(binding?.definition.nativeRoute?.kind==='clusmcp_proxy'&&binding.definition.nativeRoute.childToolName==='bench_run'&&binding.definition.risk==='destructive'&&binding.definition.verification==='manual','Actual metadata does not satisfy the native reviewed adapter')
-  assert(Object.values(binding.definition.capabilities).every(item=>item.verified===false),'Metadata incorrectly became site verification')
-  assert(after.operations.length===0&&after.reservations.length===0&&after.proposals.length===0&&evidence.requests.length===0&&!evidence.fatal&&!evidence.forwarderRejections?.length,'Metadata-only acceptance acquired action responsibility or attempted model usage')
+  assert(['start','lookup','status','evidence','cancel','verify','compensate'].every(name=>binding.definition.capabilities[name]?.verified===false)
+   &&Object.values(binding.definition.capabilities).every(item=>item.verified===false),'Incomplete metadata or unexpected site verification')
+  assert(after.operations.length===0&&after.reservations.length===0&&after.proposals.length===0,'Metadata-only acceptance acquired action responsibility')
+  await verifyReadonly205(host,evidence)
   evidence.binding=binding;evidence.summary={residentTools:catalog.tools.length,reviewedBinding:reviewed,modelSends:0,actionApprovals:0,actionStarts:0};evidence.status='passed'
  }catch(error){evidence.status='failed';evidence.error=message(error)}
  finally{try{await host?.close()}catch(error){evidence.status='failed';evidence.cleanupError=message(error)}evidence.finishedAt=new Date().toISOString()}

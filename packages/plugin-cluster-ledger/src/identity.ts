@@ -29,7 +29,7 @@ export interface DiscoverySample {
   /** Identity of the authoritative discovery source, not the target IP or its hostname. */
   sourceKey?: string
   health?: AssetHealth
-  details?: { manufacturer?: string; model?: string; os?: string; cpu?: string; memoryKiB?: number }
+  details?: { manufacturer?: string; model?: string; os?: string; kernel?: string; cpu?: string; memoryKiB?: number }
 }
 export interface DiscoveryBatch {
   batchId: string
@@ -103,6 +103,10 @@ export function canonicalPermanentMac(e: PermanentEthernetMac | undefined) {
   if (h === '000000000000' || (parseInt(h.slice(0, 2), 16) & 3) !== 0) return null
   return h.match(/../gu)!.join(':')
 }
+/** A Linux uname -r value, not an arbitrary command result or the OS display name. */
+export function kernelRelease(v: unknown): v is string {
+  return typeof v === 'string' && v.length <= 64 && /^[0-9]+\.[0-9]+[A-Za-z0-9._+~-]*$/u.test(v)
+}
 function normalize(o: DiscoverySample): Normalized {
   if (!o || (o.kind !== undefined && o.kind !== 'node' && o.kind !== 'switch') ||
     (o.channel !== 'inband_ssh' && o.channel !== 'outband_redfish') ||
@@ -115,6 +119,7 @@ function normalize(o: DiscoverySample): Normalized {
     const v = text(o.details?.[k], 256)
     if (v) details[k] = v
   }
+  if (o.channel === 'inband_ssh' && kernelRelease(o.details?.kernel)) details.kernel = o.details.kernel
   const memory = o.details?.memoryKiB
   if (typeof memory === 'number' && Number.isSafeInteger(memory) && memory >= 0) details.memoryKiB = memory
   return {

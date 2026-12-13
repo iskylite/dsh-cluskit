@@ -344,7 +344,8 @@ it.each([[true,'missing'],[false,'missing'],[true,'no-reader'],[true,'fake-diges
  expect(f.count('physical_holds')).toBe(targets.length)
  expect(()=>commitConfigurationLedgerTransition({...store,controlPlane:{role:'ui'}},f.daemon,requestRevision,Date.now,resolveLedger)).toThrow('configuration_ledger_daemon_required')
  if(continueBatch!=='missing'){
-  b.clock.at=Date.now()+1
+  // Advance from the committed transition, not wall time spent running assertions.
+  b.clock.at=local.recordedAt!+1
   b.clock.installed=true
   expect(b.status()).toMatchObject({current:false})
   await expect(b.sample('node2')).rejects.toThrow('configuration_change_predecessor_unverified')
@@ -544,12 +545,19 @@ it.each([[true,'missing'],[false,'missing'],[true,'no-reader'],[true,'fake-diges
    await expect(b.postcheck({...requestRevision,originalRequestKey:'wrong'})).rejects.toThrow('configuration_postcheck_original_unproved')
    expect(f.count('configuration_postchecks')).toBe(prior)
    expect(f.daemon.ready()).toHaveLength(1)
-   const rejectedAt=b.clock.at
+   // A fresh request at exactly 10 ms can reach the probe; at 11 ms
+   // the original transition is too old, even if the probe is healthy.
+   const rejectedAt=local.recordedAt!+10
+   b.clock.at=rejectedAt
    await expect(b.postcheck(requestRevision,'negative',10)).rejects.toThrow('configuration_postcheck_business_unhealthy')
    expect(f.daemon.ready()).toHaveLength(0)
    expect(()=>f.daemon.commitApproved(next!,()=>{})).toThrow('configuration_predecessor_postcheck_required')
    b.clock.healthy=true
-   b.clock.at+=11
+   b.clock.at=rejectedAt+1
+   await expect(b.postcheck(requestRevision,'expired-original',10)).rejects.toThrow('configuration_postcheck_original_unproved')
+   expect(f.count('configuration_postchecks')).toBe(prior+1)
+   // Replaying the negative request must return its original verdict after expiry.
+   b.clock.at=rejectedAt+11
    await expect(b.postcheck(requestRevision,'negative',10)).rejects.toThrow('configuration_postcheck_business_unhealthy')
    expect(f.count('configuration_postchecks')).toBe(prior+1)
    expect(b.nextDrain).toThrow('configuration_change_predecessor_unverified')

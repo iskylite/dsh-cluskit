@@ -16,7 +16,7 @@ const hpl={N:1024,NB:256,P:1,Q:1,Time:0.12,Rmax:0.005961,Unit:'TFLOPS'}
 const bytes=Buffer.from('WR00L2C2 1024 256 1 1 0.12 5.961e+00\n||Ax-b||_oo  = 1.0e-10 ...... PASSED\n')
 const osu={Unit:'us',Size:16,Latency:2.4}
 const osuBytes=Buffer.from('# OSU MPI Allreduce Latency Test v7.5\n# Size       Avg Latency(us)\n8               2.00\n16              2.40\n')
-function setup(group=false,ruleExtras:Partial<CoverageRule>={},extraRequired=false,iterations=1){
+function setup(group=false,ruleExtras:Partial<CoverageRule>={},extraRequired=false,iterations=1,devices:unknown[]=[]){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'m7-cov-'))),db=new OpsDatabase(join(dir,'ops.db'),true);open.push({dir,db})
  const target=group?'p':'a',bench=group?'osu:allreduce':'hpl',parse=group?'cluskit-osu-v1':'cluskit-hpl-v1'
  const addresses=group?['192.0.2.7','192.0.2.9']:['192.0.2.7'],memberRefs=group?['a','b']:['a']
@@ -35,7 +35,7 @@ function setup(group=false,ruleExtras:Partial<CoverageRule>={},extraRequired=fal
   d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,step_id,generation,provider_id,request_key,params_digest,effect_state,remote_job_id,created_at,updated_at)
    VALUES('o','benchmark_run','t','step',1,'provider','key',?,'completed',?,?,?)`).run(params,job,now-100,now-90)
   d.prepare('INSERT INTO ops_operation_bindings(operation_id,provider_revision,input_digest,target_snapshot_json) VALUES(?,?,?,?)')
-   .run('o',revision,params,JSON.stringify({targets:memberRefs.map((objectRef,i)=>({objectRef,physicalKey:'physical:'+objectRef,address:addresses[i],devices:[]}))}))
+   .run('o',revision,params,JSON.stringify({targets:memberRefs.map((objectRef,i)=>({objectRef,physicalKey:'physical:'+objectRef,address:addresses[i],devices}))}))
   d.prepare("UPDATE benchmark_steps SET operation_id='o',status='completed' WHERE step_id='step'").run()
  })
  const task=join(dir,job);mkdirSync(task,{mode:0o700});mkdirSync(join(task,'.state'),{mode:0o700})
@@ -92,6 +92,47 @@ it('wrong metric, mismatched unit and mismatched runtime configuration cannot fa
   const f=setup(false,rule);f.archive();expect(await f.collect()).toMatchObject({ready:false,required:{passed:0}})
  }
  const f=setup();f.archive();f.change([f.ev({...hpl,Rmax:111})]);expect(await f.collect()).toMatchObject({ready:false,required:{passed:0}})
+})
+// Match the Go ResultEventData projection: a card index of 0 is present, not
+// a sentinel. CPU NUMA indices occupy a separate dimension and are valid.
+const passed={state:'PASSED',raw_exit:0,code:0}
+it('accepts a passed native CPU HPL row with NUMA index zero and matching original',async()=>{
+ const f=setup();f.archive()
+ f.change([f.ev({...hpl,NUMA:0},{event:{state:'succeeded',code:0},data:{device:'cpu',observations:[{dimensions:{numa_index:0}}]},
+  row:{metrics:{...passed,fields:{NUMA:0}}}})])
+ expect(await f.collect()).toMatchObject({ready:true,required:{passed:1},planned:{passed:1}})
+})
+it.each([
+ ['flat DCU index 0',{DCU:0},{}],
+ ['legacy card index 0',{Card:0},{}],
+ ['row DCU index 0',{},{row:{metrics:{...passed,fields:{DCU:0}}}}],
+ ['observation DCU index 0',{},{data:{observations:[{dimensions:{device_index:0}}]}}],
+ ['event device',{},{data:{device:'dcu'}}],
+ ['card-level row',{},{row:{card_level:true}}],
+ ['event state',{},{event:{state:'failed'}}],
+ ['row state',{},{row:{metrics:{...passed,state:'FAILED'}}}],
+ ['row exit',{},{row:{metrics:{...passed,raw_exit:1}}}],
+ ['row code',{},{row:{metrics:{...passed,code:1}}}],
+] as const)('does not credit contradictory %s even with a valid CPU HPL archive',async(_,metrics,changes)=>{
+ const f=setup();f.archive();f.change([f.ev({...hpl,...metrics},changes)])
+ expect(await f.collect()).toMatchObject({ready:false,required:{passed:0,cells:[{historical_observation:{originalSha256:null,binding:{measured:false}}}]},planned:{passed:0}})
+})
+it('does not discard incomplete frozen card identities and then certify the node as CPU only',async()=>{
+ const f=setup(false,{},false,1,[{index:0}]);f.archive()
+ expect(await f.collect()).toMatchObject({ready:false,required:{passed:0,cells:[{historical_observation:{originalSha256:null,binding:{measured:false}}}]}})
+})
+it('does not replace an unsuccessful native observation by replaying the same result as passed',async()=>{
+ const f=setup();f.archive();f.change([f.ev(hpl,{row:{metrics:{...passed,raw_exit:1}}})])
+ await f.collect()
+ f.change([f.ev(hpl,{row:{metrics:passed}})])
+ await expect(f.collect()).rejects.toThrow('conflicting_benchmark_replay')
+ expect(f.read().ready).toBe(false)
+})
+it('does not score a single CPU node as four cards or overlook a failed original HPL check',async()=>{
+ const scale=setup(false,{sampleScale:4});scale.archive()
+ expect(await scale.collect()).toMatchObject({ready:false,required:{passed:0},planned:{passed:0}})
+ const failure=setup();failure.archive(Buffer.from(bytes.toString().replace('PASSED','FAILED')))
+ expect(await failure.collect()).toMatchObject({ready:false,required:{passed:0},planned:{passed:0}})
 })
 it('a group OSU archive proves only the ordered group; flipped direction and node row cannot impersonate it',async()=>{
  const f=setup(true);f.archive()

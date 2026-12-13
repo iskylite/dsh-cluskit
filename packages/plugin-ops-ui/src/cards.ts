@@ -12,7 +12,7 @@ import {SessionId} from '@deepseek-ai/dsh-session'
 import {z} from 'zod'
 import {fields,id} from './contract.ts'
 import {actOnCard,cardAuthority,cardSnapshot,kinds,makeProof,proof,type CardAction,type Proof,type CardView} from './cards-domains.ts'
-import {assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql} from '@cluskit/plugin-ops-store'
+import {privateAccess,assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql} from '@cluskit/plugin-ops-store'
 
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
  'cluskit-card-offer':{kind:'cluskit-card-offer'}
@@ -22,10 +22,11 @@ const body=z.strictObject({schema:z.literal(1),session:z.string(),turn:z.number(
  generation:z.number().int().nonnegative(),bindingRevision:z.number().int().positive().optional(),proof})
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
 function instanceKey(){
- const fd=openSync(join(resolveDshHome(),'cluskit','instance.key'),constants.O_RDONLY|constants.O_NOFOLLOW)
+ const path=join(resolveDshHome(),'cluskit','instance.key')
+ const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW)
  try{
   const s=fstatSync(fd)
-  if(!s.isFile()||s.size!==32||(s.mode&0o077)!==0||process.getuid&&s.uid!==process.getuid())throw Error('card_key_unavailable')
+  if(!s.isFile()||s.size!==32||s.nlink!==1||!privateAccess(path,s))throw Error('card_key_unavailable')
   const key=readFileSync(fd);if(key.length!==32)throw Error('card_key_unavailable')
   return key
  }finally{closeSync(fd)}
