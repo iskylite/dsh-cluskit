@@ -15,7 +15,7 @@ const pin=req('./package.json').version
 if (pin!=='0.3.0-rc.2') throw Error('unexpected host version')
 // As in the real host, the plugin and dsh-base must resolve the same
 // provider exports. Never inject a resolver hook to hide split peers here.
-const {installProviderWire,isSealedProductProfile}=await import('../../packages/plugin-rsi-eval/dist/provider-wire.js')
+const {installProviderWire,isProviderRouteReady}=await import('../../packages/plugin-rsi-eval/dist/provider-wire.js')
 const {Context}=await load('@deepseek-ai/cordis',req)
 const llm=await load('@deepseek-ai/dsh-llm')
 const {default:Loader}=await load('@deepseek-ai/cordis-plugin-loader')
@@ -147,10 +147,9 @@ try {
     config:{baseURL:'http://127.0.0.1:'+address.port,maxTokens:128}})
   await ctx.loader.await()
   const canonicalRoute=ctx.loader.resolve('llm-deepseek')
-  const nativeProfile=isSealedProductProfile(ctx,provider)
+  const nativeProfile=isProviderRouteReady(ctx,provider)
   if(!nativeProfile)throw Error('real native product roster did not seal')
-  const sealed=installProviderWire(ctx,{standalone:true,fixtureRoutes:['explicit-in-process-fixture']})
-  const strict=installProviderWire(ctx,{standalone:false,fixtureRoutes:['explicit-in-process-fixture']})
+  const wire=installProviderWire(ctx,{fixtureRoutes:['explicit-in-process-fixture']})
   ctx.deepseekLlmApiExtensions.register('inert_late_fixture',{
     async prepare(req){
       if (req.sessionId==='m8-late') {
@@ -162,7 +161,7 @@ try {
     },
   })
   const cases=[]
-  async function invoke(name,{body='你好 from native physical fixture',route=provider,doesChange=false,byteCeiling,wire=sealed}={}){
+  async function invoke(name,{body='你好 from native physical fixture',route=provider,doesChange=false,byteCeiling}={}){
     const signal=new AbortController(),proofs=[],before=posts.length,streamOutcome=[]
     const sessionId='m8-'+name
     let nextCount=0,error=null,abort=null
@@ -214,16 +213,12 @@ try {
   await ctx.loader.await()
   await ctx.loader.create({id:'forged-native-like-id',name:'@deepseek-ai/cordis-plugin-timer'})
   await ctx.loader.await()
-  await invoke('unknown-loader-id',{wire:strict})
+  const extraPluginAllowed=wire.routeKind(provider)
   await ctx.loader.remove('forged-native-like-id')
   await ctx.loader.await()
-  const genuineNamespace=canonicalRoute.moduleNamespace
-  canonicalRoute.moduleNamespace={apply:()=>{}}
-  await invoke('forged-native-module',{wire:strict})
-  canonicalRoute.moduleNamespace=genuineNamespace
   // Use the shipped pi-ai adapter, plugin row and its real SDK against a
   // loopback OpenAI-compatible server, not a stream/headers callback mock.
-  const piRoute='magpie',rowRoute='standalone-fixture',piModel='scnetx-apan/deepseek-v4-pro-0813'
+  const piRoute='magpie',rowRoute='pi-provider-row-fixture',piModel='scnetx-apan/deepseek-v4-pro-0813'
   process.env.M8_PI_FIXTURE_KEY='test-only-loopback-placeholder'
   const piProfile={api:'openai-completions',baseURL:'http://127.0.0.1:'+address.port+'/v1',
     apiKeyEnv:'M8_PI_FIXTURE_KEY',models:[{id:piModel,contextWindow:8192}]}
@@ -231,9 +226,9 @@ try {
   await ctx.loader.create({id:'fixture-gateway-row',name:'@deepseek-ai/dsh-llm-pi-ai/provider',
     config:{provider:rowRoute,...piProfile}})
   await ctx.loader.await()
-  const piEntry=ctx.loader.resolve('llm-pi-ai'), rowEntry=ctx.loader.resolve('fixture-gateway-row')
-  const piKinds={dict:sealed.routeKind(piRoute),row:sealed.routeKind(rowRoute),native:sealed.routeKind(provider),
-    fixture:sealed.routeKind('explicit-in-process-fixture'),absent:sealed.routeKind('unregistered-route')}
+  const rowEntry=ctx.loader.resolve('fixture-gateway-row')
+  const piKinds={dict:wire.routeKind(piRoute),row:wire.routeKind(rowRoute),native:wire.routeKind(provider),
+    fixture:wire.routeKind('explicit-in-process-fixture'),absent:wire.routeKind('unregistered-route')}
   // Exercise the real rc.1 MCP bridge with an isolated stdio responder.
   // No tools, model credentials, user profile, or external services involved.
   await ctx.plugin((await load('@deepseek-ai/dsh-session-projection')).default)
@@ -260,13 +255,13 @@ try {
   // disposing them. Exercise the real Cordis partial-dispose(active=true).
   for(const current of [mcp,rowEntry])await current.update({},false,true)
   await ctx.loader.await()
-  const bridge={row:sealed.routeKind(rowRoute),kind:sealed.routeKind(piRoute),legacy:isSealedProductProfile(ctx,piRoute),diagnostics:[]}
+  const bridge={row:wire.routeKind(rowRoute),kind:wire.routeKind(piRoute),extraPluginAllowed,diagnostics:[]}
   mcp.moduleNamespace={apply:()=>{}}
-  bridge.forged=sealed.routeKind(piRoute,r=>bridge.diagnostics.push(r))
+  bridge.remappedModule=wire.routeKind(piRoute,r=>bridge.diagnostics.push(r))
   mcp.moduleNamespace=genuineBridge
   const server=mcp.options.config.serverName
   mcp.options.config.serverName='remapped'
-  bridge.remapped=sealed.routeKind(piRoute)
+  bridge.remappedName=wire.routeKind(piRoute)
   mcp.options.config.serverName=server
   const piCases=[]
   let eligible=true,currentControl=null
@@ -276,7 +271,7 @@ try {
     if(request.sessionId==='pi-abort')currentControl.abort(Error('fixture_cancelled'))
     return next()
   })
-  async function piInvoke(name,route=piRoute,guardChange={},requestChange={},nextRoute=route,wire=sealed){
+  async function piInvoke(name,route=piRoute,guardChange={},requestChange={},nextRoute=route){
     const controller=new AbortController();currentControl=controller;eligible=true
     const proofs=[],outcomes=[],before=piPosts.length
     let error=null,abort=null,entered=0
@@ -303,9 +298,7 @@ try {
   }
   await inventory.update({config:{enabled:true}})
   await ctx.loader.await()
-  const standalone={dict:sealed.routeKind(piRoute),row:sealed.routeKind(rowRoute),
-    native:sealed.routeKind(provider),legacyPi:isSealedProductProfile(ctx,piRoute),
-    legacyNative:isSealedProductProfile(ctx,provider)}
+  const routes={dict:wire.routeKind(piRoute),row:wire.routeKind(rowRoute),native:wire.routeKind(provider)}
   await piInvoke('success')
   await piInvoke('row',rowRoute)
   await observeRevocation('/v1/chat/completions',()=>eligible,()=>{eligible=false},
@@ -318,25 +311,11 @@ try {
   await piInvoke('purpose',piRoute,{purpose:'other'})
   await piInvoke('model',piRoute,{model:'wrong'})
   await piInvoke('provider',piRoute,{}, {},rowRoute)
-  await inventory.update({config:{enabled:false}})
-  await ctx.loader.await()
-  const orig=piEntry.moduleNamespace
-  piEntry.moduleNamespace={apply:()=>{}}
-  await piInvoke('spoof-adapter',piRoute,{},{},piRoute,strict)
-  piEntry.moduleNamespace=orig
-  const origRow=rowEntry.moduleNamespace
-  rowEntry.moduleNamespace={apply:()=>{}}
-  await piInvoke('spoof-row',rowRoute,{},{},rowRoute,strict)
-  rowEntry.moduleNamespace=origRow
-  await inventory.update({config:{enabled:true}})
-  await ctx.loader.await()
-  // The catalog directory publishes unconfigured model addresses as well.
-  // Strict mode rejects an unrelated adapter; standalone plugin mode admits configured providers.
+  // Custom third-party or remapped LLM adapters are admitted once configured on ctx.llm.
   const opaque=ctx.llm.registerAdapter(['openai'],new class extends llm.LlmAdapter{
     async *stream(){throw Error('must_not_dispatch')}
   }())
-  piKinds.opaque=strict.routeKind('openai')
-  piKinds.standaloneOpaque=sealed.routeKind('openai')
+  piKinds.opaque=wire.routeKind('openai')
   opaque()
   const ordinaryPi=[]
   const piPrepared=await ctx.llm.prepareCall({provider:piRoute,model:piModel,maxTokens:256})
@@ -355,7 +334,7 @@ try {
   await ctx.loader.await()
   state='detach-wait'
   await invoke('detached')
-  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,measuredBoundaries,piKinds,bridge,standalone,piCases,piPosts,ordinaryPi,lateRevocations,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
+  console.log('rsi-wire: '+JSON.stringify({pin,nativeProfile,posts,cases,ordinary,measuredBoundaries,piKinds,bridge,routes,piCases,piPosts,ordinaryPi,lateRevocations,noConfiguredDefault:piInfo.defaultMaxTokens===undefined}))
 } finally {
   wireServer.closeAllConnections()
   await new Promise(resolve=>wireServer.close(resolve))

@@ -74,7 +74,7 @@ try {
   cpSync(join(ssh,'LICENSE'),join(dest,'LICENSE'))
   writeManifest(dest,{name,version:sshVersion,main,dependencies:sshDeps})
   // The official app owns its presets, native services and branding.
-  cpSync(join(bundle,'standalone.patch.yml'),join(pkg,'cordis.patch.yml'))
+  cpSync(join(bundle,'plugin.patch.yml'),join(pkg,'cordis.patch.yml'))
   writeManifest(pkg,{name:'dsh-cluskit',version,type:'module',description:'Cluskit 个人运维助手 · 安装或更新后请完全退出并重新打开 DSH。',
     engines:{dsh:hostRange},dsh:{bundle:{patch:'./cordis.patch.yml'}},dependencies,bundledDependencies})
   // Compute the payload ID before stamping it, so the stamp never hashes itself.

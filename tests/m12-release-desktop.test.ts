@@ -9,10 +9,10 @@ const script=resolve('scripts/release-desktop.mjs')
 const {parseReleaseArgs,dryRunPlan,releaseEnvironment}=await import(pathToFileURL(script).href)
 const {desktopDmgName,verifyDesktopBundleVersion,desktopVersion,productVersion,productVersionKey,upstreamRelease,packageVersion,packageVersionFor,linuxRunName}=await import(pathToFileURL(resolve('scripts/m12-desktop-version.mjs')).href)
 const {resolveDesktopHome}=await import(pathToFileURL(resolve('scripts/m12-desktop-home.mjs')).href)
-// The standalone plugin uses the stock rc.1 host. Only the archived alpha.4
+// The Cluskit plugin uses the stock 0.3.0-rc.2 host. Only the archived alpha.4
 // checkout qualifies for the custom DMG; a synthetic plan is not a release.
-const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
-const expectedRelease=standalone?'0.3.0-rc.2':'0.2.3-alpha.4'
+const pluginHost=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
+const expectedRelease=pluginHost?'0.3.0-rc.2':'0.2.3-alpha.4'
 const temp:string[]=[]
 const fixture=()=>{const p=realpathSync(mkdtempSync(join(tmpdir(),'dsh-desktop-plan-test-')));temp.push(p);return p}
 afterEach(()=>{for(const p of temp.splice(0))rmSync(p,{recursive:true,force:true})})
@@ -128,9 +128,9 @@ it('CLI validates the physical checkout and exact release tag without creating o
   expect(result.status).toBe(1);expect(result.stderr).toMatch(/macOS arm64 or x64/u)
   return
  }
- assertPhysicalPin(resolve('third_party','deepseek-harness'),standalone?'3c8592f5417a5cb74e52832ac656260f3a3b58ee':pin,'dsh-v'+expectedRelease)
+ assertPhysicalPin(resolve('third_party','deepseek-harness'),pluginHost?'3c8592f5417a5cb74e52832ac656260f3a3b58ee':pin,'dsh-v'+expectedRelease)
  const dry=dryCli(resolve(),'--output',output,'--upstream-cache',cache)
- if(standalone){
+ if(pluginHost){
   expect(dry.status).toBe(1)
   expect(dry.stdout).toBe('')
   expect(dry.stderr).toContain('Expected the pinned upstream commit at the checkout root:')
@@ -249,7 +249,7 @@ it('retains the pinned icon, welcome and native About sources; rejects substitut
   mkdirSync(join(root,app,file,'..'),{recursive:true})
   copyFileSync(join(source,app,file),join(root,app,file))
  }
- if(standalone){
+ if(pluginHost){
   expect(git(source,'hash-object','--',app+'/src/main.ts')).toBe('ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68')
   expect(()=>verifyNativeDesktopBrand(root)).toThrow('Pinned Desktop About source changed: src/main.ts')
   // Exercise all original substitution guards with the same pinned historical
@@ -262,7 +262,7 @@ it('retains the pinned icon, welcome and native About sources; rejects substitut
  expect(()=>verifyNativeDesktopBrand(root)).not.toThrow()
  for(const file of files){
   const to=join(root,app,file),original=readFileSync(to)
-  if(!standalone||file!=='src/main.ts')expect(original.equals(readFileSync(join(source,app,file)))).toBe(true)
+  if(!pluginHost||file!=='src/main.ts')expect(original.equals(readFileSync(join(source,app,file)))).toBe(true)
   writeFileSync(to,'replaced')
   expect(()=>verifyNativeDesktopBrand(root)).toThrow(/Pinned Desktop/u)
   writeFileSync(to,original)

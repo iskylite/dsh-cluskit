@@ -11,7 +11,6 @@
       name: '@cluskit/plugin-cluskit-ops'
       inject: [cluskitDb, opsMcp, typert]
     - id: cluskit-rsi-eval
-      config: {standalone: true}
       name: '@cluskit/plugin-rsi-eval'
       inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery, sessionTitle]
     - id: cluskit-ops-ui

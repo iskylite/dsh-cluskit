@@ -125,7 +125,8 @@ export interface ManifestInspection {
  refreshSlotCapacity?():void
  modelSlots():{active:number;queued:number;limit:number}
 }
-export function installManifest(ctx:Context,materialsRoot:string|((session:Session)=>string),wireOptions:ProviderWireOptions={}):ManifestInspection{
+export type ManifestWireOptions = ProviderWireOptions & { ownSessionTitle?: boolean }
+export function installManifest(ctx:Context,materialsRoot:string|((session:Session)=>string),wireOptions:ManifestWireOptions={}):ManifestInspection{
  const wire=installProviderWire(ctx,wireOptions)
  const store=ctx.cluskitDb, frames=new Map<string,Frame>()
  const slots=createModelSlots(()=>(store as OpsStore&{runtime?:{modelSlotLimit?:number}}).runtime?.modelSlotLimit??2)
@@ -287,9 +288,8 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   if(!o.sessionId)return next()
   if(workers.managed(o.sessionId))return workers.stream(o,next)
   if(routers.managed(o.sessionId))return routers.stream(o,next)
-  // In the standalone bundle, DSH owns ordinary session titles. Its requests
-  // still pass through the private, retired and inherited session fences below.
-  if(!wireOptions.standalone&&o.purpose==='session-title')return (async function*(){
+  // When session-title-llm is disabled (e.g. test harness), Cluskit guards session titles; otherwise DSH owns native titles.
+  if((wireOptions.ownSessionTitle??true)&&o.purpose==='session-title')return (async function*(){
    await assertLatestTitle(o,retired(o.sessionId!)??-1);yield* next()
   })()
   const f=frames.get(o.sessionId)
@@ -358,7 +358,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    const observedWindow=observed?.provider===o.provider&&observed.model===o.model?observed.contextWindow:undefined
    const window=pos(observedWindow)?observedWindow:f.window
    const kind=wire.routeKind(o.provider)
-   if(wireOptions.standalone&&isNativeRoute(o.provider)&&kind===null)fail('ops_physical_wire_unavailable')
+   if(isNativeRoute(o.provider)&&kind===null)fail('ops_physical_wire_unavailable')
    const output=pos(o.maxTokens)?o.maxTokens:f.reserve
    const m=measureEnvelope(o,ref=>ctx.llm.fileRequestText(ref))
    const pressure=opsContextPressure({estimated:m.estimated,reserve:output,window,bytes:m.bytes,...measureRuntimeInjection(o)})

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 import {expect,it} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
-import {installProviderWire,isSealedProductProfile} from '../packages/plugin-rsi-eval/src/provider-wire.ts'
+import {installProviderWire,isProviderRouteReady} from '../packages/plugin-rsi-eval/src/provider-wire.ts'
 import {installPolicySettings} from '../packages/plugin-ops-ui/src/settings-policy.ts'
 
 const req=createRequire(new URL('../packages/plugin-rsi-eval/package.json',import.meta.url))
@@ -14,7 +14,7 @@ const dsh=createRequire(req.resolve('@deepseek-ai/dsh/package.json'))
 const base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name:string)=>import(pathToFileURL(base.resolve(name)).href) as Promise<any>
 
-it('admits real DSH Desktop Marketplace/CUA/experimental plugins in standalone mode and exposes clear wire diagnostics',async()=>{
+it('admits real DSH Desktop Marketplace/CUA/experimental plugins and exposes clear wire diagnostics',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'cluskit-wire-desktop-'))
  const prevDshHome=process.env.DSH_HOME
  process.env.DSH_HOME=dir
@@ -40,8 +40,7 @@ it('admits real DSH Desktop Marketplace/CUA/experimental plugins in standalone m
     models:[{id:'group/mxflash',name:'mxflash',contextWindow:960000,input:['text']}]},
   }}})
 
-  // Stub real Loader entry shapes without external packages needing to exist in node_modules:
-  // Marketplace plugins use non-@deepseek-ai/* specifiers; official Desktop bundles use dshIdPkgPairs IDs.
+  // Simulate real Marketplace plugins alongside official Desktop experimental/CUA plugins.
   const marketplaceRows=[
    {id:'dsh-plugin-index',name:'dsh-plugin-index'},
    {id:'dsh-market',name:'dshmarket'},
@@ -70,15 +69,14 @@ it('admits real DSH Desktop Marketplace/CUA/experimental plugins in standalone m
   ctx.loader.entries=()=>[...origEntries(),...fakeEntries]
   await ctx.loader.await()
 
-  expect(isSealedProductProfile(ctx,'magpie',true)).toBe(true)
-  expect(isSealedProductProfile(ctx,'magpie',false)).toBe(false)
+  expect(isProviderRouteReady(ctx,'magpie')).toBe(true)
 
-  const wire=installProviderWire(ctx,{standalone:true})
+  const wire=installProviderWire(ctx)
   await new Promise<void>(resolve=>setTimeout(resolve,50))
   expect(wire.routeKind('magpie')).toBe('pi-ai')
   expect(wire.routeDiagnostic('magpie')).toBeUndefined()
 
-  // Standalone plugin mode never blocks on arbitrary host extensions, MCP clients, or future DSH modules.
+  // Host plugins, MCP clients, or future DSH modules never block configured providers.
   fakeEntries.push(
    {options:{id:'forged-native-like-id',name:'@deepseek-ai/cordis-plugin-timer'},fiber:{state:active,effectiveConfig:{}},moduleNamespace:{}},
    {options:{id:'magpie-mcp-tencent-docs',name:'@deepseek-ai/dsh-mcp-client'},fiber:{state:active,effectiveConfig:{transport:'streamable-http'}},moduleNamespace:{apply:()=>{}}},

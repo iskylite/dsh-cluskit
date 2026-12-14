@@ -79,7 +79,7 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
 
 const {requiredProductFiles,verifyProductFiles,copyKitInputs,payloadDigest}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
 describe('release kit and embedded plugin payload',()=>{
- const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
+ const pluginRelease=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
  const patchYml='node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml'
  const migration='node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql'
  const web='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app'
@@ -106,10 +106,10 @@ describe('release kit and embedded plugin payload',()=>{
   copyKitInputs(dir)
   for(const folder of ['packages'])mkdirSync(join(dir,folder))
   const workspace=readFileSync(join(dir,'pnpm-workspace.yaml'),'utf8')
-  if(standalone){
+  if(pluginRelease){
    expect(workspace).not.toContain('0.2.3-alpha.4.patch')
    expect(readFileSync(join(dir,'pnpm-lock.yaml'),'utf8')).not.toContain('patchedDependencies:')
-   const manifest=readFileSync(resolve('packages/bundle-cluskit/standalone.patch.yml'),'utf8')
+   const manifest=readFileSync(resolve('packages/bundle-cluskit/plugin.patch.yml'),'utf8')
    expect([...manifest.matchAll(/^      name: '@cluskit\/(plugin-[a-z-]+)'$/gm)].map(m=>m[1])).toEqual(names.slice(1))
   }
   const digest=payloadDigest(dir)
@@ -123,7 +123,7 @@ describe('release kit and embedded plugin payload',()=>{
  })
  it('accepts a complete payload and requires each runnable plugin, the native compactor, and migrations',()=>{
   expect(requiredProductFiles).toEqual(expect.arrayContaining([...files,'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js']))
-  if(standalone){
+  if(pluginRelease){
    // The supported plugin build must be current, but it must never satisfy
    // the old patched-host verification contract by accident.
    expect(JSON.parse(readFileSync(installed,'utf8')).version).toBe('0.3.0-rc.2')

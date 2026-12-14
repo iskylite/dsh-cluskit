@@ -48,8 +48,8 @@ it.each([false,true])('G6 controlled adapter=%s: owner RPC uses actual Typert pe
   await ctx.plugin((await load('@deepseek-ai/dsh-working-directory')).default,{defaultDirectory:decoy})
   await ctx.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
   await ctx.plugin(llm.default);ctx.llm.registerAdapter(['rsi-test-provider'],new OfflineModelFixture())
-  // Directory-backed third-party model with no transport proof or declared window.
-  ctx.llm.registerConfigurableProviders([{provider:'rsi-test-provider',displayName:'Offline',settingsNs:'llm-pi-ai',settingsPath:[]}])
+  // Directory-backed third-party model with no transport proof or declared window when untrusted.
+  ctx.llm.registerConfigurableProviders([{provider:'rsi-test-provider',displayName:'Offline',settingsNs:'llm-pi-ai',settingsPath:[],...(trusted?{}:{error:'unconfigured'})}])
   await ctx.plugin(Ops)
   // Use only the existing process-local test fixture option. The default
   // installation below must not trust the registered directory adapter.

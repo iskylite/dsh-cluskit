@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 
-// Only standalone archives carry this file. Read it on module load, not when
+// Packaged plugin archives carry this file. Read it on module load, not when
 // Settings first opens (the archive may already have been replaced by then).
 function readBuild(file:URL){
  try{

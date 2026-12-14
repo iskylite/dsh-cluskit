@@ -49,7 +49,7 @@ describe('pinned host profiles',()=>{
   },20_000)
 })
 
-it('keeps the complete official Web configuration and only appends six standalone plugins',()=>{
+it('keeps the complete official Web configuration and only appends six Cluskit plugins',()=>{
   const home=temp()
   const dump=(args:string[])=>{
     const result=spawnSync(join(root,'node_modules/.bin/dsh'),['--profile','web',...args,'--dump-config'],
@@ -57,12 +57,12 @@ it('keeps the complete official Web configuration and only appends six standalon
     expect(result.status,result.stderr).toBe(0)
     return result.stdout
   }
-  const native=dump([]),installed=dump(['--patch',join(bundle,'standalone.patch.yml')])
+  const native=dump([]),installed=dump(['--patch',join(bundle,'plugin.patch.yml')])
   expect(installed.startsWith(native)).toBe(true)
   const extra=installed.slice(native.length)
   expect(extra.match(/^- id: .+$/gmu)).toEqual([
     '- id: cluskit-ops-store','- id: cluskit-mcp-manager','- id: cluskit-ledger',
     '- id: cluskit-ops-engine','- id: cluskit-rsi-eval','- id: cluskit-ops-ui',
   ])
-  expect(extra).toContain('standalone: true')
+  expect(extra).not.toContain('standalone:')
 },20_000)

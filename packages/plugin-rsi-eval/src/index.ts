@@ -215,7 +215,7 @@ export class RsiRemote extends TypertRemoteService{
  async verifyAcceptance(q:unknown){const s=this.owner(),request=only<Omit<Parameters<WorkspaceIO['verifyAcceptance']>[0],'sessionId'>>(q,'taskId','expectedRevision','publicationIds','requestKey','note'),sessionId=s.assistant();return (await s.workspaceForTask(request.taskId)).verifyAcceptance({...request,sessionId})}
  manifest(q:unknown){const s=this.owner(),{turn}=only<{turn:number}>(q,'turn');if(!num(turn))throw Error('invalid_turn');return s.manifest.selectionFor(s.assistant(),turn)}
 }
-export async function apply(ctx:Context,config:{standalone?:boolean}={}){
+export async function apply(ctx:Context){
  const home=resolveDshHome()
  const reader:MemorySourceReader=async(session,seq)=>{
   const id=SessionId(session),live=ctx.sessions.get(id)
@@ -250,10 +250,10 @@ export async function apply(ctx:Context,config:{standalone?:boolean}={}){
   })
  }
  ctx.effect(()=>()=>workspaces.clear())
- const standalone=config.standalone===true
- const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'),{standalone})
+ const ownSessionTitle=[...(ctx.get('loader')?.entries?.()??[])].some(entry=>entry.options.id==='session-title-llm'&&entry.options.disabled===true)
+ const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'),{ownSessionTitle})
  ctx.effect(()=>registerSkillActionGuard(ctx.cluskitDb))
- if(!standalone)installLatestTitle(ctx)
+ if(ownSessionTitle)installLatestTitle(ctx)
  const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation,manifest.supportsPolicyRoute)
  ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,manifest,workspaceFor,historicalWorkspaceFor))
  const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const

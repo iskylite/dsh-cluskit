@@ -582,7 +582,7 @@ it('preserves the current turn wire refusal rather than blaming the proposal, wi
   await h.host.admission.whenIdle()
   expect(h.sent).toHaveLength(0)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state,reason FROM rsi_context_selections').all()))
-   .toEqual([{state:'rejected',reason:'ops_physical_wire_unavailable:registry_unavailable'}])
+   .toEqual([{state:'rejected',reason:'ops_physical_wire_unavailable:provider_not_configured'}])
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT error FROM assistant_route_batches').all())).toEqual([{error:'ops_physical_wire_unavailable'}])
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM rsi_wire_attempts').get().n)).toBe(0)
  }finally{await h.close()}

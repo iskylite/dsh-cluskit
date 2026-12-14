@@ -14,9 +14,9 @@ interface WireFixture {
     proofs:{bytes:number;sha256:string;estimatedTokens:number;maxTokens:number;sequence:number}[]}[]
   ordinary:string[]
   measuredBoundaries:number
-  bridge:{row:string|null;kind:string|null;legacy:boolean;remapped:string|null;forged:string|null;diagnostics:string[]}
+  bridge:{row:string|null;kind:string|null;extraPluginAllowed:string|null;remappedModule:string|null;remappedName:string|null;diagnostics:string[]}
   piKinds:Record<string,string|null>
-  standalone:{dict:string|null;row:string|null;native:string|null;legacyPi:boolean;legacyNative:boolean}
+  routes:{dict:string|null;row:string|null;native:string|null}
   piCases:{name:string;error:string|null;abort:string|null;entered:number;postCount:number;outcomes:string[];
     proofs:{bytes:number;sequence:number;sha256:string}[];envelope:{sha256:string}}[]
   lateRevocations:{path:string;events:{event:string;bytes:number;current:boolean}[]}[]
@@ -60,19 +60,19 @@ it('checks native and Pi authorizations on rc.1 with both inventory settings, be
     expect(selected.oversized!.proofs[0]!.bytes).toBeGreaterThan(512*1024)
     expect(selected.reserved).toMatchObject({error:'ops_physical_wire_budget_exceeded',postCount:0,proofs:[{scope:'native-base'}]})
     expect(selected.reserved!.proofs[0]!.bytes).toBeLessThan(512*1024)
-    for (const key of ['unsupported','unknown-loader-id','forged-native-module']) expect(selected[key]).toMatchObject({
+    for (const key of ['unsupported']) expect(selected[key]).toMatchObject({
       error:'ops_physical_wire_unavailable',nextCount:0,postCount:0,proofs:[],
     })
     expect(selected.detached).toMatchObject({error:'ops_physical_wire_detached',abort:'ops_physical_wire_detached',nextCount:1,postCount:0,proofs:[]})
     expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
     expect(report.ordinary).toEqual(['stop'])
     expect(report.measuredBoundaries).toBe(6) // Four transmitted requests, two measured denials.
-    expect(report.bridge).toEqual({row:'pi-ai',kind:'pi-ai',legacy:false,remapped:'pi-ai',forged:'pi-ai',diagnostics:[]})
-    expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null,standaloneOpaque:'pi-ai'})
-    expect(report.standalone).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',legacyPi:false,legacyNative:false})
+    expect(report.bridge).toEqual({row:'pi-ai',kind:'pi-ai',extraPluginAllowed:'native',remappedModule:'pi-ai',remappedName:'pi-ai',diagnostics:[]})
+    expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:'pi-ai'})
+    expect(report.routes).toEqual({dict:'pi-ai',row:'pi-ai',native:'native'})
     expect(report.noConfiguredDefault).toBe(true)
     const pi=Object.fromEntries(report.piCases.map(c=>[c.name,c]))
-    expect(report.piPosts).toHaveLength(4) // dict, standalone row, late-revocation probe, ordinary session
+    expect(report.piPosts).toHaveLength(4) // dict, pi-ai row, late-revocation probe, ordinary session
     for(const post of report.piPosts)expect(post).toMatchObject({model:'scnetx-apan/deepseek-v4-pro-0813',path:'/v1/chat/completions',method:'POST',guardHeader:false,guardField:false,nativeRawLog:false,inventory:false})
     for(const [index,key] of ['success','row'].entries()){
       expect(pi[key]).toMatchObject({error:null,abort:null,entered:1,postCount:1,outcomes:['stop'],
@@ -101,8 +101,6 @@ it('checks native and Pi authorizations on rc.1 with both inventory settings, be
       ...Object.fromEntries(['provider','session','purpose','model'].map(k=>[k,'ops_physical_request_identity_mismatch']))})){
       expect(pi[key],key).toMatchObject({error,abort:error,entered:1,postCount:0,proofs:[]})
     }
-    for(const key of ['spoof-adapter','spoof-row'])expect(pi[key]).toMatchObject({
-      error:'ops_physical_wire_unavailable',entered:0,postCount:0,proofs:[]})
 
   } finally {await rm(home,{recursive:true,force:true})}
 },20_000)
