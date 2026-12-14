@@ -30,7 +30,7 @@ async function report(scenario:string):Promise<Report>{
  }finally{await rm(home,{recursive:true,force:true})}
 }
 function paired(q:Report){
- expect(q.pin).toBe('0.3.0-rc.1')
+ expect(q.pin).toBe('0.3.0-rc.2')
  expect(q.toolRuns).toBe(1)
  expect(q.endings).toEqual([{kind:'completed'}])
  expect(q.stored).toHaveLength(1)

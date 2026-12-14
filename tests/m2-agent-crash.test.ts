@@ -59,7 +59,7 @@ it('survives SIGKILL during a real pinned DSH AgentLoop request and recovers wit
   try {
     const before = await invoke(root, 'crash')
     expect(before).toMatchObject({
-      pin: '0.3.0-rc.1', requests: 1, status: 'running',
+      pin: '0.3.0-rc.2', requests: 1, status: 'running',
       task: [{ status: 'active', status_reason: 'running' }],
       turns: [{ state: 'running', turn: 1, outcome: null }],
     })
@@ -69,7 +69,7 @@ it('survives SIGKILL during a real pinned DSH AgentLoop request and recovers wit
     const after = await invoke(root, 'restart')
     expect(after.pid).not.toBe(before.pid)
     expect(after).toMatchObject({
-      pin: '0.3.0-rc.1', requests: 0, status: 'idle',
+      pin: '0.3.0-rc.2', requests: 0, status: 'idle',
       terminal: [{ turn: 1, reason: { kind: 'interrupted' } }],
       tasks: [
         { session_id: 'm2-hard-crash', status: 'interrupted', status_reason: 'process_interrupted', control_intent: 'run', control_revision: 1 },

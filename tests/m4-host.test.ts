@@ -45,7 +45,7 @@ afterEach(async () => {
 })
 
 async function setup() {
-  expect(dsh('./package.json').version).toBe('0.3.0-rc.1')
+  expect(dsh('./package.json').version).toBe('0.3.0-rc.2')
   const home = mkdtempSync(join(tmpdir(), 'cluskit-m4-host-'))
   cleanup.push(() => rmSync(home, { recursive: true, force: true }))
   vi.stubEnv('DSH_HOME', home)

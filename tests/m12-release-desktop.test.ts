@@ -11,8 +11,8 @@ const {desktopDmgName,verifyDesktopBundleVersion,desktopVersion,productVersion,p
 const {resolveDesktopHome}=await import(pathToFileURL(resolve('scripts/m12-desktop-home.mjs')).href)
 // The standalone plugin uses the stock rc.1 host. Only the archived alpha.4
 // checkout qualifies for the custom DMG; a synthetic plan is not a release.
-const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.1'
-const expectedRelease=standalone?'0.3.0-rc.1':'0.2.3-alpha.4'
+const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.2'
+const expectedRelease=standalone?'0.3.0-rc.2':'0.2.3-alpha.4'
 const temp:string[]=[]
 const fixture=()=>{const p=realpathSync(mkdtempSync(join(tmpdir(),'dsh-desktop-plan-test-')));temp.push(p);return p}
 afterEach(()=>{for(const p of temp.splice(0))rmSync(p,{recursive:true,force:true})})
@@ -128,7 +128,7 @@ it('CLI validates the physical checkout and exact release tag without creating o
   expect(result.status).toBe(1);expect(result.stderr).toMatch(/macOS arm64 or x64/u)
   return
  }
- assertPhysicalPin(resolve('third_party','deepseek-harness'),standalone?'bb6cdc38265d7e445b9ae6e18ff025cc918a9b87':pin,'dsh-v'+expectedRelease)
+ assertPhysicalPin(resolve('third_party','deepseek-harness'),standalone?'3c8592f5417a5cb74e52832ac656260f3a3b58ee':pin,'dsh-v'+expectedRelease)
  const dry=dryCli(resolve(),'--output',output,'--upstream-cache',cache)
  if(standalone){
   expect(dry.status).toBe(1)

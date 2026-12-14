@@ -97,17 +97,17 @@ const nativeOwners = {
 const nativeRoutes = new Set(Object.keys(nativeOwners))
 export const isNativeRoute=(provider:string)=>nativeRoutes.has(provider)
 /**
- * Exact row IDs/specifiers from the pinned 0.3.0-rc.1 Base/Web/agent-preset/
+ * Exact row IDs/specifiers from the pinned 0.3.0-rc.1/rc.2 Base/Web/agent-preset/
  * Desktop patch files and the bundled six Cluskit rows. The first table only
  * compresses spelling; it is not a wildcard for packages in the DSH namespace.
  */
 const dshIdPkgPairs = new Map<string,string>(`
 action-cards agent agent-default-model agent-instructions agent-loop agent-preset-registry agent-team
-api-remotes attachment-local authorization bash-sandbox cli-account client-hmr client-ui-action-cards
+api-remotes app-cast attachment-local authorization bash-sandbox cli-account client-hmr client-ui-action-cards
 client-ui-creation-recommendations client-ui-plugin-recommendations command-compact command-feedback
 command-goal commands compaction-basic config-editor cordis-client-runner cordis-host-runner
-creation-recommendations deepseek-account deepseek-auth deepseek-chat-import deepseek-llm-api-extensions device-hub
-deliverable-file-references file-reference-local fs-observation-policy fs-sandbox goal goal-round-driver
+creation-recommendations cua-animations cua-macos cua-windows deepseek-account deepseek-auth deepseek-chat-import deepseek-llm-api-extensions device-hub
+deliverable-file-references file-reference-local frame-forwarding fs-observation-policy fs-sandbox goal goal-round-driver
 harness-dev-context hmr llm llm-deepseek-account llm-pi-ai llm-retry mcp-account mcp-resources
 message-feedback message-quotes office-kit otel persona plan-mode plugin-manager
 plugin-package-inventory-deepseek plugin-recommendations pwsh-sandbox remote-config repeat-tool-reminder
@@ -133,6 +133,8 @@ cluskit-rsi-eval @cluskit/plugin-rsi-eval
 compaction cordis:group
 connection @deepseek-ai/dsh-client-connection
 credentials @deepseek-ai/dsh-credentials-local
+cua-provider-registry @deepseek-ai/dsh-computer-use
+cua-runtime @deepseek-ai/dsh-cua/runtime-group
 delegation cordis:group
 desktop-product-telemetry @deepseek-ai/dsh-host-product-telemetry-otel
 directory-picker @deepseek-ai/dsh-host-directory-picker-auto
@@ -198,6 +200,7 @@ ui-connector-account @deepseek-ai/dsh-client-ui-connector-account
 ui-context-menu @deepseek-ai/dsh-client-ui-context-menu
 ui-conversation @deepseek-ai/dsh-client-ui-conversation
 ui-cordis @deepseek-ai/dsh-client-ui-cordis
+ui-cua @deepseek-ai/dsh-cua
 ui-deliverables @deepseek-ai/dsh-client-ui-deliverables
 ui-device-info @deepseek-ai/dsh-client-ui-device-info
 ui-directory-picker-browse @deepseek-ai/dsh-client-ui-directory-picker-browse

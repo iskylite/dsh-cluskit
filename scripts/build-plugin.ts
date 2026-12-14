@@ -11,7 +11,7 @@ const read = (file:string) => readFileSync(file,'utf8')
 const manifest = (dir:string) => JSON.parse(read(join(dir,'package.json')))
 const writeManifest = (dir:string, data:object) =>
   writeFileSync(join(dir,'package.json'),JSON.stringify(data,null,2)+'\n')
-const host = manifest(root).dependencies['@deepseek-ai/dsh']
+const hostRange = '^0.3.0-rc.1'
 const version = manifest(bundle).version
 const git = (...args:string[]) => execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim()
 if(git('rev-parse','--is-shallow-repository')==='true') throw Error('Plugin build needs full Git history for the commit count')
@@ -76,7 +76,7 @@ try {
   // The official app owns its presets, native services and branding.
   cpSync(join(bundle,'standalone.patch.yml'),join(pkg,'cordis.patch.yml'))
   writeManifest(pkg,{name:'dsh-cluskit',version,type:'module',description:'Cluskit 个人运维助手 · 安装或更新后请完全退出并重新打开 DSH。',
-    engines:{dsh:host},dsh:{bundle:{patch:'./cordis.patch.yml'}},dependencies,bundledDependencies})
+    engines:{dsh:hostRange},dsh:{bundle:{patch:'./cordis.patch.yml'}},dependencies,bundledDependencies})
   // Compute the payload ID before stamping it, so the stamp never hashes itself.
   const payload = workspaceId(pkg), id = payload.slice(0,12)
   const origin = git('status','--porcelain') ? 'workspace'+id : 'git'+commit.slice(0,12)

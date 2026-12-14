@@ -131,10 +131,10 @@ it('plans only desktop stage, production seal and isolated maintenance preflight
 it('projects the known npm lock edge only, retaining all original package integrity checks',async()=>{
  const {desktopLock}=await script('m12-desktop-stage')
  const lock=readFileSync(resolve('pnpm-lock.yaml'),'utf8'),workspace=readFileSync(resolve('pnpm-workspace.yaml'),'utf8')
- if(upstreamRelease==='0.3.0-rc.1'){
-  // Native rc.1 has no patch edge: the legacy projector must reject it.
+ if(upstreamRelease==='0.3.0-rc.2'){
+  // Native rc.2 has no patch edge: the legacy projector must reject it.
   expect(lock+workspace).not.toMatch(/patch_hash|patchedDependencies|patches\//)
-  expect(lock).toContain("  '@deepseek-ai/dsh-client-ui-conversation@0.3.0-rc.1':\n    resolution: {integrity: sha512-wWHarwAdLoGqNn+1A0mdSv/pn95Y4VV5tpbNS4TaTH1q96fAFHyw6XvId/8XAPxdTcJchXxRdSw6z+9fpIHWwg==}")
+  expect(lock).toContain("  '@deepseek-ai/dsh-client-ui-conversation@0.3.0-rc.2':\n    resolution: {integrity: sha512-EU/7HqYQdTFzP/GhjG0xYg54VeA485THhEVVvCR2A6RIdUzWodQuWD81WOojFY6PNfkzprS7Ix7sCs/qC1kskA==}")
   expect(()=>desktopLock(lock,workspace)).toThrow('Unrecognized desktop dependency pin')
  }else{
   expect(upstreamRelease).toBe('0.2.3-alpha.4')

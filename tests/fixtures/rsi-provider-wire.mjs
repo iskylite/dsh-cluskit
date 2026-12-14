@@ -12,7 +12,7 @@ const req = createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.
 const base = createRequire(req.resolve('@deepseek-ai/dsh-base/package.json'))
 const load = (name, from=base) => import(pathToFileURL(from.resolve(name)).href)
 const pin=req('./package.json').version
-if (pin!=='0.3.0-rc.1') throw Error('unexpected host version')
+if (pin!=='0.3.0-rc.2') throw Error('unexpected host version')
 // As in the real host, the plugin and dsh-base must resolve the same
 // provider exports. Never inject a resolver hook to hide split peers here.
 const {installProviderWire,isSealedProductProfile}=await import('../../packages/plugin-rsi-eval/dist/provider-wire.js')

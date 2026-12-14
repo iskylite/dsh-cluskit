@@ -36,7 +36,7 @@ it('checks native and Pi authorizations on rc.1 with both inventory settings, be
     const record=result.stdout.split('\n').find(line=>line.startsWith('rsi-wire: '))
     expect(record,result.stderr+'\n'+result.stdout).toBeDefined()
     const report=JSON.parse(record!.slice('rsi-wire: '.length)) as WireFixture
-    expect(report.pin).toBe('0.3.0-rc.1')
+    expect(report.pin).toBe('0.3.0-rc.2')
     expect(report.nativeProfile).toBe(true)
     expect(report.posts).toHaveLength(5)
     const selected=Object.fromEntries(report.cases.map(c=>[c.name,c]))
@@ -115,7 +115,7 @@ it('resolves identity-bearing modules as exact peers of the packaged desktop hos
   for(const name of ['llm','deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
     'llm-deepseek-api-key','llm-deepseek-account','llm-pi-ai','mcp-client','host-directory-picker-native','host-directory-picker-browse']){
     const specifier='@deepseek-ai/dsh-'+name
-    expect(manifest.peerDependencies?.[specifier]).toBe('0.3.0-rc.1')
+    expect(manifest.peerDependencies?.[specifier]).toBe('0.3.0-rc.2')
     expect(manifest.dependencies?.[specifier]).toBeUndefined()
   }
   for(const pkg of ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']){

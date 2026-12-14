@@ -12,7 +12,7 @@ const dshRequire=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/pac
 const baseRequire=createRequire(dshRequire.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name,req=baseRequire)=>import(pathToFileURL(req.resolve(name)).href)
 const pin=dshRequire('./package.json').version
-if(pin!=='0.3.0-rc.1')throw Error('Unexpected fixture host '+pin)
+if(pin!=='0.3.0-rc.2')throw Error('Unexpected fixture host '+pin)
 const {Context}=await load('@deepseek-ai/cordis',dshRequire)
 const llm=await load('@deepseek-ai/dsh-llm')
 const rsiRequire=createRequire(new URL('../../packages/plugin-rsi-eval/package.json',import.meta.url))

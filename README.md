@@ -6,7 +6,7 @@
 
 ## 在官方 DeepSeek Harness 中安装插件
 
-本分支的独立插件适配 **0.3.0-rc.1**。安装依赖后执行 `pnpm build:plugin`，将构建命令输出的 `.tgz` 绝对路径粘贴到官方 App 的插件安装框。安装时需要访问 npm 以获取第三方依赖。**安装或更新后请完全退出并重新打开 DSH。** 在「设置 → Cluskit 运维」底部可查看本次启动时的版本、构建号和内容摘要。覆盖安装后若检测到磁盘版本变化，页面顶部会提示重启。首次从没有版本检测功能的旧包升级时，请主动重启。
+本分支的独立插件适配 **`^0.3.0-rc.1`**（兼容 **0.3.0-rc.1** 与 **0.3.0-rc.2**）。安装依赖后执行 `pnpm build:plugin`，将构建命令输出的 `.tgz` 绝对路径粘贴到官方 App 的插件安装框。安装时需要访问 npm 以获取第三方依赖。**安装或更新后请完全退出并重新打开 DSH。** 在「设置 → Cluskit 运维」底部可查看本次启动时的版本、构建号和内容摘要。覆盖安装后若检测到磁盘版本变化，页面顶部会提示重启。首次从没有版本检测功能的旧包升级时，请主动重启。
 
 文件名采用 `dsh-cluskit-<版本>-<提交次数>.<UTC日期>+git<12位提交号>.noarch.tgz`。工作区有未提交改动时使用 `+workspace<12位打包内容摘要>`，同时生成同名 `.sha256` 校验文件。
 
@@ -22,7 +22,7 @@
 
 ## 适配基线
 
-- **宿主版本**：[`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.1) 锁定于 **`dsh-v0.3.0-rc.1`**（Commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）
+- **宿主版本**：[`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.2) 锁定于 **`dsh-v0.3.0-rc.2`**（Commit `3c8592f5417a5cb74e52832ac656260f3a3b58ee`，独立插件包同时兼容 `^0.3.0-rc.1`）
 - **运行时依赖**：Node.js `24.22.3`（内置 `node:sqlite`；项目验证与打包锁定此版本）、`pnpm@11.28.5`
 - **子模块位置**：`third_party/deepseek-harness`（Git Submodule，指向官方仓库以便版本锁定、本地离线调试与最终产物打包）
 
