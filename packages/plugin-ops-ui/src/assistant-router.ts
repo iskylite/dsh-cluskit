@@ -12,7 +12,7 @@ import {localReceiptKey,assertAssistantDisplayIn,AssistantEntryError,RouterConte
 import {z} from 'zod'
 import {acceptBenchmarkDraftIn,type BenchmarkDraftPort} from './benchmark-draft.ts'
 import {beginRouterPolicyIn,decodeRoute,policyState,unconfiguredRouterRevision} from './policy.ts'
-import {internalSessionMeta} from './internal-sessions.ts'
+import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
 
 const key=z.string().min(1).max(250)
 const plainSuggestion=z.object({kind:z.literal('accept'),quote:z.string().min(1).max(48*1024),title:z.string().trim().min(1).max(512),benchmarkDraft:z.literal(true).optional()}).strict()
@@ -27,6 +27,7 @@ const searchSchema=z.object({query:z.string().min(1).max(1024).optional(),filter
 const readSchema=z.object({ref:z.object({kind:z.enum(['task','contract','report','question','trigger','thread','operation','object','projection','checkpoint']),id:key,taskId:key.optional(),depth:z.number().int().min(0).max(4).optional(),viaSnapshotId:key.optional()}).strict(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(8192).optional()}).strict()
 const output={schema:{type:'object' as const,additionalProperties:true},render:(_q:unknown,value:unknown)=>[{type:'text' as const,text:JSON.stringify(value)}]}
 const toolNames=['assistant_router_search','assistant_router_read','assistant_router_propose']
+const allowedToolSet=new Set(toolNames)
 const fixed=(messageId:string,content:string,source:UserMessage['source']={kind:'user'}):UserMessage=>({id:MessageId(messageId),role:'user',source,content:[{type:'text',text:content}]})
 const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'assistant_router_failed'
 const system=`你是用户的个人运维助手。每轮处理当前一条新消息。用用户的语言直接回答、解释、翻译、讨论或追问缺少的信息。正常回答就是正文，包含代码或 JSON 示例也无需分类、标签、提案或调用工具。不要忽略任何消息。
@@ -130,7 +131,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    router.assertEpoch(ref)
    const manifest=ctx.get('rsiEval')!.manifest
    agentCtx.effect(()=>manifest.registerRouter(agent,ref,{onFinish:(id,reason)=>{if(item?.batch?.batchId===id)item.finish=reason},beforeWire:async()=>{if(!item)throw Error('router_identity_missing');await reconcile(item)},onRotationNeeded:reason=>{if(item)item.rotation=reason}}))
-   agentCtx.tools.restrict({allow:[]})
+   isolateAgentSurface(agentCtx,agent,allowedToolSet)
    agentCtx.tools.guard(exec=>{if(!item||exec.agent!==agent||!toolNames.includes(exec.name)||!item.batch||plainBatch(item.batch)&&exec.name!==toolNames[2])return 'router_tool_scope_denied';if(exec.name!==toolNames[2])current(item)})
    agentCtx.systemPrompt.section({name:'cluskit-router',order:20,text:system})
    agentCtx.on('agent/pre-step',async(frame,next)=>{

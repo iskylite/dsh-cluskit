@@ -14,7 +14,7 @@ import {SessionId} from '@deepseek-ai/dsh-session'
 import type {RunRef,WorkerClaim,WorkerReport} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {decodeRoute} from './policy.ts'
-import {internalSessionMeta} from './internal-sessions.ts'
+import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
 
 const key=z.string().min(1).max(250).regex(/^[^\x00-\x20\x7f]+$/u)
 const requestKey=key.max(180)
@@ -133,7 +133,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
    // Restrict inherited tools. Own-scope dynamic registrations are separately
    // excluded by the MCP host and still face this execution guard and RSI's
    // final request allowlist; restrict alone does not hide own-scope tools.
-   agentCtx.tools.restrict({allow:[]})
+   isolateAgentSurface(agentCtx,agent,allowedTools)
    agentCtx.tools.guard(exec=>{
     if(closed||exec.agent!==agent||!allowedTools.has(exec.name))return 'assistant_worker_tool_scope_denied'
     // A self-interrupting handback can replay only its stored receipt. Its
