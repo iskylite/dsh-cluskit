@@ -24,7 +24,7 @@ import {installAssistantSources,type AssistantSourcePage} from './assistant-sour
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','probePolicySettings'] as const
+const methods=['relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
  cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
@@ -172,6 +172,7 @@ export class OpsUiRemote extends TypertRemoteService{
  buildStatus(input:unknown){this.owner();fields(input);return buildStatus()}
  policySettings(input:unknown){return this.owner().policySettings.get(input,this.ctx.invocation?.signal)}
  savePolicySettings(input:unknown){return this.owner().policySettings.save(input,this.ctx.invocation?.signal)}
+ rollbackPolicySettings(input:unknown){return this.owner().policySettings.rollback(input,this.ctx.invocation?.signal)}
  probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}
  state(input:unknown){const h=this.owner(),q=fields(input,'sessionId');return h.service.state(q.sessionId===undefined?undefined:id(q.sessionId))}
  openAssistant(input:unknown){const h=this.owner();fields(input);return h.openAssistant()}
@@ -237,7 +238,6 @@ export class OpsUiRemote extends TypertRemoteService{
   const router=this.ctx.cluskitDb.router??fail('assistant_router_unavailable')
   if(q.previewDigest!==undefined)return router.submitControl(this.routerCommand(q,'resolve_unknown'))
   this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx)})
-  if(this.ctx.cluskitDb.controlPlane?.role==='ui')return fail('router_command_preview_required')
   return router.abandonUnknown({sessionId,batchId:id(q.batchId),attemptId:id(q.attemptId),requestKey:id(q.requestKey),note:text(q.note,1000)})
  }
  stagePolicy(input:unknown){
@@ -343,5 +343,3 @@ export async function apply(ctx:Context){
  await registerSettingsBackup(ctx)
  await ctx.plugin(OpsUiRemote)
 }
-
-export {installAssistantCognition} from './assistant-cognition.ts'

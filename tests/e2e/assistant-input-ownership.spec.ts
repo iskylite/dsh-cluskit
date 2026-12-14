@@ -8,7 +8,7 @@ import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-supp
 
 type RuntimeView={task:{taskId:string;revision:number;controlRevision:number;status:string};questions:{questionId:string;state:string;prompt:string}[];inputs:{inputId:string;mode:string;state:string;ownershipRevision:number;content:string}[]}
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
-const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true})
+const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
 
 // The only synthetic service is a loopback model. All input, question,
 // ownership and recovery records are produced by the actual host APIs.
@@ -76,7 +76,7 @@ test('owner hands one unhandled task input back through the native panel and los
  const openTask=async()=>{
   const dock=page.getByTestId('cluskit-todo-panel')
   await expect(dock).toBeVisible({timeout:25000})
-  const detail=dock.getByRole('button',{name:/查看详情/u})
+  const detail=dock.getByRole('button',{name:/查看详情/u}).first()
   if(!await detail.isVisible())await dock.getByRole('button',{name:/^任务/u}).click()
   await detail.click()
   return page.getByTestId('cluskit-runtime-task')
@@ -94,7 +94,7 @@ test('owner hands one unhandled task input back through the native panel and los
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   const sessionId=assistantIdentity(profile.home)!
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',sessionId)
-  await expect(page.getByLabel('运维助手消息',{exact:true})).toBeEditable()
+  await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeEditable()
   const rpcEnvelope=async(method:string,request:object)=>{
    const response=await page.request.post(host!.origin+'/api/cluskit.ui/'+method,{headers:{origin:host!.origin},data:{type:'client-request',rpcId:randomUUID(),method:'cluskit.ui/'+method,payload:{args:{request}}}})
    return response.json()
@@ -105,7 +105,7 @@ test('owner hands one unhandled task input back through the native panel and los
   const policy=await rpc<{revision:number}>('policySettings',{}),route={provider,model}
   await rpc('savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   phase='initial native admission'
-  await page.getByLabel('运维助手消息',{exact:true}).fill(initial);await send(page).click()
+  await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(initial);await send(page).click()
   let panel=await openTask()
   await expect(panel.getByText('现场核查对象是什么？',{exact:true})).toBeVisible({timeout:25000})
   oldTaskId=audit(db=>String(db.prepare('SELECT id FROM tasks').get()!.id))

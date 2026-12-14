@@ -34,7 +34,7 @@ for(const scenario of ['parallel','above','expired','details'] as const)test('na
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  const enter=async()=>{
   await page.getByTestId('cluskit-assistant-entry').click()
-  await expect(page.getByLabel('运维助手消息')).toBeEditable({timeout:15000})
+  await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeEditable({timeout:15000})
  }
  try{
   host=await startHost(profile,source.env)
@@ -111,7 +111,7 @@ for(const scenario of ['parallel','above','expired','details'] as const)test('na
    await expect(reply).toBeVisible()
    await choice.focus()
    await captureChat(page,'card',722)
-   const user=(await page.locator('[data-chat-flow-kind="user"] [data-message-bubble]').boundingBox())!
+   const user=(await page.locator('[data-chat-flow-kind="user"]').boundingBox())!
    const brief=(await page.getByText('确认纳管已核验的候选设备，或暂缓处理。',{exact:true}).boundingBox())!
    const frame=(await card.locator('..').boundingBox())!
    expect(Math.round(brief.y-user.y-user.height)).toBe(18)

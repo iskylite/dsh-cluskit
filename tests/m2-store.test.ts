@@ -531,7 +531,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(29)
    expect(db.readTx(d=>d.prepare('SELECT description,migration_only FROM task_reason_specs WHERE code=?').get('needs_action_adoption'))).toEqual({description:'等待明确接入动作授权范围',migration_only:0})
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual([{version:1},{version:2},{version:3},{version:4},{version:5},{version:6},{version:7},{version:8},{version:9},{version:10},{version:11},{version:12},{version:13},{version:14},{version:15},{version:16},{version:17},{version:18},{version:19},{version:20},{version:21},{version:22},{version:23},{version:24},{version:25},{version:26},{version:27},{version:28},{version:29},{version:30},{version:31},{version:32},{version:33},{version:34},{version:35},{version:36},{version:37},{version:38},{version:39}])
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual(Array.from({length:41},(_,i)=>({version:i+1})))
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

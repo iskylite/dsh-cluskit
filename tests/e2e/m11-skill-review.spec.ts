@@ -89,7 +89,7 @@ test('M11 单文件导入需三组评测与人工签核，签发和启用分离'
      expect(before.prepare('SELECT count(*) n FROM skill_proposals').get()).toEqual({n:0})
     }finally{before.close()}
     await page.keyboard.press('Escape')
-    const composer=page.locator('.cluskit-composer').getByRole('textbox',{name:'运维助手消息',exact:true})
+    const composer=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
     await expect(composer).toBeEditable()
     await composer.fill(prompt)
     await composer.press('Enter')

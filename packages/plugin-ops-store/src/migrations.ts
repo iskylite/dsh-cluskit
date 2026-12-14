@@ -42,7 +42,9 @@ export const nativeDiscoveryReceiptSql=readFileSync(new URL('../migrations/036_n
 export const requestScopeSql=readFileSync(new URL('../migrations/037_request_measurement_scope.sql',import.meta.url),'utf8')
 export const assistantConversationSql=readFileSync(new URL('../migrations/038_assistant_conversation.sql',import.meta.url),'utf8')
 export const replayAttemptsSql=readFileSync(new URL('../migrations/039_replay_attempts.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=39
+export const rsiMessageFeedbackSql=readFileSync(new URL('../migrations/040_rsi_message_feedback.sql',import.meta.url),'utf8')
+export const modelPolicyHistorySql=readFileSync(new URL('../migrations/041_model_policy_history.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=41
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -83,6 +85,8 @@ const steps=[
   {version:37,sql:requestScopeSql,label:'Record the measured request boundary for each model attempt'},
   {version:38,sql:assistantConversationSql,label:'Persistent conversational replies and answers to Worker questions'},
   {version:39,sql:replayAttemptsSql,label:'One-shot evaluation arms and interrupted replay evidence'},
+  {version:40,sql:rsiMessageFeedbackSql,label:'Local assistant message feedback materials for RSI'},
+  {version:41,sql:modelPolicyHistorySql,label:'Append-only history for assistant model policy rollback'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

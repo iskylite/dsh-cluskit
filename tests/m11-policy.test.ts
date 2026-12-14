@@ -223,3 +223,22 @@ it('distinguishes an unavailable effort or changed client route at preflight fro
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })
+
+it('lists saved policy revisions and rolls back to a prior revision with CAS and note',async()=>{
+ const f=fixture()
+ try{
+  const initial=await f.svc.get({})
+  expect(initial.history?.length).toBeGreaterThanOrEqual(1)
+  const v2=await f.svc.save({...single(magpie),expectedRevision:initial.revision})
+  expect(v2.revision).toBe(initial.revision+1)
+  const v3=await f.svc.save({mode:'deterministic_only',router:null,worker:magpie,eval:null,expectedRevision:v2.revision})
+  expect(v3.revision).toBe(v2.revision+1)
+  expect(v3.draft.mode).toBe('deterministic_only')
+  await expect(f.svc.rollback({targetRevision:v2.revision,expectedRevision:v2.revision})).rejects.toThrow('model_policy_revision_conflict')
+  const rolled=await f.svc.rollback({targetRevision:v2.revision,expectedRevision:v3.revision})
+  expect(rolled.revision).toBe(v3.revision+1)
+  expect(rolled.draft.mode).toBe('single_model')
+  expect(rolled.draft.worker).toEqual(magpie)
+  expect(rolled.history[0]).toMatchObject({revision:v3.revision+1,note:`回滚至版本 v${v2.revision}`})
+ }finally{f.close()}
+})

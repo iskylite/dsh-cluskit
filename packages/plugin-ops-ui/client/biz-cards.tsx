@@ -16,6 +16,7 @@ import {AssetTag,Tag} from './dock-pages.tsx'
 import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
 import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx'
 import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
+import {LocalRsiActions} from './assistant-bubbles.tsx'
 import './biz-cards.css'
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
 type Body=ActionCardBodyProps<'actionCards'>
@@ -181,21 +182,21 @@ function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
  }
  const openReview=view.state==='open'&&view.actions.length>0
  return <div className="cluskit-business-card cluskit-discovery-surface" data-cluskit-session-ui>
-  <header data-testid="cluskit-business-card">
+  <header>
    <h3>{view.title}</h3>
-   <Button size="sm" type="button" variant="ghost" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button>
    <Tag label={openReview?'待确认':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
   </header>
   {!inPane()&&rows.length>0&&<table>
-   <thead><tr><th>设备</th><th>带内地址</th><th>{view.facts.receipt&&obj(view.facts.receipt).defer===false?'纳管结果':'复核结果'}</th></tr></thead>
+   <thead><tr><th>设备</th><th>管理地址</th><th>{view.facts.receipt&&obj(view.facts.receipt).defer===false?'纳管结果':'复核结果'}</th></tr></thead>
    <tbody>{rows.map(r=>{
     const id=val(r.id),state=val(r.state)
+    const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='conflict'?'amber':'gray')
     return <tr key={id}>
      <td>{openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
       disabled={!ready||pending||!['conflict','ready'].includes(state)}
       onChange={on=>choose(ids=>on?[...ids,id]:ids.filter(k=>k!==id))}/>:val(r.label)}</td>
      <td>{val(r.address,'—')}</td>
-     <td>{r.receiptState?<Tag label={resultLabel(r)} tone={r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'}/>:resultLabel(r)}</td>
+     <td><Tag label={resultLabel(r)} tone={tone}/></td>
     </tr>
    })}</tbody>
   </table>}
@@ -203,11 +204,12 @@ function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
   {view.state==='expired'?<p role="status">原依据已变化，这张卡片已失效。请重新复核。</p>:
    uncertain?<p role="status">未收到明确回执，不会重新发送。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>核对原回执</Button></p>:
    notice?<p role="status">{notice}</p>:view.state==='settled'&&typeof view.facts.nextStep==='string'&&<p>{view.facts.nextStep}</p>}
-  {!inPane()&&openReview&&<footer aria-busy={pending}>
-   <span>已选 {selected.length} 台</span>
-   {['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
+  <footer aria-busy={pending}>
+   {!inPane()&&openReview&&<span>已选 {selected.length} 台</span>}
+   <span data-testid="cluskit-business-card"><Button size="sm" type="button" variant="outline" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button></span>
+   {!inPane()&&openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
     <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
-  </footer>}
+  </footer>
  </div>
 }
 
@@ -316,17 +318,31 @@ function diffText(v:Json):string {
 }
 
 // DSH hides the action-card fence visually but its native copy action
-// concatenates raw closing blocks. Give only the assistant panel's card
-// footer the public brief. The projection and turn reader stay untouched.
+// concatenates raw closing blocks. Also replace cloud Good/Bad feedback and
+// Fork branch in the assistant panel with 100% local ops.db RSI actions.
 export function withCardTail<P extends object>(View:ComponentType<P>){
  return function AssistantCardTail(props:P){
-  const {node}=props as unknown as {node:ChatNode<'turn-tail'>}
+  const typed=props as unknown as {
+   node:ChatNode<'turn-tail'>
+   useAccess?:(cap:string)=>boolean
+   renderSlot?:(key:string,...args:unknown[])=>ReactNode
+  }
+  const {node}=typed
   const {closing}=node.data
-  if(!closing?.finalNode.messageId?.startsWith('cluskit-card-'))return <View {...props}/>
-  const text=closing.blocks.flatMap(block=>block.kind==='text'?[block.text]:[]).join('')
-  const fence=text.indexOf('```action-card')
-  const blocks=[{kind:'text' as const,text:fence<0?'':text.slice(0,fence).trimEnd()}]
-  return <View {...props} node={{...node,data:{...node.data,closing:{...closing,blocks}}}}/>
+  const rawText=closing?closing.blocks.flatMap(block=>block.kind==='text'?[block.text]:[]).join(''):''
+  const isCard=Boolean(closing?.finalNode.messageId?.startsWith('cluskit-card-'))
+  const fence=isCard?rawText.indexOf('```action-card'):-1
+  const cleanText=isCard?(fence<0?'':rawText.slice(0,fence).trimEnd()):rawText
+  const nextNode=isCard&&closing?{...node,data:{...node.data,closing:{...closing,blocks:[{kind:'text' as const,text:cleanText}]}}}:node
+  const wrappedUseAccess=(cap:string)=>cap==='session/fork'?false:(typed.useAccess?.(cap)??false)
+  const wrappedRenderSlot=(key:string,...args:unknown[]):ReactNode=>{
+   if(key==='conversation.chat.assistant-actions'){
+    const owner=args[0] as {messageId?:string}|undefined
+    return owner?.messageId?<LocalRsiActions messageId={owner.messageId} text={cleanText}/>:null
+   }
+   return typed.renderSlot?.(key,...args)??null
+  }
+  return <View {...props} node={nextNode} useAccess={wrappedUseAccess} renderSlot={wrappedRenderSlot}/>
  }
 }
 

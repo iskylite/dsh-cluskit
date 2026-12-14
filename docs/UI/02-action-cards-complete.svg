@@ -9,8 +9,8 @@
   <rect x="0" y="0" width="1260" height="1260" fill="#F8F9FA" />
 
   <g transform="translate(24, 16)">
-    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">消息流内全部 6 类交互卡片与图表规范（全卡状态胶囊右对齐、列表列对齐、统一「查看详情」按钮）</text>
-    <text x="1212" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">按钮确认走确定性运行时直推（免大模型）· 提交前实时对账</text>
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">6 类业务交互卡片与图表规范（发现复核支持行内确认，其余高风险卡消息区摘要 → 点击「查看详情」在右栏「卡片复核」执行）</text>
+    <text x="1212" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">按钮确认走确定性运行时直推 · 提交前实时对账</text>
   </g>
 
   <!-- ==================== CARD 1: 发现候选纳管复核 ==================== -->

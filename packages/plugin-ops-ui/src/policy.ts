@@ -38,6 +38,22 @@ export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  const route=model?encodeRoute(model):null
  tx.prepare('INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at) VALUES(?,?,?,?,?,?,1,1,?)')
  .run(activeId,'运维助手','staged_routing',route,route,null,now)
+ recordPolicyRevisionIn(tx,1,{mode:'staged_routing',router:route,worker:route,eval:null},'初始化默认策略',now)
+}
+export function recordPolicyRevisionIn(tx:Tx,revision:number,p:PolicyView,note:string,now:number){
+ tx.prepare(`INSERT OR IGNORE INTO model_routing_policy_revisions(revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at)
+  VALUES(?,?,?,?,?,?,?)`).run(revision,p.mode,p.router,p.worker,p.eval,note,now)
+}
+export interface PolicyRevisionRow {revision:number;profile:PolicyView;note:string;createdAt:number}
+export function listPolicyHistoryIn(tx:Tx,limit=20):PolicyRevisionRow[]{
+ const n=Math.max(1,Math.min(50,limit))
+ return tx.prepare('SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at FROM model_routing_policy_revisions ORDER BY revision DESC LIMIT ?').all(n).map(r=>({
+  revision:Number(r.revision),profile:view(r),note:String(r.note??''),createdAt:Number(r.created_at??0),
+ }))
+}
+export function getPolicyRevisionIn(tx:Tx,rev:number):PolicyRevisionRow|null{
+ const r=tx.prepare('SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at FROM model_routing_policy_revisions WHERE revision=?').get(rev)
+ return r?{revision:Number(r.revision),profile:view(r),note:String(r.note??''),createdAt:Number(r.created_at??0)}:null
 }
 export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevision:number,now:number):PolicyState{
  assertAssistant(tx,session);assertNotQuarantined(tx)
@@ -46,14 +62,16 @@ export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevisio
  if(p.revision!==expectedRevision)throw Error('model_policy_revision_conflict')
  if(p.effectiveNext.mode===mode)return p
  const {router,worker,eval:ev}=p.effectiveNext
+ const nextRevision=Math.max(1,p.revision)+1
  tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
  VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET mode=excluded.mode,router_model_ref=excluded.router_model_ref,
  worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
- .run(nextId,'下回合模型策略',mode,router,worker,ev,Math.max(1,p.revision)+1,now)
+ .run(nextId,'下回合模型策略',mode,router,worker,ev,nextRevision,now)
+ recordPolicyRevisionIn(tx,nextRevision,{mode,router,worker,eval:ev},'快捷切换策略模式',now)
  return policyState(tx)
 }
 /** Full settings save stages one atomically fenced profile. It never rewrites an active turn. */
-export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:number,now:number):PolicyState{
+export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:number,now:number,note='设置保存模型策略'):PolicyState{
  assertNotQuarantined(tx)
  const p=policyState(tx)
  if(p.revision!==expectedRevision)throw Error('model_policy_revision_conflict')
@@ -67,10 +85,12 @@ export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:
   (evalRow?.model??null)!==(selection?.model??null)||(evalRow?.reasoning_effort??null)!==(selection?.reasoningEffort??null)
  if(p.effectiveNext.mode===mode&&p.effectiveNext.router===router&&p.effectiveNext.worker===worker&&p.effectiveNext.eval===ev&&
     (!evalChanged||pending?.display_name===detailedPolicy))return p
+ const nextRevision=Math.max(1,p.revision)+1
  tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
  VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET display_name=excluded.display_name,mode=excluded.mode,router_model_ref=excluded.router_model_ref,
  worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
- .run(nextId,detailedPolicy,mode,router,worker,ev,Math.max(1,p.revision)+1,now)
+ .run(nextId,detailedPolicy,mode,router,worker,ev,nextRevision,now)
+ recordPolicyRevisionIn(tx,nextRevision,{mode,router,worker,eval:ev},note,now)
  return policyState(tx)
 }
 export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:ModelSelection|undefined,now:number){

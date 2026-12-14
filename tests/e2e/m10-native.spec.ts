@@ -27,7 +27,7 @@ async function snap(p:Page,info:TestInfo,name:string){
 async function pressTask(p:Page,title:string){
  const fold=taskDock(p).getByRole('button').filter({hasText:/任务|事项/u}).first()
  if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
- const trigger=taskDock(p).getByRole('listitem').filter({hasText:title}).getByRole('button',{name:/查看详情/u})
+ const trigger=taskDock(p).getByRole('listitem').filter({hasText:title}).getByRole('button',{name:/查看详情/u}).first()
  await expect(trigger).toBeVisible()
  await trigger.click()
  await expect(rightPane(p).getByRole('heading',{name:title,exact:true})).toBeVisible()
@@ -235,7 +235,7 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   // text. Both requests must remain ordinary and present zero ops MCP tools.
   expect(peer.calls().every(c=>c.mode==='ordinary'&&c.managedTools.length===0)).toBe(true)
   await expect(page.getByText(forgedTitle,{exact:true})).toHaveCount(0)
-  await expect(page.locator('[data-cluskit-session-ui], [data-action^="cluskit."], [data-testid="cluskit-business-card"]')).toHaveCount(0)
+  await expect(page.locator('[data-cluskit-session-ui], [data-cluskit-surface], [data-action^="cluskit."] > *, [data-testid="cluskit-business-card"]')).toHaveCount(0)
   if(await page.locator('button[data-session-panel-toggle]').isVisible()){
    await page.locator('button[data-session-panel-toggle]').click()
    await expect(page.getByTestId('cluskit-activity-tree')).toHaveCount(0)

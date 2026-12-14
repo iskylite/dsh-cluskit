@@ -211,36 +211,3 @@ it('requires a real live daemon owner, coalesces one consumer, drains and resume
     try{await tick();expect(f.drafts()).toHaveLength(1)}finally{active.close()}
   }finally{next.close()}
 })
-
-it.each([false,true])('split entry consumes boot and peer events without a model, missing profile: %s',async missing=>{
-  const home=realpathSync(mkdtempSync(join(tmpdir(),'experience-split-')))
-  const entry=pathToFileURL(fileURLToPath(new URL('../packages/bundle-cluskit/control-plane.mjs',import.meta.url))).href
-  const {serve}=await import(entry)
-  writeFileSync(join(home,'cluskit-control-plane.json'),JSON.stringify({version:1,...missing?{cognition:{profile:'missing'}}:{}}),{mode:0o600})
-  const ui=openRuntimeStore(home,'ui',()=>{})
-  const store={controlPlane:ui.controlPlane,writeTx:ui.db.writeTx.bind(ui.db),readTx:ui.db.readTx.bind(ui.db)}
-  const svc=new ReplayEval(store,async()=>{throw Error('not allowed')},join(home,'private-skills'),{
-    getAssistantSource:async(sessionId,messageId)=>({sessionId,messageId,seq:1}),
-  })
-  try{
-    new AssistantIdentity(ui.db).bind('owner')
-    ui.db.writeTx(tx=>{
-      tx.exec("INSERT INTO tasks(id,session_id,task_kind,title,scope_label,status,status_reason,created_at,updated_at) VALUES('t','owner','general','isolated','POD7','completed','accepted',0,0)")
-      tx.exec("INSERT INTO task_turns(session_id,turn,task_id,control_revision,state) VALUES('owner',1,'t',1,'ended')")
-      tx.exec("INSERT INTO task_turn_facts(session_id,turn,seq,event_type) VALUES('owner',1,1,'assistant/message')")
-      tx.prepare("INSERT INTO task_acceptances(id,task_id,task_revision,verified_output_sha256,decision,decided_at) VALUES('accepted','t',1,?,'accepted',10)").run(sha('verified bytes'))
-    })
-    const stop=new AbortController(),run=serve(home,stop.signal)
-    try{
-      const kinds=()=>svc.listReplay().candidates.map(c=>c.sourceKind).sort()
-      await expect.poll(kinds).toEqual(['accepted_task'])
-      const q={taskId:'t',assistantMessageId:'answer',correction:'核对原件'}
-      await svc.markCorrection(q)
-      await expect.poll(kinds,{timeout:4000}).toEqual(['accepted_task','user_correction'])
-      await svc.markCorrection(q)
-      expect(kinds()).toHaveLength(2)
-    }finally{stop.abort();await run}
-    for(const table of ['skill_proposals','skill_bundles','run_model_charges','ops_operations'])
-      expect(ui.db.readTx(d=>d.prepare('SELECT count(*) n FROM '+table).get()!.n)).toBe(0)
-  }finally{svc.close();ui.close();rmSync(home,{recursive:true,force:true})}
-})

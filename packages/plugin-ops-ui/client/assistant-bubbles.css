@@ -1,7 +1,7 @@
 .cluskit-conversation {
   --cluskit-reply-color: #f4f5f7;
   --cluskit-user-color: #edf3ff;
-  --cluskit-stream-color: #487aff;
+  --cluskit-stream-color: #4176e6;
 }
 :root[data-appearance="dark"] .cluskit-conversation {
   --cluskit-reply-color: var(--dsw-specific-bubble,#2e3035);
@@ -67,10 +67,12 @@
 .cluskit-bubble [data-streaming] > :last-child > :last-child:has(> :last-child:not(p,h1,h2,h3,h4,h5,h6,ul,ol))::after {
   content: "";
   display: inline-block;
+  width: 2px;
   height: 1em;
   margin-left: 3px;
   vertical-align: -0.12em;
-  border-left: 2px solid var(--cluskit-stream-color);
+  border-radius: 1px;
+  background: var(--cluskit-stream-color);
 }
 /* Session replies have no native Turn tail. Match DSH MessageIconActions
    sizing without altering its own [data-clock] user rows. */
@@ -79,18 +81,53 @@
   display: flex;
   align-items: center;
   height: var(--cluskit-action-size);
-  gap: 8px;
-  padding-inline-start: 8px;
+  gap: 4px;
+  padding-inline-start: 4px;
   line-height: calc(24px + var(--dsh-content-font-delta,0px));
 }
-.cluskit-bubble-actions .cluskit-bubble-copy {
+.cluskit-bubble-actions .cluskit-bubble-icon-btn {
   width: var(--cluskit-action-size);
   height: var(--cluskit-action-size);
   padding: 6px;
   color: inherit;
 }
+.cluskit-bubble-actions .cluskit-bubble-icon-btn[data-active] {
+  color: var(--cluskit-stream-color);
+}
+.cluskit-bubble-actions .cluskit-bubble-correct {
+  height: 24px;
+  padding-inline: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-link, #4176e6);
+}
+.cluskit-bubble-actions .cluskit-bubble-correct[data-active] {
+  color: var(--dsw-alias-state-success, #15803d);
+}
+.cluskit-bubble-sep {
+  width: 1px;
+  height: 12px;
+  margin-inline: 4px;
+  background: var(--dsw-alias-border-l2, #eaecef);
+}
+.cluskit-rsi-dialog {
+  display: grid;
+  gap: 12px;
+}
+.cluskit-rsi-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.cluskit-rsi-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 @media (hover:hover) {
-  .cluskit-bubble-row:not(:hover,:focus-within) .cluskit-bubble-actions {
+  .cluskit-bubble-row:not(:hover,:focus-within) .cluskit-bubble-actions:not(:has([data-active])) {
     opacity: 0;
     pointer-events: none;
   }

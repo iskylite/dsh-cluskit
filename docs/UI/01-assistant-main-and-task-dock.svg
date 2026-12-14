@@ -20,7 +20,7 @@
 
     <!-- ==================== 1. NATIVE DSH CONVERSATION HEADER (Measured 76px height + 3 top-right 28x28 buttons) ==================== -->
     <g transform="translate(0, 10)">
-      <text x="0" y="21" class="sans" font-size="15" font-weight="500" fill="#0F1115">个人运维助手</text>
+      <text x="0" y="21" class="sans" font-size="15" font-weight="500" fill="#0F1115">运维助手</text>
 
       <!-- Top-right 3 native DSH buttons (each 28x28, 8px gap: x=852, 888, 924) -->
       <!-- Button 1: 会话面板 (ui-session-panel) with active ops dot (Dynamic Island) -->
@@ -53,13 +53,8 @@
       <line x1="0" y1="65" x2="960" y2="65" stroke="#EAECEF" stroke-width="0.75" />
     </g>
 
-    <!-- Concise Non-Blocking Update Toast (triggers when anchored card updates in background) -->
-    <g transform="translate(216, 82)">
-      <rect x="0" y="0" width="528" height="32" rx="16" fill="#0F1115" filter="url(#toastShadow)" />
-      <circle cx="18" cy="16" r="4" fill="#4176E6" />
-      <text x="30" y="20" class="sans" font-size="12" fill="#FFFFFF">T-2041 进度更新至 68%（256M 集合通信测试中 · 原卡片已刷新）</text>
-      <text x="510" y="20" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#7AAAFE">查看详情 ›</text>
-    </g>
+    <!-- Principle 4: Task progress lives in TodoPanel & Rightbar; chat keeps only natural dialogue + A2UI cards -->
+    <text x="480" y="96" text-anchor="middle" class="sans" font-size="11.5" fill="#81858C">消息区专注自然语言对话与 A2UI 卡片；具体任务进度与执行细节统一收口在上方「任务」列表与右侧栏</text>
 
     <!-- ==================== 2. MESSAGE STREAM (Strict seq order + In-place card refresh) ==================== -->
 
@@ -75,21 +70,13 @@
       <rect width="394" height="42" rx="16" fill="#F4F5F7" />
       <text x="16" y="26" class="sans" font-size="14" fill="#0F1115">压测已完成 68%。新发现 3 台节点，其中 2 台可纳管。</text>
 
-      <!-- Live In-Place Updating Task Card (Anchored to T-2041) — Clean aligned layout -->
+      <!-- Native A2UI Summary Card (T-2041 Benchmark Preview — View Details opens Rightbar Review) -->
       <g transform="translate(0, 50)">
         <rect x="0" y="0" width="742.4" height="96" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <!-- Row 1: Title + Right-aligned Status Pill -->
-        <circle cx="20" cy="24" r="4.5" fill="#4176E6" />
-        <text x="32" y="28.5" class="sans" font-size="14.5" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 集群通信基准（8 台 DCU）</text>
-        <rect x="634.4" y="14" width="88" height="22" rx="11" fill="#EDF3FE" />
-        <text x="678.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">运行中 · 68%</text>
-
-        <!-- Row 2: Clean progress bar -->
-        <rect x="20" y="46" width="702.4" height="6" rx="3" fill="#EBEEF2" />
-        <rect x="20" y="46" width="477.6" height="6" rx="3" fill="#4176E6" />
-
-        <!-- Row 3: Concise detail + Unified bottom-right "查看详情" button -->
-        <text x="20" y="76" class="sans" font-size="12" fill="#61666B">当前阶段：256M–1G AllReduce 测试中 · 目标机台已互斥锁定 · 2 秒前刚完成自动同步</text>
+        <text x="20" y="29" class="sans" font-size="14.5" font-weight="500" fill="#0F1115">基准测试预演 · T-2041 rack-02 RCCL 集群通信基准</text>
+        <rect x="652.4" y="14" width="70" height="22" rx="11" fill="#EDF3FE" />
+        <text x="687.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">待确认</text>
+        <text x="20" y="54" class="sans" font-size="12.5" fill="#61666B">profile-rccl-allreduce · v2（具体进度与高风险确认见右侧栏）</text>
         <rect x="638.4" y="58" width="84" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="680.4" y="76.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看详情</text>
       </g>
@@ -127,17 +114,16 @@
         </g>
       </g>
 
-      <!-- Bottom-Right Hover Action Bar (100% DSH native assistant-actions + native Token popup trigger, shown on hover) -->
-      <g transform="translate(340.4, 336)">
-        <rect x="0" y="0" width="402" height="26" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="12" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
-        <text x="50" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
-        <text x="76" y="17" class="sans" font-size="11.5" fill="#61666B">踩</text>
-        <text x="102" y="17" class="sans" font-size="11.5" fill="#61666B">分支</text>
-        <line x1="138" y1="6" x2="138" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="148" y="17" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
-        <line x1="216" y1="6" x2="216" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="226" y="17" class="sans" font-size="11.5" fill="#81858C">用量 14.2K tok · 23:02</text>
+      <!-- Bottom-Right Hover Action Bar (Local RSI feedback loop: Copy + Upvote/Downvote + Mark Correction; no session Fork) -->
+      <g transform="translate(422.4, 336)">
+        <rect x="0" y="0" width="320" height="26" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="14" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
+        <text x="52" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
+        <text x="78" y="17" class="sans" font-size="11.5" fill="#61666B">踩</text>
+        <line x1="104" y1="6" x2="104" y2="20" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="116" y="17" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
+        <line x1="186" y1="6" x2="186" y2="20" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="198" y="17" class="sans" font-size="11.5" fill="#81858C">本地 RSI · 23:02</text>
       </g>
     </g>
 
@@ -206,13 +192,8 @@
         </g>
       </g>
 
-      <!-- Assistant-adapted Composer Bottom Dock: Current Model Policy Details (replaces meaningless cumulative session tokens) -->
-      <g transform="translate(0, 274)">
-        <text x="371.2" y="14" text-anchor="middle" class="sans" font-size="12" fill="#81858C">⚙ 模型策略：路由 DeepSeek-V3.2  ·  执行 DeepSeek-Reasoner  ·  评测 DeepSeek-V3.2  ·  仅对新任务 / 下一回合生效   <tspan fill="#4176E6">配置策略 ›</tspan></text>
-      </g>
-
-      <!-- Collapsed TodoPanel Reference Bar (matching media_1796618094092_c25efaf8.png) -->
-      <g transform="translate(0, 304)">
+      <!-- Pure Native InputBar: NO bottom Dock/ContextMeter, NO Permission/Plan/Model selector; Model Policy lives in right selector menu & errors use native anchored Toast -->
+      <g transform="translate(0, 282)">
         <text x="0" y="21" class="sans" font-size="11.5" fill="#81858C">任务清单折叠态：</text>
         <g transform="translate(106, 0)">
           <rect x="0" y="0" width="636.4" height="32" rx="16" fill="#FFFFFF" stroke="#000000" stroke-opacity="0.06" stroke-width="0.75" filter="url(#composerShadow)" />
@@ -225,6 +206,7 @@
           <text x="618.4" y="20" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌃</text>
         </g>
       </g>
+      <text x="371.2" y="344" text-anchor="middle" class="sans" font-size="11.5" fill="#81858C">复用原生 InputBar（无底部 Dock / 权限 / 普通模型选择器，策略分工收于「智能路由 ▾」菜单内，提交异常统一走原生锚定 Toast）</text>
     </g>
 
   </g>

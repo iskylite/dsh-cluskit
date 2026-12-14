@@ -47,10 +47,10 @@ export async function benchmarkRouter(){
 }
 
 export async function submitBenchmark(page:Page,sessionId:string,text:string){
- await page.getByLabel('运维助手消息',{exact:true}).fill(text)
+ await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(text)
  const [response]=await Promise.all([
   page.waitForResponse(r=>r.url().endsWith('/api/cluskit.ui/admitAssistant')&&r.request().method()==='POST'),
-  page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click(),
+  page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click(),
  ])
  const request=response.request().postDataJSON().payload.args.request
  expect(request).toMatchObject({sessionId,content:text,clientMessageId:expect.any(String)})

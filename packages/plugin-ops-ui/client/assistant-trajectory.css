@@ -106,3 +106,7 @@
  color: var(--dsw-alias-label-secondary);
 }
 .cluskit-trajectory-foot > span:last-child { text-align: end; }
+.cluskit-trajectory-latest {
+ border-radius: 999px;
+ padding-inline: 12px;
+}

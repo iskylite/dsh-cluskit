@@ -34,7 +34,7 @@ async function settledNativeLayout(page:Page){
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
+    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[data-composer-input][contenteditable="true"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -140,7 +140,7 @@ test('native health observation is explicitly enabled, merges investigations and
   const benchmarkCard=await openCardReview(page,card.cardId);await expect(benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true})).toBeVisible({timeout:15000})
   const authorize=responseFor('cluskit.ui/actCard',q=>q.cardId===card.cardId&&q.verb==='authorize_benchmark_work');await benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true}).click();expect((await(await authorize).json()).result).toMatchObject({ok:true,value:{status:'settled'}})
   expect(table('benchmark_runs')).toHaveLength(1);expect(table('ops_operations')).toEqual([]);expect(table('action_mandates')).toEqual([])
-  const todo=page.getByTestId('cluskit-todo-panel'),taskToggle=todo.getByRole('button',{name:/^任务清单/u})
+  const todo=page.getByTestId('cluskit-todo-panel'),taskToggle=todo.getByRole('button',{name:/^任务/u})
   const openContextTask=async()=>{
    if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
    const task=todo.getByRole('button',{name:'查看详情：节点健康观察设置',exact:true})

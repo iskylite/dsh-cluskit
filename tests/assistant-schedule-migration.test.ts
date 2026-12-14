@@ -50,33 +50,25 @@ function seed31(db:DatabaseSync){
     INSERT INTO source_owner_actions VALUES('original','configure','digest','{}',1)`)
 }
 
-it.each(['ui','daemon'] as const)('refuses to migrate under a live schema 31 %s peer, then upgrades after its lock is released',role=>{
+it('refuses to migrate under a live schema 31 store owner, then upgrades after its lock is released',()=>{
  const home=mkdtempSync(join(tmpdir(),'schedule-peer-'))
  try{
-  const root=join(home,'.cluskit-control-locks'),file=join(home,'cluskit','ops.db')
-  mkdirSync(root,{mode:0o700})
+  const file=join(home,'cluskit','ops.db')
   const presence=acquireStoreOwner(home,'shared')
-  const old=sqliteLock(join(root,role+'.sqlite'),'exclusive')
-  const another=role==='ui'?'daemon':'ui'
   try{
-   writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
    writeFileSync(join(home,'cluskit','instance.key'),randomBytes(32),{mode:0o600})
    writeFileSync(file,'',{mode:0o600})
    const db=new DatabaseSync(file)
    try{seed31(db)}finally{db.close()}
-   // Schema 31 stored a provider-only digest, even for a live old peer.
-   writeFileSync(join(root,role+'.sha256'),createHash('sha256').update('{}').digest('hex'),{mode:0o600})
    const before=readFileSync(file)
-   expect(()=>openRuntimeStore(home,another,()=>{}).close()).toThrow('control_plane_provider_config_mismatch')
+   expect(()=>openRuntimeStore(home,'embedded',()=>{}).close()).toThrow()
    expect(readFileSync(file).equals(before)).toBe(true)
    const verify=new DatabaseSync(file,{readOnly:true})
    try{expect(verifySchema(verify)).toBe(31)}finally{verify.close()}
-  }finally{old.close();presence.close()}
-  const current=openRuntimeStore(home,another,()=>{})
+  }finally{presence.close()}
+  const current=openRuntimeStore(home,'embedded',()=>{})
   try{
    expect(current.db.schemaVersion()).toBe(latestSchemaVersion)
-   const peer=openRuntimeStore(home,role,()=>{})
-   try{expect(peer.db.schemaVersion()).toBe(latestSchemaVersion)}finally{peer.close()}
    expect(current.db.readTx(d=>d.prepare('SELECT id FROM tasks').all())).toEqual([{id:'old-task'}])
   }finally{current.close()}
  }finally{rmSync(home,{recursive:true,force:true})}

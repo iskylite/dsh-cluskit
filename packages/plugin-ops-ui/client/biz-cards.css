@@ -59,7 +59,7 @@
 /* Native ActionCard owns the only frame. Leave ordinary DSH cards alone. */
 .cluskit-conversation section[data-action-card]:has(> [data-cluskit-surface]) {
  box-sizing: border-box;
- width: min(100%, 580px);
+ width: 100%;
  margin: 8px 0 0;
  border: 1px solid var(--dsw-alias-border-l2);
  border-radius: 16px;
@@ -88,11 +88,11 @@
 .cluskit-discovery-surface th:first-child { width: 38%; }
 .cluskit-discovery-surface label { vertical-align: middle; }
 .cluskit-discovery-surface footer { gap: 10px; margin-top: 18px; }
-.cluskit-discovery-surface footer > span { margin-right: auto; }
+.cluskit-discovery-surface footer > span:not([data-testid]) { margin-right: auto; }
 @media (max-width: 560px) {
  .cluskit-discovery-surface { padding: 10px 12px 14px; }
  .cluskit-discovery-surface footer { gap: 6px; }
- .cluskit-discovery-surface footer > span { width: 100%; }
+ .cluskit-discovery-surface footer > span:not([data-testid]) { width: 100%; }
 }
 
 /* Deterministic offers already carry a native Markdown brief followed by
@@ -121,7 +121,19 @@
 }
 .cluskit-conversation [data-turn-tail]:has([data-cluskit-surface]) { gap: 2px; }
 .cluskit-discovery-surface {
- --dsw-alias-button-primary-fill: var(--dsw-alias-state-business-primary, #3869e9);
- --dsw-alias-button-primary-hover: color-mix(in srgb, var(--dsw-alias-button-primary-fill), #000 8%);
+ --dsw-alias-button-primary-fill: #0f1115;
+ --dsw-alias-button-primary-hover: #262930;
  --dsw-alias-label-primary-foreground: #fff;
+}
+@media (prefers-color-scheme: dark) {
+ :root:not([data-appearance="light"]) .cluskit-discovery-surface {
+  --dsw-alias-button-primary-fill: #f4f5f7;
+  --dsw-alias-button-primary-hover: #ffffff;
+  --dsw-alias-label-primary-foreground: #0f1115;
+ }
+}
+:root[data-appearance="dark"] .cluskit-discovery-surface {
+ --dsw-alias-button-primary-fill: #f4f5f7;
+ --dsw-alias-button-primary-hover: #ffffff;
+ --dsw-alias-label-primary-foreground: #0f1115;
 }

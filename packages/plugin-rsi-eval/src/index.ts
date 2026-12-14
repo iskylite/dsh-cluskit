@@ -11,6 +11,8 @@ import {currentAssistantIn,assertAssistantDisplayIn,assertLogicalSourceIn,assert
 import {Memories,extractMemorySource,type MemorySourceReader} from './memories.ts'
 import {receiptText} from './receipt-preview.ts'
 import {externalReview} from './external-review.ts'
+import {listMessageFeedback,recordMessageFeedback,type RecordFeedbackRequest} from './message-feedback.ts'
+export type {FeedbackRating,RsiMessageFeedback} from './message-feedback.ts'
 import {readReceiptOriginal} from './accepted-receipt.ts'
 import {WorkspaceIO,publicationCheck,reconciliationRefIn} from './workspace-io.ts'
 export type {PublicationCheck} from './workspace-io.ts'
@@ -166,6 +168,23 @@ export class RsiRemote extends TypertRemoteService{
    const svc=this.owner()
    return svc.replay.markCorrection(only(q,'taskId','assistantMessageId','projectionId','correction','counterArtifactId'),this.ctx.invocation?.peer.principal.kind)
  }
+ async recordFeedback(q:unknown){
+   const svc=this.owner()
+   const req=only<RecordFeedbackRequest>(q,'messageId','rating','note','taskId','projectionId','excerpt')
+   let candidateId:string|null=null
+   if(req.rating==='correction'&&req.taskId&&req.note?.trim()){
+    try{
+     const res=await svc.replay.markCorrection({taskId:req.taskId,assistantMessageId:req.messageId,...(req.projectionId?{projectionId:req.projectionId}:{}),correction:req.note.trim()},this.ctx.invocation?.peer.principal.kind)
+     candidateId=res.candidateId
+    }catch{/* Non-task or unprojected replies still record cleanly as local RSI feedback material. */}
+   }
+   return recordMessageFeedback(svc.store,req,candidateId)
+ }
+ listFeedback(q:unknown){
+   const svc=this.owner()
+   const req=only<{limit?:number}>(q,'limit')
+   return listMessageFeedback(svc.store,req.limit)
+ }
  createImportProposal(q:unknown){return this.owner().replay.createImportProposal(only(q,'skillId','version','revision','sourceSha256','suiteId','expectedPolicyRevision'))}
  createProposal(q:unknown){return this.owner().replay.createProposal(only(q,'candidateId','skillId','draftMarkdown','suiteId','expectedPolicyRevision'))}
  listReplay(q:unknown){const s=this.owner();only(q);return s.replay.listReplay()}
@@ -238,7 +257,7 @@ export async function apply(ctx:Context,config:{standalone?:boolean}={}){
  const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation,manifest.supportsPolicyRoute)
  ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,manifest,workspaceFor,historicalWorkspaceFor))
  const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const
- const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','listCorrectionSources','markCorrection','createImportProposal','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','prepareExternalReview','confirmExternalReview','decideExternalReview','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
+ const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','listCorrectionSources','markCorrection','recordFeedback','listFeedback','createImportProposal','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','prepareExternalReview','confirmExternalReview','decideExternalReview','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({id:pkg+'#cluskit.rsi/'+method,service:'cluskitRsiRemote',namespace:'cluskit.rsi',method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))})
  await ctx.plugin(RsiRemote)
 }

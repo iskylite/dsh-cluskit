@@ -19,8 +19,7 @@ import {installNewSessionNavigation} from './session-navigation.tsx'
 import {installAssistantMenu} from './assistant-menu.ts'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
-import {mountOpsPressure} from './context-pressure.tsx'
-import {AssistantComposer,referenceTask,type AssistantDraft} from './assistant-composer.tsx'
+import {referenceTask,type AssistantDraft} from './assistant-composer.tsx'
 import {mountAssistantFrame,assistantTitle} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
 import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
@@ -40,13 +39,13 @@ const PANEL='cluskit-assistant'
 const DETAIL='cluskit-ui:task-detail'
 const SETTINGS='cluskit-ui:settings'
 type Open={sessionId:string}
-type Method=RelayMethod|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'previewConfiguredBenchmarkAction'|'reviewConfiguredBenchmarkAction'|'cancelAction'|'handoffActionReservation'|'assistantActions'|'adoptActionWork'|'previewAction'|'revokeActionWork'|'withdrawActionApproval'|'releaseActionReservation'|'state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitAssistant'|'admitAssistantAttachments'|'retryAssistant'|'assistantTimeline'|'assistantStreams'|'assistantActivity'|'resolveRouterAttempt'|'routerControlPreview'|'routerControlReceipt'|'handbackAssistantInput'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'admitMaterial'|'offerCard'|'cardView'|'dockChart'|'cardSources'|'actCard'
+type Method=RelayMethod|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'previewConfiguredBenchmarkAction'|'reviewConfiguredBenchmarkAction'|'cancelAction'|'handoffActionReservation'|'assistantActions'|'adoptActionWork'|'previewAction'|'revokeActionWork'|'withdrawActionApproval'|'releaseActionReservation'|'state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitAssistant'|'admitAssistantAttachments'|'retryAssistant'|'assistantTimeline'|'assistantStreams'|'assistantActivity'|'resolveRouterAttempt'|'routerControlPreview'|'routerControlReceipt'|'handbackAssistantInput'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'admitMaterial'|'recordFeedback'|'listFeedback'|'offerCard'|'cardView'|'dockChart'|'cardSources'|'actCard'
 type OpenSection='policy'|'recovery'|'mcp'
 type Call=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
 function callThrough(ctx:Context):Call{
  return async<T,>(method:Method,request:object,signal?:AbortSignal):Promise<T>=>{
   const connection=ctx.get('connection') as unknown as ConnectionHandle
-  const namespace=method==='admitMaterial'?'cluskit.rsi':'cluskit.ui'
+  const namespace=method==='admitMaterial'||method==='recordFeedback'||method==='listFeedback'?'cluskit.rsi':'cluskit.ui'
   const res=await connection.rpc.call('/api',namespace+'/'+method,{args:{request}},signal)
   // The native RPC gateway wraps a rejected cursor as gateway/internal.
   // Restore only this known code on this read. Never expose arbitrary messages.
@@ -143,7 +142,7 @@ function Policy({store,call}:Shared){
   }catch(e){setError(feedback(e));store.refresh()}finally{writing.current=false;setInflight(false)}
  }
  return <PolicyPicker state={active} disabled={disabled} pending={inflight}
-  error={error} onSelect={mode=>{void select(mode)}} onConfigure={()=>goSettings('policy')}/>
+  error={error} onDismissError={()=>setError(null)} onSelect={mode=>{void select(mode)}} onConfigure={()=>goSettings('policy')}/>
 }
 // The host TodoDock reads session.todos and hides empty lists. Reuse its UI
 // primitives without duplicating the ops.db task projection in the session.
@@ -153,10 +152,11 @@ function TaskDock({store,locator}:Shared){
  const dock=useRef<HTMLElement>(null)
  const items=s.data?.items??[]
  const rows=items.map(task=>({task,badge:taskLabel(task)}))
- const done=rows.filter(row=>row.badge.tone==='green').length
+ const accepted=rows.filter(row=>row.badge.tone==='green'&&row.task.accepted).length
+ const done=rows.filter(row=>row.badge.tone==='green'&&!row.task.accepted).length
  const active=rows.filter(row=>row.badge.tone==='blue').length
  const pending=rows.filter(row=>row.badge.tone==='gray'&&row.task.status!=='cancelled'&&row.task.controlIntent!=='stop').length
- const progress=[done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
+ const progress=[accepted&&`${accepted} 已验收`,done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
  const extra=new Map<string,number>()
  for(const {task,badge} of rows){
   if(badge.tone==='amber'||badge.tone==='red'||(badge.tone==='gray'&&(task.status==='cancelled'||task.controlIntent==='stop'))){
@@ -183,7 +183,7 @@ function TaskDock({store,locator}:Shared){
  return <section ref={dock} aria-label="任务" className="cluskit-todo" data-expanded={expand} data-testid="cluskit-todo-panel" data-cluskit-session-ui>
   <Button size="sm" className="cluskit-todo-toggle" aria-expanded={expand} onClick={()=>setExpand(v=>!v)}>
    <span className="cluskit-todo-glyph" aria-hidden><IconChecklistOutlineRegular/></span>
-   <span className="cluskit-todo-title">任务清单</span>
+   <span className="cluskit-todo-title">任务</span>
    <span className="cluskit-todo-progress">{summaryText}</span>
    <span className="cluskit-todo-glyph" aria-hidden>{expand?<IconChevronDownOutlineRegular/>:<IconChevronUpOutlineRegular/>}</span>
   </Button>
@@ -196,6 +196,8 @@ function TaskDock({store,locator}:Shared){
      onClick={()=>setMessage(referenceTask(sessionId,task.id)?null:'输入区暂不可用。')}>@ 续办</Button>
     <Button size="sm" className="cluskit-task-link" aria-label="定位原消息"
      onClick={()=>setMessage(locator.locate(task,dock.current)?null:'原始消息未在当前视图中。')}>定位</Button>
+    <Button size="sm" className="cluskit-task-link cluskit-task-detail"
+     onClick={()=>details(task)}>查看详情 ›</Button>
    </li>
   )}</ul>}
   {message&&<p role="status" className="cluskit-feedback">{message}</p>}
@@ -207,6 +209,7 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
  interface SlotMap {
   'cluskit.conversation':{kind:'single';scope:'session'}
+  'cluskit.conversation.composer.bar':SlotMap['conversation.composer.bar']
   'cluskit.rightbar':SlotMap['rightbar.session']
   'cluskit.conversation.session.panel.activity.icon':SlotMap['conversation.session.panel.activity.icon']
   'cluskit.conversation.session.header.actions':SlotMap['conversation.session.header.actions']
@@ -266,24 +269,21 @@ export function apply(ctx:Context){
  const locator=createLocator(),shared={store,call,locator}
  ctx.effect(()=>slots.inject('conversation.composer',()=>slots.register({
   name:'conversation.composer',priority:100,
+  children:{'cluskit.conversation.composer.bar':{kind:'single',scope:'session-maybe'}},
   select:({sessionId,pendingInteraction}:ComposerChainProps)=>
    !pendingInteraction&&sessionId&&ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&
    store.snapshot().current===sessionId?sessionId:null,
- },({matched:sessionId,session,useConversation})=>{
+ },({matched:sessionId,session,useConversation,renderSlot})=>{
   const active=useConversation(c=>c.activeTargets.size>0)
+  const hero=Boolean(session?.blank&&!active&&!session.promptAttempted&&!session.running)
   return <div className="cluskit-composer-stack" data-cluskit-session-ui>
-  {session?.blank&&!active&&!session.promptAttempted&&!session.running&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={24}/>{assistantTitle}</div>}
-  {/* rc.1 does not mount session.header on a blank conversation. Keep the
-      reason for the disabled input and the recovery link available there too. */}
-  <Recovery {...shared}/>
-  <TaskDock {...shared}/>
-  <AssistantComposer key={sessionId} sessionId={sessionId} drafts={drafts} store={store} conversation={conversation} call={call}
-   policy={<Policy {...shared}/>} relay={<RelaySwitch control={relay}/>}/>
- </div>})),'cluskit: assistant session input')
- let mounted:(()=>void)|undefined
+   {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={24}/>{assistantTitle}</div>}
+   <Recovery {...shared}/>
+   <TaskDock {...shared}/>
+   {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
+  </div>})),'cluskit: assistant native InputBar')
  const reconcile=()=>{
-  if(assistantOnly(store.snapshot()))mounted??=mountOpsPressure(slots,store)
-  else {mounted?.();mounted=undefined;locator.clear()}
+  if(!assistantOnly(store.snapshot()))locator.clear()
  }
  const open=async(signal:AbortSignal,progress:(phase:'connect'|'opening')=>void)=>{
   const connection=ctx.get('connection') as unknown as ConnectionHandle
@@ -323,7 +323,11 @@ export function apply(ctx:Context){
    try{
     await ref.ready
     guard.throwIfAborted()
-    const releaseFrame=mountAssistantFrame(slots,ctx.sidebarRight,call,store,activityDock)
+    // Keep the hidden overlay fallback InputBar dormant so our visible native InputBar
+    // is the sole active owner of the Lexical editor, keymap, paste and file picker.
+    conversation.blocks.set(id,{reason:'cluskit-assistant'})
+    const releaseFrame=mountAssistantFrame(slots,ctx.sidebarRight,call,store,activityDock,
+     {drafts,store,conversation,call,policy:<Policy {...shared}/>,relay:<RelaySwitch control={relay}/>})
     const releaseDetails=details.bind(ref)
     // A verified rebind retires only this display. Reveal its original
     // history in DSH's ordinary workspace, never another assistant's draft.
@@ -332,7 +336,7 @@ export function apply(ctx:Context){
      ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&details.mounted.getSnapshot()===id&&
      sessions.binding(id)===binding&&connection.state.getSnapshot()==='connected',
      ()=>ctx.uiWorkspace.openSession(id))
-    unbind=()=>{stop();releaseDetails();releaseFrame()}
+    unbind=()=>{stop();releaseDetails();releaseFrame();conversation.blocks.set(id,undefined)}
     store.opened(sessionId)
     store.select(sessionId)
     return ref
@@ -345,8 +349,7 @@ export function apply(ctx:Context){
  ctx.effect(()=>store.subscribe(reconcile),'cluskit: scope-owned conversation mounts')
  ctx.effect(()=>ctx.on('connection/reset',store.refresh),'cluskit: host session reset')
  ctx.effect(()=>()=>{
-  mounted?.();locator.clear();store.close()
-  for(const draft of drafts.values())for(const file of draft.files)conversation.releaseDraftAttachment(file.id)
+  locator.clear();store.close()
   drafts.clear()
  },'cluskit: release conversation data')
  store.select(null)

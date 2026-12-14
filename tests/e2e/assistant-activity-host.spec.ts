@@ -49,7 +49,7 @@ test('助手轨迹：跨页保位、真实新增、旧计划从全量筛选，�
   host=await startHost(p)
   await openWithAuth(page,context,host,false)
   await entry.click()
-  const composer=page.getByLabel('运维助手消息'),draft='保留，不发送'
+  const composer=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]'),draft='保留，不发送'
   await composer.fill(draft)
   const tabs=page.locator('.cluskit-panel [data-conversation-tabs]')
   await tabs.getByText('轨迹',{exact:true}).click()
@@ -78,9 +78,9 @@ test('助手轨迹：跨页保位、真实新增、旧计划从全量筛选，�
   try{
    await openWithAuth(second,context,host,false)
    await second.getByTestId('cluskit-assistant-entry').click()
-   await second.getByLabel('运维助手消息').fill('新增的只读问题')
-   await second.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
-   await expect(second.getByLabel('运维助手消息')).toHaveValue('')
+   await second.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill('新增的只读问题')
+   await second.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
+   await expect(second.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveText('')
    await page.bringToFront()
    const latest=view.getByRole('button',{name:/新增 [1-9].*回到最新/u})
    await expect(latest).toBeVisible({timeout:12000})
@@ -98,6 +98,6 @@ test('助手轨迹：跨页保位、真实新增、旧计划从全量筛选，�
   await expect(rows.filter({hasText:'定时计划触发'})).toHaveCount(0)
   expect((await ids()).some(id=>older.includes(id))).toBe(false)
   await tabs.getByText(/^(聊天|对话|消息|Chat)$/u).click()
-  await expect(composer).toHaveValue(draft)
+  await expect(composer).toHaveText(draft)
  }finally{await host?.close();await p.close()}
 })

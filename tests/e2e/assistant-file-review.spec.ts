@@ -121,7 +121,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   await openWithAuth(page,context,host,true)
 
   await openAssistant(page)
-  const input=page.getByRole('textbox',{name:'运维助手消息',exact:true}).filter({visible:true})
+  const input=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').filter({visible:true})
   await expect(input).toBeEditable({timeout:20000})
   const policy=await openSettingsPage(page,'policy',{settleFirstRun:true})
   const settings=policy.getByTestId('cluskit-policy-settings')
@@ -147,10 +147,10 @@ test('native file review: only the selected owner upload enters its own Worker a
     await expect.poll(()=>stored.length).toBe(documents.length)
     await Promise.all(stored)
     page.off('response',receive)
-    await expect(page.locator('.cluskit-composer-files button')).toHaveCount(documents.length)
+    await expect(page.locator('.cluskit-composer [role="group"] button')).toHaveCount(documents.length)
    }
-   await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
-   await expect(input).toHaveValue('')
+   await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
+   await expect(input).toHaveText('')
    await expect(page.locator('.cluskit-bubble').filter({hasText:expected}).last()).toBeVisible({timeout:15000})
    expect(faults).toEqual([])
   }
@@ -176,7 +176,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   await input.fill('原有草稿')
   await button.click()
   await expect(page.locator('.cluskit-bubble').filter({hasText:selectedSummary})).toBeVisible({timeout:15000})
-  await expect(input).toHaveValue('原有草稿')
+  await expect(input).toHaveText('原有草稿')
   await expect(button).toHaveCount(0)
   expect(audit('SELECT material_id FROM materials ORDER BY rowid')).toEqual(before)
   expect(choice).toBe(before[2]!.material_id)

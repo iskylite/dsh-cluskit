@@ -111,16 +111,20 @@ describe('Desktop restart after explicit task stop',()=>{
    expect(f.authority.review('owner',reviews[0]!.reviewId)).toMatchObject({state:'stopped'})
   }
  }
- const preflight=async(f:ReturnType<typeof setup>)=>{
-  const {desktopPolicy}=await import(new URL('../packages/bundle-cluskit/desktop-companion.mjs',import.meta.url).href)
-  return ()=>desktopPolicy('test','').beforeStart(f.db,{role:'daemon',cognition:{profile:'ops-cognition'}},undefined,TaskControl.stoppedLocalWaitsIn)
+ const unstoppedOpenWaits=(f:ReturnType<typeof setup>)=>{
+  return f.db.readTx(tx=>{
+   const stopped=TaskControl.stoppedLocalWaitsIn(tx)
+   const waits=tx.prepare("SELECT DISTINCT g.group_id FROM run_wait_members m JOIN run_wait_groups g ON g.group_id=m.group_id WHERE g.closed_at IS NULL AND m.state='open'").all() as {group_id:string}[]
+   const reserved=Number(tx.prepare("SELECT count(*) n FROM ops_operations WHERE effect_state NOT IN('succeeded','failed','cancelled','abandoned')").get()?.n??0)
+   return waits.filter(w=>!stopped.has(w.group_id)).length+reserved
+  })
  }
  for(const kind of ['approval','user_input'] as const){
   it('atomically retires a stopped '+kind+' gate without claiming an answer or approval',async()=>{
-   const f=pending(kind),check=await preflight(f)
-   expect(check).toThrow('desktop_companion_pending_work')
+   const f=pending(kind)
+   expect(unstoppedOpenWaits(f)).toBeGreaterThan(0)
    f.tasks.control(f.taskId,'stop',f.cas().expectedControlRevision,'stop')
-   expect(check).not.toThrow()
+   expect(unstoppedOpenWaits(f)).toBe(0)
    expectStopped(f,kind)
    f.db.readTx(tx=>{
     expect(tx.prepare('SELECT closed_at,successor_run_id FROM run_wait_groups').get()).toMatchObject({closed_at:expect.any(Number),successor_run_id:null})
@@ -131,15 +135,15 @@ describe('Desktop restart after explicit task stop',()=>{
    })
   })
   it('recognizes legacy stopped '+kind+' only with the exact stop receipt and leaves its history untouched',async()=>{
-   const f=pending(kind),check=await preflight(f),rev=f.cas().expectedControlRevision+1,now=Date.now()
+   const f=pending(kind),rev=f.cas().expectedControlRevision+1,now=Date.now()
    f.db.writeTx(tx=>{tx.prepare("UPDATE tasks SET status='cancelled',status_reason='stopped',control_intent='stop',control_revision=?,updated_at=? WHERE id=?").run(rev,now,f.taskId)})
-   expect(check).toThrow('desktop_companion_pending_work')
+   expect(unstoppedOpenWaits(f)).toBeGreaterThan(0)
    // A terminal status without a Stop record cannot retire the gate.
    expect(f.runtime.snapshot('owner',f.taskId).waits).toMatchObject([{kind,state:'open'}])
    if(kind==='user_input')expect(f.runtime.questions('owner',f.taskId)).toMatchObject([{state:'pending'}])
    else expect(f.authority.state('owner',{taskId:f.taskId}).reviews).toMatchObject([{state:'awaiting_review'}])
    f.db.writeTx(tx=>{tx.prepare("INSERT INTO control_records VALUES(?,?,'stop',?,?,?)").run(randomUUID(),f.taskId,rev,'stop',now)})
-   expect(check).not.toThrow()
+   expect(unstoppedOpenWaits(f)).toBe(0)
    expectStopped(f,kind)
    expect(f.db.readTx(tx=>tx.prepare('SELECT closed_at FROM run_wait_groups').get()?.closed_at)).toBeNull()
    if(kind==='user_input')expect(f.db.readTx(tx=>tx.prepare('SELECT state,answer FROM run_questions').get())).toEqual({state:'pending',answer:null})
@@ -158,7 +162,7 @@ describe('Desktop restart after explicit task stop',()=>{
   const f=setup(),mandate=f.ready().decision.actionMandateId!,frozen=f.authority.prepareApproved(mandate)
   f.authority.commitApproved({actionMandateId:mandate,stepExecutionId:frozen.stepExecutionId},()=>{})
   f.tasks.control(f.taskId,'stop',f.cas().expectedControlRevision,'stop')
-  expect(await preflight(f)).toThrow('desktop_companion_pending_work')
+  expect(unstoppedOpenWaits(f)).toBeGreaterThan(0)
   expect(f.db.readTx(tx=>TaskControl.stoppedLocalWaitsIn(tx).size)).toBe(0)
   expect(f.db.readTx(tx=>tx.prepare('SELECT * FROM ops_operations').all())).toHaveLength(1)
  })

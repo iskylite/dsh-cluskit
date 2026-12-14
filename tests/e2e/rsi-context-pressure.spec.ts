@@ -37,7 +37,7 @@ test('independent assistant inputs bind to distinct audited Router requests with
   await openWithAuth(page,context,host,false)
   await openAssistant()
   peer.release()
-  const editor=page.getByLabel('运维助手消息',{exact:true})
+  const editor=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   for(const {prompt,reply} of turns){
    await editor.fill(prompt)
    await editor.press('Enter')

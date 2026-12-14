@@ -121,7 +121,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   selection.connectionId=c.connectionId
   selection.toolDigest=catalog.tools.find(t=>t.toolName==='scan_hosts')!.digest
   phase='propose without a scan'
-  const editor=page.getByLabel('运维助手消息',{exact:true})
+  const editor=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(editor).toBeEditable()
   await editor.fill(prompt)
   await editor.press('Enter')
@@ -276,7 +276,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   const [plan]=query("SELECT id,revision,enabled FROM discovery_plans WHERE name='已核验来源的隔离发现'")
   expect(plan).toMatchObject({id:expect.any(String),revision:1,enabled:Number(enabled)})
   phase='propose without a scan'
-  const editor=page.getByLabel('运维助手消息',{exact:true})
+  const editor=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(editor).toBeEditable()
   await editor.fill(prompt)
   await editor.press('Enter')

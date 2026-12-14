@@ -78,22 +78,20 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
 })
 
 const {requiredProductFiles,verifyProductFiles,copyKitInputs,payloadDigest}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
-describe('release kit and desktop control-plane payload',()=>{
+describe('release kit and embedded plugin payload',()=>{
  const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.1'
- const daemon='node_modules/@cluskit/bundle-cluskit/control-plane.mjs'
- const cognition='node_modules/@cluskit/bundle-cluskit/cognition.mjs'
- const manual='node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md'
+ const patchYml='node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml'
  const migration='node_modules/@cluskit/plugin-ops-store/migrations/012_benchmark_proposals.sql'
  const web='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app'
  const conversation='@deepseek-ai/dsh-client-ui-conversation'
  const installed=createRequire(realpathSync(join(web,'package.json'))).resolve(conversation+'/package.json')
  const adapter=join(web,'node_modules',conversation,'lib/client.js')
- const files=[daemon,cognition,manual,migration,
-  'node_modules/@cluskit/bundle-cluskit/assistant-headless.mjs',
-  'node_modules/@cluskit/bundle-cluskit/watchdog.mjs',
+ const files=[patchYml,migration,
   'node_modules/@cluskit/plugin-ops-store/migrations/021_action_authority.sql',
   'node_modules/@cluskit/plugin-ops-store/migrations/031_incident_recovery_probe_refresh.sql',
   'node_modules/@cluskit/plugin-ops-store/migrations/032_assistant_schedules.sql',
+  'node_modules/@cluskit/plugin-ops-store/migrations/040_rsi_message_feedback.sql',
+  'node_modules/@cluskit/plugin-ops-store/migrations/041_model_policy_history.sql',
   ...names.filter(x=>x.startsWith('plugin-')).map(x=>'node_modules/@cluskit/'+x+'/dist/index.js')]
  function fixture(){
   const dir=newDir()
@@ -103,20 +101,19 @@ describe('release kit and desktop control-plane payload',()=>{
   writeFileSync(join(dir,adapter),readFileSync(join(dirname(installed),'lib/client.js')))
   return dir
  }
- it('copies the locked pnpm patch into an isolated kit and includes its bytes in the seal',()=>{
-  const dir=newDir(),patch='patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch'
+ it('copies workspace dependency inputs into an isolated kit and includes them in the seal',()=>{
+  const dir=newDir()
   copyKitInputs(dir)
-  for(const folder of ['packages','deploy'])mkdirSync(join(dir,folder))
+  for(const folder of ['packages'])mkdirSync(join(dir,folder))
   const workspace=readFileSync(join(dir,'pnpm-workspace.yaml'),'utf8')
   if(standalone){
-   expect(workspace).not.toContain(patch)
+   expect(workspace).not.toContain('0.2.3-alpha.4.patch')
    expect(readFileSync(join(dir,'pnpm-lock.yaml'),'utf8')).not.toContain('patchedDependencies:')
    const manifest=readFileSync(resolve('packages/bundle-cluskit/standalone.patch.yml'),'utf8')
    expect([...manifest.matchAll(/^      name: '@cluskit\/(plugin-[a-z-]+)'$/gm)].map(m=>m[1])).toEqual(names.slice(1))
-  }else expect(workspace).toContain(patch)
-  expect(readFileSync(join(dir,patch)).equals(readFileSync(patch))).toBe(true)
+  }
   const digest=payloadDigest(dir)
-  writeFileSync(join(dir,patch),'changed')
+  writeFileSync(join(dir,'pnpm-workspace.yaml'),workspace+'\n# changed\n')
   expect(payloadDigest(dir)).not.toBe(digest)
  })
  it('rejects an unpatched production conversation client even with the development adapter installed',()=>{
@@ -124,7 +121,7 @@ describe('release kit and desktop control-plane payload',()=>{
   writeFileSync(join(dir,adapter),'unpatched')
   expect(()=>verifyProductFiles(dir)).toThrow('InputHub adapter')
  })
- it('accepts a complete payload and requires each runnable plugin, the native compactor, daemon, instructions and proposal migration',()=>{
+ it('accepts a complete payload and requires each runnable plugin, the native compactor, and migrations',()=>{
   expect(requiredProductFiles).toEqual(expect.arrayContaining([...files,'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js']))
   if(standalone){
    // The supported plugin build must be current, but it must never satisfy
@@ -139,12 +136,9 @@ describe('release kit and desktop control-plane payload',()=>{
   const dir=fixture();rmSync(join(dir,file));expect(()=>verifyProductFiles(dir)).toThrow(file)
  })
  it('rejects empty bytes and an otherwise valid entry that traverses a foreign directory',()=>{
-  const dir=fixture(),entry=join(dir,daemon);writeFileSync(entry,'');expect(()=>verifyProductFiles(dir)).toThrow(daemon)
+  const dir=fixture(),entry=join(dir,patchYml);writeFileSync(entry,'');expect(()=>verifyProductFiles(dir)).toThrow(patchYml)
   const folder=dirname(entry),elsewhere=newDir()
-  for(const path of [daemon,manual,'node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml']){
-   const dest=join(elsewhere,path.slice(path.indexOf('bundle-cluskit/')+'bundle-cluskit/'.length))
-   mkdirSync(dirname(dest),{recursive:true});writeFileSync(dest,'foreign')
-  }
+  writeFileSync(join(elsewhere,'cordis.patch.yml'),'foreign')
   rmSync(folder,{recursive:true});symlinkSync(elsewhere,folder)
   expect(()=>verifyProductFiles(dir)).toThrow(/escaped release root/u)
  })

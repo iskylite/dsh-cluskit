@@ -117,7 +117,6 @@ export function preflightDesktop(dir){
   run('scripts/bootstrap-profile.mjs','cluskit')
   const cfg=run('node_modules/@deepseek-ai/dsh/lib/bin.js','--profile','cluskit','--dump-config')
   if(!cfg.includes('@cluskit/plugin-ops-store')||!cfg.includes('offline: true'))throw Error('Offline maintenance check failed')
-  run('packages/bundle-cluskit/control-plane.mjs','--help')
   return {surface:'maintenance',qualified:false,packages:packages.length,links:links.size,lockSha256:m.lockSha256}
  }finally{rmSync(home,{recursive:true,force:true})}
 }

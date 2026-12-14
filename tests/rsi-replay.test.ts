@@ -12,6 +12,7 @@ const load=(n:string)=>import(pathToFileURL(require.resolve(n)).href)
 const host=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.json')))
 const hostBase=createRequire(host.resolve('@deepseek-ai/dsh-base/package.json'))
 import { OpsDatabase } from '../packages/plugin-ops-store/src/db.ts'
+import { latestSchemaVersion } from '../packages/plugin-ops-store/src/migrations.ts'
 import { AssistantIdentity } from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import { ReplayEval, hostReplayModel, type ReplayInput, type ReplayModel } from '../packages/plugin-rsi-eval/src/replay-eval.ts'
 import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
@@ -562,7 +563,7 @@ describe('durable, single-send evaluation arms',()=>{
     let sends=0
     const svc=new ReplayEval(db,async()=>{sends++;return {text:'',usage:null}},f.root)
     try{
-      expect(db.schemaVersion()).toBe(39)
+      expect(db.schemaVersion()).toBe(latestSchemaVersion)
       expect(svc.getReplayReport(p).report).toEqual(report)
       expect(db.readTx(d=>d.prepare('SELECT report_json FROM skill_evaluation_runs').get()!.report_json)).toEqual(raw)
       expect(svc.getReplayReport(pending)).toMatchObject({report:null,progress:{state:'legacy'}})

@@ -286,11 +286,11 @@ function ActivityStream(props:StreamProps){
  const loadedAll=total!==undefined&&rows.length>=total
  const summary=[
   !filtered&&last?activityDayLabel(last.at):undefined,
-  filtered?`${total??rows.length} 条匹配记录`:`已加载 ${rows.length} 条`,
+  `已加载 ${rows.length} 条`,
+  `本屏 ${visible} 条`,
+  `共匹配 ${total??rows.length} 条`,
   filter.taskId?'含引用本任务的追问':undefined,
   batches?`同一计划的 ${batches} 次执行`:undefined,
-  !filtered?`本屏 ${visible} 条`:undefined,
-  filtered&&!loadedAll?`已加载 ${rows.length} 条`:undefined,
   filtered&&loadedAll&&total>0?'已全部显示':undefined,
  ].filter(Boolean).join(' · ')
  const events:ReactNode[]=[]
@@ -301,7 +301,7 @@ function ActivityStream(props:StreamProps){
    if(key!==group){
     group=key
     events.push(<li className="cluskit-trajectory-group" key={'group:'+key}>
-     <h3>{activityDayLabel(item.at)} · {item.taskTitle??item.taskId??'未建任务'}</h3>
+     <h3>{activityDayLabel(item.at)} · {item.taskId??'未建任务'}{item.taskTitle&&item.taskTitle!==item.taskId?' · '+item.taskTitle:''}</h3>
     </li>)
    }
   }
@@ -333,7 +333,7 @@ function ActivityStream(props:StreamProps){
   {total===0&&!failed&&<p role="status">当前条件下暂无轨迹记录</p>}
   <footer className="cluskit-trajectory-foot" aria-live="polite">
    {total!==undefined&&<span>{summary}</span>}
-   {reading&&<Button size="sm" onClick={()=>actions.current?.latest()}>{pending>0?'新增 '+pending+' 条 · ':''}回到最新</Button>}
+   {reading&&<Button size="sm" variant="primary" className="cluskit-trajectory-latest" onClick={()=>actions.current?.latest()}>{pending>0?'新增 '+pending+' 条 · ':''}回到最新</Button>}
    {last&&<span>{reading?(located?'已定位到所选记录':pending>0?'已上翻 · 新增 '+pending+' 条':'已上翻 · 未跟随最新'):(Object.keys(filter).length?'匹配结果最新':'已显示最新记录')+' · '+activityClock(last.at)}</span>}
   </footer>
  </div>

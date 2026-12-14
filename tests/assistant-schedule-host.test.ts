@@ -3,7 +3,6 @@ import {expect,it} from 'vitest'
 import {mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {fileURLToPath,pathToFileURL} from 'node:url'
 import {AssistantSchedules,openRuntimeStore,openStore,backup,restore,acquireRuntimeOwner} from '../packages/plugin-ops-store/src/index.ts'
 
 const stamp={sessionId:'assistant',scheduleId:'review',requestKey:'publish',expectedRevision:0,expectedGeneration:1,expectedBindingRevision:1}
@@ -11,32 +10,31 @@ const intervalMs=60000
 const plan={...stamp,intervalMs,misfire:'catch_up_once' as const,enabled:true}
 const temp=()=>realpathSync(mkdtempSync(join(tmpdir(),'schedule-host-')))
 
-it('pumps once without a UI or a model host; restarting split owner cannot replay a slot',async()=>{
- const home=temp(),stop=new AbortController()
- const {serve}=await import(pathToFileURL(fileURLToPath(new URL('../packages/bundle-cluskit/control-plane.mjs',import.meta.url))).href)
+it('always runs embedded even when a legacy control-plane marker file exists and never replays a slot',async()=>{
+ const home=temp(),t=Date.now()
  try{
   writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
-  const ui=openRuntimeStore(home,'ui',()=>{})
+  const first=openRuntimeStore(home,'ui',()=>{})
+  const owner1=acquireRuntimeOwner(home,'daemon')
   try{
-   ui.db.writeTx(d=>d.exec("INSERT INTO mcp_session_authority VALUES(1,'assistant')"))
-   new AssistantSchedules(ui.db,undefined,()=>Date.now()-100).publish({...plan,firstUtc:Date.now()})
-  }finally{ui.close()}
-  const running=serve(home,stop.signal)
+   expect(first.controlPlane.role).toBe('embedded')
+   expect(first.controlPlane.cognition).toBeUndefined()
+   first.db.writeTx(d=>d.exec("INSERT INTO mcp_session_authority VALUES(1,'assistant')"))
+   const schedules=new AssistantSchedules(first.db,owner1,()=>t)
+   schedules.publish({...plan,firstUtc:t})
+   expect(schedules.tick().observed).toBe(1)
+   expect(schedules.tick().observed).toBe(0)
+  }finally{owner1.close();first.close()}
+  const second=openRuntimeStore(home,'ui',()=>{})
+  const owner2=acquireRuntimeOwner(home,'daemon')
   try{
-   await expect.poll(()=>{
-    const reader=openRuntimeStore(home,'ui',()=>{})
-    try{return reader.db.readTx(d=>d.prepare('SELECT disposition FROM assistant_schedule_occurrences').all())}
-    finally{reader.close()}
-   }).toEqual([{disposition:'observed'}])
-  }finally{stop.abort();await running}
-  const again=new AbortController(),second=serve(home,again.signal)
-  again.abort();await second
-  const ui2=openRuntimeStore(home,'ui',()=>{})
-  try{
+   expect(second.controlPlane.role).toBe('embedded')
+   const schedules=new AssistantSchedules(second.db,owner2,()=>t+1000)
+   expect(schedules.tick().observed).toBe(0)
    for(const [table,n] of Object.entries({source_events:1,assistant_schedule_occurrences:1,source_deliveries:0,tasks:0,run_model_charges:0,ops_operations:0})){
-    expect(ui2.db.readTx(d=>d.prepare('SELECT count(*) n FROM '+table).get()?.n),table).toBe(n)
+    expect(second.db.readTx(d=>d.prepare('SELECT count(*) n FROM '+table).get()?.n),table).toBe(n)
    }
-  }finally{ui2.close()}
+  }finally{owner2.close();second.close()}
  }finally{rmSync(home,{recursive:true,force:true})}
 })
 

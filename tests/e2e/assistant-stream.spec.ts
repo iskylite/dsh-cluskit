@@ -101,10 +101,10 @@ async function pausedModel(home:string,sameTitle:boolean){
 
 async function enter(page:Page){
  await page.getByTestId('cluskit-assistant-entry').click()
- await expect(page.getByLabel('运维助手消息')).toBeEditable({timeout:20000})
+ await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeEditable({timeout:20000})
 }
 async function send(page:Page,text:string){
- await page.getByLabel('运维助手消息').fill(text)
+ await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(text)
  await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
  await expect(page.locator('[data-chat-flow-kind="user"]').getByText(text,{exact:true})).toBeVisible()
 }
@@ -192,7 +192,7 @@ test('public model delta precedes finish, while reasoning and partial mixed prop
 
 async function checkWidth(page:Page){
  const aligned=async()=>{
-  const flow=(await page.locator('[data-chat-flow]').boundingBox())!,composer=(await page.locator('.cluskit-composer').boundingBox())!
+  const flow=(await page.locator('[data-chat-flow]').boundingBox())!,composer=(await page.locator('.cluskit-composer [data-composer-card]').boundingBox())!
   expect(flow.x-composer.x).toBeCloseTo(16,0)
   expect(composer.width-flow.width).toBeCloseTo(32,0)
   return flow.width
@@ -375,16 +375,16 @@ test.describe('same-title tasks',()=>{
   const target=state.items.find(t=>t.titleOrdinal===2)!
   expect(target.title).toBe('同名核对')
   const todo=page.getByTestId('cluskit-todo-panel')
-  await todo.getByRole('button',{name:/^任务清单/}).click()
+  await todo.getByRole('button',{name:/^任务/}).click()
   for(const n of [1,2])await expect(todo.getByRole('button',{name:'查看详情：同名核对 · '+n,exact:true})).toBeVisible()
-  await todo.getByRole('button',{name:/^任务清单/}).click()
+  await todo.getByRole('button',{name:/^任务/}).click()
   await page.locator('.cluskit-composer').getByRole('button',{name:'引用任务',exact:true}).click()
   await page.getByRole('menuitem',{name:'同名核对 · 2',exact:true}).click()
   const mark=page.locator('.cluskit-task-reference')
-  await expect(mark).toContainText('引用「同名核对 · 2」')
+  await expect(mark).toContainText('续办目标：@同名核对 · 2')
   await peer.report(assignments[0]!,{kind:'ready',summary:'甲组资料清单',requestKey:'done-a'})
   await expect(page.locator('.cluskit-bubble').filter({hasText:'甲组资料清单'})).toContainText('同名核对 · 1')
-  await expect(mark).toContainText('引用「同名核对 · 2」')
+  await expect(mark).toContainText('续办目标：@同名核对 · 2')
   const [req]=await Promise.all([page.waitForRequest('**/api/cluskit.ui/admitAssistant'),send(page,'继续核对乙组')])
   const payload=req.postDataJSON().payload.args.request
   expect(payload.referenceTaskId).toBe(target.id)
@@ -396,7 +396,7 @@ test.describe('same-title tasks',()=>{
 })
 
 simulated('native tail spacing survives draft, history, task dock and reopen',async({page,app},info)=>{
- const {source}=app,scroll=page.locator('.cluskit-conversation [data-conversation-scroll]'),draft=page.getByLabel('运维助手消息')
+ const {source}=app,scroll=page.locator('.cluskit-conversation [data-conversation-scroll]'),draft=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
  const settled=async(label:string,text:string)=>{
   const id=await source.append(label,text)
   await source.finish(label)
@@ -439,7 +439,7 @@ simulated('native tail spacing survives draft, history, task dock and reopen',as
  await scroll.evaluate(s=>s.scrollTop=80)
  await expect.poll(()=>scroll.evaluate(s=>s.scrollTop)).toBeCloseTo(80,0)
  await settled('新进度','第二条回复。')
- await expect(draft).toHaveValue(text)
+ await expect(draft).toHaveText(text)
  expect(await scroll.evaluate(s=>s.scrollTop)).toBeCloseTo(80,0)
  await atTail('history-return')
  await draft.clear()

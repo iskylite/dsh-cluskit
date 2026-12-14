@@ -5,14 +5,7 @@
   "type": "module",
   "files": [
     "dist",
-    "cordis.patch.yml",
-    "control-plane.mjs",
-    "cognition.mjs",
-    "CONTROL-PLANE.md",
-    "assistant-headless.mjs",
-    "assistant-headless.md",
-    "watchdog.mjs",
-    "WATCHDOG.md"
+    "cordis.patch.yml"
   ],
   "exports": {
     "./package.json": "./package.json"

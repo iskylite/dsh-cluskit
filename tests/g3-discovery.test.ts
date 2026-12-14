@@ -207,23 +207,16 @@ it('cannot dispatch a reserved lease after a concurrent plan revision supersedes
 })
 
 async function splitDiscovery(){
- const f=await setup({},true)
- const daemon=openRuntimeStore(f.home,'daemon',()=>{});clean.push(()=>daemon.close())
- const db=Object.assign(daemon.db,{controlPlane:daemon.controlPlane})
- const gateway=new Gateway(db,f.home);clean.push(()=>gateway.close())
- const reviewer=installFixtureReadReviewer(db,gateway);clean.push(reviewer.close)
- const service=new DiscoveryService(db,gateway,new AssetIdentity(db),f.time);clean.push(()=>service.close())
+ const f=await setup({},false)
  const selection={connectionId:f.c.connectionId,toolName:'scan_hosts',toolDigest:f.d('scan_hosts'),
   argsTemplate:{targets:{$cluskit:'targets'}},resultMapping:'model' as const}
- return {...f,daemon:service,plan:{...f.input,selection,enabled:true,cronExpr:'* * * * *',misfirePolicy:'catch_up_once' as const}}
+ return {...f,daemon:f.service,plan:{...f.input,selection,enabled:true,cronExpr:'* * * * *',misfirePolicy:'catch_up_once' as const}}
 }
-it('B02 owner rename must not drop due third-party discovery slots across split UI and daemon',async()=>{
+it('B02 owner rename must not drop due third-party discovery slots',async()=>{
  const f=await splitDiscovery()
  const first=f.service.saveToolPlan(f.plan)
  f.at(first.nextScheduledAt+65_000)
  const edited=f.service.saveToolPlan({...f.plan,planId:first.planId,revision:first.revision,name:'renamed'})
- f.service.tick();await f.service.drain()
- expect(f.wire()).toEqual([])
  f.daemon.tick();f.daemon.tick();await f.daemon.drain()
  const occurrences=f.store.db.readTx(d=>d.prepare('SELECT scheduled_at_utc,status,reason FROM discovery_occurrences ORDER BY scheduled_at_utc').all())
  expect({cursor:edited.nextScheduledAt,occurrences,wire:f.wire()}).toEqual({
@@ -277,7 +270,6 @@ it('B02 keeps a queued scan on its own reviewed revision, hides cursor proof fro
  const shown=f.service.listPlans(),lease=f.store.db.readTx(d=>d.prepare('SELECT * FROM discovery_scan_leases').get())
  expect(shown[0]).toMatchObject({scope:f.plan.scope,selection:f.plan.selection})
  expect(JSON.stringify({shown,lease})).not.toMatch(new RegExp('cursorReview|'+proof))
- f.service.tick();await f.service.drain();expect(f.wire()).toEqual([])
  f.daemon.tick();f.daemon.tick();await f.daemon.drain()
  expect(f.service.scanNow({...p,requestKey:'b02-queued'})).toMatchObject({leaseId:old.leaseId,state:'settled'})
  expect(f.wire()).toEqual([{name:'scan_hosts',args:{targets:['synthetic']}}])

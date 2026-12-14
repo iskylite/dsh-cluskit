@@ -104,13 +104,7 @@ if (local) {
  assert.ok(existsSync(join(decoded,'icon_512x512@2x.png')))
  console.log('Verified Next macOS icon:',decoded)
 }
-// Resolve every daemon import using the delivered Node and product packages, never developer dependencies or credentials.
-const daemonProbe=spawnSync(join(resources,'runtime/primary-runtime/dependencies/node/bin/node'),
- [join(product,'packages/bundle-cluskit/control-plane.mjs'),'--help'],
- {cwd:home,env:{HOME:home,DSH_HOME:home,LANG:'C',PATH:'/usr/bin:/bin'},encoding:'utf8',timeout:30_000})
-assert.equal(daemonProbe.status,0,daemonProbe.error?.message??daemonProbe.stderr)
-assert.match(daemonProbe.stdout,/Usage: node control-plane\.mjs --home/u)
-console.log('PASS packaged control-plane CLI, documentation, migration 012 and six plugin entrypoints')
+console.log('PASS packaged embedded plugin entrypoints and migrations')
 const embedded=productSeal(app)
 assert.equal(embedded.version,productVersion)
 console.log('Verified packaged product version:',JSON.stringify(verifiedVersion))

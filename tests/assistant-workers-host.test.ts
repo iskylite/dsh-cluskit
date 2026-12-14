@@ -294,19 +294,6 @@ it('keeps dependent cognition queued until the required report is explicitly acc
  }finally{await h.close()}
 })
 
-it('leaves split UI role inputs durable without claiming or starting a second cognitive consumer',async()=>{
- const h=await fixture(true)
- try{
-  const taskId=h.admit(12)
-  await h.host.workers.whenIdle()
-  expect(h.host.workers.enabled()).toBe(false)
-  expect(h.sent).toEqual([])
-  expect(h.created).toEqual([])
-  expect(h.ctx.cluskitDb.runtime.snapshot('assistant',taskId).runs).toMatchObject([{state:'queued',assignmentId:null}])
-  expect(()=>h.ctx.cluskitDb.runtime.claimNext()).toThrow('runtime_owner_required')
- }finally{await h.close()}
-})
-
 it('refuses model dispatch if native delivery has not been durably flushed',async()=>{
  const h=await fixture()
  try{

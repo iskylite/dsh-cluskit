@@ -1,12 +1,28 @@
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useSyncExternalStore,type ComponentType} from 'react'
+import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType} from 'react'
 import type {ChatFlowSlotProps,ChatNode,ChatConversationViewNode} from '@deepseek-ai/dsh-client-ui-chat/client'
-import {Button,Tag,IconCheckOutlineRegular,IconCopyOutlineRegular,useClipboardCopy} from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+ Button,Modal,Tag,Toast,Tooltip,
+ IconCheckOutlineRegular,IconCopyOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
+ IconLikeFillRegular,IconLikeOutlineRegular,IconWarningOutlineRegular,useClipboardCopy,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
+import {MultilineField} from './multiline-field.tsx'
+import {taskOption,type AssistantStore} from './model.ts'
 import {assistantRowKey} from './assistant-timeline.ts'
 import {LiveReplies,replyPositions,replaySiblings,type Pins,type StreamSnapshot} from './assistant-live.ts'
 import {OriginPending,useReplyOrigins} from './assistant-recovery.tsx'
 import './assistant-bubbles.css'
 
 export type StreamCall=<T>(method:'assistantStreams',request:object,signal?:AbortSignal)=>Promise<T>
+export type FeedbackCall=<T>(method:'recordFeedback'|'listFeedback',request:object,signal?:AbortSignal)=>Promise<T>
+type FeedbackRating='up'|'down'|'correction'
+interface FeedbackItem {messageId:string;rating:FeedbackRating;note:string;taskId:string|null}
+interface FeedbackContextValue {
+ items:ReadonlyMap<string,FeedbackItem>
+ store:AssistantStore
+ submit:(payload:{messageId:string;rating:FeedbackRating|'clear';note?:string;taskId?:string;excerpt?:string})=>Promise<void>
+}
+const FeedbackContext=createContext<FeedbackContextValue|null>(null)
 
 // The Chat viewport owns auto-follow and paging. Hold a focused control or
 // selected text steady if another row above it changes height.
@@ -18,8 +34,6 @@ function preserveReading(root:HTMLElement){
  const scroll=root.closest<HTMLElement>('[data-conversation-scroll]')??root.parentElement
  if(!anchor||!scroll)return
  const y=anchor.getBoundingClientRect().top
- // ResizeObserver callbacks run in registration order, after frame callbacks.
- // Compensate after DSH's own content-resize / tail-follow observer, before paint.
  const observer=new ResizeObserver(()=>{
   observer.disconnect()
   if(!root.isConnected||focused!==document.activeElement||!scroll.isConnected)return
@@ -61,7 +75,7 @@ function watchStreams(sessionId:string,call:StreamCall,store:LiveReplies){
 
 // Adapt only the retained panel's cloned flow. Native ChatFlow still renders
 // every row and keeps its own keyed seats, scroll container and Markdown.
-export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:StreamCall){
+export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:StreamCall&FeedbackCall,assistantStore:AssistantStore){
  return function AssistantFlow(props:P){
   const {sessionId,useChatNode,useConnectionState,entries}=props as unknown as ChatFlowSlotProps
   const connected=useConnectionState(state=>state==='connected')
@@ -78,8 +92,44 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
    const hidden=new Set(origins.filter(x=>x.source==='status'||x.source==='budget').map(x=>assistantRowKey(x.messageId)))
    return hidden.size?ordered.filter(row=>row.kind!=='node'||!hidden.has(row.key)):ordered
   },[ordered,origins])
-  // The native node always wins a race with a late provisional snapshot.
-  // Subscribe by key so token updates do not refresh unrelated seats.
+
+  // Shared local RSI feedback map for this assistant (never calls external cloud feedback).
+  const [feedbackMap,setFeedbackMap]=useState<ReadonlyMap<string,FeedbackItem>>(()=>new Map())
+  const [toast,setToast]=useState<{seq:number;text:string;error?:boolean}|null>(null)
+  const toastSeq=useRef(0)
+  const announce=useCallback((text:string,error=false)=>{
+   toastSeq.current+=1
+   setToast({seq:toastSeq.current,text,error})
+  },[])
+  useEffect(()=>{
+   if(!connected)return
+   const ac=new AbortController()
+   void call<{items:FeedbackItem[]}>('listFeedback',{limit:200},ac.signal).then(res=>{
+    if(!ac.signal.aborted&&Array.isArray(res?.items))setFeedbackMap(new Map(res.items.map(item=>[item.messageId,item])))
+   }).catch(()=>{/* Feedback list is optional display state. */})
+   return ()=>ac.abort()
+  },[connected,sessionId])
+
+  const submitFeedback=useCallback(async(payload:{messageId:string;rating:FeedbackRating|'clear';note?:string;taskId?:string;excerpt?:string})=>{
+   try{
+    const res=await call<{cleared?:true}&FeedbackItem>('recordFeedback',payload)
+    setFeedbackMap(prev=>{
+     const next=new Map(prev)
+     if(res.cleared)next.delete(payload.messageId)
+     else next.set(payload.messageId,{messageId:payload.messageId,rating:res.rating,note:res.note,taskId:res.taskId})
+     return next
+    })
+    if(payload.rating==='clear')announce('已取消本条本地 RSI 标注')
+    else if(payload.rating==='up')announce('已记为正向 RSI 素材（仅本地保存）')
+    else if(payload.rating==='down')announce('已记为负向 RSI 素材（仅本地保存）')
+    else announce('已记录为本地 RSI 纠正素材')
+   }catch{
+    announce('保存本地 RSI 素材失败，请核对内容不含密钥后重试。',true)
+   }
+  },[announce])
+
+  const feedbackValue=useMemo<FeedbackContextValue>(()=>({items:feedbackMap,store:assistantStore,submit:submitFeedback}),[feedbackMap,submitFeedback])
+
   const useRow=useCallback(function useRow<T>(key:string,select?:(value:ChatConversationViewNode|undefined)=>T){
    const durable=useChatNode(key)
    const subscribe=useCallback((fn:()=>void)=>live.watch(key,fn),[live,key])
@@ -89,15 +139,100 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
     {...durable,data:{...(durable as Reply).data,label}}:durable??row?.node
    return select?select(value):value
   },[live,useChatNode])
-  return <View {...props} entries={visible} useChatNode={useRow}/>
+
+  return <FeedbackContext.Provider value={feedbackValue}>
+   <View {...props} entries={visible} useChatNode={useRow}/>
+   {toast&&<Toast key={toast.seq} text={toast.text} icon={toast.error?<IconWarningOutlineRegular/>:undefined} onDone={()=>setToast(null)}/>}
+  </FeedbackContext.Provider>
  }
 }
 
 function Copy({text}:{text:string}){
  const {copied,onCopy}=useClipboardCopy(text)
- return <Button size="sm" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-copy" onClick={onCopy}>
-  {copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>}
- </Button>
+ return <Tooltip label={copied?'已复制':'复制'} side="bottom" portal>
+  <Button size="sm" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-icon-btn" onClick={onCopy}>
+   {copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>}
+  </Button>
+ </Tooltip>
+}
+
+export function LocalRsiActions({messageId,text}:{messageId:string;text:string}){
+ const ctx=useContext(FeedbackContext)
+ const [dialog,setDialog]=useState<'down'|'correction'|null>(null)
+ const [note,setNote]=useState('')
+ const [taskId,setTaskId]=useState('')
+ const [saving,setSaving]=useState(false)
+ const emptyScope=useMemo(()=>({current:null,phase:'loading' as const,data:null}),[])
+ const scope=useSyncExternalStore(
+  ctx?.store.subscribe??(()=>()=>{}),
+  ctx?.store.snapshot??(()=>emptyScope),
+  ctx?.store.snapshot??(()=>emptyScope),
+ )
+ if(!ctx)return null
+ const current=ctx.items.get(messageId)
+ const tasks=scope.data?.items??[]
+ const excerpt=text.slice(0,240)
+ const open=(mode:'down'|'correction')=>{
+  setNote(current?.rating===mode?current.note:'')
+  setTaskId(current?.taskId??'')
+  setDialog(mode)
+ }
+ const save=async()=>{
+  if(!dialog||saving)return
+  if(dialog==='correction'&&!note.trim())return
+  setSaving(true)
+  try{
+   await ctx.submit({messageId,rating:dialog,note:note.trim(),...(taskId?{taskId}:{}),excerpt})
+   setDialog(null)
+  }finally{setSaving(false)}
+ }
+ return <>
+  <Tooltip label={current?.rating==='up'?'取消赞（本地 RSI 素材）':'赞（记为正向本地 RSI 素材）'} side="bottom" portal>
+   <Button size="sm" aria-label="赞" aria-pressed={current?.rating==='up'}
+    className="cluskit-bubble-icon-btn" data-active={current?.rating==='up'||undefined}
+    onClick={()=>void ctx.submit({messageId,rating:current?.rating==='up'?'clear':'up',excerpt})}>
+    {current?.rating==='up'?<IconLikeFillRegular size={14}/>:<IconLikeOutlineRegular size={14}/>}
+   </Button>
+  </Tooltip>
+  <Tooltip label="踩（记为负向本地 RSI 素材）" side="bottom" portal>
+   <Button size="sm" aria-label="踩" aria-pressed={current?.rating==='down'}
+    className="cluskit-bubble-icon-btn" data-active={current?.rating==='down'||undefined}
+    onClick={()=>open('down')}>
+    {current?.rating==='down'?<IconDislikeFillRegular size={14}/>:<IconDislikeOutlineRegular size={14}/>}
+   </Button>
+  </Tooltip>
+  <span className="cluskit-bubble-sep" aria-hidden/>
+  <Button size="sm" className="cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
+   onClick={()=>open('correction')}>
+   {current?.rating==='correction'?'已标记纠正':'标记为纠正'}
+  </Button>
+  <Modal open={dialog!==null} title={dialog==='correction'?'标记为纠正 · 沉淀本地 RSI 素材':'记录负向 RSI 素材（仅本地保存）'}
+   closeLabel="关闭" onClose={()=>{if(!saving)setDialog(null)}}>
+   <div className="cluskit-rsi-dialog">
+    <p className="cluskit-quiet">
+     {dialog==='correction'
+      ?'记录正确做法或约束说明，仅存于本机 ops.db 供 RSI 经验沉淀与三组盲测使用，不会直接改写已生效 Skill。'
+      :'可补充偏差原因（选填），仅存于本机 ops.db 作为后续 Skill 评测素材，绝不发送至外部服务。'}
+    </p>
+    {tasks.length>0&&<div className="cluskit-rsi-field">
+     <span>关联任务（可选）</span>
+     <DshSelect label="关联任务" value={taskId}
+      options={[{value:'',label:'不关联具体任务（普通问答）'},...tasks.map(t=>({value:t.id,...taskOption(t)}))]}
+      onChange={setTaskId}/>
+    </div>}
+    <MultilineField rows={4} aria-label={dialog==='correction'?'纠正说明':'负向原因'}
+     placeholder={dialog==='correction'?'写明偏差点及期望的正确处理方式（不要包含密钥或口令）':'简述哪里不够准确（可留空直接记录）'}
+     value={note} onChange={e=>setNote(e.target.value)} disabled={saving}/>
+    <div className="cluskit-rsi-dialog-actions">
+     {current?.rating===dialog&&<Button size="sm" disabled={saving} onClick={()=>{void ctx.submit({messageId,rating:'clear'}).then(()=>setDialog(null))}}>撤销标注</Button>}
+     <Button size="sm" disabled={saving} onClick={()=>setDialog(null)}>取消</Button>
+     <Button size="sm" variant="primary" disabled={saving||(dialog==='correction'&&!note.trim())} onClick={()=>void save()}>
+      {saving?'保存中…':'保存到本地 RSI'}
+     </Button>
+    </div>
+   </div>
+  </Modal>
+ </>
 }
 
 type Reply=ChatNode<'assistant-step'>
@@ -122,8 +257,8 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const time=clock.format(node.data.time)
   return <div className="cluskit-bubble-row">
    <div className="cluskit-bubble" data-source={source} data-status={streaming?'streaming':'settled'} data-message-id={node.id}>
-    {label&&<div className="cluskit-bubble-heading">
-     <strong className="cluskit-bubble-label">{label}</strong>
+    {(label||streaming)&&<div className="cluskit-bubble-heading">
+     {label&&<strong className="cluskit-bubble-label">{label}</strong>}
      {streaming?<span role="status">生成中</span>:<time>{time}</time>}
     </div>}
     {source==='receipt'&&<Tag tone="quiet">任务回执</Tag>}
@@ -132,7 +267,9 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     <View {...props} node={display}/>
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">
-    <Copy text={block.text}/>{!label&&<time>{time}</time>}
+    <Copy text={block.text}/>
+    <LocalRsiActions messageId={node.id} text={block.text}/>
+    {!label&&<><span className="cluskit-bubble-sep" aria-hidden/><time>{time}</time></>}
    </div>}
   </div>
  }

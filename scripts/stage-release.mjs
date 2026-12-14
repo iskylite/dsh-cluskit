@@ -10,8 +10,7 @@ import {createHash} from 'node:crypto'
 import {createRequire} from 'node:module'
 const root=dirname(dirname(fileURLToPath(import.meta.url)))
 // Only ship declared patch inputs. Do not copy unrelated local patches into the kit.
-const dependencyInputs=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml',
- 'patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch']
+const dependencyInputs=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml']
 const webApp='packages/bundle-cluskit/node_modules/@deepseek-ai/dsh-web-app/package.json'
 // SHA-256 of lib/client.js after applying the locked InputHub adapter patch.
 const conversationSha256='05b10de0d5491d0de4b81484f47f211a8bc559e7c751d47548e6e3e13a420f6a'
@@ -24,11 +23,6 @@ const inside=(path,base)=>path===base||path.startsWith(base+sep)
 export const requiredProductFiles=Object.freeze([
  'node_modules/@deepseek-ai/dsh/lib/bin.js',
  'node_modules/@cluskit/bundle-cluskit/dist/cordis.patch.yml',
- 'node_modules/@cluskit/bundle-cluskit/control-plane.mjs',
- 'node_modules/@cluskit/bundle-cluskit/cognition.mjs',
- 'node_modules/@cluskit/bundle-cluskit/assistant-headless.mjs',
- 'node_modules/@cluskit/bundle-cluskit/watchdog.mjs',
- 'node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md',
  webApp,
  ...readdirSync(join(root,'packages/plugin-ops-store/migrations')).filter(f=>/^\d{3}_.*\.sql$/u.test(f))
    .map(f=>'node_modules/@cluskit/plugin-ops-store/migrations/'+f),
@@ -57,7 +51,7 @@ export function payloadDigest(dir){
  const hash=createHash('sha256'),paths=[]
  const collect=(f)=>{const abs=join(dir,f),st=lstatSync(abs);if(st.isDirectory()){for(const x of readdirSync(abs).sort())if(x!=='node_modules')collect(join(f,x))}
   else if(st.isFile())paths.push(f);else throw Error('product payload must contain regular files: '+f)}
- for(const p of ['profiles','packages','deploy','scripts',...dependencyInputs])collect(p)
+ for(const p of ['profiles','packages','scripts',...dependencyInputs])if(existsSync(join(dir,p)))collect(p)
  for(const f of paths.sort()){hash.update(f.split(sep).join('/')+'\0');hash.update(createHash('sha256').update(readFileSync(join(dir,f))).digest());}
  return hash.digest('hex')
 }
@@ -78,7 +72,6 @@ export function stageKit(target,web=false){
  execFileSync(process.execPath,['scripts/build-plugins.ts'],{cwd:root,stdio:'inherit'})
  mkdirSync(dir,{recursive:true})
  copyKitInputs(dir)
- copy(join(root,'packages/bundle-cluskit/deploy/linux'),join(dir,'deploy/linux'))
  for(const name of names){
   const pkg='packages/'+name,m=json(join(root,pkg,'package.json'))
   for(const f of ['package.json',...m.files])copy(join(root,pkg,f),join(dir,pkg,f))

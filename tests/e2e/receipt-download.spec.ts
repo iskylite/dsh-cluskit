@@ -57,7 +57,7 @@ test('owner can download a frozen 10 MiB artifact from the native receipt panel'
    const dock=page.getByTestId('cluskit-todo-panel')
    const toggle=dock.getByRole('button').filter({hasText:/任务|事项/u}).first()
    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-   await dock.getByRole('listitem').filter({hasText:label}).getByRole('button',{name:/查看详情/u}).click()
+   await dock.getByRole('listitem').filter({hasText:label}).getByRole('button',{name:/查看详情/u}).first().click()
    const right=page.locator('[data-sidebar-right-session]')
    await right.getByRole('tab',{name:'回执与资产',exact:true}).click()
    await right.getByText('预览已验收原件',{exact:true}).click()

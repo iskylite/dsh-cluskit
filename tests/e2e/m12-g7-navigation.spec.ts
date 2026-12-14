@@ -52,7 +52,7 @@ const tasks=(p:Page)=>p.getByTestId('cluskit-todo-panel')
 async function details(p:Page){
  const fold=tasks(p).getByRole('button').filter({hasText:/任务|事项/u}).first()
  if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
- await tasks(p).getByRole('listitem').filter({hasText:hplTitle}).getByRole('button',{name:/查看详情/u}).click()
+ await tasks(p).getByRole('listitem').filter({hasText:hplTitle}).getByRole('button',{name:/查看详情/u}).first().click()
  await expect(right(p).getByRole('heading',{name:hplTitle,exact:true})).toBeVisible()
 }
 async function receipts(p:Page){
@@ -92,13 +92,13 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   const {cardId}=await invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{sessionId,action:'cluskit.chart.metric_view',taskId:data.hpl,operationId:rcclOperation})
   const card=page.locator('[data-action-card='+JSON.stringify(cardId)+']')
   await expect(card.getByTestId('cluskit-business-card')).toBeVisible()
-  const assistantDraft=page.getByLabel('运维助手消息',{exact:true})
+  const assistantDraft=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(assistantDraft).toBeEditable()
   await assistantDraft.fill(phase.draft)
   const chartReview=await openCardReview(page,cardId)
   await chartReview.getByRole('button',{name:'全部性能图表',exact:true}).click()
   await expect(right(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')).toBeVisible()
-  await expect(assistantDraft).toHaveValue(phase.draft)
+  await expect(assistantDraft).toHaveText(phase.draft)
   await details(page)
   await receipts(page)
   proofStep='open actual native report from receipt'
@@ -158,7 +158,7 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await expect(right(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
   await expect(right(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()
   await expect(tasks(page).locator('textarea,input,form,select')).toHaveCount(0)
-  await expect(assistantDraft).toHaveValue(phase.draft)
+  await expect(assistantDraft).toHaveText(phase.draft)
 
   await openOrdinary(page)
   await nativeIdentity(page)

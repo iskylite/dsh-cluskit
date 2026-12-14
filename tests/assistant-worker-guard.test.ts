@@ -2,7 +2,7 @@ import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {mkdtempSync,mkdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 import {createServer} from 'node:http'
 import {afterEach,expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
@@ -355,8 +355,8 @@ it('accounts for each real pi-ai HTTP attempt and host retry without a second re
  await new Promise<void>((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
  cleanups.push(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))})
  const address=server.address();if(!address||typeof address==='string')throw Error('Expected local server')
- const {installCognitionLoader}=await import(new URL('../packages/bundle-cluskit/cognition.mjs',import.meta.url).href)
- await installCognitionLoader(h.ctx)
+ const {default:Loader}=await load('@deepseek-ai/cordis-plugin-loader')
+ await h.ctx.plugin(Loader,{baseUrl:pathToFileURL(dirname(base.resolve('./package.json'))).href+'/'})
  await h.ctx.loader.create({id:'deepseek-llm-api-extensions',name:'@deepseek-ai/dsh-deepseek-llm-api-extensions'})
  await h.ctx.loader.create({id:'session-log-deepseek',name:'@deepseek-ai/dsh-session-log-deepseek',config:{enabled:true}})
  await h.ctx.loader.create({id:'plugin-package-inventory-deepseek',name:'@deepseek-ai/dsh-plugin-package-inventory-deepseek',config:{enabled:false}})

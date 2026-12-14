@@ -150,7 +150,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       {scheduled.state==='waiting'&&<div className="cluskit-backup-actions"><Button variant="outline" disabled={busy} onClick={cancel}>取消离线安排</Button></div>}
     </article>}
     {state.quarantined && <article className="cluskit-backup-quarantine">
-      <header><h3>恢复后复核中</h3><Tag tone="warning">暂不自动发起作业</Tag></header>
+      <header><h3>恢复后复核中（第 {state.generation} 代恢复快照）</h3><Tag tone="warning">暂不自动发起作业</Tag></header>
       <Advisory value={state}/>
       <div className="cluskit-backup-actions">
         <Button variant="outline" aria-expanded={showJobs} onClick={() => setShowJobs(v => !v)}>复核留存未结作业</Button>

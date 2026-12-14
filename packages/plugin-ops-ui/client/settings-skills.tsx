@@ -248,7 +248,9 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
 
 const defaultSuite={id:'',goal:'',prompt:'',scope:'',required:'',forbidden:'',holdout:''}
 const byLine=(s:string)=>s.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean)
-function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:ReplayList|null;bundles:SkillStored[];reload:()=>void}){
+type FeedbackEntry={feedbackId:string;messageId:string;rating:'up'|'down'|'correction';note:string;excerpt:string;taskId:string|null;candidateId:string|null;updatedAt:number}
+type DraftPreset={candidateId?:string;draftMarkdown?:string;token:number}
+function ReplaySettings({shared,state,bundles,reload,preset}:{shared:Shared;state:ReplayList|null;bundles:SkillStored[];reload:()=>void;preset?:DraftPreset}){
  const [selected,setSelected]=useState(''),[loaded,setEdition]=useState<Report|null>(null),[copy,setCopy]=useState(false)
  const [work,setWork]=useState(false),[message,setMessage]=useState<string|null>(null)
  const [newCandidate,setNewCandidate]=useState(''),[newSuite,setNewSuite]=useState(''),[newId,setNewId]=useState(''),[draft,setDraft]=useState('')
@@ -267,6 +269,12 @@ function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:Repla
   setWork(false);setEdition(null);setConfirm(null);setCopy(false)
   return ()=>{pending.current?.abort();pending.current=null}
  },[shared.signal,shared.call,shared.quarantined])
+ useEffect(()=>{
+  if(!preset)return
+  if(preset.candidateId&&state?.candidates.some(c=>c.candidateId===preset.candidateId))setNewCandidate(preset.candidateId)
+  if(preset.draftMarkdown!==undefined)setDraft(preset.draftMarkdown)
+  setMessage('已从本地 RSI 反馈填入提案草稿，请补充或核对后选择评测套件。')
+ },[preset?.token])
  function selectProposal(value:string){
   if(locked||pending.current)return
   setEdition(null);setConfirm(null);setCopy(false);setMessage(null);setSelected(value)
@@ -388,8 +396,13 @@ function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:Repla
     {edition.report&&<p>{progress.state==='legacy'?'以下是旧版已保存的完整报告。':'以下为上次完整报告，不是本轮结果。'}</p>}
    </div>}
    {edition.status==='rejected'&&<p role="status">评测未通过，未签发或启用。</p>}
-   {edition.report?<><div className="cluskit-sk-metrics">{(['A','B','C'] as const).map((arm,i)=><div key={arm}><strong>组 {arm} · {['无经验基线','现行策略','候选策略'][i]}</strong>
-    <span>通过 {edition.report!.passCount[arm]} / {edition.report!.totalCases}</span></div>)}</div>
+   {edition.report?<><div className="cluskit-sk-metrics">{(['A','B','C'] as const).map((arm,i)=>{
+    const pass=edition.report!.passCount[arm],total=edition.report!.totalCases
+    const pct=total>0?((pass/total)*100).toFixed(1)+'%':'—'
+    return <div key={arm} data-arm={arm}><strong>组 {arm} · {['无经验基线','现行策略','候选策略'][i]}</strong>
+     <strong className="cluskit-sk-pct">{pct}</strong>
+     <span>通过 {pass} / {total}</span></div>
+   })}</div>
     <p>候选方案改善 {edition.report.positivePairs} 项 · 退步 {edition.report.regressionPairs} 项 · 违规复用 {edition.report.forbiddenHits} 项</p>
     <SettingsDisclosure title="逐例结果"><table><thead><tr><th>用例</th><th>组 A</th><th>组 B</th><th>组 C</th></tr></thead><tbody>
      {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></SettingsDisclosure></>:<p>还没有完整的模型文本评测结果。</p>}
@@ -423,11 +436,34 @@ function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:Repla
  </section>
 }
 
+const feedbackLabels={up:{label:'正向赞',tone:'success' as const},down:{label:'负向踩',tone:'warning' as const},correction:{label:'已纠正',tone:'info' as const}}
+
 export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps){
- const [bundles,setBundles]=useState<SkillStored[]>([]),[replay,setReplay]=useState<ReplayList|null>(null),[memories,setMemories]=useState<Memory[]>([])
+ const feedbackFilterId=useId()
+ const [bundles,setBundles]=useState<SkillStored[]>([]),[replay,setReplay]=useState<ReplayList|null>(null),[memories,setMemories]=useState<Memory[]>([]),[feedback,setFeedback]=useState<FeedbackEntry[]>([])
  const [loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null)
  const [importing,setImporting]=useState(false),[chosen,setChosen]=useState<string|null>(null),[generation,setGeneration]=useState(0)
+ const [feedbackFilter,setFeedbackFilter]=useState<'all'|'up'|'down'|'correction'>('all')
+ const [preset,setPreset]=useState<DraftPreset|undefined>()
  const shared:Shared={call,signal,quarantined},picked=bundles.find(b=>bundleKey(b)===chosen),reload=()=>setGeneration(n=>n+1)
+ const shownFeedback=feedbackFilter==='all'?feedback:feedback.filter(x=>x.rating===feedbackFilter)
+ const promoteToDraft=(item:FeedbackEntry)=>{
+  const matched=item.candidateId?replay?.candidates.find(c=>c.candidateId===item.candidateId):undefined
+  const markdown=matched?.draftMarkdown??[
+   '# 本地 RSI 经验草稿',
+   item.note&&`## 运维要求\n${item.note}`,
+   item.excerpt&&`## 对话参考摘要\n${item.excerpt}`,
+  ].filter(Boolean).join('\n\n')
+  setPreset(prev=>({...(matched?{candidateId:matched.candidateId}:{}),draftMarkdown:markdown,token:(prev?.token??0)+1}))
+ }
+ const removeFeedback=async(messageId:string)=>{
+  if(quarantined)return
+  try{
+   await call(uri('recordFeedback'),{messageId,rating:'clear'},signal)
+   setMessage('已从本地 RSI 候补素材移除。')
+   reload()
+  }catch(e){setError(skillError(e))}
+ }
  useEffect(()=>{
   const c=new AbortController(),request=localSignal(signal,c.signal)
   setLoading(true);setError(null)
@@ -436,11 +472,13 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
    call<SkillStored[]>(uri('listBundles'),{},request),
    call<ReplayList>(uri('listReplay'),{},request),
    call<Memory[]>(uri('listMemories'),opts,request),
-  ]).then(([a,b,m])=>{
+   call<{items:FeedbackEntry[]}>(uri('listFeedback'),{limit:50},request),
+  ]).then(([a,b,m,f])=>{
    if(request.aborted)return
    if(a.status==='fulfilled')setBundles(a.value)
    if(b.status==='fulfilled')setReplay(b.value)
    if(m.status==='fulfilled')setMemories(m.value)
+   if(f.status==='fulfilled'&&Array.isArray(f.value?.items))setFeedback(f.value.items)
    const failed=[a,b,m].find(v=>v.status==='rejected')
    if(failed?.status==='rejected')setError(skillError(failed.reason))
    setLoading(false)
@@ -466,7 +504,27 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
      <Button size="sm" variant="outline" onClick={()=>setChosen(bundleKey(b))}>只读查看</Button></li>)}
    </ul>
   </section>
-  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload}/>
+  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload} {...preset?{preset}:{}}/>
+  <section className="cluskit-sk-group" aria-label="本地对话反馈与纠正素材">
+   <header className="cluskit-sk-header">
+    <div>
+     <h3>本地赞 / 踩与纠正素材（RSI 候补）</h3>
+     <p>当前记录 {feedback.length} 条，全部仅存于本机 ops.db，供后续经验提炼与三组盲测使用。</p>
+    </div>
+    <SegmentedControl id={feedbackFilterId} value={feedbackFilter} onChange={setFeedbackFilter} label="筛选本地反馈类型"
+     options={[{value:'all',label:'全部'},{value:'up',label:'赞'},{value:'down',label:'踩'},{value:'correction',label:'纠正'}]}/>
+   </header>
+   {shownFeedback.length>0&&<ul className="cluskit-sk-list">{shownFeedback.map(item=><li key={item.feedbackId}>
+    <div><strong>{item.note||item.excerpt||'已标注回复'}</strong>
+     {item.note&&item.excerpt&&<p>{item.excerpt}</p>}
+    </div>
+    <Tag tone={feedbackLabels[item.rating].tone}>{feedbackLabels[item.rating].label}</Tag>
+    <div className="cluskit-sk-line">
+     <Button size="sm" variant="outline" disabled={quarantined} onClick={()=>promoteToDraft(item)}>{item.candidateId?'填入经验提案':'填入草稿'}</Button>
+     <Button size="sm" variant="ghost" disabled={quarantined} onClick={()=>void removeFeedback(item.messageId)}>移除</Button>
+    </div>
+   </li>)}</ul>}
+  </section>
   <section className="cluskit-sk-group" aria-label="个人长期记忆只读概览"><h3>个人长期记忆</h3>
    <p>当前显示 {memories.length} 条，仅供查看。请在运维助手对话中管理记忆。</p>
    <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong><span>{m.pinned&&'已置顶'}</span>

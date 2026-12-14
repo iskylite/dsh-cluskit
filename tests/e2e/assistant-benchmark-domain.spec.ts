@@ -36,7 +36,7 @@ async function settledNativeLayout(page:Page){
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[data-composer-input][contenteditable="true"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -117,7 +117,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
  const router=await benchmarkRouter()
  const paths={control:join(p.dir,'inventory-control.json'),wire:join(p.dir,'inventory-wire.jsonl'),state:join(p.dir,'inventory-state.json'),effects:join(p.dir,'inventory-effects.jsonl')}
  const rpcWire:Json[]=[],checks:Json[]=[],layouts:Json[]=[],pageErrors:string[]=[],pending=new Set<Promise<void>>()
- const builtFiles=['packages/plugin-ops-store/dist/db.js','packages/plugin-ops-store/dist/action-authority.js','packages/plugin-cluskit-ops/dist/action-runtime.js','packages/plugin-cluskit-ops/dist/pod-delivery.js','packages/plugin-ops-ui/dist/cards.js','packages/plugin-ops-ui/dist/cards-domains.js','packages/plugin-ops-ui/dist/benchmark-cards.js','packages/plugin-ops-ui/dist/client.js','packages/bundle-cluskit/control-plane.mjs','tests/e2e/benchmark-intake-support.ts','packages/plugin-ops-ui/dist/benchmark-provider-review.js','tests/e2e/assistant-benchmark-domain.spec.ts']
+ const builtFiles=['packages/plugin-ops-store/dist/db.js','packages/plugin-ops-store/dist/action-authority.js','packages/plugin-cluskit-ops/dist/action-runtime.js','packages/plugin-cluskit-ops/dist/pod-delivery.js','packages/plugin-ops-ui/dist/cards.js','packages/plugin-ops-ui/dist/cards-domains.js','packages/plugin-ops-ui/dist/benchmark-cards.js','packages/plugin-ops-ui/dist/client.js','tests/e2e/benchmark-intake-support.ts','packages/plugin-ops-ui/dist/benchmark-provider-review.js','tests/e2e/assistant-benchmark-domain.spec.ts']
  const builtSnapshot=async()=>Object.fromEntries(await Promise.all(builtFiles.map(async file=>{const body=await readFile(new URL('../../'+file,import.meta.url));return [file,{bytes:body.length,sha256:createHash('sha256').update(body).digest('hex')}]})))
  let loadedBuild:Record<string,unknown>|undefined
  let host:Awaited<ReturnType<typeof startHost>>|undefined,phase='isolated setup',sessionId=''
@@ -186,7 +186,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    return {sessionId,taskId,expectedTaskRevision:task.revision,expectedControlRevision:task.control_revision,expectedBindingRevision:current.binding.revision,requestKey}
   }
   const openTask=async(taskId:string,name:string)=>{
-   const toggle=todo.getByRole('button',{name:/^任务清单/u})
+   const toggle=todo.getByRole('button',{name:/^任务/u})
    await expect(toggle).toBeVisible({timeout:15000})
    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
    const detail=todo.getByRole('button',{name:'查看详情：'+name,exact:true})
@@ -240,7 +240,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    expect(run.steps).toHaveLength(1);expect(run.steps[0].operation_id).toBeNull()
    expect(table('ops_operations').length).toBe(before.operations);expect(table('physical_holds').length).toBe(before.holds)
    await expect(card.getByRole('button',{name:'批准这组基准动作',exact:true})).toBeVisible()
-   const toggle=todo.getByRole('button',{name:/^任务清单/u})
+   const toggle=todo.getByRole('button',{name:/^任务/u})
    if(await toggle.getAttribute('aria-expanded')==='true')await toggle.click()
    expect((await settledNativeLayout(page)).settled).toBe(true)
    await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}))

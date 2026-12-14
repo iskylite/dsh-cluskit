@@ -57,6 +57,13 @@
   border-radius: var(--dsw-radius-md);
 }
 .cluskit-policy-notice .cluskit-policy-actions { margin-top: 8px; }
+.cluskit-policy-history { margin-top: 12px; border-top: .5px solid var(--dsw-alias-border-l2); padding-top: 10px; }
+.cluskit-policy-history-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.cluskit-policy-history-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2);
+}
+.cluskit-policy-history-list strong { font-weight: 500; margin-inline-end: 6px; }
 @container cluskit-policy (max-width: 440px) {
   .cluskit-policy-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }

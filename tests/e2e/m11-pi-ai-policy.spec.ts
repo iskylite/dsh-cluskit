@@ -67,7 +67,7 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
   await policy.getByRole('button',{name:/保存策略/}).click()
   await expect(policy.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
-  const composer=page.locator('.cluskit-composer').getByRole('textbox',{name:'运维助手消息',exact:true})
+  const composer=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(composer).toBeEditable()
   await composer.fill(prompt)
   await composer.press('Enter')

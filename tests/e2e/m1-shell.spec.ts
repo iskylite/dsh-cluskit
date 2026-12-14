@@ -98,7 +98,7 @@ test('native web shell: authenticated startup, open a real session, visible comp
       // must not capture a draft in an ordinary session.
       await expect(entry).toHaveCount(1)
       await expect(entry).toBeVisible()
-      await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
+      await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveCount(0)
       const composer=page.locator('[data-composer-input][contenteditable="true"]')
       await expect(composer).toHaveCount(1)
       await composer.fill('仅普通会话草稿，不发送')
@@ -113,7 +113,7 @@ test('native web shell: authenticated startup, open a real session, visible comp
       await expect(composer).toBeEditable()
       await expect(composer).toContainText('仅普通会话草稿，不发送')
       await expect(entry).toHaveCount(1)
-      await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
+      await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveCount(0)
     }
     await expect(page.locator('[data-testid=cluskit-todo-panel],[data-testid=cluskit-policy],[data-testid=cluskit-policy-summary],[data-testid=cluskit-activity-tree],[data-testid=cluskit-recovery-banner]')).toHaveCount(0)
     // The profile must launch the real plugin, not merely contain its configuration row.

@@ -129,10 +129,10 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
     }))
     return
   }
-  const storeHome=resolveDshHome(), store=openRuntimeStore(storeHome,'ui',(db,role)=>new TaskControl(db,role==='ui').recoverAfterRestart(),!!ctx.get('profileContext')?.overlayPaths?.length)
+  const storeHome=resolveDshHome(), store=openRuntimeStore(storeHome,'embedded',(db)=>new TaskControl(db,false).recoverAfterRestart())
   ctx.effect(()=>()=>store.close())
-  const db=store.db, tasks=new TaskControl(db,store.controlPlane.role==='ui')
-  const owner=store.controlPlane.role==='ui'?undefined:acquireRuntimeOwner(resolveDshHome(),store.controlPlane.role)
+  const db=store.db, tasks=new TaskControl(db,false)
+  const owner=acquireRuntimeOwner(storeHome,'embedded')
   const runtime=new TaskRuntime(db,owner),actionAuthority=new ActionAuthority(db,owner)
   const {routerContext,router,assistantInbox,bindConfigurationVerdict}=createAssistantRuntime(db,owner)
   const sourceSubscriptions=new SourceSubscriptions(db),assistantIdentity=new AssistantIdentity(db)

@@ -71,38 +71,38 @@
         </g>
       </g>
 
-      <!-- Card 2: 一键生成离线备份包 -->
+      <!-- Card 2: 离线目录备份与退出窗口预约 -->
       <g transform="translate(0, 294)">
         <rect x="0" y="0" width="588" height="196" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">导出一致性离线备份（v3 Manifest）</text>
+        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">离线一致性备份（v3 清单目录 · 退出窗口执行）</text>
         <rect x="478" y="13" width="92" height="20" rx="10" fill="#E6FAED" />
         <text x="524" y="26.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">上次校验通过</text>
 
         <line x1="18" y1="42" x2="570" y2="42" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="18" y="66" class="sans" font-size="12" fill="#61666B">最近导出时间：2026-12-06 04:00 · 体积：42.8 MiB（已核对源文件哈希与修改时间）</text>
-        <text x="18" y="90" class="sans" font-size="12" fill="#61666B">包含范围：热备份业务数据库 + 对话轨迹 + 助手工作目录（materials / outputs）</text>
+        <text x="18" y="66" class="sans" font-size="12" fill="#61666B">目标绝对路径：/Users/ops/backups/cluskit-20261214（预约后 15 分钟内退出 DSH 自动持锁导出）</text>
+        <text x="18" y="90" class="sans" font-size="12" fill="#61666B">包含范围：业务数据库 ops.db + 对话轨迹 + 助手工作目录（materials / outputs）与双向 SHA-256 清单</text>
         <text x="18" y="114" class="sans" font-size="12" fill="#61666B">脱敏规则：只记录外部依赖环境变量名与端点基线，绝不打包明文密钥与口令</text>
 
         <line x1="18" y1="136" x2="570" y2="136" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="18" y="168" class="sans" font-size="11.5" fill="#81858C">前置阻塞检查：若尚有写入中的 outputs/ 审批未落定，将安全拒绝备份</text>
+        <text x="18" y="168" class="sans" font-size="11.5" fill="#81858C">前置检查：运行中不复制热库；停机取排他锁后原子落盘，并可复制等价 CLI</text>
         <rect x="458" y="148" width="112" height="32" rx="8" fill="#0F1115" />
-        <text x="514" y="168.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">立即导出备份</text>
+        <text x="514" y="168.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">安排离线备份</text>
       </g>
 
-      <!-- Card 3: 从备份包恢复 & 历史清单 -->
+      <!-- Card 3: 从 v3 清单目录离线恢复 & 最近记录 -->
       <g transform="translate(0, 504)">
         <rect x="0" y="0" width="588" height="150" rx="14" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">导入恢复与最近备份清单</text>
+        <text x="18" y="28" class="sans" font-size="14" font-weight="500" fill="#0F1115">离线目录恢复与最近校验摘要</text>
         <line x1="18" y1="42" x2="570" y2="42" stroke="#EAECEF" stroke-width="0.75" />
 
         <rect x="18" y="54" width="552" height="36" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="30" y="76" class="mono" font-size="11.5" fill="#0F1115">cluskit-backup-20261206-0400.tar.zst  (SHA-256 双向闭合通过)</text>
-        <text x="556" y="76" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">校验清单 ›</text>
+        <text x="30" y="76" class="mono" font-size="11.5" fill="#0F1115">/Users/ops/backups/cluskit-20261214/manifest.json  (SHA-256 双向闭合通过)</text>
+        <text x="556" y="76" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">已验指纹 ›</text>
 
         <line x1="18" y1="100" x2="570" y2="100" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="18" y="128" class="sans" font-size="11.5" fill="#81858C">命令行等价入口：dsh cluskit backup / restore</text>
+        <text x="18" y="128" class="sans" font-size="11.5" fill="#81858C">命令行等价入口：dsh cluskit backup &lt;目录&gt; / restore &lt;目录&gt;</text>
         <rect x="444" y="108" width="126" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="507" y="127" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">选择备份包恢复</text>
+        <text x="507" y="127" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">安排离线恢复</text>
       </g>
     </g>
   </g>

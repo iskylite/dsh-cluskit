@@ -224,6 +224,23 @@ export class Gateway {
    })
    this.checkErrors.delete(id);void this.drop(id);this.changed();return {connectionId:id,revision}
  }
+ setEnabled(q:ConnectionRef&{enabled:boolean}){
+   this.usable()
+   const row=this.conn(q.connectionId,q.revision)
+   const want=q.enabled?1:0
+   if(Number(row.enabled)===want)return {connectionId:q.connectionId,revision:q.revision,enabled:q.enabled}
+   const nextRevision=q.revision+1,now=Date.now()
+   this.db.writeTx(d=>{
+     if(!d.prepare('SELECT 1 FROM mcp_connections WHERE id=? AND revision=?').get(q.connectionId,q.revision))return fail('revision_conflict')
+     guardNativeRevision(d,q.connectionId,q.revision)
+     const ch=d.prepare(`UPDATE mcp_connections SET enabled=?,handshake_state=CASE WHEN ?=1 THEN 'pending' ELSE 'disabled' END,
+       expose_to_normal_session=CASE WHEN ?=1 THEN expose_to_normal_session ELSE 0 END,revision=?,updated_at=? WHERE id=? AND revision=?`)
+       .run(want,want,want,nextRevision,now,q.connectionId,q.revision)
+     if(!ch.changes)fail('revision_conflict')
+   })
+   this.checkErrors.delete(q.connectionId);void this.drop(q.connectionId);this.changed()
+   return {connectionId:q.connectionId,revision:nextRevision,enabled:q.enabled}
+ }
  list(){
    return this.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY coalesce(display_name,name),id').all().map(c=>{
      const slots=Object.keys(unseal(this.home,String(c.id),c.secrets_ciphertext))

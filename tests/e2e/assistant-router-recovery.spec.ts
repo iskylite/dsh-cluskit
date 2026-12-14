@@ -48,7 +48,7 @@ test('owner reconciles an interrupted Router request and explicitly retries once
   host=await startHost(profile,{CLUSKIT_ROUTER_RECOVERY_PROOF:credential})
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  const input=page.getByLabel('运维助手消息')
+  const input=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(input).toBeVisible({timeout:20000})
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)

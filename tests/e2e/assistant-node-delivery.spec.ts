@@ -36,7 +36,7 @@ async function settledNativeLayout(page:Page){
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[data-composer-input][contenteditable="true"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -151,7 +151,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   await expect(card.getByRole('button',{name:'批准这组基准动作',exact:true})).toBeVisible()
   expect(table('action_owner_commands')).toMatchObject([{issuer_kind:'input',input_id:saved.inputId,quote:prompt,span_start:0,span_end:prompt.length}])
   expect(table('ops_operations')).toEqual([]);expect(table('physical_holds')).toEqual([])
-  const taskToggle=todo.getByRole('button',{name:/^任务清单/u});if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
+  const taskToggle=todo.getByRole('button',{name:/^任务/u});if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
   await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}));await screenshot('node-benchmark-preview.png')
   await card.getByRole('button',{name:'批准这组基准动作',exact:true}).click();await expect(card.getByRole('button',{name:'最终确认启动基准',exact:true})).toBeVisible()
   expect(table('ops_operations')).toEqual([]);expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(c=>c.name==='bench_run')).toEqual([])

@@ -77,8 +77,13 @@
 .cluskit-sk-body [role=tablist] { margin-block: 12px; min-inline-size: 0; }
 .cluskit-sk-body [role=tab] { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
 .cluskit-sk-diff,.cluskit-sk-metrics { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-.cluskit-sk-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); margin-block: 12px; font-variant-numeric: tabular-nums; }
-.cluskit-sk-metrics div { display: grid; gap: 4px; }
+.cluskit-sk-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); margin-block: 12px; font-variant-numeric: tabular-nums; gap: 10px; }
+.cluskit-sk-metrics div { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--dsw-radius-md); background: var(--sk-panel); }
+.cluskit-sk-metrics div[data-arm="C"] { background: #e6faed; color: #15803d; }
+@media (prefers-color-scheme: dark) {
+  .cluskit-sk-metrics div[data-arm="C"] { background: color-mix(in srgb, #15803d 18%, transparent); color: #86efac; }
+}
+.cluskit-sk-pct { font-size: 20px; font-weight: 600; line-height: 1.2; }
 .cluskit-sk-metrics span { color: var(--sk-muted); }
 .cluskit-sk-markdown,.cluskit-sk-code {
   background: var(--dsw-alias-bg-layer-3);

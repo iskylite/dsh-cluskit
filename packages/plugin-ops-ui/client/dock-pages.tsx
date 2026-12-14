@@ -353,15 +353,15 @@ function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;ref
   {(o.inspection?.receiptRef||latest)&&<Box title="回执引用" aside={<code>{o.inspection?.receiptRef??latest!.id}</code>}/>}
   {o.inspection&&<Box title="调用输入摘要" aside={<span>{o.inspection.inputSummary}</span>}/>}
   <div className="cluskit-dock-actions">
-   {b.locateActivity&&<Button variant="outline" size="sm" onClick={b.locateActivity}>定位到轨迹</Button>}
    <Button variant="outline" size="sm" onClick={()=>openSection('作业对账')}>查看作业对账</Button>
   </div>
   <Box title="事项摘要与当前阶段" aside={<>{label.secondary&&<Tag label={label.secondary} tone="amber"/>}</>}>
    <Fields rows={[[ '事项编号',<code>{o.task.id}</code>],['控制版本','第 '+o.task.controlRevision+' 版'],
     ...o.asset?[['影响资产',o.asset.name],['当前状态',<AssetTag state={o.asset.state}/>]] as [string,ReactNode][]:[]]}/>
-   {o.asset&&<ol className="cluskit-dock-lifecycle" aria-label="资产生命周期">{Object.entries(assetNames).map(([state,label])=>
+   {o.asset&&<ol className="cluskit-dock-lifecycle" aria-label="资产生命周期">{Object.entries(assetNames).map(([state,label],idx,all)=>
     <li key={state} aria-current={state===o.asset!.state?'step':undefined}>
      <Tag label={label} tone={state===o.asset!.state?tone[state as AssetState]:'gray'}/>
+     {idx<all.length-1&&<span aria-hidden className="cluskit-dock-arrow">→</span>}
     </li>)}</ol>}
    <div className="cluskit-dock-actions">{ctl.allowed&&<Button variant="primary" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
     {ctl.plan&&!ctl.unknown&&<ConfirmAction variant="outline" size="sm" disabled={ctl.busy} onConfirm={()=>void ctl.stop()}
@@ -467,7 +467,8 @@ function Jobs({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
     confirmation={canSettleRestored?{title:'核对恢复前的作业',description:'仅使用原作业请求编号查证。只有匹配到可信的退出记录，才结清原作业。',confirmLabel:'确认查证',key:JSON.stringify(request)}:undefined}
     onConfirm={()=>{void c.run('cluskit.bench/reconcileUnknown',request,{withKey:false,allowQuarantine:true})}}>按原请求键查证</ConfirmAction>:<Button variant="outline" size="sm" onClick={live.refresh}>刷新本地查证记录</Button>}
    {ctl.allowed&&<Button variant="outline" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
-   <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button></div>
+   <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
+   <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button></div>
    <Feedback value={c.message??ctl.message}/>
   </Box>
   <Box title="物理设备互斥">
@@ -587,20 +588,26 @@ function MemberChoice({b,cell,generation,lock}:{b:DockBase;cell:MemberCell;gener
  </>
 }
 const nhcLabels={healthy:'健康',unhealthy:'异常',unknown:'未知'}
+function formatRemaining(ms:number){
+ if(ms<=0)return '已过期'
+ const mins=Math.ceil(ms/60000),hours=Math.floor(mins/60),rem=mins%60
+ return hours>0?`剩余 ${hours} 小时 ${rem} 分钟`:`剩余 ${rem} 分钟`
+}
 function NhcEvidence({value,until}:{value:NhcResult|null;until:number|null|undefined}){
  const [,tick]=useState(0)
  useLayoutEffect(()=>{
   if(!value)return
   const delay=value.expiresAt-Date.now()
   if(delay<=0)return
-  const timer=setTimeout(()=>tick(n=>n+1),delay+1)
+  const timer=setTimeout(()=>tick(n=>n+1),Math.min(delay+1,60000))
   return ()=>clearTimeout(timer)
- },[value])
- const expired=value&&value.expiresAt<=Date.now()
+ })
+ const remaining=value?value.expiresAt-Date.now():0
+ const expired=Boolean(value&&remaining<=0)
  return <Fields rows={[
   ['覆盖证据有效至',time(until)],
   ['本次独立复检',value?expired?'复检证据已过期':<Tag label={nhcLabels[value.health]} tone={value.health==='healthy'?'green':value.health==='unhealthy'?'red':'amber'}/>:'当前未取得新复检证据'],
-  ...(value?[['复检对象',value.targetRef],['复检时间',time(value.checkedAt)],['复检证据有效至',time(value.expiresAt)]] as [string,ReactNode][]:[])
+  ...(value?[['复检对象',value.targetRef],['复检时间',time(value.checkedAt)],['复检证据有效至',`${time(value.expiresAt)}（${formatRemaining(remaining)}）`]] as [string,ReactNode][]:[])
  ]}/>
 }
 function Coverage({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
@@ -800,7 +807,7 @@ function Receipts({b,version}:{b:DockBase;version:string}){
     {b.openFiles&&row.kind==='publication'&&row.status==='applied'&&row.sha256&&safeOutputPath(row.path)&&<Button variant="outline" size="sm" disabled={check.busy||b.quarantined} onClick={()=>void openReport(row)}>在「文件」页签打开报告</Button>}
    </li>)}</ul>
    <Feedback value={check.message}/>
-   {b.openFiles&&!publications.length&&<Button variant="outline" size="sm" onClick={()=>b.openFiles?.()}>打开助手工作区文件</Button>}
+   {b.openFiles&&!publications.some(row=>row.status==='applied'&&row.sha256&&safeOutputPath(row.path))&&<Button variant="outline" size="sm" onClick={()=>b.openFiles?.()}>打开助手工作区文件</Button>}
   </Box>
   <Box title="关联物理资产">
    <ul className="cluskit-dock-rows">{read.value.assets.map(a=><li key={a.ref}><span>{a.name}</span><AssetTag state={a.state}/>
@@ -808,7 +815,8 @@ function Receipts({b,version}:{b:DockBase;version:string}){
     {selected?.ref===a.ref&&<Identity b={b} asset={a}/>}</li>)}</ul>
    {!read.value.assets.length&&<Info>该事项没有已关联的资产。</Info>}
    <div className="cluskit-dock-actions"><Button variant="outline" size="sm" onClick={()=>b.open('cluskit-asset-topology')}>打开资产拓扑视图</Button>
-    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button></div>
+    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
+    <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button></div>
   </Box>
   <Trends b={b}/>
  </>
@@ -817,15 +825,29 @@ function Receipts({b,version}:{b:DockBase;version:string}){
 type TopologyData=DockTopology
 const edgeTypes={located_in:['所在位置','location'],physical_parent:['归属','membership'],physical_component:['物理组件','membership'],
  depends_on:['运行依赖','dependency'],connected_to:['互联','dependency']} as const
+const stateFill:Record<string,string>={
+ in_service:'#15803d',commissioning:'#4176e6',pending_commissioning:'#4176e6',
+ pending_review:'#dd8629',pending_delivery:'#dd8629',maintenance:'#dd8629',faulty:'#ec1313',decommissioned:'#81858c',
+}
 function TopologyGraph({graph}:{graph:TopologyData}){
- const points=new Map(graph.items.slice(0,32).map((x,n)=>[x.objectRef,{x:30+n%4*70,y:25+Math.floor(n/4)*42,name:x.displayName}]))
- const width=281,height=Math.max(60,Math.ceil(points.size/4)*42+18)
+ const upper=graph.items.filter(x=>x.kind!=='node').slice(0,12)
+ const lower=graph.items.filter(x=>x.kind==='node').slice(0,24)
+ const points=new Map<string,{x:number;y:number;name:string;color:string}>()
+ const place=(rows:typeof upper,startY:number)=>{
+  rows.forEach((x,n)=>{
+   points.set(x.objectRef,{x:36+n%4*70,y:startY+Math.floor(n/4)*42,name:x.displayName,color:stateFill[x.lifecycleState]??'#61666b'})
+  })
+  return rows.length?startY+Math.ceil(rows.length/4)*42+10:startY
+ }
+ const nextY=place(upper,24)
+ const endY=place(lower,nextY)
+ const width=286,height=Math.max(64,endY+10)
  return points.size>0?<svg role="img" aria-label="当前页台账拓扑关系图" viewBox={`0 0 ${width} ${height}`} className="cluskit-dock-topology">
   {graph.links.map(l=>{
    const a=points.get(l.parentRef),b=points.get(l.childRef)
-   return a&&b?<path key={l.relationId} stroke="currentColor" opacity=".34" d={`M ${a.x} ${a.y} L ${b.x} ${b.y}`}/>:null
+   return a&&b?<path key={l.relationId} stroke="currentColor" opacity=".32" d={`M ${a.x} ${a.y} L ${b.x} ${b.y}`}/>:null
   })}
-  {[...points.entries()].map(([id,p])=><g key={id}><title>{p.name}</title><circle cx={p.x} cy={p.y} r="5" fill="currentColor"/>
+  {[...points.entries()].map(([id,p])=><g key={id}><title>{p.name}</title><circle cx={p.x} cy={p.y} r="5.5" fill={p.color}/>
    <text x={p.x} y={p.y+15} fill="currentColor" textAnchor="middle" fontSize="8">{p.name.slice(0,10)}</text></g>)}
  </svg>:null
 }
@@ -919,7 +941,7 @@ function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
  return <Box title="发现与手工入库">
   {plans.value?<>{link?<><Info>{details}</Info>
    <Info>只读发现与纳管分开确认。不会自动答复任务中的问题。</Info></>:<>
-   <ul className="cluskit-dock-rows">{plans.value.map(p=><li key={p.planId}><span>{p.name}</span><Tag label={p.enabled?'已开启':'已停用'}/></li>)}</ul>
+   <ul className="cluskit-dock-rows">{plans.value.map(p=><li key={p.planId}><span>{p.name}{p.cronExpr&&<small> · {p.cronExpr}</small>}</span><Tag label={p.enabled?'已开启':'已停用'}/></li>)}</ul>
    {!plans.value.length&&<Info>没有已登记的定时发现计划；连接和授权在「Cluskit 运维」中管理。</Info>}
    {plans.value.length>0&&<DshSelect className="cluskit-dock-choice" label="按计划发现" value={plan} onChange={setPlan}
     options={[{value:'',label:'选择现有计划'},...plans.value.map(p=>({value:p.planId,label:p.name}))]}/>}</>}
@@ -966,7 +988,8 @@ export function DockTopologyPage({b}:{b:DockBase}){
     {!g.items.length&&<Info>没有符合当前筛选的资产。</Info>}
     <div className="cluskit-dock-actions">{cursor&&<Button variant="outline" size="sm" onClick={()=>setCursor(null)}>返回第一页</Button>}
      {g.nextCursor&&<Button variant="outline" size="sm" onClick={()=>{setCursor(g.nextCursor);setSelected('')}}>下一页</Button>}
-     <Button variant="outline" size="sm" onClick={()=>b.open('cluskit-matter-detail')}>查看关联事项</Button></div>
+     <Button variant="outline" size="sm" onClick={()=>b.open('cluskit-matter-detail')}>查看关联事项</Button>
+     {b.resume&&<Button variant="outline" size="sm" disabled={b.synchronizing} onClick={b.resume}>在对话中引用续办</Button>}</div>
     <EditTopology b={b} graph={g} refresh={read.refresh}/>
    </Box>
    <Discovery b={b} refresh={read.refresh}/>

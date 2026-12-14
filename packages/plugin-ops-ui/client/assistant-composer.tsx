@@ -1,23 +1,20 @@
-import {useEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import type {ConversationController,ComposerAttachment} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
+import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
+import {Button,Checkbox,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
-import {Button,Checkbox,Input,IconPlusOutlineMedium,IconSendOutlineMedium} from '@deepseek-ai/dsh-client-ui-primitives'
-import {MultilineField} from './multiline-field.tsx'
-import {TaskCaption} from './assistant-activities.tsx'
-import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
+import {taskOption,assistantOnly,taskName,type AssistantStore} from './model.ts'
 import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type NativeAdmissionReceipt} from './native-assistant-submit.ts'
 
-// Keep unfinished submissions only for the lifetime of this client. Navigating
-// away unmounts the panel, but must not change the draft's occurrence key.
+type LocalNotice={level:'info'|'error';text:string;seq:number}
+
+// Keep unfinished task-reference targets & idempotency keys across panel switches.
 export type AssistantDraft={
- text:string
  target:AdmissionTarget|undefined
- files:readonly ComposerAttachment[]
  identity:NativeAdmissionIdentity
 }
-type Props={
- sessionId:SessionId
+
+export type AssistantComposerDeps={
  drafts:Map<SessionId,AssistantDraft>
  store:AssistantStore
  conversation:ConversationController
@@ -31,112 +28,322 @@ export function referenceTask(sessionId:string,taskId:string){
  return !window.dispatchEvent(new CustomEvent(referenceEvent,{detail:{sessionId,taskId},cancelable:true}))
 }
 
-// The public composer chain keeps the original bar mounted underneath. Only a
-// Cluskit-owned session elects this entry. Never change the host input machine.
-export function AssistantComposer({sessionId,drafts,store,conversation,call,relay,policy}:Props){
- const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
- const enabled=assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!scope.data?.recovery.quarantined
- const [draft]=useState<AssistantDraft>(()=>drafts.get(sessionId)??{text:'',target:undefined,files:[],identity:new NativeAdmissionIdentity()})
- const [text,edit]=useState(draft.text)
- const [error,report]=useState('')
- const [busy,wait]=useState(false)
- const [saved,setSaved]=useState(false)
- const [target,setTarget]=useState(draft.target)
- const tasks=scope.data?.items??[]
- const taskId=target?.taskId??target?.referenceTaskId
- const task=tasks.find(t=>t.id===taskId)
- const canSupplement=task&&task.status!=='completed'&&task.status!=='cancelled'&&task.controlIntent!=='stop'
- const supplement=target?.taskId!==undefined
- const unavailable=!!target&&!task
- const input=useRef<HTMLTextAreaElement>(null)
- const file=useRef<HTMLInputElement>(null)
- const pending=useRef<AbortController|null>(null)
- const [files,update]=useState(draft.files)
- useEffect(()=>{
-  Object.assign(draft,{text,files,target})
-  drafts.set(sessionId,draft)
- },[drafts,sessionId,draft,text,files,target])
- const [submit]=useState(()=>nativeAdmissionSink({
-  sessionId,identity:draft.identity,
-  admit:(request,signal)=>{
-   const s=store.snapshot()
-   if(!assistantOnly(s)||s.current!==sessionId||s.phase!=='ready'||s.data?.recovery.quarantined)throw Error('assistant_unavailable')
-   return call<NativeAdmissionReceipt>('admitAssistant',request,signal)
-  },
-  resolveMaterials:async(_ids,signal,key)=>{
-   const {attachments}=await conversation.serializeDraftAttachments(draft.files.map(d=>d.id))
-   signal.throwIfAborted()
-   return (await call<{materialIds:string[]}>('admitAssistantAttachments',{sessionId,requestKey:key+':materials',attachments},signal)).materialIds
-  },
-  releaseAttachments:ids=>{for(const id of ids)conversation.releaseDraftAttachment(id as ComposerAttachment['id'])},
-  accepted:receipt=>{setSaved(receipt.state==='assigned');store.refresh()},
- }))
- useEffect(()=>()=>pending.current?.abort(),[])
- // Referencing changes only the structured draft target. Keep text, selection,
- // attachments and the guarded submit path intact, including failed retries.
- useEffect(()=>{
-  const reference=(event:Event)=>{
-   const detail=(event as CustomEvent<{sessionId?:string;taskId?:string}>).detail
-   const current=store.snapshot()
-   if(event.defaultPrevented||!enabled||pending.current||detail?.sessionId!==sessionId||
-      !assistantOnly(current)||current.current!==sessionId||current.phase!=='ready'||current.data?.recovery.quarantined||
-      !current.data?.items?.some(item=>item.id===detail.taskId)||!detail.taskId)return
-   event.preventDefault()
-   setTarget({referenceTaskId:detail.taskId});report('');setSaved(false)
-   // Focus after native Menu has restored its trigger, if still mounted.
-   requestAnimationFrame(()=>input.current?.focus())
-  }
-  window.addEventListener(referenceEvent,reference)
-  return ()=>window.removeEventListener(referenceEvent,reference)
- },[enabled,sessionId,store])
- const send=async()=>{
-  if(!enabled||unavailable||pending.current||!text.trim())return
-  const attempt=new AbortController()
-  pending.current=attempt;wait(true);report('')
-  try{
-   await submit(text,files.map(d=>d.id),attempt.signal,()=>{edit('');update([]);setTarget(undefined)},target)
-  }catch(reason){
-   if(!attempt.signal.aborted){
-    report(reason instanceof Error&&reason.message==='cluskit/web-companion-version'?'Web 后台未提供就绪信息，本条未发送。草稿已保留，请用与界面相同的版本重启后台后再发送。':
-     reason instanceof Error&&reason.message==='cluskit/companion-not-ready'?'运维助手后台未就绪，本条未发送。草稿已保留，请在后台恢复后再发送。':target?'未能确认受理，请核对任务状态后重试。':files.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
-    store.refresh()
+type NativeInputBarProps=ComposerBarProps<
+ 'conversation.input.attachments'|'conversation.input.overlay'|'conversation.input.permission'|
+ 'conversation.input.left'|'conversation.input.plan'|'conversation.input.right'|
+ 'conversation.input.model'|'conversation.input.activity'|'conversation.composer.dock'|
+ 'conversation.input.placeholder'
+> & {
+ renderSlot:(key:string,...args:unknown[])=>ReactNode
+}
+
+/**
+ * Reuse DSH's native InputBar inside the assistant's cloned conversation.content factory.
+ * Preserves Lexical editor, drag/drop/paste attachments, native attachment rail, native Send
+ * button spinner, and native anchored Toast notices — while removing ordinary-session
+ * permission, plan, ordinary model selector, and bottom dock controls.
+ */
+export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBarProps>,deps:AssistantComposerDeps){
+ const {drafts,store,conversation,call,relay,policy}=deps
+ return function AssistantNativeInputBar(props:NativeInputBarProps){
+  const sessionId=props.sessionId
+  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+  const enabled=Boolean(sessionId)&&assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!scope.data?.recovery.quarantined
+  const draftState=useMemo<AssistantDraft>(()=>{
+   if(!sessionId)return {target:undefined,identity:new NativeAdmissionIdentity()}
+   let entry=drafts.get(sessionId)
+   if(!entry){entry={target:undefined,identity:new NativeAdmissionIdentity()};drafts.set(sessionId,entry)}
+   return entry
+  },[sessionId])
+  const [target,setTarget]=useState<AdmissionTarget|undefined>(draftState.target)
+  const [busy,setBusy]=useState(false)
+  const [notice,setNotice]=useState<LocalNotice|null>(null)
+  const containerRef=useRef<HTMLDivElement|null>(null)
+  const noticeSeq=useRef(0)
+  const pending=useRef<AbortController|null>(null)
+  const filePickerRef=useRef<{available:()=>boolean;open:()=>void}|null>(null)
+
+  useEffect(()=>{setTarget(draftState.target)},[draftState])
+  useEffect(()=>{draftState.target=target},[draftState,target])
+  useEffect(()=>()=>pending.current?.abort(),[])
+
+  const showNotice=useCallback((level:'error'|'info',text:string)=>{
+   noticeSeq.current+=1
+   setNotice({level,text,seq:noticeSeq.current})
+  },[])
+
+  const liveInput=props.useInput(s=>s)
+  const liveRef=useRef({liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
+  liveRef.current={liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
+
+  const tasks=scope.data?.items??[]
+  const taskId=target?.taskId??target?.referenceTaskId
+  const task=tasks.find(t=>t.id===taskId)
+  const canSupplement=Boolean(task&&task.status!=='completed'&&task.status!=='cancelled'&&task.controlIntent!=='stop')
+  const supplement=target?.taskId!==undefined
+  const unavailable=Boolean(target&&!task)
+
+  const submitSink=useMemo(()=>{
+   if(!sessionId)return null
+   return nativeAdmissionSink({
+    sessionId,identity:draftState.identity,
+    admit:(request,signal)=>{
+     const s=store.snapshot()
+     if(!assistantOnly(s)||s.current!==sessionId||s.phase!=='ready'||s.data?.recovery.quarantined)throw Error('assistant_unavailable')
+     return call<NativeAdmissionReceipt>('admitAssistant',request,signal)
+    },
+    resolveMaterials:async(ids,signal,key)=>{
+     const {attachments}=await conversation.serializeDraftAttachments(ids as readonly DraftAttachmentId[])
+     signal.throwIfAborted()
+     return (await call<{materialIds:string[]}>('admitAssistantAttachments',{sessionId,requestKey:key+':materials',attachments},signal)).materialIds
+    },
+    releaseAttachments:ids=>{for(const id of ids)conversation.releaseDraftAttachment(id as DraftAttachmentId)},
+    accepted:receipt=>{
+     if(receipt.state==='assigned')showNotice('info','补充材料已保存。')
+     store.refresh()
+    },
+   })
+  },[sessionId,draftState,showNotice])
+
+  // Task reference event from TaskDock / Rightbar ("@ 续办" / "在对话中引用续办").
+  const keyboardRef=useRef(props.keyboard)
+  keyboardRef.current=props.keyboard
+  useEffect(()=>{
+   if(!sessionId)return
+   const onReference=(event:Event)=>{
+    const detail=(event as CustomEvent<{sessionId?:string;taskId?:string}>).detail
+    const current=store.snapshot()
+    if(event.defaultPrevented||!enabled||pending.current||detail?.sessionId!==sessionId||
+       !assistantOnly(current)||current.current!==sessionId||current.phase!=='ready'||current.data?.recovery.quarantined||
+       !current.data?.items?.some(item=>item.id===detail.taskId)||!detail.taskId)return
+    event.preventDefault()
+    setTarget({referenceTaskId:detail.taskId})
+    requestAnimationFrame(()=>{
+     const editor=keyboardRef.current?.editor
+     editor?.getRootElement()?.focus({preventScroll:true})
+     editor?.focus()
+    })
    }
-  }finally{pending.current=null;if(!attempt.signal.aborted)wait(false)}
- }
- return <div className="cluskit-composer" data-cluskit-session-ui>
-  {target&&<div className="cluskit-task-reference">
-   {task?<TaskCaption task={task} reference/>:<span>引用「任务已不可用」</span>}
+   window.addEventListener(referenceEvent,onReference)
+   return ()=>window.removeEventListener(referenceEvent,onReference)
+  },[enabled,sessionId])
+
+  const send=useCallback(async()=>{
+   const {liveInput:currentInput,target:currentTarget,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
+   if(!sid||!isEnabled||!submitSink||pending.current)return
+   const currentTaskId=currentTarget?.taskId??currentTarget?.referenceTaskId
+   if(currentTarget&&!currentTasks.some(t=>t.id===currentTaskId))return
+   const kb=keyboardRef.current as (typeof props.keyboard & {snapshot?:{draft:string;attachmentIds:readonly DraftAttachmentId[]};state?:{getSnapshot:()=>{draft:string;attachmentIds:readonly DraftAttachmentId[]}}})|undefined
+   const snap=kb?.snapshot??kb?.state?.getSnapshot()
+   const domText=kb?.editor?.getRootElement()?.textContent??''
+   const text=snap?.draft||currentInput?.draft||domText
+   const attachmentIds=[...(snap?.attachmentIds??currentInput?.attachmentIds??[])]
+   if(!text.trim()){
+    if(attachmentIds.length>0)showNotice('error','请先输入消息内容。')
+    return
+   }
+   const attempt=new AbortController()
+   pending.current=attempt
+   setBusy(true)
+   try{
+    await submitSink(text,attachmentIds,attempt.signal,()=>{
+     inputActions?.setDraft('')
+     for(const id of attachmentIds)inputActions?.removeAttachment(id)
+     setTarget(undefined)
+    },currentTarget)
+   }catch{
+    if(!attempt.signal.aborted){
+     showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
+     store.refresh()
+    }
+   }finally{
+    pending.current=null
+    if(!attempt.signal.aborted)setBusy(false)
+   }
+  },[submitSink,showNotice])
+
+  // Wrap native keyboard so Enter and Send button both route cleanly to nativeAdmissionSink.
+  const enterHandledRef=useRef(false)
+  const wrappedKeyboard=useMemo(()=>{
+   const base=props.keyboard
+   if(!base)return undefined
+   const proxy=Object.create(base) as typeof base
+   proxy.arbitrate=(key,composing)=>{
+    const out=base.arbitrate(key,composing)
+    if(key==='enter'&&out!=='pass')enterHandledRef.current=true
+    return out
+   }
+   proxy.submit=()=>{
+    enterHandledRef.current=true
+    void send()
+   }
+   proxy.bindFilePicker=(picker)=>{
+    filePickerRef.current=picker
+    const release=base.bindFilePicker(picker)
+    return ()=>{if(filePickerRef.current===picker)filePickerRef.current=null;release()}
+   }
+   return proxy
+  },[props.keyboard,send])
+
+  // Stage files directly as local drafts so both Desktop and Web flow through admitAssistantAttachments.
+  const wrappedAddFiles=useCallback((files:readonly File[])=>{
+   const {sessionId:sid,inputActions}=liveRef.current
+   if(!sid||!inputActions||!files.length)return null
+   try{
+    const created=conversation.createDrafts(sid,[...files],false)
+    if(!inputActions.addAttachments(created.map(d=>d.id))){
+     for(const d of created)conversation.releaseDraftAttachment(d.id)
+     return '当前无法添加附件，请稍后重试。'
+    }
+    return null
+   }catch(e){
+    return e instanceof Error?e.message:'添加附件失败。'
+   }
+  },[])
+
+  // Overlay our sending phase onto native InputState with referential stability
+  // so useSyncExternalStore selectors that return the whole state never loop.
+  const busyCache=useRef<{src:unknown;out:unknown}|null>(null)
+  const wrappedUseInput=useCallback(((select:(state:NonNullable<typeof liveInput>)=>unknown,equal?:(a:unknown,b:unknown)=>boolean)=>
+   props.useInput(state=>{
+    if(!busy)return select(state)
+    const cached=busyCache.current
+    const overlaid=cached&&cached.src===state?cached.out:(busyCache.current={src:state,out:{...state,phase:'sending'}}).out
+    return select(overlaid as NonNullable<typeof liveInput>)
+   },equal)) as typeof props.useInput,[props.useInput,busy])
+
+  // Route our Toast notices into native InputBar's own anchored <Toast>.
+  const wrappedUseNotices=useCallback(((select:(n:LocalNotice|null)=>unknown,equal?:(a:unknown,b:unknown)=>boolean)=>
+   props.useNotices(nativeNotice=>{
+    const chosen=notice&&(!nativeNotice||notice.seq>=nativeNotice.seq)?notice:nativeNotice
+    return select(chosen)
+   },equal)) as typeof props.useNotices,[props.useNotices,notice])
+
+  // Direct "+" button to open the native file picker directly, with accurate tooltip/label.
+  const toggleFilePicker=useCallback(()=>{
+   filePickerRef.current?.open()
+  },[])
+  const wrappedT=useMemo(()=>{
+   return ((key:string,params?:Record<string,unknown>)=>key==='input.commands'?'添加附件':props.t(key as never,params as never)) as typeof props.t
+  },[props.t])
+
+  // Scoped child-slot routing inside native InputBar:
+  // - Keep native attachment rail
+  // - Replace model seat with PolicyPicker
+  // - Mount Web RelaySwitch + optional task reference selector on left
+  // - Suppress permission, plan, activity, right, overlay, and bottom composer.dock
+  const wrappedRenderSlot=useCallback((key:string,...args:unknown[]):ReactNode=>{
+   if(key==='conversation.input.attachments')return props.renderSlot('cluskit.conversation.input.attachments',...args)
+   if(key==='conversation.input.model')return policy
+   if(key==='conversation.input.left'){
+    return <>
+     {relay}
+     {!target&&tasks.length>0&&sessionId&&<DshSelect variant="composer" align="start" label="引用任务" value="" disabled={!enabled||busy}
+      options={tasks.map(t=>({value:t.id,...taskOption(t)}))}
+      onChange={id=>referenceTask(sessionId,id)}/>}
+    </>
+   }
+   return null
+  },[props.renderSlot,policy,relay,target,tasks,sessionId,enabled,busy])
+
+  const wrappedRenderSlotChain=useCallback((_key:string,_props:unknown,opts?:{fallback?:ReactNode}):ReactNode=>opts?.fallback??null,[])
+
+  const accessory=target?<div className="cluskit-task-reference">
+   <span className="cluskit-task-pill">
+    <span>{task?`续办目标：@${taskName(task)}`:'引用「任务已不可用」'}</span>
+    <Button size="sm" className="cluskit-task-pill-close" aria-label="取消引用" disabled={busy} onClick={()=>setTarget(undefined)}>
+     <IconCloseOutlineRegular size={12}/>
+    </Button>
+   </span>
    {task&&(canSupplement||supplement)&&<Checkbox label="直接补充材料" disabled={!enabled||busy} checked={supplement}
     onChange={checked=>setTarget(checked?{taskId:task.id,expectedRevision:task.revision,expectedControlRevision:task.controlRevision}:{referenceTaskId:task.id})}/>}
-   <Button size="sm" disabled={busy} onClick={()=>{setTarget(undefined);report('')}}>取消引用</Button>
-  </div>}
-  <MultilineField ref={input} aria-label="运维助手消息" placeholder={supplement?'将内容和附件直接保存到任务':'向运维助手发送消息'} rows={2} disabled={!enabled||busy}
-   value={text} onChange={e=>{edit(e.target.value);setSaved(false);report('')}} onKeyDown={e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();void send()}
-   }}/>
-  {files.length>0&&<div className="cluskit-composer-files">{files.map(d=><Button key={d.id} size="sm" disabled={busy} onClick={()=>{
-   conversation.releaseDraftAttachment(d.id);update(files.filter(f=>f.id!==d.id))
-  }}><span>{d.file.name}</span> ×</Button>)}</div>}
-  {error&&<div role="alert">{error}</div>}
-  {saved&&<div role="status" className="cluskit-task-reference">补充材料已保存。</div>}
-  <div className="cluskit-composer-actions">
-   <span hidden><Input type="file" multiple hidden ref={file} onChange={e=>{
-    const selected=Array.from(e.target.files??[]);e.target.value=''
-    if(selected.length)update([...files,...conversation.createDrafts(sessionId,selected,false)])
-   }}/></span>
-   <Button size="sm" className="cluskit-add-file" aria-label="添加附件" title="添加附件" disabled={!enabled||busy} onClick={()=>file.current?.click()}>
-    <IconPlusOutlineMedium size={14}/>
-   </Button>
-   {relay}
-   {!target&&tasks.length>0&&<DshSelect variant="composer" align="start" label="引用任务" value="" disabled={!enabled||busy}
-    options={tasks.map(t=>({value:t.id,...taskOption(t)}))}
-    onChange={id=>referenceTask(sessionId,id)}/>}
-   <div className="cluskit-send-group">
-    {policy}
-   <Button variant="primary" size="sm" className="cluskit-send" aria-label={busy?'发送中…':'发送'} title="发送" disabled={!enabled||unavailable||busy||!text.trim()} onClick={()=>void send()}>
-    <IconSendOutlineMedium size={16}/>
-   </Button>
-   </div>
+  </div>:undefined
+
+  // Keep the visible assistant InputBar as the sole active owner of the shared
+  // Lexical editor. When session.blank transitions false, the hidden overlay
+  // fallback InputBar switches workspaceTrigger off and attempts to bind the
+  // same LexicalEditor to its display:none div; reclaim root & editability here.
+  const editor=props.keyboard?.editor??null
+  const shouldBeEditable=enabled&&!unavailable&&!busy
+  const editableRef=useRef(shouldBeEditable)
+  editableRef.current=shouldBeEditable
+  const sendRef=useRef(send)
+  sendRef.current=send
+  useLayoutEffect(()=>{
+   if(!editor)return
+   const hostEl=containerRef.current
+   let composing=false,composingUntil=0
+   const onCompStart=()=>{composing=true}
+   const onCompEnd=()=>{composing=false;composingUntil=Date.now()+10}
+   const onKeyCapture=(e:KeyboardEvent)=>{
+    if(e.key==='Enter')enterHandledRef.current=false
+   }
+   // DSH may retain an inert overlay InputBar bound to the same shared LexicalEditor
+   // whose KEY_ENTER_COMMAND listener returns true early before wrappedKeyboard runs.
+   // When Enter wasn't handled by wrappedKeyboard or IME/Shift+Enter, submit cleanly here.
+   const onKeyBubble=(e:KeyboardEvent)=>{
+    if(e.key!=='Enter'||enterHandledRef.current||e.repeat)return
+    if(e.shiftKey||e.altKey||e.getModifierState('AltGraph')||(e.ctrlKey&&e.metaKey))return
+    if(composing||e.isComposing||e.keyCode===229||Date.now()<composingUntil||editor.isComposing())return
+    if(!editableRef.current||pending.current)return
+    const host=hostEl?.querySelector<HTMLElement>('[data-composer-input]')??null
+    if(!host||!(e.target instanceof Node)||!host.contains(e.target))return
+    const kb=keyboardRef.current
+    if(kb&&kb.arbitrate('enter',false)!=='pass')return
+    e.preventDefault()
+    void sendRef.current()
+   }
+   hostEl?.addEventListener('compositionstart',onCompStart,true)
+   hostEl?.addEventListener('compositionend',onCompEnd,true)
+   hostEl?.addEventListener('keydown',onKeyCapture,true)
+   hostEl?.addEventListener('keydown',onKeyBubble,false)
+   const ensureOwner=()=>{
+    const host=containerRef.current?.querySelector<HTMLElement>('[data-composer-input]')??null
+    if(!host)return
+    if(editor.getRootElement()!==host)editor.setRootElement(host)
+    if(editor.isEditable()!==editableRef.current)editor.setEditable(editableRef.current)
+   }
+   ensureOwner()
+   const stopRoot=editor.registerRootListener((nextRoot:HTMLElement|null)=>{
+    const host=containerRef.current?.querySelector<HTMLElement>('[data-composer-input]')??null
+    if(host&&nextRoot!==host)queueMicrotask(ensureOwner)
+   })
+   const stopEditable=editor.registerEditableListener((isEditable:boolean)=>{
+    const host=containerRef.current?.querySelector<HTMLElement>('[data-composer-input]')??null
+    if(host&&editor.getRootElement()===host&&isEditable!==editableRef.current)queueMicrotask(ensureOwner)
+   })
+   return ()=>{
+    hostEl?.removeEventListener('compositionstart',onCompStart,true)
+    hostEl?.removeEventListener('compositionend',onCompEnd,true)
+    hostEl?.removeEventListener('keydown',onKeyCapture,true)
+    hostEl?.removeEventListener('keydown',onKeyBubble,false)
+    stopRoot();stopEditable()
+   }
+  },[editor])
+  useLayoutEffect(()=>{
+   if(!editor)return
+   const host=containerRef.current?.querySelector<HTMLElement>('[data-composer-input]')??null
+   if(host&&editor.getRootElement()===host&&editor.isEditable()!==shouldBeEditable)editor.setEditable(shouldBeEditable)
+  },[editor,shouldBeEditable])
+
+  const {blocked:_blocked,onRequestWorkspace:_onRequestWorkspace,accessory:_accessory,...restProps}=props
+  return <div ref={containerRef} className="cluskit-composer" data-cluskit-session-ui>
+   <StockInputBar
+    {...restProps}
+    t={wrappedT}
+    keyboard={wrappedKeyboard}
+    addFiles={wrappedAddFiles}
+    useInput={wrappedUseInput}
+    useNotices={wrappedUseNotices}
+    toggleCommandMenu={toggleFilePicker}
+    renderSlot={wrappedRenderSlot}
+    renderSlotChain={wrappedRenderSlotChain as never}
+    disabled={!enabled||unavailable}
+    stop={undefined}
+    retry={undefined}
+    {...(accessory?{accessory}:{})}
+    placeholder={supplement?'将内容和附件直接保存到任务':'向运维助手发送消息'}
+   />
   </div>
- </div>
+ }
 }

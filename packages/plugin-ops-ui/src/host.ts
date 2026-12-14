@@ -35,7 +35,7 @@ async function privateWorkspace(){
  return prepareWorkspace(['cluskit','workspaces','assistant'],'untrusted_assistant_workspace')
 }
 export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId:string)=>Promise<void>}={}){
- const db=ctx.cluskitDb,splitUi=db.controlPlane?.role==='ui'
+ const db=ctx.cluskitDb
  const authorized=()=>db.readTx(assistantId)
  const nativeDefault=()=>ctx.get('agentDefaultModel')?.currentSelection()
  const currentTurns=new WeakMap<Agent,TurnModel>()
@@ -280,18 +280,10 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
     .catch(error=>{if(!closed)ctx.logger.warn('Cluskit followup remains queued',error)})
   })
  }
- function attachFollowups(sessionId:string){
-  if(!splitUi)return
-  selectedFollowups=sessionId
-  scheduleFollowups(true)
- }
- const subscribe=db.onWriteCommit
- if(splitUi&&subscribe)ctx.effect(()=>subscribe.call(db,()=>{scheduleFollowups()}),'Cluskit: observe followup queue notifications')
+ function attachFollowups(_sessionId:string){}
  ctx.effect(()=>()=>{closed=true;childRecords.clear();pumps.clear()})
  return {service,admission,workers,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
-  // An owner RPC has explicitly submitted or resumed a queued followup.
-  if(splitUi&&sessionId===selectedFollowups)scheduleFollowups(true)
-  else wakeFollowup(sessionId)
+  wakeFollowup(sessionId)
  }}
 }
 export type OpsUiHost=ReturnType<typeof installOpsUiHost>

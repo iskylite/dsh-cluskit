@@ -10,7 +10,7 @@ import {desktopName,desktopId,productVersion,packageVersion,upstreamRelease} fro
 const root=resolve(import.meta.dirname,'../..')
 const web='third_party/deepseek-harness/packages/bundle/web-app'
 const plugins=['bundle-cluskit','plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']
-const inputs=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml','patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch']
+const inputs=['package.json','pnpm-lock.yaml','pnpm-workspace.yaml']
 const read=file=>JSON.parse(readFileSync(file,'utf8'))
 const copy=(source,output)=>cpSync(source,output,{recursive:true,filter:path=>{
   if(['.DS_Store','node_modules','.git'].includes(basename(path))||basename(path).startsWith('._')||path.endsWith('.tsbuildinfo'))return false

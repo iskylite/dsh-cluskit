@@ -1,5 +1,3 @@
-import {splitAdmissionGuard} from './assistant-readiness.ts'
-import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {reviewChoices} from './assistant-file-review.ts'
 import {randomUUID} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
@@ -92,8 +90,6 @@ export async function runAssistantRouter(llm:LlmRuntime,route:NonNullable<Return
 
 export function installAssistantAdmission(ctx:Context){
  const db=ctx.cluskitDb,inbox=db.assistantInbox
- const beforeNew=splitAdmissionGuard(db.controlPlane,resolveDshHome)
- const webSplit=db.controlPlane?.role==='ui'&&db.controlPlane.cognition?.profile==='cluskit-web'
  let closed=false
  const projections=new Map<string,Promise<void>>()
  const authority=(sessionId:string)=>db.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx)})
@@ -192,7 +188,7 @@ export function installAssistantAdmission(ctx:Context){
    WHERE p.kind='reply' AND ${assistantObjectScopeSql('projection','p.projection_id')} AND NOT EXISTS
    (SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL) ORDER BY p.rowid DESC LIMIT 100`).all(sessionId,sessionId))
   const reviewFiles=db.readTx(tx=>[...new Set(origins.flatMap(o=>(o.source==='prompt'||o.source==='model')&&o.root?[o.root]:[]))].flatMap(root=>reviewChoices(tx,sessionId,root)))
-  return {items,...webSplit?{webSplit:true}:{},pendingCount,deferredCount,unresolvedAttempts,modelUnavailable,messageStates,origins,waiting,splitRoots,...reviewFiles.length?{reviewFiles}:{},
+  return {items,pendingCount,deferredCount,unresolvedAttempts,modelUnavailable,messageStates,origins,waiting,splitRoots,...reviewFiles.length?{reviewFiles}:{},
    deliveryPending:undelivered.length>0,deliveryRoots:undelivered.flatMap(row=>typeof row.root==="string"?[row.root]:[]),...items.length===limit?{nextCursor:items[0]!.projectionId}:{}}
  }
  async function projectBatch(sessionId:string,items:AssistantProjection[],generation:number){
@@ -302,28 +298,13 @@ export function installAssistantAdmission(ctx:Context){
   if(!inbox)throw Error('assistant_admission_unavailable')
   authority(q.sessionId)
   // Persist the input first. A native conversation default is not an assistant role selection.
-  const receipt=inbox.admit(q,unconfiguredRouterRevision,beforeNew)
+  const receipt=inbox.admit(q,unconfiguredRouterRevision)
   try{db.writeTx(tx=>seedPolicy(tx,undefined,Date.now()))}
   catch{ctx.logger.warn('Cluskit input is saved; model policy could not be initialized')}
   void project(q.sessionId).catch(()=>{})
   if(!receipt.duplicate)wake(q.sessionId)
   return receipt
  }
- // The split UI alone appends display records. Peer commits never resolve a
- // cold root or launch an Agent; unopened displays keep their durable outbox.
- let projectionQueued=false
- if(db.controlPlane?.role==='ui'&&db.onWriteCommit)ctx.effect(()=>db.onWriteCommit!(()=>{
-  if(closed||projectionQueued)return
-  projectionQueued=true
-  queueMicrotask(()=>{projectionQueued=false;if(closed)return
-   const current=db.assistantIdentity?.current()?.displaySessionId
-   if(!current||!ctx.sessions.get(SessionId(current)))return
-   const dirty=db.readTx(tx=>Boolean(tx.prepare(`SELECT 1 FROM assistant_projection_outbox p JOIN assistant_projection_owners o USING(projection_id)
-    JOIN assistant_display_bindings b ON b.assistant_id=o.assistant_id WHERE b.display_session_id=? AND NOT EXISTS
-    (SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL) LIMIT 1`).get(current,current)))
-   if(dirty)void project(current).catch(()=>{})
-  })
- }),'Cluskit: project daemon output into the owned display')
  ctx.effect(()=>()=>{closed=true})
  function retry(input:string|RouterControlCommand){
   const sessionId=typeof input==='string'?input:input.sessionId
@@ -335,7 +316,6 @@ export function installAssistantAdmission(ctx:Context){
   }
   // The legacy embedded action is unambiguous only for a single failure.
   // Queue that exact preview so arrivals before the pump cannot be swept in.
-  if(db.controlPlane?.role==='ui')throw Error('router_command_preview_required')
   const preview=db.router?.controlPreview({sessionId,kind:'retry'})
   if(preview&&preview.inputIds.length>1)throw Error('router_command_preview_required')
   if(preview?.inputIds.length)db.router!.submitControl({...preview,requestKey:randomUUID()})

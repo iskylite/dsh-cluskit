@@ -32,7 +32,7 @@ async function settledNativeLayout(page:Page){
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"],[data-composer-input]')??null),
+    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card?.querySelector('[data-composer-card]')??card),input:item(card?.querySelector('[data-composer-input]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -111,14 +111,14 @@ test('logical assistant keeps its active task, native question and private Sourc
   const dock=page.getByTestId('cluskit-todo-panel'),hero=page.locator('[data-cluskit-hero-notice]')
   await expect(dock.or(hero).filter({visible:true}).first()).toBeVisible({timeout:20000})
   if(await dock.isVisible()){
-   const details=dock.getByRole('button',{name:/查看详情/u})
+   const details=dock.getByRole('button',{name:/查看详情/u}).first()
    if(!await details.isVisible())await dock.getByRole('button',{name:/^任务/u}).click()
    await details.click()
   }else{
    const task=hero.getByTestId('cluskit-activity-task').filter({hasText:taskId})
    if(!await task.isVisible())await hero.getByRole('button',{name:'运维任务',exact:true}).click()
    await expect(task).toBeVisible({timeout:15000})
-   await task.getByRole('button',{name:/查看详情/u}).click()
+   await task.getByRole('button',{name:/查看详情/u}).first().click()
   }
   const panel=page.getByTestId('cluskit-runtime-task')
   await expect(panel).toBeVisible()
@@ -147,8 +147,8 @@ test('logical assistant keeps its active task, native question and private Sourc
   const policy=await rpc<{revision:number}>('cluskit.ui/policySettings',{}),route={provider,model}
   await rpc('cluskit.ui/savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   phase='native task admission and pending question'
-  await page.getByRole('textbox',{name:'运维助手消息',exact:true}).fill(initial)
-  await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
+  await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(initial)
+  await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   await expect.poll(()=>audit(db=>Number(db.prepare('SELECT count(*) n FROM tasks').get()!.n))).toBe(1)
   const taskId=audit(db=>String(db.prepare('SELECT id FROM tasks').get()!.id))
   let panel=await openTask(taskId)
@@ -220,7 +220,7 @@ test('logical assistant keeps its active task, native question and private Sourc
   // and InputHub on this still-open Session; historical plugin records remain.
   await page.getByRole('button',{name:/^Select model(?:, current.*)?$|^选择模型/iu}).click()
   await page.getByRole('menuitemradio',{name:model,exact:true}).click()
-  await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
+  await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveCount(0)
   await nativeComposer(page).fill(ordinaryInput);await ordinarySend(page).click()
   await expect(page.getByText(ordinaryReply,{exact:true})).toBeVisible({timeout:20000})
   const assertOrdinaryWire=()=>{

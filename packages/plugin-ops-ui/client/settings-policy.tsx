@@ -1,7 +1,8 @@
 import {useEffect,useId,useRef,useState} from 'react'
-import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {probeOutcome,probePreview} from './settings-probe.ts'
 import {DshSelect} from './dsh-select.tsx'
+import {SettingsDisclosure} from './settings-controls.tsx'
 import type {ModelChoice,PolicyDraft,PolicyProbeResult,PolicySettingsSnapshot,Role,SettingsRoute} from '../src/settings-policy.ts'
 import type {PolicyMode} from '../src/policy.ts'
 import './settings-policy.css'
@@ -92,7 +93,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   return ()=>{pending.current?.abort();pending.current=null}
  },[call])
  const loadLatest=async(signal:AbortSignal)=>call<PolicySettingsSnapshot>('cluskit.ui/policySettings',{},signal)
- const run=async(action:'save'|'probe'|'refresh')=>{
+ const run=async(action:'save'|'probe'|'refresh'|'rollback',targetRevision?:number)=>{
   if(pending.current&&busy)return
   pending.current?.abort()
   const c=new AbortController()
@@ -110,6 +111,13 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    if(action==='probe'){
     const response=await call<PolicyProbeResult>('cluskit.ui/probePolicySettings',requested,c.signal)
     if(!c.signal.aborted)probes(response)
+   }else if(action==='rollback'&&targetRevision!==undefined){
+    const response=await call<State>('cluskit.ui/rollbackPolicySettings',{targetRevision,expectedRevision:before.revision},c.signal)
+    if(!c.signal.aborted){
+     setBefore({...before,...response});setDraft(response.draft)
+     setNote(`已将策略回滚至版本 v${targetRevision}（对新任务或下一回合生效）。`)
+     onSaved?.()
+    }
    }else{
     const response=await call<State>('cluskit.ui/savePolicySettings',requested,c.signal)
     if(!c.signal.aborted){
@@ -181,6 +189,19 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
      <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||same(draft,before.draft)}>保存策略</Button>
     </div>
    </div>
+   {before.history.length>0&&<SettingsDisclosure title={`策略修订历史（${before.history.length} 条）`} className="cluskit-policy-history">
+    <ul className="cluskit-policy-history-list">
+     {before.history.map(item=><li key={item.revision}>
+      <div>
+       <strong>v{item.revision} · {modes[item.draft.mode][0]}{item.revision===before.revision&&' '}</strong>
+       {item.revision===before.revision&&<Tag tone="info">当前待生效/生效版</Tag>}
+       <p>路由：{label(before.models,item.draft.router)} · 执行：{label(before.models,item.draft.worker)}</p>
+       <p>{item.note||'策略修订'} · {new Date(item.createdAt).toLocaleString('zh-CN',{hour12:false})}</p>
+      </div>
+      {item.revision!==before.revision&&<Button size="sm" variant="outline" disabled={locked||!!conflict} onClick={()=>void run('rollback',item.revision)}>回滚到此版本</Button>}
+     </li>)}
+    </ul>
+   </SettingsDisclosure>}
   </div>
  </section>
 }

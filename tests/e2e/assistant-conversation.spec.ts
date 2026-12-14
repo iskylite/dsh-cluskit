@@ -109,7 +109,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   host=await startHost(profile,{CLUSKIT_CHAT_FIXTURE:key})
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  const input=page.getByLabel('运维助手消息')
+  const input=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(input).toBeEditable({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)
   const rpc=async(method:string,request:object)=>{
@@ -162,7 +162,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await expect(panel.locator('[data-chat-flow]')).toBeVisible()
   const alignedWidth=async()=>{
    const messages=(await panel.locator('[data-chat-flow]').boundingBox())!
-   const composer=(await panel.locator('.cluskit-composer').boundingBox())!
+   const composer=(await panel.locator('.cluskit-composer [data-composer-card]').boundingBox())!
    // DSH insets the transcript 16px on either side of the composer.
    expect(messages.x-composer.x).toBeCloseTo(16,0)
    expect(composer.width-messages.width).toBeCloseTo(32,0)
@@ -209,7 +209,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   expect(audit('SELECT cause_kind FROM task_runs')).toEqual([{cause_kind:'admission'}])
   expect(audit('SELECT count(*) n FROM ops_operations')).toEqual([{n:0}])
   const pendingList=panel.getByTestId('cluskit-todo-panel')
-  const openList=pendingList.getByRole('button',{name:/^任务清单/})
+  const openList=pendingList.getByRole('button',{name:/^任务/})
   if(await openList.getAttribute('aria-expanded')!=='true')await openList.click()
   await pendingList.getByRole('button',{name:'查看详情：节点编号示例',exact:true}).click()
   const task=right.getByTestId('cluskit-runtime-task')
@@ -244,7 +244,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await input.fill('保留此草稿，不自动提交')
   await right.getByRole('button',{name:'在对话中引用续办'}).click()
   await expect(input).toBeFocused()
-  await expect(input).toHaveValue('保留此草稿，不自动提交')
+  await expect(input).toHaveText('保留此草稿，不自动提交')
   await expect(panel.locator('.cluskit-task-reference')).toContainText('节点编号示例')
   await panel.getByRole('button',{name:'取消引用'}).click()
   await input.clear()
@@ -317,17 +317,17 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   }
   expect(calls).toEqual(beforeReload)
   const todo=panel.getByTestId('cluskit-todo-panel')
-  await todo.getByRole('button',{name:/^任务清单/}).click()
+  await todo.getByRole('button',{name:/^任务/}).click()
   const row=todo.getByRole('listitem').filter({hasText:'节点编号示例'})
   await row.getByRole('button',{name:'定位原消息'}).click()
   await expect(panel.locator('[data-chat-flow-kind="user"][data-cluskit-focus-turn]')).toContainText(request)
   await input.fill('保留这份草稿')
   await row.getByRole('button',{name:'引用续办'}).click()
   await expect(input).toBeFocused()
-  await expect(input).toHaveValue('保留这份草稿')
+  await expect(input).toHaveText('保留这份草稿')
   await expect(panel.locator('.cluskit-task-reference')).toContainText('节点编号示例')
   expect(calls).toEqual(beforeReload)
-  await todo.getByRole('button',{name:/^任务清单/}).click()
+  await todo.getByRole('button',{name:/^任务/}).click()
   const picker=panel.getByRole('button',{name:'引用任务',exact:true})
   const pickTask=async()=>{
    await picker.click()

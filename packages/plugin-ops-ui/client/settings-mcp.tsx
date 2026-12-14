@@ -14,7 +14,7 @@ import {configSummary,connectionHealth,emptyDraft,fromConnection,makeSave,messag
  type ConnectionRow,type Draft,type EndpointDraft,type ScopeDraft,type SecretField,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'
 
-type Method='list'|'preview'|'save'|'handshake'|'syncTools'|'saveToolScope'|'reviewToolSemantics'|'reviewBenchmarkAction'|'debug'
+type Method='list'|'preview'|'save'|'setEnabled'|'handshake'|'syncTools'|'saveToolScope'|'reviewToolSemantics'|'reviewBenchmarkAction'|'debug'
 type Invoke=<T>(method:Method,request?:object,signal?:AbortSignal)=>Promise<T>
 function mcpInvoke(connection:ConnectionHandle):Invoke{
  return async<T,>(method:Method,request?:object,signal?:AbortSignal)=>{
@@ -360,6 +360,27 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   catch(e){if(!c.signal.aborted)setError(message(e));return undefined}
  },[invoke])
  useEffect(()=>{void refresh();return ()=>{current.current?.abort();mutation.current?.abort()}},[refresh])
+ async function toggleEnabled(row:ConnectionRow){
+  if(mutation.current)return
+  const c=new AbortController();mutation.current=c;setBusy(row.connectionId);setError('');setNote('')
+  try{
+   const next=!row.enabled
+   await invoke('setEnabled',{connectionId:row.connectionId,revision:row.revision,enabled:next},c.signal)
+   if(c.signal.aborted)return
+   await refresh()
+   if(!c.signal.aborted)setNote(next?'已重新启用 MCP 服务（需重新测试连接并同步工具）。':'已停用 MCP 服务，所有会话暂停调用。')
+  }catch(e){if(!c.signal.aborted)setError(message(e))}
+  finally{if(mutation.current===c){mutation.current=undefined;if(!c.signal.aborted)setBusy('')}}
+ }
+ async function offlineCheck(row:ConnectionRow){
+  if(mutation.current)return
+  const c=new AbortController();mutation.current=c;setBusy(row.connectionId);setError('');setNote('')
+  try{
+   const receipt=await invoke<{digest:string}>('preview',{config:row.config},c.signal)
+   if(!c.signal.aborted)setNote(`「${row.name}」离线预检通过（摘要 ${receipt.digest.slice(0,10)}…），未启动或连接远端。`)
+  }catch(e){if(!c.signal.aborted)setError(message(e))}
+  finally{if(mutation.current===c){mutation.current=undefined;if(!c.signal.aborted)setBusy('')}}
+ }
  async function remote(row:ConnectionRow,method:'handshake'|'syncTools'){
   if(mutation.current)return
   const c=new AbortController();mutation.current=c;setBusy(row.connectionId);setError('');setNote('')
@@ -437,6 +458,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
     {health.detail&&<p className="ckm-alert" role="alert">{health.detail}</p>}
     <div className="ckm-card-buttons"><Button size="sm" variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
+     <Button size="sm" variant="outline" disabled={blocked} onClick={()=>void offlineCheck(row)}>离线预检</Button>
+     <Button size="sm" variant="outline" disabled={blocked} onClick={()=>void toggleEnabled(row)}>{row.enabled?'停用服务':'启用服务'}</Button>
      <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
      <Button size="sm" variant="primary" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':'同步工具列表'}</Button>
     </div>

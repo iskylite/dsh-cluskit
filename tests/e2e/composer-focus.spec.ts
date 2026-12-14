@@ -13,9 +13,9 @@ test('assistant editor matches DSH focus on click and keyboard navigation',async
   await native.click()
   const caret=await native.evaluate(el=>getComputedStyle(el).caretColor)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  const editor=page.getByRole('textbox',{name:'运维助手消息'})
+  const editor=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(editor).toBeEnabled({timeout:15000})
-  const card=page.locator('.cluskit-composer')
+  const card=page.locator('.cluskit-composer [data-composer-card]')
   const shadow=await card.evaluate(el=>getComputedStyle(el).boxShadow)
   const checkFocus=async()=>{
    await expect(editor).toBeFocused()

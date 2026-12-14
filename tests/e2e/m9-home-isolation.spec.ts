@@ -35,7 +35,7 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   expect(ordinary).toBeTruthy()
   await expect(workspacePicker(page)).toBeVisible()
   await expect(agentPreset(page)).toBeVisible()
-  const nativeCard=page.locator('[data-composer-card]')
+  const nativeCard=page.locator('[data-composer-card]:not(.cluskit-composer [data-composer-card])')
   const appearance=(element:Element)=>{
    const style=getComputedStyle(element)
    return {borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding,width:element.getBoundingClientRect().width}
@@ -71,11 +71,12 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   expect(id).not.toBe(ordinary)
   // rc.1 leaves a hidden native workspace picker mounted during the assistant
   // panel. Measure the visible composer instead of that zero-sized placeholder.
-  const assistantInput=page.getByRole('textbox',{name:'运维助手消息',exact:true})
-  const assistantCard=page.locator('.cluskit-composer').filter({has:assistantInput})
+  const assistantInput=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
+  const assistantCard=page.locator('.cluskit-composer [data-composer-card]').filter({has:page.locator('[data-composer-input][contenteditable="true"]')})
+  const assistantCardWrap=page.locator('.cluskit-composer').filter({has:page.locator('[data-composer-input][contenteditable="true"]')})
   await expect(assistantInput).toBeEditable()
   await expect(nativeCard).toBeHidden()
-  await expect(assistantCard).toBeVisible()
+  await expect(assistantCardWrap).toBeVisible()
   expect(await assistantCard.evaluate(appearance)).toEqual(nativeAppearance)
   await page.screenshot({path:info.outputPath('assistant-composer.png')})
   await assistantInput.fill('运维助手独立草稿')
@@ -83,7 +84,7 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   await assertOrdinary()
   for(const panel of [plugins(page),schedules(page)]){
    expect(await open()).toBe(id)
-   await expect(assistantInput).toHaveValue('运维助手独立草稿')
+   await expect(assistantInput).toHaveText('运维助手独立草稿')
    await panel.click()
    await expect(panel).toHaveAttribute('aria-current','page')
    await newNativeSession(page).click()

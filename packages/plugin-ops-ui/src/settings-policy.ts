@@ -3,12 +3,13 @@ import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import {ReasoningEffortId,type LlmResolvedModelInfo} from '@deepseek-ai/dsh-llm'
 import {resolvePolicyOutputReserve} from '@cluskit/plugin-rsi-eval'
 import {fields,revision} from './contract.ts'
-import {assertNotQuarantined,decodeRoute,encodeRoute,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
+import {assertNotQuarantined,decodeRoute,encodeRoute,getPolicyRevisionIn,listPolicyHistoryIn,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
 
 export type Role='router'|'worker'|'eval'
 export const roles=['router','worker','eval'] as const
 export interface SettingsRoute {provider:string;model:string;reasoningEffort?:string}
 export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
+export interface PolicyRevisionEntry {revision:number;draft:PolicyDraft;note:string;createdAt:number}
 export interface ModelChoice {
  provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;blockedReason?:string;nativeToolUpdates:boolean;
  efforts:readonly {id:string;name:string}[];defaultEffort?:string
@@ -16,7 +17,7 @@ export interface ModelChoice {
 export interface PolicySettingsSnapshot {
  /** The UI process probes its own route, not the separate daemon's route. */
  localProbeOnly?:true
- revision:number;active:PolicyDraft;draft:PolicyDraft;models:ModelChoice[];unavailable:number;quarantined:boolean;
+ revision:number;active:PolicyDraft;draft:PolicyDraft;history:PolicyRevisionEntry[];models:ModelChoice[];unavailable:number;quarantined:boolean;
 }
 export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed';notSent?:'route'|'capabilities'|'catalog'}[]}
 const token=(s:unknown,max:number)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\x00-\x20\x7f]/u.test(s)
@@ -73,7 +74,8 @@ export function installPolicySettings(ctx:Context){
  function state(){
   return store.readTx(tx=>{
    const p=policyState(tx),isolation=tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine
-   return {...store.controlPlane?.role==='ui'?{localProbeOnly:true as const}:{},active:draftOf(p.active),draft:draftOf(p.effectiveNext),revision:p.revision,quarantined:isolation!==0}
+   const history=listPolicyHistoryIn(tx).map(h=>({revision:h.revision,draft:draftOf(h.profile),note:h.note,createdAt:h.createdAt}))
+   return {...store.controlPlane?.role==='ui'?{localProbeOnly:true as const}:{},active:draftOf(p.active),draft:draftOf(p.effectiveNext),revision:p.revision,history,quarantined:isolation!==0}
   })
  }
  const fence=(expected:number)=>store.readTx(tx=>{
@@ -154,7 +156,35 @@ export function installPolicySettings(ctx:Context){
      worker:q.worker&&encodeRoute(q.worker),eval:q.eval&&encodeRoute(q.eval),
     }
     const saved=stageDetailedPolicy(tx,next,q.expectedRevision,Date.now())
-    return {revision:saved.revision,active:draftOf(saved.active),draft:draftOf(saved.effectiveNext),quarantined:false}
+    const history=listPolicyHistoryIn(tx).map(h=>({revision:h.revision,draft:draftOf(h.profile),note:h.note,createdAt:h.createdAt}))
+    return {revision:saved.revision,active:draftOf(saved.active),draft:draftOf(saved.effectiveNext),history,quarantined:false}
+   })
+  },
+  async rollback(input:unknown,parent?:AbortSignal){
+   const q=fields(input,'targetRevision','expectedRevision')
+   const targetRev=revision(q.targetRevision,1),expectedRev=revision(q.expectedRevision,0)
+   const signal=bounded(parent)
+   const row=store.readTx(tx=>{
+    assertNotQuarantined(tx)
+    if(policyState(tx).revision!==expectedRev)throw Error('model_policy_revision_conflict')
+    const found=getPolicyRevisionIn(tx,targetRev)
+    if(!found)throw Error('model_policy_revision_not_found')
+    return found
+   })
+   const target={
+    mode:row.profile.mode,
+    router:decodeRoute(row.profile.router),
+    worker:decodeRoute(row.profile.worker),
+    eval:decodeRoute(row.profile.eval),
+   }
+   const selected=target.mode==='deterministic_only'?[]:distinct({...target,router:target.mode==='single_model'?null:target.router})
+   const verified=await Promise.all(selected.map(async({route})=>({provider:route.provider,kind:await verify(route,signal,false)})))
+   signal.throwIfAborted()
+   return store.writeTx(tx=>{
+    for(const {provider,kind} of verified)assertSameKind(provider,kind)
+    const saved=stageDetailedPolicy(tx,row.profile,expectedRev,Date.now(),`回滚至版本 v${targetRev}`)
+    const history=listPolicyHistoryIn(tx).map(h=>({revision:h.revision,draft:draftOf(h.profile),note:h.note,createdAt:h.createdAt}))
+    return {revision:saved.revision,active:draftOf(saved.active),draft:draftOf(saved.effectiveNext),history,quarantined:false}
    })
   },
   async probe(input:unknown,parent?:AbortSignal):Promise<PolicyProbeResult>{

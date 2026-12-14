@@ -14,7 +14,7 @@ test('助手轨迹只在助手内显示，空态、自然语言、草稿与未�
   await expect(tab).toHaveCount(0)
   await expect(page.locator('[data-conversation-tabs]:visible')).toHaveCount(0)
   await page.getByTestId('cluskit-assistant-entry').click()
-  const composer=page.getByLabel('运维助手消息')
+  const composer=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   const conversation=page.locator('.cluskit-panel [data-conversation-tabs]').getByRole('tab',{name:/^(Chat|对话)$/})
   await expect(composer).toHaveCount(1)
   await expect(tab).toHaveCount(1)
@@ -24,7 +24,7 @@ test('助手轨迹只在助手内显示，空态、自然语言、草稿与未�
   await conversation.click()
   const text='仅说明巡检的用途，不执行任何操作。'
   await composer.fill(text)
-  await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
+  await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:text})).toBeVisible({timeout:12000})
   await composer.fill('留在原生输入框里的草稿')
   await tab.click()
@@ -53,8 +53,8 @@ test('轨迹断线重试原页，游标失效时保留记录，明确重新加�
   await openWithAuth(page,context,host,true)
   await page.getByTestId('cluskit-assistant-entry').click()
   const text='解释空闲检查的含义。'
-  await page.getByLabel('运维助手消息').fill(text)
-  await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
+  await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(text)
+  await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:text})).toBeVisible({timeout:12000})
   let injected='',denied='',loads=0
   const before:string[]=[]
@@ -109,8 +109,8 @@ test('自定义时间段用日历与时钟取时，应用后空结果清空右�
   await openWithAuth(page,context,host,true)
   await page.getByTestId('cluskit-assistant-entry').click()
   const text='仅说明巡检的用途，不执行任何操作。'
-  await page.getByLabel('运维助手消息').fill(text)
-  await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
+  await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(text)
+  await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:text})).toBeVisible({timeout:12000})
   await page.getByRole('tab',{name:'轨迹',exact:true}).click()
   const view=page.getByTestId('cluskit-trajectory')

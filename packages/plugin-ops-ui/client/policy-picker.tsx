@@ -1,6 +1,6 @@
 import {
  IconBranchOutlineMedium,IconBranchOutlineRegular,IconLayersOutlineMedium,IconLayersOutlineRegular,
- IconSettingsOutlineRegular,IconSlidersTwoOutlineMedium,IconSlidersTwoOutlineRegular,
+ IconSettingsOutlineRegular,IconSlidersTwoOutlineMedium,IconSlidersTwoOutlineRegular,IconWarningOutlineRegular,Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {PolicyMode,PolicyState} from '../src/policy.ts'
 import {DshSelect,type DshSelectOption} from './dsh-select.tsx'
@@ -19,11 +19,12 @@ type Props={
  disabled:boolean
  pending:boolean
  error:string|null
+ onDismissError?:()=>void
  onSelect:(mode:PolicyMode)=>void
  onConfigure:()=>void
 }
 
-export function PolicyPicker({state,disabled,pending,error,onSelect,onConfigure}:Props){
+export function PolicyPicker({state,disabled,pending,error,onDismissError,onSelect,onConfigure}:Props){
  const detail=describeNextPolicy(state)
  return <div className="cluskit-policy" data-testid="cluskit-policy" data-cluskit-session-ui>
   <DshSelect value={state.effectiveNext.mode} label="路由策略" options={options} onChange={onSelect} disabled={disabled} pending={pending} variant="composer"
@@ -37,6 +38,6 @@ export function PolicyPicker({state,disabled,pending,error,onSelect,onConfigure}
     {detail.stagingNotice&&<p role="status">{detail.stagingNotice}</p>}
    </div>}
    footer={{label:'配置 ›',icon:<IconSettingsOutlineRegular/>,run:onConfigure}}/>
-  {error&&<span role="alert" className="cluskit-error">{error}</span>}
+  {error&&<Toast text={error} icon={<IconWarningOutlineRegular/>} onDone={onDismissError??(()=>{})}/>}
  </div>
 }

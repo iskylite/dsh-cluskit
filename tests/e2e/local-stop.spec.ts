@@ -20,8 +20,8 @@ async function assistant(p:Page){
  expect(navigation.ok()).toBe(true)
  const envelope=await navigation.json() as {result?:{ok?:boolean}}
  expect(envelope.result?.ok).toBe(true)
- await expect(p.getByLabel('运维助手消息',{exact:true})).toHaveCount(1)
- await expect(p.getByLabel('运维助手消息',{exact:true})).toBeVisible()
+ await expect(p.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveCount(1)
+ await expect(p.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeVisible()
  await expect(policy(p)).toBeVisible()
  await expect(summary(p)).toHaveCount(0)
 }
@@ -46,8 +46,8 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
   host=await startHost(profile)
   await openWithAuth(page,context,host,false);await assistant(page)
   const todo=page.getByTestId('cluskit-todo-panel'),pane=page.locator('[data-sidebar-right-session]')
-  await todo.getByRole('button',{name:/任务清单/u}).click()
-  await todo.getByRole('button',{name:/查看详情/u}).click()
+  await todo.getByRole('button',{name:/^任务/u}).click()
+  await todo.getByRole('button',{name:/查看详情/u}).first().click()
   const button=pane.getByRole('button',{name:'停止本地推进',exact:true}),modal=page.getByRole('dialog',{name:/停止本地推进/u})
   await expect(button).toBeVisible()
   await expect(todo.getByRole('button',{name:/停止本地/u})).toHaveCount(0)

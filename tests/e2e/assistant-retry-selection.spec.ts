@@ -52,7 +52,7 @@ test('offline messages stay deferred until the owner selects two across pages an
   host=await startHost(profile,{CLUSKIT_RETRY_FIXTURE:'local-only'})
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  await expect(page.getByLabel('运维助手消息')).toBeEditable({timeout:20000})
+  await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeEditable({timeout:20000})
   const sessionId=assistantIdentity(profile.home)!
   async function rpc(method:string,request:object,ok=true){
    const response=await page.request.post(host!.origin+'/api/cluskit.ui/'+method,{headers:{origin:host!.origin},

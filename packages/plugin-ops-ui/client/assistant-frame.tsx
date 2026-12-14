@@ -1,4 +1,4 @@
-import {useEffect,useMemo,type ComponentType} from 'react'
+import {useEffect,useMemo,type ComponentType,type ReactNode} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {ConversationSessionHeaderSlotProps,ConversationSessionSlotProps,ViewTab,ConversationSlotProps,ConversationContentInputProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -9,7 +9,8 @@ import {AssistantTrajectory,type ActivityCall,type ActivityDock} from './assista
 import {requestActivityLocate} from './assistant-locate.ts'
 import type {AssistantStore} from './model.ts'
 import {withCardTail} from './biz-cards.tsx'
-import {withAssistantFlow,withAssistantBubble,type StreamCall} from './assistant-bubbles.tsx'
+import {withAssistantFlow,withAssistantBubble,type StreamCall,type FeedbackCall} from './assistant-bubbles.tsx'
+import {withAssistantInputBar,type AssistantComposerDeps} from './assistant-composer.tsx'
 
 export const assistantTitle='运维助手'
 
@@ -95,21 +96,30 @@ function useRightbarProps(props:RightbarSeatProps,sidebar:Context['sidebarRight'
 // Supply only this occurrence's views. Keep the native width control untouched.
 function useConversationBody({renderSlot,renderFactorySlot}:ConversationSlotProps){
  const views=useMemo(()=>function AssistantViews(){
-  const render=renderSlot as unknown as (name:string,owner:object)=>React.ReactNode
+  const render=renderSlot as unknown as (name:string,owner:object)=>ReactNode
   return render('cluskit.conversation.session',{})
  },[renderSlot])
  return {openWorkspace:async()=>{},renderFactorySlot:(key:'conversation.content',input:ConversationContentInputProps,options:{slots?:object})=>
   renderFactorySlot(key,input,{...options,slots:{...options?.slots,views}})}
 }
 
-// DSH allows only one declarer per child slot. Mount the native frame and
-// sidebar under panel-local names, retaining DSH's stores and injections.
-export function mountAssistantFrame(slots:SlotRegistry,sidebar:Context['sidebarRight'],call:StreamCall&ActivityCall,assistantStore:AssistantStore,dock:ActivityDock){
+// DSH allows only one declarer per child slot. Mount the native frame,
+// assistant native InputBar and sidebar under panel-local names, retaining DSH's stores.
+export function mountAssistantFrame(
+ slots:SlotRegistry,
+ sidebar:Context['sidebarRight'],
+ call:StreamCall&ActivityCall&FeedbackCall,
+ assistantStore:AssistantStore,
+ dock:ActivityDock,
+ composerDeps:AssistantComposerDeps,
+){
  type Key=Parameters<SlotRegistry['entriesOfSlot']>[0]
- type Render=(key:string,...args:unknown[])=>React.ReactNode
+ type Render=(key:string,...args:unknown[])=>ReactNode
  type Props={renderSlot:Render;renderSlotChain?:Render}
  const releases:(()=>void)[]=[]
  const local=(key:string)=>'cluskit.'+key
+ const register=slots.register as (options:object,component:ComponentType<Props>)=>()=>void
+
  function mount(key:Key,name:string){
   for(const entry of slots.entriesOfSlot(key)){
    const {component,children,options,store,locale,inject,select}=entry
@@ -137,28 +147,43 @@ export function mountAssistantFrame(slots:SlotRegistry,sidebar:Context['sidebarR
     return <><View {...props}/>{blank&&selected===activityView&&
      <AssistantTrajectory key={current.sessionId} sessionId={current.sessionId} call={call} store={assistantStore} dock={dock}/>}</>
    }
-   // Registry snapshots erase the individual component prop types.
-   const register=slots.register as (options:object,component:ComponentType<Props>)=>()=>void
    releases.push(register.call(slots,{
     name,...options,store,locale,inject,select,
     children:children&&{
      ...Object.fromEntries(childKeys.map(child=>[local(child),children[child]])),
      ...(key==='main.conversation'?{'cluskit.conversation.session':{kind:'single',scope:'session'}}:{}),
     },
-   },key==='conversation.session'?Session:key==='conversation.chat.flow'?withAssistantFlow(View,call):
+   },key==='conversation.session'?Session:key==='conversation.chat.flow'?withAssistantFlow(View,call,assistantStore):
      key==='conversation.chat.node'&&options.key==='assistant-step'?withAssistantBubble(View):
      key==='conversation.chat.node'&&options.key==='turn-tail'?withCardTail(View):View))
    for(const child of childKeys)mount(child,local(child))
   }
  }
+
+ function mountNativeInputBar(){
+  const stockBar=slots.entriesOfSlot('conversation.composer.bar')[0]
+  if(!stockBar)return
+  const BarComponent=withAssistantInputBar(stockBar.component as never,composerDeps) as unknown as ComponentType<Props>
+  const attachmentsSpec=stockBar.children?.['conversation.input.attachments']
+  releases.push(register.call(slots,{
+   name:'cluskit.conversation.composer.bar',
+   ...stockBar.options,
+   store:stockBar.store,
+   locale:stockBar.locale,
+   inject:stockBar.inject,
+   children:attachmentsSpec?{'cluskit.conversation.input.attachments':attachmentsSpec}:undefined,
+  },BarComponent))
+  if(attachmentsSpec)mount('conversation.input.attachments','cluskit.conversation.input.attachments')
+ }
+
  const dispose=()=>{for(const release of releases.reverse())release()}
  try{
   mount('main.conversation','cluskit.conversation')
   mount('conversation.session','cluskit.conversation.session')
   mount('rightbar.session','cluskit.rightbar')
-  const register=slots.register as (options:object,component:ComponentType<{sessionId:string}>)=>()=>void
+  mountNativeInputBar()
   releases.push(register.call(slots,{name:local('conversation.view'),id:activityView,order:10,label:'轨迹'},
-   ({sessionId})=><AssistantTrajectory key={sessionId} sessionId={sessionId} call={call} store={assistantStore} dock={dock}/>))
+   (({sessionId}:{sessionId:string})=><AssistantTrajectory key={sessionId} sessionId={sessionId} call={call} store={assistantStore} dock={dock}/>) as unknown as ComponentType<Props>))
  }catch(error){dispose();throw error}
  return dispose
 }

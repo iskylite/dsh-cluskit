@@ -163,28 +163,6 @@ it('a flush that races a newly admitted earlier timestamp finishes both passes w
   expect(f.pending().map(x=>x.projectionId)).toEqual([first.projectionId])
  }finally{await f.close()}
 })
-it('split UI post-commit: conflicting row remains pending, no self-queued replay or automatic retry',async()=>{
- const f=await fixture(true)
- try{
-  expect(f.store.controlPlane?.role).toBe('ui')
-  const first=f.payload[0]!
-  await f.place({...first,content:'冲突'})
-  const admission=f.start()
-  const reads=vi.spyOn(f.inbox,'outbox')
-  const changes=()=>f.store.readTx(tx=>tx.prepare('SELECT total_changes() AS n').get()!.n)
-  f.inbox.admit({sessionId:sid,clientMessageId:'post-commit',content:'触发投影'})
-  await new Promise<void>(resolve=>setImmediate(resolve))
-  await admission.whenIdle()
-  expect((await f.records()).map((p:any)=>p.content)).toEqual(['冲突',f.payload[1]!.content,'触发投影'])
-  expect(reads).toHaveBeenCalledTimes(1)
-  const count=changes()
-  for(let i=0;i<4;i++)await new Promise<void>(resolve=>setImmediate(resolve))
-  expect(reads).toHaveBeenCalledTimes(1)
-  expect(changes()).toBe(count)
-  reads.mockRestore()
-  expect(f.pending().map(p=>p.messageId)).toEqual([first.messageId])
- }finally{await f.close()}
-})
 it('the actual mark transaction rejects a stale generation even if the flush had a correct receipt',async()=>{
  const f=await fixture()
  try{

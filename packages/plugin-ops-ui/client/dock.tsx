@@ -206,7 +206,8 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    // presentation only and still follows the resolved navigation token.
    const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
    const title=event?'事件详情':dockKinds[kind]
-   return <span title={target?title+' · '+target.taskId:title}>{title}</span>
+   const shortId=target?.taskId?target.taskId.slice(-6):''
+   return <span title={target?title+' · '+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
   }
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: right-side tab body')
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},Title)),'Cluskit: right-side tab title')

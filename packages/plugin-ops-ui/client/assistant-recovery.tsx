@@ -27,7 +27,7 @@ interface RecoveryStatus {
  origins?:{messageId:string;root:string|null;source:'status'|'budget'|'model'|'receipt'|'prompt'|'record'}[]
  splitRoots?:string[]
  waiting?:{root:string;reason:keyof typeof waitLabels}[]
- webSplit?:boolean;messageStates?:MessageState[];deliveryRoots?:string[];deferredCount?:number;modelUnavailable?:boolean;deliveryPending?:boolean;pendingCount?:number;unresolvedAttempts?:UnresolvedRouterAttempt[]}
+ messageStates?:MessageState[];deliveryRoots?:string[];deferredCount?:number;modelUnavailable?:boolean;deliveryPending?:boolean;pendingCount?:number;unresolvedAttempts?:UnresolvedRouterAttempt[]}
 type Kind='retry'|'resolve_unknown'
 interface ControlPreview {items?:RetryItem[];nextCursor?:string;sessionId:string;kind:Kind;batchId?:string;attemptId?:string;previewDigest:string;expectedGeneration:number;expectedBindingRevision:number;expectedPolicyRevision:number;inputIds:string[]}
 interface ControlReceipt {requestKey:string;kind:Kind;state:'queued'|'settled';outcome?:'completed'|'rejected';error?:string}
@@ -172,8 +172,7 @@ function ReviewAttachments({inputId}:{inputId:string}){
   if(locked.current||!file.eligible)return
   locked.current=true;setBusy(file.key);setNotice('')
   try{await context.readFile(file);setNotice('已受理附件 '+file.ordinal+'，请查看处理记录。')}
-  catch(reason){setNotice(reason instanceof Error&&reason.message==='cluskit/web-companion-version'?'Web 后台未提供就绪信息，未提交读取请求。请使用同一版本重启两端后重试。':
-   reason instanceof Error&&reason.message==='cluskit/companion-not-ready'?'运维助手后台未就绪，未提交读取请求。请在后台恢复后重试。':'未确认附件 '+file.ordinal+' 是否受理，请先核对原消息记录。')}
+  catch{setNotice('未确认附件 '+file.ordinal+' 是否受理，请先核对原消息记录。')}
   finally{locked.current=false;setBusy('')}
  }
  return <div className="cluskit-message-progress" role="group" aria-label="本条附件" style={{flexWrap:'wrap',maxWidth:'100%'}}>
@@ -210,8 +209,7 @@ function InputStatus({inputId}:{inputId:string}){
  // A later change in model settings does not change an earlier send failure.
  const text=unknown?'发送中断，未自动重试':deferred?
   reason?deferredLabels[reason]:status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理':
-  pending?deliveryNotice:mine.some(row=>row.phase==='responding')?'正在回复…':
-   status.webSplit?'已保存，等待后台处理。无需重复提交。':'已发送'
+  pending?deliveryNotice:mine.some(row=>row.phase==='responding')?'正在回复…':'已发送'
  const canRetry=(row:MessageState)=>row.phase==='deferred'&&row.reason!=='unverified'&&row.reason!=='budget'
  const action=unknown?'查看发送记录':deferred&&!status.modelUnavailable&&rows.find(canRetry)?.root===inputId?
   (status.deferredCount===1?'查看重试选项':'选择重试消息'):null

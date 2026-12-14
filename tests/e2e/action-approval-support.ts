@@ -12,7 +12,7 @@ import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-supp
 import {awaitNativeWorkspace} from './m11-support.ts'
 
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
-const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true})
+const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
 const workerTools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'])
 type ModelCall={role:'router'|'worker'|'title';task:string;runId:string;tool:string;body:string}
 type Json=Record<string,any>
@@ -111,7 +111,7 @@ async function settledNativeLayout(page:Page){
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[data-composer-input][contenteditable="true"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -250,7 +250,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   const openTask=async(taskId:string,title:string)=>{
    const dock=page.getByTestId('cluskit-todo-panel')
    await expect(dock).toBeVisible({timeout:20000})
-   const toggle=dock.getByRole('button',{name:/^任务清单/u})
+   const toggle=dock.getByRole('button',{name:/^任务/u})
    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
    // The visible task label is its title, not the ID. Check the actual task ID at the destination.
    const detail=dock.getByRole('button',{name:'查看详情：'+title,exact:true})
@@ -262,7 +262,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   for(const [index,name] of cases.entries()){
    phase='native delegation, explicit owner scope and Worker proposal: '+name
    const content=instruction(name,target)
-   await page.getByLabel('运维助手消息',{exact:true}).fill(content);await send(page).click()
+   await page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill(content);await send(page).click()
    await expect.poll(()=>audit(db=>Number(db.prepare('SELECT count(*) n FROM tasks').get()!.n)),{timeout:20000}).toBe(index+1)
    const taskId=audit(db=>String(db.prepare('SELECT id FROM tasks WHERE title=?').get(name)!.id));taskIds.set(name,taskId)
    let actions=await openTask(taskId,name)

@@ -115,7 +115,7 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     await page.close();page=await context.newPage()
     await openBackupPage(page,context,host,false)
     settings=await openSettingsPage(page,'recovery');panel=settings.getByTestId('cluskit-settings-backup')
-    await expect(panel.getByRole('heading',{name:'恢复后复核中',exact:true})).toBeVisible()
+    await expect(panel.getByRole('heading',{name:/^恢复后复核中/u})).toBeVisible()
     await panel.getByRole('button',{name:'复核留存未结作业',exact:true}).click()
     await expect(panel.getByRole('region',{name:'留存作业',exact:true})).toContainText('remote-manual-evidence')
     const recorded=await invoke<BackupSettingsStatus>(page,'cluskit.store/status',{})

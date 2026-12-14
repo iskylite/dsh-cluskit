@@ -64,7 +64,7 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
+const methods = ['preview', 'save', 'setEnabled', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
   return {
@@ -128,6 +128,12 @@ export class OpsMcpRemote extends TypertRemoteService {
       input.secrets = safe
     }
     return gateway.save(input)
+  }
+
+  setEnabled(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, [...connectionFields, 'enabled'])
+    return gateway.setEnabled({ ...connection(q), enabled: boolean(q.enabled) })
   }
 
   async handshake(request: unknown) {
