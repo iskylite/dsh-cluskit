@@ -5,6 +5,18 @@ import type {OpsStore} from '@cluskit/plugin-ops-store'
 
 type ToolScope = Parameters<ToolRegistry['get']>[1]
 
+const allowedPromptSection=(name:string)=>
+ name.startsWith('cluskit-')||
+ name.startsWith('deployment:')||
+ (name.startsWith('harness:')&&name!=='harness:source')||
+ name==='large-code-owned-persona'
+
+const allowedRuntimeContexts=new Set([
+ 'cluskit-router-context',
+ 'cluskit-worker-context',
+ 'working-directory:current',
+])
+
 /** Native navigation classification for an already registered execution.
  * This is display metadata only. Run/epoch fences still decide every send;
  * neither the name nor this origin grants any execution or history access. */
@@ -16,10 +28,11 @@ export function internalSessionMeta(store:Pick<OpsStore,'runtime'|'router'>,exec
 }
 
 /**
- * Isolate an internal Router/Worker Agent's tool root and prompt surface so
- * child-scope or host injections (such as `@deepseek-ai/dsh-cua`'s
- * `cua_run_code` and `computer-use:*` prompt sections) can never enter its
- * model envelope.
+ * Isolate an internal Router/Worker Agent's tool root, prompt sections, and
+ * runtime contexts behind strict positive whitelists so any host or child-scope
+ * plugin injections (e.g. `cua_run_code`, `computer-use:*`, `timeline:*`,
+ * `free-search:*`, `tool:*`, or bulky dynamic contexts) never enter its model
+ * envelope across future DSH updates.
  */
 export function isolateAgentSurface(agentCtx:Context,agent:Agent,allowed:ReadonlySet<string>){
  agentCtx.tools.restrict({allow:[]})
@@ -56,6 +69,10 @@ export function isolateAgentSurface(agentCtx:Context,agent:Agent,allowed:Readonl
  agentCtx.tools.setRoot(root)
  agentCtx.on('system-prompt/assemble',async(_assembly,_context,next)=>{
   const assembled=await next()
-  return {...assembled,sections:assembled.sections.filter(section=>!section.name.startsWith('computer-use:'))}
+  return {
+   ...assembled,
+   sections:assembled.sections.filter(section=>allowedPromptSection(section.name)),
+   contexts:assembled.contexts.filter(context=>allowedRuntimeContexts.has(context.name)),
+  }
  })
 }

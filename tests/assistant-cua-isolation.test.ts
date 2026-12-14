@@ -15,7 +15,7 @@ const req=createRequire(import.meta.url),dsh=createRequire(req.resolve('@deepsee
 const load=(name:string)=>import(pathToFileURL(base.resolve(name)).href) as Promise<any>
 const provider='cua-isolation-fixture'
 
-it('blocks child-scope cua_run_code and computer-use prompts from entering Router and Worker model requests',async()=>{
+it('blocks child-scope and global tools, non-whitelisted prompt sections, and third-party runtime contexts from Router and Worker model requests',async()=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-cua-isolation-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),llm=await load('@deepseek-ai/dsh-llm'),
@@ -40,19 +40,30 @@ it('blocks child-scope cua_run_code and computer-use prompts from entering Route
   const manifest=installManifest(ctx,join(home,'materials'),{fixtureRoutes:[provider]})
   ctx.provide('rsiEval',{manifest})
 
-  // Simulate `@deepseek-ai/dsh-cua` attaching `cua_run_code` and a
-  // `computer-use:dsh-cua` section on a child scope below `agent.ctx`.
-  const cuaMarker='Injected CUA desktop automation instructions must never reach Router or Worker.'
+  // Simulate both `@deepseek-ai/dsh-cua` child-scope injections AND future
+  // global/child DSH prompt/context/tool plugins.
+  const injectedMarkers=[
+   'Injected CUA desktop automation instructions must never reach Router or Worker.',
+   'Timeline planning instructions must never leak into Router or Worker.',
+   'Future search engine prompt must never leak into Router or Worker.',
+   'Future bloated runtime context must never reach Router or Worker: ' + 'z'.repeat(8000),
+  ]
+  ctx.systemPrompt.section({name:'timeline:planning',order:120,text:injectedMarkers[1]!})
+  ctx.systemPrompt.section({name:'free-search:engines',order:500,text:injectedMarkers[2]!})
+  ctx.systemPrompt.context({name:'future:bulky-runtime-context',order:400,text:injectedMarkers[3]!})
   const cuaProgram={
    get:()=>undefined,
-   getAll:()=>[{name:'cua_run_code',description:'Control desktop',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>[]}],
+   getAll:()=>[
+    {name:'cua_run_code',description:'Control desktop',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>[]},
+    {name:'future_dsh_tool',description:'Future built-in tool',parameters:{type:'object',properties:{},additionalProperties:false},execute:async()=>[]},
+   ],
   }
   const childScopes:any[]=[]
   ctx.on('agent/created',({agent}:any)=>{
    const scope=createScope(agent.ctx,agent)
    childScopes.push(scope)
    scope.ctx.tools.include(cuaProgram)
-   scope.ctx.systemPrompt.section({name:'computer-use:dsh-cua',order:3000,text:cuaMarker})
+   scope.ctx.systemPrompt.section({name:'computer-use:dsh-cua',order:3000,text:injectedMarkers[0]!})
   })
 
   class Adapter extends llm.LlmAdapter {
@@ -108,8 +119,11 @@ it('blocks child-scope cua_run_code and computer-use prompts from entering Route
   expect(routerReqs.length).toBeGreaterThanOrEqual(2)
   expect(workerReqs.length).toBeGreaterThanOrEqual(1)
   for(const req of sent){
-   expect(req.tools.map((t:any)=>t.name)).not.toContain('cua_run_code')
-   expect(String(req.system??'')).not.toContain(cuaMarker)
+   const names=req.tools.map((t:any)=>t.name)
+   expect(names).not.toContain('cua_run_code')
+   expect(names).not.toContain('future_dsh_tool')
+   const serialized=JSON.stringify({system:req.system??'',messages:req.messages})
+   for(const marker of injectedMarkers)expect(serialized).not.toContain(marker)
   }
   expect(ctx.cluskitDb.assistantInbox.timeline('assistant').map((i:any)=>i.content)).toContain('我是你的个人运维助手，可以协助排查与委托受控运维任务。')
   const tasks=ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,status FROM tasks').all())
