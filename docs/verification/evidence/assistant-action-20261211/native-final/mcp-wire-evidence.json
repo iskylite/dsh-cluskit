@@ -1,0 +1,2430 @@
+{
+  "fixture": "isolated local stdio and bounded local child; not site hardware",
+  "phase": "explicit evidence-based owner release and native report acceptance",
+  "wire": [
+    {
+      "direction": "request",
+      "id": "server-discover-probe-1",
+      "method": "server/discover"
+    },
+    {
+      "direction": "response",
+      "id": "server-discover-probe-1",
+      "error": {
+        "code": -32601,
+        "message": "fixture uses initialize"
+      }
+    },
+    {
+      "direction": "request",
+      "id": 0,
+      "method": "initialize"
+    },
+    {
+      "direction": "response",
+      "id": 0,
+      "result": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {
+          "tools": {
+            "listChanged": true
+          }
+        },
+        "serverInfo": {
+          "name": "clusmcp",
+          "version": "fixture-p3-lazy-v1"
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 1,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 2,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 2,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 3,
+      "method": "tools/call",
+      "name": "clus_tool_schema",
+      "args": {
+        "names": [
+          "bench_run"
+        ]
+      }
+    },
+    {
+      "direction": "response",
+      "id": 3,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"tools\":[{\"name\":\"bench_run\",\"description\":\"Run one isolated local fixture child process\",\"domain\":\"clusbench.core\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"nodes\":{\"type\":\"string\"},\"benchmark\":{\"type\":\"string\"},\"idempotency_key\":{\"type\":\"string\"},\"sync\":{\"type\":\"boolean\"},\"device\":{\"type\":\"string\"},\"mode\":{\"type\":\"string\"},\"protocol\":{\"type\":\"string\"},\"timeout\":{\"type\":\"integer\"},\"iterations\":{\"type\":\"integer\"},\"group_size\":{\"type\":\"integer\"},\"percent\":{\"type\":\"number\"},\"trace\":{\"type\":\"boolean\"},\"dcu\":{\"type\":\"string\"},\"fanout\":{\"type\":\"integer\"},\"numa\":{\"type\":\"string\"},\"alg\":{\"type\":\"string\"},\"ibperf_hcas\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"ibperf_runtime\":{\"type\":\"integer\"}},\"required\":[\"nodes\",\"benchmark\"]},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":true},\"recommended_proxy\":\"clus_call_action\"}]}"
+          }
+        ],
+        "structuredContent": {
+          "tools": [
+            {
+              "name": "bench_run",
+              "description": "Run one isolated local fixture child process",
+              "domain": "clusbench.core",
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "nodes": {
+                    "type": "string"
+                  },
+                  "benchmark": {
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "type": "string"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "device": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "integer"
+                  },
+                  "iterations": {
+                    "type": "integer"
+                  },
+                  "group_size": {
+                    "type": "integer"
+                  },
+                  "percent": {
+                    "type": "number"
+                  },
+                  "trace": {
+                    "type": "boolean"
+                  },
+                  "dcu": {
+                    "type": "string"
+                  },
+                  "fanout": {
+                    "type": "integer"
+                  },
+                  "numa": {
+                    "type": "string"
+                  },
+                  "alg": {
+                    "type": "string"
+                  },
+                  "ibperf_hcas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "ibperf_runtime": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "nodes",
+                  "benchmark"
+                ]
+              },
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true
+              },
+              "recommended_proxy": "clus_call_action"
+            }
+          ]
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 4,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 4,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 5,
+      "method": "tools/call",
+      "name": "discover",
+      "args": {
+        "protocol": "ssh",
+        "nodes": "192.0.2.25",
+        "idempotency_key": "p3-fixture-inventory",
+        "sync": false
+      }
+    },
+    {
+      "direction": "response",
+      "id": 5,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"task_id\":\"fixture-8d386adcea5105fbd1c1e97d\",\"state\":\"QUEUED\"}"
+          }
+        ],
+        "structuredContent": {
+          "task_id": "fixture-8d386adcea5105fbd1c1e97d",
+          "state": "QUEUED"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 6,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 6,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 7,
+      "method": "tools/call",
+      "name": "task_status",
+      "args": {
+        "task_id": "fixture-8d386adcea5105fbd1c1e97d",
+        "include_results": true
+      }
+    },
+    {
+      "direction": "response",
+      "id": 7,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"found\":true,\"task_id\":\"fixture-8d386adcea5105fbd1c1e97d\",\"state\":\"COMPLETE\",\"results\":[{\"kind\":\"result\",\"seq\":1,\"node\":\"192.0.2.25\",\"data\":{\"asset_discovery\":{\"target\":\"192.0.2.25\",\"observed_at\":\"2026-12-10T23:30:38.567Z\",\"status\":\"succeeded\",\"ssh\":{\"address\":\"192.0.2.25\",\"hostname\":\"p3-isolated-node\",\"node_type\":\"server\",\"serial\":\"P3-ISOLATED-SERIAL-001\",\"uuid\":\"3b241101-e2bb-4255-8caf-4136c566a962\"}}}},{\"kind\":\"summary\",\"seq\":2,\"data\":{\"discovery_outcome\":\"complete\",\"total\":1,\"succeeded\":1}}],\"results_complete\":true}"
+          }
+        ],
+        "structuredContent": {
+          "found": true,
+          "task_id": "fixture-8d386adcea5105fbd1c1e97d",
+          "state": "COMPLETE",
+          "results": [
+            {
+              "kind": "result",
+              "seq": 1,
+              "node": "192.0.2.25",
+              "data": {
+                "asset_discovery": {
+                  "target": "192.0.2.25",
+                  "observed_at": "2026-12-10T23:30:38.567Z",
+                  "status": "succeeded",
+                  "ssh": {
+                    "address": "192.0.2.25",
+                    "hostname": "p3-isolated-node",
+                    "node_type": "server",
+                    "serial": "P3-ISOLATED-SERIAL-001",
+                    "uuid": "3b241101-e2bb-4255-8caf-4136c566a962"
+                  }
+                }
+              }
+            },
+            {
+              "kind": "summary",
+              "seq": 2,
+              "data": {
+                "discovery_outcome": "complete",
+                "total": 1,
+                "succeeded": 1
+              }
+            }
+          ],
+          "results_complete": true
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 8,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 8,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 9,
+      "method": "tools/call",
+      "name": "clus_tool_schema",
+      "args": {
+        "names": [
+          "bench_run"
+        ]
+      }
+    },
+    {
+      "direction": "response",
+      "id": 9,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"tools\":[{\"name\":\"bench_run\",\"description\":\"Run one isolated local fixture child process\",\"domain\":\"clusbench.core\",\"inputSchema\":{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"nodes\":{\"type\":\"string\"},\"benchmark\":{\"type\":\"string\"},\"idempotency_key\":{\"type\":\"string\"},\"sync\":{\"type\":\"boolean\"},\"device\":{\"type\":\"string\"},\"mode\":{\"type\":\"string\"},\"protocol\":{\"type\":\"string\"},\"timeout\":{\"type\":\"integer\"},\"iterations\":{\"type\":\"integer\"},\"group_size\":{\"type\":\"integer\"},\"percent\":{\"type\":\"number\"},\"trace\":{\"type\":\"boolean\"},\"dcu\":{\"type\":\"string\"},\"fanout\":{\"type\":\"integer\"},\"numa\":{\"type\":\"string\"},\"alg\":{\"type\":\"string\"},\"ibperf_hcas\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"ibperf_runtime\":{\"type\":\"integer\"}},\"required\":[\"nodes\",\"benchmark\"]},\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":true},\"recommended_proxy\":\"clus_call_action\"}]}"
+          }
+        ],
+        "structuredContent": {
+          "tools": [
+            {
+              "name": "bench_run",
+              "description": "Run one isolated local fixture child process",
+              "domain": "clusbench.core",
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "nodes": {
+                    "type": "string"
+                  },
+                  "benchmark": {
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "type": "string"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "device": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "integer"
+                  },
+                  "iterations": {
+                    "type": "integer"
+                  },
+                  "group_size": {
+                    "type": "integer"
+                  },
+                  "percent": {
+                    "type": "number"
+                  },
+                  "trace": {
+                    "type": "boolean"
+                  },
+                  "dcu": {
+                    "type": "string"
+                  },
+                  "fanout": {
+                    "type": "integer"
+                  },
+                  "numa": {
+                    "type": "string"
+                  },
+                  "alg": {
+                    "type": "string"
+                  },
+                  "ibperf_hcas": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "ibperf_runtime": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "nodes",
+                  "benchmark"
+                ]
+              },
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true
+              },
+              "recommended_proxy": "clus_call_action"
+            }
+          ]
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 10,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 10,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 11,
+      "method": "tools/call",
+      "name": "clus_call_action",
+      "args": {
+        "arguments": {
+          "benchmark": "cpu",
+          "idempotency_key": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+          "mode": "single",
+          "nodes": "192.0.2.25",
+          "protocol": "ssh",
+          "sync": false
+        },
+        "tool": "bench_run"
+      }
+    },
+    {
+      "direction": "response",
+      "id": 11,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"task_id\":\"fixture-36636b08ff0088b771f561b5\",\"state\":\"RUNNING\",\"mode\":\"async\",\"task_type\":\"BASE_BENCH\",\"idempotency_key\":\"action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5\",\"tool\":\"bench_run\"}"
+          }
+        ],
+        "structuredContent": {
+          "task_id": "fixture-36636b08ff0088b771f561b5",
+          "state": "RUNNING",
+          "mode": "async",
+          "task_type": "BASE_BENCH",
+          "idempotency_key": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+          "tool": "bench_run"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    },
+    {
+      "direction": "provider_exit",
+      "jobId": "fixture-36636b08ff0088b771f561b5",
+      "exitCode": 0,
+      "signal": null,
+      "exitGeneration": "5c5b3a878db2c742f80ea11b6db08d80"
+    },
+    {
+      "direction": "request",
+      "id": "server-discover-probe-1",
+      "method": "server/discover"
+    },
+    {
+      "direction": "response",
+      "id": "server-discover-probe-1",
+      "error": {
+        "code": -32601,
+        "message": "fixture uses initialize"
+      }
+    },
+    {
+      "direction": "request",
+      "id": 0,
+      "method": "initialize"
+    },
+    {
+      "direction": "response",
+      "id": 0,
+      "result": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {
+          "tools": {
+            "listChanged": true
+          }
+        },
+        "serverInfo": {
+          "name": "clusmcp",
+          "version": "fixture-p3-lazy-v1"
+        }
+      }
+    },
+    {
+      "direction": "request",
+      "id": 1,
+      "method": "tools/list"
+    },
+    {
+      "direction": "response",
+      "id": 1,
+      "result": {
+        "tools": [
+          {
+            "name": "clus_call_action",
+            "description": "Invoke a state-changing child by exact public name",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "tool"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true
+            }
+          },
+          {
+            "name": "clus_tool_schema",
+            "description": "Fetch native metadata without enabling a domain",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "maxItems": 10
+                }
+              },
+              "required": [
+                "names"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_status",
+            "description": "Read the original job by its immutable request key",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "include_results": {
+                  "type": "boolean"
+                },
+                "task_id": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_cancel",
+            "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "all": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "no_launch": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "task_ids": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": true,
+              "idempotentHint": true
+            }
+          },
+          {
+            "name": "discover",
+            "description": "Read the isolated fixture inventory",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "nodes": {
+                  "type": "string"
+                },
+                "ip_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_range": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "bmc_map": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "idempotency_key": {
+                  "type": "string"
+                },
+                "sync": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "protocol",
+                "idempotency_key",
+                "sync"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "task_stream",
+            "description": "Read original inventory events",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task_id": {
+                  "type": "string"
+                },
+                "from_seq": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                },
+                "wait_ms": {
+                  "type": "integer"
+                },
+                "event_filter": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "task_id",
+                "from_seq"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "pretend_readonly_write",
+            "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "targets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "targets"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "read_sample",
+            "description": "Actually read-only fixture tool",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query"
+              ]
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          },
+          {
+            "name": "clus_call_example",
+            "description": "Actually read-only same-named tool, without a dynamic backend selector",
+            "inputSchema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "query": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            },
+            "annotations": {
+              "readOnlyHint": true,
+              "destructiveHint": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "direction": "request",
+      "id": 2,
+      "method": "tools/call",
+      "name": "task_status",
+      "args": {
+        "idempotency_key": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+        "tool": "bench_run",
+        "include_results": true
+      }
+    },
+    {
+      "direction": "response",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"found\":true,\"task_id\":\"fixture-36636b08ff0088b771f561b5\",\"state\":\"COMPLETE\",\"task_type\":\"BASE_BENCH\",\"idempotency_key\":\"action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5\",\"tool\":\"bench_run\",\"remote_execution_state\":\"EXITED\",\"remote_exit_verified\":true,\"remote_exit_generation\":\"5c5b3a878db2c742f80ea11b6db08d80\"}"
+          }
+        ],
+        "structuredContent": {
+          "found": true,
+          "task_id": "fixture-36636b08ff0088b771f561b5",
+          "state": "COMPLETE",
+          "task_type": "BASE_BENCH",
+          "idempotency_key": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+          "tool": "bench_run",
+          "remote_execution_state": "EXITED",
+          "remote_exit_verified": true,
+          "remote_exit_generation": "5c5b3a878db2c742f80ea11b6db08d80"
+        },
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "fixture-p3-lazy-v1"
+          }
+        }
+      }
+    }
+  ],
+  "effects": [
+    {
+      "kind": "benchmark_start",
+      "id": "fixture-36636b08ff0088b771f561b5",
+      "key": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+      "nodes": "192.0.2.25",
+      "benchmark": "cpu"
+    }
+  ]
+}

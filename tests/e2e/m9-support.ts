@@ -29,9 +29,10 @@ export async function privateProfile(){
  try{installProfile(home,'cluskit-web')}catch(e){await rm(dir,{recursive:true,force:true});throw e}
  return {dir,home,close:()=>rm(dir,{recursive:true,force:true})}
 }
-export async function startHost(profile:Pick<Awaited<ReturnType<typeof privateProfile>>,'home'|'dir'>, fixtureEnvironment:Readonly<Record<string,string>>={}){
+export async function startHost(profile:Pick<Awaited<ReturnType<typeof privateProfile>>,'home'|'dir'>&{release?:string}, fixtureEnvironment:Readonly<Record<string,string>>={}){
  const {dir,home}=profile,port=await freePort()
- const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host',loopback,'--port',String(port),'--no-open'],{
+ const [bin,...args]=profile.release?[process.execPath,join(profile.release,'node_modules/@deepseek-ai/dsh/lib/bin.js')]:[join(root,'node_modules/.bin/dsh')]
+ const child=spawn(bin!,[...args,'--profile','cluskit-web','--host',loopback,'--port',String(port),'--no-open'],{
   cwd:dir,env:isolatedHostEnv(home,dir,fixtureEnvironment),stdio:['ignore','pipe','pipe'],
  })
  const closed=once(child,'close')

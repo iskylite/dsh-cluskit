@@ -1,9 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {isIP} from 'node:net'
 import {ProtocolError,type Client} from '@modelcontextprotocol/client'
-import {assistantRebindReceiptIn,bindAssistantIdentityIn,rebindAssistantIdentityIn,ensureToolComponent,formatOpsError,publicToolName,riskTier,saveConnectionIdentity,type McpRisk,type McpToolMode,type OpsStore,type ActionAuthority,type ActionBindingAdapter,type ActionBindingDefinition,type ActionOriginalKey,type ActionPreparedValidator,type ActionObservation,type ActionStartPermit,type FrozenAction,type ActionTargetSnapshot,type ActionCancelPermit,type ActionCancelValidator} from '@cluskit/plugin-ops-store'
+import {assistantRebindReceiptIn,bindAssistantIdentityIn,rebindAssistantIdentityIn,ensureToolComponent,formatOpsError,lookupOpsError,publicToolName,riskTier,saveConnectionIdentity,type McpRisk,type McpToolMode,type OpsStore,type ActionAuthority,type ActionBindingAdapter,type ActionBindingDefinition,type ActionOriginalKey,type ActionPreparedValidator,type ActionObservation,type ActionStartPermit,type FrozenAction,type ActionTargetSnapshot,type ActionCancelPermit,type ActionCancelValidator} from '@cluskit/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
-import {isRetryableTransportFailure,lastTransportFailure,openClient} from './transport.ts'
+import {isRetryableTransportFailure,lastTransportFailure,openClient,type CheckProgress} from './transport.ts'
 import {archive,canonical,cap,compile,credentialIdentity,fail,hash,object,scrub,seal,unseal} from './security.ts'
 import { mcpPlan,renderPlanArgs,type McpPlan,type PlanPurpose,type PlanJson,type PlanArgs } from './plan.ts'
 import {discoveryArgs,discoveryTools,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
@@ -25,7 +25,7 @@ export type ConfirmCall=(prompt:Readonly<ConfirmationPrompt>,signal:AbortSignal)
 export interface Receipt{callId:string;preview:string;truncated:boolean}
 type CatalogTool=Awaited<ReturnType<Client['listTools']>>['tools'][number]
 type OriginalLogSelector={id:string;generation:string;sequence:number;benchmark:string;item:number;step:number;nodes:string[];group?:number;pair?:string[];deviceIndex?:string}
-interface Pool {identity?:{name:string;version:string};revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean}
+interface Pool {progress:CheckProgress;identity?:{name:string;version:string};revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean}
 const resetGrant='authorized=0,authorized_digest=NULL,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0,authorization_epoch=authorization_epoch+1'
 const noSession='@owner-debug'
 const rowRisk=(name:string,row:{read_only_hint?:unknown;destructive_hint?:unknown})=>
@@ -42,6 +42,33 @@ function diagnostic(e:unknown,values:Record<string,string>){
    e instanceof ProtocolError?'MCP_PROTOCOL_ERROR':e instanceof Error&&e.name==='TimeoutError'?'transport_timeout':'mcp_call_failed'
  const detail=object(e)&&typeof e.detail==='string'?safe(e.detail):e instanceof ProtocolError?'JSON-RPC '+e.code:undefined
  return {code,detail}
+}
+function checkFailure(e:unknown,progress:CheckProgress,listing:boolean,timedOut:boolean){
+ const stage=listing?'同步工具目录':progress.stage
+ if(progress.systemCode){
+  const code=progress.systemCode
+  const hint=code==='ENOENT'?'找不到可执行文件，请检查绝对路径。':code==='EACCES'?'没有执行权限，请检查文件权限。':
+   code==='ENOTFOUND'?'无法解析主机名，请检查域名和 DNS。':code==='ECONNREFUSED'?'连接被拒绝，请检查服务是否在指定端口运行。':
+   code.includes('CERT')?'证书验证失败，请检查证书有效期和信任链。':'网络连接失败，请核对地址、端口和网络连接。'
+  return stage+'失败。'+hint+' ['+code+']'
+ }
+ const status=progress.httpStatus
+ if(status){
+  const hint=status===401||status===403?'请核对访问令牌及服务权限。':status===404?'请核对 MCP 服务路径。':'请检查服务地址及服务端日志。'
+  return stage+'失败，服务返回 HTTP '+status+'。'+hint
+ }
+ if(progress.exitCode!==undefined){
+  const code=progress.exitCode
+  const hint=code===127?'未找到命令，请核对可执行文件路径。':code===126?'命令无法执行，请检查权限。':'请核对启动参数和服务日志。'
+  return stage+'失败，MCP 程序已退出（退出码 '+code+'）。'+hint
+ }
+ const raw=timedOut?'transport_timeout':diagnostic(e,{}).code
+ // Never echo arbitrary codes from an SSH library or a remote endpoint.
+ const sshReason=/^ssh_transport_failed:(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EPIPE|EAI_AGAIN|AUTHENTICATION|client-socket|client-ssh|protocol|handshake|SSH_ERROR)$/
+ const code=raw.startsWith('ssh_transport_failed:')?(sshReason.test(raw)?raw:'ssh_transport_failed'):
+  lookupOpsError(raw)?raw:'mcp_check_failed'
+ const {cause,action}=lookupOpsError(code)!
+ return stage+'失败。'+cause+' '+action+' ['+code+']'
 }
 const flag=(v:unknown)=>v===true?1:v===false?0:null
 const live=(s:AbortSignal)=>{if(s.aborted)throw s.reason??new Error('cancelled')}
@@ -88,6 +115,7 @@ function guardNativeRevision(d:Parameters<ActionPreparedValidator>[0],id:string,
 
 export class Gateway {
  private pools=new Map<string,Pool>()
+ private checkErrors=new Map<string,string>()
  private owners=new WeakMap<Client,Pool>()
  private catalogs=new WeakMap<Client,Promise<{tainted:Set<string>;version:number}>>()
  private providerIdentities=new Map<string,{revision:number;name:string;version:string}>()
@@ -133,6 +161,7 @@ export class Gateway {
    if(!pool){
      const stop=new AbortController()
      // Pool establishment belongs to the pool, not to whichever caller first acquired it.
+     const progress:CheckProgress={stage:'检查配置'}
      const p=openClient(cfg,values,AbortSignal.any([AbortSignal.timeout(12000),stop.signal]),()=>{
        const entry=this.pools.get(q.connectionId)
        if(entry?.stop!==stop)return
@@ -145,8 +174,8 @@ export class Gateway {
            .catch(()=>{/* A failed refresh is not proof of drift. Each invocation verifies again. */})
            .finally(()=>{entry.refreshing=false})
        }
-     })
-     const entry:Pool={revision:q.revision,stop,values,client:p,catalogVersion:0,refreshing:false}
+     },progress)
+     const entry:Pool={progress,revision:q.revision,stop,values,client:p,catalogVersion:0,refreshing:false}
      pool=entry;this.pools.set(q.connectionId,entry)
      void p.then(client=>{
        const info=client.getServerVersion();if(info){entry.identity={name:info.name,version:info.version};this.providerIdentities.set(q.connectionId,{revision:q.revision,...entry.identity})}
@@ -193,12 +222,13 @@ export class Gateway {
        d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=?').run(id)
      }
    })
-   void this.drop(id);this.changed();return {connectionId:id,revision}
+   this.checkErrors.delete(id);void this.drop(id);this.changed();return {connectionId:id,revision}
  }
  list(){
    return this.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY coalesce(display_name,name),id').all().map(c=>{
      const slots=Object.keys(unseal(this.home,String(c.id),c.secrets_ciphertext))
-     return {connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,handshakeState:String(c.handshake_state),
+     const lastCheckError=this.checkErrors.get(String(c.id))
+     return {...(lastCheckError?{lastCheckError}:{}),connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,handshakeState:String(c.handshake_state),
        hasPassword:slots.some(k=>k.endsWith('Password')),hasPrivateKey:slots.some(k=>k.endsWith('PrivateKey')),hasPassphrase:slots.some(k=>k.endsWith('Passphrase')),hasBearer:slots.includes('bearer'),
        tools:d.prepare("SELECT * FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1}})}
    }))
@@ -258,27 +288,26 @@ export class Gateway {
  }
  private async openCheck(q:ConnectionRef,sync:boolean){
    const signal=AbortSignal.timeout(12000)
-   let attempted:Pool|undefined
+   let attempted:Pool|undefined,listing=false
    try{
      const wire=this.client(q,signal);attempted=wire.pool;const client=await bounded(wire.client,wire.signal);live(wire.signal)
+     listing=sync
      if(sync)await this.checkedCatalog(q,client,wire.signal,wire.values)
      else this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision))
+     this.checkErrors.delete(q.connectionId)
      return {connectionId:q.connectionId,revision:q.revision,tools:sync?this.list().find(i=>i.connectionId===q.connectionId)!.tools:undefined}
    }catch(e){
+     const reason=checkFailure(e,attempted?.progress??{stage:'检查配置和凭据'},listing,signal.aborted)
      const current=this.conn(q.connectionId)
      const active=this.pools.get(q.connectionId)
      if(current.revision===q.revision&&(!active||active===attempted)){
        if(attempted)void this.drop(q.connectionId,attempted)
+       this.checkErrors.set(q.connectionId,reason)
        // A failed probe cannot invalidate a previously verified catalog or its grants.
        this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET handshake_state='error' WHERE id=? AND revision=? AND handshake_state='pending'").run(q.connectionId,q.revision));this.changed()
      }
-     throw new Error(this.safeError(q,e))
+     throw new Error(reason)
    }
- }
- private safeError(q:ConnectionRef,e:unknown){
-   let values:Record<string,string>
-   try{values=this.values(q).values}catch{return formatOpsError('connection_preflight_failed')}
-   const {code,detail}=diagnostic(e,values);return formatOpsError(code,detail?{detail}:{})
  }
  handshake(q:ConnectionRef){return this.openCheck(q,false)}
  syncTools(q:ConnectionRef){return this.openCheck(q,true)}
@@ -937,7 +966,88 @@ export class Gateway {
    return this.execute(id,q,q.epoch,args,false,signal,nativeCallId,confirm)
  }
  debug(q:ToolRef&{args:unknown}){return this.execute(noSession,q,undefined,q.args,true)}
- private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall):Promise<Receipt>{
+ /** Host-only, one owner input, one fixed metadata read. No tool name,
+  * arguments or connection ID come from the model. Freeze before the
+  * Worker turn; re-check on both sides of I/O and never switch providers. */
+ prepareAssistantDomains(sessionId:string,inputId:string,name:string|undefined,fence:()=>void){
+   const select=()=>{
+     fence()
+     if(!this.assistant(sessionId))return fail('session_not_authorized')
+     const candidates=this.tools(sessionId).filter(t=>{
+       if(t.toolName!=='clus_domains')return false
+       const c=this.conn(t.connectionId,t.revision)
+       return name===undefined||String(c.display_name??c.name)===name
+     })
+     if(candidates.length>1)return fail('assistant_domains_ambiguous')
+     const q=candidates[0]??fail('assistant_domains_unavailable')
+     const row=this.row(q)
+     if(row.read_only_hint!==1||row.destructive_hint===1||!compile(q.inputSchema)({}))return fail('assistant_domains_unavailable')
+     return q
+   }
+   const pin=select(),key='assistant-domains:'+hash({sessionId,inputId})
+   const validate=(client?:Client)=>{
+     if(canonical(select())!==canonical(pin))return fail('assistant_domains_changed')
+     if(client){
+       const server=client.getServerVersion()
+       if(!server||server.name!=='clusmcp'||!server.version||this.actionProviderRevision(pin)!==String(pin.revision)+':'+hash({name:server.name,version:server.version}))return fail('assistant_domains_identity')
+     }
+   }
+   return async(signal?:AbortSignal)=>{
+     validate()
+     const receipt=await this.execute(sessionId,pin,pin.epoch,{},false,signal,key,undefined,validate)
+     validate()
+     return receipt
+   }
+ }
+ /** Internal dispatch for the fixed #48 hardware query. Only a reviewed direct
+  * bench_info is eligible: no dynamic proxy, raw command or generic fallback.
+  * resolve() re-reads the admitted asset and the original owner trigger.
+  * Include both the target and the exact read authority in the frozen pin. */
+ prepareAssistantDcuInfo(sessionId:string,inputId:string,name:string,
+  resolve:(connectionId:string,revision:number)=>{address:string;physicalKey:string;objectRef:string;observationId:string;generation:number}){
+  const select=()=>{
+   if(!this.assistant(sessionId)||!name.trim())return fail('assistant_inventory_scope')
+   const matches=this.tools(sessionId).filter(t=>t.toolName==='bench_info'&&String(this.conn(t.connectionId,t.revision).display_name)===name)
+   if(matches.length!==1)return fail('assistant_inventory_unavailable')
+   const tool=matches[0]!,row=this.row(tool)
+   if(row.read_only_hint!==1||row.destructive_hint!==0||row.output_schema_json!==null||
+     tool.digest!=='ffd39cd602d126b8d914b29165a69ba5fe49e36183feb42e57150cdaf6f03432'||
+     hash(tool.inputSchema)!=='2952bb858449bf76e7e4a9b8e9f339f9ecba98f3a3efe56c3d2c21910b6796cd')return fail('assistant_inventory_schema')
+   const target=resolve(tool.connectionId,tool.revision)
+   if(!target?.physicalKey||!target.objectRef||!target.observationId||isIP(target.address)!==4||
+     target.generation!==this.db.getRuntimeState().recovery_generation)return fail('assistant_inventory_target')
+   const review=this.db.readTx(d=>{
+    const grant=this.db.actionAuthority?.semanticForToolIn(d,tool)
+    if(grant?.effect!=='read')return fail('assistant_inventory_scope')
+    const {bindingId,version,sha256}=grant.bindingRef
+    const r=d.prepare(`SELECT b.definition_json FROM action_bindings b JOIN assistant_display_bindings a
+     ON a.display_session_id=b.owner_session_id AND a.revision=b.binding_revision
+     WHERE b.binding_id=? AND b.version=? AND b.sha256=? AND b.owner_session_id=?`).get(bindingId,version,sha256,sessionId)
+    if(!r)return fail('assistant_inventory_scope')
+    const binding=JSON.parse(String(r.definition_json))
+    if(binding.transportKind!=='manual_sync_mcp'||binding.credentialIdentity!==this.actionConnectionIdentityIn(d,tool))return fail('assistant_inventory_scope')
+    return {providerRevision:binding.providerRevision as string,sha256}
+   })
+   return {tool,target,review}
+  }
+  const pin=select(),key='assistant-bench-info:'+hash({sessionId,inputId})
+  const args={nodes:pin.target.address,protocol:'ssh',device:'dcu',sync:true}
+  const validate=(client?:Client)=>{
+   if(canonical(pin)!==canonical(select()))return fail('assistant_inventory_changed')
+   if(client){
+    const server=client.getServerVersion()
+    if(!server||server.name!=='clusmcp'||!server.version||this.actionProviderRevision(pin.tool)!==pin.review.providerRevision||
+      pin.review.providerRevision!==String(pin.tool.revision)+':'+hash({name:server.name,version:server.version}))return fail('assistant_inventory_identity')
+   }
+  }
+  return async(signal:AbortSignal)=>{
+   validate()
+   const receipt=await this.execute(sessionId,pin.tool,pin.tool.epoch,args,false,signal,key,undefined,validate)
+   try{validate()}catch{throw Object.assign(Error('assistant_inventory_changed'),{callId:receipt.callId})}
+   return {...receipt,address:pin.target.address}
+  }
+ }
+ private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall,domains?:(client?:Client)=>void):Promise<Receipt>{
    const start=Date.now(),callId=randomUUID()
    let signal=external??AbortSignal.timeout(12000)
    const c=this.conn(q.connectionId),connectionName=String(c.display_name??c.name)
@@ -965,6 +1075,7 @@ export class Gateway {
      signal=external?AbortSignal.any([external,signal,wireLimit]):wireLimit
      const prepare=async()=>{
        live(signal);assertGeneration();this.guard(q,id,epoch!,manual,semanticKey)
+       domains?.()
        const wire=this.client(q,signal);attempted=wire.pool;connected=undefined;values=wire.values
        const client=await bounded(wire.client,wire.signal);connected=client
        const version=await this.checkedCatalog(q,client,wire.signal,wire.values,q.toolName)
@@ -981,16 +1092,27 @@ export class Gateway {
      const {wire,client,latest,version}=prepared
      live(wire.signal);assertGeneration();this.guard(q,id,epoch,manual,semanticKey)
      if(wire.pool.catalogVersion!==version)fail('catalog_changed_during_inspection')
+     domains?.(client)
      // Persist the original call id before handing bytes to the wire. From here no retry path exists.
      this.db.writeTx(d=>{
+       if(domains&&d.prepare('SELECT 1 FROM mcp_connection_calls WHERE session_id=? AND native_call_id=?').get(id,nativeCallId!))fail('assistant_domains_already_attempted')
        d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown,connection_name,public_name,authorization_epoch,definition_digest,native_call_id,send_with_confirmation) VALUES(?,?,?,?,?,?,'timeout',0,?,1,?,?,?,?,?,?)")
         .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,0)
      })
-     claimed=true;awaitingReply=true
+     claimed=true
+     if(domains){live(wire.signal);assertGeneration();domains(client)}
+     awaitingReply=true
      const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
      awaitingReply=false
      if(wire.pool.catalogVersion!==version)await this.checkedCatalog(q,client,wire.signal,values,q.toolName)
      this.guard(q,id,epoch,manual,semanticKey)
+     if(domains){
+       domains(client)
+       // Legacy MCP responses omit serverInfo. A supplied identity must agree
+       // with the reviewed version obtained from this very client.
+       const server=client.getServerVersion(),meta=object(result._meta)?result._meta['io.modelcontextprotocol/serverInfo']:undefined
+       if(meta!==undefined&&(!object(meta)||meta.name!==server?.name||meta.version!==server?.version))fail('assistant_domains_identity')
+     }
      if(result.isError===true){classification='error';value=scrub(result,values);fail('MCP_TOOL_ERROR')}
      if(latest.output_schema_json&&(result.structuredContent===undefined||!compile(JSON.parse(String(latest.output_schema_json)))(result.structuredContent))){classification='error';fail('MCP_INVALID_RESULT')}
      value=scrub(result,values);classification='ok'

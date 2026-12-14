@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "node": "v24.22.3",
+  "scope": "Human-approved enabled text Skills, fixed per Worker Run, bounded authenticated reading; no device authority, schema changes,205 or real models. Native DSH local adapter fixture only.",
+  "bodyByteLimit": 32768,
+  "chunkByteLimit": 8192,
+  "workerFirstSelection": "rsi_context_selections.refs_json.workerRunId/skills",
+  "wireProof": "context_manifests.skill_refs_json",
+  "results": {
+    "files": 6,
+    "tests": 70,
+    "passed": 70,
+    "durationSeconds": 9.22,
+    "typecheck": "exit 0",
+    "diffCheck": "exit 0"
+  },
+  "cases": [
+    "1/8/9/32KiB accepted by shared publish/bind size contract; UTF8 body above32768 rejected",
+    "9KiB multibyte and32KiB ASCII exact body/hash/offset consumption through native Worker tool",
+    "32KiB multibyte fully consumed using5 actual bounded readonly tool calls in one native step, default8calls/131072 unchanged",
+    "Serial32KiB multibyte fixture hits actual accumulated runtime_budget_exhausted; no ready report; explicit blocked message and wire reason retained",
+    "Run v1 staysfixed after normal v2 supersession/enable; freshRun gets v2",
+    "Explicit disable, stale, changedbody duringprepare cause zero additional adapter request",
+    "Legitimate logical assistant display rebind keeps approved binding; pre-membership ordinary Session private binding excluded"
+  ],
+  "failuresPreserved": {
+    "first": "Two failures: assertion used wrong plural skills_refs_json column; serial32KiB CJK exceeded actual task budget.",
+    "cjkDiagnostic": "Exact ledger reason runtime_budget_exhausted. Partial read was not an8KiB filter.",
+    "completeLocal": "A test-only attempt at changing runtime budget used invalid settings. Removed entirely; final positive uses native multiple tool calls with original defaults."
+  },
+  "sourceHashes": {
+    "packages/plugin-rsi-eval/src/skill-contract.ts": "a9a3bd737f85a69840e87b8487a6ddc93fe3d4243c8a1af03b5f1ce3955ae3e7",
+    "packages/plugin-rsi-eval/src/worker-skills.ts": "e52c12911c0c0951de3bd2e375fb1bf5e4c93f28754e4c6230bd35358132962c",
+    "packages/plugin-rsi-eval/src/skill-publish.ts": "25b0852c095019e2eb6b7dd6b832295a144995423c06a98539884c38a3a4ea49",
+    "packages/plugin-rsi-eval/src/replay-eval.ts": "204ef6e0b7d4720ea08ffe59ed882f330565bf6fc8106fa6eaf7c7c766850966",
+    "packages/plugin-rsi-eval/src/worker-manifest.ts": "9e179d1288978c791d363cd61be19d8171d0ae8218bb05358fb3458ccf683daf",
+    "packages/plugin-rsi-eval/src/context-selection.ts": "5b4c9defde3ae9aa5d2c194a6d121186c209bfd468313eea8b41fd99c9385cae",
+    "packages/plugin-rsi-eval/src/index.ts": "02a38a0f9fdd7493b6a66529d2939fd6fa46092afdbe6a967c503acb1e26e1c0",
+    "packages/plugin-ops-ui/src/assistant-workers.ts": "7a4acc3488b198a2a9853d205e3ad9bce35d03dcec497f744708f39809233b01",
+    "tests/assistant-worker-skills.test.ts": "64f37cc65541c32185082faabc8b3b31c3264930e835a12fdbf7177ebf569f3e",
+    "tests/assistant-workers-host.test.ts": "53e199efe4b8c62f5370228c0051e4f8ba3031037b5ac5d978081cadcaef33ae"
+  },
+  "logHashes": {
+    "first.log": "0bfaac9068a76201149adbb0255bfa6694a25ca0228cbafec52bd587c7dff643",
+    "second.log": "1ebface4b77b0b1b725b0b360fd843abac2914771ef9c30f55cea9dd7aee3483",
+    "final.log": "0b6ab4b6406354edc9b08121f47b383ab60ec4b3f919404d527c2a400f0b9dd0",
+    "cjk-diagnostic.log": "241582b1d6dcc1be706842911d3cdc45431ace806a0be215da26d5a22a001004",
+    "complete-local.log": "17a097c068fd9a9549e52da4eafa6800ee0e179e2b9d2c61e698d0d085390472",
+    "bounded-final.log": "e62a61df3adf1210d97c0030eff23d3633a162ed0bfe7a3e267c76002442929c",
+    "integrated-final.log": "716e3775c13d6ec07ff58b1c283528ac490a6e5260177d55fe489ff3286f76c7",
+    "typecheck.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+  },
+  "limitations": [
+    "This is exact Skill text consumption, not a real provider HTTP/model performance benchmark.",
+    "Runtime/context budget remains authoritative; enabling a large Skill does not grant more budget or device permission.",
+    "Final bundle build belongs to root."
+  ]
+}

@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "at": "2026-12-10T17:21:29.316Z",
+  "node": "v24.22.3",
+  "dsh": "0.2.3-alpha.4",
+  "scope": "Real 205 clusmcp read-only MCP and local magpie through the shipped DSH pi-ai adapter",
+  "remote": {
+    "host": "10.2.209.205",
+    "jump": "10.2.209.202",
+    "command": "/opt/cluskit/bin/clusmcp"
+  },
+  "gateway": "http://127.0.0.1:3425/v1",
+  "models": [
+    {
+      "model": "group/deekseek-flash",
+      "sends": 2,
+      "toolCalls": [
+        {
+          "name": "task_list",
+          "callId": "be3ad9cd-7338-45fe-81d6-d9c40b9a5be1",
+          "total": 2
+        }
+      ],
+      "status": "passed",
+      "envelopes": [
+        {
+          "bytes": 1112,
+          "sha256": "ea126091e9ee2c346af5fbfe2d330d55f2bc3288dee96e8b3c55d97c395154af"
+        },
+        {
+          "bytes": 1542,
+          "sha256": "2cadae931ef8310e39e9f6bbe53f2cc43bac03f987f86e67201e3017ea9fec90"
+        }
+      ],
+      "usage": {
+        "inputTokens": 334,
+        "outputTokens": 15,
+        "totalTokens": 349
+      },
+      "reply": "{\"checked\":true,\"total\":2,\"writes\":false}",
+      "elapsedMs": 3704
+    },
+    {
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "sends": 2,
+      "toolCalls": [
+        {
+          "name": "task_list",
+          "callId": "80a92b06-c6bb-4ffe-b120-37a454ff275c",
+          "total": 2
+        }
+      ],
+      "status": "passed",
+      "envelopes": [
+        {
+          "bytes": 1112,
+          "sha256": "ea126091e9ee2c346af5fbfe2d330d55f2bc3288dee96e8b3c55d97c395154af"
+        },
+        {
+          "bytes": 1484,
+          "sha256": "2411c021bc00dadc7e8a36528e85ea3ac7055b75df87344e8d64ea5cbaab7e8d"
+        }
+      ],
+      "usage": {
+        "inputTokens": 319,
+        "outputTokens": 25,
+        "totalTokens": 344
+      },
+      "reply": "{\"checked\":true,\"total\":2,\"writes\":false}",
+      "elapsedMs": 2146
+    }
+  ],
+  "mcp": {
+    "connectionId": "ecb68b72-5293-435c-a9e7-268d2ef9ff29",
+    "revision": 1,
+    "catalogCount": 16,
+    "authorized": [
+      "clus_domains",
+      "clus_search_tools",
+      "clus_tool_schema",
+      "task_list"
+    ],
+    "domains": [
+      {
+        "id": "clusconf.exec",
+        "available": true
+      },
+      {
+        "id": "clusconf.config",
+        "available": true
+      },
+      {
+        "id": "clusconf.oob",
+        "available": true
+      },
+      {
+        "id": "clusbench.core",
+        "available": true
+      },
+      {
+        "id": "clusbench.runc",
+        "available": true
+      },
+      {
+        "id": "clusops",
+        "available": true
+      },
+      {
+        "id": "clussoft",
+        "available": true
+      }
+    ],
+    "protocol": "2026-07-28",
+    "receipts": [
+      {
+        "callId": "73fb5ffd-ac38-44cb-8dc7-7095f537ea0f",
+        "sha256": "2171db7cc1d653aee3caef8bbaa6a74a8ec70175c3a4870da333cf4c7306b5de",
+        "truncated": false
+      },
+      {
+        "callId": "59619a08-28c9-4cf1-8f72-3eb4500a6738",
+        "sha256": "9e19759f49008fd49f1d18df02ae999d4280114bd41f5bde667f32a13eaa846e",
+        "truncated": false
+      },
+      {
+        "callId": "b9132d7f-99e8-492e-b2bf-e7fbfd5dcddb",
+        "sha256": "7ffda76c737c3eb5d6e26fb2fa922e9dce9063c709f7e03f901d0b073021397a",
+        "truncated": false
+      },
+      {
+        "callId": "01bd1176-b192-4fd7-82e4-40922c01a923",
+        "sha256": "0e3e5aad44f76c8c20d598741b8c61ca348b12e2cc27fea9f237b6b6bf0e7087",
+        "truncated": false
+      }
+    ],
+    "searchCount": 4,
+    "runningTasks": 2
+  },
+  "limitations": [
+    "No device writes, benchmark execution, service activation, or repair is exercised."
+  ],
+  "calls": [
+    {
+      "call_id": "73fb5ffd-ac38-44cb-8dc7-7095f537ea0f",
+      "tool_name": "clus_domains",
+      "status": "ok",
+      "error_code": null
+    },
+    {
+      "call_id": "59619a08-28c9-4cf1-8f72-3eb4500a6738",
+      "tool_name": "clus_search_tools",
+      "status": "ok",
+      "error_code": null
+    },
+    {
+      "call_id": "b9132d7f-99e8-492e-b2bf-e7fbfd5dcddb",
+      "tool_name": "clus_tool_schema",
+      "status": "ok",
+      "error_code": null
+    },
+    {
+      "call_id": "01bd1176-b192-4fd7-82e4-40922c01a923",
+      "tool_name": "task_list",
+      "status": "ok",
+      "error_code": null
+    },
+    {
+      "call_id": "be3ad9cd-7338-45fe-81d6-d9c40b9a5be1",
+      "tool_name": "task_list",
+      "status": "ok",
+      "error_code": null
+    },
+    {
+      "call_id": "80a92b06-c6bb-4ffe-b120-37a454ff275c",
+      "tool_name": "task_list",
+      "status": "ok",
+      "error_code": null
+    }
+  ]
+}

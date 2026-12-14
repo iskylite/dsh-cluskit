@@ -159,7 +159,7 @@ it('real owner-only Typert method resolves a native assistant-output, no assista
     await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
     await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
     await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
-    await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+    await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
     await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
     await ctx.plugin(Ops);await ctx.plugin(Rsi)
     const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)

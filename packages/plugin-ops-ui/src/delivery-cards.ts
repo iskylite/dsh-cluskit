@@ -1,6 +1,7 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {DeliveryPreview,DeliveryScopeKind,DeliveryState} from '@cluskit/plugin-cluskit-ops'
 import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards'
+import {deliveryServiceLabel} from './dock-contract.ts'
 
 export interface DeliveryCardTarget {taskId:string;targetRef:string;scopeKind:DeliveryScopeKind}
 export function readDeliveryCard(ctx:Context,q:DeliveryCardTarget,generation:number):{state:DeliveryState;preview:DeliveryPreview;facts:ActionCardFields}{
@@ -9,7 +10,7 @@ export function readDeliveryCard(ctx:Context,q:DeliveryCardTarget,generation:num
  const coverage=ctx.cluskitOps.coverage(q.taskId)
  const names=ctx.cluskitDb.readTx(d=>new Map([q.targetRef,...preview.memberSnapshot.map(member=>member.objectRef)].map(ref=>[ref,String(d.prepare('SELECT display_name FROM ops_assets WHERE object_ref=?').get(ref)?.display_name??'未命名资产') ])))
  return {state,preview,facts:{name:names.get(q.targetRef)??'未命名资产',scope:q.scopeKind==='node'?'单节点':'POD 整组',stage:state.stage,
-  serviceAdmission:'未知（尚未接入实际服务准入）',members:preview.memberSnapshot.map(member=>({name:names.get(member.objectRef)??'未命名资产',kind:member.kind,objectRef:member.objectRef})),
+  serviceAdmission:deliveryServiceLabel(state.stage),members:preview.memberSnapshot.map(member=>({name:names.get(member.objectRef)??'未命名资产',kind:member.kind,objectRef:member.objectRef})),
   required:{passed:coverage.required.passed,total:coverage.required.total},planned:{passed:coverage.planned.passed,total:coverage.planned.total},
   blockers:preview.reasons.map(deliveryReason),validUntil:preview.validUntil??null}}
 }

@@ -32,6 +32,10 @@ it('publishes the approved three namespaces through real DSH Typert, with no pee
   expect((await send('bench','profileDetail',{profileId:'smoke',version:1})).spec.steps[0].args.percent).toBe(.01)
   expect((await send('bench','doubleCoverage',{taskId:'never-created'})).required).toEqual({state:'unavailable',passed:0,total:null,cells:[]})
   await expect(send('bench','manageProfileDraft',{...draft,profileId:'miss',requestKey:'wrong-parser',spec:{steps:[{...draft.spec.steps[0],parserVersion:'invented'}]}})).rejects.toThrow()
+  const review={connectionId:'nhc-one',revision:1,digest:'1'.repeat(64)}
+  await expect(send('pod','nhcSource',{review},guest)).rejects.toThrow('access denied (no-allow)')
+  await expect(send('pod','bindNhc',{...review,expectedGeneration:1,requestKey:'not-owner',previewDigest:'2'.repeat(64)},guest)).rejects.toThrow('access denied (no-allow)')
+  await expect(send('pod','nhcSource',{review:{...review,nodes:'not-a-target'}})).rejects.toThrow('invalid_benchmark_request')
   await expect(send('pod','nhcSource',{})).resolves.toBeNull()
   for(const [ns,m,b] of [['pod','activate',{health:'healthy'}],['bench','collectEvidence',{result:{score:1}}],['incident','advanceStep',{closed:true}],
      ['bench','dispatchAccepted',{}],['pod','verifyNhcEvidence',{}],['incident','markFixed',{}],['bench','readOriginal',{path:'/private/arbitrary'}],['bench','compareResults',{leftResultId:'missing',rightResultId:'missing',authorized:true}]] as const)await expect(send(ns,m,b)).rejects.toThrow()

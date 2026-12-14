@@ -10,7 +10,9 @@ export interface RouterEpochRef {epochId:string;executionSessionId:string;source
 export interface RouterBatchRef extends RouterEpochRef {batchId:string;attemptId:string;requestKey:string;messageId:string;content:string}
 export interface RouterCheckpoint {checkpointId:string;body:string;sha256:string;messageId:string}
 export interface RouterControlScope {sessionId:string;kind:'retry'|'resolve_unknown';batchId?:string;attemptId?:string}
-export interface RouterControlPreview extends RouterControlScope {previewDigest:string;expectedGeneration:number;expectedBindingRevision:number;expectedPolicyRevision:number;inputIds:string[]}
+export interface RouterControlPreview extends RouterControlScope {
+ items?:{inputId:string;text:string;version:string;blocked:boolean}[];nextCursor?:string;
+ previewDigest:string;expectedGeneration:number;expectedBindingRevision:number;expectedPolicyRevision:number;inputIds:string[]}
 export interface RouterControlCommand extends RouterControlPreview {requestKey:string;note?:string}
 export interface RouterControlReceipt {requestKey:string;kind:RouterControlScope['kind'];state:'queued'|'settled';outcome?:'completed'|'rejected';result?:unknown;error?:string;duplicate:boolean}
 const commandKind='cognition_command_v1'
@@ -39,16 +41,21 @@ export class RouterState {
   validateSnapshotIn?:(d:Sql,scope:{sessionId:string;epochId:string;batchId:string},snapshotId:string)=>unknown){
   this.db=db;this.owner=owner;this.now=now;this.validateSnapshotIn=validateSnapshotIn??((d,scope,id)=>new RouterContext(db,now).validateIn(d,scope,id))
  }
- private controlSnapshotIn(d:Sql,q:RouterControlScope){
+ private controlSnapshotIn(d:Sql,q:RouterControlScope&{inputIds?:readonly string[]},listing=false){
   const binding=assertAssistantDisplayIn(d,q.sessionId),runtime=state(d)
   if(runtime.recovery_quarantine!==0)throw Error('recovery_quarantine')
   if(!['retry','resolve_unknown'].includes(q.kind))throw Error('invalid_router_command')
   const policy=d.prepare("SELECT revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT revision FROM model_routing_policies WHERE is_active_assistant=1').get()
+  const selected=q.inputIds??[]
+  if(!Array.isArray(selected)||selected.length>16||new Set(selected).size!==selected.length)throw Error('invalid_router_command')
+  selected.forEach(id=>text(id,256))
   const targets=q.kind==='retry'?d.prepare(`SELECT f.input_id,f.batch_id,b.attempt_id,f.code,f.created_at FROM router_deferred_inputs f
    JOIN assistant_inputs i ON i.input_id=f.input_id JOIN assistant_route_batches b ON b.batch_id=f.batch_id
-   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND f.released_at IS NULL AND i.state='pending_route' ORDER BY f.created_at,f.input_id LIMIT 17`).all(q.sessionId):
+   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND f.released_at IS NULL AND i.state='pending_route'
+    AND f.input_id IN (SELECT value FROM json_each(?)) ORDER BY f.created_at,f.input_id`).all(q.sessionId,JSON.stringify(selected)):
    d.prepare(`SELECT bi.input_id,b.batch_id,b.attempt_id FROM assistant_route_batches b JOIN assistant_route_batch_inputs bi USING(batch_id)
     WHERE b.batch_id=? AND b.attempt_id=? AND ${assistantObjectScopeSql('input','bi.input_id')} ORDER BY bi.ordinal LIMIT 17`).all(text(q.batchId,256),text(q.attemptId,256),q.sessionId)
+  if(q.kind==='retry'&&targets.length!==selected.length)throw Error('router_command_preview_stale')
   if(targets.length>16)throw Error('router_command_scope_budget')
   if(q.kind==='resolve_unknown'){
    const b=d.prepare(joinedBatch+' WHERE eb.batch_id=? AND b.attempt_id=?').get(q.batchId!,q.attemptId!)
@@ -58,13 +65,51 @@ export class RouterState {
    ...q.kind==='retry'?{code:String(r.code),createdAt:Number(r.created_at)}:{}}))
   const tasks:(Row&{inputId:string})[]=inputs.flatMap(i=>d.prepare(`SELECT t.id,t.revision,t.control_revision,t.current_contract_revision,t.control_intent,t.status,o.state,o.release_reason
    FROM assistant_input_ownership o JOIN tasks t ON t.id=o.task_id WHERE o.input_id=? ORDER BY t.id LIMIT 17`).all(i.inputId).map(t=>({...t,inputId:i.inputId})))
+  if(!listing&&tasks.some(t=>t.control_intent!=='run'))throw Error('router_command_task_paused')
+  // A reference binds task versions but grants no ownership. A paused task
+  // can still be queried, while an old preview cannot cross the pause.
+  const refs=d.prepare(`SELECT t.id,t.revision,t.control_revision,t.current_contract_revision,t.control_intent,t.status
+   FROM assistant_inputs i JOIN assistant_triggers a ON a.trigger_id=i.trigger_id
+   JOIN tasks t ON t.id=json_extract(a.payload_json,'$.referenceTaskId')
+   WHERE i.input_id=? AND ${assistantObjectScopeSql('task','t.id')}`)
+  for(const {inputId} of inputs){
+   const ref=refs.get(inputId,q.sessionId)
+   if(ref)tasks.push({...ref,inputId,reference:1})
+  }
   if(tasks.length>128)throw Error('router_command_scope_budget')
-  if(tasks.some(t=>t.control_intent!=='run'))throw Error('router_command_task_paused')
   const scope={sessionId:q.sessionId,kind:q.kind,...q.kind==='resolve_unknown'?{batchId:q.batchId!,attemptId:q.attemptId!}:{}}
   return {...scope,assistantId:binding.assistantId,expectedBindingRevision:binding.revision,expectedGeneration:Number(runtime.recovery_generation),expectedPolicyRevision:Number(policy?.revision??0),inputs,tasks}
  }
- controlPreview(q:RouterControlScope):RouterControlPreview{
-  return this.db.readTx(d=>{const snapshot=this.controlSnapshotIn(d,q);return {...q,previewDigest:hash(JSON.stringify(snapshot)),expectedGeneration:snapshot.expectedGeneration,expectedBindingRevision:snapshot.expectedBindingRevision,expectedPolicyRevision:snapshot.expectedPolicyRevision,inputIds:snapshot.inputs.map(i=>i.inputId)}})
+ controlPreview(q:RouterControlScope&{after?:string;inputIds?:string[]}):RouterControlPreview{
+  return this.db.readTx(d=>{
+   assertAssistantDisplayIn(d,q.sessionId)
+   const listing=q.kind==='retry'&&q.inputIds===undefined
+   if(!listing&&q.after!==undefined||q.kind!=='retry'&&q.inputIds!==undefined)throw Error('invalid_router_command')
+   let inputIds=q.inputIds,nextCursor:string|undefined
+   if(listing){
+    const cursor=q.after===undefined?undefined:d.prepare(`SELECT f.created_at FROM router_deferred_inputs f
+     WHERE f.input_id=? AND ${assistantObjectScopeSql('input','f.input_id')} AND f.released_at IS NULL`).get(text(q.after,256),q.sessionId)
+    if(q.after!==undefined&&!cursor)throw Error('router_command_preview_stale')
+    const rows=d.prepare(`SELECT f.input_id FROM router_deferred_inputs f JOIN assistant_inputs i ON i.input_id=f.input_id
+     WHERE ${assistantObjectScopeSql('input','i.input_id')} AND f.released_at IS NULL AND i.state='pending_route'
+     AND (? IS NULL OR (f.created_at,f.input_id)>(?,?)) ORDER BY f.created_at,f.input_id LIMIT 17`)
+     .all(q.sessionId,q.after??null,cursor?.created_at??0,q.after??'')
+    inputIds=rows.slice(0,16).map(r=>String(r.input_id))
+    if(rows.length>16)nextCursor=inputIds.at(-1)
+   }
+   const snapshot=this.controlSnapshotIn(d,{...q,...inputIds?{inputIds}:{}},listing)
+   const preview={sessionId:q.sessionId,kind:q.kind,previewDigest:hash(JSON.stringify(snapshot)),expectedGeneration:snapshot.expectedGeneration,
+    expectedBindingRevision:snapshot.expectedBindingRevision,expectedPolicyRevision:snapshot.expectedPolicyRevision,inputIds:snapshot.inputs.map(i=>i.inputId)}
+   if(q.kind==='resolve_unknown')return {...preview,batchId:q.batchId!,attemptId:q.attemptId!}
+   // Preview text is display-only. Persist only the original identities and fences.
+   const excerpt=d.prepare(`SELECT substr(coalesce(i.fragment_content,json_extract(t.payload_json,'$.content')),1,160) AS body
+    FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id WHERE i.input_id=?`)
+   const items=snapshot.inputs.map(input=>{
+    const tasks=snapshot.tasks.filter(t=>t.inputId===input.inputId)
+    return {inputId:input.inputId,text:String(excerpt.get(input.inputId)!.body),version:hash(JSON.stringify([input,tasks,snapshot.expectedGeneration,snapshot.expectedBindingRevision,snapshot.expectedPolicyRevision])),blocked:tasks.some(t=>!t.reference&&t.control_intent!=='run')}
+   })
+   return {...preview,items,...nextCursor?{nextCursor}:{}}
+  })
  }
  private commandReceipt(row:Row,duplicate:boolean):RouterControlReceipt{
   const saved=JSON.parse(String(row.result_json)) as {request:RouterControlCommand;state:'queued'|'settled';outcome?:'completed'|'rejected';result?:unknown;error?:string}
@@ -281,12 +326,18 @@ export class RouterState {
  private checkpointIn(d:Sql,ref:RouterEpochRef,q:{reason:string;summary?:string;historyBytes?:number}):RouterCheckpoint{
   this.assertCurrentIn(d,ref);text(q.reason,256)
   if(q.summary!==undefined)text(q.summary,1000)
-  const tasks=d.prepare("SELECT id,current_contract_revision,control_revision,status FROM tasks WHERE "+assistantObjectScopeSql('task','id')+" AND status NOT IN ('completed','cancelled') ORDER BY updated_at DESC,id LIMIT 17").all(ref.sourceSessionId)
-  const questions=d.prepare("SELECT q.question_id,q.task_id,q.version FROM run_questions q JOIN tasks t ON t.id=q.task_id WHERE "+assistantObjectScopeSql('task','t.id')+" AND q.state='pending' ORDER BY q.rowid DESC LIMIT 17").all(ref.sourceSessionId)
+  // Open questions are projected only for an explicit, revalidated
+  // reference on that turn. Do not reintroduce them through compaction.
+  const tasks=d.prepare(`SELECT t.id,t.current_contract_revision,t.control_revision,t.status FROM tasks t
+   WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status NOT IN ('completed','cancelled')
+   AND NOT EXISTS(SELECT 1 FROM run_questions q WHERE q.task_id=t.id AND q.state='pending')
+   ORDER BY t.updated_at DESC,t.id LIMIT 17`).all(ref.sourceSessionId)
   const pending=d.prepare("SELECT batch_id,attempt_id,state FROM assistant_route_batches WHERE session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?)) AND state<>'committed' ORDER BY rowid LIMIT 17").all(ref.sourceSessionId)
   const recent=d.prepare('SELECT decision_id,created_at FROM assistant_decisions WHERE session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?)) ORDER BY rowid DESC LIMIT 8').all(ref.sourceSessionId)
-  const body=JSON.stringify({kind:'router_checkpoint',sourceSessionId:ref.sourceSessionId,generation:ref.generation,policyRevision:ref.policyRevision,
-   notice:'只读协调索引，恢复后重新查询当前版本；不是待重发的命令或授权。',tasks:tasks.slice(0,16),moreTasks:tasks.length>16,questions:questions.slice(0,16),moreQuestions:questions.length>16,pendingBatches:pending.slice(0,16),moreBatches:pending.length>16,recentDecisions:recent,
+  // A reference turn must not receive another task's automatic recovery
+  // index. Keep the durable checkpoint and all delivery/charge fences.
+  const body=q.reason==='task_reference_boundary'?JSON.stringify({kind:'router_checkpoint',notice:'本轮仅按当前输入核对，不继承其他待办。'}):JSON.stringify({kind:'router_checkpoint',sourceSessionId:ref.sourceSessionId,generation:ref.generation,policyRevision:ref.policyRevision,
+   notice:'只读协调索引，恢复后重新查询当前版本；不是待重发的命令或授权。',tasks:tasks.slice(0,16),moreTasks:tasks.length>16,questions:[],moreQuestions:false,pendingBatches:pending.slice(0,16),moreBatches:pending.length>16,recentDecisions:recent,
    deliveredWatermark:d.prepare('SELECT coalesce(max(rowid),0) AS n FROM assistant_projection_outbox WHERE '+assistantObjectScopeSql('projection','projection_id')+' AND projected_at IS NOT NULL').get(ref.sourceSessionId)!.n,
    conflictCount:d.prepare('SELECT count(*) AS n FROM assistant_input_conflicts c JOIN assistant_triggers t ON t.trigger_id=c.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id WHERE '+assistantObjectScopeSql('source','s.source_id')).get(ref.sourceSessionId)!.n,
    ...q.summary?{untrustedSummary:q.summary}:{}})
@@ -308,6 +359,7 @@ export class RouterState {
  rotateEpoch(ref:RouterEpochRef,q:{reason:string;summary?:string;historyBytes?:number}){return this.db.writeTx(d=>{
   this.assertCurrentIn(d,ref)
   const active=d.prepare(joinedBatch+" WHERE eb.epoch_id=? AND eb.state IN ('pending','delivered','included')").get(ref.epochId)
+  if(active&&q.reason==='input_history_boundary')throw Error('router_batch_active')
   if(d.prepare("SELECT 1 FROM router_epoch_batches WHERE epoch_id=? AND state='result_stored'").get(ref.epochId))throw Error('router_proposal_not_applied')
   if(d.prepare("SELECT 1 FROM router_model_charges WHERE epoch_id=? AND state='reserved'").get(ref.epochId))throw Error('router_wire_unsettled')
   const checkpoint=this.checkpointIn(d,ref,q)
@@ -374,8 +426,10 @@ export class RouterState {
    if(b.state==='prepared')d.prepare("UPDATE assistant_route_batches SET state='result_stored',raw_text='',error='router_dispatch_reconciled',result_at=? WHERE batch_id=?").run(this.now(),q.batchId)
   })
   const inputIds=this.db.readTx(d=>d.prepare('SELECT input_id FROM assistant_route_batch_inputs WHERE batch_id=? ORDER BY ordinal').all(q.batchId).map(r=>String(r.input_id)))
-  const key=this.db.readTx(d=>String(d.prepare('SELECT request_key FROM assistant_route_batches WHERE batch_id=?').get(q.batchId)!.request_key))
-  new AssistantInbox(this.db,this.now).commit({sessionId:q.sessionId,requestKey:key,decisions:inputIds.map(inputId=>({inputId,kind:'unavailable',reply:'原协调请求的未明状态已记录并结束，原文保留；如需继续，请明确重新判断。'}))})
+  const batch=this.db.readTx(d=>d.prepare('SELECT state,request_key FROM assistant_route_batches WHERE batch_id=?').get(q.batchId)!)
+  // A previous version may already have committed a different display string
+  // before the final receipt was flushed. Only complete its reconciliation.
+  if(batch.state!=='committed')new AssistantInbox(this.db,this.now).commit({sessionId:q.sessionId,requestKey:String(batch.request_key),decisions:inputIds.map(inputId=>({inputId,kind:'unavailable',reply:'已结束核对，原消息已保存。需要继续时请选择消息重试。'}))})
   const result={batchId:q.batchId,state:'reconciled'}
   this.db.writeTx(d=>{
    this.deferIn(d,q.batchId,q.sessionId,'router_dispatch_reconciled')

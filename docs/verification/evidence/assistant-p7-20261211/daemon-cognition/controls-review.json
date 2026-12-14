@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "date": "2026-12-11",
+  "scope": "P7 split UI control continuation; previous review.json limitations on manual retry/resolve are closed by this revision",
+  "productionFrozen": true,
+  "schemaVersion": 24,
+  "newDdl": false,
+  "ownerCommandKind": "cognition_command_v1",
+  "queueStorage": "router_owner_actions, independent prefixed key, original abandon_unknown receipts preserved",
+  "validation": [
+    {
+      "log": "vitest-controls-source.log",
+      "files": 4,
+      "passed": 23
+    },
+    {
+      "log": "vitest-controls-restore-final.log",
+      "files": 1,
+      "passed": 6
+    },
+    {
+      "log": "vitest-controls-public-first.log",
+      "files": 4,
+      "passed": 22,
+      "failed": 1,
+      "cause": "guest correctly rejected by earlier native remote-access ACL, assertion expected business owner guard text"
+    },
+    {
+      "log": "vitest-controls-public-final.log",
+      "selectedPassed": 1,
+      "unselected": 5,
+      "meaning": "only the corrected public control case selected with -t; no source skip added"
+    },
+    {
+      "log": "typecheck-controls-final.log",
+      "exitCode": 0
+    }
+  ],
+  "actualPublicFlow": [
+    "real client AssistantRecoveryRequests -> separate UI native Typert owner RPC -> persisted frozen command -> sole daemon",
+    "SIGKILL interrupted Router retains unknown charge; resolve alone produces zero new POST",
+    "original resolve receipt remains byte-identical; no unknown budget refund",
+    "explicit retry with simulated lost ACK keeps original body/key; reads queued receipt without creating another command",
+    "daemon releases exact frozen deferred input and real Router/Worker reach waiting_user/acceptance_required",
+    "same-key replay returns settled duplicate; changed preview digest rejected",
+    "non-owner blocked at native ACL",
+    "UI peer commit dirty projection reaches actual root Session records; no recursive model sending after 1.1 s"
+  ],
+  "sourceGuards": [
+    "CAS/generation/binding/policy/input coverage and related Task pause rechecked at consumption",
+    "resolve effect and original receipt + command settlement atomic via original business function using transaction-bound Store",
+    "embedded legacy recovery path and its interrupted original receipt test retained",
+    "queued-only command protected against old archive overwrite, without relying on another unresolved batch",
+    "client queued remains distinct from completed; no additional confirmation or new CSS/layout"
+  ],
+  "firstRestoreFailure": "test archive was incorrectly nested inside home; corrected to a disjoint sibling path, original safety rejection preserved",
+  "remaining": [
+    "existing static pi-ai profile only; no dynamic provider composition or hot reload",
+    "no real Magpie/model/205/hardware call; those effects are outside this protocol acceptance"
+  ],
+  "files": {
+    "vitest-controls-source.log": "a85eaceb34e65e2f05f9179023d884aebe20c184cfa6d49984273bf36957a600",
+    "vitest-controls-restore-first.log": "dee2cd2c30fa4e8c364bc46d3f59671fc5fbaece75f0247806529ec7f623a4c5",
+    "vitest-controls-restore-final.log": "6ba0fb6bc466cac4fb3456ac99930df5efcb4999d649312596536145d295dc22",
+    "vitest-controls-public-first.log": "fd8513f66a1af046f2b1b8fe2f2d94c91e8f5c5319ee521b4ca62fcb1c6caa8e",
+    "vitest-controls-public-final.log": "7fd5b2463490089972b7301b211873aae33b6e4e246b236365704310c67f6f5a",
+    "typecheck-controls-final.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+  }
+}

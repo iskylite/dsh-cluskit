@@ -1,0 +1,19 @@
+/* The DSH slot wrapper uses inline display:contents. Give only this
+   assistant heading a box so the section divider precedes its label. */
+[data-context-menu] [data-slot="contextMenu.content"][data-plugin="@cluskit/plugin-ops-ui"]:not(:empty) {
+  display: block !important;
+  margin: 3px 8px 0;
+  padding: 7px 0 2px;
+  border-top: .5px solid var(--dsw-alias-border-l2);
+  font-size: 11.5px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--dsw-alias-brand-primary, #4176e6);
+}
+[data-context-menu] [role="presentation"]:has(> [data-slot="contextMenu.content"][data-plugin="@cluskit/plugin-ops-ui"]:not(:empty)) + [role="presentation"] {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.cluskit-panel[data-cluskit-floating] [data-session-panel-probe] { max-width: 0; }
+.cluskit-panel[data-cluskit-floating] [data-conversation-content] { --dsh-chat-end-reserve: 0px; }

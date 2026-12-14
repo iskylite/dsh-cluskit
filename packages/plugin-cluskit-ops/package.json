@@ -1,6 +1,6 @@
 {
   "name": "@cluskit/plugin-cluskit-ops",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,8 +16,8 @@
     "@cluskit/plugin-ops-store": "workspace:*"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.3",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4"
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.1"
   }
 }

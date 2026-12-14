@@ -1,0 +1,227 @@
+{
+  "phase": "abnormal signal opens one manual investigation and recurring samples merge",
+  "tables": {
+    "ops_assets": [
+      {
+        "object_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "kind": "node",
+        "display_name": "health-observation-node",
+        "physical_key": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "lifecycle_state": "debugging",
+        "health_state": "unknown",
+        "health_sampled_at": null,
+        "source_mode": "discovered",
+        "revision": 3,
+        "created_at": 1796973187353,
+        "updated_at": 1796973187387
+      }
+    ],
+    "tasks": [
+      {
+        "id": "48a400cf-2a61-42de-bdb4-8b27ca3de9f5",
+        "session_id": "session-cluskit-5d627ea6-8bb7-4d3c-b757-fca3915d9c8b",
+        "anchor_turn_id": null,
+        "task_kind": "benchmark",
+        "title": "节点健康观察设置",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "waiting_user",
+        "status_reason": "approval_required",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796973187601,
+        "updated_at": 1796973187727
+      },
+      {
+        "id": "f72e80f7-a428-4486-858c-470b06c3c1bf",
+        "session_id": "session-cluskit-5d627ea6-8bb7-4d3c-b757-fca3915d9c8b",
+        "anchor_turn_id": null,
+        "task_kind": "incident",
+        "title": "NHC 健康告警：待人工调查",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "waiting_user",
+        "status_reason": "input_required",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796973193718,
+        "updated_at": 1796973193718
+      }
+    ],
+    "task_runs": [],
+    "run_assignments": [],
+    "run_model_charges": [],
+    "router_model_charges": [],
+    "health_rules": [
+      {
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "assistant_id": "assistant-139a9a31-6ae6-4b61-801a-ea062834ffed",
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "category": "nhc",
+        "physical_key": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "source_pin_json": "{\"connectionId\":\"9534e15c-4aeb-4315-9658-0809263c3dd5\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"}",
+        "config_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0}",
+        "revision": 2,
+        "enabled": 1,
+        "generation": 1,
+        "next_due_at": 1796973492813,
+        "created_at": 1796973192712,
+        "updated_at": 1796973192813
+      }
+    ],
+    "health_rule_actions": [
+      {
+        "request_key": "d536f98d-ca5a-449e-882b-b61c053c2e43",
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "kind": "save",
+        "params_digest": "761f698672fc6785f217a54e83767ad6be87c50ad920f233fa316af30cb65a13",
+        "receipt_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0,\"ruleId\":\"health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe\",\"targetRef\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"targetName\":\"health-observation-node\",\"physicalKey\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"sourcePin\":{\"connectionId\":\"9534e15c-4aeb-4315-9658-0809263c3dd5\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"},\"revision\":1,\"generation\":1,\"enabled\":false,\"nextDueAt\":null,\"previewDigest\":\"dc5ad1959a33d65661993e72f6d3bbc9ea7b7a2a6e0a90e3e0aff2b1e789c62e\"}",
+        "created_at": 1796973192712
+      },
+      {
+        "request_key": "b9b941e1-e673-40aa-971b-cc3ca6e66edb",
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "kind": "enable",
+        "params_digest": "5c479426cc1908bb31aced97fd978c984ccae0dbe9a4614f9fc2a077e3a257a1",
+        "receipt_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0,\"ruleId\":\"health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe\",\"targetRef\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"targetName\":\"health-observation-node\",\"physicalKey\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"sourcePin\":{\"connectionId\":\"9534e15c-4aeb-4315-9658-0809263c3dd5\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"},\"revision\":2,\"generation\":1,\"enabled\":true,\"nextDueAt\":1796973492813,\"previewDigest\":\"9b7161e319bd914dddb9b691b0b5f9eb14e7f2a07a875f66c6dc2e8d9ce08725\"}",
+        "created_at": 1796973192813
+      },
+      {
+        "request_key": "fc2bb798-4df9-4b8c-bb29-40feccca86df",
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "kind": "sample",
+        "params_digest": "68233d42a5e44d4b5d7d11ab290a59e563c84768d3515cb9a820f850c0a5911b",
+        "receipt_json": "{\"occurrenceId\":\"health-sample:2d02a0bd-d0a3-4dad-9997-71e81cc0043e\",\"sourceKey\":\"manual:fc2bb798-4df9-4b8c-bb29-40feccca86df\",\"state\":\"queued\"}",
+        "created_at": 1796973192864
+      }
+    ],
+    "health_occurrences": [
+      {
+        "occurrence_id": "health-sample:2d02a0bd-d0a3-4dad-9997-71e81cc0043e",
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "rule_revision": 2,
+        "generation": 1,
+        "source_key": "manual:fc2bb798-4df9-4b8c-bb29-40feccca86df",
+        "nhc_request_key": "health-nhc:6d3068d2431fa81c9b2dc04b7d6de32b8e3801b80aefdde7246e4104542eebfe",
+        "scheduled_at": 1796973192864,
+        "created_at": 1796973192864,
+        "state": "complete",
+        "evidence_id": "4ca7e641-0880-4835-81e0-d796ecafaaf9",
+        "sampled_at": 1796973193714,
+        "health": "unhealthy",
+        "processed_at": 1796973193717,
+        "last_lookup_at": 0,
+        "reason": null,
+        "episode_id": "health-episode:188e4b57-99b8-4c63-84b3-a7ee6bf3fd91",
+        "rule_snapshot_json": "{\"rule_id\":\"health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe\",\"assistant_id\":\"assistant-139a9a31-6ae6-4b61-801a-ea062834ffed\",\"target_ref\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"category\":\"nhc\",\"physical_key\":\"node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815\",\"source_pin_json\":\"{\\\"connectionId\\\":\\\"9534e15c-4aeb-4315-9658-0809263c3dd5\\\",\\\"revision\\\":1,\\\"connectionRevision\\\":1,\\\"toolDigest\\\":\\\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\\\",\\\"toolName\\\":\\\"nhc\\\"}\",\"config_json\":\"{\\\"category\\\":\\\"nhc\\\",\\\"onUnhealthy\\\":\\\"open_incident\\\",\\\"intervalMs\\\":300000,\\\"freshnessMs\\\":300000,\\\"unhealthyCount\\\":1,\\\"recoveryCount\\\":1,\\\"recoveryWindowMs\\\":0}\",\"revision\":2,\"enabled\":1,\"generation\":1,\"next_due_at\":1796973492813,\"created_at\":1796973192712,\"updated_at\":1796973192813}"
+      }
+    ],
+    "health_states": [
+      {
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "physical_key": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "category": "nhc",
+        "last_sample_at": 1796973193714,
+        "bad_count": 1,
+        "bad_since": 1796973193714,
+        "good_count": 0,
+        "good_since": null,
+        "last_rule_revision": 2,
+        "active_episode_id": "health-episode:188e4b57-99b8-4c63-84b3-a7ee6bf3fd91"
+      }
+    ],
+    "health_episodes": [
+      {
+        "episode_id": "health-episode:188e4b57-99b8-4c63-84b3-a7ee6bf3fd91",
+        "assistant_id": "assistant-139a9a31-6ae6-4b61-801a-ea062834ffed",
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "physical_key": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "category": "nhc",
+        "fingerprint": "a07a4b96189dd87787cdee08bc4279c800982c6a319a564ae6d93f6936716886",
+        "state": "active",
+        "first_sample_at": 1796973193714,
+        "last_sample_at": 1796973193714,
+        "resolved_at": null,
+        "previous_episode_id": null,
+        "rule_id": "health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe",
+        "rule_revision": 2,
+        "config_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0}",
+        "cause_json": "{\"kind\":\"health_episode\",\"sourceKey\":\"manual:fc2bb798-4df9-4b8c-bb29-40feccca86df\",\"evidenceId\":\"4ca7e641-0880-4835-81e0-d796ecafaaf9\",\"ruleId\":\"health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe\",\"ruleRevision\":2}",
+        "incident_id": "incident:f72264b6-1482-40e4-af98-a647819d7df7",
+        "task_id": "f72e80f7-a428-4486-858c-470b06c3c1bf",
+        "incident_cause_json": "{\"kind\":\"health_episode\",\"episodeId\":\"health-episode:188e4b57-99b8-4c63-84b3-a7ee6bf3fd91\",\"ruleId\":\"health-rule:ce8638da-7e8e-4d03-8575-42ecf8957efe\",\"ruleRevision\":2,\"sourceKey\":\"manual:fc2bb798-4df9-4b8c-bb29-40feccca86df\",\"evidenceId\":\"4ca7e641-0880-4835-81e0-d796ecafaaf9\",\"action\":\"open_investigation_only\"}"
+      }
+    ],
+    "incidents": [
+      {
+        "incident_id": "incident:f72264b6-1482-40e4-af98-a647819d7df7",
+        "task_id": "f72e80f7-a428-4486-858c-470b06c3c1bf",
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "current_step": 1,
+        "observe_only": 1,
+        "parts_replaced": 0,
+        "nhc_evidence_id": null,
+        "status": "open",
+        "revision": 1,
+        "created_at": 1796973193718,
+        "updated_at": 1796973193718
+      }
+    ],
+    "incident_qualification": [
+      {
+        "incident_id": "incident:f72264b6-1482-40e4-af98-a647819d7df7",
+        "previous_state": null,
+        "original_operation_id": null,
+        "maintained_at": null,
+        "replaced_at": null,
+        "closed_at": null,
+        "confirmed_hypothesis_id": null,
+        "recheck_attempt_id": null
+      }
+    ],
+    "nhc_checks": [
+      {
+        "check_id": "c621de3c-50af-434a-be4f-159e9f8790af",
+        "request_key": "health-nhc:6d3068d2431fa81c9b2dc04b7d6de32b8e3801b80aefdde7246e4104542eebfe",
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "generation": 1,
+        "binding_revision": 1,
+        "connection_id": "9534e15c-4aeb-4315-9658-0809263c3dd5",
+        "connection_revision": 1,
+        "tool_digest": "b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2",
+        "scope_digest": "12b267efd9616fb404d184ba7bdacf70c2856dd9a8a929eafba170255d497738",
+        "addresses_json": "[\"192.0.2.25\"]",
+        "requested_at": 1796973193693,
+        "request_digest": "c034e28c4f32869c640f50d20dde85bb3885d0bf8169382240e4e0b79e33966a",
+        "evidence_id": "4ca7e641-0880-4835-81e0-d796ecafaaf9",
+        "tool_name": "nhc"
+      }
+    ],
+    "nhc_evidences": [
+      {
+        "evidence_id": "4ca7e641-0880-4835-81e0-d796ecafaaf9",
+        "target_ref": "node:e2e118f8-4ca0-4a58-a0fe-72dfee80c815",
+        "health": "unhealthy",
+        "evidence_call_id": "c621de3c-50af-434a-be4f-159e9f8790af",
+        "evidence_sha256": "0eae7658050cd445951c7d5773cf72124a89ec97c2581c8277c440c1c1bce9b6",
+        "details_json": "{\"items\":[{\"address\":\"192.0.2.25\",\"health\":\"unhealthy\"}],\"uncovered\":[],\"remoteTaskId\":\"nhc-980d21eda7f8caba\"}",
+        "checked_at": 1796973193714,
+        "expires_at": 1796973493714
+      }
+    ],
+    "action_mandates": [],
+    "ops_operations": [],
+    "physical_holds": [],
+    "pod_deliveries": []
+  }
+}

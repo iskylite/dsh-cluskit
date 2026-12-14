@@ -1,9 +1,11 @@
 import {useCallback,useRef,useLayoutEffect,useState,useSyncExternalStore,type ComponentType} from 'react'
+import type {AssistantPanel} from './assistant-panel.tsx'
+import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {Context} from '@deepseek-ai/cordis'
 import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
-import {CardReviewGate,type CardRef,type CardReview,type CardReviewCall,type ReviewNavigation} from './card-review.ts'
+import {CardReviewGate,type CardReviewLocks,type CardRef,type CardReview,type CardReviewCall,type ReviewNavigation} from './card-review.ts'
 import type {AssistantStore} from './model.ts'
 
 const kind='cluskit-card-review',title='卡片复核'
@@ -50,7 +52,8 @@ export function useDockFocus(sidebar:Context['sidebarRight'],tab:Tab,bound:()=>b
  useLayoutEffect(()=>{
   const root=panel.current
   if(!root||!tab.visible||!bound()||tab.signal.aborted)return
-  const current=()=>!tab.signal.aborted&&bound()&&sidebar.active()?.id===tab.id
+  const assistant=root.closest('[data-cluskit-panel-session]')
+  const current=()=>!tab.signal.aborted&&bound()&&(assistant?tab.visible:sidebar.active()?.id===tab.id)
   // A collapsed host unhides its existing pane in a separate commit.
   const focus=()=>{
    const el=document.activeElement
@@ -62,16 +65,30 @@ export function useDockFocus(sidebar:Context['sidebarRight'],tab:Tab,bound:()=>b
   const escape=(event:KeyboardEvent)=>{
    if(event.defaultPrevented||event.isComposing||event.repeat||event.key!=='Escape'||!current())return
    const el=document.activeElement
-   if(!(el instanceof HTMLElement)||!root.contains(el)||sidebar.focusedTarget()?.tabId!==tab.id||
+   if(!(el instanceof HTMLElement)||!root.contains(el)||(!assistant&&sidebar.focusedTarget()?.tabId!==tab.id)||
     el.closest('select,[role=menu],[role=listbox],[role=dialog],[aria-haspopup][aria-expanded=true]'))return
    event.preventDefault()
-   sidebar.hide(tab.id)
+   if(assistant){
+    assistant.querySelector<HTMLButtonElement>('[data-sidebar-right-toggle]')?.click()
+    origin?.deref()?.focus({preventScroll:true})
+   }else sidebar.hide(tab.id)
   }
   root.addEventListener('keydown',escape)
   return ()=>{
    cancelAnimationFrame(frame)
    root.removeEventListener('keydown',escape)
-   requestAnimationFrame(()=>restoreDockOrigin(sidebar,tab,bound,origin))
+   requestAnimationFrame(()=>{
+    // A retained assistant tab is not the workspace's active sidebar tab.
+    // Only return focus after native collapse, never during a tab change or
+    // when the user has already moved to another control.
+    if(!assistant){restoreDockOrigin(sidebar,tab,bound,origin);return}
+    const source=origin?.deref()
+    if(!source?.isConnected||!assistant.isConnected||!bound()||
+       assistant.querySelector('[data-sidebar-right-open]'))return
+    const focused=document.activeElement
+    if(focused===document.body||focused===assistant.querySelector('[data-sidebar-right-toggle]'))
+     source.focus({preventScroll:true})
+   })
   }
  },[tab.id,tab.visible,tab.navigation.revision,tab.signal,bound,origin,sidebar])
  return panel
@@ -79,23 +96,28 @@ export function useDockFocus(sidebar:Context['sidebarRight'],tab:Tab,bound:()=>b
 
 /** Private to the native card source. No guide, resource claim, URL or event
  * bridge; restoring sidebar layout alone cannot create a new review. */
-export function installCardReviewPane(ctx:Context,store:AssistantStore,call:CardReviewCall,Content:ComponentType<CardReviewProps>){
+export function installCardReviewPane(ctx:Context,store:AssistantStore,call:CardReviewCall,Content:ComponentType<CardReviewProps>,assistant?:AssistantPanel,
+ options?:{locks:CardReviewLocks;visible:(ref:CardRef)=>()=>void}){
  const sidebar=ctx.sidebarRight,tabs=ctx.sidebarRightTabs,slots=ctx.slots
- const gate=new CardReviewGate(store.snapshot,sidebar.mounted.getSnapshot,call)
+ const mounted=assistant?.mounted??sidebar.mounted
+ const gate=new CardReviewGate(store.snapshot,mounted.getSnapshot,call,options?.locks)
  let active=true,invoker:WeakRef<HTMLElement>|undefined
  ctx.effect(()=>tabs.register({id:kind,kind,title:()=>title,keepMounted:false}),'Cluskit: native card review')
  ctx.effect(()=>{
   const invalidate=()=>gate.invalidate()
-  const unbind=store.subscribe(invalidate),unmount=sidebar.mounted.subscribe(invalidate)
+  const unbind=store.subscribe(invalidate),unmount=mounted.subscribe(invalidate)
   return ()=>{active=false;gate.clear();unmount();unbind()}
  },'Cluskit: expire card navigation on scope change')
  function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
   const {tab}=useTabInfo()
   useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
-  useSyncExternalStore(sidebar.mounted.subscribe,sidebar.mounted.getSnapshot,sidebar.mounted.getSnapshot)
+  useSyncExternalStore(mounted.subscribe,mounted.getSnapshot,mounted.getSnapshot)
   const params=tab.navigation.params,target=gate.resolve(params)
   const bound=useCallback(()=>active&&!!target&&gate.resolve(params)===target,[target])
   const panel=useDockFocus(sidebar,tab,bound,invoker)
+  useLayoutEffect(()=>{
+   if(target&&tab.visible&&!tab.signal.aborted)return options?.visible(target)
+  },[target,tab.visible,tab.signal])
   if(!tab.visible||tab.signal.aborted)return null
   if(!target)return <p className="cluskit-dock-info">请从原卡片重新打开。</p>
   const {sessionId,cardId,action,intent}=target
@@ -111,7 +133,11 @@ export function installCardReviewPane(ctx:Context,store:AssistantStore,call:Card
   if(!params)return false
   const el=typeof document==='undefined'?null:document.activeElement
   invoker=el&&el instanceof HTMLElement&&el.closest('[data-action-card]')?.getAttribute('data-action-card')===ref.cardId?new WeakRef(el):undefined
-  try{sidebar.openTab(kind,{params});return true}
+  try{
+   if(assistant)sidebar.openTabIn(ref.sessionId as SessionId,kind,{params})
+   else sidebar.openTab(kind,{params})
+   return true
+  }
   catch{gate.clear();return false}
  }
 }

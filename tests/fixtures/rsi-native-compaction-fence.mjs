@@ -24,7 +24,7 @@ try{
  await ctx.plugin((await load('@deepseek-ai/dsh-tools')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
  await ctx.plugin((await load('@deepseek-ai/dsh-agent')).default)
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(OpsStore)
  await ctx.plugin(PrivateCompaction,{thresholdRatio:.01,headroomTokens:0,retainTokens:0,maxTokens:128,summarizationProvider:'forbidden',summarizationModel:'do-not-send'})

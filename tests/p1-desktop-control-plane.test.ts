@@ -11,7 +11,7 @@ import {seedPolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 
 const assistant='session-cluskit-daemon-exact',ordinary='session-ordinary-unrelated'
 
-function fixture(){
+function fixture(fresh=false){
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-p1-desktop-')))
  writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
  const daemon=openRuntimeStore(home,'daemon',()=>{})
@@ -29,9 +29,9 @@ function fixture(){
  let lastTurn=4,waitForIdle=()=>Promise.resolve()
  const cwd=join(home,'cluskit','workspaces','assistant')
  mkdirSync(cwd,{recursive:true,mode:0o700})
- const workspace={id:'private-workspace',path:cwd,title:'运维助手',sessionIds:[assistant]}
+ const workspace={id:'private-workspace',path:cwd,title:'运维助手',sessionIds:fresh?[]:[assistant]}
  const agents=new Map<string,ReturnType<typeof nativeAgent>>()
- const headers=new Map<string,{id:string;cwd:string}>([[assistant,{id:assistant,cwd}]])
+ const headers=new Map<string,{id:string;cwd:string}>(fresh?[]:[[assistant,{id:assistant,cwd}]])
  const followup=vi.fn()
  const nativeAgent=(id:string)=>({
   id,status:'idle',inbox:{nextTurn:[],nextStep:[]},session:{header:headers.get(id),seq:42,inheritedEventCount:0},
@@ -47,18 +47,20 @@ function fixture(){
  })
  const create=vi.fn(async({sessionId}:{sessionId:string})=>{
   headers.set(sessionId,{id:sessionId,cwd})
-  workspace.sessionIds.push(sessionId)
   return {sessionId}
  })
- const bindAssistant=vi.fn()
+ const bindAssistant=vi.fn((id:string)=>identity.bind(id))
  const rebindAssistant=vi.fn((old:string,id:string,cutoff:number,options:{expectedRevision:number;requestKey:string})=>identity.rebind({sessionId:old,targetSessionId:id,cutoff,...options}))
  provider('sessions',{get:()=>undefined})
  provider('agents',{get:(id:string)=>agents.get(id),turnBoundaryOf:()=>({lastTurn})})
  provider('workspaceRegistry',{list:()=>[workspace],resolveByPath:async()=>workspace})
  provider('sessionController',{resolveAgent,create})
- provider('sessionQuery',{observeSession:async(id:string)=>({header:headers.get(id),inheritedEventCount:0,[Symbol.dispose]:()=>{}})})
+ provider('sessionQuery',{observeSession:async(id:string)=>{
+  if(!headers.has(id))throw Object.assign(Error('missing session'),{name:'SessionQueryError',code:'SESSION_QUERY_SESSION_NOT_FOUND'})
+  return {header:headers.get(id),inheritedEventCount:0,[Symbol.dispose]:()=>{}}
+ }})
  provider('opsMcp',{bindAssistant,rebindAssistant})
- daemon.db.writeTx(d=>{
+ if(!fresh)daemon.db.writeTx(d=>{
   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(assistant)
   seedPolicy(d,{provider:'isolated-fixture',model:'worker'},1)
  })
@@ -82,6 +84,24 @@ function fixture(){
   waitForIdle:(gate:()=>Promise<void>)=>{waitForIdle=gate},
   finish:async()=>{await dispose();ui.close();daemon.close();rmSync(home,{recursive:true,force:true})}}
 }
+
+it('creates a private cwd session only on explicit open without choosing a DSH workspace',async()=>{
+ const f=fixture(true),prior=process.env.DSH_HOME
+ process.env.DSH_HOME=f.home
+ try{
+  await checkpoint()
+  expect(f.create).not.toHaveBeenCalled()
+  const result=await f.host.openAssistant()
+  expect(result.sessionId).toMatch(/^session-cluskit-/)
+  expect(result).not.toHaveProperty('workspaceId')
+  expect(await f.host.openAssistant()).toEqual(result)
+  expect(f.create).toHaveBeenCalledExactlyOnceWith({sessionId:result.sessionId,cwd:f.workspace.path})
+  expect(f.workspace.sessionIds).toEqual([])
+ }finally{
+  if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior
+  await f.finish()
+ }
+})
 
 it('resumes the exact queued private assistant on open and reads peer commits only after attachment',async()=>{
  const f=fixture()
@@ -153,6 +173,9 @@ it('does not load a cold agent for paused, stale or quarantined followups, and r
   const replacement=await f.host.rebindAssistant(assistant,1,'desktop-rebind')
   await checkpoint()
   expect(replacement.sessionId).not.toBe(assistant)
+  expect(f.create).toHaveBeenCalledExactlyOnceWith({sessionId:replacement.sessionId,cwd:f.workspace.path})
+  expect(replacement).not.toHaveProperty('workspaceId')
+  expect(f.workspace.sessionIds).toEqual([assistant])
   expect(f.resolveAgent).toHaveBeenCalledExactlyOnceWith(assistant) // explicit rebind verifies old idle state
   expect(f.followup).not.toHaveBeenCalled()
   expect(f.bound()).toEqual([])

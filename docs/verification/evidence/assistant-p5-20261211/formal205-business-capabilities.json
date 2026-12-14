@@ -1,0 +1,1066 @@
+{
+  "scope": "formal /opt/cluskit metadata only; no jobs, writes, logs or model calls",
+  "at": "2026-12-11T07:56:35.586Z",
+  "calls": [
+    {
+      "name": "clus_search_tools",
+      "args": {
+        "query": "install",
+        "limit": 8,
+        "include_unavailable": true
+      },
+      "bytes": 6035,
+      "sha256": "5e923bd93283a709ffb8b410a9379fbac1ecf1ee7aa1b6485c06c0983ef5810a",
+      "result": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"hint\":\"Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.\",\"tools\":[{\"available\":true,\"description\":\"Deploy the selected Cluskit2 distribution variant to target nodes. Use install to deploy Cluskit2 to nodes, and clussoft_install_packages for selected Conda packages.\",\"destructiveHint\":true,\"domain\":\"clusconf.oob\",\"name\":\"install\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Compare installed component firmware versions with the selected expectations.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_fw\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":false,\"description\":\"Install all eligible packages from a configured Conda channel.\",\"destructiveHint\":true,\"domain\":\"clussoft\",\"name\":\"clussoft_install_channel\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"requires --enable-clussoft-write\",\"upstream\":\"clussoft\"},{\"available\":false,\"description\":\"Install selected Conda packages, update the ledger, and manage Modulefiles. Use install to deploy Cluskit2 to nodes, and clussoft_install_packages for selected Conda packages.\",\"destructiveHint\":true,\"domain\":\"clussoft\",\"name\":\"clussoft_install_packages\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"requires --enable-clussoft-write\",\"upstream\":\"clussoft\"},{\"available\":true,\"description\":\"Inspect installed Conda packages and ledger prefixes.\",\"destructiveHint\":false,\"domain\":\"clussoft\",\"name\":\"clussoft_list_installed\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clussoft\"},{\"available\":false,\"description\":\"Reconcile the installation ledger with the actual software prefixes.\",\"destructiveHint\":true,\"domain\":\"clussoft\",\"name\":\"clussoft_sync_ledger\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"requires --enable-clussoft-write\",\"upstream\":\"clussoft\"},{\"available\":false,\"description\":\"Remove installed packages associated with the selected Conda channel.\",\"destructiveHint\":true,\"domain\":\"clussoft\",\"name\":\"clussoft_uninstall_channel\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"requires --enable-clussoft-write\",\"upstream\":\"clussoft\"},{\"available\":false,\"description\":\"Remove selected Conda packages from their installation prefixes.\",\"destructiveHint\":true,\"domain\":\"clussoft\",\"name\":\"clussoft_uninstall_packages\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"requires --enable-clussoft-write\",\"upstream\":\"clussoft\"}],\"total\":9}"
+          }
+        ],
+        "structuredContent": {
+          "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+          "tools": [
+            {
+              "available": true,
+              "description": "Deploy the selected Cluskit2 distribution variant to target nodes. Use install to deploy Cluskit2 to nodes, and clussoft_install_packages for selected Conda packages.",
+              "destructiveHint": true,
+              "domain": "clusconf.oob",
+              "name": "install",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Compare installed component firmware versions with the selected expectations.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_fw",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": false,
+              "description": "Install all eligible packages from a configured Conda channel.",
+              "destructiveHint": true,
+              "domain": "clussoft",
+              "name": "clussoft_install_channel",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "requires --enable-clussoft-write",
+              "upstream": "clussoft"
+            },
+            {
+              "available": false,
+              "description": "Install selected Conda packages, update the ledger, and manage Modulefiles. Use install to deploy Cluskit2 to nodes, and clussoft_install_packages for selected Conda packages.",
+              "destructiveHint": true,
+              "domain": "clussoft",
+              "name": "clussoft_install_packages",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "requires --enable-clussoft-write",
+              "upstream": "clussoft"
+            },
+            {
+              "available": true,
+              "description": "Inspect installed Conda packages and ledger prefixes.",
+              "destructiveHint": false,
+              "domain": "clussoft",
+              "name": "clussoft_list_installed",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clussoft"
+            },
+            {
+              "available": false,
+              "description": "Reconcile the installation ledger with the actual software prefixes.",
+              "destructiveHint": true,
+              "domain": "clussoft",
+              "name": "clussoft_sync_ledger",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "requires --enable-clussoft-write",
+              "upstream": "clussoft"
+            },
+            {
+              "available": false,
+              "description": "Remove installed packages associated with the selected Conda channel.",
+              "destructiveHint": true,
+              "domain": "clussoft",
+              "name": "clussoft_uninstall_channel",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "requires --enable-clussoft-write",
+              "upstream": "clussoft"
+            },
+            {
+              "available": false,
+              "description": "Remove selected Conda packages from their installation prefixes.",
+              "destructiveHint": true,
+              "domain": "clussoft",
+              "name": "clussoft_uninstall_packages",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "requires --enable-clussoft-write",
+              "upstream": "clussoft"
+            }
+          ],
+          "total": 9
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "clus_search_tools",
+      "args": {
+        "query": "offline",
+        "limit": 8,
+        "include_unavailable": true
+      },
+      "bytes": 1117,
+      "sha256": "c4a11de9234080bfba97767b5f80f12b53274af5125cbf504165069fd9cb54f8",
+      "result": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"hint\":\"Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.\",\"tools\":[{\"available\":true,\"description\":\"Drain selected scheduler nodes or isolate specified accelerator devices.\",\"destructiveHint\":true,\"domain\":\"clusops\",\"name\":\"clusops_offline\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"\",\"upstream\":\"clusops\"}],\"total\":1}"
+          }
+        ],
+        "structuredContent": {
+          "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+          "tools": [
+            {
+              "available": true,
+              "description": "Drain selected scheduler nodes or isolate specified accelerator devices.",
+              "destructiveHint": true,
+              "domain": "clusops",
+              "name": "clusops_offline",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "",
+              "upstream": "clusops"
+            }
+          ],
+          "total": 1
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "clus_search_tools",
+      "args": {
+        "query": "online",
+        "limit": 8,
+        "include_unavailable": true
+      },
+      "bytes": 1105,
+      "sha256": "1e0b52188ea1040ccba12067925e6df97a82715ee1b12345d21f0825d4789782",
+      "result": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"hint\":\"Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.\",\"tools\":[{\"available\":true,\"description\":\"Restore selected scheduler nodes or accelerator devices to service.\",\"destructiveHint\":true,\"domain\":\"clusops\",\"name\":\"clusops_online\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"\",\"upstream\":\"clusops\"}],\"total\":1}"
+          }
+        ],
+        "structuredContent": {
+          "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+          "tools": [
+            {
+              "available": true,
+              "description": "Restore selected scheduler nodes or accelerator devices to service.",
+              "destructiveHint": true,
+              "domain": "clusops",
+              "name": "clusops_online",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "",
+              "upstream": "clusops"
+            }
+          ],
+          "total": 1
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "clus_search_tools",
+      "args": {
+        "query": "config",
+        "limit": 8,
+        "include_unavailable": true
+      },
+      "bytes": 6145,
+      "sha256": "0a129ff30d8fbf4aad27030c7087ab9860ef4422e73d1aa64223cdc46080cda0",
+      "result": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"hint\":\"Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.\",\"tools\":[{\"available\":true,\"description\":\"Save benchmark configuration or collected benchmark results. Use save_bmc, save_redis, or save_gv for site credentials and endpoints. Use bench_save to persist benchmark configuration or results.\",\"destructiveHint\":true,\"domain\":\"clusbench.core\",\"name\":\"bench_save\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"\",\"upstream\":\"clusbench\"},{\"available\":true,\"description\":\"Check SSH connectivity and collect basic node information. Use check for SSH connectivity and basic node facts. Use check_node to compare configuration against a baseline and optionally write observations back.\",\"destructiveHint\":false,\"domain\":\"clusconf.exec\",\"name\":\"check\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Compare BMC identity and configuration with the selected baseline.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_bmc\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Compare Ethernet switch configuration with the selected baseline.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_esw\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Compare installed component firmware versions with the selected expectations.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_fw\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Inspect network links and compare connectivity and link state with expectations.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_link\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Compare node configuration with a baseline and optionally write observed values into it. Use check for SSH connectivity and basic node facts. Use check_node to compare configuration against a baseline and optionally write observations back.\",\"destructiveHint\":true,\"domain\":\"clusconf.config\",\"name\":\"check_node\",\"readOnlyHint\":false,\"recommended_proxy\":\"clus_call_action\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Check node time services and configured NTP sources.\",\"destructiveHint\":false,\"domain\":\"clusconf.config\",\"name\":\"check_ntpservice\",\"readOnlyHint\":true,\"recommended_proxy\":\"clus_call_readonly\",\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"}],\"total\":44}"
+          }
+        ],
+        "structuredContent": {
+          "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+          "tools": [
+            {
+              "available": true,
+              "description": "Save benchmark configuration or collected benchmark results. Use save_bmc, save_redis, or save_gv for site credentials and endpoints. Use bench_save to persist benchmark configuration or results.",
+              "destructiveHint": true,
+              "domain": "clusbench.core",
+              "name": "bench_save",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "",
+              "upstream": "clusbench"
+            },
+            {
+              "available": true,
+              "description": "Check SSH connectivity and collect basic node information. Use check for SSH connectivity and basic node facts. Use check_node to compare configuration against a baseline and optionally write observations back.",
+              "destructiveHint": false,
+              "domain": "clusconf.exec",
+              "name": "check",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Compare BMC identity and configuration with the selected baseline.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_bmc",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Compare Ethernet switch configuration with the selected baseline.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_esw",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Compare installed component firmware versions with the selected expectations.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_fw",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Inspect network links and compare connectivity and link state with expectations.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_link",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Compare node configuration with a baseline and optionally write observed values into it. Use check for SSH connectivity and basic node facts. Use check_node to compare configuration against a baseline and optionally write observations back.",
+              "destructiveHint": true,
+              "domain": "clusconf.config",
+              "name": "check_node",
+              "readOnlyHint": false,
+              "recommended_proxy": "clus_call_action",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Check node time services and configured NTP sources.",
+              "destructiveHint": false,
+              "domain": "clusconf.config",
+              "name": "check_ntpservice",
+              "readOnlyHint": true,
+              "recommended_proxy": "clus_call_readonly",
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            }
+          ],
+          "total": 44
+        },
+        "isError": false
+      }
+    },
+    {
+      "name": "clus_tool_schema",
+      "args": {
+        "names": [
+          "clusops_offline",
+          "clusops_online"
+        ]
+      },
+      "bytes": 10251,
+      "sha256": "b410091ee0c71cca4052bb384c99eb79792c901e4bb78b24895d351b00f95a3f",
+      "result": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"tools\":[{\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":true},\"description\":\"Drain specified Slurm nodes or isolate accelerator devices. Select nodes or hostfile. Use bypart=true with res_name and alarm_metric to isolate specific GRES devices. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.\",\"domain\":\"clusops\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"alarm_metric\":{\"description\":\"Alarm key from the installed Slurm alarm catalog. Required when bypart=true.\",\"type\":\"string\"},\"batch\":{\"description\":\"Combine identical results and fold their node names into a node set\",\"type\":\"boolean\"},\"bypart\":{\"description\":\"Isolate accelerators selected by res_name. Defaults to false, which drains entire nodes.\",\"type\":\"boolean\"},\"connect_timeout\":{\"description\":\"Connection timeout in seconds (defaults to protocol.connect_timeout or 5)\",\"minimum\":0,\"type\":\"integer\"},\"exclude\":{\"description\":\"Node expression to exclude from the targets\",\"type\":\"string\"},\"execute_timeout\":{\"description\":\"Timeout for each Slurm command in seconds. Use 0 for the default of 20 seconds.\",\"type\":\"integer\"},\"fanout\":{\"description\":\"Concurrent fanout (defaults to protocol.ssh.fanout or 128)\",\"minimum\":0,\"type\":\"integer\"},\"force\":{\"description\":\"Override non-manual offline reasons\",\"type\":\"boolean\"},\"hostfile\":{\"description\":\"Host list file (one node or node set per line, supports user@file)\",\"type\":\"string\"},\"idempotency_key\":{\"description\":\"Optional idempotency key. Reusing the key returns the original task handle.\",\"type\":\"string\"},\"list\":{\"description\":\"Print individual results in node-name order\",\"type\":\"boolean\"},\"nodes\":{\"description\":\"Target node expression (supports node sets such as node[01-05] and user@nodes)\",\"type\":\"string\"},\"output\":{\"description\":\"Legacy output aliases mq|dual|db map to mq. Benchmarks also accept gv\",\"type\":\"string\"},\"override\":{\"description\":\"Override the existing offline reason\",\"type\":\"boolean\"},\"prefix\":{\"description\":\"State prefix for the offline reason\",\"type\":\"string\"},\"res_name\":{\"description\":\"Accelerator device selector, such as DCU0,DCU1 or gpu:2-4. Required when bypart=true.\",\"type\":\"string\"},\"sync\":{\"default\":false,\"description\":\"Wait for the task to complete before returning\",\"type\":\"boolean\"}},\"type\":\"object\"},\"name\":\"clusops_offline\",\"recommended_proxy\":\"clus_call_action\"},{\"annotations\":{\"readOnlyHint\":false,\"destructiveHint\":true},\"description\":\"Restore specified Slurm nodes to service after resolving their drain reasons. Select nodes or hostfile. Use bypart=true with res_name and alarm_metric to restore specific GRES devices. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.\",\"domain\":\"clusops\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"alarm_metric\":{\"description\":\"Alarm key from the installed Slurm alarm catalog. Required when bypart=true.\",\"type\":\"string\"},\"batch\":{\"description\":\"Combine identical results and fold their node names into a node set\",\"type\":\"boolean\"},\"bypart\":{\"description\":\"Restore accelerators selected by res_name. Defaults to false, which restores entire nodes.\",\"type\":\"boolean\"},\"connect_timeout\":{\"description\":\"Connection timeout in seconds (defaults to protocol.connect_timeout or 5)\",\"minimum\":0,\"type\":\"integer\"},\"exclude\":{\"description\":\"Node expression to exclude from the targets\",\"type\":\"string\"},\"execute_timeout\":{\"description\":\"Timeout for each Slurm command in seconds. Use 0 for the default of 20 seconds.\",\"type\":\"integer\"},\"fanout\":{\"description\":\"Concurrent fanout (defaults to protocol.ssh.fanout or 128)\",\"minimum\":0,\"type\":\"integer\"},\"force\":{\"description\":\"Force recovery while preserving manually drained nodes\",\"type\":\"boolean\"},\"hostfile\":{\"description\":\"Host list file (one node or node set per line, supports user@file)\",\"type\":\"string\"},\"idempotency_key\":{\"description\":\"Optional idempotency key. Reusing the key returns the original task handle.\",\"type\":\"string\"},\"list\":{\"description\":\"Print individual results in node-name order\",\"type\":\"boolean\"},\"nodes\":{\"description\":\"Target node expression (supports node sets such as node[01-05] and user@nodes)\",\"type\":\"string\"},\"output\":{\"description\":\"Legacy output aliases mq|dual|db map to mq. Benchmarks also accept gv\",\"type\":\"string\"},\"override\":{\"description\":\"Override the existing state\",\"type\":\"boolean\"},\"prefix\":{\"description\":\"State prefix for the offline reason\",\"type\":\"string\"},\"res_name\":{\"description\":\"Accelerator device selector, such as DCU0,DCU1 or gpu:2-4. Required when bypart=true.\",\"type\":\"string\"},\"sync\":{\"default\":false,\"description\":\"Wait for the task to complete before returning\",\"type\":\"boolean\"}},\"type\":\"object\"},\"name\":\"clusops_online\",\"recommended_proxy\":\"clus_call_action\"}]}"
+          }
+        ],
+        "structuredContent": {
+          "tools": [
+            {
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true
+              },
+              "description": "Drain specified Slurm nodes or isolate accelerator devices. Select nodes or hostfile. Use bypart=true with res_name and alarm_metric to isolate specific GRES devices. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.",
+              "domain": "clusops",
+              "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                  "alarm_metric": {
+                    "description": "Alarm key from the installed Slurm alarm catalog. Required when bypart=true.",
+                    "type": "string"
+                  },
+                  "batch": {
+                    "description": "Combine identical results and fold their node names into a node set",
+                    "type": "boolean"
+                  },
+                  "bypart": {
+                    "description": "Isolate accelerators selected by res_name. Defaults to false, which drains entire nodes.",
+                    "type": "boolean"
+                  },
+                  "connect_timeout": {
+                    "description": "Connection timeout in seconds (defaults to protocol.connect_timeout or 5)",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "exclude": {
+                    "description": "Node expression to exclude from the targets",
+                    "type": "string"
+                  },
+                  "execute_timeout": {
+                    "description": "Timeout for each Slurm command in seconds. Use 0 for the default of 20 seconds.",
+                    "type": "integer"
+                  },
+                  "fanout": {
+                    "description": "Concurrent fanout (defaults to protocol.ssh.fanout or 128)",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "force": {
+                    "description": "Override non-manual offline reasons",
+                    "type": "boolean"
+                  },
+                  "hostfile": {
+                    "description": "Host list file (one node or node set per line, supports user@file)",
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "description": "Optional idempotency key. Reusing the key returns the original task handle.",
+                    "type": "string"
+                  },
+                  "list": {
+                    "description": "Print individual results in node-name order",
+                    "type": "boolean"
+                  },
+                  "nodes": {
+                    "description": "Target node expression (supports node sets such as node[01-05] and user@nodes)",
+                    "type": "string"
+                  },
+                  "output": {
+                    "description": "Legacy output aliases mq|dual|db map to mq. Benchmarks also accept gv",
+                    "type": "string"
+                  },
+                  "override": {
+                    "description": "Override the existing offline reason",
+                    "type": "boolean"
+                  },
+                  "prefix": {
+                    "description": "State prefix for the offline reason",
+                    "type": "string"
+                  },
+                  "res_name": {
+                    "description": "Accelerator device selector, such as DCU0,DCU1 or gpu:2-4. Required when bypart=true.",
+                    "type": "string"
+                  },
+                  "sync": {
+                    "default": false,
+                    "description": "Wait for the task to complete before returning",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "clusops_offline",
+              "recommended_proxy": "clus_call_action"
+            },
+            {
+              "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": true
+              },
+              "description": "Restore specified Slurm nodes to service after resolving their drain reasons. Select nodes or hostfile. Use bypart=true with res_name and alarm_metric to restore specific GRES devices. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.",
+              "domain": "clusops",
+              "inputSchema": {
+                "additionalProperties": false,
+                "properties": {
+                  "alarm_metric": {
+                    "description": "Alarm key from the installed Slurm alarm catalog. Required when bypart=true.",
+                    "type": "string"
+                  },
+                  "batch": {
+                    "description": "Combine identical results and fold their node names into a node set",
+                    "type": "boolean"
+                  },
+                  "bypart": {
+                    "description": "Restore accelerators selected by res_name. Defaults to false, which restores entire nodes.",
+                    "type": "boolean"
+                  },
+                  "connect_timeout": {
+                    "description": "Connection timeout in seconds (defaults to protocol.connect_timeout or 5)",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "exclude": {
+                    "description": "Node expression to exclude from the targets",
+                    "type": "string"
+                  },
+                  "execute_timeout": {
+                    "description": "Timeout for each Slurm command in seconds. Use 0 for the default of 20 seconds.",
+                    "type": "integer"
+                  },
+                  "fanout": {
+                    "description": "Concurrent fanout (defaults to protocol.ssh.fanout or 128)",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "force": {
+                    "description": "Force recovery while preserving manually drained nodes",
+                    "type": "boolean"
+                  },
+                  "hostfile": {
+                    "description": "Host list file (one node or node set per line, supports user@file)",
+                    "type": "string"
+                  },
+                  "idempotency_key": {
+                    "description": "Optional idempotency key. Reusing the key returns the original task handle.",
+                    "type": "string"
+                  },
+                  "list": {
+                    "description": "Print individual results in node-name order",
+                    "type": "boolean"
+                  },
+                  "nodes": {
+                    "description": "Target node expression (supports node sets such as node[01-05] and user@nodes)",
+                    "type": "string"
+                  },
+                  "output": {
+                    "description": "Legacy output aliases mq|dual|db map to mq. Benchmarks also accept gv",
+                    "type": "string"
+                  },
+                  "override": {
+                    "description": "Override the existing state",
+                    "type": "boolean"
+                  },
+                  "prefix": {
+                    "description": "State prefix for the offline reason",
+                    "type": "string"
+                  },
+                  "res_name": {
+                    "description": "Accelerator device selector, such as DCU0,DCU1 or gpu:2-4. Required when bypart=true.",
+                    "type": "string"
+                  },
+                  "sync": {
+                    "default": false,
+                    "description": "Wait for the task to complete before returning",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "name": "clusops_online",
+              "recommended_proxy": "clus_call_action"
+            }
+          ]
+        },
+        "isError": false
+      }
+    }
+  ],
+  "status": "passed",
+  "catalog": [
+    {
+      "name": "clus_call_action",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "default": {},
+            "description": "Arguments that match the target's inputSchema from clus_tool_schema.",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Exact public tool name returned by clus_search_tools.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "clus_call_readonly",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "default": {},
+            "description": "Arguments that match the target's inputSchema from clus_tool_schema.",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Exact public tool name returned by clus_search_tools.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_domains",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_enable_domain",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domains": {
+            "description": "Full subdomain IDs or full group names to enable for this stdio session.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "domains"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_search_tools",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domains": {
+            "description": "Filter by full subdomain IDs or full group names such as clusconf or clusbench.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "include_unavailable": {
+            "default": false,
+            "description": "Include tools blocked by permissions, missing binaries, or disabled software writes.",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 25,
+            "description": "Maximum matches to return, ordered by relevance.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Space-separated keywords, matched against public names, subdomain IDs, upstream names, and descriptions.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "readonly_only": {
+            "default": false,
+            "description": "Include only tools marked read-only in the discovery index.",
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_tool_schema",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "description": "Exact names of public business tools or resident task_* and clus_* tools.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_artifacts",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "summary",
+            "description": "Artifact class to read (summary by default)",
+            "enum": [
+              "summary",
+              "csv",
+              "report",
+              "node_log"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Maximum entries to return on this artifact page",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Exact archived filename, for csv or report only",
+            "type": "string"
+          },
+          "node": {
+            "description": "Filter logs by node",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Zero-based offset into the selected artifact",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_cancel",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "default": false,
+            "description": "Also cancel Tree forwarding subtasks",
+            "type": "boolean"
+          },
+          "no_launch": {
+            "default": false,
+            "description": "Skip local task process-group cleanup",
+            "type": "boolean"
+          },
+          "nodes": {
+            "description": "Optional remote nodeset",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Single task ID to cancel if task_ids is omitted",
+            "type": "string"
+          },
+          "task_ids": {
+            "description": "Task IDs to cancel or \"ALL\"",
+            "oneOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_list",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Maximum number of task rows to return. Omit to return all matching rows.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "Filter by task type",
+            "type": "string"
+          },
+          "nodes": {
+            "description": "Query only these nodes' SSH Tree task owners (does not inspect their Star jobs or local MCP history)",
+            "type": "string"
+          },
+          "status": {
+            "default": "running",
+            "description": "Running by default. all includes local task lifecycle records only without nodes; a node query is always running-only.",
+            "enum": [
+              "running",
+              "all"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_recover",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_seq": {
+            "default": 1,
+            "description": "First task event sequence number to recover",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID to recover",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_status",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional idempotency key for looking up the original task if task_id is omitted",
+            "type": "string"
+          },
+          "include_nodes": {
+            "default": true,
+            "description": "Include the compact nodeset",
+            "type": "boolean"
+          },
+          "include_results": {
+            "default": false,
+            "description": "Include the first page of result and summary events. When results_complete is false, continue with task_stream and results_next_seq. Live measurements appear in stage_progress events.",
+            "type": "boolean"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          },
+          "tool": {
+            "description": "Optional tool name used with idempotency_key",
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_stream",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event_filter": {
+            "description": "Filter by event name, separated by | (for example, stage_progress|result|summary). Continue from next_seq even if a page contains no matches.",
+            "type": "string"
+          },
+          "from_seq": {
+            "default": 1,
+            "description": "Starting sequence number (default 1)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Maximum number of events to return",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          },
+          "wait_ms": {
+            "default": 0,
+            "description": "Maximum time in milliseconds to wait for new events",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_topo",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "description": "Target nodeset expression used to plan a forwarding tree when task_id is omitted",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Optional task ID for live node status",
+            "type": "string"
+          },
+          "width": {
+            "description": "Optional fan-out per level (0 uses the cube root)",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_list",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque next_cursor from the preceding page",
+            "type": "string"
+          },
+          "keyword": {
+            "description": "Case-insensitive phrase to match in skill names and descriptions",
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_get",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque next_cursor from the preceding page",
+            "type": "string"
+          },
+          "include_files": {
+            "default": true,
+            "description": "Include the file inventory alongside the skill text",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Exact skill name from skill_list",
+            "type": "string"
+          },
+          "path_prefix": {
+            "description": "Only include files beneath this POSIX relative path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_read_file",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_bytes": {
+            "default": 65536,
+            "description": "Maximum bytes in this text chunk. Defaults to 65536 bytes.",
+            "maximum": 262144,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Exact skill name from skill_list",
+            "type": "string"
+          },
+          "offset_bytes": {
+            "default": 0,
+            "description": "First byte to read at a UTF-8 boundary. Continue from next_offset_bytes.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "POSIX relative path. Use an empty path for the skill root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  ],
+  "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0",
+  "selected": [
+    "clusops_offline",
+    "clusops_online"
+  ],
+  "clientClosed": true,
+  "finishedAt": "2026-12-11T07:56:36.791Z"
+}

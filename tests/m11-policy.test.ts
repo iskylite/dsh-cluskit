@@ -4,10 +4,11 @@ import {tmpdir} from 'node:os'
 import type {Context} from '@deepseek-ai/cordis'
 import {expect,it} from 'vitest'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
+import {probeOutcome,probePreview} from '../packages/plugin-ops-ui/client/settings-probe.ts'
 import {installPolicySettings} from '../packages/plugin-ops-ui/src/settings-policy.ts'
 import {beginPolicyTurn,policyState,seedPolicy,stagePolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 
-function fixture(){
+function fixture(loseReply=false){
  const dir=mkdtempSync(join(tmpdir(),'cluskit-m11-model-policy-')),db=new OpsDatabase(join(dir,'ops.db'),true)
  const kinds=new Map<string,'native'|'pi-ai'|'fixture'>([['official','native'],['magpie','pi-ai']])
  const capabilities=new Map<string,Record<string,unknown>>([['magpie/group/mxflash',{defaultMaxTokens:undefined}]])
@@ -25,7 +26,7 @@ function fixture(){
   listModels:async (provider:string)=>{await listHook();if(provider==='broken')throw Error('test-key-do-not-export');return known[provider]!.map(id=>info(provider,id))},
   resolveModelInfo:async(provider:string,id:string)=>info(provider,id),
  },get:(k:string)=>k==='rsiEval'?{manifest:{policyRouteKind:(p:string)=>kinds.get(p)??null}}:undefined,rsiEval:{manifest:{
-  probePolicyRoute:async(r:{model:string},check:()=>void)=>{check();attempts.push(r.model)},
+  probePolicyRoute:async(r:{model:string},check:()=>void)=>{check();attempts.push(r.model);if(loseReply)throw Error('fixture-private-detail')},
  }}} as unknown as Context)
  return {db,svc,known,kinds,capabilities,attempts,hook:(fn:typeof listHook)=>{listHook=fn},close:()=>{db.close();rmSync(dir,{recursive:true,force:true})}}
 }
@@ -56,7 +57,7 @@ it('stages exact three-route selection in SQLite, leaves the active turn unchang
 it('rejects forged routes, unknown effort and catalog drift; quarantined settings are read-only; zero-mode does not rely on a network route',async()=>{
  const f=fixture()
  try{
-  await expect(f.svc.save({...base,eval:{provider:'foreign',model:'listed-but-unproven'}})).rejects.toThrow('model_policy_unproven_route')
+  await expect(f.svc.save({...base,eval:{provider:'foreign',model:'guessed'}})).rejects.toThrow('model_policy_unavailable')
   await expect(f.svc.save({...base,worker:{provider:'official',model:'guessed-model'}})).rejects.toThrow('model_policy_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,reasoningEffort:'guessed'}})).rejects.toThrow('model_policy_effort_unavailable')
   await expect(f.svc.save({...base,worker:{...base.worker,apiKey:'NEVER'}})).rejects.toThrow('invalid_ops_ui_request')
@@ -125,15 +126,20 @@ it.each([
  const f=fixture()
  try{
   f.capabilities.set('magpie/group/mxflash',metadata)
-  expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false})
+  const model=(await f.svc.get({})).models.find(x=>x.provider==='magpie')
+  expect(model).toMatchObject({proven:true,budget:false,canUseForConversation:false,blockedReason:expect.any(String)})
+  if('inputModalities' in metadata)expect(model?.blockedReason).toBe('不支持文本输入')
+  else if('defaultMaxTokens' in metadata)expect(model?.blockedReason).toContain('输出上限')
+  else expect(model?.blockedReason).toContain('上下文窗口')
+  await expect(f.svc.save({...base,eval:magpie})).rejects.toThrow('model_policy_unproven_capabilities')
   await expect(f.svc.save(single(magpie))).rejects.toThrow('model_policy_unproven_capabilities')
-  expect(await f.svc.probe(single(magpie))).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
+  expect(await f.svc.probe(single(magpie))).toEqual({checked:[{roles:['worker'],state:'not_confirmed',notSent:'capabilities'}]})
   expect(f.db.readTx(policyState).revision).toBe(1)
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })
 
-it('saves a recognized conversational route with unknown sizing or wire, but never falsely probes or assigns it for Eval',async()=>{
+it('allows unknown sizing or wire for conversation and Eval while keeping the probe strict',async()=>{
  const f=fixture()
  try{
   f.capabilities.set('official/default',{defaultMaxTokens:undefined})
@@ -141,24 +147,79 @@ it('saves a recognized conversational route with unknown sizing or wire, but nev
   const {models}=await f.svc.get({})
   expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false})
   expect(models.find(x=>x.provider==='foreign')).toMatchObject({proven:false,budget:false})
-  for(const q of [native,foreign])expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
+  for(const q of [native,foreign])expect(await f.svc.probe({...q,eval:q.worker})).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:q===native?'capabilities':'route'}]})
   expect(f.attempts).toEqual([])
-  await expect(f.svc.save({...native,eval:native.worker})).rejects.toThrow('model_policy_unproven_capabilities')
-  await expect(f.svc.save({...foreign,eval:foreign.worker})).rejects.toThrow('model_policy_unproven_route')
-  expect(await f.svc.save(native)).toMatchObject({revision:2,draft:{worker:native.worker}})
-  expect(await f.svc.save({...foreign,expectedRevision:2})).toMatchObject({revision:3,draft:{worker:foreign.worker}})
+  expect(await f.svc.save({...native,eval:native.worker})).toMatchObject({revision:2,draft:{worker:native.worker,eval:native.worker}})
+  expect(await f.svc.save({...foreign,eval:foreign.worker,expectedRevision:2})).toMatchObject({revision:3,draft:{worker:foreign.worker,eval:foreign.worker}})
  }finally{f.close()}
 })
 
-it('admits absent context window for a real listed conversation model but still refuses strict Eval and wire probing',async()=>{
+it('admits absent context window for conversation and Eval but keeps wire probing strict',async()=>{
  const f=fixture()
  try{
   f.capabilities.set('magpie/group/mxflash',{context:undefined})
   expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
-  const q=single(magpie)
-  await expect(f.svc.save({...q,eval:magpie})).rejects.toThrow('model_policy_unproven_capabilities')
-  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker'],state:'not_confirmed'}]})
-  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{worker:magpie}})
+  const q={...single(magpie),eval:magpie}
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:'capabilities'}]})
+  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{worker:magpie,eval:magpie}})
+  expect(f.attempts).toEqual([])
+ }finally{f.close()}
+})
+
+it('labels a split UI probe as local only without probing or altering the daemon model policy',async()=>{
+ const f=fixture()
+ try{
+  expect((await f.svc.get({})).localProbeOnly).toBeUndefined()
+  Object.defineProperty(f.db,'controlPlane',{value:{role:'ui'}})
+  const local=await f.svc.get({})
+  expect(local.localProbeOnly).toBe(true)
+  expect(local.models.find(m=>m.provider==='foreign')).toMatchObject({proven:false,canUseForConversation:true})
+  expect(f.attempts).toEqual([])
+  expect(f.db.readTx(policyState).revision).toBe(1)
+ }finally{f.close()}
+})
+
+it('previews only active roles and deduplicates exact provider/model/effort without disabling valid co-selected targets',async()=>{
+ const f=fixture()
+ try{
+  Object.defineProperty(f.db,'controlPlane',{value:{role:'ui'}})
+  const {models}=await f.svc.get({})
+  const unproven={provider:'foreign',model:'listed-but-unproven'}
+  expect(probePreview({...base,mode:'deterministic_only'},models)).toEqual({total:0,eligible:0})
+  expect(probePreview({...base,router:null},models)).toEqual({total:0,eligible:0})
+  expect(probePreview({...base,mode:'single_model',worker:unproven,eval:unproven},models)).toEqual({total:1,eligible:0})
+  expect(probePreview({...base,router:magpie,worker:magpie,eval:magpie},models)).toEqual({total:1,eligible:1})
+  const draft={...base,router:magpie,worker:{...magpie,reasoningEffort:'high'},eval:unproven}
+  expect(probePreview(draft,models)).toEqual({total:3,eligible:2})
+  expect(f.attempts).toHaveLength(0)
+  const result=await f.svc.probe(draft)
+  expect(result.checked.map(probeOutcome)).toEqual(['收到实际回复','收到实际回复','当前客户端未核验发送路径，未发送试答'])
+  expect(f.attempts).toEqual(['group/mxflash','group/mxflash'])
+  expect(f.db.readTx(policyState).revision).toBe(1)
+ }finally{f.close()}
+})
+
+it('does not claim a failed attempt was never sent or automatically retry it',async()=>{
+ const f=fixture(true)
+ try{
+  const q={...single(magpie),eval:magpie}
+  const result=await f.svc.probe(q)
+  expect(result.checked).toEqual([{roles:['worker','eval'],state:'not_confirmed'}])
+  expect(result.checked.map(probeOutcome)).toEqual(['未能确认试答结果，可能已产生费用'])
+  expect(f.attempts).toHaveLength(1)
+  expect(JSON.stringify(result)).not.toContain('fixture-private-detail')
+ }finally{f.close()}
+})
+
+it('distinguishes an unavailable effort or changed client route at preflight from a lost reply',async()=>{
+ const f=fixture()
+ try{
+  const {models}=await f.svc.get({})
+  const q={...base,mode:'single_model' as const,worker:{...magpie,reasoningEffort:'missing'},eval:null}
+  expect(probePreview(q,models)).toEqual({total:1,eligible:0})
+  expect((await f.svc.probe(q)).checked.map(probeOutcome)).toEqual(['未能确认该模型和推理强度，未发送试答'])
+  f.hook(()=>{f.kinds.delete('magpie')})
+  expect((await f.svc.probe(single(magpie))).checked.map(probeOutcome)).toEqual(['当前客户端未核验发送路径，未发送试答'])
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })

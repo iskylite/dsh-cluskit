@@ -122,6 +122,7 @@ export class CluskitOps {
  readonly manualRepair:IncidentManualRepair
  readonly health:HealthMonitor
  readonly serving:ServingService
+ readonly #offConfigurationVerdict:(()=>void)|undefined
  readonly configurationAudit:ConfigurationAuditControl
  readonly configurationChange:ConfigurationChangePreflight
  readonly configurationDrain:ConfigurationDrainQueue
@@ -196,6 +197,10 @@ export class CluskitOps {
     }else this.actions.registerAdapter(native)
    }else if(this.#pool)this.actions.registerAdapter(benchmarkActionAdapter(this.#pool,authority))
   }
+  // A receipt query is local only. Never probe a gateway or open credentials
+  // to diagnose a missing reader. A configured source is not itself approval.
+  this.#offConfigurationVerdict=store.bindConfigurationVerdict?.((tx,q)=>this.configurationAudit.profiles.length
+   ?this.configurationAudit.admission.verdictIn(tx,q):'source_unconfigured')
  }
  private capacity():BenchmarkAdapterCapacity{
   if(!this.#pool||!this.#limits)throw Error('operator_capacity_required')
@@ -317,6 +322,7 @@ export class CluskitOps {
  }
  async close(){
   this.#closed=true
+  this.#offConfigurationVerdict?.()
   clearInterval(this.#healthTimer)
   try{
    const all=await Promise.allSettled([this.actions?.close(),this.configurationAudit.close(),this.configurationDrain.close(),this.#runner?.close(),this.pod.close(),this.health.close(),this.manualRepair.close(),this.serving.close(),this.nhc.close(),this.#outbox?.close()])

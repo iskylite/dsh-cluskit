@@ -31,11 +31,12 @@ async function settledNativeLayout(page:Page){
     overflowX:style.overflowX,overflowY:style.overflowY,minWidth:style.minWidth,width:style.width,transform:style.transform,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight}
   }
   const sample=()=>{
-   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('[data-composer-card]')
+   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content][data-conversation-variant="main"]'),card=document.querySelector('.cluskit-composer')
+   const root=content?.closest('[data-phase]')
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(document.querySelector('[data-composer-input]')),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -135,8 +136,15 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
   const measurement=await settledNativeLayout(page);layouts.push({name,measurement})
   await page.screenshot({path:info.outputPath(name),animations:'disabled'})
   expect(measurement.settled).toBe(true)
-  const root=measurement.after.ancestors.title.find(item=>item&&String(item.className).includes('_root')&&item.overflowX==='clip')
-  expect(root,'native conversation root is measured').toBeTruthy();expect(root!.scrollLeft).toBe(0)
+  const {root,title,content,card,input}=measurement.after.targets
+  expect(root,'native conversation root is measured').toBeTruthy()
+  expect(root!.overflowX).toBe('clip')
+  expect(root!.scrollLeft,'native conversation root must not scroll horizontally').toBe(0)
+  for(const target of [title,content,card,input]){
+   expect(target?.rect.width).toBeGreaterThan(0)
+   expect(target!.rect.left).toBeGreaterThanOrEqual(root!.rect.left)
+   expect(target!.rect.right).toBeLessThanOrEqual(root!.rect.right)
+  }
   expect(measurement.after.viewport).toMatchObject({width:1280,height:820,scrollX:0,scrollY:0})
  }
  try{
@@ -178,13 +186,15 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    return {sessionId,taskId,expectedTaskRevision:task.revision,expectedControlRevision:task.control_revision,expectedBindingRevision:current.binding.revision,requestKey}
   }
   const openTask=async(taskId:string,name:string)=>{
-   const toggle=todo.getByRole('button',{name:/^任务/u})
+   const toggle=todo.getByRole('button',{name:/^任务清单/u})
    await expect(toggle).toBeVisible({timeout:15000})
    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-   const row=todo.locator('li.cluskit-task-row').filter({hasText:taskId})
-   await expect(row).toBeVisible({timeout:15000});await row.getByRole('button',{name:/查看详情/u}).click()
-   await expect(page.getByRole('region',{name:'事项详情',exact:true}).getByRole('heading',{name,exact:true})).toBeVisible()
-   const actions=page.getByTestId('cluskit-action-task');await expect(actions).toBeVisible();return actions
+   const detail=todo.getByRole('button',{name:'查看详情：'+name,exact:true})
+   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   const panel=page.getByRole('region',{name:'事项详情',exact:true})
+   await expect(panel).toHaveAttribute('data-cluskit-dock-task',taskId)
+   await expect(panel.getByRole('heading',{name,exact:true})).toBeVisible()
+   const actions=panel.getByTestId('cluskit-action-task');await expect(actions).toBeVisible();return actions
   }
   const originals:Json[]=[],completed:Json[]=[]
   for(const [index,scenario] of [{name:'P4 质量不足保留责任',profileId:'p4-quality-negative',profileName:'P4 质量拒绝基线',pass:false},{name:'P4 原件合格签署验收',profileId:'p4-quality-positive',profileName:'P4 HPL 小规模基线',pass:true}].entries()){
@@ -230,12 +240,15 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    expect(run.steps).toHaveLength(1);expect(run.steps[0].operation_id).toBeNull()
    expect(table('ops_operations').length).toBe(before.operations);expect(table('physical_holds').length).toBe(before.holds)
    await expect(card.getByRole('button',{name:'批准这组基准动作',exact:true})).toBeVisible()
-   const toggle=todo.getByRole('button',{name:/^任务/u})
+   const toggle=todo.getByRole('button',{name:/^任务清单/u})
    if(await toggle.getAttribute('aria-expanded')==='true')await toggle.click()
    expect((await settledNativeLayout(page)).settled).toBe(true)
    await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}))
    await screenshot((scenario.pass?'positive':'negative')+'-domain-preview.png')
+   const idleNotice=card.getByText('助手未核对节点上的其他作业。请逐台确认空闲后再启动；更换节点需重新预演。',{exact:true})
+   await expect(idleNotice).toHaveCount(0)
    await card.getByRole('button',{name:'批准这组基准动作',exact:true}).click()
+   await expect(idleNotice).toBeVisible()
    await expect(card.getByRole('button',{name:'最终确认启动基准',exact:true})).toBeVisible()
    expect(table('ops_operations').length).toBe(before.operations)
    expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(call=>call.name==='bench_run')).toHaveLength(index)
@@ -257,6 +270,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     await expect(card.getByRole('button',{name:'最终确认启动基准',exact:true})).toHaveCount(0)
    }
    await expect.poll(async()=>(await stateFor(saved.taskId)).operations.length,{timeout:20000}).toBe(1)
+   await expect(idleNotice).toHaveCount(0)
    const replay=await rpc('cluskit.ui/actCard',lost?.payload.args.request??{sessionId,cardId,verb:'approve_benchmark_work_final'})
    expect(replay.status).toBe('settled')
    const approved=await stateFor(saved.taskId),operation=approved.operations[0] as Json
@@ -334,10 +348,10 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     await expect(deliveryCard.getByRole('button',{name:'签署验收',exact:true})).toBeVisible({timeout:15000})
     await deliveryCard.getByRole('button',{name:'签署验收',exact:true}).click()
     await expect.poll(()=>audit(db=>db.prepare('SELECT stage FROM pod_deliveries WHERE task_id=?').get(saved.taskId)?.stage)).toBe('accepted')
-    await expect(deliveryCard.getByText('未知（尚未接入实际服务准入）',{exact:true})).toBeVisible()
+    await expect(deliveryCard.getByText('台账已验收，实际服务准入需另行核实',{exact:true})).toBeVisible()
     await expect(deliveryCard.getByRole('button',{name:'确认上线',exact:true})).toHaveCount(0)
     const acceptedCard=await rpc('cluskit.ui/cardView',{sessionId,cardId:delivery.cardId})
-    expect(acceptedCard).toMatchObject({facts:{serviceAdmission:'未知（尚未接入实际服务准入）'}})
+    expect(acceptedCard).toMatchObject({facts:{serviceAdmission:'台账已验收，实际服务准入需另行核实'}})
     expect(acceptedCard.actions).toEqual([])
     expect((await rpc('cluskit.ledger/assetDetail',{objectRef:assets.podRef})).asset.lifecycle_state).toBe('pending_delivery')
     expect((await rpc('cluskit.ledger/assetDetail',{objectRef:assets.node})).asset.lifecycle_state).toBe('pending_delivery')
@@ -358,7 +372,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     await screenshot('positive-reloaded-resource-and-domain-receipt.png')
     await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
     const detail=page.getByRole('region',{name:'事项详情',exact:true})
-    await expect(detail.getByText('实际服务状态未知，尚未接入服务准入。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible()
+    await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible()
     await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)
     await screenshot('positive-ledger-acceptance-with-service-unknown.png')
     checks.push({phase,saved,coverage,original,settled,releaseRequest:releaseWire.request().postDataJSON().payload.args.request,releaseEnvelope,delivery,after:await stateFor(saved.taskId)})

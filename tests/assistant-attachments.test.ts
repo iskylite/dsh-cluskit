@@ -26,7 +26,7 @@ async function fixture(root='cluskit/workspaces/assistant'){
   await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
   await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Native file acceptance'})
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
   const {default:LocalAttachments}=await load('@deepseek-ai/dsh-attachment-local')
   const attachments=new LocalAttachments(ctx,{dshHome:home})
   await ctx.plugin(await load('@deepseek-ai/dsh-client-connection',from))
@@ -203,5 +203,41 @@ it('applied batch replay rejects a changed controlled cwd even when an identical
   f.ctx.rsiEval.workspace=new WorkspaceIO(f.db,other)
   await expect(f.resolve(upload.receiptId)).rejects.toThrow('workspace_material_source_invalid')
   expect(f.count()).toBe(1)
+ }finally{await f.close()}
+})
+
+it('offers only a prompted native file and binds selection to one original receipt, policy, generation and owner',async()=>{
+ const {AssistantInbox}=await import('../packages/plugin-ops-store/src/assistant-inbox.ts')
+ const {reviewChoices,confirmFileReview}=await import('../packages/plugin-ops-ui/src/assistant-file-review.ts')
+ const {seedPolicy}=await import('../packages/plugin-ops-ui/src/policy.ts')
+ const f=await fixture()
+ try{
+  const inbox=new AssistantInbox(f.db),sessionId='assistant',clientMessageId='native-owner-1'
+  const files=await Promise.all(['示例甲','示例乙','测'.repeat(11000)].map(body=>f.upload(body,'同名.txt')))
+  const {materialIds}=await resolveAssistantAttachments(f.ctx,{sessionId,requestKey:clientMessageId+':materials',
+   attachments:files.map(file=>({type:'file' as const,receiptId:file.receiptId}))})
+  const {inputId}=inbox.admit({sessionId,clientMessageId,content:'文件在这',materialIds})
+  const choices=()=>f.db.readTx(tx=>reviewChoices(tx,sessionId,inputId))
+  const confirm=(key:string,sid=sessionId)=>f.db.readTx(tx=>confirmFileReview(tx,sid,key))
+  expect(choices()).toEqual([])
+  inbox.commit({sessionId,requestKey:'clarify',decisions:[{inputId,kind:'clarify',reply:'请选择一个文件。'}]})
+  const offers=choices()
+  expect(offers.map(o=>[o.ordinal,o.name,o.eligible])).toEqual([[1,'同名.txt',true],[2,'同名.txt',true],[3,'同名.txt',false]])
+  expect(()=>confirm(offers[2]!.key)).toThrow()
+  expect(()=>confirm(offers[0]!.key,'other')).toThrow()
+  const chosen=offers[1]!.key
+  const request=confirm(chosen)
+  expect(request.materialIds).toEqual([materialIds[1]])
+  const first=inbox.admit(request),second=inbox.admit(confirm(chosen))
+  expect(second).toEqual({...first,duplicate:true})
+  expect(choices().map(o=>o.ordinal)).toEqual([1,3])
+  f.db.writeTx(tx=>seedPolicy(tx,undefined,Date.now()))
+  expect(()=>confirm(offers[0]!.key)).toThrow('attachment_review_selection_changed')
+  const current=choices()[0]!
+  expect(current.key).not.toBe(offers[0]!.key)
+  f.db.writeTx(tx=>tx.prepare('UPDATE runtime_state SET recovery_generation=recovery_generation+1').run())
+  expect(()=>confirm(current.key)).toThrow('attachment_review_selection_changed')
+  expect(choices()).toEqual([])
+  expect(f.count('materials')).toBe(3)
  }finally{await f.close()}
 })

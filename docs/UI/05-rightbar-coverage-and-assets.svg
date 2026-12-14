@@ -10,7 +10,7 @@
 
   <g transform="translate(24, 16)">
     <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（3/3）：「双覆盖与证据」+「回执与资产」</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">严格对齐 DSH 右侧栏实测样式 · 大表格与历史证据按需在此加载，不挤占主聊天上下文</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">设计示例 · 实测、验收与成果发布分别记录，不代表已上线</text>
   </g>
 
   <!-- ==================== LEFT PANEL: 双覆盖与证据 ==================== -->
@@ -40,7 +40,7 @@
       <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">POD-B03 · 整组交付验收门禁</text>
       <rect x="404" y="5" width="100" height="20" rx="10" fill="#E6FAED" />
       <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">证据有效期内</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">16 节点集群 · 满足独立复检通过 + 修订覆盖 100% 方可切换在役</text>
+      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">16 节点集群 · 已按修订计划验收，尚未核实实际服务状态</text>
 
       <!-- 4 Sub-Tabs -->
       <g transform="translate(0, 56)">
@@ -99,9 +99,9 @@
       <!-- NHC Independent Evidence Card -->
       <g transform="translate(0, 418)">
         <rect x="0" y="0" width="504" height="184" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">独立健康检查复检与时效门禁</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">独立健康复检与证据有效期</text>
         <rect x="378" y="10" width="110" height="20" rx="10" fill="#E6FAED" />
-        <text x="433" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">复检已通过</text>
+        <text x="433" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">覆盖证据有效</text>
 
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
         <text x="16" y="58" class="sans" font-size="12" fill="#61666B">证据编号：<tspan class="mono" fill="#0F1115">nhc_ev_20261206_04</tspan>（独立确定性检查结果）</text>
@@ -110,7 +110,7 @@
         <text x="16" y="130" class="sans" font-size="12" fill="#61666B">硬件三元比对：<tspan fill="#0F1115">16 台物理身份与验收时 100% 吻合</tspan></text>
 
         <rect x="16" y="142" width="472" height="28" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="28" y="160" class="sans" font-size="11" fill="#61666B">当前允许流转：待交付（已签署完成验收） → 确认上线切换为在役</text>
+        <text x="28" y="160" class="sans" font-size="11" fill="#61666B">实测证据有效，交付已验收。实际服务需单独核实。</text>
       </g>
 
       <!-- Action Footer -->
@@ -119,8 +119,8 @@
         <text x="71" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">重跑独立健康复检</text>
         <rect x="152" y="0" width="132" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="218" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看完整性能曲线</text>
-        <rect x="294" y="0" width="210" height="32" rx="8" fill="#0F1115" />
-        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认上线并切换整组在役</text>
+        <rect x="294" y="0" width="210" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">实际服务交付</text>
       </g>
       <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「查看完整性能曲线」→ 右栏新开「性能曲线」Tab（见 02 卡片详图，可 ⛶ 全屏）</text>
     </g>
@@ -168,18 +168,18 @@
       <!-- Panel 1: Materials & Outputs -->
       <g transform="translate(0, 106)">
         <rect x="0" y="0" width="504" height="162" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">助手目录输入材料与输出交付验真</text>
+        <text x="16" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">工作区交付与回执</text>
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
         <text x="16" y="56" class="sans" font-size="11.5" font-weight="500" fill="#61666B">输入材料快照（点击上方「文件」Tab 可直接浏览）：</text>
         <text x="16" y="76" class="mono" font-size="11.5" fill="#0F1115">• materials/pod-b03-spec.yaml  (14.2 KiB)</text>
 
         <line x1="16" y1="90" x2="488" y2="90" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="110" class="sans" font-size="11.5" font-weight="500" fill="#61666B">已确认发布成果（原子写入 + 验收复核摘要）：</text>
+        <text x="16" y="110" class="sans" font-size="11.5" font-weight="500" fill="#61666B">成果验收 · 验收通过　　成果发布 · 已发布</text>
         <text x="16" y="130" class="mono" font-size="11.5" fill="#0F1115">• outputs/pod-b03-acceptance.md</text>
         <rect x="382" y="116" width="106" height="18" rx="9" fill="#E6FAED" />
         <text x="435" y="128.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">哈希未篡改</text>
-        <text x="26" y="148" class="sans" font-size="11" fill="#81858C">SHA-256: 9a7f14b2... · 推理回执可在消息右下角「用量」中查看</text>
+        <text x="26" y="148" class="sans" font-size="11" fill="#81858C">SHA-256: 9a7f14b2…   ·   文件已核对，资产仍为待交付</text>
       </g>
 
       <!-- Panel 2: Hardware Triad Ledger -->
@@ -191,13 +191,13 @@
         <rect x="16" y="46" width="472" height="48" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
         <text x="26" y="64" class="sans" font-size="12" font-weight="500" fill="#0F1115">node-b301（DC-East / Rack-03 / U04）</text>
         <rect x="396" y="51" width="80" height="18" rx="9" fill="#EDF3FE" />
-        <text x="436" y="63.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付 100%</text>
+        <text x="436" y="63.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付</text>
         <text x="26" y="82" class="mono" font-size="10.5" fill="#61666B">SN: CN95A001 · sys_uuid: 81ab... · perm_mac: 0c:42:a1:9a:01:10</text>
 
         <rect x="16" y="102" width="472" height="48" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
         <text x="26" y="120" class="sans" font-size="12" font-weight="500" fill="#0F1115">node-b302（DC-East / Rack-03 / U06）</text>
         <rect x="396" y="107" width="80" height="18" rx="9" fill="#EDF3FE" />
-        <text x="436" y="119.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付 100%</text>
+        <text x="436" y="119.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">待交付</text>
         <text x="26" y="138" class="mono" font-size="10.5" fill="#61666B">SN: CN95A002 · sys_uuid: 81ab... · perm_mac: 0c:42:a1:9a:01:14</text>
       </g>
 

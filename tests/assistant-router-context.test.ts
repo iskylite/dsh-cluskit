@@ -13,10 +13,14 @@ import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owne
 const closes:(()=>void)[]=[]
 afterEach(()=>{for(const close of closes.splice(0).reverse())close()})
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex')
-function setup(){
+function setup(history=0){
  const db=new OpsDatabase(':memory:',true);closes.push(()=>db.close())
  db.writeTx(d=>d.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run())
  const inbox=new AssistantInbox(db),tasks=new TaskControl(db),context=new RouterContext(db)
+ for(let index=0;index<history;index++){
+  const item=inbox.admit({sessionId:'assistant',clientMessageId:'recent-'+index,content:'交流'+index+'：'+('🙂长原文'.repeat(800))})
+  inbox.commit({sessionId:'assistant',requestKey:randomUUID(),decisions:[{inputId:item.inputId,kind:'reply',reply:'已答 '+index}]})
+ }
  const admitted=inbox.admit({sessionId:'assistant',clientMessageId:'batch-original',content:'完整原文；不可用协调摘要替代：'+('原🙂'.repeat(1000))})
  const attempt=inbox.beginRoute('assistant',[admitted.inputId],'fixture/router',0,{inputId:admitted.inputId,content:'完整冻结的批次输入'})
  const scope:RouterContextScope={sessionId:'assistant',epochId:'epoch-'+randomUUID(),batchId:attempt.batchId}
@@ -50,6 +54,56 @@ function fixtureEvidence(db:OpsDatabase,taskId:string){
 }
 
 describe('bounded, source-scoped Router recall and immutable QuerySnapshots',()=>{
+ it('presents verified names, pending questions and page boundaries without internal references',()=>{
+  const {context,scope,create,db,tasks}=setup()
+  const reply=(id:string)=>querySnapshotReply(context.validate(scope,id))
+  const first=create('跨日巡检'),second=create('跨日巡检')
+  tasks.control(first.taskId,'pause',1,'pause')
+  fixtureEvidence(db,second.taskId)
+  db.writeTx(d=>d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(second.taskId))
+  const list=context.search(scope,{requestKey:'list',query:'巡检'})
+  expect(reply(list.snapshotId)).toBe('1. 「跨日巡检」已暂停\n2. 「跨日巡检」等待答复，选择报告格式')
+  const page=context.search(scope,{requestKey:'paged',query:'巡检',limit:1})
+  expect(reply(page.snapshotId)).toContain('还有更多匹配任务')
+  const last=context.search(scope,{requestKey:'paged2',query:'巡检',limit:1,cursor:page.nextCursor!})
+  expect(reply(last.snapshotId)).toContain('本页')
+  expect(reply(context.search(scope,{requestKey:'none',query:'无关'}).snapshotId)).toBe('没有找到匹配的任务。')
+  const root=context.read(scope,{requestKey:'task',ref:{kind:'task',id:second.taskId}})
+  expect(reply(root.snapshotId)).toBe('「跨日巡检」等待答复，选择报告格式')
+  const report=context.read(scope,{requestKey:'report',ref:root.links.find(link=>link.relation==='report')!.ref})
+  expect(reply(report.snapshotId)).toBe('历史报告摘要：源内真实落库的报告摘要')
+  db.writeTx(d=>d.prepare("UPDATE tasks SET status_reason='acceptance_required' WHERE id=?").run(second.taskId))
+  expect(()=>reply(list.snapshotId)).toThrow('router_reference_drift')
+  expect(()=>reply(root.snapshotId)).toThrow('router_reference_drift')
+  expect(reply(context.search(scope,{requestKey:'fresh',query:second.taskId}).snapshotId)).toBe('「跨日巡检」待验收')
+ })
+
+ it('lists cross-day tasks and status subsets without relying on titles or dropping same-name pages',()=>{
+  const {db,context,scope,tasks}=setup()
+  const ids=Array.from({length:22},()=>tasks.createTask('assistant','同名'))
+  const other=tasks.createTask('private','同名')
+  db.writeTx(d=>{
+   d.prepare("UPDATE tasks SET created_at=1,updated_at=1 WHERE id=?").run(ids[0]!)
+   for(const id of [ids[0]!,ids[21]!,other])d.prepare("UPDATE tasks SET status='waiting_user',status_reason='acceptance_required' WHERE id=?").run(id)
+   d.prepare("UPDATE tasks SET status='waiting_user',status_reason='approval_required' WHERE id=?").run(ids[16]!)
+  })
+  const first=context.search(scope,{requestKey:'all',filter:'all'})
+  expect(first.matchedBy).toBe('filter')
+  const second=context.search(scope,{requestKey:'more',filter:'all',cursor:first.nextCursor!})
+  expect([...first.items,...second.items].map(item=>item.taskId)).toEqual(ids)
+  expect(()=>context.search(scope,{requestKey:'wrong-filter',filter:'waiting_user',cursor:first.nextCursor!})).toThrow('invalid_router_context_cursor')
+  const waiting=context.search(scope,{requestKey:'waiting',filter:'waiting_user'})
+  expect(waiting.items.map(item=>item.taskId)).toEqual([ids[0],ids[16],ids[21]])
+  const acceptance=context.search(scope,{requestKey:'acceptance',filter:'acceptance_required'})
+  expect(acceptance.items.map(item=>item.taskId)).toEqual([ids[0],ids[21]])
+  expect(querySnapshotReply(context.validate(scope,acceptance.snapshotId))).toBe('1. 「同名」待验收\n2. 「同名」待验收')
+  const excluded=context.search(scope,{requestKey:'active-id',filter:'waiting_user',query:ids[1]!})
+  expect(excluded.items).toEqual([])
+  db.writeTx(d=>d.prepare("UPDATE tasks SET status='waiting_user',status_reason='acceptance_required' WHERE id=?").run(ids[1]!))
+  expect(()=>context.validate(scope,acceptance.snapshotId)).toThrow('router_reference_drift')
+  expect(()=>context.validate(scope,excluded.snapshotId)).toThrow('router_reference_drift')
+ })
+
  it('finds an explicit old Task ID first, paginates title search up to 16, and never includes another source',()=>{
   const {tasks,context,scope}=setup(),ids=Array.from({length:35},(_,index)=>tasks.createTask('assistant','history '+index))
   const privateTask=tasks.createTask('private-source','history private credential marker')
@@ -72,7 +126,8 @@ describe('bounded, source-scoped Router recall and immutable QuerySnapshots',()=
   expect(context.search(scope,{requestKey:'stable',query:'owned'})).toEqual(result)
   expect(()=>context.search(scope,{requestKey:'stable',query:'other'})).toThrow('request_key_conflict')
   const snapshot=context.validate(scope,result.snapshotId)
-  expect(JSON.parse(querySnapshotReply(snapshot))).toEqual(result)
+  expect(snapshot.result).toEqual(result)
+  expect(querySnapshotReply(snapshot)).toBe('「owned task」待处理')
   expect(db.readTx(d=>d.prepare('SELECT count(*) n FROM router_query_snapshots').get()!.n)).toBe(1)
   expect(()=>db.writeTx(d=>d.prepare("UPDATE router_query_snapshots SET result_json='{}' WHERE snapshot_id=?").run(result.snapshotId))).toThrow('immutable_router_query')
   expect(()=>db.writeTx(d=>d.prepare('DELETE FROM router_query_snapshots WHERE snapshot_id=?').run(result.snapshotId))).toThrow('retained_router_query')
@@ -223,12 +278,14 @@ describe('bounded, source-scoped Router recall and immutable QuerySnapshots',()=
  })
 
  it('bounds recent conversation and checkpoint summary, gives explicit continuation references, and never replaces the frozen batch original',()=>{
-  const {db,inbox,context,scope}=setup()
-  for(let index=0;index<8;index++)inbox.admit({sessionId:'assistant',clientMessageId:'recent-'+index,content:'交流'+index+'：'+('🙂长原文'.repeat(800))})
+  const {db,inbox,context,scope}=setup(8)
+  const late=inbox.admit({sessionId:'assistant',clientMessageId:'late',content:'后来先处理的输入'})
+  inbox.commit({sessionId:'assistant',requestKey:randomUUID(),decisions:[{inputId:late.inputId,kind:'reply',reply:'后来先给出的回复'}]})
   const summary='协调摘要🙂'.repeat(300),body=JSON.stringify({summary,unresolvedQuestions:['question-ref']})
   db.writeTx(d=>d.prepare("INSERT INTO router_checkpoints VALUES(?,?,'rotation',?,?,100,100)").run('checkpoint-1',scope.epochId,body,hash(body)))
   const before=db.readTx(d=>d.prepare('SELECT content,content_hash FROM router_epoch_batches WHERE batch_id=?').get(scope.batchId))
   const view=context.overview(scope,{requestKey:'overview',summary})
+  expect(view.recent.map(item=>item.text.slice(0,4))).toEqual(['交流5：','已答 5','交流6：','已答 6','交流7：','已答 7'])
   expect(view.recent).toHaveLength(6);expect(view.recent.some(item=>item.truncated)).toBe(true)
   expect(view.recent.every(item=>Array.from(item.text).length<=1200)).toBe(true)
   expect(Buffer.byteLength(view.coordinationSummary)).toBeLessThanOrEqual(8192)
@@ -280,4 +337,25 @@ describe('bounded, source-scoped Router recall and immutable QuerySnapshots',()=
   expect(db.readTx(d=>({snapshots:d.prepare('SELECT count(*) n FROM router_query_snapshots').get()!.n,wires:d.prepare('SELECT count(*) n FROM rsi_wire_attempts').get()!.n}))).toEqual({snapshots:1,wires:0})
   expect(db.readTx(d=>d.prepare('SELECT state FROM router_epochs WHERE epoch_id=?').get(epoch.epochId)?.state)).toBe('interrupted')
  })
+})
+
+
+it('retires an old checkpoint with pending references without erasing its evidence or ordinary projection',()=>{
+ const {db,inbox,context,scope}=setup(1)
+ const id=randomUUID(),legacy=JSON.stringify({kind:'router_checkpoint',questions:[{question_id:'parked-old-id',task_id:'old-task',version:1}]})
+ db.writeTx(d=>d.prepare("INSERT INTO router_checkpoints VALUES(?,?,'batch_limit',?,?,100,100)").run(id,scope.epochId,legacy,hash(legacy)))
+ const view=context.overview(scope,{requestKey:'safe-overview'})
+ expect(view.coordinationSummary).toBe('')
+ expect(view.summaryRef).toBeUndefined()
+ expect(JSON.stringify(view)).not.toContain('parked-old-id')
+ expect(view.recent.map(i=>i.text.slice(0,4))).toEqual(['交流0：','已答 0'])
+ const next=inbox.admit({sessionId:'assistant',clientMessageId:'next-input',content:'下一条独立消息'})
+ const newEpoch='fresh-'+randomUUID()
+ db.writeTx(d=>{
+  d.prepare("INSERT INTO router_epochs(epoch_id,source_session_id,execution_session_id,owner_epoch,fence,generation,policy_revision,model_ref,state,created_at) VALUES(?,'assistant',?,'test-owner',2,1,0,'fixture/router','closed',2)").run(newEpoch,'router-'+randomUUID())
+ })
+ expect(context.needsHistoryBoundary(newEpoch,next.inputId)).toBe(false)
+ db.writeTx(d=>d.prepare('INSERT INTO router_carriers VALUES(?,?,?,?,?,?)').run(newEpoch,randomUUID(),id,legacy,hash(legacy),JSON.stringify({kind:'user'})))
+ expect(context.needsHistoryBoundary(newEpoch,next.inputId)).toBe(true)
+ expect(db.readTx(d=>d.prepare('SELECT body_json,body_hash FROM router_checkpoints WHERE checkpoint_id=?').get(id))).toEqual({body_json:legacy,body_hash:hash(legacy)})
 })

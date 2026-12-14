@@ -25,11 +25,13 @@ export function reviewScope(snapshot:Snapshot,mounted:string|undefined,session:s
 }
 
 type Intent=CardRef&ReviewNavigation&{scope:string;key:string}
+export class CardReviewLocks {
+ readonly busy=new Set<string>()
+ readonly uncertain=new Set<string>()
+}
 export class CardReviewGate {
  private current:Intent|null=null
- private readonly busy=new Set<string>()
- private readonly uncertain=new Set<string>()
- constructor(private snapshot:()=>Snapshot,private mounted:()=>string|undefined,private call:CardReviewCall){}
+ constructor(private snapshot:()=>Snapshot,private mounted:()=>string|undefined,private call:CardReviewCall,private locks=new CardReviewLocks()){}
  private scope(session:string){return reviewScope(this.snapshot(),this.mounted(),session)}
  open({sessionId,cardId,action}:CardRef):ReviewNavigation|null{
   const scope=this.scope(sessionId)
@@ -59,17 +61,17 @@ export class CardReviewGate {
   }
   const view=await read()
   if(!view)return null
-  if(view.state==='settled'||view.state==='expired')this.uncertain.delete(key)
-  const uncertain=this.uncertain.has(key)
+  if(view.state==='settled'||view.state==='expired')this.locks.uncertain.delete(key)
+  const uncertain=this.locks.uncertain.has(key)
   // Never derive permissions from display strings or the proposal's Markdown.
-  const offered=view.state==='open'&&!uncertain&&!this.busy.has(key)?
+  const offered=view.state==='open'&&!uncertain&&!this.locks.busy.has(key)?
     view.actions.filter(verb=>!['dismiss','lock_and_start','activate_in_service'].includes(verb)):[]
   const reviewed=JSON.stringify(view)
   let consumed=false
   return {view:{...view,actions:[...offered]},uncertain,act:async(verb,payload)=>{
-   if(consumed||!live()||!offered.includes(verb)||this.busy.has(key)||this.uncertain.has(key))return refused
+   if(consumed||!live()||!offered.includes(verb)||this.locks.busy.has(key)||this.locks.uncertain.has(key))return refused
    consumed=true
-   this.busy.add(key)
+   this.locks.busy.add(key)
    try{
     const request={sessionId,cardId,verb,...payload?{payload:structuredClone(payload)}:{}}
     // Abort before sending on a changed phase, digest, targets, or tab. Do not
@@ -81,9 +83,9 @@ export class CardReviewGate {
      if(result?.status==='refused'||result?.status==='accepted')return result
      if(result?.status==='settled'&&result.decision?.cardId===cardId&&result.decision.action===action)return result
     }catch{/* The owner may have committed before the reply was lost. */}
-    this.uncertain.add(key)
+    this.locks.uncertain.add(key)
     return unknown
-   }finally{this.busy.delete(key)}
+   }finally{this.locks.busy.delete(key)}
   }}
  }
 }

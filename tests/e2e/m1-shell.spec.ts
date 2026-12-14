@@ -94,26 +94,26 @@ test('native web shell: authenticated startup, open a real session, visible comp
     if(nativeFlavor==='legacy-bridge'){
       await expect(entry).toHaveCount(1)
     }else{
-      // A missing plugin is NOT a pass. Verify the positive, non-interactive
-      // status in native Settings and that closing it preserves an unsent draft.
-      await expect(entry).toHaveCount(0)
+      // The rc.1 plugin exposes an independent assistant entry. Its input
+      // must not capture a draft in an ordinary session.
+      await expect(entry).toHaveCount(1)
+      await expect(entry).toBeVisible()
+      await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
       const composer=page.locator('[data-composer-input][contenteditable="true"]')
       await expect(composer).toHaveCount(1)
       await composer.fill('仅普通会话草稿，不发送')
       const {modal}=await openCluskitSettings(page)
-      const status=modal.getByTestId('cluskit-assistant-unavailable')
-      await expect(status).toBeVisible()
-      await expect(status).toHaveAttribute('role','status')
-      await expect(status).toContainText('运维助手未启用，仅普通会话可用。')
-      await expect(status).toContainText('当前宿主未提供助手所需的原生输入接口。')
-      await expect(status.locator('button,a,input,select,textarea,[role="button"],[contenteditable]')).toHaveCount(0)
-      await expect(modal.getByRole('tablist',{name:'Cluskit 运维设置'})).toHaveCount(0)
-      await expect(page.getByTestId('cluskit-settings')).toHaveCount(0)
+      await expect(modal.getByTestId('cluskit-assistant-unavailable')).toHaveCount(0)
+      const tabs=modal.getByRole('tablist',{name:'Cluskit 运维设置',exact:true})
+      await expect(tabs).toBeVisible()
+      await expect(tabs.getByRole('tab')).toHaveCount(4)
+      await expect(modal.getByRole('tabpanel')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(modal).toBeHidden()
       await expect(composer).toBeEditable()
       await expect(composer).toContainText('仅普通会话草稿，不发送')
-      await expect(entry).toHaveCount(0)
+      await expect(entry).toHaveCount(1)
+      await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
     }
     await expect(page.locator('[data-testid=cluskit-todo-panel],[data-testid=cluskit-policy],[data-testid=cluskit-policy-summary],[data-testid=cluskit-activity-tree],[data-testid=cluskit-recovery-banner]')).toHaveCount(0)
     // The profile must launch the real plugin, not merely contain its configuration row.

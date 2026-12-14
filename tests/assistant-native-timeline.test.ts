@@ -1,7 +1,8 @@
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {expect,it} from 'vitest'
-import {installNativeAssistantTimeline} from '../packages/plugin-ops-ui/client/assistant-timeline.ts'
+import {LiveReplies,replyPositions,replaySiblings,type PublicStream} from '../packages/plugin-ops-ui/client/assistant-live.ts'
+import {assistantRowKey,installNativeAssistantTimeline} from '../packages/plugin-ops-ui/client/assistant-timeline.ts'
 
 const from=createRequire(new URL('../packages/plugin-ops-ui/package.json',import.meta.url))
 const dsh=createRequire(createRequire(import.meta.url).resolve('@deepseek-ai/dsh/package.json'))
@@ -43,7 +44,7 @@ it('uses native registry, assembler, and chat view without inventing Turns, usag
   expect(snapshot.order).toHaveLength(2)
   const [user,reply]=snapshot.order.map((key:string)=>snapshot.nodes.get(key))
   expect(user).toMatchObject({kind:'user',id:'input-1',anchorSeq:4,location:{kind:'session'},data:{
-   kind:'user',seq:4,time:1700000000004,content:[{type:'text',text:'原始输入'}],source:null,
+   kind:'user',seq:4,time:1700000000004,content:[{type:'text',text:'原始输入'}],source:{kind:'plugin:cluskit/assistant-output',inputId:'input-1'},
   }})
   expect(user.data).not.toHaveProperty('messageId') // Native renderer requires it before registering edit/fork actions.
   expect(reply).toMatchObject({kind:'assistant-step',id:'reply-1',anchorSeq:9,location:{kind:'session'},data:{
@@ -125,4 +126,85 @@ it('ignores malformed payloads and preserves native user and assistant definitio
   expect(snapshot.timeline.turnOrder).toEqual([1]);expect(snapshot.locations.getTurn(0)).toEqual([])
   f.dispose();expect(f.events.entries().map((d:any)=>d.kind)).toEqual(['input-message','assistant-step'])
  }finally{await f.ctx.fiber.dispose()}
+})
+
+const stream=(messageId:string,seq:number,text:string,extra:Partial<PublicStream>={}):PublicStream=>({
+ sessionId:'panel',messageId,attemptId:'v1',seq,text,status:'streaming',time:1700000000000,...extra,
+})
+
+it('isolates interleaved replies by session, attempt and revision without refreshing unrelated subscribers',()=>{
+ const a=assistantRowKey('a'),b=assistantRowKey('b'),store=new LiveReplies('panel')
+ let list=0,changes=0
+ const releaseList=store.subscribe(()=>list++),releaseSeat=store.watch(b,()=>changes++)
+ store.update([stream('a',1,'相同'),stream('elsewhere',1,'其他',{sessionId:'other'})])
+ store.update([stream('a',1,'相同'),stream('b',1,'相同')])
+ expect(store.keys()).toEqual([a,b])
+ const first=store.get(b)
+ store.update([stream('a',3,'第一条'),stream('b',1,'冲突')])
+ expect(store.get(b)).toBe(first)
+ expect([list,changes]).toEqual([2,1])
+ store.update([stream('a',2,'迟到'),stream('b',2,'第二条',{status:'settled'})])
+ expect(store.get(a)?.source.text).toBe('第一条')
+ const settled=store.get(b)
+ expect(settled?.node.data.status).toBe('settled')
+ store.update([stream('a',1,'重试',{attemptId:'v2'}),stream('b',3,'末尾迟到')])
+ store.update([stream('a',4,'旧尝试'),stream('b',3,'末尾迟到')])
+ expect(store.get(a)?.source.text).toBe('重试')
+ expect(store.get(b)).toBe(settled)
+ store.update([stream('b',2,'第二条',{status:'settled'})])
+ expect(store.get(a)).toBeUndefined()
+ expect(store.get(b)).toBe(settled)
+ expect([list,changes]).toEqual([3,2])
+ releaseList();releaseSeat()
+ store.update([])
+ expect([list,changes]).toEqual([3,2])
+})
+
+for(const ids of [['a','b'],['b','a']])it('retains seats and native order around cards when durable replies arrive '+ids.join(','),async()=>{
+ const f=await fixture()
+ try{
+  const history=projection(10,'input','user'),a=assistantRowKey('a'),b=assistantRowKey('b')
+  const {assembler}=f.assembled([history])
+  const entries=()=>assembler.grouped('chat').entries
+  const initial=replyPositions(new Map(),entries(),[a,b])
+  const card={kind:'node' as const,key:assistantRowKey('independent-card')}
+  const withCard=replyPositions(initial.pins,[...entries(),card],[a,b])
+  expect(withCard.entries).toEqual([...initial.entries,card])
+  assembler.append(projection(11,'reply',ids[0],'相同'));assembler.flush()
+  expect(assembler.snapshot('chat').order.at(-1)).toBe(assistantRowKey(ids[0]!))
+  const first=replyPositions(withCard.pins,[...entries(),card],[a,b])
+  expect(first.entries).toEqual(withCard.entries)
+  assembler.append(projection(12,'reply',ids[1],'相同'));assembler.flush()
+  const done=replyPositions(first.pins,[...entries(),card],[])
+  expect(done.entries).toEqual(withCard.entries)
+  assembler.prepend([projection(1,'reply','earlier')],false);assembler.flush()
+  expect(replyPositions(done.pins,[...entries(),card],[]).entries).toEqual([
+   {kind:'node',key:assistantRowKey('earlier')},...done.entries,
+  ])
+  expect(replyPositions(new Map(),entries(),[]).entries).toEqual(entries())
+ }finally{await f.ctx.fiber.dispose()}
+})
+
+it('restores only simultaneous siblings around intervening card and history rows',()=>{
+ const store=new LiveReplies('panel')
+ store.update([stream('old',1,'内容',{status:'settled'}),stream('a',1,'内容'),stream('b',1,'内容')])
+ expect(store.groups).toEqual([['a','b']])
+ const rows=['old','b','card','a','summary'].map(id=>({kind:'node' as const,key:assistantRowKey(id)}))
+ expect(replaySiblings(rows,store.groups)).toEqual([rows[0],rows[3],rows[2],rows[1],rows[4]])
+ expect(replaySiblings(rows.slice(0,3),store.groups)).toEqual(rows.slice(0,3))
+ expect(replaySiblings(rows,new LiveReplies('elsewhere').groups)).toEqual(rows)
+})
+
+it('resumes an active attempt after disconnect without reviving a cancelled attempt',()=>{
+ const store=new LiveReplies('panel'),key=assistantRowKey('answer')
+ store.update([stream('answer',1,'首段')])
+ store.disconnect()
+ expect(store.get(key)).toBeUndefined()
+ store.update([stream('answer',3,'完整新快照')])
+ expect(store.get(key)?.source.text).toBe('完整新快照')
+ store.update([])
+ store.update([stream('answer',4,'取消后迟到')])
+ expect(store.get(key)).toBeUndefined()
+ store.update([stream('answer',1,'新尝试',{attemptId:'v2'})])
+ expect(store.get(key)?.source.text).toBe('新尝试')
 })

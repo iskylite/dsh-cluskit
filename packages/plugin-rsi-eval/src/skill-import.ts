@@ -345,7 +345,9 @@ function latest(d:Sql,scope:string):Latest|null{
  const r=d.prepare('SELECT skill_id,version,revision,source_sha256,review_state FROM skill_bundles WHERE scope_label=? ORDER BY version DESC,skill_id').all(scope)
  if(!r.length)return null
  const p=r[0]!
- if(r.some(x=>x.skill_id!==p.skill_id))fail('skill_scope_conflict')
+ // Never append an imported draft to an experience-issued identity.
+ // Both preview and transactional commit must see the canonical namespace.
+ if(r.some(x=>x.skill_id!=='skill:'+hash(scope)))fail('skill_scope_conflict')
  return {skillId:String(p.skill_id),version:Number(p.version),revision:Number(p.revision),sourceSha256:String(p.source_sha256),reviewState:String(p.review_state)}
 }
 function readState(d:Sql,write=false){
@@ -480,4 +482,31 @@ export class SkillImports{
      return {...metadata,encoding:'base64',content:b.toString('base64')}
    })
  }
+}
+
+// A reviewed import uses its own immutable draft identity, never a synthetic
+// experience candidate. Verify bytes, parsed body and the original import
+// receipt independently. Nothing from the archive is executed or projected.
+export function importTextSourceIn(d:Sql,skillId:string,version?:number){
+ const row=d.prepare(`SELECT * FROM skill_bundles WHERE skill_id=? AND (? IS NULL OR version=?)
+   ORDER BY version DESC LIMIT 1`).get(skillId,version??null,version??null)
+ if(!row||row.review_state!=='draft'||row.approved_at!==null||
+    !['skill_md_main_document','skill_bundle'].includes(String(row.source_kind))||
+    skillId!=='skill:'+hash(String(row.scope_label)))return fail('rsi_import_source_changed')
+ if(version===undefined)latest(d,String(row.scope_label))
+ const items=d.prepare(`SELECT * FROM skill_bundle_files WHERE skill_id=? AND version=? LIMIT 2`).all(skillId,row.version!)
+ if(items.length!==1)fail('rsi_import_text_only')
+ const main=items[0]!
+ if(main.rel_path!=='SKILL.md'||main.role!=='main'||!(main.content instanceof Uint8Array)||
+    main.content.length!==main.size_bytes||hash(main.content)!==main.sha256)return fail('rsi_import_source_changed')
+ const parsed=finish(row.source_kind==='skill_bundle'?'directory':'document','SKILL.md',[{path:'SKILL.md',content:Buffer.from(main.content)}],0)
+ const body=parsed.doc.instructions
+ if(row.source_sha256!==parsed.sourceSha256||row.instructions!==body||row.body_sha256!==hash(body)||
+   !d.prepare(`SELECT 1 FROM skill_import_actions a,json_each(a.receipt_json,'$.drafts') j
+    WHERE json_extract(j.value,'$.skillId')=? AND json_extract(j.value,'$.version')=?
+    AND json_extract(j.value,'$.sourceSha256')=? AND json_extract(j.value,'$.scopeLabel')=?
+    AND json_extract(j.value,'$.reviewState')='draft' LIMIT 1`).get(skillId,row.version!,parsed.sourceSha256,row.scope_label!))fail('rsi_import_source_changed')
+ const origin={skillId,version:Number(row.version),revision:Number(row.revision),scopeLabel:String(row.scope_label),
+   sourceKind:parsed.sourceKind,sourceSha256:parsed.sourceSha256,bodySha256:hash(body)}
+ return {...origin,body,digest:stamp(origin)}
 }

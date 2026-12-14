@@ -32,6 +32,8 @@ it('receipts tab only receives a qualified reference',async()=>{
  const text='核对完成',sha256=createHash('sha256').update(text).digest('hex')
  const previewRef={acceptanceId:'a',kind:'artifact',bindingRevision:1,generation:1,sha256,publicationId:'p',artifactId:'m'}
  const list={assets:[],receipts:[
+  {id:'remote',at:5,kind:'effect',status:'accepted',label:'原请求查证'},
+  {id:'signed',at:4,kind:'acceptance',status:'accepted',label:'成果验收'},
   {id:'review:a',at:3,kind:'external_review',status:'review_approved',label:'交接用途 · 未外发',sha256},
   {id:'review:b',at:2,kind:'external_review',status:'review_rejected',label:'审阅用途 · 未外发',sha256},
   {id:'p',at:1,kind:'publication',status:'applied',label:'工作区成果',sha256,previewRef}]}
@@ -61,6 +63,10 @@ it('receipts tab only receives a qualified reference',async()=>{
   b.call=vi.fn(async(route:string,...args:any[])=>route==='cluskit.ui/dockOverview'?{task}:Reflect.apply(original,null,[route,...args])) as typeof original
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
   expect(page.body.textContent).toContain('工作区成果')
+  const tagged=Array.from(page.querySelectorAll('.cluskit-dock-receipts li')) as HTMLElement[]
+  const tagOf=(kind:string)=>tagged.find(el=>el.querySelector('strong')?.textContent===kind)?.querySelector('.cluskit-dock-tag')?.textContent
+  expect(tagOf('远端作业回执')).toBe('已受理')
+  expect(tagOf('验收记录')).toBe('已验收')
   const localRows=Array.from(page.querySelectorAll('.cluskit-dock-receipts li')).filter((el:any)=>el.textContent.includes('外发审批记录')) as HTMLElement[]
   expect(localRows.map(el=>el.querySelector('.cluskit-dock-tag')?.textContent)).toEqual(['本地同意','本地驳回'])
   for(const el of localRows){

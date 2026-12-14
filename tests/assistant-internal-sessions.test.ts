@@ -21,7 +21,7 @@ it('classifies only registered executions through the real Agent API and lets na
   await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
   await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Native navigation acceptance'})
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
   await ctx.plugin(Ops)
   const store=ctx.cluskitDb
   store.writeTx((d:any)=>{

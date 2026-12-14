@@ -1,3 +1,4 @@
+import {observationPrefix,taskObservationIn} from './task-observation.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import {assertAssistantDisplayIn,assertTaskAssistantIn} from './assistant-identity.ts'
 import type {OpsDatabase,Sql} from './db.ts'
@@ -8,6 +9,7 @@ type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export type ScheduleStamp={
  sessionId:string;requestKey:string;scheduleId:string;expectedRevision:number
  expectedBindingRevision:number;expectedGeneration:number
+ origin?:{taskId:string;expectedTaskRevision:number;expectedControlRevision:number}
 }
 type ContextPin={
  taskId:string;expectedTaskRevision:number;expectedControlRevision:number
@@ -51,16 +53,19 @@ export class AssistantSchedules {
  publish(q:SchedulePublication){return this.change(q,q)}
  disable(q:ScheduleStamp){return this.change(q)}
  private change(q:ScheduleStamp,p?:SchedulePublication):Receipt {
-  const c=p?.context
+  const c=p?.context,o=q.origin
   if(!key(q.scheduleId)||!key(q.requestKey)||!natural(q.expectedRevision)||!natural(q.expectedGeneration)||!natural(q.expectedBindingRevision)
-   ||!only(q,['sessionId','requestKey','scheduleId','expectedRevision','expectedGeneration','expectedBindingRevision',...p?['firstUtc','intervalMs','misfire','enabled','context']:[]])
+   ||q.scheduleId.startsWith(observationPrefix)!==(o!==undefined)||
+   o!==undefined&&(!o||!only(o,['taskId','expectedTaskRevision','expectedControlRevision'])||!key(o.taskId)||q.scheduleId!==observationPrefix+o.taskId||
+    !natural(o.expectedTaskRevision)||!natural(o.expectedControlRevision)||c!==undefined)
+   ||!only(q,['origin','sessionId','requestKey','scheduleId','expectedRevision','expectedGeneration','expectedBindingRevision',...p?['firstUtc','intervalMs','misfire','enabled','context']:[]])
    ||p&&(!natural(p.firstUtc)||p.firstUtc>8640000000000000||!natural(p.intervalMs)||p.intervalMs<60000||p.intervalMs>31536000000||
     !['skip','catch_up_once'].includes(p.misfire)||p.enabled!==undefined&&typeof p.enabled!=='boolean'||
     c!==undefined&&(!c||!p.enabled||!key(c.taskId)||!key(c.mandateId)||!key(c.mandateHash)||!natural(c.expectedTaskRevision)||!natural(c.expectedControlRevision)
      ||!only(c,['taskId','mandateId','mandateHash','expectedTaskRevision','expectedControlRevision']))))throw Error('invalid_schedule')
   const enabled=p?.enabled===true,now=this.clock()
   const hash=digest(JSON.stringify([q.sessionId,q.scheduleId,q.expectedRevision,q.expectedBindingRevision,q.expectedGeneration,
-   p?[enabled,p.firstUtc,p.intervalMs,p.misfire,c?[c.taskId,c.expectedTaskRevision,c.expectedControlRevision,c.mandateId,c.mandateHash]:null]:null]))
+   p?[enabled,p.firstUtc,p.intervalMs,p.misfire,c?[c.taskId,c.expectedTaskRevision,c.expectedControlRevision,c.mandateId,c.mandateHash]:null]:null,...o?[o.taskId,o.expectedTaskRevision,o.expectedControlRevision]:[]]))
   return this.db.writeTx(d=>{
    const owner=assertAssistantDisplayIn(d,q.sessionId)
    if(owner.revision!==q.expectedBindingRevision)throw Error('assistant_binding_conflict')
@@ -71,6 +76,15 @@ export class AssistantSchedules {
    if(prior){
     if(prior.kind!=='schedule'||prior.params_digest!==hash)throw Error('request_key_conflict')
     return JSON.parse(String(prior.receipt_json)) as Receipt
+   }
+   if(o){
+    const task=assertTaskAssistantIn(d,q.sessionId,o.taskId)
+    if(task.revision!==o.expectedTaskRevision||task.control_revision!==o.expectedControlRevision)throw Error('stale_task_revision')
+    const x=taskObservationIn(d,q.sessionId,task)
+    // Review scope is provenance only. Never bind a context subscription or
+    // infer permission to publish from the text of the user or Worker answer.
+    if(!x||x.revision!==q.expectedRevision||x.enabled!==(p===undefined)||p&&(!x.canPublish||enabled!==(x.revision>0)||
+     x.firstUtc!==p.firstUtc||x.intervalMs!==p.intervalMs||x.misfire!==p.misfire))throw Error('observation_review_changed')
    }
    const scope={scheduleId:q.scheduleId}
    const existing=d.prepare(`SELECT p.source_id,p.revision AS port_revision,v.*

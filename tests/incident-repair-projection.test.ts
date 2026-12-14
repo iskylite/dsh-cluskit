@@ -49,6 +49,7 @@ it.each([
   call:async(route:string,q:object)=>{
    reads.push(route)
    if(route==='cluskit.ui/dockOverview')return {task,incident,recoveryGeneration:1}
+   if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
    if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/manualRepairOptions')return null
    if(route==='cluskit.incident/detail'){
     expect(q).toEqual({...target,incidentId:'i',expectedBindingRevision:3})
@@ -72,7 +73,7 @@ it.each([
    expect(work()).toBeFalsy()
    expect(badge()).toBe('未通过')
   }
-  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/runtimeTask','cluskit.incident/detail',...stage==='unhealthy'?['cluskit.incident/manualRepairOptions']:[]]))
+  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.incident/detail',...stage==='unhealthy'?['cluskit.incident/manualRepairOptions']:[]]))
  }finally{await act(async()=>root.unmount());store.close()}
 })
 
@@ -94,6 +95,7 @@ it.each(['closed','accepted','open','stale','other task','other owner','binding 
   call:async(route:string,q:object)=>{
    reads.push(route)
    if(route==='cluskit.ui/dockOverview')return {task,incident,recoveryGeneration:1}
+   if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
    if(route==='cluskit.ui/runtimeTask'||route==='cluskit.serving/incidentRecoveryStatus')return null
    if(route!=='cluskit.incident/detail')throw Error(route)
    expect(q).toEqual({...target,incidentId:'i',expectedBindingRevision:3})
@@ -107,6 +109,6 @@ it.each(['closed','accepted','open','stale','other task','other owner','binding 
   if(scenario==='closed')expect(fields).toMatchObject({'故障单':'已关闭','调查成果':'尚未验收'})
   else expect(fields).not.toHaveProperty('调查成果')
   if(accepted)expect(page.body.textContent).toContain('已验收')
-  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/runtimeTask','cluskit.incident/detail',...open?['cluskit.serving/incidentRecoveryStatus']:[]]))
+  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.incident/detail',...open?['cluskit.serving/incidentRecoveryStatus']:[]]))
  }finally{await act(async()=>root.unmount());store.close()}
 })

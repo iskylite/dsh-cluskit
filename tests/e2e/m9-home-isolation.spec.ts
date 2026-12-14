@@ -36,15 +36,21 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   await expect(workspacePicker(page)).toBeVisible()
   await expect(agentPreset(page)).toBeVisible()
   const nativeCard=page.locator('[data-composer-card]')
-  const nativeAppearance=await nativeCard.evaluate(element=>{
+  const appearance=(element:Element)=>{
    const style=getComputedStyle(element)
-   return {className:element.className,borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding}
-  })
+   return {borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding,width:element.getBoundingClientRect().width}
+  }
+  await expect(nativeCard).toBeVisible()
+  const nativeClass=await nativeCard.getAttribute('class')
+  const nativeAppearance=await nativeCard.evaluate(appearance)
   await page.screenshot({path:info.outputPath('ordinary-native-composer.png')})
   await nativeComposer(page).fill('普通会话独立草稿')
   const assertOrdinary=async()=>{
    await expect(conversation(page)).toHaveAttribute('data-conversation-session',ordinary!)
    await expect(nativeComposer(page)).toContainText('普通会话独立草稿')
+   await expect(nativeCard).toBeVisible()
+   expect(await nativeCard.getAttribute('class')).toBe(nativeClass)
+   expect(await nativeCard.evaluate(appearance)).toEqual(nativeAppearance)
    await expect(workspacePicker(page)).toBeVisible()
    await expect(agentPreset(page)).toBeVisible()
    await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
@@ -62,17 +68,22 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
    return id
   }
   const id=await open()
-  expect(await nativeCard.evaluate(element=>{
-   const style=getComputedStyle(element)
-   return {className:element.className,borderRadius:style.borderRadius,fontSize:style.fontSize,padding:style.padding}
-  })).toEqual(nativeAppearance)
-  await page.screenshot({path:info.outputPath('assistant-native-composer.png')})
-  await nativeComposer(page).fill('运维助手独立草稿')
+  expect(id).not.toBe(ordinary)
+  // rc.1 leaves a hidden native workspace picker mounted during the assistant
+  // panel. Measure the visible composer instead of that zero-sized placeholder.
+  const assistantInput=page.getByRole('textbox',{name:'运维助手消息',exact:true})
+  const assistantCard=page.locator('.cluskit-composer').filter({has:assistantInput})
+  await expect(assistantInput).toBeEditable()
+  await expect(nativeCard).toBeHidden()
+  await expect(assistantCard).toBeVisible()
+  expect(await assistantCard.evaluate(appearance)).toEqual(nativeAppearance)
+  await page.screenshot({path:info.outputPath('assistant-composer.png')})
+  await assistantInput.fill('运维助手独立草稿')
   await newNativeSession(page).click()
   await assertOrdinary()
   for(const panel of [plugins(page),schedules(page)]){
    expect(await open()).toBe(id)
-   await expect(nativeComposer(page)).toContainText('运维助手独立草稿')
+   await expect(assistantInput).toHaveValue('运维助手独立草稿')
    await panel.click()
    await expect(panel).toHaveAttribute('aria-current','page')
    await newNativeSession(page).click()
@@ -93,17 +104,22 @@ test('native assistant hero keeps its fixed scope; sidebar New Conversation leav
   try{
    const response=page.waitForResponse(r=>create.test(new URL(r.url()).pathname))
    await newNativeSession(page).click()
+   await expect(assistantEntry(page)).not.toHaveAttribute('aria-current','page')
    await expect(page.getByText('正在打开新会话…',{exact:true})).toBeVisible()
    await expect(conversation(page)).toHaveCount(0)
+   await expect(page.locator('[data-cluskit-session-ui]')).toHaveCount(0)
    await received.promise
    await plugins(page).click()
    await expect(plugins(page)).toHaveAttribute('aria-current','page')
    release.resolve()
-   expect((await response).ok()).toBe(true)
+   const reply=await response
+   expect(reply.ok()).toBe(true)
+   // DSH reuses the existing ordinary blank, including its unsent draft.
+   expect(await reply.json()).toMatchObject({result:{ok:true,value:{sessionId:ordinary}}})
    await page.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
    await expect(plugins(page)).toHaveAttribute('aria-current','page')
    await expect(conversation(page)).toHaveCount(0)
-  }finally{release.resolve();await page.unroute(create)}
+  }finally{release.resolve();await page.unrouteAll({behavior:'wait'})}
   await newNativeSession(page).click()
   await assertOrdinary()
   expect(assistantIdentity(profile.home)).toBe(id)

@@ -166,13 +166,14 @@ export class RsiRemote extends TypertRemoteService{
    const svc=this.owner()
    return svc.replay.markCorrection(only(q,'taskId','assistantMessageId','projectionId','correction','counterArtifactId'),this.ctx.invocation?.peer.principal.kind)
  }
+ createImportProposal(q:unknown){return this.owner().replay.createImportProposal(only(q,'skillId','version','revision','sourceSha256','suiteId','expectedPolicyRevision'))}
  createProposal(q:unknown){return this.owner().replay.createProposal(only(q,'candidateId','skillId','draftMarkdown','suiteId','expectedPolicyRevision'))}
  listReplay(q:unknown){const s=this.owner();only(q);return s.replay.listReplay()}
  getReplayReport(q:unknown){return this.owner().replay.getReplayReport(only(q,'proposalId'))}
  runReplay(q:unknown){return this.owner().replay.runReplay(only(q,'proposalId','revision'))}
- signProposal(q:unknown){return this.owner().replay.signProposal(only(q,'proposalId','revision'))}
+ signProposal(q:unknown){return this.owner().replay.signProposal(only(q,'proposalId','revision','reviewDigest'))}
  rollbackOrDisable(q:unknown){return this.owner().replay.rollbackOrDisable(only(q,'skillId','version','revision','restoreVersion'))}
- clearStale(q:unknown){return this.owner().replay.clearStale(only(q,'skillId','version','revision','proposalId','proposalRevision'))}
+ clearStale(q:unknown){return this.owner().replay.clearStale(only(q,'skillId','version','revision','proposalId','proposalRevision','reviewDigest'))}
  admitMaterial(q:unknown){const s=this.owner();return s.workspace.admitMaterial({...only<Omit<Parameters<WorkspaceIO['admitMaterial']>[0],'sessionId'>>(q,'relPath','expectedSha256','requestKey'),sessionId:s.assistant()})}
  readMaterialChunk(q:unknown){return this.owner().readMaterialChunk(only(q,'materialId','offset','limit'))}
  prepareExternalReview(q:unknown){return externalReview(this.ctx,this.owner().store,'preview',q)}
@@ -195,7 +196,7 @@ export class RsiRemote extends TypertRemoteService{
  async verifyAcceptance(q:unknown){const s=this.owner(),request=only<Omit<Parameters<WorkspaceIO['verifyAcceptance']>[0],'sessionId'>>(q,'taskId','expectedRevision','publicationIds','requestKey','note'),sessionId=s.assistant();return (await s.workspaceForTask(request.taskId)).verifyAcceptance({...request,sessionId})}
  manifest(q:unknown){const s=this.owner(),{turn}=only<{turn:number}>(q,'turn');if(!num(turn))throw Error('invalid_turn');return s.manifest.selectionFor(s.assistant(),turn)}
 }
-export async function apply(ctx:Context){
+export async function apply(ctx:Context,config:{standalone?:boolean}={}){
  const home=resolveDshHome()
  const reader:MemorySourceReader=async(session,seq)=>{
   const id=SessionId(session),live=ctx.sessions.get(id)
@@ -207,7 +208,7 @@ export async function apply(ctx:Context){
  // environment or a caller-supplied string as a local workspace.
  const rootFor=(sid:string)=>{
   const session=ctx.sessions.get(SessionId(sid)),dirs=ctx.get('workingDirectory')
-  if(!session||!dirs||dirs.environment(session))throw Error('local_session_workspace_unavailable')
+  if(!session||!dirs||dirs.host(session))throw Error('local_session_workspace_unavailable')
   const root=dirs.get(session)
   if(!isAbsolute(root)||normalize(root)!==root||root==='/')throw Error('invalid_workspace_root')
   return root
@@ -230,13 +231,14 @@ export async function apply(ctx:Context){
   })
  }
  ctx.effect(()=>()=>workspaces.clear())
- const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'))
+ const standalone=config.standalone===true
+ const manifest=installManifest(ctx,s=>join(rootFor(s.id),'materials'),{standalone})
  ctx.effect(()=>registerSkillActionGuard(ctx.cluskitDb))
- installLatestTitle(ctx)
- const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation)
+ if(!standalone)installLatestTitle(ctx)
+ const replay=installReplay(ctx,join(home,'cluskit','skills-private'),manifest.guardPolicyEvaluation,manifest.supportsPolicyRoute)
  ctx.provide('rsiEval',new RsiEval(ctx.cluskitDb,replay,reader,manifest,workspaceFor,historicalWorkspaceFor))
  const pkg='@cluskit/plugin-rsi-eval',codec={mode:'src-json'} as const
- const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','listCorrectionSources','markCorrection','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','prepareExternalReview','confirmExternalReview','decideExternalReview','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
+ const methods=['previewImport','commitImportDraft','listBundles','bundleDetail','readBundleFile','bindSkill','bindTurnInputs','listMemories','createMemory','editMemory','pinMemory','revokeMemory','reviewMemory','memorySource','getEvalPolicy','bindEvalPolicy','freezeSuite','listCorrectionSources','markCorrection','createImportProposal','createProposal','listReplay','getReplayReport','runReplay','signProposal','rollbackOrDisable','clearStale','admitMaterial','readMaterialChunk','stageArtifact','prepareExternalReview','confirmExternalReview','decideExternalReview','previewPublication','confirmPublication','rejectPublication','reconcilePublication','verifyAcceptance','manifest']
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:methods.map(method=>({id:pkg+'#cluskit.rsi/'+method,service:'cluskitRsiRemote',namespace:'cluskit.rsi',method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))})
  await ctx.plugin(RsiRemote)
 }

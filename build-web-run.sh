@@ -30,12 +30,13 @@ elif [[ "$(uname -s)" == Darwin ]]; then
 fi
 [[ "$(node -v)" == v24.22.3 ]] || { echo '需要 Node 24.22.3' >&2; exit 1; }
 
+if (( ${#offline[@]} )); then export GOPROXY=off; fi
 if [[ -n "$prepare" ]]; then
   mkdir -- "$prepare"
   mkdir "$prepare/scripts"
   cp "$root"/{build-web-run.sh,package.json} "$prepare/"
   cp "$root"/scripts/{m12-linux-package,m12-desktop-version}.mjs "$prepare/scripts/"
-  node "$root/scripts/stage-release.mjs" kit "$prepare/kit"
+  node "$root/scripts/stage-release.mjs" web-kit "$prepare/kit"
   exit 0
 fi
 
@@ -44,7 +45,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 kit="$work/kit"
 if [[ -f "$root/scripts/stage-release.mjs" ]]; then
-  node "$root/scripts/stage-release.mjs" kit "$kit"
+  node "$root/scripts/stage-release.mjs" web-kit "$kit"
 else
   cp -R "$root/kit" "$kit"
   # macOS archives can include AppleDouble metadata beside every input.

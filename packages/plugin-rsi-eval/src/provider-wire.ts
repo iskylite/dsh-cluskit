@@ -9,10 +9,12 @@ import {apply as applyOfficialProvider} from '@deepseek-ai/dsh-llm-deepseek-api-
 import {apply as applyAccountProvider} from '@deepseek-ai/dsh-llm-deepseek-account'
 import {apply as applyPiAiProvider} from '@deepseek-ai/dsh-llm-pi-ai'
 import {apply as applyPiAiProviderRow} from '@deepseek-ai/dsh-llm-pi-ai/provider'
+import {apply as applyMcpClient} from '@deepseek-ai/dsh-mcp-client'
 import NativeDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-native'
 import BrowseDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-browse'
 import type {StreamChunk} from '@deepseek-ai/dsh-llm'
-import {contextByteCeiling} from './context-budget.ts'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {contextByteCeiling,minByteCeiling} from './context-budget.ts'
 
 declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions' {
   interface DeepSeekLlmApiExtensionMap { cluskit_request_guard: null }
@@ -20,12 +22,33 @@ declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions' {
 }
 
 export interface NativeWireProof {
-  /** Native: serialized Messages body. Pi-ai: admitted DSH envelope, NOT SDK HTTP bytes. */
+  /** Standalone measurements precede DSH extensions or SDK serialization. */
+  readonly scope?: 'native-base'|'dsh-envelope'
   readonly bytes: number
   readonly sha256: string
   readonly estimatedTokens: number
   readonly maxTokens: number
   readonly sequence: number
+}
+
+type Tx=Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
+export function recordRequestProof(tx:Tx,id:string,proof:NativeWireProof,decision:'armed'|'blocked',reason:string|null,now:number,kind:WireRouteKind|null){
+  const scope=proof.scope??(kind==='pi-ai'?'dsh-envelope':'native-body')
+  tx.prepare(`INSERT INTO rsi_transport_proofs
+    (attempt_id,sequence,payload_sha,body_bytes,estimated_tokens,output_tokens,decision,reason,created_at,measurement_scope)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id,proof.sequence,proof.sha256,proof.bytes,proof.estimatedTokens,proof.maxTokens,decision,reason,now,scope)
+}
+
+// DSH owns the final JSON. Leave headroom in context-sized byte budgets,
+// without charging the estimate as measured bytes or as prompt tokens.
+// Smaller limits (Router, probes) apply to business content only.
+const extensionReserve=32*1024
+export function budgetedBytes(proof:NativeWireProof){
+  return proof.bytes+(proof.scope==='native-base'?extensionReserve:0)
+}
+function nativeLimit(guard:ProviderWireGuard,standalone:boolean){
+  const limit=guard.byteCeiling??defaultWireCeiling
+  return standalone&&limit>=minByteCeiling?limit-extensionReserve:limit
 }
 
 export interface ProviderWireGuard {
@@ -38,13 +61,15 @@ export interface ProviderWireGuard {
   readonly signal: AbortSignal
   /** Same per-route bound already applied to the host envelope. */
   readonly byteCeiling?: number
-  /** Sync SQLite/domain fence. A proof is supplied at native body finalization or at pi-ai header preparation. */
+  /** Sync SQLite/domain fence. A proof is supplied at native header preparation or at pi-ai header preparation. */
   check(proof?: NativeWireProof): void
   /** Must synchronously abort the exact signal observed by the native adapter. */
   abort(reason: string): void
 }
 
 export interface ProviderWireOptions {
+  /** The add-on keeps the official host's title and package inventory plugins. */
+  standalone?: boolean
   /**
    * Code-owned deployment assertion, not a client/RPC setting. Native
    * Messages exposes the base body, not unknown contributors' merged fields.
@@ -70,8 +95,9 @@ const nativeOwners = {
   'deepseek-account':{entry:'llm-deepseek-account',apply:applyAccountProvider},
 } as const
 const nativeRoutes = new Set(Object.keys(nativeOwners))
+export const isNativeRoute=(provider:string)=>nativeRoutes.has(provider)
 /**
- * Exact row IDs/specifiers from the pinned alpha.4 Base/Web/agent-preset/
+ * Exact row IDs/specifiers from the pinned 0.3.0-rc.1 Base/Web/agent-preset/
  * Desktop patch files and the bundled six Cluskit rows. The first table only
  * compresses spelling; it is not a wildcard for packages in the DSH namespace.
  */
@@ -80,7 +106,7 @@ action-cards agent agent-default-model agent-instructions agent-loop agent-prese
 api-remotes attachment-local authorization bash-sandbox cli-account client-hmr client-ui-action-cards
 client-ui-creation-recommendations client-ui-plugin-recommendations command-compact command-feedback
 command-goal commands compaction-basic config-editor cordis-client-runner cordis-host-runner
-creation-recommendations deepseek-account deepseek-auth deepseek-llm-api-extensions
+creation-recommendations deepseek-account deepseek-auth deepseek-chat-import deepseek-llm-api-extensions device-hub
 deliverable-file-references file-reference-local fs-observation-policy fs-sandbox goal goal-round-driver
 harness-dev-context hmr llm llm-deepseek-account llm-pi-ai llm-retry mcp-account mcp-resources
 message-feedback message-quotes office-kit otel persona plan-mode plugin-manager
@@ -93,12 +119,13 @@ subagent-fork-in-process subagent-spawn-in-process system-prompt terminal-bash t
 tool-agent-team tool-ask-user tool-bash tool-cordis tool-document tool-fs tool-fs-search tool-goal tool-jobs
 tool-pwsh tool-registry-native tool-registry-ptc tool-schedule tool-session-control tool-skill tool-subagent
 tool-subagent-control tool-todo tool-web tool-workflow tools typert-loader upstream-skills user-questions web
-web-deepseek-api web-fetch-http web-search-deepseek workflow-ptc working-directory workspace workspace-changes
+web-deepseek-api web-fetch-http web-search-deepseek workflow-ptc working-directory working-directory-context workspace workspace-changes
 `.trim().split(/\s+/u).map(id=>[id,'@deepseek-ai/dsh-'+id]))
 for (const line of `
 approval @deepseek-ai/dsh-user-approval
 authentication-token @deepseek-ai/dsh-host-authentication-token
 cluskit-ledger @cluskit/plugin-cluster-ledger
+cluskit-mcp-manager @cluskit/plugin-ops-mcp
 cluskit-ops-engine @cluskit/plugin-cluskit-ops
 cluskit-ops-store @cluskit/plugin-ops-store
 cluskit-ops-ui @cluskit/plugin-ops-ui
@@ -127,6 +154,7 @@ persistent-shell cordis:group
 planning cordis:group
 plugin-inventory @deepseek-ai/dsh-host-plugin-inventory
 present @deepseek-ai/dsh-tool-present
+preset-chat @deepseek-ai/dsh-agent-preset
 preset-cordis @deepseek-ai/dsh-agent-preset
 preset-minimal @deepseek-ai/dsh-agent-preset
 preset-ptc @deepseek-ai/dsh-agent-preset
@@ -171,6 +199,7 @@ ui-context-menu @deepseek-ai/dsh-client-ui-context-menu
 ui-conversation @deepseek-ai/dsh-client-ui-conversation
 ui-cordis @deepseek-ai/dsh-client-ui-cordis
 ui-deliverables @deepseek-ai/dsh-client-ui-deliverables
+ui-device-info @deepseek-ai/dsh-client-ui-device-info
 ui-directory-picker-browse @deepseek-ai/dsh-client-ui-directory-picker-browse
 ui-directory-picker-native @deepseek-ai/dsh-client-ui-directory-picker-native
 ui-dockkit @deepseek-ai/dsh-client-ui-dockkit
@@ -232,9 +261,13 @@ workspace-files @deepseek-ai/dsh-api-workspace-files
   dshIdPkgPairs.set(id!,specifier!)
 }
 
-// Alpha.3 ships the public FiberState as a declaration-only const enum.
-const pinnedRow=(options:{id?:string;name?:string})=>typeof options.id==='string'&&typeof options.name==='string'&&
- (dshIdPkgPairs.get(options.id)===options.name||options.id==='compaction-basic'&&options.name==='@cluskit/plugin-rsi-eval/native-compaction')
+const pinnedRow=(options:{id?:string;name?:string},standalone=false)=>{
+ if(typeof options.id!=='string'||typeof options.name!=='string')return false
+ if(options.id==='mcp-manager'&&standalone)return options.name==='@deepseek-ai/dsh-mcp-manager'
+ if(options.id==='cluskit-mcp-manager'&&!standalone)return false
+ return dshIdPkgPairs.get(options.id)===options.name||options.id==='compaction-basic'&&options.name==='@cluskit/plugin-rsi-eval/native-compaction'
+}
+// Cordis ships the public FiberState as a declaration-only const enum.
 const fiberState={active:2 as FiberState.ACTIVE,failed:3 as FiberState.FAILED,disposed:4 as FiberState.DISPOSED}
 const valueAt=(value:unknown,key:string):unknown=>
   (value!==null&&(typeof value==='object'||typeof value==='function'))?Reflect.get(value,key):undefined
@@ -249,11 +282,29 @@ function auditedRuntimePicker(entry:Entry):boolean {
     valueAt(entry.moduleNamespace,'default')===expected
 }
 
-/** Never assert exact wire bytes for an unreviewed composition or a replaced adapter. */
-export function isSealedProductProfile(ctx: Context, provider?:string): boolean {
+// Standalone users can mount the pinned rc.1 MCP bridge under a per-server
+// name. Its public apply registers tools, not model adapters or wire fields.
+// This grants no tool rights. A lookalike, reserved ID or remapped namespace
+// must still fail, even if the package specifier happens to match.
+function auditedMcpBridge(entry:Entry):boolean{
+  const {id,name,config}=entry.options
+  const server=valueAt(config,'serverName')
+  if(name!=='@deepseek-ai/dsh-mcp-client'||dshIdPkgPairs.has(id)||
+    typeof server!=='string'||!/^[a-zA-Z0-9_-]{1,32}$/u.test(server))return false
+  // Native and Magpie patches use different prefixes; e.g. slugged row IDs
+  // preserve the original underscore-bearing namespace in serverName.
+  const slug=server.replaceAll('_','-')
+  return (id==='mcp-'+server||id==='mcp-'+slug||id==='magpie-mcp-'+slug)&&
+    valueAt(entry.moduleNamespace,'apply')===applyMcpClient&&valueAt(entry.fiber?.effectiveConfig,'serverName')===server
+}
+type WireReject=(reason:string)=>void
+
+/** Check host composition and adapter identity. Standalone admission does not attest final HTTP bytes. */
+export function isSealedProductProfile(ctx: Context, provider?:string, standalone=false,report?:WireReject): boolean {
+  const reject=(reason:string)=>{report?.(reason);return false}
   try{
     const loader=ctx.get('loader'), llm=ctx.get('llm')
-    if(!loader||!llm)return false
+    if(!loader||!llm)return reject('host_services_unavailable')
     const active=new Map<string,{specifier:string;moduleNamespace:unknown;effectiveConfig:unknown;declaredConfig:unknown}>()
     const seen=new Set<string>()
     let hasRuntimePicker=false
@@ -261,24 +312,32 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
       const fiber=entry.fiber
       if(!fiber||fiber.state===fiberState.disposed||fiber.state===fiberState.failed)continue
       const {id,config}=entry.options
-      if(seen.has(id))return false
+      if(seen.has(id))return reject('duplicate_loader_id')
       // The pinned host lets a deployment name a standalone provider row. The
       // ID is not its identity: forbid reserved IDs and require the real export.
       const piRow=entry.options.name===piRowPackage&&!dshIdPkgPairs.has(id)&&
         valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow
-      if(!piRow&&!pinnedRow(entry.options)){
-        if(hasRuntimePicker||!auditedRuntimePicker(entry))return false
+      if(!piRow&&!pinnedRow(entry.options,standalone)&&!(standalone&&auditedMcpBridge(entry))){
+        if(hasRuntimePicker||!auditedRuntimePicker(entry)){
+          // Never persist a loader path, arbitrary package string, or config.
+          const fingerprint=createHash('sha256').update(JSON.stringify([id,entry.options.name])).digest('hex').slice(0,16)
+          return reject('unverified_loader_row:'+fingerprint)
+        }
         hasRuntimePicker=true
       }
       seen.add(id)
       if(fiber.state===fiberState.active)active.set(id,{specifier:entry.options.name,moduleNamespace:entry.moduleNamespace,effectiveConfig:fiber.effectiveConfig,declaredConfig:config})
     }
-    if(hasRuntimePicker&&!active.has('directory-picker'))return false
+    if(hasRuntimePicker&&!active.has('directory-picker'))return reject('picker_owner_missing')
     const inventory=active.get('plugin-package-inventory-deepseek')
-    if(!inventory||valueAt(inventory.moduleNamespace,'apply')!==applyPackageInventory||
-      valueAt(inventory.declaredConfig,'enabled')!==false||valueAt(inventory.effectiveConfig,'enabled')!==false)return false
+    if(!inventory||valueAt(inventory.moduleNamespace,'apply')!==applyPackageInventory)return reject('inventory_identity_mismatch')
+    // A standalone proof covers the base request only. Require the real
+    // inventory plugin even though its field is outside that measurement.
+    const inventoryOff=valueAt(inventory.declaredConfig,'enabled')===false&&valueAt(inventory.effectiveConfig,'enabled')===false
+    if(!inventoryOff&&!(standalone&&provider!==undefined&&
+      valueAt(inventory.effectiveConfig,'enabled')===true))return reject('inventory_mode_mismatch')
     const ext=active.get('deepseek-llm-api-extensions'),log=active.get('session-log-deepseek')
-    if(!ext||valueAt(ext.moduleNamespace,'default')!==Registry||!log||valueAt(log.moduleNamespace,'apply')!==applySessionLog)return false
+    if(!ext||valueAt(ext.moduleNamespace,'default')!==Registry||!log||valueAt(log.moduleNamespace,'apply')!==applySessionLog)return reject('registry_or_log_identity_mismatch')
     const configured=llm.listConfigurableProviders(), registered=llm.listProviders()
     const matches=(route:string)=>{
       if(!nativeRoutes.has(route)){
@@ -303,8 +362,11 @@ export function isSealedProductProfile(ctx: Context, provider?:string): boolean 
         configured.some(item=>item.provider===route&&item.settingsNs===owner.entry&&item.settingsPath.length===0) &&
         registered.some(item=>item.id===route)
     }
-    return provider===undefined?registered.some(row=>matches(row.id)):matches(provider)
-  }catch{return false}
+    if(provider===undefined)return registered.some(row=>matches(row.id))
+    if(!registered.some(row=>row.id===provider))return reject('provider_not_registered')
+    if(!configured.some(row=>row.provider===provider&&!row.error))return reject('provider_not_configured')
+    return matches(provider)||reject('provider_owner_mismatch')
+  }catch{return reject('profile_inspection_failed')}
 }
 const defaultWireCeiling = contextByteCeiling(128*1024)
 const errorCode = (error: unknown) => error instanceof Error && /^[a-z_]{2,96}$/u.test(error.message)
@@ -320,14 +382,25 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
 
   // Each native service's binding is scoped to its Cordis dependency lifetime.
   // If replaced, an unbound interval is never eligible to start a new call.
-  const sealed = (provider:string) => registryReady && retiring.size===0 && ctx.get('deepseekLlmApiExtensions') !== undefined
+  const nativeReady = (provider:string,report?:WireReject) => registryReady && retiring.size===0 && ctx.get('deepseekLlmApiExtensions') !== undefined
     && (exclusionReady || ctx.get('sessionLogDeepSeek') === undefined)
-    && (options.nativeBodySealed?.(provider) ?? isSealedProductProfile(ctx,provider))
-  const routeKind = (provider: string): WireRouteKind|null => {
+    && (options.nativeBodySealed?.(provider) ?? isSealedProductProfile(ctx,provider,options.standalone,report))
+  const routeKind = (provider: string,report?:WireReject): WireRouteKind|null => {
     if(testRoutes.has(provider)) return 'fixture'
-    if(nativeRoutes.has(provider)) return sealed(provider)?'native':null
+    if(!registryReady||retiring.size){report?.(registryReady?'plugin_retiring':'registry_unavailable');return null}
+    if(nativeRoutes.has(provider)) return nativeReady(provider,report)?'native':null
     // The native-only assertion is never authority for a third-party transport.
-    return registryReady&&retiring.size===0&&isSealedProductProfile(ctx,provider)?'pi-ai':null
+    return isSealedProductProfile(ctx,provider,options.standalone,report)?'pi-ai':null
+  }
+  // Admission can fail before there is a wire attempt. Record the cause
+  // against the exact selection, not a synthetic charge or transport proof.
+  function requireRoute(provider:string,store:OpsStore,selectionId:string):WireRouteKind{
+    let reason='native_guard_unavailable'
+    const kind=routeKind(provider,value=>{reason=value})
+    if(kind)return kind
+    store.writeTx(tx=>tx.prepare("UPDATE rsi_context_selections SET state='rejected',reason=? WHERE selection_id=? AND state='selected'")
+      .run('ops_physical_wire_unavailable:'+reason,selectionId))
+    throw Error('ops_physical_wire_unavailable')
   }
   const supports=(provider:string)=>routeKind(provider)!==null
   const sameIdentity = (guard: ProviderWireGuard, sessionId?: string, purpose?: string) =>
@@ -343,9 +416,20 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     for (const frame of active) deny(frame,Error('ops_physical_wire_detached'))
   }
 
-  ctx.on('loader/partial-dispose',(entry,previous) => {
+  ctx.on('loader/partial-dispose',(entry,previous,retained) => {
     const fiber=entry.fiber
-    if(!fiber||(pinnedRow(previous)&&pinnedRow(entry.options)))return
+    if(!fiber||(pinnedRow(previous,options.standalone)&&pinnedRow(entry.options,options.standalone)))return
+    // Cordis 1.2.0 emits this BOTH for removal (false) and in-place
+    // refresh (true). A refreshed fiber remains mounted and may never
+    // reach DISPOSED. Revoke in-flight requests, but don't strand future
+    // calls behind a tombstone for the same audited, still-live owner.
+    const {id,name}=entry.options
+    if(retained&&previous.id===id&&previous.name===name&&fiber.state===fiberState.active&&
+      (name===piRowPackage&&!dshIdPkgPairs.has(id)&&valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow||
+       options.standalone&&auditedMcpBridge(entry))){
+      withdraw()
+      return
+    }
     // Loader removes a row before its async disposal finishes. Its native
     // extension registrations may still exist during that interval.
     retiring.add(fiber)
@@ -380,7 +464,7 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
       guard.signal.throwIfAborted()
       const proof=guard.envelopeProof
       if(!proof)throw Error('ops_physical_body_not_observed')
-      guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
+      guard.check(Object.freeze({...proof,...(options.standalone?{scope:'dsh-envelope' as const}:{}),sequence:++frame.sequence}))
       return headers
     }catch(error){
       deny(frame,error)
@@ -395,7 +479,7 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
         if (!frame) return
         try {
           if (frame.kind!=='native'||!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
-          if (!sealed(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
+          if (!nativeReady(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
           if (frame.pending) throw Error('ops_physical_body_not_consumed')
           const raw = JSON.stringify({...request.body})
           const bytes = Buffer.byteLength(raw)
@@ -405,8 +489,8 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
           // one byte per non-ASCII byte, one token per three ASCII characters.
           const ascii = raw.replace(/[^\x00-\x7f]/gu, '').length
           const estimatedTokens = Math.ceil(ascii/3) + bytes - ascii
-          const proof={bytes,maxTokens,estimatedTokens,sha256:createHash('sha256').update(raw).digest('hex')}
-          if(bytes>(frame.guard.byteCeiling??defaultWireCeiling)){
+          const proof={...(options.standalone?{scope:'native-base' as const}:{}),bytes,maxTokens,estimatedTokens,sha256:createHash('sha256').update(raw).digest('hex')}
+          if(bytes>nativeLimit(frame.guard,options.standalone===true)){
             // Report the measured denial before stopping the physical adapter;
             // the independent guard still blocks if the reporting hook returns.
             frame.guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
@@ -427,14 +511,14 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
         if (!frame) return
         try {
           if (frame.kind!=='native'||!sameIdentity(frame.guard, request.sessionId, request.purpose)) throw Error('ops_physical_request_identity_mismatch')
-          if (!sealed(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
+          if (!nativeReady(frame.guard.provider)) throw Error('ops_physical_wire_unavailable')
           if (frame.error) throw Error(frame.error)
           const proof = frame.pending
           delete frame.pending
           if (!proof) throw Error('ops_physical_body_not_observed')
           frame.guard.signal.throwIfAborted()
           frame.guard.check(Object.freeze({...proof,sequence:++frame.sequence}))
-          if(proof.bytes>(frame.guard.byteCeiling??defaultWireCeiling))throw Error('ops_physical_wire_budget_exceeded')
+          if(proof.bytes>nativeLimit(frame.guard,options.standalone===true))throw Error('ops_physical_wire_budget_exceeded')
         } catch (error) {
           deny(frame,error)
         }
@@ -482,5 +566,5 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     })()
   }
 
-  return { supports, routeKind, stream }
+  return { supports, routeKind, requireRoute, stream }
 }

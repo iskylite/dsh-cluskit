@@ -16,7 +16,7 @@ export function bindExperienceOwner(store:OpsStore,owner:RuntimeOwner){
 }
 
 /** The browser provides a pointer, never a message body, turn-nonce or evidence. */
-export function installReplay(ctx:Context,privateSkillsRoot:string,guard:EvaluationSendGuard):ReplayEval {
+export function installReplay(ctx:Context,privateSkillsRoot:string,guard:EvaluationSendGuard,supportsPolicyRoute:(provider:string)=>boolean=()=>false):ReplayEval {
   const getAssistantSource=async(sessionId:string,messageId:string):Promise<CorrectionSource|null>=>{
     try{
       const snapshot=await ctx.sessionQuery.readSession(SessionId(sessionId))
@@ -26,7 +26,7 @@ export function installReplay(ctx:Context,privateSkillsRoot:string,guard:Evaluat
     }catch{return null}
   }
   const svc=new ReplayEval(ctx.cluskitDb,hostReplayModel(ctx.llm,guard),privateSkillsRoot,{
-    getAssistantSource,
+    getAssistantSource,supportsPolicyRoute,
     async getProjectionSession(sessionId){
       try{return await ctx.sessionQuery.readSession(SessionId(sessionId))}
       catch{return null}

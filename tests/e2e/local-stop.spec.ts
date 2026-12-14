@@ -2,7 +2,7 @@ import {expect,test,type Page} from '@playwright/test'
 import {join} from 'node:path'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
-import {privateProfile,startHost,openWithAuth,assistantIdentity,fixtureTaskState,nativeComposer} from './m9-support.ts'
+import {privateProfile,startHost,openWithAuth,assistantIdentity,fixtureTaskState} from './m9-support.ts'
 const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
 const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
 const policy=(p:Page)=>p.getByTestId('cluskit-policy')
@@ -20,8 +20,8 @@ async function assistant(p:Page){
  expect(navigation.ok()).toBe(true)
  const envelope=await navigation.json() as {result?:{ok?:boolean}}
  expect(envelope.result?.ok).toBe(true)
- await expect(nativeComposer(p)).toHaveCount(1)
- await expect(nativeComposer(p)).toBeVisible()
+ await expect(p.getByLabel('运维助手消息',{exact:true})).toHaveCount(1)
+ await expect(p.getByLabel('运维助手消息',{exact:true})).toBeVisible()
  await expect(policy(p)).toBeVisible()
  await expect(summary(p)).toHaveCount(0)
 }

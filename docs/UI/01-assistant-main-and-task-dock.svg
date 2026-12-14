@@ -63,61 +63,63 @@
 
     <!-- ==================== 2. MESSAGE STREAM (Strict seq order + In-place card refresh) ==================== -->
 
+    <g id="messages" transform="translate(108.8 0)">
     <!-- User message bubble -->
     <g transform="translate(0, 126)">
-      <rect x="408" y="0" width="552" height="36" rx="12" fill="#F5F6F7" />
-      <text x="424" y="22.5" class="sans" font-size="13.5" fill="#0F1115">检查 pod-rack-04 昨晚新增节点，并同步汇报 rack-02 RCCL 压测进度。</text>
+      <rect x="257.4" y="0" width="485" height="42" rx="16" fill="#EDF3FE" />
+      <text x="273.4" y="26" class="sans" font-size="14" fill="#0F1115">检查 pod-rack-04 昨晚新增节点，并同步汇报 rack-02 RCCL 压测进度。</text>
     </g>
 
     <!-- Assistant response block -->
-    <g transform="translate(0, 176)">
-      <text x="0" y="16" class="sans" font-size="13.5" fill="#0F1115">已同步核对当前运行作业与发现候选（原卡片随远端状态自动原地更新，不刷屏追尾）：</text>
+    <g transform="translate(0, 184)">
+      <rect width="394" height="42" rx="16" fill="#F4F5F7" />
+      <text x="16" y="26" class="sans" font-size="14" fill="#0F1115">压测已完成 68%。新发现 3 台节点，其中 2 台可纳管。</text>
 
       <!-- Live In-Place Updating Task Card (Anchored to T-2041) — Clean aligned layout -->
-      <g transform="translate(0, 28)">
-        <rect x="0" y="0" width="960" height="96" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <g transform="translate(0, 50)">
+        <rect x="0" y="0" width="742.4" height="96" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <!-- Row 1: Title + Right-aligned Status Pill -->
         <circle cx="20" cy="24" r="4.5" fill="#4176E6" />
         <text x="32" y="28.5" class="sans" font-size="14.5" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 集群通信基准（8 台 DCU）</text>
-        <rect x="852" y="14" width="88" height="22" rx="11" fill="#EDF3FE" />
-        <text x="896" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">运行中 · 68%</text>
+        <rect x="634.4" y="14" width="88" height="22" rx="11" fill="#EDF3FE" />
+        <text x="678.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">运行中 · 68%</text>
 
         <!-- Row 2: Clean progress bar -->
-        <rect x="20" y="46" width="920" height="6" rx="3" fill="#EBEEF2" />
-        <rect x="20" y="46" width="626" height="6" rx="3" fill="#4176E6" />
+        <rect x="20" y="46" width="702.4" height="6" rx="3" fill="#EBEEF2" />
+        <rect x="20" y="46" width="477.6" height="6" rx="3" fill="#4176E6" />
 
         <!-- Row 3: Concise detail + Unified bottom-right "查看详情" button -->
         <text x="20" y="76" class="sans" font-size="12" fill="#61666B">当前阶段：256M–1G AllReduce 测试中 · 目标机台已互斥锁定 · 2 秒前刚完成自动同步</text>
-        <rect x="856" y="58" width="84" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="898" y="76.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看详情</text>
+        <rect x="638.4" y="58" width="84" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="680.4" y="76.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看详情</text>
       </g>
 
       <!-- Inline ActionCard: Discovery Review (Anchored to T-2042) — Uniform tags & unified button wording -->
-      <g transform="translate(0, 136)">
-        <rect x="0" y="0" width="960" height="170" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <g transform="translate(0, 158)">
+        <rect x="0" y="0" width="742.4" height="170" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <!-- Row 1: Title + Right-aligned Status Pill -->
         <text x="20" y="29" class="sans" font-size="15" font-weight="500" fill="#0F1115">T-2042 · pod-rack-04 新发现节点待复核纳管（3 台）</text>
-        <rect x="870" y="14" width="70" height="22" rx="11" fill="#FEF5E7" />
-        <text x="905" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">待确认</text>
+        <rect x="652.4" y="14" width="70" height="22" rx="11" fill="#FEF5E7" />
+        <text x="687.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">待确认</text>
 
         <!-- Row 2: Summary -->
         <text x="20" y="52" class="sans" font-size="12.5" fill="#61666B">已完成序列号 + 系统标识 + 永久网卡地址三元去重，其中 node-g403 网卡地址与现役节点重叠已自动隔离。</text>
 
         <!-- Row 3: Aligned 2-row hardware check box -->
-        <rect x="20" y="64" width="920" height="54" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <rect x="20" y="64" width="702.4" height="54" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
         <text x="34" y="83" class="sans" font-size="12" fill="#0F1115">node-g401 / g402 · 机架位置：DC-East / Rack-04 · 目标阶段：待调试</text>
-        <rect x="836" y="70" width="90" height="18" rx="9" fill="#E6FAED" />
-        <text x="881" y="82.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">三元校验通过</text>
+        <rect x="618.4" y="70" width="90" height="18" rx="9" fill="#E6FAED" />
+        <text x="663.4" y="82.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">三元校验通过</text>
 
-        <line x1="34" y1="92" x2="926" y2="92" stroke="#EAECEF" stroke-width="0.75" />
+        <line x1="34" y1="92" x2="708.4" y2="92" stroke="#EAECEF" stroke-width="0.75" />
 
         <text x="34" y="109" class="sans" font-size="12" fill="#0F1115">node-g403 · 永久网卡地址与在役设备 gpu-old-07 重叠（禁止覆盖现役台账）</text>
-        <rect x="836" y="96" width="90" height="18" rx="9" fill="#FEF2F2" />
-        <text x="881" y="108.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">MAC 冲突隔离</text>
+        <rect x="618.4" y="96" width="90" height="18" rx="9" fill="#FEF2F2" />
+        <text x="663.4" y="108.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">MAC 冲突隔离</text>
 
         <!-- Row 4: Unified Action Footer -->
         <text x="20" y="149" class="sans" font-size="11.5" fill="#81858C">确认后由确定性引擎直接入库并原地结算本卡片</text>
-        <g transform="translate(674, 128)">
+        <g transform="translate(456.4, 128)">
           <rect x="0" y="0" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
           <text x="42" y="19" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">查看详情</text>
           <rect x="94" y="0" width="172" height="30" rx="8" fill="#0F1115" />
@@ -126,7 +128,7 @@
       </g>
 
       <!-- Bottom-Right Hover Action Bar (100% DSH native assistant-actions + native Token popup trigger, shown on hover) -->
-      <g transform="translate(558, 314)">
+      <g transform="translate(340.4, 336)">
         <rect x="0" y="0" width="402" height="26" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
         <text x="12" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
         <text x="50" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
@@ -139,12 +141,13 @@
       </g>
     </g>
 
+    </g>
     <!-- ==================== 3. CONVERSATION.INPUT.DOCK (EXACT DSH TodoPanel) + NATIVE COMPOSER ==================== -->
-    <g transform="translate(0, 540)">
+    <g transform="translate(108.8, 562)">
 
       <!-- Exact DSH TodoPanel.module.css Expanded State (matching media_1796618117691_a2de187a.png) -->
-      <g transform="translate(24, 0)">
-        <rect x="0" y="0" width="912" height="122" rx="16" fill="#FFFFFF" stroke="#000000" stroke-opacity="0.06" stroke-width="0.75" filter="url(#composerShadow)" />
+      <g transform="translate(0, 0)">
+        <rect x="0" y="0" width="742.4" height="122" rx="16" fill="#FFFFFF" stroke="#000000" stroke-opacity="0.06" stroke-width="0.75" filter="url(#composerShadow)" />
 
         <!-- Header row: icon + "任务" + muted counts + chevron down (no divider!) -->
         <circle cx="17" cy="17.5" r="1.5" fill="#81858C" />
@@ -153,70 +156,73 @@
         <line x1="21" y1="22.5" x2="27" y2="22.5" stroke="#81858C" stroke-width="1.2" />
         <text x="36" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">任务</text>
         <text x="72" y="24" class="sans" font-size="13" fill="#81858C">2 已验收  ·  2 进行中  ·  1 待确认</text>
-        <text x="896" y="24" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌄</text>
+        <text x="726.4" y="24" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌄</text>
 
         <!-- Row 1 (green/blue/amber/red dots matching real DSH StateDot) -->
         <circle cx="22" cy="48" r="3" fill="#4176E6" />
         <text x="36" y="52" class="sans" font-size="13" fill="#61666B">T-2041 · rack-02 RCCL 集群通信基准压测（进行中 68%，已锁 8 台）</text>
-        <text x="770" y="52" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
-        <text x="824" y="52" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
-        <text x="896" y="52" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
+        <text x="600.4" y="52" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
+        <text x="654.4" y="52" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
+        <text x="726.4" y="52" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
 
         <!-- Row 2 -->
         <circle cx="22" cy="76" r="3" fill="#F59E0B" />
         <text x="36" y="80" class="sans" font-size="13" fill="#61666B">T-2042 · pod-rack-04 发现候选节点复核纳管（2 台待确认，1 台隔离）</text>
-        <text x="770" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
-        <text x="824" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
-        <text x="896" y="80" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
+        <text x="600.4" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
+        <text x="654.4" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
+        <text x="726.4" y="80" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
 
         <!-- Row 3 -->
         <circle cx="22" cy="104" r="3" fill="#EC1313" />
         <text x="36" y="108" class="sans" font-size="13" fill="#61666B">T-2043 · node-g108 PCIe 掉卡故障排查（步骤 2/5 · 仅只读观测中）</text>
-        <text x="770" y="108" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
-        <text x="824" y="108" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
-        <text x="896" y="108" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
+        <text x="600.4" y="108" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
+        <text x="654.4" y="108" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
+        <text x="726.4" y="108" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
       </g>
 
-      <!-- 100% NATIVE DSH FLOATING COMPOSER (Measured 28px radius + Model Policy selector pill) -->
-      <g transform="translate(0, 134)">
-        <rect x="0" y="0" width="960" height="122" rx="28" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" filter="url(#composerShadow)" />
-
-        <rect x="18" y="12" width="160" height="22" rx="8" fill="#EDF3FE" />
-        <text x="28" y="27" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">续办目标：@T-2041  ×</text>
-
-        <text x="18" y="58" class="sans" font-size="13.5" fill="#9CA3AF">发消息或创建任务, / 调用指令, @ 文件或对话</text>
-
-        <!-- Exact native DSH bottom composer row -->
-        <circle cx="30" cy="96" r="14" fill="#F5F6F7" />
-        <text x="30" y="101" text-anchor="middle" class="sans" font-size="16" fill="#0F1115">+</text>
-        <rect x="54" y="84" width="116" height="24" rx="8" fill="transparent" />
-        <text x="60" y="100" class="sans" font-size="12" fill="#61666B">🛡 工作区内修改 ▾</text>
-
-        <!-- Real DSH rounded pill selector displaying active MODEL POLICY (applies only to new/next turn) -->
-        <rect x="720" y="82" width="184" height="28" rx="14" fill="#F1F3F5" />
-        <text x="812" y="100" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">按阶段路由（默认）▾</text>
-
-        <circle cx="930" cy="96" r="16" fill="#0F1115" />
-        <text x="930" y="101" text-anchor="middle" class="sans" font-size="14" font-weight="600" fill="#FFFFFF">↑</text>
+      <g id="composer" transform="translate(-16 134)" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif">
+        <rect id="composer-frame" width="774.4" height="134" rx="28" filter="url(#composerShadow)" fill="#FFFFFF" stroke="#E5E7EB" stroke-width=".8"/>
+        <g id="task-reference" transform="translate(14 8)">
+          <rect width="146" height="22" rx="8" fill="#EDF3FE"/>
+          <text x="10" y="15" style="font-size:12px;fill:#4176E6">续办目标：@T-2041</text>
+          <path d="M129 8l6 6m0-6-6 6" stroke="#4176E6" stroke-width="1.2"/>
+        </g>
+        <text x="14" y="63" style="font-size:14px;fill:#ADB2B8">向运维助手发送消息</text>
+        <g id="tools" transform="translate(8 94)">
+          <circle cx="16" cy="16" r="16" fill="#F5F6F7"/>
+          <path d="M16 10.75v10.5M10.75 16h10.5" stroke="#0F1115" stroke-width="1.3"/>
+        </g>
+        <g id="actions" transform="translate(620.4 94)">
+          <g id="model-policy" transform="translate(0 2)">
+            <rect width="102" height="28" rx="8" fill="transparent"/>
+            <g id="policy-branch" transform="translate(8 6)" fill="none" stroke-width="1.3"><path vector-effect="non-scaling-stroke" d="M1.01503 8.0001L5.6964 8.0001C6.41913 8.0001 6.78049 8.0001 7.12115 7.91951C7.4232 7.84804 7.71233 7.73014 7.97821 7.57C8.27809 7.38939 8.5364 7.13669 9.05303 6.63129L11.3281 4.40564" stroke="#61666B"></path><path vector-effect="non-scaling-stroke" d="M1.01221 7.9999L5.6964 7.9999C6.41913 7.9999 6.78049 7.9999 7.12115 8.08049C7.4232 8.15196 7.71233 8.26986 7.97821 8.43C8.27809 8.61061 8.5364 8.86331 9.05303 9.36871L11.3281 11.5944" stroke="#61666B"></path><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="3.3079" r="1.56962" stroke="#61666B"></circle><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="12.6921" r="1.56962" stroke="#61666B"></circle></g>
+            <text x="28" y="18.5" style="font-size:13px;fill:#61666B">智能路由</text>
+            <path d="M87 12L90.293 15.293Q91 16 91.707 15.293L95 12" stroke="#ADB2B8" fill="none"/>
+          </g>
+          <g id="send" transform="translate(114 0)">
+            <circle cx="16" cy="16" r="16" fill="#4176E6" fill-opacity=".4"/>
+            <path transform="translate(8 8)" d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="#FFFFFF"/>
+          </g>
+        </g>
       </g>
 
       <!-- Assistant-adapted Composer Bottom Dock: Current Model Policy Details (replaces meaningless cumulative session tokens) -->
-      <g transform="translate(0, 268)">
-        <text x="480" y="14" text-anchor="middle" class="sans" font-size="12" fill="#81858C">⚙ 模型策略：路由 DeepSeek-V3.2  ·  执行 DeepSeek-Reasoner  ·  评测 DeepSeek-V3.2  ·  仅对新任务 / 下一回合生效   <tspan fill="#4176E6">配置策略 ›</tspan></text>
+      <g transform="translate(0, 274)">
+        <text x="371.2" y="14" text-anchor="middle" class="sans" font-size="12" fill="#81858C">⚙ 模型策略：路由 DeepSeek-V3.2  ·  执行 DeepSeek-Reasoner  ·  评测 DeepSeek-V3.2  ·  仅对新任务 / 下一回合生效   <tspan fill="#4176E6">配置策略 ›</tspan></text>
       </g>
 
       <!-- Collapsed TodoPanel Reference Bar (matching media_1796618094092_c25efaf8.png) -->
-      <g transform="translate(24, 304)">
+      <g transform="translate(0, 304)">
         <text x="0" y="21" class="sans" font-size="11.5" fill="#81858C">任务清单折叠态：</text>
         <g transform="translate(106, 0)">
-          <rect x="0" y="0" width="806" height="32" rx="16" fill="#FFFFFF" stroke="#000000" stroke-opacity="0.06" stroke-width="0.75" filter="url(#composerShadow)" />
+          <rect x="0" y="0" width="636.4" height="32" rx="16" fill="#FFFFFF" stroke="#000000" stroke-opacity="0.06" stroke-width="0.75" filter="url(#composerShadow)" />
           <circle cx="17" cy="13.5" r="1.5" fill="#81858C" />
           <line x1="21" y1="13.5" x2="27" y2="13.5" stroke="#81858C" stroke-width="1.2" />
           <circle cx="17" cy="18.5" r="1.5" fill="#81858C" />
           <line x1="21" y1="18.5" x2="27" y2="18.5" stroke="#81858C" stroke-width="1.2" />
           <text x="36" y="20" class="sans" font-size="13" font-weight="500" fill="#0F1115">任务</text>
           <text x="72" y="20" class="sans" font-size="13" fill="#81858C">2 已验收  ·  2 进行中  ·  1 待确认</text>
-          <text x="788" y="20" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌃</text>
+          <text x="618.4" y="20" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌃</text>
         </g>
       </g>
     </g>

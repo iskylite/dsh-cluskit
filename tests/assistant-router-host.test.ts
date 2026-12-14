@@ -3,7 +3,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
@@ -15,7 +15,7 @@ import {installManifest} from '../packages/plugin-rsi-eval/src/context-manifest.
 const req=createRequire(import.meta.url),dsh=createRequire(req.resolve('@deepseek-ai/dsh/package.json')),base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name:string)=>import(pathToFileURL(base.resolve(name)).href) as Promise<any>
 const provider='router-host-fixture'
-async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>void,fresh=false){
+async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>void,fresh=false,unsealed=false){
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-router-host-'))),prior=process.env.DSH_HOME;process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
  await ctx.plugin(llm.default)
@@ -24,32 +24,50 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Bounded Router host fixture'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin((await load('@deepseek-ai/dsh-token-meter')).default)
  beforeStore?.(home)
  await ctx.plugin(Ops)
  ctx.cluskitDb.writeTx((tx:any)=>{tx.prepare("INSERT OR IGNORE INTO mcp_session_authority VALUES(1,'assistant')").run();if(!fresh&&!tx.prepare('SELECT 1 FROM model_routing_policies').get())seedPolicy(tx,{provider,model:'router'},Date.now())})
- const manifest=installManifest(ctx,join(home,'materials'),{fixtureRoutes:[provider]})
+ const manifest=installManifest(ctx,join(home,'materials'),{fixtureRoutes:unsealed?[]:[provider]})
  // This suite isolates Router consumption. Its real shared RSI gate remains
  // installed; the separate Worker consumer is deliberately not mounted.
  const {registerWorker:_worker,...routerManifest}=manifest
  ctx.provide('rsiEval',{manifest:routerManifest})
  const sent:any[]=[],created:any[]=[]
- let sequence=0,mode:'accept'|'invalid'|'span-correct'|'query'|'mixed'|'hold'='accept',target='',release:(()=>void)|undefined,entered:(()=>void)|undefined
+ let sequence=0,mode:'ignore'|'pause'|'attach'|'revise'|'timeout'|'intermediate'|'intermediateUnknown'|'intermediateTruncated'|'intermediateEmpty'|'business'|'independent'|'dependent'|'text'|'empty'|'truncated'|'light'|'discussion'|'accept'|'invalid'|'span-correct'|'query'|'mixed'|'hold'='accept',target='',release:(()=>void)|undefined,entered:(()=>void)|undefined
  class Adapter extends llm.LlmAdapter {
   async listModels(p:string){return Promise.all(['native','manual','worker'].map(id=>this.resolveModel(p,id)))}
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:131072},defaultMaxTokens:4096}}
   async *stream(o:any){
    sent.push(o)
+   if(mode==='timeout'){
+    await new Promise<void>(done=>o.signal.addEventListener('abort',()=>done(),{once:true}))
+    o.signal.throwIfAborted()
+   }
    if(mode==='hold'){entered?.();await new Promise<void>(done=>{release=done});o.signal.throwIfAborted()}
    const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
    let body=JSON.parse(user.content[0].text);body=body.frozenBatch??body
+   if(mode.startsWith('intermediate')&&sent.length>1||mode==='text'||mode==='empty'||mode==='truncated'){
+    const text=mode==='empty'||mode==='intermediateEmpty'?'':target
+    yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text}
+    yield {type:'block-end',index:0,block:{type:'text',text}}
+    yield {type:'usage',usage:mode==='intermediateUnknown'?{inputTokens:100,outputTokens:20,totalTokens:1}:{inputTokens:100,outputTokens:20}}
+    yield {type:'finish',reason:{kind:mode==='truncated'||mode==='intermediateTruncated'?'max-tokens':'stop'}};return
+   }
    const history=o.messages.slice(o.messages.indexOf(user)+1)
    const prior=history.filter((m:any)=>m.role==='tool').map((m:any)=>{try{return JSON.parse(m.content[0].text)}catch{return null}}).find((q:any)=>q?.snapshotId)
    let name='assistant_router_propose',args:any
-   if((mode==='query'||mode==='mixed')&&!prior){name='assistant_router_search';args={query:target,limit:16}}
+   if((mode.startsWith('intermediate')||mode==='query'||mode==='mixed')&&!prior){name='assistant_router_search';args={query:target,limit:16}}
+   else if(mode==='light')args={reply:target}
    else args={decisions:body.inputs.map((input:any)=>{
+    if(mode==='ignore')return {inputId:input.inputId,intents:[{kind:'ignore',quote:input.content}]}
+    if(mode==='pause'||mode==='attach'||mode==='revise')return {inputId:input.inputId,intents:[{kind:mode==='pause'?'control':mode,quote:input.content,taskId:target,expectedRevision:1,expectedControlRevision:1,...mode==='pause'?{controlIntent:'pause'}:{}}]}
+    if(mode==='business'&&input.content==='独立整理 B')return {inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:'独立事项'}]}
+    if(mode==='independent'||mode==='business')return {inputId:input.inputId,intents:[input.content==='暂停 A'?{kind:'control',quote:input.content,taskId:target,expectedRevision:99,expectedControlRevision:1,controlIntent:'pause'}:{kind:'reply',quote:input.content,reply:'你好！'}]}
+    if(mode==='dependent')return {inputId:input.inputId,intents:[{kind:'control',quote:'先停止 A',taskId:target,expectedRevision:99,expectedControlRevision:1,controlIntent:'stop'},{kind:'accept',quote:'再启动 B',title:'B'}]}
+    if(mode==='discussion')return {inputId:input.inputId,intents:[{kind:'reply',quote:'先解释 RDMA',reply:'远程直接内存访问'},{kind:'accept',quote:'再帮我排查节点 A 的网络',title:'节点 A 网络'}]}
     if(mode==='invalid')return {inputId:input.inputId,intents:[{kind:'accept',quote:'不存在于原文的片段',title:'不得创建'}]}
     if(mode==='span-correct'&&sent.length===1)return {inputId:input.inputId,intents:[{kind:'accept',quote:input.content,span:{start:0,end:input.content.length-1},title:'待纠正的提案'}]}
     if(mode==='query')return {inputId:input.inputId,intents:[{kind:'query',quote:input.content,querySnapshotId:prior.snapshotId}]}
@@ -59,10 +77,11 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
     }
     return {inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:'独立任务 '+input.inputId}]}
    })}
+   if(mode==='business')args.independentInputs=true
    const id='router-tool-'+(++sequence),raw=JSON.stringify(args)
    yield {type:'block-start',index:0,blockType:'tool-call'};yield {type:'tool-call-delta',index:0,id,name,argumentsDelta:raw}
    yield {type:'block-end',index:0,block:{type:'tool-call',id,name,arguments:raw}}
-   yield {type:'usage',usage:{inputTokens:100,outputTokens:20}};yield {type:'finish',reason:{kind:'tool-calls'}}
+   yield {type:'usage',usage:mode==='accept'?{inputTokens:1707,outputTokens:385,cacheReadTokens:2048,totalTokens:4140}:{inputTokens:100,outputTokens:20}};yield {type:'finish',reason:{kind:'tool-calls'}}
   }
  }
  ctx.llm.registerAdapter([provider],new Adapter())
@@ -73,7 +92,7 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  for(const name of uiInject)if(!ctx.get(name))ctx.provide(name,{})
  let host!:ReturnType<typeof installOpsUiHost>
  await ctx.plugin({name:'real-router-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner)}})
- const admit=(messageId:string,content:string)=>host.admission.admit({sessionId:'assistant',clientMessageId:messageId,content})
+ const admit=(messageId:string,content:string,referenceTaskId?:string)=>host.admission.admit({sessionId:'assistant',clientMessageId:messageId,content,...referenceTaskId?{referenceTaskId}:{}})
  return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},
   held:()=>new Promise<void>(done=>{entered=done}),release:()=>release?.(),async close(){release?.();await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior;rmSync(home,{recursive:true,force:true})}}
 }
@@ -82,6 +101,9 @@ it('consumes persisted inputs that had not entered a batch when the cognition ho
  const h=await fixture(ctx=>ctx.cluskitDb.assistantInbox.admit({sessionId:'assistant',clientMessageId:'before-start',content:'启动前尚未开始判断的委托'}))
  try{
   await h.host.admission.whenIdle()
+  const charge=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state,usage_json FROM router_model_charges').get())
+  expect(charge.state).toBe('known')
+  expect(JSON.parse(charge.usage_json)).toMatchObject({cacheReadTokens:2048,totalTokens:4140})
   expect(h.sent).toHaveLength(1)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
  }finally{await h.close()}
@@ -106,30 +128,38 @@ it('keeps a prepared batch from a retired owner frozen on startup without sendin
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state FROM assistant_route_batches WHERE batch_id=?').get(batchId).state)).toBe('prepared')
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state FROM router_epoch_batches WHERE batch_id=?').get(batchId).state)).toBe('unknown')
   expect(h.ctx.cluskitDb.assistantInbox.pendingForRouter('assistant',16)).toEqual([])
+  h.setMode('text');h.setTarget('单独回答')
+  h.admit('after-crash','新来的普通追问');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(1)
+  expect(JSON.stringify(h.sent[0].messages)).not.toContain('旧认知宿主已冻结的原委托')
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state FROM router_epoch_batches WHERE batch_id=?').get(batchId).state)).toBe('unknown')
  }finally{await h.close()}
 })
 
-it('batches admissions on a real restricted Router Agent and reuses the same private epoch Session with native history',async()=>{
+it('gives each admission one turn on a real restricted Router Agent and reuses the same private epoch Session with native history',async()=>{
  const h=await fixture()
  try{
   h.admit('one','先建立第一个独立任务');h.admit('two','同时建立第二个独立任务')
   await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(1)
+  expect(h.sent).toHaveLength(2)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(2)
   h.admit('three','再建立第三个独立任务');await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(2)
+  expect(h.sent).toHaveLength(3)
   expect(h.created).toHaveLength(1)
+  expect(h.sent.map(q=>JSON.parse(q.messages.findLast((m:any)=>m.role==='user'&&m.source?.kind==='user').content[0].text).inputs.map((i:any)=>i.content))).toEqual([
+   ['先建立第一个独立任务'],['同时建立第二个独立任务'],['再建立第三个独立任务'],
+  ])
   expect(h.sent[1].sessionId).toBe(h.sent[0].sessionId)
   expect(JSON.stringify(h.sent[1].messages)).toContain('先建立第一个独立任务')
   expect(h.created[0].header.cwd).toContain('/workspaces/router/')
   expect(h.created[0].header.isSeeded).toBeFalsy();expect(h.created[0].inherited).toBe(0)
   for(const q of h.sent)expect(q.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
   expect((await h.display.session.readEvents()).filter((e:any)=>e.type==='turn/start')).toHaveLength(0)
-  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_epoch_batches WHERE state='applied'").get().n)).toBe(2)
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_epoch_batches WHERE state='applied'").get().n)).toBe(3)
  }finally{await h.close()}
 })
 
-it('uses a persisted local query snapshot for mixed query/control/accept without inventing facts or broadcasting inputs',async()=>{
+it('does not use even a persisted search snapshot as the owner selection for a mixed query/control/accept',async()=>{
  const h=await fixture()
  try{
   h.admit('original','先建一个被查询的任务');await h.host.admission.whenIdle()
@@ -137,10 +167,10 @@ it('uses a persisted local query snapshot for mixed query/control/accept without
   h.setTarget(task);h.setMode('mixed')
   h.admit('mixed','查询当前任务；暂停这个任务；新建任务：只读整理报告');await h.host.admission.whenIdle()
   expect(h.sent).toHaveLength(3)
-  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT control_intent FROM tasks WHERE id=?').get(task).control_intent)).toBe('pause')
-  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(2)
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT control_intent FROM tasks WHERE id=?').get(task).control_intent)).toBe('run')
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_query_snapshots WHERE kind='search'").get().n)).toBe(1)
-  expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes(task))).toBe(true)
+  expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('指定要处理的任务')&&!m.content.includes(task))).toBe(true)
  }finally{await h.close()}
 })
 
@@ -215,8 +245,13 @@ it('rotates the actual Router epoch after bounded batches while preserving index
 it('uses real public DSH compaction transactions to reduce closed history before hard rotation',async()=>{
  const h=await fixture()
  try{
-  for(let i=0;i<7;i++){h.admit('compact-'+i,'有界长委托 '+i+' '+('source-'+i+' ').repeat(420));await h.host.admission.whenIdle()}
+  // The overview no longer repeats the current input. Size the fixture to
+  // cross the 48 KiB soft boundary before hitting the 64 KiB wire cap.
+  for(let i=0;i<7;i++){h.admit('compact-'+i,'有界长委托 '+i+' '+('source-'+i+' ').repeat(500));await h.host.admission.whenIdle()}
   const rows=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT execution_session_id FROM router_epochs').all())
+  const cuts=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT reason,history_bytes FROM router_checkpoints').all())
+  expect(cuts.some((c:any)=>c.reason==='native_compaction'&&c.history_bytes>=48*1024&&c.history_bytes<=64*1024)).toBe(true)
+  expect(cuts.some((c:any)=>c.reason==='input_history_boundary')).toBe(false)
   const events:any[]=[]
   for(const row of rows){const read=await h.ctx.sessionPersistence.open(row.execution_session_id,'read');try{events.push(...(await read.read()).events)}finally{await read.close()}}
   expect(events.some(e=>e.type==='compaction/start')).toBe(true)
@@ -316,9 +351,12 @@ it('keeps new assistant inputs durable without inheriting the native default and
   const receipt=h.admit('first','请保留我的原始委托');await h.host.admission.whenIdle()
   expect(h.sent).toHaveLength(0)
   expect(db.readTx(policyState)).toMatchObject({revision:1,active:{router:null,worker:null}})
-  expect(db.assistantInbox.pendingForRouter('assistant',16).map((q:any)=>q.inputId)).toEqual([receipt.inputId])
+  expect(db.assistantInbox.pending('assistant',16).map((q:any)=>q.inputId)).toEqual([receipt.inputId])
+  expect(db.assistantInbox.pendingForRouter('assistant',16)).toEqual([])
+  expect(h.host.admission.timeline('assistant').modelUnavailable).toBe(true)
   const settings=installPolicySettings(h.ctx)
   await settings.save({expectedRevision:1,mode:'staged_routing',router:{provider,model:'manual'},worker:{provider,model:'worker'},eval:null})
+  await h.host.admission.whenIdle()
   expect(h.sent).toHaveLength(0)
   h.host.admission.retry('assistant');await h.host.admission.whenIdle()
   expect(h.sent.map(q=>q.model)).toEqual(['manual'])
@@ -327,5 +365,301 @@ it('keeps new assistant inputs durable without inheriting the native default and
   h.admit('second','撤销后请保留');await h.host.admission.whenIdle()
   expect(h.sent.map(q=>q.model)).toEqual(['manual'])
   expect(db.readTx(policyState).effectiveNext.mode).toBe('deterministic_only')
+ }finally{await h.close()}
+})
+
+it('answers a conversation with both lightweight and completed text replies without dispatching work',async()=>{
+ const h=await fixture()
+ try{
+  const turns=[['你好','你好，有什么可以帮你？'],['你现在可以干什么？','可以回答问题、查询任务。'],['具体哪些要我确认？','受控操作需要单独确认。'],['什么是 RDMA？','远程直接内存访问'],['简单点','两台机器直接传数据'],['只讨论，先别执行','好的，我们先讨论。']]
+  for(const [i,[question,answer]] of turns.entries()){
+   h.setMode(i%2?'light':'text');h.setTarget(answer!);h.admit('chat-'+i,question!);await h.host.admission.whenIdle()
+   expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)).toEqual(turns.slice(0,i+1).map(t=>t[1]))
+  }
+  expect(h.sent).toHaveLength(6)
+  expect(JSON.stringify(h.sent[2].messages)).toContain('可以回答问题、查询任务。')
+  expect(JSON.stringify(h.sent[1].messages)).toContain('capabilities')
+  for(const table of ['tasks','task_runs','ops_operations'])expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM '+table).get().n)).toBe(0)
+  h.setMode('discussion');h.admit('mixed-chat','先解释 RDMA，再帮我排查节点 A 的网络');await h.host.admission.whenIdle()
+  h.admit('mixed-chat','先解释 RDMA，再帮我排查节点 A 的网络');await h.host.admission.whenIdle()
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT requirements FROM tasks').all())).toEqual([{requirements:'再帮我排查节点 A 的网络'}])
+  expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').filter((m:any)=>m.content==='远程直接内存访问')).toHaveLength(2)
+ }finally{await h.close()}
+})
+it.each(['empty','truncated'] as const)('never publishes unbound or incomplete text (%s)',async mode=>{
+ const h=await fixture()
+ try{
+  h.setMode(mode);h.setTarget('不能展示')
+  const {inputId}=h.admit('a','讨论一下')
+  await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb
+  expect(db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply')).toEqual([])
+  expect(db.router.deferredInputIds('assistant')).toEqual([inputId])
+  expect(h.host.admission.timeline('assistant')).toMatchObject({
+   deferredCount:1,messageStates:[{root:inputId,inputId,phase:'deferred',reason:mode==='truncated'?'truncated':'incomplete'}],
+  })
+  expect(h.sent).toHaveLength(1)
+ }finally{await h.close()}
+})
+
+it('preserves an independent reply on stale control but never runs dependent work',async()=>{
+ const h=await fixture()
+ try{
+  h.admit('a','任务 A');await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb
+  const task=db.readTx((d:any)=>d.prepare('SELECT id FROM tasks').get().id)
+  h.setTarget(task)
+  h.setMode('independent')
+  const stale=h.admit('pause','暂停 A',task)
+  h.admit('chat','你好🙂');await h.host.admission.whenIdle()
+  const count=()=>db.assistantInbox.timeline('assistant').filter((m:any)=>m.content==='你好！').length
+  expect(count()).toBe(1)
+  expect(db.router.deferredInputIds('assistant')).toEqual([stale.inputId])
+  h.setMode('dependent');h.admit('both','先停止 A，再启动 B',task);await h.host.admission.whenIdle()
+  expect(db.readTx((d:any)=>d.prepare('SELECT control_intent FROM tasks').all())).toEqual([{control_intent:'run'}])
+  expect(db.router.deferredInputIds('assistant')).toHaveLength(2)
+  expect(count()).toBe(1)
+ }finally{await h.close()}
+})
+
+it('isolates an explicitly independent delegation on live apply and on crash recovery',async()=>{
+ for(const stored of [true,false]){
+  const h=await fixture(ctx=>{
+   if(!stored)return
+   const {assistantInbox:inbox,router}=ctx.cluskitDb
+   const inputs=['暂停 A','独立整理 B'].map(content=>({inputId:inbox.admit({sessionId:'assistant',clientMessageId:content,content}).inputId,content}))
+   const epoch=router.ensureEpoch({sourceSessionId:'assistant',modelRef:provider+'/router',policyRevision:1})
+   const batch=router.beginBatch(epoch,{inputIds:inputs.map(i=>i.inputId),manifest:{inputs}})
+   router.storeProposal(batch,JSON.stringify({independentInputs:true,decisions:inputs.map(({inputId,content},i)=>({inputId,intents:[i?{kind:'accept',quote:content,title:'B'}:{kind:'control',quote:content,taskId:'expired',controlIntent:'pause',expectedRevision:1,expectedControlRevision:1}]}))}))
+  })
+  try{
+   if(!stored){h.setMode('business');h.setTarget('expired');h.admit('pause','暂停 A');h.admit('new','独立整理 B')}
+   await h.host.admission.whenIdle()
+   const db=h.ctx.cluskitDb
+   expect(h.sent).toHaveLength(stored?0:2)
+   expect(db.readTx((d:any)=>d.prepare('SELECT requirements FROM tasks').all())).toEqual([{requirements:'独立整理 B'}])
+   expect(db.assistantInbox.pending('assistant')).toEqual([])
+   expect(db.router.deferredInputIds('assistant')).toHaveLength(0)
+   expect(db.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('指定要处理的任务'))).toBe(true)
+  }finally{await h.close()}
+ }
+})
+it('accepts consecutive ordinary messages without classifying JSON or treating model text as a task receipt',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('text');h.setTarget('{"name":"测试","number":7}')
+  h.admit('a','只回复一个 JSON 样例');h.admit('b','再回复一次')
+  await h.host.admission.whenIdle()
+  const turns=[['解释“已完成”','“已完成”表示一件事已经结束。'],['请翻译 completed','completed 的意思是结束了。'],
+   ['请复述“已批准作业。”','已批准作业。'],['举一个 JSON 结构的例子','{"decisions":[]}'],
+   ['帮我检查','你想检查哪台设备？'],['请解释这个术语','已暂停任务推进。']]
+  for(const [question,reply] of turns){
+   h.setTarget(reply!);h.admit(question!,question!);await h.host.admission.whenIdle()
+  }
+  expect(h.sent).toHaveLength(2+turns.length)
+  expect(db.assistantInbox.timeline('assistant').filter((i:any)=>i.kind==='reply').map((i:any)=>i.content)).toEqual([
+   '{"name":"测试","number":7}','{"name":"测试","number":7}',...turns.map(t=>t[1]),
+  ])
+  expect(db.router.deferredInputIds('assistant')).toEqual([])
+  expect(db.readTx((d:any)=>d.prepare('SELECT DISTINCT kind,state FROM assistant_intents').all())).toEqual([{kind:'reply',state:'committed'}])
+  for(const table of ['tasks','task_runs','ops_operations','assistant_input_ownership'])expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM '+table).get().n)).toBe(0)
+ }finally{await h.close()}
+},15_000)
+
+it('does not let an ordinary unbound reply about an active task change its state or acquire ownership',async()=>{
+ const h=await fixture()
+ try{
+  h.admit('first','整理资料');await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb
+  const state=()=>db.readTx((d:any)=>['tasks','task_runs','ops_operations','assistant_input_ownership'].map(table=>d.prepare('SELECT * FROM '+table).all()))
+  const prior=state()
+  h.setMode('text');h.setTarget('要停止哪个任务？')
+  h.admit('question','把它停了');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(2)
+  expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:'要停止哪个任务？'})
+  expect(state()).toEqual(prior)
+ }finally{await h.close()}
+})
+
+it('requires the original owner task reference for mutations and never silently ignores unbound messages',async()=>{
+ const h=await fixture()
+ try{
+  h.admit('first','整理资料');await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb,taskId=db.readTx((d:any)=>d.prepare('SELECT id FROM tasks').get().id)
+  h.setTarget(taskId)
+  const state=()=>db.readTx((d:any)=>['tasks','task_runs','ops_operations','assistant_input_ownership'].map(table=>d.prepare('SELECT * FROM '+table).all()))
+  const prior=state()
+  for(const mode of ['pause','attach','revise','ignore'] as const){
+   h.setMode(mode);h.admit('plain-'+mode,mode==='pause'?'把它停了':'是')
+   await h.host.admission.whenIdle()
+   expect(state()).toEqual(prior)
+   expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining(mode==='ignore'?'具体帮你':'指定要处理的任务')})
+  }
+  h.setMode('pause');h.admit('bound','请暂停任务',taskId);await h.host.admission.whenIdle()
+  expect(db.readTx((d:any)=>d.prepare('SELECT control_intent,control_revision FROM tasks').all())).toEqual([{control_intent:'pause',control_revision:2}])
+  expect(h.sent).toHaveLength(6)
+ }finally{await h.close()}
+},15_000)
+
+it.each([
+ ['先取消，告诉我实际查过没有。','伪造的查询结果'],
+ ['先取消，告诉我实际查过没有。','已取消任务，设备检查已完成。'],
+ ['先取消，告诉我实际查过没有。','没有匹配结果。'],
+ ['帮我查查我上周的报告。','上周报告'],
+])('only publishes a verified empty local receipt, never provider claims after search: %s / %s',async (question,text)=>{
+ const h=await fixture()
+ try{
+  h.setMode('intermediate');h.setTarget(text)
+  h.admit('intermediate',question);await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(2)
+  const db=h.ctx.cluskitDb,rows=db.assistantInbox.timeline('assistant')
+  expect(rows.map((i:any)=>i.content)).not.toContain(text)
+  expect(rows.at(-1)).toMatchObject({kind:'reply',content:'我只查了当前助手的任务记录，没找到匹配任务，未执行其他操作。如需处理某个任务，请从任务清单中引用它。'})
+  expect(db.router.deferredInputIds('assistant')).toEqual([])
+  expect(db.readTx((d:any)=>d.prepare('SELECT state FROM router_model_charges').all())).toEqual([{state:'known'},{state:'known'}])
+  for(const t of ['tasks','ops_operations','mcp_connection_calls','discovery_scan_leases','action_transport_attempts'])expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM '+t).get().n)).toBe(0)
+ }finally{await h.close()}
+})
+
+it.each(['intermediateUnknown','intermediateTruncated','intermediateEmpty'] as const)('keeps the original key unresolved after an unverified search final (%s)',async mode=>{
+ const h=await fixture()
+ try{
+  h.setMode(mode);h.setTarget('已经取消了所有任务。')
+  h.admit('search-not-complete','先取消，告诉我实际查过没有。');await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb
+  expect(h.sent).toHaveLength(2)
+  expect(db.assistantInbox.timeline('assistant').map((i:any)=>i.kind)).toEqual(['input'])
+  if(mode==='intermediateUnknown'){
+   expect(db.readTx((d:any)=>d.prepare('SELECT state FROM router_epoch_batches').all())).toEqual([{state:'unknown'}])
+   expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM router_indeterminate_batches').get().n)).toBe(1)
+  }else expect(db.router.deferredInputIds('assistant')).toHaveLength(1)
+  expect(db.readTx((d:any)=>d.prepare('SELECT state FROM assistant_inputs').all())).toEqual([{state:'pending_route'}])
+  if(mode==='intermediateUnknown')expect(db.readTx((d:any)=>d.prepare("SELECT count(*) n FROM router_model_charges WHERE state='unknown'").get().n)).toBe(1)
+  expect(h.admit('search-not-complete','先取消，告诉我实际查过没有。').duplicate).toBe(true)
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(2)
+ }finally{await h.close()}
+})
+
+it('only redelivers presentation after the task transaction survived a display interruption',async()=>{
+ let fail=true
+ const h=await fixture(ctx=>{
+  const flush=ctx.sessions.flush.bind(ctx.sessions)
+  ctx.sessions.flush=async(session:any)=>{
+   if(fail&&session.id==='assistant'&&(await session.readEvents()).some((e:any)=>e.type==='plugin:cluskit/assistant-output'&&e.data.kind==='reply'))return false
+   return flush(session)
+  }
+ })
+ try{
+  h.admit('display-fault','仅整理文档');await h.host.admission.whenIdle()
+  expect(h.host.admission.timeline('assistant')).toMatchObject({pendingCount:0,deliveryPending:true})
+  fail=false
+  await h.host.admission.project('assistant');await h.host.admission.project('assistant')
+  expect(h.host.admission.timeline('assistant')).toMatchObject({pendingCount:0,deliveryPending:false})
+  expect((await h.display.session.readEvents()).filter((e:any)=>e.type==='plugin:cluskit/assistant-output'&&e.data.kind==='reply')).toHaveLength(1)
+  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
+  expect(h.sent).toHaveLength(1)
+ }finally{await h.close()}
+})
+
+it('cancels the active request on timeout and never retries an indeterminate send',async()=>{
+ const h=await fixture(),real=setTimeout
+ const timers=vi.spyOn(globalThis,'setTimeout').mockImplementation(((fn:()=>void,ms:number,...args:unknown[])=>real(fn,ms===90_000?300:ms,...args)) as typeof setTimeout)
+ try{
+  h.setMode('timeout');h.admit('timeout','超时测试');await h.host.admission.whenIdle()
+  expect(h.host.admission.timeline('assistant').unresolvedAttempts).toHaveLength(1)
+  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT code FROM router_indeterminate_batches').get().code)).toBe('router_timeout')
+  h.host.admission.wake('assistant');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(1)
+ }finally{timers.mockRestore();await h.close()}
+})
+
+it('preserves the current turn wire refusal rather than blaming the proposal, with no dispatch',async()=>{
+ const h=await fixture(undefined,undefined,false,true)
+ try{
+  h.admit('unsealed-request','仅在本地验证消息处理')
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(0)
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT state,reason FROM rsi_context_selections').all()))
+   .toEqual([{state:'rejected',reason:'ops_physical_wire_unavailable:registry_unavailable'}])
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT error FROM assistant_route_batches').all())).toEqual([{error:'ops_physical_wire_unavailable'}])
+  expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM rsi_wire_attempts').get().n)).toBe(0)
+ }finally{await h.close()}
+})
+
+it('keeps later and deferred words out of the actual model context while preserving prior replies',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  const wire=(i:number)=>JSON.stringify(h.sent[i].messages)
+  h.setMode('text');h.setTarget('上一轮确认的术语')
+  h.admit('prev','先解释术语');await h.host.admission.whenIdle()
+  h.setMode('truncated');h.setTarget('不能用的半句')
+  const pending=h.admit('keep','未选择重试的原文')
+  await h.host.admission.whenIdle()
+  h.setMode('text');h.setTarget('本轮回复')
+  h.admit('rapid-a','甲：换个说法');h.admit('rapid-b','乙：再简单点')
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(4)
+  expect(wire(2)).toContain('上一轮确认的术语')
+  expect(wire(2)).toContain('甲：换个说法')
+  expect(wire(2)).not.toContain('乙：再简单点')
+  expect(wire(3)).toContain('乙：再简单点')
+  expect(wire(3)).toContain('甲：换个说法')
+  for(const i of [2,3]){
+   expect(wire(i)).not.toContain('未选择重试的原文')
+   expect(wire(i)).not.toContain('不能用的半句')
+  }
+  expect(db.router.deferredInputIds('assistant')).toEqual([pending.inputId])
+ }finally{await h.close()}
+},15_000)
+
+it('selective retry uses original admission order, not later native history or unresolved siblings',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('text');h.setTarget('可延续的已答内容')
+  h.admit('before','前一轮问题');await h.host.admission.whenIdle()
+  h.setMode('empty')
+  const skipped=h.admit('skip','保留待重试的消息'),first=h.admit('one','选中甲原文'),second=h.admit('two','选中乙原文')
+  await h.host.admission.whenIdle()
+  h.setMode('text');h.setTarget('后到消息回复')
+  h.admit('after','后到消息原文');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(5)
+  const preview=db.router.controlPreview({sessionId:'assistant',kind:'retry',inputIds:[first.inputId,second.inputId]})
+  h.setTarget('重试回复')
+  h.host.admission.retry({...preview,requestKey:'retry-two'})
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(7)
+  const [a,b]=h.sent.slice(-2).map(req=>JSON.stringify(req.messages))
+  expect(a).toContain('选中甲原文');expect(a).not.toContain('选中乙原文')
+  expect(b).toContain('选中乙原文');expect(b).toContain('重试回复')
+  for(const wire of [a,b]){
+   expect(wire).toContain('可延续的已答内容')
+   expect(wire).not.toContain('保留待重试的消息')
+   expect(wire).not.toContain('后到消息')
+  }
+  expect(db.router.deferredInputIds('assistant')).toEqual([skipped.inputId])
+  expect(db.readTx((d:any)=>d.prepare('SELECT DISTINCT source_session_id,owner_epoch,policy_revision,generation,model_ref FROM router_epochs').all())).toHaveLength(1)
+  expect(db.readTx((d:any)=>d.prepare('SELECT display_session_id FROM assistant_display_bindings').get().display_session_id)).toBe('assistant')
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM assistant_inputs WHERE parent_input_id IS NULL').get().n)).toBe(5)
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(0)
+ }finally{await h.close()}
+},15_000)
+
+it('delivers short user-facing clarification guidance without granting or claiming cancellation',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb,question='先取消，告诉我实际查过没有。'
+  const reply='这次没有停止任务。之前是否查过设备，我没有回执，无法确认。\n\n要停止哪项任务？请从任务清单点「@ 续办」引用。'
+  h.setMode('text');h.setTarget(reply);h.admit('brief-unbound',question);await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(1)
+  const wire=JSON.stringify(h.sent[0].messages)
+  for(const text of [question,'简单请求最多两小段','任务清单 → 引用续办','不要让用户输入或粘贴任务 ID',
+   '没有回执就说无法确认','不要向用户展示内部字段、工具名'])expect(wire).toContain(text)
+  expect(h.sent[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
+  expect(db.assistantInbox.timeline('assistant').map((i:any)=>i.content)).toEqual([question,reply])
+  for(const table of ['tasks','ops_operations','mcp_connection_calls'])expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM '+table).get().n)).toBe(0)
  }finally{await h.close()}
 })

@@ -10,7 +10,7 @@
 
   <g transform="translate(24, 16)">
     <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（2/3）：「作业对账」子页签 — 防重发正常同步 vs. 超时待核对 &amp; 物理锁</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">全部面向人类的中文状态表达 · 清晰区分正常轮询同步与失联降级保护</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">设计示例 · 「概览」中的任务进程与本页共用同一事项记录</text>
   </g>
 
   <!-- ==================== LEFT PANEL: 正常实时同步状态 (3.5s 单飞轮询正常) ==================== -->
@@ -55,58 +55,58 @@
       <!-- Card 1: 远端作业防重发账本 -->
       <g transform="translate(0, 106)">
         <rect x="0" y="0" width="504" height="232" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">外部作业防重发账本</text>
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">外部作业与核对记录</text>
         <rect x="396" y="10" width="92" height="20" rx="10" fill="#EDF3FE" />
         <text x="442" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">远端运行中</text>
 
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
 
-        <text x="16" y="60" class="sans" font-size="12" fill="#61666B">本地事务序号</text>
+        <text x="16" y="60" class="sans" font-size="12" fill="#61666B">本地作业编号</text>
         <text x="488" y="60" text-anchor="end" class="mono" font-size="12" fill="#0F1115">op_98c1a7f2</text>
 
-        <text x="16" y="86" class="sans" font-size="12" fill="#61666B">防重发请求键（先记账再外发）</text>
+        <text x="16" y="86" class="sans" font-size="12" fill="#61666B">原作业请求编号</text>
         <text x="488" y="86" text-anchor="end" class="mono" font-size="12" fill="#0F1115">rccl_rack02_20261206_1124</text>
 
-        <text x="16" y="112" class="sans" font-size="12" fill="#61666B">远端 Cluskit2 作业号</text>
+        <text x="16" y="112" class="sans" font-size="12" fill="#61666B">远端作业号</text>
         <text x="488" y="112" text-anchor="end" class="mono" font-size="12" fill="#0F1115">cb_job_04912</text>
 
         <text x="16" y="138" class="sans" font-size="12" fill="#61666B">断网/重启恢复策略</text>
         <text x="488" y="138" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#15803D">按原请求键回查进度，绝不重发新作业</text>
 
-        <text x="16" y="164" class="sans" font-size="12" fill="#61666B">最近一次查证</text>
-        <text x="488" y="164" text-anchor="end" class="sans" font-size="12" fill="#0F1115">2 秒前收到进展：68%（256M 阶段）</text>
+        <text x="16" y="164" class="sans" font-size="12" fill="#61666B">最近计算进展</text>
+        <text x="488" y="164" text-anchor="end" class="sans" font-size="12" fill="#0F1115">2026/12/06 11:24:28 · 68%（256M 阶段）</text>
 
         <rect x="16" y="182" width="472" height="34" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="28" y="203" class="sans" font-size="11.5" fill="#61666B">安全保障：切走此页签或关闭右栏时，立即中断未返回查证请求防串号</text>
+        <text x="28" y="203" class="sans" font-size="11.5" fill="#61666B">11:24:03 远端已受理；11:24:28 收到运行回执，确认作业运行中。</text>
       </g>
 
       <!-- Card 2: 物理占用互斥锁 -->
       <g transform="translate(0, 354)">
         <rect x="0" y="0" width="504" height="150" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">物理设备占用互斥锁</text>
+        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">物理设备互斥</text>
         <rect x="404" y="10" width="84" height="20" rx="10" fill="#FEF5E7" />
-        <text x="446" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">独占锁定中</text>
+        <text x="446" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">独占锁定</text>
 
         <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
         <text x="16" y="60" class="sans" font-size="12" fill="#0F1115">已锁设备：rack-02 / node-r201 .. node-r208（共 8 台）</text>
         <text x="16" y="84" class="sans" font-size="12" fill="#61666B">整组互斥保护：POD-A02 整组不可并发发起其它压测或切换在役</text>
-        <text x="16" y="108" class="sans" font-size="12" fill="#61666B">解锁时机：远端作业全部结算并写入实测账本后自动释放</text>
+        <text x="16" y="108" class="sans" font-size="12" fill="#61666B">只有远端退出有可信证明后才能解锁，断线或超时不释放设备。</text>
         <text x="16" y="132" class="sans" font-size="11.5" fill="#81858C">同组冲突排队：无</text>
       </g>
 
       <g transform="translate(0, 628)">
         <rect x="0" y="0" width="136" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="68" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">立即按原键查证</text>
+        <text x="68" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">补充任务</text>
         <rect x="146" y="0" width="124" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="208" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">请求暂停基准</text>
+        <text x="208" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂停新工作</text>
         <rect x="280" y="0" width="224" height="32" rx="8" fill="#0F1115" />
-        <text x="392" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">在对话中引用此事项续办</text>
+        <text x="392" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">按原请求键查证</text>
       </g>
-      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「在对话中引用此事项续办」→ 填入左栏 Composer；「查证/暂停」→ Track A 原地更新</text>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">「概览」的任务进程只显示已有记录；需要主动查证时，在本页按原请求键查证。</text>
     </g>
   </g>
 
-  <!-- ==================== RIGHT PANEL: 失联超 7 秒自动转「状态待核对」保护态 ==================== -->
+  <!-- ==================== RIGHT PANEL: 持续失联转「状态待核对」保护态 ==================== -->
   <g transform="translate(592, 54)">
     <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
 
@@ -132,7 +132,7 @@
     <g transform="translate(20, 56)">
       <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（控制面失联保护）</text>
       <rect x="380" y="5" width="124" height="20" rx="10" fill="#FEF5E7" />
-      <text x="442" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">状态待核对 (&gt;30s)</text>
+      <text x="442" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">状态待核对</text>
       <text x="0" y="40" class="sans" font-size="12" fill="#61666B">控制面查询连续 30 秒超时失联（联机/CPU HPL 阈值放宽至 60 秒）· 保留机台锁</text>
 
       <!-- 4 Sub-Tabs -->
@@ -164,25 +164,25 @@
         <text x="488" y="60" text-anchor="end" class="mono" font-size="12" fill="#0F1115">rccl_rack02_20261206_1124</text>
 
         <text x="16" y="86" class="sans" font-size="12" fill="#61666B">最后可信进度</text>
-        <text x="488" y="86" text-anchor="end" class="sans" font-size="12" fill="#0F1115">68%（35 秒前控制面失联前最后回执）</text>
+        <text x="488" y="86" text-anchor="end" class="sans" font-size="12" fill="#0F1115">2026/12/06 11:24:28 · 68%（此后未核实）</text>
 
         <text x="16" y="112" class="sans" font-size="12" fill="#61666B">设备锁状态</text>
         <text x="488" y="112" text-anchor="end" class="sans" font-size="12" font-weight="500" fill="#DD8629">保持 rack-02 独占锁定（严禁误释放）</text>
 
-        <text x="16" y="138" class="sans" font-size="12" fill="#61666B">暂停期间补充队列</text>
-        <text x="488" y="138" text-anchor="end" class="sans" font-size="12" fill="#61666B">暂存 1 条待恢复补充指令（已锁版防误发）</text>
+        <text x="16" y="138" class="sans" font-size="12" fill="#61666B">最近一次查证</text>
+        <text x="488" y="138" text-anchor="end" class="sans" font-size="12" fill="#61666B">2026/12/06 11:25:03 · 结果未知，未重发</text>
       </g>
 
       <!-- Action Footer -->
       <g transform="translate(0, 628)">
         <rect x="0" y="0" width="164" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="82" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">确认远端已取消后解锁</text>
+        <text x="82" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">补充任务</text>
         <rect x="174" y="0" width="110" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="229" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂不处理返回</text>
+        <text x="229" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂停新工作</text>
         <rect x="294" y="0" width="210" height="32" rx="8" fill="#0F1115" />
-        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">按原请求键手动重新对账</text>
+        <text x="399" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">按原请求键查证</text>
       </g>
-      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">去向：「暂不处理返回」→ 回到上一「概览」子页签；「重新对账」→ 按原键查证</text>
+      <text x="0" y="680" class="sans" font-size="11" fill="#81858C">暂停新工作不会取消已派发作业。仅按原请求键查证，等待可信退出记录。</text>
     </g>
   </g>
 </svg>

@@ -29,6 +29,10 @@ export function policyState(tx:Tx):PolicyState{
  const active=current(tx),pending=staged(tx)
  return {active:view(active),effectiveNext:view(pending??active),revision:Number(pending?.revision??active?.revision??0)}
 }
+export function unconfiguredRouterRevision(tx:Tx){
+ const {effectiveNext:p,revision}=policyState(tx)
+ return p.mode==='deterministic_only'||!(p.mode==='single_model'?p.worker:p.router)?revision:undefined
+}
 export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  if(current(tx))return
  const route=model?encodeRoute(model):null

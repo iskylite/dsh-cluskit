@@ -11,6 +11,7 @@ import {
  fixtureWorkspaceMaterial,fixtureFollowupMaterials,materialPath,
 } from './m9-support.ts'
 
+const assistantInput=(p:Page)=>p.getByLabel('运维助手消息',{exact:true})
 const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
 const dock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
 const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
@@ -35,7 +36,7 @@ async function ordinarySession(p:Page){
 async function assistant(p:Page){
  await expect(entry(p)).toHaveCount(1)
  await expect(entry(p)).toBeVisible()
- const nativeEntry=p.getByRole('button',{name:'运维助手',exact:true})
+ const nativeEntry=p.getByRole('button',{name:/^运维助手/u})
  await expect(nativeEntry).toHaveCount(1)
  // Wait for the actual owner RPC and prove its business result first. Checking
  // DOM before cold native session IO finishes races the browser on a busy Mac.
@@ -46,8 +47,8 @@ async function assistant(p:Page){
  expect(navigation.ok()).toBe(true)
  const envelope=await navigation.json() as {result?:{ok?:boolean}}
  expect(envelope.result?.ok).toBe(true)
- await expect(nativeComposer(p)).toHaveCount(1)
- await expect(nativeComposer(p)).toBeVisible()
+ await expect(assistantInput(p)).toHaveCount(1)
+ await expect(assistantInput(p)).toBeVisible()
  await expect(policy(p)).toBeVisible()
  await expect(summary(p)).toHaveCount(0)
 }
@@ -95,15 +96,9 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await native.fill('M9 普通会话草稿')
   await expect(native).toContainText('M9 普通会话草稿')
   await assistant(page)
-  await expect(dock(page)).toHaveCount(1)
-  const emptyList=dock(page).getByRole('button',{name:/^任务清单.*0 项/u})
-  await expect(emptyList).toHaveAttribute('aria-expanded','false')
-  await expect(dock(page).getByRole('button')).toHaveCount(1)
-  await emptyList.press('Enter')
-  await expect(dock(page).getByText('暂无运维任务',{exact:true})).toBeVisible()
-  await expect(dock(page)).not.toContainText(/在会话中查看|新建基准任务|审核当前基准执行端|MCP 工具审查/u)
-  await emptyList.press('Space')
-  await expect(emptyList).toHaveAttribute('aria-expanded','false')
+  // rc.1 hides an empty task list, keeping the draft area free.
+  await expect(dock(page)).toHaveCount(0)
+  await expect(assistantInput(page)).toHaveValue('')
   await expect.poll(()=>assistantIdentity(profile.home)).not.toBeNull()
   const identity=assistantIdentity(profile.home)!
   await ordinarySession(page)
@@ -125,7 +120,7 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   expect(assistantIdentity(profile.home)).toBe(identity)
   // The native hero and input dock can coexist for a bound blank Session.
   // The task list is single; only the host's Session panel owns the activity tree.
-  const seat=page.locator('[data-composer-seat]')
+  const seat=page.locator('.cluskit-composer-stack')
   const assertSingleList=async()=>{
    await expect(seat).toHaveCount(1)
    observe('task-dock', {phase:await page.locator('[data-conversation-content]').getAttribute('data-content-phase'),
@@ -134,7 +129,7 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
    await expect(seat.getByTestId('cluskit-todo-panel')).toBeVisible()
    await expect(seat.getByRole('button',{name:'运维任务',exact:true})).toHaveCount(0)
    await expect(seat.getByTestId('cluskit-activity-tree')).toHaveCount(0)
-   await expect(nativeComposer(page)).toHaveCount(1)
+   await expect(assistantInput(page)).toHaveCount(1)
   }
   await expect(dock(page)).toContainText('待确认')
   await capture(page,info,'M9-恢复已有任务-唯一清单-1280×820')
@@ -149,7 +144,9 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   const pendingRow=dock(page).getByRole('listitem').filter({hasText:testTask})
   await expect(pendingRow).toHaveCount(1)
   await expect(pendingRow.getByRole('img',{name:'待确认'})).toBeVisible()
-  await expect(pendingRow.getByRole('button')).toHaveCount(1)
+  await expect(pendingRow.getByRole('button')).toHaveCount(3)
+  await expect(pendingRow.getByRole('button',{name:'引用续办'})).toBeVisible()
+  await expect(pendingRow.getByRole('button',{name:'定位原消息'})).toBeVisible()
   await expect(dock(page).getByRole('button',{name:/^(?:补充|定位|暂停|继续执行|提交补充)$/u})).toHaveCount(0)
   await expect(dock(page).locator('textarea,input,form,select')).toHaveCount(0)
   await expect(dock(page).getByRole('button',{name:'在会话中查看',exact:true})).toHaveCount(0)
@@ -187,7 +184,7 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await supplement.click()
   await expect(draft).toHaveValue('只核对选中任务，不启动其他作业。')
   await expect(details.getByText('添加工作区材料（1）',{exact:true})).toBeVisible()
-  await expect(nativeComposer(page)).toBeEmpty()
+  await expect(assistantInput(page)).toHaveValue('')
   await capture(page,info,'M9-右栏补充与只读清单-1280×820')
   await details.getByRole('button',{name:'提交补充',exact:true}).click()
   await expect.poll(()=>fixtureTaskState(profile.home,persisted.pending)).toMatchObject({task:{intent:'pause',revision:2},
@@ -205,8 +202,8 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   // The locked native host shows the Session panel toggle for a transcript,
   // not the blank hero. Start an actual local test exchange through its editor.
   peer.release()
-  await nativeComposer(page).fill('M9 核对原生会话中的任务面板')
-  await nativeComposer(page).press('Enter')
+  await assistantInput(page).fill('M9 核对原生会话中的任务面板')
+  await assistantInput(page).press('Enter')
   await expect(page.getByRole('paragraph').filter({hasText:/^M9 本地首轮进行中 · 回执完整$/u})).toBeVisible()
   // The assistant uses audited Router inputs, not a chat context meter.
   expect(peer.posts().filter(post=>post.model===routerModel)).toHaveLength(1)
@@ -225,7 +222,7 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await expect(nested.getByText('远端作业 '+testJob,{exact:true})).toBeVisible()
   await expect(otherOpsUnderWrongTask(tree(page),runningTask,testJob)).toHaveCount(0)
   await capture(page,info,'M9-原生会话面板两级-1280×820')
-  await owner.getByRole('button',{name:'查看详情',exact:true}).click()
+  await owner.getByRole('button',{name:'查看详情：'+testTask,exact:true}).click()
   await expect(details.getByRole('heading',{name:testTask,exact:true})).toBeVisible()
   await nativePanel(page).click()
 
@@ -258,9 +255,9 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   await expect(summary(page)).toBeVisible()
   // An upward menu can legitimately overlap the editor center. Pick an
   // uncovered point inside the real editor to exercise outside dismissal.
-  await nativeComposer(page).click({position:{x:12,y:12},timeout:8000})
+  await assistantInput(page).click({position:{x:12,y:12},timeout:8000})
   await expect(summary(page)).toHaveCount(0)
-  await expect(nativeComposer(page)).toBeFocused()
+  await expect(assistantInput(page)).toBeFocused()
   await route.press('ArrowDown')
   await expect(smart).toBeFocused()
   await page.keyboard.press('ArrowDown')
@@ -405,10 +402,12 @@ test('native restore quarantine banner is limited to the persisted assistant and
   await assistant(page)
   await expect(banner(page)).toBeVisible()
   await expect(banner(page)).toContainText(/恢复隔离|待核对/u)
+  await expect(banner(page).getByRole('button',{name:'解除隔离'})).toBeVisible()
+  await expect(assistantInput(page)).toBeDisabled()
   await expect(policyCombo(page)).toBeDisabled()
   await capture(page,info,'M9-仅助手恢复隔离-1280×820')
   await expect(dock(page)).toHaveCount(1)
-  await expect(page.locator('[data-composer-seat]').getByRole('button',{name:'运维任务',exact:true})).toHaveCount(0)
+  await expect(page.locator('.cluskit-composer-stack').getByRole('button',{name:'运维任务',exact:true})).toHaveCount(0)
   await ordinarySession(page)
   await assistant(page)
   await expect(banner(page)).toBeVisible()
@@ -447,7 +446,7 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   await openWithAuth(page,context,host,false)
   await assistant(page)
   await fixtureAssistantOnlyTool(profile.home,page,assistantIdentity(profile.home)!)
-  const composer=nativeComposer(page)
+  const composer=assistantInput(page)
   await composer.fill(prompt)
   await composer.press('Enter')
   await expect.poll(transport.receipts,{timeout:10_000}).toEqual([{model:routerModel,phase:'enter'}])
@@ -464,15 +463,15 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   transport.release()
   // The original stream completes. A result carrying the superseded policy
   // cannot be promoted or automatically replayed on the new model.
-  const summary=page.getByRole('region',{name:'助手判断状态',exact:true}).filter({hasText:'1 次待核对'})
+  const summary=page.locator('[data-cluskit-message-status]').filter({hasText:'发送中断，未自动重试'})
   await expect(summary).toBeVisible()
   await expect(summary.getByRole('button')).toHaveCount(1)
-  await expect(page.getByRole('button',{name:/结束第 .* 次未明判断|继续判断/u})).toHaveCount(0)
-  await summary.getByRole('button',{name:'查看判断详情',exact:true}).click()
+  await expect(page.getByRole('button',{name:/结束第 .* 次中断请求|重试所选消息/u})).toHaveCount(0)
+  await summary.getByRole('button',{name:'查看发送记录',exact:true}).click()
   const recoveryPane=page.locator('[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-router-recovery"]')
-  await expect(recoveryPane).toHaveAccessibleName('助手判断详情')
+  await expect(recoveryPane).toHaveAccessibleName('消息处理记录')
   await expect(recoveryPane).toBeFocused()
-  const reconcile=recoveryPane.getByRole('button',{name:'结束第 1 次未明判断',exact:true})
+  const reconcile=recoveryPane.getByRole('button',{name:'结束第 1 次中断请求',exact:true})
   await expect(reconcile).toBeVisible()
   await expect(page.getByText('旧策略回执不得入账',{exact:true})).toHaveCount(0)
   await expect.poll(transport.receipts).toEqual([{model:routerModel,phase:'enter'},{model:routerModel,phase:'complete'}])
@@ -480,7 +479,8 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   await reconcile.click()
   await expect(reconcile).toHaveCount(0)
   expect(transport.posts()).toHaveLength(1)
-  await recoveryPane.getByRole('button',{name:'继续判断',exact:true}).click()
+  await recoveryPane.getByRole('checkbox',{name:prompt}).check()
+  await recoveryPane.getByRole('button',{name:'重试所选消息',exact:true}).click()
   await expect(page.getByText('M9 本地下回合 · 回执完整',{exact:true})).toBeVisible()
   await expect.poll(transport.receipts).toEqual([
     {model:routerModel,phase:'enter'},{model:routerModel,phase:'complete'},
@@ -504,8 +504,8 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   await page.getByRole('button',{name:/^Select model$|^选择模型$/i}).click()
   await page.getByRole('menuitemradio',{name:workerModel,exact:true}).click()
   await expect(page.getByRole('button',{name:/Select model, current fixture-worker|选择模型.*fixture-worker/i})).toBeVisible()
-  await composer.fill('M9 普通会话工具隔离检查')
-  await composer.press('Enter')
+  await nativeComposer(page).fill('M9 普通会话工具隔离检查')
+  await nativeComposer(page).press('Enter')
   await expect(page.getByRole('paragraph').filter({hasText:/^M9 普通会话回执 · 回执完整$/u})).toBeVisible()
   const ordinary=transport.posts().filter(post=>post.ordinary)
   // The native title helper may also see this message; the actual AgentLoop
@@ -532,19 +532,19 @@ test('one native task list survives a card-free hero, first submission and retur
  const profile=await privateProfile()
  let host:Awaited<ReturnType<typeof startHost>>|undefined,peer:Awaited<ReturnType<typeof prepareOfflineAdapter>>|undefined
  const prompt='仅核对任务清单布局',reply='本地布局回执 · 不派发作业'
- const seat=page.locator('[data-composer-seat]')
+ const seat=page.locator('.cluskit-composer-stack')
  const title='已保存的只读任务'
  const normalDraft='仅属于普通会话'
  const checkList=async()=>{
   await expect(seat.getByTestId('cluskit-todo-panel')).toHaveCount(1)
   await expect(seat.getByRole('button',{name:'运维任务',exact:true})).toHaveCount(0)
   await expect(seat.getByTestId('cluskit-activity-tree')).toHaveCount(0)
-  await expect(nativeComposer(page)).toHaveCount(1)
+  await expect(assistantInput(page)).toHaveCount(1)
   const fold=dock(page).getByRole('button',{name:/^任务清单/u})
   if(await fold.getAttribute('aria-expanded')!=='true')await fold.press('Enter')
   const row=dock(page).getByRole('listitem').filter({hasText:title})
   await expect(row).toHaveCount(1)
-  await expect(row.getByRole('button')).toHaveCount(1)
+  await expect(row.getByRole('button')).toHaveCount(3)
   await expect(row.getByRole('button',{name:'查看详情：'+title,exact:true})).toBeVisible()
   return fold
  }
@@ -575,8 +575,8 @@ test('one native task list survives a card-free hero, first submission and retur
   await expect(page.locator('[data-sidebar-right-session]').getByRole('heading',{name:title,exact:true})).toBeVisible()
   await fold.click()
   peer.release()
-  await nativeComposer(page).fill(prompt)
-  await nativeComposer(page).press('Enter')
+  await assistantInput(page).fill(prompt)
+  await assistantInput(page).press('Enter')
   await expect(page.getByRole('paragraph').filter({hasText:reply})).toBeVisible()
   await expect(page.locator('[data-conversation-content]')).not.toHaveAttribute('data-content-phase','hero')
   await checkList()
@@ -584,7 +584,7 @@ test('one native task list survives a card-free hero, first submission and retur
   await nativeComposer(page).fill(normalDraft)
   await assistant(page)
   expect(assistantIdentity(profile.home)).toBe(identity)
-  await expect(nativeComposer(page)).not.toContainText(normalDraft)
+  await expect(assistantInput(page)).not.toHaveValue(normalDraft)
   await checkList()
   expect(peer.posts().filter(post=>post.model===routerModel)).toHaveLength(1)
   await capture(page,info,'M9-首条消息后返回原任务')

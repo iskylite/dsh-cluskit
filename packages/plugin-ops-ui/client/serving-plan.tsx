@@ -11,7 +11,7 @@ interface Profile {profileId:string;name:string;revision:number;digest:string|nu
 interface Member {objectRef:string;physicalKey:string;applied:'pending'|'unknown'|'applied'|'failed';observed:'unknown'|'serving'|'offline';verified:boolean;operationId:string|null;unknown?:boolean;observedAt?:number|null}
 interface WorkPreview {domainPreviewId:string;domainDigest:string;actionPreview:ActionPreview}
 interface Completion {ownerCAS:OwnerActionCAS;expectedGeneration:number;expectedRevision:number;expectedPlanRevision:number;reservationId:string;evidenceRefs:string[];ready:boolean}
-interface Status {servingPlanId:string;taskId:string;scopeKind:'node'|'pod';targetRef:string;revision:number;controlRevision:number;generation:number;state:string;reason?:string|null;nhcEvidenceId:string|null;members:Member[];actionPreview?:WorkPreview|null;workPreview?:WorkPreview|null;actionReviewId?:string|null;reservationIds:string[];completion?:Completion|null}
+interface Status {canPreviewCompensation?:boolean;servingPlanId:string;taskId:string;scopeKind:'node'|'pod';targetRef:string;revision:number;controlRevision:number;generation:number;state:string;reason?:string|null;nhcEvidenceId:string|null;members:Member[];actionPreview?:WorkPreview|null;workPreview?:WorkPreview|null;actionReviewId?:string|null;reservationIds:string[];completion?:Completion|null}
 interface IncidentHandoff {incidentHandoffKey:string;incidentId:string;checkedAt:number}
 interface Delivery {deliveryId?:string;revision:number;stage:string;acceptanceId?:string}
 const labels:Record<string,string>={prepared:'计划已保存',awaiting_nhc:'等待独立健康复检',nhc_pending:'等待独立健康复检',awaiting_approval:'等待预演与批准',ready:'可以预演',activating:'正在执行准入',observing:'观察业务稳定窗口',running:'正在执行与核验',verifying:'独立核验中',stabilizing:'观察业务稳定窗口',ready_to_finalize:'等待确认完成交付',completed:'交付已完成',activated:'交付已完成',review_required:'需要重新核对',cancelled:'已停止新派发',paused:'已暂停',stopped:'已停止新派发',unknown:'原作业待核对',failed:'需要核对失败与责任',blocked:'条件尚未满足',compensating:'正在摘流量补偿'}
@@ -131,7 +131,7 @@ export function ServingPlan({open,sessionId,benchmarkTaskId,targetRef,targetName
      <Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('pause')}>暂停新派发</Button>
      <Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('run')}>继续推进</Button>
      <ConfirmAction type="button" variant="outline" disabled={disabled} confirmation={{title:'停止新派发',description:'原作业继续按原键核对，保留真实服务观测与未结维护责任。',confirmLabel:'停止新派发',key:JSON.stringify([plan.servingPlanId,plan.revision,plan.controlRevision,generation])}} onConfirm={()=>void submit('stop')}>停止新派发</ConfirmAction>
-     {plan.members.some(member=>member.applied==='applied'||member.observed==='serving')&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('compensate')}>生成摘流量补偿预演</Button>}
+     {plan.canPreviewCompensation===true&&<Button type="button" variant="outline" disabled={disabled} onClick={()=>void submit('compensate')}>生成摘流量补偿预演</Button>}
     </>:<Button type="button" variant="primary" disabled={disabled||loadFailed||!selected?.ready||delivery?.stage!=='accepted'} onClick={()=>void submit('prepare')}>{handoff?'关联事故并建立交付计划':'建立实际交付计划'}</Button>}
    </footer>
   </div>

@@ -6,10 +6,13 @@ export interface TaskChild {
  status:string
  kind:'operation'|'subagent'
  remoteJobId?:string
+ startedAt?:number
+ endedAt?:number
 }
 export interface TaskItem {
  id:string
  title:string
+ titleOrdinal?:number
  status:string
  accepted?:boolean
  reason:string
@@ -17,7 +20,10 @@ export interface TaskItem {
  controlRevision:number
  revision:number
  anchorTurnId:string|null
+ anchorMessageId?:string
  updatedAt:number
+ progress?:{kind:'incident';step:number}|{kind:'benchmark';completed:number;total:number}
+ worker?:{state:string;summary:string}
  children:TaskChild[]
 }
 export interface UiState {

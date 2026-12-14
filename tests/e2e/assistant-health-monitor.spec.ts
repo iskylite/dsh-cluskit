@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
-import {awaitNativeWorkspace} from './m11-support.ts'
+import {awaitNativeWorkspace,openSettingsPage} from './m11-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
 
 type Json=Record<string,any>
@@ -30,11 +30,11 @@ async function settledNativeLayout(page:Page){
     overflowX:style.overflowX,overflowY:style.overflowY,minWidth:style.minWidth,width:style.width,transform:style.transform,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight}
   }
   const sample=()=>{
-   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('[data-composer-card]')
+   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('.cluskit-composer')
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(document.querySelector('[data-composer-input]')),
+    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -112,7 +112,25 @@ test('native health observation is explicitly enabled, merges investigations and
   phase='explicit independent NHC source review and binding without sampling'
   const config={transport:'stdio',command:witness.nhc,args:['mcp'],env:[]},checked=await rpc('cluskit.mcp/preview',{config}),connection=await rpc('cluskit.mcp/save',{name:'隔离独立NHC来源',config:checked.config,previewDigest:checked.digest}),catalog=await rpc('cluskit.mcp/syncTools',connection),digest=catalog.tools.find((t:Json)=>t.toolName==='nhc')!.digest
   await rpc('cluskit.mcp/reviewToolSemantics',{...connection,toolName:'nhc',digest,sessionId,expectedBindingRevision:state.binding.revision,requestKey:'health-nhc-semantic-review',expectedRevision:0,effect:'read',action:'health.nhc.observe'})
-  await rpc('cluskit.pod/bindNhc',{...connection,digest,requestKey:'health-nhc-binding',expectedGeneration:topology.recoveryGeneration});expect(await nhcCalls()).toEqual([])
+  const settings=await openSettingsPage(page,'mcp',{settleFirstRun:true})
+  const sourceCard=settings.locator('article').filter({has:page.getByRole('heading',{name:'隔离独立NHC来源',exact:true})})
+  const previewSource=sourceCard.getByRole('button',{name:'查看独立巡检源',exact:true})
+  const sourceDialog=page.getByRole('dialog',{name:'首次绑定独立巡检源',exact:true})
+  await previewSource.click();await expect(sourceDialog).toContainText(digest.slice(0,16))
+  await sourceDialog.getByRole('button',{name:'取消',exact:true}).click()
+  await expect(sourceDialog).toBeHidden();expect(table('nhc_source_binding')).toHaveLength(0);expect(await nhcCalls()).toEqual([])
+  await previewSource.click()
+  const bindResponse=responseFor('cluskit.pod/bindNhc')
+  await sourceDialog.getByRole('button',{name:'确认绑定巡检源',exact:true}).click()
+  const sent=(await bindResponse).request().postDataJSON().payload.args.request
+  expect(sent).toEqual({connectionId:connection.connectionId,revision:connection.revision,digest,expectedGeneration:topology.recoveryGeneration,
+   requestKey:expect.any(String),previewDigest:expect.stringMatching(/^[a-f0-9]{64}$/u)})
+  await expect(sourceCard.getByRole('status')).toContainText('已绑定独立巡检源')
+  expect(await nhcCalls()).toEqual([]);expect(table('nhc_source_actions')).toHaveLength(1)
+  expect(table('nhc_checks')).toHaveLength(0);expect(table('health_rules')).toHaveLength(0)
+  await previewSource.click();await expect(sourceCard.getByRole('status')).toContainText('已有独立巡检源记录')
+  await expect(sourceDialog).toBeHidden();expect(table('nhc_source_actions')).toHaveLength(1)
+  await page.keyboard.press('Escape');await expect(settings).toBeHidden()
   phase='real node benchmark draft materialized for native detail only, zero approval and Start'
   const profile=await rpc('cluskit.bench/manageProfileDraft',{profileId:'health-context-only',name:'健康观察关联事项',requestKey:'health-profile',spec:{steps:[{id:'hpl',dependsOn:[],mandatory:true,verification:'auto_verifiable',parserVersion:'cluskit-hpl-v1',scopeKind:'node',nodeCount:1,deviceCount:0,concurrency:1,args:{benchmark:'hpl',protocol:'ssh',mode:'single',percent:0.01},metrics:{Rmax:{unit:'TFLOPS',min:0.005}},weight:1,acceptanceEvidenceTtlMs:300000}]}})
   await rpc('cluskit.bench/publishProfile',{draftId:profile.draftId,expectedRevision:profile.revision,requestKey:'health-profile-publish'})
@@ -122,8 +140,14 @@ test('native health observation is explicitly enabled, merges investigations and
   const benchmarkCard=await openCardReview(page,card.cardId);await expect(benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true})).toBeVisible({timeout:15000})
   const authorize=responseFor('cluskit.ui/actCard',q=>q.cardId===card.cardId&&q.verb==='authorize_benchmark_work');await benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true}).click();expect((await(await authorize).json()).result).toMatchObject({ok:true,value:{status:'settled'}})
   expect(table('benchmark_runs')).toHaveLength(1);expect(table('ops_operations')).toEqual([]);expect(table('action_mandates')).toEqual([])
-  const todo=page.getByTestId('cluskit-todo-panel'),taskToggle=todo.getByRole('button',{name:/^任务/u});if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
-  const task=todo.locator('li.cluskit-task-row').filter({hasText:draft.taskId});await expect(task).toBeVisible();await task.getByRole('button',{name:/查看详情/u}).click()
+  const todo=page.getByTestId('cluskit-todo-panel'),taskToggle=todo.getByRole('button',{name:/^任务清单/u})
+  const openContextTask=async()=>{
+   if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
+   const task=todo.getByRole('button',{name:'查看详情：节点健康观察设置',exact:true})
+   await expect(task).toBeVisible();await task.click()
+   await expect(page.getByRole('region',{name:'事项详情',exact:true})).toHaveAttribute('data-cluskit-dock-task',draft.taskId)
+  }
+  await openContextTask()
   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click();await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'健康观察规则',exact:true}).click()
   const modal=page.getByRole('dialog',{name:'健康观察规则',exact:true});await expect(modal).toBeVisible();await expect(modal.getByRole('button',{name:'保存观察草案',exact:true})).toBeEnabled()
   const verifyHealthLayout=async(label:string)=>{
@@ -227,7 +251,7 @@ test('native health observation is explicitly enabled, merges investigations and
   expect(table('ops_assets')[0]?.lifecycle_state).toBe('debugging')
   expect(table('ops_waits')).toEqual([]);expect(table('ops_operations')).toEqual([])
   checks.push({phase,candidate})
-  await task.getByRole('button',{name:/查看详情/u}).click()
+  await openContextTask()
   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
   await investigation.getByRole('button',{name:'健康观察规则',exact:true}).click()
   await expect(modal.getByRole('button',{name:'停用定时观察',exact:true})).toBeEnabled()

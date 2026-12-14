@@ -148,7 +148,7 @@ it.each(['checkpoint','Task contract closure','wire proof','native JSONL','mater
  else f.edit(h=>{
   if(kind==='checkpoint')h.runtime.checkpoint(claim,'new-checkpoint',{observed:'must survive'})
   else if(kind==='Task contract closure')h.db.writeTx(d=>d.prepare('UPDATE tasks SET title=? WHERE id=?').run('新任务标题',claim.taskId))
-  else h.db.writeTx(d=>d.prepare("INSERT INTO rsi_transport_proofs VALUES('wire',1,?,100,10,100,'armed',NULL,2)").run('a'.repeat(64)))
+  else h.db.writeTx(d=>d.prepare("INSERT INTO rsi_transport_proofs VALUES('wire',1,?,100,10,100,'armed',NULL,2,'legacy')").run('a'.repeat(64)))
  })
  const before=f.snapshot(),bytes=readFileSync(log),materialBytes=readFileSync(material)
  expect(()=>f.restoreCurrent()).toThrow('target has unrepresented live evidence:')

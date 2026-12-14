@@ -26,3 +26,7 @@
 要继续使用已有 profile 的 pi-ai 模型，在同一文件增加 `"cognition":{"profile":"cluskit-web"}`，并使进程的 `DSH_HOME` 与 `--home` 指向同一个真实绝对目录。daemon 只读取该 home 已有 `profiles/cluskit-web/cordis.patch.yml` 中受支持的静态 pi-ai provider 行；目录当前用户所有且不可被他人写，配置文件为单链接普通文件、0600。凭据仍由原 DSH credentials-local 按引用请求时解析，不在此文件另填密钥。配置缺失或不支持时 ready 明确显示 `cognitionEnabled:false` 与稳定 reason，不猜模型。
 
 启用后复用 embedded 同一 Router/Worker、RSI 最终发送守卫、Skill、模型槽和 Task 预算。UI 只提交与投影；daemon 不装 sessionController，也不 resolve 显示 root。SIGTERM 先停新领取并取消本地模型、flush/关闭内部 Session，再排空操作、关闭 Gateway，最后交出锁。SIGKILL 后未知 wire 保留 unknown/indeterminate，输入不会自动重发。当前只支持同用户、同机、静态 pi-ai profile；账号认证组合、动态 JS provider、热重载未交付，profile 更新需协调停两端重启。详见项目 `docs/verification/assistant-daemon-cognition-contract.md`。
+
+**Web 分离模式的会话格式**：双方须用同一个真实 DSH_HOME，沿用原生 sessions 目录。rc.1 默认 zstd；原来是明文的部署要保留原有显式 none。session-persistence-jsonl 的静态 config 须包含该目录的完整绝对 root，home 的 cordis.patch.yml 比 profile 优先，整段替换而非合并。独立 daemon 看不到界面临时 --patch；启用 split cognition 时如遇 split_cognition_overlay_unsupported，请移除 --patch，在双方都能读取的静态配置中核实设置，再协调重启两端。cognition_session_layout_unsupported 表示配置不是可核的单一原生布局；cognition_session_layout_mismatch 表示原生存储预检未通过。先停止两端，核对原有配置、目录权限及历史文件格式；不要改后缀、删除或混写已有会话。此路径不迁移或转码，Desktop 的固定独立通道不变。
+
+仅在启用 `cluskit-web` 分离认知时，新消息受理前还要核对同代后台心跳里的 Web 就绪位与运行锁。后台离线、认知启动失败或旧后台未提供就绪信息时保留输入草稿；先按上述方法核对后台状态和版本，恢复后由本人提交。此检查不等于模型已响应。已有消息仍按原键取回执，已保存的排队内容不因后台短暂中断变成新请求。

@@ -26,8 +26,8 @@ function fixture(){
   const snapshot={session:{id:sessionId},inheritedEventCount:0,events}
   const project=(content:string,task=taskId,flush=true)=>{
     db.writeTx(tx=>projectRunIn(tx,task,content,Date.now()))
-    const {inputId,messageId,projectionId,kind}=inbox.timeline(sessionId).at(-1)!
-    const data={inputId,messageId,projectionId,kind,content}
+    const {inputId,messageId,projectionId,kind,content:published}=inbox.timeline(sessionId).at(-1)!
+    const data={inputId,messageId,projectionId,kind,content:published}
     events.push({type:'plugin:cluskit/assistant-output',ignorable:true,seq:events.length,data})
     if(flush)inbox.markProjected(projectionId,messageId)
     return data
@@ -52,7 +52,7 @@ it('lists only the selected task’s proven replies with one server read per bou
   f.project('核验版本')
   f.project('核验结果')
   const one=await f.list({limit:2})
-  expect(one.items.map(x=>x.content)).toEqual(['核验结果','核验版本'])
+  expect(one.items.map(x=>x.content)).toEqual(['「报告 · 1」核验结果','「报告 · 1」核验版本'])
   expect(one.nextCursor).toBeTruthy()
   expect(JSON.stringify(one)).not.toMatch(/原始委托|不相关|未落盘|inputId|mandateId|ownerCommandId/)
   expect(f.reads()).toBe(1)
@@ -101,7 +101,7 @@ it('does not leak invalid or inherited text; an empty filtered page can still re
   const page=await f.list({limit:1})
   expect(page.items).toEqual([])
   expect(JSON.stringify(page)).not.toMatch(/已损坏|被替换/)
-  expect((await f.list({before:page.nextCursor!})).items.map(i=>i.content)).toEqual(['可信'])
+  expect((await f.list({before:page.nextCursor!})).items.map(i=>i.content)).toEqual(['「报告 · 1」可信'])
   f.snapshot.inheritedEventCount=1
   expect((await f.list()).items).toEqual([])
   f.db.writeTx(tx=>tx.exec('UPDATE runtime_state SET recovery_quarantine=1'))

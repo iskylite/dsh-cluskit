@@ -9,7 +9,7 @@ const dirs:string[]=[]
 function temp(){const dir=mkdtempSync(join(tmpdir(),'cluskit-profile-test-')); dirs.push(dir); return dir}
 afterEach(()=>{for(const dir of dirs.splice(0)) rmSync(dir,{recursive:true,force:true})})
 describe('pinned host profiles',()=>{
-  it('preserves all five upstream layers byte-for-byte except the exact MCP and preset-local compaction registration rows',()=>{
+  it('preserves all six upstream layers byte-for-byte except the exact MCP and preset-local compaction registration rows',()=>{
     prepareBundle()
     const upstream=join(root,'third_party/deepseek-harness/packages/bundle/web-app')
     const manifest=JSON.parse(readFileSync(join(upstream,'package.json'),'utf8'))
@@ -48,3 +48,21 @@ describe('pinned host profiles',()=>{
     expect(dump.stdout).toContain("name: '@deepseek-ai/dsh-web-app/startup'")
   },20_000)
 })
+
+it('keeps the complete official Web configuration and only appends six standalone plugins',()=>{
+  const home=temp()
+  const dump=(args:string[])=>{
+    const result=spawnSync(join(root,'node_modules/.bin/dsh'),['--profile','web',...args,'--dump-config'],
+      {env:{...process.env,DSH_HOME:home},encoding:'utf8'})
+    expect(result.status,result.stderr).toBe(0)
+    return result.stdout
+  }
+  const native=dump([]),installed=dump(['--patch',join(bundle,'standalone.patch.yml')])
+  expect(installed.startsWith(native)).toBe(true)
+  const extra=installed.slice(native.length)
+  expect(extra.match(/^- id: .+$/gmu)).toEqual([
+    '- id: cluskit-ops-store','- id: cluskit-mcp-manager','- id: cluskit-ledger',
+    '- id: cluskit-ops-engine','- id: cluskit-rsi-eval','- id: cluskit-ops-ui',
+  ])
+  expect(extra).toContain('standalone: true')
+},20_000)

@@ -94,11 +94,12 @@ test('Stage 2: unreviewed write tools never become chat permissions, ordinary se
   await invoke(page,'cluskit.mcp/syncTools',c)
   const modal=await openSettingsPage(page,'mcp')
   const container=modal.getByRole('article').filter({hasText:'本机 MCP 审批'})
+  await container.getByRole('button',{name:/^其他工具/u}).click()
   for(const name of ['write_sample','mutating_sample']){
    const row=container.getByRole('row').filter({has:page.getByRole('rowheader').filter({hasText:name})})
    await expect(row).toHaveCount(1)
-   await expect(row.getByRole('button',{name:'审核语义'})).toBeVisible()
-   await expect(row).toContainText('待语义审核')
+   await expect(row.getByRole('button',{name:'审核工具'})).toBeVisible()
+   await expect(row).toContainText('待审核')
    await expect(row.getByRole('checkbox')).toHaveCount(0)
   }
   await page.keyboard.press('Escape');await expect(modal).toHaveCount(0)

@@ -1,3 +1,4 @@
+import {observationTiming} from '../packages/plugin-ops-store/src/task-observation.ts'
 import {beginRouterPolicyIn,stagePolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 import {TaskControl} from '../packages/plugin-ops-store/src/control.ts'
 import {latestSchemaVersion} from '../packages/plugin-ops-store/src/migrations.ts'
@@ -450,4 +451,93 @@ it('rechecks a closed and reopened due head at the same UTC slot; old context ca
  expect(g.rows('work_mandates')).toHaveLength(1)
  expect(g.rows('task_runs')).toHaveLength(1)
  for(const table of ['run_assignments','action_mandates','ops_operations','router_model_charges','run_model_charges'])expect(g.rows(table),table).toEqual([])
+})
+
+const original='请创建通用计划「只读清单复核」，从 2026-12-12T15:00:00+08:00 开始每 60 秒核对清单 [1,2,3] 的和，只读、不操作设备，错过就跳过。先保存为停用，等我在任务详情核准后再启用。'
+it('requires one exact explicit timezone, valid wall time, disabled first and a supported interval for a timing preview',()=>{
+ expect(observationTiming(original)).toMatchObject({firstUtc:t,intervalMs:step,misfire:'skip',name:'只读清单复核'})
+ expect(observationTiming(original.replace('15:00:00+08:00','07:00:00.000Z').replace('60 秒','1 分钟').replace('跳过','补一次')))
+  .toMatchObject({firstUtc:t,intervalMs:step,misfire:'catch_up_once'})
+ for(const invalid of ['','+15:00','-00:00','+05:66',' CST'])
+  expect(observationTiming(original.replace('+08:00',invalid))).toBeUndefined()
+ for(const invalid of [original.replace('12-12','02-30'),original.replace('60 秒','59 秒'),original.replace('60 秒','999999 小时'),
+  original.replace('先保存为停用','自动启动'),original+original,original+'重启全部节点','例子：'+original])expect(observationTiming(invalid)).toBeUndefined()
+})
+
+it('pins the parent scope and exact time twice; an observed tick is not work or authority and cannot replay after restart',()=>{
+ const f=fixture()
+ const input=f.inbox.admit({sessionId:stamp.sessionId,clientMessageId:'preview',content:original})
+ const taskId=f.inbox.commit({sessionId:stamp.sessionId,requestKey:'accept-preview',decisions:[{inputId:input.inputId,kind:'accept',title:'通用计划核对'}]}).results[0]!.taskId!
+ const view=f.runtime.snapshot(stamp.sessionId,taskId),snapshot=view.observation!
+ expect(snapshot).toMatchObject({revision:0,enabled:false,canPublish:true,firstUtc:t})
+ const origin={taskId,expectedTaskRevision:view.task.revision,expectedControlRevision:view.task.controlRevision}
+ const request={...cfg,origin,scheduleId:snapshot.scheduleId,misfire:'skip' as const,enabled:false}
+ const baseRuns=f.rows('task_runs'),baseMandates=f.rows('work_mandates')
+ expect(()=>f.schedules.publish({...request,enabled:true})).toThrow('observation_review_changed')
+ const {origin:_omitted,...withoutOrigin}=request
+ expect(()=>f.schedules.publish(withoutOrigin)).toThrow('invalid_schedule')
+ expect(()=>f.schedules.publish({...request,origin:{...origin,taskId:'other'}})).toThrow('invalid_schedule')
+ expect(()=>f.schedules.publish({...request,origin:{...origin,expectedControlRevision:99}})).toThrow('stale_task_revision')
+ expect(()=>f.schedules.publish({...request,intervalMs:2*step})).toThrow('observation_review_changed')
+ expect(()=>f.schedules.publish({...request,firstUtc:t+1})).toThrow('observation_review_changed')
+ expect(()=>f.schedules.publish({...request,misfire:'catch_up_once'})).toThrow('observation_review_changed')
+ expect(f.rows('assistant_schedule_heads')).toEqual([])
+ const saved=f.schedules.publish(request)
+ expect(saved).toMatchObject({enabled:false,revision:1,nextUtc:null})
+ expect(f.schedules.publish(request)).toEqual(saved)
+ const enable={...request,requestKey:'observe',enabled:true,expectedRevision:1}
+ expect(()=>f.schedules.publish({...enable,context:{...origin,mandateId:'invalid',mandateHash:'invalid'}})).toThrow('invalid_schedule')
+ const receipt=f.schedules.publish(enable)
+ expect(receipt).toMatchObject({enabled:true,revision:2,nextUtc:t})
+ expect(f.schedules.publish(enable)).toEqual(receipt)
+ f.at(t)
+ expect(f.schedules.tick()).toEqual({observed:1,context:0,skipped:0})
+ f.close()
+ const g=f.open()
+ g.at(t)
+ expect(g.schedules.tick()).toEqual({observed:0,context:0,skipped:0})
+ expect(g.runtime.snapshot(stamp.sessionId,taskId).observation).toMatchObject({revision:2,enabled:true,nextUtc:t+step,last:{revision:2,disposition:'observed',at:t}})
+ const stop={...stamp,origin,scheduleId:request.scheduleId,requestKey:'disable',expectedRevision:2}
+ expect(g.schedules.disable(stop)).toMatchObject({enabled:false,revision:3,nextUtc:null})
+ g.at(t+step)
+ expect(g.schedules.tick()).toEqual({observed:0,context:0,skipped:0})
+ expect(g.rows('task_runs')).toEqual(baseRuns)
+ expect(g.rows('work_mandates')).toEqual(baseMandates)
+ expect(g.rows('assistant_schedule_occurrences')).toHaveLength(1)
+ expect(g.rows('source_events')).toHaveLength(1)
+ for(const table of ['source_deliveries','source_subscriptions','action_mandates','ops_operations'])expect(g.rows(table),table).toEqual([])
+})
+
+it('does not promise the next observation after the display or recovery identity changes; owner can still disable',()=>{
+ for(const rebound of [true,false]){
+  const f=fixture()
+  const input=f.inbox.admit({sessionId:'assistant',clientMessageId:'schedule',content:original})
+  const taskId=f.inbox.commit({sessionId:'assistant',requestKey:'accepted',decisions:[{inputId:input.inputId,kind:'accept',title:'观测'}]}).results[0]!.taskId!
+  const view=f.runtime.snapshot('assistant',taskId),scheduleId=view.observation!.scheduleId
+  const origin={taskId,expectedTaskRevision:view.task.revision,expectedControlRevision:view.task.controlRevision}
+  const request={...cfg,origin,scheduleId,misfire:'skip' as const}
+  f.schedules.publish({...request,enabled:false})
+  f.schedules.publish({...request,expectedRevision:1,requestKey:'enable'})
+  const sessionId=rebound?'new-display':'assistant'
+  if(rebound)new AssistantIdentity(f.store,()=>t).rebind({sessionId:'assistant',targetSessionId:sessionId,expectedRevision:1,requestKey:'new-display',cutoff:0})
+  else f.store.writeTx(d=>d.exec('UPDATE runtime_state SET recovery_generation=2'))
+  f.at(t)
+  expect(f.schedules.tick()).toEqual({observed:0,context:0,skipped:0})
+  const changed=f.runtime.snapshot(sessionId,taskId)
+  expect(changed.observation).toMatchObject({enabled:true,stale:true,nextUtc:null,canPublish:false})
+  const disabled=f.schedules.disable({...stamp,sessionId,scheduleId,requestKey:'stop',origin,expectedRevision:2,
+    expectedGeneration:rebound?1:2,expectedBindingRevision:rebound?2:1})
+  expect(disabled).toMatchObject({enabled:false,revision:3,nextUtc:null})
+  expect(f.rows('source_events')).toEqual([])
+  f.close()
+ }
+})
+
+it('supports reordered explicit schedule fields without guessing or combining multiple appointments',()=>{
+ const base='帮我新建一个通用计划“每小时记录”；暂不启用；漏跑则补一次；每隔 1 小时；首次时间：2026-12-12T15:00:00+08:00。'
+ expect(observationTiming(base)).toEqual({name:'每小时记录',stamp:'2026-12-12T15:00:00+08:00',firstUtc:t,intervalMs:3600000,misfire:'catch_up_once'})
+ for(const bad of [base.replace('首次','每20分钟，首次'),base.replace('首次','从2026-12-14T00:00:00Z开始，首次'),
+  base.replace('每隔','错过跳过，每隔'),base.replace('每隔','立即启用，每隔'),base.replace('每隔','暂不启用，每隔'),
+  base.replace('首次','\u202e首次'),base.replace('“','「')])
+  expect(observationTiming(bad)).toBeUndefined()
 })

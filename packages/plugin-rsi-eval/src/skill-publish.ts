@@ -11,7 +11,10 @@ export function requireSkillName(value:unknown):string {
 /** A versioned native SKILL.md, inert even if independently scanned by a host. No scripts or related files are projected. */
 export function publishedMarkdown(skillId:string,body:string):string {
   assertSkillBody(body)
-  return ['---',`name: ${requireSkillName(skillId)}`,'description: Cluskit reviewed operational guidance','disable-model-invocation: true','user-invocable: false','---','',body,''].join('\n')
+  // Scope IDs contain a colon. Only their deterministic, non-invocable
+  // projection receives a frontmatter-safe slug; SQL identity stays exact.
+  const slug=/^skill:[0-9a-f]{64}$/u.test(skillId)?'import-'+skillId.slice(6,62):skillId
+  return ['---',`name: ${requireSkillName(slug)}`,'description: Cluskit reviewed operational guidance','disable-model-invocation: true','user-invocable: false','---','',body,''].join('\n')
 }
 /** Immutable private projection of approved text. The SQL row remains the sole exposure authority. */
 export class SkillProjection {

@@ -1,3 +1,7 @@
+import {confirmFileReview,readPrefix} from './assistant-file-review.ts'
+import {assistantActivity} from './assistant-activity.ts'
+import {assistantStreams} from './assistant-streams.ts'
+import {installAiRelay} from './ai-relay.ts'
 import type {Context} from '@deepseek-ai/cordis'
 import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
@@ -20,10 +24,10 @@ import {installAssistantSources,type AssistantSourcePage} from './assistant-sour
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','probePolicySettings'] as const
+const methods=['relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','probePolicySettings'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
- cluskitUi:OpsUiHost&{actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
+ cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
  cluskitUiRemote:OpsUiRemote
 }}
 const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
@@ -31,6 +35,9 @@ export class OpsUiRemote extends TypertRemoteService{
  static inject=['cluskitUi','cluskitDb','typert']
  constructor(ctx:Context){super(ctx,'cluskitUiRemote',{namespace:uiNamespace})}
  private owner(){if(this.ctx.invocation?.peer.principal.kind!=='owner')return fail('ops_ui_owner_required');return this.ctx.cluskitUi}
+ relayStatus(input:unknown){fields(input);return this.owner().relay.current?.status()??{state:'unavailable'}}
+ relayStart(input:unknown){fields(input);return this.owner().relay.current?.start()??fail('ops_ai_relay_unavailable')}
+ relayStop(input:unknown){fields(input);return this.owner().relay.current?.stop()??fail('ops_ai_relay_unavailable')}
  private runtime(sessionId:string,write=false){
   this.owner()
   this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);if(write)assertNotQuarantined(tx)})
@@ -57,11 +64,11 @@ export class OpsUiRemote extends TypertRemoteService{
   ...q.sourceCursor===undefined?{}:{sourceCursor:id(q.sourceCursor)},...q.subscriptionCursor===undefined?{}:{subscriptionCursor:id(q.subscriptionCursor)},...q.limit===undefined?{}:{limit:revision(q.limit)},
  })}
  publishAssistantSchedule(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration','firstUtc','intervalMs','misfire','enabled','context')
+  const h=this.owner(),q=fields(input,'origin','sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration','firstUtc','intervalMs','misfire','enabled','context')
   return h.sources.publishSchedule(q as Parameters<typeof h.sources.publishSchedule>[0])
  }
  disableAssistantSchedule(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration')
+  const h=this.owner(),q=fields(input,'origin','sessionId','requestKey','scheduleId','expectedRevision','expectedBindingRevision','expectedGeneration')
   return h.sources.disableSchedule(q as Parameters<typeof h.sources.disableSchedule>[0])
  }
  configureAssistantSource(input:unknown){
@@ -171,12 +178,19 @@ export class OpsUiRemote extends TypertRemoteService{
  rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId','expectedBindingRevision','requestKey');return h.rebindAssistant(id(q.expectedSessionId),revision(q.expectedBindingRevision),id(q.requestKey))}
  admitAssistantAttachments(input:unknown){return this.owner().admitAttachments(input as AssistantAttachmentsRequest)}
  admitAssistant(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','taskId','expectedRevision','expectedControlRevision','materialIds')
+  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey')
+  if(q.readAttachmentKey!==undefined){
+   fields(input,'sessionId','readAttachmentKey')
+   return h.admission.admit(this.ctx.cluskitDb.readTx(tx=>confirmFileReview(tx,id(q.sessionId),id(q.readAttachmentKey))))
+  }
+  if(id(q.clientMessageId).startsWith(readPrefix))return fail('invalid_ops_ui_request')
+  if(q.referenceTaskId!==undefined&&(q.taskId!==undefined||q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))return fail('invalid_ops_ui_request')
   const raw=q.materialIds??[]
   if(!Array.isArray(raw)||raw.length>4)return fail('invalid_ops_ui_request')
   const materialIds=raw.map(id)
   if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
   return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,
+   ...q.referenceTaskId===undefined?{}:{referenceTaskId:id(q.referenceTaskId)},
    ...q.taskId===undefined?{}:{taskId:id(q.taskId)},...q.expectedRevision===undefined?{}:{expectedRevision:revision(q.expectedRevision)},
    ...q.expectedControlRevision===undefined?{}:{expectedControlRevision:revision(q.expectedControlRevision)}})
  }
@@ -186,16 +200,30 @@ export class OpsUiRemote extends TypertRemoteService{
   return {sessionId:id(q.sessionId),kind,requestKey:id(q.requestKey),previewDigest:id(q.previewDigest),expectedGeneration:revision(q.expectedGeneration),expectedBindingRevision:revision(q.expectedBindingRevision),expectedPolicyRevision:revision(q.expectedPolicyRevision,0),inputIds:inputIds.map(id),...kind==='resolve_unknown'?{batchId:id(q.batchId),attemptId:id(q.attemptId),note:text(q.note,1000)}:{}}
  }
  routerControlPreview(input:unknown){
-  this.owner();const q=fields(input,'sessionId','kind','batchId','attemptId')
+  this.owner();const q=fields(input,'sessionId','kind','batchId','attemptId','after','inputIds')
   if(q.kind!=='retry'&&q.kind!=='resolve_unknown')return fail('invalid_ops_ui_request')
-  return this.ctx.cluskitDb.router!.controlPreview({sessionId:id(q.sessionId),kind:q.kind,...q.kind==='resolve_unknown'?{batchId:id(q.batchId),attemptId:id(q.attemptId)}:{}})
+  if(q.kind==='resolve_unknown'&&(q.after!==undefined||q.inputIds!==undefined))return fail('invalid_ops_ui_request')
+  if(q.inputIds!==undefined&&(!Array.isArray(q.inputIds)||!q.inputIds.length||q.inputIds.length>16))return fail('invalid_ops_ui_request')
+  return this.ctx.cluskitDb.router!.controlPreview({sessionId:id(q.sessionId),kind:q.kind,
+   ...q.kind==='resolve_unknown'?{batchId:id(q.batchId),attemptId:id(q.attemptId)}:{},
+   ...q.after===undefined?{}:{after:id(q.after)},...Array.isArray(q.inputIds)?{inputIds:q.inputIds.map(id)}:{}})
  }
  routerControlReceipt(input:unknown){
   this.owner();const q=fields(input,'sessionId','requestKey');return this.ctx.cluskitDb.router!.controlReceipt({sessionId:id(q.sessionId),requestKey:id(q.requestKey)})
  }
  retryAssistant(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','requestKey','previewDigest','expectedGeneration','expectedBindingRevision','expectedPolicyRevision','inputIds')
+  if(q.requestKey===undefined&&Object.keys(q).some(k=>k!=='sessionId'))return fail('invalid_ops_ui_request')
   return h.admission.retry(q.requestKey===undefined?id(q.sessionId):this.routerCommand(q,'retry'))
+ }
+ assistantStreams(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','after')
+  return assistantStreams(this.ctx.cluskitDb).read(id(q.sessionId),q.after===undefined?undefined:id(q.after),this.ctx.invocation?.signal)
+ }
+ assistantActivity(input:unknown){
+  this.owner()
+  return assistantActivity(this.ctx.cluskitDb,input)
  }
  assistantTimeline(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','limit','before')
@@ -269,7 +297,7 @@ export class OpsUiRemote extends TypertRemoteService{
      (db,planId)=>this.ctx.cluskitOps.serving.reviewProfileCurrentIn(db,planId))
   }catch{return {state:'unavailable'} as const}
  }
- dockOverview(input:unknown){const h=this.owner();return h.dock.overview(dockTarget(fields(input,'sessionId','taskId')))}
+ dockOverview(input:unknown){const h=this.owner();return h.dock.overview(dockTarget(fields(input,'sessionId','taskId')),this.ctx.get('cluskitLedger')?.discovery)}
  dockOperations(input:unknown){const h=this.owner();return h.dock.operations(dockTarget(fields(input,'sessionId','taskId')))}
  dockCoverage(input:unknown){const h=this.owner();return h.dock.coverage(dockTarget(fields(input,'sessionId','taskId')))}
  dockReceipts(input:unknown){
@@ -299,13 +327,15 @@ export class OpsUiRemote extends TypertRemoteService{
  }
 }
 export async function apply(ctx:Context){
+ const streams=assistantStreams(ctx.cluskitDb)
+ ctx.effect(()=>()=>streams.close(),'Cluskit: close display streams')
  await installOpsContextPressureProjection(ctx)
  await ctx.sessionProjections.register(assistantTimelineProjection)
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
  if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx,cards)
  const host=installOpsUiHost(ctx,cards?{onDisplayBound:sessionId=>cards.rebuild(sessionId)}:{})
  installDesktopLifecycle(ctx,host)
- ctx.provide('cluskitUi',{...host,actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
+ ctx.provide('cluskitUi',{...host,relay:installAiRelay(ctx),actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,

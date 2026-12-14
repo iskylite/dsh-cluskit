@@ -1,18 +1,15 @@
 import {randomUUID} from 'node:crypto'
-import {join} from 'node:path'
 import {prepareWorkspace} from './private-workspace.ts'
-import {realpath} from 'node:fs/promises'
 import type {Context} from '@deepseek-ai/cordis'
 import {SessionId,type SessionHeader} from '@deepseek-ai/dsh-session'
 import type {Agent,ModelSelection} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import {types} from 'node:util'
-import type {Workspace} from '@deepseek-ai/dsh-workspace'
+import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@cluskit/plugin-ops-mcp'
 import type {} from '@cluskit/plugin-ops-store'
-import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
 import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,decodeRoute,policyState,seedPolicy} from './policy.ts'
 import {OpsUiService} from './service.ts'
@@ -32,42 +29,10 @@ export function isMissingAssistantTimeline(error:unknown):boolean{
  return types.isNativeError(error)&&error.name==='SessionQueryError'&&
    Object.getOwnPropertyDescriptor(error,'code')?.value==='SESSION_QUERY_SESSION_NOT_FOUND'
 }
-/** 助手工作区的显示标题；侧栏对每个 workspace 实体都渲染一行分组，标题就是用户看到的分组名。 */
-const assistantWorkspaceTitle='运维助手'
-/** 旧版本给助手分组用的标题；它们只由本插件写过，所以见到就能安全改名。 */
-const retiredAssistantWorkspaceTitles=new Set(['运维工作区','个人运维助手'])
-/** 助手专属目录相对 DSH_HOME 的路径分段，建目录与算路径共用。 */
-const assistantSegments=['cluskit','workspaces','assistant']
-/** 助手专属目录的规范路径；只拼路径，不创建目录，DSH_HOME 还不存在时返回 undefined。 */
-const assistantDirectory=()=>realpath(resolveDshHome()).then(home=>join(home,...assistantSegments),()=>undefined)
-/**
- * 把已有助手分组就地改名，不再新建实体。
- * 只改两种工作区：助手专属目录上的实体，以及标题仍是本插件旧标题的实体。
- * 修复历史未分组助手时 cwd 来自会话 header，可能落在用户自有目录，
- * 那种工作区若已被用户改过名就保持原样。
- * @param workspace - 已存在的工作区实体。
- */
-async function retireAssistantTitle(workspace:Workspace){
- if(workspace.title===assistantWorkspaceTitle)return
- if(!retiredAssistantWorkspaceTitles.has(workspace.title)&&workspace.path!==await assistantDirectory())return
- await workspace.setTitle(assistantWorkspaceTitle)
-}
-/**
- * 复用助手目录上已有的工作区，只在确实不存在时创建，避免同一目录堆出多行分组。
- * @param ctx - 宿主上下文，读取 workspaceRegistry。
- * @param path - 助手工作区的绝对目录。
- * @returns 已存在或新建的助手工作区。
- */
-async function assistantWorkspace(ctx:Context,path:string){
- const registry=ctx.workspaceRegistry
- // 目录已消失时 resolveByPath 拒绝，沿用 create 抛出的同一个不可用错误。
- const existing=await registry.resolveByPath(path).catch(()=>undefined)
- if(!existing)return registry.create(path,assistantWorkspaceTitle)
- await retireAssistantTitle(existing)
- return existing
-}
+// A cwd gives the assistant private storage without adding a DSH workspace
+// or a reusable blank to the user's selected workspace.
 async function privateWorkspace(){
- return prepareWorkspace(assistantSegments,'untrusted_assistant_workspace')
+ return prepareWorkspace(['cluskit','workspaces','assistant'],'untrusted_assistant_workspace')
 }
 export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId:string)=>Promise<void>}={}){
  const db=ctx.cluskitDb,splitUi=db.controlPlane?.role==='ui'
@@ -114,31 +79,17 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
    if(header){
     db.readTx(tx=>assertAssistant(tx,sid))
     const registered=existingWorkspace()
-    // Isolation permits inspecting the timeline, never repairing its workspace or title.
-    if(db.getRuntimeState().recovery_quarantine!==0)return registered?{sessionId,workspaceId:registered.id}:{sessionId}
-    if(registered){
-     await retireAssistantTitle(registered)
-     return {sessionId,workspaceId:registered.id}
-    }
-    // Repair older ungrouped assistant without acquiring its Session log writer.
-    const cwd=header.cwd
-    if(!cwd)throw Error('assistant_workspace_unavailable')
-    verify()
-    const workspace=await assistantWorkspace(ctx,cwd)
-    verify()
-    await workspace.attachSession(sessionId)
-    return {sessionId,workspaceId:workspace.id}
+    // Preserve previous installations' group membership and user-defined titles.
+    return registered?{sessionId,workspaceId:registered.id}:{sessionId}
    }
    verify()
    if(!sid.startsWith('session-cluskit-'))throw Error('assistant_timeline_unavailable')
    const cwd=await privateWorkspace()
    verify()
-   const workspace=await assistantWorkspace(ctx,cwd)
-   verify()
-   const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
+   const created=await ctx.sessionController.create({sessionId,cwd})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
    db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,undefined,Date.now())})
-   return {sessionId,workspaceId:workspace.id}
+   return {sessionId}
   }
   opening=run().then(result=>{
    attachFollowups(result.sessionId)
@@ -175,9 +126,9 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
    if(agent.id!==expected||agent.session.header.id!==expected||agent.session.header.isSeeded||agent.session.header.origin||agent.session.header.parentSession||agent.session.inheritedEventCount!==0)throw Error('invalid_assistant_timeline')
    const stillIdle=()=>agent.status==='idle'&&!agent.inbox.nextTurn.length&&!agent.inbox.nextStep.length
    if(!stillIdle())throw Error('assistant_rebind_busy')
-   const workspace=await assistantWorkspace(ctx,await privateWorkspace())
+   const cwd=await privateWorkspace()
    const sessionId=SessionId('session-cluskit-'+randomUUID())
-   const created=await ctx.sessionController.create({sessionId,workspaceId:workspace.id})
+   const created=await ctx.sessionController.create({sessionId,cwd})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
    if(!stillIdle())throw Error('assistant_rebind_busy')
    verify()
@@ -185,7 +136,7 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
    attachFollowups(sessionId)
    await admission.project(sessionId).catch(()=>ctx.logger.warn('Cluskit display binding is saved; timeline projection remains pending'))
    await options.onDisplayBound?.(sessionId).catch(()=>ctx.logger.warn('Cluskit display binding is saved; card projection remains pending'))
-   return {sessionId,workspaceId:workspace.id,previousSessionId:expected,assistantId:binding.assistantId,bindingRevision:binding.revision,duplicate:binding.duplicate}
+   return {sessionId,previousSessionId:expected,assistantId:binding.assistantId,bindingRevision:binding.revision,duplicate:binding.duplicate}
   }finally{replacing=false}
  }
  // AgentLoop opens turn/start, commits its inbox claim, emits inbox/claimed
@@ -237,12 +188,15 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
   if(edge.openTurnStartSeq===null)return
   const task=db.readTx(tx=>tx.prepare('SELECT task_id FROM task_turns WHERE session_id=? AND turn=?').get(a.id,edge.lastTurn)?.task_id)
   if(typeof task!=='string')return
-  childRecords.set(info.runId,{taskId:task,item:{id:info.id,label:'子智能体',kind:'subagent',status:'running'}})
+  childRecords.set(info.runId,{taskId:task,item:{id:randomUUID(),label:'子智能体',kind:'subagent',status:'running',startedAt:Date.now()}})
   while(childRecords.size>256){const key=childRecords.keys().next().value;if(key===undefined)break;childRecords.delete(key)}
  })
  ctx.on('subagent/end',info=>{
   const found=childRecords.get(info.runId)
-  if(found)found.item.status=info.stopReason==='completed'?'completed':'ended'
+  if(found){
+   found.item.status=info.stopReason==='completed'?'completed':'ended'
+   found.item.endedAt=Date.now()
+  }
  })
  type Tx=Parameters<Parameters<typeof db.readTx>[0]>[0]
  function eligibleFollowup(tx:Tx,sessionId:string,next?:number){

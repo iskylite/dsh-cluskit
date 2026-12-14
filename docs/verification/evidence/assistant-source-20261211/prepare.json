@@ -1,0 +1,606 @@
+{
+  "version": 1,
+  "mode": "prepare-only",
+  "model": "group/mxflash",
+  "at": "2026-12-10T20:31:21.377Z",
+  "dsh": "0.2.3-alpha.4",
+  "node": "v24.22.3",
+  "requests": [],
+  "actions": [
+    {
+      "namespace": "cluskit.ui",
+      "method": "openAssistant",
+      "request": {},
+      "result": {
+        "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "workspaceId": "5bf37739-32a3-406d-9f11-59b9edc8bea0"
+      }
+    },
+    {
+      "namespace": "cluskit.ledger",
+      "method": "manualRegister",
+      "request": {
+        "requestKey": "e267148b-ce55-4b26-8b49-e48218a99031",
+        "asset": {
+          "kind": "cluster",
+          "displayName": "Source offline acceptance cluster"
+        },
+        "reason": "Isolated local acceptance; no device access"
+      },
+      "result": {
+        "objectRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "lifecycleState": "pending_review",
+        "sourceMode": "manual"
+      }
+    },
+    {
+      "namespace": "cluskit.ledger",
+      "method": "manualRegister",
+      "request": {
+        "requestKey": "7d9701f5-a6e4-4d1d-b950-3f5cecbcfbaa",
+        "asset": {
+          "kind": "node",
+          "displayName": "Source offline acceptance node"
+        },
+        "reason": "Isolated local acceptance; no device access"
+      },
+      "result": {
+        "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "lifecycleState": "pending_review",
+        "sourceMode": "manual"
+      }
+    },
+    {
+      "namespace": "cluskit.ui",
+      "method": "configureAssistantSource",
+      "request": {
+        "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "kind": "health",
+        "scope": {
+          "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        },
+        "mode": "auto",
+        "expectedRevision": 0,
+        "requestKey": "d0d8442c-7e2e-41d3-946d-949197e53677"
+      },
+      "result": {
+        "sourceId": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "kind": "health",
+        "scope": {
+          "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        },
+        "threadId": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+        "threadRef": "objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "mode": "auto",
+        "enabled": true,
+        "revision": 1,
+        "cursor": 0,
+        "generation": 1
+      }
+    },
+    {
+      "namespace": "cluskit.ledger",
+      "method": "topologySnapshot",
+      "request": {},
+      "result": {
+        "topologyRevision": 1,
+        "summary": {
+          "total_assets": 2,
+          "total_nodes": 1,
+          "topology_unknown_nodes": 1,
+          "unknown_health_nodes": 1,
+          "states": {
+            "pending_review": 2
+          },
+          "kinds": {
+            "cluster": 1,
+            "pod": 0,
+            "rack": 0,
+            "node": 1,
+            "accelerator": 0,
+            "switch": 0
+          },
+          "health_percent": null
+        },
+        "items": [
+          {
+            "objectRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+            "kind": "cluster",
+            "displayName": "Source offline acceptance cluster",
+            "physicalKey": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+            "lifecycleState": "pending_review",
+            "health": "unknown",
+            "healthSampledAt": null,
+            "revision": 1,
+            "topology_unknown": false
+          },
+          {
+            "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+            "kind": "node",
+            "displayName": "Source offline acceptance node",
+            "physicalKey": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+            "lifecycleState": "pending_review",
+            "health": "unknown",
+            "healthSampledAt": null,
+            "revision": 1,
+            "topology_unknown": true
+          }
+        ],
+        "nextCursor": null,
+        "activeHolds": [],
+        "links": [],
+        "anomalies": [
+          {
+            "code": "topology_unknown",
+            "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+          }
+        ],
+        "health_basis": "latest_recorded_observation",
+        "setupStatus": {
+          "status": "source_unavailable",
+          "reason": null,
+          "planId": null,
+          "observationCount": 0,
+          "outcomeUnknown": false,
+          "coverage": null
+        },
+        "recoveryGeneration": 1
+      }
+    },
+    {
+      "namespace": "cluskit.ledger",
+      "method": "previewTopologyEdit",
+      "request": {
+        "expectedTopologyRevision": 1,
+        "changes": [
+          {
+            "op": "upsert",
+            "category": "membership",
+            "type": "physical_parent",
+            "parentRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+            "childRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+          }
+        ]
+      },
+      "result": {
+        "topologyRevision": 1,
+        "generation": 1,
+        "objects": [
+          "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+          "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        ],
+        "affectedLeaves": [
+          "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        ],
+        "conflicts": [],
+        "updates": [
+          {
+            "category": "membership",
+            "type": "physical_parent",
+            "parentRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+            "childRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+            "metadata": {},
+            "relationId": "relation-b003564c014fe03be1772cb507dbcfc2c387ea9aaea221783825552c0e2f3256",
+            "revision": 1
+          }
+        ],
+        "removals": [],
+        "previewDigest": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8"
+      }
+    },
+    {
+      "namespace": "cluskit.ledger",
+      "method": "commitTopologyEdit",
+      "request": {
+        "expectedTopologyRevision": 1,
+        "changes": [
+          {
+            "op": "upsert",
+            "category": "membership",
+            "type": "physical_parent",
+            "parentRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+            "childRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+          }
+        ],
+        "previewDigest": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8"
+      },
+      "result": {
+        "topologyRevision": 2,
+        "objects": [
+          "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+          "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        ]
+      }
+    },
+    {
+      "namespace": "cluskit.ui",
+      "method": "assistantSources",
+      "request": {
+        "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae"
+      },
+      "result": {
+        "ports": [
+          {
+            "sourceId": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+            "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+            "kind": "health",
+            "scope": {
+              "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+            },
+            "threadId": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+            "threadRef": "objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+            "mode": "auto",
+            "enabled": true,
+            "revision": 1,
+            "cursor": 2,
+            "generation": 1
+          }
+        ],
+        "subscriptions": [],
+        "consumers": [
+          {
+            "kind": "operation_receipt",
+            "available": true,
+            "producer": "ops_effect_receipts"
+          },
+          {
+            "kind": "health",
+            "available": true,
+            "producer": "asset_drift_events"
+          },
+          {
+            "kind": "internal_result",
+            "available": true,
+            "producer": "run_results"
+          },
+          {
+            "kind": "schedule",
+            "available": false,
+            "producer": null
+          }
+        ],
+        "failures": []
+      }
+    }
+  ],
+  "checks": [],
+  "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+  "schemaVersion": 19,
+  "assets": {
+    "cluster": {
+      "objectRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+      "lifecycleState": "pending_review",
+      "sourceMode": "manual"
+    },
+    "node": {
+      "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+      "lifecycleState": "pending_review",
+      "sourceMode": "manual"
+    }
+  },
+  "port": {
+    "sourceId": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+    "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+    "kind": "health",
+    "scope": {
+      "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+    },
+    "threadId": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+    "threadRef": "objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+    "mode": "auto",
+    "enabled": true,
+    "revision": 1,
+    "cursor": 0,
+    "generation": 1
+  },
+  "topology": {
+    "topologyRevision": 2,
+    "objects": [
+      "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+      "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+    ]
+  },
+  "topologyPreview": {
+    "topologyRevision": 1,
+    "generation": 1,
+    "objects": [
+      "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+      "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+    ],
+    "affectedLeaves": [
+      "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+    ],
+    "conflicts": [],
+    "updates": [
+      {
+        "category": "membership",
+        "type": "physical_parent",
+        "parentRef": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "childRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "metadata": {},
+        "relationId": "relation-b003564c014fe03be1772cb507dbcfc2c387ea9aaea221783825552c0e2f3256",
+        "revision": 1
+      }
+    ],
+    "removals": [],
+    "previewDigest": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8"
+  },
+  "observation": {
+    "drift": {
+      "event_id": "2cad1d08-4bf9-4458-946c-8a8082564fa2",
+      "object_ref": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+      "cause": "topology_changed",
+      "evidence_ref": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8",
+      "observed_at": 1796934682684,
+      "created_at": 1796934682684
+    },
+    "event": {
+      "event_id": "ae67a354-12eb-409e-bc46-ecafc6e437aa",
+      "source_id": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+      "external_event_id": "2cad1d08-4bf9-4458-946c-8a8082564fa2",
+      "source_revision": "1",
+      "sequence": 1,
+      "position": 2,
+      "content": "资产漂移观测（只读背景，不表示已修复或允许变更）：{\"eventId\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\",\"cause\":\"topology_changed\",\"evidenceRef\":\"95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8\",\"observedAt\":1796934682684}",
+      "content_digest": "4c536d2824e91d7d5b6bb7bbf424fbc9a527d9ecfe91db8f6db1c9e350ba1e8a",
+      "raw_json": "{\"id\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"position\":2}",
+      "event_digest": "2fc07a79d0db072f92be169184d52d20c007032bdd5792f5ebf9b0fdcbb24271",
+      "payload_json": "{\"cause\":\"topology_changed\",\"eventId\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"evidenceRef\":\"95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8\",\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\",\"observedAt\":1796934682684}",
+      "occurred_at": 1796934682684,
+      "received_at": 1796934682689,
+      "generation": 1,
+      "trigger_id": "cdf391c8-540c-4a3e-81d0-9ac4f1df5f9a",
+      "input_id": "66fa32b8-39c2-4731-bd24-4c9cf535ca0c",
+      "supersedes_event_id": null
+    },
+    "delivery": null
+  },
+  "store": {
+    "tasks": [],
+    "task_revisions": [],
+    "control_records": [],
+    "ops_assets": [
+      {
+        "object_ref": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "kind": "cluster",
+        "display_name": "Source offline acceptance cluster",
+        "physical_key": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "lifecycle_state": "pending_review",
+        "health_state": "unknown",
+        "health_sampled_at": null,
+        "source_mode": "manual",
+        "revision": 1,
+        "created_at": 1796934682670,
+        "updated_at": 1796934682670
+      },
+      {
+        "object_ref": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "kind": "node",
+        "display_name": "Source offline acceptance node",
+        "physical_key": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "lifecycle_state": "pending_review",
+        "health_state": "unknown",
+        "health_sampled_at": null,
+        "source_mode": "manual",
+        "revision": 1,
+        "created_at": 1796934682674,
+        "updated_at": 1796934682674
+      }
+    ],
+    "asset_topology_relations": [
+      {
+        "relation_id": "relation-b003564c014fe03be1772cb507dbcfc2c387ea9aaea221783825552c0e2f3256",
+        "relation_category": "membership",
+        "relation_type": "physical_parent",
+        "parent_ref": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "child_ref": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "metadata_json": "{}",
+        "revision": 1,
+        "updated_at": 1796934682684
+      }
+    ],
+    "asset_drift_events": [
+      {
+        "event_id": "579fbdbd-b968-46a2-b4f0-a94db6b09391",
+        "object_ref": "cluster:b3b86ccc-4406-4d1d-b365-650aec8b37db",
+        "cause": "topology_changed",
+        "evidence_ref": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8",
+        "observed_at": 1796934682684,
+        "created_at": 1796934682684
+      },
+      {
+        "event_id": "2cad1d08-4bf9-4458-946c-8a8082564fa2",
+        "object_ref": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "cause": "topology_changed",
+        "evidence_ref": "95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8",
+        "observed_at": 1796934682684,
+        "created_at": 1796934682684
+      }
+    ],
+    "assistant_triggers": [
+      {
+        "trigger_id": "cdf391c8-540c-4a3e-81d0-9ac4f1df5f9a",
+        "source_id": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "event_id": "source-event:91ea64f60033df39939b132582789e08ccb8bab330cf6d0fe56ba5785c6ba69f",
+        "payload_digest": "814638c0bd867bda0c9fd8d466472ec095cb1101dc131b90c52eb9866f407cac",
+        "payload_json": "{\"sessionId\":\"session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae\",\"clientMessageId\":\"source-event:91ea64f60033df39939b132582789e08ccb8bab330cf6d0fe56ba5785c6ba69f\",\"content\":\"资产漂移观测（只读背景，不表示已修复或允许变更）：{\\\"eventId\\\":\\\"2cad1d08-4bf9-4458-946c-8a8082564fa2\\\",\\\"objectRef\\\":\\\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\\\",\\\"cause\\\":\\\"topology_changed\\\",\\\"evidenceRef\\\":\\\"95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8\\\",\\\"observedAt\\\":1796934682684}\",\"materialIds\":[],\"sourceEventId\":\"ae67a354-12eb-409e-bc46-ecafc6e437aa\",\"sourceId\":\"source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe\",\"sourceKind\":\"health\",\"sourceRevision\":\"1\",\"authority\":\"observation\"}",
+        "thread_id": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+        "sequence": 1,
+        "received_at": 1796934682689
+      }
+    ],
+    "assistant_inputs": [
+      {
+        "input_id": "66fa32b8-39c2-4731-bd24-4c9cf535ca0c",
+        "admission_id": "source-admission:ae67a354-12eb-409e-bc46-ecafc6e437aa",
+        "trigger_id": "cdf391c8-540c-4a3e-81d0-9ac4f1df5f9a",
+        "session_id": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "task_id": null,
+        "state": "handled",
+        "admission_state": "readonly",
+        "created_at": 1796934682689,
+        "updated_at": 1796934682689,
+        "parent_input_id": null,
+        "fragment_content": null,
+        "fragment_material_ids_json": null
+      }
+    ],
+    "assistant_input_ownership": [],
+    "source_ports": [
+      {
+        "source_id": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "session_id": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "kind": "health",
+        "scope_json": "{\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\"}",
+        "thread_id": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+        "thread_ref": "objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "mode": "auto",
+        "enabled": 1,
+        "revision": 1,
+        "generation": 1,
+        "cursor": 2,
+        "created_at": 1796934682679,
+        "updated_at": 1796934682689
+      }
+    ],
+    "source_events": [
+      {
+        "event_id": "ae67a354-12eb-409e-bc46-ecafc6e437aa",
+        "source_id": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "external_event_id": "2cad1d08-4bf9-4458-946c-8a8082564fa2",
+        "source_revision": "1",
+        "sequence": 1,
+        "position": 2,
+        "content": "资产漂移观测（只读背景，不表示已修复或允许变更）：{\"eventId\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\",\"cause\":\"topology_changed\",\"evidenceRef\":\"95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8\",\"observedAt\":1796934682684}",
+        "content_digest": "4c536d2824e91d7d5b6bb7bbf424fbc9a527d9ecfe91db8f6db1c9e350ba1e8a",
+        "raw_json": "{\"id\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"position\":2}",
+        "event_digest": "2fc07a79d0db072f92be169184d52d20c007032bdd5792f5ebf9b0fdcbb24271",
+        "payload_json": "{\"cause\":\"topology_changed\",\"eventId\":\"2cad1d08-4bf9-4458-946c-8a8082564fa2\",\"evidenceRef\":\"95dbf54a858b5c9a8178c03ff03960e37478c8d81308110ba35345e7353f52a8\",\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\",\"observedAt\":1796934682684}",
+        "occurred_at": 1796934682684,
+        "received_at": 1796934682689,
+        "generation": 1,
+        "trigger_id": "cdf391c8-540c-4a3e-81d0-9ac4f1df5f9a",
+        "input_id": "66fa32b8-39c2-4731-bd24-4c9cf535ca0c",
+        "supersedes_event_id": null
+      }
+    ],
+    "source_input_origins": [
+      {
+        "input_id": "66fa32b8-39c2-4731-bd24-4c9cf535ca0c",
+        "event_id": "ae67a354-12eb-409e-bc46-ecafc6e437aa",
+        "authority": "observation"
+      }
+    ],
+    "source_subscriptions": [],
+    "source_deliveries": [],
+    "source_ingest_batches": [
+      {
+        "source_id": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "config_revision": 1,
+        "generation": 1,
+        "expected_cursor": 0,
+        "next_cursor": 2,
+        "params_digest": "46a09916cc9c2942b0396f49ffe4b5bdcbf3344cc62af1d215f63754ff040514",
+        "receipt_json": "{\"sourceId\":\"source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe\",\"cursor\":2,\"stored\":1,\"duplicates\":0,\"quarantined\":0,\"queued\":0,\"observed\":0}",
+        "created_at": 1796934682689
+      }
+    ],
+    "source_quarantine": [],
+    "source_owner_actions": [
+      {
+        "request_key": "d0d8442c-7e2e-41d3-946d-949197e53677",
+        "kind": "configure",
+        "params_digest": "58045dce7e02dac25523a3f7da2f2c294a0f43d6069347bd9fcfd3abefc20231",
+        "receipt_json": "{\"sourceId\":\"source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe\",\"sessionId\":\"session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae\",\"kind\":\"health\",\"scope\":{\"objectRef\":\"node:08beb915-38cb-443e-bb90-ac2e75b9acf6\"},\"threadId\":\"source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19\",\"threadRef\":\"objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6\",\"mode\":\"auto\",\"enabled\":true,\"revision\":1,\"cursor\":0,\"generation\":1}",
+        "created_at": 1796934682679
+      }
+    ],
+    "task_runs": [],
+    "run_assignments": [],
+    "run_inputs": [],
+    "run_input_snapshots": [],
+    "run_deliveries": [],
+    "run_questions": [],
+    "run_results": [],
+    "run_worker_input_actions": [],
+    "run_model_charges": [],
+    "router_epochs": [],
+    "router_epoch_batches": [],
+    "router_model_charges": [],
+    "router_indeterminate_batches": [],
+    "router_deferred_inputs": [],
+    "rsi_context_selections": [],
+    "context_manifests": [],
+    "rsi_wire_attempts": [],
+    "rsi_transport_proofs": []
+  },
+  "nativeRecords": [
+    {
+      "type": "session",
+      "version": 4,
+      "id": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+      "createdAt": 1796934682641,
+      "cwd": "/private/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/assistant-source-live-bJcGlT/home/cluskit/workspaces/assistant",
+      "isSeeded": false,
+      "delegationDepth": 0,
+      "agentPreset": "standard"
+    }
+  ],
+  "sourceState": {
+    "ports": [
+      {
+        "sourceId": "source-c9bb08af087918797941e5749c9790ec59ccd9b1d4d6508468538eec38f148fe",
+        "sessionId": "session-cluskit-066adda8-bd06-4b87-8af5-38e6c47327ae",
+        "kind": "health",
+        "scope": {
+          "objectRef": "node:08beb915-38cb-443e-bb90-ac2e75b9acf6"
+        },
+        "threadId": "source-thread:eac3a29865793efee2f7e422f66775397707cfcea4554fa88046b674d2675c19",
+        "threadRef": "objectRef:node:08beb915-38cb-443e-bb90-ac2e75b9acf6",
+        "mode": "auto",
+        "enabled": true,
+        "revision": 1,
+        "cursor": 2,
+        "generation": 1
+      }
+    ],
+    "subscriptions": [],
+    "consumers": [
+      {
+        "kind": "operation_receipt",
+        "available": true,
+        "producer": "ops_effect_receipts"
+      },
+      {
+        "kind": "health",
+        "available": true,
+        "producer": "asset_drift_events"
+      },
+      {
+        "kind": "internal_result",
+        "available": true,
+        "producer": "run_results"
+      },
+      {
+        "kind": "schedule",
+        "available": false,
+        "producer": null
+      }
+    ],
+    "failures": []
+  },
+  "summary": {
+    "physicalSends": 0,
+    "domainDriftEvents": 2,
+    "sourceEvents": 1,
+    "sourceQuarantine": 0
+  },
+  "status": "passed",
+  "cleanup": {
+    "hostStopped": true,
+    "forwarderClosed": true,
+    "temporaryProfileRemoved": true
+  },
+  "finishedAt": "2026-12-10T20:31:22.781Z"
+}

@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest'
 import {previewConfig} from '../packages/plugin-ops-mcp/src/config.ts'
-import {configSummary,emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
+import {configSummary,connectionHealth,emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 
 const good='SHA256:'+Buffer.from(new Uint8Array(32).fill(79)).toString('base64').slice(0,-1)
@@ -27,6 +27,32 @@ it('keeps three transport previews equivalent to the server, with no credential 
  expect(()=>checked({...original,args:'--token=x'})).toThrow('credentials_must_use_secret_slot')
  expect(()=>checked({...emptyDraft(),name:'HTTP',transport:'http',url:'http://public.example'})).toThrow('untrusted_http_endpoint')
  expect(()=>checked({...emptyDraft(),name:'HTTP',transport:'http',url:'https://public.example/?token=x'})).toThrow('untrusted_http_endpoint')
+})
+it('round-trips the opt-in system proxy and omits it when disabled for every MCP transport',()=>{
+ const http=(httpMode:Draft['httpMode']):Draft=>({...emptyDraft(),name:'HTTP',transport:'http',url:'https://example.com/mcp',httpMode})
+ for(const d of [local(),ssh(),http('streamable_http'),http('http_sse')]){
+  expect(d.useSystemProxy).toBe(false)
+  const direct=checked(d)
+  expect(direct.config).not.toHaveProperty('useSystemProxy')
+  expect(fromConnection(row(d)).useSystemProxy).toBe(false)
+  const enabled={...d,useSystemProxy:true},preview=checked(enabled)
+  expect(preview.digest).not.toBe(direct.digest)
+  const saved=makeSave(enabled,preview,undefined,()=> '')
+  expect(saved.config).toEqual({...direct.config,useSystemProxy:true})
+  expect(configSummary(saved.config)).toContain('系统代理')
+  const edited=fromConnection({...row(d),config:saved.config})
+  expect(edited.useSystemProxy).toBe(true)
+  expect(checked({...edited,useSystemProxy:false})).toEqual(direct)
+ }
+})
+it('shows the latest check failure on its connection without discarding the previous handshake state',()=>{
+ const connected=row(ssh()),failed={...connected,handshakeState:'error'},lastCheckError='SSH 握手超时 [transport_timeout]'
+ expect(connectionHealth(connected)).toMatchObject({tone:'success'})
+ expect(connectionHealth(failed).detail).toContain('测试连接')
+ expect(connectionHealth({...failed,lastCheckError})).toMatchObject({tone:'danger',detail:lastCheckError})
+ expect(connectionHealth({...connected,lastCheckError})).toEqual({tone:'danger',label:'曾握手成功 · 最近检查失败',detail:lastCheckError})
+ expect(connectionHealth({...connected,handshakeState:'drifted',lastCheckError})).toMatchObject({tone:'warning',detail:lastCheckError})
+ expect(connectionHealth({...failed,enabled:false,lastCheckError})).toEqual({tone:'neutral',label:'已停用'})
 })
 it('rejects the target and jump independently and does not silently weaken SSH trust',()=>{
  const base=ssh(),withJump={...base,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump'}}
@@ -74,6 +100,9 @@ it('serializes secrets only after the exact preview and never carries them to an
  expect(makeSave(form,receipt,existing,()=> '')).not.toHaveProperty('secrets')
  const changed={...form,target:{...form.target,host:'different.example'}}
  expect(()=>makeSave(changed,checked(changed),existing,()=> '')).toThrow('credential_unavailable')
+ const proxied={...form,useSystemProxy:true}
+ expect(()=>makeSave(proxied,receipt,existing,()=> '')).toThrow('preview_digest_mismatch')
+ expect(()=>makeSave(proxied,checked(proxied),existing,()=> '')).toThrow('credential_unavailable')
 })
 it('retains original user draft and requires explicit new compare-and-swap revision after a conflict',()=>{
  const form={...local(),name:'my edited name'},r=row(local()),preview=checked(form)

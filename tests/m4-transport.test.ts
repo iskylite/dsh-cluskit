@@ -50,6 +50,14 @@ describe('M4 offline / isolated transports',()=>{
   expect((await cl.listTools()).tools).toEqual([])
   expect(x.a.stats.passwords).toBe(1);expect(x.a.stats.execs).toHaveLength(1)
  })
+ it('identifies an invalid private key before dialing an unchecked SSH endpoint',async()=>{
+  const target={host:'127.0.0.1',username:'tester',auth:'private_key',hostKeyCheck:false}
+  const config=previewConfig({transport:'ssh_stdio',command:'/mcp',target}).config
+  const progress={stage:''}
+  const result=openClient(config,{targetPrivateKey:'invalid-fixture-only'},AbortSignal.timeout(3000),()=>{},progress)
+  await expect(result).rejects.toThrow(/^ssh_private_key_invalid$/)
+  expect(progress.stage).toBe('目标机 SSH 凭据准备')
+ })
  it('stdio completes initialize / list / call on subprocess with exact argument & environment allowlists',async()=>{
   const c=previewConfig({transport:'stdio',command:process.execPath,args:[peer,'a b','literal;test'],env:['APP_TOKEN']}).config
   const cl=await openClient(c,resolveSecrets(c,{}, {APP_TOKEN:'fixture-only',NOT_ALLOWED:'no'}),AbortSignal.timeout(3000),()=>{});ends.push(()=>cl.close())
@@ -70,7 +78,10 @@ describe('M4 offline / isolated transports',()=>{
   const x=await ssh()
   await expect(connect({...x.config,jump:{...x.config.jump,fingerprint:x.a.fingerprint}},x.secrets)).rejects.toThrow('ssh_host_key_untrusted')
   expect(x.b.stats.accepted).toBe(0);expect(x.a.stats.accepted).toBe(0);expect(x.b.stats.forwarded).toBe(0)
-  await expect(connect({...x.config,target:{...x.config.target,fingerprint:x.b.fingerprint}},x.secrets)).rejects.toThrow('ssh_host_key_untrusted')
+  const progress={stage:''}
+  const config=previewConfig({...x.config,target:{...x.config.target,fingerprint:x.b.fingerprint}}).config
+  await expect(openClient(config,x.secrets,AbortSignal.timeout(3000),()=>{},progress)).rejects.toThrow('ssh_host_key_untrusted')
+  expect(progress.stage).toBe('目标机 SSH 主机校验')
   expect(x.b.stats.forwarded).toBe(1);expect(x.a.stats.accepted).toBe(0);expect(x.a.stats.execs).toEqual([])
  })
  it('reports the failing SSH hop and level for actual authentication failures; neither password is exposed',async()=>{
@@ -191,5 +202,32 @@ describe('M4 transport lifetime and SSH agent',()=>{
    const cl=await connect({transport:'ssh_stdio',target:{...x.config.target,auth:'agent'},command:'/example'})
    expect((await cl.listTools()).tools).toEqual([]);expect(x.a.stats.passwords).toBe(0);expect(x.a.stats.execs).toHaveLength(1)
   }finally{if(previous===undefined)delete process.env.SSH_AUTH_SOCK;else process.env.SSH_AUTH_SOCK=previous}
+ })
+})
+
+describe('per-service system proxy',()=>{
+ it('keeps existing digests when off and includes the opt-in in offline preview',()=>{
+  const config={transport:'stdio',command:'/mcp'}
+  const old=previewConfig(config)
+  expect(previewConfig({...config,useSystemProxy:false})).toEqual(old)
+  expect(previewConfig({...config,useSystemProxy:true}).digest).not.toBe(old.digest)
+  expect(()=>previewConfig({...config,useSystemProxy:'false'})).toThrow('invalid_config')
+ })
+ it('reads enabled macOS web proxies and ignores disabled endpoints',async()=>{
+  const {macProxySettings}=await import('../packages/plugin-ops-mcp/src/system-proxy.ts')
+  expect(macProxySettings(`<dictionary> {
+    HTTPEnable : 0
+    HTTPProxy : localhost
+    HTTPPort : 1234
+    HTTPSEnable : 1
+    HTTPSProxy : 127.0.0.1
+    HTTPSPort : 11888
+  }`)).toEqual({http:undefined,https:'http://127.0.0.1:11888'})
+ })
+ it('never forwards credentials from a proxy URL or starts a direct fallback',async()=>{
+  try{
+   for(const key of ['http_proxy','https_proxy'])vi.stubEnv(key,'http://user:private@localhost:9000')
+   await expect(connect({transport:'stdio',command:'/not-started',useSystemProxy:true})).rejects.toThrow('system_proxy_unavailable')
+  }finally{vi.unstubAllEnvs()}
  })
 })

@@ -29,13 +29,15 @@ function settings(home:string){
     return {...'benchmark' in cfg?{benchmark:cfg.benchmark}:{},...'serving' in cfg?{serving:cfg.serving}:{},...'configurationChange' in cfg?{configurationChange:cfg.configurationChange}:{},...'configurationAudit' in cfg?{configurationAudit:cfg.configurationAudit}:{},...'cognition' in cfg?{cognition:cfg.cognition as {profile:string}}:{}}
   }finally{closeSync(fd)}
 }
-export function openRuntimeStore(home:string,kind:'ui'|'daemon',start:(db:OpsDatabase,role:ControlRole)=>void){
+export function openRuntimeStore(home:string,kind:'ui'|'daemon',start:(db:OpsDatabase,role:ControlRole)=>void,hasLaunchOverlay=false){
   if(!isAbsolute(home))throw Error('absolute_control_plane_home_required')
   const cfg=settings(home)
   if(!cfg){
     if(kind==='daemon')throw Error('missing_control_plane_config')
     return {...openStore(home,db=>start(db,'embedded')),controlPlane:{role:'embedded'} as ControlPlane}
   }
+  if(kind==='ui'&&cfg.cognition&&hasLaunchOverlay)
+    throw Error('split_cognition_overlay_unsupported: 请移除 --patch，将存储设置保存在同一静态配置中并重启两端。')
   // This file is shared only by split-role participants. Embedded, backup and restore use EXCLUSIVE.
   const presence=acquireStoreOwner(home,'shared')
   let role:DatabaseSync|undefined, db:OpsDatabase|undefined, bootstrap:DatabaseSync|undefined

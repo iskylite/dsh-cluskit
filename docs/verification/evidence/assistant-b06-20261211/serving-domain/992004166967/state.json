@@ -1,0 +1,574 @@
+{
+  "test": "blocks an explicitly missing business profile and a revoked NHC source without substituting scheduler or local health",
+  "scopeKind": "node",
+  "qualification": {
+    "accepted": {
+      "deliveryId": "64cd8046-9597-4606-9175-2a5224ecc2dc",
+      "revision": 1,
+      "acceptanceId": "0f638fe0-3717-4a71-9cb3-b0d727e4ef8e",
+      "validUntil": 1796984141650,
+      "targetRef": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+      "scopeKind": "node",
+      "taskId": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+      "stage": "accepted",
+      "serving": "unknown"
+    },
+    "coverage": {
+      "version": 2,
+      "required": {
+        "state": "available",
+        "total": 1,
+        "passed": 1,
+        "cells": [
+          {
+            "stepName": "hpl",
+            "targetRef": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+            "scopeKind": "node",
+            "status": "current",
+            "reason": "passed",
+            "passed": true,
+            "historical_observation": {
+              "resultId": "bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+              "operationId": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+              "remoteJobId": "bench-630f38c7b1f1b09c54f70457a7827671",
+              "providerId": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+              "nativeResultId": "630f38c7b1f1b09c54f70457a7827671:1",
+              "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+              "originalSha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+              "observedAt": 1796983841650,
+              "binding": {
+                "benchmark": "hpl",
+                "scopeKind": "node",
+                "memberRefs": [
+                  "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                ],
+                "memberKeys": [
+                  "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                ],
+                "argumentDigest": "068cd2a7e7a04e2c71abcba838391b73267cdc471c15e95d61927cc5c0d315ec",
+                "parserVersion": "cluskit-hpl-v1",
+                "sampleScale": 1,
+                "deviceIds": [],
+                "actualConfig": {
+                  "N": 1024,
+                  "NB": 256,
+                  "P": 1,
+                  "Q": 1,
+                  "ranks": 1
+                },
+                "measured": true,
+                "round": 1,
+                "expectedRounds": 1,
+                "executionStart": 1796983841648
+              },
+              "metrics": {
+                "N": {
+                  "value": 1024,
+                  "unit": "count"
+                },
+                "NB": {
+                  "value": 256,
+                  "unit": "count"
+                },
+                "P": {
+                  "value": 1,
+                  "unit": "count"
+                },
+                "Q": {
+                  "value": 1,
+                  "unit": "count"
+                },
+                "Time": {
+                  "value": 0.12,
+                  "unit": "s"
+                },
+                "Rmax": {
+                  "value": 0.005961,
+                  "unit": "TFLOPS"
+                }
+              }
+            },
+            "historical_observations": [
+              {
+                "resultId": "bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+                "operationId": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+                "remoteJobId": "bench-630f38c7b1f1b09c54f70457a7827671",
+                "providerId": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+                "nativeResultId": "630f38c7b1f1b09c54f70457a7827671:1",
+                "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+                "originalSha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+                "observedAt": 1796983841650,
+                "binding": {
+                  "benchmark": "hpl",
+                  "scopeKind": "node",
+                  "memberRefs": [
+                    "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                  ],
+                  "memberKeys": [
+                    "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                  ],
+                  "argumentDigest": "068cd2a7e7a04e2c71abcba838391b73267cdc471c15e95d61927cc5c0d315ec",
+                  "parserVersion": "cluskit-hpl-v1",
+                  "sampleScale": 1,
+                  "deviceIds": [],
+                  "actualConfig": {
+                    "N": 1024,
+                    "NB": 256,
+                    "P": 1,
+                    "Q": 1,
+                    "ranks": 1
+                  },
+                  "measured": true,
+                  "round": 1,
+                  "expectedRounds": 1,
+                  "executionStart": 1796983841648
+                },
+                "metrics": {
+                  "N": {
+                    "value": 1024,
+                    "unit": "count"
+                  },
+                  "NB": {
+                    "value": 256,
+                    "unit": "count"
+                  },
+                  "P": {
+                    "value": 1,
+                    "unit": "count"
+                  },
+                  "Q": {
+                    "value": 1,
+                    "unit": "count"
+                  },
+                  "Time": {
+                    "value": 0.12,
+                    "unit": "s"
+                  },
+                  "Rmax": {
+                    "value": 0.005961,
+                    "unit": "TFLOPS"
+                  }
+                }
+              }
+            ],
+            "validUntil": 1796984141650
+          }
+        ]
+      },
+      "planned": {
+        "state": "available",
+        "total": 1,
+        "passed": 1,
+        "cells": [
+          {
+            "stepName": "hpl",
+            "targetRef": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+            "scopeKind": "node",
+            "status": "current",
+            "reason": "passed",
+            "passed": true,
+            "historical_observation": {
+              "resultId": "bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+              "operationId": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+              "remoteJobId": "bench-630f38c7b1f1b09c54f70457a7827671",
+              "providerId": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+              "nativeResultId": "630f38c7b1f1b09c54f70457a7827671:1",
+              "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+              "originalSha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+              "observedAt": 1796983841650,
+              "binding": {
+                "benchmark": "hpl",
+                "scopeKind": "node",
+                "memberRefs": [
+                  "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                ],
+                "memberKeys": [
+                  "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                ],
+                "argumentDigest": "068cd2a7e7a04e2c71abcba838391b73267cdc471c15e95d61927cc5c0d315ec",
+                "parserVersion": "cluskit-hpl-v1",
+                "sampleScale": 1,
+                "deviceIds": [],
+                "actualConfig": {
+                  "N": 1024,
+                  "NB": 256,
+                  "P": 1,
+                  "Q": 1,
+                  "ranks": 1
+                },
+                "measured": true,
+                "round": 1,
+                "expectedRounds": 1,
+                "executionStart": 1796983841648
+              },
+              "metrics": {
+                "N": {
+                  "value": 1024,
+                  "unit": "count"
+                },
+                "NB": {
+                  "value": 256,
+                  "unit": "count"
+                },
+                "P": {
+                  "value": 1,
+                  "unit": "count"
+                },
+                "Q": {
+                  "value": 1,
+                  "unit": "count"
+                },
+                "Time": {
+                  "value": 0.12,
+                  "unit": "s"
+                },
+                "Rmax": {
+                  "value": 0.005961,
+                  "unit": "TFLOPS"
+                }
+              }
+            },
+            "historical_observations": [
+              {
+                "resultId": "bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+                "operationId": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+                "remoteJobId": "bench-630f38c7b1f1b09c54f70457a7827671",
+                "providerId": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+                "nativeResultId": "630f38c7b1f1b09c54f70457a7827671:1",
+                "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-6904ac644359f2cfa5b346c2e7970670de1c8e05faa9f6f287739bd545cf490d-original",
+                "originalSha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+                "observedAt": 1796983841650,
+                "binding": {
+                  "benchmark": "hpl",
+                  "scopeKind": "node",
+                  "memberRefs": [
+                    "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                  ],
+                  "memberKeys": [
+                    "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb"
+                  ],
+                  "argumentDigest": "068cd2a7e7a04e2c71abcba838391b73267cdc471c15e95d61927cc5c0d315ec",
+                  "parserVersion": "cluskit-hpl-v1",
+                  "sampleScale": 1,
+                  "deviceIds": [],
+                  "actualConfig": {
+                    "N": 1024,
+                    "NB": 256,
+                    "P": 1,
+                    "Q": 1,
+                    "ranks": 1
+                  },
+                  "measured": true,
+                  "round": 1,
+                  "expectedRounds": 1,
+                  "executionStart": 1796983841648
+                },
+                "metrics": {
+                  "N": {
+                    "value": 1024,
+                    "unit": "count"
+                  },
+                  "NB": {
+                    "value": 256,
+                    "unit": "count"
+                  },
+                  "P": {
+                    "value": 1,
+                    "unit": "count"
+                  },
+                  "Q": {
+                    "value": 1,
+                    "unit": "count"
+                  },
+                  "Time": {
+                    "value": 0.12,
+                    "unit": "s"
+                  },
+                  "Rmax": {
+                    "value": 0.005961,
+                    "unit": "TFLOPS"
+                  }
+                }
+              }
+            ],
+            "validUntil": 1796984141650
+          }
+        ]
+      },
+      "current_applicability": "current",
+      "basisDigest": "428b0d4825ac7b528bf36906923e7fda27a3848c72bf68f874772051e093e44d",
+      "validUntil": 1796984141650,
+      "ready": true
+    },
+    "originals": [
+      {
+        "path": "bench-630f38c7b1f1b09c54f70457a7827671/hpl-1.log",
+        "sha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+        "bytes": 73
+      }
+    ]
+  },
+  "projections": {
+    "serving_plans": [
+      {
+        "serving_plan_id": "539273dd-9c2d-4812-9a92-0b41f6a86b73",
+        "scope_kind": "node",
+        "target_ref": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "delivery_id": "64cd8046-9597-4606-9175-2a5224ecc2dc",
+        "acceptance_id": "0f638fe0-3717-4a71-9cb3-b0d727e4ef8e",
+        "nhc_evidence_id": null,
+        "nhc_requested_at": null,
+        "task_id": "ea9d29c3-45ed-4d8c-9edd-fc0794168731",
+        "generation": 1,
+        "member_snapshot_json": "[{\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"kind\":\"node\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}]",
+        "basis_digest": "428b0d4825ac7b528bf36906923e7fda27a3848c72bf68f874772051e093e44d",
+        "plan_json": "{\"version\":1,\"qualification\":{\"deliveryId\":\"64cd8046-9597-4606-9175-2a5224ecc2dc\",\"deliveryRevision\":1,\"scopeKind\":\"node\",\"targetRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"benchmarkTaskId\":\"b799270f-8547-4596-8503-9f31d3eb3d2f\",\"generation\":1,\"acceptanceId\":\"0f638fe0-3717-4a71-9cb3-b0d727e4ef8e\",\"basisDigest\":\"428b0d4825ac7b528bf36906923e7fda27a3848c72bf68f874772051e093e44d\",\"targetDigest\":\"3aa5669208f96c0efb8507c19fdb432c815bf0fa549f5b4b83bf337e2f71447b\",\"validUntil\":1796984141650,\"memberSnapshot\":[{\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"kind\":\"node\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}]},\"profile\":{\"profileId\":\"serving-local\",\"name\":\"Explicit local serving profile\",\"revision\":1,\"onlineBinding\":{\"bindingId\":\"binding-eaa6201fb2f3e6bdd67d1c68799c6ef2c7a640466ae7f1bf9648bab595146674\",\"version\":1,\"sha256\":\"642a0cc7e265c3118203d033bdd17c947e92f03a30128f2ea3cf8cf284e0f05d\"},\"scheduler\":{\"selection\":{\"connectionId\":\"2541ca36-f2fa-4529-8c7e-b570033fc5e0\",\"toolName\":\"scheduler_probe\",\"toolDigest\":\"53def8f1fb21e19c28aab36839aee4b4b4f70cbbe7e8512f9538bdec65fcc144\",\"argsTemplate\":{\"nodes\":{\"$cluskit\":\"targetsCsv\"},\"sync\":true},\"resultMapping\":\"model\"},\"revision\":1,\"parser\":\"cluskit_serving_scheduler_v1\",\"catalogDigest\":\"080c21c8f15c2c2a2b37c16b234c9c95315488641a74f11429b6368a67d55891\",\"credentialIdentity\":\"4c89ae07700975c1dccab746d6103547e5e96952a528a33105f5c33272c3b92a\"},\"probe\":{\"selection\":{\"connectionId\":\"2541ca36-f2fa-4529-8c7e-b570033fc5e0\",\"toolName\":\"business_probe\",\"toolDigest\":\"6c3303bedcb82a70ff67d63594f22cc05a1873242af2c928f65145e63ae514a2\",\"argsTemplate\":{\"nodes\":{\"$cluskit\":\"targetsCsv\"},\"sync\":true},\"resultMapping\":\"model\"},\"revision\":1,\"parser\":\"cluskit_serving_probe_v1\",\"catalogDigest\":\"b06881fe8c5963536e548976fbd997b8a78377c5597d6b7560ddc9d7af40ae0b\",\"credentialIdentity\":\"4c89ae07700975c1dccab746d6103547e5e96952a528a33105f5c33272c3b92a\"},\"stabilityWindowMs\":1000,\"sampleIntervalMs\":100,\"maxSampleAgeMs\":10000,\"compensation\":\"none\",\"digest\":\"6546ad8c35b70d39eba99a97717a3538b5973c587e8fab3ef8b0cef487f83966\"},\"sourceSessionId\":\"owner-session\",\"bindingRevision\":1,\"nhcSource\":{\"connectionId\":\"2541ca36-f2fa-4529-8c7e-b570033fc5e0\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"d00742167f5534b7c4ab692ac176e3eb834123561d0f32c470b1ed3d59d8516c\",\"toolName\":\"nhc\"},\"members\":[{\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"address\":\"192.0.2.164\"}]}",
+        "revision": 1,
+        "control_revision": 1,
+        "state": "review_required",
+        "created_at": 1796983841696,
+        "updated_at": 1796983841702
+      }
+    ],
+    "serving_steps": [],
+    "serving_observations": [],
+    "serving_verifications": [],
+    "serving_nhc_attempts": [],
+    "serving_owner_receipts": [
+      {
+        "request_key": "prepare-serving",
+        "kind": "prepare",
+        "input_digest": "2ce35e0c0648ed175633563476ef1e7d24ea9cdc432a17cc8db7d93823916075",
+        "result_json": "{\"servingPlanId\":\"539273dd-9c2d-4812-9a92-0b41f6a86b73\"}",
+        "created_at": 1796983841696
+      },
+      {
+        "request_key": "serving:error:539273dd-9c2d-4812-9a92-0b41f6a86b73:e342d5b04e9fa82e1232eda145de2a961ad1d79639f4c63b0c71da916e6b05fe",
+        "kind": "progress_error",
+        "input_digest": "169b6058c58abb9f4aea98644a941f58ccbe616c51bd29e49875d10d4f2d49f2",
+        "result_json": "{\"servingPlanId\":\"539273dd-9c2d-4812-9a92-0b41f6a86b73\",\"reason\":\"serving_nhc_source_changed\"}",
+        "created_at": 1796983841702
+      }
+    ],
+    "action_transport_attempts": [
+      {
+        "attempt_id": "85578f3d-07a8-4be3-a92a-0a4e3f9b98d8",
+        "operation_id": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+        "phase": "start",
+        "request_digest": "57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a",
+        "claimed_at": 1796983841648,
+        "wire_at": 1796983841650,
+        "wire_call_id": null
+      }
+    ],
+    "action_operation_links": [
+      {
+        "operation_id": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+        "step_execution_id": "48af03da-824d-4f73-b428-269f985e33e9",
+        "action_mandate_id": "67456d0e-928f-4c11-87fe-3221789727a1",
+        "frozen_json": "{\"actionMandateId\":\"67456d0e-928f-4c11-87fe-3221789727a1\",\"actionRef\":{\"actionId\":\"action:48af03da-824d-4f73-b428-269f985e33e9\",\"argsHash\":\"57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a\",\"binding\":{\"bindingId\":\"binding-4338d7c60f008b811e553246c0a90775bc324b0fb56cf13a1706d8a752b8f98f\",\"sha256\":\"121afdc0386e5c3614ad5f6e7e9a3c8b0b58a01e202bcfdedb20d6a3e676acb8\",\"version\":1},\"stepExecutionId\":\"48af03da-824d-4f73-b428-269f985e33e9\",\"targetSnapshotHash\":\"96ab22feb8c861323bc48f266f6bbfb8a694e76a6cc7c488d1740f88e3bc6903\"},\"args\":{\"benchmark\":\"hpl\",\"device\":\"cpu\",\"fanout\":1,\"idempotency_key\":\"action:48af03da-824d-4f73-b428-269f985e33e9\",\"mode\":\"single\",\"nodes\":\"192.0.2.164\",\"percent\":0.01,\"protocol\":\"ssh\",\"sync\":false},\"argsHash\":\"57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a\",\"assistantId\":\"assistant-fd45c02d-9d62-431e-a3aa-03ef57f12690\",\"binding\":{\"action\":\"domain.native_benchmark\",\"argsTemplate\":{\"kind\":\"identity\"},\"capabilities\":{\"cancel\":{\"evidenceRefs\":[],\"supported\":false,\"verified\":false},\"compensate\":{\"evidenceRefs\":[],\"supported\":false,\"verified\":false},\"evidence\":{\"evidenceRefs\":[],\"supported\":false,\"verified\":false},\"lookup\":{\"evidenceRefs\":[],\"supported\":true,\"verified\":false},\"start\":{\"evidenceRefs\":[],\"supported\":true,\"verified\":false},\"status\":{\"evidenceRefs\":[],\"supported\":true,\"verified\":false},\"verify\":{\"evidenceRefs\":[],\"supported\":false,\"verified\":false}},\"effect\":\"device_write\",\"effectMapping\":{\"kind\":\"cluskit2_benchmark_v1\"},\"idempotency\":\"original_key\",\"inputSchema\":{\"additionalProperties\":false,\"properties\":{\"benchmark\":{\"type\":\"string\"},\"device\":{\"type\":\"string\"},\"fanout\":{\"type\":\"integer\"},\"group_size\":{\"type\":\"integer\"},\"idempotency_key\":{\"type\":\"string\"},\"iterations\":{\"type\":\"integer\"},\"mode\":{\"type\":\"string\"},\"nodes\":{\"type\":\"string\"},\"percent\":{\"type\":\"number\"},\"protocol\":{\"type\":\"string\"},\"sync\":{\"type\":\"boolean\"}},\"required\":[\"benchmark\",\"nodes\",\"protocol\",\"device\",\"mode\",\"fanout\",\"sync\",\"idempotency_key\"],\"type\":\"object\"},\"maxTargets\":16,\"nativeRoute\":{\"childSchemaDigest\":\"c3524729e22e002d84d98e2fbc9619eecc009e01b04304efa693431081536dff\",\"kind\":\"direct\",\"lookupInputSchema\":{\"additionalProperties\":false,\"properties\":{\"idempotency_key\":{\"type\":\"string\"},\"include_results\":{\"type\":\"boolean\"},\"task_id\":{\"type\":\"string\"},\"tool\":{\"type\":\"string\"}},\"required\":[\"tool\",\"idempotency_key\"],\"type\":\"object\"},\"lookupToolDigest\":\"ace375838217bb520412339d03f4ef7c7fc3d600fa6e7e732da5f35981b96a59\",\"lookupToolName\":\"task_status\",\"metadataServerVersion\":\"0.0.0-g4-fixture\",\"schemaToolDigest\":\"f654d5ee0d49bf20f53553615014c8920362d1454154e377aa5e598b2b0e0561\"},\"outputSchema\":null,\"providerId\":\"clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f\",\"providerRevision\":\"0ce33fc691d7871da2873d29760b27fe8d06b4193fee9867ea43efc0ee6a10ab\",\"risk\":\"destructive\",\"targetMapping\":{\"kind\":\"cluskit2_benchmark_v1\"},\"timeoutMs\":12000,\"toolDigest\":\"c3524729e22e002d84d98e2fbc9619eecc009e01b04304efa693431081536dff\",\"toolName\":\"bench_run\",\"transportKind\":\"cluskit2_benchmark\",\"verification\":\"manual\"},\"bindingAuthorizationEpoch\":1,\"bindingDigest\":\"121afdc0386e5c3614ad5f6e7e9a3c8b0b58a01e202bcfdedb20d6a3e676acb8\",\"bindingRevision\":1,\"businessArgsHash\":\"57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a\",\"contractHash\":\"d1ce7551db849742cc1961832cbc4cd86c37bdddca8b6c19662a299101b3951f\",\"contractRevision\":1,\"controlRevision\":1,\"domain\":{\"kind\":\"benchmark\",\"preflightHash\":\"13fdd9de2e831ff67814703a62ce45e10e91a22edc5a76189927b2a973c9408b\",\"runControlRevision\":1,\"runId\":\"8ccea098-854e-463f-9a6b-84aa336dc557\",\"runRevision\":1,\"stepId\":\"fbc79cce-a400-45d4-be02-4a869b680ab0\",\"stepRevision\":1},\"domainPreflight\":{\"intent\":{\"concurrency\":1,\"deviceCount\":0,\"nodeCount\":1,\"parserVersion\":\"cluskit-hpl-v1\",\"scope\":\"node\",\"targetRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"targets\":[{\"deviceRefs\":[],\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}],\"verification\":\"auto_verifiable\"},\"inventoryDigest\":\"517e39844489ff648d7943e53c7be6feec523bd20e1214abe20e86b4a16b19fe\",\"providerId\":\"clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f\",\"providerRevision\":1,\"targets\":[{\"address\":\"192.0.2.164\",\"devices\":[],\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"observationId\":\"obs:e381d756ea8530a9a60b0263b543619ba6fae7e8b6cc10afdf39db4cc16f1219\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"sampledAt\":1796983841636}],\"topologyRevision\":1},\"expectedEffect\":{\"kind\":\"benchmark_measurement\"},\"expiresAt\":1796984141640,\"generation\":1,\"occurrenceKey\":\"42464daed54b3f55d715c5f83d8c386d307d4140491a60e0128eb950f5d8dffe\",\"operationId\":\"action-op:48af03da-824d-4f73-b428-269f985e33e9\",\"planId\":\"25246242-ef22-4dd9-abbc-beb2f612e287\",\"planVersion\":1,\"providerId\":\"clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f\",\"providerRevision\":\"0ce33fc691d7871da2873d29760b27fe8d06b4193fee9867ea43efc0ee6a10ab\",\"requestKey\":\"action:48af03da-824d-4f73-b428-269f985e33e9\",\"reservationId\":\"action-reservation:25246242-ef22-4dd9-abbc-beb2f612e287\",\"rollback\":{\"kind\":\"unavailable\"},\"route\":{\"childSchemaDigest\":\"c3524729e22e002d84d98e2fbc9619eecc009e01b04304efa693431081536dff\",\"kind\":\"direct\",\"lookupInputSchema\":{\"additionalProperties\":false,\"properties\":{\"idempotency_key\":{\"type\":\"string\"},\"include_results\":{\"type\":\"boolean\"},\"task_id\":{\"type\":\"string\"},\"tool\":{\"type\":\"string\"}},\"required\":[\"tool\",\"idempotency_key\"],\"type\":\"object\"},\"lookupToolDigest\":\"ace375838217bb520412339d03f4ef7c7fc3d600fa6e7e732da5f35981b96a59\",\"lookupToolName\":\"task_status\",\"metadataServerVersion\":\"0.0.0-g4-fixture\",\"schemaToolDigest\":\"f654d5ee0d49bf20f53553615014c8920362d1454154e377aa5e598b2b0e0561\"},\"sourceSessionId\":\"owner-session\",\"stepExecutionId\":\"48af03da-824d-4f73-b428-269f985e33e9\",\"targetSnapshot\":{\"targets\":[{\"configurationRevision\":\"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945\",\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"revision\":3,\"snapshot\":{\"address\":\"192.0.2.164\",\"drift\":-1,\"identityDigest\":\"254e5ec22107553cf8393c12cdd0f1c8319b07b507bbc922968d306d663fedce\",\"kind\":\"node\",\"lifecycleState\":\"debugging\",\"membership\":[],\"observationId\":\"obs:e381d756ea8530a9a60b0263b543619ba6fae7e8b6cc10afdf39db4cc16f1219\",\"sampledAt\":1796983841636,\"sourceObjectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}}],\"topologyRevision\":1},\"targetSnapshotHash\":\"96ab22feb8c861323bc48f266f6bbfb8a694e76a6cc7c488d1740f88e3bc6903\",\"taskId\":\"b799270f-8547-4596-8503-9f31d3eb3d2f\",\"verify\":{\"kind\":\"benchmark_coverage\"},\"wireArgs\":{\"benchmark\":\"hpl\",\"device\":\"cpu\",\"fanout\":1,\"idempotency_key\":\"action:48af03da-824d-4f73-b428-269f985e33e9\",\"mode\":\"single\",\"nodes\":\"192.0.2.164\",\"percent\":0.01,\"protocol\":\"ssh\",\"sync\":false},\"wireArgsHash\":\"57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a\"}",
+        "created_at": 1796983841648
+      }
+    ],
+    "ops_operations": [
+      {
+        "operation_id": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+        "kind": "action",
+        "task_id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "step_id": "fbc79cce-a400-45d4-be02-4a869b680ab0",
+        "generation": 1,
+        "provider_id": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+        "request_key": "action:48af03da-824d-4f73-b428-269f985e33e9",
+        "params_digest": "57e686084f91d354f782d2b266b6072e51bd7b3948f9016f66fff7a5bfa9b94a",
+        "remote_job_id": "bench-630f38c7b1f1b09c54f70457a7827671",
+        "effect_state": "completed",
+        "last_poll_error": null,
+        "last_poll_at": 1796983841653,
+        "created_at": 1796983841648,
+        "updated_at": 1796983841653
+      }
+    ],
+    "ops_effect_receipts": [
+      {
+        "receipt_id": "8660334f-1576-4e2c-849a-991d4bf6ed22",
+        "operation_id": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+        "provider_id": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+        "request_key": "action:48af03da-824d-4f73-b428-269f985e33e9",
+        "generation": 1,
+        "remote_job_id": "bench-630f38c7b1f1b09c54f70457a7827671",
+        "remote_exit_generation": null,
+        "remote_execution_state": null,
+        "remote_exit_verified": 0,
+        "outcome": "running",
+        "received_at": 1796983841651,
+        "recovery_attempt_id": null
+      },
+      {
+        "receipt_id": "9536e4ca-0232-46d7-8284-947618802161",
+        "operation_id": "action-op:48af03da-824d-4f73-b428-269f985e33e9",
+        "provider_id": "clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f",
+        "request_key": "action:48af03da-824d-4f73-b428-269f985e33e9",
+        "generation": 1,
+        "remote_job_id": "bench-630f38c7b1f1b09c54f70457a7827671",
+        "remote_exit_generation": "630f38c7b1f1b09c54f70457a7827671",
+        "remote_execution_state": "EXITED",
+        "remote_exit_verified": 1,
+        "outcome": "completed",
+        "received_at": 1796983841653,
+        "recovery_attempt_id": null
+      }
+    ],
+    "action_reservation_releases": [
+      {
+        "reservation_id": "action-reservation:25246242-ef22-4dd9-abbc-beb2f612e287",
+        "body_json": "{\"bindingRevision\":1,\"evidenceRefs\":[\"benchmark-coverage:428b0d4825ac7b528bf36906923e7fda27a3848c72bf68f874772051e093e44d\"],\"owner\":\"owner-session\",\"reviewedAt\":1796983841658}",
+        "created_at": 1796983841658
+      }
+    ],
+    "physical_holds": [
+      {
+        "hold_id": "903ee884-ce6d-49a9-b3d9-0492d0a8664f",
+        "physical_key": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "object_ref": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "holder_kind": "maintenance",
+        "holder_ref": "25246242-ef22-4dd9-abbc-beb2f612e287",
+        "generation": 1,
+        "acquired_at": 1796983841648,
+        "released_at": 1796983841658
+      }
+    ],
+    "pod_deliveries": [
+      {
+        "delivery_id": "64cd8046-9597-4606-9175-2a5224ecc2dc",
+        "pod_ref": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "task_id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "stage": "accepted",
+        "acceptance_evidence_ttl_ms": 299992,
+        "nhc_evidence_id": null,
+        "member_snapshot_sha256": "3aa5669208f96c0efb8507c19fdb432c815bf0fa549f5b4b83bf337e2f71447b",
+        "accepted_at": 1796983841658,
+        "activated_at": null,
+        "revision": 1,
+        "scope_kind": "node"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "session_id": "owner-session",
+        "anchor_turn_id": null,
+        "task_kind": "benchmark",
+        "title": "实际服务准入前的资格测试",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "active",
+        "status_reason": "queued",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796983841637,
+        "updated_at": 1796983841643
+      },
+      {
+        "id": "ea9d29c3-45ed-4d8c-9edd-fc0794168731",
+        "session_id": "owner-session",
+        "anchor_turn_id": null,
+        "task_kind": "pod_delivery",
+        "title": "实际服务准入：node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "active",
+        "status_reason": "queued",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796983841696,
+        "updated_at": 1796983841696
+      }
+    ],
+    "task_runs": [],
+    "run_assignments": [],
+    "assistant_inputs": [],
+    "work_mandates": [
+      {
+        "mandate_id": "db70c988-4dde-4689-aad6-63f5d7fd0671",
+        "task_id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "assistant_id": "assistant-fd45c02d-9d62-431e-a3aa-03ef57f12690",
+        "contract_revision": 1,
+        "contract_hash": "d1ce7551db849742cc1961832cbc4cd86c37bdddca8b6c19662a299101b3951f",
+        "revision": 1,
+        "issuer_input_id": null,
+        "quote": null,
+        "span_start": null,
+        "span_end": null,
+        "scope_json": "{\"actionKinds\":[\"domain.native_benchmark\"],\"materialIds\":[],\"objectRefs\":[\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"]}",
+        "body_hash": "390dfc8d23a3d93e6fb0d0048132da2f09b20677576222e74caba52a7924b0c8",
+        "issued_control": 1,
+        "generation": 1,
+        "binding_revision": 1,
+        "created_at": 1796983841639,
+        "issuer_command_id": "1983c802-311f-443e-a427-82836b30c60d"
+      }
+    ],
+    "action_owner_commands": [
+      {
+        "command_id": "1983c802-311f-443e-a427-82836b30c60d",
+        "assistant_id": "assistant-fd45c02d-9d62-431e-a3aa-03ef57f12690",
+        "task_id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "owner_session_id": "owner-session",
+        "binding_revision": 1,
+        "task_revision": 1,
+        "contract_revision": 1,
+        "control_revision": 1,
+        "generation": 1,
+        "issuer_kind": "typed_command",
+        "input_id": null,
+        "quote": null,
+        "span_start": null,
+        "span_end": null,
+        "body_json": "{\"bindingRevision\":1,\"command\":{\"binding\":{\"controlRevision\":1,\"defaultEpoch\":1,\"generation\":1,\"members\":[\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"],\"profileId\":\"serving-qualified\",\"root\":{\"key\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"kind\":\"node\",\"revision\":3},\"source\":\"explicit\",\"targetRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"taskRevision\":1,\"topologyRevision\":1,\"version\":1},\"kind\":\"benchmark_work\",\"profileId\":\"serving-qualified\",\"profileVersion\":1,\"runId\":\"8ccea098-854e-463f-9a6b-84aa336dc557\",\"steps\":[{\"params\":{\"args\":{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"},\"frozen\":{\"intent\":{\"concurrency\":1,\"deviceCount\":0,\"nodeCount\":1,\"parserVersion\":\"cluskit-hpl-v1\",\"scope\":\"node\",\"targetRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"targets\":[{\"deviceRefs\":[],\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}],\"verification\":\"auto_verifiable\"},\"inventoryDigest\":\"517e39844489ff648d7943e53c7be6feec523bd20e1214abe20e86b4a16b19fe\",\"providerId\":\"clusbench:c03539cc3c6bff919b8de3dfdeafbad853543514f109873ffc2406570ff9597f\",\"providerRevision\":1,\"targets\":[{\"address\":\"192.0.2.164\",\"devices\":[],\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"observationId\":\"obs:e381d756ea8530a9a60b0263b543619ba6fae7e8b6cc10afdf39db4cc16f1219\",\"physicalKey\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"sampledAt\":1796983841636}],\"topologyRevision\":1},\"intent\":{\"concurrency\":1,\"deviceCount\":0,\"nodeCount\":1,\"parserVersion\":\"cluskit-hpl-v1\",\"scope\":\"node\",\"targetRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\",\"targets\":[{\"deviceRefs\":[],\"objectRef\":\"node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb\"}],\"verification\":\"auto_verifiable\"},\"spec\":{\"acceptanceEvidenceTtlMs\":300000,\"args\":{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"},\"concurrency\":1,\"dependsOn\":[],\"deviceCount\":0,\"id\":\"hpl\",\"mandatory\":true,\"metrics\":{\"Rmax\":{\"min\":0.005,\"unit\":\"TFLOPS\"}},\"nodeCount\":1,\"parserVersion\":\"cluskit-hpl-v1\",\"scopeKind\":\"node\",\"verification\":\"auto_verifiable\",\"weight\":1}},\"revision\":1,\"status\":\"queued\",\"stepId\":\"fbc79cce-a400-45d4-be02-4a869b680ab0\"}],\"taskId\":\"b799270f-8547-4596-8503-9f31d3eb3d2f\",\"unsupportedSteps\":[]},\"contractRevision\":1,\"controlRevision\":1,\"domainControlRevision\":1,\"domainRevision\":1,\"generation\":1,\"issuer\":{\"kind\":\"typed_command\"},\"kind\":\"benchmark_work\",\"taskId\":\"b799270f-8547-4596-8503-9f31d3eb3d2f\"}",
+        "body_hash": "45790762b82410ab98ece497a4b12486379d1ce13a27df9f1758600bc1497b54",
+        "request_key": "579f45ba-33ec-4ef1-a632-876886f3eca1",
+        "created_at": 1796983841639
+      }
+    ],
+    "benchmark_runs": [
+      {
+        "run_id": "8ccea098-854e-463f-9a6b-84aa336dc557",
+        "task_id": "b799270f-8547-4596-8503-9f31d3eb3d2f",
+        "target_ref": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "profile_id": "serving-qualified",
+        "profile_version": 1,
+        "dispatch_paused": 0,
+        "control_revision": 1,
+        "revision": 1,
+        "created_at": 1796983841638,
+        "updated_at": 1796983841638
+      }
+    ],
+    "ops_assets": [
+      {
+        "object_ref": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "kind": "node",
+        "display_name": "b06-node-0",
+        "physical_key": "node:2f6288c7-ed5c-4caa-8d63-a5deb092c1eb",
+        "lifecycle_state": "pending_delivery",
+        "health_state": "healthy",
+        "health_sampled_at": 1796983841636,
+        "source_mode": "discovered",
+        "revision": 4,
+        "created_at": 1796983841632,
+        "updated_at": 1796983841658
+      }
+    ],
+    "asset_topology_relations": []
+  }
+}

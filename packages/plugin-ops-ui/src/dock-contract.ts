@@ -1,3 +1,5 @@
+import type {DockDiscovery} from '@cluskit/plugin-ops-store'
+export type {DockDiscovery,DockDiscoveryCounts} from '@cluskit/plugin-ops-store'
 export interface DockTarget {sessionId:string;taskId:string}
 export interface DockPollInput extends DockTarget {operationId:string;sinceSeq?:number}
 export interface DockOperation {
@@ -15,6 +17,8 @@ export interface DockAsset {ref:string;name:string;state:AssetState;kind:string}
 export interface DockTask {
  id:string;title:string;kind:string;status:string;reason:string;accepted:boolean
  revision:number;controlRevision:number;controlIntent:string;scope:string
+ /** Recorded task creation time; absent only for callers that omit the projection. */
+ createdAt?:number
 }
 export interface DockStep {
  id:string;name:string;status:string;mandatory:boolean;revision:number;operationId:string|null
@@ -25,8 +29,34 @@ export interface DockIncident {
  id:string;targetRef:string;stage:number;status:string;revision:number
  steps:{number:number;status:string;note:string|null}[]
 }
+// A delivery receipt is not a fresh observation of scheduler or business health.
+export function deliveryServiceLabel(stage:string){
+ if(stage==='activated')return '有历史上线回执，当前服务状态需重新核实'
+ if(stage==='review_required')return '台账需重新复核，当前服务状态未知'
+ if(stage==='accepted')return '台账已验收，实际服务准入需另行核实'
+ return '尚未完成台账验收，当前服务状态未知'
+}
 export interface DockDelivery {id:string;podRef?:string;targetRef?:string;scopeKind?:'node'|'pod';stage:string;revision:number;acceptedAt:number|null;activatedAt:number|null}
-export interface DockOverview {task:DockTask;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;recoveryGeneration:number}
+/** Where this task came from and which recorded basis it runs on. Read-only projection. */
+export interface DockExecution {
+ trigger:'user'|'schedule'|'external'|'unknown'
+ triggerLabel:string
+ basisLabel:string
+ scopeLabel:string
+}
+/** One recorded independent NHC result for the task's own target. Never a guess. */
+export interface DockInspectionNode {ref:string;label:string;health:'healthy'|'unhealthy'|'unknown';status:string}
+export interface DockInspection {
+ checkedAt:number
+ verified:number;total:number
+ summary:string
+ /** Remote task id when recorded, else the local evidence call id. */
+ receiptRef:string|null
+ readOnly:boolean
+ inputSummary:string
+ nodes:DockInspectionNode[]
+}
+export interface DockOverview {task:DockTask;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;recoveryGeneration:number}
 export type ReceiptPreviewRef={acceptanceId:string;bindingRevision:number;generation:number;sha256:string}&(
  {kind:'artifact';publicationId:string;artifactId:string}|{kind:'report';reportId:string;runId:string})
 export interface DockReceipt {reconcileRef?:import('@cluskit/plugin-rsi-eval').PublicationCheck;previewRef?:ReceiptPreviewRef;id:string;kind:'external_review'|'effect'|'acceptance'|'publication'|'measurement'|'physical_hold';label:string;status:string;at:number;sha256?:string;path?:string;objectRef?:string;operationId?:string}

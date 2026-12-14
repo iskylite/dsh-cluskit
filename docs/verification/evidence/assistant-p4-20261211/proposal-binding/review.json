@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 22,
+  "scope": "tests/benchmark-proposal-binding.test.ts",
+  "sourceSha256": "ece9cabd2e633f46f05e938a1d2b20a49217094f81e4925d14c799f73f5b9637",
+  "logs": [
+    {
+      "file": "vitest-first.log",
+      "status": "2 passed / 2 failed: topology stale-card bug and wrong task-status assertion",
+      "sha256": "a16e53d01c321f13f73895963137f3af6adef564e4813819b08cabe5b26635af"
+    },
+    {
+      "file": "vitest-second.log",
+      "status": "3 passed / 1 failed: topology stale-card bug retained",
+      "sha256": "201e23d6d7248616afca06ecfb2cc08f61b6f543088f9b3f6968c5fd65490aa4"
+    },
+    {
+      "file": "vitest-third.log",
+      "status": "4 passed / 0 failed after production owner fix",
+      "sha256": "fc48fd080d9a57d641f592a6d7ce6d1698c4b8c3662aa9793d794d1283ddff12"
+    },
+    {
+      "file": "typecheck.log",
+      "status": "passed",
+      "sha256": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+    }
+  ],
+  "passed": 4,
+  "failed": 0,
+  "actualLocalProtocolFixture": true,
+  "remote205": false,
+  "realModel": false,
+  "checks": [
+    "manual/group/DCU proposal bindings retained",
+    "legacy lock_and_start and proof without Work cannot gain authority",
+    "topology revision invalidates pending draft card",
+    "quarantine blocks preview",
+    "concurrent typed preview produces one domain graph",
+    "both destructive confirmation phases replay exact receipts",
+    "concurrent dispatch produces one Operation and one actual local bench_run",
+    "active display rebind blocks old owner"
+  ],
+  "productionFixOwner": "root",
+  "productionBug": "cards-domains draft branch did not compare fresh admission snapshot digest",
+  "cleanup": "ActionRuntime/pool/RuntimeOwner/store and private temporary home closed in afterEach"
+}

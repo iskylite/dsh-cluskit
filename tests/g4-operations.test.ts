@@ -49,6 +49,10 @@ function counts(d:OpsDatabase){return d.readTx(x=>x.prepare(`SELECT (SELECT coun
  (SELECT count(*) FROM ops_waits WHERE closed_at IS NULL) waiting,(SELECT count(*) FROM ops_operations) ops,
  (SELECT count(*) FROM ops_outbox WHERE settled_at IS NULL) pending,(SELECT count(*) FROM ops_effect_receipts) receipts`).get()!)}
 const engine=(d:OpsDatabase,p:NativePool,clock=()=>now)=>new OperationEngine(d,p,()=>cap,clock)
+// Node 24 runs the fixture with the transform flag; Node 26 removed it, so the
+// test-only hook transpiles the same current source in place.
+const transformTypes=spawnSync(process.execPath,['--experimental-transform-types','-e','0'],{timeout:5000}).status===0
+const loader=transformTypes?['--experimental-transform-types']:['--import',new URL('./fixtures/ts-transform-hooks.mjs',import.meta.url).href]
 describe('G4 durable operation and Wait',()=>{
  for(const phase of ['before-wire','lost-reply'] as const)it('SIGKILL '+phase+' followed by original-key lookup only on reopen',async()=>{
   const f=seed();f.db.close();dbs.delete(f.db)
@@ -62,7 +66,7 @@ describe('G4 durable operation and Wait',()=>{
       process.kill(process.pid,'SIGKILL');await new Promise(()=>{});
     }};
     await new OperationEngine(db,pool,()=>(${JSON.stringify(cap)}),()=>${now}).dispatch(JSON.parse(q));`
-  const r=spawnSync(process.execPath,['--experimental-transform-types','--input-type=module','-e',code,f.path,f.wire,phase,JSON.stringify(f.q)],{timeout:15000,encoding:'utf8'})
+  const r=spawnSync(process.execPath,[...loader,'--input-type=module','-e',code,f.path,f.wire,phase,JSON.stringify(f.q)],{timeout:15000,encoding:'utf8'})
   expect(r.signal,r.stderr).toBe('SIGKILL')
   const db=new OpsDatabase(f.path,false);dbs.add(db);expect(counts(db)).toMatchObject({held:1,waiting:1,ops:1,pending:1,receipts:0})
   const hasWire=existsSync(f.wire);expect(hasWire).toBe(phase==='lost-reply')

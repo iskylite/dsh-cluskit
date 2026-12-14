@@ -2,10 +2,11 @@ import {createHash} from 'node:crypto'
 import {assertAssistantDisplayIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
+import {discoveryHint} from './dock-discovery.ts'
 import {chartSnapshot} from './chart-projection.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
-import type {AssetState,DockAsset,DockBenchmark,DockCoverage,DockDenominator,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
+import type {AssetState,DockAsset,DockBenchmark,DockCoverage,DockDenominator,DockExecution,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
 
 type Store=Pick<OpsStore,'readTx'>
 type Tx=Parameters<Parameters<Store['readTx']>[0]>[0]
@@ -32,6 +33,83 @@ const outcome=(v:unknown)=>{const k=String(v);return Object.hasOwn(receiptText,k
 const task=(tx:Tx,q:DockTarget)=>{
  assertAssistant(tx,q.sessionId)
  return assertTaskAssistantIn(tx,q.sessionId,q.taskId)
+}
+// A task may consume several runs; the newest recorded cause describes the
+// current execution. Absence of a run stays unknown, never a guessed trigger.
+function scheduleSuffix(scope:unknown){
+ try{
+  const value=JSON.parse(String(scope)) as {scheduleId?:unknown}
+  if(typeof value.scheduleId!=='string'||!value.scheduleId)return ''
+  const name=value.scheduleId.startsWith('task-observation:')?'定时观察':value.scheduleId
+  const safe=field(name,40).trim()
+  return safe?' · '+safe:''
+ }catch{return ''}
+}
+function executionOf(tx:Tx,taskId:string,r:Row):DockExecution|undefined{
+ const run=tx.prepare('SELECT cause_kind,cause_ref FROM task_runs WHERE task_id=? ORDER BY created_at DESC,run_id DESC LIMIT 1').get(taskId)
+ const kind=run?field(run.cause_kind):''
+ let trigger:DockExecution['trigger']='unknown',triggerLabel='未知来源',scheduleRevision:number|undefined
+ if(kind==='admission'){trigger='user';triggerLabel='对话委托'}
+ else if(kind==='task_input'){trigger='user';triggerLabel='对话补充'}
+ else if(kind==='revision'){trigger='user';triggerLabel='任务修订'}
+ else if(kind==='pending_inputs'){trigger='user';triggerLabel='待处理输入'}
+ else if(kind==='source_input'){
+  const d=tx.prepare('SELECT p.kind,p.scope_json FROM source_deliveries d JOIN source_ports p ON p.source_id=d.source_id WHERE d.delivery_id=?').get(field(run?.cause_ref))
+  if(d&&field(d.kind)==='schedule'){
+   trigger='schedule';triggerLabel='定时触发'+scheduleSuffix(d.scope_json)
+   const v=tx.prepare('SELECT revision FROM assistant_schedule_versions WHERE task_id=? ORDER BY revision DESC LIMIT 1').get(taskId)
+   scheduleRevision=v?number(v.revision):undefined
+  }else if(d){trigger='external';triggerLabel='外部来源'}
+ }
+ if(trigger==='unknown'&&!run)return undefined
+ const scope=field(r.scope_label,80)
+ return {trigger,triggerLabel,basisLabel:trigger==='schedule'&&scheduleRevision?`定时计划 · 第 ${scheduleRevision} 版`:`任务约定 · 第 ${number(r.revision)} 版`,
+  scopeLabel:scope==='global'?'全局':scope}
+}
+type NhcHealth='healthy'|'unhealthy'|'unknown'
+const nhcStatus:Record<NhcHealth,string>={healthy:'已核实',unhealthy:'未通过',unknown:'结果未知'}
+/**
+ * The latest independent NHC evidence recorded for the task's own target after
+ * the task was created. Addresses stay opaque labels; the panel shows the
+ * recorded time so a later check is never read as this task's dispatch.
+ */
+function inspectionOf(tx:Tx,r:Row,refs:(string|undefined)[]):DockInspection|undefined{
+ const created=when(r.created_at)
+ if(created===null)return undefined
+ const unique=[...new Set(refs.filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))]
+ for(const ref of unique){
+  const e=tx.prepare(`SELECT checked_at,details_json,evidence_call_id FROM nhc_evidences
+   WHERE target_ref=? AND checked_at>=? ORDER BY checked_at DESC,evidence_id DESC LIMIT 1`).get(ref,created)
+  if(!e)continue
+  let details:unknown
+  try{details=JSON.parse(String(e.details_json))}catch{continue}
+  if(!details||typeof details!=='object'||Array.isArray(details))continue
+  const raw=Array.isArray((details as {items?:unknown}).items)?(details as {items:unknown[]}).items:[]
+  const nodes:DockInspection['nodes']=raw.flatMap(item=>{
+   if(!item||typeof item!=='object')return []
+   const address=(item as {address?:unknown}).address,health=(item as {health?:unknown}).health
+   if(typeof address!=='string'||!address||!['healthy','unhealthy','unknown'].includes(String(health)))return []
+   const h=String(health) as NhcHealth
+   return [{ref:field(address,80),label:field(address,80),health:h,status:nhcStatus[h]}]
+  })
+  if(!nodes.length)continue
+  // "已核实" counts nodes with a definite recorded result; an unhealthy check
+  // is verified evidence, not a missing one.
+  const healthy=nodes.filter(node=>node.health==='healthy').length
+  const unhealthy=nodes.filter(node=>node.health==='unhealthy').length
+  const unknown=nodes.length-healthy-unhealthy
+  // "已核实" counts nodes with a definite recorded result; an unhealthy check
+  // is verified evidence, not a missing one.
+  const verified=nodes.length-unknown
+  const uncovered=Array.isArray((details as {uncovered?:unknown}).uncovered)?(details as {uncovered:unknown[]}).uncovered.length:0
+  const summary=[healthy?`${healthy} 台检查正常`:null,unhealthy?`${unhealthy} 台未通过独立检查`:null,
+   unknown?`${unknown} 台未收到节点回执`:null,uncovered?`${uncovered} 项范围未覆盖`:null].filter(Boolean).join('，')
+  const remote=(details as {remoteTaskId?:unknown}).remoteTaskId
+  return {checkedAt:number(e.checked_at),verified,total:nodes.length,summary:summary+'。',
+   receiptRef:typeof remote==='string'&&remote?field(remote,120):field(e.evidence_call_id,120),
+   readOnly:true,inputSummary:`只读 · ${nodes.length} 台`,nodes}
+ }
+ return undefined
 }
 function asset(r:Row):DockAsset{
  if(!states.includes(r.lifecycle_state as AssetState))return fail('invalid_asset_lifecycle')
@@ -156,8 +234,8 @@ function reviewHistory(tx:Tx,taskId:string):DockReceipt[]{
 }
 export class DockDataService{
  constructor(private readonly store:Store,private readonly engine?:Engine,private readonly inventory?:Topology){}
- overview(q:DockTarget):DockOverview{
-  return this.store.readTx(tx=>{
+ overview(q:DockTarget,catalog?:Pick<Ledger['discovery'],'isPlanAvailable'>):DockOverview{
+  const result:DockOverview=this.store.readTx(tx=>{
    const r=task(tx,q),run=benchmark(tx,q.taskId)
    const i=tx.prepare('SELECT * FROM incidents WHERE task_id=? ORDER BY updated_at DESC,incident_id LIMIT 1').get(q.taskId)
    const p=tx.prepare('SELECT * FROM pod_deliveries WHERE task_id=? ORDER BY revision DESC,delivery_id LIMIT 1').get(q.taskId)
@@ -166,11 +244,20 @@ export class DockDataService{
     steps:tx.prepare('SELECT step_no,status,log_excerpt FROM incident_steps WHERE incident_id=? ORDER BY step_no').all(i.incident_id!).map(x=>({number:number(x.step_no),status:field(x.status),note:incidentNote(x.log_excerpt)}))}:undefined
    const delivery=p?{id:field(p.delivery_id),...(p.scope_kind==='node'?{targetRef:field(p.pod_ref),scopeKind:'node' as const}:{podRef:field(p.pod_ref)}),stage:field(p.stage),revision:number(p.revision),
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
-   return {task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
-    revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label)},
-    ...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},
+   const discovery=catalog&&r.task_kind==='general'&&r.status==='waiting_user'?discoveryHint(tx,q):undefined
+   const execution=executionOf(tx,q.taskId,r)
+   // Benchmark tasks keep their own evidence view; the inspection section is
+   // for check/delivery/incident tasks that never carry a benchmark run.
+   const inspection=run?undefined:inspectionOf(tx,r,[i?.target_ref,p?.pod_ref,target?.ref]
+    .filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))
+   const created=when(r.created_at)
+   return {...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+    revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
+    ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}
   })
+  if(result.discovery?.state==='review'&&!catalog?.isPlanAvailable(result.discovery.planId))result.discovery={state:'blocked'}
+  return result
  }
  operations(q:DockTarget){
   return this.store.readTx(tx=>{task(tx,q);return {operations:tx.prepare(operationSql+' WHERE o.task_id=? ORDER BY o.created_at DESC,o.operation_id LIMIT 100').all(q.taskId).map(operation)}})

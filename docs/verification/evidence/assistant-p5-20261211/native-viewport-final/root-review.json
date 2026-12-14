@@ -1,0 +1,39 @@
+{
+  "reviewer": "root",
+  "scope": "真实本地DSH、Chrome、公共RPC、SQLite及独立本地NHC协议；零205/模型/基准/修复；不是现场设备验收",
+  "manifestSha256": "40b8b4f8b3903a4cafa152b6c6f14a6e003d7c233f7292e6d3f8e12fefb71ccf",
+  "allManifestFilesBytesAndHashesVerified": true,
+  "requestsBySource": {
+    "native browser": 57,
+    "public owner API": 42
+  },
+  "nativeRequestBodiesAndHashesVerified": 57,
+  "publicSetupReadBodiesHaveNoTransportHash": true,
+  "tableCounts": {
+    "ops_assets": 1,
+    "tasks": 2,
+    "task_runs": 0,
+    "run_assignments": 0,
+    "run_model_charges": 0,
+    "router_model_charges": 0,
+    "health_rules": 1,
+    "health_rule_actions": 7,
+    "health_occurrences": 4,
+    "health_states": 1,
+    "health_episodes": 2,
+    "incidents": 1,
+    "incident_qualification": 1,
+    "nhc_checks": 4,
+    "nhc_evidences": 4,
+    "action_mandates": 0,
+    "ops_operations": 0,
+    "physical_holds": 0,
+    "pod_deliveries": 0
+  },
+  "nhcCalls": 4,
+  "benchmarkCalls": 0,
+  "rootActuallyViewedBothFinalScreenshots": true,
+  "bothEpisodesReuseSameOpenIncidentAndTask": true,
+  "ruleDisabledAtEnd": true,
+  "nativeDialogUsesHarnessDocumentedSizingHooks": true
+}

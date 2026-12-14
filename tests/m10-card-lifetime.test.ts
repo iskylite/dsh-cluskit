@@ -17,7 +17,7 @@ const actions = [
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'
 
-it('removes all eight Ops card bodies and restores the native reader on each plugin reload', async () => {
+it('removes all eight Ops card bodies without replacing the native reader on each plugin reload', async () => {
   const host = new Context()
   // Only the slot surface is a fixture; the long-lived registry and the two
   // reloadable owners use the pinned host ActionCardRegistry and real Cordis fibers.
@@ -65,12 +65,14 @@ it('removes all eight Ops card bodies and restores the native reader on each plu
       mounted.push(bodies)
       expect([...bodies.keys()]).toEqual(['host.fixture', ...actions])
       expect(bodies.get('host.fixture')).toBe(nativeBody)
-      expect(visible).toHaveLength(2)
+      expect(visible).toEqual([nativeReader])
       expect(visible[0]).toBe(nativeReader)
       await owner.dispose()
       expect([...registry.source.getSnapshot()]).toEqual([...onlyNative])
       expect(visible).toEqual([nativeReader])
-      expect(unsubscribe).toHaveBeenCalledTimes(reload + 1)
+      expect(slots.inject).not.toHaveBeenCalled()
+      expect(slots.subscribe).not.toHaveBeenCalled()
+      expect(slots.register).not.toHaveBeenCalled()
     }
     for (const action of actions) expect(mounted[0]!.get(action)).not.toBe(mounted[1]!.get(action))
     expect(noRpc).not.toHaveBeenCalled()

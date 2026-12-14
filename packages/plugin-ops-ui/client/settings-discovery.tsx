@@ -177,7 +177,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
     <Button size="sm" variant="outline" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
    </div>
    {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}
-    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先同步能力，逐项审核 discover、task_status 和 task_stream 的只读语义，再刷新发现来源。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
+    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先同步工具列表，逐项审核 discover、task_status 和 task_stream 的只读语义，再刷新发现来源。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
    {draft&&<fieldset disabled={busy}>
     <legend>{draft.planId?'编辑发现计划':'新增发现计划'}</legend>
     <div className="ckd-fields">

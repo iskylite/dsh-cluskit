@@ -13,7 +13,7 @@ await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:
 await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
 await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'UI local protocol fixture'})
 await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
-await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
 await ctx.plugin(Ops)
 const handle=await ctx.agents.create({sessionId:'p7-root',meta:{cwd:home},agentOptions:{provider:'p7-fixture',model:'p7-model'}})
 ctx.cluskitDb.assistantIdentity.bind('p7-root')

@@ -7,6 +7,7 @@ import {expect,it} from 'vitest'
 import {apply as installUi} from '../packages/plugin-ops-ui/src/index.ts'
 import {OpsDatabase,TaskControl,AssistantIdentity,type OpsStore} from '../packages/plugin-ops-store/src/index.ts'
 import {Topology} from '../packages/plugin-cluster-ledger/src/topology.ts'
+import {OpsUiService} from '../packages/plugin-ops-ui/src/service.ts'
 import {DockDataService} from '../packages/plugin-ops-ui/src/dock-data.ts'
 
 function fixture(){
@@ -33,8 +34,47 @@ function fixture(){
   tx.prepare("UPDATE ops_operations SET last_poll_at=700000 WHERE operation_id='operation'").run()
  })
  const data=new DockDataService(db,undefined,new Topology(store))
- return {db,store,data,base,otherId,foreignId,destroy(){db.close();rmSync(home,{recursive:true,force:true})}}
+ return {home,db,store,data,base,otherId,foreignId,destroy(){db.close();rmSync(home,{recursive:true,force:true})}}
 }
+
+it('shows verified step progress and the remote job for the matching assistant task',()=>{
+ const f=fixture()
+ try{
+  const ui=new OpsUiService(f.store)
+  f.db.writeTx(tx=>{
+   tx.prepare("INSERT INTO benchmark_steps(step_id,run_id,step_name,params_json,parser_version,status) VALUES('done','run','check','{}','v1','completed')").run()
+   tx.prepare("INSERT INTO incidents(incident_id,task_id,target_ref,current_step,status,created_at,updated_at) VALUES('incident',?,'node:test',1,'open',1,1)").run(f.otherId)
+  })
+  const tasks=ui.state('assistant').items!
+  expect(tasks.find(t=>t.id===f.base.taskId)).toMatchObject({progress:{kind:'benchmark',completed:1,total:2},
+   children:[{remoteJobId:'remote-job',status:'remote_running'}]})
+  expect(tasks.find(t=>t.id===f.otherId)?.progress).toEqual({kind:'incident',step:1})
+  expect(ui.state('ordinary').items).toBeUndefined()
+ }finally{f.destroy()}
+})
+
+it('projects the task target\u2019s latest recorded NHC result without inventing nodes',()=>{
+ const f=fixture()
+ try{
+  f.db.writeTx(tx=>{
+   tx.prepare("INSERT INTO incidents(incident_id,task_id,target_ref,current_step,status,created_at,updated_at) VALUES('inspection-incident',?,'node:test',1,'open',1,1)").run(f.otherId)
+   const created=Number(tx.prepare('SELECT created_at FROM tasks WHERE id=?').get(f.otherId)!.created_at)
+   tx.prepare(`INSERT INTO nhc_evidences(evidence_id,target_ref,health,evidence_call_id,evidence_sha256,details_json,checked_at,expires_at)
+    VALUES('evidence','node:test','unknown','nhc-call',?,?,?,?)`).run('a'.repeat(64),
+    JSON.stringify({items:[{address:'192.0.2.1',health:'healthy'},{address:'192.0.2.2',health:'unknown'}],remoteTaskId:'NHC-2042-01'}),
+    created+10,created+1000)
+  })
+  const details=f.data.overview({sessionId:'assistant',taskId:f.otherId})
+  expect(details.task.createdAt).toBeGreaterThan(0)
+  expect(details.inspection).toMatchObject({verified:1,total:2,receiptRef:'NHC-2042-01',readOnly:true,inputSummary:'只读 · 2 台',
+   nodes:[{ref:'192.0.2.1',health:'healthy',status:'已核实'},{ref:'192.0.2.2',health:'unknown',status:'结果未知'}]})
+  expect(details.inspection!.summary).toContain('1 台检查正常')
+  expect(details.inspection!.summary).toContain('1 台未收到节点回执')
+  // Another session keeps its own scope: the same target is never projected across owners.
+  const other=f.data.overview({sessionId:'assistant',taskId:f.base.taskId})
+  expect(other.inspection).toBeUndefined()
+ }finally{f.destroy()}
+})
 
 it('reads a real HPL operation without confusing solver silence, paginates receipt sequence, and rejects other task/ordinary session',async()=>{
  const f=fixture()
@@ -91,7 +131,9 @@ it('checks the actual Typert owner and authoritative session on every Dock read'
  const load=(name:string,mod=base)=>import(pathToFileURL(mod.resolve(name)).href) as Promise<any>
  const {Context}=await load('@deepseek-ai/cordis',dsh),ctx=new Context()
  try{
-  for(const name of ['typert-registry','api-remote-access','api-gateway','session-projection'])await ctx.plugin((await load('@deepseek-ai/dsh-'+name)).default)
+  for(const name of ['typert-registry','api-remote-access','api-gateway','session-store','session-projection'])await ctx.plugin((await load('@deepseek-ai/dsh-'+name)).default)
+  await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(f.home,'sessions'),compression:'none'})
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   ctx.provide('cluskitDb',f.store)
   await installUi(ctx)
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',createRequire(new URL('../packages/plugin-ops-ui/package.json',import.meta.url)))

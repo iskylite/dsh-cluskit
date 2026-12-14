@@ -1,3 +1,4 @@
+import {hash as gatewayHash} from '../packages/plugin-ops-mcp/src/security.ts'
 import {latestSchemaVersion} from '../packages/plugin-ops-store/src/migrations.ts'
 import {afterEach,describe,expect,it} from 'vitest'
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs'
@@ -9,11 +10,13 @@ import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {backup} from '../packages/plugin-ops-store/src/backup.ts'
 import {restore} from '../packages/plugin-ops-store/src/restore.ts'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
+import {createAssistantRuntime} from '../packages/plugin-ops-store/src/index.ts'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
 import {TaskControl} from '../packages/plugin-ops-store/src/control.ts'
 import {TaskRuntime,type WorkerClaim,type WorkerReport} from '../packages/plugin-ops-store/src/task-runs.ts'
 import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
 import {SourceSubscriptions} from '../packages/plugin-ops-store/src/source-subscriptions.ts'
+import {OpsUiService} from '../packages/plugin-ops-ui/src/service.ts'
 const cleanup:(()=>void)[]=[]
 afterEach(()=>{for(const f of cleanup.splice(0).reverse())f()})
 function setup(){
@@ -32,6 +35,24 @@ function report(runtime:TaskRuntime,claim:WorkerClaim,body:WorkerReport){
  const r=runtime.storeResult(claim,crypto.randomUUID(),body);return {...r,...runtime.applyResult(r.resultId)}
 }
 function included(runtime:TaskRuntime,claim:WorkerClaim){for(const d of runtime.deliveries(claim)){if(d.state==='pending')runtime.markDelivered(claim,d.messageId,2);if(d.state!=='included')runtime.markIncluded(claim,d.messageId,1)}}
+it('projects only applied Worker progress to the assistant session panel, without execution identities',()=>{
+ const {db,tasks,runtime,create}=setup()
+ const svc=new OpsUiService({readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),getRuntimeState:db.getRuntimeState.bind(db),tasks,
+  releaseQuarantine:()=>{throw Error('unexpected quarantine release')}})
+ const {taskId}=create()
+ const worker=()=>svc.state('assistant').items?.find(t=>t.id===taskId)?.worker
+ expect(worker()).toEqual({state:'queued',summary:''})
+ const claim=runtime.claimNext()!
+ included(runtime,claim)
+ const pending=runtime.storeResult(claim,crypto.randomUUID(),{kind:'progress',summary:'已核对一台'})
+ expect(worker()).toEqual({state:'running',summary:''})
+ runtime.applyResult(pending.resultId)
+ expect(worker()).toEqual({state:'running',summary:'已核对一台'})
+ report(runtime,claim,{kind:'ready',summary:'核对完成'})
+ expect(worker()).toEqual({state:'completed',summary:'核对完成'})
+ expect(svc.state('ordinary').items).toBeUndefined()
+ expect(JSON.stringify(svc.state('assistant'))).not.toContain(claim.executionSessionId)
+})
 function sharedInput(){
  const f=setup(),a=f.create('原始经办委托'),b=f.create('另一任务的原始委托')
  f.db.writeTx(d=>{
@@ -717,4 +738,135 @@ it.each(['missing-acceptance','stale-approval','drift-before-wire'])('T11: refus
  expect(r.claimNext()).toBeUndefined()
  expect(r.snapshot('assistant',q.taskId).runs.find(s=>s.runId===result.successorRunId)?.state).toBe('interrupted')
  expect(db.readTx(d=>d.prepare("SELECT status_reason FROM tasks WHERE id=?").get(q.taskId)?.status_reason)).toBe('reconciliation_required')
+})
+
+describe('owner replies from the main timeline',()=>{
+ function ask(f:ReturnType<typeof setup>,title:string,until?:number){
+  const {taskId}=f.create(title),claim=f.runtime.claimNext()!
+  const {questionIds}=report(f.runtime,claim,{kind:'waiting',summary:'等待范围',question:{prompt:'哪个节点？'},
+   ...until?{waits:[{kind:'time' as const,targetRef:String(until),targetVersion:1}]}:{}})
+  f.runtime.endAssignment(claim)
+  return {taskId,questionId:questionIds[0]!,expectedVersion:1,expectedRevision:1,expectedControlRevision:1,kind:'answer' as const,quote:'205'}
+ }
+ function answer(f:ReturnType<typeof setup>,intent:ReturnType<typeof ask>,referenceTaskId?:string){
+  const {inputId}=f.inbox.admit({sessionId:'assistant',clientMessageId:crypto.randomUUID(),content:'205',...referenceTaskId?{referenceTaskId}:{}})
+  return {sessionId:'assistant',requestKey:crypto.randomUUID(),decisions:[{inputId,intents:[intent]}]}
+ }
+ it('persists one owner answer and resumes the same task only after all waits, including across restart',()=>{
+  const f=setup(),until=Date.now()+60000,intent=ask(f,'检查网络',until),q=answer(f,intent)
+  expect(f.inbox.commit(q).results).toMatchObject([{kind:'answer',taskId:intent.taskId}])
+  expect(f.inbox.commit(q).duplicate).toBe(true)
+  expect(f.runtime.questions('assistant')).toMatchObject([{state:'answered',answer:'205'}])
+  expect(f.runtime.claimNext()).toBeUndefined()
+  f.closeStore()
+  const handle=openStore(f.home,()=>{});cleanup.push(()=>handle.close())
+  expect(new AssistantInbox(handle.db).commit(q).duplicate).toBe(true)
+  const runtime=new TaskRuntime(handle.db,f.owner,()=>until+1)
+  runtime.recover()
+  runtime.advanceWaits();runtime.advanceWaits()
+  expect(runtime.snapshot('assistant',intent.taskId).runs).toHaveLength(2)
+  const successor=runtime.claimNext()!
+  expect(successor.taskId).toBe(intent.taskId)
+  expect(JSON.parse(successor.inputs[0]!.content).answers).toEqual([{question_id:intent.questionId,answer:'205'}])
+  expect(handle.db.readTx(d=>d.prepare("SELECT count(*) AS n FROM run_owner_actions WHERE kind='answer'").get()?.n)).toBe(1)
+ })
+ it('clarifies ambiguous answers, respects a cited task and keeps its answer parked while paused',()=>{
+  const f=setup(),a=ask(f,'A'),b=ask(f,'B')
+  expect(f.inbox.commit(answer(f,a)).results).toMatchObject([{kind:'clarify'}])
+  expect(f.runtime.questions('assistant').map(x=>x.state)).toEqual(['pending','pending'])
+  f.tasks.control(a.taskId,'pause',1,'暂停')
+  expect(()=>f.inbox.commit(answer(f,a,a.taskId))).toThrow('stale_task_revision')
+  expect(()=>f.inbox.commit(answer(f,{...a,expectedControlRevision:2,questionId:b.questionId},a.taskId))).toThrow('stale_runtime_question')
+  f.inbox.commit(answer(f,{...a,expectedControlRevision:2},a.taskId))
+  expect(f.runtime.claimNext()).toBeUndefined()
+  expect(f.runtime.questions('assistant',b.taskId)[0]!.state).toBe('pending')
+  f.tasks.control(a.taskId,'run',2,'恢复')
+  expect(f.runtime.claimNext()?.taskId).toBe(a.taskId)
+ })
+ it('rejects stale questions, fabricated answers and machine observations without waking a task',()=>{
+  const f=setup(),a=ask(f,'A')
+  expect(()=>f.inbox.commit(answer(f,{...a,expectedVersion:2}))).toThrow('stale_runtime_question')
+  expect(()=>f.inbox.commit(answer(f,{...a,quote:'206'}))).toThrow('assistant_intent_span_mismatch')
+  const expired=new AssistantInbox(f.db,()=>Date.now()+8*86400000)
+  expect(()=>expired.commit(answer(f,a))).toThrow('stale_runtime_question')
+  contextSource(f,a.taskId)
+  const inputId=f.db.writeTx(d=>String(d.prepare("UPDATE assistant_inputs SET state='pending_route' WHERE input_id IN (SELECT input_id FROM source_input_origins) RETURNING input_id").get()!.input_id))
+  const quote=f.inbox.pending('assistant').find(x=>x.inputId===inputId)!.content
+  expect(()=>f.inbox.commit({sessionId:'assistant',requestKey:'machine',decisions:[{inputId,intents:[{...a,quote}]}]})).toThrow('source_observation_not_mandate')
+  expect(f.runtime.questions('assistant')[0]!.state).toBe('pending')
+  expect(f.runtime.claimNext()).toBeUndefined()
+ })
+})
+
+it('binds a reference without assigning input and enforces its target for queries and changes',()=>{
+ const f=setup(),a=f.create('任务 A'),b=f.create('任务 B')
+ const {assistantInbox:inbox,router,routerContext}=createAssistantRuntime(f.db,f.owner)
+ const sessionId='assistant',q={sessionId,clientMessageId:'reference-a',content:'进度如何？',referenceTaskId:a.taskId}
+ expect(()=>inbox.admit({...q,taskId:b.taskId,expectedRevision:1,expectedControlRevision:1})).toThrow('invalid_assistant_input')
+ expect(()=>inbox.admit({...q,referenceTaskId:'missing'})).toThrow('assistant_task_scope_denied')
+ const {inputId,admissionId}=inbox.admit(q)
+ expect(inbox.get(admissionId)).toMatchObject({inputId,referenceTaskId:a.taskId,state:'pending_route'})
+ expect(inbox.pendingForRouter(sessionId)).toMatchObject([{inputId,referenceTaskId:a.taskId}])
+ expect(()=>inbox.admit({...q,referenceTaskId:b.taskId})).toThrow('assistant_event_conflict')
+ expect(()=>inbox.commit({sessionId,requestKey:'create',decisions:[{inputId,kind:'accept',title:'错误新建'}]})).toThrow('assistant_reference_mismatch')
+ expect(()=>inbox.commit({sessionId,requestKey:'move',decisions:[{inputId,kind:'attach',taskId:b.taskId,expectedRevision:1,expectedControlRevision:1}]})).toThrow('assistant_reference_mismatch')
+ const epoch=router.ensureEpoch({sourceSessionId:sessionId,modelRef:'fixture/model',policyRevision:1})
+ const batch=router.beginBatch(epoch,{inputIds:[inputId],manifest:{inputs:[inbox.get(admissionId)]}})
+ const lookup=(id:string)=>routerContext.search({sessionId,epochId:epoch.epochId,batchId:batch.batchId},{requestKey:'search-'+id,query:id}).snapshotId
+ const right=lookup(a.taskId),wrong=lookup(b.taskId)
+ const decision=(querySnapshotId:string)=>({sessionId,requestKey:batch.requestKey,decisions:[{inputId,kind:'query' as const,querySnapshotId}]})
+ router.storeProposal(batch,JSON.stringify(decision(right)))
+ expect(()=>inbox.commit(decision(wrong))).toThrow('assistant_reference_mismatch')
+ expect(inbox.commit(decision(right)).results[0]!.kind).toBe('query')
+ expect(inbox.timeline(sessionId).at(-1)!.content).toContain('任务 A')
+ expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM task_runs').get()?.n)).toBe(2)
+ expect(f.db.readTx(d=>d.prepare('SELECT * FROM assistant_input_ownership WHERE input_id=?').get(inputId))).toBeUndefined()
+})
+
+describe('linked stop receipts',()=>{
+ function stop(f:ReturnType<typeof setup>,taskId:string){
+  const source=f.inbox.admit({sessionId:'assistant',clientMessageId:crypto.randomUUID(),content:'先取消，告诉我实际查过没有',referenceTaskId:taskId})
+  const q={sessionId:'assistant',requestKey:crypto.randomUUID(),decisions:[{inputId:source.inputId,kind:'control' as const,taskId,controlIntent:'stop' as const,expectedRevision:1,expectedControlRevision:1}]}
+  expect(f.inbox.commit(q).duplicate).toBe(false)
+  expect(f.inbox.commit(q).duplicate).toBe(true)
+  const replies=f.inbox.timeline('assistant').filter(x=>x.kind==='reply'&&x.inputId===source.inputId)
+  expect(replies).toHaveLength(1)
+  expect(replies[0]!.content).toContain('仅停止了本地推进，未发送远端取消。')
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM action_transport_attempts').get()?.n)).toBe(0)
+  return replies[0]!.content
+ }
+ function recorded(f:ReturnType<typeof setup>,inputId:string,status:string,unknown:number){
+  f.db.writeTx(d=>{
+   d.prepare("INSERT OR IGNORE INTO mcp_connections(id,name,transport,config_json,created_at,updated_at) VALUES('local','fixture','stdio','{}',1,1)").run()
+   const trigger=d.prepare('SELECT trigger_id FROM assistant_inputs WHERE input_id=?').get(inputId)!.trigger_id
+   const key='assistant-bench-info:'+gatewayHash({sessionId:'assistant',inputId:trigger})
+   d.prepare(`INSERT INTO mcp_connection_calls(call_id,connection_id,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,native_call_id,outcome_unknown,archive_rel_path)
+    VALUES(?,'local','bench_info','assistant','{}',?,1,1,?,?,'test-receipt')`).run(crypto.randomUUID(),status,key,unknown)
+  })
+ }
+ it('does not infer never sent or borrow a sibling query receipt',()=>{
+  const f=setup(),other=f.create(),mine=f.create()
+  recorded(f,other.inputId,'ok',0)
+  expect(stop(f,mine.taskId)).toContain('未发现该任务的设备查询回执，无法确认是否已发出。')
+ })
+ it.each([['ok',0,'该任务曾收到 DCU 查询回执。'],['timeout',1,'该任务的 DCU 查询结果未确认'],['error',0,'该任务的 DCU 查询没有可确认的结果']] as const)('distinguishes %s DCU records', (state,unknown,label)=>{
+  const f=setup(),t=f.create()
+  recorded(f,t.inputId,state,unknown)
+  expect(stop(f,t.taskId)).toContain(label)
+ })
+ it('does not treat a shared trigger as authority to name either sibling as the reader',()=>{
+  const f=setup(),content='核对主机；核对设备',sessionId='assistant'
+  const a=f.inbox.admit({sessionId,clientMessageId:crypto.randomUUID(),content})
+  const r=f.inbox.commit({sessionId,requestKey:'two',decisions:[{inputId:a.inputId,intents:
+   content.split('；').map(quote=>({kind:'accept' as const,quote,title:quote}))}]})
+  recorded(f,a.inputId,'ok',0)
+  expect(stop(f,r.results[1]!.taskId!)).toContain('未发现该任务的设备查询回执')
+ })
+ it('does not conflate a previous unknown operation with a remote cancellation',()=>{
+  const f=setup(),t=f.create()
+  f.db.writeTx(d=>d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
+   VALUES('op','benchmark_run',?,1,'fixture','orig','local','unknown',1,1)`).run(t.taskId))
+  expect(stop(f,t.taskId)).toContain('该任务仍有待核对的操作，请按原请求核对。')
+  expect(f.db.readTx(d=>d.prepare('SELECT request_key,effect_state FROM ops_operations').all())).toEqual([{request_key:'orig',effect_state:'unknown'}])
+ })
 })

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "date": "2026-12-11",
+  "scope": "real DSH 0.2.3-alpha.4, production daemon CLI, separate UI-role public Admission, SQLite, native pi-ai HTTP/SSE loopback only",
+  "productionFrozen": true,
+  "newTests": {
+    "files": 3,
+    "passed": 10
+  },
+  "relatedRegression": {
+    "files": 5,
+    "passed": 35,
+    "overlappingNewCases": 4,
+    "uniqueCombined": 41
+  },
+  "checks": [
+    "UI exits; daemon Router and Worker independently reach waiting_user/acceptance_required",
+    "actual pi-ai armed transport proofs equal physical HTTP POST count",
+    "root Session event count unchanged and native writer available during daemon run",
+    "Router and active Worker native writer exclusive; available after SIGTERM",
+    "SIGSTOP owner not stolen; second daemon rejected",
+    "SIGKILL wire/charge unknown retained; new owner makes no automatic redispatch",
+    "active local model SIGTERM cancelled; charge remains unknown; writer and owner released",
+    "no cognition configuration and missing profile keep zero POST and pending original input",
+    "JS tag, 0644, symlink, traversal rejected before service construction without profile body disclosure",
+    "shutdown faults still attempt every stage; owner after model/effect/context cleanup"
+  ],
+  "limitations": [
+    "no real Magpie/model/205/hardware call",
+    "static existing pi-ai profile only; no dynamic provider config, DeepSeek account/official auth composition or hot reload",
+    "split UI manual Router retry and abandonUnknown still require persistent owner command seam; safe unavailable/owner rejection documented"
+  ],
+  "firstFailure": "test expected nonexistent ready_for_acceptance; corrected to existing waiting_user/acceptance_required without production change",
+  "files": {
+    "typecheck.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39",
+    "vitest-final.log": "e99fc6f580b2968ab0e544ff079f2851b632d7358b69201c141b67d200706377",
+    "vitest-first.log": "98cfbb71f4f980cf7d0e0e009d304198a34898fe99b108cf15420e9b7b63a9c0",
+    "vitest-regression.log": "54f1a4e8c07e09e6acd4b42ee4ed37a3d5f8db1ae6406a09ec5601a0785b8c21",
+    "vitest-second.log": "e8f527d73c143153fdd8bc5d1a4884ec4d0c52f2e7a25a957e26f938d19dada9",
+    "vitest-shutdown.log": "6384297a444d9e30c5a03a0af6515d9a3bc600b023e7ec8a1c1fe9c714d7ffe6"
+  }
+}

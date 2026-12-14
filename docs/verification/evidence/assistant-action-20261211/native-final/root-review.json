@@ -1,0 +1,85 @@
+{
+  "offline": true,
+  "actualModelFixtureHttpRequests": 17,
+  "nativeUiRpcs": 147,
+  "uniqueOperation": "action-op:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+  "uniqueOriginalKey": "action:d1ce14c4-86e8-4577-86b5-79d6a6588cd5",
+  "startCount": 1,
+  "effectReceipts": 2,
+  "layout": [
+    {
+      "file": "actions-native-preview.png",
+      "titleLeft": 300,
+      "inputHubLeft": 296,
+      "rootScrollLeft": 0,
+      "overflow": "clip",
+      "stableFrames": 2
+    },
+    {
+      "file": "actions-exit-with-resource-retained.png",
+      "titleLeft": 300,
+      "inputHubLeft": 296,
+      "rootScrollLeft": 0,
+      "overflow": "clip",
+      "stableFrames": 2
+    },
+    {
+      "file": "actions-restored-report-accepted.png",
+      "titleLeft": 300,
+      "inputHubLeft": 296,
+      "rootScrollLeft": 0,
+      "overflow": "clip",
+      "stableFrames": 2
+    },
+    {
+      "file": "actions-restored-released-and-accepted.png",
+      "titleLeft": 300,
+      "inputHubLeft": 296,
+      "rootScrollLeft": 0,
+      "overflow": "clip",
+      "stableFrames": 2
+    }
+  ],
+  "files": [
+    {
+      "file": "actions-exit-with-resource-retained.png",
+      "bytes": 181672,
+      "sha256": "19205829a960e9347f2f7a9ee36062ebdd24701c762f15accc79320232ad6c7c"
+    },
+    {
+      "file": "actions-restored-released-and-accepted.png",
+      "bytes": 185862,
+      "sha256": "70ebbecb52adcde5b0ac619901513bf94dcd598fa0c00ed0e131720846c14264"
+    },
+    {
+      "file": "model-wire-evidence.json",
+      "bytes": 446328,
+      "sha256": "648d08bfbee7b1059862a7403ceb9a788ebf0d66feb08eb0a5edd5fc3379d211"
+    },
+    {
+      "file": "public-rpc-and-audit-evidence.json",
+      "bytes": 5164208,
+      "sha256": "a026c325c3258006a1e32e435e78210d069e40712cae29898bcc36d604339385"
+    },
+    {
+      "file": "actions-restored-report-accepted.png",
+      "bytes": 199312,
+      "sha256": "1d6e1dbb30f3f19093346fce283d23d2bbad5c06fa4b28edfba0a7c36947b419"
+    },
+    {
+      "file": "actions-native-preview.png",
+      "bytes": 180424,
+      "sha256": "fb84f1937777756dec45a8ce37f294c6751ba796dcaf9b2008ed9853a28ba6d1"
+    },
+    {
+      "file": "native-layout-evidence.json",
+      "bytes": 394161,
+      "sha256": "d0e81f44492a17e4815f7fb7d7851de2e982a4ed98d60e5236493f4c6b5ebfc4"
+    },
+    {
+      "file": "mcp-wire-evidence.json",
+      "bytes": 71162,
+      "sha256": "d1c92aa9571093356dc7406e592899c61664e4d09d8b3060204c168697649cb6"
+    }
+  ]
+}

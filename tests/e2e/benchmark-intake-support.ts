@@ -3,7 +3,6 @@ import {expect,type Page,type Locator} from '@playwright/test'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {join} from 'node:path'
-import {nativeComposer} from './m9-support.ts'
 import {invoke} from './m10-support.ts'
 
 // Only intent classification is synthetic. Production code resolves the literal
@@ -48,10 +47,10 @@ export async function benchmarkRouter(){
 }
 
 export async function submitBenchmark(page:Page,sessionId:string,text:string){
- await nativeComposer(page).fill(text)
+ await page.getByLabel('运维助手消息',{exact:true}).fill(text)
  const [response]=await Promise.all([
   page.waitForResponse(r=>r.url().endsWith('/api/cluskit.ui/admitAssistant')&&r.request().method()==='POST'),
-  page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click(),
+  page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click(),
  ])
  const request=response.request().postDataJSON().payload.args.request
  expect(request).toMatchObject({sessionId,content:text,clientMessageId:expect.any(String)})

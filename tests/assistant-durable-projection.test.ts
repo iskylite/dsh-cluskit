@@ -18,7 +18,7 @@ async function fixture(split=false){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'No model'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  if(split)writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
  await ctx.plugin(Ops)

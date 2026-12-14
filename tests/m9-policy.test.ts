@@ -87,7 +87,7 @@ it('keeps an in-flight bound Worker AgentLoop model streaming; applies zero-mode
   await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'M9 fixture'})
   await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
-  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+  await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
   await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
   await ctx.plugin(Ops)
   ctx.llm.registerAdapter([provider],new Adapter())
@@ -175,7 +175,7 @@ it('counts signed acceptances independently of bounded recent history and locate
  }finally{db.close();rmSync(path,{recursive:true,force:true})}
 })
 
-it.each([false,true])('opens the exact durable assistant without claiming its writer and only repairs the registered group title outside quarantine (quarantined=%s)', async(quarantined)=>{
+it.each([false,true])('opens the exact durable assistant without claiming its writer or changing its registered group title (quarantined=%s)', async(quarantined)=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-writer-held-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis',dsh),writer=new Context(),reader=new Context()
@@ -209,8 +209,8 @@ it.each([false,true])('opens the exact durable assistant without claiming its wr
   const host=installOpsUiHost(reader)
   await expect(reader.sessionPersistence.open(sessionId,'write')).rejects.toMatchObject({name:'SessionAlreadyOwnedError'})
   expect(await host.openAssistant()).toEqual({sessionId,workspaceId:workspace.id})
-  expect(setTitle).toHaveBeenCalledTimes(quarantined?0:1)
-  expect(workspace.title).toBe(quarantined?'个人运维助手':'运维助手')
+  expect(setTitle).not.toHaveBeenCalled()
+  expect(workspace.title).toBe('个人运维助手')
   expect(reader.sessions.get(sessionId)).toBeUndefined() // navigation did not resume the Agent
   expect((await held.read()).events.map((e:any)=>e.type)).toEqual(['turn/start']) // no recovery writes
   await expect(reader.sessionPersistence.open(sessionId,'write')).rejects.toMatchObject({name:'SessionAlreadyOwnedError'})
@@ -221,7 +221,7 @@ it.each([false,true])('opens the exact durable assistant without claiming its wr
  }
 })
 
-it('reuses the assistant workspace and retires the old sidebar group title instead of adding a group',async()=>{
+it('does not attach an ungrouped assistant to an existing workspace sharing its cwd',async()=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-m9-retitle-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis',dsh),writer=new Context(),reader=new Context()
@@ -251,11 +251,10 @@ it('reuses the assistant workspace and retires the old sidebar group title inste
   // 旧版本遗留：助手目录上已有工作区，标题仍是「运维工作区」。
   const stale=await reader.workspaceRegistry.create(cwd,'运维工作区')
   const host=installOpsUiHost(reader)
-  expect(await host.openAssistant()).toEqual({sessionId,workspaceId:stale.id})
-  expect(stale.title).toBe('运维助手')
-  // 重复打开只会复用同一实体，侧栏不会多出一行分组。
-  expect(await host.openAssistant()).toEqual({sessionId,workspaceId:stale.id})
-  expect(reader.workspaceRegistry.list().map((w:any)=>[w.path,w.title])).toEqual([[cwd,'运维助手']])
+  expect(await host.openAssistant()).toEqual({sessionId})
+  expect(await host.openAssistant()).toEqual({sessionId})
+  expect(stale.sessionIds).toEqual([])
+  expect(reader.workspaceRegistry.list().map((w:any)=>[w.path,w.title])).toEqual([[cwd,'运维工作区']])
  }finally{
   await held?.close();await reader.fiber.dispose();await writer.fiber.dispose()
   if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior

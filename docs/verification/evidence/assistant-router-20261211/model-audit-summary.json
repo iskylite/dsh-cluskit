@@ -1,0 +1,230 @@
+{
+  "generatedAt": "2026-12-10T19:58:13.665Z",
+  "method": "Read-only re-audit of original JSON evidence; no model requests or SQL writes.",
+  "scenes": [
+    {
+      "file": "group-mxflash.json",
+      "sha256": "83e635a3f0e3561f557fb87030fd49c493ce7925969d621184c696f9e4b189ba",
+      "status": "passed",
+      "model": "group/mxflash",
+      "reasoning": "provider-default",
+      "roles": {
+        "router": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 1,
+          "unknown": 3,
+          "reserved": 0,
+          "unknownReservedTokens": 67451
+        },
+        "worker": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 2,
+          "unknown": 2,
+          "reserved": 0,
+          "unknownReservedTokens": 29300
+        }
+      },
+      "querySnapshots": 4,
+      "tasks": 2,
+      "taskStates": [
+        {
+          "id": "f8e09283-369d-4829-9330-c3bc7a30157c",
+          "status": "interrupted",
+          "control": "pause"
+        },
+        {
+          "id": "a51e25a2-37f6-4711-8a26-ef87fa5d131a",
+          "status": "waiting_user",
+          "control": "run"
+        }
+      ],
+      "cleanup": "Historical scene finally cleanup; current process audit found no acceptance processes."
+    },
+    {
+      "file": "group-deekseek-flash-initial-failed.json",
+      "sha256": "31207b44d9346a05f17d0f04b8fbb9c00b9858876114a27024a415ecfc963644",
+      "status": "failed",
+      "model": "group/deekseek-flash",
+      "reasoning": "provider-default",
+      "roles": {
+        "router": {
+          "posts": 1,
+          "wires": 1,
+          "charges": 1,
+          "armedProofs": 1,
+          "known": 1,
+          "unknown": 0,
+          "reserved": 0,
+          "unknownReservedTokens": 0
+        },
+        "worker": {
+          "posts": 0,
+          "wires": 0,
+          "charges": 0,
+          "armedProofs": 0,
+          "known": 0,
+          "unknown": 0,
+          "reserved": 0,
+          "unknownReservedTokens": 0
+        }
+      },
+      "querySnapshots": 1,
+      "tasks": 0,
+      "taskStates": [],
+      "cleanup": "Historical scene finally cleanup; current process audit found no acceptance processes."
+    },
+    {
+      "file": "group-deekseek-flash-after-preflight.json",
+      "sha256": "ace5aa6940e205e8f2c0df3f0305ef3e85a6a40a9ce93f3528e6a680118eaf39",
+      "status": "passed",
+      "model": "group/deekseek-flash",
+      "reasoning": "provider-default",
+      "roles": {
+        "router": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 0,
+          "unknown": 4,
+          "reserved": 0,
+          "unknownReservedTokens": 71166
+        },
+        "worker": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 0,
+          "unknown": 4,
+          "reserved": 0,
+          "unknownReservedTokens": 47322
+        }
+      },
+      "querySnapshots": 4,
+      "tasks": 2,
+      "taskStates": [
+        {
+          "id": "e5c2fae8-7380-4cc9-9395-73e79fee41cc",
+          "status": "interrupted",
+          "control": "pause"
+        },
+        {
+          "id": "d30522fd-474c-449d-ab6c-5573cde61540",
+          "status": "waiting_user",
+          "control": "run"
+        }
+      ],
+      "cleanup": {
+        "hostStopped": true,
+        "forwarderClosed": true,
+        "temporaryProfileRemoved": true
+      }
+    },
+    {
+      "file": "workbuddy-deepseek-v4.1-flash-length-failed.json",
+      "sha256": "762620bbc5cfc27b76caf03ee4c17582ae1499f637239803a9942600081c6647",
+      "status": "failed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "reasoning": "provider-default",
+      "roles": {
+        "router": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 0,
+          "unknown": 4,
+          "reserved": 0,
+          "unknownReservedTokens": 72299
+        },
+        "worker": {
+          "posts": 2,
+          "wires": 2,
+          "charges": 2,
+          "armedProofs": 2,
+          "known": 0,
+          "unknown": 2,
+          "reserved": 0,
+          "unknownReservedTokens": 23870
+        }
+      },
+      "querySnapshots": 4,
+      "tasks": 1,
+      "taskStates": [
+        {
+          "id": "af9c5ea2-c63a-4b3c-af70-da694a6c02a8",
+          "status": "waiting_user",
+          "control": "run"
+        }
+      ],
+      "cleanup": {
+        "hostStopped": true,
+        "forwarderClosed": true,
+        "temporaryProfileRemoved": true
+      }
+    },
+    {
+      "file": "workbuddy-deepseek-v4.1-flash-explicit-none.json",
+      "sha256": "e38f1a92c5d2bc944c3fb4e529a71aa9e6cf235e5a836cdc9725716fc92eba69",
+      "status": "passed",
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "reasoning": "none",
+      "roles": {
+        "router": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 1,
+          "unknown": 3,
+          "reserved": 0,
+          "unknownReservedTokens": 56351
+        },
+        "worker": {
+          "posts": 4,
+          "wires": 4,
+          "charges": 4,
+          "armedProofs": 4,
+          "known": 1,
+          "unknown": 3,
+          "reserved": 0,
+          "unknownReservedTokens": 36327
+        }
+      },
+      "querySnapshots": 4,
+      "tasks": 2,
+      "taskStates": [
+        {
+          "id": "acfb51a2-0f3b-4ba1-a0c7-fe25a1f9f810",
+          "status": "interrupted",
+          "control": "pause"
+        },
+        {
+          "id": "17060d95-79a2-4c36-9ea7-0531ee5f352a",
+          "status": "waiting_user",
+          "control": "run"
+        }
+      ],
+      "cleanup": {
+        "hostStopped": true,
+        "forwarderClosed": true,
+        "temporaryProfileRemoved": true
+      }
+    }
+  ],
+  "totals": {
+    "router": 17,
+    "worker": 14,
+    "known": 6,
+    "unknown": 25,
+    "unknownReservedTokens": 404086,
+    "posts": 31
+  }
+}

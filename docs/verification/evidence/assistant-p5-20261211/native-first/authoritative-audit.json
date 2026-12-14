@@ -1,0 +1,414 @@
+{
+  "phase": "native disabling prevents any new health submission",
+  "tables": {
+    "ops_assets": [
+      {
+        "object_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "kind": "node",
+        "display_name": "health-observation-node",
+        "physical_key": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "lifecycle_state": "debugging",
+        "health_state": "unknown",
+        "health_sampled_at": null,
+        "source_mode": "discovered",
+        "revision": 3,
+        "created_at": 1796971368667,
+        "updated_at": 1796971368687
+      }
+    ],
+    "tasks": [
+      {
+        "id": "85411842-a237-479a-bb63-90c1df284612",
+        "session_id": "session-cluskit-0b1e280c-78d7-4a41-81cd-b2080ff95ba6",
+        "anchor_turn_id": null,
+        "task_kind": "benchmark",
+        "title": "节点健康观察设置",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "waiting_user",
+        "status_reason": "approval_required",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796971368978,
+        "updated_at": 1796971369185
+      },
+      {
+        "id": "ed7a6af9-4629-4c6f-af15-aa01210b68c2",
+        "session_id": "session-cluskit-0b1e280c-78d7-4a41-81cd-b2080ff95ba6",
+        "anchor_turn_id": null,
+        "task_kind": "incident",
+        "title": "NHC 健康告警：待人工调查",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "waiting_user",
+        "status_reason": "input_required",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796971374124,
+        "updated_at": 1796971374124
+      }
+    ],
+    "task_runs": [],
+    "run_assignments": [],
+    "run_model_charges": [],
+    "router_model_charges": [],
+    "health_rules": [
+      {
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "assistant_id": "assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "category": "nhc",
+        "physical_key": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "source_pin_json": "{\"connectionId\":\"e29925b2-5ebd-4f14-a1e0-dce57d906428\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"}",
+        "config_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0}",
+        "revision": 3,
+        "enabled": 0,
+        "generation": 1,
+        "next_due_at": null,
+        "created_at": 1796971373189,
+        "updated_at": 1796971377308
+      }
+    ],
+    "health_rule_actions": [
+      {
+        "request_key": "0dcbcd0e-a5c1-44c4-bef7-6e2ce1c8a130",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "save",
+        "params_digest": "86f6977aa0f6da2a8ab75d8c27171c6df136b1a988ee4915fed429a30fb73b81",
+        "receipt_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0,\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"targetRef\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"targetName\":\"health-observation-node\",\"physicalKey\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"sourcePin\":{\"connectionId\":\"e29925b2-5ebd-4f14-a1e0-dce57d906428\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"},\"revision\":1,\"generation\":1,\"enabled\":false,\"nextDueAt\":null,\"previewDigest\":\"b4f7d478327696d869724a76ef20593e2f5460f8555e1837e128c2aec446107f\"}",
+        "created_at": 1796971373189
+      },
+      {
+        "request_key": "4eef1f80-d84f-4985-bf0d-8fee9c7218a5",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "enable",
+        "params_digest": "ac9a670b7953781920ebd27c0b9fc83b30cb245346b382f9268c2b011364e649",
+        "receipt_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0,\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"targetRef\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"targetName\":\"health-observation-node\",\"physicalKey\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"sourcePin\":{\"connectionId\":\"e29925b2-5ebd-4f14-a1e0-dce57d906428\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"},\"revision\":2,\"generation\":1,\"enabled\":true,\"nextDueAt\":1796971673291,\"previewDigest\":\"d6d7366f955d8300c235fc572edd0b2b20bb3400d59993e70003427ae25574f4\"}",
+        "created_at": 1796971373291
+      },
+      {
+        "request_key": "4c50b7f7-aeee-4c9c-a718-f0f3d3e1f659",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "sample",
+        "params_digest": "54cd6c8cb9cdb03425c51a2d7c089298a426a11ef4033814d11b1b5e4ad92b4e",
+        "receipt_json": "{\"occurrenceId\":\"health-sample:7318d113-13a8-4b33-b911-a2615dffcf5d\",\"sourceKey\":\"manual:4c50b7f7-aeee-4c9c-a718-f0f3d3e1f659\",\"state\":\"queued\"}",
+        "created_at": 1796971373340
+      },
+      {
+        "request_key": "f222c96c-5d08-43ee-bfcd-a18ac933c603",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "sample",
+        "params_digest": "3c6b0b2b8c35021d50b934166d3a7e69667017acca2b9e9e4ef2e7d5a8c92a6c",
+        "receipt_json": "{\"occurrenceId\":\"health-sample:68b0f63b-febd-42e7-8cd0-2261e13c0b3c\",\"sourceKey\":\"manual:f222c96c-5d08-43ee-bfcd-a18ac933c603\",\"state\":\"queued\"}",
+        "created_at": 1796971374523
+      },
+      {
+        "request_key": "5e9f7739-a926-4a8d-bfc9-4872cc4a8d36",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "sample",
+        "params_digest": "504957f96c493c8966dfddb1ae2f5fe403ce829ba3d5bbee261eec08225d0c54",
+        "receipt_json": "{\"occurrenceId\":\"health-sample:b404266d-be21-4305-b3c5-f945ca6d74df\",\"sourceKey\":\"manual:5e9f7739-a926-4a8d-bfc9-4872cc4a8d36\",\"state\":\"queued\"}",
+        "created_at": 1796971375458
+      },
+      {
+        "request_key": "edc0b269-0a9f-463b-8db3-011dca4552af",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "sample",
+        "params_digest": "0c3596c16c3c2f22996a11e2d0bf70f9426866a079578762ea9a67c10d30602a",
+        "receipt_json": "{\"occurrenceId\":\"health-sample:309c3de6-0fed-4a85-b0f8-c7b5cd4e2df9\",\"sourceKey\":\"manual:edc0b269-0a9f-463b-8db3-011dca4552af\",\"state\":\"queued\"}",
+        "created_at": 1796971376391
+      },
+      {
+        "request_key": "652b4236-96f2-4f3b-b989-8cf3e7d0b81f",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "kind": "enable",
+        "params_digest": "8f0876980a6ebcaa5eb7e79289f34b7a7fcd95b84df4c75559f735491aa1f0d5",
+        "receipt_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0,\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"targetRef\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"targetName\":\"health-observation-node\",\"physicalKey\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"sourcePin\":{\"connectionId\":\"e29925b2-5ebd-4f14-a1e0-dce57d906428\",\"revision\":1,\"connectionRevision\":1,\"toolDigest\":\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\",\"toolName\":\"nhc\"},\"revision\":3,\"generation\":1,\"enabled\":false,\"nextDueAt\":null,\"previewDigest\":\"804db464672143b57ab7a1a3879291e171dcdc2e11dc4c026667a1d747b43f45\"}",
+        "created_at": 1796971377308
+      }
+    ],
+    "health_occurrences": [
+      {
+        "occurrence_id": "health-sample:7318d113-13a8-4b33-b911-a2615dffcf5d",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "generation": 1,
+        "source_key": "manual:4c50b7f7-aeee-4c9c-a718-f0f3d3e1f659",
+        "nhc_request_key": "health-nhc:4b26d91010fb6e6cd32866d9f618e6102359efc05ada9b3f86ce6aadfb18e8c1",
+        "scheduled_at": 1796971373340,
+        "created_at": 1796971373340,
+        "state": "complete",
+        "evidence_id": "382b6911-acf8-410c-9565-7415ec98e064",
+        "sampled_at": 1796971374120,
+        "health": "unhealthy",
+        "processed_at": 1796971374123,
+        "last_lookup_at": 0,
+        "reason": null,
+        "episode_id": "health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855",
+        "rule_snapshot_json": "{\"rule_id\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"assistant_id\":\"assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448\",\"target_ref\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"category\":\"nhc\",\"physical_key\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"source_pin_json\":\"{\\\"connectionId\\\":\\\"e29925b2-5ebd-4f14-a1e0-dce57d906428\\\",\\\"revision\\\":1,\\\"connectionRevision\\\":1,\\\"toolDigest\\\":\\\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\\\",\\\"toolName\\\":\\\"nhc\\\"}\",\"config_json\":\"{\\\"category\\\":\\\"nhc\\\",\\\"onUnhealthy\\\":\\\"open_incident\\\",\\\"intervalMs\\\":300000,\\\"freshnessMs\\\":300000,\\\"unhealthyCount\\\":1,\\\"recoveryCount\\\":1,\\\"recoveryWindowMs\\\":0}\",\"revision\":2,\"enabled\":1,\"generation\":1,\"next_due_at\":1796971673291,\"created_at\":1796971373189,\"updated_at\":1796971373291}"
+      },
+      {
+        "occurrence_id": "health-sample:68b0f63b-febd-42e7-8cd0-2261e13c0b3c",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "generation": 1,
+        "source_key": "manual:f222c96c-5d08-43ee-bfcd-a18ac933c603",
+        "nhc_request_key": "health-nhc:2e0eb5e87f1feaeb9fa89a0dfe9e96fc4ad580181d69928767132ace586f68bf",
+        "scheduled_at": 1796971374523,
+        "created_at": 1796971374523,
+        "state": "complete",
+        "evidence_id": "db975959-4cef-4e3e-9503-aa01de7f3778",
+        "sampled_at": 1796971375124,
+        "health": "unhealthy",
+        "processed_at": 1796971375126,
+        "last_lookup_at": 0,
+        "reason": null,
+        "episode_id": "health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855",
+        "rule_snapshot_json": "{\"rule_id\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"assistant_id\":\"assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448\",\"target_ref\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"category\":\"nhc\",\"physical_key\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"source_pin_json\":\"{\\\"connectionId\\\":\\\"e29925b2-5ebd-4f14-a1e0-dce57d906428\\\",\\\"revision\\\":1,\\\"connectionRevision\\\":1,\\\"toolDigest\\\":\\\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\\\",\\\"toolName\\\":\\\"nhc\\\"}\",\"config_json\":\"{\\\"category\\\":\\\"nhc\\\",\\\"onUnhealthy\\\":\\\"open_incident\\\",\\\"intervalMs\\\":300000,\\\"freshnessMs\\\":300000,\\\"unhealthyCount\\\":1,\\\"recoveryCount\\\":1,\\\"recoveryWindowMs\\\":0}\",\"revision\":2,\"enabled\":1,\"generation\":1,\"next_due_at\":1796971673291,\"created_at\":1796971373189,\"updated_at\":1796971373291}"
+      },
+      {
+        "occurrence_id": "health-sample:b404266d-be21-4305-b3c5-f945ca6d74df",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "generation": 1,
+        "source_key": "manual:5e9f7739-a926-4a8d-bfc9-4872cc4a8d36",
+        "nhc_request_key": "health-nhc:4c4cab7775a9f24c3ac231d28d3a0306b71dc7e5d94b0d81754de53b5b49fb29",
+        "scheduled_at": 1796971375458,
+        "created_at": 1796971375458,
+        "state": "complete",
+        "evidence_id": "1bd1cd42-127f-480f-8c16-28ce77b7a4b4",
+        "sampled_at": 1796971376116,
+        "health": "healthy",
+        "processed_at": 1796971376119,
+        "last_lookup_at": 0,
+        "reason": null,
+        "episode_id": "health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855",
+        "rule_snapshot_json": "{\"rule_id\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"assistant_id\":\"assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448\",\"target_ref\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"category\":\"nhc\",\"physical_key\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"source_pin_json\":\"{\\\"connectionId\\\":\\\"e29925b2-5ebd-4f14-a1e0-dce57d906428\\\",\\\"revision\\\":1,\\\"connectionRevision\\\":1,\\\"toolDigest\\\":\\\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\\\",\\\"toolName\\\":\\\"nhc\\\"}\",\"config_json\":\"{\\\"category\\\":\\\"nhc\\\",\\\"onUnhealthy\\\":\\\"open_incident\\\",\\\"intervalMs\\\":300000,\\\"freshnessMs\\\":300000,\\\"unhealthyCount\\\":1,\\\"recoveryCount\\\":1,\\\"recoveryWindowMs\\\":0}\",\"revision\":2,\"enabled\":1,\"generation\":1,\"next_due_at\":1796971673291,\"created_at\":1796971373189,\"updated_at\":1796971373291}"
+      },
+      {
+        "occurrence_id": "health-sample:309c3de6-0fed-4a85-b0f8-c7b5cd4e2df9",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "generation": 1,
+        "source_key": "manual:edc0b269-0a9f-463b-8db3-011dca4552af",
+        "nhc_request_key": "health-nhc:8d2aaa50e46040a36c2fa23c65d62ceb1e068a51477b81155e63c7c4eafba97f",
+        "scheduled_at": 1796971376391,
+        "created_at": 1796971376391,
+        "state": "complete",
+        "evidence_id": "a64219be-c1c2-4214-8602-d08c33c83c81",
+        "sampled_at": 1796971377109,
+        "health": "unhealthy",
+        "processed_at": 1796971377111,
+        "last_lookup_at": 0,
+        "reason": null,
+        "episode_id": "health-episode:da538005-5088-4d91-a87a-2e0f6d22bc74",
+        "rule_snapshot_json": "{\"rule_id\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"assistant_id\":\"assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448\",\"target_ref\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"category\":\"nhc\",\"physical_key\":\"node:b76e67ed-e52c-45c1-aea6-c91e4c28b076\",\"source_pin_json\":\"{\\\"connectionId\\\":\\\"e29925b2-5ebd-4f14-a1e0-dce57d906428\\\",\\\"revision\\\":1,\\\"connectionRevision\\\":1,\\\"toolDigest\\\":\\\"b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2\\\",\\\"toolName\\\":\\\"nhc\\\"}\",\"config_json\":\"{\\\"category\\\":\\\"nhc\\\",\\\"onUnhealthy\\\":\\\"open_incident\\\",\\\"intervalMs\\\":300000,\\\"freshnessMs\\\":300000,\\\"unhealthyCount\\\":1,\\\"recoveryCount\\\":1,\\\"recoveryWindowMs\\\":0}\",\"revision\":2,\"enabled\":1,\"generation\":1,\"next_due_at\":1796971673291,\"created_at\":1796971373189,\"updated_at\":1796971373291}"
+      }
+    ],
+    "health_states": [
+      {
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "physical_key": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "category": "nhc",
+        "last_sample_at": 1796971377109,
+        "bad_count": 1,
+        "bad_since": 1796971377109,
+        "good_count": 0,
+        "good_since": null,
+        "last_rule_revision": 2,
+        "active_episode_id": "health-episode:da538005-5088-4d91-a87a-2e0f6d22bc74"
+      }
+    ],
+    "health_episodes": [
+      {
+        "episode_id": "health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855",
+        "assistant_id": "assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "physical_key": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "category": "nhc",
+        "fingerprint": "81f9cdd3dcab1251ed4d02d8521646455e3c4a98bd30360babf3eef3b01f41fd",
+        "state": "resolved",
+        "first_sample_at": 1796971374120,
+        "last_sample_at": 1796971376116,
+        "resolved_at": 1796971376116,
+        "previous_episode_id": null,
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "config_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0}",
+        "cause_json": "{\"kind\":\"health_episode\",\"sourceKey\":\"manual:4c50b7f7-aeee-4c9c-a718-f0f3d3e1f659\",\"evidenceId\":\"382b6911-acf8-410c-9565-7415ec98e064\",\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"ruleRevision\":2}",
+        "incident_id": "incident:5d48bc2a-b676-4e95-b70a-e7517a4b0eea",
+        "task_id": "ed7a6af9-4629-4c6f-af15-aa01210b68c2",
+        "incident_cause_json": "{\"kind\":\"health_episode\",\"episodeId\":\"health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855\",\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"ruleRevision\":2,\"sourceKey\":\"manual:4c50b7f7-aeee-4c9c-a718-f0f3d3e1f659\",\"evidenceId\":\"382b6911-acf8-410c-9565-7415ec98e064\",\"action\":\"open_investigation_only\"}"
+      },
+      {
+        "episode_id": "health-episode:da538005-5088-4d91-a87a-2e0f6d22bc74",
+        "assistant_id": "assistant-059ff8a0-68df-4d55-ac57-55e2ecc01448",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "physical_key": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "category": "nhc",
+        "fingerprint": "81f9cdd3dcab1251ed4d02d8521646455e3c4a98bd30360babf3eef3b01f41fd",
+        "state": "active",
+        "first_sample_at": 1796971377109,
+        "last_sample_at": 1796971377109,
+        "resolved_at": null,
+        "previous_episode_id": "health-episode:01a08f3a-2fde-4a73-b533-59c2046e0855",
+        "rule_id": "health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83",
+        "rule_revision": 2,
+        "config_json": "{\"category\":\"nhc\",\"onUnhealthy\":\"open_incident\",\"intervalMs\":300000,\"freshnessMs\":300000,\"unhealthyCount\":1,\"recoveryCount\":1,\"recoveryWindowMs\":0}",
+        "cause_json": "{\"kind\":\"health_episode\",\"sourceKey\":\"manual:edc0b269-0a9f-463b-8db3-011dca4552af\",\"evidenceId\":\"a64219be-c1c2-4214-8602-d08c33c83c81\",\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"ruleRevision\":2}",
+        "incident_id": "incident:5d48bc2a-b676-4e95-b70a-e7517a4b0eea",
+        "task_id": "ed7a6af9-4629-4c6f-af15-aa01210b68c2",
+        "incident_cause_json": "{\"kind\":\"health_episode\",\"episodeId\":\"health-episode:da538005-5088-4d91-a87a-2e0f6d22bc74\",\"ruleId\":\"health-rule:a825ed11-a986-4fc9-8bb1-375c400f2c83\",\"ruleRevision\":2,\"sourceKey\":\"manual:edc0b269-0a9f-463b-8db3-011dca4552af\",\"evidenceId\":\"a64219be-c1c2-4214-8602-d08c33c83c81\",\"action\":\"open_investigation_only\"}"
+      }
+    ],
+    "incidents": [
+      {
+        "incident_id": "incident:5d48bc2a-b676-4e95-b70a-e7517a4b0eea",
+        "task_id": "ed7a6af9-4629-4c6f-af15-aa01210b68c2",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "current_step": 1,
+        "observe_only": 1,
+        "parts_replaced": 0,
+        "nhc_evidence_id": null,
+        "status": "open",
+        "revision": 1,
+        "created_at": 1796971374124,
+        "updated_at": 1796971374124
+      }
+    ],
+    "incident_qualification": [
+      {
+        "incident_id": "incident:5d48bc2a-b676-4e95-b70a-e7517a4b0eea",
+        "previous_state": null,
+        "original_operation_id": null,
+        "maintained_at": null,
+        "replaced_at": null,
+        "closed_at": null,
+        "confirmed_hypothesis_id": null,
+        "recheck_attempt_id": null
+      }
+    ],
+    "nhc_checks": [
+      {
+        "check_id": "2d21cabc-35e6-445d-81f4-ef10ef92c636",
+        "request_key": "health-nhc:4b26d91010fb6e6cd32866d9f618e6102359efc05ada9b3f86ce6aadfb18e8c1",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "generation": 1,
+        "binding_revision": 1,
+        "connection_id": "e29925b2-5ebd-4f14-a1e0-dce57d906428",
+        "connection_revision": 1,
+        "tool_digest": "b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2",
+        "scope_digest": "385787b667647de81271525d7a57e49166788b9437e06e828ea650c59213808d",
+        "addresses_json": "[\"192.0.2.25\"]",
+        "requested_at": 1796971374096,
+        "request_digest": "bf7c28e8de9dab28bafa72554a7c208e8eed3757d323ef9bd60578d08e3e9a26",
+        "evidence_id": "382b6911-acf8-410c-9565-7415ec98e064",
+        "tool_name": "nhc"
+      },
+      {
+        "check_id": "a2c3a0c1-58d1-46d4-a1f3-d370e317b20b",
+        "request_key": "health-nhc:2e0eb5e87f1feaeb9fa89a0dfe9e96fc4ad580181d69928767132ace586f68bf",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "generation": 1,
+        "binding_revision": 1,
+        "connection_id": "e29925b2-5ebd-4f14-a1e0-dce57d906428",
+        "connection_revision": 1,
+        "tool_digest": "b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2",
+        "scope_digest": "385787b667647de81271525d7a57e49166788b9437e06e828ea650c59213808d",
+        "addresses_json": "[\"192.0.2.25\"]",
+        "requested_at": 1796971375098,
+        "request_digest": "bf7c28e8de9dab28bafa72554a7c208e8eed3757d323ef9bd60578d08e3e9a26",
+        "evidence_id": "db975959-4cef-4e3e-9503-aa01de7f3778",
+        "tool_name": "nhc"
+      },
+      {
+        "check_id": "56a21edf-ac5b-42a6-9005-5ad0de89a3d2",
+        "request_key": "health-nhc:4c4cab7775a9f24c3ac231d28d3a0306b71dc7e5d94b0d81754de53b5b49fb29",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "generation": 1,
+        "binding_revision": 1,
+        "connection_id": "e29925b2-5ebd-4f14-a1e0-dce57d906428",
+        "connection_revision": 1,
+        "tool_digest": "b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2",
+        "scope_digest": "385787b667647de81271525d7a57e49166788b9437e06e828ea650c59213808d",
+        "addresses_json": "[\"192.0.2.25\"]",
+        "requested_at": 1796971376098,
+        "request_digest": "bf7c28e8de9dab28bafa72554a7c208e8eed3757d323ef9bd60578d08e3e9a26",
+        "evidence_id": "1bd1cd42-127f-480f-8c16-28ce77b7a4b4",
+        "tool_name": "nhc"
+      },
+      {
+        "check_id": "e688a85a-ad67-44b2-9197-27c09f38d90c",
+        "request_key": "health-nhc:8d2aaa50e46040a36c2fa23c65d62ceb1e068a51477b81155e63c7c4eafba97f",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "generation": 1,
+        "binding_revision": 1,
+        "connection_id": "e29925b2-5ebd-4f14-a1e0-dce57d906428",
+        "connection_revision": 1,
+        "tool_digest": "b2f0baa4617230c5e51e1ab48c23524b0f817893b1c966fdfa5987269dee58c2",
+        "scope_digest": "385787b667647de81271525d7a57e49166788b9437e06e828ea650c59213808d",
+        "addresses_json": "[\"192.0.2.25\"]",
+        "requested_at": 1796971377099,
+        "request_digest": "bf7c28e8de9dab28bafa72554a7c208e8eed3757d323ef9bd60578d08e3e9a26",
+        "evidence_id": "a64219be-c1c2-4214-8602-d08c33c83c81",
+        "tool_name": "nhc"
+      }
+    ],
+    "nhc_evidences": [
+      {
+        "evidence_id": "382b6911-acf8-410c-9565-7415ec98e064",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "health": "unhealthy",
+        "evidence_call_id": "2d21cabc-35e6-445d-81f4-ef10ef92c636",
+        "evidence_sha256": "6f93feab27833010e2faf98b30757e250bce5264f5b840516cc444f98d863ac3",
+        "details_json": "{\"items\":[{\"address\":\"192.0.2.25\",\"health\":\"unhealthy\"}],\"uncovered\":[],\"remoteTaskId\":\"nhc-faec1b646090b231\"}",
+        "checked_at": 1796971374120,
+        "expires_at": 1796971674120
+      },
+      {
+        "evidence_id": "db975959-4cef-4e3e-9503-aa01de7f3778",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "health": "unhealthy",
+        "evidence_call_id": "a2c3a0c1-58d1-46d4-a1f3-d370e317b20b",
+        "evidence_sha256": "4a38b94f0e93968f5e6e5a75c385ae63206efc77f841afe908a81f9f83770233",
+        "details_json": "{\"items\":[{\"address\":\"192.0.2.25\",\"health\":\"unhealthy\"}],\"uncovered\":[],\"remoteTaskId\":\"nhc-b6230a339db85cf4\"}",
+        "checked_at": 1796971375124,
+        "expires_at": 1796971675124
+      },
+      {
+        "evidence_id": "1bd1cd42-127f-480f-8c16-28ce77b7a4b4",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "health": "healthy",
+        "evidence_call_id": "56a21edf-ac5b-42a6-9005-5ad0de89a3d2",
+        "evidence_sha256": "47d35e52182a19710641c6e8a406946558208798f18539f60c550bdee18b9cbd",
+        "details_json": "{\"items\":[{\"address\":\"192.0.2.25\",\"health\":\"healthy\"}],\"uncovered\":[],\"remoteTaskId\":\"nhc-14428be002b544b1\"}",
+        "checked_at": 1796971376116,
+        "expires_at": 1796971676116
+      },
+      {
+        "evidence_id": "a64219be-c1c2-4214-8602-d08c33c83c81",
+        "target_ref": "node:b76e67ed-e52c-45c1-aea6-c91e4c28b076",
+        "health": "unhealthy",
+        "evidence_call_id": "e688a85a-ad67-44b2-9197-27c09f38d90c",
+        "evidence_sha256": "2b2ad6be38865fc3fc469b71a6d13f7e6c30a2d2c03b084eb3b87eee873a6995",
+        "details_json": "{\"items\":[{\"address\":\"192.0.2.25\",\"health\":\"unhealthy\"}],\"uncovered\":[],\"remoteTaskId\":\"nhc-f2c91d9d13d5b309\"}",
+        "checked_at": 1796971377109,
+        "expires_at": 1796971677109
+      }
+    ],
+    "action_mandates": [],
+    "ops_operations": [],
+    "physical_holds": [],
+    "pod_deliveries": []
+  }
+}

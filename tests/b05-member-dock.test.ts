@@ -42,6 +42,7 @@ it('owner chooses one cell and a matching published profile before explicitly re
   call:vi.fn(async(route:string,q:any)=>{
    if(route==='cluskit.ui/dockOverview')return {task,recoveryGeneration:1}
    if(route==='cluskit.ui/dockCoverage')return {coverage:null,podImpact:impact}
+   if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
    if(route==='cluskit.ui/runtimeTask')return null
    calls.push({route,q})
    if(route==='cluskit.ui/benchmarkDraftOptions')return {bindingRevision:1,memberSource:source,profiles:{versions,defaultProfileId:null,defaultVersion:null},targets:[]}

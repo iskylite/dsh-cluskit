@@ -28,7 +28,7 @@ it('checks a real split daemon with stock DSH in model-free, read-only profiles 
   const result=run(base)
   expect(result.status,result.stderr).toBe(0)
   const receipt=JSON.parse(result.stdout)
-  expect(receipt).toEqual({scope:'isolated-cli-fixture',version:'0.2.3-alpha.4',
+  expect(receipt).toEqual({scope:'isolated-cli-fixture',version:'0.3.0-rc.1',
    active:{profile:'cluskit-watchdog',role:'daemon',lifecycle:'running',pid:expect.any(Number),owner:true,codes:[]},
    stopped:{profile:'cluskit-watchdog',role:'daemon',lifecycle:'stopped',pid:receipt.active.pid,owner:false,codes:['runtime_stopped']}})
   expect(readdirSync(home)).toEqual(['cluskit-control-plane.json'])

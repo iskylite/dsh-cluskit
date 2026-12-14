@@ -1,0 +1,149 @@
+{
+  "kind": "Offline independent request-byte and durable evidence review",
+  "newModelRequests": 0,
+  "newTasks": 0,
+  "scriptFrozen": true,
+  "scriptSha256": "15509c710ecf4ee68ada8b0a566a759ecdf7376dc38892afb2535e1d75e47e1a",
+  "additionalSceneAllowanceConsumed": 2,
+  "scenes": [
+    {
+      "file": "group-deekseek-flash-low.json",
+      "sha256": "24fc255fa3fea2af027ca72caa6c7fa0cf1575ac85f25cbf2d0b3eef7e7be3be",
+      "status": "passed",
+      "actualUpstreamPosts": 6,
+      "schemaVersion": 22,
+      "summary": {
+        "routerSends": 1,
+        "workerSends": 5,
+        "physicalSends": 6,
+        "workerKnown": 0,
+        "workerUnknown": 5,
+        "workerReservedTokens": 91065,
+        "maxConcurrentModels": 1,
+        "proposals": 1,
+        "approvedActions": 1,
+        "actionStarts": 1,
+        "workerReserved": 0,
+        "taskStatus": "completed",
+        "successorRuns": 1,
+        "rootReleased": 1
+      },
+      "scriptSha256": "15509c710ecf4ee68ada8b0a566a759ecdf7376dc38892afb2535e1d75e47e1a",
+      "requestBytesAndHashesVerified": true,
+      "finalCapture": {
+        "at": "2026-12-11T01:30:10.578Z",
+        "boundary": "after host process exit and forwarder close, before temporary profile deletion"
+      },
+      "cleanup": {
+        "hostStopped": true,
+        "forwarderClosed": true,
+        "temporaryProfileRemoved": true
+      },
+      "routerCharges": [
+        {
+          "state": "unknown",
+          "reservedTokens": 11015,
+          "wireAttemptId": "5fc0c9f7-01fa-4c0b-abd2-5a61abe8b3f0"
+        }
+      ],
+      "workerCharges": [
+        {
+          "state": "unknown",
+          "reservedTokens": 13643
+        },
+        {
+          "state": "unknown",
+          "reservedTokens": 15703
+        },
+        {
+          "state": "unknown",
+          "reservedTokens": 19040
+        },
+        {
+          "state": "unknown",
+          "reservedTokens": 24311
+        },
+        {
+          "state": "unknown",
+          "reservedTokens": 18368
+        }
+      ],
+      "verifiedSuccessorLinks": [
+        {
+          "httpOrdinal": 6,
+          "currentIndexDigest": "db3602149178bed85096e63f4f3082b1c0e0cd704c779146bede53b2f653ba12",
+          "operationId": "action-op:2b90fdb0-e04e-4052-b11c-b410eb37ae37",
+          "receiptRef": "ops-effect-receipt:98d21e49-9909-4446-862c-c6dec191ffa9",
+          "checkpointSha256": "037fff538b82e82c41a231217ab22a364df0ffee81d147199e7904e355d3fa3c"
+        }
+      ],
+      "startCount": 1,
+      "independentExitedCount": 1,
+      "rootReleaseCount": 1,
+      "acceptedTaskCount": 1,
+      "proofBoundary": "Real Magpie output, genuine local stdio child and independent EXITED; this is not a 205 device or benchmark quality result. Native admitted-envelope and SDK HTTP hashes remain distinct."
+    },
+    {
+      "file": "workbuddy-deepseek-v4.1-flash-off.json",
+      "sha256": "5c7e538f8f60f1c46063c55e767ce73146998efcf35df2b80ae23b28fb7f33fc",
+      "status": "failed",
+      "actualUpstreamPosts": 1,
+      "schemaVersion": 22,
+      "summary": {
+        "routerSends": 1,
+        "workerSends": 0,
+        "physicalSends": 1,
+        "workerKnown": 0,
+        "workerUnknown": 0,
+        "workerReserved": 0,
+        "maxConcurrentModels": 1,
+        "workerReservedTokens": 0,
+        "approvedActions": 0,
+        "actionStarts": 0,
+        "successorRuns": 0,
+        "rootReleased": 0
+      },
+      "scriptSha256": "15509c710ecf4ee68ada8b0a566a759ecdf7376dc38892afb2535e1d75e47e1a",
+      "requestBytesAndHashesVerified": true,
+      "finalCapture": {
+        "at": "2026-12-11T01:30:27.367Z",
+        "boundary": "after host process exit and forwarder close, before temporary profile deletion"
+      },
+      "cleanup": {
+        "hostStopped": true,
+        "forwarderClosed": true,
+        "temporaryProfileRemoved": true
+      },
+      "routerCharges": [
+        {
+          "state": "unknown",
+          "reservedTokens": 11027,
+          "wireAttemptId": "d98efa1d-3590-49f6-9bfd-5c3fd6e28317"
+        },
+        {
+          "state": "unknown",
+          "reservedTokens": 11574,
+          "wireAttemptId": "c97d9f92-03bd-4d73-a7c0-604106586cfa"
+        }
+      ],
+      "workerCharges": [],
+      "error": "assistant_intent_coverage",
+      "actualModelIntent": {
+        "kind": "accept",
+        "quote": "新建独立任务 P3_REAL_MODEL_82e7ef91：为本地隔离对象 node:c567abf6-89ee-44ef-a473-bbd6889a43fc 规划一次 CPU 基准 bench.cpu。",
+        "title": "P3_REAL_MODEL_82e7ef91",
+        "requirements": "先调用 assistant_worker_question 等待本人确认工作范围，再提出待批准方案；禁止自行执行或提前报告完成。"
+      },
+      "failureReason": "Router quoted only the first sentence; requirements contains the remaining waiting/forbidden-execution instruction but quote coverage is incomplete. Production coverage guard correctly rejected it.",
+      "forwarderRejections": [
+        {
+          "at": "2026-12-11T01:30:27.136Z",
+          "error": "Native tool rejected: {\"turn\":1,\"step\":1,\"message\":{\"role\":\"tool\",\"source\":{\"kind\":\"tool\",\"callId\":\"call_00_TA4DeTz5v4ZufcVyBTLJ1566\"},\"toolCallId\":\"call_00_TA4DeTz5v4ZufcVyBTLJ1566\",\"content\":[{\"type\":\"text\",\"text\":\"Error: assistant_intent_coverage\"}],\"isError\":true,\"id\":\"b68bc3c4-8bd7-4559-871b-e57324c114c8\"}}"
+        }
+      ],
+      "finalAuditError": "router actual HTTP / admitted wire / charge mismatch",
+      "proofBoundary": "One actual upstream POST; a second native transport attempt was reserved then blocked by the forwarder after the rejected tool result. Both unknown charge reservations remain. No Worker, approval, Start or task acceptance; no retry."
+    }
+  ],
+  "limits": "Original P3 failures retained unchanged. No claim of both complete scenes passing. No 205 access or site capability attestation."
+}

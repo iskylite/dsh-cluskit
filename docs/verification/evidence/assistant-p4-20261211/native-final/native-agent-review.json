@@ -1,0 +1,340 @@
+{
+  "scope": "Isolated native Chrome + public owner RPC + direct local HPL protocol child; zero model/205 calls",
+  "result": "1 passed (34.8 seconds test, 46.1 seconds total)",
+  "buildSnapshot": {
+    "phase": "compiled server and native client before host launch",
+    "label": "schema22-final-root-build-after-service-unknown-guard",
+    "node": "v24.22.3",
+    "files": {
+      "packages/plugin-ops-store/dist/db.js": {
+        "bytes": 6009,
+        "sha256": "4e602aa31ef24b06435a0ebd6345c194b6f037641f1535270d62c7bc11148209"
+      },
+      "packages/plugin-ops-store/dist/action-authority.js": {
+        "bytes": 122303,
+        "sha256": "5624e794e0c70f9a8c9463cfa251280026556d559cb6f5c27d0e85c64f7ad7ab"
+      },
+      "packages/plugin-cluskit-ops/dist/action-runtime.js": {
+        "bytes": 13934,
+        "sha256": "fd6c1e8ba30219ec3636a40d8dc1142d7908e1c86ea262e2f3b7b3ff00f4ad7d"
+      },
+      "packages/plugin-cluskit-ops/dist/pod-delivery.js": {
+        "bytes": 13199,
+        "sha256": "22dd4811853874b704ca09ed04c4fdd8219c9d0811abec18cd43550ba4d5512a"
+      },
+      "packages/plugin-ops-ui/dist/cards.js": {
+        "bytes": 22814,
+        "sha256": "9a46118dfaa9590a668c0c282fd398b438c19b4acf184120eeaf2b768ee6dfd6"
+      },
+      "packages/plugin-ops-ui/dist/cards-domains.js": {
+        "bytes": 29849,
+        "sha256": "5781ec1a763d237a7aef1f82d9521a0cc8cf39cea30aef45841cff4fbb2bbad5"
+      },
+      "packages/plugin-ops-ui/dist/benchmark-cards.js": {
+        "bytes": 10280,
+        "sha256": "1e4e89ab8f33a420a76f0c9cca263538ec6ceaed5c7d52aae907c8e9d2028805"
+      },
+      "packages/plugin-ops-ui/dist/client.js": {
+        "bytes": 1755818,
+        "sha256": "fb1bacf5eb1143537221a82d7967bceeafafb6cb53c88c4883fe3086ae39d24e"
+      },
+      "packages/bundle-cluskit/control-plane.mjs": {
+        "bytes": 3188,
+        "sha256": "dd8242cfcbbffc794266af7490c5a9d4373b9adf05e1b63739fa5b2038f281f3"
+      },
+      "tests/e2e/assistant-benchmark-domain.spec.ts": {
+        "bytes": 40642,
+        "sha256": "14cb0c0ab315afbd5e754cce561770299795bda1cf15d56dfb62eca8d700c5bd"
+      }
+    }
+  },
+  "nativeRequestCount": 103,
+  "publicSetupAndReadCount": 110,
+  "rawHttpHashFailures": 0,
+  "counts": {
+    "tasks": 2,
+    "task_runs": 0,
+    "run_assignments": 0,
+    "run_model_charges": 0,
+    "router_model_charges": 0,
+    "action_owner_commands": 2,
+    "work_mandates": 2,
+    "action_proposals": 2,
+    "action_mandates": 2,
+    "action_plans": 2,
+    "benchmark_action_adoptions": 2,
+    "benchmark_action_steps": 2,
+    "benchmark_action_previews": 2,
+    "benchmark_runs": 2,
+    "benchmark_steps": 2,
+    "benchmark_results": 2,
+    "benchmark_result_sources": 2,
+    "action_operation_links": 2,
+    "ops_operations": 2,
+    "ops_waits": 2,
+    "ops_effect_receipts": 4,
+    "action_hold_usages": 2,
+    "action_hold_usage_settlements": 2,
+    "action_reservations": 2,
+    "action_reservation_releases": 2,
+    "physical_holds": 2,
+    "pod_deliveries": 1
+  },
+  "starts": [
+    {
+      "name": "bench_run",
+      "args": {
+        "benchmark": "hpl",
+        "device": "cpu",
+        "fanout": 1,
+        "idempotency_key": "action:425b69a6-7d6e-41fc-a6c4-44f38020c92c",
+        "mode": "single",
+        "nodes": "192.0.2.25",
+        "percent": 0.01,
+        "protocol": "ssh",
+        "sync": false
+      }
+    },
+    {
+      "name": "bench_run",
+      "args": {
+        "benchmark": "hpl",
+        "device": "cpu",
+        "fanout": 1,
+        "idempotency_key": "action:2db387a7-683f-4691-b224-be6f795ff5a3",
+        "mode": "single",
+        "nodes": "192.0.2.25",
+        "percent": 0.01,
+        "protocol": "ssh",
+        "sync": false
+      }
+    }
+  ],
+  "completed": {
+    "phase": "final domain counts and original bytes",
+    "completed": [
+      {
+        "taskId": "9342e8c6-e2a9-4df6-be1f-82d082e53f4b",
+        "stepId": "39d034a1-2933-44b0-86cb-76e185a827ef",
+        "operationId": "action-op:425b69a6-7d6e-41fc-a6c4-44f38020c92c",
+        "key": "action:425b69a6-7d6e-41fc-a6c4-44f38020c92c",
+        "passed": false
+      },
+      {
+        "taskId": "8c6dab6b-0a75-401a-a207-829c3a585395",
+        "stepId": "67116540-b137-42bf-a47a-6c001879c421",
+        "operationId": "action-op:2db387a7-683f-4691-b224-be6f795ff5a3",
+        "key": "action:2db387a7-683f-4691-b224-be6f795ff5a3",
+        "passed": true
+      }
+    ],
+    "originals": [
+      {
+        "taskId": "9342e8c6-e2a9-4df6-be1f-82d082e53f4b",
+        "original": {
+          "resultId": "bench-evidence-3b5011b05815b2ad5a5098e620f9d4a5a7c2e66feb7d8653d378be0df5ead33a-original",
+          "operationId": "action-op:425b69a6-7d6e-41fc-a6c4-44f38020c92c",
+          "providerId": "clusbench:a1a521566ef1ded2c38602ae53e1b846117f15e48295fe624e3226e5dd991c9c",
+          "remoteJobId": "bench-d595c81583f3b771c0f3e67e663d6360",
+          "nativeResultId": "d595c81583f3b771c0f3e67e663d6360:1",
+          "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-3b5011b05815b2ad5a5098e620f9d4a5a7c2e66feb7d8653d378be0df5ead33a-original",
+          "sha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+          "size": 73,
+          "text": "WR00L2C2 1024 256 1 1 0.12 5.961e+00\n||Ax-b||_oo = 1.0e-10 ...... PASSED\n",
+          "mimeType": "text/plain; charset=utf-8"
+        }
+      },
+      {
+        "taskId": "8c6dab6b-0a75-401a-a207-829c3a585395",
+        "original": {
+          "resultId": "bench-evidence-36eff00544130daf173b4bc55ae9d9ba4fbf42ef323207840660b6f7dd48c916-original",
+          "operationId": "action-op:2db387a7-683f-4691-b224-be6f795ff5a3",
+          "providerId": "clusbench:a1a521566ef1ded2c38602ae53e1b846117f15e48295fe624e3226e5dd991c9c",
+          "remoteJobId": "bench-1c3ba271c67817f470a2a04a3e5cafcf",
+          "nativeResultId": "1c3ba271c67817f470a2a04a3e5cafcf:1",
+          "evidenceUri": "cluskit://benchmark-evidence/bench-evidence-36eff00544130daf173b4bc55ae9d9ba4fbf42ef323207840660b6f7dd48c916-original",
+          "sha256": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+          "size": 73,
+          "text": "WR00L2C2 1024 256 1 1 0.12 5.961e+00\n||Ax-b||_oo = 1.0e-10 ...... PASSED\n",
+          "mimeType": "text/plain; charset=utf-8"
+        }
+      }
+    ]
+  },
+  "layouts": [
+    {
+      "name": "negative-domain-preview.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "negative-first-confirmation-no-start.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "negative-exited-but-quality-failed-resource-held.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-domain-preview.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-first-confirmation-no-start.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-original-quality-ready-resource-retained.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-native-pod-acceptance.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-reloaded-resource-and-domain-receipt.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    },
+    {
+      "name": "positive-ledger-acceptance-with-service-unknown.png",
+      "settled": true,
+      "frames": 3,
+      "viewport": {
+        "width": 1280,
+        "height": 820,
+        "scrollX": 0,
+        "scrollY": 0,
+        "devicePixelRatio": 1,
+        "visual": {
+          "width": 1280,
+          "height": 820,
+          "offsetLeft": 0,
+          "offsetTop": 0
+        }
+      }
+    }
+  ],
+  "screenshotsActuallyViewed": [
+    "negative-domain-preview.png",
+    "negative-first-confirmation-no-start.png",
+    "negative-exited-but-quality-failed-resource-held.png",
+    "positive-domain-preview.png",
+    "positive-first-confirmation-no-start.png",
+    "positive-original-quality-ready-resource-retained.png",
+    "positive-native-pod-acceptance.png",
+    "positive-reloaded-resource-and-domain-receipt.png",
+    "positive-ledger-acceptance-with-service-unknown.png"
+  ],
+  "visualNote": "Native source controls were collapsed through UI; prior right details were collapsed before each preview. Domain+Action preview exceeds 1280x820 available chat height, so the native scroll top and first-confirmation section are separate screenshots. No CSS, viewport or zoom override. POD accepted card is fully visible and states service admission unknown; Dock unknown-service state is visible."
+}

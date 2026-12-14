@@ -1,0 +1,101 @@
+<svg width="1000" height="834" viewBox="0 0 1000 834" xmlns="http://www.w3.org/2000/svg">
+  <title>设备复核与并行巡检</title>
+  <defs>
+    <style>text{font:14px -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif;fill:#0F1115}.meta{font-size:12px;fill:#61666B}.strong{font-weight:600}.hint{fill:#81858C}.control{font-size:13px;fill:#61666B}</style>
+    <filter id="shadow" x="-10%" y="-40%" width="120%" height="180%">
+      <feDropShadow dx="0" dy="2" stdDeviation="10" flood-opacity=".065" />
+    </filter>
+  </defs>
+  <rect width="1000" height="834" fill="white" />
+  <g id="messages" transform="translate(88 0)">
+    <g id="request" transform="translate(487 24)">
+      <rect width="337" height="42" rx="16" fill="#EDF3FE" />
+      <text x="16" y="26">巡检 205 和 206，同时帮我复核新发现的设备。</text>
+    </g>
+    <g id="discovery-reply">
+      <rect x="0" y="86" width="312" height="42" rx="16" fill="#F4F5F7" />
+      <text x="16" y="112" class="">发现两台新设备，请勾选这次要纳管的设备。</text>
+      <g id="device-review" transform="translate(0 136)">
+        <rect id="card-frame" width="824" height="242" rx="16" fill="white" stroke="#E5E7EB" />
+        <text x="20" y="32" class="strong">发现候选复核</text>
+        <g id="card-state" transform="translate(732 14)">
+          <g transform="translate(0 0)">
+            <rect width="72" height="22" rx="11" fill="#E6FAED" />
+            <text x="36" y="15" text-anchor="middle" style="font-size:11px;fill:#15803D;font-weight:500">已处理</text>
+          </g>
+        </g>
+        <text x="52" y="67" class="meta">设备</text>
+        <text x="242" y="67" class="meta">管理地址</text>
+        <line x1="20" y1="78" x2="804" y2="78" stroke="#EAECEF" />
+        <line x1="20" y1="123" x2="804" y2="123" stroke="#EAECEF" />
+        <line x1="20" y1="168" x2="804" y2="168" stroke="#EAECEF" />
+        <text x="52" y="106" class="control">node-207</text>
+        <text x="242" y="106" class="control">192.0.2.207</text>
+        <text x="52" y="151" class="control">node-208</text>
+        <text x="242" y="151" class="control">192.0.2.208</text>
+        <g id="results" transform="translate(732 0)">
+          <text x="12" y="67" class="meta">纳管结果</text>
+          <g transform="translate(0 90)">
+            <rect width="72" height="22" rx="11" fill="#E6FAED" />
+            <text x="36" y="15" text-anchor="middle" style="font-size:11px;fill:#15803D;font-weight:500">已纳管</text>
+          </g>
+          <g transform="translate(0 135)">
+            <rect width="72" height="22" rx="11" fill="#F5F6F7" />
+            <text x="36" y="15" text-anchor="middle" style="font-size:11px;fill:#61666B;font-weight:500">未选择</text>
+          </g>
+        </g>
+        <text x="20" y="210" class="control">已纳管 1 台，等待调试</text>
+        <g id="buttons" transform="translate(804 190)">
+          <g transform="translate(-84 0)">
+            <rect width="84" height="32" rx="8" fill="white" stroke="#E5E7EB" />
+            <text x="42" y="21" text-anchor="middle" style="font-size:12.5px;fill:#0F1115">查看详情</text>
+          </g>
+        </g>
+      </g>
+    </g>
+    <g id="node-205" transform="translate(0 398)">
+      <rect width="389" height="106" rx="16" fill="#F4F5F7" />
+      <text x="16" y="27" class="strong">节点 205</text>
+      <text x="16" y="55">CPU 使用率为 18%，内存使用率为 42%。</text>
+      <g>
+        <text x="16" y="81">根分区使用率为 46%，剩余空间充足，各项指标正常。</text>
+      </g>
+      <g transform="translate(331 26)">
+        <text class="meta">14:32</text>
+      </g>
+    </g>
+    <g id="node-206" transform="translate(0 520)">
+      <rect width="580" height="106" rx="16" fill="#F4F5F7" />
+      <text x="16" y="27" class="strong">节点 206</text>
+      <text x="16" y="55">根分区使用率已达 92%，仅剩 8 GB。</text>
+      <g>
+        <text x="16" y="81">日志目录 /var/log 占用 36 GB，其中应用日志占用最多，</text>
+        <rect x="370" y="68" width="2" height="16" rx="1" fill="#4176E6" />
+      </g>
+      <g transform="translate(502 22)">
+        <circle r="3" fill="#4176E6" />
+        <text x="10" y="4" class="meta">生成中</text>
+      </g>
+    </g>
+  </g>
+  <g id="composer" transform="translate(72 708)" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif">
+    <rect id="composer-frame" width="856" height="100" rx="28" filter="url(#shadow)" fill="#FFFFFF" stroke="#E5E7EB" stroke-width=".8"/>
+    <text x="14" y="29" style="font-size:14px;fill:#ADB2B8">向运维助手发送消息</text>
+    <g id="tools" transform="translate(8 60)">
+      <circle cx="16" cy="16" r="16" fill="#F5F6F7"/>
+      <path d="M16 10.75v10.5M10.75 16h10.5" stroke="#0F1115" stroke-width="1.3"/>
+    </g>
+    <g id="actions" transform="translate(702 60)">
+      <g id="model-policy" transform="translate(0 2)">
+        <rect width="102" height="28" rx="8" fill="transparent"/>
+        <g id="policy-branch" transform="translate(8 6)" fill="none" stroke-width="1.3"><path vector-effect="non-scaling-stroke" d="M1.01503 8.0001L5.6964 8.0001C6.41913 8.0001 6.78049 8.0001 7.12115 7.91951C7.4232 7.84804 7.71233 7.73014 7.97821 7.57C8.27809 7.38939 8.5364 7.13669 9.05303 6.63129L11.3281 4.40564" stroke="#61666B"></path><path vector-effect="non-scaling-stroke" d="M1.01221 7.9999L5.6964 7.9999C6.41913 7.9999 6.78049 7.9999 7.12115 8.08049C7.4232 8.15196 7.71233 8.26986 7.97821 8.43C8.27809 8.61061 8.5364 8.86331 9.05303 9.36871L11.3281 11.5944" stroke="#61666B"></path><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="3.3079" r="1.56962" stroke="#61666B"></circle><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="12.6921" r="1.56962" stroke="#61666B"></circle></g>
+        <text x="28" y="18.5" style="font-size:13px;fill:#61666B">智能路由</text>
+        <path d="M87 12L90.293 15.293Q91 16 91.707 15.293L95 12" stroke="#ADB2B8" fill="none"/>
+      </g>
+      <g id="send" transform="translate(114 0)">
+        <circle cx="16" cy="16" r="16" fill="#4176E6" fill-opacity=".4"/>
+        <path transform="translate(8 8)" d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="#FFFFFF"/>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -534,4 +535,70 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.store.db.readTx(d => d.prepare("SELECT count(*) n FROM mcp_connection_calls WHERE tool_name='read_slow'").get()))
       .toEqual({ n: 1 })
   }, 22_000)
+})
+
+it('keeps the last failed connection stage on the service, never raw details, and clears it on recovery',async()=>{
+ const f=setup(),q=f.save()
+ const open=vi.spyOn(transport,'openClient')
+ open.mockImplementationOnce(async(_config,_values,_signal,_change,progress)=>{
+  progress!.stage='目标机 SSH 握手'
+  throw Object.assign(new Error('transport_timeout'),{detail:f.secret})
+ })
+ await expect(f.gateway.handshake(q)).rejects.toThrow(/目标机 SSH 握手.*12 秒.*transport_timeout/)
+ expect(f.gateway.list()[0]?.lastCheckError).toContain('目标机 SSH 握手')
+ expect(JSON.stringify(f.gateway.list())).not.toContain(f.secret)
+ await f.gateway.handshake(q)
+ expect(f.gateway.list()[0]?.lastCheckError).toBeUndefined()
+})
+
+it('reports SSH client initialization without blaming skipped host verification or a disabled proxy',async()=>{
+ const f=setup()
+ const req=createRequire(new URL('../packages/plugin-ops-mcp/package.json',import.meta.url))
+ const ssh2=req('ssh2') as {Client:new()=>object}
+ const init=vi.spyOn(ssh2,'Client').mockImplementationOnce(class {
+  constructor(){throw Error('password='+f.secret+' '+f.home)}
+ })
+ const target={host:'127.0.0.1',username:'test',auth:'password',hostKeyCheck:false}
+ const config={transport:'ssh_stdio',command:'/mcp',target,useSystemProxy:false}
+ const q=f.gateway.save({name:'SSH init',config,previewDigest:f.gateway.preview(config).digest,secrets:{targetPassword:f.secret}})
+ await expect(f.gateway.handshake(q)).rejects.toThrow(/目标机 SSH 客户端初始化.*ssh_client_init_failed/)
+ expect(init).toHaveBeenCalledOnce()
+ const reason=f.gateway.list()[0]?.lastCheckError
+ expect(reason).toMatch(/目标机 SSH 客户端初始化.*ssh_client_init_failed/)
+ expect(reason).not.toMatch(/主机校验|代理|mcp_check_failed/)
+ expect(reason).not.toContain(f.secret)
+ expect(reason).not.toContain(f.home)
+})
+
+it('reports SSH host verification when the configured known_hosts file is missing',async()=>{
+ const f=setup()
+ const target={host:'127.0.0.1',username:'test',auth:'agent',knownHosts:join(f.home,'missing_known_hosts')}
+ const config={transport:'ssh_stdio',command:'/mcp',target}
+ const q=f.gateway.save({name:'SSH trust',config,previewDigest:f.gateway.preview(config).digest})
+ await expect(f.gateway.handshake(q)).rejects.toThrow(/目标机 SSH 主机校验.*ssh_host_key_untrusted/)
+ const reason=f.gateway.list()[0]?.lastCheckError
+ expect(reason).toMatch(/目标机 SSH 主机校验.*ssh_host_key_untrusted/)
+ expect(reason).not.toContain(f.home)
+})
+
+it('shows HTTP status on the failed service without exposing the response body',async()=>{
+ const f=setup()
+ const {createServer}=await import('node:http')
+ const server=createServer((_req,res)=>res.writeHead(401).end(f.secret))
+ await new Promise<void>(done=>server.listen(0,'127.0.0.1',done))
+ cleanup.push(()=>{server.closeAllConnections();server.close()})
+ const addr=server.address()
+ if(!addr||typeof addr==='string')throw Error('test server unavailable')
+ const config={transport:'streamable_http',url:'http://127.0.0.1:'+addr.port+'/mcp'}
+ const q=f.gateway.save({name:'HTTP test',config,previewDigest:f.gateway.preview(config).digest})
+ await expect(f.gateway.handshake(q)).rejects.toThrow(/HTTP 401/)
+ expect(f.gateway.list()[0]?.lastCheckError).toContain('令牌')
+ expect(JSON.stringify(f.gateway.list())).not.toContain(f.secret)
+})
+
+it('identifies a missing local program without copying the command into diagnostics',async()=>{
+ const f=setup(),config={...f.config,command:join(f.home,'missing-command')}
+ const q=f.gateway.save({name:'Missing',config,previewDigest:f.gateway.preview(config).digest})
+ await expect(f.gateway.handshake(q)).rejects.toThrow(/启动本地.*找不到可执行文件.*ENOENT/)
+ expect(f.gateway.list()[0]?.lastCheckError).not.toContain(f.home)
 })

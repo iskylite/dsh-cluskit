@@ -1,55 +1,57 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type {SessionPanelActivityItem} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
-import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
-import { AssistantStore, UiCallError, assistantOnly, childLabel, counts, islandStatus, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
-import {installSettings,installUnavailableSettings} from './settings.tsx'
+import {taskName, AssistantStore, UiCallError, assistantOnly, watchDisplayRetirement, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {installNewSessionNavigation} from './session-navigation.tsx'
+import {installAssistantMenu} from './assistant-menu.ts'
+import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
-import {mountOpsTurnError} from './ops-error-view.tsx'
 import {mountOpsPressure} from './context-pressure.tsx'
-import {assistantHeroRules,installNewSessionNavigation,type WorkspaceList} from './session-navigation.tsx'
-import {installNextWordmark} from './next-wordmark.tsx'
+import {AssistantComposer,referenceTask,type AssistantDraft} from './assistant-composer.tsx'
+import {mountAssistantFrame,assistantTitle} from './assistant-frame.tsx'
+import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
+import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
 import {installDock} from './dock.tsx'
-import {Button,DisclosureRow,IconAgentPresetOutlineRegular,IconChecklistOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconFlatListOutlineRegular,IconChevronUpOutlineRegular,IconChevronDownOutlineRegular,IconAgentPresetOutlineRegular,IconChecklistOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {installBusinessCards} from './biz-cards.tsx'
+import {RelayControl,relayLink,type RelayMethod} from './relay.ts'
+import {RelaySwitch} from './relay-switch.tsx'
 import './style.css'
-import {installNativeAssistantTimeline} from './assistant-timeline.ts'
-import {installNativeAssistantComposer,supportsNativeSubmission} from './native-assistant-composer.tsx'
-import {AssistantRecovery} from './assistant-recovery.tsx'
+import {assistantRowKey,installNativeAssistantTimeline} from './assistant-timeline.ts'
+import type {ConversationController,ComposerChainProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import {MessageProgress,MessageProgressProvider} from './assistant-recovery.tsx'
 import {installRecoveryPane} from './assistant-recovery-pane.tsx'
 
-export const inject=['slots','connection','sessions','uiConversation','conversation','uiWorkspace','layout','sessionActivities','actionCards','sidebarRight','sidebarRightTabs']
+export const inject=['uiWorkspace','contextMenus','slots','connection','sessions','uiConversation','conversation','layout','sessionPanelActivities','actionCards','sidebarRight','sidebarRightTabs']
 const PANEL='cluskit-assistant'
 const DETAIL='cluskit-ui:task-detail'
 const SETTINGS='cluskit-ui:settings'
-type Open={sessionId:string;workspaceId?:string}
-function workspaceReady(list:WorkspaceList|undefined,id:string,sessionId:string,signal:AbortSignal):Promise<void>{
- if(!list)return Promise.reject(new Error('assistant_workspace_unavailable'))
- return waitForProjection([list],()=>list.getSnapshot().items.some(x=>x.workspaceId===id&&x.sessionIds.includes(sessionId)),
-  signal,10_000,'assistant_workspace_unavailable')
-}
-type Method='benchmarkDraftOptions'|'prepareBenchmarkDraft'|'previewConfiguredBenchmarkAction'|'reviewConfiguredBenchmarkAction'|'cancelAction'|'handoffActionReservation'|'assistantActions'|'adoptActionWork'|'previewAction'|'revokeActionWork'|'withdrawActionApproval'|'releaseActionReservation'|'state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitAssistant'|'admitAssistantAttachments'|'retryAssistant'|'assistantTimeline'|'resolveRouterAttempt'|'routerControlPreview'|'routerControlReceipt'|'handbackAssistantInput'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'admitMaterial'|'offerCard'|'cardView'|'dockChart'|'cardSources'|'actCard'
-type OpenSection='policy'|'recovery'
+type Open={sessionId:string}
+type Method=RelayMethod|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'previewConfiguredBenchmarkAction'|'reviewConfiguredBenchmarkAction'|'cancelAction'|'handoffActionReservation'|'assistantActions'|'adoptActionWork'|'previewAction'|'revokeActionWork'|'withdrawActionApproval'|'releaseActionReservation'|'state'|'openAssistant'|'stagePolicy'|'control'|'submitFollowup'|'admitAssistant'|'admitAssistantAttachments'|'retryAssistant'|'assistantTimeline'|'assistantStreams'|'assistantActivity'|'resolveRouterAttempt'|'routerControlPreview'|'routerControlReceipt'|'handbackAssistantInput'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'admitMaterial'|'offerCard'|'cardView'|'dockChart'|'cardSources'|'actCard'
+type OpenSection='policy'|'recovery'|'mcp'
 type Call=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
-const none:readonly SessionActivity[]=[]
 function callThrough(ctx:Context):Call{
  return async<T,>(method:Method,request:object,signal?:AbortSignal):Promise<T>=>{
   const connection=ctx.get('connection') as unknown as ConnectionHandle
   const namespace=method==='admitMaterial'?'cluskit.rsi':'cluskit.ui'
   const res=await connection.rpc.call('/api',namespace+'/'+method,{args:{request}},signal)
+  // The native RPC gateway wraps a rejected cursor as gateway/internal.
+  // Restore only this known code on this read. Never expose arbitrary messages.
+  if(!res.ok&&method==='assistantActivity'&&res.error.code==='gateway/internal'&&
+    res.error.message==='assistant_activity_cursor_expired')throw new UiCallError('assistant_activity_cursor_expired')
   if(!res.ok)throw new UiCallError(typeof res.error.code==='string'?res.error.code:'workspace_unavailable')
   return res.value as T
  }
@@ -91,9 +93,16 @@ function createLocator(){
   active?.removeAttribute('data-cluskit-focus-turn')
   active=null;timer=undefined
  }
- const locate=(t:TaskItem):boolean=>{
-  if(!t.anchorTurnId||!/^\d+$/.test(t.anchorTurnId))return false
-  const native=document.querySelector<HTMLElement>(`[data-chat-turn="${t.anchorTurnId}"]`)
+ const locate=(t:TaskItem,dock:HTMLElement|null):boolean=>{
+  const panel=dock?.closest('.cluskit-panel')?.querySelector('.cluskit-conversation')
+  if(!panel)return false
+  // A task points back to a message in the current assistant. Locating it
+  // scrolls the host view; it does not switch sessions or reassign the task.
+  // Session-level plugin rows have no turn. Use DSH's rendered node identity,
+  // not a text search (duplicate content) or another panel's turn number.
+  const native=t.anchorMessageId
+   ?panel.querySelector<HTMLElement>(`[data-chat-flow-kind="user"][data-chat-node-key="${CSS.escape(assistantRowKey(t.anchorMessageId))}"]`)
+   :t.anchorTurnId&&/^\d+$/.test(t.anchorTurnId)?panel.querySelector<HTMLElement>(`[data-chat-turn="${t.anchorTurnId}"]`):null
   if(!native)return false
   clear()
   active=native
@@ -106,10 +115,6 @@ function createLocator(){
 }
 function openTaskDetail(task:TaskItem,sessionId:string|null):boolean {
  return !window.dispatchEvent(new CustomEvent(DETAIL,{detail:{taskId:task.id,sessionId},cancelable:true}))
-}
-const statusTone={green:'success',amber:'warning',blue:'info',red:'danger',gray:'neutral'} as const
-function StatusTag({text,tone,secondary}:ReturnType<typeof taskLabel>){
- return <><Tag tone={statusTone[tone]}>{text}</Tag>{secondary&&<Tag tone="warning">{secondary}</Tag>}</>
 }
 function useData(store:AssistantStore){return useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)}
 type Shared={store:AssistantStore;call:Call;locator:ReturnType<typeof createLocator>}
@@ -140,158 +145,150 @@ function Policy({store,call}:Shared){
  return <PolicyPicker state={active} disabled={disabled} pending={inflight}
   error={error} onSelect={mode=>{void select(mode)}} onConfigure={()=>goSettings('policy')}/>
 }
-function TaskFacts({task}:{task:TaskItem}){
- const badge=taskLabel(task)
- return <div className="cluskit-task-facts">
-  <div className="cluskit-task-facts-title"><strong>{task.title}</strong><StatusTag {...badge}/></div>
-  <div className="cluskit-quiet">#{task.id}</div>
-  {task.children.length>0&&<ul className="cluskit-children">{task.children.map(c=><li key={`${c.kind}:${c.id}`}>
-   <span title={c.label}>{c.kind==='operation'?(c.remoteJobId?`远端作业 ${c.remoteJobId}`:'远端作业'):`子智能体：${c.label}`}</span><StatusTag {...childLabel(c)}/>
-  </li>)}</ul>}
- </div>
-}
 // The host TodoDock reads session.todos and hides empty lists. Reuse its UI
 // primitives without duplicating the ops.db task projection in the session.
 const taskDots={green:'done',amber:'warning',blue:'ongoing',red:'error',gray:'idle'} as const
 function TaskDock({store,locator}:Shared){
  const s=useData(store),[expand,setExpand]=useState(false),[message,setMessage]=useState<string|null>(null)
- const items=s.data?.items??[],totals=s.data?.counts??counts(items)
- const summaryParts=[totals.running>0?`${totals.running} 进行中`:'',totals.pending>0?`${totals.pending} 待确认`:'',totals.accepted>0?`${totals.accepted} 已验收`:''].filter(Boolean)
- const summaryText=summaryParts.length>0?summaryParts.join(' · '):`${items.length} 项`
+ const dock=useRef<HTMLElement>(null)
+ const items=s.data?.items??[]
+ const rows=items.map(task=>({task,badge:taskLabel(task)}))
+ const done=rows.filter(row=>row.badge.tone==='green').length
+ const active=rows.filter(row=>row.badge.tone==='blue').length
+ const pending=rows.filter(row=>row.badge.tone==='gray'&&row.task.status!=='cancelled'&&row.task.controlIntent!=='stop').length
+ const progress=[done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
+ const extra=new Map<string,number>()
+ for(const {task,badge} of rows){
+  if(badge.tone==='amber'||badge.tone==='red'||(badge.tone==='gray'&&(task.status==='cancelled'||task.controlIntent==='stop'))){
+   const label=badge.secondary??badge.text
+   extra.set(label,(extra.get(label)??0)+1)
+  }
+ }
+ const summaryText=[...progress,...Array.from(extra,([label,n])=>`${n} ${label}`)].filter(Boolean).join(' · ')
  useEffect(()=>{
   const locate=(event:Event)=>{
    const e=event as CustomEvent<{sessionId?:string;taskId?:string}>
    if(!assistantOnly(s)||e.detail?.sessionId!==s.current)return
    const task=items.find(t=>t.id===e.detail.taskId)
    if(!task)return
-   setMessage(locator.locate(task)?null:'原始消息未在当前视图中。')
+   setMessage(locator.locate(task,dock.current)?null:'原始消息未在当前视图中。')
    event.preventDefault()
   }
   window.addEventListener('cluskit-ui:task-locate',locate)
   return ()=>window.removeEventListener('cluskit-ui:task-locate',locate)
  },[s,items,locator])
- if(!assistantOnly(s)||!s.data?.items||!s.current)return null
- const details=(task:TaskItem)=>setMessage(openTaskDetail(task,s.current)?null:'暂时无法打开右栏详情。')
- return <section aria-label="任务清单" className="cluskit-todo" data-expanded={expand} data-testid="cluskit-todo-panel" data-cluskit-session-ui>
-  <DisclosureRow title="任务清单" icon={<IconChecklistOutlineRegular/>} rowClassName="cluskit-todo-toggle"
-   open={expand} expandable expandOnRowClick keepContentWhenOpen collapsedContent={<span> · {summaryText}</span>}
-   onToggle={()=>setExpand(v=>!v)}>
-   <div className="cluskit-todo-body">
-    {items.length===0&&<p className="cluskit-empty">暂无运维任务</p>}
-    <ul className="cluskit-task-list">{items.map(task=>{
-     const badge=taskLabel(task)
-     return <li key={task.id} className="cluskit-task-row">
-      <span role="img" aria-label={badge.text}><StateDot state={taskDots[badge.tone]}/></span>
-      <div className="cluskit-task-name">
-       <Button size="sm" title={task.title} aria-label={'查看详情：'+task.title} onClick={()=>details(task)}><span>{task.title}</span></Button>
-       <small>{badge.text} · #{task.id}</small>
-      </div>
-      {badge.secondary&&<Tag tone="warning">{badge.secondary}</Tag>}
-     </li>
-    })}</ul>
-   </div>
-  </DisclosureRow>
+ if(!assistantOnly(s)||!rows.length||!s.current)return null
+ const sessionId=s.current
+ const details=(task:TaskItem)=>setMessage(openTaskDetail(task,sessionId)?null:'暂时无法打开右栏详情。')
+ return <section ref={dock} aria-label="任务" className="cluskit-todo" data-expanded={expand} data-testid="cluskit-todo-panel" data-cluskit-session-ui>
+  <Button size="sm" className="cluskit-todo-toggle" aria-expanded={expand} onClick={()=>setExpand(v=>!v)}>
+   <span className="cluskit-todo-glyph" aria-hidden><IconChecklistOutlineRegular/></span>
+   <span className="cluskit-todo-title">任务清单</span>
+   <span className="cluskit-todo-progress">{summaryText}</span>
+   <span className="cluskit-todo-glyph" aria-hidden>{expand?<IconChevronDownOutlineRegular/>:<IconChevronUpOutlineRegular/>}</span>
+  </Button>
+  {expand&&<ul className="cluskit-task-list">{rows.map(({task,badge})=>
+   <li key={task.id} className="cluskit-task-row">
+    <span className="cluskit-todo-glyph" role="img" aria-label={badge.text}><StateDot state={taskDots[badge.tone]}/></span>
+    <Button size="sm" className="cluskit-task-name" title={taskName(task)} aria-label={'查看详情：'+taskName(task)} onClick={()=>details(task)}><TaskCaption task={task}/></Button>
+    {badge.secondary&&<Tag tone="warning">{badge.secondary}</Tag>}
+    <Button size="sm" className="cluskit-task-link" aria-label="引用续办" disabled={s.phase!=='ready'||s.data?.recovery.quarantined}
+     onClick={()=>setMessage(referenceTask(sessionId,task.id)?null:'输入区暂不可用。')}>@ 续办</Button>
+    <Button size="sm" className="cluskit-task-link" aria-label="定位原消息"
+     onClick={()=>setMessage(locator.locate(task,dock.current)?null:'原始消息未在当前视图中。')}>定位</Button>
+   </li>
+  )}</ul>}
   {message&&<p role="status" className="cluskit-feedback">{message}</p>}
  </section>
 }
-function ActivityTree({store}:Shared){
- const s=useData(store),[message,setMessage]=useState<string|null>(null)
- if(!assistantOnly(s)||!s.data?.items)return null
- return <div className="cluskit-activity-tree" data-testid="cluskit-activity-tree" data-cluskit-session-ui>
-  {s.data.items.length===0?<p className="cluskit-empty">暂无运维任务</p>:<ul>{s.data.items.map(task=>
-   <li key={task.id} data-testid="cluskit-activity-task">
-    <TaskFacts task={task}/>
-    <div className="cluskit-activity-actions">
-     <Button size="sm" className="cluskit-link" onClick={()=>{
-      setMessage(openTaskDetail(task,s.current)?null:'暂时无法打开右栏详情。')
-     }}>查看详情<IconChevronRightOutlineRegular size={12}/></Button>
-    </div>
-   </li>)}</ul>}
-  {message&&<p className="cluskit-feedback" role="status">{message}</p>}
- </div>
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+ interface SessionReferenceSourceMap { cluskitPanel:unknown }
 }
-function HeroNotices(props:Shared){
- const scope=useData(props.store)
- if(!assistantOnly(scope)||!scope.data?.recovery.quarantined)return null
- return <div className="cluskit-hero-notices" data-cluskit-hero-notice>
-  <Recovery {...props}/>
- </div>
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+ interface SlotMap {
+  'cluskit.conversation':{kind:'single';scope:'session'}
+  'cluskit.rightbar':SlotMap['rightbar.session']
+  'cluskit.conversation.session.panel.activity.icon':SlotMap['conversation.session.panel.activity.icon']
+  'cluskit.conversation.session.header.actions':SlotMap['conversation.session.header.actions']
+ }
 }
-function Opening({open}:{open:(signal:AbortSignal,progress:(phase:'connect'|'opening')=>void)=>Promise<void>}){
+type OpeningProps=PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>&{
+ useDocumentViewport:PropsRuntime<'main'>['useDocumentViewport']
+ progress:Omit<Parameters<typeof MessageProgressProvider>[0],'sessionId'|'children'>
+ open:(signal:AbortSignal,progress:(phase:'connect'|'opening')=>void)=>Promise<SessionReference>
+}
+function Opening({open,SessionProvider,renderSlot,useDocumentViewport,progress}:OpeningProps){
+ const viewport=useDocumentViewport()
+ const [reference,setReference]=useState<SessionReference>()
  const [error,setError]=useState<string|null>(null),[attempt,setAttempt]=useState(0),[phase,setPhase]=useState<'connect'|'opening'>('connect')
  useEffect(()=>{
   const control=new AbortController()
-  setError(null);setPhase('connect')
-  void open(control.signal,p=>{if(!control.signal.aborted)setPhase(p)}).catch((e:unknown)=>{
+  setError(null);setPhase('connect');setReference(undefined)
+  void open(control.signal,p=>{if(!control.signal.aborted)setPhase(p)}).then(ref=>{if(!control.signal.aborted)setReference(ref)}).catch((e:unknown)=>{
    if(control.signal.aborted)return
    const reason=e instanceof Error?e.message:'unknown'
-   setError(reason==='assistant_workspace_unavailable'?'工作区尚未同步。':reason==='assistant_connection_unavailable'?'连接尚未就绪。':'请检查连接或设置。')
+   setError(reason==='assistant_connection_unavailable'?'连接尚未就绪。':'请检查连接或设置。')
   })
   return ()=>control.abort()
  },[open,attempt])
+ if(reference)return <div className="cluskit-panel" data-testid="cluskit-panel">
+  <SessionProvider session={reference}><MessageProgressProvider key={reference.sessionId} sessionId={reference.sessionId} {...progress}>
+   <div className="cluskit-conversation">{renderSlot('cluskit.conversation',{})}</div>
+   <AssistantRightbar reference={reference} renderSlot={renderSlot} viewportWidth={viewport.width}/>
+  </MessageProgressProvider></SessionProvider>
+ </div>
  return <div className="cluskit-opening" role="status">{error?
   <><p>未能打开运维助手：{error}</p><Button size="sm" onClick={()=>setAttempt(a=>a+1)}>重试</Button></>:
   phase==='connect'?'正在连接运维助手…':'正在打开运维助手…'}</div>
 }
 export function apply(ctx:Context){
  const slots=ctx.get('slots') as unknown as SlotRegistry
- installNextWordmark(slots)
- // Stock hosts without a submission adapter can only explain the missing capability.
- // Do not mount any assistant state, input handlers, or active settings on that path.
- const conversation=ctx.get('conversation') as unknown as {input:object}
- if(!supportsNativeSubmission(conversation.input)){
-  installUnavailableSettings(slots)
-  return
- }
+ const conversation=ctx.get('conversation') as unknown as ConversationController
+ const drafts=new Map<SessionId,AssistantDraft>()
  const sessions=ctx.get('sessions') as unknown as ISessions
  const call=callThrough(ctx),store=new AssistantStore((session,signal)=>call<UiState>('state',session?{sessionId:session}:{},signal))
+ const relay=new RelayControl(call,ticket=>window.location.assign(relayLink(window.location.origin,ticket)))
  // Persisted presentation records belong to their native Session, including
  // retired displays. Rendering them grants no assistant control capability.
  ctx.effect(()=>installNativeAssistantTimeline(ctx),'cluskit: native assistant record renderer')
- const disposeComposer=installNativeAssistantComposer(ctx,{store,call,resolveMaterials:async request=>
-  (await call<{materialIds:string[]}>('admitAssistantAttachments',{sessionId:request.sessionId,requestKey:request.clientMessageId+':materials',attachments:request.serialized},request.signal)).materialIds})
- ctx.effect(()=>disposeComposer)
  installSettings(ctx,store)
- installDock(ctx,store,call)
- const recovery=installRecoveryPane(ctx,store,call)
- installBusinessCards(ctx,store,call)
+ installAssistantMenu(ctx,store,goSettings,call)
+ installNewSessionNavigation(ctx,slots,sessions,store,()=>ctx.get('workspaces')?.list,PANEL)
+ const details=new AssistantPanel()
+ const activityDock=installDock(ctx,store,call,details)
+ const recovery=installRecoveryPane(ctx,store,call,details)
+ installBusinessCards(ctx,store,call,details)
+ ctx.effect(()=>slots.inject('conversation.chat.user.before',()=>slots.register({
+  name:'conversation.chat.user.before',priority:100,
+  select:({source})=>source&&typeof source==='object'&&'kind' in source&&source.kind==='plugin:cluskit/assistant-output'&&
+   'inputId' in source&&typeof source.inputId==='string'?source.inputId:null,
+ },({matched})=><MessageProgress inputId={matched}/>)),'cluskit: progress below each assistant input')
  const locator=createLocator(),shared={store,call,locator}
- const mountSession=()=>{
-  const releases=[
-   mountOpsTurnError(slots),
-   mountOpsPressure(slots,store),
-   slots.inject('conversation.input.dock',()=>slots.register({name:'conversation.input.dock',id:'cluskit-task-dock',order:80},()=> <TaskDock {...shared}/>)),
-   slots.inject('conversation.input.dock',()=>slots.register({name:'conversation.input.dock',id:'cluskit-input-recovery',order:70},()=> <AssistantRecovery {...recovery} sessionId={store.snapshot().current!} store={store} call={call}/>)),
-   slots.inject('conversation.input.model',()=>slots.register({name:'conversation.input.model',priority:-10},
-    ()=> <Policy {...shared}/>)),
-   // A bound hero also renders the input dock. Keep its single task list there;
-   // only the native Session panel should render the activity tree.
-   slots.inject('conversation.hero.options',()=>slots.register({name:'conversation.hero.options',id:'cluskit-assistant-hero',order:90},
-    ()=> <HeroNotices {...shared}/>)),
-   slots.inject('conversation.hero.options',()=>slots.register({name:'conversation.hero.options',id:'cluskit-input-recovery',order:80},()=> <AssistantRecovery {...recovery} sessionId={store.snapshot().current!} store={store} call={call}/>)),
-   slots.inject('conversation.session.header.actions',()=>slots.register({name:'conversation.session.header.actions',id:'cluskit-recovery',order:0},()=> <Recovery {...shared}/>)),
-   slots.inject('conversation.session.panel.section',()=>slots.register({name:'conversation.session.panel.section',id:'cluskit-activities',order:20,label:'运维任务'},()=> <ActivityTree {...shared}/>)),
-   slots.inject('conversation.session.panel.activity.icon',()=>slots.register({name:'conversation.session.panel.activity.icon',key:'cluskit-activities'},()=> <IconChecklistOutlineRegular size={16}/>)),
-  ]
-  return ()=>{for(const release of releases.reverse())release()}
- }
+ ctx.effect(()=>slots.inject('conversation.composer',()=>slots.register({
+  name:'conversation.composer',priority:100,
+  select:({sessionId,pendingInteraction}:ComposerChainProps)=>
+   !pendingInteraction&&sessionId&&ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&
+   store.snapshot().current===sessionId?sessionId:null,
+ },({matched:sessionId,session,useConversation})=>{
+  const active=useConversation(c=>c.activeTargets.size>0)
+  return <div className="cluskit-composer-stack" data-cluskit-session-ui>
+  {session?.blank&&!active&&!session.promptAttempted&&!session.running&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={24}/>{assistantTitle}</div>}
+  {/* rc.1 does not mount session.header on a blank conversation. Keep the
+      reason for the disabled input and the recovery link available there too. */}
+  <Recovery {...shared}/>
+  <TaskDock {...shared}/>
+  <AssistantComposer key={sessionId} sessionId={sessionId} drafts={drafts} store={store} conversation={conversation} call={call}
+   policy={<Policy {...shared}/>} relay={<RelaySwitch control={relay}/>}/>
+ </div>})),'cluskit: assistant session input')
  let mounted:(()=>void)|undefined
  const reconcile=()=>{
-  if(assistantOnly(store.snapshot()))mounted??=mountSession()
+  if(assistantOnly(store.snapshot()))mounted??=mountOpsPressure(slots,store)
   else {mounted?.();mounted=undefined;locator.clear()}
- }
- const onSelection=()=>{
-  const id=ctx.layout.panelInfo.getSnapshot().activePanelId===null
-    ?Object.values(sessions.list.getSnapshot().byId).find(s=>(s.retainedBy.mainView??0)>0)?.id
-    :undefined
-  store.select(id??null)
  }
  const open=async(signal:AbortSignal,progress:(phase:'connect'|'opening')=>void)=>{
   const connection=ctx.get('connection') as unknown as ConnectionHandle
   const panel=new AbortController(),guard=AbortSignal.any([signal,panel.signal])
-  // Delivery from the native application's own startup may claim its internal
-  // layout navigation sequence while preserving this panel. Only an actual
-  // user departure from this panel (or its disposal) supersedes this request.
+  // A late open must not reclaim the UI after the user has left this panel.
   const checkPanel=()=>{if(ctx.layout.panelInfo.getSnapshot().activePanelId!==PANEL)panel.abort()}
   const unwatch=ctx.layout.panelInfo.subscribe(checkPanel)
   checkPanel()
@@ -304,78 +301,101 @@ export function apply(ctx:Context){
    return connection.generation.getSnapshot()!.id
   }
   try{
-   const {sessionId,workspaceId}=await retryAssistantOpen({waitReady,currentGeneration:()=>connection.generation.getSnapshot()?.id,
+   const {sessionId}=await retryAssistantOpen({waitReady,currentGeneration:()=>connection.generation.getSnapshot()?.id,
     signal:guard,operation:()=>{progress('opening');return call<Open>('openAssistant',{},guard)}})
    guard.throwIfAborted()
-   const workspace=(ctx.get('workspaces') as unknown as {list:WorkspaceList}|undefined)?.list
-   // An acknowledged open is never reissued because a read projection lags.
-   await Promise.all([sessions.refresh(),workspaceId===undefined?Promise.resolve():workspaceReady(workspace,workspaceId,sessionId,guard)])
+   // The owner RPC can finish before the initial session catalog arrives
+   // after a reload. DSH can retain only an identity it already knows.
+   const id=sessionId as SessionId
+   await waitForProjection([sessions.list],()=>sessions.list.getSnapshot().byId[id]!==undefined||!!sessions.binding(id),
+    guard,12_000,'assistant_connection_unavailable')
    guard.throwIfAborted()
-   store.opened(sessionId)
-   ctx.uiWorkspace.openSession(sessionId as SessionId)
+   // Retain a panel-local view. Opening a main Session would change DSH's
+   // startup selection and the workspace used by its New Session action.
+   const ref=sessions.retain(id,{source:'cluskitPanel',facets:{conversation:true},signal})
+   let unbind:(()=>void)|undefined
+   const release=()=>{
+    unbind?.()
+    if(store.snapshot().current===sessionId)store.select(null)
+    ref.release()
+   }
+   signal.addEventListener('abort',release,{once:true})
+   try{
+    await ref.ready
+    guard.throwIfAborted()
+    const releaseFrame=mountAssistantFrame(slots,ctx.sidebarRight,call,store,activityDock)
+    const releaseDetails=details.bind(ref)
+    // A verified rebind retires only this display. Reveal its original
+    // history in DSH's ordinary workspace, never another assistant's draft.
+    const binding=ref.binding
+    const stop=watchDisplayRetirement(store,id,()=>!guard.aborted&&
+     ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&details.mounted.getSnapshot()===id&&
+     sessions.binding(id)===binding&&connection.state.getSnapshot()==='connected',
+     ()=>ctx.uiWorkspace.openSession(id))
+    unbind=()=>{stop();releaseDetails();releaseFrame()}
+    store.opened(sessionId)
+    store.select(sessionId)
+    return ref
+   }catch(e){
+    if(!signal.aborted){signal.removeEventListener('abort',release);release()}
+    throw e
+   }
   }finally{unwatch()}
  }
  ctx.effect(()=>store.subscribe(reconcile),'cluskit: scope-owned conversation mounts')
- ctx.effect(()=>sessions.list.subscribe(onSelection),'cluskit: native session selection')
- ctx.effect(()=>ctx.layout.panelInfo.subscribe(onSelection),'cluskit: native panel selection')
  ctx.effect(()=>ctx.on('connection/reset',store.refresh),'cluskit: host session reset')
- ctx.effect(()=>()=>{mounted?.();locator.clear();store.close()},'cluskit: release conversation data')
- // Workspace/sidebar updates only affect local visibility. They do not invalidate
- // assistant state and must never issue a fresh snapshot RPC.
- let workspaceList:WorkspaceList|undefined
- installNewSessionNavigation(ctx,slots,sessions,store,()=>
-  (ctx.get('workspaces') as unknown as {list:WorkspaceList}|undefined)?.list)
- const style=document.createElement('style')
- style.setAttribute('data-cluskit-hidden-workspace','')
- const sync=()=>{
-   const rules:string[]=[]
-   for(const item of workspaceList?.getSnapshot().items??[]){
-    if(item.path.replaceAll('\\','/').endsWith('/cluskit/workspaces/assistant')){
-     const id=CSS.escape(item.workspaceId)
-     rules.push(`div:has(> [role="treeitem"][data-row-key="workspace:${id}"], > span > [role="treeitem"][data-row-key="workspace:${id}"]){display:none!important}`)
-    }
-   }
-   const sid=store.snapshot().data?.assistantSessionId
-   if(sid){
-    const escaped=CSS.escape(sid)
-    rules.push(...assistantHeroRules(sid))
-    rules.push(`span:has(> [role="treeitem"][data-row-key="session:${escaped}"]),[role="treeitem"][data-row-key="session:${escaped}"]{display:none!important}`)
-   }
-   const next=rules.join('\n')
-   if(next!==style.textContent)style.textContent=next
- }
- ctx.effect(()=>{
-  document.head.appendChild(style)
-  const off=store.subscribe(sync)
-  sync()
-  return ()=>{off();style.remove()}
- },'cluskit: scope-owned assistant Workspace and Hero')
- ctx.inject(['workspaces' as never],scope=>{
-  const list=(scope.get('workspaces' as never) as unknown as {list:WorkspaceList}|undefined)?.list
-  if(!list)return
-  scope.effect(()=>{
-   workspaceList=list
-   const off=list.subscribe(sync)
-   sync()
-   return ()=>{off();if(workspaceList===list){workspaceList=undefined;sync()}}
-  },'cluskit: watch workspaces for hidden group')
- })
- onSelection()
- slots.inject('sidebar.panellist',()=>slots.register({name:'sidebar.panellist',id:PANEL,order:-100,label:'运维助手'},
+ ctx.effect(()=>()=>{
+  mounted?.();locator.clear();store.close()
+  for(const draft of drafts.values())for(const file of draft.files)conversation.releaseDraftAttachment(file.id)
+  drafts.clear()
+ },'cluskit: release conversation data')
+ store.select(null)
+ slots.inject('sidebar.panellist',()=>slots.register({name:'sidebar.panellist',id:PANEL,order:-100,label:assistantTitle},
   ({size}:PropsRuntime<'sidebar.panellist'>)=><span data-testid="cluskit-assistant-entry" className="cluskit-side-glyph"><IconAgentPresetOutlineRegular size={size}/></span>))
  slots.inject('sidebar.panellist.trailing',()=>slots.register({name:'sidebar.panellist.trailing',id:PANEL},
   ({wide}:PropsRuntime<'sidebar.panellist.trailing'>)=>{const count=useData(store).data?.pendingCount??0
    return count>0?<span className="cluskit-pending" data-wide={wide} aria-label={`${count} 项待确认`}>{wide?count:null}</span>:null}))
- slots.inject('main',()=>slots.register({name:'main',key:PANEL},()=> <Opening open={open}/>))
- ctx.effect(()=>ctx.sessionActivities.registerSource({id:'cluskit-activities',title:()=> '运维任务',observe:session=>{
-  let last=none,observed:UiState|null=null,selected:string|null=null
-  return {subscribe:store.subscribe,getSnapshot:()=>{
-   const s=store.snapshot(),allowed=assistantOnly(s)&&s.current===session
-   if(s.data===observed&&s.current===selected)return last
-   observed=s.data;selected=s.current
-   last=allowed?(s.data?.items??[]).map(t=>({id:t.id,status:islandStatus(t)})):none
-   return last
-  }}
- }}),'cluskit: native task activities')
+ slots.inject('main',()=>slots.register({name:'main',key:PANEL,
+  children:{'cluskit.conversation':{kind:'single',scope:'session'},'cluskit.rightbar':{kind:'single',scope:'session'}},
+ },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/>))
+ // The native toggle owns the activity lifecycle, glow, tooltip and accessible
+ // name. Report a single uncounted signal; the section below owns the rows.
+ const idle:readonly SessionPanelActivityItem[]=[]
+ const running:readonly SessionPanelActivityItem[]=[{id:'tasks',text:'进行中',status:'running'}]
+ const attention:readonly SessionPanelActivityItem[]=[{id:'tasks',text:'待确认',status:'attention'}]
+ ctx.effect(()=>ctx.sessionPanelActivities.register({
+  id:'cluskit-activities',title:()=> '运维任务',uncounted:true,order:20,
+  observe:sessionId=>({subscribe:store.subscribe,getSnapshot:()=>{
+   const s=store.snapshot()
+   if(s.current!==sessionId||!assistantOnly(s))return idle
+   const counts=s.data?.counts
+   if(counts?.pending)return attention
+   return counts?.running?running:idle
+  }}),
+ }),'cluskit: assistant task indicator')
+ slots.inject('cluskit.conversation.session.panel.activity.icon',()=>slots.register({
+  name:'cluskit.conversation.session.panel.activity.icon',key:'cluskit-activities',
+ },()=> <span className="cluskit-task-glyph"><IconFlatListOutlineRegular size={16}/><span className="cluskit-task-dot"/></span>))
+
+ slots.inject('conversation.session.panel.section',()=>slots.register({
+  name:'conversation.session.panel.section',id:'cluskit-activities',label:'运维任务',order:20,
+ },({sessionId,dismissOverlay})=>{
+  useEffect(()=>{if(store.snapshot().current===sessionId)store.refresh()},[sessionId])
+  const s=useData(store)
+  if(!assistantOnly(s)||s.current!==sessionId||!s.data?.items?.length)return null
+  return <TaskActivities items={s.data.items} open={task=>{
+   if(!openTaskDetail(task,sessionId))return false
+   dismissOverlay()
+   return true
+  }}/>
+ }))
+ slots.inject('conversation.session.panel.section.actions',()=>slots.register({
+  name:'conversation.session.panel.section.actions',key:'cluskit-activities',
+ },({sessionId})=>{
+  const s=useData(store)
+  if(!assistantOnly(s)||s.current!==sessionId||!s.data?.counts)return null
+  const {running,pending}=s.data.counts
+  return <span className="cluskit-activity-counts">{[running&&running+' 进行中',pending&&pending+' 待确认'].filter(Boolean).join(' · ')}</span>
+ }))
 }
 export default {inject,apply}

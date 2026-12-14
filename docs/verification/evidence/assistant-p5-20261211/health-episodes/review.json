@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 24,
+  "node": "v24.22.3",
+  "scope": "Reviewed actual local NHC MCP protocol -> durable health episode -> existing Incident and actual logical-assistant waiting_user Task. No automatic repair,Worker,model,205 or device operation.",
+  "schema": {
+    "newTables": 5,
+    "newTriggers": 8,
+    "newTaskReasons": 0
+  },
+  "results": {
+    "uniqueTests": 48,
+    "latestIntegrated": {
+      "files": 5,
+      "passed": 47,
+      "failed": 1,
+      "failure": "Guest was denied earlier by DSH no-allow; assertion message was too narrow."
+    },
+    "correctedRpc": {
+      "passed": 1,
+      "failed": 0,
+      "durationSeconds": 0.67
+    },
+    "typecheck": "exit 0",
+    "diffCheck": "exit 0"
+  },
+  "boundaries": [
+    "Only actual node physical identity; POD aggregate does not identify a fault member.",
+    "Default disabled rules and observe mode do not create investigation authority. Only explicit owner publication can create local investigation.",
+    "Trusted health rule fence is called through existing Gateway.callNhc final fence after asynchronous preparation and before raw request.",
+    "Real NHC check/evidence/binding/original request key pinned; old/out-of-order/unknown never prove healthy recovery.",
+    "Incident createIn preserves original guards; real Task+Episode+Incident cause commit atomically, no fake Input/Assignment/Worker.",
+    "Submitted/unconfirmed original request is lookup-only and remains unknown without resubmission.",
+    "Restore retains active episode/source/Task ownership; restored rules disabled, no automatic sampling revival."
+  ],
+  "fixtures": "Real local stdio NHC peer. Explicit crash-gap fixture is marked, not claimed as a network send. No field hardware acceptance claimed.",
+  "initialFailures": [
+    "Readonly reviewer missing from initial fixture; corrected using existing actual ActionAuthority reviewer helper.",
+    "Historical WITHOUT ROWID table required migration snapshot helper correction.",
+    "Guest error text assertion corrected; denial kept."
+  ],
+  "sourceHashes": {
+    "packages/plugin-cluskit-ops/src/health-monitor.ts": "660b733832509ee651e173dfc49ae2286baf0c5ad98f9274aa5a0691faeb9b30",
+    "packages/plugin-cluskit-ops/src/nhc.ts": "5c084a3c9df7f2e50f8212cd9ae6cab74d5e69176ada1ebf35d29d5339de4e78",
+    "packages/plugin-cluskit-ops/src/incidents.ts": "f93fb209fbd94e825955452f7090b7073201ba39b88e36ef548b52ad3d5b7b92",
+    "packages/plugin-cluskit-ops/src/index.ts": "690b1245aa2f388fa56ad3c7370730a3be94af4ed96ed731fe4627cddfe05c89",
+    "packages/plugin-cluskit-ops/src/qualification-remote.ts": "9529c4bc9032796d0320bf5f5f0a536975e2f23023b1dc714040736d8d724c3b",
+    "packages/plugin-ops-store/migrations/024_health_episodes.sql": "7acb54e806a4f87cf86bc907e3aad048479fef4113f946e179fce46d1176aa06",
+    "packages/plugin-ops-store/src/migrations.ts": "ceb10f296ed42e4da7786439390d1d8a9d7623d797441f9612858736a076abbc",
+    "packages/plugin-ops-store/src/restore.ts": "ee97537f1ff26a024ced5180f174a900b5aa6163589813e10a5784e492d26b66",
+    "tests/health-episodes.test.ts": "edda1b3a850a2a5aabe9bfb0b4599d96d2f4b7c02ff7f517742f3ddf8baf7ed4",
+    "tests/health-episodes-migration.test.ts": "ca310356a949bd20e428244a7350a8c363a0c3c7ccdb071b1845d1af0d3274f9",
+    "tests/health-episodes-remote.test.ts": "05a60b9da92f2396e5327a88f10ef5fa93fecebc27abb49acbb76a0cf40a81ad",
+    "docs/verification/assistant-health-episodes-contract.md": "4080bc96a9207bf5757cbe6b00f6b43ed10ca9b9a2cbb8f37079ba29e6bbe436"
+  },
+  "logs": {
+    "first.log": "0abb7664e24341451e59fbf37687a5759784d4b40d393a59c6976fb2f0af6a46",
+    "second.log": "9180678a4524d8a3439c35f71e4c0ea7774b8746ebe5498bde1fd647950c1ba8",
+    "final.log": "9467530ab6a989ed9f90c36eec60d92db19681eeb9fbf919e1d6dd0691b39b98",
+    "migration-final.log": "5805880631176554d20b5f7c534f05e178f1e749a3d40582e811d7ecff5fa34b",
+    "integration-final.log": "feef55bf31915f35f720d1a73a028e46c3150f7feeaaf0675e253eabd7923f1e",
+    "acceptance-final.log": "e8b15bed220a88da69b52a956eb254e9d9f7d79fc919170556e8c722110565c6",
+    "rpc-final.log": "66217b4b403780463f498d29b1b1a9bbfe515c2682e5286969704248a8fea51a",
+    "typecheck-done.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+  },
+  "oldFailedFixtureDirectoriesCleaned": 5,
+  "remaining": [
+    "Root final bundle build and native UI integration acceptance.",
+    "205 field sampling was not authorized or performed in this work item."
+  ]
+}

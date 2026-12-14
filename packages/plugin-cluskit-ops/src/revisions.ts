@@ -192,7 +192,7 @@ export class BenchmarkRevisions {
    return {runId,revision:1,controlRevision:1,steps:[...steps].map(([stepName,stepId])=>({stepName,stepId}))}
   })
  }
- private revision(d:ProfileTx,q:RevisionInput,now:number){
+ private revision(d:ProfileTx,q:RevisionInput,now:number,previewOnly=false){
   edits(q)
   const gen=allowed(d),t=task(d,q.taskId),r=run(d,q.taskId,q.runId)
   if(gen!==r.generation)return die('benchmark_recovery_fence')
@@ -224,14 +224,21 @@ export class BenchmarkRevisions {
     if(!q.syncCurrentValues&&old.frozen.inventoryDigest!==next.frozen.inventoryDigest)return die('benchmark_inventory_sync_required')
    }else unlockedPhysicalLeaves(d,old.intent.targets.map(a=>a.objectRef))
    const cells=collectCells(d,next)
-   return {stepId:edit.stepId,revision:Number(item.revision),next,cells}
+   const change={stepId:edit.stepId,revision:Number(item.revision),next,cells}
+   if(!previewOnly)return change
+   // Compare with the accepted run in this read transaction, never with a
+   // mutable profile or with user-entered form fields. Not part of the write.
+   const previous=new Map(d.prepare('SELECT target_ref,required_rule_json FROM benchmark_plan_cells WHERE step_id=? AND active=1')
+    .all(edit.stepId).map(row=>[String(row.target_ref),benchmarkDigest(JSON.parse(String(row.required_rule_json)))]))
+   const changedTargets=cells.filter(c=>previous.get(c.targetRef)!==benchmarkDigest(c.rule)).map(c=>c.targetRef)
+   return {...change,before:{args:old.args,inventoryDigest:old.frozen?.inventoryDigest??null},changedTargets}
   })
   const originalInstruction=q.originalInstruction??String(t.requirements??'')
   const snapshotDigest=benchmarkDigest({originalInstruction,task:[t.id,t.revision,t.control_revision],run:[r.run_id,r.revision,r.control_revision,r.generation,r.binding_json],
    rows,committed,changes:changes.map(c=>[c.stepId,c.revision,c.next.spec,c.next.frozen?.inventoryDigest??null,c.cells])})
   return {changes,snapshotDigest,revision:Number(r.revision),originalInstruction}
  }
- previewRevision(q:RevisionInput){return this.store.readTx(d=>this.revision(d,q,this.now()))}
+ previewRevision(q:RevisionInput){return this.store.readTx(d=>this.revision(d,q,this.now(),true))}
  reviseAccepted(q:RevisionApply){
   return this.store.writeTx(d=>this.reviseIn(d,q))
  }

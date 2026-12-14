@@ -198,11 +198,31 @@ it('polls a queued command by its original key only, including a missing or mism
  expect(key).toHaveBeenCalledTimes(1)
 })
 
-it('keeps activity navigation failure read-only without inline details or a second locate action',()=>{
+it('keeps task-list navigation read-only with separate detail, locate and reference actions',()=>{
  const source=readFileSync('packages/plugin-ops-ui/client/index.tsx','utf8')
- const activity=source.slice(source.indexOf('function ActivityTree('),source.indexOf('function HeroNotices('))
- expect(activity).toContain('openTaskDetail(task,s.current)')
- expect(activity).not.toMatch(/cluskit-activity-detail|setSelected|locator\.locate|aria-expanded/u)
+ const dock=source.slice(source.indexOf('function TaskDock('),source.indexOf('type OpeningProps='))
+ const activity=dock.slice(dock.indexOf('const details='),dock.indexOf('return <section'))+dock.slice(dock.indexOf('{expand&&<ul'))
+ expect(activity).toContain('onClick={()=>details(task)}')
+ expect(activity).toContain('openTaskDetail(task,sessionId)')
+ expect(activity).not.toMatch(/cluskit-activity-detail|setSelected|submitFollowup|admitAssistant|aria-expanded/u)
+ expect(activity).toContain('locator.locate(task,dock.current)')
+ expect(activity).toContain('referenceTask(sessionId,task.id)')
  expect(activity).toContain('暂时无法打开右栏详情。')
  expect(activity).toContain('role="status"')
+})
+
+it('freezes only selected inputs across pages and rejects changed versions before issuing a command',async()=>{
+ const selected=['a','z'].map(inputId=>({inputId,version:inputId+'1',text:'消息 '+inputId,blocked:false}))
+ const calls:{method:string;request:object}[]=[]
+ let stale=true
+ const actions=new AssistantRecoveryRequests('assistant',async(method,request)=>{
+  calls.push({method,request})
+  if(method==='routerControlPreview')return {...preview,...request,items:stale?[selected[0],{...selected[1],version:'z2'}]:selected} as any
+  return {...request,...complete,kind:'retry'} as any
+ },()=>true,()=> 'selection-key')
+ await expect(actions.retry(()=>true,selected)).rejects.toThrow('router_command_preview_stale')
+ expect(calls).toEqual([{method:'routerControlPreview',request:{sessionId:'assistant',kind:'retry',inputIds:['a','z']}}])
+ stale=false
+ await expect(actions.retry(()=>true,selected)).resolves.toBe(true)
+ expect(calls.at(-1)).toEqual({method:'retryAssistant',request:{sessionId:'assistant',requestKey:'selection-key',...preview,inputIds:['a','z']}})
 })

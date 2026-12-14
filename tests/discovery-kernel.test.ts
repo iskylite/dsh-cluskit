@@ -14,7 +14,7 @@ const ip='192.0.2.8',kernel='5.10.0-182.0.0.95.ky10.x86_64'
 const clean:(()=>void|Promise<void>)[]=[]
 afterEach(async()=>{vi.restoreAllMocks();for(const f of clean.splice(0).reverse())await f();vi.unstubAllEnvs()})
 
-async function fixture(mode:'manual'|'scheduled'|'default'='default'){
+async function fixture(mode:'manual'|'scheduled'|'default'|'pending'='default'){
  const home=mkdtempSync(join(tmpdir(),'kernel-inventory-'))
  clean.push(()=>rmSync(home,{recursive:true,force:true}))
  const handle=openStore(home,()=>{}),db=handle.db
@@ -72,7 +72,7 @@ async function fixture(mode:'manual'|'scheduled'|'default'='default'){
  }
  const read=(at=Date.now())=>db.readTx(d=>observedKernelIn(d,reviewer.authority,objectRef,at))
  expect(read()).toBeUndefined()
- new Lifecycle(db).apply({objectRef,targetState:'pending_debug',reason:'Independent identity review',requestKey:'reviewed',expectedRevision:1,expectedGeneration:1})
+ if(mode!=='pending')new Lifecycle(db).apply({objectRef,targetState:'pending_debug',reason:'Independent identity review',requestKey:'reviewed',expectedRevision:1,expectedGeneration:1})
  return {detail,db,read,objectRef,batchId,scan,wire,gateway,conn,digest,authority:reviewer.authority}
 }
 
@@ -146,4 +146,73 @@ it('withdraws inventory on identity, plan, receipt, generation, review or config
  expect(f.read()?.kernel).toBe(kernel)
  f.db.writeTx(d=>d.prepare("INSERT INTO pod_delivery_invalidations VALUES('change',?,'configuration_changed',?)").run(f.objectRef,Date.now()))
  expect(f.read()).toBeUndefined()
+})
+
+it('requires explicit owner review of the exact pending node, preserves one receipt and never dispatches',async()=>{
+ const f=await fixture('pending'),{db,objectRef}=f,before=readFileSync(f.wire,'utf8')
+ const review=f.detail().identityReview!
+ expect(review).toMatchObject({objectRef,address:ip,serial:'HOST-10',expectedRevision:1,expectedGeneration:1,expectedTopologyRevision:1})
+ expect(f.read()).toBeUndefined()
+ const {expectedRevision,expectedGeneration,expectedTopologyRevision,evidenceRef}=review
+ const req={objectRef,expectedRevision,expectedGeneration,expectedTopologyRevision,evidenceRef,
+  targetState:'pending_debug',requestKey:'node-owner',reason:'Verified exact node'}
+ const api=(kind='owner')=>Object.assign(Object.create(LedgerRemote.prototype),{
+  ctx:{invocation:{peer:{principal:{kind}}},cluskitLedger:{store:db,lifecycle:new Lifecycle(db)}}}) as LedgerRemote
+ for(const kind of ['guest','worker','model'])expect(()=>api(kind).applyLifecycle(req)).toThrow('ledger_owner_required')
+ const owner=api()
+ for(const update of [{expectedGeneration:2},{expectedRevision:2},{expectedTopologyRevision:3},{evidenceRef:evidenceRef+'a'},{targetState:'debugging'}])
+  expect(()=>owner.applyLifecycle({...req,...update})).toThrow()
+ db.writeTx(d=>d.prepare("INSERT INTO physical_holds VALUES('hold',?,?,'benchmark','job',1,1,NULL)").run(objectRef,objectRef))
+ expect(f.detail().identityReview).toBeUndefined()
+ expect(()=>owner.applyLifecycle(req)).toThrow('stale_node_review')
+ db.writeTx(d=>d.exec('UPDATE physical_holds SET released_at=2'))
+ expect(f.detail().identityReview).toEqual(review)
+ const r=owner.applyLifecycle(req)
+ expect(r.changed).toEqual([{objectRef,fromState:'pending_review',toState:'pending_debug',revision:2}])
+ expect(owner.applyLifecycle(req)).toEqual(r)
+ expect(()=>owner.applyLifecycle({...req,requestKey:'other-tab'})).toThrow('stale_asset_revision')
+ expect(f.detail().identityReview).toBeUndefined()
+ expect(f.read()).toEqual({observationId:review.observationId,kernel})
+ expect(db.readTx(d=>d.prepare(`SELECT
+   (SELECT count(*) FROM asset_lifecycle_receipts WHERE evidence_ref=?) receipts,
+   (SELECT count(*) FROM ops_operations) actions,(SELECT count(*) FROM nhc_checks) checks,
+   (SELECT count(*) FROM benchmark_runs) runs`).get(evidenceRef))).toEqual({receipts:1,actions:0,checks:0,runs:0})
+ expect(readFileSync(f.wire,'utf8')).toBe(before)
+})
+
+it('rejects a replaced observation and rolls back a stale provider review before publishing any lifecycle change',async()=>{
+ const f=await fixture('pending'),ledger=new Lifecycle(f.db),pin=f.detail().identityReview!
+ const q={objectRef:f.objectRef,expectedRevision:1,expectedGeneration:1,expectedTopologyRevision:1,evidenceRef:pin.evidenceRef,
+  targetState:'pending_debug' as const,requestKey:'stale-review',reason:'Check original proof'}
+ await f.scan('new-observation',kernel)
+ const fresh=f.detail().identityReview!
+ expect(fresh.evidenceRef).not.toBe(q.evidenceRef)
+ expect(()=>ledger.apply(q)).toThrow('stale_node_review')
+ f.db.writeTx(d=>d.exec("UPDATE discovery_native_review SET review_state='needs_review'"))
+ expect(()=>ledger.apply({...q,evidenceRef:fresh.evidenceRef})).toThrow('stale_node_review')
+ expect(f.detail().asset).toMatchObject({lifecycle_state:'pending_review',revision:1})
+ expect(f.db.readTx(d=>d.prepare(`SELECT
+  (SELECT count(*) FROM asset_lifecycle_receipts WHERE to_state='pending_debug') receipts,
+  (SELECT count(*) FROM asset_transitions WHERE lifecycle_state='pending_debug') transitions`).get())).toEqual({receipts:0,transitions:0})
+})
+
+it('rejects first-review UI after a group advanced this node and later returned it to pending review',async()=>{
+ const f=await fixture('pending'),ledger=new Lifecycle(f.db),original=f.detail().identityReview!
+ expect(original.objectRef).toBe(f.objectRef)
+ f.db.writeTx(d=>{
+  d.prepare(`INSERT INTO ops_assets(object_ref,kind,display_name,physical_key,lifecycle_state,created_at,updated_at)
+    VALUES('P','pod','Test POD','P','pending_review',1,1)`).run()
+  d.prepare(`INSERT INTO asset_topology_relations(relation_id,relation_category,relation_type,parent_ref,child_ref,updated_at)
+    VALUES('membership','membership','physical_parent','P',?,1)`).run(f.objectRef)
+ })
+ for(const [i,targetState] of (['pending_debug','pending_review'] as const).entries()){
+  const result=ledger.apply({objectRef:'P',expectedGeneration:1,expectedRevision:i+1,expectedTopologyRevision:1,
+   targetState,requestKey:'group-'+i,reason:'POD owner action'})
+  expect(result.changed).toContainEqual(expect.objectContaining({objectRef:f.objectRef,toState:targetState}))
+ }
+ expect(f.detail().asset).toMatchObject({revision:3,lifecycle_state:'pending_review'})
+ expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM asset_lifecycle_receipts WHERE object_ref=?').get(f.objectRef)?.n)).toBe(1)
+ expect(f.detail().identityReview).toBeUndefined()
+ expect(()=>ledger.apply({objectRef:f.objectRef,expectedGeneration:1,expectedRevision:3,expectedTopologyRevision:1,
+  targetState:'pending_debug',requestKey:'not-initial',reason:'Not an initial review',evidenceRef:original.evidenceRef})).toThrow('stale_node_review')
 })

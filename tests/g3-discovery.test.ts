@@ -348,3 +348,39 @@ it('B02 malformed stored review cannot prevent an independent due plan from adva
  expect(f.store.db.readTx(d=>d.prepare('SELECT status,reason FROM discovery_occurrences WHERE plan_id=?').get(bad.planId)))
    .toEqual({status:'skipped',reason:'source_unavailable'})
 })
+
+it('keeps paired discovery evidence distinct from a dispatchable management endpoint',async()=>{
+ const f=await setup()
+ const p=f.service.savePlan({...f.input,scope:{targets:['192.0.2.8'],bmcMap:{'192.0.2.8':'198.51.100.8'}}})
+ const batchId=f.service.scanNow({...p,requestKey:'paired-asset-only'}).leaseId
+ await f.service.drain()
+ expect(f.wire()[0]).toMatchObject({name:'discover',args:{nodes:'192.0.2.8',protocol:'both',bmc_map:['192.0.2.8=198.51.100.8']}})
+ const preview=f.identity.previewBatch(batchId)
+ const {items}=f.identity.admitBatch({batchId,previewDigest:preview.previewDigest,requestKey:'admit-pair'})
+ expect(items).toEqual([expect.objectContaining({status:'admitted',objectRef:expect.any(String)})])
+ const ref=items[0]!.objectRef!
+ f.store.db.readTx(d=>{
+  expect(d.prepare("SELECT channel,json_extract(payload_json,'$.address') AS address FROM discovery_observations WHERE object_ref=? ORDER BY channel").all(ref))
+    .toEqual([{channel:'inband_ssh',address:'192.0.2.8'},{channel:'outband_redfish',address:'198.51.100.8'}])
+  // A separately reviewed read and a dedicated paired receipt must precede
+  // management access. Do not synthesize the single-IP SSH receipt.
+  expect(d.prepare('SELECT lease_id FROM discovery_native_receipts WHERE lease_id=?').get(batchId)).toBeUndefined()
+ })
+ expect(f.wire().map(q=>q.name)).toEqual(['discover','task_status'])
+})
+
+it('never correlates a BMC by name, similar IPs, or conflicting serials',()=>{
+ const row={target:'p4c5',status:'succeeded',observed_at:'2026-12-07T01:00:00Z',management_endpoint:'198.51.100.8',
+  ssh:{hostname:'p4c5',address:'192.0.2.8',serial:'TEST-NODE-01'},
+  redfish:{address:'198.51.100.8',assets:[{kind:'server',hostname:'p4c5m',serial:'TEST-NODE-01'}]}}
+ function pairs(r:unknown){
+  return discoveryReceipt([{data:{asset_discovery:r}},{data:{discovery_outcome:'complete',total:1,succeeded:1}}],
+   'COMPLETE','provider','lease').observations.map(o=>o.deviceCorrelation)
+ }
+ expect(pairs(row)).toEqual([expect.stringMatching(/^pair:/),expect.stringMatching(/^pair:/)])
+ for(const serial of [undefined,'To Be Filled By O.E.M.','TEST-NODE-02']){
+  expect(pairs({...row,redfish:{...row.redfish,assets:[{...row.redfish.assets[0],serial}]}})).toEqual([undefined,undefined])
+ }
+ expect(pairs({...row,identity_conflict:true})).toEqual([undefined,undefined])
+ expect(pairs({...row,redfish:{...row.redfish,identity_incomplete:true}})).toEqual([undefined,undefined])
+})

@@ -1,18 +1,20 @@
 import {createHash} from 'node:crypto'
 import {canonicalMcpJson} from '@cluskit/plugin-ops-mcp'
-import {assertAssistantDisplayIn,type ActionPreparedValidator} from '@cluskit/plugin-ops-store'
+import {pendingNodeReviewIn} from '@cluskit/plugin-cluster-ledger'
+import {assertAssistantDisplayIn,reviewedDiscoveryHistoryIn,type ActionPreparedValidator} from '@cluskit/plugin-ops-store'
 import type {ConfigurationAuditControl} from './config-audit-control.ts'
 import type {ConfigReadPin,RecordedInput} from './config-audit.ts'
 
 type Tx=Parameters<ActionPreparedValidator>[0]
 type Authority={sessionId:string;expectedBindingRevision:number;expectedGeneration:number}
 type Publication=Authority&{batchId:string;objectRef:string;profileId:string;expectedProfileRevision:number;baselineRef:{id:string;version:number}}
-type OptIn={q:Publication;assistantId:string;identity:string;pin:ConfigReadPin;maxAgeMs:number}
+type ReviewTarget={sessionId:string;taskId:string;objectRef:string;evidenceRef:string}
+type OptIn={review?:ReviewTarget;q:Publication;assistantId:string;identity:string;pin:ConfigReadPin;maxAgeMs:number}
 type Job={input:RecordedInput;scope:{generation:number;scopeDigest:string}}
 const prefix='configuration-admission:'
 const pub='configuration_admission_v1',revoked='configuration_admission_withdrawal_v1'
 const digest=(v:unknown)=>createHash('sha256').update(canonicalMcpJson(v)).digest('hex')
-const key=(q:Publication)=>prefix+digest([q.batchId,q.objectRef])
+const key=(q:Pick<Publication,'batchId'|'objectRef'>)=>prefix+digest([q.batchId,q.objectRef])
 const id=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:/+@-]{0,249}$/u.test(v)
 const positive=(v:number)=>Number.isSafeInteger(v)&&v>0
 const withdrawn=(tx:Tx,k:string)=>!!tx.prepare('SELECT 1 FROM action_owner_receipts WHERE request_key=? AND kind=?').get('withdraw:'+k,revoked)
@@ -23,7 +25,7 @@ function authority(tx:Tx,q:Authority){
   throw Error('configuration_admission_stale')
  return binding.assistantId
 }
-function first(tx:Tx,q:Publication){
+function first(tx:Tx,q:Pick<Publication,'batchId'|'objectRef'|'expectedGeneration'>){
  // A refresh can also have status admitted. Only asset creation has the
  // matching candidate-backed pending_admission -> pending_review receipt.
  const row=tx.prepare(`SELECT a.physical_key,r.receipt_id,c.candidate_id,c.payload_json,l.remote_scan_id,a.lifecycle_state,a.revision
@@ -41,11 +43,14 @@ function first(tx:Tx,q:Publication){
  if(!aliases.length||!observation)throw Error('configuration_admission_unverified')
  return {lifecycle_state,revision,identity:digest({creation,aliases,observation,drift})}
 }
+// A pre-dock reader must never silently discard a dock-bound task or its
+// native review evidence. Legacy owner records keep their original digest.
+const optDigest=(saved:OptIn)=>digest(saved.review?{q:saved.q,review:saved.review}:saved.q)
 function optIn(tx:Tx,k:string){
  const row=tx.prepare('SELECT result_json,params_digest FROM action_owner_receipts WHERE request_key=? AND kind=?').get(k,pub)
  if(!row)return
  const saved=JSON.parse(String(row.result_json)) as OptIn
- if(key(saved.q)!==k||row.params_digest!==digest(saved.q))throw Error('configuration_admission_unverified')
+ if(key(saved.q)!==k||row.params_digest!==optDigest(saved))throw Error('configuration_admission_unverified')
  return saved
 }
 function activeBaseline(tx:Tx,q:Publication){
@@ -64,11 +69,95 @@ const reviewed=(tx:Tx,ref:string)=>tx.prepare(reviewProof('?')).get(ref)
  * may freeze a job, after Ledger independently verifies the identity. */
 export class AdmissionAudit {
  constructor(readonly control:ConfigurationAuditControl){}
+ // The dock supplies no address, tool, baseline or input template. Rebuild
+ // each choice from the original admission and current local catalog; the
+ // digest is a stale-view guard, never a substitute for owner authorization.
+ #reviewIn(tx:Tx,t:ReviewTarget){
+  const {store,audit,profiles,now}=this.control
+  if(store.controlPlane?.role!=='ui'||![t.sessionId,t.taskId,t.objectRef,t.evidenceRef].every(id))
+   throw Error('configuration_admission_unavailable')
+  const owner=assertAssistantDisplayIn(tx,t.sessionId)
+  const node=pendingNodeReviewIn(tx,t.objectRef,now())
+  if(!node||node.evidenceRef!==t.evidenceRef)throw Error('configuration_admission_stale')
+  const receipt=reviewedDiscoveryHistoryIn(tx,t.sessionId,t.taskId,node.expectedGeneration)
+  // A later enrichment may reuse this serial and physical asset. An owner
+  // looking at a new observation must not opt in against an older discovery.
+  if(receipt?.admitted_asset_ref!==t.objectRef||!tx.prepare(`SELECT 1 FROM discovery_candidates
+    WHERE batch_id=? AND admitted_asset_ref=? AND status='admitted'
+     AND json_extract(payload_json,'$.observationIds[0]')=?`).get(receipt.lease_id,t.objectRef,node.observationId))
+   throw Error('configuration_admission_unverified')
+  const a={sessionId:t.sessionId,expectedBindingRevision:owner.revision,expectedGeneration:node.expectedGeneration}
+  const target={...a,batchId:receipt.lease_id,objectRef:t.objectRef}
+  const k=key(target),saved=optIn(tx,k)
+  if(saved){
+   if(saved.assistantId!==owner.assistantId||saved.q.sessionId!==t.sessionId)throw Error('configuration_admission_stale')
+   return {state:withdrawn(tx,k)?'withdrawn' as const:'registered' as const,requestKey:k,authority:a}
+  }
+  if(!profiles.length||!audit)return {state:'source' as const}
+  const plan=tx.prepare('SELECT p.name,p.revision FROM discovery_scan_leases l JOIN discovery_plans p ON p.id=l.plan_id WHERE l.lease_id=?').get(target.batchId)
+  if(!plan)throw Error('configuration_admission_stale')
+  const asset=first(tx,target)
+  const baselines=tx.prepare(`SELECT baseline_id AS id,version,expected_json FROM configuration_baselines c
+   WHERE owner_id='owner' AND version=(SELECT max(version) FROM configuration_baselines b WHERE b.owner_id=c.owner_id AND b.baseline_id=c.baseline_id)
+   ORDER BY baseline_id LIMIT 65`).all()
+  if(!baselines.length)return {state:'baseline' as const}
+  if(baselines.length>64)return {state:'limit' as const}
+  const readers=profiles.flatMap(p=>{
+   try{
+    const {pin,fields}=audit.readerIn(tx,p.selection,p.revision)
+    const connection=tx.prepare('SELECT coalesce(display_name,name) AS label FROM mcp_connections WHERE id=? AND revision=?').get(p.selection.connectionId,p.revision)
+    if(!connection)return []
+    return [{pin,fields,source:String(connection.label),p}]
+   }catch{return []} // Never enumerate unreviewed, unavailable or stale profiles.
+  })
+  if(!readers.length)return {state:'source' as const}
+  const choices=readers.flatMap(({p,pin,source,fields})=>baselines.flatMap(b=>{
+   const expected=Object.keys(JSON.parse(String(b.expected_json)))
+   if(!expected.length||expected.some(field=>!fields.includes(field)))return []
+   const q={...target,profileId:p.profileId,expectedProfileRevision:p.revision,baselineRef:{id:String(b.id),version:Number(b.version)}}
+   const choice=digest([t,owner.assistantId,asset.identity,source,plan,q,pin,p.maxAgeMs,b.expected_json])
+   return [{q,pin,choice,maxAgeMs:p.maxAgeMs,source,fields:expected,tool:pin.selection.toolName}]
+  }))
+  if(!choices.length)return {state:'fields' as const}
+  return {state:'ready' as const,choices,plan:{name:String(plan.name),revision:Number(plan.revision)}}
+ }
+ review(t:ReviewTarget){
+  return this.control.store.readTx(tx=>{
+   const data=this.#reviewIn(tx,t)
+   if(data.state!=='ready')return data
+   return {state:data.state,plan:data.plan,choices:data.choices.map(({q,choice,source,tool,fields})=>({
+    choice,source,tool,fields,profile:q.profileId,revision:q.expectedProfileRevision,baseline:q.baselineRef,
+   }))}
+  })
+ }
+ confirm({choice,...t}:ReviewTarget&{choice:string}){
+  if(typeof choice!=='string'||!/^[a-f0-9]{64}$/u.test(choice))throw Error('invalid_configuration_request')
+  const {store}=this.control
+  const requestKey=store.writeTx(tx=>{
+   const menu=this.#reviewIn(tx,t)
+   const item=menu.state==='ready'&&menu.choices.find(c=>c.choice===choice)
+   if(!item)throw Error('configuration_admission_stale')
+   this.#retainIn(tx,item.q,item.pin,item.maxAgeMs,t)
+   return key(item.q)
+  })
+  return {state:'registered' as const,requestKey}
+ }
+ #retainIn(tx:Tx,q:Publication,pin:ConfigReadPin,maxAgeMs:number,review?:ReviewTarget){
+  const {audit,now}=this.control,k=key(q)
+  if(!audit)throw Error('configuration_audit_profile_unavailable')
+  const asset=first(tx,q)
+  if(asset.lifecycle_state!=='pending_review'||asset.revision!==1)throw Error('configuration_admission_unverified')
+  if(audit.receiptIn(tx,'owner',k)||tx.prepare('SELECT 1 FROM ops_outbox WHERE id=?').get('configuration-read:'+digest(['owner',k])))throw Error('configuration_request_key_conflict')
+  activeBaseline(tx,q)
+  if(digest(audit.gateway.servingReadCatalogIn(tx,pin.selection,pin.revision))!==pin.catalogDigest)throw Error('configuration_read_binding_changed')
+  const saved:OptIn={q,assistantId:authority(tx,q),identity:asset.identity,pin,maxAgeMs,...review?{review}:{}}
+  tx.prepare('INSERT INTO action_owner_receipts VALUES(?,?,?,?,?)').run(k,pub,optDigest(saved),canonicalMcpJson(saved),now())
+ }
  publish(q:Publication){
   if(!q||Object.keys(q).length!==8||![q.batchId,q.objectRef,q.profileId,q.baselineRef?.id].every(id)||
     Object.keys(q.baselineRef).length!==2||!positive(q.baselineRef.version)||!positive(q.expectedProfileRevision))
    throw Error('invalid_configuration_request')
-  const k=key(q),{store,audit,profiles,now}=this.control
+  const k=key(q),{store,audit,profiles}=this.control
   const prior=(tx:Tx)=>{
    authority(tx,q)
    const saved=optIn(tx,k)
@@ -81,13 +170,7 @@ export class AdmissionAudit {
    const pin=audit.pin(p.selection,p.revision)
    store.writeTx(tx=>{
     if(prior(tx))return
-    const asset=first(tx,q)
-    if(asset.lifecycle_state!=='pending_review'||asset.revision!==1)throw Error('configuration_admission_unverified')
-    if(audit.receiptIn(tx,'owner',k)||tx.prepare('SELECT 1 FROM ops_outbox WHERE id=?').get('configuration-read:'+digest(['owner',k])))throw Error('configuration_request_key_conflict')
-    activeBaseline(tx,q)
-    if(digest(audit.gateway.servingReadCatalogIn(tx,pin.selection,pin.revision))!==pin.catalogDigest)throw Error('configuration_read_binding_changed')
-    const saved:OptIn={q,assistantId:authority(tx,q),identity:asset.identity,pin,maxAgeMs:p.maxAgeMs}
-    tx.prepare('INSERT INTO action_owner_receipts VALUES(?,?,?,?,?)').run(k,pub,digest(q),canonicalMcpJson(saved),now())
+    this.#retainIn(tx,q,pin,p.maxAgeMs)
    })
   }
   return this.status(k)
@@ -114,6 +197,13 @@ export class AdmissionAudit {
   const {q,pin,maxAgeMs}=saved,asset=first(tx,q)
   if(authority(tx,q)!==saved.assistantId||saved.identity!==asset.identity||asset.revision!==2||
     asset.lifecycle_state!=='pending_debug'||!reviewed(tx,q.objectRef))throw Error('configuration_admission_stale')
+  if(saved.review){
+   const t=saved.review,original=reviewedDiscoveryHistoryIn(tx,t.sessionId,t.taskId,q.expectedGeneration)
+   if(original?.lease_id!==q.batchId||original.admitted_asset_ref!==q.objectRef||t.objectRef!==q.objectRef||t.sessionId!==q.sessionId||
+    !tx.prepare(`SELECT 1 FROM asset_lifecycle_receipts WHERE object_ref=? AND evidence_ref=? AND from_state='pending_review'
+     AND to_state='pending_debug' AND json_array_length(result_json,'$.changed')=1`).get(q.objectRef,t.evidenceRef))
+    throw Error('configuration_admission_stale')
+  }
   const p=profiles.find(p=>p.profileId===q.profileId)
   if(!p||p.revision!==pin.revision||p.maxAgeMs!==maxAgeMs||digest(p.selection)!==digest(pin.selection))throw Error('configuration_audit_profile_changed')
   activeBaseline(tx,q)
@@ -121,6 +211,24 @@ export class AdmissionAudit {
   const {targets}=audit.targets(tx,targetRefs)
   if(targets.length!==1||targets[0]?.objectRef!==q.objectRef||targets[0].physicalKey!==q.objectRef)throw Error('configuration_admission_stale')
   return {input:{pin,maxAgeMs,requestKey:k,ownerId:'owner',targetRefs,baselineRef:q.baselineRef},scope}
+ }
+ // Local projection only: replay the existing per-asset opt-in under the
+ // same transaction as the owner query. Never schedule or claim a read.
+ verdictIn(tx:Tx,ref:{sessionId:string;batchId:string;objectRef:string}){
+  const k=prefix+digest([ref.batchId,ref.objectRef])
+  const {audit,now}=this.control,saved=optIn(tx,k)
+  if(!audit||!saved||saved.q.sessionId!==ref.sessionId||saved.q.batchId!==ref.batchId||
+     saved.q.objectRef!==ref.objectRef||withdrawn(tx,k))return
+  const receipt=audit.receiptIn(tx,'owner',k)
+  if(!receipt)return
+  const {input,scope}=this.#job(tx,k)
+  const sent=tx.prepare("SELECT payload_json FROM ops_outbox WHERE id=? AND kind='wait_recheck' AND attempts=1").get(k)
+  if(sent?.payload_json!==canonicalMcpJson({input,scope})||!audit.currentIn(tx,input,receipt,scope,now()))return
+  const {rows,baseline,coverage,compliant,reportDigest,...rest}=receipt.report
+  if(!baseline||rows.length!==1||rows[0]?.objectRef!==ref.objectRef||rows[0]?.physicalKey!==ref.objectRef||
+     receipt.failures.length||coverage.checked!==coverage.required||coverage.unknown||compliant!==(coverage.different===0)||
+     digest({rows,baseline,coverage,compliant,...rest})!==reportDigest)return
+  return {version:baseline.version,required:coverage.required,matched:coverage.matched,different:coverage.different}
  }
  status(requestKey:string){
   const {store,audit,now}=this.control

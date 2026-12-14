@@ -31,11 +31,12 @@ async function settledNativeLayout(page:Page){
     overflowX:style.overflowX,overflowY:style.overflowY,minWidth:style.minWidth,width:style.width,transform:style.transform,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight}
   }
   const sample=()=>{
-   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('[data-composer-card]')
+   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content][data-conversation-variant="main"]'),card=document.querySelector('.cluskit-composer')
+   const root=content?.closest('[data-phase]')
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(document.querySelector('[data-composer-input]')),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -102,8 +103,16 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
  const screenshot=async(name:string)=>{
   const measurement=await settledNativeLayout(page);layouts.push({name,measurement});await page.screenshot({path:info.outputPath(name),animations:'disabled'})
   expect(measurement.settled).toBe(true)
-  const root=measurement.after.ancestors.title.find(item=>item&&String(item.className).includes('_root')&&item.overflowX==='clip')
-  expect(root).toBeTruthy();expect(root!.scrollLeft).toBe(0);expect(measurement.after.viewport).toMatchObject({width:1280,height:820,scrollX:0,scrollY:0})
+  const {root,title,content,card,input}=measurement.after.targets
+  expect(root,'native conversation root is measured').toBeTruthy()
+  expect(root!.overflowX).toBe('clip')
+  expect(root!.scrollLeft,'native conversation root must not scroll horizontally').toBe(0)
+  for(const target of [title,content,card,input]){
+   expect(target?.rect.width).toBeGreaterThan(0)
+   expect(target!.rect.left).toBeGreaterThanOrEqual(root!.rect.left)
+   expect(target!.rect.right).toBeLessThanOrEqual(root!.rect.right)
+  }
+  expect(measurement.after.viewport).toMatchObject({width:1280,height:820,scrollX:0,scrollY:0})
  }
  try{
   loadedBuild=await buildSnapshot();checks.push({phase:'compiled runtime and exact spec before host',label:process.env.CLUSKIT_ACCEPTANCE_BUILD_LABEL??'unlabelled',node:process.version,files:loadedBuild})
@@ -142,7 +151,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   await expect(card.getByRole('button',{name:'批准这组基准动作',exact:true})).toBeVisible()
   expect(table('action_owner_commands')).toMatchObject([{issuer_kind:'input',input_id:saved.inputId,quote:prompt,span_start:0,span_end:prompt.length}])
   expect(table('ops_operations')).toEqual([]);expect(table('physical_holds')).toEqual([])
-  const taskToggle=todo.getByRole('button',{name:/^任务/u});if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
+  const taskToggle=todo.getByRole('button',{name:/^任务清单/u});if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
   await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}));await screenshot('node-benchmark-preview.png')
   await card.getByRole('button',{name:'批准这组基准动作',exact:true}).click();await expect(card.getByRole('button',{name:'最终确认启动基准',exact:true})).toBeVisible()
   expect(table('ops_operations')).toEqual([]);expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(c=>c.name==='bench_run')).toEqual([])
@@ -159,9 +168,13 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   expect(calls.filter(c=>c.name==='task_status'&&c.args.idempotency_key===operation.requestKey).every(c=>c.args.task_id===undefined&&c.args.tool==='bench_run')).toBe(true)
   const openTask=async(requireActions=true)=>{
    if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
-   const row=todo.locator('li.cluskit-task-row').filter({hasText:saved.taskId});await expect(row).toBeVisible({timeout:15000});await row.getByRole('button',{name:/查看详情/u}).click()
-   await expect(page.getByRole('region',{name:'事项详情',exact:true}).getByRole('heading',{name:'isolated-delivery-node · 单节点隔离HPL协议基线',exact:true})).toBeVisible()
-   const actions=page.getByTestId('cluskit-action-task');if(requireActions)await expect(actions).toBeVisible();return actions
+   const name='isolated-delivery-node · 单节点隔离HPL协议基线'
+   const detail=todo.getByRole('button',{name:'查看详情：'+name,exact:true})
+   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   const panel=page.getByRole('region',{name:'事项详情',exact:true})
+   await expect(panel).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
+   await expect(panel.getByRole('heading',{name,exact:true})).toBeVisible()
+   const actions=panel.getByTestId('cluskit-action-task');if(requireActions)await expect(actions).toBeVisible();return actions
   }
   phase='real original quality permits root release'
   const actions=await openTask(),resources=actions.locator('section.cluskit-card-frame').filter({has:page.getByRole('heading',{name:'计划资源',exact:true})})
@@ -185,8 +198,8 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   await expect.poll(()=>audit(db=>db.prepare('SELECT stage FROM pod_deliveries WHERE task_id=?').get(saved.taskId)?.stage)).toBe('accepted')
   const rows=table('pod_deliveries');expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({pod_ref:assets.node,scope_kind:'node',stage:'accepted'})
   expect((await rpc('cluskit.ledger/assetDetail',{objectRef:assets.node})).asset.lifecycle_state).toBe('pending_delivery')
-  const acceptedView=await rpc('cluskit.ui/cardView',{sessionId,cardId:delivery.cardId});expect(acceptedView.actions).toEqual([]);expect(acceptedView.facts).toMatchObject({serviceAdmission:'未知（尚未接入实际服务准入）'})
-  await expect(deliveryCard.getByText('未知（尚未接入实际服务准入）',{exact:true})).toBeVisible();await expect(deliveryCard.getByRole('button',{name:'确认上线',exact:true})).toHaveCount(0)
+  const acceptedView=await rpc('cluskit.ui/cardView',{sessionId,cardId:delivery.cardId});expect(acceptedView.actions).toEqual([]);expect(acceptedView.facts).toMatchObject({serviceAdmission:'台账已验收，实际服务准入需另行核实'})
+  await expect(deliveryCard.getByText('台账已验收，实际服务准入需另行核实',{exact:true})).toBeVisible();await expect(deliveryCard.getByRole('button',{name:'确认上线',exact:true})).toHaveCount(0)
   const replay=await rpc('cluskit.ui/actCard',{sessionId,cardId:delivery.cardId,verb:'accept_only'});expect(replay.status).toBe('settled');expect(table('pod_deliveries')).toEqual(rows)
   const duplicate=await envelope('cluskit.delivery/accept',{...deliveryRequest,previewDigest:preview.previewDigest,requestKey:'node-delivery-repeat-signed-scope'})
   expect(duplicate.result?.ok).toBe(false);expect(JSON.stringify(duplicate)).toMatch(/stale|revision/u)
@@ -199,7 +212,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();await openTask()
   await expect(page.getByRole('button',{name:'授权并预演本次基准',exact:true})).toHaveCount(0)
   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click();const detail=page.getByRole('region',{name:'事项详情',exact:true})
-  await expect(detail.getByText('实际服务状态未知，尚未接入服务准入。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible();await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)
+  await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible();await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)
   await screenshot('node-reloaded-original-coverage-service-unknown.png')
   phase='native serving modal fails closed without reviewed probes'
   const recoveryLookup=responseFor('cluskit.serving/requalificationCandidate',q=>q.targetRef===assets.node&&q.benchmarkTaskId===saved.taskId)

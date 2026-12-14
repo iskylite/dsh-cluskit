@@ -1,3 +1,5 @@
+import {Lifecycle} from '../packages/plugin-cluster-ledger/src/lifecycle.ts'
+import {LedgerRemote} from '../packages/plugin-cluster-ledger/src/index.ts'
 import {readBenchOriginal} from '../packages/plugin-cluskit-ops/src/coverage-history.ts'
 import {coverageReport,maintenanceFenceIn} from '../packages/plugin-cluskit-ops/src/coverage.ts'
 import {DockDataService} from '../packages/plugin-ops-ui/src/dock-data.ts'
@@ -87,6 +89,9 @@ for(const scope of ['node','pod'] as const)it('qualifies '+scope+' with real ben
  expect(incidents.detail(incident.incidentId)).toMatchObject({stepNo:1,status:'open'})
  await f.domain.effects.tick();expect(business(f,'clusops_online')).toHaveLength(f.nodes.length)
 },30000)
+function retestFor(result:ReturnType<import('../packages/plugin-cluskit-ops/src/serving-service.ts').ServingService['incidentRecoveryStatus']>){
+ return 'retest' in result?result.retest:undefined
+}
 async function retainedIncident(compensation=false,scope:'node'|'pod'='node',replacement=false){
  const f=await fixture(scope,{stabilityWindowMs:100,compensation}),first=f.prepare().servingPlanId
  await f.tick();approve(f,first,preview(f,first));await dispatchAndObserve(f,first)
@@ -114,6 +119,7 @@ async function retainedIncident(compensation=false,scope:'node'|'pod'='node',rep
  const lookup={sessionId:'owner-session',targetRef:f.nodes[0]!,benchmarkTaskId:f.benchmarkTaskId,expectedGeneration:1}
  expect(f.service.incidentRecoveryStatus(query)).toMatchObject({required:true,supported:true,handoffRetained:false,canRetain:true,serving:null})
  expect(()=>f.service.incidentRecoveryStatus({...query,sessionId:'unowned'})).toThrow('assistant_scope_denied')
+ expect(retestFor(f.service.incidentRecoveryStatus(query))).toBeUndefined()
  const handoff=incidents.retainRequalification({...rq(checked,'requalify-owner'),sessionId:'owner-session'})
  expect(f.service.incidentRecoveryStatus(query)).toMatchObject({handoffRetained:true,canRetain:false,serving:null})
  expect(f.service.requalificationCandidate(lookup)).toBeNull()
@@ -137,6 +143,93 @@ async function retainedIncident(compensation=false,scope:'node'|'pod'='node',rep
  }
  return {f,first,incidents,incident,rq,checked,query,lookup,handoff,closeInput,relapse}
 }
+it('commits the retained incident in one owner decision without test or admission',async()=>{
+ const {f,query}=await retainedIncident(),lifecycle=f.getAssetLifecycle(),status=()=>f.service.incidentRecoveryStatus(query)
+ const calls=f.calls().length,step=retestFor(status())!
+ expect(step).toMatchObject({fromState:'maintenance',targetState:'debugging'})
+ const q={objectRef:step.objectRef,targetState:step.targetState,expectedTopologyRevision:step.expectedTopologyRevision,
+  expectedGeneration:step.expectedGeneration,expectedRevision:step.expectedRevision,evidenceRef:step.evidenceRef,
+  requestKey:'incident-group',reason:'本人核对本次复检交接的一组台账变更'}
+ expect(()=>lifecycle.apply({...q,expectedRevision:q.expectedRevision+1})).toThrow('stale_asset_revision')
+ expect(()=>lifecycle.apply({...q,expectedGeneration:q.expectedGeneration+1})).toThrow('stale_recovery_generation')
+ expect(()=>lifecycle.apply({...q,evidenceRef:q.evidenceRef+'other'})).toThrow('stale_incident_retake')
+ expect(()=>lifecycle.apply({...q,expectedTopologyRevision:q.expectedTopologyRevision+1})).toThrow('stale_topology_revision')
+ expect(()=>lifecycle.apply({...q,targetState:'pending_review'})).toThrow('stale_incident_retake')
+ expect(()=>lifecycle.apply({...q,evidenceRef:step.evidenceId})).toThrow('lifecycle_transition_denied')
+ const guest=Object.assign(Object.create(LedgerRemote.prototype),{ctx:{invocation:{peer:{principal:{kind:'model'}}}}})
+ expect(()=>guest.applyLifecycle(q)).toThrow('ledger_owner_required')
+ expect(()=>f.service.incidentRecoveryStatus({...query,sessionId:'not-this-assistant'})).toThrow('assistant_scope_denied')
+ const result=lifecycle.apply(q)
+ expect(result.changed).toEqual(['pending_review','pending_debug','debugging'].map((toState,n)=>({
+  objectRef:step.objectRef,fromState:['maintenance','pending_review','pending_debug'][n],toState,revision:step.expectedRevision+1+n})))
+ expect(retestFor(status())).toBeUndefined()
+ f.advance(1500)
+ expect(lifecycle.apply(q)).toEqual(result)
+ expect(()=>lifecycle.apply({...q,reason:'异参'})).toThrow('request_key_conflict')
+ expect(f.calls().length).toBe(calls)
+ expect(status().serving).toBeNull()
+},15000)
+it('withdraws the retake on stop and refuses the original intent before any ledger edge',async()=>{
+ const {f,query}=await retainedIncident()
+ const step=retestFor(f.service.incidentRecoveryStatus(query))!
+ const snapshot=()=>f.db.readTx(d=>['ops_assets','asset_transitions','asset_lifecycle_receipts'].map(table=>d.prepare('SELECT * FROM '+table).all()))
+ const before=snapshot()
+ f.db.writeTx(d=>d.prepare("UPDATE tasks SET control_intent='stop',control_revision=control_revision+1 WHERE id=?").run(step.taskId))
+ expect(retestFor(f.service.incidentRecoveryStatus(query))).toBeUndefined()
+ expect(()=>f.getAssetLifecycle().apply({...step,requestKey:'stopped-retake',reason:'已停止的任务'})).toThrow('stale_incident_retake')
+ expect(snapshot()).toEqual(before)
+},15000)
+it('leaves no partial exits if evidence expires before the last transaction check',async()=>{
+ const {f,query,incidents,rq,checked}=await retainedIncident()
+ const snapshot=()=>f.db.readTx(d=>['ops_assets','asset_transitions','asset_lifecycle_receipts'].map(table=>d.prepare('SELECT * FROM '+table).all()))
+ const before=snapshot(),step=retestFor(f.service.incidentRecoveryStatus(query))!
+ // Throw immediately before edge two or three via the injected clock.
+ // Reaching either call proves the preceding receipt was already written.
+ for(const failAt of [3,4]){
+  let calls=0
+  const interrupted=new Lifecycle(f.store,()=>{if(++calls===failAt)throw Error('fixture_stop');return f.clock.now()})
+  expect(()=>interrupted.apply({...step,requestKey:'interrupted',reason:'中途停止'})).toThrow('fixture_stop')
+  expect(snapshot()).toEqual(before)
+ }
+ let timeReads=0
+ const apply=new Lifecycle(f.store,()=>++timeReads<5?f.clock.now():step.expiresAt)
+ expect(()=>apply.apply({...step,requestKey:'late-check',reason:'最后核验前恰好过期'})).toThrow('healthy_nhc_evidence_required')
+ expect(timeReads).toBe(5)
+ expect(snapshot()).toEqual(before)
+ f.advance(1500)
+ const next=await incidents.recheck({...rq(checked,'after-expiry'),note:'仍在维护，可重新获取独立复检'})
+ expect(next.rechecks.at(-1)?.outcome).toBe('healthy')
+ incidents.retainRequalification({...rq(next,'after-expiry-retained'),sessionId:'owner-session'})
+ const fresh=retestFor(f.service.incidentRecoveryStatus(query))!
+ expect(fresh.evidenceRef).not.toBe(step.evidenceRef)
+ expect(()=>f.getAssetLifecycle().apply({...step,requestKey:'late-again',reason:'不可借用新复检'})).toThrow('stale_incident_retake')
+ expect(snapshot()).toEqual(before)
+},15000)
+it('cannot commit a reviewed group after an intervening relapse, even after a new healthy sample',async()=>{
+ const {f,query,relapse}=await retainedIncident(),step=retestFor(f.service.incidentRecoveryStatus(query))!
+ const before=f.db.readTx(d=>d.prepare('SELECT * FROM asset_lifecycle_receipts').all())
+ await relapse()
+ expect(retestFor(f.service.incidentRecoveryStatus(query))).toBeUndefined()
+ expect(()=>f.getAssetLifecycle().apply({...step,requestKey:'after-relapse',reason:'旧预览'})).toThrow('stale_incident_retake')
+ expect(f.db.readTx(d=>d.prepare('SELECT * FROM asset_lifecycle_receipts').all())).toEqual(before)
+},15000)
+it('does not offer a retained incident transition after an unknown recheck result',async()=>{
+ const {f,query,checked,rq}=await retainedIncident(),step=retestFor(f.service.incidentRecoveryStatus(query))!
+ expect(step?.fromState).toBe('maintenance')
+ const unavailable=new Incidents(f.store,{run:async()=>{throw Error('unavailable')},verify:verifyNhcEvidence},f.clock.now)
+ const result=await unavailable.recheck({...rq(checked,'recheck-lost'),note:'未收到新的独立复检回执'})
+ expect(result.rechecks.at(-1)?.outcome).toBe('unknown')
+ expect(retestFor(f.service.incidentRecoveryStatus(query))).toBeUndefined()
+ expect(()=>f.getAssetLifecycle().apply({...step,requestKey:'missing-current-recheck',reason:'旧复检不可重用'})).toThrow('stale_incident_retake')
+},15000)
+it('hides stale incident decisions and rejects original clicks after the recheck window',async()=>{
+ const {f,query}=await retainedIncident(),lifecycle=f.getAssetLifecycle()
+ const step=retestFor(f.service.incidentRecoveryStatus(query))!
+ expect(step?.fromState).toBe('maintenance')
+ f.advance(1500)
+ expect(retestFor(f.service.incidentRecoveryStatus(query))).toBeUndefined()
+ expect(()=>lifecycle.apply({...step,requestKey:'expired-retake',reason:'过期复检'})).toThrow('stale_incident_retake')
+},15000)
 async function retestIncident({f,lookup,handoff}:Awaited<ReturnType<typeof retainedIncident>>){
  const lifecycle=f.getAssetLifecycle()
  for(const targetState of ['pending_review','pending_debug','debugging'] as const){
@@ -452,6 +545,7 @@ it('retains real serving observation and reservation when the business probe fai
  const f=await fixture();f.setMode({unhealthyProbe:[f.observations[0]!.address]})
  const {servingPlanId:id}=f.prepare();await f.tick();approve(f,id,preview(f,id));const s=await dispatchAndObserve(f,id)
  expect(s.state).toBe('review_required');expect(s.members[0]).toMatchObject({applied:'applied',observed:'serving',verified:false})
+ expect(s.canPreviewCompensation).toBe(false)
  expect(()=>preview(f,id,'compensate')).toThrow(/compensation/u)
  expect(business(f,'clusops_offline')).toEqual([])
  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL').get()!.n)).toBe(1)
@@ -478,9 +572,11 @@ it('uses a new explicitly approved offline Operation for failed business validat
  const f=await fixture('node',{compensation:true});f.setMode({unhealthyProbe:[f.observations[0]!.address]})
  const {servingPlanId:id}=f.prepare();await f.tick();approve(f,id,preview(f,id));await dispatchAndObserve(f,id)
  expect(f.status(id).state).toBe('review_required');expect(business(f,'clusops_offline')).toEqual([])
+ expect(f.status(id).canPreviewCompensation).toBe(true)
  const compensation=preview(f,id,'compensate');approve(f,id,compensation)
  f.setMode({unknownStart:[f.observations[0]!.address],unknownLookup:[f.observations[0]!.address]})
  const unknown=await dispatchAndObserve(f,id)
+ expect(unknown.canPreviewCompensation).toBe(false)
  expect(unknown.members[0]).toMatchObject({applied:'unknown',observed:'serving',verified:false})
  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL').get()!.n)).toBe(1)
  const originalOffline=unknown.members[0]!.operationId!
@@ -488,6 +584,7 @@ it('uses a new explicitly approved offline Operation for failed business validat
  const compensated=f.status(id)
  expect(business(f,'clusops_online')).toHaveLength(1);expect(business(f,'clusops_offline')).toHaveLength(1)
  expect(compensated.members[0]).toMatchObject({applied:'applied',observed:'offline',verified:true})
+ expect(compensated.canPreviewCompensation).toBe(false)
  expect(compensated.state).not.toBe('activated')
  expect(f.db.readTx(d=>d.prepare("SELECT kind,operation_id FROM serving_steps ORDER BY rowid").all())).toEqual([{kind:'online',operation_id:expect.any(String)},{kind:'offline',operation_id:expect.any(String)}])
  expect(f.service.finalize(finalizeRequest(f,id,'finalize-compensation',compensated))).toMatchObject({released:true})

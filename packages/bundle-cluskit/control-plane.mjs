@@ -8,18 +8,20 @@ import {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import {bindExperienceOwner,registerSkillActionGuard,startExperienceConsumer} from '@cluskit/plugin-rsi-eval'
 import {startCognition} from './cognition.mjs'
 
-export async function serve(home,stop){
+export async function serve(home,stop,desktop){
   // Root display turns remain exclusively owned by the desktop.
   const {db,controlPlane,close}=openRuntimeStore(home,'daemon',()=>{})
   let owner,gateway,ledger,ops,health,contextGuard,cognition,schedules,experience
   try{
     owner=acquireRuntimeOwner(home,controlPlane.role)
+    if(desktop)desktop.beforeStart(db,controlPlane,owner,TaskControl.stoppedLocalWaitsIn)
     const store={controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),
       ...createAssistantRuntime(db,owner),runtime:new TaskRuntime(db,owner),actionAuthority:new ActionAuthority(db,owner),assistantIdentity:new AssistantIdentity(db),
       tasks:new TaskControl(db),releaseQuarantine:(generation,note,approval)=>releaseQuarantine(db,generation,note,approval,home)}
     gateway=new Gateway(store,home);ledger=new Ledger(store,gateway);ops=new CluskitOps(store,{},gateway)
     bindExperienceOwner(store,owner)
-    cognition=await startCognition(home,store,controlPlane.cognition,ops.revisions)
+    cognition=await startCognition(home,store,controlPlane.cognition,ops.revisions,gateway,desktop)
+    if(desktop&&!cognition.enabled)throw Error('desktop_companion_'+cognition.reason)
     const warn=message=>console.error(message)
     if(!cognition.enabled){
       contextGuard=registerSkillActionGuard(store)
@@ -28,8 +30,9 @@ export async function serve(home,stop){
     ledger.discovery.start(()=>warn('资产发现定时核对未完成；下次按原凭据核对'))
     ops.start(warn)
     schedules=startAssistantSchedules(db,owner,()=>warn('定时观测未入账，将按原计划重试'))
-    health=startRuntimeHealth(home,db,owner,()=>warn('Runtime health projection is unavailable'))
-    console.log(JSON.stringify({state:'ready',role:'daemon',pid:process.pid,benchmarkConfigured:controlPlane.benchmark!==undefined,actionConsumerInstalled:ops.actions!==null,cognitionEnabled:cognition.enabled,cognitionReason:cognition.reason,home}))
+    health=startRuntimeHealth(home,db,owner,()=>warn('Runtime health projection is unavailable'),undefined,
+      !desktop&&controlPlane.cognition?.profile==='cluskit-web'?cognition.enabled:undefined)
+    console.log(JSON.stringify({state:'ready',role:'daemon',...desktop?{build:desktop.build}: {},pid:process.pid,benchmarkConfigured:controlPlane.benchmark!==undefined,actionConsumerInstalled:ops.actions!==null,cognitionEnabled:cognition.enabled,cognitionReason:cognition.reason,home}))
     // Service timers intentionally unref in DSH. Own a referenced handle here even when there is no UI/transport.
     const keepAlive=setInterval(()=>{},3600000)
     try{if(!stop.aborted)await new Promise(done=>stop.addEventListener('abort',done,{once:true}))}finally{clearInterval(keepAlive)}

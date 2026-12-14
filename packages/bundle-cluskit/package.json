@@ -1,6 +1,6 @@
 {
   "name": "@cluskit/bundle-cluskit",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "type": "module",
   "files": [
@@ -22,7 +22,7 @@
     "@cluskit/plugin-cluster-ledger": "workspace:*",
     "@cluskit/plugin-ops-mcp": "workspace:*",
     "@cluskit/plugin-ops-store": "workspace:*",
-    "@deepseek-ai/dsh-web-app": "0.2.3-alpha.4",
+    "@deepseek-ai/dsh-web-app": "0.3.0-rc.1",
     "@cluskit/plugin-rsi-eval": "workspace:*",
     "@cluskit/plugin-ops-ui": "workspace:*"
   },
@@ -31,6 +31,7 @@
       "patch": [
         "./dist/cordis.patch.yml",
         "./dist/presets/standard.patch.yml",
+        "./dist/presets/chat.patch.yml",
         "./dist/presets/ptc.patch.yml",
         "./dist/presets/minimal.patch.yml",
         "./dist/presets/cordis.patch.yml",

@@ -1,3 +1,4 @@
+import type {TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import {riskTier,type McpToolMode} from '../../plugin-ops-store/src/mcp-risk.ts'
 import {opsFailureMessage} from './ops-error-view.tsx'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
@@ -7,22 +8,23 @@ export type Transport='stdio'|'ssh_stdio'|'http'
 export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh['auth'];trust:'fingerprint'|'knownHosts'|'none';fingerprint:string;knownHosts:string;
  /** Owner acknowledgement for "none"; UI-only, never part of the stored public config. */
  insecureAck:boolean}
-export interface Draft {name:string;transport:Transport;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
+export interface Draft {name:string;transport:Transport;useSystemProxy:boolean;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
  schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null}
-export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;
+export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;lastCheckError?:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
 export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:McpToolMode}
 export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:'',insecureAck:false})
-export const emptyDraft=():Draft=>({name:'',transport:'stdio',command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
+export const emptyDraft=():Draft=>({name:'',transport:'stdio',useSystemProxy:false,command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
  httpMode:'streamable_http',url:'',bearer:'none',bearerEnv:''})
 export function fromConnection(c:ConnectionRow|undefined):Draft{
  const d=emptyDraft()
  if(!c)return d
  d.name=c.name
  const cfg=c.config
+ d.useSystemProxy=cfg.useSystemProxy===true
  const host=(e:Ssh):EndpointDraft=>{const trust=e.hostKeyCheck===false?'none':e.fingerprint?'fingerprint':'knownHosts'
   return {host:e.host,port:String(e.port),username:e.username,auth:e.auth,trust,fingerprint:e.fingerprint??'',knownHosts:e.knownHosts??'',insecureAck:trust==='none'}}
  if(cfg.transport==='stdio'||cfg.transport==='ssh_stdio'){
@@ -74,15 +76,16 @@ function args(s:string){
 }
 export function publicDraft(d:Draft):{name:string;config:ConnectionConfig}{
  const name=d.name.trim()
+ const proxy=d.useSystemProxy?{useSystemProxy:true}:{}
  if(!name||name.length>120||/[\x00-\x1f\x7f]/u.test(name))return fail('invalid_name')
  if(d.transport==='stdio'){
   const env=[...new Set(d.env.split(/[\s,，]+/u).filter(Boolean))].sort()
   if(env.length>128||!env.every(envName))return fail('invalid_env_name')
-  return {name,config:{transport:'stdio',command:absolute(d.command,false),args:args(d.args),env}}
+  return {name,config:{transport:'stdio',command:absolute(d.command,false),args:args(d.args),env,...proxy}}
  }
  if(d.transport==='ssh_stdio'){
   const target=endpoint(d.target,'target'),jump=d.jumpEnabled?endpoint(d.jump,'jump'):undefined
-  return {name,config:{transport:'ssh_stdio',command:absolute(d.command,true),args:args(d.args),target,...(jump?{jump}:{})}}
+  return {name,config:{transport:'ssh_stdio',command:absolute(d.command,true),args:args(d.args),target,...(jump?{jump}:{}),...proxy}}
  }
  let u:URL
  try{u=new URL(d.url.trim())}catch{return fail('untrusted_http_endpoint')}
@@ -91,7 +94,7 @@ export function publicDraft(d:Draft):{name:string;config:ConnectionConfig}{
  const env=d.bearerEnv.trim()
  if(d.bearer==='env'&&!envName(env))return fail('invalid_env_name')
  const bearerRef=d.bearer==='stored'?'stored':d.bearer==='env'?'env:'+env:undefined
- return {name,config:{url:u.href,transport:d.httpMode,...(bearerRef?{bearerRef}:{})}}
+ return {name,config:{url:u.href,transport:d.httpMode,...(bearerRef?{bearerRef}:{}),...proxy}}
 }
 export const stamp=(v:unknown):string=>JSON.stringify(v,(_,x:unknown)=>x!==null&&typeof x==='object'&&!Array.isArray(x)?
  Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x)
@@ -145,10 +148,19 @@ export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
 export function unverifiedHost(c:ConnectionConfig){
  return c.transport==='ssh_stdio'&&(c.target.hostKeyCheck===false||c.jump?.hostKeyCheck===false)
 }
+export function connectionHealth(row:ConnectionRow):{tone:TagTone;label:string;detail?:string|undefined}{
+ if(!row.enabled)return {tone:'neutral',label:'已停用'}
+ if(row.handshakeState==='drifted')return {tone:'warning',label:'定义变更 · 待复核',detail:row.lastCheckError}
+ if(row.lastCheckError)return {tone:'danger',label:row.handshakeState==='healthy'?'曾握手成功 · 最近检查失败':'最近检查失败',detail:row.lastCheckError}
+ if(row.handshakeState==='healthy')return {tone:'success',label:row.tools.length?'已握手 · 无漂移':'已握手 · 无可见工具'}
+ if(row.handshakeState==='pending')return {tone:'neutral',label:'待握手 · 未授权'}
+ return {tone:'danger',label:'连接异常',detail:'未记录上次失败原因，请点击「测试连接」重新检查。'}
+}
 export function configSummary(c:ConnectionConfig){
- if(c.transport==='stdio')return c.command+(c.args.length?' · '+c.args.length+' 个参数':'')
- if(c.transport==='ssh_stdio')return `${c.target.username}@${c.target.host}:${c.target.port} · ${c.command}`+(unverifiedHost(c)?' · 未校验主机身份':'')
- return c.url
+ const proxy=c.useSystemProxy?' · 系统代理':''
+ if(c.transport==='stdio')return c.command+(c.args.length?' · '+c.args.length+' 个参数':'')+proxy
+ if(c.transport==='ssh_stdio')return `${c.target.username}@${c.target.host}:${c.target.port} · ${c.command}`+proxy+(unverifiedHost(c)?' · 未校验主机身份':'')
+ return c.url+proxy
 }
 export function message(error:unknown){
  const s=error instanceof Error?error.message:''

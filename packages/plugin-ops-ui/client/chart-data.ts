@@ -60,7 +60,7 @@ function matrixTile(m:ChartMatrix):ChartTile{
   model:{kind:'heatmap',title:seriesName(m),unit:m.unit,rows:m.rows,columns:m.columns,cells:m.cells,xLabel:'目标端',yLabel:'源端'}}
 }
 const csvCell=(v:string|number|null)=>typeof v==='number'?String(v):v===null?'':'"'+(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(v)?"'":'')+v.replaceAll('"','""')+'"'
-/** Serialize only the visible slice, preserving original value/unit and null vs zero. */
+/** Serialize the selected range independently of pagination, preserving original value/unit and null vs zero. */
 export function chartCsv(rows:readonly (readonly (string|number|null)[])[]){return rows.map(row=>row.map(csvCell).join(',')).join('\r\n')+'\r\n'}
 export function saveChartCsv(rows:readonly (readonly (string|number|null)[])[]){
  const url=URL.createObjectURL(new Blob(['\uFEFF',chartCsv(rows)],{type:'text/csv;charset=utf-8'})),link=document.createElement('a')

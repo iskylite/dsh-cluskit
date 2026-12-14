@@ -248,6 +248,12 @@ it('central cards keep a native navigation button but never expose evidence, sel
  expect(summary(views[0]!,'benchmark_previewed')).toContain('本次基准已授权')
  expect(summary(views[0]!)).toContain('profile · v3')
  expect(details(views[1]!)).toContain('private-serial')
+ // Ledger has moved on, but the original card must still identify its own subset.
+ const settled:CardView={...views[1]!,state:'settled',actions:[],facts:{total:2,receipt:{count:1,selected:1,defer:false},
+  candidates:[{id:'a',label:'node-a',state:'admitted',receiptState:'admitted'},{id:'b',label:'node-b',state:'admitted',receiptState:'unselected'}]}}
+ expect(summary(settled)).toContain('本次已纳管 1 台 · 已选 1 台 / 共 2 台')
+ expect(details(settled)).toContain('未选择')
+ expect(details(settled)).not.toContain('确认纳管选中设备')
  expect(details(views[3]!)).toContain('private-diff')
  expect(details({...views[5]!,actions:[],facts:{stage:'accepted'}})).not.toMatch(/签署验收|确认上线/u)
 })

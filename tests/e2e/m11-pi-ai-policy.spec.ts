@@ -6,10 +6,10 @@ import {DatabaseSync} from 'node:sqlite'
 import {chooseMenuItem} from './native-controls.ts'
 import {awaitNativeWorkspace,openSettingsPage,policyProposal} from './m11-support.ts'
 import {openAssistant} from './m10-support.ts'
-import {nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按明确上限发送',async({page,context})=>{
- const profile=await privateProfile(), model='group/mxflash-fixture', credential='loopback-pi-ai-test-only'
+ const profile=await privateProfile(), model='scnetx-apan/deepseek-v4-pro-0813', credential='loopback-pi-ai-test-only'
  const prompt='pi-ai 网关模型下一回合测试',reply='PI-AI 下回合回执'
  const posts:Array<{model:string;max_tokens?:number;max_completion_tokens?:number;tools?:unknown[];messages:unknown}>=[], badRequests:string[]=[]
  const server=createServer(async(req,res)=>{
@@ -41,7 +41,7 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
   const addr=server.address();if(!addr||typeof addr==='string')throw Error('could not start loopback')
   await writeFile(join(profile.home,'profiles','cluskit-web','cordis.patch.yml'),JSON.stringify([{id:'llm-pi-ai',config:{providers:{
    magpie:{displayName:'Magpie Fixture',api:'openai-completions',baseURL:'http://127.0.0.1:'+addr.port+'/v1',
-    apiKeyEnv:'CLUSKIT_PI_AI_TEST',models:[{id:model,name:'mxflash fixture',contextWindow:65536,input:['text']}]},
+    apiKeyEnv:'CLUSKIT_PI_AI_TEST',models:[{id:model,name:'V4 Pro 0813 fixture',contextWindow:65536,input:['text']}]},
   }}}]),{flag:'wx',mode:0o600})
   host=await startHost(profile,{CLUSKIT_PI_AI_TEST:credential})
   await openWithAuth(page,context,host,true)
@@ -50,11 +50,14 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
   await openSettingsPage(page,'policy',{settleFirstRun:true})
   const policy=page.getByTestId('cluskit-policy-settings')
   await chooseMenuItem(page,policy.getByRole('button',{name:/^默认调度模式：/u}),'单模型')
-  await chooseMenuItem(page,policy.getByRole('button',{name:/^执行模型(?:：|$)/u}),/^mxflash fixture · Magpie Fixture$/u)
+  await chooseMenuItem(page,policy.getByRole('button',{name:/^执行模型(?:：|$)/u}),/^V4 Pro 0813 fixture · Magpie Fixture$/u)
+  await chooseMenuItem(page,policy.getByRole('button',{name:/^评测模型(?:：|$)/u}),/^V4 Pro 0813 fixture · Magpie Fixture$/u)
   await policy.getByRole('button',{name:'试答连通性'}).click()
+  await expect(policy.getByRole('group',{name:'确认试答'})).toContainText('当前客户端最多发送 1 次试答')
   expect(posts).toHaveLength(0)
   await policy.getByRole('button',{name:'确认发送试答'}).click()
   await expect(policy.getByRole('list',{name:'连通性结果'})).toContainText('收到实际回复',{timeout:20000})
+  await expect(policy.getByRole('list',{name:'连通性结果'})).toContainText('执行模型、评测模型：收到实际回复')
   expect(posts).toHaveLength(1)
   expect(posts[0]!.model).toBe(model)
   expect(posts[0]!.max_tokens??posts[0]!.max_completion_tokens).toBe(256)
@@ -64,7 +67,8 @@ test('G7 pi-ai: 自定义兼容提供方可试答、保存并在下一回合按�
   await policy.getByRole('button',{name:/保存策略/}).click()
   await expect(policy.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
-  const composer=nativeComposer(page).first()
+  const composer=page.locator('.cluskit-composer').getByRole('textbox',{name:'运维助手消息',exact:true})
+  await expect(composer).toBeEditable()
   await composer.fill(prompt)
   await composer.press('Enter')
   await expect(page.getByText(reply,{exact:true})).toBeVisible({timeout:25000})

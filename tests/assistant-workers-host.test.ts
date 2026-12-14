@@ -4,11 +4,12 @@ import {join} from 'node:path'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {runInNewContext} from 'node:vm'
-import {spawn} from 'node:child_process'
+import {spawn,spawnSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {once} from 'node:events'
 import {expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
+import {assistantStreams} from '../packages/plugin-ops-ui/src/assistant-streams.ts'
 import {installOpsUiHost} from '../packages/plugin-ops-ui/src/host.ts'
 import {inject as uiInject} from '../packages/plugin-ops-ui/src/index.ts'
 import {seedPolicy,stagePolicy} from '../packages/plugin-ops-ui/src/policy.ts'
@@ -17,7 +18,7 @@ import {installManifest} from '../packages/plugin-rsi-eval/src/context-manifest.
 const require=createRequire(import.meta.url),dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json')),base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name:string)=>import(pathToFileURL(base.resolve(name)).href) as Promise<any>
 const provider='worker-host-fixture'
-async function fixture(split=false,existingHome?:string){
+async function fixture(split=false,existingHome?:string,withRouter=false,report?:(taskId:string,signal:AbortSignal)=>Promise<object>){
  const home=existingHome??realpathSync(mkdtempSync(join(tmpdir(),'cluskit-worker-host-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  if(split)writeFileSync(join(home,'cluskit-control-plane.json'),'{"version":1}',{mode:0o600})
@@ -28,7 +29,7 @@ async function fixture(split=false,existingHome?:string){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Scoped Worker host fixture'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(Ops)
  if(!existingHome)ctx.cluskitDb.writeTx((tx:any)=>{
@@ -37,13 +38,14 @@ async function fixture(split=false,existingHome?:string){
  })
  const manifest=installManifest(ctx,join(home,'materials'),{fixtureRoutes:[provider]})
  const {registerRouter:_router,...workerManifest}=manifest
- ctx.provide('rsiEval',{manifest:workerManifest})
- const sent:any[]=[],created:any[]=[],slots:number[]=[]
+ ctx.provide('rsiEval',{manifest:withRouter?manifest:workerManifest})
+ const sent:any[]=[],created:any[]=[],slots:number[]=[],sentAt:number[]=[]
  let mode:'question'|'ready'|'hold'|'wait'|'ack-context'|'handback'='question',holdEntered:(()=>void)|undefined,waits:{kind:'time';targetRef:string;targetVersion:number}[]=[]
  class Adapter extends llm.LlmAdapter {
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:65536},defaultMaxTokens:4096}}
   async *stream(options:any){
    sent.push(options)
+   sentAt.push(performance.now())
    slots.push(manifest.modelSlots().active)
    if(mode==='hold'){
     holdEntered?.()
@@ -63,7 +65,17 @@ async function fixture(split=false,existingHome?:string){
      const input=context.frozenInputs.find((i:any)=>i.inputMode==='context');name='assistant_worker_ack';args={requestKey:'ack-context-1',inputId:input.inputId,expectedOwnershipRevision:0}
     }
    }
+   if(options.tools.some((t:any)=>t.name==='assistant_router_propose')){
+    const batch=options.messages.filter((m:any)=>m.role==='user'&&m.source?.kind==='user').map((m:any)=>JSON.parse(m.content[0].text)).at(-1)
+    const {taskId,expectedRevision,expectedControlRevision,questionId,expectedVersion}=batch.pendingQuestions[0]??{taskId:"unbound",expectedRevision:1,expectedControlRevision:1,questionId:"unbound",expectedVersion:1}
+    name='assistant_router_propose'
+    args={decisions:[{inputId:batch.inputs[0].inputId,intents:[{kind:'answer',quote:batch.inputs[0].content,taskId,expectedRevision,expectedControlRevision,questionId,expectedVersion}]}]}
+   }
    const id='worker-tool-'+sent.length
+   if(report){
+    name='assistant_worker_report'
+    args=await report(ctx.cluskitDb.runtime.identity(options.sessionId).taskId,options.signal)
+   }
    yield {type:'block-start',index:0,blockType:'tool-call'}
    yield {type:'tool-call-delta',index:0,id,name,argumentsDelta:JSON.stringify(args)}
    yield {type:'block-end',index:0,block:{type:'tool-call',id,name,arguments:JSON.stringify(args)}}
@@ -84,7 +96,7 @@ async function fixture(split=false,existingHome?:string){
   const committed=ctx.cluskitDb.assistantInbox.commit({sessionId:'assistant',requestKey:'accept-'+n,decisions:[{inputId:receipt.inputId,kind:'accept',title:'独立任务 '+n}]})
   return committed.results[0].taskId
  }
- return {ctx,host,home,sent,created,slots,admit,setMode:(next:typeof mode)=>{mode=next},setWaits:(next:typeof waits)=>{waits=next},waitHeld:()=>new Promise<void>(resolve=>{holdEntered=resolve}),async close(){
+ return {ctx,host,home,sent,sentAt,created,slots,admit,setMode:(next:typeof mode)=>{mode=next},setWaits:(next:typeof waits)=>{waits=next},waitHeld:()=>new Promise<void>(resolve=>{holdEntered=resolve}),async close(){
   await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior
   rmSync(home,{recursive:true,force:true})
  }}
@@ -110,6 +122,8 @@ it('consumes new accepted tasks in isolated real DSH Worker Sessions, waits with
   expect(Math.max(...h.slots)).toBe(1)
   const questions=runtime.questions('assistant')
   expect(questions).toHaveLength(3)
+  const outputs=h.ctx.cluskitDb.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply')
+  for(const n of [1,2,3])expect(outputs.filter((m:any)=>m.content.includes('独立任务 '+n)&&m.content.includes('请确认继续'))).toHaveLength(1)
   h.setMode('ready')
   for(const q of questions){
    const answer={sessionId:'assistant',questionId:q.questionId,expectedVersion:q.version,requestKey:'answer-'+q.questionId,answer:'继续执行',expectedRevision:1,expectedControlRevision:1}
@@ -219,7 +233,11 @@ it('reconciles three occupied claims after real process death without sending, a
  // The process fixture imports current source without rebuilding shared dist.
  // Its transitive RSI source contains parameter properties, so Node's native
  // transform mode is required rather than strip-only mode for this fixture.
- const child=spawn(process.execPath,['--experimental-transform-types',entry.pathname,home],{env:{...process.env,DSH_HOME:home},stdio:['ignore','pipe','pipe']})
+ // Node 24 runs the fixture with the transform flag; Node 26 removed it, so the
+ // test-only hook transpiles the same current source in place.
+ const transformTypes=spawnSync(process.execPath,['--experimental-transform-types','-e','0'],{timeout:5000}).status===0
+ const loader=transformTypes?['--experimental-transform-types']:['--import',new URL('./fixtures/ts-transform-hooks.mjs',import.meta.url).href]
+ const child=spawn(process.execPath,[...loader,entry.pathname,home],{env:{...process.env,DSH_HOME:home},stdio:['ignore','pipe','pipe']})
  const ended=once(child,'exit'),lines=createInterface({input:child.stdout})
  let stderr='',snapshot:any
  child.stderr.setEncoding('utf8').on('data',s=>{stderr+=String(s)})
@@ -544,5 +562,158 @@ it('T11 resize: an aborted waiter never revives on growth or a duplicate setting
   await h.host.workers.whenIdle()
   expect(h.sent).toHaveLength(2)
   expect(pool()).toEqual({active:0,queued:0,limit:3})
+ }finally{await h.close()}
+})
+
+it('never infers a unique Wait from a plain message and resumes only through its versioned native answer',async()=>{
+ const h=await fixture(false,undefined,true)
+ try{
+  const taskId=h.admit(1),db=h.ctx.cluskitDb
+  await h.host.workers.whenIdle()
+  expect(db.runtime.questions('assistant',taskId)).toHaveLength(1)
+  h.setMode('ready')
+  const answer={sessionId:'assistant',clientMessageId:'main-answer',content:'是'}
+  h.host.admission.admit(answer)
+  await h.host.admission.whenIdle()
+  await h.host.workers.whenIdle()
+  expect(h.host.admission.admit(answer).duplicate).toBe(true)
+  const [question]=db.runtime.questions('assistant',taskId)
+  expect(question).toMatchObject({state:'pending',version:1})
+  expect(db.runtime.snapshot('assistant',taskId).runs).toHaveLength(1)
+  expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining('选择要答复的问题')})
+  const request={sessionId:'assistant',questionId:question.questionId,expectedVersion:question.version,requestKey:'bound-answer',answer:'205',expectedRevision:1,expectedControlRevision:1}
+  expect(db.runtime.answer(request)).toMatchObject({successorRunId:expect.any(String),duplicate:false})
+  expect(db.runtime.answer(request)).toMatchObject({duplicate:true})
+  await h.host.workers.whenIdle()
+  expect(db.runtime.questions('assistant',taskId)).toMatchObject([{state:'answered',answer:'205'}])
+  expect(db.runtime.snapshot('assistant',taskId).runs).toHaveLength(2)
+  expect(db.readTx((tx:any)=>tx.prepare('SELECT id FROM tasks').all())).toEqual([{id:taskId}])
+  expect(db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply'&&m.content.includes('待验收'))).toHaveLength(1)
+ }finally{await h.close()}
+})
+
+it('A19: pause bypasses a saturated slot, then Router and queued Worker both progress',async()=>{
+ const h=await fixture(false,undefined,true)
+ try{
+  const db=h.ctx.cluskitDb,sessionId='assistant',pool=()=>h.ctx.rsiEval.manifest.modelSlots()
+  db.runtime.configure({sessionId,expectedRevision:1,requestKey:'a19-one-slot',modelSlots:1,maxResident:3,maxCalls:8,maxTokens:131072})
+  const waiting=h.admit(70)
+  await h.host.workers.whenIdle()
+  expect(db.runtime.questions(sessionId,waiting)).toMatchObject([{state:'pending'}])
+  h.setMode('hold')
+  const entered=h.waitHeld(),slow=h.admit(71)
+  await entered
+  const held=h.sent.at(-1),next=h.sent.length
+  const workerStart=performance.now(),queued=h.admit(72)
+  await vi.waitFor(()=>expect(pool()).toEqual({active:1,queued:1,limit:1}))
+  const inputStart=performance.now()
+  h.host.admission.admit({sessionId,clientMessageId:'a19-answer',content:'205'})
+  await vi.waitFor(()=>expect(pool()).toEqual({active:1,queued:2,limit:1}),{timeout:3000})
+  expect(h.sent).toHaveLength(next)
+  expect(db.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM router_model_charges').get().n)).toBe(0)
+  h.setMode('ready')
+  const pauseStart=performance.now()
+  db.tasks.control(slow,'pause',1,'暂停在途任务')
+  const pauseMs=performance.now()-pauseStart
+  expect(db.runtime.snapshot(sessionId,slow).task.controlRevision).toBe(2)
+  await h.host.admission.whenIdle()
+  await h.host.workers.whenIdle()
+  expect(held.signal.aborted).toBe(true)
+  expect(h.sent[next].tools.map((t:any)=>t.name)).toContain('assistant_router_propose')
+  expect(db.runtime.identity(h.sent[next+1].sessionId).taskId).toBe(queued)
+  const [question]=db.runtime.questions(sessionId,waiting)
+  expect(question).toMatchObject({state:'pending',version:1})
+  db.runtime.answer({sessionId,questionId:question.questionId,expectedVersion:question.version,requestKey:'a19-bound-answer',answer:'205',expectedRevision:1,expectedControlRevision:1})
+  await h.host.workers.whenIdle()
+  expect(db.runtime.questions(sessionId,waiting)).toMatchObject([{state:'answered',answer:'205'}])
+  for(const taskId of [waiting,queued])expect(db.runtime.snapshot(sessionId,taskId).reports.filter((r:any)=>r.kind==='ready')).toHaveLength(1)
+  expect(db.runtime.snapshot(sessionId,slow).reports).toHaveLength(0)
+  expect(pool()).toEqual({active:0,queued:0,limit:1})
+  expect(Math.max(...h.slots)).toBe(1)
+  console.info('A19 elapsed ms', {pauseMs,admissionToRouter:h.sentAt[next]!-inputStart,queuedWorkerToWire:h.sentAt[next+1]!-workerStart,
+   pauseToRouter:h.sentAt[next]!-pauseStart,slowWorkerHeld:pauseStart-h.sentAt[next-1]!})
+ }finally{await h.close()}
+})
+
+
+it('streams independent applied Worker stages and settles only the corresponding report',async()=>{
+ const gates=new Map<string,(result:object)=>void>()
+ const h=await fixture(false,undefined,false,(task,signal)=>new Promise((resolve,reject)=>{
+  gates.set(task,resolve)
+  signal.addEventListener('abort',()=>reject(signal.reason),{once:true})
+ }))
+ try{
+  const db=h.ctx.cluskitDb,sessionId='assistant'
+  db.runtime.configure({sessionId,expectedRevision:1,requestKey:'stage-limits',modelSlots:2,maxResident:2,maxCalls:8,maxTokens:131072})
+  const a=h.admit(81),b=h.admit(82)
+  const streams=async()=>(await assistantStreams(db).read(sessionId)).streams
+  const send=async(task:string,body:object)=>{
+   await vi.waitFor(()=>expect(gates.has(task)).toBe(true))
+   const resume=gates.get(task)!
+   gates.delete(task)
+   resume(body)
+  }
+  const stage=(task:string,publicStage:string,key=publicStage)=>send(task,{requestKey:key,kind:'progress',publicStage})
+  await stage(a,'review')
+  await vi.waitFor(async()=>expect(await streams()).toMatchObject([{label:'独立任务 81',text:'正在核对任务要求。'}]))
+  await stage(b,'review')
+  await stage(a,'compare')
+  await stage(b,'compare')
+  await stage(a,'review','old')
+  await stage(b,'compare','repeat')
+  await vi.waitFor(()=>expect(gates.size).toBe(2))
+  const both=await streams()
+  expect(both).toMatchObject([81,82].map(n=>({label:'独立任务 '+n,text:'正在核对任务要求。\n\n正在比对已有资料。',seq:2,status:'streaming'})))
+  expect(both[0]!.messageId).not.toBe(both[1]!.messageId)
+  expect(JSON.stringify(both)).not.toMatch(/cluskit-worker|requestKey|publicStage/)
+  await send(b,{requestKey:'ready',kind:'ready',summary:'比对报告'})
+  await vi.waitFor(async()=>expect(await streams()).toMatchObject([
+   both[0],{messageId:both[1]!.messageId,status:'settled',text:'「独立任务 82」待验收：比对报告'}]))
+  await send(a,{requestKey:'pulse',kind:'progress',summary:'heartbeat'})
+  await stage(a,'summarize')
+  await vi.waitFor(async()=>expect((await streams())[0]).toMatchObject({messageId:both[0]!.messageId,status:'streaming',seq:3}))
+  await send(a,{requestKey:'failed',kind:'failed',summary:'缺少所需资料'})
+  await h.host.workers.whenIdle()
+  const replies=db.assistantInbox.timeline(sessionId).filter((m:any)=>m.kind==='reply')
+  expect(replies).toMatchObject([
+   {messageId:both[1]!.messageId,content:'「独立任务 82」待验收：比对报告'},
+   {messageId:both[0]!.messageId,content:'「独立任务 81」执行失败：缺少所需资料'}])
+  expect((await streams())[0]).toMatchObject({status:'settled',text:replies[1].content})
+  const c=h.admit(83)
+  await stage(c,'review')
+  await vi.waitFor(async()=>expect(await streams()).toHaveLength(3))
+  db.tasks.control(c,'pause',1,'暂停测试任务')
+  await h.host.workers.whenIdle()
+  expect(await streams()).toHaveLength(2)
+ }finally{await h.close()}
+})
+
+it('limits active question context to one explicit reference across native Router turns',async()=>{
+ const h=await fixture(false,undefined,true)
+ try{
+  const a=h.admit(1011),b=h.admit(1022),db=h.ctx.cluskitDb
+  await h.host.workers.whenIdle()
+  const qa=db.runtime.questions('assistant',a)[0],qb=db.runtime.questions('assistant',b)[0]
+  h.setMode('ready')
+  for(const [n,task,question,other] of [[1,a,qa,qb],[2,b,qb,qa],[3,null,null,qa]] as const){
+   const start=h.sent.length
+   h.host.admission.admit({sessionId:'assistant',clientMessageId:'focus-'+n,content:'只看两台，别修改',...task?{referenceTaskId:task}:{}})
+   await h.host.admission.whenIdle()
+   const calls=h.sent.slice(start).filter(o=>o.tools.some((t:any)=>t.name==='assistant_router_propose'))
+   expect(calls).toHaveLength(1)
+   const messages=calls[0].messages,wire=JSON.stringify(messages)
+   const batch=messages.filter((m:any)=>m.role==='user'&&m.source?.kind==='user').map((m:any)=>JSON.parse(m.content[0].text)).at(-1)
+   expect(wire).not.toContain(other.questionId)
+   if(task){
+    expect(wire).not.toContain(task===a?b:a)
+    expect(batch.pendingQuestions).toMatchObject([{taskId:task,questionId:question.questionId,expectedVersion:1,purpose:expect.stringContaining(task===a?'独立任务 1011':'独立任务 1022')}])
+   }else{
+    expect(wire).not.toContain(qb.questionId)
+    expect(batch.pendingQuestions).toEqual([])
+    const ref=db.router.identity(calls[0].sessionId),cp=db.router.checkpointEpoch(ref,{reason:'native_compaction'})
+    for(const parked of [a,b,qa.questionId,qb.questionId])expect(cp.body).not.toContain(parked)
+   }
+  }
+  for(const id of [a,b])expect(db.runtime.questions('assistant',id)).toMatchObject([{state:'pending',version:1}])
  }finally{await h.close()}
 })

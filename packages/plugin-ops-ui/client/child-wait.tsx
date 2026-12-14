@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import type {RuntimeQuestion,RuntimeTaskView,TaskRuntime} from '@cluskit/plugin-ops-store'
 import type {TaskItem} from '../src/contract.ts'
-import {assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
+import {taskName,taskOption,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction} from './ops-content-controls.tsx'
 import type {RuntimeCall} from './runtime-task.tsx'
@@ -30,7 +30,7 @@ export function ChildWait(props:Context){
  useLayoutEffect(()=>{if(!child)select('')},[child])
  return <>
   <p><DshSelect label="选择子任务" align="start" pending={busy} value={selected} onChange={select}
-    options={items.map(i=>({value:childKey(i),label:i.title+' · '+i.id}))}/></p>
+    options={items.map(i=>({value:childKey(i),...taskOption(i)}))}/></p>
   {child&&<Runs key={selected} {...props} child={child}/>}
  </>
 }
@@ -79,6 +79,8 @@ function Preview({view,sessionId,child,question,expectedChildRunId,answer,busy,s
   return ()=>{off();c.abort()}
  },[store,call,identity,expectedChildRunId])
  if(!proof)return <p role="status">{proof===null?'无法确认依赖，请重新核对任务与执行记录。':'正在核对依赖…'}</p>
+ const parent=scope.data?.items?.find(t=>t.id===view.task.taskId)
+ const parentName=parent?taskName(parent):view.task.title
  const confirm=()=>{
   const signal=active.current?.signal
   if(!signal||signal.aborted||!valid()||!answer.trim())return
@@ -90,9 +92,9 @@ function Preview({view,sessionId,child,question,expectedChildRunId,answer,busy,s
   },signal)
  }
  return <>
-  <p>等待「{child.title}」修订 {proof.requiredContractRevision} 的成果通过验收。启动或执行结束不算验收。</p>
+  <p>等待「{taskName(child)}」修订 {proof.requiredContractRevision} 的成果通过验收。启动或执行结束不算验收。</p>
   <footer><ConfirmAction variant="primary" disabled={busy||!answer.trim()} onConfirm={confirm} confirmation={{
    key:JSON.stringify([proof,answer]),title:'确认等待子任务验收',confirmLabel:'确认答复并等待',
-   description:'将向「'+view.task.title+'」答复：'+answer+'。等待「'+child.title+'」修订 '+proof.requiredContractRevision+' 的成果通过验收。执行编号：'+expectedChildRunId}}>核对答复和依赖</ConfirmAction></footer>
+   description:'将向「'+parentName+'」答复：'+answer+'。等待「'+taskName(child)+'」修订 '+proof.requiredContractRevision+' 的成果通过验收。执行编号：'+expectedChildRunId}}>核对答复和依赖</ConfirmAction></footer>
  </>
 }

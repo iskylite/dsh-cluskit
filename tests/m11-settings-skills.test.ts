@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/index.ts'
 import {SkillImports} from '../packages/plugin-rsi-eval/src/skill-import.ts'
-import {prepareSkillUpload,skillSelections,skillScopes,skillDisplayBytes,skillTextBlocks,skillStateLabel,type LocalFile} from '../packages/plugin-ops-ui/client/settings-skills-model.ts'
+import {skillError,prepareSkillUpload,skillSelections,skillScopes,skillDisplayBytes,skillTextBlocks,skillStateLabel,type LocalFile} from '../packages/plugin-ops-ui/client/settings-skills-model.ts'
 
 const body=(name:string)=>'---\nname: '+name+'\ndescription: Practice check\n---\n# Procedure\nInspect node safely.\n'
 function file(name:string,value:string|Buffer,webkitRelativePath=''):LocalFile{
@@ -73,4 +73,13 @@ it('retains user scope for re-preview, forbids conflicting selections, and rende
  ])
  expect(skillStateLabel.stale).toBe('拓扑变更 · 待复审')
  expect(skillDisplayBytes(1024)).toBe('1.0 KiB')
+})
+
+it('distinguishes an unverified evaluation route from a lost reply without displaying provider detail',()=>{
+ const hint=skillError(new Error('ops_physical_wire_unavailable:fixture-private-detail'))
+ expect(hint).toContain('无法核验评测模型的发送路径')
+ expect(hint).toContain('独立后台只处理问答和任务，不代发评测请求')
+ expect(hint).toContain('已保存的报告仍可查看')
+ expect(hint).not.toContain('fixture-private-detail')
+ expect(skillError('rsi_replay_unresolved')).not.toBe(hint)
 })

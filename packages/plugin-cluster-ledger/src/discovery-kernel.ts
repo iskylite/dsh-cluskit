@@ -1,3 +1,4 @@
+import {nhcInbandScope} from './nhc-evidence.ts'
 import {isDeepStrictEqual} from 'node:util'
 import {currentAssistantIn,nativeReceiptIn,type OpsStore} from '@cluskit/plugin-ops-store'
 import {record} from './discovery-receipt.ts'
@@ -68,4 +69,28 @@ export function observedKernelIn(d:Tx,authority:OpsStore['actionAuthority'],ref:
   }
   return {observationId,kernel:sample.details.kernel}
  }catch{return} // Unverifiable inventory never hides the rest of assetDetail.
+}
+
+// Single-node inventory has a stronger precondition than a readable asset card:
+// both the unique owner-facing name and the original native SSH sample must
+// designate this exact physical machine on this reviewed connection.
+export function inventoryNodeIn(d:Tx,authority:OpsStore['actionAuthority'],name:string,connectionId:string,revision:number,now:number){
+ if(!/^p[0-7]c[0-9]$/u.test(name))return
+ const [a,other]=d.prepare("SELECT object_ref,physical_key,revision FROM ops_assets WHERE lower(display_name)=? AND kind='node' LIMIT 2").all(name)
+ if(!a||other)return
+ const node=String(a.object_ref),kernel=observedKernelIn(d,authority,node,now)
+ if(!kernel)return
+ const scope=nhcInbandScope(d,node,now)
+ const target=scope.targets[0]
+ if(!target||target.node!==node||target.key!==a.physical_key||scope.targets.length!==1||scope.uncovered.length)return
+ const row=d.prepare(`SELECT o.payload_json,o.sampled_at,l.provider_id,l.provider_revision,l.generation
+  FROM discovery_observations o JOIN discovery_candidates c ON c.admitted_asset_ref=o.object_ref
+    AND c.status='admitted' AND json_extract(c.payload_json,'$.observationIds[0]')=o.observation_id
+  JOIN discovery_scan_leases l ON l.lease_id=c.batch_id
+  WHERE o.observation_id=? AND o.object_ref=? AND o.channel='inband_ssh'`).get(kernel.observationId,node)
+ if(!row||row.provider_id!==connectionId||row.provider_revision!==revision)return
+ const sample=JSON.parse(String(row.payload_json))
+ if(sample.hostname!==name||sample.address!==target.addr||sample.sourceKey!=='mcp:'+connectionId)return
+ return {objectRef:node,physicalKey:target.key,address:target.addr,revision:Number(a.revision),
+  identity:scope.digest,generation:Number(row.generation),observationId:kernel.observationId,sampledAt:Number(row.sampled_at)}
 }

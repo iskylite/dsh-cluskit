@@ -8,7 +8,7 @@ const script=(name:string)=>import(pathToFileURL(resolve('scripts',name+'.mjs'))
 const {desktopClosure,verifyDesktopSource}=await script('m12-desktop-closure')
 const {parseReleaseArgs,requireComparison,dryRunPlan}=await script('release-desktop')
 const {packageDesktop}=await script('m12-desktop-package')
-const {comparisonDmgName,desktopVersion,upstreamRelease,packageVersion}=await script('m12-desktop-version')
+const {comparisonDmgName,desktopVersion,upstreamRelease,packageVersion,productVersion}=await script('m12-desktop-version')
 const dirs:string[]=[]
 function fixture(){
  const dir=realpathSync(mkdtempSync(join(tmpdir(),'dsh-closure-')))
@@ -53,8 +53,8 @@ it('separates candidate and distribution names and preserves the original short 
  expect(plan).toMatchObject({qualified:false,blocked:false,installRequested:false,checkRequested:false})
  expect(plan.package[1].at(-1)).toBe('--comparison-only')
  expect(plan.check).toBeUndefined()
- expect(desktopVersion('0.0.6')).toEqual({shortVersion:upstreamRelease,version:'0.0.6',bundleVersion:'8'})
- expect(comparisonDmgName('0.0.6','arm64')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-arm64-adhoc-comparison-only.dmg')
+ expect(desktopVersion(productVersion)).toEqual({shortVersion:upstreamRelease,version:productVersion,bundleVersion:'9'})
+ expect(comparisonDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-'+packageVersion+'-arm64-adhoc-comparison-only.dmg')
 })
 it('refuses any change to the pinned host client even before reading the upstream verifier',async()=>{
  const d=fixture(),file=join(d,'.desktop-build/targets/mac-'+process.arch+'/dsh/node_modules/@deepseek-ai/dsh-client-ui-conversation/lib')
@@ -68,7 +68,7 @@ function graph(){
  const pkg=(name:string,extra:object={})=>{
    const p=join(dir,'node_modules',name)
    mkdirSync(p,{recursive:true})
-   writeFileSync(join(p,'package.json'),JSON.stringify({name,version:'0.2.3-alpha.4',...extra}))
+   writeFileSync(join(p,'package.json'),JSON.stringify({name,version:upstreamRelease,...extra}))
  }
  const scope='@deepseek-ai/dsh-'
  const cli=['app-boot','atomic-write','cmdline','home-paths','http-proxy','launch-environment','official-bundles','plugin-manager','base'].map(n=>scope+n).concat('commander')
@@ -131,9 +131,17 @@ it('plans only desktop stage, production seal and isolated maintenance preflight
 it('projects the known npm lock edge only, retaining all original package integrity checks',async()=>{
  const {desktopLock}=await script('m12-desktop-stage')
  const lock=readFileSync(resolve('pnpm-lock.yaml'),'utf8'),workspace=readFileSync(resolve('pnpm-workspace.yaml'),'utf8')
- const plain=desktopLock(lock,workspace)
- expect(plain.lock+plain.workspace).not.toMatch(/patch_hash|patchedDependencies|patches\//)
- expect(plain.lock.match(/^.*integrity:.*$/gm)).toEqual(lock.match(/^.*integrity:.*$/gm))
+ if(upstreamRelease==='0.3.0-rc.1'){
+  // Native rc.1 has no patch edge: the legacy projector must reject it.
+  expect(lock+workspace).not.toMatch(/patch_hash|patchedDependencies|patches\//)
+  expect(lock).toContain("  '@deepseek-ai/dsh-client-ui-conversation@0.3.0-rc.1':\n    resolution: {integrity: sha512-wWHarwAdLoGqNn+1A0mdSv/pn95Y4VV5tpbNS4TaTH1q96fAFHyw6XvId/8XAPxdTcJchXxRdSw6z+9fpIHWwg==}")
+  expect(()=>desktopLock(lock,workspace)).toThrow('Unrecognized desktop dependency pin')
+ }else{
+  expect(upstreamRelease).toBe('0.2.3-alpha.4')
+  const plain=desktopLock(lock,workspace)
+  expect(plain.lock+plain.workspace).not.toMatch(/patch_hash|patchedDependencies|patches\//)
+  expect(plain.lock.match(/^.*integrity:.*$/gm)).toEqual(lock.match(/^.*integrity:.*$/gm))
+ }
  expect(()=>desktopLock(lock+'(patch_hash=unknown)',workspace)).toThrow()
  expect(()=>desktopLock(lock.replace('patch_hash','unexpected_hash'),workspace)).toThrow()
 })

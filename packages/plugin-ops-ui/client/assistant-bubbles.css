@@ -1,0 +1,97 @@
+.cluskit-conversation {
+  --cluskit-reply-color: #f4f5f7;
+  --cluskit-user-color: #edf3ff;
+  --cluskit-stream-color: #487aff;
+}
+:root[data-appearance="dark"] .cluskit-conversation {
+  --cluskit-reply-color: var(--dsw-specific-bubble,#2e3035);
+  --cluskit-user-color: #283a60;
+  --cluskit-stream-color: #8daeff;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance="light"]) .cluskit-conversation {
+    --cluskit-reply-color: var(--dsw-specific-bubble,#2e3035);
+    --cluskit-user-color: #283a60;
+    --cluskit-stream-color: #8daeff;
+  }
+}
+.cluskit-conversation [data-chat-flow-kind="user"] [data-message-bubble] {
+  border-radius: 16px;
+  background: var(--cluskit-user-color);
+  line-height: calc(24px + var(--dsh-content-font-delta,0px));
+}
+/* The host owns flow gaps and the single scrollport. Keep the action row in
+   the message's normal flow, including when hover hides its controls. */
+.cluskit-conversation .cluskit-bubble-row {
+  width: fit-content;
+  max-width: 85%;
+}
+.cluskit-conversation .cluskit-bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 16px;
+  padding: 10px 16px;
+  background: var(--cluskit-reply-color);
+  overflow-wrap: anywhere;
+  font-size: var(--dsh-content-font-size,14px);
+  line-height: calc(24px + var(--dsh-content-font-delta,0px));
+  color: var(--dsw-alias-label-primary);
+}
+.cluskit-bubble :is(pre,.md-table-wide) { max-width: 100%; overflow-x: auto; }
+.cluskit-bubble-heading {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.cluskit-bubble-label { font-weight: 600; }
+.cluskit-bubble-heading :is(time,span), .cluskit-bubble-actions {
+  color: var(--dsw-alias-label-secondary);
+  font-size: calc(12px + var(--dsh-content-font-delta,0px));
+  white-space: nowrap;
+}
+.cluskit-bubble-heading [role="status"]::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--cluskit-stream-color);
+}
+.cluskit-bubble [data-streaming] > :last-child > :last-child > :is(p,h1,h2,h3,h4,h5,h6):last-child::after,
+.cluskit-bubble [data-streaming] > :last-child > :last-child > :is(ul,ol):last-child > li:last-child::after,
+.cluskit-bubble [data-streaming] > :last-child > :last-child:has(> :last-child:not(p,h1,h2,h3,h4,h5,h6,ul,ol))::after {
+  content: "";
+  display: inline-block;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.12em;
+  border-left: 2px solid var(--cluskit-stream-color);
+}
+/* Session replies have no native Turn tail. Match DSH MessageIconActions
+   sizing without altering its own [data-clock] user rows. */
+.cluskit-bubble-actions {
+  --cluskit-action-size: calc(28px + var(--dsh-content-font-delta,0px));
+  display: flex;
+  align-items: center;
+  height: var(--cluskit-action-size);
+  gap: 8px;
+  padding-inline-start: 8px;
+  line-height: calc(24px + var(--dsh-content-font-delta,0px));
+}
+.cluskit-bubble-actions .cluskit-bubble-copy {
+  width: var(--cluskit-action-size);
+  height: var(--cluskit-action-size);
+  padding: 6px;
+  color: inherit;
+}
+@media (hover:hover) {
+  .cluskit-bubble-row:not(:hover,:focus-within) .cluskit-bubble-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+}

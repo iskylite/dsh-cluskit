@@ -1,0 +1,554 @@
+{
+  "result": "1 passed (18.9s test /46.6s total)",
+  "scope": "Native health UI + isolated read-only NHC protocol, zero model/205/benchmark/repair effects",
+  "nativeHttp": 57,
+  "publicSetupRead": 42,
+  "nhcCalls": 4,
+  "benchmarkCalls": 0,
+  "counts": {
+    "ops_assets": 1,
+    "tasks": 2,
+    "task_runs": 0,
+    "run_assignments": 0,
+    "run_model_charges": 0,
+    "router_model_charges": 0,
+    "health_rules": 1,
+    "health_rule_actions": 7,
+    "health_occurrences": 4,
+    "health_states": 1,
+    "health_episodes": 2,
+    "incidents": 1,
+    "incident_qualification": 1,
+    "nhc_checks": 4,
+    "nhc_evidences": 4,
+    "action_mandates": 0,
+    "ops_operations": 0,
+    "physical_holds": 0,
+    "pod_deliveries": 0
+  },
+  "twoScreenshotsActuallyViewed": true,
+  "visualStatus": "Four independent native label/input rows, no fieldset/default border, no horizontal content overflow. All native footer controls actually scrolled into viewport in initial/enabled/disabled states. Natural vertical scrolling retained at 1280x820; no viewport/zoom/style override.",
+  "formMeasurements": [
+    {
+      "label": "initial native form rows and operation reachability",
+      "healthForm": {
+        "dialog": {
+          "left": 450,
+          "right": 830,
+          "top": 80.03125,
+          "bottom": 739.96875,
+          "width": 380,
+          "height": 659.9375
+        },
+        "content": {
+          "rect": {
+            "left": 474,
+            "right": 806,
+            "top": 150.03125,
+            "bottom": 715.96875,
+            "width": 332,
+            "height": 565.9375
+          },
+          "clientWidth": 332,
+          "scrollWidth": 332
+        },
+        "fieldsetCount": 0,
+        "form": {
+          "rect": {
+            "left": 494,
+            "right": 786,
+            "top": 251.3125,
+            "bottom": 537.6875,
+            "width": 292,
+            "height": 286.375
+          },
+          "border": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ]
+        },
+        "rows": [
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 255.3125,
+              "bottom": 314.40625,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 285.40625,
+              "bottom": 309.40625,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 328.40625,
+              "bottom": 387.5,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 358.5,
+              "bottom": 382.5,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 401.5,
+              "bottom": 460.59375,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 431.59375,
+              "bottom": 455.59375,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 474.59375,
+              "bottom": 533.6875,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 504.6875,
+              "bottom": 528.6875,
+              "width": 274,
+              "height": 24
+            }
+          }
+        ]
+      },
+      "reachableFooterButtons": [
+        {
+          "name": "关闭",
+          "rect": {
+            "x": 504,
+            "y": 611.96875,
+            "width": 58,
+            "height": 36
+          }
+        },
+        {
+          "name": "刷新现状",
+          "rect": {
+            "x": 574,
+            "y": 611.96875,
+            "width": 86,
+            "height": 36
+          }
+        },
+        {
+          "name": "保存观察草案",
+          "rect": {
+            "x": 672,
+            "y": 611.96875,
+            "width": 114,
+            "height": 36
+          }
+        },
+        {
+          "name": "核对启用预演",
+          "rect": {
+            "x": 674,
+            "y": 659.96875,
+            "width": 112,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "label": "enabled rule rows and operation reachability",
+      "healthForm": {
+        "dialog": {
+          "left": 450,
+          "right": 830,
+          "top": 15.9375,
+          "bottom": 804.0625,
+          "width": 380,
+          "height": 788.125
+        },
+        "content": {
+          "rect": {
+            "left": 474,
+            "right": 806,
+            "top": 85.9375,
+            "bottom": 780.0625,
+            "width": 332,
+            "height": 694.125
+          },
+          "clientWidth": 332,
+          "scrollWidth": 332
+        },
+        "fieldsetCount": 0,
+        "form": {
+          "rect": {
+            "left": 494,
+            "right": 786,
+            "top": 187.21875,
+            "bottom": 473.59375,
+            "width": 292,
+            "height": 286.375
+          },
+          "border": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ]
+        },
+        "rows": [
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 191.21875,
+              "bottom": 250.3125,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 221.3125,
+              "bottom": 245.3125,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 264.3125,
+              "bottom": 323.40625,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 294.40625,
+              "bottom": 318.40625,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 337.40625,
+              "bottom": 396.5,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 367.5,
+              "bottom": 391.5,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 410.5,
+              "bottom": 469.59375,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 440.59375,
+              "bottom": 464.59375,
+              "width": 274,
+              "height": 24
+            }
+          }
+        ]
+      },
+      "reachableFooterButtons": [
+        {
+          "name": "关闭",
+          "rect": {
+            "x": 504,
+            "y": 547.875,
+            "width": 58,
+            "height": 36
+          }
+        },
+        {
+          "name": "刷新现状",
+          "rect": {
+            "x": 574,
+            "y": 547.875,
+            "width": 86,
+            "height": 36
+          }
+        },
+        {
+          "name": "保存观察草案",
+          "rect": {
+            "x": 672,
+            "y": 547.875,
+            "width": 114,
+            "height": 36
+          }
+        },
+        {
+          "name": "检查一次",
+          "rect": {
+            "x": 574,
+            "y": 595.875,
+            "width": 86,
+            "height": 36
+          }
+        },
+        {
+          "name": "停用定时观察",
+          "rect": {
+            "x": 672,
+            "y": 595.875,
+            "width": 114,
+            "height": 36
+          }
+        }
+      ]
+    },
+    {
+      "label": "disabled rule rows and operation reachability",
+      "healthForm": {
+        "dialog": {
+          "left": 450,
+          "right": 830,
+          "top": -28.15625,
+          "bottom": 848.15625,
+          "width": 380,
+          "height": 876.3125
+        },
+        "content": {
+          "rect": {
+            "left": 474,
+            "right": 806,
+            "top": 41.84375,
+            "bottom": 824.15625,
+            "width": 332,
+            "height": 782.3125
+          },
+          "clientWidth": 332,
+          "scrollWidth": 332
+        },
+        "fieldsetCount": 0,
+        "form": {
+          "rect": {
+            "left": 494,
+            "right": 786,
+            "top": 143.125,
+            "bottom": 429.5,
+            "width": 292,
+            "height": 286.375
+          },
+          "border": [
+            "0px",
+            "0px",
+            "0px",
+            "0px"
+          ]
+        },
+        "rows": [
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 147.125,
+              "bottom": 206.21875,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 177.21875,
+              "bottom": 201.21875,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 220.21875,
+              "bottom": 279.3125,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 250.3125,
+              "bottom": 274.3125,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 293.3125,
+              "bottom": 352.40625,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 323.40625,
+              "bottom": 347.40625,
+              "width": 274,
+              "height": 24
+            }
+          },
+          {
+            "label": {
+              "left": 494,
+              "right": 786,
+              "top": 366.40625,
+              "bottom": 425.5,
+              "width": 292,
+              "height": 59.09375
+            },
+            "input": {
+              "left": 503,
+              "right": 777,
+              "top": 396.5,
+              "bottom": 420.5,
+              "width": 274,
+              "height": 24
+            }
+          }
+        ]
+      },
+      "reachableFooterButtons": [
+        {
+          "name": "关闭",
+          "rect": {
+            "x": 504,
+            "y": 503.78125,
+            "width": 58,
+            "height": 36
+          }
+        },
+        {
+          "name": "刷新现状",
+          "rect": {
+            "x": 574,
+            "y": 503.78125,
+            "width": 86,
+            "height": 36
+          }
+        },
+        {
+          "name": "保存观察草案",
+          "rect": {
+            "x": 672,
+            "y": 503.78125,
+            "width": 114,
+            "height": 36
+          }
+        },
+        {
+          "name": "核对启用预演",
+          "rect": {
+            "x": 674,
+            "y": 551.78125,
+            "width": 112,
+            "height": 36
+          }
+        }
+      ]
+    }
+  ],
+  "files": [
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/authoritative-audit.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/authoritative-audit.json",
+      "bytes": 25864,
+      "sha256": "d4c142efbdc2bcdfc0dc238552986b63ca0298279c6824910511fe47110c056f"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/http-and-public-rpc-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/http-and-public-rpc-evidence.json",
+      "bytes": 275270,
+      "sha256": "4cf7f42803195cbc79c3d46df84aa58dab9da1999752a36b8a6101f7ca10fe2e"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-health-active-investigation.png",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/native-health-active-investigation.png",
+      "bytes": 172887,
+      "sha256": "0bdb649eeb987169b53a11ded2a388c5fd771774c65f6bc5609bdd5afdf1a8bb"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-health-disabled-recurrence-and-recovery.png",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/native-health-disabled-recurrence-and-recovery.png",
+      "bytes": 182411,
+      "sha256": "4afa8d2e3607d93e3c8e01df3a8f34a1de4fd47e1095144c96101e78a72279b1"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-layout-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/native-layout-evidence.json",
+      "bytes": 205043,
+      "sha256": "4b8ffcea57df821fd828afc7e03990e90e73b9ed135eeeb9a3db2f49b8157eb0"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/protocol-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/protocol-evidence.json",
+      "bytes": 47198,
+      "sha256": "a4c23a3a6f79be92bd9b5fd28af4ac5c4bfa17c4639e8204b632adaacadf070a"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-layout.log",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/playwright.log",
+      "bytes": 749,
+      "sha256": "3c619042491857021911d7b89be482683adc628b6fc11f1a4f87ec2a19a12283"
+    },
+    {
+      "original": "tests/e2e/assistant-health-monitor.spec.ts",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-final/assistant-health-monitor.spec.ts",
+      "bytes": 26965,
+      "sha256": "ce719d541012b468245fb26b7374fc7ecc6dffa7554caa071d776cc3b0e14553"
+    }
+  ]
+}

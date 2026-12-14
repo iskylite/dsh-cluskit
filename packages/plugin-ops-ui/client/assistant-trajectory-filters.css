@@ -1,0 +1,79 @@
+.cluskit-trajectory-filters {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+.cluskit-trajectory-filters .cluskit-trajectory-views {
+  flex:1 1 186px;
+  max-width:240px;
+  min-width:0;
+}
+.cluskit-trajectory-filters .cluskit-trajectory-choice {
+  min-width:0;
+  max-width:min(100%, 216px);
+}
+.cluskit-trajectory-choice .cluskit-dsh-select-trigger {
+  min-width:0;
+  max-width:100%;
+}
+.cluskit-trajectory-filters .cluskit-trajectory-text {
+  flex:1 1 154px;
+  min-width:0;
+  max-width:100%;
+}
+.cluskit-trajectory-range {display:grid;gap:12px;min-width:0}
+.cluskit-trajectory-range .cluskit-range-label {font-size:13px;line-height:20px;font-weight:500}
+.cluskit-trajectory-range .cluskit-range-fields {
+  display:grid;
+  gap:10px;
+  grid-template-columns:minmax(0, 1.2fr) minmax(0, 1fr);
+  margin-top:4px;
+}
+.cluskit-trajectory-range .cluskit-range-fields>* {min-width:0}
+.cluskit-trajectory-range .cluskit-range-hint {font-size:13px;color:var(--dsw-alias-label-secondary)}
+.cluskit-trajectory-range .cluskit-range-error {font-size:13px;color:var(--dsw-alias-state-error-primary)}
+.cluskit-trajectory-range .cluskit-range-field:has(input[aria-invalid="true"]) {border-color:var(--dsw-alias-state-error-primary)}
+@media(max-width:375px){
+  .cluskit-trajectory-range .cluskit-range-fields {grid-template-columns:minmax(0,1fr)}
+}
+.cluskit-trajectory-range-body {min-height:0;overflow:auto}
+.cluskit-trajectory-range-dialog {max-height:100%}
+.cluskit-trajectory-range .cluskit-range-field {width:100%;box-sizing:border-box}
+
+/* Formatted inputs stay editable; the chevron opens a picker panel in place. */
+.cluskit-range-row {display:flex;gap:6px;align-items:center;min-width:0}
+.cluskit-range-row .cluskit-range-field {flex:1 1 auto;min-width:0}
+.cluskit-range-open {flex:0 0 auto}
+.cluskit-range-pop {
+  border:0.5px solid var(--dsw-alias-border-l2);
+  border-radius:var(--dsw-radius-md);
+  background:var(--dsw-alias-bg-layer-1);
+  padding:8px;
+  margin-top:6px;
+  min-width:0;
+}
+.cluskit-range-pop-head {display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px}
+.cluskit-range-pop-head strong {font-size:13px;font-weight:600}
+.cluskit-range-week,.cluskit-range-days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.cluskit-range-week span {text-align:center;font-size:11px;opacity:.65;padding:2px 0}
+.cluskit-range-day {
+  border:0;background:none;border-radius:6px;height:28px;font:inherit;font-size:12px;color:inherit;
+  cursor:pointer;font-variant-numeric:tabular-nums;width:100%;padding:0;
+}
+.cluskit-range-day:hover {background:color-mix(in srgb,currentColor 8%,transparent)}
+.cluskit-range-day[aria-current] {background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base)}
+.cluskit-range-day[data-adjacent] {opacity:.4}
+.cluskit-range-clock-head {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:4px}
+.cluskit-range-clock-head span {text-align:center;font-size:11px;opacity:.6}
+.cluskit-range-clock {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+/* The column is the offset parent: the selected row is centered on mount. */
+.cluskit-range-clock-col {position:relative;max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:2px;scrollbar-width:thin}
+.cluskit-range-clock-value {
+  border:0;background:none;border-radius:6px;height:26px;font:inherit;font-size:12px;color:inherit;
+  cursor:pointer;font-variant-numeric:tabular-nums;width:100%;padding:0;
+}
+.cluskit-range-clock-value:hover {background:color-mix(in srgb,currentColor 8%,transparent)}
+.cluskit-range-clock-value[aria-current] {background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base)}
+.cluskit-range-pop-foot {display:flex;justify-content:flex-end;margin-top:6px}

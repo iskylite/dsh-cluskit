@@ -4,11 +4,12 @@ import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {nhcAddress as address,nhcInbandScope as inbandScope,boundNhcSourceIn as bound,
  nhcResultIn as result,type NhcHealth as Health,type NhcResult} from '@cluskit/plugin-cluster-ledger'
 export {verifyNhcEvidence,type NhcHealth as Health,type NhcResult} from '@cluskit/plugin-cluster-ledger'
-type Store=Pick<OpsStore,'readTx'|'writeTx'>
+type Store=Pick<OpsStore,'readTx'|'writeTx'> & Partial<Pick<OpsStore,'actionAuthority'>>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Wire=Pick<Gateway,'nhcCatalog'|'callNhc'>
 export interface NhcRequest{targetRef:string;requestKey:string;expectedGeneration?:number;expiresWithinMs?:number}
-export interface NhcSourceRequest{connectionId:string;revision:number;digest:string;requestKey:string;expectedGeneration:number;selection?:McpPlan}
+export interface NhcSourceRequest{connectionId:string;revision:number;digest:string;requestKey:string;expectedGeneration:number;selection?:McpPlan;previewDigest?:string}
+type NativeSource=Pick<NhcSourceRequest,'connectionId'|'revision'|'digest'>
 export interface NhcRevokeRequest{requestKey:string;expectedGeneration:number;sourceRevision:number}
 const TTL=300_000
 const fail=(c:string):never=>{throw Error(c)}
@@ -63,7 +64,29 @@ export class NhcService{
  constructor(readonly store:Store,readonly gateway:Wire,readonly now=Date.now){}
  sourceIn(d:Tx){const s=bound(d);return s?{connectionId:String(s.connection_id),revision:Number(s.revision),connectionRevision:Number(s.connection_revision),toolDigest:String(s.tool_digest),toolName:String(s.tool_name)}:null}
  source(){return this.store.readTx(d=>this.sourceIn(d))}
+ // The Settings path can only establish a first, independent native source.
+ // Even a stale or revoked source must not silently be replaced. This receipt
+ // grants neither a node nor tool access. Only run() resolves a target.
+ private firstSourceIn(d:Tx,q:NativeSource){
+  const expectedGeneration=checkGeneration(d)
+  if(d.prepare('SELECT 1 FROM nhc_source_binding UNION ALL SELECT 1 FROM nhc_source_actions LIMIT 1').get())
+   return {initial:false as const,source:this.sourceIn(d)}
+  const tool={connectionId:q.connectionId,revision:q.revision,toolName:'nhc',digest:q.digest}
+  const reviewed=this.store.actionAuthority?.semanticForToolIn(d,tool)
+  if(!reviewed||reviewed.effect!=='read'||!d.prepare(`SELECT 1 FROM mcp_connections c JOIN mcp_connection_tools t ON t.connection_id=c.id
+   WHERE c.id=? AND c.revision=? AND c.enabled=1 AND c.handshake_state='healthy' AND t.tool_name='nhc' AND t.definition_digest=?
+     AND t.schema_error IS NULL AND t.read_only_hint=1 AND t.destructive_hint=0`).get(q.connectionId,q.revision,q.digest))
+   throw Error('nhc_binding_changed')
+  return {initial:true as const,expectedGeneration,binding:reviewed.bindingRef,
+   previewDigest:hash(['first_native_nhc_v1',expectedGeneration,tool,reviewed.bindingRef,reviewed.authorizationEpoch])}
+ }
+ previewSource(q:NativeSource){
+  if(!validId(q.connectionId)||!Number.isSafeInteger(q.revision)||q.revision<1||!/^[0-9a-f]{64}$/u.test(q.digest))throw Error('invalid_nhc_binding')
+  this.gateway.nhcCatalog({connectionId:q.connectionId,revision:q.revision,digest:q.digest})
+  return this.store.readTx(d=>this.firstSourceIn(d,q))
+ }
  bindSource(q:NhcSourceRequest){
+  if(q.previewDigest!==undefined&&(q.selection!==undefined||typeof q.previewDigest!=='string'||!/^[0-9a-f]{64}$/u.test(q.previewDigest)))throw Error('invalid_nhc_binding')
   if(!validId(q.connectionId)||!validId(q.requestKey)||!Number.isSafeInteger(q.expectedGeneration)||!Number.isSafeInteger(q.revision)||q.revision<1||!/^[0-9a-f]{64}$/u.test(q.digest))fail('invalid_nhc_binding')
   const selection=q.selection===undefined?undefined:mcpPlan(q.selection)
   if(selection){
@@ -73,6 +96,10 @@ export class NhcService{
   }
   this.gateway.nhcCatalog({...q,...selection?{selection}:{}})
   return this.#sourceAction(q.requestKey,q.expectedGeneration,{kind:'bind',q},(d,generation,v)=>{
+   if(q.previewDigest!==undefined){
+    const check=this.firstSourceIn(d,q)
+    if(!check.initial||check.previewDigest!==q.previewDigest)throw Error('nhc_binding_changed')
+   }
    d.prepare(`INSERT INTO nhc_source_binding(singleton,connection_id,connection_revision,tool_digest,generation,revision,updated_at,tool_name,tool_plan_json)
     VALUES(1,?,?,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET connection_id=excluded.connection_id,
     connection_revision=excluded.connection_revision,tool_digest=excluded.tool_digest,generation=excluded.generation,revision=excluded.revision,

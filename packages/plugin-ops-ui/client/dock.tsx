@@ -1,4 +1,8 @@
-import {useCallback,useSyncExternalStore} from 'react'
+import type {AssistantActivityEvent} from '../src/trajectory-contract.ts'
+import {EventSummary} from './assistant-trajectory.tsx'
+import {TaskActivities} from './assistant-activities.tsx'
+import type {AssistantPanel} from './assistant-panel.tsx'
+import {useCallback,useSyncExternalStore,type RefObject} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
@@ -8,6 +12,7 @@ import type {DockTarget} from '../src/dock-contract.ts'
 import type {AssistantStore} from './model.ts'
 import {assistantOnly,UiCallError,waitForProjection} from './model.ts'
 import {DockChartPage,DockMatterPage,DockRevisionPage,DockTopologyPage,dockKinds,safeOutputPath,type DockBase,type DockCall,type DockKind} from './dock-pages.tsx'
+import {referenceTask} from './assistant-composer.tsx'
 import {canFollow,createFollowups,followupKey,type FollowupCall} from './dock-followup.tsx'
 import {useDockFocus} from './card-review-pane.tsx'
 import './dock.css'
@@ -23,15 +28,16 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
 }
 const detailEvent='cluskit-ui:task-detail', openEvent='cluskit-ui:dock-open'
 const locateEvent='cluskit-ui:task-locate'
+const locateActivityEvent='cluskit-ui:trajectory-locate'
 const kinds=Object.keys(dockKinds) as DockKind[]
 function portion(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=250&&!/[\u0000-\u001f\u007f]/u.test(value)}
 function targetOf(params:unknown):DockTarget|null {
  if(!params||typeof params!=='object'||!('sessionId' in params)||!('taskId' in params)||!portion(params.sessionId)||!portion(params.taskId))return null
  return {sessionId:params.sessionId,taskId:params.taskId}
 }
-export function installDock(ctx:Context,store:AssistantStore,followupCall:FollowupCall) {
+export function installDock(ctx:Context,store:AssistantStore,followupCall:FollowupCall,embedded?:AssistantPanel) {
  const followups=createFollowups(store,followupCall)
- const sidebar=ctx.sidebarRight
+ const sidebar=ctx.sidebarRight,mounted=embedded?.mounted??sidebar.mounted
  const registry=ctx.sidebarRightTabs,slots=ctx.slots
  const call:DockCall=async<T,>(route:Parameters<DockCall>[0],request:object,signal?:AbortSignal):Promise<T>=>{
   const rpc=(ctx.get('connection') as unknown as ConnectionHandle).rpc
@@ -44,13 +50,25 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  // recovery quarantine permits fresh, restricted reconciliation views.
  const identity=()=>{
   const s=store.snapshot(),d=s.data
-  if(s.phase!=='ready'||!assistantOnly(s)||s.current!==sidebar.mounted.getSnapshot()||
+  if(s.phase!=='ready'||!assistantOnly(s)||s.current!==mounted.getSnapshot()||
    !d||!portion(d.assistantId)||typeof d.bindingRevision!=='number'||!Number.isSafeInteger(d.bindingRevision)||d.bindingRevision<1||
    !Number.isSafeInteger(d.recovery.generation)||d.recovery.generation<0||typeof d.recovery.quarantined!=='boolean')return null
   return JSON.stringify([s.current,d.assistantId,d.bindingRevision,d.recovery.generation,d.recovery.quarantined])
  }
  let scope=identity()
  const targets=new Map<string,DockTarget>()
+ // Activity selection is panel-local. Only the opaque navigation token is
+ // persisted. A restored tab cannot reconstruct a task or an observation.
+ type Choice={intent:string;event:AssistantActivityEvent|null}
+ let choice:Choice|null=null
+ const currentChoice=()=>scope!==null&&scope===identity()?choice:null
+ const observers=new Set<()=>void>()
+ const watch=(fn:()=>void)=>{observers.add(fn);return ()=>{observers.delete(fn)}}
+ const publish=(next:Choice|null)=>{
+  if(choice)targets.delete(choice.intent)
+  choice=next
+  for(const fn of observers)fn()
+ }
  const resolve=(params:unknown)=>{
   if(scope===null||scope!==identity()||!params||typeof params!=='object'||Array.isArray(params)||
    Object.keys(params).length!==1||!Object.hasOwn(params,'intent')||!('intent' in params)||typeof params.intent!=='string')return null
@@ -59,9 +77,9 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  ctx.effect(()=>{
   const invalidate=()=>{
    const current=identity()
-   if(current!==scope){targets.clear();scope=current;invoker=null}
+   if(current!==scope){targets.clear();scope=current;invoker=null;publish(null)}
   }
-  const unbind=store.subscribe(invalidate),unmount=sidebar.mounted.subscribe(invalidate)
+  const unbind=store.subscribe(invalidate),unmount=mounted.subscribe(invalidate)
   return ()=>{unbind();unmount();targets.clear();scope=null}
  },'Cluskit: expire task navigation on scope change')
  const valid=(target:DockTarget)=>scope!==null&&identity()===scope&&target.sessionId===store.snapshot().current
@@ -75,9 +93,10 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   if(!valid(target))return false
   // The controller is the pinned host's actual session-aware navigation API.
   let intent:string|undefined
-  for(const [id,item] of targets)if(item.taskId===target.taskId){intent=id;break}
+  for(const [id,item] of targets)if(id!==choice?.intent&&item.taskId===target.taskId){intent=id;break}
   if(!intent){intent=crypto.randomUUID();targets.set(intent,target)}
-  sidebar.openTabIn(target.sessionId as SessionId,kind,{params:{intent}})
+  const params={intent}
+  sidebar.openTabIn(target.sessionId as SessionId,kind,{params})
   return true
  }
  const bridge=(event:Event)=>{
@@ -96,8 +115,16 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   ctx.effect(()=>registry.register({id:kind,kind,title:()=>dockKinds[kind],keepMounted:false}),'Cluskit: right-side tab definition')
   function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
    const {tab}=useTabInfo(),params=tab.navigation.params
+   const source=invoker?.element
+   const bound=useCallback(()=>!!resolve(params)&&invoker?.element===source,[params,source])
+   const panel=useDockFocus(sidebar,tab,bound,source)
+   return <Content params={params} tab={tab} panel={panel}/>
+  }
+  type Tab=ReturnType<PropsRuntime<'sidebar.right.pane.tab'>['useTabInfo']>['tab']
+  function Content({params,tab,panel}:{params:Tab['navigation']['params'];tab:Pick<Tab,'signal'|'visible'>&Partial<Pick<Tab,'actions'>>;panel?:RefObject<HTMLElement|null>}){
    const snapshot=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
-   const session=useSyncExternalStore(sidebar.mounted.subscribe,sidebar.mounted.getSnapshot,sidebar.mounted.getSnapshot)
+   const session=useSyncExternalStore(mounted.subscribe,mounted.getSnapshot,mounted.getSnapshot)
+   const selected=useSyncExternalStore(watch,currentChoice,currentChoice)
    const pending=resolve(params)
    const live=useCallback(()=>!!pending&&!tab.signal.aborted&&resolve(params)===pending,[pending,tab.signal])
    const scopedCall=useCallback<DockCall>(async<T,>(route:Parameters<DockCall>[0],request:object,signal?:AbortSignal)=>{
@@ -108,24 +135,35 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    },[live])
    const authorized=!!pending&&assistantOnly(snapshot)&&pending.sessionId===snapshot.current&&session===pending.sessionId
    const visible=authorized&&tab.visible&&!tab.signal.aborted
-   const source=invoker?.sessionId===pending?.sessionId?invoker?.element:undefined
-   const bound=useCallback(()=>!!pending&&resolve(params)===pending&&invoker?.element===source,[pending,source])
-   const panel=useDockFocus(sidebar,tab,bound,source)
+   if(kind==='cluskit-matter-detail'&&params===undefined&&tab.visible&&assistantOnly(snapshot)&&session&&session===snapshot.current){
+    const items=snapshot.data?.items??[]
+    return <section className="cluskit-dock-body" aria-label="事项详情" data-cluskit-session-ui>
+     {items.length?<TaskActivities items={items} open={task=>open({sessionId:session,taskId:task.id},kind)}/>:<p role="status">暂无运维任务</p>}
+    </section>
+   }
+   if(kind==='cluskit-matter-detail'&&selected&&params?.intent===selected.intent&&
+    assistantOnly(snapshot)&&session===snapshot.current&&!pending){
+    if(!tab.visible||tab.signal.aborted)return null
+    return <section ref={panel} tabIndex={-1} aria-label="事件详情" className="cluskit-dock-body" data-cluskit-session-ui>
+     {selected.event?<EventSummary item={selected.event}/>:<p role="status">请选择结果</p>}
+    </section>
+   }
    // Untrusted, stale or restored tool params never authorize a detail request.
    if(!pending)return tab.visible&&!tab.signal.aborted&&assistantOnly(snapshot)&&session===snapshot.current?
     <p className="cluskit-dock-info" role="status">原详情已失效，请从当前任务重新打开。</p>:null
    if(!visible)return null
-   const change=(name:string)=>{
-    if(!live())return
-    window.dispatchEvent(new CustomEvent(name,{detail:pending,cancelable:true}))
+   const returnToConversation=(action:()=>boolean)=>{
+    if(!live()||!action())return false
+    if(embedded)window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:pending.sessionId}))
+    return true
    }
    const task=snapshot.data?.items?.find(item=>item.id===pending.taskId)
    const scope=followupKey(snapshot,pending),canReference=canFollow(snapshot,task)
    const b:DockBase={fileActions:ctx.get('fileActions' as never) as unknown as DockBase['fileActions'],
     target:pending,call:scopedCall,assistantStore:store,signal:tab.signal,visible,quarantined:snapshot.data!.recovery.quarantined,
-    open:targetKind=>{if(live())tab.actions.openTab(targetKind,{params})},
-    openFiles:path=>{
-     if(!live())return
+    open:targetKind=>{if(live()){if(tab.actions)tab.actions.openTab(targetKind,{params});else open(pending,targetKind)}},
+    openFiles:tab.actions?path=>{
+     if(!live()||!tab.actions)return
      // Pinned workspace-path's format scopes the resource to the Session.
      // This link starts from a validated relative outputs path, never a URL.
      if(safeOutputPath(path)){
@@ -133,8 +171,16 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
       try{tab.actions.openResource(resource);return}catch{/* Unsupported type: open the native file browser. */}
      }
      tab.actions.openTab('files')
+    }:undefined,
+    resume:task&&!snapshot.data!.recovery.quarantined?()=>returnToConversation(()=>referenceTask(pending.sessionId,pending.taskId)):undefined,
+    canReference,reference:()=>{if(live()&&canReference)followups.open(scope)},locate:()=>returnToConversation(()=>!window.dispatchEvent(new CustomEvent(locateEvent,{detail:pending,cancelable:true}))),
+    // Only the record this pane is actually showing may be located; a restored
+    // tab carries no event, so the trajectory falls back to the task's last row.
+    locateActivity:()=>{
+     if(!live())return
+     const event=selected&&params?.intent===selected.intent?selected.event:null
+     window.dispatchEvent(new CustomEvent(locateActivityEvent,{detail:{sessionId:pending.sessionId,taskId:pending.taskId,...event?{eventId:event.id}:{}}}))
     },
-    canReference,reference:()=>{if(live()&&canReference)followups.open(scope)},locate:()=>change(locateEvent),
     refreshScope:async signal=>{
      if(!live())return
      const before=store.snapshot()
@@ -155,10 +201,29 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   }
   function Title({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab.title'>){
    const {tab}=useTabInfo(),target=resolve(tab.navigation.params)
-   const title=dockKinds[kind]
+   const selected=useSyncExternalStore(watch,currentChoice,currentChoice)
+   // An unlinked record opens the event pane, not a task detail. The label is
+   // presentation only and still follows the resolved navigation token.
+   const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
+   const title=event?'事件详情':dockKinds[kind]
    return <span title={target?title+' · '+target.taskId:title}>{title}</span>
   }
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: right-side tab body')
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},Title)),'Cluskit: right-side tab title')
+ }
+ return {
+  show(sessionId:string,event:AssistantActivityEvent){
+   if(scope===null||identity()!==scope||sessionId!==store.snapshot().current)return false
+   const intent=crypto.randomUUID()
+   const active=document.activeElement
+   if(active instanceof HTMLElement)invoker={sessionId,element:new WeakRef(active)}
+   if(event.taskId)targets.set(intent,{sessionId,taskId:event.taskId})
+   publish({intent,event})
+   sidebar.openTabIn(sessionId as SessionId,'cluskit-matter-detail',{params:{intent}})
+   return true
+  },
+  clear(sessionId:string,id:string){
+   if(choice&&id===choice.event?.id&&sessionId===store.snapshot().current)publish({intent:choice.intent,event:null})
+  },
  }
 }

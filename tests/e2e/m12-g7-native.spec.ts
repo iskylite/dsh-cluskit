@@ -70,6 +70,7 @@ test('G7 native 1280×820 ordinary scope is opt-in, exactly one read-only wire, 
    const modal=await openSettingsPage(page,'mcp')
    await page.removeLocatorHandler(page.getByRole('dialog',{name:/^(Get started|Could not sign in)$/i}))
    const container=modal.getByRole('article').filter({hasText:'G7 受控只读试验台'})
+   await container.getByRole('button',{name:/^其他工具/u}).click()
    const personal=container.getByRole('checkbox',{name:'read_sample 开放给个人助手',exact:true})
    const normal=container.getByRole('checkbox',{name:'read_sample 开放给普通会话',exact:true})
    if(allow){

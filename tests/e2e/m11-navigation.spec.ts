@@ -20,8 +20,10 @@ test('G7: assistant opens exact native section, keyboard switches four views, or
   await expect(policy).toBeVisible({timeout:14000})
   await expect(page.getByTestId('cluskit-policy-summary')).toHaveCount(0)
   const taskDock=page.getByTestId('cluskit-todo-panel')
-  await expect(taskDock.getByRole('button',{name:/^任务清单/u})).toBeVisible()
-  await expect(taskDock.getByRole('button',{name:'在会话中查看',exact:true})).toHaveCount(0)
+  // This isolated assistant starts empty. Only populated task lists are rendered.
+  await expect(page.getByRole('textbox',{name:'运维助手消息',exact:true})).toBeEditable()
+  await expect(taskDock).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'在会话中查看',exact:true})).toHaveCount(0)
   await policy.getByRole('button',{name:/^路由策略/u}).click()
   await expect(page.getByTestId('cluskit-policy-summary')).toBeVisible()
   await page.getByRole('menuitem',{name:/^配置/u}).click()

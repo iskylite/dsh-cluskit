@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "date": "2026-12-11",
+  "result": "14 unique cases pass; latest compensation case enhanced and rechecked separately without changing count",
+  "validation": [
+    {
+      "log": "fourteen-pass.log",
+      "files": 1,
+      "passed": 14,
+      "durationSeconds": 8.63
+    },
+    {
+      "log": "compensation-unknown-pass.log",
+      "selectedPassed": 1,
+      "unselected": 13,
+      "note": "-t selection only; no source skip added"
+    },
+    {
+      "log": "typecheck-final.log",
+      "exitCode": 0
+    },
+    {
+      "log": "typecheck-freeze.log",
+      "exitCode": 0,
+      "source": "final enhanced test sources"
+    }
+  ],
+  "actualScope": "Real SQLite, production public typed-owner ActionAuthority/ActionRuntime/ServingService APIs, real Gateway MCP stdio transport and explicit read/native action reviews. Local protocol simulator only. No browser/DSH Peer authentication proof, real model, 205, site Slurm or physical serving call.",
+  "counts": {
+    "cases": 14,
+    "servingStarts": 11,
+    "onlineStarts": 10,
+    "offlineStarts": 1,
+    "distinctServingOriginalKeys": 11,
+    "rawToolRequests": 101,
+    "rawToolResponses": 101,
+    "checkedBusinessObservations": 39,
+    "checkedVerificationDigests": 8,
+    "checkedBenchmarkOriginalFiles": 16
+  },
+  "independentChecks": [
+    "All selected original HPL file bytes/size/SHA match real benchmark coverage references",
+    "All persisted scheduler/probe raw canonical SHA match observation digest",
+    "All verification evidence canonical SHA match stored evidence digest",
+    "Every actual serving Start key unique across selected case cohort; no force/bypart/override or expanded node list",
+    "Qualification baseline has exactly one real BenchmarkRun per case; serving adds no fake BenchmarkRun, Worker TaskRun, Assignment or Input",
+    "Node/POD full success requires independent NHC, exact member operations, scheduler/probe and injected same-clock stable window before final ledger/hold release",
+    "Known failed native admission may retain real serving observation but never obtains success verification",
+    "Offline original-key unknown retains previous known serving observation and root, then original lookup/drained proof converges without another Start",
+    "Local final-tail receipt write fault after real completion replays original frozen request/key without another Start or second release"
+  ],
+  "fixtureBoundaries": [
+    "Clock advancement tests deterministic contract timing, not a real wall-clock/business uptime measurement",
+    "Both baseline benchmark and serving use genuine typed-owner command APIs in this fixture; zero Inputs does not assert that ordinary benchmark workflows have no original user source",
+    "Serving start totals explicitly exclude each case baseline benchmark Start",
+    "Current production site has not declared the strict business/scheduler probe v1 result contracts; this is runnable local kernel acceptance, not site admission certification"
+  ],
+  "firstFailuresPreserved": [
+    "Fixture initially omitted recommended_proxy direct and was correctly rejected by native route guard",
+    "Fixture initially paired nodes with discovery array order; corrected by actual serial/address identity association",
+    "Production offline observation starvation and permanent stale-gap window were reported to parent and fixed there",
+    "Approved ready/awaiting_approval stale state projection and compensated released-root ready label were reported to parent and fixed there"
+  ],
+  "cases": [
+    {
+      "directory": "992004166967",
+      "test": "blocks an explicitly missing business profile and a revoked NHC source without substituting scheduler or local health",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {},
+      "requests": 1,
+      "responses": 1,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "8cbfb4d71795",
+      "test": "converges the original completed serving plan after the local tail receipt write fails, without repeating admission or releasing twice",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1
+      },
+      "requests": 9,
+      "responses": 9,
+      "observations": 4,
+      "verifications": 1,
+      "planStates": [
+        "activated"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "811583f65631",
+      "test": "keeps a proven failed admission separate from unknown and observes any partial external serving without accepting it",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1
+      },
+      "requests": 7,
+      "responses": 7,
+      "observations": 2,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 1
+    },
+    {
+      "directory": "3a6e71e9fcf4",
+      "test": "keeps one successful member and one original-key unknown distinct without a second Start or false POD activation",
+      "scopeKind": "pod",
+      "memberSnapshotEntries": 3,
+      "nodeMembers": 2,
+      "servingStarts": {
+        "clusops_online": 2
+      },
+      "requests": 19,
+      "responses": 19,
+      "observations": 10,
+      "verifications": 2,
+      "planStates": [
+        "observing"
+      ],
+      "activeHolds": 2
+    },
+    {
+      "directory": "065223e19d51",
+      "test": "qualifies node with real benchmark originals, then verifies exact serving members and releases only after stable business evidence",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1
+      },
+      "requests": 9,
+      "responses": 9,
+      "observations": 4,
+      "verifications": 1,
+      "planStates": [
+        "activated"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "f3a62a891032",
+      "test": "qualifies pod with real benchmark originals, then verifies exact serving members and releases only after stable business evidence",
+      "scopeKind": "pod",
+      "memberSnapshotEntries": 3,
+      "nodeMembers": 2,
+      "servingStarts": {
+        "clusops_online": 2
+      },
+      "requests": 16,
+      "responses": 16,
+      "observations": 8,
+      "verifications": 2,
+      "planStates": [
+        "activated"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "2d5a81f7e7f8",
+      "test": "rechecks drift after an independent NHC is already in flight and sends zero serving Start",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {},
+      "requests": 2,
+      "responses": 2,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "c353d65d8ee2",
+      "test": "rejects a real MCP read-only tool without the explicitly reviewed business probe output contract",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 0,
+      "nodeMembers": 0,
+      "servingStarts": {},
+      "requests": 1,
+      "responses": 1,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [],
+      "activeHolds": 0
+    },
+    {
+      "directory": "1caae807fc4d",
+      "test": "restores the durable stability window after domain restart and restarts a stale observation gap without silently verifying it",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1
+      },
+      "requests": 11,
+      "responses": 11,
+      "observations": 6,
+      "verifications": 1,
+      "planStates": [
+        "observing"
+      ],
+      "activeHolds": 1
+    },
+    {
+      "directory": "18b1bac97f0b",
+      "test": "retains real serving observation and reservation when the business probe fails without compensation authorization",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1
+      },
+      "requests": 7,
+      "responses": 7,
+      "observations": 2,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 1
+    },
+    {
+      "directory": "b50af2b7240a",
+      "test": "sends zero new serving wire after approved probe_schema drift and retains the accepted scope",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {},
+      "requests": 2,
+      "responses": 2,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "1bbe83e37ded",
+      "test": "sends zero new serving wire after approved stop drift and retains the accepted scope",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {},
+      "requests": 2,
+      "responses": 2,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [
+        "cancelled"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "ef38d22bc41a",
+      "test": "sends zero new serving wire after approved ttl drift and retains the accepted scope",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {},
+      "requests": 2,
+      "responses": 2,
+      "observations": 0,
+      "verifications": 0,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 0
+    },
+    {
+      "directory": "compensation-unknown/f7e520a8a1f1",
+      "test": "uses a new explicitly approved offline Operation for failed business validation and never repeats the successful online effect",
+      "scopeKind": "node",
+      "memberSnapshotEntries": 1,
+      "nodeMembers": 1,
+      "servingStarts": {
+        "clusops_online": 1,
+        "clusops_offline": 1
+      },
+      "requests": 13,
+      "responses": 13,
+      "observations": 3,
+      "verifications": 1,
+      "planStates": [
+        "review_required"
+      ],
+      "activeHolds": 0
+    }
+  ],
+  "sourceFiles": {
+    "tests/serving-domain.test.ts": "b3424d3e50d86ef08ce0b0822b540f0bb471b234c3a8013efd5949d7e3388e9d",
+    "tests/fixtures/serving-domain.ts": "1e18e49fcd160f5c592dd1b2073e4a380cc7c36c56d3232953ee4ded520fb07c",
+    "tests/fixtures/serving-domain-native.mjs": "86348f762d36109b9d2b5fa240ad111b7f225568b25618be73b560f3e3eef26d"
+  },
+  "files": {
+    "065223e19d51/jobs.json": "24574becb53601c5de585f04bb37020972df3d737f1dfad4d3525754ff704de4",
+    "065223e19d51/originals/bench-304c9973308cac0e170d6c1d206ee0c7/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "065223e19d51/requests.jsonl": "ff5c2ee3acdec44324fbe1b7e238f158772bb9e93125db0b84559dcdf5080bee",
+    "065223e19d51/responses.jsonl": "ac077a7913b7f4f987554d0a84e07c59d296792edcb13a4ef6776b1a5d9ac923",
+    "065223e19d51/state.json": "43af1fecac8c66670a5da16b8bbd459da00fa4fc94edd1ad1fe58728021dc105",
+    "18b1bac97f0b/jobs.json": "c28f0a0b051baa13228cc65c5c840322153efe2ab170293c6290229b906f8e29",
+    "18b1bac97f0b/originals/bench-5a11fb684dfa291f2fdbcd4576b26b7e/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "18b1bac97f0b/requests.jsonl": "b59f3387eb823e066a92b40e4216e39a3437a2186e2c37acebb51ce3ac4a2443",
+    "18b1bac97f0b/responses.jsonl": "cb663829df3c9b9b0936a1c2d3d4881268c829f59a63c7150bdb22dc74a68ef8",
+    "18b1bac97f0b/state.json": "4da4ec408a8fa82e52c9fde9cae4c63cb6ff601b17b644cbec6a6afb591f3c20",
+    "1bbe83e37ded/originals/bench-fb357f4d933cd125e27b6f37656ea4c5/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "1bbe83e37ded/requests.jsonl": "e3a6eae0a4b0efdbe8e2d4d8cf945248902636dc97b7f8e367f311c2a8631d9a",
+    "1bbe83e37ded/responses.jsonl": "1b10c3e9169fea9ee6fff6f80ef3d3440343c8815eec8fe23674fda6ccdbda32",
+    "1bbe83e37ded/state.json": "1e6bb891d1f1afc7441d4c880ab0826265d015c2ade3c5e88c89c94671c383e5",
+    "1caae807fc4d/jobs.json": "867019a00a9ee6d49041ff3f0a73cdb6329637d84e236ed31abe07b42be7ee3c",
+    "1caae807fc4d/originals/bench-da4af5b740fbd3c7fffed1966749bd03/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "1caae807fc4d/requests.jsonl": "426bd4d3e5f2b65686385e9f576b895183555aad5f4bca837b7d4d88396415b6",
+    "1caae807fc4d/responses.jsonl": "a591e932ed38c70d05ba62cce79c26216526621488d5eec674ba436f2dd6df8e",
+    "1caae807fc4d/state.json": "fae92e1675a3e028b1ba6ef32a19bd06cae19a8b328e114f306e036e00d01ee3",
+    "2d5a81f7e7f8/originals/bench-10292e65e7abe921a10b49b5e5e0ba54/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "2d5a81f7e7f8/requests.jsonl": "bc6ef7fb496c44e2d646a4cb3c9faea1eb165d27845ef2cc3ff8d09ef551b89a",
+    "2d5a81f7e7f8/responses.jsonl": "1b10c3e9169fea9ee6fff6f80ef3d3440343c8815eec8fe23674fda6ccdbda32",
+    "2d5a81f7e7f8/state.json": "ee364c9266abeab16d20fad00658d8d6fbe2e17c16da06d4843b335c58265163",
+    "3a6e71e9fcf4/jobs.json": "fb1783c7ab826520483a6ffffd7e8a96801378257b82f1ca56f27d548a326f2b",
+    "3a6e71e9fcf4/originals/bench-04b408585a421ccec955bc1a7760845c/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "3a6e71e9fcf4/originals/bench-04b408585a421ccec955bc1a7760845c/hpl-2.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "3a6e71e9fcf4/requests.jsonl": "9d3e0a6c2a50a9288508f94bc9c78d103f65d98b56fe0291b34ea77cc9ca166c",
+    "3a6e71e9fcf4/responses.jsonl": "520b68bd97303eb7f6e82736a1c073d544f5c0bf7f14619a702a233463972230",
+    "3a6e71e9fcf4/state.json": "f5f001f88c96bf44a430156e98b9eb206457c0815cde4f91bf0a23bfb0ee7176",
+    "811583f65631/jobs.json": "82ea44e002c7b06e6c886bea200245d8c4f67232f9dc9e697674efbd717e9b8a",
+    "811583f65631/originals/bench-0dea7edef920f3aa0549571f0e3c6a4c/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "811583f65631/requests.jsonl": "fa8c6caa783feb8e22a48886f84fc2bef4db851570b140637169f7fb17a396eb",
+    "811583f65631/responses.jsonl": "9579e8f18372dc16a7e5d195370cef022750c1a213fc0318ca0da7cc8178163d",
+    "811583f65631/state.json": "fc9807d218e12f5dbe34f19b5782a363e953670978f2e44d212746b23a641508",
+    "8cbfb4d71795/jobs.json": "7ec5ec0181dd882bc40bbdb59d76e418f9d1705cadceaca10126d627724bd561",
+    "8cbfb4d71795/originals/bench-cefce73c40469eca57f872e01522d40c/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "8cbfb4d71795/requests.jsonl": "81e38829a05fe7bf9ef0169d881d617d0ac40a48eeaef93fe715f7214043b728",
+    "8cbfb4d71795/responses.jsonl": "d8f4869e89a1ce5bbbd630be679d446247e2c5616eb56861741642db9e78784b",
+    "8cbfb4d71795/state.json": "91ad0cb650449ae67e62bb882246ccb2b143be48e275b316318c6fc7a3224622",
+    "992004166967/originals/bench-630f38c7b1f1b09c54f70457a7827671/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "992004166967/requests.jsonl": "2e9340edde25411ee4c8e4df7be0d21cd58a17ee506b1a65e47b7490eff02f0b",
+    "992004166967/responses.jsonl": "8c820370c6a9cb1033a9ceb044466bf33382bb4f541f0153a07a7d5f8d94883a",
+    "992004166967/state.json": "2ca6bc5f4f6edbf9c2b66f417a0196f5e44984a423e6c9837d58e672bc8cf5f8",
+    "b50af2b7240a/originals/bench-ad91efd51b9de4d7091f25bd255d1efe/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "b50af2b7240a/requests.jsonl": "4282ab298e909e623eba8d1ee74ab529e120bb3c78d3d9af0880ffc9719be96a",
+    "b50af2b7240a/responses.jsonl": "1b10c3e9169fea9ee6fff6f80ef3d3440343c8815eec8fe23674fda6ccdbda32",
+    "b50af2b7240a/state.json": "c3d50059de015cf4dbff0e72d489001610ab4e9712de43574c5a9568ba4130e9",
+    "c353d65d8ee2/originals/bench-e381a8bec46fc508e87b840470190041/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "c353d65d8ee2/requests.jsonl": "1cc2a1aebbf7afd9f30aa40aeb928c92b89362c1f6005f70933edfb5f8869894",
+    "c353d65d8ee2/responses.jsonl": "8c820370c6a9cb1033a9ceb044466bf33382bb4f541f0153a07a7d5f8d94883a",
+    "c353d65d8ee2/state.json": "be334e52fd054b8b744d028be8c571755f00fd773756176f0f5edb286c507fc1",
+    "case-summary-first14.json": "3e4d32bbf96848048c739f9d11a88920c231b96923af89a64998aebe5f987bae",
+    "case-summary.json": "76f570784703056deecdb57b3dc6c13b4e8e5a6eedbe80281d3952e821678768",
+    "compensation-unknown/f7e520a8a1f1/jobs.json": "0bfe5b77f32390712640e5aa9c75c95a835c9102a202819972de02ddd18a243a",
+    "compensation-unknown/f7e520a8a1f1/originals/bench-4279b3f1ebdcd13a133b81446792a513/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "compensation-unknown/f7e520a8a1f1/requests.jsonl": "e30266681a7287b9a07a404caacceb2472f2b1e3346d24813febc7d510af170e",
+    "compensation-unknown/f7e520a8a1f1/responses.jsonl": "9511b99b50accafb052685a58d2197b0ce3c5119042759e5c57ed34cdd5abebf",
+    "compensation-unknown/f7e520a8a1f1/state.json": "e848b3d1b2427cda2fad9a33e10bdbd244041e0a5e112384f9c6e8f559a247f0",
+    "compensation-unknown-pass.log": "62d30c28f1a3b68621eb855f294579da9ab56fdeb53d88682352d5aa3d33602a",
+    "completion-first.log": "f0d9ad35db2c60453db0e828bac8cc5e3eefbcffe646d6489050b21e9c7b0a28",
+    "continuation-first.log": "618ec9f49523e2dac90587816d7aa24bab1ba13a655a4986bc06bb8fc8a4b925",
+    "ef38d22bc41a/originals/bench-724815e662f461d8cd650ff636a88f50/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "ef38d22bc41a/requests.jsonl": "e3ca30f035c13098e5647b3301695c85ecb75a64a8e18c388607ae3501243b18",
+    "ef38d22bc41a/responses.jsonl": "1b10c3e9169fea9ee6fff6f80ef3d3440343c8815eec8fe23674fda6ccdbda32",
+    "ef38d22bc41a/state.json": "ec70ca640937cc063b12ebec5e757a18685c25c6135e99846a429f98b10a142a",
+    "f3a62a891032/jobs.json": "d68f822e0870f3ffce5d8a163ec560298ed71bb61ae9ad937c6e43a446a88455",
+    "f3a62a891032/originals/bench-6ff7f61376889b2f7e81485cf15bf50c/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "f3a62a891032/originals/bench-6ff7f61376889b2f7e81485cf15bf50c/hpl-2.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "f3a62a891032/requests.jsonl": "2246cae9fc04ee9bff17623f8377b729acb3a34763b536d0739a7e3843aec533",
+    "f3a62a891032/responses.jsonl": "1ea2db2cee3b6e95122d8ce35c5dfa67b605715b55e91d3e42ca3c79bd4fab92",
+    "f3a62a891032/state.json": "e48f3dbddb7a753d2e3167b92057bd423d103048d7a1df579b210474ea9b3e7b",
+    "f7e520a8a1f1/jobs.json": "08ad2c72805ebd33c7cd1fa803838b1adc9efe26f4f9905bf1703f3517c8bcd6",
+    "f7e520a8a1f1/originals/bench-a99d924cebb536151177d4164ada5e7a/hpl-1.log": "744beb58e2a37915e59bed278ad4691363bb609f225f66e34d5a8835919fe1b2",
+    "f7e520a8a1f1/requests.jsonl": "d00bf7aeab93095dabfe8e3d62d8403d99118e2447f5967beb5873ae537fd247",
+    "f7e520a8a1f1/responses.jsonl": "2a9a6c168269794fc53b8ce7a9e9082d26d70c3aebd65a7ca4606bb328ee9330",
+    "f7e520a8a1f1/state.json": "42979e441ce91589bacb0ea60f0fcd716d43d2a18fdcc9bc48e772fb29743729",
+    "foundation-first.log": "8a48877fe57a70da9ca258922d68c4c82ab4774b163c14228fcfa1068e4957d4",
+    "foundation-node-pass.log": "bc1b3e4469a6c12f9c92c57bff449848b873e14a4c361415be5598d81d0baaf8",
+    "fourteen-pass.log": "db6904794a86078d41d4a87284b95379c6d10d2abf8b81b84bf4cfc67be8d645",
+    "pod-fixed.log": "b40c3a77289de7824791c32ab1fb0b8544b755f49d044ef8b1eff6799e0d2d7f",
+    "six-first.log": "b55d35debb53951f67bbc8392a489598898203e6961e49b39dbc1bf080414527",
+    "tail-fault-pass.log": "4541746e1bf69bd19c4155264536dd464da10edd47276808fa8f00adf97a9f17",
+    "thirteen-pass.log": "8673a115fbf621ec7c7ebf46b94e068f03dec43d978f8c07e433c1121245a020",
+    "twelve-second.log": "3cbdc356bec4fb6538855e1b7ff460a9061bc653c9155e62aee73d6c08145888",
+    "typecheck-final.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39",
+    "typecheck-freeze.log": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+  },
+  "acceptanceDocument": "docs/verification/assistant-b06-serving-domain-acceptance.md"
+}

@@ -25,7 +25,7 @@ async function host(router=false){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'assistant admission test'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(Ops)
  if(router){
@@ -67,6 +67,10 @@ it('admits through the real owner Typert API without a model, projects durably w
   expect(events.filter((e:any)=>['turn/start','user/message','assistant/message'].includes(e.type))).toHaveLength(0)
   expect(h.ctx.cluskitDb.assistantInbox.outbox('assistant')).toEqual([])
   await expect(h.send('assistantTimeline',{sessionId:'other'})).rejects.toThrow()
+  await expect(h.send('assistantStreams',{sessionId:'assistant'},h.guest)).rejects.toThrow()
+  await expect(h.send('assistantStreams',{sessionId:'other'})).rejects.toThrow()
+  await expect(h.send('assistantStreams',{sessionId:'assistant',text:'伪造回复'})).rejects.toThrow()
+  expect(await h.send('assistantStreams',{sessionId:'assistant'})).toEqual({cursor:expect.any(String),streams:[]})
   for(let i=0;i<45;i++)h.ctx.cluskitDb.assistantInbox.admit({sessionId:'assistant',clientMessageId:'bulk-'+i,content:'离线收件 '+i})
   // More than two outbox pages must drain without another input or model.
   await Promise.all([h.ctx.cluskitUi.admission.project('assistant'),h.ctx.cluskitUi.admission.project('assistant')])
@@ -92,9 +96,11 @@ it('uses a real bounded Router Session, retains invalid replies for explicit ret
    sent.push(o)
    const data=currentBatch(o)
    if(!invalid){yield* proposalChunks(data.inputs.map((i:any)=>({inputId:i.inputId,intents:[{kind:'accept',quote:i.content,title:'POD2 健康检查',reply:'已创建待执行任务。'}]})));return}
-   const raw='wrong format'
+   // Completed text now legitimately answers a single input. Interrupt
+   // the response to exercise the same explicit recovery path.
+   const raw='还没有说完'
    yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:raw}
-   yield {type:'block-end',index:0,block:{type:'text',text:raw}};yield {type:'usage',usage:{inputTokens:100,outputTokens:20}};yield {type:'finish',reason:{kind:'stop'}}
+   yield {type:'block-end',index:0,block:{type:'text',text:raw}};yield {type:'usage',usage:{inputTokens:100,outputTokens:20}};yield {type:'finish',reason:{kind:'max-tokens'}}
   }
  }
  try{
@@ -111,12 +117,28 @@ it('uses a real bounded Router Session, retains invalid replies for explicit ret
   await h.send('admitAssistant',{sessionId:'assistant',clientMessageId:'invalid-1',content:'检查POD2健康'})
   await h.ctx.cluskitUi.admission.whenIdle()
   expect(sent).toHaveLength(1) // receipt retry does not retry a failed cognitive batch
+  const held=await h.send('assistantTimeline',{sessionId:'assistant'})
+  expect(held.items.map((row:any)=>row.kind)).toEqual(['input'])
+  expect(held.messageStates).toMatchObject([{root:held.items[0].inputId,phase:'deferred',reason:'truncated'}])
+  // A previous build wrote this same decision as a synthetic reply. Restore
+  // only that fixture in the test store. A later answer must not be hidden.
+  h.ctx.cluskitDb.writeTx((tx:any)=>tx.prepare(`INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at)
+   SELECT 'historical-status',session_id,?,'old-message','reply','任意旧提示，不得依赖字面值',created_at FROM assistant_decisions`).run(held.items[0].inputId))
+  await h.ctx.cluskitUi.admission.project('assistant')
+  const historical=await h.send('assistantTimeline',{sessionId:'assistant'})
+  expect(historical.origins).toEqual([{root:held.items[0].inputId,source:'status',messageId:'old-message'}])
+  expect(historical.items).toHaveLength(2)
+  expect(sent).toHaveLength(1)
   invalid=false
   await h.send('retryAssistant',{sessionId:'assistant'})
   await h.ctx.cluskitUi.admission.whenIdle()
   expect(sent).toHaveLength(2)
   const tasks=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,requirements,title FROM tasks').all())
   expect(tasks).toMatchObject([{requirements:'检查POD2健康',title:'POD2 健康检查'}])
+  const recovered=await h.send('assistantTimeline',{sessionId:'assistant'})
+  expect(recovered.messageStates).toEqual([])
+  expect(recovered.origins).toHaveLength(2)
+  expect(recovered.origins).toEqual(expect.arrayContaining([...historical.origins,expect.objectContaining({root:held.items[0].inputId,source:'receipt'})]))
   await h.send('retryAssistant',{sessionId:'assistant'})
   await h.ctx.cluskitUi.admission.whenIdle()
   expect(sent).toHaveLength(2)
@@ -221,7 +243,8 @@ it('preserves a legal input that exceeds the serialized envelope budget, clarifi
   expect(h.ctx.cluskitDb.assistantInbox.get(large.admissionId).content).toBe(content)
   expect(h.ctx.cluskitDb.assistantInbox.get(large.admissionId).state).toBe('handled')
   const timeline=await h.send('assistantTimeline',{sessionId:'assistant'})
-  expect(timeline.items).toEqual(expect.arrayContaining([expect.objectContaining({inputId:large.inputId,kind:'reply',content:expect.stringContaining('拆成几条')})]))
+  expect(timeline.splitRoots).toEqual([large.inputId])
+  expect(timeline.items.filter((row:any)=>row.inputId===large.inputId)).toMatchObject([{kind:'input',content}])
   expect(timeline.pendingCount).toBe(0)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
   await h.send('retryAssistant',{sessionId:'assistant'});await h.ctx.cluskitUi.admission.whenIdle()
@@ -320,5 +343,96 @@ it('keeps task inputs scoped and reports read-only receipts without waking a Wor
   expect(db.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM assistant_input_ownership WHERE input_id=?').get(saved.id).n)).toBe(0)
   expect(db.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM task_followups WHERE task_id=?').get(taskId).n)).toBe(0)
   await h.ctx.cluskitUi.admission.whenIdle()
+ }finally{await h.close()}
+})
+
+it('distinguishes a bound conversation from an explicit versioned supplement at the owner RPC',async()=>{
+ const h=await host()
+ try{
+  const inbox=h.ctx.cluskitDb.assistantInbox,sessionId='assistant'
+  const {inputId}=inbox.admit({sessionId,content:'独立测试',clientMessageId:'create'})
+  const [{taskId}]=inbox.commit({sessionId,requestKey:'create',decisions:[{inputId,kind:'accept',title:'独立任务'}]}).results
+  const q={sessionId,clientMessageId:'question',content:'现在到哪了？',referenceTaskId:taskId}
+  await expect(h.send('admitAssistant',q,h.guest)).rejects.toThrow()
+  await expect(h.send('admitAssistant',{...q,taskId,expectedRevision:1,expectedControlRevision:1})).rejects.toThrow()
+  await expect(h.send('admitAssistant',{...q,expectedRevision:1})).rejects.toThrow()
+  const ref=await h.send('admitAssistant',q)
+  expect(ref.state).toBe('pending_route')
+  expect(inbox.pending(sessionId)).toMatchObject([{referenceTaskId:taskId,inputId:ref.inputId}])
+  await expect(h.send('admitAssistant',{...q,referenceTaskId:undefined})).rejects.toThrow()
+  const direct={sessionId,clientMessageId:'supplement',content:'只补充材料',taskId,expectedRevision:1,expectedControlRevision:1}
+  await expect(h.send('admitAssistant',{...direct,expectedControlRevision:2})).rejects.toThrow()
+  const receipt=await h.send('admitAssistant',direct)
+  expect(receipt.state).toBe('assigned')
+  expect(await h.send('admitAssistant',direct)).toMatchObject({inputId:receipt.inputId,duplicate:true})
+  expect(inbox.pending(sessionId)).toHaveLength(1)
+ }finally{await h.close()}
+})
+
+it('only asks for a response to a live question; other waits never imply operator action',async()=>{
+ const h=await host(),db=h.ctx.cluskitDb,inbox=db.assistantInbox,sessionId='assistant'
+ try{
+  const {inputId}=inbox.admit({sessionId,clientMessageId:'waiting',content:'核对等待状态'})
+  const [{taskId}]=inbox.commit({sessionId,requestKey:'start-wait',decisions:[{inputId,kind:'accept',title:'核对状态'}]}).results
+  const change=(sql:string)=>db.writeTx((tx:any)=>tx.prepare(sql).run())
+  const reason=async(kind:string)=>expect((await h.send('assistantTimeline',{sessionId})).waiting).toEqual([{root:inputId,reason:kind}])
+  db.writeTx((tx:any)=>{
+   tx.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(taskId)
+   tx.prepare("UPDATE task_runs SET state='waiting' WHERE task_id=?").run(taskId)
+   tx.prepare("INSERT INTO run_wait_groups SELECT 'group1',run_id,1,'all','resume','blocked','blocked',NULL,NULL FROM task_runs WHERE task_id=?").run(taskId)
+   tx.prepare("INSERT INTO run_wait_members VALUES('condition','group1','time','timer',1,NULL,'open',NULL)").run()
+  })
+  for(const kind of ['time','dependency','external_operation','resource']){
+   db.writeTx((tx:any)=>tx.prepare("UPDATE run_wait_members SET kind=? WHERE wait_id='condition'").run(kind))
+   await reason(kind)
+  }
+  change("INSERT INTO run_wait_members VALUES('question','group1','user_input','ask',1,NULL,'open',NULL)")
+  await reason('resource')
+  change(`INSERT INTO run_questions(question_id,run_id,wait_id,task_id,contract_revision,control_revision,generation,prompt,options_json,state)
+   SELECT 'ask',run_id,'question',task_id,contract_revision,control_revision,generation,'需要哪个范围？','[]','pending' FROM task_runs`)
+  await reason('question')
+  change("UPDATE run_wait_members SET state='satisfied' WHERE wait_id='condition'")
+  change("UPDATE run_questions SET state='answered'")
+  await reason('pending')
+  change("UPDATE run_questions SET state='pending',generation=generation+1")
+  await reason('pending')
+  change("UPDATE run_questions SET generation=generation-1")
+  change("UPDATE run_wait_members SET deadline_at=1 WHERE wait_id='question'")
+  await reason('pending')
+  change("UPDATE run_wait_members SET deadline_at=NULL WHERE wait_id='question'")
+  change("UPDATE run_wait_groups SET closed_at=1")
+  await reason('pending')
+ }finally{await h.close()}
+})
+
+it('binds a same-title ordinal to the original task, not its position or a filtered list',async()=>{
+ const h=await host()
+ try{
+  const {taskName,taskOption}=await import('../packages/plugin-ops-ui/client/model.ts')
+  const sessionId='assistant',db=h.ctx.cluskitDb,inbox=db.assistantInbox
+  const title='整理用于验收测试的同名资料并核对全部参数细节'
+  const admit=(key:string,name=title)=>{
+   const {inputId}=inbox.admit({sessionId,clientMessageId:key,content:key})
+   return inbox.commit({sessionId,requestKey:'accept-'+key,decisions:[{inputId,kind:'accept',title:name}]}).results[0].taskId
+  }
+  const items=async()=> (await h.send('state',{sessionId})).items
+  const a=admit('甲')
+  expect(taskName((await items())[0])).toBe(title)
+  const b=admit('乙')
+  const order=async()=> (await items()).map((t:any)=>[t.id,t.titleOrdinal])
+  const prioritize=(id:string)=>db.writeTx((tx:any)=>tx.prepare('UPDATE tasks SET priority=CASE WHEN id=? THEN 1 ELSE 0 END').run(id))
+  prioritize(a)
+  expect(await order()).toEqual([[a,1],[b,2]])
+  prioritize(b)
+  expect(await order()).toEqual([[b,2],[a,1]])
+  const selected=(await items())[0]
+  expect(selected.title).toBe(title)
+  expect(taskName(selected)).toBe(title+' · 2')
+  expect(taskOption(selected)).toEqual({label:[...title].slice(0,13).join('')+'… · 2',title:title+' · 2 · #'+b})
+  db.writeTx((tx:any)=>tx.prepare("UPDATE tasks SET status='cancelled' WHERE id=?").run(a))
+  const c=admit('丙')
+  expect(await order()).toEqual([[b,2],[c,3],[a,1]])
+  expect((await items())[0]).toMatchObject({id:b,revision:selected.revision,controlRevision:selected.controlRevision})
+  await expect(h.send('submitFollowup',{sessionId,taskId:b,requestKey:'stale',expectedRevision:selected.revision+1,expectedControlRevision:selected.controlRevision,content:'追加资料',materialIds:[]})).rejects.toThrow('stale_task_revision')
  }finally{await h.close()}
 })

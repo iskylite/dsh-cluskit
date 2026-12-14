@@ -1,0 +1,303 @@
+
+ RUN  v4.1.11 /Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit
+
+ ❯ tests/native-material-archive.test.ts (10 tests | 2 failed) 2648ms
+   × archives exact native snapshot bytes under the real assistant workspace and restores them at another controlled home 381ms
+   × explicitly refuses a schema16 archive for an unresolved native batch rather than accepting empty schema17 tables 314ms
+ ❯ tests/rsi-replay.test.ts (17 tests | 1 failed) 1207ms
+     × refuses grading secrets in the scenario and any candidate from a different conversation 52ms
+ ❯ tests/m11-settings-backup.test.ts (5 tests | 1 failed) 1081ms
+   × projects a real sealed restore, requires fresh reviewed generation, and never releases held resources or old grants 216ms
+ ❯ tests/m9-policy.test.ts (7 tests | 2 failed) 698ms
+   × projects actual task → remote job without leaking task or policy to an ordinary session; followups stay queued when paused 55ms
+   × counts signed acceptances independently of bounded recent history and locates only authentic same-task turns 58ms
+ ❯ tests/assistant-router-context.test.ts (18 tests | 2 failed) 908ms
+     × uses actual epoch/batch/source/generation bindings instead of trusting a caller supplied scope 48ms
+     × rejects a continuation member deleted even when that member was outside the returned refs 43ms
+ ❯ tests/assistant-sources-host.test.ts (5 tests | 1 failed) 309ms
+   × keeps an enabled observe-only Source reachable when legacy display rebinding has no other pending task or input 54ms
+ ❯ tests/m10-dock-data.test.ts (5 tests | 5 failed) 300ms
+   × reads a real HPL operation without confusing solver silence, paginates receipt sequence, and rejects other task/ordinary session 54ms
+   × reports a bounded transport outage separate from the latest status; rechecks session authority after an awaited provider poll 50ms
+   × checks the actual Typert owner and authoritative session on every Dock read 79ms
+   × cancels a closed Dock request without manufacturing data or retrying the original operation 58ms
+   × distinguishes sent, acknowledged, explicit queueing, real running and verified cancellation from an allocated job ID 58ms
+(node:86959) ExperimentalWarning: vm.USE_MAIN_CONTEXT_DEFAULT_LOADER is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 14 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/assistant-router-context.test.ts > bounded, source-scoped Router recall and immutable QuerySnapshots > uses actual epoch/batch/source/generation bindings instead of trusting a caller supplied scope
+AssertionError: expected [Function] to throw error including 'router_context_scope_denied' but got 'assistant_scope_denied'
+
+Expected: "router_context_scope_denied"
+Received: "assistant_scope_denied"
+
+ ❯ tests/assistant-router-context.test.ts:86:100
+     84|   const {db,context,scope,tasks}=setup();tasks.createTask('assistant',…
+     85|   const result=context.search(scope,{requestKey:'valid',query:'owned'})
+     86|   expect(()=>context.search({...scope,sessionId:'other'},{requestKey:'…
+       |                                                                                                    ^
+     87|   expect(()=>context.validate({...scope,batchId:'invented-batch'},resu…
+     88|   expect(()=>context.validate({...scope,epochId:'invented-epoch'},resu…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/14]⎯
+
+ FAIL  tests/assistant-router-context.test.ts > bounded, source-scoped Router recall and immutable QuerySnapshots > rejects a continuation member deleted even when that member was outside the returned refs
+Error: FOREIGN KEY constraint failed
+ ❯ Object.run packages/plugin-ops-store/src/db.ts:26:110
+     24|     exec(text){guard();db.exec(text)},
+     25|     prepare(text){guard();const s=db.prepare(text);return {
+     26|       get(...v){guard();return s.get(...v)},all(...v){guard();return s…
+       |                                                                                                              ^
+     27|     }}
+     28|   }
+ ❯ tests/assistant-router-context.test.ts:182:68
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.writeTx packages/plugin-ops-store/src/db.ts:62:42
+ ❯ tests/assistant-router-context.test.ts:181:6
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/14]⎯
+
+ FAIL  tests/assistant-sources-host.test.ts > keeps an enabled observe-only Source reachable when legacy display rebinding has no other pending task or input
+AssertionError: expected [Function] to throw an error
+
+- Expected:
+null
+
++ Received:
+undefined
+
+ ❯ tests/assistant-sources-host.test.ts:106:52
+    104|   const port=f.consumer.configure({sessionId:'assistant',kind:'health'…
+    105|   expect(f.count('task_runs')).toBe(0);expect(f.count('assistant_input…
+    106|   expect(()=>f.inbox.assertCanRebind('assistant')).toThrow('assistant_…
+       |                                                    ^
+    107|   expect(()=>f.db.writeTx(tx=>tx.prepare("UPDATE mcp_session_authority…
+    108|   f.consumer.configure({sessionId:'assistant',sourceId:port.sourceId,k…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/14]⎯
+
+ FAIL  tests/m10-dock-data.test.ts > reads a real HPL operation without confusing solver silence, paginates receipt sequence, and rejects other task/ordinary session
+Error: assistant_task_scope_denied
+ ❯ assertTaskAssistantIn packages/plugin-ops-store/src/assistant-identity.ts:19:226
+
+ ❯ task packages/plugin-ops-ui/src/dock-data.ts:33:9
+ ❯ operationFor packages/plugin-ops-ui/src/dock-data.ts:121:2
+ ❯ packages/plugin-ops-ui/src/dock-data.ts:152:46
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.readTx packages/plugin-ops-store/src/db.ts:97:44
+ ❯ DockDataService.poll packages/plugin-ops-ui/src/dock-data.ts:152:25
+ ❯ tests/m10-dock-data.test.ts:42:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/14]⎯
+
+ FAIL  tests/m10-dock-data.test.ts > reports a bounded transport outage separate from the latest status; rechecks session authority after an awaited provider poll
+Error: assistant_task_scope_denied
+ ❯ assertTaskAssistantIn packages/plugin-ops-store/src/assistant-identity.ts:19:226
+
+ ❯ task packages/plugin-ops-ui/src/dock-data.ts:33:9
+ ❯ operationFor packages/plugin-ops-ui/src/dock-data.ts:121:2
+ ❯ packages/plugin-ops-ui/src/dock-data.ts:152:46
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.readTx packages/plugin-ops-store/src/db.ts:97:44
+ ❯ DockDataService.poll packages/plugin-ops-ui/src/dock-data.ts:152:25
+ ❯ tests/m10-dock-data.test.ts:75:24
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/14]⎯
+
+ FAIL  tests/m10-dock-data.test.ts > checks the actual Typert owner and authoritative session on every Dock read
+Error: assistant_task_scope_denied
+ ❯ assertTaskAssistantIn packages/plugin-ops-store/src/assistant-identity.ts:19:226
+
+ ❯ task packages/plugin-ops-ui/src/dock-data.ts:33:9
+ ❯ packages/plugin-ops-ui/src/dock-data.ts:131:12
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.readTx packages/plugin-ops-store/src/db.ts:97:44
+ ❯ DockDataService.overview packages/plugin-ops-ui/src/dock-data.ts:130:21
+ ❯ Proxy.dockOverview packages/plugin-ops-ui/src/index.ts:170:65
+ ❯ Object.apply node_modules/.pnpm/@deepseek-ai+cordis@4.2.0-alpha.3_@deepseek-ai+cordis-plugin-include@1.2.0-alpha.3_@dee_04a31043d46a54bf2dfd43308cfd1a7e/node_modules/@deepseek-ai/cordis/lib/index.js:124:36
+ ❯ Proxy.invokePrepared node_modules/.pnpm/@deepseek-ai+dsh-api-gateway@0.2.3-alpha.4_@deepseek-ai+cordis@4.2.0-alpha.3_@deepseek-_ed739b1b058c9b9b6afe329907a32fc8/node_modules/@deepseek-ai/dsh-api-gateway/lib/index.js:961:25
+ ❯ Object.apply node_modules/.pnpm/@deepseek-ai+cordis@4.2.0-alpha.3_@deepseek-ai+cordis-plugin-include@1.2.0-alpha.3_@dee_04a31043d46a54bf2dfd43308cfd1a7e/node_modules/@deepseek-ai/cordis/lib/index.js:124:36
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/14]⎯
+
+ FAIL  tests/m10-dock-data.test.ts > cancels a closed Dock request without manufacturing data or retrying the original operation
+AssertionError: expected Error: assistant_task_scope_denied to match object { name: 'AbortError' }
+
+- Expected
++ Received
+
+- {
+-   "name": "AbortError",
++ Error {
++   "message": "assistant_task_scope_denied",
+  }
+
+ ❯ tests/m10-dock-data.test.ts:125:24
+    123|   const c=new AbortController(),pending=fromProvider.poll({...f.base,o…
+    124|   c.abort(new DOMException('Dock switched','AbortError'))
+    125|   await expect(pending).rejects.toMatchObject({name:'AbortError'})
+       |                        ^
+    126|   expect(calls).toBe(1);complete()
+    127|   const chart=await fromProvider.chart({...f.base,operationId:'operati…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/14]⎯
+
+ FAIL  tests/m10-dock-data.test.ts > distinguishes sent, acknowledged, explicit queueing, real running and verified cancellation from an allocated job ID
+Error: assistant_task_scope_denied
+ ❯ assertTaskAssistantIn packages/plugin-ops-store/src/assistant-identity.ts:19:226
+
+ ❯ task packages/plugin-ops-ui/src/dock-data.ts:33:9
+ ❯ operationFor packages/plugin-ops-ui/src/dock-data.ts:121:2
+ ❯ packages/plugin-ops-ui/src/dock-data.ts:152:46
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.readTx packages/plugin-ops-store/src/db.ts:97:44
+ ❯ DockDataService.poll packages/plugin-ops-ui/src/dock-data.ts:152:25
+ ❯ tests/m10-dock-data.test.ts:142:24
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/14]⎯
+
+ FAIL  tests/m11-settings-backup.test.ts > projects a real sealed restore, requires fresh reviewed generation, and never releases held resources or old grants
+AssertionError: expected [ { id: 'job-a', …(7) }, …(1) ] to deeply equal [ { id: 'job-a', …(7) }, …(1) ]
+
+- Expected
++ Received
+
+@@ -1,14 +1,14 @@
+  [
+    {
+      "id": "job-a",
+      "provider": "saved-provider",
+      "remoteJobId": "remote-a",
+-     "sessionId": "assistant",
++     "sessionId": null,
+      "state": "unknown",
+-     "taskId": "9d818db2-1a2e-4a07-b875-5ee627a420b0",
+-     "title": "回收旧机器测试记录",
++     "taskId": null,
++     "title": null,
+      "unsettled": true,
+    },
+    {
+      "id": "job-b",
+      "provider": "saved-provider",
+
+ ❯ tests/m11-settings-backup.test.ts:65:37
+     63|       const overview = projection.status()
+     64|       expect(overview).toMatchObject({ quarantined: true, generation: …
+     65|       expect(overview.review?.jobs).toEqual([
+       |                                     ^
+     66|         { id: 'job-a', title: '回收旧机器测试记录', taskId, sessionId: 'assista…
+     67|         { id: 'job-b', title: null, taskId: null, sessionId: null, sta…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/14]⎯
+
+ FAIL  tests/m9-policy.test.ts > projects actual task → remote job without leaking task or policy to an ordinary session; followups stay queued when paused
+AssertionError: expected [] to match object [ { …(2) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "children": [
+-       {
+-         "id": "operation",
+-         "kind": "operation",
+-         "remoteJobId": "cb_job_04912",
+-         "status": "remote_running",
+-       },
+-     ],
+-     "id": "b1b8e392-a30b-49f4-91c0-7de441f01ca6",
+-   },
+- ]
++ []
+
+ ❯ tests/m9-policy.test.ts:53:40
+     51|   expect(svc.state('ordinary')).not.toHaveProperty('items')
+     52|   expect(svc.state('ordinary')).not.toHaveProperty('policy')
+     53|   expect(svc.state('assistant').items).toMatchObject([{id:privateTask,…
+       |                                        ^
+     54|   expect(()=>svc.control({sessionId:'assistant',taskId:other,intent:'p…
+     55|   svc.control({sessionId:'assistant',taskId:privateTask,intent:'pause'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/14]⎯
+
+ FAIL  tests/m9-policy.test.ts > counts signed acceptances independently of bounded recent history and locates only authentic same-task turns
+AssertionError: expected { accepted: +0, running: +0, …(1) } to deeply equal { Object (accepted, running, ...) }
+
+- Expected
++ Received
+
+  {
+-   "accepted": 2,
++   "accepted": 0,
+    "pending": 0,
+-   "running": 1,
++   "running": 0,
+  }
+
+ ❯ tests/m9-policy.test.ts:165:22
+    163|   const svc=new OpsUiService({readTx:db.readTx.bind(db),writeTx:db.wri…
+    164|   const got=svc.state('assistant')
+    165|   expect(got.counts).toEqual({accepted:2,running:1,pending:0})
+       |                      ^
+    166|   expect(got.items).toHaveLength(21)
+    167|   expect(got.items?.[0]).toMatchObject({id:running,anchorTurnId:'4'})
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/14]⎯
+
+ FAIL  tests/native-material-archive.test.ts > archives exact native snapshot bytes under the real assistant workspace and restores them at another controlled home
+Error: ENOENT: no such file or directory, lstat '/private/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/native-material-archive-PVOebv/home/cluskit/workspaces/assistant'
+ ❯ safeDir packages/plugin-rsi-eval/src/workspace-io.ts:67:10
+     65| function equivalent(x:FileSnapshot|null,y:FileSnapshot|null){return (x…
+     66| async function safeDir(path:string,allowAlias=false){
+     67|  const s=await lstat(path,{bigint:true}),actual=await realpath(path)
+       |          ^
+     68|  const alias=allowAlias&&process.platform==='darwin'&&/^\/(?:var|tmp|e…
+     69|  if(!s.isDirectory()||s.uid!==BigInt(process.geteuid?.()??-1)||(s.mode…
+ ❯ #target packages/plugin-rsi-eval/src/workspace-io.ts:243:14
+ ❯ #readMaterialChunk packages/plugin-rsi-eval/src/workspace-io.ts:391:16
+ ❯ tests/native-material-archive.test.ts:49:15
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/14]⎯
+
+ FAIL  tests/native-material-archive.test.ts > explicitly refuses a schema16 archive for an unresolved native batch rather than accepting empty schema17 tables
+AssertionError: expected [Function] to throw error including 'cognition requires archive schema 17' but got 'target has unrepresented live evidenc…'
+
+Expected: "cognition requires archive schema 17"
+Received: "target has unrepresented live evidence: identity requires archive schema 20"
+
+ ❯ tests/native-material-archive.test.ts:129:40
+    127|  f.db.writeTx(d=>d.prepare("INSERT INTO rsi_material_batches VALUES('n…
+    128|  const before=f.snapshot()
+    129|  expect(()=>restore(f.home,f.archive)).toThrow('cognition requires arc…
+       |                                        ^
+    130|  expect(f.snapshot()).toEqual(before)
+    131| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/14]⎯
+
+ FAIL  tests/rsi-replay.test.ts > M8 frozen replay and human-only RSI evolution > refuses grading secrets in the scenario and any candidate from a different conversation
+Error: assistant_identity_rebind_required
+ ❯ Object.exec packages/plugin-ops-store/src/db.ts:24:27
+     22|   function guard(){if(!open)throw new Error('expired transaction')}
+     23|   const sql:Sql={
+     24|     exec(text){guard();db.exec(text)},
+       |                           ^
+     25|     prepare(text){guard();const s=db.prepare(text);return {
+     26|       get(...v){guard();return s.get(...v)},all(...v){guard();return s…
+ ❯ tests/rsi-replay.test.ts:181:23
+ ❯ transact packages/plugin-ops-store/src/db.ts:38:17
+ ❯ OpsDatabase.writeTx packages/plugin-ops-store/src/db.ts:62:42
+ ❯ tests/rsi-replay.test.ts:181:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/14]⎯
+
+
+ Test Files  7 failed | 93 passed (100)
+      Tests  14 failed | 852 passed (866)
+   Start at  05:19:46
+   Duration  42.78s (transform 1.59s, setup 0ms, import 11.23s, tests 153.86s, environment 3ms)
+

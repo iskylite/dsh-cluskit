@@ -1,8 +1,10 @@
+import {taskObservationIn} from './task-observation.ts'
+import {reviewedDiscoveryIn,discoveryReviewNotice} from './discovery-review-wait.ts'
 import {assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assistantObjectScopeSql} from './assistant-identity.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {OpsDatabase,Row,Sql} from './db.ts'
 import {assertRuntimeOwner,type RuntimeOwner} from './runtime-owner.ts'
-import {childSuccessorCurrentIn,previewChildIn,type ChildWaitSelection,parkChildIn,childEvidenceIn,childConfirmationIn,bindChildIn,type ChildConfirmation,type ChildWaitRequest,createWaitsIn,validateWaitsIn,satisfyGroupIn,type RuntimeWaitSpec} from './run-waits.ts'
+import {stoppedLocalWaitsIn,childSuccessorCurrentIn,previewChildIn,type ChildWaitSelection,parkChildIn,childEvidenceIn,childConfirmationIn,bindChildIn,type ChildConfirmation,type ChildWaitRequest,createWaitsIn,validateWaitsIn,satisfyGroupIn,type RuntimeWaitSpec} from './run-waits.ts'
 import {SourceSubscriptions,type SourceInputRef} from './source-subscriptions.ts'
 
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
@@ -10,7 +12,9 @@ export interface RunRef {runId:string;assignmentId:string;taskId:string;executio
 export interface WorkerInput {inputId:string;messageId:string;content:string;materialIds:string[]}
 export interface WorkerFrozenInput {inputId:string;inputMode:'own'|'context';ownershipRevision:number;content:string;materialIds:string[];contextRefs:SourceInputRef[]}
 export interface WorkerClaim extends RunRef {sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:number;inputs:WorkerInput[];frozenInputs:WorkerFrozenInput[]}
-export interface WorkerReport {kind:'progress'|'waiting'|'ready'|'blocked'|'failed'|'dropped';summary:string;evidenceRefs?:string[];question?:{prompt:string;options?:string[]};waits?:RuntimeWaitSpec[]}
+const publicStages={review:'正在核对任务要求。',compare:'正在比对已有资料。',summarize:'正在整理报告。'}
+type PublicStage=keyof typeof publicStages
+export interface WorkerReport {publicStage?:PublicStage;kind:'progress'|'waiting'|'ready'|'blocked'|'failed'|'dropped';summary:string;evidenceRefs?:string[];question?:{prompt:string;options?:string[]};waits?:RuntimeWaitSpec[]}
 export interface RuntimeQuestion {questionId:string;taskId:string;runId:string;version:number;contractRevision:number;controlRevision:number;generation:number;prompt:string;options:string[];state:'pending'|'answered'|'superseded';answer:string|null}
 export interface RuntimeRunView {runId:string;state:string;stage:string;createdAt:number;updatedAt:number;assignmentId:string|null;executionSessionId:string|null;fence:number|null}
 interface OwnerReportRef {sessionId:string;taskId:string;expectedRevision:number;expectedControlRevision:number;reportId:string;requestKey:string}
@@ -19,7 +23,7 @@ const rejectionKind='runtime_report_reject_v1'
 export interface RuntimeReportView {reportId:string;sha256:string;runId:string;kind:WorkerReport['kind'];summary:string;storedAt:number;appliedAt:number|null;staleReason:string|null}
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
-export interface RuntimeTaskView {task:{taskId:string;title:string;status:string;controlIntent:string;revision:number;controlRevision:number};runs:RuntimeRunView[];questions:RuntimeQuestion[];reports:RuntimeReportView[];waits:RuntimeWaitView[];inputs:RuntimeInputView[];budget:{calls:number;reservedTokens:number;unknown:number}}
+export interface RuntimeTaskView {observation?:NonNullable<ReturnType<typeof taskObservationIn>>;task:{taskId:string;title:string;status:string;controlIntent:string;revision:number;controlRevision:number};runs:RuntimeRunView[];questions:RuntimeQuestion[];reports:RuntimeReportView[];waits:RuntimeWaitView[];inputs:RuntimeInputView[];budget:{calls:number;reservedTokens:number;unknown:number}}
 export interface RuntimeSettings {revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
 export const runtimeHash=(s:string)=>createHash('sha256').update(s).digest('hex')
 export function runtimeText(s:unknown,max=16384):string {if(typeof s!=='string'||!s.trim()||s.includes('\0')||Buffer.byteLength(s)>max)throw Error('invalid_runtime_input');return s}
@@ -60,10 +64,27 @@ export function retireInputRunsIn(d:Sql,q:{taskId:string;inputId:string},now=Dat
  return affected.length
 }
 function refIn(d:Sql,a:Row):RunRef {const r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(a.run_id!)!;return {runId:String(r.run_id),assignmentId:String(a.assignment_id),taskId:String(r.task_id),executionSessionId:String(a.execution_session_id),fence:Number(a.fence),generation:Number(r.generation),contractRevision:Number(r.contract_revision),controlRevision:Number(r.control_revision),ownerEpoch:String(a.owner_epoch)}}
-export function projectRunIn(d:Sql,taskId:string,content:string,now:number){
+export function taskMessageIn(d:Sql,taskId:string,content:string){
+ const t=currentTask(d,taskId)
+ // Freeze the source at publication, even if a later handback changes ownership.
+ if(d.prepare('SELECT 1 FROM tasks WHERE id<>? AND '+assistantObjectScopeSql('task','id')+' LIMIT 1').get(taskId,t.session_id!)){
+  const same=d.prepare('SELECT id FROM tasks WHERE title=? AND '+assistantObjectScopeSql('task','id')+' ORDER BY rowid').all(t.title!,t.session_id!)
+  const suffix=same.length>1?' · '+(same.findIndex(row=>row.id===taskId)+1):''
+  content='「'+t.title+suffix+'」'+content
+ }
+ return content
+}
+// run_result_one_terminal permits exactly one terminal result per assignment.
+// Keep that row's public identity independent of the private execution identifiers.
+function reportMessageId(assignmentId:string){
+ const h=runtimeHash('assistant-worker-report:'+assignmentId)
+ return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20,32)].join('-')
+}
+export function projectRunIn(d:Sql,taskId:string,content:string,now:number,messageId:string=randomUUID()){
  const t=currentTask(d,taskId),i=d.prepare('SELECT input_id FROM assistant_input_ownership WHERE task_id=? ORDER BY updated_at,input_id LIMIT 1').get(taskId)
- if(!i){const command=d.prepare('SELECT command_id FROM action_owner_commands WHERE task_id=? ORDER BY created_at,command_id LIMIT 1').get(taskId);if(!command)throw Error('runtime_input_origin_missing');d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at,owner_command_id) VALUES(?,?,NULL,?,'reply',?,?,?)").run(randomUUID(),t.session_id!,randomUUID(),content,now,command.command_id!);return}
- d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at) VALUES(?,?,?,?,'reply',?,?)").run(randomUUID(),t.session_id!,i.input_id!,randomUUID(),content,now)
+ content=taskMessageIn(d,taskId,content)
+ if(!i){const command=d.prepare('SELECT command_id FROM action_owner_commands WHERE task_id=? ORDER BY created_at,command_id LIMIT 1').get(taskId);if(!command)throw Error('runtime_input_origin_missing');d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at,owner_command_id) VALUES(?,?,NULL,?,'reply',?,?,?)").run(randomUUID(),t.session_id!,messageId,content,now,command.command_id!);return}
+ d.prepare("INSERT INTO assistant_projection_outbox(projection_id,session_id,input_id,message_id,kind,content,created_at) VALUES(?,?,?,?,'reply',?,?)").run(randomUUID(),t.session_id!,i.input_id!,messageId,content,now)
 }
 export function enqueueRunIn(d:Sql,q:{taskId:string;causeKind:string;causeRef:string;causeVersion:number;stage:string;inputIds?:readonly string[]},now=Date.now()):string {
  const t=currentTask(d,q.taskId),s=runtimeState(d)
@@ -112,6 +133,24 @@ export function resumeManagedTaskIn(d:Sql,taskId:string,now=Date.now()){
 }
 function receiptIn<T>(d:Sql,key:string,kind:string,hash:string):T|undefined {const row=d.prepare('SELECT * FROM run_owner_actions WHERE request_key=?').get(key);if(!row)return;if(row.kind!==kind||row.payload_hash!==hash)throw Error('request_key_conflict');return JSON.parse(String(row.receipt_json)) as T}
 function saveReceipt(d:Sql,key:string,kind:string,hash:string,result:unknown,now:number){d.prepare('INSERT INTO run_owner_actions VALUES(?,?,?,?,?)').run(key,kind,hash,JSON.stringify(result),now)}
+interface OwnerAnswer {sessionId:string;questionId:string;expectedVersion:number;requestKey:string;answer:string;expectedRevision?:number;expectedControlRevision?:number}
+/** Same transaction for detail and Inbox answers. Inbox projects its own receipt
+ * because the original user message is already on the timeline. */
+export function answerRuntimeQuestionIn(d:Sql,q:OwnerAnswer,now:number,{child,fromInbox}:{child?:ChildWaitRequest;fromInbox?:boolean}={}){
+ const kind=child?'answer_child':'answer'
+ runtimeText(q.answer,8192);const hash=runtimeHash(JSON.stringify(q))
+ ownerSessionIn(d,q.sessionId);const old=receiptIn<{questionId:string;successorRunId:string|null}>(d,q.requestKey,kind,hash);if(old)return {questionId:old.questionId,successorRunId:old.successorRunId,duplicate:true}
+ const question=d.prepare('SELECT * FROM run_questions WHERE question_id=?').get(q.questionId);if(!question)throw Error('runtime_question_not_found')
+ const t=currentTask(d,String(question.task_id)),s=runtimeState(d)
+ const memberState=d.prepare('SELECT * FROM run_wait_members WHERE wait_id=?').get(question.wait_id!)!
+ if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||question.version!==q.expectedVersion||question.state!=='pending'||memberState.state!=='open'||memberState.deadline_at!==null&&Number(memberState.deadline_at)<=now||question.contract_revision!==t.current_contract_revision||t.control_intent==='stop'||t.status==='cancelled'||t.status==='completed'||s.recovery_quarantine!==0||s.recovery_generation!==question.generation||(q.expectedRevision!==undefined&&q.expectedRevision!==t.revision)||(q.expectedControlRevision!==undefined&&q.expectedControlRevision!==t.control_revision))throw Error('stale_runtime_question')
+ const parked=child?parkChildIn(d,child,String(memberState.group_id)):undefined
+ d.prepare("UPDATE run_questions SET state='answered',answer=?,answer_request_key=?,answer_digest=?,answered_at=? WHERE question_id=?").run(q.answer,q.requestKey,hash,now,q.questionId)
+ d.prepare("UPDATE run_wait_members SET state='satisfied',satisfied_at=? WHERE wait_id=? AND state='open'").run(now,question.wait_id!)
+ const successorRunId=satisfyGroupIn(d,String(memberState.group_id),now,enqueueRunIn)
+ if(!fromInbox)projectRunIn(d,String(t.id),'补充信息：'+q.answer,now)
+ const result={questionId:q.questionId,successorRunId};saveReceipt(d,q.requestKey,kind,hash,{...result,...parked},now);return {...result,duplicate:false}
+}
 function inputIncludedIn(d:Sql,ref:RunRef,inputId:string){
  return !!d.prepare("SELECT 1 FROM run_deliveries WHERE assignment_id=? AND (input_id=? OR source_ref=?) AND state='included' AND session_seq IS NOT NULL AND turn>0").get(ref.assignmentId,inputId,'run-start:'+ref.runId)
 }
@@ -391,7 +430,12 @@ export class TaskRuntime {
   projectRunIn(d,ref.taskId,q.summary,now)
   return {resultId,groupId}
  }
+ stageReport(publicStage:PublicStage):WorkerReport{
+  if(!Object.hasOwn(publicStages,publicStage))throw Error('invalid_runtime_report')
+  return {kind:'progress',publicStage,summary:publicStages[publicStage]}
+ }
  storeResult(ref:RunRef,requestKey:string,report:WorkerReport){
+  if(report.publicStage!==undefined&&(report.kind!=='progress'||this.stageReport(report.publicStage).summary!==report.summary))throw Error('invalid_runtime_report')
   runtimeText(requestKey,256);runtimeText(report.summary);if(!['progress','waiting','ready','blocked','failed','dropped'].includes(report.kind))throw Error('invalid_runtime_report')
   if(report.evidenceRefs&&(!Array.isArray(report.evidenceRefs)||report.evidenceRefs.length>16||report.evidenceRefs.some(x=>typeof x!=='string'||x.length>256)))throw Error('invalid_runtime_report')
   if(report.kind==='waiting'&&!report.question&&!report.waits?.length)throw Error('runtime_wait_required')
@@ -411,7 +455,7 @@ export class TaskRuntime {
   })
  }
  applyResult(resultId:string){assertRuntimeOwner(this.owner);return this.db.writeTx(d=>this.applyIn(d,resultId))}
- private applyIn(d:Sql,resultId:string):{state:string;questionIds:string[]}{
+ private applyIn(d:Sql,resultId:string):{state:string;questionIds:string[];progress?:{messageId:string;label:string;text:string}}{
   const result=d.prepare('SELECT * FROM run_results WHERE result_id=?').get(resultId);if(!result)throw Error('runtime_result_not_found')
   const a=d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(result.assignment_id!)!,r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(a.run_id!)!,t=currentTask(d,String(r.task_id)),s=runtimeState(d)
   const questionIds=()=>d.prepare('SELECT question_id FROM run_questions WHERE run_id=?').all(r.run_id!).map(x=>String(x.question_id))
@@ -435,9 +479,23 @@ export class TaskRuntime {
   }
   const report=JSON.parse(String(result.body_json)) as WorkerReport,now=this.now()
   if(report.kind==='progress'){
-   projectRunIn(d,String(r.task_id),report.summary,now)
+   // Stage updates are transient. Only applied, forward-moving stages may
+   // append fixed public copy. Ordinary findings retain their own projection.
+   const stages=Object.keys(publicStages)
+   let progress
+   if(report.publicStage!==undefined){
+    const stage=report.publicStage
+    const prior=d.prepare(`SELECT json_extract(body_json,'$.publicStage') stage FROM run_results
+     WHERE assignment_id=? AND kind='progress' AND applied_at IS NOT NULL AND stale_reason IS NULL`).all(a.assignment_id!)
+    if(r.state==='running'&&prior.every(p=>stages.indexOf(String(p.stage))<stages.indexOf(stage))){
+     const prefix=taskMessageIn(d,String(r.task_id),'')
+     progress={messageId:reportMessageId(String(a.assignment_id)),label:prefix?prefix.slice(1,-1):String(t.title),text:publicStages[stage]}
+    }
+   }else if(!/^\s*(?:心跳|heartbeat|ping|正在处理|处理中|进行中)[。！.!…\s]*$/iu.test(report.summary)){
+    projectRunIn(d,String(r.task_id),report.summary,now)
+   }
    d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
-   return {state:String(r.state),questionIds:[]}
+   return {state:String(r.state),questionIds:[],...progress?{progress}:{}}
   }
   // Compatibility: a terminal report still acknowledges inputs that the
   // native Session actually included. It never marks unobserved inputs, a
@@ -455,7 +513,8 @@ export class TaskRuntime {
   else if(report.kind==='failed'||report.kind==='blocked'||report.kind==='dropped'){state='failed';d.prepare("UPDATE tasks SET status='interrupted',status_reason='run_failed',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)
   d.prepare('UPDATE task_runs SET state=?,updated_at=? WHERE run_id=?').run(state,now,r.run_id!)
-  projectRunIn(d,String(r.task_id),report.summary,now)
+  const label=state==='failed'?'执行失败：':report.kind==='ready'&&currentTask(d,String(r.task_id)).status_reason==='acceptance_required'?'待验收：':''
+  projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
   return {state,questionIds:questionIds()}
  }
@@ -492,33 +551,32 @@ export class TaskRuntime {
  reserveWire(ref:RunRef,id:string,tokens:number){this.db.writeTx(d=>this.reserveWireIn(d,ref,id,tokens))}
  settleWire(id:string,q:{state:'known'|'unknown';usage?:object;sessionSeq?:number}){this.db.writeTx(d=>{const row=d.prepare('SELECT * FROM run_model_charges WHERE wire_attempt_id=?').get(id);if(!row)throw Error('runtime_wire_not_found');if(row.state==='known'&&q.state==='unknown')return;const usage=q.usage?JSON.stringify(q.usage):row.usage_json??null;if(row.state==='known'&&q.usage&&row.usage_json!==usage)throw Error('runtime_usage_conflict');if(row.usage_session_seq!==null&&q.sessionSeq!==undefined&&row.usage_session_seq!==q.sessionSeq)throw Error('runtime_usage_conflict');d.prepare('UPDATE run_model_charges SET state=?,usage_json=?,usage_session_seq=? WHERE wire_attempt_id=?').run(q.state,usage,q.sessionSeq??row.usage_session_seq??null,id)})}
  budget(ref:RunRef){return this.db.readTx(d=>{const r=d.prepare('SELECT call_limit,token_limit FROM task_runs WHERE task_id=? ORDER BY created_at,rowid LIMIT 1').get(ref.taskId);if(!r)throw Error('runtime_run_not_found');const c=d.prepare("SELECT count(*) AS calls,coalesce(sum(c.reserved_tokens),0) AS tokens,coalesce(sum(c.state='unknown'),0) AS unknown FROM run_model_charges c JOIN task_runs r ON r.run_id=c.run_id WHERE r.task_id=?").get(ref.taskId)!;return {calls:Number(c.calls),reservedTokens:Number(c.tokens),unknown:Number(c.unknown),callLimit:Number(r.call_limit),tokenLimit:Number(r.token_limit)}})}
- questions(sessionId:string,taskId?:string):RuntimeQuestion[]{return this.db.readTx(d=>{ownerSessionIn(d,sessionId);return d.prepare('SELECT q.* FROM run_questions q JOIN tasks t ON t.id=q.task_id WHERE '+assistantObjectScopeSql('task','t.id')+' AND (? IS NULL OR q.task_id=?) ORDER BY q.rowid DESC LIMIT 50').all(sessionId,taskId??null,taskId??null).map(q=>({questionId:String(q.question_id),taskId:String(q.task_id),runId:String(q.run_id),version:Number(q.version),contractRevision:Number(q.contract_revision),controlRevision:Number(q.control_revision),generation:Number(q.generation),prompt:String(q.prompt),options:JSON.parse(String(q.options_json)) as string[],state:q.state as RuntimeQuestion['state'],answer:typeof q.answer==='string'?q.answer:null}))})}
- answer(q:{sessionId:string;questionId:string;expectedVersion:number;requestKey:string;answer:string;expectedRevision?:number;expectedControlRevision?:number}){
-  return this.applyAnswer(q)
+ private questionsIn(d:Sql,sessionId:string,taskId:string|undefined,stopped:ReadonlySet<string>):RuntimeQuestion[]{
+  // This is a read projection. Keep the legacy question and its stop proof intact.
+  return d.prepare(`SELECT q.*,w.group_id FROM run_questions q JOIN tasks t ON t.id=q.task_id
+   LEFT JOIN run_wait_members w ON w.wait_id=q.wait_id WHERE ${assistantObjectScopeSql('task','t.id')}
+   AND (? IS NULL OR q.task_id=?) ORDER BY q.rowid DESC LIMIT 50`).all(sessionId,taskId??null,taskId??null)
+   .map(q=>({questionId:String(q.question_id),taskId:String(q.task_id),runId:String(q.run_id),version:Number(q.version),
+    contractRevision:Number(q.contract_revision),controlRevision:Number(q.control_revision),generation:Number(q.generation),
+    prompt:String(q.prompt),options:JSON.parse(String(q.options_json)) as string[],
+    state:q.state==='pending'&&stopped.has(String(q.group_id))?'superseded':q.state as RuntimeQuestion['state'],
+    answer:typeof q.answer==='string'?q.answer:null}))
+ }
+ questions(sessionId:string,taskId?:string):RuntimeQuestion[]{
+  return this.db.readTx(d=>{
+   ownerSessionIn(d,sessionId)
+   return this.questionsIn(d,sessionId,taskId,stoppedLocalWaitsIn(d,taskId))
+  })
+ }
+ answer(q:OwnerAnswer){
+  return this.db.writeTx(d=>answerRuntimeQuestionIn(d,q,this.now()))
  }
  previewChildWait(q:ChildWaitSelection){
   return this.db.readTx(d=>previewChildIn(d,q,this.now()))
  }
  answerWaitingForChild(q:ChildWaitRequest){
   runtimeText(q.requestKey,250)
-  return this.applyAnswer(q,q)
- }
- private applyAnswer(q:{sessionId:string;questionId:string;expectedVersion:number;requestKey:string;answer:string;expectedRevision?:number;expectedControlRevision?:number},child?:ChildWaitRequest){
-  const kind=child?'answer_child':'answer'
-  runtimeText(q.answer,8192);const hash=runtimeHash(JSON.stringify(q));return this.db.writeTx(d=>{
-   ownerSessionIn(d,q.sessionId);const old=receiptIn<{questionId:string;successorRunId:string|null}>(d,q.requestKey,kind,hash);if(old)return {questionId:old.questionId,successorRunId:old.successorRunId,duplicate:true}
-   const question=d.prepare('SELECT * FROM run_questions WHERE question_id=?').get(q.questionId);if(!question)throw Error('runtime_question_not_found')
-   const t=currentTask(d,String(question.task_id)),s=runtimeState(d)
-   const memberState=d.prepare('SELECT * FROM run_wait_members WHERE wait_id=?').get(question.wait_id!)!
-   if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||question.version!==q.expectedVersion||question.state!=='pending'||memberState.state!=='open'||memberState.deadline_at!==null&&Number(memberState.deadline_at)<=this.now()||question.contract_revision!==t.current_contract_revision||t.control_intent==='stop'||t.status==='cancelled'||t.status==='completed'||s.recovery_quarantine!==0||s.recovery_generation!==question.generation||(q.expectedRevision!==undefined&&q.expectedRevision!==t.revision)||(q.expectedControlRevision!==undefined&&q.expectedControlRevision!==t.control_revision))throw Error('stale_runtime_question')
-   const parked=child?parkChildIn(d,child,String(memberState.group_id)):undefined
-   d.prepare("UPDATE run_questions SET state='answered',answer=?,answer_request_key=?,answer_digest=?,answered_at=? WHERE question_id=?").run(q.answer,q.requestKey,hash,this.now(),q.questionId)
-   d.prepare("UPDATE run_wait_members SET state='satisfied',satisfied_at=? WHERE wait_id=? AND state='open'").run(this.now(),question.wait_id!)
-   const member=d.prepare('SELECT group_id FROM run_wait_members WHERE wait_id=?').get(question.wait_id!)!
-   const successorRunId=satisfyGroupIn(d,String(member.group_id),this.now(),enqueueRunIn)
-   projectRunIn(d,String(t.id),'补充信息：'+q.answer,this.now())
-   const result={questionId:q.questionId,successorRunId};saveReceipt(d,q.requestKey,kind,hash,{...result,...parked},this.now());return {...result,duplicate:false}
-  })
+  return this.db.writeTx(d=>answerRuntimeQuestionIn(d,q,this.now(),{child:q}))
  }
  childReconfirmation(sessionId:string,taskId:string){
   return this.db.readTx(d=>{ownerSessionIn(d,sessionId);return childConfirmationIn(d,sessionId,taskId)})
@@ -571,10 +629,46 @@ export class TaskRuntime {
   d.prepare("UPDATE run_wait_members SET state=?,satisfied_at=? WHERE wait_id=? AND state='open'").run(state,this.now(),q.waitId)
   return {successorRunId:satisfyGroupIn(d,String(w.group_id),this.now(),enqueueRunIn),duplicate:false}
  })}
- advanceWaits(){
+ // Run only under the owning runtime lock. No user answer, second model
+ // call, device request, identity transition or task acceptance is generated.
+ private reconcileDiscovery(waitId:string){
+  const verify=(d:Sql)=>{try{return reviewedDiscoveryIn(d,waitId,this.now())}catch{return}}
+  if(!this.db.readTx(verify))return false
+  assertRuntimeOwner(this.owner)
+  const epoch=this.owner!.epoch
+  return this.db.writeTx(d=>{
+   const pin=verify(d)
+   if(!pin)return false
+   const now=this.now(),task=pin.taskId,evidence='native-discovery:'+pin.receipt
+   d.prepare("UPDATE run_questions SET state='superseded' WHERE question_id=? AND state='pending'").run(pin.questionId)
+   d.prepare("UPDATE run_wait_members SET state='satisfied',satisfied_at=? WHERE wait_id=? AND state='open'").run(now,waitId)
+   d.prepare("INSERT INTO run_wait_receipts VALUES('ledger:discovery_admission',?,?,1,?,?,?)").run(pin.proof,waitId,pin.proof,evidence,now)
+   // The original assignment already owns its immutable waiting report.
+   // Its only successor is an atomic, local, non-model receipt projection;
+   // never enqueue a dispatchable Run or register a native agent session.
+   const runId=satisfyGroupIn(d,pin.groupId,now,(_tx,q)=>{
+    const id=randomUUID()
+    d.prepare(`INSERT INTO task_runs SELECT ?,task_id,contract_revision,contract_hash,control_revision,generation,
+      'wait_group',?,?,'discovery_receipt','readonly_worker','result_pending',NULL,policy_revision,
+      input_watermark,call_limit,token_limit,?,? FROM task_runs WHERE run_id=? AND task_id=?`)
+      .run(id,q.causeRef,q.causeVersion,now,now,pin.origin,task)
+    return id
+   })
+   if(!runId)throw Error('discovery_wait_not_current')
+   const assignment=randomUUID(),result=randomUUID(),report=JSON.stringify({kind:'ready',
+    summary:'已核对 1 个目标，确认纳管 1 台。请验收本次发现报告。',evidenceRefs:[evidence,'admission-receipt:'+pin.proof]})
+   d.prepare("INSERT INTO run_assignments VALUES(?,?,?,?,?,1,'ended',?,?)").run(assignment,runId,task,epoch,'host:discovery:'+runId,now,now)
+   d.prepare(`INSERT INTO run_results SELECT ?,?,?,'ready',?,?,input_watermark,?,NULL,NULL FROM task_runs WHERE run_id=?`)
+    .run(result,assignment,'host:discovery:'+pin.proof,report,runtimeHash(report),now,runId)
+   const resultState=this.applyIn(d,result).state,source=currentTask(d,task)
+   if(resultState!=='completed'||source.status_reason!=='acceptance_required')throw Error('discovery_wait_not_current')
+   return String(source.session_id)
+  })
+ }
+ advanceWaits(onReceipt?:(sourceSessionId:string)=>void){
   assertRuntimeOwner(this.owner)
   const waits=this.db.readTx(d=>{
-   const sql="SELECT w.rowid AS scan_rowid,w.* FROM run_wait_members w JOIN run_wait_groups g ON g.group_id=w.group_id WHERE w.state='open' AND g.closed_at IS NULL AND w.rowid>? ORDER BY w.rowid LIMIT 50"
+   const sql="SELECT w.rowid AS scan_rowid,w.*,q.prompt FROM run_wait_members w JOIN run_wait_groups g ON g.group_id=w.group_id LEFT JOIN run_questions q ON q.wait_id=w.wait_id WHERE w.state='open' AND g.closed_at IS NULL AND w.rowid>? ORDER BY w.rowid LIMIT 50"
    let rows=d.prepare(sql).all(this.waitScanAfter)
    if(!rows.length&&this.waitScanAfter)rows=d.prepare(sql).all(0)
    return rows
@@ -586,6 +680,11 @@ export class TaskRuntime {
   for(const w of waits){
    if(w.deadline_at!==null&&Number(w.deadline_at)<=this.now()){
     this.db.writeTx(d=>{d.prepare("UPDATE run_wait_members SET state='expired',satisfied_at=? WHERE wait_id=? AND state='open'").run(this.now(),w.wait_id!);satisfyGroupIn(d,String(w.group_id),this.now(),enqueueRunIn)});advanced++;continue
+   }
+   if(w.kind==='user_input'&&w.prompt===discoveryReviewNotice){
+    const source=this.reconcileDiscovery(String(w.wait_id))
+    // Project after COMMIT only, never from inside the receipt transaction.
+    if(source){advanced++;onReceipt?.(source)}
    }
    if(w.kind==='user_input'||w.kind==='resource'||w.kind==='approval')continue
    try{this.observeWait({source:'runtime:'+w.kind,eventId:String(w.wait_id)+':'+w.target_version,waitId:String(w.wait_id),targetVersion:Number(w.target_version),evidenceRef:String(w.target_ref)});advanced++}
@@ -670,11 +769,12 @@ export class TaskRuntime {
   })
  }
  snapshot(sessionId:string,taskId:string,limit=20):RuntimeTaskView {
-  page(limit);const questions=this.questions(sessionId,taskId)
+  page(limit)
   return this.db.readTx(d=>{ownerSessionIn(d,sessionId);const t=currentTask(d,taskId);assertTaskAssistantIn(d,sessionId,taskId)
+   const stopped=stoppedLocalWaitsIn(d,taskId),questions=this.questionsIn(d,sessionId,taskId,stopped)
    const runs=d.prepare('SELECT r.*,(SELECT assignment_id FROM run_assignments a WHERE a.run_id=r.run_id ORDER BY fence DESC LIMIT 1) AS assignment_id FROM task_runs r WHERE task_id=? ORDER BY created_at DESC,run_id LIMIT ?').all(taskId,limit).map(r=>{const a=r.assignment_id?d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(r.assignment_id):undefined;return {runId:String(r.run_id),state:String(r.state),stage:String(r.stage),createdAt:Number(r.created_at),updatedAt:Number(r.updated_at),assignmentId:a?String(a.assignment_id):null,executionSessionId:a?String(a.execution_session_id):null,fence:a?Number(a.fence):null}})
    const reports=d.prepare('SELECT z.*,a.run_id FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? ORDER BY z.rowid DESC LIMIT ?').all(taskId,limit).map(z=>{const b=JSON.parse(String(z.body_json)) as WorkerReport;return {reportId:String(z.result_id),sha256:String(z.body_hash),runId:String(z.run_id),kind:b.kind,summary:b.summary,storedAt:Number(z.stored_at),appliedAt:z.applied_at===null?null:Number(z.applied_at),staleReason:typeof z.stale_reason==='string'?z.stale_reason:null}})
-   const waits=d.prepare('SELECT w.*,g.closed_at FROM run_wait_members w JOIN run_wait_groups g ON g.group_id=w.group_id JOIN task_runs r ON r.run_id=g.origin_run_id WHERE r.task_id=? ORDER BY w.rowid DESC LIMIT ?').all(taskId,limit).map(w=>({waitId:String(w.wait_id),groupId:String(w.group_id),kind:String(w.kind),targetRef:String(w.target_ref),targetVersion:Number(w.target_version),state:w.closed_at!==null&&w.state==='open'?'closed':String(w.state),deadlineAt:w.deadline_at===null?null:Number(w.deadline_at)}))
+   const waits=d.prepare('SELECT w.*,g.closed_at FROM run_wait_members w JOIN run_wait_groups g ON g.group_id=w.group_id JOIN task_runs r ON r.run_id=g.origin_run_id WHERE r.task_id=? ORDER BY w.rowid DESC LIMIT ?').all(taskId,limit).map(w=>({waitId:String(w.wait_id),groupId:String(w.group_id),kind:String(w.kind),targetRef:String(w.target_ref),targetVersion:Number(w.target_version),state:(w.closed_at!==null||stopped.has(String(w.group_id)))&&w.state==='open'?'closed':String(w.state),deadlineAt:w.deadline_at===null?null:Number(w.deadline_at)}))
    const b=d.prepare("SELECT count(*) AS calls,coalesce(sum(c.reserved_tokens),0) AS tokens,coalesce(sum(c.state='unknown'),0) AS unknown FROM run_model_charges c JOIN task_runs r ON r.run_id=c.run_id WHERE r.task_id=?").get(taskId)!
    const inputs:RuntimeInputView[]=d.prepare('SELECT o.*,i.fragment_content,i.fragment_material_ids_json,tr.payload_json FROM assistant_input_ownership o JOIN assistant_inputs i ON i.input_id=o.input_id JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id WHERE o.task_id=? ORDER BY o.updated_at DESC,o.input_id LIMIT 16').all(taskId).map(i=>({inputId:String(i.input_id),mode:i.mode as 'own'|'context',state:i.state as RuntimeInputView['state'],ownershipRevision:Number(i.revision),content:String((inputPayload(i) as {content?:string}).content??'').slice(0,1200)}))
    const known=new Set(inputs.map(i=>i.inputId))
@@ -682,7 +782,8 @@ export class TaskRuntime {
     (SELECT delivery.state FROM run_deliveries delivery JOIN run_assignments a ON a.assignment_id=delivery.assignment_id WHERE a.run_id=r.run_id ORDER BY delivery.rowid DESC LIMIT 1) AS native_state
     FROM run_inputs i JOIN task_runs r ON r.run_id=i.run_id JOIN run_input_snapshots s ON s.run_id=i.run_id AND s.input_id=i.input_id WHERE r.task_id=? AND i.input_mode='context' ORDER BY r.created_at DESC,i.ordinal LIMIT 16`).all(taskId)
    for(const row of backgrounds){if(known.has(String(row.input_id))||inputs.length>=16)continue;const input=JSON.parse(String(row.snapshot_json)) as WorkerFrozenInput;inputs.push({inputId:input.inputId,mode:'context',state:row.source_state==='acknowledged'?'handled':row.source_state==='inactive'?'released':row.native_state==='included'?'included':row.source_state==='delivered'?'delivered':'assigned',ownershipRevision:0,content:input.content.slice(0,1200)});known.add(input.inputId)}
-   return {task:{taskId,title:String(t.title),status:String(t.status),controlIntent:String(t.control_intent),revision:Number(t.revision),controlRevision:Number(t.control_revision)},runs,questions:questions.slice(0,limit),reports,waits,inputs,budget:{calls:Number(b.calls),reservedTokens:Number(b.tokens),unknown:Number(b.unknown)}}
+   const observation=taskObservationIn(d,sessionId,t)
+   return {...observation?{observation}:{},task:{taskId,title:String(t.title),status:String(t.status),controlIntent:String(t.control_intent),revision:Number(t.revision),controlRevision:Number(t.control_revision)},runs,questions:questions.slice(0,limit),reports,waits,inputs,budget:{calls:Number(b.calls),reservedTokens:Number(b.tokens),unknown:Number(b.unknown)}}
   })
  }
 }

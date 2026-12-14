@@ -1,0 +1,3040 @@
+{
+  "fixture": "isolated owner API and native Chrome; no model requests",
+  "phase": "explicit native typed command freezes a real domain draft without Start",
+  "rpcWire": [
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 134,
+      "sha256": "629e129f486bcf7116b18131d2d51f0c59fda4634f7b7b3ec2fb3a6474dceb55",
+      "request": {
+        "type": "client-request",
+        "rpcId": "8598f6ca-5f27-46cf-a154-63430e5bf135",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {}
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "8598f6ca-5f27-46cf-a154-63430e5bf135",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": null,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 134,
+      "sha256": "84adc1a0c6a232e590e35e4b04ac3e83729fa0c5522bf32f03e15ac51f23b0f0",
+      "request": {
+        "type": "client-request",
+        "rpcId": "9f13cf17-8cb7-401b-af77-a064524c0ff7",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {}
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "9f13cf17-8cb7-401b-af77-a064524c0ff7",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": null,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 192,
+      "sha256": "f0fead1038733f97e3669e3bc43971bad53ef0dac4b7d61625bb1d345e5af596",
+      "request": {
+        "type": "client-request",
+        "rpcId": "930d5ab3-09f3-4e74-a08f-2b37d876df14",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-1aa8754c-f847-4368-832c-9483402e2a39"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "930d5ab3-09f3-4e74-a08f-2b37d876df14",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": null,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 134,
+      "sha256": "70e00cf7e325fe515628e9a095b89281b107f2c7db2ca4b0f3befe186f54bad7",
+      "request": {
+        "type": "client-request",
+        "rpcId": "609ab8e5-9e8f-4047-ac6b-58625a51adb6",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {}
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "609ab8e5-9e8f-4047-ac6b-58625a51adb6",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": null,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/openAssistant",
+      "bytes": 142,
+      "sha256": "80db413bffd75a9c0b17dbe4f0752e2ffaacadd581655670c22e502dbc53e552",
+      "request": {
+        "type": "client-request",
+        "rpcId": "289b7ca8-9ba8-481a-9dcf-3e8dd164de76",
+        "method": "cluskit.ui/openAssistant",
+        "payload": {
+          "args": {
+            "request": {}
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "289b7ca8-9ba8-481a-9dcf-3e8dd164de76",
+        "result": {
+          "ok": true,
+          "value": {
+            "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+            "workspaceId": "10432150-d126-4eb0-8f62-dcb7d550d090"
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 200,
+      "sha256": "1c6532d0e09451d84f5412663cd646fe6b32e6cf6750e85535957fd9b6f0fe49",
+      "request": {
+        "type": "client-request",
+        "rpcId": "d6aa0274-936c-42ac-a005-fb5b20672f3d",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "d6aa0274-936c-42ac-a005-fb5b20672f3d",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+            "assistantId": "assistant-a3cbd154-4d88-4357-ad75-d0241d2e62aa",
+            "bindingRevision": 1,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 0,
+            "counts": {
+              "accepted": 0,
+              "running": 0,
+              "pending": 0
+            },
+            "items": [],
+            "policy": {
+              "active": {
+                "mode": "staged_routing",
+                "router": "deepseek-official/deepseek-flash",
+                "worker": "deepseek-official/deepseek-flash",
+                "eval": null
+              },
+              "effectiveNext": {
+                "mode": "staged_routing",
+                "router": "deepseek-official/deepseek-flash",
+                "worker": "deepseek-official/deepseek-flash",
+                "eval": null
+              },
+              "revision": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/assistantTimeline",
+      "bytes": 222,
+      "sha256": "cb9316b4a40dda10b354e8f02cee06520d72fea54ea36aed5aa85ec08aeafb1c",
+      "request": {
+        "type": "client-request",
+        "rpcId": "a6b41e21-94d5-4421-b2f3-53a5e3209836",
+        "method": "cluskit.ui/assistantTimeline",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "limit": 1
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "a6b41e21-94d5-4421-b2f3-53a5e3209836",
+        "result": {
+          "ok": true,
+          "value": {
+            "items": [],
+            "pendingCount": 0,
+            "unresolvedAttempts": []
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/assistantTimeline",
+      "bytes": 222,
+      "sha256": "b1e63d36e191fed7ffad1b3fe417d27fc85d103e0142fdc9d43d765517495f75",
+      "request": {
+        "type": "client-request",
+        "rpcId": "530b5e0c-bb1e-4cb3-b114-beb579d324e8",
+        "method": "cluskit.ui/assistantTimeline",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "limit": 1
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "530b5e0c-bb1e-4cb3-b114-beb579d324e8",
+        "result": {
+          "ok": true,
+          "value": {
+            "items": [],
+            "pendingCount": 0,
+            "unresolvedAttempts": []
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/assistantActions",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "limit": 50
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "9b3c67fd-ed2b-4aa2-bdbf-f2c0c576a41c",
+        "result": {
+          "ok": true,
+          "value": {
+            "binding": {
+              "assistantId": "assistant-a3cbd154-4d88-4357-ad75-d0241d2e62aa",
+              "displaySessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "revision": 1
+            },
+            "bindings": [],
+            "eligibleOwnerInputs": [],
+            "objects": [],
+            "operations": [],
+            "plans": [],
+            "proposals": [],
+            "reservations": [],
+            "reviews": [],
+            "tasks": [],
+            "workMandates": []
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/preview",
+      "request": {
+        "config": {
+          "transport": "stdio",
+          "command": "/Users/iskylite/Library/pnpm/store/v11/links/@/node/24.22.3/cc8b1e426e46b6f6f5c1bf9be23193e72de03e854a513a75a32867167932a39c/node_modules/node/bin/node",
+          "args": [
+            "/Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit/tests/fixtures/assistant-actions-lazy-stdio.mjs",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-control.json",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-wire.jsonl",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-state.json",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-effects.jsonl"
+          ],
+          "env": []
+        }
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "358d915c-ab19-4e4d-9156-70fd4c1ca2d0",
+        "result": {
+          "ok": true,
+          "value": {
+            "config": {
+              "transport": "stdio",
+              "command": "/Users/iskylite/Library/pnpm/store/v11/links/@/node/24.22.3/cc8b1e426e46b6f6f5c1bf9be23193e72de03e854a513a75a32867167932a39c/node_modules/node/bin/node",
+              "args": [
+                "/Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit/tests/fixtures/assistant-actions-lazy-stdio.mjs",
+                "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-control.json",
+                "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-wire.jsonl",
+                "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-state.json",
+                "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-effects.jsonl"
+              ],
+              "env": []
+            },
+            "digest": "a06608eec3b3e46ceb0104d2e8bb4dc3b08d2fd285985874c47cf13b0b6760a5"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/save",
+      "request": {
+        "name": "P4 隔离库存协议替身",
+        "config": {
+          "transport": "stdio",
+          "command": "/Users/iskylite/Library/pnpm/store/v11/links/@/node/24.22.3/cc8b1e426e46b6f6f5c1bf9be23193e72de03e854a513a75a32867167932a39c/node_modules/node/bin/node",
+          "args": [
+            "/Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit/tests/fixtures/assistant-actions-lazy-stdio.mjs",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-control.json",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-wire.jsonl",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-state.json",
+            "/var/folders/hb/12753xs57vs9vv2xpy73kcn80000gn/T/cluskit-m9-chrome-mWVNhP/inventory-effects.jsonl"
+          ],
+          "env": []
+        },
+        "previewDigest": "a06608eec3b3e46ceb0104d2e8bb4dc3b08d2fd285985874c47cf13b0b6760a5"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "543329dc-5239-4ffa-9f80-ebc246f03e18",
+        "result": {
+          "ok": true,
+          "value": {
+            "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/syncTools",
+      "request": {
+        "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+        "revision": 1
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "a01a92d5-917a-4c09-9b0e-dda8bbaca39b",
+        "result": {
+          "ok": true,
+          "value": {
+            "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+            "revision": 1,
+            "tools": [
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "clus_call_action",
+                "digest": "9ace4164705c381789fc72e1d838d30e6b5bba1e5d6b18050de04fd8646ae5dd",
+                "description": "Invoke a state-changing child by exact public name",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "arguments": {
+                      "type": "object"
+                    },
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "clus_call_example",
+                "digest": "4e9b16a98d5b9804f379325d4af5b361271deffbba183aef4e05843dd392e93d",
+                "description": "Actually read-only same-named tool, without a dynamic backend selector",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "clus_tool_schema",
+                "digest": "ee74d6eb2e378c66ad62de5b077a8994dd11734b1f05845354d888b65fa73a78",
+                "description": "Fetch native metadata without enabling a domain",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "names": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 10,
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "names"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "discover",
+                "digest": "d9ee9e1ab0cab0a3365db7a98bb4ab3ce501b97d81281837000d747945abfcdc",
+                "description": "Read the isolated fixture inventory",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "bmc_map": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "bmc_range": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "idempotency_key": {
+                      "type": "string"
+                    },
+                    "ip_range": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "nodes": {
+                      "type": "string"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    },
+                    "sync": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "protocol",
+                    "idempotency_key",
+                    "sync"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "pretend_readonly_write",
+                "digest": "76be801806fa0741d9933a3da5c665082eb9d959cfde0fdc978266494e42f9f2",
+                "description": "Fixture deliberately mislabels a write; metadata is not an authorization",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "note": {
+                      "type": "string"
+                    },
+                    "targets": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "targets"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "read_sample",
+                "digest": "a08c2f1c7f6bc56401045adad47fa5fa8b4493c1ba08ac495fa1866d26b60cb6",
+                "description": "Actually read-only fixture tool",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "query"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "task_cancel",
+                "digest": "d290bf137d9e15f568e58b2e86dffd43c023c0cd593ae04e9fda821e9be70406",
+                "description": "Request cancellation of the exact original job; acknowledgement does not prove exit",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "all": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "no_launch": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "nodes": {
+                      "type": "string"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    },
+                    "task_ids": {
+                      "oneOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "readOnlyHint": false,
+                "destructiveHint": true,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "task_status",
+                "digest": "c10401a678dc9f2e7c817cb7f918d74dde52099fea379fbcdda5f2a95f11ad82",
+                "description": "Read the original job by its immutable request key",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "idempotency_key": {
+                      "type": "string"
+                    },
+                    "include_results": {
+                      "type": "boolean"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    },
+                    "tool": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              },
+              {
+                "semanticEffect": null,
+                "semanticBinding": null,
+                "toolName": "task_stream",
+                "digest": "9f2ac4af091cab34ef87838d215a755b9a8e1904fa43bdf864de0659195dc852",
+                "description": "Read original inventory events",
+                "inputSchema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "event_filter": {
+                      "type": "string"
+                    },
+                    "from_seq": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    },
+                    "wait_ms": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "from_seq"
+                  ],
+                  "type": "object"
+                },
+                "readOnlyHint": true,
+                "destructiveHint": false,
+                "schemaError": null,
+                "authorized": false,
+                "mode": null,
+                "ordinary": false
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/reviewToolSemantics",
+      "request": {
+        "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+        "revision": 1,
+        "toolName": "discover",
+        "digest": "d9ee9e1ab0cab0a3365db7a98bb4ab3ce501b97d81281837000d747945abfcdc",
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "expectedBindingRevision": 1,
+        "requestKey": "p4-inventory-review-discover",
+        "expectedRevision": 0,
+        "effect": "read",
+        "action": "p4.inventory.discover"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "ec1a4b84-2f61-45df-bb3e-414ce3783d3b",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingId": "binding-f177f8549217f15911b9e68ab63b477c3f8d1ee9c64136bafaea2cebc96aad2f",
+            "version": 1,
+            "sha256": "b8c88b16af09b09eaf1e3e8076acab1a05423d16c3261657fa75c6d4672f9292"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/reviewToolSemantics",
+      "request": {
+        "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+        "revision": 1,
+        "toolName": "task_status",
+        "digest": "c10401a678dc9f2e7c817cb7f918d74dde52099fea379fbcdda5f2a95f11ad82",
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "expectedBindingRevision": 1,
+        "requestKey": "p4-inventory-review-task_status",
+        "expectedRevision": 0,
+        "effect": "read",
+        "action": "p4.inventory.task_status"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "a5d6bce8-8c37-4241-b5cc-d768428e66c2",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingId": "binding-3fa8750e422c121515fde86d30b17ed5e587f9ca629f83c16cb365985dbf2a29",
+            "version": 1,
+            "sha256": "6121af5bd7aaf79bec75eae8c38a866bb17b310ede57ae77950c2c9d9d671ad2"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.mcp/reviewToolSemantics",
+      "request": {
+        "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+        "revision": 1,
+        "toolName": "task_stream",
+        "digest": "9f2ac4af091cab34ef87838d215a755b9a8e1904fa43bdf864de0659195dc852",
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "expectedBindingRevision": 1,
+        "requestKey": "p4-inventory-review-task_stream",
+        "expectedRevision": 0,
+        "effect": "read",
+        "action": "p4.inventory.task_stream"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "3a3cda1d-7ffe-4131-91d2-cf665e020328",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingId": "binding-7d48fe4c65ddd2c69b9c381cdef6055bc85098db5e12f80d05cd748c5aaf5354",
+            "version": 1,
+            "sha256": "d62d37e64a0c27adfe8a95e2d70c191d6137763662ff4790b83951df55a434ea"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/saveDiscoveryPlan",
+      "request": {
+        "name": "P4 隔离可信协议盘点",
+        "sourceKind": "inband_ssh",
+        "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+        "scope": {
+          "targets": [
+            "192.0.2.25"
+          ]
+        },
+        "cronExpr": "0 0 * * *",
+        "timezone": "Asia/Shanghai",
+        "misfirePolicy": "skip",
+        "enabled": false,
+        "review": {
+          "revision": 1,
+          "discoverDigest": "d9ee9e1ab0cab0a3365db7a98bb4ab3ce501b97d81281837000d747945abfcdc",
+          "statusDigest": "c10401a678dc9f2e7c817cb7f918d74dde52099fea379fbcdda5f2a95f11ad82",
+          "streamDigest": "9f2ac4af091cab34ef87838d215a755b9a8e1904fa43bdf864de0659195dc852"
+        }
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "b3e76257-6358-49ab-9d0b-24986762cf2f",
+        "result": {
+          "ok": true,
+          "value": {
+            "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+            "revision": 1,
+            "nextScheduledAt": 1797004800000
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/scanNow",
+      "request": {
+        "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+        "revision": 1,
+        "requestKey": "p4-inventory-scan"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "750c6b22-e1e1-4788-8080-60ef8d891170",
+        "result": {
+          "ok": true,
+          "value": {
+            "leaseId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+            "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+            "requestKey": "p4-inventory-scan",
+            "remoteScanId": null,
+            "scheduledAt": 1796952564628,
+            "outcomeUnknown": true,
+            "coverage": null,
+            "settledAt": null,
+            "state": "pending_original_scan"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/scanNow",
+      "request": {
+        "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+        "revision": 1,
+        "requestKey": "p4-inventory-scan"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "93daa670-8607-4b82-8511-de428a911b73",
+        "result": {
+          "ok": true,
+          "value": {
+            "leaseId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+            "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+            "requestKey": "p4-inventory-scan",
+            "remoteScanId": "fixture-579b199121a140946fa17e39",
+            "scheduledAt": 1796952564628,
+            "outcomeUnknown": true,
+            "coverage": null,
+            "settledAt": null,
+            "state": "pending_original_scan"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/scanNow",
+      "request": {
+        "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+        "revision": 1,
+        "requestKey": "p4-inventory-scan"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "eeb207ad-ed37-436d-b0bc-f89d0224ef26",
+        "result": {
+          "ok": true,
+          "value": {
+            "leaseId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+            "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+            "requestKey": "p4-inventory-scan",
+            "remoteScanId": "fixture-579b199121a140946fa17e39",
+            "scheduledAt": 1796952564628,
+            "outcomeUnknown": false,
+            "coverage": 100,
+            "settledAt": 1796952564637,
+            "state": "settled"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/previewDiscoveryBatch",
+      "request": {
+        "batchId": "16b7bf80-b2d9-436f-98bd-86cb4925de05"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "063297db-b4ec-4d03-8c2f-20ee62e3939c",
+        "result": {
+          "ok": true,
+          "value": {
+            "batchId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+            "receivedAt": 1796952564637,
+            "previewDigest": "db973c51f85a6545755622f587dce5cff45d8d7e45fb4a74f5da4fe2653be4ba",
+            "items": [
+              {
+                "candidateId": "candidate:15c9339f113b3116a049677ef768595af9ec4dbbb87d173ea1695380a81d3105",
+                "status": "ready",
+                "primary": {
+                  "kind": "serial",
+                  "value": "P4-ISOLATED-SERIAL-001"
+                },
+                "objectRef": null,
+                "conflictAssetRef": null,
+                "kind": "node",
+                "displayName": "p4-isolated-node",
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/admitDiscoveryBatch",
+      "request": {
+        "batchId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+        "previewDigest": "db973c51f85a6545755622f587dce5cff45d8d7e45fb4a74f5da4fe2653be4ba",
+        "candidateIds": [
+          "candidate:15c9339f113b3116a049677ef768595af9ec4dbbb87d173ea1695380a81d3105"
+        ],
+        "requestKey": "p4-inventory-admit",
+        "reason": "本人确认这是隔离协议替身库存，仅用于本地功能验收。"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "02a8f357-c200-43a9-a8fb-6536bfbe1934",
+        "result": {
+          "ok": true,
+          "value": {
+            "batchId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+            "items": [
+              {
+                "candidateId": "candidate:15c9339f113b3116a049677ef768595af9ec4dbbb87d173ea1695380a81d3105",
+                "status": "admitted",
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "reason": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/manualRegister",
+      "request": {
+        "requestKey": "p4-logical-pod",
+        "asset": {
+          "kind": "pod",
+          "displayName": "P4 隔离逻辑 POD"
+        },
+        "reason": "本人创建隔离库存分组；不构成现场物理设备发现或性能证明。"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "bc2bdc91-01aa-45b6-ae3a-ee8bf0e67e13",
+        "result": {
+          "ok": true,
+          "value": {
+            "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "lifecycleState": "pending_review",
+            "sourceMode": "manual"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/topologySnapshot",
+      "request": {},
+      "response": {
+        "type": "server-response",
+        "rpcId": "30a41468-df82-4f1e-8fe1-cb2ecbea6032",
+        "result": {
+          "ok": true,
+          "value": {
+            "topologyRevision": 1,
+            "summary": {
+              "total_assets": 2,
+              "total_nodes": 1,
+              "topology_unknown_nodes": 1,
+              "unknown_health_nodes": 1,
+              "states": {
+                "pending_review": 2
+              },
+              "kinds": {
+                "cluster": 0,
+                "pod": 1,
+                "rack": 0,
+                "node": 1,
+                "accelerator": 0,
+                "switch": 0
+              },
+              "health_percent": null
+            },
+            "items": [
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "kind": "node",
+                "displayName": "p4-isolated-node",
+                "physicalKey": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "lifecycleState": "pending_review",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 1,
+                "topology_unknown": true
+              },
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "kind": "pod",
+                "displayName": "P4 隔离逻辑 POD",
+                "physicalKey": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "lifecycleState": "pending_review",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 1,
+                "topology_unknown": false
+              }
+            ],
+            "nextCursor": null,
+            "activeHolds": [],
+            "links": [],
+            "anomalies": [
+              {
+                "code": "topology_unknown",
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec"
+              }
+            ],
+            "health_basis": "latest_recorded_observation",
+            "setupStatus": {
+              "status": "no_active_plan",
+              "reason": null,
+              "planId": null,
+              "observationCount": 0,
+              "outcomeUnknown": false,
+              "coverage": null
+            },
+            "recoveryGeneration": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/previewTopologyEdit",
+      "request": {
+        "changes": [
+          {
+            "op": "upsert",
+            "category": "membership",
+            "type": "physical_parent",
+            "parentRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "childRef": "node:edb05551-68c5-45e9-8507-9598528212ec"
+          }
+        ],
+        "expectedTopologyRevision": 1
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "c6b3f06d-c251-4c00-b305-a62d0d74e00b",
+        "result": {
+          "ok": true,
+          "value": {
+            "topologyRevision": 1,
+            "generation": 1,
+            "objects": [
+              "node:edb05551-68c5-45e9-8507-9598528212ec",
+              "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5"
+            ],
+            "affectedLeaves": [
+              "node:edb05551-68c5-45e9-8507-9598528212ec"
+            ],
+            "conflicts": [],
+            "updates": [
+              {
+                "category": "membership",
+                "type": "physical_parent",
+                "parentRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "childRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "metadata": {},
+                "relationId": "relation-3b4c784b7c39ee006edbbcbad63b33dd356396e6fa33fcbe420d03c4422ab5b4",
+                "revision": 1
+              }
+            ],
+            "removals": [],
+            "previewDigest": "c8c00e28ee2aece757e70b0a5fefde9fc15c7e2359d59b09d8076e951e37c980"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/commitTopologyEdit",
+      "request": {
+        "changes": [
+          {
+            "op": "upsert",
+            "category": "membership",
+            "type": "physical_parent",
+            "parentRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "childRef": "node:edb05551-68c5-45e9-8507-9598528212ec"
+          }
+        ],
+        "expectedTopologyRevision": 1,
+        "previewDigest": "c8c00e28ee2aece757e70b0a5fefde9fc15c7e2359d59b09d8076e951e37c980"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "c44f6cbf-98c6-4495-a72b-5c944801883b",
+        "result": {
+          "ok": true,
+          "value": {
+            "topologyRevision": 2,
+            "objects": [
+              "node:edb05551-68c5-45e9-8507-9598528212ec",
+              "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/assetDetail",
+      "request": {
+        "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "7fb7cbcd-4552-4250-ac71-78169f62f860",
+        "result": {
+          "ok": true,
+          "value": {
+            "asset": {
+              "object_ref": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+              "kind": "pod",
+              "display_name": "P4 隔离逻辑 POD",
+              "physical_key": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+              "lifecycle_state": "pending_review",
+              "health_state": "unknown",
+              "health_sampled_at": null,
+              "source_mode": "manual",
+              "revision": 1
+            },
+            "aliases": [
+              {
+                "alias_kind": "manual_id",
+                "alias_value": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "paired": 0
+              }
+            ],
+            "observations": [
+              {
+                "observation_id": "8f905bf1-c3df-4f40-9220-b83eb030dddf",
+                "channel": "manual",
+                "sampled_at": 1796952564752,
+                "received_at": 1796952564752,
+                "health": null,
+                "facts": {}
+              }
+            ],
+            "history": [
+              {
+                "transition_id": "8c92e9e2-cf80-42c2-9679-45543350801a",
+                "lifecycle_state": "pending_review",
+                "health": "unknown",
+                "sampled_at": 1796952564752,
+                "recorded_at": 1796952564752
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/topologySnapshot",
+      "request": {},
+      "response": {
+        "type": "server-response",
+        "rpcId": "a8a0f5b1-7973-4720-808a-7b5cfeab7187",
+        "result": {
+          "ok": true,
+          "value": {
+            "topologyRevision": 2,
+            "summary": {
+              "total_assets": 2,
+              "total_nodes": 1,
+              "topology_unknown_nodes": 0,
+              "unknown_health_nodes": 1,
+              "states": {
+                "pending_review": 2
+              },
+              "kinds": {
+                "cluster": 0,
+                "pod": 1,
+                "rack": 0,
+                "node": 1,
+                "accelerator": 0,
+                "switch": 0
+              },
+              "health_percent": null
+            },
+            "items": [
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "kind": "node",
+                "displayName": "p4-isolated-node",
+                "physicalKey": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "lifecycleState": "pending_review",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 1,
+                "topology_unknown": false
+              },
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "kind": "pod",
+                "displayName": "P4 隔离逻辑 POD",
+                "physicalKey": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "lifecycleState": "pending_review",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 1,
+                "topology_unknown": false
+              }
+            ],
+            "nextCursor": null,
+            "activeHolds": [],
+            "links": [
+              {
+                "relationId": "relation-3b4c784b7c39ee006edbbcbad63b33dd356396e6fa33fcbe420d03c4422ab5b4",
+                "category": "membership",
+                "type": "physical_parent",
+                "parentRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "childRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "metadata": {},
+                "revision": 1
+              }
+            ],
+            "anomalies": [],
+            "health_basis": "latest_recorded_observation",
+            "setupStatus": {
+              "status": "no_active_plan",
+              "reason": null,
+              "planId": null,
+              "observationCount": 0,
+              "outcomeUnknown": false,
+              "coverage": null
+            },
+            "recoveryGeneration": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/applyLifecycle",
+      "request": {
+        "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "targetState": "pending_debug",
+        "expectedRevision": 1,
+        "expectedGeneration": 1,
+        "expectedTopologyRevision": 2,
+        "requestKey": "p4-lifecycle-pending_debug",
+        "reason": "本人确认这组隔离协议库存可用于本地维护测试；不代表现场硬件验收。"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "cf611ba4-9c0c-4e5f-bf36-9e07e28afd6c",
+        "result": {
+          "ok": true,
+          "value": {
+            "receiptId": "3be038a0-525e-4add-8c78-38c7044d9373",
+            "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "revision": 2,
+            "changed": [
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "fromState": "pending_review",
+                "toState": "pending_debug",
+                "revision": 2
+              },
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "fromState": "pending_review",
+                "toState": "pending_debug",
+                "revision": 2
+              }
+            ],
+            "recordedAt": 1796952564773
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/assetDetail",
+      "request": {
+        "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "56ca820a-cd26-49ec-9ff5-f05ce2cd0ac9",
+        "result": {
+          "ok": true,
+          "value": {
+            "asset": {
+              "object_ref": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+              "kind": "pod",
+              "display_name": "P4 隔离逻辑 POD",
+              "physical_key": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+              "lifecycle_state": "pending_debug",
+              "health_state": "unknown",
+              "health_sampled_at": null,
+              "source_mode": "manual",
+              "revision": 2
+            },
+            "aliases": [
+              {
+                "alias_kind": "manual_id",
+                "alias_value": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "paired": 0
+              }
+            ],
+            "observations": [
+              {
+                "observation_id": "8f905bf1-c3df-4f40-9220-b83eb030dddf",
+                "channel": "manual",
+                "sampled_at": 1796952564752,
+                "received_at": 1796952564752,
+                "health": null,
+                "facts": {}
+              }
+            ],
+            "history": [
+              {
+                "transition_id": "633c06f9-5126-44b0-808b-4300469934ab",
+                "lifecycle_state": "pending_debug",
+                "health": "unknown",
+                "sampled_at": 1796952564773,
+                "recorded_at": 1796952564773
+              },
+              {
+                "transition_id": "8c92e9e2-cf80-42c2-9679-45543350801a",
+                "lifecycle_state": "pending_review",
+                "health": "unknown",
+                "sampled_at": 1796952564752,
+                "recorded_at": 1796952564752
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/topologySnapshot",
+      "request": {},
+      "response": {
+        "type": "server-response",
+        "rpcId": "4dfc1e71-2e13-4a5d-9e1c-9f2bb022dd4e",
+        "result": {
+          "ok": true,
+          "value": {
+            "topologyRevision": 2,
+            "summary": {
+              "total_assets": 2,
+              "total_nodes": 1,
+              "topology_unknown_nodes": 0,
+              "unknown_health_nodes": 1,
+              "states": {
+                "pending_debug": 2
+              },
+              "kinds": {
+                "cluster": 0,
+                "pod": 1,
+                "rack": 0,
+                "node": 1,
+                "accelerator": 0,
+                "switch": 0
+              },
+              "health_percent": null
+            },
+            "items": [
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "kind": "node",
+                "displayName": "p4-isolated-node",
+                "physicalKey": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "lifecycleState": "pending_debug",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 2,
+                "topology_unknown": false
+              },
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "kind": "pod",
+                "displayName": "P4 隔离逻辑 POD",
+                "physicalKey": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "lifecycleState": "pending_debug",
+                "health": "unknown",
+                "healthSampledAt": null,
+                "revision": 2,
+                "topology_unknown": false
+              }
+            ],
+            "nextCursor": null,
+            "activeHolds": [],
+            "links": [
+              {
+                "relationId": "relation-3b4c784b7c39ee006edbbcbad63b33dd356396e6fa33fcbe420d03c4422ab5b4",
+                "category": "membership",
+                "type": "physical_parent",
+                "parentRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "childRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "metadata": {},
+                "revision": 1
+              }
+            ],
+            "anomalies": [],
+            "health_basis": "latest_recorded_observation",
+            "setupStatus": {
+              "status": "no_active_plan",
+              "reason": null,
+              "planId": null,
+              "observationCount": 0,
+              "outcomeUnknown": false,
+              "coverage": null
+            },
+            "recoveryGeneration": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ledger/applyLifecycle",
+      "request": {
+        "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "targetState": "debugging",
+        "expectedRevision": 2,
+        "expectedGeneration": 1,
+        "expectedTopologyRevision": 2,
+        "requestKey": "p4-lifecycle-debugging",
+        "reason": "本人确认这组隔离协议库存可用于本地维护测试；不代表现场硬件验收。"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "2f92aea0-8705-4271-87f7-dc83c25997f7",
+        "result": {
+          "ok": true,
+          "value": {
+            "receiptId": "424034af-e93e-47f7-aaf5-7bc8d7f153f3",
+            "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "revision": 3,
+            "changed": [
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "fromState": "pending_debug",
+                "toState": "debugging",
+                "revision": 3
+              },
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "fromState": "pending_debug",
+                "toState": "debugging",
+                "revision": 3
+              }
+            ],
+            "recordedAt": 1796952564781
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.bench/manageProfileDraft",
+      "request": {
+        "profileId": "p4-quality-negative",
+        "name": "P4 质量拒绝基线",
+        "requestKey": "p4-quality-negative:draft",
+        "spec": {
+          "steps": [
+            {
+              "id": "hpl",
+              "dependsOn": [],
+              "mandatory": true,
+              "verification": "auto_verifiable",
+              "parserVersion": "cluskit-hpl-v1",
+              "scopeKind": "node",
+              "nodeCount": 1,
+              "deviceCount": 0,
+              "concurrency": 1,
+              "args": {
+                "benchmark": "hpl",
+                "protocol": "ssh",
+                "mode": "single",
+                "percent": 0.01
+              },
+              "metrics": {
+                "Rmax": {
+                  "unit": "TFLOPS",
+                  "min": 1
+                }
+              },
+              "weight": 1,
+              "acceptanceEvidenceTtlMs": 300000
+            }
+          ]
+        }
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "6c743427-8a22-4b9a-a486-9cc5e8f74472",
+        "result": {
+          "ok": true,
+          "value": {
+            "draftId": "3b003e48-439c-4c6b-84ff-6ef92f309e93",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.bench/publishProfile",
+      "request": {
+        "draftId": "3b003e48-439c-4c6b-84ff-6ef92f309e93",
+        "expectedRevision": 1,
+        "requestKey": "p4-quality-negative:publish"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "32d54062-dacb-430b-8a73-8d985bcc653d",
+        "result": {
+          "ok": true,
+          "value": {
+            "profileId": "p4-quality-negative",
+            "version": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.bench/manageProfileDraft",
+      "request": {
+        "profileId": "p4-quality-positive",
+        "name": "P4 HPL 小规模基线",
+        "requestKey": "p4-quality-positive:draft",
+        "spec": {
+          "steps": [
+            {
+              "id": "hpl",
+              "dependsOn": [],
+              "mandatory": true,
+              "verification": "auto_verifiable",
+              "parserVersion": "cluskit-hpl-v1",
+              "scopeKind": "node",
+              "nodeCount": 1,
+              "deviceCount": 0,
+              "concurrency": 1,
+              "args": {
+                "benchmark": "hpl",
+                "protocol": "ssh",
+                "mode": "single",
+                "percent": 0.01
+              },
+              "metrics": {
+                "Rmax": {
+                  "unit": "TFLOPS",
+                  "min": 0.005
+                }
+              },
+              "weight": 1,
+              "acceptanceEvidenceTtlMs": 300000
+            }
+          ]
+        }
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "f4d34ccb-b87e-4654-b9e3-8c383484d412",
+        "result": {
+          "ok": true,
+          "value": {
+            "draftId": "52b4c471-6585-4480-9fac-c3c278bba87c",
+            "revision": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.bench/publishProfile",
+      "request": {
+        "draftId": "52b4c471-6585-4480-9fac-c3c278bba87c",
+        "expectedRevision": 1,
+        "requestKey": "p4-quality-positive:publish"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "7e35a9d5-1282-493f-a320-97485a87c49e",
+        "result": {
+          "ok": true,
+          "value": {
+            "profileId": "p4-quality-positive",
+            "version": 1
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/runtimeSettings",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "cddc27ae-5d77-4a4d-bccd-f1db123debf9",
+        "result": {
+          "ok": true,
+          "value": {
+            "revision": 1,
+            "modelSlots": 2,
+            "maxResident": 3,
+            "maxCalls": 8,
+            "maxTokens": 131072
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/cardSources",
+      "bytes": 206,
+      "sha256": "0ad7e2cf4adba27b17e6ac2c1e88832d8b8d0c78d3a30a0af38dd1acac9aa891",
+      "request": {
+        "type": "client-request",
+        "rpcId": "27851e5c-91d6-4a99-9c40-78e41950c4a2",
+        "method": "cluskit.ui/cardSources",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "27851e5c-91d6-4a99-9c40-78e41950c4a2",
+        "result": {
+          "ok": true,
+          "value": [
+            {
+              "label": "MCP 工具审查 · P4 隔离库存协议替身",
+              "request": {
+                "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+                "action": "cluskit.mcp.tool_review",
+                "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/benchmarkDraftOptions",
+      "bytes": 216,
+      "sha256": "c7468e03c645578b5fc24f023534c6b75f4323b84f86825193a82efc4c0bcc02",
+      "request": {
+        "type": "client-request",
+        "rpcId": "50d7739f-538a-49c4-9b9b-98138a4f368e",
+        "method": "cluskit.ui/benchmarkDraftOptions",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "50d7739f-538a-49c4-9b9b-98138a4f368e",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingRevision": 1,
+            "targets": [
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "name": "P4 隔离逻辑 POD",
+                "kind": "pod",
+                "lifecycleState": "debugging"
+              },
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "name": "p4-isolated-node",
+                "kind": "node",
+                "lifecycleState": "debugging"
+              }
+            ],
+            "profiles": {
+              "defaultProfileId": null,
+              "defaultVersion": null,
+              "versions": [
+                {
+                  "profileId": "p4-quality-negative",
+                  "version": 1,
+                  "name": "P4 质量拒绝基线"
+                },
+                {
+                  "profileId": "p4-quality-positive",
+                  "version": 1,
+                  "name": "P4 HPL 小规模基线"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/previewConfiguredBenchmarkAction",
+      "bytes": 256,
+      "sha256": "0f7396c63f64b23fa90c182e77fe51bef58e1bdcf1a37b3caf7ba330928fb6e1",
+      "request": {
+        "type": "client-request",
+        "rpcId": "374ca55c-3a7a-4358-a175-3c5f27892b18",
+        "method": "cluskit.ui/previewConfiguredBenchmarkAction",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "action": "benchmark.execute"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "374ca55c-3a7a-4358-a175-3c5f27892b18",
+        "result": {
+          "ok": true,
+          "value": {
+            "definition": {
+              "action": "benchmark.execute",
+              "effect": "device_write",
+              "transportKind": "cluskit2_benchmark",
+              "providerId": "clusbench:d32d6a4561aa072b24de1a22e8338545c4e675a11c55e32881cfb1894e72f2fe",
+              "providerRevision": "c89294c16796b2cf8e2804f7667de2d705aa78b0702cd49631561a57a643ecc2",
+              "toolName": "bench_run",
+              "toolDigest": "c3524729e22e002d84d98e2fbc9619eecc009e01b04304efa693431081536dff",
+              "inputSchema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "benchmark": {
+                    "type": "string"
+                  },
+                  "nodes": {
+                    "type": "string"
+                  },
+                  "protocol": {
+                    "type": "string"
+                  },
+                  "device": {
+                    "type": "string"
+                  },
+                  "mode": {
+                    "type": "string"
+                  },
+                  "fanout": {
+                    "type": "integer"
+                  },
+                  "sync": {
+                    "type": "boolean"
+                  },
+                  "idempotency_key": {
+                    "type": "string"
+                  },
+                  "percent": {
+                    "type": "number"
+                  },
+                  "iterations": {
+                    "type": "integer"
+                  },
+                  "group_size": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "benchmark",
+                  "nodes",
+                  "protocol",
+                  "device",
+                  "mode",
+                  "fanout",
+                  "sync",
+                  "idempotency_key"
+                ]
+              },
+              "outputSchema": null,
+              "nativeRoute": {
+                "kind": "direct",
+                "metadataServerVersion": "0.0.0-g4-fixture",
+                "schemaToolDigest": "f654d5ee0d49bf20f53553615014c8920362d1454154e377aa5e598b2b0e0561",
+                "childSchemaDigest": "c3524729e22e002d84d98e2fbc9619eecc009e01b04304efa693431081536dff",
+                "lookupToolName": "task_status",
+                "lookupToolDigest": "ace375838217bb520412339d03f4ef7c7fc3d600fa6e7e732da5f35981b96a59",
+                "lookupInputSchema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "tool": {
+                      "type": "string"
+                    },
+                    "idempotency_key": {
+                      "type": "string"
+                    },
+                    "include_results": {
+                      "type": "boolean"
+                    },
+                    "task_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "tool",
+                    "idempotency_key"
+                  ]
+                }
+              },
+              "argsTemplate": {
+                "kind": "identity"
+              },
+              "targetMapping": {
+                "kind": "cluskit2_benchmark_v1"
+              },
+              "effectMapping": {
+                "kind": "cluskit2_benchmark_v1"
+              },
+              "risk": "destructive",
+              "verification": "manual",
+              "idempotency": "original_key",
+              "maxTargets": 16,
+              "timeoutMs": 12000,
+              "capabilities": {
+                "start": {
+                  "supported": true,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "lookup": {
+                  "supported": true,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "status": {
+                  "supported": true,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "evidence": {
+                  "supported": false,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "cancel": {
+                  "supported": false,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "verify": {
+                  "supported": false,
+                  "verified": false,
+                  "evidenceRefs": []
+                },
+                "compensate": {
+                  "supported": false,
+                  "verified": false,
+                  "evidenceRefs": []
+                }
+              }
+            },
+            "previewDigest": "2407eea20c418b8ad12d1d83345d5dd3e3354dd05d3b7caf70319368352d351e",
+            "expectedRevision": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/reviewConfiguredBenchmarkAction",
+      "bytes": 447,
+      "sha256": "aa5867f9ab53a88cbbb6247e7ee3c211fee03d096a10f568e1135ae7e6102e8d",
+      "request": {
+        "type": "client-request",
+        "rpcId": "5824f664-245c-4931-a2b9-ef88b389f79a",
+        "method": "cluskit.ui/reviewConfiguredBenchmarkAction",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "expectedBindingRevision": 1,
+              "action": "benchmark.execute",
+              "expectedRevision": 0,
+              "expectedPreviewDigest": "2407eea20c418b8ad12d1d83345d5dd3e3354dd05d3b7caf70319368352d351e",
+              "requestKey": "7b9b3c3b-e513-4287-91fc-ba7873b87659"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "5824f664-245c-4931-a2b9-ef88b389f79a",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingId": "binding-2751e9e2f2b00c906910abb824c8861fcc0a4a1a9cf5a77af0f2e6c00c004c72",
+            "version": 1,
+            "sha256": "2407eea20c418b8ad12d1d83345d5dd3e3354dd05d3b7caf70319368352d351e"
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/benchmarkDraftOptions",
+      "bytes": 216,
+      "sha256": "3ad358b70babc66b086e335c1625eb78d7b601d225966186ae9ffed618e16f5e",
+      "request": {
+        "type": "client-request",
+        "rpcId": "b1390d82-3ff6-488b-8899-a5b6fddae041",
+        "method": "cluskit.ui/benchmarkDraftOptions",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "b1390d82-3ff6-488b-8899-a5b6fddae041",
+        "result": {
+          "ok": true,
+          "value": {
+            "bindingRevision": 1,
+            "targets": [
+              {
+                "objectRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+                "name": "P4 隔离逻辑 POD",
+                "kind": "pod",
+                "lifecycleState": "debugging"
+              },
+              {
+                "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+                "name": "p4-isolated-node",
+                "kind": "node",
+                "lifecycleState": "debugging"
+              }
+            ],
+            "profiles": {
+              "defaultProfileId": null,
+              "defaultVersion": null,
+              "versions": [
+                {
+                  "profileId": "p4-quality-negative",
+                  "version": 1,
+                  "name": "P4 质量拒绝基线"
+                },
+                {
+                  "profileId": "p4-quality-positive",
+                  "version": 1,
+                  "name": "P4 HPL 小规模基线"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/prepareBenchmarkDraft",
+      "bytes": 434,
+      "sha256": "f9563461d8a58a00aeadaff32acaa051eb7526183982645b6f76a98052e954e6",
+      "request": {
+        "type": "client-request",
+        "rpcId": "3934e43d-c231-4b37-a48c-785f7c7a0f0d",
+        "method": "cluskit.ui/prepareBenchmarkDraft",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "expectedBindingRevision": 1,
+              "name": "P4 质量不足保留责任",
+              "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+              "profileId": "p4-quality-negative",
+              "version": 1,
+              "requestKey": "3ee785b6-fdb2-4743-b788-1f799a323189"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "3934e43d-c231-4b37-a48c-785f7c7a0f0d",
+        "result": {
+          "ok": true,
+          "value": {
+            "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+            "snapshotDigest": "f630e386ebf9a83e71abe7864d23f646c3b3a69c54199f77f23801c979aa6044",
+            "draftId": "194521b6-ce99-4bca-a5d1-b415b2aadb87",
+            "profileId": "p4-quality-negative",
+            "version": 1,
+            "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "duplicate": false
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/prepareBenchmarkDraft",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "expectedBindingRevision": 1,
+        "name": "P4 质量不足保留责任",
+        "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "profileId": "p4-quality-negative",
+        "version": 1,
+        "requestKey": "3ee785b6-fdb2-4743-b788-1f799a323189"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "8d05f702-5de4-4327-8fd9-57b2acbbaa71",
+        "result": {
+          "ok": true,
+          "value": {
+            "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+            "snapshotDigest": "f630e386ebf9a83e71abe7864d23f646c3b3a69c54199f77f23801c979aa6044",
+            "draftId": "194521b6-ce99-4bca-a5d1-b415b2aadb87",
+            "profileId": "p4-quality-negative",
+            "version": 1,
+            "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+            "duplicate": true
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/offerCard",
+      "bytes": 290,
+      "sha256": "336b762b661dfb4ef10df213ccb15b694a5ef0fa3a4879dd7ce0182e618e967f",
+      "request": {
+        "type": "client-request",
+        "rpcId": "4c0756b9-66d4-426b-84dd-b22f45ebbe4e",
+        "method": "cluskit.ui/offerCard",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "action": "cluskit.benchmark.preview",
+              "draftId": "194521b6-ce99-4bca-a5d1-b415b2aadb87"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "4c0756b9-66d4-426b-84dd-b22f45ebbe4e",
+        "result": {
+          "ok": true,
+          "value": {
+            "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/cardView",
+      "bytes": 292,
+      "sha256": "607b70dc86c818572d30d29c0cd25d2124a0b73cd379ed312e4379c96de24910",
+      "request": {
+        "type": "client-request",
+        "rpcId": "0b5df676-6549-4c8e-9018-0f75ffbbd1d3",
+        "method": "cluskit.ui/cardView",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "0b5df676-6549-4c8e-9018-0f75ffbbd1d3",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/actCard",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b",
+        "verb": "lock_and_start"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "df6b8230-1a33-4cd5-b43d-c16e3bfcb7b8",
+        "result": {
+          "ok": true,
+          "value": {
+            "status": "refused",
+            "reason": "unavailable"
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "0c23b632-5259-4840-ac46-0069a260e02e",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "16413411-1e1d-4728-ba07-eb1136a9d249",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/actCard",
+      "bytes": 325,
+      "sha256": "af4264784ccdaca5d49fb690053d8960c12cf30acdaec6a234e472ac6b1a5bd2",
+      "request": {
+        "type": "client-request",
+        "rpcId": "007eaa5d-bb1b-4546-b2f5-be2fa097850f",
+        "method": "cluskit.ui/actCard",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b",
+              "verb": "authorize_benchmark_work"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "007eaa5d-bb1b-4546-b2f5-be2fa097850f",
+        "result": {
+          "ok": true,
+          "value": {
+            "status": "refused",
+            "reason": "unavailable"
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/cardView",
+      "bytes": 292,
+      "sha256": "b174706625e2add3c4dd045a30b8fb11345c2689286a9464a1c14aa0d0d84fd4",
+      "request": {
+        "type": "client-request",
+        "rpcId": "b9334c8b-401f-43c9-a6d3-a7715b71dfbe",
+        "method": "cluskit.ui/cardView",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "b9334c8b-401f-43c9-a6d3-a7715b71dfbe",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "7177ad2e-fc33-41d8-a78a-f8f289c0c3d3",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "b437a4d6-54b6-40f2-b400-bf95c32a8118",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "ce40a18a-c8c2-4aab-99c3-d9acdc3e8d10",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "9fda54f7-6011-46ca-b6b7-c61e8567935e",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "cf0c08d8-82c9-4af2-b89a-30937d0d5479",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/state",
+      "bytes": 200,
+      "sha256": "caf769bb72ae337f0fcb4f9ec8a039fa49eceb677c316fd7761846a2aece2c82",
+      "request": {
+        "type": "client-request",
+        "rpcId": "90483e96-f261-4466-9fb9-8cc7db3f4d82",
+        "method": "cluskit.ui/state",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc"
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "90483e96-f261-4466-9fb9-8cc7db3f4d82",
+        "result": {
+          "ok": true,
+          "value": {
+            "assistantSessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+            "assistantId": "assistant-a3cbd154-4d88-4357-ad75-d0241d2e62aa",
+            "bindingRevision": 1,
+            "recovery": {
+              "quarantined": false,
+              "generation": 1
+            },
+            "pendingCount": 1,
+            "counts": {
+              "accepted": 0,
+              "running": 0,
+              "pending": 1
+            },
+            "items": [
+              {
+                "id": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+                "title": "P4 质量不足保留责任",
+                "status": "waiting_user",
+                "accepted": false,
+                "reason": "approval_required",
+                "controlIntent": "run",
+                "controlRevision": 1,
+                "revision": 1,
+                "anchorTurnId": null,
+                "updatedAt": 1796952565458,
+                "children": []
+              }
+            ],
+            "policy": {
+              "active": {
+                "mode": "staged_routing",
+                "router": "deepseek-official/deepseek-flash",
+                "worker": "deepseek-official/deepseek-flash",
+                "eval": null
+              },
+              "effectiveNext": {
+                "mode": "staged_routing",
+                "router": "deepseek-official/deepseek-flash",
+                "worker": "deepseek-official/deepseek-flash",
+                "eval": null
+              },
+              "revision": 1
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "native browser",
+      "method": "cluskit.ui/assistantTimeline",
+      "bytes": 222,
+      "sha256": "c4addb3f7215c63b2e0d899d3d28e874c03e21d40fd3770c3e8922f281d205f4",
+      "request": {
+        "type": "client-request",
+        "rpcId": "79a0831a-9b48-4c2d-898d-eeecbceb689e",
+        "method": "cluskit.ui/assistantTimeline",
+        "payload": {
+          "args": {
+            "request": {
+              "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+              "limit": 1
+            }
+          }
+        }
+      },
+      "status": 200,
+      "response": {
+        "type": "server-response",
+        "rpcId": "79a0831a-9b48-4c2d-898d-eeecbceb689e",
+        "result": {
+          "ok": true,
+          "value": {
+            "items": [],
+            "pendingCount": 0,
+            "unresolvedAttempts": []
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "b2d0cc98-344b-4624-a62d-c9a3d4aa5b9e",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source": "public owner API",
+      "method": "cluskit.ui/cardView",
+      "request": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b"
+      },
+      "response": {
+        "type": "server-response",
+        "rpcId": "f7f7f4c0-dd33-4c03-aa0f-bfcdbb8570d8",
+        "result": {
+          "ok": true,
+          "value": {
+            "action": "cluskit.benchmark.preview",
+            "title": "基准测试预演",
+            "brief": "核对资源、测项和预演摘要后再应用。",
+            "state": "open",
+            "actions": [
+              "authorize_benchmark_work",
+              "request_revise"
+            ],
+            "subject": {
+              "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9"
+            },
+            "facts": {
+              "protocol": 2,
+              "domainReady": false,
+              "profile": "p4-quality-negative",
+              "version": 1,
+              "required": 1,
+              "scopeNodes": 1,
+              "steps": [
+                {
+                  "name": "hpl",
+                  "targets": [
+                    "p4-isolated-node"
+                  ],
+                  "auditTargets": [
+                    "node:edb05551-68c5-45e9-8507-9598528212ec"
+                  ],
+                  "args": "{\"benchmark\":\"hpl\",\"mode\":\"single\",\"percent\":0.01,\"protocol\":\"ssh\"}",
+                  "risk": "destructive",
+                  "supported": true,
+                  "dependsOn": [],
+                  "expectedEffect": "采集该测项的真实测量结果。",
+                  "verification": "须按原始测量证据核验，作业退出不等于质量通过。",
+                  "mandatory": true
+                }
+              ],
+              "destructive": true,
+              "confirmationPhase": 0
+            }
+          }
+        }
+      }
+    }
+  ],
+  "checks": [
+    {
+      "phase": "trusted public inventory and explicit logical POD membership",
+      "assets": {
+        "node": "node:edb05551-68c5-45e9-8507-9598528212ec",
+        "podRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "connection": {
+          "connectionId": "7ccf2c6e-2613-403f-8298-d33612a64478",
+          "revision": 1
+        },
+        "plan": {
+          "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+          "revision": 1,
+          "nextScheduledAt": 1797004800000
+        },
+        "scan": {
+          "leaseId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+          "planId": "ab89df28-1f6a-4ab1-8a2b-a8e553fccd7f",
+          "requestKey": "p4-inventory-scan",
+          "remoteScanId": null,
+          "scheduledAt": 1796952564628,
+          "outcomeUnknown": true,
+          "coverage": null,
+          "settledAt": null,
+          "state": "pending_original_scan"
+        },
+        "admitted": {
+          "batchId": "16b7bf80-b2d9-436f-98bd-86cb4925de05",
+          "items": [
+            {
+              "candidateId": "candidate:15c9339f113b3116a049677ef768595af9ec4dbbb87d173ea1695380a81d3105",
+              "status": "admitted",
+              "objectRef": "node:edb05551-68c5-45e9-8507-9598528212ec",
+              "reason": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "phase": "published immutable quality profiles",
+      "profiles": {
+        "negative": {
+          "draft": {
+            "draftId": "3b003e48-439c-4c6b-84ff-6ef92f309e93",
+            "revision": 1
+          },
+          "published": {
+            "profileId": "p4-quality-negative",
+            "version": 1
+          }
+        },
+        "positive": {
+          "draft": {
+            "draftId": "52b4c471-6585-4480-9fac-c3c278bba87c",
+            "revision": 1
+          },
+          "published": {
+            "profileId": "p4-quality-positive",
+            "version": 1
+          }
+        }
+      }
+    },
+    {
+      "phase": "native owner creates a non-executing benchmark draft: P4 质量不足保留责任",
+      "saved": {
+        "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+        "snapshotDigest": "f630e386ebf9a83e71abe7864d23f646c3b3a69c54199f77f23801c979aa6044",
+        "draftId": "194521b6-ce99-4bca-a5d1-b415b2aadb87",
+        "profileId": "p4-quality-negative",
+        "version": 1,
+        "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "duplicate": false
+      },
+      "draftRequest": {
+        "sessionId": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "expectedBindingRevision": 1,
+        "name": "P4 质量不足保留责任",
+        "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "profileId": "p4-quality-negative",
+        "version": 1,
+        "requestKey": "3ee785b6-fdb2-4743-b788-1f799a323189"
+      },
+      "duplicateDraft": {
+        "taskId": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+        "snapshotDigest": "f630e386ebf9a83e71abe7864d23f646c3b3a69c54199f77f23801c979aa6044",
+        "draftId": "194521b6-ce99-4bca-a5d1-b415b2aadb87",
+        "profileId": "p4-quality-negative",
+        "version": 1,
+        "targetRef": "pod:18a496bf-fc59-4023-a6f9-8eda1f3a76a5",
+        "duplicate": true
+      },
+      "cardId": "cluskit-card-e1f76c24609ed1129edf7539a3a703d1cb308fcf4a2884cdeac94b8b44a34d4b",
+      "legacy": {
+        "status": "refused",
+        "reason": "unavailable"
+      },
+      "before": {
+        "commands": 0,
+        "work": 0,
+        "operations": 0,
+        "holds": 0
+      }
+    }
+  ],
+  "pageErrors": []
+}

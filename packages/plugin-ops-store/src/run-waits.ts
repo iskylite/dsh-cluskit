@@ -3,6 +3,42 @@ import type {Row,Sql} from './db.ts'
 import {assertAssistantDisplayIn,assertTaskAssistantIn} from './assistant-identity.ts'
 import type {WorkerReport} from './task-runs.ts'
 
+// Before this cleanup existed, stop invalidated the Run but left the Wait open.
+// Require the durable stop CAS and a single, still-unanswered local gate. Neither
+// approval nor remote completion can be inferred from a terminal task alone.
+// Only the approval read view also recognizes groups atomically closed by
+// this exact stop. The daemon and stop writer consider open groups only.
+export function stoppedLocalWaitsIn(d:Sql,taskId:string|null=null,view:'open'|'review'='open'){
+  return new Set(d.prepare(`SELECT g.group_id FROM run_wait_groups g
+    JOIN run_wait_members w ON w.group_id=g.group_id
+    JOIN task_runs r ON r.run_id=g.origin_run_id
+    JOIN tasks t ON t.id=r.task_id
+    JOIN control_records c ON c.task_id=t.id AND c.intent='stop' AND c.control_revision=t.control_revision
+    WHERE (? IS NULL OR t.id=?) AND t.task_kind='general' AND t.status='cancelled'
+      AND t.status_reason='stopped' AND t.control_intent='stop'
+      AND r.state='cancelled' AND r.control_revision+1=t.control_revision
+      AND r.contract_revision=t.current_contract_revision
+      AND (g.closed_at IS NULL OR (?='review' AND w.kind='approval' AND g.closed_at=c.created_at))
+      AND g.successor_run_id IS NULL AND g.version=1
+      AND w.state='open' AND w.target_version=1 AND w.satisfied_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM run_wait_members m WHERE m.group_id=g.group_id AND m.wait_id<>w.wait_id)
+      AND NOT EXISTS(SELECT 1 FROM run_wait_receipts x WHERE x.wait_id=w.wait_id)
+      AND (
+        (w.kind='user_input' AND g.success_stage='resume' AND EXISTS(
+           SELECT 1 FROM run_questions q WHERE q.wait_id=w.wait_id AND q.question_id=w.target_ref
+            AND q.run_id=r.run_id AND q.task_id=t.id AND q.version=w.target_version
+            AND q.control_revision=r.control_revision AND q.contract_revision=r.contract_revision
+            AND q.generation=r.generation AND q.state='pending' AND q.answered_at IS NULL))
+        OR (w.kind='approval' AND g.success_stage='action_verify' AND EXISTS(
+           SELECT 1 FROM action_wait_chains a JOIN action_reviews v ON v.review_id=a.review_id
+            WHERE a.group_id=g.group_id AND v.review_id=w.target_ref AND v.task_id=t.id AND a.operation_id IS NULL)))
+      AND NOT EXISTS(SELECT 1 FROM action_review_decisions x JOIN action_reviews v ON v.review_id=x.review_id
+                     WHERE v.task_id=t.id AND x.decision='approve')
+      AND NOT EXISTS(SELECT 1 FROM action_mandates x JOIN action_reviews v ON v.review_id=x.review_id WHERE v.task_id=t.id)
+      AND NOT EXISTS(SELECT 1 FROM action_reservations x JOIN action_plans p ON p.plan_id=x.plan_id WHERE p.task_id=t.id)
+      AND NOT EXISTS(SELECT 1 FROM ops_operations o WHERE o.task_id=t.id)`).all(taskId,taskId,view).map(x=>String(x.group_id)))
+}
+
 export interface RuntimeWaitSpec {kind:'external_operation'|'dependency'|'resource'|'time';targetRef:string;targetVersion:number;deadlineAt?:number}
 type Enqueue=(d:Sql,q:{taskId:string;causeKind:string;causeRef:string;causeVersion:number;stage:string;inputIds?:readonly string[]},now:number)=>string
 export function validateWaitsIn(d:Sql,run:Row,report:WorkerReport,now:number){

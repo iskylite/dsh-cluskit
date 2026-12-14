@@ -51,6 +51,26 @@ export function checkCard(key:Buffer,session:string,p:ActionCardProposal){
  if(decoded.session!==session||decoded.turn!==p.turn||decoded.cardId!==p.cardId||decoded.proof.action!==p.action)throw Error('card_origin_unverified')
  return decoded
 }
+const actionKey=(session:string,cardId:string,verb:string)=>'card:'+digest([session,cardId,verb])
+// Resolve a closed card against its own durable command, not the mutable batch:
+// another review can admit the remaining candidates after this one.
+function discoveryReceipt(ctx:Context,session:string,cardId:string,view:CardView){
+ const results=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT command_kind,result_json FROM asset_identity_commands
+  WHERE (request_key=? AND command_kind='admit_batch') OR (request_key=? AND command_kind='defer_batch')`)
+  .all(actionKey(session,cardId,'admit_selected'),actionKey(session,cardId,'defer')))
+ if(results.length!==1)return
+ const row=results[0]!,defer=row.command_kind==='defer_batch'
+ const receipt=z.object({batchId:z.string(),items:z.array(z.object({candidateId:z.string(),status:z.enum(['admitted','conflict','deferred'])})).min(1).max(250)})
+  .safeParse(JSON.parse(String(row.result_json)))
+ if(!receipt.success||receipt.data.batchId!==view.subject.batchId)return
+ const items=receipt.data.items,byId=new Map(items.map(i=>[i.candidateId,i.status]))
+ const candidates=z.array(z.object({id:z.string()}).catchall(z.json())).parse(view.facts.candidates)
+ if(items.length!==byId.size||items.some(i=>!candidates.some(c=>c.id===i.candidateId)||
+   (defer?i.status!=='deferred':i.status==='deferred')))return
+ const count=items.filter(i=>i.status===(defer?'deferred':'admitted')).length
+ view.facts={...view.facts,receipt:{defer,count,selected:items.length},
+  candidates:candidates.map(c=>({...c,receiptState:byId.get(c.id)??'unselected'}))}
+}
 const refuse=(reason:string):ActionCardResult=>({status:'refused',reason})
 const openPhases=['refreshed','applied_tool','revising','confirm_required','benchmark_previewed'] as const
 const closedDecision=(d:ActionCardDecision|undefined)=>d&&!openPhases.some(s=>s===d.phase)?d:undefined
@@ -112,7 +132,7 @@ export function installOpsCards(ctx:Context){
     if(q.state!=='open'||!q.actions.includes(verb))return refuse('unavailable')
     const live=cardAuthority(ctx,agent.session.id)
     if(live.quarantined||live.generation!==v.generation)return refuse('unavailable')
-    const result=await actOnCard(ctx,agent.session.id,v.proof,verb,payload,q,'card:'+digest([v.session,v.cardId,verb]),v.generation)
+    const result=await actOnCard(ctx,agent.session.id,v.proof,verb,payload,q,actionKey(v.session,v.cardId,verb),v.generation)
     const phase=v.proof.action==='cluskit.mcp.tool_review'&&result==='applied'?'applied_tool':result
     const d=record(agent,p,phase)
     return {status:'settled',decision:d}
@@ -412,6 +432,7 @@ export function installOpsCards(ctx:Context){
     if(!p)return null
     const view=await current(session,p)
     const old=projection.decisions[cardId]
+    if(old?.phase==='applied'&&view.action==='cluskit.discovery.review')discoveryReceipt(ctx,session,cardId,view)
     if(closedDecision(old)&&old)
      return {...view,state:old.phase==='expired'||old.phase==='requires_review'?'expired':'settled',actions:[]}
     return view

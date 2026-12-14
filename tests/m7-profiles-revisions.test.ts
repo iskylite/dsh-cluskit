@@ -102,6 +102,10 @@ describe('M7 G4 immutable profile and dual benchmark previews',()=>{
   const sync={...edit,syncCurrentValues:true,originalInstruction:'按现场核对值调整 HPL。\n保持同一节点。'}
   const p=f.revisions.previewRevision(sync)
   expect(p.originalInstruction).toBe(sync.originalInstruction)
+  expect(p.changes[0]).toMatchObject({before:{args:{percent:0.01}},next:{args:{percent:0.025}},changedTargets:['node']})
+  const only=f.revisions.previewRevision({...sync,stepEdits:[{stepId,args:{}}]}).changes[0]!
+  expect(only).toMatchObject({before:{args:{percent:0.01}},next:{args:{percent:0.01}},changedTargets:[]})
+  expect('before' in only&&only.before.inventoryDigest).not.toEqual(only.next.frozen?.inventoryDigest)
   expect(f.rows().runs[0]?.revision).toBe(1)
   f.db.writeTx(d=>d.exec("INSERT INTO physical_holds VALUES('held','physical:node','node','maintenance','another',1,1,NULL)"))
   expect(()=>f.revisions.reviseAccepted({...sync,snapshotDigest:p.snapshotDigest,requestKey:'blocked'})).toThrow('hold_conflict')

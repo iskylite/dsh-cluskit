@@ -1,4 +1,6 @@
+import type {AssistantPanel} from './assistant-panel.tsx'
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
+import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
 import {Button,Checkbox,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
@@ -7,14 +9,13 @@ import type {Context} from '@deepseek-ai/cordis'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {ActionCardBodyProps,ActionCardRegistry} from '@deepseek-ai/dsh-client-ui-action-cards/client'
 import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards/types'
-import type {PropsRuntime,InjectFace,PropsLocale,HostObservable,Translate} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {CardView,CardAction} from '../src/cards-domains.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
 import {BenchmarkChartView} from './chart-view.tsx'
 import {AssetTag,Tag} from './dock-pages.tsx'
-import {assistantOnly,type AssistantStore} from './model.ts'
+import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
 import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx'
-import type {CardRef} from './card-review.ts'
+import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
 import './biz-cards.css'
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
 type Body=ActionCardBodyProps<'actionCards'>
@@ -40,6 +41,12 @@ const obj=(v:Json|undefined):Record<string,Json>=>v!==null&&typeof v==='object'&
 const val=(v:Json|undefined,alt='未记录')=>typeof v==='number'||typeof v==='string'?String(v):alt
 const list=(v:Json|undefined)=>Array.isArray(v)?v.map(part=>val(part)):[]
 const candidates:Record<string,string>={ready:'可纳管',conflict:'需复核',admitted:'已纳管',deferred:'已暂缓',unreachable:'不可达'}
+const resultLabel=(row:Record<string,Json>)=>row.receiptState==='unselected'?'未选择':candidates[val(row.receiptState??row.state)]??'待核对'
+function DiscoveryResult({view}:{view:CardView}){
+ const r=obj(view.facts.receipt)
+ if(view.state!=='settled'||typeof r.count!=='number'||typeof r.selected!=='number')return null
+ return <p>本次已{r.defer?'暂缓':'纳管'} {r.count} 台 · 已选 {r.selected} 台 / 共 {val(view.facts.total)} 台</p>
+}
 const taskStates:Record<string,string>={active:'运行中',waiting_user:'待确认',completed:'已完成',cancelled:'已取消',interrupted:'已中断'}
 export function nativeCardPhaseFeedback(phase:string){
  if(phase==='rejected')return '本次操作已拒绝。'
@@ -105,8 +112,7 @@ export function BusinessSummary({view,phase,open}:{view:CardView;phase:string|un
   action==='cluskit.chart.metric_view'?val(f.title,''):''
  return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-cluskit-session-ui>
   <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={state==='open'?'blue':state==='settled'?'green':'amber'}/></header>
-  {summary&&<p>{summary}</p>}
-  <p>{view.brief}</p>
+  {action==='cluskit.discovery.review'&&state==='settled'&&f.receipt?<DiscoveryResult view={view}/>:summary&&<p>{summary}</p>}
   {state==='expired'?<p role="status">原依据已变化，这张卡片已失效。</p>:
    phase?<p role="status">{nativeCardPhaseFeedback(phase)}</p>:
    f.destructive===true&&state==='open'&&<p role="status">破坏性动作，须两次确认。</p>}
@@ -129,6 +135,80 @@ function BusinessBody({wire,sessionId,decision,open,watch,call}:{wire:Body['prop
  if(!view)return <div className="cluskit-card-untrusted" role="status">这条卡片无法核验，未提供可执行操作。</div>
  const phase=decision?.cardId===wire.cardId&&decision.action===view.action?decision.phase:undefined
  return <BusinessSummary view={view} phase={phase} open={()=>open({sessionId,cardId:wire.cardId,action:view.action})}/>
+}
+
+// The native proposal owns one surface (cardId === messageId). Only the
+// owner-bound cardView can supply candidates, versions and allowed verbs.
+// Each visible surface has its own intent; the detail pane shares only locks.
+function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
+ source:CardRef;gate:CardReviewGate;open:CardNavigation;watch:Set<CardUpdate>;inPane:()=>boolean;phase?:string|undefined
+}){
+ const {sessionId,cardId,action}=source
+ const [review,set]=useState<CardReview|null>(),[rev,reload]=useState(0),[notice,feedback]=useState('')
+ const [pending,wait]=useState(false),locked=useRef(false)
+ const [selected,choose]=useState<string[]>([])
+ useLayoutEffect(()=>{
+  const update:CardUpdate=r=>{if(r.cardId===cardId&&r.sessionId===sessionId&&r.action===action)reload(n=>n+1)}
+  watch.add(update)
+  return ()=>{watch.delete(update)}
+ },[watch,sessionId,cardId,action])
+ useLayoutEffect(()=>{
+  const controller=new AbortController()
+  const intent=gate.open({sessionId,cardId,action})
+  void gate.read(intent,controller.signal).then(next=>{
+   if(controller.signal.aborted)return
+   set(next)
+   choose([])
+  })
+  return ()=>{controller.abort();gate.clear()}
+ },[gate,sessionId,cardId,action,phase,rev])
+ if(review===undefined)return <p role="status">正在核验卡片来源…</p>
+ if(!review)return <p role="status">这条卡片无法核验，未提供可执行操作。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>重新核对</Button></p>
+ const {view,uncertain}=review,rows=arr(view.facts.candidates)
+ const ready=view.state==='open'&&!uncertain&&!inPane()&&!!view.subject.batchId&&
+  rows.length>0&&new Set(rows.map(r=>r.id)).size===rows.length&&rows.every(r=>
+   typeof r.id==='string'&&r.id&&typeof r.label==='string'&&r.label&&typeof r.state==='string'&&Object.hasOwn(candidates,r.state))
+ const can=(verb:string)=>ready&&!locked.current&&view.actions.includes(verb)&&selected.length>0&&
+  selected.every(id=>rows.some(row=>row.id===id&&(row.state==='ready'||(verb==='defer'&&row.state==='conflict'))))
+ const submit=async(verb:string)=>{
+  if(!can(verb))return
+  locked.current=true;wait(true)
+  try{
+   const result=await review.act(verb,{candidateIds:selected})
+   feedback(result.status==='refused'?'依据或授权已变化，请重新复核。':'')
+  }catch{feedback('未收到明确回执，请先核对原卡片。')}
+  finally{locked.current=false;wait(false);set(undefined);reload(n=>n+1)}
+ }
+ const openReview=view.state==='open'&&view.actions.length>0
+ return <div className="cluskit-business-card cluskit-discovery-surface" data-cluskit-session-ui>
+  <header data-testid="cluskit-business-card">
+   <h3>{view.title}</h3>
+   <Button size="sm" type="button" variant="ghost" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button>
+   <Tag label={openReview?'待确认':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
+  </header>
+  {!inPane()&&rows.length>0&&<table>
+   <thead><tr><th>设备</th><th>带内地址</th><th>{view.facts.receipt&&obj(view.facts.receipt).defer===false?'纳管结果':'复核结果'}</th></tr></thead>
+   <tbody>{rows.map(r=>{
+    const id=val(r.id),state=val(r.state)
+    return <tr key={id}>
+     <td>{openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
+      disabled={!ready||pending||!['conflict','ready'].includes(state)}
+      onChange={on=>choose(ids=>on?[...ids,id]:ids.filter(k=>k!==id))}/>:val(r.label)}</td>
+     <td>{val(r.address,'—')}</td>
+     <td>{r.receiptState?<Tag label={resultLabel(r)} tone={r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'}/>:resultLabel(r)}</td>
+    </tr>
+   })}</tbody>
+  </table>}
+  {!inPane()&&<DiscoveryResult view={view}/>}
+  {view.state==='expired'?<p role="status">原依据已变化，这张卡片已失效。请重新复核。</p>:
+   uncertain?<p role="status">未收到明确回执，不会重新发送。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>核对原回执</Button></p>:
+   notice?<p role="status">{notice}</p>:view.state==='settled'&&typeof view.facts.nextStep==='string'&&<p>{view.facts.nextStep}</p>}
+  {!inPane()&&openReview&&<footer aria-busy={pending}>
+   <span>已选 {selected.length} 台</span>
+   {['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
+    <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
+  </footer>}
+ </div>
 }
 
 export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&{call:Call}){
@@ -164,8 +244,10 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
    <PlanSteps steps={f.steps}/>
    {allow&&f.destructive===true&&<p role="status">{f.confirmationPhase===1?'首次确认已保存。最终确认后才会启动整组动作。':'这组动作包含破坏性操作；首次确认不会启动。'}</p>}
   </>}
-  {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><Checkbox label={val(r.label)} checked={checked.includes(id)} disabled={!allow||inFlight||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/>
-   <Tag label={candidates[val(r.state)]??'待核对'} tone={r.state==='conflict'?'amber':'gray'}/><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
+  {action==='cluskit.discovery.review'&&<DiscoveryResult view={view}/>}
+  {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><Checkbox label={val(r.label)} checked={allow?checked.includes(id):!!r.receiptState&&r.receiptState!=='unselected'} disabled={!allow||inFlight||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/>
+   <Tag label={resultLabel(r)} tone={r.receiptState==='admitted'?'green':(r.receiptState??r.state)==='conflict'?'amber':'gray'}/><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
+   {typeof r.address==='string'&&<small>带内地址：{val(r.address)}</small>}
    <small>位置：{val(r.location??r.assetRef,'未配置')}</small></li>})}</ul>}
   {action==='cluskit.benchmark.preview'&&<>
    <Facts entries={[
@@ -194,6 +276,9 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
     {arr(f.actionSteps).length>0&&<><h4>动作预演</h4><PlanSteps steps={f.actionSteps}/></>}
     {f.domainReady===false&&<p>授权后才会生成本次完整预演，尚未发送设备请求。</p>}
     {allow&&f.domainReady===true&&f.destructive===true&&<p role="status">{f.confirmationPhase===1?'首次确认已保存。最终确认后才会启动整组基准动作。':'本次预演包含破坏性动作；首次确认不会启动。'}</p>}
+    {allow&&f.domainReady===true&&f.confirmationPhase===1&&view.actions.includes('approve_benchmark_work_final')&&
+     arr(f.actionSteps).some(step=>step.action==='benchmark.execute'&&step.risk==='destructive')&&
+     <p role="status">助手未核对节点上的其他作业。请逐台确认空闲后再启动；更换节点需重新预演。</p>}
    </>:arr(f.steps).map((step,index)=><p key={index}>{val(step.name)}{typeof step.targets==='number'?' · '+step.targets+' 个目标':''}</p>)}
    {typeof f.reason==='string'&&<p>{f.reason}</p>}
    {typeof f.digest==='string'&&<OpsDisclosure title="预演依据"><Facts entries={[["预演校验值",f.digest]]}/></OpsDisclosure>}
@@ -230,59 +315,60 @@ function diffText(v:Json):string {
  return ''
 }
 
-type Tail=PropsRuntime<'conversation.chat.turnTail'>
-const seat='conversation.chat.turnTail' as const,nativeId='@deepseek-ai/dsh-client-ui-action-cards'
-type StdInjected={sessionId:SessionId;hooks:{bodies:HostObservable<ReadonlyMap<string,{locale:string;render:(p:Omit<Body,'t'>,t:Translate)=>ReactNode}>>};bind:(s:string)=>Translate;act:(cardId:Body['proposal']['cardId'],verb:string,payload?:ActionCardFields)=>ReturnType<Body['act']>}
-type NativeProps=Tail&PropsLocale<'actionCards'>&InjectFace<StdInjected>
-/** The pinned slot is a LIST. Decorate just the native card entry; unrelated
- * tags, native cards and other turn-tail contributions keep their original reader. */
-export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call){
+// DSH hides the action-card fence visually but its native copy action
+// concatenates raw closing blocks. Give only the assistant panel's card
+// footer the public brief. The projection and turn reader stay untouched.
+export function withCardTail<P extends object>(View:ComponentType<P>){
+ return function AssistantCardTail(props:P){
+  const {node}=props as unknown as {node:ChatNode<'turn-tail'>}
+  const {closing}=node.data
+  if(!closing?.finalNode.messageId?.startsWith('cluskit-card-'))return <View {...props}/>
+  const text=closing.blocks.flatMap(block=>block.kind==='text'?[block.text]:[]).join('')
+  const fence=text.indexOf('```action-card')
+  const blocks=[{kind:'text' as const,text:fence<0?'':text.slice(0,fence).trimEnd()}]
+  return <View {...props} node={{...node,data:{...node.data,closing:{...closing,blocks}}}}/>
+ }
+}
+
+// Only register our action bodies. The host retains its own turn reader and card frame.
+export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,assistant?:AssistantPanel){
  const registry=ctx.get('actionCards') as unknown as ActionCardRegistry
- const watch=new Set<CardUpdate>()
+ const watch=new Set<CardUpdate>(),locks=new CardReviewLocks()
+ let detail:CardRef|undefined
+ const visible=(ref:CardRef)=>{
+  detail=ref
+  for(const listener of watch)listener(ref)
+  return ()=>{
+   if(detail===ref)detail=undefined
+   for(const listener of watch)listener(ref)
+  }
+ }
  const open:CardNavigation=ctx.get('sidebarRight')&&ctx.get('sidebarRightTabs')?
   installCardReviewPane(ctx,store,call,props=><ReviewBody {...props} call={call} refresh={message=>{
    for(const listener of watch)listener(props.source)
    props.refresh(message)
-  }}/>):()=>false
+  }}/>,assistant,{locks,visible}):()=>false
  for(const action of Object.keys(labels)){
   // The provider outlives this plugin on HMR. Its returned disposer must be owned here.
-  ctx.effect(()=>registry.register({action,locale:'actionCards',Body:(p:Body)=><BusinessBody key={JSON.stringify([p.sessionId,p.proposal.cardId,p.proposal.action])} sessionId={p.sessionId} wire={p.proposal} decision={p.decision} open={open} watch={watch} call={call}/>}), `Cluskit: native card body ${action}`)
+  ctx.effect(()=>registry.register({action,locale:'actionCards',Body:function CluskitAction(p:Body){
+   const snap=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+   const [gate]=useState(()=>new CardReviewGate(store.snapshot,(assistant?.mounted??ctx.sidebarRight.mounted).getSnapshot,call,locks))
+   if(!assistantOnly(snap)||snap.current!==p.sessionId||p.proposal.action!==action)return null
+   // Deliberately omit the model-provided summary and verb labels.
+   const key=JSON.stringify([p.sessionId,p.proposal.cardId,action,snap.data?.assistantId,snap.data?.bindingRevision,
+    snap.data?.recovery.generation,snap.data?.recovery.quarantined,snap.phase])
+   return <div data-cluskit-surface={p.proposal.cardId} key={key}>
+    {action==='cluskit.discovery.review'?
+     <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
+      phase={p.decision?.phase} open={open} watch={watch}
+      inPane={()=>detail?.sessionId===p.sessionId&&detail.cardId===p.proposal.cardId}/>:
+     <BusinessBody sessionId={p.sessionId} wire={p.proposal} decision={p.decision} open={open} watch={watch} call={call}/>}
+   </div>
+  }}), `Cluskit: native card body ${action}`)
  }
- ctx.effect(()=>ctx.slots.inject(seat,()=>{
-  let remove:(()=>void)|undefined,previous:unknown,active=true
-  const sync=()=>{
-   if(!active)return
-   const native=ctx.slots.entries(seat).find(e=>e.options.id===nativeId&&e.module===nativeId)
-   if(!native||native===previous)return
-   previous=native
-   remove?.()
-   const Original=native.component as ComponentType<NativeProps>
-   const nativeInject=native.inject as unknown as (id:SessionId)=>StdInjected
-   remove=ctx.slots.register({name:seat,id:nativeId,order:native.options.order??0,priority:-15,locale:'actionCards',inject:nativeInject},(p:NativeProps)=>{
-    const snap=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
-    const projection=p.useProjection('actionCards')
-    const proposal=Object.values(projection?.proposals??{}).filter(c=>c.turn===p.turn.turn).sort((a,b)=>a.cardId.localeCompare(b.cardId))[0]
-    if(!proposal||!proposal.action.startsWith('cluskit.'))return <Original {...p}/>
-    if(!assistantOnly(snap)||snap.current!==p.sessionId||!Object.hasOwn(labels,proposal.action)||p.turn.end===undefined||p.turn.data.get('turn-tail')?.closing==null)return null
-    return <ReservedCard key={JSON.stringify([snap.data?.assistantId,snap.data?.bindingRevision,snap.data?.recovery.generation,snap.data?.recovery.quarantined])} {...p} proposal={proposal} decision={projection?.decisions[proposal.cardId]}/>
-   })
-  }
-  sync()
-  const unsub=ctx.slots.subscribe(seat,()=>queueMicrotask(sync))
-  return ()=>{active=false;unsub();remove?.()}
- }), 'Cluskit: reserved action-card reader')
-}
-function ReservedCard(p:NativeProps&{proposal:Body['proposal'];decision:Body['decision']}){
- const body=p.useBodies(map=>map.get(p.proposal.action))
- if(!body)return null
- // Never display untrusted Markdown's title, brief, URLs or verb labels.
- const title=labels[p.proposal.action as CardAction]
- return <section className="cluskit-card-frame" data-action-card={p.proposal.cardId} data-action={p.proposal.action} aria-label={title}>{body.render({
-   sessionId:p.sessionId,proposal:p.proposal,decision:p.decision,summary:null,fallback:null,Folded:({text})=><p>{text}</p>,
-   act:(verb,payload)=>p.act(p.proposal.cardId,verb,payload)},p.bind(body.locale))}</section>
 }
 type Source={label:string;request:{sessionId:string;action:CardAction;[key:string]:string}}
-export function CardSources({call,sessionId,tasks}:{call:Call;sessionId:string;tasks:readonly {id:string;title:string}[]}){
+export function CardSources({call,sessionId,tasks}:{call:Call;sessionId:string;tasks:readonly {id:string;title:string;titleOrdinal?:number}[]}){
  const [selected,change]=useState(''),taskId=tasks.find(t=>t.id===selected)?.id
  const [open,toggle]=useState(false),[sources,set]=useState<Source[]|null>(null),[busy,wait]=useState(false),[notice,feedback]=useState('')
  const [draftOpen,setDraftOpen]=useState(false),[reviewOpen,setReviewOpen]=useState(false)
@@ -293,7 +379,7 @@ export function CardSources({call,sessionId,tasks}:{call:Call;sessionId:string;t
  },[open,sessionId,taskId,call])
  return <><OpsDisclosure className="cluskit-card-sources" onOpenChange={toggle} title="在会话中查看">
   {open&&<div className="cluskit-dock-actions"><Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setDraftOpen(true)}>新建基准任务</Button><Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setReviewOpen(true)}>审核当前基准执行端</Button></div>}
-  {open&&tasks.length>0&&<DshSelect label="关联事项" value={taskId??''} onChange={change} options={[{value:'',label:'发现与连接'},...tasks.map(t=>({value:t.id,label:t.title+' · #'+t.id}))]}/>}
+  {open&&tasks.length>0&&<DshSelect label="关联事项" value={taskId??''} onChange={change} options={[{value:'',label:'发现与连接'},...tasks.map(t=>({value:t.id,...taskOption(t)}))]}/>}
   {open&&!sources&&!notice&&<p>正在读取可用事项…</p>}{sources?.length===0&&<p>当前没有需要展示的卡片。</p>}
   {sources?.map(r=><Button key={JSON.stringify(r.request)} type="button" variant="outline" size="sm" disabled={busy} onClick={async()=>{wait(true);feedback('')
     try{await call('offerCard',r.request);feedback('卡片已加入会话。')}catch{feedback('未能出示卡片，请检查原事项。')}finally{wait(false)}

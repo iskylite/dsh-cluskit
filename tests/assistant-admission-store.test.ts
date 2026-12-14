@@ -1,6 +1,6 @@
 import {latestSchemaVersion} from '../packages/plugin-ops-store/src/migrations.ts'
 import {afterEach,describe,expect,it} from 'vitest'
-import {mkdtempSync,readFileSync,rmSync} from 'node:fs'
+import {mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs'
 import {DatabaseSync} from 'node:sqlite'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -227,4 +227,62 @@ it('migrates a nonempty schema12 database without manufacturing historical assis
  expect(db.readTx(d=>d.prepare('SELECT id,session_id,requirements,status FROM tasks').all())).toEqual([{id:'old-task',session_id:'old-session',requirements:'original requirement',status:'interrupted'}])
  expect(count(db,'assistant_sources')).toBe(0);expect(count(db,'assistant_inputs')).toBe(0);expect(count(db,'assistant_input_ownership')).toBe(0)
  expect(inbox.admit(q).state).toBe('pending_route')
+})
+
+describe('Router conversation and task receipts',()=>{
+ it('stores one bounded reply per decision without any task, run, ownership or operation',()=>{
+  const {db,inbox}=setup(),{inputId}=inbox.admit({...q,content:'你好'})
+  const request={sessionId:'assistant',requestKey:'hello',decisions:[{inputId,kind:'reply' as const,reply:'你好！'}]}
+  for(const fields of [{reply:' '},{reply:'😀'.repeat(4097)},{taskId:'other'},{controlIntent:'stop' as const},{benchmarkDraft:true as const}]){
+   expect(()=>inbox.commit({...request,decisions:[{...request.decisions[0]!,...fields}]})).toThrow('invalid_assistant')
+  }
+  expect(inbox.commit(request).results).toMatchObject([{inputId,kind:'reply'}])
+  expect(inbox.commit(request).duplicate).toBe(true)
+  expect(inbox.pending('assistant')).toEqual([])
+  expect(inbox.outbox('assistant').map(x=>x.content)).toEqual(['你好','你好！'])
+  for(const table of ['tasks','task_runs','assistant_input_ownership','ops_operations'])expect(count(db,table)).toBe(0)
+ })
+ it('commits a mixed explanation and assignment once, using runtime receipts for business intents',()=>{
+  const {db,inbox}=setup(),{inputId}=inbox.admit({...q,content:'先解释 RDMA，再帮我排查节点 A 的网络'})
+  const request={sessionId:'assistant',requestKey:'mixed',decisions:[{inputId,intents:[
+   {kind:'reply' as const,quote:'先解释 RDMA',reply:'RDMA 指远程直接内存访问。'},
+   {kind:'accept' as const,quote:'再帮我排查节点 A 的网络',title:'节点 A 网络排查',reply:'已完成排查。'}
+  ]}]}
+  const taskId=inbox.commit(request).results[1]!.taskId!
+  expect(inbox.commit(request).duplicate).toBe(true)
+  const extra=inbox.admit({...q,clientMessageId:'extra',content:'补充材料'})
+  inbox.commit({sessionId:'assistant',requestKey:'extra',decisions:[{inputId:extra.inputId,kind:'attach',taskId,expectedRevision:1,expectedControlRevision:1,reply:'已批准作业。'}]})
+  expect(inbox.outbox('assistant').filter(x=>x.kind==='reply').map(x=>x.content)).toEqual(['RDMA 指远程直接内存访问。','已创建任务，等待处理。','已保存补充材料。'])
+  expect(db.readTx(d=>d.prepare('SELECT requirements FROM tasks').all())).toEqual([{requirements:'再帮我排查节点 A 的网络'}])
+  expect(count(db,'ops_operations')).toBe(0)
+ })
+})
+
+it('upgrades nonempty v37 intents with their replay keys, immutable receipts and foreign keys',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'assistant-v37-'));cleanup.push(()=>rmSync(dir,{recursive:true,force:true}))
+ const file=join(dir,'ops.db'),raw=new DatabaseSync(file)
+ try{
+  const migrations=new URL('../packages/plugin-ops-store/migrations/',import.meta.url)
+  for(const name of readdirSync(migrations).filter(f=>/^\d{3}_/.test(f)&&Number(f.slice(0,3))<=37).sort()){
+   raw.exec(readFileSync(new URL(name,migrations),'utf8'))
+   raw.prepare('INSERT INTO schema_migrations VALUES(?,1,?)').run(Number(name.slice(0,3)),name)
+  }
+  raw.exec("INSERT INTO mcp_session_authority VALUES(1,'assistant')")
+ }finally{raw.close()}
+ const old=new OpsDatabase(file,false),inbox=new AssistantInbox(old)
+ const {inputId}=inbox.admit(q)
+ const request={sessionId:'assistant',requestKey:'old',decisions:[{inputId,intents:[{kind:'clarify' as const,quote:q.content,reply:'哪个节点？'}]}]}
+ const receipt=inbox.commit(request),timeline=inbox.timeline('assistant')
+ old.close()
+ const upgraded=setup(file,false)
+ expect(upgraded.db.schemaVersion()).toBe(latestSchemaVersion)
+ expect(upgraded.inbox.commit(request)).toEqual({...receipt,duplicate:true})
+ expect(upgraded.inbox.timeline('assistant')).toEqual(timeline)
+ expect(()=>upgraded.db.writeTx(d=>d.exec("UPDATE assistant_intents SET kind='reply'"))).toThrow('immutable_assistant_intent')
+ expect(()=>upgraded.db.writeTx(d=>d.exec("DELETE FROM assistant_intents"))).toThrow('retained_assistant_intent')
+ expect(()=>upgraded.db.writeTx(d=>d.exec("INSERT OR REPLACE INTO assistant_intents SELECT * FROM assistant_intents"))).toThrow('immutable_assistant_intent')
+ const next=upgraded.inbox.admit({...q,content:'你好',clientMessageId:'new'})
+ upgraded.inbox.commit({sessionId:'assistant',requestKey:'new',decisions:[{inputId:next.inputId,kind:'reply',reply:'你好！'}]})
+ const verify=new DatabaseSync(file,{readOnly:true})
+ try{expect(verify.prepare('PRAGMA foreign_key_check').all()).toEqual([])}finally{verify.close()}
 })

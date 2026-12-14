@@ -1,0 +1,608 @@
+{
+  "version": 1,
+  "at": "2026-12-10T18:47:47.669Z",
+  "node": "v24.22.3",
+  "dsh": "0.2.3-alpha.4",
+  "mcp": {
+    "at": "2026-12-10T18:47:47.672Z",
+    "scope": "205 read-only version, Gateway catalog refresh and runc_exec schema; no job execution",
+    "expectedVersion": "0.1.1-acceptance-25.20261211+workspace0ccd6fea17e4",
+    "version": "clusmcp 0.1.1-acceptance-25.20261211+workspace0ccd6fea17e4 (built 2026-12-10T18:22:50Z)",
+    "catalog": {
+      "connectionId": "0e04caea-faf4-42da-a772-6a58caa81828",
+      "revision": 1,
+      "tools": [
+        {
+          "name": "clus_call_action",
+          "digest": "64c3afd18f3fb5b3f6128cc70a81e2070e3edd123146dc80862391ed3d8b9d57",
+          "schemaError": null
+        },
+        {
+          "name": "clus_call_readonly",
+          "digest": "daa8c160a6a5506768033bab2e1587170ec1857673802cb9b145351a72a4a9af",
+          "schemaError": null
+        },
+        {
+          "name": "clus_domains",
+          "digest": "fb44a97fe30be52b582482fbbcdeb3d95cc6d840ec11d523c50b9b63ddff5b21",
+          "schemaError": null
+        },
+        {
+          "name": "clus_enable_domain",
+          "digest": "ea4e07432a6e864608cfa46a9635b0db6d6e61e849315b6f359c02c9fc4b7d56",
+          "schemaError": null
+        },
+        {
+          "name": "clus_search_tools",
+          "digest": "de69fc04725dcb37e76cab0355c9d8b176938f1ee569dceed91124cd593f8e36",
+          "schemaError": null
+        },
+        {
+          "name": "clus_tool_schema",
+          "digest": "dd0c2683a7637a9f17acf7ef719c383070eb597a88201ea5f3d3bfff9622c815",
+          "schemaError": null
+        },
+        {
+          "name": "skill_get",
+          "digest": "861fc08c210cc0de2aa1a9570aab4185c8c0a89eea600c7d497af9101519c9c4",
+          "schemaError": null
+        },
+        {
+          "name": "skill_list",
+          "digest": "9ba8eff470ecf57c560f6df98d6d924acbe8184a42fce4735ef000d9ecbe91d7",
+          "schemaError": null
+        },
+        {
+          "name": "skill_read_file",
+          "digest": "a4c36795fb2adcc20f050d48c8bdd153ae79094fb0748270ee22693d69ae1837",
+          "schemaError": null
+        },
+        {
+          "name": "task_artifacts",
+          "digest": "4fefa067ca3ad6ddff4c90e5af74d62517d519fbb230805001e0860e02e29cdf",
+          "schemaError": null
+        },
+        {
+          "name": "task_cancel",
+          "digest": "83435d727d54704b4ddd02e940385e8059f2f99d5b4e85c7ffa1bbb0a015de5e",
+          "schemaError": null
+        },
+        {
+          "name": "task_list",
+          "digest": "881d027658fb1e607dd61f712ac245472c062ad0610eda0a756271c211e0dc18",
+          "schemaError": null
+        },
+        {
+          "name": "task_recover",
+          "digest": "7fab62c7670580becd834b5da545c7e24be2d2d95c21a382908a49f21ce6ad2a",
+          "schemaError": null
+        },
+        {
+          "name": "task_status",
+          "digest": "c66eb6f37cc751e2b7b08b38898000461cadcabf96d4d119f2a231123ebc5297",
+          "schemaError": null
+        },
+        {
+          "name": "task_stream",
+          "digest": "e38b14c5ab32f7c14e2e5f187e4811ce67674322aecf2e218ef0e7a89286ab34",
+          "schemaError": null
+        },
+        {
+          "name": "task_topo",
+          "digest": "f2f5226d6da3f39a6bf4f13b526a263d4f1fcc43e4296fe791c29458cf809100",
+          "schemaError": null
+        }
+      ]
+    },
+    "domains": {
+      "callId": "c237adb5-7d73-42b2-bda0-5156bf55ee60",
+      "truncated": false,
+      "sha256": "2171db7cc1d653aee3caef8bbaa6a74a8ec70175c3a4870da333cf4c7306b5de",
+      "value": {
+        "clussoft_write_enabled": false,
+        "domains": [
+          {
+            "available": true,
+            "description": "Run commands, transfer files, discover assets, probe connectivity, and manage Star and SSH Tree execution",
+            "enabled": false,
+            "id": "clusconf.exec",
+            "readonly_count": 10,
+            "tool_count": 19,
+            "unavailable_reason": "",
+            "upstream": "clusconf"
+          },
+          {
+            "available": true,
+            "description": "Inspect and apply node, firmware, BMC, network, switch, and service baselines",
+            "enabled": false,
+            "id": "clusconf.config",
+            "readonly_count": 15,
+            "tool_count": 32,
+            "unavailable_reason": "",
+            "upstream": "clusconf"
+          },
+          {
+            "available": true,
+            "description": "Manage out-of-band power and boot, store site credentials, inspect topology, and deploy Cluskit2",
+            "enabled": false,
+            "id": "clusconf.oob",
+            "readonly_count": 1,
+            "tool_count": 9,
+            "unavailable_reason": "",
+            "upstream": "clusconf"
+          },
+          {
+            "available": true,
+            "description": "Inspect benchmark recipes and hardware, run diagnostics and benchmarks, and collect benchmark results",
+            "enabled": false,
+            "id": "clusbench.core",
+            "readonly_count": 2,
+            "tool_count": 5,
+            "unavailable_reason": "",
+            "upstream": "clusbench"
+          },
+          {
+            "available": true,
+            "description": "Run and inspect OCI workloads and manage their case, image, model, and dataset assets",
+            "enabled": false,
+            "id": "clusbench.runc",
+            "readonly_count": 12,
+            "tool_count": 27,
+            "unavailable_reason": "",
+            "upstream": "clusbench"
+          },
+          {
+            "available": true,
+            "description": "Query Slurm and GridView and manage scheduler status, fault recovery, and AC power",
+            "enabled": false,
+            "id": "clusops",
+            "readonly_count": 4,
+            "tool_count": 9,
+            "unavailable_reason": "",
+            "upstream": "clusops"
+          },
+          {
+            "available": true,
+            "description": "Inspect Conda packages, channels, groups, and the installed ledger, and perform enabled software changes",
+            "enabled": false,
+            "id": "clussoft",
+            "readonly_count": 6,
+            "tool_count": 6,
+            "unavailable_reason": "",
+            "upstream": "clussoft"
+          }
+        ],
+        "euid": 0,
+        "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+        "mode": "progressive",
+        "protocol_mode": "2026-07-28"
+      },
+      "serverInfo": {
+        "name": "clusmcp",
+        "version": "0.1.1-acceptance-25.20261211+workspace0ccd6fea17e4"
+      }
+    },
+    "schema": {
+      "callId": "ed535bb2-b6b6-47a4-9aab-30f66b8c09ed",
+      "truncated": false,
+      "sha256": "dcef919637a25469026b1482d39a38f4b3eb17b69f05a18ff707f5a52aa4e867",
+      "value": {
+        "tools": [
+          {
+            "annotations": {
+              "readOnlyHint": false,
+              "destructiveHint": false
+            },
+            "description": "Run a registered case or start a new OCI container with command. Set dry_run=true to preview the execution plan. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.",
+            "domain": "clusbench.runc",
+            "inputSchema": {
+              "additionalProperties": false,
+              "properties": {
+                "accel": {
+                  "description": "Selected accelerators",
+                  "type": "string"
+                },
+                "args": {
+                  "description": "Workload environment assignments",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "auto_devices": {
+                  "description": "Discover accelerators and RDMA devices",
+                  "type": "boolean"
+                },
+                "auto_host_configs": {
+                  "description": "Mount host resolver and timezone configuration",
+                  "type": "boolean"
+                },
+                "auto_import": {
+                  "description": "Explicitly import additional HPC container defaults and host dependencies",
+                  "type": "boolean"
+                },
+                "baseline_file": {
+                  "description": "Baseline rules file",
+                  "type": "string"
+                },
+                "baseline_scope": {
+                  "description": "Evaluate all rounds, average, or minimum",
+                  "type": "string"
+                },
+                "baselines": {
+                  "description": "Performance baseline rules",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "case": {
+                  "description": "Registered case name",
+                  "type": "string"
+                },
+                "command": {
+                  "description": "Container command and arguments",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "connect_timeout": {
+                  "description": "SSH connection timeout in seconds",
+                  "maximum": 3600,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "cpus": {
+                  "description": "CPU quota in cores",
+                  "type": "number"
+                },
+                "d_nodes": {
+                  "description": "Decode groups separated by semicolons",
+                  "type": "string"
+                },
+                "dataset": {
+                  "description": "Dataset asset references",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "dcu": {
+                  "description": "Selected Hygon DCUs",
+                  "type": "string"
+                },
+                "device": {
+                  "description": "Explicit device mappings",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "dry_run": {
+                  "description": "Validate and return the effective plan without launching",
+                  "type": "boolean"
+                },
+                "entrypoint": {
+                  "description": "Override the OCI image entrypoint",
+                  "type": "string"
+                },
+                "env": {
+                  "description": "Workload environment assignments",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "env_file": {
+                  "description": "Workload environment files",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "exclude": {
+                  "description": "Nodes to exclude",
+                  "type": "string"
+                },
+                "execute_timeout": {
+                  "description": "Execution timeout in seconds",
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "fallback_direct": {
+                  "description": "Allow direct download as fallback (default false)",
+                  "type": "boolean"
+                },
+                "fallback_p2p": {
+                  "description": "Retry failed downloads from a completed node over P2P (default true)",
+                  "type": "boolean"
+                },
+                "fanout": {
+                  "description": "Parallel node connections",
+                  "maximum": 1024,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "ftp_password": {
+                  "description": "Write-only FTP password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "ftp_user": {
+                  "description": "Write-only FTP username",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "gpu": {
+                  "description": "Selected NVIDIA GPUs",
+                  "type": "string"
+                },
+                "hf_token": {
+                  "description": "Write-only Hugging Face token",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "hostfile": {
+                  "description": "Host list file on the controller",
+                  "type": "string"
+                },
+                "idempotency_key": {
+                  "description": "Return the existing task for the same submission",
+                  "type": "string"
+                },
+                "image": {
+                  "description": "OCI image, cache name, or local: root filesystem",
+                  "type": "string"
+                },
+                "image_pull": {
+                  "description": "Image pull policy",
+                  "type": "string"
+                },
+                "init_only": {
+                  "description": "Prepare containers without starting workloads",
+                  "type": "boolean"
+                },
+                "init_script": {
+                  "description": "Local initialization scripts",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "insecure_registry": {
+                  "description": "Use HTTP for the registry",
+                  "type": "boolean"
+                },
+                "ipc": {
+                  "description": "IPC namespace mode",
+                  "type": "string"
+                },
+                "iters": {
+                  "description": "Number of workload iterations",
+                  "maximum": 100000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "keep": {
+                  "description": "Keep containers for this MCP session after the workload exits",
+                  "type": "boolean"
+                },
+                "launch_mode": {
+                  "description": "Workload launch mode",
+                  "type": "string"
+                },
+                "memory": {
+                  "description": "Maximum memory size",
+                  "type": "string"
+                },
+                "model": {
+                  "description": "Model asset references",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "ms_token": {
+                  "description": "Write-only ModelScope token",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "multi": {
+                  "description": "Coordinate selected nodes as one group",
+                  "type": "boolean"
+                },
+                "no_sshd": {
+                  "description": "Disable the container SSH server",
+                  "type": "boolean"
+                },
+                "nodes": {
+                  "description": "Linux targets or node-set expression",
+                  "type": "string"
+                },
+                "numa": {
+                  "description": "Host NUMA nodes",
+                  "type": "string"
+                },
+                "p_nodes": {
+                  "description": "Prefill groups separated by semicolons",
+                  "type": "string"
+                },
+                "pd_topology": {
+                  "description": "Controller path to a PD topology file",
+                  "type": "string"
+                },
+                "pids_limit": {
+                  "description": "Process limit",
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "port": {
+                  "description": "Node SSH port (1–65535). Omit to use the target or site SSH port.",
+                  "maximum": 65535,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "privileged": {
+                  "description": "Use the privileged security profile",
+                  "type": "boolean"
+                },
+                "protocol": {
+                  "description": "Remote node worker protocol. Use ssh or omit to use the site configuration.",
+                  "enum": [
+                    "ssh"
+                  ],
+                  "type": "string"
+                },
+                "proxy": {
+                  "description": "HTTP(S) proxy for asset downloads",
+                  "type": "string"
+                },
+                "registry": {
+                  "description": "Default OCI registry",
+                  "type": "string"
+                },
+                "registry_password": {
+                  "description": "Write-only OCI registry password",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "registry_user": {
+                  "description": "Write-only OCI registry username",
+                  "type": "string",
+                  "writeOnly": true
+                },
+                "resume": {
+                  "description": "Resume a prepared task ID",
+                  "type": "string"
+                },
+                "revision": {
+                  "description": "Model repository revision",
+                  "type": "string"
+                },
+                "router_node": {
+                  "description": "Router node",
+                  "type": "string"
+                },
+                "save_spec": {
+                  "description": "Save the effective redacted spec",
+                  "type": "string"
+                },
+                "security": {
+                  "description": "Container security profile",
+                  "type": "string"
+                },
+                "shm_size": {
+                  "description": "Private shared memory size",
+                  "type": "string"
+                },
+                "source_node": {
+                  "description": "Node from which to resolve the asset",
+                  "type": "string"
+                },
+                "spec": {
+                  "description": "Controller path to a reusable execution spec",
+                  "type": "string"
+                },
+                "ssh_backend": {
+                  "description": "SSH backend: system uses OpenSSH and internal or go uses the built-in client.",
+                  "type": "string"
+                },
+                "sshd": {
+                  "description": "Require the container SSH server to start successfully",
+                  "type": "boolean"
+                },
+                "sshd_port": {
+                  "description": "Container SSH server port",
+                  "maximum": 65535,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "store_root": {
+                  "description": "Node-local runtime storage root",
+                  "type": "string"
+                },
+                "sync": {
+                  "description": "Wait for completion when true. Defaults to false and returns the task_id immediately.",
+                  "type": "boolean"
+                },
+                "sync_mode": {
+                  "default": "hub-p2p",
+                  "description": "Asset synchronization strategy. hub-p2p (default) acquires once and distributes via P2P. node-direct acquires on each node. p2p-only requires a P2P source.",
+                  "enum": [
+                    "hub-p2p",
+                    "node-direct",
+                    "p2p-only"
+                  ],
+                  "type": "string"
+                },
+                "task_id": {
+                  "description": "Optional exact archive ID",
+                  "type": "string"
+                },
+                "ulimit": {
+                  "description": "Process resource limits",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "user": {
+                  "description": "Container user or UID",
+                  "type": "string"
+                },
+                "volume": {
+                  "description": "Container bind mounts",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "weights": {
+                  "description": "Model asset references",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "workdir": {
+                  "description": "Container working directory",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "name": "runc_exec",
+            "recommended_proxy": "clus_call_action"
+          }
+        ]
+      },
+      "serverInfo": {
+        "name": "clusmcp",
+        "version": "0.1.1-acceptance-25.20261211+workspace0ccd6fea17e4"
+      }
+    },
+    "autoImport": {
+      "description": "Explicitly import additional HPC container defaults and host dependencies",
+      "type": "boolean"
+    },
+    "calls": [
+      {
+        "call_id": "c237adb5-7d73-42b2-bda0-5156bf55ee60",
+        "tool_name": "clus_domains",
+        "status": "ok",
+        "connection_revision": 1
+      },
+      {
+        "call_id": "ed535bb2-b6b6-47a4-9aab-30f66b8c09ed",
+        "tool_name": "clus_tool_schema",
+        "status": "ok",
+        "connection_revision": 1
+      }
+    ],
+    "status": "passed"
+  },
+  "status": "passed"
+}

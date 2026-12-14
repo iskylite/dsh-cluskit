@@ -1,0 +1,22 @@
+/* Match the native ModelSelect trigger. DSH Switch owns all control styling. */
+.cluskit-relay {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.cluskit-relay span:has(> [role="switch"]) {
+  display: inline-flex;
+}
+
+@container (max-width: 460px) {
+  .cluskit-relay:is([data-state="off"], [data-state="on"]) > span[aria-live],
+  .cluskit-relay .cluskit-dsh-select-value {
+    display: none;
+  }
+}

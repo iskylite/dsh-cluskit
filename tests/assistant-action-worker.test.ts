@@ -42,7 +42,7 @@ async function fixture(){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Authenticated action Worker local adapter test.'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(Ops)
  const store:Ops.OpsStore=ctx.cluskitDb,runtime=store.runtime!

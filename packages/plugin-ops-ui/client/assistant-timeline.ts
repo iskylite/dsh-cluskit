@@ -1,14 +1,22 @@
 import type {Context} from '@deepseek-ai/cordis'
-import type {ConversationMatchHandler,ConversationNodeDefinitionInput} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {ConversationMatchHandler,ConversationNodeDefinitionInput,NodeKey} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
 import {z} from 'zod'
 
 const recordType='plugin:cluskit/assistant-output'
+const outputKind='cluskit-assistant-output'
+// Mirror the DSH assembler's length-prefixed conversationContextKey. Its
+// public registry doesn't export this helper. Assert against the real builder
+// so provisional and durable seats always use the same React identity.
+export function assistantRowKey(messageId:string):NodeKey{
+ return (outputKind.length+':'+outputKind+messageId) as NodeKey
+}
 const encoder=new TextEncoder()
 const item=z.strictObject({
  projectionId:z.string().min(1),messageId:z.string().min(1),inputId:z.string().min(1).nullable(),ownerCommandId:z.string().min(1).optional(),
- kind:z.enum(['input','reply']),content:z.string().max(48*1024),
-}).refine(value=>value.inputId!==null?value.ownerCommandId===undefined:value.ownerCommandId!==undefined&&value.kind==='reply').refine(value=>encoder.encode(value.content).byteLength<=48*1024)
+ sourceLabel:z.string().min(1).max(512).optional(),kind:z.enum(['input','reply']),content:z.string().max(48*1024),
+}).refine(value=>value.sourceLabel===undefined||value.kind==='reply'&&value.inputId!==null&&value.content.startsWith('「'+value.sourceLabel+'」'))
+ .refine(value=>value.inputId!==null?value.ownerCommandId===undefined:value.ownerCommandId!==undefined&&value.kind==='reply').refine(value=>encoder.encode(value.content).byteLength<=48*1024)
 type Item=z.infer<typeof item>
 type State=Item&{readonly seq:number;readonly time:number}
 type Event=Parameters<ConversationMatchHandler>[0]
@@ -22,7 +30,7 @@ function parse(event:Event):State|null{
 
 /** Only presentation nodes are emitted; durable records remain plugin records. */
 const definition:ConversationNodeDefinitionInput<State>={
- kind:'cluskit-assistant-output',target:'chat',
+ kind:outputKind,target:'chat',
  match:{[recordType]:event=>{
   const state=parse(event)
   return state?{id:state.messageId,role:'start'}:null
@@ -38,13 +46,15 @@ const definition:ConversationNodeDefinitionInput<State>={
  buildViewNode:context=>{
   const state=context.state
   if(!state)return null
+  // The host Session stores display history for this assistant, not one chat per task.
+  // Replaying a row cannot create, complete or authorize a task in ops.db.
   const common={key:context.key,id:context.id,target:'chat' as const,anchorSeq:state.seq,
    location:{kind:'session' as const},visibility:'visible' as const}
   if(state.kind==='input')return {...common,kind:'user',data:{kind:'user',seq:state.seq,time:state.time,
-   content:[{type:'text',text:state.content}],source:null}} satisfies ChatNode<'user'>
+   content:[{type:'text',text:state.content}],source:{kind:recordType,inputId:state.inputId}}} satisfies ChatNode<'user'>
   // Native AssistantChatData requires numeric coordinates. Session location
   // owns placement; these structural zeroes publish no Turn/Step facts.
-  return {...common,kind:'assistant-step',data:{status:'settled',turn:0,step:0,
+  return {...common,kind:'assistant-step',data:{status:'settled',turn:0,step:0,...state.sourceLabel?{label:state.sourceLabel}:{},
    blocks:[{kind:'text',text:state.content}],time:state.time}} satisfies ChatNode<'assistant-step'>
  },
 }

@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { OpsDatabase, type Row, type Sql } from './db.ts'
+import {stoppedLocalWaitsIn} from './run-waits.ts'
 import {resumeManagedTaskIn} from './task-runs.ts'
 
 export type Intent='run'|'pause'|'stop'
@@ -43,6 +44,9 @@ export class TaskControl {
     if(intent!=='run' && live?.taskId===id)live.cancel()
     return result
   }
+  static stoppedLocalWaitsIn(d:Sql,taskId:string|null=null){
+    return stoppedLocalWaitsIn(d,taskId)
+  }
   static controlIn(d:Sql,id:string,intent:Intent,expected:number,reason:string,now=Date.now()){
       if(!reason.trim()||!['run','pause','stop'].includes(intent))throw new Error('invalid_task_intent')
       const t=task(d,id)
@@ -56,7 +60,14 @@ export class TaskControl {
       d.prepare('INSERT INTO control_records VALUES(?,?,?,?,?,?)').run(randomUUID(),id,intent,n,reason,now)
       // Carry only exact, still-current paused inputs into this explicitly resumed revision.
       if(intent==='run')d.prepare("UPDATE task_followups SET state='superseded',updated_at=? WHERE task_id=? AND state='queued' AND (expected_control_revision<>? OR expected_revision<>?)").run(now,id,expected,t.revision!)
-      if(intent==='stop')d.prepare("UPDATE task_followups SET state='rejected',updated_at=? WHERE task_id=? AND state='queued'").run(now,id)
+      if(intent==='stop'){
+        d.prepare("UPDATE task_followups SET state='rejected',updated_at=? WHERE task_id=? AND state='queued'").run(now,id)
+        for(const group of TaskControl.stoppedLocalWaitsIn(d,id)){
+          d.prepare('UPDATE run_wait_groups SET closed_at=? WHERE group_id=? AND closed_at IS NULL AND successor_run_id IS NULL').run(now,group)
+          d.prepare(`UPDATE run_questions SET state='superseded' WHERE task_id=? AND state='pending'
+            AND wait_id IN (SELECT wait_id FROM run_wait_members WHERE group_id=? AND kind='user_input')`).run(id,group)
+        }
+      }
       if(intent==='run')resumeManagedTaskIn(d,id,now)
       return task(d,id)
   }

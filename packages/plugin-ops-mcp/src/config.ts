@@ -8,10 +8,10 @@ export interface SshHost {
   /** Owner explicitly unchecked this endpoint's host key. Recorded, never implied by omission. */
   hostKeyCheck?:false
 }
-export type ConnectionConfig =
+export type ConnectionConfig = {useSystemProxy?:boolean} & (
  | {transport:'stdio'; command:string; args:string[]; env:string[]}
  | {transport:'ssh_stdio'; command:string; args:string[]; target:SshHost; jump?:SshHost}
- | {transport:'streamable_http'|'http_sse'; url:string; bearerRef?:string}
+ | {transport:'streamable_http'|'http_sse'; url:string; bearerRef?:string})
 
 const fail=(code:string):never=>{throw new Error(code)}
 const own=(o:object,k:string)=>Object.hasOwn(o,k)
@@ -66,19 +66,22 @@ export function previewConfig(raw:unknown):{config:ConnectionConfig;digest:strin
  const transport=(raw as {transport?:unknown}).transport
  let config:ConnectionConfig
  if(transport==='stdio'){
-   const o=object(raw,['transport','command','args','env'])
+   const o=object(raw,['transport','useSystemProxy','command','args','env'])
    config={transport,command:command(o.command),args:list(o.args),env:list(o.env,true)}
  }else if(transport==='ssh_stdio'){
-   const o=object(raw,['transport','command','args','target','jump'])
+   const o=object(raw,['transport','useSystemProxy','command','args','target','jump'])
    config={transport,command:command(o.command,true),args:list(o.args),target:endpoint(o.target),...(o.jump===undefined?{}:{jump:endpoint(o.jump)})}
  }else if(transport==='http_sse'||transport==='streamable_http'){
-   const o=object(raw,['transport','url','bearerRef'])
+   const o=object(raw,['transport','useSystemProxy','url','bearerRef'])
    const u=new URL(str(o.url))
    if((u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))||u.username||u.password||u.search||u.hash||u.href.includes('?')||u.href.includes('#'))return fail('untrusted_http_endpoint')
    const b=o.bearerRef
    if(b!==undefined&&(typeof b!=='string'||(b!=='stored'&&!(b.startsWith('env:')&&goodName(b.slice(4))))))return fail('invalid_bearer_reference')
    config={transport,url:u.href,...(typeof b==='string'?{bearerRef:b}:{})}
  }else return fail('invalid_transport')
+ const proxy=own(raw,'useSystemProxy')?(raw as {useSystemProxy?:unknown}).useSystemProxy:undefined
+ if(proxy!==undefined&&typeof proxy!=='boolean')return fail('invalid_config')
+ if(proxy===true)config.useSystemProxy=true
  return {config,digest:createHash('sha256').update(JSON.stringify(config)).digest('hex')}
 }
 function slots(config:ConnectionConfig){

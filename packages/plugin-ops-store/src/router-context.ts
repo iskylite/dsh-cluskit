@@ -6,14 +6,22 @@ type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface RouterContextScope {sessionId:string;epochId:string;batchId:string}
 export type RouterReferenceKind='task'|'contract'|'report'|'question'|'trigger'|'thread'|'operation'|'object'|'projection'|'checkpoint'
 export interface RouterReadRef {kind:RouterReferenceKind;id:string;taskId?:string;depth?:number;viaSnapshotId?:string}
-export interface RouterContextReference extends RouterReadRef {depth:number;sha256:string;bytes:number;contractRevision?:number;controlRevision?:number;revision?:number}
+export interface RouterContextReference extends RouterReadRef {depth:number;sha256:string;bytes:number;progress?:string;contractRevision?:number;controlRevision?:number;revision?:number}
+type TaskFilter='all'|'waiting_user'|'acceptance_required'
 export interface RouterSearchItem {taskId:string;title:string;status:string;contractRevision:number;controlRevision:number;ref:RouterContextReference}
-export interface RouterSearchResult {snapshotId:string;items:RouterSearchItem[];matchedBy:'id'|'title';nextCursor?:string}
+export interface RouterSearchResult {snapshotId:string;items:RouterSearchItem[];matchedBy:'id'|'title'|'filter';continuation?:boolean;nextCursor?:string}
 export interface RouterLink {relation:string;summary:string;ref:RouterContextReference}
 export interface RouterReadResult {snapshotId:string;ref:RouterContextReference;text:string;totalBytes:number;sha256:string;offset:number;nextOffset:number;complete:boolean;links:RouterLink[];linksTruncated:boolean}
 export interface RouterQuerySnapshot {snapshotId:string;kind:'search'|'read'|'overview';result:Record<string,unknown>;refs:RouterContextReference[];generation:number}
 export interface RouterOverviewResult {snapshotId:string;coordinationSummary:string;summaryTruncated:boolean;summaryRef?:RouterContextReference;recent:{kind:string;text:string;truncated:boolean;ref:RouterContextReference}[]}
 type Resolved={ref:RouterContextReference;text:string;title:string;links:RouterReadRef[];linksTruncated:boolean}
+// A split intent and its parent share one durable admission. Pending includes
+// deferred and indeterminate inputs; never surface their siblings' raw turn.
+// Native Router history contains the original model text even when the host
+// rejects an ungrounded answer. File turns stay within their own receipt scope.
+const resolvedTurn=`(coalesce(json_array_length(t.payload_json,'$.materialIds'),0)=0 AND EXISTS (SELECT 1 FROM assistant_inputs root
+ WHERE root.trigger_id=t.trigger_id AND root.parent_input_id IS NULL AND root.state<>'pending_route'
+ AND NOT EXISTS (SELECT 1 FROM assistant_inputs child WHERE child.parent_input_id=root.input_id AND child.state='pending_route')))`
 const kinds=new Set<RouterReferenceKind>(['task','contract','report','question','trigger','thread','operation','object','projection','checkpoint'])
 const byteLimit=8192,callLimit=8,batchByteLimit=65536,maxDepth=4
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex')
@@ -51,6 +59,27 @@ function rootObjects(d:Sql,taskId:string){
  UNION SELECT target_ref FROM incidents WHERE task_id=? UNION SELECT m.object_ref FROM ops_hold_members m JOIN ops_operations o ON o.operation_id=m.operation_id WHERE o.task_id=? LIMIT 16`).all(taskId,taskId,taskId,taskId).map(row=>String(row.id))
 }
 function ownsObject(d:Sql,taskId:string,id:string){return rootObjects(d,taskId).includes(id)}
+// The task status can change without a contract or control revision. Pin the
+// displayed progress separately so pre-existing task hashes remain readable.
+function taskProgress(d:Sql,task:Row){
+ if(task.status==='completed')return '已完成'
+ if(task.status==='cancelled')return '已停止'
+ if(task.control_intent==='pause')return '已暂停'
+ if(task.status_reason==='queued')return '待处理'
+ if(task.status_reason==='acceptance_required')return '待验收'
+ if(task.status_reason==='approval_required')return '待审批'
+ if(task.status_reason==='input_required'){
+  const pending=d.prepare(`SELECT q.prompt FROM run_questions q JOIN run_wait_members w ON w.wait_id=q.wait_id JOIN run_wait_groups g ON g.group_id=w.group_id
+   WHERE q.task_id=? AND q.state='pending' AND w.state='open' AND g.closed_at IS NULL AND q.contract_revision=? AND q.control_revision=?
+   AND q.generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1) ORDER BY q.rowid LIMIT 2`).all(task.id!,task.current_contract_revision!,task.control_revision!)
+  if(pending.length){
+   const prompt=String(pending[0]!.prompt),short=cut(prompt,120)
+   return '等待答复，'+short+(short===prompt?'':'…')+(pending.length>1?'（还有其他问题）':'')
+  }
+  return task.status==='interrupted'?'已中断，等待补充信息':'等待条件满足'
+ }
+ return String(d.prepare('SELECT description FROM task_reason_specs WHERE code=?').get(task.status_reason!)?.description??'状态待核实')
+}
 function resolve(d:Sql,scope:RouterContextScope,ref:RouterReadRef,depth:number):Resolved {
  if(!kinds.has(ref.kind))fail('invalid_router_context_reference')
  key(ref.id);positive(depth,0,maxDepth)
@@ -122,7 +151,7 @@ function resolve(d:Sql,scope:RouterContextScope,ref:RouterReadRef,depth:number):
   if(hash(String(row.body_json))!==row.body_hash)fail('router_reference_drift')
   originalText=String(row.body_json);title='RouterCheckpoint'
  }
- const text=originalText??JSON.stringify(body),pin:RouterContextReference={kind:ref.kind,id:ref.id,depth,sha256:hash(text),bytes:Buffer.byteLength(text),...task?taskPins(task):{},...revision===undefined?{}:{revision}}
+ const text=originalText??JSON.stringify(body),pin:RouterContextReference={kind:ref.kind,id:ref.id,depth,sha256:hash(text),bytes:Buffer.byteLength(text),...task?taskPins(task):{},...task&&ref.kind==='task'?{progress:taskProgress(d,task)}:{},...revision===undefined?{}:{revision}}
  return {ref:pin,text,title:cut(title,120),links,linksTruncated}
 }
 function published(ref:RouterContextReference,snapshotId:string):RouterContextReference{return {...ref,viaSnapshotId:snapshotId}}
@@ -130,13 +159,55 @@ function utf8End(buffer:Buffer,end:number){while(end>0&&end<buffer.length&&(buff
 /** The same bounded page is used for capture and final validation. Unrelated
  * source writes do not invalidate a query; changed membership or a changed
  * continuation boundary does, including a previously empty result. */
-function searchPage(d:Sql,scope:RouterContextScope,query:string,after:number,limit:number){
- const exact=after===0?d.prepare('SELECT rowid AS cursor_rowid,* FROM tasks WHERE id=? AND '+assistantObjectScopeSql('task','id')).get(query,scope.sessionId):undefined
+function searchPage(d:Sql,scope:RouterContextScope,query:string,after:number,limit:number,filter?:TaskFilter){
+ const condition=filter==='acceptance_required'?" AND status='waiting_user' AND status_reason='acceptance_required'":
+  filter==='waiting_user'?" AND status='waiting_user'":''
+ const scoped='SELECT rowid AS cursor_rowid,* FROM tasks WHERE '+assistantObjectScopeSql('task','id')
+ const exact=query&&after===0?d.prepare(scoped+' AND id=?').get(scope.sessionId,query):undefined
+ if(exact){
+  const matched=filter==='acceptance_required'?exact.status==='waiting_user'&&exact.status_reason==='acceptance_required':filter!=='waiting_user'||exact.status==='waiting_user'
+  return {rows:matched?[exact]:[],matchedBy:'id' as const}
+ }
  const escaped=query.replace(/[\\%_]/gu,character=>'\\'+character)
- const rows=exact?[exact]:d.prepare("SELECT rowid AS cursor_rowid,* FROM tasks WHERE "+assistantObjectScopeSql('task','id')+" AND rowid>? AND title LIKE ? ESCAPE '\\' ORDER BY rowid LIMIT ?").all(scope.sessionId,after,'%'+escaped+'%',limit+1)
- return {rows,exact:Boolean(exact)}
+ const rows=d.prepare(scoped+condition+" AND rowid>? AND title LIKE ? ESCAPE '\\' ORDER BY rowid LIMIT ?").all(scope.sessionId,after,'%'+escaped+'%',limit+1)
+ return {rows,matchedBy:query?'title' as const:'filter' as const}
 }
-export function querySnapshotReply(snapshot:RouterQuerySnapshot){return JSON.stringify(snapshot.result)}
+function taskLine(title:string,status:string,ref:RouterContextReference){
+ const fallback:Record<string,string>={active:'进行中',waiting_user:'等待处理',interrupted:'已中断',completed:'已完成',cancelled:'已停止'}
+ return '「'+title+'」'+(ref.progress??fallback[status]??'状态待核实')
+}
+export function querySnapshotReply(snapshot:RouterQuerySnapshot){
+ const result=snapshot.result
+ if(snapshot.kind==='search'){
+  const items=result.items as RouterSearchItem[]
+  if(!items.length)return '没有找到匹配的任务。'
+  const lines=items.map((item,i)=>(items.length>1?(i+1)+'. ':'')+taskLine(item.title,item.status,item.ref))
+  if(result.continuation||result.nextCursor)lines.push('本页显示 '+items.length+' 项'+(result.nextCursor?'，还有更多匹配任务。':'。'))
+  return lines.join('\n')
+ }
+ // Never interpolate raw slices, internal links, identifiers or checkpoint data.
+ if(snapshot.kind==='read'&&plain(result.ref)){
+  if(result.offset!==0||!result.complete||typeof result.text!=='string')return '只读取了部分内容，请在任务详情中查看完整记录。'
+  const body:unknown=JSON.parse(result.text)
+  if(plain(body))switch(result.ref.kind){
+   case 'task':return taskLine(String(body.title),String(body.status),snapshot.refs[0]!)
+   case 'report':if(typeof body.summary==='string')return '历史报告摘要：'+body.summary
+    break
+   case 'question':return (body.state==='answered'?'已答复':body.state==='pending'?'等待答复':'已失效')+'的问题：'+body.prompt
+   case 'contract':if(typeof body.requirements==='string')return '任务要求：'+body.requirements
+    break
+   case 'operation':{
+    const states:Record<string,string>={prepared:'已准备',dispatched:'已提交',completed:'已完成',failed:'失败',unknown:'结果待核对'}
+    return '操作状态：'+(states[String(body.effectState)]??'待核实')
+   }
+   case 'object':{
+    const health:Record<string,string>={healthy:'正常',degraded:'性能下降',unhealthy:'异常'}
+    return '「'+body.displayName+'」最近记录的健康状态：'+(health[String(body.healthState)]??'未知')
+   }
+  }
+ }
+ return '这条记录没有可直接展示的任务状态，请按任务名称查询。'
+}
 
 /** No filesystem or transport access. Every result is a source-scoped,
  * immutable snapshot with bounded references to actual SQLite originals. */
@@ -154,26 +225,27 @@ export class RouterContext {
   for(const ref of refs){
    let actual:Resolved
    try{actual=resolve(d,scope,ref,ref.depth)}catch{fail('router_reference_drift')}
-   if(actual.ref.sha256!==ref.sha256||actual.ref.bytes!==ref.bytes||actual.ref.contractRevision!==ref.contractRevision||actual.ref.controlRevision!==ref.controlRevision||actual.ref.revision!==ref.revision)fail('router_reference_drift')
+   if(actual.ref.sha256!==ref.sha256||actual.ref.bytes!==ref.bytes||actual.ref.contractRevision!==ref.contractRevision||actual.ref.controlRevision!==ref.controlRevision||actual.ref.revision!==ref.revision||ref.progress!==undefined&&actual.ref.progress!==ref.progress)fail('router_reference_drift')
   }
   const result=JSON.parse(json) as Record<string,unknown>
   if(row.kind==='search')this.validateSearchIn(d,scope,row,result)
   return {snapshotId:String(row.snapshot_id),kind:row.kind as RouterQuerySnapshot['kind'],result,refs,generation}
  }
- private searchAfterIn(d:Sql,scope:RouterContextScope,query:string,cursor:string|undefined|null){
+ private searchAfterIn(d:Sql,scope:RouterContextScope,query:string,cursor:string|undefined|null,filter?:TaskFilter){
   if(!cursor)return 0
   const prior=this.validateIn(d,scope,key(cursor)),saved=d.prepare('SELECT query_json FROM router_query_snapshots WHERE snapshot_id=?').get(cursor)!
-  if(prior.kind!=='search'||(JSON.parse(String(saved.query_json)) as {query:string}).query!==query||typeof prior.result.nextRowid!=='number')fail('invalid_router_context_cursor')
+  const original=JSON.parse(String(saved.query_json)) as {query:string;filter?:TaskFilter}
+  if(prior.kind!=='search'||original.query!==query||original.filter!==filter||typeof prior.result.nextRowid!=='number')fail('invalid_router_context_cursor')
   return prior.result.nextRowid
  }
  private validateSearchIn(d:Sql,scope:RouterContextScope,row:Row,result:Record<string,unknown>){
-  const q=JSON.parse(String(row.query_json)) as {query:string;cursor:string|null;limit:number}
-  const after=this.searchAfterIn(d,scope,q.query,q.cursor),page=searchPage(d,scope,q.query,after,q.limit)
+  const q=JSON.parse(String(row.query_json)) as {query:string;cursor:string|null;limit:number;filter?:TaskFilter}
+  const after=this.searchAfterIn(d,scope,q.query,q.cursor,q.filter),page=searchPage(d,scope,q.query,after,q.limit,q.filter)
   if(!Array.isArray(result.items)||result.items.some(item=>!plain(item)||typeof item.taskId!=='string'))fail('router_reference_drift')
   const ids=result.items.map(item=>String((item as {taskId:string}).taskId))
   if(ids.length>q.limit||page.rows.length<ids.length||page.rows.length>0&&ids.length===0||
-   ids.some((id,index)=>page.rows[index]?.id!==id)||result.matchedBy!==(page.exact?'id':'title'))fail('router_reference_drift')
-  const more=!page.exact&&page.rows.length>ids.length
+   ids.some((id,index)=>page.rows[index]?.id!==id)||result.matchedBy!==page.matchedBy)fail('router_reference_drift')
+  const more=page.rows.length>ids.length
   if((result.nextCursor!==undefined)!==more||more&&(result.nextCursor!==row.snapshot_id||result.nextRowid!==Number(page.rows[ids.length-1]!.cursor_rowid)))fail('router_reference_drift')
  }
  validate(scope:RouterContextScope,id:string){return this.store.readTx(d=>this.validateIn(d,scope,id))}
@@ -190,22 +262,23 @@ export class RouterContext {
    return {value:made.result}
   }).value
  }
- search(scope:RouterContextScope,q:{requestKey:string;query:string;cursor?:string;limit?:number}):RouterSearchResult {
-  if(typeof q.query!=='string'||!q.query.trim()||Buffer.byteLength(q.query)>512)fail('invalid_router_context_request')
-  const limit=positive(q.limit??16,1,16),query=q.query.trim()
-  return this.query(scope,q.requestKey,'search',{query,cursor:q.cursor??null,limit},(d,id)=>{
-   const after=this.searchAfterIn(d,scope,query,q.cursor),{rows,exact}=searchPage(d,scope,query,after,limit)
+ search(scope:RouterContextScope,q:{requestKey:string;query?:string;filter?:TaskFilter;cursor?:string;limit?:number}):RouterSearchResult {
+  if(q.filter!==undefined&&!['all','waiting_user','acceptance_required'].includes(q.filter))fail('invalid_router_context_request')
+  if(q.query===undefined?!q.filter:typeof q.query!=='string'||!q.query.trim()||Buffer.byteLength(q.query)>512)fail('invalid_router_context_request')
+  const limit=positive(q.limit??16,1,16),query=q.query?.trim()??''
+  return this.query(scope,q.requestKey,'search',{query,filter:q.filter,cursor:q.cursor??null,limit},(d,id)=>{
+   const after=this.searchAfterIn(d,scope,query,q.cursor,q.filter),{rows,matchedBy}=searchPage(d,scope,query,after,limit,q.filter)
    const items:RouterSearchItem[]=[],refs:RouterContextReference[]=[]
    let nextRowid=after
    for(const row of rows.slice(0,limit)){
     const resolved=resolve(d,scope,{kind:'task',id:String(row.id)},0),item={taskId:String(row.id),title:cut(String(row.title),200),status:String(row.status),contractRevision:Number(row.current_contract_revision),controlRevision:Number(row.control_revision),ref:published(resolved.ref,id)}
-    const candidate={snapshotId:id,items:[...items,item],matchedBy:exact?'id':'title',nextCursor:id,nextRowid:Number(row.cursor_rowid)}
+    const candidate={snapshotId:id,...after?{continuation:true}:{},items:[...items,item],matchedBy,nextCursor:id,nextRowid:Number(row.cursor_rowid)}
     if(bytes(candidate)>byteLimit)break
     items.push(item);refs.push(resolved.ref);nextRowid=Number(row.cursor_rowid)
    }
-   const more=!exact&&rows.length>items.length
+   const more=rows.length>items.length
    if(rows.length&&!items.length)fail('router_context_budget_exhausted')
-   const result={snapshotId:id,items,matchedBy:exact?'id' as const:'title' as const,...more?{nextCursor:id,nextRowid}:{}}
+   const result={snapshotId:id,...after?{continuation:true}:{},items,matchedBy,...more?{nextCursor:id,nextRowid}:{}}
    return {result,refs}
   })
  }
@@ -232,11 +305,42 @@ export class RouterContext {
    return {result:result(),refs}
   })
  }
+ // Filtering the overview alone cannot retract content from an existing
+ // native Agent. Rotate before a retry goes backwards, an unresolved turn
+ // would reappear in history, or a legacy overview contains such a turn.
+ needsHistoryBoundary(epochId:string,inputId:string){
+  return this.store.readTx(d=>Boolean(
+   // Old active native transcripts can retain a Wait index outside their
+   // latest turn, including in a checkpoint or its automatic overview.
+   d.prepare(`WITH carried(checkpoint_id) AS (
+    SELECT checkpoint_id FROM router_carriers WHERE epoch_id=?
+    UNION SELECT json_extract(content,'$.summaryRef.id') FROM router_snapshot_carriers WHERE epoch_id=?
+   ) SELECT 1 FROM carried JOIN router_checkpoints USING(checkpoint_id) WHERE json_array_length(body_json,'$.questions')>0
+    UNION ALL SELECT 1 FROM router_epoch_batches WHERE epoch_id=? AND
+     (json_array_length(content,'$.pendingQuestions')>0 OR json_array_length(content,'$.frozenBatch.pendingQuestions')>0) LIMIT 1`)
+   .get(epochId,epochId,epochId)||d.prepare(`WITH history(input_id) AS (
+    SELECT bi.input_id FROM router_epoch_batches e JOIN assistant_route_batch_inputs bi ON bi.batch_id=e.batch_id WHERE e.epoch_id=?
+    UNION SELECT p.input_id FROM router_snapshot_carriers c JOIN json_each(c.content,'$.recent') j
+     JOIN assistant_projection_outbox p ON p.projection_id=json_extract(j.value,'$.ref.id') WHERE c.epoch_id=?
+   ) SELECT 1 FROM history h JOIN assistant_inputs i ON i.input_id=h.input_id JOIN assistant_triggers t ON t.trigger_id=i.trigger_id
+   WHERE t.rowid>=(SELECT a.rowid FROM assistant_triggers a JOIN assistant_inputs q ON q.trigger_id=a.trigger_id WHERE q.input_id=?)
+    OR NOT ${resolvedTurn} LIMIT 1`).get(epochId,epochId,inputId)))
+ }
  overview(scope:RouterContextScope,q:{requestKey:string;summary?:string}):RouterOverviewResult {
   if(q.summary!==undefined&&(typeof q.summary!=='string'||Buffer.byteLength(q.summary)>8192))fail('invalid_router_context_summary')
   return this.query(scope,q.requestKey,'overview',{summary:q.summary??null},(d,id)=>{
-   const recent=d.prepare('SELECT * FROM assistant_projection_outbox WHERE '+assistantObjectScopeSql('projection','projection_id')+' ORDER BY rowid DESC LIMIT 6').all(scope.sessionId).reverse()
-   const checkpoint=d.prepare('SELECT c.* FROM router_checkpoints c JOIN router_epochs e ON e.epoch_id=c.epoch_id WHERE '+assistantObjectScopeSql('router','e.epoch_id')+' ORDER BY c.created_at DESC,c.checkpoint_id LIMIT 1').get(scope.sessionId)
+   // Trigger insertion order survives equal timestamps, retries and derived
+   // child inputs. The earliest original is the cutoff for old grouped turns.
+   const recent=d.prepare(`SELECT p.* FROM assistant_projection_outbox p
+    JOIN assistant_inputs i ON i.input_id=p.input_id JOIN assistant_triggers t ON t.trigger_id=i.trigger_id
+    WHERE ${assistantObjectScopeSql('projection','p.projection_id')} AND ${assistantObjectScopeSql('input','i.input_id')}
+     AND t.rowid<(SELECT min(a.rowid) FROM assistant_route_batch_inputs b JOIN assistant_inputs q ON q.input_id=b.input_id
+      JOIN assistant_triggers a ON a.trigger_id=q.trigger_id WHERE b.batch_id=?)
+     AND ${resolvedTurn} ORDER BY p.rowid DESC LIMIT 6`).all(scope.sessionId,scope.sessionId,scope.batchId).reverse()
+   const latest=d.prepare('SELECT c.* FROM router_checkpoints c JOIN router_epochs e ON e.epoch_id=c.epoch_id WHERE '+assistantObjectScopeSql('router','e.epoch_id')+' ORDER BY c.created_at DESC,c.checkpoint_id LIMIT 1').get(scope.sessionId)
+   // A legacy index is immutable. Do not redact and re-sign it or fall
+   // back to an earlier unrelated checkpoint. Keep ordinary recent turns.
+   const checkpoint=latest&&JSON.parse(String(latest.body_json))?.questions?.length?undefined:latest
    const refs:RouterContextReference[]=[],checkpointBody=checkpoint?JSON.parse(String(checkpoint.body_json)) as unknown:null
    const savedSummary=plain(checkpointBody)&&typeof checkpointBody.summary==='string'?checkpointBody.summary:checkpoint?String(checkpoint.body_json):''
    if(q.summary!==undefined&&q.summary!==savedSummary)fail('router_context_summary_not_bound')

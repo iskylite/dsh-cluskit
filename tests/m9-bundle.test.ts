@@ -12,6 +12,7 @@ describe('M9 build, actual pinned loader contract',()=>{
   it('ships a lazy browser face in the host composition, with shared React and package-local styles',()=>{
     const require=createRequire(join(dir,'package.json')),rows:BrowserModule[]=[]
     const script=readFileSync(join(dir,manifest.exports['./client']),'utf8')
+    expect(script).not.toMatch(/sidebar\.brand\.name|data-next-wordmark|registerSubmissionAdapter|DeepSeek Harness Next/u)
     runInNewContext(script,{TextEncoder,window:{__ModuleLoader__:{load:(row:BrowserModule)=>rows.push(row)}}})
     expect(rows).toHaveLength(1)
     const row=rows[0]!
@@ -19,7 +20,7 @@ describe('M9 build, actual pinned loader contract',()=>{
     const seen:string[]=[]
     const face=row.factory(id=>{seen.push(id);return require(id)})
     expect(face.apply).toBeTypeOf('function')
-    expect(face.inject).toEqual(expect.arrayContaining(['connection','slots','sessionActivities']))
+    expect(face.inject).toEqual(expect.arrayContaining(['connection','slots','sessionPanelActivities']))
     expect(seen).toEqual(expect.arrayContaining(['react','react/jsx-runtime']))
     expect(seen).not.toContain('@deepseek-ai/dsh-client-ui-primitives/client')
     const styles=row.meta().stylesheets
@@ -33,7 +34,7 @@ describe('M9 build, actual pinned loader contract',()=>{
     expect(require.resolve(manifest.name+'/client')).toBe(join(dir,'dist/client.js'))
     expect(manifest.dsh.client.platform).toBe('web') // Both Web and Electron use the Web composition.
     for(const [key,value] of Object.entries({...manifest.dependencies,...manifest.devDependencies})){
-      if(key.startsWith('@deepseek-ai/dsh-'))expect(value).toBe('0.2.3-alpha.4')
+      if(key.startsWith('@deepseek-ai/dsh-'))expect(value).toBe('0.3.0-rc.1')
     }
   })
 })

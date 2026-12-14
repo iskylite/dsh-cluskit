@@ -10,7 +10,7 @@ const dsh=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.js
 const base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name,req=base)=>import(pathToFileURL(req.resolve(name)).href)
 const pin=dsh('./package.json').version
-if(pin!=='0.2.3-alpha.4')throw Error('Unexpected host version '+pin)
+if(pin!=='0.3.0-rc.1')throw Error('Unexpected host version '+pin)
 const {Context}=await load('@deepseek-ai/cordis',dsh),llm=await load('@deepseek-ai/dsh-llm')
 const ctx=new Context(),provider='reclaim-loopback',model='isolated',id='reclaim-private',tool='bulk_result'
 const sourceSecret='RAW-ONLY-TAIL'
@@ -58,7 +58,7 @@ try{
  await ctx.plugin((await load('@deepseek-ai/dsh-tools')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
  await ctx.plugin((await load('@deepseek-ai/dsh-agent')).default)
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(OpsStore)
  ctx.llm.registerAdapter([provider],new LocalAdapter())

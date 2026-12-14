@@ -1,0 +1,682 @@
+{
+  "version": 1,
+  "at": "2026-12-10T22:08:22.421Z",
+  "node": "v24.22.3",
+  "scope": "205 formal /opt/cluskit metadata only; no jobs, models, installation, load or device writes",
+  "metadataOnly": true,
+  "calledTools": [
+    {
+      "name": "clus_domains",
+      "parameters": {},
+      "bytes": 4309,
+      "sha256": "75b8d912eccab757912d052def9a332bd3bbac81c5e5d6eb42f27adba14b3e1b",
+      "response": {
+        "_meta": {
+          "io.modelcontextprotocol/serverInfo": {
+            "name": "clusmcp",
+            "version": "0.1.1-acceptance-25.20261211+workspace568b7c3f8ef3"
+          }
+        },
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"clussoft_write_enabled\":false,\"domains\":[{\"available\":true,\"description\":\"Run commands, transfer files, discover assets, probe connectivity, and manage Star and SSH Tree execution\",\"enabled\":false,\"id\":\"clusconf.exec\",\"readonly_count\":10,\"tool_count\":19,\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Inspect and apply node, firmware, BMC, network, switch, and service baselines\",\"enabled\":false,\"id\":\"clusconf.config\",\"readonly_count\":15,\"tool_count\":32,\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Manage out-of-band power and boot, store site credentials, inspect topology, and deploy Cluskit2\",\"enabled\":false,\"id\":\"clusconf.oob\",\"readonly_count\":1,\"tool_count\":9,\"unavailable_reason\":\"\",\"upstream\":\"clusconf\"},{\"available\":true,\"description\":\"Inspect benchmark recipes and hardware, run diagnostics and benchmarks, and collect benchmark results\",\"enabled\":false,\"id\":\"clusbench.core\",\"readonly_count\":2,\"tool_count\":5,\"unavailable_reason\":\"\",\"upstream\":\"clusbench\"},{\"available\":true,\"description\":\"Run and inspect OCI workloads and manage their case, image, model, and dataset assets\",\"enabled\":false,\"id\":\"clusbench.runc\",\"readonly_count\":12,\"tool_count\":27,\"unavailable_reason\":\"\",\"upstream\":\"clusbench\"},{\"available\":true,\"description\":\"Query Slurm and GridView and manage scheduler status, fault recovery, and AC power\",\"enabled\":false,\"id\":\"clusops\",\"readonly_count\":4,\"tool_count\":9,\"unavailable_reason\":\"\",\"upstream\":\"clusops\"},{\"available\":true,\"description\":\"Inspect Conda packages, channels, groups, and the installed ledger, and perform enabled software changes\",\"enabled\":false,\"id\":\"clussoft\",\"readonly_count\":6,\"tool_count\":6,\"unavailable_reason\":\"\",\"upstream\":\"clussoft\"}],\"euid\":0,\"hint\":\"Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.\",\"mode\":\"progressive\",\"protocol_mode\":\"2026-07-28\"}"
+          }
+        ],
+        "structuredContent": {
+          "clussoft_write_enabled": false,
+          "domains": [
+            {
+              "available": true,
+              "description": "Run commands, transfer files, discover assets, probe connectivity, and manage Star and SSH Tree execution",
+              "enabled": false,
+              "id": "clusconf.exec",
+              "readonly_count": 10,
+              "tool_count": 19,
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Inspect and apply node, firmware, BMC, network, switch, and service baselines",
+              "enabled": false,
+              "id": "clusconf.config",
+              "readonly_count": 15,
+              "tool_count": 32,
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Manage out-of-band power and boot, store site credentials, inspect topology, and deploy Cluskit2",
+              "enabled": false,
+              "id": "clusconf.oob",
+              "readonly_count": 1,
+              "tool_count": 9,
+              "unavailable_reason": "",
+              "upstream": "clusconf"
+            },
+            {
+              "available": true,
+              "description": "Inspect benchmark recipes and hardware, run diagnostics and benchmarks, and collect benchmark results",
+              "enabled": false,
+              "id": "clusbench.core",
+              "readonly_count": 2,
+              "tool_count": 5,
+              "unavailable_reason": "",
+              "upstream": "clusbench"
+            },
+            {
+              "available": true,
+              "description": "Run and inspect OCI workloads and manage their case, image, model, and dataset assets",
+              "enabled": false,
+              "id": "clusbench.runc",
+              "readonly_count": 12,
+              "tool_count": 27,
+              "unavailable_reason": "",
+              "upstream": "clusbench"
+            },
+            {
+              "available": true,
+              "description": "Query Slurm and GridView and manage scheduler status, fault recovery, and AC power",
+              "enabled": false,
+              "id": "clusops",
+              "readonly_count": 4,
+              "tool_count": 9,
+              "unavailable_reason": "",
+              "upstream": "clusops"
+            },
+            {
+              "available": true,
+              "description": "Inspect Conda packages, channels, groups, and the installed ledger, and perform enabled software changes",
+              "enabled": false,
+              "id": "clussoft",
+              "readonly_count": 6,
+              "tool_count": 6,
+              "unavailable_reason": "",
+              "upstream": "clussoft"
+            }
+          ],
+          "euid": 0,
+          "hint": "Call clus_enable_domain to expose native tools, or use clus_search_tools and clus_tool_schema to select the recommended proxy.",
+          "mode": "progressive",
+          "protocol_mode": "2026-07-28"
+        },
+        "isError": false
+      }
+    }
+  ],
+  "requestedSchemas": [
+    "bench_run",
+    "task_status",
+    "task_cancel",
+    "task_log",
+    "task_stream",
+    "task_list",
+    "runc_exec"
+  ],
+  "status": "failed",
+  "installedVersion": "0.1.1-acceptance-25.20261211+workspace568b7c3f8ef3",
+  "cli": "clusmcp 0.1.1-acceptance-25.20261211+workspace568b7c3f8ef3 (built 2026-12-10T18:58:08Z)",
+  "catalog": [
+    {
+      "name": "clus_call_action",
+      "description": "Invoke any state-changing, execution, or destructive Cluskit2 tool by its exact public name (for example, run, bench_run, clusops_offline, runc_exec, clussoft_install_packages) without requiring tools/list refresh. Respects EUID permissions and --enable-clussoft-write. Inspect arguments with clus_tool_schema first.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "default": {},
+            "description": "Arguments that match the target's inputSchema from clus_tool_schema.",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Exact public tool name returned by clus_search_tools.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      }
+    },
+    {
+      "name": "clus_call_readonly",
+      "description": "Invoke any read-only Cluskit2 tool by its exact public name (for example, clusops_state, gather_bmc, clussoft_search_packages) without requiring tools/list refresh. Hard-rejects all write or destructive tools; inspect arguments with clus_tool_schema first.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "default": {},
+            "description": "Arguments that match the target's inputSchema from clus_tool_schema.",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Exact public tool name returned by clus_search_tools.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_domains",
+      "description": "List all 7 Cluskit2 MCP subdomains (clusconf.exec, clusconf.config, clusconf.oob, clusbench.core, clusbench.runc, clusops, clussoft), their current permission/binary availability, enabled status, and tool counts. Zero upstream processes are spawned. Call this first to discover capabilities.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_enable_domain",
+      "description": "Activate one or more Cluskit2 subdomains so their native typed tools appear in tools/list and emit notifications/tools/list_changed. Accepts full subdomain IDs (clusconf.exec, clusconf.config, clusconf.oob, clusbench.core, clusbench.runc, clusops, clussoft) or full group names (clusconf, clusbench). Idempotent.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domains": {
+            "description": "Full subdomain IDs or full group names to enable for this stdio session.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "domains"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_search_tools",
+      "description": "Search the unified Cluskit2 tool catalog by keyword, full subdomain/domain name, or read-only filter without spawning upstream servers. Returns matching tool names, subdomain ownership, read-only/destructive hints, and whether to call via clus_call_readonly or clus_call_action.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "domains": {
+            "description": "Filter by full subdomain IDs or full group names such as clusconf or clusbench.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "include_unavailable": {
+            "default": false,
+            "description": "Include tools blocked by permissions, missing binaries, or disabled software writes.",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 25,
+            "description": "Maximum matches to return, ordered by relevance.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Space-separated keywords, matched against public names, subdomain IDs, upstream names, and descriptions.",
+            "maxLength": 256,
+            "type": "string"
+          },
+          "readonly_only": {
+            "default": false,
+            "description": "Include only tools marked read-only in the discovery index.",
+            "type": "boolean"
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "clus_tool_schema",
+      "description": "Fetch the JSON inputSchema, annotations, and recommended call route for 1 to 10 Cluskit2 tools by exact public name. Supports any public business tool and resident task_* and clus_* tools. Business schemas come from the owning upstream server, started on demand. Resident tools are called directly.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "names": {
+            "description": "Exact names of public business tools or resident task_* and clus_* tools.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_artifacts",
+      "description": "Read pages of a task summary, archived CSV or report, or node logs. If multiple CSVs or reports exist, use name to select one. node_log pages through the complete log of a finished task: continue with offset += limit while has_more is true.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "default": "summary",
+            "description": "Artifact class to read (summary by default)",
+            "enum": [
+              "summary",
+              "csv",
+              "report",
+              "node_log"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Maximum entries to return on this artifact page",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Exact archived filename, for csv or report only",
+            "type": "string"
+          },
+          "node": {
+            "description": "Filter logs by node",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "description": "Zero-based offset into the selected artifact",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_cancel",
+      "description": "Request cancellation of running tasks and return acceptance receipts. For direct SSH run, acknowledged or confirmed does not establish that a remote process has stopped.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "default": false,
+            "description": "Also cancel Tree forwarding subtasks",
+            "type": "boolean"
+          },
+          "no_launch": {
+            "default": false,
+            "description": "Skip local task process-group cleanup",
+            "type": "boolean"
+          },
+          "nodes": {
+            "description": "Optional remote nodeset",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Single task ID to cancel if task_ids is omitted",
+            "type": "string"
+          },
+          "task_ids": {
+            "description": "Task IDs to cancel or \"ALL\"",
+            "oneOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_list",
+      "description": "List currently running tasks. With nodes, query only the selected nodes' live SSH Tree owners. On this MCP server, status=all explicitly includes local task lifecycle records. Use clusops_jobs for scheduler jobs and their node assignments. Use task_list for Cluskit-managed tasks and their execution state.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Maximum number of task rows to return. Omit to return all matching rows.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "mode": {
+            "description": "Filter by task type",
+            "type": "string"
+          },
+          "nodes": {
+            "description": "Query only these nodes' SSH Tree task owners (does not inspect their Star jobs or local MCP history)",
+            "type": "string"
+          },
+          "status": {
+            "default": "running",
+            "description": "Running by default. all includes local task lifecycle records only without nodes; a node query is always running-only.",
+            "enum": [
+              "running",
+              "all"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_recover",
+      "description": "Recover the event stream of an interrupted task from task event state or the Star ledger without rerunning the task",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "from_seq": {
+            "default": 1,
+            "description": "First task event sequence number to recover",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID to recover",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_status",
+      "description": "Read task status, progress, and results. For direct SSH run, CANCELED means local tracking stopped. Check remote_execution_state to see whether the remote process exited.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "idempotency_key": {
+            "description": "Optional idempotency key for looking up the original task if task_id is omitted",
+            "type": "string"
+          },
+          "include_nodes": {
+            "default": true,
+            "description": "Include the compact nodeset",
+            "type": "boolean"
+          },
+          "include_results": {
+            "default": false,
+            "description": "Include the first page of result and summary events. When results_complete is false, continue with task_stream and results_next_seq. Live measurements appear in stage_progress events.",
+            "type": "boolean"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          },
+          "tool": {
+            "description": "Optional tool name used with idempotency_key",
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_stream",
+      "description": "Read incremental task events with independent cursors and long polling. During benchmarks, stage_progress events with data.event=BENCH_MEASUREMENT contain live points under data.observations. Read result for final values. Continue with next_seq until terminal=true.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event_filter": {
+            "description": "Filter by event name, separated by | (for example, stage_progress|result|summary). Continue from next_seq even if a page contains no matches.",
+            "type": "string"
+          },
+          "from_seq": {
+            "default": 1,
+            "description": "Starting sequence number (default 1)",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "limit": {
+            "default": 200,
+            "description": "Maximum number of events to return",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task_id": {
+            "description": "Task ID",
+            "type": "string"
+          },
+          "wait_ms": {
+            "default": 0,
+            "description": "Maximum time in milliseconds to wait for new events",
+            "maximum": 60000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "task_topo",
+      "description": "Show a task's I/O forwarding tree with each node's live execution state",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "description": "Target nodeset expression used to plan a forwarding tree when task_id is omitted",
+            "type": "string"
+          },
+          "task_id": {
+            "description": "Optional task ID for live node status",
+            "type": "string"
+          },
+          "width": {
+            "description": "Optional fan-out per level (0 uses the cube root)",
+            "minimum": 0,
+            "type": "integer"
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_list",
+      "description": "Find exposed skills by name or description without reading their contents.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque next_cursor from the preceding page",
+            "type": "string"
+          },
+          "keyword": {
+            "description": "Case-insensitive phrase to match in skill names and descriptions",
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_get",
+      "description": "Read a skill and browse its attached file inventory.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque next_cursor from the preceding page",
+            "type": "string"
+          },
+          "include_files": {
+            "default": true,
+            "description": "Include the file inventory alongside the skill text",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Exact skill name from skill_list",
+            "type": "string"
+          },
+          "path_prefix": {
+            "description": "Only include files beneath this POSIX relative path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "skill_read_file",
+      "description": "Read a UTF-8 text chunk or browse a directory. Binary files return metadata and a server path.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "max_bytes": {
+            "default": 65536,
+            "description": "Maximum bytes in this text chunk. Defaults to 65536 bytes.",
+            "maximum": 262144,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Exact skill name from skill_list",
+            "type": "string"
+          },
+          "offset_bytes": {
+            "default": 0,
+            "description": "First byte to read at a UTF-8 boundary. Continue from next_offset_bytes.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "description": "POSIX relative path. Use an empty path for the skill root.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ]
+      },
+      "outputSchema": null,
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    }
+  ],
+  "error": "metadata call returned an error: clus_tool_schema",
+  "clientClosed": true,
+  "finishedAt": "2026-12-10T22:08:24.554Z"
+}

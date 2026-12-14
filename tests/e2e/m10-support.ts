@@ -189,7 +189,7 @@ export async function openAssistant(p:Page){
  expect(response.ok()).toBe(true)
  expect((await response.json() as {result:{ok:boolean}}).result.ok).toBe(true)
  await expect(p.getByTestId('cluskit-policy')).toBeVisible()
- await expect(nativeComposer(p)).toHaveCount(1)
+ await expect(nativeComposer(p).or(p.getByRole('textbox',{name:'运维助手消息',exact:true})).filter({visible:true})).toHaveCount(1)
 }
 export async function openOrdinary(p:Page){
  const workspace=p.locator('[role=treeitem][data-row-key^="workspace:"]').filter({has:p.getByText(/^Default workspace$|^默认工作区$/i)})

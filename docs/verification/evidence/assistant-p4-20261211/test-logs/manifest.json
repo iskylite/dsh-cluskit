@@ -1,0 +1,62 @@
+{
+  "logs": [
+    {
+      "file": "build-final.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "build-first.log",
+      "bytes": 2050,
+      "sha256": "0380929c792aa655c4b88b572d7c370cb49cdf9abe3306d584389ad7ba208418"
+    },
+    {
+      "file": "build-second.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "build-third.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "cards-final.log",
+      "bytes": 236,
+      "sha256": "a91282e8ed57c71421bda978df80a00b9e9e6fc5dfc7eb1cb52c5ddcb4b0952b"
+    },
+    {
+      "file": "full-vitest-final.log",
+      "bytes": 443,
+      "sha256": "31d7eb00dadd252d9758fe688bdcc017184d45da9c7328affd34bab7f5e981b9"
+    },
+    {
+      "file": "full-vitest-first.log",
+      "bytes": 2795,
+      "sha256": "cb7f852612471ef26d7e98f84a86d6a071c473cae49a2d7c88eb69de069b9743"
+    },
+    {
+      "file": "m1-shell-first.log",
+      "bytes": 674,
+      "sha256": "86019e00c3e6a444d2a895e46df26b7b4cc8dd6ae7c91de09216d10536ec46ba"
+    },
+    {
+      "file": "typecheck-final.log",
+      "bytes": 32,
+      "sha256": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+    },
+    {
+      "file": "typecheck-first.log",
+      "bytes": 32,
+      "sha256": "70685b4df7789c854b9e1ceab7d78a6d0f9a0831c11eb0010b7b5fdbe0e50c39"
+    }
+  ],
+  "finalFullVitest": {
+    "files": 115,
+    "tests": 974,
+    "passed": 974,
+    "failed": 0,
+    "durationSeconds": 62.71
+  },
+  "scope": "actual final root build and full source/host/daemon regression; no device jobs"
+}

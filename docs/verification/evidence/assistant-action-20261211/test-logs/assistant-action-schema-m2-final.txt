@@ -1,0 +1,9 @@
+
+ RUN  v4.1.11 /Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 20 skipped (21)
+   Start at  07:03:16
+   Duration  252ms (transform 54ms, setup 0ms, import 121ms, tests 76ms, environment 0ms)
+

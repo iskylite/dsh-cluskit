@@ -1,0 +1,28 @@
+
+ RUN  v4.1.11 /Users/iskylite/Mine/02-Code/00-Codes/dsh-cluskit
+
+ ❯ tests/m2-store.test.ts (21 tests | 1 failed) 6506ms
+     × installs the entire authoritative DDL, correct metadata, both guards and WAL; re-open is idempotent 62ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/m2-store.test.ts > G1: SQLite transaction, database trigger and recovery boundaries > installs the entire authoritative DDL, correct metadata, both guards and WAL; re-open is idempotent
+AssertionError: expected 29 to be 28 // Object.is equality
+
+- Expected
++ Received
+
+- 28
++ 29
+
+ ❯ tests/m2-store.test.ts:382:92
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 20 passed (21)
+   Start at  06:59:23
+   Duration  6.68s (transform 51ms, setup 0ms, import 116ms, tests 6.51s, environment 0ms)
+

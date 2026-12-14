@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os'
 import {writeGeneratedFile} from '../scripts/write-generated-file.ts'
 import {pathToFileURL} from 'node:url'
 import {createRequire} from 'node:module'
+import {createHash} from 'node:crypto'
+import {execFileSync} from 'node:child_process'
 import {realpathSync} from 'node:fs'
 
 const {bootstrap}=await import(pathToFileURL(resolve('scripts/bootstrap-profile.mjs')).href)
@@ -77,6 +79,7 @@ it('repeated profile assembly does not invalidate other live hosts; changed byte
 
 const {requiredProductFiles,verifyProductFiles,copyKitInputs,payloadDigest}=await import(pathToFileURL(resolve('scripts/stage-release.mjs')).href)
 describe('release kit and desktop control-plane payload',()=>{
+ const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.1'
  const daemon='node_modules/@cluskit/bundle-cluskit/control-plane.mjs'
  const cognition='node_modules/@cluskit/bundle-cluskit/cognition.mjs'
  const manual='node_modules/@cluskit/bundle-cluskit/CONTROL-PLANE.md'
@@ -104,7 +107,13 @@ describe('release kit and desktop control-plane payload',()=>{
   const dir=newDir(),patch='patches/@deepseek-ai__dsh-client-ui-conversation@0.2.3-alpha.4.patch'
   copyKitInputs(dir)
   for(const folder of ['packages','deploy'])mkdirSync(join(dir,folder))
-  expect(readFileSync(join(dir,'pnpm-workspace.yaml'),'utf8')).toContain(patch)
+  const workspace=readFileSync(join(dir,'pnpm-workspace.yaml'),'utf8')
+  if(standalone){
+   expect(workspace).not.toContain(patch)
+   expect(readFileSync(join(dir,'pnpm-lock.yaml'),'utf8')).not.toContain('patchedDependencies:')
+   const manifest=readFileSync(resolve('packages/bundle-cluskit/standalone.patch.yml'),'utf8')
+   expect([...manifest.matchAll(/^      name: '@cluskit\/(plugin-[a-z-]+)'$/gm)].map(m=>m[1])).toEqual(names.slice(1))
+  }else expect(workspace).toContain(patch)
   expect(readFileSync(join(dir,patch)).equals(readFileSync(patch))).toBe(true)
   const digest=payloadDigest(dir)
   writeFileSync(join(dir,patch),'changed')
@@ -117,7 +126,14 @@ describe('release kit and desktop control-plane payload',()=>{
  })
  it('accepts a complete payload and requires each runnable plugin, the native compactor, daemon, instructions and proposal migration',()=>{
   expect(requiredProductFiles).toEqual(expect.arrayContaining([...files,'node_modules/@cluskit/plugin-rsi-eval/dist/native-compaction.js']))
-  expect(()=>verifyProductFiles(fixture())).not.toThrow()
+  if(standalone){
+   // The supported plugin build must be current, but it must never satisfy
+   // the old patched-host verification contract by accident.
+   expect(JSON.parse(readFileSync(installed,'utf8')).version).toBe('0.3.0-rc.1')
+   expect(createHash('sha256').update(readFileSync(join(dirname(installed),'lib/client.js'))).digest('hex')).toBe('6bc8a50d7032c42eca5ba2b16b73777a5cf3624fb1586ee1b98f0df95b623d53')
+   expect(()=>verifyProductFiles(fixture())).toThrow('unexpected conversation client: the pinned InputHub adapter is required')
+   execFileSync(process.execPath,['scripts/build-plugins.ts','--check-only'])
+  }else expect(()=>verifyProductFiles(fixture())).not.toThrow()
  })
  it.each(files)('refuses to qualify a release missing %s (even if its parent directory exists)',(file)=>{
   const dir=fixture();rmSync(join(dir,file));expect(()=>verifyProductFiles(dir)).toThrow(file)

@@ -189,6 +189,11 @@ function protectLiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archiveVer
   ['physical_holds','hold_id','released_at IS NULL'],['ops_waits','wait_id','closed_at IS NULL'],
   ['discovery_scan_leases','lease_id','settled_at IS NULL']
  ]
+ if(targetVersion>=39)records.push(
+  ['rsi_replay_editions','edition_id','basis IS NOT NULL'],
+  ['rsi_replay_arms','attempt_id','1'],
+  ['skill_evaluation_runs','eval_run_id','1']
+ )
  if(targetVersion>=36){
   target.readTx(validateNativeReceiptsIn)
   records.push(['discovery_native_receipts','lease_id','1'])

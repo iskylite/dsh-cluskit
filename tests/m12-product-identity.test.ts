@@ -29,9 +29,15 @@ it('retains the exact decorative plate and four NEXT outlines without an interac
 it('does not rewrite the native AppFrame title or the session title suffix',()=>{
  expect(filesMatching(/document\.title\s*=|productDocumentTitle|installProductIdentity/u)).toEqual([])
 })
-it('keeps the assistant entry and the native input task dock independent of branding',()=>{
+it('keeps the assistant sidebar entry and scoped composer task dock independent of branding',()=>{
  const entry=readFileSync(join(ui,'index.tsx'),'utf8')
- expect(entry).toContain("slots.inject('sidebar.panellist'")
- expect(entry).toContain("label:'运维助手'")
- expect(entry).toContain("name:'conversation.input.dock',id:'cluskit-task-dock'")
+ const frame=readFileSync(join(ui,'assistant-frame.tsx'),'utf8')
+ expect(frame).toContain("export const assistantTitle='运维助手'")
+ expect(entry).toContain("const PANEL='cluskit-assistant'")
+ expect(entry).toMatch(/slots\.inject\('sidebar\.panellist',\s*\(\)=>slots\.register\(\{name:'sidebar\.panellist',id:PANEL,[^}]*label:assistantTitle/u)
+ // rc.1 mounts the task list above the composer only in the current assistant panel.
+ const composer=entry.match(/slots\.inject\('conversation\.composer',[\s\S]*?<AssistantComposer\s+[^>]+/u)?.[0]??''
+ expect(composer).toContain("name:'conversation.composer'")
+ expect(composer).toMatch(/!pendingInteraction\s*&&\s*sessionId\s*&&\s*ctx\.layout\.panelInfo\.getSnapshot\(\)\.activePanelId===PANEL\s*&&\s*store\.snapshot\(\)\.current===sessionId\s*\?\s*sessionId\s*:\s*null/u)
+ expect(composer).toMatch(/<TaskDock \{\.\.\.shared\}\/>\s*<AssistantComposer key=\{sessionId\} sessionId=\{sessionId\}/u)
 })

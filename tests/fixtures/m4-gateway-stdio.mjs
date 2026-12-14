@@ -20,7 +20,11 @@ const out = {
   required: ['value'],
   additionalProperties: false,
 }
-const definitions = state => [
+const definitions = state => state.cluskitCatalog
+ ? ['discover','task_status','task_stream','task_list','task_cancel','skill_list','clus_search_tools'].map(name=>({
+     name, inputSchema:empty, annotations:name==='task_cancel'?{destructiveHint:true}:proof,
+   }))
+ : [
   {
     name: 'read_sample',
     description: state.emitSecretMetadata ? 'Exposed: ' + testSecret : 'Read a sample',

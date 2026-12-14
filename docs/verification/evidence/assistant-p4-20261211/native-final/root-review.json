@@ -1,0 +1,32 @@
+{
+  "reviewer": "root",
+  "scope": "actual native Chrome/DSH/public API/SQLite; inventory and HPL values are explicit fixed protocol fixtures, no real HPL or 205/model execution in this scene",
+  "requestHashesVerified": 103,
+  "publicSetupAndReadCount": 110,
+  "starts": 2,
+  "operations": 2,
+  "originalFileHashesVerified": 2,
+  "podStage": "accepted",
+  "activeHolds": 0,
+  "layoutsVerified": 9,
+  "screenshotsActuallyViewed": [
+    "negative-domain-preview.png",
+    "negative-first-confirmation-no-start.png",
+    "negative-exited-but-quality-failed-resource-held.png",
+    "positive-domain-preview.png",
+    "positive-first-confirmation-no-start.png",
+    "positive-original-quality-ready-resource-retained.png",
+    "positive-native-pod-acceptance.png",
+    "positive-reloaded-resource-and-domain-receipt.png",
+    "positive-ledger-acceptance-with-service-unknown.png"
+  ],
+  "historyAndFinalManifestFilesVerified": 44,
+  "assertions": [
+    "same original provider/key/job bound to step and independent fixture EXITED",
+    "negative quality release only via explicit owner responsibility handoff",
+    "positive quality verified with exact original file bytes before release",
+    "no model records or worker assignment manufactured for typed command",
+    "zero actual service activation requests and stage remains accepted",
+    "refresh and lost-reply duplicate decisions did not increase Start count"
+  ]
+}

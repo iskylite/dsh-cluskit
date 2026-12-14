@@ -1,0 +1,255 @@
+[
+  {
+    "directory": "065223e19d51",
+    "test": "qualifies node with real benchmark originals, then verifies exact serving members and releases only after stable business evidence",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1
+    },
+    "toolRequests": 9,
+    "toolResponses": 9,
+    "observations": 4,
+    "verifications": 1,
+    "planStates": [
+      "activated"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "18b1bac97f0b",
+    "test": "retains real serving observation and reservation when the business probe fails without compensation authorization",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1
+    },
+    "toolRequests": 7,
+    "toolResponses": 7,
+    "observations": 2,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 1,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "1bbe83e37ded",
+    "test": "sends zero new serving wire after approved stop drift and retains the accepted scope",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 2,
+    "toolResponses": 2,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [
+      "cancelled"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "1caae807fc4d",
+    "test": "restores the durable stability window after domain restart and restarts a stale observation gap without silently verifying it",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1
+    },
+    "toolRequests": 11,
+    "toolResponses": 11,
+    "observations": 6,
+    "verifications": 1,
+    "planStates": [
+      "observing"
+    ],
+    "activeHolds": 1,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "2d5a81f7e7f8",
+    "test": "rechecks drift after an independent NHC is already in flight and sends zero serving Start",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 2,
+    "toolResponses": 2,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "3a6e71e9fcf4",
+    "test": "keeps one successful member and one original-key unknown distinct without a second Start or false POD activation",
+    "scopeKind": "pod",
+    "starts": {
+      "clusops_online": 2
+    },
+    "toolRequests": 19,
+    "toolResponses": 19,
+    "observations": 10,
+    "verifications": 2,
+    "planStates": [
+      "observing"
+    ],
+    "activeHolds": 2,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 3,
+    "nodeMembers": 2
+  },
+  {
+    "directory": "811583f65631",
+    "test": "keeps a proven failed admission separate from unknown and observes any partial external serving without accepting it",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1
+    },
+    "toolRequests": 7,
+    "toolResponses": 7,
+    "observations": 2,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 1,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "8cbfb4d71795",
+    "test": "converges the original completed serving plan after the local tail receipt write fails, without repeating admission or releasing twice",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1
+    },
+    "toolRequests": 9,
+    "toolResponses": 9,
+    "observations": 4,
+    "verifications": 1,
+    "planStates": [
+      "activated"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "992004166967",
+    "test": "blocks an explicitly missing business profile and a revoked NHC source without substituting scheduler or local health",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 1,
+    "toolResponses": 1,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "b50af2b7240a",
+    "test": "sends zero new serving wire after approved probe_schema drift and retains the accepted scope",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 2,
+    "toolResponses": 2,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "c353d65d8ee2",
+    "test": "rejects a real MCP read-only tool without the explicitly reviewed business probe output contract",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 1,
+    "toolResponses": 1,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 0,
+    "nodeMembers": 0
+  },
+  {
+    "directory": "ef38d22bc41a",
+    "test": "sends zero new serving wire after approved ttl drift and retains the accepted scope",
+    "scopeKind": "node",
+    "starts": {},
+    "toolRequests": 2,
+    "toolResponses": 2,
+    "observations": 0,
+    "verifications": 0,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  },
+  {
+    "directory": "f3a62a891032",
+    "test": "qualifies pod with real benchmark originals, then verifies exact serving members and releases only after stable business evidence",
+    "scopeKind": "pod",
+    "starts": {
+      "clusops_online": 2
+    },
+    "toolRequests": 16,
+    "toolResponses": 16,
+    "observations": 8,
+    "verifications": 2,
+    "planStates": [
+      "activated"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 3,
+    "nodeMembers": 2
+  },
+  {
+    "directory": "f7e520a8a1f1",
+    "test": "uses a new explicitly approved offline Operation for failed business validation and never repeats the successful online effect",
+    "scopeKind": "node",
+    "starts": {
+      "clusops_online": 1,
+      "clusops_offline": 1
+    },
+    "toolRequests": 13,
+    "toolResponses": 13,
+    "observations": 4,
+    "verifications": 1,
+    "planStates": [
+      "review_required"
+    ],
+    "activeHolds": 0,
+    "fakeWorkerOrInput": false,
+    "memberSnapshotEntries": 1,
+    "nodeMembers": 1
+  }
+]

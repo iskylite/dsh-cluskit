@@ -1,5 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react'
 import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
+import {probeOutcome,probePreview} from './settings-probe.ts'
 import {DshSelect} from './dsh-select.tsx'
 import type {ModelChoice,PolicyDraft,PolicyProbeResult,PolicySettingsSnapshot,Role,SettingsRoute} from '../src/settings-policy.ts'
 import type {PolicyMode} from '../src/policy.ts'
@@ -36,11 +37,11 @@ function ModePicker({draft,update,disabled}:{draft:PolicyDraft;update:(p:PolicyD
 function RoutePicker({role,models,current,disabled,update}:{role:Role;models:ModelChoice[];current:SettingsRoute|null;disabled:boolean;update:(r:SettingsRoute|null)=>void}){
  const [title,body]=roleCopy[role],r=match(models,current),knownEffort=current?.reasoningEffort!==undefined&&r?.efforts.some(e=>e.id===current.reasoningEffort)
  const value=current===null?'':routes(current)
- const usable=(m:ModelChoice)=>role==='eval'?m.proven&&m.budget:m.canUseForConversation
+ const usable=(m:ModelChoice)=>m.canUseForConversation
  const available=models.map(model=>{
   const name=model.modelName+' · '+model.providerName
   const allowed=usable(model)
-  const state=!allowed?'能力不满足此用途':!model.proven?'发送路径未核验':!model.budget?'使用估算预算':undefined
+  const state=!allowed?(model.blockedReason??'模型配置无效'):!model.proven?'试答路径未核验':!model.budget?'使用估算预算':undefined
   return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!allowed}
  })
  const options=[{value:'',label:'未配置'},...(current&&!r?[{value,label:label(models,current)+'（不在当前模型列表）',disabled:true}]:[]),...available]
@@ -49,7 +50,8 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-row">
   <div><h3>{title}</h3><p>{body}</p>
-   {r&&(!r.proven||!r.budget)&&<p>{usable(r)?'可保存为对话模型；未核验的发送路径或估算预算将在本轮记录。':'该模型不满足此用途，不能保存。'}</p>}</div>
+   {r&&usable(r)&&!r.proven&&<p>当前客户端未核验该路径，不发送试答{role==='eval'&&'或评测用的 Skill 正文'}。</p>}
+   {r&&!usable(r)&&<p role="alert">{r.blockedReason??'模型配置无效'}，请更换模型。</p>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
     if(!next){update(null);return}
@@ -68,7 +70,8 @@ function errorText(error:unknown){
  const code=error instanceof Error?error.message:''
  if(code.includes('quarantine'))return '处于恢复隔离期，模型策略暂不可写。'
  if(code.includes('effort'))return '模型的推理强度已变化，请重新选择。'
- if(code.includes('unproven'))return '所选模型不满足运维通道或上下文预算要求，请检查模型配置或更换模型。'
+ if(code.includes('unproven_route'))return '模型发送路径已变化，请刷新模型目录后重试。'
+ if(code.includes('unproven_capabilities'))return '模型的文本输入或 Token 限制不可用，请刷新模型目录查看原因。'
  if(code.includes('unavailable'))return '所选模型已不可用，请重新核对原生模型目录。'
  return '此次请求没有收到确认，未清除当前草稿。'
 }
@@ -117,9 +120,13 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    }
   }catch(e){
    if(c.signal.aborted)return
+   // A missing RPC reply is not a failed preflight. Some or all routes
+   // may have answered before a dropped acknowledgement or revision change.
+   const uncertain=action==='probe'?'未能确认试答结果，可能已产生费用。请勿重复提交。当前草稿已保留。':''
    if(e instanceof Error&&e.message.includes('conflict')){
-    try{const latest=await loadLatest(c.signal);if(!c.signal.aborted)setConflict(latest)}catch{if(!c.signal.aborted)setError('策略已由别处修改。当前草稿仍保留；请重新读取当前版本。')}
-   }else setError(errorText(e))
+    if(uncertain)setError(uncertain)
+    try{const latest=await loadLatest(c.signal);if(!c.signal.aborted)setConflict(latest)}catch{if(!c.signal.aborted)setError(uncertain?uncertain+'策略已由别处修改，请重新读取当前版本。':'策略已由别处修改。当前草稿仍保留；请重新读取当前版本。')}
+   }else setError(uncertain||errorText(e))
   }finally{if(!c.signal.aborted)working(false)}
  }
  if(!before||!draft)return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
@@ -127,7 +134,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   {error&&<Button variant="outline" onClick={()=>void run('refresh')} disabled={busy}>重新读取</Button>}
  </section>
  const locked=before.quarantined||busy
- const ready=hasRequired(draft),allowProbe=ready&&draft.mode!=='deterministic_only'
+ const ready=hasRequired(draft),preview=probePreview(draft,before.models),allowProbe=preview.eligible>0
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
   <ModePicker draft={draft} update={update} disabled={locked}/>
   <div className="cluskit-policy-toolbar">
@@ -147,7 +154,8 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   <div className="cluskit-policy-footer">
    {!ready&&<p role="status">必要模型未选齐，保存后将使用「仅规则（不调模型）」。</p>}
    <p>助手使用 DSH 模型目录，不另存密钥，不继承普通会话的默认模型。</p>
-   <p>更改对新任务或下一回合生效，不中断当前回复。保存后可能开始处理积压消息。</p>
+   {before.localProbeOnly&&<p>试答由当前客户端发送，不经过独立后台。结果不代表后台问答或任务的可用性。</p>}
+   <p>更改对新任务或下一回合生效，不中断当前回复。保存策略不会重发已搁置的消息。</p>
    {before.quarantined&&<p role="status">恢复隔离中，可核对配置，暂不能试答或保存。</p>}
    {conflict&&<div className="cluskit-policy-notice" role="alert">
     <strong>策略已由其他窗口保存为版本 {conflict.revision}。当前草稿已保留。</strong>
@@ -157,9 +165,12 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    </div>}
    {error&&<p role="alert" className="cluskit-policy-notice">{error}</p>}
    {note&&<p role="status">{note}</p>}
-   {probed&&<ul aria-label="连通性结果">{probed.checked.map(row=><li key={row.roles.join(',')}>{row.roles.map(r=>roleCopy[r][0]).join('、')}：{row.state==='answered'?'收到实际回复':'尚未收到有效回复'}</li>)}</ul>}
-   {confirming&&<div className="cluskit-policy-notice" role="group" aria-label="确认试答">
-    <p>发送一条固定测试短句，可能产生模型费用。不发送对话、集群数据或工具。</p><div className="cluskit-policy-actions">
+   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前客户端没有可试答的已选模型。请核对发送路径、模型限额和推理强度，或刷新模型目录。</p>}
+   {probed&&<ul aria-label="连通性结果">{probed.checked.map(row=><li key={row.roles.join(',')}>{row.roles.map(r=>roleCopy[r][0]).join('、')}：{probeOutcome(row)}</li>)}</ul>}
+   {confirming&&allowProbe&&<div className="cluskit-policy-notice" role="group" aria-label="确认试答">
+    <p>当前客户端最多发送 {preview.total} 次试答，每种模型配置只发送一条固定短句，可能产生费用。不发送对话、Skill 正文、集群数据或工具。</p>
+    {preview.eligible<preview.total&&<p>当前目录仅有 {preview.eligible} 种配置符合条件。发送前逐一核对，不符合的不会发送。</p>}
+    <div className="cluskit-policy-actions">
      <Button variant="outline" onClick={()=>confirm(false)}>不试答</Button>
      <Button variant="outline" onClick={()=>void run('probe')} disabled={locked||!!conflict}>确认发送试答</Button>
     </div></div>}

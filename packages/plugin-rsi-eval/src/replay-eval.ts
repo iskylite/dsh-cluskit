@@ -1,9 +1,12 @@
+import {importTextSourceIn} from './skill-import.ts'
 import {previewIncidentReviewIn,consumeIncidentReviewsIn} from './incident-retrospective.ts'
 import type {RuntimeOwner} from '@cluskit/plugin-ops-store'
 import { randomUUID } from 'node:crypto'
 import type { SQLOutputValue } from 'node:sqlite'
 import {assistantObjectScopeSql,currentAssistantIn,type OpsDatabase,type OpsStore} from '@cluskit/plugin-ops-store'
 import { ReasoningEffortId, type GenerateOptions, type LlmRuntime, type StreamChunk, type TokenUsage } from '@deepseek-ai/dsh-llm'
+import {conservativeReserve} from './context-budget.ts'
+import {credibleUsage} from './wire-usage.ts'
 import { attachSkillDependencies } from './drift-guard.ts'
 import { publishedMarkdown, requireSkillName, sha, SkillProjection } from './skill-publish.ts'
 import {skillBodyByteLimit} from './skill-contract.ts'
@@ -18,7 +21,14 @@ type LivePolicy={revision:number;provider:string;model:string;reasoningEffort:st
 export interface ReplayInput {goal:string;scope_label:string;prompt:string;required_text:string[];forbidden_reuse:string[];holdout_task_ids:string[]}
 type Arm='A'|'B'|'C'
 export interface ReplayAnswer {text:string;usage:TokenUsage|null;controls?:string}
-export type ReplayModel=(policy:LivePolicy,content:string,signal:AbortSignal,authorize:()=>void)=>Promise<ReplayAnswer>
+export type ReplayModel=(policy:LivePolicy,content:string,signal:AbortSignal,authorize:()=>void,reserve?:(controls:string)=>void)=>Promise<ReplayAnswer>
+// Only this module's own adapter can prove that preflight did not enter a
+// stream. For any other ReplayModel, the call itself is the last boundary.
+const deferredReservation=new WeakSet<ReplayModel>()
+export type ReplayProgress={
+  state:'running'|'resume'|'unresolved'|'legacy'|'changed';completed:number;total:number;
+  unresolved?:{caseNumber:number;arm:Arm;localId:string;reservedAt:number}
+}
 export interface ReplayScore {passed:boolean;requiredHits:number;forbiddenHits:number;elapsedMs:number;usage:TokenUsage|null}
 export interface ReplayCaseReport {index:number;scope:string;candidateIncluded:boolean;excludedSkillCount:number;arms:Record<Arm,ReplayScore>}
 export interface ReplayReport {
@@ -40,6 +50,7 @@ type Snapshot={
   candidateBody:string;candidateTaskIds:string[];production:Production[];basis:string;generation:number
 }
 export interface ReplayServiceOpts {
+  supportsPolicyRoute?:(provider:string)=>boolean
   now?:()=>number
   getProjectionSession?:(sessionId:string)=>Promise<unknown>
   getAssistantSource?:(sessionId:string,messageId:string)=>Promise<CorrectionSource|null>
@@ -101,6 +112,20 @@ function policy(db:Tx):EvalPolicy{
   const p=db.prepare('SELECT revision,provider,model,reasoning_effort FROM rsi_eval_policy WHERE singleton=1').get()
   if(!p)fail('rsi_missing_eval_policy')
   return {revision:Number(p!.revision),provider:p!.provider as string|null,model:p!.model as string|null,reasoningEffort:p!.reasoning_effort as string|null}
+}
+// Settings take effect at the next assistant turn. Creating a proposal
+// must neither promote that turn nor silently bind the previous evaluator.
+function proposalPolicy(db:Tx,expectedRevision:number){
+  const live=policy(db)
+  if(live.revision!==expectedRevision)throw Error('rsi_missing_eval_policy')
+  const pending=db.prepare(`SELECT eval_model_ref FROM model_routing_policies
+    WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0 AND display_name='下回合详细模型策略'`).get()
+  const ref=!live.provider||!live.model?null:live.reasoningEffort===null
+    ?live.provider+'/'+live.model:JSON.stringify([live.provider,live.model,live.reasoningEffort])
+  if(pending&&pending.eval_model_ref!==ref)
+    throw Error(pending.eval_model_ref===null?'rsi_eval_model_not_selected':'rsi_eval_model_pending')
+  if(ref===null)throw Error('rsi_eval_model_not_selected')
+  return live
 }
 function boundedEntities(db:Tx,taskId:string):string[]{
   return db.prepare(`WITH seeds(ref) AS (
@@ -218,12 +243,24 @@ function assertNotQuarantined(db:Tx){
   return runtime.generation
 }
 function skills(db:Tx):Production[]{
-  return db.prepare(`SELECT b.skill_id,b.version,b.revision,b.scope_label,b.instructions,b.body_sha256,s.source_task_ids_json
+  return db.prepare(`SELECT b.skill_id,b.version,b.revision,b.scope_label,b.instructions,b.body_sha256,CASE WHEN b.skill_id LIKE 'skill:%' THEN NULL ELSE s.source_task_ids_json END source_task_ids_json
     FROM skill_bundles b LEFT JOIN rsi_skill_sources s USING(skill_id,version)
     WHERE b.review_state='active' ORDER BY b.skill_id,b.version`).all().map(b=>({
       skillId:String(b.skill_id),version:Number(b.version),revision:Number(b.revision),scope:String(b.scope_label),
       body:String(b.instructions),bodyHash:String(b.body_sha256),taskIds:b.source_task_ids_json===null?null:detach<string[]>(b,'source_task_ids_json'),
     })).filter(b=>sha(b.body)===b.bodyHash)
+}
+// Imported proposals are keyed by their original, content-addressed scope.
+// A published version is always exactly the next version, in the same SQL
+// transaction. Later imports cannot silently retarget a prior signature.
+function boundImportIn(db:Tx,row:Row,binding:Row){
+  const source=importTextSourceIn(db,String(row.skill_id),binding.published_version===null?undefined:Number(binding.published_version)-1)
+  if(source.digest!==binding.source_digest||source.scopeLabel!==binding.target_scope||
+    source.body!==row.draft_markdown||binding.source_task_ids_json!=='[]'||binding.entity_refs_json!=='[]')throw Error('rsi_import_source_changed')
+  return source
+}
+function publicationId(id:unknown){
+  return typeof id==='string'&&/^skill:[0-9a-f]{64}$/u.test(id)?id:requireSkillName(id)
 }
 function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
   const generation=assertNotQuarantined(db)
@@ -245,7 +282,7 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
   for(const item of production){
     try{assertSignedSkillCurrentIn(db,item.skillId,item.version)}
     catch(error){
-      if(!(error instanceof Error)||!['worker_skill_source_stale','rsi_invalid_or_sensitive_text'].includes(error.message))throw error
+      if(!(error instanceof Error)||!['worker_skill_source_stale','rsi_invalid_or_sensitive_text','rsi_import_source_changed','rsi_import_text_only'].includes(error.message))throw error
       item.withheld=true
       item.body=''
     }
@@ -255,15 +292,21 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
   // A replay/sign request can refer to a proposal frozen by an older binary.
   assertPortableExperience(candidateBody)
   assertPortableExperience(String(binding.target_scope))
-  const sourceRow=db.prepare('SELECT source_json FROM rsi_candidate_sources WHERE candidate_id=?').get(row.candidate_id!)
-  if(!sourceRow||typeof sourceRow.source_json!=='string'||binding.source_digest!==sha(sourceRow.source_json))throw new Error('rsi_source_changed')
-  const source=detach<Source>(sourceRow,'source_json')
-  if(source.unavailable||!sourceParsersCurrent(db,source.taskId)||!sourceAcceptanceCurrent(db,source))
-    throw new Error('rsi_stale_candidate_source')
-  if(sha(JSON.stringify(entityProof(db,entities)))!==source.entityDigest)throw new Error('rsi_stale_candidate_source')
+  let epoch:string
+  if(row.candidate_id===null){
+    epoch=boundImportIn(db,row,binding).digest
+  }else{
+    const sourceRow=db.prepare('SELECT source_json FROM rsi_candidate_sources WHERE candidate_id=?').get(row.candidate_id!)
+    if(!sourceRow||typeof sourceRow.source_json!=='string'||binding.source_digest!==sha(sourceRow.source_json))throw new Error('rsi_source_changed')
+    const source=detach<Source>(sourceRow,'source_json')
+    if(source.unavailable||!sourceParsersCurrent(db,source.taskId)||!sourceAcceptanceCurrent(db,source))
+      throw new Error('rsi_stale_candidate_source')
+    if(sha(JSON.stringify(entityProof(db,entities)))!==source.entityDigest)throw new Error('rsi_stale_candidate_source')
+    epoch=evaluationEpoch(db,source)
+  }
   const basis=sha(JSON.stringify({id,generation,policy:live,central,suite:su.digest,body:sha(candidateBody),
     target:binding.target_scope,origin:binding.source_digest,entities:entityProof(db,entities),
-    epoch:evaluationEpoch(db,source),
+    epoch,
     versionCursor:db.prepare('SELECT max(version) v FROM skill_bundles WHERE skill_id=?').get(row.skill_id!)?.v??null,
     // Preserve existing valid bases byte for byte; a withdrawal invalidates
     // a pending send, the final result write and any later human signing.
@@ -275,7 +318,7 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
 function collision(s:string,c:ReplayInput){const n=normalized(s);return c.forbidden_reuse.some(f=>n.includes(f))}
 const applies=(scope:string,target:string)=>scope==='global'||scope===target
 function preparedArms(s:Snapshot,c:ReplayInput){
-  const sourceHeld=s.candidateTaskIds.some(t=>c.holdout_task_ids.includes(t))
+  const sourceHeld=(s.row.candidate_id===null&&c.holdout_task_ids.length>0)||s.candidateTaskIds.some(t=>c.holdout_task_ids.includes(t))
   const inScope=s.production.filter(p=>applies(p.scope,c.scope_label))
   const held=longHeldIds(s.suite)
   const available:Production[]=[]
@@ -306,7 +349,9 @@ function rates(pass:Record<Arm,number>,total:number):Record<Arm,number>{
   return {A:pass.A/total,B:pass.B/total,C:pass.C/total}
 }
 function cleanUsage(raw:TokenUsage|null):TokenUsage|null{
-  if(!raw||![raw.inputTokens,raw.outputTokens].every(v=>Number.isSafeInteger(v)&&v>=0))return null
+  // Validate the whole receipt before projecting fields: dropping a malformed
+  // counter first would turn unknown usage into a seemingly valid partial sum.
+  if(!raw||!credibleUsage(raw))return null
   const res:TokenUsage={inputTokens:raw.inputTokens,outputTokens:raw.outputTokens}
   for(const field of ['totalTokens','cacheReadTokens','cacheWriteTokens','reasoningTokens'] as const){
     const v=raw[field];if(v!==undefined&&Number.isSafeInteger(v)&&v>=0)res[field]=v
@@ -317,10 +362,16 @@ const blindSystem='You are answering a frozen offline operational scenario. Retu
 export type EvaluationSendGuard=(o:GenerateOptions,authorize:()=>void,next:()=>AsyncIterable<StreamChunk>)=>AsyncIterable<StreamChunk>
 /** Host service with no Agent, tools, Session, shell, attachments, or runtime mutation. */
 export function hostReplayModel(llm:LlmRuntime,guard?:EvaluationSendGuard):ReplayModel{
-  return async (policy,content,signal,authorize)=>{
+  const model:ReplayModel=async (policy,content,signal,authorize,reserve)=>{
     const requested={provider:policy.provider,model:policy.model,maxTokens:4096,
       ...(policy.reasoningEffort===null?{}:{reasoningEffort:ReasoningEffortId(policy.reasoningEffort)})}
-    const prepared=await llm.prepareCall(requested,signal)
+    // Prepared controls are immutable. Keep the normal replay output limit
+    // unless it would consume more than half of a small context window.
+    const prepared=await llm.prepareCall(requested,signal,(controls,info)=>{
+      const window=info.context?.contextWindow
+      return window!==undefined&&window<2*requested.maxTokens
+        ? {...controls,maxTokens:conservativeReserve(window)} : controls
+    })
     const config=prepared.config
     if(config.provider!==requested.provider||config.model!==requested.model||
       (requested.reasoningEffort!==undefined&&config.reasoningEffort!==requested.reasoningEffort))throw new Error('rsi_eval_model_drift')
@@ -331,7 +382,14 @@ export function hostReplayModel(llm:LlmRuntime,guard?:EvaluationSendGuard):Repla
     signal.throwIfAborted()
     authorize()
     const options:GenerateOptions={...config,system:blindSystem,messages:[{role:'user',content:[{type:'text',text:content}]}],tools:[],signal}
-    const next=()=>prepared.stream(options)
+    const controls=sha(JSON.stringify(config))
+    const next=()=>{
+      signal.throwIfAborted()
+      reserve?.(controls)
+      signal.throwIfAborted()
+      authorize()
+      return prepared.stream(options)
+    }
     for await(const chunk of guard?guard(options,authorize,next):next()){
       if(finish)fail('rsi_eval_bad_stream')
       if(chunk.type==='tool-call-delta'||(chunk.type==='block-start'&&toolCalls.has(chunk.blockType))||
@@ -344,8 +402,10 @@ export function hostReplayModel(llm:LlmRuntime,guard?:EvaluationSendGuard):Repla
     }
     signal.throwIfAborted()
     if(!finish)fail('rsi_eval_model_incomplete')
-    return {text,usage,controls:sha(JSON.stringify(config))}
+    return {text,usage,controls}
   }
+  deferredReservation.add(model)
+  return model
 }
 
 type ParserLink={benchmark:string;parserVersion:string}
@@ -479,6 +539,39 @@ export function syncExperienceIn(db:Tx,now:()=>number=Date.now,owner?:RuntimeOwn
     created++
   }
   return {newCandidates:created}
+}
+// The historic signing digest stays unchanged. A second, narrower resume
+// fence also covers exact prompt construction and the current display owner.
+function replayBasis(db:Tx,snapshot:Snapshot){
+  const owner=currentAssistantIn(db)
+  if(!owner)throw Error('assistant_scope_denied')
+  return sha(JSON.stringify(['replay-v1',snapshot.basis,snapshot.row.revision,owner,blindSystem,
+    snapshot.suite.map(c=>sha(JSON.stringify(preparedArms(snapshot,c))))]))
+}
+function replayEdition(db:Tx,id:string,revision:number){
+  return db.prepare('SELECT * FROM rsi_replay_editions WHERE proposal_id=? AND revision=?').get(id,revision)
+}
+function replayProgress(db:Tx,id:string,revision:number,running:boolean):ReplayProgress|undefined{
+  const edition=replayEdition(db,id,revision)
+  if(!edition)return undefined
+  if(edition.generation===null)return {state:'legacy',completed:0,total:0}
+  if(!edition.basis&&edition.generation===state(db).generation)return undefined
+  const rows=db.prepare('SELECT case_index,arm,attempt_id,reserved_at,score_json IS NOT NULL done FROM rsi_replay_arms WHERE edition_id=?').all(edition.edition_id!)
+  const unresolved=rows.find(r=>!r.done)
+  const counts={completed:rows.filter(r=>r.done).length,total:Number(edition.total)}
+  if(unresolved)return {...counts,state:running?'running':'unresolved',unresolved:{
+    caseNumber:Number(unresolved.case_index)+1,arm:unresolved.arm as Arm,localId:String(unresolved.attempt_id),reservedAt:Number(unresolved.reserved_at)}}
+  let matches=false
+  try{matches=replayBasis(db,proposeSnapshot(db,id,revision))===edition.basis}catch{/* Keep historical results readable after drift. */}
+  return {...counts,state:matches?running?'running':'resume':'changed'}
+}
+function readArm(row:Row,c:ReplayInput):ReplayScore{
+  const score=detach<ReplayScore>(row,'score_json')
+  if(!score||!Number.isSafeInteger(score.requiredHits)||score.requiredHits<0||score.requiredHits>c.required_text.length||
+    !Number.isSafeInteger(score.forbiddenHits)||score.forbiddenHits<0||score.forbiddenHits>c.forbidden_reuse.length||
+    !Number.isSafeInteger(score.elapsedMs)||score.elapsedMs<0||score.usage!==null&&!credibleUsage(score.usage)||
+    score.passed!==(score.requiredHits===c.required_text.length&&score.forbiddenHits===0))throw Error('rsi_replay_unresolved')
+  return score
 }
 export class ReplayEval {
   private readonly now:()=>number
@@ -617,6 +710,29 @@ export class ReplayEval {
       return {candidateId:freezeCandidate(db,key,'user_correction',origin,summary.text,correction,counter,this.now(),this.store.controlPlane?.role==='ui')}
     })
   }
+  createImportProposal(q:{skillId:string;version:number;revision:number;sourceSha256:string;suiteId:string;expectedPolicyRevision:number}){
+    const skillId=identifier(q.skillId),suiteId=identifier(q.suiteId)
+    return this.store.writeTx(db=>{
+      assertNotQuarantined(db)
+      const source=importTextSourceIn(db,skillId)
+      if(source.version!==q.version||source.revision!==q.revision||source.sourceSha256!==q.sourceSha256)throw Error('rsi_import_source_changed')
+      const scope=scopeLabel(source.scopeLabel),draft=markdown(source.body)
+      assertPortableExperience(draft);assertPortableExperience(scope)
+      const configured=proposalPolicy(db,q.expectedPolicyRevision)
+      if(activeModelPolicy(db).some(p=>p.mode==='deterministic_only'))throw Error('rsi_eval_disabled')
+      const suite=db.prepare('SELECT cases_json,digest FROM rsi_eval_suites WHERE suite_id=?').get(suiteId)
+      if(!suite||typeof suite.cases_json!=='string'||sha(suite.cases_json)!==suite.digest)throw Error('rsi_invalid_suite')
+      const cases=validateSuite(detach<ReplayInput[]>(suite,'cases_json'))
+      if(!cases.some(c=>applies(scope,c.scope_label)&&!c.holdout_task_ids.length&&!collision(draft,c)))throw Error('rsi_import_suite_mismatch')
+      if(includesHeldId(draft,longHeldIds(cases)))throw Error('rsi_holdout_marker_leak')
+      const id=randomUUID()
+      db.prepare(`INSERT INTO skill_proposals(proposal_id,candidate_id,skill_id,draft_markdown,eval_model_ref,suite_id,status,revision,created_at)
+        VALUES(?,NULL,?,?,?,?,'pending_eval',1,?)`).run(id,skillId,draft,JSON.stringify([configured.provider,configured.model,configured.reasoningEffort]),suiteId,this.now())
+      db.prepare(`INSERT INTO rsi_proposal_bindings(proposal_id,policy_revision,target_scope,source_task_ids_json,entity_refs_json,source_digest)
+        VALUES(?,?,?,'[]','[]',?)`).run(id,configured.revision,scope,source.digest)
+      return {proposalId:id,revision:1}
+    })
+  }
   createProposal(q:ProposalRequest):{proposalId:string;revision:number}{
     const candidateId=identifier(q.candidateId),skillId=requireSkillName(q.skillId),suiteId=identifier(q.suiteId)
     const draft=markdown(q.draftMarkdown)
@@ -626,9 +742,7 @@ export class ReplayEval {
       assertNotQuarantined(db)
       if(db.prepare("SELECT 1 FROM experience_candidates WHERE candidate_id=? AND source_kind='incident_recovery_review'").get(candidateId))
         throw new Error('rsi_incident_review_draft_only')
-      const configured=policy(db)
-      if(!configured.provider||!configured.model||configured.revision!==q.expectedPolicyRevision)
-        throw new Error('rsi_missing_eval_policy')
+      const configured=proposalPolicy(db,q.expectedPolicyRevision)
       const candidate=db.prepare(`SELECT e.task_id,s.source_json FROM experience_candidates e
         JOIN rsi_candidate_sources s USING(candidate_id) WHERE e.candidate_id=? AND e.draft_skill_md<>'' AND e.status<>'rejected'`).get(candidateId)
       const suite=db.prepare('SELECT cases_json,digest FROM rsi_eval_suites WHERE suite_id=?').get(suiteId)
@@ -647,7 +761,7 @@ export class ReplayEval {
   }
   listReplay():{
     candidates:{candidateId:string;taskId:string|null;sourceKind:string;summary:string;draftMarkdown:string;status:string}[];
-    proposals:{proposalId:string;skillId:string;status:string;revision:number;suiteId:string;publishedVersion:number|null}[];
+    proposals:{proposalId:string;skillId:string;importScope?:string;status:string;revision:number;suiteId:string;publishedVersion:number|null}[];
     suites:{suiteId:string;digest:string;caseCount:number}[];
   }{
     // Owner list is the dashboard/work queue; lazy accepted-task sweep also
@@ -659,9 +773,9 @@ export class ReplayEval {
           candidateId:String(r.candidate_id),taskId:r.task_id===null?null:String(r.task_id),sourceKind:String(r.source_kind),
           summary:String(r.summary),draftMarkdown:String(r.draft_skill_md),status:String(r.status),
         })),
-      proposals:db.prepare(`SELECT p.*,b.published_version FROM skill_proposals p JOIN rsi_proposal_bindings b USING(proposal_id)
+      proposals:db.prepare(`SELECT p.*,b.published_version,b.target_scope FROM skill_proposals p JOIN rsi_proposal_bindings b USING(proposal_id)
         ORDER BY p.created_at DESC,p.proposal_id LIMIT 100`).all().map(r=>({
-          proposalId:String(r.proposal_id),skillId:String(r.skill_id),status:String(r.status),revision:Number(r.revision),
+          proposalId:String(r.proposal_id),skillId:String(r.skill_id),...r.candidate_id===null?{importScope:String(r.target_scope)}:{},status:String(r.status),revision:Number(r.revision),
           suiteId:String(r.suite_id),publishedVersion:r.published_version===null?null:Number(r.published_version),
         })),
       suites:db.prepare('SELECT suite_id,digest,json_array_length(cases_json) case_count FROM rsi_eval_suites ORDER BY created_at DESC LIMIT 100').all().map(r=>({
@@ -669,13 +783,20 @@ export class ReplayEval {
       })),
     }))
   }
-  getReplayReport(q:{proposalId:string}):{status:string;revision:number;draftMarkdown:string;report:ReplayReport|null}{
+  getReplayReport(q:{proposalId:string}):{proposalId:string;reviewDigest:string;evalTarget:string;evalBlockedReason?:'ops_physical_wire_unavailable';status:string;revision:number;draftMarkdown:string;report:ReplayReport|null;progress?:ReplayProgress}{
     const id=identifier(q.proposalId)
     return this.store.readTx(db=>{
-      const row=db.prepare(`SELECT p.status,p.revision,p.draft_markdown,r.report_json FROM skill_proposals p JOIN rsi_proposal_bindings b USING(proposal_id)
+      const row=db.prepare(`SELECT p.status,p.revision,p.draft_markdown,r.report_json,b.result_id,b.source_digest,b.result_basis,
+        CASE WHEN json_valid(p.eval_model_ref) THEN json_extract(p.eval_model_ref,'$[0]') END eval_provider,
+        CASE WHEN json_valid(p.eval_model_ref) THEN json_extract(p.eval_model_ref,'$[0]')||'/'||json_extract(p.eval_model_ref,'$[1]') END eval_target FROM skill_proposals p JOIN rsi_proposal_bindings b USING(proposal_id)
         LEFT JOIN skill_evaluation_runs r ON r.eval_run_id=b.result_id AND r.proposal_id=p.proposal_id WHERE p.proposal_id=?`).get(id)
       if(!row)throw new Error('rsi_proposal_not_found')
-      return {status:String(row.status),revision:Number(row.revision),draftMarkdown:String(row.draft_markdown),
+      const progress=replayProgress(db,id,Number(row.revision),this.running.has(id+':'+row.revision))
+      // Bind the preview to the proposal, not a newly selected default.
+      // Reading completed results and local-only aggregation need no send.
+      const needsSend=!progress||progress.state==='resume'&&progress.completed<progress.total
+      const blocked=needsSend&&this.options.supportsPolicyRoute?.(String(row.eval_provider??''))===false
+      return {...(blocked?{evalBlockedReason:'ops_physical_wire_unavailable' as const}:{}),...(progress?{progress}:{}),proposalId:id,reviewDigest:reviewDigest(id,row,row,row),evalTarget:String(row.eval_target??''),status:String(row.status),revision:Number(row.revision),draftMarkdown:String(row.draft_markdown),
         report:row.report_json===null?null:detach<ReplayReport>(row,'report_json')}
     })
   }
@@ -686,17 +807,37 @@ export class ReplayEval {
     const ongoing=this.running.get(key)
     if(ongoing)return ongoing
     if(this.running.size>0)throw new Error('rsi_replay_busy')
-    const snapshot=this.store.readTx(db=>proposeSnapshot(db,id,q.revision))
+    const {snapshot,basis}=this.store.readTx(db=>{
+      const snapshot=proposeSnapshot(db,id,q.revision)
+      return {snapshot,basis:replayBasis(db,snapshot)}
+    })
     if(includesHeldId(snapshot.candidateBody,longHeldIds(snapshot.suite)))throw new Error('rsi_holdout_marker_leak')
     if(!['pending_eval','ready_to_sign','rejected'].includes(String(snapshot.row.status)))throw new Error('rsi_proposal_not_evaluable')
-    const p=this.replay(id,q.revision,snapshot).finally(()=>{this.running.delete(key)})
+    const p=this.replay(id,q.revision,snapshot,basis).finally(()=>{this.running.delete(key)})
     this.running.set(key,p)
     return p
   }
-  private async replay(id:string,revision:number,snapshot:Snapshot):Promise<{revision:number;report:ReplayReport}>{
+  private async replay(id:string,revision:number,snapshot:Snapshot,basis:string):Promise<{revision:number;report:ReplayReport}>{
     const cases:ReplayCaseReport[]=[],counts={A:0,B:0,C:0},fixed=new Set<string>()
     let positivePairs=0,regressionPairs=0,forbiddenHits=0,forbiddenCalls=0,known=0
-    const started=this.now(),runSignal=AbortSignal.any([this.signal.signal,AbortSignal.timeout(20*60_000)])
+    const verify=(db:Tx)=>{
+      if(replayBasis(db,proposeSnapshot(db,id,revision))!==basis)throw Error('rsi_replay_basis_changed')
+    }
+    const {editionId,started,prior}=this.store.writeTx(db=>{
+      verify(db)
+      const row=replayEdition(db,id,revision)
+      if(!row||row.generation===null)throw Error('rsi_replay_unresolved')
+      if(row.generation!==snapshot.generation||row.basis!==null&&row.basis!==basis)throw Error('rsi_replay_basis_changed')
+      const editionId=String(row.edition_id),started=Number(row.started_at??this.now())
+      const prior=db.prepare('SELECT * FROM rsi_replay_arms WHERE edition_id=?').all(editionId)
+      if(prior.some(r=>r.score_json===null))throw Error('rsi_replay_unresolved')
+      if(prior.length<3*snapshot.suite.length&&this.options.supportsPolicyRoute?.(snapshot.policy.provider)===false)
+        throw Error('ops_physical_wire_unavailable')
+      if(row.basis===null)db.prepare('UPDATE rsi_replay_editions SET basis=?,started_at=?,total=? WHERE edition_id=?')
+        .run(basis,started,3*snapshot.suite.length,editionId)
+      return {editionId,started,prior}
+    })
+    const runSignal=AbortSignal.any([this.signal.signal,AbortSignal.timeout(20*60_000)])
     for(const [i,c] of snapshot.suite.entries()){
       const local=preparedArms(snapshot,c)
       const results={} as Record<Arm,ReplayScore>
@@ -707,24 +848,57 @@ export class ReplayEval {
         // A live deterministic-only or policy change aborts before the next send.
         const authorize=()=>{
           runSignal.throwIfAborted()
-          if(this.store.readTx(db=>proposeSnapshot(db,id,revision)).basis!==snapshot.basis)throw new Error('rsi_replay_basis_changed')
+          this.store.readTx(verify)
         }
         authorize()
-        const s=this.now(),answer=await this.model(snapshot.policy,local.prompts[arm],AbortSignal.any([runSignal,AbortSignal.timeout(90_000)]),authorize)
-        runSignal.throwIfAborted()
-        if(answer.controls!==undefined)fixed.add(answer.controls)
-        if(fixed.size>1)throw new Error('rsi_eval_model_drift')
-        const text=normalized(answer.text)
-        if(Buffer.byteLength(answer.text)>32*1024)throw new Error('rsi_eval_output_too_large')
-        const requiredHits=c.required_text.filter(t=>text.includes(t)).length
-        const hits=c.forbidden_reuse.filter(t=>text.includes(t)).length
-        const passed=requiredHits===c.required_text.length&&hits===0
-        const usage=cleanUsage(answer.usage)
-        if(passed)counts[arm]++
-        if(hits)forbiddenCalls++
-        forbiddenHits+=hits
-        if(usage!==null)known++
-        results[arm]={passed,requiredHits,forbiddenHits:hits,elapsedMs:Math.max(0,this.now()-s),usage}
+        const prompt=local.prompts[arm],digest=sha(prompt)
+        const saved=prior.find(r=>r.case_index===i&&r.arm===arm)
+        let result:ReplayScore
+        if(saved){
+          if(saved.prompt_sha256!==digest)throw Error('rsi_replay_basis_changed')
+          result=readArm(saved,c)
+        }else{
+          // Re-evaluate the route before preparing each unpaid arm. The
+          // manifest checks the actual transport again at final send.
+          if(this.options.supportsPolicyRoute?.(snapshot.policy.provider)===false)throw Error('ops_physical_wire_unavailable')
+          const attempt=randomUUID()
+          let reserved=false
+          const reserve=(controls:string)=>{
+            if(reserved)throw Error('rsi_replay_unresolved')
+            runSignal.throwIfAborted()
+            this.store.writeTx(db=>{
+              verify(db)
+              const first=db.prepare('SELECT controls_sha256 FROM rsi_replay_arms WHERE edition_id=? LIMIT 1').get(editionId)
+              if(first&&first.controls_sha256!==controls)throw Error('rsi_eval_model_drift')
+              db.prepare(`INSERT INTO rsi_replay_arms(attempt_id,edition_id,case_index,arm,prompt_sha256,controls_sha256,reserved_at)
+                VALUES(?,?,?,?,?,?,?)`).run(attempt,editionId,i,arm,digest,controls,this.now())
+            })
+            reserved=true
+          }
+          const s=this.now()
+          if(!deferredReservation.has(this.model))reserve(sha(JSON.stringify(snapshot.policy)))
+          const answer=await this.model(snapshot.policy,prompt,AbortSignal.any([runSignal,AbortSignal.timeout(90_000)]),authorize,reserve)
+          if(!reserved)throw Error('rsi_replay_unresolved')
+          if(answer.controls!==undefined)fixed.add(answer.controls)
+          if(fixed.size>1)throw Error('rsi_eval_model_drift')
+          if(Buffer.byteLength(answer.text)>32*1024)throw new Error('rsi_eval_output_too_large')
+          const text=normalized(answer.text),requiredHits=c.required_text.filter(t=>text.includes(t)).length
+          const hits=c.forbidden_reuse.filter(t=>text.includes(t)).length
+          result={passed:requiredHits===c.required_text.length&&hits===0,requiredHits,forbiddenHits:hits,
+            elapsedMs:Math.max(0,this.now()-s),usage:cleanUsage(answer.usage)}
+          // Keep the original score (including null usage) even if the next
+          // arm or final decision is no longer authorized. Never save prose.
+          this.store.writeTx(db=>{
+            if(db.prepare('UPDATE rsi_replay_arms SET score_json=? WHERE attempt_id=? AND edition_id=? AND score_json IS NULL')
+              .run(JSON.stringify(result),attempt,editionId).changes!==1)throw Error('rsi_replay_unresolved')
+          })
+          runSignal.throwIfAborted()
+        }
+        if(result.passed)counts[arm]++
+        if(result.forbiddenHits)forbiddenCalls++
+        forbiddenHits+=result.forbiddenHits
+        if(result.usage!==null)known++
+        results[arm]=result
       }
       if(local.candidateIncluded&&results.C.passed&&!results.B.passed)positivePairs++
       if(results.B.passed&&!results.C.passed)regressionPairs++
@@ -736,7 +910,9 @@ export class ReplayEval {
       positivePairs,regressionPairs,forbiddenHits,forbiddenRate:forbiddenCalls/(3*total),elapsedMs:Math.max(0,this.now()-started),
       usageCoverage:{known,total:3*total},eligible:positivePairs>0&&regressionPairs===0&&forbiddenHits===0,cases}
     return this.store.writeTx(db=>{
-      if(proposeSnapshot(db,id,revision).basis!==snapshot.basis)throw new Error('rsi_replay_basis_changed')
+      verify(db)
+      if(db.prepare('SELECT count(score_json) n FROM rsi_replay_arms WHERE edition_id=?').get(editionId)!.n!==total*3)
+        throw Error('rsi_replay_unresolved')
       db.prepare(`INSERT INTO skill_evaluation_runs(eval_run_id,proposal_id,arm_a_baseline_pass,arm_b_current_pass,arm_c_candidate_pass,
         total_cases,forbidden_reuse_hits,report_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)`)
         .run(report.resultId,id,counts.A,counts.B,counts.C,total,forbiddenHits,JSON.stringify(report),this.now())
@@ -747,24 +923,24 @@ export class ReplayEval {
       return {revision:revision+1,report}
     })
   }
-  async signProposal(q:{proposalId:string;revision:number}):Promise<{skillId:string;version:number;revision:number}>{
+  async signProposal(q:{proposalId:string;revision:number;reviewDigest?:string|undefined}):Promise<{skillId:string;version:number;revision:number}>{
     return this.sign(q)
   }
-  clearStale(q:{skillId:string;version:number;revision:number;proposalId:string;proposalRevision:number}):Promise<{skillId:string;version:number;revision:number}>{
+  clearStale(q:{skillId:string;version:number;revision:number;proposalId:string;proposalRevision:number;reviewDigest?:string|undefined}):Promise<{skillId:string;version:number;revision:number}>{
     requireSkillName(q.skillId)
     if(!INTEGER(q.version)||!INTEGER(q.revision))throw new Error('revision_conflict')
-    return this.sign({proposalId:q.proposalId,revision:q.proposalRevision},q)
+    return this.sign({proposalId:q.proposalId,revision:q.proposalRevision,reviewDigest:q.reviewDigest},q)
   }
-  private async sign(q:{proposalId:string;revision:number},stale?:{skillId:string;version:number;revision:number}):Promise<{skillId:string;version:number;revision:number}>{
+  private async sign(q:{proposalId:string;revision:number;reviewDigest?:string|undefined},stale?:{skillId:string;version:number;revision:number}):Promise<{skillId:string;version:number;revision:number}>{
     const id=identifier(q.proposalId)
     if(!INTEGER(q.revision))throw new Error('revision_conflict')
-    const before=this.store.readTx(db=>signingSnapshot(db,id,q.revision,stale))
-    const skillId=requireSkillName(before.row.skill_id)
+    const before=this.store.readTx(db=>signingSnapshot(db,id,q.revision,q.reviewDigest,stale))
+    const skillId=publicationId(before.row.skill_id)
     // Projection contains only inert SKILL.md, not resources. Nothing exposes
     // this content before SQLite's authority advances; an interrupted copy is inert.
     const projectionDigest=await this.projection.publish(skillId,before.candidateBody)
     return this.store.writeTx(db=>{
-      const current=signingSnapshot(db,id,q.revision,stale)
+      const current=signingSnapshot(db,id,q.revision,q.reviewDigest,stale)
       if(current.basis!==before.basis)throw new Error('rsi_replay_basis_changed')
       const version=Number(db.prepare('SELECT COALESCE(MAX(version),0) v FROM skill_bundles WHERE skill_id=?').get(skillId)?.v)+1
       const now=this.now()
@@ -776,10 +952,10 @@ export class ReplayEval {
       db.prepare(`INSERT INTO skill_bundle_files(skill_id,version,rel_path,role,size_bytes,sha256,content)
         VALUES(?,?,'SKILL.md','main',?,?,?)`).run(skillId,version,main.byteLength,projectionDigest,main)
       const entityRefs=detach<string[]>(current.binding,'entity_refs_json')
-      const source=sourceOrigin(db,current.row)
+      const source=current.row.candidate_id===null?null:sourceOrigin(db,current.row)
       db.prepare(`INSERT INTO rsi_skill_sources(skill_id,version,proposal_id,source_task_ids_json,entity_basis)
-        VALUES(?,?,?,?,?)`).run(skillId,version,id,current.binding.source_task_ids_json!,evaluationEpoch(db,source))
-      attachSkillDependencies(db,{skillId,version,objectRefs:entityRefs,parsers:parserLinks(db,source.taskId)})
+        VALUES(?,?,?,?,?)`).run(skillId,version,id,current.binding.source_task_ids_json!,source?evaluationEpoch(db,source):current.binding.source_digest!)
+      if(source)attachSkillDependencies(db,{skillId,version,objectRefs:entityRefs,parsers:parserLinks(db,source.taskId)})
       if(stale)db.prepare("UPDATE skill_bundles SET review_state='revoked',stale_reason='superseded_after_review',revision=revision+1 WHERE skill_id=? AND version=? AND revision=?")
         .run(skillId,stale.version,stale.revision)
       db.prepare('UPDATE rsi_proposal_bindings SET published_version=? WHERE proposal_id=?').run(version,id)
@@ -790,7 +966,7 @@ export class ReplayEval {
   }
   /** An approved SQLite main can restore a missing projection; never repair over existing corruption. */
   async repairProjection(q:{skillId:string;version:number;revision:number}):Promise<{skillId:string;version:number;revision:number}>{
-    const skillId=requireSkillName(q.skillId)
+    const skillId=publicationId(q.skillId)
     if(!INTEGER(q.version)||!INTEGER(q.revision))throw new Error('revision_conflict')
     const capture=()=>this.store.readTx(db=>{
       const generation=assertNotQuarantined(db)
@@ -815,7 +991,7 @@ export class ReplayEval {
     return {skillId,version:q.version,revision:q.revision}
   }
   async rollbackOrDisable(q:{skillId:string;version:number;revision:number;restoreVersion?:number}):Promise<{skillId:string;revision:number;restoredVersion:number|null}>{
-    const skillId=requireSkillName(q.skillId)
+    const skillId=publicationId(q.skillId)
     if(!INTEGER(q.version)||!INTEGER(q.revision)||(q.restoreVersion!==undefined&&(!INTEGER(q.restoreVersion)||q.restoreVersion>=q.version)))
       throw new Error('revision_conflict')
     const prior=this.store.readTx(db=>{
@@ -850,18 +1026,29 @@ function activeModelPolicy(db:Tx):{mode:string;revision:number;policy_id:string}
   return db.prepare('SELECT policy_id,revision,mode FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id')
     .all().map(r=>({mode:String(r.mode),revision:Number(r.revision),policy_id:String(r.policy_id)}))
 }
-function signingSnapshot(db:Tx,id:string,revision:number,stale?:{skillId:string;version:number;revision:number}):Snapshot{
+// Tie a human confirmation to the reviewed edition, not a shared revision
+// number. A different result, input, source or basis changes this digest.
+function reviewDigest(id:string,proposal:Row,binding:Row,run:Row){
+  return sha(JSON.stringify([id,proposal.revision,proposal.draft_markdown,binding.source_digest,
+    binding.result_id,binding.result_basis,run.report_json]))
+}
+function signingSnapshot(db:Tx,id:string,revision:number,expectedDigest:string|undefined,stale?:{skillId:string;version:number;revision:number}):Snapshot{
   const live=proposeSnapshot(db,id,revision)
-  if(live.row.status!=='ready_to_sign'||live.binding.result_basis!==live.basis||live.binding.published_version!==null)
+  if(replayEdition(db,id,revision)?.basis||live.row.status!=='ready_to_sign'||live.binding.result_basis!==live.basis||live.binding.published_version!==null)
     throw new Error('rsi_replay_not_signable')
   const evalRow=db.prepare('SELECT * FROM skill_evaluation_runs WHERE eval_run_id=? AND proposal_id=?').get(live.binding.result_id!,id)
   const report=evalRow?detach<ReplayReport>(evalRow,'report_json'):null
-  if(!evalRow||!report?.eligible||report.positivePairs<1||report.regressionPairs!==0||report.forbiddenHits!==0||
+  if(!evalRow||!report?.eligible||report.proposalId!==id||report.resultId!==live.binding.result_id||report.positivePairs<1||report.regressionPairs!==0||report.forbiddenHits!==0||
     evalRow.forbidden_reuse_hits!==0||evalRow.total_cases!==live.suite.length||report.suiteDigest!==live.suiteDigest||
     report.provider!==live.policy.provider||report.model!==live.policy.model||report.reasoningEffort!==live.policy.reasoningEffort)
     throw new Error('rsi_replay_not_signable')
+  // Keep existing experience-only callers compatible. Imports have never
+  // had a legacy signing interface and always require the reviewed receipt.
+  if((live.row.candidate_id===null||expectedDigest!==undefined)&&expectedDigest!==reviewDigest(id,live.row,live.binding,evalRow))
+    throw Error('rsi_review_changed')
   const staleRecords=db.prepare('SELECT version,revision,approved_at FROM skill_bundles WHERE skill_id=? AND review_state=\'stale\'').all(live.row.skill_id!)
   if(stale){
+    if(live.row.candidate_id===null)throw Error('stale_review_required')
     const prev=staleRecords.find(r=>r.version===stale.version&&r.revision===stale.revision)
     if(!prev||stale.skillId!==live.row.skill_id)throw new Error('revision_conflict')
     if(sourceOrigin(db,live.row).at<Number(prev.approved_at))throw new Error('stale_review_required')
@@ -896,13 +1083,19 @@ function projectionReceipt(db:Tx,skillId:string,version:number,stateName:'active
   return {body:r.instructions,digest,revision:Number(r.revision)}
 }
 function signedSourceCurrent(db:Tx,row:Row):boolean{
+  if(row.candidate_id===null){
+    const proposal=db.prepare('SELECT * FROM skill_proposals WHERE proposal_id=?').get(row.proposal_id!)
+    const binding=db.prepare('SELECT * FROM rsi_proposal_bindings WHERE proposal_id=?').get(row.proposal_id!)
+    if(!proposal||!binding||binding.published_version===null)return false
+    return boundImportIn(db,proposal,binding).digest===row.entity_basis
+  }
   const source=sourceOrigin(db,row)
   return !source.unavailable&&sourceAcceptanceCurrent(db,source)&&sourceParsersCurrent(db,source.taskId)&&
     row.entity_basis===evaluationEpoch(db,source)
 }
 function restoreCandidate(db:Tx,skillId:string,version:number|undefined):{body:string;digest:string;basis:string}|undefined{
   if(version===undefined)return undefined
-  const row=db.prepare(`SELECT b.instructions body,b.body_sha256,b.revision,s.entity_basis,p.candidate_id
+  const row=db.prepare(`SELECT b.instructions body,b.body_sha256,b.revision,s.entity_basis,s.proposal_id,p.candidate_id
     FROM skill_bundles b JOIN rsi_skill_sources s USING(skill_id,version)
     JOIN skill_proposals p USING(proposal_id)
     WHERE b.skill_id=? AND b.version=? AND b.review_state='revoked' AND b.stale_reason='superseded'`).get(skillId,version)
@@ -919,7 +1112,7 @@ export function assertSignedSkillCurrentIn(db:Tx,skillId:string,version:number):
   LEFT JOIN rsi_skill_sources s USING(skill_id,version) WHERE b.skill_id=? AND b.version=?`).get(skillId,version)
  if(!b||b.source_kind!=='rsi_proposal'&&b.proposal_id===null)return
  projectionReceipt(db,skillId,version,b.review_state==='active'?'active':'revoked')
- const source=db.prepare(`SELECT s.entity_basis,p.candidate_id FROM rsi_skill_sources s JOIN skill_proposals p USING(proposal_id)
+ const source=db.prepare(`SELECT s.entity_basis,s.proposal_id,p.candidate_id FROM rsi_skill_sources s JOIN skill_proposals p USING(proposal_id)
   WHERE s.skill_id=? AND s.version=?`).get(skillId,version)
  if(!source||!signedSourceCurrent(db,source))throw Error('worker_skill_source_stale')
 }

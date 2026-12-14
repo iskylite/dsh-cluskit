@@ -21,7 +21,7 @@ export function registerQualificationRoutes(ctx:Context){
   ...descriptors('cluskit.pod','cluskitPodRemote',podActions),
   ...descriptors('cluskit.delivery','cluskitDeliveryRemote',deliveryActions),
   ...descriptors('cluskit.serving','cluskitServingRemote',servingActions),
-  ...descriptors('cluskit.configuration','cluskitConfigurationRemote',['options','publishBaseline','publishAdmissionAudit','withdrawAdmissionAudit','enqueue','status','previewChange','changeProfiles','preflightChange','retainChange','changeDraft','sampleDrain','drainStatus','changeReadiness']),
+  ...descriptors('cluskit.configuration','cluskitConfigurationRemote',['options','reviewAdmissionAudit','confirmAdmissionAudit','publishBaseline','publishAdmissionAudit','withdrawAdmissionAudit','enqueue','status','previewChange','changeProfiles','preflightChange','retainChange','changeDraft','sampleDrain','drainStatus','changeReadiness']),
   ...descriptors('cluskit.health','cluskitHealthRemote',healthActions),
   ...descriptors('cluskit.incident','cluskitIncidentRemote',incidentActions),
  ]})
@@ -62,8 +62,11 @@ export class BenchActions extends TypertRemoteService {
 export class PodRemote extends TypertRemoteService{
  static inject=['cluskitOps','typert']
  constructor(ctx:Context){super(ctx,'cluskitPodRemote',{namespace:'cluskit.pod'})}
- nhcSource(q:unknown){const s=owner(this.ctx);only(q);return s.nhc.source()}
- bindNhc(q:unknown){return owner(this.ctx).nhc.bindSource(only(q,'connectionId','revision','digest','requestKey','expectedGeneration','selection'))}
+ nhcSource(q:unknown){
+  const s=owner(this.ctx),{review}=only<{review?:unknown}>(q,'review')
+  return review===undefined?s.nhc.source():s.nhc.previewSource(only(review,'connectionId','revision','digest'))
+ }
+ bindNhc(q:unknown){return owner(this.ctx).nhc.bindSource(only(q,'connectionId','revision','digest','requestKey','expectedGeneration','selection','previewDigest'))}
  unbindNhc(q:unknown){return owner(this.ctx).nhc.unbindSource(only(q,'requestKey','expectedGeneration','sourceRevision'))}
  runNhc(q:unknown){return owner(this.ctx).nhc.run(only(q,'targetRef','requestKey','expectedGeneration'))}
  accept(q:unknown){return owner(this.ctx).pod.accept(only(q,'podRef','taskId','revision','requestKey','expectedGeneration'))}
@@ -136,6 +139,8 @@ export class ConfigurationAuditRemote extends TypertRemoteService{
  static inject=['cluskitOps','typert']
  constructor(ctx:Context){super(ctx,'cluskitConfigurationRemote',{namespace:'cluskit.configuration'})}
  options(q:unknown){const audit=owner(this.ctx).configurationAudit;only(q);return audit.options()}
+ reviewAdmissionAudit(q:unknown){return owner(this.ctx).configurationAudit.admission.review(only(q,'sessionId','taskId','objectRef','evidenceRef'))}
+ confirmAdmissionAudit(q:unknown){return owner(this.ctx).configurationAudit.admission.confirm(only(q,'sessionId','taskId','objectRef','evidenceRef','choice'))}
  publishBaseline(q:unknown){return owner(this.ctx).configurationAudit.publish('owner',only(q,'id','version','expected'))}
  publishAdmissionAudit(q:unknown){return owner(this.ctx).configurationAudit.admission.publish(only(q,'sessionId','expectedBindingRevision','expectedGeneration','batchId','objectRef','profileId','expectedProfileRevision','baselineRef'))}
  withdrawAdmissionAudit(q:unknown){return owner(this.ctx).configurationAudit.admission.withdraw(only(q,'sessionId','expectedBindingRevision','expectedGeneration','requestKey'))}

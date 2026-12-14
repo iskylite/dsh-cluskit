@@ -1,0 +1,81 @@
+{
+  "result": "1 passed (14.3s test /17.5s total)",
+  "scope": "Native UI, owner API and isolated read-only NHC protocol; no site/model/benchmark/repair effects",
+  "nativeHttp": 57,
+  "publicSetupRead": 42,
+  "nhcCalls": 4,
+  "benchmarkCalls": 0,
+  "counts": {
+    "ops_assets": 1,
+    "tasks": 2,
+    "task_runs": 0,
+    "run_assignments": 0,
+    "run_model_charges": 0,
+    "router_model_charges": 0,
+    "health_rules": 1,
+    "health_rule_actions": 7,
+    "health_occurrences": 4,
+    "health_states": 1,
+    "health_episodes": 2,
+    "incidents": 1,
+    "incident_qualification": 1,
+    "nhc_checks": 4,
+    "nhc_evidences": 4,
+    "action_mandates": 0,
+    "ops_operations": 0,
+    "physical_holds": 0,
+    "pod_deliveries": 0
+  },
+  "twoScreenshotsActuallyViewed": true,
+  "visualStatus": "Business passed, visual layout defect reported to root: default fieldset border and inline labels wrap field names; not visually accepted.",
+  "files": [
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/authoritative-audit.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/authoritative-audit.json",
+      "bytes": 25864,
+      "sha256": "2cc3e2a1fb83d1f5b339d2d171dfdd6b1778d6221ec0668edda16f55d908b7a5"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/http-and-public-rpc-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/http-and-public-rpc-evidence.json",
+      "bytes": 275300,
+      "sha256": "74cd5159df2c8be05bb547b7aac6276a34792f100c81d9df784420d9f2a9da16"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-health-active-investigation.png",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/native-health-active-investigation.png",
+      "bytes": 176074,
+      "sha256": "8450179daa24b233d437f9069281edd88b60dbb27f3a48301a1750c4814dc96b"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-health-disabled-recurrence-and-recovery.png",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/native-health-disabled-recurrence-and-recovery.png",
+      "bytes": 178548,
+      "sha256": "7f2ad39dc39a99117e74ba563c5cc19dcbd6d75fe6008626bdf976969adf4919"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/native-layout-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/native-layout-evidence.json",
+      "bytes": 194203,
+      "sha256": "ed3cd070106632a358a00d0a4a5fa11fab390839feeb59de3bf5d793c87a7b0c"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first/assistant-health-monitor-n-a8ce6--repair-or-service-recovery/protocol-evidence.json",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/protocol-evidence.json",
+      "bytes": 47198,
+      "sha256": "89bae76dba8f429a9cce74ed5ed033394218b8209f0ebaf6ca18fc9e5b8ff3f2"
+    },
+    {
+      "original": "/tmp/assistant-health-monitor-e2e-first.log",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/playwright.log",
+      "bytes": 749,
+      "sha256": "5b623b558163adf77d1d0cf16815f9440e740533b85671c7b22688528c959eea"
+    },
+    {
+      "original": "tests/e2e/assistant-health-monitor.spec.ts",
+      "path": "docs/verification/evidence/assistant-p5-20261211/native-first/assistant-health-monitor.spec.ts",
+      "bytes": 24762,
+      "sha256": "7534a7e0549d0d49e542be8fa75069d1f68a8da4d8c4f62fe9b3bc63ae5c384d"
+    }
+  ]
+}

@@ -1,9 +1,13 @@
-/** Admission identity belongs to the exact native draft, including ordered attachments. */
+export type AdmissionTarget=
+ | {referenceTaskId:string;taskId?:never}
+ | {taskId:string;expectedRevision:number;expectedControlRevision:number;referenceTaskId?:never}
+
+/** Admission identity includes ordered attachments, the selected action and its frozen versions. */
 export class NativeAdmissionIdentity {
  private saved:{fingerprint:string;clientMessageId:string}|undefined
  constructor(private readonly key:()=>string=()=>crypto.randomUUID()){}
- request(content:string,attachmentIds:readonly string[]){
-  const fingerprint=JSON.stringify([content,attachmentIds])
+ request(content:string,attachmentIds:readonly string[],target?:AdmissionTarget){
+  const fingerprint=JSON.stringify(target?[content,attachmentIds,target]:[content,attachmentIds])
   if(this.saved?.fingerprint!==fingerprint)this.saved={fingerprint,clientMessageId:this.key()}
   return {content,clientMessageId:this.saved.clientMessageId}
  }
@@ -15,7 +19,8 @@ export class NativeAdmissionIdentity {
  }
 }
 
-export interface NativeAdmissionRequest {sessionId:string;clientMessageId:string;content:string;materialIds:string[]}
+export type NativeAdmissionRequest={sessionId:string;clientMessageId:string;content:string;materialIds:string[]} &
+ (AdmissionTarget|{taskId?:never;referenceTaskId?:never})
 export interface NativeAdmissionReceipt {admissionId:string;state:string;duplicate?:boolean}
 
 /** Keep transport retries on the same body/key. Material imports are cached only after success. */
@@ -25,20 +30,20 @@ export function nativeAdmissionSink(input:{
  admit:(request:NativeAdmissionRequest,signal:AbortSignal)=>Promise<NativeAdmissionReceipt>
  resolveMaterials?:(ids:readonly string[],signal:AbortSignal,clientMessageId:string)=>Promise<string[]>
  releaseAttachments:(ids:readonly string[])=>void
- accepted?:()=>void
+ accepted?:(receipt:NativeAdmissionReceipt)=>void
  persistIdentity?:()=>void
 }){
  let imported:{fingerprint:string;materialIds:string[]}|undefined
- return async(content:string,ids:readonly string[],signal:AbortSignal,accept:()=>void)=>{
+ return async(content:string,ids:readonly string[],signal:AbortSignal,accept:()=>void,target?:AdmissionTarget)=>{
   signal.throwIfAborted()
-  const request=input.identity.request(content,ids),fingerprint=JSON.stringify(ids)
+  const request=input.identity.request(content,ids,target),fingerprint=JSON.stringify([request.clientMessageId,ids])
   input.persistIdentity?.()
   if(ids.length>0&&input.resolveMaterials===undefined)throw Error('附件尚未导入，内容和附件已保留。')
   const materialIds=ids.length===0?[]:imported?.fingerprint===fingerprint?imported.materialIds:await input.resolveMaterials!(ids,signal,request.clientMessageId)
   if(materialIds.length!==ids.length||materialIds.some(id=>typeof id!=='string'||id.length===0))throw Error('附件导入未完成，内容和附件已保留。')
   if(ids.length>0)imported={fingerprint,materialIds:[...materialIds]}
   signal.throwIfAborted()
-  const receipt=await input.admit({sessionId:input.sessionId,...request,materialIds:[...materialIds]},signal)
+  const receipt=await input.admit({sessionId:input.sessionId,...request,materialIds:[...materialIds],...target},signal)
   if(!receipt||typeof receipt.admissionId!=='string'||!receipt.admissionId)throw Error('未收到受理回执，内容和附件已保留；重试会核对同一条消息。')
   // A torn-down native attempt cannot clear its editor. Keep the key for duplicate-safe reconciliation.
   signal.throwIfAborted()
@@ -46,7 +51,7 @@ export function nativeAdmissionSink(input:{
   input.persistIdentity?.()
   accept()
   input.releaseAttachments(ids)
-  input.accepted?.()
+  input.accepted?.(receipt)
   return {kind:'success' as const}
  }
 }

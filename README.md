@@ -1,8 +1,8 @@
 # DeepSeek OPS-HARNESS
 
-产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.6`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
+产品名 **DeepSeek OPS-HARNESS**，本轮发行版本为 **`0.0.7`**；仓库名与 Profile 仍使用 `dsh-cluskit` / `cluskit-web`，不迁移原有个人数据。
 
-基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，运维能力挂在原生会话中，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，分别提供 macOS Apple Silicon DMG 和 Linux Web 自解压包的构建脚本。
+基于 **DeepSeek Harness (`dsh`)** 插件化架构重构的单用户个人运维助手，从侧栏「运维助手」统一进入，以任务为单位管理工作，无独立工作台。本仓库承载原 Cluskit 全部纯插件化业务实现、定制 Profile 与详细设计规范，**不修改 `deepseek-harness` 上游内核代码**，架构面向 **Desktop** 与 **Linux 服务器 Web**，分别提供 macOS Apple Silicon DMG 和 Linux Web 自解压包的构建脚本。
 
 ## 在官方 DeepSeek Harness 中安装插件
 
@@ -10,11 +10,21 @@
 
 文件名采用 `dsh-cluskit-<版本>-<提交次数>.<UTC日期>+git<12位提交号>.noarch.tgz`。工作区有未提交改动时使用 `+workspace<12位打包内容摘要>`，同时生成同名 `.sha256` 校验文件。
 
+发布时将构建好的 `.tgz` 作为 GitHub Release 附件上传，使用附件的直接下载地址。示例格式为 `https://github.com/iskylite/dsh-cluskit/releases/download/<tag>/<插件文件名>.tgz`。仓库首页和分支浏览页不能代替该附件。
+
+独立插件仅通过 [standalone.patch.yml](packages/bundle-cluskit/standalone.patch.yml) 新增六个插件，保留 DSH 名称、Logo、原生输入、MCP、标题和插件清单设置。仅点击侧栏「运维助手」时打开独立面板，助手不切换原生主会话，也不创建或挂接 DSH 工作区。旧版已有分组和历史会话保留。卸载插件会移除装配，保留个人运维数据。
+
+运维助手可以使用官方账号、API Key 和已配置的 Pi AI 模型。安装后在助手模型策略中分别选择路由和执行模型。官方插件清单保持原有设置，受保护的运维请求排除私有会话日志。普通会话仍由 DSH 处理。
+
+数据库第 37 版为 `rsi_transport_proofs` 增加了 `measurement_scope`。独立插件的 `native-base` 表示官方合并扩展字段前的 Messages 请求，`dsh-envelope` 表示交给 Pi AI 的业务请求。SHA-256 和字节数只对应标明的范围，不能据此推断最终 HTTP 内容或远端接收状态。历史记录标为 `legacy`，原定制版校验的原生请求标为 `native-body`。独立插件在原生模型的上下文字节预算中为官方扩展预留 32 KiB，这个预留值不计入实测字节数。
+
+下文涉及替换 MCP、标题、定制品牌和安装包的说明仅适用于原定制发行方案。
+
 ## 适配基线
 
-- **宿主版本**：[`iskylite/deepseek-harness`](https://github.com/iskylite/deepseek-harness) 锁定于 **`dsh-v0.2.3-alpha.4`**（Commit `da0d9842537f4ce472691d53ad9467eaa5a0b0a8`）
+- **宿主版本**：[`deepseek-ai/deepseek-harness`](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.3.0-rc.1) 锁定于 **`dsh-v0.3.0-rc.1`**（Commit `bb6cdc38265d7e445b9ae6e18ff025cc918a9b87`）
 - **运行时依赖**：Node.js `24.22.3`（内置 `node:sqlite`；项目验证与打包锁定此版本）、`pnpm@11.28.5`
-- **子模块位置**：`third_party/deepseek-harness`（Git Submodule，指向个人 Fork 仓以便版本锁定、本地离线调试与最终产物打包）
+- **子模块位置**：`third_party/deepseek-harness`（Git Submodule，指向官方仓库以便版本锁定、本地离线调试与最终产物打包）
 
 ## 克隆与初始化
 
@@ -33,7 +43,7 @@ git submodule update --init --recursive
 
 1. **100% 纯插件化（零内核改造）**：完全复用 `dsh` 原生的 DeepSeek 官方账号登录、模型适配器（`llm-pi-ai` / `llm-deepseek-account`）、重试策略（`llm-retry`）、`tool-bash`、Creator Mode、`dsh-goal`、`dsh-schedule`、`dsh-ssh`、`dsh-action-cards` 与 `ui-slots` React 扩展体系；在 `bundle-cluskit` 中使用受控 MCP 网关替换 `mcp-manager`，并由一方插件接替默认标题生成器（仍使用宿主公开标题服务，只发送最新用户文本）。两项均不修改上游源码。
 2. **双入口明确分离 + 双端同构**：移除多账号分库、三级角色与借还审批复杂度，界面形态采用 **「左侧固定个人运维助手（单一持续时间线）+ 原生普通会话」**（一期聚焦个人运维助手与右侧详情抽屉，暂不建独立运维工作台页面）：
-   - **个人运维助手**：同一时间只激活一个，必要时可由操作者换绑；当前助手承接集群运维持续流程、多任务并发派发与资产状态机推进；
+   - **个人运维助手**：同一时间只激活一个，每个助手只有一个消息入口。可同时推进多项运维任务，从任务清单查看详情，无需新建或切换会话。必要时由操作者换绑展示，任务归属不变；
    - **普通会话**：100% 保持 `dsh` 原生体验，禁止触发运维任务派发；**默认不接入任何 MCP**，仅支持按会话可控勾选启用已授权只读 MCP。
    - **Desktop 模式**：复用 `dsh` Electron 壳（关窗后台保活，退出前拦截活跃任务/定时任务提醒）。
    - **Linux Web 模式**：以 `dsh --profile cluskit-web --host 127.0.0.1 --port 3080 --trusted-host <域名>` + `systemd` + Nginx/Caddy HTTPS 反代 24×7 运行。
@@ -67,7 +77,7 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级会话面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、八态统一 Tag（筛选另含「全部」） 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
+- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级任务面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、八态统一 Tag（筛选另含「全部」） 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
 
 ### 本地开发与宿主验证（M1 起）
 
@@ -139,10 +149,10 @@ Next 的 macOS 侧栏沿用原生鲸鱼和 HARNESS 字标，右侧拼接曙光�
 
 默认输出到 `dist/`，不覆盖已有文件。以 arm64 对照件为例：
 
-- `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
+- `DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.7-arm64-adhoc-comparison-only.dmg` 及其 `.sha256` 旁车。
 - `comparison-only-receipt.json` 标明 `comparisonOnly: true`、`qualified: false` 和阻塞原因。构建成功不等于正式验收通过。
 
-macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。对照件仍禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.6`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.6`，构建号独立为 `CFBundleVersion=8`。
+macOS 对照件为 **DeepSeek Harness Next.app**（`com.iskylite.dshcluskit.next`），与原版及旧私有包区分。卷名为 `DeepSeek Harness Next - Do not install`。对照件仍禁止安装和运行。保留上游界面、图标和版本（`CFBundleShortVersionString=0.2.3-alpha.4`）。私有版本为 `CluskitReleaseVersion=0.0.7`，组合包版本为 `CluskitPackageVersion=0.2.3-alpha.4+cluskit.0.0.7`，构建号独立为 `CFBundleVersion=9`。
 
 Next 使用本仓库的独立 Electron 入口，先将数据、Agents、Electron 配置与日志定位到 `~/.dsh-cluskit-next/`，再加载原版 `lib/main.js`。入口不沿用外部 `DSH_HOME` 或 `DSH_AGENTS_HOME`，在 Next 进程内拦截 `dsh://` 注册，并隐藏管理全局 `dsh` 命令的菜单。打包时校验入口、上游主文件、应用标识及更新配置。这些措施不代表上游已经提供正式的独立 Profile 接口。
 

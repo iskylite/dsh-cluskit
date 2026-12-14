@@ -28,7 +28,8 @@ export function materialWorkspacePath(source:MaterialWorkspaceSource){return joi
  * A header is only its initial value; workspace-root/change supersedes it. */
 export function sessionWorkspaceRoot(saved:Pick<Awaited<ReturnType<Context['sessionQuery']['readSession']>>,'session'|'events'>,fallback?:string){
  const change=saved.events.findLast(event=>event.type==='workspace-root/change')
- if(change?.type==='workspace-root/change'&&change.data.environment)throw Error('local_session_workspace_unavailable')
+ // Old session logs called the remote host "environment".
+ if(change?.type==='workspace-root/change'&&(change.data.host||('environment' in change.data&&change.data.environment)))throw Error('local_session_workspace_unavailable')
  const dir=change?.type==='workspace-root/change'?change.data.cwd:saved.session.cwd??fallback
  if(!dir||!isAbsolute(dir)||normalize(dir)!==dir||dir==='/')throw Error('invalid_workspace_root')
  return dir

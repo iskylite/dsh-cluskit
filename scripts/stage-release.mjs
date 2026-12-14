@@ -64,7 +64,7 @@ export function payloadDigest(dir){
 export function copyKitInputs(dir){
  for(const f of [...dependencyInputs,'profiles','scripts/bootstrap-profile.mjs','scripts/stage-release.mjs'])copy(join(root,f),join(dir,f))
 }
-export function stageKit(target){
+export function stageKit(target,web=false){
  const dir=resolve(target)
  // No accidental overwrites; a new release is produced beside an installed release, never over it.
  if(existsSync(dir))throw Error('release directory already exists: '+dir)
@@ -82,6 +82,14 @@ export function stageKit(target){
  for(const name of names){
   const pkg='packages/'+name,m=json(join(root,pkg,'package.json'))
   for(const f of ['package.json',...m.files])copy(join(root,pkg,f),join(dir,pkg,f))
+ }
+ if(web){
+  const relay=join(dir,'deploy/relay')
+  execFileSync('bash',['relay/packaging/build.sh','all'],{cwd:root,stdio:'inherit',env:{...process.env,RELAY_OUT:relay}})
+  for(const name of ['darwin-universal.zip','windows-amd64.exe','windows-arm64.exe','linux-amd64.run','linux-arm64.run']){
+   const entry=lstatSync(join(relay,'ops-ai-relay-'+name))
+   if(!entry.isFile()||!entry.size)throw Error('missing installer: '+name)
+  }
  }
  writeFileSync(join(dir,'release-kit.json'),JSON.stringify({product:'dsh-cluskit',version,payloadSha256:payloadDigest(dir),sourceBase:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),host:pin,lockSha256:createHash('sha256').update(readFileSync(join(root,'pnpm-lock.yaml'))).digest('hex')},null,2)+'\n')
 }
@@ -110,4 +118,4 @@ export function sealRelease(dir=root){
  verifyProductFiles(dir)
  writeFileSync(join(dir,'release.json'),JSON.stringify({...manifest,platform:process.platform,arch:process.arch,node:process.versions.node},null,2)+'\n')
 }
-if(import.meta.main){const [cmd,out]=process.argv.slice(2);if(cmd==='kit'&&out)stageKit(out);else if(cmd==='seal'&&!out)sealRelease();else throw Error('usage: node scripts/stage-release.mjs kit <new-directory> | seal (inside installed kit)')}
+if(import.meta.main){const [cmd,out]=process.argv.slice(2);if((cmd==='web-kit'||cmd==='kit')&&out)stageKit(out,cmd==='web-kit');else if(cmd==='seal'&&!out)sealRelease();else throw Error('usage: node scripts/stage-release.mjs kit|web-kit <new-directory> | seal (inside installed kit)')}

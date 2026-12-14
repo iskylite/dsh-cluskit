@@ -8,10 +8,12 @@ import {DiscoveryService,type DiscoveryPlanInput,type ToolDiscoveryPlanInput,typ
 import {Topology,type TopologyCommit,type TopologyEdit,type InventoryQuery} from './topology.ts'
 import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycle.ts'
 import {clusterTrends,type TrendRange} from './trends.ts'
+import {pendingNodeReviewIn} from './pending-node-review.ts'
+export {pendingNodeReviewIn}
 import {observedKernelIn} from './discovery-kernel.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
-export {assertConsistentMaintenanceOriginIn} from './lifecycle.ts'
+export {assertConsistentMaintenanceOriginIn,incidentRetestStepIn,type IncidentRetestStep} from './lifecycle.ts'
 export {repairObservationPinIn} from './native-receipt.ts'
 export {nhcAddress,nhcInbandScope,boundNhcSourceIn,nhcResultIn,verifyNhcEvidence,incidentRecheckFenceIn,currentNhcRecheckIn,type Health as NhcHealth,type NhcResult} from './nhc-evidence.ts'
 export type {ToolDiscoveryPlanInput}
@@ -86,13 +88,14 @@ export class LedgerRemote extends TypertRemoteService {
  admitDiscoveryBatch(request:unknown){const l=this.owner();return l.identity.admitBatch(fields<Parameters<AssetIdentity['admitBatch']>[0]>(request,['batchId','previewDigest','candidateIds','requestKey','reason'],['batchId','previewDigest','requestKey']))}
  deferDiscoveryBatch(request:unknown){const l=this.owner();return l.identity.deferBatch(fields<Parameters<AssetIdentity['deferBatch']>[0]>(request,['batchId','previewDigest','candidateIds','requestKey','reason'],['batchId','previewDigest','candidateIds','requestKey','reason']))}
  reviewUnpairedMac(request:unknown){const l=this.owner();return l.identity.reviewUnpairedMac(fields<Parameters<AssetIdentity['reviewUnpairedMac']>[0]>(request,['batchId','previewDigest','candidateId','requestKey','evidenceNote'],['batchId','previewDigest','candidateId','requestKey','evidenceNote']))}
- assetDetail(request:unknown):{asset:Record<string,unknown>;aliases:Record<string,unknown>[];observations:Record<string,unknown>[];history:Record<string,unknown>[]}{
+ assetDetail(request:unknown):{identityReview?:NonNullable<ReturnType<typeof pendingNodeReviewIn>>;asset:Record<string,unknown>;aliases:Record<string,unknown>[];observations:Record<string,unknown>[];history:Record<string,unknown>[]}{
   const l=this.owner(),q=fields<{objectRef:string}>(request,['objectRef'],['objectRef']),ref=id(q.objectRef)
   return l.store.readTx(d=>{
    const asset=d.prepare('SELECT object_ref,kind,display_name,physical_key,lifecycle_state,health_state,health_sampled_at,source_mode,revision FROM ops_assets WHERE object_ref=?').get(ref)
    if(!asset)throw Error('unknown_asset')
    const kernel=observedKernelIn(d,l.store.actionAuthority,ref,Date.now())
-   return {asset,aliases:d.prepare('SELECT alias_kind,alias_value,paired FROM discovery_identity_aliases WHERE object_ref=? ORDER BY alias_kind,alias_value').all(ref),
+   const identityReview=asset.kind==='node'&&asset.lifecycle_state==='pending_review'?pendingNodeReviewIn(d,ref,Date.now()):undefined
+   return {...identityReview?{identityReview}:{},asset,aliases:d.prepare('SELECT alias_kind,alias_value,paired FROM discovery_identity_aliases WHERE object_ref=? ORDER BY alias_kind,alias_value').all(ref),
     observations:d.prepare('SELECT observation_id,channel,sampled_at,received_at,health,payload_json FROM discovery_observations WHERE object_ref=? ORDER BY sampled_at DESC,observation_id LIMIT 100').all(ref).map(({payload_json,...record})=>{
      const facts=observedFacts(payload_json)
      if(kernel&&record.observation_id===kernel.observationId)facts.kernel=kernel.kernel
@@ -108,3 +111,4 @@ export async function apply(ctx:Context){
  await ctx.plugin(LedgerRemote)
  ctx.effect(()=>{ledger.discovery.start(()=>ctx.logger.warn('资产发现定时核对未完成；下次仍按原扫描凭据核对'));return ()=>ledger.discovery.close()})
 }
+export {inventoryNodeIn} from './discovery-kernel.ts'

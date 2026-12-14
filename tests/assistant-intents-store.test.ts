@@ -96,7 +96,8 @@ describe('stable multi-intent admission and atomic mixed decisions',()=>{
   expect(h.runtime.snapshot('assistant',cTask).task.controlIntent).toBe('pause')
   expect(h.db.readTx(d=>d.prepare('SELECT requirements,current_contract_revision,control_revision FROM tasks WHERE id=?').get(dTask))).toEqual({requirements:'B',current_contract_revision:2,control_revision:2})
   const queryProjection=h.inbox.timeline('assistant').find(x=>x.inputId===result.results[0]!.inputId)!
-  expect(JSON.parse(queryProjection.content).items[0].taskId).toBe(aTask)
+  expect(snapshot.items[0]?.taskId).toBe(aTask)
+  expect(queryProjection.content).toBe('「任务A」待处理')
   expect(h.inbox.commit({sessionId:'assistant',requestKey:batch.requestKey,decisions}).duplicate).toBe(true)
   expect(h.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM tasks').get()?.n)).toBe(4)
  })
@@ -284,4 +285,27 @@ it('migrates nonempty schema14 parent references and preserves an old committed 
  expect(db.readTx(d=>d.prepare('SELECT input_id,parent_input_id FROM assistant_inputs').all())).toEqual([{input_id:'old-input',parent_input_id:null}])
  expect(()=>db.writeTx(d=>d.exec('PRAGMA defer_foreign_keys=ON'))).toThrow()
  const verify=new DatabaseSync(file,{readOnly:true});try{expect(verify.prepare('PRAGMA foreign_key_check').all()).toEqual([])}finally{verify.close()}
+})
+
+it('keeps discussion, facts, replacement goals and conditional work distinct through a cited task',()=>{
+ const f=setup(),taskId=f.create('核查 A')
+ const cite=(content:string)=>f.inbox.admit({sessionId:'assistant',clientMessageId:randomUUID(),content,referenceTaskId:taskId})
+ const scope={taskId,expectedRevision:1,expectedControlRevision:1}
+ const discussion=cite('假如改成 B 呢？只讨论')
+ f.commit({inputId:discussion.inputId,kind:'reply',reply:'可以先比较两个范围。'})
+ const fact=cite('补充事实，A 位于第一排')
+ f.commit({inputId:fact.inputId,kind:'attach',...scope})
+ expect(f.db.readTx(d=>d.prepare('SELECT revision,requirements FROM tasks').get())).toEqual({revision:1,requirements:'核查 A'})
+ const correction=cite('更正，只核查 B')
+ f.commit({inputId:correction.inputId,kind:'revise',...scope,requirements:'只核查 B'})
+ expect(f.db.readTx(d=>d.prepare('SELECT revision,requirements FROM tasks').get())).toEqual({revision:2,requirements:'只核查 B'})
+ const conditional=cite('先停止 B，确认后启动 C')
+ const decision={inputId:conditional.inputId,intents:[
+  {kind:'control' as const,controlIntent:'stop' as const,taskId,expectedRevision:2,expectedControlRevision:2,quote:'先停止 B'},
+  {kind:'clarify' as const,quote:'确认后启动 C',reply:'请确认是否另行委托 C。'}
+ ]}
+ expect(f.commit(decision,'conditional').results.map(r=>r.kind)).toEqual(['control','clarify'])
+ expect(f.commit(decision,'conditional').duplicate).toBe(true)
+ expect(f.db.readTx(d=>d.prepare('SELECT control_intent FROM tasks').all())).toEqual([{control_intent:'stop'}])
+ expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM ops_operations').get()?.n)).toBe(0)
 })

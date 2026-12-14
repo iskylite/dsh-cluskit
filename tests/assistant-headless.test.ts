@@ -37,7 +37,7 @@ it('runs a real DSH headless model/tool/model lifecycle with scoped setup and dr
  const manifest=JSON.parse(readFileSync(new URL('../packages/bundle-cluskit/package.json',import.meta.url),'utf8'))
  expect(manifest.files).toEqual(expect.arrayContaining(['assistant-headless.mjs','assistant-headless.md']))
  const dir=home(),daemon=launch(dir)
- expect(await daemon.wait(q=>q.type==='ready')).toMatchObject({role:'headless-proof',offline:true,pin:'0.2.3-alpha.4'})
+ expect(await daemon.wait(q=>q.type==='ready')).toMatchObject({role:'headless-proof',offline:true,pin:'0.3.0-rc.1'})
  expect(daemon.lines.filter(q=>q.type==='model-entered')).toEqual([])
  daemon.send('run')
  const result=(await daemon.wait(q=>q.type==='result'&&q.op==='run')).result

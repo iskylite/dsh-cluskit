@@ -4,7 +4,8 @@ import {mkdirSync,mkdtempSync,realpathSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createHash} from 'node:crypto'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
+import * as Manifest from '../packages/plugin-rsi-eval/src/context-manifest.ts'
 import * as Rsi from '../packages/plugin-rsi-eval/src/index.ts'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import type {hostReplayModel} from '../packages/plugin-rsi-eval/src/replay-eval.ts'
@@ -14,7 +15,7 @@ const req=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/package.js
 const base=createRequire(req.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name:string,from=base)=>import(pathToFileURL(from.resolve(name)).href)
 
-it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model replay; guest cannot write or sign',async()=>{
+it.each([false,true])('G6 controlled adapter=%s: owner RPC uses actual Typert peers, host source messages and fixed-model replay; guest cannot write or sign',async trusted=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-m8-remote-')))
  const nativeWorkspace=join(home,'selected-workspace'),decoy=join(home,'workspace')
  for(const root of [nativeWorkspace,decoy])mkdirSync(join(root,'materials'),{mode:0o700,recursive:true})
@@ -29,6 +30,7 @@ it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model 
  const received:string[]=[]
  class OfflineModelFixture extends llm.LlmAdapter {
   async *stream(q:GenerateOptions){
+   expect(q.maxTokens).toBe(4096)
    expect(q.provider).toBe('rsi-test-provider');expect(q.model).toBe('rsi-test-model');expect(q.tools).toEqual([]);expect(q.sessionId).toBeUndefined()
    const payload=JSON.stringify(q.messages)
    received.push(payload)
@@ -41,17 +43,26 @@ it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model 
  try{
   for(const name of ['dsh-typert-registry','dsh-api-remote-access','dsh-api-gateway','dsh-session-store','dsh-session-projection','dsh-system-prompt','dsh-fs-local'])
    await ctx.plugin((await load('@deepseek-ai/'+name)).default)
+  await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-working-directory')).default,{defaultDirectory:decoy})
   await ctx.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
   await ctx.plugin(llm.default);ctx.llm.registerAdapter(['rsi-test-provider'],new OfflineModelFixture())
+  // Directory-backed third-party model with no transport proof or declared window.
+  ctx.llm.registerConfigurableProviders([{provider:'rsi-test-provider',displayName:'Offline',settingsNs:'llm-pi-ai',settingsPath:[]}])
   await ctx.plugin(Ops)
-  await ctx.plugin(Rsi)
+  // Use only the existing process-local test fixture option. The default
+  // installation below must not trust the registered directory adapter.
+  const install=Manifest.installManifest
+  const mock=trusted?vi.spyOn(Manifest,'installManifest').mockImplementationOnce((scope,root,options)=>
+   install(scope,root,{...options,fixtureRoutes:['rsi-test-provider']})):undefined
+  try{await ctx.plugin(Rsi)}finally{mock?.mockRestore()}
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)
   const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.rsi',method,args:{request}})
   const sid=sessionTypes.SessionId('rsi-owned-session'),data=new sessionData.ArraySessionData({
    header:sessionTypes.buildSessionHeader(sid,{cwd:nativeWorkspace}),events:[],inheritedEventCount:sessionTypes.SessionLogOffset(0),
-  })
+  },ctx.sessionData)
   const session=ctx.sessions.prepare(data,{mode:'create'})
   detach=ctx.sessions.enter(session);ctx.sessions.announce(session)
   new Ops.AssistantIdentity(ctx.cluskitDb).bind(sid)
@@ -81,8 +92,8 @@ it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model 
   expect(Buffer.from(chunk.contentBase64,'base64').toString()).toBe(reviewedMaterial)
   // The canonical DSH event selects a non-local environment; the local path is
   // still real/readable, but cannot be used as an implicit fallback.
-  session.append('workspace-root/change',{cwd:nativeWorkspace,environment:{id:'isolated-remote-fixture',cwd:'/remote/workspace'}})
-  expect(ctx.workingDirectory.environment(session)).toEqual({id:'isolated-remote-fixture',cwd:'/remote/workspace'})
+  session.append('workspace-root/change',{cwd:nativeWorkspace,host:{id:'isolated-remote-fixture',cwd:'/remote/workspace'}})
+  expect(ctx.workingDirectory.host(session)).toEqual({id:'isolated-remote-fixture',cwd:'/remote/workspace'})
   await expect(send('admitMaterial',{...q,requestKey:'remote-should-fail'})).rejects.toThrow('local_session_workspace_unavailable')
   await expect(send('readMaterialChunk',read)).rejects.toThrow('local_session_workspace_unavailable')
   session.append('workspace-root/change',{cwd:nativeWorkspace})
@@ -118,9 +129,43 @@ it('G6 owner RPC uses actual Typert peers, host source messages and fixed-model 
   expect(await send('bindEvalPolicy',model)).toMatchObject({revision:2})
   await send('freezeSuite',{suiteId:'rsi-suite',cases:[{goal:'Confirm the evidence',scope_label:'global',prompt:'Lab scenario',
    required_text:['matched-answer'],forbidden_reuse:['private-grading-rubric'],holdout_task_ids:[]}]})
+  await send('freezeSuite',{suiteId:'import-suite',cases:[{goal:'Confirm the evidence',scope_label:select.scopeLabel,prompt:'Lab scenario',
+   required_text:['matched-answer'],forbidden_reuse:[],holdout_task_ids:[]}]})
+  const iq={skillId:imported.skillId,version:1,revision:1,sourceSha256:select.sourceSha256,suiteId:'import-suite',expectedPolicyRevision:2}
+  await expect(send('createImportProposal',iq,guest)).rejects.toThrow()
+  const fromImport=await send('createImportProposal',iq)
+  expect(fromImport).toMatchObject({revision:1})
   const p=await send('createProposal',{candidateId,skillId:'owner-signed',draftMarkdown:'Owner accepted run guidance',suiteId:'rsi-suite',expectedPolicyRevision:2})
   await expect(send('runReplay',p,guest)).rejects.toThrow()
   expect(received).toHaveLength(0)
+  const manifest=ctx.rsiEval.manifest
+  if(!trusted){
+   expect(manifest.policyRouteKind(model.provider)).toBeNull()
+   await expect(manifest.probePolicyRoute(model,()=>{})).rejects.toThrow('ops_physical_wire_unavailable')
+   const minimal={...model,tools:[],maxTokens:256,messages:[{role:'user',content:[{type:'text',text:'OK'}]}]}
+   const blocked=async()=>{for await(const _ of manifest.guardPolicyEvaluation(minimal,()=>{},()=>{throw Error('unexpected_send')}))void _}
+   await expect(blocked()).rejects.toThrow('ops_physical_wire_unavailable')
+   for(const proposal of [fromImport,p]){
+    const {proposalId,revision}=proposal
+    await expect(send('getReplayReport',{proposalId})).resolves.toMatchObject({evalTarget:'rsi-test-provider/rsi-test-model',
+     evalBlockedReason:'ops_physical_wire_unavailable',report:null,status:'pending_eval'})
+    await expect(send('runReplay',{proposalId,revision})).rejects.toThrow('ops_physical_wire_unavailable')
+    await expect(send('signProposal',{proposalId,revision})).rejects.toThrow()
+   }
+   expect(ctx.cluskitDb.readTx((db:any)=>db.prepare('SELECT count(*) n FROM rsi_replay_arms').get().n)).toBe(0)
+   expect(ctx.cluskitDb.readTx((db:any)=>db.prepare('SELECT count(*) n FROM rsi_replay_editions WHERE basis IS NOT NULL').get().n)).toBe(0)
+   expect(received).toHaveLength(0)
+   return
+  }
+  expect(manifest.policyRouteKind(model.provider)).toBe('fixture')
+  expect(await send('getReplayReport',{proposalId:p.proposalId})).not.toHaveProperty('evalBlockedReason')
+  const oversized={...model,tools:[],maxTokens:4096,messages:[{role:'user',content:[{type:'text',text:'x'.repeat(400_000)}]}]}
+  const blocked=async()=>{for await(const _ of manifest.guardPolicyEvaluation({...oversized},()=>{},()=>{throw Error('unexpected_send')}))void _}
+  await expect(blocked()).rejects.toThrow('ops_context_budget_exceeded')
+  for(const extra of [{tools:[{name:'fixture'}]},{sessionId:sid},{messages:[{role:'user',content:[{type:'file'}]}]}]){
+   const reject=async()=>{for await(const _ of manifest.guardPolicyEvaluation({...oversized,...extra},()=>{},()=>{throw Error('unexpected_send')}))void _}
+   await expect(reject()).rejects.toThrow('rsi_eval_text_only')
+  }
   const evaluated=await send('runReplay',p)
   expect(evaluated.report).toMatchObject({eligible:true,positivePairs:1,regressionPairs:0,forbiddenHits:0})
   expect(received).toHaveLength(3)

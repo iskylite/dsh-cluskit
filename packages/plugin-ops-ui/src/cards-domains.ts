@@ -1,6 +1,7 @@
 import {providerReviewPin,providerReviewSchema,providerStateIn,publishProvider} from './benchmark-provider-review.ts'
 import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
+import {deliveryServiceLabel} from './dock-contract.ts'
 import {readDeliveryCard} from './delivery-cards.ts'
 import {riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
@@ -18,8 +19,8 @@ export const kinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后逐次批准。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
  'cluskit.discovery.review':{title:'发现候选复核',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
  'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后再应用。',verbs:{publish_benchmark_provider:{global:true,writes:true},authorize_benchmark_work:{global:true,writes:true},approve_benchmark_work:{global:true,writes:true},approve_benchmark_work_final:{global:true,writes:true},reject_benchmark_work:{global:true,writes:true},request_revise:{global:true}}},
- 'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'签署资产台账验收；实际服务准入尚未接入。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
- 'cluskit.delivery.gate':{title:'交付确认',brief:'核对对象和实测依据后签署台账验收；实际服务准入尚未接入。',verbs:{accept_only:{global:true,writes:true}}},
+ 'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'签署资产台账验收；实际服务准入需另行核实。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
+ 'cluskit.delivery.gate':{title:'交付确认',brief:'核对对象和实测依据后签署台账验收；实际服务准入需另行核实。',verbs:{accept_only:{global:true,writes:true}}},
  'cluskit.mcp.tool_review':{title:'MCP 工具审查',brief:'仅可授权已完成语义审核、且定义未变化的只读工具。',verbs:{rehandshake:{global:true,writes:true},save_authorized_tools:{global:true,writes:true}}},
  'cluskit.workspace.publish':{title:'工作区成果发布',brief:'核对待写文件、目标路径及已有文件摘要。',verbs:{confirm_publish:{global:true,writes:true},reject:{global:true,writes:true}}},
  'cluskit.chart.metric_view':{title:'运维查询与图表',brief:'读取已授权事项及原始结果的已知状态，不重新派发任务。',verbs:{refresh_snapshot:{global:true}}},
@@ -67,6 +68,8 @@ function discovery(ctx:Context,id:string,generation:number){
  if(!lease||lease.generation!==generation||typeof lease.settled_at!=='number'||lease.outcome_unknown!==0||!lease.remote_scan_id)throw Error('card_discovery_receipt_required')
  const batch=ctx.cluskitLedger.identity.previewBatch(id)
  const hardware=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT candidate_id,(SELECT a.display_name FROM asset_topology_relations r JOIN ops_assets a ON a.object_ref=r.parent_ref WHERE r.child_ref=c.admitted_asset_ref AND r.relation_category='location' ORDER BY r.relation_id LIMIT 1) location,
+  (SELECT CASE WHEN COUNT(DISTINCT json_extract(sample.value,'$.address'))=1 THEN MIN(json_extract(sample.value,'$.address')) END
+   FROM json_each(c.payload_json,'$.samples') sample WHERE json_extract(sample.value,'$.channel')='inband_ssh') address,
   json_extract(payload_json,'$.observedSerial[0]') serial,
   json_extract(payload_json,'$.observedUuid[0]') uuid,
   json_extract(payload_json,'$.observedMac[0]') mac
@@ -182,21 +185,25 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    out.subject={taskId:p.taskId,reviewId:p.reviewId}
    out.facts={steps:actionFacts(ctx,preview),expiresAt:preview.expiresAt,destructive:executions.some(raw=>z.record(z.string(),z.json()).parse(raw.binding).risk==='destructive'),confirmationPhase:review.confirmationPhase}
    if(['approve','reject','withdrawn'].includes(review.state))out.state='settled'
-   else if(review.state==='expired'||preview.previewDigest!==p.digest||preview.expiresAt<=Date.now()||body.contractRevision!==task.current_contract_revision||body.controlRevision!==task.control_revision||body.bindingRevision!==binding?.revision)out.state='expired'
+   else if(review.state==='stopped'||review.state==='expired'||preview.previewDigest!==p.digest||preview.expiresAt<=Date.now()||body.contractRevision!==task.current_contract_revision||body.controlRevision!==task.control_revision||body.bindingRevision!==binding?.revision)out.state='expired'
    else out.actions=task.control_intent==='run'?[review.confirmationPhase===1?'confirm_action_final':'confirm_action','reject_action']:['reject_action']
    break
   }
   case 'cluskit.discovery.review':{
    const d=discovery(ctx,p.batchId,generation)
    out.subject={batchId:p.batchId}
+   let nextStep:string|undefined
    if(!quarantined&&generation===expectedGeneration&&d.items.some(c=>c.status==='admitted')){
     const next=ctx.cluskitOps.configurationAudit.admissionNextStep(p.batchId,generation)
-    if(next)out.brief+=' 首次纳管未自动发起配置核对。'+({
-     review:'请先完成资产复核。',source:'请先配置并审核只读版本来源。',baseline:'请先发布配置基线。',
-     identity:'请先复核目标身份和带内地址。',split:'每次最多选择 16 个目标，分批核对。',select:'可选择只读来源和已发布的基线版本，核实目标后手动发起。',
+    if(next)nextStep='首次纳管未自动发起配置核对。'+({
+     review:!ctx.cluskitOps.configurationAudit.profiles.length?'当前没有配置只读版本来源。请先接入并审核来源。':
+      '如需在身份复核后自动核对配置，须在复核前单独授权只读来源和基线。此卡片不授予读取权限。',
+     source:'当前没有可用的已审核只读版本来源。请先核对来源配置和审核状态。',baseline:'请先发布配置基线。',
+     identity:'请先复核目标身份和带内地址。',split:'每次最多选择 16 个目标，分批核对。',select:'核对配置须另行确认来源、基线版本和目标。此卡片不发起读取。',
     })[next]
    }
-   out.facts={candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,...Object.fromEntries(['serial','uuid','mac','location'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
+   if(nextStep)out.brief+=' '+nextStep
+   out.facts={...nextStep?{nextStep}:{},candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,...Object.fromEntries(['serial','uuid','mac','location','address'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
    if(d.items.every(c=>c.status==='admitted'||c.status==='deferred'))out.state='settled'
    else if(d.previewDigest!==p.digest)out.state='expired'
    break
@@ -259,7 +266,7 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    scopeTask(ctx,session,p.taskId);const d=pod(ctx,p.taskId,p.podRef)
    out.subject={taskId:p.taskId,assetRef:p.podRef}
    const cover=ctx.cluskitOps.coverage(p.taskId)
-   out.facts={name:summary(d.asset.display_name),assetState:String(d.asset.lifecycle_state),stage:d.stage,nhc:d.nhcEvidence,serviceAdmission:'未知（尚未接入实际服务准入）',
+   out.facts={name:summary(d.asset.display_name),assetState:String(d.asset.lifecycle_state),stage:d.stage,nhc:d.nhcEvidence,serviceAdmission:deliveryServiceLabel(d.stage),
     required:{passed:cover.required.passed,total:cover.required.total},planned:{passed:cover.planned.passed,total:cover.planned.total}}
    if(d.stage==='activated')out.state='settled'
    else if(d.revision!==p.revision||d.stage!==p.stage)out.state='expired'

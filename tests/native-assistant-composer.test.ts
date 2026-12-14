@@ -100,3 +100,29 @@ it('restores an unacknowledged plain draft identity after a reload',()=>{
  expect(after.request(request.content,[]).clientMessageId).toBe('must-not-be-used')
 })
 
+
+it('binds retries to the selected task, delivery kind and pinned versions, then clears the target',async()=>{
+ const sent:NativeAdmissionRequest[]=[]
+ let serial=0
+ const sink=nativeAdmissionSink({sessionId:'owner',identity:new NativeAdmissionIdentity(()=>String(++serial)),releaseAttachments:()=>{},
+  admit:async q=>{sent.push(q);throw Error('lost')}})
+ const reference={referenceTaskId:'a'},supplement={taskId:'a',expectedRevision:1,expectedControlRevision:2}
+ for(const target of [reference,reference,{referenceTaskId:'b'},supplement,{...supplement,expectedRevision:2},undefined]){
+  await expect(sink('原文',[],new AbortController().signal,()=>{},target)).rejects.toThrow('lost')
+ }
+ expect(sent.map(q=>q.clientMessageId)).toEqual(['1','1','2','3','4','5'])
+ expect(sent[0]).toMatchObject(reference);expect(sent[0]).not.toHaveProperty('taskId')
+ expect(sent[3]).toMatchObject(supplement);expect(sent[3]).not.toHaveProperty('referenceTaskId')
+ expect(sent[5]).toEqual({sessionId:'owner',clientMessageId:'5',content:'原文',materialIds:[]})
+})
+
+it('does not reuse another message’s successful file import after an admission loss and edited text',async()=>{
+ let serial=0
+ const requests:NativeAdmissionRequest[]=[]
+ const sink=nativeAdmissionSink({sessionId:'owner',identity:new NativeAdmissionIdentity(()=>String(++serial)),
+  resolveMaterials:async(_ids,_signal,clientMessageId)=>['material-'+clientMessageId],releaseAttachments:()=>{},
+  admit:async q=>{requests.push(q);if(requests.length===1)throw Error('lost');return {admissionId:'ok',state:'pending_route'}}})
+ await expect(sink('先保存',['file'],new AbortController().signal,()=>{})).rejects.toThrow('lost')
+ await sink('请总结附件',['file'],new AbortController().signal,()=>{})
+ expect(requests.map(q=>[q.clientMessageId,q.materialIds])).toEqual([['1',['material-1']],['2',['material-2']]])
+})

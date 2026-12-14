@@ -39,7 +39,10 @@ export const rsiIncidentRecoverySql=readFileSync(new URL('../migrations/033_rsi_
 export const artifactOriginsSql=readFileSync(new URL('../migrations/034_artifact_origins.sql',import.meta.url),'utf8')
 export const incidentManualRepairSql=readFileSync(new URL('../migrations/035_incident_manual_repair.sql',import.meta.url),'utf8')
 export const nativeDiscoveryReceiptSql=readFileSync(new URL('../migrations/036_native_discovery_receipts.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=36
+export const requestScopeSql=readFileSync(new URL('../migrations/037_request_measurement_scope.sql',import.meta.url),'utf8')
+export const assistantConversationSql=readFileSync(new URL('../migrations/038_assistant_conversation.sql',import.meta.url),'utf8')
+export const replayAttemptsSql=readFileSync(new URL('../migrations/039_replay_attempts.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=39
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -77,6 +80,9 @@ const steps=[
   {version:34,sql:artifactOriginsSql,label:'Immutable owner-selected report sources of staged artifacts'},
   {version:35,sql:incidentManualRepairSql,label:'Incident manual repair waits and verified maintenance hold release'},
   {version:36,sql:nativeDiscoveryReceiptSql,label:'Immutable single-target native discovery receipts'},
+  {version:37,sql:requestScopeSql,label:'Record the measured request boundary for each model attempt'},
+  {version:38,sql:assistantConversationSql,label:'Persistent conversational replies and answers to Worker questions'},
+  {version:39,sql:replayAttemptsSql,label:'One-shot evaluation arms and interrupted replay evidence'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

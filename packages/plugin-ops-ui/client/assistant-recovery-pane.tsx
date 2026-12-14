@@ -1,4 +1,6 @@
-import {useCallback,useSyncExternalStore} from 'react'
+import type {AssistantPanel} from './assistant-panel.tsx'
+import {useCallback,useSyncExternalStore,type RefObject} from 'react'
+import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {Context} from '@deepseek-ai/cordis'
 import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -7,7 +9,7 @@ import {reviewScope,type ReviewNavigation} from './card-review.ts'
 import {AssistantRecoveryRequests,RecoveryDetails,type AssistantRecoveryCall} from './assistant-recovery.tsx'
 import type {AssistantStore} from './model.ts'
 
-const kind='cluskit-router-recovery',title='助手判断详情'
+const kind='cluskit-router-recovery',title='消息处理记录'
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
  interface SidebarRightTabParamsMap {'cluskit-router-recovery':ReviewNavigation}
 }
@@ -43,37 +45,44 @@ export class RecoveryGate {
  }
 }
 
-export function installRecoveryPane(ctx:Context,store:AssistantStore,call:AssistantRecoveryCall){
+export function installRecoveryPane(ctx:Context,store:AssistantStore,call:AssistantRecoveryCall,embedded?:AssistantPanel){
  const sidebar=ctx.sidebarRight,tabs=ctx.sidebarRightTabs,slots=ctx.slots
- const gate=new RecoveryGate(store.snapshot,sidebar.mounted.getSnapshot,call)
+ const mounted=embedded?.mounted??sidebar.mounted
+ const gate=new RecoveryGate(store.snapshot,mounted.getSnapshot,call)
  let active=true,invoker:WeakRef<HTMLElement>|undefined
  ctx.effect(()=>tabs.register({id:kind,kind,title:()=>title,keepMounted:false}),'Cluskit: assistant recovery tab')
  ctx.effect(()=>{
   const invalidate=()=>gate.invalidate()
-  const unbind=store.subscribe(invalidate),unmount=sidebar.mounted.subscribe(invalidate)
+  const unbind=store.subscribe(invalidate),unmount=mounted.subscribe(invalidate)
   return ()=>{active=false;gate.clear();unmount();unbind()}
  },'Cluskit: expire recovery navigation on scope change')
  function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
   const {tab}=useTabInfo()
   useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
-  useSyncExternalStore(sidebar.mounted.subscribe,sidebar.mounted.getSnapshot,sidebar.mounted.getSnapshot)
+  useSyncExternalStore(mounted.subscribe,mounted.getSnapshot,mounted.getSnapshot)
   const params=tab.navigation.params,target=gate.resolve(params)
   const bound=useCallback(()=>active&&!!target&&gate.resolve(params)===target,[target])
   const panel=useDockFocus(sidebar,tab,bound,invoker)
   if(!tab.visible||tab.signal.aborted)return null
-  if(!target)return <p className="cluskit-dock-info" role="status">请从当前助手的判断状态重新打开。</p>
+  return <Content panel={panel} signal={tab.signal} params={params}/>
+ }
+ function Content({signal,params,panel}:{signal:AbortSignal;params:unknown;panel?:RefObject<HTMLElement|null>}){
+  useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+  const target=gate.resolve(params)
+  if(!target)return <p className="cluskit-dock-info" role="status">请从当前助手的消息下方重新打开。</p>
   return <section ref={panel} tabIndex={-1} className="cluskit-dock-body" aria-label={title} data-cluskit-dock-tab={kind} data-cluskit-session-ui>
    <RecoveryDetails key={target.intent} store={store} call={call} sessionId={target.sessionId} requests={target.requests}
-    live={()=>active&&!tab.signal.aborted&&gate.resolve(params)===target}/>
+    live={()=>active&&!signal.aborted&&gate.resolve(params)===target}/>
   </section>
  }
  ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: assistant recovery body')
  ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},()=><span>{title}</span>)),'Cluskit: assistant recovery title')
- return {mounted:sidebar.mounted,outstanding:gate.outstanding,open:(sessionId:string,scope:string)=>{
+ return {mounted,outstanding:gate.outstanding,open:(sessionId:string,scope:string)=>{
   if(!active||tabs.get(kind)?.id!==kind)return false
   const params=gate.open(sessionId,scope)
   if(!params)return false
   invoker=document.activeElement instanceof HTMLElement?new WeakRef(document.activeElement):undefined
+  if(embedded){sidebar.openTabIn(sessionId as SessionId,kind,{params});return true}
   try{sidebar.openTab(kind,{params});return true}
   catch{gate.clear();return false}
  }}

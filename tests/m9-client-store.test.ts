@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest'
-import {AssistantStore,UiCallError,assistantOnly,childLabel,counts,islandStatus,taskLabel,retryAssistantOpen,waitForProjection} from '../packages/plugin-ops-ui/client/model.ts'
+import {AssistantStore,UiCallError,assistantOnly,watchDisplayRetirement,childLabel,counts,islandStatus,taskLabel,retryAssistantOpen,waitForProjection} from '../packages/plugin-ops-ui/client/model.ts'
 import type {TaskItem,UiState} from '../packages/plugin-ops-ui/src/contract.ts'
 const base:UiState={assistantSessionId:'ops',pendingCount:0,recovery:{quarantined:false,generation:1}}
 const empty={mode:'staged_routing',router:null,worker:null,eval:null} as const
@@ -140,4 +140,27 @@ it('M9 keeps a paused waiting task visible in the pending total without duplicat
  expect(taskLabel({...task,status:'interrupted',reason:'reconciliation_required'})).toEqual({text:'待核对',tone:'amber'})
  expect(taskLabel({...task,status:'completed',accepted:true})).toEqual({text:'已验收',tone:'green'})
  expect(taskLabel({...task,status:'cancelled'})).toEqual({text:'已取消',tone:'gray'})
+})
+
+it('reveals a retired native session once, only after witnessing this panel’s authoritative binding and its replacement',async()=>{
+ const bound={...valid,assistantId:'logical',bindingRevision:7}
+ const retired={...base,assistantId:'logical',assistantSessionId:'new',bindingRevision:8}
+ let active=true,next:UiState|null=retired
+ const reveal=vi.fn(),store=new AssistantStore(async()=>{if(!next)throw Error('offline');return next})
+ const stop=watchDisplayRetirement(store,'ops',()=>active,reveal)
+ const observe=async(value:UiState|null)=>{next=value;store.refresh();await update()}
+ try{
+  store.select('ops');await update()
+  expect(reveal).not.toHaveBeenCalled()
+  await observe(bound);await observe(null)
+  await observe({...retired,assistantId:'other'})
+  await observe({...retired,bindingRevision:7})
+  await observe({...retired,recovery:{generation:1,quarantined:true}})
+  await observe({...retired,recovery:{generation:2,quarantined:false}})
+  await observe({...retired,items:[]})
+  active=false;await observe(retired)
+  expect(reveal).not.toHaveBeenCalled()
+  active=true;await observe(retired);await observe(retired)
+  expect(reveal).toHaveBeenCalledTimes(1)
+ }finally{stop();store.close()}
 })

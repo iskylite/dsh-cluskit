@@ -5,7 +5,7 @@ import {discoveryArgs,discoveryAddressInScope,mcpPlan,renderPlanArgs,compileMcpS
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {canonicalSerial,type AssetIdentity,type DiscoverySample} from './identity.ts'
 import {retainNativeReceiptIn} from './native-receipt.ts'
-import {discoveryReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
+import {discoveryReceipt,reviewedBatchReceipt,record,remoteDiscoveryId,taskState,terminalState} from './discovery-receipt.ts'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'|'controlPlane'|'actionAuthority'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
@@ -393,11 +393,11 @@ export class DiscoveryService {
      return {batchId:leaseId,observationCount:out.observationCount}
    })
  }
- private unknown(id:string,version:number){
+ private unknown(id:string,version:number,reason='pending_original_scan'){
    const now=this.time()
    this.store.writeTx(d=>{
      const touched=d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=1,coverage=NULL,lease_expires_at=? WHERE lease_id=? AND version=? AND settled_at IS NULL').run(now+leaseMillis,id,version)
-     if(touched.changes)d.prepare("UPDATE discovery_occurrences SET reason='pending_original_scan',status='running' WHERE lease_id=? AND status IN ('running','queued')").run(id)
+     if(touched.changes)d.prepare("UPDATE discovery_occurrences SET reason=?,status='running' WHERE lease_id=? AND status IN ('running','queued')").run(reason,id)
    })
  }
  private async observe(id:string,version:number){
@@ -435,11 +435,16 @@ export class DiscoveryService {
          next=cursor
        }
      }
-     const receipt=discoveryReceipt(events,state,String(l.provider_id),id),now=this.time()
+     const targets=generic.scope?.targets
+     const batch=generic.kind==='inband_ssh'&&String(l.request_key).startsWith('reviewed-plan:')&&Array.isArray(targets)&&targets.length>1
+     const receipt=batch?reviewedBatchReceipt(events,state,String(l.provider_id),id,job!,targets):
+       discoveryReceipt(events,state,String(l.provider_id),id)
+     const now=this.time()
      this.store.writeTx(d=>{
        const snapshot=d.prepare(leaseSql).get(id)
        if(!snapshot||snapshot.version!==version||snapshot.remote_scan_id!==job||snapshot.settled_at!==null)fail('stale_discovery_lease')
        const runtime=current(d)
+       if(batch&&snapshot!.binding_json!==l.binding_json)fail('discovery_scope_mismatch')
        const registered=this.identity.ingestIn(d,{batchId:id,observations:receipt.observations,receivedAt:now,allowEnrichment:runtime.recovery_quarantine===0&&runtime.recovery_generation===l.generation})
        this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
@@ -448,7 +453,7 @@ export class DiscoveryService {
      })
    }catch(e){
      if(e instanceof Error&&driftCodes.test(e.message))this.store.writeTx(d=>this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),false,true))
-     this.unknown(id,version)
+     this.unknown(id,version,e instanceof Error&&e.message==='discovery_scope_mismatch'?e.message:undefined)
    }
  }
  /** Eligible after an original worker's 30-second lease; take over for read-only lookup, not dispatch. */

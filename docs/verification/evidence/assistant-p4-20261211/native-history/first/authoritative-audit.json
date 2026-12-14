@@ -1,0 +1,53 @@
+{
+  "phase": "explicit native typed command freezes a real domain draft without Start",
+  "tables": {
+    "tasks": [
+      {
+        "id": "920aa5d0-115c-4dbd-a5ac-5aeefdfbd4d9",
+        "session_id": "session-cluskit-09bd8ee0-897d-40e2-ae22-1bb84f8688fc",
+        "anchor_turn_id": null,
+        "task_kind": "benchmark",
+        "title": "P4 质量不足保留责任",
+        "requirements": "",
+        "acceptance_criteria": "",
+        "scope_label": "global",
+        "delivery_filename": null,
+        "status": "waiting_user",
+        "status_reason": "approval_required",
+        "control_intent": "run",
+        "control_revision": 1,
+        "revision": 1,
+        "current_contract_revision": 1,
+        "priority": 0,
+        "created_at": 1796952565458,
+        "updated_at": 1796952565458
+      }
+    ],
+    "task_runs": [],
+    "run_assignments": [],
+    "run_model_charges": [],
+    "router_model_charges": [],
+    "action_owner_commands": [],
+    "work_mandates": [],
+    "action_proposals": [],
+    "action_mandates": [],
+    "action_plans": [],
+    "benchmark_action_adoptions": [],
+    "benchmark_action_steps": [],
+    "benchmark_action_previews": [],
+    "benchmark_runs": [],
+    "benchmark_steps": [],
+    "benchmark_results": [],
+    "benchmark_result_sources": [],
+    "action_operation_links": [],
+    "ops_operations": [],
+    "ops_waits": [],
+    "ops_effect_receipts": [],
+    "action_hold_usages": [],
+    "action_hold_usage_settlements": [],
+    "action_reservations": [],
+    "action_reservation_releases": [],
+    "physical_holds": [],
+    "pod_deliveries": []
+  }
+}

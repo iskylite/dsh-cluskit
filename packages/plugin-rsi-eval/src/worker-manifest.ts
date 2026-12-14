@@ -3,15 +3,20 @@ import type {Context} from '@deepseek-ai/cordis'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {isAgentLoopRequest,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
 import {assertTaskAssistantIn,assertMaterialAssistantIn,type OpsStore,type RunRef,type ActionWorkerProof} from '@cluskit/plugin-ops-store'
-import type {NativeWireProof} from './provider-wire.ts'
+import {type NativeWireProof,recordRequestProof,budgetedBytes} from './provider-wire.ts'
 import type {installProviderWire} from './provider-wire.ts'
 import type {createModelSlots} from './model-slots.ts'
+import {credibleUsage} from './wire-usage.ts'
 import {contextByteCeiling,opsContextPressure} from './context-budget.ts'
 import {materialWorkspaceSourceIn} from './material-source.ts'
 import {workerSkillsIn,type WorkerSkillRef} from './worker-skills.ts'
 
 export type WorkerRunRef=RunRef
-export interface WorkerRegistrationOptions {beforeWire?:()=>Promise<void>}
+export interface WorkerRegistrationOptions {
+ beforeWire?:()=>Promise<void>
+ // Host-only restriction: narrows tool exposure and can only reject a step.
+ domainRead?:{settled:()=>boolean}
+}
 interface WorkerContext {
  sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:unknown;
  inputs:{inputId:string;messageId:string;content:string;materialIds:readonly string[]}[]
@@ -41,18 +46,12 @@ type Frame={wireEffort:string|undefined;binding:Binding;selectionId:string;turn:
  route:{provider:string;model:string;reasoningEffort?:string};policy:string;window:number;reserve:number;refs:{materialId:string;sha256:string;sizeBytes:number;sourceDigest?:string}[];inputProof:FrozenInputProof[];actionProof:FrozenActionProof|null;skills:WorkerSkillRef[]}
 const section='cluskit-worker-context'
 const tools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill'])
+const domainTools=new Set(['assistant_worker_context','assistant_worker_report'])
 const actionTools=new Set(['assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'])
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
 const positive=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0
 const identifier=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=250&&!/[\x00-\x20\x7f]/u.test(value)
 const errorCode=(e:unknown)=>e instanceof Error&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'worker_model_request_failed'
-function credibleUsage(usage:object|undefined){
- if(!usage)return false
- const q=usage as Record<string,unknown>,input=q.inputTokens,output=q.outputTokens
- if(typeof input!=='number'||typeof output!=='number'||!Number.isSafeInteger(input)||!Number.isSafeInteger(output)||input<0||output<0||input+output===0)return false
- if(q.totalTokens!==undefined&&q.totalTokens!==input+output)return false
- return Object.values(q).every(value=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0)
-}
 function route(ref:string|null){
  if(!ref||ref.length>900)throw Error('worker_model_not_selected')
  const parsed:unknown=ref.startsWith('[')?JSON.parse(ref):null
@@ -204,6 +203,10 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
   if(!managed(agent.id))return next()
   const binding=bindings.get(agent.id)
   if(!binding||binding.agent!==agent)throw Error('worker_identity_not_registered')
+  // DSH schedules a next step after tool calls. An already-applied
+  // terminal report retires the Run; reject that extra step before trying
+  // to acquire its obsolete claim. Actual stale reports never arm this gate.
+  if(binding.options.domainRead?.settled())return {kind:'reject'}
   assertBinding(binding)
   const downstream=await next()
   if(downstream.kind==='reject'||signal.aborted)return {kind:'reject'}
@@ -259,12 +262,12 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
     checkInputs(frame.binding,o.messages,frame.body,true)
     const sections=o.messages.flatMap(m=>m.role==='user'&&String(m.source?.kind)==='runtime-context'?
      ((m.source as {sections?:{name:string;text:string}[]}).sections??[]).filter(s=>s.name===section):[])
-    if(!sections.some(s=>s.text===frame.body)||sections.some(s=>!admittedIndex(frame.binding,s.text,frame.body))||o.tools?.some(t=>!tools.has(t.name)&&!(frame.actionProof?.available&&actionTools.has(t.name)))||
+    if(!sections.some(s=>s.text===frame.body)||sections.some(s=>!admittedIndex(frame.binding,s.text,frame.body))||
+      o.tools?.some(t=>frame.binding.options.domainRead?!domainTools.has(t.name):!tools.has(t.name)&&!(frame.actionProof?.available&&actionTools.has(t.name)))||
       o.messages.some(m=>m.content.some(b=>b.type==='file'||b.type==='image')))throw Error('worker_context_envelope_invalid')
     const pressure=opsContextPressure({estimated:measured.estimated,reserve,window:frame.window,bytes:measured.bytes})
     if(pressure.exceeded.length)throw Error('ops_context_budget_exceeded')
-    const kind=wire.routeKind(o.provider)
-    if(kind===null)throw Error('ops_physical_wire_unavailable')
+    const kind=wire.requireRoute(o.provider,store,frame.selectionId)
     function record(proof?:NativeWireProof){
      try{
       check(frame!)
@@ -272,7 +275,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
       checkInputs(frame!.binding,o.messages,frame!.body,true)
       if(proof){
       if(lastProof?.sequence===proof.sequence)throw Error('worker_physical_sequence_reused')
-      if(proof.maxTokens!==reserve||opsContextPressure({estimated:proof.estimatedTokens,reserve,window:frame!.window,bytes:proof.bytes}).exceeded.length)
+      if(proof.maxTokens!==reserve||opsContextPressure({estimated:proof.estimatedTokens,reserve,window:frame!.window,bytes:budgetedBytes(proof)}).exceeded.length)
        throw Error('ops_context_budget_exceeded')
        lastProof=proof
       }
@@ -291,7 +294,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
         frame!.binding.ref.contractRevision,frame!.binding.ref.controlRevision,frame!.digest,JSON.stringify({messageRefs:measured.refs,workerInputs:frame!.inputProof,actions:frame!.actionProof}),JSON.stringify(frame!.refs),'[]',JSON.stringify(frame!.skills),bytes,estimated,0,now)
        tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,frame!.selectionId,ordinal,manifest,o.provider,o.model,measured.sha,bytes,estimated,reserve,frame!.window,'admitted',null,now)
        runtime().reserveWireIn(tx,frame!.binding.ref,id,estimated+reserve)
-       if(proof)tx.prepare('INSERT INTO rsi_transport_proofs VALUES(?,?,?,?,?,?,?,?,?)').run(id,proof.sequence,proof.sha256,proof.bytes,proof.estimatedTokens,proof.maxTokens,'armed',null,now)
+       if(proof)recordRequestProof(tx,id,proof,'armed',null,now,kind)
       })
      }catch(error){blocked(error,proof);throw error}
      attempts.push(id)
@@ -300,7 +303,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
      store.writeTx(tx=>{
       const id=randomUUID(),ordinal=Number(tx.prepare('SELECT coalesce(max(ordinal),0)+1 n FROM rsi_wire_attempts WHERE selection_id=?').get(frame!.selectionId)!.n),now=Date.now()
       tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,frame!.selectionId,ordinal,null,o.provider,o.model,measured.sha,measured.bytes,measured.estimated,reserve,frame!.window,'blocked',errorCode(error),now)
-      if(proof)tx.prepare('INSERT INTO rsi_transport_proofs VALUES(?,?,?,?,?,?,?,?,?)').run(id,proof.sequence,proof.sha256,proof.bytes,proof.estimatedTokens,proof.maxTokens,'blocked',errorCode(error),now)
+      if(proof)recordRequestProof(tx,id,proof,'blocked',errorCode(error),now,kind)
      })
     }
     let started=false

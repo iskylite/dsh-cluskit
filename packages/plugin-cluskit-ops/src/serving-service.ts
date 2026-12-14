@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {TaskControl,assertAssistantDisplayIn,assertTaskAssistantIn,stampAssistantObjectIn,type OpsStore,type ActionBindingRef,type ServingActionDomainPort,type ServingActionSnapshot,type FrozenAction,type OwnerActionCAS,type ServingWorkPreview} from '@cluskit/plugin-ops-store'
-import {assertNoPhysicalHolds,nhcInbandScope,nhcResultIn} from '@cluskit/plugin-cluster-ledger'
+import {assertNoPhysicalHolds,nhcInbandScope,nhcResultIn,incidentRetestStepIn} from '@cluskit/plugin-cluster-ledger'
 import type {Gateway} from '@cluskit/plugin-ops-mcp'
 import {ledgerActionTargets,validateActionReservation} from './action-targets.ts'
 import {acceptedServingBasisIn,completeServingDeliveryIn} from './pod-delivery.ts'
@@ -181,8 +181,33 @@ export class ServingService {
    const steps=d.prepare('SELECT * FROM serving_steps WHERE serving_plan_id=? AND object_ref=? ORDER BY rowid').all(q.servingPlanId,member.objectRef),last=steps.at(-1),observation=d.prepare("SELECT * FROM serving_observations WHERE serving_plan_id=? AND object_ref=? AND kind='scheduler' ORDER BY observed_at DESC,recorded_at DESC LIMIT 1").get(q.servingPlanId,member.objectRef),verification=last?d.prepare('SELECT verification_id FROM serving_verifications WHERE step_id=?').get(last.step_id!):undefined
    return {...member,applied:last?.state==='completed'?'applied':last?.state==='failed'?'failed':last?.operation_id?'unknown':'pending',observed:observation?.outcome??'unknown',verified:!!verification&&!!last&&this.memberVerifiedIn(d,p,last),verifiedHistorical:!!verification,unknown:!!last?.operation_id&&!['completed','failed'].includes(String(last.state))||!observation||this.now()-Number(observation.observed_at)>body.profile.maxSampleAgeMs,observedAt:observation?Number(observation.observed_at):null,operationId:last?.operation_id??null,steps:steps.map(s=>({stepId:s.step_id,kind:s.kind,state:s.state,operationId:s.operation_id}))}
   }),preview=d.prepare(`SELECT result_json FROM serving_action_previews WHERE json_extract(snapshot_json,'$.servingPlanId')=? ORDER BY rowid DESC LIMIT 1`).get(q.servingPlanId),r=this.reservationIn(d,q.servingPlanId)
-  return {servingPlanId:q.servingPlanId,taskId:String(p.task_id),scopeKind:body.qualification.scopeKind,targetRef:String(p.target_ref),revision:Number(p.revision),controlRevision:Number(p.control_revision),generation:Number(p.generation),controlIntent:d.prepare('SELECT control_intent FROM tasks WHERE id=?').get(p.task_id!)!.control_intent as 'run'|'pause'|'stop',state:r&&p.state!=='activated'&&p.state!=='cancelled'&&this.canFinalizeIn(d,q.servingPlanId)?'ready_to_finalize':String(p.state),reason:this.reasonIn(d,q.servingPlanId),nhcEvidenceId:p.nhc_evidence_id,members,...preview?{actionPreview:JSON.parse(String(preview.result_json)) as ServingWorkPreview,workPreview:JSON.parse(String(preview.result_json)) as ServingWorkPreview,actionReviewId:(JSON.parse(String(preview.result_json)) as ServingWorkPreview).actionPreview.reviewId}:{},reservationIds:r?[r.reservationId]:[],completion:r?{reservationId:r.reservationId,evidenceRefs:this.verificationRefsIn(d,q.servingPlanId),ownerCAS:this.ownerCasIn(d,q.sessionId,p,'unused'),expectedGeneration:Number(p.generation),expectedRevision:Number(p.revision),expectedPlanRevision:Number(d.prepare('SELECT head_revision FROM action_plans WHERE serving_plan_id=?').get(q.servingPlanId)?.head_revision??0),ready:this.canFinalizeIn(d,q.servingPlanId)} :null}
+  const reason=this.reasonIn(d,q.servingPlanId)
+  const canPreviewCompensation=!!r&&!!reason&&p.state==='review_required'&&body.profile.compensation==='explicit_offline'&&
+   !!body.profile.offlineBinding&&this.hasCompensationTargetIn(d,p)
+  return {canPreviewCompensation,servingPlanId:q.servingPlanId,taskId:String(p.task_id),scopeKind:body.qualification.scopeKind,targetRef:String(p.target_ref),revision:Number(p.revision),controlRevision:Number(p.control_revision),generation:Number(p.generation),controlIntent:d.prepare('SELECT control_intent FROM tasks WHERE id=?').get(p.task_id!)!.control_intent as 'run'|'pause'|'stop',state:r&&p.state!=='activated'&&p.state!=='cancelled'&&this.canFinalizeIn(d,q.servingPlanId)?'ready_to_finalize':String(p.state),reason,nhcEvidenceId:p.nhc_evidence_id,members,...preview?{actionPreview:JSON.parse(String(preview.result_json)) as ServingWorkPreview,workPreview:JSON.parse(String(preview.result_json)) as ServingWorkPreview,actionReviewId:(JSON.parse(String(preview.result_json)) as ServingWorkPreview).actionPreview.reviewId}:{},reservationIds:r?[r.reservationId]:[],completion:r?{reservationId:r.reservationId,evidenceRefs:this.verificationRefsIn(d,q.servingPlanId),ownerCAS:this.ownerCasIn(d,q.sessionId,p,'unused'),expectedGeneration:Number(p.generation),expectedRevision:Number(p.revision),expectedPlanRevision:Number(d.prepare('SELECT head_revision FROM action_plans WHERE serving_plan_id=?').get(q.servingPlanId)?.head_revision??0),ready:this.canFinalizeIn(d,q.servingPlanId)} :null}
  })}
+ private settledServingStepsIn(d:ServingTx,p:Row){
+   const prior=d.prepare('SELECT s.*,o.effect_state,w.closed_at FROM serving_steps s LEFT JOIN ops_operations o ON o.operation_id=s.operation_id LEFT JOIN ops_waits w ON w.operation_id=s.operation_id WHERE s.serving_plan_id=? ORDER BY s.rowid').all(p.serving_plan_id!)
+   if(prior.some(step=>step.operation_id&&(!['completed','failed'].includes(String(step.effect_state))||step.closed_at===null)))throw Error('serving_original_operation_unknown')
+   return prior
+ }
+ // A read-only hint, never approval. A failed probe does not itself authorize
+ // an offline operation. Materialization rechecks the plan and original exits.
+ private hasCompensationTargetIn(d:ServingTx,p:Row){
+  if(this.#closed||!this.gateway||!this.store.actionAuthority)return false
+  try{
+   const body=this.assertPlanIn(d,p),prior=this.settledServingStepsIn(d,p)
+   const ref=body.profile.offlineBinding!
+   const def=assertBinding(d,ref,'serving.offline')
+   const semantic=this.store.actionAuthority.semanticForToolIn(d,{connectionId:def.connectionId,revision:def.connectionRevision,toolName:def.toolName,digest:def.toolDigest})
+   if(semantic?.effect!=='device_write'||semantic.bindingRef.bindingId!==ref.bindingId||
+      semantic.bindingRef.version!==ref.version||semantic.bindingRef.sha256!==ref.sha256)return false
+   return body.members.some(member=>{
+    const last=prior.filter(s=>s.object_ref===member.objectRef&&s.operation_id).at(-1)
+    return last?.kind==='online'&&['completed','failed'].includes(String(last.state))
+   })
+  }catch{return false}
+ }
  private ownerCasIn(d:ServingTx,sessionId:string,p:Row,key:string):OwnerActionCAS {const b=assertAssistantDisplayIn(d,sessionId),t=assertTaskAssistantIn(d,sessionId,String(p.task_id));return {sessionId,taskId:String(p.task_id),expectedTaskRevision:Number(t.revision),expectedControlRevision:Number(t.control_revision),expectedBindingRevision:b.revision,requestKey:key}}
  preview(q:ServingMutation&{expectedBindingRevision:number;kind?:'online'|'compensate'}){
   const authority=this.store.actionAuthority;if(!authority)throw Error('serving_action_domain_unavailable')
@@ -370,7 +395,8 @@ export class ServingService {
      serving={servingPlanId,activatedAt:evidence.activatedAt}
     }catch{/* No verified candidate is safer than displaying an unconfirmed plan. */}
    }
-   return {required,supported,handoffRetained:!!proof,canRetain:!proof&&i.lifecycle_state==='maintenance',serving,refresh}
+   const retest=proof&&!serving&&!refresh?incidentRetestStepIn(d,String(i.target_ref),this.now()):undefined
+   return {...retest?.incidentId===q.incidentId?{retest}:{},required,supported,handoffRetained:!!proof,canRetain:!proof&&i.lifecycle_state==='maintenance',serving,refresh}
   })
  }
  recoveryReference(q:{sessionId:string;servingPlanId:string;incidentId:string}){return this.store.readTx(d=>{
@@ -485,8 +511,7 @@ export class ServingService {
    if(kind!=='compensate')assertOnlineIncidentIn(d,body,this.now())
    if(p.task_id!==q.taskId||p.revision!==q.expectedDomainRevision||p.control_revision!==q.expectedDomainControlRevision)throw Error('stale_serving_revision')
    if(kind==='compensate'&&(body.profile.compensation!=='explicit_offline'||!body.profile.offlineBinding||!this.reasonIn(d,String(p.serving_plan_id))))throw Error('serving_compensation_not_authorized')
-   const prior=d.prepare('SELECT s.*,o.effect_state,w.closed_at FROM serving_steps s LEFT JOIN ops_operations o ON o.operation_id=s.operation_id LEFT JOIN ops_waits w ON w.operation_id=s.operation_id WHERE s.serving_plan_id=? ORDER BY s.rowid').all(p.serving_plan_id!)
-   if(prior.some(step=>step.operation_id&&(!['completed','failed'].includes(String(step.effect_state))||step.closed_at===null)))throw Error('serving_original_operation_unknown')
+   const prior=this.settledServingStepsIn(d,p)
    const attempt=d.prepare("SELECT evidence_id FROM serving_nhc_attempts WHERE serving_plan_id=? AND control_revision=? AND state='completed'").get(p.serving_plan_id!,p.control_revision!)!
    const steps:ServingActionSnapshot['steps']=[]
    for(const member of body.members){

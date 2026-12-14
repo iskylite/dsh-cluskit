@@ -67,3 +67,99 @@ describe('human-only action authority and persistent occurrence',()=>{
  it('uses one exact timestamp for reservation release proof even when the clock advances on every read',()=>{const f=setup();f.ready();const op=f.authority.commitApproved(f.authority.ready()[0]!,()=>{});f.authority.consumeStartPermit(op.permit!,{bindingDigest:op.frozen.bindingDigest});const receipt=f.exit(op.frozen);let clock=Date.now();const releaseAuthority=new ActionAuthority(f.db,f.owner,()=>++clock);releaseAuthority.registerBindingAdapter('cluskit2_benchmark',f.adapter);expect(releaseAuthority.releaseReservation({...f.cas(),reservationId:op.frozen.reservationId,evidenceRefs:['ops-effect-receipt:'+receipt.receiptId]})).toEqual({released:true});expect(f.db.readTx(d=>d.prepare('SELECT r.created_at=h.released_at AS same FROM action_reservation_releases r JOIN action_reservation_members m USING(reservation_id) JOIN physical_holds h USING(hold_id)').get()!.same)).toBe(1)})
 
 })
+
+it('fences a prepared start after a goal correction while retaining the original operation key',()=>{
+ const f=setup()
+ f.ready()
+ const op=f.authority.commitApproved(f.authority.ready()[0]!,()=>{})
+ const {expectedTaskRevision,expectedControlRevision}=f.cas()
+ const {inputId}=f.inbox.admit({sessionId:'owner',clientMessageId:'correct',content:'更正范围，只分析已经保存的记录'})
+ f.inbox.commit({sessionId:'owner',requestKey:'correct',decisions:[{inputId,kind:'revise',taskId:f.taskId,expectedRevision:expectedTaskRevision,expectedControlRevision}]})
+ expect(()=>f.authority.consumeStartPermit(op.permit!,{bindingDigest:op.frozen.bindingDigest})).toThrow('action_current_fence_changed')
+ expect(f.authority.original(op.operationId).requestKey).toBe(op.frozen.requestKey)
+ expect(f.db.readTx(d=>d.prepare('SELECT wire_at FROM action_transport_attempts').all())).toEqual([{wire_at:null}])
+ expect(f.authority.ready()).toHaveLength(0)
+})
+
+describe('Desktop restart after explicit task stop',()=>{
+ const pending=(kind:'approval'|'user_input')=>{
+  const f=setup()
+  if(kind==='approval')f.adopt()
+  const ref=f.claim()
+  if(kind==='approval'){
+   const facts=f.authority.facts(ref,{targetRefs:['node-1','node-2']})
+   f.authority.propose(ref,{requestKey:'propose',...f.proposal(facts.factsId)})
+  }else{
+   const result=f.runtime.storeResult(ref,'waiting',{kind:'waiting',summary:'等待用户决定',question:{prompt:'确认范围？'}})
+   f.runtime.applyResult(result.resultId)
+  }
+  f.runtime.endAssignment(ref)
+  return f
+ }
+ const expectStopped=(f:ReturnType<typeof setup>,kind:'approval'|'user_input')=>{
+  const view=f.runtime.snapshot('owner',f.taskId)
+  expect(view.task).toMatchObject({status:'cancelled',controlIntent:'stop'})
+  expect(view.waits).toMatchObject([{kind,state:'closed'}])
+  if(kind==='user_input'){
+   expect(view.questions).toMatchObject([{state:'superseded',answer:null}])
+   expect(f.runtime.questions('owner')).toEqual(view.questions)
+   const q=view.questions[0]!
+   expect(()=>f.runtime.answer({...f.cas(),questionId:q.questionId,expectedVersion:q.version,answer:'不应提交'})).toThrow('stale_runtime_question')
+  }else{
+   const reviews=f.authority.state('owner',{taskId:f.taskId}).reviews
+   expect(reviews).toMatchObject([{state:'stopped'}])
+   expect(f.authority.review('owner',reviews[0]!.reviewId)).toMatchObject({state:'stopped'})
+  }
+ }
+ const preflight=async(f:ReturnType<typeof setup>)=>{
+  const {desktopPolicy}=await import(new URL('../packages/bundle-cluskit/desktop-companion.mjs',import.meta.url).href)
+  return ()=>desktopPolicy('test','').beforeStart(f.db,{role:'daemon',cognition:{profile:'ops-cognition'}},undefined,TaskControl.stoppedLocalWaitsIn)
+ }
+ for(const kind of ['approval','user_input'] as const){
+  it('atomically retires a stopped '+kind+' gate without claiming an answer or approval',async()=>{
+   const f=pending(kind),check=await preflight(f)
+   expect(check).toThrow('desktop_companion_pending_work')
+   f.tasks.control(f.taskId,'stop',f.cas().expectedControlRevision,'stop')
+   expect(check).not.toThrow()
+   expectStopped(f,kind)
+   f.db.readTx(tx=>{
+    expect(tx.prepare('SELECT closed_at,successor_run_id FROM run_wait_groups').get()).toMatchObject({closed_at:expect.any(Number),successor_run_id:null})
+    expect(tx.prepare('SELECT state,satisfied_at FROM run_wait_members').get()).toMatchObject({state:'open',satisfied_at:null})
+    if(kind==='user_input')expect(tx.prepare('SELECT state,answer FROM run_questions').get()).toMatchObject({state:'superseded',answer:null})
+    expect(tx.prepare('SELECT * FROM action_review_decisions').all()).toHaveLength(0)
+    expect(tx.prepare('SELECT * FROM ops_operations').all()).toHaveLength(0)
+   })
+  })
+  it('recognizes legacy stopped '+kind+' only with the exact stop receipt and leaves its history untouched',async()=>{
+   const f=pending(kind),check=await preflight(f),rev=f.cas().expectedControlRevision+1,now=Date.now()
+   f.db.writeTx(tx=>{tx.prepare("UPDATE tasks SET status='cancelled',status_reason='stopped',control_intent='stop',control_revision=?,updated_at=? WHERE id=?").run(rev,now,f.taskId)})
+   expect(check).toThrow('desktop_companion_pending_work')
+   // A terminal status without a Stop record cannot retire the gate.
+   expect(f.runtime.snapshot('owner',f.taskId).waits).toMatchObject([{kind,state:'open'}])
+   if(kind==='user_input')expect(f.runtime.questions('owner',f.taskId)).toMatchObject([{state:'pending'}])
+   else expect(f.authority.state('owner',{taskId:f.taskId}).reviews).toMatchObject([{state:'awaiting_review'}])
+   f.db.writeTx(tx=>{tx.prepare("INSERT INTO control_records VALUES(?,?,'stop',?,?,?)").run(randomUUID(),f.taskId,rev,'stop',now)})
+   expect(check).not.toThrow()
+   expectStopped(f,kind)
+   expect(f.db.readTx(tx=>tx.prepare('SELECT closed_at FROM run_wait_groups').get()?.closed_at)).toBeNull()
+   if(kind==='user_input')expect(f.db.readTx(tx=>tx.prepare('SELECT state,answer FROM run_questions').get())).toEqual({state:'pending',answer:null})
+   expect(f.db.readTx(tx=>tx.prepare('SELECT * FROM action_review_decisions').all())).toHaveLength(0)
+  })
+ }
+ it('does not change an already-approved decision or allow a new start after stop',()=>{
+  const f=setup(),{decision}=f.ready()
+  f.tasks.control(f.taskId,'stop',f.cas().expectedControlRevision,'stop')
+  expect(f.authority.review('owner',decision.reviewId)).toMatchObject({state:'approve'})
+  expect(f.authority.ready()).toHaveLength(0)
+  expect(()=>f.authority.prepareApproved(decision.actionMandateId!)).toThrow('action_current_fence_changed')
+  expect(f.db.readTx(tx=>tx.prepare('SELECT * FROM ops_operations').all())).toHaveLength(0)
+ })
+ it('never clears a stopped operation with a committed reservation',async()=>{
+  const f=setup(),mandate=f.ready().decision.actionMandateId!,frozen=f.authority.prepareApproved(mandate)
+  f.authority.commitApproved({actionMandateId:mandate,stepExecutionId:frozen.stepExecutionId},()=>{})
+  f.tasks.control(f.taskId,'stop',f.cas().expectedControlRevision,'stop')
+  expect(await preflight(f)).toThrow('desktop_companion_pending_work')
+  expect(f.db.readTx(tx=>TaskControl.stoppedLocalWaitsIn(tx).size)).toBe(0)
+  expect(f.db.readTx(tx=>tx.prepare('SELECT * FROM ops_operations').all())).toHaveLength(1)
+ })
+})

@@ -11,7 +11,7 @@ const object=(value:ActionJson):Record<string,ActionJson>=>value!==null&&typeof 
 const string=(value:ActionJson|undefined)=>typeof value==='string'?value:''
 const texts=(value:ActionJson|undefined)=>Array.isArray(value)?value.filter((part):part is string=>typeof part==='string'):[]
 const toggle=(values:string[],value:string)=>values.includes(value)?values.filter(item=>item!==value):[...values,value]
-const states:Record<string,string>={awaiting_review:'待预演与批准',approve:'已批准',reject:'已拒绝',withdrawn:'批准已撤回',expired:'预演已过期'}
+const states:Record<string,string>={awaiting_review:'待预演与批准',stopped:'任务已停止',approve:'已批准',reject:'已拒绝',withdrawn:'批准已撤回',expired:'预演已过期'}
 type Form={kind:'scope'}|{kind:'revoke';workMandateId:string}|{kind:'withdraw';reviewId:string}|{kind:'release';reservationId:string;evidenceRefs:string[]}|{kind:'cancel';operationId:string}|{kind:'handoff';reservationId:string}
 
 function ScopeForm({state,sessionId,taskId,form,requests,call,onClose,onSaved,onRecheck}:{state:ActionAuthorityState;sessionId:string;taskId:string;form:Form;requests:ActionTaskRequests;call:ActionTaskCall;onClose:()=>void;onSaved:(message?:string)=>void;onRecheck:()=>void}){
@@ -151,11 +151,11 @@ export function ActionTaskPanel({sessionId,taskId,store,call}:{sessionId:string;
   {state.reviews.map(review=><section className="cluskit-card-frame" key={review.reviewId}><div className="cluskit-business-card">
    <header><h3>动作计划</h3><Tag tone="quiet">{states[review.state]??review.state}</Tag></header>
    <ol>{review.proposals.map(proposal=>{const body=object(proposal.body);return <li key={proposal.proposalId}><strong>{string(body.action)}</strong><p>{texts(body.targets).map(ref=>names.get(ref)??ref).join('、')}</p>{texts(body.dependsOn).length>0&&<p>在前置步骤完成后执行：{texts(body.dependsOn).join('、')}</p>}</li>})}</ol>
-   {review.preview&&<p>已冻结整组 {review.preview.actions.length} 个动作。预演有效期至 {new Date(review.preview.expiresAt).toLocaleString()}。</p>}
+   {review.preview&&review.state!=='stopped'&&<p>已冻结整组 {review.preview.actions.length} 个动作。预演有效期至 {new Date(review.preview.expiresAt).toLocaleString()}。</p>}
    <footer>
     {actionBenchmarkReview(state,taskId,review)?<Button type="button" variant="primary" size="sm" disabled={disabled} onClick={()=>offer(review.reviewId)}>在会话中查看基准预演</Button>:<>
      {!terminal&&<Button type="button" variant="outline" size="sm" disabled={disabled} onClick={()=>preview(review)}>{review.preview?'重新生成动作预演':'生成动作预演'}</Button>}
-     {review.preview&&<Button type="button" variant="primary" size="sm" disabled={disabled} onClick={()=>offer(review.reviewId)}>在会话中查看预演</Button>}
+     {review.preview&&review.state!=='stopped'&&<Button type="button" variant="primary" size="sm" disabled={disabled} onClick={()=>offer(review.reviewId)}>在会话中查看预演</Button>}
     </>}
     {review.state==='approve'&&<Button type="button" variant="ghost" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'withdraw',reviewId:review.reviewId})}>撤回本次批准</Button>}
    </footer>

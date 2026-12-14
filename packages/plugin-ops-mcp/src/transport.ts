@@ -3,6 +3,8 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { constants, readFileSync } from 'node:fs'
 import type { Readable, Writable } from 'node:stream'
+import {fetch as proxyFetch,ProxyAgent} from 'undici'
+import {systemProxy,sshTunnel,type SystemProxy} from './system-proxy.ts'
 import ssh2 from 'ssh2'
 import type { Client as SSH, ClientChannel, ConnectConfig } from 'ssh2'
 import { Client, SSEClientTransport, StreamableHTTPClientTransport, ReadBuffer, serializeMessage,
@@ -86,6 +88,12 @@ async function verifier(host:SshHost):Promise<(raw:Buffer)=>boolean>{
  return raw=>{const fp=fingerprint(raw);return !revoked.has(fp)&&trusted.has(fp)}
 }
 const quote=(s:string)=>"'"+s.replace(/'/g,"'\"'\"'")+"'"
+// Diagnostic state contains only local labels and status numbers, never peer output.
+export interface CheckProgress {stage:string;httpStatus?:number;exitCode?:number;systemCode?:string}
+function recordSystemCode(progress:CheckProgress,error:unknown){
+ const code=(error as NodeJS.ErrnoException|undefined)?.code
+ if(code&&/^(ENOENT|EACCES|ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT)$/.test(code))progress.systemCode=code
+}
 type Pipe={reader:Readable;writer:Writable}
 /** One MCP stream per subprocess or SSH exec; SSH credentials never enter argv, PTY, stderr or agent forwarding. */
 class PipeTransport implements Transport {
@@ -93,50 +101,89 @@ class PipeTransport implements Transport {
  private readonly cancels:Array<()=>void>=[]
  private closed=false
  private pipe?:Pipe
- constructor(private readonly config:Extract<ConnectionConfig,{transport:'stdio'|'ssh_stdio'}>,private readonly values:Record<string,string>,private readonly onFailure:(e:WireError)=>void){}
+ constructor(private readonly config:Extract<ConnectionConfig,{transport:'stdio'|'ssh_stdio'}>,private readonly values:Record<string,string>,private readonly onFailure:(e:WireError)=>void,private readonly progress:CheckProgress,private readonly proxy?:SystemProxy){}
  private alive(){if(this.closed)throw fault('transport_closed')}
- private async dial(h:SshHost,role:'target'|'jump',sock?:ClientChannel):Promise<SSH>{
+ private async dial(h:SshHost,role:'target'|'jump',sock?:Readable):Promise<SSH>{
+  const name=role==='jump'?'跳板机':'目标机'
+  this.progress.stage=name+(h.hostKeyCheck===false?' SSH 连接准备':' SSH 主机校验准备')
   let verify:(raw:Buffer)=>boolean
   try{verify=await verifier(h)}catch(e){throw sshFailure('ssh_host_key_untrusted',role,e,this.values,h)}
   this.alive()
-  const ssh=new ssh2.Client();this.cancels.push(()=>ssh.destroy())
+  this.progress.stage=name+' SSH 客户端初始化'
+  let ssh:SSH
+  try{ssh=new ssh2.Client()}catch{
+   // Constructor errors are local runtime failures; never expose their raw messages.
+   throw fault('ssh_client_init_failed')
+  }
+  this.cancels.push(()=>ssh.destroy())
+  this.progress.stage=name+' SSH 凭据准备'
   const auth:ConnectConfig={}
   if(h.auth==='password'){const p=this.values[role+'Password'];if(!p)throw fault('credential_unavailable');auth.password=p}
   else if(h.auth==='private_key'){const k=this.values[role+'PrivateKey'];if(!k)throw fault('credential_unavailable');auth.privateKey=k;const p=this.values[role+'Passphrase'];if(p)auth.passphrase=p}
-  else{const sock=process.env.SSH_AUTH_SOCK;if(!sock)throw fault('credential_unavailable');auth.agent=sock}
+  else{const sock=process.env.SSH_AUTH_SOCK;if(!sock)throw fault('ssh_agent_unavailable');auth.agent=sock}
+  if(!sock&&this.proxy){
+   const stop=new AbortController()
+   this.cancels.push(()=>stop.abort())
+   this.progress.stage='通过系统代理连接'+name
+   const tunnel=await sshTunnel(this.proxy.https,h,stop.signal)
+   if(this.closed){tunnel.destroy();throw fault('transport_closed')}
+   this.cancels.push(()=>tunnel.destroy())
+   sock=tunnel
+  }
+  this.progress.stage=name+' SSH 连接'
+  ssh.once('connect',()=>{this.progress.stage=name+' SSH 握手'})
+  ssh.once('handshake',()=>{this.progress.stage=name+' SSH 认证'})
   let mismatch=false
   return new Promise((resolve,reject)=>{
    ssh.on('error',err=>{const e=sshFailure(mismatch?'ssh_host_key_untrusted':'ssh_transport_failed',role,err,this.values,h);this.onFailure(e);reject(e);this.onerror?.(e)})
    ssh.once('close',()=>{const e=sshFailure('ssh_transport_closed',role,undefined,this.values,h);if(!this.closed)this.onFailure(e);reject(e);void this.close()})
    ssh.once('ready',()=>resolve(ssh))
-   ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:12000,keepaliveInterval:15000,keepaliveCountMax:3,
-    hostVerifier:(raw:Buffer)=>{const ok=verify(raw);if(!ok)mismatch=true;return ok}})
+   try{
+    ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:12000,keepaliveInterval:15000,keepaliveCountMax:3,
+     hostVerifier:(raw:Buffer)=>{
+      const ok=verify(raw)
+      if(!ok){mismatch=true;this.progress.stage=name+' SSH 主机校验'}
+      return ok
+     }})
+   }catch(e){
+    if(h.auth==='private_key'&&e instanceof Error&&e.message.startsWith('Cannot parse privateKey')){
+     this.progress.stage=name+' SSH 凭据准备'
+     reject(fault('ssh_private_key_invalid'))
+    }else reject(sshFailure('ssh_transport_failed',role,e,this.values,h))
+   }
   })
  }
  async start(){
   this.alive()
   const c=this.config
   if(c.transport==='stdio'){
+    this.progress.stage='启动本地 MCP 程序'
     const env:NodeJS.ProcessEnv=Object.create(null);env.NODE_V8_COVERAGE=undefined;for(const k of c.env){const v=this.values[k];if(v===undefined)throw fault('credential_unavailable');env[k]=v}
-    // SDK stdio would silently inherit HOME, USER, PATH, etc. Here the owner's allowlist is exact.
+    // Only the explicit proxy option extends the owner's environment allowlist.
+    if(this.proxy)Object.assign(env,{HTTP_PROXY:this.proxy.http,http_proxy:this.proxy.http,HTTPS_PROXY:this.proxy.https,https_proxy:this.proxy.https})
     const child=spawn(c.command,c.args,{env,shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']})
     this.cancels.push(()=>{child.stdin.destroy();child.stdout.destroy();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL')})
-    child.once('close',()=>void this.close());child.on('error',()=>this.onerror?.(fault('stdio_transport_failed')))
+    child.once('exit',code=>{if(typeof code==='number')this.progress.exitCode=code})
+    child.once('close',()=>void this.close());child.on('error',e=>{recordSystemCode(this.progress,e);this.onerror?.(fault('stdio_transport_failed'))})
     this.pipe={reader:child.stdout,writer:child.stdin}
     await new Promise<void>((ok,no)=>{child.once('spawn',ok);child.once('error',()=>no(fault('stdio_start_failed')))})
   }else{
     let socket:ClientChannel|undefined
     if(c.jump){
       const jump=await this.dial(c.jump,'jump');this.alive()
+      this.progress.stage='SSH 跳板转发'
       socket=await new Promise<ClientChannel>((ok,no)=>jump.forwardOut('127.0.0.1',0,c.target.host,c.target.port,(err,channel)=>err?no(sshFailure('ssh_jump_forward_failed','jump',err,this.values,c.jump!)):ok(channel)))
     }
     const remote=await this.dial(c.target,'target',socket);this.alive()
     const cmd=[c.command,...c.args].map(quote).join(' ')
+    this.progress.stage='启动远端 MCP 程序'
     const channel=await new Promise<ClientChannel>((ok,no)=>remote.exec(cmd,{pty:false},(err,stream)=>err?no(sshFailure('remote_command_failed','target',err,this.values,c.target)):ok(stream)))
+    channel.once('exit',code=>{if(typeof code==='number')this.progress.exitCode=code})
     channel.stderr.resume();channel.on('close',()=>void this.close())
     this.pipe={reader:channel,writer:channel}
   }
   this.alive()
+  this.progress.stage='MCP 初始化握手'
   const reader=new ReadBuffer({maxBufferSize:4*1024*1024})
   const failed=()=>{this.onerror?.(fault('invalid_mcp_stream'));void this.close()}
   this.pipe.reader.on('error',failed);this.pipe.writer.on('error',failed)
@@ -147,25 +194,50 @@ class PipeTransport implements Transport {
   return new Promise<void>((ok,no)=>writer.write(serializeMessage(message),err=>err?no(fault('transport_write_failed')):ok()))}
  async close(){if(this.closed)return;this.closed=true;for(const fn of this.cancels.splice(0).reverse())fn();this.onclose?.()}
 }
-function httpTransport(c:Extract<ConnectionConfig,{url:string}>,values:Record<string,string>):Transport{
+function httpTransport(c:Extract<ConnectionConfig,{url:string}>,values:Record<string,string>,progress:CheckProgress,proxy?:SystemProxy):Transport{
+ progress.stage=c.transport==='http_sse'?'SSE 连接':'HTTP 连接'
  const url=new URL(c.url),token=c.bearerRef?values[c.bearerRef==='stored'?'bearer':c.bearerRef.slice(4)]:undefined
  if(c.bearerRef&&!token)throw fault('credential_unavailable')
+ const dispatcher=proxy?new ProxyAgent({uri:url.protocol==='https:'?proxy.https:proxy.http,proxyTunnel:true}):undefined
  const safeFetch:FetchLike=async(dest,init)=>{
    const next=new URL(dest);if(next.origin!==url.origin||next.username||next.password)throw fault('http_endpoint_changed')
    const headers=new Headers(init?.headers);headers.delete('Authorization');if(token)headers.set('Authorization','Bearer '+token)
-   return fetch(next,{...init,headers,redirect:'error',credentials:'omit'})
+   try{
+    delete progress.systemCode
+    delete progress.httpStatus
+    // Keep the dispatcher and fetch on the same undici ABI (Node can bundle an older major).
+    // MCP uses JSON text bodies and Web streams; the DOM and undici declarations differ for Blob and Headers iterators.
+    const request=dispatcher?proxyFetch as unknown as FetchLike:fetch
+    const response=await request(next,{...init,headers,redirect:'error',credentials:'omit',...(dispatcher?{dispatcher}:{})})
+    if(response.ok)progress.stage='MCP 初始化握手'
+    else progress.httpStatus=response.status
+    return response
+   }
+   catch(e){
+    recordSystemCode(progress,e instanceof Error?e.cause:e)
+    if(dispatcher&&!init?.signal?.aborted)throw fault('system_proxy_failed')
+    throw e
+   }
  }
- return c.transport==='http_sse'?new SSEClientTransport(url,{fetch:safeFetch}):
+ const transport=c.transport==='http_sse'?new SSEClientTransport(url,{fetch:safeFetch}):
   new StreamableHTTPClientTransport(url,{fetch:safeFetch,onInsufficientScope:'throw',reconnectionOptions:{maxRetries:0,initialReconnectionDelay:0,maxReconnectionDelay:0,reconnectionDelayGrowFactor:1}})
+ if(dispatcher){
+  const close=transport.close.bind(transport)
+  transport.close=async()=>{try{await close()}finally{await dispatcher.destroy()}}
+ }
+ return transport
 }
 
 /** The parent provides the remaining absolute deadline. Aborting handshake tears down partially connected resources. */
-export async function openClient(config:ConnectionConfig,secrets:Record<string,string>,signal:AbortSignal,onListChanged:()=>void):Promise<Client>{
+export async function openClient(config:ConnectionConfig,secrets:Record<string,string>,signal:AbortSignal,onListChanged:()=>void,progress:CheckProgress={stage:'检查配置'}):Promise<Client>{
  const {config:c}=previewConfig(config)
+ signal.throwIfAborted()
+ if(c.useSystemProxy)progress.stage='读取系统代理'
+ const proxy=c.useSystemProxy?await systemProxy(signal):undefined
  signal.throwIfAborted()
  const client=new Client({name:'cluskit-ops-gateway',version:productVersion},{capabilities:{},versionNegotiation:{mode:'auto'},inputRequired:{autoFulfill:false}})
  client.setNotificationHandler('notifications/tools/list_changed',()=>onListChanged())
- const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets,e=>{if(!lost.has(client))lost.set(client,e)}):httpTransport(c,secrets)
+ const t=c.transport==='stdio'||c.transport==='ssh_stdio'?new PipeTransport(c,secrets,e=>{if(!lost.has(client))lost.set(client,e)},progress,proxy):httpTransport(c,secrets,progress,proxy)
  let rejectAbort:(e:Error)=>void
  const interrupted=new Promise<never>((_,no)=>{rejectAbort=no})
  const abort=()=>{rejectAbort(fault('connection_aborted'));void t.close().catch(()=>{})}

@@ -53,8 +53,10 @@ export async function exerciseChildPanel(rpc:(method:string,request:object)=>Pro
   if(phase==='park'){
    const choose=async(label:string,contains:string)=>{
     await click(button(label))
-    const option=Array.from(page.querySelectorAll('.cluskit-dsh-select-option')).find((el:any)=>el.textContent.includes(contains)) as HTMLElement
-    await click(option)
+    const options=Array.from(page.querySelectorAll('.cluskit-dsh-select-option')) as HTMLElement[]
+    const option=label==='选择子任务'?options.find(el=>el.title==='离线原话调查 · 2 · #'+contains):options.find(el=>el.textContent?.includes(contains))
+    if(label==='选择子任务')expect(option?.textContent).toBe('离线原话调查 · 2')
+    await click(option!)
    }
    const select=async()=>{
     await choose('选择子任务',proof.dependsOnTaskId)

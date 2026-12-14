@@ -66,6 +66,34 @@ async function bind(f:ReturnType<typeof fixture>,review=true){
  return f.nhc.bindSource({...f.conn,digest:tool.digest,requestKey:'allow-nhc',expectedGeneration:1})
 }
 describe('M7 independent native NHC authority',()=>{
+ it('requires the exact published native read; stale first-source previews never replace another source or authorize a tool',async()=>{
+  const f=fixture();await f.gw.syncTools(f.conn)
+  const t=f.gw.list()[0]!.tools.find(t=>t.toolName==='nhc')!
+  const review={...f.conn,digest:t.digest},tool={...review,toolName:'nhc'}
+  expect(()=>f.nhc.previewSource(review)).toThrow()
+  expect(f.nhc.source()).toBeNull()
+  f.reviewer.review(tool,'ops')
+  const preview=()=>{const p=f.nhc.previewSource(review);if(!p.initial)throw Error('busy');return p}
+  const first=preview(),bind={...review,requestKey:'first-source',expectedGeneration:first.expectedGeneration,previewDigest:first.previewDigest}
+  expect(()=>f.nhc.bindSource({...bind,revision:2})).toThrow()
+  expect(()=>f.nhc.bindSource({...bind,digest:'0'.repeat(64)})).toThrow()
+  expect(()=>f.nhc.bindSource({...bind,expectedGeneration:2})).toThrow('stale_recovery_generation')
+  expect(()=>f.nhc.bindSource({...bind,selection:{connectionId:review.connectionId,toolName:'nhc',toolDigest:t.digest,argsTemplate:{},resultMapping:'model'}})).toThrow('invalid_nhc_binding')
+  f.gw.reviewToolSemantics({...tool,sessionId:'ops',expectedBindingRevision:1,requestKey:'changed-semantic-review',bindingId:first.binding.bindingId,expectedRevision:1,effect:'read',action:'reviewed.nhc.changed'})
+  expect(()=>f.nhc.bindSource(bind)).toThrow('nhc_binding_changed')
+  expect(f.nhc.source()).toBeNull()
+  const fresh={...bind,previewDigest:preview().previewDigest}
+  const receipt=f.nhc.bindSource(fresh)
+  expect(f.nhc.bindSource(fresh)).toEqual(receipt)
+  expect(()=>f.nhc.bindSource({...fresh,requestKey:'racing-tab'})).toThrow('nhc_binding_changed')
+  expect(f.nhc.previewSource(review)).toMatchObject({initial:false,source:{revision:1,toolDigest:t.digest}})
+  expect(f.gw.tools('ops')).toEqual([]);expect(f.gw.tools('ordinary')).toEqual([])
+  f.nhc.unbindSource({requestKey:'revoke-first-source',expectedGeneration:1,sourceRevision:1})
+  expect(f.nhc.previewSource(review)).toEqual({initial:false,source:null})
+  expect(()=>f.nhc.bindSource({...fresh,requestKey:'replayed-tab'})).toThrow('nhc_binding_changed')
+  expect(f.nhc.source()).toBeNull();expect(f.wire()).toEqual([])
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM nhc_checks').get()!.n)).toBe(0)
+ })
  it('keeps the reserved tool out of all assistant scopes and queries only exact trusted node literals',async()=>{
   const f=fixture();await bind(f);f.gw.bindAssistant('ops')
   expect(f.gw.tools('ops')).toEqual([]);expect(f.gw.tools('ordinary')).toEqual([])

@@ -4,7 +4,7 @@ import {writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 for(const requestRework of [false,true])test(requestRework?'owner explicitly returns a report for read-only rework and accepts only the new result in the actual Web UI':'owner answers a scoped Worker question and explicitly accepts its report through the actual Web UI',async({page,context},info)=>{
  const profile=await privateProfile(),model='browser-runtime-fixture',provider='runtime-browser',credential='local-browser-proof-only'
@@ -64,12 +64,12 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   host=await startHost(profile,{CLUSKIT_P2_BROWSER_PROOF:credential})
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  const input=nativeComposer(page)
+  const input=page.getByLabel('运维助手消息')
   await expect(input).toBeVisible({timeout:20000})
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)
   await expect(input).toBeEditable()
-  const composer=page.locator('[data-composer-card]')
+  const composer=page.locator('.cluskit-composer')
   const sessionId=assistantIdentity(profile.home)!
   const rpc=async(method:string,request:object)=>{
    const response=await page.request.post(host!.origin+'/api/cluskit.ui/'+method,{headers:{origin:host!.origin},data:{type:'client-request',rpcId:randomUUID(),method:'cluskit.ui/'+method,payload:{args:{request}}}})
@@ -83,9 +83,8 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   await input.fill('只核对给定清单 [1,2,3]，先询问报告标题，收到答案后生成只读报告。')
   await composer.getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   const dock=page.getByTestId('cluskit-todo-panel')
-  // The empty disclosure exists before the Router has even admitted this task.
   // Open the pending task only after the worker's question reaches the list.
-  const toggle=dock.getByRole('button',{name:/^任务清单/u})
+  const toggle=dock.getByRole('button',{name:/^任务/u})
   await expect(toggle).toHaveAccessibleName(/1 待确认/u,{timeout:25000})
   await expect(toggle).toHaveAttribute('aria-expanded','false')
   await toggle.click()
@@ -93,6 +92,9 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   await dock.getByRole('button',{name:'查看详情：浏览器只读报告',exact:true}).click()
   const task=page.getByTestId('cluskit-runtime-task')
   await expect(task.getByText('报告使用什么标题？',{exact:true})).toBeVisible({timeout:25000})
+  const progress=task.getByRole('list',{name:/任务进程记录/u})
+  await task.getByRole('button',{name:'任务进程',exact:true}).click()
+  await expect(progress).toContainText('首次执行')
   await page.screenshot({path:info.outputPath('worker-question.png'),animations:'disabled'})
   await task.getByRole('textbox',{name:'补充信息',exact:true}).fill('浏览器报告')
   await task.getByRole('button',{name:'提交答复',exact:true}).click()
@@ -148,6 +150,10 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   }
   await task.getByRole('button',{name:'验收这份报告',exact:true}).click()
   await expect(task.getByText('已验收',{exact:true})).toBeVisible({timeout:15000})
+  await expect(progress).toContainText('验收通过')
+  await expect(progress).toContainText('报告')
+  if(requestRework){await expect(progress).toContainText('已驳回');await expect(progress).toContainText('报告返工')}
+  await page.screenshot({path:info.outputPath('progress-complete.png')})
   const final=new DatabaseSync(join(profile.home,'cluskit/ops.db'),{readOnly:true})
   try{
    expect(final.prepare('SELECT status,session_id FROM tasks').all()).toEqual([{status:'completed',session_id:sessionId}])
@@ -163,6 +169,13 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
    expect(final.prepare("SELECT count(*) n FROM run_questions WHERE state='answered'").get()!.n).toBe(1)
    expect(final.prepare('SELECT count(*) n FROM run_model_charges').get()!.n).toBe(posts.filter(post=>post.role==='worker').length)
   }finally{final.close()}
+  const details=page.locator('[data-sidebar-right-session]')
+  await details.getByRole('tab',{name:'回执与资产',exact:true}).click()
+  const decisions=details.getByRole('listitem').filter({hasText:'验收记录'})
+  await expect(decisions.filter({hasText:'已验收'})).toHaveCount(1)
+  await expect(decisions.filter({hasText:'已受理'})).toHaveCount(0)
+  if(requestRework)await expect(decisions.filter({hasText:'已驳回'})).toHaveCount(1)
+  await page.screenshot({path:info.outputPath('actual-acceptance.png')})
   expect(peak).toBe(1);expect(faults).toEqual([])
  }catch(error){if(host)await info.attach('host log',{body:host.logs().slice(-8000)});await info.attach('fixture state',{body:JSON.stringify({posts,faults})});throw error}
  finally{

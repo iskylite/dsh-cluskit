@@ -1,3 +1,4 @@
+export {discoveryReviewNotice,reviewedDiscoveryHistoryIn} from './discovery-review-wait.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -13,6 +14,9 @@ import {acquireRuntimeOwner} from './runtime-owner.ts'
 import {startRuntimeHealth} from './runtime-health.ts'
 import {RouterState} from './router-state.ts'
 import {RouterContext,querySnapshotReply} from './router-context.ts'
+import {configurationQueryReply,type ConfigurationVerdictReader} from './configuration-query.ts'
+import {discoveryQueryReply,localReceiptKey} from './discovery-hint.ts'
+export {localReceiptKey,discoveryHint,discoveryCounts,discoveryReference,type DockDiscovery,type DockDiscoveryCounts} from './discovery-hint.ts'
 import {ActionAuthority} from './action-authority.ts'
 import {AssistantIdentity,assistantObjectScopeSql} from './assistant-identity.ts'
 import {AssistantSchedules,startAssistantSchedules} from './assistant-schedules.ts'
@@ -24,10 +28,11 @@ export {nativeSourceIn,nativeReceiptIn} from './native-discovery-receipt.ts'
 
 export { TaskControl, OpsDatabase, openStore }
 export {assertArtifactOriginIn,reportArtifactId} from './artifact-origin.ts'
+export { AssistantEntryError } from './assistant-inbox.ts'
 export { AssistantInbox }
 export {validateAssistantFragments,type AssistantFragment,type AssistantIntentDecision} from './assistant-inbox.ts'
 export {TaskRuntime,acquireRuntimeOwner}
-export {assertPortableExperience} from './experience-privacy.ts'
+export {assertPortableExperience,assertNoCredentials} from './experience-privacy.ts'
 export {incidentPreviewEvidenceIn,type IncidentPreviewRef,reproveIncidentReviewIn,readIncidentReviewSourceIn,reviewableClosure,type IncidentCloseRef} from './incident-review-source.ts'
 export {assertRuntimeOwner} from './runtime-owner.ts'
 export {runtimeHealth,readRuntimeHealth,startRuntimeHealth,type RuntimeHealth} from './runtime-health.ts'
@@ -44,6 +49,7 @@ export type {AssistantAdmission,AdmissionReceipt,AdmissionState,AssistantInput,A
 export * from './assistant-identity.ts'
 export * from './action-authority.ts'
 export interface OpsStore {
+  bindConfigurationVerdict?:(reader:ConfigurationVerdictReader)=>()=>void
   assistantIdentity?:AssistantIdentity
   actionAuthority?:ActionAuthority
   assistantSchedules?:Pick<AssistantSchedules,'publish'|'disable'>
@@ -64,15 +70,51 @@ declare module '@deepseek-ai/cordis' {interface Context {cluskitDb:OpsStore}}
 export const name='cluskit-ops-store'
 /** Shared owner-bound Router/Inbox assembly for embedded and split cognition hosts. */
 export function createAssistantRuntime(db:OpsDatabase,owner?:ConstructorParameters<typeof RouterState>[1]){
+ let verdict:ConfigurationVerdictReader|undefined
+ function bindConfigurationVerdict(reader:ConfigurationVerdictReader){
+  if(verdict)throw Error('configuration_verdict_already_bound')
+  verdict=reader
+  return ()=>{if(verdict===reader)verdict=undefined}
+ }
  const routerContext=new RouterContext(db)
  const router=new RouterState(db,owner,Date.now,(tx,scope,snapshotId)=>routerContext.validateIn(tx,scope,snapshotId))
  const assistantInbox=new AssistantInbox(db,Date.now,(tx,q)=>{
-  const row=tx.prepare('SELECT epoch_id,batch_id,generation FROM router_query_snapshots WHERE snapshot_id=? AND session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?))').get(q.snapshotId,q.sessionId)
-  const batch=row?tx.prepare('SELECT request_key FROM assistant_route_batches WHERE batch_id=?').get(row.batch_id!):undefined
+  const row=tx.prepare('SELECT epoch_id,batch_id,generation,request_key FROM router_query_snapshots WHERE snapshot_id=? AND session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?))').get(q.snapshotId,q.sessionId)
+  const batch=row?tx.prepare('SELECT request_key,raw_text FROM assistant_route_batches WHERE batch_id=?').get(row.batch_id!):undefined
    if(!row||batch?.request_key!==q.requestKey)throw Error('router_query_scope_denied')
-   return {reply:querySnapshotReply(routerContext.validateIn(tx,{sessionId:q.sessionId,epochId:String(row.epoch_id),batchId:String(row.batch_id)},q.snapshotId))}
+   const snapshot=routerContext.validateIn(tx,{sessionId:q.sessionId,epochId:String(row.epoch_id),batchId:String(row.batch_id)},q.snapshotId)
+   if(q.referenceTaskId&&(!snapshot.refs.length||snapshot.refs.some(ref=>ref.taskId!==q.referenceTaskId)))throw Error('assistant_reference_mismatch')
+   if(String(row.request_key).startsWith('local-receipt:')){
+    const ds=JSON.parse(String(batch.raw_text)).decisions
+    const only=ds?.length===1&&ds[0]?.intents?.length===1?ds[0].intents[0]:undefined
+    if(!q.referenceTaskId||only?.kind!=='query'||only.querySnapshotId!==q.snapshotId||snapshot.kind!=='search'||
+       snapshot.result.matchedBy!=='id'||localReceiptKey(tx,{sessionId:q.sessionId,taskId:q.referenceTaskId,
+        batchId:String(row.batch_id),inputId:ds[0].inputId,content:only.quote,generation:snapshot.generation})!==row.request_key)
+     throw Error('router_reference_drift')
+    const reply=discoveryQueryReply(tx,q,snapshot)
+    if(!reply)throw Error('router_reference_drift')
+    return {reply}
+   }
+   // Scope the statement to this single local lookup, never to earlier
+   // requests, other tasks, or a mixed query/action proposal.
+   const empty=snapshot.kind==='search'&&!snapshot.refs.length&&Array.isArray(snapshot.result.items)&&!snapshot.result.items.length
+   if((q.referenceTaskId||snapshot.kind==='search'||snapshot.kind==='read')&&typeof batch.raw_text==='string'){
+    const decisions=JSON.parse(batch.raw_text).decisions
+    const only=decisions?.length===1&&decisions[0]?.intents?.length===1?decisions[0].intents[0]:undefined
+    if(only?.kind==='query'&&only.querySnapshotId===q.snapshotId){
+     const baseline=configurationQueryReply(tx,q,snapshot,decisions[0].inputId,only.quote,verdict)
+     if(baseline)return {reply:baseline}
+     if(!q.referenceTaskId&&empty)
+      return {reply:'我只查了当前助手的任务记录，没找到匹配任务，未执行其他操作。如需处理某个任务，请从任务清单中引用它。'}
+     if(q.referenceTaskId){
+      const reply=discoveryQueryReply(tx,q,snapshot)
+      if(reply)return {reply}
+     }
+    }
+   }
+   return {reply:querySnapshotReply(snapshot)}
   })
- return {routerContext,router,assistantInbox}
+ return {routerContext,router,assistantInbox,bindConfigurationVerdict}
 }
 export function apply(ctx:Context, config:{offline?:boolean}={}){
   if(config.offline){
@@ -87,12 +129,12 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
     }))
     return
   }
-  const storeHome=resolveDshHome(), store=openRuntimeStore(storeHome,'ui',(db,role)=>new TaskControl(db,role==='ui').recoverAfterRestart())
+  const storeHome=resolveDshHome(), store=openRuntimeStore(storeHome,'ui',(db,role)=>new TaskControl(db,role==='ui').recoverAfterRestart(),!!ctx.get('profileContext')?.overlayPaths?.length)
   ctx.effect(()=>()=>store.close())
   const db=store.db, tasks=new TaskControl(db,store.controlPlane.role==='ui')
   const owner=store.controlPlane.role==='ui'?undefined:acquireRuntimeOwner(resolveDshHome(),store.controlPlane.role)
   const runtime=new TaskRuntime(db,owner),actionAuthority=new ActionAuthority(db,owner)
-  const {routerContext,router,assistantInbox}=createAssistantRuntime(db,owner)
+  const {routerContext,router,assistantInbox,bindConfigurationVerdict}=createAssistantRuntime(db,owner)
   const sourceSubscriptions=new SourceSubscriptions(db),assistantIdentity=new AssistantIdentity(db)
   if(owner)ctx.effect(()=>()=>owner.close())
   if(owner)ctx.effect(()=>{
@@ -126,7 +168,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,router,routerContext,assistantInbox,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
+  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'

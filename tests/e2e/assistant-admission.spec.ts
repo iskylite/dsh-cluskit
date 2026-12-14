@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
 import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
-const nativeSend=(page:import('@playwright/test').Page)=>page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
+const nativeSend=(page:import('@playwright/test').Page)=>page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
 const nativeUsers=(page:import('@playwright/test').Page)=>page.locator('[data-chat-flow-kind="user"]')
 
 test('native assistant composer admits without a model and retains one durable input across lost receipt, reopen, and ordinary navigation',async({page,context},info)=>{
@@ -18,7 +18,7 @@ test('native assistant composer admits without a model and retains one durable i
   await openWithAuth(page,context,host,true)
   const [openResponse]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/openAssistant'),page.getByRole('button',{name:'运维助手',exact:true}).click()])
   const opened=await openResponse.json();await info.attach('openAssistant response',{body:JSON.stringify(opened)});expect(opened.result?.ok).toBe(true)
-  const input=nativeComposer(page)
+  const input=page.getByLabel('运维助手消息')
   await expect(input).toBeVisible({timeout:20000})
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)
@@ -29,7 +29,7 @@ test('native assistant composer admits without a model and retains one durable i
   page.on('request',request=>{if(new URL(request.url()).pathname==='/api/cluskit.ui/admitAssistant')requests.push(request.postDataJSON().payload.args.request)})
   await input.fill(content)
   await input.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:false})
-  await expect(input).toHaveText(content)
+  await expect(input).toHaveValue(content)
   expect(requests).toHaveLength(0)
   // The real owner handler commits once; only delivery of its receipt is interrupted.
   await page.route('**/api/cluskit.ui/admitAssistant',async route=>{
@@ -39,7 +39,7 @@ test('native assistant composer admits without a model and retains one durable i
   },{times:1})
   await nativeSend(page).click()
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(input).toHaveText(content)
+  await expect(input).toHaveValue(content)
   const [response]=await Promise.all([
    page.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/admitAssistant'),
    nativeSend(page).click(),
@@ -49,7 +49,7 @@ test('native assistant composer admits without a model and retains one durable i
   expect(body.result?.value?.duplicate).toBe(true)
   expect(requests).toHaveLength(2)
   expect(requests[0]).toEqual(requests[1])
-  await expect(input).toHaveText('')
+  await expect(input).toHaveValue('')
   await expect(nativeUsers(page).getByText(content,{exact:true})).toHaveCount(1)
   const counts=()=>{
    const db=new DatabaseSync(join(profile.home,'cluskit','ops.db'),{readOnly:true})
@@ -57,11 +57,16 @@ test('native assistant composer admits without a model and retains one durable i
    finally{db.close()}
   }
   expect(counts()).toEqual({inputs:1,tasks:0})
+  const saved=page.locator('[data-chat-flow-kind="user"] [data-cluskit-message-status]')
+  await expect(saved).toContainText('已保存，设置模型后可重试',{timeout:15000})
+  await expect(page.locator('.cluskit-composer [data-cluskit-message-status]')).toHaveCount(0)
+  await expect(page.getByRole('region',{name:'助手判断状态'})).toHaveCount(0)
   await page.screenshot({path:info.outputPath('assistant-native-no-model.png'),animations:'disabled'})
-  await page.reload()
+  await page.reload({waitUntil:'domcontentloaded'})
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
   await expect(nativeUsers(page).getByText(content,{exact:true})).toHaveCount(1)
   expect(counts()).toEqual({inputs:1,tasks:0})
+  await expect(saved).toContainText('已保存，设置模型后可重试',{timeout:15000})
   await input.fill('助手未发送草稿')
   await newNativeSession(page).click()
   await expect(nativeComposer(page)).toBeVisible()
@@ -69,7 +74,7 @@ test('native assistant composer admits without a model and retains one durable i
   await nativeComposer(page).fill('普通会话草稿')
   await page.screenshot({path:info.outputPath('ordinary-native-composer.png'),animations:'disabled'})
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  await expect(nativeComposer(page)).toHaveText('助手未发送草稿')
+  await expect(input).toHaveValue('助手未发送草稿')
   await expect(page.locator('.cluskit-assistant-input,.cluskit-assistant-timeline')).toHaveCount(0)
   expect(requests).toHaveLength(2)
   expect(errors).toEqual([])
@@ -84,10 +89,10 @@ test('actual native chat restores durable assistant plugin history after reload 
   host=await startHost(profile)
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  await expect(nativeComposer(page)).toBeVisible({timeout:20000})
+  await expect(page.getByLabel('运维助手消息')).toBeVisible({timeout:20000})
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)
-  await expect(nativeComposer(page)).toBeEditable()
+  await expect(page.getByLabel('运维助手消息')).toBeEditable()
   const sessionId=assistantIdentity(profile.home)!,contents=Array.from({length:12},(_,i)=>`原生历史消息 ${i+1}：仅登记，不执行设备操作。`)
   // Exercise the actual owner admission and outbox projection rather than a timeline reader fixture.
   for(const [i,content]of contents.entries()){
@@ -96,7 +101,7 @@ test('actual native chat restores durable assistant plugin history after reload 
   }
   await expect(nativeUsers(page)).toHaveCount(contents.length)
   for(const content of contents)await expect(nativeUsers(page).getByText(content,{exact:true})).toHaveCount(1)
-  await page.reload()
+  await page.reload({waitUntil:'domcontentloaded'})
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
   await expect(nativeUsers(page)).toHaveCount(contents.length)
   for(const content of contents)await expect(nativeUsers(page).getByText(content,{exact:true})).toHaveCount(1)
@@ -120,19 +125,27 @@ test('native file picker imports a real text upload into an immutable material s
   host=await startHost(profile)
   await openWithAuth(page,context,host,true)
   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-  const input=nativeComposer(page)
+  const input=page.getByLabel('运维助手消息')
   await expect(input).toBeVisible({timeout:20000})
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',assistantIdentity(profile.home)!)
   await expect(input).toBeEditable()
   const content='请保存附件中的只读检查材料，稍后处理。',bytes=Buffer.from('POD2 只读材料\ncount: 3\n')
   await input.fill(content)
-  await page.locator('[data-composer-card] input[type=file]').setInputFiles({name:'native-facts.txt',mimeType:'text/plain',buffer:bytes})
-  await expect(page.locator('[data-composer-card]').getByText('native-facts.txt',{exact:true})).toBeVisible()
+  const upload=async(name:string,buffer:Buffer)=>{
+   const [response]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname==='/api/session/uploadFileBinary'),
+    page.locator('.cluskit-composer input[type=file]').setInputFiles({name,mimeType:'text/plain',buffer}),
+   ])
+   expect(response.ok()).toBe(true)
+   await response.finished()
+  }
+  await upload('native-facts.txt',bytes)
+  await expect(page.locator('.cluskit-composer').getByText('native-facts.txt',{exact:true})).toBeVisible()
   const [response]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/admitAssistant'),nativeSend(page).click()])
   expect((await response.json()).result?.ok).toBe(true)
-  await expect(input).toHaveText('')
-  await expect(page.locator('[data-composer-card]').getByText('native-facts.txt',{exact:true})).toHaveCount(0)
+  await expect(input).toHaveValue('')
+  await expect(page.locator('.cluskit-composer').getByText('native-facts.txt',{exact:true})).toHaveCount(0)
   await expect(nativeUsers(page).getByText(content,{exact:true})).toHaveCount(1)
   const db=new DatabaseSync(join(profile.home,'cluskit/ops.db'),{readOnly:true})
   try{
@@ -143,15 +156,15 @@ test('native file picker imports a real text upload into an immutable material s
   }finally{db.close()}
   await page.screenshot({path:info.outputPath('assistant-native-material.png'),animations:'disabled'})
   // A binary disguised as text is rejected by the material bridge; the native
-  // SubmitMachine retains both the text and the visible attachment for correction.
+  // assistant composer retains both the text and the visible attachment for correction.
   const retained='附件未能导入时保留这段草稿。'
   await input.fill(retained)
-  await page.locator('[data-composer-card] input[type=file]').setInputFiles({name:'binary-facts.txt',mimeType:'text/plain',buffer:Buffer.from([0xff,0,1])})
-  await expect(page.locator('[data-composer-card]').getByText('binary-facts.txt',{exact:true})).toBeVisible()
+  await upload('binary-facts.txt',Buffer.from([0xff,0,1]))
+  await expect(page.locator('.cluskit-composer').getByText('binary-facts.txt',{exact:true})).toBeVisible()
   const [refused]=await Promise.all([page.waitForResponse(r=>new URL(r.url()).pathname==='/api/cluskit.ui/admitAssistantAttachments'),nativeSend(page).click()])
   expect((await refused.json()).result?.ok).toBe(false)
-  await expect(input).toHaveText(retained)
-  await expect(page.locator('[data-composer-card]').getByText('binary-facts.txt',{exact:true})).toBeVisible()
+  await expect(input).toHaveValue(retained)
+  await expect(page.locator('.cluskit-composer').getByText('binary-facts.txt',{exact:true})).toBeVisible()
   const unchanged=new DatabaseSync(join(profile.home,'cluskit/ops.db'),{readOnly:true})
   try{expect(unchanged.prepare('SELECT count(*) n FROM materials').get()!.n).toBe(1);expect(unchanged.prepare('SELECT count(*) n FROM assistant_inputs WHERE parent_input_id IS NULL').get()!.n).toBe(1)}finally{unchanged.close()}
   await page.screenshot({path:info.outputPath('assistant-native-refused-material.png'),animations:'disabled'})

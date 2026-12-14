@@ -9,6 +9,10 @@ const script=resolve('scripts/release-desktop.mjs')
 const {parseReleaseArgs,dryRunPlan,releaseEnvironment}=await import(pathToFileURL(script).href)
 const {desktopDmgName,verifyDesktopBundleVersion,desktopVersion,productVersion,productVersionKey,upstreamRelease,packageVersion,packageVersionFor,linuxRunName}=await import(pathToFileURL(resolve('scripts/m12-desktop-version.mjs')).href)
 const {resolveDesktopHome}=await import(pathToFileURL(resolve('scripts/m12-desktop-home.mjs')).href)
+// The standalone plugin uses the stock rc.1 host. Only the archived alpha.4
+// checkout qualifies for the custom DMG; a synthetic plan is not a release.
+const standalone=JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']==='0.3.0-rc.1'
+const expectedRelease=standalone?'0.3.0-rc.1':'0.2.3-alpha.4'
 const temp:string[]=[]
 const fixture=()=>{const p=realpathSync(mkdtempSync(join(tmpdir(),'dsh-desktop-plan-test-')));temp.push(p);return p}
 afterEach(()=>{for(const p of temp.splice(0))rmSync(p,{recursive:true,force:true})})
@@ -36,17 +40,17 @@ it('builds a cold full DMG dry-run with the local host prep and isolated check, 
  expect(plan.mode).toBe('full')
  expect(plan.appName).toBe('DeepSeek Harness Next.app')
  expect(plan.appId).toBe('com.iskylite.dshcluskit.next')
- expect(plan.version).toBe('0.0.6')
- expect(plan.packageVersion).toBe('0.2.3-alpha.4+cluskit.0.0.6')
- expect(plan.upstreamRelease).toBe('0.2.3-alpha.4')
+ expect(plan.version).toBe('0.0.7')
+ expect(plan.packageVersion).toBe(expectedRelease+'+cluskit.0.0.7')
+ expect(plan.upstreamRelease).toBe(expectedRelease)
  expect(plan.host).toBe('da0d9842537f4ce472691d53ad9467eaa5a0b0a8')
  expect(plan.upstreamSetup[3][1]).toEqual(['run','package:desktop:dir','mac-arm64','--unsigned'])
  expect(plan.copy[1][1]).toBe(c.upstreamBuilt)
  expect(plan.package[1]).toHaveLength(5)
  expect(plan.package[1][3]).toBe('/tmp/dsh-desktop-<temp>/package-out')
  expect(plan.artifacts).toEqual([
-  '/tmp/never-created/DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg',
-  '/tmp/never-created/DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg.sha256',
+  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg',
+  '/tmp/never-created/DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg.sha256',
  ])
  expect(plan.receipt).toBeUndefined()
  expect(plan.acceptanceLog).toBeUndefined()
@@ -95,14 +99,27 @@ const tag='dsh-v0.2.3-alpha.4'
 const git=(cwd:string,...args:string[])=>execFileSync('/usr/bin/git',args,{
  cwd,encoding:'utf8',env:{...releaseEnvironment(),GIT_ALLOW_PROTOCOL:'file',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'},
 }).trim()
-const assertPhysicalPin=(cwd:string)=>{
+const assertPhysicalPin=(cwd:string,expectedPin=pin,expectedTag=tag)=>{
  expect(realpathSync(git(cwd,'rev-parse','--show-toplevel'))).toBe(cwd)
- expect(git(cwd,'rev-parse','HEAD','refs/tags/'+tag+'^{}')).toBe(pin+'\n'+pin)
+ expect(git(cwd,'rev-parse','HEAD','refs/tags/'+expectedTag+'^{}')).toBe(expectedPin+'\n'+expectedPin)
  expect(git(cwd,'rev-parse','--shared-index-path')).toBe('')
 }
-const dryCli=(cwd:string,...args:string[])=>spawnSync(process.execPath,[join(cwd,'scripts','release-desktop.mjs'),'--dry-run',...args],{
+// The CLI gates on the pinned runtime. Keep that gate intact and report the
+// pinned version to this child only, so the checkout/tag checks still run on
+// the installed Node. Never inject this preload into a real invocation.
+const pinnedRuntime=join(import.meta.dirname,'fixtures','node-version-24.cjs')
+const dryCli=(cwd:string,...args:string[])=>spawnSync(process.execPath,['--require',pinnedRuntime,join(cwd,'scripts','release-desktop.mjs'),'--dry-run',...args],{
  cwd,encoding:'utf8',timeout:physicalBudget,
 })
+
+// The pinned runtime gate itself stays covered when the host Node differs.
+it.runIf(process.versions.node!=='24.22.3')('CLI refuses to package from an unpinned runtime',()=>{
+ const scratch=fixture(),output=join(scratch,'new-output')
+ const r=spawnSync(process.execPath,[join(resolve(),'scripts','release-desktop.mjs'),'--dry-run','--output',output],{cwd:resolve(),encoding:'utf8',timeout:physicalBudget})
+ expect(r.status).toBe(1)
+ expect(r.stderr).toContain('Desktop release requires Node 24.22.3')
+ expect(existsSync(output)).toBe(false)
+},physicalBudget)
 
 it('CLI validates the physical checkout and exact release tag without creating output or cache',()=>{
  const scratch=fixture(),output=join(scratch,'new-output'),cache=join(scratch,'new-cache')
@@ -111,23 +128,33 @@ it('CLI validates the physical checkout and exact release tag without creating o
   expect(result.status).toBe(1);expect(result.stderr).toMatch(/macOS arm64 or x64/u)
   return
  }
- assertPhysicalPin(resolve('third_party','deepseek-harness'))
+ assertPhysicalPin(resolve('third_party','deepseek-harness'),standalone?'bb6cdc38265d7e445b9ae6e18ff025cc918a9b87':pin,'dsh-v'+expectedRelease)
  const dry=dryCli(resolve(),'--output',output,'--upstream-cache',cache)
- expect(dry.status).toBe(0)
- expect(JSON.parse(dry.stdout)).toMatchObject({output,mode:'full',dryRun:true,host:pin,upstreamRelease:'0.2.3-alpha.4'})
+ if(standalone){
+  expect(dry.status).toBe(1)
+  expect(dry.stdout).toBe('')
+  expect(dry.stderr).toContain('Expected the pinned upstream commit at the checkout root:')
+ }else{
+  expect(dry.status).toBe(0)
+  expect(JSON.parse(dry.stdout)).toMatchObject({output,mode:'full',dryRun:true,host:pin,upstreamRelease:'0.2.3-alpha.4'})
+ }
  expect(existsSync(output)).toBe(false)
  expect(existsSync(cache)).toBe(false)
 },physicalBudget)
 
 it.runIf(process.platform==='darwin')('CLI rejects aliases, checkout output, dangling links and an actually dirty pin',()=>{
- // A fresh local clone shares only read-only objects. The CLI still opens
- // the real index and runs unmodified status checks on every invocation.
+ // Git ignores --local for a shallow source and would repack the entire
+ // history. Fetch just the pinned tag from the local repository in that case.
+ // Keep the real checkout, pin, index, dirty-tree checks and timeout intact.
  const scratch=fixture(),checkout=join(scratch,'checkout'),welcome=join(checkout,'third_party','deepseek-harness')
  mkdirSync(join(checkout,'third_party'),{recursive:true})
  for(const dir of ['scripts','packages/plugin-ops-store/migrations'])
   cpSync(resolve(dir),join(checkout,dir),{recursive:true})
  copyFileSync(resolve('package.json'),join(checkout,'package.json'))
- git(checkout,'-c','advice.detachedHead=false','clone','--quiet','--local','--shared','--branch',tag,'--',resolve('third_party','deepseek-harness'),welcome)
+ const source=resolve('third_party','deepseek-harness')
+ const mode=git(source,'rev-parse','--is-shallow-repository')==='true'
+  ? ['--no-local','--single-branch','--depth=1'] : ['--local','--shared']
+ git(checkout,'-c','advice.detachedHead=false','clone','--quiet',...mode,'--branch',tag,'--',source,welcome)
  assertPhysicalPin(welcome)
  const run=(...args:string[])=>dryCli(checkout,...args)
  const output=join(scratch,'new-output'),cache=join(scratch,'new-cache'),alias=join(scratch,'locked-alias')
@@ -159,22 +186,22 @@ it('pins the eight first-party manifests, keeping the host dependency version in
  expect(packages).toHaveLength(7)
  for(const path of [resolve('package.json'),...packages]){
   const manifest=JSON.parse(readFileSync(path,'utf8'))
-  expect(manifest.version).toBe('0.0.6')
+  expect(manifest.version).toBe('0.0.7')
   for(const [name,version] of Object.entries(manifest.dependencies??{})){
    if(name.startsWith('@cluskit/'))expect(version).toBe('workspace:*')
   }
  }
- expect(JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']).toBe('0.2.3-alpha.4')
+ expect(JSON.parse(readFileSync(resolve('package.json'),'utf8')).dependencies['@deepseek-ai/dsh']).toBe(expectedRelease)
 })
 
 it('preserves stable and numbered alpha release identities while preserving the stock short version and numeric Apple build',()=>{
  expect(productVersionKey).toBe('CluskitReleaseVersion')
- expect(desktopVersion(productVersion)).toEqual({version:'0.0.6',shortVersion:'0.2.3-alpha.4',bundleVersion:'8'})
- expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-arm64-adhoc.dmg')
- expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-Next-0.2.3-alpha.4+cluskit.0.0.6-x64-adhoc.dmg')
- expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:'0.2.3-alpha.4',bundleVersion:'1'})
- expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:'0.2.3-alpha.4',bundleVersion:'2'})
- expect(()=>desktopVersion('0.0.7')).toThrow(/positive desktop build number/u)
+ expect(desktopVersion(productVersion)).toEqual({version:'0.0.7',shortVersion:expectedRelease,bundleVersion:'9'})
+ expect(desktopDmgName(productVersion,'arm64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-arm64-adhoc.dmg')
+ expect(desktopDmgName(productVersion,'x64')).toBe('DeepSeek-Harness-Next-'+expectedRelease+'+cluskit.0.0.7-x64-adhoc.dmg')
+ expect(desktopVersion('0.0.0-alpha01')).toEqual({version:'0.0.0-alpha01',shortVersion:expectedRelease,bundleVersion:'1'})
+ expect(desktopVersion('0.0.0-alpha02')).toEqual({version:'0.0.0-alpha02',shortVersion:expectedRelease,bundleVersion:'2'})
+ expect(()=>desktopVersion('0.0.8')).toThrow(/positive desktop build number/u)
  expect(()=>desktopVersion('0.0.0-alpha00')).toThrow()
  expect(()=>desktopVersion('00.0.1')).toThrow()
  expect(()=>desktopVersion('0.2.3-alpha.4')).toThrow()
@@ -182,7 +209,7 @@ it('preserves stable and numbered alpha release identities while preserving the 
 
 
 it('uses the exact pinned release plus private build metadata only for distribution names',()=>{
- expect(upstreamRelease).toBe('0.2.3-alpha.4')
+ expect(upstreamRelease).toBe(expectedRelease)
  expect(packageVersion).toBe(upstreamRelease+'+cluskit.'+productVersion)
  for(const manifest of ['package.json','apps/desktop/package.json'])
   expect(JSON.parse(readFileSync(resolve('third_party/deepseek-harness',manifest),'utf8')).version).toBe(upstreamRelease)
@@ -190,7 +217,7 @@ it('uses the exact pinned release plus private build metadata only for distribut
  expect(linuxRunName(upstreamRelease,productVersion,'x64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-amd64.run')
  expect(linuxRunName(upstreamRelease,productVersion,'arm64')).toBe('DeepSeek-OPS-HARNESS-'+packageVersion+'-linux-arm64.run')
  expect(packageVersionFor('1.2.3','0.0.5-alpha01')).toBe('1.2.3+cluskit.0.0.5-alpha01')
- expect(desktopVersion(productVersion).bundleVersion).toBe('8')
+ expect(desktopVersion(productVersion).bundleVersion).toBe('9')
  expect(()=>desktopVersion(packageVersion)).toThrow()
  for(const bad of ['^0.2.3','0.2.3-alpha.4+sha','0.2.3-','0.2.3/alpha','1.2.3-alpha..4','1.2.3-alpha.04',null]){
   expect(()=>packageVersionFor(bad,productVersion)).toThrow()
@@ -222,13 +249,23 @@ it('retains the pinned icon, welcome and native About sources; rejects substitut
   mkdirSync(join(root,app,file,'..'),{recursive:true})
   copyFileSync(join(source,app,file),join(root,app,file))
  }
+ if(standalone){
+  expect(git(source,'hash-object','--',app+'/src/main.ts')).toBe('ede9ee2cb1cda235cd9e0a8894ff04cd44bb5c68')
+  expect(()=>verifyNativeDesktopBrand(root)).toThrow('Pinned Desktop About source changed: src/main.ts')
+  // Exercise all original substitution guards with the same pinned historical
+  // object as the local clone test. Do not change the actual checkout.
+  const original=execFileSync('/usr/bin/git',['show',pin+':'+app+'/src/main.ts'],{
+   cwd:source,env:{...releaseEnvironment(),GIT_NO_LAZY_FETCH:'1',GIT_ALLOW_PROTOCOL:'file'},
+  })
+  writeFileSync(join(root,app,'src/main.ts'),original)
+ }
  expect(()=>verifyNativeDesktopBrand(root)).not.toThrow()
  for(const file of files){
-  const to=join(root,app,file)
-  expect(readFileSync(to).equals(readFileSync(join(source,app,file)))).toBe(true)
+  const to=join(root,app,file),original=readFileSync(to)
+  if(!standalone||file!=='src/main.ts')expect(original.equals(readFileSync(join(source,app,file)))).toBe(true)
   writeFileSync(to,'replaced')
   expect(()=>verifyNativeDesktopBrand(root)).toThrow(/Pinned Desktop/u)
-  copyFileSync(join(source,app,file),to)
+  writeFileSync(to,original)
  }
 })
 

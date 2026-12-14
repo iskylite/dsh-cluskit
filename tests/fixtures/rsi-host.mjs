@@ -12,7 +12,7 @@ const dshRequire=createRequire(new URL(import.meta.resolve('@deepseek-ai/dsh/pac
 const baseRequire=createRequire(dshRequire.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name,req=baseRequire)=>import(pathToFileURL(req.resolve(name)).href)
 const pin=dshRequire('./package.json').version
-if(pin!=='0.2.3-alpha.4')throw Error('Unexpected fixture host '+pin)
+if(pin!=='0.3.0-rc.1')throw Error('Unexpected fixture host '+pin)
 const {Context}=await load('@deepseek-ai/cordis',dshRequire)
 const llm=await load('@deepseek-ai/dsh-llm')
 const rsiRequire=createRequire(new URL('../../packages/plugin-rsi-eval/package.json',import.meta.url))
@@ -107,7 +107,7 @@ try{
  await ctx.plugin((await load('@deepseek-ai/dsh-tools')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
  await ctx.plugin((await load('@deepseek-ai/dsh-agent')).default)
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(OpsStore)
  installManifest(ctx,join(home,'workspace','materials'),{fixtureRoutes:[provider]})

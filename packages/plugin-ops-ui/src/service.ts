@@ -15,6 +15,71 @@ function childrenFor(tx:Tx,taskId:string):TaskChild[]{
    status:state==='dispatched'?(row.remote_job_id?'remote_running':'awaiting_confirmation'):state==='unknown'?'awaiting_confirmation':state}
  })
 }
+// Match taskMessageIn: creation order among this logical assistant's exact
+// same-title tasks, not row position on the filtered, mutable activity page.
+// Include closed and off-page siblings so reordering never renumbers a task.
+function attachTitleOrdinals(tx:Tx,items:TaskItem[],sessionId:string){
+ if(!items.length)return
+ const tasks=new Map(items.map(t=>[t.id,t]))
+ const ranked=tx.prepare(`WITH visible AS (SELECT id,title FROM tasks WHERE id IN (${items.map(()=>'?').join(',')})),
+  ranked AS (SELECT t.id,row_number() OVER (PARTITION BY t.title ORDER BY t.rowid) ordinal,
+   count(*) OVER (PARTITION BY t.title) siblings FROM tasks t
+   WHERE ${assistantObjectScopeSql('task','t.id')} AND t.title IN (SELECT title FROM visible))
+  SELECT id,ordinal FROM ranked WHERE siblings>1 AND id IN (SELECT id FROM visible)`).all(...tasks.keys(),sessionId)
+ for(const row of ranked)tasks.get(String(row.id))!.titleOrdinal=Number(row.ordinal)
+}
+// The router can split a single message into several child intents. Only
+// the parent input has a visible user row. A re-bound display has its own
+// message ID, so do not use a task's latest reply, title or old Session key.
+function attachMessageAnchors(tx:Tx,items:TaskItem[],sessionId:string){
+ if(!items.length)return
+ const tasks=new Map(items.map(item=>[item.id,item]))
+ const rows=tx.prepare(`WITH visible AS (SELECT id FROM tasks WHERE id IN (${items.map(()=>'?').join(',')})),
+  origin AS (
+    SELECT v.id,r.cause_ref AS input_id FROM visible v JOIN task_runs r ON r.task_id=v.id AND r.cause_kind='admission'
+    UNION
+    SELECT v.id,o.input_id FROM visible v JOIN assistant_input_ownership o ON o.task_id=v.id AND o.mode='own'
+     JOIN assistant_intents a ON a.derived_input_id=o.input_id AND a.kind='accept' AND a.state='committed'
+      AND json_extract(a.result_json,'$.taskId')=v.id
+  )
+  SELECT o.id,d.message_id FROM origin o JOIN assistant_inputs i ON i.input_id=o.input_id
+  JOIN assistant_inputs root ON root.trigger_id=i.trigger_id AND root.parent_input_id IS NULL
+  JOIN assistant_projection_outbox p ON p.input_id=root.input_id AND p.kind='input'
+  JOIN assistant_projection_deliveries d ON d.projection_id=p.projection_id AND d.display_session_id=?
+  WHERE ${assistantObjectScopeSql('projection','p.projection_id')} ORDER BY p.rowid`).all(...tasks.keys(),sessionId,sessionId)
+ for(const row of rows)tasks.get(String(row.id))!.anchorMessageId??=String(row.message_id)
+}
+// Only the latest Worker for each visible task. Execution Session IDs, model
+// configuration, superseded attempts and unapplied reports stay on the host.
+function attachProgress(tx:Tx,items:TaskItem[]){
+ if(!items.length)return
+ const tasks=new Map(items.map(item=>[item.id,item]))
+ // Use the same incident as the overview. Benchmark percentages describe
+ // completed test steps, never an estimate of remote runtime.
+ const ids=items.map(()=>'?').join(',')
+ const progress=tx.prepare(`WITH visible AS (SELECT id FROM tasks WHERE id IN (${ids}))
+  SELECT t.id,(SELECT current_step FROM incidents WHERE task_id=t.id ORDER BY updated_at DESC,incident_id LIMIT 1) AS step,
+   count(s.step_id) AS total,sum(s.status='completed') AS completed FROM visible t
+  LEFT JOIN benchmark_runs b ON b.task_id=t.id LEFT JOIN benchmark_steps s ON s.run_id=b.run_id
+  GROUP BY t.id`).all(...tasks.keys())
+ for(const row of progress){
+  const task=tasks.get(String(row.id))!
+  if(row.step!=null)task.progress={kind:'incident',step:Number(row.step)}
+  else if(Number(row.total)>0)task.progress={kind:'benchmark',completed:Number(row.completed),total:Number(row.total)}
+ }
+ const rows=tx.prepare(`WITH current AS (
+  SELECT t.id,r.state,(SELECT assignment_id FROM run_assignments a WHERE a.run_id=r.run_id ORDER BY a.fence DESC LIMIT 1) AS assignment
+  FROM tasks t JOIN task_runs r ON r.rowid=(SELECT rowid FROM task_runs WHERE task_id=t.id AND contract_revision=t.current_contract_revision
+   ORDER BY state IN ('running','result_pending') DESC,created_at DESC,rowid DESC LIMIT 1)
+  WHERE t.id IN (${ids})
+ ), latest AS (
+  SELECT max(rowid) AS result,assignment_id FROM run_results
+  WHERE assignment_id IN (SELECT assignment FROM current) AND applied_at IS NOT NULL AND stale_reason IS NULL GROUP BY assignment_id
+ )
+ SELECT c.id,c.state,json_extract(z.body_json,'$.summary') AS summary FROM current c
+ LEFT JOIN latest l ON l.assignment_id=c.assignment LEFT JOIN run_results z ON z.rowid=l.result`).all(...tasks.keys())
+ for(const row of rows)tasks.get(String(row.id))!.worker={state:String(row.state),summary:bounded(row.summary)}
+}
 // Completion is not acceptance. Use the latest decision on this exact
 // contract, or a recorded POD acceptance that has not been downgraded.
 const projected=`SELECT t.*,
@@ -58,6 +123,9 @@ export class OpsUiService{
    const active=tx.prepare(projected+order+"IN ('active','waiting_user','interrupted')"+p).all(sessionId)
    const recent=tx.prepare(projected+order+"IN ('completed','cancelled') ORDER BY t.updated_at DESC,t.id LIMIT 20").all(sessionId)
    result.items=[...active,...recent].map(row=>item(row,[...childrenFor(tx,String(row.id)),...this.subagents(String(row.id))],sessionId))
+   attachTitleOrdinals(tx,result.items,sessionId)
+   attachMessageAnchors(tx,result.items,sessionId)
+   attachProgress(tx,result.items)
    result.policy=policyState(tx)
    return result
   })

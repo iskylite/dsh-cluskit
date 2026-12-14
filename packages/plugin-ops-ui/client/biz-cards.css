@@ -55,3 +55,73 @@
 /* Harness Modal owns viewport padding; its consumer caps and scrolls content. */
 .cluskit-business-modal { max-height: 100%; }
 .cluskit-business-modal-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+/* Native ActionCard owns the only frame. Leave ordinary DSH cards alone. */
+.cluskit-conversation section[data-action-card]:has(> [data-cluskit-surface]) {
+ box-sizing: border-box;
+ width: min(100%, 580px);
+ margin: 8px 0 0;
+ border: 1px solid var(--dsw-alias-border-l2);
+ border-radius: 16px;
+}
+[data-cluskit-surface] > [role="status"] { margin: 14px 20px; }
+.cluskit-discovery-surface { padding: 12px 20px 18px; }
+.cluskit-discovery-surface h3 { margin-right: auto; font-size: 14px; font-weight: 600; }
+.cluskit-discovery-surface table {
+ width: 100%;
+ table-layout: fixed;
+ border-collapse: collapse;
+ text-align: start;
+ font-size: 14px;
+}
+.cluskit-discovery-surface :is(th,td) {
+ text-align: start;
+ padding: 8px 4px 8px 0;
+ border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.cluskit-discovery-surface th,
+.cluskit-discovery-surface td:last-child,
+.cluskit-discovery-surface footer { color: var(--dsw-alias-label-secondary); }
+.cluskit-discovery-surface th { font-size: 12px; font-weight: 400; }
+.cluskit-discovery-surface td { height: 44px; box-sizing: border-box; }
+.cluskit-discovery-surface :is(th,td):last-child { width: 19%; text-align: center; font-size: 13px; }
+.cluskit-discovery-surface th:first-child { width: 38%; }
+.cluskit-discovery-surface label { vertical-align: middle; }
+.cluskit-discovery-surface footer { gap: 10px; margin-top: 18px; }
+.cluskit-discovery-surface footer > span { margin-right: auto; }
+@media (max-width: 560px) {
+ .cluskit-discovery-surface { padding: 10px 12px 14px; }
+ .cluskit-discovery-surface footer { gap: 6px; }
+ .cluskit-discovery-surface footer > span { width: 100%; }
+}
+
+/* Deterministic offers already carry a native Markdown brief followed by
+   the card's turn tail. Only their empty process heading is redundant. */
+.cluskit-conversation [data-chat-flow-kind="turn-process"]:has([data-turn-process-messages="0"][data-turn-process-tool-calls="0"]):has(+ [data-chat-flow-kind="assistant-step"] + [data-chat-flow-kind="turn-tail"] [data-cluskit-surface]) {
+ display: none;
+}
+.cluskit-conversation [data-chat-flow-kind="assistant-step"]:has(+ [data-chat-flow-kind="turn-tail"] [data-cluskit-surface]) {
+ margin-top: 18px;
+}
+.cluskit-conversation [data-chat-flow-kind="assistant-step"]:has(+ [data-chat-flow-kind="turn-tail"] [data-cluskit-surface]) [data-text-interaction-source] > :has(> [data-slot$="conversation.chat.markdown.fence"]:empty) {
+ margin: 0;
+}
+.cluskit-conversation [data-chat-flow-kind="assistant-step"]:has(+ [data-chat-flow-kind="turn-tail"] [data-cluskit-surface]) [data-text-interaction-source] > p:first-child {
+ box-sizing: border-box;
+ width: fit-content;
+ max-width: 85%;
+ margin: 0;
+ padding: 10px 16px;
+ border-radius: 16px;
+ background: var(--cluskit-reply-color, var(--dsw-specific-bubble));
+ overflow-wrap: anywhere;
+}
+.cluskit-conversation [data-chat-flow-kind="turn-tail"]:has([data-cluskit-surface]) {
+ margin-top: 0 !important;
+}
+.cluskit-conversation [data-turn-tail]:has([data-cluskit-surface]) { gap: 2px; }
+.cluskit-discovery-surface {
+ --dsw-alias-button-primary-fill: var(--dsw-alias-state-business-primary, #3869e9);
+ --dsw-alias-button-primary-hover: color-mix(in srgb, var(--dsw-alias-button-primary-fill), #000 8%);
+ --dsw-alias-label-primary-foreground: #fff;
+}

@@ -1,0 +1,108 @@
+/* DSH owns the scrollport, its composer reservation and both tab bars. */
+.cluskit-trajectory {
+ container: ops-track / inline-size;
+ inline-size: min(100% - 32px, 920px);
+ margin-inline: auto;
+ color: var(--dsw-alias-label-primary);
+ font-size: 13px;
+ line-height: 1.5;
+ overflow-anchor: none;
+}
+.cluskit-trajectory-toolbar,.cluskit-trajectory-foot {
+ position: sticky;
+ background: var(--dsw-alias-bg-base);
+ z-index: 2;
+}
+.cluskit-trajectory-toolbar { top: 0; padding-block: 12px 8px; }
+.cluskit-trajectory-meta {
+ position: sticky;
+ top: var(--activity-toolbar-height,0px);
+ z-index: 1;
+ background: var(--dsw-alias-bg-base);
+ display: grid;
+ grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+ gap: 8px;
+ align-items: center;
+ min-height: 40px;
+ color: var(--dsw-alias-label-tertiary);
+ font-size: 12px;
+}
+.cluskit-trajectory-meta > :last-child { text-align: end; }
+.cluskit-trajectory-events { list-style: none; margin: 0; padding: 0; }
+.cluskit-trajectory-meta button { color:var(--dsw-alias-state-business-primary); }
+.cluskit-trajectory-marker {
+ display:grid; place-items:center; justify-self:center;
+ position:relative; border-radius:50%; padding:3px; background:var(--dsw-alias-bg-base);
+}
+.cluskit-trajectory-events li::before {
+ content:""; position:absolute; left:89px; top:0; bottom:0; width:1px;
+ background:color-mix(in srgb,currentColor 16%,transparent); pointer-events:none;
+}
+.cluskit-trajectory-events li:first-child::before { top:50%; }
+.cluskit-trajectory-events li:last-child::before { bottom:50%; }
+.cluskit-trajectory-events li {
+ position:relative;
+ scroll-margin-block-start: var(--activity-toolbar-height,100px);
+ scroll-margin-block-end: calc(var(--dsh-composer-height,120px) + 48px);
+}
+.cluskit-trajectory-events .cluskit-trajectory-row {
+ display: grid;
+ grid-template-columns: 62px 22px 76px minmax(0,1fr) minmax(62px,14%) 76px 16px;
+ justify-items: start;
+ text-align: start;
+ line-height: inherit;
+ padding: 12px 8px;
+ min-height: 52px;
+ width: 100%;
+ height: auto;
+ gap: 8px;
+ white-space: normal;
+}
+.cluskit-trajectory-events .cluskit-trajectory-row[aria-pressed=true] {
+ background: color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);
+}
+.cluskit-trajectory-row time,.cluskit-trajectory-task,.cluskit-trajectory-title small {
+ font-variant-numeric: tabular-nums;
+ font-size: 12px;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-trajectory-task { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.cluskit-trajectory-title { overflow-wrap:anywhere; font-weight:400; }
+.cluskit-trajectory-title small { display:block; }
+.cluskit-trajectory-foot {
+ bottom: var(--dsh-composer-height,0px);
+ min-height: 44px;
+ display: flex;
+ gap: 8px;
+ align-items: center;
+ justify-content: space-between;
+ color: var(--dsw-alias-label-tertiary);
+ font-size: 12px;
+}
+@container ops-track (max-width: 610px) {
+ .cluskit-trajectory-events .cluskit-trajectory-row { grid-template-columns: 58px 14px minmax(0,1fr) auto 14px; row-gap: 4px; }
+ .cluskit-trajectory-row > :nth-last-child(2) { grid-column: 4; grid-row: 1; }
+ .cluskit-trajectory-row > :last-child { grid-column: 5; grid-row: 1; }
+ .cluskit-trajectory-title { grid-column: 1/-1; }
+ .cluskit-trajectory-events li::before { display:none; }
+ .cluskit-trajectory-task { grid-column: 1/-1; }
+ .cluskit-trajectory-meta { display:flex; flex-wrap:wrap; justify-content:space-between; }
+ .cluskit-trajectory-meta > :first-child { width: 100%; }
+}
+
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) [data-composer-seat] { position:sticky;bottom:0;z-index:9; }
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) .cluskit-composer-heading { display:none; }
+
+/* Explicit day/task groups appear only when one plan or batch is selected. */
+.cluskit-trajectory-events li.cluskit-trajectory-group {
+ position: relative;
+ padding: 10px 8px 2px;
+}
+.cluskit-trajectory-events li.cluskit-trajectory-group::before { display: none; }
+.cluskit-trajectory-group h3 {
+ margin: 0;
+ font-size: 12px;
+ font-weight: 600;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-trajectory-foot > span:last-child { text-align: end; }

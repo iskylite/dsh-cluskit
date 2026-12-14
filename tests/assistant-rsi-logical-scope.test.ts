@@ -42,7 +42,7 @@ async function fixture(){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'Logical assistant private scope acceptance'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'));await ctx.plugin(Ops)
  for(const root of roots.values()){mkdirSync(join(root,'materials'),{recursive:true,mode:0o700});mkdirSync(join(root,'outputs'),{mode:0o700})}
  ctx.llm.registerAdapter([provider],new Adapter())
@@ -207,5 +207,5 @@ it('uses the last durable workspace-root/change before a legacy header and refus
  const h=await fixture(),event={seq:h.sessions.SessionSeq(1),time:Date.now(),type:'workspace-root/change' as const,data:{cwd:h.roots.get(A)!}}
  const log={session:{...h.old.agent.session.header,cwd:h.roots.get(B)!},events:[event]}
  expect(sessionWorkspaceRoot(log)).toBe(h.roots.get(A))
- expect(()=>sessionWorkspaceRoot({...log,events:[{...event,data:{...event.data,environment:{id:'remote',cwd:'/remote'}}}]})).toThrow('local_session_workspace_unavailable')
+ expect(()=>sessionWorkspaceRoot({...log,events:[{...event,data:{...event.data,host:{id:'remote',cwd:'/remote'}}}]})).toThrow('local_session_workspace_unavailable')
 })

@@ -1,6 +1,6 @@
 {
   "name": "@cluskit/plugin-ops-mcp",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,16 +15,17 @@
     "@modelcontextprotocol/client": "2.2.0",
     "@modelcontextprotocol/core": "2.2.0",
     "ajv": "8.20.0",
-    "ssh2": "1.17.0"
+    "ssh2": "1.17.0",
+    "undici": "8.12.4"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "4.2.0-alpha.3",
-    "@deepseek-ai/dsh-agent": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-tools": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-user-approval": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-home-paths": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-typert-registry": "0.2.3-alpha.4"
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.1"
   },
   "devDependencies": {
     "@types/ssh2": "1.15.5"

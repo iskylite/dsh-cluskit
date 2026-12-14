@@ -11,7 +11,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import {currentAssistantIn,formatOpsError,type OpsStore} from '@cluskit/plugin-ops-store'
 import {contextReceiptPairs,contextSelectionPlan,selectContext,type ContextInput,type ContextReadTx,type ContextSelection} from './context-selection.ts'
 import {assertNativeGuard,prepareNativeGuard,type NativeGuardProof} from './context-native-guard.ts'
-import {installProviderWire,type ProviderWireOptions} from './provider-wire.ts'
+import {installProviderWire,type ProviderWireOptions,recordRequestProof,budgetedBytes,isNativeRoute} from './provider-wire.ts'
 import {resolvePolicyOutputReserve,type PolicyRouteKind} from './policy-output-reserve.ts'
 import {prepareContextHistory,redactRetiredHistory,assertRetiredHistory} from './context-history.ts'
 import {freezeRunMemories} from './memories.ts'
@@ -286,7 +286,9 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   if(!o.sessionId)return next()
   if(workers.managed(o.sessionId))return workers.stream(o,next)
   if(routers.managed(o.sessionId))return routers.stream(o,next)
-  if(o.purpose==='session-title')return (async function*(){
+  // In the standalone bundle, DSH owns ordinary session titles. Its requests
+  // still pass through the private, retired and inherited session fences below.
+  if(!wireOptions.standalone&&o.purpose==='session-title')return (async function*(){
    await assertLatestTitle(o,retired(o.sessionId!)??-1);yield* next()
   })()
   const f=frames.get(o.sessionId)
@@ -340,7 +342,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
       assertSummary()
       if(proof){
        if(proof.maxTokens!==reserve)fail('unknown_output_reservation')
-       const p=opsContextPressure({estimated:proof.estimatedTokens,reserve,window:f.window,bytes:proof.bytes})
+       const p=opsContextPressure({estimated:proof.estimatedTokens,reserve,window:f.window,bytes:budgetedBytes(proof)})
        if(p.exceeded.length)throw new OpsContextBudgetError(p,['检查原生摘要的发送体'])
       }
      }},next)
@@ -355,6 +357,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
    const observedWindow=observed?.provider===o.provider&&observed.model===o.model?observed.contextWindow:undefined
    const window=pos(observedWindow)?observedWindow:f.window
    const kind=wire.routeKind(o.provider)
+   if(wireOptions.standalone&&isNativeRoute(o.provider)&&kind===null)fail('ops_physical_wire_unavailable')
    const output=pos(o.maxTokens)?o.maxTokens:f.reserve
    const m=measureEnvelope(o,ref=>ctx.llm.fileRequestText(ref))
    const pressure=opsContextPressure({estimated:m.estimated,reserve:output,window,bytes:m.bytes,...measureRuntimeInjection(o)})
@@ -406,20 +409,20 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
      ...(kind==='pi-ai'?{model:o.model,envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens:output!}}:{}),
      abort:reason=>f.agent.cancel({kind:'hook',reason:physicalBudget?String((reportContext(physicalBudget) as Error).message):reason},{keepInbox:true}),
      check:proof=>{
-      const physical=proof?opsContextPressure({estimated:proof.estimatedTokens,reserve:proof.maxTokens,window,bytes:proof.bytes,
+      const physical=proof?opsContextPressure({estimated:proof.estimatedTokens,reserve:proof.maxTokens,window,bytes:budgetedBytes(proof),
        runtimeBytes:pressure.runtimeBytes,runtimeEstimated:pressure.runtimeEstimated}):null
       const denial=store.writeTx(tx=>{
        let denied:string|null=null
        try{
         if(typeof materialsRoot==='function'&&materialsRoot(f.agent.session)!==f.materialsRoot)fail('workspace_root_changed')
         checkRunWireMandate(tx,f);assertNativeGuard(tx,f.nativeGuard!,o.messages)
-        if(kind==='pi-ai'&&proof){
+        if(proof&&(kind==='pi-ai'||proof.scope==='native-base')){
          const current=measureEnvelope(o,ref=>ctx.llm.fileRequestText(ref))
          if(current.sha!==m.sha||current.bytes!==m.bytes||current.unknown!==m.unknown)fail('ops_context_envelope_changed')
         }
         if(proof&&physical&&(proof.maxTokens!==output||physical.exceeded.length))fail('ops_context_budget_exceeded')
        }catch(e){denied=shorten(e)}
-       if(proof)tx.prepare('INSERT INTO rsi_transport_proofs VALUES(?,?,?,?,?,?,?,?,?)').run(attemptId,proof.sequence,proof.sha256,proof.bytes,proof.estimatedTokens,proof.maxTokens,denied?'blocked':'armed',denied,Date.now())
+       if(proof)recordRequestProof(tx,attemptId,proof,denied?'blocked':'armed',denied,Date.now(),kind)
        return denied
       })
       if(physical&&(denial===null||denial==='ops_context_budget_exceeded')){
@@ -464,43 +467,38 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   supportsPolicyRoute(provider:string){return wire.supports(provider)},
   policyRouteKind(provider:string){return wire.routeKind(provider)},
   guardPolicyEvaluation(o,check,next){
-   const protectedEvaluation=()=>{
-   const kind=wire.routeKind(o.provider)
-   if(kind!=='pi-ai'){
-    // Standalone owner-authorized blind replay predates ops route policy.
-    // Preserve its existing non-pi adapters, but never fall back to unguarded
-    // dispatch for a pi-ai directory entry when transport admission is lost.
-    const directory=ctx.llm.listConfigurableProviders().find(row=>row.provider===o.provider)
-    if(directory&&(directory.settingsNs==='llm-pi-ai'||ctx.get('loader')?.resolve(directory.settingsNs)?.options.name==='@deepseek-ai/dsh-llm-pi-ai/provider'))
-     throw Error('ops_physical_wire_unavailable')
-    return next()
-   }
-   const stop=new AbortController(),signal=AbortSignal.any([stop.signal,...o.signal?[o.signal]:[]])
-   // Replay has no Session or tools and uses its own frozen authority. Keep
-   // the same fence at every observable adapter entry, not internal SDK retries.
-   o.signal=signal
    return (async function*(){
+    const stop=new AbortController(),signal=AbortSignal.any([stop.signal,...o.signal?[o.signal]:[]])
+    const release=await slots.acquire(signal)
     try{
-     check()
+     signal.throwIfAborted();check()
+     o.signal=signal
+     // Even a blind evaluation may contain a whole Skill. Never fall back
+     // to an unverified adapter as we can for ordinary conversation.
+     const kind=wire.routeKind(o.provider)
+     if(kind===null)throw Error('ops_physical_wire_unavailable')
+     if(o.sessionId!==undefined||o.tools?.length||o.messages.length!==1||o.messages[0]?.role!=='user'||
+        o.messages[0].content.length!==1||o.messages[0].content[0]?.type!=='text')throw Error('rsi_eval_text_only')
      const info=await ctx.llm.resolveModelInfo(o.provider,o.model,signal)
-     const window=info.context?.contextWindow??0
-     const maxTokens=resolvePolicyOutputReserve(kind,window,o.maxTokens)
-     if(maxTokens===null||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('ops_context_budget_exceeded')
-     o.maxTokens=maxTokens
+     const declared=info.context?.contextWindow,maxTokens=o.maxTokens
+     if(!pos(maxTokens)||declared!==undefined&&(!pos(declared)||kind==='pi-ai'&&declared<4096))
+      throw Error('ops_context_budget_exceeded')
+     if(info.inputModalities&&!info.inputModalities.includes('text'))throw Error('model_policy_unproven_capabilities')
+     const {window}=turnBudget(kind,declared,maxTokens)
      const m=measureEnvelope(o)
      if(m.unknown||m.bytes>contextByteCeiling(window)||m.estimated+maxTokens>Math.floor(window*.9))
       throw Error('ops_context_budget_exceeded')
      yield* wire.stream({provider:o.provider,model:o.model,signal,byteCeiling:contextByteCeiling(window),abort:reason=>stop.abort(Error(reason)),
       envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens},check:proof=>{
        signal.throwIfAborted();check()
+       if(wire.routeKind(o.provider)!==kind)fail('ops_physical_wire_unavailable')
+       // One paid send per replay arm. A second observed attempt cannot
+       // inherit the first reservation, even within the same adapter call.
+       if(proof&&proof.sequence!==1)fail('rsi_replay_unresolved')
+       if(proof&&(proof.maxTokens!==maxTokens||opsContextPressure({estimated:proof.estimatedTokens,reserve:maxTokens,window,bytes:budgetedBytes(proof)}).exceeded.length))fail('ops_context_budget_exceeded')
        if(proof&&measureEnvelope(o).sha!==m.sha)fail('ops_context_envelope_changed')
       }},next)
-    }finally{stop.abort()}
-   })()
-   }
-   return (async function*(){
-    const signal=o.signal??new AbortController().signal,release=await slots.acquire(signal)
-    try{signal.throwIfAborted();check();yield* protectedEvaluation()}finally{release()}
+    }finally{stop.abort();release()}
    })()
   },
   // A consenting owner can test a route. This cannot carry a Session, its
@@ -523,9 +521,11 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
     signal.throwIfAborted();check()
     const stream=wire.stream({provider:route.provider,signal,...(kind==='pi-ai'?{model:route.model,envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens:256}}:{}),abort:reason=>stop.abort(Error(reason)),check:proof=>{
      check()
+     if(wire.routeKind(route.provider)!==kind)fail('ops_physical_wire_unavailable')
      if(proof){
+      if(proof.sequence!==1)throw Error('model_policy_probe_incomplete')
       if(proof.maxTokens!==256||proof.bytes>8192)throw Error('model_policy_probe_budget')
-      if(kind==='pi-ai'&&measureEnvelope(options).sha!==m.sha)fail('ops_context_envelope_changed')
+      if((kind==='pi-ai'||proof.scope==='native-base')&&measureEnvelope(options).sha!==m.sha)fail('ops_context_envelope_changed')
       body=true
      }
     }},()=>prepared.stream(options))

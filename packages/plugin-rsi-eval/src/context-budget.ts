@@ -1,6 +1,6 @@
 // Shared by the preflight, hard wire fence and private-session meter.
 // A byte limit is independent of (and cannot replace) the token limit.
-const minByteCeiling=256*1024
+export const minByteCeiling=256*1024
 const maxByteCeiling=16*1024*1024
 
 export function contextByteCeiling(window:number):number{

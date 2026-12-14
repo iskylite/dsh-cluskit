@@ -65,3 +65,53 @@ it('prevents restoring an older archive over a queued command even with no other
   handle=openStore(home,()=>{});expect(new RouterState(handle.db).controlReceipt(q)).toMatchObject({state:'queued'})
  }finally{handle?.close();rmSync(home,{recursive:true,force:true});rmSync(archive,{recursive:true,force:true})}
 })
+
+it('pages deferred inputs, releases only the two selected rows and rejects stale previews without touching unknown dispatches',()=>{
+ const f=fixture(),sessionId='assistant',scope={sessionId,kind:'retry' as const}
+ for(let n=0;n<17;n++){
+  const input=f.inbox.admit({sessionId,clientMessageId:'delayed-'+n,content:'延迟消息 '+n})
+  const epoch=f.router.ensureEpoch({sourceSessionId:sessionId,modelRef:'fixture/model',policyRevision:1})
+  const batch=f.router.beginBatch(epoch,{inputIds:[input.inputId],manifest:{inputs:[{inputId:input.inputId,content:'延迟消息 '+n}]}})
+  f.router.failBatch(batch,{code:'no_valid_reply',indeterminate:false})
+  f.inbox.commit({sessionId,requestKey:batch.requestKey,decisions:[{inputId:input.inputId,kind:'unavailable'}]})
+  f.router.markApplied(batch)
+ }
+ const before=f.router.deferredInputIds(sessionId),first=f.ui.controlPreview(scope)
+ expect(first.inputIds).toEqual(before.slice(0,16))
+ expect(first.items?.map(i=>i.text)).toEqual(Array.from({length:16},(_,i)=>'延迟消息 '+i))
+ const last=f.ui.controlPreview({...scope,after:first.nextCursor!})
+ expect(last.inputIds).toEqual(before.slice(16));expect(last.nextCursor).toBeUndefined()
+ const inputIds=[first.inputIds[1]!,last.inputIds[0]!]
+ const selection=f.ui.controlPreview({...scope,inputIds})
+ expect(selection.inputIds).toEqual(inputIds)
+ expect(()=>f.ui.submitControl({...selection,inputIds:first.inputIds,requestKey:'expanded'})).toThrow('router_command_preview_stale')
+ const command={...selection,requestKey:'selected-only'}
+ f.ui.submitControl(command)
+ expect(f.router.deferredInputIds(sessionId)).toEqual(before)
+ f.router.consumeControls()
+ expect(f.ui.controlReceipt(command)).toMatchObject({state:'settled',outcome:'completed',result:{inputIds}})
+ expect(f.router.deferredInputIds(sessionId)).toEqual(before.filter(id=>!inputIds.includes(id)))
+ expect(f.inbox.pendingForRouter(sessionId).map(i=>i.inputId)).toEqual(inputIds)
+ expect(()=>f.ui.submitControl({...command,requestKey:'stale'})).toThrow('router_command_preview_stale')
+ expect(f.ui.submitControl(command)).toMatchObject({duplicate:true,state:'settled'})
+ expect(()=>f.ui.controlPreview({...scope,inputIds:f.request().inputIds})).toThrow('router_command_preview_stale')
+ expect(f.request().batchId).toBe(f.batch.batchId)
+})
+
+it('binds an explicit reference version even without an ownership edge',()=>{
+ const f=fixture(),sessionId='assistant'
+ const base=f.inbox.admit({sessionId,clientMessageId:'task',content:'建立任务'})
+ const taskId=f.inbox.commit({sessionId,requestKey:'task',decisions:[{inputId:base.inputId,kind:'accept',title:'待查任务'}]}).results[0]!.taskId!
+ const input=f.inbox.admit({sessionId,clientMessageId:'ref',content:'查进度',referenceTaskId:taskId})
+ const epoch=f.router.ensureEpoch({sourceSessionId:sessionId,modelRef:'fixture/model',policyRevision:1})
+ const batch=f.router.beginBatch(epoch,{inputIds:[input.inputId],manifest:{inputs:[input]}})
+ f.router.failBatch(batch,{code:'no_valid_reply',indeterminate:false})
+ f.inbox.commit({sessionId,requestKey:batch.requestKey,decisions:[{inputId:input.inputId,kind:'unavailable'}]})
+ f.router.markApplied(batch)
+ const preview=f.ui.controlPreview({sessionId,kind:'retry',inputIds:[input.inputId]})
+ f.tasks.control(taskId,'pause',1,'暂停')
+ expect(()=>f.ui.submitControl({...preview,requestKey:'stale'})).toThrow('router_command_preview_stale')
+ const updated=f.ui.controlPreview({sessionId,kind:'retry',inputIds:[input.inputId]})
+ expect(updated.items![0]!.version).not.toBe(preview.items![0]!.version)
+ expect(f.router.deferredInputIds(sessionId)).toEqual([input.inputId])
+})

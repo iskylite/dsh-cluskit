@@ -1,0 +1,79 @@
+{
+  "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "readOnlyHint": true
+  },
+  "description": "Read CPU, NUMA, DCU, and HCA topology from the local host or selected nodes. Use protocol=ssh for native Linux inventory or protocol=tree on nodes with Cluskit installed. Runs asynchronously by default (returns task_id for task_status/task_stream); set sync=true to wait.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "connect_timeout": {
+        "description": "SSH connection timeout in integer seconds. Omit or use 0 to inherit the configured timeout.",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "device": {
+        "default": "cpu",
+        "description": "Device for hardware inventory: cpu (default) or dcu",
+        "enum": [
+          "cpu",
+          "dcu"
+        ],
+        "type": "string"
+      },
+      "exclude": {
+        "description": "Nodes to exclude",
+        "type": "string"
+      },
+      "fanout": {
+        "description": "Maximum parallel node connections. Omit or use 0 for the configured limit.",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "hostfile": {
+        "description": "Server-local file with one node or node expression per line",
+        "type": "string"
+      },
+      "idempotency_key": {
+        "description": "Optional idempotency key. Reusing a key returns the original task handle",
+        "type": "string"
+      },
+      "nodes": {
+        "description": "Target node set, such as cn[01-04]",
+        "type": "string"
+      },
+      "port": {
+        "description": "Default SSH port (0–65535). Omit for the site port; explicit 0 uses the SSH client default. Per-node ports take precedence.",
+        "maximum": 65535,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "protocol": {
+        "description": "Use ssh for direct queries or tree to forward queries through SSH Tree. Defaults to protocol.default or ssh if unset.",
+        "enum": [
+          "ssh",
+          "tree"
+        ],
+        "type": "string"
+      },
+      "ssh_backend": {
+        "description": "SSH only: system uses OpenSSH, internal uses the built-in SSH client, and go is an alias for internal. Defaults to protocol.ssh.backend or system if unset.",
+        "enum": [
+          "system",
+          "internal",
+          "go",
+          ""
+        ],
+        "type": "string"
+      },
+      "sync": {
+        "default": false,
+        "description": "Wait for all nodes to finish before returning. Defaults to false and returns the task_id immediately",
+        "type": "boolean"
+      }
+    },
+    "type": "object"
+  },
+  "name": "bench_info"
+}

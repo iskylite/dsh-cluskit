@@ -48,13 +48,15 @@ export function pickOrdinaryWorkspace(
 }
 
 /**
+ * New Session belongs to ordinary DSH chat. Leaving the assistant here
+ * neither creates a second assistant history nor cancels its tasks.
  * Intercept only the actual native action seat when its implicit current
- * workspace can be the assistant or while a sidebar panel is open. The
+ * workspace can be the assistant or while its panel is open. The
  * ordinary click otherwise retains the host's own button and behavior.
  */
 export function installNewSessionNavigation(
  ctx:Context, slots:SlotRegistry, sessions:ISessions, store:AssistantStore,
- workspaceList:()=>WorkspaceList|undefined,
+ workspaceList:()=>WorkspaceList|undefined, assistantPanel:string,
 ):void{
  const lifetime=new AbortController()
  type Status='opening'|'failed'
@@ -110,7 +112,8 @@ export function installNewSessionNavigation(
    if(!button||!event.currentTarget.contains(button)||event.defaultPrevented||event.button!==0)return
    const current=retained()
    const list=workspaceList()
-   if(ctx.layout.panelInfo.getSnapshot().activePanelId===null&&!assistant(current)){
+   const panel=ctx.layout.panelInfo.getSnapshot().activePanelId
+   if(panel!==assistantPanel&&panel!==NEW_SESSION&&!assistant(current)){
     // The host's implicit preference can still select the private workspace
     // when the current ordinary session is ungrouped or there is no session.
     const rows=list?.getSnapshot().items??[]

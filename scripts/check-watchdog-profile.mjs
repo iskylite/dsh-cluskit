@@ -13,7 +13,7 @@ import {dirname,join} from 'node:path'
 import {createInterface} from 'node:readline'
 
 const root=dirname(import.meta.dirname),dsh=join(root,'node_modules','@deepseek-ai','dsh')
-const version='0.2.3-alpha.4',profile='cluskit-watchdog'
+const version='0.3.0-rc.1',profile='cluskit-watchdog'
 const env=home=>({HOME:home,DSH_HOME:home,DSH_TELEMETRY_DISABLED:'1',TMPDIR:home,PATH:'/usr/bin:/bin'})
 const write=(path,value)=>writeFileSync(path,value,{mode:0o600,flag:'wx'})
 function scratch(){

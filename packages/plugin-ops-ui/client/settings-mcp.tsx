@@ -1,13 +1,16 @@
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Button,Checkbox,CodeBlock,JsonTree,type JsonTreeLabels,useClipboardCopy,IconPlusOutlineRegular,Modal,Tag,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,CodeBlock,JsonTree,type JsonTreeLabels,useClipboardCopy,IconPlusOutlineRegular,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {NhcSourceControl} from './settings-nhc.tsx'
 import {DshSelect} from './dsh-select.tsx'
-import {SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {catalogDiff,groupTools,toolPurpose} from './mcp-catalog.ts'
+import {reviewedDiscoverySource} from './settings-discovery.tsx'
+import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 import type {ActionAuthorityState,ActionBindingDefinition} from '@cluskit/plugin-ops-store'
 import {BenchmarkOwnerRequest as OwnerRequest} from './benchmark-draft.tsx'
-import {configSummary,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
+import {configSummary,connectionHealth,emptyDraft,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type EndpointDraft,type ScopeDraft,type SecretField,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'
 
@@ -21,13 +24,11 @@ function mcpInvoke(connection:ConnectionHandle):Invoke{
  }
 }
 const labels:Record<Draft['transport'],string>={stdio:'本地 Stdio',ssh_stdio:'远程 Stdio (SSH)',http:'HTTP / SSE'}
-const stateLabel:Record<string,string>={pending:'待握手 · 未授权',healthy:'已握手 · 无漂移',drifted:'定义变更 · 待复核',unhealthy:'连接异常',failed:'连接异常',error:'连接异常'}
 const scopeKey=(s:{connectionId:string;toolName:string})=>JSON.stringify([s.connectionId,s.toolName])
 const authOptions=[{value:'agent',label:'SSH Agent'},{value:'password',label:'密码认证'},{value:'private_key',label:'私钥认证'}] as const
 const trustOptions=[{value:'fingerprint',label:'SHA256 指纹校验'},{value:'knownHosts',label:'严格 known_hosts 文件'},{value:'none',label:'跳过主机密钥校验（不安全）'}] as const
 const httpOptions=[{value:'streamable_http',label:'Streamable HTTP'},{value:'http_sse',label:'HTTP SSE（兼容旧端）'}] as const
 const credentialOptions=[{value:'none',label:'不使用'},{value:'env',label:'读取宿主环境变量'},{value:'stored',label:'加密保存'}] as const
-const healthTone=(row:ConnectionRow):TagTone=>!row.enabled?'neutral':row.handshakeState==='healthy'?'success':row.handshakeState==='drifted'?'warning':row.handshakeState==='pending'?'neutral':'danger'
 function TextField({label,value,onValue,placeholder,type='text'}:{label:string;value:string;onValue:(v:string)=>void;placeholder?:string;type?:string}){
  return <label className="ckm-field"><span>{label}</span><SettingsInput type={type} value={value} placeholder={placeholder} onChange={e=>onValue(e.currentTarget.value)} spellCheck={false} autoCapitalize="off"/></label>
 }
@@ -141,6 +142,9 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
        options={(Object.keys(labels) as Draft['transport'][]).map(value=>({value,label:labels[value]}))}
        onChange={value=>{clearCredentials();set('transport')(value)}}/>
      </fieldset>
+     <Checkbox checked={draft.useSystemProxy} disabled={busy!==null||confirmed} onChange={set('useSystemProxy')} label="使用系统代理"/>
+     {draft.useSystemProxy&&draft.transport==='stdio'&&<p className="ckm-help">仅向子进程传入代理环境变量，是否使用由程序决定。</p>}
+     {draft.useSystemProxy&&draft.transport==='ssh_stdio'&&draft.jumpEnabled&&<p className="ckm-help">仅连接跳板机时使用系统代理。</p>}
      {draft.transport==='ssh_stdio'&&<>
       <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor} disabled={busy!==null||confirmed}/>
       <Checkbox checked={draft.jumpEnabled} disabled={busy!==null||confirmed} onChange={set('jumpEnabled')} label="启用 SSH 跳板机（可选）"/>
@@ -299,6 +303,7 @@ function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:Connec
  }>
   <form id={formId} method="post" aria-label="工具语义审核" onSubmit={e=>{e.preventDefault();void submit()}} aria-busy={busy}>
    <p>{row.name} · {tool.toolName}</p>
+   {tool.description&&<p className="ckm-help">服务提供的说明 · {tool.description}</p>}
    <p>审核整个工具及全部参数范围。提供方提示仅供参考，发布能力不会启动设备动作。</p>
    <p>提供方提示：{tool.destructiveHint?'破坏性':tool.readOnlyHint?'只读':'写入或未声明'}。</p>
    <div className="ckm-fields"><label className="ckm-field"><span>实际影响</span><DshSelect label="实际影响" value={effect} options={[{value:'read',label:'整个工具只读取证'},{value:'device_write',label:'设备动作，逐次批准'},...row.tools.some(t=>t.toolName==='clus_tool_schema')?[{value:'benchmark',label:'Cluskit 基准测试，二次确认'},{value:'serving_online',label:'Slurm 节点服务准入，二次确认'},{value:'serving_offline',label:'Slurm 节点摘流量，二次确认'}]:[]]} disabled={busy||frozen} onChange={v=>{setEffect(v);setError('')}}/></label>
@@ -315,8 +320,35 @@ function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:Connec
  </Dialog>
 }
 
+type SyncReport={revision:number;diff:ReturnType<typeof catalogDiff>}
+function SyncResult({diff}:{diff:SyncReport['diff']}){
+ const changes=[['新增',diff.added],['更新',diff.updated],['移除',diff.removed]] as const
+ const total=diff.added.length+diff.updated.length+diff.unchanged.length
+ return <div className="ckm-note" aria-live="polite">
+  <strong>同步完成，共 {total} 个工具</strong>
+  <p>{changes.map(([label,names])=>label+' '+names.length).join(' · ')} · 未变化 {diff.unchanged.length}</p>
+  {changes.some(([,names])=>names.length>0)&&<SettingsDisclosure title="查看变更清单">
+   {changes.map(([label,names])=>names.length>0&&<p key={label}>{label} · {names.join('、')}</p>)}
+  </SettingsDisclosure>}
+ </div>
+}
+function discoveryGuide(row:ConnectionRow){
+ const required=['discover','task_status','task_stream']
+ const entries=required.map(name=>row.tools.find(t=>t.toolName===name))
+ if(!entries[0]||!row.enabled||row.handshakeState!=='healthy')return null
+ if(reviewedDiscoverySource(row))return '设备发现已就绪。请到发现计划刷新来源。'
+ const missing=required.filter((_,i)=>!entries[i])
+ if(missing.length)return '设备发现还缺少 '+missing.join('、')+'，请检查服务提供的工具。'
+ if(entries.some(t=>t?.schemaError||!t?.readOnlyHint||t.destructiveHint||t.semanticEffect&&t.semanticEffect!=='read'))
+  return '设备发现要求三个工具均为只读，请核对工具定义和已审核的实际影响。'
+ return '要发现设备，请展开「设备发现」，确认这些工具仅执行读取操作后逐项审核：'+required.filter((_,i)=>!entries[i]?.semanticEffect).join('、')+'。'
+}
+function personalAccess(row:ConnectionRow,t:ToolRow){
+ return toolEligibility(row,t).allowed&&t.authorized&&t.mode==='read_only'
+}
 export function McpSettings({connection,connectionId}:{connection:ConnectionHandle;connectionId?:string}){
  const invoke=useCallback<Invoke>((...args)=>mcpInvoke(connection)(...args),[connection])
+ const [reports,setReports]=useState<Record<string,SyncReport>>({})
  const [rows,setRows]=useState<ConnectionRow[]|undefined>(),[error,setError]=useState(''),[note,setNote]=useState('')
  const [edit,setEdit]=useState<{base?:ConnectionRow}>(),[debug,setDebug]=useState<{row:ConnectionRow;tool:ToolRow}>(),[review,setReview]=useState<{row:ConnectionRow;tool:ToolRow}>()
  const [busy,setBusy]=useState(''),[scopes,setScopes]=useState<Record<string,ScopeDraft>>({}),[scopeConflicts,setScopeConflicts]=useState<ReadonlySet<string>>(()=>new Set())
@@ -332,9 +364,21 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   if(mutation.current)return
   const c=new AbortController();mutation.current=c;setBusy(row.connectionId);setError('');setNote('')
   try{
-   await invoke(method,{connectionId:row.connectionId,revision:row.revision},c.signal)
-   if(!c.signal.aborted){setNote(method==='handshake'?'连接测试完成。未更改授权。':'工具目录已同步。请逐项核验后授权。');await refresh()}
-  }catch(e){if(!c.signal.aborted){setError(message(e));await refresh()}}
+   setReports(prev=>{const next={...prev};delete next[row.connectionId];return next})
+   const result=await invoke<{tools?:ToolRow[]}>(method,{connectionId:row.connectionId,revision:row.revision},c.signal)
+   if(c.signal.aborted)return
+   const updated=(await refresh())?.find(r=>r.connectionId===row.connectionId&&r.revision===row.revision)
+   if(c.signal.aborted||!updated)return
+   if(method==='handshake')setNote('连接测试完成。未更改授权。')
+   else if(result.tools){
+    const diff=catalogDiff(row.tools,result.tools)
+    setReports(prev=>({...prev,[row.connectionId]:{revision:row.revision,diff}}))
+   }
+  }catch(e){
+   if(c.signal.aborted)return
+   const updated=(await refresh())?.find(r=>r.connectionId===row.connectionId&&r.revision===row.revision)
+   if(!c.signal.aborted&&!updated?.lastCheckError)setError(message(e))
+  }
   finally{if(mutation.current===c){mutation.current=undefined;if(!c.signal.aborted)setBusy('')}}
  }
  function stage(row:ConnectionRow,tool:ToolRow,patch:Partial<ScopeDraft>){
@@ -376,44 +420,72 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
  useEffect(()=>{if(connectionId&&rows?.some(r=>r.connectionId===connectionId))highlight.current?.scrollIntoView({block:'nearest'})},[connectionId,rows])
  return <div className="ckm ckm-page" data-testid="settings-mcp-page">
   <div className="ckm-title"><div><h3>MCP 服务</h3>
-   <p>{rows?.length===0?'暂无服务。登记前需离线预检，登记后不会自动连接。':'手动连接服务，核验工具并设置开放范围。'}</p></div>
+   <p>{rows?.length===0?'暂无服务。登记前需离线预检，登记后不会自动连接。':'同步只更新工具列表，不会自动授权。'}</p></div>
    <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} onClick={()=>setEdit({})} disabled={!!busy}>新增 MCP 服务</Button></div>
   {error&&<p className="ckm-alert" role="alert">{error} <Button variant="outline" onClick={()=>{setError('');void refresh()}}>刷新列表</Button></p>}
   {note&&<p className="ckm-note" role="status">{note}</p>}
   {rows===undefined&&!error&&<p role="status">正在读取 MCP 服务…</p>}
   {rows?.map(row=>{
    const changed=Object.values(scopes).filter(q=>q.connectionId===row.connectionId),stale=scopeConflicts.has(row.connectionId)||changed.some(q=>!scopeCurrent(row,q))
-   const blocked=!!busy
+   const blocked=!!busy,health=connectionHealth(row),report=reports[row.connectionId]
+   const synced=report?.revision===row.revision&&!row.lastCheckError&&row.handshakeState==='healthy'
+   const groups=groupTools(row.tools),guide=discoveryGuide(row)
+   const personal=row.tools.filter(t=>personalAccess(row,t)).length
    return <article key={row.connectionId} className="ckm-card" ref={row.connectionId===connectionId?highlight:undefined}>
     <header><div><h4>{row.name}</h4><p>{configSummary(row.config)}{row.hasPassword||row.hasPrivateKey||row.hasBearer?' · 已加密保存凭据':''}</p></div>
-    <div className="ckm-tags"><Tag tone={healthTone(row)}>{!row.enabled?'已停用':row.handshakeState==='healthy'&&row.tools.length===0?'已握手 · 无可见工具':stateLabel[row.handshakeState]??'待核对'}</Tag>
+    <div className="ckm-tags"><Tag tone={health.tone}>{health.label}</Tag>
      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
+    {health.detail&&<p className="ckm-alert" role="alert">{health.detail}</p>}
+    <div className="ckm-card-buttons"><Button size="sm" variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
+     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
+     <Button size="sm" variant="primary" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':'同步工具列表'}</Button>
+    </div>
+    <NhcSourceControl key={JSON.stringify([row.revision,row.tools.find(t=>t.toolName==='nhc')?.digest,row.tools.find(t=>t.toolName==='nhc')?.semanticBinding])}
+      connection={connection} row={row} disabled={blocked||stale||!!changed.length}/>
+    {synced&&<SyncResult diff={report.diff}/>}
+    {!row.tools.length&&row.enabled&&<p className="ckm-help">{synced?'服务未返回工具，请检查服务配置。':'点击「同步工具列表」查看服务提供的工具。同步不会自动授权。'}</p>}
     {row.tools.length>0&&<>
-     <p className="ckm-help">先审核工具语义，再开放只读范围。设备动作需逐次预演与批准。</p>
-     <div className="ckm-table-scroll"><table className="ckm-table" aria-label={row.name+' 工具开放范围'}><thead><tr><th scope="col">工具名</th><th scope="col">风险等级</th><th scope="col">个人助手</th><th scope="col">普通会话</th><th scope="col">需确认</th><th scope="col">调试</th></tr></thead><tbody>
-      {row.tools.map(t=>{
-       const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       return <tr key={t.toolName}><th scope="row">{t.toolName} <Button variant="ghost" size="sm" disabled={blocked||!!t.schemaError||row.handshakeState!=='healthy'} onClick={()=>setReview({row,tool:t})}>审核语义</Button></th><td><Tag tone={trust.risk==='destructive'?'danger':trust.risk==='write'||!trust.allowed?'warning':'success'}>{trust.label}</Tag></td>
-        <td>{trust.allowed?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode!=='manual_debug_only'} disabled={blocked||stale}
-         onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:trust.risk==='read'?'read_only':'confirmed'})}/>:<span aria-label="待核验">—</span>}</td>
-        <td>{trust.allowed&&trust.risk==='read'?<Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
-         onChange={next=>stage(row,t,{ordinary:next})}/>:<span aria-label="不允许开放">—</span>}</td>
-        <td>{t.semanticEffect==='read'?'不需要':t.semanticEffect?'任务预演':'待审核'}</td>
-        <td>{trust.allowed&&trust.risk==='read'?<div className="ckm-debug"><Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>
-          <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
-           onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动</span></span></div>:<span className="ckm-help">仅只读可试调</span>}</td>
-       </tr>
-      })}</tbody></table></div>
+     <div className="ckm-overview">
+      <strong>{synced?'':('本地目录 '+row.tools.length+' 个工具 · ')}个人助手已授权 {personal} 个</strong>
+      {row.enabled&&row.handshakeState==='healthy'&&<p className="ckm-help">授权不等于所有工具都能通过对话调用。查询能力域时，请将 clus_domains 审核为只读，勾选「个人助手」并保存，再对助手说「查询 Cluskit 能力域」。设备动作需单独批准。</p>}
+      {guide&&<p>{guide}</p>}
+     </div>
+     <div>{groups.map(group=>{
+      const allowed=group.tools.filter(t=>personalAccess(row,t)).length
+      const pending=group.tools.filter(t=>!t.semanticEffect&&!t.schemaError).length
+      const invalid=group.tools.filter(t=>t.schemaError).length
+      const dangerous=group.tools.some(t=>t.destructiveHint===true)
+      const summary=[group.title+'（'+group.tools.length+'）',dangerous&&'含高风险操作',allowed&&allowed+' 个已开放',pending&&pending+' 个待审核',invalid&&invalid+' 个定义异常',
+       !allowed&&!pending&&!invalid&&'未开放给个人助手'].filter(Boolean).join(' · ')
+      return <SettingsDisclosure key={group.title} title={summary} className="ckm-group">
+       <table className="ckm-table" aria-label={group.title+'工具'}>
+       {group.tools.map(t=>{
+        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
+        const status=t.schemaError?'定义异常':personalAccess(row,t)?'个人助手已授权':trust.allowed?(t.authorized?'仅手动调试':'只读 · 待授权'):trust.label==='待语义审核'?'待审核':trust.label
+        return <tbody key={t.toolName}><tr><th scope="row">{toolPurpose(t.toolName)&&<div>{toolPurpose(t.toolName)}</div>}<span className="ckm-help">{t.toolName}</span></th>
+         <td><Tag tone={trust.risk==='destructive'||t.schemaError?'danger':!trust.allowed?'warning':'success'}>{status}</Tag></td>
+         <td>{trust.allowed&&<Button variant="ghost" size="sm" disabled={blocked||!t.authorized} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>}<Button variant="outline" size="sm" disabled={blocked||!row.enabled||!!t.schemaError||row.handshakeState!=='healthy'} onClick={()=>setReview({row,tool:t})}>{t.semanticEffect?'重新审核':'审核工具'}</Button></td>
+        </tr>
+        {trust.allowed&&<tr><td colSpan={3}><div className="ckm-debug">
+         <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 开放给个人助手'} checked={draft.authorized&&draft.mode!=='manual_debug_only'} disabled={blocked||stale}
+          onChange={next=>stage(row,t,{authorized:next,ordinary:next&&draft.ordinary,mode:'read_only'})}/><span aria-hidden="true">个人助手</span></span>
+         <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={draft.ordinary} disabled={blocked||stale||!draft.authorized||draft.mode!=='read_only'}
+          onChange={next=>stage(row,t,{ordinary:next})}/><span aria-hidden="true">普通会话</span></span>
+         <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 仅允许手动调试'} checked={draft.authorized&&draft.mode==='manual_debug_only'} disabled={blocked||stale}
+          onChange={next=>stage(row,t,{authorized:next,ordinary:false,mode:'manual_debug_only'})}/><span aria-hidden="true">仅手动调试</span></span>
+        </div></td></tr>}
+        </tbody>
+       })}
+       </table>
+      </SettingsDisclosure>
+     })}</div>
     </>}
     {stale&&<p className="ckm-alert" role="alert">工具或连接修订已变化，旧草稿不会自动执行。
      <Button variant="outline" onClick={()=>{setScopes(s=>Object.fromEntries(Object.entries(s).filter(([,d])=>d.connectionId!==row.connectionId)));setScopeConflicts(old=>new Set([...old].filter(id=>id!==row.connectionId)))}}>清除此连接的旧策略草稿</Button></p>}
-    <footer>
-     <span className="ckm-help">{changed.length?changed.length+' 项策略尚未保存。':'会话输出期间不会扩张授权。'}</span>
-     <div className="ckm-card-buttons"><Button size="sm" variant="outline" disabled={blocked} onClick={()=>setEdit({base:row})}>编辑配置</Button>
-     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
-     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':row.handshakeState==='pending'?'握手并查能力':'同步能力'}</Button>
-     {row.tools.length>0&&<Button size="sm" variant="primary" disabled={blocked||!changed.length||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>}</div>
-    </footer>
+    {changed.length>0&&<footer>
+     <span className="ckm-help">{changed.length} 项策略尚未保存。</span>
+     <Button size="sm" variant="primary" disabled={blocked||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>
+    </footer>}
    </article>
   })}
   <section className="ckm-guidance">
@@ -421,7 +493,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
    <p>只在专用凭据框输入明文。服务列表仅显示凭据是否已保存。</p>
    <p>普通会话默认无权使用工具。已有授权不能替代语义审核，工具定义或身份变化后需重新审核。</p>
   </section>
-  {review&&<SemanticReview row={review.row} tool={review.tool} connection={connection} invoke={invoke} onSaved={()=>{setNote('能力已发布，未启动设备动作。');void refresh()}} onClose={()=>setReview(undefined)}/>}
+  {review&&<SemanticReview row={review.row} tool={review.tool} connection={connection} invoke={invoke} onSaved={()=>{setNote('审核已保存，未启动设备动作。');void refresh()}} onClose={()=>setReview(undefined)}/>}
   {edit&&<Edit {...(edit.base?{base:edit.base}:{})} invoke={invoke} refresh={refresh} onSaved={()=>setNote('已登记 MCP 服务，未建立连接，也未授予任何工具权限。')} onClose={()=>setEdit(undefined)}/>}
   {debug&&<Debug connection={debug.row} tool={debug.tool} invoke={invoke} onClose={()=>setDebug(undefined)}/>}
  </div>

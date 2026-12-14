@@ -1,9 +1,11 @@
 import {createHash, randomUUID} from 'node:crypto'
-import type {OpsStore} from '@cluskit/plugin-ops-store'
-import {currentNhcRecheckIn,verifyNhcEvidence} from './nhc-evidence.ts'
+import {currentAssistantIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/plugin-ops-store'
+import {currentNhcRecheckIn,verifyNhcEvidence,nhcResultIn,boundNhcSourceIn} from './nhc-evidence.ts'
+import {observedKernelIn} from './discovery-kernel.ts'
+import {pendingNodeReviewIn} from './pending-node-review.ts'
 import {assertNoPhysicalHolds, physicalLeaves} from './topology.ts'
 
-type Store = Pick<OpsStore, 'readTx'|'writeTx'>
+type Store = Pick<OpsStore, 'readTx'|'writeTx'|'actionAuthority'>
 type Sql = Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
 export const lifecycleStates = ['pending_admission','pending_review','pending_debug','debugging','pending_delivery','in_service','maintenance','retired'] as const
 export type LifecycleState = (typeof lifecycleStates)[number]
@@ -71,6 +73,64 @@ function requireMaintenanceRecheck(d:Sql,ref:string,evidence:string|null,gen:num
        ref,attempt.physical_key!,rev,attempt.attempt_id!,evidence,check.checkedAt)
  if(!retained)fail('incident_requalification_required')
 }
+// A projection for one retained incident, never a general lifecycle editor.
+// This digest binds the preview, not permission. One owner confirmation writes
+// the three existing transitions or none; it cannot start B05 or restore service.
+const bundlePrefix='incident-retake-bundle:v1:'
+const retakePath=['maintenance','pending_review','pending_debug','debugging'] as const
+export type IncidentRetestStep={
+ incidentId:string;incidentRevision:number;taskId:string;bindingRevision:number;objectRef:string;displayName:string
+ fromState:'maintenance';targetState:'debugging'
+ expectedGeneration:number;expectedRevision:number;expectedTopologyRevision:number
+ evidenceId:string;evidenceRef:string;expiresAt:number;checkedAt:number;address:string;serial:string
+}
+export function incidentRetestStepIn(d:Sql,ref:string,now:number):IncidentRetestStep|undefined{
+ try{
+  const binding=currentAssistantIn(d)
+  if(!binding)return
+  const a=row(d,ref)
+  if(a.lifecycle_state!=='maintenance'||a.kind!=='node'||a.source_mode!=='discovered'||!a.physical_key)return
+  const [r,other]=d.prepare(`SELECT i.task_id,i.revision AS incident_revision,i.nhc_evidence_id,a.*,
+    s.topology_revision,q.original_operation_id,q.maintained_at,q.replaced_at
+   FROM incidents i JOIN incident_qualification q USING(incident_id)
+   JOIN incident_rechecks a ON a.incident_id=i.incident_id AND a.attempt_id=q.recheck_attempt_id
+   JOIN runtime_state s ON s.singleton=1 AND s.recovery_generation=a.generation AND s.recovery_quarantine=0
+   WHERE i.target_ref=? AND i.current_step=5 AND i.status='recheck_pending' AND q.previous_state='in_service'
+    AND i.nhc_evidence_id=a.evidence_id AND a.outcome='healthy'`).all(ref)
+  if(!r||other||typeof r.task_id!=='string'||typeof r.evidence_id!=='string'||typeof r.settled_at!=='number'||
+    typeof r.started_at!=='number'||r.started_at<Math.max(Number(r.maintained_at),Number(r.replaced_at??0))||
+    r.settled_at>now||r.settled_at<r.started_at||r.asset_revision!==a.revision||!currentNhcRecheckIn(d,r,ref))return
+  const task=assertTaskAssistantIn(d,binding.displaySessionId,r.task_id)
+  if(task.task_kind!=='incident'||task.control_intent!=='run'||!['active','waiting_user'].includes(String(task.status)))return
+  assertNoPhysicalHolds(d,ref)
+  assertConsistentMaintenanceOriginIn(d,ref)
+  const check=nhcResultIn(d,r.evidence_id),source=boundNhcSourceIn(d)
+  if(!source||check.targetRef!==ref||check.requestKey!==r.request_key||check.health!=='healthy'||
+    check.checkedAt<r.started_at||check.checkedAt>r.settled_at||check.expiresAt<=now)return
+  const h=d.prepare(`SELECT request_key,result_json FROM serving_owner_receipts WHERE kind='incident_requalification_handoff'
+    AND created_at BETWEEN ? AND ? AND json_extract(result_json,'$.retainedAt')=created_at
+    AND json_extract(result_json,'$.incidentId')=? AND json_extract(result_json,'$.incidentRevision')=?
+    AND json_extract(result_json,'$.incidentTaskId')=? AND json_extract(result_json,'$.generation')=?
+    AND json_extract(result_json,'$.targetRef')=? AND json_extract(result_json,'$.physicalKey')=?
+    AND json_extract(result_json,'$.assetRevision')=? AND json_extract(result_json,'$.recheckAttemptId')=?
+    AND json_extract(result_json,'$.evidenceId')=? AND json_extract(result_json,'$.checkedAt')=? ORDER BY rowid LIMIT 1`)
+    .get(r.settled_at,now,r.incident_id!,r.incident_revision!,r.task_id,r.generation!,ref,a.physical_key,r.asset_revision!,r.attempt_id!,r.evidence_id,check.checkedAt)
+  if(!h)return
+  const obs=d.prepare(`SELECT observation_id,payload_json,sampled_at FROM discovery_observations
+    WHERE object_ref=? AND channel='inband_ssh' ORDER BY sampled_at DESC,observation_id LIMIT 1`).get(ref)
+  if(!obs||Number(obs.sampled_at)>check.checkedAt)return
+  const {address,serial}=JSON.parse(String(obs.payload_json))
+  if(typeof address!=='string'||!address||typeof serial!=='string'||!serial||
+    !d.prepare("SELECT 1 FROM discovery_identity_aliases WHERE object_ref=? AND alias_kind='serial' AND alias_value=?").get(ref,serial))return
+  requireMaintenanceRecheck(d,ref,r.evidence_id,Number(r.generation),Number(a.revision),now)
+  const pins=[binding,task.control_revision,task.current_contract_revision,h,obs,check,source,r.topology_revision,a.display_name,retakePath]
+  return {incidentId:String(r.incident_id),incidentRevision:Number(r.incident_revision),taskId:r.task_id,bindingRevision:binding.revision,
+   objectRef:ref,displayName:String(a.display_name),fromState:'maintenance',targetState:'debugging',
+   expectedRevision:Number(a.revision),expectedTopologyRevision:Number(r.topology_revision),expectedGeneration:Number(r.generation),
+   evidenceRef:bundlePrefix+hash(pins),evidenceId:r.evidence_id,expiresAt:check.expiresAt,checkedAt:check.checkedAt,address,serial}
+ }catch{return}
+}
+
 /** Owner backend only. Never called as an MCP tool or as a model-selected action. */
 export class Lifecycle {
  constructor(private readonly store:Store,private readonly now:()=>number=Date.now){}
@@ -97,6 +157,9 @@ export class Lifecycle {
   const topology=q.expectedTopologyRevision===undefined?null:positive(q.expectedTopologyRevision),evidence=q.evidenceRef===undefined?null:text(q.evidenceRef,250)
   const digest=hash([ref,target,reason,key,rev,gen,topology,evidence])
   return this.store.writeTx(d=>{
+   // One private, synchronous operation per existing ledger edge. Never accept
+   // an edge sequence from the UI, nor expose a maintenance→debugging edge.
+   const single=(target:LifecycleState,rev:number,key:string,evidence:string|null,digest:string):Receipt=>{
    const r=runtime(d,gen)
    const old=d.prepare('SELECT request_digest,result_json FROM asset_lifecycle_receipts WHERE request_key=?').get(key)
    if(old){if(old.request_digest!==digest||typeof old.result_json!=='string')fail('request_key_conflict');return JSON.parse(old.result_json) as Receipt}
@@ -107,6 +170,10 @@ export class Lifecycle {
    const now=this.now(),group=asset.kind==='pod'||asset.kind==='cluster'
    if(!group&&asset.kind!=='node'&&asset.kind!=='switch')fail('ineligible_lifecycle_target')
    if(topology!==null&&r.topology_revision!==topology||group&&topology===null)fail('stale_topology_revision')
+   const reviewing=evidence?.startsWith('node-review:')
+   const preview=reviewing?pendingNodeReviewIn(d,ref,now):undefined
+   if(reviewing&&(!preview||preview.evidenceRef!==evidence||topology!==preview.expectedTopologyRevision||
+     from!=='pending_review'||target!=='pending_debug'))fail('stale_node_review')
    if(group&&!['pending_debug','debugging','pending_review'].includes(target))fail('group_action_not_supported')
    if(target==='debugging'||target==='retired'||from==='retired')assertNoPhysicalHolds(d,ref)
    if(target==='retired'||from==='retired'){
@@ -140,8 +207,49 @@ export class Lifecycle {
     if(d.prepare('UPDATE ops_assets SET lifecycle_state=?,revision=?,updated_at=? WHERE object_ref=? AND revision=? AND lifecycle_state=?').run(target,member.revision,now,member.objectRef,member.revision-1,from).changes!==1)fail('stale_asset_revision')
     d.prepare('INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at) SELECT ?,object_ref,lifecycle_state,health_state,?,? FROM ops_assets WHERE object_ref=?').run(randomUUID(),now,now,member.objectRef)
    }
+   // The native observation verifier intentionally rejects pending_review. Check
+   // the tentative single-node state inside this same write transaction, before
+   // any commit or receipt. No sample or tool call is made; failure rolls back.
+   if(preview&&observedKernelIn(d,this.store.actionAuthority,ref,now)?.observationId!==preview.observationId)
+    fail('stale_node_review')
    d.prepare('INSERT INTO asset_lifecycle_receipts(receipt_id,object_ref,from_state,to_state,reason,request_key,evidence_ref,created_at,request_digest,result_json) VALUES(?,?,?,?,?,?,?,?,?,?)').run(receipt.receiptId,ref,from,target,reason,key,evidence,now,digest,JSON.stringify(receipt))
    return receipt
+   }
+   if(!evidence?.startsWith(bundlePrefix))return single(target,rev,key,evidence,digest)
+   const r=runtime(d,gen)
+   if(target!=='debugging'||topology===null)fail('stale_incident_retake')
+   // The final edge owns the original idempotency key and request digest.
+   // Never borrow an unrelated child receipt or fill a partial history.
+   const keys=[0,1].map(n=>'incident-retake-edge:'+hash([key,n]))
+   const existing=d.prepare('SELECT request_digest,result_json FROM asset_lifecycle_receipts WHERE request_key=?')
+   const old=[...keys,key].map(k=>existing.get(k))
+   const digests=[hash([digest,0]),hash([digest,1]),digest]
+   const collect=(rows:Receipt[])=>{
+    for(const [n,p] of rows.entries()){
+     const c=p.changed[0]
+     if(!p.receiptId||p.objectRef!==ref||p.revision!==rev+n+1||p.changed.length!==1||c?.objectRef!==ref||
+      c.fromState!==retakePath[n]||c.toState!==retakePath[n+1]||c.revision!==p.revision)fail('request_key_conflict')
+    }
+    return {...rows[2]!,changed:rows.flatMap(p=>p.changed)}
+   }
+   if(old.some(Boolean))return collect(old.map((p,n)=>{
+    if(!p||p.request_digest!==digests[n]||typeof p.result_json!=='string')fail('request_key_conflict')
+    return JSON.parse(p.result_json) as Receipt
+   }))
+   if(row(d,ref).revision!==rev)fail('stale_asset_revision')
+   if(topology!==r.topology_revision)fail('stale_topology_revision')
+   const plan=incidentRetestStepIn(d,ref,this.now())
+   if(!plan||plan.evidenceRef!==evidence||plan.expectedGeneration!==gen||plan.expectedRevision!==rev||
+      plan.expectedTopologyRevision!==topology)fail('stale_incident_retake')
+   const receipts=collect([
+    single('pending_review',rev,keys[0]!,plan.evidenceId,digests[0]!),
+    single('pending_debug',rev+1,keys[1]!,evidence,digests[1]!),
+    single('debugging',rev+2,key,evidence,digest),
+   ])
+   // Time can advance while the writer owns the transaction. Re-read the
+   // original proof just before commit. A timeout also rolls back every edge.
+   verifyNhcEvidence(d,{targetRef:ref,evidenceId:plan.evidenceId,notBefore:plan.checkedAt,now:this.now()})
+   return receipts
   })
  }
 }

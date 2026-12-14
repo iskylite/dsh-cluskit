@@ -10,7 +10,7 @@ import {awaitNativeWorkspace} from './m11-support.ts'
 type RuntimeView={task:{taskId:string;revision:number;controlRevision:number;status:string;controlIntent:string};runs:{runId:string;state:string}[];questions:{questionId:string;version:number;state:string;prompt:string}[];inputs:{inputId:string;content:string;state:string}[]}
 type BindingReply={sessionId:string;previousSessionId:string;assistantId:string;bindingRevision:number;duplicate:boolean}
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
-const send=(page:Page)=>page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
+const ordinarySend=(page:Page)=>page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
 
 
 /** Observe native geometry without resetting scroll or overriding layout. */
@@ -28,11 +28,11 @@ async function settledNativeLayout(page:Page){
     overflowX:style.overflowX,overflowY:style.overflowY,minWidth:style.minWidth,width:style.width,transform:style.transform,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight}
   }
   const sample=()=>{
-   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('[data-composer-card]')
+   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('.cluskit-composer')??document.querySelector('[data-composer-card]')
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(document.querySelector('[data-composer-input]')),
+    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"],[data-composer-input]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -147,7 +147,8 @@ test('logical assistant keeps its active task, native question and private Sourc
   const policy=await rpc<{revision:number}>('cluskit.ui/policySettings',{}),route={provider,model}
   await rpc('cluskit.ui/savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   phase='native task admission and pending question'
-  await nativeComposer(page).fill(initial);await send(page).click()
+  await page.getByRole('textbox',{name:'运维助手消息',exact:true}).fill(initial)
+  await page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true}).click()
   await expect.poll(()=>audit(db=>Number(db.prepare('SELECT count(*) n FROM tasks').get()!.n))).toBe(1)
   const taskId=audit(db=>String(db.prepare('SELECT id FROM tasks').get()!.id))
   let panel=await openTask(taskId)
@@ -213,11 +214,14 @@ test('logical assistant keeps its active task, native question and private Sourc
   phase='retired display ordinary native conversation'
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',oldSessionId)
   await expect(page.getByTestId('cluskit-policy')).toHaveCount(0)
+  await expect(nativeComposer(page)).toBeVisible({timeout:10000})
+  await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',oldSessionId)
   // Retiring the assistant adapter restores the original native model menu
   // and InputHub on this still-open Session; historical plugin records remain.
   await page.getByRole('button',{name:/^Select model(?:, current.*)?$|^选择模型/iu}).click()
   await page.getByRole('menuitemradio',{name:model,exact:true}).click()
-  await nativeComposer(page).fill(ordinaryInput);await send(page).click()
+  await expect(page.getByLabel('运维助手消息',{exact:true})).toHaveCount(0)
+  await nativeComposer(page).fill(ordinaryInput);await ordinarySend(page).click()
   await expect(page.getByText(ordinaryReply,{exact:true})).toBeVisible({timeout:20000})
   const assertOrdinaryWire=()=>{
    expect(posts.filter(post=>post.role==='ordinary')).toHaveLength(1)

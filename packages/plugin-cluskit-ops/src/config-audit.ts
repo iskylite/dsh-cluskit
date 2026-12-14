@@ -34,10 +34,13 @@ export class ConfigurationAudit {
  #inFlight=new Set<string>()
  constructor(readonly store:Pick<OpsStore,'readTx'|'writeTx'>,readonly gateway:GatewayRead,readonly now:()=>number=Date.now,readonly targets:ActionTargetResolver=ledgerActionTargets(now)){}
  pin(input:McpPlan,revision:number):ConfigReadPin{
+  return this.store.readTx(tx=>this.readerIn(tx,input,revision).pin)
+ }
+ readerIn(tx:Tx,input:McpPlan,revision:number){
   const selection=mcpPlan(input)
   if(selection.statusTool||!Number.isSafeInteger(revision)||revision<1||
      canonicalMcpJson(selection.argsTemplate)!==canonicalMcpJson({nodes:{$cluskit:'targetsCsv'},sync:true}))throw Error('configuration_read_scope_unavailable')
-  const catalog=this.store.readTx(d=>this.gateway.servingReadCatalogIn(d,selection,revision))
+  const catalog=this.gateway.servingReadCatalogIn(tx,selection,revision)
   const fields=closedSchema(catalog.outputSchema,['contract','objectRef','physicalKey','observedAt','versions'])
   const fieldTypes={contract:'string',objectRef:'string',physicalKey:'string',observedAt:'integer'}
   if(Object.entries(fieldTypes).some(([key,type])=>!record(fields[key])||(fields[key] as Record<string,unknown>).type!==type)||
@@ -45,7 +48,7 @@ export class ConfigurationAudit {
      !record(fields.versions)||fields.versions.type!=='object'||fields.versions.additionalProperties!==false||!record(fields.versions.properties)||
      !Object.keys(fields.versions.properties).length||Object.entries(fields.versions.properties).some(([k,v])=>!versionFields.includes(k as typeof versionFields[number])||!record(v)||v.type!=='string'))
    throw Error('configuration_read_contract_unavailable')
-  return {selection,revision,catalogDigest:digest(catalog)}
+  return {pin:{selection,revision,catalogDigest:digest(catalog)},fields:Object.keys(fields.versions.properties)}
  }
  #scope(tx:Tx,pin:ConfigReadPin,refs:readonly string[]):ReadScope{
   const runtime=tx.prepare('SELECT recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get()

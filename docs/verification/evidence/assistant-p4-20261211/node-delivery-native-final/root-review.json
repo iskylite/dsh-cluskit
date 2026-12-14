@@ -1,0 +1,17 @@
+{
+  "reviewer": "root",
+  "nativeHttpHashesVerified": 52,
+  "scopeKind": "node",
+  "realNodeAssets": 1,
+  "podAssets": 0,
+  "operations": 1,
+  "resourceReleased": true,
+  "deliveryStage": "accepted",
+  "lifecycle": "pending_delivery",
+  "service": "unknown",
+  "screenshotsActuallyViewed": [
+    "node-native-ledger-accepted-service-unknown.png",
+    "node-reloaded-original-coverage-service-unknown.png"
+  ],
+  "boundary": "actual Chrome/DSH/owner RPC and persisted state; fixed inventory/HPL protocol fixture, no hardware benchmark or model calls"
+}

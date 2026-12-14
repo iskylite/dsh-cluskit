@@ -8,11 +8,11 @@ import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import type {ActionAuthorityState,ActionPreview,OwnerActionCAS} from '../../packages/plugin-ops-store/src/action-authority.ts'
 import type {RuntimeTaskView} from '../../packages/plugin-ops-store/src/task-runs.ts'
-import {assistantIdentity,nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {awaitNativeWorkspace} from './m11-support.ts'
 
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
-const send=(page:Page)=>page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
+const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true})
 const workerTools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'])
 type ModelCall={role:'router'|'worker'|'title';task:string;runId:string;tool:string;body:string}
 type Json=Record<string,any>
@@ -106,11 +106,12 @@ async function settledNativeLayout(page:Page){
     overflowX:style.overflowX,overflowY:style.overflowY,minWidth:style.minWidth,width:style.width,transform:style.transform,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight}
   }
   const sample=()=>{
-   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content]'),card=document.querySelector('[data-composer-card]')
+   const title=document.querySelector('nav[aria-label="Session hierarchy"]'),content=document.querySelector('[data-conversation-content][data-conversation-variant="main"]'),card=document.querySelector('.cluskit-composer')
+   const root=content?.closest('[data-phase]')
    const chain=(start:Element|null)=>{const out=[];for(let e=start;e;e=e.parentElement)out.push(item(e));return out}
    return {viewport:{width:innerWidth,height:innerHeight,scrollX,scrollY,devicePixelRatio,visual:visualViewport?{width:visualViewport.width,height:visualViewport.height,offsetLeft:visualViewport.offsetLeft,offsetTop:visualViewport.offsetTop}:null},
     fonts:document.fonts.status,nativeTrackAnimating:document.querySelector('[data-animating]')!==null,
-    targets:{title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(document.querySelector('[data-composer-input]')),
+    targets:{root:item(root&&title&&root.contains(title)?root:null),title:item(title),header:item(title?.closest('header,[role="banner"]')??null),content:item(content),card:item(card),input:item(card?.querySelector('[aria-label="运维助手消息"]')??null),
      user:item(document.querySelector('[data-chat-flow-kind="user"]')),assistant:item(document.querySelector('[data-chat-flow-kind="assistant-step"]')),rightbar:item(document.querySelector('[data-rightbar-col]'))},
     ancestors:{title:chain(title),content:chain(content),card:chain(card)},document:item(document.documentElement),body:item(document.body)}
   }
@@ -155,9 +156,15 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   const measurement=await settledNativeLayout(page);layouts.push({name,measurement})
   await page.screenshot({path:info.outputPath(name),animations:'disabled'})
   expect(measurement.settled,'native layout must settle across two frames').toBe(true)
-  const root=measurement.after.ancestors.title.find(item=>item&&item.className.toString().includes('_root')&&item.overflowX==='clip')
+  const {root,title,content,card,input}=measurement.after.targets
   expect(root,'native conversation root is measured').toBeTruthy()
+  expect(root!.overflowX).toBe('clip')
   expect(root!.scrollLeft,'native conversation root must not scroll horizontally').toBe(0)
+  for(const target of [title,content,card,input]){
+   expect(target?.rect.width).toBeGreaterThan(0)
+   expect(target!.rect.left).toBeGreaterThanOrEqual(root!.rect.left)
+   expect(target!.rect.right).toBeLessThanOrEqual(root!.rect.right)
+  }
   expect(measurement.after.viewport).toMatchObject({width:1280,height:820,scrollX:0,scrollY:0})
  }
  try{
@@ -240,30 +247,25 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    const state=await taskState(taskId),task=state.tasks.find(item=>item.id===taskId)!
    return {sessionId,taskId,expectedTaskRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedBindingRevision:state.binding.revision,requestKey}
   }
-  const openTask=async(taskId:string)=>{
-   const dock=page.getByTestId('cluskit-todo-panel'),hero=page.locator('[data-cluskit-hero-notice]')
-   await expect(dock.or(hero).filter({visible:true}).first()).toBeVisible({timeout:20000})
-   if(await dock.isVisible()){
-    const row=dock.locator('li').filter({hasText:taskId})
-    const toggle=dock.getByRole('button',{name:/^任务/u})
-    if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-    await expect(row).toBeVisible({timeout:15000})
-    await row.getByRole('button',{name:/查看详情/u}).click()
-   }else{
-    const item=hero.getByTestId('cluskit-activity-task').filter({hasText:taskId})
-    if(!await item.isVisible())await hero.getByRole('button',{name:'运维任务',exact:true}).click()
-    await expect(item).toBeVisible({timeout:15000});await item.getByRole('button',{name:/查看详情/u}).click()
-   }
-   const actions=page.getByTestId('cluskit-action-task');await expect(actions).toBeVisible({timeout:15000});return actions
+  const openTask=async(taskId:string,title:string)=>{
+   const dock=page.getByTestId('cluskit-todo-panel')
+   await expect(dock).toBeVisible({timeout:20000})
+   const toggle=dock.getByRole('button',{name:/^任务清单/u})
+   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
+   // The visible task label is its title, not the ID. Check the actual task ID at the destination.
+   const detail=dock.getByRole('button',{name:'查看详情：'+title,exact:true})
+   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   const actions=page.locator('[data-cluskit-dock-task='+JSON.stringify(taskId)+']').getByTestId('cluskit-action-task')
+   await expect(actions).toBeVisible({timeout:15000});return actions
   }
   const previews=new Map<string,ActionPreview>(),taskIds=new Map<string,string>()
   for(const [index,name] of cases.entries()){
    phase='native delegation, explicit owner scope and Worker proposal: '+name
    const content=instruction(name,target)
-   await nativeComposer(page).fill(content);await send(page).click()
+   await page.getByLabel('运维助手消息',{exact:true}).fill(content);await send(page).click()
    await expect.poll(()=>audit(db=>Number(db.prepare('SELECT count(*) n FROM tasks').get()!.n)),{timeout:20000}).toBe(index+1)
    const taskId=audit(db=>String(db.prepare('SELECT id FROM tasks WHERE title=?').get(name)!.id));taskIds.set(name,taskId)
-   let actions=await openTask(taskId)
+   let actions=await openTask(taskId,name)
    await expect(page.getByTestId('cluskit-runtime-task').getByText('请本人在动作卡明确目标资产及 bench.cpu 范围；自由文字答复不构成设备动作批准。',{exact:true})).toBeVisible({timeout:20000})
    const initial=calls.find(call=>call.task===name&&call.tool==='assistant_worker_question')!
    expect(initial).toBeTruthy();expect(initial.body).not.toContain('"name":"assistant_worker_propose_action"')
@@ -431,7 +433,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    await page.getByTestId('cluskit-runtime-task').getByRole('button',{name:'验收这份报告',exact:true}).click()
    await expect.poll(async()=>(await taskState(taskId)).tasks[0]!.status).toBe('completed')
    const beforeReload=calls.length
-   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();actions=await openTask(taskId)
+   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();actions=await openTask(taskId,name)
    await expect(actions.getByText('已释放',{exact:true})).toBeVisible()
    await expect(page.getByTestId('cluskit-runtime-task').getByText('已验收',{exact:true})).toBeVisible()
    expect(calls).toHaveLength(beforeReload)

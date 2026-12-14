@@ -31,6 +31,8 @@ it('original publication reconciliation owner boundary: '+mode,async()=>{
  try{
   for(const name of ['dsh-typert-registry','dsh-api-remote-access','dsh-api-gateway','dsh-session-store','dsh-session-projection','dsh-system-prompt','dsh-fs-local'])
    await ctx.plugin((await load('@deepseek-ai/'+name)).default)
+  await ctx.plugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'),{root:join(home,'sessions'),compression:'none'})
+  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
   await ctx.plugin((await load('@deepseek-ai/dsh-working-directory')).default,{defaultDirectory:decoy})
   await ctx.plugin((await load('@deepseek-ai/dsh-session-query-sqlite')).default,{path:join(home,'fixture-search.db')})
   await ctx.plugin(llm.default)
@@ -41,7 +43,7 @@ it('original publication reconciliation owner boundary: '+mode,async()=>{
   const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.rsi',method,args:{request}})
   const sid=sessionTypes.SessionId('rsi-owned-session'),data=new sessionData.ArraySessionData({
    header:sessionTypes.buildSessionHeader(sid,{cwd:nativeWorkspace}),events:[],inheritedEventCount:sessionTypes.SessionLogOffset(0),
-  })
+  },ctx.sessionData)
   const session=ctx.sessions.prepare(data,{mode:'create'})
   detach=ctx.sessions.enter(session);ctx.sessions.announce(session)
   new Ops.AssistantIdentity(ctx.cluskitDb).bind(sid)

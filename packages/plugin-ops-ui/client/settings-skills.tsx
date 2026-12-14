@@ -1,6 +1,6 @@
-import {useEffect,useId,useRef,useState,type ReactNode,type FormEvent} from 'react'
+import {useEffect,useLayoutEffect,useId,useRef,useState,type ReactNode,type FormEvent} from 'react'
 import type {SkillFileMeta,SkillRef} from '../../plugin-rsi-eval/src/skill-import.ts'
-import type {ReplayReport} from '../../plugin-rsi-eval/src/replay-eval.ts'
+import type {ReplayReport,ReplayProgress} from '../../plugin-rsi-eval/src/replay-eval.ts'
 import {
  prepareSkillUpload,skillDisplayBytes,skillError,skillScopes,skillSelections,skillStateLabel,skillTextBlocks,
  type PreparedUpload,type SkillImportPreview,type SkillStored,type UploadKind,
@@ -16,9 +16,9 @@ type Shared={call:SkillSettingsCall;signal:AbortSignal|undefined;quarantined:boo
 type FileView=SkillFileMeta&{encoding:'utf-8'|'base64';content:string}
 type BundleDetail=SkillStored&{files:SkillFileMeta[]}
 type Candidate={candidateId:string;taskId:string|null;sourceKind:string;summary:string;draftMarkdown:string;status:string}
-type Proposal={proposalId:string;skillId:string;status:string;revision:number;suiteId:string;publishedVersion:number|null}
+type Proposal={proposalId:string;importScope?:string;skillId:string;status:string;revision:number;suiteId:string;publishedVersion:number|null}
 type ReplayList={candidates:Candidate[];proposals:Proposal[];suites:{suiteId:string;caseCount:number}[]}
-type Report={status:string;revision:number;draftMarkdown:string;report:ReplayReport|null}
+type Report={evalBlockedReason?:'ops_physical_wire_unavailable';progress?:ReplayProgress;proposalId:string;reviewDigest:string;evalTarget:string;status:string;revision:number;draftMarkdown:string;report:ReplayReport|null}
 type Memory={title:string;memoryId:string;reviewState:string;pinned:boolean}
 const uri=(method:string)=>'cluskit.rsi/'+method
 const bundleKey=(row:SkillRef)=>row.skillId+'@'+row.version
@@ -249,92 +249,175 @@ function Viewer({shared,row,versions,onClose,onChanged}:{shared:Shared;row:Skill
 const defaultSuite={id:'',goal:'',prompt:'',scope:'',required:'',forbidden:'',holdout:''}
 const byLine=(s:string)=>s.split(/\r?\n/u).map(v=>v.trim()).filter(Boolean)
 function ReplaySettings({shared,state,bundles,reload}:{shared:Shared;state:ReplayList|null;bundles:SkillStored[];reload:()=>void}){
- const [selected,setSelected]=useState(''),[edition,setEdition]=useState<Report|null>(null),[copy,setCopy]=useState(false)
+ const [selected,setSelected]=useState(''),[loaded,setEdition]=useState<Report|null>(null),[copy,setCopy]=useState(false)
  const [work,setWork]=useState(false),[message,setMessage]=useState<string|null>(null)
  const [newCandidate,setNewCandidate]=useState(''),[newSuite,setNewSuite]=useState(''),[newId,setNewId]=useState(''),[draft,setDraft]=useState('')
- const [suite,setSuite]=useState(defaultSuite),[confirm,setConfirm]=useState(false)
+ const [suite,setSuite]=useState(defaultSuite),[confirmed,setConfirm]=useState<Report|null>(null)
+ const [importKey,setImportKey]=useState('')
+ const drafts=bundles.filter(b=>b.reviewState==='draft'&&!bundles.some(v=>v.skillId===b.skillId&&v.version>b.version))
+ const fromImport=drafts.find(b=>bundleKey(b)===importKey)
  const current=state?.proposals.find(p=>p.proposalId===selected)
  const stale=current?bundles.find(b=>b.skillId===current.skillId&&b.reviewState==='stale'):undefined
+ const pending=useRef<AbortController|null>(null)
+ const edition=current&&loaded?.proposalId===current.proposalId&&loaded.revision===current.revision&&
+   loaded.status===current.status&&(!loaded.report||loaded.report.proposalId===current.proposalId)?loaded:null
+ const confirm=confirmed!==null&&edition===confirmed
+ const locked=work||shared.quarantined||confirm
+ useLayoutEffect(()=>{
+  setWork(false);setEdition(null);setConfirm(null);setCopy(false)
+  return ()=>{pending.current?.abort();pending.current=null}
+ },[shared.signal,shared.call,shared.quarantined])
+ function selectProposal(value:string){
+  if(locked||pending.current)return
+  setEdition(null);setConfirm(null);setCopy(false);setMessage(null);setSelected(value)
+ }
  useEffect(()=>{
-  if(!selected)return
+  if(!current)return
   const c=new AbortController(),signal=localSignal(shared.signal,c.signal)
-  setEdition(null);setConfirm(false)
-  void shared.call<Report>(uri('getReplayReport'),{proposalId:selected},signal).then(r=>{if(!signal.aborted)setEdition(r)},e=>{if(!signal.aborted)setMessage(skillError(e))})
+  setEdition(null);setConfirm(null);setCopy(false)
+  void shared.call<Report>(uri('getReplayReport'),{proposalId:current.proposalId},signal).then(r=>{
+   if(signal.aborted)return
+   if(r.proposalId!==current.proposalId||r.revision!==current.revision||r.status!==current.status||
+      r.report&&r.report.proposalId!==current.proposalId||!/^([a-f0-9]{64})$/u.test(r.reviewDigest)){
+    setMessage(skillError('rsi_review_changed'));return
+   }
+   setEdition(r)
+  },e=>{if(!signal.aborted)setMessage(skillError(e))})
   return ()=>c.abort()
- },[selected,current?.revision,shared.signal,shared.call])
- const eligible=edition?.status==='ready_to_sign'&&edition.report?.eligible===true
- async function doWork(fn:()=>Promise<void>){
-  if(work||shared.quarantined)return
-  setWork(true);setMessage(null)
-  try{await fn()}catch(e){setMessage(skillError(e))}finally{setWork(false)}
+ },[current,shared.signal,shared.call,shared.quarantined])
+ const progress=edition?.progress
+ const eligible=edition?.status==='ready_to_sign'&&edition.report?.eligible===true&&(!progress||progress.state==='legacy')
+ async function doWork(fn:(signal:AbortSignal)=>Promise<void>,signing=false){
+  if(work||pending.current||shared.quarantined||shared.signal?.aborted||confirm&&!signing)return
+  const c=new AbortController(),signal=localSignal(shared.signal,c.signal)
+  pending.current=c;setWork(true);setMessage(null)
+  try{await fn(signal)}catch(e){if(!signal.aborted)setMessage(skillError(e))}
+  finally{if(pending.current===c){pending.current=null;setWork(false)}}
  }
  async function create(e:FormEvent){
   e.preventDefault()
   if(!newCandidate||!newSuite){setMessage('请选择来源经验和评测用例。');return}
-  await doWork(async()=>{
-   const meta=await shared.call<{revision:number}>(uri('getEvalPolicy'),{},shared.signal)
-   const r=await shared.call<{proposalId:string}>(uri('createProposal'),{candidateId:newCandidate,skillId:newId.trim(),draftMarkdown:draft,suiteId:newSuite,expectedPolicyRevision:meta.revision},shared.signal)
+  await doWork(async signal=>{
+   const meta=await shared.call<{revision:number}>(uri('getEvalPolicy'),{},signal)
+   signal.throwIfAborted()
+   const r=await shared.call<{proposalId:string}>(uri('createProposal'),{candidateId:newCandidate,skillId:newId.trim(),draftMarkdown:draft,suiteId:newSuite,expectedPolicyRevision:meta.revision},signal)
+   signal.throwIfAborted()
    setSelected(r.proposalId);reload();setMessage('已建立评测提案，尚未生效。')
+  })
+ }
+ async function proposeImport(e:FormEvent){
+  e.preventDefault()
+  if(!fromImport||!newSuite)return
+  await doWork(async signal=>{
+   const meta=await shared.call<{revision:number}>(uri('getEvalPolicy'),{},signal)
+   signal.throwIfAborted()
+   const r=await shared.call<{proposalId:string}>(uri('createImportProposal'),{
+    ...skillRef(fromImport),revision:fromImport.revision,sourceSha256:fromImport.sourceSha256,
+    suiteId:newSuite,expectedPolicyRevision:meta.revision,
+   },signal)
+   signal.throwIfAborted()
+   setSelected(r.proposalId);reload();setMessage('已固定导入正文和评测用例，请核对后运行评测。')
   })
  }
  async function freeze(e:FormEvent){
   e.preventDefault()
-  await doWork(async()=>{
+  await doWork(async signal=>{
    await shared.call(uri('freezeSuite'),{suiteId:suite.id.trim(),cases:[{goal:suite.goal,prompt:suite.prompt,scope_label:suite.scope,
-    required_text:byLine(suite.required),forbidden_reuse:byLine(suite.forbidden),holdout_task_ids:byLine(suite.holdout)}]},shared.signal)
+    required_text:byLine(suite.required),forbidden_reuse:byLine(suite.forbidden),holdout_task_ids:byLine(suite.holdout)}]},signal)
+   signal.throwIfAborted()
    setNewSuite(suite.id.trim());setSuite(defaultSuite);reload();setMessage('已冻结留出用例。')
   })
  }
  async function replay(){
-  if(!current||!edition)return
-  await doWork(async()=>{
-   const r=await shared.call<{revision:number;report:ReplayReport}>(uri('runReplay'),{proposalId:current.proposalId,revision:edition.revision},shared.signal)
-   setEdition({...edition,...r,status:r.report.eligible?'ready_to_sign':'rejected'});reload();setMessage('离线三组评测已结束。')
+  if(!current||!edition||edition.evalBlockedReason||locked)return
+  await doWork(async signal=>{
+   let r:{revision:number;report:ReplayReport}
+   try{
+    r=await shared.call<typeof r>(uri('runReplay'),{proposalId:edition.proposalId,revision:edition.revision},signal)
+   }catch(e){
+    signal.throwIfAborted()
+    // A lost RPC reply is not evidence that no model requests were sent.
+    setEdition(null);setConfirm(null);reload();setMessage(e instanceof Error&&e.message.includes('ops_physical_wire_unavailable')?skillError(e):'未收到完整评测结果，请刷新核对本轮进度。')
+    return
+   }
+   signal.throwIfAborted()
+   // Never graft an async reply onto another selection. Only the next
+   // server-read matching proposal and revision may become signable.
+   setEdition(null);setConfirm(null);reload()
+   if(r.report.proposalId!==edition.proposalId||r.revision!==edition.revision+1)throw Error('rsi_review_changed')
+   setMessage('三组模型文本评测已结束。')
   })
  }
  async function sign(){
   if(!current||!edition||!eligible||!confirm)return
-  await doWork(async()=>{
-   if(stale)await shared.call(uri('clearStale'),{...skillRef(stale),revision:stale.revision,proposalId:current.proposalId,proposalRevision:edition.revision},shared.signal)
-   else await shared.call(uri('signProposal'),{proposalId:current.proposalId,revision:edition.revision},shared.signal)
-   setConfirm(false);reload();setMessage('人工签核已完成。可以在对应版本中选择为助手启用。')
-  })
+  const {proposalId,revision,reviewDigest}=edition
+  await doWork(async signal=>{
+   if(stale)await shared.call(uri('clearStale'),{...skillRef(stale),revision:stale.revision,proposalId,proposalRevision:revision,reviewDigest},signal)
+   else await shared.call(uri('signProposal'),{proposalId,revision,reviewDigest},signal)
+   signal.throwIfAborted()
+   setEdition(null);setConfirm(null);reload();setMessage('人工签核已完成。可以在对应版本中选择为助手启用。')
+  },true)
  }
- return <section className="cluskit-sk-group" aria-label="Skill 提案与离线评测">
-  <h3>提案与离线评测</h3>
-  <p>从对话纠正或任务验收中提取经验。三组评测固定使用同一模型，不调用工具。</p>
-  {state?.proposals.length?<div className="cluskit-sk-field"><span>提案</span><DshSelect label="提案" value={selected} onChange={setSelected}
-   options={[{value:'',label:'选择待核对提案'},...state.proposals.map(p=>({value:p.proposalId,label:p.skillId+' · 第 '+p.revision+' 版'}))]}/></div>:
-   state&&<p>暂无提案。选择已有经验和冻结用例即可建立提案。</p>}
+ return <section className="cluskit-sk-group" aria-label="Skill 提案与模型文本评测">
+  <h3>提案与模型文本评测</h3>
+  <p>导入草稿与任务经验分别建立提案。评测通过后仍需人工签核。</p>
+  {drafts.length>0&&<SettingsDisclosure className="cluskit-sk-details" title="从导入草稿建立提案">
+   <form onSubmit={proposeImport} className="cluskit-sk-form">
+    <p>仅评测、签发 SKILL.md 正文。附带脚本或资源的包请另行导入单文件。签核后仍需手动启用，不增加工具权限。</p>
+    <div className="cluskit-sk-field"><span>导入草稿</span><DshSelect label="导入草稿" value={fromImport?importKey:''} disabled={locked}
+     options={[{value:'',label:'选择最新草稿'},...drafts.map(b=>({value:bundleKey(b),label:b.scopeLabel+' · v'+b.version}))]} onChange={setImportKey}/></div>
+    {fromImport&&<p>修订 {fromImport.revision} · 原件 SHA-256 <code title={fromImport.sourceSha256}>{short(fromImport.sourceSha256)}</code></p>}
+    <div className="cluskit-sk-field"><span>导入评测套件</span><DshSelect label="导入评测套件" value={newSuite} disabled={locked}
+     options={[{value:'',label:'选择同范围的冻结用例'},...(state?.suites.map(x=>({value:x.suiteId,label:x.suiteId+'（'+x.caseCount+' 例）'}))??[])]} onChange={setNewSuite}/></div>
+    <Button type="submit" variant="primary" disabled={locked||!fromImport||!newSuite}>建立导入提案</Button>
+   </form>
+  </SettingsDisclosure>}
+  {state?.proposals.length?<div className="cluskit-sk-field"><span>提案</span><DshSelect label="提案" value={selected} disabled={locked} onChange={selectProposal}
+   options={[{value:'',label:'选择待核对提案'},...state.proposals.map(p=>({value:p.proposalId,label:(p.importScope?'导入 · '+p.importScope:p.skillId)+' · '+p.suiteId+' · '+p.proposalId.slice(0,8)}))]}/></div>:
+   state&&<p>暂无提案。选择导入草稿或已有经验，并指定冻结用例。</p>}
   {edition&&<div className="cluskit-sk-report">
+   {current?.importScope&&<><p>已固定的导入正文 · {current.importScope} · {current.suiteId}</p><Preview source={edition.draftMarkdown}/></>}
+   {progress&&<div role="status">
+    {progress.state==='legacy'?<p>旧版没有逐组发送记录，不能确认哪些组已计费。已禁用重跑，请核对原模型记录。</p>:<>
+     {progress.total>0&&<p>本轮已记录 {progress.completed} / {progress.total} 组结果。</p>}
+     {progress.state==='running'&&<p>评测执行中，请刷新查看进度。</p>}
+     {progress.state==='resume'&&<p>{progress.completed===progress.total?'各组均已记录，仅需汇总，不再调用模型。':'继续时只发送尚未发出的组。'}</p>}
+     {progress.state==='changed'&&<p>评测条件、助手身份或恢复代际已变化，不能沿用本轮结果。请核对原提案和模型记录。</p>}
+     {progress.state==='unresolved'&&progress.unresolved&&<p>用例 {progress.unresolved.caseNumber} 的 {progress.unresolved.arm} 组结果待核对，可能已计费。请按原模型及时间 {new Date(progress.unresolved.reservedAt).toLocaleString()} 核对服务方记录，刷新查看本地回执。当前无原请求查询接口，不重发、不签核。本地记录号：<code>{progress.unresolved.localId}</code></p>}
+    </>}
+    {edition.report&&<p>{progress.state==='legacy'?'以下是旧版已保存的完整报告。':'以下为上次完整报告，不是本轮结果。'}</p>}
+   </div>}
+   {edition.status==='rejected'&&<p role="status">评测未通过，未签发或启用。</p>}
    {edition.report?<><div className="cluskit-sk-metrics">{(['A','B','C'] as const).map((arm,i)=><div key={arm}><strong>组 {arm} · {['无经验基线','现行策略','候选策略'][i]}</strong>
     <span>通过 {edition.report!.passCount[arm]} / {edition.report!.totalCases}</span></div>)}</div>
     <p>候选方案改善 {edition.report.positivePairs} 项 · 退步 {edition.report.regressionPairs} 项 · 违规复用 {edition.report.forbiddenHits} 项</p>
     <SettingsDisclosure title="逐例结果"><table><thead><tr><th>用例</th><th>组 A</th><th>组 B</th><th>组 C</th></tr></thead><tbody>
-     {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></SettingsDisclosure></>:<p>还没有完整的离线评测结果。</p>}
-   <div className="cluskit-sk-line"><Button variant="outline" disabled={work||shared.quarantined||!['pending_eval','ready_to_sign','rejected'].includes(edition.status)} onClick={()=>void replay()}>{edition.report?'重跑离线评测':'运行离线评测'}</Button>
+     {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></SettingsDisclosure></>:<p>还没有完整的模型文本评测结果。</p>}
+   <p className="cluskit-sk-note">评测模型：{edition.evalTarget||'未确定'}。{progress?'完整评测每例 3 组':'每例向该模型发送 3 次请求'}，按组包含用例目标与输入、适用的现行 Skill 正文及候选正文。模型可能位于外部，可能产生费用。不发送原始包，不调用工具或执行现场命令。</p>
+   {edition.evalBlockedReason&&<p role="status">{skillError(edition.evalBlockedReason)}</p>}
+   <div className="cluskit-sk-line"><Button variant="outline" disabled={locked||!!edition.evalBlockedReason||!!progress&&progress.state!=='resume'||!edition.evalTarget||!['pending_eval','ready_to_sign','rejected'].includes(edition.status)} onClick={()=>void replay()}>{progress?.state==='resume'?(progress.completed===progress.total?'汇总已完成的评测':'继续未发送的组'):edition.report?'重跑模型文本评测':'运行模型文本评测'}</Button>
     <Button variant="outline" onClick={()=>setCopy(true)}>预览 SKILL.md</Button>
-    <Button variant="outline" disabled={work||shared.quarantined||!eligible} onClick={()=>setConfirm(true)}>{stale?'复审生效':'签核生效'}</Button></div>
-   {confirm&&<div className="cluskit-sk-confirm"><strong>确认签核这个版本？</strong><Button variant="outline" onClick={()=>setConfirm(false)}>取消</Button>
+    <Button variant="outline" disabled={locked||!eligible} onClick={()=>setConfirm(edition)}>{stale?'复审生效':'签核生效'}</Button></div>
+   {confirm&&eligible&&<div className="cluskit-sk-confirm"><strong>确认签核这个版本？<small> {edition.proposalId.slice(0,8)} · r{edition.revision} · {short(edition.reviewDigest)}</small></strong><Button variant="outline" disabled={work} onClick={()=>setConfirm(null)}>取消</Button>
     <Button variant="outline" disabled={work||shared.quarantined||!eligible} onClick={()=>void sign()}>确认签核</Button></div>}
   </div>}
   {copy&&edition&&<Modal title="提案 SKILL.md 预览" onClose={()=>setCopy(false)}><Preview source={edition.draftMarkdown}/></Modal>}
   <SettingsDisclosure className="cluskit-sk-details" title="从经验建立提案"><form onSubmit={create} className="cluskit-sk-form">
-   <div className="cluskit-sk-field"><span>来源经验</span><DshSelect label="来源经验" value={newCandidate} disabled={work||shared.quarantined}
+   <div className="cluskit-sk-field"><span>来源经验</span><DshSelect label="来源经验" value={newCandidate} disabled={locked}
     options={[{value:'',label:'选择来源'},...(state?.candidates.map(c=>({value:c.candidateId,label:c.summary}))??[])]}
     onChange={value=>{setNewCandidate(value);setDraft(state?.candidates.find(x=>x.candidateId===value)?.draftMarkdown??'')}}/></div>
-   <div className="cluskit-sk-field"><span>评测套件</span><DshSelect label="评测套件" value={newSuite} disabled={work||shared.quarantined}
+   <div className="cluskit-sk-field"><span>评测套件</span><DshSelect label="评测套件" value={newSuite} disabled={locked}
     options={[{value:'',label:'选择评测用例'},...(state?.suites.map(x=>({value:x.suiteId,label:x.suiteId+'（'+x.caseCount+' 例）'}))??[])]}
     onChange={setNewSuite}/></div>
    <label>Skill 名称 <SettingsInput required maxLength={80} value={newId} onChange={e=>setNewId(e.target.value)}/></label>
    <label>候选 Skill 正文<SettingsTextarea required rows={4} maxLength={48000} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
-   <Button type="submit" variant="primary" disabled={work||shared.quarantined||!newCandidate||!newSuite}>建立提案</Button>
+   <Button type="submit" variant="primary" disabled={locked||!newCandidate||!newSuite}>建立提案</Button>
   </form></SettingsDisclosure>
   <SettingsDisclosure className="cluskit-sk-details" title="冻结新的评测用例"><form className="cluskit-sk-form" onSubmit={freeze}>
    {([['id','套件名称',true],['goal','本例目标',true],['prompt','发给评测模型的输入',true],['scope','专业范围',true],['required','必须命中（每行一项）',true],['forbidden','禁止复用（每行一项）',false],['holdout','留出的真实任务 ID（每行一项）',false]] as const).map(([key,label,required])=>
     <label key={key}>{label}{['prompt','required','forbidden','holdout'].includes(key)?<SettingsTextarea required={required} rows={2} value={suite[key]} onChange={e=>setSuite(v=>({...v,[key]:e.target.value}))}/>:
     <SettingsInput required={required} value={suite[key]} onChange={e=>setSuite(v=>({...v,[key]:e.target.value}))}/>}</label>)}
-   <Button type="submit" variant="primary" disabled={work||shared.quarantined}>冻结用例</Button>
+   <Button type="submit" variant="primary" disabled={locked}>冻结用例</Button>
   </form></SettingsDisclosure>
   <Notes value={work?'操作正在进行…':message}/>
  </section>

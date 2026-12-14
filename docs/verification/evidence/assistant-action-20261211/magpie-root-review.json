@@ -1,0 +1,43 @@
+{
+  "offline": true,
+  "scope": "Independent saved HTTP bytes/hash and current Worker index→wire/selection/manifest checks; no new requests",
+  "originals": {
+    "magpie-mxflash-length-first.json": "a5d820b4ea2ee0af6b35ffda5b0cf7e78531fc86d6d29cb32e9285bcd044edc9",
+    "magpie-declared-reasoning.json": "16a93fe045edd281544e7aeffed1d01d6ea2358369162a662cb4952db80b3148"
+  },
+  "scenes": [
+    {
+      "model": "group/mxflash",
+      "status": "failed",
+      "error": "Provider finish: length",
+      "requests": 1,
+      "workerCharges": 0,
+      "workerUnknown": 0,
+      "workerReserved": 0,
+      "routerCharges": 1,
+      "routerUnknown": 0
+    },
+    {
+      "model": "group/deekseek-flash",
+      "status": "passed",
+      "error": null,
+      "requests": 6,
+      "workerCharges": 5,
+      "workerUnknown": 4,
+      "workerReserved": 103317,
+      "routerCharges": 1,
+      "routerUnknown": 0
+    },
+    {
+      "model": "workbuddy/deepseek-v4.1-flash",
+      "status": "passed",
+      "error": null,
+      "requests": 6,
+      "workerCharges": 5,
+      "workerUnknown": 4,
+      "workerReserved": 96989,
+      "routerCharges": 1,
+      "routerUnknown": 1
+    }
+  ]
+}

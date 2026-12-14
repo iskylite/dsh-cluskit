@@ -1,0 +1,130 @@
+{
+  "reviewer": "root",
+  "schemaVersion": 24,
+  "node": "24.22.3",
+  "dsh": "0.2.3-alpha.4",
+  "fullVitest": {
+    "files": 128,
+    "tests": 1029,
+    "failed": 0,
+    "seconds": 67.83,
+    "log": "assistant-schema24-p7-full-accepted.log"
+  },
+  "typecheck": 0,
+  "build": 0,
+  "diffCheck": 0,
+  "agentArchivedEvidenceHashesVerified": true,
+  "sourceReadReview": [
+    "minimal native DSH assembly and static pi-ai Loader only",
+    "single RuntimeOwner and original RSI Skill guard",
+    "all-stage shutdown attempted; owner released last",
+    "durable exact-key controls, CAS and atomic settlement",
+    "UI projection only for loaded display; no root writer in daemon",
+    "definitive rejected receipt releases client slot, unknown keeps exact original body/key",
+    "release payload requires cognition.mjs"
+  ],
+  "localAcceptanceScope": "real DSH/SQLite/owner UI RPC/daemon CLI/native writer; loopback model protocol, not real Magpie or hardware",
+  "formal205MetadataOnly": {
+    "version": "0.1.1-acceptance-27.20261211+workspacef621a44829d0",
+    "calls": 10,
+    "allResponseBytesAndHashesVerified": true,
+    "businessToolCalls": 0,
+    "jobs": 0,
+    "connectionsClosed": true
+  },
+  "rootRegression": {
+    "files": 2,
+    "tests": 8,
+    "reason": "exact two projection/followup observers and disposal; rejected/unknown client receipt distinction"
+  },
+  "remaining": [
+    "configuration change/canary/compensation producer",
+    "serving adapter and business probe/stable-window flow",
+    "complete incident repair/recovery and T49/T50",
+    "experience Worker and executable Skill isolated validation",
+    "Watchdog diagnostic DSH model, full release and field backup/restore",
+    "hardware acceptance window coordination; previous owner thread archived"
+  ],
+  "currentSourceFiles": {
+    "packages/bundle-cluskit/control-plane.mjs": {
+      "bytes": 4175,
+      "sha256": "c8d34f24d1544487f8947fff30ea4c86c8f6c8b1ce1f73f0371730f7ad3939f1"
+    },
+    "packages/bundle-cluskit/cognition.mjs": {
+      "bytes": 6031,
+      "sha256": "29e76a8b835f67c064b98bc36a690e738e2436f161d7aa997136fb50550904ca"
+    },
+    "packages/bundle-cluskit/package.json": {
+      "bytes": 1042,
+      "sha256": "625f1ee5f0ca93ab93eed47e895a254b79f829a2c9566775c6940c940b5d8e9a"
+    },
+    "packages/plugin-ops-store/src/control-plane.ts": {
+      "bytes": 4179,
+      "sha256": "5a582d8196d1648cca15a34425c57326d6677d0c858d1f3d81d5e2b6b86df8e4"
+    },
+    "packages/plugin-ops-store/src/index.ts": {
+      "bytes": 8142,
+      "sha256": "610c21caa6b0b95b7f77c559a36676d9eac17384c129138fe0f965526119e347"
+    },
+    "packages/plugin-ops-store/src/router-state.ts": {
+      "bytes": 41778,
+      "sha256": "d7cdda81f1fd9270cd7696c275f74e4cf2387df9c7550d03c7b7d8654590491b"
+    },
+    "packages/plugin-ops-store/src/restore.ts": {
+      "bytes": 27683,
+      "sha256": "2d8df38461b19ab6db6b97725c5305fb8a6893eb9be36651bf8df5894e2c870b"
+    },
+    "packages/plugin-ops-ui/src/assistant-cognition.ts": {
+      "bytes": 1010,
+      "sha256": "46f75e8418f7bcda1ebedb03b0c31053985ac0cc98a8b88a1854e830571f14de"
+    },
+    "packages/plugin-ops-ui/src/assistant-router.ts": {
+      "bytes": 26506,
+      "sha256": "2a709bd5521c7afc7b61ec7a7373339efe2279778b762f2882870036895ad8e7"
+    },
+    "packages/plugin-ops-ui/src/assistant-workers.ts": {
+      "bytes": 27467,
+      "sha256": "ad87b8b65ef5a70de65d123899038541e6f0bce0d234321ce23dd54f50d47d3a"
+    },
+    "packages/plugin-ops-ui/src/assistant-admission.ts": {
+      "bytes": 11978,
+      "sha256": "5221911536ac3c235d7afcd23e551ab0ee64666e8ce3e41cff8759198414d1e2"
+    },
+    "packages/plugin-ops-ui/src/host.ts": {
+      "bytes": 19783,
+      "sha256": "829f6978ba3ba390ac90bace8b3fb443e4fe68d7b296b9198231c74d77d0c312"
+    },
+    "packages/plugin-ops-ui/client/assistant-recovery.tsx": {
+      "bytes": 7898,
+      "sha256": "526e5a066db647b9a8f49d024d7d42dd30b9044cea0171360680ed0a93875b39"
+    },
+    "packages/plugin-cluskit-ops/src/incidents.ts": {
+      "bytes": 26871,
+      "sha256": "a77bb08ec8e880b25dc2fcb8af2f3d159862d8ebc473143428217d59b232aad1"
+    },
+    "packages/plugin-ops-store/src/error-catalog.ts": {
+      "bytes": 16532,
+      "sha256": "c876c8f2db018748a677187e0e3aff95399a634cfaffa4ff6763dcbe9dc22560"
+    },
+    "scripts/stage-release.mjs": {
+      "bytes": 6822,
+      "sha256": "18574d922dbd5a6a31ee857304ca446860364acfc05df215dc29f8223ff4ee3d"
+    },
+    "tests/p1-desktop-control-plane.test.ts": {
+      "bytes": 8883,
+      "sha256": "3f279c1cd74d656405c7e803db7e18591c98e0440b203b8756fe31e52ac17c9d"
+    },
+    "tests/assistant-recovery.test.ts": {
+      "bytes": 5722,
+      "sha256": "58b78b04081843a28f96476c470b5657d0e3ff6d768bc47c36fdc6aab32e771f"
+    },
+    "tests/m12-release.test.ts": {
+      "bytes": 7049,
+      "sha256": "6dbdc371b8e1a22d13ab84fadd1c838d01f8b0e5548989da58893738e19034e8"
+    },
+    "tests/m7-incidents.test.ts": {
+      "bytes": 23471,
+      "sha256": "004a8a9208f32c983dd140dab4435467cb8a2b0a28b3cd0786388f9402ce301e"
+    }
+  }
+}

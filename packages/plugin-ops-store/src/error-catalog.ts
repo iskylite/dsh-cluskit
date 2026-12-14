@@ -4,6 +4,18 @@ const copy=(title:string,cause:string,action:string):OpsErrorCopy=>({title,cause
 const transportAction='请检查连接，再到「受控 MCP」测试连接。'
 export const opsErrorCatalog={
  incident_serving_adapter_unavailable:copy('实际服务恢复尚未接通','独立健康检查已通过，但缺少调度准入、业务探针和稳定窗口的核验。','请保留维护责任，接通并核验实际服务恢复后再关单。'),
+ transport_timeout:copy('连接检查超时','12 秒内未完成连接检查。','请检查网络连接和服务响应时间。'),
+ stdio_start_failed:copy('本地 MCP 程序启动失败','无法启动指定的可执行文件。','请检查文件路径和执行权限。'),
+ invalid_mcp_stream:copy('MCP 数据格式错误','服务返回了无法解析的消息。','请确认服务使用 Stdio 模式，日志应输出到标准错误流。'),
+ MCP_PROTOCOL_ERROR:copy('MCP 协议错误','服务返回了协议错误。','请核对服务版本和启动参数。'),
+ mcp_check_failed:copy('MCP 检查失败','未能确定具体原因。','请按失败阶段核对配置和宿主日志。'),
+ secret_in_tool_catalog:copy('工具目录包含凭据','已阻止导入敏感信息。','请从工具定义中移除凭据后重新同步。'),
+ system_proxy_unavailable:copy('系统代理不可用','未找到可用的 HTTP 或 HTTPS 代理。','请检查系统代理配置，或关闭此服务的「使用系统代理」。'),
+ system_proxy_failed:copy('系统代理连接失败','无法通过代理建立连接。','请检查代理是否运行并允许访问目标地址和端口。'),
+ ssh_client_init_failed:copy('SSH 客户端初始化失败','本机无法创建 SSH 客户端，尚未连接此主机。','请检查插件的 ssh2 依赖与宿主运行环境。'),
+ ssh_agent_unavailable:copy('SSH 代理不可用','宿主进程未找到 SSH_AUTH_SOCK。','请检查 SSH Agent 是否运行，或选择其他认证方式。'),
+ ssh_private_key_invalid:copy('SSH 私钥解析失败','客户端无法读取所选私钥。','请核对私钥格式及解密口令。'),
+ invalid_credential_envelope:copy('已保存的凭据无法读取','当前实例无法解密已保存的凭据。','请核对实例环境并重新配置该连接的凭据。'),
  ssh_transport_failed:copy('SSH 连接失败','连接未建立或已中断。',transportAction),
  ssh_transport_closed:copy('SSH 连接已关闭','SSH 对端关闭了连接。',transportAction),
  ssh_host_key_untrusted:copy('SSH 主机身份未通过核验','主机密钥与已配置的信任依据不一致，或信任文件不可用。','请通过可信渠道核对相应主机的指纹或 known_hosts。'),
@@ -47,17 +59,17 @@ export const opsErrorCatalog={
  assistant_task_scope_denied:copy('任务不属于当前助手','指定任务与当前个人助手的归属不一致。','请在对应助手中补充该任务，或重新委托新工作。'),
  stale_task_revision:copy('任务版本已变化','补充消息引用的要求或控制版本已经过期。','请刷新任务详情，核对当前要求后重新提交。'),
  assistant_admission_unavailable:copy('助手受理服务未就绪','持久输入服务尚未装配完成。','请检查运行服务状态后重试；不要改用旧聊天入口提交运维工作。'),
- assistant_router_unavailable:copy('协调判断暂不可用','原文已保存，本次模型判断没有完成。','请检查模型设置后使用“继续判断”。'),
- assistant_router_input_budget:copy('本批输入超出协调预算','完整原文与输出预留无法装入当前模型窗口。','请选择更大窗口的协调模型，或拆分这项委托。'),
- router_batch_indeterminate:copy('原协调判断仍待核对','先前请求已经发送但没有可确认的决定，系统未自动重发。','请在助手时间线核对并结束原判断，再明确选择是否继续判断。'),
- stale_router_epoch:copy('协调执行归属已变化','这条请求引用的会话代际或认知执行权已失效。','请查看当前助手状态，旧结果只保留为证据。'),
+ assistant_router_unavailable:copy('暂时无法回复','消息已保存，助手尚未处理。','请检查模型设置，再从消息下方重试。'),
+ assistant_router_input_budget:copy('消息过长','消息和相关资料超过当前模型能读取的长度。','请分成几条消息发送。'),
+ router_batch_indeterminate:copy('消息发送中断','未能确认结果，系统没有自动重试。','请从原消息下方查看发送记录。'),
+ stale_router_epoch:copy('请求已失效','助手会话或模型设置已变化。','请查看最新消息，确认是否需要重新发送。'),
  router_reference_drift:copy('查询依据已变化','已读取的任务、控制版本或查询成员不再与当前记录一致。','请重新查询当前记录后再决定。'),
- router_budget_exhausted:copy('本批协调预算已用尽','实际发送与未确认用量的累计预留达到本批上限。','请核对用量和未明请求，不能靠轮换会话重置额度。'),
- router_attempt_not_unknown:copy('原判断已不处于待核对状态','该批次已被处理，或当前引用不能支持本次核对。','请刷新助手时间线后查看原回执。'),
+ router_budget_exhausted:copy('本次处理已达上限','助手没有取得完整结果。','请查看发送记录，再决定是否重试。'),
+ router_attempt_not_unknown:copy('请求状态已变化','这次请求已经结束或无法继续操作。','请刷新消息记录。'),
  router_context_scope_denied:copy('查询引用不属于当前协调范围','来源、批次或对象关联不能支持这次读取。','请通过当前助手重新查询，使用返回的有效引用。'),
  router_query_validation_unavailable:copy('查询核验服务未就绪','当前宿主无法核验已保存查询的来源与版本。','请检查运行服务，原输入和查询证据会保留。'),
- assistant_projection_writer_unavailable:copy('时间线投影等待写入','持久输入已保存，但当前进程尚不能写入展示会话。','请检查是否另一个进程持有该会话；恢复后会按固定消息编号补投。'),
- assistant_projection_not_persisted:copy('时间线投影尚未落盘','展示会话未确认持久写入，原输出仍留在待投递队列。','请检查本地存储状态后重新打开助手。'),
+ assistant_projection_writer_unavailable:copy('消息暂时无法显示','内容已保存，当前无法更新会话。','请重新打开助手，无需重复提交。'),
+ assistant_projection_not_persisted:copy('消息暂时无法显示','内容已保存，但会话写入尚未完成。','请检查本地存储后重新打开助手，无需重复提交。'),
  assistant_runtime_unavailable:copy('任务执行服务未就绪','当前宿主尚未装配任务运行时。','请检查运行服务，原任务和输入会保留。'),
  runtime_budget_exhausted:copy('任务模型预算已用尽','已确认用量与尚未确认的预留额度达到任务上限。','请先核对预算和未确认用量；后继执行不会重置原任务额度。'),
  runtime_control_changed:copy('任务控制已变化','执行引用的控制版本已失效。','请刷新任务详情，核对暂停、继续或停止状态。'),
@@ -87,6 +99,7 @@ const atom=(text:string,n:number)=>text.replace(/[\u0000-\u001f\u007f-\u009f\u20
 export function lookupOpsError(code:string):OpsErrorCopy|undefined{
  if(code.startsWith('ssh_transport_failed:')){
   const reason=code.slice('ssh_transport_failed:'.length)
+  if(reason==='AUTHENTICATION')return copy('SSH 认证失败','服务器拒绝了当前登录凭据。','请核对用户名、认证方式和密码或私钥。')
   const why=Object.hasOwn(transportReasons,reason)?transportReasons[reason]:undefined
   return why?{...opsErrorCatalog.ssh_transport_failed,cause:why}:opsErrorCatalog.ssh_transport_failed
  }

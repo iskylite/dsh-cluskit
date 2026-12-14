@@ -12,6 +12,17 @@ export function skillDisplayBytes(bytes:number){
 }
 export function skillError(error:unknown){
  const msg=error instanceof Error?error.message:String(error??'')
+ if(/rsi_eval_model_pending/u.test(msg))return '评测模型已保存，将在运维助手下一轮对话生效。生效后请重新建立提案。'
+ if(/rsi_eval_model_not_selected/u.test(msg))return '尚未选择评测模型。请在模型策略中选择并保存，下一轮运维助手对话生效后再建立提案。'
+ if(/rsi_missing_eval_policy|rsi_eval_policy_changed/u.test(msg))return '评测策略未生效或已变更。请刷新并核对当前评测模型。'
+ if(/ops_physical_wire_unavailable/u.test(msg))return '当前客户端无法核验评测模型的发送路径，暂不能发起文本评测。独立后台只处理问答和任务，不代发评测请求。已保存的报告仍可查看。'
+ if(/skill_scope_conflict/u.test(msg))return '此作用域已有其他来源的 Skill。请核对原 Skill，不能追加导入草稿。'
+ if(/rsi_replay_unresolved|rsi_replay_not_signable|rsi_replay_basis_changed/u.test(msg))return '本轮评测未核准，请刷新核对分组进度与原模型记录。'
+ if(/rsi_review_changed/u.test(msg))return '提案或评测结果已变化，请刷新并重新核对后签核。'
+ if(/rsi_import_source_changed/u.test(msg))return '原件或版本已变化。请刷新并核对最新草稿。'
+ if(/rsi_import_text_only/u.test(msg))return '仅支持单独的 SKILL.md。附带文件不参与文本评测和签核。'
+ if(/rsi_import_suite_mismatch/u.test(msg))return '请使用同一专业范围且未引用留出任务的独立用例，并检查禁止复用项。'
+ if(/rsi_invalid_or_sensitive_text/u.test(msg))return '正文或作用域包含不适合长期使用的内容，或超过 32 KiB。请核对原件。'
  if(/skill_body_size_invalid/u.test(msg))return 'Skill 正文不能为空，UTF-8 正文最多 32 KiB。请调整正文后重新签核或启用。'
  if(/preview_digest_mismatch|revision_conflict|already_saved|request_key_conflict/u.test(msg))return '内容、范围或版本已变化。已保留选择，请重新预检后再保存。'
  if(/quarantine/u.test(msg))return '恢复隔离期间只能查看，不能更改 Skill 或发起评测。'

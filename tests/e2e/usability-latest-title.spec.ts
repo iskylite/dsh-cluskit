@@ -132,8 +132,31 @@ test('Stage 4: ordinary Harness latest-only auxiliary title bytes, selection aud
   }finally{db.close()}
   // A retired assistant must have no operational scope or title injection.
   await expect(page.getByTestId('cluskit-policy')).toHaveCount(0)
+  // A retired, empty assistant has no ordinary workspace. Use the host's
+  // own workspace picker: rc.1 starts a fresh ordinary blank, not an ops
+  // grant on the retired display. Await its final ID before entering text.
+  const conversation=page.locator('[data-conversation-session]')
+  await expect(conversation).toHaveAttribute('data-conversation-session',assistant)
+  await expect(nativeComposer(page)).toHaveCount(0)
+  await conversation.getByRole('button',{name:/^(Choose workspace|选择工作区)$/iu}).click()
+  await page.getByRole('menuitem',{name:/Default workspace|默认工作区/iu}).click()
+  await expect(conversation).not.toHaveAttribute('data-conversation-session',assistant)
+  await expect(nativeComposer(page)).toBeVisible()
+  const fresh=await conversation.getAttribute('data-conversation-session')
+  if(!fresh)throw Error('Missing fresh ordinary Session')
+  expect([session,assistant,replaced.sessionId]).not.toContain(fresh)
   await send(C)
+  await expect(conversation).toHaveAttribute('data-conversation-session',fresh)
   await expect(page.getByText('旧会话普通回复',{exact:true})).toBeVisible({timeout:20_000})
+  await expect(conversation).toHaveAttribute('data-conversation-session',fresh)
+  const sent=async(id:string)=>(await log(p.home,id)).filter(e=>e.type==='user/message'&&bodyText(e.data.content).includes(C))
+  await expect.poll(()=>sent(fresh)).toHaveLength(1)
+  expect(await sent(assistant)).toHaveLength(0)
+  expect(await sent(replaced.sessionId)).toHaveLength(0)
+  await page.reload()
+  await expect(conversation).toHaveAttribute('data-conversation-session',fresh)
+  await expect(page.getByText('旧会话普通回复',{exact:true})).toBeVisible()
+  expect(await sent(fresh)).toHaveLength(1)
   const ordinary=peer.conversations.find(body=>body.includes(C))
   expect(ordinary).toBeTruthy()
   expect(ordinary).not.toContain(A);expect(ordinary).not.toContain(B)

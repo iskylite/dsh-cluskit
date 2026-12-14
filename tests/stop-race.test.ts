@@ -25,7 +25,7 @@ async function host(router=false,existing?:string){
  await ctx.plugin((await load('@deepseek-ai/dsh-session-data-persisted')).default)
  await ctx.plugin((await load('@deepseek-ai/dsh-system-prompt')).default,{personaPrefix:'assistant admission test'})
  await ctx.plugin(await load('@deepseek-ai/dsh-tool-registry-native'))
- await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default,{agents:[]})
+ await ctx.plugin((await load('@deepseek-ai/dsh-agent-loop')).default)
  await ctx.plugin(await load('@deepseek-ai/dsh-session-checkpoint-policy'))
  await ctx.plugin(Ops)
  if(router){
@@ -105,11 +105,11 @@ it('real Typert: delayed original stop request after actual offline generation c
   expect(state(fresh.ctx.cluskitDb,id)).toMatchObject({status:'cancelled',records:1,control_revision:2})
  }finally{await fresh.close();rmSync(root,{recursive:true,force:true})}
 })
-it('real Typert natural message and isolated Router proposal stop exactly one task',async()=>{
+for(const bound of [false,true])it('real Typert natural message and isolated Router stop proposal: '+(bound?'only the explicitly referenced task stops':'plain text alone cannot stop a task'),async()=>{
  const h=await host(true),db:Ops.OpsStore=h.ctx.cluskitDb
  try{
   const id=db.tasks.createTask('assistant','只停止 A'),other=db.tasks.createTask('assistant','保留 B')
-  const message={sessionId:'assistant',clientMessageId:'stop-local',content:'停止任务 A 的后续推进，不取消远端作业。'}
+  const message={sessionId:'assistant',clientMessageId:'stop-local',...bound?{referenceTaskId:id}:{},content:'停止任务 A 的后续推进，不取消远端作业。'}
   let calls=0
   class Local extends h.llm.LlmAdapter{
    async resolveModel(provider:string,id:string){return {provider,id,name:id,context:{contextWindow:32768},defaultMaxTokens:4096}}
@@ -127,10 +127,12 @@ it('real Typert natural message and isolated Router proposal stop exactly one ta
   await h.send('admitAssistant',message)
   await h.ctx.cluskitUi.admission.whenIdle()
   expect(calls).toBe(1)
-  expect(state(db,id)).toMatchObject({control_intent:'stop',control_revision:2,status:'cancelled',records:1})
+  expect(state(db,id)).toMatchObject(bound?{control_intent:'stop',control_revision:2,status:'cancelled',records:1}:
+   {control_intent:'run',control_revision:1,status:'active',records:0})
   expect(state(db,other)).toMatchObject({control_intent:'run',control_revision:1,status:'active',records:0})
   expect(db.readTx(tx=>tx.prepare('SELECT count(*) n FROM action_cancel_commands').get()!.n)).toBe(0)
-  expect(db.readTx(tx=>tx.prepare('SELECT reason FROM control_records WHERE task_id=?').get(id)!.reason)).toBe(message.content)
+  if(bound)expect(db.readTx(tx=>tx.prepare('SELECT reason FROM control_records WHERE task_id=?').get(id)!.reason)).toBe(message.content)
+  else expect(db.readTx(tx=>tx.prepare("SELECT json_extract(results_json,'$[0].kind') kind FROM assistant_decisions").all())).toEqual([{kind:'clarify'}])
  }finally{await h.close()}
 })
 it('rejects old/missing fences, rolls back on failure and cancels only the bound local turn after commit',async()=>{

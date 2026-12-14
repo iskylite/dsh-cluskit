@@ -4,7 +4,7 @@ import {benchmarkRouter,benchmarkInputCard} from './benchmark-intake-support.ts'
 import {join} from 'node:path'
 import {realpath,readFile,writeFile} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
-import {privateProfile,openWithAuth,startHost,nativeComposer} from './m9-support.ts'
+import {privateProfile,openWithAuth,startHost} from './m9-support.ts'
 import {openAssistant} from './m10-support.ts'
 import {arrangeG7Assistant} from './m12-g7-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
@@ -72,10 +72,11 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await expect.soft(pane).toBeFocused()
   expect.soft((await compact('wide')).focusInside).toBe(true)
   const draft='未提交，保留原草稿'
-  await nativeComposer(page).fill(draft)
+  const composer=page.getByRole('textbox',{name:'运维助手消息',exact:true})
+  await composer.fill(draft)
   await page.keyboard.press('Escape')
   await expect(pane).toBeVisible()
-  await expect(nativeComposer(page)).toContainText(draft)
+  await expect(composer).toHaveValue(draft)
   await page.setViewportSize({width:900,height:520})
   await review.scrollIntoViewIfNeeded()
   await pane.hover()
@@ -103,7 +104,7 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await openCardReview(page,cardId)
   await expect(review).toBeVisible()
   await expect(pane).toHaveAttribute('data-review-card',cardId)
-  await expect(nativeComposer(page)).toContainText(draft)
+  await expect(composer).toHaveValue(draft)
   await expect.soft(pane).toBeFocused()
   expect.soft((await compact('review-reopened')).focusInside).toBe(true)
   const collapse=page.locator('[data-sidebar-right-session]').getByRole('button',{name:'Collapse right sidebar',exact:true})
@@ -130,7 +131,11 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   const taskToggle=todo.getByRole('button',{name:/^任务/u})
   await expect(taskToggle).toBeVisible()
   if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
-  const row=todo.locator('li.cluskit-task-row').filter({hasText:saved.taskId}).getByRole('button',{name:/查看详情/u})
+  // The list exposes titles rather than raw IDs. Resolve this fixture's title
+  // and still assert the selected task ID on the opened pane below.
+  const title=query('SELECT id,title FROM tasks').find(item=>item.id===saved.taskId)?.title
+  expect(title).toBeTruthy()
+  const row=todo.getByRole('button',{name:'查看详情：'+title,exact:true})
   await row.click()
   const detail=page.locator('[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-matter-detail"]')
   await expect(detail).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
@@ -145,7 +150,7 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await compact('task-dismissed')
   await row.click()
   await expect(detail).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
-  await expect(nativeComposer(page)).toContainText(draft)
+  await expect(composer).toHaveValue(draft)
   await expect.soft(detail).toBeFocused()
   expect.soft((await compact('task-reopened')).focusInside).toBe(true)
   if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
@@ -156,7 +161,7 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await page.keyboard.press('Escape')
   await expect(pane).toBeHidden()
   await expect(origin).toBeFocused()
-  await expect(nativeComposer(page)).toContainText(draft)
+  await expect(composer).toHaveValue(draft)
   await expect(summary).toHaveCount(1)
   const wire=await readFile(join(install.tasks,'bench-calls.jsonl'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e})
   expect(wire).toBe('')

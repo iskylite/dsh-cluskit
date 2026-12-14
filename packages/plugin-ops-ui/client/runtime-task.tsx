@@ -1,7 +1,8 @@
+import {ScheduleObservation} from './schedule-observation.tsx'
 import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {RuntimeQuestion,RuntimeTaskView,RuntimeWaitView,TaskRuntime} from '@cluskit/plugin-ops-store'
-import {assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
+import {taskName,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
 import {ChildWait,childScope} from './child-wait.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
@@ -11,7 +12,7 @@ import './biz-cards.css'
 
 type Review={identity:string;reason:string;error:string}
 type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
-type Method=ActionTaskMethod|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'
+type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'
 export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
 const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'执行失败',interrupted:'执行中断',cancelled:'已停止'}
 function reason(error:unknown){
@@ -113,20 +114,20 @@ function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:s
    if(!signal.aborted&&valid()){setProof(null);setMessage('确认结果待核对。请核对当前记录，重试仅使用原请求。');refresh()}
   }finally{locked.current=false;if(!signal.aborted)setBusy(false)}
  }
- const child=current.items?.find(x=>x.id===proof.dependsOnTaskId)
+ const child=current.items?.find(x=>x.id===proof.dependsOnTaskId),parent=current.items?.find(x=>x.id===taskId)
  return <section className="cluskit-card-frame" aria-label="子任务成果复核"><div className="cluskit-business-card" aria-busy={busy}>
   <p>父任务已恢复。请重新确认是否使用这份已验收的子任务成果。</p>
-  <p>{child?.title?child.title+' · ':''}子任务编号：{proof.dependsOnTaskId} · 修订 {proof.requiredContractRevision}</p>
+  <p>{child?.title?taskName(child)+' · ':''}子任务编号：{proof.dependsOnTaskId} · 修订 {proof.requiredContractRevision}</p>
   <p>报告编号：{proof.reportId}<br/>SHA-256：{proof.expectedReportSha256}</p>
   <footer><ConfirmAction variant="primary" disabled={busy} onConfirm={()=>void confirm()}
-   confirmation={{key:identity,title:'确认使用子任务成果',description:'将使用报告 '+proof.reportId+' 继续「'+view.task.title+'」，不重新执行子任务。',confirmLabel:'确认继续父任务'}}>复核子任务成果</ConfirmAction></footer>
+   confirmation={{key:identity,title:'确认使用子任务成果',description:'将使用报告 '+proof.reportId+' 继续「'+(parent?taskName(parent):view.task.title)+'」，不重新执行子任务。',confirmLabel:'确认继续父任务'}}>复核子任务成果</ConfirmAction></footer>
   {message&&<p role="status">{message}</p>}
  </div></section>
 }
 
 /** Only the open task and an explicitly selected child are read. The owner decides on an exact
  * question/report revision; free text in the general composer cannot accept it. */
-export function RuntimeTaskPanel({sessionId,taskId,store,call}:{sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall}){
+export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall}){
  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
@@ -216,10 +217,13 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call}:{sessionId:string
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
+  {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
   {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
   {reviewWait&&<ChildReview key={JSON.stringify([sessionId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    taskId,view.task.revision,view.task.controlRevision,reviewWait.waitId,reviewWait.targetRef,reviewWait.targetVersion])}
    sessionId={sessionId} view={view} wait={reviewWait} scope={scope} store={store} call={call} refresh={refresh}/>}
+  {view.observation&&<ScheduleObservation key={JSON.stringify([sessionId,taskId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
+   view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
   {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
   {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="任务输入"><div className="cluskit-business-card" aria-busy={busy}>
    <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
@@ -239,7 +243,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call}:{sessionId:string
   {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
    <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
     {currentReview&&ready?<>
-     <p>{view.task.title} · 修订 {view.task.revision}</p>
+     <p>{item?taskName(item):view.task.title} · 修订 {view.task.revision}</p>
      <p>{ready.summary}</p>
      <p>报告编号：{ready.reportId}<br/>SHA-256：{ready.sha256}</p>
      <p>保留原报告，安排一次只读返工。新报告需单独验收，不会自动发布或外发。</p>

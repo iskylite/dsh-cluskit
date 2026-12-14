@@ -1,0 +1,137 @@
+{
+  "scope": "local protocol fixtures only; no model or 205 validation",
+  "files": [
+    {
+      "file": "all-required-two-step-reservation.json",
+      "sha256": "5aac81a4f8fea83edaa295941b8f8311a6555a7b35f24072fe005371391f9fc1",
+      "bytes": 139839,
+      "operations": 2,
+      "start_attempts": 2,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 2,
+      "settlements": 2,
+      "fixture_effects": 2
+    },
+    {
+      "file": "committed-no-wire-no-retry.json",
+      "sha256": "576c68101a0dbaf7491b8ebea0900f9bd3a73a3f3b27df777033ea190b4b792e",
+      "bytes": 57201,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 0
+    },
+    {
+      "file": "daemon-consumed-ui-cancel-once.json",
+      "sha256": "34c76a76453abfdab28072c06935597c2cdd31f243052ee8de213317d609b8b1",
+      "bytes": 72015,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 1,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 1,
+      "fixture_effects": 1
+    },
+    {
+      "file": "direct-http-approved-permit.json",
+      "sha256": "96118bcc7526d4d529b7069768ffc9f5bc03a49927cac2598dfe0bc69859983f",
+      "bytes": 8658,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 1
+    },
+    {
+      "file": "direct-stdio-approved-permit.json",
+      "sha256": "e643c1cf13e1ce99e5e9dc57364788d09dd48add56282202099fd4adad21de59",
+      "bytes": 8690,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 1
+    },
+    {
+      "file": "original-job-cancel-ack-exit-handoff.json",
+      "sha256": "ea1b4cd686a4b34603d846f85f79c41908c7c6916d97dc5c7a8c26692d8f69ac",
+      "bytes": 80352,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 1,
+      "physical_held": 0,
+      "usages": 1,
+      "settlements": 1,
+      "fixture_effects": 1
+    },
+    {
+      "file": "restarted-committed-before-wire.json",
+      "sha256": "cc41bd3abee693cd03d84a39ab4a26c063a09b332c7cc272a5ac328fa47ad66a",
+      "bytes": 67296,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 0
+    },
+    {
+      "file": "restarted-lost-ack-effect-once.json",
+      "sha256": "d4683608e83d051289255e9fef1c0a3b27c760bd675b602e99c5dd17d583b4d3",
+      "bytes": 57375,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 1
+    },
+    {
+      "file": "restored-reviewed-original-lookup.json",
+      "sha256": "164abe6d59c8a1309a0a4e05a8b89d675500510d310a5ed0506b411435f69c68",
+      "bytes": 81741,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 1,
+      "fixture_effects": 1
+    },
+    {
+      "file": "ui-cancel-approved-no-wire.json",
+      "sha256": "497498653345e1dfdaf86a7b06fd890924da8f3ac6f88f60a6927bf57a208999",
+      "bytes": 51027,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 1,
+      "usages": 1,
+      "settlements": 0,
+      "fixture_effects": 1
+    },
+    {
+      "file": "wrapper-exit-verify-release.json",
+      "sha256": "bed4af526ee9181f72afe4ce67eccf8cd89ddd9050639cd17db0b4fbcdb47123",
+      "bytes": 71266,
+      "operations": 1,
+      "start_attempts": 1,
+      "cancel_attempts": 0,
+      "physical_held": 0,
+      "usages": 1,
+      "settlements": 1,
+      "fixture_effects": 1
+    }
+  ]
+}

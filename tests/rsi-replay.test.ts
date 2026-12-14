@@ -183,6 +183,32 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     await expect(async()=>await f.svc.runReplay({...p,revision:result.revision})).rejects.toThrow('rsi_eval_policy_changed')
     expect(f.seen).toHaveLength(calls)
   })
+  it('counts only credible disjoint DSH usage without rerunning missing or inconsistent arms',async()=>{
+    const f=setup()
+    const proposal=await f.proposal([input(),input({prompt:'Second case'}),input({prompt:'Third case'})])
+    const receipts=[
+      {inputTokens:1707,outputTokens:385,cacheReadTokens:2048,totalTokens:4140},
+      {inputTokens:0,outputTokens:2,cacheReadTokens:6,cacheWriteTokens:4,reasoningTokens:1,totalTokens:12},
+      {inputTokens:8,outputTokens:0,cacheReadTokens:0},
+      {inputTokens:1707,outputTokens:385,cacheReadTokens:2048,totalTokens:2092},
+      {inputTokens:1,outputTokens:1,cacheWriteTokens:-1},
+      {inputTokens:0,outputTokens:0,totalTokens:0},
+      {inputTokens:1,outputTokens:1,reasoningTokens:0.5},
+      {inputTokens:1,outputTokens:1,totalTokens:-1},
+      null,
+    ]
+    let calls=0
+    const svc=new ReplayEval(f.db,async(_policy,text)=>({
+      text:text.includes('candidate-reviewed-text')?'accomplished':'not established',usage:receipts[calls++]??null,
+    }),f.root)
+    try{
+      const {report}=await svc.runReplay(proposal)
+      expect(calls).toBe(9)
+      expect(report).toMatchObject({usageCoverage:{known:3,total:9},eligible:true})
+      expect(report.cases.flatMap(c=>[c.arms.A.usage,c.arms.B.usage,c.arms.C.usage]))
+        .toEqual([...receipts.slice(0,3),null,null,null,null,null,null])
+    }finally{svc.close()}
+  })
   it('coalesces the same in-flight revision, rejects policy changes mid-replay and writes no stale score',async()=>{
     let resolve!:()=>void
     const gate=new Promise<void>(r=>{resolve=r})
@@ -361,6 +387,7 @@ describe('pinned DSH LlmRuntime auxiliary stream',()=>{
     const calls:GenerateOptions[]=[]
     let tool=false
     class WireFixture extends LlmAdapter {
+      async resolveModel(provider:string,id:string){return {provider,id,name:id,context:{contextWindow:4096}}}
       async *stream(options:GenerateOptions):AsyncIterable<StreamChunk>{
         calls.push(options)
         if(tool){yield {type:'block-start',index:0,blockType:'tool-call'};return}
@@ -374,7 +401,7 @@ describe('pinned DSH LlmRuntime auxiliary stream',()=>{
       const adapter=hostReplayModel(llm),policy={provider:'test-local',model:'exact-model',revision:1,reasoningEffort:null}
       const report=await adapter(policy,'{"goal":"safe replay"}',new AbortController().signal,()=>{})
       expect(report).toMatchObject({text:'first line',usage:{inputTokens:6,outputTokens:3}})
-      expect(calls[0]).toMatchObject({provider:'test-local',model:'exact-model',tools:[],messages:[{role:'user',content:[{type:'text',text:'{"goal":"safe replay"}'}]}]})
+      expect(calls[0]).toMatchObject({provider:'test-local',model:'exact-model',maxTokens:1024,tools:[],messages:[{role:'user',content:[{type:'text',text:'{"goal":"safe replay"}'}]}]})
       expect(calls[0]?.sessionId).toBeUndefined()
       expect(calls[0]?.toolHistory).toBeUndefined()
       tool=true
@@ -383,4 +410,202 @@ describe('pinned DSH LlmRuntime auxiliary stream',()=>{
       expect(calls).toHaveLength(2)
     }finally{close()}
   })
+})
+
+describe('durable, single-send evaluation arms',()=>{
+  function reopen(f:ReturnType<typeof setup>,model:ReplayModel,supportsPolicyRoute?:(provider:string)=>boolean){
+    const previous=fixtures.pop()!
+    previous.svc.close();previous.db.close()
+    const db=new OpsDatabase(join(f.dir,'ops.db'),false,true)
+    const svc=new ReplayEval(db,model,f.root,supportsPolicyRoute?{supportsPolicyRoute}:{})
+    fixtures.push({db,svc,dir:f.dir})
+    return {db,svc}
+  }
+  it('retains A and the local unresolved B after loss, rejects same-edition signing and resending across restarts',async()=>{
+    const f=setup((_,n)=>{if(n===2)throw Error('response lost');return 'no match'})
+    const p=await f.proposal()
+    await expect(f.svc.runReplay(p)).rejects.toThrow('response lost')
+    const prior=f.svc.getReplayReport(p)
+    expect(prior).toMatchObject({report:null,progress:{completed:1,total:3,state:'unresolved',unresolved:{caseNumber:1,arm:'B'}}})
+    let extra=0
+    const {db,svc}=reopen(f,async()=>{extra++;return {text:'accomplished',usage:null}},()=>false)
+    expect(svc.getReplayReport(p)).toEqual(prior)
+    await expect(svc.runReplay(p)).rejects.toThrow('rsi_replay_unresolved')
+    await expect(svc.signProposal(p)).rejects.toThrow('rsi_replay_not_signable')
+    expect(extra).toBe(0)
+    expect(db.readTx(d=>d.prepare('SELECT count(*) n,count(score_json) known FROM rsi_replay_arms').get())).toEqual({n:2,known:1})
+    expect(()=>db.writeTx(d=>d.exec('DELETE FROM rsi_replay_arms'))).toThrow('retained_replay_attempt')
+    expect(()=>db.writeTx(d=>d.exec("UPDATE rsi_replay_arms SET score_json=NULL WHERE arm='A'"))).toThrow('immutable_replay_attempt')
+    expect(()=>db.writeTx(d=>d.exec("INSERT OR REPLACE INTO rsi_replay_arms SELECT * FROM rsi_replay_arms WHERE arm='B'"))).toThrow('rsi_replay_unresolved')
+    expect(db.readTx(d=>JSON.stringify(d.prepare('SELECT * FROM rsi_replay_arms').all()))).not.toContain('no match')
+  })
+  it('does not sign a previous passing report while a second evaluation lacks a receipt',async()=>{
+    const f=setup((text,n)=>{if(n===5)throw Error('provider lost');return text.includes('candidate-reviewed-text')?'accomplished':''})
+    const p=await f.proposal(),first=await f.svc.runReplay(p),next={...p,revision:first.revision}
+    const reviewed=f.svc.getReplayReport(p)
+    expect(first.report.eligible).toBe(true)
+    await expect(f.svc.runReplay(next)).rejects.toThrow('provider lost')
+    const {svc}=reopen(f,async()=>{throw Error('unplanned')})
+    expect(svc.getReplayReport(p)).toMatchObject({report:first.report,progress:{state:'unresolved',completed:1}})
+    await expect(svc.signProposal({...next,reviewDigest:reviewed.reviewDigest})).rejects.toThrow('rsi_replay_not_signable')
+    await expect(svc.runReplay(next)).rejects.toThrow('rsi_replay_unresolved')
+    expect(existsSync(f.root)).toBe(false)
+  })
+  it('can resume only unentered DSH streams and retains unknown usage as null after a cold restart',async()=>{
+    const f=setup(),p=await f.proposal()
+    const {Context}=await load('@deepseek-ai/cordis'),{LlmRuntime,LlmAdapter}=await load('@deepseek-ai/dsh-llm')
+    const ctx=new Context(),llm=new LlmRuntime(ctx)
+    let sends=0,preflight=0
+    class Local extends LlmAdapter{
+      async resolveModel(provider:string,id:string){return {provider,id,name:id,context:{contextWindow:4096}}}
+      async *stream():AsyncIterable<StreamChunk>{
+        sends++
+        yield {type:'text-delta',index:0,text:sends===3?'accomplished':'unknown'}
+        if(sends!==1)yield {type:'usage',usage:{inputTokens:2,outputTokens:1}}
+        yield {type:'finish',reason:{kind:'stop'}}
+      }
+    }
+    const off=llm.registerAdapter(['local'],new Local())
+    const model=hostReplayModel(llm,async function*(_o,check,next){
+      check()
+      if(++preflight===2)throw Error('no stream yet')
+      yield* next()
+    })
+    const first=new ReplayEval(f.db,model,f.root)
+    try{
+      await expect(first.runReplay(p)).rejects.toThrow('no stream yet')
+      expect(sends).toBe(1)
+      expect(first.getReplayReport(p)).toMatchObject({progress:{state:'resume',completed:1,total:3}})
+      first.close()
+      const {svc}=reopen(f,model)
+      const {report}=await svc.runReplay(p)
+      expect(sends).toBe(3)
+      expect(report).toMatchObject({eligible:true,usageCoverage:{known:2,total:3}})
+      expect(report.cases[0]!.arms.A.usage).toBeNull()
+      expect(svc.getReplayReport(p).progress).toBeUndefined()
+    }finally{first.close();off();await ctx.fiber.dispose()}
+  })
+  it('does not reserve or re-send after route loss; manual resume runs only the outstanding arms',async()=>{
+    const f=setup(),p=await f.proposal(),sent:string[]=[]
+    let proven=true
+    const {db,svc}=reopen(f,async(_,text)=>{
+      sent.push(text)
+      if(sent.length===1)proven=false
+      return {text:text.includes('candidate-reviewed-text')?'accomplished':'uncertain',usage:null}
+    },provider=>provider==='local'&&proven)
+    expect(svc.getReplayReport(p)).not.toHaveProperty('evalBlockedReason')
+    await expect(svc.runReplay(p)).rejects.toThrow('ops_physical_wire_unavailable')
+    expect(svc.getReplayReport(p)).toMatchObject({evalBlockedReason:'ops_physical_wire_unavailable',progress:{state:'resume',completed:1,total:3}})
+    await expect(svc.runReplay(p)).rejects.toThrow('ops_physical_wire_unavailable')
+    expect(sent).toHaveLength(1)
+    expect(db.readTx(d=>d.prepare('SELECT count(*) n,count(score_json) known FROM rsi_replay_arms').get())).toEqual({n:1,known:1})
+    proven=true
+    expect(svc.getReplayReport(p)).not.toHaveProperty('evalBlockedReason')
+    expect(sent).toHaveLength(1)
+    expect((await svc.runReplay(p)).report).toMatchObject({eligible:true,usageCoverage:{known:0,total:3}})
+    expect(sent).toHaveLength(3)
+    expect(svc.getReplayReport(p).status).toBe('ready_to_sign')
+  })
+  it('rebuilds the final report without paying for any arm twice after the last score committed',async()=>{
+    const f=setup(),p=await f.proposal()
+    const off=f.db.onWriteCommit(()=>{
+      if(f.db.readTx(d=>d.prepare('SELECT count(score_json) n FROM rsi_replay_arms').get()!.n)===3)f.svc.close()
+      return undefined
+    })
+    try{await expect(f.svc.runReplay(p)).rejects.toThrow()}finally{off()}
+    const {svc}=reopen(f,async()=>{throw Error('duplicate model entry')},()=>false)
+    expect(svc.getReplayReport(p)).not.toHaveProperty('evalBlockedReason')
+    expect(svc.getReplayReport(p)).toMatchObject({progress:{state:'resume',completed:3,total:3}})
+    const {report}=await svc.runReplay(p)
+    expect(report).toMatchObject({eligible:true,passCount:{A:0,B:0,C:1},usageCoverage:{known:2,total:3}})
+    expect(f.seen).toHaveLength(3)
+  })
+  it.each(['assistant','policy','generation','source','production'])('checks the %s fence before submitting an unreserved arm',async kind=>{
+    const f=setup(),p=await f.proposal()
+    const off=f.db.onWriteCommit(()=>{
+      if(f.db.readTx(d=>d.prepare('SELECT count(score_json) n FROM rsi_replay_arms').get()!.n)===1)f.svc.close()
+      return undefined
+    })
+    try{await expect(f.svc.runReplay(p)).rejects.toThrow()}finally{off()}
+    expect(f.svc.getReplayReport(p)).toMatchObject({progress:{state:'resume',completed:1}})
+    if(kind==='policy')f.svc.bindEvalPolicy({provider:'local',model:'other',revision:2})
+    if(kind==='assistant')new AssistantIdentity(f.db).rebind({sessionId:'owned',targetSessionId:'next',expectedRevision:1,requestKey:'bind-again',cutoff:13})
+    if(kind==='generation')f.db.writeTx(d=>d.exec('UPDATE runtime_state SET recovery_generation=recovery_generation+1'))
+    if(kind==='source')f.db.writeTx(d=>d.exec("UPDATE task_acceptances SET decision='rejected' WHERE id='acc'"))
+    if(kind==='production')f.activateExisting('changed reference')
+    let sends=0
+    const {svc}=reopen(f,async()=>{sends++;return {text:'',usage:null}})
+    expect(svc.getReplayReport(p)).toMatchObject({progress:{state:'changed',completed:1}})
+    await expect(async()=>svc.runReplay(p)).rejects.toThrow(/basis_changed|policy_changed|stale_candidate_source/)
+    expect(sends).toBe(0)
+  })
+  it('upgrades nonempty schema 38 without relabeling missing attempts as unsent or changing a final report',async()=>{
+    const f=setup(),p=await f.proposal(),{report}=await f.svc.runReplay(p)
+    const pending=await f.proposal(undefined,'second')
+    const raw=f.db.readTx(d=>d.prepare('SELECT report_json FROM skill_evaluation_runs').get()!.report_json)
+    const legacy=join(f.dir,'v38.db')
+    const archive=new DatabaseSync(legacy)
+    try{
+      const directory=join(process.cwd(),'packages/plugin-ops-store/migrations')
+      for(const name of readdirSync(directory).filter(n=>/^\d{3}_/.test(n)&&Number(n.slice(0,3))<=38).sort()){
+        archive.exec(readFileSync(join(directory,name),'utf8'))
+        archive.prepare('INSERT INTO schema_migrations VALUES(?,1,?)').run(Number(name.slice(0,3)),name)
+      }
+      archive.exec('PRAGMA foreign_keys=ON')
+      archive.prepare('ATTACH DATABASE ? AS seed').run(join(f.dir,'ops.db'))
+      for(const table of ['mcp_session_authority','tasks','task_acceptances','rsi_eval_suites','experience_candidates','rsi_candidate_sources','skill_proposals','skill_evaluation_runs','rsi_proposal_bindings']){
+        archive.exec('INSERT INTO '+table+' SELECT * FROM seed.'+table)
+      }
+      archive.exec("UPDATE rsi_eval_policy SET revision=2,provider='local',model='exact-a'")
+    }finally{archive.close()}
+    const db=new OpsDatabase(legacy,false,true)
+    let sends=0
+    const svc=new ReplayEval(db,async()=>{sends++;return {text:'',usage:null}},f.root)
+    try{
+      expect(db.schemaVersion()).toBe(39)
+      expect(svc.getReplayReport(p).report).toEqual(report)
+      expect(db.readTx(d=>d.prepare('SELECT report_json FROM skill_evaluation_runs').get()!.report_json)).toEqual(raw)
+      expect(svc.getReplayReport(pending)).toMatchObject({report:null,progress:{state:'legacy'}})
+      await expect(svc.runReplay(pending)).rejects.toThrow('rsi_replay_unresolved')
+      expect(sends).toBe(0)
+      await expect(svc.signProposal({...p,revision:2})).resolves.toMatchObject({version:1,skillId:'triage'})
+    }finally{svc.close();db.close()}
+  })
+})
+
+it('will not restore a pre-attempt snapshot over a later unresolved result',async()=>{
+  const f=setup(),p=await f.proposal(),home=join(f.dir,'before-send'),archive=join(f.dir,'archive')
+  mkdirSync(home,{mode:0o700})
+  openStore(home,()=>{}).close()
+  const from=new DatabaseSync(join(f.dir,'ops.db'),{readOnly:true})
+  try{await sqliteBackup(from,join(home,'cluskit','ops.db'))}finally{from.close()}
+  cluskitBackup(home,archive)
+  const live=openStore(home,()=>{})
+  const svc=new ReplayEval(live.db,async()=>{throw Error('lost response')},f.root)
+  try{await expect(svc.runReplay(p)).rejects.toThrow('lost response')}finally{svc.close();live.close()}
+  expect(()=>cluskitRestore(home,archive)).toThrow('unrepresented live evidence: rsi_replay_editions')
+  const after=openStore(home,()=>{})
+  try{expect(after.db.readTx(d=>d.prepare('SELECT COUNT(*) n FROM rsi_replay_arms WHERE score_json IS NULL').get()?.n)).toBe(1)}
+  finally{after.close()}
+})
+it('checks prepared controls before entering the next paid stream, not only after receiving its answer',async()=>{
+  const f=setup(),p=await f.proposal()
+  let prepared=0,sends=0
+  const fake={
+    async prepareCall(){
+      const maxTokens=++prepared===1?2048:1024
+      return {config:{model:'exact-a',provider:'local',maxTokens},async *stream(){
+        sends++
+        yield {type:'text-delta',index:0,text:'okay'}
+        yield {type:'finish',reason:{kind:'stop'}}
+      }}
+    },
+  } as unknown as Parameters<typeof hostReplayModel>[0]
+  const svc=new ReplayEval(f.db,hostReplayModel(fake),f.root)
+  try{
+    await expect(svc.runReplay(p)).rejects.toThrow('rsi_eval_model_drift')
+    await expect(svc.runReplay(p)).rejects.toThrow('rsi_eval_model_drift')
+    expect(sends).toBe(1)
+    expect(svc.getReplayReport(p)).toMatchObject({progress:{state:'resume',completed:1}})
+  }finally{svc.close()}
 })

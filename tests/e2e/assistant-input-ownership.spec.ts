@@ -4,11 +4,11 @@ import {writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,nativeComposer,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 type RuntimeView={task:{taskId:string;revision:number;controlRevision:number;status:string};questions:{questionId:string;state:string;prompt:string}[];inputs:{inputId:string;mode:string;state:string;ownershipRevision:number;content:string}[]}
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
-const send=(page:Page)=>page.locator('[data-composer-card]').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
+const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:'发送',exact:true})
 
 // The only synthetic service is a loopback model. All input, question,
 // ownership and recovery records are produced by the actual host APIs.
@@ -94,7 +94,7 @@ test('owner hands one unhandled task input back through the native panel and los
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   const sessionId=assistantIdentity(profile.home)!
   await expect(page.locator('[data-conversation-session]')).toHaveAttribute('data-conversation-session',sessionId)
-  await expect(nativeComposer(page)).toBeEditable()
+  await expect(page.getByLabel('运维助手消息',{exact:true})).toBeEditable()
   const rpcEnvelope=async(method:string,request:object)=>{
    const response=await page.request.post(host!.origin+'/api/cluskit.ui/'+method,{headers:{origin:host!.origin},data:{type:'client-request',rpcId:randomUUID(),method:'cluskit.ui/'+method,payload:{args:{request}}}})
    return response.json()
@@ -105,7 +105,7 @@ test('owner hands one unhandled task input back through the native panel and los
   const policy=await rpc<{revision:number}>('policySettings',{}),route={provider,model}
   await rpc('savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   phase='initial native admission'
-  await nativeComposer(page).fill(initial);await send(page).click()
+  await page.getByLabel('运维助手消息',{exact:true}).fill(initial);await send(page).click()
   let panel=await openTask()
   await expect(panel.getByText('现场核查对象是什么？',{exact:true})).toBeVisible({timeout:25000})
   oldTaskId=audit(db=>String(db.prepare('SELECT id FROM tasks').get()!.id))
@@ -166,7 +166,11 @@ test('owner hands one unhandled task input back through the native panel and los
   expect(posts.filter(post=>post.role==='router').map(post=>post.tool)).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_propose'])
   const settled=auditNoReassignment()
   expect(settled).toMatchObject({taskCount:1,reowned:0,runs:runsBeforeHandback});expect(settled.snapshots).toBeGreaterThan(0)
-  await expect(page.getByText('协调提案未通过原文、版本或权限校验，原文已保存，可明确重试。',{exact:true})).toBeVisible({timeout:10000})
+  const retained=page.locator('[data-chat-flow-kind="user"]').filter({hasText:supplement})
+  await expect(retained).toHaveCount(1)
+  await expect(retained.locator('[data-cluskit-message-status]')).toContainText('未能处理，原文已保存。请核对任务状态和权限。',{timeout:10000})
+  await expect(page.locator('.cluskit-bubble').filter({hasText:'消息已保存，未能处理。'})).toHaveCount(0)
+  expect(audit(db=>db.prepare('SELECT count(*) n FROM ops_operations').get()!.n)).toBe(0)
   await page.screenshot({path:info.outputPath('ownership-handback-rejected-old-task.png'),animations:'disabled'})
   phase='reload and exact same-key API replay'
   const callsBeforeReload=posts.length

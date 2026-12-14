@@ -130,7 +130,8 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
   expect(admitted,'native admission '+JSON.stringify(admitted)).toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})
   expect(openedReview!.value.brief).not.toContain('首次纳管')
   await expect(invoke('cardView',{sessionId:sid,cardId:reviewId})).resolves.toMatchObject({ok:true,value:{
-   state:'settled',actions:[],brief:expect.stringContaining('首次纳管未自动发起配置核对。请先完成资产复核。')
+   facts:{receipt:{defer:false,count:1,selected:1},candidates:[{receiptState:'admitted'},{receiptState:'unselected',state:'ready'}]},
+   state:'settled',actions:[],brief:expect.stringContaining('首次纳管未自动发起配置核对。当前没有配置只读版本来源。请先接入并审核来源。')
   }})
   // Delayed duplicate proposes the other candidate, but a settled card never reopens or admits it.
   await expect(invoke('actCard',{sessionId:sid,cardId:reviewId,verb:'admit_selected',payload:{candidateIds:[candidates[1]!.id]}})).resolves.toMatchObject({ok:true,value:{status:'settled',decision:{phase:'applied'}}})

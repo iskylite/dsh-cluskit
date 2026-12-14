@@ -93,9 +93,9 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
   return <>
     <ChartHeader id={titleID} title={m.title}><Units label="显示单位" base={m.unit} active={uy} select={setYUnit}/>
       <Button variant="outline" size="sm" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</Button>
-      <Button variant="outline" size="sm" disabled={!visible.length||!pageRows.length} onClick={()=>saveChartCsv([
+      <Button variant="outline" size="sm" title="导出所选区间的全部可见系列（原始单位）" disabled={!visible.length||!inRange.length} onClick={()=>saveChartCsv([
         [m.xLabel+(m.xUnit?'（'+m.xUnit+'）':''),...visible.map(i=>m.series[i]!.label+'（'+(m.series[i]!.unit??m.unit)+'）')],
-        ...pageRows.map(r=>[m.xType==='number'&&!m.timeAxis?r.x:coord(r),...visible.map(i=>r.values[i]??null)]),
+        ...inRange.map(r=>[m.xType==='number'&&!m.timeAxis?r.x:coord(r),...visible.map(i=>r.values[i]??null)]),
       ])}>导出当前 CSV</Button></ChartHeader>
     <div className="cluskit-chart-tools cluskit-chart-controls"><span className="cluskit-chart-axis-summary">{xName} · {m.yLabel}（{uy}）</span>
       {m.xUnit&&<Units label="横轴单位" base={m.xUnit} active={ux} select={setXUnit}/>}
@@ -159,10 +159,10 @@ function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
   const val=m.cells[ri]?.[ci]??null,cellLabel=(value:number|null)=>value===null?'未测':m.unit==='access'?(value===0?'不可达':'可达'):measured(convertUnit(value,m.unit,display))
   return <><ChartHeader id={titleID} title={m.title}><Units label="矩阵显示单位" base={m.unit} active={display} select={setUnit}/>
     <Button variant="outline" size="sm" aria-pressed={!heat} onClick={()=>setHeat(!heat)}>{heat?'仅看数值':'显示热力'}</Button>
-    <Button variant="outline" size="sm" onClick={()=>saveChartCsv([
-      [m.yLabel+' / '+m.xLabel+'（'+m.unit+'）',...m.columns.slice(cs,cs+sizeC)],
-      ...m.rows.slice(rs,rs+sizeR).map((v,i)=>[v,...m.cells[rs+i]!.slice(cs,cs+sizeC)]),
-    ])}>导出当前 CSV</Button></ChartHeader>
+    <Button variant="outline" size="sm" title="导出完整矩阵（原始单位）" onClick={()=>saveChartCsv([
+      [m.yLabel+' / '+m.xLabel+'（'+m.unit+'）',...m.columns],
+      ...m.rows.map((v,i)=>[v,...m.columns.map((_,j)=>m.cells[i]?.[j]??null)]),
+    ])}>导出完整矩阵 CSV</Button></ChartHeader>
     <div className="cluskit-chart-tools"><span>行：{m.yLabel} · 列：{m.xLabel} · {display}</span></div>
     <div className="cluskit-chart-scroll cluskit-chart-matrix"><table ref={tableRef}><caption className="cluskit-chart-sr">{m.title}。方向键选择单元格，Home、End 到行首、行尾。缺测不代表零。</caption>
       <thead><tr><th scope="col">{m.yLabel} ↓ / {m.xLabel} →</th>{m.columns.slice(cs,cs+sizeC).map(col=><th scope="col" key={col}>{col}</th>)}</tr></thead>

@@ -28,11 +28,11 @@ it.each([21,22,36])('admits metadata only on audited schema %i without writing',
  await expect(check()).resolves.toBe(version)
  await expect(check({schemaVersion:version})).resolves.toBe(version)
 })
-it.each([20,23,35])('refuses unaudited schema %i despite valid DDL',async version=>{
+it.each([20,23,35,37,38])('refuses unaudited schema %i despite valid DDL',async version=>{
  await expect(fixture(version).check()).rejects.toThrow('Unsupported metadata-only Action schema')
 })
 it.each([
- ["INSERT INTO schema_migrations VALUES(37,0,'future')",'unsupported ops.db migration version'],
+ ["INSERT INTO schema_migrations VALUES("+ (sql.length+1) +",0,'future')",'unsupported ops.db migration version'],
  ['DELETE FROM schema_migrations WHERE version=21','unsupported ops.db migration version'],
  ['CREATE TABLE extra(x)','unexpected SQLite schema'],
  ['UPDATE runtime_state SET recovery_quarantine=1','recovery quarantine'],

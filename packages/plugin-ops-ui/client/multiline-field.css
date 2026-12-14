@@ -1,6 +1,7 @@
 .cluskit-multiline {
   box-sizing: border-box;
   resize: vertical;
+  outline: none;
   border: 0.5px solid var(--dsw-alias-border-l4);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-1);
@@ -8,10 +9,6 @@
   font: inherit;
 }
 .cluskit-multiline:focus { border-color: var(--dsw-alias-state-business-primary); }
-.cluskit-multiline:focus-visible {
-  outline: 2px solid var(--dsw-alias-state-business-primary);
-  outline-offset: 2px;
-}
 .cluskit-multiline[aria-invalid="true"] { border-color: var(--dsw-alias-state-error-primary); }
 .cluskit-multiline::placeholder { color: var(--dsw-alias-label-tertiary); }
 .cluskit-multiline:disabled { opacity: .5; cursor: not-allowed; }

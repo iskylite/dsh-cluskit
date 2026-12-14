@@ -83,7 +83,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
   </div>
  }
  ctx.effect(()=>{const jump=(e:Event)=>{
-  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'))return
+  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'||e.detail?.section==='mcp'))return
   const chosen=e.detail.section as Page
   // Let the M9 caller open the standard launcher unless the shell is already open.
   disposeJump?.();pending=chosen

@@ -66,6 +66,37 @@ export class AssistantStore {
   this.listeners.clear()
  }
 }
+// A missing policy, stale response or disconnect is not proof of retirement.
+// Require a live panel and two authoritative snapshots of the same owner.
+export function watchDisplayRetirement(store:AssistantStore,id:string,active:()=>boolean,reveal:()=>void){
+ let origin:{assistantId:string;revision:number;generation:number}|undefined
+ const stop=store.subscribe(()=>{
+  const state=store.snapshot(),data=state.data
+  if(state.current!==id||state.phase!=='ready'||!data?.assistantId||!data.assistantSessionId||
+   data.recovery.quarantined||data.bindingRevision===undefined||!Number.isSafeInteger(data.bindingRevision)||!active())return
+  if(data.assistantSessionId===id){
+   if(assistantOnly(state))origin={assistantId:data.assistantId,revision:data.bindingRevision,generation:data.recovery.generation}
+   return
+  }
+  if(!origin||origin.assistantId!==data.assistantId||origin.generation!==data.recovery.generation||
+   data.bindingRevision<=origin.revision||data.policy!==undefined||data.items!==undefined)return
+  stop()
+  reveal()
+ })
+ return stop
+}
+// A display hint only. Selection and draft hydration always use the
+// original task id, revision and control revision, never this caption.
+type NamedTask=Pick<TaskItem,'id'|'title'|'titleOrdinal'>
+export function taskName(t:NamedTask,compact=false){
+ if(!t.titleOrdinal)return t.title
+ const letters=Array.from(t.title)
+ const title=compact&&letters.length>14?letters.slice(0,13).join('')+'…':t.title
+ return title+' · '+t.titleOrdinal
+}
+export function taskOption(t:NamedTask){
+ return {label:taskName(t,true),title:taskName(t)+' · #'+t.id}
+}
 export type TaskTone='blue'|'amber'|'green'|'gray'|'red'
 export interface TaskLabel {text:string;tone:TaskTone;secondary?:'待确认'|'远端待核对'}
 export function taskLabel(t:TaskItem):TaskLabel {

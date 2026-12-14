@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 22,
+  "node": "v24.22.3",
+  "result": {
+    "uniqueTestsPassed": 27,
+    "files": [
+      {
+        "path": "tests/m7-full-flow.test.ts",
+        "passed": 3,
+        "run": "first",
+        "changedAfterRun": false
+      },
+      {
+        "path": "tests/m7-delivery-nhc.test.ts",
+        "passed": 24,
+        "run": "second"
+      }
+    ]
+  },
+  "firstRun": {
+    "passed": 26,
+    "failed": 1,
+    "reason": "新增断言误用了action_kind列，已修正为kind；失败日志原样保存。"
+  },
+  "scope": "健康NHC不再触发实际服务未接入时的假in_service/activated；未接入新服务adapter/API/schema。隔离本地协议fixture，不是205/模型或实际serving验收。",
+  "sourceHashes": {
+    "packages/plugin-cluskit-ops/src/pod-delivery.ts": "473d606aaa427bcf58ac706b2195fcc92cbc6a6ea4bb96fb5405f35d7b614d5d",
+    "tests/m7-delivery-nhc.test.ts": "7ade48452d020d0c418c38b94235070ba43adb6f8d21a79e466dd148d773ee52",
+    "tests/m7-full-flow.test.ts": "4ca23609c0b43851cd30c9a722719758706e6152eca9f0ba3f41a2ba78bf2ba8",
+    "docs/verification/assistant-serving-gap.md": "b6b5c083d2b0702e6b78d22d1c0eab2d0080b546dd5fad4a95afcf76c4766aed"
+  },
+  "logs": {
+    "first.log": "68559fad2290e44abea3f70ca03d27bdf8e8ac3707aea9def4c35ccc248b4f7d",
+    "second.log": "036504164c9ccfa287459f1c61c9c0adbe630132793fe8a48647923313dcca9e"
+  },
+  "unresolved": [
+    "实际服务准入、逐成员效果、独立服务观测、业务探针与稳定窗口仍未实现；新activate明确失败且保留accepted/pending_delivery。"
+  ],
+  "buildRun": false
+}

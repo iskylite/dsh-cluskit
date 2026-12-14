@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util'
 import {createHash} from 'node:crypto'
 import {isIP} from 'node:net'
 import {canonicalPermanentMac,canonicalSerial,canonicalUuid,type DiscoverySample} from './identity.ts'
@@ -73,4 +74,103 @@ export function discoveryReceipt(events:unknown[],state:unknown,provider:string,
  if(successfulOutcome&&(total===undefined||successful===undefined||total!==slots.size||successful>total))fail('incomplete_discovery_coverage')
  const observations=[...slots.values()].flatMap(row=>rowSample(provider,lease,row))
  return {observations,success:successfulOutcome,coverage:successfulOutcome&&total?successful!/total:null,reason:successfulOutcome?(outcome==='partial'?'partial_results':null):'remote_discovery_failed'}
+}
+
+// Only a reviewed, finite in-band batch. Do not coerce hostnames, expand ranges,
+// trust the last row for a target or turn a multi-host receipt into a single-host
+// kernel/maintenance proof. The grant is the original lease, not today's plan.
+export function reviewedBatchReceipt(events:unknown[],state:string,provider:string,lease:string,job:string,targets:string[]){
+ type Row=Record<string,unknown>
+ const reject=():never=>fail('discovery_scope_mismatch')
+ const allowed=new Set(targets)
+ if(allowed.size!==targets.length||targets.length<2||targets.length>10||
+    targets.some(t=>typeof t!=='string'||isIP(t)!==4))return reject()
+ const ok=(v:unknown)=>v===undefined||v===0
+ const valid=(v:Row)=>[v.task_id,v.main_id].every(id=>id===undefined||id===job)&&
+  !v.truncated&&!v.summary_omitted&&!v.manifest_error
+ const stream=new Map<string,Row>(),mirror=new Map<string,Row>(),markers:Row[]=[]
+ let summary:Row|undefined
+ function collect(items:unknown[],nested:boolean){
+  const rows=nested?mirror:stream
+  let marker=false
+  for(const e of items){
+   if(!record(e)||!record(e.data)||!valid(e)||!valid(e.data))return reject()
+   const d=e.data
+   // A completed transport may report members that failed, but not a failed
+   // summary or contradictory coverage. Never consume rows from that case.
+   if(state==='COMPLETE'&&(Object.hasOwn(d,'discovery_outcome')||d.cli_summary===true)&&
+      [e,d].some(v=>v.error||!ok(v.code)||!ok(v.exit_code)||
+       v.partial_results!==undefined&&v.partial_results!==(d.discovery_outcome==='partial')))return reject()
+   if(Object.hasOwn(d,'discovery_outcome')){
+    if(nested||summary||e.node||e.event!==undefined&&e.event!=='summary'||d.asset_discovery!==undefined||d.cli_summary!==undefined||
+       [e.state,d.state].some(s=>s!==undefined&&taskState(s)!==state))return reject()
+    summary=d
+    continue
+   }
+   if(e.event!==undefined&&e.event!=='result'||d.command_results!==undefined)return reject()
+   if(d.cli_summary===true){
+    if(marker||e.node||d.asset_discovery!==undefined||
+       e.state!==undefined&&e.state!==''&&e.state!=='succeeded')return reject()
+    marker=true;markers.push(d)
+    continue
+   }
+   const r=d.asset_discovery
+   if(!record(r)||typeof r.target!=='string'||!allowed.has(r.target)||e.node!==r.target||rows.has(r.target)||
+      r.redfish!==undefined||r.management_endpoint!==undefined||d.observations!==undefined||
+      !valid(r)||typeof r.observed_at!=='string'||!Number.isSafeInteger(Date.parse(r.observed_at))||Date.parse(r.observed_at)<0)return reject()
+   const ssh=record(r.ssh)?r.ssh:undefined
+   if(r.ssh!==undefined&&(!ssh||ssh.address!==r.target||!valid(ssh)))return reject()
+   if(r.status==='succeeded'){
+    if(!ssh||r.errors||r.failure_kinds||r.identity_conflict||e.state!==undefined&&e.state!=='succeeded'||
+       [e,d,r,ssh].some(v=>v.error||v.partial_results||!ok(v.code)||!ok(v.exit_code)))return reject()
+    if(r.observation!==undefined&&(!record(r.observation)||r.observation.address!==r.target||
+       typeof ssh.serial!=='string'||r.observation.serial!==ssh.serial))return reject()
+   }else if(typeof r.status!=='string'||!['failed','partial','canceled'].includes(r.status)||r.observation!==undefined||
+      e.state!==undefined&&e.state!==(r.status==='canceled'?'canceled':'failed'))return reject()
+   rows.set(r.target,d)
+  }
+ }
+ collect(events,false)
+ if(!summary)return reject()
+ if(summary.command_results!==undefined){
+  if(!Array.isArray(summary.command_results))return reject()
+  collect(summary.command_results,true)
+  if(mirror.size!==allowed.size)return reject()
+ }
+ if(stream.size&&stream.size!==allowed.size)return reject()
+ const rows=stream.size?stream:mirror
+ const observations:DiscoverySample[]=[],success=new Map<string,unknown>()
+ let partial=0,canceled=0
+ for(const ip of targets){
+  const data=rows.get(ip)
+  if(!data||!record(data.asset_discovery)||stream.size&&mirror.size&&!isDeepStrictEqual(data,mirror.get(ip)))return reject()
+  const r=data.asset_discovery
+  if(r.status==='partial')partial++
+  if(r.status==='canceled')canceled++
+  if(r.status!=='succeeded')continue
+  const [sample]=rowSample(provider,lease,r)
+  if(!sample||sample.channel!=='inband_ssh'||sample.address!==ip)return reject()
+  success.set(ip,sample.serial)
+  observations.push(sample)
+ }
+ const failed=targets.length-success.size-canceled
+ for(const s of [summary,...markers]){
+  if(s.total!==targets.length||s.succeeded!==success.size||!ok(s.skipped)||!ok(s.cancelled)||
+     (s.failed??0)!==failed||(s.partial??0)!==partial||(s.canceled??0)!==canceled)return reject()
+  if(s.observations!==undefined){
+   if(!Array.isArray(s.observations))return reject()
+   const seen=new Set<string>()
+   for(const o of s.observations){
+    if(!record(o)||typeof o.address!=='string'||typeof o.serial!=='string'||seen.has(o.address)||success.get(o.address)!==o.serial)return reject()
+    seen.add(o.address)
+   }
+  }
+ }
+ if(!terminalState(state))return reject()
+ if(state!=='COMPLETE'){
+  if(summary.discovery_outcome!==(state==='FAILED'?'failed':'canceled'))return reject()
+  return {observations:[],success:false,coverage:null,reason:'remote_discovery_failed'}
+ }
+ if(canceled||summary.discovery_outcome!==(failed?'partial':'complete')||!failed&&summary.partial_results)return reject()
+ return {observations,success:true,coverage:success.size/targets.length,reason:failed?'partial_results':null}
 }
