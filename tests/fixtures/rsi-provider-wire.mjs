@@ -150,6 +150,7 @@ try {
   const nativeProfile=isSealedProductProfile(ctx,provider)
   if(!nativeProfile)throw Error('real native product roster did not seal')
   const sealed=installProviderWire(ctx,{standalone:true,fixtureRoutes:['explicit-in-process-fixture']})
+  const strict=installProviderWire(ctx,{standalone:false,fixtureRoutes:['explicit-in-process-fixture']})
   ctx.deepseekLlmApiExtensions.register('inert_late_fixture',{
     async prepare(req){
       if (req.sessionId==='m8-late') {
@@ -161,7 +162,7 @@ try {
     },
   })
   const cases=[]
-  async function invoke(name,{body='你好 from native physical fixture',route=provider,doesChange=false,byteCeiling}={}){
+  async function invoke(name,{body='你好 from native physical fixture',route=provider,doesChange=false,byteCeiling,wire=sealed}={}){
     const signal=new AbortController(),proofs=[],before=posts.length,streamOutcome=[]
     const sessionId='m8-'+name
     let nextCount=0,error=null,abort=null
@@ -175,7 +176,7 @@ try {
     let prepared
     if (route===provider||route==='deepseek-account') prepared=await ctx.llm.prepareCall({provider:route,model,maxTokens:128},signal.signal)
     try{
-      for await (const chunk of sealed.stream(guard,()=>{
+      for await (const chunk of wire.stream(guard,()=>{
         nextCount++
         if (!prepared) return (async function*() {yield {type:'finish',reason:{kind:'stop'}}})()
         return prepared.stream({...prepared.config,sessionId,
@@ -213,12 +214,12 @@ try {
   await ctx.loader.await()
   await ctx.loader.create({id:'forged-native-like-id',name:'@deepseek-ai/cordis-plugin-timer'})
   await ctx.loader.await()
-  await invoke('unknown-loader-id')
+  await invoke('unknown-loader-id',{wire:strict})
   await ctx.loader.remove('forged-native-like-id')
   await ctx.loader.await()
   const genuineNamespace=canonicalRoute.moduleNamespace
   canonicalRoute.moduleNamespace={apply:()=>{}}
-  await invoke('forged-native-module')
+  await invoke('forged-native-module',{wire:strict})
   canonicalRoute.moduleNamespace=genuineNamespace
   // Use the shipped pi-ai adapter, plugin row and its real SDK against a
   // loopback OpenAI-compatible server, not a stream/headers callback mock.
@@ -275,7 +276,7 @@ try {
     if(request.sessionId==='pi-abort')currentControl.abort(Error('fixture_cancelled'))
     return next()
   })
-  async function piInvoke(name,route=piRoute,guardChange={},requestChange={},nextRoute=route){
+  async function piInvoke(name,route=piRoute,guardChange={},requestChange={},nextRoute=route,wire=sealed){
     const controller=new AbortController();currentControl=controller;eligible=true
     const proofs=[],outcomes=[],before=piPosts.length
     let error=null,abort=null,entered=0
@@ -293,7 +294,7 @@ try {
       }}
     try{
       const prepared=await ctx.llm.prepareCall({provider:nextRoute,model:piModel,maxTokens:256})
-      for await(const chunk of sealed.stream(guard,()=>{
+      for await(const chunk of wire.stream(guard,()=>{
         entered++
         return prepared.stream({...body,...prepared.config,...requestChange,signal:controller.signal})
       }))if(chunk.type==='finish')outcomes.push(chunk.reason.kind)
@@ -317,20 +318,25 @@ try {
   await piInvoke('purpose',piRoute,{purpose:'other'})
   await piInvoke('model',piRoute,{model:'wrong'})
   await piInvoke('provider',piRoute,{}, {},rowRoute)
+  await inventory.update({config:{enabled:false}})
+  await ctx.loader.await()
   const orig=piEntry.moduleNamespace
   piEntry.moduleNamespace={apply:()=>{}}
-  await piInvoke('spoof-adapter')
+  await piInvoke('spoof-adapter',piRoute,{},{},piRoute,strict)
   piEntry.moduleNamespace=orig
   const origRow=rowEntry.moduleNamespace
   rowEntry.moduleNamespace={apply:()=>{}}
-  await piInvoke('spoof-row',rowRoute)
+  await piInvoke('spoof-row',rowRoute,{},{},rowRoute,strict)
   rowEntry.moduleNamespace=origRow
+  await inventory.update({config:{enabled:true}})
+  await ctx.loader.await()
   // The catalog directory publishes unconfigured model addresses as well.
-  // Registering an unrelated adapter at one of them does not make it pi-ai.
+  // Strict mode rejects an unrelated adapter; standalone plugin mode admits configured providers.
   const opaque=ctx.llm.registerAdapter(['openai'],new class extends llm.LlmAdapter{
     async *stream(){throw Error('must_not_dispatch')}
   }())
-  piKinds.opaque=sealed.routeKind('openai')
+  piKinds.opaque=strict.routeKind('openai')
+  piKinds.standaloneOpaque=sealed.routeKind('openai')
   opaque()
   const ordinaryPi=[]
   const piPrepared=await ctx.llm.prepareCall({provider:piRoute,model:piModel,maxTokens:256})

@@ -11,7 +11,7 @@ export interface SettingsRoute {provider:string;model:string;reasoningEffort?:st
 export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
 export interface PolicyRevisionEntry {revision:number;draft:PolicyDraft;note:string;createdAt:number}
 export interface ModelChoice {
- provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;blockedReason?:string;nativeToolUpdates:boolean;
+ provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;blockedReason?:string;routeReason?:string;nativeToolUpdates:boolean;
  efforts:readonly {id:string;name:string}[];defaultEffort?:string
 }
 export interface PolicySettingsSnapshot {
@@ -19,7 +19,7 @@ export interface PolicySettingsSnapshot {
  localProbeOnly?:true
  revision:number;active:PolicyDraft;draft:PolicyDraft;history:PolicyRevisionEntry[];models:ModelChoice[];unavailable:number;quarantined:boolean;
 }
-export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed';notSent?:'route'|'capabilities'|'catalog'}[]}
+export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed';notSent?:'route'|'capabilities'|'catalog';detail?:string}[]}
 const token=(s:unknown,max:number)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\x00-\x20\x7f]/u.test(s)
 const display=(s:string)=>s.replace(/[\x00-\x1f\x7f]/gu,'').slice(0,150)
 function route(raw:unknown):ModelSelection|null{
@@ -68,6 +68,7 @@ function modelBlockReason(kind:RouteKind,info:LlmResolvedModelInfo){
 export function installPolicySettings(ctx:Context){
  const store=ctx.cluskitDb,llm=ctx.llm
  const routeKind=(provider:string):RouteKind=>ctx.get('rsiEval')?.manifest.policyRouteKind(provider)??null
+ const routeDiagnostic=(provider:string):string|undefined=>ctx.get('rsiEval')?.manifest.policyRouteDiagnostic?.(provider)
  const assertSameKind=(provider:string,expected:RouteKind)=>{
   if(routeKind(provider)!==expected)throw Error('model_policy_unproven_route')
  }
@@ -127,8 +128,8 @@ export function installPolicySettings(ctx:Context){
      for(const row of rows){
       try{
        const m=await abortable(signal,()=>llm.resolveModelInfo(p.id,row.id,signal))
-       const kind=routeKind(p.id),blockedReason=modelBlockReason(kind,m)
-       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),canUseForConversation:!blockedReason,...(blockedReason?{blockedReason}:{}),nativeToolUpdates:m.toolUpdate!==undefined,
+       const kind=routeKind(p.id),blockedReason=modelBlockReason(kind,m),routeReason=kind===null?routeDiagnostic(p.id):undefined
+       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),canUseForConversation:!blockedReason,...(blockedReason?{blockedReason}:{}),...(routeReason?{routeReason}:{}),nativeToolUpdates:m.toolUpdate!==undefined,
         efforts:m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[],...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
       }catch{if(signal.aborted)break}
      }
@@ -203,8 +204,9 @@ export function installPolicySettings(ctx:Context){
      // Only a preflight rejection proves the fixed probe could not have left.
      // Never infer non-delivery from an error after entering the send path.
      const code=error instanceof Error?error.message:''
+     const detail=code==='model_policy_unproven_route'?routeDiagnostic(row.route.provider):undefined
      checked.push({roles:row.roles,state:'not_confirmed',notSent:code==='model_policy_unproven_route'?'route':
-      code==='model_policy_unproven_capabilities'?'capabilities':'catalog'})
+      code==='model_policy_unproven_capabilities'?'capabilities':'catalog',...(detail?{detail}:{})})
      continue
     }
     try{

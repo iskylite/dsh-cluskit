@@ -51,7 +51,7 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-row">
   <div><h3>{title}</h3><p>{body}</p>
-   {r&&usable(r)&&!r.proven&&<p>当前客户端未核验该路径，不发送试答{role==='eval'&&'或评测用的 Skill 正文'}。</p>}
+   {r&&usable(r)&&!r.proven&&<p role="alert">{r.routeReason?`路径核验失败：${r.routeReason}`:`当前客户端未核验该路径，不发送试答${role==='eval'?'或评测用的 Skill 正文':''}。`}</p>}
    {r&&!usable(r)&&<p role="alert">{r.blockedReason??'模型配置无效'}，请更换模型。</p>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
@@ -173,7 +173,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    </div>}
    {error&&<p role="alert" className="cluskit-policy-notice">{error}</p>}
    {note&&<p role="status">{note}</p>}
-   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前客户端没有可试答的已选模型。请核对发送路径、模型限额和推理强度，或刷新模型目录。</p>}
+   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前客户端没有可试答的已选模型：{draft.worker&&match(before.models,draft.worker)?.routeReason||draft.router&&match(before.models,draft.router)?.routeReason||'请核对发送路径、模型限额和推理强度，或刷新模型目录。'}</p>}
    {probed&&<ul aria-label="连通性结果">{probed.checked.map(row=><li key={row.roles.join(',')}>{row.roles.map(r=>roleCopy[r][0]).join('、')}：{probeOutcome(row)}</li>)}</ul>}
    {confirming&&allowProbe&&<div className="cluskit-policy-notice" role="group" aria-label="确认试答">
     <p>当前客户端最多发送 {preview.total} 次试答，每种模型配置只发送一条固定短句，可能产生费用。不发送对话、Skill 正文、集群数据或工具。</p>

@@ -20,7 +20,7 @@ const deferredLabels={
 }
 const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:'等待你验收，请查看任务详情',question:'等待你答复，请查看任务详情',
  time:'等待预定时间',dependency:'等待依赖任务',external_operation:'等待外部回执',resource:'等待资源',pending:'等待推进'}
-interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;phase:'saved'|'responding'|'unknown'|'deferred'}
+interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
 interface RecoveryStatus {
  reviewFiles?:ReviewFile[]
@@ -205,10 +205,12 @@ function InputStatus({inputId}:{inputId:string}){
    {budget?deferredLabels.budget:waiting&&waitLabels[waiting.reason]}
   </div>
  }
- const reason=mine.find(row=>row.phase==='deferred')?.reason
+ const deferredRow=mine.find(row=>row.phase==='deferred')
+ const reason=deferredRow?.reason
+ const detail=deferredRow?.detail
  // A later change in model settings does not change an earlier send failure.
  const text=unknown?'发送中断，未自动重试':deferred?
-  reason?deferredLabels[reason]:status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理':
+  (reason?deferredLabels[reason]+(detail?'（'+detail+'）':''):status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理'):
   pending?deliveryNotice:mine.some(row=>row.phase==='responding')?'正在回复…':'已发送'
  const canRetry=(row:MessageState)=>row.phase==='deferred'&&row.reason!=='unverified'&&row.reason!=='budget'
  const action=unknown?'查看发送记录':deferred&&!status.modelUnavailable&&rows.find(canRetry)?.root===inputId?

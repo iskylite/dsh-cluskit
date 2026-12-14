@@ -67,8 +67,8 @@ it('checks native and Pi authorizations on rc.1 with both inventory settings, be
     expect(selected['test-adapter']).toMatchObject({error:null,nextCount:1,postCount:0,proofs:[],streamOutcome:['stop']})
     expect(report.ordinary).toEqual(['stop'])
     expect(report.measuredBoundaries).toBe(6) // Four transmitted requests, two measured denials.
-    expect(report.bridge).toEqual({row:'pi-ai',kind:'pi-ai',legacy:false,remapped:null,forged:null,diagnostics:[expect.stringMatching(/^unverified_loader_row:[0-9a-f]{16}$/u)]})
-    expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null})
+    expect(report.bridge).toEqual({row:'pi-ai',kind:'pi-ai',legacy:false,remapped:'pi-ai',forged:'pi-ai',diagnostics:[]})
+    expect(report.piKinds).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',fixture:'fixture',absent:null,opaque:null,standaloneOpaque:'pi-ai'})
     expect(report.standalone).toEqual({dict:'pi-ai',row:'pi-ai',native:'native',legacyPi:false,legacyNative:false})
     expect(report.noConfiguredDefault).toBe(true)
     const pi=Object.fromEntries(report.piCases.map(c=>[c.name,c]))

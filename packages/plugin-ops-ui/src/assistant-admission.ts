@@ -88,6 +88,21 @@ export async function runAssistantRouter(llm:LlmRuntime,route:NonNullable<Return
  return text
 }
 
+function deferredDetail(code:string|null|undefined,selectionReason:string|null|undefined):string|undefined{
+ const raw=typeof selectionReason==='string'&&selectionReason?selectionReason:code??''
+ if(!raw)return undefined
+ if(raw.startsWith('ops_physical_wire_unavailable:unverified_loader_row'))return '原因：宿主存在未列入校验清单的扩展，请升级或重启 DSH 后在「设置 → Cluskit 运维 → 模型策略」查看具体扩展名。'
+ if(raw.startsWith('ops_physical_wire_unavailable:inventory_'))return '原因：宿主包清单组件（plugin-package-inventory-deepseek）校验状态不匹配，请核对设置并重启 DSH。'
+ if(raw.startsWith('ops_physical_wire_unavailable:registry_or_log_'))return '原因：DeepSeek API 扩展或会话日志组件校验未通过，请重启 DSH 后重试。'
+ if(raw.startsWith('ops_physical_wire_unavailable:provider_not_configured'))return '原因：所选模型提供方尚未完成配置或缺少密钥。'
+ if(raw.startsWith('ops_physical_wire_unavailable:provider_owner_mismatch'))return '原因：模型提供方适配器归属未通过校验。'
+ if(raw.startsWith('ops_physical_wire_unavailable'))return '原因：发送链路前检未通过，请打开「模型策略」查看具体未核验原因。'
+ if(raw==='router_context_envelope_invalid')return '原因：请求封套被拦截（含非白名单工具或上下文）。'
+ if(raw==='router_model_not_selected')return '原因：尚未在模型策略中选择可用路由模型。'
+ if(raw==='ops_model_policy_not_enabled')return '原因：当前模型策略未启用（处于仅规则模式）。'
+ if(raw==='router_no_valid_proposal')return '原因：未从模型获得有效结构化回复。'
+ return undefined
+}
 export function installAssistantAdmission(ctx:Context){
  const db=ctx.cluskitDb,inbox=db.assistantInbox
  let closed=false
@@ -123,12 +138,22 @@ export function installAssistantAdmission(ctx:Context){
     WHEN f.code='router_timeout' THEN 'timeout'
     WHEN f.code='router_truncated' THEN 'truncated'
     WHEN f.code IN ('router_no_valid_proposal','router_invalid_tool_result') THEN 'incomplete'
-    WHEN f.code='proposal_unavailable' THEN 'unavailable' END reason
+    WHEN f.code='proposal_unavailable' THEN 'unavailable' END reason,
+   f.code failureCode,
+   (SELECT s.reason FROM assistant_route_batches r JOIN router_epoch_batches e ON e.batch_id=r.batch_id
+     JOIN router_epochs a ON a.epoch_id=e.epoch_id JOIN rsi_context_selections s ON s.session_id=a.execution_session_id
+    WHERE r.batch_id=f.batch_id AND s.recovery_generation=r.generation AND s.state='rejected'
+     AND json_valid(s.refs_json) AND json_extract(s.refs_json,'$.batchId')=r.batch_id
+     AND json_extract(s.refs_json,'$.attemptId')=r.attempt_id AND json_extract(s.refs_json,'$.epochId')=e.epoch_id
+    ORDER BY s.rowid DESC LIMIT 1) selectionReason
    FROM assistant_inputs i LEFT JOIN router_deferred_inputs f ON f.input_id=i.input_id AND f.released_at IS NULL
    LEFT JOIN assistant_route_batches b ON b.batch_id=(SELECT bi.batch_id FROM assistant_route_batch_inputs bi
     JOIN assistant_route_batches r ON r.batch_id=bi.batch_id WHERE bi.input_id=i.input_id AND r.state<>'committed' LIMIT 1)
    LEFT JOIN router_indeterminate_batches u ON u.batch_id=b.batch_id AND u.resolved_at IS NULL
-   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND i.state='pending_route' ORDER BY i.rowid DESC LIMIT 100`).all(sessionId).map(row=>({root:String(row.root),inputId:String(row.inputId),phase:String(row.phase),...row.reason?{reason:String(row.reason)}:{}})))
+   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND i.state='pending_route' ORDER BY i.rowid DESC LIMIT 100`).all(sessionId).map(row=>{
+    const detail=row.phase==='deferred'?deferredDetail(typeof row.failureCode==='string'?row.failureCode:null,typeof row.selectionReason==='string'?row.selectionReason:null):undefined
+    return {root:String(row.root),inputId:String(row.inputId),phase:String(row.phase),...row.reason?{reason:String(row.reason)}:{},...detail?{detail}:{}}
+   }))
   // A serialized input can exceed the envelope before a batch even exists.
   // This is a local, non-retryable status, never a synthetic model reply.
   const splitRoots=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root

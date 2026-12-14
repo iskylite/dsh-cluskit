@@ -115,6 +115,7 @@ export interface ManifestInspection {
  selectionFor(session:string,turn:number):Record<string,SQLOutputValue>[]
  supportsPolicyRoute(provider:string):boolean
  policyRouteKind(provider:string):PolicyRouteKind
+ policyRouteDiagnostic?(provider:string):string|undefined
  guardPolicyEvaluation(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
  probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<void>
  registerWorker(agent:Agent,ref:WorkerRunRef,options?:WorkerRegistrationOptions):()=>void
@@ -466,6 +467,7 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   selectionFor(session:string,turn:number){return store.readTx(tx=>tx.prepare('SELECT * FROM rsi_context_selections WHERE session_id=? AND turn=? ORDER BY created_at,rowid').all(session,turn))},
   supportsPolicyRoute(provider:string){return wire.supports(provider)},
   policyRouteKind(provider:string){return wire.routeKind(provider)},
+  policyRouteDiagnostic(provider:string){return wire.routeDiagnostic(provider)},
   guardPolicyEvaluation(o,check,next){
    return (async function*(){
     const stop=new AbortController(),signal=AbortSignal.any([stop.signal,...o.signal?[o.signal]:[]])

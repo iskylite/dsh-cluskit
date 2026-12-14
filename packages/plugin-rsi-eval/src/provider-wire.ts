@@ -9,7 +9,6 @@ import {apply as applyOfficialProvider} from '@deepseek-ai/dsh-llm-deepseek-api-
 import {apply as applyAccountProvider} from '@deepseek-ai/dsh-llm-deepseek-account'
 import {apply as applyPiAiProvider} from '@deepseek-ai/dsh-llm-pi-ai'
 import {apply as applyPiAiProviderRow} from '@deepseek-ai/dsh-llm-pi-ai/provider'
-import {apply as applyMcpClient} from '@deepseek-ai/dsh-mcp-client'
 import NativeDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-native'
 import BrowseDirectoryPicker from '@deepseek-ai/dsh-host-directory-picker-browse'
 import type {StreamChunk} from '@deepseek-ai/dsh-llm'
@@ -104,18 +103,18 @@ export const isNativeRoute=(provider:string)=>nativeRoutes.has(provider)
 const dshIdPkgPairs = new Map<string,string>(`
 action-cards agent agent-default-model agent-instructions agent-loop agent-preset-registry agent-team
 api-remotes app-cast attachment-local authorization bash-sandbox cli-account client-hmr client-ui-action-cards
-client-ui-creation-recommendations client-ui-plugin-recommendations command-compact command-feedback
+client-ui-connectors client-ui-creation-recommendations client-ui-plugin-recommendations command-compact command-feedback
 command-goal commands compaction-basic config-editor cordis-client-runner cordis-host-runner
-creation-recommendations cua-animations cua-macos cua-windows deepseek-account deepseek-auth deepseek-chat-import deepseek-llm-api-extensions device-hub
+creation-recommendations cua-animations cua-macos cua-mcp cua-windows deepseek-account deepseek-auth deepseek-chat-import deepseek-llm-api-extensions device-hub
 deliverable-file-references file-reference-local frame-forwarding fs-observation-policy fs-sandbox goal goal-round-driver
 harness-dev-context hmr llm llm-deepseek-account llm-pi-ai llm-retry mcp-account mcp-resources
-message-feedback message-quotes office-kit otel persona plan-mode plugin-manager
+message-feedback message-quotes office-kit otel persona plan-mode plugin-manager plugin-market
 plugin-package-inventory-deepseek plugin-recommendations pwsh-sandbox remote-config repeat-tool-reminder
-sandbox-policy schedule session-checkpoint-policy session-data-persisted session-log-deepseek
+sandbox-policy schedule session-auto-resume session-checkpoint-policy session-data-persisted session-log-deepseek
 session-persistence-jsonl session-projection session-projection-cache session-query-sqlite session-reference
 session-stats session-telemetry-otel session-title session-turn-outline settings shared-texture shell-env
-skill skill-filesystem skill-office spill-local spill-policy storage storage-domain storage-json subagent
-subagent-fork-in-process subagent-spawn-in-process system-prompt terminal-bash time-context token-meter
+skill skill-badge skill-filesystem skill-office spill-local spill-policy storage storage-domain storage-json subagent
+subagent-fork-in-process subagent-spawn-in-process system-prompt terminal-bash time-context timeline token-meter
 tool-agent-team tool-ask-user tool-bash tool-cordis tool-document tool-fs tool-fs-search tool-goal tool-jobs
 tool-pwsh tool-registry-native tool-registry-ptc tool-schedule tool-session-control tool-skill tool-subagent
 tool-subagent-control tool-todo tool-web tool-workflow tools typert-loader upstream-skills user-questions web
@@ -124,6 +123,7 @@ web-deepseek-api web-fetch-http web-search-deepseek workflow-ptc working-directo
 for (const line of `
 approval @deepseek-ai/dsh-user-approval
 authentication-token @deepseek-ai/dsh-host-authentication-token
+auto-review @deepseek-ai/dsh-experimental-auto-review
 cluskit-ledger @cluskit/plugin-cluster-ledger
 cluskit-mcp-manager @cluskit/plugin-ops-mcp
 cluskit-ops-engine @cluskit/plugin-cluskit-ops
@@ -133,11 +133,28 @@ cluskit-rsi-eval @cluskit/plugin-rsi-eval
 compaction cordis:group
 connection @deepseek-ai/dsh-client-connection
 credentials @deepseek-ai/dsh-credentials-local
+cua-mcp-computer-use @deepseek-ai/dsh-computer-use
+cua-mcp-preset @deepseek-ai/dsh-agent-preset
+cua-mcp-presets @deepseek-ai/dsh-agent-preset-registry
+cua-mcp-provider @deepseek-ai/dsh-cua-macos
+cua-mcp-provider-windows @deepseek-ai/dsh-cua-windows
 cua-provider-registry @deepseek-ai/dsh-computer-use
 cua-runtime @deepseek-ai/dsh-cua/runtime-group
 delegation cordis:group
 desktop-product-telemetry @deepseek-ai/dsh-host-product-telemetry-otel
 directory-picker @deepseek-ai/dsh-host-directory-picker-auto
+forge @deepseek-ai/dsh-experimental-forge
+forge-github @deepseek-ai/dsh-experimental-forge-github
+forge-gitlab @deepseek-ai/dsh-forge-gitlab
+forge-panel @deepseek-ai/dsh-experimental-client-ui-forge
+forge-session @deepseek-ai/dsh-experimental-forge-session
+office-preview @deepseek-ai/dsh-client-ui-office-frame-forwarding
+optional-persistent-terminals cordis:group
+optional-session-title-all-prompts @deepseek-ai/dsh-session-title-all-prompts-llm
+timeline-experimental @deepseek-ai/dsh-timeline
+tool-worktree @deepseek-ai/dsh-experimental-tool-worktree
+ui-plugin-market @deepseek-ai/dsh-client-ui-plugin-market
+worktree @deepseek-ai/dsh-experimental-worktree
 entry-customization @deepseek-ai/dsh-client-ui-entry-customization
 file-upload @deepseek-ai/dsh-client-file-upload
 image-offload @deepseek-ai/dsh-compaction-image-offload
@@ -284,30 +301,48 @@ function auditedRuntimePicker(entry:Entry):boolean {
     entry.parent.tree.root===entry.parent&&entry.parent.tree.ctx.fiber.entry===undefined&&
     valueAt(entry.moduleNamespace,'default')===expected
 }
+type WireReject=(reason:string,detail?:string)=>void
+const safeDetailText=(value:string)=>value.replace(/[\x00-\x1f\x7f]/gu,'').slice(0,120)
 
-// Standalone users can mount the pinned rc.1 MCP bridge under a per-server
-// name. Its public apply registers tools, not model adapters or wire fields.
-// This grants no tool rights. A lookalike, reserved ID or remapped namespace
-// must still fail, even if the package specifier happens to match.
-function auditedMcpBridge(entry:Entry):boolean{
-  const {id,name,config}=entry.options
-  const server=valueAt(config,'serverName')
-  if(name!=='@deepseek-ai/dsh-mcp-client'||dshIdPkgPairs.has(id)||
-    typeof server!=='string'||!/^[a-zA-Z0-9_-]{1,32}$/u.test(server))return false
-  // Native and Magpie patches use different prefixes; e.g. slugged row IDs
-  // preserve the original underscore-bearing namespace in serverName.
-  const slug=server.replaceAll('_','-')
-  return (id==='mcp-'+server||id==='mcp-'+slug||id==='magpie-mcp-'+slug)&&
-    valueAt(entry.moduleNamespace,'apply')===applyMcpClient&&valueAt(entry.fiber?.effectiveConfig,'serverName')===server
+export function formatWireReason(code:string,detail?:string):string{
+ if(detail)return detail
+ if(code.startsWith('unverified_loader_row:'))return `宿主存在未列入校验清单的扩展（指纹 ${code.slice('unverified_loader_row:'.length)}）`
+ switch(code){
+  case 'host_services_unavailable':return 'DSH 宿主 Loader 或模型服务尚未就绪'
+  case 'duplicate_loader_id':return '宿主存在重复的扩展 ID'
+  case 'picker_owner_missing':return '宿主目录选择器扩展未激活'
+  case 'inventory_identity_mismatch':return '包清单插件身份校验未通过'
+  case 'inventory_mode_mismatch':return '包清单插件（plugin-package-inventory-deepseek）状态不匹配'
+  case 'registry_or_log_identity_mismatch':return 'DeepSeek API 扩展或会话日志模块身份校验未通过'
+  case 'provider_not_registered':return '所选提供方尚未在当前 LLM 服务注册'
+  case 'provider_not_configured':return '所选模型提供方尚未完成配置或缺少可用凭证'
+  case 'provider_owner_mismatch':return '模型适配器归属校验未通过（非受控适配器）'
+  case 'plugin_retiring':return '宿主插件正在热重载或释放中，请稍后重试'
+  case 'registry_unavailable':return 'DeepSeek API 扩展服务尚未就绪'
+  case 'profile_inspection_failed':return '读取宿主配置快照时发生异常'
+  default:return code?'发送路径校验未通过（'+code+'）':'当前客户端未完成发送路径核验'
+ }
 }
-type WireReject=(reason:string)=>void
 
-/** Check host composition and adapter identity. Standalone admission does not attest final HTTP bytes. */
+/** Check host composition and adapter identity in sealed mode, or provider readiness in standalone plugin mode. */
 export function isSealedProductProfile(ctx: Context, provider?:string, standalone=false,report?:WireReject): boolean {
-  const reject=(reason:string)=>{report?.(reason);return false}
+  const reject=(reason:string,detail?:string)=>{report?.(reason,detail);return false}
   try{
-    const loader=ctx.get('loader'), llm=ctx.get('llm')
-    if(!loader||!llm)return reject('host_services_unavailable')
+    const llm=ctx.get('llm')
+    if(!llm)return reject('host_services_unavailable')
+    if(standalone){
+      // Standalone DSH plugin mode never restricts third-party, Marketplace, MCP, or experimental plugins.
+      // Only check that the requested LLM provider exists and is configured on the host.
+      const configured=llm.listConfigurableProviders(), registered=llm.listProviders()
+      const usable=(route:string)=>registered.some(row=>row.id===route)&&
+        configured.some(row=>row.provider===route&&!row.error)
+      if(provider===undefined)return registered.some(row=>usable(row.id))
+      if(!registered.some(row=>row.id===provider))return reject('provider_not_registered')
+      if(!configured.some(row=>row.provider===provider&&!row.error))return reject('provider_not_configured')
+      return true
+    }
+    const loader=ctx.get('loader')
+    if(!loader)return reject('host_services_unavailable')
     const active=new Map<string,{specifier:string;moduleNamespace:unknown;effectiveConfig:unknown;declaredConfig:unknown}>()
     const seen=new Set<string>()
     let hasRuntimePicker=false
@@ -315,16 +350,17 @@ export function isSealedProductProfile(ctx: Context, provider?:string, standalon
       const fiber=entry.fiber
       if(!fiber||fiber.state===fiberState.disposed||fiber.state===fiberState.failed)continue
       const {id,config}=entry.options
-      if(seen.has(id))return reject('duplicate_loader_id')
+      if(seen.has(id))return reject('duplicate_loader_id',`宿主存在重复的扩展 ID：${safeDetailText(id)}`)
       // The pinned host lets a deployment name a standalone provider row. The
       // ID is not its identity: forbid reserved IDs and require the real export.
       const piRow=entry.options.name===piRowPackage&&!dshIdPkgPairs.has(id)&&
         valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow
-      if(!piRow&&!pinnedRow(entry.options,standalone)&&!(standalone&&auditedMcpBridge(entry))){
+      if(!piRow&&!pinnedRow(entry.options,false)){
         if(hasRuntimePicker||!auditedRuntimePicker(entry)){
-          // Never persist a loader path, arbitrary package string, or config.
+          // Never persist a loader path, arbitrary package string, or config;
+          // detail is safe-bounded for live UI diagnosis only.
           const fingerprint=createHash('sha256').update(JSON.stringify([id,entry.options.name])).digest('hex').slice(0,16)
-          return reject('unverified_loader_row:'+fingerprint)
+          return reject('unverified_loader_row:'+fingerprint,`宿主加载了未列入校验清单的扩展：${safeDetailText(id)}（${safeDetailText(entry.options.name)}）`)
         }
         hasRuntimePicker=true
       }
@@ -337,8 +373,7 @@ export function isSealedProductProfile(ctx: Context, provider?:string, standalon
     // A standalone proof covers the base request only. Require the real
     // inventory plugin even though its field is outside that measurement.
     const inventoryOff=valueAt(inventory.declaredConfig,'enabled')===false&&valueAt(inventory.effectiveConfig,'enabled')===false
-    if(!inventoryOff&&!(standalone&&provider!==undefined&&
-      valueAt(inventory.effectiveConfig,'enabled')===true))return reject('inventory_mode_mismatch')
+    if(!inventoryOff)return reject('inventory_mode_mismatch')
     const ext=active.get('deepseek-llm-api-extensions'),log=active.get('session-log-deepseek')
     if(!ext||valueAt(ext.moduleNamespace,'default')!==Registry||!log||valueAt(log.moduleNamespace,'apply')!==applySessionLog)return reject('registry_or_log_identity_mismatch')
     const configured=llm.listConfigurableProviders(), registered=llm.listProviders()
@@ -385,14 +420,17 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
 
   // Each native service's binding is scoped to its Cordis dependency lifetime.
   // If replaced, an unbound interval is never eligible to start a new call.
-  const nativeReady = (provider:string,report?:WireReject) => registryReady && retiring.size===0 && ctx.get('deepseekLlmApiExtensions') !== undefined
-    && (exclusionReady || ctx.get('sessionLogDeepSeek') === undefined)
-    && (options.nativeBodySealed?.(provider) ?? isSealedProductProfile(ctx,provider,options.standalone,report))
+  const nativeReady = (provider:string,report?:WireReject) => {
+    if(!registryReady || ctx.get('deepseekLlmApiExtensions') === undefined){report?.('registry_unavailable');return false}
+    if(!options.standalone && retiring.size>0){report?.('plugin_retiring');return false}
+    if(!options.standalone && !exclusionReady && ctx.get('sessionLogDeepSeek') !== undefined){report?.('exclusion_unavailable');return false}
+    return (options.nativeBodySealed?.(provider) ?? isSealedProductProfile(ctx,provider,options.standalone,report))
+  }
   const routeKind = (provider: string,report?:WireReject): WireRouteKind|null => {
     if(testRoutes.has(provider)) return 'fixture'
-    if(!registryReady||retiring.size){report?.(registryReady?'plugin_retiring':'registry_unavailable');return null}
+    if(!options.standalone && (!registryReady||retiring.size)){report?.(registryReady?'plugin_retiring':'registry_unavailable');return null}
     if(nativeRoutes.has(provider)) return nativeReady(provider,report)?'native':null
-    // The native-only assertion is never authority for a third-party transport.
+    // In standalone mode, Pi-AI gateways do not require native DeepSeek API extensions or plugin whitelists.
     return isSealedProductProfile(ctx,provider,options.standalone,report)?'pi-ai':null
   }
   // Admission can fail before there is a wire attempt. Record the cause
@@ -404,6 +442,12 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     store.writeTx(tx=>tx.prepare("UPDATE rsi_context_selections SET state='rejected',reason=? WHERE selection_id=? AND state='selected'")
       .run('ops_physical_wire_unavailable:'+reason,selectionId))
     throw Error('ops_physical_wire_unavailable')
+  }
+  const routeDiagnostic = (provider: string): string | undefined => {
+    let reason = 'native_guard_unavailable', detail: string | undefined
+    const kind = routeKind(provider, (code, message) => { reason = code; detail = message })
+    if (kind !== null) return undefined
+    return formatWireReason(reason, detail)
   }
   const supports=(provider:string)=>routeKind(provider)!==null
   const sameIdentity = (guard: ProviderWireGuard, sessionId?: string, purpose?: string) =>
@@ -420,16 +464,16 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
   }
 
   ctx.on('loader/partial-dispose',(entry,previous,retained) => {
+    if(options.standalone)return
     const fiber=entry.fiber
-    if(!fiber||(pinnedRow(previous,options.standalone)&&pinnedRow(entry.options,options.standalone)))return
+    if(!fiber||(pinnedRow(previous,false)&&pinnedRow(entry.options,false)))return
     // Cordis 1.2.0 emits this BOTH for removal (false) and in-place
     // refresh (true). A refreshed fiber remains mounted and may never
     // reach DISPOSED. Revoke in-flight requests, but don't strand future
     // calls behind a tombstone for the same audited, still-live owner.
     const {id,name}=entry.options
     if(retained&&previous.id===id&&previous.name===name&&fiber.state===fiberState.active&&
-      (name===piRowPackage&&!dshIdPkgPairs.has(id)&&valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow||
-       options.standalone&&auditedMcpBridge(entry))){
+      name===piRowPackage&&!dshIdPkgPairs.has(id)&&valueAt(entry.moduleNamespace,'apply')===applyPiAiProviderRow){
       withdraw()
       return
     }
@@ -569,5 +613,5 @@ export function installProviderWire(ctx: Context, options: ProviderWireOptions =
     })()
   }
 
-  return { supports, routeKind, requireRoute, stream }
+  return { supports, routeKind, routeDiagnostic, requireRoute, stream }
 }

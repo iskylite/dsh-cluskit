@@ -21,7 +21,7 @@ export function probePreview(draft:PolicyDraft,models:ModelChoice[]){
 export function probeOutcome(row:PolicyProbeResult['checked'][number]){
  if(row.state==='answered')return '收到实际回复'
  switch(row.notSent){
-  case 'route': return '当前客户端未核验发送路径，未发送试答'
+  case 'route': return row.detail?'未发送试答（'+row.detail+'）':'当前客户端未核验发送路径，未发送试答'
   case 'capabilities': return '文本输入或 Token 限制未通过检查，未发送试答'
   case 'catalog': return '未能确认该模型和推理强度，未发送试答'
   default: return '未能确认试答结果，可能已产生费用'
