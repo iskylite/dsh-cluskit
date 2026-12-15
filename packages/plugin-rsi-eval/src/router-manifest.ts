@@ -8,7 +8,7 @@ import type {createModelSlots} from './model-slots.ts'
 import {credibleUsage} from './wire-usage.ts'
 
 export interface RouterEpochRef {
- epochId:string;executionSessionId:string;sourceSessionId:string;generation:number;policyRevision:number;modelRef:string;ownerEpoch:string;fence:number
+ epochId:string;executionSessionId:string;sourceSessionId:string;laneKey?:string;generation:number;policyRevision:number;modelRef:string;ownerEpoch:string;fence:number
 }
 export interface RouterRegistrationOptions {onFinish?:(batchId:string,reason:string)=>void;beforeWire?:()=>Promise<void>;onRotationNeeded?:(reason:string)=>void}
 interface Delivery {batchId:string;attemptId:string;state:string;messageId:string;content:string;sha256:string;sessionSeq?:number|null|undefined;turn?:number|null|undefined}
@@ -32,7 +32,7 @@ const allowedTools=new Set(['assistant_router_search','assistant_router_read','a
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0
 const refOnly=(r:RouterEpochRef):RouterEpochRef=>({epochId:r.epochId,executionSessionId:r.executionSessionId,sourceSessionId:r.sourceSessionId,
- generation:r.generation,policyRevision:r.policyRevision,modelRef:r.modelRef,ownerEpoch:r.ownerEpoch,fence:r.fence})
+ laneKey:r.laneKey??'',generation:r.generation,policyRevision:r.policyRevision,modelRef:r.modelRef,ownerEpoch:r.ownerEpoch,fence:r.fence})
 const sameRef=(a:RouterEpochRef,b:RouterEpochRef)=>JSON.stringify(refOnly(a))===JSON.stringify(refOnly(b))
 function carriers(data:RouterContext){
  const rows:Carrier[]=[...data.batches.map(b=>({messageId:b.messageId,content:b.content,sha256:b.sha256,sourceKind:'user',source:{kind:'user'}})),...data.carriers]

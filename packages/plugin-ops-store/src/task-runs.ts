@@ -76,7 +76,7 @@ export function taskMessageIn(d:Sql,taskId:string,content:string){
 }
 // run_result_one_terminal permits exactly one terminal result per assignment.
 // Keep that row's public identity independent of the private execution identifiers.
-function reportMessageId(assignmentId:string){
+export function reportMessageId(assignmentId:string){
  const h=runtimeHash('assistant-worker-report:'+assignmentId)
  return [h.slice(0,8),h.slice(8,12),h.slice(12,16),h.slice(16,20),h.slice(20,32)].join('-')
 }

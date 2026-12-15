@@ -47,6 +47,17 @@
   margin-bottom: 5px;
 }
 .cluskit-bubble-label { font-weight: 600; }
+.cluskit-bubble-label-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.cluskit-bubble-label-link:hover { text-decoration: underline; }
 .cluskit-bubble-heading :is(time,span), .cluskit-bubble-actions {
   color: var(--dsw-alias-label-secondary);
   font-size: calc(12px + var(--dsh-content-font-delta,0px));

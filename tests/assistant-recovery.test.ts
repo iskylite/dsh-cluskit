@@ -226,3 +226,19 @@ it('freezes only selected inputs across pages and rejects changed versions befor
  await expect(actions.retry(()=>true,selected)).resolves.toBe(true)
  expect(calls.at(-1)).toEqual({method:'retryAssistant',request:{sessionId:'assistant',requestKey:'selection-key',...preview,inputIds:['a','z']}})
 })
+
+it('retries a specific input directly, blocks conflicting inputs while pending, and reconciles the original receipt',async()=>{
+ const calls:{method:string;request:object}[]=[]
+ let failFirst=true
+ const actions=new AssistantRecoveryRequests('assistant',async(method,request)=>{
+  calls.push({method,request:structuredClone(request)})
+  if(method==='routerControlPreview')return {...preview,...request,items:[{inputId:'m1',version:'v1',text:'单条重试',blocked:false}]} as any
+  if(failFirst){failFirst=false;throw Error('lost_direct_ack')}
+  return {...request,...complete,kind:'retry'} as any
+ },()=>true,()=> 'direct-key')
+ await expect(actions.retryInputs(['m1'])).rejects.toThrow('lost_direct_ack')
+ await expect(actions.retryInputs(['m2'])).rejects.toThrow('assistant_reconcile_identity_conflict')
+ await expect(actions.retryInputs(['m1'])).resolves.toBe(true)
+ expect(calls.map(c=>c.method)).toEqual(['routerControlPreview','retryAssistant','routerControlReceipt'])
+ expect(calls[2]!.request).toEqual({sessionId:'assistant',requestKey:'direct-key'})
+})

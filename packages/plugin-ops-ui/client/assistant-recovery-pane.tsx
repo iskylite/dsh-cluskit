@@ -14,7 +14,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
  interface SidebarRightTabParamsMap {'cluskit-router-recovery':ReviewNavigation}
 }
 
-type Target={intent:string;sessionId:string;scope:string;requests:AssistantRecoveryRequests}
+type Target={intent:string;sessionId:string;scope:string;requests:AssistantRecoveryRequests;focusInputId?:string}
 
 // This may be the first input: there need not be any Task yet. The host saves
 // only a navigation nonce, never an owner grant, request or invented task ID.
@@ -24,17 +24,25 @@ export class RecoveryGate {
  constructor(private snapshot:AssistantStore['snapshot'],private mounted:()=>string|undefined,private call:AssistantRecoveryCall){}
  private scope(session:string){return reviewScope(this.snapshot(),this.mounted(),session)}
  outstanding=(scope:string)=>!!this.controls.get(scope)?.outstanding
- open(sessionId:string,scope:string){
+ open(sessionId:string,scope:string,focusInputId?:string){
   if(this.scope(sessionId)!==scope)return null
-  const requests=this.controls.get(scope)??new AssistantRecoveryRequests(sessionId,this.call,preview=>{
+  const requests=this.requestsFor(sessionId,scope)
+  if(!requests)return null
+  const intent=crypto.randomUUID()
+  this.active={sessionId,scope,intent,requests,...focusInputId?{focusInputId}:{}}
+  return {intent}
+ }
+ requestsFor(sessionId:string,scope:string){
+  if(this.scope(sessionId)!==scope)return null
+  const existing=this.controls.get(scope)
+  if(existing)return existing
+  const created=new AssistantRecoveryRequests(sessionId,this.call,preview=>{
    const data=this.snapshot().data
    return this.scope(sessionId)===scope&&(!preview||!!data&&preview.expectedGeneration===data.recovery.generation&&
     preview.expectedBindingRevision===data.bindingRevision&&preview.expectedPolicyRevision===data.policy?.revision)
   })
-  this.controls.set(scope,requests)
-  const intent=crypto.randomUUID()
-  this.active={sessionId,scope,intent,requests}
-  return {intent}
+  this.controls.set(scope,created)
+  return created
  }
  invalidate(){if(this.active&&this.scope(this.active.sessionId)!==this.active.scope)this.clear()}
  clear(){this.active=null}
@@ -72,18 +80,20 @@ export function installRecoveryPane(ctx:Context,store:AssistantStore,call:Assist
   if(!target)return <p className="cluskit-dock-info" role="status">请从当前助手的消息下方重新打开。</p>
   return <section ref={panel} tabIndex={-1} className="cluskit-dock-body" aria-label={title} data-cluskit-dock-tab={kind} data-cluskit-session-ui>
    <RecoveryDetails key={target.intent} store={store} call={call} sessionId={target.sessionId} requests={target.requests}
-    live={()=>active&&!signal.aborted&&gate.resolve(params)===target}/>
+    {...target.focusInputId?{focusInputId:target.focusInputId}:{}} live={()=>active&&!signal.aborted&&gate.resolve(params)===target}/>
   </section>
  }
  ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: assistant recovery body')
  ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},()=><span>{title}</span>)),'Cluskit: assistant recovery title')
- return {mounted,outstanding:gate.outstanding,open:(sessionId:string,scope:string)=>{
-  if(!active||tabs.get(kind)?.id!==kind)return false
-  const params=gate.open(sessionId,scope)
-  if(!params)return false
-  invoker=document.activeElement instanceof HTMLElement?new WeakRef(document.activeElement):undefined
-  if(embedded){sidebar.openTabIn(sessionId as SessionId,kind,{params});return true}
-  try{sidebar.openTab(kind,{params});return true}
-  catch{gate.clear();return false}
- }}
+ return {mounted,outstanding:gate.outstanding,
+  requests:(sessionId:string,scope:string)=>gate.requestsFor(sessionId,scope),
+  open:(sessionId:string,scope:string,focusInputId?:string)=>{
+   if(!active||tabs.get(kind)?.id!==kind)return false
+   const params=gate.open(sessionId,scope,focusInputId)
+   if(!params)return false
+   invoker=document.activeElement instanceof HTMLElement?new WeakRef(document.activeElement):undefined
+   if(embedded){sidebar.openTabIn(sessionId as SessionId,kind,{params});return true}
+   try{sidebar.openTab(kind,{params});return true}
+   catch{gate.clear();return false}
+  }}
 }

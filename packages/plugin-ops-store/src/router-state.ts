@@ -6,7 +6,7 @@ import {AssistantInbox,beginAssistantRouteIn} from './assistant-inbox.ts'
 import {RouterContext} from './router-context.ts'
 
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
-export interface RouterEpochRef {epochId:string;executionSessionId:string;sourceSessionId:string;generation:number;policyRevision:number;modelRef:string;ownerEpoch:string;fence:number}
+export interface RouterEpochRef {epochId:string;executionSessionId:string;sourceSessionId:string;laneKey:string;generation:number;policyRevision:number;modelRef:string;ownerEpoch:string;fence:number}
 export interface RouterBatchRef extends RouterEpochRef {batchId:string;attemptId:string;requestKey:string;messageId:string;content:string}
 export interface RouterCheckpoint {checkpointId:string;body:string;sha256:string;messageId:string}
 export interface RouterControlScope {sessionId:string;kind:'retry'|'resolve_unknown';batchId?:string;attemptId?:string}
@@ -19,7 +19,7 @@ const commandKind='cognition_command_v1'
 const commandKey=(key:string)=>'router-command:'+key
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const text=(s:unknown,max=1024):string=>{if(typeof s!=='string'||!s.trim()||Buffer.byteLength(s)>max||s.includes('\0'))throw Error('invalid_router_input');return s}
-const epochRef=(r:Row):RouterEpochRef=>({epochId:String(r.epoch_id),executionSessionId:String(r.execution_session_id),sourceSessionId:String(r.source_session_id),generation:Number(r.generation),policyRevision:Number(r.policy_revision),modelRef:String(r.model_ref),ownerEpoch:String(r.owner_epoch),fence:Number(r.fence)})
+const epochRef=(r:Row):RouterEpochRef=>({epochId:String(r.epoch_id),executionSessionId:String(r.execution_session_id),sourceSessionId:String(r.source_session_id),laneKey:String(r.lane_key??''),generation:Number(r.generation),policyRevision:Number(r.policy_revision),modelRef:String(r.model_ref),ownerEpoch:String(r.owner_epoch),fence:Number(r.fence)})
 const batchRef=(ref:RouterEpochRef,r:Row):RouterBatchRef=>({...ref,batchId:String(r.batch_id),attemptId:String(r.attempt_id),requestKey:String(r.request_key),messageId:String(r.message_id),content:String(r.content)})
 const state=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
 function assertSource(d:Sql,sid:string){assertLogicalSourceIn(d,sid)}
@@ -189,19 +189,22 @@ export class RouterState {
  }
  assertCurrent(ref:RouterEpochRef,batchId?:string){this.db.readTx(d=>this.assertCurrentIn(d,ref,batchId))}
  assertEpoch(ref:RouterEpochRef){this.assertCurrent(ref)}
- private createIn(d:Sql,q:{sourceSessionId:string;modelRef:string;policyRevision:number}):RouterEpochRef{
+ private createIn(d:Sql,q:{sourceSessionId:string;modelRef:string;policyRevision:number;laneKey?:string}):RouterEpochRef{
   assertRuntimeOwner(this.owner);assertSource(d,q.sourceSessionId);assertPolicy(d,q)
   if(state(d).recovery_quarantine!==0)throw Error('recovery_quarantine')
   text(q.modelRef,900)
+  const laneKey=q.laneKey??''
+  if(laneKey.length>256||/[\u0000-\u001f\u007f]/u.test(laneKey))throw Error('invalid_router_input')
   const id=randomUUID(),sid='cluskit-router-'+randomUUID(),fence=Number(d.prepare('SELECT coalesce(max(fence),0)+1 AS n FROM router_epochs WHERE source_session_id=?').get(q.sourceSessionId)!.n)
-  d.prepare("INSERT INTO router_epochs(epoch_id,source_session_id,execution_session_id,owner_epoch,fence,generation,policy_revision,model_ref,state,created_at) VALUES(?,?,?,?,?,?,?,?,'active',?)").run(id,q.sourceSessionId,sid,this.owner!.epoch,fence,state(d).recovery_generation!,q.policyRevision,q.modelRef,this.now())
+  d.prepare("INSERT INTO router_epochs(epoch_id,source_session_id,execution_session_id,owner_epoch,fence,generation,policy_revision,model_ref,state,created_at,lane_key) VALUES(?,?,?,?,?,?,?,?,'active',?,?)").run(id,q.sourceSessionId,sid,this.owner!.epoch,fence,state(d).recovery_generation!,q.policyRevision,q.modelRef,this.now(),laneKey)
   stampAssistantObjectIn(d,'router',id,assertLogicalSourceIn(d,q.sourceSessionId).assistantId)
   return epochRef(d.prepare('SELECT * FROM router_epochs WHERE epoch_id=?').get(id)!)
  }
- ensureEpoch(q:{sourceSessionId:string;modelRef:string;policyRevision:number}){
+ ensureEpoch(q:{sourceSessionId:string;modelRef:string;policyRevision:number;laneKey?:string}){
+  const laneKey=q.laneKey??''
   return this.db.writeTx(d=>{
    assertRuntimeOwner(this.owner);assertSource(d,q.sourceSessionId);assertPolicy(d,q)
-   const old=d.prepare("SELECT * FROM router_epochs WHERE "+assistantObjectScopeSql('router','epoch_id')+" AND state='active'").get(q.sourceSessionId)
+   const old=d.prepare("SELECT * FROM router_epochs WHERE "+assistantObjectScopeSql('router','epoch_id')+" AND lane_key=? AND state='active'").get(q.sourceSessionId,laneKey)
    if(old){
     const ref=epochRef(old)
     try{this.assertCurrentIn(d,ref);if(ref.modelRef===q.modelRef&&ref.policyRevision===q.policyRevision)return ref}catch{/* Keep historical identity, never adopt another owner's Agent. */}

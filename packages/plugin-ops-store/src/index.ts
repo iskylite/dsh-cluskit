@@ -9,7 +9,7 @@ import { backup } from './backup.ts'
 import { restore, releaseQuarantine, type RecoveryApproval } from './restore.ts'
 import { OpsDatabase } from './db.ts'
 import { AssistantInbox } from './assistant-inbox.ts'
-import {TaskRuntime} from './task-runs.ts'
+import {TaskRuntime,reportMessageId,taskMessageIn} from './task-runs.ts'
 import {acquireRuntimeOwner} from './runtime-owner.ts'
 import {startRuntimeHealth} from './runtime-health.ts'
 import {RouterState} from './router-state.ts'
@@ -31,7 +31,7 @@ export {assertArtifactOriginIn,reportArtifactId} from './artifact-origin.ts'
 export { AssistantEntryError } from './assistant-inbox.ts'
 export { AssistantInbox }
 export {validateAssistantFragments,type AssistantFragment,type AssistantIntentDecision} from './assistant-inbox.ts'
-export {TaskRuntime,acquireRuntimeOwner}
+export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn}
 export {assertPortableExperience,assertNoCredentials} from './experience-privacy.ts'
 export {incidentPreviewEvidenceIn,type IncidentPreviewRef,reproveIncidentReviewIn,readIncidentReviewSourceIn,reviewableClosure,type IncidentCloseRef} from './incident-review-source.ts'
 export {assertRuntimeOwner} from './runtime-owner.ts'

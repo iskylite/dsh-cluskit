@@ -89,6 +89,11 @@ class CheckpointCompaction extends BasicCompactionEngine {
   return {summary:[{type:'text' as const,text:checkpoint.body}],provider:route.provider,model:route.model}
  }
 }
+function laneKeyForInput(input:AssistantInput){
+ if(input.referenceTaskId)return 'task:'+input.referenceTaskId
+ if(input.threadKey)return 'chat:'+input.threadKey
+ return ''
+}
 interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
 
 export function installAssistantRouter(ctx:Context,options:{project:(sessionId:string)=>Promise<void>;benchmarkDraftPort?:BenchmarkDraftPort}){
@@ -99,11 +104,13 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   return acceptBenchmarkDraftIn(revisions,d,q)
  }
  const eligible=Boolean(router&&inbox&&(store.controlPlane?.role==='embedded'||store.controlPlane?.role==='daemon')&&ctx.get('rsiEval')?.manifest.registerRouter)
- let closed=false,resident:Resident|undefined,selected:string|undefined,running:Promise<void>|undefined,timer:ReturnType<typeof setTimeout>|undefined
+ let closed=false,selected:string|undefined,scheduling:Promise<void>|undefined,timer:ReturnType<typeof setTimeout>|undefined
  let rerun=false
+ const residents=new Map<string,Resident>()
+ const activeLanes=new Map<string,Promise<void>>()
  const idleWaiters=new Set<()=>void>()
  const stop=new AbortController()
- const current=(item:Resident)=>{if(closed||!router||resident!==item||!item.batch)throw Error('stale_router_batch');router.assertCurrent(item.ref,item.batch.batchId);return item.batch}
+ const current=(item:Resident)=>{if(closed||!router||residents.get(item.ref.laneKey)!==item||!item.batch)throw Error('stale_router_batch');router.assertCurrent(item.ref,item.batch.batchId);return item.batch}
  const scope=(batch:RouterBatchRef)=>({sessionId:batch.sourceSessionId,epochId:batch.epochId,batchId:batch.batchId})
  async function reconcile(item:Resident){
   if(!router)return
@@ -119,14 +126,25 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   if(delivered!==undefined)router.markDelivered(batch,delivered)
   if(included!==undefined)router.markIncluded(batch,included)
  }
- async function closeResident(){const old=resident;resident=undefined;await old?.handle.dispose()}
+ async function closeResident(laneKey?:string){
+  if(laneKey!==undefined){
+   const old=residents.get(laneKey)
+   residents.delete(laneKey)
+   await old?.handle.dispose()
+   return
+  }
+  const all=[...residents.values()]
+  residents.clear()
+  await Promise.allSettled(all.map(old=>old.handle.dispose()))
+ }
  async function ensure(ref:RouterEpochRef){
-  if(resident?.ref.epochId===ref.epochId)return resident
-  await closeResident()
+  const existing=residents.get(ref.laneKey)
+  if(existing?.ref.epochId===ref.epochId)return existing
+  await closeResident(ref.laneKey)
   if(!router)throw Error('router_runtime_unavailable')
   const model=decodeRoute(ref.modelRef);if(!model)throw Error('router_model_not_selected')
   const cwd=await directory(ref)
-  let item:Resident|undefined
+  let item:Resident|undefined,compaction:CheckpointCompaction|undefined
   const setup=async(agentCtx:Context,agent:Agent)=>{
    router.assertEpoch(ref)
    const manifest=ctx.get('rsiEval')!.manifest
@@ -178,10 +196,13 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      const receipt=router.storeProposal(batch,normalized);item.proposal=normalized;item.staleProposal=receipt?.stale??false
      return {stored:true,stale:item.staleProposal,batchId:batch.batchId}
     }})
-   // Optional real public DSH compaction implementation; auto policy is off,
-   // so only an explicit, checkpointed boundary can rewrite this history.
+   // Optional real public DSH compaction implementation; isolate per agent so
+   // concurrent Router lanes can coexist without colliding on root `compaction`.
    if(agentCtx.get('tokenMeter')){
-    await agentCtx.plugin(CheckpointCompaction,{auto:false,retainTokens:0})
+    const scoped=agentCtx.isolate('compaction')
+    await scoped.plugin(CheckpointCompaction,{auto:false,retainTokens:0})
+    const registered=scoped.get('compaction')
+    if(registered instanceof CheckpointCompaction)compaction=registered
    }
    return {commit(){router.assertEpoch(ref)}}
   }
@@ -189,9 +210,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   try{const read=await ctx.sessionPersistence.open(SessionId(ref.executionSessionId),'read');await read.close();exists=true}catch(e){if(!types.isNativeError(e)||e.name!=='SessionPersistenceNotFoundError')throw e}
   const config={agentOptions:{...model,maxTokens:4096},setup}
   const handle=exists?await ctx.agents.resume({resumeSessionId:SessionId(ref.executionSessionId),...config}):await ctx.agents.create({sessionId:SessionId(ref.executionSessionId),meta:internalSessionMeta(store,ref.executionSessionId,cwd),...config})
-  item={ref,handle};resident=item
-  const compaction=handle.agent.ctx.get('compaction')
-  if(compaction instanceof CheckpointCompaction)item.compaction=compaction
+  item={ref,handle};residents.set(ref.laneKey,item)
+  if(compaction)item.compaction=compaction
   return item
  }
  async function boundary(ref:RouterEpochRef){
@@ -213,7 +233,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     }
    }catch{/* Hard rotation preserves the checkpoint if native pairing/shrink cannot reduce safely. */}
   }
-  const rotated=router.rotateEpoch(ref,{reason:pressure.reason,historyBytes:pressure.historyBytes});await closeResident();return rotated.epoch
+  const rotated=router.rotateEpoch(ref,{reason:pressure.reason,historyBytes:pressure.historyBytes});await closeResident(ref.laneKey);return rotated.epoch
  }
  function fallback(inputs:AssistantInput[],kind:'unavailable'|'clarify',reply:string):AssistantDecision[]{
   return inputs.map(x=>({inputId:x.inputId,kind,reply}))
@@ -341,7 +361,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     if(snapshot.matchedBy!=='id'||snapshot.items.length!==1||snapshot.items[0]?.taskId!==target||snapshot.nextCursor||snapshot.continuation)
      throw Error('router_reference_drift')
     const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'query',quote:input.content,querySnapshotId:snapshot.snapshotId}]}]})
-    if(router.storeProposal(batch,raw)?.stale){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident();return}
+    if(router.storeProposal(batch,raw)?.stale){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident(batch.laneKey);return}
     await apply(batch,raw,inputs)
     return
    }
@@ -357,7 +377,17 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    let streamed=false
    using preview=observePublicReply(ctx,agent,publicReply,()=>{
     current(item)
-    return assistantStreams(store).begin({sessionId:batch.sourceSessionId,messageId,attemptId:batch.attemptId})
+    const firstInput=inputs[0]
+    const threadKey=batch.laneKey||('timeline:'+batch.sourceSessionId)
+    return assistantStreams(store).begin({
+     sessionId:batch.sourceSessionId,
+     messageId,
+     attemptId:batch.attemptId,
+     streamKind:'chat',
+     threadKey,
+     ...firstInput?.inputId?{inputId:firstInput.inputId}:{},
+     ...firstInput?.referenceTaskId?{taskId:firstInput.referenceTaskId}:{},
+    })
    })
    agent.followup(fixed(batch.messageId,batch.content))
    let timedOut=false
@@ -431,63 +461,45 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     }
    }
    if(item.proposal){
-    if(item.staleProposal){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident();return}
+    if(item.staleProposal){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident(item.ref.laneKey);return}
     if(await apply(batch,item.proposal,inputs)&&streamed)preview.finish()
     delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});return
    }
    if(item.rotation){
     const next=router.rotateEpoch(item.ref,{reason:referencedTask(batch)?'task_reference_boundary':item.rotation,historyBytes:Buffer.byteLength(JSON.stringify(agent.session.deriveMessages()))})
-    await closeResident()
+    await closeResident(item.ref.laneKey)
     if(next.batch){batch=next.batch;continue}
    }
    let stale=false;try{router.assertEpoch(item.ref)}catch{stale=true}
    const unknown=stale||store.readTx(tx=>Number(tx.prepare("SELECT count(*) n FROM router_model_charges WHERE batch_id=? AND state IN ('reserved','unknown')").get(batch.batchId)?.n??0)>0)
    router.failBatch(batch,{code:timedOut?'router_timeout':item.rotation??wireFailure??(item.finish==='max-tokens'?'router_truncated':item.finish==='tool-calls'?'router_invalid_tool_result':'router_no_valid_proposal'),indeterminate:unknown})
    if(!unknown){inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable',wireFailure==='ops_physical_wire_unavailable'?'消息已保存，但所选模型尚未配置完成或凭证不可用。请前往「设置 → 模型」检查密钥，并在「模型策略」核对。':'消息已保存，但未能生成完整回复。请重试。')});router.markApplied(batch)}
-   if(unknown)await closeResident();else delete item.batch
+   if(unknown)await closeResident(item.ref.laneKey);else delete item.batch
    await options.project(batch.sourceSessionId).catch(()=>{});return
   }
   router.failBatch(batch,{code:'router_input_budget',indeterminate:false})
   inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable','原文已保存，消息和相关资料超出模型上限，请拆分委托后重新提交。')});router.markApplied(batch)
  }
- async function pump(sessionId:string){
-  if(!eligible||closed||!router||!inbox)return
-  router.consumeControls()
-  replayStored(sessionId)
-  // One fresh input per protected native turn. Concurrent admissions remain
-  // ordered in ops.db. Legacy multi-input receipts are replayed intact above.
-  const inputs=inbox.pendingForRouter(sessionId,1)
-  if(!inputs.length)return
-  const policy=store.readTx(tx=>policyState(tx)),modelRef=policy.effectiveNext.mode==='single_model'?policy.effectiveNext.worker:policy.effectiveNext.router
-  if(policy.effectiveNext.mode==='deterministic_only'||!modelRef){
-   inbox.holdUnconfigured(sessionId,inputs.map(i=>i.inputId),unconfiguredRouterRevision)
-   return
-  }
-  let epoch=router.ensureEpoch({sourceSessionId:sessionId,modelRef,policyRevision:policy.revision})
-  const first=inputs[0]!
-  // A typed reference, a handback, and an explicitly requested attachment
-  // remain scoped operations. Never infer a task from keywords or open Waits.
+ async function processLane(sessionId:string,first:AssistantInput,laneKey:string,policy:ReturnType<typeof policyState>,modelRef:string){
+  if(closed||!router||!inbox)return
+  let epoch=router.ensureEpoch({sourceSessionId:sessionId,modelRef,policyRevision:policy.revision,laneKey})
   const plain=store.controlPlane?.role==='daemon'&&!first.taskId&&!first.referenceTaskId&&!first.parentInputId&&!first.intentId&&
    !first.priorOwnership.length&&!(first.materialIds.length&&fileReviewRequest(first.content))
-  // Reference turns are one-way scope boundaries, including when a previous
-  // release persisted an unscoped question index. Ordinary turns keep history.
+  // Reference turns are one-way scope boundaries within a lane; different
+  // task/conversation lanes keep separate isolated epochs without closing siblings.
   const lane=store.readTx(tx=>{
    const prior=tx.prepare("SELECT content FROM router_epoch_batches WHERE epoch_id=? ORDER BY rowid DESC LIMIT 1").get(epoch.epochId)
    if(!prior)return tx.prepare('SELECT 1 FROM router_carriers WHERE epoch_id=? LIMIT 1').get(epoch.epochId)&&first.referenceTaskId?'task_reference_boundary':undefined
    const raw=JSON.parse(String(prior.content)),previous=raw.frozenBatch??raw
-   if(first.referenceTaskId||previous.inputs?.some((i:Original)=>i.referenceTaskId)||previous.pendingQuestions?.length)return 'task_reference_boundary'
+   if(first.referenceTaskId!==previous.inputs?.[0]?.referenceTaskId||previous.pendingQuestions?.length)return 'task_reference_boundary'
    if(store.controlPlane?.role==='daemon'&&(previous.purpose==='owner_plain')!==plain)return 'input_history_boundary'
   })
   if(lane||queries.needsHistoryBoundary(epoch.epochId,first.inputId)){
    epoch=router.rotateEpoch(epoch,{reason:lane??'input_history_boundary'}).epoch
-   await closeResident()
+   await closeResident(laneKey)
   }else epoch=await boundary(epoch)
-  // The full, serialized current batch is preserved. Individually oversized
-  // input is clarified, never silently removed or allowed to starve the queue.
   const batch:AssistantInput[]=[]
   const bindingRevision=store.readTx(tx=>assertAssistantDisplayIn(tx,sessionId).revision)
-  // Only the current owner-originating contract, not a prior title, is
-  // evidence of the request. Never attach material bodies or other inputs.
   const questions=!first.referenceTaskId?[]:store.readTx(tx=>tx.prepare(`SELECT q.question_id questionId,q.task_id taskId,substr(t.title,1,96) title,
     substr(q.prompt,1,256) prompt,q.version expectedVersion,t.revision expectedRevision,t.control_revision expectedControlRevision,
     CASE WHEN length(t.requirements)<=160 AND json_extract(c.contract_json,'$.requirements')=t.requirements AND EXISTS(
@@ -509,17 +521,17 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
       typeof purpose==='string'&&conversationText(purpose)?{...q,purpose}:q)
   const hasQuestions=!!first.referenceTaskId||!plain&&store.readTx(tx=>!!tx.prepare(`SELECT 1 FROM run_questions q WHERE q.state='pending'
    AND ${assistantObjectScopeSql('task','q.task_id')} LIMIT 1`).get(sessionId))
-  const capabilities=plain?null:store.readTx(tx=>({
+  const capabilities=plain?null:store.readTx(()=>({
    direct:'对话、解释和查询本助手的任务，可按明确要求提交委托或调整任务',
    confirmation:'受控操作须在对应卡片确认，任务完成须用户验收',
    worker:policy.effectiveNext.worker?'已配置，实际执行取决于任务授权和可用性':'未配置执行模型',
    external:'可以委托查询 Cluskit 能力域或单节点 DCU 硬件信息。前者须有已审核授权的 clus_domains；后者须点名一个已纳管节点并核对其唯一来源或用户指定的连接，并单独核验 bench_info 的只读授权。可为指定发现计划版本和单个目标或单次完整地址清单提交待人工复核任务，不直接执行；权限和现场状态以宿主核验和回执为准。当前助手还不能直接读取带外固件版本。对 BIOS、BMC 等版本查询，只直接答复或澄清，不为此另建任务或转成 DCU 查询。未明确节点时只追问是哪台；已明确时直接说明本次未查询，需先核验计算节点与带外地址的绑定并接入已审核的固件只读能力。不猜地址、不索要密码、不承诺已查，不改为升级。',
   }))
   const manifest=(items:AssistantInput[])=>plain?
-   {purpose:'owner_plain',bindingRevision,publicReply:false,inputs:items.map(({inputId,content})=>({inputId,content}))}:
+   {purpose:'owner_plain',bindingRevision,publicReply:canPreview(items,hasQuestions),inputs:items.map(({inputId,content})=>({inputId,content}))}:
    ({bindingRevision,capabilities,publicReply:canPreview(items,hasQuestions),pendingQuestions:questions.slice(0,8),moreQuestions:questions.length>8,inputs:items.map(i=>({...i.referenceTaskId?{referenceTaskId:i.referenceTaskId}:{},inputId:i.inputId,content:i.content,materialIds:i.materialIds,...i.materialIds.length?{attachmentStatus:'unread'}:{},priorOwnership:i.priorOwnership,
    ...i.parentInputId?{parentInputId:i.parentInputId}:{},...i.intentId?{intentId:i.intentId}:{},...i.originSpan?{originSpan:i.originSpan}:{}}))})
-  for(const input of inputs){
+  for(const input of [first]){
    if(Buffer.byteLength(JSON.stringify(plain?manifest([input]):{system,messages:[manifest([input])]}))>48*1024){
     inbox.commit({sessionId,requestKey:'router-input-budget:'+input.inputId,decisions:fallback([input],'clarify','原文已保存，这条消息过长，请拆成几条较小的消息后重新提交。')});continue
    }
@@ -529,8 +541,6 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    const payload=manifest(batch)
    const ref=router.beginBatch(epoch,{inputIds:batch.map(i=>i.inputId),manifest:payload},beginRouterPolicyIn)
    try{await execute(ref,batch,payload.publicReply)}catch(error){
-    // A stored proposal is authoritative input to replay, never a reason to
-    // call the model again after an application/presentation failure.
     const saved=inbox.routeResults(sessionId).some(r=>r.attemptId===ref.attemptId)
     if(saved)replayStored(sessionId)
     else{
@@ -539,24 +549,54 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      router.failBatch(ref,{code:errorCode(error),indeterminate:unknown})
      if(!unknown){inbox.commit({sessionId,requestKey:ref.requestKey,decisions:fallback(batch,'unavailable','消息已保存，尚未处理。请检查模型设置后重试。')});router.markApplied(ref)}
     }
-    await closeResident()
+    await closeResident(laneKey)
    }
   }
   await options.project(sessionId).catch(()=>{})
-  if(inbox.pendingForRouter(sessionId,1).length)rerun=true
  }
- function notifyIdle(){if(!running&&!timer){for(const done of idleWaiters)done();idleWaiters.clear()}}
+ async function pump(sessionId:string){
+  if(!eligible||closed||!router||!inbox)return
+  router.consumeControls()
+  replayStored(sessionId)
+  const pending=inbox.pendingForRouter(sessionId,16)
+  if(!pending.length)return
+  const policy=store.readTx(tx=>policyState(tx)),modelRef=policy.effectiveNext.mode==='single_model'?policy.effectiveNext.worker:policy.effectiveNext.router
+  if(policy.effectiveNext.mode==='deterministic_only'||!modelRef){
+   inbox.holdUnconfigured(sessionId,pending.map(i=>i.inputId),unconfiguredRouterRevision)
+   return
+  }
+  const maxConcurrent=Math.max(1,Math.min(8,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident ?? 3))))
+  const seen=new Set<string>(activeLanes.keys())
+  for(const first of pending){
+   if(closed||activeLanes.size>=maxConcurrent)break
+   const laneKey=laneKeyForInput(first)
+   if(seen.has(laneKey))continue
+   seen.add(laneKey)
+   let laneFailed=false
+   const job=processLane(sessionId,first,laneKey,policy,modelRef)
+    .catch(e=>{laneFailed=true;ctx.logger.warn('Router phase stopped: '+errorCode(e))})
+    .finally(()=>{
+     activeLanes.delete(laneKey)
+     if(!closed&&!laneFailed&&selected===sessionId&&inbox.pendingForRouter(sessionId,1).length)wake(sessionId,{immediate:true})
+     notifyIdle()
+    })
+   activeLanes.set(laneKey,job)
+  }
+ }
+ function notifyIdle(){if(!scheduling&&!timer&&!activeLanes.size){for(const done of idleWaiters)done();idleWaiters.clear()}}
  function start(){
   timer=undefined
   if(closed||!selected){notifyIdle();return}
-  if(running){rerun=true;return}
+  if(scheduling){rerun=true;return}
   const sessionId=selected
-  running=(async()=>{do{rerun=false;await pump(sessionId)}while(rerun&&!closed&&selected===sessionId)})().catch(e=>{ctx.logger.warn('Router phase stopped: '+errorCode(e))}).finally(()=>{running=undefined;if(!closed&&selected&&selected!==sessionId&&rerun)wake(selected,{immediate:true});notifyIdle()})
+  scheduling=(async()=>{do{rerun=false;await pump(sessionId)}while(rerun&&!closed&&selected===sessionId)})()
+   .catch(e=>{ctx.logger.warn('Router phase stopped: '+errorCode(e))})
+   .finally(()=>{scheduling=undefined;if(!closed&&selected&&selected!==sessionId&&rerun)wake(selected,{immediate:true});notifyIdle()})
  }
  function wake(sessionId:string,q:{immediate?:boolean}={}){
   if(!eligible||closed)return
   selected=sessionId
-  if(running){rerun=true;return}
+  if(scheduling){rerun=true;return}
   if(timer)return
   timer=setTimeout(start,q.immediate?0:250);timer.unref()
  }
@@ -565,13 +605,28 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   router.recover()
   const wakeAssistant=()=>{const sid=store.readTx(tx=>tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id);if(typeof sid==='string')wake(sid)}
   if(store.onWriteCommit)ctx.effect(()=>store.onWriteCommit!(()=>{wakeAssistant();return undefined}),'Cluskit: observe Router admission queue')
-  // Recovery only closes old ownership. Fresh inputs not yet frozen into a
-  // batch remain consumable; prepared/unknown and deferred inputs stay out.
   wakeAssistant()
   if(store.controlPlane?.role==='daemon'){clock=setInterval(wakeAssistant,1000);clock.unref()}
  }
  let closing:Promise<void>|undefined
- function close(){return closing??=(async()=>{closed=true;stop.abort();clearInterval(clock);clearTimeout(timer);timer=undefined;resident?.handle.agent.cancel({kind:'user'},{keepInbox:true});await running;await closeResident();notifyIdle()})()}
+ function close(){return closing??=(async()=>{
+  closed=true;stop.abort();clearInterval(clock);clearTimeout(timer);timer=undefined
+  for(const res of residents.values())res.handle.agent.cancel({kind:'user'},{keepInbox:true})
+  await scheduling
+  await Promise.allSettled([...activeLanes.values()])
+  await closeResident()
+  notifyIdle()
+ })()}
  ctx.effect(()=>close)
- return {eligible,wake,close,async whenIdle(){if(running||timer)await new Promise<void>(done=>idleWaiters.add(done))},state:()=>({enabled:eligible,epochId:resident?.ref.epochId??null,executionSessionId:resident?.ref.executionSessionId??null,attemptId:resident?.batch?.attemptId??null,busy:Boolean(running)})}
+ return {eligible,wake,close,async whenIdle(){
+  while(scheduling||timer||activeLanes.size){
+   await Promise.resolve()
+   await scheduling
+   if(activeLanes.size)await Promise.allSettled([...activeLanes.values()])
+   if(timer)await new Promise<void>(done=>idleWaiters.add(done))
+  }
+ },state:()=>{
+  const first=residents.values().next().value as Resident|undefined
+  return {enabled:eligible,epochId:first?.ref.epochId??null,executionSessionId:first?.ref.executionSessionId??null,attemptId:first?.batch?.attemptId??null,busy:Boolean(scheduling||activeLanes.size)}
+ }}
 }

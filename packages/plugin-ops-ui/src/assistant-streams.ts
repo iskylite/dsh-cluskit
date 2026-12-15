@@ -1,9 +1,21 @@
 import {randomUUID} from 'node:crypto'
-import {assertAssistantDisplayIn,type OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,assistantObjectScopeSql,type OpsStore} from '@cluskit/plugin-ops-store'
 
 type StreamStore=Pick<OpsStore,'readTx'>
-type Source={sessionId:string;messageId:string;attemptId:string;label?:string}
-type Snapshot=Source&{seq:number;time:number;text:string;status:'streaming'|'settled'}
+export type StreamKind='chat'|'task'
+export type StreamOrigin='status'|'budget'|'model'|'receipt'|'prompt'|'record'
+type Source={
+ sessionId:string
+ messageId:string
+ attemptId:string
+ label?:string
+ streamKind?:StreamKind
+ threadKey?:string
+ inputId?:string
+ taskId?:string
+ anchorMessageId?:string
+}
+type Snapshot=Source&{seq:number;time:number;text:string;status:'streaming'|'settled';truncated?:boolean;origin?:StreamOrigin}
 type Entry={view:Snapshot;scope:string;timer:NodeJS.Timeout}
 const inactive={append(_text:string){},finish(){},cancel(){}}
 
@@ -30,16 +42,64 @@ class DisplayStreams {
   }
   return scope
  }
+ private resolveAnchor(sessionId:string,inputId?:string,taskId?:string):string|undefined{
+  if(!inputId&&!taskId)return undefined
+  try{
+   return this.db.readTx(tx=>{
+    if(taskId){
+     const row=tx.prepare(`SELECT coalesce(d.message_id,p.message_id) AS message_id FROM assistant_input_ownership o
+      JOIN assistant_inputs i ON i.input_id=o.input_id
+      JOIN assistant_inputs root ON root.trigger_id=i.trigger_id AND root.parent_input_id IS NULL
+      JOIN assistant_projection_outbox p ON p.input_id IN (o.input_id,i.input_id,root.input_id)
+      LEFT JOIN assistant_projection_deliveries d ON d.projection_id=p.projection_id AND d.display_session_id=?
+      WHERE o.task_id=? AND o.mode='own' AND ${assistantObjectScopeSql('projection','p.projection_id')}
+      ORDER BY p.rowid DESC LIMIT 1`).get(sessionId,taskId,sessionId)
+     if(typeof row?.message_id==='string')return row.message_id
+    }
+    if(inputId){
+     const row=tx.prepare(`SELECT coalesce(d.message_id,p.message_id) AS message_id FROM assistant_inputs i
+      JOIN assistant_inputs root ON root.trigger_id=i.trigger_id AND root.parent_input_id IS NULL
+      JOIN assistant_projection_outbox p ON p.input_id=root.input_id AND p.kind='input'
+      LEFT JOIN assistant_projection_deliveries d ON d.projection_id=p.projection_id AND d.display_session_id=?
+      WHERE i.input_id=? AND ${assistantObjectScopeSql('projection','p.projection_id')} LIMIT 1`).get(sessionId,inputId,sessionId)
+     if(typeof row?.message_id==='string')return row.message_id
+    }
+    return undefined
+   })
+  }catch{return undefined}
+ }
+ private resolveOrigin(sessionId:string,messageId:string,streamKind?:StreamKind,taskId?:string):StreamOrigin|undefined{
+  try{
+   return this.db.readTx(tx=>{
+    const row=tx.prepare(`SELECT p.input_id,p.owner_command_id,p.created_at FROM assistant_projection_outbox p
+     LEFT JOIN assistant_projection_deliveries d ON d.projection_id=p.projection_id AND d.display_session_id=?
+     WHERE (p.message_id=? OR d.message_id=?) AND p.kind='reply' AND ${assistantObjectScopeSql('projection','p.projection_id')} LIMIT 1`)
+     .get(sessionId,messageId,messageId,sessionId)
+    if(!row)return undefined
+    if(streamKind==='task'||taskId)return 'receipt'
+    if(row.input_id&&typeof row.created_at==='number'){
+     const dec=tx.prepare(`SELECT json_extract(j.value,'$.kind') AS kind FROM assistant_decisions d,json_each(d.results_json) j
+      WHERE d.created_at=? AND json_extract(j.value,'$.inputId')=? LIMIT 1`).get(row.created_at,row.input_id)
+     const k=typeof dec?.kind==='string'?dec.kind:undefined
+     if(k==='clarify')return 'prompt'
+     if(k==='query'||k==='accept'||k==='attach'||k==='revise'||k==='answer'||k==='control')return 'receipt'
+     if(k==='reply'||k==='ignore')return 'model'
+    }
+    return 'record'
+   })
+  }catch{return undefined}
+ }
  private changed(){
   this.cursor=randomUUID()
   for(const wake of this.waiters)wake()
  }
  begin(source:Source){
-  const {sessionId,messageId,label}=source
+  const {sessionId,messageId,label,streamKind,threadKey,inputId,taskId}=source
   if(this.closed||this.rows.has(messageId)||this.rows.size>=64)return inactive
   let scope:string
   // A display move or quarantine disables previews, never the durable path.
   try{scope=this.scope(sessionId)}catch{return inactive}
+  const anchorMessageId=source.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
   const live=()=>this.rows.get(messageId)===entry
   const remove=()=>{
    if(!live())return
@@ -49,16 +109,25 @@ class DisplayStreams {
   }
   // The transport nonce is deliberately unrelated to internal execution IDs.
   const entry:Entry={scope,timer:setTimeout(remove,180_000).unref(),view:{
-   sessionId,messageId,attemptId:randomUUID(),seq:0,time:Date.now(),text:'',status:'streaming',...label?{label}:{},
+   sessionId,messageId,attemptId:randomUUID(),seq:0,time:Date.now(),text:'',status:'streaming',
+   ...label?{label}:{},...streamKind?{streamKind}:{},...threadKey?{threadKey}:{},
+   ...inputId?{inputId}:{},...taskId?{taskId}:{},...anchorMessageId?{anchorMessageId}:{},
   }}
   this.rows.set(messageId,entry)
   const active=()=>live()&&entry.view.status==='streaming'
   return {
    append:(delta:string)=>{
     if(!active()||!delta)return
+    if(entry.view.truncated)return
     const text=entry.view.text+delta
-    if(Buffer.byteLength(text)>48*1024){remove();return}
-    entry.view={...entry.view,text,seq:entry.view.seq+1}
+    if(Buffer.byteLength(text)>48*1024){
+     entry.view={...entry.view,truncated:true,seq:entry.view.seq+1}
+     entry.timer.refresh()
+     this.changed()
+     return
+    }
+    const anchor=entry.view.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
+    entry.view={...entry.view,text,seq:entry.view.seq+1,...anchor?{anchorMessageId:anchor}:{}}
     entry.timer.refresh()
     this.changed()
    },
@@ -66,9 +135,15 @@ class DisplayStreams {
    finish:()=>{
     if(!active())return
     try{
-     const row=this.db.readTx(tx=>tx.prepare("SELECT content FROM assistant_projection_outbox WHERE session_id=? AND message_id=? AND kind='reply'").get(sessionId,messageId))
+     const row=this.db.readTx(tx=>tx.prepare(`SELECT p.content FROM assistant_projection_outbox p
+      LEFT JOIN assistant_projection_deliveries d ON d.projection_id=p.projection_id AND d.display_session_id=?
+      WHERE (p.message_id=? OR d.message_id=?) AND p.kind='reply' AND ${assistantObjectScopeSql('projection','p.projection_id')} LIMIT 1`)
+      .get(sessionId,messageId,messageId,sessionId))
      if(!row||this.scope(sessionId)!==scope){remove();return}
-     entry.view={...entry.view,status:'settled',text:String(row.content),seq:entry.view.seq+1}
+     const origin=this.resolveOrigin(sessionId,messageId,streamKind,taskId)
+     const anchor=entry.view.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
+     const {truncated:_drop,...rest}=entry.view
+     entry.view={...rest,status:'settled',text:String(row.content),seq:entry.view.seq+1,...origin?{origin}:{},...anchor?{anchorMessageId:anchor}:{}}
      clearTimeout(entry.timer)
      entry.timer=setTimeout(remove,10_000).unref()
      this.changed()
@@ -76,7 +151,7 @@ class DisplayStreams {
    },
   }
  }
- async read(sessionId:string,after?:string,signal?:AbortSignal){
+ async read(sessionId:string,after?:string,signal?:AbortSignal,filter?:{taskId?:string}){
   this.scope(sessionId)
   if(!this.closed&&after===this.cursor&&!signal?.aborted){
    await new Promise<void>(resolve=>{
@@ -93,7 +168,9 @@ class DisplayStreams {
   }
   signal?.throwIfAborted()
   const scope=this.scope(sessionId)
-  const streams=Array.from(this.rows.values()).filter(r=>r.scope===scope&&r.view.sessionId===sessionId&&r.view.text).map(r=>r.view)
+  const streams=Array.from(this.rows.values())
+   .filter(r=>r.scope===scope&&r.view.sessionId===sessionId&&r.view.text&&(!filter?.taskId||r.view.taskId===filter.taskId))
+   .map(r=>r.view)
   return {cursor:this.cursor,streams}
  }
  private clear(){

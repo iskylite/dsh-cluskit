@@ -2,13 +2,14 @@ import {expect,it,vi} from 'vitest'
 import {assertNoCredentials,type AssistantInput} from '@cluskit/plugin-ops-store'
 import {parseRouterProposal} from '../packages/plugin-ops-ui/src/assistant-router.ts'
 import {canPreview,conversationText,guardedMaterialText,observePublicReply} from '../packages/plugin-ops-ui/src/assistant-public-reply.ts'
+import {createJsonFieldExtractor} from '../packages/plugin-ops-ui/src/stream-sanitizer.ts'
 
 const input:AssistantInput={inputId:'i',admissionId:'a',triggerId:'t',sessionId:'s',content:'你好',state:'pending_route',materialIds:[],priorOwnership:[],createdAt:0}
-it('reserves public streaming for standalone discussion without task or material context',()=>{
- for(const content of ['你好','什么是 RDMA？','你能做什么？'])expect(canPreview([{...input,content}],false)).toBe(true)
- for(const items of [[input,input],[{...input,content:'你好，帮我查询任务'}],[{...input,content:'解释 RDMA，再帮我排查节点'}],
-  [{...input,materialIds:['m']}],[{...input,referenceTaskId:'t'}],[{...input,parentInputId:'p'}]])expect(canPreview(items,false)).toBe(false)
- expect(canPreview([input],true)).toBe(false)
+it('enables streaming for single inputs including task references and operational queries while blocking batch/supplement inputs',()=>{
+ for(const content of ['你好','什么是 RDMA？','你能做什么？','你好，帮我查询任务','解释 RDMA，再帮我排查节点'])expect(canPreview([{...input,content}],false)).toBe(true)
+ expect(canPreview([{...input,referenceTaskId:'t'}],true)).toBe(true)
+ expect(canPreview([{...input,materialIds:['m']}],false)).toBe(true)
+ for(const items of [[input,input],[{...input,taskId:'t'}],[{...input,parentInputId:'p'}]])expect(canPreview(items,false)).toBe(false)
 })
 
 function observe(){
@@ -26,18 +27,20 @@ function observe(){
  return {start,preview,channel,off,chunk,text}
 }
 
-it('publishes only completed, validated sentences before finish and binds only the exact durable answer',()=>{
+it('streams validated incremental deltas before finish (with or without PUBLIC_REPLY header) and supports Markdown',()=>{
  const {preview,channel,chunk,text,off}=observe()
  chunk({type:'text-delta',text:'PUBLIC_REPLY\n其他来源。'},0,{} as Parameters<typeof observePublicReply>[1])
  chunk({type:'reasoning-delta',text:'private'})
  text('PUBLIC_');text('REPLY\n你')
- expect(channel.append).not.toHaveBeenCalled()
+ expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('你')
  text('好！还有')
- expect(channel.append.mock.calls).toEqual([['你好！']])
+ expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('你好！还有')
  chunk({type:'text-delta',text:'重复。'},3)
- text('什么问题？')
- expect(channel.append.mock.calls).toEqual([['你好！'],['还有什么问题？']])
- expect(preview.read('PUBLIC_REPLY\n你好！还有什么问题？')).toEqual({reply:'你好！还有什么问题？',streamed:true})
+ text('什么问题？\n```ts\nconst ok = true\n```')
+ expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('你好！还有什么问题？\n```ts\nconst ok = true\n```')
+ expect(preview.read('PUBLIC_REPLY\n你好！还有什么问题？\n```ts\nconst ok = true\n```')).toEqual({
+  reply:'你好！还有什么问题？\n```ts\nconst ok = true\n```',streamed:true,
+ })
  expect(channel.finish).not.toHaveBeenCalled()
  preview.finish();preview[Symbol.dispose]()
  expect(channel.finish).toHaveBeenCalledOnce()
@@ -49,7 +52,9 @@ it.each(['{"password":"hidden"}','inputId: x。','assistant_router_propose。','
  const {preview,channel,text}=observe()
  text('PUBLIC_REPLY\n')
  for(const c of value)text(c)
- expect(channel.append).not.toHaveBeenCalled()
+ const emitted=channel.append.mock.calls.map(c=>String(c[0])).join('')
+ expect(emitted).not.toMatch(/password|hidden|inputId|assistant_router|<think>|cluskit-router/iu)
+ if(emitted)expect(channel.cancel).toHaveBeenCalled()
  expect(conversationText(value)).toBe(false)
  preview[Symbol.dispose]()
 })
@@ -70,14 +75,30 @@ it.each(['tool','gap','retry','mismatch','error','shutdown'])('withdraws on %s w
  preview[Symbol.dispose]()
 })
 
-it('does not upgrade unmarked plain text, tool parameters or a later step to public deltas',()=>{
+it('streams unmarked plain text, cancels on tool parameters, and ignores later steps after tool calls',()=>{
  const {preview,channel,chunk,text,start}=observe()
- text('内部文本。')
+ text('普通回复文本。')
+ expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('普通回复文本。')
  chunk({type:'tool-call-delta',argumentsDelta:'{"reply":"你好！"}'})
+ expect(channel.cancel).toHaveBeenCalledOnce()
  start()
  text('PUBLIC_REPLY\n后续内容。')
- expect(channel.append).not.toHaveBeenCalled()
+ expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('普通回复文本。')
  preview[Symbol.dispose]()
+})
+
+it('extracts incremental summary deltas from streamed tool arguments across escapes and chunk splits',()=>{
+ const emitted:string[]=[],kinds:string[]=[]
+ const extractor=createJsonFieldExtractor({
+  targetKeys:['summary','prompt'],
+  onField:()=>{},
+  onKeyValue:(k,v)=>{if(k==='kind')kinds.push(v)},
+  onDelta:(_k,t)=>{emitted.push(t)},
+ })
+ const json='{"requestKey":"r1","kind":"ready","summary":"第一行\\n第二行 \\"引文\\" \\u4e2d\\u6587"}'
+ for(let i=0;i<json.length;i+=3)extractor.push(json.slice(i,i+3))
+ expect(kinds).toEqual(['ready'])
+ expect(emitted.join('')).toBe('第一行\n第二行 "引文" 中文')
 })
 
 it.each(['{"reply":"未完成。"}','已批准作业。','我已成功执行。','completed 的意思是结束了。','“已完成”表示一件事已经结束。'])('accepts ordinary examples without treating words as a business receipt: %s',value=>{

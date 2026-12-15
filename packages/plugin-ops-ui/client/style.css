@@ -110,7 +110,8 @@
 }
 .cluskit-composer { width: 100%; }
 .cluskit-conversation [data-composer-dock] { display: none; }
-.cluskit-task-reference {
+.cluskit-task-reference,
+.cluskit-thread-reference {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
 .cluskit-task-pill {
@@ -156,5 +157,20 @@
   color: var(--dsw-alias-link);
   cursor: pointer;
   font: inherit;
+}
+.cluskit-message-progress button.cluskit-retry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-link, #4176e6) 28%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-link, #4176e6) 10%, transparent);
+  color: var(--dsw-alias-link, #4176e6);
+  font-weight: 500;
+}
+.cluskit-message-progress button.cluskit-retry-pill:disabled {
+  opacity: .55;
+  cursor: default;
 }
 [data-chat-flow-kind="user"]:has(.cluskit-message-progress) [data-clock] { order: 2; }

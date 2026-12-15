@@ -73,9 +73,10 @@ test('offline messages stay deferred until the owner selects two across pages an
   const policy=await rpc('policySettings',{}),route={provider,model}
   await rpc('savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   await expect(statuses.filter({hasText:'设置模型后可重试'})).toHaveCount(0,{timeout:15000})
-  const open=statuses.getByRole('button',{name:'选择重试消息'})
+  const open=statuses.getByRole('button',{name:'批量管理 (17)'})
   await expect(open).toHaveCount(1,{timeout:15000})
-  await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:messages[16]!}).getByRole('button',{name:'选择重试消息'})).toBeVisible()
+  await expect(statuses.getByRole('button',{name:'重试此消息'})).toHaveCount(17)
+  await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:messages[16]!}).getByRole('button',{name:'批量管理 (17)'})).toBeVisible()
   await open.click()
   const pane=page.locator('[data-cluskit-dock-tab="cluskit-router-recovery"]')
   await expect(pane).toHaveAccessibleName('消息处理记录')
@@ -96,8 +97,15 @@ test('offline messages stay deferred until the owner selects two across pages an
   expect(deferred()).toEqual(initial.filter(id=>!command.inputIds.includes(id)))
   await expect(statuses).toHaveCount(15,{timeout:10000})
   for(const i of [1,16])await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:messages[i]!}).locator('[data-cluskit-message-status]')).toHaveCount(0)
+  // Direct per-message retry right below the bubble without using the side pane.
+  const directBubble=page.locator('[data-chat-flow-kind="user"]').filter({hasText:messages[2]!})
+  const [directPost]=await Promise.all([page.waitForRequest('**/api/cluskit.ui/retryAssistant'),directBubble.getByRole('button',{name:'重试此消息',exact:true}).click()])
+  expect(directPost.postDataJSON().payload.args.request.inputIds).toEqual([initial[2]])
+  await expect(page.getByText('回复 '+messages[2],{exact:true})).toBeVisible({timeout:20000})
+  await expect(directBubble.locator('[data-cluskit-message-status]')).toHaveCount(0,{timeout:10000})
+  expect(deferred()).toEqual(initial.filter(id=>!command.inputIds.includes(id)&&id!==initial[2]))
   await rpc('retryAssistant',{...command,requestKey:randomUUID()},false)
-  expect(calls).toEqual([[messages[1]],[messages[16]]]);expect(faults).toEqual([])
+  expect(calls).toEqual([[messages[1]],[messages[16]],[messages[2]]]);expect(faults).toEqual([])
  }catch(error){await page.screenshot({path:info.outputPath('failure.png'),timeout:5000}).catch(()=>{});throw error}
  finally{await host?.close();if(peer.listening){const done=new Promise<void>(resolve=>peer.close(()=>resolve()));peer.closeAllConnections();await done}await profile.close()}
 })

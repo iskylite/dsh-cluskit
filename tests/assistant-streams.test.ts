@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {afterEach,expect,it} from 'vitest'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
+import {reportMessageId} from '../packages/plugin-ops-store/src/index.ts'
 import {assistantStreams} from '../packages/plugin-ops-ui/src/assistant-streams.ts'
 
 const sessionId='assistant'
@@ -76,4 +77,37 @@ it('labels both acknowledgments when two tasks with the same name are created to
  expect(inbox.timeline(sessionId).filter(x=>x.kind==='reply').map(x=>x.content)).toEqual([
   '「核对资料 · 1」已创建任务，等待处理。','「核对资料 · 2」已创建任务，等待处理。',
  ])
+})
+
+it('preserves task/thread metadata, filters read by taskId, derives origin and keeps oversized streams alive',async()=>{
+ const {inbox,bus}=fixture()
+ const a1=inbox.admit({sessionId,clientMessageId:'t1',content:'任务一',threadKey:'conv-1'})
+ const accepted=inbox.commit({sessionId,requestKey:'req-accept',decisions:[{inputId:a1.inputId,kind:'accept',title:'检查集群',reply:'已建任务'}]})
+ const taskId=accepted.results[0]!.taskId!
+ const taskMsg=reportMessageId('rep-1')
+ const chatMsg=inbox.replyMessageId('req-chat')
+ const chatStream=bus.begin({sessionId,messageId:chatMsg,attemptId:'a-chat',streamKind:'chat',threadKey:'conv-1',inputId:a1.inputId,anchorMessageId:a1.inputId})
+ const taskStream=bus.begin({sessionId,messageId:taskMsg,attemptId:'a-task',streamKind:'task',threadKey:'task:'+taskId,taskId,anchorMessageId:a1.inputId,label:'worker'})
+ chatStream.append('并发对话回复')
+ taskStream.append('正在执行检查。')
+ const taskOnly=await bus.read(sessionId,undefined,undefined,{taskId})
+ expect(taskOnly.streams).toHaveLength(1)
+ expect(taskOnly.streams[0]).toMatchObject({
+  messageId:taskMsg,streamKind:'task',threadKey:'task:'+taskId,taskId,anchorMessageId:a1.inputId,
+ })
+ const big='界'.repeat(20*1024)
+ taskStream.append(big)
+ const mid=await bus.read(sessionId)
+ const oversize=mid.streams.find(s=>s.messageId===taskMsg)
+ expect(oversize?.truncated).toBe(true)
+ expect(oversize?.status).toBe('streaming')
+ expect(oversize?.text).toBe('正在执行检查。')
+ expect(mid.streams.find(s=>s.messageId===chatMsg)).toMatchObject({streamKind:'chat',threadKey:'conv-1',inputId:a1.inputId,text:'并发对话回复'})
+ const c2=inbox.admit({sessionId,clientMessageId:'t2',content:'普通问题',threadKey:'conv-2'})
+ inbox.commit({sessionId,requestKey:'req-chat',decisions:[{inputId:c2.inputId,kind:'reply',reply:'并发对话回复'}]})
+ taskStream.finish()
+ chatStream.finish()
+ const settled=await bus.read(sessionId)
+ expect(settled.streams).toHaveLength(1)
+ expect(settled.streams[0]).toMatchObject({messageId:chatMsg,status:'settled',origin:'model'})
 })

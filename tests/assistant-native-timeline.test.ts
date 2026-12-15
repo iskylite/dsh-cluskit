@@ -208,3 +208,34 @@ it('resumes an active attempt after disconnect without reviving a cancelled atte
  store.update([stream('answer',1,'新尝试',{attemptId:'v2'})])
  expect(store.get(key)?.source.text).toBe('新尝试')
 })
+
+it('anchors concurrent live replies directly beneath their corresponding user/task rows',async()=>{
+ const f=await fixture()
+ try{
+  const u1=entry(1,'plugin:cluskit/assistant-output',{projectionId:'p1',messageId:'msg-u1',inputId:'in-1',kind:'input',content:'线程一'},{ignorable:true})
+  const u2=entry(2,'plugin:cluskit/assistant-output',{projectionId:'p2',messageId:'msg-u2',inputId:'in-2',kind:'input',content:'线程二'},{ignorable:true})
+  const {assembler}=f.assembled([u1,u2])
+  const entries=()=>assembler.grouped('chat').entries
+  const live1=assistantRowKey('reply-1'),live2=assistantRowKey('reply-2')
+  const anchored=new Set<typeof live1>()
+  const anchors=new Map([[live1,assistantRowKey('msg-u1')],[live2,assistantRowKey('msg-u2')]])
+  const out=replyPositions(new Map(),entries(),[live1,live2],k=>anchors.get(k),anchored)
+  expect(out.entries.map(e=>e.key)).toEqual([
+   assistantRowKey('msg-u1'),live1,assistantRowKey('msg-u2'),live2,
+  ])
+  // Subsequent updates keep anchored bubbles adjacent to their own anchors even after settled projection arrives for one branch.
+  assembler.append(entry(3,'plugin:cluskit/assistant-output',{projectionId:'p3',messageId:'reply-1',inputId:'in-1',kind:'reply',content:'回复一'},{ignorable:true}))
+  assembler.flush()
+  const next=replyPositions(out.pins,entries(),[live2],k=>anchors.get(k),anchored)
+  expect(next.entries.map(e=>e.key)).toEqual([
+   assistantRowKey('msg-u1'),assistantRowKey('reply-1'),assistantRowKey('msg-u2'),live2,
+  ])
+  // Fresh reload when durable rows already exist in `native` alongside settled streams must never duplicate nodes.
+  assembler.append(entry(4,'plugin:cluskit/assistant-output',{projectionId:'p4',messageId:'reply-2',inputId:'in-2',kind:'reply',content:'回复二'},{ignorable:true}))
+  assembler.flush()
+  const reloaded=replyPositions(new Map(),entries(),[live1,live2],k=>anchors.get(k),new Set())
+  expect(reloaded.entries.map(e=>e.key)).toEqual([
+   assistantRowKey('msg-u1'),assistantRowKey('msg-u2'),assistantRowKey('reply-1'),assistantRowKey('reply-2'),
+  ])
+ }finally{await f.ctx.fiber.dispose()}
+})

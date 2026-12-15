@@ -2,6 +2,8 @@ import type {NodeKey,RenderEntry} from '@deepseek-ai/dsh-client-ui-conversation/
 import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
 import {assistantRowKey} from './assistant-timeline.ts'
 
+export type StreamKind='chat'|'task'
+export type StreamOrigin='status'|'budget'|'model'|'receipt'|'prompt'|'record'
 export interface PublicStream {
  sessionId:string
  messageId:string
@@ -9,6 +11,13 @@ export interface PublicStream {
  seq:number
  text:string
  label?:string
+ streamKind?:StreamKind
+ threadKey?:string
+ inputId?:string
+ taskId?:string
+ anchorMessageId?:string
+ origin?:StreamOrigin
+ truncated?:boolean
  status:'streaming'|'settled'
  time:number
 }
@@ -56,9 +65,11 @@ export class LiveReplies {
  private seats=new Map<string,Set<Listener>>()
  private readonly storageKey:string
  private readonly sessionId:string
+ private readonly onSettled:(()=>void)|undefined
  groups:string[][]
- constructor(sessionId:string){
+ constructor(sessionId:string,onSettled?:()=>void){
   this.sessionId=sessionId
+  this.onSettled=onSettled
   this.storageKey='cluskit:reply-order:'+sessionId
   this.groups=readGroups(this.storageKey)
  }
@@ -71,6 +82,8 @@ export class LiveReplies {
   if(typeof window!=='undefined')try{window.sessionStorage.setItem(this.storageKey,JSON.stringify(this.groups))}catch{/* Private browsing. */}
  }
  label=(key:string)=>this.labels.get(key)
+ anchor=(key:string)=>this.rows.get(key)?.source.anchorMessageId
+ meta=(key:string)=>this.rows.get(key)?.source
  keys=()=>this.order
  get=(key:string)=>this.rows.get(key)
  subscribe=(fn:Listener)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn)}}
@@ -104,6 +117,10 @@ export class LiveReplies {
      status:source.status==='streaming'?'running':'settled',blocks:[{kind:'text',text:source.text}]}}})
   }
   const prior=this.rows;this.rows=next
+  let newlySettled=false
+  for(const [key,row] of next){
+   if(row.source.status==='settled'&&prior.get(key)?.source.status!=='settled')newlySettled=true
+  }
   for(const [key,{source}] of prior)if(!disconnected&&!next.has(key)&&source.status==='streaming'){
    this.retired.add(JSON.stringify([key,source.attemptId]))
    this.labels.delete(key)
@@ -117,18 +134,39 @@ export class LiveReplies {
   for(const key of new Set([...prior.keys(),...keys])){
    if(prior.get(key)!==next.get(key))for(const fn of this.seats.get(key)??[])fn()
   }
+  if(newlySettled)this.onSettled?.()
  }
 }
 
 // Only streamed rows are pinned. Keep the surrounding native entries intact,
 // including groups, split reasoning rows, cards and prepended history.
 export type Pins=Map<NodeKey,string|undefined>
-export function replyPositions(previous:Pins,native:readonly RenderEntry[],live:readonly NodeKey[]){
+export function replyPositions(
+ previous:Pins,
+ native:readonly RenderEntry[],
+ live:readonly NodeKey[],
+ anchorOf?:(key:NodeKey)=>NodeKey|undefined,
+ anchored?:Set<NodeKey>,
+){
  const present=new Set<string>(native.map(row=>row.key)),active=new Set(live)
  const pins:Pins=new Map()
- for(const [key,anchor] of previous)if(active.has(key)||present.has(key))pins.set(key,anchor)
+ for(const [key,anchor] of previous){
+  if(active.has(key)||present.has(key))pins.set(key,anchor)
+  else anchored?.delete(key)
+ }
  const base=native.filter(item=>item.kind!=='node'||!pins.has(item.key))
- for(const key of live)if(!present.has(key)&&!pins.has(key))pins.set(key,base.at(-1)?.key)
+ const tail=base.at(-1)?.key
+ for(const key of live){
+  // A durable row loaded on fresh mount/reload without an active pin already sits in `native`.
+  if(present.has(key)&&!pins.has(key))continue
+  const preferred=anchorOf?.(key)
+  if(preferred&&present.has(preferred)&&!anchored?.has(key)){
+   pins.set(key,preferred)
+   anchored?.add(key)
+   continue
+  }
+  if(!pins.has(key))pins.set(key,tail)
+ }
  if(!pins.size)return {pins,entries:native}
  const positions=new Map<string|undefined,RenderEntry[]>()
  for(const [key,anchor] of pins){

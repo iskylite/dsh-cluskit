@@ -179,19 +179,21 @@ export class OpsUiRemote extends TypertRemoteService{
  rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId','expectedBindingRevision','requestKey');return h.rebindAssistant(id(q.expectedSessionId),revision(q.expectedBindingRevision),id(q.requestKey))}
  admitAssistantAttachments(input:unknown){return this.owner().admitAttachments(input as AssistantAttachmentsRequest)}
  admitAssistant(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey')
+  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey','threadKey')
   if(q.readAttachmentKey!==undefined){
    fields(input,'sessionId','readAttachmentKey')
    return h.admission.admit(this.ctx.cluskitDb.readTx(tx=>confirmFileReview(tx,id(q.sessionId),id(q.readAttachmentKey))))
   }
   if(id(q.clientMessageId).startsWith(readPrefix))return fail('invalid_ops_ui_request')
   if(q.referenceTaskId!==undefined&&(q.taskId!==undefined||q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))return fail('invalid_ops_ui_request')
+  if(q.threadKey!==undefined&&(q.taskId!==undefined||q.referenceTaskId!==undefined))return fail('invalid_ops_ui_request')
   const raw=q.materialIds??[]
   if(!Array.isArray(raw)||raw.length>4)return fail('invalid_ops_ui_request')
   const materialIds=raw.map(id)
   if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
   return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,
    ...q.referenceTaskId===undefined?{}:{referenceTaskId:id(q.referenceTaskId)},
+   ...q.threadKey===undefined?{}:{threadKey:id(q.threadKey)},
    ...q.taskId===undefined?{}:{taskId:id(q.taskId)},...q.expectedRevision===undefined?{}:{expectedRevision:revision(q.expectedRevision)},
    ...q.expectedControlRevision===undefined?{}:{expectedControlRevision:revision(q.expectedControlRevision)}})
  }
@@ -219,8 +221,8 @@ export class OpsUiRemote extends TypertRemoteService{
  }
  assistantStreams(input:unknown){
   this.owner()
-  const q=fields(input,'sessionId','after')
-  return assistantStreams(this.ctx.cluskitDb).read(id(q.sessionId),q.after===undefined?undefined:id(q.after),this.ctx.invocation?.signal)
+  const q=fields(input,'sessionId','after','taskId')
+  return assistantStreams(this.ctx.cluskitDb).read(id(q.sessionId),q.after===undefined?undefined:id(q.after),this.ctx.invocation?.signal,q.taskId===undefined?undefined:{taskId:id(q.taskId)})
  }
  assistantActivity(input:unknown){
   this.owner()

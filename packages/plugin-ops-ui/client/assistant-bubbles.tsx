@@ -1,5 +1,6 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType} from 'react'
 import type {ChatFlowSlotProps,ChatNode,ChatConversationViewNode} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type {NodeKey} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
  Button,Modal,Tag,Toast,Tooltip,
  IconCheckOutlineRegular,IconCopyOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
@@ -9,9 +10,11 @@ import {DshSelect} from './dsh-select.tsx'
 import {MultilineField} from './multiline-field.tsx'
 import {taskOption,type AssistantStore} from './model.ts'
 import {assistantRowKey} from './assistant-timeline.ts'
-import {LiveReplies,replyPositions,replaySiblings,type Pins,type StreamSnapshot} from './assistant-live.ts'
-import {OriginPending,useReplyOrigins} from './assistant-recovery.tsx'
+import {LiveReplies,replyPositions,replaySiblings,type Pins,type PublicStream,type StreamSnapshot} from './assistant-live.ts'
+import {OriginPending,useRefreshProgress,useReplyOrigins} from './assistant-recovery.tsx'
 import './assistant-bubbles.css'
+
+const LiveMetaContext=createContext<((key:string)=>PublicStream|undefined)|null>(null)
 
 export type StreamCall=<T>(method:'assistantStreams',request:object,signal?:AbortSignal)=>Promise<T>
 export type FeedbackCall=<T>(method:'recordFeedback'|'listFeedback',request:object,signal?:AbortSignal)=>Promise<T>
@@ -79,11 +82,20 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
  return function AssistantFlow(props:P){
   const {sessionId,useChatNode,useConnectionState,entries}=props as unknown as ChatFlowSlotProps
   const connected=useConnectionState(state=>state==='connected')
-  const live=useMemo(()=>new LiveReplies(sessionId),[sessionId])
+  const refreshProgress=useRefreshProgress()
+  const refreshRef=useRef(refreshProgress)
+  refreshRef.current=refreshProgress
+  const live=useMemo(()=>new LiveReplies(sessionId,()=>{refreshRef.current?.()}),[sessionId])
   useEffect(()=>connected?watchStreams(sessionId,call,live):undefined,[connected,sessionId,live])
   const keys=useSyncExternalStore(live.subscribe,live.keys)
   const pins=useRef<Pins>(new Map())
-  const layout=useMemo(()=>replyPositions(pins.current,entries,keys),[entries,keys])
+  const anchored=useRef<Set<NodeKey>>(new Set())
+  useEffect(()=>{pins.current=new Map();anchored.current=new Set()},[sessionId])
+  const anchorOf=useCallback((key:NodeKey)=>{
+   const id=live.anchor(key)
+   return id?assistantRowKey(id):undefined
+  },[live])
+  const layout=useMemo(()=>replyPositions(pins.current,entries,keys,anchorOf,anchored.current),[entries,keys,anchorOf])
   useLayoutEffect(()=>{pins.current=layout.pins},[layout])
   const ordered=useMemo(()=>replaySiblings(layout.entries,live.groups),[layout,live])
   const origins=useReplyOrigins()
@@ -140,10 +152,11 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
    return select?select(value):value
   },[live,useChatNode])
 
-  return <FeedbackContext.Provider value={feedbackValue}>
+  const readMeta=useCallback((key:string)=>live.meta(key),[live])
+  return <FeedbackContext.Provider value={feedbackValue}><LiveMetaContext.Provider value={readMeta}>
    <View {...props} entries={visible} useChatNode={useRow}/>
    {toast&&<Toast key={toast.seq} text={toast.text} icon={toast.error?<IconWarningOutlineRegular/>:undefined} onDone={()=>setToast(null)}/>}
-  </FeedbackContext.Provider>
+  </LiveMetaContext.Provider></FeedbackContext.Provider>
  }
 }
 
@@ -240,10 +253,15 @@ const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit'})
 export function withAssistantBubble<P extends object>(View:ComponentType<P>){
  return function AssistantBubble(props:P){
   const {node}=props as unknown as {node:Reply}
-  const source=useReplyOrigins()?.find(x=>x.messageId===node.id)?.source
+  const liveMeta=useContext(LiveMetaContext)?.(node.key)
+  const origins=useReplyOrigins()
+  const timelineSource=origins?.find(x=>x.messageId===node.id)?.source
+  const streaming=node.data.status==='running'
+  // Only bridge with liveMeta.origin once durable timeline origins are verified for this mount;
+  // on reload or offline recovery, unresolved rows stay gated behind OriginPending.
+  const source=timelineSource??(origins&&!streaming&&liveMeta?.status==='settled'?liveMeta.origin:undefined)
   const block=node.data.blocks[0]
   if(node.location.kind!=='session'||node.key!==assistantRowKey(node.id)||block?.kind!=='text')return <View {...props}/>
-  const streaming=node.data.status==='running'
   // Only settled plugin seats require a durable delivery. Never treat an
   // unresolved replay as a fresh answer, even for a single render frame.
   if(!streaming&&!source)return <OriginPending/>
@@ -255,11 +273,19 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const display=prefix&&!streaming&&block.text.startsWith(prefix)?
    {...node,data:{...node.data,blocks:[{kind:'text',text:block.text.slice(prefix.length)}]}}:node
   const time=clock.format(node.data.time)
+  const openDetail=liveMeta?.taskId&&liveMeta.sessionId?()=>{
+   window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:liveMeta.taskId,sessionId:liveMeta.sessionId},cancelable:true}))
+  }:undefined
   return <div className="cluskit-bubble-row">
-   <div className="cluskit-bubble" data-source={source} data-status={streaming?'streaming':'settled'} data-message-id={node.id}>
+   <div className="cluskit-bubble" data-source={source} data-status={streaming?'streaming':'settled'} data-message-id={node.id}
+    data-stream-kind={liveMeta?.streamKind}
+    data-task-id={liveMeta?.taskId}
+    data-thread-key={liveMeta?.threadKey}>
     {(label||streaming)&&<div className="cluskit-bubble-heading">
-     {label&&<strong className="cluskit-bubble-label">{label}</strong>}
-     {streaming?<span role="status">生成中</span>:<time>{time}</time>}
+     {label&&(openDetail
+      ?<Button size="sm" variant="ghost" className="cluskit-bubble-label cluskit-bubble-label-link" onClick={openDetail}>{label}</Button>
+      :<strong className="cluskit-bubble-label">{label}</strong>)}
+     {streaming?<span role="status">{liveMeta?.truncated?'生成中（完整内容完成后显示）':'生成中'}</span>:<time>{time}</time>}
     </div>}
     {source==='receipt'&&<Tag tone="quiet">任务回执</Tag>}
     {source==='record'&&<Tag tone="quiet">助手记录</Tag>}

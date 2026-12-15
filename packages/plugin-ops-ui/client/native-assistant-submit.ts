@@ -1,6 +1,7 @@
 export type AdmissionTarget=
- | {referenceTaskId:string;taskId?:never}
- | {taskId:string;expectedRevision:number;expectedControlRevision:number;referenceTaskId?:never}
+ | {referenceTaskId:string;taskId?:never;threadKey?:never}
+ | {taskId:string;expectedRevision:number;expectedControlRevision:number;referenceTaskId?:never;threadKey?:never}
+ | {threadKey:string;taskId?:never;referenceTaskId?:never}
 
 /** Admission identity includes ordered attachments, the selected action and its frozen versions. */
 export class NativeAdmissionIdentity {
@@ -20,7 +21,7 @@ export class NativeAdmissionIdentity {
 }
 
 export type NativeAdmissionRequest={sessionId:string;clientMessageId:string;content:string;materialIds:string[]} &
- (AdmissionTarget|{taskId?:never;referenceTaskId?:never})
+ (AdmissionTarget|{taskId?:never;referenceTaskId?:never;threadKey?:never})
 export interface NativeAdmissionReceipt {admissionId:string;state:string;duplicate?:boolean}
 
 /** Keep transport retries on the same body/key. Material imports are cached only after success. */

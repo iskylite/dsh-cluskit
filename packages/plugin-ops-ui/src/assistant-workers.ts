@@ -11,10 +11,11 @@ import type {Context} from '@deepseek-ai/cordis'
 import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
-import type {RunRef,WorkerClaim,WorkerReport} from '@cluskit/plugin-ops-store'
+import {reportMessageId,taskMessageIn,type RunRef,type WorkerClaim,type WorkerReport} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {decodeRoute} from './policy.ts'
 import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
+import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer.ts'
 
 const key=z.string().min(1).max(250).regex(/^[^\x00-\x20\x7f]+$/u)
 const requestKey=key.max(180)
@@ -105,7 +106,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      assert(item.ref)
      const separator=item.stream?'\n\n':''
      item.stream??=assistantStreams(store).begin({sessionId:item.sourceSessionId,messageId:progress.messageId,
-      attemptId:randomUUID(),label:progress.label})
+      attemptId:randomUUID(),label:progress.label,streamKind:'task',threadKey:'task:'+item.ref.taskId,taskId:item.ref.taskId})
      item.stream.append(separator+progress.text)
     }catch{clearStream(item)}
    }else if(report.kind!=='progress')clearStream(item,true)
@@ -320,6 +321,123 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    return {commit(){assert(claim)}}
   }
  }
+ function observeWorkerStream(agent:Agent,item:Resident,claim:WorkerClaim){
+  let attempt:string|undefined,index=0,ended=false,closed=false,stepUnverified=false
+  const toolNames=new Map<number,string>()
+  type ToolStream={
+   extractor:ReturnType<typeof createJsonFieldExtractor>
+   sanitizer:ReturnType<typeof createStreamSanitizer>
+   kind?:string
+   prefix:string
+   needsSeparator:boolean
+   cancelled:boolean
+  }
+  const activeTools=new Map<number,ToolStream>()
+  const label=(()=>{
+   try{
+    return store.readTx(tx=>{
+     const prefix=taskMessageIn(tx,claim.taskId,'')
+     return prefix?prefix.slice(1,-1):undefined
+    })
+   }catch{return undefined}
+  })()
+  const reset=()=>{
+   attempt=undefined;index=0;ended=false;stepUnverified=false
+   for(const t of activeTools.values())t.sanitizer.cancel()
+   activeTools.clear();toolNames.clear()
+  }
+  const toolStream=(idx:number,name:string)=>{
+   let entry=activeTools.get(idx)
+   if(entry)return entry
+   const needsSeparator=Boolean(item.stream)
+   const sanitizer=createStreamSanitizer({
+    maxBytes:24*1024,
+    onEmit:delta=>{
+     if(closed||item.terminalReport||entry!.cancelled)return
+     try{
+      assert(claim)
+      item.stream??=assistantStreams(store).begin({
+       sessionId:item.sourceSessionId,
+       messageId:reportMessageId(claim.assignmentId),
+       attemptId:randomUUID(),
+       ...label?{label}:{},
+       streamKind:'task',
+       threadKey:'task:'+claim.taskId,
+       taskId:claim.taskId,
+      })
+      const lead=(entry!.needsSeparator?'\n\n':'')+entry!.prefix
+      entry!.needsSeparator=false
+      entry!.prefix=''
+      item.stream.append(lead+delta)
+      stepUnverified=true
+     }catch{
+      entry!.cancelled=true
+      if(!item.terminalReport)clearStream(item)
+     }
+    },
+    onCancel:()=>{
+     if(entry)entry.cancelled=true
+     if(stepUnverified&&!item.terminalReport)clearStream(item)
+    },
+   })
+   const extractor=createJsonFieldExtractor({
+    targetKeys:[name==='assistant_worker_question'?'prompt':'summary'],
+    onField:field=>{
+     if(name==='assistant_worker_question'&&field==='prompt'&&!entry!.prefix)entry!.prefix='等待用户决定：'
+    },
+    onKeyValue:(k,v)=>{
+     if(k==='kind'){
+      entry!.kind=v
+      if(v==='progress'){entry!.cancelled=true;sanitizer.cancel()}
+     }
+    },
+    onDelta:(_field,ch)=>{
+     if(!entry!.cancelled&&entry!.kind!=='progress')sanitizer.push(ch)
+    },
+   })
+   entry={extractor,sanitizer,prefix:'',needsSeparator,cancelled:false}
+   activeTools.set(idx,entry)
+   return entry
+  }
+  const off=ctx.on('agent/assistant-stream',event=>{
+   if(closed||event.agent!==agent||item.terminalReport)return
+   const frame=event.frame
+   if(frame.type==='start'){
+    reset()
+    attempt=frame.attemptId
+    return
+   }
+   if(ended||frame.attemptId!==attempt)return
+   if(frame.index<index)return
+   if(frame.index!==index){
+    if(stepUnverified&&!item.terminalReport)clearStream(item)
+    reset();return
+   }
+   if(frame.type==='end'){
+    ended=true
+    if(frame.outcome.kind==='committed'&&frame.outcome.eventType==='assistant/message'){
+     for(const t of activeTools.values())if(!t.cancelled&&t.kind!=='progress')t.sanitizer.flushSafe()
+    }else if(stepUnverified&&!item.terminalReport){
+     clearStream(item)
+    }
+    return
+   }
+   index++
+   const c=frame.chunk
+   if(c.type==='tool-call-delta'){
+    if(c.name)toolNames.set(c.index,c.name)
+    const name=toolNames.get(c.index)
+    if(name==='assistant_worker_report'||name==='assistant_worker_question'){
+     toolStream(c.index,name).extractor.push(c.argumentsDelta)
+    }
+   }else if(c.type==='finish'&&c.reason.kind!=='stop'&&c.reason.kind!=='tool-calls'){
+    if(stepUnverified&&!item.terminalReport)clearStream(item)
+   }
+  })
+  return {
+   [Symbol.dispose](){closed=true;off();reset()},
+  }
+ }
  async function consume(claim:WorkerClaim,item:Resident){
   if(!runtime)return
   let phase='admission'
@@ -351,6 +469,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    for(const d of pending.slice(0,-1))if(!queued.has(MessageId(d.messageId)))agent.send(fixedMessage(d.messageId,d.content),'next-step',false)
    const last=pending.at(-1)!
    if(queued.has(MessageId(last.messageId)))agent.inbox.remove(MessageId(last.messageId))
+   using _stream=observeWorkerStream(agent,item,claim)
    agent.followup(fixedMessage(last.messageId,last.content))
    phase='turn'
    timeout=setTimeout(()=>agent.cancel({kind:'user'},{keepInbox:true}),120_000);timeout.unref()

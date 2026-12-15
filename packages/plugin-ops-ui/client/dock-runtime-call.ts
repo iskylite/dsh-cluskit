@@ -1,6 +1,6 @@
 import type {RuntimeCall} from './runtime-task.tsx'
 
-const reads=new Set<Parameters<RuntimeCall>[0]>(['runtimeTask','previewRuntimeChildWait','assistantActions','runtimeChildReconfirmation'])
+const reads=new Set<Parameters<RuntimeCall>[0]>(['runtimeTask','previewRuntimeChildWait','assistantActions','runtimeChildReconfirmation','assistantStreams'])
 
 /** Owner writes can commit even when their response is lost. Invalidate the
  * enclosing task overview after either outcome, while retaining the mounted

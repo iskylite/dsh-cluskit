@@ -704,3 +704,43 @@ it('limits active question context to one explicit reference across native Route
   for(const id of [a,b])expect(db.runtime.questions('assistant',id)).toMatchObject([{state:'pending',version:1}])
  }finally{await h.close()}
 })
+
+it('streams concurrent per-task worker report summaries via assistantStreams and settles to projection',async()=>{
+ const h=await fixture(false,undefined,false,async(taskId)=>{
+  await new Promise(resolve=>setTimeout(resolve,taskId.endsWith('a')?10:20))
+  return {requestKey:'rep-'+taskId,kind:'ready',summary:`任务 ${taskId.slice(0,6)} 的流式总结第一段。补充第二段详细结论。`}
+ })
+ try{
+  const db=h.ctx.cluskitDb,bus=assistantStreams(db)
+  const a=h.admit(301),b=h.admit(302)
+  const seen=new Map<string,string[]>()
+  const stopWait=new AbortController()
+  const collector=(async()=>{
+   let cursor:string|undefined
+   while(!stopWait.signal.aborted){
+    try{
+     const page=await bus.read('assistant',cursor,stopWait.signal)
+     cursor=page.cursor
+     for(const s of page.streams){
+      if(s.streamKind==='task'&&s.taskId){
+       const list=seen.get(s.taskId)??[]
+       list.push(`${s.status}:${s.text}`)
+       seen.set(s.taskId,list)
+      }
+     }
+    }catch{break}
+   }
+  })()
+  await h.host.workers.whenIdle()
+  stopWait.abort()
+  await collector
+  expect(seen.has(a)).toBe(true)
+  expect(seen.has(b)).toBe(true)
+  expect(seen.get(a)!.some(x=>x.startsWith('streaming:')&&x.includes('流式总结'))).toBe(true)
+  expect(seen.get(b)!.some(x=>x.startsWith('streaming:')&&x.includes('流式总结'))).toBe(true)
+  const timeline=db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
+  expect(timeline.some((c:string)=>c.includes(a.slice(0,6)))).toBe(true)
+  expect(timeline.some((c:string)=>c.includes(b.slice(0,6)))).toBe(true)
+  bus.close()
+ }finally{await h.close()}
+},15_000)

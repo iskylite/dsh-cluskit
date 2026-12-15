@@ -663,3 +663,30 @@ it('delivers short user-facing clarification guidance without granting or claimi
   for(const table of ['tasks','ops_operations','mcp_connection_calls'])expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM '+table).get().n)).toBe(0)
  }finally{await h.close()}
 })
+
+it('runs separate conversation threads and task reference lanes concurrently without head-of-line blocking',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setMode('hold')
+  const held=h.held()
+  h.host.admission.admit({sessionId:'assistant',clientMessageId:'branch-a',content:'分支 A 的第一句话',threadKey:'conv-a'})
+  await held
+  expect(h.sent).toHaveLength(1)
+  // Thread B must start and finish while thread A is blocked mid-inference.
+  h.setMode('text');h.setTarget('分支 B 已即时并发回复。')
+  h.host.admission.admit({sessionId:'assistant',clientMessageId:'branch-b',content:'分支 B 的第一句话',threadKey:'conv-b'})
+  await new Promise(resolve=>setTimeout(resolve,400))
+  const timelineBeforeRelease=db.assistantInbox.timeline('assistant')
+  expect(timelineBeforeRelease.some((m:any)=>m.kind==='reply'&&m.content==='分支 B 已即时并发回复。')).toBe(true)
+  expect(h.sent).toHaveLength(2)
+  h.setTarget('分支 A 随后也恢复完成。')
+  h.release()
+  await h.host.admission.whenIdle()
+  const activeLanes=db.readTx((d:any)=>d.prepare("SELECT lane_key FROM router_epochs WHERE state='active' ORDER BY lane_key").all().map((r:any)=>String(r.lane_key)))
+  expect(activeLanes).toEqual(['chat:conv-a','chat:conv-b'])
+  const replies=db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
+  expect(replies).toContain('分支 B 已即时并发回复。')
+  expect(replies).toContain('分支 A 随后也恢复完成。')
+ }finally{await h.close()}
+},15_000)

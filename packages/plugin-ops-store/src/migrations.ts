@@ -44,7 +44,8 @@ export const assistantConversationSql=readFileSync(new URL('../migrations/038_as
 export const replayAttemptsSql=readFileSync(new URL('../migrations/039_replay_attempts.sql',import.meta.url),'utf8')
 export const rsiMessageFeedbackSql=readFileSync(new URL('../migrations/040_rsi_message_feedback.sql',import.meta.url),'utf8')
 export const modelPolicyHistorySql=readFileSync(new URL('../migrations/041_model_policy_history.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=41
+export const routerLanesSql=readFileSync(new URL('../migrations/042_router_lanes.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=42
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -87,6 +88,7 @@ const steps=[
   {version:39,sql:replayAttemptsSql,label:'One-shot evaluation arms and interrupted replay evidence'},
   {version:40,sql:rsiMessageFeedbackSql,label:'Local assistant message feedback materials for RSI'},
   {version:41,sql:modelPolicyHistorySql,label:'Append-only history for assistant model policy rollback'},
+  {version:42,sql:routerLanesSql,label:'Scoped per-lane concurrent Router epochs and active bindings'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

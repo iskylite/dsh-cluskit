@@ -1,8 +1,9 @@
 import {createContext,useContext,type ReactNode,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
-import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {reviewScope} from './card-review.ts'
 import './biz-cards.css'
+import './dock.css'
 
 export type AssistantRecoveryCall=<T>(method:'admitAssistant'|'retryAssistant'|'assistantTimeline'|'resolveRouterAttempt'|'routerControlPreview'|'routerControlReceipt',request:object,signal?:AbortSignal)=>Promise<T>
 export interface UnresolvedRouterAttempt {attemptId:string;batchId:string}
@@ -32,8 +33,18 @@ type Kind='retry'|'resolve_unknown'
 interface ControlPreview {items?:RetryItem[];nextCursor?:string;sessionId:string;kind:Kind;batchId?:string;attemptId?:string;previewDigest:string;expectedGeneration:number;expectedBindingRevision:number;expectedPolicyRevision:number;inputIds:string[]}
 interface ControlReceipt {requestKey:string;kind:Kind;state:'queued'|'settled';outcome?:'completed'|'rejected';error?:string}
 const note='用户明确结束中断的请求，保留原文与用量，不自动重试。'
-type Frozen={requestKey:string;kind:Kind;attempt?:UnresolvedRouterAttempt}
+type Frozen={requestKey:string;kind:Kind;attempt?:UnresolvedRouterAttempt;inputIds?:readonly string[]}
 const enabled=()=>true
+
+async function settleQueued(requests:AssistantRecoveryRequests,run:()=>Promise<boolean>,live:()=>boolean){
+ let accepted=await run()
+ for(let poll=0;!accepted&&requests.state==='queued'&&live()&&poll<5;poll++){
+  await new Promise(done=>setTimeout(done,300))
+  if(!live())return undefined
+  accepted=await requests.check(live)
+ }
+ return live()?accepted:undefined
+}
 
 /** One in-flight owner decision per binding, independent of the tab lifetime.
  * A missing ACK is not a rejection. Subsequent clicks only read its original
@@ -54,15 +65,18 @@ export class AssistantRecoveryRequests {
   if(cmd.attempt)this.settled.set(cmd.attempt.attemptId,cmd.attempt.batchId)
   return true
  }
- private async perform(attempt:UnresolvedRouterAttempt|undefined,live:()=>boolean,checkOnly=false,selection?:readonly RetryItem[]){
+ private async perform(attempt:UnresolvedRouterAttempt|undefined,live:()=>boolean,checkOnly=false,selection?:readonly RetryItem[],directInputIds?:readonly string[]){
   const allowed=()=>live()&&this.enabled()
   if(this.locked||!allowed())return false
   this.locked=true
   try{
    const sessionId=this.sessionId,kind=attempt?'resolve_unknown':'retry'
+   const requestedIds=selection?.map(i=>i.inputId)??directInputIds
    let cmd=this.pending
    if(cmd){
-    if(cmd.kind!==kind||cmd.attempt?.attemptId!==attempt?.attemptId||cmd.attempt?.batchId!==attempt?.batchId)throw Error('assistant_reconcile_identity_conflict')
+    if(cmd.kind!==kind||cmd.attempt?.attemptId!==attempt?.attemptId||cmd.attempt?.batchId!==attempt?.batchId||
+     (requestedIds&&cmd.inputIds&&JSON.stringify(cmd.inputIds)!==JSON.stringify(requestedIds)))
+     throw Error('assistant_reconcile_identity_conflict')
     const receipt=await this.call<ControlReceipt>('routerControlReceipt',{sessionId,requestKey:cmd.requestKey})
     return allowed()&&this.finish(cmd,receipt)
    }else if(checkOnly)return false
@@ -72,17 +86,20 @@ export class AssistantRecoveryRequests {
    }
    this.state='idle'
    const ref=attempt?{batchId:attempt.batchId,attemptId:attempt.attemptId}:undefined
-   const preview=await this.call<ControlPreview>('routerControlPreview',{sessionId,kind,...ref,...selection?{inputIds:selection.map(i=>i.inputId)}:{}})
+   const preview=await this.call<ControlPreview>('routerControlPreview',{sessionId,kind,...ref,...requestedIds?{inputIds:requestedIds}:{}})
    if(!allowed())return false
    if(!preview||preview.sessionId!==sessionId||preview.kind!==kind||preview.attemptId!==ref?.attemptId||preview.batchId!==ref?.batchId||
     !this.enabled(preview)||!Array.isArray(preview.inputIds)||!preview.inputIds.length)throw Error('router_command_preview_stale')
    if(selection&&(preview.inputIds.length!==selection.length||preview.items?.length!==selection.length||
     selection.some(i=>!preview.inputIds.includes(i.inputId)||!preview.items?.some(row=>row.inputId===i.inputId&&row.version===i.version&&!row.blocked))))
     throw Error('router_command_preview_stale')
+   if(directInputIds&&(preview.inputIds.length!==directInputIds.length||directInputIds.some(id=>!preview.inputIds.includes(id))||
+    preview.items?.length!==directInputIds.length||directInputIds.some(id=>!preview.items?.some(row=>row.inputId===id&&!row.blocked))))
+    throw Error('router_command_preview_stale')
    const requestKey=this.key()
    const {previewDigest,expectedGeneration,expectedBindingRevision,expectedPolicyRevision}=preview
    const body={sessionId,requestKey,previewDigest,expectedGeneration,expectedBindingRevision,expectedPolicyRevision,inputIds:[...preview.inputIds],...ref?{...ref,note}:{}}
-   cmd={kind,requestKey,...ref?{attempt:ref}:{}}
+   cmd={kind,requestKey,...ref?{attempt:ref}:{},...requestedIds?{inputIds:[...requestedIds]}:{}}
    this.pending=cmd
    const receipt=await this.call<ControlReceipt>(kind==='retry'?'retryAssistant':'resolveRouterAttempt',body)
    return allowed()&&this.finish(cmd,receipt)
@@ -90,6 +107,7 @@ export class AssistantRecoveryRequests {
  }
  reconcile(attempt:UnresolvedRouterAttempt,live=enabled){return this.perform(attempt,live)}
  retry(live=enabled,selection?:readonly RetryItem[]){return this.perform(undefined,live,false,selection)}
+ retryInputs(inputIds:readonly string[],live=enabled){return inputIds.length?this.perform(undefined,live,false,undefined,inputIds):Promise.resolve(false)}
  check(live=enabled){return this.perform(this.pending?.attempt,live,true)}
 }
 
@@ -124,8 +142,8 @@ function useStatus({sessionId,store,call}:Source,scope?:string|null){
  return {status:response?.scope===scope?response?.data:undefined,error,refresh:()=>{refresh(n=>n+1);store.refresh()}}
 }
 
-type Notice=Source&{configure:()=>void;mounted:{subscribe:(fn:()=>void)=>()=>void;getSnapshot:()=>string|undefined};open:(sessionId:string,scope:string)=>boolean;outstanding:(scope:string)=>boolean}
-const Progress=createContext<{configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:()=>boolean}|null>(null)
+type Notice=Source&{configure:()=>void;mounted:{subscribe:(fn:()=>void)=>()=>void;getSnapshot:()=>string|undefined};open:(sessionId:string,scope:string,focusInputId?:string)=>boolean;outstanding:(scope:string)=>boolean;requests?:(sessionId:string,scope:string)=>AssistantRecoveryRequests|null}
+const Progress=createContext<{configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;retryInputs:(inputIds:readonly string[])=>Promise<boolean|undefined>;outstanding:()=>boolean;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:(focusInputId?:string)=>boolean}|null>(null)
 
 /** One shared status reader for the mounted timeline, never one per bubble. */
 export function MessageProgressProvider({children,...props}:Notice&{children:ReactNode}){
@@ -133,6 +151,21 @@ export function MessageProgressProvider({children,...props}:Notice&{children:Rea
  const mounted=useSyncExternalStore(props.mounted.subscribe,props.mounted.getSnapshot,props.mounted.getSnapshot)
  const scope=reviewScope(snapshot,mounted,props.sessionId)
  const {status,error,refresh}=useStatus(props,scope)
+ const fallback=useRef<Map<string,AssistantRecoveryRequests>>(new Map())
+ const resolveRequests=(activeScope:string)=>{
+  const bound=props.requests?.(props.sessionId,activeScope)
+  if(bound)return bound
+  const existing=fallback.current.get(activeScope)
+  if(existing)return existing
+  const created=new AssistantRecoveryRequests(props.sessionId,props.call,preview=>{
+   const data=props.store.snapshot().data
+   return reviewScope(props.store.snapshot(),props.mounted.getSnapshot(),props.sessionId)===activeScope&&
+    (!preview||!!data&&preview.expectedGeneration===data.recovery.generation&&
+     preview.expectedBindingRevision===data.bindingRevision&&preview.expectedPolicyRevision===data.policy?.revision)
+  })
+  fallback.current.set(activeScope,created)
+  return created
+ }
  const readFile=async(file:ReviewFile)=>{
   // A caption or copied input is never an authorization. Send only the
   // owner's opaque offer for this precise source and recheck its live scope.
@@ -143,10 +176,18 @@ export function MessageProgressProvider({children,...props}:Notice&{children:Rea
    if(!receipt?.admissionId)throw Error('attachment_receipt_missing')
   }finally{if(live())refresh()}
  }
- return <Progress.Provider value={scope?{configure:props.configure,readFile,status:error?undefined:status,error,refresh,open:()=>props.open(props.sessionId,scope)}:null}>{children}</Progress.Provider>
+ const retryInputs=async(inputIds:readonly string[])=>{
+  const live=()=>!!scope&&reviewScope(props.store.snapshot(),props.mounted.getSnapshot(),props.sessionId)===scope
+  if(!scope||!live()||error||!inputIds.length)return false
+  const requests=resolveRequests(scope)
+  try{return await settleQueued(requests,()=>requests.retryInputs(inputIds,live),live)}
+  finally{if(live())refresh()}
+ }
+ return <Progress.Provider value={scope?{configure:props.configure,readFile,retryInputs,outstanding:()=>props.outstanding(scope)||!!fallback.current.get(scope)?.outstanding,status:error?undefined:status,error,refresh,open:(focusInputId?:string)=>props.open(props.sessionId,scope,focusInputId)}:null}>{children}</Progress.Provider>
 }
 
 export function useReplyOrigins(){return useContext(Progress)?.status?.origins}
+export function useRefreshProgress(){return useContext(Progress)?.refresh}
 
 // Re-read the same timeline. This is not a request to re-send the input.
 export function OriginPending(){
@@ -190,7 +231,7 @@ export function MessageProgress({inputId}:{inputId:string}){
 
 function InputStatus({inputId}:{inputId:string}){
  const context=useContext(Progress)
- const [failed,setFailed]=useState(false)
+ const [failed,setFailed]=useState(false),[retrying,setRetrying]=useState(false),[notice,setNotice]=useState('')
  if(!context?.status)return null
  const {status,open}=context,rows=status.messageStates??[]
  const mine=rows.filter(row=>row.root===inputId)
@@ -213,16 +254,30 @@ function InputStatus({inputId}:{inputId:string}){
   (reason?deferredLabels[reason]+(detail?'（'+detail+'）':''):status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理'):
   pending?deliveryNotice:mine.some(row=>row.phase==='responding')?'正在回复…':'已发送'
  const canRetry=(row:MessageState)=>row.phase==='deferred'&&row.reason!=='unverified'&&row.reason!=='budget'
- const action=unknown?'查看发送记录':deferred&&!status.modelUnavailable&&rows.find(canRetry)?.root===inputId?
-  (status.deferredCount===1?'查看重试选项':'选择重试消息'):null
+ const retryIds=[...new Set(mine.filter(canRetry).map(row=>row.inputId))]
+ const canBatch=deferred&&!status.modelUnavailable&&rows.find(canRetry)?.root===inputId&&
+  ((status.deferredCount??0)>retryIds.length||(status.unresolvedAttempts?.length??0)>0)
+ const retryThis=async()=>{
+  if(retrying||!retryIds.length)return
+  setRetrying(true);setFailed(false);setNotice('')
+  try{
+   const accepted=await context.retryInputs(retryIds)
+   if(accepted===false)setNotice('已提交重试，等待后台处理。')
+  }catch{
+   setNotice(context.outstanding()?'上一笔重试尚未确认回执，请在消息处理记录中核对。':'消息状态已变化，请核对或打开消息处理记录。')
+  }finally{setRetrying(false)}
+ }
+ const statusText=failed?'暂时无法打开消息记录，请稍后重试。':notice||text
  return <div data-cluskit-message-status="" className="cluskit-message-progress" style={{flexWrap:'wrap'}}>
-  <span role="status">{failed?'暂时无法打开消息记录，请稍后重试。':text}</span>
+  <span role="status">{statusText}</span>
   {!unknown&&reason==='wire'&&<Button size="sm" onClick={context.configure}>查看模型策略</Button>}
-  {action&&<Button size="sm" onClick={()=>setFailed(!open())}>{action}</Button>}
+  {!unknown&&deferred&&!status.modelUnavailable&&retryIds.length>0&&<Button size="sm" className="cluskit-retry-pill" icon={<IconRefreshOutlineRegular size={13}/>} disabled={retrying} onClick={()=>void retryThis()}>{retrying?'正在重试…':'重试此消息'}</Button>}
+  {unknown&&<Button size="sm" onClick={()=>setFailed(!open(inputId))}>查看发送记录</Button>}
+  {!unknown&&(canBatch||!!notice)&&<Button size="sm" onClick={()=>setFailed(!open(retryIds[0]??inputId))}>{canBatch?`批量管理 (${status.deferredCount??retryIds.length})`:'查看消息记录'}</Button>}
  </div>
 }
 
-export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests;live:()=>boolean}){
+export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests;live:()=>boolean;focusInputId?:string}){
  const {requests}=props
  const {status,error,refresh}=useStatus(props)
  const [feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false)
@@ -233,7 +288,7 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
  const disabled=busy||error||!status
  const [page,setPage]=useState<ControlPreview>(),[cursors,navigate]=useState<string[]>([])
  const [selected,select]=useState<RetryItem[]>([]),[pageError,setPageError]=useState(false)
- const {call,sessionId}=props
+ const {call,sessionId,focusInputId}=props
  const after=cursors.at(-1)
  useEffect(()=>{
   setPage(undefined);setPageError(false)
@@ -243,61 +298,109 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
    if(signal.aborted)return
    if(result.sessionId!==sessionId||result.kind!=='retry'||!Array.isArray(result.items))throw Error('invalid_retry_page')
    setPage(result)
-   const only=result.items[0]
-   if(!after&&!result.nextCursor&&result.items.length===1&&only&&!only.blocked)select([only])
+   if(!after){
+    const focused=focusInputId?result.items.find(row=>row.inputId===focusInputId&&!row.blocked):undefined
+    const only=!result.nextCursor&&result.items.length===1?result.items[0]:undefined
+    const initial=focused??(only&&!only.blocked?only:undefined)
+    if(initial)select([initial])
+   }
   }).catch(()=>{if(!signal.aborted)setPageError(true)})
   return ()=>controller.abort()
- },[call,sessionId,pending,unresolved.length,cursors,requests.outstanding])
+ },[call,sessionId,pending,unresolved.length,cursors,requests.outstanding,focusInputId])
  const reset=()=>{select([]);navigate([]);setPage(undefined)}
 
- const act=async(attempt?:UnresolvedRouterAttempt)=>{
+ const act=async(attempt?:UnresolvedRouterAttempt,single?:readonly RetryItem[])=>{
   if(disabled||locked.current||!live())return
   locked.current=true;setBusy(true);setFeedback('')
   try{
+   const items=single??selected
    const resolving=requests.outstanding?requests.outstanding==='resolve_unknown':!!attempt
-   let accepted=requests.outstanding?await requests.check(live):attempt?await requests.reconcile(attempt,live):await requests.retry(live,selected)
-   for(let poll=0;!accepted&&requests.state==='queued'&&live()&&poll<5;poll++){
-    await new Promise(done=>setTimeout(done,300))
-    if(!live())return
-    accepted=await requests.check(live)
-   }
-   if(!live())return
+   const accepted=await settleQueued(requests,()=>requests.outstanding?requests.check(live):attempt?requests.reconcile(attempt,live):requests.retry(live,items),live)
+   if(accepted===undefined)return
    if(!accepted)setFeedback('等待后台处理，请核对原回执。')
    else{
-    reset()
+    if(single)select(prev=>prev.filter(row=>!single.some(item=>item.inputId===row.inputId)))
+    else reset()
     setFeedback(resolving?'已结束这次请求。原消息已保留，可以单独重试。':'已收到重试请求。')
     refresh()
    }
   }catch{if(live())setFeedback(requests.outstanding?'未收到明确回执，只核对原请求，不重复发送。':'消息状态已变化或未获授权，请核对后重新打开。')}
   finally{locked.current=false;if(live())setBusy(false)}
  }
- return <div className="cluskit-business-card" aria-busy={busy}>
-  <header>{pending>0&&<Tag tone="quiet">{pending} 条待处理</Tag>}{unresolved.length>0&&<Tag tone="warning">{unresolved.length} 次待核对</Tag>}</header>
-  {status?.modelUnavailable&&pending>0&&<p>{modelNotice}</p>}
-  {status?.deliveryPending&&<p>{deliveryNotice}</p>}
-  {unresolved.length>0&&<p>连接中断，无法确认是否收到回复。结束这次请求不会重新发送消息。</p>}
-  {error?<p role="status">消息状态暂时无法同步，已受理内容仍保留在本地。</p>:!status?<p role="status">正在核对消息状态…</p>:
-   !pending&&!unresolved.length&&!requests.outstanding&&!feedback&&<p role="status">没有需要处理的消息。</p>}
-  {pageError&&<p role="status">消息列表已变化，请重新打开详情。</p>}
-  {!requests.outstanding&&!!page?.items?.length&&<div role="group" aria-label="选择要重试的消息">
-   {page.items.map(item=>{
-    const checked=selected.some(row=>row.inputId===item.inputId)
-    return <Checkbox key={item.inputId} label={item.text+(item.blocked?'（任务已暂停或停止）':'')}
-     checked={checked} disabled={disabled||item.blocked||!checked&&selected.length>=16}
-     onChange={next=>select(next?[...selected,item]:selected.filter(row=>row.inputId!==item.inputId))}/>
-   })}
-   {(after||page.nextCursor)&&<div>
-    <Button size="sm" disabled={disabled||!after} onClick={()=>navigate(cursors.slice(0,-1))}>上一页</Button>
-    <span> 第 {cursors.length+1} 页 · 已选 {selected.length}/16 </span>
-    <Button size="sm" disabled={disabled||!page.nextCursor} onClick={()=>navigate([...cursors,page.nextCursor!])}>下一页</Button>
+ const selectable=page?.items?.filter(row=>!row.blocked)??[]
+ const allPageSelected=selectable.length>0&&selectable.every(row=>selected.some(s=>s.inputId===row.inputId))
+ const togglePage=()=>{
+  if(allPageSelected){
+   select(selected.filter(s=>!selectable.some(row=>row.inputId===s.inputId)))
+   return
+  }
+  const merged=[...selected]
+  for(const row of selectable){
+   if(merged.length>=16)break
+   if(!merged.some(s=>s.inputId===row.inputId))merged.push(row)
+  }
+  select(merged)
+ }
+ return <div className="cluskit-recovery-dock" aria-busy={busy}>
+  <header className="cluskit-dock-heading cluskit-dock-heading-split">
+   <div className="cluskit-dock-heading-main">
+    <h2>消息处理记录</h2>
+    <small>当前会话未完成请求与待重发消息</small>
+   </div>
+   <div className="cluskit-recovery-tags">
+    {pending>0&&<Tag tone="quiet" className="cluskit-dock-tag">{pending} 条待处理</Tag>}
+    {unresolved.length>0&&<Tag tone="warning" className="cluskit-dock-tag">{unresolved.length} 次待核对</Tag>}
+   </div>
+  </header>
+  {status?.modelUnavailable&&pending>0&&<p className="cluskit-dock-warn">{modelNotice}</p>}
+  {status?.deliveryPending&&<p className="cluskit-dock-info">{deliveryNotice}</p>}
+  {error?<p className="cluskit-dock-warn" role="status">消息状态暂时无法同步，已受理内容仍保留在本地。</p>:!status?<p className="cluskit-dock-info" role="status">正在核对消息状态…</p>:
+   !pending&&!unresolved.length&&!requests.outstanding&&!feedback&&<p className="cluskit-dock-info" role="status">没有需要处理的消息。</p>}
+  {pageError&&<p className="cluskit-dock-warn" role="status">消息列表已变化，请重新打开详情。</p>}
+  {(unresolved.length>0||requests.outstanding)&&<section className="cluskit-dock-box">
+   <header>
+    <h3>{requests.outstanding?'等待回执确认':'中断请求核对'}</h3>
+    {unresolved.length>0&&<Tag tone="warning" className="cluskit-dock-tag">{unresolved.length} 次待核对</Tag>}
+   </header>
+   {unresolved.length>0&&<p className="cluskit-dock-warn">连接中断，无法确认是否收到回复。结束这次请求不会重新发送消息。</p>}
+   <div className="cluskit-dock-actions">
+    {requests.outstanding?<Button variant="outline" size="sm" disabled={disabled} onClick={()=>void act()}>核对原回执</Button>:
+     unresolved.map((attempt,index)=><Button key={attempt.attemptId} variant="outline" size="sm" disabled={disabled} onClick={()=>void act(attempt)}>结束第 {index+1} 次中断请求</Button>)}
+   </div>
+  </section>}
+  {!requests.outstanding&&!!page?.items?.length&&<section className="cluskit-dock-box">
+   <header>
+    <h3>待重发消息</h3>
+    <div className="cluskit-recovery-controls">
+     {selectable.length>1&&<Button size="sm" disabled={disabled||(!allPageSelected&&selected.length>=16)} onClick={togglePage}>{allPageSelected?'清空':'全选'}</Button>}
+     <span className="cluskit-recovery-count">已选 {selected.length}/{pending||page.items.length}</span>
+    </div>
+   </header>
+   <ul className="cluskit-recovery-list" role="group" aria-label="选择要重试的消息">
+    {page.items.map(item=>{
+     const checked=selected.some(row=>row.inputId===item.inputId)
+     const focused=focusInputId===item.inputId
+     return <li key={item.inputId} data-selected={checked?'true':undefined}>
+      <div className="cluskit-recovery-check">
+       <Checkbox label={item.text+(item.blocked?'（任务已暂停或停止）':'')}
+        checked={checked} disabled={disabled||item.blocked||!checked&&selected.length>=16}
+        onChange={next=>select(next?[...selected,item]:selected.filter(row=>row.inputId!==item.inputId))}/>
+       {focused&&<Tag tone="info" className="cluskit-dock-tag">当前消息</Tag>}
+      </div>
+      <Button variant="outline" size="sm" className="cluskit-recovery-single" disabled={disabled||item.blocked||status?.modelUnavailable} onClick={()=>void act(undefined,[item])}>重发</Button>
+     </li>
+    })}
+   </ul>
+   {(after||page.nextCursor)&&<div className="cluskit-recovery-pager">
+    <Button variant="outline" size="sm" disabled={disabled||!after} onClick={()=>navigate(cursors.slice(0,-1))}>上一页</Button>
+    <span>第 {cursors.length+1} 页 · 已选 {selected.length}/16</span>
+    <Button variant="outline" size="sm" disabled={disabled||!page.nextCursor} onClick={()=>navigate([...cursors,page.nextCursor!])}>下一页</Button>
    </div>}
-  </div>}
-  <footer>
-   {requests.outstanding?<Button size="sm" disabled={disabled} onClick={()=>void act()}>核对原回执</Button>:<>
-    {unresolved.map((attempt,index)=><Button key={attempt.attemptId} variant="outline" size="sm" disabled={disabled} onClick={()=>void act(attempt)}>结束第 {index+1} 次中断请求</Button>)}
-    {!!page?.items?.length&&<Button variant="outline" size="sm" disabled={disabled||!selected.length||status?.modelUnavailable} onClick={()=>void act()}>重试所选消息</Button>}
-   </>}
-  </footer>
-  {feedback&&<p role="status">{feedback}</p>}
+   <footer className="cluskit-recovery-footer">
+    <span>已选 {selected.length} 条</span>
+    <Button variant="primary" size="sm" disabled={disabled||!selected.length||status?.modelUnavailable} onClick={()=>void act()}>重试所选消息</Button>
+   </footer>
+  </section>}
+  {feedback&&<p className="cluskit-dock-info" role="status">{feedback}</p>}
  </div>
 }

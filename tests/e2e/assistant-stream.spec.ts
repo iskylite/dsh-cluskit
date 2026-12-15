@@ -19,12 +19,13 @@ const hidden=/PRIVATE_REASONING|PRIVATE_TOOL_ID|assistant_router_propose|PUBLIC_
 // A stopped HTTP response, not a timer. Until the browser releases a gate,
 // the adapter has not received the rest of the completion or finish_reason.
 async function pausedModel(home:string,sameTitle:boolean){
- const workers=new Map<string,(q:object)=>void>()
- const gates=[0,1].map(()=>{
+ const workers=new Map<string,(ctrl:object|{chunks:(send:(delta:object,finishReason?:string|null)=>void)=>Promise<void>})=>void>()
+ const gates=new Map<string,{promise:Promise<void>;resolve:()=>void}>()
+ for(const k of ['你好','mixed','并发问题一']){
   let resolve!:()=>void
   const promise=new Promise<void>(done=>{resolve=done})
-  return {promise,resolve}
- })
+  gates.set(k,{promise,resolve})
+ }
  const calls:string[]=[],faults:string[]=[]
  const server=createServer(async(req,res)=>{
   try{
@@ -46,8 +47,12 @@ async function pausedModel(home:string,sameTitle:boolean){
    if(body.tools?.some((tool:any)=>tool.function?.name==='assistant_worker_report')){
     const task=users.findLast((u:any)=>u.purpose==='readonly_worker').requirements
     if(!assignments.includes(task))throw Error('unexpected worker assignment: '+task)
-    const args=await new Promise<object>(done=>workers.set(task,done))
-    send({role:'assistant',tool_calls:[{index:0,id:randomUUID(),type:'function',function:{name:'assistant_worker_report',arguments:JSON.stringify(args)}}]})
+    const ctrl=await new Promise<object|{chunks:(send:(delta:object,finishReason?:string|null)=>void)=>Promise<void>}>(done=>workers.set(task,done))
+    if('chunks' in ctrl&&typeof ctrl.chunks==='function'){
+     await ctrl.chunks(send)
+    }else{
+     send({role:'assistant',tool_calls:[{index:0,id:randomUUID(),type:'function',function:{name:'assistant_worker_report',arguments:JSON.stringify(ctrl)}}]})
+    }
     finish='tool_calls'
    }else if(body.tools?.some((tool:any)=>tool.function?.name==='assistant_router_propose')){
     const {inputId,content}=users.findLast((u:any)=>u.inputs).inputs[0]
@@ -55,8 +60,14 @@ async function pausedModel(home:string,sameTitle:boolean){
     send({role:'assistant',reasoning_content:'PRIVATE_REASONING'})
     if(content==='你好'){
      send({content:'PUBLIC_REPLY\n'+first})
-     await gates[0]!.promise
+     await gates.get('你好')!.promise
      send({content:last})
+    }else if(content==='并发问题一'){
+     send({content:'### 分支一进度\n\n第一行：**正常**'})
+     await gates.get('并发问题一')!.promise
+     send({content:'\n\n分支一结束。'})
+    }else if(content==='并发问题二'){
+     send({content:'### 分支二结果\n\n```text\nok\n```'})
     }else{
      const args=content==='继续核对乙组'?{reply:'收到。'}:content===request?{reply:accepted}:content===pair?{decisions:[{inputId,intents:assignments.map(quote=>({kind:'accept',quote,title:sameTitle?'同名核对':quote}))}]}:{decisions:[{inputId,intents:[
       {kind:'reply',quote:'说明用途',reply:'可以协助查阅资料。'},
@@ -64,7 +75,7 @@ async function pausedModel(home:string,sameTitle:boolean){
      ]}]}
      const json=JSON.stringify(args)
      send({tool_calls:[{index:0,id:'PRIVATE_TOOL_ID',type:'function',function:{name:'assistant_router_propose',arguments:json.slice(0,-3)}}]})
-     if(content!==request&&content!==pair&&content!=='继续核对乙组')await gates[1]!.promise
+     if(content!==request&&content!==pair&&content!=='继续核对乙组')await gates.get('mixed')!.promise
      send({tool_calls:[{index:0,function:{arguments:json.slice(-3)}}]})
      finish='tool_calls'
     }
@@ -90,8 +101,27 @@ async function pausedModel(home:string,sameTitle:boolean){
   const resume=workers.get(task)!
   workers.delete(task)
   resume(body)
- },release:()=>gates[0]!.resolve(),propose:()=>gates[1]!.resolve(),async close(){
-  gates.forEach(g=>g.resolve())
+ },async startWorkerStream(task:string,initialArgs:string){
+  await expect.poll(()=>workers.has(task),{message:'waiting for '+task,timeout:15000}).toBe(true)
+  const resume=workers.get(task)!
+  workers.delete(task)
+  let sendRef!:(delta:object,finishReason?:string|null)=>void
+  let finishStream!:()=>void
+  const ready=new Promise<void>(resolve=>{
+   resume({chunks:async(sendFn)=>{
+    sendRef=sendFn
+    sendFn({role:'assistant',tool_calls:[{index:0,id:randomUUID(),type:'function',function:{name:'assistant_worker_report',arguments:initialArgs}}]})
+    resolve()
+    await new Promise<void>(done=>{finishStream=done})
+   }})
+  })
+  await ready
+  return {
+   push:(chunk:string)=>sendRef({tool_calls:[{index:0,function:{arguments:chunk}}]}),
+   finish:(tailChunk:string)=>{sendRef({tool_calls:[{index:0,function:{arguments:tailChunk}}]});finishStream()},
+  }
+ },release:()=>gates.get('你好')!.resolve(),releaseKey:(k:string)=>gates.get(k)?.resolve(),propose:()=>gates.get('mixed')!.resolve(),async close(){
+  for(const g of gates.values())g.resolve()
   for(const resume of workers.values())resume({requestKey:'teardown',kind:'failed',summary:'测试中断'})
   const done=new Promise<void>(resolve=>server.close(()=>resolve()))
   server.closeAllConnections()
@@ -472,4 +502,70 @@ simulated('native tail spacing survives draft, history, task dock and reopen',as
   return s.querySelector('[data-composer-seat]')!.getBoundingClientRect().top-el.getBoundingClientRect().bottom
  })).toBeCloseTo(16,0)
  await page.screenshot({path:info.outputPath('ordinary-native.png'),animations:'disabled'})
+})
+
+test('concurrent parallel conversations stream without PUBLIC_REPLY header, anchor under inputs, and render Markdown',async({page,app},info)=>{
+ const {peer,rows}=app
+ await page.getByRole('button',{name:'开启并行对话'}).click()
+ await expect(page.locator('.cluskit-thread-reference')).toBeVisible()
+ await send(page,'并发问题一')
+ await expect.poll(()=>peer.calls).toContain('并发问题一')
+ const firstBubble=page.locator('.cluskit-bubble').filter({hasText:'分支一进度'})
+ await expect(firstBubble).toHaveAttribute('data-status','streaming',{timeout:15000})
+ await expect(firstBubble.locator('strong')).toHaveText('正常')
+ // Open a second independent parallel conversation branch while branch 1 is still streaming.
+ await page.getByRole('button',{name:'开启并行对话'}).click()
+ await send(page,'并发问题二')
+ await expect.poll(()=>peer.calls).toEqual(['并发问题一','并发问题二'])
+ const secondBubble=page.locator('.cluskit-bubble').filter({hasText:'分支二结果'})
+ await expect(secondBubble).toHaveAttribute('data-status','settled',{timeout:15000})
+ await expect(secondBubble.locator('code')).toContainText('ok')
+ // Branch 1 is still actively streaming while Branch 2 already completed.
+ await expect(firstBubble).toHaveAttribute('data-status','streaming')
+ // Verify anchored ordering: user1 -> bubble1 -> user2 -> bubble2.
+ const sequence=()=>page.locator('[data-chat-flow] [data-chat-flow-kind="user"], [data-chat-flow] .cluskit-bubble').evaluateAll(els=>els.map(e=>e.textContent?.slice(0,12)??''))
+ await expect.poll(async()=>{
+  const texts=await sequence()
+  const u1=texts.findIndex(t=>t.includes('并发问题一'))
+  const b1=texts.findIndex(t=>t.includes('分支一进度'))
+  const u2=texts.findIndex(t=>t.includes('并发问题二'))
+  const b2=texts.findIndex(t=>t.includes('分支二结果'))
+  return u1>=0&&b1>u1&&u2>b1&&b2>u2
+ }).toBe(true)
+ await page.screenshot({path:info.outputPath('concurrent-threads.png'),animations:'disabled'})
+ peer.releaseKey('并发问题一')
+ await expect(firstBubble).toHaveAttribute('data-status','settled',{timeout:15000})
+ await expect(firstBubble).toContainText('分支一结束。')
+ await expect(page.locator('body')).not.toContainText(hidden)
+ await expect.poll(()=>rows().length).toBe(2)
+})
+
+test('concurrent workers stream summary deltas per task into chat bubbles and rightbar task detail',async({page,app},info)=>{
+ const {peer,rows}=app
+ await send(page,pair)
+ await expect(page.locator('.cluskit-todo-toggle')).toBeVisible({timeout:15000})
+ const streamA=await peer.startWorkerStream(assignments[0]!,'{"requestKey":"stream-a","kind":"ready","summary":"甲组流式进度：')
+ streamA.push('CPU 负载平稳。')
+ const streamB=await peer.startWorkerStream(assignments[1]!,'{"requestKey":"stream-b","kind":"ready","summary":"乙组流式进度：')
+ streamB.push('内存占用正常。')
+ const bubbleA=page.locator('.cluskit-bubble').filter({hasText:'甲组流式进度'})
+ const bubbleB=page.locator('.cluskit-bubble').filter({hasText:'乙组流式进度'})
+ await expect(bubbleA).toHaveAttribute('data-status','streaming',{timeout:15000})
+ await expect(bubbleB).toHaveAttribute('data-status','streaming',{timeout:15000})
+ await expect(bubbleA).toContainText('CPU 负载平稳。')
+ await expect(bubbleB).toContainText('内存占用正常。')
+ // Open rightbar task detail for assignment A and verify live task-scoped streaming card.
+ await page.locator('.cluskit-todo-toggle').click()
+ await page.getByRole('button',{name:'查看详情：'+assignments[0]}).click()
+ const detailCard=page.getByTestId('cluskit-task-live-stream')
+ await expect(detailCard).toContainText('甲组流式进度：CPU 负载平稳。',{timeout:15000})
+ await expect(detailCard).not.toContainText('乙组流式进度')
+ await page.screenshot({path:info.outputPath('concurrent-workers-and-detail.png'),animations:'disabled'})
+ streamB.finish('总结完成。"}')
+ await expect(bubbleB).toHaveAttribute('data-status','settled',{timeout:15000})
+ await expect(bubbleA).toHaveAttribute('data-status','streaming')
+ streamA.finish('总结完成。"}')
+ await expect(bubbleA).toHaveAttribute('data-status','settled',{timeout:15000})
+ await expect(detailCard).toHaveCount(0)
+ await expect.poll(()=>rows().length).toBeGreaterThanOrEqual(4)
 })

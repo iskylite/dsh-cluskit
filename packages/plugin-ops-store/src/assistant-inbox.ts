@@ -7,14 +7,14 @@ import {TaskControl,type Intent} from './control.ts'
 
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface AssistantAdmission {
- sessionId:string;clientMessageId:string;content:string;taskId?:string;referenceTaskId?:string;
+ sessionId:string;clientMessageId:string;content:string;taskId?:string;referenceTaskId?:string;threadKey?:string;
  expectedRevision?:number;expectedControlRevision?:number;materialIds?:readonly string[]
 }
 export type AdmissionState='pending_route'|'assigned'|'readonly'
 export interface AdmissionReceipt {admissionId:string;triggerId:string;inputId:string;state:AdmissionState;taskId?:string;duplicate:boolean}
 export interface AssistantInput {
  inputId:string;admissionId:string;triggerId:string;sessionId:string;content:string;
- state:string;taskId?:string;referenceTaskId?:string;materialIds:string[];createdAt:number
+ state:string;taskId?:string;referenceTaskId?:string;threadKey?:string;materialIds:string[];createdAt:number
  priorOwnership:{taskId:string;status:string;controlIntent:string;releaseReason:string|null}[]
  parentInputId?:string;intentId?:string;originSpan?:{start:number;end:number}
 }
@@ -111,7 +111,7 @@ function linkedStopReceiptIn(d:Sql,taskId:string){
 function input(r:Row):AssistantInput {
  const p=JSON.parse(String(r.payload_json)) as AssistantAdmission
  return {inputId:String(r.input_id),admissionId:String(r.admission_id),triggerId:String(r.trigger_id),sessionId:String(r.session_id),content:typeof r.fragment_content==='string'?r.fragment_content:p.content,
- ...p.referenceTaskId?{referenceTaskId:p.referenceTaskId}:{},
+ ...p.referenceTaskId?{referenceTaskId:p.referenceTaskId}:{},...p.threadKey?{threadKey:p.threadKey}:{},
  state:String(r.state),...(typeof r.task_id==='string'?{taskId:r.task_id}:{}),materialIds:typeof r.fragment_material_ids_json==='string'?JSON.parse(r.fragment_material_ids_json) as string[]:[...(p.materialIds??[])],createdAt:Number(r.created_at),priorOwnership:[],
  ...typeof r.parent_input_id==='string'?{parentInputId:r.parent_input_id}: {},
  ...typeof r.intent_id==='string'?{intentId:r.intent_id,originSpan:{start:Number(r.span_start),end:Number(r.span_end)}}:{}}
@@ -173,7 +173,8 @@ export class AssistantInbox {
   ids.forEach(requireKey)
   if(q.taskId===undefined&&(q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))throw Error('invalid_assistant_input')
   if(q.referenceTaskId!==undefined){requireKey(q.referenceTaskId);if(q.taskId!==undefined)throw Error('invalid_assistant_input')}
-  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
+  if(q.threadKey!==undefined){requireKey(q.threadKey);if(q.taskId!==undefined||q.referenceTaskId!==undefined||q.threadKey.length>128)throw Error('invalid_assistant_input')}
+  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.threadKey?{threadKey:q.threadKey}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
   const hash=digest(canonical),now=this.now()
   const result=this.db.writeTx(d=>{
    session(d,q.sessionId)
@@ -194,7 +195,7 @@ export class AssistantInbox {
    const state:AdmissionState=t?readonly?'readonly':'assigned':'pending_route'
    d.prepare("INSERT INTO assistant_sources(source_id,session_id,kind,actor,created_at) VALUES(?,?,'owner_ui','owner',?) ON CONFLICT(source_id) DO NOTHING").run(sid,q.sessionId,now)
    if(d.prepare('SELECT enabled FROM assistant_sources WHERE source_id=?').get(sid)?.enabled!==1)throw Error('assistant_source_disabled')
-   const thread=t?'task:'+t.id:'timeline:'+q.sessionId
+   const thread=t?'task:'+t.id:q.threadKey?'chat:'+q.threadKey:'timeline:'+q.sessionId
    d.prepare('INSERT INTO assistant_threads(thread_id,source_id,task_id) VALUES(?,?,?) ON CONFLICT(thread_id) DO NOTHING').run(thread,sid,t?.id??null)
    d.prepare('UPDATE assistant_threads SET sequence=sequence+1 WHERE thread_id=?').run(thread)
    const sequence=d.prepare('SELECT sequence FROM assistant_threads WHERE thread_id=?').get(thread)!.sequence!
@@ -442,7 +443,7 @@ export class AssistantInbox {
     // retry hint is a response from the model. Retain the original user row.
     const overLimit=choice.kind==='clarify'&&q.requestKey==='router-input-budget:'+actualId
     if(reply!==undefined&&choice.kind!=='unavailable'&&!overLimit){
-     const single=choice.kind==='reply'&&q.decisions.length===1&&ranges.length===1
+     const single=(choice.kind==='reply'||choice.kind==='clarify')&&q.decisions.length===1&&ranges.length===1
      replies.push({sid:String(r.session_id),inputId:actualId,taskId,content:reply,messageId:single?this.replyMessageId(q.requestKey):undefined})
     }
     const result:DecisionResult={inputId:actualId,kind:choice.kind,...taskId?{taskId}:{},...intentId?{intentId}:{},...actualId!==entry.inputId?{parentInputId:entry.inputId}:{},...revision===undefined?{}:{revision},...controlRevision===undefined?{}:{controlRevision}}

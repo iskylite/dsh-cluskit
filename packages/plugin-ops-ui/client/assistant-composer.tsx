@@ -11,6 +11,7 @@ type LocalNotice={level:'info'|'error';text:string;seq:number}
 // Keep unfinished task-reference targets & idempotency keys across panel switches.
 export type AssistantDraft={
  target:AdmissionTarget|undefined
+ thread:{key:string;label:string}|undefined
  identity:NativeAdmissionIdentity
 }
 
@@ -50,12 +51,14 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
   const enabled=Boolean(sessionId)&&assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!scope.data?.recovery.quarantined
   const draftState=useMemo<AssistantDraft>(()=>{
-   if(!sessionId)return {target:undefined,identity:new NativeAdmissionIdentity()}
+   if(!sessionId)return {target:undefined,thread:undefined,identity:new NativeAdmissionIdentity()}
    let entry=drafts.get(sessionId)
-   if(!entry){entry={target:undefined,identity:new NativeAdmissionIdentity()};drafts.set(sessionId,entry)}
+   if(!entry){entry={target:undefined,thread:undefined,identity:new NativeAdmissionIdentity()};drafts.set(sessionId,entry)}
    return entry
   },[sessionId])
   const [target,setTarget]=useState<AdmissionTarget|undefined>(draftState.target)
+  const [thread,setThread]=useState<{key:string;label:string}|undefined>(draftState.thread)
+  const threadCounter=useRef(0)
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState<LocalNotice|null>(null)
   const containerRef=useRef<HTMLDivElement|null>(null)
@@ -63,8 +66,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const pending=useRef<AbortController|null>(null)
   const filePickerRef=useRef<{available:()=>boolean;open:()=>void}|null>(null)
 
-  useEffect(()=>{setTarget(draftState.target)},[draftState])
-  useEffect(()=>{draftState.target=target},[draftState,target])
+  useEffect(()=>{setTarget(draftState.target);setThread(draftState.thread)},[draftState])
+  useEffect(()=>{draftState.target=target;draftState.thread=thread},[draftState,target,thread])
   useEffect(()=>()=>pending.current?.abort(),[])
 
   const showNotice=useCallback((level:'error'|'info',text:string)=>{
@@ -73,8 +76,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[])
 
   const liveInput=props.useInput(s=>s)
-  const liveRef=useRef({liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
-  liveRef.current={liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
+  const liveRef=useRef({liveInput,target,thread,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
+  liveRef.current={liveInput,target,thread,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
 
   const tasks=scope.data?.items??[]
   const taskId=target?.taskId??target?.referenceTaskId
@@ -129,7 +132,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[enabled,sessionId])
 
   const send=useCallback(async()=>{
-   const {liveInput:currentInput,target:currentTarget,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
+   const {liveInput:currentInput,target:currentTarget,thread:currentThread,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
    if(!sid||!isEnabled||!submitSink||pending.current)return
    const currentTaskId=currentTarget?.taskId??currentTarget?.referenceTaskId
    if(currentTarget&&!currentTasks.some(t=>t.id===currentTaskId))return
@@ -145,12 +148,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    const attempt=new AbortController()
    pending.current=attempt
    setBusy(true)
+   const admissionTarget=currentTarget??(currentThread?{threadKey:currentThread.key}:undefined)
    try{
     await submitSink(text,attachmentIds,attempt.signal,()=>{
      inputActions?.setDraft('')
      for(const id of attachmentIds)inputActions?.removeAttachment(id)
      setTarget(undefined)
-    },currentTarget)
+    },admissionTarget)
    }catch{
     if(!attempt.signal.aborted){
      showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
@@ -232,6 +236,17 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   // - Replace model seat with PolicyPicker
   // - Mount Web RelaySwitch + optional task reference selector on left
   // - Suppress permission, plan, activity, right, overlay, and bottom composer.dock
+  const startParallelThread=useCallback(()=>{
+   threadCounter.current+=1
+   const key='topic-'+crypto.randomUUID().slice(0,12)
+   setThread({key,label:'并行对话 #'+threadCounter.current})
+   requestAnimationFrame(()=>{
+    const editor=keyboardRef.current?.editor
+    editor?.getRootElement()?.focus({preventScroll:true})
+    editor?.focus()
+   })
+  },[])
+
   const wrappedRenderSlot=useCallback((key:string,...args:unknown[]):ReactNode=>{
    if(key==='conversation.input.attachments')return props.renderSlot('cluskit.conversation.input.attachments',...args)
    if(key==='conversation.input.model')return policy
@@ -241,10 +256,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      {!target&&tasks.length>0&&sessionId&&<DshSelect variant="composer" align="start" label="引用任务" value="" disabled={!enabled||busy}
       options={tasks.map(t=>({value:t.id,...taskOption(t)}))}
       onChange={id=>referenceTask(sessionId,id)}/>}
+     {!target&&sessionId&&<Button size="sm" variant="ghost" disabled={!enabled||busy} aria-label="开启并行对话" onClick={startParallelThread}>
+      {thread?'新并行对话':'并行对话'}
+     </Button>}
     </>
    }
    return null
-  },[props.renderSlot,policy,relay,target,tasks,sessionId,enabled,busy])
+  },[props.renderSlot,policy,relay,target,thread,tasks,sessionId,enabled,busy,startParallelThread])
 
   const wrappedRenderSlotChain=useCallback((_key:string,_props:unknown,opts?:{fallback?:ReactNode}):ReactNode=>opts?.fallback??null,[])
 
@@ -257,6 +275,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    </span>
    {task&&(canSupplement||supplement)&&<Checkbox label="直接补充材料" disabled={!enabled||busy} checked={supplement}
     onChange={checked=>setTarget(checked?{taskId:task.id,expectedRevision:task.revision,expectedControlRevision:task.controlRevision}:{referenceTaskId:task.id})}/>}
+  </div>:thread?<div className="cluskit-thread-reference">
+   <span className="cluskit-task-pill">
+    <span>{thread.label}</span>
+    <Button size="sm" className="cluskit-task-pill-close" aria-label="返回主对话" disabled={busy} onClick={()=>setThread(undefined)}>
+     <IconCloseOutlineRegular size={12}/>
+    </Button>
+   </span>
   </div>:undefined
 
   // Keep the visible assistant InputBar as the sole active owner of the shared

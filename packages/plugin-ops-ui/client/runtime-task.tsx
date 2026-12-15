@@ -8,11 +8,12 @@ import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
 import {ActionTaskPanel} from './action-task.tsx'
 import type {ActionTaskMethod} from './action-task-model.ts'
+import type {PublicStream,StreamSnapshot} from './assistant-live.ts'
 import './biz-cards.css'
 
 type Review={identity:string;reason:string;error:string}
 type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
-type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'
+type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'|'assistantStreams'
 export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
 const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'执行失败',interrupted:'执行中断',cancelled:'已停止'}
 function reason(error:unknown){
@@ -132,9 +133,39 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
  const [returningInput,setReturningInput]=useState<string|null>(null)
+ const [liveStreams,setLiveStreams]=useState<PublicStream[]>([])
  const locked=useRef(false),requestKeys=useRef(new Map<string,string>()),alive=useRef(true)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
  const refresh=()=>{setAttempt(value=>value+1);store.refresh()}
+ const liveActive=view?.task.taskId===taskId&&(view.task.status==='active'||view.runs.some(r=>r.state==='running'||r.state==='result_pending'))
+ useEffect(()=>{
+  if(!liveActive||!assistantOnly(scope)||scope.current!==sessionId||scope.phase!=='ready'||scope.data?.recovery.quarantined)return
+  const control=new AbortController(),{signal}=control
+  let timer:ReturnType<typeof setTimeout>|undefined,after:string|undefined,hadStreaming=false
+  async function poll(){
+   let delay=64
+   try{
+    const result=await call<StreamSnapshot>('assistantStreams',{sessionId,taskId,...after?{after}:{}},signal)
+    if(signal.aborted)return
+    if(result.cursor!==after){
+     after=result.cursor
+     const matching=result.streams.filter(s=>s.taskId===taskId)
+     const nowStreaming=matching.some(s=>s.status==='streaming')
+     setLiveStreams(matching.filter(s=>s.status==='streaming'))
+     if(hadStreaming&&!nowStreaming)setAttempt(v=>v+1)
+     hadStreaming=nowStreaming
+    }
+   }catch{
+    if(signal.aborted)return
+    setLiveStreams([])
+    after=undefined
+    delay=1200
+   }
+   if(!signal.aborted)timer=setTimeout(()=>void poll(),delay)
+  }
+  void poll()
+  return ()=>{control.abort();clearTimeout(timer);setLiveStreams([])}
+ },[liveActive,sessionId,taskId,scope.phase,scope.current,scope.data?.recovery.quarantined,call])
  useEffect(()=>{
   const controller=new AbortController()
   void call<RuntimeTaskView>('runtimeTask',{sessionId,taskId,limit:20},controller.signal).then(result=>{
@@ -219,6 +250,12 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
   {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
   {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
+  {liveStreams.map(stream=><section key={stream.messageId} className="cluskit-card-frame" aria-label="实时执行输出" data-testid="cluskit-task-live-stream">
+   <div className="cluskit-business-card" data-status="streaming">
+    <header><Tag tone="info">{stream.truncated?'实时输出中（已截断预览）':'实时输出中'}</Tag></header>
+    <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{stream.text}</p>
+   </div>
+  </section>)}
   {reviewWait&&<ChildReview key={JSON.stringify([sessionId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    taskId,view.task.revision,view.task.controlRevision,reviewWait.waitId,reviewWait.targetRef,reviewWait.targetVersion])}
    sessionId={sessionId} view={view} wait={reviewWait} scope={scope} store={store} call={call} refresh={refresh}/>}
