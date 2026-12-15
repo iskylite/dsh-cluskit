@@ -6,6 +6,8 @@
 
 当前工作区为 schema 36（原生单目标发现回执），schema 35 的人工维修工单和 schema 31 是先前阶段；schema 25 的 B06 证据仍单列。最新源清单和验收层级见 [T01–T50 验收索引](assistant-acceptance-matrix.md)。最近一次本地全量为 schema 36，609 件清单 ac7a0bbb0329 于 12 月 13 日 01:57（UTC+8）一次通过，190 文件、2064/2064，退出 0。schema 35 曾有 12 项超时，历史退出 1 和复验记录保留。后续独立场景和改动另列于验收索引，不在该 2064 项内。上述结果不叠加，不继承 schema 24 全量结论，也不代表正式打包或现场验收通过。
 
+> **2026-12-15 增量进展（工作区 schema 43）**：提交 `2232e91` 已落地迁移 `042_router_lanes.sql`（按任务/线程的 `lane_key` 并发 Router 泳道与按任务/线程并发流式输出，含右栏活跃任务实时输出卡 `cluskit-task-live-stream`）；随后工作区（未提交）按方案 3 落地迁移 `043_chat_workers.sql`（`assistant_intents.kind` 新增 `'chat'`、`assistant_chat_jobs` 队列、`rsiEval.manifest.streamAssistantChat` 与独立 `chatSlots` 并发槽、快速分拣 Router 派发无工具 Chat Worker 池），并移除输入区手动「并行对话」按钮，同时同步了模型策略页与设计文档/原型文案。历史 schema 24/36 全量记录保留原口径不变。
+
 ## 首批可调用路径
 
 助手输入框 → owner `cluskit.ui/admitAssistant` → SQLite Source / Trigger / Thread / input / ownership / outbox → 有界内部 Router → 严格决定校验 → 原话 Task 合同 → Session 固定 ID 插件记录与持久时间线。

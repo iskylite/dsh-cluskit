@@ -53,77 +53,77 @@
       <line x1="0" y1="65" x2="960" y2="65" stroke="#EAECEF" stroke-width="0.75" />
     </g>
 
-    <!-- Principle 4: Task progress lives in TodoPanel & Rightbar; chat keeps only natural dialogue + A2UI cards -->
-    <text x="480" y="96" text-anchor="middle" class="sans" font-size="11.5" fill="#81858C">消息区专注自然语言对话与 A2UI 卡片；具体任务进度与执行细节统一收口在上方「任务」列表与右侧栏</text>
-
-    <!-- ==================== 2. MESSAGE STREAM (Strict seq order + In-place card refresh) ==================== -->
-
+    <!-- Clean white conversation stream (matching live 01 screenshot) -->
     <g id="messages" transform="translate(108.8 0)">
     <!-- User message bubble -->
-    <g transform="translate(0, 126)">
+    <g transform="translate(0, 96)">
       <rect x="257.4" y="0" width="485" height="42" rx="16" fill="#EDF3FE" />
       <text x="273.4" y="26" class="sans" font-size="14" fill="#0F1115">检查 pod-rack-04 昨晚新增节点，并同步汇报 rack-02 RCCL 压测进度。</text>
     </g>
 
     <!-- Assistant response block -->
-    <g transform="translate(0, 184)">
+    <g transform="translate(0, 154)">
       <rect width="394" height="42" rx="16" fill="#F4F5F7" />
-      <text x="16" y="26" class="sans" font-size="14" fill="#0F1115">压测已完成 68%。新发现 3 台节点，其中 2 台可纳管。</text>
+      <text x="16" y="26" class="sans" font-size="14" fill="#0F1115">压测已完成 68%。新发现 2 台节点，请核对后决定是否纳管。</text>
 
-      <!-- Native A2UI Summary Card (T-2041 Benchmark Preview — View Details opens Rightbar Review) -->
+      <!-- Real Summary Action Card (Benchmark Preview: single [查看详情] opens Rightbar) -->
       <g transform="translate(0, 50)">
-        <rect x="0" y="0" width="742.4" height="96" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="20" y="29" class="sans" font-size="14.5" font-weight="500" fill="#0F1115">基准测试预演 · T-2041 rack-02 RCCL 集群通信基准</text>
-        <rect x="652.4" y="14" width="70" height="22" rx="11" fill="#EDF3FE" />
-        <text x="687.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">待确认</text>
-        <text x="20" y="54" class="sans" font-size="12.5" fill="#61666B">profile-rccl-allreduce · v2（具体进度与高风险确认见右侧栏）</text>
-        <rect x="638.4" y="58" width="84" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="680.4" y="76.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看详情</text>
+        <rect x="0" y="0" width="742.4" height="88" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="20" y="30" class="sans" font-size="14.5" font-weight="500" fill="#0F1115">基准测试预演</text>
+        <rect x="118" y="15" width="54" height="20" rx="10" fill="#EDF3FE" />
+        <text x="145" y="28.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">可操作</text>
+        <text x="20" y="54" class="sans" font-size="12.5" fill="#61666B">T-2041 · rack-02 RCCL 集群通信基准（详细信息与高风险确认见右侧「卡片复核」）</text>
+        <rect x="638.4" y="50" width="84" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="680.4" y="68.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">查看详情</text>
       </g>
 
-      <!-- Inline ActionCard: Discovery Review (Anchored to T-2042) — Uniform tags & unified button wording -->
-      <g transform="translate(0, 158)">
-        <rect x="0" y="0" width="742.4" height="170" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <!-- Row 1: Title + Right-aligned Status Pill -->
-        <text x="20" y="29" class="sans" font-size="15" font-weight="500" fill="#0F1115">T-2042 · pod-rack-04 新发现节点待复核纳管（3 台）</text>
-        <rect x="652.4" y="14" width="70" height="22" rx="11" fill="#FEF5E7" />
-        <text x="687.4" y="29" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">待确认</text>
+      <!-- Real Inline Discovery Card (匹配实机截图 01) -->
+      <g transform="translate(0, 150)">
+        <rect x="0" y="0" width="742.4" height="206" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="20" y="30" class="sans" font-size="15" font-weight="500" fill="#0F1115">发现设备纳管确认</text>
+        <rect x="662.4" y="15" width="60" height="22" rx="11" fill="#EDF3FE" />
+        <text x="692.4" y="30" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">待确认</text>
 
-        <!-- Row 2: Summary -->
-        <text x="20" y="52" class="sans" font-size="12.5" fill="#61666B">已完成序列号 + 系统标识 + 永久网卡地址三元去重，其中 node-g403 网卡地址与现役节点重叠已自动隔离。</text>
+        <text x="20" y="58" class="sans" font-size="12" fill="#81858C">设备</text>
+        <text x="310" y="58" class="sans" font-size="12" fill="#81858C">管理地址</text>
+        <text x="722.4" y="58" text-anchor="end" class="sans" font-size="12" fill="#81858C">复核结果</text>
+        <line x1="20" y1="68" x2="722.4" y2="68" stroke="#EAECEF" stroke-width="0.75" />
 
-        <!-- Row 3: Aligned 2-row hardware check box -->
-        <rect x="20" y="64" width="702.4" height="54" rx="10" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="34" y="83" class="sans" font-size="12" fill="#0F1115">node-g401 / g402 · 机架位置：DC-East / Rack-04 · 目标阶段：待调试</text>
-        <rect x="618.4" y="70" width="90" height="18" rx="9" fill="#E6FAED" />
-        <text x="663.4" y="82.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">三元校验通过</text>
+        <rect x="20" y="80" width="16" height="16" rx="4" fill="#4176E6" />
+        <path d="M24 88l3 3 5-6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="46" y="93" class="sans" font-size="13" fill="#0F1115">node-g401</text>
+        <text x="310" y="93" class="sans" font-size="13" fill="#0F1115">192.0.2.130</text>
+        <rect x="668.4" y="79" width="54" height="20" rx="10" fill="#E6FAED" />
+        <text x="695.4" y="92.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">可纳管</text>
 
-        <line x1="34" y1="92" x2="708.4" y2="92" stroke="#EAECEF" stroke-width="0.75" />
+        <line x1="20" y1="112" x2="722.4" y2="112" stroke="#EAECEF" stroke-width="0.75" />
+        <rect x="20" y="124" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="46" y="137" class="sans" font-size="13" fill="#0F1115">node-g402</text>
+        <text x="310" y="137" class="sans" font-size="13" fill="#0F1115">192.0.2.131</text>
+        <rect x="668.4" y="123" width="54" height="20" rx="10" fill="#E6FAED" />
+        <text x="695.4" y="136.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">可纳管</text>
 
-        <text x="34" y="109" class="sans" font-size="12" fill="#0F1115">node-g403 · 永久网卡地址与在役设备 gpu-old-07 重叠（禁止覆盖现役台账）</text>
-        <rect x="618.4" y="96" width="90" height="18" rx="9" fill="#FEF2F2" />
-        <text x="663.4" y="108.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">MAC 冲突隔离</text>
-
-        <!-- Row 4: Unified Action Footer -->
-        <text x="20" y="149" class="sans" font-size="11.5" fill="#81858C">确认后由确定性引擎直接入库并原地结算本卡片</text>
-        <g transform="translate(456.4, 128)">
+        <line x1="20" y1="154" x2="722.4" y2="154" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="20" y="183" class="sans" font-size="12" fill="#61666B">已选 1 台</text>
+        <g transform="translate(384.4, 165)">
           <rect x="0" y="0" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
           <text x="42" y="19" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">查看详情</text>
-          <rect x="94" y="0" width="172" height="30" rx="8" fill="#0F1115" />
-          <text x="180" y="19" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#FFFFFF">确认纳管 2 台合规节点</text>
+          <rect x="94" y="0" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+          <text x="136" y="19" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">暂缓处理</text>
+          <rect x="188" y="0" width="150" height="30" rx="8" fill="#0F1115" />
+          <text x="263" y="19" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#FFFFFF">确认纳管选中设备</text>
         </g>
       </g>
 
-      <!-- Bottom-Right Hover Action Bar (Local RSI feedback loop: Copy + Upvote/Downvote + Mark Correction; no session Fork) -->
-      <g transform="translate(422.4, 336)">
-        <rect x="0" y="0" width="320" height="26" rx="8" fill="#FFFFFF" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="14" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
-        <text x="52" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
-        <text x="78" y="17" class="sans" font-size="11.5" fill="#61666B">踩</text>
-        <line x1="104" y1="6" x2="104" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="116" y="17" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
-        <line x1="186" y1="6" x2="186" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="198" y="17" class="sans" font-size="11.5" fill="#81858C">本地 RSI · 23:02</text>
+      <!-- Hover Action Bar (Session bubble: Copy + Like + Dislike + 标记为纠正 + Time) -->
+      <g transform="translate(0, 366)">
+        <text x="4" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
+        <text x="40" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
+        <text x="66" y="17" class="sans" font-size="11.5" fill="#61666B">踩</text>
+        <line x1="90" y1="6" x2="90" y2="20" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="102" y="17" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
+        <line x1="170" y1="6" x2="170" y2="20" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="182" y="17" class="sans" font-size="11.5" fill="#81858C">23:02</text>
       </g>
     </g>
 
@@ -153,7 +153,7 @@
 
         <!-- Row 2 -->
         <circle cx="22" cy="76" r="3" fill="#F59E0B" />
-        <text x="36" y="80" class="sans" font-size="13" fill="#61666B">T-2042 · pod-rack-04 发现候选节点复核纳管（2 台待确认，1 台隔离）</text>
+        <text x="36" y="80" class="sans" font-size="13" fill="#61666B">T-2042 · pod-rack-04 发现设备纳管确认（2 台待确认，1 台隔离）</text>
         <text x="600.4" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#81858C">@ 续办</text>
         <text x="654.4" y="80" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">定位</text>
         <text x="726.4" y="80" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">查看详情 ›</text>
@@ -172,6 +172,7 @@
           <rect width="146" height="22" rx="8" fill="#EDF3FE"/>
           <text x="10" y="15" style="font-size:12px;fill:#4176E6">续办目标：@T-2041</text>
           <path d="M129 8l6 6m0-6-6 6" stroke="#4176E6" stroke-width="1.2"/>
+          <text x="158" y="15" style="font-size:11.5px;fill:#61666B">附带文件将自动入库并注入该任务上下文</text>
         </g>
         <text x="14" y="63" style="font-size:14px;fill:#ADB2B8">向运维助手发送消息</text>
         <g id="tools" transform="translate(8 94)">

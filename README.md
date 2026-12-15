@@ -14,7 +14,7 @@
 
 独立插件仅通过 [standalone.patch.yml](packages/bundle-cluskit/standalone.patch.yml) 新增六个插件，保留 DSH 名称、Logo、原生输入、MCP、标题和插件清单设置。仅点击侧栏「运维助手」时打开独立面板，助手不切换原生主会话，也不创建或挂接 DSH 工作区。旧版已有分组和历史会话保留。卸载插件会移除装配，保留个人运维数据。
 
-运维助手可以使用官方账号、API Key 和已配置的 Pi AI 模型。安装后在助手模型策略中分别选择路由和执行模型。官方插件清单保持原有设置，受保护的运维请求排除私有会话日志。普通会话仍由 DSH 处理。
+运维助手可以使用官方账号、API Key 和已配置的 Pi AI 模型。安装后在助手模型策略中分别选择路由模型（快速意图分拣与派发）和执行模型（并发流式自由对话回复与任务执行）。官方插件清单保持原有设置，受保护的运维请求排除私有会话日志。普通会话仍由 DSH 处理。
 
 数据库第 37 版为 `rsi_transport_proofs` 增加了 `measurement_scope`。独立插件的 `native-base` 表示官方合并扩展字段前的 Messages 请求，`dsh-envelope` 表示交给 Pi AI 的业务请求。SHA-256 和字节数只对应标明的范围，不能据此推断最终 HTTP 内容或远端接收状态。历史记录标为 `legacy`，原定制版校验的原生请求标为 `native-body`。独立插件在原生模型的上下文字节预算中为官方扩展预留 32 KiB，这个预留值不计入实测字节数。
 
@@ -53,9 +53,9 @@ git submodule update --init --recursive
 
 [个人运维助手完整设计](docs/个人运维助手-完整设计.md) 是目标架构与实施验收的统一入口，独立覆盖 Super-agent 事件与订阅机制、Harness 插件装配、运维全流程、恢复、权限和 Skill 人工签发；[官方原文与 Demo 源码映射](docs/verification/superagent-source-map.md) 记录研究依据。设计定义目标行为，不代表当前实现全部完成。下列分项规范和审查记录保留历史依据，冲突以完整设计为准。
 
-当前实现已接通持久受理、内部有界 Router、独立只读 Worker、问题/等待、明确验收和时间线投影。新通用任务由 embedded 运行时消费；生产 daemon、完整 Router epoch 和统一设备动作仍在后续阶段。[实施进度与剩余项](docs/verification/assistant-implementation-progress.md)、[205 / magpie 接入验收](docs/verification/assistant-live-acceptance.md) 与[三模型任务运行时验收](docs/verification/assistant-runtime-live.md) 记录了实际通过的公共入口、恢复检查和未完成边界。
+当前实现已接通持久受理、内部有界快速分拣 Router（按 `lane_key` 并发）、独立无工具并发 Chat Worker 池（`kind="chat"`）、按任务/线程并发流式输出、独立只读任务 Worker、问题/等待、明确验收和时间线投影（当前工作区 schema 43，输入框已移除手动「并行对话」按钮）。新通用任务由 embedded 运行时消费；生产 daemon、完整 Router epoch 和统一设备动作仍在后续阶段。[实施进度与剩余项](docs/verification/assistant-implementation-progress.md)、[205 / magpie 接入验收](docs/verification/assistant-live-acceptance.md) 与[三模型任务运行时验收](docs/verification/assistant-runtime-live.md) 记录了实际通过的公共入口、恢复检查和未完成边界。
 
-新助手的路由（Router）和执行（Worker）模型初始均为空，不继承普通会话的默认模型。请在助手模型策略中手动选择并保存。保存后，助手才可能开始处理此前因未选模型而等待的消息。
+新助手的路由（Router）和执行（Worker）模型初始均为空，不继承普通会话的默认模型。请在助手模型策略中手动选择并保存（智能路由模式下自由对话优先使用执行模型，未单独配置执行模型时回退到路由模型）。保存后，助手才可能开始处理此前因未选模型而等待的消息。
 
 ## 详细设计规范（`docs/SPEC/`）
 
@@ -77,7 +77,7 @@ git submodule update --init --recursive
 
 ## 界面视觉原型（`docs/UI/`）
 
-- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级任务面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、八态统一 Tag（筛选另含「全部」） 与全局视图跳转映射），提供 **13 张全业务闭环 SVG 原型**
+- [docs/UI/README.md](docs/UI/README.md) — 严格对标 `dsh web` 实测几何尺寸与原生组件（对齐原生 `TodoPanel` 折叠/展开两态、助手模型策略切换与下方策略摘要、两级任务面板、右栏 `28×28` 按钮精确尺寸、MCP 三协议配置与 Skill 四形态批量导入查看器、八态统一 Tag（筛选另含「全部」） 与全局视图跳转映射），提供 **26 张全业务闭环 SVG 原型**
 
 ### 本地开发与宿主验证（M1 起）
 

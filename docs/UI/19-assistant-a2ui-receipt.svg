@@ -17,7 +17,7 @@
       <text x="16" y="112" class="">发现两台新设备，请勾选这次要纳管的设备。</text>
       <g id="device-review" transform="translate(0 136)">
         <rect id="card-frame" width="824" height="242" rx="16" fill="white" stroke="#E5E7EB" />
-        <text x="20" y="32" class="strong">发现候选复核</text>
+        <text x="20" y="32" class="strong">发现设备纳管确认</text>
         <g id="card-state" transform="translate(732 14)">
           <g transform="translate(0 0)">
             <rect width="72" height="22" rx="11" fill="#E6FAED" />
@@ -44,7 +44,7 @@
             <text x="36" y="15" text-anchor="middle" style="font-size:11px;fill:#61666B;font-weight:500">未选择</text>
           </g>
         </g>
-        <text x="20" y="210" class="control">已纳管 1 台，等待调试</text>
+        <text x="20" y="210" class="control">已纳管 1 台 → 待调试（支持免调试直入在役监控）</text>
         <g id="buttons" transform="translate(804 190)">
           <g transform="translate(-84 0)">
             <rect width="84" height="32" rx="8" fill="white" stroke="#E5E7EB" />

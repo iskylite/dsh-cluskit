@@ -1,0 +1,252 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 880" width="1240" height="880">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1240" height="880" fill="#F2F4F7" />
+  <text x="24" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">31 · 基线与模板“采集回填”双入口交互：消息区对话发起任务 vs 设置页向导审校</text>
+  <text x="24" y="54" class="sans" font-size="12" fill="#61666B">回填绝不是“盲目点一下直接发布”：必须经过「选节点/历史批次与范围 → Cluskit2-MCP 只读采集 → 差异审校与勾选保留 → 存草稿或发布版本」。</text>
+
+  <!-- ==================== LEFT COLUMN: Chat Task Flow for Baseline/Template Seeding ==================== -->
+  <g transform="translate(24, 72)">
+    <rect x="0" y="0" width="584" height="784" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)" />
+    <text x="20" y="28" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">入口 1 · 中间消息区直接发任务采集标杆配置与历史基准生成模板</text>
+    <line x1="0" y1="42" x2="584" y2="42" stroke="#EAECEF" />
+
+    <!-- User prompt -->
+    <g transform="translate(114, 54)">
+      <rect x="0" y="0" width="450" height="44" rx="12" fill="#EEF4FF" />
+      <text x="16" y="19" class="sans" font-size="12.5" fill="#0F1115">帮我找一台健康的 DCU 节点，采集它的带内带外配置，再按它最近</text>
+      <text x="16" y="36" class="sans" font-size="12.5" fill="#0F1115">通过的压测成绩，生成一套「DCU 标准配置与压测模板」</text>
+    </g>
+
+    <!-- Step 1: Pre-intake Confirmation Card (Pick Recommended Golden Node + Scope) -->
+    <g transform="translate(20, 110)">
+      <rect x="0" y="0" width="544" height="196" rx="12" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="16" y="24" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">Step 1 · 确认标杆节点与只读采集范围（尚未建任务）</text>
+      <rect x="404" y="10" width="124" height="20" rx="10" fill="#EEF4FF" />
+      <text x="466" y="23.5" text-anchor="middle" class="sans" font-size="10.5" fill="#2563EB">纯只读 · 零设备修改</text>
+
+      <!-- Recommended node selector -->
+      <rect x="16" y="38" width="512" height="62" rx="8" fill="#F8FAFC" stroke="#E5E7EB" />
+      <text x="28" y="56" class="sans" font-size="11.5" font-weight="600" fill="#374151">推荐标杆节点（按健康在役 + 三元组完整 + 含合格基准证据排序）：</text>
+      <circle cx="34" cy="80" r="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2" />
+      <circle cx="34" cy="80" r="2.2" fill="#2563EB" />
+      <text x="46" y="84" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">gpu-01（10.99.0.15 · 在役健康 · 近 24h 有 HPL/RCCL 通过记录）</text>
+      <text x="516" y="84" text-anchor="end" class="sans" font-size="11" fill="#4176E6">换其他节点 ▾</text>
+
+      <!-- Scope & Margin Checkboxes -->
+      <g transform="translate(16, 112)" class="sans" font-size="11.5" fill="#0F1115">
+        <text x="0" y="14">[✓] 带外配置与固件（bmc_snmptrap / bmc_ntp / BMC&amp;BIOS）</text>
+        <text x="348" y="14">[✓] 带内配置（base+global）</text>
+        <text x="0" y="36">[✓] 提取最近通过基准门槛 · 阈值系数：[95% 安全裕度 ▾]</text>
+      </g>
+
+      <rect x="352" y="156" width="66" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="385" y="174" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">取消</text>
+      <rect x="426" y="156" width="102" height="28" rx="7" fill="#0F1115" />
+      <text x="477" y="174" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">开始只读采集</text>
+    </g>
+
+    <!-- Step 2 & 3: Task Execution -> Interactive Review & Publish Card -->
+    <g transform="translate(20, 320)">
+      <rect x="0" y="0" width="544" height="444" rx="14" fill="#FAFAFB" stroke="#E5E7EB" />
+      <text x="16" y="24" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">Step 2 · 采集完成 → 消息区「回填草案审校与发布卡」</text>
+      <rect x="412" y="10" width="116" height="20" rx="10" fill="#FEF3C7" />
+      <text x="470" y="23.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#B45309">待你审校并确认发布</text>
+
+      <text x="16" y="46" class="sans" font-size="12" fill="#0F1115">已从 <tspan font-weight="600">gpu-01</tspan> 只读采回 18 项配置并抽取 4 项历史达标基准（已按 95% 折算）：</text>
+
+      <!-- Partial channel warning -->
+      <rect x="16" y="58" width="512" height="32" rx="7" fill="#FFFBEB" stroke="#FDE68A" />
+      <text x="28" y="78" class="sans" font-size="11" fill="#92400E">⚠ 异常项提示：gpu-01 带外 TrapServer 当前为空（未采到有效值），已默认取消勾选此项。</text>
+
+      <!-- Cherry-pick Review Table inside Card -->
+      <rect x="16" y="100" width="512" height="248" rx="10" fill="#FFFFFF" stroke="#D1D5DB" />
+      <g transform="translate(30, 118)" class="sans" font-size="11.5">
+        <text x="0" y="10" font-weight="600" fill="#61666B">保留</text>
+        <text x="44" y="10" font-weight="600" fill="#61666B">采集源条目（Cluskit2-MCP）</text>
+        <text x="260" y="10" font-weight="600" fill="#61666B">采回期望值 / 95% 门槛</text>
+        <text x="424" y="10" font-weight="600" fill="#61666B">写入策略</text>
+        <line x1="0" y1="18" x2="484" y2="18" stroke="#EAECEF" />
+
+        <text x="6" y="40" fill="#2563EB">[✓]</text>
+        <text x="44" y="40" fill="#0F1115">BMCFirmware（bmc / bios）</text>
+        <text x="260" y="40" class="mono" font-size="10.5" fill="#0F1115">2.18.0 / 05.12.01</text>
+        <text x="424" y="40" fill="#B45309">更新(重启)</text>
+        <line x1="0" y1="50" x2="484" y2="50" stroke="#F3F4F6" />
+
+        <text x="6" y="70" fill="#2563EB">[✓]</text>
+        <text x="44" y="70" fill="#0F1115">bmc_ntp_service</text>
+        <text x="260" y="70" class="mono" font-size="10.5" fill="#0F1115">10.10.0.5, 10.10.0.6</text>
+        <text x="424" y="70" fill="#2563EB">支持更新</text>
+        <line x1="0" y1="80" x2="484" y2="80" stroke="#F3F4F6" />
+
+        <text x="6" y="100" fill="#9CA3AF">[ ]</text>
+        <text x="44" y="100" fill="#9CA3AF">bmc_snmptrap_notification</text>
+        <text x="260" y="100" class="mono" font-size="10.5" fill="#9CA3AF">（实测为空 · 未纳入）</text>
+        <text x="424" y="100" fill="#9CA3AF">需手工补</text>
+        <line x1="0" y1="110" x2="484" y2="110" stroke="#F3F4F6" />
+
+        <text x="6" y="130" fill="#2563EB">[✓]</text>
+        <text x="44" y="130" fill="#0F1115">os_version / os_kernel / cpu</text>
+        <text x="260" y="130" class="mono" font-size="10.5" fill="#0F1115">Sugon 8.9 · 5.10.134</text>
+        <text x="424" y="130" fill="#4B5563">仅检查</text>
+        <line x1="0" y1="140" x2="484" y2="140" stroke="#F3F4F6" />
+
+        <text x="6" y="160" fill="#2563EB">[✓]</text>
+        <text x="44" y="160" fill="#0F1115">basic_param / kernel / dcu</text>
+        <text x="260" y="160" class="mono" font-size="10.5" fill="#0F1115">hpc-compute · DCU 6.3</text>
+        <text x="424" y="160" fill="#2563EB">支持更新</text>
+        <line x1="0" y1="170" x2="484" y2="170" stroke="#F3F4F6" />
+
+        <text x="6" y="190" fill="#2563EB">[✓]</text>
+        <text x="44" y="190" fill="#0F1115">HPL Rmax / RCCL AlgBW</text>
+        <text x="260" y="190" class="mono" font-size="10.5" fill="#15803D">≥ 312 TF / ≥ 142 GB/s</text>
+        <text x="424" y="190" fill="#15803D">95% 裕度</text>
+
+        <text x="0" y="218" fill="#4176E6">展开剩余 12 项采集详情 / 手工微调阈值 ›</text>
+      </g>
+
+      <!-- Action Footer -->
+      <rect x="16" y="362" width="142" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="87" y="381" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">存草稿并去设置精修 ›</text>
+      <rect x="166" y="362" width="134" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="233" y="381" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">放弃本次采集结果</text>
+      <rect x="308" y="362" width="220" height="30" rx="7" fill="#0F1115" />
+      <text x="418" y="381" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">确认生成基线与组合模板 v1</text>
+
+      <text x="16" y="418" class="sans" font-size="11" fill="#15803D">发布后卡片定格并引导：</text>
+      <rect x="164" y="400" width="176" height="26" rx="6" fill="#FFFFFF" stroke="#15803D" />
+      <text x="252" y="417" text-anchor="middle" class="sans" font-size="11" fill="#15803D">立即绑定到 POD / 节点 ›</text>
+      <rect x="348" y="400" width="180" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="438" y="417" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">回对话继续原任务立项 ›</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN: Settings Modal Multi-Step Seeding Wizard ==================== -->
+  <g transform="translate(632, 72)">
+    <rect x="0" y="0" width="584" height="784" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)" />
+    <text x="20" y="28" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">入口 2 · 设置页编辑器内「采集回填向导」（分三步交互，绝非盲目一键覆盖）</text>
+    <line x1="0" y1="42" x2="584" y2="42" stroke="#EAECEF" />
+
+    <!-- Wizard Step Indicator -->
+    <g transform="translate(20, 56)" class="sans" font-size="11.5">
+      <rect x="0" y="0" width="168" height="28" rx="7" fill="#EEF4FF" stroke="#BFDBFE" />
+      <text x="84" y="18" text-anchor="middle" font-weight="600" fill="#1E40AF">1. 选样本源与范围</text>
+      <text x="178" y="18" fill="#9CA3AF">→</text>
+      <rect x="194" y="0" width="174" height="28" rx="7" fill="#EEF4FF" stroke="#BFDBFE" />
+      <text x="281" y="18" text-anchor="middle" font-weight="600" fill="#1E40AF">2. 实测差异对比与勾选</text>
+      <text x="378" y="18" fill="#9CA3AF">→</text>
+      <rect x="394" y="0" width="150" height="28" rx="7" fill="#F3F4F6" />
+      <text x="469" y="18" text-anchor="middle" fill="#4B5563">3. 填入草稿微调发布</text>
+    </g>
+
+    <!-- Sub-Step 1 Panel: Source Node + Domain Selection / Historical Run Picker -->
+    <g transform="translate(20, 98)">
+      <rect x="0" y="0" width="544" height="224" rx="12" fill="#FAFAFB" stroke="#D1D5DB" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#0F1115">向导 Step 1 · 选择采集源、采集域与性能基准数据源</text>
+
+      <!-- Source tabs: Config vs Benchmark -->
+      <g transform="translate(16, 36)" class="sans" font-size="11.5">
+        <text x="0" y="14" font-weight="600" fill="#374151">A. 配置采集标杆节点</text>
+        <rect x="0" y="22" width="332" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="10" y="41" fill="#0F1115">指定节点：gpu-01（10.99.0.15 · 在役健康）▾</text>
+        <rect x="340" y="22" width="172" height="30" rx="7" fill="#FFFFFF" stroke="#2563EB" />
+        <text x="426" y="41" text-anchor="middle" fill="#2563EB">自动推荐可用健康节点</text>
+
+        <text x="0" y="72" fill="#0F1115">[✓] 采集带外配置（bmc_snmptrap/ntp）  [✓] 采集固件  [✓] 采集带内支持项</text>
+      </g>
+
+      <line x1="16" y1="126" x2="528" y2="126" stroke="#EAECEF" />
+
+      <g transform="translate(16, 138)" class="sans" font-size="11.5">
+        <text x="0" y="14" font-weight="600" fill="#374151">B. 性能基准回填来源（任选其一或叠加）</text>
+        <rect x="0" y="22" width="332" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="10" y="41" fill="#0F1115">历史实测：#op-9421 · POD-B03 全套达标(12-14) ▾</text>
+        <rect x="340" y="22" width="172" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="426" y="41" text-anchor="middle" fill="#0F1115">阈值系数：95% 裕度 ▾</text>
+        <text x="0" y="70" fill="#61666B">（也可切换来源：Cluskit2 预设 hpc.efficiency.yaml 自动基线）</text>
+      </g>
+    </g>
+
+    <!-- Sub-Step 2 & 3 Panel: Diff Check against Existing Draft + Conflict Highlight + Confirm Fill -->
+    <g transform="translate(20, 336)">
+      <rect x="0" y="0" width="544" height="428" rx="12" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#0F1115">向导 Step 2 · 采回数据与当前草稿差异对比（人工勾选需要覆盖/填入的项）</text>
+      <text x="16" y="42" class="sans" font-size="11" fill="#61666B">绝不静默覆盖你原本手改过的值：每行清楚展示「当前草稿原值 → 本次采回/提取值」，勾选才写入。</text>
+
+      <!-- Diff filter pills -->
+      <g transform="translate(16, 54)" class="sans" font-size="11">
+        <rect x="0" y="0" width="110" height="22" rx="6" fill="#0F1115" />
+        <text x="55" y="14.5" text-anchor="middle" fill="#FFFFFF">全部 (22 项)</text>
+        <rect x="118" y="0" width="110" height="22" rx="6" fill="#FEF3C7" />
+        <text x="173" y="14.5" text-anchor="middle" fill="#B45309">有变化 (6 项)</text>
+        <rect x="236" y="0" width="128" height="22" rx="6" fill="#FEE2E2" />
+        <text x="300" y="14.5" text-anchor="middle" fill="#991B1B">未采到/跳过 (1 项)</text>
+        <text x="512" y="14.5" text-anchor="end" fill="#4176E6">仅勾选空白与新增项</text>
+      </g>
+
+      <!-- Diff Table -->
+      <g transform="translate(16, 88)" class="sans" font-size="11.5">
+        <line x1="0" y1="0" x2="512" y2="0" stroke="#EAECEF" />
+        <text x="0" y="16" font-weight="600" fill="#61666B">覆盖</text>
+        <text x="42" y="16" font-weight="600" fill="#61666B">基线字段 / 测项</text>
+        <text x="220" y="16" font-weight="600" fill="#61666B">当前草稿原值</text>
+        <text x="356" y="16" font-weight="600" fill="#61666B">采集 / 历史提取新值</text>
+        <line x1="0" y1="24" x2="512" y2="24" stroke="#EAECEF" />
+
+        <text x="4" y="46" fill="#2563EB">[✓]</text>
+        <text x="42" y="46" fill="#0F1115">hydcu_driver_version</text>
+        <text x="220" y="46" class="mono" font-size="10.5" fill="#9CA3AF">（空白）</text>
+        <text x="356" y="46" class="mono" font-size="10.5" fill="#15803D">6.3.22-V1.2.0（新增）</text>
+        <line x1="0" y1="56" x2="512" y2="56" stroke="#F3F4F6" />
+
+        <text x="4" y="76" fill="#2563EB">[✓]</text>
+        <text x="42" y="76" fill="#0F1115">sysctl_config / ulimits</text>
+        <text x="220" y="76" class="mono" font-size="10.5" fill="#9CA3AF">（空白）</text>
+        <text x="356" y="76" class="mono" font-size="10.5" fill="#15803D">memlock=∞, numa=0</text>
+        <line x1="0" y1="86" x2="512" y2="86" stroke="#F3F4F6" />
+
+        <text x="4" y="106" fill="#9CA3AF">[ ]</text>
+        <text x="42" y="106" fill="#B45309">BMC 固件目标版本</text>
+        <text x="220" y="106" class="mono" font-size="10.5" fill="#0F1115">2.18.0（已手填）</text>
+        <text x="356" y="106" class="mono" font-size="10.5" fill="#B45309">2.16.0（旧于原值，不覆盖）</text>
+        <line x1="0" y1="116" x2="512" y2="116" stroke="#F3F4F6" />
+
+        <text x="4" y="136" fill="#9CA3AF">[ ]</text>
+        <text x="42" y="136" fill="#991B1B">bmc_snmptrap TrapServer</text>
+        <text x="220" y="136" class="mono" font-size="10.5" fill="#0F1115">192.0.2.11:1163</text>
+        <text x="356" y="136" class="mono" font-size="10.5" fill="#991B1B">采回为空 · 保留原值</text>
+        <line x1="0" y1="146" x2="512" y2="146" stroke="#F3F4F6" />
+
+        <text x="4" y="166" fill="#2563EB">[✓]</text>
+        <text x="42" y="166" fill="#0F1115">HPL Rmax 合格门槛</text>
+        <text x="220" y="166" class="mono" font-size="10.5" fill="#9CA3AF">（未设）</text>
+        <text x="356" y="166" class="mono" font-size="10.5" fill="#15803D">≥ 312 TFLOPS（95%）</text>
+        <line x1="0" y1="176" x2="512" y2="176" stroke="#F3F4F6" />
+
+        <text x="4" y="196" fill="#2563EB">[✓]</text>
+        <text x="42" y="196" fill="#0F1115">RCCL AllReduce BusBW</text>
+        <text x="220" y="196" class="mono" font-size="10.5" fill="#9CA3AF">（未设）</text>
+        <text x="356" y="196" class="mono" font-size="10.5" fill="#15803D">≥ 142 GB/s（95%）</text>
+      </g>
+
+      <!-- Step 3: Apply to Draft Notice & Buttons -->
+      <rect x="16" y="302" width="512" height="58" rx="8" fill="#F8FAFC" stroke="#E5E7EB" />
+      <text x="28" y="324" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">向导 Step 3 · 填入编辑器草稿（而非跳过审查直接覆盖线上版）</text>
+      <text x="28" y="344" class="sans" font-size="11" fill="#61666B">点下方确定后，已勾选项写入「v4 草稿」表单，你仍可在 29 号图编辑器里继续调整再点发布。</text>
+
+      <rect x="16" y="376" width="90" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="61" y="396" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">上一步</text>
+      <rect x="330" y="376" width="198" height="32" rx="7" fill="#0F1115" />
+      <text x="429" y="396" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">将所选 19 项填入 v4 草稿</text>
+    </g>
+  </g>
+</svg>

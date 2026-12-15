@@ -1,0 +1,243 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 880" width="1240" height="880">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="cardShadow" x="-4%" y="-4%" width="108%" height="112%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1240" height="880" fill="#F2F4F7" />
+
+  <text x="24" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">27 · 中间消息区闭环：模板选用/标杆采集 · 批量混合 precheck · 自动材料注入 · 双同步结果</text>
+  <text x="24" y="54" class="sans" font-size="12" fill="#61666B">严格对齐 Cluskit2-MCP（bmc_snmptrap/bmc_ntp/BMCFirmware/base/global）；去掉迷惑性的「直接补充材料」开关，@任务自动入库注入。</text>
+
+  <!-- ==================== LEFT COLUMN ==================== -->
+  <g transform="translate(24, 72)">
+    <rect x="0" y="0" width="584" height="784" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)" />
+    <text x="20" y="28" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">场景 A · 立项前模板选择 / 标杆采集引导 / 混合资产与重启确认</text>
+    <line x1="0" y1="42" x2="584" y2="42" stroke="#EAECEF" />
+
+    <!-- User message bubble -->
+    <g transform="translate(174, 54)">
+      <rect x="0" y="0" width="390" height="36" rx="12" fill="#EEF4FF" />
+      <text x="16" y="22.5" class="sans" font-size="13" fill="#0F1115">检查并调试 pod-b03 的配置与性能，先对齐再压测</text>
+    </g>
+
+    <!-- Pre-intake interactive A2UI Card -->
+    <g transform="translate(20, 102)">
+      <rect x="0" y="0" width="544" height="438" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+
+      <text x="18" y="28" class="sans" font-size="15" font-weight="600" fill="#0F1115">任务立项前核对：模板 · 目标范围 · 重启边界</text>
+      <rect x="394" y="12" width="132" height="22" rx="11" fill="#EEF4FF" />
+      <text x="460" y="26.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#2563EB">尚未立项 · 确认后建任务</text>
+
+      <!-- Template Selection + Seed from Node -->
+      <rect x="18" y="42" width="508" height="72" rx="8" fill="#FFFBEB" stroke="#FDE68A" />
+      <text x="30" y="60" class="sans" font-size="11.5" font-weight="600" fill="#92400E">部分节点尚未绑定模板，请选用已有模板或从标杆节点采集创建：</text>
+      <rect x="30" y="70" width="268" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="40" y="89" class="sans" font-size="11.5" fill="#0F1115">DCU 标准配置与压测模板 v3 ▾</text>
+      <rect x="304" y="70" width="76" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="342" y="89" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">查看/编辑</text>
+      <rect x="386" y="70" width="130" height="30" rx="7" fill="#FFFFFF" stroke="#2563EB" />
+      <text x="451" y="89" text-anchor="middle" class="sans" font-size="11" fill="#2563EB">+ 从节点采集建模板</text>
+
+      <!-- Batch Mixed Target Precheck (D-17) -->
+      <rect x="18" y="124" width="508" height="58" rx="8" fill="#FEF2F2" stroke="#FECACA" />
+      <text x="30" y="143" class="sans" font-size="11.5" font-weight="600" fill="#991B1B">范围预检提示（共 4 台，1 台不可入调）：</text>
+      <text x="30" y="162" class="sans" font-size="11" fill="#7F1D1D">mock-p2c0..c2 可用（待调试）；mock-p2c3 存在未释放物理锁，已自动排除待勾选。</text>
+
+      <!-- Cluskit2-MCP Stage Matrix -->
+      <g transform="translate(18, 194)" class="sans" font-size="11.5">
+        <text x="0" y="12" font-weight="600" fill="#61666B">Cluskit2-MCP 对齐阶段（每项区分仅检查 vs 支持更新 + 是否需重启）</text>
+        <line x1="0" y1="20" x2="508" y2="20" stroke="#EAECEF" />
+
+        <text x="0" y="40" font-weight="500" fill="#0F1115">1. 带外配置（bmc_snmptrap / bmc_ntp_service）</text>
+        <rect x="292" y="26" width="84" height="19" rx="9" fill="#EEF4FF" />
+        <text x="334" y="39" text-anchor="middle" font-size="10.5" fill="#2563EB">检查 + 支持更新</text>
+        <text x="386" y="40" fill="#61666B">Redfish 对账（无须重启）</text>
+
+        <line x1="0" y1="52" x2="508" y2="52" stroke="#F3F4F6" />
+        <text x="0" y="72" font-weight="500" fill="#0F1115">2. 带外固件（BMC / BIOS / 扩展硬件固件）</text>
+        <rect x="292" y="58" width="84" height="19" rx="9" fill="#FEF3C7" />
+        <text x="334" y="71" text-anchor="middle" font-size="10.5" fill="#B45309">支持更新 · 需重启</text>
+        <text x="386" y="72" fill="#B45309">升级将触发 REBOOT</text>
+
+        <line x1="0" y1="84" x2="508" y2="84" stroke="#F3F4F6" />
+        <text x="0" y="104" font-weight="500" fill="#0F1115">3. 带内支持配置（os 只读 · 系统/驱动可更）</text>
+        <rect x="292" y="90" width="84" height="19" rx="9" fill="#FEF3C7" />
+        <text x="334" y="103" text-anchor="middle" font-size="10.5" fill="#B45309">部分改写需重启</text>
+        <text x="386" y="104" fill="#61666B">selinux / 驱动变更需重启</text>
+
+        <line x1="0" y1="116" x2="508" y2="116" stroke="#F3F4F6" />
+        <text x="0" y="136" font-weight="500" fill="#0F1115">4. 性能基准测试（bench_run + NHC）</text>
+        <rect x="292" y="122" width="84" height="19" rx="9" fill="#E6FAED" />
+        <text x="334" y="135" text-anchor="middle" font-size="10.5" fill="#15803D">必测 · 预演审批</text>
+        <text x="386" y="136" fill="#61666B">重启校验通过后进入预演</text>
+      </g>
+
+      <!-- Inline Choice -->
+      <g transform="translate(18, 344)">
+        <rect x="0" y="0" width="508" height="44" rx="8" fill="#F9FAFB" stroke="#E5E7EB" />
+        <circle cx="20" cy="22" r="5.5" fill="#FFFFFF" stroke="#2563EB" stroke-width="2" />
+        <circle cx="20" cy="22" r="2.5" fill="#2563EB" />
+        <text x="32" y="26" class="sans" font-size="11.5" fill="#0F1115">先仅对可用 3 台做全量只读检查，出差异后再逐项审批更新/重启与基准</text>
+      </g>
+
+      <rect x="18" y="398" width="302" height="30" rx="8" fill="#F8FAFC" stroke="#E5E7EB" />
+      <text x="28" y="417" class="sans" font-size="11" fill="#15803D">✓ MCP 已就绪 · <tspan fill="#4176E6">若缺只读授权点此去设置 ›</tspan></text>
+      <rect x="330" y="398" width="70" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="365" y="417" text-anchor="middle" class="sans" font-size="12" fill="#374151">取消</text>
+      <rect x="408" y="398" width="118" height="30" rx="8" fill="#0F1115" />
+      <text x="467" y="417" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认并创建任务</text>
+    </g>
+
+    <!-- Simplified Composer: Removed confusing "直接补充材料" checkbox! -->
+    <g transform="translate(20, 554)">
+      <rect x="0" y="0" width="544" height="218" rx="12" fill="#F9FAFB" stroke="#E5E7EB" />
+      <text x="14" y="22" class="sans" font-size="12" font-weight="600" fill="#0F1115">输入框改造：移除「直接补充材料」手动勾选，附件随 @ 任务自动入库并注入上下文</text>
+
+      <!-- @ Popup -->
+      <rect x="14" y="34" width="286" height="68" rx="10" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#cardShadow)" />
+      <text x="24" y="51" class="sans" font-size="10.5" font-weight="600" fill="#61666B">运维任务（已屏蔽内部 Router/Worker JSON 会话）</text>
+      <rect x="20" y="56" width="274" height="22" rx="5" fill="#EEF4FF" />
+      <text x="28" y="71" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">pod-b03 配置检查与性能调试 · 运行中</text>
+      <text x="28" y="94" class="sans" font-size="11.5" fill="#374151">pod-01 节点发现与纳管 · 已完成</text>
+
+      <!-- Clean Input Bar -->
+      <rect x="14" y="110" width="516" height="44" rx="9" fill="#FFFFFF" stroke="#D1D5DB" />
+      <rect x="24" y="119" width="150" height="24" rx="6" fill="#EEF4FF" />
+      <text x="32" y="135" class="sans" font-size="11" font-weight="500" fill="#2563EB">续办：@pod-b03 配置… ×</text>
+      <rect x="182" y="119" width="122" height="24" rx="6" fill="#F3F4F6" />
+      <text x="190" y="135" class="mono" font-size="10.5" fill="#374151">📎 switch-err.log</text>
+      <text x="314" y="135" class="sans" font-size="11" fill="#61666B">结合这份日志查差异</text>
+      <text x="518" y="135" text-anchor="end" class="sans" font-size="11" fill="#61666B">智能路由 ▾</text>
+
+      <rect x="14" y="160" width="516" height="48" rx="8" fill="#E6FAED" />
+      <text x="24" y="179" class="sans" font-size="11" fill="#15803D">✓ 系统自动化：向 @任务 发文本或拖入附件时，宿主自动写入 materials 库</text>
+      <text x="24" y="197" class="sans" font-size="11" fill="#15803D">  并随 ContextManifest 注入该任务上下文，不再需要人工勾选开关。</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN ==================== -->
+  <g transform="translate(632, 72)">
+    <rect x="0" y="0" width="584" height="784" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)" />
+    <text x="20" y="28" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">场景 B · 纳管双路径 + 差异豁免/重启门禁 + 底部新结论双同步</text>
+    <line x1="0" y1="42" x2="584" y2="42" stroke="#EAECEF" />
+
+    <!-- Discovery Admission Card -->
+    <g transform="translate(20, 56)">
+      <rect x="0" y="0" width="544" height="240" rx="14" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="18" y="28" class="sans" font-size="15" font-weight="600" fill="#0F1115">发现设备纳管确认</text>
+      <rect x="372" y="12" width="154" height="22" rx="11" fill="#E6FAED" />
+      <text x="449" y="26.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">已处理 · 历史态锁定</text>
+
+      <line x1="18" y1="44" x2="526" y2="44" stroke="#EAECEF" />
+      <text x="18" y="64" class="sans" font-size="11.5" font-weight="600" fill="#61666B">设备</text>
+      <text x="136" y="64" class="sans" font-size="11.5" font-weight="600" fill="#61666B">三元组证据</text>
+      <text x="358" y="64" class="sans" font-size="11.5" font-weight="600" fill="#61666B">纳管落库去向</text>
+      <line x1="18" y1="72" x2="526" y2="72" stroke="#EAECEF" />
+
+      <text x="18" y="94" class="sans" font-size="12" font-weight="500" fill="#0F1115">mock-p2c0</text>
+      <text x="136" y="94" class="mono" font-size="11" fill="#374151">SN MOCK-01 · 10.99.0.10</text>
+      <rect x="358" y="79" width="156" height="20" rx="10" fill="#EEF4FF" />
+      <text x="436" y="93" text-anchor="middle" class="sans" font-size="10.5" fill="#2563EB">已纳管 → 待调试（不自动跑）</text>
+
+      <line x1="18" y1="106" x2="526" y2="106" stroke="#F3F4F6" />
+
+      <text x="18" y="128" class="sans" font-size="12" font-weight="500" fill="#0F1115">prod-gpu-09</text>
+      <text x="136" y="128" class="mono" font-size="11" fill="#374151">SN PROD-09 · 10.99.0.19</text>
+      <rect x="358" y="113" width="166" height="20" rx="10" fill="#E6FAED" />
+      <text x="441" y="127" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">免调试直入 → 在役/监控中</text>
+
+      <line x1="18" y1="140" x2="526" y2="140" stroke="#F3F4F6" />
+
+      <text x="18" y="162" class="sans" font-size="12" font-weight="500" fill="#0F1115">mock-oob02</text>
+      <text x="136" y="162" class="mono" font-size="11" fill="#B45309">仅带外 MAC（缺带内 SN）</text>
+      <rect x="358" y="147" width="156" height="20" rx="10" fill="#FEF3C7" />
+      <text x="436" y="161" text-anchor="middle" class="sans" font-size="10.5" fill="#B45309">已纳管 → 待补齐身份</text>
+
+      <line x1="18" y1="178" x2="526" y2="178" stroke="#EAECEF" />
+      <rect x="18" y="192" width="144" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="90" y="210" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">显式按模板发起调试 ›</text>
+      <rect x="170" y="192" width="144" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="242" y="210" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">为节点开启健康监控 ›</text>
+      <rect x="446" y="192" width="80" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="486" y="210" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">查看台账</text>
+    </g>
+
+    <!-- Separator -->
+    <g transform="translate(20, 310)">
+      <line x1="0" y1="12" x2="544" y2="12" stroke="#D1D5DB" stroke-dasharray="4 4" />
+      <rect x="108" y="1" width="328" height="22" rx="11" fill="#F3F4F6" />
+      <text x="272" y="15.5" text-anchor="middle" class="sans" font-size="11" fill="#61666B">⋯ 后续对话已将历史卡片刷至视口外，完成时底端补新结论 ⋯</text>
+    </g>
+
+    <!-- New Bottom Conclusion Bubble + Check Result & Waiver/Update Actions -->
+    <g transform="translate(20, 344)">
+      <rect x="0" y="0" width="544" height="420" rx="14" fill="#FAFAFB" stroke="#E5E7EB" />
+      <text x="18" y="26" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">pod-b03 配置检查与性能调试</text>
+      <rect x="206" y="11" width="76" height="20" rx="10" fill="#E6FAED" />
+      <text x="244" y="24.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">新结论消息</text>
+      <text x="526" y="26" text-anchor="end" class="sans" font-size="11" fill="#61666B">19:52</text>
+
+      <text x="18" y="52" class="sans" font-size="13" fill="#0F1115">Cluskit2-MCP 实测核验已完成（同时上方历史卡片已同步定格）：</text>
+
+      <g transform="translate(18, 66)">
+        <rect x="0" y="0" width="508" height="284" rx="12" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="16" y="26" class="sans" font-size="14" font-weight="600" fill="#0F1115">配置检查差异回执 · pod-b03 (3 台)</text>
+        <rect x="394" y="12" width="98" height="20" rx="10" fill="#FEF3C7" />
+        <text x="443" y="25.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#B45309">2 项可更 · 1 只读差</text>
+
+        <line x1="16" y1="40" x2="492" y2="40" stroke="#EAECEF" />
+        <g class="sans" font-size="11.5">
+          <text x="16" y="60" font-weight="500" fill="#0F1115">带外 · bmc_snmptrap_notification</text>
+          <rect x="234" y="47" width="60" height="18" rx="9" fill="#EEF4FF" />
+          <text x="264" y="59.5" text-anchor="middle" font-size="10" fill="#2563EB">支持更新</text>
+          <text x="304" y="60" fill="#B45309">! TrapServer 少 1 条目的 IP</text>
+
+          <line x1="16" y1="72" x2="492" y2="72" stroke="#F3F4F6" />
+          <text x="16" y="92" font-weight="500" fill="#0F1115">带外 · bmc_ntp_service</text>
+          <rect x="234" y="79" width="60" height="18" rx="9" fill="#EEF4FF" />
+          <text x="264" y="91.5" text-anchor="middle" font-size="10" fill="#2563EB">支持更新</text>
+          <text x="304" y="92" fill="#15803D">✓ 10.10.0.5 / .6 与基线一致</text>
+
+          <line x1="16" y1="104" x2="492" y2="104" stroke="#F3F4F6" />
+          <text x="16" y="124" font-weight="500" fill="#0F1115">带外 · BMC / BIOS 固件</text>
+          <rect x="234" y="111" width="60" height="18" rx="9" fill="#FEF3C7" />
+          <text x="264" y="123.5" text-anchor="middle" font-size="10" fill="#B45309">更新需重启</text>
+          <text x="304" y="124" fill="#B45309">! BMC 2.14 ≠ 2.18（未改设备）</text>
+
+          <line x1="16" y1="136" x2="492" y2="136" stroke="#F3F4F6" />
+          <text x="16" y="156" font-weight="500" fill="#0F1115">带内 · kernel / DCU 驱动版本号</text>
+          <rect x="234" y="143" width="60" height="18" rx="9" fill="#F3F4F6" />
+          <text x="264" y="155.5" text-anchor="middle" font-size="10" fill="#4B5563">仅检查</text>
+          <text x="304" y="156" fill="#B45309">! 1 台内核小版本滞后（仅读差）</text>
+
+          <line x1="16" y1="168" x2="492" y2="168" stroke="#F3F4F6" />
+          <text x="16" y="188" font-weight="500" fill="#0F1115">带内 · sysctl / ulimits / tuned</text>
+          <rect x="234" y="175" width="60" height="18" rx="9" fill="#EEF4FF" />
+          <text x="264" y="187.5" text-anchor="middle" font-size="10" fill="#2563EB">支持更新</text>
+          <text x="304" y="188" fill="#15803D">✓ 3 台全部对齐基线</text>
+        </g>
+
+        <line x1="16" y1="204" x2="492" y2="204" stroke="#EAECEF" />
+        <text x="16" y="224" class="sans" font-size="11" fill="#61666B">请选择：对支持项（含 SNMPTrap/BMC）预演更新，或知晓仅检查差异直接豁免进入基准测试？</text>
+
+        <rect x="16" y="240" width="128" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="80" y="258" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">预演更新(含重启)</text>
+        <rect x="152" y="240" width="150" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="227" y="258" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">豁免只读差异并跑基准</text>
+        <rect x="310" y="240" width="84" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="352" y="258" text-anchor="middle" class="sans" font-size="11" fill="#B45309">转故障单</text>
+        <rect x="402" y="240" width="90" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="447" y="258" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">右栏全表 ›</text>
+      </g>
+
+      <rect x="18" y="362" width="508" height="44" rx="8" fill="#EEF4FF" />
+      <text x="30" y="388" class="sans" font-size="11" fill="#1E40AF">注：未确认前不自动重启；批准含 REBOOT 更新后将保持 D-09 锁并自动等待重启重采验证。</text>
+    </g>
+  </g>
+</svg>

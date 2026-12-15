@@ -9,48 +9,36 @@
   <rect x="0" y="0" width="1160" height="840" fill="#F8F9FA" />
 
   <g transform="translate(24, 16)">
-    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（1/3）：「概览」子页签 — 基准/资产任务 vs. 故障五步处置</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">设计稿新增 · 任务进程只读，默认收起，展开后最近记录在前</text>
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（1/3）：「概览」子页签 — 对齐实机区块顺序与操作入口</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">匹配 05-rightbar-overview 实拍 · 任务进程默认折叠置于底部</text>
   </g>
 
-  <!-- ==================== LEFT PANEL: 概览 — 基准/台账任务正常推进 ==================== -->
+  <!-- LEFT PANEL: 概览 — 基准/台账任务实机布局 -->
   <g transform="translate(24, 54)">
     <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
 
-    <!-- EXACT LIVE-MEASURED DSH DOCKKIT HEADER (38px height, pure #FFFFFF, NO bottom border!) -->
+    <!-- Exact 38px DSH DockKit header -->
     <g transform="translate(0, 0)">
-      <!-- Active Tab Chip: #F1F3F5, 8px radius, 28px high, × close button inside -->
       <rect x="10" y="10" width="136" height="28" rx="8" fill="#F1F3F5" />
       <circle cx="24" cy="24" r="4" fill="#4176E6" />
-      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · 2041</text>
+      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · 6f58</text>
       <text x="134" y="28" text-anchor="middle" class="sans" font-size="12" fill="#81858C">×</text>
-
-      <!-- Inactive Tab Chips (transparent, 0.5px x 14px divider between inactive tabs) -->
-      <text x="160" y="28.5" class="sans" font-size="13" fill="#61666B">文件</text>
-      <line x1="202" y1="17" x2="202" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
-      <text x="216" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
-      <!-- + Add tab button (28x28) -->
-      <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
-
-      <!-- Right-side native iconButtons (28x28 hit box, gap 4px, 15x15 vector icons) -->
+      <text x="160" y="28.5" class="sans" font-size="13" fill="#61666B">+</text>
       <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
-        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" /><line x1="460" y1="17.5" x2="460" y2="30.5" />
         <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
-        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
-        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" /><line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
       </g>
     </g>
 
-    <!-- Inside our Tab Body -->
     <g transform="translate(20, 56)">
-      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2041 · rack-02 RCCL 基准（8 台 DCU）</text>
-      <rect x="404" y="5" width="100" height="20" rx="10" fill="#EDF3FE" />
-      <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">同步正常 5s</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">阶段跃迁：待调试 → 调试中（完成后自动进入待交付核查）</text>
+      <text x="0" y="20" class="sans" font-size="16" font-weight="600" fill="#0F1115">M10 长时 HPL 任务</text>
+      <rect x="444" y="5" width="60" height="20" rx="10" fill="#EDF3FE" />
+      <text x="474" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">进行中</text>
+      <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#6f581d12 · 12 月 15 日 12:30</text>
 
       <!-- 4 Sub-Tabs -->
-      <g transform="translate(0, 56)">
+      <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
         <rect x="4" y="3" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
         <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览</text>
@@ -59,112 +47,110 @@
         <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
       </g>
 
-      <!-- Card 1: 摘要与生命周期 -->
-      <g transform="translate(0, 106)">
-        <rect x="0" y="0" width="504" height="154" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">事项摘要与当前阶段</text>
-        <rect x="404" y="10" width="84" height="20" rx="10" fill="#EDF3FE" />
-        <text x="446" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">调试中 · 68%</text>
+      <!-- Block 1: 检查回执 -->
+      <g transform="translate(0, 102)">
+        <rect x="0" y="0" width="504" height="122" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="24" class="sans" font-size="13" font-weight="600" fill="#0F1115">检查回执</text>
+        <text x="270" y="24" class="mono" font-size="11" fill="#81858C">2026/12/15 12:30:27</text>
+        <rect x="396" y="9" width="94" height="24" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="443" y="25" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">查看全部回执</text>
 
-        <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="58" class="sans" font-size="12" fill="#61666B">目标范围：<tspan fill="#0F1115" font-weight="500">rack-02（node-r201 .. node-r208，共 8 台）</tspan></text>
-        <text x="16" y="82" class="sans" font-size="12" fill="#61666B">整组关联：<tspan fill="#0F1115">所属 POD-A02 已锁定独占，屏蔽同组其他基准</tspan></text>
-        <text x="16" y="106" class="sans" font-size="12" fill="#61666B">触发原因：<tspan fill="#0F1115">基准测项按计划推进中（已通过参数指纹预演）</tspan></text>
-        <text x="16" y="132" class="sans" font-size="11.5" fill="#81858C">控制版本：第 3 版</text>
+        <line x1="14" y1="40" x2="490" y2="40" stroke="#EAECEF" />
+        <text x="14" y="60" class="sans" font-size="12.5" fill="#0F1115">原请求查证</text>
+        <rect x="438" y="47" width="52" height="18" rx="9" fill="#F5F6F7" />
+        <text x="464" y="59.5" text-anchor="middle" class="sans" font-size="10.5" fill="#61666B">已记录</text>
+        <text x="14" y="78" class="mono" font-size="10.5" fill="#81858C">2026/12/15 12:30:27</text>
+
+        <line x1="14" y1="88" x2="490" y2="88" stroke="#EAECEF" />
+        <text x="14" y="108" class="mono" font-size="11.5" fill="#0F1115">node:98e2a793-d238… · 已记录</text>
       </g>
 
-      <!-- Card 2: 八态资产流转图 & 执行轨道标识 -->
-      <g transform="translate(0, 274)">
-        <rect x="0" y="0" width="504" height="196" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">资产全生命周期状态轨（所在位置）</text>
-        <line x1="16" y1="36" x2="488" y2="36" stroke="#EAECEF" stroke-width="0.75" />
-
-        <!-- Lifecycle nodes -->
-        <rect x="16" y="54" width="66" height="24" rx="12" fill="#E6FAED" />
-        <text x="49" y="70" text-anchor="middle" class="sans" font-size="11" fill="#15803D">待纳管 ✓</text>
-        <text x="90" y="70" class="sans" font-size="12" fill="#81858C">→</text>
-        <rect x="106" y="54" width="66" height="24" rx="12" fill="#E6FAED" />
-        <text x="139" y="70" text-anchor="middle" class="sans" font-size="11" fill="#15803D">待复核 ✓</text>
-        <text x="180" y="70" class="sans" font-size="12" fill="#81858C">→</text>
-        <rect x="196" y="54" width="66" height="24" rx="12" fill="#E6FAED" />
-        <text x="229" y="70" text-anchor="middle" class="sans" font-size="11" fill="#15803D">待调试 ✓</text>
-        <text x="270" y="70" class="sans" font-size="12" fill="#81858C">→</text>
-        <rect x="286" y="54" width="74" height="24" rx="12" fill="#4176E6" />
-        <text x="323" y="70" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#FFFFFF">调试中 ●</text>
-        <text x="368" y="70" class="sans" font-size="12" fill="#81858C">→</text>
-        <rect x="384" y="54" width="60" height="24" rx="12" fill="#F5F6F7" />
-        <text x="414" y="70" text-anchor="middle" class="sans" font-size="11" fill="#61666B">待交付</text>
-        <text x="452" y="70" class="sans" font-size="12" fill="#81858C">→</text>
-        <text x="470" y="70" class="sans" font-size="11" fill="#61666B">在役</text>
-
-        <rect x="16" y="96" width="472" height="82" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="28" y="116" class="sans" font-size="12" font-weight="500" fill="#0F1115">操作推进机制说明（运行时直推 vs. 对话续办）：</text>
-        <text x="28" y="138" class="sans" font-size="11.5" fill="#61666B">• 点击「暂停 / 恢复」直接由运维引擎执行（不唤起大模型、秒级落盘）</text>
-        <text x="28" y="158" class="sans" font-size="11.5" fill="#61666B">• 点击「引用续办」自动写入底部输入框，通过对话修改测试参数或提问</text>
+      <!-- Block 2: 回执引用 + 查看作业对账 -->
+      <g transform="translate(0, 236)">
+        <rect x="0" y="0" width="504" height="38" rx="10" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="23" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">回执引用</text>
+        <text x="490" y="23" text-anchor="end" class="mono" font-size="12" fill="#61666B">m10-hpl-fresh</text>
+        <rect x="0" y="48" width="96" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="48" y="65" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">查看作业对账</text>
       </g>
 
-      <!-- 基础操作在任务进程之前。 -->
-      <g transform="translate(0, 484)">
-        <rect x="0" y="0" width="124" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="62" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂停新工作</text>
-        <rect x="134" y="0" width="142" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="205" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">在对话中引用续办</text>
-        <rect x="286" y="0" width="218" height="32" rx="8" fill="#0F1115" />
-        <text x="395" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">定位原消息</text>
-      </g>
-      <text x="0" y="538" class="sans" font-size="11" fill="#81858C">去向：「在对话中引用续办」→ 填入主输入框；「定位原消息」→ 定位到原消息</text>
+      <!-- Block 3: 事项摘要与当前阶段 + 8-state chain + 6 action buttons -->
+      <g transform="translate(0, 322)">
+        <rect x="0" y="0" width="504" height="248" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="24" class="sans" font-size="13" font-weight="600" fill="#0F1115">事项摘要与当前阶段</text>
+        <line x1="14" y1="36" x2="490" y2="36" stroke="#EAECEF" />
 
-      <!-- 概览 / OpsDisclosure：通过任务编号绑定，只读、最近在前。 -->
-      <g transform="translate(0, 550)">
-        <rect width="504" height="124" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
-        <g transform="translate(10 12)"><path d="M12 10L8.70711 6.70711C8.31658 6.31658 7.68342 6.31658 7.29289 6.70711L4 10" fill="none" stroke="#61666B" stroke-width="1"/></g>
-        <text x="32" y="25" class="sans" font-size="13.5" font-weight="550" fill="#0F1115">任务进程</text>
-        <line x1="10" y1="40" x2="494" y2="40" stroke="#E5E7EB"/>
-        <text x="10" y="63" class="sans" font-size="11.5" fill="#61666B">2026/12/06 11:24:28</text>
-        <text x="144" y="63" class="sans" font-size="12.5" fill="#0F1115">远端作业</text>
-        <rect x="444" y="49" width="50" height="19" rx="9.5" fill="#EDF3FE" />
-        <text x="469" y="62.5" text-anchor="middle" class="sans" font-size="11" fill="#4176E6">运行中</text>
-        <line x1="10" y1="77" x2="494" y2="77" stroke="#E5E7EB" />
-        <text x="10" y="99" class="sans" font-size="11.5" fill="#61666B">2026/12/06 11:24:03</text>
-        <text x="144" y="99" class="sans" font-size="12.5" fill="#0F1115">远端作业</text>
-        <rect x="444" y="85" width="50" height="19" rx="9.5" fill="#EDF3FE" />
-        <text x="469" y="98.5" text-anchor="middle" class="sans" font-size="11" fill="#4176E6">已受理</text>
-        <line x1="10" y1="112" x2="494" y2="112" stroke="#E5E7EB" />
+        <text x="14" y="56" class="sans" font-size="12" fill="#61666B">事项编号</text>
+        <text x="490" y="56" text-anchor="end" class="mono" font-size="11.5" fill="#0F1115">6f581d12-a814-4870-859e</text>
+        <text x="14" y="78" class="sans" font-size="12" fill="#61666B">控制版本</text>
+        <text x="490" y="78" text-anchor="end" class="sans" font-size="12" fill="#0F1115">第 1 版</text>
+        <text x="14" y="100" class="sans" font-size="12" fill="#61666B">影响资产</text>
+        <text x="490" y="100" text-anchor="end" class="sans" font-size="12" fill="#0F1115">M10 独立测试节点</text>
+        <text x="14" y="122" class="sans" font-size="12" fill="#61666B">当前状态</text>
+        <rect x="440" y="109" width="50" height="18" rx="9" fill="#EDF3FE" />
+        <text x="465" y="121.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">调试中</text>
+
+        <!-- 8-state lifecycle row (三元组完备直入待调试；残缺为待补齐身份) -->
+        <g transform="translate(14, 138)" class="sans" font-size="10">
+          <rect x="0" y="0" width="42" height="20" rx="10" fill="#F5F6F7" /><text x="21" y="13.5" text-anchor="middle" fill="#61666B">待纳管</text>
+          <text x="45" y="14" fill="#81858C">→</text>
+          <rect x="55" y="0" width="60" height="20" rx="10" fill="#F5F6F7" /><text x="85" y="13.5" text-anchor="middle" fill="#61666B">待补齐身份</text>
+          <text x="118" y="14" fill="#81858C">→</text>
+          <rect x="128" y="0" width="42" height="20" rx="10" fill="#F5F6F7" /><text x="149" y="13.5" text-anchor="middle" fill="#61666B">待调试</text>
+          <text x="173" y="14" fill="#81858C">→</text>
+          <rect x="183" y="0" width="46" height="20" rx="10" fill="#EDF3FE" stroke="#4176E6" /><text x="206" y="13.5" text-anchor="middle" font-weight="600" fill="#4176E6">调试中</text>
+          <text x="232" y="14" fill="#81858C">→</text>
+          <rect x="242" y="0" width="42" height="20" rx="10" fill="#F5F6F7" /><text x="263" y="13.5" text-anchor="middle" fill="#61666B">待交付</text>
+          <text x="287" y="14" fill="#81858C">→</text>
+          <rect x="297" y="0" width="36" height="20" rx="10" fill="#F5F6F7" /><text x="315" y="13.5" text-anchor="middle" fill="#61666B">在役</text>
+          <text x="336" y="14" fill="#81858C">→</text>
+          <rect x="346" y="0" width="42" height="20" rx="10" fill="#F5F6F7" /><text x="367" y="13.5" text-anchor="middle" fill="#61666B">维护中</text>
+          <text x="391" y="14" fill="#81858C">→</text>
+          <rect x="401" y="0" width="42" height="20" rx="10" fill="#F5F6F7" /><text x="422" y="13.5" text-anchor="middle" fill="#61666B">已退役</text>
+        </g>
+
+        <!-- Action buttons (wrap into 2 clean rows matching real screenshot) -->
+        <g transform="translate(14, 172)" class="sans" font-size="11.5">
+          <rect x="0" y="0" width="76" height="26" rx="7" fill="#0F1115" /><text x="38" y="17" text-anchor="middle" font-weight="500" fill="#FFFFFF">暂停新工作</text>
+          <rect x="84" y="0" width="64" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="116" y="17" text-anchor="middle" fill="#0F1115">补充任务</text>
+          <rect x="156" y="0" width="110" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="211" y="17" text-anchor="middle" fill="#0F1115">在对话中引用续办</text>
+          <rect x="274" y="0" width="76" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="312" y="17" text-anchor="middle" fill="#0F1115">定位原消息</text>
+          <rect x="358" y="0" width="76" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="396" y="17" text-anchor="middle" fill="#0F1115">定位到轨迹</text>
+          <rect x="0" y="34" width="102" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="51" y="51" text-anchor="middle" fill="#0F1115">修订未派发测项</text>
+        </g>
+      </g>
+
+      <!-- Bottom collapsed disclosure: 任务进程 -->
+      <g transform="translate(0, 582)">
+        <rect x="0" y="0" width="504" height="38" rx="10" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="23" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">⌄  任务进程</text>
       </g>
     </g>
   </g>
 
-  <!-- ==================== RIGHT PANEL: 概览 — 故障五步处置视图 ==================== -->
+  <!-- RIGHT PANEL: 故障五步规范处置（保持实机紧凑卡片结构） -->
   <g transform="translate(592, 54)">
     <rect x="0" y="0" width="544" height="760" rx="14" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
-
-    <!-- EXACT LIVE-MEASURED DSH DOCKKIT HEADER (38px height, pure #FFFFFF) -->
     <g transform="translate(0, 0)">
       <rect x="10" y="10" width="136" height="28" rx="8" fill="#F1F3F5" />
       <circle cx="24" cy="24" r="4" fill="#EC1313" />
-      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · 2043</text>
+      <text x="34" y="28.5" class="sans" font-size="13" font-weight="500" fill="#0F1115">事项详情 · g108</text>
       <text x="134" y="28" text-anchor="middle" class="sans" font-size="12" fill="#81858C">×</text>
-      <text x="160" y="28.5" class="sans" font-size="13" fill="#61666B">文件</text>
-      <line x1="202" y1="17" x2="202" y2="31" stroke="#D1D5DB" stroke-width="0.75" />
-      <text x="216" y="28.5" class="sans" font-size="13" fill="#61666B">终端</text>
-      <text x="266" y="29" text-anchor="middle" class="sans" font-size="16" fill="#61666B">+</text>
+      <text x="160" y="28.5" class="sans" font-size="13" fill="#61666B">+</text>
       <g stroke="#61666B" stroke-width="1.35" fill="none" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="453.5" y="17.5" width="13" height="13" rx="2" />
-        <line x1="460" y1="17.5" x2="460" y2="30.5" />
+        <rect x="453.5" y="17.5" width="13" height="13" rx="2" /><line x1="460" y1="17.5" x2="460" y2="30.5" />
         <path d="M485.5,21.5 V17.5 H489.5 M494.5,17.5 H498.5 V21.5 M498.5,26.5 V30.5 H494.5 M489.5,30.5 H485.5 V26.5" />
-        <rect x="517.5" y="17.5" width="13" height="13" rx="2" />
-        <line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
+        <rect x="517.5" y="17.5" width="13" height="13" rx="2" /><line x1="526.5" y1="17.5" x2="526.5" y2="30.5" />
       </g>
     </g>
 
     <g transform="translate(20, 56)">
-      <text x="0" y="20" class="sans" font-size="16" font-weight="500" fill="#0F1115">T-2043 · node-g108 PCIe 掉卡故障排查</text>
-      <rect x="404" y="5" width="100" height="20" rx="10" fill="#FEF5E7" />
-      <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DD8629">在役 → 维护中</text>
-      <text x="0" y="40" class="sans" font-size="12" fill="#61666B">所在组 POD-A01 已同步摘出调度池 · 进入严格五步排查闭环</text>
+      <text x="0" y="20" class="sans" font-size="16" font-weight="600" fill="#0F1115">node-g108 PCIe 掉卡故障排查</text>
+      <rect x="404" y="5" width="100" height="20" rx="10" fill="#FEF2F2" />
+      <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#EC1313">步骤 2/5 · 维护中</text>
+      <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#t2043 · 仅只读观测</text>
 
-      <!-- 4 Sub-Tabs -->
-      <g transform="translate(0, 56)">
+      <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
         <rect x="4" y="3" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
         <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览</text>
@@ -173,76 +159,38 @@
         <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
       </g>
 
-      <!-- 基础操作；「保存根因假设」仍属于故障处置。 -->
-      <g transform="translate(0, 100)">
-        <rect x="0" y="0" width="114" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="57" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">暂停新工作</text>
-        <rect x="124" y="0" width="136" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="192" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">在对话中引用续办</text>
+      <g transform="translate(0, 102)">
+        <rect x="0" y="0" width="504" height="366" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="24" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">故障五步规范处置流程</text>
+        <line x1="14" y1="36" x2="490" y2="36" stroke="#EAECEF" />
+
+        <text x="14" y="60" class="sans" font-size="12.5" fill="#15803D">✓ 步骤 1：保护现场、摘出服务并切「维护中」</text>
+        <text x="26" y="78" class="sans" font-size="11.5" fill="#61666B">已摘出节点（物理独占锁护持，禁止基准复用）</text>
+
+        <rect x="14" y="92" width="476" height="58" rx="8" fill="#EDF3FE" stroke="#DBEAFE" />
+        <text x="24" y="112" class="sans" font-size="12.5" font-weight="500" fill="#4176E6">● 步骤 2：根因调查（模型仅只读比对，禁直接改写状态）</text>
+        <text x="24" y="132" class="sans" font-size="11.5" fill="#61666B">PCIe 链路速率 Gen5 x4 降速 · 已登记假设待核实</text>
+
+        <text x="14" y="176" class="sans" font-size="12.5" fill="#61666B">○ 步骤 3：人工维修 / 换件并登记工单</text>
+        <text x="26" y="194" class="sans" font-size="11" fill="#81858C">若触发换件，自动令旧台账/覆盖失效（stale）</text>
+
+        <text x="14" y="224" class="sans" font-size="12.5" fill="#61666B">○ 步骤 4：独立健康复检（NHC）</text>
+        <text x="26" y="242" class="sans" font-size="11" fill="#81858C">必须取得真实机器复检回执，禁以模型文本替代</text>
+
+        <text x="14" y="272" class="sans" font-size="12.5" fill="#61666B">○ 步骤 5：经服务准入确认后恢复上线</text>
+
+        <line x1="14" y1="296" x2="490" y2="296" stroke="#EAECEF" />
+        <g transform="translate(14, 314)" class="sans" font-size="11.5">
+          <rect x="0" y="0" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="48" y="18" text-anchor="middle" fill="#0F1115">登记假设依据</text>
+          <rect x="104" y="0" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB" /><text x="152" y="18" text-anchor="middle" fill="#0F1115">记录人工维修</text>
+          <rect x="208" y="0" width="96" height="28" rx="7" fill="#0F1115" /><text x="256" y="18" text-anchor="middle" font-weight="500" fill="#FFFFFF">运行 NHC 复检</text>
+        </g>
       </g>
 
-      <!-- 同一折叠组件，默认收起。 -->
-      <g transform="translate(0, 140)">
-        <rect width="504" height="40" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
-        <g transform="translate(10 12) rotate(180 8 8)"><path d="M12 10L8.70711 6.70711C8.31658 6.31658 7.68342 6.31658 7.29289 6.70711L4 10" fill="none" stroke="#61666B" stroke-width="1"/></g>
-        <text x="32" y="25" class="sans" font-size="13.5" font-weight="550" fill="#0F1115">任务进程</text>
+      <g transform="translate(0, 484)">
+        <rect x="0" y="0" width="504" height="38" rx="10" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="23" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">⌄  任务进程</text>
       </g>
-
-      <!-- Incident 5-Step Flow Card (Human-Readable Chinese Badges!) -->
-      <g transform="translate(0, 190)">
-        <rect x="0" y="0" width="504" height="444" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="26" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">故障五步规范处置流程</text>
-        <rect x="380" y="11" width="108" height="20" rx="10" fill="#EDF3FE" />
-        <text x="434" y="24.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">仅只读观测</text>
-
-        <line x1="16" y1="40" x2="488" y2="40" stroke="#EAECEF" stroke-width="0.75" />
-
-        <!-- Step 1 -->
-        <circle cx="28" cy="64" r="9" fill="#E6FAED" />
-        <text x="28" y="68" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#15803D">✓</text>
-        <text x="46" y="62" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">步骤 1：只读观测采集（已完成）</text>
-        <text x="46" y="80" class="sans" font-size="11.5" fill="#61666B">已收集系统内核告警、GPU 拓扑状态与 IB 端口误码快照</text>
-
-        <!-- Step 2 (Active) -->
-        <circle cx="28" cy="122" r="9" fill="#EDF3FE" />
-        <text x="28" y="126" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#4176E6">2</text>
-        <text x="46" y="120" class="sans" font-size="12.5" font-weight="500" fill="#4176E6">步骤 2：根因调查（当前阶段 · 禁止模型改写）</text>
-        <text x="46" y="138" class="sans" font-size="11.5" fill="#61666B">模型只提供只读证据比对，禁止大模型擅自认领根因或改动设备状态</text>
-
-        <rect x="46" y="150" width="442" height="58" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="58" y="170" class="sans" font-size="12" font-weight="500" fill="#0F1115">候选排查项：GPU-3 PCIe Gen5 降速至 x4（温度 42°C 正常）</text>
-        <text x="58" y="190" class="sans" font-size="11.5" fill="#61666B">支持证据：链路降速记录　　反证：前一轮链路正常</text>
-
-        <!-- Step 3 -->
-        <circle cx="28" cy="228" r="9" fill="#F5F6F7" />
-        <text x="28" y="232" text-anchor="middle" class="sans" font-size="11" fill="#81858C">3</text>
-        <text x="46" y="226" class="sans" font-size="12.5" fill="#61666B">步骤 3：物理隔离与现场换件维护</text>
-        <text x="46" y="244" class="sans" font-size="11.5" fill="#81858C">如更换板卡，自动清零并降级历史基准验收覆盖</text>
-
-        <!-- Step 4 -->
-        <circle cx="28" cy="276" r="9" fill="#F5F6F7" />
-        <text x="28" y="280" text-anchor="middle" class="sans" font-size="11" fill="#81858C">4</text>
-        <text x="46" y="274" class="sans" font-size="12.5" fill="#61666B">步骤 4：独立健康检查复检（不可跳过）</text>
-        <text x="46" y="292" class="sans" font-size="11.5" fill="#81858C">由独立健康检查程序确定性重跑，禁止用模型回复代替机器复检</text>
-
-        <!-- Step 5 -->
-        <circle cx="28" cy="324" r="9" fill="#F5F6F7" />
-        <text x="28" y="328" text-anchor="middle" class="sans" font-size="11" fill="#81858C">5</text>
-        <text x="46" y="322" class="sans" font-size="12.5" fill="#61666B">步骤 5：签署复检验收，核对服务恢复</text>
-        <text x="46" y="340" class="sans" font-size="11.5" fill="#81858C">签署复检不代表恢复在役；另核对服务恢复证据后关单</text>
-
-        <rect x="16" y="356" width="472" height="78" rx="8" fill="#FEF5E7" opacity="0.7" />
-        <text x="28" y="378" class="sans" font-size="12" font-weight="500" fill="#B45309">安全护栏：仅只读观测模式已生效</text>
-        <text x="28" y="398" class="sans" font-size="11.5" fill="#92400E">1. 当前对话若触发 Agent 分析，系统强制屏蔽一切硬件/台账变更工具；</text>
-        <text x="28" y="416" class="sans" font-size="11.5" fill="#92400E">2. 任何进入维护/隔离/复检的状态跃迁只能由你在本页或卡片按钮直推完成。</text>
-      </g>
-
-      <!-- 故障处置操作 -->
-      <g transform="translate(0, 644)">
-        <rect x="270" y="0" width="234" height="32" rx="8" fill="#0F1115" />
-        <text x="387" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">保存根因假设</text>
-      </g>
-      <text x="0" y="694" class="sans" font-size="11" fill="#81858C">保存根因假设不等于授权隔离。缺少调度排空证据，不发起维修。</text>
     </g>
   </g>
 </svg>

@@ -1706,3 +1706,39 @@ CREATE TABLE rsi_native_history_notices (
 - `mcp_tool_exposure_policies.enabled` 仍只表示已人工授权、明确声明只读、未声明破坏性、当前目录匹配的自动调用能力。动态代理至少按写入处理。
 - `mcp_connection_calls.send_with_confirmation=1` 仅在用户确认完毕、最终校验通过且即将发出请求时写入。原始 `(session_id, native_call_id)` 的唯一索引让同一个已确认调用不可重放；丢应答亦不解绑。拒绝与取消不会制造已发送回执。
 - 同一模型调用内通过宿主公开的 `ctx.approval.request` 串行请求一次或两次一次性批准，原始工具调用保持等待并返回结果。不使用只支持每回合一张卡的 ActionCards 提案折叠器。审批日志记录原始 call ID、审批 ID、风险与结果；仅脱敏、安全可完整展示的参数发送给审批 UI。
+
+## 迁移 042–043：并发 Router 泳道与无工具 Chat Worker 队列
+
+> 中间迁移 `010`–`041` 的完整可执行 SQL 直接位于 `packages/plugin-ops-store/migrations/`；本节仅补充方案 3 与并发流式输出对应的最新结构（`latestSchemaVersion = 43`）。
+
+### MIG-042：`042_router_lanes.sql`（Router 并发泳道）
+
+- 为 `router_epochs` 新增不可变列 `lane_key TEXT NOT NULL DEFAULT ''`，将唯一索引 `router_one_epoch` 改为 `(source_session_id, lane_key) WHERE state='active'`，并同步更新 `router_epoch_identity` 触发器。
+- 重建 `assistant_active_routers`，主键从单列改为 `(assistant_id, lane_key)`（`epoch_id` 保持 `UNIQUE` 外键），同步更新 `assistant_router_single_active` 触发器，允许同一助手按任务引用或独立对话线程并行维护多个活跃 Router epoch。
+
+### MIG-043：`043_chat_workers.sql`（`chat` 意图与并发回复队列）
+
+- 使用 `PRAGMA defer_foreign_keys=ON` 重建 `assistant_intents`（保留原不可变/防删/防替换触发器与唯一约束），在 `kind` 的 `CHECK` 约束中新增 `'chat'`。
+- 新增 `assistant_chat_jobs` 表与索引 `assistant_chat_jobs_pending`；v3 离线恢复在 `ledgerVersion >= 43` 时纳入该表：
+
+```sql
+CREATE TABLE assistant_chat_jobs (
+ job_id TEXT PRIMARY KEY,
+ session_id TEXT NOT NULL,
+ input_id TEXT NOT NULL UNIQUE REFERENCES assistant_inputs(input_id),
+ intent_id TEXT,
+ message_id TEXT NOT NULL UNIQUE,
+ user_content TEXT NOT NULL,
+ history_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(history_json)),
+ model_ref TEXT NOT NULL,
+ policy_revision INTEGER NOT NULL,
+ generation INTEGER NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled')),
+ error_code TEXT,
+ reply_text TEXT,
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL,
+ completed_at INTEGER
+);
+CREATE INDEX assistant_chat_jobs_pending ON assistant_chat_jobs(session_id,state,created_at,job_id);
+```

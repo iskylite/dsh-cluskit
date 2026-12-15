@@ -12,179 +12,136 @@
   <rect x="0" y="0" width="1160" height="820" fill="#F8F9FA" />
 
   <g transform="translate(24, 16)">
-    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">设置 → Cluskit 运维 → Skill 管理：4 形态批量导入向导 &amp; 内容只读查看器</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">由 08 号图「+ 手动导入 Skill」与「预览 SKILL.md」触发 · 对齐原 Cluskit 四形态与惰性草稿规范</text>
+    <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">设置 → Cluskit 运维 → Skill 管理：手动导入 Skill 弹窗 &amp; 只读查看器弹窗</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">分别由 08 号图「+ 手动导入 Skill」与「只读查看」独立弹出</text>
   </g>
 
-  <!-- ==================== LEFT CARD: 手动导入 Skill（支持单文件/单目录/ZIP/两层目录批量） ==================== -->
+  <!-- LEFT MODAL: 手动导入 Skill (aligned with 19-settings-skill-import-modal.png) -->
   <g transform="translate(24, 54)">
     <rect x="0" y="0" width="544" height="740" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#modalShadow)" />
 
-    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">手动导入 Skill（支持 4 种来源形态）</text>
+    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">手动导入 Skill</text>
     <text x="518" y="34" text-anchor="end" class="sans" font-size="18" fill="#81858C">×</text>
-    <line x1="0" y1="52" x2="544" y2="52" stroke="#EAECEF" stroke-width="0.75" />
 
-    <g transform="translate(24, 68)">
-      <!-- 4-Mode Selector -->
-      <rect x="0" y="0" width="496" height="34" rx="8" fill="#F5F6F7" />
-      <text x="64" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">SKILL.md 单文件</text>
-      <text x="176" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">单目录</text>
-      <text x="276" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">ZIP 压缩包</text>
-      <rect x="332" y="3" width="160" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-      <text x="412" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">两层目录批量 (多包)</text>
+    <g transform="translate(24, 62)">
+      <!-- Row: 从本机选择文件或目录 (DshSelect) -->
+      <text x="0" y="20" class="sans" font-size="13" fill="#0F1115">从本机选择文件或目录</text>
+      <rect x="210" y="0" width="286" height="34" rx="9" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <text x="224" y="21" class="sans" font-size="12.5" fill="#0F1115">两层目录批量</text>
+      <text x="482" y="21" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌄</text>
 
-      <!-- Picker / Scan Summary Card -->
-      <g transform="translate(0, 48)">
-        <rect x="0" y="0" width="496" height="70" rx="12" fill="#FAFAFA" stroke="#D1D5DB" stroke-dasharray="4 3" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">已扫描目录：<tspan class="mono">cluskit-ops-skills/</tspan></text>
-        <rect x="396" y="10" width="84" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="438" y="26" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">重新选择</text>
-        <text x="16" y="48" class="sans" font-size="11.5" fill="#61666B">发现 3 个候选（上限 32）· 已自动忽略 2 个 .DS_Store · 合计 1.8 MiB / 32 MiB</text>
+      <!-- File Picker -->
+      <rect x="0" y="48" width="218" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+      <rect x="6" y="53" width="84" height="22" rx="5" fill="#E5E7EB" />
+      <text x="48" y="68" text-anchor="middle" class="sans" font-size="11.5" fill="#0F1115">Choose File</text>
+      <text x="98" y="68" class="sans" font-size="11.5" fill="#61666B">cluskit-ops-skills/</text>
+
+      <!-- Safety note -->
+      <text x="0" y="108" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">导入后只保存为未启用草稿</text>
+      <text x="0" y="128" class="sans" font-size="11" fill="#61666B">主文档不超过 48 KiB，单文件不超过 1 MiB，单包不超过 128 个文件 / 4 MiB，</text>
+      <text x="0" y="144" class="sans" font-size="11" fill="#61666B">批量不超过 32 MiB。ZIP 不接受软链、隐藏文件或加密内容。脚本、HTML 和 SVG 只存档，</text>
+      <text x="0" y="160" class="sans" font-size="11" fill="#61666B">不自动提供给模型或执行。更改作用域后需要重新预检。</text>
+
+      <!-- Candidate preview list -->
+      <line x1="0" y1="180" x2="496" y2="180" stroke="#EAECEF" stroke-width="0.75" />
+      <text x="0" y="204" class="sans" font-size="13" font-weight="500" fill="#0F1115">发现 3 个候选（上限 32）</text>
+
+      <g transform="translate(0, 220)">
+        <rect x="0" y="0" width="496" height="58" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <rect x="12" y="14" width="15" height="15" rx="3" fill="#0F1115" />
+        <text x="19.5" y="25" text-anchor="middle" class="sans" font-size="10" fill="#FFFFFF">✓</text>
+        <text x="36" y="25" class="mono" font-size="12" fill="#0F1115">pod-network-triage/</text>
+        <text x="36" y="45" class="sans" font-size="11" fill="#61666B">主文档 ×1 · 参考 ×2 · 脚本 ×1</text>
+        <rect x="316" y="14" width="88" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="360" y="30" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">POD 运维 ▾</text>
+        <rect x="414" y="16" width="68" height="20" rx="10" fill="#E6FAED" />
+        <text x="448" y="29" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">预检通过</text>
       </g>
 
-      <!-- Candidate List Table -->
-      <g transform="translate(0, 132)">
-        <rect x="0" y="0" width="496" height="256" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="14" y="24" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">候选 Skill 列表（逐项勾选 · 设置作用域 · 批量离线预检）</text>
-        <line x1="14" y1="36" x2="482" y2="36" stroke="#EAECEF" stroke-width="0.75" />
-
-        <!-- Candidate 1 -->
-        <rect x="14" y="46" width="468" height="58" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <rect x="24" y="60" width="16" height="16" rx="4" fill="#0F1115" />
-        <text x="32" y="72" text-anchor="middle" class="sans" font-size="11" fill="#FFFFFF">✓</text>
-        <text x="50" y="68" class="mono" font-size="12" font-weight="500" fill="#0F1115">pod-network-triage/</text>
-        <text x="50" y="88" class="sans" font-size="11" fill="#61666B">主文档 ×1 · 参考 ×2 · 脚本 ×1（仅存惰性证据）</text>
-        <rect x="316" y="58" width="76" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
-        <text x="354" y="73" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">POD 运维 ▾</text>
-        <rect x="400" y="59" width="72" height="20" rx="10" fill="#E6FAED" />
-        <text x="436" y="72.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">预检通过</text>
-
-        <!-- Candidate 2 -->
-        <rect x="14" y="112" width="468" height="58" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <rect x="24" y="126" width="16" height="16" rx="4" fill="#0F1115" />
-        <text x="32" y="138" text-anchor="middle" class="sans" font-size="11" fill="#FFFFFF">✓</text>
-        <text x="50" y="134" class="mono" font-size="12" font-weight="500" fill="#0F1115">rccl-multi-node-diag/</text>
-        <text x="50" y="154" class="sans" font-size="11" fill="#61666B">主文档 ×1 · 资源模板 ×1 · 总计 640 KiB</text>
-        <rect x="316" y="124" width="76" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.75" />
-        <text x="354" y="139" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">集群基准 ▾</text>
-        <rect x="400" y="125" width="72" height="20" rx="10" fill="#E6FAED" />
-        <text x="436" y="138.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">预检通过</text>
-
-        <!-- Candidate 3 (Invalid / Rejected) -->
-        <rect x="14" y="178" width="468" height="58" rx="8" fill="#FEF2F2" fill-opacity="0.55" stroke="#FECACA" stroke-width="0.75" />
-        <rect x="24" y="192" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
-        <text x="50" y="200" class="mono" font-size="12" fill="#61666B">legacy-broken-skill/</text>
-        <text x="50" y="220" class="sans" font-size="11" fill="#EC1313">未找到 SKILL.md 主文档（已自动取消勾选）</text>
-        <rect x="400" y="191" width="72" height="20" rx="10" fill="#FEF2F2" />
-        <text x="436" y="204.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#EC1313">不可导入</text>
+      <g transform="translate(0, 288)">
+        <rect x="0" y="0" width="496" height="58" rx="8" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
+        <rect x="12" y="14" width="15" height="15" rx="3" fill="#0F1115" />
+        <text x="19.5" y="25" text-anchor="middle" class="sans" font-size="10" fill="#FFFFFF">✓</text>
+        <text x="36" y="25" class="mono" font-size="12" fill="#0F1115">rccl-multi-node-diag/</text>
+        <text x="36" y="45" class="sans" font-size="11" fill="#61666B">主文档 ×1 · 资源模板 ×1</text>
+        <rect x="316" y="14" width="88" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="360" y="30" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">集群基准 ▾</text>
+        <rect x="414" y="16" width="68" height="20" rx="10" fill="#E6FAED" />
+        <text x="448" y="29" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">预检通过</text>
       </g>
 
-      <!-- Bundle Fingerprint & Safety Rules -->
-      <g transform="translate(0, 402)">
-        <rect x="0" y="0" width="496" height="90" rx="12" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="14" y="22" class="sans" font-size="12" font-weight="500" fill="#0F1115">预检指纹与ZIP/目录安全校验规则</text>
-        <text x="14" y="42" class="sans" font-size="11" fill="#61666B">• ZIP 压缩包支持根目录或单层外包目录，拒绝符号链接、隐藏文件与加密 ZIP</text>
-        <text x="14" y="60" class="sans" font-size="11" fill="#61666B">• 已生成源指纹 <tspan class="mono">sha256:7f19...d42a</tspan> 与预览绑定，二次确认写入前复核一致性</text>
-        <text x="14" y="78" class="sans" font-size="11" fill="#61666B">• 导入上限：单包 ≤ 128 文件 / 单文件 ≤ 1 MiB / 单包 ≤ 4 MiB（SKILL.md ≤ 48 KiB）</text>
+      <g transform="translate(0, 356)">
+        <rect x="0" y="0" width="496" height="54" rx="8" fill="#FEF2F2" stroke="#FECACA" stroke-width="0.75" />
+        <text x="16" y="24" class="mono" font-size="12" fill="#61666B">legacy-broken-skill/</text>
+        <text x="16" y="42" class="sans" font-size="11" fill="#EC1313">未找到 SKILL.md 主文档</text>
+        <rect x="414" y="16" width="68" height="20" rx="10" fill="#FEF2F2" />
+        <text x="448" y="29" text-anchor="middle" class="sans" font-size="10.5" fill="#EC1313">不可导入</text>
       </g>
 
-      <g transform="translate(0, 504)">
-        <rect x="0" y="0" width="496" height="58" rx="10" fill="#FEF5E7" stroke="#FDE68A" stroke-width="0.75" />
-        <text x="14" y="22" class="sans" font-size="11.5" font-weight="500" fill="#B45309">惰性草稿保障：导入后默认为「未启用草稿」，不会自动注入或执行脚本</text>
-        <text x="14" y="42" class="sans" font-size="11" fill="#92400E">附带 scripts/HTML/SVG 均保持只读惰性存档；需先在右侧只读审查或在 08 号图签核启用</text>
-      </g>
-
-      <!-- Action Footer -->
-      <g transform="translate(0, 610)">
-        <rect x="0" y="0" width="136" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="68" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">取消返回 08 号图</text>
-        <rect x="146" y="0" width="134" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="213" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">批量离线预检</text>
-        <rect x="290" y="0" width="206" height="32" rx="8" fill="#0F1115" />
-        <text x="393" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认导入 2 个草稿</text>
+      <!-- Footer -->
+      <g transform="translate(166, 616)">
+        <rect x="0" y="0" width="66" height="34" rx="9" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="33" y="21.5" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">取消</text>
+        <rect x="76" y="0" width="110" height="34" rx="9" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="131" y="21.5" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">批量离线预检</text>
+        <rect x="196" y="0" width="134" height="34" rx="9" fill="#0F1115" />
+        <text x="263" y="21.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认导入 2 个草稿</text>
       </g>
     </g>
   </g>
 
-  <!-- ==================== RIGHT CARD: Skill 内容与附带资源只读查看器 ==================== -->
+  <!-- RIGHT MODAL: 只读查看器 (opened on clicking 只读查看) -->
   <g transform="translate(592, 54)">
     <rect x="0" y="0" width="544" height="740" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#modalShadow)" />
+    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">Skill 只读查看器</text>
+    <text x="518" y="34" text-anchor="end" class="sans" font-size="18" fill="#81858C">×</text>
 
-    <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">Skill 内容与附带资源只读查看器</text>
-    <text x="518" y="32" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">复用 DSH 文档预览样式</text>
-    <line x1="0" y1="52" x2="544" y2="52" stroke="#EAECEF" stroke-width="0.75" />
+    <g transform="translate(24, 62)">
+      <text x="0" y="18" class="sans" font-size="14" font-weight="600" fill="#0F1115">pod-network-pcie-triage</text>
+      <rect x="180" y="4" width="54" height="20" rx="10" fill="#E6FAED" />
+      <text x="207" y="17.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">已生效</text>
+      <text x="244" y="18" class="mono" font-size="11.5" fill="#61666B">版本 v3 · sha256:9b41…c20e</text>
 
-    <g transform="translate(24, 68)">
-      <!-- Meta Summary Card -->
-      <rect x="0" y="0" width="496" height="92" rx="12" fill="#FAFAFA" stroke="#EAECEF" stroke-width="0.75" />
-      <text x="14" y="24" class="mono" font-size="13.5" font-weight="600" fill="#0F1115">pod-network-pcie-triage</text>
-      <rect x="382" y="10" width="100" height="20" rx="10" fill="#E6FAED" />
-      <text x="432" y="23.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">修订 v3 · 已生效</text>
-
-      <text x="14" y="48" class="sans" font-size="11.5" fill="#61666B">范围：POD 故障排查  ·  来源：资源包导入  ·  指纹：<tspan class="mono">sha256:9b41...c20e</tspan></text>
-      <text x="14" y="70" class="sans" font-size="11.5" fill="#4176E6">对象联动：已绑定实体类型「Node / Switch」— 发生换件或拓扑改动自动标「待复审」</text>
-
-      <!-- Render Mode Toggle -->
-      <g transform="translate(0, 106)">
-        <rect x="0" y="0" width="496" height="34" rx="8" fill="#F5F6F7" />
-        <rect x="3" y="3" width="162" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-        <text x="84" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">渲染预览</text>
-        <text x="248" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">SKILL.md 原文源码</text>
-        <text x="412" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">版本差异 (v3 vs v2)</text>
+      <!-- SegmentedControl -->
+      <g transform="translate(0, 38)">
+        <rect x="0" y="0" width="330" height="32" rx="8" fill="#F5F6F7" />
+        <rect x="3" y="3" width="96" height="26" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="51" y="20" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">渲染预览</text>
+        <text x="164" y="20" text-anchor="middle" class="sans" font-size="12" fill="#61666B">SKILL.md 原文</text>
+        <text x="272" y="20" text-anchor="middle" class="sans" font-size="12" fill="#61666B">版本差异</text>
       </g>
 
-      <!-- Rendered SKILL.md Body -->
-      <g transform="translate(0, 152)">
-        <rect x="0" y="0" width="496" height="248" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="26" class="sans" font-size="14" font-weight="600" fill="#0F1115">POD 网络与 PCIe 掉卡联合排查指南</text>
-        <line x1="16" y1="38" x2="480" y2="38" stroke="#EAECEF" stroke-width="0.75" />
+      <rect x="0" y="84" width="496" height="240" rx="10" fill="#FFFFFF" stroke="#E5E7EB" />
+      <text x="16" y="110" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">POD 网络与 PCIe 掉卡联合排查指南</text>
+      <line x1="16" y1="122" x2="480" y2="122" stroke="#EAECEF" />
+      <text x="16" y="144" class="sans" font-size="12" font-weight="500" fill="#0F1115">1. 安全边界（只读约束）</text>
+      <text x="16" y="164" class="sans" font-size="11.5" fill="#61666B">仅调用只读观测与日志工具；禁止模型直接认领根因或发起 BMC 重启。</text>
+      <text x="16" y="192" class="sans" font-size="12" font-weight="500" fill="#0F1115">2. 标准核查顺序</text>
+      <text x="16" y="212" class="mono" font-size="11" fill="#0F1115">(1) 采集 dmesg / lspci -vvv 链路速率</text>
+      <text x="16" y="232" class="mono" font-size="11" fill="#0F1115">(2) 关联同 Rack 的 IB Leaf 误码计数</text>
+      <text x="16" y="252" class="mono" font-size="11" fill="#0F1115">(3) 若属换件，同步触发验收降级与独立 NHC 复检</text>
+      <text x="16" y="284" class="sans" font-size="11" fill="#81858C">正文静态安全渲染，脚本与嵌入 HTML 均不执行</text>
 
-        <text x="16" y="60" class="sans" font-size="12" font-weight="500" fill="#0F1115">1. 适用场景</text>
-        <text x="16" y="80" class="sans" font-size="11.5" fill="#61666B">当计算节点上报 GPU 掉卡或 PCIe 链路协商降速至 Gen5 x4 时挂载本指南。</text>
+      <!-- Bundled files -->
+      <text x="0" y="352" class="sans" font-size="13" font-weight="500" fill="#0F1115">附带资源 · 仅供查看</text>
+      <line x1="0" y1="364" x2="496" y2="364" stroke="#EAECEF" />
+      <text x="0" y="388" class="mono" font-size="11.5" fill="#0F1115">references/pcie-speed-table.md · 参考文档</text>
+      <rect x="424" y="372" width="72" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+      <text x="460" y="388" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">只读查看</text>
+      <text x="0" y="420" class="mono" font-size="11.5" fill="#0F1115">scripts/collect-dmesg.sh · 脚本（仅存档）</text>
+      <rect x="424" y="404" width="72" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+      <text x="460" y="420" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">查看源码</text>
 
-        <text x="16" y="108" class="sans" font-size="12" font-weight="500" fill="#0F1115">2. 安全边界（只读约束）</text>
-        <text x="16" y="128" class="sans" font-size="11.5" fill="#61666B">• 仅调用只读观测与日志工具；禁止模型直接认领根因或发起 BMC 重启。</text>
-
-        <text x="16" y="156" class="sans" font-size="12" font-weight="500" fill="#0F1115">3. 标准核查顺序</text>
-        <text x="16" y="176" class="mono" font-size="11" fill="#0F1115">(1) 采集 dmesg / lspci -vvv 链路速率 →</text>
-        <text x="16" y="196" class="mono" font-size="11" fill="#0F1115">(2) 关联 UModel 中同 Rack 的 IB Leaf 误码计数 →</text>
-        <text x="16" y="216" class="mono" font-size="11" fill="#0F1115">(3) 若属硬件换件，同步触发验收覆盖降级与独立 NHC 复检。</text>
-        <text x="16" y="236" class="sans" font-size="11" fill="#81858C">注：正文中引用的所有文字仅作受控数据展示，禁止内联活性 HTML 或脚本执行</text>
-      </g>
-
-      <!-- Bundled Resources List (Inert Read-only) -->
-      <g transform="translate(0, 412)">
-        <rect x="0" y="0" width="496" height="150" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="16" y="24" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">附带资源清单（点击只读查看正文 · 惰性存储不自动注入/执行）</text>
-        <line x1="16" y1="36" x2="480" y2="36" stroke="#EAECEF" stroke-width="0.75" />
-
-        <text x="16" y="60" class="mono" font-size="11.5" fill="#0F1115">references/ib-link-check.md</text>
-        <rect x="272" y="47" width="66" height="18" rx="9" fill="#EDF3FE" />
-        <text x="305" y="59.5" text-anchor="middle" class="sans" font-size="10.5" fill="#4176E6">参考文档</text>
-        <text x="394" y="60" text-anchor="end" class="mono" font-size="11" fill="#81858C">12.4 KiB</text>
-        <text x="480" y="60" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">只读查看 ›</text>
-
-        <text x="16" y="92" class="mono" font-size="11.5" fill="#0F1115">scripts/parse_ibdiagnet.py</text>
-        <rect x="272" y="79" width="66" height="18" rx="9" fill="#FEF5E7" />
-        <text x="305" y="91.5" text-anchor="middle" class="sans" font-size="10.5" fill="#DD8629">惰性脚本</text>
-        <text x="394" y="92" text-anchor="end" class="mono" font-size="11" fill="#81858C">6.8 KiB</text>
-        <text x="480" y="92" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">查看源码 ›</text>
-
-        <text x="16" y="124" class="mono" font-size="11.5" fill="#0F1115">assets/topo-template.yaml</text>
-        <rect x="272" y="111" width="66" height="18" rx="9" fill="#F5F6F7" />
-        <text x="305" y="123.5" text-anchor="middle" class="sans" font-size="10.5" fill="#61666B">结构模板</text>
-        <text x="394" y="124" text-anchor="end" class="mono" font-size="11" fill="#81858C">3.2 KiB</text>
-        <text x="480" y="124" text-anchor="end" class="sans" font-size="11.5" fill="#4176E6">只读查看 ›</text>
-      </g>
-
-      <!-- Action Footer -->
-      <g transform="translate(0, 610)">
-        <rect x="0" y="0" width="232" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="116" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">返回 08 号图做三组盲测审查</text>
-        <rect x="242" y="0" width="110" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
-        <text x="297" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">回滚至上一版</text>
-        <rect x="362" y="0" width="134" height="32" rx="8" fill="#FEF2F2" stroke="#FECACA" stroke-width="1" />
-        <text x="429" y="20.5" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#EC1313">停用此 Skill</text>
+      <!-- Viewer footer -->
+      <g transform="translate(86, 616)" class="sans" font-size="11.5">
+        <rect x="0" y="0" width="102" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="51" y="20" text-anchor="middle" fill="#0F1115">返回 Skill 管理</text>
+        <rect x="110" y="0" width="108" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="164" y="20" text-anchor="middle" fill="#0F1115">取消助手引用</text>
+        <rect x="226" y="0" width="90" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="271" y="20" text-anchor="middle" fill="#0F1115">回滚至 v2</text>
+        <rect x="324" y="0" width="86" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="367" y="20" text-anchor="middle" fill="#EC1313">停用此 Skill</text>
       </g>
     </g>
   </g>

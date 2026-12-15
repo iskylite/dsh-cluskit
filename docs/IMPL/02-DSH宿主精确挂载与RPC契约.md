@@ -239,3 +239,9 @@ M7 提供上表后端服务与协议，视图绘制、点击跳转与 `/incident
 - `cluskit.store/status|backup|restore|releaseQuarantine`：运行中可由本人预览离线命令，或在支持独立维护进程的环境明确确认 `schedule`。后者把一次有期请求存入实例私有维护队列并启动专用 Node 子进程（无 shell）。工作期间不复制、不覆盖、不停止宿主；15 分钟内由本人停机后，重取真实排他锁，在锁内核对原实例/代际/当前请求，恢复另校验所选清单摘要。等待中可由 `cancelScheduled` 取消；生效后由维护队列记录实际 v3 结果而非预先报成功。受 systemd 整组回收或缺少独立 Node 能力时明确给出手工 CLI，不假设后台进程可存活。v3 产物为带清单的目录，不是原型示意压缩包。手工释放必须复核实际恢复代数、当前未结任务和环境摘要并记录说明；不会恢复旧工具授权、重派发、旁路外部查证或释放物理占用。定期操作遵循同一离线维护窗口，未部署外部调度时不宣称已配置自动备份。
 - `cluskit.rsi/previewImport`、`commitImportDraft`、`bundleDetail`、`readBundleFile`：只处理显式选择的文档/目录/ZIP/批量文件字节，不将浏览器本地路径当作服务端读取授权。预检绑定版本、内容和作用域，编辑后重新预检。资源和原文只读且惰性；普通会话不会自动得到导入内容。
 - 同一受控 MCP 子页折叠区可登记定时发现计划，默认不启用。服务器在 `saveDiscoveryPlan` 复验来源、版本与三项专用只读工具摘要，操作者逐次核对目标、时区、Cron 与漏跑策略。仅登记不开启扫描；即时扫描和手工入库仍在助手右栏，普通会话没有新增入口。
+
+### 并发流式输出与方案 3 接口补充（schema 42–43）
+
+- **`cluskit.ui/assistantStreams`**：入参 `{ sessionId, after?, taskId? }`（长轮询最多 10 秒；`taskId` 可选用于右栏活跃任务卡按任务过滤）。返回 `{ cursor, streams }`，每条 `Snapshot` 包含 `sessionId`、`messageId`、`attemptId`、`seq`、`time`、`text`、`status`（`'streaming'|'settled'`），以及可选字段 `label`、`streamKind`（`'chat'|'task'`）、`threadKey`、`inputId`、`taskId`、`anchorMessageId`、`origin`（`'status'|'budget'|'model'|'receipt'|'prompt'|'record'`）与 `truncated`（单条正文上限 48 KiB）。`resolveOrigin` 按 `message_id` 回查 `assistant_chat_jobs`（`failed` 标为 `'status'`，其余标为 `'model'`）。
+- **`rsiEval.manifest.streamAssistantChat`**：供 `plugin-ops-ui/src/assistant-chat-workers.ts` 并发运行无工具对话回复，使用独立 `chatSlots` 池（并发上限 `Math.max(2, Math.min(8, max_resident ?? 3))`），与 `model_slots` 解耦；强校验 `tools: []`、`sessionId === undefined`、纯文本消息、上下文上限、`envelopeProof` 与 `proof.sequence === 1`。
+- **模型策略分工语义更新（方案 3）**：在 `staged_routing`（智能路由）模式下，`router` 负责快速意图分拣、任务索引检索与派发（不直写长篇回复）；`worker` 负责并发流式回复自由对话（`assistant_chat_jobs`）及执行复杂任务（未单独配置 `worker` 时自由对话回退到 `router`）。`single_model` 模式下对话与任务共用 `worker`；`deterministic_only` 模式下不调用模型。
