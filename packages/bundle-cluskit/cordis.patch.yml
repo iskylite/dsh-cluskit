@@ -21,6 +21,7 @@
       inject: [cluskitDb, opsMcp, typert]
     - id: cluskit-rsi-eval
       name: '@cluskit/plugin-rsi-eval'
+      config: {customTitleProvider: true}
       inject: [cluskitDb, sessions, systemPrompt, llm, typert, sessionQuery, sessionTitle]
     - id: cluskit-ops-ui
       name: '@cluskit/plugin-ops-ui'
