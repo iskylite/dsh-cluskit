@@ -67,7 +67,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
   const mode=view(page).getByRole('button',{name:/^默认调度模式：/u})
-  await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/分诊与执行可用不同模型.*路由与执行共用所选模型.*不调用模型，继续使用确定性工作流/u)
+  await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/简单问答用路由模型快速回复.*问答与任务共用同一个模型.*不调用模型/u)
   await chooseMenuItem(page,mode,'单模型')
   await expect(mode).toHaveAccessibleName('默认调度模式：单模型')
   await expect(view(page).getByRole('button',{name:/^路由模型：/u})).toBeDisabled()
@@ -90,10 +90,10 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   }
   await page.setViewportSize({width:1280,height:820})
   expect(peer.posts()).toHaveLength(0)
-  await view(page).getByRole('button',{name:'试答连通性'}).click()
-  await expect(view(page).getByRole('group',{name:'确认试答'})).toBeVisible()
+  await view(page).getByRole('button',{name:'测试连通性'}).click()
+  await expect(view(page).getByRole('group',{name:'确认测试连通性'})).toBeVisible()
   expect(peer.posts()).toHaveLength(0)
-  await view(page).getByRole('button',{name:'确认发送试答'}).click()
+  await view(page).getByRole('button',{name:'确认发送测试'}).click()
   await expect(view(page).getByRole('list',{name:'连通性结果'})).toContainText('收到实际回复',{timeout:20000})
   expect(peer.posts()).toHaveLength(1)
   expect(peer.posts()[0]).toMatchObject({model:workerModel,output:256,tools:[],privateSection:false,ordinary:false})
@@ -104,7 +104,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await chooseMenuItem(second,otherMode,'仅规则（不调模型）')
   await expect(otherMode).toHaveAccessibleName('默认调度模式：仅规则（不调模型）')
   await expect(worker(second)).toBeDisabled()
-  await expect(view(second).getByRole('button',{name:'试答连通性'})).toBeDisabled()
+  await expect(view(second).getByRole('button',{name:'测试连通性'})).toBeDisabled()
   await view(second).getByRole('button',{name:/保存策略/}).click()
   await expect(view(second).getByText(/策略已保存/)).toBeVisible()
   await view(page).getByRole('button',{name:/保存策略/}).click()

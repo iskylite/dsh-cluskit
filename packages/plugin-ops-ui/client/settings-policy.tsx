@@ -10,12 +10,12 @@ import './settings-policy.css'
 export type PolicySettingsCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
 type Props={call:PolicySettingsCall;openNativeModels:()=>void;onSaved?:()=>void}
 type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
-const modes={staged_routing:['智能路由','分诊与执行可用不同模型'],single_model:['单模型','路由与执行共用所选模型'],
- deterministic_only:['仅规则（不调模型）','不调用模型，继续使用确定性工作流']} as const
+const modes={staged_routing:['智能路由','简单问答用路由模型快速回复，复杂任务交给执行模型处理'],single_model:['单模型','问答与任务共用同一个模型'],
+ deterministic_only:['仅规则（不调模型）','不调用模型，继续使用内置规则与手动任务操作']} as const
 const roles=['router','worker','eval'] as const
-const roleCopy={router:['路由模型','识别意图，分配任务并回答简单问题。'],
- worker:['执行模型','分析预演参数、比对故障证据并起草报告。'],
- eval:['评测模型','三组 Skill 共用模型盲测，不调用工具。']} as const
+const roleCopy={router:['路由模型','理解对话意图、快速回答简单问题，并在需要时分派任务。'],
+ worker:['执行模型','负责执行复杂诊断任务、核对故障数据并起草报告。'],
+ eval:['评测模型','仅在「Skill 管理」盲测对比不同版本 Skill 时使用，日常对话不调用。']} as const
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
 const selectedRoute=(option:ModelChoice)=>({provider:option.provider,model:option.model})
 function match(models:ModelChoice[],r:SettingsRoute|null){return r===null?undefined:models.find(m=>m.provider===r.provider&&m.model===r.model)}
@@ -42,7 +42,7 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
  const available=models.map(model=>{
   const name=model.modelName+' · '+model.providerName
   const allowed=usable(model)
-  const state=!allowed?(model.blockedReason??'模型配置无效'):!model.proven?'试答路径未核验':!model.budget?'使用估算预算':undefined
+  const state=!allowed?(model.blockedReason??'模型配置无效'):!model.proven?(model.routeReason??'提供方未就绪'):undefined
   return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!allowed}
  })
  const options=[{value:'',label:'未配置'},...(current&&!r?[{value,label:label(models,current)+'（不在当前模型列表）',disabled:true}]:[]),...available]
@@ -51,7 +51,7 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-row">
   <div><h3>{title}</h3><p>{body}</p>
-   {r&&usable(r)&&!r.proven&&<p role="alert">{r.routeReason?`路径核验失败：${r.routeReason}`:`当前客户端未核验该路径，不发送试答${role==='eval'?'或评测用的 Skill 正文':''}。`}</p>}
+   {r&&usable(r)&&!r.proven&&<p role="alert">{r.routeReason?`当前不可用：${r.routeReason}。`:'所选模型提供方尚未就绪，请检查「模型」设置中的接口与密钥，暂不发送测试请求。'}</p>}
    {r&&!usable(r)&&<p role="alert">{r.blockedReason??'模型配置无效'}，请更换模型。</p>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
@@ -69,11 +69,11 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
 }
 function errorText(error:unknown){
  const code=error instanceof Error?error.message:''
- if(code.includes('quarantine'))return '处于恢复隔离期，模型策略暂不可写。'
- if(code.includes('effort'))return '模型的推理强度已变化，请重新选择。'
- if(code.includes('unproven_route'))return '模型发送路径已变化，请刷新模型目录后重试。'
- if(code.includes('unproven_capabilities'))return '模型的文本输入或 Token 限制不可用，请刷新模型目录查看原因。'
- if(code.includes('unavailable'))return '所选模型已不可用，请重新核对原生模型目录。'
+ if(code.includes('quarantine'))return '处于恢复隔离期，模型策略暂不可更改。'
+ if(code.includes('effort'))return '模型的推理强度选项已变化，请重新选择。'
+ if(code.includes('unproven_route'))return '所选模型提供方未就绪，请先检查「设置 → 模型」中的配置。'
+ if(code.includes('unproven_capabilities'))return '该模型不支持文本输入或上下文参数配置有误，请刷新模型目录查看。'
+ if(code.includes('unavailable'))return '所选模型当前不可用，请刷新模型目录后重新选择。'
  return '此次请求没有收到确认，未清除当前草稿。'
 }
 const hasRequired=(d:PolicyDraft)=>d.mode==='deterministic_only'||!!d.worker&&(d.mode==='single_model'||!!d.router)
@@ -130,7 +130,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    if(c.signal.aborted)return
    // A missing RPC reply is not a failed preflight. Some or all routes
    // may have answered before a dropped acknowledgement or revision change.
-   const uncertain=action==='probe'?'未能确认试答结果，可能已产生费用。请勿重复提交。当前草稿已保留。':''
+   const uncertain=action==='probe'?'未能确认测试结果（如果请求已发出可能产生少量费用），请核对后再试，当前草稿已保留。':''
    if(e instanceof Error&&e.message.includes('conflict')){
     if(uncertain)setError(uncertain)
     try{const latest=await loadLatest(c.signal);if(!c.signal.aborted)setConflict(latest)}catch{if(!c.signal.aborted)setError(uncertain?uncertain+'策略已由别处修改，请重新读取当前版本。':'策略已由别处修改。当前草稿仍保留；请重新读取当前版本。')}
@@ -156,15 +156,15 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    {roles.map(role=><RoutePicker key={role} role={role} models={before.models} current={draft[role]}
     disabled={locked||draft.mode==='deterministic_only'||draft.mode==='single_model'&&role==='router'}
     update={r=>update({...draft,[role]:r})}/>)}
-   {before.models.length===0&&<p>原生目录没有可用模型，可继续使用确定性查询。</p>}
-   {before.unavailable>0&&<p>{before.unavailable} 个提供方的模型目录未完整读取。</p>}
+   {before.models.length===0&&<p>「设置 → 模型」中暂无可用模型，请先添加提供方，或继续使用「仅规则」模式。</p>}
+   {before.unavailable>0&&<p>有 {before.unavailable} 个模型提供方目录读取失败，请检查其接口配置。</p>}
   </div>
   <div className="cluskit-policy-footer">
-   {!ready&&<p role="status">必要模型未选齐，保存后将使用「仅规则（不调模型）」。</p>}
-   <p>助手使用 DSH 模型目录，不另存密钥，不继承普通会话的默认模型。</p>
-   {before.localProbeOnly&&<p>试答由当前客户端发送，不经过独立后台。结果不代表后台问答或任务的可用性。</p>}
-   <p>更改对新任务或下一回合生效，不中断当前回复。保存策略不会重发已搁置的消息。</p>
-   {before.quarantined&&<p role="status">恢复隔离中，可核对配置，暂不能试答或保存。</p>}
+   {!ready&&<p role="status">路由或执行模型未选全，保存后将使用「仅规则（不调模型）」。</p>}
+   <p>助手直接使用 DSH「模型」中的配置与密钥，不会另外保存密钥，也不会使用普通会话的默认模型。</p>
+   {before.localProbeOnly&&<p>连通性测试由当前界面直接发送，结果不代表后台问答或任务的可用性。</p>}
+   <p>修改后仅对新任务或下一轮对话生效，不会打断当前回答；保存策略也不会重发此前失败的消息。</p>
+   {before.quarantined&&<p role="status">恢复隔离期只读：可查看配置，暂不能测试连通性或保存更改。</p>}
    {conflict&&<div className="cluskit-policy-notice" role="alert">
     <strong>策略已由其他窗口保存为版本 {conflict.revision}。当前草稿已保留。</strong>
     <p>最新策略：{modes[conflict.draft.mode][0]}。执行模型：{label(conflict.models,conflict.draft.worker)}。</p>
@@ -173,19 +173,19 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    </div>}
    {error&&<p role="alert" className="cluskit-policy-notice">{error}</p>}
    {note&&<p role="status">{note}</p>}
-   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前客户端没有可试答的已选模型：{draft.worker&&match(before.models,draft.worker)?.routeReason||draft.router&&match(before.models,draft.router)?.routeReason||'请核对发送路径、模型限额和推理强度，或刷新模型目录。'}</p>}
+   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前所选模型暂不可测试连通性：{draft.worker&&match(before.models,draft.worker)?.routeReason||draft.router&&match(before.models,draft.router)?.routeReason||'请确认已在「设置 → 模型」完成接口与密钥配置，或点击「刷新模型目录」。'}</p>}
    {probed&&<ul aria-label="连通性结果">{probed.checked.map(row=><li key={row.roles.join(',')}>{row.roles.map(r=>roleCopy[r][0]).join('、')}：{probeOutcome(row)}</li>)}</ul>}
-   {confirming&&allowProbe&&<div className="cluskit-policy-notice" role="group" aria-label="确认试答">
-    <p>当前客户端最多发送 {preview.total} 次试答，每种模型配置只发送一条固定短句，可能产生费用。不发送对话、Skill 正文、集群数据或工具。</p>
-    {preview.eligible<preview.total&&<p>当前目录仅有 {preview.eligible} 种配置符合条件。发送前逐一核对，不符合的不会发送。</p>}
+   {confirming&&allowProbe&&<div className="cluskit-policy-notice" role="group" aria-label="确认测试连通性">
+    <p>将向所选模型发送 {preview.total} 组固定短句（仅测试能否正常回复，可能产生极少费用），不发送任何对话记录、Skill、设备数据或工具。</p>
+    {preview.eligible<preview.total&&<p>当前仅有 {preview.eligible} 项符合条件；未就绪的模型不会发送请求。</p>}
     <div className="cluskit-policy-actions">
-     <Button variant="outline" onClick={()=>confirm(false)}>不试答</Button>
-     <Button variant="outline" onClick={()=>void run('probe')} disabled={locked||!!conflict}>确认发送试答</Button>
+     <Button variant="outline" onClick={()=>confirm(false)}>取消</Button>
+     <Button variant="outline" onClick={()=>void run('probe')} disabled={locked||!!conflict}>确认发送测试</Button>
     </div></div>}
    <div className="cluskit-policy-toolbar">
-    <p>策略版本 {before.revision}{!same(before.active,before.draft)&&' · 待下一回合生效'}</p>
+    <p>策略版本 {before.revision}{!same(before.active,before.draft)&&' · 保存的更改将在下一轮生效'}</p>
     <div className="cluskit-policy-actions">
-     <Button variant="outline" onClick={()=>confirm(v=>!v)} disabled={locked||!allowProbe||!!conflict}>试答连通性</Button>
+     <Button variant="outline" onClick={()=>confirm(v=>!v)} disabled={locked||!allowProbe||!!conflict}>测试连通性</Button>
      <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||same(draft,before.draft)}>保存策略</Button>
     </div>
    </div>

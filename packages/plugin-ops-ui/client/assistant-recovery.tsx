@@ -10,13 +10,13 @@ const modelNotice='当前未配置可用模型或仅启用规则。消息已保�
 const deliveryNotice='回复已保存，重新打开助手可补显示，无需重复提交。'
 interface RetryItem {inputId:string;version:string;text:string;blocked:boolean}
 const deferredLabels={
- wire:'发送前校验未通过，原文已保存。请核对模型策略后再重试。',
- unverified:'无法核实发送结果，原文已保存。请先核对模型服务的请求记录，避免重复发送。',
- timeout:'模型响应超时，原文已保存',
- truncated:'模型回复被截断，原文已保存',
+ wire:'模型未就绪或配置有误，无法发送（原文已保存）。请核对模型策略后重试。',
+ unverified:'发送中断，无法确认模型是否收到请求（原文已保存）。为避免重复发送，请核对后再重试。',
+ timeout:'等待模型回复超时，原文已保存',
+ truncated:'模型回复达到长度上限被截断，原文已保存',
  incomplete:'未获得完整回复，原文已保存',
- unavailable:'未能处理，原文已保存。请核对任务状态和权限。',
- budget:'内容超出模型上限，原文已保存。请拆分后重新提交。',
+ unavailable:'当前无法处理这条消息，原文已保存。请核对模型设置与任务状态后重试。',
+ budget:'内容或附件超出当前模型长度上限，原文已保存。请精简或拆分后再发。',
 }
 const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:'等待你验收，请查看任务详情',question:'等待你答复，请查看任务详情',
  time:'等待预定时间',dependency:'等待依赖任务',external_operation:'等待外部回执',resource:'等待资源',pending:'等待推进'}

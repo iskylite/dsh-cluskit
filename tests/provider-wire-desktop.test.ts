@@ -86,7 +86,7 @@ it('admits real DSH Desktop Marketplace/CUA/experimental plugins and exposes cle
 
   // Unconfigured or unregistered providers still report a clear diagnostic.
   expect(wire.routeKind('missing-provider')).toBeNull()
-  expect(wire.routeDiagnostic('missing-provider')).toContain('尚未在当前 LLM 服务注册')
+  expect(wire.routeDiagnostic('missing-provider')).toContain('尚未在 DSH「模型」设置中启用或注册')
 
   ctx.provide('rsiEval',{manifest:{policyRouteKind:(p:string)=>wire.routeKind(p),policyRouteDiagnostic:(p:string)=>wire.routeDiagnostic(p)}})
   await ctx.plugin(Ops)

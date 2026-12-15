@@ -15,7 +15,7 @@ export function skillError(error:unknown){
  if(/rsi_eval_model_pending/u.test(msg))return '评测模型已保存，将在运维助手下一轮对话生效。生效后请重新建立提案。'
  if(/rsi_eval_model_not_selected/u.test(msg))return '尚未选择评测模型。请在模型策略中选择并保存，下一轮运维助手对话生效后再建立提案。'
  if(/rsi_missing_eval_policy|rsi_eval_policy_changed/u.test(msg))return '评测策略未生效或已变更。请刷新并核对当前评测模型。'
- if(/ops_physical_wire_unavailable/u.test(msg))return '当前客户端无法核验评测模型的发送路径，暂不能发起文本评测。独立后台只处理问答和任务，不代发评测请求。已保存的报告仍可查看。'
+ if(/ops_physical_wire_unavailable/u.test(msg))return '评测模型尚未配置或暂不可用，当前无法发起 Skill 文本评测。请先在「模型策略」确认评测模型可用；已保存的报告仍可查看。'
  if(/skill_scope_conflict/u.test(msg))return '此作用域已有其他来源的 Skill。请核对原 Skill，不能追加导入草稿。'
  if(/rsi_replay_unresolved|rsi_replay_not_signable|rsi_replay_basis_changed/u.test(msg))return '本轮评测未核准，请刷新核对分组进度与原模型记录。'
  if(/rsi_review_changed/u.test(msg))return '提案或评测结果已变化，请刷新并重新核对后签核。'

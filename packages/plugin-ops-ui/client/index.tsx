@@ -230,7 +230,10 @@ function Opening({open,SessionProvider,renderSlot,useDocumentViewport,progress}:
   void open(control.signal,p=>{if(!control.signal.aborted)setPhase(p)}).then(ref=>{if(!control.signal.aborted)setReference(ref)}).catch((e:unknown)=>{
    if(control.signal.aborted)return
    const reason=e instanceof Error?e.message:'unknown'
-   setError(reason==='assistant_connection_unavailable'?'连接尚未就绪。':'请检查连接或设置。')
+   setError(reason==='assistant_connection_unavailable'?'后台连接尚未就绪，请稍候重试。':
+    reason.includes('quarantine')?'当前处于恢复隔离期，请在「设置 → Cluskit 运维 → 备份与恢复」查看状态。':
+    reason.includes('timeline')?'历史助手会话结构不匹配，请检查数据状态或重启 DSH。':
+    '请检查模型与连接设置，或重启 DSH 后重试。')
   })
   return ()=>control.abort()
  },[open,attempt])

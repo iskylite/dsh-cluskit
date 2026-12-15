@@ -139,30 +139,31 @@ it.each([
  }finally{f.close()}
 })
 
-it('allows unknown sizing or wire for conversation and Eval while keeping the probe strict',async()=>{
+it('allows unknown sizing for conversation, Eval, and connectivity probing while keeping unproven routes blocked',async()=>{
  const f=fixture()
  try{
   f.capabilities.set('official/default',{defaultMaxTokens:undefined})
   const native=single({provider:'official',model:'default'}),foreign=single({provider:'foreign',model:'listed-but-unproven'})
   const {models}=await f.svc.get({})
-  expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false})
+  expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
   expect(models.find(x=>x.provider==='foreign')).toMatchObject({proven:false,budget:false})
-  for(const q of [native,foreign])expect(await f.svc.probe({...q,eval:q.worker})).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:q===native?'capabilities':'route'}]})
-  expect(f.attempts).toEqual([])
+  expect(await f.svc.probe({...native,eval:native.worker})).toEqual({checked:[{roles:['worker','eval'],state:'answered'}]})
+  expect(await f.svc.probe({...foreign,eval:foreign.worker})).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:'route'}]})
+  expect(f.attempts).toEqual(['default'])
   expect(await f.svc.save({...native,eval:native.worker})).toMatchObject({revision:2,draft:{worker:native.worker,eval:native.worker}})
   expect(await f.svc.save({...foreign,eval:foreign.worker,expectedRevision:2})).toMatchObject({revision:3,draft:{worker:foreign.worker,eval:foreign.worker}})
  }finally{f.close()}
 })
 
-it('admits absent context window for conversation and Eval but keeps wire probing strict',async()=>{
+it('admits absent context window for conversation, Eval, and connectivity probing',async()=>{
  const f=fixture()
  try{
   f.capabilities.set('magpie/group/mxflash',{context:undefined})
   expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
   const q={...single(magpie),eval:magpie}
-  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:'capabilities'}]})
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker','eval'],state:'answered'}]})
   expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{worker:magpie,eval:magpie}})
-  expect(f.attempts).toEqual([])
+  expect(f.attempts).toEqual(['group/mxflash'])
  }finally{f.close()}
 })
 
@@ -193,7 +194,7 @@ it('previews only active roles and deduplicates exact provider/model/effort with
   expect(probePreview(draft,models)).toEqual({total:3,eligible:2})
   expect(f.attempts).toHaveLength(0)
   const result=await f.svc.probe(draft)
-  expect(result.checked.map(probeOutcome)).toEqual(['收到实际回复','收到实际回复','当前客户端未核验发送路径，未发送试答'])
+  expect(result.checked.map(probeOutcome)).toEqual(['收到实际回复','收到实际回复','模型提供方未就绪，未发送测试请求'])
   expect(f.attempts).toEqual(['group/mxflash','group/mxflash'])
   expect(f.db.readTx(policyState).revision).toBe(1)
  }finally{f.close()}
@@ -205,7 +206,7 @@ it('does not claim a failed attempt was never sent or automatically retry it',as
   const q={...single(magpie),eval:magpie}
   const result=await f.svc.probe(q)
   expect(result.checked).toEqual([{roles:['worker','eval'],state:'not_confirmed'}])
-  expect(result.checked.map(probeOutcome)).toEqual(['未能确认试答结果，可能已产生费用'])
+  expect(result.checked.map(probeOutcome)).toEqual(['未能收到测试回复，连接异常或可能已产生费用'])
   expect(f.attempts).toHaveLength(1)
   expect(JSON.stringify(result)).not.toContain('fixture-private-detail')
  }finally{f.close()}
@@ -217,9 +218,9 @@ it('distinguishes an unavailable effort or changed client route at preflight fro
   const {models}=await f.svc.get({})
   const q={...base,mode:'single_model' as const,worker:{...magpie,reasoningEffort:'missing'},eval:null}
   expect(probePreview(q,models)).toEqual({total:1,eligible:0})
-  expect((await f.svc.probe(q)).checked.map(probeOutcome)).toEqual(['未能确认该模型和推理强度，未发送试答'])
+  expect((await f.svc.probe(q)).checked.map(probeOutcome)).toEqual(['在当前模型目录中找不到该模型或推理强度选项，未发送测试请求'])
   f.hook(()=>{f.kinds.delete('magpie')})
-  expect((await f.svc.probe(single(magpie))).checked.map(probeOutcome)).toEqual(['当前客户端未核验发送路径，未发送试答'])
+  expect((await f.svc.probe(single(magpie))).checked.map(probeOutcome)).toEqual(['模型提供方未就绪，未发送测试请求'])
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })

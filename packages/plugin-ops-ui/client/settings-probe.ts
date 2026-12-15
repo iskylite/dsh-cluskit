@@ -13,7 +13,7 @@ export function probePreview(draft:PolicyDraft,models:ModelChoice[]){
   if(seen.has(key))continue
   seen.add(key)
   const m=models.find(v=>v.provider===route.provider&&v.model===route.model)
-  if(m?.proven&&m.budget&&m.canUseForConversation&&(route.reasoningEffort===undefined||m.efforts.some(e=>e.id===route.reasoningEffort)))eligible++
+  if(m?.proven&&m.canUseForConversation&&(route.reasoningEffort===undefined||m.efforts.some(e=>e.id===route.reasoningEffort)))eligible++
  }
  return {total:seen.size,eligible}
 }
@@ -21,9 +21,9 @@ export function probePreview(draft:PolicyDraft,models:ModelChoice[]){
 export function probeOutcome(row:PolicyProbeResult['checked'][number]){
  if(row.state==='answered')return '收到实际回复'
  switch(row.notSent){
-  case 'route': return row.detail?'未发送试答（'+row.detail+'）':'当前客户端未核验发送路径，未发送试答'
-  case 'capabilities': return '文本输入或 Token 限制未通过检查，未发送试答'
-  case 'catalog': return '未能确认该模型和推理强度，未发送试答'
-  default: return '未能确认试答结果，可能已产生费用'
+  case 'route': return row.detail?'未发送测试请求（'+row.detail+'）':'模型提供方未就绪，未发送测试请求'
+  case 'capabilities': return '该模型不支持文本输入或上下文参数无效，未发送测试请求'
+  case 'catalog': return '在当前模型目录中找不到该模型或推理强度选项，未发送测试请求'
+  default: return row.detail?'未确认连通（'+row.detail+'）':'未能收到测试回复，连接异常或可能已产生费用'
  }
 }

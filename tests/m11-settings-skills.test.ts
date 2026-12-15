@@ -77,8 +77,8 @@ it('retains user scope for re-preview, forbids conflicting selections, and rende
 
 it('distinguishes an unverified evaluation route from a lost reply without displaying provider detail',()=>{
  const hint=skillError(new Error('ops_physical_wire_unavailable:fixture-private-detail'))
- expect(hint).toContain('无法核验评测模型的发送路径')
- expect(hint).toContain('独立后台只处理问答和任务，不代发评测请求')
+ expect(hint).toContain('评测模型尚未配置或暂不可用')
+ expect(hint).toContain('模型策略')
  expect(hint).toContain('已保存的报告仍可查看')
  expect(hint).not.toContain('fixture-private-detail')
  expect(skillError('rsi_replay_unresolved')).not.toBe(hint)

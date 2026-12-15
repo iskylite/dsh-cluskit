@@ -56,6 +56,21 @@ function selectable(kind:RouteKind,info:LlmResolvedModelInfo):boolean{
   &&(info.inputModalities===undefined||Array.isArray(info.inputModalities)&&info.inputModalities.includes('text'))
 }
 const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0
+function probeFailureDetail(error:unknown):string|undefined{
+ const msg=error instanceof Error?error.message:''
+ if(!msg)return undefined
+ if(/model_policy_probe_invalid_reply/u.test(msg))return '模型返回了工具调用而非纯文本回复'
+ if(/model_policy_route_changed/u.test(msg))return '发送期间模型配置发生变化，请刷新后再试'
+ if(/model_policy_probe_budget/u.test(msg))return '测试请求超出长度限制'
+ if(/model_policy_probe_incomplete/u.test(msg))return '模型返回空内容或中途结束，未收到有效文本回复'
+ if(/TimeoutError|AbortError|timed?\s*out|ETIMEDOUT/iu.test(msg))return '等待模型回复超时（18 秒内未完成）'
+ if(/ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|fetch failed/iu.test(msg))return '无法连接到模型接口地址，请检查网络或提供方 URL'
+ if(/\b(?:401|403)\b|unauthorized|invalid.?api.?key|authentication/iu.test(msg))return '接口鉴权失败（401/403），请检查 API 密钥是否正确'
+ if(/\b404\b|not.?found/iu.test(msg))return '接口地址或模型 ID 不存在（404），请检查配置'
+ if(/\b429\b|rate.?limit|quota/iu.test(msg))return '请求频率或配额超限（429），请稍后再试'
+ if(/\b50[0234]\b/u.test(msg))return '模型服务端暂时返回 5xx 错误，请稍后再试'
+ return undefined
+}
 function modelBlockReason(kind:RouteKind,info:LlmResolvedModelInfo){
  const window=info.context?.contextWindow,output=info.defaultMaxTokens
  if(info.inputModalities!==undefined&&(!Array.isArray(info.inputModalities)||!info.inputModalities.includes('text')))return '不支持文本输入'
@@ -91,7 +106,7 @@ export function installPolicySettings(ctx:Context){
    if(!listed.some(m=>m.id===selected.model))throw Error('model_policy_unavailable')
    const info=await abortable(signal,()=>llm.resolveModelInfo(selected.provider,selected.model,signal))
    assertSameKind(selected.provider,kind)
-   if(modelBlockReason(kind,info)||strict&&!selectable(kind,info))throw Error('model_policy_unproven_capabilities')
+   if(modelBlockReason(kind,info))throw Error('model_policy_unproven_capabilities')
    if(selected.reasoningEffort!==undefined&&!info.reasoning?.efforts.some(e=>e.id===selected.reasoningEffort))throw Error('model_policy_effort_unavailable')
    return kind
   }catch(error){
@@ -214,7 +229,17 @@ export function installPolicySettings(ctx:Context){
      guard()
      await ctx.rsiEval.manifest.probePolicyRoute(row.route,guard,parent)
      checked.push({roles:row.roles,state:'answered'})
-    }catch{check();checked.push({roles:row.roles,state:'not_confirmed'})}
+    }catch(error){
+     check()
+     const code=error instanceof Error?error.message:''
+     if(code==='ops_physical_wire_unavailable'||code==='model_policy_route_changed'){
+      const detail=code==='ops_physical_wire_unavailable'?routeDiagnostic(row.route.provider):'测试发送前模型配置发生变化'
+      checked.push({roles:row.roles,state:'not_confirmed',notSent:'route',...(detail?{detail}:{})})
+     }else{
+      const detail=probeFailureDetail(error)
+      checked.push({roles:row.roles,state:'not_confirmed',...(detail?{detail}:{})})
+     }
+    }
    }
    return {checked}
   },

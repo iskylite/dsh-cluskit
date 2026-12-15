@@ -35,7 +35,7 @@ test('blocked model send opens local policy without replay and unknown stays on 
   await page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   const source=page.locator('[data-chat-flow-kind="user"]').filter({hasText:original})
   const status=source.locator('[data-cluskit-message-status]')
-  await expect(status).toContainText('发送前校验未通过，原文已保存',{timeout:15000})
+  await expect(status).toContainText('模型未就绪或配置有误，无法发送（原文已保存）',{timeout:15000})
   await expect(page.locator('.cluskit-bubble')).toHaveCount(0)
   await input.fill('保留草稿')
   await status.getByRole('button',{name:'查看模型策略'}).click()

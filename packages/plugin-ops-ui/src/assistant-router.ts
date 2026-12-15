@@ -443,7 +443,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    let stale=false;try{router.assertEpoch(item.ref)}catch{stale=true}
    const unknown=stale||store.readTx(tx=>Number(tx.prepare("SELECT count(*) n FROM router_model_charges WHERE batch_id=? AND state IN ('reserved','unknown')").get(batch.batchId)?.n??0)>0)
    router.failBatch(batch,{code:timedOut?'router_timeout':item.rotation??wireFailure??(item.finish==='max-tokens'?'router_truncated':item.finish==='tool-calls'?'router_invalid_tool_result':'router_no_valid_proposal'),indeterminate:unknown})
-   if(!unknown){inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable',wireFailure==='ops_physical_wire_unavailable'?'消息已保存，当前模型的发送路径未通过核验。请检查宿主插件和模型配置。':'消息已保存，但未能生成完整回复。请重试。')});router.markApplied(batch)}
+   if(!unknown){inbox.commit({sessionId:batch.sourceSessionId,requestKey:batch.requestKey,decisions:fallback(inputs,'unavailable',wireFailure==='ops_physical_wire_unavailable'?'消息已保存，但所选模型尚未配置完成或凭证不可用。请前往「设置 → 模型」检查密钥，并在「模型策略」核对。':'消息已保存，但未能生成完整回复。请重试。')});router.markApplied(batch)}
    if(unknown)await closeResident();else delete item.batch
    await options.project(batch.sourceSessionId).catch(()=>{});return
   }

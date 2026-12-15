@@ -80,12 +80,12 @@ type WireReject=(reason:string,detail?:string)=>void
 export function formatWireReason(code:string,detail?:string):string{
  if(detail)return detail
  switch(code){
-  case 'host_services_unavailable':return 'DSH 宿主模型服务尚未就绪'
-  case 'provider_not_registered':return '所选提供方尚未在当前 LLM 服务注册'
-  case 'provider_not_configured':return '所选模型提供方尚未完成配置或缺少可用凭证'
-  case 'registry_unavailable':return 'DeepSeek API 扩展服务尚未就绪'
-  case 'profile_inspection_failed':return '读取宿主模型配置时发生异常'
-  default:return code?'发送路径校验未通过（'+code+'）':'当前客户端未完成发送路径核验'
+  case 'host_services_unavailable':return 'DSH 模型服务尚未就绪，请稍候或重启 DSH'
+  case 'provider_not_registered':return '所选模型提供方尚未在 DSH「模型」设置中启用或注册'
+  case 'provider_not_configured':return '所选模型提供方缺少接口地址或 API 密钥，请在「设置 → 模型」检查配置'
+  case 'registry_unavailable':return 'DeepSeek 官方模型扩展尚未就绪，请检查账号或稍候重试'
+  case 'profile_inspection_failed':return '读取模型配置时出现异常，请点击「刷新模型目录」重试'
+  default:return code?'所选模型当前不可用（'+code+'），请在「设置 → 模型」检查配置':'所选模型当前不可用，请检查配置'
  }
 }
 

@@ -91,16 +91,18 @@ export async function runAssistantRouter(llm:LlmRuntime,route:NonNullable<Return
 function deferredDetail(code:string|null|undefined,selectionReason:string|null|undefined):string|undefined{
  const raw=typeof selectionReason==='string'&&selectionReason?selectionReason:code??''
  if(!raw)return undefined
- if(raw.startsWith('ops_physical_wire_unavailable:unverified_loader_row'))return '原因：宿主存在未列入校验清单的扩展，请升级或重启 DSH 后在「设置 → Cluskit 运维 → 模型策略」查看具体扩展名。'
- if(raw.startsWith('ops_physical_wire_unavailable:inventory_'))return '原因：宿主包清单组件（plugin-package-inventory-deepseek）校验状态不匹配，请核对设置并重启 DSH。'
- if(raw.startsWith('ops_physical_wire_unavailable:registry_or_log_'))return '原因：DeepSeek API 扩展或会话日志组件校验未通过，请重启 DSH 后重试。'
- if(raw.startsWith('ops_physical_wire_unavailable:provider_not_configured'))return '原因：所选模型提供方尚未完成配置或缺少密钥。'
- if(raw.startsWith('ops_physical_wire_unavailable:provider_owner_mismatch'))return '原因：模型提供方适配器归属未通过校验。'
- if(raw.startsWith('ops_physical_wire_unavailable'))return '原因：发送链路前检未通过，请打开「模型策略」查看具体未核验原因。'
- if(raw==='router_context_envelope_invalid')return '原因：请求封套被拦截（含非白名单工具或上下文）。'
- if(raw==='router_model_not_selected')return '原因：尚未在模型策略中选择可用路由模型。'
- if(raw==='ops_model_policy_not_enabled')return '原因：当前模型策略未启用（处于仅规则模式）。'
- if(raw==='router_no_valid_proposal')return '原因：未从模型获得有效结构化回复。'
+ if(raw.startsWith('ops_physical_wire_unavailable:unverified_loader_row')||raw.startsWith('ops_physical_wire_unavailable:inventory_')||raw.startsWith('ops_physical_wire_unavailable:registry_or_log_'))
+  return '原因：由旧版本校验规则拦截；升级后点击下方重试即可直接发送'
+ if(raw.startsWith('ops_physical_wire_unavailable:provider_not_registered'))return '原因：所选模型提供方尚未在 DSH「设置 → 模型」中启用或注册'
+ if(raw.startsWith('ops_physical_wire_unavailable:provider_not_configured'))return '原因：所选模型提供方缺少接口地址或 API 密钥，请在「设置 → 模型」检查'
+ if(raw.startsWith('ops_physical_wire_unavailable:registry_unavailable'))return '原因：DeepSeek 官方模型扩展尚未就绪，请检查账号或稍候重试'
+ if(raw.startsWith('ops_physical_wire_unavailable:host_services_unavailable'))return '原因：DSH 模型服务尚未就绪，请稍候或重启 DSH'
+ if(raw.startsWith('ops_physical_wire_unavailable'))return '原因：所选模型暂不可用，请打开「模型策略」查看具体原因'
+ if(raw==='ops_physical_wire_detached')return '原因：发送期间模型配置发生变更，请直接重试'
+ if(raw==='router_context_envelope_invalid')return '原因：请求内容或工具配置超出安全限制'
+ if(raw==='router_model_not_selected')return '原因：尚未在「模型策略」选择可用路由模型'
+ if(raw==='ops_model_policy_not_enabled')return '原因：当前处于「仅规则（不调模型）」模式，未配置启用模型'
+ if(raw==='router_no_valid_proposal')return '原因：模型未按预期返回有效结果，请重试'
  return undefined
 }
 export function installAssistantAdmission(ctx:Context){
