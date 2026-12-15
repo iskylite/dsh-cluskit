@@ -30,7 +30,7 @@ export { TaskControl, OpsDatabase, openStore }
 export {assertArtifactOriginIn,reportArtifactId} from './artifact-origin.ts'
 export { AssistantEntryError } from './assistant-inbox.ts'
 export { AssistantInbox }
-export {validateAssistantFragments,type AssistantFragment,type AssistantIntentDecision} from './assistant-inbox.ts'
+export {validateAssistantFragments,type AssistantFragment,type AssistantIntentDecision,type ChatJob} from './assistant-inbox.ts'
 export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn}
 export {assertPortableExperience,assertNoCredentials} from './experience-privacy.ts'
 export {incidentPreviewEvidenceIn,type IncidentPreviewRef,reproveIncidentReviewIn,readIncidentReviewSourceIn,reviewableClosure,type IncidentCloseRef} from './incident-review-source.ts'

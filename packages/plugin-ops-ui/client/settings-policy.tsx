@@ -10,11 +10,11 @@ import './settings-policy.css'
 export type PolicySettingsCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
 type Props={call:PolicySettingsCall;openNativeModels:()=>void;onSaved?:()=>void}
 type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
-const modes={staged_routing:['智能路由','简单问答用路由模型快速回复，复杂任务交给执行模型处理'],single_model:['单模型','问答与任务共用同一个模型'],
+const modes={staged_routing:['智能路由','路由模型快速分拣意图并派发；自由对话与复杂任务交给执行模型并发流式处理'],single_model:['单模型','问答与任务共用同一个模型'],
  deterministic_only:['仅规则（不调模型）','不调用模型，继续使用内置规则与手动任务操作']} as const
 const roles=['router','worker','eval'] as const
-const roleCopy={router:['路由模型','理解对话意图、快速回答简单问题，并在需要时分派任务。'],
- worker:['执行模型','负责执行复杂诊断任务、核对故障数据并起草报告。'],
+const roleCopy={router:['路由模型','快速分拣消息意图、检索任务索引并派发对话或任务（不直接撰写长篇回复）。'],
+ worker:['执行模型','负责并发流式回复自由对话、执行诊断任务、核对故障数据并起草报告。'],
  eval:['评测模型','仅在「Skill 管理」盲测对比不同版本 Skill 时使用，日常对话不调用。']} as const
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
 const selectedRoute=(option:ModelChoice)=>({provider:option.provider,model:option.model})

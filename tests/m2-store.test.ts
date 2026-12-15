@@ -531,7 +531,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(29)
    expect(db.readTx(d=>d.prepare('SELECT description,migration_only FROM task_reason_specs WHERE code=?').get('needs_action_adoption'))).toEqual({description:'等待明确接入动作授权范围',migration_only:0})
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual(Array.from({length:42},(_,i)=>({version:i+1})))
+   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual(Array.from({length:43},(_,i)=>({version:i+1})))
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})

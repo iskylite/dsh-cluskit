@@ -110,8 +110,7 @@
 }
 .cluskit-composer { width: 100%; }
 .cluskit-conversation [data-composer-dock] { display: none; }
-.cluskit-task-reference,
-.cluskit-thread-reference {
+.cluskit-task-reference {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }
 .cluskit-task-pill {

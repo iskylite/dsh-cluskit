@@ -117,6 +117,7 @@ export interface ManifestInspection {
  policyRouteKind(provider:string):PolicyRouteKind
  policyRouteDiagnostic?(provider:string):string|undefined
  guardPolicyEvaluation(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
+ streamAssistantChat?(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
  probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<void>
  registerWorker(agent:Agent,ref:WorkerRunRef,options?:WorkerRegistrationOptions):()=>void
  registerRouter(agent:Agent,ref:RouterEpochRef,options?:RouterRegistrationOptions):()=>void
@@ -130,6 +131,12 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
  const wire=installProviderWire(ctx,wireOptions)
  const store=ctx.cluskitDb, frames=new Map<string,Frame>()
  const slots=createModelSlots(()=>(store as OpsStore&{runtime?:{modelSlotLimit?:number}}).runtime?.modelSlotLimit??2)
+ // Tool-free Chat Workers use a separate bounded pool so concurrent long answers
+ // never starve the fast-triage Router or Task Workers sharing `modelSlots`.
+ const chatSlots=createModelSlots(()=>{
+  try{return Math.max(2,Math.min(8,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident??3))))}
+  catch{return 3}
+ })
  const workers=installWorkerManifest(ctx,wire,slots)
  const routers=installRouterManifest(ctx,wire,slots)
  // The host service owns the single runtime lock. A newly mounted admission fence cannot
@@ -497,6 +504,40 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
        // One paid send per replay arm. A second observed attempt cannot
        // inherit the first reservation, even within the same adapter call.
        if(proof&&proof.sequence!==1)fail('rsi_replay_unresolved')
+       if(proof&&(proof.maxTokens!==maxTokens||opsContextPressure({estimated:proof.estimatedTokens,reserve:maxTokens,window,bytes:budgetedBytes(proof)}).exceeded.length))fail('ops_context_budget_exceeded')
+       if(proof&&measureEnvelope(o).sha!==m.sha)fail('ops_context_envelope_changed')
+      }},next)
+    }finally{stop.abort();release()}
+   })()
+  },
+  // Tool-free, isolated conversational responder path. Runs concurrently across
+  // independent questions while preserving wire proof, byte ceilings and text-only bounds.
+  streamAssistantChat(o,check,next){
+   return (async function*(){
+    const stop=new AbortController(),signal=AbortSignal.any([stop.signal,...o.signal?[o.signal]:[]])
+    const release=await chatSlots.acquire(signal,'work')
+    try{
+     signal.throwIfAborted();check()
+     o.signal=signal
+     const kind=wire.routeKind(o.provider)
+     if(kind===null)throw Error('ops_physical_wire_unavailable')
+     if(o.sessionId!==undefined||o.tools?.length||!o.messages.length||o.messages.at(-1)?.role!=='user'||
+        o.messages.some(m=>!['user','assistant'].includes(m.role)||!m.content.length||m.content.some(b=>b.type!=='text')))
+      throw Error('chat_worker_text_only')
+     const info=await ctx.llm.resolveModelInfo(o.provider,o.model,signal)
+     const declared=info.context?.contextWindow,maxTokens=o.maxTokens
+     if(!pos(maxTokens)||declared!==undefined&&(!pos(declared)||kind==='pi-ai'&&declared<4096))
+      throw Error('ops_context_budget_exceeded')
+     if(info.inputModalities&&!info.inputModalities.includes('text'))throw Error('model_policy_unproven_capabilities')
+     const {window}=turnBudget(kind,declared,maxTokens)
+     const m=measureEnvelope(o)
+     if(m.unknown||m.bytes>contextByteCeiling(window)||m.estimated+maxTokens>Math.floor(window*.9))
+      throw Error('ops_context_budget_exceeded')
+     yield* wire.stream({provider:o.provider,model:o.model,signal,byteCeiling:contextByteCeiling(window),abort:reason=>stop.abort(Error(reason)),
+      envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens},check:proof=>{
+       signal.throwIfAborted();check()
+       if(wire.routeKind(o.provider)!==kind)fail('ops_physical_wire_unavailable')
+       if(proof&&proof.sequence!==1)fail('chat_worker_retry_blocked')
        if(proof&&(proof.maxTokens!==maxTokens||opsContextPressure({estimated:proof.estimatedTokens,reserve:maxTokens,window,bytes:budgetedBytes(proof)}).exceeded.length))fail('ops_context_budget_exceeded')
        if(proof&&measureEnvelope(o).sha!==m.sha)fail('ops_context_envelope_changed')
       }},next)

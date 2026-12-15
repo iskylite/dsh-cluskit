@@ -384,6 +384,7 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
  if(ledgerVersion>=20&&archiveVersion>=20)tables.push('assistant_projection_deliveries','assistant_active_routers',...['task','material','input','source','projection','router'].map(kind=>'assistant_'+kind+'_owners'))
  if(ledgerVersion>=21)tables.push('work_mandates','work_mandate_revocations','action_bindings','action_binding_heads','action_facts','action_reviews','action_proposals','action_plans','action_plan_versions','action_step_executions','action_plan_steps','action_previews','action_review_confirmations','action_review_decisions','action_approval_withdrawals','action_mandates','action_wait_chains','action_operation_links','action_transport_attempts','action_reservations','action_reservation_members','action_hold_usages','action_hold_usage_settlements','action_reservation_releases','action_observations','action_observation_conflicts','action_owner_receipts','action_review_lineage','action_cancel_confirmations','action_cancel_commands')
  if(ledgerVersion>=22)tables.push('benchmark_plan_previews','action_owner_commands','benchmark_action_adoptions','benchmark_action_steps','benchmark_action_previews','benchmark_action_review_origins')
+ if(ledgerVersion>=43)tables.push('assistant_chat_jobs')
  // Compare complete ledger tables in both directions: extra rows in an archive
  // must not resurrect an input, old result or charge either. Supporting rows
  // below retain all referenced task contracts, materials and wire evidence.

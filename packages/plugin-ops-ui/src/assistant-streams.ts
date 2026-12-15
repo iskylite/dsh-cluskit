@@ -77,6 +77,8 @@ class DisplayStreams {
      .get(sessionId,messageId,messageId,sessionId)
     if(!row)return undefined
     if(streamKind==='task'||taskId)return 'receipt'
+    const chat=tx.prepare('SELECT state FROM assistant_chat_jobs WHERE message_id=? LIMIT 1').get(messageId)
+    if(chat)return chat.state==='failed'?'status':'model'
     if(row.input_id&&typeof row.created_at==='number'){
      const dec=tx.prepare(`SELECT json_extract(j.value,'$.kind') AS kind FROM assistant_decisions d,json_each(d.results_json) j
       WHERE d.created_at=? AND json_extract(j.value,'$.inputId')=? LIMIT 1`).get(row.created_at,row.input_id)

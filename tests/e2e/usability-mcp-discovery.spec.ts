@@ -409,8 +409,9 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   if(partial||receiptStop){
    phase='explicitly reference the same reviewed task and ask for coverage, not a new scan'
    const panel=page.getByTestId('cluskit-panel')
-   await panel.getByRole('button',{name:'引用任务',exact:true}).click({timeout:10_000})
-   await page.getByRole('menuitem',{name:/synthetic 只读发现/u}).click({timeout:10_000})
+   await editor.focus()
+   await page.keyboard.type('@')
+   await panel.locator('.cluskit-composer [data-trigger-menu] [role="option"]').filter({hasText:/synthetic 只读发现/u}).first().click({timeout:10_000})
    await expect(panel.getByRole('button',{name:'取消引用'})).toBeVisible()
    const before=await readFile(wire,'utf8')
    if(receiptStop){

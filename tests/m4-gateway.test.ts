@@ -618,3 +618,61 @@ it('disables and re-enables a connection via setEnabled with CAS, clearing expos
  expect(reenabled).toEqual({connectionId:c.connectionId,revision:disabled.revision+1,enabled:true})
  expect(f.gateway.list()[0]).toMatchObject({enabled:true,handshakeState:'pending',revision:reenabled.revision})
 })
+
+it('retries once on a transient SSH handshake/protocol drop during openCheck without retrying auth failures',async()=>{
+ const f=setup(),q=f.save()
+ const open=vi.spyOn(transport,'openClient')
+ open.mockImplementationOnce(async()=>{throw Object.assign(new Error('ssh_transport_failed:protocol'),{code:'ssh_transport_failed:protocol'})})
+ await f.gateway.handshake(q)
+ expect(open).toHaveBeenCalledTimes(2)
+ expect(f.gateway.list()[0]).toMatchObject({handshakeState:'healthy'})
+ expect(f.gateway.list()[0]?.lastCheckError).toBeUndefined()
+
+ const q2=f.save()
+ open.mockClear()
+ open.mockImplementationOnce(async()=>{throw Object.assign(new Error('ssh_transport_failed:AUTHENTICATION'),{code:'ssh_transport_failed:AUTHENTICATION'})})
+ await expect(f.gateway.syncTools(q2)).rejects.toThrow(/ssh_transport_failed:AUTHENTICATION/)
+ expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('reviews and strictly binds string node_addresses target fields without allowing target bypass arguments',async()=>{
+ const f=setup()
+ const serverPath=join(f.home,'nodes-tool-server.mjs')
+ writeFileSync(serverPath,[
+  "import {createInterface} from 'node:readline'",
+  "const rl=createInterface({input:process.stdin,crlfDelay:Infinity})",
+  "const send=(id,result)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id,result})+String.fromCharCode(10))",
+  "rl.on('line',line=>{",
+  " if(!line.trim())return",
+  " const msg=JSON.parse(line)",
+  " if(msg.id===undefined)return",
+  " if(msg.method==='initialize')return send(msg.id,{protocolVersion:msg.params?.protocolVersion??'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'clusmcp',version:'2.0'}})",
+  " if(msg.method==='tools/list')return send(msg.id,{tools:[",
+  "  {name:'run',annotations:{readOnlyHint:false,destructiveHint:true},inputSchema:{type:'object',additionalProperties:false,properties:{nodes:{type:'string'},target:{type:'string'},hostfile:{type:'string'},exclude:{type:'string'},command:{type:'string'}},required:['command']}},",
+  "  {name:'open_write',annotations:{readOnlyHint:false,destructiveHint:false},inputSchema:{type:'object',properties:{nodes:{type:'string'},command:{type:'string'}}}}",
+  " ]})",
+  " if(msg.method==='ping')return send(msg.id,{})",
+  " if(msg.method==='tools/call')return send(msg.id,{content:[{type:'text',text:'ok'}],structuredContent:{ok:true}})",
+  " send(msg.id,{})",
+  "})",
+ ].join('\n'))
+ const cfg={transport:'stdio' as const,command:process.execPath,args:[serverPath],env:[]}
+ const saved=f.gateway.save({name:'Node string mapping',config:cfg,previewDigest:f.gateway.preview(cfg).digest})
+ await f.gateway.syncTools(saved)
+ f.gateway.bindAssistant(assistant)
+ const tools=f.gateway.list().find(x=>x.connectionId===saved.connectionId)!.tools
+ const runTool=tools.find(t=>t.toolName==='run')!
+ const openTool=tools.find(t=>t.toolName==='open_write')!
+ expect(()=>f.gateway.reviewToolSemantics({...saved,toolName:'open_write',digest:openTool.digest,sessionId:assistant,expectedBindingRevision:1,expectedRevision:0,requestKey:'rev-open',effect:'device_write',action:'ops.open',targetField:'nodes',risk:'write'})).toThrow('invalid_manual_mcp_target_mapping')
+ const reviewed=f.gateway.reviewToolSemantics({...saved,toolName:'run',digest:runTool.digest,sessionId:assistant,expectedBindingRevision:1,expectedRevision:0,requestKey:'rev-run',effect:'device_write',action:'ops.run',targetField:'nodes',risk:'write'})
+ const stored=f.reviewer.authority.bindings(assistant).find(b=>b.bindingRef.bindingId===reviewed.bindingId)!
+ expect(stored.definition.risk).toBe('destructive')
+ expect(stored.definition.targetMapping).toEqual({kind:'node_addresses',field:'nodes'})
+ const adapter=f.gateway.createActionAdapter(f.reviewer.authority)
+ expect(()=>f.store.db.readTx(d=>adapter.validateBindingIn(d,{...stored.definition,risk:'write'}))).toThrow('mcp_known_destructive_risk_required')
+ const snap={topologyRevision:1,targets:[{objectRef:'node-p2c0',physicalKey:'phys-1',revision:1,configurationRevision:'cfg:1',snapshot:{kind:'node',lifecycleState:'debugging',address:'10.2.209.10'}}]}
+ expect(()=>f.store.db.readTx(d=>adapter.validateArgumentsIn(d,stored.definition,{command:'hostname',nodes:'10.2.209.10'},snap))).not.toThrow()
+ expect(()=>f.store.db.readTx(d=>adapter.validateArgumentsIn(d,stored.definition,{command:'hostname',nodes:'10.2.209.99'},snap))).toThrow('action_target_arguments_mismatch')
+ expect(()=>f.store.db.readTx(d=>adapter.validateArgumentsIn(d,stored.definition,{command:'hostname',nodes:'10.2.209.10',target:'other'},snap))).toThrow('action_target_arguments_mismatch')
+ expect(()=>f.store.db.readTx(d=>adapter.validateArgumentsIn(d,stored.definition,{command:'hostname',nodes:'10.2.209.10',hostfile:'/tmp/h'},snap))).toThrow('action_target_arguments_mismatch')
+})

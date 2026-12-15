@@ -1,9 +1,8 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import {Button,Checkbox,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
-import {DshSelect} from './dsh-select.tsx'
-import {taskOption,assistantOnly,taskName,type AssistantStore} from './model.ts'
+import {Button,Checkbox,IconChecklistOutlineRegular,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
+import {assistantOnly,taskLabel,taskName,type AssistantStore} from './model.ts'
 import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type NativeAdmissionReceipt} from './native-assistant-submit.ts'
 
 type LocalNotice={level:'info'|'error';text:string;seq:number}
@@ -11,7 +10,6 @@ type LocalNotice={level:'info'|'error';text:string;seq:number}
 // Keep unfinished task-reference targets & idempotency keys across panel switches.
 export type AssistantDraft={
  target:AdmissionTarget|undefined
- thread:{key:string;label:string}|undefined
  identity:NativeAdmissionIdentity
 }
 
@@ -27,6 +25,66 @@ export type AssistantComposerDeps={
 const referenceEvent='cluskit-ui:task-reference'
 export function referenceTask(sessionId:string,taskId:string){
  return !window.dispatchEvent(new CustomEvent(referenceEvent,{detail:{sessionId,taskId},cancelable:true}))
+}
+
+type TaskTriggerCandidate={
+ readonly name:string
+ readonly description?:string
+ readonly icon?:ComponentType<{size?:number}>
+ readonly section?:string
+ readonly value?:string
+}
+export type TaskTriggerRegistrar={
+ registerSource(source:{
+  readonly trigger:'@'
+  readonly name:string
+  readonly order?:number
+  readonly showGroupTitle?:boolean
+  candidates(session:{readonly sessionId:string},req:{readonly query:string}):Promise<readonly TaskTriggerCandidate[]>
+  onPick(pick:{readonly candidate:TaskTriggerCandidate;readonly session:{readonly sessionId:string}}):{readonly text:string;readonly continue?:boolean}|undefined
+  lexicon?(session:{readonly sessionId:string}):readonly string[]|undefined
+  subscribeLexicon?(session:{readonly sessionId:string},listener:()=>void):()=>void
+ }):()=>void
+}
+
+/** Register the `@` inline task-mention source for the assistant composer. */
+export function registerAssistantTaskTrigger(inputTriggers:TaskTriggerRegistrar,store:AssistantStore){
+ return inputTriggers.registerSource({
+  trigger:'@',
+  name:'cluskit-tasks',
+  order:-10,
+  showGroupTitle:false,
+  async candidates(session,{query}){
+   const snap=store.snapshot()
+   if(!assistantOnly(snap)||snap.current!==session.sessionId||snap.phase!=='ready'||snap.data?.recovery.quarantined)return []
+   const q=query.trim().toLowerCase()
+   return (snap.data?.items??[])
+    .filter(item=>{
+     if(!q)return true
+     return taskName(item).toLowerCase().includes(q)||item.title.toLowerCase().includes(q)||taskLabel(item).text.toLowerCase().includes(q)
+    })
+    .map(item=>({
+     name:taskName(item),
+     description:taskLabel(item).text,
+     icon:IconChecklistOutlineRegular,
+     section:'运维任务',
+     value:item.id,
+    }))
+  },
+  onPick({candidate,session}){
+   if(!candidate.value)return undefined
+   referenceTask(session.sessionId,candidate.value)
+   return {text:'',continue:false}
+  },
+  lexicon(session){
+   const snap=store.snapshot()
+   if(!assistantOnly(snap)||snap.current!==session.sessionId||snap.phase!=='ready'||snap.data?.recovery.quarantined)return []
+   return (snap.data?.items??[]).map(item=>taskName(item))
+  },
+  subscribeLexicon(_session,listener){
+   return store.subscribe(listener)
+  },
+ })
 }
 
 type NativeInputBarProps=ComposerBarProps<
@@ -51,14 +109,12 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
   const enabled=Boolean(sessionId)&&assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!scope.data?.recovery.quarantined
   const draftState=useMemo<AssistantDraft>(()=>{
-   if(!sessionId)return {target:undefined,thread:undefined,identity:new NativeAdmissionIdentity()}
+   if(!sessionId)return {target:undefined,identity:new NativeAdmissionIdentity()}
    let entry=drafts.get(sessionId)
-   if(!entry){entry={target:undefined,thread:undefined,identity:new NativeAdmissionIdentity()};drafts.set(sessionId,entry)}
+   if(!entry){entry={target:undefined,identity:new NativeAdmissionIdentity()};drafts.set(sessionId,entry)}
    return entry
   },[sessionId])
   const [target,setTarget]=useState<AdmissionTarget|undefined>(draftState.target)
-  const [thread,setThread]=useState<{key:string;label:string}|undefined>(draftState.thread)
-  const threadCounter=useRef(0)
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState<LocalNotice|null>(null)
   const containerRef=useRef<HTMLDivElement|null>(null)
@@ -66,8 +122,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const pending=useRef<AbortController|null>(null)
   const filePickerRef=useRef<{available:()=>boolean;open:()=>void}|null>(null)
 
-  useEffect(()=>{setTarget(draftState.target);setThread(draftState.thread)},[draftState])
-  useEffect(()=>{draftState.target=target;draftState.thread=thread},[draftState,target,thread])
+  useEffect(()=>{setTarget(draftState.target)},[draftState])
+  useEffect(()=>{draftState.target=target},[draftState,target])
   useEffect(()=>()=>pending.current?.abort(),[])
 
   const showNotice=useCallback((level:'error'|'info',text:string)=>{
@@ -76,8 +132,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[])
 
   const liveInput=props.useInput(s=>s)
-  const liveRef=useRef({liveInput,target,thread,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
-  liveRef.current={liveInput,target,thread,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
+  const liveRef=useRef({liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
+  liveRef.current={liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
 
   const tasks=scope.data?.items??[]
   const taskId=target?.taskId??target?.referenceTaskId
@@ -132,7 +188,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[enabled,sessionId])
 
   const send=useCallback(async()=>{
-   const {liveInput:currentInput,target:currentTarget,thread:currentThread,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
+   const {liveInput:currentInput,target:currentTarget,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
    if(!sid||!isEnabled||!submitSink||pending.current)return
    const currentTaskId=currentTarget?.taskId??currentTarget?.referenceTaskId
    if(currentTarget&&!currentTasks.some(t=>t.id===currentTaskId))return
@@ -148,13 +204,12 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    const attempt=new AbortController()
    pending.current=attempt
    setBusy(true)
-   const admissionTarget=currentTarget??(currentThread?{threadKey:currentThread.key}:undefined)
    try{
     await submitSink(text,attachmentIds,attempt.signal,()=>{
      inputActions?.setDraft('')
      for(const id of attachmentIds)inputActions?.removeAttachment(id)
      setTarget(undefined)
-    },admissionTarget)
+    },currentTarget)
    }catch{
     if(!attempt.signal.aborted){
      showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
@@ -232,37 +287,17 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[props.t])
 
   // Scoped child-slot routing inside native InputBar:
-  // - Keep native attachment rail
+  // - Keep native attachment rail and `@` trigger overlay
   // - Replace model seat with PolicyPicker
-  // - Mount Web RelaySwitch + optional task reference selector on left
-  // - Suppress permission, plan, activity, right, overlay, and bottom composer.dock
-  const startParallelThread=useCallback(()=>{
-   threadCounter.current+=1
-   const key='topic-'+crypto.randomUUID().slice(0,12)
-   setThread({key,label:'并行对话 #'+threadCounter.current})
-   requestAnimationFrame(()=>{
-    const editor=keyboardRef.current?.editor
-    editor?.getRootElement()?.focus({preventScroll:true})
-    editor?.focus()
-   })
-  },[])
-
+  // - Mount Web RelaySwitch on left (task references come from `@` menu or TaskDock)
+  // - Suppress permission, plan, activity, right, and bottom composer.dock
   const wrappedRenderSlot=useCallback((key:string,...args:unknown[]):ReactNode=>{
    if(key==='conversation.input.attachments')return props.renderSlot('cluskit.conversation.input.attachments',...args)
+   if(key==='conversation.input.overlay')return props.renderSlot('cluskit.conversation.input.overlay',...args)
    if(key==='conversation.input.model')return policy
-   if(key==='conversation.input.left'){
-    return <>
-     {relay}
-     {!target&&tasks.length>0&&sessionId&&<DshSelect variant="composer" align="start" label="引用任务" value="" disabled={!enabled||busy}
-      options={tasks.map(t=>({value:t.id,...taskOption(t)}))}
-      onChange={id=>referenceTask(sessionId,id)}/>}
-     {!target&&sessionId&&<Button size="sm" variant="ghost" disabled={!enabled||busy} aria-label="开启并行对话" onClick={startParallelThread}>
-      {thread?'新并行对话':'并行对话'}
-     </Button>}
-    </>
-   }
+   if(key==='conversation.input.left')return relay
    return null
-  },[props.renderSlot,policy,relay,target,thread,tasks,sessionId,enabled,busy,startParallelThread])
+  },[props.renderSlot,policy,relay])
 
   const wrappedRenderSlotChain=useCallback((_key:string,_props:unknown,opts?:{fallback?:ReactNode}):ReactNode=>opts?.fallback??null,[])
 
@@ -275,13 +310,6 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    </span>
    {task&&(canSupplement||supplement)&&<Checkbox label="直接补充材料" disabled={!enabled||busy} checked={supplement}
     onChange={checked=>setTarget(checked?{taskId:task.id,expectedRevision:task.revision,expectedControlRevision:task.controlRevision}:{referenceTaskId:task.id})}/>}
-  </div>:thread?<div className="cluskit-thread-reference">
-   <span className="cluskit-task-pill">
-    <span>{thread.label}</span>
-    <Button size="sm" className="cluskit-task-pill-close" aria-label="返回主对话" disabled={busy} onClick={()=>setThread(undefined)}>
-     <IconCloseOutlineRegular size={12}/>
-    </Button>
-   </span>
   </div>:undefined
 
   // Keep the visible assistant InputBar as the sole active owner of the shared

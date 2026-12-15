@@ -35,7 +35,7 @@ type UiMethod='benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'do
 type BenchMethod='reconcileUnknown'|'previewRevision'|'reviseAccepted'|'skipStep'
 type PodMethod='runNhc'|'activate'|'accept'
 type IncidentMethod='manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
-type LedgerMethod='applyLifecycle'|'assetDetail'|'clusterTrends'|'listDiscoveryPlans'|'scanNow'|'manualRegister'|'previewTopologyEdit'|'commitTopologyEdit'
+type LedgerMethod='applyLifecycle'|'assetDetail'|'clusterTrends'|'listDiscoveryPlans'|'scanNow'|'manualRegister'|'previewTopologyEdit'|'commitTopologyEdit'|'previewDiscoveryBatch'|'reviewUnpairedMac'
 type Uri=`cluskit.configuration/${'reviewAdmissionAudit'|'confirmAdmissionAudit'|'withdrawAdmissionAudit'}`|'cluskit.rsi/reconcilePublication'|`cluskit.ui/${UiMethod}`|`cluskit.bench/${BenchMethod}`|`cluskit.pod/${PodMethod}`|`cluskit.incident/${IncidentMethod}`|`cluskit.ledger/${LedgerMethod}`|HealthUri|ServingUri|'cluskit.delivery/read'
 export type DockCall=<T>(route:Uri,request:object,signal?:AbortSignal)=>Promise<T>
 type Read<T>={value:T|null;loading:boolean;error:boolean;refresh:()=>void}
@@ -54,6 +54,8 @@ const time=(s:number|null|undefined)=>s==null?'无记录':new Date(s).toLocaleSt
 const visibleCell=(a:unknown)=>typeof a==='number'&&Number.isFinite(a)?String(a):'—'
 const problem=(error:unknown)=>{
  const s=error instanceof Error?error.message:''
+ if(/manual_mac_review_ineligible/u.test(s))return '该仅 MAC 候选包含多张网卡或不满足单网卡复核条件，请改用「手工录入离线资产」或在带内补齐序列号/UUID 后重新发现。'
+ if(/manual_mac_review_conflict/u.test(s))return '该候选硬件信息与台账现有资产冲突，请核对现有资产记录。'
  if(/conflict|stale|revision|changed|drift/u.test(s))return '记录已变化，请重新核对当前信息。'
  if(/incident_recovery_already_verified|incident_recovery_refresh_pending/u.test(s))return '当前服务核验状态已变化，请查看最新状态。'
  if(/quarantine/u.test(s))return '恢复隔离期间不能执行此操作。'
@@ -747,11 +749,13 @@ function AdmissionOptionsPanel({b,proof,disabled}:{b:DockBase;proof:NodeReviewPr
   {open&&<AdmissionRead b={b} proof={proof} disabled={disabled}/>}
  </OpsDisclosure>
 }
-function Identity({b,asset,review}:{b:DockBase;asset:DockAsset;review?:{revision:number;topology:number;refresh:()=>void;disabled:boolean}}){
+function Identity({b,asset,review,generation}:{b:DockBase;asset:DockAsset;review?:{revision:number;topology:number;refresh:()=>void;disabled:boolean};generation?:number|undefined}){
  const read=useRead<AssetDetail>(b,'cluskit.ledger/assetDetail',{objectRef:asset.ref})
+ const [healthOpen,setHealthOpen]=useState(false)
  const c=useCommand(b,()=>{read.refresh();review?.refresh()})
  const observation=read.value?.observations?.find(o=>o.channel==='inband_ssh')
  const kernel=text((observation?.facts as {kernel?:unknown}|undefined)?.kernel)
+ const healthEligible=asset.kind==='node'&&!['pending_admission','pending_review','retired'].includes(asset.state)&&typeof generation==='number'&&generation>0
  return <div className="cluskit-dock-identity">
   {read.value?<><Fields rows={[
    ['资产编号',asset.ref],['最近观测',time(typeof read.value.asset.health_sampled_at==='number'?read.value.asset.health_sampled_at:null)],
@@ -759,6 +763,14 @@ function Identity({b,asset,review}:{b:DockBase;asset:DockAsset;review?:{revision
    ...read.value.aliases.filter(a=>Object.hasOwn(identityLabel,String(a.alias_kind))).slice(0,12).map((a,n):[string,ReactNode]=>[
     (identityLabel[String(a.alias_kind)]??'硬件身份')+(n?' · '+(n+1):''),text(a.alias_value)]),
   ]}/>{!read.value.aliases.length&&<Info>未观测到可核对的整机身份。</Info>}
+  {healthEligible&&<>
+   <div className="cluskit-dock-actions">
+    <Button variant="outline" size="sm" disabled={b.quarantined} onClick={()=>setHealthOpen(true)}>健康观察规则</Button>
+   </div>
+   <HealthMonitor key={b.target.sessionId+'\u001f'+asset.ref} open={healthOpen} targetRef={asset.ref} targetName={asset.name}
+    generation={generation} sessionId={b.target.sessionId} call={b.call} onClose={()=>setHealthOpen(false)}
+    onChanged={()=>{read.refresh();review?.refresh();b.assistantStore?.refresh()}}/>
+  </>}
   {review&&asset.kind==='node'&&asset.state==='pending_review'&&<>
    {read.value.identityReview&&read.value.identityReview.objectRef===asset.ref&&read.value.identityReview.expectedRevision===review.revision&&
     read.value.identityReview.expectedTopologyRevision===review.topology&&<AdmissionOptionsPanel b={b} proof={read.value.identityReview}
@@ -896,18 +908,63 @@ function DiscoverySummary({counts:n}:{counts:DockDiscoveryCounts}){
 }
 type DiscoveryPlan={planId:string;name:string;enabled:boolean;revision:number;cronExpr?:string;timezone?:string;
  sourceKind?:string;scope?:{targets?:string[]};connectionId?:string;review?:{revision:number};reviewState?:string}
+type BatchPreviewItem={candidateId:string;status:string;primary:{kind:string;value:string};objectRef:string|null;conflictAssetRef:string|null;kind:string;displayName:string;reason:string|null}
+type BatchPreview={batchId:string;receivedAt:number;previewDigest:string;items:BatchPreviewItem[]}
+function batchSummary(items:readonly BatchPreviewItem[]):DockDiscoveryCounts{
+ return {
+  total:items.length,
+  ready:items.filter(x=>x.status==='ready').length,
+  conflict:items.filter(x=>x.status==='conflict').length,
+  admitted:items.filter(x=>x.status==='admitted').length,
+  deferred:items.filter(x=>x.status==='deferred').length,
+  macOnly:items.filter(x=>x.status==='deferred'&&x.reason==='mac_review_required').length,
+  multipleMac:0,
+ }
+}
+function MacReviewPanel({b,batch,items,onReviewed}:{b:DockBase;batch:BatchPreview;items:readonly BatchPreviewItem[];onReviewed:()=>void}){
+ const [notes,setNotes]=useState<Record<string,string>>({})
+ const c=useCommand(b,onReviewed)
+ return <OpsDisclosure className="cluskit-dock-form" title={`待人工复核的仅 MAC 候选（${items.length} 台）`}>
+  <Info>以下候选未采集到整机序列号或 UUID，仅凭单网卡 MAC 不能自动信任，须填写人工现场核验依据后单独纳管。</Info>
+  <ul className="cluskit-dock-rows">{items.map(item=>{
+   const note=(notes[item.candidateId]??'').trim()
+   return <li key={item.candidateId}>
+    <span>{item.displayName}<small> · {item.primary.value}</small></span>
+    <Input maxLength={400} placeholder="输入机柜位置/资产标签等人工核验依据" value={notes[item.candidateId]??''}
+     onChange={e=>{const v=e.currentTarget.value;setNotes(old=>({...old,[item.candidateId]:v}))}}/>
+    <ConfirmAction variant="outline" size="sm" disabled={b.quarantined||c.busy||!note}
+     confirmation={{title:'人工复核仅 MAC 候选',description:`确认已通过人工核验「${item.displayName}」（${item.primary.value}）：${note}`,confirmLabel:'确认复核纳管',key:JSON.stringify([batch.batchId,batch.previewDigest,item.candidateId,note])}}
+     onConfirm={()=>void c.run('cluskit.ledger/reviewUnpairedMac',{batchId:batch.batchId,previewDigest:batch.previewDigest,candidateId:item.candidateId,evidenceNote:note})}>确认复核纳管</ConfirmAction>
+   </li>
+  })}</ul>
+  <Feedback value={c.message}/>
+ </OpsDisclosure>
+}
 function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
  const origin=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target)
  const plans=useRead<DiscoveryPlan[]>(b,'cluskit.ledger/listDiscoveryPlans',{})
  const [plan,setPlan]=useState('')
  const [device,setDevice]=useState<'node'|'switch'>('node'),[name,setName]=useState('')
+ const [scanState,setScanState]=useState<{planId:string;revision:number;leaseId:string;poll:number;timedOut:boolean}|null>(null)
+ const [batchState,setBatchState]=useState<BatchPreview|null>(null)
  const reload=()=>{plans.refresh();origin.refresh();refresh()}
+ const reloadRef=useRef(reload);reloadRef.current=reload
+ useLayoutEffect(()=>{
+  if(!b.visible||b.signal.aborted||typeof window==='undefined')return
+  const onUpdate=()=>reloadRef.current()
+  window.addEventListener('focus',onUpdate)
+  window.addEventListener('cluskit:discovery-plans-changed',onUpdate)
+  return ()=>{window.removeEventListener('focus',onUpdate);window.removeEventListener('cluskit:discovery-plans-changed',onUpdate)}
+ },[b.visible,b.signal])
  const c=useCommand(b,reload)
- const link=origin.value?.discovery
+ const link=origin.value?.discovery,linked=link&&link.state!=='blocked'?link:undefined
+ const linkBatchId=linked&&'batchId'in linked?linked.batchId:undefined
+ const linkMacOnly=linked&&'counts'in linked?linked.counts.macOnly:0
+ const linkState=linked?.state
  const [changed,stale]=useState(false),[checkOriginal,pending]=useState(false)
  // The daemon can settle after scanNow returns. Briefly refresh only the
  // local task projection, never redispatch or poll a remote tool from UI.
- const waiting=link?.state==='waiting'&&!link.scopeMismatch?link.requestKey:null
+ const waiting=linked?.state==='waiting'&&!linked.scopeMismatch?linked.requestKey:null
  const watch=useRef({key:waiting,reads:0})
  useLayoutEffect(()=>{
   if(watch.current.key!==waiting)watch.current={key:waiting,reads:0}
@@ -917,14 +974,40 @@ function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
   },1000)
   return ()=>clearTimeout(timer)
  },[waiting,b.visible,b.signal,origin.loading,origin.error,origin.refresh])
+ const picked=plans.value?.find(p=>p.planId===(linked?.planId??plan))
+ const directBatchId=scanState&&scanState.planId===picked?.planId&&scanState.revision===picked?.revision?scanState.leaseId:undefined
+ const activeBatchId=linkBatchId??directBatchId
+ useLayoutEffect(()=>{
+  if(!b.visible||b.signal.aborted||!activeBatchId)return
+  const needLink=!!linkBatchId&&(linkMacOnly>0||linkState==='ready')&&batchState?.batchId!==linkBatchId
+  const needDirect=!linked&&!!scanState&&activeBatchId===scanState.leaseId&&!scanState.timedOut&&batchState?.batchId!==scanState.leaseId
+  if(!needLink&&!needDirect)return
+  const ac=new AbortController(),sig=AbortSignal.any([ac.signal,b.signal])
+  const attempt=scanState?.poll??0
+  const delay=needDirect&&attempt>0?1500:0
+  const timer=setTimeout(()=>{
+   void b.call<BatchPreview>('cluskit.ledger/previewDiscoveryBatch',{batchId:activeBatchId},sig).then(res=>{
+    if(sig.aborted)return
+    setBatchState(res)
+    if(needDirect){origin.refresh();refresh()}
+   },()=>{
+    if(sig.aborted||!needDirect)return
+    if(attempt+1>=15)setScanState(s=>s&&s.leaseId===activeBatchId?{...s,timedOut:true}:s)
+    else setScanState(s=>s&&s.leaseId===activeBatchId?{...s,poll:attempt+1}:s)
+   })
+  },delay)
+  return ()=>{clearTimeout(timer);ac.abort()}
+ },[b,b.visible,b.signal,activeBatchId,linkBatchId,linkMacOnly,linkState,linked,scanState,batchState?.batchId,origin.refresh,refresh])
  if(origin.error||!origin.value)return <Wait read={origin}/>
  if(link?.state==='blocked')return <Info>原计划、范围或来源不能核实，未发起新发现。</Info>
- const picked=plans.value?.find(p=>p.planId===(link?.planId??plan))
- const current=!!picked&&picked.enabled===!link?.manualOnly&&(!link||picked.name===link.name&&picked.revision===link.revision&&picked.sourceKind==='inband_ssh'&&
+ const current=!!picked&&(!link?picked.reviewState!=='needs_review':picked.enabled===!link.manualOnly&&picked.name===link.name&&picked.revision===link.revision&&picked.sourceKind==='inband_ssh'&&
   picked.connectionId===link.connectionId&&picked.review?.revision===link.connectionRevision&&picked.reviewState!=='needs_review'&&
   picked.scope&&Object.keys(picked.scope).join()==='targets'&&JSON.stringify(picked.scope.targets)===JSON.stringify(link.targets??[link.target]))
  const busy=origin.loading||plans.loading||plans.error||b.quarantined||c.busy
  const details=link?'「'+link.name+'」第 '+link.revision+' 版 · '+link.source+'（连接版本 '+link.connectionRevision+'） · '+(link.targets?'带内 '+link.targets.length+' 个目标（按已审核计划顺序）：'+link.targets.join('、'):'带内单目标 '+link.target)+(link.manualOnly?' · 只读一次，定时发现保持停用':''):''
+ const activeBatch=batchState&&batchState.batchId===activeBatchId?batchState:null
+ const directCounts=activeBatch?batchSummary(activeBatch.items):null
+ const macItems=activeBatch?activeBatch.items.filter(x=>x.status==='deferred'&&x.reason==='mac_review_required'):[]
  async function submit(){
   if(!picked||!current||busy||changed||checkOriginal||link?.state==='blocked')return
   if(link){
@@ -936,14 +1019,19 @@ function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
    }
   }
   if(link)pending(true)
-  await c.run('cluskit.ledger/scanNow',{planId:picked.planId,revision:picked.revision,...link?{requestKey:link.requestKey}:{}},{withKey:!link})
+  const receipt=await c.run<{leaseId:string;planId:string;state:string}>('cluskit.ledger/scanNow',{planId:picked.planId,revision:picked.revision,...link?{requestKey:link.requestKey}:{}},{withKey:!link})
+  if(!link&&receipt?.leaseId){
+   setBatchState(null)
+   setScanState({planId:picked.planId,revision:picked.revision,leaseId:receipt.leaseId,poll:0,timedOut:false})
+  }
  }
  return <Box title="发现与手工入库">
   {plans.value?<>{link?<><Info>{details}</Info>
    <Info>只读发现与纳管分开确认。不会自动答复任务中的问题。</Info></>:<>
    <ul className="cluskit-dock-rows">{plans.value.map(p=><li key={p.planId}><span>{p.name}{p.cronExpr&&<small> · {p.cronExpr}</small>}</span><Tag label={p.enabled?'已开启':'已停用'}/></li>)}</ul>
+   <div className="cluskit-dock-actions"><Button size="sm" variant="outline" disabled={plans.loading||busy} onClick={reload}>刷新计划</Button></div>
    {!plans.value.length&&<Info>没有已登记的定时发现计划；连接和授权在「Cluskit 运维」中管理。</Info>}
-   {plans.value.length>0&&<DshSelect className="cluskit-dock-choice" label="按计划发现" value={plan} onChange={setPlan}
+   {plans.value.length>0&&<DshSelect className="cluskit-dock-choice" label="按计划发现" value={plan} onChange={v=>{setPlan(v);setBatchState(null);setScanState(null)}}
     options={[{value:'',label:'选择现有计划'},...plans.value.map(p=>({value:p.planId,label:p.name}))]}/>}</>}
    {changed||link&&!current?<Info>任务或计划已变化，请回到原任务重新核对。</Info>:
     link?.state==='waiting'||link?.state==='review'&&checkOriginal?<><Info>{link?.state==='waiting'&&link.scopeMismatch?'回执未能逐项核对计划目标，未生成候选。':'尚无确定结果。'}请只查询原请求，不要重复提交。</Info>
@@ -951,9 +1039,21 @@ function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
     link?.state==='settled'?<DiscoverySummary counts={link.counts}/>:
     link?.state==='ready'?<><DiscoverySummary counts={link.counts}/><Button size="sm" variant="outline" disabled={busy} onClick={()=>void c.run('cluskit.ui/offerCard',
      {sessionId:b.target.sessionId,action:'cluskit.discovery.review',batchId:link.batchId},{withKey:false})}>在会话中复核本次候选</Button></>:
-    plans.value.length>0&&<ConfirmAction variant="outline" size="sm" disabled={!current||busy}
-     confirmation={{title:'发起即时发现',description:details||'仅在选定计划限定的范围内执行只读发现。',confirmLabel:link?.manualOnly?'确认发现一次':'确认发现',key:JSON.stringify([picked?.planId,picked?.revision,link])}}
-     onConfirm={()=>void submit()}>发起一次即时发现</ConfirmAction>}
+    <>
+     {!link&&directBatchId&&!directCounts&&<>
+      <Info>{scanState?.timedOut?'暂未取得扫描批次结果，可稍后点击查询。':'正在执行只读发现并等待回执…'}</Info>
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>setScanState(s=>s&&s.leaseId===directBatchId?{...s,timedOut:false,poll:0}:s)}>查询本次发现回执</Button>
+     </>}
+     {!link&&directCounts&&directBatchId&&<>
+      <DiscoverySummary counts={directCounts}/>
+      {(directCounts.ready>0||directCounts.conflict>0)&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>void c.run('cluskit.ui/offerCard',
+       {sessionId:b.target.sessionId,action:'cluskit.discovery.review',batchId:directBatchId},{withKey:false})}>在会话中复核本次候选</Button>}
+     </>}
+     {plans.value.length>0&&<ConfirmAction variant="outline" size="sm" disabled={!current||busy}
+      confirmation={{title:'发起即时发现',description:details||'仅在选定计划限定的范围内执行只读发现。',confirmLabel:link?.manualOnly?'确认发现一次':'确认发现',key:JSON.stringify([picked?.planId,picked?.revision,link])}}
+      onConfirm={()=>void submit()}>发起一次即时发现</ConfirmAction>}
+    </>}
+   {activeBatch&&macItems.length>0&&<MacReviewPanel b={b} batch={activeBatch} items={macItems} onReviewed={()=>{setBatchState(null);if(scanState)setScanState(s=>s?{...s,timedOut:false,poll:0}:null);reload()}}/>}
   </>:<Wait read={plans}/>}
   <OpsDisclosure className="cluskit-dock-form" title="手工录入离线资产">
    <DshSelect label="设备类型" value={device} onChange={setDevice}
@@ -968,6 +1068,7 @@ function Discovery({b,refresh}:{b:DockBase;refresh:()=>void}){
 }
 export function DockTopologyPage({b}:{b:DockBase}){
  const [filter,setFilter]=useState(''),[cursor,setCursor]=useState<string|null>(null),[selected,setSelected]=useState('')
+ const scope=useSyncExternalStore(b.assistantStore?.subscribe??noSubscription,b.assistantStore?.snapshot??noSnapshot,b.assistantStore?.snapshot??noSnapshot)
  const read=useRead<TopologyData>(b,'cluskit.ui/dockTopology',{sessionId:b.target.sessionId,limit:40,...filter?{filterState:filter}:{},...cursor?{cursor}:{}})
  const g=read.value
  return <>
@@ -983,6 +1084,7 @@ export function DockTopologyPage({b}:{b:DockBase}){
      {g.activeHolds.some(h=>h.objectRef===x.objectRef)?' · 已占用':''}</small></span><AssetTag state={x.lifecycleState}/>
      <Button variant="outline" size="sm" aria-expanded={selected===x.objectRef} onClick={()=>setSelected(v=>v===x.objectRef?'':x.objectRef)}>查看详情</Button>
      {selected===x.objectRef&&Object.hasOwn(assetNames,x.lifecycleState)&&<Identity b={b} asset={{ref:x.objectRef,name:x.displayName,kind:x.kind,state:x.lifecycleState as AssetState}}
+      generation={g.recoveryGeneration??scope?.data?.recovery.generation}
       review={{revision:x.revision,topology:g.topologyRevision,refresh:read.refresh,disabled:read.loading||read.error}}/>}
     </li>)}</ul>
     {!g.items.length&&<Info>没有符合当前筛选的资产。</Info>}

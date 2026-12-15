@@ -18,7 +18,13 @@ export interface AssistantInput {
  priorOwnership:{taskId:string;status:string;controlIntent:string;releaseReason:string|null}[]
  parentInputId?:string;intentId?:string;originSpan?:{start:number;end:number}
 }
-export type AssistantDecisionKind='answer'|'reply'|'accept'|'attach'|'query'|'control'|'revise'|'clarify'|'ignore'|'unavailable'
+export type AssistantDecisionKind='answer'|'reply'|'chat'|'accept'|'attach'|'query'|'control'|'revise'|'clarify'|'ignore'|'unavailable'
+export interface ChatJob {
+ jobId:string;sessionId:string;inputId:string;intentId?:string;messageId:string;
+ userContent:string;history:{role:'user'|'assistant';text:string}[];
+ modelRef:string;policyRevision:number;generation:number;state:'queued'|'running'|'completed'|'failed'|'cancelled';
+ errorCode?:string;replyText?:string;createdAt:number;updatedAt:number;completedAt?:number
+}
 export interface AssistantIntentDecision {
  kind:AssistantDecisionKind;quote:string;span?:{start:number;end:number};
  benchmarkDraft?:true;questionId?:string;expectedVersion?:number;
@@ -276,6 +282,7 @@ export class AssistantInbox {
    }
    const results:DecisionResult[]=[],decisionId=randomUUID()
    const replies:{sid:string;inputId:string;taskId:string|undefined;content:string;messageId:string|undefined}[]=[]
+   const chatJobs:{jobId:string;sid:string;inputId:string;intentId:string|undefined;messageId:string;userContent:string;historyJson:string;modelRef:string;policyRevision:number;generation:number}[]=[]
    let expanded=0
    for(const entry of q.decisions){
     try{
@@ -302,12 +309,16 @@ export class AssistantInbox {
     }
     for(const range of ranges){
     let choice=range.proposal
-    if(!['answer','reply','accept','attach','query','control','revise','clarify','ignore','unavailable'].includes(choice.kind))throw Error('invalid_assistant_decision')
+    if(!['answer','reply','chat','accept','attach','query','control','revise','clarify','ignore','unavailable'].includes(choice.kind))throw Error('invalid_assistant_decision')
     if(choice.kind!=='answer'&&(choice.questionId!==undefined||choice.expectedVersion!==undefined))throw Error('invalid_assistant_decision')
     if(original.referenceTaskId&&(choice.kind==='accept'||choice.taskId!==undefined&&choice.taskId!==original.referenceTaskId))throw Error('assistant_reference_mismatch')
     if(choice.kind==='reply'){
      if(Object.keys(choice).some(k=>!['inputId','kind','quote','span','reply'].includes(k)))throw Error('invalid_assistant_decision')
      bounded(choice.reply,16*1024)
+    }
+    if(choice.kind==='chat'){
+     if(Object.keys(choice).some(k=>!['inputId','kind','quote','span'].includes(k)))throw Error('invalid_assistant_decision')
+     if(original.referenceTaskId||original.materialIds.length)throw Error('invalid_assistant_decision')
     }
     const materialIds=[...(choice.materialIds??(legacy||typeof r.parent_input_id==='string'||proposals.length===1?original.materialIds:[]))]
     if(new Set(materialIds).size!==materialIds.length||materialIds.some(id=>!original.materialIds.includes(id)))throw Error('material_scope_denied')
@@ -432,6 +443,42 @@ export class AssistantInbox {
        requestKey:'router-answer:'+actualId,expectedRevision:Number(t.revision),expectedControlRevision:Number(t.control_revision)},now,{fromInbox:true})
       reply=t.control_intent==='pause'?'答复已保存，任务仍处于暂停状态。':result.successorRunId?'答复已保存，任务将继续处理。':'答复已保存，正在等待其他条件。'
      }
+    }else if(choice.kind==='chat'){
+     const policy=d.prepare("SELECT mode,router_model_ref,worker_model_ref,revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()
+      ??d.prepare('SELECT mode,router_model_ref,worker_model_ref,revision FROM model_routing_policies WHERE is_active_assistant=1').get()
+     const modelRef=policy?.mode==='deterministic_only'?null:policy?.mode==='single_model'?policy.worker_model_ref:(policy?.worker_model_ref??policy?.router_model_ref)
+     if(typeof modelRef!=='string'||!modelRef)throw Error('ops_model_policy_not_enabled')
+     const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
+     const cutoff=d.prepare('SELECT rowid FROM assistant_triggers WHERE trigger_id=?').get(r.trigger_id!)?.rowid??Number.MAX_SAFE_INTEGER
+     const recent=d.prepare(`SELECT p.kind,p.content FROM assistant_projection_outbox p
+      LEFT JOIN assistant_inputs pi ON pi.input_id=p.input_id
+      LEFT JOIN assistant_triggers pt ON pt.trigger_id=pi.trigger_id
+      WHERE ${assistantObjectScopeSql('projection','p.projection_id')}
+       AND p.kind IN ('input','reply') AND coalesce(pt.rowid,0)<?
+      ORDER BY p.rowid DESC LIMIT 12`).all(String(r.session_id),cutoff).reverse()
+     const history:{role:'user'|'assistant';text:string}[]=[]
+     let historyBytes=2
+     for(const row of recent){
+      const text=typeof row.content==='string'?row.content:''
+      if(!text.trim()||Buffer.byteLength(text)>4096)continue
+      const entry={role:(row.kind==='input'?'user':'assistant') as 'user'|'assistant',text}
+      const nextBytes=Buffer.byteLength(JSON.stringify(entry))+1
+      if(historyBytes+nextBytes>12*1024)break
+      history.push(entry);historyBytes+=nextBytes
+     }
+     const single=q.decisions.length===1&&ranges.length===1
+     chatJobs.push({
+      jobId:'chat-'+digest(actualId+':'+q.requestKey),
+      sid:String(r.session_id),
+      inputId:actualId,
+      intentId,
+      messageId:single?this.replyMessageId(q.requestKey):this.replyMessageId(q.requestKey+':'+actualId),
+      userContent:choice.quote,
+      historyJson:JSON.stringify(history),
+      modelRef,
+      policyRevision:Number(policy!.revision),
+      generation:gen,
+     })
     }else if(choice.kind==='query'){
      if(!choice.querySnapshotId||!this.queryResolver)throw Error('assistant_query_snapshot_required')
      const snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId,...original.referenceTaskId?{referenceTaskId:original.referenceTaskId}:{}})
@@ -464,6 +511,11 @@ export class AssistantInbox {
    // also gets a source, including the stable suffix for identical names.
    for(const {sid,inputId,taskId,content,messageId} of replies){
     enqueue(d,sid,inputId,'reply',taskId?taskMessageIn(d,taskId,content):content,now,messageId)
+   }
+   for(const job of chatJobs){
+    d.prepare(`INSERT INTO assistant_chat_jobs(job_id,session_id,input_id,intent_id,message_id,user_content,history_json,model_ref,policy_revision,generation,state,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,'queued',?,?) ON CONFLICT(input_id) DO NOTHING`)
+     .run(job.jobId,job.sid,job.inputId,job.intentId??null,job.messageId,job.userContent,job.historyJson,job.modelRef,job.policyRevision,job.generation,now,now)
    }
    // Deferral and the decision share one commit. A crash before marking
    // the epoch applied cannot silently requeue an unresolved fragment.
@@ -571,4 +623,76 @@ export class AssistantInbox {
   d.prepare('UPDATE assistant_projection_deliveries SET projected_at=? WHERE projection_id=? AND display_session_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!)
   d.prepare('UPDATE assistant_projection_outbox SET projected_at=? WHERE projection_id=? AND session_id=? AND message_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!,messageId)
  })}
+ private chatJobRow(r:Row):ChatJob {
+  return {
+   jobId:String(r.job_id),sessionId:String(r.session_id),inputId:String(r.input_id),
+   ...typeof r.intent_id==='string'?{intentId:r.intent_id}:{},
+   messageId:String(r.message_id),userContent:String(r.user_content),
+   history:JSON.parse(String(r.history_json)) as {role:'user'|'assistant';text:string}[],
+   modelRef:String(r.model_ref),policyRevision:Number(r.policy_revision),generation:Number(r.generation),
+   state:r.state as ChatJob['state'],
+   ...typeof r.error_code==='string'?{errorCode:r.error_code}:{},
+   ...typeof r.reply_text==='string'?{replyText:r.reply_text}:{},
+   createdAt:Number(r.created_at),updatedAt:Number(r.updated_at),
+   ...typeof r.completed_at==='number'?{completedAt:r.completed_at}:{},
+  }
+ }
+ pendingChatJobs(sessionId:string,limit=8):ChatJob[]{
+  if(!Number.isSafeInteger(limit)||limit<1||limit>16)throw Error('invalid_assistant_page')
+  return this.db.readTx(d=>{
+   assertLogicalSourceIn(d,sessionId)
+   const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
+   return d.prepare(`SELECT j.* FROM assistant_chat_jobs j WHERE ${assistantObjectScopeSql('input','j.input_id')}
+    AND j.state='queued' AND j.generation=? ORDER BY j.created_at,j.job_id LIMIT ?`).all(sessionId,gen,limit).map(r=>this.chatJobRow(r))
+  })
+ }
+ claimChatJob(jobId:string,generation:number):ChatJob|undefined{
+  requireKey(jobId)
+  return this.db.writeTx(d=>{
+   live(d)
+   const now=this.now()
+   const updated=d.prepare("UPDATE assistant_chat_jobs SET state='running',updated_at=? WHERE job_id=? AND state='queued' AND generation=?").run(now,jobId,generation)
+   if(updated.changes!==1)return undefined
+   const row=d.prepare('SELECT * FROM assistant_chat_jobs WHERE job_id=?').get(jobId)
+   return row?this.chatJobRow(row):undefined
+  })
+ }
+ completeChatJob(jobId:string,generation:number,replyText:string):boolean{
+  requireKey(jobId);bounded(replyText,16*1024)
+  return this.db.writeTx(d=>{
+   live(d)
+   const row=d.prepare("SELECT * FROM assistant_chat_jobs WHERE job_id=? AND state='running' AND generation=?").get(jobId,generation)
+   if(!row)return false
+   const now=this.now()
+   d.prepare("UPDATE assistant_chat_jobs SET state='completed',reply_text=?,updated_at=?,completed_at=? WHERE job_id=?").run(replyText,now,now,jobId)
+   enqueue(d,String(row.session_id),String(row.input_id),'reply',replyText,now,String(row.message_id))
+   return true
+  })
+ }
+ failChatJob(jobId:string,generation:number,errorCode:string,fallbackReply?:string):boolean{
+  requireKey(jobId)
+  const code=/^[a-z_]{2,96}$/u.test(errorCode)?errorCode:'chat_worker_failed'
+  return this.db.writeTx(d=>{
+   const row=d.prepare("SELECT * FROM assistant_chat_jobs WHERE job_id=? AND state IN ('queued','running')").get(jobId)
+   if(!row)return false
+   const now=this.now()
+   d.prepare("UPDATE assistant_chat_jobs SET state='failed',error_code=?,updated_at=?,completed_at=? WHERE job_id=?").run(code,now,now,jobId)
+   if(fallbackReply&&Number(row.generation)===generation){
+    bounded(fallbackReply,4096)
+    enqueue(d,String(row.session_id),String(row.input_id),'reply',fallbackReply,now,String(row.message_id))
+   }
+   return true
+  })
+ }
+ recoverChatJobs():number{
+  return this.db.writeTx(d=>{
+   const now=this.now()
+   const rows=d.prepare("SELECT job_id,session_id,input_id,message_id,generation FROM assistant_chat_jobs WHERE state='running'").all()
+   for(const r of rows){
+    d.prepare("UPDATE assistant_chat_jobs SET state='failed',error_code='owner_restarted',updated_at=?,completed_at=? WHERE job_id=?").run(now,now,r.job_id!)
+    enqueue(d,String(r.session_id),String(r.input_id),'reply','回复生成因重启中断，请重新发送或重试。',now,String(r.message_id))
+   }
+   return rows.length
+  })
+ }
 }

@@ -78,6 +78,7 @@ test('助手轨迹：跨页保位、真实新增、旧计划从全量筛选，�
   try{
    await openWithAuth(second,context,host,false)
    await second.getByTestId('cluskit-assistant-entry').click()
+   await second.locator('.cluskit-panel [data-conversation-tabs]').getByText(/^(聊天|对话|消息|Chat)$/u).click()
    await second.locator('.cluskit-composer [data-composer-input][contenteditable="true"]').fill('新增的只读问题')
    await second.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
    await expect(second.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toHaveText('')

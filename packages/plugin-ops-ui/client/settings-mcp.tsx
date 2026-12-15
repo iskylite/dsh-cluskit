@@ -239,26 +239,44 @@ function Debug({connection,tool,invoke,onClose}:{connection:ConnectionRow;tool:T
 }
 
 function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:ConnectionRow;tool:ToolRow;connection:ConnectionHandle;invoke:Invoke;onSaved:()=>void;onClose:()=>void}){
- const [effect,setEffect]=useState(''),[action,setAction]=useState(tool.toolName),[target,setTarget]=useState('targets'),[risk,setRisk]=useState(tool.destructiveHint?'destructive':'write')
- const [identity,setIdentity]=useState<{sessionId:string;revision:number}>(),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const schemaProps=tool.inputSchema&&typeof tool.inputSchema==='object'&&!Array.isArray(tool.inputSchema)?(tool.inputSchema as {properties?:unknown}).properties:undefined
+ const defaultTarget=schemaProps&&typeof schemaProps==='object'&&!Array.isArray(schemaProps)
+  ?(Object.hasOwn(schemaProps,'targets')?'targets':Object.hasOwn(schemaProps,'nodes')?'nodes':'targets'):'targets'
+ const [effect,setEffect]=useState(''),[action,setAction]=useState(tool.toolName),[target,setTarget]=useState(defaultTarget),[risk,setRisk]=useState(tool.destructiveHint?'destructive':'write')
+ const [identity,setIdentity]=useState<{sessionId:string;revision:number}>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[needsAssistant,setNeedsAssistant]=useState(false),[activating,setActivating]=useState(false)
  const [bindings,setBindings]=useState<ActionAuthorityState['bindings']>([])
  const [servingPreview,setServingPreview]=useState<{definition:ActionBindingDefinition;previewDigest:string}|null>(null),[previewing,setPreviewing]=useState(false)
  const servingRequest=useRef(new OwnerRequest<Record<string,unknown>>())
  const serving=effect==='serving_online'||effect==='serving_offline',servingKind=effect==='serving_online'?'online':'offline',frozen=servingRequest.current.pending
  const life=useRef<AbortController|undefined>(undefined),request=useRef<{body:string;key:string}|undefined>(undefined),formId=useId()
- useEffect(()=>{const c=new AbortController();life.current=c
-  void connection.rpc.call('/api','cluskit.ui/state',{args:{request:{}}},c.signal).then(async r=>{
-   if(c.signal.aborted)return
+ const loadIdentity=useCallback(async(signal:AbortSignal)=>{
+  try{
+   const r=await connection.rpc.call('/api','cluskit.ui/state',{args:{request:{}}},signal)
+   if(signal.aborted)return
    const state=r.ok?r.value as {assistantSessionId?:string;bindingRevision?:number}:undefined
-   if(!state?.assistantSessionId||!state.bindingRevision){setError('请先打开运维助手，再审核工具。');return}
-   const reviewed=await connection.rpc.call('/api','cluskit.ui/assistantActions',{args:{request:{sessionId:state.assistantSessionId}}},c.signal)
-   if(c.signal.aborted)return
+   if(!state?.assistantSessionId||!state.bindingRevision){
+    setNeedsAssistant(true);setError('请先打开或初始化运维助手，再审核工具。');return
+   }
+   const reviewed=await connection.rpc.call('/api','cluskit.ui/assistantActions',{args:{request:{sessionId:state.assistantSessionId}}},signal)
+   if(signal.aborted)return
    if(!reviewed.ok){setError('已有审核记录未能读取，请重新打开审核。');return}
+   setNeedsAssistant(false);setError('')
    setBindings((reviewed.value as ActionAuthorityState).bindings)
    setIdentity({sessionId:state.assistantSessionId,revision:state.bindingRevision})
-  }).catch(()=>{if(!c.signal.aborted)setError('当前助手身份未确认，请重新打开审核。')})
-  return ()=>c.abort()
+  }catch{if(!signal.aborted)setError('当前助手身份未确认，请重新打开审核。')}
  },[connection])
+ useEffect(()=>{const c=new AbortController();life.current=c;void loadIdentity(c.signal);return ()=>c.abort()},[loadIdentity])
+ const activateAssistant=async()=>{
+  if(activating||busy||!life.current)return
+  setActivating(true);setError('')
+  try{
+   const opened=await connection.rpc.call('/api','cluskit.ui/openAssistant',{args:{request:{}}},life.current.signal)
+   if(life.current.signal.aborted)return
+   if(!opened.ok){setError('运维助手初始化未完成，请先从侧栏打开「运维助手」后再审核。');return}
+   await loadIdentity(life.current.signal)
+  }catch(e){if(!life.current?.signal.aborted)setError(message(e))}
+  finally{if(!life.current?.signal.aborted)setActivating(false)}
+ }
  useEffect(()=>{
   if(frozen)return
   setServingPreview(null)
@@ -298,17 +316,21 @@ function SemanticReview({row,tool,connection,invoke,onSaved,onClose}:{row:Connec
   }catch(e){if(!life.current?.signal.aborted)setError(message(e))}
   finally{if(!life.current?.signal.aborted)setBusy(false)}
  }
- return <Dialog title="审核工具语义" onClose={onClose} busy={busy} footer={
-  <div className="ckm-actions"><Button type="button" variant="outline" disabled={busy} onClick={onClose}>取消</Button><Button type="submit" form={formId} variant="primary" disabled={busy||!identity}>{busy?'正在发布…':'确认审核并发布能力'}</Button></div>
+ return <Dialog title="审核工具语义" onClose={onClose} busy={busy||activating} footer={
+  <div className="ckm-actions"><Button type="button" variant="outline" disabled={busy||activating} onClick={onClose}>取消</Button><Button type="submit" form={formId} variant="primary" disabled={busy||activating||!identity}>{busy?'正在发布…':'确认审核并发布能力'}</Button></div>
  }>
-  <form id={formId} method="post" aria-label="工具语义审核" onSubmit={e=>{e.preventDefault();void submit()}} aria-busy={busy}>
+  <form id={formId} method="post" aria-label="工具语义审核" onSubmit={e=>{e.preventDefault();void submit()}} aria-busy={busy||activating}>
+   {needsAssistant&&!identity&&<div className="ckm-alert" role="alert"><p>当前尚未初始化运维助手，因此还不能保存能力审核。初始化助手不会发送模型请求，也不会启用任何工具权限。</p>
+    <Button type="button" size="sm" variant="outline" disabled={busy||activating} onClick={()=>void activateAssistant()}>{activating?'正在初始化…':'立即初始化运维助手'}</Button></div>}
+   {error&&!needsAssistant&&<p className="ckm-alert" role="status">{error}</p>}
    <p>{row.name} · {tool.toolName}</p>
    {tool.description&&<p className="ckm-help">服务提供的说明 · {tool.description}</p>}
    <p>审核整个工具及全部参数范围。提供方提示仅供参考，发布能力不会启动设备动作。</p>
    <p>提供方提示：{tool.destructiveHint?'破坏性':tool.readOnlyHint?'只读':'写入或未声明'}。</p>
    <div className="ckm-fields"><label className="ckm-field"><span>实际影响</span><DshSelect label="实际影响" value={effect} options={[{value:'read',label:'整个工具只读取证'},{value:'device_write',label:'设备动作，逐次批准'},...row.tools.some(t=>t.toolName==='clus_tool_schema')?[{value:'benchmark',label:'Cluskit 基准测试，二次确认'},{value:'serving_online',label:'Slurm 节点服务准入，二次确认'},{value:'serving_offline',label:'Slurm 节点摘流量，二次确认'}]:[]]} disabled={busy||frozen} onChange={v=>{setEffect(v);setError('')}}/></label>
     <label className="ckm-field"><span>能力名称</span><SettingsInput name="action" value={serving?'serving.'+servingKind:action} maxLength={120} required readOnly={busy||serving||frozen} onChange={e=>setAction(e.currentTarget.value)}/></label>
-    {effect==='device_write'&&<><label className="ckm-field"><span>目标对象数组字段</span><SettingsInput name="targetField" value={target} maxLength={128} required readOnly={busy} onChange={e=>setTarget(e.currentTarget.value)}/></label>
+    {effect==='device_write'&&<><label className="ckm-field"><span>目标对象/节点字段</span><SettingsInput name="targetField" value={target} maxLength={128} required readOnly={busy} onChange={e=>setTarget(e.currentTarget.value)}/></label>
+     <p className="ckm-help">填写参数中的目标字段名，支持对象引用数组（如 targets）或逗号分隔节点地址字符串（如 nodes）。</p>
      <label className="ckm-field"><span>风险</span><DshSelect label="风险" value={risk} options={[{value:'write',label:'写入'},{value:'destructive',label:'破坏性，二次确认'}]} disabled={busy} onChange={setRisk}/></label>
      <p>仅执行一次；失联后人工核对。当前适配器没有接入自动查证、取消或回滚。</p></>}
     {effect==='benchmark'&&<p>将固定基准测试调用与原键查证。取消能力以发布后的审核记录为准；取消回执不代表退出，质量验收与回滚仍须独立核对。</p>}

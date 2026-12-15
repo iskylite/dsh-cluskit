@@ -158,6 +158,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
    await call<{planId:string;revision:number}>('cluskit.ledger/saveDiscoveryPlan',c.signal,review)
    if(c.signal.aborted)return
    setDraft(null);setConflict(null);reset();setNote(review.enabled?'计划已保存，按所选时区和时间运行。此次保存未发起即时发现。':'计划已保存为停用。未发起发现。')
+   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('cluskit:discovery-plans-changed'))
    try{const v=await read(c.signal);if(!c.signal.aborted)setData(v)}catch{if(!c.signal.aborted)setError('已保存，但未能刷新列表。')}
   }catch(e){
    if(c.signal.aborted)return

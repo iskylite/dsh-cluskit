@@ -36,12 +36,14 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  const {registerWorker:_worker,...routerManifest}=manifest
  ctx.provide('rsiEval',{manifest:routerManifest})
  const sent:any[]=[],created:any[]=[]
- let sequence=0,mode:'ignore'|'pause'|'attach'|'revise'|'timeout'|'intermediate'|'intermediateUnknown'|'intermediateTruncated'|'intermediateEmpty'|'business'|'independent'|'dependent'|'text'|'empty'|'truncated'|'light'|'discussion'|'accept'|'invalid'|'span-correct'|'query'|'mixed'|'hold'='accept',target='',release:(()=>void)|undefined,entered:(()=>void)|undefined
+ let sequence=0,mode:'ignore'|'pause'|'attach'|'revise'|'timeout'|'intermediate'|'intermediateUnknown'|'intermediateTruncated'|'intermediateEmpty'|'business'|'independent'|'dependent'|'text'|'empty'|'truncated'|'light'|'discussion'|'accept'|'invalid'|'span-correct'|'query'|'mixed'|'hold'|'chat-triage'='accept',target='',release:(()=>void)|undefined,entered:(()=>void)|undefined
+ let chatHandler:((o:any)=>AsyncGenerator<any>)|undefined
  class Adapter extends llm.LlmAdapter {
   async listModels(p:string){return Promise.all(['native','manual','worker'].map(id=>this.resolveModel(p,id)))}
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:131072},defaultMaxTokens:4096}}
   async *stream(o:any){
    sent.push(o)
+   if(!o.tools?.length&&chatHandler){yield* chatHandler(o);return}
    if(mode==='timeout'){
     await new Promise<void>(done=>o.signal.addEventListener('abort',()=>done(),{once:true}))
     o.signal.throwIfAborted()
@@ -61,6 +63,11 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
    let name='assistant_router_propose',args:any
    if((mode.startsWith('intermediate')||mode==='query'||mode==='mixed')&&!prior){name='assistant_router_search';args={query:target,limit:16}}
    else if(mode==='light')args={reply:target}
+   else if(mode==='chat-triage'){
+    args={decisions:body.inputs.map((input:any)=>input.content.startsWith('创建任务')
+     ?{inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:input.content.slice(5)||'新任务'}]}
+     :{inputId:input.inputId,intents:[{kind:'chat',quote:input.content}]})}
+   }
    else args={decisions:body.inputs.map((input:any)=>{
     if(mode==='ignore')return {inputId:input.inputId,intents:[{kind:'ignore',quote:input.content}]}
     if(mode==='pause'||mode==='attach'||mode==='revise')return {inputId:input.inputId,intents:[{kind:mode==='pause'?'control':mode,quote:input.content,taskId:target,expectedRevision:1,expectedControlRevision:1,...mode==='pause'?{controlIntent:'pause'}:{}}]}
@@ -93,7 +100,7 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  let host!:ReturnType<typeof installOpsUiHost>
  await ctx.plugin({name:'real-router-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner)}})
  const admit=(messageId:string,content:string,referenceTaskId?:string)=>host.admission.admit({sessionId:'assistant',clientMessageId:messageId,content,...referenceTaskId?{referenceTaskId}:{}})
- return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},
+ return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},setChatHandler:(fn:typeof chatHandler)=>{chatHandler=fn},
   held:()=>new Promise<void>(done=>{entered=done}),release:()=>release?.(),async close(){release?.();await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior;rmSync(home,{recursive:true,force:true})}}
 }
 
@@ -688,5 +695,71 @@ it('runs separate conversation threads and task reference lanes concurrently wit
   const replies=db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
   expect(replies).toContain('分支 B 已即时并发回复。')
   expect(replies).toContain('分支 A 随后也恢复完成。')
+ }finally{await h.close()}
+},15_000)
+
+it('fast-triage Router dispatches concurrent tool-free Chat Workers and task accept without blocking',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  db.runtime.configure({sessionId:'assistant',expectedRevision:1,requestKey:'triage-one-slot',modelSlots:1,maxResident:3,maxCalls:8,maxTokens:131072})
+  let releaseFirst!:()=>void,firstStarted!:()=>void
+  const firstGate=new Promise<void>(r=>{releaseFirst=r})
+  const started=new Promise<void>(r=>{firstStarted=r})
+  const chatCalls:string[]=[]
+  h.setChatHandler(async function*(o:any){
+   expect(o.tools).toEqual([])
+   const raw=o.messages.at(-1).content[0].text as string
+   const text=(()=>{try{return String(JSON.parse(raw).currentQuestion??raw)}catch{return raw}})()
+   chatCalls.push(text)
+   if(text.includes('第一问')){
+    firstStarted()
+    yield {type:'block-start',index:0,blockType:'text'}
+    yield {type:'text-delta',index:0,text:'RDMA 简介第一段。'}
+    await firstGate
+    yield {type:'text-delta',index:0,text:'第二段收尾。'}
+    yield {type:'block-end',index:0,block:{type:'text',text:'RDMA 简介第一段。第二段收尾。'}}
+    yield {type:'finish',reason:{kind:'stop'}}
+    return
+   }
+   if(text.includes('越权工具')){
+    yield {type:'block-start',index:0,blockType:'tool-call'}
+    yield {type:'tool-call-delta',index:0,id:'bad',name:'shell',argumentsDelta:'{}'}
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+    return
+   }
+   yield {type:'block-start',index:0,blockType:'text'}
+   yield {type:'text-delta',index:0,text:'HugePages 即时回复完成。'}
+   yield {type:'block-end',index:0,block:{type:'text',text:'HugePages 即时回复完成。'}}
+   yield {type:'finish',reason:{kind:'stop'}}
+  })
+  h.setMode('chat-triage')
+  h.admit('q1','第一问：解释 RDMA')
+  await started
+  // Even with modelSlots=1 and Chat Worker #1 paused mid-stream, Router triages
+  // Chat Worker #2 and task acceptance immediately without waiting.
+  h.admit('q2','第二问：解释 HugePages')
+  h.admit('t1','创建任务：核对节点 206')
+  await vi.waitFor(()=>{
+   const jobs=db.readTx((d:any)=>d.prepare('SELECT job_id,user_content,state,error_code,reply_text FROM assistant_chat_jobs').all())
+   const midTimeline=db.assistantInbox.timeline('assistant')
+   expect(midTimeline.some((m:any)=>m.kind==='reply'&&m.content==='HugePages 即时回复完成。'),JSON.stringify({jobs,chatCalls,midTimeline,tasks:db.readTx((d:any)=>d.prepare('SELECT title FROM tasks').all())})).toBe(true)
+   expect(db.readTx((d:any)=>d.prepare('SELECT title FROM tasks').all())).toEqual([{title:'核对节点 206'}])
+  },{timeout:3000})
+  // Release first chat worker, also verify tool-attempt fails closed safely.
+  h.admit('bad','越权工具测试')
+  releaseFirst()
+  await h.host.admission.whenIdle()
+  expect(chatCalls).toHaveLength(3)
+  const finalReplies=db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
+  expect(finalReplies).toContain('RDMA 简介第一段。第二段收尾。')
+  expect(finalReplies).toContain('HugePages 即时回复完成。')
+  expect(finalReplies).toContain('消息已保存，但未能生成完整回复。请重试。')
+  const jobStates=db.readTx((d:any)=>d.prepare('SELECT state,error_code FROM assistant_chat_jobs ORDER BY created_at,job_id').all())
+  expect(jobStates.filter((j:any)=>j.state==='completed')).toHaveLength(2)
+  expect(jobStates.filter((j:any)=>j.state==='failed'&&j.error_code==='chat_worker_tool_attempt')).toHaveLength(1)
+  const origins=h.host.admission.timeline('assistant').origins
+  const q1Job=db.readTx((d:any)=>d.prepare("SELECT message_id FROM assistant_chat_jobs WHERE user_content='第一问：解释 RDMA'").get())
+  expect(origins.find((o:any)=>o.messageId===String(q1Job.message_id))?.source).toBe('model')
  }finally{await h.close()}
 },15_000)

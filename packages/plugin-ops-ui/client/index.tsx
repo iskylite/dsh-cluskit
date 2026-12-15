@@ -19,7 +19,7 @@ import {installNewSessionNavigation} from './session-navigation.tsx'
 import {installAssistantMenu} from './assistant-menu.ts'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
-import {referenceTask,type AssistantDraft} from './assistant-composer.tsx'
+import {referenceTask,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
 import {mountAssistantFrame,assistantTitle} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
 import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
@@ -350,6 +350,10 @@ export function apply(ctx:Context){
   }finally{unwatch()}
  }
  ctx.effect(()=>store.subscribe(reconcile),'cluskit: scope-owned conversation mounts')
+ ctx.inject(['inputTriggers' as never],scope=>{
+  const triggers=(scope as unknown as {inputTriggers?:TaskTriggerRegistrar}).inputTriggers
+  if(triggers)return registerAssistantTaskTrigger(triggers,store)
+ })
  ctx.effect(()=>ctx.on('connection/reset',store.refresh),'cluskit: host session reset')
  ctx.effect(()=>()=>{
   locator.clear();store.close()

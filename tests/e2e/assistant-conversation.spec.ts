@@ -328,14 +328,14 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await expect(panel.locator('.cluskit-task-reference')).toContainText('节点编号示例')
   expect(calls).toEqual(beforeReload)
   await todo.getByRole('button',{name:/^任务/}).click()
-  const picker=panel.getByRole('button',{name:'引用任务',exact:true})
   const pickTask=async()=>{
-   await picker.click()
-   await page.getByRole('menuitem',{name:/节点编号示例/}).click()
+   await input.focus()
+   await page.keyboard.press('End')
+   await page.keyboard.type(' @')
+   await panel.locator('.cluskit-composer [data-trigger-menu] [role="option"]').filter({hasText:/节点编号示例/}).first().click()
    await expect(input).toBeFocused()
   }
   await page.getByRole('button',{name:'取消引用'}).click()
-  await expect(picker).toBeVisible()
   await pickTask()
   await send('进度如何？','待验收')
   const answer=page.locator('.cluskit-bubble').filter({hasText:'节点编号示例'}).filter({hasText:'待验收'})

@@ -141,8 +141,8 @@ function BusinessBody({wire,sessionId,decision,open,watch,call}:{wire:Body['prop
 // The native proposal owns one surface (cardId === messageId). Only the
 // owner-bound cardView can supply candidates, versions and allowed verbs.
 // Each visible surface has its own intent; the detail pane shares only locks.
-function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
- source:CardRef;gate:CardReviewGate;open:CardNavigation;watch:Set<CardUpdate>;inPane:()=>boolean;phase?:string|undefined
+function DiscoverySurface({source,gate,open,watch,phase}:{
+ source:CardRef;gate:CardReviewGate;open:CardNavigation;watch:Set<CardUpdate>;phase?:string|undefined
 }){
  const {sessionId,cardId,action}=source
  const [review,set]=useState<CardReview|null>(),[rev,reload]=useState(0),[notice,feedback]=useState('')
@@ -166,7 +166,7 @@ function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
  if(review===undefined)return <p role="status">正在核验卡片来源…</p>
  if(!review)return <p role="status">这条卡片无法核验，未提供可执行操作。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>重新核对</Button></p>
  const {view,uncertain}=review,rows=arr(view.facts.candidates)
- const ready=view.state==='open'&&!uncertain&&!inPane()&&!!view.subject.batchId&&
+ const ready=view.state==='open'&&!uncertain&&!!view.subject.batchId&&
   rows.length>0&&new Set(rows.map(r=>r.id)).size===rows.length&&rows.every(r=>
    typeof r.id==='string'&&r.id&&typeof r.label==='string'&&r.label&&typeof r.state==='string'&&Object.hasOwn(candidates,r.state))
  const can=(verb:string)=>ready&&!locked.current&&view.actions.includes(verb)&&selected.length>0&&
@@ -186,7 +186,7 @@ function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
    <h3>{view.title}</h3>
    <Tag label={openReview?'待确认':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
   </header>
-  {!inPane()&&rows.length>0&&<table>
+  {rows.length>0&&<table>
    <thead><tr><th>设备</th><th>管理地址</th><th>{view.facts.receipt&&obj(view.facts.receipt).defer===false?'纳管结果':'复核结果'}</th></tr></thead>
    <tbody>{rows.map(r=>{
     const id=val(r.id),state=val(r.state)
@@ -200,14 +200,14 @@ function DiscoverySurface({source,gate,open,watch,inPane,phase}:{
     </tr>
    })}</tbody>
   </table>}
-  {!inPane()&&<DiscoveryResult view={view}/>}
+  <DiscoveryResult view={view}/>
   {view.state==='expired'?<p role="status">原依据已变化，这张卡片已失效。请重新复核。</p>:
    uncertain?<p role="status">未收到明确回执，不会重新发送。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>核对原回执</Button></p>:
    notice?<p role="status">{notice}</p>:view.state==='settled'&&typeof view.facts.nextStep==='string'&&<p>{view.facts.nextStep}</p>}
   <footer aria-busy={pending}>
-   {!inPane()&&openReview&&<span>已选 {selected.length} 台</span>}
+   {openReview&&<span>已选 {selected.length} 台</span>}
    <span data-testid="cluskit-business-card"><Button size="sm" type="button" variant="outline" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button></span>
-   {!inPane()&&openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
+   {openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
     <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
   </footer>
  </div>
@@ -350,20 +350,11 @@ export function withCardTail<P extends object>(View:ComponentType<P>){
 export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,assistant?:AssistantPanel){
  const registry=ctx.get('actionCards') as unknown as ActionCardRegistry
  const watch=new Set<CardUpdate>(),locks=new CardReviewLocks()
- let detail:CardRef|undefined
- const visible=(ref:CardRef)=>{
-  detail=ref
-  for(const listener of watch)listener(ref)
-  return ()=>{
-   if(detail===ref)detail=undefined
-   for(const listener of watch)listener(ref)
-  }
- }
  const open:CardNavigation=ctx.get('sidebarRight')&&ctx.get('sidebarRightTabs')?
   installCardReviewPane(ctx,store,call,props=><ReviewBody {...props} call={call} refresh={message=>{
    for(const listener of watch)listener(props.source)
    props.refresh(message)
-  }}/>,assistant,{locks,visible}):()=>false
+  }}/>,assistant,{locks}):()=>false
  for(const action of Object.keys(labels)){
   // The provider outlives this plugin on HMR. Its returned disposer must be owned here.
   ctx.effect(()=>registry.register({action,locale:'actionCards',Body:function CluskitAction(p:Body){
@@ -376,8 +367,7 @@ export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,
    return <div data-cluskit-surface={p.proposal.cardId} key={key}>
     {action==='cluskit.discovery.review'?
      <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
-      phase={p.decision?.phase} open={open} watch={watch}
-      inPane={()=>detail?.sessionId===p.sessionId&&detail.cardId===p.proposal.cardId}/>:
+      phase={p.decision?.phase} open={open} watch={watch}/>:
      <BusinessBody sessionId={p.sessionId} wire={p.proposal} decision={p.decision} open={open} watch={watch} call={call}/>}
    </div>
   }}), `Cluskit: native card body ${action}`)

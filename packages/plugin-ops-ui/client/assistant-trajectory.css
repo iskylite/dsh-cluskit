@@ -88,10 +88,11 @@
  .cluskit-trajectory-task { grid-column: 1/-1; }
  .cluskit-trajectory-meta { display:flex; flex-wrap:wrap; justify-content:space-between; }
  .cluskit-trajectory-meta > :first-child { width: 100%; }
+ .cluskit-trajectory-foot { flex-wrap: wrap; padding-block: 6px; }
 }
 
-.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) [data-composer-seat] { position:sticky;bottom:0;z-index:9; }
-.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) .cluskit-composer-heading { display:none; }
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) [data-composer-seat] { display:none; }
+.cluskit-panel [data-conversation-scroll]:has(.cluskit-trajectory) .cluskit-trajectory-foot { bottom: 0; }
 
 /* Explicit day/task groups appear only when one plan or batch is selected. */
 .cluskit-trajectory-events li.cluskit-trajectory-group {
@@ -105,8 +106,11 @@
  font-weight: 600;
  color: var(--dsw-alias-label-secondary);
 }
+.cluskit-trajectory-foot > span { min-inline-size: 0; }
 .cluskit-trajectory-foot > span:last-child { text-align: end; }
 .cluskit-trajectory-latest {
  border-radius: 999px;
  padding-inline: 12px;
+ white-space: nowrap;
+ flex-shrink: 0;
 }

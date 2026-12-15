@@ -80,6 +80,7 @@ export interface DockOriginal {
 }
 export interface DockTopology {
  topologyRevision:number
+ recoveryGeneration?:number
  summary:{total_assets:number;total_nodes:number;topology_unknown_nodes:number;unknown_health_nodes:number;states:Record<string,number>;kinds:Record<string,number>;health_percent:number|null}
  items:{objectRef:string;displayName:string;kind:string;lifecycleState:string;health:string;healthSampledAt:number|null;revision:number;topology_unknown:boolean}[]
  nextCursor:string|null

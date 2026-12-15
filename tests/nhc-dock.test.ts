@@ -79,3 +79,51 @@ it('shows only the current NHC check and distinguishes an observation from an in
   expect(page.body.textContent).not.toContain('异常调查中')
  }finally{await act(async()=>root.unmount());store.close();vi.unstubAllGlobals()}
 })
+
+it('exposes HealthMonitor from admitted asset detail in DockTopologyPage and refreshes discovery plans on event',async()=>{
+ const dsh=createRequire(req.resolve('@deepseek-ai/dsh/package.json'))
+ const web=createRequire(dsh.resolve('@deepseek-ai/dsh-tool-web'))
+ const win=createRequire(web.resolve('turndown'))('@mixmark-io/domino').createWindow('<!doctype html><html><body><div id="root"></div></body></html>')
+ for(const [k,v] of Object.entries({window:win,document:win.document,HTMLElement:win.HTMLElement,Node:win.Node,IS_REACT_ACT_ENVIRONMENT:true,requestAnimationFrame:()=>0,cancelAnimationFrame:()=>{}}))vi.stubGlobal(k,v)
+ vi.stubGlobal('HTMLButtonElement',win.HTMLButtonElement)
+ vi.stubGlobal('Element',win.Element)
+ vi.stubGlobal('MutationObserver',class{observe(){}disconnect(){}})
+ vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}})
+ win.HTMLElement.prototype.getBoundingClientRect=()=>({top:0,left:0,right:250,bottom:20,width:250,height:20})
+ const react='../packages/plugin-ops-ui/node_modules/react/index.js',dom='../packages/plugin-ops-ui/node_modules/react-dom/client.js'
+ const {createElement,act}=await import(react),{createRoot}=await import(dom)
+ const factory=new Map(),host=createRequire(req.resolve('../packages/plugin-ops-ui/package.json'))
+ win.__ModuleLoader__={load:(q:any)=>factory.set(q.chunk?'./'+q.chunk:q.id,q.factory)}
+ const primitivesPath='../packages/plugin-ops-ui/node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/client.js'
+ await import(primitivesPath)
+ const modules=new Map()
+ const load=(k:string):any=>{if(!modules.has(k))modules.set(k,factory.has(k)?factory.get(k)(load):host(k));return modules.get(k)}
+ vi.doMock(host.resolve('@deepseek-ai/dsh-client-ui-primitives'),()=>load('@deepseek-ai/dsh-client-ui-primitives'))
+ const {DockTopologyPage}=await import('../packages/plugin-ops-ui/client/dock-pages.tsx')
+ const root=createRoot(win.document.getElementById('root'))
+ const task={id:'t',status:'running',title:'拓扑',revision:1,controlRevision:1,controlIntent:'run',children:[],accepted:false}
+ const data={assistantSessionId:'s',assistantId:'owner',bindingRevision:1,recovery:{generation:1,quarantined:false},items:[task],pendingCount:0,policy:{}}
+ const store=new AssistantStore(async()=>structuredClone(data as never))
+ store.select('s');await Promise.resolve()
+ let plansCalls=0
+ const call=vi.fn(async(route:string)=>{
+  if(route==='cluskit.ui/dockTopology')return {topologyRevision:1,recoveryGeneration:1,summary:{total_assets:1,total_nodes:1,topology_unknown_nodes:0,unknown_health_nodes:0,states:{pending_debug:1},kinds:{node:1},health_percent:null},items:[{objectRef:'node:a',displayName:'p2c0',kind:'node',lifecycleState:'pending_debug',health:'unknown',healthSampledAt:null,revision:1,topology_unknown:false}],nextCursor:null,activeHolds:[],links:[],anomalies:[],health_basis:'latest_recorded_observation'}
+  if(route==='cluskit.ui/dockOverview')return {task,recoveryGeneration:1}
+  if(route==='cluskit.ledger/listDiscoveryPlans'){plansCalls++;return plansCalls===1?[]:[{planId:'p1',name:'newly-saved-plan',sourceKind:'inband_ssh',connectionId:'c1',scope:{targets:['p2c0']},revision:1,cronExpr:'0 3 * * *',timezone:'Asia/Shanghai',misfirePolicy:'skip',enabled:false}]}
+  if(route==='cluskit.ledger/assetDetail')return {asset:{health_sampled_at:null},aliases:[],observations:[],history:[]}
+  if(route==='cluskit.health/list')return {rules:[],episodes:[{episodeId:'ep1',targetRef:'node:a',state:'active',firstSampleAt:1,taskId:null,incidentId:null}]}
+  throw Error(route)
+ })
+ const b={target:{sessionId:'s',taskId:'t'},assistantStore:store,visible:true,quarantined:false,signal:new AbortController().signal,refreshScope:async()=>{},call,open:()=>{},reference:()=>{},locate:()=>{}}
+ const page=win.document
+ const el=(selector:string,label:string)=>Array.from(page.querySelectorAll(selector)).find((x:any)=>x.textContent.trim()===label) as HTMLButtonElement
+ try{
+  await act(async()=>root.render(createElement(DockTopologyPage,{b})))
+  expect(page.body.textContent).toContain('没有已登记的定时发现计划')
+  await act(async()=>{win.dispatchEvent(new win.Event('cluskit:discovery-plans-changed'))})
+  expect(page.body.textContent).toContain('newly-saved-plan')
+  await act(async()=>el('button','查看详情').click())
+  await act(async()=>el('button','健康观察规则').click())
+  expect(page.body.textContent).toContain('p2c0 · 定时观察未启用')
+ }finally{await act(async()=>root.unmount());store.close();vi.unstubAllGlobals()}
+})

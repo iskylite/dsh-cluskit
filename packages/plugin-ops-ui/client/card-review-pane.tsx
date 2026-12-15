@@ -97,7 +97,7 @@ export function useDockFocus(sidebar:Context['sidebarRight'],tab:Tab,bound:()=>b
 /** Private to the native card source. No guide, resource claim, URL or event
  * bridge; restoring sidebar layout alone cannot create a new review. */
 export function installCardReviewPane(ctx:Context,store:AssistantStore,call:CardReviewCall,Content:ComponentType<CardReviewProps>,assistant?:AssistantPanel,
- options?:{locks:CardReviewLocks;visible:(ref:CardRef)=>()=>void}){
+ options?:{locks:CardReviewLocks;visible?:(ref:CardRef)=>()=>void}){
  const sidebar=ctx.sidebarRight,tabs=ctx.sidebarRightTabs,slots=ctx.slots
  const mounted=assistant?.mounted??sidebar.mounted
  const gate=new CardReviewGate(store.snapshot,mounted.getSnapshot,call,options?.locks)
@@ -116,7 +116,7 @@ export function installCardReviewPane(ctx:Context,store:AssistantStore,call:Card
   const bound=useCallback(()=>active&&!!target&&gate.resolve(params)===target,[target])
   const panel=useDockFocus(sidebar,tab,bound,invoker)
   useLayoutEffect(()=>{
-   if(target&&tab.visible&&!tab.signal.aborted)return options?.visible(target)
+   if(target&&tab.visible&&!tab.signal.aborted)return options?.visible?.(target)
   },[target,tab.visible,tab.signal])
   if(!tab.visible||tab.signal.aborted)return null
   if(!target)return <p className="cluskit-dock-info">请从原卡片重新打开。</p>

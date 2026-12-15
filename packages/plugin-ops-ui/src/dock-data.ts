@@ -434,11 +434,14 @@ export class DockDataService{
   })
  }
  topology(q:{sessionId:string;filterState?:string;cursor?:string;limit?:number}):DockTopology{
-  this.store.readTx(tx=>assertAssistant(tx,q.sessionId))
+  const recoveryGeneration=this.store.readTx(tx=>{
+   assertAssistant(tx,q.sessionId)
+   return number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)
+  })
   if(q.filterState!==undefined&&!states.includes(q.filterState as AssetState))return fail('unknown_lifecycle_state')
   const inventory=this.inventory??fail('topology_service_unavailable')
   const data=inventory.snapshot({...(q.filterState?{filterState:q.filterState}:{}),...(q.cursor?{cursor:q.cursor}:{}),limit:q.limit??50})
-  return {...data,items:data.items.map(({physicalKey:_,...item})=>item),
+  return {...data,recoveryGeneration,items:data.items.map(({physicalKey:_,...item})=>item),
    activeHolds:data.activeHolds.map(({physicalKey:_,...h})=>h),links:data.links.map(({metadata:_,...link})=>link)}
  }
 }

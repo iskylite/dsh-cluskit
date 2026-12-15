@@ -67,7 +67,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
 
   // Window 1 edits a draft and explicitly requests a private no-tools trial.
   const mode=view(page).getByRole('button',{name:/^默认调度模式：/u})
-  await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/简单问答用路由模型快速回复.*问答与任务共用同一个模型.*不调用模型/u)
+  await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/路由模型快速分拣意图并派发.*问答与任务共用同一个模型.*不调用模型/u)
   await chooseMenuItem(page,mode,'单模型')
   await expect(mode).toHaveAccessibleName('默认调度模式：单模型')
   await expect(view(page).getByRole('button',{name:/^路由模型：/u})).toBeDisabled()

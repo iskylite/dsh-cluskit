@@ -18,7 +18,7 @@ const key=z.string().min(1).max(250)
 const plainSuggestion=z.object({kind:z.literal('accept'),quote:z.string().min(1).max(48*1024),title:z.string().trim().min(1).max(512),benchmarkDraft:z.literal(true).optional()}).strict()
 const referencedTask=(batch:RouterBatchRef)=>originalsFrom(batch.content)[0]?.referenceTaskId
 const plainBatch=(batch:RouterBatchRef)=>JSON.parse(batch.content).purpose==='owner_plain'
-const intentSchema=z.object({benchmarkDraft:z.literal(true).optional(),kind:z.enum(['accept','attach','query','control','revise','answer','reply','clarify','ignore','unavailable']),quote:z.string().min(1).max(48*1024),
+const intentSchema=z.object({benchmarkDraft:z.literal(true).optional(),kind:z.enum(['accept','attach','query','control','revise','answer','reply','chat','clarify','ignore','unavailable']),quote:z.string().min(1).max(48*1024),
  span:z.object({start:z.number().int().nonnegative(),end:z.number().int().positive()}).strict().optional(),title:z.string().min(1).max(512).optional(),reply:z.string().min(1).max(16384).optional(),
  taskId:key.optional(),questionId:key.optional(),expectedVersion:z.number().int().positive().optional(),expectedRevision:z.number().int().positive().optional(),expectedControlRevision:z.number().int().positive().optional(),materialIds:z.array(key).max(4).optional(),querySnapshotId:key.optional(),
  controlIntent:z.enum(['run','pause','stop']).optional(),requirements:z.string().min(1).max(48*1024).optional()}).strict()
@@ -30,8 +30,9 @@ const toolNames=['assistant_router_search','assistant_router_read','assistant_ro
 const allowedToolSet=new Set(toolNames)
 const fixed=(messageId:string,content:string,source:UserMessage['source']={kind:'user'}):UserMessage=>({id:MessageId(messageId),role:'user',source,content:[{type:'text',text:content}]})
 const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'assistant_router_failed'
-const system=`你是用户的个人运维助手。每轮处理当前一条新消息。用用户的语言直接回答、解释、翻译、讨论或追问缺少的信息。正常回答就是正文，包含代码或 JSON 示例也无需分类、标签、提案或调用工具。不要忽略任何消息。
-用户在讨论命令、作业状态或示例时，只就其含义回答，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题依据 capabilities 如实回答，不暴露内部标识、推理或敏感资料。
+const system=`你是用户的个人运维助手前台轻量分拣协调器（Router）。每轮只快速分拣当前一条新消息，不在主线上亲自撰写长篇对话回复。
+对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。
+用户在讨论命令、作业状态或示例时，只按 chat 分派讨论，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题若需结合 capabilities 简短说明，可提交 reply 或 clarify；不暴露内部标识、推理或敏感资料。
 publicReply=true 时，可选择在正文上一行写 PUBLIC_REPLY 以启用实时预览；这不是回答的必要条件。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
 假设、比较和“先别执行”只讨论。补充事实用 attach，明确替换目标或纠正要求用 revise，独立新委托才 accept。仅引用明确且用户要求停止时用 control stop，指代不明先追问。不要把用户的同意当作审批。
@@ -96,7 +97,7 @@ function laneKeyForInput(input:AssistantInput){
 }
 interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
 
-export function installAssistantRouter(ctx:Context,options:{project:(sessionId:string)=>Promise<void>;benchmarkDraftPort?:BenchmarkDraftPort}){
+export function installAssistantRouter(ctx:Context,options:{project:(sessionId:string)=>Promise<void>;onChatQueued?:(sessionId:string)=>void;benchmarkDraftPort?:BenchmarkDraftPort}){
  const store=ctx.cluskitDb,router=store.router,inbox=store.assistantInbox,queries=new RouterContext(store)
  const intake=(d:Parameters<typeof acceptBenchmarkDraftIn>[1],q:Parameters<typeof acceptBenchmarkDraftIn>[2])=>{
   const revisions=options.benchmarkDraftPort??ctx.get('cluskitOps')?.revisions
@@ -166,7 +167,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=readSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.ref.kind==='task'?q.ref.id:q.ref.taskId)!==target)throw Error('router_context_scope_denied')
      return queries.read(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,ref:{kind:q.ref.kind,id:q.ref.id,...q.ref.taskId===undefined?{}:{taskId:q.ref.taskId},...q.ref.depth===undefined?{}:{depth:q.ref.depth},...q.ref.viaSnapshotId===undefined?{}:{viaSnapshotId:q.ref.viaSnapshotId}},...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})}})
-   agentCtx.tools.register({name:toolNames[2]!,description:'普通对话或澄清直接回答，无需调用。仅提交需要协调的原话片段提案；先持久保存结果，运行时校验后才应用。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{...store.controlPlane?.role==='daemon'?{kind:{type:'string',const:'accept'},quote:{type:'string'},title:{type:'string'},benchmarkDraft:{type:'boolean',const:true}}:{},independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
+   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论优先提交 kind="chat"（仅 quote，不写 reply），由并发对话执行器流式回复以免阻塞主线；任务操作/查询/澄清提交对应结构化意图。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{...store.controlPlane?.role==='daemon'?{kind:{type:'string',const:'accept'},quote:{type:'string'},title:{type:'string'},benchmarkDraft:{type:'boolean',const:true}}:{},independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
     async execute(raw,exec){
      if(!item?.batch)throw Error('router_identity_missing')
      const batch=item.batch
@@ -255,9 +256,9 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const admission=row?JSON.parse(String(row.payload_json)) as {referenceTaskId?:string;taskId?:string;materialIds?:string[];content:string;clientMessageId?:string}:undefined
   if(admission?.materialIds?.length&&!admission.referenceTaskId&&!admission.taskId){
    const intent=intents[0]
-   if(intents.length===1&&intent?.kind==='reply'&&intent.quote===admission.content&&
+   if(intents.length===1&&(intent?.kind==='reply'||intent?.kind==='chat')&&intent.quote===admission.content&&
       !fileReviewRequest(admission.content)&&independentOfUpload(admission.content)&&
-      Object.keys(intent).every(k=>['kind','quote','span','reply'].includes(k)))return decision
+      Object.keys(intent).every(k=>['kind','quote','span','reply'].includes(k)))return intent.kind==='chat'?clarify('附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。'):decision
    if(admission.materialIds.length>1)return clarify('想让我分析哪份附件？请在原消息中选择要读取的文件。')
    if(!fileReviewRequest(admission.content))return clarify('附件已保存，尚未读取。需要我总结吗？可在原消息中选择读取。')
    if(intents.length!==1||intent?.kind!=='accept'||intent.quote!==admission.content||
@@ -289,7 +290,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    const targets=decisions.flatMap(d=>d.intents?.flatMap(i=>i.taskId?[i.taskId]:[])??[])
    const independent=!!originals&&inputIds.length>1&&JSON.parse(raw).independentInputs===true&&new Set(targets).size===targets.length
    // Never partially run dependent work if a selection is missing.
-   if(needsSelection)decisions=bound.map((d,i)=>independent||d!==decisions[i]||d.intents?.every(x=>['reply','query','clarify'].includes(x.kind))?
+   if(needsSelection)decisions=bound.map((d,i)=>independent||d!==decisions[i]||d.intents?.every(x=>['reply','chat','query','clarify'].includes(x.kind))?
     d:{inputId:d.inputId,kind:'clarify',reply:'请先确认关联任务和处理顺序。'})
    // Each retry removes at least one failed entry. A single input (including
    // multiple ordered actions) is always indivisible. No partial SQL commit.
@@ -300,7 +301,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      const prior=decisions.find(d=>d.inputId===error.inputId)
      if(!prior?.intents)throw error
      ctx.logger.warn('Assistant decision '+requestKey+' rejected: '+errorCode(error))
-     const readOnly=(d:AssistantDecision)=>d.intents?.every(i=>['reply','query','clarify'].includes(i.kind))
+     const readOnly=(d:AssistantDecision)=>d.intents?.every(i=>['reply','chat','query','clarify'].includes(i.kind))
      decisions=decisions.map(d=>{
       if(d.inputId!==error.inputId&&(independent||readOnly(d)))return d
       return {inputId:d.inputId,kind:'unavailable',reply:'消息已保存，未能处理。请核对任务状态和权限后重试。'}
@@ -318,6 +319,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const result=commitOrDefer(batch.sourceSessionId,batch.requestKey,inputs.map(i=>i.inputId),raw,inputs)
   if(result.results.some(r=>r.kind==='unavailable'))router.deferBatch(batch,'proposal_unavailable')
   router.markApplied(batch)
+  if(result.results.some(r=>r.kind==='chat'))options.onChatQueued?.(batch.sourceSessionId)
   return result.results.length===1&&result.results[0]?.kind==='reply'&&!result.duplicate
  }
  function replayStored(sessionId:string){
@@ -331,6 +333,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     if(result.error)throw Error('router_stored_failure')
     const applied=commitOrDefer(sessionId,result.requestKey,result.inputIds,result.rawText,row?originalsFrom(String(row.content)):undefined)
     if(applied.results.some(r=>r.kind==='unavailable'))deferCode='stored_proposal_unavailable'
+    if(applied.results.some(r=>r.kind==='chat'))options.onChatQueued?.(sessionId)
    }catch{
     inbox.commit({sessionId,requestKey:result.requestKey,decisions:result.inputIds.map(inputId=>({inputId,kind:'unavailable',reply:'消息已保存，尚未处理。请核对当前任务后重试。'}))})
     deferCode='stored_proposal_validation_failed'

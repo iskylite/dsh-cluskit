@@ -62,12 +62,10 @@ async function pausedModel(home:string,sameTitle:boolean){
      send({content:'PUBLIC_REPLY\n'+first})
      await gates.get('你好')!.promise
      send({content:last})
-    }else if(content==='并发问题一'){
-     send({content:'### 分支一进度\n\n第一行：**正常**'})
-     await gates.get('并发问题一')!.promise
-     send({content:'\n\n分支一结束。'})
-    }else if(content==='并发问题二'){
-     send({content:'### 分支二结果\n\n```text\nok\n```'})
+    }else if(content==='并发问题一'||content==='并发问题二'){
+     const args={decisions:[{inputId,intents:[{kind:'chat',quote:content}]}]}
+     send({tool_calls:[{index:0,id:randomUUID(),type:'function',function:{name:'assistant_router_propose',arguments:JSON.stringify(args)}}]})
+     finish='tool_calls'
     }else{
      const args=content==='继续核对乙组'?{reply:'收到。'}:content===request?{reply:accepted}:content===pair?{decisions:[{inputId,intents:assignments.map(quote=>({kind:'accept',quote,title:sameTitle?'同名核对':quote}))}]}:{decisions:[{inputId,intents:[
       {kind:'reply',quote:'说明用途',reply:'可以协助查阅资料。'},
@@ -81,9 +79,25 @@ async function pausedModel(home:string,sameTitle:boolean){
     }
    }else{
     const text=JSON.stringify(body.messages)
-    if(text.includes(request)||text.includes('切换期间增量'))throw Error('assistant leaked into ordinary session')
-    const answer=text.includes('请给出长示例。')?'普通消息。\n\n'.repeat(40)+ordinaryReply:ordinaryReply
-    send({role:'assistant',content:text.includes(ordinaryInput)&&!text.includes('Generate the session title')?answer:'本地会话'})
+    const isChatWorker=text.includes('没有 shell、外部设备、MCP、任意文件读写或任务修改工具')
+    if(isChatWorker){
+     const last=body.messages.at(-1)?.content
+     const raw=typeof last==='string'?last:Array.isArray(last)?last.map((b:any)=>b.text??'').join(''):''
+     const current=(()=>{try{return String(JSON.parse(raw).currentQuestion??raw)}catch{return raw}})()
+     if(current.includes('并发问题一')){
+      send({role:'assistant',content:'### 分支一进度\n\n第一行：**正常**'})
+      await gates.get('并发问题一')!.promise
+      send({content:'\n\n分支一结束。'})
+     }else if(current.includes('并发问题二')){
+      send({role:'assistant',content:'### 分支二结果\n\n```text\nok\n```'})
+     }else{
+      send({role:'assistant',content:'收到问题。'})
+     }
+    }else{
+     if(text.includes(request)||text.includes('切换期间增量'))throw Error('assistant leaked into ordinary session')
+     const answer=text.includes('请给出长示例。')?'普通消息。\n\n'.repeat(40)+ordinaryReply:ordinaryReply
+     send({role:'assistant',content:text.includes(ordinaryInput)&&!text.includes('Generate the session title')?answer:'本地会话'})
+    }
    }
    send({},finish)
    res.end('data: [DONE]\n\n')
@@ -408,8 +422,10 @@ test.describe('same-title tasks',()=>{
   await todo.getByRole('button',{name:/^任务/}).click()
   for(const n of [1,2])await expect(todo.getByRole('button',{name:'查看详情：同名核对 · '+n,exact:true})).toBeVisible()
   await todo.getByRole('button',{name:/^任务/}).click()
-  await page.locator('.cluskit-composer').getByRole('button',{name:'引用任务',exact:true}).click()
-  await page.getByRole('menuitem',{name:'同名核对 · 2',exact:true}).click()
+  const draft=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
+  await draft.focus()
+  await page.keyboard.type('@')
+  await page.locator('.cluskit-composer [data-trigger-menu] [role="option"]').filter({hasText:'同名核对 · 2'}).first().click()
   const mark=page.locator('.cluskit-task-reference')
   await expect(mark).toContainText('续办目标：@同名核对 · 2')
   await peer.report(assignments[0]!,{kind:'ready',summary:'甲组资料清单',requestKey:'done-a'})
@@ -504,25 +520,27 @@ simulated('native tail spacing survives draft, history, task dock and reopen',as
  await page.screenshot({path:info.outputPath('ordinary-native.png'),animations:'disabled'})
 })
 
-test('concurrent parallel conversations stream without PUBLIC_REPLY header, anchor under inputs, and render Markdown',async({page,app},info)=>{
+test('fast-triage router automatically dispatches concurrent chat workers and tasks without manual buttons',async({page,app},info)=>{
  const {peer,rows}=app
- await page.getByRole('button',{name:'开启并行对话'}).click()
- await expect(page.locator('.cluskit-thread-reference')).toBeVisible()
+ await expect(page.locator('.cluskit-composer').getByRole('button',{name:/并行对话/})).toHaveCount(0)
  await send(page,'并发问题一')
  await expect.poll(()=>peer.calls).toContain('并发问题一')
  const firstBubble=page.locator('.cluskit-bubble').filter({hasText:'分支一进度'})
  await expect(firstBubble).toHaveAttribute('data-status','streaming',{timeout:15000})
  await expect(firstBubble.locator('strong')).toHaveText('正常')
- // Open a second independent parallel conversation branch while branch 1 is still streaming.
- await page.getByRole('button',{name:'开启并行对话'}).click()
+ // Send a second chat message AND a task delegation directly with NO manual toggle while branch 1 is still streaming.
  await send(page,'并发问题二')
  await expect.poll(()=>peer.calls).toEqual(['并发问题一','并发问题二'])
  const secondBubble=page.locator('.cluskit-bubble').filter({hasText:'分支二结果'})
  await expect(secondBubble).toHaveAttribute('data-status','settled',{timeout:15000})
  await expect(secondBubble.locator('code')).toContainText('ok')
- // Branch 1 is still actively streaming while Branch 2 already completed.
  await expect(firstBubble).toHaveAttribute('data-status','streaming')
- // Verify anchored ordering: user1 -> bubble1 -> user2 -> bubble2.
+ // Also dispatch two tasks immediately while chat worker 1 is still streaming!
+ await send(page,pair)
+ await expect.poll(()=>peer.calls).toEqual(['并发问题一','并发问题二',pair])
+ await expect(page.locator('.cluskit-todo-toggle')).toBeVisible({timeout:15000})
+ await expect(firstBubble).toHaveAttribute('data-status','streaming')
+ // Verify anchored ordering: user1 -> bubble1 -> user2 -> bubble2 -> pair.
  const sequence=()=>page.locator('[data-chat-flow] [data-chat-flow-kind="user"], [data-chat-flow] .cluskit-bubble').evaluateAll(els=>els.map(e=>e.textContent?.slice(0,12)??''))
  await expect.poll(async()=>{
   const texts=await sequence()
@@ -532,12 +550,12 @@ test('concurrent parallel conversations stream without PUBLIC_REPLY header, anch
   const b2=texts.findIndex(t=>t.includes('分支二结果'))
   return u1>=0&&b1>u1&&u2>b1&&b2>u2
  }).toBe(true)
- await page.screenshot({path:info.outputPath('concurrent-threads.png'),animations:'disabled'})
+ await page.screenshot({path:info.outputPath('scheme3-auto-concurrent.png'),animations:'disabled'})
  peer.releaseKey('并发问题一')
  await expect(firstBubble).toHaveAttribute('data-status','settled',{timeout:15000})
  await expect(firstBubble).toContainText('分支一结束。')
  await expect(page.locator('body')).not.toContainText(hidden)
- await expect.poll(()=>rows().length).toBe(2)
+ await expect.poll(()=>rows().length).toBeGreaterThanOrEqual(4)
 })
 
 test('concurrent workers stream summary deltas per task into chat bubbles and rightbar task detail',async({page,app},info)=>{

@@ -8,6 +8,7 @@ import type {ProjectionDefinition} from '@deepseek-ai/dsh-session-projection'
 import {z} from 'zod'
 import {assertAssistant,assertNotQuarantined,decodeRoute,seedPolicy,unconfiguredRouterRevision} from './policy.ts'
 import {installAssistantRouter} from './assistant-router.ts'
+import {installAssistantChatWorkers} from './assistant-chat-workers.ts'
 import {displaySessionIn,assistantObjectScopeSql,type AssistantProjection,type RouterControlCommand} from '@cluskit/plugin-ops-store'
 
 const timelineItem=z.object({sourceLabel:z.string().min(1).max(512).optional(),projectionId:z.string(),messageId:z.string(),inputId:z.string().nullable(),ownerCommandId:z.string().optional(),kind:z.enum(['input','reply']),content:z.string()})
@@ -124,7 +125,7 @@ export function installAssistantAdmission(ctx:Context){
   // No user text, internal error codes or session history are sent to the UI.
   const messageStates=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,i.input_id inputId,
    CASE WHEN u.batch_id IS NOT NULL THEN 'unknown' WHEN f.input_id IS NOT NULL THEN 'deferred'
-    WHEN b.batch_id IS NOT NULL THEN 'responding' ELSE 'saved' END phase,
+    WHEN b.batch_id IS NOT NULL OR cj.job_id IS NOT NULL THEN 'responding' ELSE 'saved' END phase,
    CASE WHEN f.code IN ('router_input_budget','ops_physical_wire_budget_exceeded') THEN 'budget'
     WHEN f.code IN ('ops_physical_wire_unavailable','ops_physical_wire_detached') THEN 'wire'
     WHEN f.code='router_no_valid_proposal' AND EXISTS(
@@ -152,7 +153,8 @@ export function installAssistantAdmission(ctx:Context){
    LEFT JOIN assistant_route_batches b ON b.batch_id=(SELECT bi.batch_id FROM assistant_route_batch_inputs bi
     JOIN assistant_route_batches r ON r.batch_id=bi.batch_id WHERE bi.input_id=i.input_id AND r.state<>'committed' LIMIT 1)
    LEFT JOIN router_indeterminate_batches u ON u.batch_id=b.batch_id AND u.resolved_at IS NULL
-   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND i.state='pending_route' ORDER BY i.rowid DESC LIMIT 100`).all(sessionId).map(row=>{
+   LEFT JOIN assistant_chat_jobs cj ON cj.input_id=i.input_id AND cj.state IN ('queued','running')
+   WHERE ${assistantObjectScopeSql('input','i.input_id')} AND (i.state='pending_route' OR cj.job_id IS NOT NULL) ORDER BY i.rowid DESC LIMIT 100`).all(sessionId).map(row=>{
     const detail=row.phase==='deferred'?deferredDetail(typeof row.failureCode==='string'?row.failureCode:null,typeof row.selectionReason==='string'?row.selectionReason:null):undefined
     return {root:String(row.root),inputId:String(row.inputId),phase:String(row.phase),...row.reason?{reason:String(row.reason)}:{},...detail?{detail}:{}}
    }))
@@ -179,7 +181,7 @@ export function installAssistantAdmission(ctx:Context){
    SELECT x.message_id,CASE WHEN json_extract(j.value,'$.kind')='unavailable' THEN 'status'
      WHEN json_extract(j.value,'$.kind')='clarify' AND (d.request_key='router-input-budget:'||x.input_id OR b.error='router_input_budget') THEN 'budget'
      WHEN json_extract(j.value,'$.kind')='clarify' AND x.parent_input_id IS NULL AND b.batch_id IS NOT NULL THEN 'prompt'
-     WHEN json_extract(j.value,'$.kind') IN ('reply','clarify','ignore') THEN 'model'
+     WHEN json_extract(j.value,'$.kind') IN ('reply','chat','clarify','ignore') THEN 'model'
      WHEN json_extract(j.value,'$.kind')='query' OR (json_extract(j.value,'$.kind') IN ('accept','attach','revise','answer','control')
       AND EXISTS(SELECT 1 FROM assistant_task_owners o WHERE o.task_id=json_extract(j.value,'$.taskId') AND o.assistant_id=x.assistant_id))
       THEN 'receipt' ELSE 'record' END source
@@ -187,8 +189,11 @@ export function installAssistantAdmission(ctx:Context){
    JOIN assistant_session_members m ON m.session_id=d.session_id AND m.assistant_id=x.assistant_id
    JOIN json_each(d.results_json) j ON json_extract(j.value,'$.inputId')=x.input_id
    LEFT JOIN assistant_route_batches b ON b.request_key=d.request_key
-  ) SELECT x.message_id,x.root,coalesce(d.source,'record') source
-   FROM owned x LEFT JOIN decisions d ON d.message_id=x.message_id
+  ), chat_origins AS (
+   SELECT x.message_id,CASE WHEN j.state='failed' THEN 'status' ELSE 'model' END source
+   FROM owned x JOIN assistant_chat_jobs j ON j.message_id=x.message_id
+  ) SELECT x.message_id,x.root,coalesce(c.source,d.source,'record') source
+   FROM owned x LEFT JOIN chat_origins c ON c.message_id=x.message_id LEFT JOIN decisions d ON d.message_id=x.message_id
    GROUP BY x.message_id HAVING count(*)=1`).all(sessionId,sessionId,sessionId)
    .map(row=>({messageId:String(row.message_id),root:row.root===null?null:String(row.root),source:String(row.source)})))
   // A waiting run is not necessarily waiting on the operator. Only expose
@@ -319,8 +324,9 @@ export function installAssistantAdmission(ctx:Context){
   projections.set(sessionId,work)
   return work
  }
- const cognitive=installAssistantRouter(ctx,{project})
- const wake=(sessionId:string)=>cognitive.wake(sessionId)
+ const chatWorkers=installAssistantChatWorkers(ctx,{onOutput:sessionId=>{void project(sessionId).catch(()=>{})}})
+ const cognitive=installAssistantRouter(ctx,{project,onChatQueued:sessionId=>chatWorkers.wake(sessionId)})
+ const wake=(sessionId:string)=>{cognitive.wake(sessionId);chatWorkers.wake(sessionId)}
  function admit(q:Parameters<NonNullable<typeof inbox>['admit']>[0]){
   if(!inbox)throw Error('assistant_admission_unavailable')
   authority(q.sessionId)
@@ -349,5 +355,5 @@ export function installAssistantAdmission(ctx:Context){
   cognitive.wake(sessionId,{immediate:true})
   return {state:cognitive.eligible?'queued':'unavailable'}
  }
- return {admit,timeline,wake,project,router:cognitive,retry,async whenIdle(){await Promise.allSettled([...projections.values()]);await cognitive.whenIdle();await Promise.allSettled([...projections.values()])}}
+ return {admit,timeline,wake,project,router:cognitive,chatWorkers,retry,async whenIdle(){await Promise.allSettled([...projections.values()]);await cognitive.whenIdle();await chatWorkers.whenIdle();await Promise.allSettled([...projections.values()])}}
 }

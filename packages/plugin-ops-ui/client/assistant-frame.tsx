@@ -1,4 +1,4 @@
-import {useEffect,useMemo,type ComponentType,type ReactNode} from 'react'
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentType,type ReactNode} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {ConversationSessionHeaderSlotProps,ConversationSessionSlotProps,ViewTab,ConversationSlotProps,ConversationContentInputProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -165,15 +165,46 @@ export function mountAssistantFrame(
   if(!stockBar)return
   const BarComponent=withAssistantInputBar(stockBar.component as never,composerDeps) as unknown as ComponentType<Props>
   const attachmentsSpec=stockBar.children?.['conversation.input.attachments']
+  const overlaySpec=stockBar.children?.['conversation.input.overlay']
+  const children={
+   ...(attachmentsSpec?{'cluskit.conversation.input.attachments':attachmentsSpec}:{}),
+   ...(overlaySpec?{'cluskit.conversation.input.overlay':overlaySpec}:{}),
+  }
   releases.push(register.call(slots,{
    name:'cluskit.conversation.composer.bar',
    ...stockBar.options,
    store:stockBar.store,
    locale:stockBar.locale,
    inject:stockBar.inject,
-   children:attachmentsSpec?{'cluskit.conversation.input.attachments':attachmentsSpec}:undefined,
+   children:Object.keys(children).length?children:undefined,
   },BarComponent))
   if(attachmentsSpec)mount('conversation.input.attachments','cluskit.conversation.input.attachments')
+  if(overlaySpec)mount('conversation.input.overlay','cluskit.conversation.input.overlay')
+  const stockOverlay=slots.entriesOfSlot('conversation.input.overlay').find(e=>e.options.id==='slash-menu')
+  if(stockOverlay){
+   const StockOverlay=stockOverlay.component as unknown as ComponentType<Props>
+   const DormantOverlayGuard=((props:Props)=>{
+    const anchorRef=useRef<HTMLSpanElement>(null)
+    const [mode,setMode]=useState<'unknown'|'active'|'dormant'>('unknown')
+    useLayoutEffect(()=>{
+     const el=anchorRef.current
+     if(!el)return
+     setMode(el.closest('.cluskit-panel')&&!el.closest('.cluskit-composer')?'dormant':'active')
+    },[])
+    if(mode==='dormant')return null
+    if(mode==='unknown')return <span ref={anchorRef} hidden aria-hidden="true"/>
+    return <StockOverlay {...props}/>
+   }) as unknown as ComponentType<Props>
+   releases.push(register.call(slots,{
+    ...stockOverlay.options,
+    name:'conversation.input.overlay',
+    priority:(stockOverlay.options.priority??0)-1,
+    store:stockOverlay.store,
+    locale:stockOverlay.locale,
+    inject:stockOverlay.inject,
+    select:stockOverlay.select,
+   },DormantOverlayGuard))
+  }
  }
 
  const dispose=()=>{for(const release of releases.reverse())release()}

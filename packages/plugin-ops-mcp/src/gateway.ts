@@ -113,8 +113,32 @@ function guardNativeRevision(d:Parameters<ActionPreparedValidator>[0],id:string,
  }
 }
 
+function manualTargetMapping(raw:unknown):{kind:'object_refs'|'node_addresses';field:string}{
+ if(!object(raw)||canonical(Object.keys(raw).sort())!==canonical(['field','kind'])||
+   (raw.kind!=='object_refs'&&raw.kind!=='node_addresses')||typeof raw.field!=='string'||!raw.field)return fail('invalid_manual_mcp_target_mapping')
+ return raw as {kind:'object_refs'|'node_addresses';field:string}
+}
+function assertManualTargetArgs(mapping:{kind:'object_refs'|'node_addresses';field:string},args:unknown,targets:readonly ActionTargetSnapshot['targets'][number][]){
+ if(!object(args))return fail('action_target_arguments_mismatch')
+ if(mapping.kind==='node_addresses'){
+  if('target'in args||'hostfile'in args||'exclude'in args)return fail('action_target_arguments_mismatch')
+  const expected=targets.map(t=>object(t.snapshot)&&typeof t.snapshot.address==='string'&&t.snapshot.address.trim()?t.snapshot.address:fail('action_target_address_required')).join(',')
+  if(args[mapping.field]!==expected)return fail('action_target_arguments_mismatch')
+  return
+ }
+ const actual=args[mapping.field]
+ if(!Array.isArray(actual)||actual.some(x=>typeof x!=='string')||canonical([...actual].sort())!==canonical(targets.map(t=>t.objectRef).sort()))return fail('action_target_arguments_mismatch')
+}
+function retryableCheckError(e:unknown,progress:CheckProgress|undefined,aborted:boolean){
+ if(aborted||progress?.exitCode!==undefined||progress?.httpStatus)return false
+ if(progress?.systemCode&&progress.systemCode!=='ECONNRESET')return false
+ const code=diagnostic(e,{}).code
+ return code==='transport_closed'||code==='ssh_transport_closed'||/^ssh_transport_failed:(?:ECONNRESET|EPIPE|client-socket|protocol|handshake)$/.test(code)
+}
+
 export class Gateway {
  private pools=new Map<string,Pool>()
+ private drops=new Map<string,Promise<void>>()
  private checkErrors=new Map<string,string>()
  private owners=new WeakMap<Client,Pool>()
  private catalogs=new WeakMap<Client,Promise<{tainted:Set<string>;version:number}>>()
@@ -138,12 +162,16 @@ export class Gateway {
    if(r.definition_digest!==q.digest)fail('schema_drift_revoked')
    return r
  }
- private async drop(id:string,expected?:Pool,reason='connection_invalidated'){
-   const e=this.pools.get(id);if(!e||expected&&e!==expected)return
+ private drop(id:string,expected?:Pool,reason='connection_invalidated'){
+   const e=this.pools.get(id);if(!e||expected&&e!==expected)return this.drops.get(id)??Promise.resolve()
    this.pools.delete(id);e.stop.abort(new Error(reason))
-   try{await (await e.client).close()}catch{/* An already closed/failed transport has no reusable client. */}
+   const prev=this.drops.get(id)??Promise.resolve()
+   const task=prev.catch(()=>{}).then(async()=>{try{await (await e.client).close()}catch{/* An already closed/failed transport has no reusable client. */}})
+    .finally(()=>{if(this.drops.get(id)===task)this.drops.delete(id)})
+   this.drops.set(id,task)
+   return task
  }
- async close(){this.stopped=true;this.observers.clear();await Promise.all([...this.pools.keys()].map(id=>this.drop(id)))}
+ async close(){this.stopped=true;this.observers.clear();await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id)),...this.drops.values()])}
  private valuesIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],q:ConnectionRef){
    const c=d.prepare('SELECT * FROM mcp_connections WHERE id=? AND revision=?').get(q.connectionId,q.revision)??fail('revision_conflict')
    const cfg=previewConfig(JSON.parse(String(c.config_json))).config,stored=unseal(this.home,q.connectionId,c.secrets_ciphertext)
@@ -254,10 +282,13 @@ export class Gateway {
  reviewToolSemantics(q:SemanticReview){
   this.usable();const row=this.row(q),authority=this.db.actionAuthority??fail('action_authority_unavailable')
   if(row.schema_error||!q.action||q.action.length>120||!['read','device_write'].includes(q.effect))fail('invalid_mcp_semantic_review')
+  const inputSchema=JSON.parse(String(row.input_schema_json))
+  const fieldProp=object(inputSchema)&&object(inputSchema.properties)&&q.targetField?inputSchema.properties[q.targetField]:undefined
+  const targetMapping=q.effect==='read'?{kind:'none'}:{kind:object(fieldProp)&&fieldProp.type==='string'?'node_addresses':'object_refs',field:q.targetField??''}
   const capabilities=Object.fromEntries(['start','lookup','status','evidence','cancel','verify','compensate'].map(k=>[k,{supported:k==='start',verified:false,evidenceRefs:[]}])) as unknown as ActionBindingDefinition['capabilities']
   const definition:ActionBindingDefinition={credentialIdentity:this.actionConnectionIdentity(q),action:q.action,effect:q.effect,transportKind:'manual_sync_mcp',providerId:'mcp:'+q.connectionId,providerRevision:this.actionProviderRevision(q),connectionId:q.connectionId,connectionRevision:q.revision,
-   toolName:q.toolName,toolDigest:q.digest,inputSchema:JSON.parse(String(row.input_schema_json)),outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json)),
-   argsTemplate:{kind:'identity'},targetMapping:q.effect==='read'?{kind:'none'}:{kind:'object_refs',field:q.targetField??''},effectMapping:{kind:'manual_sync'},
+   toolName:q.toolName,toolDigest:q.digest,inputSchema,outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json)),
+   argsTemplate:{kind:'identity'},targetMapping,effectMapping:{kind:'manual_sync'},
    risk:q.effect==='read'?'read':this.providerIdentities.get(q.connectionId)?.name==='clusmcp'&&row.destructive_hint===1?'destructive':q.risk??'write',verification:'manual',capabilities,idempotency:'single_send',maxTargets:16,timeoutMs:12000}
   const result=authority.reviewBinding({sessionId:q.sessionId,...q.bindingId===undefined?{}:{bindingId:q.bindingId},expectedRevision:q.expectedRevision,expectedBindingRevision:q.expectedBindingRevision,requestKey:q.requestKey,definition})
   this.changed();return result
@@ -304,26 +335,38 @@ export class Gateway {
   this.changed();return result
  }
  private async openCheck(q:ConnectionRef,sync:boolean){
-   const signal=AbortSignal.timeout(12000)
-   let attempted:Pool|undefined,listing=false
-   try{
-     const wire=this.client(q,signal);attempted=wire.pool;const client=await bounded(wire.client,wire.signal);live(wire.signal)
-     listing=sync
-     if(sync)await this.checkedCatalog(q,client,wire.signal,wire.values)
-     else this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision))
-     this.checkErrors.delete(q.connectionId)
-     return {connectionId:q.connectionId,revision:q.revision,tools:sync?this.list().find(i=>i.connectionId===q.connectionId)!.tools:undefined}
-   }catch(e){
-     const reason=checkFailure(e,attempted?.progress??{stage:'检查配置和凭据'},listing,signal.aborted)
-     const current=this.conn(q.connectionId)
-     const active=this.pools.get(q.connectionId)
-     if(current.revision===q.revision&&(!active||active===attempted)){
-       if(attempted)void this.drop(q.connectionId,attempted)
-       this.checkErrors.set(q.connectionId,reason)
-       // A failed probe cannot invalidate a previously verified catalog or its grants.
-       this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET handshake_state='error' WHERE id=? AND revision=? AND handshake_state='pending'").run(q.connectionId,q.revision));this.changed()
+   const signal=AbortSignal.timeout(15000)
+   for(let attempt=0;;attempt++){
+     let attempted:Pool|undefined,listing=false
+     try{
+       const pendingDrop=this.drops.get(q.connectionId)
+       if(pendingDrop)await bounded(pendingDrop,signal)
+       const wire=this.client(q,signal);attempted=wire.pool;const client=await bounded(wire.client,wire.signal);live(wire.signal)
+       listing=sync
+       if(sync)await this.checkedCatalog(q,client,wire.signal,wire.values)
+       else this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision))
+       this.checkErrors.delete(q.connectionId)
+       return {connectionId:q.connectionId,revision:q.revision,tools:sync?this.list().find(i=>i.connectionId===q.connectionId)!.tools:undefined}
+     }catch(e){
+       if(attempt===0&&retryableCheckError(e,attempted?.progress,signal.aborted)){
+         const current=this.conn(q.connectionId),active=this.pools.get(q.connectionId)
+         if(current.revision===q.revision&&(!active||active===attempted)){
+           if(attempted)await bounded(this.drop(q.connectionId,attempted),signal).catch(()=>{})
+           await bounded(new Promise<void>(r=>setTimeout(r,150)),signal).catch(()=>{})
+           if(!signal.aborted)continue
+         }
+       }
+       const reason=checkFailure(e,attempted?.progress??{stage:'检查配置和凭据'},listing,signal.aborted)
+       const current=this.conn(q.connectionId)
+       const active=this.pools.get(q.connectionId)
+       if(current.revision===q.revision&&(!active||active===attempted)){
+         if(attempted)void this.drop(q.connectionId,attempted)
+         this.checkErrors.set(q.connectionId,reason)
+         // A failed probe cannot invalidate a previously verified catalog or its grants.
+         this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET handshake_state='error' WHERE id=? AND revision=? AND handshake_state='pending'").run(q.connectionId,q.revision));this.changed()
+       }
+       throw new Error(reason)
      }
-     throw new Error(reason)
    }
  }
  handshake(q:ConnectionRef){return this.openCheck(q,false)}
@@ -676,11 +719,12 @@ export class Gateway {
     if(canonical(b.targetMapping)!==canonical({kind:'none'}))return fail('invalid_manual_mcp_target_mapping')
    }else{
     if(this.providerIdentities.get(cid!)?.name==='clusmcp'&&t.destructive_hint===1&&b.risk!=='destructive')return fail('mcp_known_destructive_risk_required')
-    const map=b.targetMapping
-    if(!object(map)||canonical(Object.keys(map).sort())!==canonical(['field','kind'])||map.kind!=='object_refs'||typeof map.field!=='string')return fail('invalid_manual_mcp_target_mapping')
+    const map=manualTargetMapping(b.targetMapping)
     if(!object(b.inputSchema)||b.inputSchema.type!=='object'||b.inputSchema.additionalProperties!==false||!object(b.inputSchema.properties))return fail('invalid_manual_mcp_target_mapping')
     const field=b.inputSchema.properties[map.field]
-    if(!object(field)||field.type!=='array'||!object(field.items)||field.items.type!=='string')return fail('invalid_manual_mcp_target_mapping')
+    if(map.kind==='node_addresses'){
+     if(!object(field)||field.type!=='string'||field.const!==undefined||Array.isArray(field.enum))return fail('invalid_manual_mcp_target_mapping')
+    }else if(!object(field)||field.type!=='array'||!object(field.items)||field.items.type!=='string')return fail('invalid_manual_mcp_target_mapping')
    }
    return b
   }
@@ -689,8 +733,7 @@ export class Gateway {
    if(!object(args)||!compile(b.inputSchema)(args))return fail('MCP_INVALID_ARGUMENTS')
    if(b.effect!=='read'){
     if(snapshot.targets.some(t=>!object(t.snapshot)||t.snapshot.kind!=='node'||!['debugging','pending_delivery'].includes(String(t.snapshot.lifecycleState))))return fail('action_write_target_lifecycle_unavailable')
-    const mapping=b.targetMapping as {field:string},actual=args[mapping.field]
-    if(!Array.isArray(actual)||actual.some(x=>typeof x!=='string')||canonical([...actual].sort())!==canonical(snapshot.targets.map(t=>t.objectRef).sort()))return fail('action_target_arguments_mismatch')
+    assertManualTargetArgs(manualTargetMapping(b.targetMapping),args,snapshot.targets)
    }
   }
   const unknown=(original:ActionOriginalKey,reason:string):ActionObservation=>({eventId:randomUUID(),operationId:original.operationId,providerId:original.providerId,
@@ -700,9 +743,9 @@ export class Gateway {
     if(frozen.binding.effect==='read')return fail('read_binding_is_not_device_action')
     const b=this.db.readTx(d=>{validateArgumentsIn(d,frozen.binding,frozen.args,frozen.targetSnapshot);return validateBindingIn(d,frozen.binding)}),q={connectionId:b.connectionId!,revision:b.connectionRevision!,toolName:b.toolName,digest:b.toolDigest}
     if(frozen.providerId!==b.providerId||frozen.providerRevision!==b.providerRevision||hash(frozen.args)!==frozen.argsHash)return fail('action_binding_mismatch')
-    const args=structuredClone(frozen.args),mapping=b.targetMapping as {field:string}
-    const targets=frozen.targetSnapshot.targets.map(t=>t.objectRef).sort()
-    if(!object(args)||!compile(b.inputSchema)(args)||!Array.isArray(args[mapping.field])||canonical([...(args[mapping.field] as string[])].sort())!==canonical(targets))return fail('action_target_arguments_mismatch')
+    const args=structuredClone(frozen.args),mapping=manualTargetMapping(b.targetMapping)
+    if(!object(args)||!compile(b.inputSchema)(args))return fail('action_target_arguments_mismatch')
+    assertManualTargetArgs(mapping,args,frozen.targetSnapshot.targets)
     const deadline=AbortSignal.timeout(b.timeoutMs),signal=external?AbortSignal.any([external,deadline]):deadline
     const wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
     const version=await this.checkedCatalog(q,client,wire.signal,wire.values,q.toolName),secretPin=canonical(wire.values)

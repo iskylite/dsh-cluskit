@@ -152,9 +152,13 @@ function ActivityStream(props:StreamProps){
   let disposed=false,request:AbortController|undefined,timer:number|undefined
   let invalid=false,backlog=false,count=0,failedPage:Direction|undefined
   const top=()=>Math.max(host.getBoundingClientRect().top,meta.getBoundingClientRect().bottom)
+  const composerBottom=()=>{
+   const rect=composer?.getBoundingClientRect()
+   return rect&&rect.height>0?rect.top:host.getBoundingClientRect().bottom
+  }
   function measure(){
    if(disposed)return
-   const limit=top(),bottom=composer?.getBoundingClientRect().top??host.getBoundingClientRect().bottom
+   const limit=top(),bottom=composerBottom()
    let shown=0
    for(const node of rail.querySelectorAll<HTMLElement>('[data-activity-id]')){
     const rect=node.getBoundingClientRect()
@@ -255,7 +259,7 @@ function ActivityStream(props:StreamProps){
    const row=event.target.closest('li')
    if(!row)return
    const {top:y,bottom}=row.getBoundingClientRect()
-   const limit=(composer?.getBoundingClientRect().top??host.getBoundingClientRect().bottom)-44
+   const limit=composerBottom()-44
    if(y<top())host.scrollTop+=y-top()
    else if(bottom>limit)host.scrollTop+=bottom-limit
   }
