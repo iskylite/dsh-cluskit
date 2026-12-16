@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util'
 import {randomUUID} from 'node:crypto'
 import {ConfigManagement,type ConfigBaselineDefinition,type ConfigBaselineSpec,type ConfigObservation,type DebugBundleTemplate} from '@cluskit/plugin-ops-store'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
@@ -61,7 +62,8 @@ export class ConfigTemplateRuntime{
   try{const schema=JSON.parse(String(t.input_schema_json??'{}')) as unknown;if(isRecord(schema)&&isRecord(schema.properties))props=Object.keys(schema.properties)}catch{}
   const field=['nodes','node','target','host','hostname','objectRef'].find(k=>props.includes(k))??'node'
   const input:Record<string,unknown>={...args};delete input.domains;delete input.domain
-  if(input[field]===undefined)input[field]=objectRef
+  if(input[field]!==undefined&&input[field]!==objectRef)throw Error('configmgt_target_mismatch')
+  input[field]=objectRef
   return input
  }
  /** 实时只读 gather（mcp_live）：多工具分域调用并合并 values；任一工具失败则整体失败、不写 observation/template。 */
@@ -76,14 +78,23 @@ export class ConfigTemplateRuntime{
    tools=tools.filter(t=>match(String(t.tool_name)))
    if(!tools.length)throw Error('configmgt_read_tool_unavailable')
   }
-  const merged:Record<string,unknown>={}
+  if(new Set(tools.map(t=>JSON.stringify([t.connection_id,t.connection_revision]))).size!==1)throw Error('configmgt_source_ambiguous')
+  // Separate consecutive samples by a real clock tick, never invent a future timestamp.
+  const previous=this.latestObservation(objectRef)?.sampledAt
+  const approval=this.management.listConfigUpdateGates(objectRef).find(g=>g.state==='awaiting_reboot'||g.state==='verifying')?.approvedAt
+  const now=Date.now()
+  if(previous===now||approval===now)await new Promise<void>(resolve=>setTimeout(resolve,2))
+  const merged:Record<string,unknown>=Object.create(null)
   for(const t of tools){
    const input=this.#toolCallArgs(t,objectRef,args)
    const raw=await this.gateway.debug({connectionId:String(t.connection_id),revision:Number(t.connection_revision),toolName:String(t.tool_name),digest:String(t.definition_digest),args:input})
    const values=parseGather(raw);if(!values)throw Error('configmgt_gather_result_invalid')
-   Object.assign(merged,values)
+   for(const [field,value] of Object.entries(values)){
+    if(Object.hasOwn(merged,field)&&!isDeepStrictEqual(merged[field],value))throw Error('configmgt_field_conflict:'+field)
+    merged[field]=value
+   }
   }
-  const sampledAt=Math.max(Date.now(),(this.latestObservation(objectRef)?.sampledAt??0)+1)
+  const sampledAt=Date.now()
   return this.management.recordConfigObservation({objectRef,source:'mcp_live',sampledAt,values:merged,state:'ok'})
  }
  recordCachedObservation(objectRef:string,values:Record<string,unknown>,sampledAt:number,state:ConfigObservation['state']='ok'){
@@ -179,8 +190,12 @@ export class ConfigTemplateRuntime{
   const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId);if(!gate)throw Error('config_update_gate_not_found')
   if(gate.objectRef!==objectRef)throw Error('config_update_gate_object_mismatch')
   if(gate.state!=='awaiting_reboot'&&gate.state!=='verifying')throw Error('config_update_gate_not_awaiting_reboot')
-  const obs=recheck?this.management.recordConfigObservation({objectRef,source:'mcp_live',sampledAt:Date.now(),values:recheck}):this.latestObservation(objectRef)
-  if(!obs)throw Error('config_observation_missing')
+  if(recheck!==undefined)throw Error('config_update_live_gather_required')
+  const obs=this.latestObservation(objectRef)
+  if(!obs||obs.source!=='mcp_live'||obs.state!=='ok'||gate.approvedAt===null||obs.sampledAt<=gate.approvedAt){
+   this.management.recordConfigUpdateGateCheck(gateId,'config_update_evidence_invalid')
+   return {verified:false,remaining:null,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
+  }
   const pSpecId=typeof gate.preview.specId==='string'?gate.preview.specId:undefined
   const pVer=typeof gate.preview.version==='number'?gate.preview.version:undefined
   let definition:ConfigBaselineDefinition|undefined
@@ -190,17 +205,20 @@ export class ConfigTemplateRuntime{
   const rows=evaluateConfigBaseline(definition,obs.values)
   const remaining=rows.filter(r=>r.status!=='match')
   if(remaining.length){this.management.recordConfigUpdateGateCheck(gateId,'remaining:'+remaining.map(r=>r.instance).join(','));return {verified:false,remaining,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}}
-  if(gate.state==='awaiting_reboot')this.management.advanceConfigUpdateGate(gateId,'verifying')
-  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified'),observation:obs,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
+  if(gate.state==='awaiting_reboot')this.management.advanceConfigUpdateGate(gateId,'verifying',obs.observationId)
+  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified',obs.observationId),observation:obs,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
  }
  /** 手动「立即复核」：可用 live 采集时先只读重采，再走 verifyUpdateGate 全量匹配；采集失败保持原状态并记 lastCheck。 */
  async verifyUpdateGateNow(gateId:string,objectRef:string){
   const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId);if(!gate)throw Error('config_update_gate_not_found')
   if(gate.objectRef!==objectRef)throw Error('config_update_gate_object_mismatch')
   if(gate.state!=='awaiting_reboot'&&gate.state!=='verifying')throw Error('config_update_gate_not_awaiting_reboot')
-  if(this.gateway&&this.#configTools().length){
-   try{await this.gatherLive(objectRef)}catch(e){
-    const reason='gather_failed:'+(e instanceof Error?e.message:String(e)).slice(0,300)
+  {
+   try{
+    if(!this.gateway||!this.#configTools().length)throw Error('gather_tool_unavailable')
+    await this.gatherLive(objectRef)
+   }catch(e){
+    const reason=e instanceof Error&&e.message==='gather_tool_unavailable'?e.message:'gather_failed:'+(e instanceof Error?e.message:String(e)).slice(0,300)
     this.management.recordConfigUpdateGateCheck(gateId,reason)
     return {verified:false,remaining:null,gatherFailed:true,reason,gate:this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??gate,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
    }

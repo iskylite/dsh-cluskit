@@ -19,11 +19,11 @@ import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
 /** 持久化双同步：ops.db 去重锁历史卡（重启不重放），并底端追加新结论流。 */
-export function workerConclusionSync(store:{readTx:(f:(d:any)=>any)=>any;writeTx:(f:(d:any)=>any)=>any},sessionId:string,cardId:string,conclusion:string,withStream=true){
+export function workerConclusionSync(store:{readTx:(f:(d:any)=>any)=>any;writeTx:(f:(d:any)=>any)=>any},sessionId:string,cardId:string,conclusion:string,withStream=true,taskId?:string){
  let appended=false
  try{
   store.writeTx((d:any)=>{const old=d.prepare('SELECT 1 FROM config_intake_dual_sync WHERE history_card_id=?').get(cardId);if(!old){d.prepare('INSERT INTO config_intake_dual_sync(history_card_id,conclusion,recorded_at) VALUES(?,?,?)').run(cardId,conclusion,Date.now());appended=true}})
-  if(appended&&withStream){const taskId=cardId.startsWith('worker:')?cardId.slice(7):undefined;const st=assistantStreams(store as never).begin({sessionId,messageId:'intake-conclusion:'+randomUUID(),attemptId:randomUUID(),label:'新结论（配置模板）',streamKind:'task',...taskId?{taskId,threadKey:'task:'+taskId}:{}});st.append(conclusion)}
+  if(appended&&withStream){const st=assistantStreams(store as never).begin({sessionId,messageId:'intake-conclusion:'+randomUUID(),attemptId:randomUUID(),label:'新结论（配置模板）',streamKind:'task',...taskId?{taskId,threadKey:'task:'+taskId}:{}});st.append(conclusion)}
  }catch{/* persistence precedes the display stream; stream loss never duplicates the lock */}
  return {historyCardLocked:true,bottomConclusionAppended:appended,redispatched:false,card:dualSyncCard(cardId,conclusion)}
 }
@@ -108,7 +108,13 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
   const result=runtime.storeResult(item.ref,item.ref.assignmentId+':'+requestKey,report)
   if(!result.stale){
    const {progress,...receipt}=runtime.applyResult(result.resultId)
-   if(report.kind!=='progress'){item.terminalReport=true;try{workerConclusionSync(store,item.sourceSessionId,'worker:'+item.ref.taskId,report.summary)}catch{}}
+   if(report.kind!=='progress')item.terminalReport=true
+   if(report.kind==='ready'&&receipt.state==='completed'){
+    try{
+     const final=store.readTx(d=>d.prepare("SELECT 1 FROM tasks WHERE id=? AND status='waiting_user' AND status_reason='acceptance_required'").get(item.ref.taskId))
+     if(final)workerConclusionSync(store,item.sourceSessionId,'worker:'+item.ref.taskId+':'+result.resultId,report.summary,true,item.ref.taskId)
+    }catch{ctx.logger.warn('Worker conclusion sync unavailable')}
+   }
    if(receipt.state==='stale')clearStream(item)
    else if(progress){
     // No private worker tokens or tool arguments cross this boundary.

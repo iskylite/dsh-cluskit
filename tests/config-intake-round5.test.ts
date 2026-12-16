@@ -1,4 +1,6 @@
 import {describe,expect,it} from 'vitest'
+import {actOnCard} from '../packages/plugin-ops-ui/src/cards-domains.ts'
+import {bindAssistantIdentityIn} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {ConfigTemplateRuntime} from '../packages/plugin-cluskit-ops/src/config-template-runtime.ts'
 import {routerIntakePrecheck,offerIntakeCards} from '../packages/plugin-ops-ui/src/assistant-router.ts'
@@ -21,6 +23,56 @@ function fixture(){
  return {db,rt}
 }
 describe('Router 目标级预检与自然表达',()=>{
+ it.each(['publish_seed','save_seed_draft'])('collects live then waits for explicit review: %s',async verb=>{
+  const {db}=fixture(),offers:any[]=[]
+  try{
+   const rt=new ConfigTemplateRuntime(db,{async debug(){return {values:{selinux_status:'disabled',os_kernel_version:'5.10.134'}}}})
+   const ctx={cluskitDb:db,cluskitOps:{configTemplates:rt},cluskitUi:{cards:{offer:async(q:unknown)=>offers.push(q)}}} as never
+   const objectRef='node:ok1'
+   rt.recordCachedObservation(objectRef,{selinux_status:'enabled'},500)
+   const count=()=>rt.overview().templates.length, before=count()
+   await actOnCard(ctx,'s',{action:'intake.seed_confirm',objectRef,requestKey:'round-1'},'confirm_seed',{}, {state:'open',action:'intake.seed_confirm',actions:['confirm_seed']} as never,'seed',1)
+   expect(count()).toBe(before)
+   const obs=rt.latestObservation(objectRef)!
+   expect(obs).toMatchObject({source:'mcp_live',values:{selinux_status:'disabled'}})
+   expect(offers).toEqual([{sessionId:'s',action:'intake.seed_review',objectRef,observationId:obs.observationId}])
+   await actOnCard(ctx,'s',offers[0],verb,{selectedInstances:['selinux_status']},{state:'open',action:'intake.seed_review',actions:[verb]} as never,'review',1)
+   expect(count()).toBe(before+1)
+   expect(rt.overview().templates.find(t=>t.templateId!=='t1')?.status).toBe(verb==='publish_seed'?'published':'draft')
+  }finally{db.close()}
+ })
+ it('rechecks live holds and lifecycle then persists one owned batch task with a replayable receipt',async()=>{
+  const {db}=fixture()
+  try{
+   const refs=['node:ok1','node:ok2'],targets=refs.map(objectRef=>({objectRef,usable:true}))
+   const submit=()=>actOnCard({cluskitDb:db} as never,'s',{action:'intake.batch_precheck',targets},'confirm_selection',{objectRefs:refs},{action:'intake.batch_precheck',state:'open',actions:['confirm_selection'],facts:{targets}} as never,'card-key',1)
+   db.writeTx(d=>{bindAssistantIdentityIn(d,'s');d.exec("INSERT INTO physical_holds VALUES('new','pk','node:ok2','benchmark','job',1,1,NULL)")})
+   await expect(submit()).rejects.toThrow('intake_target_unavailable')
+   db.writeTx(d=>d.exec("UPDATE physical_holds SET released_at=2 WHERE hold_id='new';UPDATE ops_assets SET lifecycle_state='maintenance' WHERE object_ref='node:ok2'"))
+   await expect(submit()).rejects.toThrow('intake_target_unavailable')
+   db.writeTx(d=>d.exec("UPDATE ops_assets SET lifecycle_state='in_service' WHERE object_ref='node:ok2'"))
+   const result=await submit()
+   expect(await submit()).toEqual(result)
+   const tasks=db.readTx(d=>d.prepare('SELECT id,title FROM tasks JOIN assistant_task_owners ON task_id=id').all())
+   expect(tasks).toHaveLength(1)
+   expect(tasks[0]?.title).toContain(refs.join('、'))
+   expect(result).toEqual({phase:'applied',taskId:tasks[0]?.id})
+  }finally{db.close()}
+ })
+ it('allows batch precheck confirmation for POD-inherited template targets',async()=>{
+  const {db,rt}=fixture()
+  try{
+   db.writeTx(d=>{
+    bindAssistantIdentityIn(d,'s')
+    d.prepare("INSERT INTO asset_topology_relations(relation_id,relation_category,relation_type,parent_ref,child_ref,updated_at) VALUES('pod1-notpl','membership','physical_parent','pod:1','node:notpl',1)").run()
+   })
+   const pre=routerIntakePrecheck({cluskitDb:db,cluskitOps:{configTemplates:rt}} as never,[{objectRef:'node:notpl'}])
+   expect(pre.templateBound).toBe(true)
+   expect(pre.rows[0]).toMatchObject({objectRef:'node:notpl',usable:true,templateBound:true})
+   const result=await actOnCard({cluskitDb:db} as never,'s',{action:'intake.batch_precheck',targets:pre.rows as never},'confirm_selection',{objectRefs:['node:notpl']},{action:'intake.batch_precheck',state:'open',actions:['confirm_selection'],facts:{targets:pre.rows}} as never,'card-pod-inherit',1)
+   expect(result).toMatchObject({phase:'applied',taskId:expect.any(String)})
+  }finally{db.close()}
+ })
  it('逐目标判断 templateBound / physical lock / lifecycle，并剔除不可入调项',()=>{
   const {db,rt}=fixture()
   const pre=routerIntakePrecheck({cluskitDb:db,cluskitOps:{configTemplates:rt}} as never,[{objectRef:'node:ok1'},{objectRef:'node:ok2'},{objectRef:'node:notpl'},{objectRef:'node:locked'}])
@@ -31,6 +83,17 @@ describe('Router 目标级预检与自然表达',()=>{
   expect(pre.rows.find(r=>r.objectRef==='node:locked')).toMatchObject({locked:true,usable:false,selected:false})
   expect(pre.selected).toEqual(['node:ok1','node:ok2'])
   db.close()
+ })
+ it('matches gpu-10 without gpu-1 and offers selection for multiple targets',async()=>{
+  const {db,rt}=fixture(),offers:any[]=[]
+  try{
+   db.writeTx(d=>d.exec("UPDATE ops_assets SET display_name=CASE object_ref WHEN 'node:ok1' THEN 'gpu-1' ELSE 'gpu-10' END WHERE object_ref IN ('node:ok1','node:ok2')"))
+   const ctx={cluskitDb:db,cluskitOps:{configTemplates:rt},cluskitUi:{cards:{offer:async(q:unknown)=>offers.push(q)}}} as never
+   await offerIntakeCards(ctx,'s','配置检查gpu-10')
+   expect(offers.pop()).toMatchObject({action:'intake.diff_actions',objectRef:'node:ok2'})
+   await offerIntakeCards(ctx,'s','配置检查 gpu-1、gpu-10')
+   expect(offers.pop()).toMatchObject({action:'intake.batch_precheck',targets:[{objectRef:'node:ok1'},{objectRef:'node:ok2'}]})
+  }finally{db.close()}
  })
  it('自然表达与 display_name/object_ref 匹配，纯问答和健康巡检不误触发',async()=>{
   const {db,rt}=fixture();const offers:any[]=[]

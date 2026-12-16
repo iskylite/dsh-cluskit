@@ -3,7 +3,7 @@
 -- config_observations plus the reboot gate and the pending_identity asset state.
 -- Desired (template) and Observed (config_observations) stay strictly isolated:
 -- observations carry sampled_at and never write back into any template row.
-PRAGMA defer_foreign_keys=ON;
+-- Existing databases disable foreign keys before BEGIN in the static migration runner.
 
 -- Rebuild ops_assets only to admit the pending_identity lifecycle state. All
 -- rows, revisions and the three triggers on the table are preserved verbatim.
@@ -29,6 +29,12 @@ CREATE TABLE ops_assets (
   updated_at INTEGER NOT NULL
 );
 INSERT INTO ops_assets(rowid, object_ref, kind, display_name, physical_key, lifecycle_state, health_state, health_sampled_at, source_mode, revision, created_at, updated_at) SELECT old_rowid, object_ref, kind, display_name, physical_key, lifecycle_state, health_state, health_sampled_at, source_mode, revision, created_at, updated_at FROM ops_assets_v43;
+-- Abort before commit if any original row or its rowid changed.
+CREATE TEMP TABLE asset_copy_check (missing INTEGER CHECK (missing = 0));
+INSERT INTO asset_copy_check SELECT EXISTS (
+  SELECT * FROM ops_assets_v43 EXCEPT SELECT rowid, * FROM ops_assets
+);
+DROP TABLE asset_copy_check;
 DROP TABLE ops_assets_v43;
 CREATE TRIGGER rsi_physical_key_drift AFTER UPDATE OF physical_key ON ops_assets
 WHEN OLD.physical_key IS NOT NEW.physical_key

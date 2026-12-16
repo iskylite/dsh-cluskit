@@ -135,10 +135,10 @@ export function installOpsCards(ctx:Context){
     const live=cardAuthority(ctx,agent.session.id)
     if(live.quarantined||live.generation!==v.generation)return refuse('unavailable')
     const result=await actOnCard(ctx,agent.session.id,v.proof,verb,payload,q,actionKey(v.session,v.cardId,verb),v.generation)
-    const receipt=(typeof result==='string'?undefined:result) as {phase:string;draftSpecId?:string;draftVersion?:number}|undefined
+    const receipt=(typeof result==='string'?undefined:result) as {phase:string;taskId?:string;draftSpecId?:string;draftVersion?:number}|undefined
     const phase0:string=receipt?receipt.phase:(result as string)
     const phase=v.proof.action==='cluskit.mcp.tool_review'&&phase0==='applied'?'applied_tool':phase0
-    const draftData=receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
+    const draftData=receipt?.taskId?{taskId:receipt.taskId}:receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
     const d=record(agent,p,phase,draftData)
     return draftData===undefined?{status:'settled',decision:d}:{status:'settled',decision:d,...draftData} as ActionCardResult
    }catch{return refuse('unavailable')}
@@ -208,6 +208,7 @@ export function installOpsCards(ctx:Context){
    try{
    const {generation,quarantined}=cardAuthority(ctx,session);if(quarantined)throw Error('recovery_quarantine')
    const currentBinding=binding(session)
+   if(a==='intake.seed_confirm'&&request.requestKey===undefined)request.requestKey=randomBytes(16).toString('hex')
    const p=await makeProof(ctx,session,a as CardAction,request,digest)
    const messageId=MessageId('cluskit-card-'+digest([currentBinding.assistantId,session,currentBinding.revision,p]))
    // Settle in pre-step is not a durability acknowledgement. Both the initial

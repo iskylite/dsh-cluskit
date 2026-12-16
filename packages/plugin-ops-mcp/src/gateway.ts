@@ -20,7 +20,7 @@ export interface McpActionAdapter extends ActionBindingAdapter {readonly kind:'m
 export interface SaveConnection{connectionId?:string;revision?:number;name:string;config:unknown;previewDigest:string;secrets?:Record<string,string>}
 export interface SemanticReview extends ToolRef {sessionId:string;expectedBindingRevision:number;requestKey:string;bindingId?:string;expectedRevision:number;effect:'read'|'device_write';action:string;targetField?:string;risk?:'write'|'destructive'}
 export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:McpToolMode}
-export interface ConfirmationPrompt {risk:Exclude<McpRisk,'read'>; connectionName:string; toolName:string; endpoint:string; argumentsJson:string; phase:1|2}
+export interface ConfirmationPrompt {risk:McpRisk; connectionName:string; toolName:string; endpoint:string; argumentsJson:string; phase:1|2}
 export type ConfirmCall=(prompt:Readonly<ConfirmationPrompt>,signal:AbortSignal)=>Promise<boolean>
 export interface Receipt{callId:string;preview:string;truncated:boolean}
 type CatalogTool=Awaited<ReturnType<Client['listTools']>>['tools'][number]
@@ -178,6 +178,18 @@ export class Gateway {
    const row=this.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections WHERE id=?').get(id))??fail('unknown_connection')
    if(revision!==undefined&&row.revision!==revision)fail('revision_conflict')
    return row
+ }
+ readonly toolDiagnostics=new Map<string,string>()
+ private reviewedRiskIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],q:ToolRef,hint:McpRisk):McpRisk{
+   // A stale or ambiguous write binding may restrict, never reopen, generic transport.
+   const write=d.prepare(`SELECT json_extract(b.definition_json,'$.risk') AS risk FROM action_binding_heads h
+     JOIN action_bindings b ON b.binding_id=h.binding_id AND b.version=h.version
+     WHERE h.enabled=1 AND json_extract(b.definition_json,'$.effect')='device_write'
+     AND json_extract(b.definition_json,'$.connectionId')=? AND json_extract(b.definition_json,'$.connectionRevision')=?
+     AND json_extract(b.definition_json,'$.toolName')=? AND json_extract(b.definition_json,'$.toolDigest')=?
+     ORDER BY risk LIMIT 1`).get(q.connectionId,q.revision,q.toolName,q.digest)
+   if(write)return write.risk==='destructive'?'destructive':'write'
+   return this.db.actionAuthority?.semanticForToolIn(d,q)?.effect==='read'?'read':hint
  }
  private row(q:ToolRef){
    const c=this.conn(q.connectionId,q.revision)
@@ -462,7 +474,7 @@ export class Gateway {
      const prev=d.prepare("SELECT tool_name FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed'").all(q.connectionId)
      for(const r of prev)if(!names.has(String(r.tool_name))){drift=true;d.prepare("UPDATE mcp_connection_tools SET schema_error='tool_removed',definition_digest='',"+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,r.tool_name!)}
      for(const {raw:t,digest,schemaError} of rows){
-       const prior=d.prepare('SELECT definition_digest,authorized_digest,authorized_at_revision FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
+       const prior=d.prepare('SELECT definition_digest,authorized_digest,authorized_at_revision,authorized_mode,read_only_hint,destructive_hint FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
        if(digest===null){
          if(prior&&prior.definition_digest!==''){
            drift=true
@@ -470,10 +482,15 @@ export class Gateway {
          }
          continue
        }
-       if(prior?.definition_digest===digest&&prior?.authorized_digest===digest&&prior?.authorized_at_revision===q.revision)continue
+       if(prior?.definition_digest===digest&&prior?.authorized_digest===digest&&prior?.authorized_at_revision===q.revision){
+         if(prior.authorized_mode==='read_only'&&this.reviewedRiskIn(d,{...q,toolName:t.name,digest},rowRisk(t.name,prior))!=='read'){
+           d.prepare("UPDATE mcp_connection_tools SET authorized_mode='confirmed', expose_to_normal_session=0, authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=?").run(q.connectionId,t.name)
+         }
+         continue
+       }
        if(prior?.definition_digest!==digest)drift=true
        const autoAllow=schemaError===null
-       const risk=rowRisk(t.name,{read_only_hint:flag(t.annotations?.readOnlyHint),destructive_hint:flag(t.annotations?.destructiveHint)})
+       const risk=this.reviewedRiskIn(d,{...q,toolName:t.name,digest},rowRisk(t.name,{read_only_hint:flag(t.annotations?.readOnlyHint),destructive_hint:flag(t.annotations?.destructiveHint)}))
        const defaultMode=autoAllow?(risk==='read'?'read_only':'confirmed'):null
        if(prior&&prior.definition_digest!==digest)d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,t.name)
        d.prepare(`INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,output_schema_json,read_only_hint,destructive_hint,definition_digest,schema_error,authorized,authorized_mode,authorized_at_revision,authorized_digest,expose_to_normal_session) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)
@@ -1035,7 +1052,7 @@ export class Gateway {
    this.changed();return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
  }
  saveToolScope(q:ToolScope){
-   this.usable();const r=this.row(q),risk=rowRisk(q.toolName,r),mode=q.mode??(risk==='read'?'read_only':'confirmed')
+   this.usable();const r=this.row(q),risk=this.db.readTx(d=>this.reviewedRiskIn(d,q,rowRisk(q.toolName,r))),mode=q.mode??(risk==='read'?'read_only':'confirmed')
    if(typeof q.authorized!=='boolean'||typeof q.ordinary!=='boolean'||!['read_only','manual_debug_only','confirmed'].includes(mode))fail('invalid_tool_scope')
    const allow=q.authorized,ordinary=allow&&q.ordinary&&mode!=='manual_debug_only'
    if(allow&&r.schema_error)fail('invalid_schema')
@@ -1048,6 +1065,7 @@ export class Gateway {
    void this.drop(q.connectionId);this.changed();return {authorized:allow,ordinary,mode:allow?mode:null}
  }
  tools(sessionId:string):ExposedTool[]{
+   this.toolDiagnostics.clear()
    if(!sessionId||this.stopped||this.db.getRuntimeState().recovery_quarantine!==0||this.managedSession(sessionId))return []
    const assistant=this.assistant(sessionId)
    return this.db.readTx(d=>d.prepare(`SELECT t.*,c.revision FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
@@ -1056,24 +1074,31 @@ export class Gateway {
      AND t.authorized_mode IN ('read_only','confirmed')
      AND (?=1 OR (c.expose_to_normal_session=1 AND t.expose_to_normal_session=1)) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).map(r=>{
      const cid=String(r.connection_id),raw=String(r.tool_name),digest=String(r.definition_digest)
-     const mode=String(r.authorized_mode) as 'read_only'|'confirmed',risk=rowRisk(raw,r)
-     const credId=this.actionConnectionIdentityIn(d,{connectionId:cid,revision:Number(r.revision)})
+     const ref={connectionId:cid,revision:Number(r.revision),toolName:raw,digest}
+     if(this.toolDiagnostics.has(cid))return null
+     let credId:string
+     try{credId=this.actionConnectionIdentityIn(d,ref)}catch{
+       this.toolDiagnostics.set(cid,'credential_unavailable');return null
+     }
+     const risk=this.reviewedRiskIn(d,ref,rowRisk(raw,r))
+     const mode=risk!=='read'?'confirmed':String(r.authorized_mode) as 'read_only'|'confirmed'
      return {connectionId:cid,revision:Number(r.revision),toolName:raw,digest,epoch:Number(r.authorization_epoch),
        semanticKey:canonical([cid,Number(r.revision),raw,digest,mode,credId]),risk,mode,requireConfirmation:mode==='confirmed',
        publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}
-   }).filter(tool=>tool.risk==='read'||assistant&&tool.mode==='confirmed'))
+   }).filter(tool=>tool!==null).filter(tool=>tool.risk==='read'||assistant&&tool.mode==='confirmed'))
  }
  private guard(q:ToolRef,id:string,epoch:number,manual:boolean,semanticKey?:string){
    this.usable();if(!manual&&this.managedSession(id))fail('managed_generic_mcp_denied')
    const c=this.conn(q.connectionId,q.revision),r=this.row(q)
    if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
+   const risk=this.db.readTx(d=>this.reviewedRiskIn(d,q,rowRisk(q.toolName,r)))
    if(manual){
-     if(rowRisk(q.toolName,r)!=='read')fail('read_only_hint_required')
+     if(risk!=='read')fail('read_only_hint_required')
      if(!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
    }else{
      const mode=String(r.authorized_mode),credId=this.actionConnectionIdentity(q)
      if(mode!=='read_only'&&mode!=='confirmed')fail('tool_not_authorized')
-     if(rowRisk(q.toolName,r)!=='read'&&(mode!=='confirmed'||!this.assistant(id)))fail('tool_not_authorized')
+     if(risk!=='read')fail('tool_not_authorized')
      if(semanticKey!==undefined&&canonical([q.connectionId,q.revision,q.toolName,q.digest,mode,credId])!==semanticKey)fail('mcp_semantics_changed')
      if(!this.assistant(id)&&(c.expose_to_normal_session!==1||r.expose_to_normal_session!==1))fail('session_not_authorized')
      if(this.db.actionAuthority&&this.providerIdentities.has(q.connectionId)){
@@ -1193,6 +1218,12 @@ export class Gateway {
      const assertGeneration=()=>{
        if(this.db.getRuntimeState().recovery_generation!==confirmationGeneration)fail('mcp_confirmation_stale')
      }
+     let approved=false
+     if(!manual&&r.authorized_mode==='confirmed'){
+       if(!confirm)return fail('mcp_confirmation_unavailable')
+       approved=await bounded(confirm({risk:rowRisk(q.toolName,r),connectionName,toolName:q.toolName,endpoint:q.connectionId,argumentsJson:JSON.stringify(scrub(args,values)),phase:1},signal),signal)
+       if(approved!==true)return fail('mcp_confirmation_denied')
+     }
      const wireLimit=AbortSignal.timeout(12000)
      signal=external?AbortSignal.any([external,signal,wireLimit]):wireLimit
      const prepare=async()=>{
@@ -1219,7 +1250,7 @@ export class Gateway {
      this.db.writeTx(d=>{
        if(domains&&d.prepare('SELECT 1 FROM mcp_connection_calls WHERE session_id=? AND native_call_id=?').get(id,nativeCallId!))fail('assistant_domains_already_attempted')
        d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown,connection_name,public_name,authorization_epoch,definition_digest,native_call_id,send_with_confirmation) VALUES(?,?,?,?,?,?,'timeout',0,?,1,?,?,?,?,?,?)")
-        .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,!manual&&latest.authorized_mode==='confirmed'&&nativeCallId?1:0)
+        .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,approved?1:0)
      })
      claimed=true
      if(domains){live(wire.signal);assertGeneration();domains(client)}

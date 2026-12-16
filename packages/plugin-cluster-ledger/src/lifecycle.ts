@@ -201,7 +201,13 @@ export class Lifecycle {
    if(from==='maintenance')requireMaintenanceRecheck(d,ref,evidence,gen,rev,now)
    const ids=group?[ref,...physicalLeaves(d,ref).filter(l=>l!==ref)]:[ref]
    if(group&&ids.length===1)fail('topology_unknown')
-   const changed:Changed[]=ids.map(id=>{const member=row(d,id);if(member.lifecycle_state!==from)fail('group_member_state_mismatch');return {objectRef:id,fromState:from,toState:target,revision:Number(member.revision)+1}})
+   const changed:Changed[]=ids.map(id=>{
+    const member=row(d,id)
+    if(member.lifecycle_state!==from)fail('group_member_state_mismatch')
+    if(from==='pending_identity'&&d.prepare(`SELECT count(DISTINCT alias_kind) AS n FROM discovery_identity_aliases
+      WHERE object_ref=? AND alias_kind IN ('serial','system_uuid','ethernet_mac') AND length(trim(alias_value))>0`).get(id)?.n!==3)fail('identity_triad_incomplete')
+    return {objectRef:id,fromState:from,toState:target,revision:Number(member.revision)+1}
+   })
    const receipt:Receipt={receiptId:randomUUID(),objectRef:ref,revision:rev+1,changed,recordedAt:now}
    for(const member of changed){
     if(d.prepare('UPDATE ops_assets SET lifecycle_state=?,revision=?,updated_at=? WHERE object_ref=? AND revision=? AND lifecycle_state=?').run(target,member.revision,now,member.objectRef,member.revision-1,from).changes!==1)fail('stale_asset_revision')

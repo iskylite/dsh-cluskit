@@ -4,6 +4,7 @@ import { lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSyn
 import { basename, dirname, join, resolve } from 'node:path'
 import { OpsDatabase,type Sql } from './db.ts'
 import { acquireStoreOwner, inspectAll, inspectDb, sqliteLock } from './inspect.ts'
+import { readPendingReset } from './reset.ts'
 import { archiveFiles, disjoint, fail, managedFiles, mkdir, plainAncestors, roots, same, stat, syncDir } from './archive-files.ts'
 import {validateNativeReceiptsIn} from './native-discovery-receipt.ts'
 import { localFenceMac,type Manifest,dependencies, readManifest, rejectUnsettled, revoke, type OfflineStoreGuard } from './backup.ts'
@@ -521,6 +522,7 @@ function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquir
    const oldGen=Number(candidate.getRuntimeState().recovery_generation)
    same(oldGen,manifest.generation,'generation mismatch');same(dependencies(candidate),manifest.dependencies,'dependency baseline mismatch')
    if(!locked)owner=acquireStoreOwner(home)
+   if(readPendingReset(home))throw Error('reset_pending_in_progress')
    // Store first, cognition second: the same order as embedded/split startup.
    // A store may have closed while its independent runtime owner is still live.
    // Never delete a live lock or treat a PID, a timestamp or a note as a fence.

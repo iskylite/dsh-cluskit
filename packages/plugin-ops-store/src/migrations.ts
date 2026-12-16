@@ -122,10 +122,11 @@ export function verifySchema(d:Inspectable){
   if(JSON.stringify(reasons(d))!==contract.reasonSets.get(version)||!d.prepare('SELECT 1 FROM runtime_state WHERE singleton=1').get())throw new Error('incomplete ops.db metadata')
   return version
 }
-export function migrate(d:Sql,fresh:boolean){
+export function migrate(d:Sql,fresh:boolean,through:number=steps.length){
   // Validate before any upgrade and after each DDL, inside the same short write transaction.
   const version=fresh?0:verifySchema(d)
   for(const step of steps){
+    if(step.version>through)break
     if(step.version<=version)continue
     d.exec(step.sql)
     if(step.version===8)migrateMcpNames(d)

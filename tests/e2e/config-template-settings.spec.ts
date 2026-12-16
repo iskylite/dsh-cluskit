@@ -6,10 +6,21 @@ import {readFileSync} from 'node:fs'
 import {physicalLeaves} from '../../packages/plugin-cluster-ledger/src/topology.ts'
 import {newNativeSession,nativeComposer,openWithAuth,privateProfile,seedAssistantPreboot,startHost} from './m9-support.ts'
 import {fixtureCredential,offlineProvider,prepareOfflineAdapter,routerModel,workerModel} from './m9-support-provider.ts'
-import {openSettingsPage,policyProposal} from './m11-support.ts'
+import {openSettingsPage,policyProposal as ignoredProposal} from './m11-support.ts'
+function intakeProposal(messages:unknown,msg:string,reply:string){
+ const proposal=ignoredProposal(messages,msg,reply)
+ return {decisions:proposal.decisions.map(d=>({...d,intents:d.intents.map(i=>({...i,kind:'clarify'}))}))}
+}
 import {invoke,openAssistant} from './m10-support.ts'
 
 
+import {fileURLToPath} from 'node:url'
+async function connectGather(page:import('@playwright/test').Page,status:'enabled'|'disabled'){
+ const config={transport:'stdio',command:process.execPath,args:[fileURLToPath(new URL('../fixtures/config-seed-stdio.mjs',import.meta.url)),status],env:[]}
+ const checked=await invoke<any>(page,'cluskit.mcp/preview',{config})
+ const conn=await invoke<any>(page,'cluskit.mcp/save',{name:'标杆采集服务',config:checked.config,previewDigest:checked.digest})
+ await invoke(page,'cluskit.mcp/syncTools',conn)
+}
 const sha=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
 function seedNhcEvidence(home:string,nodeRef:string){
  const now=Date.now(),d=db(home)
@@ -225,7 +236,8 @@ test('消息区 intake 闭环 RPC: 缺漏预检卡、D-17 预检、标杆草案�
   expect(pv.preview.requiresReboot).toBe(true);expect(pv.gate.state).toBe('previewed')
   const ap=await invoke<any>(page,'cluskit.ui/configUpdateApprove',{gateId:pv.gate.gateId})
   expect(ap.state).toBe('awaiting_reboot')
-  const vv=await invoke<any>(page,'cluskit.ui/configUpdateVerify',{gateId:pv.gate.gateId,objectRef:'node:e2e-seed',recheck:{os_kernel_version:'5.10.134',selinux_status:'disabled'}})
+  await connectGather(page,'disabled')
+  const vv=await invoke<any>(page,'cluskit.ui/configUpdateVerify',{gateId:pv.gate.gateId,objectRef:'node:e2e-seed',verifyNow:true})
   expect(vv.verified).toBe(true)
   // 4) dual sync: bottom conclusion appended + historical card locked, no re-dispatch
   const ds1=await invoke<any>(page,'cluskit.ui/configIntakeDualSync',{historyCardId:'card-1',conclusion:'已完成',sessionId:sid})
@@ -299,7 +311,7 @@ test('DockKit UI 点击：Identity 显式发起配置/免调试直入/补齐身�
 })
 
 test('消息区真实发消息触发 intake.diff_actions A2UI 卡片并点击豁免只读差异',async({page,context})=>{
- const profile=await privateProfile();const msg='请帮我对 e2e-gpu-01 做配置调试';let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>policyProposal(messages,msg,'收到配置调试请求')});let host:any
+ const profile=await privateProfile();const msg='请帮我对 e2e-gpu-01 做配置调试';let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>intakeProposal(messages,msg,'收到配置调试请求')});let host:any
  try{
   seedAssistantPreboot(profile.home,{router:offlineProvider+'/'+routerModel,worker:offlineProvider+'/'+workerModel})
   host=await startHost(profile,fixtureCredential);await openWithAuth(page,context,host,true);await openAssistant(page);await expect(nativeComposer(page)).toBeVisible()
@@ -325,7 +337,7 @@ test('消息区真实发消息触发 intake.diff_actions A2UI 卡片并点击豁
 
 test('消息区标杆采集卡：确认采集→seed_review 点击发布→预演更新 REBOOT 门禁→双同步持久化',async({page,context})=>{
  const profile=await privateProfile();const msg='请对 node:e2e-seed 做标杆采集'
- let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>policyProposal(messages,msg,'收到标杆采集请求')});let host:any
+ let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>intakeProposal(messages,msg,'收到标杆采集请求')});let host:any
  try{
   seedAssistantPreboot(profile.home,{router:offlineProvider+'/'+routerModel,worker:offlineProvider+'/'+workerModel})
   host=await startHost(profile,fixtureCredential);await openWithAuth(page,context,host,true);await openAssistant(page);await expect(nativeComposer(page)).toBeVisible()
@@ -336,17 +348,19 @@ test('消息区标杆采集卡：确认采集→seed_review 点击发布→预�
   const t=await invoke<any>(page,'cluskit.ui/configTemplateSaveDraft',{templateId:'seed-ui-tpl',name:'seed-ui',configBaselineSpecId:b.specId,configBaselineVersion:b.version})
   await invoke<any>(page,'cluskit.ui/configTemplatePublish',{templateId:t.templateId,version:t.version})
   await invoke<any>(page,'cluskit.ui/configAssetBindTemplate',{objectRef:'node:e2e-seed',templateId:t.templateId,templateVersion:t.version})
+  await connectGather(page,'enabled')
   const cnt=(sql:string)=>{const x=db(profile.home);try{return Number((x.prepare(sql).get() as any).n)}finally{x.close()}}
   const before=cnt('SELECT count(*) n FROM config_baseline_specs')
   await nativeComposer(page).fill(msg);await nativeComposer(page).press('Enter');(peer as any).release?.()
   const card=page.getByTestId('cluskit-intake-card');await expect(card).toBeVisible({timeout:30000})
   await expect(card).toContainText('标杆采集确认')
   await card.getByRole('button',{name:'确认开始只读采集',exact:true}).click()
-  await expect.poll(()=>cnt('SELECT count(*) n FROM config_baseline_specs'),{timeout:10000}).toBeGreaterThan(before)
-  const oc=await invoke<any>(page,'cluskit.ui/offerCard',{sessionId:sid,action:'intake.seed_review',objectRef:'node:e2e-seed'})
-  const sc=page.locator('[data-cluskit-surface="'+oc.cardId+'"]')
+  const sc=page.getByTestId('cluskit-intake-card').filter({hasText:'回填草案审校与发布'})
+  await expect.poll(()=>cnt("SELECT count(*) n FROM config_observations WHERE source='mcp_live' AND state='ok' AND object_ref='node:e2e-seed' AND json_extract(values_json,'$.os_kernel_version')='5.10.134'"),{timeout:15000}).toBe(1)
+  expect(cnt('SELECT count(*) n FROM config_baseline_specs')).toBe(before)
   await expect(sc).toBeVisible({timeout:10000})
   await expect(sc).toContainText('回填草案审校与发布')
+  expect(cnt('SELECT count(*) n FROM config_baseline_specs')).toBe(before)
   await expect(sc.getByRole('checkbox',{name:'选择 os_kernel_version'})).toBeChecked()
   await expect(sc.getByRole('checkbox',{name:'选择 selinux_status'})).toBeChecked()
   await sc.getByRole('checkbox',{name:'选择 selinux_status'}).uncheck()
@@ -366,6 +380,7 @@ test('消息区标杆采集卡：确认采集→seed_review 点击发布→预�
   const dc=await invoke<any>(page,'cluskit.ui/offerCard',{sessionId:sid,action:'intake.diff_actions',objectRef:'node:e2e-seed'})
   const dcw=page.locator('[data-cluskit-surface="'+dc.cardId+'"]');await expect(dcw).toBeVisible({timeout:10000})
   await dcw.getByRole('button',{name:'预演更新(含重启)',exact:true}).click()
+
   await expect.poll(()=>cnt('SELECT count(*) n FROM config_update_gates'),{timeout:10000}).toBeGreaterThan(0)
   const gate=(()=>{const x=db(profile.home);try{return x.prepare('SELECT gate_id,state,requires_reboot FROM config_update_gates ORDER BY created_at DESC LIMIT 1').get() as any}finally{x.close()}})()
   expect(gate.requires_reboot).toBe(1);expect(gate.state).toBe('previewed')
@@ -375,6 +390,13 @@ test('消息区标杆采集卡：确认采集→seed_review 点击发布→预�
   const ds2=await invoke<any>(page,'cluskit.ui/configIntakeDualSync',{historyCardId:'hist-card-1',conclusion:'长时任务完成的新结论',sessionId:sid})
   expect(ds2.bottomConclusionAppended).toBe(false);expect(ds2.redispatched).toBe(false)
   expect(cnt("SELECT count(*) n FROM config_intake_dual_sync WHERE history_card_id='hist-card-1'")).toBe(1)
+  const next=await invoke<any>(page,'cluskit.ui/offerCard',{sessionId:sid,action:'intake.seed_confirm',objectRef:'node:e2e-seed',requestKey:'second-gather'})
+  const second=page.locator('[data-cluskit-surface="'+next.cardId+'"]')
+  await second.getByRole('button',{name:'确认开始只读采集',exact:true}).click()
+  await expect(page.locator('[data-intake-kind="intake.seed_review"]')).toHaveCount(2)
+  expect(cnt("SELECT count(*) n FROM config_observations WHERE source='mcp_live'")).toBe(2)
+  const nextDiff=await invoke<any>(page,'cluskit.ui/offerCard',{sessionId:sid,action:'intake.diff_actions',objectRef:'node:e2e-seed'})
+  expect(nextDiff.cardId).not.toBe(dc.cardId)
  }finally{await host?.close();await peer?.close();await profile.close()}
 })
 
@@ -402,7 +424,7 @@ test('ConfigFirmware 实时重采集检查：缺只读工具只报错，绝不�
 
 test('消息区 D-17：物理锁目标自动 batch_precheck 并禁用勾选；仅某目标缺模板准确预检',async({page,context})=>{
  const profile=await privateProfile();const msg='请对 node:e2e-seed, node:e2e-ok2, node:e2e-lock1 做配置检查'
- let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>policyProposal(messages,msg,'收到配置检查请求')});let host:any
+ let peer=await prepareOfflineAdapter(profile.home,{routerProposal:messages=>intakeProposal(messages,msg,'收到配置检查请求')});let host:any
  try{
   seedAssistantPreboot(profile.home,{router:offlineProvider+'/'+routerModel,worker:offlineProvider+'/'+workerModel})
   host=await startHost(profile,fixtureCredential);await openWithAuth(page,context,host,true);await openAssistant(page);await expect(nativeComposer(page)).toBeVisible()

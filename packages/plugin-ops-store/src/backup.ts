@@ -4,6 +4,7 @@ import { realpathSync, chmodSync, constants, lstatSync, openSync, closeSync, fst
 import { join, dirname, resolve } from 'node:path'
 import { OpsDatabase } from './db.ts'
 import { openStore, inspectAll, inspectDb } from './inspect.ts'
+import { readPendingReset } from './reset.ts'
 import {validateArtifactOrigins} from './artifact-origin.ts'
 import {validateNativeMaterialClosure} from './material-archive.ts'
 import { archiveFiles, disjoint, fail, managedFiles, mkdir, same, stat, syncDir, type Entry } from './archive-files.ts'
@@ -119,6 +120,7 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
  if(inspectAll(home).fresh)fail('no initialized store')
  const owner=openStore(home,()=>{},{preserveVersion:true});let stage:string|undefined, scratch:string|undefined
  try{
+  if(readPendingReset(home))throw Error('reset_pending_in_progress')
   const db=owner.db;rejectUnsettled(db);guard?.(db);const v=db.dataVersion()
   stage=mkdtempSync(join(dirname(target),'.cluskit-backup-'));scratch=mkdtempSync(join(dirname(target),'.cluskit-vacuum-'))
   const raw=join(scratch,'source.db'),final=join(stage,'cluskit','ops.db')

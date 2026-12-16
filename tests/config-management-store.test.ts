@@ -68,7 +68,15 @@ describe('config management store: versioned baseline, bundle, bindings, observa
   expect(()=>cm.advanceConfigUpdateGate(g.gateId,'verified')).toThrow('invalid_config_update_gate_transition')
   cm.advanceConfigUpdateGate(g.gateId,'approved');cm.advanceConfigUpdateGate(g.gateId,'awaiting_reboot')
   expect(cm.listConfigUpdateGates('node:1')[0]?.state).toBe('awaiting_reboot')
-  cm.advanceConfigUpdateGate(g.gateId,'verifying');cm.advanceConfigUpdateGate(g.gateId,'verified')
+  const waiting=cm.listConfigUpdateGates()[0]!
+  expect(waiting.rebootObservedAt).toBeNull()
+  for(const [source,state,delta] of [['umodel_cache','ok',1],['mcp_live','error',2],['mcp_live','ok',0]] as const){
+   const obs=cm.recordConfigObservation({objectRef:'node:1',source,state,sampledAt:waiting.approvedAt!+delta,values:{}})
+   expect(()=>cm.advanceConfigUpdateGate(g.gateId,'verifying',obs.observationId)).toThrow('config_update_evidence_invalid')
+  }
+  const live=cm.recordConfigObservation({objectRef:'node:1',source:'mcp_live',sampledAt:waiting.approvedAt!+3,values:{ok:true}})
+  expect(cm.advanceConfigUpdateGate(g.gateId,'verifying',live.observationId).rebootObservedAt).not.toBeNull()
+  cm.advanceConfigUpdateGate(g.gateId,'verified',live.observationId)
   expect(cm.listConfigUpdateGates('node:1')[0]).toMatchObject({state:'verified',requiresReboot:true})
   db.close()
  })

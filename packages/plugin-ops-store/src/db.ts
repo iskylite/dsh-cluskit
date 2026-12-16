@@ -31,7 +31,7 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
       // SQLite ALTER ADD COLUMN CHECK performs its own read-only targeted integrity check.
       // Only the internal, static migration can admit this special authorizer callback.
       const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&(
-        arg1==='defer_foreign_keys'&&arg2==='ON'||arg1==='quick_check'&&
+        arg1==='foreign_key_check'&&arg2==null||arg1==='defer_foreign_keys'&&arg2==='ON'||arg1==='quick_check'&&
         (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='discovery_scan_leases'||arg2==='runtime_state'||arg2==='run_inputs'||arg2==='rsi_transport_proofs'||arg2==='config_update_gates'))
       return (write?catalogCheck||!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY
     })
@@ -54,7 +54,22 @@ export class OpsDatabase {
     this.#db=new DatabaseSync(file)
     try{
       this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
-      if(fresh||migrateExisting)transact(this.#db,true,db=>migrate(db,fresh),true)
+      if(fresh||migrateExisting){
+        const version=fresh?0:readSchemaVersion(this.#db)
+        // Historical migrations rely on FK actions. Only 044 may suppress them.
+        if(!fresh&&version<44){
+          if(version<43)transact(this.#db,true,d=>migrate(d,false,43),true)
+          this.#db.exec('PRAGMA foreign_keys=OFF')
+          try{
+            transact(this.#db,true,d=>{
+              if(readSchemaVersion(d)!==43)throw Error('unexpected rebuild version')
+              migrate(d,false,44)
+              if(this.#db.prepare('PRAGMA foreign_key_check').get())throw new Error('migration foreign key violation')
+            },true)
+          }finally{this.#db.exec('PRAGMA foreign_keys=ON')}
+        }
+        transact(this.#db,true,d=>migrate(d,fresh),true)
+      }
     }catch(e){this.#db.close();throw e}
   }
   writeTx<T>(fn:(db:Sql)=>Sync<T>):T{

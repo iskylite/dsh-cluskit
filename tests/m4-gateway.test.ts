@@ -184,6 +184,37 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
     expect((await f.gateway.call(ordinary, regranted, { query: 'new closure' })).preview).toContain('new closure')
   })
+  it('keeps reviewed device writes behind ActionAuthority despite readOnlyHint',async()=>{
+    const f=setup(),c=await f.connect(),old=c.published('read_sample')
+    expect(old.risk).toBe('read')
+    f.gateway.reviewToolSemantics({...c,toolName:old.toolName,digest:old.digest,sessionId:assistant,expectedBindingRevision:1,requestKey:'review-device',expectedRevision:0,effect:'device_write',action:'device.update',targetField:'query'})
+    await f.gateway.syncTools(c)
+    expect(f.select(c.connectionId,'read_sample').mode).toBe('confirmed')
+    const current=c.published('read_sample')
+    expect(current).toMatchObject({risk:'write',mode:'confirmed',requireConfirmation:true})
+    await expect(c.grant('read_sample',true,false,'read_only')).rejects.toThrow('invalid_tool_scope')
+    for(const t of [old,current])await expect(f.gateway.call(assistant,t,{query:'node'},undefined,'id',async()=>true)).rejects.toThrow()
+    expect(f.log().filter(e=>e.startsWith('call:'))).toEqual([])
+  })
+  it('isolates a missing environment credential from healthy tool enumeration',async()=>{
+    const f=setup(),bad=await f.connect()
+    const config={...f.config,env:[]}
+    const good=f.gateway.save({name:'healthy',config,previewDigest:f.gateway.preview(config).digest})
+    await f.gateway.syncTools(good)
+    vi.stubEnv(envName,undefined)
+    expect(new Set(f.gateway.tools(assistant).map(t=>t.connectionId))).toEqual(new Set([good.connectionId]))
+    expect(f.gateway.toolDiagnostics.get(bad.connectionId)).toBe('credential_unavailable')
+  })
+  it('records only actual approval for confirmed reads',async()=>{
+    const f=setup(),c=await f.connect()
+    await c.grant('read_sample',true,false,'confirmed')
+    const t=c.published('read_sample')
+    await expect(f.gateway.call(assistant,t,{query:'x'},undefined,'fake')).rejects.toThrow()
+    expect(f.latestCall('read_sample')?.send_with_confirmation).toBe(0)
+    await f.gateway.call(assistant,t,{query:'x'},undefined,'real',async()=>true)
+    expect(f.latestCall('read_sample')?.send_with_confirmation).toBe(1)
+    expect(f.log().filter(e=>e.startsWith('call:'))).toEqual(['call:read_sample'])
+  })
   it('auto-imports write and destructive tools with confirmation required for assistant and rejects non-read manual debug',async()=>{
     const f=setup(),c=await f.connect(),confirm=vi.fn(async()=>true)
     for(const name of ['write_sample','mutating_sample','clus_call_example']){

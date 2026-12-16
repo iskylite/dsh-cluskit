@@ -3,7 +3,8 @@ import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
 import {deliveryServiceLabel} from './dock-contract.ts'
 import {readDeliveryCard} from './delivery-cards.ts'
-import {riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
+import {createHash} from 'node:crypto'
+import {TaskControl,stampAssistantObjectIn,riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
 import type {} from '@cluskit/plugin-cluskit-ops'
@@ -57,9 +58,9 @@ export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('intake.gaps'),gaps:z.array(z.json()).max(20)}),
  z.strictObject({action:z.literal('intake.template'),templates:z.array(z.json()).max(50),objectRef:ID.optional()}),
  z.strictObject({action:z.literal('intake.batch_precheck'),targets:z.array(z.json()).max(100)}),
- z.strictObject({action:z.literal('intake.seed_confirm'),objectRef:ID}),
- z.strictObject({action:z.literal('intake.seed_review'),objectRef:ID}),
- z.strictObject({action:z.literal('intake.diff_actions'),objectRef:ID}),
+ z.strictObject({action:z.literal('intake.seed_confirm'),objectRef:ID,requestKey:ID}),
+ z.strictObject({action:z.literal('intake.seed_review'),objectRef:ID,observationId:ID}),
+ z.strictObject({action:z.literal('intake.diff_actions'),objectRef:ID,digest:SHA}),
  z.strictObject({action:z.literal('intake.dual_sync'),historyCardId:ID,conclusion:z.string().max(4096)}),
 ])
 export type Proof=z.infer<typeof proof>
@@ -189,7 +190,17 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
   case 'intake.gaps':{const q=fields(request,'gaps');return {action,gaps:z.array(z.json()).max(20).parse(q.gaps??[])}}
   case 'intake.template':{const q=fields(request,'templates','objectRef');return {action,templates:z.array(z.json()).max(50).parse(q.templates??[]),...(q.objectRef===undefined?{}:{objectRef:id(q.objectRef)})}}
   case 'intake.batch_precheck':{const q=fields(request,'targets');return {action,targets:z.array(z.json()).max(100).parse(q.targets??[])}}
-  case 'intake.seed_confirm':case 'intake.seed_review':case 'intake.diff_actions':{const q=fields(request,'objectRef');return {action,objectRef:id(q.objectRef)}}
+  case 'intake.seed_review':{
+   const q=fields(request,'objectRef','observationId'),objectRef=id(q.objectRef)
+   const obs=ctx.cluskitOps.configTemplates.latestObservation(objectRef)
+   if(!obs||obs.source!=='mcp_live'||obs.state!=='ok'||obs.observationId!==q.observationId)throw Error('seed_observation_stale')
+   return {action,objectRef,observationId:obs.observationId}
+  }
+  case 'intake.seed_confirm':{const q=fields(request,'objectRef','requestKey');return {action,objectRef:id(q.objectRef),requestKey:id(q.requestKey)}}
+  case 'intake.diff_actions':{
+   const objectRef=id(fields(request,'objectRef').objectRef),v=ctx.cluskitOps.configTemplates.configView(objectRef)
+   return {action,objectRef,digest:hash([v.observation?.observationId,v.baseline?.specId,v.baseline?.version,v.rows])}
+  }
   case 'intake.dual_sync':{const q=fields(request,'historyCardId','conclusion');return {action,historyCardId:id(q.historyCardId),conclusion:z.string().max(4096).parse(q.conclusion)}}
  }
 }
@@ -326,14 +337,19 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
   case 'intake.gaps':{out.facts={gaps:p.gaps} as unknown as ActionCardFields;out.actions=['open_mcp_settings','open_template_settings','start_seed_flow'];break}
   case 'intake.template':{out.facts={templates:p.templates,...(p.objectRef?{objectRef:p.objectRef}:{})} as unknown as ActionCardFields;out.actions=['choose_template','edit_template','seed_template'];break}
   case 'intake.batch_precheck':{out.facts={targets:p.targets} as unknown as ActionCardFields;out.actions=['confirm_selection'];break}
-  case 'intake.seed_confirm':case 'intake.seed_review':{
+  case 'intake.seed_confirm':out.facts={objectRef:p.objectRef};out.actions=['confirm_seed'];break
+  case 'intake.seed_review':{
+   const obs=ctx.cluskitOps.configTemplates.latestObservation(p.objectRef)
+   if(!obs||obs.observationId!==p.observationId||obs.source!=='mcp_live'||obs.state!=='ok'){out.state='expired';break}
    try{const d=ctx.cluskitOps.configTemplates.seedingDraftFromObservation(p.objectRef);out.facts={objectRef:p.objectRef,sampledAt:d.sampledAt,source:d.source,candidates:d.candidates,anomalies:d.anomalies??[]} as unknown as ActionCardFields;
-    out.actions=p.action==='intake.seed_confirm'?['confirm_seed']:['publish_seed','save_seed_draft']}
+    out.actions=['publish_seed','save_seed_draft']}
    catch{out.state='unavailable';out.facts={reason:'尚无实测 observation，请先只读采集。'}}
    break
   }
   case 'intake.diff_actions':{
-   try{const v=ctx.cluskitOps.configTemplates.configView(p.objectRef);out.facts={summary:v.summary,rows:v.rows.filter(r=>r.status==='different'||r.status==='missing').map(r=>({instance:r.instance,capability:r.capability,postaction:r.postaction,status:r.status,expected:r.expected,observed:r.observed})),observation:v.observation?{sampledAt:v.observation.sampledAt,source:v.observation.source}:null} as unknown as ActionCardFields;
+   try{const v=ctx.cluskitOps.configTemplates.configView(p.objectRef);
+    if(hash([v.observation?.observationId,v.baseline?.specId,v.baseline?.version,v.rows])!==p.digest){out.state='expired';break}
+    out.facts={summary:v.summary,rows:v.rows.filter(r=>r.status==='different'||r.status==='missing').map(r=>({instance:r.instance,capability:r.capability,postaction:r.postaction,status:r.status,expected:r.expected,observed:r.observed})),observation:v.observation?{sampledAt:v.observation.sampledAt,source:v.observation.source}:null} as unknown as ActionCardFields;
     const dif=v.rows.filter(r=>r.status==='different');out.actions=[...(dif.length>0&&dif.every(r=>r.capability==='check_only')?['waive_diff']:[]),...(dif.some(r=>r.capability==='updatable')?['preview_update']:[]),'incident_ticket']}
    catch{out.state='unavailable'}
    break
@@ -447,10 +463,54 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    const refs=q.objectRefs.map(x=>id(x))
    const visible=Array.isArray(snapshot.facts.targets)?snapshot.facts.targets:[]
    if(refs.some(ref=>!visible.some((t:any)=>t&&t.objectRef===ref&&t.usable===true)))throw Error('card_scope_denied')
+   if(new Set(refs).size!==refs.length)throw Error('card_scope_denied')
+   return ctx.cluskitDb.writeTx(d=>{
+    const owner=assertAssistantDisplayIn(d,session)
+    if(!d.prepare('SELECT 1 FROM runtime_state WHERE recovery_generation=? AND recovery_quarantine=0').get(generation))throw Error('card_scope_denied')
+    const digest=createHash('sha256').update(JSON.stringify([session,generation,refs])).digest('hex')
+    const prior=d.prepare('SELECT * FROM action_owner_receipts WHERE request_key=?').get(requestKey)
+    if(prior){
+     if(prior.kind!=='config_intake'||prior.params_digest!==digest)throw Error('request_key_conflict')
+     return {phase:'applied' as const,taskId:String(JSON.parse(String(prior.result_json)).taskId)}
+    }
+    for(const ref of refs){
+     const ready=d.prepare(`SELECT 1 FROM ops_assets a WHERE a.object_ref=?
+      AND a.lifecycle_state IN ('pending_debug','pending_delivery','pending_review','in_service','debugging')
+      AND NOT EXISTS(SELECT 1 FROM physical_holds h LEFT JOIN ops_hold_members m USING(hold_id)
+        WHERE h.released_at IS NULL AND (h.object_ref=a.object_ref OR h.physical_key=a.physical_key OR m.object_ref=a.object_ref))
+      AND (
+        EXISTS(SELECT 1 FROM asset_debug_bindings b WHERE b.object_ref=a.object_ref)
+        OR EXISTS(SELECT 1 FROM config_asset_template_choices ch WHERE ch.object_ref=a.object_ref)
+        OR EXISTS(WITH RECURSIVE anc(ref,depth) AS (
+            SELECT parent_ref,1 FROM asset_topology_relations WHERE child_ref=a.object_ref AND relation_category='membership'
+            UNION
+            SELECT e.parent_ref,anc.depth+1 FROM asset_topology_relations e JOIN anc ON e.child_ref=anc.ref WHERE e.relation_category='membership' AND anc.depth<16
+          ) SELECT 1 FROM anc JOIN asset_debug_bindings b ON b.object_ref=anc.ref)
+        OR EXISTS(SELECT 1 FROM config_baseline_specs WHERE status='published' AND is_default=1)
+        OR EXISTS(SELECT 1 FROM debug_bundle_templates WHERE status='published' AND is_default=1)
+      )
+      AND EXISTS(SELECT 1 FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
+        WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1 AND t.authorized_at_revision=c.revision
+        AND t.authorized_digest=t.definition_digest AND t.read_only_hint=1 AND t.destructive_hint IS NOT 1
+        AND t.schema_error IS NULL AND t.authorized_mode IN ('read_only','manual_debug_only'))`).get(ref)
+     if(!ready)throw Error('intake_target_unavailable')
+    }
+    const taskId=TaskControl.createTaskIn(d,session,'配置检查：'+refs.join('、'),'general')
+    stampAssistantObjectIn(d,'task',taskId,owner.assistantId)
+    d.prepare('INSERT INTO action_owner_receipts VALUES(?,?,?,?,?)').run(requestKey,'config_intake',digest,JSON.stringify({taskId,objectRefs:refs}),Date.now())
+    return {phase:'applied' as const,taskId}
+   })
+  }
+  case 'intake.seed_confirm':{
+   fields(payload??{})
+   const obs=await ctx.cluskitOps.configTemplates.gatherLive(p.objectRef)
+   if(!ctx.cluskitUi.cards)throw Error('ops_cards_unavailable')
+   await ctx.cluskitUi.cards.offer({sessionId:session,action:'intake.seed_review',objectRef:p.objectRef,observationId:obs.observationId})
    return 'applied'
   }
-  case 'intake.seed_confirm':{fields(payload??{});const d=ctx.cluskitOps.configTemplates.seedingDraftFromObservation(p.objectRef);ctx.cluskitOps.configTemplates.commitSeeding({name:'标杆采集基线',objectRef:p.objectRef,candidates:d.candidates,publish:true});return 'applied'}
   case 'intake.seed_review':{
+   const obs=ctx.cluskitOps.configTemplates.latestObservation(p.objectRef)
+   if(!obs||obs.observationId!==p.observationId||obs.source!=='mcp_live'||obs.state!=='ok')throw Error('seed_observation_stale')
    const q=fields(payload??{},'selectedInstances','instances')
    const raw=q.selectedInstances??q.instances
    if(!Array.isArray(raw)||raw.length===0||raw.length>200||raw.some(x=>typeof x!=='string'))throw Error('card_selection_required')

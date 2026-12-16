@@ -215,10 +215,13 @@ function executeReset(home: string, options: { force?: boolean; sessionIds?: rea
     for (const entry of readdirSync(sessionsDir)) {
       const full = join(sessionsDir, entry)
       if (!stat(full)?.isDirectory()) continue
-      const byWorkspace = entry.includes('-cluskit-workspaces-')
-      const headerId = byWorkspace ? null : readHeaderSessionId(full)
-      if (byWorkspace || (headerId && (sessionPrefix.test(headerId) || sessionIds.has(headerId)))) {
-        rmSync(full, { recursive: true, force: true })
+      for (const segment of readdirSync(full)) {
+        const session = join(full, segment)
+        if (!stat(session)?.isDirectory()) continue
+        // DSH encodeSegment escapes UTF-16 code units as ~XXXX.
+        const id = readHeaderSessionId(session) ?? segment.replace(/~([0-9A-F]{4})/gu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+        if (!sessionPrefix.test(id) && !sessionIds.has(id)) continue
+        rmSync(session, { recursive: true, force: true })
         clearedSessions++
       }
     }

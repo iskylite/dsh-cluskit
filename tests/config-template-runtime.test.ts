@@ -50,7 +50,7 @@ describe('ConfigTemplateRuntime 真实后端链路',()=>{
   expect(()=>runtime.waiveCheckOnlyDiff({objectRef:'node:1',instances:['selinux_status']})).toThrow('readonly_waiver_requires_check_only_differences')
   db.close()
  })
- it('REBOOT gate: preview -> approve holds awaiting_reboot until a second gather matches',()=>{
+ it('REBOOT gate: preview -> approve holds awaiting_reboot until a second gather matches',async()=>{
   const {db,runtime}=fixture();seedBaseline(runtime)
   runtime.recordCachedObservation('node:1',{os_kernel_version:'5.10.134',selinux_status:'enabled'},500)
   const {gate,preview}=runtime.createUpdateGate({objectRef:'node:1',requestKey:'gate-1'})
@@ -58,7 +58,12 @@ describe('ConfigTemplateRuntime 真实后端链路',()=>{
   expect(runtime.approveUpdateGate(gate.gateId).state).toBe('awaiting_reboot')
   const miss=runtime.verifyUpdateGate(gate.gateId,'node:1')
   expect(miss.verified).toBe(false)
-  const ok=runtime.verifyUpdateGate(gate.gateId,'node:1',{os_kernel_version:'5.10.134',selinux_status:'disabled'})
+  runtime.recordCachedObservation('node:1',{os_kernel_version:'5.10.134',selinux_status:'disabled'},600,'error')
+  expect(await runtime.verifyUpdateGateNow(gate.gateId,'node:1')).toMatchObject({verified:false,reason:'gather_tool_unavailable',gate:{state:'awaiting_reboot',rebootObservedAt:null}})
+  expect(runtime.verifyUpdateGate(gate.gateId,'node:1').verified).toBe(false)
+  addReadTool(db)
+  const live=new ConfigTemplateRuntime(db,{async debug(){return {values:{os_kernel_version:'5.10.134',selinux_status:'disabled'}}}})
+  const ok=await live.verifyUpdateGateNow(gate.gateId,'node:1')
   expect(ok).toMatchObject({verified:true})
   expect(runtime.management.listConfigUpdateGates('node:1')[0]?.state).toBe('verified')
   db.close()
@@ -72,6 +77,18 @@ describe('ConfigTemplateRuntime 真实后端链路',()=>{
   expect(out.baseline.status).toBe('published');expect(out.template.status).toBe('published')
   expect(runtime.seedingNodeCandidates()[0]).toMatchObject({objectRef:'node:1',recommended:false})
   db.close()
+ })
+ it('generic lifecycle rejects missing identity and only promotes after all three aliases exist',()=>{
+  const {db}=fixture(),lc=new Lifecycle(db)
+  try{
+   const apply=()=>lc.apply({objectRef:'node:2',targetState:'pending_debug',expectedRevision:1,expectedGeneration:1,reason:'identity verified',requestKey:'identity-test'})
+   for(const kind of ['serial','system_uuid','ethernet_mac']){
+    expect(apply).toThrow('identity_triad_incomplete')
+    db.writeTx(d=>d.prepare("INSERT INTO discovery_identity_aliases VALUES(?,'node:2',?,?,1,1)").run(kind,kind,'value-'+kind))
+   }
+   apply()
+   expect(db.readTx(d=>d.prepare("SELECT lifecycle_state FROM ops_assets WHERE object_ref='node:2'").get()?.lifecycle_state)).toBe('pending_debug')
+  }finally{db.close()}
  })
  it('promotes pending_identity after the triad is complete and reads real IP addresses',()=>{
   const {db,runtime}=fixture()
@@ -91,6 +108,25 @@ describe('ConfigTemplateRuntime 真实后端链路',()=>{
  })
 })
 
+it('rejects conflicting sources and duplicate values without recording success or closing the gate',async()=>{
+ const {db,runtime}=fixture();seedBaseline(runtime);addReadTool(db)
+ try{
+  runtime.recordCachedObservation('node:1',{os_kernel_version:'5.10.134',selinux_status:'enabled'},500)
+  const {gate}=runtime.createUpdateGate({objectRef:'node:1',requestKey:'ambiguous'})
+  runtime.approveUpdateGate(gate.gateId)
+  db.writeTx(d=>d.exec(`
+INSERT INTO mcp_connections(id,name,transport,config_json,handshake_state,enabled,revision,created_at,updated_at) VALUES('c2','c2','stdio','{}','healthy',1,1,1,1);
+INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,read_only_hint,destructive_hint,definition_digest,authorized,authorized_mode,authorized_at_revision,authorized_digest,schema_error) VALUES('c2','gather_node','','{}',1,0,'digest',1,'read_only',1,'digest',NULL);`))
+  const calls:string[]=[]
+  const rt=new ConfigTemplateRuntime(db,{async debug(q){calls.push(q.connectionId);return {values:{selinux_status:q.connectionId==='c2'||q.toolName==='gather_bmc'?'disabled':'enabled'}}}})
+  await expect(rt.verifyUpdateGateNow(gate.gateId,'node:1')).resolves.toMatchObject({verified:false,reason:'gather_failed:configmgt_source_ambiguous'})
+  expect(calls).toEqual([])
+  db.writeTx(d=>d.exec("UPDATE mcp_connection_tools SET connection_id='c1',tool_name='gather_bmc' WHERE connection_id='c2'"))
+  await expect(rt.verifyUpdateGateNow(gate.gateId,'node:1')).resolves.toMatchObject({verified:false,reason:'gather_failed:configmgt_field_conflict:selinux_status'})
+  expect(rt.listObservations('node:1').map(o=>o.source)).toEqual(['umodel_cache'])
+  expect(rt.management.listConfigUpdateGates()[0]?.state).toBe('awaiting_reboot')
+ }finally{db.close()}
+})
 function addReadTool(db:OPS_DB_TYPE){
  db.writeTx(d=>{
   d.prepare("INSERT INTO mcp_connections(id,name,transport,config_json,handshake_state,enabled,revision,created_at,updated_at) VALUES('c1','c1','stdio','{}','healthy',1,1,1,1)").run()
@@ -303,14 +339,16 @@ describe('向导草稿对比与历史达标压测回填',()=>{
 })
 
 describe('非 REBOOT 门禁与越权校验',()=>{
- it('非 REBOOT 门禁 approve 后进入 verifying，复核匹配后 verified；对象不匹配拒绝',()=>{
+ it('非 REBOOT 门禁 approve 后进入 verifying，复核匹配后 verified；对象不匹配拒绝',async()=>{
   const {db,runtime}=fixture();seedBaseline(runtime)
   runtime.recordCachedObservation('node:1',{os_kernel_version:'5.10.999',selinux_status:'disabled'},500)
   const g=runtime.createUpdateGate({objectRef:'node:1',requestKey:'noreboot-gate'}).gate
   expect(g.requiresReboot).toBe(false)
   expect(runtime.approveUpdateGate(g.gateId).state).toBe('verifying')
   expect(()=>runtime.verifyUpdateGate(g.gateId,'node:2',{os_kernel_version:'5.10.134',selinux_status:'disabled'})).toThrow('config_update_gate_object_mismatch')
-  expect(runtime.verifyUpdateGate(g.gateId,'node:1',{os_kernel_version:'5.10.134',selinux_status:'disabled'}).verified).toBe(true)
+  addReadTool(db)
+  const live=new ConfigTemplateRuntime(db,{async debug(){return {values:{os_kernel_version:'5.10.134',selinux_status:'disabled'}}}})
+  expect(await live.verifyUpdateGateNow(g.gateId,'node:1')).toMatchObject({verified:true})
   expect(runtime.management.listConfigUpdateGates('node:1').find(x=>x.gateId===g.gateId)?.state).toBe('verified')
   db.close()
  })

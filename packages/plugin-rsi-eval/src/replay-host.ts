@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
-import {assertRuntimeOwner,type OpsDatabase,type OpsStore,type RuntimeOwner} from '@cluskit/plugin-ops-store'
+import {bindEmbeddedExperience,assertRuntimeOwner,type OpsDatabase,type OpsStore,type RuntimeOwner} from '@cluskit/plugin-ops-store'
 import { hostReplayModel, ReplayEval, syncExperienceIn, type CorrectionSource, type EvaluationSendGuard } from './replay-eval.ts'
 
 // Process-local daemon installation only; never put the owner token on an
@@ -32,7 +32,9 @@ export function installReplay(ctx:Context,privateSkillsRoot:string,guard:Evaluat
       catch{return null}
     },
   })
-  const store=ctx.cluskitDb,owner=daemonOwners.get(store)
+  const store=ctx.cluskitDb
+  if(!daemonOwners.has(store))bindEmbeddedExperience(store,bindExperienceOwner)
+  const owner=daemonOwners.get(store)
   const sweep=()=>{
     try{
       if(owner){

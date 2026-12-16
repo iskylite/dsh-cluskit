@@ -641,6 +641,35 @@ describe('G1: target-specific control wins over incoming facts',()=>{
  })
 })
 
+it('preserves all v43 asset links and receipts across the 044 rebuild',()=>{
+ const {h,path,close}=open()
+ close()
+ // Start from the historical DDL. Later migrations also change CHECK constraints.
+ writeFileSync(path,'')
+ const prev=new DatabaseSync(path)
+ const tables=['ops_assets','discovery_identity_aliases','asset_topology_relations','discovery_observations','asset_lifecycle_receipts']
+ let before:unknown
+ try{
+  const migrations=join(root,'packages/plugin-ops-store/migrations')
+  for(const file of readdirSync(migrations).filter(f=>/^\d{3}_/.test(f)&&Number(f.slice(0,3))<=43).sort()){
+   prev.exec(readFileSync(join(migrations,file),'utf8'))
+   prev.prepare('INSERT INTO schema_migrations VALUES(?,1,?)').run(Number(file.slice(0,3)),file)
+  }
+  prev.exec(`
+    INSERT INTO ops_assets(object_ref,kind,display_name,physical_key,lifecycle_state,created_at,updated_at) VALUES ('r','rack','rack','rack1','in_service',1,2),('n','node','gpu','node1','pending_debug',1,3);
+    INSERT INTO discovery_identity_aliases VALUES('a','n','serial','SN-1',1,1);
+    INSERT INTO asset_topology_relations VALUES('t','location','located_in','r','n','{}',2,3);
+    INSERT INTO discovery_observations VALUES('o','n','inband_ssh',2,3,'healthy','{}');
+    INSERT INTO asset_lifecycle_receipts VALUES('l','n','pending_review','pending_debug','review','key','o',3,'digest','{}');
+  `)
+  before=tables.map(t=>prev.prepare('SELECT * FROM '+t+' ORDER BY rowid').all())
+ }finally{prev.close()}
+ const upgraded=open(h)
+ expect(upgraded.db.readTx(d=>tables.map(t=>d.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()))).toEqual(before)
+ upgraded.close()
+ const check=new DatabaseSync(path,{readOnly:true})
+ try{expect(check.prepare('PRAGMA foreign_key_check').all()).toEqual([])}finally{check.close()}
+})
 it('upgrades version 36 receipts without asserting an unobserved request scope',()=>{
  const {h,path,close}=open()
  close()

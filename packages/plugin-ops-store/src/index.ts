@@ -118,6 +118,12 @@ export function createAssistantRuntime(db:OpsDatabase,owner?:ConstructorParamete
   })
  return {routerContext,router,assistantInbox,bindConfigurationVerdict}
 }
+// Keep the kernel lease off the public store and RPC graph. Cordis may wrap the service object.
+const embeddedOwners=new WeakMap<OpsStore['readTx'],ReturnType<typeof acquireRuntimeOwner>>()
+export function bindEmbeddedExperience(store:OpsStore,bind:(store:OpsStore,owner:ReturnType<typeof acquireRuntimeOwner>)=>void){
+ const owner=embeddedOwners.get(store.readTx)
+ if(owner&&store.controlPlane?.role==='embedded')bind(store,owner)
+}
 export function apply(ctx:Context, config:{offline?:boolean}={}){
   if(config.offline){
     const args=ctx.get('cmdlineArgs'), ready=ctx.get('appReady'), exit=ctx.get('appExit')
@@ -175,7 +181,9 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.on('agent/turn-stopping',async({agent,turn})=>{
     if(tasks.isBound(agent.id,turn))await replay(agent.session)
   })
-  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
+  const readTx=db.readTx.bind(db)
+  ctx.effect(()=>{embeddedOwners.set(readTx,owner);return ()=>{embeddedOwners.delete(readTx)}})
+  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx,writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'

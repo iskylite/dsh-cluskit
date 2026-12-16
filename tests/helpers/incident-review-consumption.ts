@@ -1,8 +1,8 @@
 import {Context} from '@deepseek-ai/cordis'
 import {join} from 'node:path'
-import {mkdirSync} from 'node:fs'
+import {chmodSync,writeFileSync,mkdirSync} from 'node:fs'
 import {expect,vi} from 'vitest'
-import {TaskControl,type OpsStore,acquireRuntimeOwner,AssistantIdentity,OpsDatabase} from '../../packages/plugin-ops-store/src/index.ts'
+import {apply as bootStore,TaskControl,type OpsStore,acquireRuntimeOwner,AssistantIdentity,OpsDatabase} from '../../packages/plugin-ops-store/src/index.ts'
 import {ReplayEval} from '../../packages/plugin-rsi-eval/src/replay-eval.ts'
 import {installReplay,bindExperienceOwner,startExperienceConsumer} from '../../packages/plugin-rsi-eval/src/replay-host.ts'
 
@@ -67,6 +67,24 @@ export async function assertIncidentConsumption(f:{db:OpsDatabase;root:string;ta
   expect(counts(reopened)).toEqual(before)
  }finally{reopened.close()}
 
+ // Production embedded boot must supply the live lease without a test-side bind.
+ {
+  const {home,file}=snapshot('embedded-host'),ctx=new Context(),prior=process.env.DSH_HOME
+  chmodSync(file,0o600)
+  writeFileSync(join(home,'cluskit','instance.key'),Buffer.alloc(32,1),{mode:0o600})
+  process.env.DSH_HOME=home
+  try{
+   await ctx.plugin({name:'embedded-store',apply:bootStore})
+   ctx.provide('llm',{prepareCall:model} as unknown as Context['llm'])
+   const candidates=()=>ctx.cluskitDb.readTx(d=>d.prepare("SELECT status FROM experience_candidates WHERE source_kind='incident_recovery_review'").all())
+   expect(candidates()).toEqual([])
+   await ctx.plugin({name:'embedded-replay',inject:['cluskitDb','llm'],apply(scope:Context){
+    installReplay(scope,join(home,'private-skills'),()=>{throw Error('no model allowed')})
+   }})
+   await tick()
+   expect(candidates()).toEqual([{status:'pending'}])
+  }finally{await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior}
+ }
  // Profile-enabled installation must use the same live owner and consume
  // through the Cordis effect, without a second observer or a model call.
  {

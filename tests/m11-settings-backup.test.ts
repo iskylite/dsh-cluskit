@@ -29,6 +29,37 @@ function testDirs() {
   mkdirSync(home, { mode: 0o700 })
   return { root, home, dest, arc }
 }
+import {openRuntimeStore} from '../packages/plugin-ops-store/src/control-plane.ts'
+it('refuses pending-reset backup without losing source tasks or creating an archive',async()=>{
+  const f=testDirs()
+  try{
+    prepare(f.home)
+    const live=openStore(f.home,()=>{})
+    const tasks=(db:OpsDatabase)=>db.readTx(d=>d.prepare('SELECT * FROM tasks ORDER BY id').all())
+    const before=tasks(live.db)
+    try{await new SettingsBackup(store(live.db),()=>f.home,{},true,undefined,null).prepareReset({expectedGeneration:1,force:true,confirmed:true})}finally{live.close()}
+    expect(()=>backup(f.home,f.arc)).toThrow('reset_pending_in_progress')
+    expect(existsSync(f.arc)).toBe(false)
+    const check=openStore(f.home,()=>{})
+    try{expect(before.length).toBeGreaterThan(0);expect(tasks(check.db)).toEqual(before)}finally{check.close()}
+  }finally{cleanup(f.root)}
+})
+it('allows startup and reset cancellation after a new physical hold',async()=>{
+  const f=testDirs()
+  try{
+    const live=openStore(f.home,()=>{})
+    try{
+      await new SettingsBackup(store(live.db),()=>f.home,{},true,undefined,null).prepareReset({expectedGeneration:1,force:false,confirmed:true})
+      live.db.writeTx(d=>d.exec("INSERT INTO physical_holds VALUES('hold-a','physical-a','node-a','benchmark','job-a',1,1,NULL)"))
+    }finally{live.close()}
+    const next=openRuntimeStore(f.home)
+    try{
+      const ui=new SettingsBackup(store(next.db),()=>f.home,{},true,undefined,null)
+      expect(ui.status().resetSummary!.unsettled).toBeGreaterThan(0)
+      expect(ui.cancelReset({})).toEqual({cancelled:true})
+    }finally{next.close()}
+  }finally{cleanup(f.root)}
+})
 function prepare(home: string) {
   const handle = openStore(home, () => {})
   try {
@@ -268,17 +299,17 @@ it('prepares and executes full plugin data reset on exit or startup while preser
   const f=testDirs()
   try{
     prepare(f.home)
-    mkdirSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--'),{recursive:true})
-    writeFileSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--','events.jsonl'),JSON.stringify({id:'assistant'})+'\n')
-    mkdirSync(join(f.home,'sessions','--ordinary-user-session--'),{recursive:true})
-    writeFileSync(join(f.home,'sessions','--ordinary-user-session--','events.jsonl'),JSON.stringify({id:'ordinary-user'})+'\n')
+    mkdirSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--','ordinary-user'),{recursive:true})
+    writeFileSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--','ordinary-user','events.jsonl'),JSON.stringify({id:'ordinary-user'})+'\n')
+    mkdirSync(join(f.home,'sessions','--ordinary-user-session--','cluskit-worker-42'),{recursive:true})
+    writeFileSync(join(f.home,'sessions','--ordinary-user-session--','cluskit-worker-42','1.jsonl'),JSON.stringify({id:'cluskit-worker-42'})+'\n')
     mkdirSync(join(f.home,'storages','session_projcache','sessions'),{recursive:true})
     writeFileSync(join(f.home,'storages','session_projcache','sessions','session-cluskit-1.json'),'{}')
     writeFileSync(join(f.home,'storages','session_projcache','sessions','cluskit-router-1.json'),'{}')
     writeFileSync(join(f.home,'storages','session_projcache','sessions','ordinary-user.json'),'{}')
     writeFileSync(join(f.home,'settings.yaml'),'theme: light\n')
 
-    const workspace=join(f.home,'sessions','--home-cluskit-workspaces-assistant--','events.jsonl')
+    const workspace=join(f.home,'sessions','--home-cluskit-workspaces-assistant--','ordinary-user','events.jsonl')
     let resetWorker:Promise<void>|undefined
     const live=openStore(f.home,()=>{})
     try{
@@ -303,10 +334,10 @@ it('prepares and executes full plugin data reset on exit or startup while preser
     await resetWorker
     expect(existsSync(join(f.home,'cluskit'))).toBe(false)
     expect(existsSync(join(f.home,'cluskit-reset-pending.json'))).toBe(false)
-    expect(existsSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--'))).toBe(false)
+    expect(readFileSync(workspace,'utf8')).toBe(JSON.stringify({id:'ordinary-user'})+'\n')
     expect(existsSync(join(f.home,'storages','session_projcache','sessions','session-cluskit-1.json'))).toBe(false)
     expect(existsSync(join(f.home,'storages','session_projcache','sessions','cluskit-router-1.json'))).toBe(false)
-    expect(existsSync(join(f.home,'sessions','--ordinary-user-session--'))).toBe(true)
+    expect(existsSync(join(f.home,'sessions','--ordinary-user-session--','cluskit-worker-42'))).toBe(false)
     expect(existsSync(join(f.home,'storages','session_projcache','sessions','ordinary-user.json'))).toBe(true)
     expect(existsSync(join(f.home,'settings.yaml'))).toBe(true)
 
@@ -318,7 +349,7 @@ it('prepares and executes full plugin data reset on exit or startup while preser
       const pending=await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true})
       expect(pending.workerScheduled).toBe(false)
     }finally{reopened.close()}
-    const fresh=openStore(f.home,()=>{})
+    const fresh=openRuntimeStore(f.home)
     try{
       expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM mcp_connections').get())).toEqual({n:0})
       expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM tasks').get())).toEqual({n:0})

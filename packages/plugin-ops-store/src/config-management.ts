@@ -277,7 +277,7 @@ export class ConfigManagement{
    return gate(d.prepare('SELECT * FROM config_update_gates WHERE gate_id=?').get(id)!)
   })
  }
- advanceConfigUpdateGate(gateId:string,to:'approved'|'awaiting_reboot'|'verifying'|'verified'|'failed'|'cancelled'):ConfigUpdateGate{
+ advanceConfigUpdateGate(gateId:string,to:'approved'|'awaiting_reboot'|'verifying'|'verified'|'failed'|'cancelled',observationId?:string):ConfigUpdateGate{
   const now=this.now()
   return this.store.writeTx(d=>{
    const row=d.prepare('SELECT * FROM config_update_gates WHERE gate_id=?').get(gateId)
@@ -285,8 +285,12 @@ export class ConfigManagement{
    const from=String(row.state)
    const allowed:Record<string,string[]>={previewed:['approved','cancelled'],approved:['awaiting_reboot','verifying','cancelled'],awaiting_reboot:['verifying','failed'],verifying:['verified','failed']}
    if(!(allowed[from]??[]).includes(to))throw Error('invalid_config_update_gate_transition')
+   if(from==='approved'&&(to==='verifying'&&row.requires_reboot===1||to==='awaiting_reboot'&&row.requires_reboot!==1))throw Error('invalid_config_update_gate_transition')
+   if(to==='verified'||from==='awaiting_reboot'&&to==='verifying'){
+    if(!observationId||!d.prepare("SELECT 1 FROM config_observations WHERE observation_id=? AND object_ref=? AND source='mcp_live' AND state='ok' AND sampled_at>?").get(observationId,row.object_ref!,row.approved_at!))throw Error('config_update_evidence_invalid')
+   }
    if(to==='approved')d.prepare('UPDATE config_update_gates SET state=?,updated_at=?,approved_at=? WHERE gate_id=?').run(to,now,now,gateId)
-   else if(to==='awaiting_reboot')d.prepare('UPDATE config_update_gates SET state=?,updated_at=?,reboot_observed_at=? WHERE gate_id=?').run(to,now,now,gateId)
+   else if(from==='awaiting_reboot'&&to==='verifying')d.prepare('UPDATE config_update_gates SET state=?,updated_at=?,reboot_observed_at=? WHERE gate_id=?').run(to,now,now,gateId)
    else if(to==='verified')d.prepare('UPDATE config_update_gates SET state=?,updated_at=?,verified_at=? WHERE gate_id=?').run(to,now,now,gateId)
    else d.prepare('UPDATE config_update_gates SET state=?,updated_at=? WHERE gate_id=?').run(to,now,gateId)
    return gate(d.prepare('SELECT * FROM config_update_gates WHERE gate_id=?').get(gateId)!)

@@ -234,25 +234,24 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
-      if (item.requireConfirmation) {
+      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId, async (prompt, signal) => {
         const approval = ctx.get('approval')
         if (!approval) throw new Error('mcp_confirmation_unavailable')
-        const rawArgs = JSON.stringify(args ?? {})
+        const rawArgs = prompt.argumentsJson
         const preview = rawArgs.length > 160 ? rawArgs.slice(0, 160) + '…' : rawArgs
         const outcome = await approval.request({
           agent,
           toolName: item.publicName,
           callId: exec.callId,
-          signal: exec.signal,
+          signal,
           reason: `cluskit.mcp.confirmed_call: ${item.toolName}`,
           displayReason: {
             en: `Confirm executing MCP tool ${item.toolName} (${item.risk}) with args ${preview}`,
-            zh: `确认执行 MCP 工具「${item.toolName}」（${item.risk === 'destructive' ? '高风险操作' : '写操作'}），参数：${preview}`,
+            zh: `确认执行 MCP 工具「${item.toolName}」（${item.risk === 'destructive' ? '高风险操作' : item.risk === 'read' ? '只读查询' : '写操作'}），参数：${preview}`,
           },
         })
-        if (outcome !== 'allowed-once') throw new Error('mcp_confirmation_denied')
-      }
-      return gateway.call(agent.session.id, item, args, exec.signal, exec.callId)
+        return outcome === 'allowed-once'
+      })
     },
   }
 }

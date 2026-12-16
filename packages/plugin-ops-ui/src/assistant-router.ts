@@ -145,29 +145,36 @@ function readConfigTemplates(ctx:Context){
  return ops?.configTemplates
 }
 /** 从用户消息文本提取配置/调试/标杆类立项意图并真实投递可交互 A2UI 卡片。 */
-export async function offerIntakeCards(ctx:Context,sessionId:string,text:string):Promise<boolean>{
+export async function offerIntakeCards(ctx:Context,sessionId:string,text:string,requestKey?:string):Promise<boolean>{
  const cards=readUiCards(ctx)
  if(!cards||!hasIntakeIntent(text))return false
  const literal=[...new Set(text.match(/(?:node|pod):[A-Za-z0-9:._-]+/gu)??[])]
  const known=ctx.cluskitDb.readTx(d=>d.prepare('SELECT object_ref,display_name FROM ops_assets ORDER BY object_ref LIMIT 2000').all()) as {object_ref?:unknown;display_name?:unknown}[]
- const named=known.filter(r=>{const n=String(r.display_name??'').trim();return (n.length>=2&&text.includes(n))||text.includes(String(r.object_ref??''))}).map(r=>String(r.object_ref))
+ const exact=(name:string)=>{
+  if(!name)return false
+  for(let at=text.indexOf(name);at!==-1;at=text.indexOf(name,at+1)){
+   if(!/[A-Za-z0-9_.:-]/u.test(text[at-1]??'')&&!/[A-Za-z0-9_.:-]/u.test(text[at+name.length]??''))return true
+  }
+  return false
+ }
+ const named=known.filter(r=>exact(String(r.display_name??'').trim())||exact(String(r.object_ref??''))).map(r=>String(r.object_ref))
  const targets=[...new Set([...literal,...named])]
  const pre=routerIntakePrecheck(ctx,targets.map(objectRef=>({objectRef})))
  const configTemplates=readConfigTemplates(ctx)
  if(pre.gaps.length){
   await cards.offer({sessionId,action:'intake.gaps',gaps:pre.gaps})
-  if(pre.gaps.every(g=>g.kind==='template_missing'||g.kind==='template_baseline_missing')&&targets.length&&configTemplates){
+  if(pre.gaps.every(g=>g.kind==='template_missing'||g.kind==='template_baseline_missing')&&targets.length===1&&configTemplates){
    const unbound=(pre.rows as {objectRef:string;templateBound?:boolean}[]).find(r=>r.templateBound===false)?.objectRef??targets[0]
    const tpl=configTemplates.overview().templates.filter(t=>t.status==='published')
    if(tpl.length)await cards.offer({sessionId,action:'intake.template',templates:tpl,objectRef:unbound})
   }
   return true
  }
- if(pre.rows.some(r=>!r.usable)){
+ if(targets.length>1||pre.rows.some(r=>!r.usable)){
   await cards.offer({sessionId,action:'intake.batch_precheck',targets:pre.rows});return true
  }
  if(targets[0]){
-  if(/标杆|采集|建模板/u.test(text))await cards.offer({sessionId,action:'intake.seed_confirm',objectRef:targets[0]})
+  if(/标杆|采集|建模板/u.test(text))await cards.offer({sessionId,action:'intake.seed_confirm',objectRef:targets[0],requestKey})
   else await cards.offer({sessionId,action:'intake.diff_actions',objectRef:targets[0]})
   return true
  }
@@ -207,7 +214,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     if(closed)return
     if(sessionId&&entry.sessionId!==sessionId)continue
     try{
-     await offerIntakeCards(ctx,entry.sessionId,entry.text)
+     await offerIntakeCards(ctx,entry.sessionId,entry.text,entry.requestKey)
      pendingIntake.delete(requestKey)
      deliveredIntake.add(requestKey)
     }catch(error){
@@ -215,6 +222,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      // Retry deterministically on the next agent/status=idle boundary if the assistant turn is busy;
      // drop non-transient errors so a failed offer never loops.
      if(code==='assistant_turn_busy')continue
+     ctx.logger.warn('Intake card offer rejected: '+errorCode(error))
      pendingIntake.delete(requestKey)
      deliveredIntake.add(requestKey)
     }
