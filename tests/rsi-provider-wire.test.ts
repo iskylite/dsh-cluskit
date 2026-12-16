@@ -113,7 +113,7 @@ it('resolves identity-bearing modules as exact peers of the packaged desktop hos
   for(const name of ['llm','deepseek-llm-api-extensions','session-log-deepseek','plugin-package-inventory-deepseek',
     'llm-deepseek-api-key','llm-deepseek-account','llm-pi-ai','mcp-client','host-directory-picker-native','host-directory-picker-browse']){
     const specifier='@deepseek-ai/dsh-'+name
-    expect(manifest.peerDependencies?.[specifier]).toBe('0.3.0-rc.2')
+    expect(manifest.peerDependencies?.[specifier]).toBe('^0.3.0-rc.1')
     expect(manifest.dependencies?.[specifier]).toBeUndefined()
   }
   for(const pkg of ['plugin-ops-store','plugin-ops-mcp','plugin-cluster-ledger','plugin-cluskit-ops','plugin-rsi-eval','plugin-ops-ui']){

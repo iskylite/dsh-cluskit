@@ -59,7 +59,7 @@ try {
       dependencies[key]=runtime[key]!
     }
     dependencies[name]=version
-    writeManifest(dest,{name,version,type,exports,peerDependencies,dependencies:runtime,dsh:manifest(src).dsh})
+    writeManifest(dest,{name,version,type,exports,engines:{dsh:hostRange},peerDependencies,dependencies:runtime,dsh:manifest(src).dsh})
   }
   // ssh2's install script only builds an optional native accelerator. Ship its
   // JS runtime and license so Desktop needs no build-script permissions.

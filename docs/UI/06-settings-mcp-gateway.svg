@@ -31,7 +31,7 @@
       <text x="14" y="165" class="sans" font-size="13" font-weight="500" fill="#0F1115">Cluskit 运维</text>
     </g>
 
-    <!-- Right Content Area: SegmentedTabs + Native Flat Settings Rows -->
+    <!-- Right Content Area: SegmentedTabs + Controlled MCP Management -->
     <g transform="translate(212, 66)">
       <!-- Native DSH SegmentedTabs (5 sub-pages; Active: 受控 MCP 管理) -->
       <rect x="0" y="0" width="588" height="34" rx="8" fill="#F5F6F7" />
@@ -45,7 +45,7 @@
       <!-- Header row: MCP 服务 + "+ 新增 MCP 服务" -->
       <g transform="translate(0, 56)">
         <text x="0" y="16" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">MCP 服务</text>
-        <text x="0" y="36" class="sans" font-size="12" fill="#61666B">同步只更新工具列表，不会自动授权。</text>
+        <text x="0" y="36" class="sans" font-size="12" fill="#61666B">同步后默认接入运维助手，普通会话默认隔离，需在此审批开放。</text>
         <rect x="466" y="4" width="122" height="30" rx="8" fill="#0F1115" />
         <text x="527" y="23" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>
         <line x1="0" y1="50" x2="588" y2="50" stroke="#EAECEF" stroke-width="0.75" />
@@ -53,77 +53,102 @@
 
       <!-- Registered Connection Card (Native ckm-card style) -->
       <g transform="translate(0, 118)">
-        <rect x="0" y="0" width="588" height="332" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.85" />
+        <rect x="0" y="0" width="588" height="404" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.85" />
         <text x="16" y="24" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">clusconf-readonly-mcp</text>
         <text x="16" y="42" class="mono" font-size="11" fill="#61666B">本地 Stdio · /opt/cluskit/bin/clusmcp · 已加密保存凭据</text>
-        <rect x="518" y="10" width="54" height="20" rx="10" fill="#E6FAED" />
-        <text x="545" y="23.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">已就绪</text>
+        <rect x="372" y="10" width="98" height="20" rx="10" fill="#E6FAED" />
+        <text x="421" y="23.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">已握手 · 无漂移</text>
+        <rect x="476" y="10" width="96" height="20" rx="10" fill="#EDF3FE" />
+        <text x="524" y="23.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#4176E6">普通会话已审批</text>
 
-        <!-- 5 Action Buttons -->
+        <!-- 6 Action Buttons (aligned with settings-mcp.tsx ckm-card-buttons) -->
         <g transform="translate(16, 54)" class="sans" font-size="11.5" font-weight="500">
-          <rect x="0" y="0" width="70" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="35" y="17" text-anchor="middle" fill="#0F1115">编辑配置</text>
-          <rect x="78" y="0" width="70" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="113" y="17" text-anchor="middle" fill="#0F1115">离线预检</text>
-          <rect x="156" y="0" width="70" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="191" y="17" text-anchor="middle" fill="#0F1115">停用服务</text>
-          <rect x="234" y="0" width="70" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="269" y="17" text-anchor="middle" fill="#0F1115">测试连接</text>
-          <rect x="312" y="0" width="96" height="26" rx="7" fill="#0F1115" />
-          <text x="360" y="17" text-anchor="middle" fill="#FFFFFF">同步工具列表</text>
+          <rect x="0" y="0" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="34" y="17" text-anchor="middle" fill="#0F1115">编辑配置</text>
+          <rect x="75" y="0" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="109" y="17" text-anchor="middle" fill="#0F1115">离线预检</text>
+          <rect x="150" y="0" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="184" y="17" text-anchor="middle" fill="#0F1115">停用服务</text>
+          <rect x="225" y="0" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="259" y="17" text-anchor="middle" fill="#0F1115">测试连接</text>
+          <rect x="300" y="0" width="92" height="26" rx="7" fill="#0F1115" />
+          <text x="346" y="17" text-anchor="middle" fill="#FFFFFF">同步工具列表</text>
+          <rect x="399" y="0" width="68" height="26" rx="7" fill="#FFFFFF" stroke="#FECACA" />
+          <text x="433" y="17" text-anchor="middle" fill="#DC2626">删除服务</text>
         </g>
 
-        <text x="16" y="102" class="sans" font-size="12" font-weight="500" fill="#0F1115">本地目录 4 个工具 · 个人助手已授权 2 个</text>
-        <text x="16" y="120" class="sans" font-size="11" fill="#61666B">授权不等于所有工具都能通过对话调用；设备动作需单独批准。</text>
+        <!-- Service-level Ordinary Session Approval Bar -->
+        <g transform="translate(16, 94)">
+          <text x="0" y="13" class="sans" font-size="12" font-weight="500" fill="#0F1115">共 4 个工具 · 运维助手已接入 4 个 · 普通会话已开放 1 个</text>
+          <rect x="440" y="1" width="14" height="14" rx="3" fill="#0F1115" />
+          <text x="447" y="12" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
+          <text x="460" y="12.5" class="sans" font-size="12" font-weight="500" fill="#0F1115">允许接入普通会话</text>
+
+          <g transform="translate(0, 22)" class="sans" font-size="11.5" font-weight="500">
+            <rect x="0" y="0" width="124" height="24" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="62" y="16" text-anchor="middle" fill="#0F1115">全选只读工具开放</text>
+            <rect x="132" y="0" width="124" height="24" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="194" y="16" text-anchor="middle" fill="#0F1115">清空普通会话工具</text>
+          </g>
+        </g>
 
         <!-- Tool Group Disclosure -->
-        <line x1="16" y1="132" x2="572" y2="132" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="152" class="sans" font-size="12" font-weight="500" fill="#0F1115">⌄ 集群台账与配置（4）· 含高风险操作 · 2 个已开放</text>
+        <line x1="16" y1="142" x2="572" y2="142" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="16" y="162" class="sans" font-size="12" font-weight="500" fill="#0F1115">⌄ 集群台账与配置（4）· 含高风险 · 运维助手 4 · 普通会话 1</text>
 
-        <!-- Tool Row 1 -->
-        <text x="24" y="176" class="sans" font-size="12" fill="#0F1115">只读查询节点列表 <tspan class="mono" font-size="11" fill="#61666B">list_nodes</tspan></text>
-        <rect x="326" y="162" width="100" height="20" rx="10" fill="#E6FAED" />
-        <text x="376" y="175.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">个人助手已授权</text>
-        <text x="446" y="176" class="sans" font-size="11.5" fill="#4176E6">试调 ›</text>
-        <rect x="492" y="159" width="74" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
-        <text x="529" y="175" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">重新审核</text>
-        <!-- Scope Checkboxes -->
-        <g transform="translate(24, 190)" class="sans" font-size="11.5" fill="#61666B">
-          <rect x="0" y="0" width="14" height="14" rx="3" fill="#0F1115" />
-          <text x="7" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
-          <text x="20" y="11" fill="#0F1115">个人助手</text>
-          <rect x="86" y="0" width="14" height="14" rx="3" fill="#0F1115" />
-          <text x="93" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
-          <text x="106" y="11" fill="#0F1115">普通会话</text>
-          <rect x="172" y="0" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="192" y="11">仅手动调试</text>
+        <!-- Tool Row 1 (Read-only) -->
+        <g transform="translate(0, 174)">
+          <text x="24" y="16" class="sans" font-size="12" fill="#0F1115">只读查询节点列表</text>
+          <text x="24" y="32" class="mono" font-size="11" fill="#61666B">list_nodes</text>
+          <rect x="320" y="10" width="46" height="20" rx="10" fill="#E6FAED" />
+          <text x="343" y="23.5" text-anchor="middle" class="sans" font-size="10.5" fill="#15803D">只读</text>
+          <text x="462" y="24" class="sans" font-size="11.5" fill="#61666B">试调 ›</text>
+          <rect x="512" y="8" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="539" y="24" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">参数</text>
+          <g transform="translate(24, 44)" class="sans" font-size="11.5" fill="#0F1115">
+            <rect x="0" y="0" width="14" height="14" rx="3" fill="#0F1115" />
+            <text x="7" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
+            <text x="20" y="11">运维助手</text>
+            <rect x="92" y="0" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#D1D5DB" />
+            <text x="112" y="11" fill="#61666B">执行前确认</text>
+            <rect x="196" y="0" width="14" height="14" rx="3" fill="#0F1115" />
+            <text x="203" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
+            <text x="216" y="11">普通会话</text>
+          </g>
         </g>
 
-        <line x1="24" y1="216" x2="566" y2="216" stroke="#EAECEF" stroke-width="0.75" />
+        <line x1="24" y1="244" x2="566" y2="244" stroke="#EAECEF" stroke-width="0.75" />
 
-        <!-- Tool Row 2 (Destructive) -->
-        <text x="24" y="238" class="sans" font-size="12" fill="#61666B">节点带外重置 <tspan class="mono" font-size="11">apply_bios_profile</tspan></text>
-        <rect x="336" y="224" width="80" height="20" rx="10" fill="#FEF2F2" />
-        <text x="376" y="237.5" text-anchor="middle" class="sans" font-size="10.5" fill="#EC1313">高风险写操作</text>
-        <rect x="492" y="221" width="74" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
-        <text x="529" y="237" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">审核工具</text>
+        <!-- Tool Row 2 (Destructive: Auto-imported to Ops Assistant with confirmation) -->
+        <g transform="translate(0, 254)">
+          <text x="24" y="16" class="sans" font-size="12" fill="#0F1115">节点带外重置</text>
+          <text x="24" y="32" class="mono" font-size="11" fill="#61666B">apply_bios_profile</text>
+          <rect x="300" y="10" width="88" height="20" rx="10" fill="#FEF2F2" />
+          <text x="344" y="23.5" text-anchor="middle" class="sans" font-size="10.5" fill="#EC1313">高风险 · 需确认</text>
+          <rect x="512" y="8" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#E5E7EB" />
+          <text x="539" y="24" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">参数</text>
+          <g transform="translate(24, 44)" class="sans" font-size="11.5" fill="#0F1115">
+            <rect x="0" y="0" width="14" height="14" rx="3" fill="#0F1115" />
+            <text x="7" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
+            <text x="20" y="11">运维助手</text>
+            <rect x="92" y="0" width="14" height="14" rx="3" fill="#0F1115" />
+            <text x="99" y="11" text-anchor="middle" font-size="10" fill="#FFFFFF">✓</text>
+            <text x="112" y="11">执行前确认</text>
+            <rect x="196" y="0" width="14" height="14" rx="3" fill="#FFFFFF" stroke="#D1D5DB" />
+            <text x="216" y="11" fill="#61666B">普通会话</text>
+          </g>
+        </g>
 
-        <line x1="16" y1="268" x2="572" y2="268" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="16" y="294" class="sans" font-size="11.5" fill="#61666B">1 项策略尚未保存。</text>
-        <rect x="492" y="278" width="80" height="28" rx="7" fill="#0F1115" />
-        <text x="532" y="296" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">保存策略</text>
-      </g>
-
-      <!-- Guidance Section (Flat Border-Top Native Style) -->
-      <g transform="translate(0, 466)">
-        <line x1="0" y1="0" x2="588" y2="0" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="0" y="24" class="sans" font-size="13" font-weight="500" fill="#0F1115">凭据与授权</text>
-        <text x="0" y="46" class="sans" font-size="12" fill="#61666B">只在专用凭据框输入明文。服务列表仅显示凭据是否已保存。</text>
-        <text x="0" y="66" class="sans" font-size="12" fill="#61666B">普通会话默认无权使用工具。已有授权不能替代语义审核，工具定义或身份变化后需重新审核。</text>
+        <line x1="16" y1="340" x2="572" y2="340" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="16" y="374" class="sans" font-size="11.5" fill="#61666B">1 项策略尚未保存。</text>
+        <rect x="418" y="356" width="64" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="450" y="374" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">取消</text>
+        <rect x="490" y="356" width="82" height="28" rx="7" fill="#0F1115" />
+        <text x="531" y="374" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">保存策略</text>
       </g>
 
       <!-- Discovery Plan Disclosure -->
-      <g transform="translate(0, 554)">
+      <g transform="translate(0, 542)">
         <line x1="0" y1="0" x2="588" y2="0" stroke="#EAECEF" stroke-width="0.75" />
         <text x="0" y="26" class="sans" font-size="13" fill="#61666B">⌄  发现计划</text>
       </g>

@@ -20,12 +20,12 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/dsh-agent": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-user-approval": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-typert-registry": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-agent": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-user-approval": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-registry": "^0.3.0-rc.1"
   },
   "devDependencies": {
     "@types/ssh2": "1.15.5"

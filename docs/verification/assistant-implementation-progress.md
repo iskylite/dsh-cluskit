@@ -6,7 +6,13 @@
 
 当前工作区为 schema 36（原生单目标发现回执），schema 35 的人工维修工单和 schema 31 是先前阶段；schema 25 的 B06 证据仍单列。最新源清单和验收层级见 [T01–T50 验收索引](assistant-acceptance-matrix.md)。最近一次本地全量为 schema 36，609 件清单 ac7a0bbb0329 于 12 月 13 日 01:57（UTC+8）一次通过，190 文件、2064/2064，退出 0。schema 35 曾有 12 项超时，历史退出 1 和复验记录保留。后续独立场景和改动另列于验收索引，不在该 2064 项内。上述结果不叠加，不继承 schema 24 全量结论，也不代表正式打包或现场验收通过。
 
-> **2026-12-15 增量进展（工作区 schema 43）**：提交 `2232e91` 已落地迁移 `042_router_lanes.sql`（按任务/线程的 `lane_key` 并发 Router 泳道与按任务/线程并发流式输出，含右栏活跃任务实时输出卡 `cluskit-task-live-stream`）；随后工作区（未提交）按方案 3 落地迁移 `043_chat_workers.sql`（`assistant_intents.kind` 新增 `'chat'`、`assistant_chat_jobs` 队列、`rsiEval.manifest.streamAssistantChat` 与独立 `chatSlots` 并发槽、快速分拣 Router 派发无工具 Chat Worker 池），并移除输入区手动「并行对话」按钮，同时同步了模型策略页与设计文档/原型文案。历史 schema 24/36 全量记录保留原口径不变。
+> **2026-12-16 架构收敛与缺陷修复（工作区 schema 45，完整设计升版至 v1.1）**：
+> - **纯 Embedded 拓扑收口**：放弃 Split Daemon，以单进程 embedded 为唯一标准运行时拓扑，修复并恢复了此前因 `controlPlane.role === 'daemon'` 守卫在 embedded 模式下静默失效的全部控制面 owner 能力（`OperationOutbox.runOwnerLookups`、`config-audit-admission` 消费循环、`incident-review-source` / `incident-retrospective` / `replay-host` 复盘与经验消费、`discovery` 发现调度、`assistant-router` 的 `owner_plain` 与保底时钟），并清理悬空 `role === 'ui'`/`'daemon'` 死分支。
+> - **认知层收敛与 J2/F3 悬挂修复**：移除 `offerIntakeCards` / `scheduleIntakeOffer` 中 `setInterval(..., 500)` × 200 的内存盲轮询，改为基于持久化事件与投递完成/空闲信号的确定性投递与启动恢复；删除生产无调用方的旧版 `runAssistantRouter` 与已置空的 `attachFollowups`，并将旧库非托管任务的 `wakeFollowup` 显式隔离至 `legacy-followups.ts`；修复部分发现回执（如 1/2 成功）追问时 Router 只做 `search`/`read` 未调提案工具导致悬挂的 J2/F3 缺陷，补齐离线回归测试。
+> - **B04 / B02 / B11 现状边界明确化**：因现场 Cluskit2-MCP 暂未提供受审的配置写入/重启工具 Schema，`ActionAuthority.hasLocalConfigurationDomain()` 保持 `false`，`config_update_gates` 在代码、RPC（`executionMode: 'manual_external_recheck_only'`, `dispatchedToDevice: false`）、UI 文案与单测中显式界定为「只读预演 + 人工外部执行后复核门禁」（零自动设备写入）；B02 `DiscoveryService` 仍使用 `packages/plugin-cluster-ledger/src/index.ts` 独立定时器；B11 `experience-worker.ts` 仍为结构化模板拼接，可执行 Skill 隔离验证与自动编排待后续补齐。
+> - **文档单一事实源同步**：`docs/个人运维助手-完整设计.md` 升版至 v1.1（吸收 Patch 10 schema 44–45、DSH `0.3.0-rc.2` 独立插件 `plugin.patch.yml` + 3 项上游契约边界、`relay/` 本地 AI 转发边界），修复 `README.md` 坏链与过时基线描述。历史 schema 24/36/43 记录保留原口径不变；本轮本地协议/单元测试通过不替代 205 实机 T49/T50 验收。
+
+> **2026-12-15 增量进展（工作区 schema 43，历史记录保留）**：提交 `2232e91` 已落地迁移 `042_router_lanes.sql`（按任务/线程的 `lane_key` 并发 Router 泳道与按任务/线程并发流式输出，含右栏活跃任务实时输出卡 `cluskit-task-live-stream`）；随后按方案 3 落地迁移 `043_chat_workers.sql`（`assistant_intents.kind` 新增 `'chat'`、`assistant_chat_jobs` 队列、`rsiEval.manifest.streamAssistantChat` 与独立 `chatSlots` 并发槽、快速分拣 Router 派发无工具 Chat Worker 池），并移除输入区手动「并行对话」按钮，同时同步了模型策略页与设计文档/原型文案。历史 schema 24/36 全量记录保留原口径不变。
 
 ## 首批可调用路径
 

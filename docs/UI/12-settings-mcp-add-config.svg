@@ -34,9 +34,15 @@
       <text x="12" y="102" class="sans" font-size="12.5" fill="#0F1115">远程 Stdio (SSH)</text>
       <text x="480" y="102" text-anchor="end" class="sans" font-size="12" fill="#81858C">⌄</text>
 
+      <!-- Optional Use System Proxy + SSH Target Fieldset -->
+      <g transform="translate(0, 126)">
+        <rect x="0" y="0" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="23" y="12" class="sans" font-size="12" fill="#0F1115">使用系统代理</text>
+      </g>
+
       <!-- SSH Target Fieldset -->
-      <g transform="translate(0, 128)">
-        <rect x="0" y="0" width="496" height="218" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+      <g transform="translate(0, 152)">
+        <rect x="0" y="0" width="496" height="196" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
         <text x="14" y="22" class="sans" font-size="12" font-weight="500" fill="#0F1115">SSH 目标主机与可信核验</text>
 
         <text x="14" y="44" class="sans" font-size="11" fill="#61666B">目标主机</text>
@@ -53,7 +59,7 @@
 
         <text x="14" y="96" class="sans" font-size="11" fill="#61666B">目标主机认证方式</text>
         <rect x="14" y="102" width="228" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
-        <text x="24" y="120" class="sans" font-size="11.5" fill="#0F1115">私钥认证</text>
+        <text x="24" y="120" class="sans" font-size="11.5" fill="#0F1115">SSH Agent</text>
         <text x="230" y="120" text-anchor="end" class="sans" font-size="11" fill="#81858C">⌄</text>
 
         <text x="254" y="96" class="sans" font-size="11" fill="#61666B">目标主机密钥核验</text>
@@ -64,23 +70,23 @@
         <text x="14" y="148" class="sans" font-size="11" fill="#61666B">目标主机 SHA256 指纹</text>
         <rect x="14" y="154" width="468" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
         <text x="24" y="172" class="mono" font-size="11" fill="#0F1115">SHA256:4kP9xM2bR7qL8sT0wN3vY5cH1zQ8a</text>
-
-        <text x="14" y="202" class="sans" font-size="11" fill="#81858C">私钥/口令仅在确认登记时加密保存，列表回读不返回明文</text>
       </g>
 
-      <!-- Optional JumpHost checkbox + command -->
-      <g transform="translate(0, 360)">
-        <rect x="0" y="0" width="15" height="15" rx="4" fill="#0F1115" />
-        <text x="7.5" y="11.5" text-anchor="middle" class="sans" font-size="10" fill="#FFFFFF">✓</text>
-        <text x="23" y="12" class="sans" font-size="12" fill="#0F1115">通过 SSH 跳板机连接（JumpHost）</text>
+      <!-- Optional JumpHost checkbox + help text + command & args fields (matching Edit) -->
+      <g transform="translate(0, 362)">
+        <rect x="0" y="0" width="15" height="15" rx="4" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="23" y="12" class="sans" font-size="12" fill="#0F1115">启用 SSH 跳板机（可选）</text>
 
-        <text x="0" y="42" class="sans" font-size="12" font-weight="500" fill="#0F1115">远端可执行文件绝对路径与参数</text>
-        <rect x="0" y="50" width="496" height="32" rx="9" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
-        <text x="12" y="70" class="mono" font-size="11.5" fill="#0F1115">/opt/cluskit/bin/clusmcp</text>
+        <text x="0" y="34" class="sans" font-size="11" fill="#61666B">目标与跳板各自核验：SHA256 指纹、严格 known_hosts，或显式跳过并确认风险。</text>
+        <text x="0" y="50" class="sans" font-size="11" fill="#61666B">known_hosts 路径位于运行 Cluskit 的主机。远程 Stdio 不转发本地环境变量。</text>
 
-        <text x="0" y="102" class="sans" font-size="12" font-weight="500" fill="#0F1115">环境变量白名单（只填名称，SSH 远端禁止发送环境变量）</text>
-        <rect x="0" y="110" width="496" height="32" rx="9" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
-        <text x="12" y="130" class="mono" font-size="11.5" fill="#81858C">仅本地 Stdio 可透传环境变量名</text>
+        <text x="0" y="76" class="sans" font-size="12" font-weight="500" fill="#0F1115">远端可执行文件绝对路径</text>
+        <rect x="0" y="84" width="496" height="32" rx="9" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="12" y="104" class="mono" font-size="11.5" fill="#0F1115">/opt/cluskit/bin/clusmcp</text>
+
+        <text x="0" y="136" class="sans" font-size="12" font-weight="500" fill="#0F1115">参数（每行一个，空行是空参数）</text>
+        <rect x="0" y="144" width="496" height="54" rx="9" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="1" />
+        <text x="12" y="164" class="mono" font-size="11.5" fill="#0F1115">--domains=clusconf</text>
       </g>
 
       <!-- Footer matching live modal: 取消 / 离线预检（不连接） / 确认登记（待握手） -->
@@ -131,10 +137,10 @@
         <text x="0" y="86" font-size="11.5" fill="#61666B">绑定预检摘要写入 ops.db；改参数须重预检，不授予任何工具权限</text>
 
         <text x="0" y="124" font-size="12.5" font-weight="500" fill="#0F1115">3. 启用服务 → 测试连接 / 同步工具列表</text>
-        <text x="0" y="142" font-size="11.5" fill="#61666B">显式握手并拉取工具目录，标注 readOnlyHint / destructiveHint 与定义散列</text>
+        <text x="0" y="142" font-size="11.5" fill="#61666B">显式握手并拉取工具目录，自动导入并接入运维助手（非只读工具默认执行前确认）</text>
 
-        <text x="0" y="180" font-size="12.5" font-weight="500" fill="#0F1115">4. 审核工具 + 开放范围勾选</text>
-        <text x="0" y="198" font-size="11.5" fill="#61666B">逐工具语义审核并分别控制「个人助手 / 普通会话 / 仅手动调试」</text>
+        <text x="0" y="180" font-size="12.5" font-weight="500" fill="#0F1115">4. 运维调整 + 普通会话审批</text>
+        <text x="0" y="198" font-size="11.5" fill="#61666B">可手动调整运维助手工具与确认策略；普通会话默认隔离，需逐连接与逐工具审批开放</text>
       </g>
     </g>
   </g>

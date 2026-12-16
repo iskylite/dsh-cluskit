@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 930" width="1160" height="930">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="composerShadow" x="-4%" y="-10%" width="108%" height="135%">
+      <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+    <filter id="toastShadow" x="-4%" y="-10%" width="108%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.08" />
+    </filter>
+  </defs>
+  <title>运维助手 · 空白会话首页</title>
+  <rect width="1160" height="930" fill="white"/>
+  <path d="M1128 18h13v12h-13zM1137 18v12" fill="none" stroke="#61666B" stroke-linejoin="round"/>
+  <g class="sans" fill="#0F1115">
+    <g id="welcome" transform="translate(511 367)">
+      <g transform="translate(0 1) scale(1.35)" fill="none" stroke="#0F1115" stroke-width="1.45">
+        <circle cx="10" cy="4" r="2.3"/><circle cx="4" cy="15" r="2.3"/><circle cx="16" cy="15" r="2.3"/>
+        <path d="M3 12Q2 8 6 5M14 5Q18 8 17 12M7 17Q10 19 13 17"/>
+      </g>
+      <text x="37" y="24" font-size="25" font-weight="600">运维助手</text>
+    </g>
+    <g id="setup-hints" font-size="13" text-anchor="middle">
+      <text x="459" y="428" fill="#717780">首次使用？</text>
+      <text x="555" y="428" fill="#3569CF">配置模型策略</text>
+      <path d="M612 417v12" stroke="#DADDE3"/>
+      <text x="685" y="428" fill="#3569CF">接入 Cluskit MCP</text>
+    </g>
+    <g id="composer" transform="translate(192.8 450)">
+      <rect width="774.4" height="116" rx="22" fill="white" stroke="#000" stroke-opacity=".1" filter="url(#composerShadow)"/>
+      <path d="M14 16v17" stroke="#4176E6" stroke-width="1.2"/>
+        <text x="14" y="30" style="font-size:14px;fill:#ADB2B8">向运维助手发送消息</text>
+        <g id="tools" transform="translate(8 76)">
+          <circle cx="16" cy="16" r="16" fill="#F5F6F7"/>
+          <path d="M16 10.75v10.5M10.75 16h10.5" stroke="#0F1115" stroke-width="1.3"/>
+        </g>
+        <g id="actions" transform="translate(620.4 76)">
+          <g id="model-policy" transform="translate(0 2)">
+            <rect width="102" height="28" rx="8" fill="transparent"/>
+            <g id="policy-branch" transform="translate(8 6)" fill="none" stroke-width="1.3"><path vector-effect="non-scaling-stroke" d="M1.01503 8.0001L5.6964 8.0001C6.41913 8.0001 6.78049 8.0001 7.12115 7.91951C7.4232 7.84804 7.71233 7.73014 7.97821 7.57C8.27809 7.38939 8.5364 7.13669 9.05303 6.63129L11.3281 4.40564" stroke="#0F1115"></path><path vector-effect="non-scaling-stroke" d="M1.01221 7.9999L5.6964 7.9999C6.41913 7.9999 6.78049 7.9999 7.12115 8.08049C7.4232 8.15196 7.71233 8.26986 7.97821 8.43C8.27809 8.61061 8.5364 8.86331 9.05303 9.36871L11.3281 11.5944" stroke="#61666B"></path><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="3.3079" r="1.56962" stroke="#61666B"></circle><circle vector-effect="non-scaling-stroke" cx="12.4502" cy="12.6921" r="1.56962" stroke="#61666B"></circle></g>
+            <text x="28" y="18.5" style="font-size:13px;fill:#0F1115">智能路由</text>
+            <path d="M87 12L90.293 15.293Q91 16 91.707 15.293L95 12" stroke="#ADB2B8" fill="none"/>
+          </g>
+          <g id="send" transform="translate(114 0)">
+            <circle cx="16" cy="16" r="16" fill="#4176E6" fill-opacity=".4"/>
+            <path transform="translate(8 8)" d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="#FFFFFF"/>
+          </g>
+        </g>
+      </g>
+  </g>
+</svg>

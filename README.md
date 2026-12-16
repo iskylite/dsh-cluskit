@@ -12,7 +12,7 @@
 
 发布时将构建好的 `.tgz` 作为 GitHub Release 附件上传，使用附件的直接下载地址。示例格式为 `https://github.com/iskylite/dsh-cluskit/releases/download/<tag>/<插件文件名>.tgz`。仓库首页和分支浏览页不能代替该附件。
 
-独立插件仅通过 [standalone.patch.yml](packages/bundle-cluskit/standalone.patch.yml) 新增六个插件，保留 DSH 名称、Logo、原生输入、MCP、标题和插件清单设置。仅点击侧栏「运维助手」时打开独立面板，助手不切换原生主会话，也不创建或挂接 DSH 工作区。旧版已有分组和历史会话保留。卸载插件会移除装配，保留个人运维数据。
+独立插件仅通过 [plugin.patch.yml](packages/bundle-cluskit/plugin.patch.yml) 新增六个插件（以 `cluskit-mcp-manager` 并存挂载），保留 DSH 名称、Logo、原生输入、MCP、标题和插件清单设置。仅点击侧栏「运维助手」时打开独立面板，助手不切换原生主会话，也不创建或挂接 DSH 工作区。旧版已有分组和历史会话保留。卸载插件会移除装配，保留个人运维数据。
 
 运维助手可以使用官方账号、API Key 和已配置的 Pi AI 模型。安装后在助手模型策略中分别选择路由模型（快速意图分拣与派发）和执行模型（并发流式自由对话回复与任务执行）。官方插件清单保持原有设置，受保护的运维请求排除私有会话日志。普通会话仍由 DSH 处理。
 
@@ -51,9 +51,9 @@ git submodule update --init --recursive
 
 ## 完整设计入口
 
-[个人运维助手完整设计](docs/个人运维助手-完整设计.md) 是目标架构与实施验收的统一入口，独立覆盖 Super-agent 事件与订阅机制、Harness 插件装配、运维全流程、恢复、权限和 Skill 人工签发；[官方原文与 Demo 源码映射](docs/verification/superagent-source-map.md) 记录研究依据。设计定义目标行为，不代表当前实现全部完成。下列分项规范和审查记录保留历史依据，冲突以完整设计为准。
+[个人运维助手完整设计（v1.1）](docs/个人运维助手-完整设计.md) 是目标架构与实施验收的统一入口，独立覆盖纯 Embedded 拓扑、DSH `0.3.0-rc.2` 独立插件装配、方案 3 并发认知、Patch 10 配置/性能组合模板、`relay/` 本地 AI 转发边界、运维全流程、恢复、权限和 Skill 人工签发；[官方原文与 Demo 源码映射](docs/verification/superagent-source-map.md) 记录研究依据。设计定义目标行为，不代表当前实现全部完成。下列分项规范和审查记录保留历史依据，冲突以完整设计 v1.1 为准。
 
-当前实现已接通持久受理、内部有界快速分拣 Router（按 `lane_key` 并发）、独立无工具并发 Chat Worker 池（`kind="chat"`）、按任务/线程并发流式输出、独立只读任务 Worker、问题/等待、明确验收和时间线投影（当前工作区 schema 43，输入框已移除手动「并行对话」按钮）。新通用任务由 embedded 运行时消费；生产 daemon、完整 Router epoch 和统一设备动作仍在后续阶段。[实施进度与剩余项](docs/verification/assistant-implementation-progress.md)、[205 / magpie 接入验收](docs/verification/assistant-live-acceptance.md) 与[三模型任务运行时验收](docs/verification/assistant-runtime-live.md) 记录了实际通过的公共入口、恢复检查和未完成边界。
+当前工作区为 **schema 45**，已定型为**单进程纯 Embedded 唯一标准拓扑**（放弃 Split Daemon），接通持久受理、内部有界快速分拣 Router（按 `lane_key` 并发）、独立无工具并发 Chat Worker 池（`kind="chat"`）、按任务/线程并发流式输出、独立只读任务 Worker、问题/等待、明确验收、时间线投影以及 Patch 10 配置基线与调试组合模板（含 `pending_identity`、`directMonitorLatest`、差异豁免与自动材料注入，已移除输入框手动「并行对话」按钮与「直接补充材料」复选框）。当前 B04 配置门禁显式限定为「只读预演 + 人工外部执行后复核」（不自动向设备写入）；B02 周期发现定时器、B11 经验模板化与可执行 Skill 隔离验证及 205 实机 T49/T50 仍在后续阶段。[实施进度与剩余项](docs/verification/assistant-implementation-progress.md)、[205 / magpie 接入验收](docs/verification/assistant-live-acceptance.md) 与[三模型任务运行时验收](docs/verification/assistant-runtime-live.md) 记录了实际通过的公共入口、恢复检查和未完成边界。
 
 新助手的路由（Router）和执行（Worker）模型初始均为空，不继承普通会话的默认模型。请在助手模型策略中手动选择并保存（智能路由模式下自由对话优先使用执行模型，未单独配置执行模型时回退到路由模型）。保存后，助手才可能开始处理此前因未选模型而等待的消息。
 
