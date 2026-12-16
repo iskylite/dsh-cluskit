@@ -55,7 +55,7 @@ export * from './config-template-engine.ts'
 export {mcpBenchmarkActionAdapter,type NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
 
 export {CluskitPool, OperationEngine, OperationOutbox}
-export {ConfigTemplateRuntime,type ConfigMgtGateway} from './config-template-runtime.ts'
+export {ConfigTemplateRuntime,CONFIG_UPDATE_GATE_MODE,CONFIG_UPDATE_GATE_BOUNDARY_NOTICE,type ConfigMgtGateway} from './config-template-runtime.ts'
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
 export const name='cluskit-ops-engine'
 export const inject=['cluskitDb','typert']
@@ -178,7 +178,7 @@ export class CluskitOps {
   }):null
   this.#runner=this.#pool&&limits?new BenchmarkRunner(store,this.revisions,q=>this.dispatchAccepted(q),(t,o)=>this.collectEvidence(t,o)):null
   this.#engine=this.#pool?new OperationEngine(store,this.#pool,()=>this.capacity()):null
-  this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id),Date.now,store.controlPlane?.role==='daemon'?()=>runOwnerLookups(store,(op,restored)=>this.reconcileUnknown(op,restored)):undefined):null
+  this.#outbox=this.#engine?new OperationOutbox(store,(taskId,id)=>this.reconcileOperation(taskId,id),Date.now,store.controlPlane?.role!=='ui'?()=>runOwnerLookups(store,(op,restored)=>this.reconcileUnknown(op,restored)):undefined):null
   const authority=store.actionAuthority
   this.actions=authority?new ActionRuntime(authority,undefined,{consumer:store.controlPlane?.role!=='ui'}):null
   if(authority&&this.actions){

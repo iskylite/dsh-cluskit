@@ -463,7 +463,7 @@ export class DiscoveryService {
      AND lease_expires_at<=? AND provider_id IS NOT NULL AND NOT (? AND submitted_at IS NULL
        AND generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1) AND EXISTS(
         SELECT 1 FROM discovery_occurrences o WHERE o.lease_id=l.lease_id AND o.status='queued'))
-     ORDER BY lease_expires_at LIMIT 50`).all(now,Number(this.store.controlPlane?.role==='daemon')))
+     ORDER BY lease_expires_at LIMIT 50`).all(now,Number(this.store.controlPlane?.role!=='ui')))
    for(const l of eligible){
      const id=String(l.lease_id);if(this.replay.has(id))continue
      const v=this.store.writeTx(d=>{
@@ -475,14 +475,12 @@ export class DiscoveryService {
  }
  tick(now=this.time()){
    if(this.store.controlPlane?.role==='ui'||!finite(now)||this.stopping.signal.aborted)return
-   if(this.store.controlPlane?.role==='daemon'){
-     // queued + never submitted is positive local proof of no send; running/unknown follows only the original-key lookup.
-     const pending=this.store.readTx(d=>d.prepare(`SELECT l.* FROM discovery_scan_leases l
-       JOIN discovery_occurrences o USING(lease_id) JOIN runtime_state r ON r.singleton=1
-       WHERE o.status='queued' AND l.submitted_at IS NULL AND l.settled_at IS NULL AND r.recovery_quarantine=0
-       AND l.generation=r.recovery_generation ORDER BY o.started_at LIMIT 50`).all())
-     for(const l of pending)this.run(String(l.lease_id),()=>this.dispatch(l))
-   }
+   // queued + never submitted is positive local proof of no send; running/unknown follows only the original-key lookup.
+   const pending=this.store.readTx(d=>d.prepare(`SELECT l.* FROM discovery_scan_leases l
+     JOIN discovery_occurrences o USING(lease_id) JOIN runtime_state r ON r.singleton=1
+     WHERE o.status='queued' AND l.submitted_at IS NULL AND l.settled_at IS NULL AND r.recovery_quarantine=0
+     AND l.generation=r.recovery_generation ORDER BY o.started_at LIMIT 50`).all())
+   for(const l of pending)this.run(String(l.lease_id),()=>this.dispatch(l))
    this.reconcilePending(now)
    const list=this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans WHERE enabled=1 AND cursor_at_utc IS NOT NULL AND cursor_at_utc<=? ORDER BY cursor_at_utc,id LIMIT 100').all(now))
    for(const p of list){

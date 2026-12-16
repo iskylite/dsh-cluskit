@@ -10,7 +10,7 @@ const daemonOwners=new WeakMap<OpsStore,RuntimeOwner>()
 const consumers=new WeakSet<RuntimeOwner>()
 export function bindExperienceOwner(store:OpsStore,owner:RuntimeOwner){
   assertRuntimeOwner(owner)
-  if(owner.role!=='daemon'||store.controlPlane?.role!=='daemon'||daemonOwners.has(store))
+  if(store.controlPlane?.role==='ui'||daemonOwners.has(store))
     throw Error('experience_consumer_not_available')
   daemonOwners.set(store,owner)
 }
@@ -73,7 +73,7 @@ function observeExperience(store:Pick<OpsStore,'onWriteCommit'>,sweep:()=>void){
  * installed by cognition. No session reader, model handle or projection. */
 export function startExperienceConsumer(db:OpsDatabase,owner:RuntimeOwner,warn:()=>void){
   assertRuntimeOwner(owner)
-  if(owner.role!=='daemon'||consumers.has(owner))throw Error('experience_consumer_not_available')
+  if(consumers.has(owner))throw Error('experience_consumer_not_available')
   db.watchPeerCommits()
   const stop=observeExperience(db,()=>{
     try{

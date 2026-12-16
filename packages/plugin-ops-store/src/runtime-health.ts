@@ -78,7 +78,7 @@ export function startRuntimeHealth(home:string,db:Pick<OpsDatabase,'readTx'>,own
   const temp=path+'.'+randomUUID()+'.tmp'
   try{
    const snapshot=runtimeHealth(db,owner)
-   if(owner.role==='daemon'&&webCognitionReady!==undefined)snapshot.webCognitionReady=!stopped&&webCognitionReady
+   if(webCognitionReady!==undefined)snapshot.webCognitionReady=!stopped&&webCognitionReady
    if(stopped)snapshot.lifecycle='stopped'
    writeFileSync(temp,JSON.stringify(snapshot)+'\n',{mode:0o600,flag:'wx'});renameSync(temp,path)
   }catch{const now=Date.now();if(lastFailure===undefined||now-lastFailure>=300000){lastFailure=now;onError()}}finally{try{unlinkSync(temp)}catch{/* no pending projection */}}

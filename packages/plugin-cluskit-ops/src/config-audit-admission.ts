@@ -74,7 +74,7 @@ export class AdmissionAudit {
  // digest is a stale-view guard, never a substitute for owner authorization.
  #reviewIn(tx:Tx,t:ReviewTarget){
   const {store,audit,profiles,now}=this.control
-  if(store.controlPlane?.role!=='ui'||![t.sessionId,t.taskId,t.objectRef,t.evidenceRef].every(id))
+  if(store.controlPlane?.role==='daemon'||![t.sessionId,t.taskId,t.objectRef,t.evidenceRef].every(id))
    throw Error('configuration_admission_unavailable')
   const owner=assertAssistantDisplayIn(tx,t.sessionId)
   const node=pendingNodeReviewIn(tx,t.objectRef,now())
@@ -269,7 +269,7 @@ export class AdmissionAudit {
  }
  async consume(signal:AbortSignal){
   const {store,audit,now}=this.control
-  if(store.controlPlane?.role!=='daemon'||!audit||signal.aborted)return
+  if(store.controlPlane?.role==='ui'||!audit||signal.aborted)return
   // Queued rows have a distinct prefix: an older manual-read consumer must
   // never execute them without checking the publication and withdrawal.
   const pending=store.readTx(tx=>tx.prepare(`SELECT p.request_key FROM action_owner_receipts p

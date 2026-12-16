@@ -168,7 +168,7 @@ function verifyOriginals(db:Sql,fact:Row,failed:Row):boolean{
  * no caller can supply a task, session, generation, note or replacement proof. */
 export function reproveIncidentReviewIn(db:Sql,eventKey:string,owner:RuntimeOwner){
   assertRuntimeOwner(owner)
-  if(owner.role!=='daemon'||!digest(eventKey))return null
+  if(!digest(eventKey))return null
   return eventProofIn(db,eventKey)
 }
 export type IncidentPreviewRef=Readonly<Omit<IncidentCloseRef,'expectedSourceSha256'>&{

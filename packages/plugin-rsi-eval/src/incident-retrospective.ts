@@ -55,7 +55,6 @@ export function previewIncidentReviewIn(db:Tx,q:IncidentPreviewRef,principalKind
  * Consume even a stale event once as an empty rejection; never re-key it. */
 export function consumeIncidentReviewsIn(db:Tx,owner:RuntimeOwner,now:()=>number):number{
   assertRuntimeOwner(owner)
-  if(owner.role!=='daemon')throw Error('runtime_owner_required')
   const rows=db.prepare(`SELECT e.event_key,e.generation,e.source_sha256,t.id AS task_id
     FROM incident_recovery_review_events e JOIN incident_commands c ON c.input_digest=e.close_digest
       AND c.action='close' AND c.generation=e.generation AND c.saved_at=e.created_at
