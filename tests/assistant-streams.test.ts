@@ -111,3 +111,47 @@ it('preserves task/thread metadata, filters read by taskId, derives origin and k
  expect(settled.streams).toHaveLength(1)
  expect(settled.streams[0]).toMatchObject({messageId:chatMsg,status:'settled',origin:'model'})
 })
+
+it.each([true,false])('bridges thinking through worker takeover (router released: %s)',async released=>{
+ const {bus,source,inbox}=fixture()
+ const {inputId}=inbox.admit({sessionId,clientMessageId:'question',content:'问题'})
+ const chat={inputId,streamKind:'chat' as const}
+ const router=bus.begin({...source(),...chat})
+ const before=await bus.read(sessionId)
+ const waiting=bus.read(sessionId,before.cursor)
+ router.thinking()
+ const thinking=await waiting
+ expect(thinking.streams).toMatchObject([{phase:'thinking',text:'',seq:1,inputId}])
+ router.thinking()
+ expect(await bus.read(sessionId)).toEqual(thinking)
+ if(released)router.handoff()
+ if(released)router.cancel()
+ const messageId=inbox.replyMessageId('answer')
+ const worker=bus.begin({...source(),...chat,messageId,takeover:!released})
+ router.handoff()
+ router.cancel()
+ router.append('迟到')
+ expect((await bus.read(sessionId)).streams).toMatchObject([{messageId,phase:'thinking',text:''}])
+ worker.append('正文')
+ worker.thinking()
+ expect((await bus.read(sessionId)).streams).toMatchObject([{messageId,phase:'responding',text:'正文',seq:2}])
+ inbox.commit({sessionId,requestKey:'answer',decisions:[{inputId,kind:'reply',reply:'完成'}]})
+ worker.finish()
+ const settled=(await bus.read(sessionId)).streams
+ expect(settled).toMatchObject([{status:'settled',text:'完成'}])
+ expect(settled[0]).not.toHaveProperty('phase')
+})
+
+it('clears orphaned handoff thinking rows immediately when worker aborts early',async()=>{
+ const {bus,source,inbox}=fixture()
+ const {inputId}=inbox.admit({sessionId,clientMessageId:'early-fail',content:'问题'})
+ const router=bus.begin({...source(),inputId,streamKind:'chat'})
+ router.thinking()
+ router.handoff()
+ const mid=await bus.read(sessionId)
+ expect(mid.streams).toMatchObject([{inputId,phase:'thinking',text:''}])
+ const waiting=bus.read(sessionId,mid.cursor)
+ bus.clearHandoff(sessionId,inputId)
+ const after=await waiting
+ expect(after.streams).toEqual([])
+})

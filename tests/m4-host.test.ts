@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 import * as OpsMcp from '../packages/plugin-ops-mcp/src/index.ts'
 import * as Store from '../packages/plugin-ops-store/src/index.ts'
+import {mcpBenchmarkActionAdapter} from '../packages/plugin-cluskit-ops/src/mcp-benchmark-action-adapter.ts'
+import {mcpServingActionAdapter} from '../packages/plugin-cluskit-ops/src/serving-adapter.ts'
 
 // Only the fixture's observations are typed here; every implementation under
 // test is the published pinned DSH runtime loaded from its official Base roster.
@@ -44,7 +46,7 @@ afterEach(async () => {
   if (problems.length) throw new AggregateError(problems, 'M4 host teardown failed')
 })
 
-async function setup() {
+async function setup(lazy=false) {
   expect(dsh('./package.json').version).toBe('0.3.0-rc.2')
   const home = mkdtempSync(join(tmpdir(), 'cluskit-m4-host-'))
   cleanup.push(() => rmSync(home, { recursive: true, force: true }))
@@ -88,7 +90,7 @@ async function setup() {
     })
   const state = join(home, 'fixture-state.json')
   const events = join(home, 'fixture-events.txt')
-  writeFileSync(state, '{}', { mode: 0o600 })
+  writeFileSync(state, JSON.stringify({lazy}), { mode: 0o600 })
   const config = { transport: 'stdio', command: process.execPath, args: [fixture, state, events], env: [envKey] }
   const launched = () => existsSync(events)
   const calls = () => launched()
@@ -177,6 +179,138 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     expect(f.names(assistant)).not.toContain(published)
     expect(f.names(ordinary)).toEqual([])
   }, 15_000)
+
+  it('loads only pinned tools in a running Agent and immediately removes revoked schemas', async () => {
+    const f = await setup(true)
+    const ref = await f.catalog()
+    const entered = latch(), unblock = latch()
+    class LocalModel extends f.llm.LlmAdapter {
+      async *stream() {
+        entered.resolve()
+        await unblock.promise
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+    f.ctx.llm.registerAdapter(['lazy-local'], new LocalModel())
+    const agent = await f.create('lazy-owner', {provider:'lazy-local',model:'lazy-local'})
+    const other = await f.create('lazy-other')
+    f.ctx.opsMcp.bindAssistant(agent.session.id)
+    f.reviewer.review(ref,agent.session.id)
+    await f.rpc('saveToolScope',{...ref,authorized:true,ordinary:false})
+    expect(f.names(other)).toEqual([])
+    expect(f.names(agent)).toEqual(['mcp_load_tools'])
+    const loader = f.ctx.tools.get('mcp_load_tools',agent)
+    const text = loader.guidance.text()
+    expect(text).toContain('先加载并调用 skill_list')
+    expect(text).not.toContain('inputSchema')
+    const name = text.match(/mcp__\S+__read_sample/u)?.[0]
+    expect(name).toBeTruthy()
+    const signal = new AbortController().signal
+    await expect(loader.execute({tools:[name]},{agent:other,signal})).rejects.toThrow('mcp_scope_denied')
+    agent.followup(f.llm.createUserMessage({content:[{type:'text',text:'offline'}],source:{kind:'user'}}))
+    const timer = setTimeout(()=>entered.reject(Error('model timeout')),4000)
+    try {
+      await entered.promise
+      expect(agent.status).toBe('running')
+      await expect(loader.execute({tools:[name,'hidden']},{agent,signal})).rejects.toThrow('tool_not_authorized')
+      expect(f.names(agent)).toEqual(['mcp_load_tools'])
+      const calls = [{type:'tool-call',id:'load',name:'mcp_load_tools',arguments:JSON.stringify({tools:[name]})}]
+      const result = await f.ctx.tools.execute({agent,calls,signal})
+      expect(f.names(agent),JSON.stringify(result)).toContain(name)
+      expect(f.names(other)).toEqual([])
+      await expect(f.rpc('saveToolScope',{...ref,authorized:true,ordinary:true})).rejects.toThrow('session_busy')
+      await f.rpc('saveToolScope',{...ref,authorized:false,ordinary:false})
+      expect(f.names(agent)).not.toContain(name)
+      await expect(loader.execute({tools:[name]},{agent,signal})).rejects.toThrow()
+      expect(f.calls()).toEqual([])
+    } finally { clearTimeout(timer); unblock.resolve(); await agent.whenIdle() }
+  },15000)
+
+  it('limits the ordinary loader to explicit read grants and does not share loaded schemas',async()=>{
+    const f=await setup(true), ref=await f.catalog()
+    const owner=await f.create('lazy-reviewer')
+    f.ctx.opsMcp.bindAssistant(owner.session.id)
+    const a=await f.create('ordinary-a'), b=await f.create('ordinary-b')
+    const connectionId=ref.connectionId, revision=ref.revision
+    await f.rpc('setOrdinaryAccess',{connectionId,revision,enabled:true})
+    expect(f.names(a)).toEqual([])
+    for(const t of f.ctx.opsMcp.list()[0].tools){
+      if(!/^(skill_list|sample_[0-9])$/.test(t.toolName))continue
+      const pin={connectionId,revision,toolName:t.toolName,digest:t.digest}
+      f.reviewer.review(pin,owner.session.id)
+      await f.rpc('saveToolScope',{...pin,authorized:true,ordinary:true,mode:'read_only'})
+    }
+    expect(f.names(a)).toEqual(['mcp_load_tools'])
+    const loader=f.ctx.tools.get('mcp_load_tools',a),text=loader.guidance.text()
+    expect(text).not.toMatch(/write_sample|skill_get|read_unproven|需确认/)
+    const skill=text.match(/mcp__\S+__skill_list/u)?.[0]
+    expect(skill).toBeTruthy()
+    await loader.execute({tools:[skill]},{agent:a,signal:new AbortController().signal})
+    expect(f.names(a)).toContain(skill)
+    expect(f.names(b)).toEqual(['mcp_load_tools'])
+    await f.rpc('setOrdinaryAccess',{connectionId,revision,enabled:false})
+    expect(f.names(a)).toEqual([])
+    expect(f.names(b)).toEqual([])
+  },15000)
+
+  if(process.env.CLUSKIT_MCP_ACCEPTANCE_BIN)it('checks installed full gateway through SSH without starting device actions',async()=>{
+    const f=await setup(), gateway:OpsMcp.Gateway=f.ctx.opsMcp
+    const command=process.env.CLUSKIT_MCP_ACCEPTANCE_BIN!
+    if(!/^\/[a-zA-Z0-9_./-]+\/clusmcp$/.test(command))throw Error('invalid acceptance binary')
+    const config={transport:'stdio',command:'/usr/bin/ssh',args:['-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-p','2222','root@localhost',command],env:[]}
+    const preview=await f.rpc('preview',{config})
+    const c=await f.rpc('save',{name:'Installed full gateway',config,previewDigest:preview.digest})
+    let publicName='',skillRead=false
+    const hops:string[][]=[]
+    class InstalledModel extends f.llm.LlmAdapter {
+      async *stream(o:{tools:{name:string}[];messages:unknown[]}){
+        hops.push(o.tools.map(t=>t.name))
+        if(hops.length>=3){
+          skillRead=JSON.stringify(o.messages).includes('skills')
+          yield {type:'finish',reason:{kind:'stop'}};return
+        }
+        const id='step-'+hops.length,name=hops.length===1?'mcp_load_tools':publicName
+        const raw=JSON.stringify(hops.length===1?{tools:[publicName]}:{})
+    yield {type:'block-start',index:0,blockType:'tool-call'}
+    yield {type:'tool-call-delta',index:0,id,name,argumentsDelta:raw}
+    yield {type:'block-end',index:0,block:{type:'tool-call',id,name,arguments:raw}}
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+      }
+    }
+    f.ctx.llm.registerAdapter(['installed-model'],new InstalledModel())
+    const agent=await f.create('installed-owner',{provider:'installed-model',model:'installed-model'})
+    gateway.bindAssistant(agent.session.id)
+    const start=Date.now()
+    await f.rpc('handshake',c)
+    await f.rpc('syncTools',c)
+    expect(Date.now()-start).toBeLessThan(12000)
+    const tools=gateway.list()[0]!.tools
+    expect(tools).toHaveLength(49)
+    expect(tools.filter(t=>t.schemaError).map(t=>[t.toolName,t.schemaError])).toEqual([])
+    const skill=tools.find(t=>t.toolName==='skill_list')!
+    const ref={...c,toolName:skill.toolName,digest:skill.digest}
+    f.reviewer.review(ref,agent.session.id)
+    gateway.saveToolScope({...ref,authorized:true,ordinary:false,mode:'read_only'})
+    expect(f.names(agent)).toEqual(['mcp_load_tools'])
+    publicName=gateway.tools(agent.session.id).find(t=>t.toolName==='skill_list')!.publicName
+    agent.followup(f.llm.createUserMessage({content:[{type:'text',text:'List available skills'}],source:{kind:'user'}}))
+    await agent.whenIdle()
+    expect(hops[0]).toEqual(['mcp_load_tools'])
+    expect(hops[1]).toContain(publicName)
+    expect(hops).toHaveLength(3)
+    expect(skillRead).toBe(true)
+    const a=f.reviewer.authority
+    const offBench=a.registerBindingAdapter('cluskit2_benchmark',mcpBenchmarkActionAdapter(gateway,a))
+    const offServing=a.registerBindingAdapter('cluskit2_serving',mcpServingActionAdapter(gateway,a))
+    try{
+      for(const toolName of ['bench_run','clusops_online','clusops_offline'] as const){
+        const action=toolName==='bench_run'?'benchmark.run':toolName==='clusops_online'?'serving.online':'serving.offline'
+        const p=toolName==='bench_run'?await gateway.previewBenchmarkAction({...c,action}):await gateway.previewServingAction({...c,action,toolName})
+        expect(p.definition.nativeRoute?.kind).toBe('direct')
+        expect(a.reviewBinding({sessionId:agent.session.id,expectedBindingRevision:1,expectedRevision:0,requestKey:'review-'+toolName,definition:p.definition}).bindingId).toBeTruthy()
+      }
+    }finally{offServing();offBench()}
+  },45000)
 
   it('blocks widening a busy real Turn and keeps nested ordinary PTC bindings empty until opt-in', async () => {
     const f = await setup()

@@ -4,12 +4,14 @@ import {assistantRowKey} from './assistant-timeline.ts'
 
 export type StreamKind='chat'|'task'
 export type StreamOrigin='status'|'budget'|'model'|'receipt'|'prompt'|'record'
+export type ReplyPhase='thinking'|'responding'
 export interface PublicStream {
  sessionId:string
  messageId:string
  attemptId:string
  seq:number
  text:string
+ phase?:ReplyPhase
  label?:string
  streamKind?:StreamKind
  threadKey?:string
@@ -60,6 +62,8 @@ export class LiveReplies {
  private rows=new Map<string,LiveRow>()
  private labels=new Map<string,string>()
  private retired=new Set<string>()
+ private phases=new Map<string,ReplyPhase>()
+ inputPhases=():ReadonlyMap<string,ReplyPhase>=>this.phases
  private order:NodeKey[]=[]
  private listeners=new Set<Listener>()
  private seats=new Map<string,Set<Listener>>()
@@ -74,7 +78,7 @@ export class LiveReplies {
   this.groups=readGroups(this.storageKey)
  }
  private remember(){
-  const ids=Array.from(this.rows.values()).filter(row=>row.source.status==='streaming').map(row=>row.source.messageId)
+  const ids=Array.from(this.rows.values()).filter(row=>row.source.status==='streaming'&&row.source.text.trim()).map(row=>row.source.messageId)
   if(ids.length<2)return
   const related=(group:string[])=>group.some(id=>ids.includes(id))
   const group=Array.from(new Set([...this.groups.filter(related).flat(),...ids])).slice(-64)
@@ -85,7 +89,7 @@ export class LiveReplies {
  anchor=(key:string)=>this.rows.get(key)?.source.anchorMessageId
  meta=(key:string)=>this.rows.get(key)?.source
  keys=()=>this.order
- get=(key:string)=>this.rows.get(key)
+ get=(key:string)=>this.rows.get(key)?.source.text.trim()?this.rows.get(key):undefined
  subscribe=(fn:Listener)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn)}}
  watch(key:string,fn:Listener){
   const set=this.seats.get(key)??new Set<Listener>()
@@ -125,12 +129,23 @@ export class LiveReplies {
    this.retired.add(JSON.stringify([key,source.attemptId]))
    this.labels.delete(key)
   }
-  const keys=[...next.keys()] as NodeKey[]
+  const phases=new Map<string,ReplyPhase>()
+  const keys:NodeKey[]=[]
+  for(const [key,{source}] of next){
+   const visible=!!source.text.trim()
+   if(visible)keys.push(key as NodeKey)
+   const {inputId}=source
+   if(!inputId||source.status!=='streaming')continue
+   if(visible)phases.set(inputId,'responding')
+   else if(source.phase==='thinking'&&!phases.has(inputId))phases.set(inputId,'thinking')
+  }
+  const changed=phases.size!==this.phases.size||[...phases].some(([id,p])=>this.phases.get(id)!==p)
+  if(changed)this.phases=phases
   if(keys.length!==this.order.length||keys.some((key,i)=>key!==this.order[i])){
    this.order=keys
    this.remember()
    for(const fn of this.listeners)fn()
-  }
+  }else if(changed)for(const fn of this.listeners)fn()
   for(const key of new Set([...prior.keys(),...keys])){
    if(prior.get(key)!==next.get(key))for(const fn of this.seats.get(key)??[])fn()
   }

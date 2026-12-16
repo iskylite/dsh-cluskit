@@ -17,7 +17,7 @@ function observe(){
  let send!:(event:unknown)=>void
  const off=vi.fn()
  const ctx={on(name:string,cb:typeof send){expect(name).toBe('agent/assistant-stream');send=cb;return off}} as unknown as Args[0]
- const agent={} as Args[1],channel={append:vi.fn(),finish:vi.fn(),cancel:vi.fn()}
+ const agent={} as Args[1],channel={thinking:vi.fn(),handoff:vi.fn(),append:vi.fn(),finish:vi.fn(),cancel:vi.fn()}
  const preview=observePublicReply(ctx,agent,true,()=>channel)
  let index=0
  const start=()=>send({agent,frame:{type:'start',attemptId:'private'}})
@@ -27,7 +27,7 @@ function observe(){
  return {start,preview,channel,off,chunk,text}
 }
 
-it('streams validated incremental deltas before finish (with or without PUBLIC_REPLY header) and supports Markdown',()=>{
+it('streams validated incremental deltas before finish (only with PUBLIC_REPLY header) and supports Markdown',()=>{
  const {preview,channel,chunk,text,off}=observe()
  chunk({type:'text-delta',text:'PUBLIC_REPLY\n其他来源。'},0,{} as Parameters<typeof observePublicReply>[1])
  chunk({type:'reasoning-delta',text:'private'})
@@ -75,16 +75,18 @@ it.each(['tool','gap','retry','mismatch','error','shutdown'])('withdraws on %s w
  preview[Symbol.dispose]()
 })
 
-it('streams unmarked plain text, cancels on tool parameters, and ignores later steps after tool calls',()=>{
- const {preview,channel,chunk,text,start}=observe()
+it('hands off reasoning without publishing unmarked router transitions',()=>{
+ const {preview,channel,chunk,text}=observe()
+ chunk({type:'block-start',blockType:'reasoning'})
+ chunk({type:'reasoning-delta',text:'private'})
  text('普通回复文本。')
- expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('普通回复文本。')
- chunk({type:'tool-call-delta',argumentsDelta:'{"reply":"你好！"}'})
- expect(channel.cancel).toHaveBeenCalledOnce()
- start()
+ expect(channel.thinking.mock.calls).toEqual([[]])
+ expect(channel.append).not.toHaveBeenCalled()
+ chunk({type:'tool-call-delta',name:'assistant_router_propose',argumentsDelta:'{}'})
  text('PUBLIC_REPLY\n后续内容。')
- expect(channel.append.mock.calls.map(c=>c[0]).join('')).toBe('普通回复文本。')
- preview[Symbol.dispose]()
+ preview.handoff();preview[Symbol.dispose]()
+ expect(channel.handoff).toHaveBeenCalledOnce()
+ expect(channel.append).not.toHaveBeenCalled()
 })
 
 it('extracts incremental summary deltas from streamed tool arguments across escapes and chunk splits',()=>{

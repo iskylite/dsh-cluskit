@@ -21,7 +21,7 @@ it('requires an entire explicit read, not a negation, example, arbitrary argumen
  expect(domainInquiry('请帮我查询连接「集群 A」的 Cluskit MCP 能力域。')).toEqual({name:'集群 A'})
 })
 
-it.each(['ok','confirmed','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single metadata read: %s',async mode=>{
+it.each(['full','ok','confirmed','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single metadata read: %s',async mode=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-domain-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
@@ -47,7 +47,11 @@ it.each(['ok','confirmed','manual','ambiguous','named','revoked','identity','mis
    const config={transport:'stdio',command:process.execPath,args:[fileURLToPath(new URL('./fixtures/assistant-domains-stdio.mjs',import.meta.url)),control,log,name,mode],env:[]}
    const c=gateway.save({name,config,previewDigest:gateway.preview(config).digest})
    await gateway.syncTools(c)
-   const ref={...c,toolName:'clus_domains',digest:gateway.list().find(t=>t.connectionId===c.connectionId)!.tools[0]!.digest}
+   if(mode==='full'){
+    const hidden=gateway.list().find(t=>t.connectionId===c.connectionId)!.tools.find(t=>t.toolName==='skill_get')!
+    gateway.saveToolScope({...c,toolName:hidden.toolName,digest:hidden.digest,authorized:false,ordinary:false})
+   }
+   const ref={...c,toolName:mode==='full'?'skill_list':'clus_domains',digest:gateway.list().find(t=>t.connectionId===c.connectionId)!.tools.find(t=>t.toolName===(mode==='full'?'skill_list':'clus_domains'))!.digest}
    if(mode==='unreviewed')return ref
    reviewer.review(ref,'assistant')
    gateway.saveToolScope({...ref,authorized:true,mode:mode==='confirmed'?'confirmed':mode==='manual'?'manual_debug_only':'read_only',ordinary:false})
@@ -109,7 +113,11 @@ it.each(['ok','confirmed','manual','ambiguous','named','revoked','identity','mis
   const wire=existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
   if(mode==='confirmed')expect(db.readTx((tx:any)=>tx.prepare('SELECT send_with_confirmation FROM mcp_connection_calls').all())).toEqual([{send_with_confirmation:0}])
   const sync=db.readTx((tx:any)=>tx.prepare('SELECT history_card_id,conclusion FROM config_intake_dual_sync').all())
-  if(mode==='ok'||mode==='named'||mode==='legacy'||mode==='unreviewed'){
+  if(mode==='full'){
+   expect(wire).toEqual([])
+   expect(report.kind).toBe('ready')
+   expect(report.summary).toContain('技能：工具 1 个（只读 1 个）')
+  }else if(mode==='ok'||mode==='named'||mode==='legacy'||mode==='unreviewed'){
    const applied=db.readTx((tx:any)=>tx.prepare('SELECT r.task_id,x.result_id FROM run_results x JOIN run_assignments a USING(assignment_id) JOIN task_runs r USING(run_id) WHERE x.applied_at IS NOT NULL').get())
    expect(sync).toEqual([{history_card_id:'worker:'+applied.task_id+':'+applied.result_id,conclusion:report.summary}])
    expect(wire,JSON.stringify(report)).toEqual([{name:'clus_domains',arguments:{}}])

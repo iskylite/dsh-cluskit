@@ -10,7 +10,7 @@ import {credibleUsage} from './wire-usage.ts'
 export interface RouterEpochRef {
  epochId:string;executionSessionId:string;sourceSessionId:string;laneKey?:string;generation:number;policyRevision:number;modelRef:string;ownerEpoch:string;fence:number
 }
-export interface RouterRegistrationOptions {onFinish?:(batchId:string,reason:string)=>void;beforeWire?:()=>Promise<void>;onRotationNeeded?:(reason:string)=>void}
+export interface RouterRegistrationOptions {onFinish?:(batchId:string,reason:string)=>void;onThinking?:(batchId:string)=>void;beforeWire?:()=>Promise<void>;onRotationNeeded?:(reason:string)=>void}
 interface Delivery {batchId:string;attemptId:string;state:string;messageId:string;content:string;sha256:string;sessionSeq?:number|null|undefined;turn?:number|null|undefined}
 interface Carrier {messageId:string;content:string;sourceKind:string;sha256:string;source?:unknown}
 interface RouterContext {batches:Delivery[];carriers:Carrier[];currentBatchId:string|null;modelRef:string;snapshotRefs:unknown}
@@ -219,12 +219,62 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
     })
     attempts.push(id)
    }
-   let started=false
+   // Strip private text before the agent can append it to session history.
+   let started=false,pending='',depth=0,thinking=false
+   const visible=new Map<number,string>(),deltas=new Set<number>()
+   const markThinking=()=>{if(!thinking){thinking=true;f.binding.options.onThinking?.(f.batchId)}}
+   function redact(text:string){
+    let output=''
+    for(const c of text){
+     pending+=c
+     const token=pending.toLowerCase()
+     if(token==='<think>'||token==='</think>'){
+      if(token==='<think>')markThinking()
+      depth=token==='<think>'?depth+1:Math.max(0,depth-1)
+      pending=''
+      continue
+     }
+     while(pending&&!['<think>','</think>'].some(tag=>tag.startsWith(pending.toLowerCase()))){
+      if(!depth)output+=pending[0]
+      pending=pending.slice(1)
+     }
+    }
+    return output
+   }
    for await(const chunk of wire.stream({provider:o.provider,model:o.model,sessionId:o.sessionId,signal:f.signal,byteCeiling:maxBytes,
     ...kind==='pi-ai'?{envelopeProof:{bytes:measured.bytes,sha256:measured.sha256,estimatedTokens:measured.estimated,maxTokens:reserve}}:{},
     abort:reason=>f.binding.agent.cancel({kind:'hook',reason},{keepInbox:true}),check:proof=>{check(f);if(proof)record(proof);else if(kind==='fixture'&&!started){started=true;record()}}},next)){
     if(chunk.type==='usage')usage=chunk.usage
     if(chunk.type==='finish'){f.binding.options.onFinish?.(f.batchId,chunk.reason.kind);finished=true;end=chunk.reason.kind==='aborted'?'cancelled':chunk.reason.kind==='error'?'failed':'complete'}
+    if(chunk.type==='block-start'&&chunk.blockType==='reasoning')markThinking()
+    if(chunk.type==='reasoning-delta'){markThinking();yield {...chunk,text:''};continue}
+    if(chunk.type==='block-end'&&chunk.block.type==='reasoning'){
+     yield {...chunk,block:{type:'reasoning' as const,text:''}};continue
+    }
+    if(chunk.type==='text-delta'){
+     deltas.add(chunk.index)
+     const text=redact(chunk.text)
+     visible.set(chunk.index,(visible.get(chunk.index)??'')+text)
+     if(text)yield {...chunk,text}
+     continue
+    }
+    if(chunk.type==='block-end'&&chunk.block.type==='text'){
+     let text:string
+     if(deltas.has(chunk.index)){
+      const tail=!depth?pending:''
+      pending=''
+      if(tail){
+       visible.set(chunk.index,(visible.get(chunk.index)??'')+tail)
+       yield {type:'text-delta' as const,index:chunk.index,text:tail}
+      }
+      text=visible.get(chunk.index)??''
+     }else{
+      const head=redact(chunk.block.text)
+      text=head+(!depth?pending:'')
+      pending=''
+     }
+     yield {...chunk,block:{type:'text' as const,text}};continue
+    }
     yield chunk
    }
    if(!attempts.length)throw Error('ops_physical_body_not_observed')

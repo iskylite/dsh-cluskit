@@ -2,6 +2,7 @@ import {createContext,useContext,type ReactNode,useEffect,useLayoutEffect,useRef
 import {Button,Checkbox,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {reviewScope} from './card-review.ts'
+import type {ReplyPhase} from './assistant-live.ts'
 import './biz-cards.css'
 import './dock.css'
 
@@ -229,15 +230,22 @@ export function MessageProgress({inputId}:{inputId:string}){
  return <><InputStatus inputId={inputId}/><ReviewAttachments inputId={inputId}/></>
 }
 
+export const ReplyPhases=createContext<ReadonlyMap<string,ReplyPhase>>(new Map())
+
 function InputStatus({inputId}:{inputId:string}){
  const context=useContext(Progress)
+ const phase=useContext(ReplyPhases).get(inputId)
  const [failed,setFailed]=useState(false),[retrying,setRetrying]=useState(false),[notice,setNotice]=useState('')
- if(!context?.status)return null
+ const progress=phase?<div data-cluskit-message-status="" data-reply-phase={phase} className="cluskit-message-progress" role="status">
+  {phase==='thinking'?'思考中…':'正在回复…'}
+ </div>:null
+ if(!context?.status)return progress
  const {status,open}=context,rows=status.messageStates??[]
  const mine=rows.filter(row=>row.root===inputId)
  const unknown=mine.some(row=>row.phase==='unknown')
  const deferred=mine.some(row=>row.phase==='deferred')
  const pending=status.deliveryRoots?.includes(inputId)
+ if(progress&&!unknown&&!deferred&&!pending&&!failed&&!notice)return progress
  if(!mine.length&&!pending){
   const budget=status.splitRoots?.includes(inputId)||status.origins?.some(row=>row.root===inputId&&row.source==='budget')
   const waiting=status.waiting?.find(row=>row.root===inputId)

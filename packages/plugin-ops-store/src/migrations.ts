@@ -48,7 +48,8 @@ export const routerLanesSql=readFileSync(new URL('../migrations/042_router_lanes
 export const chatWorkersSql=readFileSync(new URL('../migrations/043_chat_workers.sql',import.meta.url),'utf8')
 export const configManagementSql=readFileSync(new URL('../migrations/044_config_management.sql',import.meta.url),'utf8')
 export const configManagementRound5Sql=readFileSync(new URL('../migrations/045_config_management_round5.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=45
+export const displaySql=readFileSync(new URL('../migrations/046_mcp_tool_display.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=46
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -95,6 +96,7 @@ const steps=[
   {version:43,sql:chatWorkersSql,label:'Concurrent tool-free Chat Worker queue and chat intent kind'},
   {version:44,sql:configManagementSql,label:'Configuration baseline specs, debug bundle templates, asset bindings, observations and pending_identity'},
   {version:45,sql:configManagementRound5Sql,label:'Config gate recheck audit, global stage switches and asset template choices'},
+  {version:46,sql:displaySql,label:'MCP presentation cache by tool definition'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

@@ -11,6 +11,7 @@ export interface EndpointDraft {host:string;port:string;username:string;auth:Ssh
 export interface Draft {name:string;transport:Transport;useSystemProxy:boolean;command:string;args:string;env:string;target:EndpointDraft;jumpEnabled:boolean;jump:EndpointDraft;
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
+ display?:{digest:string;summary:string;group:string};
  schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null}
 export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;exposeToNormalSession:boolean;handshakeState:string;lastCheckError?:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}

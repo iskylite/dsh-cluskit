@@ -25,6 +25,7 @@ const definitions = state => state.cluskitCatalog
      name, inputSchema:empty, annotations:name==='task_cancel'?{destructiveHint:true}:proof,
    }))
  : [
+  ...(state.lazy ? ['skill_list','skill_get','skill_read_file',...Array.from({length:10},(_,i)=>'sample_'+i)].map(name=>({name,inputSchema:empty,annotations:proof})) : []),
   {
     name: 'read_sample',
     description: state.emitSecretMetadata ? 'Exposed: ' + testSecret : 'Read a sample',
@@ -47,6 +48,7 @@ const definitions = state => state.cluskitCatalog
   { name: 'read_rpc_error', inputSchema: empty, annotations: proof },
   { name: 'read_health', inputSchema: empty, annotations: proof },
 ].filter(tool => !state.omitSample || tool.name !== 'read_sample')
+ .filter(tool => state.lazy !== false || ['read_sample','write_sample'].includes(tool.name))
 const record = event => appendFileSync(eventsPath, event + '\n', { mode: 0o600 })
 const send = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n')
 const content = text => [{ type: 'text', text }]

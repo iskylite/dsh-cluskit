@@ -15,9 +15,9 @@ type Source={
  taskId?:string
  anchorMessageId?:string
 }
-type Snapshot=Source&{seq:number;time:number;text:string;status:'streaming'|'settled';truncated?:boolean;origin?:StreamOrigin}
-type Entry={view:Snapshot;scope:string;timer:NodeJS.Timeout}
-const inactive={append(_text:string){},finish(){},cancel(){}}
+type Snapshot=Source&{phase?:'thinking'|'responding';seq:number;time:number;text:string;status:'streaming'|'settled';truncated?:boolean;origin?:StreamOrigin}
+type Entry={worker:boolean;handoff?:boolean;view:Snapshot;scope:string;timer:NodeJS.Timeout}
+const inactive={thinking(){},handoff(){},append(_text:string){},finish(){},cancel(){}}
 
 // One writer per business message. Only the producing host has a write handle.
 // Reconnects get a complete revision, never a replay of token-sized records.
@@ -95,12 +95,22 @@ class DisplayStreams {
   this.cursor=randomUUID()
   for(const wake of this.waiters)wake()
  }
- begin(source:Source){
+ begin(source:Source&{takeover?:boolean}){
   const {sessionId,messageId,label,streamKind,threadKey,inputId,taskId}=source
-  if(this.closed||this.rows.has(messageId)||this.rows.size>=64)return inactive
+  if(this.closed)return inactive
   let scope:string
   // A display move or quarantine disables previews, never the durable path.
   try{scope=this.scope(sessionId)}catch{return inactive}
+  // A worker may start before the router releases its preview. Replace only
+  // an empty thinking row, never another writer’s public response.
+  const previous=streamKind==='chat'&&inputId?Array.from(this.rows.values()).find(({view,handoff,worker})=>
+   (handoff||source.takeover&&!worker)&&view.sessionId===sessionId&&view.streamKind==='chat'&&view.inputId===inputId&&view.phase==='thinking'):undefined
+  const existing=this.rows.get(messageId)
+  if((existing&&existing!==previous)||(!previous&&this.rows.size>=64))return inactive
+  if(previous){
+   clearTimeout(previous.timer)
+   this.rows.delete(previous.view.messageId)
+  }
   const anchorMessageId=source.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
   const live=()=>this.rows.get(messageId)===entry
   const remove=()=>{
@@ -110,14 +120,28 @@ class DisplayStreams {
    this.changed()
   }
   // The transport nonce is deliberately unrelated to internal execution IDs.
-  const entry:Entry={scope,timer:setTimeout(remove,180_000).unref(),view:{
-   sessionId,messageId,attemptId:randomUUID(),seq:0,time:Date.now(),text:'',status:'streaming',
+  const entry:Entry={worker:!!(source.takeover||previous),scope,timer:setTimeout(remove,180_000).unref(),view:{
+   sessionId,messageId,attemptId:randomUUID(),seq:previous?1:0,...previous?{phase:'thinking' as const}:{},time:Date.now(),text:'',status:'streaming',
    ...label?{label}:{},...streamKind?{streamKind}:{},...threadKey?{threadKey}:{},
    ...inputId?{inputId}:{},...taskId?{taskId}:{},...anchorMessageId?{anchorMessageId}:{},
   }}
   this.rows.set(messageId,entry)
-  const active=()=>live()&&entry.view.status==='streaming'
+  if(previous)this.changed()
+  const active=()=>live()&&!entry.handoff&&entry.view.status==='streaming'
   return {
+   thinking:()=>{
+    if(!active()||entry.view.phase)return
+    entry.view={...entry.view,phase:'thinking',seq:entry.view.seq+1}
+    entry.timer.refresh()
+    this.changed()
+   },
+   handoff:()=>{
+    if(!active())return
+    if(streamKind!=='chat'||!inputId||entry.view.phase!=='thinking'){remove();return}
+    entry.handoff=true
+    clearTimeout(entry.timer)
+    entry.timer=setTimeout(remove,10_000).unref()
+   },
    append:(delta:string)=>{
     if(!active()||!delta)return
     if(entry.view.truncated)return
@@ -129,7 +153,7 @@ class DisplayStreams {
      return
     }
     const anchor=entry.view.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
-    entry.view={...entry.view,text,seq:entry.view.seq+1,...anchor?{anchorMessageId:anchor}:{}}
+    entry.view={...entry.view,text,phase:'responding',seq:entry.view.seq+1,...anchor?{anchorMessageId:anchor}:{}}
     entry.timer.refresh()
     this.changed()
    },
@@ -144,7 +168,7 @@ class DisplayStreams {
      if(!row||this.scope(sessionId)!==scope){remove();return}
      const origin=this.resolveOrigin(sessionId,messageId,streamKind,taskId)
      const anchor=entry.view.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
-     const {truncated:_drop,...rest}=entry.view
+     const {truncated:_drop,phase:_phase,...rest}=entry.view
      entry.view={...rest,status:'settled',text:String(row.content),seq:entry.view.seq+1,...origin?{origin}:{},...anchor?{anchorMessageId:anchor}:{}}
      clearTimeout(entry.timer)
      entry.timer=setTimeout(remove,10_000).unref()
@@ -171,9 +195,20 @@ class DisplayStreams {
   signal?.throwIfAborted()
   const scope=this.scope(sessionId)
   const streams=Array.from(this.rows.values())
-   .filter(r=>r.scope===scope&&r.view.sessionId===sessionId&&r.view.text&&(!filter?.taskId||r.view.taskId===filter.taskId))
+   .filter(r=>r.scope===scope&&r.view.sessionId===sessionId&&(r.view.text||r.view.phase==='thinking')&&(!filter?.taskId||r.view.taskId===filter.taskId))
    .map(r=>r.view)
   return {cursor:this.cursor,streams}
+ }
+ clearHandoff(sessionId:string,inputId:string){
+  let removed=false
+  for(const [id,entry] of this.rows){
+   if(entry.handoff&&entry.view.sessionId===sessionId&&entry.view.streamKind==='chat'&&entry.view.inputId===inputId&&entry.view.phase==='thinking'){
+    clearTimeout(entry.timer)
+    this.rows.delete(id)
+    removed=true
+   }
+  }
+  if(removed)this.changed()
  }
  private clear(){
   for(const entry of this.rows.values())clearTimeout(entry.timer)

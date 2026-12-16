@@ -30,8 +30,8 @@ export function mcpServingActionAdapter(gateway:NativeServingGateway,authority:A
    if(!r)throw Error('action_binding_schema_changed')
    return r
   }
-  const status=row(route.lookupToolName,route.lookupToolDigest),metadata=row('clus_tool_schema',route.schemaToolDigest)
-  if(route.lookupToolName!=='task_status'||status.read_only_hint!==1||status.destructive_hint===1||metadata.read_only_hint!==1||metadata.destructive_hint===1||
+  const status=row(route.lookupToolName,route.lookupToolDigest),metadata=route.kind==='clusmcp_proxy'?row('clus_tool_schema',route.schemaToolDigest):undefined
+  if(route.lookupToolName!=='task_status'||status.read_only_hint!==1||status.destructive_hint===1||(metadata&&(metadata.read_only_hint!==1||metadata.destructive_hint===1))||
    !equal(JSON.parse(String(status.input_schema_json)),route.lookupInputSchema))throw Error('action_native_lookup_unverified')
   if(route.cancelToolName){
    if(route.cancelToolName!=='task_cancel'||!route.cancelToolDigest||!object(route.cancelInputSchema))throw Error('action_native_cancel_unavailable')
@@ -51,7 +51,7 @@ export function mcpServingActionAdapter(gateway:NativeServingGateway,authority:A
     !equal(route.childInputSchema,b.inputSchema)||!equal(JSON.parse(String(wrapper.input_schema_json)),route.wrapperInputSchema)||wrapper.destructive_hint!==1)throw Error('action_native_wrapper_changed')
   }else{
    const direct=row(b.toolName,b.toolDigest)
-   if(!equal(JSON.parse(String(direct.input_schema_json)),b.inputSchema))throw Error('action_native_child_changed')
+   if(direct.destructive_hint!==1||direct.read_only_hint===1||!equal(JSON.parse(String(direct.input_schema_json)),b.inputSchema))throw Error('action_native_child_changed')
   }
   if(!object(b.inputSchema)||b.inputSchema.type!=='object'||b.inputSchema.additionalProperties!==false||!object(b.inputSchema.properties)||
    !object(b.inputSchema.properties.idempotency_key)||b.inputSchema.properties.idempotency_key.type!=='string'||

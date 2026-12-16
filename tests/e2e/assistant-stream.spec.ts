@@ -14,14 +14,14 @@ const first='你好！',last='有什么想了解的？'
 const assignments=['整理甲组资料','整理乙组资料'],pair=assignments.join('，')
 const provider='paused-loopback',model='stream-qa',key='local-fixture'
 const ordinaryInput='请给出普通会话的测试回执。',ordinaryReply='这是普通会话的本地回执。'
-const hidden=/PRIVATE_REASONING|PRIVATE_TOOL_ID|assistant_router_propose|PUBLIC_REPLY|querySnapshotId|"decisions"/u
+const hidden=/PRIVATE_TRANSITION|PRIVATE_REASONING|PRIVATE_TOOL_ID|assistant_router_propose|PUBLIC_REPLY|querySnapshotId|"decisions"/u
 
 // A stopped HTTP response, not a timer. Until the browser releases a gate,
 // the adapter has not received the rest of the completion or finish_reason.
 async function pausedModel(home:string,sameTitle:boolean){
  const workers=new Map<string,(ctrl:object|{chunks:(send:(delta:object,finishReason?:string|null)=>void)=>Promise<void>})=>void>()
  const gates=new Map<string,{promise:Promise<void>;resolve:()=>void}>()
- for(const k of ['你好','mixed','并发问题一']){
+ for(const k of ['workerStarted','header','router','worker','你好','mixed','并发问题一']){
   let resolve!:()=>void
   const promise=new Promise<void>(done=>{resolve=done})
   gates.set(k,{promise,resolve})
@@ -59,10 +59,16 @@ async function pausedModel(home:string,sameTitle:boolean){
     calls.push(content)
     send({role:'assistant',reasoning_content:'PRIVATE_REASONING'})
     if(content==='你好'){
-     send({content:'PUBLIC_REPLY\n'+first})
+     send({content:'PUBLIC_REPLY'})
+     await gates.get('header')!.promise
+     send({content:'\n'+first})
      await gates.get('你好')!.promise
      send({content:last})
     }else if(content==='并发问题一'||content==='并发问题二'){
+     if(content==='并发问题一'){
+      send({content:'PRIVATE_TRANSITION'})
+      await gates.get('router')!.promise
+     }
      const args={decisions:[{inputId,intents:[{kind:'chat',quote:content}]}]}
      send({tool_calls:[{index:0,id:randomUUID(),type:'function',function:{name:'assistant_router_propose',arguments:JSON.stringify(args)}}]})
      finish='tool_calls'
@@ -85,7 +91,12 @@ async function pausedModel(home:string,sameTitle:boolean){
      const raw=typeof last==='string'?last:Array.isArray(last)?last.map((b:any)=>b.text??'').join(''):''
      const current=(()=>{try{return String(JSON.parse(raw).currentQuestion??raw)}catch{return raw}})()
      if(current.includes('并发问题一')){
-      send({role:'assistant',content:'### 分支一进度\n\n第一行：**正常**'})
+      send({role:'assistant',reasoning_content:'PRIVATE_REASONING'})
+      send({content:'<thi'})
+      send({content:'nk>PRIVATE_REASONING</thi'})
+      gates.get('workerStarted')?.resolve()
+      await gates.get('worker')!.promise
+      send({content:'nk>### 分支一进度\n\n第一行：**正常**'})
       await gates.get('并发问题一')!.promise
       send({content:'\n\n分支一结束。'})
      }else if(current.includes('并发问题二')){
@@ -110,7 +121,7 @@ async function pausedModel(home:string,sameTitle:boolean){
   [provider]:{displayName:'Isolated streams',api:'openai-completions',baseURL:'http://127.0.0.1:'+addr.port+'/v1',apiKeyEnv:'CLUSKIT_STREAM_MODEL',
    models:[{id:model,name:model,contextWindow:65536,input:['text']}]},
  }}}]),{flag:'wx',mode:0o600})
- return {calls,faults,async report(task:string,body:object){
+ return {calls,faults,workerStarted:gates.get('workerStarted')!.promise,async report(task:string,body:object){
   await expect.poll(()=>workers.has(task),{message:'waiting for '+task,timeout:15000}).toBe(true)
   const resume=workers.get(task)!
   workers.delete(task)
@@ -200,15 +211,21 @@ test('public model delta precedes finish, while reasoning and partial mixed prop
  })
  await send(page,'你好')
  await expect.poll(()=>peer.calls).toEqual(['你好'])
+ const thinking=page.locator('[data-reply-phase=thinking]')
+ await expect(thinking).toContainText('思考中…',{timeout:15000})
+ await expect(page.locator('.cluskit-bubble')).toHaveCount(0)
+ expect(rows()).toEqual([])
+ peer.releaseKey('header')
  await expect.poll(()=>previews.join('')).toContain(first)
  expect(previews.join('')).not.toMatch(hidden)
  const live=page.locator('.cluskit-bubble[data-status="streaming"]')
  await expect(live).toContainText(first,{timeout:15000})
+ await expect(page.locator('[data-reply-phase=responding]')).toContainText('正在回复…')
  await expect(live).not.toContainText(last)
  expect(rows()).toEqual([])
  const messageId=(await live.getAttribute('data-message-id'))!
- const snapshot=()=>invoke<{streams:{messageId:string;text:string}[]}>(page,'cluskit.ui/assistantStreams',{sessionId})
- expect((await snapshot()).streams).toMatchObject([{messageId,text:first}])
+ const snapshot=()=>invoke<{streams:{messageId:string;text:string;phase?:string}[]}>(page,'cluskit.ui/assistantStreams',{sessionId})
+ expect((await snapshot()).streams).toMatchObject([{messageId,text:first,phase:'responding'}])
  await captureChat(page,'first')
  peer.release()
  const reply=bubble(page,messageId)
@@ -217,7 +234,8 @@ test('public model delta precedes finish, while reasoning and partial mixed prop
  await expect.poll(rows).toEqual([{message_id:messageId,content:first+last,projected_at:expect.any(Number)}])
  await send(page,'说明用途，再查设备')
  await expect.poll(()=>peer.calls).toEqual(['你好','说明用途，再查设备'])
- expect((await snapshot()).streams.every(s=>s.messageId===messageId)).toBe(true)
+ await expect(page.locator('[data-reply-phase=thinking]')).toBeVisible()
+ expect((await snapshot()).streams.every(s=>s.messageId===messageId||(!s.text&&s.phase==='thinking'))).toBe(true)
  await expect(page.locator('body')).not.toContainText(/可以协助查阅资料|请提供设备编号/)
  peer.propose()
  for(const t of ['可以协助查阅资料。','请提供设备编号。'])await expect(page.getByText(t,{exact:true})).toBeVisible({timeout:15000})
@@ -527,6 +545,16 @@ test('fast-triage router automatically dispatches concurrent chat workers and ta
  await expect(page.locator('.cluskit-composer').getByRole('button',{name:/并行对话/})).toHaveCount(0)
  await send(page,'并发问题一')
  await expect.poll(()=>peer.calls).toContain('并发问题一')
+ const thinking=page.locator('[data-reply-phase=thinking]')
+ await expect(thinking).toBeVisible({timeout:15000})
+ await expect(page.locator('.cluskit-bubble')).toHaveCount(0)
+ peer.releaseKey('router')
+ await peer.workerStarted
+ await expect(thinking).toBeVisible()
+ await expect(page.locator('.cluskit-bubble')).toHaveCount(0)
+ expect(rows()).toEqual([])
+ peer.releaseKey('worker')
+ await expect.poll(()=>invoke<{streams:{text:string}[]}>(page,'cluskit.ui/assistantStreams',{sessionId:app.sessionId}).then(r=>r.streams.map(s=>s.text))).toContainEqual(expect.stringContaining('分支一进度'))
  const firstBubble=page.locator('.cluskit-bubble').filter({hasText:'分支一进度'})
  await expect(firstBubble).toHaveAttribute('data-status','streaming',{timeout:15000})
  await expect(firstBubble.locator('strong')).toHaveText('正常')

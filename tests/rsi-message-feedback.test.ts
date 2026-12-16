@@ -24,7 +24,7 @@ describe('local RSI message feedback (migration 040) and embedded-only runtime',
     const db = store.db
     try {
       expect(db.schemaVersion()).toBe(latestSchemaVersion)
-      expect(latestSchemaVersion).toBe(45)
+      expect(latestSchemaVersion).toBe(46)
       new AssistantIdentity(db).bind('assistant-main')
 
       let clock = 1000

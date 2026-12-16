@@ -11,7 +11,7 @@ import {MultilineField} from './multiline-field.tsx'
 import {taskOption,type AssistantStore} from './model.ts'
 import {assistantRowKey} from './assistant-timeline.ts'
 import {LiveReplies,replyPositions,replaySiblings,type Pins,type PublicStream,type StreamSnapshot} from './assistant-live.ts'
-import {OriginPending,useRefreshProgress,useReplyOrigins} from './assistant-recovery.tsx'
+import {ReplyPhases,OriginPending,useRefreshProgress,useReplyOrigins} from './assistant-recovery.tsx'
 import './assistant-bubbles.css'
 
 const LiveMetaContext=createContext<((key:string)=>PublicStream|undefined)|null>(null)
@@ -87,6 +87,7 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
   refreshRef.current=refreshProgress
   const live=useMemo(()=>new LiveReplies(sessionId,()=>{refreshRef.current?.()}),[sessionId])
   useEffect(()=>connected?watchStreams(sessionId,call,live):undefined,[connected,sessionId,live])
+  const phases=useSyncExternalStore(live.subscribe,live.inputPhases)
   const keys=useSyncExternalStore(live.subscribe,live.keys)
   const pins=useRef<Pins>(new Map())
   const anchored=useRef<Set<NodeKey>>(new Set())
@@ -147,6 +148,10 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
    const subscribe=useCallback((fn:()=>void)=>live.watch(key,fn),[live,key])
    const row=useSyncExternalStore(subscribe,()=>live.get(key))
    const label=live.label(key)
+   // Keep the validated preview until settlement supplies a verified origin.
+   if(durable?.kind==='assistant-step'&&row?.source.status==='streaming'&&row.source.text.trim()){
+    return select?select(row.node):row.node
+   }
    const value=durable&&label&&durable.kind==='assistant-step'?
     {...durable,data:{...(durable as Reply).data,label}}:durable??row?.node
    return select?select(value):value
@@ -154,7 +159,7 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
 
   const readMeta=useCallback((key:string)=>live.meta(key),[live])
   return <FeedbackContext.Provider value={feedbackValue}><LiveMetaContext.Provider value={readMeta}>
-   <View {...props} entries={visible} useChatNode={useRow}/>
+   <ReplyPhases.Provider value={phases}><View {...props} entries={visible} useChatNode={useRow}/></ReplyPhases.Provider>
    {toast&&<Toast key={toast.seq} text={toast.text} icon={toast.error?<IconWarningOutlineRegular/>:undefined} onDone={()=>setToast(null)}/>}
   </LiveMetaContext.Provider></FeedbackContext.Provider>
  }
@@ -259,7 +264,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const streaming=node.data.status==='running'
   // Only bridge with liveMeta.origin once durable timeline origins are verified for this mount;
   // on reload or offline recovery, unresolved rows stay gated behind OriginPending.
-  const source=timelineSource??(origins&&!streaming&&liveMeta?.status==='settled'?liveMeta.origin:undefined)
+  const source=timelineSource??(origins&&!streaming&&liveMeta?.text.trim()?liveMeta.origin:undefined)
   const block=node.data.blocks[0]
   if(node.location.kind!=='session'||node.key!==assistantRowKey(node.id)||block?.kind!=='text')return <View {...props}/>
   // Only settled plugin seats require a durable delivery. Never treat an

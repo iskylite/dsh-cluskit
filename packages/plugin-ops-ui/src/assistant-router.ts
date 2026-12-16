@@ -8,7 +8,7 @@ import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
-import {discoveryQueryReply,localReceiptKey,assertAssistantDisplayIn,AssistantEntryError,RouterContext,validateAssistantFragments,assistantObjectScopeSql,type AssistantDecision,type AssistantInput,type RouterEpochRef,type RouterBatchRef,type RouterCheckpoint} from '@cluskit/plugin-ops-store'
+import {discoveryQueryReply,localReceiptKey,receiptOnly,assertAssistantDisplayIn,AssistantEntryError,RouterContext,validateAssistantFragments,assistantObjectScopeSql,type AssistantDecision,type AssistantInput,type RouterEpochRef,type RouterBatchRef,type RouterCheckpoint} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {acceptBenchmarkDraftIn,type BenchmarkDraftPort} from './benchmark-draft.ts'
 import {beginRouterPolicyIn,decodeRoute,policyState,unconfiguredRouterRevision} from './policy.ts'
@@ -35,7 +35,7 @@ const system=`你是用户的个人运维助手前台轻量分拣协调器（Rou
 对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。
 单节点 DCU 查询须点名一个已纳管节点并核对其唯一来源或用户指定的连接，并单独核验 bench_info 的只读授权。可为指定发现计划版本和单个目标或单次完整地址清单提交待人工复核任务，不直接执行；权限和现场状态以宿主核验和回执为准。当前助手还不能直接读取带外固件版本。对 BIOS、BMC 等版本查询，只直接答复或澄清，不为此另建任务或转成 DCU 查询。未明确节点时只追问是哪台；已明确时直接说明本次未查询，需先核验计算节点与带外地址的绑定并接入已审核的固件只读能力。不猜地址、不索要密码、不承诺已查，不改为升级。
 用户在讨论命令、作业状态或示例时，只按 chat 分派讨论，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题若需结合 capabilities 简短说明，可提交 reply 或 clarify；不暴露内部标识、推理或敏感资料。
-publicReply=true 时，可选择在正文上一行写 PUBLIC_REPLY 以启用实时预览；这不是回答的必要条件。
+普通聊天一律直接调用 assistant_router_propose 提交 kind="chat"。调用任何工具前不要输出过渡语、草稿或 PUBLIC_REPLY。只有 publicReply=true 且确定无需工具、直接给出最终短答时，才在首行单独写 PUBLIC_REPLY，下一行开始正文。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
 假设、比较和“先别执行”只讨论。补充事实用 attach，明确替换目标或纠正要求用 revise，独立新委托才 accept。仅引用明确且用户要求停止时用 control stop，指代不明先追问。不要把用户的同意当作审批。
 referenceTaskId 只限定任务目标，仍要理解用户意图，查询请按该 ID 检索，不要默认追加材料。没有 referenceTaskId 就不能 attach、revise 或 control；请用户从任务清单引用目标。当前任务、历史提及或某个唯一候选都不能代替引用。
@@ -97,7 +97,7 @@ function laneKeyForInput(input:AssistantInput){
  if(input.threadKey)return 'chat:'+input.threadKey
  return ''
 }
-interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
+interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;onThinking?:(batchId:string)=>void;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
 
 /** 立项前缺漏检查（Router 侧真实查询）：缺 MCP/只读授权、未绑模板、D-17 混合目标逐台预检。 */
 export function routerIntakePrecheck(ctx:Pick<Context,'cluskitDb'>,targets:readonly {objectRef:string;label?:string;locked?:boolean;state?:string}[]=[]){
@@ -288,7 +288,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const setup=async(agentCtx:Context,agent:Agent)=>{
    router.assertEpoch(ref)
    const manifest=ctx.get('rsiEval')!.manifest
-   agentCtx.effect(()=>manifest.registerRouter(agent,ref,{onFinish:(id,reason)=>{if(item?.batch?.batchId===id)item.finish=reason},beforeWire:async()=>{if(!item)throw Error('router_identity_missing');await reconcile(item)},onRotationNeeded:reason=>{if(item)item.rotation=reason}}))
+   agentCtx.effect(()=>manifest.registerRouter(agent,ref,{onFinish:(id,reason)=>{if(item?.batch?.batchId===id)item.finish=reason},onThinking:id=>item?.onThinking?.(id),beforeWire:async()=>{if(!item)throw Error('router_identity_missing');await reconcile(item)},onRotationNeeded:reason=>{if(item)item.rotation=reason}}))
    isolateAgentSurface(agentCtx,agent,allowedToolSet)
    agentCtx.tools.guard(exec=>{if(!item||exec.agent!==agent||!toolNames.includes(exec.name)||!item.batch)return 'router_tool_scope_denied';if(exec.name!==toolNames[2])current(item)})
    agentCtx.systemPrompt.section({name:'cluskit-router',order:20,text:system})
@@ -306,7 +306,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=readSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.ref.kind==='task'?q.ref.id:q.ref.taskId)!==target)throw Error('router_context_scope_denied')
      return queries.read(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,ref:{kind:q.ref.kind,id:q.ref.id,...q.ref.taskId===undefined?{}:{taskId:q.ref.taskId},...q.ref.depth===undefined?{}:{depth:q.ref.depth},...q.ref.viaSnapshotId===undefined?{}:{viaSnapshotId:q.ref.viaSnapshotId}},...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})}})
-   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论优先提交 kind="chat"（仅 quote，不写 reply），由并发对话执行器流式回复以免阻塞主线；任务操作/查询/澄清提交对应结构化意图。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
+   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论统一提交 kind="chat"（仅 quote，不写 reply），由并发对话执行器流式回复以免阻塞主线；任务操作/查询/澄清提交对应结构化意图。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
     async execute(raw,exec){
      if(!item?.batch)throw Error('router_identity_missing')
      const batch=item.batch
@@ -455,7 +455,10 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   router.markApplied(batch)
   const intakeText=inputs.map(x=>x.content).join('\n')
   if(intakeText)enqueueIntakeOffer(batch.sourceSessionId,batch.requestKey,intakeText,result.results)
-  if(result.results.some(r=>r.kind==='chat'))options.onChatQueued?.(batch.sourceSessionId)
+  if(result.results.some(r=>r.kind==='chat')){
+   options.onChatQueued?.(batch.sourceSessionId)
+   return 'chat' as const
+  }
   return result.results.length===1&&result.results[0]?.kind==='reply'&&!result.duplicate
  }
  function replayStored(sessionId:string){
@@ -555,11 +558,12 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      ...firstInput?.referenceTaskId?{taskId:firstInput.referenceTaskId}:{},
     })
    })
+   item.onThinking=id=>{if(id===batch.batchId)preview.thinking()}
    agent.followup(fixed(batch.messageId,batch.content))
    let timedOut=false
    const timeout=setTimeout(()=>{timedOut=true;agent.cancel({kind:'user'},{keepInbox:true})},90_000);timeout.unref()
    try{await agent.whenIdle();if(!await ctx.sessions.flush(agent.session))throw Error('router_session_not_persisted');await ctx.get('rsiEval')!.manifest.reconcileRouterUsage(agent)}
-   finally{clearTimeout(timeout)}
+   finally{delete item.onThinking;clearTimeout(timeout)}
    // An admission failure can end a turn before a single model chunk
    // arrives. Only inspect the persisted turn belonging to this exact batch;
    // never copy arbitrary provider message text into the task ledger.
@@ -625,6 +629,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
       }
      }
     }else if(ownTurn&&item.finish==='stop'&&inputs.length===1&&end?.type==='turn/end'&&end.data.reason.kind==='completed'&&
+      receiptOnly(inputs[0]!.content)&&
       inputs[0]!.referenceTaskId&&inputs[0]!.referenceTaskId===referencedTask(batch)&&!inputs[0]!.taskId&&!inputs[0]!.intentId&&
       !inputs[0]!.parentInputId&&!inputs[0]!.materialIds.length&&!inputs[0]!.priorOwnership.length&&messages.length>=2){
      // Referenced-task receipt lookup fallback (J2/F3): if the model queried
@@ -668,7 +673,9 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    }
    if(item.proposal){
     if(item.staleProposal){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident(item.ref.laneKey);return}
-    if(await apply(batch,item.proposal,inputs)&&streamed)preview.finish()
+    const applied=await apply(batch,item.proposal,inputs)
+    if(applied==='chat')preview.handoff()
+    else if(applied&&streamed)preview.finish()
     delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});await flushIntakeOffers(batch.sourceSessionId);return
    }
    if(item.rotation){
@@ -728,7 +735,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    direct:'对话、解释和查询本助手的任务，可按明确要求提交委托或调整任务',
    confirmation:'受控操作须在对应卡片确认，任务完成须用户验收',
    worker:policy.effectiveNext.worker?'已配置，实际执行取决于任务授权和可用性':'未配置执行模型',
-   external:'可委托查询 Cluskit 能力域或单节点 DCU 信息。前者须有已审核授权的 clus_domains；后者须核验 bench_info 只读授权。发现计划仅提交人工复核。',
+   external:'可委托查询 Cluskit 能力域或单节点 DCU 信息。前者优先使用已审核授权的 clus_domains，目录无此工具时仅汇总本地已授权工具；后者须核验 bench_info 只读授权。发现计划仅提交人工复核。',
   }))
   const manifest=(items:AssistantInput[])=>({bindingRevision,capabilities,publicReply:canPreview(items,hasQuestions),pendingQuestions:questions.slice(0,8),moreQuestions:questions.length>8,inputs:items.map(i=>({...i.referenceTaskId?{referenceTaskId:i.referenceTaskId}:{},inputId:i.inputId,content:i.content,materialIds:i.materialIds,...i.materialIds.length?{attachmentStatus:'unread'}:{},priorOwnership:i.priorOwnership,
    ...i.parentInputId?{parentInputId:i.parentInputId}:{},...i.intentId?{intentId:i.intentId}:{},...i.originSpan?{originSpan:i.originSpan}:{}}))})

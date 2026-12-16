@@ -132,6 +132,18 @@ const stream=(messageId:string,seq:number,text:string,extra:Partial<PublicStream
  sessionId:'panel',messageId,attemptId:'v1',seq,text,status:'streaming',time:1700000000000,...extra,
 })
 
+it('tracks thinking by input without reserving a bubble seat',()=>{
+ const store=new LiveReplies('panel'),inputId='input'
+ store.update([stream('a',1,'',{inputId,phase:'thinking'})])
+ expect(store.keys()).toEqual([])
+ expect(store.inputPhases().get(inputId)).toBe('thinking')
+ store.update([stream('a',2,'正文',{inputId,phase:'responding'})])
+ expect(store.keys()).toEqual([assistantRowKey('a')])
+ expect(store.inputPhases().get(inputId)).toBe('responding')
+ store.update([stream('a',3,'正文',{inputId,status:'settled'})])
+ expect(store.inputPhases().has(inputId)).toBe(false)
+})
+
 it('isolates interleaved replies by session, attempt and revision without refreshing unrelated subscribers',()=>{
  const a=assistantRowKey('a'),b=assistantRowKey('b'),store=new LiveReplies('panel')
  let list=0,changes=0

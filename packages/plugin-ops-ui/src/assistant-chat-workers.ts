@@ -74,15 +74,23 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
   if(!inbox||closed)return
   const manifest=ctx.get('rsiEval')?.manifest
   if(!manifest?.streamAssistantChat)return
-  const route=decodeRoute(job.modelRef)
-  if(!route){
-   inbox.failChatJob(job.jobId,job.generation,'router_model_not_selected',safeFailureReply('ops_physical_wire_unavailable'))
-   options.onOutput?.(job.sessionId)
-   return
-  }
+  const rootId=store.readTx(tx=>{
+   const root=tx.prepare(`SELECT root.input_id FROM assistant_inputs i
+    JOIN assistant_inputs root ON root.trigger_id=i.trigger_id AND root.parent_input_id IS NULL
+    WHERE i.input_id=? AND root.session_id=i.session_id`).get(job.inputId)
+   return typeof root?.input_id==='string'?root.input_id:job.inputId
+  })
   let displaySession=job.sessionId
   try{displaySession=store.readTx(tx=>displaySessionIn(tx,job.sessionId))}catch{
+   assistantStreams(store).clearHandoff(job.sessionId,rootId)
    inbox.failChatJob(job.jobId,job.generation,'assistant_scope_denied')
+   return
+  }
+  const route=decodeRoute(job.modelRef)
+  if(!route){
+   assistantStreams(store).clearHandoff(displaySession,rootId)
+   inbox.failChatJob(job.jobId,job.generation,'router_model_not_selected',safeFailureReply('ops_physical_wire_unavailable'))
+   options.onOutput?.(displaySession)
    return
   }
   const signal=AbortSignal.any([stop.signal,AbortSignal.timeout(90_000)])
@@ -91,14 +99,17 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
    messageId:job.messageId,
    attemptId:randomUUID(),
    streamKind:'chat',
+   takeover:true,
    threadKey:'chat:'+job.jobId,
-   inputId:job.inputId,
+   // A chat intent may own a fragment, but the router and UI track its root.
+   inputId:rootId,
   })
   let unsafe=false,toolAttempt=false,finished=false,finishKind=''
   let rawText=''
   const deltas=new Set<number>()
   const sanitizer=createStreamSanitizer({
    maxBytes:48*1024,
+   onThinking:()=>stream.thinking(),
    onEmit:delta=>{if(!closed&&!unsafe&&!toolAttempt)stream.append(delta)},
    onCancel:()=>{unsafe=true;stream.cancel()},
   })
@@ -133,7 +144,9 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
      sanitizer.cancel()
      throw Error('chat_worker_tool_attempt')
     }
-    if(chunk.type==='text-delta'){
+    if(chunk.type==='reasoning-delta'||chunk.type==='block-start'&&chunk.blockType==='reasoning'){
+     if(!closed&&!unsafe)stream.thinking()
+    }else if(chunk.type==='text-delta'){
      rawText+=chunk.text
      deltas.add(chunk.index)
      sanitizer.push(chunk.text)
@@ -144,13 +157,13 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
      finished=true
      finishKind=chunk.reason.kind
     }
-    if(Buffer.byteLength(rawText)>48*1024)throw Error('chat_worker_output_budget')
+    if(Buffer.byteLength(sanitizer.body)>48*1024||Buffer.byteLength(rawText)>128*1024)throw Error('chat_worker_output_budget')
    }
    assertLive()
    sanitizer.flushSafe()
-   if(!finished||finishKind!=='stop'||unsafe||toolAttempt||!conversationText(rawText))
+   if(!finished||finishKind!=='stop'||unsafe||toolAttempt||!conversationText(sanitizer.body))
     throw Error(chatFinishFailure(unsafe,finishKind))
-   const final=rawText.trim()
+   const final=sanitizer.body
    if(inbox.completeChatJob(job.jobId,job.generation,final)){
     stream.finish()
     try{displaySession=store.readTx(tx=>displaySessionIn(tx,job.sessionId))}catch{/* Keep original target. */}

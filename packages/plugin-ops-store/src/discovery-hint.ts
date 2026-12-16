@@ -179,7 +179,7 @@ function memberSummary(tx:Tx,hint:Extract<DockDiscovery,{state:'ready'|'settled'
 // An explicit owner reference plus a single request for the certified
 // receipt is equivalent to opening its local summary. Never infer a target,
 // classify ordinary messages, consume another instruction or answer a Wait.
-function receiptOnly(content:string){
+export function receiptOnly(content:string){
  const clauses=content.trim().split(/[。？！；，、,.?!;\n]+/u).map(s=>s.trim()).filter(Boolean)
  const lookup=/^(?:请)?(?:只|仅)(?:用文字)?(?:查看?|读(?:取)?|根据|看)(?:一下)?(?:刚才|这次|本次|原来|原)?的?(?:发现)?回执$/u
  const counts=/^(?:(?:这批|本次|这次)?(?:发现|扫描)?(?:成功|查到)了?(?:几台|多少台|多少个目标)|哪些(?:节点)?已(?:经)?纳管|已(?:经)?纳管了?(?:几台|多少台))$/u

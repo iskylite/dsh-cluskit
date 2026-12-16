@@ -329,7 +329,7 @@ export class Gateway {
      const lastCheckError=this.checkErrors.get(String(c.id))
      return {...(lastCheckError?{lastCheckError}:{}),connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,exposeToNormalSession:c.expose_to_normal_session===1,handshakeState:String(c.handshake_state),
        hasPassword:slots.some(k=>k.endsWith('Password')),hasPrivateKey:slots.some(k=>k.endsWith('PrivateKey')),hasPassphrase:slots.some(k=>k.endsWith('Passphrase')),hasBearer:slots.includes('bearer'),
-       tools:d.prepare("SELECT * FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1}})}
+       tools:d.prepare("SELECT t.*,p.display_summary,p.display_group FROM mcp_connection_tools t LEFT JOIN mcp_tool_display p USING(connection_id,tool_name,definition_digest) WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {...(r.display_summary?{display:{digest:String(r.definition_digest),summary:String(r.display_summary),group:String(r.display_group)}}:{}),semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1}})}
    }))
  }
  /** An owner reviews the whole tool contract; no caller supplies Schemas or verified capabilities. */
@@ -358,8 +358,9 @@ export class Gateway {
   const directory=this.list().find(c=>c.connectionId===q.connectionId)
   if(!directory||directory.revision!==q.revision)return fail('revision_conflict')
   const schema=directory.tools.find(t=>t.toolName==='clus_tool_schema'),lookup=directory.tools.find(t=>t.toolName==='task_status')
-  if(!schema||!lookup)return fail('action_native_metadata_unavailable')
-  const inspected=await this.inspectActionMetadata({...q,schemaToolDigest:schema.digest,names:[toolName]},signal),child=inspected.tools[0]!
+  const direct=directory.tools.find(t=>t.toolName===toolName),wrapper=directory.tools.find(t=>t.toolName==='clus_call_action')
+  if(!lookup||lookup.schemaError||lookup.readOnlyHint!==true||lookup.destructiveHint===true||(!direct&&(!schema||!wrapper)))return fail('action_native_metadata_unavailable')
+  const inspected=direct?await this.inspectDirect(q,toolName,direct.digest,signal):await this.inspectActionMetadata({...q,schemaToolDigest:schema!.digest,names:[toolName]},signal),child=inspected.tools[0]!
   if(inspected.serverName!=='clusmcp'||!object(child.annotations)||child.annotations.destructiveHint!==true||!object(child.inputSchema))return fail('action_native_child_unverified')
   const route=child.recommended_proxy==='clus_call_action'?'clusmcp_proxy':child.recommended_proxy==='direct'?'direct':fail('action_native_route_unavailable'),childDigest=hash(child)
   const rows=this.db.readTx(d=>({status:d.prepare("SELECT input_schema_json FROM mcp_connection_tools WHERE connection_id=? AND tool_name='task_status' AND definition_digest=?").get(q.connectionId,lookup.digest)}))
@@ -367,11 +368,12 @@ export class Gateway {
   const cancel=kind==='cluskit2_benchmark'?directory.tools.find(t=>t.toolName==='task_cancel'&&!t.schemaError&&t.destructiveHint===true&&compile(t.inputSchema)({task_id:'original-job',all:false,no_launch:false})):undefined
   const evidence=directory.tools.find(t=>t.toolName==='task_stream'&&!t.schemaError&&t.readOnlyHint===true&&t.destructiveHint!==true&&compile(t.inputSchema)({task_id:'original-job',from_seq:1,limit:200,wait_ms:0,event_filter:'result|summary'}))
   const original=kind==='cluskit2_benchmark'?directory.tools.find(t=>t.toolName==='task_artifacts'&&!t.schemaError&&t.readOnlyHint===true&&t.destructiveHint!==true&&compile(t.inputSchema)({task_id:'original-job',kind:'benchmark_original',result_id:'0123456789abcdef0123456789abcdef:1',idempotency_key:'original-key'})):undefined
-  const base={metadataServerVersion:inspected.serverVersion,schemaToolDigest:schema.digest,childSchemaDigest:childDigest,lookupToolName:'task_status',lookupToolDigest:lookup.digest,lookupInputSchema:JSON.parse(String(rows.status.input_schema_json)),
+  if(direct&&kind==='cluskit2_benchmark'&&(!cancel||!evidence||!original))return fail('action_native_lookup_unavailable')
+  const base={metadataServerVersion:inspected.serverVersion,schemaToolDigest:direct?hash({method:'tools/list'}):schema!.digest,childSchemaDigest:childDigest,lookupToolName:'task_status',lookupToolDigest:lookup.digest,lookupInputSchema:JSON.parse(String(rows.status.input_schema_json)),
    ...cancel?{cancelToolName:'task_cancel',cancelToolDigest:cancel.digest,cancelInputSchema:cancel.inputSchema}:{},
    ...original?{originalToolDigest:original.digest,originalInputSchema:original.inputSchema}:{},
    ...evidence?{evidenceToolName:'task_stream',evidenceToolDigest:evidence.digest,evidenceInputSchema:evidence.inputSchema}:{}}
-  const direct=directory.tools.find(t=>t.toolName===toolName),wrapper=directory.tools.find(t=>t.toolName==='clus_call_action')
+  if(!direct&&route!=='clusmcp_proxy')return fail('action_native_route_unavailable')
   const nativeRoute:NonNullable<ActionBindingDefinition['nativeRoute']>=route==='clusmcp_proxy'?{
    kind:'clusmcp_proxy',...base,wrapperToolName:'clus_call_action',wrapperDigest:wrapper?.digest??fail('action_native_wrapper_unavailable'),wrapperInputSchema:wrapper!.inputSchema,
    childToolName:toolName,childInputSchema:child.inputSchema as ActionBindingDefinition['inputSchema'],childSchemaDigest:childDigest}:{kind:'direct',...base}
@@ -425,6 +427,39 @@ export class Gateway {
  }
  handshake(q:ConnectionRef){return this.openCheck(q,false)}
  syncTools(q:ConnectionRef){return this.openCheck(q,true)}
+ /** Presentation only: the model receives neither schemas nor authority fields. */
+ async organizeDisplay(q:ConnectionRef,known:(name:string)=>boolean,generate:(input:string,signal:AbortSignal)=>Promise<string>){
+  const signal=AbortSignal.timeout(12000)
+  try{
+   this.usable()
+   const connection=this.list().find(c=>c.connectionId===q.connectionId&&c.revision===q.revision&&c.enabled)
+   if(!connection)return 0
+   const {values}=this.values(q)
+   const safe=(s:string)=>scrub(s,values)===s&&!/(?:password|passwd|secret|token|bearer|authorization|api[ _-]?key|private[ _-]?key|密钥|密码|口令|凭据|[a-z][a-z0-9+.-]*:\/\/|[a-z0-9+/_=-]{28,}|\p{Cf})/iu.test(s)
+   const pending=connection.tools.filter(t=>!t.display&&!t.schemaError&&t.digest&&!known(t.toolName)&&safe(t.toolName)&&safe(t.description)).slice(0,16)
+   if(!pending.length)return 0
+   const input=JSON.stringify(pending.map((t,id)=>({id,name:t.toolName,description:t.description.slice(0,240)})))
+   if(scrub(input,values)!==input)return 0
+   const raw=await bounded(generate(input,signal),signal)
+   if(raw.length>8192)return 0
+   const result:unknown=JSON.parse(raw)
+   if(!Array.isArray(result)||result.length>pending.length)return 0
+   this.usable();live(signal);this.conn(q.connectionId,q.revision)
+   return this.db.writeTx(d=>{
+    const insert=d.prepare(`INSERT OR IGNORE INTO mcp_tool_display(connection_id,tool_name,definition_digest,display_summary,display_group,updated_at)
+     SELECT connection_id,tool_name,definition_digest,?,?,? FROM mcp_connection_tools WHERE connection_id=? AND tool_name=? AND definition_digest=? AND schema_error IS NULL`)
+    let count=0
+    for(const row of result){
+     if(!object(row)||Object.keys(row).length!==3||typeof row.id!=='number'||!Number.isInteger(row.id))continue
+     const t=pending[row.id],{summary,group}=row
+     if(!t||typeof summary!=='string'||typeof group!=='string'||summary.length>100||group.length>24)continue
+     if(![summary,group].every(s=>safe(s)&&/\p{Script=Han}/u.test(s)&&!/[\p{C}<>]/u.test(s)))continue
+     count+=Number(insert.run(summary.trim(),group.trim(),Date.now(),q.connectionId,t.toolName,t.digest).changes)
+    }
+    return count
+   })
+  }catch{return 0} // Optional model failure must not affect catalog sync.
+ }
  private async checkedCatalog(q:ConnectionRef,client:Client,signal:AbortSignal,values:Record<string,string>,tool?:string){
    const owner=this.owners.get(client)??fail('transport_closed')
    if(owner!==this.pools.get(q.connectionId))fail('transport_closed')
@@ -489,7 +524,8 @@ export class Gateway {
          continue
        }
        if(prior?.definition_digest!==digest)drift=true
-       const autoAllow=schemaError===null
+       // Only a first discovery may use the assistant default. Drift requires a new grant.
+       const autoAllow=!prior&&schemaError===null
        const risk=this.reviewedRiskIn(d,{...q,toolName:t.name,digest},rowRisk(t.name,{read_only_hint:flag(t.annotations?.readOnlyHint),destructive_hint:flag(t.annotations?.destructiveHint)}))
        const defaultMode=autoAllow?(risk==='read'?'read_only':'confirmed'):null
        if(prior&&prior.definition_digest!==digest)d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,t.name)
@@ -541,6 +577,14 @@ export class Gateway {
    return this.plannedTool(input,purpose,revision,renderPlanArgs(tool.argsTemplate,bindings),claim,external,lookup?'status':'run')
  }
  /** Administrative metadata inspection never enables a domain or starts work. */
+ private async inspectDirect(q:ConnectionRef,name:string,digest:string,external?:AbortSignal){
+  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
+  await this.checkedCatalog(q,client,wire.signal,wire.values,name)
+  const info=client.getServerVersion(),row=this.row({...q,toolName:name,digest})
+  if(info?.name!=='clusmcp'||row.destructive_hint!==1||row.read_only_hint===1||row.schema_error)return fail('action_native_child_unverified')
+  const child:Record<string,unknown>={name,digest,inputSchema:JSON.parse(String(row.input_schema_json)),annotations:{destructiveHint:true},recommended_proxy:'direct'}
+  return {serverName:info.name,serverVersion:info.version,tools:[child],credentialIdentity:this.actionConnectionIdentity(q)}
+ }
  async inspectActionMetadata(q:ConnectionRef&{schemaToolDigest:string;names:string[]},external?:AbortSignal){
   if(!Array.isArray(q.names)||!q.names.length||q.names.length>10||q.names.some(n=>typeof n!=='string'||!n||n.length>128))return fail('invalid_action_metadata_request')
   const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
@@ -580,7 +624,7 @@ export class Gateway {
   }
   this.db.readTx(checkDefinitionIn)
   const deadline=AbortSignal.timeout(b.timeoutMs),signal=external?AbortSignal.any([external,deadline]):deadline
-  const metadata=await this.inspectActionMetadata({...q,schemaToolDigest:route.schemaToolDigest,names:[b.toolName]},signal)
+  const metadata=route.kind==='direct'?await this.inspectDirect(q,b.toolName,b.toolDigest,signal):await this.inspectActionMetadata({...q,schemaToolDigest:route.schemaToolDigest,names:[b.toolName]},signal)
   const child=metadata.tools[0]!
   if(metadata.serverVersion!==route.metadataServerVersion||hash(child)!==route.childSchemaDigest||canonical(child.inputSchema)!==canonical(b.inputSchema)||
      route.kind==='clusmcp_proxy'&&(child.recommended_proxy!=='clus_call_action'||canonical(child.inputSchema)!==canonical(route.childInputSchema)))return fail('action_child_schema_changed')
@@ -1072,7 +1116,7 @@ export class Gateway {
      WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1
      AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.schema_error IS NULL
      AND t.authorized_mode IN ('read_only','confirmed')
-     AND (?=1 OR (c.expose_to_normal_session=1 AND t.expose_to_normal_session=1)) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).map(r=>{
+     AND (?=1 OR (t.read_only_hint=1 AND COALESCE(t.destructive_hint,0)<>1 AND c.expose_to_normal_session=1 AND t.expose_to_normal_session=1)) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).map(r=>{
      const cid=String(r.connection_id),raw=String(r.tool_name),digest=String(r.definition_digest)
      const ref={connectionId:cid,revision:Number(r.revision),toolName:raw,digest}
      if(this.toolDiagnostics.has(cid))return null
@@ -1100,7 +1144,7 @@ export class Gateway {
      if(mode!=='read_only'&&mode!=='confirmed')fail('tool_not_authorized')
      if(risk!=='read')fail('tool_not_authorized')
      if(semanticKey!==undefined&&canonical([q.connectionId,q.revision,q.toolName,q.digest,mode,credId])!==semanticKey)fail('mcp_semantics_changed')
-     if(!this.assistant(id)&&(c.expose_to_normal_session!==1||r.expose_to_normal_session!==1))fail('session_not_authorized')
+     if(!this.assistant(id)&&(r.read_only_hint!==1||r.destructive_hint===1||c.expose_to_normal_session!==1||r.expose_to_normal_session!==1))fail('session_not_authorized')
      if(this.db.actionAuthority&&this.providerIdentities.has(q.connectionId)){
        this.db.readTx(d=>{
          const hasBinding=d.prepare("SELECT 1 FROM action_binding_heads h JOIN action_bindings b ON b.binding_id=h.binding_id AND b.version=h.version WHERE h.enabled=1 AND json_extract(b.definition_json,'$.connectionId')=? AND json_extract(b.definition_json,'$.connectionRevision')=? AND json_extract(b.definition_json,'$.toolName')=? AND json_extract(b.definition_json,'$.toolDigest')=?").get(q.connectionId,q.revision,q.toolName,q.digest)
@@ -1121,18 +1165,40 @@ export class Gateway {
    const select=()=>{
      fence()
      if(!this.assistant(sessionId))return fail('session_not_authorized')
-     const candidates=this.tools(sessionId).filter(t=>{
-       if(t.toolName!=='clus_domains')return false
+     const visible=this.tools(sessionId).filter(t=>{
        const c=this.conn(t.connectionId,t.revision)
-       return name===undefined||String(c.display_name??c.name)===name
+       if(name!==undefined&&String(c.display_name??c.name)!==name)return false
+       if(t.toolName==='clus_domains')return true
+       const identity=this.providerIdentities.get(t.connectionId)
+       return identity?.revision===t.revision&&identity.name==='clusmcp'&&!!identity.version
      })
-     if(candidates.length>1)return fail('assistant_domains_ambiguous')
+     if(new Set(visible.map(t=>t.connectionId)).size>1)return fail('assistant_domains_ambiguous')
+     const candidates=visible.filter(t=>t.toolName==='clus_domains')
+     const first=visible[0]
+     if(first&&!candidates.length){
+       const directory=this.list().find(c=>c.connectionId===first.connectionId&&c.revision===first.revision)
+       if(!directory||directory.tools.some(t=>t.toolName==='clus_domains'&&t.schemaError!=='tool_removed'))return fail('assistant_domains_unavailable')
+       const counts=new Map<string,{total:number;readonly:number}>()
+       for(const t of visible){
+         const row=this.row(t)
+         const domain=/^runc_/.test(t.toolName)?'clusbench.runc':/^bench_/.test(t.toolName)?'clusbench.core':/^clusops_/.test(t.toolName)?'clusops':/^clussoft_/.test(t.toolName)?'clussoft':/^(config_|gather_|check_|update_|system_setup$|show_baseline$)/.test(t.toolName)?'clusconf.config':/^(discover|nhc|run|ping|copy|setssh|setpwd)$/.test(t.toolName)?'clusconf.exec':/^task_/.test(t.toolName)?'任务':/^skill_/.test(t.toolName)?'技能':'其他'
+         const count=counts.get(domain)??{total:0,readonly:0}
+         count.total++;if(row.read_only_hint===1&&row.destructive_hint!==1)count.readonly++
+         counts.set(domain,count)
+       }
+       return {connectionId:first.connectionId,revision:first.revision,local:[...counts],pins:visible.map(t=>t.semanticKey)}
+     }
      const q=candidates[0]??fail('assistant_domains_unavailable')
      const row=this.row(q)
      if(row.read_only_hint!==1||row.destructive_hint===1||!compile(q.inputSchema)({}))return fail('assistant_domains_unavailable')
      return q
    }
    const pin=select(),pinnedIdentity=this.providerIdentities.get(pin.connectionId),key='assistant-domains:'+hash({sessionId,inputId})
+   if('local' in pin)return async(signal?:AbortSignal)=>{
+     signal?.throwIfAborted()
+     if(canonical(select())!==canonical(pin))return fail('assistant_domains_changed')
+     return {local:pin.local}
+   }
    const validate=(client?:Client)=>{
      if(canonical(select())!==canonical(pin))return fail('assistant_domains_changed')
      if(client){

@@ -44,19 +44,46 @@ function holdbackLength(unemitted:string,fullBody:string){
  return Math.min(hold,unemitted.length)
 }
 
-export interface StreamChannel {append(text:string):void;finish():void;cancel():void}
+// Resolve only a leading private channel. Later tags remain forbidden by conversationText.
+function publicStart(raw:string,onThinking?:()=>void){
+ let start=0
+ for(;;){
+  const rest=raw.slice(start).trimStart()
+  start=raw.length-rest.length
+  if(rest.length<7&&'<think>'.startsWith(rest.toLowerCase()))return -1
+  if(!/^<think>/iu.test(rest))return start
+  onThinking?.()
+  const end=rest.search(/<\/think>/iu)
+  if(end<0||/<think>/iu.test(rest.slice(7,end)))return -1
+  start+=end+8
+ }
+}
+
+export function stripLeadingThoughts(text:string){
+ const start=publicStart(text)
+ return start<0?'':text.slice(start)
+}
+
+export interface StreamChannel {thinking?():void;handoff?():void;append(text:string):void;finish():void;cancel():void}
 
 /** Incrementally sanitizes streamed model text deltas with a small trailing
  * holdback for split identifiers/credentials/tags, supporting Markdown & code. */
 export function createStreamSanitizer(options:{
  stripPublicHeader?:boolean
+ requirePublicHeader?:boolean
+ onThinking?:()=>void
  maxBytes?:number
  onEmit:(delta:string)=>void
  onCancel:()=>void
 }){
  const maxBytes=options.maxBytes??16384
- const stripHeader=options.stripPublicHeader??false
- let raw='',bodyStart=0,headerResolved=!stripHeader,emitted=0,cancelled=false
+ const maxRaw=Math.max(maxBytes*2,128*1024)
+ const stripHeader=options.requirePublicHeader||options.stripPublicHeader
+ let raw='',bodyStart=0,headerResolved=false,emitted=0,cancelled=false,thinking=false
+ function markThinking(){
+  if(!thinking)options.onThinking?.()
+  thinking=true
+ }
 
  function cancel(){
   if(cancelled)return
@@ -67,15 +94,23 @@ export function createStreamSanitizer(options:{
  function push(delta:string){
   if(cancelled||!delta)return
   raw+=delta
-  if(raw.length>maxBytes+(stripHeader?publicReplyHeader.length:0))return cancel()
+  const headerAllowance=stripHeader?publicReplyHeader.length:0
   if(!headerResolved){
-   if(publicReplyHeader.startsWith(raw))return
+   if(raw.length>maxRaw+headerAllowance)return cancel()
+   bodyStart=publicStart(raw,markThinking)
+   if(bodyStart<0)return
+   if(raw.length-bodyStart>maxBytes+headerAllowance)return cancel()
+   if(stripHeader){
+    const prefix=raw.slice(bodyStart)
+    if(publicReplyHeader.startsWith(prefix))return
+    if(prefix.startsWith(publicReplyHeader))bodyStart+=publicReplyHeader.length
+    else if(options.requirePublicHeader)return
+   }
    headerResolved=true
-   if(raw.startsWith(publicReplyHeader))bodyStart=publicReplyHeader.length
-   else bodyStart=0
+  }else if(raw.length-bodyStart>maxBytes+headerAllowance){
+   return cancel()
   }
-  const body=raw.slice(bodyStart).replace(/^\s+/u,m=>emitted===0?'':m)
-  if(bodyStart===0&&emitted===0&&raw.length>body.length)bodyStart=raw.length-body.length
+  if(!emitted)bodyStart=raw.length-raw.slice(bodyStart).trimStart().length
   const currentBody=raw.slice(bodyStart)
   if(!currentBody)return
   // Immediate check on the full accumulated body: reject as soon as any forbidden token forms.

@@ -16,27 +16,16 @@ export function catalogDiff(before:ToolRow[],after:ToolRow[]){
  return {added,updated,removed:[...previous.keys()],unchanged}
 }
 
-// Names describe common Cluskit2 uses only. They never determine risk or authorization.
-const purposes=new Map([
- ['discover','发现设备并读取资产信息'],
- ['task_status','查询任务状态'],
- ['task_stream','查看任务实时输出'],
- ['task_list','列出任务'],
- ['task_artifacts','读取任务产物'],
- ['task_recover','回放任务事件'],
- ['task_topo','查看任务拓扑'],
- ['task_cancel','取消任务'],
- ['skill_list','列出技能'],
- ['skill_get','查看技能详情'],
- ['skill_read_file','读取技能文件'],
- ['clus_domains','列出工具域'],
- ['clus_search_tools','搜索工具'],
- ['clus_tool_schema','查看工具参数定义'],
- ['clus_enable_domain','启用工具域'],
- ['clus_call_readonly','调用只读工具'],
- ['clus_call_action','执行工具操作'],
-])
-export function toolPurpose(name:string){return purposes.get(name)??''}
+import {toolPurpose} from '../src/mcp-purposes.ts'
+export {toolPurpose}
+
+function display(t:ToolRow){return t.digest&&t.display?.digest===t.digest?t.display:undefined}
+export function toolSummary(t:ToolRow){
+ const text=display(t)?.summary||toolPurpose(t.toolName)||t.description||''
+ const line=text.trim().split(/[\r\n]/u,1)[0]??''
+ const chars=Array.from(line)
+ return chars.length>100?chars.slice(0,99).join('')+'…':line
+}
 
 export function groupTools(tools:ToolRow[]){
  const remaining=new Map(activeTools(tools).map(t=>[t.toolName,t]))
@@ -55,6 +44,23 @@ export function groupTools(tools:ToolRow[]){
  add('工具查询','clus_domains','clus_search_tools','clus_tool_schema')
  add('工具调用','clus_call_readonly','clus_call_action','clus_enable_domain')
  add('任务取消','task_cancel')
- if(remaining.size)groups.push({title:'其他工具',tools:[...remaining.values()]})
+ add('节点集合','cluset')
+ add('集群配置','config_gather','config_check','config_node','config_update','system_setup','show_baseline')
+ add('基准测试','bench_list','bench_run','bench_info','bench_save','local_probe')
+ add('节点服务','clusops_online','clusops_offline','clusops_query','clusops_recovery','clusops_ac')
+ add('节点执行','copy','run','ping','setssh','setpwd','exec_control','exec_query')
+ add('带外管理与部署','oob_control','save','show_topo','cluster_deploy')
+ add('容器与模型','runc_query','runc_exec','runc_control','runc_case_register','runc_image_query','runc_model_query','runc_asset_manage','runc_asset_remove')
+ add('软件管理','clussoft_query','clussoft_packages','clussoft_channels','clussoft_sync_ledger')
+ add('健康检查','nhc')
+ const extra=new Map<string,ToolRow[]>()
+ for(const t of remaining.values()) {
+  const prefix=/^([a-zA-Z0-9]+)[_.:-]/u.exec(t.toolName)?.[1]
+  const title=display(t)?.group?.trim()||(prefix?prefix+' 工具':'其他工具')
+  const members=extra.get(title)??[]
+  members.push(t);extra.set(title,members)
+ }
+ // Keep server-generated categories separate from trusted built-in groups.
+ for(const [title,members] of extra)groups.push({title:title==='其他工具'?title:'扩展 · '+title,tools:members})
  return groups
 }

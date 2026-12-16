@@ -38,12 +38,14 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  const sent:any[]=[],created:any[]=[]
  let sequence=0,mode:'ignore'|'pause'|'attach'|'revise'|'timeout'|'intermediate'|'intermediateUnknown'|'intermediateTruncated'|'intermediateEmpty'|'business'|'independent'|'dependent'|'text'|'empty'|'truncated'|'light'|'discussion'|'accept'|'invalid'|'span-correct'|'query'|'mixed'|'hold'|'chat-triage'='accept',target='',release:(()=>void)|undefined,entered:(()=>void)|undefined
  let chatHandler:((o:any)=>AsyncGenerator<any>)|undefined
+ let routerHandler:((o:any)=>AsyncGenerator<any>)|undefined
  class Adapter extends llm.LlmAdapter {
   async listModels(p:string){return Promise.all(['native','manual','worker'].map(id=>this.resolveModel(p,id)))}
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:131072},defaultMaxTokens:4096}}
   async *stream(o:any){
    sent.push(o)
    if(!o.tools?.length&&chatHandler){yield* chatHandler(o);return}
+   if(o.tools?.length&&routerHandler){yield* routerHandler(o);return}
    if(mode==='timeout'){
     await new Promise<void>(done=>o.signal.addEventListener('abort',()=>done(),{once:true}))
     o.signal.throwIfAborted()
@@ -100,7 +102,7 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  let host!:ReturnType<typeof installOpsUiHost>
  await ctx.plugin({name:'real-router-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner);afterHost?.(inner)}})
  const admit=(messageId:string,content:string,referenceTaskId?:string)=>host.admission.admit({sessionId:'assistant',clientMessageId:messageId,content,...referenceTaskId?{referenceTaskId}:{}})
- return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},setChatHandler:(fn:typeof chatHandler)=>{chatHandler=fn},
+ return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},setChatHandler:(fn:typeof chatHandler)=>{chatHandler=fn},setRouterHandler:(fn:typeof routerHandler)=>{routerHandler=fn},
   held:()=>new Promise<void>(done=>{entered=done}),release:()=>release?.(),async close(){release?.();await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior;rmSync(home,{recursive:true,force:true})}}
 }
 
@@ -777,3 +779,34 @@ it('fast-triage Router dispatches concurrent tool-free Chat Workers and task acc
   expect(origins.find((o:any)=>o.messageId===String(q1Job.message_id))?.source).toBe('model')
  }finally{await h.close()}
 },15_000)
+
+it('signals router thinking on <think> text blocks without leaking thoughts and flushes trailing literal <',async()=>{
+ const h=await fixture()
+ try{
+  const {assistantStreams}=await import('../packages/plugin-ops-ui/src/assistant-streams.ts')
+  let releaseThought!:()=>void
+  const thoughtPaused=new Promise<void>(done=>{releaseThought=done})
+  let sawStart!:()=>void
+  const started=new Promise<void>(done=>{sawStart=done})
+  h.setRouterHandler(async function*(){
+   yield {type:'block-start',index:0,blockType:'text'}
+   yield {type:'text-delta',index:0,text:'<thi'}
+   yield {type:'text-delta',index:0,text:'nk>private</think>'}
+   sawStart()
+   await thoughtPaused
+   yield {type:'text-delta',index:0,text:'a <'}
+   yield {type:'block-end',index:0,block:{type:'text',text:'<think>private</think>a <'}}
+   yield {type:'usage',usage:{inputTokens:50,outputTokens:10}}
+   yield {type:'finish',reason:{kind:'stop'}}
+  })
+  h.admit('think-tag','测试思考标签')
+  await started
+  const snap=await assistantStreams(h.ctx.cluskitDb).read('assistant')
+  expect(snap.streams).toMatchObject([{phase:'thinking',text:''}])
+  releaseThought()
+  await h.host.admission.whenIdle()
+  const replies=h.ctx.cluskitDb.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
+  expect(replies).toContain('a <')
+  expect(replies.join('')).not.toContain('private')
+ }finally{await h.close()}
+})

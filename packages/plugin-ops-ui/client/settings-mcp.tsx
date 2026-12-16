@@ -5,7 +5,7 @@ import type {ActionAuthorityState,ActionBindingDefinition} from '@cluskit/plugin
 import {BenchmarkOwnerRequest as OwnerRequest} from './benchmark-draft.tsx'
 import {NhcSourceControl} from './settings-nhc.tsx'
 import {DshSelect} from './dsh-select.tsx'
-import {catalogDiff,groupTools,toolPurpose} from './mcp-catalog.ts'
+import {catalogDiff,groupTools,toolPurpose,toolSummary} from './mcp-catalog.ts'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
@@ -379,6 +379,23 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   catch(e){if(!c.signal.aborted)setError(message(e));return undefined}
  },[invoke])
  useEffect(()=>{void refresh();return ()=>{current.current?.abort();mutation.current?.abort()}},[refresh])
+ const [organizing,setOrganizing]=useState(false)
+ async function organize(row:ConnectionRow){
+  setOrganizing(true)
+  try{
+   const response=await connection.rpc.call('/api','cluskit.ui/organizeMcpDisplay',{args:{request:{connectionId:row.connectionId,revision:row.revision}}})
+   if(!response.ok||!response.value)return
+   const updated=await invoke<ConnectionRow[]>('list')
+   const fresh=updated.find(c=>c.connectionId===row.connectionId&&c.revision===row.revision)
+   if(!fresh)return
+   const displays=new Map(fresh.tools.map(t=>[t.toolName,t.display]))
+   setRows(old=>old?.map(c=>c.connectionId!==row.connectionId||c.revision!==row.revision?c:{...c,tools:c.tools.map(t=>{
+    const display=displays.get(t.toolName)
+    return display?.digest===t.digest?{...t,display}:t
+   })}))
+  }catch{/* Keep native descriptions if the optional request fails. */}
+  finally{setOrganizing(false)}
+ }
  async function toggleEnabled(row:ConnectionRow){
   if(mutation.current)return
   const c=new AbortController();mutation.current=c;setBusy(row.connectionId);setError('');setNote('')
@@ -538,6 +555,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
      <Button size="sm" variant="outline" disabled={blocked} onClick={()=>void toggleEnabled(row)}>{row.enabled?'停用服务':'启用服务'}</Button>
      <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
      <Button size="sm" variant="primary" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'syncTools')}>{busy===row.connectionId?'正在处理…':'同步工具列表'}</Button>
+     {row.enabled&&row.tools.some(t=>!t.schemaError&&!toolPurpose(t.toolName)&&t.display?.digest!==t.digest)&&<Button size="sm" variant="outline" disabled={organizing} onClick={()=>void organize(row)}>{organizing?'正在整理…':'AI 整理说明与分组'}</Button>}
      <NhcSourceControl key={JSON.stringify([row.revision,row.tools.find(t=>t.toolName==='nhc')?.digest,row.tools.find(t=>t.toolName==='nhc')?.semanticBinding])}
       connection={connection} row={row} disabled={blocked||stale||pendingCount>0}/>
      <Button size="sm" variant="outline" className="ckm-danger-btn" disabled={blocked} onClick={()=>setRemoveTarget(row)}>删除服务</Button>
@@ -572,7 +590,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
         const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
         const status=t.schemaError?'定义异常':!row.enabled||row.handshakeState!=='healthy'?'未连接':!assistantOn?(draft.authorized?'仅手动试调':'已停用'):draft.mode==='confirmed'?(trust.risk==='destructive'?'高风险 · 需确认':'写入 · 需确认'):'只读'
         const tone=t.schemaError||trust.risk==='destructive'?'danger':!assistantOn||trust.risk!=='read'?'warning':'success'
-        return <tbody key={t.toolName}><tr><th scope="row">{toolPurpose(t.toolName)&&<div>{toolPurpose(t.toolName)}</div>}<span className="ckm-help">{t.toolName}</span></th>
+        return <tbody key={t.toolName}><tr><th scope="row">{toolSummary(t)&&<div>{toolSummary(t)}</div>}<span className="ckm-help">{t.toolName}</span></th>
          <td><Tag tone={tone}>{status}</Tag></td>
          <td>{trust.allowed&&trust.risk==='read'&&<Button variant="ghost" size="sm" disabled={blocked||!draft.authorized||draft.mode==='confirmed'} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>}
           <Button variant="outline" size="sm" onClick={()=>setInspect({row,tool:t})}>参数</Button>

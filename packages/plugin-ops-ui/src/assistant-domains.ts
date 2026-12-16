@@ -46,6 +46,10 @@ export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent
    let callId:string|undefined
    try{
     const receipt=await read(signal)
+    if('local' in receipt){
+     fence()
+     return {kind:'ready',summary:'本地已授权工具概览（按工具名归类，未调用远端）：\n'+receipt.local.map(([group,c])=>group+'：工具 '+c.total+' 个（只读 '+c.readonly+' 个）').join('\n')}
+    }
     callId=receipt.callId
     fence()
     if(receipt.truncated)throw Error('assistant_domains_incomplete')
@@ -61,7 +65,6 @@ export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent
  }catch(error){
   return async()=>failure(error instanceof Error&&error.message==='assistant_domains_ambiguous'
    ?'多个连接可查询能力域。请指定名称，例如：查询连接「集群 A」的 Cluskit 能力域。'
-   :'无法读取能力域。请检查连接名称，确认 clus_domains 已审核为只读并授权给个人助手。')
+   :'无法读取能力域。请检查连接名称，确认已同步工具目录并授权给个人助手。')
  }
 }
-

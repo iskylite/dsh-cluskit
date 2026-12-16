@@ -1,7 +1,7 @@
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import type {Context} from '@deepseek-ai/cordis'
 import type {AssistantInput} from '@cluskit/plugin-ops-store'
-import {conversationText,createStreamSanitizer,guardedMaterialText,publicReplyHeader,type StreamChannel} from './stream-sanitizer.ts'
+import {conversationText,createStreamSanitizer,guardedMaterialText,publicReplyHeader,stripLeadingThoughts,type StreamChannel} from './stream-sanitizer.ts'
 
 export {conversationText,guardedMaterialText}
 
@@ -17,12 +17,19 @@ export function canPreview(inputs:readonly AssistantInput[],_hasQuestions=false)
  * this boundary. A terminal frame is not a durable business decision. */
 export function observePublicReply(ctx:Context,agent:Agent,eligible:boolean,begin:()=>StreamChannel){
  let attempt:string|undefined,index=0,channel:StreamChannel|undefined,closed=false,ended=false
+ let responding=false
+ function thinking(){
+  if(!eligible||closed||responding||channel)return
+  try{channel=begin();channel.thinking?.()}catch{cancel()}
+ }
  const sanitizer=createStreamSanitizer({
-  stripPublicHeader:true,
+  requirePublicHeader:true,
+  onThinking:thinking,
   onEmit:delta=>{
    try{
     channel??=begin()
     channel.append(delta)
+    responding=true
    }catch{cancel()}
   },
   onCancel:()=>{
@@ -57,20 +64,32 @@ export function observePublicReply(ctx:Context,agent:Agent,eligible:boolean,begi
   index++
   const c=frame.chunk
   if(c.type==='tool-call-delta'||c.type==='block-start'&&c.blockType==='tool-call'||
-   c.type==='block-end'&&c.block.type==='tool-call'||c.type==='finish'&&c.reason.kind!=='stop')return cancel()
+   c.type==='block-end'&&c.block.type==='tool-call'){
+   // Keep only an empty status until the host decides whether chat takes over.
+   if(responding)return cancel()
+   closed=true
+   return
+  }
+  if(c.type==='finish'&&c.reason.kind!=='stop')return cancel()
+  if(c.type==='reasoning-delta'||c.type==='block-start'&&c.blockType==='reasoning')return thinking()
   if(c.type!=='text-delta')return
   sanitizer.push(c.text)
  }):undefined
  return {
   read(text:string){
-   const reply=text.startsWith(publicReplyHeader)?text.slice(publicReplyHeader.length).trim():text.trim()
-   if(text===sanitizer.raw&&conversationText(reply)&&!sanitizer.cancelled){
+   const clean=stripLeadingThoughts(text)
+   const reply=clean.startsWith(publicReplyHeader)?stripLeadingThoughts(clean.slice(publicReplyHeader.length)).trim():clean.trim()
+   if(!closed&&text===sanitizer.raw&&conversationText(reply)&&!sanitizer.cancelled){
     sanitizer.flushSafe()
    }else{
     cancel()
    }
-   return {reply,streamed:!!channel}
+   return {reply,streamed:responding&&!!channel}
   },
+  handoff(){
+   if(!responding&&channel?.handoff){channel.handoff();channel=undefined}
+  },
+  thinking,
   finish(){channel?.finish();channel=undefined},
   [Symbol.dispose](){unsubscribe?.();cancel()},
  }

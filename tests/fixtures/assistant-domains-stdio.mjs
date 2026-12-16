@@ -3,13 +3,13 @@ import {appendFileSync,readFileSync} from 'node:fs'
 
 const [control,log,,mode]=process.argv.slice(2)
 const server={name:'clusmcp',version:readFileSync(control,'utf8')}
-const tool={name:'clus_domains',annotations:{readOnlyHint:true,destructiveHint:false},inputSchema:{type:'object',properties:{},additionalProperties:false}}
+const tool={name:mode==='full'?'skill_list':'clus_domains',annotations:{readOnlyHint:true,destructiveHint:false},inputSchema:{type:'object',properties:{},additionalProperties:false}}
 createInterface({input:process.stdin}).on('line',line=>{
  const q=JSON.parse(line)
  if(q.id===undefined)return
  const reply=result=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:q.id,result})+'\n')
  if(q.method==='initialize')return reply({protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:server})
- if(q.method==='tools/list')return reply({tools:[tool]})
+ if(q.method==='tools/list')return reply({tools:mode==='full'?[tool,{...tool,name:'skill_get'}]:[tool]})
  if(q.method==='ping')return reply({})
  if(q.method==='tools/call'){
   appendFileSync(log,JSON.stringify(q.params)+'\n')
