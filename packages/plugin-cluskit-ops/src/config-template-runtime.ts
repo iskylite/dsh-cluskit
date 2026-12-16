@@ -27,10 +27,17 @@ function parseGather(raw:unknown):Record<string,unknown>|null{
  return null
 }
 
+/** B04 配置门禁执行边界：在 Cluskit2-MCP 写工具 Schema 与 configuration.install
+ * 动作域适配尚未接入前，config_update_gates 严格界定为「只读预演 + 人工外部执行后复核门禁」，
+ * 绝不向设备下发写入或重启命令。 */
+export const CONFIG_UPDATE_GATE_MODE='manual_external_recheck_only' as const
+export const CONFIG_UPDATE_GATE_BOUNDARY_NOTICE='仅用于只读预演与人工外部执行后复核，不会自动向设备写入配置或触发重启。'
+
 /** 配置模板运行时（阶段 2 的真实后端接线）：
  * - 所有 baseline/template/binding/observation/gate 都走 ConfigManagement 的 SQLite 持久化；
  * - gather/check 写 config_observations（source=mcp_live|umodel_cache，必带 sampled_at），绝不回写模板；
- * - update 预演一律落 config_update_gates，REBOOT 门禁需 verified 才通过二次只读 gather 复核；
+ * - update 预演落 config_update_gates（manual_external_recheck_only：只读预演 + 人工外部执行后只读 gather 复核，不自动写设备）；
+ * - 真实设备写入路径保留在 ActionAuthority.registerConfigurationDomain（configuration.install），待现场 MCP 写工具 Schema 就绪后合流；
  * - check_only 差异的豁免写 config_diff_waivers 审计。 */
 export class ConfigTemplateRuntime{
  readonly management:ConfigManagement
@@ -78,7 +85,8 @@ export class ConfigTemplateRuntime{
   }
   const sampledAt=Math.max(Date.now(),(this.latestObservation(objectRef)?.sampledAt??0)+1)
   return this.management.recordConfigObservation({objectRef,source:'mcp_live',sampledAt,values:merged,state:'ok'})
- } recordCachedObservation(objectRef:string,values:Record<string,unknown>,sampledAt:number,state:ConfigObservation['state']='ok'){
+ }
+ recordCachedObservation(objectRef:string,values:Record<string,unknown>,sampledAt:number,state:ConfigObservation['state']='ok'){
   return this.management.recordConfigObservation({objectRef,source:'umodel_cache',sampledAt,values,state})
  }
  listObservations(objectRef:string,limit=30){return this.management.listConfigObservations(objectRef,limit)}
@@ -90,7 +98,7 @@ export class ConfigTemplateRuntime{
   if(node){try{const t=this.management.getDebugBundleTemplate(node.templateId,node.templateVersion);return {scope:'node',target:objectRef,source:'node',baseline:this.management.getConfigBaselineSpec(t.configBaselineSpecId,t.configBaselineVersion),template:t}}catch{/* fall through */}}
   const choice=this.store.readTx(d=>d.prepare('SELECT template_id,template_version FROM config_asset_template_choices WHERE object_ref=?').get(objectRef)) as {template_id?:unknown;template_version?:unknown}|undefined
   if(choice){try{const t=this.management.getDebugBundleTemplate(String(choice.template_id),Number(choice.template_version));return {scope:'node',target:objectRef,source:'node_choice',baseline:this.management.getConfigBaselineSpec(t.configBaselineSpecId,t.configBaselineVersion),template:t}}catch{/* fall through */}}
-  const ancestors=this.store.readTx((d:any)=>{const rows=d.prepare("WITH RECURSIVE anc(ref,depth) AS (SELECT parent_ref,1 FROM asset_topology_relations WHERE child_ref=? AND relation_category='membership' UNION ALL SELECT e.parent_ref,anc.depth+1 FROM asset_topology_relations e JOIN anc ON e.child_ref=anc.ref WHERE e.relation_category='membership') SELECT ref FROM anc ORDER BY depth,ref").all(objectRef) as {ref?:unknown}[];return rows.map(r=>String(r.ref))})
+  const ancestors=this.store.readTx(d=>{const rows=d.prepare("WITH RECURSIVE anc(ref,depth) AS (SELECT parent_ref,1 FROM asset_topology_relations WHERE child_ref=? AND relation_category='membership' UNION SELECT e.parent_ref,anc.depth+1 FROM asset_topology_relations e JOIN anc ON e.child_ref=anc.ref WHERE e.relation_category='membership' AND anc.depth < 16) SELECT ref FROM anc GROUP BY ref ORDER BY MIN(depth),ref").all(objectRef) as {ref:string}[];return rows.map(r=>r.ref)})
   for(const ref of ancestors){const b=this.management.getAssetDebugBinding(ref);if(b){try{const t=this.management.getDebugBundleTemplate(b.templateId,b.templateVersion);return {scope:'pod',target:ref,source:'pod',baseline:this.management.getConfigBaselineSpec(t.configBaselineSpecId,t.configBaselineVersion),template:t}}catch{/* continue */}}}
   const all=this.management.listConfigBaselineSpecs().filter(x=>x.status==='published')
   const def=all.find(x=>x.isDefault);if(def)return {scope:'default',target:null,source:'global_default',baseline:def,template:null}
@@ -149,7 +157,8 @@ export class ConfigTemplateRuntime{
   return {baseline:this.management.getConfigBaselineSpec(baseline.specId,baseline.version),template:this.management.getDebugBundleTemplate(tpl.templateId,tpl.version)}
  }
 
- /** 更新预演 + 落门禁。REBOOT 项必须确认后才能 advance 到 awaiting_reboot。 */
+ /** 只读更新预演 + 落复核门禁（manual_external_recheck_only：不向设备下发写入）。
+  * REBOOT 项确认后进入 awaiting_reboot，等待人工在外部完成变更与重启后再只读复核。 */
  createUpdateGate(input:{objectRef:string;requestKey:string;specId?:string;version?:number}){
   const existing=this.management.listConfigUpdateGates(input.objectRef).find(g=>g.requestKey!==input.requestKey&&['previewed','approved','awaiting_reboot','verifying'].includes(g.state))
   if(existing)throw Error('config_update_gate_already_open')
@@ -157,13 +166,14 @@ export class ConfigTemplateRuntime{
   if(!baseline)throw Error('config_baseline_missing')
   const obs=this.latestObservation(input.objectRef);if(!obs)throw Error('config_observation_missing')
   const preview=previewConfigUpdate(baseline.definition,obs.values)
-  const gate=this.management.createConfigUpdateGate({objectRef:input.objectRef,requestKey:input.requestKey,requiresReboot:preview.requiresReboot,preview:{...preview,specId:baseline.specId,version:baseline.version}})
-  return {gate,preview}
+  const gate=this.management.createConfigUpdateGate({objectRef:input.objectRef,requestKey:input.requestKey,requiresReboot:preview.requiresReboot,preview:{...preview,specId:baseline.specId,version:baseline.version,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false}})
+  return {gate,preview,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const,notice:CONFIG_UPDATE_GATE_BOUNDARY_NOTICE}
  }
+ /** 确认只读预演并推进至人工外部执行后复核阶段（不调用任何设备写工具，不自动写入或重启）。 */
  approveUpdateGate(gateId:string){
-  const gate=this.management.advanceConfigUpdateGate(gateId,'approved')
-  if(gate.requiresReboot)return this.management.advanceConfigUpdateGate(gateId,'awaiting_reboot')
-  return this.management.advanceConfigUpdateGate(gateId,'verifying')
+  const approved=this.management.advanceConfigUpdateGate(gateId,'approved')
+  const next=approved.requiresReboot?this.management.advanceConfigUpdateGate(gateId,'awaiting_reboot'):this.management.advanceConfigUpdateGate(gateId,'verifying')
+  return {...next,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const,notice:next.requiresReboot?'已登记复核门禁（等待人工外部执行配置变更与重启后复核），未向设备下发写入或重启命令。':'已登记复核门禁（等待人工外部执行配置变更后复核），未向设备下发写入命令。'}
  }
  verifyUpdateGate(gateId:string,objectRef:string,recheck?:Record<string,unknown>){
   const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId);if(!gate)throw Error('config_update_gate_not_found')
@@ -179,9 +189,9 @@ export class ConfigTemplateRuntime{
   if(!definition)throw Error('config_baseline_missing')
   const rows=evaluateConfigBaseline(definition,obs.values)
   const remaining=rows.filter(r=>r.status!=='match')
-  if(remaining.length){this.management.recordConfigUpdateGateCheck(gateId,'remaining:'+remaining.map(r=>r.instance).join(','));return {verified:false,remaining}}
+  if(remaining.length){this.management.recordConfigUpdateGateCheck(gateId,'remaining:'+remaining.map(r=>r.instance).join(','));return {verified:false,remaining,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}}
   if(gate.state==='awaiting_reboot')this.management.advanceConfigUpdateGate(gateId,'verifying')
-  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified'),observation:obs}
+  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified'),observation:obs,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
  }
  /** 手动「立即复核」：可用 live 采集时先只读重采，再走 verifyUpdateGate 全量匹配；采集失败保持原状态并记 lastCheck。 */
  async verifyUpdateGateNow(gateId:string,objectRef:string){
@@ -192,7 +202,7 @@ export class ConfigTemplateRuntime{
    try{await this.gatherLive(objectRef)}catch(e){
     const reason='gather_failed:'+(e instanceof Error?e.message:String(e)).slice(0,300)
     this.management.recordConfigUpdateGateCheck(gateId,reason)
-    return {verified:false,remaining:null,gatherFailed:true,reason,gate:this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??gate}
+    return {verified:false,remaining:null,gatherFailed:true,reason,gate:this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??gate,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
    }
   }
   return this.verifyUpdateGate(gateId,objectRef)

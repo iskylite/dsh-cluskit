@@ -31,7 +31,7 @@ export const kinds={
  'intake.batch_precheck':{title:'批量目标与 D-17 预检',brief:'逐台勾选剔除被物理锁占用的机器后立项。',verbs:{confirm_selection:{global:true,writes:true}}},
  'intake.seed_confirm':{title:'标杆采集确认',brief:'确认推荐健康节点与采集域/裕度后发起只读采集。',verbs:{confirm_seed:{global:true,writes:true}}},
  'intake.seed_review':{title:'回填草案审校与发布',brief:'异常/空值默认取消勾选；确认后生成基线与组合模板 v1。',verbs:{publish_seed:{global:true,writes:true},save_seed_draft:{global:true,writes:true}}},
- 'intake.diff_actions':{title:'配置检查差异与下一步',brief:'只读差异可显式豁免并写审计；可更项先预演更新（含 REBOOT 门禁）。',verbs:{waive_diff:{global:true,writes:true},preview_update:{global:true,writes:true},incident_ticket:{global:true,writes:true}}},
+ 'intake.diff_actions':{title:'配置检查差异与下一步',brief:'只读差异可显式豁免并写审计；可更项先做只读预演与人工外部执行后复核门禁（含 REBOOT 门禁，不自动写设备）。',verbs:{waive_diff:{global:true,writes:true},preview_update:{global:true,writes:true},incident_ticket:{global:true,writes:true}}},
  'intake.dual_sync':{title:'历史卡已同步',brief:'长时任务完成：底端追加新结论，历史卡片已锁定。',verbs:{}},
 } as const
 export type CardAction=keyof typeof kinds
