@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import type { BackupReviewJob, BackupSettingsMethod, BackupSettingsStatus, OfflineBackupHandoff, ReleaseBackupReceipt, ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
-import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { BackupReviewJob, BackupSettingsMethod, BackupSettingsStatus, OfflineBackupHandoff, PendingResetStatus, ReleaseBackupReceipt, ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
+import {Button,Checkbox,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-backup.css'
 
@@ -19,6 +19,8 @@ function failure(error: unknown) {
   if (/backup_schedule_in_progress/u.test(code)) return '该实例已有离线请求，请先核对其状态。'
   if (/backup_destination_exists/u.test(code)) return '导出目录已经存在，请选择新的目录。'
   if (/archive_directory_required|v3 manifest|manifest file|ENOENT/u.test(code)) return '找不到可用的备份。请检查目录路径和备份内容。'
+  if (/reset_unsettled_work/u.test(code)) return '当前仍有未结算的作业或占用记录，请在重置弹窗中确认一并清空本机数据后重试。'
+  if (/reset_pending_in_progress/u.test(code)) return '已登记全部数据重置并等待退出重启；请先取消重置后再执行备份或恢复。'
   return '未能确认操作结果。请刷新状态后再试。'
 }
 function Advisory({ value }: { value: BackupSettingsStatus }) {
@@ -45,6 +47,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   const requested=useRef<string|null>(null)
   const [showJobs, setShowJobs] = useState(false), [showRelease, setShowRelease] = useState(false)
   const [note, setNote] = useState(''), [reviewedEnvironment, setEnvironment] = useState(false), [reviewedJobs, setJobs] = useState(false)
+  const [showResetModal, setShowResetModal] = useState(false), [resetAckUnsettled, setResetAckUnsettled] = useState(false), [resetAckConfirm, setResetAckConfirm] = useState(false)
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
@@ -126,11 +129,37 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       refresh(r => r + 1);onReleased?.()
     })
   }
+  function submitReset() {
+    if (!state || !resetAckConfirm) return
+    const hasUnsettled = (state.resetSummary?.unsettled ?? 0) > 0 || state.outstanding.jobs > 0 || state.outstanding.holds > 0 || state.outstanding.waits > 0 || state.outstanding.publications > 0
+    if (hasUnsettled && !resetAckUnsettled) return
+    void run(async ctl => {
+      const pending = await call<PendingResetStatus>('prepareReset', { expectedGeneration: state.generation, force: hasUnsettled, confirmed: true }, ctl.signal)
+      if (ctl.signal.aborted) return
+      setState({ ...state, resetPending: pending })
+      setShowResetModal(false); setResetAckUnsettled(false); setResetAckConfirm(false)
+      setNotice('已登记全部数据重置，请完全退出并重新打开 DeepSeek Harness 以完成清空。')
+      refresh(r => r + 1)
+    })
+  }
+  function cancelReset() {
+    if (!state?.resetPending) return
+    void run(async ctl => {
+      await call<{ cancelled: boolean }>('cancelReset', {}, ctl.signal)
+      if (ctl.signal.aborted) return
+      setState({ ...state, resetPending: null })
+      setNotice('已取消待执行的全部数据重置，原数据保持不变。')
+      refresh(r => r + 1)
+    })
+  }
   if (!state) return <section className="cluskit-backup" data-testid="cluskit-settings-backup">
     <p role="status">{loadFailed ? '未能读取备份与恢复状态。' : '正在读取备份与恢复状态…'}</p>
     {loadFailed && <Button variant="outline" onClick={() => refresh(r => r + 1)}>重试</Button>}
   </section>
   const blocked = state.outstanding.publications > 0
+  const summary = state.resetSummary ?? { tasks: 0, connections: 0, messages: 0, sessions: 0, unsettled: 0 }
+  const hasUnsettled = summary.unsettled > 0 || state.outstanding.jobs > 0 || state.outstanding.holds > 0 || state.outstanding.waits > 0 || state.outstanding.publications > 0
+  const resetPending = state.resetPending ?? null
   return <section className="cluskit-backup" data-testid="cluskit-settings-backup" aria-label="备份与恢复">
     <header>
       <h3>离线备份与恢复</h3>
@@ -221,9 +250,51 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       </section>}
     </article>}
     {!state.offlineSupported && <p>当前运行方式不支持离线备份和恢复，无法在此准备命令。</p>}
-    {state.lastArchiveFingerprint ? <SettingsDisclosure title="最近一次校验指纹"><p>这是最近一次备份或恢复记录的校验指纹，不代表备份目前仍在原位置。</p><code>{state.lastArchiveFingerprint}</code></SettingsDisclosure>
+    {state.lastArchiveFingerprint ? <SettingsDisclosure title="最近一次校验指纹"><code>{state.lastArchiveFingerprint}</code></SettingsDisclosure>
       : <p>此实例尚无备份校验记录。</p>}
-    <SettingsDisclosure title="定期备份"><p>在宿主机的维护窗口安排计划任务，使用每次不同的备份目录。在线实例仍持有排他锁时，离线命令会拒绝备份，不自动停止服务。此页面不会创建或启用计划任务。</p></SettingsDisclosure>
+    {resetPending && <article className="cluskit-backup-reset-pending" data-testid="cluskit-reset-pending" aria-label="等待重启完成数据重置">
+      <header><h3>全部数据重置已就绪</h3><Tag tone="warning">等待退出 DSH</Tag></header>
+      <p>请完全退出并重新打开 DeepSeek Harness（macOS 可按 Cmd + Q）。{resetPending.workerScheduled ? '退出后后台清理程序将自动清空数据；若立即重启，启动阶段也会自动完成清空并初始化全新状态。' : '重新启动时将自动完成清空并初始化全新状态。'}</p>
+      <p>待清理范围：任务 {resetPending.counts.tasks} 项 · MCP 服务 {resetPending.counts.connections} 个 · 交互输入 {resetPending.counts.messages} 条 · 助手会话 {resetPending.counts.sessions} 个。</p>
+      <div className="cluskit-backup-actions">
+        <Button variant="outline" disabled={busy} onClick={cancelReset}>取消重置</Button>
+      </div>
+      <SettingsDisclosure className="cluskit-backup-command" title="手动离线重置命令">
+        <label>退出后也可在宿主终端运行<SettingsTextarea readOnly value={resetPending.command} onFocus={e => e.currentTarget.select()}/></label>
+        <Button variant="outline" onClick={async () => {
+          try { await navigator.clipboard.writeText(resetPending.command); setNotice('重置命令已复制。') }
+          catch { setNotice('无法使用剪贴板，请选择命令并手动复制。') }
+        }}>复制命令</Button>
+      </SettingsDisclosure>
+    </article>}
+    <article className="cluskit-backup-row cluskit-backup-danger">
+      <div>
+        <h3>重置全部数据</h3>
+        <p>清空交互记录、任务、台账、MCP 服务与凭据、模型策略及 Skill 版本；不影响 DSH 原生账号与普通会话。</p>
+      </div>
+      <Button variant="outline" className="cluskit-backup-danger-btn" disabled={busy || loadFailed || !!resetPending}
+        onClick={() => { setResetAckUnsettled(false); setResetAckConfirm(false); setShowResetModal(true) }}>一键重置全部数据</Button>
+    </article>
+    <Modal open={showResetModal} closeLabel="关闭对话框" tone="warning" title="确认重置全部 Cluskit 数据"
+      onClose={() => { if (!busy) setShowResetModal(false) }}
+      footer={<>
+        <Button variant="outline" disabled={busy} onClick={() => setShowResetModal(false)}>取消</Button>
+        <Button variant="primary" className="cluskit-backup-danger-primary"
+          disabled={busy || !resetAckConfirm || (hasUnsettled && !resetAckUnsettled)}
+          onClick={submitReset}>{busy ? '正在登记…' : '确认重置全部数据'}</Button>
+      </>}>
+      <div className="cluskit-backup-reset-modal">
+        <p>重置将清空本机 Cluskit 业务库、加密凭据、助手工作区与相关会话日志，不影响 DSH 原生账号与普通会话。</p>
+        <p className="cluskit-backup-reset-stats">当前数据概览：任务 {summary.tasks} 项 · MCP 服务 {summary.connections} 个 · 交互输入 {summary.messages} 条 · 助手会话 {summary.sessions} 个</p>
+        {hasUnsettled && <>
+          <p role="alert">当前仍有未结记录（作业 {state.outstanding.jobs}、占用 {state.outstanding.holds}、等待 {state.outstanding.waits}、发布 {state.outstanding.publications}）。清空本机数据不会自动停止远端机器上的进程。</p>
+          <Checkbox checked={resetAckUnsettled} onChange={setResetAckUnsettled} disabled={busy}
+            label="我已了解存在未结记录，确认一并清空本机数据"/>
+        </>}
+        <Checkbox checked={resetAckConfirm} onChange={setResetAckConfirm} disabled={busy}
+          label="确认永久清空本机全部 Cluskit 运维数据（包含已有交互记录与任务），此操作不可撤销"/>
+      </div>
+    </Modal>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status" aria-live="polite">{notice}</p>}
   </section>

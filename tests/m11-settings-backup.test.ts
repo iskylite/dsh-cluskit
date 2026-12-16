@@ -2,7 +2,7 @@ import {releaseReviewed} from './fixtures/recovery-owner.ts'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { backup } from '../packages/plugin-ops-store/src/backup.ts'
 import { assertDispatchAllowed, originalLookup, releaseQuarantine, type RecoveryApproval, restore } from '../packages/plugin-ops-store/src/restore.ts'
 import { BackupQueue,backupInstanceDigest } from '../packages/plugin-ops-ui/src/settings-backup-queue.ts'
-import { performScheduledBackup } from '../packages/plugin-ops-ui/src/settings-backup-worker.ts'
+import { performScheduledBackup, performScheduledReset } from '../packages/plugin-ops-ui/src/settings-backup-worker.ts'
 import { registerSettingsBackup, SettingsBackup, settingsBackupInvocations } from '../packages/plugin-ops-ui/src/settings-backup.ts'
 
 const store = (db: OpsDatabase, home?:string, env:NodeJS.ProcessEnv={}) => ({
@@ -262,4 +262,88 @@ it('does not touch payloads on cancel, expiry, changed generation or replaced re
     try{expect(verify.db.getRuntimeState()).toMatchObject({recovery_generation:2,recovery_quarantine:0,last_backup_sha256:initial.sha256})}
     finally{verify.close()}
   }finally{cleanup(f.root)}
+})
+
+it('prepares and executes full plugin data reset on exit or startup while preserving native DSH data',async()=>{
+  const f=testDirs()
+  try{
+    prepare(f.home)
+    mkdirSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--'),{recursive:true})
+    writeFileSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--','events.jsonl'),JSON.stringify({id:'assistant'})+'\n')
+    mkdirSync(join(f.home,'sessions','--ordinary-user-session--'),{recursive:true})
+    writeFileSync(join(f.home,'sessions','--ordinary-user-session--','events.jsonl'),JSON.stringify({id:'ordinary-user'})+'\n')
+    mkdirSync(join(f.home,'storages','session_projcache','sessions'),{recursive:true})
+    writeFileSync(join(f.home,'storages','session_projcache','sessions','session-cluskit-1.json'),'{}')
+    writeFileSync(join(f.home,'storages','session_projcache','sessions','cluskit-router-1.json'),'{}')
+    writeFileSync(join(f.home,'storages','session_projcache','sessions','ordinary-user.json'),'{}')
+    writeFileSync(join(f.home,'settings.yaml'),'theme: light\n')
+
+    const workspace=join(f.home,'sessions','--home-cluskit-workspaces-assistant--','events.jsonl')
+    let resetWorker:Promise<void>|undefined
+    const live=openStore(f.home,()=>{})
+    try{
+      const ui=new SettingsBackup(store(live.db),()=>f.home,{},true,undefined,home=>{resetWorker=performScheduledReset(home,15)})
+      const status=ui.status()
+      expect(status.resetSummary).toMatchObject({connections:2,sessions:1})
+      expect(status.resetSummary!.unsettled).toBeGreaterThan(0)
+      await expect(ui.prepareReset({expectedGeneration:1,force:false,confirmed:true})).rejects.toThrow('reset_unsettled_work')
+      const pending=await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true})
+      expect(pending.workerScheduled).toBe(true)
+      expect(pending.counts.connections).toBe(2)
+      expect(existsSync(workspace)).toBe(true)
+      expect(()=>ui.handoff('backup',{targetDir:f.arc})).toThrow('reset_pending_in_progress')
+      expect(ui.cancelReset({})).toEqual({cancelled:true})
+      await resetWorker
+      expect(existsSync(workspace)).toBe(true)
+      expect(ui.status().resetPending).toBeNull()
+      await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true})
+      await delay(80)
+      expect(existsSync(join(f.home,'cluskit','ops.db'))).toBe(true)
+    }finally{live.close()}
+    await resetWorker
+    expect(existsSync(join(f.home,'cluskit'))).toBe(false)
+    expect(existsSync(join(f.home,'cluskit-reset-pending.json'))).toBe(false)
+    expect(existsSync(join(f.home,'sessions','--home-cluskit-workspaces-assistant--'))).toBe(false)
+    expect(existsSync(join(f.home,'storages','session_projcache','sessions','session-cluskit-1.json'))).toBe(false)
+    expect(existsSync(join(f.home,'storages','session_projcache','sessions','cluskit-router-1.json'))).toBe(false)
+    expect(existsSync(join(f.home,'sessions','--ordinary-user-session--'))).toBe(true)
+    expect(existsSync(join(f.home,'storages','session_projcache','sessions','ordinary-user.json'))).toBe(true)
+    expect(existsSync(join(f.home,'settings.yaml'))).toBe(true)
+
+    // Also verify startup-marker consumption if the worker did not run before reopen
+    prepare(f.home)
+    const reopened=openStore(f.home,()=>{})
+    try{
+      const ui=new SettingsBackup(store(reopened.db),()=>f.home,{},true,undefined,null)
+      const pending=await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true})
+      expect(pending.workerScheduled).toBe(false)
+    }finally{reopened.close()}
+    const fresh=openStore(f.home,()=>{})
+    try{
+      expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM mcp_connections').get())).toEqual({n:0})
+      expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM tasks').get())).toEqual({n:0})
+      expect(existsSync(join(f.home,'cluskit-reset-pending.json'))).toBe(false)
+    }finally{fresh.close()}
+  }finally{cleanup(f.root)}
+})
+
+it('leaves timed-out resets for startup and rejects stale or damaged markers',async()=>{
+  const f=testDirs()
+  try {
+    prepare(f.home)
+    const file=join(f.home,'cluskit-reset-pending.json')
+    const live=openStore(f.home,()=>{})
+    try {
+      const ui=new SettingsBackup(store(live.db),()=>f.home,{},true,undefined,null)
+      await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true})
+      await performScheduledReset(f.home,5,25)
+      const marker=JSON.parse(readFileSync(file,'utf8'))
+      writeFileSync(file,'{')
+      expect(ui.status().resetPending).toBeNull()
+      writeFileSync(file,JSON.stringify({...marker,instanceDigest:'0'.repeat(64)}))
+    } finally { live.close() }
+    await performScheduledReset(f.home,5,100)
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(join(f.home,'cluskit','ops.db'))).toBe(true)
+  } finally {cleanup(f.root)}
 })

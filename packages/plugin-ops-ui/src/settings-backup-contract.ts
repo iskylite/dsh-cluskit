@@ -1,5 +1,19 @@
-export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled'
+export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset'
 export const settingsBackupNamespace = 'cluskit.store'
+export interface ResetDataSummary {
+  tasks: number
+  connections: number
+  messages: number
+  sessions: number
+  unsettled: number
+}
+export interface PendingResetStatus {
+  requestedAt: number
+  force: boolean
+  counts: ResetDataSummary
+  command: string
+  workerScheduled: boolean
+}
 export interface BackupReviewJob {
   id: string
   title: string | null
@@ -17,6 +31,8 @@ export interface BackupSettingsStatus {
   offlineSupported: boolean
   scheduleSupported: boolean
   latestSchedule: ScheduledBackupReceipt | null
+  resetSummary?: ResetDataSummary
+  resetPending?: PendingResetStatus | null
   outstanding: { jobs: number; holds: number; waits: number; publications: number }
   review: null | {
     digest: string

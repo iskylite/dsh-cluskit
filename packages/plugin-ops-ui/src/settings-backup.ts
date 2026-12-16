@@ -4,12 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { disjoint, recoveryReviewIn, readManifest, type OpsStore } from '@cluskit/plugin-ops-store'
+import { clearPendingReset, collectCluskitSessionIdsIn, disjoint, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, writePendingReset, type OpsStore, type PendingResetMarker } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
 import { BackupQueue,backupInstanceDigest,scheduledId } from './settings-backup-queue.ts'
-import { settingsBackupNamespace, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
+import { settingsBackupNamespace, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type PendingResetStatus, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
 
 type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'>
 const digestShape = /^[0-9a-f]{64}$/u
@@ -29,9 +29,15 @@ function launchWorker(home:string,id:string,onError:()=>void){
   // The child is independent of the server's process lifetime and stdio, not
   // an arbitrary shell command. Do not forward credential/loader environment.
   const child=spawn(process.execPath,[workerFile,home,id],{
-    env:{PATH:process.env.PATH,HOME:process.env.HOME},detached:true,stdio:'ignore',windowsHide:true,
+    env:{PATH:process.env.PATH,HOME:process.env.HOME,...(process.versions.electron?{ELECTRON_RUN_AS_NODE:'1'}:{})},detached:true,stdio:'ignore',windowsHide:true,
   })
   child.once('error',()=>{try{onError()}catch{/* waiting expires without dispatch */}});child.unref()
+}
+function resetCommand(home:string,force:boolean){
+  return `DSH_HOME=${quote(home)} dsh cluskit reset${force?' --force':''}`
+}
+function toPendingResetStatus(home:string,marker:PendingResetMarker,workerScheduled:boolean):PendingResetStatus{
+  return {requestedAt:marker.requestedAt,force:marker.force,counts:marker.counts,command:resetCommand(home,marker.force),workerScheduled}
 }
 function archiveTarget(home:string,path:string,action:'backup'|'restore'){
   const info=lstatSync(path,{throwIfNoEntry:false})
@@ -44,19 +50,30 @@ function archiveTarget(home:string,path:string,action:'backup'|'restore'){
 export class SettingsBackup {
   constructor(private readonly store: Access, private readonly home: () => string = resolveDshHome,
     private readonly env: NodeJS.ProcessEnv = process.env, private readonly canLock = typeof process.getuid === 'function',
-    private readonly launch = (!process.versions.electron && !process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null) {}
+    private readonly launch = (!process.versions.electron && !process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null,
+    private readonly launchReset = (!process.env.INVOCATION_ID && existsSync(workerFile)) ? launchWorker : null) {}
 
   status(): BackupSettingsStatus {
     const home=this.home(),scheduleSupported=this.canLock && this.launch!==null
     // Keep optional maintenance metadata separate from the short ops read.
     const latestSchedule=this.canLock && existsSync(resolve(home,'cluskit','offline-backup.sqlite'))?new BackupQueue(home).latestCurrent():null
-    return this.store.readTx(sql => ({...recoveryReviewIn(sql,this.env),offlineSupported:this.canLock,scheduleSupported,latestSchedule}))
+    let pendingMarker: PendingResetMarker | null = null
+    try { pendingMarker = readPendingReset(home) } catch { /* A damaged marker must not hide backup status. */ }
+    return this.store.readTx(sql => ({
+      ...recoveryReviewIn(sql,this.env),
+      offlineSupported:this.canLock,
+      scheduleSupported,
+      latestSchedule,
+      resetSummary:readResetSummaryIn(sql),
+      resetPending:pendingMarker?toPendingResetStatus(home,pendingMarker,this.canLock && this.launchReset!==null):null,
+    }))
   }
 
   handoff(action: 'backup' | 'restore', request: unknown): OfflineBackupHandoff {
     const { targetDir } = fields(request, 'targetDir')
     if (!this.canLock) return fail('backup_offline_host_unsupported')
     const path = pathText(targetDir), home = pathText(this.home())
+    if (readPendingReset(home)) return fail('reset_pending_in_progress')
     if (contains(home, path) || contains(path, home)) return fail('backup_directory_overlaps_instance')
     const uncertain = this.store.readTx(d => d.prepare("SELECT 1 FROM publications WHERE status IN ('unknown','dispatched') LIMIT 1").get())
     if (uncertain) return fail('backup_publication_unsettled')
@@ -101,17 +118,46 @@ export class SettingsBackup {
     const receipt=this.store.releaseQuarantine(generation,note,{reviewDigest:q.reviewDigest,reviewedJobs:true,reviewedEnvironment:true})
     return { generation: receipt.generation, releasedAt: receipt.releasedAt }
   }
+
+  async prepareReset(request: unknown): Promise<PendingResetStatus> {
+    const q = fields(request, 'expectedGeneration', 'force', 'confirmed')
+    if (q.confirmed !== true || typeof q.force !== 'boolean') return fail('reset_confirmation_required')
+    const expectedGeneration = revision(q.expectedGeneration)
+    const home = pathText(this.home())
+    const { generation, summary, sessionIds } = this.store.readTx(sql => ({
+      generation: Number(sql.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation ?? 0),
+      summary: readResetSummaryIn(sql),
+      sessionIds: collectCluskitSessionIdsIn(sql),
+    }))
+    if (generation !== expectedGeneration) return fail('stale_recovery_generation')
+    if (!q.force && summary.unsettled > 0) return fail('reset_unsettled_work')
+    const marker = writePendingReset(home, { version: 1, requestedAt: Date.now(), force: q.force, sessionIds, counts: summary })
+    let workerScheduled = false
+    if (this.canLock && this.launchReset) {
+      try {
+        this.launchReset(home, '--reset', () => {})
+        workerScheduled = true
+      } catch { workerScheduled = false }
+    }
+    return toPendingResetStatus(home, marker, workerScheduled)
+  }
+
+  cancelReset(request: unknown): { cancelled: boolean } {
+    fields(request)
+    const home = pathText(this.home())
+    return { cancelled: clearPendingReset(home) }
+  }
 }
 
 const serviceKey = 'cluskitBackupRemote', pkg = '@cluskit/plugin-ops-ui', codec = { mode: 'src-json' } as const
-const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled'] satisfies BackupSettingsMethod[]
+const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled','prepareReset','cancelReset'] satisfies BackupSettingsMethod[]
 declare module '@deepseek-ai/cordis' { interface Context { cluskitBackupRemote: SettingsBackupRemote } }
 export class SettingsBackupRemote extends TypertRemoteService {
   static inject = ['cluskitDb', 'typert']
   private readonly backupStore: SettingsBackup
   constructor(ctx: Context) {
     super(ctx, serviceKey, { namespace: settingsBackupNamespace })
-    this.backupStore = new SettingsBackup(ctx.cluskitDb)
+    this.backupStore = new SettingsBackup(ctx.cluskitDb, resolveDshHome, process.env, typeof process.getuid === 'function')
   }
   private owner() {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') return fail('backup_owner_required')
@@ -123,6 +169,8 @@ export class SettingsBackupRemote extends TypertRemoteService {
   releaseQuarantine(request: unknown) { return this.owner().release(request) }
   schedule(request:unknown){ return this.owner().schedule(request) }
   cancelScheduled(request:unknown){ return this.owner().cancelSchedule(request) }
+  prepareReset(request: unknown) { return this.owner().prepareReset(request) }
+  cancelReset(request: unknown) { return this.owner().cancelReset(request) }
 }
 // Typert permits exactly one host contribution per package. The Ops UI entry
 // includes these descriptors in its existing contribution before loading the service.

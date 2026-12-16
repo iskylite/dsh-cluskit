@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { acquireStoreOwner, backup, restore, type OfflineStoreGuard } from '@cluskit/plugin-ops-store'
+import { acquireStoreOwner, backup, consumePendingReset, restore, type OfflineStoreGuard } from '@cluskit/plugin-ops-store'
 import { BackupQueue, backupInstanceDigest, scheduledId } from './settings-backup-queue.ts'
 import type { ScheduledBackupReceipt } from './settings-backup-contract.ts'
 
@@ -50,11 +50,28 @@ export async function performScheduledBackup(home: string,id: string, interval=1
   }
 }
 
+export async function performScheduledReset(home: string, interval = 1000, timeoutMs = 300_000) {
+  const deadline = performance.now() + timeoutMs
+  while (performance.now() < deadline) {
+    try {
+      consumePendingReset(home, false)
+      return
+    } catch (e) {
+      if (isBusy(e)) { await wait(Math.min(interval, Math.max(0, deadline - performance.now()))); continue }
+      return
+    }
+  }
+}
+
 // Built workspace/packaged host invokes this module by its pinned absolute file
 // path using the same trusted Node runtime. This opens no Agent/DSH web profile.
 if (import.meta.main) {
   const [home,id,...extra] = process.argv.slice(2)
   if (!home||!id||extra.length||resolve(home)!==home) process.exitCode=2
+  else if (id === '--reset') {
+    try { await performScheduledReset(home) }
+    catch { process.exitCode = 1 }
+  }
   else try { await performScheduledBackup(home,id) }
   catch { process.exitCode=1 }
 }

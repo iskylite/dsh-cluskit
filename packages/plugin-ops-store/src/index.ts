@@ -7,6 +7,7 @@ import { TaskControl } from './control.ts'
 import { openStore } from './inspect.ts'
 import { backup } from './backup.ts'
 import { restore, releaseQuarantine, type RecoveryApproval } from './restore.ts'
+import { resetPluginData } from './reset.ts'
 import { OpsDatabase } from './db.ts'
 import { AssistantInbox } from './assistant-inbox.ts'
 import {TaskRuntime,reportMessageId,taskMessageIn} from './task-runs.ts'
@@ -16,7 +17,7 @@ import {RouterState} from './router-state.ts'
 import {RouterContext,querySnapshotReply} from './router-context.ts'
 import {configurationQueryReply,type ConfigurationVerdictReader} from './configuration-query.ts'
 import {discoveryQueryReply,localReceiptKey} from './discovery-hint.ts'
-export {localReceiptKey,discoveryHint,discoveryCounts,discoveryReference,type DockDiscovery,type DockDiscoveryCounts} from './discovery-hint.ts'
+export {discoveryQueryReply,localReceiptKey,discoveryHint,discoveryCounts,discoveryReference,type DockDiscovery,type DockDiscoveryCounts} from './discovery-hint.ts'
 import {ActionAuthority} from './action-authority.ts'
 import {AssistantIdentity,assistantObjectScopeSql} from './assistant-identity.ts'
 import {AssistantSchedules,startAssistantSchedules} from './assistant-schedules.ts'
@@ -124,7 +125,12 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
     ctx.effect(()=>ready.onReady(()=>{
       try{
         const [action,path,...rest]=args.get(),home=resolveDshHome()
-        if(!path||rest.length||!['backup','restore'].includes(action??''))throw new Error('usage: dsh cluskit backup|restore <archive-directory>')
+        if(action==='reset'){
+          if((path&&path!=='--force')||rest.length)throw new Error('usage: dsh cluskit reset [--force]')
+          console.log(JSON.stringify(resetPluginData(home,{force:path==='--force'})));exit(0)
+          return
+        }
+        if(!path||rest.length||!['backup','restore'].includes(action??''))throw new Error('usage: dsh cluskit backup|restore <archive-directory> | reset [--force]')
         console.log(JSON.stringify(action==='backup'?backup(home,path):restore(home,path)));exit(0)
       }catch(e){console.error('cluskit:',e instanceof Error?e.message:String(e));exit(1)}
     }))
@@ -176,6 +182,7 @@ export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'
 export { acquireStoreOwner } from './inspect.ts'
 export { disjoint } from './archive-files.ts'
 export { recoveryReviewIn, type RecoveryApproval, restore, originalLookup, assertDispatchAllowed, releaseQuarantine } from './restore.ts'
+export { consumePendingReset, resetPluginData, readResetSummaryIn, collectCluskitSessionIdsIn, pendingResetPath, readPendingReset, writePendingReset, clearPendingReset, type ResetDataSummary, type PendingResetMarker, type ResetPluginResult } from './reset.ts'
 
 export { publicToolName, saveConnectionIdentity, ensureToolComponent } from './mcp-names.ts'
 export { formatOpsError, lookupOpsError, findOpsError, opsErrorCatalog } from './error-catalog.ts'

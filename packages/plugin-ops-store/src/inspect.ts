@@ -7,6 +7,7 @@ import { OpsDatabase } from './db.ts'
 import { validateArtifactOrigins } from './artifact-origin.ts'
 import { privateAccess, windowsPrivateAccess } from './private-access.ts'
 import { verifySchema } from './migrations.ts'
+import { consumePendingReset } from './reset.ts'
 
 const stat=(p:string)=>lstatSync(p,{throwIfNoEntry:false})
 export function inspectDb(file:string){
@@ -76,6 +77,7 @@ export function sqliteLock(lockPath:string,mode:'exclusive'|'shared',waitMs=0){
   }catch(e){owner.close();throw e}
 }
 export function openStore(home:string, start:(db:OpsDatabase)=>void, options:{preserveVersion?:boolean}={}){
+  consumePendingReset(home)
   inspectAll(home) // refuse damaged instances without creating or modifying a lock file
   const owner=acquireStoreOwner(home)
   let db:OpsDatabase|undefined
