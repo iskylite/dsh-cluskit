@@ -44,6 +44,12 @@ export function EventSummary({item}:{item:Entry}){
     {item.occurredAt!==undefined&&item.occurredAt!==item.at&&<div><dt>发生时间</dt><dd>{dateTime(item.occurredAt)}</dd></div>}
    </dl>
   </section>
+  {item.details?.length?<section className="cluskit-dock-box">
+   <header><h3>结论与数据</h3></header>
+   <dl className="cluskit-dock-fields">
+    {item.details.map((row,index)=><div key={`${row.label}-${index}`}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+   </dl>
+  </section>:null}
   <section className="cluskit-dock-box">
    <header><h3>接收记录</h3></header>
    <ul className="cluskit-dock-log"><li>

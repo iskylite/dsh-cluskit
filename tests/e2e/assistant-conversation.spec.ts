@@ -249,11 +249,14 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await panel.getByRole('button',{name:'取消引用'}).click()
   await input.clear()
   await page.screenshot({path:info.outputPath('details.png'),animations:'disabled'})
-  for(const label of ['作业对账与锁','双覆盖与交付','回执与文件','概览与阶段']){
+  for(const label of ['产出与报告','审计与回执','概览与进展']){
    const tab=right.getByRole('tab',{name:label,exact:true})
    await tab.click()
    await expect(tab).toHaveAttribute('aria-selected','true')
   }
+  await expect(right.getByRole('tab',{name:'配置与固件',exact:true})).toHaveCount(0)
+  await expect(right.getByRole('tab',{name:'作业对账与锁',exact:true})).toHaveCount(0)
+  await expect(right.getByRole('tab',{name:'双覆盖与交付',exact:true})).toHaveCount(0)
   await right.locator('[data-sidebar-right-mode="fullscreen"]').click()
   await right.getByRole('button',{name:'在对话中引用续办'}).click()
   await expect(input).toBeFocused()

@@ -10,7 +10,7 @@
 
   <g transform="translate(24, 16)">
     <text x="0" y="20" class="sans" font-size="15" font-weight="500" fill="#0F1115">右侧 DockKit「事项详情」Tab（1/3）：「概览」子页签 — 对齐实机区块顺序与操作入口</text>
-    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">匹配 05-rightbar-overview 实拍 · 任务进程默认折叠置于底部</text>
+    <text x="1112" y="20" text-anchor="end" class="sans" font-size="12" fill="#61666B">按任务类型动态裁剪页签：配置/压测 5 页签 vs 故障处置 2 页签</text>
   </g>
 
   <!-- LEFT PANEL: 概览 — 基准/台账任务实机布局 -->
@@ -37,14 +37,15 @@
       <text x="474" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">进行中</text>
       <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#6f581d12 · 12 月 15 日 12:30</text>
 
-      <!-- 4 Sub-Tabs -->
+      <!-- 5 Sub-Tabs (benchmark) -->
       <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
-        <rect x="4" y="3" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览</text>
-        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">作业对账</text>
-        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">双覆盖与证据</text>
-        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
+        <rect x="3" y="3" width="96" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="51" y="21" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#0F1115">概览与阶段</text>
+        <text x="151" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">配置与固件</text>
+        <text x="252" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">作业对账与锁</text>
+        <text x="353" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">双覆盖与交付</text>
+        <text x="453" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">回执与文件</text>
       </g>
 
       <!-- Block 1: 检查回执 -->
@@ -150,13 +151,12 @@
       <text x="454" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#EC1313">步骤 2/5 · 维护中</text>
       <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#t2043 · 仅只读观测</text>
 
+      <!-- 2 Sub-Tabs (incident: 不展示配置与固件 / 双覆盖与交付) -->
       <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
-        <rect x="4" y="3" width="118" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览</text>
-        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">作业对账</text>
-        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">双覆盖与证据</text>
-        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
+        <rect x="4" y="3" width="246" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="127" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">概览与阶段</text>
+        <text x="377" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与文件</text>
       </g>
 
       <g transform="translate(0, 102)">

@@ -35,13 +35,14 @@
       <text x="474" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">进行中</text>
       <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#pod-b03 · 16 节点集群</text>
 
+      <!-- 4 Sub-Tabs (pod_delivery: 不展示配置与固件) -->
       <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
-        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">概览</text>
-        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">作业对账</text>
+        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">概览与阶段</text>
+        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">作业对账与锁</text>
         <rect x="252" y="3" width="124" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">双覆盖与证据</text>
-        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">回执与资产</text>
+        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">双覆盖与交付</text>
+        <text x="440" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">回执与文件</text>
       </g>
 
       <!-- Box 1: 原受理计划 -->
@@ -113,13 +114,15 @@
       <text x="474" y="18.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#4176E6">进行中</text>
       <text x="0" y="38" class="mono" font-size="11" fill="#81858C">#6f581d12 · 12 月 15 日 12:30</text>
 
+      <!-- 5 Sub-Tabs (benchmark) -->
       <g transform="translate(0, 54)">
         <rect x="0" y="0" width="504" height="34" rx="8" fill="#F5F6F7" />
-        <text x="63" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">概览</text>
-        <text x="188" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">作业对账</text>
-        <text x="314" y="21" text-anchor="middle" class="sans" font-size="12.5" fill="#61666B">双覆盖与证据</text>
-        <rect x="378" y="3" width="122" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-        <text x="439" y="21" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">回执与资产</text>
+        <text x="51" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">概览与阶段</text>
+        <text x="151" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">配置与固件</text>
+        <text x="252" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">作业对账与锁</text>
+        <text x="353" y="21" text-anchor="middle" class="sans" font-size="11" fill="#61666B">双覆盖与交付</text>
+        <rect x="405" y="3" width="96" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="453" y="21" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#0F1115">回执与文件</text>
       </g>
 
       <!-- Block 1: 工作区交付与回执 -->

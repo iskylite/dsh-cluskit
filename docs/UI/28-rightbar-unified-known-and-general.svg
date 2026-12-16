@@ -11,7 +11,7 @@
 
   <rect x="0" y="0" width="1240" height="840" fill="#F2F4F7" />
   <text x="24" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">28 · 右侧栏统一构型与双路视图：已知专精（对齐 Cluskit2-MCP）vs 通用任务 3 页签视图</text>
-  <text x="24" y="54" class="sans" font-size="12" fill="#61666B">统一 .cluskit-dock-box；右栏保留切换/编辑模板、实时重采集、转故障单等固化操作；严格区分「模板期望」与「最新实测缓存」。</text>
+  <text x="24" y="54" class="sans" font-size="12" fill="#61666B">按任务类型分流：配置/压测 5 页签、交付 4 页签、故障/发现/巡检 2 页签；纯通用任务（即使带对话委托与全局范围）走右侧 3 页签视图。</text>
 
   <!-- ==================== LEFT PANEL: Known Specialized Task ==================== -->
   <g transform="translate(24, 72)">
@@ -161,15 +161,17 @@
       <text x="0" y="18" class="sans" font-size="15" font-weight="650" fill="#0F1115">汇总近 7 天节点配置观测与告警分析</text>
       <rect x="478" y="2" width="70" height="22" rx="11" fill="#E6FAED" />
       <text x="513" y="16.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#15803D">已完成</text>
-      <text x="0" y="36" class="sans" font-size="11.5" fill="#61666B">#3c9e10 · 通用分析任务（非固定领域）· 12 月 15 日 19:48</text>
+      <text x="0" y="36" class="sans" font-size="11.5" fill="#61666B">#3c9e10 · 通用任务 · 对话委托 · 12 月 15 日 19:48</text>
 
       <g transform="translate(0, 48)" class="sans" font-size="11.5" font-weight="500">
-        <rect x="0" y="0" width="82" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
-        <text x="41" y="17" text-anchor="middle" fill="#0F1115">定位原消息</text>
-        <rect x="90" y="0" width="96" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
-        <text x="138" y="17" text-anchor="middle" fill="#0F1115">在对话中 @ 续办</text>
-        <rect x="194" y="0" width="110" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
-        <text x="249" y="17" text-anchor="middle" fill="#0F1115">重跑/刷新只读摘要</text>
+        <rect x="0" y="0" width="76" height="26" rx="7" fill="#0F1115" />
+        <text x="38" y="17" text-anchor="middle" fill="#FFFFFF">暂停新工作</text>
+        <rect x="84" y="0" width="96" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="132" y="17" text-anchor="middle" fill="#0F1115">在对话中引用续办</text>
+        <rect x="188" y="0" width="76" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="226" y="17" text-anchor="middle" fill="#0F1115">定位原消息</text>
+        <rect x="272" y="0" width="76" height="26" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="310" y="17" text-anchor="middle" fill="#0F1115">定位到轨迹</text>
       </g>
     </g>
 
@@ -185,20 +187,20 @@
 
     <g transform="translate(18, 196)">
       <rect x="0" y="0" width="548" height="156" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
-      <text x="14" y="22" class="sans" font-size="13" font-weight="650" fill="#0F1115">受托目标与执行过程</text>
+      <text x="14" y="22" class="sans" font-size="13" font-weight="650" fill="#0F1115">触发与授权 · 事项摘要与控制 · 任务进程</text>
       <g transform="translate(14, 34)" class="sans" font-size="12">
-        <text x="0" y="16" fill="#61666B">原始委托</text>
-        <text x="520" y="16" text-anchor="end" fill="#0F1115">读取 UModel 缓存与告警记录并总结输出</text>
+        <text x="0" y="16" fill="#61666B">触发与授权</text>
+        <text x="520" y="16" text-anchor="end" fill="#0F1115">对话委托 · 任务约定 第 1 版 · 目标范围：全局</text>
         <line x1="0" y1="26" x2="520" y2="26" stroke="#EAECEF" />
-        <text x="0" y="46" fill="#61666B">步骤 1 · 19:48:02</text>
-        <text x="140" y="46" fill="#0F1115">读取资产观测缓存与健康趋势桶</text>
+        <text x="0" y="46" fill="#61666B">任务类型</text>
+        <text x="140" y="46" fill="#0F1115">通用任务（非固定领域）· 控制版本 第 1 版</text>
         <text x="520" y="46" text-anchor="end" fill="#15803D">已完成</text>
         <line x1="0" y1="56" x2="520" y2="56" stroke="#EAECEF" />
-        <text x="0" y="76" fill="#61666B">步骤 2 · 19:48:11</text>
-        <text x="140" y="76" fill="#0F1115">生成汇总文档并投递结论至消息区</text>
-        <text x="520" y="76" text-anchor="end" fill="#15803D">已完成</text>
+        <text x="0" y="76" fill="#61666B">任务进程（实时流）</text>
+        <text x="140" y="76" fill="#0F1115">RuntimeTaskPanel + TaskProgress · 问答/验收闭环</text>
+        <text x="520" y="76" text-anchor="end" fill="#15803D">已验收</text>
       </g>
-      <text x="14" y="140" class="sans" font-size="11" fill="#61666B">非固定专精领域任务均走此通用 3 页签，不渲染无关空壳页签。</text>
+      <text x="14" y="140" class="sans" font-size="11" fill="#61666B">不按 scope=global 或 execution 误判为专精；不渲染配置与固件/压测/交付空壳页签。</text>
     </g>
 
     <g transform="translate(18, 366)">

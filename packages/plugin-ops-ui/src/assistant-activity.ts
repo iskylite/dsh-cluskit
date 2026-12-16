@@ -45,7 +45,7 @@ function matches(e:Event,f:Filter,related?:Pick<Event,'scheduleId'|'batchId'>[])
   if(f[k]!==undefined&&f[k]!==e[k])return false
  if(f.view==='pending'&&e.status!=='waiting')return false
  if(f.view==='exception'&&!['unknown','partial','failed'].includes(e.status))return false
- return !f.search||[e.title,e.summary,e.taskId,e.taskTitle,e.operationId,e.receiptId]
+ return !f.search||[e.title,e.summary,e.taskId,e.taskTitle,e.operationId,e.receiptId,...e.details?.map(d=>d.value)??[]]
   .some(t=>t?.toLowerCase().includes(f.search!))
 }
 

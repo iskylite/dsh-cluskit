@@ -19,6 +19,7 @@ import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
 import {localStop} from './local-stop.ts'
 import {taskName,assistantOnly,taskLabel} from './model.ts'
 import type {AssistantStore} from './model.ts'
+import type {TaskItem} from '../src/contract.ts'
 import {RuntimeTaskPanel,type RuntimeCall} from './runtime-task.tsx'
 import type {RuntimeTaskView} from '@cluskit/plugin-ops-store'
 import {taskProgress} from './task-progress.ts'
@@ -316,11 +317,42 @@ function TaskProgress({b,view,version}:{b:DockBase;view:RuntimeTaskView;version:
   {(view.runs.length>=20||view.reports.length>=20||read.value?.receipts.length===100)&&<small>仅显示最近读取的记录。</small>}
  </>
 }
-function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;refresh:()=>void;openSection:(section:Section)=>void;label:ReturnType<typeof taskLabel>}){
+function TaskSummaryControls({b,o,current,ctl,extraRows,afterFields,extraActions}:{
+ b:DockBase;o:DockOverview;current:TaskItem|undefined;ctl:ReturnType<typeof useTaskControl>;extraRows?:[string,ReactNode][]|undefined;afterFields?:ReactNode|undefined;extraActions?:ReactNode|undefined
+}){
+ return <>
+  <Fields rows={[['事项编号',<code>{o.task.id}</code>],['控制版本','第 '+o.task.controlRevision+' 版'],...(extraRows??[])]}/>
+  {afterFields}
+  <div className="cluskit-dock-actions">{ctl.allowed&&<Button variant="primary" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
+   {ctl.plan&&!ctl.unknown&&<ConfirmAction variant="outline" size="sm" disabled={ctl.busy} onConfirm={()=>void ctl.stop()}
+    confirmation={{title:'停止本地推进：'+(current?taskName(current):o.task.title),confirmLabel:'确认停止本地推进',key:ctl.plan.key,
+     description:'停止后无法恢复。已派发作业仍按原请求核对，不会取消远端作业或释放资源。'}}>停止本地推进</ConfirmAction>}
+   <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
+   <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button>
+   <Button variant="outline" size="sm" onClick={b.locate}>定位原消息</Button>
+   {b.locateActivity&&<Button variant="outline" size="sm" onClick={b.locateActivity}>定位到轨迹</Button>}
+   {o.discovery&&o.discovery.state!=='blocked'&&<Button variant="outline" size="sm" disabled={b.synchronizing||b.quarantined} onClick={()=>b.open('cluskit-asset-topology')}>核对资产发现计划</Button>}
+   {extraActions}</div>
+  {o.discovery?.state==='blocked'&&<Info>没有匹配的计划。{o.discovery.reason==='version'?'版本不符，请先核对已保存的计划版本。':o.discovery.reason==='scope'?'目标不符，请列出已审核计划清单中的全部目标，不要增减。':o.discovery.reason==='format'?'请写明计划名称、版本和完整目标。':'请核对名称、版本、已审来源和定时状态。'}定时停用时，请说「第 N 版单次核对资产 目标」。批量仅支持 2 至 10 个 IPv4 地址，用顿号分隔。未发起新发现。</Info>}
+  {ctl.busy&&o.task.kind==='general'&&<Info>正在核对任务状态，暂不能停止。</Info>}
+  <Feedback value={ctl.unknown?'停止回执未确认，正在核对原任务。请重新打开详情核对，操作不会自动重发。':ctl.message}/>
+ </>
+}
+function TaskRuntimeSection({b,o,refresh,current,runtimeCall}:{b:DockBase;o:DockOverview;refresh:()=>void;current:{updatedAt?:number}|undefined;runtimeCall:RuntimeCall}){
+ void refresh
+ if(!b.assistantStore)return null
+ return <RuntimeTaskPanel key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
+  progress={view=>view.task.taskId===o.task.id&&b.visible&&<section className="cluskit-dock-box">
+   <OpsDisclosure title="任务进程">
+    <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
+    <TaskProgress b={b} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,current?.updatedAt])}/>
+   </OpsDisclosure>
+  </section>}/>
+}
+function Overview({b,o,refresh,openSection,label,hasJobsTab=true}:{b:DockBase;o:DockOverview;refresh:()=>void;openSection:(section:Section)=>void;label:ReturnType<typeof taskLabel>;hasJobsTab?:boolean}){
  const [writes,setWrites]=useState(0)
  const controls={...b,synchronizing:b.synchronizing||writes>0}
  const current=b.assistantStore?.snapshot().data?.items?.find(x=>x.id===o.task.id)
- const children=current?.revision===o.task.revision&&current.controlRevision===o.task.controlRevision?current.children:[]
  const ctl=useTaskControl(controls,o,refresh)
  const runtimeCall=useMemo(()=>runtimeDockCall(<T,>(method:Parameters<RuntimeCall>[0],request:object,signal?:AbortSignal)=>b.call<T>('cluskit.ui/'+method as `cluskit.ui/${UiMethod}`,request,signal),refresh,change=>setWrites(value=>value+change)),[b.call,refresh])
  // Receipts only feed the read-only summary; every action still goes through
@@ -354,30 +386,18 @@ function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;ref
   </Box>}
   {(o.inspection?.receiptRef||latest)&&<Box title="回执引用" aside={<code>{o.inspection?.receiptRef??latest!.id}</code>}/>}
   {o.inspection&&<Box title="调用输入摘要" aside={<span>{o.inspection.inputSummary}</span>}/>}
-  <div className="cluskit-dock-actions">
+  {hasJobsTab&&<div className="cluskit-dock-actions">
    <Button variant="outline" size="sm" onClick={()=>openSection('作业对账与锁')}>查看作业对账</Button>
-  </div>
+  </div>}
   <Box title="事项摘要与当前阶段" aside={<>{label.secondary&&<Tag label={label.secondary} tone="amber"/>}</>}>
-   <Fields rows={[[ '事项编号',<code>{o.task.id}</code>],['控制版本','第 '+o.task.controlRevision+' 版'],
-    ...o.asset?[['影响资产',o.asset.name],['当前状态',<AssetTag state={o.asset.state}/>]] as [string,ReactNode][]:[]]}/>
-   {o.asset&&<ol className="cluskit-dock-lifecycle" aria-label="资产生命周期">{Object.entries(assetNames).map(([state,label],idx,all)=>
-    <li key={state} aria-current={state===o.asset!.state?'step':undefined}>
-     <Tag label={label} tone={state===o.asset!.state?tone[state as AssetState]:'gray'}/>
-     {idx<all.length-1&&<span aria-hidden className="cluskit-dock-arrow">→</span>}
-    </li>)}</ol>}
-   <div className="cluskit-dock-actions">{ctl.allowed&&<Button variant="primary" size="sm" disabled={ctl.busy} onClick={ctl.action}>{actionLabel(o)}</Button>}
-    {ctl.plan&&!ctl.unknown&&<ConfirmAction variant="outline" size="sm" disabled={ctl.busy} onConfirm={()=>void ctl.stop()}
-     confirmation={{title:'停止本地推进：'+(current?taskName(current):o.task.title),confirmLabel:'确认停止本地推进',key:ctl.plan.key,
-      description:'停止后无法恢复。已派发作业仍按原请求核对，不会取消远端作业或释放资源。'}}>停止本地推进</ConfirmAction>}
-    <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
-    <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button>
-    <Button variant="outline" size="sm" onClick={b.locate}>定位原消息</Button>
-    {b.locateActivity&&<Button variant="outline" size="sm" onClick={b.locateActivity}>定位到轨迹</Button>}
-    {o.discovery&&o.discovery.state!=='blocked'&&<Button variant="outline" size="sm" disabled={b.synchronizing||b.quarantined} onClick={()=>b.open('cluskit-asset-topology')}>核对资产发现计划</Button>}
-    {o.benchmark&&<Button variant="outline" size="sm" onClick={()=>b.open('cluskit-bench-revise')}>修订未派发测项</Button>}</div>
-   {o.discovery?.state==='blocked'&&<Info>没有匹配的计划。{o.discovery.reason==='version'?'版本不符，请先核对已保存的计划版本。':o.discovery.reason==='scope'?'目标不符，请列出已审核计划清单中的全部目标，不要增减。':o.discovery.reason==='format'?'请写明计划名称、版本和完整目标。':'请核对名称、版本、已审来源和定时状态。'}定时停用时，请说「第 N 版单次核对资产 目标」。批量仅支持 2 至 10 个 IPv4 地址，用顿号分隔。未发起新发现。</Info>}
-   {ctl.busy&&o.task.kind==='general'&&<Info>正在核对任务状态，暂不能停止。</Info>}
-   <Feedback value={ctl.unknown?'停止回执未确认，正在核对原任务。请重新打开详情核对，操作不会自动重发。':ctl.message}/>
+   <TaskSummaryControls b={b} o={o} current={current} ctl={ctl}
+    extraRows={o.asset?[['影响资产',o.asset.name],['当前状态',<AssetTag state={o.asset.state}/>]]:undefined}
+    afterFields={o.asset&&<ol className="cluskit-dock-lifecycle" aria-label="资产生命周期">{Object.entries(assetNames).map(([state,label],idx,all)=>
+     <li key={state} aria-current={state===o.asset!.state?'step':undefined}>
+      <Tag label={label} tone={state===o.asset!.state?tone[state as AssetState]:'gray'}/>
+      {idx<all.length-1&&<span aria-hidden className="cluskit-dock-arrow">→</span>}
+     </li>)}</ol>}
+    extraActions={o.benchmark&&<Button variant="outline" size="sm" onClick={()=>b.open('cluskit-bench-revise')}>修订未派发测项</Button>}/>
   </Box>
   {(label.text==='待核对'||unconfirmed>0)&&<Box title="待核对原因">
    <Fields rows={[
@@ -388,13 +408,7 @@ function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;ref
     ['下一步','仅按原作业编号查回执，不重新派发。'],
    ]}/>
   </Box>}
-  {b.assistantStore&&<RuntimeTaskPanel key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
-   progress={view=>view.task.taskId===o.task.id&&b.visible&&<section className="cluskit-dock-box">
-    <OpsDisclosure title="任务进程">
-     <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
-     <TaskProgress b={b} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,current?.updatedAt])}/>
-    </OpsDisclosure>
-   </section>}/>}
+  <TaskRuntimeSection b={b} o={o} refresh={refresh} current={current} runtimeCall={runtimeCall}/>
   {o.incident&&<Incident key={o.incident.id} b={b} o={o} i={o.incident} refresh={refresh}/>}
  </>
 }
@@ -803,9 +817,7 @@ function Identity({b,asset,review,generation}:{b:DockBase;asset:DockAsset;review
   </>}</>:<Wait read={read}/>}
  </div>
 }
-function Receipts({b,version}:{b:DockBase;version:string}){
- const read=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target,version)
- const [asset,setAsset]=useState('')
+function ReceiptItems({b,read,rows,emptyText,version,showWorkspaceFallback=true}:{b:DockBase;read:Read<DockReceipts>;rows:DockReceipt[];emptyText:string;version:string;showWorkspaceFallback?:boolean}){
  const check=useCommand(b,read.refresh)
  const [notice,setNotice]=useState<{id:string;sha?:string;scope:string;message:string}>()
  const context=JSON.stringify([b.target.sessionId,b.target.taskId,version])
@@ -816,29 +828,38 @@ function Receipts({b,version}:{b:DockBase;version:string}){
   if(proof&&proof.publicationId===row.id&&proof.sha256===row.sha256&&proof.path===row.path&&safeOutputPath(proof.path))b.openFiles?.(proof.path)
  }
  if(!read.value)return <Wait read={read}/>
+ const publications=rows.filter(r=>r.kind==='publication')
+ return <>
+  {!rows.length&&<Info>{emptyText}</Info>}
+  <ul className="cluskit-dock-receipts">{rows.map(row=><li key={row.id}>
+   <header><strong>{receiptKinds[row.kind]}</strong><Tag label={row.kind==='effect'&&row.status==='accepted'?'已受理':receiptStatus[row.status]??'已记录'}/></header>
+   <span>{text(row.label)}</span>{row.path&&<code>{text(row.path)}</code>}
+   <small>{time(row.at)}</small>
+   {row.sha256&&<OpsDisclosure title="查看已记录的 SHA-256"><code>{row.sha256}</code></OpsDisclosure>}
+   {!read.loading&&!read.error&&row.reconcileRef&&<ReceiptReconcile b={b} row={row} finish={message=>{
+    if(row.sha256)setNotice({id:row.id,sha:row.sha256,scope:context,message})
+    read.refresh()
+   }}/>}
+   {row.kind==='publication'&&notice?.id===row.id&&notice.sha===row.sha256&&notice.scope===context&&
+    !b.quarantined&&!b.synchronizing&&phase==='ready'&&<p role="status">{notice.message}</p>}
+   {!read.loading&&!read.error&&row.previewRef&&<ReceiptPreview b={b} row={row}/>}
+   {b.openFiles&&row.kind==='publication'&&row.status==='applied'&&row.sha256&&safeOutputPath(row.path)&&<Button variant="outline" size="sm" disabled={check.busy||b.quarantined} onClick={()=>void openReport(row)}>在「文件」页签打开报告</Button>}
+  </li>)}</ul>
+  <Feedback value={check.message}/>
+  {showWorkspaceFallback&&b.openFiles&&!publications.some(row=>row.status==='applied'&&row.sha256&&safeOutputPath(row.path))&&<Button variant="outline" size="sm" onClick={()=>b.openFiles?.()}>打开助手工作区文件</Button>}
+ </>
+}
+function Receipts({b,o,version}:{b:DockBase;o?:DockOverview|null;version:string}){
+ const read=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target,version)
+ const [asset,setAsset]=useState('')
+ if(!read.value)return <Wait read={read}/>
  const selected=read.value.assets.find(a=>a.ref===asset)
- const publications=read.value.receipts.filter(r=>r.kind==='publication')
+ const hasAssetScope=!o||!o.task.kind||!!o.asset||!!o.benchmark||!!o.delivery||!!o.incident||read.value.assets.length>0
  return <>
   <Box title="工作区交付与回执">
-   {!read.value.receipts.length&&<Info>暂无已留存回执。未取得证据的成果，不显示为已验真。</Info>}
-   <ul className="cluskit-dock-receipts">{read.value.receipts.map(row=><li key={row.id}>
-    <header><strong>{receiptKinds[row.kind]}</strong><Tag label={row.kind==='effect'&&row.status==='accepted'?'已受理':receiptStatus[row.status]??'已记录'}/></header>
-    <span>{text(row.label)}</span>{row.path&&<code>{text(row.path)}</code>}
-    <small>{time(row.at)}</small>
-    {row.sha256&&<OpsDisclosure title="查看已记录的 SHA-256"><code>{row.sha256}</code></OpsDisclosure>}
-    {!read.loading&&!read.error&&row.reconcileRef&&<ReceiptReconcile b={b} row={row} finish={message=>{
-     if(row.sha256)setNotice({id:row.id,sha:row.sha256,scope:context,message})
-     read.refresh()
-    }}/>}
-    {row.kind==='publication'&&notice?.id===row.id&&notice.sha===row.sha256&&notice.scope===context&&
-     !b.quarantined&&!b.synchronizing&&phase==='ready'&&<p role="status">{notice.message}</p>}
-    {!read.loading&&!read.error&&row.previewRef&&<ReceiptPreview b={b} row={row}/>}
-    {b.openFiles&&row.kind==='publication'&&row.status==='applied'&&row.sha256&&safeOutputPath(row.path)&&<Button variant="outline" size="sm" disabled={check.busy||b.quarantined} onClick={()=>void openReport(row)}>在「文件」页签打开报告</Button>}
-   </li>)}</ul>
-   <Feedback value={check.message}/>
-   {b.openFiles&&!publications.some(row=>row.status==='applied'&&row.sha256&&safeOutputPath(row.path))&&<Button variant="outline" size="sm" onClick={()=>b.openFiles?.()}>打开助手工作区文件</Button>}
+   <ReceiptItems b={b} read={read} rows={read.value.receipts} version={version} emptyText="暂无已留存回执。未取得证据的成果，不显示为已验真。"/>
   </Box>
-  <Box title="关联物理资产">
+  {hasAssetScope&&<Box title="关联物理资产">
    <ul className="cluskit-dock-rows">{read.value.assets.map(a=><li key={a.ref}><span>{a.name}</span><AssetTag state={a.state}/>
     <Button variant="outline" size="sm" aria-expanded={selected?.ref===a.ref} onClick={()=>setAsset(v=>v===a.ref?'':a.ref)}>查看详情</Button>
     {selected?.ref===a.ref&&<Identity b={b} asset={a}/>}</li>)}</ul>
@@ -846,8 +867,8 @@ function Receipts({b,version}:{b:DockBase;version:string}){
    <div className="cluskit-dock-actions"><Button variant="outline" size="sm" onClick={()=>b.open('cluskit-asset-topology')}>打开资产拓扑视图</Button>
     <Button variant="outline" size="sm" disabled={!b.canReference||b.synchronizing} onClick={b.reference}>补充任务</Button>
     <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button></div>
-  </Box>
-  <Trends b={b}/>
+  </Box>}
+  {hasAssetScope&&<Trends b={b}/>}
  </>
 }
 
@@ -1293,65 +1314,123 @@ function ConfigFirmware({b,o,openSection}:{b:DockBase;o:DockOverview;openSection
 const sectionNames=['概览与阶段','配置与固件','作业对账与锁','双覆盖与交付','回执与文件'] as const
 const noSubscription=()=>()=>{},noSnapshot=()=>null
 type Section=(typeof sectionNames)[number]
+function isGeneralTask(o:DockOverview|null):boolean{
+ return !!o&&o.task.kind==='general'&&!o.inspection&&!o.benchmark&&!o.incident&&!o.delivery&&!o.asset&&!o.hasExternalOperations
+}
+function matterSections(o:DockOverview|null):Section[]{
+ if(!o)return [...sectionNames]
+ const kind=o.task.kind
+ const showConfig=kind==='benchmark'||(!!o.benchmark&&kind!=='incident'&&kind!=='discovery')
+ const showJobs=!kind||kind==='benchmark'||kind==='pod_delivery'||!!o.benchmark||!!o.delivery||!!o.hasExternalOperations
+ const showCoverage=!kind||kind==='benchmark'||kind==='pod_delivery'||!!o.benchmark||!!o.delivery
+ return sectionNames.filter(s=>
+  s==='概览与阶段'||
+  s==='回执与文件'||
+  (s==='配置与固件'&&showConfig)||
+  (s==='作业对账与锁'&&showJobs)||
+  (s==='双覆盖与交付'&&showCoverage)
+ )
+}
+function taskHeading(o:DockOverview,task:TaskItem|undefined,prefix?:string){
+ const label=taskLabel({...o.task,anchorTurnId:null,updatedAt:0,
+  children:task&&task.id===o.task.id&&task.revision===o.task.revision&&task.controlRevision===o.task.controlRevision?task.children:[],
+  controlIntent:o.task.controlIntent==='pause'?'pause':o.task.controlIntent==='stop'?'stop':'run'})
+ const stamp=o.task.createdAt?(()=>{const d=new Date(o.task.createdAt!),pad=(n:number)=>String(n).padStart(2,'0')
+  return `${d.getMonth()+1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`})():undefined
+ const meta=[`#${o.task.id.slice(0,8)}`,prefix,o.execution?.triggerLabel,stamp].filter(Boolean).join(' · ')
+ return {title:task&&task.id===o.task.id?taskName(task):o.task.title,meta,label}
+}
 export function DockMatterPage({b}:{b:DockBase}){
  const [section,setSection]=useState<Section>('概览与阶段')
  const id=useId(),panelId=id+'-panel'
- const tab=(value:Section,n:number):SegmentedTab<Section>=>({label:value,value,id:id+'-tab-'+n,panelId})
- const tabs=[tab(sectionNames[0],0),...sectionNames.slice(1).map((value,n)=>tab(value,n+1))] as const
  const scope=useSyncExternalStore(b.assistantStore?.subscribe??noSubscription,b.assistantStore?.snapshot??noSnapshot,b.assistantStore?.snapshot??noSnapshot)
  const task=scope?.current===b.target.sessionId?scope.data?.items?.find(item=>item.id===b.target.taskId):undefined
  const sourceVersion=JSON.stringify([scope?.data?.bindingRevision,scope?.data?.recovery.generation,task?.revision,task?.controlRevision,task?.status,task?.controlIntent])
  const read=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target,sourceVersion)
  const current={...b,synchronizing:read.loading||read.error}
  const o=read.value
- const label=useMemo(()=>o?taskLabel({...o.task,anchorTurnId:null,updatedAt:0,
-   children:task&&task.id===o.task.id&&task.revision===o.task.revision&&task.controlRevision===o.task.controlRevision?task.children:[],
-   controlIntent:o.task.controlIntent==='pause'?'pause':o.task.controlIntent==='stop'?'stop':'run'}):undefined,[o,task])
- const stamp=o?.task.createdAt?(()=>{const d=new Date(o.task.createdAt!),pad=(n:number)=>String(n).padStart(2,'0')
-  return `${d.getMonth()+1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`})():undefined
- const meta=o?[`#${o.task.id.slice(0,8)}`,o.execution?.triggerLabel,stamp].filter(Boolean).join(' · '):''
- const specialist=!!o&&(o.task.kind!=='general'||o.task.scope!=='general'||!!o.execution||!!o.inspection||!!o.benchmark||!!o.incident||!!o.delivery||!!o.discovery||!!o.asset)
- if(o&&!specialist)return <DockGeneralTaskPage b={current}/>
+ const heading=useMemo(()=>o?taskHeading(o,task):undefined,[o,task])
+ const sections=useMemo(()=>matterSections(o),[o])
+ const activeSection:Section=sections.includes(section)?section:'概览与阶段'
+ const tab=(value:Section,n:number):SegmentedTab<Section>=>({label:value,value,id:id+'-tab-'+n,panelId})
+ const tabs=[tab(sections[0]!,0),...sections.slice(1).map((value,n)=>tab(value,n+1))] as const
+ if(o&&isGeneralTask(o))return <DockGeneralTaskPage b={current} overview={o} onRefresh={read.refresh}/>
  return <>
-  {o&&<header className="cluskit-dock-heading cluskit-dock-heading-split">
+  {o&&heading&&<header className="cluskit-dock-heading cluskit-dock-heading-split">
    <div className="cluskit-dock-heading-main">
-    <h2 title={o.task.id}>{task&&task.id===o.task.id?taskName(task):o.task.title}</h2>
-    <small>{meta}</small>
+    <h2 title={o.task.id}>{heading.title}</h2>
+    <small>{heading.meta}</small>
    </div>
-   {label&&<Tag label={label.text} tone={label.tone}/>}
+   <Tag label={heading.label.text} tone={heading.label.tone}/>
   </header>}
-  <SegmentedTabs size="sm" items={tabs} label="事项详情" className="cluskit-dock-nav" value={section} onChange={setSection}/>
+  <SegmentedTabs size="sm" items={tabs} label="事项详情" className="cluskit-dock-nav" value={activeSection} onChange={setSection}/>
   {o&&read.error&&<Wait read={read}/>}
-  <div role="tabpanel" id={panelId} aria-labelledby={id+'-tab-'+sectionNames.indexOf(section)}>
-   {!o?<Wait read={read}/>:section==='概览与阶段'?<Overview b={current} o={o} refresh={read.refresh} openSection={setSection} label={label!}/>
-    :section==='配置与固件'?<ConfigFirmware b={current} o={o} openSection={setSection}/>
-    :section==='作业对账与锁'?<Jobs b={current} o={o} refresh={read.refresh}/>
-    :section==='双覆盖与交付'?<Coverage b={current} o={o} refresh={read.refresh}/>
-    :<Receipts b={current} version={JSON.stringify([sourceVersion,task?.accepted,task?.updatedAt])}/>}
+  <div role="tabpanel" id={panelId} aria-labelledby={id+'-tab-'+sections.indexOf(activeSection)}>
+   {!o?<Wait read={read}/>:activeSection==='概览与阶段'?<Overview b={current} o={o} refresh={read.refresh} openSection={setSection} label={heading!.label} hasJobsTab={sections.includes('作业对账与锁')}/>
+    :activeSection==='配置与固件'?<ConfigFirmware b={current} o={o} openSection={setSection}/>
+    :activeSection==='作业对账与锁'?<Jobs b={current} o={o} refresh={read.refresh}/>
+    :activeSection==='双覆盖与交付'?<Coverage b={current} o={o} refresh={read.refresh}/>
+    :<Receipts b={current} o={o} version={JSON.stringify([sourceVersion,task?.accepted,task?.updatedAt])}/>}
   </div>
  </>
 }
 
 const generalTabNames=['概览与进展','产出与报告','审计与回执'] as const
-/** 未知/通用任务 3-Tab 视图（docs/UI/28 右）：读取 dockOverview / dockReceipts 真实数据。 */
-export function DockGeneralTaskPage({b}:{b:DockBase}){
- const [tab,setTab]=useState<(typeof generalTabNames)[number]>('概览与进展')
- const id=useId()
- const read=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target)
- const receipts=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target)
- const o=read.value
- const files=(receipts.value?.receipts??[]).filter(r=>r.path)
- const openFile=(path:string)=>{if(safeOutputPath(path))b.openFiles?.(path)}
+type GeneralTab=(typeof generalTabNames)[number]
+/** 未知/通用任务 3-Tab 视图（docs/UI/28 右）：读取 dockOverview / runtimeTask / dockReceipts 真实数据。 */
+export function DockGeneralTaskPage({b,overview,onRefresh}:{b:DockBase;overview?:DockOverview;onRefresh?:()=>void}){
+ const [tab,setTab]=useState<GeneralTab>('概览与进展')
+ const [writes,setWrites]=useState(0)
+ const id=useId(),panelId=id+'-gp'
+ const scope=useSyncExternalStore(b.assistantStore?.subscribe??noSubscription,b.assistantStore?.snapshot??noSnapshot,b.assistantStore?.snapshot??noSnapshot)
+ const task=scope?.current===b.target.sessionId?scope.data?.items?.find(item=>item.id===b.target.taskId):undefined
+ const sourceVersion=JSON.stringify([scope?.data?.bindingRevision,scope?.data?.recovery.generation,task?.revision,task?.controlRevision,task?.status,task?.controlIntent])
+ const read=useRead<DockOverview>({...b,visible:b.visible&&!overview},'cluskit.ui/dockOverview',b.target,sourceVersion)
+ const o=overview??read.value
+ const refresh=onRefresh??read.refresh
+ const current={...b,synchronizing:b.synchronizing||(!overview&&(read.loading||read.error))||writes>0}
+ const receiptVersion=JSON.stringify([sourceVersion,task?.accepted,task?.updatedAt,o?.recoveryGeneration,o?.task.revision,o?.task.status])
+ const receipts=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target,receiptVersion)
+ const heading=useMemo(()=>o?taskHeading(o,task,'通用任务'):undefined,[o,task])
+ const runtimeCall=useMemo(()=>runtimeDockCall(<T,>(method:Parameters<RuntimeCall>[0],request:object,signal?:AbortSignal)=>b.call<T>('cluskit.ui/'+method as `cluskit.ui/${UiMethod}`,request,signal),refresh,change=>setWrites(value=>value+change)),[b.call,refresh])
+ const ctl=useTaskControl(current,o??{task:{id:b.target.taskId,title:'',kind:'general',status:'active',reason:'',accepted:false,revision:1,controlRevision:1,controlIntent:'run',scope:'global'},recoveryGeneration:0},refresh)
+ const tabItem=(value:GeneralTab,n:number):SegmentedTab<GeneralTab>=>({label:value,value,id:id+'-g'+n,panelId})
+ const tabs=[tabItem(generalTabNames[0],0),...generalTabNames.slice(1).map((value,n)=>tabItem(value,n+1))] as const
+ const allReceipts=receipts.value?.receipts??[]
+ const publications=allReceipts.filter(r=>r.kind==='publication'||!!r.path)
  return <section className="cluskit-dock-general" aria-label="通用任务详情">
-  {!o?<Wait read={read}/>:<header className="cluskit-dock-heading"><h2>{o.task.title}</h2><small>通用任务 · {o.task.kind} · 未绑定固定领域 · 通用 3 页签视图</small></header>}
-  <SegmentedTabs size="sm" label="通用任务详情" value={tab} onChange={setTab}
-   items={generalTabNames.map((label,n)=>({label,value:label,id:id+'-g'+n,panelId:id+'-gp'+n})) as never}/>
-  {tab==='概览与进展'&&<div role="tabpanel"><h4>受托目标与执行过程</h4><p>任务：{o?.task.title??'—'} · 状态 {o?.task.status??'—'} · {o?.task.reason??''}</p></div>}
-  {tab==='产出与报告'&&<div role="tabpanel"><h4>摘要与可校验产出</h4><p>任务产出的 Markdown / CSV 报告与用户附带的日志文件均在此处集中管理。</p>
-   {files.length?files.map(r=><p key={r.id}><code>{r.path}</code> <Button size="sm" variant="outline" onClick={()=>openFile(r.path!)}>在「文件」页签打开</Button></p>):<p>暂无已留存产出。</p>}</div>}
-  {tab==='审计与回执'&&<div role="tabpanel"><h4>只读工具记录与输入材料</h4><p>清楚标注读取的是「UModel 观测缓存（何时采样）」还是「现场 MCP 实时查询」。</p>
-   {(receipts.value?.receipts??[]).slice(0,20).map(r=><p key={r.id}>{r.kind} · {r.label} · {r.status}</p>)}
-   <p>UModel 缓存读（带 sampled_at）· 现场 MCP 实时查询由 configGatherLive 单独触发。</p></div>}
-  <p>引用目标：{b.target.taskId}</p>
+  {!o||!heading?<Wait read={read}/>:<>
+   <header className="cluskit-dock-heading cluskit-dock-heading-split">
+    <div className="cluskit-dock-heading-main">
+     <h2 title={o.task.id}>{heading.title}</h2>
+     <small>{heading.meta}</small>
+    </div>
+    <Tag label={heading.label.text} tone={heading.label.tone}/>
+   </header>
+   <SegmentedTabs size="sm" label="通用任务详情" className="cluskit-dock-nav" value={tab} onChange={setTab} items={tabs}/>
+   <div role="tabpanel" id={panelId} aria-labelledby={id+'-g'+generalTabNames.indexOf(tab)}>
+    {tab==='概览与进展'&&<>
+     {o.execution&&<Box title="触发与授权">
+      <Fields rows={[['触发来源',o.execution.triggerLabel],['执行依据',o.execution.basisLabel],['目标范围',o.execution.scopeLabel]]}/>
+     </Box>}
+     <Box title="事项摘要与控制" aside={heading.label.secondary&&<Tag label={heading.label.secondary} tone="amber"/>}>
+      <TaskSummaryControls b={current} o={o} current={task} ctl={ctl} extraRows={[['任务类型','通用任务（非固定领域）']]}/>
+     </Box>
+     <Box title="受托目标与执行过程">
+      <Info>通用任务按对话委托或只读查询推进，不加载配置/固件/压测/交付等专精空壳页签。</Info>
+      <Fields rows={[['当前状态',o.task.reason||o.task.status],['引用目标',<code>{b.target.taskId}</code>]]}/>
+     </Box>
+     <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
+    </>}
+    {tab==='产出与报告'&&<Box title="摘要与可校验产出">
+     <Info>任务产出的 Markdown / CSV 报告与可校验工作区文件均在此处集中管理。</Info>
+     <ReceiptItems b={current} read={receipts} rows={publications} version={receiptVersion} emptyText="暂无已留存产出。"/>
+    </Box>}
+    {tab==='审计与回执'&&<Box title="只读工具记录与审计回执">
+     <Info>清楚标注读取的是「UModel 观测缓存（带 sampled_at）」还是「现场 MCP 实时查询」（实时采集由显式采集动作单独触发）。</Info>
+     <ReceiptItems b={current} read={receipts} rows={allReceipts} version={receiptVersion} emptyText="暂无已留存审计或回执记录。" showWorkspaceFallback={false}/>
+    </Box>}
+   </div>
+  </>}
  </section>
 }

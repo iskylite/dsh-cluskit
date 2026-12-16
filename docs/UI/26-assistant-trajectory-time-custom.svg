@@ -274,10 +274,10 @@
 <circle cx="336" cy="1090" r="4" fill="white" stroke="#AFB9C7" stroke-width="1.55"/>
 <rect x="360" y="1078.5" width="68" height="23" rx="7" fill="#F1EFFB"/>
 <text x="394" y="1094.3" font-size="12" fill="#7064B7" font-weight="500" text-anchor="middle">Router</text>
-<text x="443" y="1095" font-size="14" fill="#0F1115" font-weight="400" text-anchor="start">识别为普通问答，未创建任务</text>
-<text x="911" y="1094" font-size="11.5" fill="#777F89" font-weight="400" text-anchor="end" class="mono">—</text>
-<rect x="933" y="1079" width="78" height="22" rx="11" fill="#F1F3F5"/>
-<text x="972" y="1094.3" font-size="12" fill="#61666B" font-weight="500" text-anchor="middle">直接回答</text>
+<text x="443" y="1095" font-size="14" fill="#0F1115" font-weight="400" text-anchor="start">路由提案 · 分派对话</text>
+<text x="911" y="1094" font-size="11.5" fill="#777F89" font-weight="400" text-anchor="end" class="mono">未建任务</text>
+<rect x="933" y="1079" width="78" height="22" rx="11" fill="#F1EFFB"/>
+<text x="972" y="1094.3" font-size="12" fill="#7064B7" font-weight="500" text-anchor="middle">已提案</text>
 <text x="315" y="1150" font-size="11.9" fill="#777F89" font-weight="400" text-anchor="end" class="mono">09:31:05</text>
 <circle cx="336" cy="1146" r="7.5" fill="white"/>
 <circle cx="336" cy="1146" r="4" fill="#158054" stroke="#158054" stroke-width="1.55"/>

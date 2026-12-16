@@ -56,7 +56,7 @@ export interface DockInspection {
  inputSummary:string
  nodes:DockInspectionNode[]
 }
-export interface DockOverview {task:DockTask;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;recoveryGeneration:number}
+export interface DockOverview {task:DockTask;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
 export type ReceiptPreviewRef={acceptanceId:string;bindingRevision:number;generation:number;sha256:string}&(
  {kind:'artifact';publicationId:string;artifactId:string}|{kind:'report';reportId:string;runId:string})
 export interface DockReceipt {reconcileRef?:import('@cluskit/plugin-rsi-eval').PublicationCheck;previewRef?:ReceiptPreviewRef;id:string;kind:'external_review'|'effect'|'acceptance'|'publication'|'measurement'|'physical_hold';label:string;status:string;at:number;sha256?:string;path?:string;objectRef?:string;operationId?:string}

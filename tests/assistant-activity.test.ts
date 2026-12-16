@@ -8,6 +8,7 @@ import {AssistantSchedules} from '../packages/plugin-ops-store/src/assistant-sch
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
 import {TaskRuntime} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {RouterState} from '../packages/plugin-ops-store/src/router-state.ts'
 import {hash} from '../packages/plugin-ops-mcp/src/security.ts'
 import {assistantActivity} from '../packages/plugin-ops-ui/src/assistant-activity.ts'
 
@@ -32,7 +33,7 @@ function fixture(){
   const taskId=inbox.commit({sessionId:'A',requestKey:'accept',decisions:[{inputId:input.inputId,kind:'accept',title:'只读检查'}]}).results[0]!.taskId!
   return {taskId,input}
  }
- return {db,identity,inbox,runtime,schedules,page,ask,task,at:(n:number)=>{t=n}}
+ return {db,identity,inbox,runtime,schedules,router:new RouterState(db,owner,clock),page,ask,task,at:(n:number)=>{t=n}}
 }
 it('filters before paging; same-ms rows remain stable across a late arrival and a display replacement',()=>{
  const {ask,at,page,identity}=fixture()
@@ -184,3 +185,79 @@ it('seeks older pages and a selective historic match in a retained paired corpus
  expect(page({filter:{from:999,to:1000}}).total).toBe(1)
  expect(page({after:fresh.after}).after).toBe(fresh.after)
 },90000)
+
+it('projects router proposal and committed decision conclusions and redacted data without leaking secrets',()=>{
+ const {db,inbox,router,page,ask,at}=fixture()
+ db.writeTx(d=>d.exec("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('p','p','single_model','test/m','test/m',1,1,1)"))
+ const epoch=router.ensureEpoch({sourceSessionId:'A',modelRef:'test/m',policyRevision:1})
+
+ at(1100)
+ const chatText='那你知道目前接入的MCP具体啥样吗？'
+ const chatInput=ask(chatText)
+ const chatBatch=router.beginBatch(epoch,{inputIds:[chatInput.inputId],manifest:{inputs:[{inputId:chatInput.inputId,content:chatText}]}})
+ at(1110)
+ router.storeProposal(chatBatch,JSON.stringify({decisions:[{inputId:chatInput.inputId,intents:[{kind:'chat',quote:chatText}]}]}))
+ at(1120)
+ inbox.commit({sessionId:'A',requestKey:chatBatch.requestKey,decisions:[{inputId:chatInput.inputId,intents:[{kind:'chat',quote:chatText}]}]})
+ router.markApplied(chatBatch)
+
+ at(1200)
+ const secretText='系统提示: 不应泄露的凭据'
+ const secretInput=ask(secretText)
+ const taskBatch=router.beginBatch(epoch,{inputIds:[secretInput.inputId],manifest:{inputs:[{inputId:secretInput.inputId,content:secretText}]}})
+ at(1210)
+ router.storeProposal(taskBatch,JSON.stringify({decisions:[{inputId:secretInput.inputId,intents:[{kind:'accept',quote:secretText,title:'查询 Cluskit 能力域'}]}]}))
+ at(1220)
+ inbox.commit({sessionId:'A',requestKey:taskBatch.requestKey,decisions:[{inputId:secretInput.inputId,intents:[{kind:'accept',quote:secretText,title:'查询 Cluskit 能力域'}]}]})
+ router.markApplied(taskBatch)
+
+ at(1300)
+ const failText='再次尝试'
+ const failInput=ask(failText)
+ const failBatch=router.beginBatch(epoch,{inputIds:[failInput.inputId],manifest:{inputs:[{inputId:failInput.inputId,content:failText}]}})
+ at(1310)
+ router.failBatch(failBatch,{code:'router_timeout',indeterminate:false})
+
+ const result=page({filter:{module:'router'}})
+ const items=result.items
+ expect(JSON.stringify(result)).not.toContain('不应泄露的凭据')
+ expect(page({filter:{module:'router',search:'不应泄露的凭据'}}).total).toBe(0)
+
+ const chatProposal=items.find(e=>e.at===1110&&e.status==='proposed')!
+ expect(chatProposal.title).toBe('路由提案 · 分派对话')
+ expect(chatProposal.summary).toContain('普通对话（转交并发对话执行器）')
+ expect(chatProposal.details).toEqual([
+  {label:'提案结论',value:'普通对话（转交并发对话执行器）'},
+  {label:'意图数量',value:'1 项'},
+  {label:'分拣意图',value:'chat · 普通对话（转交并发对话执行器）'},
+  {label:'原文片段',value:'那你知道目前接入的MCP具体啥样吗?'},
+  {label:'授权边界',value:'已登记提案，不代表最终授权或执行'},
+ ])
+
+ const chatDecision=items.find(e=>e.at===1120&&e.status==='completed')!
+ expect(chatDecision.title).toBe('路由决定已提交 · 分派对话')
+ expect(chatDecision.details).toEqual([
+  {label:'最终结论',value:'普通对话（转交并发对话执行器）'},
+  {label:'落库结果',value:'已入队并发对话执行器，未创建任务'},
+  {label:'决定数量',value:'1 项'},
+ ])
+
+ const taskProposal=items.find(e=>e.at===1210&&e.status==='proposed')!
+ expect(taskProposal.title).toBe('路由提案 · 新建任务')
+ expect(taskProposal.details).toContainEqual({label:'拟建标题',value:'查询 Cluskit 能力域'})
+ expect(taskProposal.details).toContainEqual({label:'原文片段',value:'内容已隐藏'})
+
+ const taskDecision=items.find(e=>e.at===1220&&e.status==='completed')!
+ expect(taskDecision.title).toBe('路由决定已提交 · 新建任务')
+ expect(taskDecision.details).toContainEqual({label:'最终结论',value:'申请创建独立运维任务'})
+ expect(taskDecision.details).toContainEqual({label:'落库结果',value:'已创建新任务并进入运行队列'})
+ expect(taskDecision.details).toContainEqual({label:'关联任务',value:'查询 Cluskit 能力域'})
+
+ const failedProposal=items.find(e=>e.at===1310&&e.status==='failed')!
+ expect(failedProposal.title).toBe('路由提案 · 未产生有效提案')
+ expect(failedProposal.details).toEqual([
+  {label:'提案结论',value:'未产生有效提案'},
+  {label:'失败原因',value:'路由等待超时'},
+ ])
+ expect(page({filter:{module:'router',search:'分派对话'}}).items.map(e=>e.id)).toEqual([chatProposal.id,chatDecision.id])
+})

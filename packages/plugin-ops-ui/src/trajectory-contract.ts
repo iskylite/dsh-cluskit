@@ -9,9 +9,11 @@ export type AssistantActivityFilter={
  source?:ActivitySource;module?:ActivityModule;status?:ActivityStatus;search?:string;view?:'all'|'pending'|'exception'
 }
 export type AssistantActivityQuery={sessionId:string;filter?:AssistantActivityFilter;before?:string;after?:string;selectedId?:string}
+export type AssistantActivityDetail={label:string;value:string}
 export type AssistantActivityEvent={
  id:string;at:number;occurredAt?:number;module:ActivityModule;source:ActivitySource;status:ActivityStatus
- title:string;summary:string;taskId?:string;taskTitle?:string;scheduleId?:string;batchId?:string
+ title:string;summary:string;details?:AssistantActivityDetail[]
+ taskId?:string;taskTitle?:string;scheduleId?:string;batchId?:string
  operationId?:string;receiptId?:string;inputId?:string;messageId?:string
 }
 export type AssistantActivityOptions={

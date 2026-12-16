@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {conversationText} from './assistant-public-reply.ts'
-import type {ActivityModule,ActivityStatus,AssistantActivityFilter,AssistantActivityEvent as Event,AssistantActivityOptions} from './trajectory-contract.ts'
+import type {ActivityModule,ActivityStatus,AssistantActivityDetail,AssistantActivityFilter,AssistantActivityEvent as Event,AssistantActivityOptions} from './trajectory-contract.ts'
 
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 type Link=Omit<Event,'id'|'at'|'module'|'status'|'title'|'summary'>
@@ -14,15 +14,186 @@ function visible(body:unknown,fallback:string){
  if(!s||/password|token|secret|bearer|authorization|cookie|api.?key|private.?key|凭据|口令|密码|密钥|令牌|系统提示|system.?prompt|developer.?message|reasoning|<\/?think|tool.?args|payload|ssh:\/\/|:\/\/\S+@|[\x00-\x1f]/iu.test(s))return fallback
  return Array.from(s).slice(0,160).join('')+(Array.from(s).length>160?'…':'')
 }
+const intentLabels:Record<string,{short:string;detail:string;outcome:string}>={
+ chat:{short:'分派对话',detail:'普通对话（转交并发对话执行器）',outcome:'已入队并发对话执行器，未创建任务'},
+ reply:{short:'直接回复',detail:'直接给出简短答复',outcome:'已登记直接回复，未创建任务'},
+ clarify:{short:'追问澄清',detail:'信息不足或存在歧义，向用户追问澄清',outcome:'已登记追问提示，等待用户补充'},
+ accept:{short:'新建任务',detail:'申请创建独立运维任务',outcome:'已创建新任务并进入运行队列'},
+ attach:{short:'补充材料',detail:'向已有任务补充材料',outcome:'已向目标任务附加补充材料'},
+ revise:{short:'修订任务',detail:'修订已有任务要求',outcome:'已更新目标任务要求'},
+ control:{short:'控制任务',detail:'调整已有任务运行状态',outcome:'已提交任务控制指令'},
+ query:{short:'查询回执',detail:'基于已核实快照查询回执',outcome:'已返回核实后的查询回执'},
+ answer:{short:'答复问题',detail:'提交待办问题答复',outcome:'已提交待办问题答复'},
+ ignore:{short:'忽略请求',detail:'不触发操作',outcome:'已忽略本条输入，未触发操作'},
+ unavailable:{short:'未能处理',detail:'暂不可用或未能处理',outcome:'暂未能处理，已保留原输入'},
+}
+const controlLabels:Record<string,string>={run:'恢复运行',pause:'暂停任务',stop:'停止任务'}
+const routerErrorLabels:Record<string,string>={
+ router_timeout:'路由等待超时',
+ router_truncated:'模型输出达到上限被截断',
+ router_invalid_tool_result:'工具调用结果异常',
+ router_no_valid_proposal:'模型未返回有效结构化提案',
+ router_input_budget:'输入与上下文超出模型上限',
+ ops_physical_wire_unavailable:'所选模型尚未配置完成或凭证不可用',
+ ops_physical_wire_detached:'模型连接已断开',
+ ops_physical_wire_budget_exceeded:'模型调用超出预算限制',
+ stale_router_proposal:'提案写入时批次已失效',
+ router_rotation_needed:'路由上下文达到上限并触发轮转',
+ proposal_unavailable:'提案内容未通过宿主核验',
+ stored_proposal_unavailable:'恢复的提案未通过宿主核验',
+ stored_proposal_validation_failed:'恢复的提案校验失败',
+}
+const batchStateLabels:Record<string,string>={
+ prepared:'等待路由处理',
+ result_stored:'已记录提案，待提交',
+ committed:'已提交路由决定',
+}
+function parseJson(raw:unknown):unknown{
+ if(typeof raw!=='string'||!raw.trim())return undefined
+ try{return JSON.parse(raw)}catch{return undefined}
+}
+function routeModelLabel(routeRef:unknown){
+ if(typeof routeRef!=='string'||!routeRef.trim())return undefined
+ if(routeRef.startsWith('[')){
+  const parsed=parseJson(routeRef)
+  if(Array.isArray(parsed)&&typeof parsed[0]==='string'&&typeof parsed[1]==='string'){
+   const base=`${parsed[0]} / ${parsed[1]}`
+   return visible(typeof parsed[2]==='string'&&parsed[2]?`${base}（推理：${parsed[2]}）`:base,'')||undefined
+  }
+ }
+ const slash=routeRef.indexOf('/')
+ const raw=slash>0?`${routeRef.slice(0,slash)} / ${routeRef.slice(slash+1)}`:routeRef
+ return visible(raw,'')||undefined
+}
+function describeIntent(intent:{kind?:unknown;benchmarkDraft?:unknown;controlIntent?:unknown}){
+ const kind=typeof intent.kind==='string'?intent.kind:''
+ if(kind==='accept'&&intent.benchmarkDraft===true){
+  return {short:'基准草案',detail:'申请基准测试草案（待人工确认）',outcome:'已生成待确认基准草案，尚未执行'}
+ }
+ if(kind==='control'&&typeof intent.controlIntent==='string'&&controlLabels[intent.controlIntent]){
+  const label=controlLabels[intent.controlIntent]!
+  return {short:label,detail:`控制已有任务（${label}）`,outcome:`已提交任务控制指令（${label}）`}
+ }
+ return intentLabels[kind]??{short:'未识别意图',detail:'未识别分拣类型',outcome:'已记录处理结果'}
+}
+function safeText(value:unknown){
+ return visible(value,'内容已隐藏')
+}
+function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unknown,tasks:Map<string,string>){
+ const failed=error!==null&&error!==undefined
+ const stale=staleReason!==null&&staleReason!==undefined
+ const parsed=parseJson(rawText) as {decisions?:unknown[];reply?:unknown}|undefined
+ const rawDecisions=Array.isArray(parsed?.decisions)?parsed.decisions:[]
+ type RawIntent={kind?:unknown;quote?:unknown;title?:unknown;reply?:unknown;taskId?:unknown;controlIntent?:unknown;querySnapshotId?:unknown;benchmarkDraft?:unknown;materialIds?:unknown}
+ const intents:RawIntent[]=[]
+ for(const d of rawDecisions){
+  if(!d||typeof d!=='object')continue
+  const item=d as {intents?:unknown[];kind?:unknown}
+  if(Array.isArray(item.intents)){
+   for(const sub of item.intents)if(sub&&typeof sub==='object')intents.push(sub as RawIntent)
+  }else if(typeof item.kind==='string'){
+   intents.push(item as RawIntent)
+  }
+ }
+ const described=intents.map(intent=>({intent,info:describeIntent(intent)}))
+ const uniqueShort=[...new Set(described.map(x=>x.info.short))]
+ const uniqueDetail=[...new Set(described.map(x=>x.info.detail))]
+ const details:AssistantActivityDetail[]=[]
+ if(failed){
+  const code=typeof error==='string'?error:''
+  const reason=routerErrorLabels[code]??'路由模型未产生有效提案'
+  details.push({label:'提案结论',value:'未产生有效提案'})
+  details.push({label:'失败原因',value:reason})
+  return {title:'路由提案 · 未产生有效提案',summary:`未产生有效提案（${reason}）。`,details}
+ }
+ const conclusion=uniqueDetail.length?uniqueDetail.join('；'):'未包含可解析意图'
+ details.push({label:'提案结论',value:conclusion})
+ if(stale){
+  const reason=typeof staleReason==='string'?(routerErrorLabels[staleReason]??'批次状态已变更，提案作废'):'提案已失效'
+  details.push({label:'失效说明',value:reason})
+ }
+ if(intents.length)details.push({label:'意图数量',value:`${intents.length} 项`})
+ described.slice(0,4).forEach(({intent,info},idx)=>{
+  const prefix=described.length>1?`意图 ${idx+1}`:'分拣意图'
+  details.push({label:prefix,value:`${typeof intent.kind==='string'?intent.kind:'unknown'} · ${info.detail}`})
+  if(typeof intent.title==='string'&&intent.title.trim())details.push({label:'拟建标题',value:safeText(intent.title)})
+  if(typeof intent.taskId==='string'&&tasks.has(intent.taskId))details.push({label:'目标任务',value:tasks.get(intent.taskId)!})
+  if(typeof intent.quote==='string'&&intent.quote.trim())details.push({label:'原文片段',value:safeText(intent.quote)})
+  if(typeof intent.reply==='string'&&intent.reply.trim())details.push({label:'拟定回复',value:safeText(intent.reply)})
+  if(Array.isArray(intent.materialIds)&&intent.materialIds.length)details.push({label:'附带材料',value:`${intent.materialIds.length} 份`})
+  if(typeof intent.querySnapshotId==='string'&&intent.querySnapshotId)details.push({label:'查询快照',value:'已关联可信回执快照'})
+ })
+ if(described.length>4)details.push({label:'其余意图',value:`另有 ${described.length-4} 项未展开`})
+ details.push({label:'授权边界',value:stale?'本次提案已失效，未采纳':'已登记提案，不代表最终授权或执行'})
+ if(stale){
+  const title=uniqueShort.length?`路由提案 · ${uniqueShort.join(' / ')}（已失效）`:'路由提案 · 本次提案已失效'
+  const summary=uniqueDetail.length?`提案结论：${conclusion}；本次提案已失效，未予采纳。`:'本次提案已失效。'
+  return {title,summary,details}
+ }
+ const title=uniqueShort.length?`路由提案 · ${uniqueShort.join(' / ')}`:'路由提案'
+ const summary=uniqueDetail.length?`提案结论：${conclusion}（共 ${intents.length} 项意图）。已登记提案，不代表授权。`:'已登记提案，不代表授权。'
+ return {title,summary,details}
+}
+function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>){
+ const parsed=parseJson(resultsJson)
+ type RawResult={kind?:unknown;taskId?:unknown;revision?:unknown;controlRevision?:unknown}
+ const results=Array.isArray(parsed)?parsed.filter((x):x is RawResult=>Boolean(x&&typeof x==='object')):[]
+ if(!results.length){
+  return {title:'路由决定已提交',summary:'仅表示路由处理完成。',details:[{label:'最终结论',value:'路由处理完成'}]}
+ }
+ const described=results.map(res=>({res,info:describeIntent({kind:res.kind})}))
+ const uniqueShort=[...new Set(described.map(x=>x.info.short))]
+ const uniqueOutcome=[...new Set(described.map(x=>x.info.outcome))]
+ const details:AssistantActivityDetail[]=[
+  {label:'最终结论',value:[...new Set(described.map(x=>x.info.detail))].join('；')},
+  {label:'落库结果',value:uniqueOutcome.join('；')},
+  {label:'决定数量',value:`${results.length} 项`},
+ ]
+ for(const {res} of described.slice(0,4)){
+  if(typeof res.taskId==='string'&&tasks.has(res.taskId))details.push({label:'关联任务',value:tasks.get(res.taskId)!})
+  if(typeof res.revision==='number'||typeof res.controlRevision==='number'){
+   details.push({label:'任务版本',value:`内容 v${typeof res.revision==='number'?res.revision:'-'} / 控制 v${typeof res.controlRevision==='number'?res.controlRevision:'-'}`})
+  }
+ }
+ return {
+  title:`路由决定已提交 · ${uniqueShort.join(' / ')}`,
+  summary:`宿主已核验并提交：${uniqueOutcome.join('；')}。仅表示路由处理完成。`,
+  details,
+ }
+}
+function summarizeRouterCharge(state:unknown,provider:unknown,model:unknown,reservedTokens:unknown,usageJson:unknown){
+ const details:AssistantActivityDetail[]=[]
+ if(typeof provider==='string'&&typeof model==='string'&&provider&&model){
+  const modelText=visible(`${provider} / ${model}`,'')
+  if(modelText)details.push({label:'调用模型',value:modelText})
+ }
+ details.push({label:'用量状态',value:state==='known'?'已有实际用量记录':state==='unknown'?'实际用量未确认':'仅登记了预算'})
+ if(typeof reservedTokens==='number'&&Number.isSafeInteger(reservedTokens)&&reservedTokens>0){
+  details.push({label:'预算预留',value:`${reservedTokens.toLocaleString('en-US')} tokens`})
+ }
+ const usage=parseJson(usageJson) as {inputTokens?:unknown;outputTokens?:unknown;totalTokens?:unknown;input?:unknown;output?:unknown;total?:unknown}|undefined
+ if(usage&&typeof usage==='object'){
+  const input=typeof usage.inputTokens==='number'?usage.inputTokens:typeof usage.input==='number'?usage.input:undefined
+  const output=typeof usage.outputTokens==='number'?usage.outputTokens:typeof usage.output==='number'?usage.output:undefined
+  const total=typeof usage.totalTokens==='number'?usage.totalTokens:typeof usage.total==='number'?usage.total:undefined
+  const parts=[
+   input!==undefined?`输入 ${input.toLocaleString('en-US')}`:undefined,
+   output!==undefined?`输出 ${output.toLocaleString('en-US')}`:undefined,
+   total!==undefined?`总计 ${total.toLocaleString('en-US')}`:undefined,
+  ].filter(Boolean)
+  if(parts.length)details.push({label:'实际用量',value:`${parts.join(' · ')} tokens`})
+ }
+ return details
+}
 
 // Projection only: never acquire a lease, call a provider or backfill Session.
 // Explicit ownership, never time proximity, shared endpoint or same task title.
 export function activityFacts(tx:Tx,assistantId:string){
  const contexts=new Map<string,Link[]>(), related=new WeakMap<Event,Link[]>()
  const events:Event[]=[],options:AssistantActivityOptions={tasks:[],schedules:[],batches:[]}
- const event=(key:string,at:unknown,module:ActivityModule,status:ActivityStatus,title:string,summary:string,link:Link,run?:string)=>{
+ const event=(key:string,at:unknown,module:ActivityModule,status:ActivityStatus,title:string,summary:string,link:Link,run?:string,details?:AssistantActivityDetail[])=>{
   if(!ms(at))return
-  const item={...link,id:key.slice(0,2)+'-'+digest(assistantId,key),at,module,status,title,summary}
+  const item={...link,id:key.slice(0,2)+'-'+digest(assistantId,key),at,module,status,title,summary,...details?.length?{details}:{}}
   events.push(item)
   if(run){
    const links=contexts.get(run)??[]
@@ -230,28 +401,44 @@ export function activityFacts(tx:Tx,assistantId:string){
   return {source:group.every(x=>x.source===first.source)?first.source:'unknown',
    ...group.every(x=>x.taskId===first.taskId)?task(first.taskId):{}}
  }
- for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at
+ for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at,b.state,b.route_ref,b.policy_revision,d.results_json,
+   (SELECT count(*) FROM assistant_route_batch_inputs bi WHERE bi.batch_id=eb.batch_id) AS input_count
   FROM router_epoch_batches eb JOIN assistant_route_batches b ON b.batch_id=eb.batch_id
-  JOIN assistant_router_owners o ON o.router_id=eb.epoch_id WHERE o.assistant_id=?`).all(assistantId)){
+  JOIN assistant_router_owners o ON o.router_id=eb.epoch_id
+  LEFT JOIN assistant_decisions d ON d.request_key=b.request_key AND d.session_id=b.session_id
+  WHERE o.assistant_id=?`).all(assistantId)){
   const link=route(r.epoch_id,r.batch_id)
   if(!link)continue
-  event('10'+r.batch_id,r.created_at,'router','registered','请求进入路由','已登记本批请求。',link)
-  event('13'+r.batch_id,r.committed_at,'router','completed','路由决定已提交','仅表示路由处理完成。',link)
+  const count=Number(r.input_count??0)
+  const routeLabel=routeModelLabel(r.route_ref)
+  const batchDetails:AssistantActivityDetail[]=[
+   {label:'批次输入',value:`${count} 条消息`},
+   ...routeLabel?[{label:'路由模型',value:routeLabel}]:[],
+   {label:'策略版本',value:`v${String(r.policy_revision??'-')}`},
+   {label:'当前状态',value:batchStateLabels[String(r.state)]??'已登记'},
+  ]
+  event('10'+r.batch_id,r.created_at,'router','registered','请求进入路由',`已登记本批请求（共 ${count} 条输入）。`,link,undefined,batchDetails)
+  const decision=summarizeRouterDecision(r.results_json,tasks)
+  event('13'+r.batch_id,r.committed_at,'router','completed',decision.title,decision.summary,link,undefined,decision.details)
  }
- for(const r of tx.prepare(`SELECT p.proposal_id,p.epoch_id,p.batch_id,p.stored_at,p.error IS NOT NULL AS failed,p.stale_reason IS NOT NULL AS stale
+ for(const r of tx.prepare(`SELECT p.proposal_id,p.epoch_id,p.batch_id,p.stored_at,p.raw_text,p.error,p.stale_reason
   FROM router_proposals p JOIN assistant_router_owners o ON o.router_id=p.epoch_id WHERE o.assistant_id=?`).all(assistantId)){
   const link=route(r.epoch_id,r.batch_id)
-  if(link)event('12'+r.proposal_id,r.stored_at,'router',r.failed?'failed':r.stale?'cancelled':'proposed',
-   '路由提案',r.failed?'未产生有效提案。':r.stale?'本次提案已失效。':'已登记提案，不代表授权。',link)
+  if(!link)continue
+  const proposal=summarizeRouterProposal(r.raw_text,r.error,r.stale_reason,tasks)
+  event('12'+r.proposal_id,r.stored_at,'router',r.error!==null?'failed':r.stale_reason!==null?'cancelled':'proposed',
+   proposal.title,proposal.summary,link,undefined,proposal.details)
  }
- for(const r of tx.prepare(`SELECT c.epoch_id,c.batch_id,c.wire_attempt_id,c.created_at,c.state FROM router_model_charges c
+ for(const r of tx.prepare(`SELECT c.epoch_id,c.batch_id,c.wire_attempt_id,c.created_at,c.state,c.reserved_tokens,c.usage_json,w.provider,w.model
+  FROM router_model_charges c
   JOIN assistant_router_owners o ON o.router_id=c.epoch_id
   JOIN router_epochs e ON e.epoch_id=c.epoch_id JOIN rsi_wire_attempts w ON w.attempt_id=c.wire_attempt_id
   JOIN rsi_context_selections s ON s.selection_id=w.selection_id AND s.session_id=e.execution_session_id AND s.task_id IS NULL
   WHERE o.assistant_id=?`).all(assistantId)){
   const link=route(r.epoch_id,r.batch_id)
   if(link)event('11'+r.wire_attempt_id,r.created_at,'router',r.state==='unknown'?'unknown':'registered','路由模型用量登记',
-   r.state==='unknown'?'实际用量未确认。':r.state==='known'?'已有用量记录。':'仅登记了预算。',link)
+   r.state==='unknown'?'实际用量未确认。':r.state==='known'?'已有用量记录。':'仅登记了预算。',link,undefined,
+   summarizeRouterCharge(r.state,r.provider,r.model,r.reserved_tokens,r.usage_json))
  }
  const assignedRuns=new Map<string,string>(),operationRuns=new Map<string,string>()
  const runs=new Map<string,Link>(),workers=new Map<string,Link>()
