@@ -10,13 +10,14 @@ import {McpSettings} from './settings-mcp.tsx'
 import {PolicySettings} from './settings-policy.tsx'
 import {SkillSettings} from './settings-skills.tsx'
 import {BackupSettings,type BackupSettingsCall} from './settings-backup.tsx'
+import {TemplatesSettings} from './settings-templates.tsx'
 import './settings.css'
 
-const tabs={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
+const tabs={mcp:'受控 MCP 管理',templates:'基线与组合模板',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 type Page=keyof typeof tabs
 type BuildStatus={running:string;restartRequired:boolean}
 const tab=(value:Page):SegmentedTab<Page>=>({value,label:tabs[value],id:'cluskit-tab-'+value,panelId:'cluskit-pane-'+value})
-const tabItems=[tab('mcp'),tab('policy'),tab('recovery'),tab('skills')] as const
+const tabItems=[tab('mcp'),tab('templates'),tab('policy'),tab('recovery'),tab('skills')] as const
 const navId='cluskit-ops'
 const dialog=()=>document.querySelector<HTMLElement>('[role=dialog][data-shortcut-modal=settings]')
 // The host exposes no section opener to settings.section, and the row has no
@@ -33,14 +34,18 @@ export function installSettings(ctx:Context,store:AssistantStore){
   return res.value as T
  }
  const backup:BackupSettingsCall=(method,input,signal)=>call('cluskit.store/'+method,input,signal)
- let pending:Page|undefined,setOpen:((page:Page)=>void)|undefined,disposeJump:(()=>void)|undefined
+ let pending:Page|undefined,pendingSeed:string|null=null,pendingDraft:{specId:string;version:number}|null=null,setOpen:((page:Page)=>void)|undefined,disposeJump:(()=>void)|undefined
  function Settings({close}:{close:()=>void}){
   const [page,set]=useState<Page>(()=>pending??'mcp')
+  const [seedRef,setSeedRef]=useState<string|null>(()=>pendingSeed)
+  const [draftRef,setDraftRef]=useState<{specId:string;version:number}|null>(()=>pendingDraft)
   const [modelNavError,setError]=useState(false)
   const [build,setBuild]=useState<BuildStatus|null>(null)
   const data=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
   const [life]=useState(()=>new AbortController())
-  useEffect(()=>{pending=undefined;setOpen=set;return()=>{setOpen=undefined;life.abort()}},[life])
+  useEffect(()=>{pending=undefined;pendingSeed=null;pendingDraft=null;setOpen=set;return()=>{setOpen=undefined;life.abort()}},[life])
+  useEffect(()=>{const h=(e:Event)=>{const d=(e as CustomEvent<{objectRef?:string}>).detail;if(typeof d?.objectRef==='string')setSeedRef(d.objectRef)};window.addEventListener('cluskit-ui:seed-template',h);return()=>window.removeEventListener('cluskit-ui:seed-template',h)},[])
+  useEffect(()=>{const h=(e:Event)=>{const d=(e as CustomEvent<{specId?:string;version?:number}>).detail;if(typeof d?.specId==='string'&&typeof d?.version==='number')setDraftRef({specId:d.specId,version:d.version})};window.addEventListener('cluskit-ui:open-config-draft',h);return()=>window.removeEventListener('cluskit-ui:open-config-draft',h)},[])
   useEffect(()=>{
    let pendingCheck:AbortController|undefined
    const refresh=()=>{
@@ -74,6 +79,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
    <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
     {page==='mcp'&&<><McpSettings connection={connection}/><DiscoverySettings connection={connection}/></>}
+    {page==='templates'&&<TemplatesSettings call={call} seedObjectRef={seedRef} draftRef={draftRef} quarantined={!!data.data?.recovery.quarantined} onClose={close}/>}
     {page==='policy'&&<PolicySettings call={call} openNativeModels={openNativeModels} onSaved={store.refresh}/>}
     {page==='recovery'&&<BackupSettings call={backup} onReleased={store.refresh} {...assistantOnly(data)?{onReview:review}:{}}/>}
     {page==='skills'&&<SkillSettings call={call} signal={life.signal} quarantined={!!data.data?.recovery.quarantined}/>}
@@ -83,8 +89,12 @@ export function installSettings(ctx:Context,store:AssistantStore){
   </div>
  }
  ctx.effect(()=>{const jump=(e:Event)=>{
-  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'||e.detail?.section==='mcp'))return
+  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'||e.detail?.section==='mcp'||e.detail?.section==='templates'))return
   const chosen=e.detail.section as Page
+  const seed=(e.detail as {seedObjectRef?:unknown}).seedObjectRef
+  if(typeof seed==='string'){pendingSeed=seed;window.dispatchEvent(new CustomEvent('cluskit-ui:seed-template',{detail:{objectRef:seed}}))}
+  const dd=e.detail as {draftSpecId?:unknown;draftVersion?:unknown}
+  if(typeof dd.draftSpecId==='string'&&typeof dd.draftVersion==='number'){pendingDraft={specId:dd.draftSpecId,version:dd.draftVersion};window.dispatchEvent(new CustomEvent('cluskit-ui:open-config-draft',{detail:pendingDraft}))}
   // Let the M9 caller open the standard launcher unless the shell is already open.
   disposeJump?.();pending=chosen
   if(setOpen){e.preventDefault();setOpen(chosen);pending=undefined;return}

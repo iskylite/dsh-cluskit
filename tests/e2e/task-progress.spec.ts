@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,privateProfile,startHost,openWithAuth,fixtureHistory,runningTask,testTask,testJob} from './m9-support.ts'
+import {privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureHistory,runningTask,testTask,testJob} from './m9-support.ts'
 
 test('任务进程只读已选事项的真实时间记录，支持键盘切换和空记录',async({page,context},info)=>{
  const profile=await privateProfile()
@@ -11,14 +11,7 @@ test('任务进程只读已选事项的真实时间记录，支持键盘切换�
  const toggle=page.getByRole('button',{name:'任务进程',exact:true})
  const at=Date.UTC(2026,11,13,14,17,21)
  try{
-  host=await startHost(profile)
-  await openWithAuth(page,context,host,true)
-  await expect(toggle).toHaveCount(0)
-  await entry.click()
-  await expect.poll(()=>assistantIdentity(profile.home)).not.toBeNull()
-  const owner=assistantIdentity(profile.home)!
-  await page.goto('about:blank')
-  await host.close();host=undefined
+  const owner=seedAssistantPreboot(profile.home)
   await fixtureHistory(profile.home,owner)
   const db=new DatabaseSync(path)
   try{
@@ -28,7 +21,8 @@ test('任务进程只读已选事项的真实时间记录，支持键盘切换�
    insert.run('unknown-1',testJob,'unknown',at+5000)
   }finally{db.close()}
   host=await startHost(profile)
-  await openWithAuth(page,context,host,false)
+  await openWithAuth(page,context,host,true)
+  await expect(toggle).toHaveCount(0)
   await entry.click()
   const dock=page.getByTestId('cluskit-todo-panel'),details=page.locator('[data-sidebar-right-session]')
   const select=async(title:string)=>{
@@ -59,12 +53,12 @@ test('任务进程只读已选事项的真实时间记录，支持键盘切换�
   await toggle.click()
   await expect(flow).toBeVisible()
   await page.setViewportSize({width:1280,height:820})
-  await details.getByRole('tab',{name:'回执与资产',exact:true}).click()
+  await details.getByRole('tab',{name:'回执与文件',exact:true}).click()
   const accepted=details.getByRole('listitem').filter({hasText:'远端作业回执'}).filter({hasText:'已受理'})
   await expect(accepted).toHaveCount(1)
   await expect(details.getByText('已验收',{exact:true})).toHaveCount(0)
   await page.screenshot({path:info.outputPath('remote-accepted.png')})
-  await details.getByRole('tab',{name:'概览',exact:true}).click()
+  await details.getByRole('tab',{name:'概览与阶段',exact:true}).click()
   await select(runningTask)
   await toggle.click()
   await expect(details.getByText('暂无带时间的进程记录。')).toBeVisible()

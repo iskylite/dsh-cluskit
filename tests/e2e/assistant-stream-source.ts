@@ -1,7 +1,13 @@
 import {randomUUID} from 'node:crypto'
-import {writeFile,rename,readFile,unlink} from 'node:fs/promises'
-import {join} from 'node:path'
+import {mkdir,writeFile,rename,readFile,unlink} from 'node:fs/promises'
+import {basename,join} from 'node:path'
 import {expect,test,type Page} from '@playwright/test'
+
+/** Explicit evidence roots are split by worker and test so parallel runs never share a filename. */
+export function streamEvidenceDir(){
+ const output=test.info().outputDir,base=process.env.CLUSKIT_STREAM_EVIDENCE
+ return base?join(base,'worker-'+test.info().workerIndex,basename(output)):output
+}
 
 export function streamSource(home:string){
  const preload=new URL('../fixtures/assistant-stream-source.mjs',import.meta.url)
@@ -40,7 +46,8 @@ export async function captureChat(page:Page,name:string,height=634,width=920){
  const box=(await chat.boundingBox())!
  expect(Math.round(box.width)).toEqual(width)
  expect(Math.round(box.height)).toEqual(height)
- const dir=process.env.CLUSKIT_STREAM_EVIDENCE??test.info().outputDir
+ const dir=streamEvidenceDir()
+ await mkdir(dir,{recursive:true})
  const scale=await page.evaluate(()=>({dpr:window.devicePixelRatio,zoom:window.visualViewport?.scale}))
  test.info().annotations.push({type:'screenshot',description:JSON.stringify({name,viewport:page.viewportSize(),box,...scale})})
  await chat.screenshot({path:join(dir,name+'.png'),animations:'disabled'})

@@ -7,7 +7,7 @@ import {assertNoPhysicalHolds, physicalLeaves} from './topology.ts'
 
 type Store = Pick<OpsStore, 'readTx'|'writeTx'|'actionAuthority'>
 type Sql = Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
-export const lifecycleStates = ['pending_admission','pending_review','pending_debug','debugging','pending_delivery','in_service','maintenance','retired'] as const
+export const lifecycleStates = ['pending_admission','pending_review','pending_identity','pending_debug','debugging','pending_delivery','in_service','maintenance','retired'] as const
 export type LifecycleState = (typeof lifecycleStates)[number]
 export interface Change {objectRef:string; targetState:LifecycleState; reason:string; requestKey:string; expectedRevision:number; expectedGeneration:number; expectedTopologyRevision?:number; evidenceRef?:string}
 export interface Disposition {objectRef:string; kind:'retirement'|'retake'; note:string; requestKey:string; expectedRevision:number; expectedGeneration:number}
@@ -22,7 +22,7 @@ function runtime(d:Sql,generation:number){const r=d.prepare('SELECT * FROM runti
 function row(d:Sql,ref:string){return d.prepare('SELECT * FROM ops_assets WHERE object_ref=?').get(ref)??fail('unknown_asset')}
 const edges:Readonly<Record<LifecycleState,readonly LifecycleState[]>>={
   // Discovery admission is only possible through a reviewed identity candidate.
-  pending_admission:[],pending_review:['pending_debug'],pending_debug:['debugging','pending_review'],
+  pending_admission:[],pending_review:['pending_debug','pending_identity'],pending_identity:['pending_debug'],pending_debug:['debugging','pending_review'],
   debugging:['pending_review'],pending_delivery:[],
   in_service:['maintenance','retired'],maintenance:['pending_review'],retired:['pending_review']
 }
@@ -250,6 +250,31 @@ export class Lifecycle {
    // original proof just before commit. A timeout also rolls back every edge.
    verifyNhcEvidence(d,{targetRef:ref,evidenceId:plan.evidenceId,notBefore:plan.checkedAt,now:this.now()})
    return receipts
+  })
+ }
+ /** 免调试直入在役监控：三元组完备的待调试节点经一次只读 NHC 健康核验后直接进入
+  * in_service（无调试作业、无外发写入）；不改变其余既有状态机路径。 */
+ directMonitor(q:{objectRef:string;reason:string;requestKey:string;expectedRevision:number;expectedGeneration:number;evidenceId:string}):Receipt {
+  const ref=text(q.objectRef,250),reason=text(q.reason,2048),key=text(q.requestKey,250),rev=positive(q.expectedRevision),gen=positive(q.expectedGeneration),ev=text(q.evidenceId,250)
+  const digest=hash([ref,'in_service',reason,key,rev,gen,ev])
+  return this.store.writeTx(d=>{
+   runtime(d,gen)
+   const old=d.prepare('SELECT request_digest,result_json FROM asset_lifecycle_receipts WHERE request_key=?').get(key)
+   if(old){if(old.request_digest!==digest||typeof old.result_json!=='string')fail('request_key_conflict');return JSON.parse(old.result_json) as Receipt}
+   const asset=row(d,ref),from=state(asset.lifecycle_state)
+   if(asset.revision!==rev)fail('stale_asset_revision')
+   if(from!=='pending_debug'&&from!=='pending_review')fail('lifecycle_transition_denied')
+   if(asset.kind!=='node')fail('ineligible_lifecycle_target')
+   if(d.prepare("SELECT 1 FROM config_update_gates WHERE object_ref=? AND state IN ('awaiting_reboot','verifying')").get(ref))fail('config_reboot_verification_pending')
+   assertNoPhysicalHolds(d,ref)
+   const now=this.now()
+   verifyNhcEvidence(d,{targetRef:ref,evidenceId:ev,notBefore:Number(asset.updated_at),now})
+   const changed:Changed[]=[{objectRef:ref,fromState:from,toState:'in_service',revision:rev+1}]
+   const receipt:Receipt={receiptId:randomUUID(),objectRef:ref,revision:rev+1,changed,recordedAt:now}
+   if(d.prepare('UPDATE ops_assets SET lifecycle_state=?,revision=?,updated_at=? WHERE object_ref=? AND revision=? AND lifecycle_state=?').run('in_service',rev+1,now,ref,rev,from).changes!==1)fail('stale_asset_revision')
+   d.prepare('INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at) SELECT ?,object_ref,lifecycle_state,health_state,?,? FROM ops_assets WHERE object_ref=?').run(randomUUID(),now,now,ref)
+   d.prepare('INSERT INTO asset_lifecycle_receipts(receipt_id,object_ref,from_state,to_state,reason,request_key,evidence_ref,created_at,request_digest,result_json) VALUES(?,?,?,?,?,?,?,?,?,?)').run(receipt.receiptId,ref,from,'in_service',reason,key,ev,now,digest,JSON.stringify(receipt))
+   return receipt
   })
  }
 }

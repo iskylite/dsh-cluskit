@@ -38,7 +38,7 @@ export async function attachLiveNavigation(info:TestInfo,page:Page,where:string)
  })).catch(()=>null)
  if(state)await info.attach(where,{body:JSON.stringify(state),contentType:'application/json'})
 }
-const tabName={mcp:'受控 MCP 管理',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
+const tabName={mcp:'受控 MCP 管理',templates:'基线与组合模板',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 /** Open the installed DSH Settings shell through its native sidebar control,
  * then discover the Cluskit contribution by the same accessible navigation
  * used by an operator. No synthetic settings route or DOM class dependency. */
@@ -113,7 +113,7 @@ export async function openCluskitSettings(page:Page,{settleFirstRun=false}={}){
 export async function openSettingsPage(page:Page,section:keyof typeof tabName,{settleFirstRun=false}={}){
  const {modal,dismiss}=await openCluskitSettings(page,{settleFirstRun})
  const tabs=modal.getByRole('tablist',{name:'Cluskit 运维设置',exact:true})
- await expect(tabs.getByRole('tab')).toHaveCount(4)
+ await expect(tabs.getByRole('tab')).toHaveCount(5)
  const target=tabs.getByRole('tab',{name:tabName[section],exact:true})
  if(await target.getAttribute('aria-selected')!=='true'){
   try{await target.click({timeout:12_000})}

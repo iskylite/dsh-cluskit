@@ -29,7 +29,9 @@ function input(q:HealthRuleInput,extra:readonly string[]=[]){
 function owner(d:Tx){return currentAssistantIn(d)??fail('health_owner_required')}
 function rule(d:Tx,ruleId:string){const r=d.prepare('SELECT * FROM health_rules WHERE rule_id=?').get(ruleId)??fail('health_rule_not_found');if(r.assistant_id!==owner(d).assistantId)fail('health_rule_scope_denied');return r}
 function target(d:Tx,ref:string){const a=d.prepare('SELECT kind,physical_key,lifecycle_state,display_name FROM ops_assets WHERE object_ref=?').get(ref)
- if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||!a.physical_key||['pending_admission','pending_review','retired'].includes(String(a.lifecycle_state)))fail('health_target_not_eligible');return a!}
+ if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||!a.physical_key||['pending_admission','pending_review','pending_identity','retired'].includes(String(a.lifecycle_state)))fail('health_target_not_eligible')
+ if(d.prepare("SELECT 1 FROM config_update_gates WHERE object_ref=? AND state IN ('awaiting_reboot','verifying')").get(ref))fail('config_reboot_verification_pending')
+ return a!}
 function pinIn(d:Tx):HealthSourcePin|null{
  const s=d.prepare(`SELECT b.* FROM nhc_source_binding b JOIN mcp_connections c ON c.id=b.connection_id AND c.revision=b.connection_revision
  JOIN mcp_connection_tools t ON t.connection_id=c.id AND t.tool_name=b.tool_name AND t.definition_digest=b.tool_digest

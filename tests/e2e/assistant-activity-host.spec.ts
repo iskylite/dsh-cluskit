@@ -6,7 +6,7 @@ import {AssistantInbox} from '../../packages/plugin-ops-store/src/assistant-inbo
 import {AssistantSchedules} from '../../packages/plugin-ops-store/src/assistant-schedules.ts'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {acquireRuntimeOwner} from '../../packages/plugin-ops-store/src/runtime-owner.ts'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {openWithAuth,privateProfile,seedAssistantPreboot,startHost} from './m9-support.ts'
 
 // Only the isolated host's own profile, with its writer stopped. Use the ledger
 // producers, not a replacement HTTP response, UI state or a model credential.
@@ -38,16 +38,11 @@ test('助手轨迹：跨页保位、真实新增、旧计划从全量筛选，�
  const p=await privateProfile()
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  try{
+  const sid=seedAssistantPreboot(p.home)
+  history(p.home,sid)
   host=await startHost(p)
   await openWithAuth(page,context,host,true)
   const entry=page.getByTestId('cluskit-assistant-entry')
-  await entry.click()
-  await expect.poll(()=>assistantIdentity(p.home)).not.toBeNull()
-  await page.goto('about:blank')
-  await host.close();host=undefined
-  history(p.home,assistantIdentity(p.home)!)
-  host=await startHost(p)
-  await openWithAuth(page,context,host,false)
   await entry.click()
   const composer=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]'),draft='保留，不发送'
   await composer.fill(draft)

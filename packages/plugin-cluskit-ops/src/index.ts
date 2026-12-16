@@ -25,6 +25,7 @@ export {mcpServingActionAdapter} from './serving-adapter.ts'
 export {ServingReadSources} from './serving-probe.ts'
 export type {ServingProfileInput,ServingPrepareRequest,ServingMutation} from './serving-contract.ts'
 import {HealthMonitor} from './health-monitor.ts'
+import {ConfigTemplateRuntime,type ConfigMgtGateway} from './config-template-runtime.ts'
 export {HealthMonitor,type HealthRuleInput,type HealthRuleConfig,type HealthRuleView,type HealthRulePreview,type HealthEpisodeView,type HealthSampleReceipt,type HealthSourcePin} from './health-monitor.ts'
 export {DeliveryService,type DeliveryScopeKind,type DeliveryPreviewRequest,type DeliveryAcceptRequest,type DeliveryReadRequest,type DeliveryPreview,type DeliveryReceipt,type DeliveryState} from './delivery.ts'
 import {canonicalMcpJson,mcpPlan,type McpPlan,type Gateway} from '@cluskit/plugin-ops-mcp'
@@ -49,9 +50,12 @@ export {ActionRuntime,type ActionRuntimeOptions,type ActionCancelRequest,type Ac
 export {ActionAdapterRegistry,type TypedActionAdapter,type PreparedAction,type PreparedActionCancel} from './action-adapter.ts'
 export {ledgerActionTargets} from './action-targets.ts'
 export {benchmarkActionAdapter,configuredBenchmarkDefinition} from './benchmark-action-adapter.ts'
+export * from './config-template-catalog.ts'
+export * from './config-template-engine.ts'
 export {mcpBenchmarkActionAdapter,type NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
 
 export {CluskitPool, OperationEngine, OperationOutbox}
+export {ConfigTemplateRuntime,type ConfigMgtGateway} from './config-template-runtime.ts'
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
 export const name='cluskit-ops-engine'
 export const inject=['cluskitDb','typert']
@@ -122,6 +126,7 @@ export class CluskitOps {
  readonly manualRepair:IncidentManualRepair
  readonly health:HealthMonitor
  readonly serving:ServingService
+ readonly configTemplates:ConfigTemplateRuntime
  readonly #offConfigurationVerdict:(()=>void)|undefined
  readonly configurationAudit:ConfigurationAuditControl
  readonly configurationChange:ConfigurationChangePreflight
@@ -154,6 +159,7 @@ export class CluskitOps {
   this.delivery=new DeliveryService(store)
   this.incidents=new Incidents(store,{run:(q,fence)=>this.nhc.run(q,fence),verify:verifyNhcEvidence})
   this.health=new HealthMonitor(store,this.nhc,this.incidents)
+  this.configTemplates=new ConfigTemplateRuntime(store,(gateway as unknown as ConfigMgtGateway|undefined)?.debug?gateway as unknown as ConfigMgtGateway:undefined)
   const servingGateway=gateway?.servingReadCatalogIn&&gateway.readServingTool&&gateway.previewServingAction?gateway as Pick<Gateway,'servingReadCatalogIn'|'readServingTool'|'previewServingAction'>:undefined
   this.serving=new ServingService(store,this.nhc,servingGateway,config.serving?.profiles??[])
   this.manualRepair=new IncidentManualRepair(store,this.incidents,this.serving)
@@ -217,7 +223,7 @@ export class CluskitOps {
  }
  start(warn:(message:string)=>void){
   if(this.#store.controlPlane?.role==='ui')return
-  if(!this.#healthTimer){const tick=()=>{void Promise.allSettled([this.health.tick(),this.manualRepair.tick(),this.serving.tick(),this.configurationAudit.tick(),this.configurationDrain.tick()]).then(results=>{if(results.some(r=>r.status==='rejected'))warn('健康、配置或服务观察未完成；保留原信号与维护责任')})};this.#healthTimer=setInterval(tick,1000);this.#healthTimer.unref();tick()}
+  if(!this.#healthTimer){const tick=()=>{void Promise.allSettled([this.health.tick(),this.manualRepair.tick(),this.serving.tick(),this.configurationAudit.tick(),this.configurationDrain.tick(),this.configTemplates.sweepAwaitingReboot()]).then(results=>{if(results.some(r=>r.status==='rejected'))warn('健康、配置或服务观察未完成；保留原信号与维护责任')})};this.#healthTimer=setInterval(tick,1000);this.#healthTimer.unref();tick()}
   this.actions?.start(code=>warn('动作推进未完成：'+code))
   if(!this.#pool)return
   if(!this.#store.getRuntimeState().recovery_quarantine)

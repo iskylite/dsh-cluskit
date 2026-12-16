@@ -57,7 +57,7 @@ it('receipts tab only receives a qualified reference',async()=>{
  const page=win.document
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  const tab=Array.from(page.querySelectorAll('[role=tab]')).find((x:any)=>x.textContent==='回执与资产') as HTMLElement
+  const tab=Array.from(page.querySelectorAll('[role=tab]')).find((x:any)=>x.textContent==='回执与文件') as HTMLElement
   await act(async()=>tab.click())
   const original=b.call
   b.call=vi.fn(async(route:string,...args:any[])=>route==='cluskit.ui/dockOverview'?{task}:Reflect.apply(original,null,[route,...args])) as typeof original

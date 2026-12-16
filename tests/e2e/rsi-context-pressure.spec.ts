@@ -1,8 +1,8 @@
 import {expect,test} from '@playwright/test'
 import {DatabaseSync} from 'node:sqlite'
 import {join} from 'node:path'
-import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
-import {offlineProvider,routerModel,fixtureCredential,fixtureModelPolicy,prepareOfflineAdapter,workerModel} from './m9-support-provider.ts'
+import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,seedAssistantPreboot,startHost} from './m9-support.ts'
+import {offlineProvider,routerModel,fixtureCredential,prepareOfflineAdapter,workerModel} from './m9-support-provider.ts'
 import {awaitNativeWorkspace,policyProposal} from './m11-support.ts'
 
 test('independent assistant inputs bind to distinct audited Router requests without a chat meter; ordinary retains its provider meter',async({page,context})=>{
@@ -22,20 +22,12 @@ test('independent assistant inputs bind to distinct audited Router requests with
    ids.push(proposal.decisions[0]!.inputId)
    return proposal
   }})
+  seedAssistantPreboot(profile.home,{router:offlineProvider+'/'+routerModel,worker:offlineProvider+'/'+workerModel})
   host=await startHost(profile,fixtureCredential)
   await openWithAuth(page,context,host,true)
   await awaitNativeWorkspace(page)
-  const openAssistant=async()=>{
-   await page.getByRole('button',{name:'运维助手',exact:true}).click()
-   await expect(page.getByTestId('cluskit-policy')).toBeVisible()
-  }
-  await openAssistant()
-  await page.goto('about:blank')
-  await host.close();host=undefined
-  await fixtureModelPolicy(profile.home)
-  host=await startHost(profile,fixtureCredential)
-  await openWithAuth(page,context,host,false)
-  await openAssistant()
+  await page.getByRole('button',{name:'运维助手',exact:true}).click()
+  await expect(page.getByTestId('cluskit-policy')).toBeVisible()
   peer.release()
   const editor=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   for(const {prompt,reply} of turns){

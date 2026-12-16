@@ -5,7 +5,6 @@ import { stat } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { once } from 'node:events'
-import { setTimeout as delay } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { root } from '../../scripts/prepare-bundle.ts'
@@ -13,13 +12,14 @@ import { installProfile } from '../../scripts/install-profile.ts'
 import { latestSchemaVersion } from '../../packages/plugin-ops-store/src/migrations.ts'
 import { nativeClient,nativeFlavor } from '../native-input-pin.ts'
 import { openCluskitSettings } from './m11-support.ts'
+import { waitForHostReady } from './m9-support.ts'
 import { isolatedHostEnv } from './native-controls.ts'
 const redact=(text:string)=>text.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 test('native web shell: authenticated startup, open a real session, visible composer',async({page,context})=>{
   const dir=await mkdtemp(join(tmpdir(),'cluskit-web-e2e-'))
   const home=join(dir,'home')
-  installProfile(home,'cluskit-web')
-  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port','3080','--no-open'],{
+  installProfile(home,'cluskit-web',{skipBuild:true})
+  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port','0','--no-open'],{
     cwd:dir,env:isolatedHostEnv(home,dir),
     stdio:['ignore','pipe','pipe'],
   })
@@ -28,16 +28,13 @@ test('native web shell: authenticated startup, open a real session, visible comp
   child.stdout.on('data',(b)=>{output=(output+b.toString()).slice(-131072)})
   child.stderr.on('data',(b)=>{output=(output+b.toString()).slice(-131072)})
   try {
-    let ready:URL|undefined
-    for(let i=0;i<500 && !ready;i++){
-      if(child.exitCode!==null || child.signalCode!==null) break
-      const value=output.match(/dsh web: (http:\/\/[^\s\x1b]+)/u)?.[1]
-      if(value)ready=new URL(value)
-      else await delay(150)
-    }
+    const ready=await waitForHostReady(child,()=>output,null,75_000)
     expect(ready,redact(output)).toBeDefined()
     if(!ready)throw new Error('The host did not report readiness')
-    expect(ready.origin).toBe('http://127.0.0.1:3080')
+    expect(ready.hostname).toBe('127.0.0.1')
+    const port=Number(ready.port)
+    expect(Number.isInteger(port)&&port>0&&port<=65535).toBe(true)
+    expect(ready.origin).toBe('http://127.0.0.1:'+port)
     const credential=ready.searchParams.get('token')
     expect(Boolean(credential)).toBe(true)
     // Exchange host token without exposing it in a Playwright URL, log or artifact.
@@ -106,7 +103,7 @@ test('native web shell: authenticated startup, open a real session, visible comp
       await expect(modal.getByTestId('cluskit-assistant-unavailable')).toHaveCount(0)
       const tabs=modal.getByRole('tablist',{name:'Cluskit 运维设置',exact:true})
       await expect(tabs).toBeVisible()
-      await expect(tabs.getByRole('tab')).toHaveCount(4)
+      await expect(tabs.getByRole('tab')).toHaveCount(5)
       await expect(modal.getByRole('tabpanel')).toBeVisible()
       await page.keyboard.press('Escape')
       await expect(modal).toBeHidden()

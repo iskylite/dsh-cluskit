@@ -148,7 +148,7 @@ test('native health observation is explicitly enabled, merges investigations and
    await expect(page.getByRole('region',{name:'事项详情',exact:true})).toHaveAttribute('data-cluskit-dock-task',draft.taskId)
   }
   await openContextTask()
-  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click();await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'健康观察规则',exact:true}).click()
+  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click();await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'配置健康监控规则',exact:true}).click()
   const modal=page.getByRole('dialog',{name:'健康观察规则',exact:true});await expect(modal).toBeVisible();await expect(modal.getByRole('button',{name:'保存观察草案',exact:true})).toBeEnabled()
   const verifyHealthLayout=async(label:string)=>{
    const heading=modal.getByRole('heading',{name:'健康观察规则',exact:true}),close=modal.getByRole('button',{name:'关闭',exact:true}).first(),scroller=modal.locator('.cluskit-business-modal-content')
@@ -252,8 +252,8 @@ test('native health observation is explicitly enabled, merges investigations and
   expect(table('ops_waits')).toEqual([]);expect(table('ops_operations')).toEqual([])
   checks.push({phase,candidate})
   await openContextTask()
-  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
-  await investigation.getByRole('button',{name:'健康观察规则',exact:true}).click()
+  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
+  await investigation.getByRole('button',{name:'配置健康监控规则',exact:true}).click()
   await expect(modal.getByRole('button',{name:'停用定时观察',exact:true})).toBeEnabled()
   await modal.getByRole('button',{name:'异常与恢复记录',exact:true}).click()
   phase='native disabling prevents any new health submission'

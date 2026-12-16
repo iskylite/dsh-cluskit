@@ -139,7 +139,7 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await row.click()
   const detail=page.locator('[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-matter-detail"]')
   await expect(detail).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
-  const tab=detail.getByRole('tab',{name:'概览',exact:true})
+  const tab=detail.getByRole('tab',{name:'概览与阶段',exact:true})
   await expect(tab).toBeVisible()
   await expect.soft(detail).toBeFocused()
   const newly=await compact('task-detail')

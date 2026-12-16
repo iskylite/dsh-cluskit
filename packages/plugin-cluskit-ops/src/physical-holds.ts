@@ -39,7 +39,7 @@ export function acquirePhysicalHolds(d:Tx,q:Acquire,now:number){
   const a=asset.get(ref)
   if(!a||!['node','accelerator','switch'].includes(String(a.kind))||typeof a.physical_key!=='string'||!a.physical_key.trim())
    throw Error('stable_physical_key_required')
-  if(['retired','pending_admission','pending_review'].includes(String(a.lifecycle_state)))throw Error('asset_not_admitted_for_execution')
+  if(['retired','pending_admission','pending_review','pending_identity'].includes(String(a.lifecycle_state)))throw Error('asset_not_admitted_for_execution')
   return {objectRef:ref,physicalKey:a.physical_key}
  })
  const hold=d.prepare("INSERT INTO physical_holds(hold_id,physical_key,object_ref,holder_kind,holder_ref,generation,acquired_at) VALUES(?,?,?,'benchmark',?,?,?)")

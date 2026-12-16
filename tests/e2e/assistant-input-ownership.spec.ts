@@ -168,7 +168,7 @@ test('owner hands one unhandled task input back through the native panel and los
   expect(settled).toMatchObject({taskCount:1,reowned:0,runs:runsBeforeHandback});expect(settled.snapshots).toBeGreaterThan(0)
   const retained=page.locator('[data-chat-flow-kind="user"]').filter({hasText:supplement})
   await expect(retained).toHaveCount(1)
-  await expect(retained.locator('[data-cluskit-message-status]')).toContainText('未能处理，原文已保存。请核对任务状态和权限。',{timeout:10000})
+  await expect(retained.locator('[data-cluskit-message-status]')).toContainText('当前无法处理这条消息，原文已保存。请核对模型设置与任务状态后重试。',{timeout:10000})
   await expect(page.locator('.cluskit-bubble').filter({hasText:'消息已保存，未能处理。'})).toHaveCount(0)
   expect(audit(db=>db.prepare('SELECT count(*) n FROM ops_operations').get()!.n)).toBe(0)
   await page.screenshot({path:info.outputPath('ownership-handback-rejected-old-task.png'),animations:'disabled'})

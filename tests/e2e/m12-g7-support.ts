@@ -1,8 +1,6 @@
 import {createServer} from 'node:http'
-import {createServer as availablePort} from 'node:net'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {setTimeout as wait} from 'node:timers/promises'
 import {root} from '../../scripts/prepare-bundle.ts'
 import {writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
@@ -10,6 +8,7 @@ import {openStore} from '../../packages/plugin-ops-store/src/inspect.ts'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {isolatedHostEnv} from './native-controls.ts'
+import {freePort,waitForHostReady} from './m9-support.ts'
 
 export const g7Credential={CLUSKIT_G7_LOOPBACK_TOKEN:'isolated-g7-placeholder'} as const
 export const g7Prompts={
@@ -101,13 +100,7 @@ export async function arrangeG7Assistant(home:string){
  * use their existing deadlines. Concurrent Electron linkers can otherwise
  * consume the shorter fixture deadline before the app opens its socket. */
 export async function startG7Host(profile:{home:string;dir:string},credentials:Readonly<Record<string,string>>){
- const reservation=availablePort()
- reservation.listen(0,'127.0.0.1')
- await once(reservation,'listening')
- const bound=reservation.address()
- if(!bound||typeof bound==='string')throw Error('isolated Web port unavailable')
- const {port}=bound
- await new Promise<void>((resolve,reject)=>reservation.close(e=>e?reject(e):resolve()))
+ const port=await freePort()
  const {home,dir}=profile,base='http://127.0.0.1:'+port
  const child=spawn(join(root,'node_modules/.bin/dsh'),['--profile','cluskit-web','--host','127.0.0.1','--port',String(port),'--no-open'],{
   cwd:dir,env:isolatedHostEnv(home,dir,credentials),
@@ -123,15 +116,10 @@ export async function startG7Host(profile:{home:string;dir:string},credentials:R
   try{await stopped}finally{clearTimeout(timer)}
  }
  try{
-  const deadline=Date.now()+75_000
-  while(Date.now()<deadline&&child.exitCode===null&&child.signalCode===null){
-   const url=stdout.match(/dsh web: (http:\/\/[^\s\x1b]+)/u)?.[1]
-   if(url){
-    const signIn=new URL(url)
-    if(signIn.origin!==base||!signIn.searchParams.get('token'))throw Error('private Web startup returned the wrong origin')
-    return {signIn,origin:base,close,logs}
-   }
-   await wait(100)
+  const signIn=await waitForHostReady(child,()=>stdout,null,75_000)
+  if(signIn){
+   if(signIn.origin!==base||!signIn.searchParams.get('token'))throw Error('private Web startup returned the wrong origin')
+   return {signIn,origin:base,close,logs}
   }
   throw Error('Cold Web startup not ready: '+logs())
  }catch(e){await close();throw e}

@@ -13,6 +13,13 @@ const actions = [
   'cluskit.mcp.tool_review',
   'cluskit.workspace.publish',
   'cluskit.chart.metric_view',
+  'intake.gaps',
+  'intake.template',
+  'intake.batch_precheck',
+  'intake.seed_confirm',
+  'intake.seed_review',
+  'intake.diff_actions',
+  'intake.dual_sync',
 ]
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'

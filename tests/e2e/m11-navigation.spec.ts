@@ -30,7 +30,7 @@ test('G7: assistant opens exact native section, keyboard switches four views, or
   await expect(settings).toHaveCount(1)
   await expect(settings.getByRole('tab',{name:'模型策略'})).toHaveAttribute('aria-selected','true')
   await expect(settings.getByRole('button',{name:'Cluskit 运维',exact:true})).toHaveAttribute('aria-current','true')
-  await expect(settings.getByRole('tab')).toHaveCount(4)
+  await expect(settings.getByRole('tab')).toHaveCount(5)
   const tabs=settings.getByRole('tablist',{name:'Cluskit 运维设置'})
   await tabs.getByRole('tab',{name:'模型策略'}).focus()
   await page.keyboard.press('ArrowRight')
@@ -47,7 +47,7 @@ test('G7: assistant opens exact native section, keyboard switches four views, or
   expect(rect!.y+rect!.height).toBeLessThanOrEqual(820)
   for(const width of [1280,760]){
    await page.setViewportSize({width,height:820})
-   for(const tab of ['受控 MCP 管理','模型策略','备份与恢复','Skill 管理']){
+   for(const tab of ['受控 MCP 管理','基线与组合模板','模型策略','备份与恢复','Skill 管理']){
     const target=tabs.getByRole('tab',{name:tab,exact:true})
     await target.click()
     await expect(target).toHaveAttribute('aria-selected','true')

@@ -13,6 +13,9 @@ import {z} from 'zod'
 import {acceptBenchmarkDraftIn,type BenchmarkDraftPort} from './benchmark-draft.ts'
 import {beginRouterPolicyIn,decodeRoute,policyState,unconfiguredRouterRevision} from './policy.ts'
 import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
+import {intakeGaps,precheckBatchTargets,selectedTargets} from './assistant-intake.ts'
+import {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard} from './assistant-intake-cards.ts'
+export {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard}
 
 const key=z.string().min(1).max(250)
 const plainSuggestion=z.object({kind:z.literal('accept'),quote:z.string().min(1).max(48*1024),title:z.string().trim().min(1).max(512),benchmarkDraft:z.literal(true).optional()}).strict()
@@ -97,6 +100,76 @@ function laneKeyForInput(input:AssistantInput){
 }
 interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
 
+/** 立项前缺漏检查（Router 侧真实查询）：缺 MCP/只读授权、未绑模板、D-17 混合目标逐台预检。 */
+export function routerIntakePrecheck(ctx:Pick<Context,'cluskitDb'>,targets:readonly {objectRef:string;label?:string;locked?:boolean;state?:string}[]=[]){
+ const counts=ctx.cluskitDb.readTx(d=>{
+  const conn=Number((d.prepare("SELECT count(*) n FROM mcp_connections WHERE enabled=1 AND handshake_state='healthy'").get() as {n:number}).n)>0
+  const tools=Number((d.prepare("SELECT count(*) n FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.read_only_hint=1 AND (t.destructive_hint IS NOT 1) AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only')) AND t.schema_error IS NULL").get() as {n:number}).n)>0
+  const bound=Number((d.prepare('SELECT count(*) n FROM asset_debug_bindings').get() as {n:number}).n)>0
+  return {mcpReady:conn,readAuth:conn&&tools,templateBound:bound}
+ })
+ const enriched=ctx.cluskitDb.readTx(d=>targets.map(t=>{
+  const asset=d.prepare('SELECT display_name,lifecycle_state FROM ops_assets WHERE object_ref=?').get(t.objectRef) as {display_name?:unknown;lifecycle_state?:unknown}|undefined
+  const lifecycle=asset?String(asset.lifecycle_state):undefined
+  const byHold=Number((d.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL AND (object_ref=? OR physical_key=(SELECT physical_key FROM ops_assets WHERE object_ref=?))').get(t.objectRef,t.objectRef) as {n:number}).n)>0
+  const byMember=Number((d.prepare('SELECT count(*) n FROM ops_hold_members m JOIN physical_holds h ON h.hold_id=m.hold_id WHERE h.released_at IS NULL AND m.object_ref=?').get(t.objectRef) as {n:number}).n)>0
+  const state=lifecycle===undefined?t.state:lifecycle==='maintenance'?'maintenance':(['pending_debug','pending_delivery','pending_review','in_service','debugging'].includes(lifecycle)?lifecycle:'ineligible')
+  return {...t,label:t.label??String(asset?.display_name??t.objectRef),locked:t.locked===true||byHold||byMember,...(state===undefined?{}:{state})}
+ }))
+ const ct=(ctx as unknown as {cluskitOps?:{configTemplates?:{baselineForAsset?: (objectRef:string)=>unknown;bindingBasis?: (objectRef:string)=>{baseline:unknown;source?:string|null}}}}).cluskitOps?.configTemplates
+ const boundPer=targets.length?enriched.map(t=>{
+  if(ct?.bindingBasis){const b=ct.bindingBasis(t.objectRef);return !!b.baseline&&b.source!=='latest_published'&&b.source!==null}
+  if(ct?.baselineForAsset)return !!ct.baselineForAsset(t.objectRef)
+  return counts.templateBound
+ }):[]
+ const templateBound=targets.length?boundPer.every(Boolean):counts.templateBound
+ const gaps=intakeGaps({...counts,templateBound})
+ const rawRows=precheckBatchTargets(enriched)
+ const someBound=boundPer.some(Boolean)
+ const rows=targets.length?rawRows.map((r,i)=>({...r,templateBound:boundPer[i],...(someBound&&!boundPer[i]?{usable:false,selected:false,reason:'尚未绑定组合模板'}:{})})):rawRows
+ return {gaps,rows,selected:selectedTargets(rows),mcpReady:counts.mcpReady,readAuth:counts.readAuth,templateBound}
+}
+
+
+/** 从用户消息文本提取配置/调试/标杆类立项意图并真实投递可交互 A2UI 卡片。 */
+export async function offerIntakeCards(ctx:Context,sessionId:string,text:string):Promise<boolean>{
+ const cards=ctx.cluskitUi?.cards
+ const intent=/(配置调试|标杆采集|配置检查|基线核对|固件核对|固件检查|配置漂移|配置模板|重采标杆|基线差异|按模板.{0,12}(检查|核对|调试)|模板.{0,8}(检查|核对|调试)|标杆.{0,10}建模板|为标杆.{0,10}(建模板|采集)|查.{0,4}(基准|基线)|基准.{0,4}(检查|核对))/u.test(text)
+ const pureQuestion=/([?？]|怎么|如何|是什么|为什么|哪些|吗)/u.test(text)&&!/(请|帮我|帮忙|发起|执行|处理|做一下|看看|看下)/u.test(text)
+ if(!cards||!intent||pureQuestion)return false
+ const literal=[...new Set(text.match(/(?:node|pod):[A-Za-z0-9:._-]+/gu)??[])]
+ const known=ctx.cluskitDb.readTx(d=>d.prepare('SELECT object_ref,display_name FROM ops_assets ORDER BY object_ref LIMIT 2000').all()) as {object_ref?:unknown;display_name?:unknown}[]
+ const named=known.filter(r=>{const n=String(r.display_name??'').trim();return (n.length>=2&&text.includes(n))||text.includes(String(r.object_ref??''))}).map(r=>String(r.object_ref))
+ const targets=[...new Set([...literal,...named])]
+ const pre=routerIntakePrecheck(ctx,targets.map(objectRef=>({objectRef})))
+ if(pre.gaps.length){
+  await cards.offer({sessionId,action:'intake.gaps',gaps:pre.gaps})
+  if(pre.gaps.every(g=>g.kind==='template_missing'||g.kind==='template_baseline_missing')&&targets.length){
+   const unbound=(pre.rows as {objectRef:string;templateBound?:boolean}[]).find(r=>r.templateBound===false)?.objectRef??targets[0]
+   const tpl=ctx.cluskitOps.configTemplates.overview().templates.filter(t=>t.status==='published')
+   if(tpl.length)await cards.offer({sessionId,action:'intake.template',templates:tpl,objectRef:unbound})
+  }
+  return true
+ }
+ if(pre.rows.some(r=>!r.usable)){
+  await cards.offer({sessionId,action:'intake.batch_precheck',targets:pre.rows});return true
+ }
+ if(targets[0]){
+  if(/标杆|采集|建模板/u.test(text))await cards.offer({sessionId,action:'intake.seed_confirm',objectRef:targets[0]})
+  else await cards.offer({sessionId,action:'intake.diff_actions',objectRef:targets[0]})
+  return true
+ }
+ const tpl=ctx.cluskitOps.configTemplates.overview().templates.filter(t=>t.status==='published')
+ if(tpl.length)await cards.offer({sessionId,action:'intake.template',templates:tpl})
+ return !!tpl.length
+}
+function scheduleIntakeOffer(ctx:Context,sessionId:string,text:string){
+ let attempts=0
+ const timer=setInterval(()=>{attempts++;
+  void offerIntakeCards(ctx,sessionId,text).then(ok=>{if(ok||attempts>=200)clearInterval(timer)},()=>{if(attempts>=200)clearInterval(timer)})
+ },500)
+ timer.unref?.()
+}
 export function installAssistantRouter(ctx:Context,options:{project:(sessionId:string)=>Promise<void>;onChatQueued?:(sessionId:string)=>void;benchmarkDraftPort?:BenchmarkDraftPort}){
  const store=ctx.cluskitDb,router=store.router,inbox=store.assistantInbox,queries=new RouterContext(store)
  const intake=(d:Parameters<typeof acceptBenchmarkDraftIn>[1],q:Parameters<typeof acceptBenchmarkDraftIn>[2])=>{
@@ -278,6 +351,9 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  // entries. Never split an input or retry a subset of its mutations.
  function commitOrDefer(sessionId:string,requestKey:string,inputIds:string[],raw:string,originals?:readonly Original[]){
   if(!inbox)throw Error('assistant_admission_unavailable')
+  // 立项前把 MCP/模板/D-17 缺口投递为可交互 A2UI 卡片（offer 由 assistant turn idle 后执行）。
+  const intakeText=(originals??[]).map(x=>x.content).join('\n')
+  if(intakeText)scheduleIntakeOffer(ctx,sessionId,intakeText)
   let decisions:AssistantDecision[]=[]
   try{
    if(!originals){

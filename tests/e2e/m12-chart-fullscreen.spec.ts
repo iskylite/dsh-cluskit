@@ -2,8 +2,8 @@ import {openCardReview} from './card-review-support.ts'
 import {expect,test,type Locator,type Page,type Request,type Response} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import {chooseMenuItem} from './native-controls.ts'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
-import {fixtureCredential,fixtureModelPolicy} from './m9-support-provider.ts'
+import {openWithAuth,privateProfile,seedAssistantPreboot,startHost} from './m9-support.ts'
+import {fixtureCredential,offlineProvider,routerModel,workerModel} from './m9-support-provider.ts'
 import {invoke,listOperations,modelPeer,openAssistant,prepareHistory,rcclOperation,seedChartWitnesses} from './m10-support.ts'
 
 const chartDock='[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-perf-chart"]'
@@ -97,16 +97,9 @@ test('G5 native performance chart fills the viewport without losing filters, ran
  let chartRead:ReturnType<typeof watchChartRead>|undefined
  try{
   peer=await modelPeer(profile.home)
-  host=await startHost(profile,fixtureCredential)
-  await openWithAuth(page,context,host,true)
-  await openAssistant(page)
-  const sessionId=assistantIdentity(profile.home)
-  if(!sessionId)throw new Error('Single assistant did not persist')
-  await page.goto('about:blank')
-  await host.close();host=undefined
+  const sessionId=seedAssistantPreboot(profile.home,{router:offlineProvider+'/'+routerModel,worker:offlineProvider+'/'+workerModel})
   const history=prepareHistory(profile.home,sessionId)
   seedChartWitnesses(profile.home,history)
-  await fixtureModelPolicy(profile.home)
   host=await startHost(profile,fixtureCredential)
   const originalJobs=listOperations(profile.home)
   // Align real blank-session reuse with the assistant click. Both requests
@@ -118,7 +111,7 @@ test('G5 native performance chart fills the viewport without losing filters, ran
    await route.continue()
   })
   await page.route('**/api/cluskit.ui/openAssistant',async route=>{release();await route.continue()})
-  await openWithAuth(page,context,host,false)
+  await openWithAuth(page,context,host,true)
   await openAssistant(page)
   chartRead=watchChartRead(page,host.origin,sessionId,history.hpl)
   // Opening the composer does not mean the native recovery turns are over.

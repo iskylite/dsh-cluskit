@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {AssistantInbox} from '../../packages/plugin-ops-store/src/assistant-inbox.ts'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {AssetIdentity} from '../../packages/plugin-cluster-ledger/src/identity.ts'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {openWithAuth,privateProfile,seedAssistantPreboot,startHost} from './m9-support.ts'
 import {invoke} from './m10-support.ts'
 import {captureChat,streamSource} from './assistant-stream-source.ts'
 import {openCardReview} from './card-review-support.ts'
@@ -37,15 +37,10 @@ for(const scenario of ['parallel','above','expired','details'] as const)test('na
   await expect(page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')).toBeEditable({timeout:15000})
  }
  try{
-  host=await startHost(profile,source.env)
-  await openWithAuth(page,context,host,true)
-  await enter()
-  const sessionId=assistantIdentity(profile.home)!
-  await page.goto('about:blank')
-  await host.close()
+  const sessionId=seedAssistantPreboot(profile.home)
   const sample=seed(profile.home,sessionId)
   host=await startHost(profile,source.env)
-  await openWithAuth(page,context,host,false)
+  await openWithAuth(page,context,host,true)
   await enter()
   await expect(page.getByText(request,{exact:true})).toBeVisible()
   const above=page.locator('.cluskit-bubble').filter({hasText:'已读取日志目录'})
@@ -83,7 +78,7 @@ for(const scenario of ['parallel','above','expired','details'] as const)test('na
   }
   if(scenario==='details'){
    const pane=await openCardReview(page,cardId)
-   await expect(confirm).toHaveCount(0)
+   await expect(confirm).toHaveCount(1)
    await expect(pane.getByRole('checkbox')).toHaveCount(2)
    await pane.getByRole('checkbox',{name:'node-208'}).check()
    await pane.getByRole('button',{name:'暂缓处理'}).click()

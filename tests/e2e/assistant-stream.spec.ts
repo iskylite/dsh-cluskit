@@ -1,12 +1,12 @@
 import {expect,test as base,type Page} from '@playwright/test'
 import {createServer} from 'node:http'
 import {join} from 'node:path'
-import {writeFile} from 'node:fs/promises'
+import {mkdir,writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {invoke} from './m10-support.ts'
-import {captureChat,streamSource} from './assistant-stream-source.ts'
+import {captureChat,streamEvidenceDir,streamSource} from './assistant-stream-source.ts'
 
 const request='帮我同时检查 205 和 206，分别告诉我结果。'
 const accepted='我会分别汇报两台节点的巡检结果。'
@@ -372,7 +372,9 @@ simulated('stopped and late updates, reconnect, ordinary session, narrow dark Ma
 })
 
 async function captureOrdinary(page:Page){
- await page.screenshot({path:join(process.env.CLUSKIT_STREAM_EVIDENCE??test.info().outputDir,'ordinary.png'),animations:'disabled'})
+ const dir=streamEvidenceDir()
+ await mkdir(dir,{recursive:true})
+ await page.screenshot({path:join(dir,'ordinary.png'),animations:'disabled'})
 }
 
 test('two admitted Workers publish verified stages and separate report outcomes',async({page,app})=>{

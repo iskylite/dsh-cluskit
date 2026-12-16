@@ -114,7 +114,7 @@ function current(tx:CoverageTx,rule:CoverageRule,target:string,o:Observed,now:nu
  UNION SELECT e.child_ref FROM m JOIN asset_topology_relations e ON e.parent_ref=m.ref AND e.relation_category='membership') SELECT ref FROM m WHERE ref=?`)
  for(const [i,ref] of rule.memberRefs.entries()){
   const a=asset.get(ref)
-  if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||a.physical_key!==rule.memberKeys[i]||['pending_admission','pending_review','maintenance','retired'].includes(String(a.lifecycle_state))||
+  if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||a.physical_key!==rule.memberKeys[i]||['pending_admission','pending_review','pending_identity','maintenance','retired'].includes(String(a.lifecycle_state))||
      blocked(runId,ref,a.physical_key,Math.min(since,o.observedAt))||drift.get(ref,since,since)||changed.get(ref,since)||rule.scopeKind==='group'&&!member.get(target,ref))return false
  }
  for(const device of rule.deviceIds??[]){

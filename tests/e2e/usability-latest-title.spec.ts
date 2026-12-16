@@ -17,6 +17,15 @@ const newTitle='仅使用最新用户消息'
 const framed='Generate the session title from this JSON array of human messages:\n'
 const bodyText=(message:unknown)=>JSON.stringify(message)
 type Event={seq:number;type:string;data:{title?:string;titleProvider?:string;messageSeqs?:number[];content?:unknown;messages?:unknown}}
+function zstdFrames(data:Buffer):Buffer{
+ const out:Buffer[]=[]
+ let start=0
+ for(let i=4;i<data.length-3;i++)if(data[i]===0x28&&data[i+1]===0xB5&&data[i+2]===0x2F&&data[i+3]===0xFD){
+  try{out.push(zstdDecompressSync(data.subarray(start,i)));start=i}catch{/* not a frame boundary */}
+ }
+ out.push(zstdDecompressSync(data.subarray(start)))
+ return Buffer.concat(out)
+}
 async function log(home:string,id:string):Promise<Event[]>{
  const root=join(home,'sessions'),rel=(await readdir(root,{recursive:true})).find(n=>n===id||n.endsWith('/'+id))
  if(!rel)return []
@@ -25,7 +34,7 @@ async function log(home:string,id:string):Promise<Event[]>{
  const name=names.sort((a,b)=>version(b)-version(a))[0]
  if(!name)return []
  const data=await readFile(join(dir,name))
- return (name.endsWith('.zstd')?zstdDecompressSync(data):data).toString('utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line) as Event)
+ return (name.endsWith('.zstd')?zstdFrames(data):data).toString('utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line) as Event)
 }
 function serveText(res:ServerResponse,model:string,text:string){
  res.writeHead(200,{'content-type':'text/event-stream'})
@@ -93,8 +102,8 @@ test('Stage 4: ordinary Harness latest-only auxiliary title bytes, selection aud
   const session=await page.locator('[data-conversation-session]').getAttribute('data-conversation-session')
   if(!session)throw Error('No ordinary Harness session identity')
   expect(session).not.toBe(assistant)
-  const precedingTitle=(await log(p.home,session)).filter(e=>e.type==='session/title').at(-1)?.data.title
-  expect(precedingTitle).toEqual(expect.any(String))
+  let precedingTitle:(string|undefined)
+  await expect.poll(async()=>{precedingTitle=(await log(p.home,session)).filter(e=>e.type==='session/title').at(-1)?.data.title;return typeof precedingTitle}).toBe('string')
   await send(B)
   await expect(page.getByText('本地第二轮完成',{exact:true})).toBeVisible({timeout:20_000})
   await expect.poll(()=>peer.posts.length).toBe(2)

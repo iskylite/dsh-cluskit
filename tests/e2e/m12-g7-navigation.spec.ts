@@ -56,7 +56,7 @@ async function details(p:Page){
  await expect(right(p).getByRole('heading',{name:hplTitle,exact:true})).toBeVisible()
 }
 async function receipts(p:Page){
- await right(p).getByRole('tab',{name:'回执与资产',exact:true}).click()
+ await right(p).getByRole('tab',{name:'回执与文件',exact:true}).click()
  await expect(right(p).getByRole('heading',{name:'工作区交付与回执',exact:true})).toBeVisible()
 }
 

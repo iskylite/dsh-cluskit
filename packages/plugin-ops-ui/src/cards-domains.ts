@@ -13,17 +13,26 @@ import type {} from '@cluskit/plugin-ops-store'
 import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards'
 import {z} from 'zod'
 import {fields,id,text} from './contract.ts'
+import {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard} from './assistant-intake-cards.ts'
+export {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard}
 import {assertAssistant} from './policy.ts'
 
 export const kinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后逐次批准。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
- 'cluskit.discovery.review':{title:'发现候选复核',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
+ 'cluskit.discovery.review':{title:'发现设备纳管确认',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
  'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后再应用。',verbs:{publish_benchmark_provider:{global:true,writes:true},authorize_benchmark_work:{global:true,writes:true},approve_benchmark_work:{global:true,writes:true},approve_benchmark_work_final:{global:true,writes:true},reject_benchmark_work:{global:true,writes:true},request_revise:{global:true}}},
  'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'签署资产台账验收；实际服务准入需另行核实。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
  'cluskit.delivery.gate':{title:'交付确认',brief:'核对对象和实测依据后签署台账验收；实际服务准入需另行核实。',verbs:{accept_only:{global:true,writes:true}}},
  'cluskit.mcp.tool_review':{title:'MCP 工具审查',brief:'仅可授权已完成语义审核、且定义未变化的只读工具。',verbs:{rehandshake:{global:true,writes:true},save_authorized_tools:{global:true,writes:true}}},
  'cluskit.workspace.publish':{title:'工作区成果发布',brief:'核对待写文件、目标路径及已有文件摘要。',verbs:{confirm_publish:{global:true,writes:true},reject:{global:true,writes:true}}},
  'cluskit.chart.metric_view':{title:'运维查询与图表',brief:'读取已授权事项及原始结果的已知状态，不重新派发任务。',verbs:{refresh_snapshot:{global:true}}},
+ 'intake.gaps':{title:'立项前缺漏检查',brief:'缺 Cluskit2-MCP/只读授权或未绑模板，先补齐再立项。',verbs:{open_mcp_settings:{global:true},open_template_settings:{global:true},start_seed_flow:{global:true}}},
+ 'intake.template':{title:'模板选单',brief:'选择已有组合模板，或从标杆节点采集创建模板。',verbs:{choose_template:{global:true},edit_template:{global:true},seed_template:{global:true}}},
+ 'intake.batch_precheck':{title:'批量目标与 D-17 预检',brief:'逐台勾选剔除被物理锁占用的机器后立项。',verbs:{confirm_selection:{global:true,writes:true}}},
+ 'intake.seed_confirm':{title:'标杆采集确认',brief:'确认推荐健康节点与采集域/裕度后发起只读采集。',verbs:{confirm_seed:{global:true,writes:true}}},
+ 'intake.seed_review':{title:'回填草案审校与发布',brief:'异常/空值默认取消勾选；确认后生成基线与组合模板 v1。',verbs:{publish_seed:{global:true,writes:true},save_seed_draft:{global:true,writes:true}}},
+ 'intake.diff_actions':{title:'配置检查差异与下一步',brief:'只读差异可显式豁免并写审计；可更项先预演更新（含 REBOOT 门禁）。',verbs:{waive_diff:{global:true,writes:true},preview_update:{global:true,writes:true},incident_ticket:{global:true,writes:true}}},
+ 'intake.dual_sync':{title:'历史卡已同步',brief:'长时任务完成：底端追加新结论，历史卡片已锁定。',verbs:{}},
 } as const
 export type CardAction=keyof typeof kinds
 const ID=z.string().min(1).max(250).regex(/^[^\x00-\x20\x7f]+$/u),SHA=z.string().regex(/^[a-f0-9]{64}$/u)
@@ -45,6 +54,13 @@ export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('cluskit.mcp.tool_review'),connectionId:ID,revision:Rev,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.workspace.publish'),publicationId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.chart.metric_view'),taskId:ID,operationId:ID.optional()}),
+ z.strictObject({action:z.literal('intake.gaps'),gaps:z.array(z.json()).max(20)}),
+ z.strictObject({action:z.literal('intake.template'),templates:z.array(z.json()).max(50),objectRef:ID.optional()}),
+ z.strictObject({action:z.literal('intake.batch_precheck'),targets:z.array(z.json()).max(100)}),
+ z.strictObject({action:z.literal('intake.seed_confirm'),objectRef:ID}),
+ z.strictObject({action:z.literal('intake.seed_review'),objectRef:ID}),
+ z.strictObject({action:z.literal('intake.diff_actions'),objectRef:ID}),
+ z.strictObject({action:z.literal('intake.dual_sync'),historyCardId:ID,conclusion:z.string().max(4096)}),
 ])
 export type Proof=z.infer<typeof proof>
 export type CardState='open'|'settled'|'expired'|'unavailable'
@@ -170,6 +186,11 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    const q=fields(request,'taskId','operationId')
    return {action,taskId:id(q.taskId),...(q.operationId===undefined?{}:{operationId:id(q.operationId)})}
   }
+  case 'intake.gaps':{const q=fields(request,'gaps');return {action,gaps:z.array(z.json()).max(20).parse(q.gaps??[])}}
+  case 'intake.template':{const q=fields(request,'templates','objectRef');return {action,templates:z.array(z.json()).max(50).parse(q.templates??[]),...(q.objectRef===undefined?{}:{objectRef:id(q.objectRef)})}}
+  case 'intake.batch_precheck':{const q=fields(request,'targets');return {action,targets:z.array(z.json()).max(100).parse(q.targets??[])}}
+  case 'intake.seed_confirm':case 'intake.seed_review':case 'intake.diff_actions':{const q=fields(request,'objectRef');return {action,objectRef:id(q.objectRef)}}
+  case 'intake.dual_sync':{const q=fields(request,'historyCardId','conclusion');return {action,historyCardId:id(q.historyCardId),conclusion:z.string().max(4096).parse(q.conclusion)}}
  }
 }
 export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGeneration:number,hash:(v:unknown)=>string):Promise<CardView>{
@@ -302,6 +323,22 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    if(target&&target.generation!==generation)out.state='unavailable'
    break
   }
+  case 'intake.gaps':{out.facts={gaps:p.gaps} as unknown as ActionCardFields;out.actions=['open_mcp_settings','open_template_settings','start_seed_flow'];break}
+  case 'intake.template':{out.facts={templates:p.templates,...(p.objectRef?{objectRef:p.objectRef}:{})} as unknown as ActionCardFields;out.actions=['choose_template','edit_template','seed_template'];break}
+  case 'intake.batch_precheck':{out.facts={targets:p.targets} as unknown as ActionCardFields;out.actions=['confirm_selection'];break}
+  case 'intake.seed_confirm':case 'intake.seed_review':{
+   try{const d=ctx.cluskitOps.configTemplates.seedingDraftFromObservation(p.objectRef);out.facts={objectRef:p.objectRef,sampledAt:d.sampledAt,source:d.source,candidates:d.candidates,anomalies:d.anomalies??[]} as unknown as ActionCardFields;
+    out.actions=p.action==='intake.seed_confirm'?['confirm_seed']:['publish_seed','save_seed_draft']}
+   catch{out.state='unavailable';out.facts={reason:'尚无实测 observation，请先只读采集。'}}
+   break
+  }
+  case 'intake.diff_actions':{
+   try{const v=ctx.cluskitOps.configTemplates.configView(p.objectRef);out.facts={summary:v.summary,rows:v.rows.filter(r=>r.status==='different'||r.status==='missing').map(r=>({instance:r.instance,capability:r.capability,postaction:r.postaction,status:r.status,expected:r.expected,observed:r.observed})),observation:v.observation?{sampledAt:v.observation.sampledAt,source:v.observation.source}:null} as unknown as ActionCardFields;
+    const dif=v.rows.filter(r=>r.status==='different');out.actions=[...(dif.length>0&&dif.every(r=>r.capability==='check_only')?['waive_diff']:[]),...(dif.some(r=>r.capability==='updatable')?['preview_update']:[]),'incident_ticket']}
+   catch{out.state='unavailable'}
+   break
+  }
+  case 'intake.dual_sync':{out.state='settled';out.facts={historyCardId:p.historyCardId,conclusion:p.conclusion} as unknown as ActionCardFields;out.actions=[];break}
  }
  if(generation!==expectedGeneration&&out.state==='open')out.state='expired'
  if(quarantined&&out.state==='open')out.state='unavailable'
@@ -392,5 +429,42 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    return verb==='reject'?'rejected':'applied'
   }
   case 'cluskit.chart.metric_view': fields(payload??{});return 'refreshed'
+  case 'intake.gaps':fields(payload??{});return 'refreshed'
+  case 'intake.template':{
+   const q=fields(payload??{},'templateId','templateVersion','objectRef')
+   const templateId=id(q.templateId),v=Number(q.templateVersion)
+   if(!Number.isSafeInteger(v)||v<1)throw Error('card_selection_required')
+   const objectRef=p.objectRef??(q.objectRef===undefined?undefined:id(q.objectRef))
+   if(!objectRef)throw Error('card_scope_denied')
+   const templates=Array.isArray(snapshot.facts.templates)?snapshot.facts.templates:[]
+   if(!templates.some((t:any)=>t&&String(t.templateId??t.template_id)===templateId&&Number(t.version??t.template_version)===v))throw Error('card_scope_denied')
+   ctx.cluskitOps.configTemplates.chooseTemplateForAsset(objectRef,templateId,v)
+   return 'applied'
+  }
+  case 'intake.batch_precheck':{
+   const q=fields(payload??{},'objectRefs')
+   if(!Array.isArray(q.objectRefs)||q.objectRefs.length===0||q.objectRefs.length>100||q.objectRefs.some(x=>typeof x!=='string'))throw Error('card_selection_required')
+   const refs=q.objectRefs.map(x=>id(x))
+   const visible=Array.isArray(snapshot.facts.targets)?snapshot.facts.targets:[]
+   if(refs.some(ref=>!visible.some((t:any)=>t&&t.objectRef===ref&&t.usable===true)))throw Error('card_scope_denied')
+   return 'applied'
+  }
+  case 'intake.seed_confirm':{fields(payload??{});const d=ctx.cluskitOps.configTemplates.seedingDraftFromObservation(p.objectRef);ctx.cluskitOps.configTemplates.commitSeeding({name:'标杆采集基线',objectRef:p.objectRef,candidates:d.candidates,publish:true});return 'applied'}
+  case 'intake.seed_review':{
+   const q=fields(payload??{},'selectedInstances','instances')
+   const raw=q.selectedInstances??q.instances
+   if(!Array.isArray(raw)||raw.length===0||raw.length>200||raw.some(x=>typeof x!=='string'))throw Error('card_selection_required')
+   const names=new Set(raw as string[]),d=ctx.cluskitOps.configTemplates.seedingDraftFromObservation(p.objectRef),chosen=d.candidates.filter(c=>names.has(c.instance))
+   if(chosen.length!==names.size)throw Error('card_scope_denied')
+   const out=ctx.cluskitOps.configTemplates.commitSeeding({name:'标杆采集基线',objectRef:p.objectRef,candidates:chosen.map(c=>({...c,selected:true})),publish:verb==='publish_seed'})
+   return {phase:'applied' as const,draftSpecId:out.baseline.specId,draftVersion:out.baseline.version}
+  }
+  case 'intake.diff_actions':{
+   if(verb==='waive_diff'){fields(payload??{});const v=ctx.cluskitOps.configTemplates.configView(p.objectRef);const instances=v.rows.filter(r=>r.status==='different'&&r.capability==='check_only').map(r=>r.instance);ctx.cluskitOps.configTemplates.waiveCheckOnlyDiff({objectRef:p.objectRef,instances,note:'卡片显式豁免只读差异'});return 'applied'}
+   if(verb==='preview_update'){fields(payload??{});ctx.cluskitOps.configTemplates.createUpdateGate({objectRef:p.objectRef,requestKey});return 'applied'}
+   if(verb==='incident_ticket'){fields(payload??{});ctx.cluskitOps.incidents.create({targetRef:p.objectRef,requestKey,expectedGeneration:generation});return 'applied'}
+   throw Error('card_action_not_offered')
+  }
+  case 'intake.dual_sync':fields(payload??{});return 'refreshed'
  }
 }

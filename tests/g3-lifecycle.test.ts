@@ -44,7 +44,7 @@ describe('M5 ledger state, explicit topology and D-17',()=>{
  })
  it('never admits a borrowed state or offers an unverified accept/activate shortcut',()=>{
   const {ledger,q}=setup()
-  expect(lifecycleStates).toHaveLength(8);expect(lifecycleStates).not.toContain('loaned')
+  expect(lifecycleStates).toHaveLength(9);expect(lifecycleStates).toContain('pending_identity');expect(lifecycleStates).not.toContain('loaned')
   for(const s of ['pending_delivery','in_service'] as const)expect(()=>ledger.apply({...q,targetState:s})).toThrow('delivery_evidence_workflow_required')
   expect(()=>ledger.apply({...q,targetState:'loaned' as Change['targetState']})).toThrow('unknown_lifecycle_state')
  })

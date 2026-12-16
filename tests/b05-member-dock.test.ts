@@ -63,7 +63,7 @@ it('owner chooses one cell and a matching published profile before explicitly re
  }
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  await click(el('[role=tab]','双覆盖与证据'))
+  await click(el('[role=tab]','双覆盖与交付'))
   expect(calls).toEqual([])
   await click(button('下一页'))
   expect(calls).toHaveLength(0)

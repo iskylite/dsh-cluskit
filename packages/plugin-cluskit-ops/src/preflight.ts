@@ -160,7 +160,7 @@ interface Observation {
   macs: string[]
   health: string | null
 }
-const unavailable = new Set(['pending_admission', 'pending_review', 'maintenance', 'retired'])
+const unavailable = new Set(['pending_admission', 'pending_review', 'pending_identity', 'maintenance', 'retired'])
 const toToken = (v: unknown) => typeof v === 'string' ? v : null
 const mapOf = (v: unknown): Record<string, unknown> | null =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null
@@ -268,7 +268,7 @@ export function actionTargetEvidence(tx:Tx,objectRef:string,now:number,maxAge=da
  const assets=new Map(rows.map(row=>[String(row.object_ref),{objectRef:String(row.object_ref),kind:String(row.kind),
   physicalKey:toToken(row.physical_key),lifecycle:String(row.lifecycle_state),revision:Number(row.revision)}]))
  const asset=assets.get(objectRef)
- if(!asset||!['node','switch','accelerator'].includes(asset.kind)||!asset.physicalKey||['pending_admission','pending_review','retired'].includes(asset.lifecycle))return fail('action_target_not_admitted',objectRef)
+ if(!asset||!['node','switch','accelerator'].includes(asset.kind)||!asset.physicalKey||['pending_admission','pending_review','pending_identity','retired'].includes(asset.lifecycle))return fail('action_target_not_admitted',objectRef)
  const graph=membershipGraph(tx,assets),chain=graph.chain(objectRef)
  let source=objectRef
  if(asset.kind==='accelerator'){

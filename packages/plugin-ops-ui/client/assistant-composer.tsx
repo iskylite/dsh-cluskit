@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import {Button,Checkbox,IconChecklistOutlineRegular,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChecklistOutlineRegular,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,taskLabel,taskName,type AssistantStore} from './model.ts'
 import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type NativeAdmissionReceipt} from './native-assistant-submit.ts'
 
@@ -138,8 +138,6 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   const tasks=scope.data?.items??[]
   const taskId=target?.taskId??target?.referenceTaskId
   const task=tasks.find(t=>t.id===taskId)
-  const canSupplement=Boolean(task&&task.status!=='completed'&&task.status!=='cancelled'&&task.controlIntent!=='stop')
-  const supplement=target?.taskId!==undefined
   const unavailable=Boolean(target&&!task)
 
   const submitSink=useMemo(()=>{
@@ -201,6 +199,14 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
     if(attachmentIds.length>0)showNotice('error','请先输入消息内容。')
     return
    }
+   // 自动材料注入：@任务 + 附件无需任何手工开关，直接按 taskId 归属为该任务的补充材料。
+   // 下一次构造该任务 Worker 的 ContextManifest 时，经 already-admitted materialIds 注入。
+   const autoTarget=(()=>{
+    if(!currentTarget?.referenceTaskId||attachmentIds.length===0)return currentTarget
+    const t=currentTasks.find(x=>x.id===currentTarget.referenceTaskId)
+    if(!t||t.status==='completed'||t.status==='cancelled'||t.controlIntent==='stop')return currentTarget
+    return {taskId:t.id,expectedRevision:t.revision,expectedControlRevision:t.controlRevision}
+   })()
    const attempt=new AbortController()
    pending.current=attempt
    setBusy(true)
@@ -209,7 +215,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      inputActions?.setDraft('')
      for(const id of attachmentIds)inputActions?.removeAttachment(id)
      setTarget(undefined)
-    },currentTarget)
+    },autoTarget)
    }catch{
     if(!attempt.signal.aborted){
      showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
@@ -308,8 +314,6 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      <IconCloseOutlineRegular size={12}/>
     </Button>
    </span>
-   {task&&(canSupplement||supplement)&&<Checkbox label="直接补充材料" disabled={!enabled||busy} checked={supplement}
-    onChange={checked=>setTarget(checked?{taskId:task.id,expectedRevision:task.revision,expectedControlRevision:task.controlRevision}:{referenceTaskId:task.id})}/>}
   </div>:undefined
 
   // Keep the visible assistant InputBar as the sole active owner of the shared
@@ -395,7 +399,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
     stop={undefined}
     retry={undefined}
     {...(accessory?{accessory}:{})}
-    placeholder={supplement?'将内容和附件直接保存到任务':'向运维助手发送消息'}
+    placeholder="向运维助手发送消息"
    />
   </div>
  }

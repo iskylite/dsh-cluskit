@@ -70,7 +70,7 @@ function mandatory(v:unknown,max:number){
 }
 const block=(kind:ContextBlock['kind'],data:unknown):ContextBlock=>({kind,text:JSON.stringify(data)})
 const cnLifecycle:Record<string,string>={
- pending_admission:'待纳管',pending_review:'待复核',pending_debug:'待调试',debugging:'调试中',
+ pending_admission:'待纳管',pending_review:'待复核',pending_identity:'待补齐身份',pending_debug:'待调试',debugging:'调试中',
  pending_delivery:'待交付',in_service:'在役',maintenance:'维护中',retired:'已退役',
 }
 const cnHealth:Record<string,string>={healthy:'健康',degraded:'降级',unhealthy:'异常',unknown:'未知'}

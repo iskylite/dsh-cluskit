@@ -94,6 +94,7 @@ function scopedBasis(d:Tx,q:DeliveryPreviewRequest,now:number){
  if(invalidatedMeasurement(target,report))reasons.push('delivery_measurement_invalidated')
  const states=target.descendants.map(a=>d.prepare('SELECT lifecycle_state FROM ops_assets WHERE object_ref=?').get(a.object_ref!)?.lifecycle_state)
  if(states.some(state=>!['debugging','pending_delivery'].includes(String(state))))reasons.push('delivery_member_state_mismatch')
+ if(target.descendants.some(a=>Boolean(d.prepare("SELECT 1 FROM config_update_gates WHERE object_ref=? AND state IN ('awaiting_reboot','verifying')").get(a.object_ref!))))reasons.push('config_reboot_verification_pending')
  try{assertNoPhysicalHolds(d,q.targetRef)}catch(error){if(error instanceof Error&&error.message==='hold_conflict')reasons.push('hold_conflict');else throw error}
  const body={targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,revision:q.revision,generation,
   memberSnapshot:target.descendants.map(a=>({objectRef:String(a.object_ref),kind:String(a.kind),physicalKey:a.physical_key===null?null:String(a.physical_key)})),

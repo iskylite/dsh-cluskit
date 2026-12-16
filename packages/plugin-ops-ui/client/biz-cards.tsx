@@ -23,9 +23,10 @@ type Body=ActionCardBodyProps<'actionCards'>
 type Json=ActionCardFields[string]
 const labels={
  'cluskit.action.review':'动作预演与批准',
- 'cluskit.discovery.review':'发现候选复核','cluskit.benchmark.preview':'基准测试预演','cluskit.pod.delivery_gate':'POD 交付确认',
+ 'cluskit.discovery.review':'发现设备纳管确认','cluskit.benchmark.preview':'基准测试预演','cluskit.pod.delivery_gate':'POD 交付确认',
  'cluskit.delivery.gate':'交付确认',
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
+ 'intake.gaps':'立项前缺漏检查','intake.template':'模板选单','intake.batch_precheck':'批量目标与 D-17 预检','intake.seed_confirm':'标杆采集确认','intake.seed_review':'回填草案审校与发布','intake.diff_actions':'配置检查差异与下一步','intake.dual_sync':'历史卡已同步',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
  authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准这组基准动作',approve_benchmark_work_final:'最终确认启动基准',reject_benchmark_work:'拒绝这组基准动作',
@@ -33,6 +34,7 @@ const verbs:Record<string,string>={
  admit_selected:'确认纳管选中设备',defer:'暂缓处理',request_revise:'调整测试方案',
  accept_only:'签署验收',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
  confirm_publish:'确认发布成果',reject:'拒绝写入',refresh_snapshot:'刷新快照',
+ waive_diff:'豁免只读差异并跑基准',preview_update:'预演更新(含重启)',incident_ticket:'转故障单',publish_seed:'确认生成基线与组合模板 v1',save_seed_draft:'存草稿并去设置精修 ›',confirm_seed:'确认开始只读采集',confirm_selection:'确认所选目标立项',open_mcp_settings:'若缺只读授权点此去设置 ›',open_template_settings:'查看/编辑',start_seed_flow:'+ 从节点采集建模板',choose_template:'选择模板',edit_template:'查看/编辑',seed_template:'+ 从节点采集建模板',
 }
 const primaryVerbs = new Set(['authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final','confirm_action','confirm_action_final','admit_selected','accept_only','rehandshake','confirm_publish','refresh_snapshot'])
 const stati:Record<CardView['state'],string>={open:'可操作',settled:'已处理',expired:'已失效',unavailable:'暂不可用'}
@@ -40,6 +42,7 @@ const cardState=(view:CardView)=>view.state==='open'&&!view.actions.length?'只�
 const arr=(v:Json|undefined):Record<string,Json>[]=>Array.isArray(v)?v.filter((r):r is Record<string,Json>=>r!==null&&typeof r==='object'&&!Array.isArray(r)):[]
 const obj=(v:Json|undefined):Record<string,Json>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v:{}
 const val=(v:Json|undefined,alt='未记录')=>typeof v==='number'||typeof v==='string'?String(v):alt
+const fmtTime=(v:Json|undefined)=>typeof v==='number'&&v>0?new Date(v).toLocaleString('zh-CN',{hour12:false}):val(v)
 const list=(v:Json|undefined)=>Array.isArray(v)?v.map(part=>val(part)):[]
 const candidates:Record<string,string>={ready:'可纳管',conflict:'需复核',admitted:'已纳管',deferred:'已暂缓',unreachable:'不可达'}
 const resultLabel=(row:Record<string,Json>)=>row.receiptState==='unselected'?'未选择':candidates[val(row.receiptState??row.state)]??'待核对'
@@ -104,6 +107,36 @@ type CardUpdate=(source:CardRef)=>void
 
 /** A native turn summary has no mutation callback, projected Markdown, or raw
  * evidence. The one button can navigate but never execute as a fallback. */
+
+function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;call:Call}){
+ const {sessionId,cardId,action}=source
+ const [view,setView]=useState<CardView|null|undefined>(undefined),[rev,setRev]=useState(0),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+ const [picked,setPicked]=useState<string[]>([])
+ useEffect(()=>{const c=new AbortController();void call<CardView|null>('cardView',{sessionId,cardId},c.signal).then(v=>{if(!c.signal.aborted)setView(v)},()=>{if(!c.signal.aborted)setView(null)});return()=>c.abort()},[sessionId,cardId,rev,call])
+ useEffect(()=>{if(view?.action==='intake.seed_review'&&view.state==='open'){const c=Array.isArray(view.facts.candidates)?view.facts.candidates:[];setPicked(c.filter((x:any)=>x&&x.selected===true).map((x:any)=>String(x.instance)))}},[view,rev])
+ useEffect(()=>{if(view?.action==='intake.batch_precheck'&&view.state==='open'){const c=Array.isArray(view.facts.targets)?view.facts.targets:[];setPicked(c.filter((x:any)=>x&&x.usable===true&&x.selected!==false).map((x:any)=>String(x.objectRef)))}},[view,rev])
+ if(view===undefined)return <p role="status">正在核验卡片来源…</p>
+ if(!view)return <p role="status">这条卡片无法核验。</p>
+ const f=view.facts
+ const rows=arr(f.candidates??f.rows??f.targets)
+ const go=(target:string)=>{const sec=target==='settings.mcp'?'mcp':'templates';window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:sec,...(target==='seed_flow'?{seedObjectRef:String(f.objectRef??'')}:{})},cancelable:true}))}
+ const act=async(verb:string,payload?:Json):Promise<any>=>{if(busy)return undefined;setBusy(true);setNotice('');try{const a=await call<{status:string}>('actCard',{sessionId,cardId,verb,...payload===undefined?{}:{payload}});setNotice(a.status==='refused'?'当前状态已变化，请重新核对。':'已收到回执。');setRev(n=>n+1);return a}catch{setNotice('未收到回执，请核对原卡片。');return undefined}finally{setBusy(false)}}
+ const nav=async(verb:string)=>{if(verb==='open_mcp_settings')go('settings.mcp');else if(verb==='open_template_settings'||verb==='edit_template'||verb==='choose_template'||verb==='start_seed_flow'||verb==='seed_template')go('settings.templates');await act(verb)}
+ return <div className="cluskit-business-card cluskit-intake-card" data-testid="cluskit-intake-card" data-intake-kind={action} data-cluskit-session-ui>
+  <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={view.state==='open'?'blue':view.state==='settled'?'green':'amber'}/></header>
+  <p>{view.brief}</p>
+  {action==='intake.gaps'&&<ul>{arr(f.gaps).map((g,i)=>{const a=obj(g.action);return <li key={i}><span>{val(g.label)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go(val(a.target))}>{val(a.label,'去设置 ›')}</Button></li>})}</ul>}
+  {action==='intake.template'&&<><ul>{arr(f.templates).map((t,i)=>{const key=val(t.templateId??t.template_id)+'@'+val(t.version??t.template_version);return <li key={key}><Checkbox label={'选择模板 '+val(t.name)} checked={picked.includes(key)} onChange={on=>setPicked(p=>on?[key]:p.filter(x=>x!==key))}/> <span>{val(t.name)} · v{val(t.version??t.template_version)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go('settings.templates')}>查看/编辑</Button></li>})}</ul>{typeof f.objectRef!=='string'&&<p role="note">未指定目标节点，请在设置页管理模板或先指定节点。</p>}</>}
+  {action==='intake.batch_precheck'&&<table><thead><tr><th>选</th><th>目标</th><th>预检</th></tr></thead><tbody>{rows.map((r,i)=>{const id=val(r.objectRef);const usable=r.usable===true;return <tr key={id}><td><Checkbox label={'选择 '+id} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/></td><td>{val(r.label)}</td><td>{usable?'可入调':'已剔除：'+val(r.reason)}</td></tr>})}</tbody></table>}
+  {action==='intake.seed_confirm'&&<><p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项</p><ul>{rows.slice(0,30).map((c,i)=><li key={i}>{val(c.instance)} {c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</li>)}</ul></>}
+  {action==='intake.seed_review'&&<><p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项（勾选 {picked.length} 项）</p><ul>{rows.slice(0,60).map((c,i)=>{const inst=val(c.instance);return <li key={inst}><Checkbox label={'选择 '+inst} checked={picked.includes(inst)} onChange={on=>setPicked(p=>on?[...p,inst]:p.filter(x=>x!==inst))}/> {c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</li>})}</ul></>}
+  {action==='intake.diff_actions'&&<table><thead><tr><th>实例</th><th>能力</th><th>状态</th></tr></thead><tbody>{rows.map((r,i)=><tr key={i}><td>{val(r.instance)}</td><td>{r.capability==='check_only'?'仅检查':r.capability==='updatable'?'支持更新':val(r.capability)}</td><td>{r.status==='match'?'一致':r.status==='different'?'有差异':val(r.status)}</td></tr>)}</tbody></table>}
+  {action==='intake.dual_sync'&&<p>{val(f.conclusion)}</p>}
+  {notice&&<p role="status">{notice}</p>}
+  <footer>{view.actions.filter(v=>!['open_mcp_settings','open_template_settings','start_seed_flow','edit_template','seed_template'].includes(v)).map(v=><Button key={v} size="sm" type="button" variant="outline" disabled={busy||(action==='intake.seed_review'&&['publish_seed','save_seed_draft'].includes(v)&&picked.length===0)||(action==='intake.template'&&v==='choose_template'&&(typeof f.objectRef!=='string'||picked.length!==1))||(action==='intake.batch_precheck'&&v==='confirm_selection'&&picked.length===0)} onClick={()=>{if(v==='confirm_selection')void act(v,{objectRefs:picked});else if(action==='intake.seed_review'&&(v==='publish_seed'||v==='save_seed_draft')){void(async()=>{const a=await act(v,{selectedInstances:picked});if(v==='save_seed_draft'&&a&&a.status!=='refused'){const detail:any={section:'templates'};if(typeof a.draftSpecId==='string')detail.draftSpecId=a.draftSpecId;if(typeof a.draftVersion==='number')detail.draftVersion=a.draftVersion;window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail,cancelable:true}))}})()}else if(action==='intake.template'&&v==='choose_template'){const t=arr(f.templates).find(x=>val(x.templateId??x.template_id)+'@'+val(x.version??x.template_version)===picked[0]);if(t)void act(v,{templateId:val(t.templateId??t.template_id),templateVersion:Number(t.version??t.template_version),...(typeof f.objectRef==='string'?{objectRef:f.objectRef}:{})})}else void act(v)}}>{verbs[v]??v}</Button>)}
+   <Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>open({sessionId,cardId,action})}>查看详情</Button></footer>
+ </div>
+}
 export function BusinessSummary({view,phase,open}:{view:CardView;phase:string|undefined;open:()=>boolean}){
  const {action,state,facts:f}=view
  const [failed,fail]=useState(false)
@@ -368,6 +401,7 @@ export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,
     {action==='cluskit.discovery.review'?
      <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
       phase={p.decision?.phase} open={open} watch={watch}/>:
+     action.startsWith('intake.')?<IntakeSurface source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action:action as CardAction}} open={open} call={call}/>:
      <BusinessBody sessionId={p.sessionId} wire={p.proposal} decision={p.decision} open={open} watch={watch} call={call}/>}
    </div>
   }}), `Cluskit: native card body ${action}`)

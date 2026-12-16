@@ -177,6 +177,21 @@ function group(samples: Normalized[], batchId: string): CandidateEvidence[] {
 }
 const observationId = (batchId: string, o: Normalized) => 'obs:' + hash([batchId, o])
 function selectProof(e: CandidateEvidence) { return e.proofs.find(p => p.kind !== 'ethernet_mac' || p.paired) }
+/** 硬件三元组完备：整机 SN、系统 UUID、永久 MAC 三证齐全（只认规范化后的强身份）。 */
+export function triadComplete(e: Pick<CandidateEvidence,'observedSerial'|'observedUuid'|'observedMac'> & {samples?: readonly {channel:string}[]}) {
+ const both = !e.samples || (e.samples.some(s => s.channel === 'inband_ssh') && e.samples.some(s => s.channel === 'outband_redfish'))
+ return both && e.observedSerial.length > 0 && e.observedUuid.length > 0 && e.observedMac.length > 0
+}
+function promoteIdentity(tx: Tx, ref: string, e: CandidateEvidence, now: number) {
+ const kinds = new Set(tx.prepare('SELECT alias_kind FROM discovery_identity_aliases WHERE object_ref=?').all(ref).map(x => String(x.alias_kind)))
+ if (!(kinds.has('serial') && kinds.has('system_uuid') && kinds.has('ethernet_mac'))) return
+ const a = tx.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(ref)
+ if (!a || a.lifecycle_state !== 'pending_identity') return
+ const rev = Number(a.revision) + 1
+ if (tx.prepare("UPDATE ops_assets SET lifecycle_state='pending_debug',revision=?,updated_at=? WHERE object_ref=? AND revision=? AND lifecycle_state='pending_identity'").run(rev, now, ref, rev - 1).changes !== 1) fail('stale_asset_revision')
+ tx.prepare("INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at) VALUES(?,?,'pending_debug','unknown',?,?)").run(randomUUID(), ref, now, now)
+ tx.prepare("INSERT INTO asset_lifecycle_receipts(receipt_id,object_ref,from_state,to_state,reason,request_key,evidence_ref,created_at) VALUES(?,?,'pending_identity','pending_debug','identity_replenished',?,NULL,?)").run(randomUUID(), ref, 'identity-replenish:' + randomUUID(), now)
+}
 function agreesAtEndpoint(tx: Tx, ref: string, samples: Normalized[]) {
   // A replaceable NIC can only corroborate an alias at a separately verified unchanged endpoint.
   const known = new Map<string, string | undefined>()
@@ -296,14 +311,15 @@ function command<T>(tx: Tx, key: string, kind: 'admit_batch' | 'manual_register'
     .run(key, kind, digest, JSON.stringify(result), now)
   return result
 }
-function createAsset(tx: Tx, kind: AssetKind, name: string, source: 'discovered' | 'manual', key: string, reason: string, now: number, evidenceRef: string | null) {
+type LandingState = 'pending_review' | 'pending_debug' | 'pending_identity'
+function createAsset(tx: Tx, kind: AssetKind, name: string, source: 'discovered' | 'manual', key: string, reason: string, now: number, evidenceRef: string | null, landing: LandingState = 'pending_review') {
   const ref = kind + ':' + randomUUID()
   tx.prepare(`INSERT INTO ops_assets(object_ref,kind,display_name,physical_key,lifecycle_state,source_mode,created_at,updated_at)
-    VALUES(?,?,?,?,'pending_review',?,?,?)`).run(ref, kind, name, ref, source, now, now)
+    VALUES(?,?,?,?,?,?,?,?)`).run(ref, kind, name, ref, landing, source, now, now)
   tx.prepare(`INSERT INTO asset_lifecycle_receipts(receipt_id,object_ref,from_state,to_state,reason,request_key,evidence_ref,created_at)
-    VALUES(?,?,'pending_admission','pending_review',?,?,?,?)`).run(randomUUID(), ref, reason, key, evidenceRef, now)
+    VALUES(?,?,'pending_admission',?,?,?,?,?)`).run(randomUUID(), ref, landing, reason, key, evidenceRef, now)
   tx.prepare(`INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at)
-    VALUES(?,?,'pending_review','unknown',?,?)`).run(randomUUID(), ref, now, now)
+    VALUES(?,?,?,'unknown',?,?)`).run(randomUUID(), ref, landing, now, now)
   return ref
 }
 function batchRows(tx: Tx, id: string) {
@@ -379,6 +395,7 @@ export class AssetIdentity {
       let attached: string | null = null
       if (state === 'ready' && match.ref && allowEnrichment) {
         link(tx, match.ref, c, now)
+        promoteIdentity(tx, match.ref, c, now)
         attached = match.ref; state = 'admitted'
       }
       const id = 'candidate:' + hash([batchId, c.kind, primary, c.observationIds])
@@ -427,8 +444,10 @@ export class AssetIdentity {
           continue
         }
         const receiptKey = 'admission:' + hash([key, row.candidateId])
-        const ref = resolve.ref ?? createAsset(tx, e.kind, display(e), 'discovered', receiptKey, why, now, row.candidateId)
+        const landing: LandingState = triadComplete(e) ? 'pending_debug' : (e.samples.length > 0 && e.samples.every(s => s.channel === 'outband_redfish') ? 'pending_identity' : 'pending_review')
+        const ref = resolve.ref ?? createAsset(tx, e.kind, display(e), 'discovered', receiptKey, why, now, row.candidateId, landing)
         link(tx, ref, e, now)
+        if (resolve.ref) promoteIdentity(tx, ref, e, now)
         tx.prepare("UPDATE discovery_candidates SET status='admitted',admitted_asset_ref=? WHERE candidate_id=?").run(ref, row.candidateId)
         results.push({ candidateId: row.candidateId, status: 'admitted', objectRef: ref, reason: null })
       }

@@ -2,7 +2,7 @@ import {expect,test,type Page} from '@playwright/test'
 import {join} from 'node:path'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
-import {privateProfile,startHost,openWithAuth,assistantIdentity,fixtureTaskState} from './m9-support.ts'
+import {privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureTaskState} from './m9-support.ts'
 const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
 const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
 const policy=(p:Page)=>p.getByTestId('cluskit-policy')
@@ -29,11 +29,7 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
  const profile=await privateProfile()
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  try{
-  host=await startHost(profile)
-  await openWithAuth(page,context,host,true)
-  await assistant(page)
-  const sid=assistantIdentity(profile.home)!
-  await page.goto('about:blank');await host.close();host=undefined
+  const sid=seedAssistantPreboot(profile.home)
   const db=new OpsDatabase(join(profile.home,'cluskit','ops.db'),false)
   const tasks=new TaskControl(db),title='停止范围验证',taskId=tasks.createTask(sid,title,'general'),at=Date.now()
   try{
@@ -44,7 +40,7 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
    })
   }finally{db.close()}
   host=await startHost(profile)
-  await openWithAuth(page,context,host,false);await assistant(page)
+  await openWithAuth(page,context,host,true);await assistant(page)
   const todo=page.getByTestId('cluskit-todo-panel'),pane=page.locator('[data-sidebar-right-session]')
   await todo.getByRole('button',{name:/^任务/u}).click()
   await todo.getByRole('button',{name:/查看详情/u}).first().click()

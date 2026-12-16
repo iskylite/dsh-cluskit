@@ -633,7 +633,7 @@ it('streams independent applied Worker stages and settles only the corresponding
   const db=h.ctx.cluskitDb,sessionId='assistant'
   db.runtime.configure({sessionId,expectedRevision:1,requestKey:'stage-limits',modelSlots:2,maxResident:2,maxCalls:8,maxTokens:131072})
   const a=h.admit(81),b=h.admit(82)
-  const streams=async()=>(await assistantStreams(db).read(sessionId)).streams
+  const streams=async()=>(await assistantStreams(db).read(sessionId)).streams.filter((s:any)=>s.label!=='新结论（配置模板）')
   const send=async(task:string,body:object)=>{
    await vi.waitFor(()=>expect(gates.has(task)).toBe(true))
    const resume=gates.get(task)!
@@ -654,6 +654,7 @@ it('streams independent applied Worker stages and settles only the corresponding
   expect(both[0]!.messageId).not.toBe(both[1]!.messageId)
   expect(JSON.stringify(both)).not.toMatch(/cluskit-worker|requestKey|publicStage/)
   await send(b,{requestKey:'ready',kind:'ready',summary:'比对报告'})
+  await vi.waitFor(async()=>expect((await assistantStreams(db).read(sessionId)).streams.some((s:any)=>s.label==='新结论（配置模板）'&&s.text==='比对报告')).toBe(true))
   await vi.waitFor(async()=>expect(await streams()).toMatchObject([
    both[0],{messageId:both[1]!.messageId,status:'settled',text:'「独立任务 82」待验收：比对报告'}]))
   await send(a,{requestKey:'pulse',kind:'progress',summary:'heartbeat'})

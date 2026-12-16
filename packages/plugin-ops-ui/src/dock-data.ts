@@ -11,9 +11,9 @@ import type {AssetState,DockAsset,DockBenchmark,DockCoverage,DockDenominator,Doc
 type Store=Pick<OpsStore,'readTx'>
 type Tx=Parameters<Parameters<Store['readTx']>[0]>[0]
 type Row=NonNullable<ReturnType<ReturnType<Tx['prepare']>['get']>>
-type Engine=Pick<CluskitOps,'pollOperation'|'coverage'|'readOriginal'>&{revisions?:Pick<CluskitOps['revisions'],'retestOriginIn'>&Partial<Pick<CluskitOps['revisions'],'readPodCoverageIn'>>;chartProgress?(taskId:string,operationId:string,signal?:AbortSignal):Promise<unknown>}
+type Engine=Pick<CluskitOps,'pollOperation'|'coverage'|'readOriginal'>&Partial<Pick<CluskitOps,'configTemplates'>>&{revisions?:Pick<CluskitOps['revisions'],'retestOriginIn'>&Partial<Pick<CluskitOps['revisions'],'readPodCoverageIn'>>;chartProgress?(taskId:string,operationId:string,signal?:AbortSignal):Promise<unknown>}
 type Topology=Pick<Ledger['topology'],'snapshot'>
-const states:readonly AssetState[]=['pending_admission','pending_review','pending_debug','debugging','pending_delivery','in_service','maintenance','retired']
+const states:readonly AssetState[]=['pending_admission','pending_review','pending_identity','pending_debug','debugging','pending_delivery','in_service','maintenance','retired']
 const workloadArgs=new Set(['benchmark','device','mode','protocol','timeout','iterations','group_size','percent','trace','dcu','fanout','numa','alg','ibperf_hcas','ibperf_runtime'])
 const fail=(reason:string):never=>{throw Error(reason)}
 const field=(v:unknown,limit=200)=>String(v??'').replace(/[\x00-\x1f\x7f]/gu,' ').slice(0,limit)
@@ -425,6 +425,8 @@ export class DockDataService{
    return {receipts:receipts.sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id)).slice(0,100),assets}
   })
  }
+ /** DockKit 配置与固件页签：读绑定模板 + config_observations 实测缓存（sampled_at 必带）。 */
+ configFirmware(objectRef:string){return this.engine?.configTemplates?.configView(objectRef)??null}
  revision(q:DockTarget):DockRevision{
   return this.store.readTx(tx=>{
    const t=task(tx,q),b=benchmark(tx,q.taskId)

@@ -211,7 +211,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   phase='refresh preserves original node receipt and forbids fake service activation'
   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();await openTask()
   await expect(page.getByRole('button',{name:'授权并预演本次基准',exact:true})).toHaveCount(0)
-  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click();const detail=page.getByRole('region',{name:'事项详情',exact:true})
+  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click();const detail=page.getByRole('region',{name:'事项详情',exact:true})
   await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible();await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)
   await screenshot('node-reloaded-original-coverage-service-unknown.png')
   phase='native serving modal fails closed without reviewed probes'
@@ -257,7 +257,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
    host=await startHost(p,router.env);await openWithAuth(page,context,host,false)
    expect(assistantIdentity(p.home)).toBe(sessionId)
    await page.getByRole('button',{name:'运维助手',exact:true}).click();await openTask(false)
-   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
+   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
    phase='native B06 preview, two approvals and independent finalization'
    await detail.getByRole('button',{name:'实际服务交付',exact:true}).click()
    await serving.getByRole('button',{name:/^已审核服务方案/u}).click()
@@ -278,7 +278,7 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
    expect(audit(db=>db.prepare("SELECT stage FROM pod_deliveries").get()?.stage)).toBe('accepted')
    expect(audit(db=>db.prepare("SELECT count(*) AS n FROM physical_holds WHERE released_at IS NULL").get()?.n)).toBe(1)
    await openTask(false)
-   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
+   await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
    await detail.getByRole('button',{name:'实际服务交付',exact:true}).click()
    await serving.getByRole('button',{name:'确认完成交付',exact:true}).click()
    await expect.poll(()=>audit(db=>db.prepare("SELECT stage FROM pod_deliveries").get()?.stage)).toBe('activated')

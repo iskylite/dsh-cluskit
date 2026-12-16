@@ -48,6 +48,7 @@ export type {RuntimeOwner} from './runtime-owner.ts'
 export type {AssistantAdmission,AdmissionReceipt,AdmissionState,AssistantInput,AssistantDecision,AssistantCommit,DecisionResult,AssistantProjection} from './assistant-inbox.ts'
 export * from './assistant-identity.ts'
 export * from './action-authority.ts'
+export * from './config-management.ts'
 export interface OpsStore {
   bindConfigurationVerdict?:(reader:ConfigurationVerdictReader)=>()=>void
   assistantIdentity?:AssistantIdentity

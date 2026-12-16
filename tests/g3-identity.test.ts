@@ -105,7 +105,7 @@ describe('G3 discovery identities and admission', () => {
     const ref = admit('oob-only', [oob]).items[0]?.objectRef
     expect(ref).toBeTruthy()
     const before = db.readTx(tx => tx.prepare('SELECT * FROM ops_assets WHERE object_ref=?').get(ref!))
-    expect(before).toMatchObject({ health_state: 'degraded', health_sampled_at: 1400, lifecycle_state: 'pending_review' })
+    expect(before).toMatchObject({ health_state: 'degraded', health_sampled_at: 1400, lifecycle_state: 'pending_identity' })
     const repaired = stage('with-inband', [
       sample({ serial: 'srv-42', systemUuid: UUID, hostname: 'new-name', address: '192.0.2.12', details: { os: 'Kylin', cpu: 'CPU fixture', memoryKiB: 4096 }, health: 'healthy', sampledAt: 1000 }),
     ])

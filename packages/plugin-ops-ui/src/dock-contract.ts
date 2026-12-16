@@ -12,7 +12,7 @@ export interface DockOperation {
 }
 export interface DockLog {seq:number;time:number;kind:string;text:string}
 export interface DockPoll {operation:DockOperation;logs:DockLog[];nextSeq:number;hasMore:boolean}
-export type AssetState='pending_admission'|'pending_review'|'pending_debug'|'debugging'|'pending_delivery'|'in_service'|'maintenance'|'retired'
+export type AssetState='pending_admission'|'pending_review'|'pending_identity'|'pending_debug'|'debugging'|'pending_delivery'|'in_service'|'maintenance'|'retired'
 export interface DockAsset {ref:string;name:string;state:AssetState;kind:string}
 export interface DockTask {
  id:string;title:string;kind:string;status:string;reason:string;accepted:boolean

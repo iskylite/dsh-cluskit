@@ -15,7 +15,7 @@ const taskDock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
 const subpages=(p:Page)=>p.getByRole('tablist',{name:'事项详情',exact:true})
 const rightPane=(p:Page)=>p.locator('[data-sidebar-right-session]')
 const subpage=(p:Page,name:string)=>subpages(p).getByRole('tab',{name,exact:true})
-const jobPanel=(p:Page)=>p.getByRole('tabpanel',{name:'作业对账',exact:true})
+const jobPanel=(p:Page)=>p.getByRole('tabpanel',{name:'作业对账与锁',exact:true})
 const pollURL='**/api/cluskit.ui/dockPoll'
 const forbidden=/\b(?:readOnlyHint|destructiveHint|WAIT_RUNNING|observe_only|recovery_quarantine)\b/u
 
@@ -161,14 +161,14 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   await nativeComposer(page).fill(draft)
   const trigger=await pressTask(page,hplTitle)
   await expect(nativeComposer(page)).toHaveText(draft)
-  for(const section of ['概览','作业对账','双覆盖与证据','回执与资产'])await expect(subpage(page,section)).toHaveCount(1)
+  for(const section of ['概览与阶段','作业对账与锁','双覆盖与交付','回执与文件'])await expect(subpage(page,section)).toHaveCount(1)
   await geometry(page)
   phase='verify scoped poll and heartbeat state'
   const tags=page.getByRole('list',{name:'资产生命周期'}).locator('.cluskit-dock-tag')
-  await expect(tags).toHaveCount(8) // no borrowed state for the single-user product
+  await expect(tags).toHaveCount(9) // pending_identity added: no borrowed state for the single-user product
   const shape=await tags.evaluateAll(rows=>rows.map(x=>getComputedStyle(x).borderTopLeftRadius))
   expect(shape.every(value=>Number.parseFloat(value)>0)).toBe(true)
-  await expect(subpage(page,'概览')).toHaveAttribute('aria-selected','true')
+  await expect(subpage(page,'概览与阶段')).toHaveAttribute('aria-selected','true')
   await expect(subpages(page)).not.toContainText(forbidden)
 
   const aborted=page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/api/cluskit.ui/dockPoll')&&pollIds(r).operationId===hplOperation})
@@ -189,7 +189,7 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
     await route.fulfill({response:upstream})
    }catch(error){if(!held){upstreamError=error;started.resolve()}}
   })
-  await subpage(page,'作业对账').click()
+  await subpage(page,'作业对账与锁').click()
   await expect(jobPanel(page)).toContainText(hplJob)
   await expect(jobPanel(page)).toContainText('远端运行中')
   await expect(jobPanel(page)).toContainText(/每\s+10\s+秒/u)
@@ -208,15 +208,15 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   const secondTrigger=await pressTask(page,secondTitle)
   expect((await aborted).failure()?.errorText).toMatch(/(ABORT|CANCEL)/iu)
   release.resolve()
-  await subpage(page,'作业对账').click()
+  await subpage(page,'作业对账与锁').click()
   await expect(jobPanel(page)).toContainText(secondJob)
   await expect(jobPanel(page)).not.toContainText(hplJob)
   await expect.poll(()=>seen.includes(secondOperation)).toBe(true)
   expect(seen.filter(x=>x===hplOperation)).toHaveLength(1)
   await expect(nativeComposer(page)).toHaveText(draft)
-  await subpage(page,'作业对账').press('End')
-  await expect(subpage(page,'回执与资产')).toHaveAttribute('aria-selected','true')
-  await expect(subpage(page,'回执与资产')).toBeFocused()
+  await subpage(page,'作业对账与锁').press('End')
+  await expect(subpage(page,'回执与文件')).toHaveAttribute('aria-selected','true')
+  await expect(subpage(page,'回执与文件')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(subpages(page)).not.toBeVisible()
   await expect(secondTrigger).toBeFocused()

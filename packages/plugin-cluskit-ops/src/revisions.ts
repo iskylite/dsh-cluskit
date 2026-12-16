@@ -25,7 +25,7 @@ interface PersistedStep {intent:BenchmarkPreflightIntent;args:Record<string,unkn
 interface Cell {targetRef:string;rule:CoverageRule}
 const digestId=(p:string,...x:unknown[])=>p+':'+benchmarkDigest(x)
 const sha=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{64}$/u.test(v)
-const ineligible=new Set(['pending_admission','pending_review','maintenance','retired'])
+const ineligible=new Set(['pending_admission','pending_review','pending_identity','maintenance','retired'])
 function task(d:ProfileTx,id:string){
  const t=d.prepare("SELECT * FROM tasks WHERE id=? AND task_kind='benchmark'").get(id)
  if(!t||['completed','cancelled'].includes(String(t.status)))return die('benchmark_task_not_open')

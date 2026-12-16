@@ -1,5 +1,5 @@
 import {useCallback,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {Button,Checkbox,Input,SegmentedTabs,Tag as DshTag,type SegmentedTab,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,Input,Modal,SegmentedTabs,Tag as DshTag,type SegmentedTab,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {NhcResult,IncidentRetestStep} from '@cluskit/plugin-cluster-ledger'
 import {deliveryServiceLabel} from '../src/dock-contract.ts'
 import {NodeReview,type NodeReviewProof} from './node-review.tsx'
@@ -31,10 +31,10 @@ export type DockKind='cluskit-matter-detail'|'cluskit-asset-topology'|'cluskit-p
 export const dockKinds={
  'cluskit-matter-detail':'事项详情','cluskit-asset-topology':'资产台账与拓扑','cluskit-perf-chart':'性能曲线','cluskit-bench-revise':'基准修订预演',
 } satisfies Record<DockKind,string>
-type UiMethod='benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'assistantStreams'
+type UiMethod='benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'assistantStreams'|'configTemplatesState'|'configUpdatePreview'|'configUpdateApprove'|'configUpdateVerify'|'configDiffWaive'|'configAssetView'|'configAssetBindTemplate'|'configAssetUnbindTemplate'|'configAssetStageSwitches'|'configAssetDirectMonitor'|'configAssetPromoteIdentity'|'configGatherLive'|'configObservationList'|'configSeedingDraft'|'configSeedingCommit'|'configTemplateCandidates'|'configImportHpcEfficiency'|'configAssetAddresses'
 type BenchMethod='reconcileUnknown'|'previewRevision'|'reviseAccepted'|'skipStep'
 type PodMethod='runNhc'|'activate'|'accept'
-type IncidentMethod='manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
+type IncidentMethod='create'|'manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
 type LedgerMethod='applyLifecycle'|'assetDetail'|'clusterTrends'|'listDiscoveryPlans'|'scanNow'|'manualRegister'|'previewTopologyEdit'|'commitTopologyEdit'|'previewDiscoveryBatch'|'reviewUnpairedMac'
 type Uri=`cluskit.configuration/${'reviewAdmissionAudit'|'confirmAdmissionAudit'|'withdrawAdmissionAudit'}`|'cluskit.rsi/reconcilePublication'|`cluskit.ui/${UiMethod}`|`cluskit.bench/${BenchMethod}`|`cluskit.pod/${PodMethod}`|`cluskit.incident/${IncidentMethod}`|`cluskit.ledger/${LedgerMethod}`|HealthUri|ServingUri|'cluskit.delivery/read'
 export type DockCall=<T>(route:Uri,request:object,signal?:AbortSignal)=>Promise<T>
@@ -63,10 +63,10 @@ const problem=(error:unknown)=>{
  return '未能完成此操作。请核对依据、权限和连接后再试。'
 }
 export const assetNames={
- pending_admission:'待纳管',pending_review:'待复核',pending_debug:'待调试',debugging:'调试中',
+ pending_admission:'待纳管',pending_review:'待复核',pending_identity:'待补齐身份',pending_debug:'待调试',debugging:'调试中',
  pending_delivery:'待交付',in_service:'在役',maintenance:'维护中',retired:'已退役',
 } satisfies Record<AssetState,string>
-const tone:Record<AssetState,string>={pending_admission:'gray',pending_review:'amber',pending_debug:'blue',debugging:'blue',pending_delivery:'blue',in_service:'green',maintenance:'amber',retired:'gray'}
+const tone:Record<AssetState,string>={pending_admission:'gray',pending_review:'amber',pending_identity:'amber',pending_debug:'blue',debugging:'blue',pending_delivery:'blue',in_service:'green',maintenance:'amber',retired:'gray'}
 const tagTone:Record<string,TagTone>={gray:'neutral',blue:'info',green:'success',amber:'warning',red:'danger'}
 export function Tag({label,tone='gray'}:{label:string;tone?:string}){return <DshTag className="cluskit-dock-tag" tone={tagTone[tone]??'neutral'}>{label}</DshTag>}
 export function AssetTag({state}:{state:string}) {
@@ -338,7 +338,7 @@ function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;ref
   </Box>}
   {(o.inspection||latest)&&<Box title="检查回执" aside={<>
     <small>{time(o.inspection?.checkedAt??latest?.at)}</small>
-    <Button variant="outline" size="sm" onClick={()=>openSection('回执与资产')}>查看全部回执</Button>
+    <Button variant="outline" size="sm" onClick={()=>openSection('回执与文件')}>查看全部回执</Button>
    </>}>
    {o.inspection?<ul className="cluskit-dock-rows">{o.inspection.nodes.map(node=><li key={node.ref}>
     <span>{node.label}<small>{node.health==='healthy'?'健康检查正常':node.health==='unhealthy'?'独立检查未通过':'未收到节点回执'}</small></span>
@@ -355,7 +355,7 @@ function Overview({b,o,refresh,openSection,label}:{b:DockBase;o:DockOverview;ref
   {(o.inspection?.receiptRef||latest)&&<Box title="回执引用" aside={<code>{o.inspection?.receiptRef??latest!.id}</code>}/>}
   {o.inspection&&<Box title="调用输入摘要" aside={<span>{o.inspection.inputSummary}</span>}/>}
   <div className="cluskit-dock-actions">
-   <Button variant="outline" size="sm" onClick={()=>openSection('作业对账')}>查看作业对账</Button>
+   <Button variant="outline" size="sm" onClick={()=>openSection('作业对账与锁')}>查看作业对账</Button>
   </div>
   <Box title="事项摘要与当前阶段" aside={<>{label.secondary&&<Tag label={label.secondary} tone="amber"/>}</>}>
    <Fields rows={[[ '事项编号',<code>{o.task.id}</code>],['控制版本','第 '+o.task.controlRevision+' 版'],
@@ -660,7 +660,7 @@ function Coverage({b,o,refresh}:{b:DockBase;o:DockOverview;refresh:()=>void}){
     {ref&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy}
      onClick={()=>void checkNhc(ref)}>重跑独立健康复检</Button>}
     <Button variant="outline" size="sm" onClick={()=>b.open('cluskit-perf-chart')}>查看完整性能曲线</Button>
-    {ref&&o.asset?.kind==='node'&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy} onClick={()=>setHealthOpen(true)}>健康观察规则</Button>}
+    {ref&&o.asset?.kind==='node'&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy} onClick={()=>setHealthOpen(true)}>配置健康监控规则</Button>}
     {ref&&b.target.taskId&&['node','pod'].includes(o.asset?.kind??'')&&['accepted','activated'].includes(o.delivery?.stage??'')&&<Button variant="outline" size="sm" disabled={b.quarantined||c.busy} onClick={()=>setServingOpen(true)}>实际服务交付</Button>}
     {ref&&o.asset?.kind==='pod'&&o.delivery?.stage!=='activated'&&o.delivery?.stage!=='accepted'&&
      <ConfirmAction variant="primary" size="sm" disabled={b.quarantined||c.busy||!report?.ready||!fresh}
@@ -754,18 +754,35 @@ function Identity({b,asset,review,generation}:{b:DockBase;asset:DockAsset;review
  const [healthOpen,setHealthOpen]=useState(false)
  const c=useCommand(b,()=>{read.refresh();review?.refresh()})
  const observation=read.value?.observations?.find(o=>o.channel==='inband_ssh')
+ const observationOut=read.value?.observations?.find(o=>o.channel==='outband_redfish')
  const kernel=text((observation?.facts as {kernel?:unknown}|undefined)?.kernel)
- const healthEligible=asset.kind==='node'&&!['pending_admission','pending_review','retired'].includes(asset.state)&&typeof generation==='number'&&generation>0
+ const inbandIp=text((observation?.facts as {address?:unknown}|undefined)?.address)||'未采到'
+ const outbandIp=text((observationOut?.facts as {address?:unknown}|undefined)?.address)||'未采到'
+ const healthEligible=asset.kind==='node'&&!['pending_admission','pending_review','pending_identity','retired'].includes(asset.state)&&typeof generation==='number'&&generation>0
+ const identityKeys=useRef<Map<string,string>>(new Map())
+ const identityKey=(name:string)=>{let k=identityKeys.current.get(name);if(!k){k=crypto.randomUUID();identityKeys.current.set(name,k)}return k}
+ const seedFromNode=()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'templates',seedObjectRef:asset.ref},cancelable:true}))
+ const explicitConfig=()=>void c.run('cluskit.ui/configUpdatePreview',{objectRef:asset.ref,requestKey:identityKey('config-update-preview')},{withKey:false})
+ const directMonitor=()=>void c.run('cluskit.ui/configAssetDirectMonitor',{objectRef:asset.ref,requestKey:identityKey('config-direct-monitor')},{withKey:false})
+ const promoteIdentity=()=>void c.run('cluskit.ui/configAssetPromoteIdentity',{objectRef:asset.ref,requestKey:identityKey('config-promote-identity')},{withKey:false})
  return <div className="cluskit-dock-identity">
+  <Feedback value={c.message}/>
   {read.value?<><Fields rows={[
    ['资产编号',asset.ref],['最近观测',time(typeof read.value.asset.health_sampled_at==='number'?read.value.asset.health_sampled_at:null)],
    ...(kernel&&typeof observation?.sampled_at==='number'?[['内核版本（观测）',kernel+' · '+time(observation.sampled_at)] as [string,ReactNode]]:[]),
    ...read.value.aliases.filter(a=>Object.hasOwn(identityLabel,String(a.alias_kind))).slice(0,12).map((a,n):[string,ReactNode]=>[
     (identityLabel[String(a.alias_kind)]??'硬件身份')+(n?' · '+(n+1):''),text(a.alias_value)]),
   ]}/>{!read.value.aliases.length&&<Info>未观测到可核对的整机身份。</Info>}
+  <div className="cluskit-dock-actions cluskit-dock-node-actions">
+   <span>带内管理 IP (SSH)：{inbandIp}</span><span>带外管理 IP (BMC/Redfish)：{outbandIp}</span>
+   <Button variant="outline" size="sm" disabled={c.busy||b.quarantined} onClick={seedFromNode}>作为标杆采集生成基线 ›</Button>
+   <Button variant="outline" size="sm" disabled={c.busy||b.quarantined} onClick={explicitConfig}>显式发起配置/调试</Button>
+   <Button variant="outline" size="sm" disabled={c.busy||b.quarantined} onClick={directMonitor}>免调试直入在役监控 ›</Button>
+   {asset.state==='pending_identity'&&<Button variant="outline" size="sm" disabled={c.busy||b.quarantined} onClick={promoteIdentity}>补齐身份并重采三元组 ›</Button>}
+  </div>
   {healthEligible&&<>
    <div className="cluskit-dock-actions">
-    <Button variant="outline" size="sm" disabled={b.quarantined} onClick={()=>setHealthOpen(true)}>健康观察规则</Button>
+    <Button variant="outline" size="sm" disabled={b.quarantined} onClick={()=>setHealthOpen(true)}>配置健康监控规则</Button>
    </div>
    <HealthMonitor key={b.target.sessionId+'\u001f'+asset.ref} open={healthOpen} targetRef={asset.ref} targetName={asset.name}
     generation={generation} sessionId={b.target.sessionId} call={b.call} onClose={()=>setHealthOpen(false)}
@@ -1194,11 +1211,90 @@ export function DockChartPage({b}:{b:DockBase}){
    :read.loading||read.error?<Wait read={read}/>:<BenchmarkChartView snapshot={null} emptyText="没有可验证的性能数据；未测和缺失数据不补成 0。"/>}
  </>
 }
-const sectionNames=['概览','作业对账','双覆盖与证据','回执与资产'] as const
+type ConfigViewRow={domain:string;group:string;instance:string;capability:string;postaction:string;expected:unknown;observed:unknown;status:'match'|'different'|'missing'}
+type ConfigGateInfo={gateId:string;state:string;requiresReboot:boolean;lastCheckAt:number|null;lastCheckReason:string|null}
+type ConfigAssetView={objectRef:string;binding?:{templateId:string;templateVersion:number;stageSwitches?:Record<string,unknown>}|null;bindingScope?:'node'|'pod'|'default';bindingTarget?:string|null;bindingSource?:string|null;templateChoice?:{templateId:string;templateVersion:number}|null;effectiveTemplate?:{templateId:string;templateVersion:number;switches:Record<string,unknown>}|null;baseline?:{specId:string;version:number;name:string}|null;observation?:{sampledAt:number;source:string;values:Record<string,unknown>}|null;rows:ConfigViewRow[];summary?:{total:number;matched:number;different:number;missing:number;requiresReboot:boolean;waivable:boolean}|null;latestGate?:ConfigGateInfo|null}
+function ConfigFirmware({b,o,openSection}:{b:DockBase;o:DockOverview;openSection?:(s:Section)=>void}){
+ const objectRef=o.asset?.ref??''
+ const read=useRead<ConfigAssetView>({...b,visible:b.visible&&!!objectRef},'cluskit.ui/configAssetView',{objectRef},objectRef)
+ const tplRead=useRead<{templates:{templateId:string;version:number;name:string;status:string}[]}>(b,'cluskit.ui/configTemplatesState',{})
+ const c=useCommand(b,read.refresh)
+ const [full,setFull]=useState(false),[preview,setPreview]=useState<any>(null),[verifyReceipt,setVerifyReceipt]=useState<string|null>(null)
+ const v=read.value
+ const rows=v?.rows??[]
+ const dif=rows.filter(r=>r.status==='different')
+ const groups=new Map<string,ConfigViewRow[]>()
+ for(const r of rows){const a=groups.get(r.group);if(a)a.push(r);else groups.set(r.group,[r])}
+ const ordered=[...groups].sort((a,b0)=>Number(b0[1].some(r=>r.status==='different'))-Number(a[1].some(r=>r.status==='different')))
+ const close=()=>setFull(false)
+ const gather=()=>void c.run('cluskit.ui/configGatherLive',{objectRef},{withKey:false})
+ const toSettings=()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'templates'},cancelable:true}))
+ const toSeed=()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'templates',seedObjectRef:objectRef},cancelable:true}))
+ const currentTemplate=v?.binding?`${v.binding.templateId}@${v.binding.templateVersion}`:''
+ const templateOptions=[{value:'',label:'继承 POD / 全局默认'},...(tplRead.value?.templates??[]).filter(t=>t.status==='published').map(t=>({value:t.templateId+'@'+t.version,label:t.name+' · v'+t.version}))]
+ const bindTemplate=(value:string)=>{if(!value){void c.run('cluskit.ui/configAssetUnbindTemplate',{objectRef},{withKey:false});return}const [tid,ver]=value.split('@');void c.run('cluskit.ui/configAssetBindTemplate',{objectRef,templateId:tid,templateVersion:Number(ver)},{withKey:false})}
+ const stageSwitches={...(v?.effectiveTemplate?.switches??{}),...(v?.binding?.stageSwitches??{})} as Record<string,unknown>
+ const hasOwnStageSwitches=!!v?.binding&&Object.keys(v.binding.stageSwitches??{}).length>0
+ const setStage=(k:string,on:boolean)=>void c.run('cluskit.ui/configAssetStageSwitches',{objectRef,stageSwitches:{...stageSwitches,[k]:on}},{withKey:false})
+ const waive=()=>{const inst=dif.filter(r=>r.capability==='check_only').map(r=>r.instance);if(inst.length&&v?.summary?.waivable)void c.run('cluskit.ui/configDiffWaive',{objectRef,instances:inst,note:'DockKit ConfigFirmware 显式豁免只读差异'})}
+ const previewUpdate=async()=>{setVerifyReceipt(null);const r=await c.run<any>('cluskit.ui/configUpdatePreview',{objectRef});if(r)setPreview(r)}
+ const activeGate=v?.latestGate??preview?.gate??null
+ const openGate=activeGate&&['previewed','approved','awaiting_reboot','verifying'].includes(String(activeGate.state))?activeGate:null
+ const approvePreview=()=>{setVerifyReceipt(null);const id=activeGate?.gateId??preview?.gateId;if(id)void c.run('cluskit.ui/configUpdateApprove',{gateId:id},{withKey:false})}
+ const verifyNow=async()=>{
+  const id=activeGate?.gateId
+  if(!id)return
+  const r=await c.run<any>('cluskit.ui/configUpdateVerify',{gateId:id,objectRef,verifyNow:true},{withKey:false})
+  if(!r)return
+  if(r.verified){setVerifyReceipt('复核全量匹配：门禁已核销为 verified，阻塞已解除。');return}
+  if(r.gatherFailed){setVerifyReceipt('只读重采失败：'+String(r.reason??'未知原因')+'；门禁保持 '+String(activeGate?.state??'')+'。');return}
+  const remain=Array.isArray(r.remaining)?r.remaining.map((x:any)=>x.instance).filter(Boolean).join('、'):''
+  setVerifyReceipt('复核未全量匹配'+(remain?'：仍差 '+remain:'')+'；门禁保持 '+String(activeGate?.state??'')+'。')
+ }
+ const toIncident=()=>void c.run('cluskit.incident/create',{targetRef:objectRef,expectedGeneration:o.recoveryGeneration})
+ const toMessage=()=>{const el=document.querySelector<HTMLElement>('.cluskit-composer [data-composer-input]');el?.focus();el?.scrollIntoView({block:'center'})}
+ const toTopology=()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{...b.target,kind:'cluskit-asset-topology'},cancelable:true}))
+ if(!objectRef)return <Box title="模板期望 vs 最近实测对照"><Info>当前事项尚未关联物理资产，无法读取配置与固件对照。</Info></Box>
+ return <div className="cluskit-dock-config-firmware">
+  <Box title="模板期望 vs 最近实测对照（含采样时间）" aside={<Button size="sm" variant="outline" disabled={b.quarantined||c.busy} onClick={gather}>实时重采集检查</Button>}>
+   <Info>模板期望为 Desired State，随时可读；最近实测缓存来自 config_observations，必带 sampled_at（采样时间），不可反向改写模板。{v?.observation?(' 最近采样：'+time(v.observation.sampledAt)+' · '+v.observation.source):' 尚无 config_observations 实测缓存。'}</Info>
+   {v&&<div className="cluskit-dock-config-binding">
+    <label>切换节点组合模板 <DshSelect label="切换节点组合模板" value={currentTemplate} options={templateOptions} disabled={c.busy||b.quarantined} onChange={bindTemplate}/></label>
+    <Info>{v.bindingScope==='pod'?'模板继承自 POD '+String(v.bindingTarget??''):v.bindingScope==='node'?'节点直绑'+(!v.binding?'（临时选定）':''):'全局默认/最新已发布基线'}{v.templateChoice?' · 已选 '+v.templateChoice.templateId+' v'+v.templateChoice.templateVersion:''}</Info>
+   </div>}
+   {v?.effectiveTemplate&&<fieldset className="cluskit-dock-stage-switches"><legend>节点级三阶段子开关</legend>
+    <Info>开关来源：{hasOwnStageSwitches?'节点独立覆写':'继承自 POD/模板默认值'} · 生效模板 {v.effectiveTemplate.templateId} v{v.effectiveTemplate.templateVersion}{v.bindingScope==='pod'?' · POD '+String(v.bindingTarget??''):''}</Info>
+    {([['outband','带外固件 / SNMPTrap / NTP'],['inband','带内配置'],['benchmark','性能压测']] as const).map(([k,label])=><Checkbox key={k} label={label} checked={stageSwitches[k]!==false} disabled={c.busy||b.quarantined} onChange={on=>setStage(k,on)}/>)}
+   </fieldset>}
+   {!v?<Wait read={read}/>:!v.baseline?<Info>尚未绑定配置基线/组合模板，请切换绑定模板。</Info>:<>
+    <p>模板：{v.baseline.name} v{v.baseline.version} · 总 {v.summary?.total??0} 项 · {v.summary?.different??0} 项有差异 · {v.summary?.matched??0} 项符合{v.binding?(' · 绑定 '+v.binding.templateId+' v'+v.binding.templateVersion):''}</p>
+    {ordered.map(([group,rs])=>{const d=rs.filter(r=>r.status==='different');const table=<table className="cluskit-dock-config-table"><thead><tr><th>Cluskit2-MCP 配置对象/域</th><th>模板期望值</th><th>最近实测值</th></tr></thead><tbody>
+      {rs.map(r=><tr key={r.instance}><td>{r.instance} [{r.capability==='check_only'?'仅检查':(r.postaction==='REBOOT'?'可更·重启':'可更')}]</td><td>{String(r.expected)}</td><td>{r.status==='match'?'一致':(r.status==='missing'?'未采到':String(r.observed))}</td></tr>)}
+      </tbody></table>;return d.length?<section key={group} className="cluskit-config-diff-group"><h4>⌄ {group}（{rs.length} 项 · {d.length} 差异 · 已展开）</h4>{table}</section>:<OpsDisclosure key={group} title={'▸ '+group+'（'+rs.length+' 项 · 一致）'}>{table}</OpsDisclosure>})}
+    <Button size="sm" variant="outline" onClick={()=>setFull(true)}>查看完整对比表（全屏展开）</Button>
+   </>}
+   <div className="cluskit-dock-config-update-actions"><Button size="sm" variant="outline" disabled={c.busy||b.quarantined||!v?.summary?.waivable} onClick={waive}>豁免只读差异</Button><Button size="sm" variant="outline" disabled={c.busy||b.quarantined||!!openGate||!dif.some(r=>r.capability==='updatable')} onClick={()=>void previewUpdate()}>预演更新</Button></div>
+   {(preview||v?.latestGate)&&<div role="status" className="cluskit-dock-config-preview">{preview&&<p>预演更新影响：{String(preview.preview?.changed??preview.changed??0)} 项 · {preview.preview?.requiresReboot||preview.requiresReboot?'含 REBOOT 重启':'无需重启'}{Array.isArray(preview.preview?.rebootItems)&&preview.preview.rebootItems.length?' · 重启项：'+preview.preview.rebootItems.join('、'):''}</p>}{activeGate&&<p>门禁状态：{activeGate.state}{activeGate.lastCheckAt?' · 最近复核：'+time(activeGate.lastCheckAt):''}{activeGate.lastCheckReason?'（'+activeGate.lastCheckReason+'）':''}</p>}{activeGate?.state==='previewed'&&<Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={approvePreview}>确认并推进门禁</Button>}{(activeGate?.state==='verifying'||activeGate?.state==='awaiting_reboot')&&<><p>门禁未核销：监控重入保持阻塞，请完成复核。</p><Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={()=>void verifyNow()}>立即复核确认</Button></>}{verifyReceipt&&<p className="cluskit-dock-info">{verifyReceipt}</p>}</div>}
+   {c.message&&<Feedback value={c.message}/>}
+   <div className="cluskit-dock-actions"><Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={toSettings}>调整基准模板 ›</Button><Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={toSeed}>以此节点采回建模板 ›</Button><Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={toIncident}>问题转故障单处理</Button><Button size="sm" variant="outline" disabled={c.busy||b.quarantined} onClick={toMessage}>去消息区处理 ›</Button></div>
+  </Box>
+  <Box title="调试链路进程（对齐 Cluskit2-MCP configmgt + bench + nhc）">
+   <ol><li>1. 带外配置与固件（bmc_snmptrap / bmc_ntp / BMC&amp;BIOS / SHCA）</li><li>2. 带内配置（os/cpu 仅检查 · basic_param/kernel/ib/dcu 支持更新）</li><li>3. 变更审批、等待 REBOOT 重启恢复与复核（D-09 锁保持）</li><li>4. 性能基准测试与 NHC 验收（HPL / RCCL / STREAM）</li></ol>
+  </Box>
+  <p>关联范围：{o.task.title} · 报告见「回执与文件」</p>
+  <Button size="sm" variant="ghost" disabled={b.quarantined} onClick={toTopology}>打开台账与节点详情 ›</Button>
+  {full&&<Modal open title="完整配置对比表" closeLabel="关闭" onClose={close}>
+   <table className="cluskit-dock-config-table"><thead><tr><th>Cluskit2-MCP 配置对象/域</th><th>能力</th><th>模板期望值</th><th>最近实测值</th><th>结论</th></tr></thead><tbody>
+   {rows.map(r=><tr key={r.instance}><td>{r.instance}</td><td>{r.capability}{r.postaction==='REBOOT'?'·REBOOT':''}</td><td>{String(r.expected)}</td><td>{String(r.observed)}</td><td>{r.status}</td></tr>)}
+   </tbody></table>
+  </Modal>}
+ </div>
+}
+const sectionNames=['概览与阶段','配置与固件','作业对账与锁','双覆盖与交付','回执与文件'] as const
 const noSubscription=()=>()=>{},noSnapshot=()=>null
 type Section=(typeof sectionNames)[number]
 export function DockMatterPage({b}:{b:DockBase}){
- const [section,setSection]=useState<Section>('概览')
+ const [section,setSection]=useState<Section>('概览与阶段')
  const id=useId(),panelId=id+'-panel'
  const tab=(value:Section,n:number):SegmentedTab<Section>=>({label:value,value,id:id+'-tab-'+n,panelId})
  const tabs=[tab(sectionNames[0],0),...sectionNames.slice(1).map((value,n)=>tab(value,n+1))] as const
@@ -1214,6 +1310,8 @@ export function DockMatterPage({b}:{b:DockBase}){
  const stamp=o?.task.createdAt?(()=>{const d=new Date(o.task.createdAt!),pad=(n:number)=>String(n).padStart(2,'0')
   return `${d.getMonth()+1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`})():undefined
  const meta=o?[`#${o.task.id.slice(0,8)}`,o.execution?.triggerLabel,stamp].filter(Boolean).join(' · '):''
+ const specialist=!!o&&(o.task.kind!=='general'||o.task.scope!=='general'||!!o.execution||!!o.inspection||!!o.benchmark||!!o.incident||!!o.delivery||!!o.discovery||!!o.asset)
+ if(o&&!specialist)return <DockGeneralTaskPage b={current}/>
  return <>
   {o&&<header className="cluskit-dock-heading cluskit-dock-heading-split">
    <div className="cluskit-dock-heading-main">
@@ -1225,10 +1323,35 @@ export function DockMatterPage({b}:{b:DockBase}){
   <SegmentedTabs size="sm" items={tabs} label="事项详情" className="cluskit-dock-nav" value={section} onChange={setSection}/>
   {o&&read.error&&<Wait read={read}/>}
   <div role="tabpanel" id={panelId} aria-labelledby={id+'-tab-'+sectionNames.indexOf(section)}>
-   {!o?<Wait read={read}/>:section==='概览'?<Overview b={current} o={o} refresh={read.refresh} openSection={setSection} label={label!}/>
-    :section==='作业对账'?<Jobs b={current} o={o} refresh={read.refresh}/>
-    :section==='双覆盖与证据'?<Coverage b={current} o={o} refresh={read.refresh}/>
+   {!o?<Wait read={read}/>:section==='概览与阶段'?<Overview b={current} o={o} refresh={read.refresh} openSection={setSection} label={label!}/>
+    :section==='配置与固件'?<ConfigFirmware b={current} o={o} openSection={setSection}/>
+    :section==='作业对账与锁'?<Jobs b={current} o={o} refresh={read.refresh}/>
+    :section==='双覆盖与交付'?<Coverage b={current} o={o} refresh={read.refresh}/>
     :<Receipts b={current} version={JSON.stringify([sourceVersion,task?.accepted,task?.updatedAt])}/>}
   </div>
  </>
+}
+
+const generalTabNames=['概览与进展','产出与报告','审计与回执'] as const
+/** 未知/通用任务 3-Tab 视图（docs/UI/28 右）：读取 dockOverview / dockReceipts 真实数据。 */
+export function DockGeneralTaskPage({b}:{b:DockBase}){
+ const [tab,setTab]=useState<(typeof generalTabNames)[number]>('概览与进展')
+ const id=useId()
+ const read=useRead<DockOverview>(b,'cluskit.ui/dockOverview',b.target)
+ const receipts=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target)
+ const o=read.value
+ const files=(receipts.value?.receipts??[]).filter(r=>r.path)
+ const openFile=(path:string)=>{if(safeOutputPath(path))b.openFiles?.(path)}
+ return <section className="cluskit-dock-general" aria-label="通用任务详情">
+  {!o?<Wait read={read}/>:<header className="cluskit-dock-heading"><h2>{o.task.title}</h2><small>通用任务 · {o.task.kind} · 未绑定固定领域 · 通用 3 页签视图</small></header>}
+  <SegmentedTabs size="sm" label="通用任务详情" value={tab} onChange={setTab}
+   items={generalTabNames.map((label,n)=>({label,value:label,id:id+'-g'+n,panelId:id+'-gp'+n})) as never}/>
+  {tab==='概览与进展'&&<div role="tabpanel"><h4>受托目标与执行过程</h4><p>任务：{o?.task.title??'—'} · 状态 {o?.task.status??'—'} · {o?.task.reason??''}</p></div>}
+  {tab==='产出与报告'&&<div role="tabpanel"><h4>摘要与可校验产出</h4><p>任务产出的 Markdown / CSV 报告与用户附带的日志文件均在此处集中管理。</p>
+   {files.length?files.map(r=><p key={r.id}><code>{r.path}</code> <Button size="sm" variant="outline" onClick={()=>openFile(r.path!)}>在「文件」页签打开</Button></p>):<p>暂无已留存产出。</p>}</div>}
+  {tab==='审计与回执'&&<div role="tabpanel"><h4>只读工具记录与输入材料</h4><p>清楚标注读取的是「UModel 观测缓存（何时采样）」还是「现场 MCP 实时查询」。</p>
+   {(receipts.value?.receipts??[]).slice(0,20).map(r=><p key={r.id}>{r.kind} · {r.label} · {r.status}</p>)}
+   <p>UModel 缓存读（带 sampled_at）· 现场 MCP 实时查询由 configGatherLive 单独触发。</p></div>}
+  <p>引用目标：{b.target.taskId}</p>
+ </section>
 }

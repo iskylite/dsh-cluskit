@@ -3,6 +3,8 @@ import {createCipheriv,createDecipheriv,createHmac,createHash,randomBytes,timing
 import {constants,closeSync,fstatSync,openSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import type {Context} from '@deepseek-ai/cordis'
+import {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard} from './assistant-intake-cards.ts'
+export {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard}
 import type {ActionCardDecision,ActionCardFields,ActionCardProposal,ActionCardResult} from '@deepseek-ai/dsh-action-cards'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {resolveDshHome} from '@deepseek-ai/dsh-home-paths'
@@ -133,9 +135,12 @@ export function installOpsCards(ctx:Context){
     const live=cardAuthority(ctx,agent.session.id)
     if(live.quarantined||live.generation!==v.generation)return refuse('unavailable')
     const result=await actOnCard(ctx,agent.session.id,v.proof,verb,payload,q,actionKey(v.session,v.cardId,verb),v.generation)
-    const phase=v.proof.action==='cluskit.mcp.tool_review'&&result==='applied'?'applied_tool':result
-    const d=record(agent,p,phase)
-    return {status:'settled',decision:d}
+    const receipt=(typeof result==='string'?undefined:result) as {phase:string;draftSpecId?:string;draftVersion?:number}|undefined
+    const phase0:string=receipt?receipt.phase:(result as string)
+    const phase=v.proof.action==='cluskit.mcp.tool_review'&&phase0==='applied'?'applied_tool':phase0
+    const draftData=receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
+    const d=record(agent,p,phase,draftData)
+    return draftData===undefined?{status:'settled',decision:d}:{status:'settled',decision:d,...draftData} as ActionCardResult
    }catch{return refuse('unavailable')}
   },
  }))
@@ -338,7 +343,7 @@ export function installOpsCards(ctx:Context){
     for(const r of d.prepare(`SELECT l.lease_id FROM discovery_scan_leases l WHERE l.generation=? AND l.settled_at IS NOT NULL AND l.outcome_unknown=0
       AND l.remote_scan_id IS NOT NULL AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict'))
       ORDER BY l.settled_at DESC LIMIT 12`).all(generation))
-      add('发现候选复核 · '+String(r.lease_id).slice(0,12),'cluskit.discovery.review',{batchId:String(r.lease_id)})
+      add('发现设备纳管确认 · '+String(r.lease_id).slice(0,12),'cluskit.discovery.review',{batchId:String(r.lease_id)})
     for(const r of d.prepare("SELECT id,coalesce(display_name,name) AS name FROM mcp_connections WHERE enabled=1 ORDER BY name,id LIMIT 12").all())
      add('MCP 工具审查 · '+String(r.name).slice(0,100),'cluskit.mcp.tool_review',{connectionId:String(r.id)})
     return out

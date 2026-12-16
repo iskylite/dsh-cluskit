@@ -1,21 +1,22 @@
 import {expect,type BrowserContext,type Page} from '@playwright/test'
-import {spawn} from 'node:child_process'
+import {spawn,type ChildProcess} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {mkdtemp,chmod,rm,writeFile,mkdir} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
 import {createServer} from 'node:net'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {setTimeout as delay} from 'node:timers/promises'
 import {root} from '../../scripts/prepare-bundle.ts'
 import {installProfile} from '../../scripts/install-profile.ts'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
+import {openStore} from '../../packages/plugin-ops-store/src/inspect.ts'
 import {isolatedHostEnv} from './native-controls.ts'
 
 const redact=(s:string)=>s.replace(/([?&]token=)[^\s)]+/gu,'$1<redacted>')
 const loopback='127.0.0.1'
-async function freePort(){
+export async function freePort(){
  const server=createServer()
  server.listen({port:0,host:loopback})
  try{
@@ -24,9 +25,60 @@ async function freePort(){
   return a.port
  }finally{if(server.listening)await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()))}
 }
+export function waitForHostReady(child:ChildProcess,readOutput:()=>string,expectedOrigin:string|null,timeoutMs=30_000):Promise<URL|undefined>{
+ return new Promise(resolve=>{
+  const match=()=>{
+   const raw=readOutput().match(/dsh web: (http:\/\/[^\s\x1b]+)/u)?.[1]
+   if(!raw)return null
+   const url=new URL(raw)
+   if(expectedOrigin&&url.origin!==expectedOrigin)return null
+   return url
+  }
+  const initial=match()
+  if(initial)return resolve(initial)
+  if(child.exitCode!==null||child.signalCode!==null)return resolve(undefined)
+  let done=false
+  const finish=(url:URL|undefined)=>{
+   if(done)return
+   done=true
+   clearTimeout(timer)
+   child.stdout?.off('data',onData)
+   child.stderr?.off('data',onData)
+   child.off('close',onExit)
+   child.off('error',onExit)
+   resolve(url)
+  }
+  const onData=()=>{const url=match();if(url)finish(url)}
+  const onExit=()=>finish(match()??undefined)
+  const timer=setTimeout(()=>finish(undefined),timeoutMs)
+  timer.unref()
+  child.stdout?.on('data',onData)
+  child.stderr?.on('data',onData)
+  child.once('close',onExit)
+  child.once('error',onExit)
+ })
+}
+/** Initialize ops.db, assistant identity, and optional model routing policy before starting DSH. */
+export function seedAssistantPreboot(home:string,policy?:{router:string;worker:string}){
+ const store=openStore(home,()=>{})
+ const sid='session-cluskit-'+randomUUID()
+ try{
+  store.db.writeTx(d=>{
+   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run(sid)
+   if(policy){
+    const at=Date.now()
+    d.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
+     VALUES('cluskit-assistant-policy','运维助手','staged_routing',?,?,NULL,1,1,?)`).run(policy.router,policy.worker,at)
+    d.prepare(`INSERT OR IGNORE INTO model_routing_policy_revisions(revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at)
+     VALUES(1,'staged_routing',?,?,NULL,'初始化默认策略',?)`).run(policy.router,policy.worker,at)
+   }
+  })
+  return sid
+ }finally{store.close()}
+}
 export async function privateProfile(){
  const dir=await mkdtemp(join(tmpdir(),'cluskit-m9-chrome-')),home=join(dir,'home')
- try{installProfile(home,'cluskit-web')}catch(e){await rm(dir,{recursive:true,force:true});throw e}
+ try{installProfile(home,'cluskit-web',{skipBuild:true})}catch(e){await rm(dir,{recursive:true,force:true});throw e}
  return {dir,home,close:()=>rm(dir,{recursive:true,force:true})}
 }
 export async function startHost(profile:Pick<Awaited<ReturnType<typeof privateProfile>>,'home'|'dir'>&{release?:string}, fixtureEnvironment:Readonly<Record<string,string>>={}){
@@ -45,13 +97,7 @@ export async function startHost(profile:Pick<Awaited<ReturnType<typeof privatePr
   try{await closed}finally{clearTimeout(timer)}
  }
  try{
-  let signIn:URL|undefined
-  for(let i=0;i<300;i++){
-   const s=output.match(/dsh web: (http:\/\/[^\s\x1b]+)/u)?.[1]
-   if(s){signIn=new URL(s);break}
-   if(child.exitCode!==null||child.signalCode!==null)break
-   await delay(100)
-  }
+  const signIn=await waitForHostReady(child,()=>output,'http://'+loopback+':'+port,30_000)
   if(!signIn||signIn.origin!=='http://'+loopback+':'+port||!signIn.searchParams.get('token'))
     throw Error('Isolated DSH Web did not become ready: '+redact(output))
   return {signIn,origin:signIn.origin,close,logs:()=>redact(output)}

@@ -370,7 +370,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(call=>call.name==='bench_run')).toEqual(finalStarts)
     expect((await rpc('cluskit.bench/doubleCoverage',{taskId:saved.taskId})).ready).toBe(true)
     await screenshot('positive-reloaded-resource-and-domain-receipt.png')
-    await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与证据',exact:true}).click()
+    await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
     const detail=page.getByRole('region',{name:'事项详情',exact:true})
     await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible()
     await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)

@@ -249,7 +249,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await panel.getByRole('button',{name:'取消引用'}).click()
   await input.clear()
   await page.screenshot({path:info.outputPath('details.png'),animations:'disabled'})
-  for(const label of ['作业对账','双覆盖与证据','回执与资产','概览']){
+  for(const label of ['作业对账与锁','双覆盖与交付','回执与文件','概览与阶段']){
    const tab=right.getByRole('tab',{name:label,exact:true})
    await tab.click()
    await expect(tab).toHaveAttribute('aria-selected','true')
@@ -299,12 +299,12 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   const userRows=panel.locator('[data-chat-flow-kind="user"]')
   await expect(userRows.filter({hasText:request})).toBeVisible()
   await expect(panel.locator('[data-cluskit-origin="loading"]').first()).toBeVisible()
-  await expect(panel.locator('.cluskit-bubble')).toHaveCount(0)
+  await expect(panel.locator('.cluskit-bubble:not([data-message-id^="intake-conclusion:"])')).toHaveCount(0)
   await expect(panel.getByText(greetings[0][1],{exact:true})).toHaveCount(0)
   unblock()
   const unavailable=panel.locator('[data-cluskit-origin="unavailable"]').first()
   await expect(unavailable).toContainText('消息来源暂时无法核实',{timeout:15000})
-  await expect(panel.locator('.cluskit-bubble')).toHaveCount(0)
+  await expect(panel.locator('.cluskit-bubble:not([data-message-id^="intake-conclusion:"])')).toHaveCount(0)
   await expect(userRows.filter({hasText:request})).toBeVisible()
   await page.unroute(path)
   await unavailable.getByRole('button',{name:'重新核对',exact:true}).click()
@@ -313,7 +313,8 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await expect(receipt.getByText('任务回执',{exact:true})).toBeVisible()
   await expect.poll(alignedWidth).toBe(resizedWidth)
   for(const reply of [...greetings.map(t=>t[1]),question,report]){
-   await expect(page.getByText(reply,{exact:false})).toHaveCount(1)
+   const n=await page.getByText(reply,{exact:false}).evaluateAll(els=>els.filter(e=>!e.closest('[data-message-id^="intake-conclusion:"]')).length)
+   expect(n).toBe(1)
   }
   expect(calls).toEqual(beforeReload)
   const todo=panel.getByTestId('cluskit-todo-panel')
@@ -347,7 +348,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await answer.scrollIntoViewIfNeeded()
   await page.screenshot({path:info.outputPath('query.png'),animations:'disabled'})
   await pickTask()
-  await page.getByLabel('直接补充材料').check()
+  await page.locator('.cluskit-composer input[type=file]').setInputFiles({name:'补充记录.log',mimeType:'text/plain',buffer:Buffer.from('补充记录日志')})
   await send('补充一条本地记录','补充材料已保存。')
   expect(calls.length).toBe(beforeReload.length+2)
   expect(audit('SELECT count(*) n FROM task_runs')).toEqual([{n:2}])

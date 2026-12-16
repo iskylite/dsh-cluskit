@@ -54,7 +54,7 @@ it('owner reconciles only the displayed publication after explicit native confir
  let rev=0
  const enter=async()=>{
   await act(async()=>root.render(createElement(DockMatterPage,{key:++rev,b})))
-  await click(el('[role=tab]','回执与资产'))
+  await click(el('[role=tab]','回执与文件'))
  }
  try{
   await enter()

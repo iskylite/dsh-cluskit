@@ -57,7 +57,7 @@ it('shows only the current NHC check and distinguishes an observation from an in
  const change=async(node:string)=>{current=node;task.revision++;await act(async()=>store.refresh())}
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  await click(el('[role=tab]','双覆盖与证据'))
+  await click(el('[role=tab]','双覆盖与交付'))
   await run()
   expect(status()).toBe('健康')
   expect(el('dt','复检对象').nextElementSibling?.textContent).toBe('node-A')
@@ -73,7 +73,7 @@ it('shows only the current NHC check and distinguishes an observation from an in
   mode='late';await run();await change('node-B');await change('node-A')
   await act(async()=>resolve(late))
   expect(status()).toBe('当前未取得新复检证据')
-  await click(el('button','健康观察规则'))
+  await click(el('button','配置健康监控规则'))
   await click(el('[data-disclosure-row]','异常与恢复记录'))
   expect(page.body.textContent).toContain('异常观察中')
   expect(page.body.textContent).not.toContain('异常调查中')
@@ -123,7 +123,7 @@ it('exposes HealthMonitor from admitted asset detail in DockTopologyPage and ref
   await act(async()=>{win.dispatchEvent(new win.Event('cluskit:discovery-plans-changed'))})
   expect(page.body.textContent).toContain('newly-saved-plan')
   await act(async()=>el('button','查看详情').click())
-  await act(async()=>el('button','健康观察规则').click())
+  await act(async()=>el('button','配置健康监控规则').click())
   expect(page.body.textContent).toContain('p2c0 · 定时观察未启用')
  }finally{await act(async()=>root.unmount());store.close();vi.unstubAllGlobals()}
 })

@@ -41,7 +41,7 @@ function inbandScope(d:Tx,ref:string,now:number){
   const a=trusted.get(node)
   if(a?.kind!=='node')return []
   const key=a.physical_key
-  if(typeof key!=='string'||!key||['retired','pending_admission','pending_review'].includes(String(a.lifecycle_state)))return fail('nhc_target_identity_unverified')
+  if(typeof key!=='string'||!key||['retired','pending_admission','pending_review','pending_identity'].includes(String(a.lifecycle_state)))return fail('nhc_target_identity_unverified')
   const p=aliases.all(node),observed=byRef.get(node)?.[0]
   const latestDrift=d.prepare("SELECT max(max(observed_at,created_at)) AS last FROM asset_drift_events WHERE object_ref=? AND cause='hardware_changed'").get(node)?.last
   if(!observed||!observed.addr||latestDrift!=null&&observed.at<=Number(latestDrift)||!p.length)return fail('nhc_target_identity_unverified')

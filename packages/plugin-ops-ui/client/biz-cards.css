@@ -137,3 +137,7 @@
  --dsw-alias-button-primary-hover: #ffffff;
  --dsw-alias-label-primary-foreground: #0f1115;
 }
+.cluskit-intake-card ul { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.cluskit-intake-card ul li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cluskit-intake-card table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
+.cluskit-intake-card :is(th, td) { padding: 6px 8px 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); text-align: start; }

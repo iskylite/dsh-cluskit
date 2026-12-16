@@ -5,8 +5,13 @@ import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { root, bundle, prepareBundle } from './prepare-bundle.ts'
 export type Surface = 'cluskit-web' | 'cluskit-desktop' | 'cluskit'
-export function installProfile(home: string, surface: Surface): string {
-  prepareBundle()
+export interface InstallProfileOptions {
+  /** Reuse the shared bundle and plugin outputs already prepared by the caller. */
+  skipBuild?: boolean | undefined
+}
+export function installProfile(home: string, surface: Surface, options: InstallProfileOptions = {}): string {
+  const skipBuild = options.skipBuild ?? process.env.CLUSKIT_SKIP_BUILD === '1'
+  if (!skipBuild) prepareBundle()
   const dir = join(resolve(home), 'profiles',surface === 'cluskit-desktop' ? 'desktop' : surface)
   const manifest = readFileSync(join(root,'profiles',surface,'package.json'),'utf8')
   const target = join(dir,'package.json')
@@ -16,7 +21,7 @@ export function installProfile(home: string, surface: Surface): string {
   mkdirSync(modules,{recursive:true,mode:0o700})
   const plugins = surface === 'cluskit'
     ? ['plugin-ops-store'] : runtimePlugins
-  buildPlugins(plugins)
+  if (!skipBuild) buildPlugins(plugins)
   for (const packageName of ['bundle-cluskit', ...plugins]) {
     const packagePath = packageName === 'bundle-cluskit' ? bundle : join(root,'packages',packageName)
     const link = join(modules,packageName)

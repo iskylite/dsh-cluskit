@@ -170,7 +170,7 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
    expect(final.prepare('SELECT count(*) n FROM run_model_charges').get()!.n).toBe(posts.filter(post=>post.role==='worker').length)
   }finally{final.close()}
   const details=page.locator('[data-sidebar-right-session]')
-  await details.getByRole('tab',{name:'回执与资产',exact:true}).click()
+  await details.getByRole('tab',{name:'回执与文件',exact:true}).click()
   const decisions=details.getByRole('listitem').filter({hasText:'验收记录'})
   await expect(decisions.filter({hasText:'已验收'})).toHaveCount(1)
   await expect(decisions.filter({hasText:'已受理'})).toHaveCount(0)
