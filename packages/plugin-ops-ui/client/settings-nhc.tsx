@@ -17,7 +17,7 @@ export function NhcSourceControl({connection,row,disabled}:{connection:Connectio
  if(!tool)return null
  const pin=tool.semanticBinding
  if(!pin||tool.semanticEffect!=='read'||tool.readOnlyHint!==true||tool.destructiveHint!==false||tool.schemaError||
-  row.lastCheckError||!row.enabled||row.handshakeState!=='healthy')return <p className="ckm-help">独立巡检需要先同步连接，并将 nhc 审核为只读。无需开放给普通会话。</p>
+  row.lastCheckError||!row.enabled||row.handshakeState!=='healthy')return null
  const review={connectionId:row.connectionId,revision:row.revision,digest:tool.digest}
  const same=(s:Source|null)=>s?.connectionId===row.connectionId&&s.connectionRevision===row.revision&&s.toolName==='nhc'&&s.toolDigest===tool.digest
  async function request(confirm:boolean){

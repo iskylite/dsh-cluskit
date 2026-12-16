@@ -138,7 +138,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     f.ctx.opsMcp.bindAssistant(assistant.session.id)
     f.reviewer.review(ref,assistant.session.id)
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: false })
-    const [published] = f.names(assistant)
+    const published = f.names(assistant).find(name => name.endsWith('__read_sample'))
     expect(published).toMatch(/^mcp__/u)
     if (published === undefined) throw new Error('missing assistant registration')
     expect(f.names(ordinary)).toEqual([])
@@ -158,6 +158,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     expect(JSON.stringify(accepted)).toContain('[REDACTED:CLUSKIT_G2_TEST_CREDENTIAL]')
     expect(JSON.stringify(accepted)).not.toContain(f.secret)
 
+    await f.rpc('setOrdinaryAccess', { connectionId: ref.connectionId, revision: ref.revision, enabled: true })
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: true })
     expect(f.names(ordinary)).toEqual([published])
     const late = await f.create('m4-new-ordinary')
@@ -167,14 +168,14 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: false })
     expect(f.names(ordinary)).toEqual([])
     expect(f.names(late)).toEqual([])
-    expect(f.names(assistant)).toEqual([published])
+    expect(f.names(assistant)).toContain(published)
     await expect(frozen.execute({ query: 'stale' }, { agent: late, signal } as Parameters<ToolDefinition['execute']>[1]))
       .rejects.toThrow()
     expect(f.calls()).toEqual(['call:read_sample'])
 
     await f.rpc('saveToolScope', { ...ref, authorized: false, ordinary: false })
-    expect(f.names(assistant)).toEqual([])
-    expect(f.names()).toEqual([])
+    expect(f.names(assistant)).not.toContain(published)
+    expect(f.names(ordinary)).toEqual([])
   }, 15_000)
 
   it('blocks widening a busy real Turn and keeps nested ordinary PTC bindings empty until opt-in', async () => {
@@ -199,8 +200,9 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     f.ctx.opsMcp.bindAssistant(assistant.session.id)
     f.reviewer.review(ref,assistant.session.id)
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: false })
-    const [published] = f.names(assistant)
+    const published = f.names(assistant).find(name => name.endsWith('__read_sample'))
     expect(published).toMatch(/^mcp__/u)
+    if (published === undefined) throw new Error('missing assistant registration')
     expect(f.names(ordinary)).toEqual(['run_code'])
     expect(ptc.bindings(ordinary)).toEqual([])
 
@@ -215,12 +217,13 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
       expect(ptc.bindings(ordinary)).toEqual([])
       // Revocation is a narrowing and is immediate even while the Turn runs.
       await f.rpc('saveToolScope', { ...ref, authorized: false, ordinary: false })
-      expect(f.names(assistant)).toEqual([])
+      expect(f.names(assistant)).not.toContain(published)
     } finally {
       clearTimeout(timer)
       unblock.resolve()
       await assistant.whenIdle()
     }
+    await f.rpc('setOrdinaryAccess', { connectionId: ref.connectionId, revision: ref.revision, enabled: true })
     await f.rpc('saveToolScope', { ...ref, authorized: true, ordinary: true })
     expect(ptc.bindings(ordinary).map((tool: ToolDefinition) => tool.name)).toEqual([published])
     expect(f.names(ordinary)).toEqual(['run_code'])

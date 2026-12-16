@@ -3,6 +3,7 @@ import type {} from '@cluskit/plugin-ops-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import {
   TypertRemoteService,
   type InvocationDescriptor,
@@ -64,7 +65,7 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'setEnabled', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
+const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
   return {
@@ -134,6 +135,17 @@ export class OpsMcpRemote extends TypertRemoteService {
     const gateway = this.owner()
     const q = fields(request, [...connectionFields, 'enabled'])
     return gateway.setEnabled({ ...connection(q), enabled: boolean(q.enabled) })
+  }
+
+  setOrdinaryAccess(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, [...connectionFields, 'enabled'])
+    return gateway.setOrdinaryAccess({ ...connection(q), enabled: boolean(q.enabled) })
+  }
+
+  remove(request: unknown) {
+    const gateway = this.owner()
+    return gateway.remove(connection(fields(request, connectionFields)))
   }
 
   async handshake(request: unknown) {
@@ -222,6 +234,24 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
       // The native scope removes stale entries; this check also covers calls
       // captured before withdrawal and nested paths that carry a definition.
       if (exec.agent !== agent || exec.agent.session.id !== agent.session.id) throw new Error('mcp_scope_denied')
+      if (item.requireConfirmation) {
+        const approval = ctx.get('approval')
+        if (!approval) throw new Error('mcp_confirmation_unavailable')
+        const rawArgs = JSON.stringify(args ?? {})
+        const preview = rawArgs.length > 160 ? rawArgs.slice(0, 160) + '…' : rawArgs
+        const outcome = await approval.request({
+          agent,
+          toolName: item.publicName,
+          callId: exec.callId,
+          signal: exec.signal,
+          reason: `cluskit.mcp.confirmed_call: ${item.toolName}`,
+          displayReason: {
+            en: `Confirm executing MCP tool ${item.toolName} (${item.risk}) with args ${preview}`,
+            zh: `确认执行 MCP 工具「${item.toolName}」（${item.risk === 'destructive' ? '高风险操作' : '写操作'}），参数：${preview}`,
+          },
+        })
+        if (outcome !== 'allowed-once') throw new Error('mcp_confirmation_denied')
+      }
       return gateway.call(agent.session.id, item, args, exec.signal, exec.callId)
     },
   }

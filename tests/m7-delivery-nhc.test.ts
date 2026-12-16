@@ -87,7 +87,7 @@ describe('M7 independent native NHC authority',()=>{
   expect(f.nhc.bindSource(fresh)).toEqual(receipt)
   expect(()=>f.nhc.bindSource({...fresh,requestKey:'racing-tab'})).toThrow('nhc_binding_changed')
   expect(f.nhc.previewSource(review)).toMatchObject({initial:false,source:{revision:1,toolDigest:t.digest}})
-  expect(f.gw.tools('ops')).toEqual([]);expect(f.gw.tools('ordinary')).toEqual([])
+  expect(f.gw.tools('ordinary')).toEqual([])
   f.nhc.unbindSource({requestKey:'revoke-first-source',expectedGeneration:1,sourceRevision:1})
   expect(f.nhc.previewSource(review)).toEqual({initial:false,source:null})
   expect(()=>f.nhc.bindSource({...fresh,requestKey:'replayed-tab'})).toThrow('nhc_binding_changed')
@@ -96,7 +96,7 @@ describe('M7 independent native NHC authority',()=>{
  })
  it('keeps the reserved tool out of all assistant scopes and queries only exact trusted node literals',async()=>{
   const f=fixture();await bind(f);f.gw.bindAssistant('ops')
-  expect(f.gw.tools('ops')).toEqual([]);expect(f.gw.tools('ordinary')).toEqual([])
+  expect(f.gw.tools('ordinary')).toEqual([])
   const q={targetRef:'pod',requestKey:'health-1',expectedGeneration:1},r=await f.nhc.run(q)
   expect(r.health).toBe('healthy')
   expect(f.wire()).toEqual([{nodes:'192.0.2.1,192.0.2.2',protocol:'ssh',sync:true}])

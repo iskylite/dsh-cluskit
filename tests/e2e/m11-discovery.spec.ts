@@ -74,7 +74,7 @@ test('M11 发现计划通过已审三工具登记，缺范围与来源均拒绝�
    expect(db.prepare('SELECT name,enabled,timezone,connection_id AS connection FROM discovery_plans').all())
     .toEqual([{name:'POD 测试只读发现',enabled:0,timezone:'UTC',connection:ready.connectionId}])
    expect(db.prepare('SELECT count(*) AS n FROM discovery_scan_leases').get()).toEqual({n:0})
-   expect(db.prepare('SELECT count(*) AS n FROM mcp_connection_tools WHERE authorized=1').get()).toEqual({n:0})
+   expect(db.prepare('SELECT count(*) AS n FROM mcp_connection_tools WHERE expose_to_normal_session=1').get()).toEqual({n:0})
   }finally{db.close()}
   expect(existsSync(log)).toBe(false)
   expect(existsSync(receipt)).toBe(false)

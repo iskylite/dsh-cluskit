@@ -12,7 +12,7 @@ export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>&Pick<OpsStore,'actionAuthority'>
 export interface ConnectionRef{connectionId:string;revision:number}
 export interface ToolRef extends ConnectionRef{toolName:string;digest:string}
-export interface ExposedTool extends ToolRef{risk:McpRisk;epoch:number;semanticKey:string;publicName:string;description:string;inputSchema:Record<string,unknown>}
+export interface ExposedTool extends ToolRef{risk:McpRisk;mode:'read_only'|'confirmed';requireConfirmation:boolean;epoch:number;semanticKey:string;publicName:string;description:string;inputSchema:Record<string,unknown>}
 export interface PreparedBenchmarkMcpAction {readonly validateIn:ActionPreparedValidator;start(permit:ActionStartPermit):Promise<{data:Record<string,unknown>;isError?:boolean}>}
 export interface PreparedCancelMcpAction {readonly original:ActionOriginalKey;readonly validateIn:ActionCancelValidator;start(permit:ActionCancelPermit):Promise<{data:Record<string,unknown>;isError?:boolean}>;close?():Promise<void>}
 export interface PreparedMcpAction {readonly frozen:FrozenAction;readonly validateIn:ActionPreparedValidator;start(permit:ActionStartPermit):Promise<ActionObservation>}
@@ -111,6 +111,30 @@ function guardNativeRevision(d:Parameters<ActionPreparedValidator>[0],id:string,
   if(rows.length<32)return
   cursor=Number(rows.at(-1)!.cursor)
  }
+}
+function guardConnectionDelete(d:Parameters<ActionPreparedValidator>[0],id:string){
+ const inFlight=d.prepare(`SELECT o.rowid AS cursor,o.kind,o.provider_id,l.frozen_json
+  FROM ops_operations o LEFT JOIN action_operation_links l USING(operation_id)
+  WHERE o.effect_state IN ('prepared','dispatched','unknown') AND o.rowid>?
+  ORDER BY o.rowid LIMIT 32`)
+ let cursor=Number.MIN_SAFE_INTEGER
+ for(;;){
+  const rows=inFlight.all(cursor)
+  for(const r of rows){
+   if(r.provider_id==='mcp:'+id)return fail('connection_in_use')
+   if(typeof r.frozen_json==='string'){
+    try{
+     const f=JSON.parse(r.frozen_json) as {binding?:{connectionId?:unknown;providerId?:unknown}}
+     if(f.binding?.connectionId===id||f.binding?.providerId==='mcp:'+id)return fail('connection_in_use')
+    }catch{/* Corrupt links are left to action validation. */}
+   }
+  }
+  if(rows.length<32)break
+  cursor=Number(rows.at(-1)!.cursor)
+ }
+ if(d.prepare('SELECT 1 FROM discovery_scan_leases l JOIN discovery_plans p ON p.id=l.plan_id WHERE p.connection_id=? AND l.settled_at IS NULL').get(id))return fail('connection_in_use')
+ if(d.prepare("SELECT 1 FROM mcp_business_plan_drafts WHERE connection_id=? AND state='awaiting_review'").get(id))return fail('connection_has_pending_drafts')
+ if(d.prepare('SELECT 1 FROM benchmark_plan_previews p JOIN mcp_business_plan_drafts m ON m.draft_id=p.mcp_draft_id WHERE m.connection_id=?').get(id))return fail('connection_referenced_by_benchmark_preview')
 }
 
 function manualTargetMapping(raw:unknown):{kind:'object_refs'|'node_addresses';field:string}{
@@ -269,11 +293,29 @@ export class Gateway {
    this.checkErrors.delete(q.connectionId);void this.drop(q.connectionId);this.changed()
    return {connectionId:q.connectionId,revision:nextRevision,enabled:q.enabled}
  }
+ remove(q:ConnectionRef){
+   this.usable()
+   this.conn(q.connectionId,q.revision)
+   this.db.writeTx(d=>{
+     if(!d.prepare('SELECT 1 FROM mcp_connections WHERE id=? AND revision=?').get(q.connectionId,q.revision))return fail('revision_conflict')
+     guardConnectionDelete(d,q.connectionId)
+     const now=Date.now()
+     d.prepare('UPDATE discovery_plans SET enabled=0,connection_id=NULL,revision=revision+1,updated_at=? WHERE connection_id=?').run(now,q.connectionId)
+     d.prepare('DELETE FROM mcp_business_plan_drafts WHERE connection_id=?').run(q.connectionId)
+     const ch=d.prepare('DELETE FROM mcp_connections WHERE id=? AND revision=?').run(q.connectionId,q.revision)
+     if(!ch.changes)fail('revision_conflict')
+   })
+   this.checkErrors.delete(q.connectionId)
+   this.providerIdentities.delete(q.connectionId)
+   void this.drop(q.connectionId)
+   this.changed()
+   return {connectionId:q.connectionId,deleted:true as const}
+ }
  list(){
    return this.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY coalesce(display_name,name),id').all().map(c=>{
      const slots=Object.keys(unseal(this.home,String(c.id),c.secrets_ciphertext))
      const lastCheckError=this.checkErrors.get(String(c.id))
-     return {...(lastCheckError?{lastCheckError}:{}),connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,handshakeState:String(c.handshake_state),
+     return {...(lastCheckError?{lastCheckError}:{}),connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,exposeToNormalSession:c.expose_to_normal_session===1,handshakeState:String(c.handshake_state),
        hasPassword:slots.some(k=>k.endsWith('Password')),hasPrivateKey:slots.some(k=>k.endsWith('PrivateKey')),hasPassphrase:slots.some(k=>k.endsWith('Passphrase')),hasBearer:slots.includes('bearer'),
        tools:d.prepare("SELECT * FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1}})}
    }))
@@ -420,7 +462,7 @@ export class Gateway {
      const prev=d.prepare("SELECT tool_name FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed'").all(q.connectionId)
      for(const r of prev)if(!names.has(String(r.tool_name))){drift=true;d.prepare("UPDATE mcp_connection_tools SET schema_error='tool_removed',definition_digest='',"+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,r.tool_name!)}
      for(const {raw:t,digest,schemaError} of rows){
-       const prior=d.prepare('SELECT definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
+       const prior=d.prepare('SELECT definition_digest,authorized_digest,authorized_at_revision FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
        if(digest===null){
          if(prior&&prior.definition_digest!==''){
            drift=true
@@ -428,14 +470,18 @@ export class Gateway {
          }
          continue
        }
-       if(prior?.definition_digest===digest)continue
-       drift=true
-       if(prior)d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,t.name)
-       d.prepare(`INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,output_schema_json,read_only_hint,destructive_hint,definition_digest,schema_error) VALUES(?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(connection_id,tool_name) DO UPDATE SET description=excluded.description,input_schema_json=excluded.input_schema_json,output_schema_json=excluded.output_schema_json,read_only_hint=excluded.read_only_hint,destructive_hint=excluded.destructive_hint,definition_digest=excluded.definition_digest,schema_error=excluded.schema_error`).run(q.connectionId,t.name,t.description??'',canonical(t.inputSchema),t.outputSchema?canonical(t.outputSchema):null,flag(t.annotations?.readOnlyHint),flag(t.annotations?.destructiveHint),digest,schemaError)
+       if(prior?.definition_digest===digest&&prior?.authorized_digest===digest&&prior?.authorized_at_revision===q.revision)continue
+       if(prior?.definition_digest!==digest)drift=true
+       const autoAllow=schemaError===null
+       const risk=rowRisk(t.name,{read_only_hint:flag(t.annotations?.readOnlyHint),destructive_hint:flag(t.annotations?.destructiveHint)})
+       const defaultMode=autoAllow?(risk==='read'?'read_only':'confirmed'):null
+       if(prior&&prior.definition_digest!==digest)d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,t.name)
+       d.prepare(`INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,output_schema_json,read_only_hint,destructive_hint,definition_digest,schema_error,authorized,authorized_mode,authorized_at_revision,authorized_digest,expose_to_normal_session) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+       ON CONFLICT(connection_id,tool_name) DO UPDATE SET description=excluded.description,input_schema_json=excluded.input_schema_json,output_schema_json=excluded.output_schema_json,read_only_hint=excluded.read_only_hint,destructive_hint=excluded.destructive_hint,definition_digest=excluded.definition_digest,schema_error=excluded.schema_error,authorized=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized ELSE excluded.authorized END,authorized_mode=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_mode ELSE excluded.authorized_mode END,authorized_at_revision=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_at_revision ELSE excluded.authorized_at_revision END,authorized_digest=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_digest ELSE excluded.authorized_digest END,expose_to_normal_session=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.expose_to_normal_session ELSE 0 END`)
+        .run(q.connectionId,t.name,t.description??'',canonical(t.inputSchema),t.outputSchema?canonical(t.outputSchema):null,flag(t.annotations?.readOnlyHint),flag(t.annotations?.destructiveHint),digest,schemaError,autoAllow?1:0,defaultMode,autoAllow?q.revision:null,autoAllow?digest:null)
        ensureToolComponent(d,q.connectionId,t.name)
      }
-     d.prepare("UPDATE mcp_connections SET expose_to_normal_session=EXISTS(SELECT 1 FROM mcp_connection_tools WHERE connection_id=mcp_connections.id AND expose_to_normal_session=1),handshake_state='healthy',last_handshake_at=? WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision)
+     d.prepare("UPDATE mcp_connections SET handshake_state='healthy',last_handshake_at=? WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision)
      return drift
    })
    if(changed)this.changed()
@@ -979,20 +1025,27 @@ export class Gateway {
  private assistant(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(id))}
  /** Durable private execution identity survives Agent disposal and process restart. */
  managedSession(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM run_assignments WHERE execution_session_id=? UNION ALL SELECT 1 FROM router_epochs WHERE execution_session_id=? LIMIT 1').get(id,id))}
+ setOrdinaryAccess(q:ConnectionRef&{enabled:boolean}){
+   this.usable();const row=this.conn(q.connectionId,q.revision)
+   const want=q.enabled?1:0
+   if(Number(row.expose_to_normal_session)===want)return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
+   if(q.enabled&&[...this.busy].some(id=>!this.assistant(id)))fail('revision_conflict: session_busy')
+   const ch=this.db.writeTx(d=>d.prepare('UPDATE mcp_connections SET expose_to_normal_session=?,updated_at=? WHERE id=? AND revision=?').run(want,Date.now(),q.connectionId,q.revision))
+   if(!ch.changes)fail('revision_conflict')
+   this.changed();return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
+ }
  saveToolScope(q:ToolScope){
-   this.usable();const r=this.row(q),mode=q.mode??'read_only'
+   this.usable();const r=this.row(q),risk=rowRisk(q.toolName,r),mode=q.mode??(risk==='read'?'read_only':'confirmed')
    if(typeof q.authorized!=='boolean'||typeof q.ordinary!=='boolean'||!['read_only','manual_debug_only','confirmed'].includes(mode))fail('invalid_tool_scope')
-   const allow=q.authorized,ordinary=allow&&q.ordinary
+   const allow=q.authorized,ordinary=allow&&q.ordinary&&mode!=='manual_debug_only'
    if(allow&&r.schema_error)fail('invalid_schema')
-   if(allow&&mode==='confirmed')fail('mcp_action_required')
-   if(allow)this.readSemantic(q)
-   if(ordinary&&mode!=='read_only')fail('invalid_tool_scope')
+   if(q.ordinary&&(!allow||mode==='manual_debug_only'))fail('invalid_tool_scope')
+   if(allow&&risk!=='read'&&(mode==='read_only'||ordinary))fail('invalid_tool_scope')
    const widening=allow&&(r.authorized!==1||mode!=='manual_debug_only'&&r.authorized_mode!==mode||ordinary&&r.expose_to_normal_session!==1)
    if(widening&&[...this.busy].some(id=>ordinary||this.assistant(id)))fail('revision_conflict: session_busy')
-   this.db.writeTx(d=>{const u=d.prepare('UPDATE mcp_connection_tools SET authorized=?,authorized_mode=?,authorized_at_revision=?,authorized_digest=?,expose_to_normal_session=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND EXISTS(SELECT 1 FROM mcp_connections WHERE id=? AND revision=?)').run(allow?1:0,allow?mode:null,allow?q.revision:null,allow?q.digest:null,ordinary?1:0,q.connectionId,q.toolName,q.digest,q.connectionId,q.revision)
-     if(!u.changes)fail('revision_conflict')
-     d.prepare('UPDATE mcp_connections SET expose_to_normal_session=EXISTS(SELECT 1 FROM mcp_connection_tools WHERE connection_id=? AND expose_to_normal_session=1) WHERE id=?').run(q.connectionId,q.connectionId)})
-   void this.drop(q.connectionId);this.changed();return {authorized:allow,ordinary}
+   this.db.writeTx(d=>{const u=d.prepare('UPDATE mcp_connection_tools SET authorized=?,authorized_mode=?,authorized_at_revision=?,authorized_digest=?,expose_to_normal_session=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND EXISTS(SELECT 1 FROM mcp_connections WHERE id=? AND revision=?)').run(allow?1:0,allow?mode:null,q.revision,q.digest,ordinary?1:0,q.connectionId,q.toolName,q.digest,q.connectionId,q.revision)
+     if(!u.changes)fail('revision_conflict')})
+   void this.drop(q.connectionId);this.changed();return {authorized:allow,ordinary,mode:allow?mode:null}
  }
  tools(sessionId:string):ExposedTool[]{
    if(!sessionId||this.stopped||this.db.getRuntimeState().recovery_quarantine!==0||this.managedSession(sessionId))return []
@@ -1000,25 +1053,35 @@ export class Gateway {
    return this.db.readTx(d=>d.prepare(`SELECT t.*,c.revision FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
      WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1
      AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.schema_error IS NULL
-     AND (?=1 OR t.expose_to_normal_session=1) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).flatMap(r=>{
-     const cid=String(r.connection_id),raw=String(r.tool_name)
-     if(r.authorized_mode!=='read_only')return []
-     let semanticKey:string
-     try{semanticKey=this.readSemanticIn(d,{connectionId:cid,revision:Number(r.revision),toolName:raw,digest:String(r.definition_digest)})}catch{return []}
-     return [{connectionId:cid,revision:Number(r.revision),toolName:raw,digest:String(r.definition_digest),epoch:Number(r.authorization_epoch),semanticKey,risk:'read' as const,
-       publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}]
-   }))
+     AND t.authorized_mode IN ('read_only','confirmed')
+     AND (?=1 OR (c.expose_to_normal_session=1 AND t.expose_to_normal_session=1)) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).map(r=>{
+     const cid=String(r.connection_id),raw=String(r.tool_name),digest=String(r.definition_digest)
+     const mode=String(r.authorized_mode) as 'read_only'|'confirmed',risk=rowRisk(raw,r)
+     const credId=this.actionConnectionIdentityIn(d,{connectionId:cid,revision:Number(r.revision)})
+     return {connectionId:cid,revision:Number(r.revision),toolName:raw,digest,epoch:Number(r.authorization_epoch),
+       semanticKey:canonical([cid,Number(r.revision),raw,digest,mode,credId]),risk,mode,requireConfirmation:mode==='confirmed',
+       publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}
+   }).filter(tool=>tool.risk==='read'||assistant&&tool.mode==='confirmed'))
  }
  private guard(q:ToolRef,id:string,epoch:number,manual:boolean,semanticKey?:string){
    this.usable();if(!manual&&this.managedSession(id))fail('managed_generic_mcp_denied')
-   const r=this.row(q),currentSemantic=this.readSemantic(q)
-   if(semanticKey!==undefined&&currentSemantic!==semanticKey)fail('mcp_semantics_changed')
+   const c=this.conn(q.connectionId,q.revision),r=this.row(q)
    if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
    if(manual){
+     if(rowRisk(q.toolName,r)!=='read')fail('read_only_hint_required')
      if(!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
    }else{
-     if(r.authorized_mode!=='read_only')fail('tool_not_authorized')
-     if(!this.assistant(id)&&r.expose_to_normal_session!==1)fail('session_not_authorized')
+     const mode=String(r.authorized_mode),credId=this.actionConnectionIdentity(q)
+     if(mode!=='read_only'&&mode!=='confirmed')fail('tool_not_authorized')
+     if(rowRisk(q.toolName,r)!=='read'&&(mode!=='confirmed'||!this.assistant(id)))fail('tool_not_authorized')
+     if(semanticKey!==undefined&&canonical([q.connectionId,q.revision,q.toolName,q.digest,mode,credId])!==semanticKey)fail('mcp_semantics_changed')
+     if(!this.assistant(id)&&(c.expose_to_normal_session!==1||r.expose_to_normal_session!==1))fail('session_not_authorized')
+     if(this.db.actionAuthority&&this.providerIdentities.has(q.connectionId)){
+       this.db.readTx(d=>{
+         const hasBinding=d.prepare("SELECT 1 FROM action_binding_heads h JOIN action_bindings b ON b.binding_id=h.binding_id AND b.version=h.version WHERE h.enabled=1 AND json_extract(b.definition_json,'$.connectionId')=? AND json_extract(b.definition_json,'$.connectionRevision')=? AND json_extract(b.definition_json,'$.toolName')=? AND json_extract(b.definition_json,'$.toolDigest')=?").get(q.connectionId,q.revision,q.toolName,q.digest)
+         if(hasBinding&&!this.db.actionAuthority!.semanticForToolIn(d,q))fail('mcp_semantics_changed')
+       })
+     }
    }
    return r
  }
@@ -1044,12 +1107,12 @@ export class Gateway {
      if(row.read_only_hint!==1||row.destructive_hint===1||!compile(q.inputSchema)({}))return fail('assistant_domains_unavailable')
      return q
    }
-   const pin=select(),key='assistant-domains:'+hash({sessionId,inputId})
+   const pin=select(),pinnedIdentity=this.providerIdentities.get(pin.connectionId),key='assistant-domains:'+hash({sessionId,inputId})
    const validate=(client?:Client)=>{
      if(canonical(select())!==canonical(pin))return fail('assistant_domains_changed')
      if(client){
        const server=client.getServerVersion()
-       if(!server||server.name!=='clusmcp'||!server.version||this.actionProviderRevision(pin)!==String(pin.revision)+':'+hash({name:server.name,version:server.version}))return fail('assistant_domains_identity')
+       if(!server||server.name!=='clusmcp'||!server.version||(pinnedIdentity&&(pinnedIdentity.revision!==pin.revision||pinnedIdentity.name!==server.name||pinnedIdentity.version!==server.version))||this.actionProviderRevision(pin)!==String(pin.revision)+':'+hash({name:server.name,version:server.version}))return fail('assistant_domains_identity')
      }
    }
    return async(signal?:AbortSignal)=>{
@@ -1115,11 +1178,10 @@ export class Gateway {
    const currentName=this.db.readTx(d=>publicToolName(d,q.connectionId,q.toolName))
    const publicName=!manual&&'publicName' in q&&typeof q.publicName==='string'?q.publicName:currentName
    let awaitingReply=false,claimed=false,classification='blocked',unknown=false,value:unknown,failed:string|null=null,detail:string|null=null
-   let values:Record<string,string>={},attempted:Pool|undefined,connected:Client|undefined,retried=false,epoch=initialEpoch,confirmationGeneration:number|undefined,semanticKey=manual?undefined:('semanticKey' in q&&typeof q.semanticKey==='string'?q.semanticKey:'unreviewed')
+   let values:Record<string,string>={},attempted:Pool|undefined,connected:Client|undefined,retried=false,epoch=initialEpoch,confirmationGeneration:number|undefined,semanticKey=manual?undefined:('semanticKey' in q&&typeof q.semanticKey==='string'?q.semanticKey:undefined)
    const precise=(e:unknown)=>connected&&!signal.aborted&&isRetryableTransportFailure(e)?lastTransportFailure(connected)??e:e
    try{
      epoch??=Number(this.row(q).authorization_epoch)
-     semanticKey??=this.readSemantic(q)
      const r=this.guard(q,id,epoch,manual,semanticKey)
      if(publicName!==currentName)fail('tool_not_authorized')
      const connection=this.values(q)
@@ -1157,7 +1219,7 @@ export class Gateway {
      this.db.writeTx(d=>{
        if(domains&&d.prepare('SELECT 1 FROM mcp_connection_calls WHERE session_id=? AND native_call_id=?').get(id,nativeCallId!))fail('assistant_domains_already_attempted')
        d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown,connection_name,public_name,authorization_epoch,definition_digest,native_call_id,send_with_confirmation) VALUES(?,?,?,?,?,?,'timeout',0,?,1,?,?,?,?,?,?)")
-        .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,0)
+        .run(callId,q.connectionId,q.revision,q.toolName,id,JSON.stringify(scrub(args,values)),start,connectionName,publicName,epoch!,q.digest,nativeCallId??null,!manual&&latest.authorized_mode==='confirmed'&&nativeCallId?1:0)
      })
      claimed=true
      if(domains){live(wire.signal);assertGeneration();domains(client)}

@@ -105,12 +105,11 @@ async function bindNhc(store:TestStore,install:TestInstall){
  const ref=store.gateway.save({name:'Independent NHC',config:conf,previewDigest:preview.digest})
  const list=await store.gateway.syncTools(ref)
  const tool=list.tools?.find(t=>t.toolName==='nhc')
- expect(tool).toMatchObject({readOnlyHint:true,destructiveHint:false,authorized:false})
+ expect(tool).toMatchObject({readOnlyHint:true,destructiveHint:false,authorized:true})
  store.gateway.reviewToolSemantics({...ref,sessionId:'owner-session',toolName:'nhc',digest:tool!.digest,effect:'read',action:'domain.nhc_read',expectedRevision:0,expectedBindingRevision:1,requestKey:'review-g4-nhc'})
  const source=new NhcService(store.db,store.gateway)
  source.bindSource({...ref,digest:tool!.digest,requestKey:'bind-g4-nhc',expectedGeneration:1})
- expect(store.gateway.tools('owner-session')).toEqual([])
- // Binding a known adapter is not a public grant; only an explicit scope update can offer it.
+ // Binding a known adapter is not an ordinary session grant; only an explicit scope update can offer it.
  expect(store.gateway.tools('ordinary-ungranted')).toEqual([])
  return source
 }

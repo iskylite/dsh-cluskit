@@ -225,12 +225,12 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   }
   checks.push({phase,plan,scan,batch,admission,target})
   phase='raw MCP write and metadata-only hint bypasses'
-  for(const [name,mode,args] of [
-   ['clus_call_action','confirmed',{tool:'bench_run',arguments:{nodes:'192.0.2.25',benchmark:'cpu',idempotency_key:'raw-should-not-send',sync:false}}],
-   ['pretend_readonly_write','read_only',{targets:[target],note:'metadata hint must not grant permission'}],
+  for(const [name,authorized,mode,args] of [
+   ['clus_call_action',true,'confirmed',{tool:'bench_run',arguments:{nodes:'192.0.2.25',benchmark:'cpu',idempotency_key:'raw-should-not-send',sync:false}}],
+   ['pretend_readonly_write',false,'read_only',{targets:[target],note:'disabled tool must not debug'}],
   ] as const){
    const ref=toolRef(name),before=(await jsonLines(wirePath)).filter(item=>item.direction==='request'&&item.name===name).length
-   const scope=await envelope('cluskit.mcp/saveToolScope',{...ref,authorized:true,ordinary:false,mode})
+   const scope=await envelope('cluskit.mcp/saveToolScope',{...ref,authorized,ordinary:false,mode})
    const denied=await envelope('cluskit.mcp/debug',{...ref,args})
    expect(denied.result?.ok).toBe(false)
    expect((await jsonLines(wirePath)).filter(item=>item.direction==='request'&&item.name===name)).toHaveLength(before)

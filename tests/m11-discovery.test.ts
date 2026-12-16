@@ -1,15 +1,21 @@
 import {expect,it} from 'vitest'
 import {reviewedDiscoverySource,discoveryPlanRequest,type DiscoveryDraft} from '../packages/plugin-ops-ui/client/settings-discovery.tsx'
+import {builtinReview} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 import type {ConnectionRow,ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 
 const tool=(toolName:string,digest:string):ToolRow=>({toolName,digest,description:'fixture',inputSchema:{},readOnlyHint:true,destructiveHint:false,
  semanticEffect:'read',schemaError:null,authorized:false,mode:null,ordinary:false})
 const valid:ConnectionRow={connectionId:'local',revision:2,name:'测试 Cluskit2',config:{transport:'stdio',command:'/private/fixture/clusconf',args:['mcp'],env:[]},
- enabled:true,handshakeState:'healthy',hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,
+ enabled:true,exposeToNormalSession:false,handshakeState:'healthy',hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,
  tools:[tool('discover','1'.repeat(64)),tool('task_status','2'.repeat(64)),tool('task_stream','3'.repeat(64))]}
 const draft:DiscoveryDraft={name:'类目核验',connectionId:'local',sourceKind:'mcp_source',rangeMode:'targets',range:'node-a\nnode-b',
  bmcRange:'',bmcMap:'node-a=198.51.100.8:443',cronExpr:'0 3 * * *',timezone:'UTC',misfirePolicy:'skip',enabled:false}
 
+it('admits a new connection only after all built-in reviews',()=>{
+ const tools:ToolRow[]=valid.tools.map(t=>({...t,semanticEffect:null,authorized:true,mode:'read_only'}))
+ for(const t of tools){expect(reviewedDiscoverySource({...valid,tools})).toBeNull();expect(builtinReview(t)).toBe('read');t.semanticEffect='read'}
+ expect(reviewedDiscoverySource({...valid,tools})).toEqual(reviewedDiscoverySource(valid))
+})
 it('pins three current capability digests across reviewed transports without broad agent grants and refuses unknown or drifted capabilities',()=>{
  expect(reviewedDiscoverySource(valid)).toEqual({revision:2,discoverDigest:'1'.repeat(64),statusDigest:'2'.repeat(64),streamDigest:'3'.repeat(64)})
  expect(reviewedDiscoverySource({...valid,handshakeState:'drifted'})).toBeNull()

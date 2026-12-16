@@ -1,5 +1,12 @@
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {expect,it,vi} from 'vitest'
+import {builtinReview} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
+import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
 import {previewConfig} from '../packages/plugin-ops-mcp/src/config.ts'
+import {TaskControl} from '../packages/plugin-ops-store/src/control.ts'
+import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {configSummary,connectionHealth,emptyDraft,emptyEndpoint,fingerprintValid,fromConnection,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type ToolRow} from '../packages/plugin-ops-ui/client/settings-mcp-model.ts'
 
@@ -9,7 +16,7 @@ const local=():Draft=>({...emptyDraft(),name:'Local MCP',command:'/opt/cluskit/b
 const ssh=():Draft=>({...emptyDraft(),name:'SSH MCP',transport:'ssh_stdio',command:'/opt/cluskit/bin/clusmcp',target:{...emptyEndpoint(),host:'Node.Example',username:'ops',fingerprint:good}})
 function row(d:Draft):ConnectionRow{
  const p=publicDraft(d)
- return {name:d.name,config:p.config,connectionId:'c1',revision:4,enabled:true,handshakeState:'healthy',
+ return {name:d.name,config:p.config,connectionId:'c1',revision:4,enabled:true,exposeToNormalSession:false,handshakeState:'healthy',
   hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,tools:[]}
 }
 it('keeps three transport previews equivalent to the server, with no credential read and no SSH environment forwarding',()=>{
@@ -114,20 +121,55 @@ it('retains original user draft and requires explicit new compare-and-swap revis
  expect(retried).not.toHaveProperty('secrets')
  expect(message(Error('revision_conflict: unexpected backend text secret=bad'))).not.toContain('bad')
 })
-it('requires explicit semantic review before exposure and keeps same-named true reads independent of metadata labels',()=>{
- const valid:ToolRow={toolName:'inspect_nodes',digest:'d'.repeat(64),description:'Read',inputSchema:{},readOnlyHint:true,destructiveHint:false,schemaError:null,authorized:false,mode:null,ordinary:false}
+it('derives tool eligibility and scope draft directly from connection health, schema and risk tier without per-tool semantic gating',()=>{
+ const valid:ToolRow={toolName:'inspect_nodes',digest:'d'.repeat(64),description:'Read',inputSchema:{},readOnlyHint:true,destructiveHint:false,schemaError:null,authorized:true,mode:'read_only',ordinary:false}
  const c={...row(local()),tools:[valid]}
- expect(toolEligibility(c,valid)).toEqual({allowed:false,label:'待语义审核',risk:'read'})
- expect(toolEligibility(c,{...valid,readOnlyHint:false}).allowed).toBe(false)
- const reviewed={...valid,semanticEffect:'read' as const}
- expect(toolEligibility(c,reviewed)).toEqual({allowed:true,label:'已审核只读',risk:'read'})
- expect(toolEligibility(c,{...reviewed,toolName:'clus_call_example'}).risk).toBe('read')
- expect(toolEligibility(c,{...valid,toolName:'bench_run'}).allowed).toBe(false)
- expect(toolEligibility(c,{...valid,semanticEffect:'device_write'})).toEqual({allowed:false,label:'仅动作入口',risk:'write'})
- expect(toolEligibility(c,{...reviewed,schemaError:'schema_changed'}).allowed).toBe(false)
- const grant={...toolDraft(c,reviewed),authorized:true}
- expect(scopeCurrent({...c,tools:[reviewed]},grant)).toBe(true)
- expect(scopeCurrent({...c,revision:99,tools:[reviewed]},grant)).toBe(false)
- expect(scopeCurrent({...c,tools:[{...reviewed,digest:'e'.repeat(64)}]},grant)).toBe(false)
- expect(scopeCurrent({...c,handshakeState:'drifted',tools:[reviewed]},grant)).toBe(false)
+ expect(toolEligibility(c,valid)).toEqual({allowed:true,label:'只读',risk:'read'})
+ expect(toolEligibility(c,{...valid,readOnlyHint:false})).toEqual({allowed:true,label:'写入',risk:'write'})
+ expect(toolEligibility(c,{...valid,destructiveHint:true})).toEqual({allowed:true,label:'高风险',risk:'destructive'})
+ expect(toolEligibility(c,{...valid,toolName:'clus_call_example'}).risk).toBe('write')
+ expect(toolEligibility(c,{...valid,schemaError:'schema_changed'}).allowed).toBe(false)
+ expect(toolEligibility({...c,enabled:false},valid).allowed).toBe(false)
+ expect(toolEligibility({...c,handshakeState:'pending'},valid).allowed).toBe(false)
+ for(const hints of [{readOnlyHint:false},{destructiveHint:true}])expect(toolDraft(c,{...valid,...hints,ordinary:true})).toMatchObject({mode:'confirmed',ordinary:false})
+ expect(builtinReview({...valid,toolName:'nhc'})).toBe('read')
+ expect(builtinReview({...valid,toolName:'nhc',destructiveHint:true})).toBeNull()
+ expect(builtinReview({...valid,toolName:'bench_run'})).toBe('action')
+ const grant=toolDraft(c,valid)
+ expect(grant.mode).toBe('read_only')
+ expect(toolDraft(c,{...valid,readOnlyHint:false,mode:null}).mode).toBe('confirmed')
+ expect(scopeCurrent(c,grant)).toBe(true)
+ expect(scopeCurrent({...c,revision:99},grant)).toBe(false)
+ expect(scopeCurrent({...c,tools:[{...valid,digest:'e'.repeat(64)}]},grant)).toBe(false)
+ expect(scopeCurrent({...c,handshakeState:'drifted'},grant)).toBe(false)
+})
+it('removes an MCP connection cleanly while blocking deletion when active work or immutable previews depend on it',()=>{
+ const home=mkdtempSync(join(tmpdir(),'dsh-mcp-remove-'))
+ const handle=openStore(home,()=>{})
+ try{
+  const dbStore={readTx:handle.db.readTx.bind(handle.db),writeTx:handle.db.writeTx.bind(handle.db),getRuntimeState:handle.db.getRuntimeState.bind(handle.db)}
+  const gw=new Gateway(dbStore,home)
+  const form=local(),p=publicDraft(form),checkedPreview=previewConfig(p.config)
+  const first=gw.save({name:p.name,config:checkedPreview.config,previewDigest:checkedPreview.digest})
+  const second=gw.save({name:'Secondary MCP',config:checkedPreview.config,previewDigest:checkedPreview.digest})
+  handle.db.writeTx(d=>{
+   d.prepare("INSERT INTO mcp_connection_tools(connection_id,tool_name,input_schema_json,definition_digest) VALUES(?,'list_nodes','{}','abc')").run(first.connectionId)
+   d.prepare("INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,enabled,updated_at) VALUES('dp-1','dp-1','mcp_source',?,'{}','* * * * *',1,1)").run(first.connectionId)
+   d.prepare("INSERT INTO mcp_business_plan_drafts(draft_id,session_id,origin_call_id,generation,purpose,connection_id,connection_revision,body_json,body_sha256,state,created_at) VALUES('draft-1','s1','c1',1,'benchmark',?,1,'{}','sha','confirmed',1)").run(first.connectionId)
+  })
+  expect(()=>gw.remove({connectionId:first.connectionId,revision:99})).toThrow('revision_conflict')
+  expect(gw.remove({connectionId:first.connectionId,revision:first.revision})).toEqual({connectionId:first.connectionId,deleted:true})
+  expect(gw.list().map(c=>c.connectionId)).toEqual([second.connectionId])
+  expect(handle.db.readTx(d=>d.prepare("SELECT enabled,connection_id FROM discovery_plans WHERE id='dp-1'").get())).toEqual({enabled:0,connection_id:null})
+  expect(handle.db.readTx(d=>d.prepare("SELECT count(*) AS n FROM mcp_connection_tools WHERE connection_id=?").get(first.connectionId))).toEqual({n:0})
+
+  const taskId=new TaskControl(handle.db).createTask('s-op','active op')
+  handle.db.writeTx(d=>{
+   d.prepare("INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at) VALUES('op-1','benchmark_run',?,1,?,'rk','sha','unknown',1,1)").run(taskId,'mcp:'+second.connectionId)
+  })
+  expect(()=>gw.remove({connectionId:second.connectionId,revision:second.revision})).toThrow('connection_in_use')
+  expect(message(Error('connection_in_use'))).toContain('未结作业')
+  expect(message(Error('connection_has_pending_drafts'))).toContain('计划草案')
+  expect(message(Error('connection_referenced_by_benchmark_preview'))).toContain('不可变')
+ }finally{handle.close();rmSync(home,{recursive:true,force:true})}
 })

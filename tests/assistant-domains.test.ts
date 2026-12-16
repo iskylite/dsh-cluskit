@@ -21,7 +21,7 @@ it('requires an entire explicit read, not a negation, example, arbitrary argumen
  expect(domainInquiry('请帮我查询连接「集群 A」的 Cluskit MCP 能力域。')).toEqual({name:'集群 A'})
 })
 
-it.each(['ok','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single reviewed metadata read: %s',async mode=>{
+it.each(['ok','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single metadata read: %s',async mode=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-domain-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
@@ -107,7 +107,7 @@ it.each(['ok','manual','ambiguous','named','revoked','identity','mismatch','inva
   expect(charges).toEqual([{state:'known'},{state:'known'}])
   expect(tools.every(n=>n.startsWith('assistant_'))).toBe(true)
   const wire=existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
-  if(mode==='ok'||mode==='named'||mode==='legacy'){
+  if(mode==='ok'||mode==='named'||mode==='legacy'||mode==='unreviewed'){
    expect(wire,JSON.stringify(report)).toEqual([{name:'clus_domains',arguments:{}}])
    const receipt=db.readTx((tx:any)=>tx.prepare("SELECT * FROM mcp_connection_calls WHERE status='ok'").get())
    expect(receipt.connection_id).toBe(first.connectionId)

@@ -172,7 +172,6 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
  const selected=data?.connections.find(c=>c.connectionId===draft?.connectionId)
  return <SettingsDisclosure className="ckd" testId="cluskit-discovery-settings" title="发现计划" open={open} onOpenChange={toggle}>
   {open&&<div className="ckd-body">
-   <p>定时发现仅使用已复核的 Cluskit2 连接，只读运行。保存不会立即扫描。即时发现和手工录入请前往资产台账。</p>
    <div className="ckd-actions">
     <Button size="sm" variant="ghost" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button>
     <Button size="sm" variant="outline" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>

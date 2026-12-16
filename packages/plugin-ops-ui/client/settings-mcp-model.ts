@@ -12,7 +12,7 @@ export interface Draft {name:string;transport:Transport;useSystemProxy:boolean;c
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
  schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null}
-export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;handshakeState:string;lastCheckError?:string;
+export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;exposeToNormalSession:boolean;handshakeState:string;lastCheckError?:string;
  hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
 export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:McpToolMode}
@@ -129,16 +129,19 @@ export function makeSave(d:Draft,checked:{stamp:string;config:ConnectionConfig;d
   ...(Object.keys(secrets).length?{secrets}:{})}
 }
 export function toolEligibility(c:ConnectionRow,t:ToolRow){
- const risk=t.semanticEffect==='read'?'read':t.semanticEffect==='device_write'?'write':riskTier(t)
- if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义变更 · 待复核',risk}
+ const risk=riskTier(t)
+ if(t.schemaError||c.handshakeState==='drifted')return {allowed:false,label:'定义异常 · 待同步',risk}
  if(!c.enabled||c.handshakeState!=='healthy')return {allowed:false,label:'未完成连接验证',risk}
- if(t.semanticEffect!=='read')return {allowed:false,label:t.semanticEffect?'仅动作入口':'待语义审核',risk}
- return {allowed:true,label:'已审核只读',risk}
+ return {allowed:true,label:risk==='read'?'只读':risk==='destructive'?'高风险':'写入',risk}
+}
+export function builtinReview(t:ToolRow){
+ if(['discover','task_status','task_stream','nhc'].includes(t.toolName))return riskTier(t)==='read'?'read':null
+ return ['bench_run','serving','clus_tool_schema'].includes(t.toolName)?'action':null
 }
 export function toolDraft(c:ConnectionRow,t:ToolRow):ScopeDraft{
- const risk=t.semanticEffect==='read'?'read':riskTier(t)
- return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,
-  ordinary:risk==='read'&&t.ordinary,mode:risk!=='read'?'confirmed':t.mode==='manual_debug_only'?'manual_debug_only':'read_only'}
+ const risk=riskTier(t)
+ const mode:ScopeDraft['mode']=t.mode==='manual_debug_only'?'manual_debug_only':risk==='read'&&t.mode==='read_only'?'read_only':t.mode==='confirmed'?'confirmed':(risk==='read'?'read_only':'confirmed')
+ return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,ordinary:risk==='read'&&t.authorized&&t.ordinary,mode}
 }
 export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
  const t=c?.tools.find(x=>x.toolName===d.toolName)
@@ -181,6 +184,9 @@ export function message(error:unknown){
  if(/invalid_name/u.test(s))return '请输入服务名称。'
  if(/schema|read_only_hint/u.test(s))return '工具定义或开放范围不符，未授权。请同步目录后重新核验。'
  if(/quarantine/u.test(s))return '正在恢复隔离，暂不能更改连接或授权。'
+ if(/connection_referenced_by_benchmark_preview/u.test(s))return '该 MCP 服务已关联不可变的基准测试历史记录，暂不可直接删除；可先停用服务或通过重置全部数据清理。'
+ if(/connection_has_pending_drafts/u.test(s))return '该 MCP 服务仍有待确认的计划草案，请先确认或取消后再删除。'
+ if(/connection_in_use/u.test(s))return '该 MCP 服务仍有未结作业或设备发现扫描，暂不能删除。'
  if(/timeout|abort|transport/u.test(s))return '未得到连接确认，请先核对服务状态，再决定是否重试。'
  return '此操作暂未完成，请核对配置、连接状态和授权后重试。'
 }

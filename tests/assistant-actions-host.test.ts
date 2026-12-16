@@ -148,9 +148,9 @@ it('uses public owner RPC and native ActionCard for durable preview, two human c
  expect(events.some((event:any)=>event.type==='assistant/message'&&JSON.stringify(event.data).includes('cluskit.action.review'))).toBe(true)
 },15000)
 
-it('rejects old confirmed writes and hint-only reads through real owner RPC, and retains a manual single-send unknown after its reply is lost',async()=>{
+it('allows ops-admin confirmed writes and rejects hint-only debug calls through real owner RPC, and retains a manual single-send unknown after its reply is lost',async()=>{
  const h=await fixture(),catalog=await h.rpc('cluskit.mcp','list',undefined),row=catalog[0].tools.find((tool:any)=>tool.toolName==='pretend_readonly_write'),ref={...h.connection,toolName:row.toolName,digest:row.digest}
- await expect(h.rpc('cluskit.mcp','saveToolScope',{...ref,authorized:true,ordinary:false,mode:'confirmed'})).rejects.toThrow('mcp_action_required')
+ await expect(h.rpc('cluskit.mcp','saveToolScope',{...ref,authorized:true,ordinary:false,mode:'confirmed'})).resolves.toMatchObject({authorized:true,ordinary:false,mode:'confirmed'})
  await expect(h.rpc('cluskit.mcp','debug',{...ref,args:{targets:['unapproved']}})).rejects.toThrow()
  expect(h.logs().filter(row=>row.direction==='request'&&row.name==='pretend_readonly_write')).toEqual([])
  await expect(h.rpc('cluskit.mcp','reviewToolSemantics',{...ref,sessionId:'owner',expectedBindingRevision:1,expectedRevision:0,requestKey:'guest-review',effect:'device_write',action:'fixture.manual',targetField:'targets'},h.guest)).rejects.toThrow('access denied')
@@ -212,13 +212,14 @@ it('persists public two-phase cancellation without a UI send, lets the sole cons
 it('uses persistent Router and Worker identities to remove generic MCP and blocks only the bound assistant raw execution lane',async()=>{
  const h=await fixture(),catalog=await h.rpc('cluskit.mcp','list',undefined),row=catalog[0].tools.find((tool:any)=>tool.toolName==='read_sample'),ref={...h.connection,toolName:row.toolName,digest:row.digest}
  await h.rpc('cluskit.mcp','reviewToolSemantics',{...ref,sessionId:'owner',expectedBindingRevision:1,expectedRevision:0,requestKey:'read-review',effect:'read',action:'fixture.read'})
+ await h.rpc('cluskit.mcp','setOrdinaryAccess',{...h.connection,enabled:true})
  await h.rpc('cluskit.mcp','saveToolScope',{...ref,authorized:true,ordinary:true,mode:'read_only'})
  const ordinary=(await h.ctx.agents.create({sessionId:'ordinary',meta:{cwd:join(h.home,'workspace')},agentOptions:{provider:'action-host-fixture',model:'bounded'}})).agent
  const task=await h.task(),worker=(await h.ctx.agents.create({sessionId:task.claim.executionSessionId,meta:{cwd:join(h.home,'workspace')},agentOptions:{provider:'action-host-fixture',model:'bounded'}})).agent
  const policy=h.store.readTx(d=>d.prepare('SELECT router_model_ref,revision FROM model_routing_policies WHERE is_active_assistant=1').get())!
  const epoch=h.store.router!.ensureEpoch({sourceSessionId:'owner',modelRef:String(policy.router_model_ref),policyRevision:Number(policy.revision)}),router=(await h.ctx.agents.create({sessionId:epoch.executionSessionId,meta:{cwd:join(h.home,'workspace')},agentOptions:{provider:'action-host-fixture',model:'bounded'}})).agent
  const names=(agent:any)=>h.ctx.tools.getAll(agent).map((tool:any)=>tool.name).filter((name:string)=>name.startsWith('mcp__'))
- expect(names(ordinary)).toHaveLength(1);expect(names(h.root)).toHaveLength(1)
+ expect(names(ordinary)).toHaveLength(1);expect(names(h.root)).toContain(names(ordinary)[0])
  expect(names(worker)).toEqual([]);expect(names(router)).toEqual([])
  const admitted=h.gateway.tools('ordinary')[0]!
  await expect(h.gateway.call(task.claim.executionSessionId,admitted,{query:'private worker cannot use ordinary read scope'})).rejects.toThrow('managed_generic_mcp_denied')

@@ -98,9 +98,10 @@ test('Stage 2: unreviewed write tools never become chat permissions, ordinary se
   for(const name of ['write_sample','mutating_sample']){
    const row=container.getByRole('row').filter({has:page.getByRole('rowheader').filter({hasText:name})})
    await expect(row).toHaveCount(1)
-   await expect(row.getByRole('button',{name:'审核工具'})).toBeVisible()
-   await expect(row).toContainText('待审核')
-   await expect(row.getByRole('checkbox')).toHaveCount(0)
+   await expect(row).toContainText('需确认')
+   await expect(container.getByRole('checkbox',{name:name+' 接入运维助手',exact:true})).toBeChecked()
+   await expect(container.getByRole('checkbox',{name:name+' 执行前确认',exact:true})).toBeChecked()
+   await expect(container.getByRole('checkbox',{name:name+' 开放给普通会话',exact:true})).toBeDisabled()
   }
   await page.keyboard.press('Escape');await expect(modal).toHaveCount(0)
   const calls=async()=>(await readFile(wire,'utf8')).split('\n').filter(l=>l.startsWith('call:'))

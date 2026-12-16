@@ -83,10 +83,7 @@ function setup() {
       ...saved,
       grant: async (name: string, authorized = true, exposeOrdinary = false, mode?: 'read_only' | 'manual_debug_only' | 'confirmed') =>{
         const ref={...saved,toolName:name,digest:select(saved.connectionId,name).digest}
-        if(authorized&&mode!=='confirmed'&&['read_sample','read_large','read_slow','read_rpc_error','read_health','no_structured_result','invalid_structured_result'].includes(name)){
-          const previous=authorityReviewed().some(b=>b.definition.connectionId===saved.connectionId&&b.definition.toolName===name&&b.definition.toolDigest===ref.digest)
-          if(!previous)reviewer.review(ref,assistant)
-        }
+        if(exposeOrdinary)gateway.setOrdinaryAccess({...saved,enabled:true})
         return gateway.saveToolScope({...ref,authorized,ordinary:exposeOrdinary,...mode?{mode}:{}})
       },
       published: (name: string, session = assistant) => {
@@ -145,25 +142,26 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(() => gateway.preview({ transport: 'stdio', command: 'node', args: [], env: [] })).toThrow(/absolute_path_required/i)
     expect(log()).toEqual([])
   })
-  it('requires positive read-only proof, valid schema and manual authorization; explicit confirmed tools never become automatic reads', async () => {
+  it('auto-imports valid tools to assistant with risk-appropriate mode, while keeping ordinary sessions isolated until explicitly approved', async () => {
     const f = setup()
     const c = await f.connect()
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).length).toBeGreaterThan(0)
     expect(f.gateway.tools(ordinary)).toEqual([])
-    for (const name of ['read_unproven', 'read_denied', 'mutating_sample', 'clus_call_example', 'broken_schema', 'external_schema']) {
-      await expect(c.grant(name)).rejects.toThrow()
-    }
     for (const name of ['broken_schema', 'external_schema']) {
+      await expect(c.grant(name)).rejects.toThrow()
       expect(f.select(c.connectionId, name).schemaError).toEqual(expect.any(String))
+      expect(f.gateway.tools(assistant).some(t => t.toolName === name)).toBe(false)
     }
     const policy = () => f.store.db.readTx(d => d.prepare(
       'SELECT enabled,expose_to_ordinary_sessions FROM mcp_tool_exposure_policies WHERE connection_id=? AND tool_name=?',
     ).get(c.connectionId, 'read_sample'))
-    await c.grant('read_sample')
     const assistantTool = c.published('read_sample')
     expect(policy()).toEqual({ enabled: 1, expose_to_ordinary_sessions: 0 })
     expect(f.gateway.tools(ordinary)).toEqual([])
     await expect(f.gateway.call(ordinary, assistantTool, { query: 'not authorized' })).rejects.toThrow()
+    // Tool-level ordinary flag without service-level approval still keeps ordinary sessions isolated.
+    await f.gateway.saveToolScope({ ...c, toolName: 'read_sample', digest: assistantTool.digest, authorized: true, ordinary: true, mode: 'read_only' })
+    expect(f.gateway.tools(ordinary)).toEqual([])
     await c.grant('read_sample', true, true)
     const ordinaryTool = c.published('read_sample', ordinary)
     expect(policy()).toEqual({ enabled: 1, expose_to_ordinary_sessions: 1 })
@@ -174,7 +172,7 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
     await c.grant('read_sample', false)
     expect(policy()).toEqual({ enabled: 0, expose_to_ordinary_sessions: 0 })
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(false)
     expect(f.gateway.tools(ordinary)).toEqual([])
     await expect(f.gateway.call(ordinary, ordinaryTool, { query: 'revoked' })).rejects.toThrow()
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
@@ -186,44 +184,53 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
     expect((await f.gateway.call(ordinary, regranted, { query: 'new closure' })).preview).toContain('new closure')
   })
-  it('retires the generic confirmed-write path; even native approvals cannot substitute for Action authority',async()=>{
+  it('auto-imports write and destructive tools with confirmation required for assistant and rejects non-read manual debug',async()=>{
     const f=setup(),c=await f.connect(),confirm=vi.fn(async()=>true)
     for(const name of ['write_sample','mutating_sample','clus_call_example']){
-      await expect(c.grant(name,true,false,'confirmed')).rejects.toThrow('mcp_action_required')
+      const published=c.published(name,assistant)
+      expect(published.mode).toBe('confirmed')
+      expect(published.requireConfirmation).toBe(true)
       const t=f.select(c.connectionId,name)
-      await expect(f.gateway.call(assistant,{...c,toolName:name,digest:t.digest,epoch:1,semanticKey:'legacy',risk:'write',publicName:'forged',description:'legacy',inputSchema:t.inputSchema}, {query:'old confirmation'},new AbortController().signal,'old-native-'+name,confirm)).rejects.toThrow()
+      await expect(f.gateway.debug({...c,toolName:name,digest:t.digest,args:{}})).rejects.toThrow('read_only_hint_required')
+      await expect(f.gateway.call(ordinary,{...c,toolName:name,digest:t.digest,epoch:1,semanticKey:'forged',risk:'write',mode:'confirmed',requireConfirmation:true,publicName:'forged',description:'legacy',inputSchema:t.inputSchema},{query:'not exposed'},new AbortController().signal,'old-native-'+name,confirm)).rejects.toThrow()
     }
-    await expect(c.grant('bench_run')).rejects.toThrow('mcp_semantics_review_required')
+    expect(f.gateway.tools(ordinary)).toEqual([])
     expect(confirm).not.toHaveBeenCalled()
     expect(f.log().filter(x=>x.startsWith('call:'))).toEqual([])
   })
-  it('permits an explicitly reviewed true read with a formerly special raw name, without blessing its metadata alone',async()=>{
-    const f=setup(),c=await f.connect(),name='clus_call_example',t=f.select(c.connectionId,name)
-    await expect(c.grant(name)).rejects.toThrow('mcp_semantics_review_required')
-    f.reviewer.review({...c,toolName:name,digest:t.digest},assistant)
-    await c.grant(name,true,true)
-    const tool=c.published(name,ordinary)
-    expect(tool.risk).toBe('read')
-    await f.gateway.call(ordinary,tool,{})
-    expect(f.log().filter(x=>x.startsWith('call:'))).toEqual(['call:clus_call_example'])
+  it('rejects write downgrades and ordinary grants',async()=>{
+    const f=setup(),c=await f.connect()
+    for(const name of ['write_sample','mutating_sample','clus_call_example']){
+      await expect(c.grant(name,true,false,'read_only')).rejects.toThrow('invalid_tool_scope')
+      await expect(c.grant(name,true,true,'confirmed')).rejects.toThrow('invalid_tool_scope')
+      expect(c.published(name).requireConfirmation).toBe(true)
+    }
+    expect(f.gateway.tools(ordinary)).toEqual([])
+  })
+  it('cascades removal to the active NHC binding',async()=>{
+    const f=setup(),c=await f.connect()
+    f.store.db.writeTx(d=>d.prepare('INSERT INTO nhc_source_binding(singleton,connection_id,connection_revision,tool_digest,generation,revision,updated_at) VALUES(1,?,?,?,1,1,1)').run(c.connectionId,c.revision,'a'.repeat(64)))
+    f.gateway.remove(c)
+    expect(f.store.db.readTx(d=>d.prepare('SELECT 1 FROM nhc_source_binding').get())).toBeUndefined()
   })
   it('blocks widening during a busy Turn but revokes stale scope immediately; audited debug does not publish', async () => {
     const f = setup()
     const c = await f.connect()
+    await c.grant('read_sample', false)
     f.gateway.setBusy(assistant, true)
-    await expect(c.grant('read_sample')).rejects.toThrow(/session_busy|revision_conflict/)
-    expect(f.gateway.tools(assistant)).toEqual([])
+    await expect(c.grant('read_sample', true)).rejects.toThrow(/session_busy|revision_conflict/)
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(false)
     f.gateway.setBusy(assistant, false)
     await c.grant('read_sample', true, true)
     const tool = c.published('read_sample', ordinary)
     f.gateway.setBusy(ordinary, true)
     await c.grant('read_sample', false)
     await expect(f.gateway.call(ordinary, tool, { query: 'must not invoke revoked registration' })).rejects.toThrow()
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(false)
     expect(f.gateway.tools(ordinary)).toEqual([])
     f.gateway.setBusy(ordinary, false)
     await c.grant('read_sample', true, false, 'manual_debug_only')
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(false)
     expect(f.gateway.tools(ordinary)).toEqual([])
     const debug = await f.gateway.debug({
       connectionId: c.connectionId, revision: c.revision,
@@ -246,12 +253,11 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     await expect(f.gateway.call(ordinary, old, { query: 'must not cross wire' })).rejects.toThrow()
     expect(f.log().filter(e => e === 'list').length).toBeGreaterThan(oldListCount)
     expect(f.log().filter(e => e === 'call:read_sample')).toEqual([])
-    expect(f.gateway.tools(assistant)).toEqual([])
     expect(f.gateway.tools(ordinary)).toEqual([])
     const row = f.store.db.readTx(d => d.prepare(
-      'SELECT authorized, definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?',
+      'SELECT expose_to_normal_session, definition_digest FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?',
     ).get(c.connectionId, 'read_sample'))
-    expect(row).toMatchObject({ authorized: 0 })
+    expect(row).toMatchObject({ expose_to_normal_session: 0 })
     expect(row?.definition_digest).not.toBe(old.digest)
     await c.grant('read_sample', true, true)
     await expect(f.gateway.call(ordinary, old, { query: 'stale registration' })).rejects.toThrow()
@@ -278,10 +284,10 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e === 'call:read_sample')).toHaveLength(1)
     await f.gateway.handshake(revised)
     await f.gateway.syncTools(revised)
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(true)
     expect(f.gateway.tools(ordinary)).toEqual([])
     const latest = f.select(revised.connectionId, 'read_sample')
-    f.reviewer.review({...revised,toolName:'read_sample',digest:latest.digest},assistant)
+    f.gateway.setOrdinaryAccess({ ...revised, enabled: true })
     f.gateway.saveToolScope({
       ...revised, toolName: 'read_sample', digest: latest.digest, authorized: true, ordinary: true,
     })
@@ -366,17 +372,17 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e === 'call:read_sample')).toEqual([])
     expect(JSON.stringify(f.gateway.list())).not.toContain(f.secret)
     expect(f.gateway.tools(ordinary)).toEqual([])
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(false)
     expect(JSON.stringify(f.latestCall('read_sample'))).not.toContain(f.secret)
     const persistent = f.store.db.readTx(d => d.prepare(
-      'SELECT * FROM mcp_connection_tools WHERE connection_id = ?',
-    ).all(c.connectionId))
+      'SELECT * FROM mcp_connection_tools WHERE connection_id = ? AND tool_name = ?',
+    ).all(c.connectionId, 'read_sample'))
     expect(JSON.stringify(persistent)).not.toContain(f.secret)
     expect(persistent.some(row => row.authorized === 1)).toBe(false)
     f.change({})
     await f.gateway.syncTools(c)
     expect(f.gateway.tools(ordinary)).toEqual([])
-    expect(f.gateway.tools(assistant)).toEqual([])
+    expect(f.gateway.tools(assistant).some(t => t.toolName === 'read_sample')).toBe(true)
     await expect(f.gateway.call(ordinary, old, { query: 'still blocked after sync' })).rejects.toThrow()
   })
   it('keeps stale child environment credentials out of the next model result during a live rotation', async () => {
@@ -477,7 +483,8 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.latestCall('read_health')).toMatchObject({native_call_id:'native-health-1'})
     f.change({notifyOnCall:'drift'})
     await f.gateway.call(assistant,stable,{})
-    await expect.poll(()=>f.select(c.connectionId,'read_sample').authorized).toBe(false)
+    await expect.poll(()=>f.select(c.connectionId,'read_sample').digest).not.toBe(before.digest)
+    expect(f.select(c.connectionId,'read_sample').ordinary).toBe(false)
     expect(c.published('read_health').epoch).toBe(stable.epoch)
     await expect(f.gateway.call(assistant,before,{query:'do not send'},undefined,'native-sample-1')).rejects.toThrow('schema_drift_revoked')
     expect(f.latestCall('read_sample')).toMatchObject({native_call_id:'native-sample-1',outcome_unknown:0})
@@ -606,7 +613,7 @@ it('identifies a missing local program without copying the command into diagnost
 it('disables and re-enables a connection via setEnabled with CAS, clearing exposure while disabled',async()=>{
  const f=setup(),c=await f.connect()
  await c.grant('read_sample',true,true)
- expect(f.gateway.tools(assistant)).toHaveLength(1)
+ expect(f.gateway.tools(assistant).length).toBeGreaterThan(1)
  expect(f.gateway.tools(ordinary)).toHaveLength(1)
  await expect(()=>f.gateway.setEnabled({connectionId:c.connectionId,revision:c.revision+99,enabled:false})).toThrow('revision_conflict')
  const disabled=f.gateway.setEnabled({connectionId:c.connectionId,revision:c.revision,enabled:false})

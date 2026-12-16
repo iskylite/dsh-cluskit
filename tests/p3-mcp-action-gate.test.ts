@@ -17,7 +17,7 @@ it('reuses a reviewed read after a cold Gateway restart, but rejects a changed a
   const connection=gateway.save({name:'Cold reviewed read',config,previewDigest:gateway.preview(config).digest})
   await gateway.syncTools(connection)
   const tool=gateway.list()[0]!.tools.find(t=>t.toolName==='read_sample')!,ref={...connection,toolName:tool.toolName,digest:tool.digest}
-  reviewer.review(ref,'assistant');gateway.saveToolScope({...ref,authorized:true,ordinary:true,mode:'read_only'})
+  reviewer.review(ref,'assistant');gateway.setOrdinaryAccess({...connection,enabled:true});gateway.saveToolScope({...ref,authorized:true,ordinary:true,mode:'read_only'})
   reviewer.close();await gateway.close()
   gateway=new Gateway(handle.db,home);reviewer=installFixtureReadReviewer(handle.db,gateway)
   const exposed=gateway.tools('ordinary')[0]!
@@ -32,7 +32,7 @@ it('reuses a reviewed read after a cold Gateway restart, but rejects a changed a
  }finally{reviewer.close();await gateway.close();handle.close();rmSync(home,{recursive:true,force:true})}
 })
 
-it('keeps legacy confirmed and hint-only read grants inert at every generic/debug entry, including a forged cached closure',async()=>{
+it('auto-connects valid synced tools to assistant with confirmation for writes, while ordinary sessions stay 0-exposed and forged closures stay rejected',async()=>{
  const home=mkdtempSync(join(tmpdir(),'cluskit-p3-raw-gate-')),handle=openStore(home,()=>{}),gateway=new Gateway(handle.db,home)
  try{
   gateway.bindAssistant('assistant')
@@ -41,18 +41,29 @@ it('keeps legacy confirmed and hint-only read grants inert at every generic/debu
   const c=gateway.save({name:'Local gate fixture',config,previewDigest:gateway.preview(config).digest})
   await gateway.handshake(c);await gateway.syncTools(c)
   const tools=gateway.list()[0]!.tools
+  expect(gateway.tools('ordinary')).toEqual([])
+  const assistantTools=gateway.tools('assistant')
+  expect(assistantTools.find(t=>t.toolName==='read_sample')).toMatchObject({mode:'read_only',requireConfirmation:false})
+  expect(assistantTools.find(t=>t.toolName==='write_sample')).toMatchObject({mode:'confirmed',requireConfirmation:true})
+  // Preserves manual ops adjustments across unchanged re-sync, while service-level ordinary toggle gates all ordinary tools.
+  gateway.saveToolScope({...c,toolName:'write_sample',digest:tools.find(t=>t.toolName==='write_sample')!.digest,authorized:false,ordinary:false,mode:'confirmed'})
+  gateway.setOrdinaryAccess({...c,enabled:true})
+  gateway.saveToolScope({...c,toolName:'read_sample',digest:tools.find(t=>t.toolName==='read_sample')!.digest,authorized:true,ordinary:true,mode:'read_only'})
+  expect(gateway.tools('ordinary').map(t=>t.toolName)).toEqual(['read_sample'])
+  await gateway.syncTools(c)
+  expect(gateway.tools('assistant').some(t=>t.toolName==='write_sample')).toBe(false)
+  expect(gateway.tools('ordinary').map(t=>t.toolName)).toEqual(['read_sample'])
+  gateway.setOrdinaryAccess({...c,enabled:false})
+  expect(gateway.tools('ordinary')).toEqual([])
+  expect(gateway.tools('assistant').some(t=>t.toolName==='read_sample')).toBe(true)
   for(const name of ['write_sample','bench_run','read_sample','clus_call_example']){
    const t=tools.find(t=>t.toolName===name)!
-   // A historical grant is deliberately seeded as historical data; no Action
-   // review or mandate is manufactured by migration or this fixture.
-   handle.db.writeTx(d=>d.prepare('UPDATE mcp_connection_tools SET authorized=1,authorized_digest=definition_digest,authorized_at_revision=?,authorized_mode=?,expose_to_normal_session=0 WHERE connection_id=? AND tool_name=?').run(c.revision,name==='write_sample'?'confirmed':'read_only',c.connectionId,name))
-   expect(gateway.tools('assistant')).toEqual([])
    const ref={...c,toolName:name,digest:t.digest}
-   const forged:ExposedTool={...ref,risk:'read',epoch:1,semanticKey:'model-supplied-review',publicName:'forged',description:'fixture',inputSchema:t.inputSchema}
+   const forged:ExposedTool={...ref,risk:'read',mode:'read_only',requireConfirmation:false,epoch:999,semanticKey:'forged',publicName:'forged',description:'fixture',inputSchema:t.inputSchema}
    await expect(gateway.call('assistant',forged,name==='clus_call_example'||name==='bench_run'?{}:{query:'must not send'})).rejects.toThrow()
-   await expect(gateway.debug({...ref,args:{query:'must not send'}})).rejects.toThrow()
-   expect(()=>gateway.saveToolScope({...ref,authorized:true,ordinary:false,mode:'confirmed'})).toThrow('mcp_action_required')
-   expect(()=>gateway.saveToolScope({...ref,authorized:true,ordinary:true,mode:'read_only'})).toThrow('mcp_semantics_review_required')
+   await expect(gateway.call('ordinary',forged,name==='clus_call_example'||name==='bench_run'?{}:{query:'must not send'})).rejects.toThrow()
+   if(name==='write_sample')await expect(gateway.debug({...ref,args:{query:'must not send'}})).rejects.toThrow('tool_not_authorized')
+   if(name==='clus_call_example')await expect(gateway.debug({...ref,args:{}})).rejects.toThrow('read_only_hint_required')
   }
   const calls=()=>existsSync(events)?readFileSync(events,'utf8').split('\n').filter(x=>x.startsWith('call:')):[]
   expect(calls()).toEqual([])
