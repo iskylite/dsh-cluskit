@@ -5,17 +5,20 @@ import type {Context} from '@deepseek-ai/cordis'
 import {expect,it} from 'vitest'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {probeOutcome,probePreview} from '../packages/plugin-ops-ui/client/settings-probe.ts'
-import {installPolicySettings} from '../packages/plugin-ops-ui/src/settings-policy.ts'
+import {selectedRoute} from '../packages/plugin-ops-ui/client/settings-policy.tsx'
+import {installPolicySettings,supportsRouterReasoningOff} from '../packages/plugin-ops-ui/src/settings-policy.ts'
 import {beginPolicyTurn,policyState,seedPolicy,stagePolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 
-function fixture(loseReply=false){
+const metrics={reasoning:'not_observed',finishReason:'stop',elapsedMs:42,outputTokens:1,reasoningTokens:0}
+const answered='收到实际回复；未观察到推理输出；耗时 42 ms；结束原因：stop；输出 1 tokens；推理 0 tokens'
+function fixture(loseReply:boolean|string=false,result=metrics){
  const dir=mkdtempSync(join(tmpdir(),'cluskit-m11-model-policy-')),db=new OpsDatabase(join(dir,'ops.db'),true)
  const kinds=new Map<string,'native'|'pi-ai'|'fixture'>([['official','native'],['magpie','pi-ai']])
  const capabilities=new Map<string,Record<string,unknown>>([['magpie/group/mxflash',{defaultMaxTokens:undefined}]])
  const known:Record<string,string[]>={official:['default','router','group/worker','eval'],magpie:['group/mxflash'],foreign:['listed-but-unproven'],broken:[]}
  const attempts:string[]=[]
  const info=(provider:string,id:string)=>({provider,id,name:id,context:{contextWindow:32768},defaultMaxTokens:1500,toolUpdate:'in-history',
-  reasoning:{efforts:[{id:'high',name:'高'}],defaultEffort:'high'},...capabilities.get(provider+'/'+id)})
+  reasoning:{efforts:[{id:'off',name:'Off'},{id:'high',name:'高'}],defaultEffort:'high'},...capabilities.get(provider+'/'+id)})
  let listHook:()=>void|Promise<void>=()=>{}
  db.writeTx(d=>{
   d.prepare('INSERT INTO mcp_session_authority VALUES(1,?)').run('assistant')
@@ -26,7 +29,7 @@ function fixture(loseReply=false){
   listModels:async (provider:string)=>{await listHook();if(provider==='broken')throw Error('test-key-do-not-export');return known[provider]!.map(id=>info(provider,id))},
   resolveModelInfo:async(provider:string,id:string)=>info(provider,id),
  },get:(k:string)=>k==='rsiEval'?{manifest:{policyRouteKind:(p:string)=>kinds.get(p)??null}}:undefined,rsiEval:{manifest:{
-  probePolicyRoute:async(r:{model:string},check:()=>void)=>{check();attempts.push(r.model);if(loseReply)throw Error('fixture-private-detail')},
+  probePolicyRoute:async(r:{model:string},check:()=>void)=>{check();attempts.push(r.model);if(typeof loseReply==='string')throw Error(loseReply);if(loseReply)throw Error('fixture-private-detail');return result},
  }}} as unknown as Context)
  return {db,svc,known,kinds,capabilities,attempts,hook:(fn:typeof listHook)=>{listHook=fn},close:()=>{db.close();rmSync(dir,{recursive:true,force:true})}}
 }
@@ -37,7 +40,7 @@ it('stages exact three-route selection in SQLite, leaves the active turn unchang
  const f=fixture()
  try{
   const got=await f.svc.get({})
-  expect(got.models).toEqual(expect.arrayContaining([expect.objectContaining({model:'group/worker',proven:true,budget:true,efforts:[{id:'high',name:'高'}]}),
+  expect(got.models).toEqual(expect.arrayContaining([expect.objectContaining({model:'group/worker',proven:true,budget:true,canUseForRouter:true,efforts:[{id:'off',name:'Off'},{id:'high',name:'高'}]}),
    expect.objectContaining({model:'listed-but-unproven',proven:false})]))
   expect(got.unavailable).toBe(1)
   expect(JSON.stringify(got)).not.toContain('test-key-do-not-export')
@@ -96,6 +99,25 @@ it('does not dispatch a stale preflight after another tab saves during native ca
 const magpie={provider:'magpie',model:'group/mxflash'}
 const single=(worker:{provider:string;model:string})=>({mode:'single_model',router:null,worker,eval:null,expectedRevision:1})
 
+it.each([undefined,'off'])('warns without rejecting router replies for effort %s',async reasoningEffort=>{
+ const f=fixture(false,{...metrics,reasoning:'observed',reasoningTokens:12})
+ try{
+  const {checked}=await f.svc.probe({...base,router:{...base.router,reasoningEffort}})
+  expect(checked[0]).toMatchObject({state:'answered',reasoning:'observed',reasoningTokens:12})
+  expect(probeOutcome(checked[0]!)).toContain('上游仍输出推理，路由延迟可能偏高')
+  expect(probeOutcome(checked[1]!)).not.toContain('上游')
+ }finally{f.close()}
+})
+
+it('explains truncated reasoning without claiming non-delivery',async()=>{
+ const f=fixture('model_policy_probe_reasoning_truncated')
+ try{
+  const {checked}=await f.svc.probe(base)
+  expect(checked[0]?.notSent).toBeUndefined()
+  expect(probeOutcome(checked[0]!)).toContain('未确认连通（推理输出耗尽')
+ }finally{f.close()}
+})
+
 it('lists, probes and saves a proven pi-ai route without a declared output limit; all three roles retain the exact gateway model id',async()=>{
  const f=fixture()
  try{
@@ -104,7 +126,7 @@ it('lists, probes and saves a proven pi-ai route without a declared output limit
   f.capabilities.set('magpie/group/mxflash',{context:{contextWindow:4096},defaultMaxTokens:undefined,inputModalities:['text']})
   expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({model:'group/mxflash',proven:true,budget:true})
   const q={...base,router:magpie,worker:magpie,eval:magpie}
-  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['router','worker','eval'],state:'answered'}]})
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['router','worker','eval'],state:'answered',...metrics}]})
   expect(f.attempts).toEqual(['group/mxflash'])
   expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{router:magpie,worker:magpie,eval:magpie}})
  }finally{f.close()}
@@ -147,7 +169,7 @@ it('allows unknown sizing for conversation, Eval, and connectivity probing while
   const {models}=await f.svc.get({})
   expect(models.find(x=>x.provider==='official'&&x.model==='default')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
   expect(models.find(x=>x.provider==='foreign')).toMatchObject({proven:false,budget:false})
-  expect(await f.svc.probe({...native,eval:native.worker})).toEqual({checked:[{roles:['worker','eval'],state:'answered'}]})
+  expect(await f.svc.probe({...native,eval:native.worker})).toEqual({checked:[{roles:['worker','eval'],state:'answered',...metrics}]})
   expect(await f.svc.probe({...foreign,eval:foreign.worker})).toEqual({checked:[{roles:['worker','eval'],state:'not_confirmed',notSent:'route'}]})
   expect(f.attempts).toEqual(['default'])
   expect(await f.svc.save({...native,eval:native.worker})).toMatchObject({revision:2,draft:{worker:native.worker,eval:native.worker}})
@@ -161,7 +183,7 @@ it('admits absent context window for conversation, Eval, and connectivity probin
   f.capabilities.set('magpie/group/mxflash',{context:undefined})
   expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({proven:true,budget:false,canUseForConversation:true})
   const q={...single(magpie),eval:magpie}
-  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker','eval'],state:'answered'}]})
+  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['worker','eval'],state:'answered',...metrics}]})
   expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{worker:magpie,eval:magpie}})
   expect(f.attempts).toEqual(['group/mxflash'])
  }finally{f.close()}
@@ -194,7 +216,7 @@ it('previews only active roles and deduplicates exact provider/model/effort with
   expect(probePreview(draft,models)).toEqual({total:3,eligible:2})
   expect(f.attempts).toHaveLength(0)
   const result=await f.svc.probe(draft)
-  expect(result.checked.map(probeOutcome)).toEqual(['收到实际回复','收到实际回复','模型提供方未就绪，未发送测试请求'])
+  expect(result.checked.map(probeOutcome)).toEqual([answered,answered,'模型提供方未就绪，未发送测试请求'])
   expect(f.attempts).toEqual(['group/mxflash','group/mxflash'])
   expect(f.db.readTx(policyState).revision).toBe(1)
  }finally{f.close()}
@@ -241,5 +263,56 @@ it('lists saved policy revisions and rolls back to a prior revision with CAS and
   expect(rolled.draft.mode).toBe('single_model')
   expect(rolled.draft.worker).toEqual(magpie)
   expect(rolled.history[0]).toMatchObject({revision:v3.revision+1,note:`回滚至版本 v${v2.revision}`})
+ }finally{f.close()}
+})
+
+it.each([['low'],['minimal']])('admits fallback router %s',async effort=>{
+ const f=fixture()
+ try{
+  const efforts=(effort==='low'?['low']:['low','minimal']).map(id=>({id,name:id}))
+  f.capabilities.set('magpie/group/mxflash',{reasoning:{efforts}})
+  const {models}=await f.svc.get({})
+  const m=models.find(x=>x.provider==='magpie')!
+  expect(m.canUseForRouter).toBe(true)
+  expect(selectedRoute('router',m).reasoningEffort).toBe(effort)
+ }finally{f.close()}
+})
+it('rejects high-only routers and prefers off on hybrid models',async()=>{
+ const f=fixture()
+ try{
+  f.capabilities.set('magpie/group/mxflash',{reasoning:{efforts:[{id:'high',name:'高'}],defaultEffort:'high'}})
+  f.capabilities.set('official/router',{reasoning:undefined})
+  const {models}=await f.svc.get({})
+  const thinkingOnly=models.find(m=>m.provider==='magpie'&&m.model==='group/mxflash')!
+  const nonReasoning=models.find(m=>m.provider==='official'&&m.model==='router')!
+  const hybrid=models.find(m=>m.provider==='official'&&m.model==='group/worker')!
+
+  expect(supportsRouterReasoningOff(thinkingOnly.efforts)).toBe(false)
+  expect(supportsRouterReasoningOff(nonReasoning.efforts)).toBe(true)
+  expect(supportsRouterReasoningOff(hybrid.efforts)).toBe(true)
+  expect(thinkingOnly).toMatchObject({canUseForConversation:true,canUseForRouter:false,routerBlockedReason:'缺少 off、minimal 或 low 档位，不能用于路由模型'})
+  expect(nonReasoning.canUseForRouter).toBe(true)
+  expect(nonReasoning.routerBlockedReason).toBeUndefined()
+  expect(hybrid.canUseForRouter).toBe(true)
+
+  // Option 1: default to 'off' for router when supported, while keeping worker/eval at provider default.
+  expect(selectedRoute('router',hybrid)).toEqual({provider:'official',model:'group/worker',reasoningEffort:'off'})
+  expect(selectedRoute('router',nonReasoning)).toEqual({provider:'official',model:'router'})
+  expect(selectedRoute('worker',hybrid)).toEqual({provider:'official',model:'group/worker'})
+
+  // Reject thinking-only model for router, while allowing it for worker/eval or manual router effort on hybrid model.
+  await expect(f.svc.save({...base,router:magpie,worker:magpie,eval:magpie})).rejects.toThrow('model_policy_router_reasoning_unsupported')
+  const hybridDraft={...base,router:{provider:'official',model:'group/worker',reasoningEffort:'high'},worker:magpie,eval:magpie}
+  expect(await f.svc.save(hybridDraft)).toMatchObject({revision:2,draft:{router:{model:'group/worker',reasoningEffort:'high'},worker:magpie,eval:magpie}})
+
+  // Probe splits out blocked router role while still probing eligible worker/eval roles.
+  const mixedProbe={...base,expectedRevision:2,router:magpie,worker:magpie,eval:null}
+  expect(probePreview(mixedProbe,models)).toEqual({total:2,eligible:1})
+  const checked=(await f.svc.probe(mixedProbe)).checked
+  expect(checked).toEqual([
+   {roles:['router'],state:'not_confirmed',notSent:'capabilities',detail:'路由模型声明推理档位时须支持 off、minimal 或 low'},
+   {roles:['worker'],state:'answered',...metrics},
+  ])
+  expect(checked.map(probeOutcome)).toEqual(['路由模型声明推理档位时须支持 off、minimal 或 low，未发送测试请求',answered])
  }finally{f.close()}
 })

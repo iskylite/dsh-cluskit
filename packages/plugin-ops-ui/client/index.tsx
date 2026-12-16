@@ -19,7 +19,8 @@ import {installNewSessionNavigation} from './session-navigation.tsx'
 import {installAssistantMenu} from './assistant-menu.ts'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
-import {referenceTask,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
+import {HomeSuggestions,referenceTask,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
+import {toolEligibility,type ConnectionRow} from './settings-mcp-model.ts'
 import {mountAssistantFrame,assistantTitle} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
 import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
@@ -117,6 +118,36 @@ function openTaskDetail(task:TaskItem,sessionId:string|null):boolean {
 }
 function useData(store:AssistantStore){return useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)}
 type Shared={store:AssistantStore;call:Call;locator:ReturnType<typeof createLocator>}
+function HomeHints({store,connection,fill}:{store:AssistantStore;connection:ConnectionHandle;fill:(text:string)=>void}){
+ const s=useData(store),[connected,setConnected]=useState<boolean|null>(null)
+ const policy=s.data?.policy?.effectiveNext
+ const configured=policy&&(policy.mode==='deterministic_only'||(policy.mode==='single_model'?policy.worker:policy.router))
+ useEffect(()=>{
+  if(!assistantOnly(s)||s.phase!=='ready'||s.data?.recovery.quarantined)return
+  let pending:AbortController|undefined
+  const refresh=()=>{
+   pending?.abort()
+   const {signal}=pending=new AbortController()
+   void connection.rpc.call('/api','cluskit.mcp/list',{args:{}},signal).then(result=>{
+    if(signal.aborted)return
+    const rows=result.ok?result.value as ConnectionRow[]:[]
+    setConnected(rows.some(row=>row.tools.some(t=>t.authorized&&t.mode!=='manual_debug_only'&&toolEligibility(row,t).allowed)))
+   }).catch(()=>{if(!signal.aborted)setConnected(false)})
+  }
+  refresh()
+  window.addEventListener('cluskit-ui:settings-closed',refresh)
+  return ()=>{pending?.abort();window.removeEventListener('cluskit-ui:settings-closed',refresh)}
+ },[connection,s.current,s.phase,s.data?.recovery.quarantined])
+ if(!assistantOnly(s)||s.data?.recovery.quarantined)return null
+ return <div className="cluskit-home-hints">
+  {policy&&connected!==null&&(configured&&connected?
+   ['查看集群状态','检查节点健康','分析异常告警'].map(text=><Button size="sm" variant="ghost" key={text} onClick={()=>fill(text)}>{text}</Button>):
+   <><span>首次使用？</span>
+    {!configured&&<Button size="sm" variant="ghost" onClick={()=>goSettings('policy')}>配置模型策略</Button>}
+    {!connected&&<Button size="sm" variant="ghost" onClick={()=>goSettings('mcp')}>接入 Cluskit MCP</Button>}
+   </>)}
+ </div>
+}
 function Recovery({store}:Shared){
  const view=useData(store)
  if(!assistantOnly(view)||!view.data?.recovery.quarantined)return null
@@ -279,12 +310,14 @@ export function apply(ctx:Context){
  },({matched:sessionId,session,useConversation,renderSlot})=>{
   const active=useConversation(c=>c.activeTargets.size>0)
   const hero=Boolean(session?.blank&&!active&&!session.promptAttempted&&!session.running)
-  return <div className="cluskit-composer-stack" data-cluskit-session-ui>
-   {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={24}/>{assistantTitle}</div>}
-   <Recovery {...shared}/>
-   <TaskDock {...shared}/>
-   {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
-  </div>})),'cluskit: assistant native InputBar')
+  return <HomeSuggestions.Provider value={hero?fill=><HomeHints key={sessionId} store={store} connection={ctx.get('connection') as unknown as ConnectionHandle} fill={fill}/>:null}>
+   <div className="cluskit-composer-stack" data-cluskit-session-ui>
+    {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={28}/>{assistantTitle}</div>}
+    <Recovery {...shared}/>
+    <TaskDock {...shared}/>
+    {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
+   </div>
+  </HomeSuggestions.Provider>})),'cluskit: assistant native InputBar')
  const reconcile=()=>{
   if(!assistantOnly(store.snapshot()))locator.clear()
  }

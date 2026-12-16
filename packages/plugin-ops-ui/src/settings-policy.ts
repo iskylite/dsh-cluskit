@@ -11,15 +11,21 @@ export interface SettingsRoute {provider:string;model:string;reasoningEffort?:st
 export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
 export interface PolicyRevisionEntry {revision:number;draft:PolicyDraft;note:string;createdAt:number}
 export interface ModelChoice {
- provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;blockedReason?:string;routeReason?:string;nativeToolUpdates:boolean;
+ provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;canUseForRouter:boolean;blockedReason?:string;routerBlockedReason?:string;routeReason?:string;nativeToolUpdates:boolean;
  efforts:readonly {id:string;name:string}[];defaultEffort?:string
+}
+export function supportsRouterReasoningOff(efforts:readonly {id:string}[]):boolean{
+ return efforts.length===0||efforts.some(e=>e.id==='off')
 }
 export interface PolicySettingsSnapshot {
  /** The UI process probes its own route, not the separate daemon's route. */
  localProbeOnly?:true
  revision:number;active:PolicyDraft;draft:PolicyDraft;history:PolicyRevisionEntry[];models:ModelChoice[];unavailable:number;quarantined:boolean;
 }
-export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed';notSent?:'route'|'capabilities'|'catalog';detail?:string}[]}
+function routerAllowed(efforts:readonly {id:string}[]){
+ return supportsRouterReasoningOff(efforts)||efforts.some(e=>e.id==='minimal'||e.id==='low')
+}
+export interface PolicyProbeResult {checked:{roles:Role[];state:'answered'|'not_confirmed';notSent?:'route'|'capabilities'|'catalog';detail?:string;reasoning?:'observed'|'not_observed';finishReason?:string;elapsedMs?:number;outputTokens?:number;reasoningTokens?:number}[]}
 const token=(s:unknown,max:number)=>typeof s==='string'&&s.length>0&&s.length<=max&&!/[\x00-\x20\x7f]/u.test(s)
 const display=(s:string)=>s.replace(/[\x00-\x1f\x7f]/gu,'').slice(0,150)
 function route(raw:unknown):ModelSelection|null{
@@ -59,6 +65,7 @@ const positive=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeIntege
 function probeFailureDetail(error:unknown):string|undefined{
  const msg=error instanceof Error?error.message:''
  if(!msg)return undefined
+ if(/model_policy_probe_reasoning_truncated/u.test(msg))return '推理输出耗尽了测试请求的输出额度，未收到有效文本回复'
  if(/model_policy_probe_invalid_reply/u.test(msg))return '模型返回了工具调用而非纯文本回复'
  if(/model_policy_route_changed/u.test(msg))return '发送期间模型配置发生变化，请刷新后再试'
  if(/model_policy_probe_budget/u.test(msg))return '测试请求超出长度限制'
@@ -98,7 +105,7 @@ export function installPolicySettings(ctx:Context){
   assertNotQuarantined(tx)
   if(policyState(tx).revision!==expected)throw Error('model_policy_revision_conflict')
  })
- const verify=async(selected:ModelSelection,signal:AbortSignal,strict:boolean)=>{
+ const verify=async(selected:ModelSelection,signal:AbortSignal,strict:boolean,forRouter=false)=>{
   const kind=routeKind(selected.provider)
   if(strict&&!kind)throw Error('model_policy_unproven_route')
   try{
@@ -107,8 +114,10 @@ export function installPolicySettings(ctx:Context){
    const info=await abortable(signal,()=>llm.resolveModelInfo(selected.provider,selected.model,signal))
    assertSameKind(selected.provider,kind)
    if(modelBlockReason(kind,info))throw Error('model_policy_unproven_capabilities')
+   const routerSupported=routerAllowed(info.reasoning?.efforts??[])
+   if(forRouter&&!routerSupported)throw Error('model_policy_router_reasoning_unsupported')
    if(selected.reasoningEffort!==undefined&&!info.reasoning?.efforts.some(e=>e.id===selected.reasoningEffort))throw Error('model_policy_effort_unavailable')
-   return kind
+   return {kind,routerSupported}
   }catch(error){
    signal.throwIfAborted()
    if(error instanceof Error&&/^model_policy_[a-z_]+$/u.test(error.message))throw error
@@ -144,8 +153,11 @@ export function installPolicySettings(ctx:Context){
       try{
        const m=await abortable(signal,()=>llm.resolveModelInfo(p.id,row.id,signal))
        const kind=routeKind(p.id),blockedReason=modelBlockReason(kind,m),routeReason=kind===null?routeDiagnostic(p.id):undefined
-       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),canUseForConversation:!blockedReason,...(blockedReason?{blockedReason}:{}),...(routeReason?{routeReason}:{}),nativeToolUpdates:m.toolUpdate!==undefined,
-        efforts:m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[],...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
+       const efforts=m.reasoning?.efforts.map(e=>({id:e.id,name:display(e.name)}))??[]
+       const canUseForRouter=!blockedReason&&routerAllowed(efforts)
+       const routerBlockedReason=blockedReason??(canUseForRouter?undefined:'缺少 off、minimal 或 low 档位，不能用于路由模型')
+       choices.push({provider:p.id,providerName:display(p.name),model:m.id,modelName:display(m.name),proven:kind!==null,budget:selectable(kind,m),canUseForConversation:!blockedReason,canUseForRouter,...(blockedReason?{blockedReason}:{}),...(routerBlockedReason?{routerBlockedReason}:{}),...(routeReason?{routeReason}:{}),nativeToolUpdates:m.toolUpdate!==undefined,
+        efforts,...(m.reasoning?.defaultEffort?{defaultEffort:m.reasoning.defaultEffort}:{})})
       }catch{if(signal.aborted)break}
      }
      return {choices,failed:rows.length>choices.length}
@@ -159,7 +171,7 @@ export function installPolicySettings(ctx:Context){
    const q=request(input),signal=bounded(parent)
    fence(q.expectedRevision)
    const selected=q.mode==='deterministic_only'?[]:distinct({...q,router:q.mode==='single_model'?null:q.router})
-   const verified=await Promise.all(selected.map(async({route})=>({provider:route.provider,kind:await verify(route,signal,false)})))
+   const verified=await Promise.all(selected.map(async({route,roles})=>({provider:route.provider,kind:(await verify(route,signal,false,roles.includes('router'))).kind})))
    signal.throwIfAborted()
    // Do not hold the write lock while a provider discovers live route metadata.
    return store.writeTx(tx=>{
@@ -194,7 +206,7 @@ export function installPolicySettings(ctx:Context){
     eval:decodeRoute(row.profile.eval),
    }
    const selected=target.mode==='deterministic_only'?[]:distinct({...target,router:target.mode==='single_model'?null:target.router})
-   const verified=await Promise.all(selected.map(async({route})=>({provider:route.provider,kind:await verify(route,signal,false)})))
+   const verified=await Promise.all(selected.map(async({route,roles})=>({provider:route.provider,kind:(await verify(route,signal,false,roles.includes('router'))).kind})))
    signal.throwIfAborted()
    return store.writeTx(tx=>{
     for(const {provider,kind} of verified)assertSameKind(provider,kind)
@@ -212,8 +224,8 @@ export function installPolicySettings(ctx:Context){
    const checked:PolicyProbeResult['checked']=[]
    for(const row of selected){
     check()
-    let kind:RouteKind
-    try{kind=await verify(row.route,bounded(parent),true)}
+    let kind:RouteKind,routerSupported=true
+    try{({kind,routerSupported}=await verify(row.route,bounded(parent),true))}
     catch(error){
      check()
      // Only a preflight rejection proves the fixed probe could not have left.
@@ -224,20 +236,28 @@ export function installPolicySettings(ctx:Context){
       code==='model_policy_unproven_capabilities'?'capabilities':'catalog',...(detail?{detail}:{})})
      continue
     }
+    const probeRoles=row.roles.includes('router')&&!routerSupported?row.roles.filter(r=>r!=='router'):row.roles
+    if(row.roles.includes('router')&&!routerSupported){
+     checked.push({roles:['router'],state:'not_confirmed',notSent:'capabilities',detail:'路由模型声明推理档位时须支持 off、minimal 或 low'})
+     if(!probeRoles.length)continue
+    }
     try{
      const guard=()=>{check();assertSameKind(row.route.provider,kind)}
      guard()
-     await ctx.rsiEval.manifest.probePolicyRoute(row.route,guard,parent)
-     checked.push({roles:row.roles,state:'answered'})
+     const {reasoning,finishReason,elapsedMs,outputTokens,reasoningTokens}=await ctx.rsiEval.manifest.probePolicyRoute(row.route,guard,parent)
+     const warn=probeRoles.includes('router')&&(!row.route.reasoningEffort||row.route.reasoningEffort==='off')&&reasoning==='observed'
+     checked.push({roles:probeRoles,state:'answered',reasoning,finishReason,elapsedMs,
+      ...(outputTokens===undefined?{}:{outputTokens}),...(reasoningTokens===undefined?{}:{reasoningTokens}),
+      ...(warn?{detail:'上游仍输出推理，路由延迟可能偏高'}:{})})
     }catch(error){
      check()
      const code=error instanceof Error?error.message:''
      if(code==='ops_physical_wire_unavailable'||code==='model_policy_route_changed'){
       const detail=code==='ops_physical_wire_unavailable'?routeDiagnostic(row.route.provider):'测试发送前模型配置发生变化'
-      checked.push({roles:row.roles,state:'not_confirmed',notSent:'route',...(detail?{detail}:{})})
+      checked.push({roles:probeRoles,state:'not_confirmed',notSent:'route',...(detail?{detail}:{})})
      }else{
       const detail=probeFailureDetail(error)
-      checked.push({roles:row.roles,state:'not_confirmed',...(detail?{detail}:{})})
+      checked.push({roles:probeRoles,state:'not_confirmed',...(detail?{detail}:{})})
      }
     }
    }

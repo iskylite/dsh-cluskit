@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
+import {createContext,useContext,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import {Button,IconChecklistOutlineRegular,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
@@ -8,6 +8,7 @@ import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type Na
 type LocalNotice={level:'info'|'error';text:string;seq:number}
 
 // Keep unfinished task-reference targets & idempotency keys across panel switches.
+export const HomeSuggestions=createContext<((fill:(text:string)=>void)=>ReactNode)|null>(null)
 export type AssistantDraft={
  target:AdmissionTarget|undefined
  identity:NativeAdmissionIdentity
@@ -384,7 +385,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[editor,shouldBeEditable])
 
   const {blocked:_blocked,onRequestWorkspace:_onRequestWorkspace,accessory:_accessory,...restProps}=props
+  const suggestions=useContext(HomeSuggestions)
   return <div ref={containerRef} className="cluskit-composer" data-cluskit-session-ui>
+   {suggestions?.(text=>{
+    if(!shouldBeEditable||!props.inputActions)return
+    if(!liveInput?.draft&&!editor?.getRootElement()?.textContent)props.inputActions.setDraft(text)
+    editor?.focus()
+   })}
    <StockInputBar
     {...restProps}
     t={wrappedT}

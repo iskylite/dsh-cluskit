@@ -43,7 +43,10 @@ export function installSettings(ctx:Context,store:AssistantStore){
   const [build,setBuild]=useState<BuildStatus|null>(null)
   const data=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
   const [life]=useState(()=>new AbortController())
-  useEffect(()=>{pending=undefined;pendingSeed=null;pendingDraft=null;setOpen=set;return()=>{setOpen=undefined;life.abort()}},[life])
+  useEffect(()=>{pending=undefined;pendingSeed=null;pendingDraft=null;setOpen=set;return()=>{
+   setOpen=undefined;life.abort()
+   window.dispatchEvent(new Event('cluskit-ui:settings-closed'))
+  }},[life])
   useEffect(()=>{const h=(e:Event)=>{const d=(e as CustomEvent<{objectRef?:string}>).detail;if(typeof d?.objectRef==='string')setSeedRef(d.objectRef)};window.addEventListener('cluskit-ui:seed-template',h);return()=>window.removeEventListener('cluskit-ui:seed-template',h)},[])
   useEffect(()=>{const h=(e:Event)=>{const d=(e as CustomEvent<{specId?:string;version?:number}>).detail;if(typeof d?.specId==='string'&&typeof d?.version==='number')setDraftRef({specId:d.specId,version:d.version})};window.addEventListener('cluskit-ui:open-config-draft',h);return()=>window.removeEventListener('cluskit-ui:open-config-draft',h)},[])
   useEffect(()=>{

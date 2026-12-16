@@ -118,7 +118,7 @@ export interface ManifestInspection {
  policyRouteDiagnostic?(provider:string):string|undefined
  guardPolicyEvaluation(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
  streamAssistantChat?(o:GenerateOptions,check:()=>void,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>
- probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<void>
+ probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal):Promise<{reasoning:'observed'|'not_observed',finishReason:string,elapsedMs:number,outputTokens?:number,reasoningTokens?:number}>
  registerWorker(agent:Agent,ref:WorkerRunRef,options?:WorkerRegistrationOptions):()=>void
  registerRouter(agent:Agent,ref:RouterEpochRef,options?:RouterRegistrationOptions):()=>void
  reconcileRouterUsage(agent:Agent):Promise<void>
@@ -547,27 +547,29 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
   // A consenting owner can test a route. This cannot carry a Session, its
   // history or any caller-controlled input, and reuses the guarded send path.
   async probePolicyRoute(route:Pick<GenerateOptions,'provider'|'model'|'reasoningEffort'>,check:()=>void,parent?:AbortSignal){
+   const started=Date.now(),maxTokens=route.reasoningEffort&&route.reasoningEffort!=='off'?1024:256
    const stop=new AbortController(),signal=AbortSignal.any([stop.signal,AbortSignal.timeout(18_000),...parent?[parent]:[]])
    check()
    const kind=wire.routeKind(route.provider)
    if(kind===null)throw Error('ops_physical_wire_unavailable')
-   const prepared=await ctx.llm.prepareCall({...route,maxTokens:256},signal)
+   const prepared=await ctx.llm.prepareCall({...route,maxTokens},signal)
    if(prepared.config.provider!==route.provider||prepared.config.model!==route.model||
-     (kind==='pi-ai'&&prepared.config.maxTokens!==256)||
+     (kind==='pi-ai'&&prepared.config.maxTokens!==maxTokens)||
      (route.reasoningEffort!==undefined&&prepared.config.reasoningEffort!==route.reasoningEffort))throw Error('model_policy_route_changed')
    const messages:GenerateOptions['messages']=[{role:'user',content:[{type:'text',text:'Reply with OK only.'}]}]
    const options:GenerateOptions={...prepared.config,messages,tools:[],signal}
    const m=measureEnvelope(options)
-   let body=false,finished=false,replied=false
+   let body=false,finished=false,replied=false,observed=false
+   let outputTokens:number|undefined,reasoningTokens:number|undefined
    const release=await slots.acquire(signal)
    try{
     signal.throwIfAborted();check()
-    const stream=wire.stream({provider:route.provider,signal,...(kind==='pi-ai'?{model:route.model,envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens:256}}:{}),abort:reason=>stop.abort(Error(reason)),check:proof=>{
+    const stream=wire.stream({provider:route.provider,signal,...(kind==='pi-ai'?{model:route.model,envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens}}:{}),abort:reason=>stop.abort(Error(reason)),check:proof=>{
      check()
      if(wire.routeKind(route.provider)!==kind)fail('ops_physical_wire_unavailable')
      if(proof){
       if(proof.sequence!==1)throw Error('model_policy_probe_incomplete')
-      if(proof.maxTokens!==256||proof.bytes>8192)throw Error('model_policy_probe_budget')
+      if(proof.maxTokens!==maxTokens||proof.bytes>8192)throw Error('model_policy_probe_budget')
       if((kind==='pi-ai'||proof.scope==='native-base')&&measureEnvelope(options).sha!==m.sha)fail('ops_context_envelope_changed')
       body=true
      }
@@ -576,10 +578,26 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
      if(finished||chunk.type==='tool-call-delta'||chunk.type==='block-start'&&chunk.blockType==='tool-call'||
        chunk.type==='block-end'&&chunk.block.type==='tool-call')throw Error('model_policy_probe_invalid_reply')
      if(chunk.type==='text-delta'&&chunk.text.trim()||chunk.type==='block-end'&&chunk.block.type==='text'&&chunk.block.text.trim())replied=true
-     if(chunk.type==='finish'){if(chunk.reason.kind!=='stop')throw Error('model_policy_probe_incomplete');finished=true}
+     if(chunk.type==='reasoning-delta'||chunk.type==='block-start'&&chunk.blockType==='reasoning'||
+       chunk.type==='block-end'&&chunk.block.type==='reasoning')observed=true
+     if(chunk.type==='usage'){
+      const u=chunk.usage
+      if(Number.isSafeInteger(u.outputTokens)&&u.outputTokens>=0)outputTokens=u.outputTokens
+      if(u.reasoningTokens!==undefined&&Number.isSafeInteger(u.reasoningTokens)&&u.reasoningTokens>=0){
+       reasoningTokens=u.reasoningTokens
+       if(reasoningTokens>0)observed=true
+      }
+     }
+     if(chunk.type==='finish'){
+      if(chunk.reason.kind==='max-tokens'&&observed)throw Error('model_policy_probe_reasoning_truncated')
+      if(chunk.reason.kind!=='stop')throw Error('model_policy_probe_incomplete')
+      finished=true
+     }
     }
     signal.throwIfAborted()
     if(!body||!replied||!finished)throw Error('model_policy_probe_incomplete')
+    return {reasoning:observed?'observed':'not_observed',finishReason:'stop',elapsedMs:Date.now()-started,
+     ...(outputTokens===undefined?{}:{outputTokens}),...(reasoningTokens===undefined?{}:{reasoningTokens})} as const
    }finally{release();stop.abort()}
   },
  }

@@ -13,11 +13,14 @@ type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
 const modes={staged_routing:['智能路由','路由模型快速分拣意图并派发；自由对话与复杂任务交给执行模型并发流式处理'],single_model:['单模型','问答与任务共用同一个模型'],
  deterministic_only:['仅规则（不调模型）','不调用模型，继续使用内置规则与手动任务操作']} as const
 const roles=['router','worker','eval'] as const
-const roleCopy={router:['路由模型','快速分拣消息意图、检索任务索引并派发对话或任务（不直接撰写长篇回复）。'],
+const roleCopy={router:['路由模型','快速分拣消息意图并派发对话或任务（优先选择 off，其次 minimal、low，不直接撰写长篇回复）。'],
  worker:['执行模型','负责并发流式回复自由对话、执行诊断任务、核对故障数据并起草报告。'],
  eval:['评测模型','仅在「Skill 管理」盲测对比不同版本 Skill 时使用，日常对话不调用。']} as const
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
-const selectedRoute=(option:ModelChoice)=>({provider:option.provider,model:option.model})
+export const selectedRoute=(role:Role,option:ModelChoice):SettingsRoute=>{
+ const reasoningEffort=role==='router'?(['off','minimal','low'] as const).find(id=>option.efforts.some(e=>e.id===id)):undefined
+ return {provider:option.provider,model:option.model,...(reasoningEffort?{reasoningEffort}:{})}
+}
 function match(models:ModelChoice[],r:SettingsRoute|null){return r===null?undefined:models.find(m=>m.provider===r.provider&&m.model===r.model)}
 function label(models:ModelChoice[],r:SettingsRoute|null){
  const m=match(models,r)
@@ -38,11 +41,12 @@ function ModePicker({draft,update,disabled}:{draft:PolicyDraft;update:(p:PolicyD
 function RoutePicker({role,models,current,disabled,update}:{role:Role;models:ModelChoice[];current:SettingsRoute|null;disabled:boolean;update:(r:SettingsRoute|null)=>void}){
  const [title,body]=roleCopy[role],r=match(models,current),knownEffort=current?.reasoningEffort!==undefined&&r?.efforts.some(e=>e.id===current.reasoningEffort)
  const value=current===null?'':routes(current)
- const usable=(m:ModelChoice)=>m.canUseForConversation
+ const usable=(m:ModelChoice)=>role==='router'?m.canUseForRouter:m.canUseForConversation
+ const blockReason=(m:ModelChoice)=>role==='router'?m.routerBlockedReason:m.blockedReason
  const available=models.map(model=>{
   const name=model.modelName+' · '+model.providerName
   const allowed=usable(model)
-  const state=!allowed?(model.blockedReason??'模型配置无效'):!model.proven?(model.routeReason??'提供方未就绪'):undefined
+  const state=!allowed?(blockReason(model)??'模型配置无效'):!model.proven?(model.routeReason??'提供方未就绪'):undefined
   return {value:routes(model),label:state?name+'（'+state+'）':name,group:model.providerName,disabled:!allowed}
  })
  const options=[{value:'',label:'未配置'},...(current&&!r?[{value,label:label(models,current)+'（不在当前模型列表）',disabled:true}]:[]),...available]
@@ -51,13 +55,14 @@ function RoutePicker({role,models,current,disabled,update}:{role:Role;models:Mod
   ...(r?.efforts.map(e=>({value:e.id,label:e.name}))??[])]
  return <div className="cluskit-policy-row">
   <div><h3>{title}</h3><p>{body}</p>
+   {role==='router'&&r&&usable(r)&&!r.efforts.some(e=>e.id==='off')&&<p>{r.efforts.length?'该模型没有 off 档位，推理可能增加路由延迟。':'使用提供方默认设置，不保证关闭推理。'}</p>}
    {r&&usable(r)&&!r.proven&&<p role="alert">{r.routeReason?`当前不可用：${r.routeReason}。`:'所选模型提供方尚未就绪，请检查「模型」设置中的接口与密钥，暂不发送测试请求。'}</p>}
-   {r&&!usable(r)&&<p role="alert">{r.blockedReason??'模型配置无效'}，请更换模型。</p>}</div>
+   {r&&!usable(r)&&<p role="alert">{blockReason(r)??'模型配置无效'}，请更换模型。</p>}</div>
   <div className="cluskit-policy-selects">
    <DshSelect label={title} value={value} options={options} disabled={disabled} onChange={next=>{
     if(!next){update(null);return}
     const selected=models.find(model=>routes(model)===next&&usable(model))
-    if(selected)update(selectedRoute(selected))
+    if(selected)update(selectedRoute(role,selected))
    }}/>
    {current&&(!disabled&&r?.efforts.length||current.reasoningEffort!==undefined)?
     <div className="cluskit-policy-effort"><span>推理强度</span>
@@ -71,6 +76,7 @@ function errorText(error:unknown){
  const code=error instanceof Error?error.message:''
  if(code.includes('quarantine'))return '处于恢复隔离期，模型策略暂不可更改。'
  if(code.includes('effort'))return '模型的推理强度选项已变化，请重新选择。'
+ if(code.includes('router_reasoning'))return '请选择未声明推理档位或支持 off、minimal、low 之一的路由模型。'
  if(code.includes('unproven_route'))return '所选模型提供方未就绪，请先检查「设置 → 模型」中的配置。'
  if(code.includes('unproven_capabilities'))return '该模型不支持文本输入或上下文参数配置有误，请刷新模型目录查看。'
  if(code.includes('unavailable'))return '所选模型当前不可用，请刷新模型目录后重新选择。'
@@ -161,9 +167,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   </div>
   <div className="cluskit-policy-footer">
    {!ready&&<p role="status">路由或执行模型未选全，保存后将使用「仅规则（不调模型）」。</p>}
-   <p>助手直接使用 DSH「模型」中的配置与密钥，不会另外保存密钥，也不会使用普通会话的默认模型。</p>
    {before.localProbeOnly&&<p>连通性测试由当前界面直接发送，结果不代表后台问答或任务的可用性。</p>}
-   <p>修改后仅对新任务或下一轮对话生效，不会打断当前回答；保存策略也不会重发此前失败的消息。</p>
    {before.quarantined&&<p role="status">恢复隔离期只读：可查看配置，暂不能测试连通性或保存更改。</p>}
    {conflict&&<div className="cluskit-policy-notice" role="alert">
     <strong>策略已由其他窗口保存为版本 {conflict.revision}。当前草稿已保留。</strong>
@@ -173,7 +177,11 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    </div>}
    {error&&<p role="alert" className="cluskit-policy-notice">{error}</p>}
    {note&&<p role="status">{note}</p>}
-   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前所选模型暂不可测试连通性：{draft.worker&&match(before.models,draft.worker)?.routeReason||draft.router&&match(before.models,draft.router)?.routeReason||'请确认已在「设置 → 模型」完成接口与密钥配置，或点击「刷新模型目录」。'}</p>}
+   {!locked&&preview.total>0&&!allowProbe&&<p role="status">当前所选模型暂不可测试连通性：{
+    (draft.worker&&match(before.models,draft.worker)?.routeReason)||
+    (draft.mode!=='single_model'&&draft.router&&(!match(before.models,draft.router)?.canUseForRouter?match(before.models,draft.router)?.routerBlockedReason:match(before.models,draft.router)?.routeReason))||
+    '请确认已在「设置 → 模型」完成接口与密钥配置，或点击「刷新模型目录」。'
+   }</p>}
    {probed&&<ul aria-label="连通性结果">{probed.checked.map(row=><li key={row.roles.join(',')}>{row.roles.map(r=>roleCopy[r][0]).join('、')}：{probeOutcome(row)}</li>)}</ul>}
    {confirming&&allowProbe&&<div className="cluskit-policy-notice" role="group" aria-label="确认测试连通性">
     <p>将向所选模型发送 {preview.total} 组固定短句（仅测试能否正常回复，可能产生极少费用），不发送任何对话记录、Skill、设备数据或工具。</p>

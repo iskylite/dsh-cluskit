@@ -6,6 +6,7 @@ import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {expect,it,vi} from 'vitest'
 import * as Manifest from '../packages/plugin-rsi-eval/src/context-manifest.ts'
+import * as Wire from '../packages/plugin-rsi-eval/src/provider-wire.ts'
 import * as Rsi from '../packages/plugin-rsi-eval/src/index.ts'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import type {hostReplayModel} from '../packages/plugin-rsi-eval/src/replay-eval.ts'
@@ -56,7 +57,16 @@ it.each([false,true])('G6 controlled adapter=%s: owner RPC uses actual Typert pe
   const install=Manifest.installManifest
   const mock=trusted?vi.spyOn(Manifest,'installManifest').mockImplementationOnce((scope,root,options)=>
    install(scope,root,{...options,fixtureRoutes:['rsi-test-provider']})):undefined
-  try{await ctx.plugin(Rsi)}finally{mock?.mockRestore()}
+  let probeBudget=0
+  const installWire=Wire.installProviderWire
+  const mockWire=trusted?vi.spyOn(Wire,'installProviderWire').mockImplementationOnce((...args)=>{
+   const wire=installWire(...args)
+   return {...wire,stream(guard,next){
+    if(probeBudget)guard.check({sequence:1,maxTokens:probeBudget,bytes:512} as Wire.NativeWireProof)
+    return wire.stream(guard,next)
+   }}
+  }):undefined
+  try{await ctx.plugin(Rsi)}finally{mock?.mockRestore();mockWire?.mockRestore()}
   const {Peer}=await load('@deepseek-ai/dsh-client-connection',req)
   const owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
   const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.rsi',method,args:{request}})
@@ -158,6 +168,26 @@ it.each([false,true])('G6 controlled adapter=%s: owner RPC uses actual Typert pe
    return
   }
   expect(manifest.policyRouteKind(model.provider)).toBe('fixture')
+  for(const mode of ['plain','usage','delta','truncated','tool']){
+   probeBudget=mode==='plain'?256:1024
+   const route={...model,reasoningEffort:mode==='plain'?'off':'high'}
+   const prepare=vi.spyOn(ctx.llm,'prepareCall').mockImplementationOnce(async(config)=>({config,async *stream(o:GenerateOptions){
+    expect(o.maxTokens).toBe(probeBudget);expect(o.tools).toEqual([]);expect(o.sessionId).toBeUndefined()
+    expect(o.messages).toEqual([{role:'user',content:[{type:'text',text:'Reply with OK only.'}]}])
+    if(mode==='tool')yield {type:'block-start',blockType:'tool-call'}
+    if(mode==='delta'||mode==='truncated')yield {type:'reasoning-delta',text:'private reasoning'}
+    if(mode!=='truncated')yield {type:'text-delta',text:'private answer'}
+    yield {type:'usage',usage:{outputTokens:8,...mode==='usage'?{reasoningTokens:3}:{}}}
+    yield {type:'finish',reason:{kind:mode==='truncated'?'max-tokens':'stop'}}
+   }}))
+   try{
+    const probe=manifest.probePolicyRoute(route,()=>{})
+    if(mode==='tool')await expect(probe).rejects.toThrow('model_policy_probe_invalid_reply')
+    else if(mode==='truncated')await expect(probe).rejects.toThrow('model_policy_probe_reasoning_truncated')
+    else await expect(probe).resolves.toEqual({reasoning:mode==='plain'?'not_observed':'observed',finishReason:'stop',
+     elapsedMs:expect.any(Number),outputTokens:8,...mode==='usage'?{reasoningTokens:3}:{}})
+   }finally{prepare.mockRestore();probeBudget=0}
+  }
   expect(await send('getReplayReport',{proposalId:p.proposalId})).not.toHaveProperty('evalBlockedReason')
   const oversized={...model,tools:[],maxTokens:4096,messages:[{role:'user',content:[{type:'text',text:'x'.repeat(400_000)}]}]}
   const blocked=async()=>{for await(const _ of manifest.guardPolicyEvaluation({...oversized},()=>{},()=>{throw Error('unexpected_send')}))void _}

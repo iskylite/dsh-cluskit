@@ -103,11 +103,21 @@
   width: 100%;
   padding-bottom: 4px;
 }
-.cluskit-composer-stack:has(.cluskit-composer-heading) { padding-bottom: 32px; }
+.cluskit-panel .cluskit-conversation:has(.cluskit-composer-heading) header:has([data-conversation-header-leading]),
+.cluskit-panel .cluskit-conversation:has(.cluskit-composer-heading) [data-conversation-tabs] { display: none; }
+.cluskit-composer-stack:has(.cluskit-composer-heading) { padding-bottom: 0; }
 .cluskit-composer-heading {
   display: flex; align-items: center; justify-content: center; gap: 10px;
-  font-size: 24px; font-weight: 600; margin-bottom: 16px;
+  font-size: 25px; line-height: 32px; font-weight: 600; margin-bottom: 8px;
 }
+.cluskit-home-hints {
+  display: flex; justify-content: center; align-items: center; flex-wrap: wrap;
+  min-height: 32px; margin-bottom: 8px; font-size: 13px; color: var(--dsw-alias-label-secondary);
+}
+.cluskit-home-hints button {
+  background: none; border: 0; padding: 6px 12px; font: inherit; cursor: pointer; color: light-dark(#3569cf, #92b6ff);
+}
+.cluskit-home-hints button:hover { text-decoration: underline; }
 .cluskit-composer { width: 100%; }
 .cluskit-conversation [data-composer-dock] { display: none; }
 .cluskit-task-reference {
