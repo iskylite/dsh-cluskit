@@ -206,6 +206,35 @@ it('applied batch replay rejects a changed controlled cwd even when an identical
  }finally{await f.close()}
 })
 
+it.each([false,true])('routes a confirmed click locally across Router restarts (expired=%s)',async expired=>{
+ const {AssistantInbox,RouterState}=await import('@cluskit/plugin-ops-store')
+ const {installAssistantRouter}=await import('../packages/plugin-ops-ui/src/assistant-router.ts')
+ const {reviewChoices,confirmFileReview}=await import('../packages/plugin-ops-ui/src/assistant-file-review.ts')
+ const {seedPolicy}=await import('../packages/plugin-ops-ui/src/policy.ts')
+ const f=await fixture(),sessionId='assistant'
+ try{
+  const inbox=new AssistantInbox(f.db),file=await f.upload('正文')
+  const {materialIds}=await f.resolve(file.receiptId,'attach-1:materials')
+  const {inputId}=inbox.admit({sessionId,clientMessageId:'attach-1',content:'文件',materialIds})
+  inbox.commit({sessionId,requestKey:'clarify',decisions:[{inputId,kind:'clarify',reply:'请选择文件。'}]})
+  const seed=()=>f.db.writeTx(tx=>seedPolicy(tx,{provider:'mock',model:'router'},Date.now()))
+  if(!expired)seed()
+  const req=f.db.readTx(tx=>confirmFileReview(tx,sessionId,reviewChoices(tx,sessionId,inputId)[0]!.key))
+  inbox.admit(req);expect(inbox.admit(req).duplicate).toBe(true)
+  if(expired)seed()
+  const stream=vi.spyOn(f.ctx.llm,'stream')
+  f.ctx.rsiEval.manifest={registerRouter:vi.fn()}
+  for(let i=0;i<2;i++){
+   const owner=(await import('../packages/plugin-ops-store/src/runtime-owner.ts')).acquireRuntimeOwner(f.home,'embedded')
+   Object.assign(f.db,{assistantInbox:inbox,router:new RouterState(f.db,owner),controlPlane:{role:'embedded'}})
+   const host=installAssistantRouter(f.ctx,{project:async()=>{}})
+   try{await host.whenIdle()}finally{await host.close();owner.close()}
+   expect(f.count('task_runs')).toBe(expired?0:1)
+   expect(stream).not.toHaveBeenCalled()
+  }
+ }finally{await f.close()}
+})
+
 it('offers only a prompted native file and binds selection to one original receipt, policy, generation and owner',async()=>{
  const {AssistantInbox}=await import('../packages/plugin-ops-store/src/assistant-inbox.ts')
  const {reviewChoices,confirmFileReview}=await import('../packages/plugin-ops-ui/src/assistant-file-review.ts')

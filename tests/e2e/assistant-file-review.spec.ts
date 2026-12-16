@@ -71,7 +71,7 @@ test('native file review: only the selected owner upload enters its own Worker a
     }else{
      if(content===request)approved=materialIds[0]
      if(variants.includes(content))reviewed.set(materialIds[0],variants.indexOf(content))
-     if(content==='请总结附件。'){expect(materialIds).toHaveLength(1);choice=materialIds[0]}
+     expect(content).not.toBe('请总结附件。')
      delta=call('assistant_router_propose',{decisions:[{inputId,intents:[{kind:'accept',quote:content,title:'附件阅读'}]}]})
     }
    }else if(tools.includes('assistant_worker_context')){
@@ -174,6 +174,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   await expect(button).toContainText('附件 2 · '+Buffer.byteLength(selected)+' B')
   const before=audit('SELECT material_id FROM materials ORDER BY rowid')
   await input.fill('原有草稿')
+  choice=String(before[2]!.material_id)
   await button.click()
   await expect(page.locator('.cluskit-bubble').filter({hasText:selectedSummary})).toBeVisible({timeout:15000})
   await expect(input).toHaveText('原有草稿')
@@ -182,7 +183,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   expect(choice).toBe(before[2]!.material_id)
   expect(audit("SELECT kind FROM run_results ORDER BY rowid")).toEqual([{kind:'ready'},{kind:'blocked'},{kind:'ready'}])
   expect(audit('SELECT * FROM ops_operations')).toEqual([])
-  expect(calls.slice(9)).toEqual(['assistant_router_propose','assistant_worker_context','assistant_worker_report'])
+  expect(calls.slice(9)).toEqual(['assistant_worker_context','assistant_worker_report'])
   await expect(page.getByRole('button',{name:/读取并总结：文档0.txt/}).first()).toBeVisible()
   for(const [index,text]of variants.entries())await send(text,[demo+index],'样例 '+index+' 出现读取超时。')
   expect(reviewed.size).toBe(3)

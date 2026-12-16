@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url'
 import {expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {apply as installUi} from '../packages/plugin-ops-ui/src/index.ts'
-import {parseAssistantRoute,runAssistantRouter} from '../packages/plugin-ops-ui/src/assistant-admission.ts'
+import {parseRouterProposal} from '../packages/plugin-ops-ui/src/assistant-router.ts'
 import {seedPolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 import {installManifest} from '../packages/plugin-rsi-eval/src/context-manifest.ts'
 const require=createRequire(import.meta.url),dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json')),
@@ -164,12 +164,10 @@ it('uses a real bounded Router Session, retains invalid replies for explicit ret
  }finally{await h.close()}
 })
 
-it('rejects truncated/tool/unknown-input proposals and does not silently drop or invent batch inputs',async()=>{
- expect(()=>parseAssistantRoute('{"decisions":[]}', ['a'])).toThrow()
- expect(()=>parseAssistantRoute('{"decisions":[{"inputId":"other","kind":"accept","title":"x"}]}',['a'])).toThrow('assistant_router_input_mismatch')
- expect(()=>parseAssistantRoute('{"decisions":[{"inputId":"a","kind":"accept","title":"x","approved":true}]}',['a'])).toThrow()
- const llm:any={prepareCall:async()=>({config:{provider:'p',model:'m',maxTokens:4096},stream:async function*(){yield {type:'finish',reason:{kind:'max-tokens'}}}})}
- await expect(runAssistantRouter(llm,{provider:'p',model:'m'},'{}',new AbortController().signal,()=>{})).rejects.toThrow('assistant_router_incomplete')
+it('rejects empty, unknown-input, and unauthorized-field router proposals without dropping or inventing batch inputs',()=>{
+ expect(()=>parseRouterProposal('{"decisions":[]}', ['a'])).toThrow()
+ expect(()=>parseRouterProposal('{"decisions":[{"inputId":"other","intents":[{"kind":"accept","quote":"hi","title":"x"}]}]}',['a'])).toThrow('assistant_router_input_mismatch')
+ expect(()=>parseRouterProposal('{"decisions":[{"inputId":"a","intents":[{"kind":"accept","quote":"hi","title":"x","approved":true}]}]}',['a'])).toThrow()
 })
 
 it('exposes runtime limits and task records only to the owner, keeps followups on the new inbox, and rejects an unproved acceptance',async()=>{

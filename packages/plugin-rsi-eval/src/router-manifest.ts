@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent} from '@deepseek-ai/dsh-agent'
 import {isAgentLoopRequest,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm'
-import {assertNoCredentials,type OpsStore} from '@cluskit/plugin-ops-store'
+import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {type NativeWireProof,type installProviderWire,recordRequestProof} from './provider-wire.ts'
 import type {createModelSlots} from './model-slots.ts'
 import {credibleUsage} from './wire-usage.ts'
@@ -169,49 +169,7 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
    ...usage?{usage}:{},sessionSeq:Number(event.seq)})}).catch(()=>{}).finally(()=>{waiting.delete(job);if(!waiting.size)settlements.delete(session.id)})
   waiting.add(job)
  })
- // Never dispatch the assembled Agent transcript for ordinary owner chat.
- // One prepared normal DSH call re-enters the native middleware using the
- // SAME session identity, exclusively within the bound provider-wire scope.
- // The private, single-use permit is object-identity based, not a magic flag.
- const permits=new WeakMap<GenerateOptions,Frame>()
- function original(f:Frame){
-  const current=snapshot(f.binding).current
-  const manifest=JSON.parse(current.content)
-  if(manifest.purpose!=='owner_plain')return
-  if(store.controlPlane?.role!=='daemon'||manifest.inputs?.length!==1)throw Error('plain_input_not_bound')
-  const source=manifest.inputs[0]
-  const rows=store.readTx(tx=>tx.prepare(`SELECT i.input_id,t.payload_json,t.payload_digest FROM assistant_route_batch_inputs bi
-   JOIN assistant_inputs i ON i.input_id=bi.input_id JOIN assistant_triggers t ON t.trigger_id=i.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id
-   WHERE bi.batch_id=? AND i.parent_input_id IS NULL AND i.state='pending_route' AND i.task_id IS NULL
-    AND s.source_id='assistant:'||i.session_id AND s.session_id=i.session_id AND s.kind='owner_ui' AND s.actor='owner' AND s.enabled=1
-    AND NOT EXISTS(SELECT 1 FROM assistant_input_ownership x WHERE x.input_id=i.input_id)`).all(f.batchId))
-  const row=rows[0]
-  if(rows.length!==1||!row||row.input_id!==source.inputId||hash(String(row.payload_json))!==row.payload_digest)throw Error('plain_input_not_bound')
-  const payload=JSON.parse(String(row.payload_json))
-  if(payload.content!==source.content||typeof payload.content!=='string'||payload.taskId||payload.referenceTaskId)throw Error('plain_input_not_bound')
-  assertNoCredentials(payload.content)
-  return payload.content as string
- }
- async function answerPlain(f:Frame,base:GenerateOptions,text:string){
-  const prepared=await ctx.llm.prepareCall({provider:base.provider,model:base.model,...base.reasoningEffort===undefined?{}:{reasoningEffort:base.reasoningEffort},maxTokens:f.reserve},f.signal)
-  check(f)
-  const {config}=prepared
-  if(!base.sessionId||config.provider!==base.provider||config.model!==base.model||config.reasoningEffort!==f.wireEffort||
-   config.maxTokens!==f.reserve||prepared.context?.contextWindow!==f.window)throw Error('router_model_route_changed')
-  const o:GenerateOptions={...config,sessionId:base.sessionId,signal:f.signal,messages:[{role:'user',content:[{type:'text',text}]}],
-   tools:[{name:'assistant_router_propose',
-    description:'仅当用户明确委托新工作时，原样引用本条完整原话并提出任务标题。这只是一条建议，不能执行、授权或证明完成。普通问答直接用正文回答；不清楚时请追问。对用户用日常语言，简单请求最多两小段。询问进度时先说本次实际做了什么、没做什么。只有缺少必要信息时才问一个具体问题。区分查任务记录、查询设备和停止任务；没有回执就说无法确认，不能断言过去没查过或已取消。目标不明确时问“要处理哪项任务？”，需要指定任务时引导从“任务清单 → 引用续办”（@ 续办）选择。不要让用户输入或粘贴任务 ID。不要向用户展示内部字段、工具名、标识符或推理过程。未读取附件、设备或任何任务；调整已有任务请用户从清单引用，回答待答问题请在任务详情提交答复。查询 Cluskit 能力域属于新委托。同一条原话明确要求只读查询单个指定节点的 DCU 型号和卡数（例如“只查某节点的 DCU 型号和卡数，用连接「名称」，只读，不动配置”）时，直接以完整原话提出一次 accept，不复述后再要求确认；连接名照原文，数字也不是计划版本。只读和不改配置是在限制查询，不是禁止查询。若为否定、假设、条件句或另有动作，则不能据此提议单项。不能把不同消息拼成新委托。明确要求查询单个已点名节点的 DCU 信息、卡数或型号（如“帮我看看某节点有几张卡、啥型号”）可完整引用原话提出任务。没有指定连接时宿主只核验该节点唯一的已审来源；不能代填连接、改写别名、承诺空闲或声称已经查询。只给目标、来源或限制而没有查询项（如“只查某节点，用某连接，不动配置”）时，简短追问“想查哪项信息？”；连接名称或数字不是计划名或版本。“这几个节点”“只看第一台”“只看两台”若无明确目标，追问具体节点。不要把“不要”“先别”或例子当委托；混合读写且范围不明确时先确认意图，不擅自拆出一项执行。' +
-     (/带外|固件|BMC|BIOS|Redfish|firmware/iu.test(text)?'当前助手还不能直接读取带外固件版本。对 BIOS、BMC 等版本查询，只直接答复或澄清，不为此另建任务或转成 DCU 查询。未明确节点时只追问是哪台；已明确时直接说明本次未查询，需先核验计算节点与带外地址的绑定并接入已审核的固件只读能力。不猜地址、不索要密码、不承诺已查，不改为升级。':'') +
-     (text.includes('发现计划')?'明确要求“按发现计划「名称」第 N 版单次核对资产 目标清单”或按指定计划版本复核单个资产，是委托创建待人工复核的任务，不是让你执行命令。请提交唯一 accept，quote 逐字保留完整原话，给出 title，不附加任何执行参数。即使没有 shell 或 MCP，也能提出这项建议。当本条已给出计划名、版本和完整目标时，不在对话中重复求证。由宿主核验计划、版本和目标，用户在任务详情中另行确认才会扫描。仅已审核、已停用定时的单次计划亦可明确列出 2 至 10 个不同的 IPv4 地址，以顿号分隔。目标集合必须与该版计划完全一致；不得代为批准、增删、重排、展开范围或声称已执行。询问含义、否定、引用示例只用正文；缺计划名、版本或明确目标先追问。':''),
-    parameters:{type:'object',properties:{kind:{type:'string',const:'accept'},quote:{type:'string'},title:{type:'string'},benchmarkDraft:{type:'boolean',const:true}},required:['kind','quote','title'],additionalProperties:false}}]}
-  return {o,dispatch(){
-   permits.set(o,f)
-   try{return prepared.stream(o)}finally{permits.delete(o)}
-  }}
- }
  function stream(base:GenerateOptions,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>{
-  const permit=permits.get(base)
-  if(permit){permits.delete(base);check(permit);return next()}
   return (async function*(){
   let o=base
   const f=o.sessionId&&frames.get(o.sessionId),chosen=f&&route(f.binding.ref.modelRef)
@@ -222,8 +180,6 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
   let end:'complete'|'failed'|'cancelled'='failed',usage:object|undefined,lastSequence=0,finished=false
   try{
    await f.binding.options.beforeWire?.();check(f);inputs(f.binding,o.messages,f)
-   const text=original(f),plain=text===undefined?undefined:await answerPlain(f,base,text)
-   if(plain)o=plain.o
    const measured=measure(o),reserve=o.maxTokens??f.reserve
    if(!positive(reserve)||o.tools?.some(t=>!allowedTools.has(t.name))||o.messages.some(m=>m.content.some(b=>b.type==='image'||b.type==='file')))throw Error('router_context_envelope_invalid')
    if(measured.bytes>maxBytes||measured.estimated+reserve>Math.floor(f.window*.9))rotate(f)
@@ -241,7 +197,6 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
    }
    function admit(proof?:NativeWireProof){
     check(f!);inputs(f!.binding,base.messages,f!)
-    if(plain&&(attempts.length||original(f!)!==text))throw Error('plain_attempt_conflict')
     if(measure(o).sha256!==measured.sha256)throw Error('ops_context_envelope_changed')
     if(proof){
      if(proof.sequence<=lastSequence||proof.maxTokens!==reserve)throw Error('router_physical_proof_invalid')
@@ -255,7 +210,6 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
     if(prior){store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state='indeterminate',reason='physical_retry_usage_unknown' WHERE attempt_id=? AND state='admitted'").run(prior));router().settleWire(prior,{state:'unknown'})}
     const id=randomUUID(),manifest=randomUUID(),now=Date.now(),bytes=Math.max(measured.bytes,proof?.bytes??0),estimated=Math.max(measured.estimated,proof?.estimatedTokens??0)
     store.writeTx(tx=>{
-     if(plain&&tx.prepare('SELECT 1 FROM router_model_charges WHERE batch_id=?').get(f!.batchId))throw Error('plain_attempt_conflict')
      const ordinal=Number(tx.prepare('SELECT coalesce(max(ordinal),0)+1 n FROM rsi_wire_attempts WHERE selection_id=?').get(f!.id)!.n)
      tx.prepare('INSERT INTO context_manifests VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(manifest,o.sessionId!,null,null,null,f!.digest,
       JSON.stringify(measured.refs),'[]','[]','[]',bytes,estimated,0,now)
@@ -268,7 +222,7 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
    let started=false
    for await(const chunk of wire.stream({provider:o.provider,model:o.model,sessionId:o.sessionId,signal:f.signal,byteCeiling:maxBytes,
     ...kind==='pi-ai'?{envelopeProof:{bytes:measured.bytes,sha256:measured.sha256,estimatedTokens:measured.estimated,maxTokens:reserve}}:{},
-    abort:reason=>f.binding.agent.cancel({kind:'hook',reason},{keepInbox:true}),check:proof=>{check(f);if(proof)record(proof);else if(kind==='fixture'&&!started){started=true;record()}}},plain?.dispatch??next)){
+    abort:reason=>f.binding.agent.cancel({kind:'hook',reason},{keepInbox:true}),check:proof=>{check(f);if(proof)record(proof);else if(kind==='fixture'&&!started){started=true;record()}}},next)){
     if(chunk.type==='usage')usage=chunk.usage
     if(chunk.type==='finish'){f.binding.options.onFinish?.(f.batchId,chunk.reason.kind);finished=true;end=chunk.reason.kind==='aborted'?'cancelled':chunk.reason.kind==='error'?'failed':'complete'}
     yield chunk

@@ -6,7 +6,6 @@ import {pathToFileURL} from 'node:url'
 import {expect,it,vi} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {apply as installUi} from '../packages/plugin-ops-ui/src/index.ts'
-import {parseAssistantRoute,runAssistantRouter} from '../packages/plugin-ops-ui/src/assistant-admission.ts'
 import {seedPolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 import {installManifest} from '../packages/plugin-rsi-eval/src/context-manifest.ts'
 const require=createRequire(import.meta.url),dsh=createRequire(require.resolve('@deepseek-ai/dsh/package.json')),

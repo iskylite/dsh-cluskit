@@ -1,4 +1,4 @@
-import {fileReviewRequest,independentOfUpload,readPrefix} from './assistant-file-review.ts'
+import {confirmFileReview,fileReviewRequest,independentOfUpload,readPrefix} from './assistant-file-review.ts'
 import {canPreview,conversationText,observePublicReply} from './assistant-public-reply.ts'
 import {assistantStreams} from './assistant-streams.ts'
 import {prepareWorkspace} from './private-workspace.ts'
@@ -8,7 +8,7 @@ import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
-import {localReceiptKey,assertAssistantDisplayIn,AssistantEntryError,RouterContext,validateAssistantFragments,assistantObjectScopeSql,type AssistantDecision,type AssistantInput,type RouterEpochRef,type RouterBatchRef,type RouterCheckpoint} from '@cluskit/plugin-ops-store'
+import {discoveryQueryReply,localReceiptKey,assertAssistantDisplayIn,AssistantEntryError,RouterContext,validateAssistantFragments,assistantObjectScopeSql,type AssistantDecision,type AssistantInput,type RouterEpochRef,type RouterBatchRef,type RouterCheckpoint} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {acceptBenchmarkDraftIn,type BenchmarkDraftPort} from './benchmark-draft.ts'
 import {beginRouterPolicyIn,decodeRoute,policyState,unconfiguredRouterRevision} from './policy.ts'
@@ -18,9 +18,7 @@ import {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCar
 export {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCard,dualSyncCard}
 
 const key=z.string().min(1).max(250)
-const plainSuggestion=z.object({kind:z.literal('accept'),quote:z.string().min(1).max(48*1024),title:z.string().trim().min(1).max(512),benchmarkDraft:z.literal(true).optional()}).strict()
 const referencedTask=(batch:RouterBatchRef)=>originalsFrom(batch.content)[0]?.referenceTaskId
-const plainBatch=(batch:RouterBatchRef)=>JSON.parse(batch.content).purpose==='owner_plain'
 const intentSchema=z.object({benchmarkDraft:z.literal(true).optional(),kind:z.enum(['accept','attach','query','control','revise','answer','reply','chat','clarify','ignore','unavailable']),quote:z.string().min(1).max(48*1024),
  span:z.object({start:z.number().int().nonnegative(),end:z.number().int().positive()}).strict().optional(),title:z.string().min(1).max(512).optional(),reply:z.string().min(1).max(16384).optional(),
  taskId:key.optional(),questionId:key.optional(),expectedVersion:z.number().int().positive().optional(),expectedRevision:z.number().int().positive().optional(),expectedControlRevision:z.number().int().positive().optional(),materialIds:z.array(key).max(4).optional(),querySnapshotId:key.optional(),
@@ -35,6 +33,7 @@ const fixed=(messageId:string,content:string,source:UserMessage['source']={kind:
 const errorCode=(e:unknown)=>types.isNativeError(e)&&/^[a-z_]{2,96}$/u.test(e.message)?e.message:'assistant_router_failed'
 const system=`你是用户的个人运维助手前台轻量分拣协调器（Router）。每轮只快速分拣当前一条新消息，不在主线上亲自撰写长篇对话回复。
 对于普通问答、概念解释、翻译、分析、代码或 JSON 示例、闲聊讨论等无需创建/修改任务、也无需查真实任务记录的消息（且无附件、无 referenceTaskId），请立即调用 assistant_router_propose 提交 kind="chat"（quote 保留完整原话，不填写 reply），由并发对话执行器独立流式作答，确保后续消息和任务派发永不阻塞。不要忽略任何消息。
+单节点 DCU 查询须点名一个已纳管节点并核对其唯一来源或用户指定的连接，并单独核验 bench_info 的只读授权。可为指定发现计划版本和单个目标或单次完整地址清单提交待人工复核任务，不直接执行；权限和现场状态以宿主核验和回执为准。当前助手还不能直接读取带外固件版本。对 BIOS、BMC 等版本查询，只直接答复或澄清，不为此另建任务或转成 DCU 查询。未明确节点时只追问是哪台；已明确时直接说明本次未查询，需先核验计算节点与带外地址的绑定并接入已审核的固件只读能力。不猜地址、不索要密码、不承诺已查，不改为升级。
 用户在讨论命令、作业状态或示例时，只按 chat 分派讨论，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题若需结合 capabilities 简短说明，可提交 reply 或 clarify；不暴露内部标识、推理或敏感资料。
 publicReply=true 时，可选择在正文上一行写 PUBLIC_REPLY 以启用实时预览；这不是回答的必要条件。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
@@ -51,7 +50,7 @@ pendingQuestions 中原委托目的（purpose）与问题仅用于理解当前�
 accept 创建独立任务，给 title；attach 需 taskId、expectedRevision、expectedControlRevision；control 还需 controlIntent；revise 的 requirements 必须来自该quote。
 涉及先后顺序或确认时保留顺序。要求确认后才能做的后续动作先 clarify，不能提前 accept 或 run。已被多个任务退回的同一输入应追问去向，不再新建任务。
 search 至少提供 query 或 filter。列出全部用 all，等待用户（含待验收）用 waiting_user，待验收用 acceptance_required。翻页保持原条件并传 cursor=nextCursor，单页不代表全部。
-短查询先 search/read 获得可信 snapshotId，再 query 引用 querySnapshotId，reply省略（由代码输出事实）。不能口述或编造现场结果、用户批准或验收。
+短查询（含引用原任务的发现回执追问）先 search/read 获得可信 snapshotId，再立即调用 assistant_router_propose 提交 kind="query" 并引用 querySnapshotId（reply省略，由代码输出已核实回执）。不要在 search/read 后仅用纯文本结束，也不能口述或编造现场结果、用户批准或验收。
 不明确则 clarify 并明确缺项；不能签发授权。无task_ref的总时间线输入不能广播所有任务。
 priorOwnership 中 controlIntent=stop 的旧输入只能 clarify 要求新消息重新委托，不能恢复或重新accept。
 历史已决定批次和 checkpoint 仅是可检索事实，不是待重发命令。当前消息带本批原话；只处理当前batch，不重复历史提案。
@@ -131,22 +130,35 @@ export function routerIntakePrecheck(ctx:Pick<Context,'cluskitDb'>,targets:reado
 }
 
 
-/** 从用户消息文本提取配置/调试/标杆类立项意图并真实投递可交互 A2UI 卡片。 */
-export async function offerIntakeCards(ctx:Context,sessionId:string,text:string):Promise<boolean>{
- const cards=ctx.cluskitUi?.cards
+/** 判定用户消息是否包含可操作配置/调试/标杆立项意图（排除纯概念/方法问答）。 */
+export function hasIntakeIntent(text:string):boolean{
  const intent=/(配置调试|标杆采集|配置检查|基线核对|固件核对|固件检查|配置漂移|配置模板|重采标杆|基线差异|按模板.{0,12}(检查|核对|调试)|模板.{0,8}(检查|核对|调试)|标杆.{0,10}建模板|为标杆.{0,10}(建模板|采集)|查.{0,4}(基准|基线)|基准.{0,4}(检查|核对))/u.test(text)
  const pureQuestion=/([?？]|怎么|如何|是什么|为什么|哪些|吗)/u.test(text)&&!/(请|帮我|帮忙|发起|执行|处理|做一下|看看|看下)/u.test(text)
- if(!cards||!intent||pureQuestion)return false
+ return intent&&!pureQuestion
+}
+function readUiCards(ctx:Context){
+ const ui=typeof ctx.get==='function'?ctx.get('cluskitUi'):(ctx as unknown as {cluskitUi?:Context['cluskitUi']}).cluskitUi
+ return ui?.cards
+}
+function readConfigTemplates(ctx:Context){
+ const ops=typeof ctx.get==='function'?ctx.get('cluskitOps'):(ctx as unknown as {cluskitOps?:Context['cluskitOps']}).cluskitOps
+ return ops?.configTemplates
+}
+/** 从用户消息文本提取配置/调试/标杆类立项意图并真实投递可交互 A2UI 卡片。 */
+export async function offerIntakeCards(ctx:Context,sessionId:string,text:string):Promise<boolean>{
+ const cards=readUiCards(ctx)
+ if(!cards||!hasIntakeIntent(text))return false
  const literal=[...new Set(text.match(/(?:node|pod):[A-Za-z0-9:._-]+/gu)??[])]
  const known=ctx.cluskitDb.readTx(d=>d.prepare('SELECT object_ref,display_name FROM ops_assets ORDER BY object_ref LIMIT 2000').all()) as {object_ref?:unknown;display_name?:unknown}[]
  const named=known.filter(r=>{const n=String(r.display_name??'').trim();return (n.length>=2&&text.includes(n))||text.includes(String(r.object_ref??''))}).map(r=>String(r.object_ref))
  const targets=[...new Set([...literal,...named])]
  const pre=routerIntakePrecheck(ctx,targets.map(objectRef=>({objectRef})))
+ const configTemplates=readConfigTemplates(ctx)
  if(pre.gaps.length){
   await cards.offer({sessionId,action:'intake.gaps',gaps:pre.gaps})
-  if(pre.gaps.every(g=>g.kind==='template_missing'||g.kind==='template_baseline_missing')&&targets.length){
+  if(pre.gaps.every(g=>g.kind==='template_missing'||g.kind==='template_baseline_missing')&&targets.length&&configTemplates){
    const unbound=(pre.rows as {objectRef:string;templateBound?:boolean}[]).find(r=>r.templateBound===false)?.objectRef??targets[0]
-   const tpl=ctx.cluskitOps.configTemplates.overview().templates.filter(t=>t.status==='published')
+   const tpl=configTemplates.overview().templates.filter(t=>t.status==='published')
    if(tpl.length)await cards.offer({sessionId,action:'intake.template',templates:tpl,objectRef:unbound})
   }
   return true
@@ -159,16 +171,9 @@ export async function offerIntakeCards(ctx:Context,sessionId:string,text:string)
   else await cards.offer({sessionId,action:'intake.diff_actions',objectRef:targets[0]})
   return true
  }
- const tpl=ctx.cluskitOps.configTemplates.overview().templates.filter(t=>t.status==='published')
+ const tpl=configTemplates?configTemplates.overview().templates.filter(t=>t.status==='published'):[]
  if(tpl.length)await cards.offer({sessionId,action:'intake.template',templates:tpl})
  return !!tpl.length
-}
-function scheduleIntakeOffer(ctx:Context,sessionId:string,text:string){
- let attempts=0
- const timer=setInterval(()=>{attempts++;
-  void offerIntakeCards(ctx,sessionId,text).then(ok=>{if(ok||attempts>=200)clearInterval(timer)},()=>{if(attempts>=200)clearInterval(timer)})
- },500)
- timer.unref?.()
 }
 export function installAssistantRouter(ctx:Context,options:{project:(sessionId:string)=>Promise<void>;onChatQueued?:(sessionId:string)=>void;benchmarkDraftPort?:BenchmarkDraftPort}){
  const store=ctx.cluskitDb,router=store.router,inbox=store.assistantInbox,queries=new RouterContext(store)
@@ -184,6 +189,59 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  const activeLanes=new Map<string,Promise<void>>()
  const idleWaiters=new Set<()=>void>()
  const stop=new AbortController()
+ // Deterministic post-commit intake card queue (replaces blind setInterval polling).
+ const pendingIntake=new Map<string,{sessionId:string;requestKey:string;text:string}>()
+ const deliveredIntake=new Set<string>()
+ let flushingIntake:Promise<void>|undefined
+ function enqueueIntakeOffer(sessionId:string,requestKey:string,text:string,results:readonly {kind:string}[]){
+  if(closed||!readUiCards(ctx)||deliveredIntake.has(requestKey)||!hasIntakeIntent(text))return
+  // Only trigger intake cards for actionable decisions, never for failed/ignored/receipt-query/control commits.
+  if(!results.some(r=>r.kind==='accept'||r.kind==='clarify'||r.kind==='reply'||r.kind==='chat'))return
+  pendingIntake.set(requestKey,{sessionId,requestKey,text})
+ }
+ async function flushIntakeOffers(sessionId?:string){
+  if(closed||!pendingIntake.size||!readUiCards(ctx))return
+  if(flushingIntake){await flushingIntake;if(!pendingIntake.size||closed)return}
+  flushingIntake=(async()=>{
+   for(const [requestKey,entry] of [...pendingIntake]){
+    if(closed)return
+    if(sessionId&&entry.sessionId!==sessionId)continue
+    try{
+     await offerIntakeCards(ctx,entry.sessionId,entry.text)
+     pendingIntake.delete(requestKey)
+     deliveredIntake.add(requestKey)
+    }catch(error){
+     const code=error instanceof Error?error.message:''
+     // Retry deterministically on the next agent/status=idle boundary if the assistant turn is busy;
+     // drop non-transient errors so a failed offer never loops.
+     if(code==='assistant_turn_busy')continue
+     pendingIntake.delete(requestKey)
+     deliveredIntake.add(requestKey)
+    }
+   }
+  })().finally(()=>{flushingIntake=undefined})
+  await flushingIntake
+ }
+ // Restart-consistency recovery: replay the latest actionable intake decision from SQLite
+ // (cards.offer deduplicates deterministically by signed messageId in the session log).
+ function recoverPendingIntake(sessionId:string){
+  if(closed||!readUiCards(ctx))return
+  try{
+   const rows=store.readTx(tx=>tx.prepare(`SELECT d.request_key,d.results_json,coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content')) AS content
+    FROM assistant_decisions d JOIN assistant_inputs i ON i.input_id=json_extract(d.results_json,'$[0].inputId')
+    JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id
+    WHERE d.session_id=? AND d.created_at>=?
+      AND d.rowid=(SELECT max(rowid) FROM assistant_decisions WHERE session_id=d.session_id)
+      AND EXISTS(SELECT 1 FROM assistant_projection_outbox p WHERE p.input_id=i.input_id AND p.projected_at IS NULL)
+    `).all(sessionId,Date.now()-5*60_000)) as {request_key?:unknown;results_json?:unknown;content?:unknown}[]
+   for(const row of rows){
+    const rk=String(row.request_key??''),content=String(row.content??'')
+    if(!rk||deliveredIntake.has(rk)||!hasIntakeIntent(content))continue
+    const results=JSON.parse(String(row.results_json??'[]')) as {kind:string}[]
+    enqueueIntakeOffer(sessionId,rk,content,results)
+   }
+  }catch{/* Best-effort recovery; never block Router startup. */}
+ }
  const current=(item:Resident)=>{if(closed||!router||residents.get(item.ref.laneKey)!==item||!item.batch)throw Error('stale_router_batch');router.assertCurrent(item.ref,item.batch.batchId);return item.batch}
  const scope=(batch:RouterBatchRef)=>({sessionId:batch.sourceSessionId,epochId:batch.epochId,batchId:batch.batchId})
  async function reconcile(item:Resident){
@@ -224,7 +282,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    const manifest=ctx.get('rsiEval')!.manifest
    agentCtx.effect(()=>manifest.registerRouter(agent,ref,{onFinish:(id,reason)=>{if(item?.batch?.batchId===id)item.finish=reason},beforeWire:async()=>{if(!item)throw Error('router_identity_missing');await reconcile(item)},onRotationNeeded:reason=>{if(item)item.rotation=reason}}))
    isolateAgentSurface(agentCtx,agent,allowedToolSet)
-   agentCtx.tools.guard(exec=>{if(!item||exec.agent!==agent||!toolNames.includes(exec.name)||!item.batch||plainBatch(item.batch)&&exec.name!==toolNames[2])return 'router_tool_scope_denied';if(exec.name!==toolNames[2])current(item)})
+   agentCtx.tools.guard(exec=>{if(!item||exec.agent!==agent||!toolNames.includes(exec.name)||!item.batch)return 'router_tool_scope_denied';if(exec.name!==toolNames[2])current(item)})
    agentCtx.systemPrompt.section({name:'cluskit-router',order:20,text:system})
    agentCtx.on('agent/pre-step',async(frame,next)=>{
     if(!item||frame.agent!==agent||item.proposal||item.rotation||item.persistenceFailed||frame.step>8)return {kind:'reject'}
@@ -240,7 +298,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=readSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.ref.kind==='task'?q.ref.id:q.ref.taskId)!==target)throw Error('router_context_scope_denied')
      return queries.read(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,ref:{kind:q.ref.kind,id:q.ref.id,...q.ref.taskId===undefined?{}:{taskId:q.ref.taskId},...q.ref.depth===undefined?{}:{depth:q.ref.depth},...q.ref.viaSnapshotId===undefined?{}:{viaSnapshotId:q.ref.viaSnapshotId}},...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})}})
-   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论优先提交 kind="chat"（仅 quote，不写 reply），由并发对话执行器流式回复以免阻塞主线；任务操作/查询/澄清提交对应结构化意图。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{...store.controlPlane?.role==='daemon'?{kind:{type:'string',const:'accept'},quote:{type:'string'},title:{type:'string'},benchmarkDraft:{type:'boolean',const:true}}:{},independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
+   agentCtx.tools.register({name:toolNames[2]!,description:'轻量分拣提案入口。普通问答/解释/分析/讨论优先提交 kind="chat"（仅 quote，不写 reply），由并发对话执行器流式回复以免阻塞主线；任务操作/查询/澄清提交对应结构化意图。query必须引用刚召回的可信snapshotId。',parameters:{type:'object',properties:{independentInputs:{type:'boolean',const:true},reply:{type:'string',minLength:1,maxLength:16384},decisions:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{inputId:{type:'string'},intents:{type:'array',minItems:1,maxItems:16,items:{type:'object',properties:{benchmarkDraft:{type:'boolean',const:true},kind:{type:'string',enum:['accept','attach','query','control','revise','reply','chat','clarify']},quote:{type:'string'},span:{type:'object',properties:{start:{type:'integer'},end:{type:'integer'}},required:['start','end'],additionalProperties:false},title:{type:'string'},reply:{type:'string'},taskId:{type:'string'},expectedRevision:{type:'integer'},expectedControlRevision:{type:'integer'},materialIds:{type:'array',items:{type:'string'}},querySnapshotId:{type:'string'},controlIntent:{type:'string',enum:['run','pause','stop']},requirements:{type:'string'}},required:['kind','quote'],additionalProperties:false}}},required:['inputId','intents'],additionalProperties:false}}},additionalProperties:false},output,
     async execute(raw,exec){
      if(!item?.batch)throw Error('router_identity_missing')
      const batch=item.batch
@@ -255,12 +313,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      // their immutable manifest rather than reclassifying any later input.
      const originals=originalsFrom(batch.content)
      const simple=z.object({reply:z.string().min(1).max(16384)}).strict().safeParse(raw)
-     let normalized=simple.success?bindReply(originals,simple.data.reply):text
-     if(plainBatch(batch)){
-      const suggestion=plainSuggestion.parse(raw),source=originals[0]
-      if(item.proposal||originals.length!==1||!source||source.content!==suggestion.quote||!conversationText(suggestion.title))throw Error('invalid_plain_suggestion')
-      normalized=JSON.stringify({decisions:[{inputId:source.inputId,intents:[suggestion]}]})
-     }
+     const normalized=simple.success?bindReply(originals,simple.data.reply):text
      const decisions=parseRouterProposal(normalized,originals.map(i=>i.inputId),originals)
      for(const decision of decisions){
       const original=originals.find(i=>i.inputId===decision.inputId)!
@@ -351,9 +404,6 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  // entries. Never split an input or retry a subset of its mutations.
  function commitOrDefer(sessionId:string,requestKey:string,inputIds:string[],raw:string,originals?:readonly Original[]){
   if(!inbox)throw Error('assistant_admission_unavailable')
-  // 立项前把 MCP/模板/D-17 缺口投递为可交互 A2UI 卡片（offer 由 assistant turn idle 后执行）。
-  const intakeText=(originals??[]).map(x=>x.content).join('\n')
-  if(intakeText)scheduleIntakeOffer(ctx,sessionId,intakeText)
   let decisions:AssistantDecision[]=[]
   try{
    if(!originals){
@@ -395,6 +445,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const result=commitOrDefer(batch.sourceSessionId,batch.requestKey,inputs.map(i=>i.inputId),raw,inputs)
   if(result.results.some(r=>r.kind==='unavailable'))router.deferBatch(batch,'proposal_unavailable')
   router.markApplied(batch)
+  const intakeText=inputs.map(x=>x.content).join('\n')
+  if(intakeText)enqueueIntakeOffer(batch.sourceSessionId,batch.requestKey,intakeText,result.results)
   if(result.results.some(r=>r.kind==='chat'))options.onChatQueued?.(batch.sourceSessionId)
   return result.results.length===1&&result.results[0]?.kind==='reply'&&!result.duplicate
  }
@@ -404,11 +456,14 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    if(result.error==='router_dispatch_reconciled')continue
    const row=store.readTx(tx=>tx.prepare(`SELECT e.execution_session_id,eb.message_id,eb.content FROM router_epoch_batches eb
     JOIN router_epochs e ON e.epoch_id=eb.epoch_id WHERE eb.batch_id=? AND ${assistantObjectScopeSql('router','e.epoch_id')} ORDER BY eb.rowid DESC LIMIT 1`).get(result.batchId,sessionId))
+   const originals=row?originalsFrom(String(row.content)):undefined
    let deferCode:string|undefined
    try{
     if(result.error)throw Error('router_stored_failure')
-    const applied=commitOrDefer(sessionId,result.requestKey,result.inputIds,result.rawText,row?originalsFrom(String(row.content)):undefined)
+    const applied=commitOrDefer(sessionId,result.requestKey,result.inputIds,result.rawText,originals)
     if(applied.results.some(r=>r.kind==='unavailable'))deferCode='stored_proposal_unavailable'
+    const intakeText=(originals??[]).map(x=>x.content).join('\n')
+    if(intakeText)enqueueIntakeOffer(sessionId,result.requestKey,intakeText,applied.results)
     if(applied.results.some(r=>r.kind==='chat'))options.onChatQueued?.(sessionId)
    }catch{
     inbox.commit({sessionId,requestKey:result.requestKey,decisions:result.inputIds.map(inputId=>({inputId,kind:'unavailable',reply:'消息已保存，尚未处理。请核对当前任务后重试。'}))})
@@ -429,7 +484,31 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   // through the ordinary scoped snapshot, proposal and durable query path.
   // No model history, token charge, remote scan, approval or retry.
   const input=inputs[0],target=input?.referenceTaskId
-  if(inputs.length===1&&input&&target&&target===referencedTask(batch)&&!plainBatch(batch)&&
+  if(inputs.length===1&&input&&!target&&!input.taskId&&!input.intentId&&!input.parentInputId&&
+    !input.priorOwnership.length&&input.materialIds.length===1){
+   const session=batch.sourceSessionId
+   const clicked=store.readTx(tx=>{
+    const row=tx.prepare(`SELECT t.event_id,t.payload_json FROM assistant_inputs i
+     JOIN assistant_triggers t ON t.trigger_id=i.trigger_id JOIN assistant_sources s ON s.source_id=t.source_id
+     WHERE i.input_id=? AND ${assistantObjectScopeSql('input','i.input_id')} AND s.kind='owner_ui' AND s.actor='owner' AND s.enabled=1`).get(input.inputId,session)
+    if(!row)throw Error('attachment_review_selection_changed')
+    const key=String(row.event_id),payload=JSON.parse(String(row.payload_json))
+    if(!key.startsWith(readPrefix)&&!String(payload.clientMessageId).startsWith(readPrefix))return false
+    const proof=confirmFileReview(tx,session,key)
+    if(proof.sessionId!==session||payload.sessionId!==session||proof.clientMessageId!==payload.clientMessageId||
+      proof.content!==input.content||payload.content!==input.content||proof.materialIds[0]!==input.materialIds[0]||
+      JSON.stringify(payload.materialIds)!==JSON.stringify(proof.materialIds))throw Error('attachment_review_selection_changed')
+    return true
+   })
+   if(clicked){
+    router.assertCurrent(batch,batch.batchId)
+    const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:'附件阅读',materialIds:input.materialIds}]}]})
+    if(router.storeProposal(batch,raw)?.stale){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident(batch.laneKey);return}
+    await apply(batch,raw,inputs)
+    return
+   }
+  }
+  if(inputs.length===1&&input&&target&&target===referencedTask(batch)&&
     !input.taskId&&!input.intentId&&!input.parentInputId&&!input.materialIds.length&&!input.priorOwnership.length){
    router.assertCurrent(batch,batch.batchId)
    let key:string|undefined
@@ -446,7 +525,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    }
   }
   for(let rotation=0;rotation<2;rotation++){
-   if(!plainBatch(batch)&&!referencedTask(batch))router.attachOverview(batch)
+   if(!referencedTask(batch))router.attachOverview(batch)
    const item=await ensure(batch);item.batch=batch;delete item.finish;delete item.proposal;delete item.rotation;delete item.staleProposal;delete item.persistenceFailed
    const agent=item.handle.agent,known=new Set((await agent.session.readEvents()).filter(e=>e.type==='user/message').map(e=>e.data.id))
    for(const c of router.context(item.ref).carriers)if(!known.has(MessageId(c.messageId))&&!agent.inbox.nextStep.some(m=>m.id===c.messageId))agent.send(fixed(c.messageId,c.content,c.source as UserMessage['source']),'next-step',false)
@@ -501,7 +580,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
       streamed=answer.streamed
      }
     }else if(ownTurn&&item.finish==='stop'&&inputs.length===1&&end?.type==='turn/end'&&end.data.reason.kind==='completed'&&
-      !plainBatch(batch)&&!inputs[0]!.referenceTaskId&&!inputs[0]!.taskId&&!inputs[0]!.intentId&&!inputs[0]!.parentInputId&&
+      !inputs[0]!.referenceTaskId&&!inputs[0]!.taskId&&!inputs[0]!.intentId&&!inputs[0]!.parentInputId&&
       !inputs[0]!.materialIds.length&&!inputs[0]!.priorOwnership.length&&messages.length===2){
      // A final answer after a local search is not itself a command or a
      // receipt. Publish only the host's revalidated snapshot for the original
@@ -537,12 +616,52 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
        item.proposal=normalized
       }
      }
+    }else if(ownTurn&&item.finish==='stop'&&inputs.length===1&&end?.type==='turn/end'&&end.data.reason.kind==='completed'&&
+      inputs[0]!.referenceTaskId&&inputs[0]!.referenceTaskId===referencedTask(batch)&&!inputs[0]!.taskId&&!inputs[0]!.intentId&&
+      !inputs[0]!.parentInputId&&!inputs[0]!.materialIds.length&&!inputs[0]!.priorOwnership.length&&messages.length>=2){
+     // Referenced-task receipt lookup fallback (J2/F3): if the model queried
+     // the referenced task via search/read and finished with plain text without
+     // calling assistant_router_propose, never trust model prose or hang with
+     // router_no_valid_proposal. Synthesize a host-verified query proposal from
+     // this batch's own validated discovery receipt snapshot (zero rescans).
+     const calls=tail.filter(e=>e.type==='tool/call'),results=tail.filter(e=>e.type==='tool/result')
+     const last=messages.at(-1)
+     const readOnlyCalls=calls.length>=1&&calls.length===results.length&&
+      calls.every(c=>c.data.name===toolNames[0]||c.data.name===toolNames[1])&&
+      results.every((r,i)=>!r.data.message.isError&&r.data.message.toolCallId===calls[i]!.data.callId)
+     if(readOnlyCalls&&last&&last.seq<end.seq&&!tail.some(e=>e.type==='assistant/attempt')&&
+       last.data.message.content.every(b=>b.type==='text'||b.type==='reasoning')&&
+       last.data.message.content.some(b=>b.type==='text'&&b.text.trim())){
+      const target=inputs[0]!.referenceTaskId!
+      const snapshotId=store.readTx(tx=>{
+       const charges=tx.prepare(`SELECT m.state,w.state wire,m.usage_session_seq seq FROM router_model_charges m
+        JOIN rsi_wire_attempts w ON w.attempt_id=m.wire_attempt_id WHERE m.batch_id=? AND m.epoch_id=? AND m.attempt_id=?
+        ORDER BY m.usage_session_seq`).all(batch.batchId,batch.epochId,batch.attemptId)
+       if(charges.length!==messages.length||charges.some((c,i)=>c.state!=='known'||c.wire!=='complete'||c.seq!==Number(messages[i]!.seq)))return
+       const rows=tx.prepare(`SELECT snapshot_id,request_key,kind FROM router_query_snapshots
+        WHERE batch_id=? AND epoch_id=? AND kind<>'overview' ORDER BY rowid DESC`).all(batch.batchId,batch.epochId)
+       const validKeys=new Set(calls.map(c=>batch.attemptId+':'+c.data.callId))
+       for(const row of rows){
+        if(!validKeys.has(String(row.request_key)))continue
+        const id=String(row.snapshot_id)
+        try{
+         const snapshot=queries.validateIn(tx,scope(batch),id)
+         if(discoveryQueryReply(tx,{sessionId:batch.sourceSessionId,referenceTaskId:target},snapshot))return id
+        }catch{/* Drift or unverified receipt must not confer a fallback answer. */}
+       }
+      })
+      if(snapshotId){
+       const input=inputs[0]!,normalized=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'query',quote:input.content,querySnapshotId:snapshotId}]}]})
+       item.staleProposal=router.storeProposal(batch,normalized)?.stale??false
+       item.proposal=normalized
+      }
+     }
     }
    }
    if(item.proposal){
     if(item.staleProposal){router.failBatch(batch,{code:'stale_router_proposal',indeterminate:true});await closeResident(item.ref.laneKey);return}
     if(await apply(batch,item.proposal,inputs)&&streamed)preview.finish()
-    delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});return
+    delete item.batch;await options.project(batch.sourceSessionId).catch(()=>{});await flushIntakeOffers(batch.sourceSessionId);return
    }
    if(item.rotation){
     const next=router.rotateEpoch(item.ref,{reason:referencedTask(batch)?'task_reference_boundary':item.rotation,historyBytes:Buffer.byteLength(JSON.stringify(agent.session.deriveMessages()))})
@@ -562,8 +681,6 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  async function processLane(sessionId:string,first:AssistantInput,laneKey:string,policy:ReturnType<typeof policyState>,modelRef:string){
   if(closed||!router||!inbox)return
   let epoch=router.ensureEpoch({sourceSessionId:sessionId,modelRef,policyRevision:policy.revision,laneKey})
-  const plain=store.controlPlane?.role==='daemon'&&!first.taskId&&!first.referenceTaskId&&!first.parentInputId&&!first.intentId&&
-   !first.priorOwnership.length&&!(first.materialIds.length&&fileReviewRequest(first.content))
   // Reference turns are one-way scope boundaries within a lane; different
   // task/conversation lanes keep separate isolated epochs without closing siblings.
   const lane=store.readTx(tx=>{
@@ -571,7 +688,6 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    if(!prior)return tx.prepare('SELECT 1 FROM router_carriers WHERE epoch_id=? LIMIT 1').get(epoch.epochId)&&first.referenceTaskId?'task_reference_boundary':undefined
    const raw=JSON.parse(String(prior.content)),previous=raw.frozenBatch??raw
    if(first.referenceTaskId!==previous.inputs?.[0]?.referenceTaskId||previous.pendingQuestions?.length)return 'task_reference_boundary'
-   if(store.controlPlane?.role==='daemon'&&(previous.purpose==='owner_plain')!==plain)return 'input_history_boundary'
   })
   if(lane||queries.needsHistoryBoundary(epoch.epochId,first.inputId)){
    epoch=router.rotateEpoch(epoch,{reason:lane??'input_history_boundary'}).epoch
@@ -598,20 +714,18 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     AND q.generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0)
     ORDER BY q.rowid DESC LIMIT 9`).all(sessionId,sessionId,first.referenceTaskId!,Date.now())).map(({purpose,...q})=>
       typeof purpose==='string'&&conversationText(purpose)?{...q,purpose}:q)
-  const hasQuestions=!!first.referenceTaskId||!plain&&store.readTx(tx=>!!tx.prepare(`SELECT 1 FROM run_questions q WHERE q.state='pending'
+  const hasQuestions=!!first.referenceTaskId||store.readTx(tx=>!!tx.prepare(`SELECT 1 FROM run_questions q WHERE q.state='pending'
    AND ${assistantObjectScopeSql('task','q.task_id')} LIMIT 1`).get(sessionId))
-  const capabilities=plain?null:store.readTx(()=>({
+  const capabilities=store.readTx(()=>({
    direct:'对话、解释和查询本助手的任务，可按明确要求提交委托或调整任务',
    confirmation:'受控操作须在对应卡片确认，任务完成须用户验收',
    worker:policy.effectiveNext.worker?'已配置，实际执行取决于任务授权和可用性':'未配置执行模型',
-   external:'可以委托查询 Cluskit 能力域或单节点 DCU 硬件信息。前者须有已审核授权的 clus_domains；后者须点名一个已纳管节点并核对其唯一来源或用户指定的连接，并单独核验 bench_info 的只读授权。可为指定发现计划版本和单个目标或单次完整地址清单提交待人工复核任务，不直接执行；权限和现场状态以宿主核验和回执为准。当前助手还不能直接读取带外固件版本。对 BIOS、BMC 等版本查询，只直接答复或澄清，不为此另建任务或转成 DCU 查询。未明确节点时只追问是哪台；已明确时直接说明本次未查询，需先核验计算节点与带外地址的绑定并接入已审核的固件只读能力。不猜地址、不索要密码、不承诺已查，不改为升级。',
+   external:'可委托查询 Cluskit 能力域或单节点 DCU 信息。前者须有已审核授权的 clus_domains；后者须核验 bench_info 只读授权。发现计划仅提交人工复核。',
   }))
-  const manifest=(items:AssistantInput[])=>plain?
-   {purpose:'owner_plain',bindingRevision,publicReply:canPreview(items,hasQuestions),inputs:items.map(({inputId,content})=>({inputId,content}))}:
-   ({bindingRevision,capabilities,publicReply:canPreview(items,hasQuestions),pendingQuestions:questions.slice(0,8),moreQuestions:questions.length>8,inputs:items.map(i=>({...i.referenceTaskId?{referenceTaskId:i.referenceTaskId}:{},inputId:i.inputId,content:i.content,materialIds:i.materialIds,...i.materialIds.length?{attachmentStatus:'unread'}:{},priorOwnership:i.priorOwnership,
+  const manifest=(items:AssistantInput[])=>({bindingRevision,capabilities,publicReply:canPreview(items,hasQuestions),pendingQuestions:questions.slice(0,8),moreQuestions:questions.length>8,inputs:items.map(i=>({...i.referenceTaskId?{referenceTaskId:i.referenceTaskId}:{},inputId:i.inputId,content:i.content,materialIds:i.materialIds,...i.materialIds.length?{attachmentStatus:'unread'}:{},priorOwnership:i.priorOwnership,
    ...i.parentInputId?{parentInputId:i.parentInputId}:{},...i.intentId?{intentId:i.intentId}:{},...i.originSpan?{originSpan:i.originSpan}:{}}))})
   for(const input of [first]){
-   if(Buffer.byteLength(JSON.stringify(plain?manifest([input]):{system,messages:[manifest([input])]}))>48*1024){
+   if(Buffer.byteLength(JSON.stringify({system,messages:[manifest([input])]}))>48*1024){
     inbox.commit({sessionId,requestKey:'router-input-budget:'+input.inputId,decisions:fallback([input],'clarify','原文已保存，这条消息过长，请拆成几条较小的消息后重新提交。')});continue
    }
    batch.push(input)
@@ -632,11 +746,16 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    }
   }
   await options.project(sessionId).catch(()=>{})
+  await flushIntakeOffers(sessionId)
  }
+ let intakeRecovered=false
  async function pump(sessionId:string){
   if(!eligible||closed||!router||!inbox)return
   router.consumeControls()
+  // cluskitUi is provided after host installation, before the first scheduled pump.
+  if(!intakeRecovered&&readUiCards(ctx)){intakeRecovered=true;recoverPendingIntake(sessionId)}
   replayStored(sessionId)
+  if(pendingIntake.size){await options.project(sessionId).catch(()=>{});await flushIntakeOffers(sessionId)}
   const pending=inbox.pendingForRouter(sessionId,16)
   if(!pending.length)return
   const policy=store.readTx(tx=>policyState(tx)),modelRef=policy.effectiveNext.mode==='single_model'?policy.effectiveNext.worker:policy.effectiveNext.router
@@ -682,14 +801,15 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
  let clock:ReturnType<typeof setInterval>|undefined
  if(eligible&&router){
   router.recover()
+  ctx.effect(()=>ctx.on('agent/status',({agent,status})=>{if(status==='idle'&&pendingIntake.size)void flushIntakeOffers(agent.id)}),'Cluskit: flush pending intake cards on idle')
   const wakeAssistant=()=>{const sid=store.readTx(tx=>tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id);if(typeof sid==='string')wake(sid)}
   if(store.onWriteCommit)ctx.effect(()=>store.onWriteCommit!(()=>{wakeAssistant();return undefined}),'Cluskit: observe Router admission queue')
   wakeAssistant()
-  if(store.controlPlane?.role==='daemon'){clock=setInterval(wakeAssistant,1000);clock.unref()}
+  if(store.controlPlane?.role!=='ui'){clock=setInterval(wakeAssistant,1000);clock.unref()}
  }
  let closing:Promise<void>|undefined
  function close(){return closing??=(async()=>{
-  closed=true;stop.abort();clearInterval(clock);clearTimeout(timer);timer=undefined
+  closed=true;stop.abort();clearInterval(clock);clearTimeout(timer);timer=undefined;pendingIntake.clear()
   for(const res of residents.values())res.handle.agent.cancel({kind:'user'},{keepInbox:true})
   await scheduling
   await Promise.allSettled([...activeLanes.values()])

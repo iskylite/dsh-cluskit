@@ -33,7 +33,15 @@ function buildMessages(job:ChatJob):GenerateOptions['messages']{
  return [{role:'user',content:[{type:'text',text:payload}]}]
 }
 
-function safeFailureReply(code:string){
+export function chatFinishFailure(unsafe:boolean,finishKind:string|undefined){
+ return unsafe?'chat_worker_unsafe_output':finishKind==='max-tokens'?'chat_worker_truncated':'chat_worker_incomplete'
+}
+
+export function safeFailureReply(code:string){
+ if(code==='chat_worker_truncated')return '消息已保存，但回复达到模型输出上限，已被截断。请缩小问题范围或分段提问。'
+ if(code==='chat_worker_output_budget')return '消息已保存，但回复超过大小限制。请要求模型精简回答。'
+ if(code==='chat_worker_unsafe_output')return '消息已保存，但回复可能包含敏感信息，未予展示。请去除敏感信息后重试。'
+ if(code==='chat_worker_incomplete')return '消息已保存，但模型未返回完整内容。请重试。'
  if(code==='ops_physical_wire_unavailable'||code==='ops_physical_wire_detached')
   return '消息已保存，但所选模型尚未配置完成或凭证不可用。请前往「设置 → 模型」检查密钥，并在「模型策略」核对。'
  if(code==='chat_worker_timeout'||code==='TimeoutError'||code==='AbortError')
@@ -141,7 +149,7 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
    assertLive()
    sanitizer.flushSafe()
    if(!finished||finishKind!=='stop'||unsafe||toolAttempt||!conversationText(rawText))
-    throw Error(unsafe?'chat_worker_unsafe_output':finishKind==='max-tokens'?'router_truncated':'chat_worker_incomplete')
+    throw Error(chatFinishFailure(unsafe,finishKind))
    const final=rawText.trim()
    if(inbox.completeChatJob(job.jobId,job.generation,final)){
     stream.finish()
@@ -154,8 +162,8 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
    sanitizer.cancel()
    stream.cancel()
    if(closed)return
-   const code=errorCode(error)
-   const fallback=signal.aborted&&!stop.signal.aborted?safeFailureReply('chat_worker_timeout'):safeFailureReply(code)
+   const code=signal.aborted&&!stop.signal.aborted?'chat_worker_timeout':errorCode(error)
+   const fallback=safeFailureReply(code)
    inbox.failChatJob(job.jobId,job.generation,code,fallback)
    try{displaySession=store.readTx(tx=>displaySessionIn(tx,job.sessionId))}catch{/* Keep original target. */}
    options.onOutput?.(displaySession)

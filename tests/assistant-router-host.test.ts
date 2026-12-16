@@ -15,7 +15,7 @@ import {installManifest} from '../packages/plugin-rsi-eval/src/context-manifest.
 const req=createRequire(import.meta.url),dsh=createRequire(req.resolve('@deepseek-ai/dsh/package.json')),base=createRequire(dsh.resolve('@deepseek-ai/dsh-base/package.json'))
 const load=(name:string)=>import(pathToFileURL(base.resolve(name)).href) as Promise<any>
 const provider='router-host-fixture'
-async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>void,fresh=false,unsealed=false){
+async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>void,fresh=false,unsealed=false,afterHost?:(ctx:any)=>void){
  const home=realpathSync(mkdtempSync(join(tmpdir(),'cluskit-router-host-'))),prior=process.env.DSH_HOME;process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
  await ctx.plugin(llm.default)
@@ -98,11 +98,25 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
  ctx.on('agent/created',({agent}:any)=>created.push({id:agent.id,header:agent.session.header,inherited:agent.session.inheritedEventCount}))
  for(const name of uiInject)if(!ctx.get(name))ctx.provide(name,{})
  let host!:ReturnType<typeof installOpsUiHost>
- await ctx.plugin({name:'real-router-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner)}})
+ await ctx.plugin({name:'real-router-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner);afterHost?.(inner)}})
  const admit=(messageId:string,content:string,referenceTaskId?:string)=>host.admission.admit({sessionId:'assistant',clientMessageId:messageId,content,...referenceTaskId?{referenceTaskId}:{}})
  return {ctx,host,home,sent,created,display,admit,setMode:(next:typeof mode)=>{mode=next},setTarget:(id:string)=>{target=id},setChatHandler:(fn:typeof chatHandler)=>{chatHandler=fn},
   held:()=>new Promise<void>(done=>{entered=done}),release:()=>release?.(),async close(){release?.();await ctx.fiber.dispose();if(prior===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=prior;rmSync(home,{recursive:true,force:true})}}
 }
+
+it('recovers committed intake after the host provides cards without rerouting',async()=>{
+ const offer=vi.fn(async()=>undefined)
+ const h=await fixture(ctx=>{
+  const inbox=ctx.cluskitDb.assistantInbox
+  const {inputId}=inbox.admit({sessionId:'assistant',clientMessageId:'saved',content:'请执行配置检查 node:test'})
+  inbox.commit({sessionId:'assistant',requestKey:'saved',decisions:[{inputId,kind:'accept',title:'配置检查'}]})
+ },undefined,false,false,ctx=>ctx.provide('cluskitUi',{cards:{offer}}))
+ try{
+  await h.host.admission.whenIdle()
+  expect(offer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({sessionId:'assistant',action:'intake.gaps'}))
+  expect(h.sent).toHaveLength(0)
+ }finally{await h.close()}
+})
 
 it('consumes persisted inputs that had not entered a batch when the cognition host starts',async()=>{
  const h=await fixture(ctx=>ctx.cluskitDb.assistantInbox.admit({sessionId:'assistant',clientMessageId:'before-start',content:'启动前尚未开始判断的委托'}))

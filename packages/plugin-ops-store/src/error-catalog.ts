@@ -104,6 +104,11 @@ export const opsErrorCatalog={
  mcp_confirmation_arguments_unsafe:copy('参数无法安全展示','参数包含凭据、控制字符或超出审批显示上限，本次请求未发送。','请缩小操作范围，勿在参数中填写连接凭据。'),
  mcp_confirmation_already_sent:copy('该请求已发送过','原始调用编号已经领用，系统没有重发。','请先查询原调用的执行结果。'),
  credential_unavailable:copy('连接凭据不可用','所选认证方式没有可用凭据。','请检查凭据配置，不要在会话内粘贴密码或密钥。'),
+ connection_in_use:copy('MCP 服务仍有未结作业或扫描','当前服务仍关联未结算的操作或设备发现扫描，暂不能删除。','请先核对并结算在途作业或等待扫描结束后再试。'),
+ connection_has_pending_drafts:copy('MCP 服务仍有待确认的计划草案','当前服务关联的业务计划尚未完成审批，暂不能删除。','请先在对话卡片中确认或取消该计划草案后再试。'),
+ connection_referenced_by_benchmark_preview:copy('MCP 服务已关联不可变的基准测试记录','该服务包含受审计保护的基准预演关联记录，不能直接移除。','可先停用服务，或在「备份与恢复」中重置全部插件数据。'),
+ reset_unsettled_work:copy('仍有未结算的作业或占用记录','尚有在途作业、未解除物理占用或未结束等待，默认禁止直接清空。','请先核对处理，或在确认弹窗中勾选强制一并清空本机记录后再重试。'),
+ reset_pending_in_progress:copy('已登记全部数据重置','当前实例正在等待退出以完成数据清空，暂不能创建备份或恢复。','请退出并重启 DSH 完成重置，或先取消待执行的重置。'),
 } as const satisfies Record<string,OpsErrorCopy>
 const generic=copy('运维请求失败','本次操作未能完成。','请按调用编号核对日志。')
 const transportReasons:Readonly<Record<string,string>>={ECONNRESET:'对端重置了连接。',ECONNREFUSED:'对端拒绝连接。',ETIMEDOUT:'等待连接或握手超时。',ENOTFOUND:'无法解析主机名。',EHOSTUNREACH:'目标主机不可达。',AUTHENTICATION:'SSH 认证未通过。'}
