@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 900" width="1120" height="900">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820">
   <defs>
     <style>
       .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
@@ -9,188 +9,288 @@
     </filter>
   </defs>
 
-  <rect x="0" y="0" width="1120" height="900" fill="#E5E7EB" />
-  <text x="36" y="24" class="sans" font-size="13.5" font-weight="600" fill="#374151">29 · 设置 → Cluskit 运维 → 「基线与组合模板」（真实对齐 Cluskit2-MCP · 含标杆节点采集与历史基准回填）</text>
+  <rect x="0" y="0" width="1440" height="820" fill="#E5E7EB" />
 
-  <g transform="translate(36, 36)">
-    <rect x="0" y="0" width="1048" height="844" rx="16" fill="#FFFFFF" filter="url(#modalShadow)" />
+  <!-- Top Canvas Title -->
+  <text x="24" y="28" class="sans" font-size="13.5" font-weight="600" fill="#1F2937">29 · 设置 → Cluskit 运维 → 「基线与组合模板」（对齐宿主 824px 弹窗 / 588px 单栏规范 + 单列编辑弹窗）</text>
+  <text x="1416" y="28" text-anchor="end" class="sans" font-size="11.5" fill="#61666B">左：设置页主视图（588px 单栏，对齐 06/07/08/10）· 右：点击「编辑 / + 新建」弹出的单列编辑 Modal（544px，对齐 12/13）</text>
 
+  <!-- ==================== LEFT: DSH Native Settings Modal Shell (824 x 752, exact match to 06/07/08/10) ==================== -->
+  <g transform="translate(24, 46)">
+    <rect x="0" y="0" width="824" height="752" rx="16" fill="#FFFFFF" filter="url(#modalShadow)" />
+
+    <!-- Modal Header -->
     <text x="24" y="34" class="sans" font-size="16" font-weight="500" fill="#0F1115">设置</text>
-    <text x="1016" y="35" text-anchor="middle" class="sans" font-size="18" fill="#61666B">×</text>
-    <line x1="0" y1="54" x2="1048" y2="54" stroke="#EAECEF" stroke-width="0.75" />
+    <rect x="650" y="14" width="112" height="28" rx="8" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+    <text x="706" y="32" text-anchor="middle" class="sans" font-size="12" fill="#61666B">打开配置文件</text>
+    <text x="792" y="35" text-anchor="middle" class="sans" font-size="18" fill="#61666B">×</text>
+    <line x1="0" y1="54" x2="824" y2="54" stroke="#EAECEF" stroke-width="0.75" />
 
-    <!-- Left Nav -->
+    <!-- Left Navigation Column (176px) -->
     <g transform="translate(16, 70)">
       <text x="14" y="24" class="sans" font-size="13" fill="#61666B">通用设置</text>
       <text x="14" y="58" class="sans" font-size="13" fill="#61666B">模型</text>
       <text x="14" y="92" class="sans" font-size="13" fill="#61666B">Agent 预设</text>
       <text x="14" y="126" class="sans" font-size="13" fill="#61666B">远程连接</text>
-      <rect x="0" y="142" width="160" height="36" rx="8" fill="#EBEEF2" />
+      <rect x="0" y="142" width="176" height="36" rx="8" fill="#EBEEF2" />
       <text x="14" y="165" class="sans" font-size="13" font-weight="500" fill="#0F1115">Cluskit 运维</text>
     </g>
 
-    <!-- Right Content Area -->
-    <g transform="translate(192, 66)">
-      <rect x="0" y="0" width="832" height="34" rx="8" fill="#F5F6F7" />
-      <text x="86" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">受控 MCP 管理</text>
-      <rect x="172" y="3" width="164" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
-      <text x="254" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">基线与组合模板</text>
-      <text x="424" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">模型策略</text>
-      <text x="584" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">备份与恢复</text>
-      <text x="744" y="21" text-anchor="middle" class="sans" font-size="12" fill="#61666B">Skill 管理</text>
+    <!-- Right Content Area (588px single-column layout) -->
+    <g transform="translate(212, 66)">
+      <!-- Native DSH SegmentedTabs (5 sub-pages; Active: 基线与组合模板) -->
+      <rect x="0" y="0" width="588" height="34" rx="8" fill="#F5F6F7" />
+      <text x="61" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">受控 MCP 管理</text>
+      <rect x="122" y="3" width="120" height="28" rx="6" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+      <text x="182" y="21" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">基线与组合模板</text>
+      <text x="301" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">模型策略</text>
+      <text x="415" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">备份与恢复</text>
+      <text x="529" y="21" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">Skill 管理</text>
 
-      <!-- Global Default Switches -->
+      <!-- Section 1: 全局默认阶段开关 (Clean row card, 588px) -->
       <g transform="translate(0, 46)">
-        <rect x="0" y="0" width="832" height="68" rx="10" fill="#F8FAFC" stroke="#E5E7EB" />
-        <text x="16" y="22" class="sans" font-size="13" font-weight="600" fill="#0F1115">全局调试阶段默认开关（来源：Cluskit2-MCP configmgt + bench + nhc · 无镜像部署）</text>
-        <g transform="translate(16, 34)" class="sans" font-size="11.5">
-          <rect x="0" y="0" width="256" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="10" y="16" fill="#0F1115">带外固件/SNMPTrap/NTP：[检查+更新] ▾</text>
-          <rect x="264" y="0" width="236" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="274" y="16" fill="#0F1115">带内配置：[检查 + 支持项允许更新] ▾</text>
-          <rect x="508" y="0" width="176" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="518" y="16" fill="#0F1115">性能压测：[默认必测 + NHC] ▾</text>
+        <text x="0" y="16" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">全局默认阶段开关</text>
+        <text x="0" y="34" class="sans" font-size="12" fill="#61666B">新建调试任务未指定组合模板时，默认开启以下检查与执行阶段。</text>
+
+        <rect x="0" y="44" width="588" height="42" rx="10" fill="#FAFAFB" stroke="#E5E7EB" stroke-width="0.85" />
+        <rect x="14" y="57" width="16" height="16" rx="4" fill="#0F1115" />
+        <path d="M18 65 L21 68 L26 62" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="38" y="69.5" class="sans" font-size="12" fill="#0F1115">带外固件 / SNMPTrap / NTP</text>
+
+        <rect x="246" y="57" width="16" height="16" rx="4" fill="#0F1115" />
+        <path d="M250 65 L253 68 L258 62" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="270" y="69.5" class="sans" font-size="12" fill="#0F1115">带内配置</text>
+
+        <rect x="368" y="57" width="16" height="16" rx="4" fill="#0F1115" />
+        <path d="M372 65 L375 68 L380 62" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        <text x="392" y="69.5" class="sans" font-size="12" fill="#0F1115">性能压测与 NHC</text>
+      </g>
+
+      <!-- Section 2: 采集回填与历史导入快捷卡片 (588px, zero overlap) -->
+      <g transform="translate(0, 144)">
+        <rect x="0" y="0" width="588" height="60" rx="10" fill="#F8FAFC" stroke="#E5E7EB" stroke-width="0.85" />
+        <text x="14" y="23" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">采集回填与历史导入</text>
+        <text x="14" y="43" class="sans" font-size="11.5" fill="#61666B">从标杆节点只读采集配置，或导入历史达标压测与预设基准。</text>
+        <rect x="358" y="16" width="104" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.85" />
+        <text x="410" y="34" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">从节点采集…</text>
+        <rect x="470" y="16" width="104" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="0.85" />
+        <text x="522" y="34" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">导入实测/预设…</text>
+      </g>
+
+      <!-- Section 3: 配置基线清单 (Full 588px single-column section) -->
+      <g transform="translate(0, 218)">
+        <line x1="0" y1="0" x2="588" y2="0" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="0" y="22" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">配置基线</text>
+        <text x="0" y="40" class="sans" font-size="12" fill="#61666B">对齐 Cluskit2-MCP 带外与带内支持项，已发布版本不可变。</text>
+        <rect x="478" y="8" width="110" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" />
+        <text x="533" y="26" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">+ 新建配置基线</text>
+
+        <!-- Baseline Card 1 -->
+        <g transform="translate(0, 52)">
+          <rect x="0" y="0" width="588" height="80" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.85" />
+          <text x="14" y="23" class="sans" font-size="13" font-weight="500" fill="#0F1115">dcu-prod-baseline</text>
+          <text x="136" y="23" class="mono" font-size="11.5" fill="#61666B">v3</text>
+          <rect x="160" y="9" width="48" height="19" rx="9.5" fill="#E6FAED" />
+          <text x="184" y="22" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">已发布</text>
+          <rect x="214" y="9" width="56" height="19" rx="9.5" fill="#EDF3FE" />
+          <text x="242" y="22" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#4176E6">全局默认</text>
+
+          <g transform="translate(406, 9)" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">
+            <rect x="0" y="0" width="52" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="26" y="17" text-anchor="middle">编辑</text>
+            <rect x="58" y="0" width="58" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="87" y="17" text-anchor="middle">新版本</text>
+            <rect x="122" y="0" width="48" height="26" rx="7" fill="#F5F6F7" />
+            <text x="146" y="17" text-anchor="middle" fill="#9CA3AF">默认</text>
+          </g>
+
+          <text x="14" y="46" class="sans" font-size="12" fill="#374151">共 18 项 · 带外 SNMPTrap / NTP / BMC·BIOS · 带内 basic_param / kernel / ib·dcu 驱动</text>
+          <text x="14" y="65" class="sans" font-size="11" fill="#61666B">来源：样本节点 gpu-01 只读采集预填 · 2026-12-15 19:20</text>
+        </g>
+
+        <!-- Baseline Card 2 -->
+        <g transform="translate(0, 140)">
+          <rect x="0" y="0" width="588" height="58" rx="10" fill="#FAFAFB" stroke="#E5E7EB" stroke-width="0.85" />
+          <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">linux-base-only</text>
+          <text x="116" y="22" class="mono" font-size="11" fill="#61666B">v1</text>
+          <rect x="138" y="9" width="48" height="18" rx="9" fill="#E6FAED" />
+          <text x="162" y="21.5" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#15803D">已发布</text>
+
+          <g transform="translate(406, 9)" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">
+            <rect x="0" y="0" width="52" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="26" y="17" text-anchor="middle">编辑</text>
+            <rect x="58" y="0" width="58" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="87" y="17" text-anchor="middle">新版本</text>
+            <rect x="122" y="0" width="48" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="146" y="17" text-anchor="middle">设默认</text>
+          </g>
+
+          <text x="14" y="44" class="sans" font-size="11.5" fill="#61666B">共 8 项 · 对齐 etc/baselines/base.yaml（basic_param + kernel）</text>
         </g>
       </g>
 
-      <!-- Split Body -->
-      <g transform="translate(0, 128)">
-        <!-- Left List Column (414px) -->
-        <g>
-          <text x="0" y="16" class="sans" font-size="13" font-weight="600" fill="#0F1115">1. 配置基线清单（带外 + 带内支持项）</text>
-          <rect x="308" y="0" width="106" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="361" y="16" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">+ 新建配置基线</text>
+      <!-- Section 4: 调试组合模板清单 (Full 588px single-column section) -->
+      <g transform="translate(0, 432)">
+        <line x1="0" y1="0" x2="588" y2="0" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="0" y="22" class="sans" font-size="13.5" font-weight="500" fill="#0F1115">调试组合模板</text>
+        <text x="0" y="40" class="sans" font-size="12" fill="#61666B">组合配置基线、性能基准与阶段策略，供任务立项或资产绑定选用。</text>
+        <rect x="478" y="8" width="110" height="28" rx="7" fill="#0F1115" />
+        <text x="533" y="26" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">+ 新建组合模板</text>
 
-          <rect x="0" y="32" width="414" height="162" rx="10" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.2" />
-          <text x="14" y="54" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">dcu-prod-baseline · v3</text>
-          <rect x="174" y="40" width="52" height="18" rx="9" fill="#E6FAED" />
-          <text x="200" y="52.5" text-anchor="middle" class="sans" font-size="10" fill="#15803D">编辑中</text>
-          <rect x="286" y="39" width="54" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="313" y="54" text-anchor="middle" class="sans" font-size="10.5" fill="#0F1115">编辑</text>
-          <rect x="346" y="39" width="56" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="374" y="54" text-anchor="middle" class="sans" font-size="10.5" fill="#0F1115">新版本</text>
+        <!-- Template Card 1 -->
+        <g transform="translate(0, 52)">
+          <rect x="0" y="0" width="588" height="80" rx="10" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.85" />
+          <text x="14" y="23" class="sans" font-size="13" font-weight="500" fill="#0F1115">DCU 训练标准组合模板</text>
+          <text x="164" y="23" class="mono" font-size="11.5" fill="#61666B">v3</text>
+          <rect x="188" y="9" width="48" height="19" rx="9.5" fill="#E6FAED" />
+          <text x="212" y="22" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#15803D">已发布</text>
+          <rect x="242" y="9" width="56" height="19" rx="9.5" fill="#EDF3FE" />
+          <text x="270" y="22" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#4176E6">全局默认</text>
 
-          <g transform="translate(14, 70)" class="sans" font-size="11" fill="#374151">
-            <text x="0" y="12">• 带外配置：bmc_snmptrap_notification（V2/TrapServer）· bmc_ntp_service</text>
-            <text x="0" y="30">• 带外固件：BMC / BIOS（+ 可选 x40_dcuvbios / SHCA，更新需重启）</text>
-            <text x="0" y="48">• 带内只读：cpu_memory / os_kernel / ib_lnk / dcu_sclk（仅检查）</text>
-            <text x="0" y="66">• 带内可更：basic_param(selinux/tuned/ulimits) · kernel · ib/dcu驱动(需重启)</text>
+          <g transform="translate(406, 9)" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">
+            <rect x="0" y="0" width="52" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="26" y="17" text-anchor="middle">编辑</text>
+            <rect x="58" y="0" width="58" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="87" y="17" text-anchor="middle">新版本</text>
+            <rect x="122" y="0" width="48" height="26" rx="7" fill="#F5F6F7" />
+            <text x="146" y="17" text-anchor="middle" fill="#9CA3AF">默认</text>
           </g>
-          <text x="14" y="160" class="sans" font-size="10.5" fill="#4176E6">已由样本节点 gpu-01 只读采集预填（2026-12-15 19:20）</text>
-          <text x="14" y="178" class="sans" font-size="10.5" fill="#61666B">共 18 项 · 编辑生成 v4 草稿</text>
 
-          <rect x="0" y="204" width="414" height="58" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
-          <text x="14" y="227" class="sans" font-size="12" font-weight="500" fill="#0F1115">linux-base-only · v1</text>
-          <text x="14" y="247" class="sans" font-size="11" fill="#61666B">对齐 etc/baselines/base.yaml（basic_param + kernel 8 项）</text>
-          <rect x="346" y="220" width="54" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="373" y="236" text-anchor="middle" class="sans" font-size="11" fill="#0F1115">编辑</text>
-
-          <!-- Composite Templates & Benchmark Profiles List -->
-          <text x="0" y="294" class="sans" font-size="13" font-weight="600" fill="#0F1115">2. 调试组合模板清单（配置基线 × 性能基准）</text>
-          <rect x="308" y="278" width="106" height="24" rx="6" fill="#0F1115" />
-          <text x="361" y="294" text-anchor="middle" class="sans" font-size="11" fill="#FFFFFF">+ 新建组合模板</text>
-
-          <rect x="0" y="310" width="414" height="140" rx="10" fill="#FFFFFF" stroke="#E5E7EB" />
-          <text x="14" y="332" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">DCU 训练标准组合模板 · v3</text>
-          <rect x="200" y="318" width="58" height="18" rx="9" fill="#EEF4FF" />
-          <text x="229" y="330.5" text-anchor="middle" class="sans" font-size="10" fill="#2563EB">全局默认</text>
-          <rect x="286" y="317" width="54" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="313" y="332" text-anchor="middle" class="sans" font-size="10.5" fill="#0F1115">编辑</text>
-          <rect x="346" y="317" width="56" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="374" y="332" text-anchor="middle" class="sans" font-size="10.5" fill="#0F1115">设默认</text>
-          <text x="14" y="358" class="sans" font-size="11" fill="#374151">配置基线：dcu-prod-baseline v3</text>
-          <text x="14" y="378" class="sans" font-size="11" fill="#374151">性能基准：dcu-pod-full v4（HPL / RCCL / STREAM + NHC）</text>
-          <text x="14" y="398" class="sans" font-size="11" fill="#61666B">开关：带外固件/SNMPTrap/NTP 可更 · 带内允许更新 · 压测必测</text>
-          <text x="14" y="424" class="sans" font-size="11" fill="#4176E6">管理/编辑性能基准（支持从历史实测或 hpc.efficiency 导入） ›</text>
-
-          <rect x="0" y="460" width="414" height="76" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
-          <text x="14" y="482" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">纯算力压测模板（跳过配置更新）· v1</text>
-          <rect x="346" y="468" width="54" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="373" y="483" text-anchor="middle" class="sans" font-size="10.5" fill="#0F1115">编辑</text>
-          <text x="14" y="506" class="sans" font-size="11" fill="#61666B">带外：已关闭(disabled) · 带内：仅检查 os/kernel/dcu · 压测：HPL + OSU</text>
+          <text x="14" y="46" class="sans" font-size="12" fill="#374151">配置基线：dcu-prod-baseline v3  ·  性能基准：HPL / RCCL / STREAM + NHC（95% 裕度）</text>
+          <text x="14" y="65" class="sans" font-size="11" fill="#61666B">阶段策略：带外允许更新 · 带内允许更新 · 性能压测必测</text>
         </g>
 
-        <!-- Right Inline Editor Column (402px): Golden-Node Gather + History Seed + Config Fields -->
-        <g transform="translate(430, 0)">
-          <rect x="0" y="0" width="402" height="638" rx="12" fill="#FAFAFB" stroke="#D1D5DB" />
-          <text x="16" y="24" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">基线与模板编辑器（v4 草稿）</text>
-          <line x1="0" y1="36" x2="402" y2="36" stroke="#EAECEF" />
+        <!-- Template Card 2 -->
+        <g transform="translate(0, 140)">
+          <rect x="0" y="0" width="588" height="58" rx="10" fill="#FAFAFB" stroke="#E5E7EB" stroke-width="0.85" />
+          <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">纯算力压测模板（跳过配置更新）</text>
+          <text x="214" y="22" class="mono" font-size="11" fill="#61666B">v1</text>
+          <rect x="236" y="9" width="42" height="18" rx="9" fill="#FEF5E7" />
+          <text x="257" y="21.5" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#B45309">草稿</text>
 
-          <!-- Editor Mode Switch -->
-          <g transform="translate(16, 44)">
-            <rect x="0" y="0" width="370" height="28" rx="7" fill="#EAECEF" />
-            <rect x="3" y="3" width="120" height="22" rx="5" fill="#FFFFFF" />
-            <text x="63" y="18" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#0F1115">编辑配置基线</text>
-            <text x="185" y="18" text-anchor="middle" class="sans" font-size="11" fill="#61666B">编辑性能基准</text>
-            <text x="307" y="18" text-anchor="middle" class="sans" font-size="11" fill="#61666B">组合模板开关</text>
+          <g transform="translate(406, 9)" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">
+            <rect x="0" y="0" width="52" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="26" y="17" text-anchor="middle">编辑</text>
+            <rect x="58" y="0" width="58" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="87" y="17" text-anchor="middle">新版本</text>
+            <rect x="122" y="0" width="48" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB" />
+            <text x="146" y="17" text-anchor="middle">设默认</text>
           </g>
 
-          <!-- NEW FEATURE: Auto/Manual Seed Wizard Trigger (links to SVG 31) -->
-          <g transform="translate(16, 82)">
-            <rect x="0" y="0" width="370" height="74" rx="8" fill="#EEF4FF" stroke="#BFDBFE" />
-            <text x="12" y="19" class="sans" font-size="11.5" font-weight="600" fill="#1E40AF">采集回填向导（选源 → 差异对比勾选 → 填入草稿，详见 31 号图）</text>
-            <rect x="12" y="30" width="168" height="28" rx="6" fill="#FFFFFF" stroke="#93C5FD" />
-            <text x="96" y="48" text-anchor="middle" class="sans" font-size="11" fill="#1E40AF">从节点采集回填向导…</text>
-            <rect x="188" y="30" width="170" height="28" rx="6" fill="#FFFFFF" stroke="#93C5FD" />
-            <text x="273" y="48" text-anchor="middle" class="sans" font-size="11" fill="#1E40AF">导入历史实测/预设向导…</text>
-          </g>
-
-          <!-- Exact Cluskit2-MCP OOB & Firmware Editable Rows -->
-          <g transform="translate(16, 168)" class="sans" font-size="11">
-            <text x="0" y="12" font-weight="600" fill="#374151">带外域（严格对齐 Cluskit2-MCP：BMCConfig + BMCFirmware）</text>
-
-            <text x="0" y="34" fill="#0F1115">bmc_snmptrap_notification（TrapVersion / TrapServer）</text>
-            <rect x="0" y="40" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="57" class="mono" font-size="10.5" fill="#0F1115">V2 · 192.0.2.11:1163 (4 台)</text>
-            <rect x="226" y="40" width="144" height="26" rx="6" fill="#EEF4FF" stroke="#BFDBFE" />
-            <text x="298" y="57" text-anchor="middle" fill="#2563EB">策略：检查+支持更新 ▾</text>
-
-            <text x="0" y="84" fill="#0F1115">bmc_ntp_service（Preferred / Alternate / PollInterval）</text>
-            <rect x="0" y="90" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="107" class="mono" font-size="10.5" fill="#0F1115">10.10.0.5 / 10.10.0.6 · 2048s</text>
-            <rect x="226" y="90" width="144" height="26" rx="6" fill="#EEF4FF" stroke="#BFDBFE" />
-            <text x="298" y="107" text-anchor="middle" fill="#2563EB">策略：检查+支持更新 ▾</text>
-
-            <text x="0" y="134" fill="#0F1115">BMC / BIOS 固件（默认支持 · 可增 x40_dcuvbios / SHCA）</text>
-            <rect x="0" y="140" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="157" class="mono" font-size="10.5" fill="#0F1115">BMC 2.18.0 · BIOS 05.12.01</text>
-            <rect x="226" y="140" width="144" height="26" rx="6" fill="#FEF3C7" stroke="#FCD34D" />
-            <text x="298" y="157" text-anchor="middle" fill="#B45309">支持更新(含REBOOT) ▾</text>
-          </g>
-
-          <line x1="16" y1="348" x2="386" y2="348" stroke="#EAECEF" />
-
-          <!-- Exact Cluskit2-MCP In-Band Editable Rows -->
-          <g transform="translate(16, 360)" class="sans" font-size="11">
-            <text x="0" y="12" font-weight="600" fill="#374151">带内域（对齐 etc/baselines/base.yaml 与 global.yaml · 非自定义）</text>
-
-            <text x="0" y="34" fill="#0F1115">只读基线项（os_version / os_kernel / cpu_memory / ib_lnk / dcu_sclk）</text>
-            <rect x="0" y="40" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="57" class="mono" font-size="10.5" fill="#0F1115">Sugon OS 8.9 · 5.10.134 · 32GT/s</text>
-            <rect x="226" y="40" width="144" height="26" rx="6" fill="#F3F4F6" stroke="#D1D5DB" />
-            <text x="298" y="57" text-anchor="middle" fill="#4B5563">能力约束：仅检查</text>
-
-            <text x="0" y="84" fill="#0F1115">基础与内核组（selinux / tuned / ulimits / sysctl / numa_balancing）</text>
-            <rect x="0" y="90" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="107" class="mono" font-size="10.5" fill="#0F1115">disabled · hpc-compute · numa=0</text>
-            <rect x="226" y="90" width="144" height="26" rx="6" fill="#FEF3C7" stroke="#FCD34D" />
-            <text x="298" y="107" text-anchor="middle" fill="#B45309">支持更新(部分需重启) ▾</text>
-
-            <text x="0" y="134" fill="#0F1115">IB / DCU 驱动与微码（ib_driver / hydcu_driver / vbios / boost_profile）</text>
-            <rect x="0" y="140" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
-            <text x="8" y="157" class="mono" font-size="10.5" fill="#0F1115">6.3.22-V1.2.0 · HPC(default)</text>
-            <rect x="226" y="140" width="144" height="26" rx="6" fill="#FEF3C7" stroke="#FCD34D" />
-            <text x="298" y="157" text-anchor="middle" fill="#B45309">支持更新(含REBOOT) ▾</text>
-
-            <text x="0" y="182" fill="#4176E6">+ 添加 Cluskit2-MCP 已定义枚举组（如 esw_snmptrap / chronyd / nfs）▾</text>
-          </g>
-
-          <!-- Editor Save Footer -->
-          <rect x="16" y="586" width="114" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
-          <text x="73" y="606" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">保存草稿</text>
-          <rect x="222" y="586" width="164" height="32" rx="7" fill="#0F1115" />
-          <text x="304" y="606" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">发布基线新版本（v4）</text>
+          <text x="14" y="44" class="sans" font-size="11.5" fill="#61666B">带外关闭 · 带内仅检查 os / kernel / dcu · 压测 HPL + OSU</text>
         </g>
+      </g>
+
+      <!-- Footer Build Metadata -->
+      <text x="0" y="658" class="sans" font-size="11.5" fill="#81858C">Cluskit 0.0.7 · Build 70 · 7fe2fca016c3</text>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: Single-Column Editor Modal (544 x 752, aligned to 12/13 Modal pattern) ==================== -->
+  <g transform="translate(872, 46)">
+    <rect x="0" y="0" width="544" height="752" rx="16" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1" filter="url(#modalShadow)" />
+
+    <!-- Modal Header -->
+    <text x="24" y="34" class="sans" font-size="15.5" font-weight="500" fill="#0F1115">编辑配置基线 · dcu-prod-baseline</text>
+    <rect x="276" y="17" width="52" height="20" rx="10" fill="#FEF5E7" />
+    <text x="302" y="30.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="500" fill="#B45309">v4 草稿</text>
+    <text x="518" y="35" text-anchor="end" class="sans" font-size="18" fill="#81858C">×</text>
+    <line x1="0" y1="54" x2="544" y2="54" stroke="#EAECEF" stroke-width="0.75" />
+
+    <g transform="translate(24, 68)">
+      <!-- Basic Info Row (2-up inside 496px) -->
+      <text x="0" y="14" class="sans" font-size="12" font-weight="500" fill="#0F1115">基线名称</text>
+      <rect x="0" y="20" width="220" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="10" y="40" class="sans" font-size="12" fill="#0F1115">dcu-prod-baseline</text>
+
+      <text x="232" y="14" class="sans" font-size="12" font-weight="500" fill="#0F1115">说明</text>
+      <rect x="232" y="20" width="264" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="242" y="40" class="sans" font-size="12" fill="#61666B">对齐 bmc + base + global 基线</text>
+
+      <!-- Mode Switcher + Seed Quick Button -->
+      <g transform="translate(0, 68)">
+        <rect x="0" y="0" width="212" height="30" rx="7" fill="#F5F6F7" />
+        <rect x="3" y="3" width="102" height="24" rx="5" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="0.75" />
+        <text x="54" y="19" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#0F1115">结构化表单 (18)</text>
+        <text x="158" y="19" text-anchor="middle" class="sans" font-size="11.5" fill="#61666B">JSON 源码</text>
+
+        <rect x="344" y="1" width="152" height="28" rx="7" fill="#EDF3FE" stroke="#BFDBFE" />
+        <text x="420" y="19" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#2563EB">从节点采集填充草稿…</text>
+      </g>
+
+      <!-- Entry Card 1: OOB SNMPTrap -->
+      <g transform="translate(0, 114)">
+        <rect x="0" y="0" width="496" height="126" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
+        <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">条目 1 · bmc_snmptrap_notification</text>
+        <rect x="264" y="8" width="104" height="18" rx="9" fill="#EDF3FE" />
+        <text x="316" y="20.5" text-anchor="middle" class="sans" font-size="10" fill="#2563EB">updatable · 支持更新</text>
+        <rect x="374" y="8" width="46" height="18" rx="9" fill="#F3F4F6" />
+        <text x="397" y="20.5" text-anchor="middle" class="mono" font-size="10" fill="#4B5563">NONE</text>
+        <text x="482" y="21" text-anchor="end" class="sans" font-size="11.5" fill="#DC2626">删除</text>
+
+        <text x="14" y="48" class="sans" font-size="11" fill="#61666B">域 / 实例</text>
+        <rect x="14" y="54" width="136" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="24" y="72" class="sans" font-size="11.5" fill="#0F1115">带外 outband ▾</text>
+        <rect x="158" y="54" width="324" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="168" y="72" class="mono" font-size="11" fill="#0F1115">bmc_snmptrap_notification · BMCConfig ▾</text>
+
+        <text x="14" y="105" class="sans" font-size="11" fill="#61666B">TrapVersion</text>
+        <rect x="88" y="90" width="76" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="98" y="107" class="mono" font-size="11" fill="#0F1115">V2 ▾</text>
+        <text x="178" y="105" class="sans" font-size="11" fill="#61666B">TrapServer</text>
+        <rect x="244" y="90" width="238" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="254" y="107" class="mono" font-size="11" fill="#0F1115">192.0.2.11:1163</text>
+      </g>
+
+      <!-- Entry Card 2: BMC Firmware (REBOOT badge) -->
+      <g transform="translate(0, 252)">
+        <rect x="0" y="0" width="496" height="104" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
+        <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">条目 2 · bmc_firmware</text>
+        <rect x="264" y="8" width="104" height="18" rx="9" fill="#EDF3FE" />
+        <text x="316" y="20.5" text-anchor="middle" class="sans" font-size="10" fill="#2563EB">updatable · 支持更新</text>
+        <rect x="374" y="8" width="58" height="18" rx="9" fill="#FEF3C7" />
+        <text x="403" y="20.5" text-anchor="middle" class="mono" font-size="10" font-weight="600" fill="#B45309">REBOOT</text>
+        <text x="482" y="21" text-anchor="end" class="sans" font-size="11.5" fill="#DC2626">删除</text>
+
+        <text x="14" y="48" class="sans" font-size="11" fill="#61666B">期望版本（BMC / BIOS）</text>
+        <rect x="14" y="54" width="468" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="24" y="72" class="mono" font-size="11.5" fill="#0F1115">BMC 2.18.0 · BIOS 05.12.01（写入后需整机重启校验）</text>
+      </g>
+
+      <!-- Entry Card 3: In-band check_only -->
+      <g transform="translate(0, 368)">
+        <rect x="0" y="0" width="496" height="104" rx="10" fill="#FAFAFB" stroke="#E5E7EB" />
+        <text x="14" y="22" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">条目 3 · os_kernel_version</text>
+        <rect x="264" y="8" width="104" height="18" rx="9" fill="#F3F4F6" />
+        <text x="316" y="20.5" text-anchor="middle" class="sans" font-size="10" fill="#4B5563">check_only · 仅检查</text>
+        <rect x="374" y="8" width="46" height="18" rx="9" fill="#F3F4F6" />
+        <text x="397" y="20.5" text-anchor="middle" class="mono" font-size="10" fill="#4B5563">NONE</text>
+        <text x="482" y="21" text-anchor="end" class="sans" font-size="11.5" fill="#DC2626">删除</text>
+
+        <text x="14" y="48" class="sans" font-size="11" fill="#61666B">期望内核版本（带内 inband · os）</text>
+        <rect x="14" y="54" width="468" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="24" y="72" class="mono" font-size="11.5" fill="#0F1115">5.10.134-16.2.al8.x86_64</text>
+      </g>
+
+      <!-- Add Entry & Collapsed JSON Note -->
+      <g transform="translate(0, 484)">
+        <rect x="0" y="0" width="496" height="34" rx="8" fill="#FFFFFF" stroke="#D1D5DB" stroke-dasharray="4 3" />
+        <text x="248" y="21" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#2563EB">+ 添加基线条目（按 Cluskit2-MCP 枚举选择）</text>
+
+        <text x="0" y="58" class="sans" font-size="11.5" fill="#61666B">注：切换「JSON 源码」标签可查看或编辑完整 JSON，不再默认堆叠在表单下方。</text>
+      </g>
+
+      <!-- Modal Sticky Footer -->
+      <line x1="-24" y1="612" x2="520" y2="612" stroke="#EAECEF" stroke-width="0.75" />
+      <g transform="translate(0, 628)">
+        <rect x="0" y="0" width="84" height="32" rx="8" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="42" y="20" text-anchor="middle" class="sans" font-size="12" fill="#61666B">取消</text>
+
+        <rect x="276" y="0" width="96" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="324" y="20" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#0F1115">保存草稿</text>
+
+        <rect x="380" y="0" width="116" height="32" rx="8" fill="#0F1115" />
+        <text x="438" y="20" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">发布基线新版本</text>
       </g>
     </g>
   </g>
