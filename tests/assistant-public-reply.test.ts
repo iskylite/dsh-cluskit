@@ -121,3 +121,11 @@ it.each(['Bearer placeholder','passwd: example','api_key%3Aplaceholder','{"passw
  expect(conversationText(value)).toBe(false)
  expect(guardedMaterialText(value)).toBe(false)
 })
+
+it.each(['Internal analysis of the request', '裸文本', '', ' PUBLIC_REPLY\n正文', '{"reply":1}'])('rejects unmarked terminal text: %s',raw=>{
+ const {preview,channel,text}=observe()
+ text(raw)
+ expect(preview.read(raw)).toEqual({reply:'',streamed:false})
+ expect(channel.append).not.toHaveBeenCalled()
+ preview[Symbol.dispose]()
+})

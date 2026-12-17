@@ -1,0 +1,313 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1050" width="1440" height="1050">
+  <defs>
+    <filter id="winShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <filter id="composerShadow" x="-4%" y="-10%" width="108%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="1050" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 01 主工作区（中间会话 + 右侧栏 · 原生 对话|轨迹 + 灵动岛「任务 2」+ 气泡精细状态与引用回复）</text>
+  <rect x="28" y="46" width="148" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="102" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：中间会话 + 右侧栏</text>
+  <rect x="184" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="254" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI: CENTER CONVERSATION + RIGHT DOCKKIT ONLY (NO LEFT SIDEBAR) (x=28, y=78, w=1070, h=944) ==================== -->
+  <g filter="url(#winShadow)">
+    <rect x="28" y="78" width="1070" height="944" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <clipPath id="main2Clip">
+    <rect x="28" y="78" width="1070" height="944" rx="14"/>
+  </clipPath>
+
+  <g clip-path="url(#main2Clip)">
+    <!-- PANE 1: CENTER CONVERSATION (x=28, w=750, #FFFFFF) -->
+    <rect x="28" y="78" width="750" height="944" fill="#FFFFFF"/>
+    <!-- Native DSH Topbar Row 1 -->
+    <text x="52" y="105" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">运维助手</text>
+    <!-- Top-right: Native Dynamic Island "任务 2" + More ... + Right DockKit Toggle -->
+    <g transform="translate(612, 87)">
+      <rect x="0" y="2" width="74" height="24" rx="12" fill="#EEF4FF" stroke="#BFDBFE"/>
+      <circle cx="14" cy="14" r="3.5" fill="#2563EB"/>
+      <text x="24" y="18" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">任务 2</text>
+      <!-- More ... -->
+      <circle cx="94" cy="14" r="1.3" fill="#61666B"/>
+      <circle cx="99" cy="14" r="1.3" fill="#61666B"/>
+      <circle cx="104" cy="14" r="1.3" fill="#61666B"/>
+      <!-- Right DockKit Toggle (active) -->
+      <rect x="122" y="7.5" width="14" height="13" rx="2.5" fill="none" stroke="#0F1115" stroke-width="1.35"/>
+      <line x1="131" y1="7.5" x2="131" y2="20.5" stroke="#0F1115" stroke-width="1.25"/>
+    </g>
+    <!-- Native DSH Topbar Row 2: 对话 | 轨迹 -->
+    <text x="52" y="133" class="sans" font-size="12.5" font-weight="600" fill="#1D4ED8">对话</text>
+    <rect x="52" y="140" width="26" height="2" rx="1" fill="#1D4ED8"/>
+    <text x="96" y="133" class="sans" font-size="12.5" font-weight="500" fill="#64748B">轨迹</text>
+    <line x1="28" y1="142" x2="778" y2="142" stroke="#EAECEF"/>
+
+    <!-- Conversation Stream (x=64..742, w=678) -->
+    <!-- User Bubble 1 + Fine-Grained Status Line -->
+    <rect x="490" y="156" width="252" height="36" rx="16" fill="#EDF3FE"/>
+    <text x="506" y="179" class="sans" font-size="13.5" fill="#0F1115">目前 POD1 的节点有哪些信息？</text>
+    <text x="738" y="206" text-anchor="end" class="sans" font-size="10.5" fill="#15803D">✓ 已直答（本地只读台账 · 未创建任务）</text>
+
+    <!-- Assistant Reply Bubble 1 (#F4F5F7 explicit reply bubble!) -->
+    <rect x="64" y="216" width="446" height="34" rx="14" fill="#F4F5F7"/>
+    <text x="80" y="238" class="sans" font-size="13" fill="#0F1115">已读取本地统一资源台账（最近采集于今天 09:07，非实时）：</text>
+
+    <!-- TABULAR ASSET TABLE -->
+    <rect x="64" y="258" width="678" height="150" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="64" y="258" width="678" height="30" rx="10" fill="#F8FAFC"/>
+    <rect x="64" y="278" width="678" height="10" fill="#F8FAFC"/>
+    <line x1="64" y1="288" x2="742" y2="288" stroke="#E5E7EB"/>
+    <text x="80" y="277" class="sans" font-size="11.5" font-weight="600" fill="#64748B">节点</text>
+    <text x="152" y="277" class="sans" font-size="11.5" font-weight="600" fill="#64748B">状态 / 健康</text>
+    <text x="262" y="277" class="sans" font-size="11.5" font-weight="600" fill="#64748B">带内 / 带外地址</text>
+    <text x="430" y="277" class="sans" font-size="11.5" font-weight="600" fill="#64748B">规格（CPU / 内存）</text>
+    <text x="594" y="277" class="sans" font-size="11.5" font-weight="600" fill="#64748B">系统内核</text>
+    <text x="726" y="277" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#64748B">操作</text>
+
+    <!-- Row 1 -->
+    <rect x="78" y="298" width="52" height="22" rx="6" fill="#EEF4FF"/>
+    <text x="104" y="313" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#1D4ED8">@p1c9</text>
+    <text x="152" y="313" class="sans" font-size="12" fill="#0F1115">待调试 · 未知</text>
+    <text x="262" y="313" class="mono" font-size="11.5" fill="#1E293B">172.20.2.120 / 缺带外</text>
+    <text x="430" y="313" class="sans" font-size="12" fill="#1E293B">Hygon 7448 / 755G</text>
+    <text x="594" y="313" class="mono" font-size="11.5" fill="#475569">5.10.0-200</text>
+    <rect x="678" y="298" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <path d="M683 309c1.8-3 4.2-4.2 6-4.2s4.2 1.2 6 4.2c-1.8 3-4.2 4.2-6 4.2s-4.2-1.2-6-4.2z" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <circle cx="689" cy="309" r="1.6" fill="#1D4ED8"/>
+    <rect x="704" y="298" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <path d="M719.2 307.5a4.5 4.5 0 1 0 .3 3.2M719.5 304.8v3h-3" fill="none" stroke="#475569" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="64" y1="329" x2="742" y2="329" stroke="#F1F5F9"/>
+
+    <!-- Row 2 -->
+    <rect x="78" y="339" width="52" height="22" rx="6" fill="#EEF4FF"/>
+    <text x="104" y="354" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#1D4ED8">@p1c0</text>
+    <text x="152" y="354" class="sans" font-size="12" fill="#15803D">在役 · 健康</text>
+    <text x="262" y="354" class="mono" font-size="11.5" fill="#1E293B">172.20.2.111 / .9.111</text>
+    <text x="430" y="354" class="sans" font-size="12" fill="#1E293B">Hygon 7448 / 755G</text>
+    <text x="594" y="354" class="mono" font-size="11.5" fill="#475569">5.10.0-200</text>
+    <rect x="678" y="339" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <path d="M683 350c1.8-3 4.2-4.2 6-4.2s4.2 1.2 6 4.2c-1.8 3-4.2 4.2-6 4.2s-4.2-1.2-6-4.2z" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <circle cx="689" cy="350" r="1.6" fill="#1D4ED8"/>
+    <rect x="704" y="339" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <path d="M719.2 348.5a4.5 4.5 0 1 0 .3 3.2M719.5 345.8v3h-3" fill="none" stroke="#475569" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="64" y1="370" x2="742" y2="370" stroke="#F1F5F9"/>
+
+    <!-- Table Footer (h=24, y=377) -->
+    <text x="80" y="394" class="sans" font-size="11.5" fill="#64748B">共 14 台（示 2 台）· 来源：统一资源台账 · 最近采集：今天 09:07</text>
+    <rect x="520" y="377" width="96" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="568" y="393" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1F2937">实时检查 POD1</text>
+    <rect x="624" y="377" width="102" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="675" y="393" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1D4ED8">右栏查看全部 ›</text>
+
+    <!-- NEW: Assistant Reply Action Bar with Quote Reply Icon! (y=414) -->
+    <g transform="translate(66, 414)">
+      <!-- Copy icon -->
+      <rect x="0" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <rect x="6" y="7" width="8" height="9" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+      <path d="M9 5h7v9" fill="none" stroke="#64748B" stroke-width="1.2"/>
+      <!-- Quote Reply Icon (Highlighted!) -->
+      <rect x="28" y="0" width="76" height="22" rx="5" fill="#EEF4FF" stroke="#93C5FD"/>
+      <path d="M36 11l4-3.5v2.2c3.5 0 5.5 1.4 6.5 4.3-1.4-1.3-3.2-1.8-6.5-1.8v2.3L36 11z" fill="#1D4ED8"/>
+      <text x="52" y="15" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">引用回复</text>
+      <!-- Thumbs up / down -->
+      <rect x="110" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="121" y="15" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">赞</text>
+      <rect x="138" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <text x="149" y="15" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">纠</text>
+      <text x="172" y="15" class="sans" font-size="10.5" fill="#94A3B8">09:12 · 点击「引用回复」在输入框置入一次性锚点（详见图 24）</text>
+    </g>
+
+    <!-- User Bubble 2 + Fine-Grained Status Line -->
+    <rect x="272" y="452" width="470" height="36" rx="16" fill="#EDF3FE"/>
+    <text x="288" y="475" class="sans" font-size="13.5" fill="#0F1115">先查 @p9c0 本地盘占用，若超 80% 出清理方案，顺便查 Slurm 队列。</text>
+    <text x="738" y="502" text-anchor="end" class="sans" font-size="10.5" fill="#1D4ED8">◉ 已动态编排为 3 节点任务流（2 路并行 + 1 条件节点）· 查看 ›</text>
+
+    <!-- Assistant Reply Bubble 2 (#F4F5F7 explicit reply bubble!) -->
+    <rect x="64" y="512" width="496" height="34" rx="14" fill="#F4F5F7"/>
+    <text x="80" y="534" class="sans" font-size="13" fill="#0F1115">已按你的要求动态编排任务流，正在并行检查 @p9c0 本地盘与 Slurm 队列：</text>
+
+    <!-- Dynamically composed TaskFlow Card -->
+    <rect x="64" y="554" width="678" height="190" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="80" y="580" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">@p9c0 磁盘排查（含条件清理）+ Slurm 队列查询</text>
+    <rect x="404" y="565" width="66" height="20" rx="10" fill="#F1F5F9"/>
+    <text x="437" y="579" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#475569">动态任务流</text>
+    <rect x="662" y="565" width="64" height="20" rx="10" fill="#EEF4FF"/>
+    <text x="694" y="579" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">进行中 1/3</text>
+    <line x1="80" y1="594" x2="726" y2="594" stroke="#F1F5F9"/>
+
+    <!-- Node A row -->
+    <circle cx="88" cy="616" r="4" fill="#2563EB"/>
+    <text x="100" y="620" class="sans" font-size="12.5" font-weight="500" fill="#0F1115">A. 检查 @p9c0 本地盘占用（未入库直连集群 MCP）</text>
+    <rect x="444" y="606" width="64" height="19" rx="5" fill="#F1F5F9"/>
+    <text x="476" y="619" text-anchor="middle" class="mono" font-size="10" fill="#475569">Worker-A</text>
+    <text x="530" y="620" class="sans" font-size="12" fill="#2563EB">执行中</text>
+    <rect x="704" y="605" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="709" y="610" width="12" height="10" rx="1.5" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <line x1="712" y1="622.5" x2="718" y2="622.5" stroke="#1D4ED8" stroke-width="1.2" stroke-linecap="round"/>
+
+    <!-- Node B row -->
+    <circle cx="88" cy="648" r="4" fill="#15803D"/>
+    <text x="100" y="652" class="sans" font-size="12.5" fill="#0F1115">B. 查询 Slurm 队列状态（并行 · 第三方 MCP）</text>
+    <rect x="444" y="638" width="64" height="19" rx="5" fill="#F1F5F9"/>
+    <text x="476" y="651" text-anchor="middle" class="mono" font-size="10" fill="#475569">Worker-B</text>
+    <text x="530" y="652" class="sans" font-size="12" fill="#15803D">已完成</text>
+    <rect x="704" y="637" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <rect x="709" y="642" width="12" height="10" rx="1.5" fill="none" stroke="#1D4ED8" stroke-width="1.2"/>
+    <line x1="712" y1="654.5" x2="718" y2="654.5" stroke="#1D4ED8" stroke-width="1.2" stroke-linecap="round"/>
+
+    <!-- Node C row -->
+    <circle cx="88" cy="680" r="4" fill="#CBD5E1"/>
+    <text x="100" y="684" class="sans" font-size="12.5" fill="#64748B">C. 若占用 &gt; 80% 生成目录清理方案（依赖 A）</text>
+    <text x="530" y="684" class="sans" font-size="12" fill="#94A3B8">等待条件求值</text>
+
+    <line x1="80" y1="698" x2="726" y2="698" stroke="#F1F5F9"/>
+    <!-- Footer aligned h=26, y=708 -->
+    <text x="80" y="725" class="sans" font-size="11.5" fill="#64748B">@p9c0 尚未入库 · <tspan fill="#1D4ED8">一键纳入台账</tspan> · <tspan fill="#1D4ED8">右侧终端 SSH ›</tspan></text>
+    <rect x="574" y="708" width="28" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <line x1="585" y1="716" x2="585" y2="726" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="591" y1="716" x2="591" y2="726" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/>
+    <rect x="608" y="708" width="28" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <path d="M618 717l8 8M626 717l-8 8" stroke="#DC2626" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="644" y="708" width="82" height="26" rx="6" fill="#0F1115"/>
+    <text x="685" y="725" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">任务详情 ›</text>
+
+    <!-- Action Bar below Bubble 2 -->
+    <g transform="translate(66, 752)">
+      <rect x="0" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <rect x="6" y="7" width="8" height="9" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+      <path d="M9 5h7v9" fill="none" stroke="#64748B" stroke-width="1.2"/>
+      <rect x="28" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+      <path d="M34 11l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.2L34 11z" fill="#64748B"/>
+      <text x="58" y="15" class="sans" font-size="10.5" fill="#94A3B8">09:15 · 引用运行中任务气泡后，主助手会精准识别追问 / 改范围 / 暂停意图</text>
+    </g>
+
+    <!-- TodoPanel pill above Composer -->
+    <rect x="64" y="810" width="678" height="34" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <circle cx="80" cy="827" r="4" fill="#2563EB"/>
+    <text x="92" y="831" class="sans" font-size="12" font-weight="600" fill="#0F1115">任务</text>
+    <text x="126" y="831" class="sans" font-size="12" fill="#475569">2 运行中 · 0 待确认 · 1 最近失败</text>
+    <rect x="350" y="823" width="286" height="8" rx="4" fill="#F1F5F9"/>
+    <rect x="350" y="823" width="180" height="8" rx="4" fill="#22C55E"/>
+    <text x="726" y="831" text-anchor="end" class="sans" font-size="12" fill="#64748B">展开 ⌃</text>
+
+    <!-- EXACT REAL DSH COMPOSER -->
+    <g transform="translate(56, 854)">
+      <rect x="0" y="0" width="694" height="110" rx="20" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#composerShadow)"/>
+      <text x="18" y="30" class="sans" font-size="13.5" fill="#ADB2B8">发消息或创建任务，/ 调用指令，@ 文件、资产或任务</text>
+      <circle cx="26" cy="85" r="15" fill="#F4F5F7"/>
+      <path d="M26 80v10M21 85h10" stroke="#0F1115" stroke-width="1.4" stroke-linecap="round"/>
+      <rect x="52" y="70" width="106" height="30" rx="9" fill="#F4F5F7"/>
+      <path d="M66 79l5.5-2.2 5.5 2.2v4c0 3.3-2.3 5.9-5.5 7-3.2-1.1-5.5-3.7-5.5-7v-4z" fill="none" stroke="#374151" stroke-width="1.25"/>
+      <text x="71.5" y="87" text-anchor="middle" class="sans" font-size="8" font-weight="700" fill="#374151">A</text>
+      <text x="84" y="89.5" class="sans" font-size="12.5" font-weight="500" fill="#1F2937">自动审查</text>
+      <path d="M142 84l3 3 3-3" fill="none" stroke="#64748B" stroke-width="1.2" stroke-linecap="round"/>
+      <rect x="544" y="70" width="98" height="30" rx="15" fill="#F4F5F7"/>
+      <text x="588" y="89.5" text-anchor="middle" class="sans" font-size="12.5" font-weight="500" fill="#1F2937">智能路由 ▾</text>
+      <circle cx="666" cy="85" r="15" fill="#A3C0FA"/>
+      <path d="M666 90.5V79.5M661.5 84l4.5-4.5 4.5 4.5" fill="none" stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="403" y="994" text-anchor="middle" class="sans" font-size="11" fill="#94A3B8">本轮 2 步 · 缓存命中 94% · 后台 1 个任务流运行中</text>
+
+    <!-- PANE 2: RIGHT DOCKKIT SIDEBAR (x=778, w=320, #FFFFFF) -->
+    <line x1="778" y1="78" x2="778" y2="1022" stroke="#EAECEF"/>
+    <rect x="778" y="78" width="320" height="944" fill="#FFFFFF"/>
+
+    <!-- Native 38px DSH DockKit Framework Topbar (UNMODIFIED!) -->
+    <circle cx="800" cy="100" r="6" fill="none" stroke="#475569" stroke-width="1.2"/>
+    <text x="812" y="104" class="sans" font-size="13" font-weight="600" fill="#0F1115">开始</text>
+    <rect x="1016" y="93" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <line x1="1022.5" y1="93" x2="1022.5" y2="106" stroke="#64748B" stroke-width="1.1"/>
+    <rect x="1042" y="93" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <rect x="1068" y="93" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <line x1="1076" y1="93" x2="1076" y2="106" stroke="#64748B" stroke-width="1.1"/>
+    <line x1="778" y1="116" x2="1098" y2="116" stroke="#EAECEF"/>
+
+    <circle cx="938" cy="204" r="22" fill="none" stroke="#E2E8F0" stroke-width="2"/>
+    <polygon points="938,192 943,204 938,216 933,204" fill="#CBD5E1"/>
+
+    <!-- Stacked pure-white tool cards (Rightbar content area ONLY) -->
+    <rect x="802" y="252" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="842" y="282" class="sans" font-size="13" font-weight="500" fill="#0F1115">工作区文件</text>
+    <text x="1056" y="282" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌘P</text>
+
+    <rect x="802" y="314" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="842" y="344" class="sans" font-size="13" font-weight="500" fill="#0F1115">新建终端 ⌄</text>
+    <text x="1056" y="344" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌃`</text>
+
+    <rect x="802" y="376" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <rect x="816" y="392" width="16" height="16" rx="4" fill="#EEF4FF"/>
+    <text x="842" y="406" class="sans" font-size="13" font-weight="600" fill="#1D4ED8">统一资源台账</text>
+    <text x="1056" y="406" text-anchor="end" class="sans" font-size="11.5" fill="#64748B">14 台 ›</text>
+
+    <rect x="802" y="438" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="816" y="454" width="16" height="16" rx="4" fill="#ECFDF5"/>
+    <text x="842" y="468" class="sans" font-size="13" font-weight="500" fill="#0F1115">任务详情与管控</text>
+    <text x="1056" y="468" text-anchor="end" class="sans" font-size="11.5" fill="#2563EB">2 运行中</text>
+
+    <rect x="802" y="500" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="842" y="530" class="sans" font-size="13" font-weight="500" fill="#0F1115">浏览器</text>
+    <text x="1056" y="530" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌘T</text>
+
+    <rect x="802" y="562" width="272" height="50" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="842" y="592" class="sans" font-size="13" font-weight="500" fill="#0F1115">更多工具</text>
+  </g>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1118..1412) ==================== -->
+  <rect x="1118" y="78" width="294" height="944" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1136" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1136" y1="118" x2="1394" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1148" cy="148" r="10" fill="#2563EB"/>
+  <text x="1148" y="152" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1166" y="152" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">严格遵守 DSH 框架顶栏边界</text>
+  <text x="1138" y="174" class="sans" font-size="11.5" fill="#475569">• 中栏保留原生「对话 | 轨迹」与右上</text>
+  <text x="1138" y="192" class="sans" font-size="11.5" fill="#475569">  灵动岛「任务 2」（SessionPanelToggle）</text>
+  <text x="1138" y="210" class="sans" font-size="11.5" fill="#475569">• 右侧栏 38px 顶栏完全属 DSH 框架，</text>
+  <text x="1138" y="228" class="sans" font-size="11.5" fill="#475569">  插件仅注册 Tab 标题并渲染下方内容区</text>
+
+  <circle cx="1148" cy="276" r="10" fill="#2563EB"/>
+  <text x="1148" y="280" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1166" y="280" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">用户气泡精细状态 + 回复引用</text>
+  <text x="1138" y="302" class="sans" font-size="11.5" fill="#475569">• 每条用户气泡下方展示清晰状态：</text>
+  <text x="1138" y="320" class="sans" font-size="11.5" fill="#475569">  发送中 / 理解中 / 已直答 / 已拆分</text>
+  <text x="1138" y="338" class="sans" font-size="11.5" fill="#475569">  任务 / 红标未能处理（可重试查报错）</text>
+  <text x="1138" y="356" class="sans" font-size="11.5" fill="#475569">• 助手回复底栏增加「引用回复」按钮，</text>
+  <text x="1138" y="374" class="sans" font-size="11.5" fill="#475569">  严格区分待办直投 vs 续聊（见图 24）</text>
+
+  <circle cx="1148" cy="434" r="10" fill="#2563EB"/>
+  <text x="1148" y="438" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1166" y="438" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">助手气泡 + 表格化 + 图标按钮</text>
+  <text x="1138" y="460" class="sans" font-size="11.5" fill="#475569">• 助手回复带浅灰气泡，资产查询一</text>
+  <text x="1138" y="478" class="sans" font-size="11.5" fill="#475569">  律表格化输出，节点芯片直跳右栏</text>
+  <text x="1138" y="496" class="sans" font-size="11.5" fill="#475569">• 紧凑操作改用 22×22 矢量图标按钮</text>
+
+  <circle cx="1148" cy="560" r="10" fill="#2563EB"/>
+  <text x="1148" y="564" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1166" y="564" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">动态编排 + 节点内嵌 Worker</text>
+  <text x="1138" y="586" class="sans" font-size="11.5" fill="#475569">• 串/并行由 L1 主助手即时动态编排</text>
+  <text x="1138" y="604" class="sans" font-size="11.5" fill="#475569">• 每个节点直接显示归属 Worker 与投影</text>
+  <text x="1138" y="622" class="sans" font-size="11.5" fill="#475569">  图标，点击直开右侧栏投影 Tab</text>
+  <text x="1138" y="640" class="sans" font-size="11.5" fill="#475569">• @p9c0 未入库亦可由集群 MCP 直连，</text>
+  <text x="1138" y="658" class="sans" font-size="11.5" fill="#475569">  交互 SSH 一键接力右侧原生终端</text>
+
+  <circle cx="1148" cy="862" r="10" fill="#2563EB"/>
+  <text x="1148" y="866" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1166" y="866" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">1:1 复用原生 TodoPanel + Composer</text>
+  <text x="1138" y="888" class="sans" font-size="11.5" fill="#475569">严格对齐实拍图 1/2，内置原生</text>
+  <text x="1138" y="906" class="sans" font-size="11.5" fill="#475569">PermissionSelect 直控运行时护栏。</text>
+
+  <path d="M1118 148 L1088 100" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1118 862 L756 900" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

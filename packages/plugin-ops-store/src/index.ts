@@ -195,3 +195,8 @@ export { consumePendingReset, resetPluginData, readResetSummaryIn, collectCluski
 export { publicToolName, saveConnectionIdentity, ensureToolComponent } from './mcp-names.ts'
 export { formatOpsError, lookupOpsError, findOpsError, opsErrorCatalog } from './error-catalog.ts'
 export { riskTier, type McpRisk, type McpToolMode } from './mcp-risk.ts'
+
+export * from './platform-facts.ts'
+export * from './business-intent.ts'
+export * from './discovery-drafts.ts'
+export {projectRunIn} from './task-runs.ts'

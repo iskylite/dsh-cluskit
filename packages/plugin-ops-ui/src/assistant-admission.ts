@@ -1,3 +1,4 @@
+import { rejectionSql, rejectionText } from './router-rejection.ts'
 import {reviewChoices} from './assistant-file-review.ts'
 import {randomUUID} from 'node:crypto'
 import type {Context} from '@deepseek-ai/cordis'
@@ -89,8 +90,9 @@ export function installAssistantAdmission(ctx:Context){
     WHEN f.code='router_timeout' THEN 'timeout'
     WHEN f.code='router_truncated' THEN 'truncated'
     WHEN f.code IN ('router_no_valid_proposal','router_invalid_tool_result') THEN 'incomplete'
-    WHEN f.code='proposal_unavailable' THEN 'unavailable' END reason,
+    WHEN f.code IN ('proposal_unavailable','stored_proposal_unavailable') THEN 'unavailable' END reason,
    f.code failureCode,
+   CASE WHEN f.code IN ('proposal_unavailable','stored_proposal_unavailable') THEN ${rejectionSql('f.batch_id')} END rejection,
    (SELECT s.reason FROM assistant_route_batches r JOIN router_epoch_batches e ON e.batch_id=r.batch_id
      JOIN router_epochs a ON a.epoch_id=e.epoch_id JOIN rsi_context_selections s ON s.session_id=a.execution_session_id
     WHERE r.batch_id=f.batch_id AND s.recovery_generation=r.generation AND s.state='rejected'
@@ -103,7 +105,7 @@ export function installAssistantAdmission(ctx:Context){
    LEFT JOIN router_indeterminate_batches u ON u.batch_id=b.batch_id AND u.resolved_at IS NULL
    LEFT JOIN assistant_chat_jobs cj ON cj.input_id=i.input_id AND cj.state IN ('queued','running')
    WHERE ${assistantObjectScopeSql('input','i.input_id')} AND (i.state='pending_route' OR cj.job_id IS NOT NULL) ORDER BY i.rowid DESC LIMIT 100`).all(sessionId).map(row=>{
-    const detail=row.phase==='deferred'?deferredDetail(typeof row.failureCode==='string'?row.failureCode:null,typeof row.selectionReason==='string'?row.selectionReason:null):undefined
+    const detail=row.reason==='unavailable'?rejectionText(row.rejection):row.phase==='deferred'?deferredDetail(typeof row.failureCode==='string'?row.failureCode:null,typeof row.selectionReason==='string'?row.selectionReason:null):undefined
     return {root:String(row.root),inputId:String(row.inputId),phase:String(row.phase),...row.reason?{reason:String(row.reason)}:{},...detail?{detail}:{}}
    }))
   // A serialized input can exceed the envelope before a batch even exists.

@@ -1,0 +1,260 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 980" width="1540" height="980">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1540" height="980" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 11 配置核对（BMC 仅复位 vs BIOS 重启）、对话内创建/更新模板与标杆采集建模板</text>
+  <rect x="28" y="46" width="84" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="70" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 UI</text>
+  <rect x="120" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="190" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== LEFT PURE UI: CONFIG INTAKE + PRECHECK + DIFF UPDATE (x=28, y=78, w=588) ==================== -->
+  <!-- Card 1: Template Selection (x=28, y=78, w=588, h=204) -->
+  <rect x="28" y="78" width="588" height="204" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="106" class="sans" font-size="14" font-weight="700" fill="#0F1115">1. 选择配置与压测组合模板（@p1c9 尚未绑定）</text>
+  <rect x="536" y="90" width="60" height="22" rx="11" fill="#EEF4FF"/>
+  <text x="566" y="105" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">待选择</text>
+
+  <rect x="48" y="122" width="548" height="42" rx="8" fill="#EEF4FF" stroke="#93C5FD"/>
+  <rect x="64" y="135" width="16" height="16" rx="4" fill="#0F1115"/>
+  <path d="M67.5 143l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <text x="90" y="148" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">DCU 标准配置与压测组合模板 · v3</text>
+  <text x="366" y="148" class="sans" font-size="11.5" fill="#475569">配置 18 项 · 压测 5 项</text>
+  <text x="580" y="148" text-anchor="end" class="sans" font-size="11.5" fill="#1D4ED8">查看内容 ›</text>
+
+  <rect x="48" y="172" width="548" height="38" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="64" y="183" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="90" y="196" class="sans" font-size="12.5" fill="#334155">通用计算节点轻量基线 · v1</text>
+  <text x="580" y="196" text-anchor="end" class="sans" font-size="11.5" fill="#1D4ED8">查看内容 ›</text>
+
+  <line x1="48" y1="224" x2="596" y2="224" stroke="#EAECEF"/>
+  <rect x="48" y="238" width="152" height="28" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="124" y="256" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1D4ED8">+ 从健康节点采集建模板</text>
+  <rect x="388" y="238" width="76" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="426" y="256" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">取消</text>
+  <rect x="472" y="238" width="124" height="28" rx="7" fill="#0F1115"/>
+  <text x="534" y="256" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">绑定并开始检查</text>
+
+  <!-- Card 2: Batch Target Precheck Table (x=28, y=296, w=588, h=202) -->
+  <rect x="28" y="296" width="588" height="202" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="324" class="sans" font-size="14" font-weight="700" fill="#0F1115">2. 批量目标状态检查（共 5 台 · 4 台就绪 · 1 台维护中）</text>
+
+  <rect x="48" y="340" width="548" height="98" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="48" y="340" width="548" height="26" rx="10" fill="#F8FAFC"/>
+  <rect x="48" y="358" width="548" height="8" fill="#F8FAFC"/>
+  <line x1="48" y1="366" x2="596" y2="366" stroke="#E5E7EB"/>
+  <text x="86" y="357" class="sans" font-size="11" font-weight="600" fill="#64748B">目标节点</text>
+  <text x="234" y="357" class="sans" font-size="11" font-weight="600" fill="#64748B">当前状态</text>
+  <text x="370" y="357" class="sans" font-size="11" font-weight="600" fill="#64748B">检查结论</text>
+
+  <rect x="62" y="378" width="14" height="14" rx="3" fill="#0F1115"/>
+  <path d="M65 385l2.5 2.5 4.5-5" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+  <text x="86" y="389" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">@p1c9, @p1c0..p1c2</text>
+  <text x="234" y="389" class="sans" font-size="11.5" fill="#15803D">可用 · 已绑模板 v3</text>
+  <text x="370" y="389" class="sans" font-size="11.5" fill="#15803D">✓ 可立即发起配置检查（4 台）</text>
+  <line x1="48" y1="402" x2="596" y2="402" stroke="#F1F5F9"/>
+
+  <rect x="62" y="414" width="14" height="14" rx="3" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="86" y="425" class="mono" font-size="11.5" fill="#94A3B8">@p1c4</text>
+  <text x="234" y="425" class="sans" font-size="11.5" fill="#DC2626">维护中 / 故障排查</text>
+  <text x="370" y="425" class="sans" font-size="11.5" fill="#DC2626">已自动排除（不可变更）</text>
+
+  <rect x="462" y="454" width="134" height="28" rx="7" fill="#0F1115"/>
+  <text x="529" y="472" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">确认对 4 台发起检查</text>
+  <text x="48" y="472" class="sans" font-size="11.5" fill="#64748B">剔除维护节点不影响其余 4 台继续检查</text>
+
+  <!-- Card 3: Config Diff & Update Action Card (FIXED BMC RESET vs BIOS REBOOT!) (x=28, y=512, w=588, h=438) -->
+  <rect x="28" y="512" width="588" height="438" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="542" class="sans" font-size="14" font-weight="700" fill="#0F1115">3. 配置检查差异汇总（发现 4 项差异 · 采样于 10:45）</text>
+  <rect x="522" y="526" width="74" height="22" rx="11" fill="#FEF3C7"/>
+  <text x="559" y="541" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#B45309">有 4 项差异</text>
+
+  <!-- Structured Diff Table -->
+  <rect x="48" y="558" width="548" height="248" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="48" y="558" width="548" height="28" rx="10" fill="#F8FAFC"/>
+  <rect x="48" y="578" width="548" height="8" fill="#F8FAFC"/>
+  <line x1="48" y1="586" x2="596" y2="586" stroke="#E5E7EB"/>
+  <text x="64" y="576" class="sans" font-size="11.5" font-weight="600" fill="#64748B">Cluskit2 配置项</text>
+  <text x="202" y="576" class="sans" font-size="11.5" font-weight="600" fill="#64748B">生效动作</text>
+  <text x="314" y="576" class="sans" font-size="11.5" font-weight="600" fill="#64748B">实测差异（对比模板期望）</text>
+
+  <text x="64" y="614" class="sans" font-size="12" font-weight="600" fill="#0F1115">BMC 时间同步</text>
+  <text x="202" y="614" class="sans" font-size="11.5" fill="#1D4ED8">即时更新</text>
+  <text x="314" y="614" class="sans" font-size="11.5" fill="#B45309">2 台缺备服 10.10.0.6（无需重启）</text>
+  <line x1="48" y1="628" x2="596" y2="628" stroke="#F1F5F9"/>
+
+  <!-- BMC Firmware: RESET BMC ONLY! -->
+  <text x="64" y="656" class="sans" font-size="12" font-weight="600" fill="#0F1115">BMC 固件 (bmc)</text>
+  <rect x="202" y="642" width="76" height="20" rx="10" fill="#FEF3C7"/>
+  <text x="240" y="656" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">仅复位 BMC</text>
+  <text x="314" y="656" class="sans" font-size="11.5" fill="#B45309">2.14.0 ≠ 2.18.0（主机不重启，约 1 分）</text>
+  <line x1="48" y1="672" x2="596" y2="672" stroke="#F1F5F9"/>
+
+  <!-- BIOS Firmware: HOST REBOOT! -->
+  <text x="64" y="700" class="sans" font-size="12" font-weight="600" fill="#0F1115">BIOS 固件 (bios)</text>
+  <rect x="202" y="686" width="84" height="20" rx="10" fill="#FEE2E2"/>
+  <text x="244" y="700" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">需重启主机</text>
+  <text x="314" y="700" class="sans" font-size="11.5" fill="#DC2626">3.01 ≠ 3.04（需重启宿主机后复检）</text>
+  <line x1="48" y1="716" x2="596" y2="716" stroke="#F1F5F9"/>
+
+  <text x="64" y="744" class="sans" font-size="12" font-weight="600" fill="#0F1115">系统内核版本</text>
+  <text x="202" y="744" class="sans" font-size="11.5" fill="#64748B">仅检查</text>
+  <text x="314" y="744" class="sans" font-size="11.5" fill="#475569">1 台版本略低（可豁免继续或转故障）</text>
+  <line x1="48" y1="762" x2="596" y2="762" stroke="#F1F5F9"/>
+  <text x="64" y="788" class="sans" font-size="11.5" fill="#1D4ED8">在右栏查看全量 18 项对照表 ›</text>
+
+  <!-- Risk Confirmation Checkbox distinguishing BIOS REBOOT vs BMC RESET -->
+  <rect x="48" y="820" width="548" height="40" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <rect x="64" y="832" width="16" height="16" rx="4" fill="#0F1115"/>
+  <path d="M67.5 840l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <text x="90" y="844" class="sans" font-size="11.5" font-weight="600" fill="#991B1B">我已知晓 BIOS 更新需重启宿主机（BMC 仅复位 BMC），恢复后自动复检</text>
+
+  <line x1="48" y1="876" x2="596" y2="876" stroke="#EAECEF"/>
+  <rect x="48" y="894" width="94" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="95" y="913" text-anchor="middle" class="sans" font-size="12" fill="#374151">转故障排查</text>
+  <rect x="150" y="894" width="142" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="221" y="913" text-anchor="middle" class="sans" font-size="12" fill="#1F2937">豁免只读差继续压测</text>
+  <rect x="438" y="894" width="158" height="30" rx="8" fill="#0F1115"/>
+  <text x="517" y="913" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认更新可写项（含重启）</text>
+
+  <!-- ==================== RIGHT PURE UI: IN-CHAT TEMPLATE CRUD + BENCHMARK SEEDING (x=636, y=78, w=584, h=872) ==================== -->
+  <!-- TOP CARD: NEW IN-CHAT NATURAL LANGUAGE TEMPLATE CREATION / UPDATE CARD (x=636, y=78, w=584, h=420) -->
+  <rect x="636" y="78" width="584" height="420" rx="14" fill="#FFFFFF" stroke="#93C5FD" filter="url(#cardShadow)"/>
+  <text x="656" y="106" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">对话内创建 / 更新运维模板（严格约束在 Cluskit2-MCP 枚举）</text>
+  <line x1="636" y1="120" x2="1220" y2="120" stroke="#EAECEF"/>
+
+  <!-- User Natural Language Bubble -->
+  <rect x="706" y="134" width="494" height="34" rx="14" fill="#EDF3FE"/>
+  <text x="720" y="155" class="sans" font-size="12.5" fill="#0F1115">把 DCU 标准模板的 BMC 升到 2.18.0、RCCL 提到 185 GB/s，存为 v4 并绑 POD1</text>
+
+  <!-- Assistant Reply Bubble -->
+  <rect x="656" y="178" width="440" height="32" rx="12" fill="#F4F5F7"/>
+  <text x="670" y="198" class="sans" font-size="12" fill="#0F1115">已解析为 DCU 标准模板 v4 草案（所有字段均通过 Cluskit2 枚举校验）：</text>
+
+  <!-- Structured Template Diff Confirmation Table -->
+  <rect x="656" y="218" width="544" height="206" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="656" y="218" width="544" height="28" rx="10" fill="#F8FAFC"/>
+  <rect x="656" y="238" width="544" height="8" fill="#F8FAFC"/>
+  <line x1="656" y1="246" x2="1200" y2="246" stroke="#E5E7EB"/>
+  <text x="672" y="236" class="sans" font-size="11" font-weight="600" fill="#64748B">枚举字段 / 测项</text>
+  <text x="840" y="236" class="sans" font-size="11" font-weight="600" fill="#64748B">原值 (v3)</text>
+  <text x="954" y="236" class="sans" font-size="11" font-weight="600" fill="#64748B">新值 (v4)</text>
+  <text x="1186" y="236" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">生效影响</text>
+
+  <text x="672" y="274" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">BMCFirmware.bmc</text>
+  <text x="840" y="274" class="mono" font-size="11.5" fill="#64748B">2.14.0</text>
+  <text x="954" y="274" class="mono" font-size="11.5" font-weight="600" fill="#15803D">2.18.0</text>
+  <text x="1186" y="274" text-anchor="end" class="sans" font-size="11" fill="#B45309">仅复位 BMC</text>
+  <line x1="656" y1="288" x2="1200" y2="288" stroke="#F1F5F9"/>
+
+  <text x="672" y="316" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">RCCL BusBW 阈值</text>
+  <text x="840" y="316" class="mono" font-size="11.5" fill="#64748B">≥ 160 GB/s</text>
+  <text x="954" y="316" class="mono" font-size="11.5" font-weight="600" fill="#15803D">≥ 185 GB/s</text>
+  <text x="1186" y="316" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">标准 5 项枚举</text>
+  <line x1="656" y1="330" x2="1200" y2="330" stroke="#F1F5F9"/>
+
+  <text x="672" y="358" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">版本与自动绑定</text>
+  <text x="840" y="358" class="sans" font-size="11.5" fill="#64748B">保留 v3</text>
+  <text x="954" y="358" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">新建 v4 → 绑 POD1</text>
+  <text x="1186" y="358" text-anchor="end" class="sans" font-size="11" fill="#64748B">仅改模板不写节点</text>
+  <line x1="656" y1="374" x2="1200" y2="374" stroke="#F1F5F9"/>
+  <text x="672" y="402" class="sans" font-size="11" fill="#64748B">若用户输入 Cluskit2 不支持的自由脚本项，助手直接拒绝并列出合法枚举清单。</text>
+
+  <!-- Aligned Action Buttons h=30, y=444 -->
+  <rect x="656" y="444" width="136" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="724" y="463" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">存草稿去设置精修 ›</text>
+  <rect x="978" y="444" width="72" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1014" y="463" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">取消</text>
+  <rect x="1058" y="444" width="142" height="30" rx="8" fill="#0F1115"/>
+  <text x="1129" y="463" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">确认发布 v4 并绑定</text>
+
+  <!-- BOTTOM CARD: BENCHMARK SEEDING & 3-STEP DIFF WIZARD (x=636, y=512, w=584, h=438) -->
+  <rect x="636" y="512" width="584" height="438" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="656" y="542" class="sans" font-size="14" font-weight="700" fill="#0F1115">标杆采集建模板：从健康节点只读采集 → 差异勾选回填</text>
+  <line x1="636" y1="556" x2="1220" y2="556" stroke="#EAECEF"/>
+
+  <!-- Stepper -->
+  <rect x="656" y="572" width="156" height="28" rx="14" fill="#DCFCE7"/>
+  <text x="734" y="590" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#15803D">✓ 1. 选标杆 @p2c0</text>
+  <rect x="828" y="572" width="184" height="28" rx="14" fill="#0F1115"/>
+  <text x="920" y="590" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#FFFFFF">2. 与当前草稿差异勾选</text>
+  <rect x="1028" y="572" width="172" height="28" rx="14" fill="#F1F5F9"/>
+  <text x="1114" y="590" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">3. 发布并同步台账</text>
+
+  <!-- Diff Table -->
+  <rect x="656" y="614" width="544" height="218" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="656" y="614" width="544" height="28" rx="10" fill="#F8FAFC"/>
+  <rect x="656" y="634" width="544" height="8" fill="#F8FAFC"/>
+  <line x1="656" y1="642" x2="1200" y2="642" stroke="#E5E7EB"/>
+  <text x="692" y="632" class="sans" font-size="11.5" font-weight="600" fill="#64748B">配置 / 基准项</text>
+  <text x="876" y="632" class="sans" font-size="11.5" font-weight="600" fill="#64748B">当前草稿原值</text>
+  <text x="1016" y="632" class="sans" font-size="11.5" font-weight="600" fill="#64748B">标杆采集新值</text>
+
+  <text x="672" y="672" class="sans" font-size="12" fill="#0F1115">☑  BMC 固件 (仅复位)</text>
+  <text x="876" y="672" class="mono" font-size="11.5" fill="#64748B">2.14.0</text>
+  <text x="1016" y="672" class="mono" font-size="11.5" font-weight="600" fill="#15803D">2.18.0（推荐采用）</text>
+  <line x1="656" y1="686" x2="1200" y2="686" stroke="#F1F5F9"/>
+
+  <text x="672" y="716" class="sans" font-size="12" fill="#0F1115">☑  DCU 驱动 (需重启)</text>
+  <text x="876" y="716" class="mono" font-size="11.5" fill="#64748B">6.1.8</text>
+  <text x="1016" y="716" class="mono" font-size="11.5" font-weight="600" fill="#15803D">6.2.1（推荐采用）</text>
+  <line x1="656" y1="730" x2="1200" y2="730" stroke="#F1F5F9"/>
+
+  <text x="672" y="760" class="sans" font-size="12" fill="#0F1115">☑  RCCL 达标阈值</text>
+  <text x="876" y="760" class="mono" font-size="11.5" fill="#64748B">160 GB/s</text>
+  <text x="1016" y="760" class="mono" font-size="11.5" font-weight="600" fill="#15803D">185 GB/s（95% 裕度）</text>
+  <line x1="656" y1="774" x2="1200" y2="774" stroke="#F1F5F9"/>
+
+  <text x="672" y="804" class="sans" font-size="12" fill="#B45309">☐  bmc_snmptrap</text>
+  <text x="876" y="804" class="mono" font-size="11.5" fill="#475569">10.10.0.101</text>
+  <text x="1016" y="804" class="sans" font-size="11.5" fill="#B45309">空值（默认不覆盖）</text>
+
+  <text x="656" y="862" class="sans" font-size="11.5" fill="#15803D">发布后双向同步至「设置 → 基线与组合模板」及「统一资源台账」模板预览。</text>
+
+  <line x1="656" y1="876" x2="1200" y2="876" stroke="#EAECEF"/>
+  <rect x="976" y="894" width="78" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1015" y="913" text-anchor="middle" class="sans" font-size="12" fill="#374151">上一步</text>
+  <rect x="1062" y="894" width="138" height="30" rx="8" fill="#0F1115"/>
+  <text x="1131" y="913" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">写入选中的 3 项改动</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1240..1512) ==================== -->
+  <rect x="1240" y="78" width="272" height="872" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1258" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1258" y1="118" x2="1494" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1270" cy="156" r="10" fill="#2563EB"/>
+  <text x="1270" y="160" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1288" y="160" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">新增对话内创建/更新模板</text>
+  <text x="1260" y="182" class="sans" font-size="11.5" fill="#475569">支持直接用自然语言创建、修改或</text>
+  <text x="1260" y="200" class="sans" font-size="11.5" fill="#475569">升级组合模板版本；宿主强校验字</text>
+  <text x="1260" y="218" class="sans" font-size="11.5" fill="#475569">段必须落在 Cluskit2-MCP 合法枚举</text>
+  <text x="1260" y="236" class="sans" font-size="11.5" fill="#475569">内，经差异卡确认后发布。</text>
+
+  <circle cx="1270" cy="360" r="10" fill="#2563EB"/>
+  <text x="1270" y="364" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1288" y="364" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">区分 BMC 复位与 BIOS 重启</text>
+  <text x="1260" y="386" class="sans" font-size="11.5" fill="#475569">严格对齐 Cluskit2-MCP 源码：</text>
+  <text x="1260" y="404" class="sans" font-size="11.5" fill="#475569">• BMC 固件仅复位 BMC（主机不停）</text>
+  <text x="1260" y="422" class="sans" font-size="11.5" fill="#475569">• BIOS / 驱动更新需重启宿主机</text>
+
+  <circle cx="1270" cy="570" r="10" fill="#2563EB"/>
+  <text x="1270" y="574" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1288" y="574" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">标杆回填与台账双向同步</text>
+  <text x="1260" y="596" class="sans" font-size="11.5" fill="#475569">支持从健康节点只读采集并逐项差</text>
+  <text x="1260" y="614" class="sans" font-size="11.5" fill="#475569">异勾选；异常空值默认不勾选，发</text>
+  <text x="1260" y="632" class="sans" font-size="11.5" fill="#475569">布后在资源台账实时可见。</text>
+
+  <path d="M1240 156 L1204 260" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1240 570 L1204 672" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

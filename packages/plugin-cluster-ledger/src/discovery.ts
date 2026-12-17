@@ -1,3 +1,4 @@
+import {discoveryPreviewIn,projectRunIn} from '@cluskit/plugin-ops-store'
 import {isIP} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
 import {createCronScheduleRecord,resolveCronOccurrence,ScheduleId} from '@deepseek-ai/dsh-schedule'
@@ -70,6 +71,7 @@ export class DiscoveryService {
  constructor(private store:Store,private provider:Provider,private identity:Pick<AssetIdentity,'ingestIn'>,private time:()=>number=Date.now){}
  savePlan(input:DiscoveryPlanInput,settle?:(d:Tx)=>void){
    const {planId:id=randomUUID(),name,connectionId,sourceKind,scope,cronExpr,timezone,misfirePolicy,revision,enabled=true,review}=input
+   if(id.startsWith('once:'))fail('one_time_discovery_only')
    if(!validId(id)||!validId(connectionId)||typeof name!=='string'||!name.trim()||name.length>120||typeof cronExpr!=='string'||cronExpr.length>160||typeof timezone!=='string'||timezone.length>80||
       !['skip','catch_up_once'].includes(misfirePolicy)||typeof enabled!=='boolean'||!record(review)||Object.keys(review).length!==4||!finite(review.revision)||review.revision<1||!grant(review.discoverDigest)||!grant(review.statusDigest)||!grant(review.streamDigest))fail('invalid_discovery_plan')
    discoveryArgs(sourceKind,scope)
@@ -105,6 +107,7 @@ export class DiscoveryService {
    if(native)return this.savePlan({...input,connectionId:selection.connectionId,review:known},settle)
    if(selection.resultMapping==='cluskit2')fail('invalid_discovery_fast_path')
    const {planId:id=randomUUID(),name,sourceKind,scope,cronExpr,timezone,misfirePolicy,revision,enabled=true}=input
+   if(id.startsWith('once:'))fail('one_time_discovery_only')
    if(!validId(id)||typeof name!=='string'||!name.trim()||name.length>120||typeof cronExpr!=='string'||cronExpr.length>160||
     typeof timezone!=='string'||timezone.length>80||!['skip','catch_up_once'].includes(misfirePolicy)||typeof enabled!=='boolean')fail('invalid_discovery_plan')
    discoveryArgs(sourceKind,scope)
@@ -178,7 +181,7 @@ export class DiscoveryService {
    try{this.verifyPlan(plan);return true}catch{return false}
  }
  listPlans(){
-   return this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans ORDER BY name,id').all().map(p=>{
+   return this.store.readTx(d=>d.prepare("SELECT * FROM discovery_plans WHERE id NOT LIKE 'once:%' ORDER BY name,id").all().map(p=>{
      const generic=genericBinding(d,p),binding=generic??planBinding(p),g=generic?planRow(d,String(p.id)):nativeReview(d,String(p.id))
      const review=generic?undefined:planBinding(p)
      return {planId:String(p.id),name:String(p.name),connectionId:binding.connectionId,sourceKind:binding.kind,scope:binding.scope,revision:Number(p.revision),
@@ -187,7 +190,27 @@ export class DiscoveryService {
        cronExpr:String(p.cron_expr),timezone:String(p.timezone),misfirePolicy:p.misfire_policy,enabled:p.enabled===1,nextScheduledAt:p.cursor_at_utc}
    }))
  }
+ scanOnce(session:string,taskId:string,digest:string,generation:number){
+   const pin=this.store.readTx(d=>discoveryPreviewIn(d,session,taskId))
+   if(pin.digest!==digest)fail('discovery_preview_stale')
+   const scope={targets:pin.targets},now=this.time(),key='once:'+taskId
+   discoveryArgs('inband_ssh',scope)
+   this.provider.discoveryCatalog({connectionId:pin.connectionId,...pin.review})
+   const lease=this.store.writeTx(d=>{
+    if(current(d).recovery_generation!==generation||current(d).recovery_quarantine!==0||discoveryPreviewIn(d,session,taskId).digest!==digest)fail('discovery_preview_stale')
+    if(d.prepare('SELECT 1 FROM discovery_scan_leases WHERE request_key=?').get(key))fail('pending_original_scan')
+    // A disabled parent satisfies the occurrence FK; it has no schedule or cursor.
+    d.prepare(`INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at)
+     VALUES(?, '一次性发现','inband_ssh',?,?,'','UTC','skip',0,?)`).run(key,pin.connectionId,JSON.stringify({scope,review:pin.review,epochs:pin.epochs,bindingRevision:pin.bindingRevision,session}),now)
+    const result=this.claim(d,d.prepare(planSql).get(key)!,now,key,now)
+    d.prepare("UPDATE tasks SET status='active',status_reason='running',updated_at=? WHERE id=?").run(now,taskId)
+    return result
+   })
+   if(this.store.controlPlane?.role!=='ui')this.run(String(lease.lease_id),()=>this.dispatch(lease))
+   return this.project(lease)
+ }
  scanNow(input:ScanNowInput){
+   if(input.planId?.startsWith('once:'))fail('one_time_discovery_only')
    if(!validId(input.planId)||!validId(input.requestKey)||input.requestKey.startsWith('schedule:'))fail('invalid_discovery_request')
    const now=this.time()
    const p=this.store.readTx(d=>d.prepare(planSql).get(input.planId))??fail('unknown_discovery_plan')
@@ -437,18 +460,25 @@ export class DiscoveryService {
      }
      const targets=generic.scope?.targets
      const batch=generic.kind==='inband_ssh'&&String(l.request_key).startsWith('reviewed-plan:')&&Array.isArray(targets)&&targets.length>1
+     const once=String(l.request_key).startsWith('once:')
      const receipt=batch?reviewedBatchReceipt(events,state,String(l.provider_id),id,job!,targets):
        discoveryReceipt(events,state,String(l.provider_id),id)
+     if(once&&(!targets||receipt.observations.some(o=>!discoveryAddressInScope({targets},o.address??'',o.hostname))))fail('discovery_scope_mismatch')
      const now=this.time()
      this.store.writeTx(d=>{
        const snapshot=d.prepare(leaseSql).get(id)
        if(!snapshot||snapshot.version!==version||snapshot.remote_scan_id!==job||snapshot.settled_at!==null)fail('stale_discovery_lease')
        const runtime=current(d)
        if(batch&&snapshot!.binding_json!==l.binding_json)fail('discovery_scope_mismatch')
-       const registered=this.identity.ingestIn(d,{batchId:id,observations:receipt.observations,receivedAt:now,allowEnrichment:runtime.recovery_quarantine===0&&runtime.recovery_generation===l.generation})
+       const registered=this.identity.ingestIn(d,{batchId:id,observations:receipt.observations,receivedAt:now,allowEnrichment:!once&&runtime.recovery_quarantine===0&&runtime.recovery_generation===l.generation})
        this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
        d.prepare('UPDATE discovery_occurrences SET status=?,reason=?,observation_count=?,finished_at=? WHERE lease_id=?').run(receipt.success?'completed':'failed',receipt.reason,registered.observationCount,now,id)
+       if(once&&runtime.recovery_generation===l.generation&&runtime.recovery_quarantine===0){
+        const taskId=String(l.request_key).slice(5)
+        const updated=d.prepare("UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run'").run(receipt.success?'waiting_user':'interrupted',receipt.success?'discovery_result':'run_failed',now,taskId)
+        if(updated.changes)projectRunIn(d,taskId,(receipt.success?receipt.reason==='partial_results'?'部分目标发现成功':'已收到发现结果':'远端发现未成功')+`，共 ${registered.observationCount} 条观察记录。未自动纳管。`,now)
+       }
        if(Object.hasOwn(generic,'originGeneration'))retainNativeReceiptIn(d,id,events,state)
      })
    }catch(e){

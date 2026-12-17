@@ -155,7 +155,7 @@ it('binds actual Worker identity, freezes its manifest, and charges the existing
 
 it('exposes authenticated ack and handback through the actual native model tool schema while keeping unrelated tools blocked',async()=>{
  const h=await fixture(),claim=h.create()
- h.options.tools=['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback']
+ h.options.tools=['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_platform']
  const subject=await h.agent(claim)
  await h.deliver(subject,claim)
  expect(h.requests).toHaveLength(1)

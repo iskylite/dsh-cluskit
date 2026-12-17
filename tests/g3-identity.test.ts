@@ -71,6 +71,18 @@ describe('G3 discovery identities and admission', () => {
     ])
   })
 
+  it('requires explicit selection and evidence for forced manual MAC admission', () => {
+    const { stage, service } = fixture()
+    const batch = stage('force-mac', Array.from({ length: 13 }, (_, i) => sample({ permanentMacs: Array.from({ length: i < 4 ? 2 : 4 }, (_, j) => nic(`00:11:22:33:4${j}:${10+i}`)), address: `192.0.2.${i+1}` })))
+    expect(batch.items[0]).toMatchObject({ forceEligible: true })
+    const request = { ...batch, force: true, requestKey: 'force-one', candidateIds: batch.items.map(item => item.candidateId) }
+    expect(() => service.admitBatch(request)).toThrow()
+    const confirmed = { ...request, reason: 'rack A checked' }
+    const result = service.admitBatch(confirmed)
+    expect(result.items.filter(item => item.status === 'admitted')).toHaveLength(13)
+    expect(service.admitBatch(confirmed)).toEqual(result)
+  })
+
   it('defers a lone permanent MAC, permits corroborated physical MAC and stops MAC-only moves', () => {
     const { db, stage, service } = fixture()
     const o = sample({ permanentMac: nic(), address: '192.0.2.8' })

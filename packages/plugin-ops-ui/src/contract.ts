@@ -23,6 +23,8 @@ export interface TaskItem {
  anchorMessageId?:string
  updatedAt:number
  progress?:{kind:'incident';step:number}|{kind:'benchmark';completed:number;total:number}
+ onceResult?:import('./dock-discovery.ts').OnceResult
+ discoveryStage?:'review'|'waiting'|'ready'|'settled'
  worker?:{state:string;summary:string}
  children:TaskChild[]
 }

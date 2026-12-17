@@ -14,14 +14,14 @@ import type {SessionPanelActivityItem} from '@deepseek-ai/dsh-client-ui-session-
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
-import {taskName, AssistantStore, UiCallError, assistantOnly, watchDisplayRetirement, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {taskName,failedTask, AssistantStore, UiCallError, assistantOnly, watchDisplayRetirement, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
 import {installNewSessionNavigation} from './session-navigation.tsx'
 import {installAssistantMenu} from './assistant-menu.ts'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
 import {HomeSuggestions,referenceTask,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
 import {toolEligibility,type ConnectionRow} from './settings-mcp-model.ts'
-import {mountAssistantFrame,assistantTitle} from './assistant-frame.tsx'
+import {mountAssistantFrame,assistantTitle,type AssistantComposerEntry} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
 import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
 import {installDock} from './dock.tsx'
@@ -182,12 +182,11 @@ function TaskDock({store,locator}:Shared){
  const s=useData(store),[expand,setExpand]=useState(false),[message,setMessage]=useState<string|null>(null)
  const dock=useRef<HTMLElement>(null)
  const items=s.data?.items??[]
- const rows=items.map(task=>({task,badge:taskLabel(task)}))
- const accepted=rows.filter(row=>row.badge.tone==='green'&&row.task.accepted).length
+ const rows=items.filter(task=>!failedTask(task)&&!task.onceResult&&!(task.status==='completed'&&(task.accepted||task.reason==='accepted'))).map(task=>({task,badge:taskLabel(task)}))
  const done=rows.filter(row=>row.badge.tone==='green'&&!row.task.accepted).length
  const active=rows.filter(row=>row.badge.tone==='blue').length
  const pending=rows.filter(row=>row.badge.tone==='gray'&&row.task.status!=='cancelled'&&row.task.controlIntent!=='stop').length
- const progress=[accepted&&`${accepted} 已验收`,done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
+ const progress=[done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
  const extra=new Map<string,number>()
  for(const {task,badge} of rows){
   if(badge.tone==='amber'||badge.tone==='red'||(badge.tone==='gray'&&(task.status==='cancelled'||task.controlIntent==='stop'))){
@@ -301,23 +300,23 @@ export function apply(ctx:Context){
    'inputId' in source&&typeof source.inputId==='string'?source.inputId:null,
  },({matched})=><MessageProgress inputId={matched}/>)),'cluskit: progress below each assistant input')
  const locator=createLocator(),shared={store,call,locator}
- ctx.effect(()=>slots.inject('conversation.composer',()=>slots.register({
-  name:'conversation.composer',priority:100,
-  children:{'cluskit.conversation.composer.bar':{kind:'single',scope:'session-maybe'}},
+ const assistantComposer:AssistantComposerEntry={
   select:({sessionId,pendingInteraction}:ComposerChainProps)=>
    !pendingInteraction&&sessionId&&ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&
    store.snapshot().current===sessionId?sessionId:null,
- },({matched:sessionId,session,useConversation,renderSlot})=>{
-  const active=useConversation(c=>c.activeTargets.size>0)
-  const hero=Boolean(session?.blank&&!active&&!session.promptAttempted&&!session.running)
-  return <HomeSuggestions.Provider value={hero?fill=><HomeHints key={sessionId} store={store} connection={ctx.get('connection') as unknown as ConnectionHandle} fill={fill}/>:null}>
-   <div className="cluskit-composer-stack" data-cluskit-session-ui>
-    {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={28}/>{assistantTitle}</div>}
-    <Recovery {...shared}/>
-    <TaskDock {...shared}/>
-    {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
-   </div>
-  </HomeSuggestions.Provider>})),'cluskit: assistant native InputBar')
+  component:(({matched:sessionId,session,useConversation,renderSlot}:PropsRuntime<'conversation.composer'>&{matched:string}&PropsRenderSlots<'cluskit.conversation.composer.bar'>)=>{
+   const active=useConversation(c=>c.activeTargets.size>0)
+   const hero=Boolean(session?.blank&&!active&&!session.promptAttempted&&!session.running)
+   return <HomeSuggestions.Provider value={hero?fill=><HomeHints key={sessionId} store={store} connection={ctx.get('connection') as unknown as ConnectionHandle} fill={fill}/>:null}>
+    <div className="cluskit-composer-stack" data-cluskit-session-ui>
+     {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={28}/>{assistantTitle}</div>}
+     <Recovery {...shared}/>
+     <TaskDock {...shared}/>
+     {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
+    </div>
+   </HomeSuggestions.Provider>
+  }) as AssistantComposerEntry['component'],
+ }
  const reconcile=()=>{
   if(!assistantOnly(store.snapshot()))locator.clear()
  }
@@ -359,11 +358,9 @@ export function apply(ctx:Context){
    try{
     await ref.ready
     guard.throwIfAborted()
-    // Keep the hidden overlay fallback InputBar dormant so our visible native InputBar
-    // is the sole active owner of the Lexical editor, keymap, paste and file picker.
-    conversation.blocks.set(id,{reason:'cluskit-assistant'})
     const releaseFrame=mountAssistantFrame(slots,ctx.sidebarRight,call,store,activityDock,
-     {drafts,store,conversation,call,policy:<Policy {...shared}/>,relay:<RelaySwitch control={relay}/>})
+     {drafts,store,conversation,call,policy:<Policy {...shared}/>,relay:<RelaySwitch control={relay}/>},
+     assistantComposer)
     const releaseDetails=details.bind(ref)
     // A verified rebind retires only this display. Reveal its original
     // history in DSH's ordinary workspace, never another assistant's draft.
@@ -372,7 +369,7 @@ export function apply(ctx:Context){
      ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL&&details.mounted.getSnapshot()===id&&
      sessions.binding(id)===binding&&connection.state.getSnapshot()==='connected',
      ()=>ctx.uiWorkspace.openSession(id))
-    unbind=()=>{stop();releaseDetails();releaseFrame();conversation.blocks.set(id,undefined)}
+    unbind=()=>{stop();releaseDetails();releaseFrame()}
     store.opened(sessionId)
     store.select(sessionId)
     return ref

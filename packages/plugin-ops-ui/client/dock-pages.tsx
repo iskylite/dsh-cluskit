@@ -331,7 +331,7 @@ function TaskSummaryControls({b,o,current,ctl,extraRows,afterFields,extraActions
    <Button variant="outline" size="sm" disabled={!b.resume||b.synchronizing} onClick={b.resume}>在对话中引用续办</Button>
    <Button variant="outline" size="sm" onClick={b.locate}>定位原消息</Button>
    {b.locateActivity&&<Button variant="outline" size="sm" onClick={b.locateActivity}>定位到轨迹</Button>}
-   {o.discovery&&o.discovery.state!=='blocked'&&<Button variant="outline" size="sm" disabled={b.synchronizing||b.quarantined} onClick={()=>b.open('cluskit-asset-topology')}>核对资产发现计划</Button>}
+   {o.task.kind!=='general'&&o.discovery&&o.discovery.state!=='blocked'&&<Button variant="outline" size="sm" disabled={b.synchronizing||b.quarantined} onClick={()=>b.open('cluskit-asset-topology')}>核对资产发现计划</Button>}
    {extraActions}</div>
   {o.discovery?.state==='blocked'&&<Info>没有匹配的计划。{o.discovery.reason==='version'?'版本不符，请先核对已保存的计划版本。':o.discovery.reason==='scope'?'目标不符，请列出已审核计划清单中的全部目标，不要增减。':o.discovery.reason==='format'?'请写明计划名称、版本和完整目标。':'请核对名称、版本、已审来源和定时状态。'}定时停用时，请说「第 N 版单次核对资产 目标」。批量仅支持 2 至 10 个 IPv4 地址，用顿号分隔。未发起新发现。</Info>}
   {ctl.busy&&o.task.kind==='general'&&<Info>正在核对任务状态，暂不能停止。</Info>}
@@ -389,6 +389,7 @@ function Overview({b,o,refresh,openSection,label,hasJobsTab=true}:{b:DockBase;o:
   {hasJobsTab&&<div className="cluskit-dock-actions">
    <Button variant="outline" size="sm" onClick={()=>openSection('作业对账与锁')}>查看作业对账</Button>
   </div>}
+  <TaskRuntimeSection b={b} o={o} refresh={refresh} current={current} runtimeCall={runtimeCall}/>
   <Box title="事项摘要与当前阶段" aside={<>{label.secondary&&<Tag label={label.secondary} tone="amber"/>}</>}>
    <TaskSummaryControls b={b} o={o} current={current} ctl={ctl}
     extraRows={o.asset?[['影响资产',o.asset.name],['当前状态',<AssetTag state={o.asset.state}/>]]:undefined}
@@ -408,7 +409,6 @@ function Overview({b,o,refresh,openSection,label,hasJobsTab=true}:{b:DockBase;o:
     ['下一步','仅按原作业编号查回执，不重新派发。'],
    ]}/>
   </Box>}
-  <TaskRuntimeSection b={b} o={o} refresh={refresh} current={current} runtimeCall={runtimeCall}/>
   {o.incident&&<Incident key={o.incident.id} b={b} o={o} i={o.incident} refresh={refresh}/>}
  </>
 }
@@ -1410,17 +1410,23 @@ export function DockGeneralTaskPage({b,overview,onRefresh}:{b:DockBase;overview?
    <SegmentedTabs size="sm" label="通用任务详情" className="cluskit-dock-nav" value={tab} onChange={setTab} items={tabs}/>
    <div role="tabpanel" id={panelId} aria-labelledby={id+'-g'+generalTabNames.indexOf(tab)}>
     {tab==='概览与进展'&&<>
+     {o.onceResult&&<Box title="一次性资产发现 · 已处理">
+      <p>候选 {o.onceResult.total} 台 · 已纳管 {o.onceResult.admitted} 台 · 暂缓 {o.onceResult.deferred} 台</p>
+      <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-asset-topology')}>查看资产拓扑</Button>
+     </Box>}
+     {o.discovery&&o.discovery.state!=='blocked'&&<Box title="资产发现进展">
+      <p>{o.discovery.name} · 第 {o.discovery.revision} 版</p>
+      {'counts' in o.discovery&&<p>候选 {o.discovery.counts.total} 台 · 已纳管 {o.discovery.counts.admitted} 台 · 暂缓 {o.discovery.counts.deferred} 台</p>}
+      {o.discovery.state==='settled'&&<p>候选已处理。如仍有待答复的问题，请在下方补充处理意见。</p>}
+      <Button variant="primary" size="sm" disabled={current.synchronizing||current.quarantined} onClick={()=>current.open('cluskit-asset-topology')}>{o.discovery.state==='ready'?'复核发现候选':o.discovery.state==='review'?'核对资产发现计划':'查看发现结果'}</Button>
+     </Box>}
+     <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
      {o.execution&&<Box title="触发与授权">
       <Fields rows={[['触发来源',o.execution.triggerLabel],['执行依据',o.execution.basisLabel],['目标范围',o.execution.scopeLabel]]}/>
      </Box>}
      <Box title="事项摘要与控制" aside={heading.label.secondary&&<Tag label={heading.label.secondary} tone="amber"/>}>
       <TaskSummaryControls b={current} o={o} current={task} ctl={ctl} extraRows={[['任务类型','通用任务（非固定领域）']]}/>
      </Box>
-     <Box title="受托目标与执行过程">
-      <Info>通用任务按对话委托或只读查询推进，不加载配置/固件/压测/交付等专精空壳页签。</Info>
-      <Fields rows={[['当前状态',o.task.reason||o.task.status],['引用目标',<code>{b.target.taskId}</code>]]}/>
-     </Box>
-     <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
     </>}
     {tab==='产出与报告'&&<Box title="摘要与可校验产出">
      <Info>任务产出的 Markdown / CSV 报告与可校验工作区文件均在此处集中管理。</Info>

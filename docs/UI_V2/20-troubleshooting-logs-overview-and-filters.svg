@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 990" width="1560" height="990">
+  <defs>
+    <filter id="winShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="990" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 20 全局轨迹与独立右栏「步骤详情」Tab（单步报错红框置顶诊断 · 与「任务详情」严格分流互链）</text>
+  <rect x="28" y="46" width="136" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="96" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：轨迹 + 独立右栏</text>
+  <rect x="172" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="242" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI WINDOW (x=28, y=78, w=1208, h=884) ==================== -->
+  <g filter="url(#winShadow)">
+    <rect x="28" y="78" width="1208" height="884" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <clipPath id="trajClip">
+    <rect x="28" y="78" width="1208" height="884" rx="14"/>
+  </clipPath>
+
+  <g clip-path="url(#trajClip)">
+    <!-- LEFT PANE: NATIVE CENTER TRAJECTORY (x=28..812, w=784) -->
+    <!-- Native DSH Topbar Row 1 -->
+    <text x="52" y="105" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">运维助手</text>
+    <rect x="424" y="88" width="218" height="26" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="436" y="105" class="sans" font-size="11.5" fill="#94A3B8">搜索轨迹 / 节点 @p1c3 / 错误…</text>
+    <g transform="translate(656, 87)">
+      <rect x="0" y="2" width="74" height="24" rx="12" fill="#EEF4FF" stroke="#BFDBFE"/>
+      <circle cx="14" cy="14" r="3.5" fill="#2563EB"/>
+      <text x="24" y="18" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">任务 2</text>
+      <circle cx="94" cy="14" r="1.3" fill="#61666B"/>
+      <circle cx="99" cy="14" r="1.3" fill="#61666B"/>
+      <circle cx="104" cy="14" r="1.3" fill="#61666B"/>
+      <rect x="122" y="7.5" width="14" height="13" rx="2.5" fill="none" stroke="#0F1115" stroke-width="1.35"/>
+      <line x1="131" y1="7.5" x2="131" y2="20.5" stroke="#0F1115" stroke-width="1.25"/>
+    </g>
+
+    <!-- Native DSH Topbar Row 2: 对话 | 轨迹 (Active!) -->
+    <text x="52" y="133" class="sans" font-size="12.5" font-weight="500" fill="#64748B">对话</text>
+    <text x="96" y="133" class="sans" font-size="12.5" font-weight="700" fill="#1D4ED8">轨迹</text>
+    <rect x="96" y="140" width="26" height="2" rx="1" fill="#1D4ED8"/>
+    <rect x="132" y="119" width="56" height="18" rx="9" fill="#F1F5F9"/>
+    <text x="160" y="132" text-anchor="middle" class="sans" font-size="10" fill="#475569">只读审计</text>
+    <line x1="28" y1="142" x2="812" y2="142" stroke="#EAECEF"/>
+
+    <!-- 5-Dimension Filter Row (h=28, y=154) -->
+    <rect x="44" y="154" width="118" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="103" y="172" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">时间：全部 ▾</text>
+    <rect x="168" y="154" width="132" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="234" y="172" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">任务/节点：全部 ▾</text>
+    <rect x="306" y="154" width="114" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="363" y="172" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">来源：全部 ▾</text>
+    <rect x="426" y="154" width="114" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="483" y="172" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">模块：全部 ▾</text>
+    <rect x="546" y="154" width="146" height="28" rx="7" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <text x="619" y="172" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#DC2626">状态：异常优先 ▾</text>
+    <rect x="700" y="154" width="94" height="28" rx="7" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="747" y="172" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">重置筛选</text>
+
+    <!-- Upward pagination bar -->
+    <rect x="44" y="192" width="750" height="26" rx="7" fill="#F8FAFC"/>
+    <text x="419" y="209" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">↑ 上翻按游标加载更早 50 条（点击任意行在右侧栏打开独立「步骤详情」Tab）</text>
+
+    <!-- Clean Structured Log Table (x=44, y=228, w=750, h=606) -->
+    <rect x="44" y="228" width="750" height="606" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="44" y="228" width="750" height="30" rx="10" fill="#F8FAFC"/>
+    <rect x="44" y="250" width="750" height="8" fill="#F8FAFC"/>
+    <line x1="44" y1="258" x2="794" y2="258" stroke="#E5E7EB"/>
+    <text x="58" y="247" class="sans" font-size="11.5" font-weight="600" fill="#64748B">时间</text>
+    <text x="142" y="247" class="sans" font-size="11.5" font-weight="600" fill="#64748B">模块 / 来源</text>
+    <text x="256" y="247" class="sans" font-size="11.5" font-weight="600" fill="#64748B">步骤摘要与关联对象</text>
+    <text x="778" y="247" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#64748B">状态</text>
+
+    <!-- Row 1: Unlinked MCP AI Domain Sync Failure (RED!) -->
+    <rect x="45" y="259" width="748" height="58" fill="#FFF7F7"/>
+    <text x="58" y="284" class="mono" font-size="11" fill="#991B1B">09:26:11</text>
+    <text x="142" y="284" class="sans" font-size="11.5" font-weight="600" fill="#DC2626">MCP 同步</text>
+    <text x="256" y="284" class="sans" font-size="12" font-weight="600" fill="#991B1B">AI 域识别失败 · HTTP 429 请求限流（prometheus-slurm-mcp）</text>
+    <text x="256" y="304" class="sans" font-size="11" fill="#B91C1C">未关联任务 · 8/8 工具已入通用域 · 点击查看完整模型诊断</text>
+    <rect x="710" y="272" width="68" height="20" rx="10" fill="#DC2626"/>
+    <text x="744" y="286" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#FFFFFF">未能处理</text>
+    <line x1="44" y1="317" x2="794" y2="317" stroke="#FECACA"/>
+
+    <!-- Row 2: L1 Main Assistant Proposal -->
+    <text x="58" y="346" class="mono" font-size="11" fill="#64748B">09:30:02</text>
+    <text x="142" y="346" class="sans" font-size="11.5" fill="#1D4ED8">主助手 L1</text>
+    <text x="256" y="346" class="sans" font-size="12" fill="#0F1115">意图分解 · 新建串行 TaskFlow「POD1 配置与压测」</text>
+    <rect x="714" y="332" width="64" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="746" y="346" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">已提交</text>
+    <line x1="44" y1="366" x2="794" y2="366" stroke="#F1F5F9"/>
+
+    <!-- Row 3: Policy Guard -->
+    <text x="58" y="396" class="mono" font-size="11" fill="#64748B">09:30:22</text>
+    <text x="142" y="396" class="sans" font-size="11.5" fill="#B45309">策略护栏</text>
+    <text x="256" y="396" class="sans" font-size="12" fill="#0F1115">拦截写操作 clusconf_update（自动审查）→ 用户已批准</text>
+    <rect x="714" y="382" width="64" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="746" y="396" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">已放行</text>
+    <line x1="44" y1="416" x2="794" y2="416" stroke="#F1F5F9"/>
+
+    <!-- Row 4: SELECTED FAILED TASK STEP! (Demonstrates opening independent Step Detail Tab even when taskId exists!) -->
+    <rect x="45" y="417" width="748" height="66" fill="#FEF2F2" stroke="#2563EB" stroke-width="1.5"/>
+    <rect x="45" y="417" width="4" height="66" fill="#DC2626"/>
+    <text x="58" y="444" class="mono" font-size="11" font-weight="700" fill="#991B1B">09:33:45</text>
+    <text x="142" y="444" class="sans" font-size="11.5" font-weight="700" fill="#DC2626">MCP 工具</text>
+    <text x="256" y="444" class="sans" font-size="12" font-weight="700" fill="#991B1B">clusconf_update · @p1c3 BIOS 重启后 180s SSH 未恢复</text>
+    <text x="256" y="466" class="sans" font-size="11" fill="#7F1D1D">所属任务：POD1 配置与固件更新（Worker-2）· 7/8 成功 · 选中查看右侧完整报错 ›</text>
+    <rect x="710" y="432" width="68" height="20" rx="10" fill="#DC2626"/>
+    <text x="744" y="446" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#FFFFFF">未能处理</text>
+    <line x1="44" y1="484" x2="794" y2="484" stroke="#F1F5F9"/>
+
+    <!-- Row 5: Controlled Subagent -->
+    <text x="58" y="514" class="mono" font-size="11" fill="#64748B">09:34:05</text>
+    <text x="142" y="514" class="sans" font-size="11.5" fill="#475569">Subagent</text>
+    <text x="256" y="514" class="sans" font-size="12" fill="#0F1115">Worker-2 派发只读子智能体复检 p1c0..p1c7（7 台通过）</text>
+    <rect x="714" y="500" width="64" height="20" rx="10" fill="#FEF3C7"/>
+    <text x="746" y="514" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">部分成功</text>
+    <line x1="44" y1="534" x2="794" y2="534" stroke="#F1F5F9"/>
+
+    <!-- Row 6: Late Receipt -->
+    <text x="58" y="564" class="mono" font-size="11" fill="#64748B">09:35:12</text>
+    <text x="142" y="564" class="sans" font-size="11.5" fill="#15803D">远端回执</text>
+    <text x="256" y="564" class="sans" font-size="12" fill="#0F1115">迟到回执追加 · 作业 #job-7821 完成（实际 09:34:55）</text>
+    <rect x="714" y="550" width="64" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="746" y="564" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">成功</text>
+
+    <!-- Bottom floating pill + counts -->
+    <rect x="288" y="848" width="264" height="30" rx="15" fill="#0F1115"/>
+    <text x="420" y="867" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">↓ 新增 2 条记录 · 回到最新</text>
+    <text x="44" y="924" class="sans" font-size="11.5" fill="#64748B">已加载 50 条  ·  本屏可见 6 条  ·  全部匹配 128 条（独立统计）</text>
+
+    <!-- ==================== RIGHT DOCKKIT PANE: INDEPENDENT "STEP DETAIL" TAB (x=812..1236, w=424) ==================== -->
+    <line x1="812" y1="78" x2="812" y2="962" stroke="#EAECEF"/>
+    <rect x="812" y="78" width="424" height="884" fill="#FFFFFF"/>
+
+    <!-- Native 38px DSH DockKit Framework Topbar (Shows TWO DISTINCT TABS: 步骤详情 vs 任务详情!) -->
+    <rect x="822" y="84" width="146" height="26" rx="7" fill="#FEF2F2" stroke="#FECACA"/>
+    <text x="895" y="101" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#991B1B">步骤 · clusconf_update ×</text>
+    <text x="984" y="101" class="sans" font-size="11.5" fill="#64748B">任务 · POD1 串行流</text>
+    <!-- Native 3 Framework Right Icons -->
+    <rect x="1156" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <line x1="1162.5" y1="90" x2="1162.5" y2="103" stroke="#64748B" stroke-width="1.1"/>
+    <rect x="1180" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <rect x="1204" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <line x1="1212" y1="90" x2="1212" y2="103" stroke="#64748B" stroke-width="1.1"/>
+    <line x1="812" y1="116" x2="1236" y2="116" stroke="#EAECEF"/>
+
+    <!-- Step Header -->
+    <text x="830" y="144" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">步骤详情（单步取证与报错诊断）</text>
+    <rect x="1148" y="128" width="68" height="20" rx="10" fill="#DC2626"/>
+    <text x="1182" y="142" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#FFFFFF">未能处理</text>
+    <text x="830" y="164" class="mono" font-size="11" fill="#64748B">op_88412 · receipt_902 · 09:33:45 · 耗时 182.4s</text>
+
+    <!-- PINNED TOP RED ERROR DIAGNOSTIC CARD (y=178..572) -->
+    <rect x="830" y="178" width="388" height="394" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <text x="846" y="202" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">⚠ 异常与报错详情（红框置顶）</text>
+    <rect x="1116" y="186" width="88" height="24" rx="6" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="1160" y="202" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#991B1B">复制排障信息</text>
+    <line x1="846" y1="216" x2="1202" y2="216" stroke="#FECACA"/>
+
+    <text x="846" y="238" class="sans" font-size="12" font-weight="600" fill="#7F1D1D">人话结论：@p1c3 BIOS 更新后重启，180s 内 SSH 未恢复</text>
+    <text x="846" y="256" class="sans" font-size="11" fill="#991B1B">建议下一步：先通过带外 BMC 查看控制台是否卡在 BIOS 自检，</text>
+    <text x="846" y="272" class="sans" font-size="11" fill="#991B1B">再决定重试 @p1c3 或剔除该节点继续推进其余 7 台下游压测。</text>
+
+    <!-- Structured Error Metadata Box -->
+    <rect x="846" y="284" width="356" height="92" rx="7" fill="#FFFFFF" stroke="#FECACA"/>
+    <text x="858" y="304" class="sans" font-size="11" fill="#64748B">错误码 / 退出码</text>
+    <text x="954" y="304" class="mono" font-size="11" font-weight="600" fill="#DC2626">ERR_REBOOT_WAIT_TIMEOUT (exit 124)</text>
+    <text x="858" y="324" class="sans" font-size="11" fill="#64748B">失败环节 / 工具</text>
+    <text x="954" y="324" class="mono" font-size="11" fill="#0F1115">远端回执 · cluskit2 / clusconf_update</text>
+    <text x="858" y="344" class="sans" font-size="11" fill="#64748B">涉及实体节点</text>
+    <rect x="954" y="332" width="54" height="18" rx="5" fill="#EEF4FF"/>
+    <text x="981" y="345" text-anchor="middle" class="mono" font-size="10.5" font-weight="600" fill="#1D4ED8">@p1c3 ›</text>
+    <text x="1016" y="345" class="mono" font-size="10.5" fill="#64748B">172.20.2.123</text>
+    <text x="858" y="364" class="sans" font-size="11" fill="#64748B">释放物理锁状态</text>
+    <text x="954" y="364" class="sans" font-size="11" fill="#B45309">仅 @p1c3 保持隔离锁；其余 7 台已解锁</text>
+
+    <!-- Desensitized Raw Error / Stderr Code Block -->
+    <text x="846" y="396" class="sans" font-size="11.5" font-weight="700" fill="#991B1B">脱敏入参摘要与完整报错原文（stderr / MCP 错误体）</text>
+    <rect x="846" y="404" width="356" height="118" rx="7" fill="#1E293B"/>
+    <text x="856" y="422" class="mono" font-size="10" fill="#94A3B8">// Input (sanitized, credentials stripped):</text>
+    <text x="856" y="438" class="mono" font-size="10" fill="#E2E8F0">{"host":"172.20.2.123","item":"bios","target":"3.04",</text>
+    <text x="856" y="452" class="mono" font-size="10" fill="#E2E8F0"> "postaction":"REBOOT","wait_timeout_s":180}</text>
+    <text x="856" y="472" class="mono" font-size="10" fill="#FCA5A5">// Stderr / Remote MCP Error:</text>
+    <text x="856" y="488" class="mono" font-size="10" fill="#FECACA">ssh dial tcp 172.20.2.123:22: i/o timeout after</text>
+    <text x="856" y="502" class="mono" font-size="10" fill="#FECACA">Redfish GracefulRestart (last BMC state: POST)</text>
+    <text x="856" y="516" class="mono" font-size="9.5" fill="#93C5FD">[展开完整 42 行日志 ▾]</text>
+
+    <!-- Step Recovery Actions -->
+    <rect x="846" y="534" width="114" height="28" rx="7" fill="#0F1115"/>
+    <text x="903" y="552" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">重试此步骤</text>
+    <rect x="968" y="534" width="118" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="1027" y="552" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">右侧终端开 SOL ›</text>
+    <rect x="1094" y="534" width="108" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="1148" y="552" text-anchor="middle" class="sans" font-size="11.5" fill="#1D4ED8">检查连接设置 ›</text>
+
+    <!-- BIDIRECTIONAL LINK CARD TO PARENT TASK & WORKER PROJECTION (y=588..770) -->
+    <rect x="830" y="588" width="388" height="176" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+    <text x="846" y="612" class="sans" font-size="12" font-weight="700" fill="#0F1115">上下游关联跳转（独立于任务详情，一键互切）</text>
+    <line x1="846" y1="624" x2="1202" y2="624" stroke="#E5E7EB"/>
+    <text x="846" y="648" class="sans" font-size="11.5" fill="#64748B">所属任务流</text>
+    <text x="928" y="648" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">POD1 配置与压测（节点 2）</text>
+    <text x="846" y="672" class="sans" font-size="11.5" fill="#64748B">执行智能体</text>
+    <text x="928" y="672" class="mono" font-size="11.5" fill="#0F1115">Worker-2（配置域 · 权限：自动审查）</text>
+    <text x="846" y="696" class="sans" font-size="11.5" fill="#64748B">审计快照</text>
+    <text x="928" y="696" class="mono" font-size="11" fill="#475569">ContextManifest #cm_409 · 8 节点</text>
+
+    <rect x="846" y="716" width="174" height="32" rx="7" fill="#FFFFFF" stroke="#93C5FD"/>
+    <text x="933" y="736" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">打开所属「任务详情」Tab ›</text>
+    <rect x="1028" y="716" width="174" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="1115" y="736" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1F2937">打开 Worker-2 实时投影 ›</text>
+
+    <!-- Bottom Filter Helper -->
+    <rect x="830" y="780" width="388" height="32" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+    <text x="1024" y="800" text-anchor="middle" class="sans" font-size="11.5" fill="#475569">仅看所属任务流「POD1 配置与压测」的全部轨迹步骤</text>
+  </g>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1256..1532) ==================== -->
+  <rect x="1256" y="78" width="276" height="884" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1274" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1274" y1="118" x2="1514" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1286" cy="148" r="10" fill="#DC2626"/>
+  <text x="1286" y="152" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1304" y="152" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">独立「步骤详情」Tab，不与任务混用</text>
+  <text x="1276" y="174" class="sans" font-size="11.5" fill="#475569">修正旧版点轨迹关联任务时直接丢</text>
+  <text x="1276" y="192" class="sans" font-size="11.5" fill="#475569">失单步细节的问题：点轨迹任意行</text>
+  <text x="1276" y="210" class="sans" font-size="11.5" fill="#475569">（无论有无 taskId）均开独立 Tab</text>
+  <text x="1276" y="228" class="sans" font-size="11.5" fill="#475569">cluskit-trace-detail，与任务详情</text>
+  <text x="1276" y="246" class="sans" font-size="11.5" fill="#475569">（cluskit-matter-detail）彻底解耦。</text>
+
+  <circle cx="1286" cy="310" r="10" fill="#DC2626"/>
+  <text x="1286" y="314" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1304" y="314" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">所有异常红框置顶完整排障信息</text>
+  <text x="1276" y="336" class="sans" font-size="11.5" fill="#475569">• 人话原因 + 建议下一步</text>
+  <text x="1276" y="354" class="sans" font-size="11.5" fill="#475569">• 错误码/退出码/HTTP 状态/耗时</text>
+  <text x="1276" y="372" class="sans" font-size="11.5" fill="#475569">• 脱敏入参 + 完整 stderr/错误体</text>
+  <text x="1276" y="390" class="sans" font-size="11.5" fill="#475569">• 一键复制排障信息 / 原位重试</text>
+  <text x="1276" y="408" class="sans" font-size="11.5" fill="#475569">• 包含 AI 域识别失败等无任务事件</text>
+
+  <circle cx="1286" cy="614" r="10" fill="#2563EB"/>
+  <text x="1286" y="618" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1304" y="618" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">与任务详情 / Worker 双向直达</text>
+  <text x="1276" y="640" class="sans" font-size="11.5" fill="#475569">步骤详情底部一键跳转所属「任务</text>
+  <text x="1276" y="658" class="sans" font-size="11.5" fill="#475569">详情」或「Worker 实时投影」；反</text>
+  <text x="1276" y="676" class="sans" font-size="11.5" fill="#475569">之任务详情的失败节点也提供「查</text>
+  <text x="1276" y="694" class="sans" font-size="11.5" fill="#475569">看报错详情 ›」跳入本页（图 02）。</text>
+
+  <circle cx="1286" cy="762" r="10" fill="#2563EB"/>
+  <text x="1286" y="766" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1304" y="766" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">保留原生顶栏「对话 | 轨迹」</text>
+  <text x="1276" y="788" class="sans" font-size="11.5" fill="#475569">中栏保留完整宽屏轨迹列表与 5 维</text>
+  <text x="1276" y="806" class="sans" font-size="11.5" fill="#475569">只读筛选（自定义时间段见图 21），</text>
+  <text x="1276" y="824" class="sans" font-size="11.5" fill="#475569">历史失败状态永不被重试覆盖。</text>
+
+  <path d="M1256 148 L1220 98" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1256 310 L1220 310" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1256 614 L1220 732" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

@@ -45,7 +45,7 @@ type Binding={agent:Agent;ref:WorkerRunRef;options:WorkerRegistrationOptions;liv
 type Frame={wireEffort:string|undefined;binding:Binding;selectionId:string;turn:number;step:number;signal:AbortSignal;body:string;digest:string;
  route:{provider:string;model:string;reasoningEffort?:string};policy:string;window:number;reserve:number;refs:{materialId:string;sha256:string;sizeBytes:number;sourceDigest?:string}[];inputProof:FrozenInputProof[];actionProof:FrozenActionProof|null;skills:WorkerSkillRef[]}
 const section='cluskit-worker-context'
-const tools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill'])
+const tools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_platform'])
 const domainTools=new Set(['assistant_worker_context','assistant_worker_report'])
 const actionTools=new Set(['assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'])
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex')

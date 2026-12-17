@@ -21,7 +21,7 @@ it('requires an entire explicit read, not a negation, example, arbitrary argumen
  expect(domainInquiry('请帮我查询连接「集群 A」的 Cluskit MCP 能力域。')).toEqual({name:'集群 A'})
 })
 
-it.each(['full','ok','confirmed','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single metadata read: %s',async mode=>{
+it.each(['delegated','misclassified','structured','full','ok','confirmed','manual','ambiguous','named','revoked','identity','mismatch','invalid','legacy','unreviewed'] as const)('routes owner input through DSH Router + Worker to the single metadata read: %s',async mode=>{
  const home=realpathSync(mkdtempSync(join(tmpdir(),'dsh-domain-'))),prior=process.env.DSH_HOME
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
@@ -72,7 +72,8 @@ it.each(['full','ok','confirmed','manual','ambiguous','named','revoked','identit
     if(routing){
      const raw=JSON.parse(o.messages.findLast((m:any)=>m.role==='user'&&m.source?.kind==='user').content[0].text)
      const input=(raw.frozenBatch??raw).inputs[0]
-     args={decisions:[{inputId:input.inputId,intents:[{kind:'accept',title:'能力域',quote:input.content}]}]}
+     const business={domain:'platform',intent:'investigate',workMode:'investigation'}
+     args={decisions:[{inputId:input.inputId,intents:[mode==='delegated'?{kind:'query',quote:input.content,querySnapshotId:'historical-task'}:mode==='misclassified'?{kind:'chat',quote:input.content}:{kind:'accept',title:'能力域',quote:input.content,...mode==='structured'?{business}:{}}]}]}
     }else if(name==='assistant_worker_context'){args={}}else{
      if(mode==='revoked'){
       gateway.saveToolScope({...first,authorized:false,ordinary:false})
@@ -94,7 +95,7 @@ it.each(['full','ok','confirmed','manual','ambiguous','named','revoked','identit
   for(const name of uiInject)if(!ctx.get(name))ctx.provide(name,{})
   let host!:ReturnType<typeof installOpsUiHost>
   await ctx.plugin({name:'domains-host-fixture',inject:uiInject,apply(inner:any){host=installOpsUiHost(inner)}})
-  const input={sessionId:'assistant',clientMessageId:'query',content:mode==='named'?'查询连接「Alpha」的 Cluskit 能力域':'请查询 Cluskit MCP 能力域。'}
+  const input={sessionId:'assistant',clientMessageId:'query',content:mode==='delegated'?'那你派发个智能体去看下目前接入的MCP是啥？':mode==='misclassified'?'委托 worker 调查 MCP 连接情况':mode==='structured'?'帮我梳理平台当前可用的服务':mode==='named'?'查询连接「Alpha」的 Cluskit 能力域':'请查询 Cluskit MCP 能力域。'}
   host.admission.admit(input)
   await host.admission.whenIdle()
   await host.workers.whenIdle()
@@ -113,7 +114,17 @@ it.each(['full','ok','confirmed','manual','ambiguous','named','revoked','identit
   const wire=existsSync(log)?readFileSync(log,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[]
   if(mode==='confirmed')expect(db.readTx((tx:any)=>tx.prepare('SELECT send_with_confirmation FROM mcp_connection_calls').all())).toEqual([{send_with_confirmation:0}])
   const sync=db.readTx((tx:any)=>tx.prepare('SELECT history_card_id,conclusion FROM config_intake_dual_sync').all())
-  if(mode==='full'){
+  if(mode==='delegated'||mode==='misclassified'||mode==='structured'){
+   expect(wire).toEqual([])
+   expect(report.kind).toBe('ready')
+   expect(report.summary).toContain('本地授权目录')
+   const business={domain:'platform',intent:'investigate',workMode:'investigation'}
+   db.readTx((tx:any)=>{
+    expect(tx.prepare('SELECT count(*) n FROM assistant_chat_jobs').get().n).toBe(0)
+    expect(JSON.parse(tx.prepare('SELECT contract_json FROM task_revisions').get().contract_json).business).toEqual(business)
+    expect(JSON.parse(tx.prepare('SELECT content FROM run_deliveries').get().content).business).toEqual(business)
+   })
+  }else if(mode==='full'){
    expect(wire).toEqual([])
    expect(report.kind).toBe('ready')
    expect(report.summary).toContain('技能：工具 1 个（只读 1 个）')

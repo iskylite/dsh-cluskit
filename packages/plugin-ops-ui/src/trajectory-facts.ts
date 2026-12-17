@@ -1,3 +1,4 @@
+import { rejectionSql, rejectionText } from './router-rejection.ts'
 import {createHash} from 'node:crypto'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {conversationText} from './assistant-public-reply.ts'
@@ -134,7 +135,7 @@ function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unkno
  const summary=uniqueDetail.length?`提案结论：${conclusion}（共 ${intents.length} 项意图）。已登记提案，不代表授权。`:'已登记提案，不代表授权。'
  return {title,summary,details}
 }
-function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>){
+function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>,rejection:unknown){
  const parsed=parseJson(resultsJson)
  type RawResult={kind?:unknown;taskId?:unknown;revision?:unknown;controlRevision?:unknown}
  const results=Array.isArray(parsed)?parsed.filter((x):x is RawResult=>Boolean(x&&typeof x==='object')):[]
@@ -154,6 +155,12 @@ function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>){
   if(typeof res.revision==='number'||typeof res.controlRevision==='number'){
    details.push({label:'任务版本',value:`内容 v${typeof res.revision==='number'?res.revision:'-'} / 控制 v${typeof res.controlRevision==='number'?res.controlRevision:'-'}`})
   }
+ }
+ const failures=results.filter(r=>r.kind==='unavailable').length
+ if(failures){
+  const reason=rejectionText(rejection)
+  details.push({label:'原因与下一步',value:reason})
+  return {failed:true,title:failures===results.length?'未能处理':'部分消息未能处理',summary:`原文已保存。${reason}`,details}
  }
  return {
   title:`路由决定已提交 · ${uniqueShort.join(' / ')}`,
@@ -401,7 +408,9 @@ export function activityFacts(tx:Tx,assistantId:string){
   return {source:group.every(x=>x.source===first.source)?first.source:'unknown',
    ...group.every(x=>x.taskId===first.taskId)?task(first.taskId):{}}
  }
- for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at,b.state,b.route_ref,b.policy_revision,d.results_json,
+ for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at,b.result_at,b.error,
+   EXISTS(SELECT 1 FROM router_proposals rp WHERE rp.batch_id=b.batch_id) AS has_proposal,b.state,b.route_ref,b.policy_revision,d.results_json,
+   CASE WHEN d.results_json LIKE '%unavailable%' THEN ${rejectionSql('b.batch_id')} END rejection,
    (SELECT count(*) FROM assistant_route_batch_inputs bi WHERE bi.batch_id=eb.batch_id) AS input_count
   FROM router_epoch_batches eb JOIN assistant_route_batches b ON b.batch_id=eb.batch_id
   JOIN assistant_router_owners o ON o.router_id=eb.epoch_id
@@ -418,8 +427,12 @@ export function activityFacts(tx:Tx,assistantId:string){
    {label:'当前状态',value:batchStateLabels[String(r.state)]??'已登记'},
   ]
   event('10'+r.batch_id,r.created_at,'router','registered','请求进入路由',`已登记本批请求（共 ${count} 条输入）。`,link,undefined,batchDetails)
-  const decision=summarizeRouterDecision(r.results_json,tasks)
-  event('13'+r.batch_id,r.committed_at,'router','completed',decision.title,decision.summary,link,undefined,decision.details)
+  if(r.error&&!r.has_proposal){
+   const failure=summarizeRouterProposal('',r.error,null,tasks)
+   event('12'+r.batch_id,r.result_at,'router','failed',failure.title,failure.summary,link,undefined,failure.details)
+  }
+  const decision=summarizeRouterDecision(r.results_json,tasks,r.rejection)
+  event('13'+r.batch_id,r.committed_at,'router',decision.failed?'failed':'completed',decision.title,decision.summary,link,undefined,decision.details)
  }
  for(const r of tx.prepare(`SELECT p.proposal_id,p.epoch_id,p.batch_id,p.stored_at,p.raw_text,p.error,p.stale_reason
   FROM router_proposals p JOIN assistant_router_owners o ON o.router_id=p.epoch_id WHERE o.assistant_id=?`).all(assistantId)){

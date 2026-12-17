@@ -88,7 +88,7 @@ function ScopeForm({state,sessionId,taskId,form,requests,call,onClose,onSaved,on
 
 /** Business-specific owner actions only. Layout and controls remain the native
  * Harness primitives; approvals are offered through the native ActionCard. */
-export function ActionTaskPanel({sessionId,taskId,store,call}:{sessionId:string;taskId:string;store:AssistantStore;call:ActionTaskCall}){
+export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{scopeRequested?:boolean;sessionId:string;taskId:string;store:AssistantStore;call:ActionTaskCall}){
  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
  const [state,setState]=useState<ActionAuthorityState|null>(null),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[form,setForm]=useState<Form|null>(null)
  const requests=useRef(new ActionTaskRequests()),locked=useRef(false),alive=useRef(true)
@@ -138,16 +138,18 @@ export function ActionTaskPanel({sessionId,taskId,store,call}:{sessionId:string;
   void showCard(reviewId).then(()=>{if(alive.current)setMessage('预演卡片已加入会话。')},error=>{if(alive.current)setMessage(actionTaskError(error))}).finally(()=>{locked.current=false;if(alive.current)setBusy(false)})}
  const names=new Map(state.objects.map(item=>[item.object_ref,item.display_name]))
  const {current:work,history:workHistory}=actionWorkMandates(state,taskId)
+ const showScope=scopeRequested||!!work||workHistory.length>0||state.reviews.length>0||benchmark
+ if(!showScope&&!state.operations.length&&!state.reservations.length)return null
  return <section aria-label="任务动作" data-testid="cluskit-action-task">
-  <section className="cluskit-card-frame"><div className="cluskit-business-card">
+  {showScope&&<section className="cluskit-card-frame"><div className="cluskit-business-card">
    <header><h3>工作范围</h3></header>
    {work?.scope.actionKinds.length?<>
     <p>{actionWorkScopeText(work.quote,benchmark)}</p><p>{work.scope.objectRefs.map(ref=>names.get(ref)??ref).join('、')} · {work.scope.actionKinds.join('、')}</p>
     {work.revoked?<Tag tone="quiet">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销工作范围</Button>}
    </>:<p>{benchmark?'请从基准预演卡片确认本次范围。':'尚未确认设备动作范围。'}</p>}
    {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{item.scope.actionKinds.length>0&&<p>{item.scope.objectRefs.map(ref=>names.get(ref)??ref).join('、')} · {item.scope.actionKinds.join('、')}</p>}{item.revoked&&<Tag tone="quiet">已撤销</Tag>}</div>)}</OpsDisclosure>}
-   {!benchmark&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认工作范围</Button></footer>}
-  </div></section>
+   {!benchmark&&!terminal&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认工作范围</Button></footer>}
+  </div></section>}
   {state.reviews.map(review=><section className="cluskit-card-frame" key={review.reviewId}><div className="cluskit-business-card">
    <header><h3>动作计划</h3><Tag tone="quiet">{states[review.state]??review.state}</Tag></header>
    <ol>{review.proposals.map(proposal=>{const body=object(proposal.body);return <li key={proposal.proposalId}><strong>{string(body.action)}</strong><p>{texts(body.targets).map(ref=>names.get(ref)??ref).join('、')}</p>{texts(body.dependsOn).length>0&&<p>在前置步骤完成后执行：{texts(body.dependsOn).join('、')}</p>}</li>})}</ol>

@@ -257,6 +257,9 @@ export class RouterState {
  markDelivered(ref:RouterBatchRef,seq:number){if(!Number.isSafeInteger(seq)||seq<0)throw Error('invalid_router_delivery');this.db.writeTx(d=>{this.assertCurrentIn(d,ref,ref.batchId);d.prepare("UPDATE router_epoch_batches SET state='delivered',session_seq=? WHERE epoch_id=? AND batch_id=? AND state='pending'").run(seq,ref.epochId,ref.batchId)})}
  markIncluded(ref:RouterBatchRef,turn:number){if(!Number.isSafeInteger(turn)||turn<1)throw Error('invalid_router_delivery');this.db.writeTx(d=>{this.assertCurrentIn(d,ref,ref.batchId);const b=d.prepare('SELECT state FROM router_epoch_batches WHERE epoch_id=? AND batch_id=?').get(ref.epochId,ref.batchId);if(b?.state==='pending')throw Error('router_delivery_not_persisted');d.prepare("UPDATE router_epoch_batches SET state='included',turn=? WHERE epoch_id=? AND batch_id=? AND state IN ('delivered','included')").run(turn,ref.epochId,ref.batchId)})}
  storeProposal(ref:RouterBatchRef,raw:string,error?:string){
+  if(error===undefined){
+   try{if(!Array.isArray(JSON.parse(raw)?.decisions))throw Error()}catch{throw Error('invalid_router_proposal')}
+  }else if(raw!=='')throw Error('invalid_router_proposal')
   text(error??'ok',2048);if(typeof raw!=='string'||Buffer.byteLength(raw)>128*1024)throw Error('invalid_router_proposal')
   return this.db.writeTx(d=>{
    assertRuntimeOwner(this.owner)
@@ -269,7 +272,7 @@ export class RouterState {
    let stale:string|null=null
    try{this.assertCurrentIn(d,ref,ref.batchId)}catch{stale='stale_router_proposal'}
    const proposalId=randomUUID()
-   d.prepare('INSERT INTO router_proposals VALUES(?,?,?,?,?,?,?,?)').run(proposalId,ref.epochId,ref.batchId,raw,error??null,bodyHash,stale,this.now())
+   if(!error)d.prepare('INSERT INTO router_proposals VALUES(?,?,?,?,?,?,?,?)').run(proposalId,ref.epochId,ref.batchId,raw,error??null,bodyHash,stale,this.now())
    if(stale)return {proposalId,stale:true}
    const existing=d.prepare('SELECT raw_text,error,state FROM assistant_route_batches WHERE batch_id=?').get(ref.batchId)!
    if(existing.state!=='prepared'){if(existing.raw_text!==raw||existing.error!==(error??null))throw Error('assistant_result_conflict');return}

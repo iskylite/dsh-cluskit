@@ -73,12 +73,17 @@ export function observePublicReply(ctx:Context,agent:Agent,eligible:boolean,begi
   if(c.type==='finish'&&c.reason.kind!=='stop')return cancel()
   if(c.type==='reasoning-delta'||c.type==='block-start'&&c.blockType==='reasoning')return thinking()
   if(c.type!=='text-delta')return
+  if(sanitizer.raw.length<publicReplyHeader.length&&
+   !publicReplyHeader.startsWith((sanitizer.raw+c.text).slice(0,publicReplyHeader.length))){closed=true;return}
   sanitizer.push(c.text)
  }):undefined
  return {
   read(text:string){
-   const clean=stripLeadingThoughts(text)
-   const reply=clean.startsWith(publicReplyHeader)?stripLeadingThoughts(clean.slice(publicReplyHeader.length)).trim():clean.trim()
+   if(!eligible||!text.startsWith(publicReplyHeader)){
+    cancel()
+    return {reply:'',streamed:false}
+   }
+   const reply=stripLeadingThoughts(text.slice(publicReplyHeader.length)).trim()
    if(!closed&&text===sanitizer.raw&&conversationText(reply)&&!sanitizer.cancelled){
     sanitizer.flushSafe()
    }else{

@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 1040" width="1360" height="1040">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1360" height="1040" fill="#F2F4F7" />
+  <text x="28" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">UI_V2 · 04 右侧栏全场景任务详情：5 大确定性 Domain 视图 + 通用探索任务视图 + 完整管控矩阵</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#61666B">同一套统一骨架动态适配所有任务类型：确定性领域挂载精准业务模块与操作；通用任务无空壳、直出动态 MCP 与 Subagent 成果；任何任务均可点开独立 Worker 投影 Tab。</text>
+
+  <!-- ==================== ROW 1: 3 DOMAIN TASK CARDS (DISCOVERY / CONFIG / BENCHMARK) ==================== -->
+  <g transform="translate(28, 72)">
+
+    <!-- Card 1: Discovery Domain -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#EEF4FF" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#1D4ED8">1. 资产发现域（Discovery）</text>
+      <rect x="348" y="9" width="56" height="20" rx="10" fill="#E6FAED" />
+      <text x="376" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">已完成</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">一次性资产发现 · POD1</text>
+        <text x="0" y="34" font-size="11" fill="#61666B">通用管控：在对话中追问 · 定位原消息 · 原位重扫</text>
+        <!-- KPI stats -->
+        <rect x="0" y="46" width="122" height="50" rx="8" fill="#FAFAFB" stroke="#E5E7EB" />
+        <text x="10" y="64" font-size="10.5" fill="#61666B">发现设备</text>
+        <text x="10" y="86" font-size="18" font-weight="700" fill="#0F1115">14 台</text>
+        <rect x="132" y="46" width="124" height="50" rx="8" fill="#E6FAED" stroke="#86EFAC" />
+        <text x="142" y="64" font-size="10.5" fill="#15803D">已纳管（可用）</text>
+        <text x="142" y="86" font-size="18" font-weight="700" fill="#15803D">1 台</text>
+        <rect x="266" y="46" width="122" height="50" rx="8" fill="#FFFBEB" stroke="#FCD34D" />
+        <text x="276" y="64" font-size="10.5" fill="#B45309">未选择（可续管）</text>
+        <text x="276" y="86" font-size="18" font-weight="700" fill="#B45309">13 台</text>
+
+        <text x="0" y="118" font-size="11.5" fill="#374151">结论：本次已纳管 1 台；其余 13 台未选择（11 台可直管·1 待核验·1 冲突）。</text>
+        <!-- Domain actions -->
+        <text x="0" y="144" font-size="11" font-weight="600" fill="#61666B">领域专属操作：</text>
+        <rect x="0" y="154" width="136" height="28" rx="7" fill="#0F1115" />
+        <text x="68" y="172" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">继续纳管剩余 13 台</text>
+        <rect x="144" y="154" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="192" y="172" text-anchor="middle" font-size="11.5" fill="#0F1115">原位重新扫描</text>
+        <rect x="248" y="154" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="304" y="172" text-anchor="middle" font-size="11.5" fill="#2563EB">查看涉及资产 ›</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">执行单元：Worker-1（资产发现域）</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">新开 Tab 看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#81858C">注入：发现域 + shared_base 批处理探活（已排除压测与上下线）</text>
+      </g>
+    </g>
+
+    <!-- Card 2: Configuration & Firmware Domain -->
+    <g transform="translate(442, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#EEF4FF" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#1D4ED8">2. 配置与固件域（Configuration）</text>
+      <rect x="336" y="9" width="68" height="20" rx="10" fill="#FEF3C7" />
+      <text x="370" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">2 项差异</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">POD1 基线核对（绑定：DCU 标准模板 v3）</text>
+        <text x="0" y="34" font-size="11" fill="#61666B">通用管控：暂停 · 取消 · 重新采集 · 对话追问</text>
+
+        <rect x="0" y="46" width="388" height="84" rx="8" fill="#FAFAFB" stroke="#EAECEF" />
+        <text x="10" y="66" font-size="11.5" fill="#0F1115">• <tspan class="mono">ntp_service</tspan> [支持更新]：<tspan fill="#B45309">@p1c2, @p1c7 缺备服</tspan></text>
+        <text x="10" y="88" font-size="11.5" fill="#0F1115">• <tspan class="mono">bmc_fw</tspan> [仅复位 BMC]：<tspan fill="#B45309">2.14.0 → 期望 2.18.0（主机不重启）</tspan></text>
+        <text x="10" y="110" font-size="11.5" fill="#0F1115">• <tspan class="mono">os_kernel</tspan> [仅检查]：<tspan fill="#15803D">13 台一致</tspan>（1 台超时）</text>
+
+        <text x="0" y="148" font-size="11" font-weight="600" fill="#61666B">领域专属操作：</text>
+        <rect x="0" y="158" width="114" height="28" rx="7" fill="#0F1115" />
+        <text x="57" y="176" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">发起更新确认</text>
+        <rect x="122" y="158" width="100" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="172" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">实时重采比对</text>
+        <rect x="230" y="158" width="114" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="287" y="176" text-anchor="middle" font-size="11.5" fill="#2563EB">差异全表 Tab ›</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">执行单元：Worker-1（配置域 + shared_base 批处理）</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#2563EB">外链：切换基线模板 ›　　异常项转故障排查 ›</text>
+      </g>
+    </g>
+
+    <!-- Card 3: Benchmark Domain -->
+    <g transform="translate(884, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#EEF4FF" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#1D4ED8">3. 基准压测域（Benchmark · 支持 CPU + GPU/DCU）</text>
+      <rect x="348" y="9" width="56" height="20" rx="10" fill="#DBEAFE" />
+      <text x="376" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">执行中</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">POD-B03 RCCL + HPL 算力基准压测</text>
+        <text x="0" y="34" font-size="11" fill="#61666B">通用管控：暂停后续 · 单步取消 · 对话追问</text>
+
+        <rect x="0" y="46" width="388" height="84" rx="8" fill="#FAFAFB" stroke="#EAECEF" />
+        <text x="10" y="66" font-size="11.5" fill="#15803D">✓ DCU RCCL AllReduce（3 节点 24 卡）：182.4 GB/s</text>
+        <text x="10" y="88" font-size="11.5" fill="#2563EB">◉ CPU HPL 浮点基准：运行中（68% · 已锁 3 台）</text>
+        <text x="10" y="110" font-size="11" fill="#61666B">覆盖率：CPU 2/3 · DCU 24/24（解除原 GPU 压测死锁）</text>
+
+        <text x="0" y="148" font-size="11" font-weight="600" fill="#61666B">领域专属操作：</text>
+        <rect x="0" y="158" width="124" height="28" rx="7" fill="#0F1115" />
+        <text x="62" y="176" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">性能曲线 Tab ›</text>
+        <rect x="132" y="158" width="114" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="189" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">修订未执行测项</text>
+        <rect x="254" y="158" width="100" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="304" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">仅重测失败项</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">执行单元：Worker-1（基准压测域 · 监听异步回执）</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#2563EB">外链：查看锁定资产 (3 台) ›　　导出原始日志 ›</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== ROW 2: INCIDENT + DELIVERY + GENERAL EXPLORATION DOMAIN ==================== -->
+  <g transform="translate(28, 408)">
+
+    <!-- Card 4: Incident Investigation Domain -->
+    <g transform="translate(0, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#FAF5FF" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#7E22CE">4. 故障排查域（Incident · 取消双观测死锁）</text>
+      <rect x="348" y="9" width="56" height="20" rx="10" fill="#FEF3C7" />
+      <text x="376" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">待复检</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">@p1c4 网卡降速与 FEC 报错调查</text>
+        <text x="0" y="34" font-size="11" fill="#61666B">阶段：观测取证 ✓ → 根因定位 ✓ → 维护中 ◉ → 复检关单</text>
+
+        <rect x="0" y="46" width="388" height="84" rx="8" fill="#FAFAFB" stroke="#EAECEF" />
+        <text x="10" y="66" font-size="11.5" fill="#0F1115">• 确认根因：mlx5_0 光模块 Rx 功率 -9.82 dBm 衰减</text>
+        <text x="10" y="88" font-size="11.5" fill="#374151">• 证据来源：Sub-2a 日志 + Sub-2b Leaf-SW02 端口计数</text>
+        <text x="10" y="110" font-size="11" fill="#15803D">✓ 允许单条可信证据立假设；维修完成可一键触发复检关单</text>
+
+        <text x="0" y="148" font-size="11" font-weight="600" fill="#61666B">领域专属操作：</text>
+        <rect x="0" y="158" width="120" height="28" rx="7" fill="#0F1115" />
+        <text x="60" y="176" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">登记换件并复检</text>
+        <rect x="128" y="158" width="110" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="183" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">补充证据/假设</text>
+        <rect x="246" y="158" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="294" y="176" text-anchor="middle" font-size="11.5" fill="#15803D">确认关单</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">工具：全量 MCP + 文件 + bash 降级 + 终端接力</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#2563EB">外链：查看 @p1c4 资产 ›　　右侧终端 SSH ›</text>
+      </g>
+    </g>
+
+    <!-- Card 5: Delivery Domain -->
+    <g transform="translate(442, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#E6FAED" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#15803D">5. 交付上线域（Delivery · 真实核验清单）</text>
+      <rect x="336" y="9" width="68" height="20" rx="10" fill="#FEF3C7" />
+      <text x="370" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">待签验收</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">POD-B03 整组交付验收（3 节点）</text>
+        <text x="0" y="34" font-size="11" fill="#61666B">正式交付保留人工验收（与只读查询自动完成明确区分）</text>
+
+        <rect x="0" y="46" width="388" height="84" rx="8" fill="#FAFAFB" stroke="#EAECEF" />
+        <text x="10" y="66" font-size="11.5" fill="#15803D">✓ 配置基线：3/3 节点 100% 符合模板 v3</text>
+        <text x="10" y="88" font-size="11.5" fill="#15803D">✓ 压测覆盖：CPU 3/3 · DCU 24/24 全部达标</text>
+        <text x="10" y="110" font-size="11.5" fill="#15803D">✓ 独立健康检查：最近 2 小时内全部健康，无活跃故障</text>
+
+        <text x="0" y="148" font-size="11" font-weight="600" fill="#61666B">领域专属操作：</text>
+        <rect x="0" y="158" width="128" height="28" rx="7" fill="#0F1115" />
+        <text x="64" y="176" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">签署交付验收</text>
+        <rect x="136" y="158" width="106" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="189" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">重跑健康复检</text>
+        <rect x="250" y="158" width="100" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="300" y="176" text-anchor="middle" font-size="11.5" fill="#2563EB">交付报告 ›</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">执行单元：Worker-1（交付域 · 复用已接入上下线 MCP）</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#2563EB">外链：查看 POD-B03 资产与拓扑 ›</text>
+      </g>
+    </g>
+
+    <!-- Card 6: GENERAL DOMAIN (Full MCP + Skills + Subagents, ZERO empty shells!) -->
+    <g transform="translate(884, 0)">
+      <rect x="0" y="0" width="420" height="316" rx="14" fill="#FFFFFF" stroke="#4176E6" stroke-width="1.5" filter="url(#shadow)" />
+      <rect x="0" y="0" width="420" height="38" rx="14" fill="#0F1115" />
+      <text x="16" y="24" class="sans" font-size="13" font-weight="600" fill="#FFFFFF">6. 通用探索域（General · 完整 MCP + Skill 能力）</text>
+      <rect x="348" y="9" width="56" height="20" rx="10" fill="#E6FAED" />
+      <text x="376" y="22.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">已完成</text>
+
+      <g transform="translate(16, 52)" class="sans">
+        <text x="0" y="14" font-size="13.5" font-weight="600" fill="#0F1115">分析 Slurm 排队瓶颈与 GPU 温度关联（第三方 MCP）</text>
+        <text x="0" y="34" font-size="11" fill="#15803D">✓ 只读探索任务自动完成，无需强制人工验收</text>
+
+        <rect x="0" y="46" width="388" height="84" rx="8" fill="#F8F9FA" stroke="#EAECEF" />
+        <text x="10" y="66" font-size="11.5" fill="#0F1115">• 动态调用：Prometheus-MCP + Slurm-MCP 共 5 次工具</text>
+        <text x="10" y="88" font-size="11.5" fill="#0F1115">• 核心发现：gpu-part 队列 42% 排队源于 3 台过热降频</text>
+        <text x="10" y="110" font-size="11" fill="#2563EB">• 产出文件：slurm-thermal-analysis.md + 趋势图</text>
+
+        <text x="0" y="148" font-size="11" font-weight="600" fill="#61666B">通用任务操作（无任何无关领域空壳按钮）：</text>
+        <rect x="0" y="158" width="124" height="28" rx="7" fill="#0F1115" />
+        <text x="62" y="176" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">查看完整报告 ›</text>
+        <rect x="132" y="158" width="110" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="187" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">重新运行分析</text>
+        <rect x="250" y="158" width="104" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="302" y="176" text-anchor="middle" font-size="11.5" fill="#0F1115">对话中追问</text>
+
+        <line x1="0" y1="198" x2="388" y2="198" stroke="#F3F4F6" />
+        <text x="0" y="220" font-size="11.5" fill="#4B5563">工具：全量 MCP + 文件 + bash（优先 MCP 软纠偏）</text>
+        <text x="388" y="220" text-anchor="end" font-size="11.5" font-weight="500" fill="#2563EB">看投影 ›</text>
+        <text x="0" y="244" font-size="10.5" fill="#15803D">支持未纳管节点直连与无 MCP 降级，绝不锁死！</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== BOTTOM: COMPLETE RIGHTBAR MANAGEMENT OPERATION MATRIX ==================== -->
+  <g transform="translate(28, 744)">
+    <rect x="0" y="0" width="1304" height="268" rx="16" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+    <text x="20" y="28" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">右侧栏管理操作总矩阵（通用管控 × TaskFlow 编排管控 × Worker 投影管控 × 领域专属操作）</text>
+    <line x1="20" y1="42" x2="1284" y2="42" stroke="#EAECEF" />
+
+    <g transform="translate(20, 58)" class="sans" font-size="11.5">
+      <!-- Col 1 -->
+      <rect x="0" y="0" width="302" height="190" rx="10" fill="#FAFAFB" stroke="#EAECEF" />
+      <text x="12" y="22" font-weight="650" fill="#0F1115">A. 通用任务级管控（所有任务标配）</text>
+      <text x="12" y="46" fill="#374151">• <tspan font-weight="600">运行中</tspan>：暂停 · 取消任务 · 对话追问</text>
+      <text x="12" y="68" fill="#374151">• <tspan font-weight="600">已暂停</tspan>：继续执行 · 取消任务 · 调整要求</text>
+      <text x="12" y="90" fill="#374151">• <tspan font-weight="600">失败/阻塞</tspan>：重新执行 · 对话追问 · 取消</text>
+      <text x="12" y="112" fill="#374151">• <tspan font-weight="600">待确认/待答</tspan>：就地批准/拒绝/答复</text>
+      <text x="12" y="134" fill="#374151">• <tspan font-weight="600">已完成</tspan>：对话追问 · 再次运行 · 定位原消息</text>
+      <text x="12" y="172" font-size="10.5" fill="#15803D">✓ 顶栏固定 ≤4 钮，彻底删除交回协调与重复钮</text>
+
+      <!-- Col 2 -->
+      <rect x="318" y="0" width="306" height="190" rx="10" fill="#EEF4FF" stroke="#BFDBFE" />
+      <text x="330" y="22" font-weight="650" fill="#1D4ED8">B. TaskFlow 编排管控（多节点任务流）</text>
+      <text x="330" y="46" fill="#1E3A8A">• <tspan font-weight="600">流级控制</tspan>：暂停全部 / 继续全部 / 取消流</text>
+      <text x="330" y="68" fill="#1E3A8A">• <tspan font-weight="600">批量恢复</tspan>：一键重跑所有失败节点</text>
+      <text x="330" y="90" fill="#1E3A8A">• <tspan font-weight="600">节点控制</tspan>：仅重跑此节点 / 跳过继续下游</text>
+      <text x="330" y="112" fill="#1E3A8A">• <tspan font-weight="600">条件/分支</tspan>：手工跳过或触发条件分支节点</text>
+      <text x="330" y="134" fill="#1E3A8A">• <tspan font-weight="600">动态改向</tspan>：点「在对话中调整」修改单节点</text>
+      <text x="330" y="172" font-size="10.5" fill="#2563EB">✓ 节点间通过持久化 TaskOutputRef 传产出</text>
+
+      <!-- Col 3 -->
+      <rect x="640" y="0" width="306" height="190" rx="10" fill="#FAF5FF" stroke="#D8B4FE" />
+      <text x="652" y="22" font-weight="650" fill="#7E22CE">C. Worker / Subagent 投影 Tab 管控</text>
+      <text x="652" y="46" fill="#581C87">• <tspan font-weight="600">实时查看</tspan>：DSH 会话式流式消息 + 工具块</text>
+      <text x="652" y="68" fill="#581C87">• <tspan font-weight="600">执行控制</tspan>：暂停 / 中止该 Worker 或子节点</text>
+      <text x="652" y="90" fill="#581C87">• <tspan font-weight="600">就地审批</tspan>：对运行时拦截的写调用直接批准</text>
+      <text x="652" y="112" fill="#581C87">• <tspan font-weight="600">子智能体钻取</tspan>：点 Subagent 块新开独立 Tab</text>
+      <text x="652" y="134" fill="#581C87">• <tspan font-weight="600">补充输入</tspan>：统一跳转主对话，不裂变多聊天框</text>
+      <text x="652" y="172" font-size="10.5" fill="#7E22CE">✓ 与主对话状态 100% 双向实时同步</text>
+
+      <!-- Col 4 -->
+      <rect x="962" y="0" width="302" height="190" rx="10" fill="#E6FAED" stroke="#86EFAC" />
+      <text x="974" y="22" font-weight="650" fill="#15803D">D. 领域专属操作 + 资产独立外链</text>
+      <text x="974" y="46" fill="#166534">• <tspan font-weight="600">发现</tspan>：继续纳管剩余 / 原位重扫 / 改目标</text>
+      <text x="974" y="68" fill="#166534">• <tspan font-weight="600">配置</tspan>：发起更新 / 重采 / 差异全表 / 转故障</text>
+      <text x="974" y="90" fill="#166534">• <tspan font-weight="600">压测</tspan>：性能曲线 Tab / 修订未跑项 / 重测</text>
+      <text x="974" y="112" fill="#166534">• <tspan font-weight="600">故障/交付</tspan>：登记换件复检 / 签署交付验收</text>
+      <text x="974" y="134" fill="#166534">• <tspan font-weight="600">通用任务</tspan>：看报告 / 导出 / 再次运行（零空壳）</text>
+      <text x="974" y="172" font-size="10.5" fill="#15803D">✓ 资产/文件/图表均以链接新开 Tab，不混入</text>
+    </g>
+  </g>
+</svg>

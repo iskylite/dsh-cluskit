@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest'
-import {AssistantStore,UiCallError,assistantOnly,watchDisplayRetirement,childLabel,counts,islandStatus,taskLabel,retryAssistantOpen,waitForProjection} from '../packages/plugin-ops-ui/client/model.ts'
+import {AssistantStore,UiCallError,assistantOnly,watchDisplayRetirement,childLabel,counts,failedTask,failureSummary,islandStatus,taskLabel,retryAssistantOpen,waitForProjection} from '../packages/plugin-ops-ui/client/model.ts'
 import type {TaskItem,UiState} from '../packages/plugin-ops-ui/src/contract.ts'
 const base:UiState={assistantSessionId:'ops',pendingCount:0,recovery:{quarantined:false,generation:1}}
 const empty={mode:'staged_routing',router:null,worker:null,eval:null} as const
@@ -78,6 +78,14 @@ it('M9 reconciled status copy distinguishes in-flight cancellation, paused remot
  const task=(o:Partial<TaskItem>):TaskItem=>({id:'t',title:'s',status:'active',accepted:false,reason:'queued',controlIntent:'run',controlRevision:1,anchorTurnId:null,revision:1,updatedAt:0,children:[],...o})
  const child={id:'op',label:'reconciled',kind:'operation',status:'remote_running'} as const
  expect(taskLabel(task({controlIntent:'pause',children:[child]})).text).toBe('已暂停新工作 · 在途继续')
+ for(const reason of ['run_failed','waiting_dependencies','budget_exhausted']){
+  expect(failedTask(task({status:'interrupted',reason}))).toBe(true)
+  expect(failedTask(task({status:'active',reason}))).toBe(false)
+ }
+ expect(failedTask(task({status:'interrupted',reason:'reconciliation_required'}))).toBe(false)
+ expect(failureSummary('未接通所需资源检查器')).toBe('未接通所需资源检查器')
+ expect(failureSummary('Worker 未完成本次认知段（delivery）：private_error')).toBe('投递输入时发生错误，本次执行未完成。')
+ expect(failureSummary('token: private')).not.toContain('private')
  expect(islandStatus(task({controlIntent:'pause',children:[child]}))).toBe('running')
  expect(taskLabel(task({status:'completed'})).text).toBe('已完成')
  expect(taskLabel(task({status:'completed',accepted:true})).text).toBe('已验收')
@@ -135,7 +143,8 @@ it('M9 keeps a paused waiting task visible in the pending total without duplicat
  expect(taskLabel(task)).toEqual({text:'已暂停',tone:'amber',secondary:'待确认'})
  expect(taskLabel({...task,children:[{id:'op',label:'远端',kind:'operation',status:'remote_running'}]})).toEqual({
   text:'已暂停新工作 · 在途继续',tone:'amber',secondary:'待确认'})
- expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待确认',tone:'amber'})
+ expect(taskLabel({...task,controlIntent:'run',reason:'input_required',discoveryStage:'settled'}).text).toBe('已处理 · 待答复')
+ expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待验收',tone:'amber'})
  expect(taskLabel({...task,status:'active',reason:'running'})).toEqual({text:'已暂停',tone:'amber'})
  expect(taskLabel({...task,status:'interrupted',reason:'reconciliation_required'})).toEqual({text:'待核对',tone:'amber'})
  expect(taskLabel({...task,status:'completed',accepted:true})).toEqual({text:'已验收',tone:'green'})

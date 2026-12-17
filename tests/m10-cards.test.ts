@@ -30,7 +30,7 @@ it('binds each exact native proposal to instance, session, turn, action, and mes
  expect(payload).not.toContain('real-task') // model transcript cannot read stored instruction/asset params
  const forged=((receipt[0]==='A'?'B':'A')+receipt.slice(1))
  expect(()=>checkCard(key,'assistant',{...made,details:{receipt:forged}})).toThrow('card_origin_unverified')
- expect(Object.keys(kinds).sort()).toEqual(['cluskit.action.review','cluskit.benchmark.preview','cluskit.chart.metric_view','cluskit.delivery.gate','cluskit.discovery.review','cluskit.mcp.tool_review','cluskit.pod.delivery_gate','cluskit.workspace.publish','intake.batch_precheck','intake.diff_actions','intake.dual_sync','intake.gaps','intake.seed_confirm','intake.seed_review','intake.template'])
+ expect(Object.keys(kinds).sort()).toEqual(['cluskit.action.review','cluskit.benchmark.preview','cluskit.chart.metric_view','cluskit.delivery.gate','cluskit.discovery.once','cluskit.discovery.review','cluskit.mcp.tool_review','cluskit.pod.delivery_gate','cluskit.workspace.publish','intake.batch_precheck','intake.diff_actions','intake.dual_sync','intake.gaps','intake.seed_confirm','intake.seed_review','intake.template'])
 })
 
 it('fails closed on unproven discovery lease, foreign operations, stale generations, and quarantine, using real SQLite triggers',async()=>{

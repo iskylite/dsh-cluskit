@@ -76,7 +76,7 @@ async function fixture(providerName=provider){
   await subject.whenIdle()
  }
  function apply(b:any){
-  router.storeProposal(b,'fixture query result')
+  router.storeProposal(b,JSON.stringify({decisions:[{inputId:b.inputId,kind:'ignore'}]}))
   store.assistantInbox.commit({sessionId:source,requestKey:b.requestKey,decisions:[{inputId:b.inputId,kind:'ignore',reply:'历史批次已处理'}]})
   router.markApplied(b)
  }

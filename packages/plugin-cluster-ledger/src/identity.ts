@@ -322,6 +322,27 @@ function createAsset(tx: Tx, kind: AssetKind, name: string, source: 'discovered'
     VALUES(?,?,?,'unknown',?,?)`).run(randomUUID(), ref, landing, now, now)
   return ref
 }
+function canReviewMac(e: CandidateEvidence) {
+  return !e.deferredReason && e.reason === 'mac_review_required' && e.proofs.length > 0 &&
+    e.proofs.every(p => p.kind === 'ethernet_mac' && !p.paired)
+}
+function manualMac(tx: Tx, row: ReturnType<typeof batchRows>[number], key: string, why: string, now: number) {
+  const candidateId = row.candidateId
+  const e = row.evidence
+  if (row.status !== 'deferred' || !canReviewMac(e)) return fail('manual_mac_review_ineligible')
+  const match = decision(tx, { ...e, reason: null })
+  if (match.ref || match.reason) return fail('manual_mac_review_conflict')
+  const ref = createAsset(tx, e.kind, display(e), 'manual', 'manual-mac:' + hash([key, candidateId]), why, now, candidateId)
+  insertManualAlias(tx, ref, now)
+  link(tx, ref, e, now)
+  // Mark the candidate resolved but do not use the reviewed NIC address as a ledger identity.
+  const reviewed = { ...e, reason: null }
+  delete reviewed.deferredReason
+  tx.prepare("UPDATE discovery_candidates SET status='admitted',admitted_asset_ref=?,payload_json=? WHERE candidate_id=?")
+    .run(ref, JSON.stringify(reviewed), candidateId)
+  return ref
+}
+
 function batchRows(tx: Tx, id: string) {
   return tx.prepare('SELECT * FROM discovery_candidates WHERE batch_id=? ORDER BY candidate_id').all(id).map(r => ({
     candidateId: String(r.candidate_id), status: r.status as CandidateState,
@@ -416,21 +437,29 @@ export class AssetIdentity {
         items: rows.map(r => ({
           candidateId: r.candidateId, status: r.status, primary: r.primary, objectRef: r.objectRef,
           conflictAssetRef: r.conflictAssetRef, kind: r.evidence.kind, displayName: display(r.evidence),
+          ...(r.status === 'deferred' && canReviewMac(r.evidence) ? { forceEligible: true } : {}),
           reason: r.evidence.deferredReason ?? r.evidence.reason,
         })) }
     })
   }
 
-  admitBatch(input: { batchId: string; previewDigest: string; requestKey: string; candidateIds?: string[]; reason?: string }) {
+  admitBatch(input: { batchId: string; previewDigest: string; requestKey: string; candidateIds?: string[]; force?: boolean; reason?: string }) {
     const id = publicId(input.batchId), key = publicId(input.requestKey), now = Date.now()
     const why = input.reason === undefined ? 'Discovery admission confirmed' : text(input.reason, 2000) ?? fail('reason_required')
     const ids = input.candidateIds === undefined ? undefined : normalizeSelection(input.candidateIds)
-    const digest = hash([id, input.previewDigest, ids ?? null, why])
+    if (input.force !== undefined && typeof input.force !== 'boolean') return fail('invalid_force')
+    if (input.force && (!ids || input.reason === undefined)) return fail('manual_mac_review_evidence_required')
+    const digest = hash([id, input.previewDigest, ids ?? null, why, ...(input.force ? [true] : [])])
     return this.store.writeTx(tx => command(tx, key, 'admit_batch', digest, now, () => {
       const selected = selection(tx, id, input.previewDigest, ids)
       const results: AdmissionRow[] = []
       for (const row of selected) {
         const e = row.evidence, best = selectProof(e)
+        if (input.force && row.status !== 'ready') {
+          const objectRef = manualMac(tx, row, key, why, now)
+          results.push({ candidateId: row.candidateId, status: 'admitted', objectRef, reason: null })
+          continue
+        }
         if (!best || row.status !== 'ready') {
           results.push({ candidateId: row.candidateId, status: row.status, objectRef: row.objectRef, reason: e.deferredReason ?? e.reason })
           continue
@@ -479,19 +508,7 @@ export class AssetIdentity {
     const now = Date.now(), digest = hash([id, input.previewDigest, candidateId, why])
     return this.store.writeTx(tx => command(tx, key, 'review_unpaired_mac', digest, now, () => {
       const row = selection(tx, id, input.previewDigest, [candidateId])[0]!
-      const e = row.evidence
-      if (row.status !== 'deferred' || e.reason !== 'mac_review_required' || e.proofs.length !== 1 ||
-        e.proofs[0]?.kind !== 'ethernet_mac' || e.proofs[0].paired) return fail('manual_mac_review_ineligible')
-      const match = decision(tx, { ...e, reason: null })
-      if (match.ref || match.reason) return fail('manual_mac_review_conflict')
-      const ref = createAsset(tx, e.kind, display(e), 'manual', 'manual-mac:' + hash(key), why, now, candidateId)
-      insertManualAlias(tx, ref, now)
-      link(tx, ref, e, now)
-      // Mark the candidate resolved but do not use the reviewed NIC address as a ledger identity.
-      const reviewed = { ...e, reason: null }
-      delete reviewed.deferredReason
-      tx.prepare("UPDATE discovery_candidates SET status='admitted',admitted_asset_ref=?,payload_json=? WHERE candidate_id=?")
-        .run(ref, JSON.stringify(reviewed), candidateId)
+      const ref = manualMac(tx, row, key, why, now)
       const item: AdmissionRow = { candidateId, status: 'admitted', objectRef: ref, reason: null }
       return { batchId: id, item }
     }))

@@ -458,7 +458,7 @@ describe('persistent owned readonly Worker runtime',()=>{
   expect(()=>runtime.storeResult(c,'invalid-resource',{kind:'waiting',summary:'申请资源',waits:[{kind:'resource',targetRef:'anything',targetVersion:1}]})).toThrow('runtime_resource_checker_unavailable')
   expect(()=>runtime.storeResult(c,'invalid-question',{kind:'waiting',summary:'超长问题',question:{prompt:'a'.repeat(4097)}})).toThrow('invalid_runtime_question')
   runtime.assertCurrent(c)
-  expect(report(runtime,c,{kind:'blocked',summary:'未接通所需资源检查器'}).state).toBe('failed')
+  expect(report(runtime,c,{kind:'blocked',summary:'未接通所需资源检查器'}).state).toBe('interrupted')
  })
  it('freezes approved material references per Run and does not include a later supplement in a current claim',()=>{
   const {runtime,create,inbox,db}=setup(),t=create(),c=runtime.claimNext()!
@@ -869,4 +869,19 @@ describe('linked stop receipts',()=>{
   expect(stop(f,t.taskId)).toContain('该任务仍有待核对的操作，请按原请求核对。')
   expect(f.db.readTx(d=>d.prepare('SELECT request_key,effect_state FROM ops_operations').all())).toEqual([{request_key:'orig',effect_state:'unknown'}])
  })
+})
+
+it('distinguishes a missing prerequisite from an actionable question and an execution failure',()=>{
+ for(const kind of ['blocked','question','failed'] as const){
+  const {runtime,create}=setup()
+  create()
+  const claim=runtime.claimNext()!
+  expect(()=>runtime.storeResult(claim,'empty-wait',{kind:'waiting',summary:'等待'})).toThrow('runtime_wait_required')
+  const result=report(runtime,claim,kind==='question'?{kind:'blocked',summary:'缺少目标',question:{prompt:'目标是什么？'}}:{kind,summary:'无法继续'})
+  expect(result.state).toBe(kind==='question'?'waiting':kind==='blocked'?'interrupted':'failed')
+  expect(result.questionIds).toHaveLength(kind==='question'?1:0)
+  const view=runtime.snapshot('assistant',claim.taskId)
+  expect(view.reports[0]).toMatchObject({runId:claim.runId,kind:kind==='question'?'waiting':kind,staleReason:null})
+  expect(view.task.status).toBe(kind==='question'?'waiting_user':'interrupted')
+ }
 })

@@ -1,0 +1,245 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 990" width="1280" height="990">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="990" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 15 「Cluskit 运维」设置内容区：基线模板（含 runc 容器算例 · 已移除 hpc.efficiency.yaml）</text>
+  <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅设置插件内容区</text>
+  <rect x="180" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="250" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI: SETTINGS CONTENT AREA ONLY (NO HOST LEFT MENU!) (x=28, y=78, w=900, h=884) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="78" width="900" height="884" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <clipPath id="tpl15Clip">
+    <rect x="28" y="78" width="900" height="884" rx="14"/>
+  </clipPath>
+
+  <g clip-path="url(#tpl15Clip)">
+    <!-- Native SegmentedTabs (Tab 2 active) -->
+    <rect x="52" y="98" width="852" height="36" rx="10" fill="#F4F5F7"/>
+    <text x="139" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">MCP 与能力开放</text>
+    <rect x="220" y="102" width="166" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="303" y="120" text-anchor="middle" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">基线与组合模板</text>
+    <text x="468" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">模型与并发策略</text>
+    <text x="632" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">Skill 管理</text>
+    <text x="796" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">备份与恢复</text>
+
+    <!-- Left Sub-Column: Template List (x=52, y=152, w=224) -->
+    <text x="52" y="172" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">组合模板清单</text>
+    <rect x="202" y="154" width="74" height="26" rx="7" fill="#0F1115"/>
+    <text x="239" y="171" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">+ 新建</text>
+
+    <rect x="52" y="190" width="224" height="72" rx="10" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="66" y="212" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">DCU 标准组合模板</text>
+    <rect x="222" y="198" width="42" height="18" rx="9" fill="#DCFCE7"/>
+    <text x="243" y="211" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">v3 默认</text>
+    <text x="66" y="232" class="sans" font-size="11" fill="#475569">配置 18 · 基准 5 · runc 2</text>
+    <text x="66" y="250" class="sans" font-size="11" fill="#1D4ED8">已绑定：POD1、POD-B03</text>
+
+    <rect x="52" y="272" width="224" height="62" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="66" y="294" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">通用计算轻量模板</text>
+    <text x="66" y="314" class="sans" font-size="11" fill="#64748B">配置 8 项 · 仅 NHC 健康检</text>
+
+    <rect x="52" y="344" width="224" height="62" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+    <text x="66" y="366" class="sans" font-size="12.5" font-weight="600" fill="#92400E">新机房 200G IB 草案</text>
+    <text x="66" y="386" class="sans" font-size="11" fill="#B45309">草稿 · 采自 @p2c0 标杆</text>
+
+    <line x1="52" y1="424" x2="276" y2="424" stroke="#EAECEF"/>
+    <text x="52" y="448" class="sans" font-size="12" font-weight="600" fill="#475569">阈值与基线来源（2 种）</text>
+    <rect x="52" y="460" width="224" height="30" rx="8" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="164" y="479" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#1D4ED8">① 从健康节点采集回填向导 ›</text>
+    <rect x="52" y="498" width="224" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="164" y="517" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#374151">② 从历史通过实测导入阈值 ›</text>
+    <text x="52" y="548" class="sans" font-size="11" fill="#64748B">或在右侧直接手工编辑 / 在主</text>
+    <text x="52" y="564" class="sans" font-size="11" fill="#64748B">对话用自然语言修订（见图 11）。</text>
+
+    <!-- Right Editor Column (x=296, y=152, w=608) -->
+    <text x="296" y="172" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">DCU 标准组合模板 · v3</text>
+    <rect x="716" y="152" width="90" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="761" y="170" text-anchor="middle" class="sans" font-size="12" fill="#1F2937">另存为新版本</text>
+    <rect x="814" y="152" width="90" height="28" rx="7" fill="#0F1115"/>
+    <text x="859" y="170" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">发布此版本</text>
+
+    <!-- Sub-tabs -->
+    <text x="296" y="204" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">配置与固件基线（Cluskit2 枚举）</text>
+    <rect x="296" y="212" width="186" height="2" fill="#0F1115"/>
+    <text x="510" y="204" class="sans" font-size="12.5" fill="#64748B">性能基准与 runc 容器算例（动态目录）</text>
+    <line x1="296" y1="214" x2="904" y2="214" stroke="#EAECEF"/>
+
+    <!-- Strict Cluskit2-MCP Config Baseline Table (x=296, y=226, w=608, h=350) -->
+    <rect x="296" y="226" width="608" height="350" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="296" y="226" width="608" height="28" rx="10" fill="#F8FAFC"/>
+    <rect x="296" y="246" width="608" height="8" fill="#F8FAFC"/>
+    <line x1="296" y1="254" x2="904" y2="254" stroke="#E5E7EB"/>
+
+    <text x="312" y="244" class="sans" font-size="11.5" font-weight="600" fill="#64748B">Cluskit2 真实配置项</text>
+    <text x="496" y="244" class="sans" font-size="11.5" font-weight="600" fill="#64748B">生效动作</text>
+    <text x="618" y="244" class="sans" font-size="11.5" font-weight="600" fill="#64748B">模板期望值（可编辑）</text>
+    <text x="888" y="244" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#64748B">启用</text>
+
+    <!-- Row 1: BMC SNMP -->
+    <text x="312" y="276" class="sans" font-size="12" font-weight="600" fill="#0F1115">带外 · BMC 告警转发</text>
+    <text x="312" y="292" class="mono" font-size="10.5" fill="#64748B">bmc_snmptrap_notification</text>
+    <rect x="496" y="268" width="76" height="20" rx="10" fill="#EEF4FF"/>
+    <text x="534" y="282" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">即时更新</text>
+    <rect x="618" y="266" width="214" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="628" y="282" class="mono" font-size="11" fill="#0F1115">V2c · 10.10.0.101, .102</text>
+    <rect x="856" y="270" width="32" height="18" rx="9" fill="#0F1115"/>
+    <circle cx="879" cy="279" r="6.5" fill="#FFFFFF"/>
+    <line x1="296" y1="302" x2="904" y2="302" stroke="#F1F5F9"/>
+
+    <!-- Row 2: BMC Firmware ONLY RESETS BMC! -->
+    <text x="312" y="326" class="sans" font-size="12" font-weight="600" fill="#0F1115">带外 · BMC 固件 (ActiveBMC)</text>
+    <text x="312" y="342" class="mono" font-size="10.5" fill="#64748B">BMCFirmware (bmc · RESET)</text>
+    <rect x="496" y="318" width="102" height="20" rx="10" fill="#FEF3C7"/>
+    <text x="547" y="332" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">仅复位 BMC</text>
+    <rect x="618" y="316" width="214" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="628" y="332" class="mono" font-size="11" fill="#0F1115">BMC 2.18.0（主机不重启）</text>
+    <rect x="856" y="320" width="32" height="18" rx="9" fill="#0F1115"/>
+    <circle cx="879" cy="329" r="6.5" fill="#FFFFFF"/>
+    <line x1="296" y1="352" x2="904" y2="352" stroke="#F1F5F9"/>
+
+    <!-- Row 3: BIOS Firmware REBOOTS HOST! -->
+    <text x="312" y="376" class="sans" font-size="12" font-weight="600" fill="#0F1115">带外 · BIOS 固件 (bios)</text>
+    <text x="312" y="392" class="mono" font-size="10.5" fill="#64748B">BMCFirmware (bios · REBOOT)</text>
+    <rect x="496" y="368" width="102" height="20" rx="10" fill="#FEE2E2"/>
+    <text x="547" y="382" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">更新后需重启主机</text>
+    <rect x="618" y="366" width="214" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="628" y="382" class="mono" font-size="11" fill="#0F1115">BIOS 3.04（需重启宿主机）</text>
+    <rect x="856" y="370" width="32" height="18" rx="9" fill="#0F1115"/>
+    <circle cx="879" cy="379" r="6.5" fill="#FFFFFF"/>
+    <line x1="296" y1="402" x2="904" y2="402" stroke="#F1F5F9"/>
+
+    <!-- Row 4: OS & Kernel -->
+    <text x="312" y="426" class="sans" font-size="12" font-weight="600" fill="#0F1115">带内 · 操作系统与内核</text>
+    <text x="312" y="442" class="mono" font-size="10.5" fill="#64748B">os_version · os_kernel</text>
+    <rect x="496" y="418" width="60" height="20" rx="10" fill="#F1F5F9"/>
+    <text x="526" y="432" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#475569">仅检查</text>
+    <rect x="618" y="416" width="214" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="628" y="432" class="mono" font-size="11" fill="#0F1115">BCLinux 21.10 U4 / 5.10.0</text>
+    <rect x="856" y="420" width="32" height="18" rx="9" fill="#0F1115"/>
+    <circle cx="879" cy="429" r="6.5" fill="#FFFFFF"/>
+    <line x1="296" y1="452" x2="904" y2="452" stroke="#F1F5F9"/>
+
+    <!-- Row 5: DCU / IB Driver -->
+    <text x="312" y="476" class="sans" font-size="12" font-weight="600" fill="#0F1115">带内 · DCU / IB 驱动版本</text>
+    <text x="312" y="492" class="mono" font-size="10.5" fill="#64748B">hydcu_driver / ib_driver</text>
+    <rect x="496" y="468" width="102" height="20" rx="10" fill="#FEE2E2"/>
+    <text x="547" y="482" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">更新后需重启主机</text>
+    <rect x="618" y="466" width="214" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="628" y="482" class="mono" font-size="11" fill="#0F1115">hydcu-6.2.1 · ib-5.8</text>
+    <rect x="856" y="470" width="32" height="18" rx="9" fill="#0F1115"/>
+    <circle cx="879" cy="479" r="6.5" fill="#FFFFFF"/>
+    <line x1="296" y1="504" x2="904" y2="504" stroke="#EAECEF"/>
+    <text x="312" y="524" class="sans" font-size="11" fill="#64748B">严格限定在 Cluskit2-MCP 声明的配置对象（bmc.yaml / base.yaml / global.yaml），不支持自定义脚本。</text>
+    <text x="312" y="544" class="sans" font-size="11" fill="#64748B">其余 13 项已启用配置已折叠 · <tspan fill="#1D4ED8">展开全部 18 项 ▾</tspan></text>
+
+    <!-- Strict Cluskit2-MCP Benchmark + runc Container Cases Table (x=296, y=590, w=608, h=350) -->
+    <rect x="296" y="590" width="608" height="350" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="296" y="590" width="608" height="30" rx="10" fill="#F8FAFC"/>
+    <rect x="296" y="612" width="608" height="8" fill="#F8FAFC"/>
+    <line x1="296" y1="620" x2="904" y2="620" stroke="#E5E7EB"/>
+    <text x="312" y="609" class="sans" font-size="12" font-weight="700" fill="#0F1115">配套性能基准与 runc 容器算例（对齐 bench_list + runc_case_list 动态目录）</text>
+
+    <text x="312" y="644" class="sans" font-size="11" font-weight="600" fill="#64748B">测项 / 算例名称</text>
+    <text x="478" y="644" class="sans" font-size="11" font-weight="600" fill="#64748B">类型与口径</text>
+    <text x="614" y="644" class="sans" font-size="11" font-weight="600" fill="#64748B">达标阈值（标杆/手工）</text>
+    <text x="888" y="644" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">必测</text>
+    <line x1="296" y1="654" x2="904" y2="654" stroke="#F1F5F9"/>
+
+    <!-- Core Benchmarks -->
+    <text x="312" y="678" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">RCCL</text>
+    <text x="478" y="678" class="sans" font-size="11" fill="#475569">基础 · 多节点 DCU 通信</text>
+    <text x="614" y="678" class="mono" font-size="11" fill="#15803D">BusBW ≥ 185 GB/s</text>
+    <text x="888" y="678" text-anchor="end" class="sans" font-size="11" fill="#0F1115">必测</text>
+    <line x1="296" y1="690" x2="904" y2="690" stroke="#F1F5F9"/>
+
+    <text x="312" y="714" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">HPL / OSU / STREAM</text>
+    <text x="478" y="714" class="sans" font-size="11" fill="#475569">基础 · 算力/延迟/内存</text>
+    <text x="614" y="714" class="mono" font-size="11" fill="#15803D">效率 ≥ 85% · P99 ≤ 1.9μs</text>
+    <text x="888" y="714" text-anchor="end" class="sans" font-size="11" fill="#0F1115">必测</text>
+    <line x1="296" y1="726" x2="904" y2="726" stroke="#F1F5F9"/>
+
+    <text x="312" y="750" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">NHC</text>
+    <text x="478" y="750" class="sans" font-size="11" fill="#475569">基础 · 独立健康复检</text>
+    <text x="614" y="750" class="mono" font-size="11" fill="#15803D">0 Critical / 0 Error</text>
+    <text x="888" y="750" text-anchor="end" class="sans" font-size="11" fill="#0F1115">必测</text>
+    <line x1="296" y1="762" x2="904" y2="762" stroke="#E5E7EB"/>
+
+    <!-- NEW: runc Container Workload Cases! -->
+    <rect x="297" y="763" width="606" height="46" fill="#F8FAFF"/>
+    <text x="312" y="782" class="mono" font-size="11.5" font-weight="700" fill="#1D4ED8">vllm-r1-70b-fp8</text>
+    <text x="312" y="798" class="sans" font-size="10.5" fill="#64748B">runc · OCI 镜像 · 8×DCU · 支持 dry_run</text>
+    <rect x="478" y="772" width="76" height="18" rx="9" fill="#EEF4FF"/>
+    <text x="516" y="785" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">runc 推理算例</text>
+    <text x="614" y="785" class="mono" font-size="11" fill="#15803D">≥ 1,800 tok/s · TTFT ≤ 0.4s</text>
+    <text x="888" y="785" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#0F1115">必测</text>
+    <line x1="296" y1="810" x2="904" y2="810" stroke="#F1F5F9"/>
+
+    <rect x="297" y="811" width="606" height="46" fill="#F8FAFF"/>
+    <text x="312" y="830" class="mono" font-size="11.5" font-weight="700" fill="#1D4ED8">megatron-llama3-8b</text>
+    <text x="312" y="846" class="sans" font-size="10.5" fill="#64748B">runc 容器 · 16×DCU 分布式训练 · 共享物理独占锁</text>
+    <rect x="478" y="820" width="76" height="18" rx="9" fill="#EEF4FF"/>
+    <text x="516" y="833" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">runc 训练算例</text>
+    <text x="614" y="833" class="mono" font-size="11" fill="#15803D">MFU ≥ 48% · Step ≤ 1.2s</text>
+    <text x="888" y="833" text-anchor="end" class="sans" font-size="11" fill="#64748B">可选</text>
+    <line x1="296" y1="858" x2="904" y2="858" stroke="#EAECEF"/>
+
+    <!-- Footer Note: Sync runc catalog + ZERO hpc.efficiency.yaml -->
+    <rect x="312" y="870" width="174" height="28" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
+    <text x="399" y="888" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1D4ED8">+ 从 runc_case_list 添加算例</text>
+    <text x="500" y="888" class="sans" font-size="11" fill="#64748B">阈值仅来自标杆/历史实测或手工设定（无 hpc.efficiency.yaml）</text>
+    <text x="312" y="924" class="sans" font-size="10.5" fill="#64748B">派发前自动支持 runc_exec(dry_run=true) 核验镜像与模型路径；执行期接入异步 task_status 对账与 runc_logs 实时流。</text>
+  </g>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=948..1252) ==================== -->
+  <rect x="948" y="78" width="304" height="884" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="966" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="966" y1="118" x2="1234" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="978" cy="154" r="10" fill="#2563EB"/>
+  <text x="978" y="158" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="996" y="158" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">仅绘插件内容区，不动左菜单</text>
+  <text x="968" y="180" class="sans" font-size="11.5" fill="#475569">由 DSH 设置宿主外壳承载，插件</text>
+  <text x="968" y="198" class="sans" font-size="11.5" fill="#475569">严禁改动宿主左菜单；所有配置项</text>
+  <text x="968" y="216" class="sans" font-size="11.5" fill="#475569">严格限定在 Cluskit2-MCP 枚举内。</text>
+
+  <circle cx="978" cy="336" r="10" fill="#2563EB"/>
+  <text x="978" y="340" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="996" y="340" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">拆分 BMC 复位与 BIOS 重启</text>
+  <text x="968" y="362" class="sans" font-size="11.5" fill="#475569">对齐 redfish_firmware_plan.go：</text>
+  <text x="968" y="380" class="sans" font-size="11.5" fill="#475569">• BMC 固件（ActiveBMC）：仅复位</text>
+  <text x="968" y="398" class="sans" font-size="11.5" fill="#475569">  BMC（RESET），宿主机不重启</text>
+  <text x="968" y="416" class="sans" font-size="11.5" fill="#475569">• BIOS / 驱动：需重启宿主机</text>
+
+  <circle cx="978" cy="640" r="10" fill="#2563EB"/>
+  <text x="978" y="644" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="996" y="644" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">补齐 runc 容器工作负载算例</text>
+  <text x="968" y="666" class="sans" font-size="11.5" fill="#475569">性能模板同时承载两类 Cluskit2</text>
+  <text x="968" y="684" class="sans" font-size="11.5" fill="#475569">动态能力：基础基准（bench_list）</text>
+  <text x="968" y="702" class="sans" font-size="11.5" fill="#475569">+ 容器算例（runc_case_list），</text>
+  <text x="968" y="720" class="sans" font-size="11.5" fill="#475569">支持 dry_run 预检与独占锁。</text>
+
+  <circle cx="978" cy="834" r="10" fill="#2563EB"/>
+  <text x="978" y="838" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="996" y="838" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">彻底移除 hpc.efficiency.yaml</text>
+  <text x="968" y="860" class="sans" font-size="11.5" fill="#475569">因 --auto-baseline 默认关闭且</text>
+  <text x="968" y="878" class="sans" font-size="11.5" fill="#475569">仅限单机 CPU HPL，V2 彻底移除</text>
+  <text x="968" y="896" class="sans" font-size="11.5" fill="#475569">该依赖，仅保留标杆导入与手填。</text>
+
+  <path d="M948 336 L908 329" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M948 790 L908 790" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

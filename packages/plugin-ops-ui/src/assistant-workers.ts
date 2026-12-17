@@ -1,3 +1,4 @@
+import {platformFactsIn} from '@cluskit/plugin-ops-store'
 import {discoveryReviewNotice as discoveryReview} from '@cluskit/plugin-ops-store'
 import {discoveryReference} from './dock-discovery.ts'
 import {fileReviewRequest,prepareFileReview} from './assistant-file-review.ts'
@@ -42,7 +43,7 @@ const checkpointSchema=z.object({requestKey,body:z.string().min(1).max(16*1024)}
 const contextSchema=z.object({materialId:key.optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(8192).optional()}).strict()
 const ackSchema=z.object({requestKey,inputId:key,expectedOwnershipRevision:z.number().int().nonnegative()}).strict()
 const handbackSchema=ackSchema.extend({reason:z.string().min(1).max(2048)}).strict()
-const workerTools=['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill'] as const
+const workerTools=['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_platform'] as const
 const actionTools=['assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'] as const
 type ActionJson=null|boolean|number|string|ActionJson[]|{[key:string]:ActionJson}
 const actionJson:z.ZodType<ActionJson>=z.lazy(()=>z.union([z.null(),z.boolean(),z.number().finite(),z.string(),z.array(actionJson),z.record(z.string(),actionJson)]))
@@ -221,6 +222,12 @@ assistant_worker_context 仅接受 materialId、offset、limit，可用空对象
 本次索引的skills是已人工签发启用的只读参考，固定版本不授予设备权限。用assistant_worker_skill按skillId/offset/limit分段读取，limit最多8192字节，按nextOffset续读并核sha256；不得猜测其他Skill或改用未列出的版本。`})
    if(inventory)agentCtx.systemPrompt.section({name:'cluskit-dcu-inventory',order:22,text:'本次只查询用户明确指定节点的 DCU 硬件。先调用 assistant_worker_context({}) 读取原始要求，再调用 assistant_worker_report({requestKey:"inventory",kind:"request_dcu_inventory"}) 提交只读提案。不得传入节点、连接、工具参数或结论。'})
    else if(domains)agentCtx.systemPrompt.section({name:'cluskit-domain-proposal',order:22,text:'本次是用户独立委托的能力域只读查询。只允许先调用 assistant_worker_context({}) 读取上下文，再调用 assistant_worker_report({requestKey:"domains",kind:"request_domains"}) 提交提案。宿主核对授权并生成报告。不得填写连接、参数、摘要或推测结果。'})
+   if(!domains){
+    agentCtx.systemPrompt.section({name:'cluskit-platform-query',order:23,text:'调查平台接入、MCP 工具授权、资产数量或发现计划时，调用 assistant_worker_platform({}) 查询当前目录。连接名称只是数据。目录不证明设备执行成功，不能替代授权或执行回执。'})
+    agentCtx.tools.register({name:'assistant_worker_platform',description:'只读核对平台连接健康、授权统计、能力域、资产与计划概况。',
+     parameters:{type:'object',properties:{},additionalProperties:false},output:jsonOutput,
+     async execute(raw){capabilitiesSchema.parse(raw);assert(claim);return store.readTx(d=>platformFactsIn(d,claim.sourceSessionId))}})
+   }
    if(actionEnabled&&actions){
     agentCtx.systemPrompt.section({name:'cluskit-worker-action-planning',order:21,text:`你可查询本任务获准的语义能力和精确对象事实，随后提出一个待人工审核的动作提案。
 先用 assistant_worker_capabilities 读取能力，用 assistant_worker_facts 获取获准对象事实；evidence 使用其返回的 evidenceRef（不要直接使用 factsId），或实际获准材料的 material:ID 引用。只能引用真实获得的证据。

@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 920" width="1520" height="920">
+  <defs>
+    <filter id="modalShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="8" stdDeviation="16" flood-color="#0F1115" flood-opacity="0.09"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1520" height="920" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 14 新增/编辑 MCP 弹窗（SSH 默认密码/私钥认证 · 不默认 SSH Agent）与模型并发策略</text>
+  <rect x="28" y="46" width="84" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="70" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 UI</text>
+  <rect x="120" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="190" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PANEL A: ADD/EDIT MCP NATIVE MODAL (x=28, y=78, w=536, h=812) ==================== -->
+  <rect x="28" y="78" width="536" height="812" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#modalShadow)"/>
+  <text x="52" y="112" class="sans" font-size="15.5" font-weight="700" fill="#0F1115">新增 / 编辑 MCP 服务</text>
+  <text x="540" y="112" text-anchor="end" class="sans" font-size="15" fill="#64748B">✕</text>
+  <line x1="28" y1="128" x2="564" y2="128" stroke="#EAECEF"/>
+
+  <!-- Protocol SegmentedControl -->
+  <text x="52" y="154" class="sans" font-size="12" font-weight="600" fill="#374151">连接协议</text>
+  <rect x="52" y="164" width="488" height="32" rx="9" fill="#F4F5F7"/>
+  <text x="133" y="184" text-anchor="middle" class="sans" font-size="12" fill="#64748B">本地 Stdio</text>
+  <rect x="218" y="167" width="156" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="296" y="184" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">远程 Stdio (SSH)</text>
+  <text x="458" y="184" text-anchor="middle" class="sans" font-size="12" fill="#64748B">HTTP / SSE</text>
+
+  <!-- Fields -->
+  <text x="52" y="220" class="sans" font-size="12" font-weight="600" fill="#374151">服务名称</text>
+  <rect x="52" y="228" width="488" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="248" class="mono" font-size="12.5" fill="#0F1115">cluskit2-mcp</text>
+
+  <text x="52" y="282" class="sans" font-size="12" font-weight="600" fill="#374151">SSH 目标主机与跳板机（支持 IP 与域名）</text>
+  <rect x="52" y="290" width="308" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="310" class="mono" font-size="12.5" fill="#0F1115">ops@172.20.2.205:22</text>
+  <rect x="370" y="290" width="170" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="382" y="310" class="mono" font-size="12" fill="#475569">跳板：172.20.2.202</text>
+
+  <text x="52" y="344" class="sans" font-size="12" font-weight="600" fill="#374151">远端启动命令</text>
+  <rect x="52" y="352" width="488" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="372" class="mono" font-size="12.5" fill="#0F1115">clusmcp --domains=all</text>
+
+  <!-- SSH Auth Mode: EXPLICIT Password OR Private Key (NOT defaulting to SSH Agent!) -->
+  <text x="52" y="408" class="sans" font-size="12" font-weight="600" fill="#374151">SSH 认证方式（本机加密存储，绝不进入模型上下文）</text>
+  <rect x="52" y="418" width="488" height="32" rx="9" fill="#F4F5F7"/>
+  <rect x="55" y="421" width="160" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="135" y="438" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">密码认证（默认可选）</text>
+  <text x="302" y="438" text-anchor="middle" class="sans" font-size="12" fill="#374151">私钥文件（可选口令）</text>
+  <text x="466" y="438" text-anchor="middle" class="sans" font-size="11.5" fill="#94A3B8">SSH Agent（高级）</text>
+
+  <!-- Credential Input Box for Password / Key -->
+  <rect x="52" y="458" width="238" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="478" class="mono" font-size="12" fill="#0F1115">密码：••••••••••••</text>
+  <rect x="300" y="458" width="240" height="32" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="312" y="478" class="mono" font-size="11.5" fill="#64748B">切「私钥」时选 ~/.ssh/id_ed25519</text>
+  <text x="52" y="506" class="sans" font-size="11" fill="#64748B">注：默认使用密码或私钥直连，不依赖外部 SSH Agent 进程状态。</text>
+
+  <text x="52" y="534" class="sans" font-size="12" font-weight="600" fill="#374151">工具同步与域归属识别（可按需关闭 AI）</text>
+  <rect x="52" y="542" width="488" height="32" rx="9" fill="#F4F5F7"/>
+  <rect x="55" y="545" width="240" height="26" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="175" y="562" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">同步并 AI 识别域（已配模型推荐）</text>
+  <text x="416" y="562" text-anchor="middle" class="sans" font-size="12" fill="#475569">仅同步工具（不调 AI · 通用域）</text>
+  <text x="52" y="590" class="sans" font-size="10.5" fill="#64748B">握手自动识别 Cluskit2-MCP（零 AI 分域+同步官方 Skill）；第三方仅读元数据单次分类。</text>
+
+  <!-- Checkboxes aligned cleanly -->
+  <rect x="52" y="610" width="16" height="16" rx="4" fill="#0F1115"/>
+  <path d="M55.5 618l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <text x="76" y="623" class="sans" font-size="12" fill="#1F2937">保存后自动握手、同步工具并启用给运维助手</text>
+
+  <rect x="52" y="640" width="16" height="16" rx="4" fill="#0F1115"/>
+  <path d="M55.5 648l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <text x="76" y="653" class="sans" font-size="12" fill="#1F2937">允许接入普通会话（读写工具均可按需勾选，走原生审批管控）</text>
+
+  <rect x="52" y="670" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="76" y="683" class="sans" font-size="12" fill="#64748B">使用系统代理（仅 HTTP / SSE 协议生效）</text>
+
+  <!-- Footer aligned buttons h=32, y=834 (Split Button!) -->
+  <line x1="28" y1="814" x2="564" y2="814" stroke="#EAECEF"/>
+  <rect x="52" y="834" width="128" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="116" y="854" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#374151">离线预检（不连接）</text>
+  <rect x="318" y="834" width="72" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="354" y="854" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#374151">取消</text>
+  <rect x="398" y="834" width="142" height="32" rx="8" fill="#0F1115"/>
+  <text x="456" y="854" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">保存并同步</text>
+  <line x1="512" y1="840" x2="512" y2="860" stroke="#334155" stroke-width="1"/>
+  <path d="M522 848l3.5 3.5 3.5-3.5" fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- ==================== PANEL B: NATIVE DSH SETTINGS MODEL POLICY TAB (x=584, y=78, w=608, h=812) ==================== -->
+  <rect x="584" y="78" width="608" height="812" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#modalShadow)"/>
+  <text x="608" y="112" class="sans" font-size="15.5" font-weight="700" fill="#0F1115">设置 → Cluskit 运维 → 模型与并发策略</text>
+  <line x1="584" y1="128" x2="1192" y2="128" stroke="#EAECEF"/>
+
+  <!-- Native SegmentedTabs preview -->
+  <rect x="608" y="142" width="560" height="34" rx="9" fill="#F4F5F7"/>
+  <text x="668" y="163" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">MCP 与能力</text>
+  <text x="774" y="163" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">基线模板</text>
+  <rect x="832" y="145" width="116" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="890" y="163" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">模型与并发策略</text>
+  <text x="1008" y="163" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">Skill 管理</text>
+  <text x="1114" y="163" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">备份恢复</text>
+
+  <!-- Role 1 -->
+  <rect x="608" y="194" width="560" height="106" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="626" y="220" class="sans" font-size="13" font-weight="700" fill="#0F1115">1. 主助手协调模型（L1 对话 / TaskFlow 编排 / 同步期 AI 域分类）</text>
+  <text x="626" y="240" class="sans" font-size="11.5" fill="#64748B">推荐响应快、结构化输出稳定的模型（默认关闭深度思考保证秒回）</text>
+  <rect x="626" y="254" width="354" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="638" y="274" class="sans" font-size="12" fill="#0F1115">DeepSeek-V3.2（复用「设置 → 模型」池）▾</text>
+  <rect x="990" y="254" width="160" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1002" y="274" class="sans" font-size="12" fill="#0F1115">推理强度：关闭 ▾</text>
+
+  <!-- Role 2 -->
+  <rect x="608" y="314" width="560" height="106" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="626" y="340" class="sans" font-size="13" font-weight="700" fill="#0F1115">2. 任务执行模型（L2 Task Worker / 受控 Subagent / 并发流式作答）</text>
+  <text x="626" y="360" class="sans" font-size="11.5" fill="#64748B">负责多步规划、MCP 参数拼装、故障日志排查与综合报告撰写</text>
+  <rect x="626" y="374" width="354" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="638" y="394" class="sans" font-size="12" fill="#0F1115">DeepSeek-Reasoner ▾</text>
+  <rect x="990" y="374" width="160" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1002" y="394" class="sans" font-size="12" fill="#0F1115">推理强度：中 ▾</text>
+
+  <!-- Role 3 -->
+  <rect x="608" y="434" width="560" height="92" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="626" y="460" class="sans" font-size="13" font-weight="700" fill="#0F1115">3. 评测与提炼模型（可选 · 用于 Skill 提炼提案与离线对比评测）</text>
+  <rect x="626" y="476" width="524" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="638" y="496" class="sans" font-size="12" fill="#0F1115">复用任务执行模型（DeepSeek-Reasoner）▾</text>
+
+  <!-- Concurrency Slots Table -->
+  <rect x="608" y="542" width="560" height="156" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="626" y="568" class="sans" font-size="13" font-weight="700" fill="#0F1115">并发槽位与预算控制（TaskFlow 并行 + 受控 Subagent）</text>
+  <line x1="608" y1="582" x2="1168" y2="582" stroke="#F1F5F9"/>
+
+  <text x="626" y="610" class="sans" font-size="12" fill="#334155">最大并行 Worker 槽位（TaskFlow 并行度）</text>
+  <rect x="1026" y="592" width="124" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1088" y="610" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">4 个并发槽 ▾</text>
+
+  <text x="626" y="650" class="sans" font-size="12" fill="#334155">单 Worker 最大并行受控 Subagent 数量</text>
+  <rect x="1026" y="632" width="124" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1088" y="650" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">3 个子智能体 ▾</text>
+
+  <text x="626" y="684" class="sans" font-size="11.5" fill="#64748B">切换模型或并发上限仅对新任务或旧任务下一推理回合生效，不中断在途作业。</text>
+
+  <!-- History disclosure -->
+  <rect x="608" y="716" width="560" height="36" rx="8" fill="#F8FAFC" stroke="#E5E7EB"/>
+  <text x="626" y="739" class="sans" font-size="12" fill="#475569">▸ 策略修订历史（当前生效：第 3 版 · 更新于 09:30）</text>
+
+  <!-- Footer aligned buttons h=32, y=834 -->
+  <line x1="584" y1="814" x2="1192" y2="814" stroke="#EAECEF"/>
+  <rect x="608" y="834" width="112" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="664" y="854" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#374151">测试模型连通性</text>
+  <rect x="1056" y="834" width="112" height="32" rx="8" fill="#0F1115"/>
+  <text x="1112" y="854" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">保存策略</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1212..1492) ==================== -->
+  <rect x="1212" y="78" width="280" height="812" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1230" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1230" y1="118" x2="1474" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1242" cy="156" r="10" fill="#2563EB"/>
+  <text x="1242" y="160" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1260" y="160" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">SSH 默认密码或私钥，不用 Agent</text>
+  <text x="1232" y="182" class="sans" font-size="11.5" fill="#475569">远程 Stdio (SSH) 认证方式默认提供</text>
+  <text x="1232" y="200" class="sans" font-size="11.5" fill="#475569">「密码认证」与「私钥文件」两种直</text>
+  <text x="1232" y="218" class="sans" font-size="11.5" fill="#475569">连方式，不默认依赖 SSH Agent，避</text>
+  <text x="1232" y="236" class="sans" font-size="11.5" fill="#475569">免桌面无 Agent 环境导致连不上。</text>
+
+  <circle cx="1242" cy="316" r="10" fill="#2563EB"/>
+  <text x="1242" y="320" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1260" y="320" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">同步支持 AI 可选 + 普通会话放开</text>
+  <text x="1232" y="342" class="sans" font-size="11.5" fill="#475569">保存同步提供组合下拉选择（含 AI</text>
+  <text x="1232" y="360" class="sans" font-size="11.5" fill="#475569">或仅规则），未配模型自动降级仅</text>
+  <text x="1232" y="378" class="sans" font-size="11.5" fill="#475569">同步；普通会话可按需开放读写。</text>
+
+  <circle cx="1242" cy="604" r="10" fill="#2563EB"/>
+  <text x="1242" y="608" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1260" y="608" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">两级并发预算可控</text>
+  <text x="1232" y="630" class="sans" font-size="11.5" fill="#475569">分别限制顶层 TaskFlow 并行槽与</text>
+  <text x="1232" y="648" class="sans" font-size="11.5" fill="#475569">单个 Worker 的受控 Subagent 上</text>
+  <text x="1232" y="666" class="sans" font-size="11.5" fill="#475569">限，防止资源耗尽与失控扩散。</text>
+
+  <path d="M1212 604 L1172 604" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

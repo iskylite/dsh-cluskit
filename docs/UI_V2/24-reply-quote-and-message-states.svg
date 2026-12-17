@@ -1,0 +1,251 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 960" width="1520" height="960">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <filter id="composerShadow" x="-4%" y="-10%" width="108%" height="130%">
+      <feDropShadow dx="0" dy="3" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1520" height="960" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 24 回复气泡引用（区分 Tier 1 待办直投 vs Tier 2 续聊）、一次性引用条与用户气泡精细状态</text>
+  <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：主对话区真实交互</text>
+  <rect x="180" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="250" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PANEL A: CLICKING QUOTE ICON -> COMPOSER ONE-SHOT STRIP (TIER 1 vs TIER 2) (x=28, y=78, w=590, h=854) ==================== -->
+  <rect x="28" y="78" width="590" height="854" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="108" class="sans" font-size="14" font-weight="700" fill="#0F1115">一、点击助手回复底栏「引用回复」→ Composer 一次性引用条</text>
+  <line x1="28" y1="122" x2="618" y2="122" stroke="#EAECEF"/>
+
+  <!-- SUB-SCENE 1: TIER 1 HARD DETERMINISTIC DELIVERY (PENDING QUESTION) -->
+  <rect x="48" y="138" width="550" height="366" rx="12" fill="#FAFBFC" stroke="#BFDBFE"/>
+  <rect x="64" y="152" width="166" height="22" rx="11" fill="#EEF4FF"/>
+  <text x="147" y="167" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#1D4ED8">Tier 1 · 确定性直投（待答问题）</text>
+  <text x="242" y="167" class="sans" font-size="11" fill="#475569">绕过 L1 猜测，带问题版本锁直投目标 Worker</text>
+
+  <!-- Assistant Pending Question Bubble -->
+  <rect x="64" y="186" width="518" height="72" rx="14" fill="#FFFFFF" stroke="#FCD34D"/>
+  <rect x="78" y="198" width="66" height="18" rx="9" fill="#FEF3C7"/>
+  <text x="111" y="211" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#B45309">待答问题</text>
+  <text x="152" y="211" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">POD1 压测性能分析</text>
+  <text x="78" y="238" class="sans" font-size="12.5" fill="#0F1115">请问这次压测对比希望统计最近 7 天还是最近 30 天的数据？</text>
+
+  <!-- Bubble Action Bar with Quote Button Active -->
+  <g transform="translate(68, 266)">
+    <rect x="0" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="6" y="7" width="8" height="9" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <path d="M9 5h7v9" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <rect x="28" y="0" width="82" height="22" rx="5" fill="#2563EB"/>
+    <path d="M36 11l4-3.5v2.2c3.5 0 5.5 1.4 6.5 4.3-1.4-1.3-3.2-1.8-6.5-1.8v2.3L36 11z" fill="#FFFFFF"/>
+    <text x="53" y="15" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">已引用 ✓</text>
+    <text x="120" y="15" class="sans" font-size="10.5" fill="#64748B">09:40 · 点击即可在下方输入框置入直投锚点</text>
+  </g>
+
+  <!-- Composer with Tier 1 One-Shot Accessory Quote Strip -->
+  <g transform="translate(64, 304)">
+    <!-- Native StockInputBar top accessory slot (Tier 1 Blue/Amber Direct Badge) -->
+    <rect x="0" y="0" width="518" height="34" rx="10" fill="#EEF4FF" stroke="#93C5FD"/>
+    <text x="12" y="21" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">↳ 答复待办 · 「POD1 压测」：“选最近 7 天还是 30 天？”</text>
+    <rect x="414" y="7" width="68" height="20" rx="10" fill="#2563EB"/>
+    <text x="448" y="21" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">直投该问题</text>
+    <text x="500" y="21" text-anchor="middle" class="sans" font-size="13" fill="#475569">×</text>
+
+    <!-- StockInputBar body -->
+    <rect x="0" y="40" width="518" height="96" rx="16" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#composerShadow)"/>
+    <text x="16" y="68" class="sans" font-size="13" fill="#0F1115">最近 7 天就行</text>
+    <circle cx="24" cy="112" r="13" fill="#F4F5F7"/>
+    <path d="M24 108v8M20 112h8" stroke="#0F1115" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="46" y="99" width="88" height="26" rx="8" fill="#F4F5F7"/>
+    <text x="90" y="116" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">自动审查 ▾</text>
+    <rect x="382" y="99" width="88" height="26" rx="13" fill="#F4F5F7"/>
+    <text x="426" y="116" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">智能路由 ▾</text>
+    <circle cx="494" cy="112" r="14" fill="#2563EB"/>
+    <path d="M494 117V107M490 111l4-4 4 4" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="64" y="492" class="sans" font-size="10.5" fill="#64748B">兜底保护：若点发送瞬间该问题已关闭，自动平滑降级为 Tier 2 交主助手承接，绝不死板拒收。</text>
+
+  <!-- SUB-SCENE 2: TIER 2 CONTEXT-ANCHORED CONVERSATIONAL FOLLOW-UP -->
+  <rect x="48" y="520" width="550" height="392" rx="12" fill="#FAFBFC" stroke="#E2E8F0"/>
+  <rect x="64" y="534" width="198" height="22" rx="11" fill="#F1F5F9"/>
+  <text x="163" y="549" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#334155">Tier 2 · 强锚定续聊（普通回复 / 已完结）</text>
+  <text x="272" y="549" class="sans" font-size="11" fill="#475569">带精确 replyTo 交 L1 理解是追问还是新任务</text>
+
+  <!-- Assistant Completed Task Receipt Bubble -->
+  <rect x="64" y="568" width="518" height="72" rx="14" fill="#F4F5F7"/>
+  <rect x="78" y="580" width="66" height="18" rx="9" fill="#DCFCE7"/>
+  <text x="111" y="593" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#15803D">已完结回执</text>
+  <text x="152" y="593" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">POD1 资产纳管完成（共 14 台进入待调试）</text>
+  <text x="78" y="620" class="sans" font-size="12" fill="#334155">14 台节点均已通过三梯队标识纳管，已后台启动只读配置核查…</text>
+
+  <!-- Bubble Action Bar -->
+  <g transform="translate(68, 648)">
+    <rect x="0" y="0" width="22" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <rect x="6" y="7" width="8" height="9" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <path d="M9 5h7v9" fill="none" stroke="#64748B" stroke-width="1.2"/>
+    <rect x="28" y="0" width="82" height="22" rx="5" fill="#0F1115"/>
+    <path d="M36 11l4-3.5v2.2c3.5 0 5.5 1.4 6.5 4.3-1.4-1.3-3.2-1.8-6.5-1.8v2.3L36 11z" fill="#FFFFFF"/>
+    <text x="53" y="15" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">已引用 ✓</text>
+    <text x="120" y="15" class="sans" font-size="10.5" fill="#64748B">09:45 · 引用已完结回执绝不报「任务已结束不能追问」</text>
+  </g>
+
+  <!-- Composer with Tier 2 Neutral Quote Strip -->
+  <g transform="translate(64, 686)">
+    <rect x="0" y="0" width="518" height="34" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="12" y="21" class="sans" font-size="11.5" font-weight="600" fill="#334155">↳ 引用回复 · 「POD1 纳管回执」：“14 台节点均已纳管…”</text>
+    <rect x="414" y="7" width="68" height="20" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="448" y="21" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#475569">上下文锚点</text>
+    <text x="500" y="21" text-anchor="middle" class="sans" font-size="13" fill="#475569">×</text>
+
+    <rect x="0" y="40" width="518" height="96" rx="16" fill="#FFFFFF" stroke="#D1D5DB" filter="url(#composerShadow)"/>
+    <text x="16" y="68" class="sans" font-size="13" fill="#0F1115">把这 14 台按 DCU 标准 v3 整理一份压测方案，确认后再跑</text>
+    <circle cx="24" cy="112" r="13" fill="#F4F5F7"/>
+    <path d="M24 108v8M20 112h8" stroke="#0F1115" stroke-width="1.3" stroke-linecap="round"/>
+    <rect x="46" y="99" width="88" height="26" rx="8" fill="#F4F5F7"/>
+    <text x="90" y="116" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">自动审查 ▾</text>
+    <rect x="382" y="99" width="88" height="26" rx="13" fill="#F4F5F7"/>
+    <text x="426" y="116" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">智能路由 ▾</text>
+    <circle cx="494" cy="112" r="14" fill="#2563EB"/>
+    <path d="M494 117V107M490 111l4-4 4 4" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="64" y="876" class="sans" font-size="10.5" fill="#64748B">L1 拿到 replyTo.messageId + 14 台节点摘要，精准判断为派生新任务而非强塞进已关闭旧任务。</text>
+  <text x="64" y="896" class="sans" font-size="10.5" fill="#64748B">单槽位约束：与现有「@任务」共享同一 accessory 槽位，重新引用其他气泡自动替换旧引用，不叠罗汉。</text>
+
+  <!-- ==================== PANEL B: POST-SEND AUTO-CLEAR + FULL USER BUBBLE STATUS CATALOG (x=638, y=78, w=560, h=854) ==================== -->
+  <rect x="638" y="78" width="560" height="854" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="658" y="108" class="sans" font-size="14" font-weight="700" fill="#0F1115">二、发送后一次性自动清空 + 用户气泡下方精细状态全集</text>
+  <line x1="638" y1="122" x2="1198" y2="122" stroke="#EAECEF"/>
+
+  <!-- Section 1: Post-send bubbles + auto-cleared Composer -->
+  <text x="658" y="148" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">1. 发送后效果（气泡留紧凑可点回溯锚点 · Composer 顶部引用条立即消失）</text>
+
+  <!-- Sent User Bubble 1 (Tier 1) -->
+  <rect x="866" y="164" width="312" height="58" rx="14" fill="#EDF3FE"/>
+  <rect x="878" y="172" width="288" height="20" rx="5" fill="#DBEAFE"/>
+  <text x="886" y="186" class="sans" font-size="10.5" fill="#1D4ED8">↳ 答复待办 · 「POD1 压测」：“7 天还是 30 天？”</text>
+  <text x="882" y="211" class="sans" font-size="13" fill="#0F1115">最近 7 天就行</text>
+  <text x="1174" y="236" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#15803D">✓ 已直投给「POD1 压测」待答问题 · 已唤醒执行 ›</text>
+
+  <!-- Sent User Bubble 2 (Tier 2) -->
+  <rect x="752" y="250" width="426" height="58" rx="14" fill="#EDF3FE"/>
+  <rect x="764" y="258" width="402" height="20" rx="5" fill="#E2E8F0"/>
+  <text x="772" y="272" class="sans" font-size="10.5" fill="#334155">↳ 引用回复 · 「POD1 纳管回执」：“14 台节点均已纳管…”</text>
+  <text x="768" y="297" class="sans" font-size="13" fill="#0F1115">把这 14 台按 DCU 标准 v3 整理一份压测方案，确认后再跑</text>
+  <text x="1174" y="322" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">◉ 已基于引用继承 14 台节点并创建压测方案任务 · 查看 ›</text>
+
+  <!-- Post-Send Composer (ONE-SHOT CLEARED!) -->
+  <rect x="658" y="338" width="520" height="72" rx="14" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.3"/>
+  <rect x="1032" y="346" width="136" height="20" rx="10" fill="#DCFCE7"/>
+  <text x="1100" y="360" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#15803D">引用条已一次性清空 ✓</text>
+  <text x="674" y="364" class="sans" font-size="12.5" fill="#94A3B8">发消息或创建任务（下一条消息默认不带上次引用）</text>
+  <circle cx="678" cy="392" r="11" fill="#F4F5F7"/>
+  <path d="M678 388v8M674 392h8" stroke="#0F1115" stroke-width="1.2" stroke-linecap="round"/>
+  <rect x="698" y="381" width="76" height="22" rx="7" fill="#F4F5F7"/>
+  <text x="736" y="396" text-anchor="middle" class="sans" font-size="11" fill="#1F2937">自动审查 ▾</text>
+  <circle cx="1156" cy="392" r="11" fill="#A3C0FA"/>
+  <path d="M1156 396v-8M1153 391l3-3 3 3" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round"/>
+
+  <line x1="658" y1="428" x2="1178" y2="428" stroke="#EAECEF"/>
+
+  <!-- Section 2: Complete 6-State User Bubble Status Catalog (y=440..912) -->
+  <text x="658" y="454" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">2. 用户消息气泡下方精细状态全集（6 种标准态 · 11px 右对齐）</text>
+
+  <!-- State 1 -->
+  <rect x="658" y="468" width="520" height="62" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="672" y="490" class="sans" font-size="11.5" font-weight="700" fill="#475569">① 发送受理中</text>
+  <rect x="942" y="476" width="222" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="956" y="494" class="sans" font-size="12" fill="#0F1115">帮我查下 POD2 今天的巡检结果</text>
+  <text x="1162" y="520" text-anchor="end" class="sans" font-size="10.5" fill="#94A3B8">◌ 发送中…（原文已本地防丢留存）</text>
+
+  <!-- State 2 -->
+  <rect x="658" y="538" width="520" height="62" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="672" y="560" class="sans" font-size="11.5" font-weight="700" fill="#1D4ED8">② 意图理解中</text>
+  <rect x="942" y="546" width="222" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="956" y="564" class="sans" font-size="12" fill="#0F1115">查 p9c0 盘占用并顺便看 Slurm</text>
+  <text x="1162" y="590" text-anchor="end" class="sans" font-size="10.5" fill="#2563EB">● 已收到 · 主助手正在理解意图与编排任务…</text>
+
+  <!-- State 3 -->
+  <rect x="658" y="608" width="520" height="62" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="672" y="630" class="sans" font-size="11.5" font-weight="700" fill="#15803D">③ 零任务直答</text>
+  <rect x="970" y="616" width="194" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="984" y="634" class="sans" font-size="12" fill="#0F1115">目前 p1c9 有哪些台账信息？</text>
+  <text x="1162" y="660" text-anchor="end" class="sans" font-size="10.5" fill="#15803D">✓ 已直答（读取本地只读事实 · 未创建任务）</text>
+
+  <!-- State 4 -->
+  <rect x="658" y="678" width="520" height="62" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="672" y="700" class="sans" font-size="11.5" font-weight="700" fill="#1D4ED8">④ 已派发 / 直投</text>
+  <rect x="942" y="686" width="222" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="956" y="704" class="sans" font-size="12" fill="#0F1115">把 POD1 对齐配置并跑完压测</text>
+  <text x="1162" y="730" text-anchor="end" class="sans" font-size="10.5" fill="#1D4ED8">◉ 已创建 3 节点串行任务流 · 查看详情 ›</text>
+
+  <!-- State 5 -->
+  <rect x="658" y="748" width="520" height="62" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="672" y="770" class="sans" font-size="11.5" font-weight="700" fill="#B45309">⑤ 需补充澄清</text>
+  <rect x="1032" y="756" width="132" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="1046" y="774" class="sans" font-size="12" fill="#0F1115">最近 7 天就行</text>
+  <text x="1162" y="800" text-anchor="end" class="sans" font-size="10.5" fill="#B45309">⚠ 当前有 2 个任务待答 · 请在下方点选目标任务</text>
+
+  <!-- State 6 -->
+  <rect x="658" y="818" width="520" height="86" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="672" y="840" class="sans" font-size="11.5" font-weight="700" fill="#DC2626">⑥ 未能处理（红）</text>
+  <rect x="950" y="826" width="214" height="28" rx="12" fill="#EDF3FE"/>
+  <text x="964" y="844" class="sans" font-size="12" fill="#0F1115">帮我分析下昨天的全部告警趋势</text>
+  <text x="1162" y="870" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">✕ 未能处理：模型请求限流 (HTTP 429)</text>
+  <rect x="954" y="876" width="54" height="20" rx="5" fill="#0F1115"/>
+  <text x="981" y="890" text-anchor="middle" class="sans" font-size="10" font-weight="500" fill="#FFFFFF">重试</text>
+  <rect x="1014" y="876" width="66" height="20" rx="5" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1047" y="890" text-anchor="middle" class="sans" font-size="10" fill="#1F2937">修改重发</text>
+  <rect x="1086" y="876" width="78" height="20" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/>
+  <text x="1125" y="890" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#DC2626">查看报错 ›</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1218..1492) ==================== -->
+  <rect x="1218" y="78" width="274" height="854" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1236" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1236" y1="118" x2="1474" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1248" cy="154" r="10" fill="#2563EB"/>
+  <text x="1248" y="158" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1266" y="158" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">全系统两层确定性投递体系</text>
+  <text x="1238" y="180" class="sans" font-size="11.5" fill="#475569">• <tspan font-weight="600">Tier 1 确定性直投</tspan>：A2UI 审批/</text>
+  <text x="1238" y="198" class="sans" font-size="11.5" fill="#475569">  确认钮、任务管控钮、右栏补充、</text>
+  <text x="1238" y="216" class="sans" font-size="11.5" fill="#475569">  @活跃任务+附件、以及引用打开中</text>
+  <text x="1238" y="234" class="sans" font-size="11.5" fill="#475569">  的待答问题（带版本锁直投）。</text>
+  <text x="1238" y="254" class="sans" font-size="11.5" fill="#475569">• <tspan font-weight="600">Tier 2 强锚定续聊</tspan>：引用普通回</text>
+  <text x="1238" y="272" class="sans" font-size="11.5" fill="#475569">  复、已完结回执、运行中进度或纯</text>
+  <text x="1238" y="290" class="sans" font-size="11.5" fill="#475569">  文本 @任务，携带 replyTo 交 L1</text>
+  <text x="1238" y="308" class="sans" font-size="11.5" fill="#475569">  精准理解追问、改范围或新任务。</text>
+
+  <circle cx="1248" cy="368" r="10" fill="#15803D"/>
+  <text x="1248" y="372" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1266" y="372" class="sans" font-size="12.5" font-weight="700" fill="#15803D">一次性引用，发送即清空</text>
+  <text x="1238" y="394" class="sans" font-size="11.5" fill="#475569">复用 DSH 原生 StockInputBar 顶部</text>
+  <text x="1238" y="412" class="sans" font-size="11.5" fill="#475569">accessory 单槽位；发送后立即消失</text>
+  <text x="1238" y="430" class="sans" font-size="11.5" fill="#475569">绝不残留，仅在已发用户气泡上方</text>
+  <text x="1238" y="448" class="sans" font-size="11.5" fill="#475569">保留可点击回溯原消息的紧凑锚点。</text>
+
+  <circle cx="1248" cy="548" r="10" fill="#2563EB"/>
+  <text x="1248" y="552" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1266" y="552" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">用户气泡下方 6 种精细状态</text>
+  <text x="1238" y="574" class="sans" font-size="11.5" fill="#475569">清晰反馈每条消息从发出到终态的</text>
+  <text x="1238" y="592" class="sans" font-size="11.5" fill="#475569">真实去向；彻底告别发出去石沉大</text>
+  <text x="1238" y="610" class="sans" font-size="11.5" fill="#475569">海或失败后不知怎么重试的焦虑。</text>
+
+  <circle cx="1248" cy="842" r="10" fill="#DC2626"/>
+  <text x="1248" y="846" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1266" y="846" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">失败直达「步骤详情」Tab</text>
+  <text x="1238" y="868" class="sans" font-size="11.5" fill="#475569">红标状态自带「重试」「修改重发」</text>
+  <text x="1238" y="886" class="sans" font-size="11.5" fill="#475569">与「查看报错 ›」（直接打开右栏</text>
+  <text x="1238" y="904" class="sans" font-size="11.5" fill="#475569">步骤详情看完整脱敏诊断，图 20）。</text>
+
+  <path d="M1218 372 L1182 372" fill="none" stroke="#15803D" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1218 854 L1182 860" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

@@ -1011,9 +1011,18 @@ export class Gateway {
      this.usable();this.discoveryCatalog(pin)
      // Bind the one-shot claim to the unchanged owner-reviewed plan, exact connection
      // and runtime generation after all waiting and immediately before network send.
-     const changes=this.db.writeTx(d=>d.prepare(`UPDATE discovery_scan_leases SET submitted_at=?
+     const changes=this.db.writeTx(d=>{
+      if(String(row.request_key).startsWith('once:')){
+       const plan=d.prepare(`SELECT p.scope_json FROM discovery_plans p JOIN tasks t ON p.id='once:'||t.id
+        JOIN assistant_display_bindings b ON b.display_session_id=json_extract(p.scope_json,'$.session')
+        WHERE p.id=? AND t.control_intent='run' AND t.status='active' AND b.revision=json_extract(p.scope_json,'$.bindingRevision')`).get(row.plan_id!)
+       if(!plan)return 0
+       const epochs=d.prepare("SELECT authorization_epoch FROM mcp_connection_tools WHERE connection_id=? AND tool_name IN ('discover','task_status','task_stream') AND authorized=1 AND authorized_mode='read_only' ORDER BY tool_name").all(pin.connectionId).map(t=>t.authorization_epoch)
+       if(epochs.length!==3||JSON.stringify(epochs)!==JSON.stringify(JSON.parse(String(plan.scope_json)).epochs))return 0
+      }
+      return d.prepare(`UPDATE discovery_scan_leases SET submitted_at=?
        WHERE lease_id=? AND version=? AND settled_at IS NULL AND submitted_at IS NULL AND generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0)
-       AND EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_scan_leases.plan_id AND p.connection_id=discovery_scan_leases.provider_id AND p.revision=? AND (?=0 OR p.enabled=1))`).run(Date.now(),leaseId,version,saved.planRevision,String(row.request_key).startsWith('schedule:')?1:0).changes)
+       AND EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_scan_leases.plan_id AND p.connection_id=discovery_scan_leases.provider_id AND p.revision=? AND (?=0 OR p.enabled=1))`).run(Date.now(),leaseId,version,saved.planRevision,String(row.request_key).startsWith('schedule:')?1:0).changes})
      if(!changes)fail('discovery_claim_not_current')
    })
  }

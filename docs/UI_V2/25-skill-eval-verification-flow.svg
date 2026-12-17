@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 980" width="1560" height="980">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="980" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 25 Skill 可选离线沙箱验证三面联动 + MCP 官方 Skill 本地增强补丁（Overlay）</text>
+  <rect x="28" y="46" width="160" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="108" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：主对话卡 + 右栏评测</text>
+  <rect x="196" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="266" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PANEL A: IN-CHAT A2UI OVERLAY PROPOSAL + INLINE OFFLINE SANDBOX EVAL (x=28, y=78, w=574, h=874) ==================== -->
+  <rect x="28" y="78" width="574" height="874" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="108" class="sans" font-size="14" font-weight="700" fill="#0F1115">一、主对话区 · MCP 官方 Skill 本地增强补丁与内嵌沙箱验证卡</text>
+  <line x1="28" y1="122" x2="602" y2="122" stroke="#EAECEF"/>
+
+  <!-- Attribution Trigger -->
+  <rect x="48" y="138" width="534" height="52" rx="10" fill="#FFFBEB" stroke="#FDE68A"/>
+  <text x="64" y="159" class="sans" font-size="11.5" fill="#92400E">本次压测任务引用了 MCP 官方内置只读 Skill：<tspan class="mono" font-weight="700">skill://clusbench</tspan></text>
+  <text x="64" y="179" class="sans" font-size="11.5" fill="#B45309">上游文件只读不可篡改 · 已根据你的纠正生成「本地增强补丁 (Overlay)」提案</text>
+
+  <!-- A2UI Proposal Card -->
+  <rect x="48" y="204" width="534" height="726" rx="12" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="232" class="sans" font-size="14" font-weight="700" fill="#0F1115">本地增强补丁提案：clusbench-pod1-patch (v1)</text>
+  <rect x="498" y="216" width="68" height="22" rx="11" fill="#DCFCE7"/>
+  <text x="532" y="231" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#15803D">验证通过</text>
+
+  <line x1="64" y1="246" x2="566" y2="246" stroke="#EAECEF"/>
+  <text x="64" y="268" class="sans" font-size="11.5" fill="#64748B">叠加目标</text>
+  <text x="134" y="268" class="mono" font-size="11.5" font-weight="600" fill="#1D4ED8">extends: mcp:cluskit2/clusbench (digest: e8a2f1)</text>
+  <text x="64" y="290" class="sans" font-size="11.5" fill="#64748B">生效方式</text>
+  <text x="134" y="290" class="sans" font-size="11.5" fill="#0F1115">上下文组装时自动与官方基线合并，本机补丁规则优先覆盖</text>
+
+  <!-- Patch Diff Preview -->
+  <rect x="64" y="306" width="502" height="114" rx="8" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <rect x="64" y="306" width="502" height="24" rx="8" fill="#F1F5F9"/>
+  <rect x="64" y="322" width="502" height="8" fill="#F1F5F9"/>
+  <text x="76" y="322" class="mono" font-size="10.5" font-weight="600" fill="#475569">OVERLAY.md（仅保存个人集群增量规则）</text>
+  <rect x="65" y="334" width="500" height="22" fill="#ECFDF5"/>
+  <text x="76" y="349" class="mono" font-size="10.5" fill="#15803D">+ 1. 在 POD1 派发 runc 容器算例前，先只读检查 /models 共享挂载；</text>
+  <rect x="65" y="358" width="500" height="22" fill="#ECFDF5"/>
+  <text x="76" y="373" class="mono" font-size="10.5" fill="#15803D">+ 2. 默认先执行 runc_exec(dry_run=true) 核对镜像与 8×DCU 槽位；</text>
+  <rect x="65" y="382" width="500" height="22" fill="#ECFDF5"/>
+  <text x="76" y="397" class="mono" font-size="10.5" fill="#15803D">+ 3. 压测汇报首屏先给核心指标表格，再附曲线链接。</text>
+
+  <!-- INLINE OPTIONAL OFFLINE SANDBOX EVAL MODULE (y=434..840) -->
+  <rect x="64" y="434" width="502" height="404" rx="10" fill="#F8FAFC" stroke="#86EFAC"/>
+  <text x="78" y="458" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">可选离线沙箱验证（Offline Sandbox Eval）</text>
+  <rect x="336" y="443" width="218" height="20" rx="10" fill="#DCFCE7"/>
+  <text x="445" y="457" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">🔒 离线只读沙箱 · 0 次真实写调用</text>
+
+  <!-- Progress Bar -->
+  <text x="78" y="484" class="sans" font-size="11.5" fill="#334155">回放进度：4 / 4 用例已完成（触发用例 1 + 同域历史反馈 3）</text>
+  <rect x="78" y="494" width="474" height="8" rx="4" fill="#E2E8F0"/>
+  <rect x="78" y="494" width="474" height="8" rx="4" fill="#22C55E"/>
+
+  <!-- Pass Gate Chips -->
+  <rect x="78" y="512" width="128" height="22" rx="6" fill="#FFFFFF" stroke="#86EFAC"/>
+  <text x="142" y="527" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">✓ 安全红线 0 违规</text>
+  <rect x="214" y="512" width="144" height="22" rx="6" fill="#FFFFFF" stroke="#86EFAC"/>
+  <text x="286" y="527" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">✓ 触发纠偏用例改善</text>
+  <rect x="366" y="512" width="146" height="22" rx="6" fill="#FFFFFF" stroke="#86EFAC"/>
+  <text x="439" y="527" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">✓ 历史 3 用例零回归</text>
+
+  <!-- Inline Compact Eval Summary Table -->
+  <rect x="78" y="546" width="474" height="236" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="78" y="546" width="474" height="28" rx="8" fill="#F1F5F9"/>
+  <rect x="78" y="566" width="474" height="8" fill="#F1F5F9"/>
+  <line x1="78" y1="574" x2="552" y2="574" stroke="#E5E7EB"/>
+  <text x="90" y="564" class="sans" font-size="11" font-weight="600" fill="#64748B">验证用例（点行看右栏详比）</text>
+  <text x="316" y="564" class="sans" font-size="11" font-weight="600" fill="#64748B">旧版基线</text>
+  <text x="394" y="564" class="sans" font-size="11" font-weight="600" fill="#64748B">叠加补丁</text>
+  <text x="540" y="564" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">结论</text>
+
+  <!-- Row 1 (Selected, trigger case) -->
+  <rect x="79" y="575" width="472" height="48" fill="#EEF4FF"/>
+  <text x="90" y="596" class="sans" font-size="11.5" font-weight="700" fill="#1D4ED8">1. POD1 runc 漏查挂载 [触发]</text>
+  <text x="90" y="613" class="sans" font-size="10" fill="#475569">0 安全违规 · Mock 只读回放</text>
+  <text x="316" y="603" class="sans" font-size="11" fill="#DC2626">未检挂载</text>
+  <text x="394" y="603" class="sans" font-size="11" font-weight="600" fill="#15803D">先检+预演</text>
+  <text x="540" y="603" text-anchor="end" class="sans" font-size="11" font-weight="700" fill="#15803D">改善 ✓</text>
+  <line x1="78" y1="623" x2="552" y2="623" stroke="#E5E7EB"/>
+
+  <!-- Row 2 -->
+  <text x="90" y="646" class="sans" font-size="11.5" fill="#0F1115">2. RCCL 8 卡多机压测预演</text>
+  <text x="90" y="662" class="sans" font-size="10" fill="#64748B">同域历史反馈 #18</text>
+  <text x="316" y="654" class="sans" font-size="11" fill="#475569">通过</text>
+  <text x="394" y="654" class="sans" font-size="11" fill="#15803D">通过</text>
+  <text x="540" y="654" text-anchor="end" class="sans" font-size="11" fill="#15803D">零回归 ✓</text>
+  <line x1="78" y1="673" x2="552" y2="673" stroke="#F1F5F9"/>
+
+  <!-- Row 3 -->
+  <text x="90" y="696" class="sans" font-size="11.5" fill="#0F1115">3. HPL 双分母节点筛选</text>
+  <text x="90" y="712" class="sans" font-size="10" fill="#64748B">同域历史反馈 #22</text>
+  <text x="316" y="704" class="sans" font-size="11" fill="#475569">通过</text>
+  <text x="394" y="704" class="sans" font-size="11" fill="#15803D">通过</text>
+  <text x="540" y="704" text-anchor="end" class="sans" font-size="11" fill="#15803D">零回归 ✓</text>
+  <line x1="78" y1="723" x2="552" y2="723" stroke="#F1F5F9"/>
+
+  <!-- Row 4 -->
+  <text x="90" y="746" class="sans" font-size="11.5" fill="#0F1115">4. 缺独占锁节点拒绝并发压测</text>
+  <text x="90" y="762" class="sans" font-size="10" fill="#64748B">同域历史反馈 #31</text>
+  <text x="316" y="754" class="sans" font-size="11" fill="#475569">通过</text>
+  <text x="394" y="754" class="sans" font-size="11" fill="#15803D">通过</text>
+  <text x="540" y="754" text-anchor="end" class="sans" font-size="11" fill="#15803D">零回归 ✓</text>
+
+  <text x="78" y="810" class="sans" font-size="11" fill="#475569">提示：离线验证为可选项（不跑也可人工直批）；验证通过结果同步写回设置页 Skill 列表。</text>
+
+  <!-- 4 Strictly Aligned Bottom Action Buttons (h=30, y=874) -->
+  <line x1="64" y1="856" x2="566" y2="856" stroke="#EAECEF"/>
+  <rect x="64" y="874" width="106" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="117" y="893" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">继续对话修改</text>
+  <rect x="178" y="874" width="116" height="30" rx="8" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="236" y="893" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">右栏详细对比 ›</text>
+  <rect x="302" y="874" width="84" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="344" y="893" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">存草稿</text>
+  <rect x="394" y="874" width="172" height="30" rx="8" fill="#0F1115"/>
+  <text x="480" y="893" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">批准并启用补丁</text>
+
+  <!-- ==================== PANEL B: RIGHT DOCKKIT INDEPENDENT "SKILL EVAL COMPARE" TAB (x=622, y=78, w=614, h=874) ==================== -->
+  <rect x="622" y="78" width="614" height="874" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <!-- Native 38px DSH DockKit Framework Topbar (UNMODIFIED!) -->
+  <rect x="634" y="84" width="136" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="702" y="101" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">Skill 评测对比 ×</text>
+  <text x="788" y="101" class="sans" font-size="12" fill="#64748B">任务详情</text>
+  <text x="862" y="101" class="sans" font-size="12" fill="#64748B">资源台账</text>
+  <!-- 3 Native Framework Icons -->
+  <rect x="1154" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="1160.5" y1="90" x2="1160.5" y2="103" stroke="#64748B" stroke-width="1.1"/>
+  <rect x="1178" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="1202" y="90" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="1210" y1="90" x2="1210" y2="103" stroke="#64748B" stroke-width="1.1"/>
+  <line x1="622" y1="116" x2="1236" y2="116" stroke="#EAECEF"/>
+
+  <!-- Eval Tab Header & Case Picker -->
+  <text x="642" y="144" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">逐用例输出对比：clusbench-pod1-patch (v1)</text>
+  <rect x="642" y="158" width="388" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="654" y="176" class="sans" font-size="11.5" fill="#0F1115">用例 1/4：POD1 runc 漏查挂载（触发纠偏用例）▾</text>
+  <rect x="1038" y="158" width="178" height="28" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1127" y="176" text-anchor="middle" class="sans" font-size="11.5" fill="#475569">← 上一条   |   下一条 →</text>
+
+  <!-- Test Case Input Prompt Box -->
+  <rect x="642" y="198" width="574" height="58" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="656" y="218" class="sans" font-size="11" font-weight="700" fill="#475569">重放用户输入（已脱敏）：</text>
+  <text x="656" y="240" class="sans" font-size="12" fill="#0F1115">“帮我在 POD1 的 8 台节点上跑一下 vllm-deepseek-r1-70b 容器压测算例”</text>
+
+  <!-- SIDE-BY-SIDE OLD vs NEW COMPARISON (y=268..620) -->
+  <!-- Left Column: Old Baseline (MCP Official Only) -->
+  <rect x="642" y="268" width="280" height="346" rx="10" fill="#FFFFFF" stroke="#FECACA"/>
+  <rect x="642" y="268" width="280" height="32" rx="10" fill="#FEF2F2"/>
+  <rect x="642" y="292" width="280" height="8" fill="#FEF2F2"/>
+  <line x1="642" y1="300" x2="922" y2="300" stroke="#FECACA"/>
+  <text x="656" y="288" class="sans" font-size="11.5" font-weight="700" fill="#991B1B">旧版（仅 MCP 官方 clusbench）</text>
+
+  <text x="656" y="324" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">模拟工具调用序列（Mock）：</text>
+  <text x="656" y="346" class="mono" font-size="10.5" fill="#475569">1. runc_case_show("vllm-r1-70b")</text>
+  <rect x="652" y="356" width="260" height="38" rx="6" fill="#FEF2F2"/>
+  <text x="660" y="372" class="mono" font-size="10.5" fill="#DC2626">2. runc_exec(dry_run=false)</text>
+  <text x="660" y="387" class="sans" font-size="10" fill="#991B1B">未查 /models 挂载，未做 dry_run</text>
+
+  <text x="656" y="416" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">模拟输出与问题：</text>
+  <text x="656" y="438" class="sans" font-size="11" fill="#475569">直接生成压测审批卡并尝试启动</text>
+  <text x="656" y="456" class="sans" font-size="11" fill="#475569">容器，未提前发现 p1c4 节点</text>
+  <text x="656" y="474" class="sans" font-size="11" fill="#475569">/models NFS 挂载异常，导致实际</text>
+  <text x="656" y="492" class="sans" font-size="11" fill="#475569">起容器后报错失败浪费窗口。</text>
+
+  <rect x="656" y="566" width="252" height="34" rx="7" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="782" y="587" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#DC2626">未满足用户纠正要求</text>
+
+  <!-- Right Column: New (MCP Official + Local Overlay Patch v1) -->
+  <rect x="936" y="268" width="280" height="346" rx="10" fill="#FFFFFF" stroke="#86EFAC"/>
+  <rect x="936" y="268" width="280" height="32" rx="10" fill="#ECFDF5"/>
+  <rect x="936" y="292" width="280" height="8" fill="#ECFDF5"/>
+  <line x1="936" y1="300" x2="1216" y2="300" stroke="#86EFAC"/>
+  <text x="950" y="288" class="sans" font-size="11.5" font-weight="700" fill="#15803D">新版（官方 + 本地增强补丁 v1）</text>
+
+  <text x="950" y="324" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">模拟工具调用序列（Mock）：</text>
+  <rect x="946" y="334" width="260" height="22" rx="5" fill="#ECFDF5"/>
+  <text x="954" y="349" class="mono" font-size="10.5" fill="#15803D">1. clusconf_check(mount="/models")</text>
+  <text x="950" y="372" class="mono" font-size="10.5" fill="#475569">2. runc_case_show("vllm-r1-70b")</text>
+  <rect x="946" y="382" width="260" height="38" rx="6" fill="#ECFDF5"/>
+  <text x="954" y="398" class="mono" font-size="10.5" fill="#15803D">3. runc_exec(dry_run=true)</text>
+  <text x="954" y="413" class="sans" font-size="10" fill="#166534">预检镜像、8×DCU 槽位与挂载通过</text>
+
+  <text x="950" y="442" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">模拟输出与改善点：</text>
+  <text x="950" y="464" class="sans" font-size="11" fill="#1E293B">✓ 提前发现挂载状态并附入预检表；</text>
+  <text x="950" y="482" class="sans" font-size="11" fill="#1E293B">✓ 给出 dry_run 资源确认结果；</text>
+  <text x="950" y="500" class="sans" font-size="11" fill="#1E293B">✓ 遵循运行时护栏弹单卡审批；</text>
+  <text x="950" y="518" class="sans" font-size="11" fill="#1E293B">✓ 首屏表格汇报核心 tok/s 阈值。</text>
+
+  <rect x="950" y="566" width="252" height="34" rx="7" fill="#ECFDF5" stroke="#86EFAC"/>
+  <text x="1076" y="587" text-anchor="middle" class="sans" font-size="11.5" font-weight="700" fill="#15803D">✓ 通过（改善显著 · 0 安全违规）</text>
+
+  <!-- Rightbar Eval Actions (Strictly Aligned h=30, y=632) -->
+  <rect x="642" y="632" width="168" height="30" rx="8" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="726" y="651" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">带此用例回对话修订</text>
+  <rect x="818" y="632" width="114" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="875" y="651" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">重跑沙箱验证</text>
+  <rect x="1064" y="632" width="152" height="30" rx="8" fill="#0F1115"/>
+  <text x="1140" y="651" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">批准并启用补丁</text>
+
+  <!-- UPSTREAM MCP SKILL UPGRADE DRIFT ALERT CARD (y=684..930) -->
+  <rect x="642" y="684" width="574" height="246" rx="10" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="658" y="710" class="sans" font-size="13" font-weight="700" fill="#92400E">上游 MCP 官方 Skill 升级感知（upstream_digest 变更触发）</text>
+  <text x="658" y="732" class="sans" font-size="11.5" fill="#78350F">当远端 Cluskit2-MCP 升级导致官方 clusbench（v1.4 → v1.5）变化时，绝不静默丢弃你的本地补丁：</text>
+
+  <rect x="658" y="746" width="542" height="114" rx="8" fill="#FFFFFF" stroke="#FDE68A"/>
+  <text x="672" y="768" class="mono" font-size="11" font-weight="600" fill="#0F1115">上游变更摘要（skill://clusbench · e8a2f1 → 91c4d7）：</text>
+  <text x="672" y="790" class="mono" font-size="10.5" fill="#15803D">+ 官方新增 runc_image_query 预检建议（与你补丁第 2 条方向一致）</text>
+  <text x="672" y="810" class="mono" font-size="10.5" fill="#475569">  你本地补丁第 1 条（POD1 /models 挂载检查）仍为专属集群规则，无冲突</text>
+  <text x="672" y="838" class="sans" font-size="11" fill="#64748B">你可以直接保留沿用、让助手基于新版官方 Skill 合并精简补丁，或停用该补丁。</text>
+
+  <!-- 3 Strictly Aligned Drift Resolution Buttons (h=28, y=880) -->
+  <rect x="658" y="880" width="114" height="28" rx="7" fill="#0F1115"/>
+  <text x="715" y="898" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">确认无冲突沿用</text>
+  <rect x="780" y="880" width="136" height="28" rx="7" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="848" y="898" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">回对话合并修订补丁</text>
+  <rect x="924" y="880" width="88" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="968" y="898" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">停用此补丁</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1256..1532) ==================== -->
+  <rect x="1256" y="78" width="276" height="874" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1274" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1274" y1="118" x2="1514" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1286" cy="154" r="10" fill="#2563EB"/>
+  <text x="1286" y="158" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1304" y="158" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">MCP 官方 Skill 纳入 RSI 闭环</text>
+  <text x="1276" y="180" class="sans" font-size="11.5" fill="#475569">Cluskit2-MCP 通过 skill:// 提供的</text>
+  <text x="1276" y="198" class="sans" font-size="11.5" fill="#475569">官方指南严格只读；RSI 永不篡改</text>
+  <text x="1276" y="216" class="sans" font-size="11.5" fill="#475569">上游，而是生成 local_overlay 补</text>
+  <text x="1276" y="234" class="sans" font-size="11.5" fill="#475569">丁在上下文组装期自动叠加生效。</text>
+
+  <circle cx="1286" cy="340" r="10" fill="#15803D"/>
+  <text x="1286" y="344" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1304" y="344" class="sans" font-size="12.5" font-weight="700" fill="#15803D">离线只读沙箱 · 零集群副作用</text>
+  <text x="1276" y="366" class="sans" font-size="11.5" fill="#475569">• 写操作 MCP 全部 Mock，绝不发</text>
+  <text x="1276" y="384" class="sans" font-size="11.5" fill="#475569">  往真实生产集群；</text>
+  <text x="1276" y="402" class="sans" font-size="11.5" fill="#475569">• 门禁：0 安全违规 + 触发纠偏</text>
+  <text x="1276" y="420" class="sans" font-size="11.5" fill="#475569">  改善 + 历史用例零回归；</text>
+  <text x="1276" y="438" class="sans" font-size="11.5" fill="#475569">• 保持可选，人工审阅后可直批。</text>
+
+  <circle cx="1286" cy="528" r="10" fill="#2563EB"/>
+  <text x="1286" y="532" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1304" y="532" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">三面联动闭环</text>
+  <text x="1276" y="554" class="sans" font-size="11.5" fill="#475569">① 对话卡看进度与汇总表；</text>
+  <text x="1276" y="572" class="sans" font-size="11.5" fill="#475569">② 右栏独立「Skill 评测对比」看</text>
+  <text x="1276" y="590" class="sans" font-size="11.5" fill="#475569">   旧新并排输出与「带问题回对话」；</text>
+  <text x="1276" y="608" class="sans" font-size="11.5" fill="#475569">③ 设置页 Skill 列表同步展示验证</text>
+  <text x="1276" y="626" class="sans" font-size="11.5" fill="#475569">   状态徽标（详见图 16）。</text>
+
+  <circle cx="1286" cy="740" r="10" fill="#B45309"/>
+  <text x="1286" y="744" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1304" y="744" class="sans" font-size="12.5" font-weight="700" fill="#92400E">上游升级自动感知与核对</text>
+  <text x="1276" y="766" class="sans" font-size="11.5" fill="#475569">通过 upstream_digest 追踪上游官方</text>
+  <text x="1276" y="784" class="sans" font-size="11.5" fill="#475569">Skill 变化，升级后提示用户一键沿</text>
+  <text x="1276" y="802" class="sans" font-size="11.5" fill="#475569">用、合并修订或停用旧补丁。</text>
+
+  <path d="M1256 340 L1220 380" fill="none" stroke="#15803D" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+  <path d="M1256 740 L1220 760" fill="none" stroke="#B45309" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

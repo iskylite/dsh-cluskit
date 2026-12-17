@@ -1,3 +1,5 @@
+import {onceResultIn} from './dock-discovery.ts'
+import {discoveryPreviewIn} from '@cluskit/plugin-ops-store'
 import {providerReviewPin,providerReviewSchema,providerStateIn,publishProvider} from './benchmark-provider-review.ts'
 import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
@@ -20,6 +22,7 @@ import {assertAssistant} from './policy.ts'
 
 export const kinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后逐次批准。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
+ 'cluskit.discovery.once':{title:'一次性资产发现确认',brief:'仅通过 SSH 只读发现列出的节点，不修改设备。纳管须另行确认。',verbs:{scan_once:{global:true,writes:true}}},
  'cluskit.discovery.review':{title:'发现设备纳管确认',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
  'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后再应用。',verbs:{publish_benchmark_provider:{global:true,writes:true},authorize_benchmark_work:{global:true,writes:true},approve_benchmark_work:{global:true,writes:true},approve_benchmark_work_final:{global:true,writes:true},reject_benchmark_work:{global:true,writes:true},request_revise:{global:true}}},
  'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'签署资产台账验收；实际服务准入需另行核实。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
@@ -48,6 +51,7 @@ type Revision=Parameters<Context['cluskitOps']['revisions']['previewRevision']>[
 const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision}),z.strictObject({draftId:ID}),z.strictObject({existing:z.strictObject({taskId:ID,runId:ID})})])
 export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('cluskit.action.review'),taskId:ID,reviewId:ID,digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.discovery.once'),taskId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.discovery.review'),batchId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.benchmark.preview'),input:benchInput,digest:SHA,work:benchmarkWorkProof.optional(),providerReview:providerReviewSchema.optional()}),
  z.strictObject({action:z.literal('cluskit.pod.delivery_gate'),taskId:ID,podRef:ID,revision:Rev,stage:z.enum(['debugging','accepted','review_required','activated'])}),
@@ -146,6 +150,11 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    if(!review?.preview||review.taskId!==taskId)throw Error('action_preview_not_found')
    return {action,taskId,reviewId,digest:review.preview.previewDigest}
   }
+  case 'cluskit.discovery.once':{
+   const taskId=id(fields(request,'taskId').taskId)
+   const {digest}=ctx.cluskitDb.readTx(d=>discoveryPreviewIn(d,session,taskId))
+   return {action,taskId,digest}
+  }
   case 'cluskit.discovery.review':{
    const q=fields(request,'batchId'),p=discovery(ctx,id(q.batchId),generation)
    return {action,batchId:p.batchId,digest:p.previewDigest}
@@ -221,6 +230,31 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    else out.actions=task.control_intent==='run'?[review.confirmationPhase===1?'confirm_action_final':'confirm_action','reject_action']:['reject_action']
    break
   }
+  case 'cluskit.discovery.once':{
+   scopeTask(ctx,session,p.taskId)
+   out.subject={taskId:p.taskId}
+   const lease=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT l.settled_at,l.outcome_unknown,o.status,o.observation_count FROM discovery_scan_leases l JOIN discovery_occurrences o USING(lease_id) WHERE l.request_key=? AND l.generation=?`).get('once:'+p.taskId,generation))
+   if(lease){
+    out.state='settled'
+    const result=ctx.cluskitDb.readTx(d=>onceResultIn(d,p.taskId))
+    out.facts={summary:result?`发现已处理：候选 ${result.total} 台，已纳管 ${result.admitted} 台，暂缓 ${result.deferred} 台。`:lease.outcome_unknown||!lease.settled_at?'已登记扫描请求，尚无确定结果，请勿重复发送。':lease.status==='completed'?`发现回执：${lease.observation_count} 条观察记录，纳管须另行确认。`:'发现未成功，请核对调用回执。'}
+    break
+   }
+   try{
+    const pin=ctx.cluskitDb.readTx(d=>discoveryPreviewIn(d,session,p.taskId))
+    if(pin.digest!==p.digest){out.state='expired';break}
+    try{ctx.opsMcp.discoveryCatalog({connectionId:pin.connectionId,...pin.review})}
+    catch(error){
+     out.state='unavailable'
+     out.facts={summary:error instanceof Error&&error.message.includes('mcp_semantics_review_required')?
+      '尚未扫描。请在 MCP 设置中审核 discover、task_status、task_stream 的只读语义，再回到消息区继续刚才的发现。':
+      '尚未扫描。无法核验发现来源，请检查 MCP 连接和工具授权后继续刚才的发现。'}
+     break
+    }
+    out.facts={summary:`${pin.name} · discover · SSH 带内只读。${pin.pods.join('、')} 共 ${pin.targets.length} 个目标：${pin.targets.join('、')}。不修改设备，纳管须另行确认。`}
+   }catch{out.state='expired'}
+   break
+  }
   case 'cluskit.discovery.review':{
    const d=discovery(ctx,p.batchId,generation)
    out.subject={batchId:p.batchId}
@@ -235,8 +269,8 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
     })[next]
    }
    if(nextStep)out.brief+=' '+nextStep
-   out.facts={...nextStep?{nextStep}:{},candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,...Object.fromEntries(['serial','uuid','mac','location','address'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
-   if(d.items.every(c=>c.status==='admitted'||c.status==='deferred'))out.state='settled'
+   out.facts={...nextStep?{nextStep}:{},candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,...(c.forceEligible?{forceEligible:true}:c.reason==='mac_review_required'?{macBlocked:true}:{}),label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,...Object.fromEntries(['serial','uuid','mac','location','address'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
+   if(d.items.every(c=>c.status==='admitted'||(c.status==='deferred'&&!c.forceEligible)))out.state='settled'
    else if(d.previewDigest!==p.digest)out.state='expired'
    break
   }
@@ -373,15 +407,23 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
     ...verb==='reject_action'?{}:{confirmationPhase:verb==='confirm_action_final'?2 as const:1 as const}})
    return result.decision==='confirm_required'?'confirm_required':result.decision==='approve'?'approved':'rejected'
   }
+  case 'cluskit.discovery.once':{
+   fields(payload??{})
+   if(verb!=='scan_once')throw Error('card_action_not_offered')
+   ctx.cluskitLedger.discovery.scanOnce(session,p.taskId,p.digest,generation)
+   return 'applied'
+  }
   case 'cluskit.discovery.review':{
-   const q=fields(payload??{},'candidateIds','reason')
+   const q=fields(payload??{},'candidateIds','reason','force')
+   const force=z.boolean().optional().parse(q.force)
+   if(force&&(verb!=='admit_selected'||q.reason===undefined))throw Error('card_scope_denied')
    const ids=z.array(ID).min(1).max(250).parse(q.candidateIds)
    if(new Set(ids).size!==ids.length)throw Error('card_selection_required')
-   const visible=z.array(z.object({id:ID,state:z.string()})).parse(snapshot.facts.candidates)
-   if(ids.some(i=>!visible.some(c=>c.id===i&&(verb==='defer'?c.state!=='admitted':c.state==='ready'))))throw Error('card_scope_denied')
+   const visible=z.array(z.object({id:ID,state:z.string(),forceEligible:z.boolean().optional()})).parse(snapshot.facts.candidates)
+   if(ids.some(i=>!visible.some(c=>c.id===i&&(verb==='defer'?c.state!=='admitted':c.state==='ready'||(force&&c.forceEligible)))))throw Error('card_scope_denied')
    const reason=q.reason===undefined?(verb==='defer'?'用户暂缓选定候选':'用户确认纳管选定候选'):text(q.reason,500)
    const r={batchId:p.batchId,previewDigest:p.digest,candidateIds:ids,requestKey,reason}
-   if(verb==='admit_selected')ctx.cluskitLedger.identity.admitBatch(r)
+   if(verb==='admit_selected')ctx.cluskitLedger.identity.admitBatch(force?{...r,force}:r)
    else ctx.cluskitLedger.identity.deferBatch(r)
    return 'applied'
   }

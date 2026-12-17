@@ -1,0 +1,192 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 920" width="1360" height="920">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1360" height="920" fill="#F2F4F7" />
+  <text x="28" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">UI_V2 · 12 右侧栏专精视图：远端作业对账与设备锁定 / 双覆盖验收与产出文件</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#61666B">对应旧图 04 与 05 升级：去除裸 UUID 与「接任后续核对并释放」等黑话；支持自动查证与退出后自动解锁，明确覆盖 CPU + GPU/DCU 双分母。</text>
+
+  <!-- ==================== LEFT: REMOTE OPERATION RECONCILE & PHYSICAL LOCKS ==================== -->
+  <g transform="translate(28, 72)">
+    <rect x="0" y="0" width="644" height="824" rx="16" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+    <rect x="0" y="0" width="644" height="42" rx="16" fill="#FAFAFB" />
+    <line x1="0" y1="42" x2="644" y2="42" stroke="#EAECEF" />
+    <text x="18" y="26" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">专精模块 A · 远端作业对账与设备锁定（仅存在异步远端作业时展示）</text>
+
+    <g transform="translate(20, 58)" class="sans">
+      <!-- Operation Selector -->
+      <rect x="0" y="0" width="604" height="34" rx="8" fill="#F8F9FA" stroke="#D1D5DB" />
+      <text x="14" y="21" font-size="12" font-weight="500" fill="#0F1115">当前作业：POD-B03 · HPL 算力基准（Cluskit2-MCP · 运行中 68%）</text>
+      <text x="590" y="21" text-anchor="end" font-size="12" fill="#61666B">▾</text>
+
+      <!-- Unknown / Reconcile State Card -->
+      <g transform="translate(0, 48)">
+        <rect x="0" y="0" width="604" height="214" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.3" />
+        <text x="16" y="24" font-size="13" font-weight="600" fill="#92400E">失联/未知结果保护（结果待核实 — 绝不盲目重发）</text>
+        <rect x="506" y="9" width="84" height="20" rx="10" fill="#FEF3C7" />
+        <text x="548" y="22.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B45309">结果待核实</text>
+        <line x1="16" y1="36" x2="588" y2="36" stroke="#FDE68A" />
+
+        <g transform="translate(16, 54)" font-size="12">
+          <text x="0" y="12" fill="#78350F">• 轮询策略：每 10 秒按原作业凭证自动查证（已持续失联 40 秒）</text>
+          <text x="0" y="34" fill="#78350F">• 失联原因：查询 `task_status` 时跳板机网络抖动，无法确认远端是否退出。</text>
+          <text x="0" y="56" fill="#92400E" font-weight="600">• 安全保护：在核实远端退出前，系统保留设备锁定且禁止重复下发同类压测。</text>
+          <text x="0" y="78" font-size="11" fill="#78350F">▸ 展开作业编号、原请求幂等键与远端状态回执历史（技术字段默认折叠）</text>
+        </g>
+
+        <line x1="16" y1="154" x2="588" y2="154" stroke="#FDE68A" />
+        <rect x="16" y="168" width="136" height="32" rx="8" fill="#0F1115" />
+        <text x="84" y="188" text-anchor="middle" font-size="12" font-weight="500" fill="#FFFFFF">立即按原作业查证</text>
+        <rect x="162" y="168" width="114" height="32" rx="8" fill="#FFFFFF" stroke="#D97706" />
+        <text x="219" y="188" text-anchor="middle" font-size="12" fill="#92400E">单步取消作业</text>
+        <text x="588" y="188" text-anchor="end" font-size="11" fill="#61666B">退出确认后自动解锁</text>
+      </g>
+
+      <!-- Physical Device Exclusive Locks -->
+      <g transform="translate(0, 278)">
+        <rect x="0" y="0" width="604" height="226" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="16" y="24" font-size="13" font-weight="600" fill="#0F1115">设备互斥锁定状态（防并发冲突 · 自动解锁）</text>
+        <rect x="524" y="9" width="66" height="20" rx="10" fill="#EEF4FF" />
+        <text x="557" y="22.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#2563EB">锁定 3 台</text>
+        <line x1="16" y1="36" x2="588" y2="36" stroke="#EAECEF" />
+
+        <g transform="translate(16, 54)" font-size="11.5">
+          <text x="0" y="10" fill="#0F1115">锁定节点：<tspan font-weight="600" fill="#2563EB">@p2c0 ›　@p2c1 ›　@p2c2 ›</tspan>（映射唯一物理键，按单节点独立解锁）</text>
+          <text x="0" y="32" fill="#374151">锁粒度分级：压测/主机重启持整机锁并<tspan font-weight="600" fill="#0F1115">自动静默挂起定时 NHC</tspan>（防假故障）；BMC 复位仅锁带外</text>
+          <text x="0" y="54" fill="#15803D">自动释放机制：远端退出并复检通过后按单机自动解锁（部分失败不拖死健康节点），免人工接任。</text>
+
+          <rect x="0" y="76" width="572" height="76" rx="8" fill="#FEF2F2" stroke="#FECACA" />
+          <text x="12" y="98" font-size="11.5" font-weight="600" fill="#991B1B">异常兜底（仅当远端已确认停机但接口永久不可达时使用）：</text>
+          <text x="12" y="118" font-size="11" fill="#7F1D1D">点击右侧按钮需单次弹窗确认原因，系统将记录审计并解除本地设备锁定。</text>
+          <rect x="448" y="100" width="112" height="30" rx="7" fill="#FFFFFF" stroke="#FCA5A5" />
+          <text x="504" y="119" text-anchor="middle" font-size="11.5" font-weight="500" fill="#DC2626">强制解除占用</text>
+        </g>
+      </g>
+
+      <!-- Reconcile Log Timeline -->
+      <g transform="translate(0, 520)">
+        <rect x="0" y="0" width="604" height="222" rx="12" fill="#FAFAFB" stroke="#EAECEF" />
+        <text x="16" y="24" font-size="13" font-weight="600" fill="#0F1115">最近查证记录（时间倒序 · 人话呈现）</text>
+        <line x1="16" y1="36" x2="588" y2="36" stroke="#EAECEF" />
+        <g transform="translate(16, 56)" font-size="11.5">
+          <text x="0" y="10" class="mono" fill="#61666B">10:48:30</text>
+          <text x="78" y="10" fill="#B45309">查证超时：网络无响应，保持「结果待核实」，10 秒后继续查证。</text>
+          <line x1="0" y1="24" x2="572" y2="24" stroke="#F3F4F6" />
+
+          <text x="0" y="46" class="mono" fill="#61666B">10:48:10</text>
+          <text x="78" y="46" fill="#2563EB">查证正常：远端作业运行中（HPL 进度 68%，无报错）。</text>
+          <line x1="0" y1="60" x2="572" y2="60" stroke="#F3F4F6" />
+
+          <text x="0" y="82" class="mono" fill="#61666B">10:42:05</text>
+          <text x="78" y="82" fill="#15803D">作业启动：用户单卡批准后，带幂等键成功下发至 Cluskit2-MCP。</text>
+          <line x1="0" y1="96" x2="572" y2="96" stroke="#F3F4F6" />
+
+          <text x="0" y="122" font-size="11" fill="#2563EB">打开本任务 Worker 执行投影 Tab ›　　跳转顶栏「轨迹」›</text>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: DUAL COVERAGE + DELIVERY + WORKSPACE FILES ==================== -->
+  <g transform="translate(696, 72)">
+    <rect x="0" y="0" width="636" height="824" rx="16" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+    <rect x="0" y="0" width="636" height="42" rx="16" fill="#E6FAED" />
+    <line x1="0" y1="42" x2="636" y2="42" stroke="#BBF7D0" />
+    <text x="18" y="26" class="sans" font-size="13.5" font-weight="600" fill="#15803D">专精模块 B · 压测双覆盖验收、产出文件与集群健康趋势</text>
+
+    <g transform="translate(20, 58)" class="sans">
+      <!-- Dual Coverage Box (CPU + GPU/DCU BOTH supported!) -->
+      <rect x="0" y="0" width="596" height="248" rx="12" fill="#FAFAFB" stroke="#E5E7EB" />
+      <text x="16" y="24" font-size="13" font-weight="600" fill="#0F1115">压测覆盖率核验（已打通 GPU/DCU + 多节点压测覆盖）</text>
+      <text x="580" y="24" text-anchor="end" font-size="11" fill="#15803D">全部在有效期内</text>
+      <line x1="16" y1="36" x2="580" y2="36" stroke="#EAECEF" />
+
+      <g transform="translate(16, 54)" font-size="12">
+        <!-- Denominator 1 -->
+        <text x="0" y="14" font-weight="600" fill="#0F1115">原始约定范围（3 节点 + 24 张 DCU 加速卡）</text>
+        <rect x="0" y="24" width="440" height="12" rx="6" fill="#E5E7EB" />
+        <rect x="0" y="24" width="440" height="12" rx="6" fill="#15803D" />
+        <text x="454" y="34" font-weight="700" fill="#15803D">27 / 27 (100%)</text>
+
+        <!-- Denominator 2 -->
+        <text x="0" y="64" font-weight="600" fill="#0F1115">修订后计划范围（含成员单节点复测）</text>
+        <rect x="0" y="74" width="440" height="12" rx="6" fill="#E5E7EB" />
+        <rect x="0" y="74" width="440" height="12" rx="6" fill="#2563EB" />
+        <text x="454" y="84" font-weight="700" fill="#2563EB">27 / 27 (100%)</text>
+
+        <!-- Independent NHC Check -->
+        <rect x="0" y="102" width="564" height="40" rx="8" fill="#E6FAED" stroke="#86EFAC" />
+        <text x="12" y="126" font-size="11.5" fill="#15803D">✓ 独立健康检查通过（10 分钟前，有效至 今天 22:30）· 无硬件换件漂移</text>
+
+        <!-- Clean 4 buttons -->
+        <g transform="translate(0, 152)" font-size="11.5" font-weight="500">
+          <rect x="0" y="0" width="128" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+          <text x="64" y="19" text-anchor="middle" fill="#2563EB">性能曲线 Tab ›</text>
+          <rect x="136" y="0" width="112" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+          <text x="192" y="19" text-anchor="middle" fill="#0F1115">重跑健康复检</text>
+          <rect x="256" y="0" width="134" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+          <text x="323" y="19" text-anchor="middle" fill="#0F1115">配置健康监控规则</text>
+          <rect x="398" y="0" width="166" height="30" rx="7" fill="#0F1115" />
+          <text x="481" y="19" text-anchor="middle" fill="#FFFFFF">确认交付并切换在役</text>
+        </g>
+      </g>
+
+      <!-- Workspace Deliverables & Files -->
+      <g transform="translate(0, 266)">
+        <rect x="0" y="0" width="596" height="202" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="16" y="24" font-size="13" font-weight="600" fill="#0F1115">任务产出文件与归档报告（支持一键预览与导出）</text>
+        <line x1="16" y1="36" x2="580" y2="36" stroke="#EAECEF" />
+
+        <g transform="translate(16, 52)" font-size="12">
+          <rect x="0" y="0" width="564" height="44" rx="8" fill="#F8F9FA" stroke="#EAECEF" />
+          <text x="12" y="19" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">outputs/pod-b03-acceptance-report.md</text>
+          <text x="12" y="36" font-size="10.5" fill="#61666B">交付验收综合报告 · 4.2 KiB · 今天 10:32 保存</text>
+          <rect x="448" y="9" width="104" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
+          <text x="500" y="26" text-anchor="middle" font-size="11" fill="#2563EB">文件 Tab 打开 ›</text>
+
+          <rect x="0" y="54" width="564" height="44" rx="8" fill="#F8F9FA" stroke="#EAECEF" />
+          <text x="12" y="73" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">outputs/pod-b03-rccl-metrics.csv</text>
+          <text x="12" y="90" font-size="10.5" fill="#61666B">RCCL 全档位实测数据 · 18.6 KiB · 今天 10:18 导出</text>
+          <rect x="448" y="63" width="104" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB" />
+          <text x="500" y="80" text-anchor="middle" font-size="11" fill="#0F1115">下载 / 打开目录</text>
+
+          <text x="0" y="128" font-size="11" fill="#61666B">关联物理资产（点击打开独立资产 Tab）：<tspan font-weight="600" fill="#2563EB">POD-B03 ›　@p2c0 ›　@p2c1 ›　@p2c2 ›</tspan></text>
+        </g>
+      </g>
+
+      <!-- Cluster Health Trend Mini Chart -->
+      <g transform="translate(0, 486)">
+        <rect x="0" y="0" width="596" height="256" rx="12" fill="#FAFAFB" stroke="#E5E7EB" />
+        <text x="16" y="24" font-size="13" font-weight="600" fill="#0F1115">集群健康趋势快照（近 7 天 · 来自 UModel 观测历史）</text>
+        <text x="580" y="24" text-anchor="end" font-size="11" fill="#2563EB">打开资产台账全览 ›</text>
+        <line x1="16" y1="36" x2="580" y2="36" stroke="#EAECEF" />
+
+        <!-- Clean bar/line sparkline -->
+        <g transform="translate(24, 58)">
+          <line x1="20" y1="120" x2="530" y2="120" stroke="#D1D5DB" />
+          <rect x="44" y="34" width="38" height="86" rx="4" fill="#86EFAC" />
+          <rect x="114" y="34" width="38" height="86" rx="4" fill="#86EFAC" />
+          <rect x="184" y="34" width="38" height="86" rx="4" fill="#86EFAC" />
+          <rect x="254" y="48" width="38" height="72" rx="4" fill="#FCD34D" />
+          <rect x="324" y="34" width="38" height="86" rx="4" fill="#86EFAC" />
+          <rect x="394" y="34" width="38" height="86" rx="4" fill="#86EFAC" />
+          <rect x="464" y="44" width="38" height="76" rx="4" fill="#FCD34D" />
+
+          <g transform="translate(0, 138)" font-size="10.5" fill="#61666B" text-anchor="middle">
+            <text x="63">12-11</text><text x="133">12-12</text><text x="203">12-13</text><text x="273">12-14</text>
+            <text x="343">12-15</text><text x="413">12-16</text><text x="483">今天</text>
+          </g>
+          <text x="20" y="168" font-size="11.5" fill="#374151">当前概览：健康 12 台 · 降级告警 1 台（<tspan fill="#DC2626">@p1c4</tspan>）· 未知 1 台（<tspan fill="#61666B">@p1c9</tspan>）</text>
+          <text x="20" y="186" font-size="10.5" fill="#81858C">注：缺测节点明确标为「未知」，绝不以默认健康冒充。</text>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

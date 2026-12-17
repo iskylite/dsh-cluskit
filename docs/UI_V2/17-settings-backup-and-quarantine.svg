@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 800" width="1260" height="800">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1260" height="800" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 17 「Cluskit 运维」设置内容区：备份与恢复、恢复隔离复核与安全重置（仅绘内容区）</text>
+  <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅设置插件内容区</text>
+  <rect x="180" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="250" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI: SETTINGS CONTENT AREA ONLY (NO HOST LEFT MENU!) (x=28, y=78, w=880, h=694) ==================== -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="78" width="880" height="694" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <clipPath id="bak17Clip">
+    <rect x="28" y="78" width="880" height="694" rx="14"/>
+  </clipPath>
+
+  <g clip-path="url(#bak17Clip)">
+    <!-- Native SegmentedTabs (Tab 5 Active) -->
+    <rect x="52" y="98" width="832" height="36" rx="10" fill="#F4F5F7"/>
+    <text x="135" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">MCP 与能力开放</text>
+    <text x="296" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">基线与组合模板</text>
+    <text x="458" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">模型与并发策略</text>
+    <text x="618" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">Skill 管理</text>
+    <rect x="716" y="102" width="164" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="798" y="120" text-anchor="middle" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">备份与恢复</text>
+
+    <!-- Card 1: Offline Backup & Restore -->
+    <rect x="52" y="152" width="832" height="174" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="180" class="sans" font-size="14" font-weight="700" fill="#0F1115">1. 离线备份与恢复（完整含 UModel 台账、TaskFlow、模板、Skill 与记忆）</text>
+    <rect x="796" y="164" width="68" height="22" rx="11" fill="#DCFCE7"/>
+    <text x="830" y="179" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#15803D">运行正常</text>
+    <line x1="52" y1="194" x2="884" y2="194" stroke="#EAECEF"/>
+
+    <text x="72" y="222" class="sans" font-size="13" font-weight="600" fill="#0F1115">导出离线备份目录</text>
+    <text x="72" y="242" class="sans" font-size="11.5" fill="#64748B">安全边界：绝不导出 SSH 私钥、API 密钥与登录凭据；恢复后需重新核对 MCP 凭据。</text>
+    <rect x="738" y="212" width="126" height="30" rx="8" fill="#0F1115"/>
+    <text x="801" y="231" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">立即导出备份…</text>
+    <line x1="72" y1="260" x2="864" y2="260" stroke="#F1F5F9"/>
+
+    <text x="72" y="288" class="sans" font-size="13" font-weight="600" fill="#0F1115">从本地备份目录恢复</text>
+    <text x="72" y="308" class="sans" font-size="11.5" fill="#64748B">恢复后自动进入「恢复安全观察态」，暂停定时计划与外部写入，防止旧作业被重放。</text>
+    <rect x="738" y="278" width="126" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="801" y="297" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#1F2937">选择目录恢复…</text>
+
+    <!-- Card 2: Scheduled Backup -->
+    <rect x="52" y="342" width="832" height="72" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="372" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">2. 定期自动备份（保留最近 7 份本机快照）</text>
+    <text x="72" y="394" class="sans" font-size="11.5" fill="#64748B">上次成功：今天 03:00（12.4 MB · ~/.dsh/cluskit/backups/）</text>
+    <rect x="712" y="363" width="94" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="759" y="381" text-anchor="middle" class="sans" font-size="12" fill="#0F1115">每日 03:00 ▾</text>
+    <rect x="824" y="367" width="38" height="20" rx="10" fill="#0F1115"/>
+    <circle cx="852" cy="377" r="7.5" fill="#FFFFFF"/>
+
+    <!-- Card 3: Quarantine Review -->
+    <rect x="52" y="430" width="832" height="154" rx="12" fill="#FFFBEB" stroke="#FCD34D"/>
+    <text x="72" y="458" class="sans" font-size="13.5" font-weight="700" fill="#92400E">3. 恢复后安全复核区（仅在执行恢复后展示）</text>
+    <line x1="52" y1="472" x2="884" y2="472" stroke="#FDE68A"/>
+    <text x="72" y="498" class="sans" font-size="12" fill="#78350F">• 核对项 1：确认已连 MCP 指向当前目标集群（✓ 已核对）</text>
+    <text x="72" y="524" class="sans" font-size="12" fill="#78350F">• 核对项 2：确认恢复前 1 个历史在途作业已结束或取消（✓ 已核对）</text>
+    <text x="72" y="558" class="sans" font-size="11.5" fill="#92400E">▸ 展开备份校验指纹与恢复代次详情</text>
+    <rect x="728" y="538" width="136" height="30" rx="8" fill="#0F1115"/>
+    <text x="796" y="557" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">确认无误，解除隔离</text>
+
+    <!-- Card 4: Danger Zone -->
+    <rect x="52" y="600" width="832" height="148" rx="12" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <text x="72" y="630" class="sans" font-size="13.5" font-weight="700" fill="#991B1B">4. 危险操作：重置全部本地运维数据</text>
+    <text x="72" y="658" class="sans" font-size="12" fill="#7F1D1D">将清空本机资源台账、TaskFlow 历史、组合模板、Skill 与执行轨迹（不会删除远端集群任何设备）。</text>
+    <text x="72" y="682" class="sans" font-size="12" fill="#7F1D1D">建议先导出备份；点击右侧按钮将弹出二次确认框。</text>
+    <rect x="728" y="698" width="136" height="30" rx="8" fill="#DC2626"/>
+    <text x="796" y="717" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">重置全部本地数据…</text>
+  </g>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=928..1232) ==================== -->
+  <rect x="928" y="78" width="304" height="694" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="946" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="946" y1="118" x2="1214" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="958" cy="154" r="10" fill="#2563EB"/>
+  <text x="958" y="158" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="976" y="158" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">仅绘插件内容区，不动左菜单</text>
+  <text x="948" y="180" class="sans" font-size="11.5" fill="#475569">不绘 DSH 设置弹窗左侧导航与顶栏，</text>
+  <text x="948" y="198" class="sans" font-size="11.5" fill="#475569">插件仅渲染「Cluskit 运维」内容区与</text>
+  <text x="948" y="216" class="sans" font-size="11.5" fill="#475569">原生浅灰白滑块 SegmentedTabs。</text>
+
+  <circle cx="958" cy="280" r="10" fill="#2563EB"/>
+  <text x="958" y="284" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="976" y="284" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">备份涵盖新增 TaskFlow 与台账</text>
+  <text x="948" y="306" class="sans" font-size="11.5" fill="#475569">完整备份 ops.db（含 task_flows 与手</text>
+  <text x="948" y="324" class="sans" font-size="11.5" fill="#475569">工台账字段），明文凭据永不落盘导出。</text>
+
+  <circle cx="958" cy="496" r="10" fill="#2563EB"/>
+  <text x="958" y="500" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="976" y="500" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">按钮统一定高右对齐</text>
+  <text x="948" y="522" class="sans" font-size="11.5" fill="#475569">所有右侧动作钮严格统一 30px 高度并</text>
+  <text x="948" y="540" class="sans" font-size="11.5" fill="#475569">右对齐到同一垂直基准线。</text>
+
+  <path d="M928 496 L888 496" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+</svg>

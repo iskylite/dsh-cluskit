@@ -120,6 +120,11 @@
 .cluskit-home-hints button:hover { text-decoration: underline; }
 .cluskit-composer { width: 100%; }
 .cluskit-conversation [data-composer-dock] { display: none; }
+.cluskit-conversation [data-conversation-scroll]:has([data-conversation-composer-overlay]) > :where([data-slot-factory-children='cluskit.conversation.content:views']) > [data-slot='cluskit.conversation.session'] > :has(> [data-conversation-composer-overlay]) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
 .cluskit-task-reference {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
 }

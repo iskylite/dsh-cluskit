@@ -1,0 +1,154 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1360 880" width="1360" height="880">
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1360" height="880" fill="#F2F4F7" />
+  <text x="28" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">UI_V2 · 19 消息列自由调宽（640–824px）与并发流下 A2UI 确认卡原位回执同步</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#61666B">对应旧图 18 与 19 升级：保留 DSH 原生列宽拖拽手柄（640–824px 自适应）；卡片内操作实时原位更新回执，绝不影响并行流或重置勾选状态。</text>
+
+  <!-- ==================== LEFT: DEFAULT WIDTH + DRAG RESIZE HANDLE ==================== -->
+  <g transform="translate(28, 72)">
+    <rect x="0" y="0" width="596" height="784" rx="16" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+    <rect x="0" y="0" width="596" height="40" rx="16" fill="#FAFAFB" />
+    <text x="18" y="25" class="sans" font-size="13.5" font-weight="600" fill="#0F1115">状态 A · 默认列宽（680px）+ 边缘拖拽调宽手柄（原图 18）</text>
+
+    <!-- Visual drag handle indicators on left/right gutter -->
+    <g transform="translate(36, 62)">
+      <!-- Left gutter handle -->
+      <rect x="0" y="260" width="4" height="44" rx="2" fill="#2563EB" />
+      <text x="-6" y="324" class="sans" font-size="10.5" fill="#2563EB">↔ 拖拽</text>
+      <!-- Right gutter handle -->
+      <rect x="520" y="260" width="4" height="44" rx="2" fill="#2563EB" />
+
+      <!-- Dashed column guide -->
+      <rect x="20" y="0" width="484" height="690" rx="10" fill="none" stroke="#DBEAFE" stroke-dasharray="5,4" />
+      <text x="262" y="18" text-anchor="middle" class="sans" font-size="11" fill="#2563EB">← 消息列默认宽度（可拖至 640–824px，卡片自动伸缩） →</text>
+
+      <!-- Compact inline card at narrow width -->
+      <g transform="translate(34, 34)" class="sans">
+        <rect x="0" y="0" width="456" height="294" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#shadow)" />
+        <text x="16" y="28" font-size="13.5" font-weight="600" fill="#0F1115">发现设备纳管确认（POD1）</text>
+        <rect x="386" y="12" width="54" height="20" rx="10" fill="#EDF3FE" />
+        <text x="413" y="25.5" text-anchor="middle" font-size="10.5" fill="#2563EB">待选择</text>
+        <line x1="16" y1="42" x2="440" y2="42" stroke="#EAECEF" />
+
+        <text x="16" y="64" font-size="11.5" font-weight="600" fill="#0F1115">☑ p1c9　172.20.2.120　<tspan fill="#15803D">可直接纳管</tspan></text>
+        <text x="32" y="82" class="mono" font-size="10.5" fill="#61666B">SN: 2102312ABC9901 · 4 MAC ▾</text>
+        <line x1="16" y1="94" x2="440" y2="94" stroke="#F3F4F6" />
+
+        <text x="16" y="116" font-size="11.5" font-weight="600" fill="#0F1115">☐ p1c0　172.20.2.111　<tspan fill="#15803D">可直接纳管（首物理 MAC）</tspan></text>
+        <text x="32" y="134" font-size="10.5" fill="#475569">梯队 3 唯一永久 MAC 识别，勾选即可直接纳管（仅缺物理 MAC/冲突须核验）</text>
+
+        <rect x="16" y="154" width="424" height="44" rx="8" fill="#E6FAED" stroke="#86EFAC" />
+        <text x="26" y="173" font-size="11" fill="#15803D">已选 1 台（p1c9，纳管即进入可用态）</text>
+        <text x="26" y="190" font-size="10.5" fill="#166534">未选设备记为「未纳管」，随时可继续纳管</text>
+
+        <line x1="16" y1="216" x2="440" y2="216" stroke="#EAECEF" />
+        <rect x="176" y="232" width="114" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="233" y="252" text-anchor="middle" font-size="11.5" fill="#374151">暂不纳管</text>
+        <rect x="298" y="232" width="142" height="32" rx="8" fill="#0F1115" />
+        <text x="369" y="252" text-anchor="middle" font-size="11.5" font-weight="500" fill="#FFFFFF">确认纳管选中 1 台</text>
+      </g>
+
+      <!-- Concurrent live stream right below the card! -->
+      <g transform="translate(34, 344)" class="sans">
+        <rect x="0" y="0" width="456" height="106" rx="14" fill="#F8F9FA" stroke="#93C5FD" />
+        <circle cx="16" cy="20" r="4" fill="#2563EB" />
+        <text x="28" y="24" font-size="12" font-weight="600" fill="#1D4ED8">并行任务：@node-206 巡检 · 生成中… ›</text>
+        <text x="16" y="48" font-size="11.5" fill="#374151">正在采集 DCU 温度与风扇转速 ▍</text>
+        <text x="16" y="76" font-size="11" fill="#15803D">✓ 206 流持续刷新，绝不重置上方卡片已勾选的 p1c9！</text>
+      </g>
+
+      <!-- Rule box -->
+      <g transform="translate(34, 470)" class="sans">
+        <rect x="0" y="0" width="456" height="194" rx="12" fill="#F8F9FA" stroke="#EAECEF" />
+        <text x="14" y="24" font-size="12.5" font-weight="600" fill="#0F1115">调宽与面板让位约定</text>
+        <text x="14" y="48" font-size="11.5" fill="#374151">• 鼠标移至消息列左右边缘外 29px 处出现蓝色短竖线，</text>
+        <text x="22" y="66" font-size="11.5" fill="#374151">向右/左拖动即可无级调宽（640px – 824px）。</text>
+        <text x="14" y="92" font-size="11.5" fill="#374151">• 表格型确认卡随列宽平滑展开全部硬件标识列；短气泡</text>
+        <text x="22" y="110" font-size="11.5" fill="#374151">保持内容自然宽度，不被强行拉宽。</text>
+        <text x="14" y="136" font-size="11.5" fill="#374151">• 打开右侧栏（任务详情 / Worker 投影 / 资产详情）时，</text>
+        <text x="22" y="154" font-size="11.5" fill="#374151">消息列自动平滑让位适配可用宽度。</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT: WIDE COLUMN (824px) WITH IN-PLACE LIVE RECEIPT ==================== -->
+  <g transform="translate(648, 72)">
+    <rect x="0" y="0" width="684" height="784" rx="16" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.3" filter="url(#shadow)" />
+    <rect x="0" y="0" width="684" height="40" rx="16" fill="#E6FAED" />
+    <text x="18" y="25" class="sans" font-size="13.5" font-weight="600" fill="#15803D">状态 B · 宽列（824px）原位收到纳管回执 + 另一并发流继续输出（原图 19）</text>
+
+    <g transform="translate(24, 62)" class="sans">
+      <!-- Wide Settled Card -->
+      <rect x="0" y="0" width="636" height="316" rx="16" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.3" filter="url(#shadow)" />
+      <text x="18" y="30" font-size="14.5" font-weight="600" fill="#0F1115">发现设备纳管确认（POD1 · 宽列完整表格展示）</text>
+      <rect x="562" y="13" width="56" height="22" rx="11" fill="#E6FAED" />
+      <text x="590" y="27.5" text-anchor="middle" font-size="11" font-weight="600" fill="#15803D">已处理</text>
+      <line x1="18" y1="44" x2="618" y2="44" stroke="#EAECEF" />
+
+      <!-- Wide 4-column table -->
+      <g transform="translate(18, 58)" font-size="11.5">
+        <rect x="0" y="0" width="600" height="26" rx="5" fill="#F8F9FA" />
+        <text x="10" y="17" font-weight="600" fill="#61666B">设备</text>
+        <text x="100" y="17" font-weight="600" fill="#61666B">管理地址</text>
+        <text x="230" y="17" font-weight="600" fill="#61666B">硬件标识</text>
+        <text x="480" y="17" font-weight="600" fill="#61666B">处理结果</text>
+
+        <text x="10" y="48" font-weight="600" fill="#2563EB">@p1c9 ›</text>
+        <text x="100" y="48" class="mono" fill="#0F1115">172.20.2.120</text>
+        <text x="230" y="48" class="mono" font-size="11" fill="#374151">SN: 2102312ABC9901 · 4 MAC</text>
+        <rect x="480" y="34" width="106" height="20" rx="10" fill="#E6FAED" />
+        <text x="533" y="47.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#15803D">已纳管 · 可用</text>
+        <line x1="0" y1="62" x2="600" y2="62" stroke="#F3F4F6" />
+
+        <text x="10" y="88" fill="#61666B">p1c0..p1c8, p1s0..s3</text>
+        <text x="230" y="88" fill="#61666B">首物理 MAC / 待核验（13 台未勾选）</text>
+        <rect x="480" y="74" width="76" height="20" rx="10" fill="#F3F4F6" />
+        <text x="518" y="87.5" text-anchor="middle" font-size="10.5" fill="#4B5563">未纳管 (13)</text>
+      </g>
+
+      <!-- Receipt Summary Banner -->
+      <rect x="18" y="174" width="600" height="58" rx="10" fill="#E6FAED" stroke="#86EFAC" />
+      <text x="32" y="197" font-size="12.5" font-weight="600" fill="#15803D">✓ 已收到回执：p1c9 已入库并进入「可用（待调试）」状态</text>
+      <text x="32" y="218" font-size="11.5" fill="#166534">本次发现任务已自动收敛；剩余 13 台随时可点下方按钮继续核验纳管。</text>
+
+      <line x1="18" y1="248" x2="618" y2="248" stroke="#EAECEF" />
+      <rect x="18" y="264" width="134" height="34" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="85" y="285" text-anchor="middle" font-size="12" fill="#2563EB">打开 @p1c9 详情 ›</text>
+      <rect x="162" y="264" width="134" height="34" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="229" y="285" text-anchor="middle" font-size="12" fill="#0F1115">查看任务详情 ›</text>
+      <rect x="446" y="264" width="172" height="34" rx="8" fill="#0F1115" />
+      <text x="532" y="285" text-anchor="middle" font-size="12" font-weight="500" fill="#FFFFFF">继续纳管剩余 13 台</text>
+
+      <!-- Concurrent streams below unaffected -->
+      <g transform="translate(0, 340)">
+        <rect x="0" y="0" width="636" height="86" rx="14" fill="#FAFAFB" stroke="#86EFAC" />
+        <text x="18" y="28" font-size="12.5" font-weight="600" fill="#15803D">✓ 并行任务：@node-205 巡检已完成（10:32:08）</text>
+        <text x="18" y="52" font-size="12" fill="#374151">健康 · CPU/内存/8×DCU/IB 全部正常 · <tspan fill="#2563EB">查看 @node-205 详情 ›</tspan></text>
+
+        <rect x="0" y="102" width="636" height="104" rx="14" fill="#F8F9FA" stroke="#93C5FD" />
+        <circle cx="18" cy="126" r="4" fill="#2563EB" />
+        <text x="30" y="130" font-size="12.5" font-weight="600" fill="#1D4ED8">◉ 并行任务：@node-206 巡检继续流式输出中…（Worker-2）</text>
+        <text x="18" y="156" font-size="12" fill="#374151">已完成风扇转速核查，正在交叉比对近 24 小时温度趋势 ▍</text>
+        <text x="18" y="184" font-size="11" fill="#2563EB">新开右侧栏 Worker-2 会话投影 Tab ›</text>
+      </g>
+
+      <!-- Uncertain Receipt Protection Note -->
+      <g transform="translate(0, 570)">
+        <rect x="0" y="0" width="636" height="110" rx="12" fill="#FFFBEB" stroke="#FCD34D" />
+        <text x="16" y="26" font-size="12.5" font-weight="600" fill="#92400E">网络抖动保护（回执未明态）：</text>
+        <text x="16" y="50" font-size="12" fill="#78350F">• 若点击确认后超时未收到回执，卡片原位显示「结果待核实 · 不会重复发送」，并提供一键</text>
+        <text x="24" y="70" font-size="12" fill="#78350F">「核对原回执」按钮（按原幂等键查证，绝不产生重复纳管或重复下发）。</text>
+        <text x="16" y="94" font-size="11" fill="#92400E">• 整个过程不影响页面上其他并发气泡与任务的继续运行。</text>
+      </g>
+    </g>
+  </g>
+</svg>

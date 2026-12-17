@@ -76,7 +76,7 @@ it('keeps an ordinary readonly Task usable without granting action tools or chan
  h.runtime.configure({sessionId:source,expectedRevision:1,requestKey:'action-test-one-slot',modelSlots:1,maxResident:1,maxCalls:8,maxTokens:131072})
  await h.start().whenIdle()
  expect(h.requests).toHaveLength(1)
- expect(h.requests[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_question','assistant_worker_report','assistant_worker_skill'])
+ expect(h.requests[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_report','assistant_worker_skill'])
  expect(h.runtime.snapshot(source,task.taskId).reports).toMatchObject([{kind:'ready',staleReason:null}])
  expect(h.rows('SELECT state,reserved_tokens FROM run_model_charges')).toMatchObject([{state:'known',reserved_tokens:expect.any(Number)}])
  expect(h.slots).toEqual([1]);expect(h.manifest.modelSlots().active).toBe(0)

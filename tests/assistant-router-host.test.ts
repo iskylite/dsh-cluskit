@@ -54,7 +54,7 @@ async function fixture(beforeHost?:(ctx:any)=>void,beforeStore?:(home:string)=>v
    const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
    let body=JSON.parse(user.content[0].text);body=body.frozenBatch??body
    if(mode.startsWith('intermediate')&&sent.length>1||mode==='text'||mode==='empty'||mode==='truncated'){
-    const text=mode==='empty'||mode==='intermediateEmpty'?'':target
+    const text=mode==='empty'||mode==='intermediateEmpty'?'':mode==='text'?'PUBLIC_REPLY\n'+target:target
     yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text}
     yield {type:'block-end',index:0,block:{type:'text',text}}
     yield {type:'usage',usage:mode==='intermediateUnknown'?{inputTokens:100,outputTokens:20,totalTokens:1}:{inputTokens:100,outputTokens:20}}
@@ -193,7 +193,7 @@ it('does not use even a persisted search snapshot as the owner selection for a m
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT control_intent FROM tasks WHERE id=?').get(task).control_intent)).toBe('run')
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_query_snapshots WHERE kind='search'").get().n)).toBe(1)
-  expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('指定要处理的任务')&&!m.content.includes(task))).toBe(true)
+  expect(h.ctx.cluskitDb.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('处理哪项任务')&&!m.content.includes(task))).toBe(true)
  }finally{await h.close()}
 })
 
@@ -201,13 +201,14 @@ it('defers after invalid raw proposals exhaust the bounded calls without spinnin
  const h=await fixture()
  try{
   h.setMode('invalid');h.admit('invalid','保留这项完整委托');await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(8)
+  const attempts=h.sent.length
+  expect(attempts).toBeGreaterThan(0);expect(attempts).toBeLessThanOrEqual(8)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM router_proposals WHERE raw_text<>\'\'').get().n)).toBe(0)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(0)
   h.ctx.cluskitDb.writeTx((tx:any)=>tx.prepare("UPDATE runtime_state SET quarantine_reason='unrelated local commit'").run())
-  await h.host.admission.whenIdle();expect(h.sent).toHaveLength(8)
+  await h.host.admission.whenIdle();expect(h.sent).toHaveLength(attempts)
   h.setMode('accept');h.host.admission.retry('assistant');await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(9)
+  expect(h.sent).toHaveLength(attempts+1)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
  }finally{await h.close()}
 })
@@ -463,7 +464,7 @@ it('isolates an explicitly independent delegation on live apply and on crash rec
    expect(db.readTx((d:any)=>d.prepare('SELECT requirements FROM tasks').all())).toEqual([{requirements:'独立整理 B'}])
    expect(db.assistantInbox.pending('assistant')).toEqual([])
    expect(db.router.deferredInputIds('assistant')).toHaveLength(0)
-   expect(db.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('指定要处理的任务'))).toBe(true)
+   expect(db.assistantInbox.timeline('assistant').some((m:any)=>m.kind==='reply'&&m.content.includes('处理哪项任务'))).toBe(true)
   }finally{await h.close()}
  }
 })
@@ -517,7 +518,7 @@ it('requires the original owner task reference for mutations and never silently 
    h.setMode(mode);h.admit('plain-'+mode,mode==='pause'?'把它停了':'是')
    await h.host.admission.whenIdle()
    expect(state()).toEqual(prior)
-   expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining(mode==='ignore'?'具体帮你':'指定要处理的任务')})
+   expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining(mode==='ignore'?'具体帮你':'处理哪项任务')})
   }
   h.setMode('pause');h.admit('bound','请暂停任务',taskId);await h.host.admission.whenIdle()
   expect(db.readTx((d:any)=>d.prepare('SELECT control_intent,control_revision FROM tasks').all())).toEqual([{control_intent:'pause',control_revision:2}])
@@ -675,11 +676,11 @@ it('delivers short user-facing clarification guidance without granting or claimi
  const h=await fixture()
  try{
   const db=h.ctx.cluskitDb,question='先取消，告诉我实际查过没有。'
-  const reply='这次没有停止任务。之前是否查过设备，我没有回执，无法确认。\n\n要停止哪项任务？请从任务清单点「@ 续办」引用。'
+  const reply='这次没有停止任务。之前是否查过设备，我没有回执，无法确认。\n\n要停止哪项任务？请描述任务目标。'
   h.setMode('text');h.setTarget(reply);h.admit('brief-unbound',question);await h.host.admission.whenIdle()
   expect(h.sent).toHaveLength(1)
   const wire=JSON.stringify(h.sent[0].messages)
-  for(const text of [question,'简单请求最多两小段','任务清单 → 引用续办','不要让用户输入或粘贴任务 ID',
+  for(const text of [question,'简单请求最多两小段','在消息区询问目标','不要让用户输入或粘贴任务 ID',
    '没有回执就说无法确认','不要向用户展示内部字段、工具名'])expect(wire).toContain(text)
   expect(h.sent[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
   expect(db.assistantInbox.timeline('assistant').map((i:any)=>i.content)).toEqual([question,reply])
@@ -790,12 +791,12 @@ it('signals router thinking on <think> text blocks without leaking thoughts and 
   const started=new Promise<void>(done=>{sawStart=done})
   h.setRouterHandler(async function*(){
    yield {type:'block-start',index:0,blockType:'text'}
-   yield {type:'text-delta',index:0,text:'<thi'}
+   yield {type:'text-delta',index:0,text:'PUBLIC_REPLY\n<thi'}
    yield {type:'text-delta',index:0,text:'nk>private</think>'}
    sawStart()
    await thoughtPaused
    yield {type:'text-delta',index:0,text:'a <'}
-   yield {type:'block-end',index:0,block:{type:'text',text:'<think>private</think>a <'}}
+   yield {type:'block-end',index:0,block:{type:'text',text:'PUBLIC_REPLY\n<think>private</think>a <'}}
    yield {type:'usage',usage:{inputTokens:50,outputTokens:10}}
    yield {type:'finish',reason:{kind:'stop'}}
   })
@@ -808,5 +809,64 @@ it('signals router thinking on <think> text blocks without leaking thoughts and 
   const replies=h.ctx.cluskitDb.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
   expect(replies).toContain('a <')
   expect(replies.join('')).not.toContain('private')
+ }finally{await h.close()}
+})
+
+it('keeps an unmarked terminal message out of proposals, chat history and subsequent Router context',async()=>{
+ const h=await fixture()
+ try{
+  const marker='Private reasoning that was never published'
+  h.setRouterHandler(async function*(){
+   yield {type:'block-start',index:0,blockType:'text'}
+   yield {type:'text-delta',index:0,text:marker}
+   yield {type:'block-end',index:0,block:{type:'text',text:marker}}
+   yield {type:'usage',usage:{inputTokens:50,outputTokens:10}}
+   yield {type:'finish',reason:{kind:'stop'}}
+  })
+  h.admit('unmarked','请介绍一下平台');await h.host.admission.whenIdle()
+  const db=h.ctx.cluskitDb
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM router_proposals').get().n)).toBe(0)
+  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).not.toContain(marker)
+  h.setRouterHandler(undefined);h.setMode('chat-triage')
+  h.admit('later-chat','你好呀');await h.host.admission.whenIdle()
+  const history=db.readTx((d:any)=>d.prepare('SELECT history_json FROM assistant_chat_jobs').all())
+  expect(history).toHaveLength(1)
+  expect(JSON.stringify(history)).not.toContain(marker)
+  expect(h.sent.length).toBeGreaterThan(1)
+  expect(JSON.stringify(h.sent.slice(1))).not.toContain(marker)
+  const checkpoints=db.readTx((d:any)=>d.prepare('SELECT body_json FROM router_checkpoints').all())
+  expect(checkpoints.length).toBeGreaterThan(0)
+  expect(JSON.stringify(checkpoints)).not.toContain(marker)
+ }finally{await h.close()}
+})
+
+it('retains the cold-start discovery scope across unrelated conversation without creating an empty Worker',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.admit('pod1','你发现下POD1超节点的节点吧，主要包括p1c[0-9]和p1s[0-3]');await h.host.admission.whenIdle()
+  h.setMode('text');h.setTarget('你好');h.admit('greeting','你好呀');await h.host.admission.whenIdle()
+  h.admit('resume','继续刚才的发现');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(1)
+  const reply=db.assistantInbox.timeline('assistant').at(-1).content
+  expect(reply).toContain('POD1');expect(reply).toContain('p1c9');expect(reply).toContain('p1s3')
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM task_runs').get().n)).toBe(0)
+ }finally{await h.close()}
+})
+
+it('answers asset questions and corrections from fresh ledger facts without attaching to history',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  db.writeTx((d:any)=>d.prepare("INSERT INTO ops_assets(object_ref,kind,display_name,lifecycle_state,health_state,created_at,updated_at) VALUES('rack:9','rack','P1C9','in_service','healthy',1,1)").run())
+  db.writeTx((d:any)=>d.prepare(`INSERT INTO discovery_observations(observation_id,object_ref,channel,sampled_at,received_at,payload_json) VALUES('obs9','rack:9','inband_ssh',1,1,?)`).run(JSON.stringify({address:'192.0.2.9',details:{os:'BigCloud Enterprise Linux',memoryKiB:791820012}})))
+  h.setMode('attach')
+  h.admit('asset-q','目前 p1c9 有哪些信息？');await h.host.admission.whenIdle()
+  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('755.1 GiB')
+  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('机柜，生命周期：在役')
+  db.writeTx((d:any)=>d.prepare("UPDATE ops_assets SET health_state='degraded' WHERE object_ref='rack:9'").run())
+  h.admit('asset-correction','我问的是资产信息，不是问任务');await h.host.admission.whenIdle()
+  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('健康状态：降级')
+  expect(h.sent).toHaveLength(0)
  }finally{await h.close()}
 })

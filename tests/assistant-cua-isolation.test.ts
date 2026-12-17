@@ -76,7 +76,7 @@ it('blocks child-scope and global tools, non-whitelisted prompt sections, and th
      const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
      const body=JSON.parse(user.content[0].text),first=(body.frozenBatch?.inputs??body.inputs)[0]
      if(first.content==='你现在可以干啥'){
-      const reply='我是你的个人运维助手，可以协助排查与委托受控运维任务。'
+      const reply='PUBLIC_REPLY\n我是你的个人运维助手，可以协助排查与委托受控运维任务。'
       yield {type:'block-start',index:0,blockType:'text'};yield {type:'text-delta',index:0,text:reply}
       yield {type:'block-end',index:0,block:{type:'text',text:reply}}
       yield {type:'usage',usage:{inputTokens:80,outputTokens:16}};yield {type:'finish',reason:{kind:'stop'}};return

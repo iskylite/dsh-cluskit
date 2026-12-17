@@ -1,3 +1,4 @@
+import {trustedProjectionSql} from './public-history.ts'
 import {assertLogicalSourceIn,assertTaskAssistantIn,assistantObjectScopeSql,sameAssistantIn} from './assistant-identity.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {OpsDatabase,Row,Sql} from './db.ts'
@@ -142,7 +143,7 @@ function resolve(d:Sql,scope:RouterContextScope,ref:RouterReadRef,depth:number):
   body={objectRef:row.object_ref,kind:row.kind,displayName:row.display_name,lifecycleState:row.lifecycle_state,healthState:row.health_state,healthSampledAt:row.health_sampled_at,revision:row.revision};revision=Number(row.revision);title=String(row.display_name)
   links=d.prepare('SELECT DISTINCT o.operation_id FROM ops_operations o JOIN ops_hold_members m ON m.operation_id=o.operation_id WHERE o.task_id=? AND m.object_ref=? ORDER BY o.operation_id LIMIT 4').all(task.id!,ref.id).map(row=>({kind:'operation',id:String(row.operation_id),taskId:String(task!.id)}))
  }else if(ref.kind==='projection'){
-  const row=d.prepare('SELECT * FROM assistant_projection_outbox WHERE projection_id=? AND '+assistantObjectScopeSql('projection','projection_id')).get(ref.id,scope.sessionId)??fail('router_context_not_available')
+  const row=d.prepare(`SELECT p.* FROM assistant_projection_outbox p WHERE p.projection_id=? AND ${trustedProjectionSql} AND `+assistantObjectScopeSql('projection','projection_id')).get(ref.id,scope.sessionId)??fail('router_context_not_available')
   body={projectionId:row.projection_id,inputId:row.input_id,kind:row.kind,content:row.content,createdAt:row.created_at};title=String(row.kind)
   const trigger=d.prepare('SELECT trigger_id FROM assistant_inputs WHERE input_id=? AND '+assistantObjectScopeSql('input','input_id')).get(row.input_id!,scope.sessionId)
   if(trigger)links.push({kind:'trigger',id:String(trigger.trigger_id)})
@@ -336,7 +337,7 @@ export class RouterContext {
     WHERE ${assistantObjectScopeSql('projection','p.projection_id')} AND ${assistantObjectScopeSql('input','i.input_id')}
      AND t.rowid<(SELECT min(a.rowid) FROM assistant_route_batch_inputs b JOIN assistant_inputs q ON q.input_id=b.input_id
       JOIN assistant_triggers a ON a.trigger_id=q.trigger_id WHERE b.batch_id=?)
-     AND ${resolvedTurn} ORDER BY p.rowid DESC LIMIT 6`).all(scope.sessionId,scope.sessionId,scope.batchId).reverse()
+     AND ${trustedProjectionSql} AND ${resolvedTurn} ORDER BY p.rowid DESC LIMIT 6`).all(scope.sessionId,scope.sessionId,scope.batchId).reverse()
    const latest=d.prepare('SELECT c.* FROM router_checkpoints c JOIN router_epochs e ON e.epoch_id=c.epoch_id WHERE '+assistantObjectScopeSql('router','e.epoch_id')+' ORDER BY c.created_at DESC,c.checkpoint_id LIMIT 1').get(scope.sessionId)
    // A legacy index is immutable. Do not redact and re-sign it or fall
    // back to an earlier unrelated checkpoint. Keep ordinary recent turns.

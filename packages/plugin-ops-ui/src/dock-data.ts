@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {assertAssistantDisplayIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
-import {discoveryHint} from './dock-discovery.ts'
+import {discoveryHint,onceResultIn} from './dock-discovery.ts'
 import {chartSnapshot} from './chart-projection.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
@@ -244,6 +244,7 @@ export class DockDataService{
     steps:tx.prepare('SELECT step_no,status,log_excerpt FROM incident_steps WHERE incident_id=? ORDER BY step_no').all(i.incident_id!).map(x=>({number:number(x.step_no),status:field(x.status),note:incidentNote(x.log_excerpt)}))}:undefined
    const delivery=p?{id:field(p.delivery_id),...(p.scope_kind==='node'?{targetRef:field(p.pod_ref),scopeKind:'node' as const}:{podRef:field(p.pod_ref)}),stage:field(p.stage),revision:number(p.revision),
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
+   const onceResult=r.status_reason==='discovery_result'?onceResultIn(tx,q.taskId):undefined
    const discovery=catalog&&r.task_kind==='general'&&r.status==='waiting_user'?discoveryHint(tx,q):undefined
    const execution=executionOf(tx,q.taskId,r)
    // Benchmark tasks keep their own evidence view; the inspection section is
@@ -252,7 +253,7 @@ export class DockDataService{
     .filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))
    const hasExternalOperations=!!tx.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND kind!='publication' LIMIT 1").get(q.taskId)
    const created=when(r.created_at)
-   return {...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...onceResult?{onceResult}:{},...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

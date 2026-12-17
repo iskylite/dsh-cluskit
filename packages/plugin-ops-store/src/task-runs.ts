@@ -1,3 +1,4 @@
+import {businessIntent,type BusinessIntent} from './business-intent.ts'
 import {taskObservationIn} from './task-observation.ts'
 import {reviewedDiscoveryIn,discoveryReviewNotice} from './discovery-review-wait.ts'
 import {assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assistantObjectScopeSql} from './assistant-identity.ts'
@@ -11,7 +12,7 @@ type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface RunRef {runId:string;assignmentId:string;taskId:string;executionSessionId:string;fence:number;generation:number;contractRevision:number;controlRevision:number;ownerEpoch:string}
 export interface WorkerInput {inputId:string;messageId:string;content:string;materialIds:string[]}
 export interface WorkerFrozenInput {inputId:string;inputMode:'own'|'context';ownershipRevision:number;content:string;materialIds:string[];contextRefs:SourceInputRef[]}
-export interface WorkerClaim extends RunRef {sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:number;inputs:WorkerInput[];frozenInputs:WorkerFrozenInput[]}
+export interface WorkerClaim extends RunRef {business?:BusinessIntent;sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:number;inputs:WorkerInput[];frozenInputs:WorkerFrozenInput[]}
 const publicStages={review:'正在核对任务要求。',compare:'正在比对已有资料。',summarize:'正在整理报告。'}
 type PublicStage=keyof typeof publicStages
 export interface WorkerReport {publicStage?:PublicStage;kind:'progress'|'waiting'|'ready'|'blocked'|'failed'|'dropped';summary:string;evidenceRefs?:string[];question?:{prompt:string;options?:string[]};waits?:RuntimeWaitSpec[]}
@@ -300,7 +301,7 @@ export class TaskRuntime {
    d.prepare("UPDATE task_runs SET state='running',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
    const t=currentTask(d,String(r.task_id)),contract=d.prepare('SELECT contract_json,content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(r.task_id!,r.contract_revision!)!
    if(contract.content_digest!==r.contract_hash||runtimeHash(String(contract.contract_json))!==r.contract_hash)throw Error('runtime_contract_changed')
-   const frozen=JSON.parse(String(contract.contract_json)) as {requirements?:string;acceptance_criteria?:string}
+   const frozen=JSON.parse(String(contract.contract_json)) as {business?:BusinessIntent;requirements?:string;acceptance_criteria?:string}
    this.ensureInputSnapshotsIn(d,String(r.run_id),String(r.task_id))
    const frozenRef=refIn(d,d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(id)!),fresh=this.frozenInputsIn(d,frozenRef)
    const disposition=new Map(d.prepare('SELECT input_id,context_mode FROM run_inputs WHERE run_id=?').all(r.run_id!).map(x=>[String(x.input_id),String(x.context_mode)]))
@@ -323,7 +324,7 @@ export class TaskRuntime {
     ownerRework={reportId:review.reportId,reportSha256:review.reportSha256,reason:review.reason}
    }
    const checkpoint=d.prepare('SELECT c.body_json FROM run_checkpoints c JOIN run_assignments a ON a.assignment_id=c.assignment_id WHERE a.task_id=? ORDER BY c.created_at DESC LIMIT 1').get(r.task_id!)
-   const content=JSON.stringify({runId:r.run_id,purpose:'readonly_worker',requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint:checkpoint?JSON.parse(String(checkpoint.body_json)):null})
+   const content=JSON.stringify({runId:r.run_id,purpose:'readonly_worker',business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint:checkpoint?JSON.parse(String(checkpoint.body_json)):null})
    if(Buffer.byteLength(content)>64*1024){
     d.prepare("UPDATE task_runs SET state='failed',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='budget_exhausted',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
@@ -339,8 +340,8 @@ export class TaskRuntime {
   return ref?this.context(ref):undefined
  }
  context(ref:RunRef):WorkerClaim {return this.db.readTx(d=>{
-  this.assertCurrentIn(d,ref);const r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(ref.runId)!,t=currentTask(d,ref.taskId),contract=JSON.parse(String(d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,ref.contractRevision)!.contract_json)) as {requirements?:string;acceptance_criteria?:string}
-  return {...ref,sourceSessionId:String(t.session_id),modelRef:typeof r.model_ref==='string'?r.model_ref:null,requirements:contract.requirements??'',acceptanceCriteria:contract.acceptance_criteria??'',inputWatermark:Number(r.input_watermark),frozenInputs:this.frozenInputsIn(d,ref),inputs:d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[]}))}
+  this.assertCurrentIn(d,ref);const r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(ref.runId)!,t=currentTask(d,ref.taskId),contract=JSON.parse(String(d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,ref.contractRevision)!.contract_json)) as {business?:BusinessIntent;requirements?:string;acceptance_criteria?:string}
+  return {...ref,...contract.business?{business:businessIntent(contract.business)!}:{},sourceSessionId:String(t.session_id),modelRef:typeof r.model_ref==='string'?r.model_ref:null,requirements:contract.requirements??'',acceptanceCriteria:contract.acceptance_criteria??'',inputWatermark:Number(r.input_watermark),frozenInputs:this.frozenInputsIn(d,ref),inputs:d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[]}))}
  })}
  deliveries(ref:RunRef){return this.db.readTx(d=>{this.assertCurrentIn(d,ref);return d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[],state:x.state as 'pending'|'delivered'|'included',sessionSeq:x.session_seq===null?undefined:Number(x.session_seq)}))})}
  markDelivered(ref:RunRef,messageId:string,sessionSeq:number){this.db.writeTx(d=>{
@@ -438,6 +439,7 @@ export class TaskRuntime {
   if(report.publicStage!==undefined&&(report.kind!=='progress'||this.stageReport(report.publicStage).summary!==report.summary))throw Error('invalid_runtime_report')
   runtimeText(requestKey,256);runtimeText(report.summary);if(!['progress','waiting','ready','blocked','failed','dropped'].includes(report.kind))throw Error('invalid_runtime_report')
   if(report.evidenceRefs&&(!Array.isArray(report.evidenceRefs)||report.evidenceRefs.length>16||report.evidenceRefs.some(x=>typeof x!=='string'||x.length>256)))throw Error('invalid_runtime_report')
+  if(report.kind==='blocked'&&report.question)report={...report,kind:'waiting'}
   if(report.kind==='waiting'&&!report.question&&!report.waits?.length)throw Error('runtime_wait_required')
   const json=JSON.stringify(report);runtimeText(json,24576)
   return this.db.writeTx(d=>{
@@ -510,10 +512,11 @@ export class TaskRuntime {
    const more=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state='queued' AND control_revision=? AND contract_revision=? LIMIT 1").get(r.task_id!,t.control_revision!,t.current_contract_revision!)
    d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
   }
-  else if(report.kind==='failed'||report.kind==='blocked'||report.kind==='dropped'){state='failed';d.prepare("UPDATE tasks SET status='interrupted',status_reason='run_failed',updated_at=? WHERE id=?").run(now,r.task_id!)}
+  else if(report.kind==='blocked'){state='interrupted';d.prepare("UPDATE tasks SET status='interrupted',status_reason='waiting_dependencies',updated_at=? WHERE id=?").run(now,r.task_id!)}
+  else if(report.kind==='failed'||report.kind==='dropped'){state='failed';d.prepare("UPDATE tasks SET status='interrupted',status_reason='run_failed',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)
   d.prepare('UPDATE task_runs SET state=?,updated_at=? WHERE run_id=?').run(state,now,r.run_id!)
-  const label=state==='failed'?'执行失败：':report.kind==='ready'&&currentTask(d,String(r.task_id)).status_reason==='acceptance_required'?'待验收：':''
+  const label=report.kind==='blocked'?'处理受阻：':state==='failed'?'执行失败：':report.kind==='ready'&&currentTask(d,String(r.task_id)).status_reason==='acceptance_required'?'待验收：':''
   projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
   return {state,questionIds:questionIds()}
@@ -772,7 +775,7 @@ export class TaskRuntime {
   page(limit)
   return this.db.readTx(d=>{ownerSessionIn(d,sessionId);const t=currentTask(d,taskId);assertTaskAssistantIn(d,sessionId,taskId)
    const stopped=stoppedLocalWaitsIn(d,taskId),questions=this.questionsIn(d,sessionId,taskId,stopped)
-   const runs=d.prepare('SELECT r.*,(SELECT assignment_id FROM run_assignments a WHERE a.run_id=r.run_id ORDER BY fence DESC LIMIT 1) AS assignment_id FROM task_runs r WHERE task_id=? ORDER BY created_at DESC,run_id LIMIT ?').all(taskId,limit).map(r=>{const a=r.assignment_id?d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(r.assignment_id):undefined;return {runId:String(r.run_id),state:String(r.state),stage:String(r.stage),createdAt:Number(r.created_at),updatedAt:Number(r.updated_at),assignmentId:a?String(a.assignment_id):null,executionSessionId:a?String(a.execution_session_id):null,fence:a?Number(a.fence):null}})
+   const runs=d.prepare('SELECT r.*,(SELECT assignment_id FROM run_assignments a WHERE a.run_id=r.run_id ORDER BY fence DESC LIMIT 1) AS assignment_id FROM task_runs r WHERE task_id=? ORDER BY created_at DESC,r.rowid DESC LIMIT ?').all(taskId,limit).map(r=>{const a=r.assignment_id?d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(r.assignment_id):undefined;return {runId:String(r.run_id),state:String(r.state),stage:String(r.stage),createdAt:Number(r.created_at),updatedAt:Number(r.updated_at),assignmentId:a?String(a.assignment_id):null,executionSessionId:a?String(a.execution_session_id):null,fence:a?Number(a.fence):null}})
    const reports=d.prepare('SELECT z.*,a.run_id FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? ORDER BY z.rowid DESC LIMIT ?').all(taskId,limit).map(z=>{const b=JSON.parse(String(z.body_json)) as WorkerReport;return {reportId:String(z.result_id),sha256:String(z.body_hash),runId:String(z.run_id),kind:b.kind,summary:b.summary,storedAt:Number(z.stored_at),appliedAt:z.applied_at===null?null:Number(z.applied_at),staleReason:typeof z.stale_reason==='string'?z.stale_reason:null}})
    const waits=d.prepare('SELECT w.*,g.closed_at FROM run_wait_members w JOIN run_wait_groups g ON g.group_id=w.group_id JOIN task_runs r ON r.run_id=g.origin_run_id WHERE r.task_id=? ORDER BY w.rowid DESC LIMIT ?').all(taskId,limit).map(w=>({waitId:String(w.wait_id),groupId:String(w.group_id),kind:String(w.kind),targetRef:String(w.target_ref),targetVersion:Number(w.target_version),state:(w.closed_at!==null||stopped.has(String(w.group_id)))&&w.state==='open'?'closed':String(w.state),deadlineAt:w.deadline_at===null?null:Number(w.deadline_at)}))
    const b=d.prepare("SELECT count(*) AS calls,coalesce(sum(c.reserved_tokens),0) AS tokens,coalesce(sum(c.state='unknown'),0) AS unknown FROM run_model_charges c JOIN task_runs r ON r.run_id=c.run_id WHERE r.task_id=?").get(taskId)!

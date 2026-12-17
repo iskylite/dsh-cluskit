@@ -1,7 +1,7 @@
 import {useState} from 'react'
 import {Button,IconChevronRightOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {TaskChild,TaskItem} from '../src/contract.ts'
-import {taskName,childLabel,taskLabel} from './model.ts'
+import {taskName,failedTask,childLabel,taskLabel} from './model.ts'
 import './assistant-activities.css'
 
 // Keep the ledger ordinal visible even when a narrow panel elides the title.
@@ -47,10 +47,11 @@ export function TaskExecutors({task}:{task:TaskItem}){
 }
 export function TaskActivities({items,open}:{items:TaskItem[];open:(task:TaskItem)=>boolean}){
  const [expanded,setExpanded]=useState(false),[failed,setFailed]=useState(false)
- const ended=(t:TaskItem)=>t.status==='completed'||t.status==='cancelled'
+ const ended=(t:TaskItem)=>failedTask(t)||t.status==='completed'||t.status==='cancelled'
  const active=items.filter(t=>!ended(t)),recent=items.filter(ended)
  const limit=Math.max(1,4-active.length)
- const shown=expanded?items:[...active,...recent.slice(0,limit)]
+ const preview=recent.filter(t=>!t.onceResult&&!t.accepted&&t.reason!=='accepted').slice(0,limit)
+ const shown=[...active,...(expanded?recent:preview)]
  return <div className="cluskit-activity-tree" data-testid="cluskit-activity-tree" data-cluskit-session-ui>
   <ul>{shown.map(task=>{
    const badge=taskLabel(task),progress=task.progress
@@ -70,8 +71,8 @@ export function TaskActivities({items,open}:{items:TaskItem[];open:(task:TaskIte
     <TaskExecutors task={task}/>
    </li>
   })}</ul>
-  {recent.length>limit&&<Button size="sm" className="cluskit-history-fold" aria-expanded={expanded}
-   onClick={()=>setExpanded(prev=>!prev)}>{expanded?'收起已结束任务':'显示其余 '+(recent.length-limit)+' 个已结束任务'}</Button>}
+  {recent.length>preview.length&&<Button size="sm" className="cluskit-history-fold" aria-expanded={expanded}
+   onClick={()=>setExpanded(prev=>!prev)}>{expanded?'收起已结束任务':'显示其余 '+(recent.length-preview.length)+' 个已结束任务'}</Button>}
   {failed&&<p className="cluskit-feedback" role="status">暂时无法打开右栏详情。</p>}
  </div>
 }

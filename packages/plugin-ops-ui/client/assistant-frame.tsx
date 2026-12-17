@@ -1,7 +1,7 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentType,type ReactNode} from 'react'
+import {useCallback,useEffect,useMemo,type ComponentType,type ReactNode} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {ConversationSessionHeaderSlotProps,ConversationSessionSlotProps,ViewTab,ConversationSlotProps,ConversationContentInputProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {ComposerChainProps,ConversationSessionHeaderSlotProps,ConversationSessionSlotProps,ViewTab,ConversationSlotProps,ConversationContentInputProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {IconChecklistOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {RightbarSeatProps,GuideBodyProps,SidebarRightGuideBox} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 
@@ -93,18 +93,40 @@ function useRightbarProps(props:RightbarSeatProps,sidebar:Context['sidebarRight'
 }
 
 // conversation.content is a factory, outside the header's child-slot tree.
-// Supply only this occurrence's views. Keep the native width control untouched.
-function useConversationBody({renderSlot,renderFactorySlot}:ConversationSlotProps){
+// Route it to the assistant's cloned factory so no dormant fallback InputBar mounts.
+function useConversationBody({renderSlot,renderFactorySlot}:ConversationSlotProps,contentFactory:string){
  const views=useMemo(()=>function AssistantViews(){
   const render=renderSlot as unknown as (name:string,owner:object)=>ReactNode
   return render('cluskit.conversation.session',{})
  },[renderSlot])
  return {openWorkspace:async()=>{},renderFactorySlot:(key:'conversation.content',input:ConversationContentInputProps,options:{slots?:object})=>
-  renderFactorySlot(key,input,{...options,slots:{...options?.slots,views}})}
+  renderFactorySlot(contentFactory as typeof key,input,{...options,slots:{...options?.slots,views}})}
+}
+
+type StoredFactoryLike={
+ component:ComponentType<Record<string,unknown>>
+ scope:'root'|'session'|'session-maybe'
+ inline?:boolean
+ children?:Record<string,{kind:string;scope:string;inline?:boolean}>
+ store?:unknown
+ inject?:unknown
+ locale?:string
+ slots?:Record<string,{scope:string;props?:unknown}>
+}
+type FactoryRegistry={
+ _core?:{factory?(name:string):StoredFactoryLike|undefined}
+ factory?(name:string):StoredFactoryLike|undefined
+ registerFactory?(options:object,component:unknown):()=>void
+}
+
+export type AssistantComposerEntry={
+ select:(props:ComposerChainProps)=>string|null
+ component:ComponentType<{matched:string}&Record<string,unknown>>
 }
 
 // DSH allows only one declarer per child slot. Mount the native frame,
-// assistant native InputBar and sidebar under panel-local names, retaining DSH's stores.
+// cloned conversation.content, assistant native InputBar and sidebar under
+// panel-local names, retaining DSH's stores without mounting a dormant InputBar.
 export function mountAssistantFrame(
  slots:SlotRegistry,
  sidebar:Context['sidebarRight'],
@@ -112,6 +134,7 @@ export function mountAssistantFrame(
  assistantStore:AssistantStore,
  dock:ActivityDock,
  composerDeps:AssistantComposerDeps,
+ assistantComposer:AssistantComposerEntry,
 ){
  type Key=Parameters<SlotRegistry['entriesOfSlot']>[0]
  type Render=(key:string,...args:unknown[])=>ReactNode
@@ -119,6 +142,9 @@ export function mountAssistantFrame(
  const releases:(()=>void)[]=[]
  const local=(key:string)=>'cluskit.'+key
  const register=slots.register as (options:object,component:ComponentType<Props>)=>()=>void
+ const registry=slots as unknown as FactoryRegistry
+ const stockContent=registry.factory?.('conversation.content')??registry._core?.factory?.('conversation.content')
+ const contentFactory=stockContent&&registry.registerFactory?local('conversation.content'):'conversation.content'
 
  function mount(key:Key,name:string){
   for(const entry of slots.entriesOfSlot(key)){
@@ -130,7 +156,7 @@ export function mountAssistantFrame(
    const View=childKeys.length?(props:Props)=><Component {...{
     ...props,renderSlot:(child:string,...args:unknown[])=>props.renderSlot(local(child),...args),
     ...(props.renderSlotChain?{renderSlotChain:(child:string,...args:unknown[])=>props.renderSlotChain!(local(child),...args)}:{}),
-    ...(key==='main.conversation'?useConversationBody(props as unknown as ConversationSlotProps):{}),
+    ...(key==='main.conversation'?useConversationBody(props as unknown as ConversationSlotProps,contentFactory):{}),
     ...(key==='conversation.session'?activityTabs(props as unknown as ConversationSessionSlotProps):{}),
     ...(key==='conversation.session.header'?headerProps(props as unknown as ConversationSessionHeaderSlotProps):{}),
     ...(key==='conversation.session.header'?useActivityLocate(props as unknown as Pick<ConversationSessionHeaderSlotProps,'sessionId'|'selectView'>):{}),
@@ -160,16 +186,59 @@ export function mountAssistantFrame(
   }
  }
 
+ function mountContentFactory(){
+  if(!stockContent||!registry.registerFactory)return
+  const StockContent=stockContent.component as ComponentType<Props>
+  function AssistantContent(props:Props){
+   const forwardedRenderSlot=useCallback((child:string,...args:unknown[]):ReactNode=>{
+    if(child==='conversation.hero.frame')return props.renderSlot(local(child),...args)
+    return null
+   },[props.renderSlot])
+   const forwardedRenderSlotChain=useCallback((child:string,...args:unknown[]):ReactNode=>
+    props.renderSlotChain!(local(child),...args),[props.renderSlotChain])
+   return <StockContent {...props} renderSlot={forwardedRenderSlot} renderSlotChain={forwardedRenderSlotChain}/>
+  }
+  const contentChildren:Record<string,unknown>={}
+  if(stockContent.children?.['conversation.composer'])contentChildren[local('conversation.composer')]=stockContent.children['conversation.composer']
+  if(stockContent.children?.['conversation.hero.frame'])contentChildren[local('conversation.hero.frame')]=stockContent.children['conversation.hero.frame']
+  releases.push(registry.registerFactory({
+   name:local('conversation.content'),
+   scope:stockContent.scope,
+   ...(stockContent.inline!==undefined?{inline:stockContent.inline}:{}),
+   ...(Object.keys(contentChildren).length?{children:contentChildren}:{}),
+   ...(stockContent.store!==undefined?{store:stockContent.store}:{}),
+   ...(stockContent.inject!==undefined?{inject:stockContent.inject}:{}),
+   ...(stockContent.locale!==undefined?{locale:stockContent.locale}:{}),
+   ...(stockContent.slots!==undefined?{slots:stockContent.slots}:{}),
+  },AssistantContent))
+  if(contentChildren[local('conversation.hero.frame')])mount('conversation.hero.frame',local('conversation.hero.frame'))
+  if(contentChildren[local('conversation.composer')])mount('conversation.composer',local('conversation.composer'))
+ }
+
+ function mountComposer(){
+  const target=contentFactory===local('conversation.content')?local('conversation.composer'):'conversation.composer'
+  releases.push(register.call(slots,{
+   name:target,
+   priority:100,
+   children:{'cluskit.conversation.composer.bar':{kind:'single',scope:'session-maybe'}},
+   select:assistantComposer.select,
+  },assistantComposer.component as unknown as ComponentType<Props>))
+ }
+
  function mountNativeInputBar(){
   const stockBar=slots.entriesOfSlot('conversation.composer.bar')[0]
   if(!stockBar)return
-  const BarComponent=withAssistantInputBar(stockBar.component as never,composerDeps) as unknown as ComponentType<Props>
-  const attachmentsSpec=stockBar.children?.['conversation.input.attachments']
-  const overlaySpec=stockBar.children?.['conversation.input.overlay']
-  const children={
-   ...(attachmentsSpec?{'cluskit.conversation.input.attachments':attachmentsSpec}:{}),
-   ...(overlaySpec?{'cluskit.conversation.input.overlay':overlaySpec}:{}),
+  const forwarded=['conversation.input.attachments','conversation.input.overlay','conversation.input.left',
+   'conversation.input.right','conversation.input.activity','conversation.input.placeholder'] as const
+  const children:Record<string,unknown>={}
+  const mountedKeys:Key[]=[]
+  for(const key of forwarded){
+   const spec=stockBar.children?.[key]
+   if(!spec)continue
+   children[local(key)]=spec
+   mountedKeys.push(key)
   }
+  const BarComponent=withAssistantInputBar(stockBar.component as never,{...composerDeps,forwarded:new Set(mountedKeys)}) as unknown as ComponentType<Props>
   releases.push(register.call(slots,{
    name:'cluskit.conversation.composer.bar',
    ...stockBar.options,
@@ -178,33 +247,7 @@ export function mountAssistantFrame(
    inject:stockBar.inject,
    children:Object.keys(children).length?children:undefined,
   },BarComponent))
-  if(attachmentsSpec)mount('conversation.input.attachments','cluskit.conversation.input.attachments')
-  if(overlaySpec)mount('conversation.input.overlay','cluskit.conversation.input.overlay')
-  const stockOverlay=slots.entriesOfSlot('conversation.input.overlay').find(e=>e.options.id==='slash-menu')
-  if(stockOverlay){
-   const StockOverlay=stockOverlay.component as unknown as ComponentType<Props>
-   const DormantOverlayGuard=((props:Props)=>{
-    const anchorRef=useRef<HTMLSpanElement>(null)
-    const [mode,setMode]=useState<'unknown'|'active'|'dormant'>('unknown')
-    useLayoutEffect(()=>{
-     const el=anchorRef.current
-     if(!el)return
-     setMode(el.closest('.cluskit-panel')&&!el.closest('.cluskit-composer')?'dormant':'active')
-    },[])
-    if(mode==='dormant')return null
-    if(mode==='unknown')return <span ref={anchorRef} hidden aria-hidden="true"/>
-    return <StockOverlay {...props}/>
-   }) as unknown as ComponentType<Props>
-   releases.push(register.call(slots,{
-    ...stockOverlay.options,
-    name:'conversation.input.overlay',
-    priority:(stockOverlay.options.priority??0)-1,
-    store:stockOverlay.store,
-    locale:stockOverlay.locale,
-    inject:stockOverlay.inject,
-    select:stockOverlay.select,
-   },DormantOverlayGuard))
-  }
+  for(const key of mountedKeys)mount(key,local(key))
  }
 
  const dispose=()=>{for(const release of releases.reverse())release()}
@@ -212,6 +255,8 @@ export function mountAssistantFrame(
   mount('main.conversation','cluskit.conversation')
   mount('conversation.session','cluskit.conversation.session')
   mount('rightbar.session','cluskit.rightbar')
+  mountContentFactory()
+  mountComposer()
   mountNativeInputBar()
   releases.push(register.call(slots,{name:local('conversation.view'),id:activityView,order:10,label:'轨迹'},
    (({sessionId}:{sessionId:string})=><AssistantTrajectory key={sessionId} sessionId={sessionId} call={call} store={assistantStore} dock={dock}/>) as unknown as ComponentType<Props>))

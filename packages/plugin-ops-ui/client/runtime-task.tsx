@@ -2,7 +2,7 @@ import {ScheduleObservation} from './schedule-observation.tsx'
 import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {RuntimeQuestion,RuntimeTaskView,RuntimeWaitView,TaskRuntime} from '@cluskit/plugin-ops-store'
-import {taskName,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
+import {taskName,failureSummary,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
 import {ChildWait,childScope} from './child-wait.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
@@ -194,6 +194,9 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   view.runs.some(r=>r.state==='interrupted')?childWaits[0]:undefined
  const ready=reports[0]?.kind==='ready'&&['waiting_user','completed'].includes(view.task.status)&&
   !questions.length&&reports[0].reportId!==returned?.reportId?reports[0]:undefined
+ const failures=reports.filter(r=>['failed','blocked','dropped'].includes(r.kind))
+ const currentFailure=view.task.status==='interrupted'&&failures.find(r=>r.runId===latest?.runId&&r===reports[0])
+ const pastFailures=failures.filter(r=>r!==currentFailure)
  const history=reports.filter(report=>report.kind==='ready'&&report!==ready)
  const reference=ready&&{sessionId,taskId,reportId:ready.reportId,expectedReportSha256:ready.sha256,
   expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,
@@ -221,7 +224,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   }catch(caught){if(alive.current){setReview({...review,error:reason(caught)});refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
- const ownInputs=view.inputs.filter(input=>input.mode==='own'&&['assigned','delivered','included','handback'].includes(input.state))
+ const ownInputs=view.inputs.filter(input=>input.mode==='own'&&(input.state==='handback'||(view.task.status==='active'&&['assigned','delivered'].includes(input.state))))
  const returnInput=async(input:RuntimeTaskView['inputs'][number])=>{
   if(locked.current||disabled||input.mode!=='own'||!['assigned','delivered','included'].includes(input.state))return
   const fingerprint=JSON.stringify(['return-input',taskId,input.inputId,input.ownershipRevision,view.task.revision,view.task.controlRevision])
@@ -248,8 +251,22 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
+  {ready&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
+   <p>{ready.summary}</p>
+   {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
+    <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
+    <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
+   </footer>}
+   {view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
+   </div>
+  </section>}
   {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
   {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
+  {currentFailure?<p>失败原因：{failureSummary(currentFailure.summary)}</p>:
+   view.task.status==='interrupted'&&item?.reason==='budget_exhausted'?<p>失败原因：本次执行超出预算或上下文上限，请拆分任务后重试。</p>:null}
+  {pastFailures.length>0&&<OpsDisclosure title={'历史失败与受阻记录（'+pastFailures.length+'）'}>
+   {pastFailures.map(r=><p key={r.reportId}>{new Date(r.storedAt).toLocaleString()} · {failureSummary(r.summary)}</p>)}
+  </OpsDisclosure>}
   {liveStreams.map(stream=><section key={stream.messageId} className="cluskit-card-frame" aria-label="实时执行输出" data-testid="cluskit-task-live-stream">
    <div className="cluskit-business-card" data-status="streaming">
     <header><Tag tone="info">{stream.truncated?'实时输出中（已截断预览）':'实时输出中'}</Tag></header>
@@ -268,15 +285,6 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
     {input.state==='handback'?<Tag tone="quiet">已交回协调</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>交回协调</Button>}
    </div></li>)}</ul>
   </div></section>}
-  {ready&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
-   <p>{ready.summary}</p>
-   {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
-    <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
-    <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
-   </footer>}
-   {view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
-   </div>
-  </section>}
   {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
    <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
     {currentReview&&ready?<>
@@ -303,6 +311,6 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   {view.budget.unknown>0&&<p role="status">有 {view.budget.unknown} 次模型用量未确认，预算暂按预留额度计算。</p>}
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
-  <ActionTaskPanel key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|工作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
  </section>
 }

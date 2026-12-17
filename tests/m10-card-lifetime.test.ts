@@ -6,7 +6,7 @@ import { AssistantStore } from '../packages/plugin-ops-ui/client/model.ts'
 
 const actions = [
   'cluskit.action.review',
-  'cluskit.discovery.review',
+  'cluskit.discovery.once','cluskit.discovery.review',
   'cluskit.benchmark.preview',
   'cluskit.pod.delivery_gate',
   'cluskit.delivery.gate',

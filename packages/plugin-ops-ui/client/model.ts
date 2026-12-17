@@ -99,6 +99,18 @@ export function taskOption(t:NamedTask){
 }
 export type TaskTone='blue'|'amber'|'green'|'gray'|'red'
 export interface TaskLabel {text:string;tone:TaskTone;secondary?:'待确认'|'远端待核对'}
+export function failedTask(t:TaskItem){
+ return t.status==='interrupted'&&(t.reason.endsWith('failed')||t.reason==='waiting_dependencies'||t.reason==='budget_exhausted')
+}
+export function failureSummary(summary:string){
+ const text=summary.trim()
+ if(text.includes('runtime_budget_exhausted'))return '本次执行已达到任务预算，请缩小范围或调整预算后重试。'
+ const phase=/^Worker 未完成本次认知段（(admission|workspace|session_lookup|agent_setup|delivery|turn)）/.exec(text)?.[1]
+ const stages:Record<string,string>={admission:'任务准入',workspace:'准备工作区',session_lookup:'读取会话',agent_setup:'初始化执行环境',delivery:'投递输入',turn:'执行请求'}
+ if(phase)return stages[phase]+'时发生错误，本次执行未完成。'
+ if(!text||text.length>400||/密钥|口令|密码|令牌|凭据|私钥|secret|token|pass(?:word|wd)|credential|access.?key|sk-|(?:\d{1,3}\.){3}\d{1,3}|authorization|bearer|cookie|api.?key|[a-z0-9_-]{24}|[\/\\{}=]|[\p{Cc}\p{Cf}]/iu.test(text))return '未能完成本次执行，报告缺少可安全展示的说明。'
+ return text
+}
 export function taskLabel(t:TaskItem):TaskLabel {
  if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
  if(t.controlIntent==='stop'){
@@ -113,8 +125,12 @@ export function taskLabel(t:TaskItem):TaskLabel {
   // waiting_user from amber tone, a running child or the aggregate count.
   return t.status==='waiting_user'?{text,tone:'amber',secondary:'待确认'}:{text,tone:'amber'}
  }
- if(t.status==='waiting_user')return {text:'待确认',tone:'amber'}
- if(t.status==='interrupted')return {text:t.reason.endsWith('failed')?'执行失败':'已中断',tone:'red'}
+ if(t.status==='waiting_user'){
+  const text=t.reason==='acceptance_required'?'待验收':t.discoveryStage?
+   ({review:'待核对计划',waiting:'等待扫描回执',ready:'待复核候选',settled:'已处理 · 待答复'})[t.discoveryStage]:'待确认'
+  return {text,tone:'amber'}
+ }
+ if(t.status==='interrupted')return {text:failedTask(t)?'执行失败':'已中断',tone:'red'}
  if(t.reason==='queued'||t.reason==='waiting_dependencies')return {text:'排队中',tone:'gray'}
  return {text:'进行中',tone:'blue'}
 }

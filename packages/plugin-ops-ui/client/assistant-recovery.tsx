@@ -17,7 +17,7 @@ const deferredLabels={
  timeout:'等待模型回复超时，原文已保存',
  truncated:'模型回复达到长度上限被截断，原文已保存',
  incomplete:'未获得完整回复，原文已保存',
- unavailable:'当前无法处理这条消息，原文已保存。请核对模型设置与任务状态后重试。',
+ unavailable:'未能处理，原文已保存。',
  budget:'内容或附件超出当前模型长度上限，原文已保存。请精简或拆分后再发。',
 }
 const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:'等待你验收，请查看任务详情',question:'等待你答复，请查看任务详情',
@@ -259,7 +259,7 @@ function InputStatus({inputId}:{inputId:string}){
  const detail=deferredRow?.detail
  // A later change in model settings does not change an earlier send failure.
  const text=unknown?'发送中断，未自动重试':deferred?
-  (reason?deferredLabels[reason]+(detail?'（'+detail+'）':''):status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理'):
+  (reason==='unavailable'?deferredLabels.unavailable+(detail??'请点击重试。'):reason?deferredLabels[reason]+(detail?'（'+detail+'）':''):status.modelUnavailable?'已保存，设置模型后可重试。请从输入框下方的路由策略进入配置。':'已保存，尚未处理'):
   pending?deliveryNotice:mine.some(row=>row.phase==='responding')?'正在回复…':'已发送'
  const canRetry=(row:MessageState)=>row.phase==='deferred'&&row.reason!=='unverified'&&row.reason!=='budget'
  const retryIds=[...new Set(mine.filter(canRetry).map(row=>row.inputId))]

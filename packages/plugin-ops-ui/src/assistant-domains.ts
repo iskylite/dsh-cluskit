@@ -1,6 +1,6 @@
 import type {Context} from '@deepseek-ai/cordis'
 import type {WorkerClaim,WorkerReport} from '@cluskit/plugin-ops-store'
-import {assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
+import {platformFactsIn,platformAnswer,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 
 // A whole owner utterance, never a model's paraphrase, quoted fragment,
@@ -23,7 +23,8 @@ export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent
  const input=claim.frozenInputs[0]
  if(!input||claim.frozenInputs.length!==1||input.inputMode!=='own'||input.materialIds.length||input.contextRefs.length)return
  const inquiry=domainInquiry(input.content)
- if(!inquiry)return
+ const local=claim.business?.domain==='platform'&&claim.business.workMode==='investigation'&&['investigate','query','summarize'].includes(claim.business.intent)
+ if(!inquiry&&!local)return
  const db=ctx.cluskitDb
  const source=()=>db.readTx(d=>{
   const binding=assertAssistantDisplayIn(d,claim.sourceSessionId)
@@ -39,6 +40,14 @@ export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent
    assertCurrent()
    const current=source()
    if(current.trigger!==pin.trigger||current.revision!==pin.revision)throw Error('assistant_domains_source_changed')
+  }
+  if(!inquiry)return async():Promise<WorkerReport>=>{
+   try{
+    fence()
+    const facts=db.readTx(d=>platformFactsIn(d,claim.sourceSessionId))
+    const groups=facts.connections.flatMap(c=>c.domains)
+    return {kind:'ready',summary:platformAnswer(facts)+'\n本地授权目录：'+([...new Set(groups)].join('、')||'暂无可归类工具')+'。未调用远端。'}
+   }catch{return failure('平台目录读取受阻，请核对当前连接和授权。')}
   }
   const read=ctx.get('opsMcp')?.prepareAssistantDomains?.(claim.sourceSessionId,pin.trigger,inquiry.name,fence)
   if(!read)throw Error('assistant_domains_unavailable')

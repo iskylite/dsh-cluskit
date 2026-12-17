@@ -114,7 +114,7 @@ it('consumes new accepted tasks in isolated real DSH Worker Sessions, waits with
   expect(h.created.every(x=>x.id!=='assistant'&&!x.header.parentSession&&!x.header.isSeeded&&x.inherited===0)).toBe(true)
   expect(new Set(h.created.map(x=>x.header.cwd)).size).toBe(3)
   expect(h.sent).toHaveLength(6)
-  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_question','assistant_worker_report','assistant_worker_skill'])
+  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_report','assistant_worker_skill'])
   const rows=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,session_id,status FROM tasks ORDER BY created_at,id').all())
   expect(rows).toHaveLength(3)
   expect(rows.every((t:any)=>t.session_id==='assistant'&&t.status==='waiting_user')).toBe(true)

@@ -1,3 +1,6 @@
+import {discoveryDraftsIn,discoveryScope,discoveryTurn,draftDescription} from './discovery-drafts.ts'
+import {businessIntent,type BusinessIntent} from './business-intent.ts'
+import {trustedProjectionSql} from './public-history.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {OpsDatabase,Row,Sql} from './db.ts'
 import {taskMessageIn,answerRuntimeQuestionIn,enqueueRunIn,retireInputRunsIn} from './task-runs.ts'
@@ -27,7 +30,7 @@ export interface ChatJob {
 }
 export interface AssistantIntentDecision {
  kind:AssistantDecisionKind;quote:string;span?:{start:number;end:number};
- benchmarkDraft?:true;questionId?:string;expectedVersion?:number;
+ business?:BusinessIntent;benchmarkDraft?:true;questionId?:string;expectedVersion?:number;
  title?:string;reply?:string;taskId?:string;expectedRevision?:number;expectedControlRevision?:number;
  materialIds?:readonly string[];querySnapshotId?:string;controlIntent?:Intent;requirements?:string
 }
@@ -292,7 +295,7 @@ export class AssistantInbox {
     const frozen=d.prepare("SELECT b.request_key FROM assistant_route_batch_inputs i JOIN assistant_route_batches b ON b.batch_id=i.batch_id WHERE i.input_id=? AND b.state<>'committed'").get(entry.inputId)
     if(frozen&&frozen.request_key!==q.requestKey)throw Error('assistant_batch_conflict')
     const original=input(r),legacy=!entry.intents
-    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','benchmarkDraft','questionId','expectedVersion'])
+    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','business','benchmarkDraft','questionId','expectedVersion'])
     if(Object.keys(entry).some(k=>!allowed.has(k)))throw Error('invalid_assistant_decision')
     if(entry.intents&&Object.keys(entry).some(k=>k!=='inputId'&&k!=='intents'))throw Error('invalid_assistant_decision')
     const proposals:readonly AssistantIntentDecision[]=entry.intents??[{...entry,quote:original.content}]
@@ -309,6 +312,8 @@ export class AssistantInbox {
     }
     for(const range of ranges){
     let choice=range.proposal
+    const business=businessIntent(choice.business)
+    if(business&&choice.kind!=='accept')throw Error('invalid_business_intent')
     if(!['answer','reply','chat','accept','attach','query','control','revise','clarify','ignore','unavailable'].includes(choice.kind))throw Error('invalid_assistant_decision')
     if(choice.kind!=='answer'&&(choice.questionId!==undefined||choice.expectedVersion!==undefined))throw Error('invalid_assistant_decision')
     if(original.referenceTaskId&&(choice.kind==='accept'||choice.taskId!==undefined&&choice.taskId!==original.referenceTaskId))throw Error('assistant_reference_mismatch')
@@ -356,7 +361,44 @@ export class AssistantInbox {
      WHERE o.state='released' AND o.release_reason='task_ended' AND t.status='cancelled' AND t.control_intent='stop' LIMIT 1`).get(actualId))throw Error('assistant_stopped_input_requires_new_event')
     let taskId:string|undefined
     let reply=choice.reply,revision:number|undefined,controlRevision:number|undefined
-    if(choice.kind==='accept'&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (
+    const turn=!batch&&legacy&&q.requestKey==='discovery-draft:'+actualId&&choice.kind==='reply'&&
+     !original.parentInputId&&!original.referenceTaskId&&!original.taskId&&!materialIds.length&&
+     d.prepare(`SELECT 1 FROM assistant_triggers tr JOIN assistant_sources s USING(source_id)
+      WHERE tr.trigger_id=? AND s.source_id=? AND s.enabled=1 AND s.kind='owner_ui' AND s.actor='owner'`).get(original.triggerId,'assistant:'+q.sessionId)?discoveryTurn(original.content):undefined
+    if(turn){
+     const drafts=discoveryDraftsIn(d,q.sessionId),scope=discoveryScope(original.content)
+     const matches=drafts.filter(t=>!scope.pods.length||scope.pods.length===1&&t.pods.includes(scope.pods[0]!))
+     const otherOpen=!scope.pods.length&&!/发现/.test(original.content)&&d.prepare(`SELECT 1 FROM tasks t WHERE ${assistantObjectScopeSql('task','t.id')}
+      AND t.status NOT IN ('completed','cancelled') AND t.id<>? LIMIT 1`).get(q.sessionId,drafts[0]?.id??'')
+     const selected=matches.length===1&&!otherOpen?matches[0]:undefined
+     if(turn==='create'){
+      const body=JSON.stringify({oneTimeDraft:true,business:{domain:'discovery',intent:'prepare',workMode:'draft'},requirements:original.content,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:[]})
+      taskId=randomUUID()
+      d.prepare(`INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at)
+       VALUES(?,?,'general',?,?,'waiting_user','input_required',?,?)`).run(taskId,q.sessionId,'一次性资产发现 '+scope.pods.join('、'),original.content,now,now)
+      stampAssistantObjectIn(d,'task',taskId,assertAssistantDisplayIn(d,q.sessionId).assistantId)
+      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      choice={kind:'accept',quote:original.content}
+      reply=draftDescription(original.content)
+     }else if(!selected){
+      reply='请指定要处理的发现事项：'+drafts.slice(0,8).map(t=>draftDescription(t.requirements)).join('；')
+     }else{
+      taskId=selected.id
+      if(turn==='cancel'){
+       TaskControl.controlIn(d,taskId,'stop',selected.controlRevision,original.content,now)
+       reply='已取消这份发现草案，没有发起扫描。'
+      }else if(turn==='revise'){
+       const requirements=[...selected.pods,original.content].join(' ')
+       if(scope.invalid||!scope.targets.length)reply='目标范围不明确，原草案未修改。'
+       else{
+        TaskControl.reviseIn(d,taskId,{expectedRevision:selected.revision,expectedControlRevision:selected.controlRevision,requirements},now)
+        d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(taskId)
+        reply=draftDescription(requirements)
+       }
+      }else reply=draftDescription(selected.requirements)
+     }
+    }else if(choice.kind==='accept'&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (
      SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=? UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id)
      SELECT 1 FROM ancestors a JOIN assistant_input_ownership o ON o.input_id=a.input_id
      WHERE o.mode='own' AND o.state='handback' GROUP BY o.task_id LIMIT 1 OFFSET 1`).get(actualId)){
@@ -379,7 +421,7 @@ export class AssistantInbox {
       reply='请明确一个节点或 POD 名称，以及一个已发布的基准方案名称。尚未创建任务或下发作业。'
      }
     }else if(choice.kind==='accept'){
-     const title=bounded(choice.title,512),body=JSON.stringify({requirements:choice.quote,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
+     const title=bounded(choice.title,512),body=JSON.stringify({business,requirements:choice.quote,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
      taskId=randomUUID()
      d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?)").run(taskId,r.session_id!,title,choice.quote,now,now)
      stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
@@ -454,7 +496,7 @@ export class AssistantInbox {
       LEFT JOIN assistant_inputs pi ON pi.input_id=p.input_id
       LEFT JOIN assistant_triggers pt ON pt.trigger_id=pi.trigger_id
       WHERE ${assistantObjectScopeSql('projection','p.projection_id')}
-       AND p.kind IN ('input','reply') AND coalesce(pt.rowid,0)<?
+       AND ${trustedProjectionSql} AND p.kind IN ('input','reply') AND coalesce(pt.rowid,0)<?
       ORDER BY p.rowid DESC LIMIT 12`).all(String(r.session_id),cutoff).reverse()
      const history:{role:'user'|'assistant';text:string}[]=[]
      let historyBytes=2
@@ -623,12 +665,14 @@ export class AssistantInbox {
   d.prepare('UPDATE assistant_projection_deliveries SET projected_at=? WHERE projection_id=? AND display_session_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!)
   d.prepare('UPDATE assistant_projection_outbox SET projected_at=? WHERE projection_id=? AND session_id=? AND message_id=? AND projected_at IS NULL').run(this.now(),projectionId,delivery.display_session_id!,messageId)
  })}
- private chatJobRow(r:Row):ChatJob {
+ private chatJobRow(d:Sql,r:Row):ChatJob {
+  const history=JSON.parse(String(r.history_json)) as ChatJob['history']
+  const allowed=d.prepare(`SELECT 1 FROM assistant_projection_outbox p WHERE p.kind='reply' AND p.content=? AND ${trustedProjectionSql} AND ${assistantObjectScopeSql('projection','p.projection_id')} LIMIT 1`)
   return {
    jobId:String(r.job_id),sessionId:String(r.session_id),inputId:String(r.input_id),
    ...typeof r.intent_id==='string'?{intentId:r.intent_id}:{},
    messageId:String(r.message_id),userContent:String(r.user_content),
-   history:JSON.parse(String(r.history_json)) as {role:'user'|'assistant';text:string}[],
+   history:history.filter(entry=>entry.role==='user'||entry.role==='assistant'&&allowed.get(entry.text,r.session_id!)),
    modelRef:String(r.model_ref),policyRevision:Number(r.policy_revision),generation:Number(r.generation),
    state:r.state as ChatJob['state'],
    ...typeof r.error_code==='string'?{errorCode:r.error_code}:{},
@@ -643,7 +687,7 @@ export class AssistantInbox {
    assertLogicalSourceIn(d,sessionId)
    const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
    return d.prepare(`SELECT j.* FROM assistant_chat_jobs j WHERE ${assistantObjectScopeSql('input','j.input_id')}
-    AND j.state='queued' AND j.generation=? ORDER BY j.created_at,j.job_id LIMIT ?`).all(sessionId,gen,limit).map(r=>this.chatJobRow(r))
+    AND j.state='queued' AND j.generation=? ORDER BY j.created_at,j.job_id LIMIT ?`).all(sessionId,gen,limit).map(r=>this.chatJobRow(d,r))
   })
  }
  claimChatJob(jobId:string,generation:number):ChatJob|undefined{
@@ -654,7 +698,7 @@ export class AssistantInbox {
    const updated=d.prepare("UPDATE assistant_chat_jobs SET state='running',updated_at=? WHERE job_id=? AND state='queued' AND generation=?").run(now,jobId,generation)
    if(updated.changes!==1)return undefined
    const row=d.prepare('SELECT * FROM assistant_chat_jobs WHERE job_id=?').get(jobId)
-   return row?this.chatJobRow(row):undefined
+   return row?this.chatJobRow(d,row):undefined
   })
  }
  completeChatJob(jobId:string,generation:number,replyText:string):boolean{
