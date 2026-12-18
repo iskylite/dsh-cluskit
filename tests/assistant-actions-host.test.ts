@@ -70,7 +70,8 @@ async function fixture(){
  const identity=new AssetIdentity(store),batchId=randomUUID(),now=Date.now()
  identity.recordBatch({batchId,observations:[{channel:'inband_ssh',sampledAt:now,kind:'node',address:'192.0.2.25',serial:'P3-HOST-001',hostname:'local fixture',health:'healthy',sourceKey:'bounded-local-fixture'}]})
  const inventory=identity.previewBatch(batchId),admitted=identity.admitBatch({batchId,previewDigest:inventory.previewDigest,requestKey:'admit-fixture'}),objectRef=admitted.items[0]!.objectRef!
- for(const targetState of ['pending_debug','debugging'] as const){const revision=Number(store.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));new Lifecycle(store).apply({objectRef,targetState,reason:'隔离验证对象',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
+ // V2 direct admission already lands in pending_debug; only move to debugging.
+ for(const targetState of ['debugging'] as const){const revision=Number(store.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));new Lifecycle(store).apply({objectRef,targetState,reason:'隔离验证对象',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
  const logs=()=>existsSync(wire)?readFileSync(wire,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  const effectsLog=()=>existsSync(physical)?readFileSync(physical,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  async function task(action='fixture.benchmark',ownerCall:RuntimeCall=send){
@@ -101,15 +102,15 @@ it('uses public owner RPC and native ActionCard for durable preview, two human c
  const view=await h.send('cardView',{sessionId:'owner',cardId:card.cardId})
  expect(view).toMatchObject({action:'cluskit.action.review',state:'open',actions:['confirm_action','reject_action'],facts:{destructive:true,confirmationPhase:0}})
  expect(h.effectsLog()).toEqual([])
- const first=await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb:'confirm_action'})
- expect(first).toMatchObject({status:'settled',decision:{phase:'confirm_required'}})
- expect((await h.send('assistantActions',{sessionId:'owner',taskId:task.taskId})).reviews[0].confirmationPhase).toBe(1)
- expect(h.authority.ready()).toEqual([]);expect(h.effectsLog()).toEqual([])
+ // Destructive approval needs the same-card risk checkbox payload; a bare
+ // confirm_action call is refused and never becomes an approval.
  expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb:'confirm_action'})).toMatchObject({status:'refused'})
- expect(await h.send('cardView',{sessionId:'owner',cardId:card.cardId})).toMatchObject({state:'open',actions:['confirm_action_final','reject_action']})
- const final={sessionId:'owner',cardId:card.cardId,verb:'confirm_action_final'}
- expect(await h.send('actCard',final)).toMatchObject({status:'settled',decision:{phase:'approved'}})
- expect(await h.send('actCard',final)).toMatchObject({status:'settled',decision:{phase:'approved'}})
+ expect(h.authority.ready()).toEqual([]);expect(h.effectsLog()).toEqual([])
+ const approve={sessionId:'owner',cardId:card.cardId,verb:'confirm_action',payload:{riskAcknowledged:true}}
+ const first=await h.send('actCard',approve)
+ expect(first).toMatchObject({status:'settled',decision:{phase:'approved'}})
+ expect(await h.send('actCard',approve)).toMatchObject({status:'settled',decision:{phase:'approved'}})
+ expect(await h.send('cardView',{sessionId:'owner',cardId:card.cardId})).toMatchObject({state:'settled',actions:[]})
  const ready=h.authority.ready();expect(ready).toHaveLength(1)
  const forged={consumeStartPermit(){return {}}} as unknown as Ops.ActionAuthority
  expect(()=>h.gateway.createActionAdapter(forged)).toThrow('action_authority_instance_mismatch')
@@ -177,18 +178,18 @@ it('persists public two-phase cancellation without a UI send, lets the sole cons
  writeFileSync(h.control,JSON.stringify({exitDelayMs:5000,cancelDelayMs:500}),{mode:0o600})
  const preview=await h.send('previewAction',{...task.cas,proposalId:task.proposal.proposalId,expectedProposalDigest:task.proposal.proposalDigest,expectedPlanRevision:0,requestKey:'cancel-preview'})
  const decision={...task.cas,reviewId:preview.reviewId,previewDigest:preview.previewDigest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:'approve'}
- await h.send('decideAction',{...decision,confirmationPhase:1,requestKey:'cancel-plan-first'})
- await h.send('decideAction',{...decision,confirmationPhase:2,requestKey:'cancel-plan-final'})
+ await h.send('decideAction',{...decision,confirmationPhase:1,requestKey:'cancel-plan-once'})
  const ready=h.authority.ready()[0]!,op=await h.effects.dispatch(ready.actionMandateId)
- const active=await h.send('assistantActions',{sessionId:'owner',taskId:task.taskId})
- await expect(h.send('cancelAction',{...task.cas,operationId:op.operationId,confirmationPhase:1,requestKey:'cannot-cancel-running-task'})).rejects.toThrow('action_cancel_requires_paused_task')
- await h.send('control',{sessionId:'owner',taskId:task.taskId,intent:'pause',expectedControlRevision:active.tasks[0].control_revision,reason:'先暂停再明确请求取消原作业'})
- const paused=await h.send('assistantActions',{sessionId:'owner',taskId:task.taskId}),row=paused.tasks[0],cas={sessionId:'owner',taskId:task.taskId,expectedTaskRevision:row.revision,expectedControlRevision:row.control_revision,expectedBindingRevision:paused.binding.revision}
- const first={...cas,operationId:op.operationId,confirmationPhase:1,requestKey:'cancel-first'},final={...cas,operationId:op.operationId,confirmationPhase:2,requestKey:'cancel-final'}
- expect(await h.send('cancelAction',first)).toMatchObject({cancelSupported:true,decision:'confirm_required',queued:false})
- expect(h.authority.readyCancels()).toEqual([])
- expect(await h.send('cancelAction',final)).toMatchObject({cancelSupported:true,decision:'approved',queued:true})
- expect(await h.send('cancelAction',final)).toMatchObject({decision:'approved',duplicate:true,queued:true})
+ const active=await h.send('assistantActions',{sessionId:'owner',taskId:task.taskId}),activeRow=active.tasks[0]
+ const cancelCas={sessionId:'owner',taskId:task.taskId,expectedTaskRevision:activeRow.revision,expectedControlRevision:activeRow.control_revision,expectedBindingRevision:active.binding.revision}
+ const first={...cancelCas,operationId:op.operationId,confirmationPhase:1,requestKey:'cancel-once'}
+ // V2 single-step cancel auto-pauses the running task and queues one command.
+ expect(await h.send('cancelAction',first)).toMatchObject({cancelSupported:true,decision:'approved',queued:true})
+ expect(await h.send('cancelAction',first)).toMatchObject({decision:'approved',duplicate:true,queued:true})
+ expect(h.authority.readyCancels()).toHaveLength(1)
+ const paused=await h.send('assistantActions',{sessionId:'owner',taskId:task.taskId})
+ expect(paused.tasks[0]).toMatchObject({control_intent:'pause'})
+ const row=paused.tasks[0],cas={sessionId:'owner',taskId:task.taskId,expectedTaskRevision:row.revision,expectedControlRevision:row.control_revision,expectedBindingRevision:paused.binding.revision}
  expect(h.logs().filter(row=>row.direction==='request'&&row.name==='task_cancel')).toEqual([])
  await expect(h.send('handoffActionReservation',{...cas,reservationId:op.frozen.reservationId,requestKey:'cannot-handoff-live-usage',reason:'尚未退出不可交接',acceptUnfinishedResponsibility:true})).rejects.toThrow()
  await h.effects.tick()
@@ -222,7 +223,7 @@ it('uses persistent Router and Worker identities to remove generic MCP and block
  expect(names(ordinary)).toHaveLength(1);expect(names(h.root)).toContain(names(ordinary)[0])
  expect(names(worker)).toEqual([]);expect(names(router)).toEqual([])
  const admitted=h.gateway.tools('ordinary')[0]!
- await expect(h.gateway.call(task.claim.executionSessionId,admitted,{query:'private worker cannot use ordinary read scope'})).rejects.toThrow('managed_generic_mcp_denied')
+ await expect(h.gateway.call(task.claim.executionSessionId,admitted,{query:'private worker cannot use ordinary read scope'})).rejects.toThrow('session_not_authorized')
  expect(h.logs().filter(row=>row.direction==='request'&&row.name==='read_sample')).toEqual([])
  let executions=0
  const off=h.ctx.tools.register({name:'bash',description:'Inert native execution-lane fixture; never runs a process',parameters:{type:'object',additionalProperties:false,properties:{}},output:{schema:{type:'object',properties:{inert:{type:'boolean'}},required:['inert'],additionalProperties:false},render(){return [{type:'text',text:'inert ordinary fixture'}]}},async execute(){executions++;return {inert:true}}})

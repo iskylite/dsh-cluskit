@@ -5,7 +5,7 @@ import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import {assistantOnly,type AssistantStore} from './model.ts'
-import {DiscoverySettings} from './settings-discovery.tsx'
+import {ExternalSensingAndDefaults} from './settings-discovery.tsx'
 import {McpSettings} from './settings-mcp.tsx'
 import {PolicySettings} from './settings-policy.tsx'
 import {SkillSettings} from './settings-skills.tsx'
@@ -13,11 +13,11 @@ import {BackupSettings,type BackupSettingsCall} from './settings-backup.tsx'
 import {TemplatesSettings} from './settings-templates.tsx'
 import './settings.css'
 
-const tabs={mcp:'受控 MCP 管理',templates:'基线与组合模板',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
+const tabs={mcp:'MCP 与能力开放',templates:'基线与组合模板',policy:'模型与并发策略',skills:'Skill 管理',recovery:'备份与恢复'} as const
 type Page=keyof typeof tabs
 type BuildStatus={running:string;restartRequired:boolean}
 const tab=(value:Page):SegmentedTab<Page>=>({value,label:tabs[value],id:'cluskit-tab-'+value,panelId:'cluskit-pane-'+value})
-const tabItems=[tab('mcp'),tab('templates'),tab('policy'),tab('recovery'),tab('skills')] as const
+const tabItems=[tab('mcp'),tab('templates'),tab('policy'),tab('skills'),tab('recovery')] as const
 const navId='cluskit-ops'
 const dialog=()=>document.querySelector<HTMLElement>('[role=dialog][data-shortcut-modal=settings]')
 // The host exposes no section opener to settings.section, and the row has no
@@ -81,7 +81,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
    {build?.restartRequired&&<p className="cluskit-settings-restart" role="status">插件已更新，请完全退出并重新打开 DSH 以加载新版本。</p>}
    <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
-    {page==='mcp'&&<><McpSettings connection={connection}/><DiscoverySettings connection={connection}/></>}
+    {page==='mcp'&&<><McpSettings connection={connection}/><ExternalSensingAndDefaults call={call} connection={connection} quarantined={!!data.data?.recovery.quarantined}/></>}
     {page==='templates'&&<TemplatesSettings call={call} seedObjectRef={seedRef} draftRef={draftRef} quarantined={!!data.data?.recovery.quarantined} onClose={close}/>}
     {page==='policy'&&<PolicySettings call={call} openNativeModels={openNativeModels} onSaved={store.refresh}/>}
     {page==='recovery'&&<BackupSettings call={backup} onReleased={store.refresh} {...assistantOnly(data)?{onReview:review}:{}}/>}
@@ -92,7 +92,7 @@ export function installSettings(ctx:Context,store:AssistantStore){
   </div>
  }
  ctx.effect(()=>{const jump=(e:Event)=>{
-  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'||e.detail?.section==='mcp'||e.detail?.section==='templates'))return
+  if(!(e instanceof CustomEvent)||!assistantOnly(store.snapshot())||!(e.detail?.section==='policy'||e.detail?.section==='recovery'||e.detail?.section==='mcp'||e.detail?.section==='templates'||e.detail?.section==='skills'))return
   const chosen=e.detail.section as Page
   const seed=(e.detail as {seedObjectRef?:unknown}).seedObjectRef
   if(typeof seed==='string'){pendingSeed=seed;window.dispatchEvent(new CustomEvent('cluskit-ui:seed-template',{detail:{objectRef:seed}}))}

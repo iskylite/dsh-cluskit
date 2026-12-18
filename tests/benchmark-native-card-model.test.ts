@@ -13,7 +13,7 @@ it('keeps every original benchmark cell and its unsupported reason, targets, ord
  expect(rows.map(row=>[row.number,row.name,row.supported])).toEqual([[1,'原必测项 A',true],[2,'原必测项 B',false],[3,'原必测项 C',true]])
  expect(rows[1]).toMatchObject({mandatory:true,targets:['调试节点 B'],reason:'当前适配器尚未接入该测项',after:['1']})
  expect(rows[2]!.after).toEqual(['1','2']);expect(rows[0]!.args).toBe(longArgs)
- expect(rows[0]!.risk).toContain('两次确认')
+ expect(rows[0]!.risk).toContain('同卡勾选风险确认')
 })
 
 it('keeps readable action facts separate from exact audit targets and effect JSON',()=>{
@@ -27,7 +27,8 @@ it('keeps readable action facts separate from exact audit targets and effect JSO
 
 it('does not turn a preview or first confirmation receipt into a launch or completion message',()=>{
  expect(nativeCardPhaseFeedback('benchmark_previewed')).toContain('核对整组动作后再决定')
- expect(nativeCardPhaseFeedback('confirm_required')).toContain('还需最终确认')
+ expect(nativeCardPhaseFeedback('confirm_required')).toContain('确认已记录')
+ expect(nativeCardPhaseFeedback('confirm_required')).not.toContain('最终确认')
  for(const phase of ['benchmark_previewed','confirm_required','approved','unknown']){
   expect(nativeCardPhaseFeedback(phase)).not.toMatch(/已启动|已完成|已退出|验收成功/u)
  }

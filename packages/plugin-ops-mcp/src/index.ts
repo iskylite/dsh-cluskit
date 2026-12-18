@@ -9,12 +9,13 @@ import {
   type InvocationDescriptor,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
-import { Gateway, type ConnectionRef, type ExposedTool, type SaveConnection, type ToolRef, type ToolScope } from './gateway.ts'
+import { Gateway, INTERNAL_LEDGER_TOOLS, type ConnectionRef, type ExposedTool, type InternalLedgerToolStatus, type McpDomain, type SaveConnection, type SyncToolsOptions, type ToolRef, type ToolScope } from './gateway.ts'
 
 export {openClient} from './transport.ts'
 export {previewConfig,type ConnectionConfig} from './config.ts'
 export { Gateway, discoveryArgs } from './gateway.ts'
 export type {McpActionAdapter,PreparedMcpAction,PreparedBenchmarkMcpAction,PreparedCancelMcpAction} from './gateway.ts'
+export type {AdapterProfile,AdapterEvidence,McpDomain,DomainSource,ClassifyMode,DomainClassifier,DomainClassifyRequest,DomainClassifyTool,DomainClassifySuggestion,DomainClassifyErrorPayload,DomainClassifyOutcome,SyncToolsOptions} from './gateway.ts'
 export {discoveryAddressInScope} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './gateway.ts'
 export const name = 'cluskit-ops-mcp'
@@ -65,7 +66,8 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list'] as const
+const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'saveToolDomain', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list', 'internalTools', 'saveInternalTools', 'listRuncCases', 'preflightRuncCase'] as const
+const domainTags = ['discovery', 'configuration', 'benchmark', 'incident', 'delivery', 'general'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
   return {
@@ -108,7 +110,7 @@ export class OpsMcpRemote extends TypertRemoteService {
 
   save(request: unknown) {
     const gateway = this.owner()
-    const q = fields(request, ['connectionId', 'revision', 'name', 'config', 'previewDigest', 'secrets'])
+    const q = fields(request, ['connectionId', 'revision', 'name', 'config', 'previewDigest', 'secrets', 'clusterScope'])
     const input: SaveConnection = {
       name: text(q.name, 120),
       config: q.config,
@@ -128,6 +130,10 @@ export class OpsMcpRemote extends TypertRemoteService {
       }
       input.secrets = safe
     }
+    if (q.clusterScope !== undefined) {
+      if (typeof q.clusterScope !== 'string') invalid()
+      input.clusterScope = text(q.clusterScope.trim(), 64)
+    }
     return gateway.save(input)
   }
 
@@ -139,8 +145,8 @@ export class OpsMcpRemote extends TypertRemoteService {
 
   setOrdinaryAccess(request: unknown) {
     const gateway = this.owner()
-    const q = fields(request, [...connectionFields, 'enabled'])
-    return gateway.setOrdinaryAccess({ ...connection(q), enabled: boolean(q.enabled) })
+    const q = fields(request, [...connectionFields, 'enabled', 'includeAllTools'])
+    return gateway.setOrdinaryAccess({ ...connection(q), enabled: boolean(q.enabled), ...(q.includeAllTools !== undefined ? { includeAllTools: boolean(q.includeAllTools) } : {}) })
   }
 
   remove(request: unknown) {
@@ -157,19 +163,49 @@ export class OpsMcpRemote extends TypertRemoteService {
 
   async syncTools(request: unknown) {
     const gateway = this.owner()
-    const result = await gateway.syncTools(connection(fields(request, connectionFields)))
-    return { connectionId: result.connectionId, revision: result.revision, tools: result.tools ?? [] }
+    const q = fields(request, [...connectionFields, 'classifyMode'])
+    let classifyMode: SyncToolsOptions['classifyMode']
+    if (q.classifyMode !== undefined) {
+      if (q.classifyMode !== 'rules_and_ai' && q.classifyMode !== 'rules_only' && q.classifyMode !== 'ai_unclassified_only') invalid()
+      classifyMode = q.classifyMode
+    }
+    const result = classifyMode === undefined
+      ? await gateway.syncTools(connection(q))
+      : await gateway.syncTools(connection(q), { classifyMode })
+    return { connectionId: result.connectionId, revision: result.revision, tools: result.tools ?? [], classification: result.classification }
   }
 
   saveToolScope(request: unknown) {
     const gateway = this.owner()
-    const q = fields(request, [...toolFields, 'authorized', 'ordinary', 'mode'])
+    const q = fields(request, [...toolFields, 'authorized', 'ordinary', 'mode', 'domainTag', 'sharedBase', 'summaryZh'])
     const scope: ToolScope = { ...toolRef(q), authorized: boolean(q.authorized), ordinary: boolean(q.ordinary) }
     if (q.mode !== undefined) {
       if (q.mode !== 'read_only' && q.mode !== 'manual_debug_only' && q.mode !== 'confirmed') invalid()
       scope.mode = q.mode
     }
+    if (q.domainTag !== undefined) {
+      if (typeof q.domainTag !== 'string' || !(domainTags as readonly string[]).includes(q.domainTag)) invalid()
+      scope.domainTag = q.domainTag as McpDomain
+    }
+    if (q.sharedBase !== undefined) scope.sharedBase = boolean(q.sharedBase)
+    if (q.summaryZh !== undefined) {
+      if (typeof q.summaryZh !== 'string' || q.summaryZh.length > 120 || /[\x00-\x1f\x7f]/u.test(q.summaryZh)) invalid()
+      scope.summaryZh = q.summaryZh
+    }
     return gateway.saveToolScope(scope)
+  }
+
+  saveToolDomain(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, [...toolFields, 'domainTag', 'summaryZh', 'sharedBase'])
+    if (typeof q.domainTag !== 'string' || !(domainTags as readonly string[]).includes(q.domainTag)) invalid()
+    const input: Parameters<Gateway['saveToolDomain']>[0] = { ...toolRef(q), domainTag: q.domainTag as McpDomain }
+    if (q.summaryZh !== undefined) {
+      if (typeof q.summaryZh !== 'string' || q.summaryZh.length > 120 || /[\x00-\x1f\x7f]/u.test(q.summaryZh)) invalid()
+      input.summaryZh = q.summaryZh
+    }
+    if (q.sharedBase !== undefined) input.sharedBase = boolean(q.sharedBase)
+    return gateway.saveToolDomain(input)
   }
 
   reviewBenchmarkAction(request:unknown){
@@ -193,6 +229,46 @@ export class OpsMcpRemote extends TypertRemoteService {
   }
 
   list() { return this.owner().list() }
+
+  internalTools(request: unknown) {
+    fields(request, [])
+    return this.owner().internalTools()
+  }
+
+  saveInternalTools(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, ['tools'])
+    if (typeof q.tools !== 'object' || q.tools === null || Array.isArray(q.tools)) invalid()
+    const tools: Record<string, boolean> = {}
+    for (const [key, value] of Object.entries(q.tools as Record<string, unknown>)) {
+      if (typeof value !== 'boolean') invalid()
+      tools[key] = value
+    }
+    return gateway.saveInternalTools(tools)
+  }
+
+  listRuncCases(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, ['connectionId', 'revision'])
+    const input: { connectionId?: string; revision?: number } = {}
+    if (q.connectionId !== undefined) input.connectionId = text(q.connectionId, 250)
+    if (q.revision !== undefined) input.revision = revision(q.revision)
+    return gateway.listRuncCases(input, this.ctx.invocation?.signal)
+  }
+
+  async preflightRuncCase(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, ['connectionId', 'revision', 'caseName', 'args'])
+    const input: { connectionId?: string; revision?: number; caseName?: string; args?: Record<string, unknown> } = {}
+    if (q.connectionId !== undefined) input.connectionId = text(q.connectionId, 250)
+    if (q.revision !== undefined) input.revision = revision(q.revision)
+    if (q.caseName !== undefined) input.caseName = text(q.caseName, 160)
+    if (q.args !== undefined) {
+      if (typeof q.args !== 'object' || q.args === null || Array.isArray(q.args)) invalid()
+      input.args = q.args as Record<string, unknown>
+    }
+    return gateway.preflightRuncCase(input, this.ctx.invocation?.signal)
+  }
 }
 
 interface Registration {
@@ -274,6 +350,56 @@ export async function apply(ctx: Context): Promise<void> {
   const bindings = new Map<Agent, Map<string, Registration>>()
 
   const loaders = new Map<Agent, { grants: Map<string, ExposedTool>; dispose: () => void }>()
+  const internalRegistrations = new Map<Agent, Map<string, () => void>>()
+  const internalParameters: Record<string, Record<string, unknown>> = {
+    cluskit_ledger_query_assets: { type: 'object', additionalProperties: false, properties: {
+      query: { type: 'string', maxLength: 120 }, kind: { type: 'string', enum: ['cluster','pod','rack','node','accelerator','switch'] },
+      lifecycleState: { type: 'string', maxLength: 32 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+    } },
+    cluskit_ledger_query_config: { type: 'object', additionalProperties: false, properties: {
+      objectRef: { type: 'string', maxLength: 250 }, source: { type: 'string', enum: ['umodel_cache','mcp_live'] },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
+    } },
+    cluskit_ledger_query_topology: { type: 'object', additionalProperties: false, properties: {
+      relationCategory: { type: 'string', enum: ['location','membership','dependency'] },
+      objectRef: { type: 'string', maxLength: 250 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+    } },
+    cluskit_ops_list_recent_tasks: { type: 'object', additionalProperties: false, properties: {
+      status: { type: 'string', maxLength: 32 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+    } },
+  }
+  const internalOutput = {
+    schema: { type: 'object' as const, additionalProperties: true },
+    render: (_args: unknown, result: unknown) => [{ type: 'text' as const, text: JSON.stringify(result) }],
+  }
+  const internalDefinition = (item: InternalLedgerToolStatus): ToolDefinition => ({
+    name: item.name,
+    description: item.description,
+    timeoutMs: 12_000,
+    parameters: internalParameters[item.name] as ToolDefinition['parameters'],
+    output: internalOutput,
+    async execute(args) {
+      if (!gateway.internalToolEnabled(item.name)) throw new Error('internal_tool_disabled')
+      return gateway.queryInternalLedgerTool(item.name, args)
+    },
+  })
+  function refreshInternal(agent: Agent): void {
+    let registered = internalRegistrations.get(agent)
+    if (!registered) { registered = new Map(); internalRegistrations.set(agent, registered) }
+    const sid = agent.session.id
+    const ordinary = !gateway.managedSession(sid) && !ctx.cluskitDb.readTx(d => Boolean(d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(sid)))
+    const enabled = gateway.internalTools().tools
+    for (const [name, dispose] of [...registered]) {
+      const active = ordinary && enabled.some(item => item.name === name && item.enabled)
+      if (!active) { dispose(); registered.delete(name) }
+    }
+    if (!ordinary) return
+    for (const item of enabled) {
+      if (!item.enabled || registered.has(item.name)) continue
+      try { registered.set(item.name, agent.ctx.tools.register(internalDefinition(item))) }
+      catch { ctx.logger.warn('cluskit-ops-mcp: internal ledger tool registration refused') }
+    }
+  }
 
   function installLoader(agent: Agent, grants: Map<string, ExposedTool>, registered: Map<string, Registration>) {
     const guidance = {
@@ -285,7 +411,7 @@ export async function apply(ctx: Context): Promise<void> {
       ].join('\n'),
     }
     const definition: ToolDefinition = {
-      name: 'mcp_load_tools', description: '按公共名加载当前会话已获授权的 MCP 工具，不执行业务操作。', guidance,
+      name: 'mcp_load_tools', description: '按公共名加载当前会话已开放的 MCP 工具（完整工具列表见 MCP_SERVERS 系统目录）。先传入 1-20 个工具名称加载，再直接调用已加载的只读或受控工具。', guidance,
       parameters: { type: 'object', additionalProperties: false, required: ['tools'], properties: {
         tools: { type: 'array', minItems: 1, maxItems: 20, uniqueItems: true, items: { type: 'string' } },
       } },
@@ -318,7 +444,7 @@ export async function apply(ctx: Context): Promise<void> {
   function visible(agent: Agent) {
     const desired = new Map<string, ExposedTool>()
     const collisions = new Set<string>()
-    for (const item of gateway.managedSession(agent.session.id)?[]:gateway.tools(agent.session.id)) {
+    for (const item of gateway.tools(agent.session.id)) {
       if (desired.has(item.publicName)) collisions.add(item.publicName)
       desired.set(item.publicName, item)
     }
@@ -329,6 +455,7 @@ export async function apply(ctx: Context): Promise<void> {
   function refresh(agent: Agent): void {
     const registered = bindings.get(agent)
     if (!registered) return
+    refreshInternal(agent)
     const desired = visible(agent)
 
     for (const [name, old] of registered) {
@@ -349,14 +476,20 @@ export async function apply(ctx: Context): Promise<void> {
       loader.dispose()
     }
     if (agent.status !== 'idle') return
-    if (desired.size > 10) {
+    const managed=gateway.getManagedToolScope(agent.session.id)
+    if (desired.size > (managed?12:10)) {
       if (!loader) {
         for (const entry of registered.values()) entry.dispose()
         registered.clear()
       }
-      try { installLoader(agent,desired,registered) }
+      try { installLoader(agent,new Map(desired),registered) }
       catch { ctx.logger.warn('cluskit-ops-mcp: scoped loader registration refused') }
-      return
+      if(!managed)return
+      // Keep the Worker's initial tool schema footprint compact (~20KB instead of 100KB+)
+      // so multi-step runs stay comfortably inside the 131072-token task budget;
+      // the remaining authorized tools can be loaded on demand via mcp_load_tools.
+      const inline=new Set(managed.filter(name=>desired.has(name)).slice(0,4))
+      for(const name of desired.keys())if(!inline.has(name))desired.delete(name)
     }
     for (const [name, item] of desired) {
       if (registered.has(name)) continue
@@ -385,6 +518,8 @@ export async function apply(ctx: Context): Promise<void> {
     const loader = loaders.get(agent)
     loaders.delete(agent)
     loader?.dispose()
+    for (const dispose of internalRegistrations.get(agent)?.values() ?? []) dispose()
+    internalRegistrations.delete(agent)
     for (const entry of registered.values()) entry.dispose()
     if (![...bindings.keys()].some(other => other.session.id === agent.session.id && other.status === 'running')) {
       gateway.setBusy(agent.session.id, false)
@@ -394,7 +529,10 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.on('agent/created', ({ agent }) => attach(agent))
   ctx.on('agent/disposed', ({ agent }) => detach(agent))
   ctx.on('agent/status', ({ agent, status }) => {
-    if (!bindings.has(agent)) return
+    if (!bindings.has(agent)) {
+      if (status === 'idle') attach(agent)
+      return
+    }
     gateway.setBusy(agent.session.id, status === 'running' ||
       [...bindings.keys()].some(other => other !== agent && other.session.id === agent.session.id && other.status === 'running'))
     if (status === 'idle') refresh(agent)

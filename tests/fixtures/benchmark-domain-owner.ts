@@ -38,9 +38,8 @@ export async function benchmarkDomainOwner(db:OpsDatabase,home:string,pool:Clusk
  }
  function approve(preview:BenchmarkWorkPreview){
   const request={...cas(preview.ownerCAS.taskId),domainPreviewId:preview.domainPreviewId,domainDigest:preview.domainDigest,actionRefs:preview.actionPreview.actions,decision:'approve' as const}
-  const first=authority.approveBenchmarkWork({...request,confirmationPhase:1})
-  if(first.decision!=='confirm_required')throw Error('fixture_expected_confirmation')
-  return authority.approveBenchmarkWork({...request,requestKey:randomUUID(),confirmationPhase:2})
+  // V2: a single explicit owner confirmation (risk acknowledged on the same card).
+  return authority.approveBenchmarkWork({...request,confirmationPhase:1})
  }
  const mandateFor=(taskId:string,stepId:string)=>db.readTx(d=>{
   const rows=d.prepare('SELECT m.mandate_id,m.body_json FROM action_mandates m JOIN action_reviews r USING(review_id) WHERE r.task_id=? ORDER BY m.rowid DESC').all(taskId)

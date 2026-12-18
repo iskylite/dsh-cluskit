@@ -30,7 +30,7 @@ it('publishes the approved three namespaces through real DSH Typert, with no pee
   await expect(send('bench','publishProfile',{draftId:saved.draftId,expectedRevision:saved.revision,requestKey:'publish'})).resolves.toMatchObject({profileId:'smoke',version:1})
   await expect(send('bench','setDefault',{profileId:'smoke',version:1,expectedEpoch:1,requestKey:'default'})).resolves.toMatchObject({epoch:2})
   expect((await send('bench','profileDetail',{profileId:'smoke',version:1})).spec.steps[0].args.percent).toBe(.01)
-  expect((await send('bench','doubleCoverage',{taskId:'never-created'})).required).toEqual({state:'unavailable',passed:0,total:null,cells:[]})
+  expect((await send('bench','doubleCoverage',{taskId:'never-created'})).required).toEqual({state:'unavailable',passed:0,total:null,cells:[],deviceTotal:0,devicePassed:0})
   await expect(send('bench','manageProfileDraft',{...draft,profileId:'miss',requestKey:'wrong-parser',spec:{steps:[{...draft.spec.steps[0],parserVersion:'invented'}]}})).rejects.toThrow()
   const review={connectionId:'nhc-one',revision:1,digest:'1'.repeat(64)}
   await expect(send('pod','nhcSource',{review},guest)).rejects.toThrow('access denied (no-allow)')

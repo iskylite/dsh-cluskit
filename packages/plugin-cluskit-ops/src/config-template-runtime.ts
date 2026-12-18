@@ -2,14 +2,16 @@ import {isDeepStrictEqual} from 'node:util'
 import {randomUUID} from 'node:crypto'
 import {ConfigManagement,type ConfigBaselineDefinition,type ConfigBaselineSpec,type ConfigObservation,type DebugBundleTemplate} from '@cluskit/plugin-ops-store'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
-import {Lifecycle} from '@cluskit/plugin-cluster-ledger'
-import {hpcEfficiencyBaseline,previewConfigUpdate,evaluateConfigBaseline,summarizeConfigDiff,buildBaselineSeedingDraft,diffSeedingDraft,performanceBaselineFromSamples,type BaselineSeedingCandidate,type ConfigDiffRow,type PerformanceBaselineItem} from './config-template-engine.ts'
+import {Lifecycle,hasAdmissibleIdentity} from '@cluskit/plugin-cluster-ledger'
+import {previewConfigUpdate,evaluateConfigBaseline,summarizeConfigDiff,buildBaselineSeedingDraft,diffSeedingDraft,performanceBaselineFromSamples,type BaselineSeedingCandidate,type ConfigDiffRow} from './config-template-engine.ts'
 
 export interface ConfigMgtGateway {
  debug(q:{connectionId:string;revision:number;toolName:string;digest:string;args:unknown}):Promise<unknown>
+ call?(sessionId:string,tool:any,args:unknown,signal?:AbortSignal,nativeCallId?:string,confirm?:(prompt:any,signal:AbortSignal)=>Promise<boolean>):Promise<unknown>
+ tools?(sessionId:string):Array<{connectionId:string;revision:number;toolName:string;digest:string;inputSchema?:Record<string,unknown>;[k:string]:unknown}>
 }
 
-const cfgToolNames=['gather_node','check_node','gather_bmc','gather_fw','gather_snmptrap','gather_ntpservice','gather_esw','gather_shca']
+const cfgToolNames=['config_gather','config_check','config_node','gather_node','check_node','gather_bmc','gather_fw','gather_snmptrap','gather_ntpservice','gather_esw','gather_shca']
 const isRecord=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 
 function parseGather(raw:unknown):Record<string,unknown>|null{
@@ -28,11 +30,20 @@ function parseGather(raw:unknown):Record<string,unknown>|null{
  return null
 }
 
-/** B04 配置门禁执行边界：在 Cluskit2-MCP 写工具 Schema 与 configuration.install
- * 动作域适配尚未接入前，config_update_gates 严格界定为「只读预演 + 人工外部执行后复核门禁」，
- * 绝不向设备下发写入或重启命令。 */
+/** 配置门禁执行模式：
+ * - 当 gateway 已连通且存在已授权的 config_update 写工具时，进入 controlled_mcp_update 受控下发并在恢复后复核；
+ * - 无可用 config_update 写工具或非受控网关时，诚实降级为 manual_external_recheck_only（只读预演 + 人工外部执行后复核）。 */
 export const CONFIG_UPDATE_GATE_MODE='manual_external_recheck_only' as const
-export const CONFIG_UPDATE_GATE_BOUNDARY_NOTICE='仅用于只读预演与人工外部执行后复核，不会自动向设备写入配置或触发重启。'
+export const CONFIG_UPDATE_DISPATCH_MODE='controlled_mcp_update' as const
+export type ConfigUpdateGateMode=typeof CONFIG_UPDATE_GATE_MODE|typeof CONFIG_UPDATE_DISPATCH_MODE
+export const CONFIG_UPDATE_GATE_BOUNDARY_NOTICE='当已连通并授权 config_update 写工具时将受控下发更新；否则仅用于只读预演与人工外部执行后复核，不会自动向设备写入配置或触发重启。'
+/** 固件生效方式的确定性文案：BMC 仅复位 BMC（主机不重启），BIOS/驱动需重启主机。 */
+export function configUpdateEffectNotice(preview:Pick<ReturnType<typeof previewConfigUpdate>,'resetItems'|'rebootItems'>):string{
+ const parts:string[]=[]
+ if(preview.resetItems.length)parts.push('BMC 固件（ActiveBMC）仅复位 BMC，主机不重启')
+ if(preview.rebootItems.length)parts.push('BIOS/驱动等更新后需重启主机')
+ return parts.length?'生效方式：'+parts.join('；')+'。':''
+}
 
 /** 配置模板运行时（阶段 2 的真实后端接线）：
  * - 所有 baseline/template/binding/observation/gate 都走 ConfigManagement 的 SQLite 持久化；
@@ -55,7 +66,7 @@ export class ConfigTemplateRuntime{
  /** 查询所有已授权健康的 configmgt 只读 gather/check 工具（按域分组合并，不再 LIMIT 1）。 */
  #configTools(){
   const ph=cfgToolNames.map(()=>'?').join(',')
-  return this.store.readTx(d=>d.prepare("SELECT t.connection_id,c.revision AS connection_revision,t.tool_name,t.definition_digest,t.input_schema_json FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND (t.destructive_hint IS NOT 1) AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only')) AND (t.tool_name IN ("+ph+") OR t.tool_name LIKE 'gather_%' OR t.tool_name LIKE 'check_%') ORDER BY t.tool_name,t.connection_id").all(...cfgToolNames)) as Record<string,unknown>[]
+  return this.store.readTx(d=>d.prepare("SELECT t.connection_id,c.revision AS connection_revision,t.tool_name,t.definition_digest,t.input_schema_json FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND (t.destructive_hint IS NOT 1) AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only')) AND (t.tool_name IN ("+ph+") OR t.tool_name LIKE 'gather_%' OR t.tool_name LIKE 'check_%' OR t.tool_name LIKE 'config_gather%' OR t.tool_name LIKE 'config_check%') ORDER BY t.tool_name,t.connection_id").all(...cfgToolNames)) as Record<string,unknown>[]
  }
  #toolCallArgs(t:Record<string,unknown>,objectRef:string,args:Record<string,unknown>){
   let props:string[]=[]
@@ -74,7 +85,7 @@ export class ConfigTemplateRuntime{
   if(rawDomains!==undefined){
    const arr=Array.isArray(rawDomains)?rawDomains:[rawDomains]
    const ds=arr.map(x=>String(x).toLowerCase())
-   const match=(name:string)=>ds.some(d=>d==='outband'?/(bmc|fw|snmptrap|ntp)/u.test(name):d==='inband'?/(node|esw|shca)/u.test(name):name.includes(d))
+   const match=(name:string)=>ds.some(d=>d==='outband'?/(bmc|fw|snmptrap|ntp|config_gather|config_check|config_node)/u.test(name):d==='inband'?/(node|esw|shca|config_gather|config_check|config_node)/u.test(name):name.includes(d))
    tools=tools.filter(t=>match(String(t.tool_name)))
    if(!tools.length)throw Error('configmgt_read_tool_unavailable')
   }
@@ -168,8 +179,133 @@ export class ConfigTemplateRuntime{
   return {baseline:this.management.getConfigBaselineSpec(baseline.specId,baseline.version),template:this.management.getDebugBundleTemplate(tpl.templateId,tpl.version)}
  }
 
- /** 只读更新预演 + 落复核门禁（manual_external_recheck_only：不向设备下发写入）。
-  * REBOOT 项确认后进入 awaiting_reboot，等待人工在外部完成变更与重启后再只读复核。 */
+ #updateTools(){
+  return this.store.readTx(d=>d.prepare("SELECT t.connection_id,c.revision AS connection_revision,c.expose_to_normal_session AS conn_ordinary,t.tool_name,t.definition_digest,t.input_schema_json,t.authorized_mode,t.authorization_epoch,t.expose_to_normal_session FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('confirmed','read_only')) AND t.tool_name='config_update' ORDER BY t.connection_id").all()) as Record<string,unknown>[]
+ }
+ #resolveUpdateDispatch(){
+  if(!this.gateway)return {ready:false as const,reason:'configmgt_gateway_unavailable'}
+  if(typeof this.gateway.call!=='function')return {ready:false as const,reason:'configmgt_write_gateway_unavailable'}
+  const tools=this.#updateTools()
+  if(!tools.length)return {ready:false as const,reason:'configmgt_update_tool_unavailable'}
+  if(tools.length>1)return {ready:false as const,reason:'configmgt_source_ambiguous'}
+  const t=tools[0]!
+  const connectionId=String(t.connection_id),revision=Number(t.connection_revision),digest=String(t.definition_digest),toolName=String(t.tool_name)
+  const assistantRow=this.store.readTx(d=>d.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()) as {assistant_session_id?:unknown}|undefined
+  const assistantSessionId=typeof assistantRow?.assistant_session_id==='string'&&assistantRow.assistant_session_id?assistantRow.assistant_session_id:undefined
+  if(typeof this.gateway.tools==='function'){
+   if(assistantSessionId){
+    const exposed=this.gateway.tools(assistantSessionId).find(x=>x.connectionId===connectionId&&x.revision===revision&&x.toolName===toolName&&x.digest===digest)
+    if(exposed)return {ready:true as const,tool:t,connectionId,revision,digest,sessionId:assistantSessionId,exposedTool:exposed}
+   }
+   if(Number(t.conn_ordinary)===1&&Number(t.expose_to_normal_session)===1){
+    const exposed=this.gateway.tools('ordinary').find(x=>x.connectionId===connectionId&&x.revision===revision&&x.toolName===toolName&&x.digest===digest)
+    if(exposed)return {ready:true as const,tool:t,connectionId,revision,digest,sessionId:'ordinary',exposedTool:exposed}
+   }
+   return {ready:false as const,reason:assistantSessionId?'configmgt_update_tool_not_exposed':'assistant_session_not_bound'}
+  }
+  return {
+   ready:true as const,tool:t,connectionId,revision,digest,
+   sessionId:assistantSessionId??'owner',
+   exposedTool:{connectionId,revision,toolName,digest,epoch:Number(t.authorization_epoch??1)},
+  }
+ }
+ #buildUpdateArgs(t:Record<string,unknown>,objectRef:string,requestKey:string,items:readonly ConfigDiffRow[]){
+  let props:Record<string,unknown>={},propKeys:string[]=[],strict=false
+  try{
+   const schema=JSON.parse(String(t.input_schema_json??'{}')) as unknown
+   if(isRecord(schema)){
+    if(schema.additionalProperties===false)strict=true
+    if(isRecord(schema.properties)){props=schema.properties;propKeys=Object.keys(props)}
+   }
+  }catch{}
+  const targetField=['nodes','node','target','host','hostname','objectRef'].find(k=>propKeys.includes(k))??'node'
+  const targetProp=props[targetField]
+  const targetVal=isRecord(targetProp)&&targetProp.type==='array'?[objectRef]:objectRef
+  const mappedItems=items.map(i=>({domain:i.domain,group:i.group,instance:i.instance,postaction:i.postaction,value:i.expected,want:i.expected}))
+  const updates=Object.fromEntries(items.map(i=>[i.instance,i.expected]))
+  const args:Record<string,unknown>={}
+  if(!strict||propKeys.includes(targetField))args[targetField]=targetVal
+  if(propKeys.length===0){args.items=mappedItems;args.updates=updates;args.requestKey=requestKey;return args}
+  if(propKeys.includes('items'))args.items=mappedItems
+  if(propKeys.includes('updates'))args.updates=updates
+  if(propKeys.includes('values'))args.values=updates
+  if(propKeys.includes('config'))args.config=updates
+  if(propKeys.includes('requestKey'))args.requestKey=requestKey
+  if(propKeys.includes('idempotency_key'))args.idempotency_key=requestKey
+  if(!strict&&!propKeys.includes('items')&&!propKeys.includes('updates')&&!propKeys.includes('values')&&!propKeys.includes('config')){
+   args.items=mappedItems;args.updates=updates
+  }
+  return args
+ }
+ #updateGatePreviewMeta(gateId:string,patch:Record<string,unknown>){
+  this.store.writeTx(d=>{
+   const row=d.prepare('SELECT preview_json FROM config_update_gates WHERE gate_id=?').get(gateId) as {preview_json?:unknown}|undefined
+   if(!row)return
+   let cur:Record<string,unknown>={}
+   try{const parsed=JSON.parse(String(row.preview_json)) as unknown;if(isRecord(parsed))cur=parsed}catch{}
+   d.prepare('UPDATE config_update_gates SET preview_json=?,updated_at=? WHERE gate_id=?').run(JSON.stringify({...cur,...patch}),Date.now(),gateId)
+  })
+ }
+ #gateModeMeta(gate:{preview:Record<string,unknown>}){
+  const executionMode:ConfigUpdateGateMode=gate.preview.executionMode===CONFIG_UPDATE_DISPATCH_MODE?CONFIG_UPDATE_DISPATCH_MODE:CONFIG_UPDATE_GATE_MODE
+  const dispatchedToDevice=gate.preview.dispatchedToDevice===true
+  return {executionMode,dispatchedToDevice}
+ }
+ private approveFallback(gateId:string,reason:string){
+  const approved=this.management.advanceConfigUpdateGate(gateId,'approved')
+  const next=approved.requiresReboot?this.management.advanceConfigUpdateGate(gateId,'awaiting_reboot'):this.management.advanceConfigUpdateGate(gateId,'verifying')
+  this.#updateGatePreviewMeta(gateId,{executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false,fallbackReason:reason})
+  const updatedGate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??next
+  const previewMeta=updatedGate.preview as Partial<ReturnType<typeof previewConfigUpdate>>
+  const resetItems=Array.isArray(previewMeta.resetItems)?previewMeta.resetItems:[]
+  const rebootItems=Array.isArray(previewMeta.rebootItems)?previewMeta.rebootItems:[]
+  const effect=configUpdateEffectNotice({resetItems,rebootItems})
+  const recoveryPhase=updatedGate.requiresReboot?'awaiting_host_reboot':resetItems.length?'awaiting_bmc_reset':'awaiting_recheck'
+  const base=updatedGate.requiresReboot
+   ?'已登记复核门禁（等待人工外部执行配置变更与宿主机重启后复核），未向设备下发写入或重启命令。'
+   :resetItems.length
+    ?'已登记复核门禁（仅需 BMC RESET，主机不重启；等待人工外部执行后复核），未向设备下发写入命令。'
+    :'已登记复核门禁（等待人工外部执行配置变更后复核），未向设备下发写入命令。'
+  return {...updatedGate,executionMode:CONFIG_UPDATE_GATE_MODE as ConfigUpdateGateMode,dispatchedToDevice:false as boolean,fallbackReason:reason,recoveryPhase,notice:base+(effect?' '+effect:'')+'（降级原因：'+reason+'）'}
+ }
+ async #approveAndDispatch(
+  gate:ReturnType<ConfigManagement['listConfigUpdateGates']>[number],
+  dispatch:{ready:true;tool:Record<string,unknown>;connectionId:string;revision:number;digest:string;sessionId:string;exposedTool:any},
+  updatableItems:readonly ConfigDiffRow[],
+ ){
+  const args=this.#buildUpdateArgs(dispatch.tool,gate.objectRef,gate.requestKey,updatableItems)
+  const rawReceipt=await this.gateway!.call!(dispatch.sessionId,dispatch.exposedTool,args,undefined,gate.requestKey,async()=>true)
+  const rec=isRecord(rawReceipt)?rawReceipt:{}
+  const previewMeta=gate.preview as Partial<ReturnType<typeof previewConfigUpdate>>
+  const resetItems=Array.isArray(previewMeta.resetItems)?previewMeta.resetItems:[]
+  const rebootItems=Array.isArray(previewMeta.rebootItems)?previewMeta.rebootItems:[]
+  const dispatchReceipt={
+   toolName:'config_update',
+   connectionId:dispatch.connectionId,
+   revision:dispatch.revision,
+   ...(typeof rec.callId==='string'?{callId:rec.callId}:{}),
+   ...(typeof rec.preview==='string'?{preview:rec.preview}:{}),
+   ...(typeof rec.truncated==='boolean'?{truncated:rec.truncated}:{}),
+   dispatchedAt:Date.now(),
+   updatedInstances:updatableItems.map(i=>i.instance),
+   resetItems,
+   rebootItems,
+  }
+  const approved=this.management.advanceConfigUpdateGate(gate.gateId,'approved')
+  const next=approved.requiresReboot?this.management.advanceConfigUpdateGate(gate.gateId,'awaiting_reboot'):this.management.advanceConfigUpdateGate(gate.gateId,'verifying')
+  this.#updateGatePreviewMeta(gate.gateId,{executionMode:CONFIG_UPDATE_DISPATCH_MODE,dispatchedToDevice:true,dispatchReceipt})
+  const updatedGate=this.management.listConfigUpdateGates().find(g=>g.gateId===gate.gateId)??next
+  const effect=configUpdateEffectNotice({resetItems,rebootItems})
+  const recoveryPhase=updatedGate.requiresReboot?'awaiting_host_reboot':resetItems.length?'awaiting_bmc_reset':'awaiting_recheck'
+  const callTag=dispatchReceipt.callId?'（回执 '+dispatchReceipt.callId+'）':''
+  const base=updatedGate.requiresReboot
+   ?`已受控调用 config_update 下发更新${callTag}；含宿主机重启项（${rebootItems.join('、')||'REBOOT'}），已进入 awaiting_reboot 等待宿主机重启恢复后复核。`
+   :resetItems.length
+    ?`已受控调用 config_update 下发更新${callTag}；仅涉及 BMC 复位项（${resetItems.join('、')}，宿主机不重启），已进入 verifying 等待 BMC 复位恢复后复核。`
+    :`已受控调用 config_update 下发更新${callTag}，已进入 verifying 等待只读复核确认。`
+  return {...updatedGate,executionMode:CONFIG_UPDATE_DISPATCH_MODE as ConfigUpdateGateMode,dispatchedToDevice:true as boolean,dispatchReceipt,recoveryPhase,notice:base+(effect?' '+effect:'')}
+ }
+ /** 更新预演 + 落复核门禁：就绪受控 config_update 写工具时标示受控下发能力，否则降级为人工外部复核。 */
  createUpdateGate(input:{objectRef:string;requestKey:string;specId?:string;version?:number}){
   const existing=this.management.listConfigUpdateGates(input.objectRef).find(g=>g.requestKey!==input.requestKey&&['previewed','approved','awaiting_reboot','verifying'].includes(g.state))
   if(existing)throw Error('config_update_gate_already_open')
@@ -177,24 +313,37 @@ export class ConfigTemplateRuntime{
   if(!baseline)throw Error('config_baseline_missing')
   const obs=this.latestObservation(input.objectRef);if(!obs)throw Error('config_observation_missing')
   const preview=previewConfigUpdate(baseline.definition,obs.values)
-  const gate=this.management.createConfigUpdateGate({objectRef:input.objectRef,requestKey:input.requestKey,requiresReboot:preview.requiresReboot,preview:{...preview,specId:baseline.specId,version:baseline.version,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false}})
-  return {gate,preview,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const,notice:CONFIG_UPDATE_GATE_BOUNDARY_NOTICE}
+  const dispatch=this.#resolveUpdateDispatch()
+  const executionMode:ConfigUpdateGateMode=dispatch.ready?CONFIG_UPDATE_DISPATCH_MODE:CONFIG_UPDATE_GATE_MODE
+  const gate=this.management.createConfigUpdateGate({objectRef:input.objectRef,requestKey:input.requestKey,requiresReboot:preview.requiresReboot,preview:{...preview,specId:baseline.specId,version:baseline.version,executionMode,dispatchedToDevice:false,...(dispatch.ready?{}:{fallbackReason:dispatch.reason})}})
+  const baseNotice=dispatch.ready
+   ?'已就绪受控 config_update 写工具：确认批准后将向设备受控下发变更并进入恢复/复核门禁。'
+   :'仅用于只读预演与人工外部执行后复核，不会自动向设备写入配置或触发重启。（降级原因：'+dispatch.reason+'）'
+  return {gate,preview,executionMode,dispatchedToDevice:false as boolean,notice:[baseNotice,configUpdateEffectNotice(preview)].filter(Boolean).join(' ')}
  }
- /** 确认只读预演并推进至人工外部执行后复核阶段（不调用任何设备写工具，不自动写入或重启）。 */
+ /** 确认更新门禁：当 gateway 已连接且存在已授权 config_update 写工具时真实受控调用 config_update 下发；
+  * 否则诚实降级为人工外部复核模式（dispatchedToDevice: false 并说明原因）。 */
  approveUpdateGate(gateId:string){
-  const approved=this.management.advanceConfigUpdateGate(gateId,'approved')
-  const next=approved.requiresReboot?this.management.advanceConfigUpdateGate(gateId,'awaiting_reboot'):this.management.advanceConfigUpdateGate(gateId,'verifying')
-  return {...next,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const,notice:next.requiresReboot?'已登记复核门禁（等待人工外部执行配置变更与重启后复核），未向设备下发写入或重启命令。':'已登记复核门禁（等待人工外部执行配置变更后复核），未向设备下发写入命令。'}
+  const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)
+  if(!gate||gate.state!=='previewed')this.management.advanceConfigUpdateGate(gateId,'approved')
+  const dispatch=this.#resolveUpdateDispatch()
+  const items=Array.isArray(gate!.preview.items)?(gate!.preview.items as ConfigDiffRow[]):[]
+  const updatableItems=items.filter(i=>i.status==='different'&&i.capability==='updatable')
+  if(!dispatch.ready||updatableItems.length===0){
+   return this.approveFallback(gateId,dispatch.ready?'no_updatable_diff_items':dispatch.reason)
+  }
+  return this.#approveAndDispatch(gate!,dispatch,updatableItems) as unknown as ReturnType<ConfigTemplateRuntime['approveFallback']>
  }
  verifyUpdateGate(gateId:string,objectRef:string,recheck?:Record<string,unknown>){
   const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId);if(!gate)throw Error('config_update_gate_not_found')
   if(gate.objectRef!==objectRef)throw Error('config_update_gate_object_mismatch')
   if(gate.state!=='awaiting_reboot'&&gate.state!=='verifying')throw Error('config_update_gate_not_awaiting_reboot')
   if(recheck!==undefined)throw Error('config_update_live_gather_required')
+  const modeMeta=this.#gateModeMeta(gate)
   const obs=this.latestObservation(objectRef)
   if(!obs||obs.source!=='mcp_live'||obs.state!=='ok'||gate.approvedAt===null||obs.sampledAt<=gate.approvedAt){
    this.management.recordConfigUpdateGateCheck(gateId,'config_update_evidence_invalid')
-   return {verified:false,remaining:null,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
+   return {verified:false,remaining:null,...modeMeta}
   }
   const pSpecId=typeof gate.preview.specId==='string'?gate.preview.specId:undefined
   const pVer=typeof gate.preview.version==='number'?gate.preview.version:undefined
@@ -204,15 +353,16 @@ export class ConfigTemplateRuntime{
   if(!definition)throw Error('config_baseline_missing')
   const rows=evaluateConfigBaseline(definition,obs.values)
   const remaining=rows.filter(r=>r.status!=='match')
-  if(remaining.length){this.management.recordConfigUpdateGateCheck(gateId,'remaining:'+remaining.map(r=>r.instance).join(','));return {verified:false,remaining,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}}
+  if(remaining.length){this.management.recordConfigUpdateGateCheck(gateId,'remaining:'+remaining.map(r=>r.instance).join(','));return {verified:false,remaining,...modeMeta}}
   if(gate.state==='awaiting_reboot')this.management.advanceConfigUpdateGate(gateId,'verifying',obs.observationId)
-  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified',obs.observationId),observation:obs,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
+  return {verified:true,gate:this.management.advanceConfigUpdateGate(gateId,'verified',obs.observationId),observation:obs,...modeMeta}
  }
  /** 手动「立即复核」：可用 live 采集时先只读重采，再走 verifyUpdateGate 全量匹配；采集失败保持原状态并记 lastCheck。 */
  async verifyUpdateGateNow(gateId:string,objectRef:string){
   const gate=this.management.listConfigUpdateGates().find(g=>g.gateId===gateId);if(!gate)throw Error('config_update_gate_not_found')
   if(gate.objectRef!==objectRef)throw Error('config_update_gate_object_mismatch')
   if(gate.state!=='awaiting_reboot'&&gate.state!=='verifying')throw Error('config_update_gate_not_awaiting_reboot')
+  const modeMeta=this.#gateModeMeta(gate)
   {
    try{
     if(!this.gateway||!this.#configTools().length)throw Error('gather_tool_unavailable')
@@ -220,7 +370,7 @@ export class ConfigTemplateRuntime{
    }catch(e){
     const reason=e instanceof Error&&e.message==='gather_tool_unavailable'?e.message:'gather_failed:'+(e instanceof Error?e.message:String(e)).slice(0,300)
     this.management.recordConfigUpdateGateCheck(gateId,reason)
-    return {verified:false,remaining:null,gatherFailed:true,reason,gate:this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??gate,executionMode:CONFIG_UPDATE_GATE_MODE,dispatchedToDevice:false as const}
+    return {verified:false,remaining:null,gatherFailed:true,reason,gate:this.management.listConfigUpdateGates().find(g=>g.gateId===gateId)??gate,...modeMeta}
    }
   }
   return this.verifyUpdateGate(gateId,objectRef)
@@ -244,21 +394,15 @@ export class ConfigTemplateRuntime{
   return new Lifecycle(this.store as OpsStore).directMonitor(input)
  }
 
- importPerformanceBaseline(input:{text:string;marginPct?:number;name?:string}):{items:PerformanceBaselineItem[];marginPct:number}{
-  const marginPct=input.marginPct??100
-  if(![100,95,90].includes(marginPct))throw Error('invalid_safety_margin')
-  return {items:hpcEfficiencyBaseline(input.text,marginPct),marginPct}
- }
-
  /** pending_identity 补齐三元组晋升：依据已采到的 SN/系统 UUID/永久 MAC 三类 alias 复核，满足则 pending_debug。 */
  promotePendingIdentity(objectRef:string){
   return this.store.writeTx(d=>{
    const a=d.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(objectRef) as Record<string,unknown>|undefined
    if(!a)throw Error('unknown_asset')
    if(a.lifecycle_state!=='pending_identity')throw Error('asset_not_pending_identity')
-   const kinds=new Set(d.prepare('SELECT alias_kind FROM discovery_identity_aliases WHERE object_ref=?').all(objectRef).map(x=>String(x.alias_kind)))
-   const missing=['serial','system_uuid','ethernet_mac'].filter(k=>!kinds.has(k))
-   if(missing.length)return {promoted:false,missing,lifecycleState:'pending_identity'}
+   // V2: one admissible strong identity (SN / UUID / physical Ethernet MAC) is
+   // enough to leave pending_identity; no longer require all three aliases.
+   if(!hasAdmissibleIdentity(d,objectRef))return {promoted:false,missing:['admissible_identity'],lifecycleState:'pending_identity'}
    const rev=Number(a.revision)+1
    d.prepare("UPDATE ops_assets SET lifecycle_state='pending_debug',revision=?,updated_at=? WHERE object_ref=? AND revision=? AND lifecycle_state='pending_identity'").run(rev,Date.now(),objectRef,rev-1)
    d.prepare("INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at) VALUES(?,?,'pending_debug','unknown',?,?)").run(randomUUID(),objectRef,Date.now(),Date.now())

@@ -54,7 +54,7 @@ export class ConfigurationAuditControl {
    JOIN asset_lifecycle_receipts r ON r.object_ref=a.object_ref AND r.evidence_ref=c.candidate_id AND r.created_at=a.created_at
    WHERE c.batch_id=? AND c.status='admitted' AND l.generation=? AND l.settled_at IS NOT NULL
     AND l.outcome_unknown=0 AND length(l.remote_scan_id)>0 AND a.lifecycle_state NOT IN ('retired','pending_admission')
-    AND r.from_state='pending_admission' AND r.to_state='pending_review' AND r.request_key GLOB 'admission:*'
+    AND r.from_state='pending_admission' AND r.to_state IN ('pending_review','pending_debug') AND r.request_key GLOB 'admission:*'
     AND NOT EXISTS(SELECT 1 FROM action_owner_receipts p WHERE p.kind='configuration_admission_v1' AND json_extract(p.result_json,'$.q.objectRef')=a.object_ref)
    ORDER BY c.candidate_id LIMIT 17`).all(batchId,generation))
   if(!first.length)return null

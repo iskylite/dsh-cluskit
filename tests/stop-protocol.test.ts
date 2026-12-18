@@ -64,7 +64,7 @@ async function fixture(wrap?:(adapter:TypedActionAdapter,context:{tasks:TaskCont
  identity.recordBatch({batchId,observations:[{channel:'inband_ssh',sampledAt:now,kind:'node',address:'192.0.2.25',serial:'ENGINE-FIXTURE-001',hostname:'local-fixture',health:'healthy',sourceKey:'engine-local-fixture'}]})
  const preview=identity.previewBatch(batchId),admitted=identity.admitBatch({batchId,previewDigest:preview.previewDigest,requestKey:'admit-node'}),objectRef=admitted.items[0]!.objectRef!
  const lifecycle=new Lifecycle(db)
- for(const targetState of ['pending_debug','debugging'] as const){const revision=Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));lifecycle.apply({objectRef,targetState,reason:'本地隔离夹具准入',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
+ for(const targetState of ['pending_debug','debugging'] as const){const asset=db.readTx(d=>d.prepare('SELECT revision,lifecycle_state FROM ops_assets WHERE object_ref=?').get(objectRef)!) as {revision:unknown;lifecycle_state?:string};if(asset.lifecycle_state===targetState||asset.lifecycle_state==='debugging')continue;lifecycle.apply({objectRef,targetState,reason:'本地隔离夹具准入',requestKey:randomUUID(),expectedRevision:Number(asset.revision),expectedGeneration:1})}
  const logs=()=>existsSync(wire)?readFileSync(wire,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  const effectsLog=()=>existsSync(effectsPath)?readFileSync(effectsPath,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  const ownerCAS=(taskId:string,requestKey=randomUUID())=>{const task=db.readTx(d=>d.prepare('SELECT revision,control_revision FROM tasks WHERE id=?').get(taskId))!;return {sessionId:'owner',taskId,expectedTaskRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedBindingRevision:1,requestKey}}
@@ -80,8 +80,7 @@ async function fixture(wrap?:(adapter:TypedActionAdapter,context:{tasks:TaskCont
   runtime.endAssignment(claim)
   const actionPreview=authority.preview({...ownerCAS(taskId),proposalId:proposal.proposalId,expectedProposalDigest:proposal.proposalDigest,expectedPlanRevision:0})
   const decision={...ownerCAS(taskId),reviewId:proposal.reviewId,previewDigest:actionPreview.previewDigest,actionRef:actionPreview.actionRef,actionRefs:actionPreview.actions,decision:'approve' as const}
-  expect(authority.decide({...decision,confirmationPhase:1}).decision).toBe('confirm_required')
-  const approved=authority.decide({...decision,confirmationPhase:2,requestKey:randomUUID()})
+  const approved=authority.decide({...decision,confirmationPhase:1,requestKey:randomUUID()})
   expect(approved.decision).toBe('approve');expect(approved.actionMandateIds).toHaveLength(count)
   return {taskId,claim,proposal,preview:actionPreview,mandates:approved.actionMandateIds!}
  }
@@ -92,7 +91,7 @@ async function fixture(wrap?:(adapter:TypedActionAdapter,context:{tasks:TaskCont
  return {home,db,authority,runtime,tasks,inbox,effects,gateway,connection,control,row,logs,effectsLog,ownerCAS,plan,exited,objectRef,binding,stop,offAdapter}
 }
 
-it('stop from Inbox keeps observation live: only independent double confirmation permits cancel; ACK never settles a hold',async()=>{
+it('stop from Inbox keeps observation live: one explicit confirmation permits cancel; ACK never settles a hold',async()=>{
  const h=await fixture(undefined,{gateNaturalExit:true}),plan=h.plan(2),taskId=plan.taskId
  const op=await h.effects.dispatch(plan.mandates[0]!)
  const held=()=>h.row('physical_holds').filter(r=>r.released_at===null).length
@@ -110,11 +109,9 @@ it('stop from Inbox keeps observation live: only independent double confirmation
  await h.effects.reconcile(op.operationId)
  expect(lookup().length).toBeGreaterThan(n)
  expect([held(),waiting(),cancels()]).toEqual([1,1,0])
- expect(await h.effects.cancel({...h.ownerCAS(taskId),operationId:op.operationId,confirmationPhase:1})).toMatchObject({decision:'confirm_required'})
- expect(cancels()).toBe(0)
- const second={...h.ownerCAS(taskId),operationId:op.operationId,confirmationPhase:2 as const}
- expect(await h.effects.cancel(second)).toMatchObject({decision:'approved'})
- expect(await h.effects.cancel(second)).toMatchObject({duplicate:true})
+ const cancel={...h.ownerCAS(taskId),operationId:op.operationId,confirmationPhase:1 as const}
+ expect(await h.effects.cancel(cancel)).toMatchObject({decision:'approved'})
+ expect(await h.effects.cancel(cancel)).toMatchObject({duplicate:true})
  expect([held(),waiting(),cancels()]).toEqual([1,1,1])
  expect(h.row('action_hold_usage_settlements')).toHaveLength(0)
  expect(h.logs().filter(x=>x.direction==='provider_exit')).toHaveLength(0)

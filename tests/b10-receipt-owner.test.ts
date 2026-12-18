@@ -59,6 +59,7 @@ it('internal read uses current owner invocation, one read snapshot, no RPC paylo
   db.writeTx(d=>d.exec("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('policy','test','single_model','fixture/model','fixture/model',1,1,1)"))
   const input=inbox.admit({sessionId:sid,clientMessageId:crypto.randomUUID(),content:'本地只读原件'})
   const task=inbox.commit({sessionId:sid,requestKey:'intake',decisions:[{inputId:input.inputId,kind:'accept',title:'原件'}]}).results[0]!.taskId!
+  db.writeTx(d=>d.prepare("UPDATE tasks SET completion_policy='manual_acceptance' WHERE id=?").run(task))
   const claim=runtime.claimNext()!
   expect(claim.taskId).toBe(task)
   for(const item of runtime.deliveries(claim)){

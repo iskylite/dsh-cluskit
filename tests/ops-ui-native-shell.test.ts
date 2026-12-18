@@ -21,7 +21,7 @@ function controls(name:string){
 it('uses the native assistant shell controls and sprite instead of local buttons, badges or artwork',()=>{
  const {native,tags}=controls('index.tsx')
  expect(tags.filter(tag=>['button','Badge','svg','path'].includes(tag))).toEqual([])
- expect(native).toEqual(expect.arrayContaining(['Button','Tag','IconAgentPresetOutlineRegular','IconChecklistOutlineRegular','IconWarningTriangleOutlineRegular']))
+ expect(native).toEqual(expect.arrayContaining(['Button','IconAgentPresetOutlineRegular','IconChevronRightOutlineRegular','IconFlatListOutlineRegular','IconWarningTriangleOutlineRegular']))
 })
 it('keeps the measured private ring and native detail dialog behind a host button',()=>{
  const {native,tags}=controls('context-pressure.tsx')

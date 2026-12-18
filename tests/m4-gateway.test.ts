@@ -184,17 +184,18 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(f.log().filter(e => e.startsWith('call:'))).toEqual(['call:read_sample'])
     expect((await f.gateway.call(ordinary, regranted, { query: 'new closure' })).preview).toContain('new closure')
   })
-  it('keeps reviewed device writes behind ActionAuthority despite readOnlyHint',async()=>{
-    const f=setup(),c=await f.connect(),old=c.published('read_sample')
-    expect(old.risk).toBe('read')
-    f.gateway.reviewToolSemantics({...c,toolName:old.toolName,digest:old.digest,sessionId:assistant,expectedBindingRevision:1,requestKey:'review-device',expectedRevision:0,effect:'device_write',action:'device.update',targetField:'query'})
-    await f.gateway.syncTools(c)
-    expect(f.select(c.connectionId,'read_sample').mode).toBe('confirmed')
-    const current=c.published('read_sample')
-    expect(current).toMatchObject({risk:'write',mode:'confirmed',requireConfirmation:true})
-    await expect(c.grant('read_sample',true,false,'read_only')).rejects.toThrow('invalid_tool_scope')
-    for(const t of [old,current])await expect(f.gateway.call(assistant,t,{query:'node'},undefined,'id',async()=>true)).rejects.toThrow()
-    expect(f.log().filter(e=>e.startsWith('call:'))).toEqual([])
+  it('uses synced tool annotations and never gates normal calls on an ActionAuthority review',async()=>{
+   const f=setup(),c=await f.connect(),old=c.published('read_sample')
+   expect(old.risk).toBe('read')
+   // Optional action-adoption review is recorded, but V2 never lets it rewrite
+   // the synced tool's runtime risk or block ordinary MCP tool calls.
+   f.gateway.reviewToolSemantics({...c,toolName:old.toolName,digest:old.digest,sessionId:assistant,expectedBindingRevision:1,requestKey:'review-device',expectedRevision:0,effect:'device_write',action:'device.update',targetField:'query'})
+   await f.gateway.syncTools(c)
+   expect(c.published('read_sample')).toMatchObject({risk:'read',mode:'read_only',requireConfirmation:false})
+   expect((await f.gateway.call(assistant,old,{query:'node'})).preview).toContain('node')
+   const write=c.published('write_sample')
+   expect(write).toMatchObject({risk:'write',mode:'confirmed',requireConfirmation:true})
+   expect((await f.gateway.call(assistant,write,{query:'direct'},undefined,'direct-write',async()=>true)).preview).toContain('direct')
   })
   it('isolates a missing environment credential from healthy tool enumeration',async()=>{
     const f=setup(),bad=await f.connect()
@@ -229,14 +230,23 @@ describe('G2: controlled MCP through a real stdio peer', () => {
     expect(confirm).not.toHaveBeenCalled()
     expect(f.log().filter(x=>x.startsWith('call:'))).toEqual([])
   })
-  it('rejects write downgrades and ordinary grants',async()=>{
-    const f=setup(),c=await f.connect()
-    for(const name of ['write_sample','mutating_sample','clus_call_example']){
-      await expect(c.grant(name,true,false,'read_only')).rejects.toThrow('invalid_tool_scope')
-      await expect(c.grant(name,true,true,'confirmed')).rejects.toThrow('invalid_tool_scope')
-      expect(c.published(name).requireConfirmation).toBe(true)
-    }
-    expect(f.gateway.tools(ordinary)).toEqual([])
+  it('rejects write read-only downgrades but allows ordinary-session exposure of write and destructive tools',async()=>{
+   const f=setup(),c=await f.connect()
+   for(const name of ['write_sample','mutating_sample','clus_call_example']){
+     await expect(c.grant(name,true,false,'read_only')).rejects.toThrow('invalid_tool_scope')
+     expect(c.published(name).requireConfirmation).toBe(true)
+   }
+   const write=f.select(c.connectionId,'write_sample')
+   // Ordinary tool exposure is an independent channel and does not require authorized=1.
+   await f.gateway.saveToolScope({...c,toolName:'write_sample',digest:write.digest,authorized:false,ordinary:true,mode:'confirmed'})
+   expect(f.gateway.tools(ordinary)).toEqual([])
+   await f.gateway.setOrdinaryAccess({...c,enabled:true})
+   const exposed=c.published('write_sample',ordinary)
+   expect(exposed).toMatchObject({risk:'write',mode:'confirmed',requireConfirmation:true})
+   await expect(f.gateway.call(ordinary,exposed,{query:'native approval required'})).rejects.toThrow('mcp_confirmation_unavailable')
+   const receipt=await f.gateway.call(ordinary,exposed,{query:'ordinary write'},undefined,'ordinary-write',async()=>true)
+   expect(receipt.preview).toContain('ordinary write')
+   expect(f.log().filter(x=>x.startsWith('call:'))).toEqual(['call:write_sample'])
   })
   it('cascades removal to the active NHC binding',async()=>{
     const f=setup(),c=await f.connect()

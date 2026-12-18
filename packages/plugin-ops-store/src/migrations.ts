@@ -49,7 +49,9 @@ export const chatWorkersSql=readFileSync(new URL('../migrations/043_chat_workers
 export const configManagementSql=readFileSync(new URL('../migrations/044_config_management.sql',import.meta.url),'utf8')
 export const configManagementRound5Sql=readFileSync(new URL('../migrations/045_config_management_round5.sql',import.meta.url),'utf8')
 export const displaySql=readFileSync(new URL('../migrations/046_mcp_tool_display.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=46
+export const taskFlowsSql=readFileSync(new URL('../migrations/047_task_flows.sql',import.meta.url),'utf8')
+export const assistantSettingsSql=readFileSync(new URL('../migrations/048_assistant_settings.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=48
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -97,6 +99,8 @@ const steps=[
   {version:44,sql:configManagementSql,label:'Configuration baseline specs, debug bundle templates, asset bindings, observations and pending_identity'},
   {version:45,sql:configManagementRound5Sql,label:'Config gate recheck audit, global stage switches and asset template choices'},
   {version:46,sql:displaySql,label:'MCP presentation cache by tool definition'},
+  {version:47,sql:taskFlowsSql,label:'V2 P0 MCP adapter/domain metadata, readonly completion policy and TaskFlow foundation'},
+  {version:48,sql:assistantSettingsSql,label:'Assistant settings and ledger annotations'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

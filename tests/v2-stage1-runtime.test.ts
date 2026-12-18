@@ -1,0 +1,175 @@
+import {afterEach,describe,expect,it} from 'vitest'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
+import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
+import {TaskRuntime,taskCompletionPolicy} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {createAssistantRuntime,inlineAnswerQuestions,isIndependentNewGoal,assetFactsIn,formatAssetFactsTable,platformFactsIn,platformCatalogAnswer,taskSummariesIn,formatTaskSummaries,localFactReplyIn} from '../packages/plugin-ops-store/src/index.ts'
+
+const cleanup:(()=>void)[]=[]
+afterEach(()=>{for(const f of cleanup.splice(0).reverse())f()})
+function fixture(){
+ const home=mkdtempSync(join(tmpdir(),'v2-runtime-'));cleanup.push(()=>rmSync(home,{recursive:true,force:true}))
+ const store=openStore(home,()=>{});cleanup.push(()=>store.close())
+ const owner=acquireRuntimeOwner(home,'embedded');cleanup.push(()=>owner.close())
+ const db=store.db
+ db.writeTx(d=>{
+  d.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run()
+  d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('policy','test','single_model','fixture/model','fixture/model',1,1,1)").run()
+ })
+ const runtime=new TaskRuntime(db,owner)
+ const {router,routerContext,assistantInbox}=createAssistantRuntime(db,owner)
+ const admit=(content:string)=>assistantInbox.admit({sessionId:'assistant',clientMessageId:randomUUID(),content})
+ const accept=(content:string,title=content)=>{const a=admit(content),r=assistantInbox.commit({sessionId:'assistant',requestKey:randomUUID(),decisions:[{inputId:a.inputId,kind:'accept',title}]});return {taskId:r.results[0]!.taskId!,inputId:a.inputId}}
+ const deliver=(claim:any)=>{for(const d of runtime.deliveries(claim)){if(d.state==='pending')runtime.markDelivered(claim,d.messageId,2);if(d.state!=='included')runtime.markIncluded(claim,d.messageId,1)}}
+ return {home,db,runtime,router,routerContext,assistantInbox,admit,accept,deliver}
+}
+
+describe('V2 Stage 1 task summaries',()=>{
+ it('matches literal wildcard characters in requirements and keeps titles in one table cell',()=>{
+  const f=fixture()
+  const target=f.accept('查询 rack_5% 的资产','机架 | 资产')
+  f.accept('查询 rackA50 的资产','其他机架')
+  const result=f.db.readTx(d=>taskSummariesIn(d,'assistant','  rack_5%  '))
+  expect(result).toMatchObject({query:'rack_5%',fallback:false,rows:[{taskId:target.taskId}]})
+  expect(formatTaskSummaries(result)).toContain('| 机架 ／ 资产 |')
+ })
+ it('labels unmatched searches and limits fallback to the ten newest tasks',()=>{
+  const f=fixture()
+  const search=()=>f.db.readTx(d=>taskSummariesIn(d,'assistant','不存在的机架'))
+  expect(formatTaskSummaries(search())).toBe('当前还没有助手任务记录。')
+  const ids=Array.from({length:11},(_,i)=>f.accept('查询机架 '+i+' 的资产').taskId)
+  const result=search()
+  expect(result.fallback).toBe(true)
+  expect(result.rows.map(row=>row.taskId)).toEqual(ids.slice(1).reverse())
+  expect(formatTaskSummaries(result)).toContain('没有找到与「不存在的机架」直接匹配的任务')
+ })
+})
+
+describe('V2 Stage 1 readonly completion policy',()=>{
+ it('is explicit and conservative',()=>{
+  expect(taskCompletionPolicy({title:'查询 p1c9 资产信息',requirements:'只读查询 p1c9 的资产信息'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({business:{domain:'platform',intent:'investigate',workMode:'investigation'},title:'调查已接入的 MCP 能力',requirements:'看下目前接入的 MCP'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({title:'更新配置',requirements:'更新 p1c9 的配置'})).toBe('manual_acceptance')
+  expect(taskCompletionPolicy({title:'一次性资产发现 POD1',requirements:'发现 POD1 节点'})).toBe('manual_acceptance')
+  expect(taskCompletionPolicy({title:'交付报告',requirements:'交付本次压测报告'})).toBe('manual_acceptance')
+  expect(taskCompletionPolicy({title:'未知',requirements:'处理一下'})).toBe('manual_acceptance')
+  expect(taskCompletionPolicy({title:'查询资产',requirements:'查询 p1c9 并修改配置'})).toBe('manual_acceptance')
+ })
+ it('auto-completes a valid readonly ready report without acceptance rows or work mandates',()=>{
+  const f=fixture(),{taskId}=f.accept('只读查询 p1c9 的资产信息','查询 p1c9 资产信息')
+  expect(f.db.readTx(d=>d.prepare('SELECT completion_policy FROM tasks WHERE id=?').get(taskId))).toEqual({completion_policy:'auto_readonly'})
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM work_mandates WHERE task_id=?').get(taskId)!.n)).toBe(0)
+  const claim=f.runtime.claimNext()!;f.deliver(claim)
+  const stored=f.runtime.storeResult(claim,randomUUID(),{kind:'ready',summary:'p1c9 只读资产信息如下'})
+  expect(f.runtime.applyResult(stored.resultId).state).toBe('completed')
+  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason,completed_by FROM tasks WHERE id=?').get(taskId))).toEqual({status:'completed',status_reason:'accepted',completed_by:'policy:readonly_auto'})
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM task_acceptances WHERE task_id=?').get(taskId)!.n)).toBe(0)
+  expect(f.runtime.snapshot('assistant',taskId).task.status).toBe('completed')
+  expect(()=>f.runtime.accept({sessionId:'assistant',taskId,expectedRevision:1,expectedControlRevision:1,reportId:stored.resultId,requestKey:'auto-accept'})).toThrow('runtime_acceptance_not_admissible')
+  const summaries=f.db.readTx(d=>taskSummariesIn(d,'assistant','p1c9'))
+  expect(summaries.rows[0]).toMatchObject({taskId,status:'completed',completedBy:'policy:readonly_auto'})
+  expect(formatTaskSummaries(summaries)).toContain('只读自动完成')
+ })
+ it('keeps write tasks, delivery and partial failure in manual acceptance',()=>{
+  const f=fixture(),manual=f.accept('更新 p1c9 的配置','更新配置')
+  expect(f.db.readTx(d=>d.prepare('SELECT completion_policy FROM tasks WHERE id=?').get(manual.taskId))).toEqual({completion_policy:'manual_acceptance'})
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM work_mandates WHERE task_id=?').get(manual.taskId)!.n)).toBe(0)
+  const claim=f.runtime.claimNext()!,ready=(claim:any)=>{f.deliver(claim);return f.runtime.storeResult(claim,randomUUID(),{kind:'ready',summary:'变更已完成'})}
+  const stored=ready(claim);f.runtime.applyResult(stored.resultId)
+  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(manual.taskId))).toEqual({status:'waiting_user',status_reason:'acceptance_required'})
+  expect(f.runtime.accept({sessionId:'assistant',taskId:manual.taskId,expectedRevision:1,expectedControlRevision:1,reportId:stored.resultId,requestKey:'manual-accept'})).toMatchObject({state:'completed'})
+  const f2=fixture(),readonly=f2.accept('只读查询 p1c9 的资产信息','查询 p1c9 资产信息')
+  const c2=f2.runtime.claimNext()!;f2.deliver(c2)
+  const partial=f2.runtime.storeResult(c2,randomUUID(),{kind:'ready',summary:'部分失败',partialFailure:true})
+  f2.runtime.applyResult(partial.resultId)
+  expect(f2.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(readonly.taskId))).toEqual({status:'waiting_user',status_reason:'acceptance_required'})
+ })
+})
+
+describe('V2 Stage 1 router resilience and inline answers',()=>{
+ it('refreshes one stale readonly query snapshot at commit without weakening scope checks',()=>{
+  const f=fixture(),task=f.accept('原始任务名称','交付任务')
+  const input=f.admit('查一下这个任务'),epoch=f.router.ensureEpoch({sourceSessionId:'assistant',modelRef:'fixture/model',policyRevision:1})
+  const batch=f.router.beginBatch(epoch,{inputIds:[input.inputId],manifest:{inputs:[{inputId:input.inputId,content:'查一下这个任务'}]}})
+  const scope={sessionId:'assistant',epochId:epoch.epochId,batchId:batch.batchId}
+  const snapshot=f.routerContext.search(scope,{requestKey:'lookup',query:task.taskId})
+  f.db.writeTx(d=>d.prepare('UPDATE tasks SET title=? WHERE id=?').run('更新后的任务名',task.taskId))
+  expect(()=>f.routerContext.validate(scope,snapshot.snapshotId)).toThrow('router_reference_drift')
+  const decision={inputId:input.inputId,kind:'query' as const,quote:'查一下这个任务',querySnapshotId:snapshot.snapshotId}
+  expect(f.router.storeProposal(batch,JSON.stringify({decisions:[decision]}))).toMatchObject({stale:false})
+  const result=f.assistantInbox.commit({sessionId:'assistant',requestKey:batch.requestKey,decisions:[decision]})
+  expect(result.results[0]).toMatchObject({kind:'query'})
+  const reply=f.db.readTx(d=>d.prepare("SELECT content FROM assistant_projection_outbox WHERE session_id='assistant' AND kind='reply' ORDER BY rowid DESC LIMIT 1").get())!
+  expect(String(reply.content)).toContain('更新后的任务名')
+  expect(f.db.readTx(d=>d.prepare("SELECT count(*) n FROM router_query_snapshots WHERE batch_id=? AND request_key LIKE 'refresh:%'").get(batch.batchId)!.n)).toBe(1)
+ })
+ it('ignores a harmless extra chat title while keeping unknown semantic fields rejected',()=>{
+  const f=fixture(),input=f.admit('你好')
+  const result=f.assistantInbox.commit({sessionId:'assistant',requestKey:'chat-title',decisions:[{inputId:input.inputId,kind:'chat',quote:'你好',title:'无害多余标题'}]})
+  expect(result.results[0]).toMatchObject({kind:'chat'})
+  expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM assistant_chat_jobs').get()!.n)).toBe(1)
+  const other=f.admit('明确委托')
+  expect(()=>f.assistantInbox.commit({sessionId:'assistant',requestKey:'bad-extra',decisions:[{inputId:other.inputId,kind:'accept',title:'任务',ownerAcceptance:true} as any]})).toThrow('invalid_assistant_decision')
+ })
+ it('routes a clear unique answer inline and never hijacks an unrelated new goal',()=>{
+  const question={taskId:'task-1',questionId:'q-1'}
+  expect(isIndependentNewGoal('帮我查 p1c9 为什么掉线')).toBe(true)
+  expect(isIndependentNewGoal('继续执行')).toBe(false)
+  expect(inlineAnswerQuestions('继续执行',[question])).toEqual([question])
+  expect(inlineAnswerQuestions('帮我查 p1c9 为什么掉线',[question])).toEqual([])
+  expect(inlineAnswerQuestions('继续执行',[question,{taskId:'task-2',questionId:'q-2'}])).toEqual([])
+  expect(inlineAnswerQuestions('继续执行',[question,{taskId:'task-2',questionId:'q-2'}],'task-1')).toEqual([question])
+  const f=fixture(),task=f.accept('交付任务','交付任务'),claim=f.runtime.claimNext()!
+  f.deliver(claim)
+  const waiting=f.runtime.storeResult(claim,randomUUID(),{kind:'waiting',summary:'请确认继续这个任务',question:{prompt:'请确认继续这个任务',options:['继续执行','暂停']}})
+  f.runtime.applyResult(waiting.resultId);f.runtime.endAssignment(claim)
+  const questionRow=f.runtime.questions('assistant',task.taskId)[0]!
+  const input=f.admit('继续执行'),epoch=f.router.ensureEpoch({sourceSessionId:'assistant',modelRef:'fixture/model',policyRevision:1})
+  const bindingRevision=Number(f.db.readTx(d=>d.prepare("SELECT revision FROM assistant_display_bindings WHERE display_session_id='assistant'").get())!.revision)
+  const batch=f.router.beginBatch(epoch,{inputIds:[input.inputId],manifest:{bindingRevision,pendingQuestions:[{questionId:questionRow.questionId,taskId:task.taskId,expectedVersion:questionRow.version,expectedRevision:1,expectedControlRevision:1}]}})
+  const decision={inputId:input.inputId,kind:'answer' as const,quote:'继续执行',taskId:task.taskId,questionId:questionRow.questionId,expectedVersion:questionRow.version,expectedRevision:1,expectedControlRevision:1}
+  f.router.storeProposal(batch,JSON.stringify({decisions:[decision]}))
+  expect(f.assistantInbox.commit({sessionId:'assistant',requestKey:batch.requestKey,decisions:[decision]}).results[0]).toMatchObject({kind:'answer'})
+  expect(f.runtime.questions('assistant',task.taskId)).toMatchObject([{state:'answered',answer:'继续执行'}])
+  expect(f.runtime.snapshot('assistant',task.taskId).runs).toHaveLength(2)
+ })
+})
+
+describe('V2 Stage 1 local readonly facts',()=>{
+ it('answers UModel asset fields, MCP catalog and task summaries from local SQLite only',()=>{
+  const f=fixture()
+  f.db.writeTx(d=>{
+   d.prepare("INSERT INTO ops_assets(object_ref,kind,display_name,lifecycle_state,health_state,source_mode,created_at,updated_at) VALUES('node:p1c9','node','p1c9','in_service','degraded','discovered',1,1)").run()
+   d.prepare("INSERT INTO discovery_observations(observation_id,object_ref,channel,sampled_at,received_at,payload_json) VALUES('obs-in','node:p1c9','inband_ssh',100,100,?)").run(JSON.stringify({address:'192.0.2.9',hostname:'p1c9',serial:'SN-1',uuid:'11111111-2222-3333-4444-555555555555',macs:['aa:bb:cc:dd:ee:ff'],details:{cpu:'Xeon 8558',memoryKiB:1048576}}))
+   d.prepare("INSERT INTO discovery_observations(observation_id,object_ref,channel,sampled_at,received_at,payload_json) VALUES('obs-out','node:p1c9','outband_redfish',90,90,?)").run(JSON.stringify({address:'10.0.0.9'}))
+   d.prepare("INSERT INTO config_baseline_specs(spec_id,version,name,status,definition_json,created_at,updated_at) VALUES('base',1,'基线','published','{}',1,1)").run()
+   d.prepare("INSERT INTO debug_bundle_templates(template_id,version,name,status,config_baseline_spec_id,config_baseline_version,created_at,updated_at) VALUES('tpl',1,'标准模板','published','base',1,1,1)").run()
+   d.prepare("INSERT INTO asset_debug_bindings(object_ref,template_id,template_version,bound_at,updated_at) VALUES('node:p1c9','tpl',1,1,1)").run()
+   d.prepare("INSERT INTO mcp_connections(id,name,display_name,transport,config_json,handshake_state,enabled,last_handshake_at,created_at,updated_at) VALUES('conn','alpha','集群 A','stdio','{}','healthy',1,?,1,1)").run(Date.now())
+   d.prepare("INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,definition_digest,authorized,authorized_mode,authorized_at_revision,authorized_digest,read_only_hint,domain_tag,domain_source) VALUES('conn','bench_info','查询基准测试信息','{}','dg',1,'read_only',1,'dg',1,'benchmark','builtin')").run()
+  })
+  const facts=f.db.readTx(d=>assetFactsIn(d,'assistant','p1c9'))
+  expect(facts).toMatchObject({matched:true,ambiguous:false,expanded:false})
+  expect(facts.rows[0]).toMatchObject({name:'p1c9',lifecycle:'in_service',health:'degraded',inbandIp:'192.0.2.9',outbandIp:'10.0.0.9',cpu:'Xeon 8558',memoryKiB:1048576,serial:'SN-1',uuid:'11111111-2222-3333-4444-555555555555',macs:['aa:bb:cc:dd:ee:ff'],template:'标准模板 v1'})
+  const table=formatAssetFactsTable(facts)
+  for(const label of ['名称','生命周期','健康','带内IP','带外IP','CPU','内存','SN','UUID','MAC','绑定模板','来源','最近采集时间'])expect(table).toContain(label)
+  expect(table).toContain('1.0 GiB')
+  const platform=f.db.readTx(d=>platformFactsIn(d,'assistant'))
+  expect(platform.connections[0]).toMatchObject({name:'集群 A',health:'healthy',adapterProfile:'generic',clusterScope:'default'})
+  expect(platform.connections[0]!.tools[0]).toMatchObject({name:'bench_info',domain:'benchmark',domainSource:'builtin',readonly:true,authorized:true})
+  expect(platformCatalogAnswer(platform)).toContain('bench_info')
+  const local=f.db.readTx(d=>localFactReplyIn(d,'assistant','目前 p1c9 有哪些信息？'))!
+  expect(local.kind).toBe('asset')
+  expect(local.reply).toContain('192.0.2.9')
+  expect(local.reply).toContain('绑定模板')
+  expect(f.db.readTx(d=>localFactReplyIn(d,'assistant','接入了哪些 MCP？'))!.reply).toContain('集群 A')
+  const online=f.db.readTx(d=>localFactReplyIn(d,'assistant','p1c9 现在在线吗？'))!
+  expect(online.kind).toBe('asset')
+  expect(online.reply.split('\n')).toHaveLength(1)
+  expect(online.reply).toContain('无法确认现在是否在线')
+  expect(online.reply).not.toContain('| 字段 |')
+ })
+})

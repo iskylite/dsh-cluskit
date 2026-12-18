@@ -41,15 +41,15 @@ it('offers the next step only for first admission; neither a reviewed reader nor
   expect(pump.admissionNextStep('first',1)).toBeNull()
   const saved=identity.admitBatch(first),objectRef=saved.items[0]!.objectRef!
   expect(identity.admitBatch(first)).toEqual(saved)
-  expect(pump.admissionNextStep('first',1)).toBe('review')
+  expect(pump.admissionNextStep('first',1)).toBe('baseline')
   expect(pump.admissionNextStep('first',2)).toBeNull()
   stage('refresh')
   expect(identity.previewBatch('refresh').items[0]).toMatchObject({status:'admitted',objectRef})
   expect(pump.admissionNextStep('refresh',1)).toBeNull()
   expect(identity.admitBatch(stage('reconfirmed',false)).items[0]).toMatchObject({status:'admitted',objectRef})
   expect(pump.admissionNextStep('reconfirmed',1)).toBeNull()
-  life.apply({objectRef,targetState:'pending_debug',reason:'identity reviewed',requestKey:'life-check',expectedRevision:1,expectedGeneration:1})
-  expect(pump.admissionNextStep('first',1)).toBe('source')
+  // V2 direct admission is already pending_debug; no pending_review step is needed.
+  expect(pump.admissionNextStep('first',1)).toBe('baseline')
   reviewer.review({...conn,toolName:tool.toolName,digest:tool.digest},'owner')
   const baseline={id:'dtk',version:1,expected:{'dtk.version':'26.10'}}
   pump.publish('other',baseline)
@@ -66,7 +66,6 @@ it('offers the next step only for first admission; neither a reviewed reader nor
    identity.ingestIn(tx,{batchId:'many',receivedAt:now,observations:many})
   })
   const batch=identity.admitBatch({batchId:'many',previewDigest:identity.previewBatch('many').previewDigest,requestKey:'confirm:many'})
-  for(const item of batch.items)life.apply({objectRef:item.objectRef!,targetState:'pending_debug',reason:'reviewed',requestKey:'review:'+item.candidateId,expectedRevision:1,expectedGeneration:1})
   expect(pump.admissionNextStep('many',1)).toBe('split')
   await Promise.all([pump.tick(),pump.tick()])
   await pump.close()

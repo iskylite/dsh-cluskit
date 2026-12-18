@@ -43,16 +43,16 @@ it('only adds header actions to the active assistant and withdraws stale command
   expect(menu.target).toBe('sessionHeader')
   expect(menu.resolve({sessionId:'normal'})).toEqual([])
   const actions=menu.resolve({sessionId:'display'})
-  expect(actions.map((entry:{id:string})=>entry.id)).toEqual(['panel','conversation','directory','audit','mcp','settings'])
-  expect(actions.map((a:{afterContent?:boolean})=>!!a.afterContent)).toEqual([false,false,false,true,true,true])
+  expect(actions.map((entry:{id:string})=>entry.id)).toEqual(['panel','conversation','directory','history','audit','settings','ledger'])
+  expect(actions.map((a:{afterContent?:boolean})=>!!a.afterContent)).toEqual([false,false,false,true,true,true,true])
   expect(actions[0].label).toBe('切换会话面板停靠 / 浮窗')
   const label=(sessionId:string)=>heading.mock.calls[0]![1]({target:{kind:'sessionHeader',value:{sessionId}}})
-  expect(label('display')).toBe('运维扩展菜单')
+  expect(label('display')).toBe('运维扩展')
   expect(label('normal')).toBeNull()
-  actions[4].run()
-  expect(settings).toHaveBeenCalledWith('mcp')
-  panel.activePanelId='other'
   actions[5].run()
+  expect(settings).toHaveBeenCalledWith('policy')
+  panel.activePanelId='other'
+  actions[6].run()
   expect(settings).toHaveBeenCalledTimes(1)
   expect(menu.resolve({sessionId:'display'})).toEqual([])
  }finally{vi.unstubAllGlobals();store.close()}

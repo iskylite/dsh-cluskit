@@ -3,6 +3,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {afterEach,it,expect} from 'vitest'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {AssistantSchedules} from '../packages/plugin-ops-store/src/assistant-schedules.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
@@ -31,6 +32,7 @@ function fixture(){
  const task=()=>{
   const input=ask('设备检查')
   const taskId=inbox.commit({sessionId:'A',requestKey:'accept',decisions:[{inputId:input.inputId,kind:'accept',title:'只读检查'}]}).results[0]!.taskId!
+  db.writeTx(d=>issueReadPlanWorkMandateIn(d,taskId,input.inputId))
   return {taskId,input}
  }
  return {db,identity,inbox,runtime,schedules,router:new RouterState(db,owner,clock),page,ask,task,at:(n:number)=>{t=n}}

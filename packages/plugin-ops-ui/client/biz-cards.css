@@ -84,8 +84,7 @@
 .cluskit-discovery-surface footer { color: var(--dsw-alias-label-secondary); }
 .cluskit-discovery-surface th { font-size: 12px; font-weight: 400; }
 .cluskit-discovery-surface td { height: 44px; box-sizing: border-box; }
-.cluskit-discovery-surface :is(th,td):last-child { width: 19%; text-align: center; font-size: 13px; }
-.cluskit-discovery-surface th:first-child { width: 38%; }
+.cluskit-discovery-surface :is(th,td):nth-child(4) { text-align: center; font-size: 13px; }
 .cluskit-discovery-surface label { vertical-align: middle; }
 .cluskit-discovery-surface footer { gap: 10px; margin-top: 18px; }
 .cluskit-discovery-surface footer > span:not([data-testid]) { margin-right: auto; }
@@ -141,3 +140,203 @@
 .cluskit-intake-card ul li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cluskit-intake-card table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 8px 0; }
 .cluskit-intake-card :is(th, td) { padding: 6px 8px 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); text-align: start; }
+
+.cluskit-action-step-row {
+ width: 100%;
+ display: flex;
+ flex-direction: column;
+ gap: 6px;
+}
+.cluskit-action-step-row small {
+ display: block;
+ margin-top: 2px;
+}
+.cluskit-bench-steps {
+ margin: 8px 0;
+ padding-left: 18px;
+ display: flex;
+ flex-direction: column;
+ gap: 4px;
+}
+.cluskit-bench-steps li {
+ display: flex;
+ align-items: center;
+ flex-wrap: wrap;
+ gap: 6px;
+}
+.cluskit-card-risk-box {
+ margin: 10px 0 4px;
+ padding: 10px 12px;
+ border: 0.5px solid var(--dsw-alias-border-l2);
+ border-radius: var(--dsw-radius-md);
+ background: var(--dsw-alias-bg-module-platform);
+ display: flex;
+ flex-direction: column;
+ gap: 6px;
+}
+.cluskit-card-risk-note,
+.cluskit-card-note {
+ font-size: 12px;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-publish-snippet {
+ max-height: 7.5em;
+ font-size: 12px;
+}
+.cluskit-chart-inline {
+ margin-top: 8px;
+ display: flex;
+ flex-direction: column;
+ gap: 8px;
+}
+.cluskit-chart-kpi-row {
+ display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+ gap: 8px;
+}
+.cluskit-chart-kpi {
+ padding: 8px 10px;
+ border: 0.5px solid var(--dsw-alias-border-l2);
+ border-radius: var(--dsw-radius-md);
+ background: var(--dsw-alias-bg-module-platform);
+ display: flex;
+ flex-direction: column;
+ gap: 2px;
+}
+.cluskit-chart-kpi span {
+ font-size: 11px;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-chart-kpi strong {
+ font-size: 14px;
+ font-weight: 600;
+}
+.cluskit-discovery-pills {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: center;
+ gap: 6px;
+ margin: 10px 0 8px;
+}
+.cluskit-discovery-table th:first-child { width: 26%; }
+.cluskit-discovery-table th:nth-child(2) { width: 18%; }
+.cluskit-discovery-table th:nth-child(3) { width: 32%; }
+.cluskit-discovery-table th:nth-child(4) { width: 17%; }
+.cluskit-discovery-table :is(th, td).cluskit-discovery-icon-col {
+ width: 32px;
+ text-align: center;
+ padding-right: 0;
+}
+.cluskit-discovery-tier-cell {
+ display: flex;
+ flex-direction: column;
+ align-items: flex-start;
+ gap: 3px;
+}
+.cluskit-discovery-tier-cell small {
+ font-size: 11px;
+ color: var(--dsw-alias-label-secondary);
+ line-height: 1.3;
+}
+.cluskit-icon-22 {
+ width: 22px !important;
+ height: 22px !important;
+ min-width: 22px !important;
+ padding: 0 !important;
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+}
+.cluskit-discovery-hint {
+ margin: 8px 0 0;
+ font-size: 12px;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-discovery-receipt {
+ margin-top: 12px;
+ display: flex;
+ flex-direction: column;
+ gap: 10px;
+}
+.cluskit-discovery-kpi-grid {
+ display: grid;
+ grid-template-columns: repeat(3, minmax(0, 1fr));
+ gap: 8px;
+}
+.cluskit-discovery-kpi {
+ padding: 8px 10px;
+ border: 0.5px solid var(--dsw-alias-border-l2);
+ border-radius: var(--dsw-radius-md);
+ background: var(--dsw-alias-bg-module-platform);
+ display: flex;
+ flex-direction: column;
+ gap: 2px;
+}
+.cluskit-discovery-kpi span {
+ font-size: 11px;
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-discovery-kpi strong {
+ font-size: 16px;
+ font-weight: 600;
+}
+.cluskit-discovery-blue-banner {
+ padding: 10px 12px;
+ border: 0.5px solid var(--dsw-alias-state-business-primary);
+ border-radius: var(--dsw-radius-md);
+ background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, transparent);
+ display: flex;
+ flex-direction: column;
+ gap: 2px;
+ font-size: 12px;
+}
+.cluskit-discovery-blue-banner span {
+ color: var(--dsw-alias-label-secondary);
+}
+.cluskit-discovery-receipt-actions {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 8px;
+}
+.cluskit-seed-steps {
+ display: flex;
+ flex-wrap: wrap;
+ gap: 6px;
+ margin: 8px 0;
+}
+/* V2 intake template diff / ledger field diff confirmation cards */
+.cluskit-intake-diff-table th { font-size: 11px; color: var(--dsw-alias-label-secondary); font-weight: 500; }
+.cluskit-intake-diff-table td { vertical-align: top; }
+.cluskit-intake-diff-table td strong { font-weight: 600; }
+
+/* V2 unified resource ledger */
+.cluskit-resource-ledger .cluskit-ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cluskit-resource-ledger .cluskit-ledger-filters,
+.cluskit-resource-ledger .cluskit-ledger-toolbar,
+.cluskit-resource-ledger .cluskit-ledger-batchbar,
+.cluskit-resource-ledger .cluskit-ledger-detail-actions,
+.cluskit-resource-ledger .cluskit-ledger-drawer-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.cluskit-resource-ledger .cluskit-ledger-batchbar { padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); }
+.cluskit-resource-ledger .cluskit-ledger-batchbar > span { margin-right: auto; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cluskit-resource-ledger .cluskit-ledger-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cluskit-resource-ledger .cluskit-ledger-table :is(th, td) { text-align: start; padding: 6px 6px 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); vertical-align: top; }
+.cluskit-resource-ledger .cluskit-ledger-table th { font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
+.cluskit-resource-ledger .cluskit-ledger-name-cell { min-width: 120px; }
+.cluskit-resource-ledger .cluskit-ledger-name-cell small,
+.cluskit-resource-ledger .cluskit-ledger-cell-note,
+.cluskit-resource-ledger .cluskit-ledger-mono small { display: block; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.cluskit-resource-ledger .cluskit-ledger-mono { font-family: var(--dsw-font-family-mono, ui-monospace); }
+.cluskit-resource-ledger .cluskit-ledger-badges,
+.cluskit-resource-ledger .cluskit-icon-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.cluskit-resource-ledger .cluskit-ledger-template-btn { padding-inline: 4px; height: auto; min-height: 22px; white-space: normal; text-align: start; }
+.cluskit-resource-ledger .cluskit-ledger-conflict-box { margin-block: 8px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-state-warning-primary, #d97706); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, #d97706 8%, transparent); font-size: 12px; }
+.cluskit-resource-ledger .cluskit-ledger-conflict-box ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.cluskit-resource-ledger .cluskit-ledger-conflict-box li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cluskit-resource-ledger .cluskit-ledger-edit { display: flex; flex-direction: column; gap: 6px; margin-block: 8px; }
+.cluskit-resource-ledger .cluskit-ledger-edit label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.cluskit-resource-ledger .cluskit-ledger-csv { max-height: 240px; overflow: auto; font-size: 11px; white-space: pre; }
+.cluskit-resource-ledger .cluskit-ledger-narrow-cards { display: none; }
+@container ledger (max-width: 679px) {
+ .cluskit-resource-ledger .cluskit-ledger-wide-wrap { display: none; }
+ .cluskit-resource-ledger .cluskit-ledger-narrow-cards { display: grid; gap: 8px; list-style: none; padding: 0; }
+}

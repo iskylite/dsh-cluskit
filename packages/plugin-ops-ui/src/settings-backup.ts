@@ -9,9 +9,9 @@ import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
 import { BackupQueue,backupInstanceDigest,scheduledId } from './settings-backup-queue.ts'
-import { settingsBackupNamespace, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type PendingResetStatus, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
+import { settingsBackupNamespace, type BackupScheduleConfig, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type PendingResetStatus, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
 
-type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'>
+type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'> & { writeTx?: OpsStore['writeTx'] }
 const digestShape = /^[0-9a-f]{64}$/u
 const pathText = (v: unknown): string => {
   if (typeof v !== 'string' || !isAbsolute(v) || Buffer.byteLength(v, 'utf8') > 4096 || /[\x00-\x1f\x7f]/u.test(v))
@@ -67,6 +67,39 @@ export class SettingsBackup {
       resetSummary:readResetSummaryIn(sql),
       resetPending:pendingMarker?toPendingResetStatus(home,pendingMarker,this.canLock && this.launchReset!==null):null,
     }))
+  }
+
+  private readScheduleConfig(): BackupScheduleConfig {
+    const fallback: BackupScheduleConfig = { enabled: false, dailyAt: '03:00', retention: 7, updatedAt: 0 }
+    try {
+      return this.store.readTx(d => {
+        const row = d.prepare("SELECT value FROM assistant_settings WHERE key='backup_schedule'").get() as { value?: unknown } | undefined
+        if (typeof row?.value !== 'string') return fallback
+        const parsed = JSON.parse(row.value) as Partial<BackupScheduleConfig> | null
+        if (!parsed || typeof parsed !== 'object' || typeof parsed.enabled !== 'boolean' ||
+          typeof parsed.dailyAt !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(parsed.dailyAt) ||
+          typeof parsed.retention !== 'number' || !Number.isSafeInteger(parsed.retention) || parsed.retention < 1 || parsed.retention > 30) return fallback
+        return { enabled: parsed.enabled, dailyAt: parsed.dailyAt, retention: parsed.retention, updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0 }
+      })
+    } catch { return fallback }
+  }
+
+  scheduleConfig(request: unknown): BackupScheduleConfig {
+    fields(request)
+    return this.readScheduleConfig()
+  }
+
+  setScheduleConfig(request: unknown): BackupScheduleConfig {
+    const q = fields(request, 'enabled', 'dailyAt', 'retention')
+    if (typeof q.enabled !== 'boolean') return fail('invalid_backup_schedule')
+    if (typeof q.dailyAt !== 'string' || !/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(q.dailyAt)) return fail('invalid_backup_schedule')
+    const retention = q.retention === undefined ? 7 : q.retention
+    if (typeof retention !== 'number' || !Number.isSafeInteger(retention) || retention < 1 || retention > 30) return fail('invalid_backup_schedule')
+    const next: BackupScheduleConfig = { enabled: q.enabled, dailyAt: q.dailyAt, retention, updatedAt: Date.now() }
+    const writeTx = this.store.writeTx
+    if (!writeTx) return fail('backup_schedule_unavailable')
+    writeTx(d => d.prepare("INSERT OR REPLACE INTO assistant_settings VALUES('backup_schedule',?)").run(JSON.stringify(next)))
+    return next
   }
 
   handoff(action: 'backup' | 'restore', request: unknown): OfflineBackupHandoff {
@@ -150,7 +183,7 @@ export class SettingsBackup {
 }
 
 const serviceKey = 'cluskitBackupRemote', pkg = '@cluskit/plugin-ops-ui', codec = { mode: 'src-json' } as const
-const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled','prepareReset','cancelReset'] satisfies BackupSettingsMethod[]
+const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled','prepareReset','cancelReset','scheduleConfig','setScheduleConfig'] satisfies BackupSettingsMethod[]
 declare module '@deepseek-ai/cordis' { interface Context { cluskitBackupRemote: SettingsBackupRemote } }
 export class SettingsBackupRemote extends TypertRemoteService {
   static inject = ['cluskitDb', 'typert']
@@ -171,6 +204,8 @@ export class SettingsBackupRemote extends TypertRemoteService {
   cancelScheduled(request:unknown){ return this.owner().cancelSchedule(request) }
   prepareReset(request: unknown) { return this.owner().prepareReset(request) }
   cancelReset(request: unknown) { return this.owner().cancelReset(request) }
+  scheduleConfig(request: unknown) { return this.owner().scheduleConfig(request) }
+  setScheduleConfig(request: unknown) { return this.owner().setScheduleConfig(request) }
 }
 // Typert permits exactly one host contribution per package. The Ops UI entry
 // includes these descriptors in its existing contribution before loading the service.

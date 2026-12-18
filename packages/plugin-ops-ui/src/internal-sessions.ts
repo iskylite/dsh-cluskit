@@ -7,6 +7,7 @@ type ToolScope = Parameters<ToolRegistry['get']>[1]
 
 const allowedPromptSection=(name:string)=>
  name.startsWith('cluskit-')||
+ name.startsWith('cluskit:')||
  name.startsWith('deployment:')||
  (name.startsWith('harness:')&&name!=='harness:source')||
  name==='large-code-owned-persona'

@@ -198,17 +198,18 @@ it('polls a queued command by its original key only, including a missing or mism
  expect(key).toHaveBeenCalledTimes(1)
 })
 
-it('keeps task-list navigation read-only with separate detail, locate and reference actions',()=>{
+it('keeps task-list navigation read-only with separate detail, projection and locate actions',()=>{
  const source=readFileSync('packages/plugin-ops-ui/client/index.tsx','utf8')
- const dock=source.slice(source.indexOf('function TaskDock('),source.indexOf('type OpeningProps='))
- const activity=dock.slice(dock.indexOf('const details='),dock.indexOf('return <section'))+dock.slice(dock.indexOf('{expand&&<ul'))
- expect(activity).toContain('onClick={()=>details(task)}')
- expect(activity).toContain('openTaskDetail(task,sessionId)')
- expect(activity).not.toMatch(/cluskit-activity-detail|setSelected|submitFollowup|admitAssistant|aria-expanded/u)
- expect(activity).toContain('locator.locate(task,dock.current)')
- expect(activity).toContain('referenceTask(sessionId,task.id)')
- expect(activity).toContain('暂时无法打开右栏详情。')
- expect(activity).toContain('role="status"')
+ const activities=readFileSync('packages/plugin-ops-ui/client/assistant-activities.tsx','utf8')
+ const section=source.slice(source.indexOf('function AssistantActivitiesSection('),source.indexOf('declare module'))
+ expect(section).toContain('openTaskDetail(task,sessionId)')
+ expect(section).toContain('cluskit-worker-projection')
+ expect(section).toContain("call<TaskFlowView[]>('listTaskFlows'")
+ expect(section).not.toMatch(/cluskit-activity-detail|setSelected|submitFollowup|admitAssistant/u)
+ expect(source).toContain("window.addEventListener('cluskit-ui:task-locate',locate)")
+ expect(source).toContain('locator.locate(task,null)')
+ expect(activities).toContain('暂时无法打开右栏详情。')
+ expect(activities).toContain('role="status"')
 })
 
 it('freezes only selected inputs across pages and rejects changed versions before issuing a command',async()=>{

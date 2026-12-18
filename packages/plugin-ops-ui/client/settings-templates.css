@@ -353,6 +353,28 @@
   background: var(--dsw-alias-bg-layer-2);
   font-size: 12px;
 }
+.cluskit-tpl-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cluskit-tpl-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.cluskit-tpl-left { display: grid; gap: 10px; min-inline-size: 0; }
+.cluskit-tpl-card.is-selected { border-color: var(--dsw-alias-state-business-primary, #2563eb); box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary, #2563eb); }
+.cluskit-tpl-editor-pane { min-inline-size: 0; }
+.cluskit-tpl-editor { display: grid; gap: 12px; min-inline-size: 0; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1, #fff); }
+.cluskit-tpl-editor-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.cluskit-tpl-editor-head > div:first-child { min-inline-size: 0; flex: 1 1 200px; }
+.cluskit-tpl-dual-tabs { margin-block: 2px; }
+.cluskit-tpl-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cluskit-tpl-section-head h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.cluskit-tpl-thresholds { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; min-inline-size: 180px; }
+.cluskit-tpl-thresholds .cluskit-tpl-field > span { font-size: 11px; }
+.cluskit-tpl-preflight { display: block; margin-block-start: 4px; font-size: 11px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.cluskit-tpl-preflight.ok { color: var(--dsw-alias-label-success, #15803d); }
+.cluskit-tpl-runc-picker { display: grid; gap: 8px; padding: 10px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
+.cluskit-tpl-runc-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
+.cluskit-tpl-runc-option > div { display: grid; gap: 2px; min-inline-size: 0; }
+@container cluskit-tpl (max-width: 720px) {
+  .cluskit-tpl-layout { grid-template-columns: minmax(0, 1fr); }
+  .cluskit-tpl-thresholds { grid-template-columns: minmax(0, 1fr); }
+}
 @container cluskit-tpl-modal (max-width: 460px) {
   .cluskit-tpl-two,
   .cluskit-tpl-entry-fields {

@@ -28,6 +28,11 @@ import {readWorkerSkillIn,registerSkillActionGuard} from './worker-skills.ts'
 export {registerSkillActionGuard} from './worker-skills.ts'
 export {bindExperienceOwner,startExperienceConsumer} from './replay-host.ts'
 export {resolvePolicyOutputReserve} from './policy-output-reserve.ts'
+export {assembleWorkingContext,type WorkingContextInput,type UModelAssetSummary,type RecentNodeActivityItem,type WorkingContextManifest,type AssembledWorkingContext} from './working-context.ts'
+export {
+ skillComparisonIn,computeSkillDigest,normalizeMcpOfficialSkill,createLocalSkillOverlay,evaluateSkillOverlayDrift,evaluateMultiFileSkillEnablement,
+ type McpOfficialSkillRecord,type LocalSkillOverlayRecord,type SkillOverlayStatus,type SkillBundleFileEntry,type SkillEnableEligibility,
+} from './skill-overlay.ts'
 export const name='cluskit-rsi-eval'
 export const inject=['cluskitDb','sessions','systemPrompt','llm','typert','sessionQuery']
 const id=(s:unknown):s is string=>typeof s==='string'&&s.trim()===s&&s.length>0&&s.length<=250&&!/[\x00-\x1f\x7f]/.test(s)

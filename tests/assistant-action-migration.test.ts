@@ -19,7 +19,9 @@ function snapshot(d:DatabaseSync){
   data:Object.fromEntries(tables.map(row=>{
    const table=String(row.name),withoutRowid=/WITHOUT\s+ROWID/i.test(String(row.sql))
    const primary=d.prepare('PRAGMA table_info('+table+')').all().filter(column=>Number(column.pk)>0).sort((a,b)=>Number(a.pk)-Number(b.pk)).map(column=>String(column.name)).join(',')
-   return [table,d.prepare(withoutRowid?'SELECT * FROM '+table+' ORDER BY '+primary:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()]
+   const data=d.prepare(withoutRowid?'SELECT * FROM '+table+' ORDER BY '+primary:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()
+   const drop=table==='tasks'?['completion_policy','completed_by']:table==='ops_assets'?['manual_owner','manual_note']:[]
+   return [table,drop.length?data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!drop.includes(key)))):data]
   }))}
 }
 function fixture(){

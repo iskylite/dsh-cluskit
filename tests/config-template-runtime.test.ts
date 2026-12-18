@@ -78,33 +78,23 @@ describe('ConfigTemplateRuntime 真实后端链路',()=>{
   expect(runtime.seedingNodeCandidates()[0]).toMatchObject({objectRef:'node:1',recommended:false})
   db.close()
  })
- it('generic lifecycle rejects missing identity and only promotes after all three aliases exist',()=>{
+ it('generic lifecycle rejects missing identity and accepts one admissible alias',()=>{
   const {db}=fixture(),lc=new Lifecycle(db)
   try{
    const apply=()=>lc.apply({objectRef:'node:2',targetState:'pending_debug',expectedRevision:1,expectedGeneration:1,reason:'identity verified',requestKey:'identity-test'})
-   for(const kind of ['serial','system_uuid','ethernet_mac']){
-    expect(apply).toThrow('identity_triad_incomplete')
-    db.writeTx(d=>d.prepare("INSERT INTO discovery_identity_aliases VALUES(?,'node:2',?,?,1,1)").run(kind,kind,'value-'+kind))
-   }
+   expect(apply).toThrow('identity_evidence_incomplete')
+   db.writeTx(d=>d.prepare("INSERT INTO discovery_identity_aliases VALUES('serial','node:2','serial','value-serial',1,1)").run())
    apply()
    expect(db.readTx(d=>d.prepare("SELECT lifecycle_state FROM ops_assets WHERE object_ref='node:2'").get()?.lifecycle_state)).toBe('pending_debug')
   }finally{db.close()}
  })
- it('promotes pending_identity after the triad is complete and reads real IP addresses',()=>{
+ it('promotes pending_identity once one admissible alias exists and reads real IP addresses',()=>{
   const {db,runtime}=fixture()
   expect(runtime.promotePendingIdentity('node:2')).toMatchObject({promoted:false})
-  db.writeTx(d=>{
-   for(const [i,k] of ['serial','system_uuid','ethernet_mac'].entries())d.prepare('INSERT INTO discovery_identity_aliases(alias_id,object_ref,alias_kind,alias_value,paired,created_at) VALUES(?,?,?,?,?,?)').run('a'+i,'node:2',k,'v'+i,1,1)
-  })
+  db.writeTx(d=>d.prepare('INSERT INTO discovery_identity_aliases(alias_id,object_ref,alias_kind,alias_value,paired,created_at) VALUES(?,?,?,?,?,?)').run('a0','node:2','serial','v0',1,1))
   expect(runtime.promotePendingIdentity('node:2')).toMatchObject({promoted:true,lifecycleState:'pending_debug'})
   expect(runtime.assetNetworkAddresses('node:1')).toEqual({inband:'10.99.0.10',outband:'10.99.1.10'})
   db.close()
- })
- it('converts hpc.efficiency text with 95% margin',()=>{
-  const {runtime}=fixture()
-  const text='Version: 0.2\nSeries:\n  - Product: X\n    Platform: CPU\n    Model: Y\n    Rmax: 5.2\n    Effi: 0.85'
-  const r=runtime.importPerformanceBaseline({text,marginPct:95})
-  expect(r.items[0]?.threshold).toBe(4.94)
  })
 })
 

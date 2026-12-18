@@ -28,20 +28,22 @@ function authority(tx:Tx,q:Authority){
 function first(tx:Tx,q:Pick<Publication,'batchId'|'objectRef'|'expectedGeneration'>){
  // A refresh can also have status admitted. Only asset creation has the
  // matching candidate-backed pending_admission -> pending_review receipt.
- const row=tx.prepare(`SELECT a.physical_key,r.receipt_id,c.candidate_id,c.payload_json,l.remote_scan_id,a.lifecycle_state,a.revision
+ const row=tx.prepare(`SELECT a.physical_key,r.receipt_id,r.to_state,c.candidate_id,c.payload_json,l.remote_scan_id,a.lifecycle_state,a.revision
   FROM discovery_candidates c JOIN discovery_scan_leases l ON l.lease_id=c.batch_id
   JOIN ops_assets a ON a.object_ref=c.admitted_asset_ref AND a.source_mode='discovered' AND a.physical_key=a.object_ref AND a.kind='node'
   JOIN asset_lifecycle_receipts r ON r.object_ref=a.object_ref AND r.evidence_ref=c.candidate_id AND r.created_at=a.created_at
   WHERE c.batch_id=? AND a.object_ref=? AND c.status='admitted' AND l.generation=? AND l.settled_at IS NOT NULL
    AND l.outcome_unknown=0 AND length(l.remote_scan_id)>0
-   AND r.from_state='pending_admission' AND r.to_state='pending_review' AND r.request_key GLOB 'admission:*'`).get(q.batchId,q.objectRef,q.expectedGeneration)
+   AND r.from_state='pending_admission' AND r.to_state IN ('pending_review','pending_debug') AND r.request_key GLOB 'admission:*'`).get(q.batchId,q.objectRef,q.expectedGeneration)
  if(!row)throw Error('configuration_admission_unverified')
- const {lifecycle_state,revision,...creation}=row
+ // Keep the identity digest shape unchanged for previously retained opt-ins:
+ // to_state is a separate compatibility hint, not part of creation identity.
+ const {lifecycle_state,revision,to_state,...creation}=row
  const aliases=tx.prepare('SELECT * FROM discovery_identity_aliases WHERE object_ref=? ORDER BY alias_id').all(q.objectRef)
  const observation=tx.prepare("SELECT * FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' ORDER BY sampled_at DESC,observation_id LIMIT 1").get(q.objectRef)
  const drift=tx.prepare('SELECT count(*) AS n FROM asset_drift_events WHERE object_ref=?').get(q.objectRef)
  if(!aliases.length||!observation)throw Error('configuration_admission_unverified')
- return {lifecycle_state,revision,identity:digest({creation,aliases,observation,drift})}
+ return {lifecycle_state,revision,creationToState:String(to_state),identity:digest({creation,aliases,observation,drift})}
 }
 // A pre-dock reader must never silently discard a dock-bound task or its
 // native review evidence. Legacy owner records keep their original digest.
@@ -63,6 +65,12 @@ const reviewProof=(member:'?'|'a.object_ref')=>`SELECT 1 FROM asset_lifecycle_re
    AND json_extract(m.value,'$.fromState')='pending_review' AND json_extract(m.value,'$.toState')='pending_debug'
    AND json_extract(m.value,'$.revision')=2`
 const reviewed=(tx:Tx,ref:string)=>tx.prepare(reviewProof('?')).get(ref)
+// V2 direct admission: creation receipt already lands in pending_debug at
+// revision 1, so no pending_review -> pending_debug review receipt exists.
+const directAdmissionSql=(member:string)=>`SELECT 1 FROM asset_lifecycle_receipts c
+  JOIN ops_assets a ON a.object_ref=c.object_ref AND a.lifecycle_state='pending_debug' AND a.revision=1
+  WHERE c.object_ref=${member} AND c.from_state='pending_admission' AND c.to_state='pending_debug' AND c.request_key GLOB 'admission:*'`
+const directAdmitted=(tx:Tx,ref:string)=>tx.prepare(directAdmissionSql('?')).get(ref)
 
 /** One reviewed owner opt-in per newly admitted node. Not a site default or
  * a write Action. No scheduler of its own: only the existing control pump
@@ -146,7 +154,7 @@ export class AdmissionAudit {
   const {audit,now}=this.control,k=key(q)
   if(!audit)throw Error('configuration_audit_profile_unavailable')
   const asset=first(tx,q)
-  if(asset.lifecycle_state!=='pending_review'||asset.revision!==1)throw Error('configuration_admission_unverified')
+  if(!['pending_review','pending_debug'].includes(String(asset.lifecycle_state))||asset.revision!==1)throw Error('configuration_admission_unverified')
   if(audit.receiptIn(tx,'owner',k)||tx.prepare('SELECT 1 FROM ops_outbox WHERE id=?').get('configuration-read:'+digest(['owner',k])))throw Error('configuration_request_key_conflict')
   activeBaseline(tx,q)
   if(digest(audit.gateway.servingReadCatalogIn(tx,pin.selection,pin.revision))!==pin.catalogDigest)throw Error('configuration_read_binding_changed')
@@ -195,8 +203,12 @@ export class AdmissionAudit {
   const saved=optIn(tx,k),{audit,profiles}=this.control
   if(!saved||!audit||withdrawn(tx,k))throw Error('configuration_admission_unavailable')
   const {q,pin,maxAgeMs}=saved,asset=first(tx,q)
-  if(authority(tx,q)!==saved.assistantId||saved.identity!==asset.identity||asset.revision!==2||
-    asset.lifecycle_state!=='pending_debug'||!reviewed(tx,q.objectRef))throw Error('configuration_admission_stale')
+  // V2 direct admission lands in pending_debug at revision 1 with no review
+  // receipt. Legacy reviewed assets remain at revision 2 + immutable proof.
+  const direct=asset.revision===1&&asset.creationToState==='pending_debug'
+  const legacyReviewed=asset.revision===2&&!!reviewed(tx,q.objectRef)
+  if(authority(tx,q)!==saved.assistantId||saved.identity!==asset.identity||
+    asset.lifecycle_state!=='pending_debug'||(!direct&&!legacyReviewed))throw Error('configuration_admission_stale')
   if(saved.review){
    const t=saved.review,original=reviewedDiscoveryHistoryIn(tx,t.sessionId,t.taskId,q.expectedGeneration)
    if(original?.lease_id!==q.batchId||original.admitted_asset_ref!==q.objectRef||t.objectRef!==q.objectRef||t.sessionId!==q.sessionId||
@@ -275,8 +287,8 @@ export class AdmissionAudit {
   const pending=store.readTx(tx=>tx.prepare(`SELECT p.request_key FROM action_owner_receipts p
     JOIN ops_assets a ON a.object_ref=json_extract(p.result_json,'$.q.objectRef')
     JOIN runtime_state s ON s.singleton=1 AND s.recovery_quarantine=0 AND s.recovery_generation=json_extract(p.result_json,'$.q.expectedGeneration')
-    WHERE p.kind=? AND p.request_key GLOB 'configuration-admission:*' AND a.lifecycle_state='pending_debug' AND a.revision=2
-     AND EXISTS(${reviewProof('a.object_ref')})
+    WHERE p.kind=? AND p.request_key GLOB 'configuration-admission:*' AND a.lifecycle_state='pending_debug'
+     AND ((a.revision=2 AND EXISTS(${reviewProof('a.object_ref')})) OR EXISTS(${directAdmissionSql('a.object_ref')}))
      AND NOT EXISTS(SELECT 1 FROM action_owner_receipts w WHERE w.request_key='withdraw:'||p.request_key AND w.kind=?)
      AND NOT EXISTS(SELECT 1 FROM ops_outbox o WHERE o.id=p.request_key)
     ORDER BY p.created_at,p.request_key LIMIT 4`).all(pub,revoked))
@@ -285,7 +297,7 @@ export class AdmissionAudit {
    store.writeTx(tx=>{
     if(withdrawn(tx,k)||tx.prepare('SELECT 1 FROM ops_outbox WHERE id=?').get(k))return
     const saved=optIn(tx,k)
-    if(!saved||!reviewed(tx,saved.q.objectRef)||!tx.prepare('SELECT 1 FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0 AND recovery_generation=?').get(saved.q.expectedGeneration))return
+    if(!saved||(!reviewed(tx,saved.q.objectRef)&&!directAdmitted(tx,saved.q.objectRef))||!tx.prepare('SELECT 1 FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0 AND recovery_generation=?').get(saved.q.expectedGeneration))return
     let job:Job
     try{job=this.#job(tx,k)}catch{
      tx.prepare("INSERT INTO ops_outbox(id,kind,payload_json,due_at,settled_at) VALUES(?,'wait_recheck','{}',?,?)").run(k,now(),now())

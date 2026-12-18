@@ -66,7 +66,7 @@ async function fixture(wrap?:(adapter:TypedActionAdapter,context:{tasks:TaskCont
  identity.recordBatch({batchId,observations:[{channel:'inband_ssh',sampledAt:now,kind:'node',address:'192.0.2.25',serial:'ENGINE-FIXTURE-001',hostname:'local-fixture',health:'healthy',sourceKey:'engine-local-fixture'}]})
  const preview=identity.previewBatch(batchId),admitted=identity.admitBatch({batchId,previewDigest:preview.previewDigest,requestKey:'admit-node'}),objectRef=admitted.items[0]!.objectRef!
  const lifecycle=new Lifecycle(db)
- for(const targetState of ['pending_debug','debugging'] as const){const revision=Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));lifecycle.apply({objectRef,targetState,reason:'本地隔离夹具准入',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
+ for(const targetState of ['pending_debug','debugging'] as const){const asset=db.readTx(d=>d.prepare('SELECT revision,lifecycle_state FROM ops_assets WHERE object_ref=?').get(objectRef)!) as {revision:unknown;lifecycle_state?:string};if(asset.lifecycle_state===targetState||asset.lifecycle_state==='debugging')continue;lifecycle.apply({objectRef,targetState,reason:'本地隔离夹具准入',requestKey:randomUUID(),expectedRevision:Number(asset.revision),expectedGeneration:1})}
  const logs=()=>existsSync(wire)?readFileSync(wire,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  const effectsLog=()=>existsSync(effectsPath)?readFileSync(effectsPath,'utf8').trim().split('\n').map(line=>JSON.parse(line)):[]
  const ownerCAS=(taskId:string,requestKey=randomUUID())=>{const task=db.readTx(d=>d.prepare('SELECT revision,control_revision FROM tasks WHERE id=?').get(taskId))!;return {sessionId:'owner',taskId,expectedTaskRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedBindingRevision:1,requestKey}}
@@ -82,8 +82,7 @@ async function fixture(wrap?:(adapter:TypedActionAdapter,context:{tasks:TaskCont
   runtime.endAssignment(claim)
   const actionPreview=authority.preview({...ownerCAS(taskId),proposalId:proposal.proposalId,expectedProposalDigest:proposal.proposalDigest,expectedPlanRevision:0})
   const decision={...ownerCAS(taskId),reviewId:proposal.reviewId,previewDigest:actionPreview.previewDigest,actionRef:actionPreview.actionRef,actionRefs:actionPreview.actions,decision:'approve' as const}
-  expect(authority.decide({...decision,confirmationPhase:1}).decision).toBe('confirm_required')
-  const approved=authority.decide({...decision,confirmationPhase:2,requestKey:randomUUID()})
+  const approved=authority.decide({...decision,confirmationPhase:1,requestKey:randomUUID()})
   expect(approved.decision).toBe('approve');expect(approved.actionMandateIds).toHaveLength(count)
   return {taskId,claim,proposal,preview:actionPreview,mandates:approved.actionMandateIds!}
  }
@@ -206,15 +205,12 @@ it('queues two owner confirmations for one original-job Cancel, keeps ACK separa
  const control=Number(h.row('tasks').find(t=>t.id===plan.taskId)!.control_revision)
  h.tasks.control(plan.taskId,'stop',control,'本人停止后续步骤并请求取消原作业')
  const first={...h.ownerCAS(plan.taskId),operationId:op.operationId,confirmationPhase:1 as const}
- expect(await h.effects.cancel(first)).toMatchObject({cancelSupported:true,decision:'confirm_required',queued:false})
- expect(h.logs().filter(x=>x.direction==='request'&&x.name==='task_cancel')).toEqual([])
- const second={...h.ownerCAS(plan.taskId),operationId:op.operationId,confirmationPhase:2 as const}
- expect(await h.effects.cancel(second)).toMatchObject({cancelSupported:true,decision:'approved',queued:false})
+ expect(await h.effects.cancel(first)).toMatchObject({cancelSupported:true,decision:'approved',queued:false})
  expect(h.row('action_hold_usage_settlements')).toEqual([])
  expect(h.authority.original(op.operationId).state).toBe(op.state)
  expect(()=>h.gateway.save(renameRequest(h))).toThrow('connection_revision_in_use')
  expect(h.row('ops_waits').find(x=>x.operation_id===op.operationId)).toMatchObject({closed_at:null})
- expect(await h.effects.cancel(second)).toMatchObject({cancelSupported:true,decision:'approved',duplicate:true})
+ expect(await h.effects.cancel(first)).toMatchObject({cancelSupported:true,decision:'approved',duplicate:true})
  const cancels=h.logs().filter(x=>x.direction==='request'&&x.name==='task_cancel')
  expect(cancels).toHaveLength(1);expect(cancels[0].args).toEqual({task_id:op.remoteJobId,all:false,no_launch:false})
  expect(h.row('action_transport_attempts').filter(x=>x.phase==='cancel')).toHaveLength(1)
@@ -235,9 +231,8 @@ it('lets a UI authority persist Cancel approval without a permit or wire, then l
   ui=new ActionRuntime(uiAuthority,undefined,{consumer:false})
  ui.registerAdapter(mcpBenchmarkActionAdapter(uiGateway,uiAuthority))
  cleanup.push(async()=>{await ui.close();await uiGateway.close()})
- const first={...h.ownerCAS(plan.taskId),operationId:op.operationId,confirmationPhase:1 as const},second={...h.ownerCAS(plan.taskId),operationId:op.operationId,confirmationPhase:2 as const}
- expect(await ui.cancel(first)).toMatchObject({decision:'confirm_required',queued:false})
- expect(await ui.cancel(second)).toMatchObject({decision:'approved',queued:true})
+ const first={...h.ownerCAS(plan.taskId),operationId:op.operationId,confirmationPhase:1 as const}
+ expect(await ui.cancel(first)).toMatchObject({decision:'approved',queued:true})
  await ui.tick()
  await expect(ui.dispatch(plan.mandates[1]!)).rejects.toThrow('control_plane_daemon_required')
  expect(h.logs().filter(x=>x.direction==='request'&&x.name==='task_cancel')).toEqual([])

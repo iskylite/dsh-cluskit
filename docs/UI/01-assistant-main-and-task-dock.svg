@@ -115,15 +115,28 @@
         </g>
       </g>
 
-      <!-- Hover Action Bar (Session bubble: Copy + Like + Dislike + 标记为纠正 + Time) -->
+      <!-- Hover Action Bar (Unified Icon + Text: Copy + Quote + Like + Dislike | 标记为纠正 | Time) -->
       <g transform="translate(0, 366)">
-        <text x="4" y="17" class="sans" font-size="11.5" fill="#61666B">复制</text>
-        <text x="40" y="17" class="sans" font-size="11.5" fill="#61666B">赞</text>
-        <text x="66" y="17" class="sans" font-size="11.5" fill="#61666B">踩</text>
-        <line x1="90" y1="6" x2="90" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="102" y="17" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
-        <line x1="170" y1="6" x2="170" y2="20" stroke="#EAECEF" stroke-width="0.75" />
-        <text x="182" y="17" class="sans" font-size="11.5" fill="#81858C">23:02</text>
+        <rect x="4" y="7" width="7" height="8" rx="1.1" fill="none" stroke="#61666B" stroke-width="1.2" />
+        <path d="M6.5 5h6v8" fill="none" stroke="#61666B" stroke-width="1.2" />
+        <text x="17" y="16" class="sans" font-size="11.5" fill="#61666B">复制</text>
+
+        <path d="M52 11.5l3.5-3v1.8c2.8 0 4.4 1.1 5.2 3.4-1.1-1-2.5-1.4-5.2-1.4v2L52 11.5z" fill="#61666B" />
+        <text x="65" y="16" class="sans" font-size="11.5" fill="#61666B">引用回复</text>
+
+        <path d="M122 10.5h2v5h-2zm2.5 0l2-3.5a1 1 0 0 1 1.7.7v2.3h2.2a1 1 0 0 1 1 1.2l-.7 3.3a1 1 0 0 1-1 .8h-5.2" fill="none" stroke="#61666B" stroke-width="1.1" stroke-linejoin="round" />
+        <text x="136" y="16" class="sans" font-size="11.5" fill="#61666B">赞</text>
+
+        <path d="M158 6.5h2v5h-2zm2.5 5l2 3.5a1 1 0 0 0 1.7-.7V12h2.2a1 1 0 0 0 1-1.2l-.7-3.3a1 1 0 0 0-1-.8h-5.2" fill="none" stroke="#61666B" stroke-width="1.1" stroke-linejoin="round" />
+        <text x="172" y="16" class="sans" font-size="11.5" fill="#61666B">踩</text>
+
+        <line x1="194" y1="6" x2="194" y2="19" stroke="#EAECEF" stroke-width="0.75" />
+
+        <path d="M204 15.5l.7-2.6 5.2-5.2 2 2-5.2 5.2-2.7.6z" fill="none" stroke="#4176E6" stroke-width="1.1" stroke-linejoin="round" />
+        <text x="217" y="16" class="sans" font-size="11.5" font-weight="500" fill="#4176E6">标记为纠正</text>
+
+        <line x1="285" y1="6" x2="285" y2="19" stroke="#EAECEF" stroke-width="0.75" />
+        <text x="296" y="16" class="sans" font-size="11.5" fill="#81858C">23:02</text>
       </g>
     </g>
 

@@ -37,7 +37,7 @@ function fixture(){
 }
 function configure(sources:SourceSubscriptions){return sources.configureOwner({sessionId:'assistant',kind:'health',scope:{objectRef:'node-1'},mode:'auto',expectedRevision:0,requestKey:'configure'})}
 function event(id='health-1'):SourceEventInput{return {eventId:id,sourceRevision:'1',content:'可信只读温度回执',occurredAt:10,payload:{temperature:60}}}
-function create(inbox:AssistantInbox){const a=inbox.admit({sessionId:'assistant',clientMessageId:randomUUID(),content:'只读输入确认任务'});const taskId=inbox.commit({sessionId:'assistant',requestKey:randomUUID(),decisions:[{inputId:a.inputId,kind:'accept',title:'只读确认'}]}).results[0]!.taskId!;return {taskId,inputId:a.inputId}}
+function create(inbox:AssistantInbox){const a=inbox.admit({sessionId:'assistant',clientMessageId:randomUUID(),content:'来源输入登记任务'});const taskId=inbox.commit({sessionId:'assistant',requestKey:randomUUID(),decisions:[{inputId:a.inputId,kind:'accept',title:'来源登记'}]}).results[0]!.taskId!;return {taskId,inputId:a.inputId}}
 function include(runtime:TaskRuntime,c:WorkerClaim){for(const delivery of runtime.deliveries(c)){runtime.markDelivered(c,delivery.messageId,2);runtime.markIncluded(c,delivery.messageId,1)}}
 
 it('protects an enabled Source configuration and cursor without any Inbox, ownership or Run obligation',()=>{

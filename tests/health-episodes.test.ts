@@ -22,7 +22,7 @@ async function fixture(){
  const assets=new AssetIdentity(db);let now=Date.now(),sampleAt=now
  assets.recordBatch({batchId:'identity',observations:[{channel:'inband_ssh',address:'192.0.2.78',serial:'HEALTH-0078',sampledAt:now-1000,health:'healthy'}]})
  const node=assets.admitBatch({batchId:'identity',previewDigest:assets.previewBatch('identity').previewDigest,requestKey:'admit'}).items[0]!.objectRef!
- for(const targetState of ['pending_debug','debugging'] as const)new Lifecycle(db).apply({objectRef:node,targetState,reason:'隔离健康采样台账已核对',expectedRevision:Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(node)!.revision)),expectedGeneration:1,requestKey:randomUUID()})
+ for(const targetState of ['debugging'] as const)new Lifecycle(db).apply({objectRef:node,targetState,reason:'隔离健康采样台账已核对',expectedRevision:Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(node)!.revision)),expectedGeneration:1,requestKey:randomUUID()})
  const cfg={transport:'stdio' as const,command:install.nhc,args:['mcp'],env:[]},connection=gw.save({name:'Real local NHC protocol fixture',config:cfg,previewDigest:gw.preview(cfg).digest}),tools=(await gw.syncTools(connection)).tools!,digest=tools.find(t=>t.toolName==='nhc')!.digest
  reviewer.review({...connection,toolName:'nhc',digest},'owner')
  const nhc=new NhcService(db,gw,()=>sampleAt);nhc.bindSource({...connection,digest,requestKey:'bind-nhc',expectedGeneration:1})

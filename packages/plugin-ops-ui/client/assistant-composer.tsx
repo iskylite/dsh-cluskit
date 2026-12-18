@@ -1,9 +1,11 @@
 import {createContext,useContext,useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ComposerBarProps,ConversationController,DraftAttachmentId} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
-import {Button,IconChecklistOutlineRegular,IconCloseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChecklistOutlineRegular,IconCloseOutlineRegular,IconDatabaseOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,taskLabel,taskName,type AssistantStore} from './model.ts'
 import {NativeAdmissionIdentity,nativeAdmissionSink,type AdmissionTarget,type NativeAdmissionReceipt} from './native-assistant-submit.ts'
+import {AssistantPermissionPicker} from './permission-picker.tsx'
+import type {ReplyToTarget} from '../src/cluster-scope.ts'
 
 type LocalNotice={level:'info'|'error';text:string;seq:number}
 
@@ -25,8 +27,12 @@ export type AssistantComposerDeps={
 }
 
 const referenceEvent='cluskit-ui:task-reference'
+const quoteReplyEvent='cluskit-ui:quote-reply'
 export function referenceTask(sessionId:string,taskId:string){
  return !window.dispatchEvent(new CustomEvent(referenceEvent,{detail:{sessionId,taskId},cancelable:true}))
+}
+export function quoteAssistantReply(sessionId:string,quote:ReplyToTarget){
+ return !window.dispatchEvent(new CustomEvent(quoteReplyEvent,{detail:{sessionId,quote},cancelable:true}))
 }
 
 type TaskTriggerCandidate={
@@ -89,6 +95,48 @@ export function registerAssistantTaskTrigger(inputTriggers:TaskTriggerRegistrar,
  })
 }
 
+export type AssetTriggerCall=<T>(method:'ledgerNodes',request:object,signal?:AbortSignal)=>Promise<T>
+type LedgerNode={object_ref:string;kind:string;display_name:string;lifecycle_state?:string;lifecycleState?:string}
+
+/** Register the `@` inline asset-mention source backed by the real unified ledger. */
+export function registerAssistantAssetTrigger(inputTriggers:TaskTriggerRegistrar,store:AssistantStore,call:AssetTriggerCall){
+ return inputTriggers.registerSource({
+  trigger:'@',
+  name:'cluskit-assets',
+  order:-20,
+  showGroupTitle:false,
+  async candidates(session,{query}){
+   const snap=store.snapshot()
+   if(!assistantOnly(snap)||snap.current!==session.sessionId||snap.phase!=='ready'||snap.data?.recovery.quarantined)return []
+   try{
+    const result=await call<{nodes:LedgerNode[]}>('ledgerNodes',{sessionId:session.sessionId})
+    const q=query.trim().toLowerCase()
+    return (result?.nodes??[])
+     .filter(node=>(node.kind==='node'||node.kind==='pod')&&(!q||String(node.display_name??'').toLowerCase().includes(q)||String(node.object_ref??'').toLowerCase().includes(q)))
+     .slice(0,30)
+     .map(node=>({
+      name:'@'+String(node.display_name??node.object_ref),
+      description:node.kind==='pod'?'资产 · POD':'资产 · 节点',
+      icon:IconDatabaseOutlineRegular,
+      section:'资产',
+      value:node.object_ref,
+     }))
+   }catch{return []}
+  },
+  onPick({candidate}){
+   if(!candidate.value)return undefined
+   const name=candidate.name.startsWith('@')?candidate.name:candidate.name
+   return {text:name+(name.endsWith(' ')?'':' '),continue:false}
+  },
+  lexicon(session){
+   const snap=store.snapshot()
+   if(!assistantOnly(snap)||snap.current!==session.sessionId||snap.phase!=='ready'||snap.data?.recovery.quarantined)return []
+   return []
+  },
+  subscribeLexicon(_session,listener){return store.subscribe(listener)},
+ })
+}
+
 type NativeInputBarProps=ComposerBarProps<
  'conversation.input.attachments'|'conversation.input.overlay'|'conversation.input.permission'|
  'conversation.input.left'|'conversation.input.plan'|'conversation.input.right'|
@@ -119,6 +167,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    return entry
   },[sessionId])
   const [target,setTarget]=useState<AdmissionTarget|undefined>(draftState.target)
+  const [quote,setQuote]=useState<ReplyToTarget|undefined>(undefined)
   const [busy,setBusy]=useState(false)
   const [notice,setNotice]=useState<LocalNotice|null>(null)
   const containerRef=useRef<HTMLDivElement|null>(null)
@@ -135,8 +184,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
   },[])
 
   const liveInput=props.useInput(s=>s)
-  const liveRef=useRef({liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
-  liveRef.current={liveInput,target,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
+  const liveRef=useRef({liveInput,target,quote,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]})
+  liveRef.current={liveInput,target,quote,enabled,inputActions:props.inputActions,sessionId,tasks:scope.data?.items??[]}
 
   const tasks=scope.data?.items??[]
   const taskId=target?.taskId??target?.referenceTaskId
@@ -165,7 +214,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    })
   },[sessionId,draftState,showNotice])
 
-  // Task reference event from TaskDock / Rightbar ("@ 续办" / "在对话中引用续办").
+  // Task reference event from TaskDock / Rightbar ("@ 续办" / "在对话中引用续办")
+  // and one-shot quote-reply event from assistant bubbles.
   const keyboardRef=useRef(props.keyboard)
   keyboardRef.current=props.keyboard
   useEffect(()=>{
@@ -177,6 +227,8 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
        !assistantOnly(current)||current.current!==sessionId||current.phase!=='ready'||current.data?.recovery.quarantined||
        !current.data?.items?.some(item=>item.id===detail.taskId)||!detail.taskId)return
     event.preventDefault()
+    setQuote(undefined)
+    window.dispatchEvent(new CustomEvent('cluskit-ui:quote-cleared'))
     setTarget({referenceTaskId:detail.taskId})
     requestAnimationFrame(()=>{
      const editor=keyboardRef.current?.editor
@@ -184,12 +236,38 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      editor?.focus()
     })
    }
+   const onQuote=(event:Event)=>{
+    const detail=(event as CustomEvent<{sessionId?:string;quote?:ReplyToTarget}>).detail
+    if(event.defaultPrevented||!enabled||pending.current||detail?.sessionId!==sessionId||!detail.quote)return
+    event.preventDefault()
+    setTarget(undefined)
+    setQuote(detail.quote)
+    requestAnimationFrame(()=>{
+     const editor=keyboardRef.current?.editor
+     editor?.getRootElement()?.focus({preventScroll:true})
+     editor?.focus()
+    })
+   }
    window.addEventListener(referenceEvent,onReference)
-   return ()=>window.removeEventListener(referenceEvent,onReference)
+   window.addEventListener(quoteReplyEvent,onQuote)
+   const onDraftFill=(event:Event)=>{
+    const detail=(event as CustomEvent<{text?:unknown}>).detail
+    if(!detail||typeof detail.text!=='string')return
+    liveRef.current.inputActions?.setDraft(detail.text)
+    const editor=keyboardRef.current?.editor
+    editor?.getRootElement()?.focus({preventScroll:true})
+    editor?.focus()
+   }
+   window.addEventListener('cluskit-ui:draft-fill',onDraftFill)
+   return ()=>{
+    window.removeEventListener(referenceEvent,onReference)
+    window.removeEventListener(quoteReplyEvent,onQuote)
+    window.removeEventListener('cluskit-ui:draft-fill',onDraftFill)
+   }
   },[enabled,sessionId])
 
   const send=useCallback(async()=>{
-   const {liveInput:currentInput,target:currentTarget,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
+   const {liveInput:currentInput,target:currentTarget,quote:currentQuote,enabled:isEnabled,inputActions,sessionId:sid,tasks:currentTasks}=liveRef.current
    if(!sid||!isEnabled||!submitSink||pending.current)return
    const currentTaskId=currentTarget?.taskId??currentTarget?.referenceTaskId
    if(currentTarget&&!currentTasks.some(t=>t.id===currentTaskId))return
@@ -218,7 +296,9 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      inputActions?.setDraft('')
      for(const id of attachmentIds)inputActions?.removeAttachment(id)
      setTarget(undefined)
-    },autoTarget)
+     setQuote(undefined)
+     if(currentQuote)window.dispatchEvent(new CustomEvent('cluskit-ui:quote-sent'))
+    },currentQuote?{replyTo:currentQuote}:autoTarget)
    }catch{
     if(!attempt.signal.aborted){
      showNotice('error',currentTarget?'未能确认受理，请核对任务状态后重试。':attachmentIds.length?'未能确认受理，请检查附件是否已上传后重试。':'未能确认受理，请检查连接后重试。')
@@ -282,12 +362,13 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
 
   // Scoped child-slot routing inside native InputBar:
   // - Keep native attachment rail, `@` / `/` trigger overlay, activity (voice), right & placeholder slots
+  // - Mount independent assistant 4-tier PermissionPicker in `conversation.input.permission`
   // - Replace model seat with PolicyPicker
   // - Mount Web RelaySwitch on left alongside any native left controls
-  // - Suppress ordinary-session permission, plan, and bottom composer.dock
   const wrappedRenderSlot=useCallback((key:string,...args:unknown[]):ReactNode=>{
    if(key==='conversation.input.attachments'&&(!forwarded||forwarded.has(key)))return props.renderSlot('cluskit.conversation.input.attachments',...args)
    if(key==='conversation.input.overlay'&&(!forwarded||forwarded.has(key)))return props.renderSlot('cluskit.conversation.input.overlay',...args)
+   if(key==='conversation.input.permission'&&sessionId)return <AssistantPermissionPicker sessionId={sessionId} call={call as never} disabled={!enabled||busy}/>
    if(key==='conversation.input.model')return policy
    if(key==='conversation.input.left'){
     const extra=forwarded?.has(key)?props.renderSlot('cluskit.conversation.input.left',...args):null
@@ -295,21 +376,28 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    }
    if(key==='conversation.input.right'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.input.right',...args)
    if(key==='conversation.input.activity'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.input.activity',...args)
+   if(key==='conversation.composer.dock'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.composer.dock',...args)
    return null
-  },[props.renderSlot,policy,relay,forwarded])
+  },[props.renderSlot,policy,relay,forwarded,sessionId,call,enabled,busy])
 
   const wrappedRenderSlotChain=useCallback((key:string,owner:unknown,opts?:{fallback?:ReactNode}):ReactNode=>{
    if(key==='conversation.input.placeholder'&&forwarded?.has(key))return props.renderSlotChain('cluskit.conversation.input.placeholder',owner,opts)
    return opts?.fallback??null
   },[props.renderSlotChain,forwarded])
 
-  const accessory=target?<div className="cluskit-task-reference">
-   <span className="cluskit-task-pill">
+  const accessory=(target||quote)?<div className="cluskit-task-reference">
+   {quote?<span className="cluskit-task-pill cluskit-quote-pill" data-testid="cluskit-quote-strip" data-quote-tier={quote.quoteTier}>
+    <span>{quote.quoteTier===1?'答复待办问题':'引用回复'} · 「{quote.quoteExcerpt?.slice(0,48)??'助手消息'}」{quote.clusterScope?` [${quote.clusterScope}]`:''}</span>
+    <span className="cluskit-quote-badge" data-tier={quote.quoteTier}>{quote.quoteTier===1?'直投该问题':'上下文锚点'}</span>
+    <Button size="sm" className="cluskit-task-pill-close" aria-label="取消引用回复" disabled={busy} onClick={()=>{setQuote(undefined);window.dispatchEvent(new CustomEvent('cluskit-ui:quote-cleared'))}}>
+     <IconCloseOutlineRegular size={12}/>
+    </Button>
+   </span>:target?<span className="cluskit-task-pill">
     <span>{task?`续办目标：@${taskName(task)}`:'引用「任务已不可用」'}</span>
     <Button size="sm" className="cluskit-task-pill-close" aria-label="取消引用" disabled={busy} onClick={()=>setTarget(undefined)}>
      <IconCloseOutlineRegular size={12}/>
     </Button>
-   </span>
+   </span>:null}
   </div>:undefined
 
   const editor=props.keyboard?.editor??null
@@ -334,7 +422,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
     stop={undefined}
     retry={undefined}
     {...(accessory?{accessory}:{})}
-    placeholder="向运维助手发送消息"
+    placeholder="发消息或创建任务，/ 调用指令，@ 文件、资产或任务"
    />
   </div>
  }

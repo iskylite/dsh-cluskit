@@ -17,11 +17,10 @@ export class ActionTaskRequests {
  }
  reset(){this.requests.clear()}
 }
-export function actionCancelRequest(requests:ActionTaskRequests,cas:Omit<OwnerActionCAS,'requestKey'>,operationId:string,confirmationPhase:1|2){
- const first=requests.prepare('cancel:'+operationId+':1','cancelAction',{...cas,operationId,confirmationPhase:1})
- if(confirmationPhase===1)return first
- const {requestKey:_,...reviewed}=first
- return requests.prepare('cancel:'+operationId+':2','cancelAction',{...reviewed,confirmationPhase:2})
+export function actionCancelRequest(requests:ActionTaskRequests,cas:Omit<OwnerActionCAS,'requestKey'>,operationId:string){
+ // V2: one explicit owner confirmation. The server auto-pauses a running task
+ // and keeps the hold until a verified remote exit; there is no second round.
+ return requests.prepare('cancel:'+operationId+':1','cancelAction',{...cas,operationId,confirmationPhase:1})
 }
 export function actionTaskCas(state:ActionAuthorityState,sessionId:string,taskId:string):Omit<OwnerActionCAS,'requestKey'>{
  const task=state.tasks.find(task=>task.id===taskId)
@@ -60,7 +59,7 @@ export function actionReviewCardRequest(state:ActionAuthorityState,sessionId:str
  }
  return {sessionId,action:'cluskit.action.review' as const,taskId,reviewId:review.reviewId}
 }
-export function actionWorkScopeText(quote:unknown,benchmark:boolean){return typeof quote==='string'?quote:benchmark?'基准专用范围':'类型化工作范围'}
+export function actionWorkScopeText(quote:unknown,benchmark:boolean){return typeof quote==='string'?quote:benchmark?'基准专用范围':'操作授权范围'}
 export function actionReservationEvidence(reservation:ActionAuthorityState['reservations'][number]){
  const verification=reservation.verification
  return verification?.available&&verification.ready?[...verification.evidenceRefs]:[]

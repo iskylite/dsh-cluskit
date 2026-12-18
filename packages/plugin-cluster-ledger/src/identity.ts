@@ -44,6 +44,7 @@ export interface ManualAsset {
   hardware?: { serial?: string; systemUuid?: string; permanentMac?: string }
 }
 type ProofKind = 'serial' | 'system_uuid' | 'ethernet_mac'
+type PrimaryKind = ProofKind | 'unknown'
 type Proof = { kind: ProofKind; value: string; paired: boolean }
 type Normalized = {
   channel: DiscoveryChannel; sampledAt: number; kind: 'node' | 'switch'
@@ -54,6 +55,10 @@ type Normalized = {
 type CandidateEvidence = {
   kind: Normalized['kind']; samples: Normalized[]; observationIds: string[]; proofs: Proof[]
   observedSerial: string[]; observedUuid: string[]; observedMac: string[]; reason: string | null; deferredReason?: string
+  /** V2: the admissible identity chosen by the SN -> UUID -> first physical MAC ladder. Absent on legacy rows. */
+  primary?: Proof | null
+  /** V2: serials that were duplicated across candidates and therefore were not used as identity keys. */
+  ambiguousSerials?: string[]
 }
 type CandidateState = 'ready' | 'conflict' | 'admitted' | 'deferred'
 type AdmissionRow = { candidateId: string; status: CandidateState; objectRef: string | null; reason: string | null }
@@ -68,6 +73,8 @@ const cap = 4096
 const fail = (code: string): never => { throw new Error(code) }
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const unique = <T>(items: T[]) => [...new Set(items)].sort()
+/** Preserve the hardware's natural port order; sorting would silently pick another NIC. */
+const orderedUnique = <T>(items: T[]) => [...new Set(items)]
 function text(v: unknown, limit: number) {
   if (typeof v !== 'string' || /[\x00-\x1f\x7f]/u.test(v)) return null
   const s = v.trim()
@@ -127,7 +134,7 @@ function normalize(o: DiscoverySample): Normalized {
     hostname: h && /^[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(h) ? h : null,
     address: address && isIP(address) !== 0 ? address.toLowerCase() : null,
     serial: canonicalSerial(o.serial), uuid: canonicalUuid(o.systemUuid),
-    macs: unique([o.permanentMac, ...o.permanentMacs ?? []].map(canonicalPermanentMac).filter(x => x !== null)),
+    macs: orderedUnique([o.permanentMac, ...o.permanentMacs ?? []].map(canonicalPermanentMac).filter((x): x is string => x !== null)),
     correlation: o.deviceCorrelation === undefined ? null : publicId(o.deviceCorrelation),
     sourceKey: o.sourceKey === undefined ? null : publicId(o.sourceKey),
     health: o.health ?? null, details,
@@ -139,34 +146,44 @@ function paired(rows: Normalized[], has: (o: Normalized) => boolean) {
 function evidence(samples: Normalized[], observationIds: string[]): CandidateEvidence {
   const observedSerial = unique(samples.flatMap(o => o.serial ? [o.serial] : []))
   const observedUuid = unique(samples.flatMap(o => o.uuid ? [o.uuid] : []))
-  const observedMac = unique(samples.flatMap(o => o.macs))
-  const sharedMac = observedMac.filter(value => paired(samples, o => o.macs.includes(value)))
-  const macAnchor = sharedMac.length === 1 ? sharedMac[0] : undefined
+  // V2 keeps the physical port order from the sample: the first valid entry is the third tier identity.
+  const observedMac = orderedUnique(samples.flatMap(o => o.macs))
   const proofs: Proof[] = [
     ...observedSerial.map(value => ({ kind: 'serial' as const, value, paired: paired(samples, o => o.serial === value) })),
-    ...observedUuid.filter(value => paired(samples, o => o.uuid === value)).map(value => ({ kind: 'system_uuid' as const, value, paired: true })),
-    ...observedMac.map(value => ({ kind: 'ethernet_mac' as const, value, paired: value === macAnchor }))
-      .sort((a, b) => Number(b.paired) - Number(a.paired)),
+    ...observedUuid.map(value => ({ kind: 'system_uuid' as const, value, paired: paired(samples, o => o.uuid === value) })),
+    ...observedMac.map(value => ({ kind: 'ethernet_mac' as const, value, paired: paired(samples, o => o.macs.includes(value)) })),
   ]
   return { kind: samples[0]!.kind, samples, observationIds, proofs, observedSerial, observedUuid, observedMac,
     reason: observedSerial.length > 1 ? 'serial_conflict' : observedUuid.length > 1 ? 'uuid_conflict' : null }
 }
 function group(samples: Normalized[], batchId: string): CandidateEvidence[] {
-  // Group only by an observed trustworthy chassis serial OR a trusted provider correlation id.
+  // V2 groups across samples by chassis serial, system UUID, first physical ethernet MAC or a
+  // trusted provider correlation. Never by IP or hostname. A shared serial does not merge
+  // devices whose UUID or first physical MAC contradicts it (vendor duplicate SN fallback).
   const parent = samples.map((_, i) => i)
   const root = (i: number): number => {
     while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]! }
     return i
   }
-  const prior = new Map<string, number>()
+  const union = (a: number, b: number) => { const ra = root(a), rb = root(b); if (ra !== rb) parent[rb] = ra }
+  for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
+    const a = samples[i]!, b = samples[j]!
+    if (a.kind !== b.kind) continue
+    const sameUuid = !!a.uuid && a.uuid === b.uuid
+    const sameMac = !!a.macs[0] && a.macs[0] === b.macs[0]
+    if (sameUuid || sameMac) { union(i, j); continue }
+    const sameSerial = !!a.serial && a.serial === b.serial
+    const uuidConflict = !!a.uuid && !!b.uuid && a.uuid !== b.uuid
+    const macConflict = !!a.macs[0] && !!b.macs[0] && a.macs[0] !== b.macs[0]
+    if (sameSerial && !uuidConflict && !macConflict) union(i, j)
+  }
+  const correlated = new Map<string, number>()
   samples.forEach((o, index) => {
-    const keys = [o.serial && `${o.kind}:serial:${o.serial}`,
-      o.sourceKey && o.correlation && JSON.stringify([o.kind, o.sourceKey, 'paired-provider', o.correlation])]
-    for (const k of keys) if (k) {
-      const first = prior.get(k)
-      if (first !== undefined) parent[root(index)] = root(first)
-      else prior.set(k, index)
-    }
+    if (!o.sourceKey || !o.correlation) return
+    const key = JSON.stringify([o.kind, o.sourceKey, 'paired-provider', o.correlation])
+    const first = correlated.get(key)
+    if (first !== undefined) union(index, first)
+    else correlated.set(key, index)
   })
   const groups = new Map<number, { samples: Normalized[]; ids: string[] }>()
   samples.forEach((sample, index) => {
@@ -176,15 +193,38 @@ function group(samples: Normalized[], batchId: string): CandidateEvidence[] {
   return [...groups.values()].map(g => evidence(g.samples, g.ids))
 }
 const observationId = (batchId: string, o: Normalized) => 'obs:' + hash([batchId, o])
-function selectProof(e: CandidateEvidence) { return e.proofs.find(p => p.kind !== 'ethernet_mac' || p.paired) }
+/** Legacy (pre-V2) candidates only trusted serials and cross-channel corroborated UUID/MAC proofs. */
+function legacySelectProof(e: CandidateEvidence) { return e.proofs.find(p => p.kind !== 'ethernet_mac' || p.paired) }
+/** The proof that may authorize admission: V2 rows carry it explicitly; old rows use the legacy rule. */
+function admittedProof(e: CandidateEvidence) { return e.primary !== undefined ? (e.primary ?? undefined) : legacySelectProof(e) }
+export interface IdentityEvidence {
+  observedSerial?: readonly string[]; observedUuid?: readonly string[]; observedMac?: readonly string[]
+  reason?: string | null; primary?: { kind: string; value: string } | null
+  proofs?: readonly { kind: string; value: string }[]
+}
+/** V2: any ONE valid tier (SN, mainboard UUID or first physical permanent MAC) is admissible. */
+export function hasAdmissibleIdentity(e: IdentityEvidence | null | undefined): boolean
+/** V2: the same rule over already persisted aliases, for pending_identity lifecycle promotion. */
+export function hasAdmissibleIdentity(d: Tx, ref: string): boolean
+export function hasAdmissibleIdentity(first: IdentityEvidence | Tx | null | undefined, ref?: string): boolean {
+  if (typeof ref === 'string') return hasAdmissibleAssetIdentity(first as Tx, ref)
+  const e = first as IdentityEvidence | null | undefined
+  if (!e || e.reason) return false
+  if (e.primary !== undefined) return e.primary !== null
+  if ((e.observedSerial?.length ?? 0) + (e.observedUuid?.length ?? 0) + (e.observedMac?.length ?? 0) > 0) return true
+  return (e.proofs ?? []).some(p => p.kind === 'serial' || p.kind === 'system_uuid' || p.kind === 'ethernet_mac')
+}
+export function hasAdmissibleAssetIdentity(d: Tx, ref: string): boolean {
+  return !!d.prepare(`SELECT 1 FROM discovery_identity_aliases WHERE object_ref=?
+    AND alias_kind IN ('serial','system_uuid','ethernet_mac') AND length(trim(alias_value))>0 LIMIT 1`).get(ref)
+}
 /** 硬件三元组完备：整机 SN、系统 UUID、永久 MAC 三证齐全（只认规范化后的强身份）。 */
 export function triadComplete(e: Pick<CandidateEvidence,'observedSerial'|'observedUuid'|'observedMac'> & {samples?: readonly {channel:string}[]}) {
  const both = !e.samples || (e.samples.some(s => s.channel === 'inband_ssh') && e.samples.some(s => s.channel === 'outband_redfish'))
  return both && e.observedSerial.length > 0 && e.observedUuid.length > 0 && e.observedMac.length > 0
 }
-function promoteIdentity(tx: Tx, ref: string, e: CandidateEvidence, now: number) {
- const kinds = new Set(tx.prepare('SELECT alias_kind FROM discovery_identity_aliases WHERE object_ref=?').all(ref).map(x => String(x.alias_kind)))
- if (!(kinds.has('serial') && kinds.has('system_uuid') && kinds.has('ethernet_mac'))) return
+function promoteIdentity(tx: Tx, ref: string, now: number) {
+ if (!hasAdmissibleAssetIdentity(tx, ref)) return
  const a = tx.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(ref)
  if (!a || a.lifecycle_state !== 'pending_identity') return
  const rev = Number(a.revision) + 1
@@ -192,38 +232,18 @@ function promoteIdentity(tx: Tx, ref: string, e: CandidateEvidence, now: number)
  tx.prepare("INSERT INTO asset_transitions(transition_id,object_ref,lifecycle_state,health,sampled_at,recorded_at) VALUES(?,?,'pending_debug','unknown',?,?)").run(randomUUID(), ref, now, now)
  tx.prepare("INSERT INTO asset_lifecycle_receipts(receipt_id,object_ref,from_state,to_state,reason,request_key,evidence_ref,created_at) VALUES(?,?,'pending_identity','pending_debug','identity_replenished',?,NULL,?)").run(randomUUID(), ref, 'identity-replenish:' + randomUUID(), now)
 }
-function agreesAtEndpoint(tx: Tx, ref: string, samples: Normalized[]) {
-  // A replaceable NIC can only corroborate an alias at a separately verified unchanged endpoint.
-  const known = new Map<string, string | undefined>()
-  const find = tx.prepare(`SELECT json_extract(payload_json,'$.address') AS address FROM discovery_observations
-    WHERE object_ref=? AND channel=? AND json_extract(payload_json,'$.sourceKey')=?
-      AND json_type(payload_json,'$.address')='text' ORDER BY sampled_at DESC,received_at DESC LIMIT 1`)
-  let matches = false
-  for (const p of samples) if (p.sourceKey && p.address) {
-    const key = JSON.stringify([p.sourceKey, p.channel])
-    if (!known.has(key)) known.set(key, find.get(ref, p.channel, p.sourceKey)?.address as string | undefined)
-    const address = known.get(key)
-    if (address !== undefined && address !== p.address) return false
-    matches ||= address === p.address
-  }
-  return matches
-}
 function decision(tx: Tx, e: CandidateEvidence) {
   const blocked = (reason: string, ref: string | null = null) => ({ ref, reason })
   if (e.reason) return blocked(e.reason)
-  const refs = new Set<string>(), provenRefs = new Set<string>()
+  const refs = new Set<string>()
   const alias = tx.prepare('SELECT object_ref FROM discovery_identity_aliases WHERE alias_kind=? AND alias_value=?')
   for (const p of e.proofs) {
     const owner = alias.get(p.kind, p.value)
-    if (owner) {
-      refs.add(String(owner.object_ref))
-      if (p.kind !== 'ethernet_mac') provenRefs.add(String(owner.object_ref))
-    }
+    if (owner) refs.add(String(owner.object_ref))
   }
   if (refs.size > 1) return blocked('cross_asset_identity_conflict')
   const ref = [...refs][0]
-  // A one-sided UUID is not an admission or positive match, but can contradict an
-  // already corroborated alias belonging to a different serial/MAC-backed candidate.
+  // Legacy evidence kept one-sided UUIDs out of proofs; they still contradict another owner.
   for (const uuid of e.observedUuid) {
     const owner = alias.get('system_uuid', uuid)
     if (owner && owner.object_ref !== ref) return blocked('cross_asset_identity_conflict', String(owner.object_ref))
@@ -235,47 +255,18 @@ function decision(tx: Tx, e: CandidateEvidence) {
   const aliases = tx.prepare('SELECT alias_kind,alias_value FROM discovery_identity_aliases WHERE object_ref=?').all(ref)
   if (e.observedSerial.length && aliases.some(a => a.alias_kind === 'serial' && !e.observedSerial.includes(String(a.alias_value)))) return blocked('serial_conflict', ref)
   if (e.observedUuid.length && aliases.some(a => a.alias_kind === 'system_uuid' && !e.observedUuid.includes(String(a.alias_value)))) return blocked('uuid_conflict', ref)
-  if (!provenRefs.has(ref)) {
-    const hasPairedMac = e.proofs.some(p => p.kind === 'ethernet_mac' && p.paired && alias.get(p.kind, p.value)?.object_ref === ref)
-    if (!hasPairedMac || !agreesAtEndpoint(tx, ref, e.samples)) return blocked('mac_anchor_review_required', ref)
-  }
   return { ref, reason: null }
 }
-function link(tx: Tx, ref: string, e: CandidateEvidence, now: number) {
-  // When both scans separately proved the same chassis serial, an earlier bound reading
-  // from the other channel can corroborate an identity observed in the current batch.
-  // Keep these optional proofs out of the matcher: historical facts can strengthen an
-  // already matched chassis but cannot decide which asset an otherwise unknown device is.
-  const proofs = [...e.proofs]
-  const serial = e.observedSerial[0]
-  if (serial && e.observedUuid.length === 1 && !proofs.some(p => p.kind === 'system_uuid')) {
-    const storedSerial = tx.prepare("SELECT 1 FROM discovery_identity_aliases WHERE object_ref=? AND alias_kind='serial' AND alias_value=?").get(ref, serial)
-    if (storedSerial) {
-      const targetUuid = e.observedUuid[0]!
-      const recent = tx.prepare(`SELECT channel,payload_json FROM discovery_observations
-        WHERE observation_id IN (
-          SELECT observation_id FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' ORDER BY sampled_at DESC,received_at DESC LIMIT 1
-        ) OR observation_id IN (
-          SELECT observation_id FROM discovery_observations WHERE object_ref=? AND channel='outband_redfish' ORDER BY sampled_at DESC,received_at DESC LIMIT 1
-        )`).all(ref, ref)
-      if (recent.some(row => {
-        const old = JSON.parse(String(row.payload_json)) as Normalized
-        return old.serial === serial && old.uuid === targetUuid &&
-          e.samples.some(o => o.channel !== row.channel && o.serial === serial && o.uuid === targetUuid)
-      })) {
-        const owner = tx.prepare("SELECT object_ref FROM discovery_identity_aliases WHERE alias_kind='system_uuid' AND alias_value=?").get(targetUuid)
-        // Another chassis owns the offered UUID: never attach it to this chassis.
-        if (!owner || owner.object_ref === ref) proofs.push({ kind: 'system_uuid', value: targetUuid, paired: true })
-      }
-    }
-  }
-  for (const p of proofs) {
-    if (p.kind === 'ethernet_mac' && !p.paired) continue
+function link(tx: Tx, ref: string, e: CandidateEvidence, now: number, opts: { macAliases?: boolean } = {}) {
+  // V2 trusts each canonical tier on its own: single-channel SN, one-sided UUID and the
+  // first physical permanent MAC all become aliases. Legacy manual-MAC review can opt out.
+  for (const p of e.proofs) {
+    if (p.kind === 'ethernet_mac' && opts.macAliases === false) continue
     const prior = tx.prepare('SELECT object_ref,paired FROM discovery_identity_aliases WHERE alias_kind=? AND alias_value=?').get(p.kind, p.value)
     if (prior && prior.object_ref !== ref) fail('cross_asset_identity_conflict')
     if (!prior) tx.prepare('INSERT INTO discovery_identity_aliases(alias_id,object_ref,alias_kind,alias_value,paired,created_at) VALUES(?,?,?,?,?,?)')
-      .run(randomUUID(), ref, p.kind, p.value, Number(p.paired), now)
-    else if (p.paired && prior.paired !== 1) tx.prepare('UPDATE discovery_identity_aliases SET paired=1 WHERE object_ref=? AND alias_kind=? AND alias_value=?').run(ref, p.kind, p.value)
+      .run(randomUUID(), ref, p.kind, p.value, 1, now)
+    else if (prior.paired !== 1) tx.prepare('UPDATE discovery_identity_aliases SET paired=1 WHERE object_ref=? AND alias_kind=? AND alias_value=?').run(ref, p.kind, p.value)
   }
   for (const id of e.observationIds) tx.prepare('UPDATE discovery_observations SET object_ref=? WHERE observation_id=? AND object_ref IS NULL').run(ref, id)
   const latest = e.samples.filter(o => o.health !== null).sort((a, b) =>
@@ -294,7 +285,7 @@ function display(e: CandidateEvidence) {
   const ordered = [...e.samples].sort((a, b) => b.sampledAt - a.sampledAt)
   return ordered.find(o => o.channel === 'inband_ssh' && o.hostname)?.hostname ??
     ordered.find(o => o.hostname)?.hostname ?? ordered.find(o => o.address)?.address ??
-    selectProof(e)?.value ?? 'Unknown hardware'
+    admittedProof(e)?.value ?? e.proofs[0]?.value ?? 'Unknown hardware'
 }
 function quarantined(tx: Tx) {
   return tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine !== 0
@@ -332,9 +323,9 @@ function manualMac(tx: Tx, row: ReturnType<typeof batchRows>[number], key: strin
   if (row.status !== 'deferred' || !canReviewMac(e)) return fail('manual_mac_review_ineligible')
   const match = decision(tx, { ...e, reason: null })
   if (match.ref || match.reason) return fail('manual_mac_review_conflict')
-  const ref = createAsset(tx, e.kind, display(e), 'manual', 'manual-mac:' + hash([key, candidateId]), why, now, candidateId)
+  const ref = createAsset(tx, e.kind, display(e), 'manual', 'manual-mac:' + hash([key, candidateId]), why, now, candidateId, 'pending_debug')
   insertManualAlias(tx, ref, now)
-  link(tx, ref, e, now)
+  link(tx, ref, e, now, { macAliases: false })
   // Mark the candidate resolved but do not use the reviewed NIC address as a ledger identity.
   const reviewed = { ...e, reason: null }
   delete reviewed.deferredReason
@@ -347,7 +338,7 @@ function batchRows(tx: Tx, id: string) {
   return tx.prepare('SELECT * FROM discovery_candidates WHERE batch_id=? ORDER BY candidate_id').all(id).map(r => ({
     candidateId: String(r.candidate_id), status: r.status as CandidateState,
     conflictAssetRef: r.conflict_asset_ref as string | null, objectRef: r.admitted_asset_ref as string | null,
-    primary: { kind: r.primary_identity_kind as ProofKind, value: String(r.primary_identity_value) },
+    primary: { kind: r.primary_identity_kind as PrimaryKind, value: String(r.primary_identity_value) },
     evidence: JSON.parse(String(r.payload_json)) as CandidateEvidence,
   }))
 }
@@ -370,6 +361,58 @@ function insertManualAlias(tx: Tx, ref: string, now: number) {
   tx.prepare("INSERT INTO discovery_identity_aliases(alias_id,object_ref,alias_kind,alias_value,created_at) VALUES(?,?,'manual_id',?,?)")
     .run(randomUUID(), ref, ref, now)
 }
+/**
+ * V2 identity ladder over the whole batch. A vendor duplicate SN is not an identity conflict:
+ * candidates fall back to a unique mainboard UUID and then to their first physical permanent MAC.
+ * Only samples with no valid tier, or with an identity that still collides after the fallback,
+ * are deferred/conflict.
+ */
+function resolveCandidates(candidates: CandidateEvidence[]) {
+  const serialOwners = new Map<string, CandidateEvidence[]>()
+  const uuidOwners = new Map<string, number>()
+  const firstMacOwners = new Map<string, number>()
+  for (const c of candidates) {
+    for (const s of c.observedSerial) {
+      const list = serialOwners.get(s)
+      if (list) list.push(c); else serialOwners.set(s, [c])
+    }
+    for (const u of c.observedUuid) uuidOwners.set(u, (uuidOwners.get(u) ?? 0) + 1)
+    const mac = c.observedMac[0]
+    if (mac) firstMacOwners.set(mac, (firstMacOwners.get(mac) ?? 0) + 1)
+  }
+  for (const c of candidates) {
+    const ambiguous = c.observedSerial.filter(s => (serialOwners.get(s)?.length ?? 0) > 1)
+    if (ambiguous.length) {
+      c.ambiguousSerials = ambiguous
+      const drop = new Set(ambiguous)
+      c.proofs = c.proofs.filter(p => !(p.kind === 'serial' && drop.has(p.value)))
+    }
+  }
+  for (const c of candidates) {
+    if (c.reason) { c.primary = null; continue }
+    const serial = c.observedSerial.length === 1 && !(c.ambiguousSerials?.length) ? c.observedSerial[0]! : null
+    const uuid = c.observedUuid.length === 1 && uuidOwners.get(c.observedUuid[0]!) === 1 ? c.observedUuid[0]! : null
+    const mac = c.observedMac[0] && firstMacOwners.get(c.observedMac[0]) === 1 ? c.observedMac[0] : null
+    if (serial) c.primary = { kind: 'serial', value: serial, paired: c.proofs.some(p => p.kind === 'serial' && p.value === serial && p.paired) }
+    else if (uuid) c.primary = { kind: 'system_uuid', value: uuid, paired: c.proofs.some(p => p.kind === 'system_uuid' && p.value === uuid && p.paired) }
+    else if (mac) c.primary = { kind: 'ethernet_mac', value: mac, paired: c.proofs.some(p => p.kind === 'ethernet_mac' && p.value === mac && p.paired) }
+    else {
+      c.primary = null
+      c.reason = c.observedSerial.length || c.observedUuid.length || c.observedMac.length
+        ? 'cross_candidate_identity_conflict' : 'identity_unavailable'
+    }
+  }
+  const owners = new Map<string, CandidateEvidence>()
+  for (const c of candidates) for (const p of c.proofs) {
+    const k = JSON.stringify([p.kind, p.value]), earlier = owners.get(k)
+    if (earlier && earlier !== c) {
+      earlier.reason ??= 'cross_candidate_identity_conflict'
+      c.reason ??= 'cross_candidate_identity_conflict'
+    }
+    owners.set(k, c)
+  }
+  for (const c of candidates) if (c.reason) c.primary = null
+}
 export class AssetIdentity {
   constructor(private readonly store: Store) {}
 
@@ -380,9 +423,14 @@ export class AssetIdentity {
     const batchId = publicId(input.batchId), now = stamp(input.receivedAt ?? Date.now())
     if (!Array.isArray(input.observations) || input.observations.length > cap) return fail('invalid_discovery_batch')
     const normalized = input.observations.map(normalize)
-    const samples = [...new Map(normalized.map(o => [JSON.stringify(o), o])).entries()]
-      .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, o]) => o)
-    const digest = hash(samples), prior = tx.prepare('SELECT input_digest FROM discovery_identity_batches WHERE batch_id=?').get(batchId)
+    // Keep the caller's observation order for hardware port order (first MAC), but hash a
+    // canonical order so the same batch may be retried in any order.
+    const samples = [...new Map(normalized.map(o => [JSON.stringify(o), o])).values()]
+    const canonical = [...samples].sort((a, b) => {
+      const x = JSON.stringify(a), y = JSON.stringify(b)
+      return x < y ? -1 : x > y ? 1 : 0
+    })
+    const digest = hash(canonical), prior = tx.prepare('SELECT input_digest FROM discovery_identity_batches WHERE batch_id=?').get(batchId)
     if (prior) {
       if (prior.input_digest !== digest) return fail('discovery_batch_conflict')
       return { batchId, observationCount: samples.length, candidateCount: batchRows(tx, batchId).length }
@@ -391,32 +439,21 @@ export class AssetIdentity {
     for (const o of samples) tx.prepare(`INSERT INTO discovery_observations(observation_id,channel,sampled_at,received_at,health,payload_json)
       VALUES(?,?,?,?,?,?)`).run(observationId(batchId, o), o.channel, o.sampledAt, now, o.health, JSON.stringify(o))
     const candidates = group(samples, batchId)
-    // Two independent subgroups may carry the same purported alias. Do not merge via a shared NIC or
-    // let a later candidate overwrite an earlier one. Duplicate hard proof needs human review.
-    const owners = new Map<string, CandidateEvidence>()
-    for (const c of candidates) for (const proof of c.proofs) {
-      const k = JSON.stringify([proof.kind, proof.value]), earlier = owners.get(k)
-      if (earlier && earlier !== c &&
-        (proof.kind !== 'ethernet_mac' || (c.observedSerial.length > 0 && earlier.observedSerial.length > 0) || proof.paired)) {
-        earlier.reason ??= 'cross_candidate_identity_conflict'
-        c.reason ??= 'cross_candidate_identity_conflict'
-      }
-      owners.set(k, c)
-    }
+    resolveCandidates(candidates)
     const allowEnrichment = input.allowEnrichment !== false && !quarantined(tx)
     let candidateCount = 0
     for (const c of candidates) {
-      const best = selectProof(c), primary = best ?? c.proofs[0]
-      // A MAC satisfying the physical/permanent checks may be reviewed manually, but is not a bound alias.
-      if (!primary) continue
+      const primary: { kind: PrimaryKind; value: string } = c.primary ?? c.proofs[0] ??
+        { kind: 'unknown', value: 'unidentified:' + hash(c.observationIds) }
       const match = decision(tx, c)
       c.reason ??= match.reason
-      if (!best && !c.reason) c.reason = 'mac_review_required'
-      let state: CandidateState = best ? (c.reason ? 'conflict' : 'ready') : 'deferred'
+      let state: CandidateState = c.reason
+        ? (c.reason === 'identity_unavailable' ? 'deferred' : 'conflict')
+        : c.primary ? 'ready' : 'deferred'
       let attached: string | null = null
       if (state === 'ready' && match.ref && allowEnrichment) {
         link(tx, match.ref, c, now)
-        promoteIdentity(tx, match.ref, c, now)
+        promoteIdentity(tx, match.ref, now)
         attached = match.ref; state = 'admitted'
       }
       const id = 'candidate:' + hash([batchId, c.kind, primary, c.observationIds])
@@ -433,7 +470,17 @@ export class AssetIdentity {
     return this.store.readTx(tx => {
       const batch = tx.prepare('SELECT received_at FROM discovery_identity_batches WHERE batch_id=?').get(id) ?? fail('unknown_discovery_batch')
       const rows = batchRows(tx, id)
+      const forceEligible = (r: ReturnType<typeof batchRows>[number]) => r.status === 'deferred' && canReviewMac(r.evidence)
+      const ready = rows.filter(r => r.status === 'ready'), unselected = rows.filter(r => r.status === 'ready' || r.status === 'conflict')
+      const deferred = rows.filter(r => r.status === 'deferred'), force = rows.filter(forceEligible)
       return { batchId: id, receivedAt: Number(batch.received_at), previewDigest: batchDigest(id, rows),
+        suitableIds: ready.map(r => r.candidateId),
+        forceEligibleIds: force.map(r => r.candidateId),
+        unselectedIds: unselected.map(r => r.candidateId),
+        deferredIds: deferred.map(r => r.candidateId),
+        counts: { total: rows.length, ready: ready.length, conflict: rows.filter(r => r.status === 'conflict').length,
+          admitted: rows.filter(r => r.status === 'admitted').length, deferred: deferred.length,
+          unselected: unselected.length, forceEligible: force.length },
         items: rows.map(r => ({
           candidateId: r.candidateId, status: r.status, primary: r.primary, objectRef: r.objectRef,
           conflictAssetRef: r.conflictAssetRef, kind: r.evidence.kind, displayName: display(r.evidence),
@@ -454,7 +501,7 @@ export class AssetIdentity {
       const selected = selection(tx, id, input.previewDigest, ids)
       const results: AdmissionRow[] = []
       for (const row of selected) {
-        const e = row.evidence, best = selectProof(e)
+        const e = row.evidence, best = admittedProof(e)
         if (input.force && row.status !== 'ready') {
           const objectRef = manualMac(tx, row, key, why, now)
           results.push({ candidateId: row.candidateId, status: 'admitted', objectRef, reason: null })
@@ -473,10 +520,10 @@ export class AssetIdentity {
           continue
         }
         const receiptKey = 'admission:' + hash([key, row.candidateId])
-        const landing: LandingState = triadComplete(e) ? 'pending_debug' : (e.samples.length > 0 && e.samples.every(s => s.channel === 'outband_redfish') ? 'pending_identity' : 'pending_review')
-        const ref = resolve.ref ?? createAsset(tx, e.kind, display(e), 'discovered', receiptKey, why, now, row.candidateId, landing)
+        // V2: one valid identity tier is enough; admitted nodes are immediately usable in pending_debug.
+        const ref = resolve.ref ?? createAsset(tx, e.kind, display(e), 'discovered', receiptKey, why, now, row.candidateId, 'pending_debug')
         link(tx, ref, e, now)
-        if (resolve.ref) promoteIdentity(tx, ref, e, now)
+        if (resolve.ref) promoteIdentity(tx, ref, now)
         tx.prepare("UPDATE discovery_candidates SET status='admitted',admitted_asset_ref=? WHERE candidate_id=?").run(ref, row.candidateId)
         results.push({ candidateId: row.candidateId, status: 'admitted', objectRef: ref, reason: null })
       }

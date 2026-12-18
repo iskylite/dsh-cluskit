@@ -1,0 +1,749 @@
+import {useCallback,useEffect,useMemo,useState} from 'react'
+import {
+ Button,Checkbox,IconChevronRightOutlineRegular,IconEditOutlineRegular,IconEyeOutlineRegular,IconPlusOutlineRegular,
+ IconRefreshOutlineRegular,IconSearchOutlineRegular,Input,Modal,SegmentedTabs,Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {DockCall,DockKind} from './dock-pages.tsx'
+import {DshSelect} from './dsh-select.tsx'
+import {ConfirmAction,OpsDisclosure} from './ops-content-controls.tsx'
+import {clusbenchRuncCatalog} from '../../plugin-cluskit-ops/src/config-template-catalog.ts'
+import {formatShortTime,healthZh,lifecycleZh,servingZh,taskStatusZh} from './plain-labels.ts'
+
+export interface LedgerNodeRow {
+ object_ref:string
+ kind?:string
+ display_name:string
+ lifecycle_state:string
+ health_state?:string|null
+ cluster_scope?:string|null
+ manual_owner?:string|null
+ manual_note?:string|null
+ health_sampled_at?:number|null
+ template_id?:string|null
+ template_label?:string|null
+ delivery?:string|null
+ serving?:string|null
+ inband_ip?:string|null
+ outband_ip?:string|null
+ cpu?:string|null
+ memory_kib?:number|null
+ serial?:string|null
+ uuid?:string|null
+ macs?:string[]
+ mac?:string|null
+ source?:string|null
+ sampled_at?:number|null
+ revision?:number
+ manual_fields?:string[]
+ field_conflicts?:{field:string;label:string;manual:string;observed:string}[]
+ double_slot_conflict?:boolean
+ field_conflict?:boolean
+ slot_conflict?:boolean
+ identity_conflict?:boolean
+ conflict_labels?:string[]
+ field_slots?:Record<string,{manual:string;observed:string;conflict:boolean}>
+ topology_edges?:TopologyEdgeRow[]
+ relations?:TopologyEdgeRow[]
+ topology?:{
+  parent_ref?:string|null;parent_name?:string|null;pod_ref?:string|null;cluster_ref?:string|null
+  parents?:TopologyEdgeRow[];components?:TopologyEdgeRow[];children?:TopologyEdgeRow[];edges?:TopologyEdgeRow[]
+ }
+ observed?:Record<string,string>
+ manual?:Record<string,string>
+}
+export interface TopologyEdgeRow {
+ relation_id?:string
+ relation_category?:string
+ relation_type?:string
+ parent_ref?:string
+ child_ref?:string
+ parent_name?:string|null
+ child_name?:string|null
+ parent_kind?:string|null
+ child_kind?:string|null
+ metadata_json?:string
+ revision?:number
+ updated_at?:number
+}
+export interface WorkingActivityItem {
+ source:string
+ id:string
+ targetRef:string|null
+ summary:string
+ status:string|null
+ timestamp:number
+}
+
+type LedgerViewMode='node'|'pod'|'topology'
+type DetailSubTab='overview'|'operations'|'incident_bench'|'tasks'
+type TemplateRow={templateId:string;version:number;name:string;description?:string;status:string;configBaselineSpecId:string;configBaselineVersion:number;performanceBaseline?:Record<string,unknown>;switches?:Record<string,unknown>}
+type BaselineRow={specId:string;version:number;name:string;description?:string;status:string;definition?:{entries:Record<string,unknown>[]}}
+type CatalogRow={domain:string;group:string;instance:string;capability:string;postaction:string;description?:string;fields?:{name:string;type:string;enumValues?:string[]}[]}
+type ConfigOverview={templates:TemplateRow[];baselines:BaselineRow[];catalog?:CatalogRow[];defaultStageSwitches?:Record<string,unknown>}
+type ConfigDiffRow={instance:string;domain?:string;group?:string;capability?:string;postaction?:string;expected?:unknown;observed?:unknown;status?:string}
+type AssetConfigView={binding?:{templateId:string;templateVersion:number}|null;bindingScope?:string;bindingTarget?:string|null;effectiveTemplate?:{templateId:string;templateVersion:number}|null;baseline?:BaselineRow|null;rows?:ConfigDiffRow[];summary?:{total?:number;matched?:number;different?:number;missing?:number}|null;observation?:{sampledAt?:number;source?:string}|null}
+
+const sourceLabel:Record<string,string>={
+ config_observations:'配置核查',
+ ops_operations:'设备操作',
+ asset_transitions:'生命周期变更',
+ incidents:'故障事件',
+ nhc_observations:'健康复检 (NHC)',
+ benchmark_runs:'基准压测',
+ physical_holds:'物理锁状态',
+ tasks:'关联任务',
+}
+const edgeTypeLabel:Record<string,string>={
+ physical_parent:'结构归属',physical_component:'物理组件',located_in:'所在位置',depends_on:'依赖',connected_to:'连接',
+}
+const lifecycleTone=(state:string):'success'|'warning'|'danger'|'info'|'neutral'=>
+ state==='in_service'?'success':state==='maintenance'?'danger':state==='pending_debug'||state==='pending_review'?'warning':state==='debugging'?'info':'neutral'
+const healthTone=(state?:string|null):'success'|'warning'|'danger'|'neutral'=>
+ state==='healthy'?'success':state==='degraded'?'warning':state==='unhealthy'?'danger':'neutral'
+const fmtMemory=(kib?:number|null)=>kib&&kib>0?`${(kib/1048576).toFixed(1)} GiB`:'—'
+const fmtData=(v:unknown):string=>{
+ if(v===null||v===undefined||v==='')return '空'
+ if(typeof v==='string'||typeof v==='number'||typeof v==='boolean')return String(v)
+ try{return JSON.stringify(v)}catch{return String(v)}
+}
+const effectOf=(postaction?:string)=>postaction==='RESET'?'仅复位 BMC':postaction==='REBOOT'?'需重启主机':postaction==='NONE'?'即时更新':postaction??'—'
+const statusZh=(status?:string)=>status==='match'?'一致':status==='different'?'有差异':status==='missing'?'缺测':status??'—'
+
+function primaryHardwareTier(n:LedgerNodeRow){
+ if(n.serial)return {tier:'梯队 1 · 主板 SN',value:n.serial}
+ if(n.uuid)return {tier:'梯队 2 · 主板 UUID',value:n.uuid.slice(0,18)+'…'}
+ if(n.macs?.length)return {tier:'梯队 3 · 首物理 MAC',value:n.macs[0]!}
+ return {tier:'缺少有效物理标识',value:'缺 SN / UUID / 物理 MAC'}
+}
+/** 右侧栏「资源台账」（cluskit-resource-ledger · SVG 05）：统一资源台账全生命周期 + 单节点 4 子 Tab。 */
+export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:AbortSignal;sessionId:string};navigate?:(taskId:string,page:DockKind)=>void}){
+ const [nodes,setNodes]=useState<LedgerNodeRow[]>([])
+ const [topology,setTopology]=useState<TopologyEdgeRow[]>([])
+ const [selected,setSelected]=useState<string>('')
+ const [selectedIds,setSelectedIds]=useState<string[]>([])
+ const [activity,setActivity]=useState<WorkingActivityItem[]>([])
+ const [viewMode,setViewMode]=useState<LedgerViewMode>('node')
+ const [subTab,setSubTab]=useState<DetailSubTab>('overview')
+ const [query,setQuery]=useState('')
+ const [statusFilter,setStatusFilter]=useState('all')
+ const [missingFilter,setMissingFilter]=useState('all')
+ const [owner,setOwner]=useState('')
+ const [note,setNote]=useState('')
+ const [notice,setNotice]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [generation,setGeneration]=useState(1)
+ const [bindTarget,setBindTarget]=useState<string|null>(null)
+ const [configState,setConfigState]=useState<ConfigOverview|null>(null)
+ const [assetConfig,setAssetConfig]=useState<AssetConfigView|null>(null)
+ const [templateValue,setTemplateValue]=useState('')
+ const [manualOpen,setManualOpen]=useState(false)
+ const [manualName,setManualName]=useState('')
+ const [manualAddress,setManualAddress]=useState('')
+ const [manualSerial,setManualSerial]=useState('')
+ const [manualMac,setManualMac]=useState('')
+ const [manualNote,setManualNote]=useState('')
+ const [editOpen,setEditOpen]=useState(false)
+ const [editName,setEditName]=useState('')
+ const [editAddress,setEditAddress]=useState('')
+ const [editSerial,setEditSerial]=useState('')
+ const [editUuid,setEditUuid]=useState('')
+ const [editMac,setEditMac]=useState('')
+ const [editScope,setEditScope]=useState('')
+ const [csvOpen,setCsvOpen]=useState(false)
+
+ const load=useCallback(async(objectRef?:string)=>{
+  try{
+   const res=await b.call<{nodes:LedgerNodeRow[];activity:WorkingActivityItem[];topology?:TopologyEdgeRow[];recoveryGeneration?:number}>('cluskit.ui/ledgerNodes',{sessionId:b.sessionId,...(objectRef?{objectRef}:{})},b.signal)
+   setNodes(res.nodes)
+   setTopology(res.topology??[])
+   setActivity(res.activity)
+   if(typeof res.recoveryGeneration==='number')setGeneration(res.recoveryGeneration)
+  }catch{
+   setNodes([]);setTopology([]);setActivity([])
+  }
+ },[b])
+
+ useEffect(()=>{void load(selected||undefined)},[load,selected])
+
+ const chosen=nodes.find(n=>n.object_ref===selected)
+ useEffect(()=>{
+  if(!chosen)return
+  setOwner(chosen.manual_owner??'');setNote(chosen.manual_note??'')
+  setEditName(chosen.display_name??'');setEditAddress(chosen.outband_ip??'')
+  setEditSerial(chosen.serial??'');setEditUuid(chosen.uuid??'');setEditMac((chosen.macs??[]).join(','));setEditScope(chosen.cluster_scope??'')
+ },[chosen?.object_ref])
+
+ const loadBinding=useCallback(async(target:string|null,nodeRef:string)=>{
+  if(!target)return
+  try{
+   const state=await b.call<ConfigOverview>('cluskit.ui/configTemplatesState',{},b.signal)
+   setConfigState(state)
+   if(nodeRef){
+    try{setAssetConfig(await b.call<AssetConfigView>('cluskit.ui/configAssetView',{objectRef:nodeRef},b.signal))}
+    catch{setAssetConfig(null)}
+   }else setAssetConfig(null)
+  }catch{
+   setConfigState(null);setAssetConfig(null)
+  }
+ },[b])
+
+ useEffect(()=>{
+  if(!bindTarget){setConfigState(null);setAssetConfig(null);return}
+  const nodeRef=bindTarget==='__batch__'?'':bindTarget
+  void loadBinding(bindTarget,nodeRef)
+ },[bindTarget,loadBinding])
+
+ useEffect(()=>{if(chosen)void loadBinding(chosen.object_ref,chosen.object_ref)},[chosen?.object_ref,loadBinding])
+
+ const visibleNodes=useMemo(()=>{
+  const q=query.trim().toLowerCase()
+  return nodes.filter(n=>{
+   const kind=n.kind??'node'
+   if(viewMode==='node'&&kind!=='node')return false
+   if(viewMode==='pod'&&kind!=='pod')return false
+   if(statusFilter!=='all'&&n.lifecycle_state!==statusFilter)return false
+   if(missingFilter==='no_outband'&&n.outband_ip)return false
+   if(missingFilter==='no_template'&&n.template_label)return false
+   if(missingFilter==='unhealthy'&&n.health_state==='healthy')return false
+   if(missingFilter==='missing_id'&&primaryHardwareTier(n).tier!=='缺少有效物理标识')return false
+   if(!q)return true
+   const hay=[n.display_name,n.object_ref,n.inband_ip,n.outband_ip,n.serial,n.uuid,n.mac,...(n.macs??[]),n.cluster_scope,n.template_label].filter(Boolean).join(' ').toLowerCase()
+   return hay.includes(q)
+  })
+ },[nodes,viewMode,statusFilter,missingFilter,query])
+
+ const save=async(extra?:Partial<Record<'display_name'|'address'|'serial'|'uuid'|'mac'|'cluster_scope',string>>)=>{
+  if(!chosen)return
+  const sessionId=b.sessionId,objectRef=chosen.object_ref
+  setBusy(true);setNotice('')
+  try{
+   await b.call('cluskit.ui/saveLedgerNode',{sessionId,objectRef,manual_owner:owner,manual_note:note,display_name:extra?.display_name??editName,address:extra?.address??editAddress,serial:extra?.serial??editSerial,uuid:extra?.uuid??editUuid,mac:extra?.mac??editMac,cluster_scope:extra?.cluster_scope??editScope},b.signal)
+   setNotice('已保存资产台账字段（手工录入已标记并记审计日志）。')
+   setEditOpen(false)
+   await load(objectRef)
+  }catch(e){
+   const code=e instanceof Error?e.message:''
+   setNotice(code==='invalid_ledger_field_value'?'字段格式无效，请检查 MAC/UUID 或长度后重试。':'保存失败，请核对字段后重试。')
+  }finally{setBusy(false)}
+ }
+
+ const resolveConflict=async(field:string,observed:string)=>{
+  const key=field==='address'?'address':field==='inband_ip'?'inband_ip':field==='serial'?'serial':field==='uuid'?'uuid':field==='mac'?'mac':'cluster_scope'
+  await save({[key]:observed})
+ }
+
+ const manualRegister=async()=>{
+  if(!manualName.trim()||busy)return
+  setBusy(true);setNotice('')
+  try{
+   await b.call('cluskit.ledger/manualRegister',{requestKey:'manual-ledger:'+crypto.randomUUID(),asset:{kind:'node',displayName:manualName.trim(),...(manualAddress.trim()?{address:manualAddress.trim()}:{}),...(manualSerial.trim()||manualMac.trim()?{hardware:{...(manualSerial.trim()?{serial:manualSerial.trim()}:{}),...(manualMac.trim()?{permanentMac:manualMac.trim()}:{})}}:{})},reason:manualNote.trim()||'统一资源台账手工录入'},b.signal)
+   setManualOpen(false);setManualName('');setManualAddress('');setManualSerial('');setManualMac('');setManualNote('')
+   setNotice('已手工录入资产并进入资源台账。')
+   await load(selected||undefined)
+  }catch{
+   setNotice('手工录入未完成，请检查名称、地址与硬件标识。')
+  }finally{setBusy(false)}
+ }
+
+ const discoverNew=()=>{
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:'发现新设备并纳入统一资源台账：请发起一次性只读发现。'}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:b.sessionId}))
+ }
+
+ const sendToAssistant=()=>{
+  const names=selectedIds.map(id=>nodes.find(n=>n.object_ref===id)?.display_name).filter((x):x is string=>!!x)
+  if(!names.length)return
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请对以下资产发起只读检查：${names.map(n=>'@'+n).join(' ')}`}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:b.sessionId}))
+ }
+
+ const bindTemplate=async(tid:string,version:number,targets:string[])=>{
+  if(!targets.length)return
+  setBusy(true);setNotice('')
+  try{
+   for(const ref of targets)await b.call('cluskit.ui/configAssetBindTemplate',{objectRef:ref,templateId:tid,templateVersion:version},b.signal)
+   setNotice(`已绑定模板 ${tid} v${version} 到 ${targets.length} 个资产。`)
+   await load(selected||undefined)
+   if(selected&&targets.includes(selected))await loadBinding(selected,selected)
+  }catch{
+   setNotice('模板绑定未完成，请确认模板已发布且节点存在。')
+  }finally{setBusy(false)}
+ }
+ const chooseTemplate=(value:string)=>{
+  setTemplateValue(value)
+  const [tid,ver]=value.split('@')
+  if(!tid||!ver)return
+  const targets=bindTarget==='__batch__'?selectedIds:bindTarget?[bindTarget]:[]
+  void bindTemplate(tid,Number(ver),targets)
+ }
+
+ const singleGather=async(ref:string)=>{
+  setBusy(true);setNotice('')
+  try{
+   await b.call('cluskit.ui/configGatherLive',{objectRef:ref},b.signal)
+   setNotice('已完成实时只读检查并刷新配置基线对照。')
+   await load(selected||undefined)
+   if(selected===ref)await loadBinding(ref,ref)
+  }catch{
+   setNotice('实时只读检查未完成，请检查只读授权与节点连通性。')
+  }finally{setBusy(false)}
+ }
+ const batchGather=async()=>{
+  if(!selectedIds.length)return
+  setBusy(true);setNotice('')
+  let ok=0
+  try{
+   for(const ref of selectedIds)try{await b.call('cluskit.ui/configGatherLive',{objectRef:ref},b.signal);ok++}catch{/* continue */}
+   setNotice(`批量重采完成：${ok}/${selectedIds.length} 台只读检查成功。`)
+   await load(selected||undefined)
+  }finally{setBusy(false)}
+ }
+
+ const directMonitor=async()=>{
+  if(!chosen)return
+  setBusy(true);setNotice('')
+  try{
+   await b.call('cluskit.ui/configAssetDirectMonitor',{objectRef:chosen.object_ref,requestKey:'ledger-direct-monitor:'+crypto.randomUUID(),reason:'免调试直入在役监控'},b.signal)
+   setNotice('已通过免调试流程进入在役监控。')
+   await load(chosen.object_ref)
+  }catch(e){
+   const code=e instanceof Error?e.message:''
+   setNotice(code==='healthy_nhc_evidence_required'?'免调试入在役需要有效的健康复检证据（NHC）。':'免调试入在役未完成，请核对节点状态与当前证据。')
+  }finally{setBusy(false)}
+ }
+
+ const seedBaseline=async()=>{
+  if(!chosen)return
+  setNotice('')
+  try{await b.call('cluskit.ui/configGatherLive',{objectRef:chosen.object_ref},b.signal)}catch{/* read-only seed flow can still open */}
+  try{const callAny=b.call as unknown as <T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>;await callAny('cluskit.ui/configIntakeSeedCard',{objectRef:chosen.object_ref},b.signal)}catch{/* no observation yet */}
+  window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'templates',seedObjectRef:chosen.object_ref},cancelable:true}))
+ }
+
+ const locateTrajectory=()=>{
+  if(!chosen)return
+  const label='@'+chosen.display_name.replace(/^@/,'')
+  const taskItem=activity.find(a=>a.source==='tasks')
+  window.dispatchEvent(new CustomEvent('cluskit-ui:trajectory-locate',{detail:{sessionId:b.sessionId,filter:label,query:label,...(taskItem?{taskId:taskItem.id}:{}),openTraceDetail:true}}))
+ }
+
+ const batchMaintenance=async()=>{
+  if(!selectedIds.length)return
+  setBusy(true);setNotice('')
+  let ok=0;let lastError=''
+  try{
+   for(const ref of selectedIds){
+    const node=nodes.find(n=>n.object_ref===ref)
+    try{
+     await b.call('cluskit.ledger/applyLifecycle',{objectRef:ref,targetState:'maintenance',requestKey:'ledger-maintenance:'+crypto.randomUUID(),reason:'统一资源台账切换维护状态',expectedRevision:node?.revision??1,expectedGeneration:generation},b.signal)
+     ok++
+    }catch(e){lastError=e instanceof Error?e.message:''}
+   }
+   setNotice(ok? `已切换 ${ok} 个资产为维护中。`:lastError==='active_incident_evidence_required'?'切换维护需要关联未关闭的故障单证据':'未能切换维护状态，请核对资产当前状态。')
+   await load(selected||undefined)
+  }finally{setBusy(false)}
+ }
+
+ const exportCsv=async()=>{
+  const rows=visibleNodes.filter(n=>selectedIds.length===0||selectedIds.includes(n.object_ref))
+  const header=['节点','作用域','生命周期','健康','带内IP','带外IP','CPU','内存','SN','UUID','MAC','绑定模板']
+  const esc=(v:unknown)=>'"'+String(v??'').replace(/"/g,'""')+'"'
+  const csv=[header.join(','),...rows.map(n=>[n.display_name,n.cluster_scope,lifecycleZh(n.lifecycle_state),healthZh(n.health_state),n.inband_ip??'',n.outband_ip??'',n.cpu??'',fmtMemory(n.memory_kib),n.serial??'',n.uuid??'',(n.macs??[]).join(';'),n.template_label??''].map(esc).join(','))].join('\n')
+  let copied=false
+  try{if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(csv);copied=true}}catch{/* clipboard optional */}
+  setNotice(`已生成 ${rows.length} 行台账 CSV${copied?'并复制到剪贴板':'，可查看预览'}。`)
+  setCsvOpen(true)
+ }
+ const exportRows=()=>{
+  const rows=visibleNodes.filter(n=>selectedIds.length===0||selectedIds.includes(n.object_ref))
+  const header=['节点','作用域','生命周期','健康','带内IP','带外IP','CPU','内存','SN','UUID','MAC','绑定模板']
+  const esc=(v:unknown)=>'"'+String(v??'').replace(/"/g,'""')+'"'
+  return [header.join(','),...rows.map(n=>[n.display_name,n.cluster_scope,lifecycleZh(n.lifecycle_state),healthZh(n.health_state),n.inband_ip??'',n.outband_ip??'',n.cpu??'',fmtMemory(n.memory_kib),n.serial??'',n.uuid??'',(n.macs??[]).join(';'),n.template_label??''].map(esc).join(','))].join('\n')
+ }
+
+ const nodeCount=nodes.filter(n=>(n.kind??'node')==='node').length
+ const podCount=nodes.filter(n=>n.kind==='pod').length
+ const allVisibleSelected=visibleNodes.length>0&&visibleNodes.every(n=>selectedIds.includes(n.object_ref))
+
+ const subActivities=useMemo(()=>{
+  if(subTab==='operations')return activity.filter(a=>['config_observations','ops_operations','asset_transitions'].includes(a.source))
+  if(subTab==='incident_bench')return activity.filter(a=>['incidents','nhc_observations','benchmark_runs'].includes(a.source))
+  if(subTab==='tasks')return activity.filter(a=>['tasks','physical_holds'].includes(a.source))
+  return activity
+ },[activity,subTab])
+
+ const openTaskOrTrace=(item:WorkingActivityItem)=>{
+  if(item.source==='tasks'&&navigate){navigate(item.id,'cluskit-matter-detail');return}
+  window.dispatchEvent(new CustomEvent('cluskit-ui:trajectory-locate',{detail:{sessionId:b.sessionId,...(item.source==='tasks'?{taskId:item.id}:{}),openTraceDetail:true}}))
+ }
+
+ const bindLabel=bindTarget==='__batch__'?`批量绑定模板（已选 ${selectedIds.length} 台）`:`绑定模板完整内容预览${bindTarget?` · ${nodes.find(n=>n.object_ref===bindTarget)?.display_name??bindTarget}`:''}`
+ const currentTemplate=assetConfig?.binding?`${assetConfig.binding.templateId}@${assetConfig.binding.templateVersion}`:assetConfig?.effectiveTemplate?`${assetConfig.effectiveTemplate.templateId}@${assetConfig.effectiveTemplate.templateVersion}`:''
+ const templateOptions=[{value:'',label:'选择已发布组合模板'},...(configState?.templates??[]).filter(t=>t.status==='published').map(t=>({value:t.templateId+'@'+t.version,label:`${t.name} · v${t.version}`}))]
+ const activeTemplate=configState?.templates.find(t=>`${t.templateId}@${t.version}`===(templateValue||currentTemplate))
+ const activeBaseline=assetConfig?.baseline??configState?.baselines.find(b=>activeTemplate&&b.specId===activeTemplate.configBaselineSpecId&&b.version===activeTemplate.configBaselineVersion)??null
+ const expectationRows=activeBaseline?.definition?.entries??[]
+ const catalogRows=configState?.catalog??[]
+ const perfItems=(()=>{
+  const perf=activeTemplate?.performanceBaseline as {items?:unknown[]}|undefined
+  if(Array.isArray(perf?.items))return perf.items.map(item=>{
+   const r=(item&&typeof item==='object'?item:{}) as Record<string,unknown>
+   return {label:String(r.label??r.metric??'压测项'),text:`${fmtData(r.threshold??r.baseline)} ${typeof r.unit==='string'?r.unit:''}`}
+  })
+  return []
+ })()
+
+ return <div className="cluskit-resource-ledger" data-testid="cluskit-resource-ledger">
+  <section className="cluskit-dock-box cluskit-ledger-top">
+   <header className="cluskit-ledger-head">
+    <h3>统一资源台账</h3>
+    <div className="cluskit-icon-bar">
+     <SegmentedTabs size="sm" label="台账视图" value={viewMode} onChange={v=>{setViewMode(v);setSelected('')}} items={[
+      {value:'node',label:`节点 (${nodeCount})`,id:'ledger-tab-node',panelId:'ledger-panel'},
+      {value:'pod',label:`POD (${podCount})`,id:'ledger-tab-pod',panelId:'ledger-panel'},
+      {value:'topology',label:'物理拓扑',id:'ledger-tab-topo',panelId:'ledger-panel'},
+     ]}/>
+     <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="刷新台账" onClick={()=>void load(selected||undefined)}>
+      <IconRefreshOutlineRegular size={14}/>
+     </Button>
+    </div>
+   </header>
+
+   <div className="cluskit-ledger-filters" role="search">
+    <Input icon={<IconSearchOutlineRegular size={13}/>} value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索节点名 / IP / SN / 机柜…" aria-label="搜索资产台账"/>
+    <DshSelect label="状态筛选" value={statusFilter} onChange={setStatusFilter} align="start" options={[
+     {value:'all',label:'状态：全部'},{value:'pending_debug',label:'待调测'},{value:'pending_review',label:'待复核'},
+     {value:'pending_identity',label:'待识别'},{value:'in_service',label:'在役'},{value:'maintenance',label:'维护中'},
+    ]}/>
+    <DshSelect label="缺信息筛选" value={missingFilter} onChange={setMissingFilter} align="start" options={[
+     {value:'all',label:'缺信息：全部'},{value:'no_outband',label:'缺带外 IP'},{value:'no_template',label:'未绑模板'},
+     {value:'unhealthy',label:'非健康态'},{value:'missing_id',label:'缺少有效物理标识'},
+    ]}/>
+   </div>
+   <div className="cluskit-ledger-toolbar">
+    <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={13}/>} disabled={busy} onClick={()=>setManualOpen(true)}>+ 手工录入</Button>
+    <Button size="sm" variant="outline" disabled={busy} onClick={discoverNew}>发现新设备</Button>
+    <Button size="sm" variant="primary" disabled={!selectedIds.length} onClick={sendToAssistant}>发给运维助手 ({selectedIds.length}) ›</Button>
+   </div>
+   {notice&&<p className="cluskit-dock-info" role="status">{notice}</p>}
+  </section>
+
+  {viewMode==='topology'?(
+   <section className="cluskit-dock-box" id="ledger-panel">
+    <header><h3>集群与 POD 拓扑分组</h3><Tag tone="neutral">{nodes.length} 项资产</Tag></header>
+    {nodes.length===0?<p className="cluskit-dock-info">暂无已纳管节点，可在主对话触发资产发现或查看发现计划。</p>
+     :<div className="cluskit-ledger-topo-groups">
+      {Array.from(nodes.reduce((map,n)=>{
+       const k=n.cluster_scope||'默认集群'
+       const list=map.get(k)??[]
+       list.push(n);map.set(k,list);return map
+      },new Map<string,LedgerNodeRow[]>())).map(([scope,group])=><div key={scope} className="cluskit-flow-node-card">
+       <div className="cluskit-flow-node-head"><strong>集群作用域：{scope}</strong><Tag tone="info">{group.length} 节点</Tag></div>
+       <div className="cluskit-topo-chips">
+        {group.map(n=><Button key={n.object_ref} size="sm" variant={selected===n.object_ref?'primary':'outline'}
+         onClick={()=>{setViewMode('node');setSelected(n.object_ref)}}>{n.display_name} · {lifecycleZh(n.lifecycle_state)}</Button>)}
+       </div>
+      </div>)}
+     </div>}
+    <OpsDisclosure title={`物理拓扑边（${topology.length} 条 · 实测边 / 手工申报边 / 冲突边）`}>
+     {topology.length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<table className="cluskit-ledger-table">
+      <thead><tr><th>关系类型</th><th>父对象</th><th>子对象</th><th>分类</th></tr></thead>
+      <tbody>{topology.map(e=><tr key={e.relation_id}>
+       <td><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag></td>
+       <td>{e.parent_name??e.parent_ref}<small>{e.parent_kind??''}</small></td>
+       <td>{e.child_name??e.child_ref}<small>{e.child_kind??''}</small></td>
+       <td>{e.relation_category??'membership'}</td>
+      </tr>)}</tbody>
+     </table>}
+    </OpsDisclosure>
+   </section>
+  ):(
+   <section className="cluskit-dock-box cluskit-ledger-table-box" id="ledger-panel">
+    {visibleNodes.length===0?<p className="cluskit-dock-info">当前筛选条件下暂无匹配资产。可在对话说「查全部节点」或发起一次性发现。</p>:<>
+     <div className="cluskit-ledger-wide-wrap">
+      <table className="cluskit-ledger-table">
+       <thead>
+        <tr>
+         <th><Checkbox label="全选" checked={allVisibleSelected} indeterminate={!allVisibleSelected&&visibleNodes.some(n=>selectedIds.includes(n.object_ref))} onChange={on=>setSelectedIds(on?[...new Set([...selectedIds,...visibleNodes.map(n=>n.object_ref)])]:selectedIds.filter(id=>!visibleNodes.some(n=>n.object_ref===id)))}/></th>
+         <th>节点 / POD</th>
+         <th>状态 / 健康</th>
+         <th>带内 / 带外 IP</th>
+         <th>硬件标识（三梯队）</th>
+         <th>绑定模板（点开查）</th>
+         <th>操作</th>
+        </tr>
+       </thead>
+       <tbody>
+        {visibleNodes.map(n=>{
+         const hw=primaryHardwareTier(n)
+         const active=n.object_ref===selected
+         const conflict=!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)
+         return <tr key={n.object_ref} className={active?'is-selected':''}>
+          <td><Checkbox label={'选择 '+n.display_name} checked={selectedIds.includes(n.object_ref)} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/></td>
+          <td className="cluskit-ledger-name-cell">
+           <strong>{n.display_name}</strong>
+           <small>{n.cluster_scope||'默认集群'}{n.topology?.parent_name?` · ${n.topology.parent_name}`:''}{n.manual_owner?` · ${n.manual_owner}`:''}</small>
+           {n.manual_fields?.length?<Tag tone="outline">手工录入</Tag>:null}
+          </td>
+          <td>
+           <div className="cluskit-ledger-badges">
+            <Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>
+            <Tag tone={healthTone(n.health_state)}>健康：{healthZh(n.health_state)}</Tag>
+            {conflict&&<Tag tone="warning">存在冲突</Tag>}
+           </div>
+          </td>
+          <td>
+           <div className="cluskit-ledger-mono">
+            <span>内：{n.inband_ip||'未采集'}</span>
+            <small>外：{n.outband_ip||'缺带外'}</small>
+           </div>
+          </td>
+          <td>
+           <div className="cluskit-ledger-mono">
+            <span>{hw.value}</span>
+            <small>{hw.tier}</small>
+           </div>
+          </td>
+          <td>
+           <div>
+            <Button size="sm" variant="ghost" className="cluskit-ledger-template-btn" disabled={busy} onClick={()=>setBindTarget(n.object_ref)}>
+             {n.template_label?`${n.template_label} ›`:'+ 绑定模板 ›'}
+            </Button>
+            <small className="cluskit-ledger-cell-note">{n.sampled_at?`${formatShortTime(n.sampled_at)} 实测`:servingZh(n.serving)}</small>
+           </div>
+          </td>
+          <td>
+           <div className="cluskit-icon-bar">
+            <Button size="sm" variant="ghost" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>{setSelected(n.object_ref);setSubTab('overview')}}>
+             <IconEyeOutlineRegular size={13}/>
+            </Button>
+            <Button size="sm" variant="ghost" className="cluskit-icon-22" title="编辑字段" aria-label={'编辑 '+n.display_name} disabled={busy} onClick={()=>{setSelected(n.object_ref);setEditOpen(true)}}>
+             <IconEditOutlineRegular size={13}/>
+            </Button>
+            <Button size="sm" variant="ghost" className="cluskit-icon-22" title="实时重采" aria-label={'重采 '+n.display_name} disabled={busy} onClick={()=>void singleGather(n.object_ref)}>
+             <IconRefreshOutlineRegular size={13}/>
+            </Button>
+           </div>
+          </td>
+         </tr>
+        })}
+       </tbody>
+      </table>
+     </div>
+
+     <ul className="cluskit-ledger-narrow-cards">
+      {visibleNodes.map(n=>{
+       const active=n.object_ref===selected
+       return <li key={n.object_ref} className={`cluskit-flow-node-card ${active?'is-current':''}`}>
+        <div className="cluskit-flow-node-head">
+         <div>
+          <strong className="cluskit-nowrap-name">{n.display_name}</strong>
+          <small>{n.inband_ip||'待采集 IP'} · {n.outband_ip||'缺带外'} · {n.cluster_scope||'默认集群'}</small>
+         </div>
+         <div className="cluskit-icon-bar">
+          <Checkbox label={'选择 '+n.display_name} checked={selectedIds.includes(n.object_ref)} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/>
+          <Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>
+          <Button size="sm" variant="ghost" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>setSelected(n.object_ref)}><IconEyeOutlineRegular size={13}/></Button>
+         </div>
+        </div>
+        <small>{n.template_label||'未绑定模板'} · 健康：{healthZh(n.health_state)} · {primaryHardwareTier(n).tier}</small>
+       </li>
+      })}
+     </ul>
+    </>}
+
+    {selectedIds.length>0&&<div className="cluskit-ledger-batchbar" role="group" aria-label="批量操作">
+     <span>已选 {selectedIds.length} 台</span>
+     <Button size="sm" variant="outline" disabled={busy} onClick={()=>setBindTarget('__batch__')}>批量绑模板</Button>
+     <Button size="sm" variant="outline" disabled={busy} onClick={()=>void batchGather()}>批量重采</Button>
+     <Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportCsv()}>导出 CSV</Button>
+     <ConfirmAction size="sm" variant="outline" disabled={busy} confirmation={{key:`batch-maintenance:${selectedIds.length}`,title:'批量切换维护状态',description:`将选中的 ${selectedIds.length} 台资产切换为维护中；需要关联未关闭故障单证据。`,confirmLabel:'确认切维护'}} onConfirm={()=>void batchMaintenance()}>切维护</ConfirmAction>
+    </div>}
+
+    {bindTarget&&<section className="cluskit-ledger-template-drawer" data-testid="cluskit-ledger-template-drawer">
+     <header>
+      <div>
+       <h3>{bindLabel}</h3>
+       <small>配置期望项严格对齐 Cluskit2-MCP 固定枚举；点击「更换模板」后直接走模板绑定 RPC。</small>
+      </div>
+      <div className="cluskit-icon-bar">
+       <Button size="sm" variant="ghost" onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'templates'},cancelable:true}))}>在设置中编辑 ›</Button>
+       <Button size="sm" variant="outline" onClick={()=>setBindTarget(null)}>收起</Button>
+      </div>
+     </header>
+     <div className="cluskit-ledger-drawer-controls">
+      <DshSelect label="更换模板" value={templateValue||currentTemplate} onChange={chooseTemplate} disabled={busy||!templateOptions.length} align="start" options={templateOptions}/>
+      {activeTemplate&&<Tag tone={activeTemplate.status==='published'?'success':'warning'}>{activeTemplate.status==='published'?'已发布':'草稿'} · v{activeTemplate.version}</Tag>}
+      {activeTemplate&&typeof activeTemplate.description==='string'&&activeTemplate.description&&<span>{activeTemplate.description}</span>}
+     </div>
+     <h4>配置期望项（Cluskit2-MCP 固定枚举）</h4>
+     {expectationRows.length>0?<table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>期望值</th><th>能力</th><th>生效影响</th></tr></thead>
+      <tbody>{expectationRows.map((raw,idx)=>{
+       const e=raw as Record<string,unknown>
+       const instance=String(e.instance??'')
+       const catalog=catalogRows.find(c=>c.instance===instance)
+       const group=String(e.group??catalog?.group??'')
+       const capability=String(e.capability??catalog?.capability??'')
+       const postaction=String(e.postaction??catalog?.postaction??'')
+       return <tr key={instance+':'+idx}><td><strong>{group}.{instance}</strong>{catalog?.description?<small> · {catalog.description}</small>:null}</td><td>{fmtData(e.want)}</td><td>{capability==='check_only'?'仅检查':capability==='updatable'?'可更新':capability}</td><td><Tag tone={postaction==='REBOOT'?'danger':postaction==='RESET'?'warning':'neutral'}>{effectOf(postaction)}</Tag></td></tr>
+      })}</tbody></table>
+      :catalogRows.length>0?<table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>说明</th><th>能力</th><th>生效影响</th></tr></thead>
+       <tbody>{catalogRows.slice(0,30).map(c=><tr key={c.instance}><td><strong>{c.group}.{c.instance}</strong></td><td>{c.description??'—'}</td><td>{c.capability==='check_only'?'仅检查':'可更新'}</td><td><Tag tone={c.postaction==='REBOOT'?'danger':c.postaction==='RESET'?'warning':'neutral'}>{effectOf(c.postaction)}</Tag></td></tr>)}</tbody></table>
+      :<p className="cluskit-dock-info">尚未选择已发布模板；可在上方「更换模板」选择，或到设置中编辑基线。</p>}
+     <h4>配套基准与 runc 容器算例（标杆 / 手填）</h4>
+     <table className="cluskit-ledger-table">
+      <thead><tr><th>性能基准 / 容器算例</th><th>阈值</th><th>说明</th></tr></thead>
+      <tbody>
+       {perfItems.map((p,i)=><tr key={p.label+i}><td><strong>{p.label}</strong></td><td>{p.text}</td><td>来自模板性能基线</td></tr>)}
+       {!perfItems.length&&<>
+        <tr><td><strong>RCCL all_reduce</strong></td><td>≥ 185 GB/s</td><td>标准 5 项枚举 · RCCL BusBW</td></tr>
+        <tr><td><strong>HPL / OSU / STREAM</strong></td><td>≥85% · ≤1.9μs</td><td>标准 5 项枚举</td></tr>
+        <tr><td><strong>NHC 健康检查</strong></td><td>0 Critical / Error</td><td>标准 5 项枚举</td></tr>
+       </>}
+       {clusbenchRuncCatalog.filter(x=>x.tool==='runc_exec').map(c=><tr key={c.caseId}><td><strong>runc：{c.caseId}</strong></td><td>dry_run 预检 · 标杆/手填阈值</td><td>{c.description}</td></tr>)}
+      </tbody>
+     </table>
+    </section>}
+   </section>
+  )}
+
+  {chosen&&<section className="cluskit-dock-box cluskit-ledger-detail" data-testid="cluskit-ledger-detail">
+   <header>
+    <div>
+     <h3>资产 · @{chosen.display_name.replace(/^@/,'')}</h3>
+     <small>ref：{chosen.object_ref} · {lifecycleZh(chosen.lifecycle_state)} · 健康：{healthZh(chosen.health_state)} · 模板：{chosen.template_label||'未绑定'}</small>
+    </div>
+    <div className="cluskit-icon-bar">
+     <Tag tone={lifecycleTone(chosen.lifecycle_state)}>{lifecycleZh(chosen.lifecycle_state)}</Tag>
+     <Button size="sm" variant="ghost" className="cluskit-icon-22" title="收起详情" aria-label="收起详情" onClick={()=>setSelected('')}>×</Button>
+    </div>
+   </header>
+   <div className="cluskit-ledger-detail-actions">
+    <Button size="sm" variant="outline" disabled={busy} onClick={()=>void singleGather(chosen.object_ref)}>实时只读检查</Button>
+    <Button size="sm" variant="outline" disabled={busy} onClick={()=>void directMonitor()}>免调试入在役</Button>
+    <Button size="sm" variant="outline" disabled={busy} onClick={()=>void seedBaseline()}>标杆建基线 ›</Button>
+    <Button size="sm" variant="outline" onClick={locateTrajectory}>在轨迹中筛选 @{chosen.display_name.replace(/^@/,'')} ›</Button>
+    <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setEditOpen(true)}}>编辑字段</Button>
+   </div>
+
+   <SegmentedTabs size="sm" label="资产详情分类" value={subTab} onChange={setSubTab} items={[
+    {value:'overview',label:'概览与基线',id:'asset-sub-ov',panelId:'asset-sub-panel'},
+    {value:'operations',label:'操作与变更',id:'asset-sub-op',panelId:'asset-sub-panel'},
+    {value:'incident_bench',label:'故障与压测',id:'asset-sub-ib',panelId:'asset-sub-panel'},
+    {value:'tasks',label:'任务与轨迹',id:'asset-sub-tk',panelId:'asset-sub-panel'},
+   ]}/>
+
+   <div id="asset-sub-panel">
+    {subTab==='overview'&&<>
+     {(chosen.conflict_labels?.length||chosen.field_conflicts?.length)?<div className="cluskit-ledger-conflict-box" role="status">
+      <Tag tone="warning">冲突提示</Tag>
+      <ul>
+       {(chosen.conflict_labels??[]).map((label,idx)=><li key={idx}>{label}</li>)}
+       {chosen.slot_conflict&&!(chosen.conflict_labels??[]).some(label=>label.includes('槽位'))&&<li>同一节点存在多个归属槽位（双槽位冲突）</li>}
+       {chosen.identity_conflict&&!(chosen.conflict_labels??[]).some(label=>label.includes('身份冲突'))&&<li>身份冲突：同一标识被多个资产占用</li>}
+       {chosen.double_slot_conflict&&!(chosen.conflict_labels??[]).length&&<li>手工录入与实测值存在双来源槽位冲突</li>}
+       {(chosen.field_conflicts??[]).map(c=><li key={c.field}>
+        <span>{c.label}：手工值「{c.manual}」 vs 实测值「{c.observed}」</span>
+        <Button size="sm" variant="outline" disabled={busy} onClick={()=>void resolveConflict(c.field,c.observed)}>采用实测</Button>
+       </li>)}
+      </ul>
+     </div>:null}
+     <div className="cluskit-dock-fields">
+      <dl>
+       <div><dt>带内管理 IP</dt><dd>{chosen.inband_ip||'未采集'}</dd></div>
+       <div><dt>带外 BMC IP</dt><dd>{chosen.outband_ip||'缺带外'} {chosen.manual_fields?.includes('address')?<Tag tone="outline">手工录入</Tag>:null}</dd></div>
+       <div><dt>CPU / 内存</dt><dd>{chosen.cpu||'未采集'} / {fmtMemory(chosen.memory_kib)}</dd></div>
+       <div><dt>主板 SN</dt><dd>{chosen.serial||'缺少有效物理标识'} {chosen.manual_fields?.includes('serial')?<Tag tone="outline">手工录入</Tag>:null}</dd></div>
+       <div><dt>主板 UUID</dt><dd>{chosen.uuid||'—'}</dd></div>
+       <div><dt>物理 MAC</dt><dd>{chosen.macs?.length?chosen.macs.join('、'):'缺少有效物理标识'} {chosen.manual_fields?.includes('mac')?<Tag tone="outline">手工录入</Tag>:null}</dd></div>
+       <div><dt>集群 / POD 归属</dt><dd>{chosen.cluster_scope||'默认集群'}{chosen.topology?.parent_name?` · ${chosen.topology.parent_name}`:''}</dd></div>
+       <div><dt>绑定模板</dt><dd><Button size="sm" variant="ghost" onClick={()=>setBindTarget(chosen.object_ref)}>{chosen.template_label||'+ 绑定模板 ›'}</Button></dd></div>
+       <div><dt>交付 / 服务状态</dt><dd>{chosen.delivery||'未进入交付'} · {servingZh(chosen.serving)}</dd></div>
+       <div><dt>数据来源</dt><dd>{chosen.manual_fields?.length?<Tag tone="outline">手工录入</Tag>:<Tag tone="neutral">实测采集</Tag>} {chosen.sampled_at?`最近采集 ${formatShortTime(chosen.sampled_at)}`:''}</dd></div>
+      </dl>
+     </div>
+     <div className="cluskit-ledger-edit">
+      <label>负责人：<Input value={owner} onChange={e=>setOwner(e.target.value)} placeholder="如：王工"/></label>
+      <label>机柜/备注：<Input value={note} onChange={e=>setNote(e.target.value)} placeholder="如：A03 机柜 · U12"/></label>
+      <Button size="sm" variant="primary" disabled={busy} onClick={()=>void save()}>保存台账标注</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setEditOpen(true)}}>全字段编辑</Button>
+     </div>
+     {assetConfig?.rows?.length?<OpsDisclosure title={`模板期望 vs 最近实测（${assetConfig.rows.length} 项 · ${assetConfig.summary?.different??0} 项差异）`}>
+      <table className="cluskit-ledger-table">
+       <thead><tr><th>配置项</th><th>能力类型</th><th>模板期望值</th><th>最近实测值</th><th>状态</th></tr></thead>
+       <tbody>{[...assetConfig.rows].sort((a,b)=>Number(b.status==='different')-Number(a.status==='different')).map(r=><tr key={r.instance}>
+        <td>{r.group?r.group+'.':''}{r.instance}</td>
+        <td>{r.capability==='check_only'?'仅检查':effectOf(r.postaction)}</td>
+        <td>{fmtData(r.expected)}</td>
+        <td>{fmtData(r.observed)}</td>
+        <td><Tag tone={r.status==='match'?'success':r.status==='different'?'warning':'neutral'}>{statusZh(r.status)}</Tag></td>
+       </tr>)}</tbody>
+      </table>
+     </OpsDisclosure>:null}
+    </>}
+
+    {subTab==='overview'&&<OpsDisclosure title="对象物理引用、来源与拓扑边">
+     <p>对象引用：{chosen.object_ref} · 数据来源：{chosen.source||'本地资源台账'}</p>
+     {(chosen.topology_edges??[]).length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<table className="cluskit-ledger-table">
+      <thead><tr><th>物理关系</th><th>父对象</th><th>子对象</th><th>分类</th></tr></thead>
+      <tbody>{(chosen.topology_edges??[]).map((e,idx)=><tr key={(e.relation_id??'edge')+idx}>
+       <td><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag></td>
+       <td>{e.parent_name??e.parent_ref}</td>
+       <td>{e.child_name??e.child_ref}</td>
+       <td>{e.relation_category??'membership'}</td>
+      </tr>)}</tbody>
+     </table>}
+    </OpsDisclosure>}
+
+    {subTab!=='overview'&&<>
+     {subTab==='tasks'&&<div className="cluskit-ledger-detail-actions"><Button size="sm" variant="outline" onClick={locateTrajectory}>在轨迹中筛选 @{chosen.display_name.replace(/^@/,'')} ›</Button></div>}
+     {subActivities.length===0?<p className="cluskit-dock-info">该分类下暂无与「{chosen.display_name}」关联的记录。</p>
+      :<ul className="cluskit-dock-rows">{subActivities.map(a=><li key={a.source+':'+a.id}>
+       <div>
+        <strong>{a.summary}</strong>
+        <small>{sourceLabel[a.source]??a.source} · {formatShortTime(a.timestamp)}{a.status?` · ${a.source==='tasks'?taskStatusZh(a.status).text:a.source==='physical_holds'?(a.status==='active'?'锁定中':'已释放'):(lifecycleZh(a.status)!=='未知'?lifecycleZh(a.status):'已记录')}`:''}</small>
+       </div>
+       <div className="cluskit-icon-bar">
+        {a.source==='tasks'&&navigate&&<Button size="sm" variant="outline" onClick={()=>openTaskOrTrace(a)}>
+         任务详情 <IconChevronRightOutlineRegular size={12}/>
+        </Button>}
+        {a.source==='tasks'&&navigate&&<Button size="sm" variant="ghost" onClick={()=>navigate(a.id,'cluskit-worker-projection')}>
+         投影
+        </Button>}
+       </div>
+      </li>)}</ul>}
+    </>}
+   </div>
+  </section>}
+
+  <Modal open={manualOpen} title="手工录入资产" closeLabel="关闭" onClose={()=>setManualOpen(false)}
+   footer={<><Button variant="outline" onClick={()=>setManualOpen(false)}>取消</Button><Button variant="primary" disabled={busy||!manualName.trim()} onClick={()=>void manualRegister()}>确认手工录入</Button></>}>
+   <div className="cluskit-ledger-edit">
+    <label>节点名称：<Input value={manualName} onChange={e=>setManualName(e.target.value)} placeholder="如：p1s0"/></label>
+    <label>管理地址 IP：<Input value={manualAddress} onChange={e=>setManualAddress(e.target.value)} placeholder="如：172.20.9.131"/></label>
+    <label>序列号 SN：<Input value={manualSerial} onChange={e=>setManualSerial(e.target.value)} placeholder="选填"/></label>
+    <label>首物理 MAC：<Input value={manualMac} onChange={e=>setManualMac(e.target.value)} placeholder="如：A4:BF:01:2C:8E:10"/></label>
+    <label>机柜 / 备注：<Input value={manualNote} onChange={e=>setManualNote(e.target.value)} placeholder="如：A03 机柜 · U12"/></label>
+   </div>
+  </Modal>
+
+  <Modal open={editOpen} title={`编辑资产台账 · @${chosen?.display_name??''}`} closeLabel="关闭" onClose={()=>setEditOpen(false)}
+   footer={<><Button variant="outline" onClick={()=>setEditOpen(false)}>取消</Button><Button variant="primary" disabled={busy||!chosen} onClick={()=>void save()}>保存台账字段</Button></>}>
+   <div className="cluskit-ledger-edit">
+    <label>节点名称：<Input value={editName} onChange={e=>setEditName(e.target.value)}/></label>
+    <label>带外 BMC IP：<Input value={editAddress} onChange={e=>setEditAddress(e.target.value)} placeholder="如：172.20.9.120"/></label>
+    <label>主板序列号 SN：<Input value={editSerial} onChange={e=>setEditSerial(e.target.value)}/></label>
+    <label>主板 UUID：<Input value={editUuid} onChange={e=>setEditUuid(e.target.value)}/></label>
+    <label>物理 MAC：<Input value={editMac} onChange={e=>setEditMac(e.target.value)} placeholder="多个用逗号分隔"/></label>
+    <label>集群 / POD 归属：<Input value={editScope} onChange={e=>setEditScope(e.target.value)} placeholder="如：POD1"/></label>
+    <label>负责人：<Input value={owner} onChange={e=>setOwner(e.target.value)}/></label>
+    <label>机柜 / 备注：<Input value={note} onChange={e=>setNote(e.target.value)}/></label>
+   </div>
+  </Modal>
+
+  <Modal open={csvOpen} title="导出台账 CSV" closeLabel="关闭" onClose={()=>setCsvOpen(false)}
+   footer={<Button variant="primary" onClick={()=>setCsvOpen(false)}>关闭</Button>}>
+   <pre className="cluskit-ledger-csv" aria-label="CSV 预览">{exportRows()}</pre>
+  </Modal>
+ </div>
+}

@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,type ComponentType,type ReactNode} from 'react'
+import {useCallback,useEffect,useMemo,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SlotRegistry} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {ComposerChainProps,ConversationSessionHeaderSlotProps,ConversationSessionSlotProps,ViewTab,ConversationSlotProps,ConversationContentInputProps} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -46,9 +46,19 @@ function useActivityLocate({sessionId,selectView}:Pick<ConversationSessionHeader
  useEffect(()=>{
   const locate=(event:Event)=>{
    if(!(event instanceof CustomEvent))return
-   const detail=event.detail as {sessionId?:unknown;taskId?:unknown;eventId?:unknown}|undefined
-   if(!detail||detail.sessionId!==sessionId||typeof detail.taskId!=='string'||!detail.taskId)return
-   requestActivityLocate(sessionId,{taskId:detail.taskId,...typeof detail.eventId==='string'&&detail.eventId?{eventId:detail.eventId}:{}})
+   const detail=event.detail as {sessionId?:unknown;taskId?:unknown;eventId?:unknown;inputId?:unknown;openTraceDetail?:unknown}|undefined
+   if(!detail||detail.sessionId!==sessionId)return
+   const taskId=typeof detail.taskId==='string'&&detail.taskId?detail.taskId:undefined
+   const eventId=typeof detail.eventId==='string'&&detail.eventId?detail.eventId:undefined
+   const inputId=typeof detail.inputId==='string'&&detail.inputId?detail.inputId:undefined
+   const openTraceDetail=detail.openTraceDetail===true
+   if(!taskId&&!eventId&&!inputId&&!openTraceDetail)return
+   requestActivityLocate(sessionId,{
+    ...(taskId?{taskId}:{}),
+    ...(eventId?{eventId}:{}),
+    ...(inputId?{inputId}:{}),
+    ...(openTraceDetail?{openTraceDetail:true}:{}),
+   })
    selectView(activityView)
   }
   window.addEventListener('cluskit-ui:trajectory-locate',locate)
@@ -57,17 +67,40 @@ function useActivityLocate({sessionId,selectView}:Pick<ConversationSessionHeader
  return {}
 }
 
-// Extend only the assistant's guide. A guide entry is never a task grant.
-const matter:SidebarRightGuideBox={
- id:'matter',kind:'cluskit-matter-detail',providerId:'cluskit-matter-detail',order:30,
- title:()=> '事项详情',description:()=> '查看运维任务、执行进展与回执',icon:IconChecklistOutlineRegular,
-}
-function guideProps({useGuideEntries}:GuideBodyProps){
- const entries:typeof useGuideEntries=(select)=>{
-  const native=useGuideEntries(value=>value)
-  return select(useMemo(()=>[...native,matter],[native]))
+// Extend only the assistant's guide with the two V2 ops cards (dynamic counts).
+// A guide entry is never a task grant; native workspace entries stay untouched.
+function createGuideProps(store:AssistantStore,rpcCall:unknown){
+ const rpc=rpcCall as <T>(method:string,request:object,signal?:AbortSignal)=>Promise<T>
+ return function guideProps({useGuideEntries}:GuideBodyProps){
+  const entries:typeof useGuideEntries=(select)=>{
+   const snap=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+   const sessionId=snap.current
+   const [assets,setAssets]=useState<number|null>(null)
+   useEffect(()=>{
+    if(!sessionId)return
+    const controller=new AbortController()
+    const read=()=>{
+     void rpc<{nodes?:{kind?:string}[]}>('ledgerNodes',{sessionId},controller.signal).then(result=>{
+      if(!controller.signal.aborted)setAssets((result?.nodes??[]).filter(node=>node.kind==='node').length)
+     }).catch(()=>{if(!controller.signal.aborted)setAssets(null)})
+    }
+    read()
+    window.addEventListener('cluskit-ui:settings-closed',read)
+    return ()=>{controller.abort();window.removeEventListener('cluskit-ui:settings-closed',read)}
+   },[sessionId])
+   const running=snap.data?.counts?.running??0
+   const pending=snap.data?.counts?.pending??0
+   const native=useGuideEntries(value=>value)
+   return select(useMemo<SidebarRightGuideBox[]>(()=>[
+    ...native,
+    {id:'cluskit-resource-ledger',kind:'cluskit-resource-ledger',providerId:'cluskit-resource-ledger',order:31,
+     title:()=>`统一资源台账 ${assets??0} 台 ›`,description:()=>'',icon:IconChecklistOutlineRegular},
+    {id:'matter',kind:'cluskit-matter-detail',providerId:'cluskit-matter-detail',order:32,
+     title:()=>`任务详情与管控 ${running} 运行中${pending?` · ${pending} 待确认`:''}`,description:()=> '查看运维任务、执行进展与回执',icon:IconChecklistOutlineRegular},
+   ],[native,assets,running,pending]))
+  }
+  return {useGuideEntries:entries}
  }
- return {useGuideEntries:entries}
 }
 
 // Global sidebar commands target the main workspace. Use the retained
@@ -140,6 +173,7 @@ export function mountAssistantFrame(
  type Render=(key:string,...args:unknown[])=>ReactNode
  type Props={renderSlot:Render;renderSlotChain?:Render}
  const releases:(()=>void)[]=[]
+ const guideProps=createGuideProps(assistantStore,call)
  const local=(key:string)=>'cluskit.'+key
  const register=slots.register as (options:object,component:ComponentType<Props>)=>()=>void
  const registry=slots as unknown as FactoryRegistry
@@ -181,7 +215,8 @@ export function mountAssistantFrame(
     },
    },key==='conversation.session'?Session:key==='conversation.chat.flow'?withAssistantFlow(View,call,assistantStore):
      key==='conversation.chat.node'&&options.key==='assistant-step'?withAssistantBubble(View):
-     key==='conversation.chat.node'&&options.key==='turn-tail'?withCardTail(View):View))
+     key==='conversation.chat.node'&&options.key==='turn-tail'?withCardTail(View):
+     key==='conversation.chat.node'&&options.key==='turn-process'?()=>null:View))
    for(const child of childKeys)mount(child,local(child))
   }
  }
@@ -191,7 +226,7 @@ export function mountAssistantFrame(
   const StockContent=stockContent.component as ComponentType<Props>
   function AssistantContent(props:Props){
    const forwardedRenderSlot=useCallback((child:string,...args:unknown[]):ReactNode=>{
-    if(child==='conversation.hero.frame')return props.renderSlot(local(child),...args)
+    if(child==='conversation.hero.frame'||child==='conversation.input.dock')return props.renderSlot(local(child),...args)
     return null
    },[props.renderSlot])
    const forwardedRenderSlotChain=useCallback((child:string,...args:unknown[]):ReactNode=>
@@ -201,6 +236,7 @@ export function mountAssistantFrame(
   const contentChildren:Record<string,unknown>={}
   if(stockContent.children?.['conversation.composer'])contentChildren[local('conversation.composer')]=stockContent.children['conversation.composer']
   if(stockContent.children?.['conversation.hero.frame'])contentChildren[local('conversation.hero.frame')]=stockContent.children['conversation.hero.frame']
+  if(stockContent.children?.['conversation.input.dock'])contentChildren[local('conversation.input.dock')]=stockContent.children['conversation.input.dock']
   releases.push(registry.registerFactory({
    name:local('conversation.content'),
    scope:stockContent.scope,
@@ -212,6 +248,7 @@ export function mountAssistantFrame(
    ...(stockContent.slots!==undefined?{slots:stockContent.slots}:{}),
   },AssistantContent))
   if(contentChildren[local('conversation.hero.frame')])mount('conversation.hero.frame',local('conversation.hero.frame'))
+  if(contentChildren[local('conversation.input.dock')])mount('conversation.input.dock',local('conversation.input.dock'))
   if(contentChildren[local('conversation.composer')])mount('conversation.composer',local('conversation.composer'))
  }
 
@@ -229,7 +266,7 @@ export function mountAssistantFrame(
   const stockBar=slots.entriesOfSlot('conversation.composer.bar')[0]
   if(!stockBar)return
   const forwarded=['conversation.input.attachments','conversation.input.overlay','conversation.input.left',
-   'conversation.input.right','conversation.input.activity','conversation.input.placeholder'] as const
+   'conversation.input.right','conversation.input.activity','conversation.input.placeholder','conversation.composer.dock'] as const
   const children:Record<string,unknown>={}
   const mountedKeys:Key[]=[]
   for(const key of forwarded){

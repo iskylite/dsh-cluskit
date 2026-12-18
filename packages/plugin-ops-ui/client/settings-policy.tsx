@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react'
-import {Button,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {probeOutcome,probePreview} from './settings-probe.ts'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure} from './settings-controls.tsx'
@@ -13,9 +13,18 @@ type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
 const modes={staged_routing:['智能路由','路由模型快速分拣意图并派发；自由对话与复杂任务交给执行模型并发流式处理'],single_model:['单模型','问答与任务共用同一个模型'],
  deterministic_only:['仅规则（不调模型）','不调用模型，继续使用内置规则与手动任务操作']} as const
 const roles=['router','worker','eval'] as const
-const roleCopy={router:['路由模型','快速分拣消息意图并派发对话或任务（优先选择 off，其次 minimal、low，不直接撰写长篇回复）。'],
- worker:['执行模型','负责并发流式回复自由对话、执行诊断任务、核对故障数据并起草报告。'],
- eval:['评测模型','仅在「Skill 管理」盲测对比不同版本 Skill 时使用，日常对话不调用。']} as const
+const roleCopy={router:['1. 主助手协调模型','L1 对话 / TaskFlow 编排 / 同步期 AI 域分类。推荐响应快、结构化输出稳定的模型（默认关闭深度思考保证秒回）。'],
+ worker:['2. 任务执行模型','L2 Task Worker / 受控 Subagent / 并发流式作答。负责多步规划、MCP 参数拼装、故障日志排查与综合报告撰写。'],
+ eval:['3. 评测与提炼模型','可选 · 用于 Skill 提炼提案与离线对比评测；可复用任务执行模型。']} as const
+interface RuntimeSettings{revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
+const runtimeErrorText=(error:unknown)=>{
+ const code=error instanceof Error?error.message:''
+ if(code.includes('conflict'))return '并发槽位设置已被其他窗口修改，请刷新后重试。'
+ if(code.includes('quarantine'))return '处于恢复隔离期，并发槽位暂不可更改。'
+ if(code.includes('assistant'))return '尚未初始化运维助手，请先初始化后再调整并发槽位。'
+ return '并发槽位设置未收到确认，当前草稿已保留。'
+}
+const runtimeChanged=(a:RuntimeSettings|null,b:RuntimeSettings|null)=>!!a&&!!b&&(a.modelSlots!==b.modelSlots||a.maxResident!==b.maxResident||a.maxCalls!==b.maxCalls||a.maxTokens!==b.maxTokens)
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
 export const selectedRoute=(role:Role,option:ModelChoice):SettingsRoute=>{
  const reasoningEffort=role==='router'?(['off','minimal','low'] as const).find(id=>option.efforts.some(e=>e.id===id)):undefined
@@ -84,19 +93,46 @@ function errorText(error:unknown){
 }
 const hasRequired=(d:PolicyDraft)=>d.mode==='deterministic_only'||!!d.worker&&(d.mode==='single_model'||!!d.router)
 const same=(a:PolicyDraft,b:PolicyDraft)=>JSON.stringify(a)===JSON.stringify(b)
+
 export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const [before,setBefore]=useState<PolicySettingsSnapshot|null>(null),[draft,setDraft]=useState<PolicyDraft|null>(null)
  const [conflict,setConflict]=useState<PolicySettingsSnapshot|null>(null),[busy,working]=useState(false),[error,setError]=useState('')
  const [note,setNote]=useState(''),[probed,probes]=useState<PolicyProbeResult|null>(null),[confirming,confirm]=useState(false)
+ const [sessionId,setSessionId]=useState<string|null>(null),[runtime,setRuntime]=useState<RuntimeSettings|null>(null),[runtimeDraft,setRuntimeDraft]=useState<RuntimeSettings|null>(null)
+ const [runtimeBusy,setRuntimeBusy]=useState(false),[runtimeError,setRuntimeError]=useState(''),[runtimeNote,setRuntimeNote]=useState('')
  const pending=useRef<AbortController|null>(null)
  const update=(next:PolicyDraft)=>{setDraft(next);setError('');setNote('');probes(null);confirm(false)}
+ async function loadRuntime(signal?:AbortSignal){
+  setRuntimeError('')
+  try{
+   const state=await call<{assistantSessionId?:string|null}>('cluskit.ui/state',{},signal)
+   if(signal?.aborted)return
+   const sid=typeof state?.assistantSessionId==='string'?state.assistantSessionId:null
+   setSessionId(sid)
+   if(!sid){setRuntime(null);setRuntimeDraft(null);return}
+   const settings=await call<RuntimeSettings>('cluskit.ui/runtimeSettings',{sessionId:sid},signal)
+   if(signal?.aborted)return
+   setRuntime(settings);setRuntimeDraft(settings)
+  }catch(e){if(!signal?.aborted)setRuntimeError(runtimeErrorText(e))}
+ }
+ async function initAssistant(){
+  if(runtimeBusy)return
+  setRuntimeBusy(true);setRuntimeError('')
+  try{
+   await call('cluskit.ui/openAssistant',{})
+   await loadRuntime(pending.current?.signal)
+  }catch(e){setRuntimeError(runtimeErrorText(e))}
+  finally{setRuntimeBusy(false)}
+ }
  useEffect(()=>{
   const c=new AbortController()
   pending.current?.abort();pending.current=c
   void call<PolicySettingsSnapshot>('cluskit.ui/policySettings',{},c.signal).then(v=>{
    if(!c.signal.aborted){setBefore(v);setDraft(v.draft)}
   },e=>{if(!c.signal.aborted)setError(errorText(e))})
-  return ()=>{pending.current?.abort();pending.current=null}
+  const runtimeLoad=new AbortController()
+  void loadRuntime(runtimeLoad.signal)
+  return ()=>{pending.current?.abort();pending.current=null;runtimeLoad.abort()}
  },[call])
  const loadLatest=async(signal:AbortSignal)=>call<PolicySettingsSnapshot>('cluskit.ui/policySettings',{},signal)
  const run=async(action:'save'|'probe'|'refresh'|'rollback',targetRevision?:number)=>{
@@ -126,9 +162,19 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
     }
    }else{
     const response=await call<State>('cluskit.ui/savePolicySettings',requested,c.signal)
+    if(c.signal.aborted)return
+    setBefore({...before,...response});setDraft(response.draft)
+    let savedRuntime=false
+    if(sessionId&&runtime&&runtimeDraft&&runtimeChanged(runtimeDraft,runtime)){
+     try{
+      const configured=await call<RuntimeSettings>('cluskit.ui/configureRuntime',{sessionId,expectedRevision:runtime.revision,requestKey:crypto.randomUUID(),modelSlots:runtimeDraft.modelSlots,maxResident:runtimeDraft.maxResident,maxCalls:runtimeDraft.maxCalls,maxTokens:runtimeDraft.maxTokens},c.signal)
+      if(c.signal.aborted)return
+      setRuntime(configured);setRuntimeDraft(configured);savedRuntime=true
+      setRuntimeNote('并发槽位与预算已保存，仅对新任务或旧任务下一推理回合生效。')
+     }catch(e){if(!c.signal.aborted)setRuntimeError(runtimeErrorText(e))}
+    }
     if(!c.signal.aborted){
-     setBefore({...before,...response});setDraft(response.draft)
-     setNote('策略已保存。')
+     setNote(savedRuntime?'策略与并发槽位已保存。':'策略已保存。')
      onSaved?.()
     }
    }
@@ -147,8 +193,11 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   <p role={error?'alert':'status'}>{error||'正在读取原生模型目录…'}</p>
   {error&&<Button variant="outline" onClick={()=>void run('refresh')} disabled={busy}>重新读取</Button>}
  </section>
- const locked=before.quarantined||busy
+ const locked=before.quarantined||busy||runtimeBusy
  const ready=hasRequired(draft),preview=probePreview(draft,before.models),allowProbe=preview.eligible>0
+ const evalReusesWorker=!!draft.worker&&!!draft.eval&&draft.eval.provider===draft.worker.provider&&draft.eval.model===draft.worker.model
+ const runtimeDirty=runtimeChanged(runtimeDraft,runtime)
+ const runtimeLocked=locked||!runtimeDraft
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
   <ModePicker draft={draft} update={update} disabled={locked}/>
   <div className="cluskit-policy-toolbar">
@@ -159,12 +208,57 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    </div>
   </div>
   <div>
-   {roles.map(role=><RoutePicker key={role} role={role} models={before.models} current={draft[role]}
-    disabled={locked||draft.mode==='deterministic_only'||draft.mode==='single_model'&&role==='router'}
-    update={r=>update({...draft,[role]:r})}/>)}
+   {roles.map(role=><div key={role} className="cluskit-policy-role">
+    <RoutePicker role={role} models={before.models} current={draft[role]}
+     disabled={locked||draft.mode==='deterministic_only'||draft.mode==='single_model'&&role==='router'}
+     update={r=>update({...draft,[role]:r,...role==='worker'&&evalReusesWorker?{eval:r}:{}})}/>
+    {role==='eval'&&<div className="cluskit-policy-reuse">
+     <Checkbox label={`复用任务执行模型（${label(before.models,draft.worker)}）`} checked={evalReusesWorker}
+      disabled={locked||draft.mode==='deterministic_only'||!draft.worker}
+      onChange={next=>update({...draft,eval:next?draft.worker:null})}/>
+    </div>}
+   </div>)}
    {before.models.length===0&&<p>「设置 → 模型」中暂无可用模型，请先添加提供方，或继续使用「仅规则」模式。</p>}
    {before.unavailable>0&&<p>有 {before.unavailable} 个模型提供方目录读取失败，请检查其接口配置。</p>}
   </div>
+  <section className="cluskit-policy-concurrency" aria-label="并发槽位与预算控制">
+   <header className="cluskit-policy-concurrency-head">
+    <h3>并发槽位与预算控制（TaskFlow 并行 + 受控 Subagent）</h3>
+    <Tag tone={runtimeDirty?'warning':'neutral'}>{runtimeDirty?'有未保存更改':'已同步调度器'}</Tag>
+   </header>
+   {!sessionId?<div className="cluskit-policy-notice" role="status">
+     <p>尚未初始化运维助手，初始化后可读取并保存调度器并发槽位。</p>
+     <div className="cluskit-policy-actions"><Button size="sm" variant="outline" disabled={runtimeBusy} onClick={()=>void initAssistant()}>{runtimeBusy?'正在初始化…':'初始化运维助手'}</Button></div>
+    </div>:!runtimeDraft?<p role={runtimeError?'alert':'status'}>{runtimeError||'正在读取调度器并发设置…'}</p>:<>
+     <div className="cluskit-policy-row">
+      <div><h3>最大并行 Worker 槽位（TaskFlow 并行度）</h3></div>
+      <DshSelect label="最大并行 Worker 槽位" value={String(runtimeDraft.modelSlots)} disabled={runtimeLocked}
+       options={[1,2,3,4,5,6,7,8].map(n=>({value:String(n),label:`${n} 个并发槽`}))}
+       onChange={value=>{setRuntimeDraft(d=>d?{...d,modelSlots:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+     </div>
+     <div className="cluskit-policy-row">
+      <div><h3>单 Worker 最大并行受控 Subagent 数量</h3></div>
+      <DshSelect label="单 Worker 最大并行受控 Subagent 数量" value={String(runtimeDraft.maxResident)} disabled={runtimeLocked}
+       options={[1,2,3,4,5,6,7,8].map(n=>({value:String(n),label:`${n} 个子智能体`}))}
+       onChange={value=>{setRuntimeDraft(d=>d?{...d,maxResident:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+     </div>
+     <div className="cluskit-policy-row">
+      <div><h3>单任务调用预算（maxCalls）</h3></div>
+      <DshSelect label="单任务调用预算" value={String(runtimeDraft.maxCalls)} disabled={runtimeLocked}
+       options={[4,8,16,32,64,100].map(n=>({value:String(n),label:`${n} 次调用`}))}
+       onChange={value=>{setRuntimeDraft(d=>d?{...d,maxCalls:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+     </div>
+     <div className="cluskit-policy-row">
+      <div><h3>单任务 Token 预算（maxTokens）</h3></div>
+      <DshSelect label="单任务 Token 预算" value={String(runtimeDraft.maxTokens)} disabled={runtimeLocked}
+       options={[32768,65536,131072,262144,524288].map(n=>({value:String(n),label:`${n.toLocaleString('zh-CN')} tokens`}))}
+       onChange={value=>{setRuntimeDraft(d=>d?{...d,maxTokens:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+     </div>
+    </>}
+   <p className="cluskit-policy-concurrency-note">切换模型或并发上限仅对新任务或旧任务下一推理回合生效，不中断在途作业。</p>
+   {runtimeError&&<p role="alert">{runtimeError}</p>}
+   {runtimeNote&&<p role="status">{runtimeNote}</p>}
+  </section>
   <div className="cluskit-policy-footer">
    {!ready&&<p role="status">路由或执行模型未选全，保存后将使用「仅规则（不调模型）」。</p>}
    {before.localProbeOnly&&<p>连通性测试由当前界面直接发送，结果不代表后台问答或任务的可用性。</p>}
@@ -194,7 +288,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
     <p>策略版本 {before.revision}{!same(before.active,before.draft)&&' · 保存的更改将在下一轮生效'}</p>
     <div className="cluskit-policy-actions">
      <Button variant="outline" onClick={()=>confirm(v=>!v)} disabled={locked||!allowProbe||!!conflict}>测试连通性</Button>
-     <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||same(draft,before.draft)}>保存策略</Button>
+     <Button variant="primary" onClick={()=>void run('save')} disabled={locked||!!conflict||(!runtimeDirty&&same(draft,before.draft))}>保存策略</Button>
     </div>
    </div>
    {before.history.length>0&&<SettingsDisclosure title={`策略修订历史（${before.history.length} 条）`} className="cluskit-policy-history">

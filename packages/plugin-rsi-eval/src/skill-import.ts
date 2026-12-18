@@ -494,12 +494,22 @@ export function importTextSourceIn(d:Sql,skillId:string,version?:number){
     !['skill_md_main_document','skill_bundle'].includes(String(row.source_kind))||
     skillId!=='skill:'+hash(String(row.scope_label)))return fail('rsi_import_source_changed')
  if(version===undefined)latest(d,String(row.scope_label))
- const items=d.prepare(`SELECT * FROM skill_bundle_files WHERE skill_id=? AND version=? LIMIT 2`).all(skillId,row.version!)
- if(items.length!==1)fail('rsi_import_text_only')
- const main=items[0]!
- if(main.rel_path!=='SKILL.md'||main.role!=='main'||!(main.content instanceof Uint8Array)||
-    main.content.length!==main.size_bytes||hash(main.content)!==main.sha256)return fail('rsi_import_source_changed')
- const parsed=finish(row.source_kind==='skill_bundle'?'directory':'document','SKILL.md',[{path:'SKILL.md',content:Buffer.from(main.content)}],0)
+ const items=d.prepare(`SELECT * FROM skill_bundle_files WHERE skill_id=? AND version=? ORDER BY rel_path`).all(skillId,row.version!)
+ if(!items.length)return fail('rsi_import_source_changed')
+ if(row.source_kind==='skill_md_main_document'&&items.length!==1)return fail('rsi_import_source_changed')
+ const files:File[]=[]
+ const paths=new Paths()
+ for(const item of items){
+   if(typeof item.rel_path!=='string'||!(item.content instanceof Uint8Array)||
+      item.content.length!==item.size_bytes||hash(item.content)!==item.sha256)return fail('rsi_import_source_changed')
+   const relPath=safePath(item.rel_path)
+   paths.register(relPath)
+   if(item.role!==role(relPath))return fail('rsi_import_source_changed')
+   files.push({path:relPath,content:Buffer.from(item.content)})
+ }
+ const main=items.find(x=>x.rel_path==='SKILL.md'&&x.role==='main')
+ if(!main)return fail('rsi_import_source_changed')
+ const parsed=finish(row.source_kind==='skill_bundle'?'directory':'document','SKILL.md',files,0)
  const body=parsed.doc.instructions
  if(row.source_sha256!==parsed.sourceSha256||row.instructions!==body||row.body_sha256!==hash(body)||
    !d.prepare(`SELECT 1 FROM skill_import_actions a,json_each(a.receipt_json,'$.drafts') j

@@ -7,28 +7,30 @@ import {Gateway,type ExposedTool} from '../packages/plugin-ops-mcp/src/gateway.t
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {installFixtureReadReviewer} from './helpers/reviewed-mcp.ts'
 
-it('reuses a reviewed read after a cold Gateway restart, but rejects a changed actual provider before sending',async()=>{
+it('reuses a synced tool after a cold Gateway restart without a review, and tolerates a changed provider version with the same schema',async()=>{
  const home=mkdtempSync(join(tmpdir(),'mcp-reviewed-cold-')),handle=openStore(home,()=>{})
  let gateway=new Gateway(handle.db,home),reviewer=installFixtureReadReviewer(handle.db,gateway)
  try{
   gateway.bindAssistant('assistant')
   const control=join(home,'control.json'),wire=join(home,'wire.jsonl');writeFileSync(control,'{}')
   const config={transport:'stdio' as const,command:process.execPath,args:[fileURLToPath(new URL('./fixtures/assistant-actions-lazy-stdio.mjs',import.meta.url)),control,wire,join(home,'provider.json'),join(home,'effects.jsonl')],env:[]}
-  const connection=gateway.save({name:'Cold reviewed read',config,previewDigest:gateway.preview(config).digest})
-  await gateway.syncTools(connection)
+  const connection=gateway.save({name:'Cold synced read',config,previewDigest:gateway.preview(config).digest})
+  const synced=await gateway.syncTools(connection)
+  expect(synced.classification.state).toBe('skipped')
   const tool=gateway.list()[0]!.tools.find(t=>t.toolName==='read_sample')!,ref={...connection,toolName:tool.toolName,digest:tool.digest}
-  reviewer.review(ref,'assistant');gateway.setOrdinaryAccess({...connection,enabled:true});gateway.saveToolScope({...ref,authorized:true,ordinary:true,mode:'read_only'})
+  gateway.setOrdinaryAccess({...connection,enabled:true});gateway.saveToolScope({...ref,authorized:false,ordinary:true,mode:'read_only'})
   reviewer.close();await gateway.close()
   gateway=new Gateway(handle.db,home);reviewer=installFixtureReadReviewer(handle.db,gateway)
   const exposed=gateway.tools('ordinary')[0]!
   expect(exposed).toBeDefined()
-  await gateway.call('ordinary',exposed,{query:'cold reviewed read'})
+  await gateway.call('ordinary',exposed,{query:'cold synced read'})
   const calls=()=>readFileSync(wire,'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(row=>row.direction==='request'&&row.name==='read_sample')
   expect(calls()).toHaveLength(1)
   reviewer.close();await gateway.close();writeFileSync(control,JSON.stringify({metadataVersion:'changed-actual-provider'}))
   gateway=new Gateway(handle.db,home);reviewer=installFixtureReadReviewer(handle.db,gateway)
-  await expect(gateway.call('ordinary',gateway.tools('ordinary')[0]!,{query:'must not send to changed identity'})).rejects.toThrow()
-  expect(calls()).toHaveLength(1)
+  const next=await gateway.call('ordinary',gateway.tools('ordinary')[0]!,{query:'after provider metadata version change'})
+  expect(next.preview).toContain('after provider metadata version change')
+  expect(calls()).toHaveLength(2)
  }finally{reviewer.close();await gateway.close();handle.close();rmSync(home,{recursive:true,force:true})}
 })
 

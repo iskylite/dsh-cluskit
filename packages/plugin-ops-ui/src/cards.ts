@@ -141,7 +141,7 @@ export function installOpsCards(ctx:Context){
     const draftData=receipt?.taskId?{taskId:receipt.taskId}:receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
     const d=record(agent,p,phase,draftData)
     return draftData===undefined?{status:'settled',decision:d}:{status:'settled',decision:d,...draftData} as ActionCardResult
-   }catch{return refuse('unavailable')}
+   }catch(err){return refuse(err instanceof Error&&/^[a-z0-9_]{2,80}$/u.test(err.message)?err.message:'unavailable')}
   },
  }))
  ctx.effect(()=>()=>{for(const dispose of disposers)dispose();queued.clear()},'cluskit: retire deterministic native card handlers')
@@ -342,7 +342,7 @@ export function installOpsCards(ctx:Context){
       add('成果发布 · '+String(r.target_rel_path).slice(0,100),'cluskit.workspace.publish',{publicationId:String(r.id)})
     }
     for(const r of d.prepare(`SELECT l.lease_id FROM discovery_scan_leases l WHERE l.generation=? AND l.settled_at IS NOT NULL AND l.outcome_unknown=0
-      AND l.remote_scan_id IS NOT NULL AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict'))
+      AND l.remote_scan_id IS NOT NULL AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict','deferred'))
       ORDER BY l.settled_at DESC LIMIT 12`).all(generation))
       add('发现设备纳管确认 · '+String(r.lease_id).slice(0,12),'cluskit.discovery.review',{batchId:String(r.lease_id)})
     for(const r of d.prepare("SELECT id,coalesce(display_name,name) AS name FROM mcp_connections WHERE enabled=1 ORDER BY name,id LIMIT 12").all())

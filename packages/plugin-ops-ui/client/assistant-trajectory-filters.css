@@ -76,4 +76,16 @@
 }
 .cluskit-range-clock-value:hover {background:color-mix(in srgb,currentColor 8%,transparent)}
 .cluskit-range-clock-value[aria-current] {background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-bg-base)}
-.cluskit-range-pop-foot {display:flex;justify-content:flex-end;margin-top:6px}
+.cluskit-range-pop-foot {display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px}
+.cluskit-range-pop-foot .cluskit-range-clock-selected {margin-inline-end:auto;font-size:12px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
+.cluskit-range-clock-foot {justify-content:space-between}
+.cluskit-trajectory-time-chip {
+  display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:min(100%, 280px);
+  padding:2px 4px 2px 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:999px;
+  background:var(--dsw-alias-bg-module-platform);font-size:12px;color:var(--dsw-alias-label-secondary);
+}
+.cluskit-trajectory-time-chip-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.cluskit-trajectory-time-chip .cluskit-trajectory-time-clear {
+  flex:none;width:20px;min-width:20px;height:20px;padding:0;border-radius:999px;line-height:1;
+}
+.cluskit-trajectory-filters .cluskit-trajectory-choice { flex:0 1 auto; }

@@ -13,7 +13,8 @@ import {awaitNativeWorkspace} from './m11-support.ts'
 
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
 const send=(page:Page)=>page.locator('.cluskit-composer').getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i})
-const workerTools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action'])
+const peerTools=new Set(['clus_call_action','clus_call_example','clus_tool_schema','discover','read_sample','task_cancel','task_status','task_stream'])
+const workerTools=new Set(['assistant_worker_platform','assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_capabilities','assistant_worker_facts','assistant_worker_propose_action','assistant_worker_spawn_subagent','assistant_worker_wait_subagent','assistant_worker_read_subagent_result'])
 type ModelCall={role:'router'|'worker'|'title';task:string;runId:string;tool:string;body:string}
 type Json=Record<string,any>
 const delegation=['PAUSE_PREVIEW','REVOKE_PREVIEW','POSITIVE_EXECUTION'] as const
@@ -43,7 +44,7 @@ function modelPeer(credential:string,model:string,calls:ModelCall[],faults:strin
     name='assistant_router_propose';args={decisions:batch.map((input:Json)=>({inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:cases.find(item=>input.content.includes(item))??'P3 动作验收',reply:'已登记；动作范围与逐次批准由本人另行确认。'}]}))}
     delta={role:'assistant',tool_calls:[{index:0,id:'p3-router-'+calls.length,type:'function',function:{name,arguments:JSON.stringify(args)}}]}
    }else if(worker){
-    const extra=tools.filter(tool=>!workerTools.has(tool));if(extra.length)throw Error('Worker exposed unapproved tools: '+extra.join(','))
+    const extra=tools.filter(tool=>!workerTools.has(tool)&&!peerTools.has(tool.match(/^mcp__mcp_[a-f0-9]+__(\w+)$/u)?.[1]??''));if(extra.length)throw Error('Worker exposed unapproved tools: '+extra.join(','))
     const start=messages.flatMap(message=>{
      if(message.role!=='user')return []
      try{const parsed=JSON.parse(contentText(message.content));return parsed.runId&&parsed.requirements?[parsed]:[]}catch{return []}
@@ -216,7 +217,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   const candidates=batch.items.filter(item=>item.status==='ready');expect(candidates).toHaveLength(1)
   const admission=await rpc<{items:{objectRef:string;status:string}[]}>('cluskit.ledger/admitDiscoveryBatch',{batchId:scan.leaseId,previewDigest:batch.previewDigest,candidateIds:candidates.map(item=>item.candidateId),requestKey:'p3-fixture-admit',reason:'本人确认这是本地协议替身库存，仅用于隔离验收，不代表现场设备发现。'})
   expect(admission.items).toHaveLength(1);expect(admission.items[0]!.status).toBe('admitted');target=admission.items[0]!.objectRef
-  for(const targetState of ['pending_debug','debugging']){
+  for(const targetState of ['debugging']){
    const detail=await rpc<{asset:{physical_key:string;revision:number;lifecycle_state:string};aliases:Json[]}>('cluskit.ledger/assetDetail',{objectRef:target})
    expect(detail.asset.physical_key).toBeTruthy()
    expect(detail.aliases.length).toBeGreaterThan(0)
@@ -270,18 +271,20 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    const initial=calls.find(call=>call.task===name&&call.tool==='assistant_worker_question')!
    expect(initial).toBeTruthy();expect(initial.body).not.toContain('"name":"assistant_worker_propose_action"')
    expect((await taskState(taskId)).operations).toEqual([])
-   await actions.getByRole('button',{name:'确认工作范围',exact:true}).click()
-   const scope=page.getByRole('dialog',{name:'确认工作范围',exact:true})
+   await actions.getByRole('button',{name:'确认操作范围',exact:true}).click()
+   const scope=page.getByRole('dialog',{name:'确认操作范围',exact:true})
    await expect(scope).toBeVisible()
-   const sourceState=await taskState(taskId),issuer=sourceState.workMandates.find(item=>item.taskId===taskId)!.ownerInputId
-   const matchingInputs=sourceState.eligibleOwnerInputs.filter(item=>item.quote.includes(content.slice(0,35))),issuerIndex=matchingInputs.findIndex(item=>item.inputId===issuer)
+   const sourceState=await taskState(taskId)
+   const matchingInputs=sourceState.eligibleOwnerInputs.filter(item=>item.quote.includes(content.slice(0,35)))
+   const issuer=audit(db=>String(db.prepare('SELECT input_id FROM assistant_input_ownership WHERE task_id=?').get(taskId)!.input_id))
+   const issuerIndex=matchingInputs.findIndex(item=>item.inputId===issuer)
    expect(issuerIndex).toBeGreaterThanOrEqual(0)
    await scope.getByRole('button',{name:/^委托原文/u}).click()
    await page.getByRole('menuitem').filter({hasText:content.slice(0,35)}).nth(issuerIndex).click()
    const detail=await rpc<{asset:{display_name:string}}>('cluskit.ledger/assetDetail',{objectRef:target})
    await scope.getByRole('checkbox',{name:detail.asset.display_name,exact:true}).check()
    await scope.getByRole('checkbox',{name:'bench.cpu',exact:true}).check()
-   await scope.getByRole('button',{name:'确认工作范围',exact:true}).click();await expect(scope).toHaveCount(0)
+   await scope.getByRole('button',{name:'确认操作范围',exact:true}).click();await expect(scope).toHaveCount(0)
    await expect.poll(async()=>(await taskState(taskId)).proposals.length,{timeout:25000}).toBe(1)
    const beforePreview=await taskState(taskId)
    expect(beforePreview.workMandates.find(item=>item.scope.actionKinds.includes('bench.cpu'))!.ownerInputId).toBe(issuer)
@@ -297,18 +300,18 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    const reviewed=(await taskState(taskId)).reviews.find(item=>item.preview)!,preview=reviewed.preview!;previews.set(name,preview)
    const offered=(await(await offeredResponse).json()).result.value as {cardId:string}
    const card=page.locator('[data-action-card='+JSON.stringify(offered.cardId)+']')
-   await expect(card).toHaveCount(1,{timeout:20000});await expect(card).toContainText('破坏性动作，须两次确认')
+   await expect(card).toHaveCount(1,{timeout:20000});await expect(card).toContainText('破坏性动作')
    checks.push({phase,taskId,reviewed,offered})
    expect((await taskState(taskId)).operations).toEqual([])
    if(name==='PAUSE_PREVIEW'||name==='REVOKE_PREVIEW'){
     phase='unapproved preview invalidated by '+name
     if(name==='PAUSE_PREVIEW'){
-     await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'暂停新工作',exact:true}).click()
+     await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'暂停新工作',exact:true}).click()
      await expect.poll(async()=>(await taskState(taskId)).tasks[0]!.control_intent).toBe('pause')
     }else{
-     await actions.getByRole('button',{name:'撤销工作范围',exact:true}).click()
-     const revoke=page.getByRole('dialog',{name:'撤销工作范围',exact:true})
-     await revoke.getByRole('button',{name:'撤销工作范围',exact:true}).click();await expect(revoke).toHaveCount(0)
+     await actions.getByRole('button',{name:'撤销授权范围',exact:true}).click()
+     const revoke=page.getByRole('dialog',{name:'撤销授权范围',exact:true})
+     await revoke.getByRole('button',{name:'撤销授权范围',exact:true}).click();await expect(revoke).toHaveCount(0)
      expect((await taskState(taskId)).workMandates.find(item=>item.scope.actionKinds.includes('bench.cpu'))!.revoked).toBe(true)
     }
     // Fresh CAS isolates preview/authority invalidation from a stale Task CAS.
@@ -334,21 +337,21 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    expect(previewBox!.y).toBeGreaterThanOrEqual(76)
    expect(previewBox!.y+previewBox!.height,'native preview card must remain above the sticky task/composer seat').toBeLessThanOrEqual(toggleBox!.y+0.5)
    const finalCard=await openCardReview(page,offered.cardId)
-   await finalCard.getByRole('button',{name:'批准这组动作',exact:true}).click()
-   await expect.poll(async()=>(await taskState(taskId)).reviews.find(item=>item.reviewId===preview.reviewId)?.confirmationPhase).toBe(1)
+   const launch=finalCard.getByRole('button',{name:'确认并启动这组动作',exact:true})
+   await expect(launch).toBeDisabled()
+   await finalCard.getByRole('checkbox',{name:'我已核对目标与影响，确认执行以上破坏性动作'}).check()
+   await expect(launch).toBeEnabled()
    expect((await taskState(taskId)).operations).toEqual([]);expect(await jsonLines(effectsPath)).toEqual([])
-   await expect(finalCard.getByRole('button',{name:'最终确认启动',exact:true})).toBeVisible()
    if(name!=='POSITIVE_EXECUTION'){
     phase='no execution without final owner approval: '+name
     const phaseOne=()=>audit(db=>Number(db.prepare('SELECT count(*) n FROM action_review_confirmations WHERE review_id=? AND preview_digest=?').get(preview.reviewId,preview.previewDigest)!.n))
-    expect(phaseOne()).toBe(1)
+    expect(phaseOne()).toBe(0)
     if(name==='REJECT_FINAL'){
-     await finalCard.getByRole('button',{name:'拒绝这组动作',exact:true}).click()
+     await finalCard.getByRole('button',{name:'拒绝',exact:true}).click()
      await expect.poll(async()=>(await taskState(taskId)).reviews.find(r=>r.reviewId===preview.reviewId)?.state).toBe('reject')
     }
     if(name==='RESTART_FINAL'){
-     // Session approval toasts no longer authorize work. A durable first
-     // confirmation may survive restart, but it is not permission to send.
+     // Checking risk alone must not persist approval across restart.
      await page.goto('about:blank');await host.close()
      host=await startHost(profile,{CLUSKIT_P3_ACTIONS_PROOF:credential})
      await openWithAuth(page,context,host,false)
@@ -356,14 +359,14 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
      await expect(page.getByTestId('cluskit-policy')).toBeVisible()
      expect(assistantIdentity(profile.home)).toBe(sessionId)
      const restored=(await taskState(taskId)).reviews.find(r=>r.reviewId===preview.reviewId)
-     expect(restored?.confirmationPhase).toBe(1)
+     expect(restored?.confirmationPhase).not.toBe(1)
      expect(restored?.state).not.toBe('approve')
-     expect(phaseOne()).toBe(1)
+     expect(phaseOne()).toBe(0)
     }
     expect(await jsonLines(effectsPath)).toEqual([])
     const current=(await taskState(taskId)).tasks.find(t=>t.id===taskId)!
     await rpc('cluskit.ui/control',{sessionId,taskId,intent:'stop',expectedRevision:Number(current.revision),expectedBindingRevision:bindingRevision,expectedGeneration:(await rpc<{recovery:{generation:number}}>('cluskit.ui/state',{sessionId})).recovery.generation,expectedControlRevision:Number(current.control_revision),reason:'停止未获最终批准的隔离任务'})
-    const stale=await envelope('cluskit.ui/decideAction',{...await ownerCas(taskId,'closed-preview-'+name),reviewId:preview.reviewId,previewDigest:preview.previewDigest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:'approve',confirmationPhase:2})
+    const stale=await envelope('cluskit.ui/decideAction',{...await ownerCas(taskId,'closed-preview-'+name),reviewId:preview.reviewId,previewDigest:preview.previewDigest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:'approve',confirmationPhase:1})
     expect(stale.result?.ok).toBe(false)
     expect((await taskState(taskId)).operations).toEqual([])
     expect(audit(db=>Number(db.prepare("SELECT count(*) n FROM action_review_decisions WHERE review_id=? AND decision='approve'").get(preview.reviewId)!.n))).toBe(0)
@@ -375,25 +378,26 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    const drop='**/api/cluskit.ui/actCard'
    await page.route(drop,async route=>{
     const body=route.request().postDataJSON() as Json
-    if(body.payload?.args?.request?.verb!=='confirm_action_final'||lost){await route.continue();return}
+    if(body.payload?.args?.request?.verb!=='confirm_action'||lost){await route.continue();return}
     lost=body;const response=await route.fetch();committed=await response.json()
     await route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'fixture lost committed approval receipt'})})
    })
-   await finalCard.getByRole('button',{name:'最终确认启动',exact:true}).click()
+   await finalCard.getByRole('button',{name:'确认并启动这组动作',exact:true}).click()
    await expect.poll(()=>Boolean(lost)).toBe(true)
    await expect.poll(()=>committed?.result?.ok).toBe(true)
    await page.unroute(drop)
    expect(committed?.result?.ok).toBe(true)
    await expect(finalCard.getByTestId('cluskit-card-review-body')).toContainText('已处理')
    await expect(card).toContainText('已处理')
-   await expect(page.getByRole('button',{name:'最终确认启动',exact:true})).toHaveCount(0)
+   await expect(finalCard.getByRole('button',{name:'确认并启动这组动作',exact:true})).toHaveCount(0)
+   await expect(card.getByRole('button',{name:'确认并启动这组动作',exact:true})).toHaveCount(0)
    await expect.poll(async()=>(await taskState(taskId)).operations.length,{timeout:20000}).toBe(1)
    const op=(await taskState(taskId)).operations[0]!
    expect(op.frozen.binding.capabilities.lookup.verified).toBe(false)
    expect(op.frozen.binding.verification).toBe('manual')
    const sameCard=await rpc<Json>('cluskit.ui/actCard',lost!.payload.args.request)
    expect(sameCard.status).toBe('settled')
-   const differentKey=await rpc<Json>('cluskit.ui/decideAction',{...await ownerCas(taskId,'same-occurrence-new-owner-rpc-key'),reviewId:preview.reviewId,previewDigest:preview.previewDigest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:'approve',confirmationPhase:2})
+   const differentKey=await rpc<Json>('cluskit.ui/decideAction',{...await ownerCas(taskId,'same-occurrence-new-owner-rpc-key'),reviewId:preview.reviewId,previewDigest:preview.previewDigest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:'approve',confirmationPhase:1})
    expect(differentKey.duplicate).toBe(true);expect(differentKey.actionMandateId).toBe(op.frozen.actionMandateId)
    expect(op.frozen.stepExecutionId).toBe(preview.stepExecutionId)
    phase='independent original-key Lookup, actual local child exit and successor report'
@@ -433,15 +437,17 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    await page.getByTestId('cluskit-runtime-task').getByRole('button',{name:'验收这份报告',exact:true}).click()
    await expect.poll(async()=>(await taskState(taskId)).tasks[0]!.status).toBe('completed')
    const beforeReload=calls.length
-   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();actions=await openTask(taskId,name)
-   await expect(actions.getByText('已释放',{exact:true})).toBeVisible()
-   await expect(page.getByTestId('cluskit-runtime-task').getByText('已验收',{exact:true})).toBeVisible()
+   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();
+   await expect(page.getByText('「'+name+'」已验收该任务报告。',{exact:true})).toBeVisible()
+   await expect(page.getByTestId('cluskit-todo-panel').getByRole('button',{name:'查看详情：'+name,exact:true})).toHaveCount(0)
+   const restored=await taskState(taskId)
+   expect(restored.tasks[0]!.status).toBe('completed')
+   expect(restored.reservations[0]?.released).toBe(true)
    expect(calls).toHaveLength(beforeReload)
    expect((await taskState(taskId)).operations[0]!.operationId).toBe(original.operationId)
    expect(await jsonLines(effectsPath)).toHaveLength(1)
    await screenshot('actions-restored-report-accepted.png')
-   await actions.locator('section.cluskit-card-frame').filter({has:page.getByRole('heading',{name:'计划资源',exact:true})}).scrollIntoViewIfNeeded()
-   await screenshot('actions-restored-released-and-accepted.png')
+
   }
   expect(taskIds.size).toBe(cases.length);expect(faults).toEqual([]);expect(pageErrors).toEqual([])
   expect(calls.filter(call=>call.role==='router')).toHaveLength(cases.length)

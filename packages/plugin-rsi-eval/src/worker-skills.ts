@@ -1,9 +1,71 @@
 import {assertLogicalSourceIn,assertTaskAssistantIn,type OpsStore,type RunRef} from '@cluskit/plugin-ops-store'
 import {sha} from './skill-publish.ts'
-import {assertSkillBody} from './skill-contract.ts'
+import {assertSkillBody,skillBodyByteLimit} from './skill-contract.ts'
 import {assertSignedSkillCurrentIn} from './replay-eval.ts'
+import {
+ createLocalSkillOverlay,evaluateSkillOverlayDrift,normalizeMcpOfficialSkill,
+ type McpOfficialSkillRecord,type SkillOverlayStatus,
+} from './skill-overlay.ts'
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
-export interface WorkerSkillRef{skillId:string;version:number;revision:number;bodySha256:string;sizeBytes:number;summary:string;read:'assistant_worker_skill'}
+export interface WorkerSkillOverlayMeta{extendsRef:string;drifted:boolean;upstreamDigest:string;reason?:string}
+export interface WorkerSkillRef{
+ skillId:string;version:number;revision:number;bodySha256:string;sizeBytes:number;summary:string;read:'assistant_worker_skill';
+ overlay?:WorkerSkillOverlayMeta
+}
+function loadOfficialMcpSkillsIn(tx:Tx):McpOfficialSkillRecord[]{
+ try{
+  const rows=tx.prepare("SELECT value FROM assistant_settings WHERE key LIKE 'skills:%' ORDER BY key").all()
+  return rows.flatMap(row=>{
+   try{
+    const parsed=JSON.parse(String(row.value)) as unknown
+    const list=Array.isArray(parsed)?parsed:[parsed]
+    return list.flatMap(item=>{
+     try{return [normalizeMcpOfficialSkill(item as Parameters<typeof normalizeMcpOfficialSkill>[0])]}
+     catch{return []}
+    })
+   }catch{return []}
+  })
+ }catch{
+  return []
+ }
+}
+function boundedMerge(localMarkdown:string,official:McpOfficialSkillRecord|null,drift:SkillOverlayStatus|null):string{
+ if(!official)return localMarkdown
+ const header=drift?.drifted
+  ?`[MCP 官方只读基线: ${official.skillUri}（上游已更新，本地补丁优先覆盖）]`
+  :`[MCP 官方只读基线: ${official.skillUri}]`
+ const prefix=`# 本地增强补丁（优先覆盖规则）\n${localMarkdown}\n\n${header}\n`
+ const prefixBytes=Buffer.byteLength(prefix,'utf8')
+ const remaining=skillBodyByteLimit-prefixBytes
+ if(remaining<=0)return localMarkdown
+ if(Buffer.byteLength(official.markdown,'utf8')<=remaining)return prefix+official.markdown
+ let end=official.markdown.length
+ while(end>0&&Buffer.byteLength(official.markdown.slice(0,end),'utf8')>remaining)end=Math.floor(end*0.9)
+ return prefix+official.markdown.slice(0,end)
+}
+export function resolveWorkerSkillOverlayIn(tx:Tx,skillId:string,version:number,instructions:string):{
+ body:string;overlay?:WorkerSkillOverlayMeta
+}{
+ const extendsRef=/^extends:\s*(mcp:skill:\/\/\S+)/m.exec(instructions)?.[1]
+ if(!extendsRef)return {body:instructions}
+ const upstreamDigest=/^upstream_digest:\s*(\w+)/m.exec(instructions)?.[1]??''
+ const official=loadOfficialMcpSkillsIn(tx).find(x=>'mcp:'+x.skillUri===extendsRef)??null
+ const overlayId=`${skillId}@${version}`
+ const overlayRecord=official&&!upstreamDigest
+  ?createLocalSkillOverlay({overlayId,official,localMarkdown:instructions})
+  :{overlayId,extendsRef,upstreamDigest,localMarkdown:instructions,updatedAt:0}
+ const drift=evaluateSkillOverlayDrift(overlayRecord,official)
+ const body=boundedMerge(instructions,official,drift)
+ return {
+  body,
+  overlay:{
+   extendsRef,
+   drifted:drift.drifted,
+   upstreamDigest:drift.currentUpstreamDigest,
+   ...(drift.reason?{reason:drift.reason}:{}),
+  },
+ }
+}
 function bindings(tx:Tx,source:string){
  const assistant=assertLogicalSourceIn(tx,source)
  return tx.prepare(`SELECT s.*,b.review_state,b.stale_reason,b.revision AS current_revision FROM rsi_session_skills s
@@ -21,10 +83,12 @@ export function enabledSkillsIn(tx:Tx,source:string,scope?:string):WorkerSkillRe
   if(!row.approved_at)throw Error('approved_skill_required')
   assertSkillBody(row.instructions);if(sha(row.instructions)!==row.body_sha256)throw Error('worker_skill_source_changed')
   assertSignedSkillCurrentIn(tx,id,Number(b.version))
-  const sizeBytes=Buffer.byteLength(row.instructions);bytes+=sizeBytes
+  const resolved=resolveWorkerSkillOverlayIn(tx,id,Number(b.version),row.instructions)
+  assertSkillBody(resolved.body)
+  const sizeBytes=Buffer.byteLength(resolved.body);bytes+=sizeBytes
   if(bytes>64*1024||result.length>=16)throw Error('skill_context_budget_exceeded')
-  seen.add(id);result.push({skillId:id,version:Number(b.version),revision:Number(b.skill_revision),bodySha256:String(row.body_sha256),sizeBytes,
-   summary:row.instructions.slice(0,96),read:'assistant_worker_skill'})
+  seen.add(id);result.push({skillId:id,version:Number(b.version),revision:Number(b.skill_revision),bodySha256:sha(resolved.body),sizeBytes,
+   summary:resolved.body.slice(0,96),read:'assistant_worker_skill',...(resolved.overlay?{overlay:resolved.overlay}:{})})
  }
  return result.sort((a,b)=>a.skillId.localeCompare(b.skillId))
 }
@@ -37,9 +101,12 @@ export function assertWorkerSkillIn(tx:Tx,source:string,ref:WorkerSkillRef):stri
   superseded=row?.review_state==='revoked'&&row.stale_reason==='superseded'&&row.revision===ref.revision+1
  if(!row||!row.approved_at||!exact&&!superseded)throw Error('worker_skill_withdrawn')
  assertSkillBody(row.instructions)
- if(row.body_sha256!==ref.bodySha256||sha(row.instructions)!==ref.bodySha256||Buffer.byteLength(row.instructions)!==ref.sizeBytes)throw Error('worker_skill_source_changed')
+ if(sha(row.instructions)!==row.body_sha256)throw Error('worker_skill_source_changed')
+ const resolved=resolveWorkerSkillOverlayIn(tx,ref.skillId,ref.version,row.instructions)
+ assertSkillBody(resolved.body)
+ if(sha(resolved.body)!==ref.bodySha256||Buffer.byteLength(resolved.body)!==ref.sizeBytes)throw Error('worker_skill_source_changed')
  assertSignedSkillCurrentIn(tx,ref.skillId,ref.version)
- return row.instructions
+ return resolved.body
 }
 export function workerSkillsIn(tx:Tx,run:RunRef,source:string):WorkerSkillRef[]{
  const task=assertTaskAssistantIn(tx,source,run.taskId)

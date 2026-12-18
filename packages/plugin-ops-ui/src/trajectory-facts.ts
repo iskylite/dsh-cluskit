@@ -12,6 +12,7 @@ const allowedId=(v:unknown):v is string=>typeof v==='string'&&v.length<=250&&/^[
 function visible(body:unknown,fallback:string){
  if(typeof body!=='string'||!conversationText(body))return fallback
  const s=body.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim()
+ if(/"kind"\s*:\s*"router_checkpoint"/iu.test(s))return '运维助手上下文检查点（已恢复）'
  if(!s||/password|token|secret|bearer|authorization|cookie|api.?key|private.?key|凭据|口令|密码|密钥|令牌|系统提示|system.?prompt|developer.?message|reasoning|<\/?think|tool.?args|payload|ssh:\/\/|:\/\/\S+@|[\x00-\x1f]/iu.test(s))return fallback
  return Array.from(s).slice(0,160).join('')+(Array.from(s).length>160?'…':'')
 }
@@ -34,6 +35,8 @@ const routerErrorLabels:Record<string,string>={
  router_truncated:'模型输出达到上限被截断',
  router_invalid_tool_result:'工具调用结果异常',
  router_no_valid_proposal:'模型未返回有效结构化提案',
+ router_model_unavailable:'当前路由模型不可用或已不在模型列表中（请在「设置 → 模型策略」更换）',
+ router_provider_error:'调用路由模型接口失败（请检查模型网关或「设置 → 模型策略」）',
  router_input_budget:'输入与上下文超出模型上限',
  ops_physical_wire_unavailable:'所选模型尚未配置完成或凭证不可用',
  ops_physical_wire_detached:'模型连接已断开',
@@ -583,6 +586,20 @@ export function activityFacts(tx:Tx,assistantId:string){
   const name=['bench_info','clus_domains','clus_discover','clus_info','check_nhc','gather_fw'].includes(String(r.tool_name))?' · '+r.tool_name:''
   event('32'+r.call_id,r.created_at,'mcp',status,'MCP 调用'+name,status==='received'?'调用记录已有返回，不代表业务完成。':status==='partial'?'已返回，预览有截断。':status==='failed'?'调用失败或未获允许。':'是否生效尚不明确。',link,assignedRuns.get(String(r.assignment_id)))
  }
+  // V2 Stage 1: MCP domain-classification failures are not task-bound; keep them
+  // visible in the same read-only trajectory instead of a separate settings-only log.
+  for(const r of tx.prepare(`SELECT error_id,classify_mode,payload_json,created_at FROM mcp_domain_classify_errors ORDER BY created_at DESC,error_id DESC LIMIT 100`).all()){
+   const p=parseJson(r.payload_json) as Record<string,unknown>|undefined
+   const status=typeof p?.statusCode==='number'?'HTTP '+p.statusCode:'—'
+   const details:AssistantActivityDetail[]=[
+    {label:'错误类别',value:typeof p?.category==='string'?p.category:'classify_failed'},
+    {label:'状态码 / Request ID',value:status+' · '+(typeof p?.requestId==='string'?p.requestId:'—')},
+    {label:'模型 / 接口',value:(typeof p?.provider==='string'?p.provider:'—')+' / '+(typeof p?.model==='string'?p.model:'—')+' · '+(typeof p?.endpoint==='string'?p.endpoint:'—')},
+    {label:'耗时 / 工具数',value:(typeof p?.durationMs==='number'?p.durationMs+' ms':'—')+' · '+(typeof p?.toolCount==='number'?p.toolCount:'—')},
+    {label:'脱敏原始报错',value:typeof p?.rawError==='string'?p.rawError:'—'},
+   ]
+   event('50'+r.error_id,r.created_at,'mcp','failed','MCP 域识别未完成','工具已安全同步；AI 仅做元数据分类，失败不回滚目录。',{source:'system'},undefined,details)
+  }
  // In-place task reassignments or title changes can change the result of
  // an existing filter without a new projection. Never cache plaintext.
  const assignmentStamp=digest(options.tasks,Array.from(inputs,([id,v])=>[id,v.taskId]))

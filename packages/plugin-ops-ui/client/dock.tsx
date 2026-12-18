@@ -12,6 +12,10 @@ import type {DockTarget} from '../src/dock-contract.ts'
 import type {AssistantStore} from './model.ts'
 import {assistantOnly,UiCallError,waitForProjection} from './model.ts'
 import {DockChartPage,DockMatterPage,DockRevisionPage,DockTopologyPage,dockKinds,safeOutputPath,type DockBase,type DockCall,type DockKind} from './dock-pages.tsx'
+import {DockTraceDetailPage} from './trace-detail-tab.tsx'
+import {DockResourceLedgerPage} from './resource-ledger-tab.tsx'
+import {DockWorkerProjectionPage} from './worker-projection-tab.tsx'
+import {DockSkillEvalPage} from './skill-eval-tab.tsx'
 import {referenceTask} from './assistant-composer.tsx'
 import {canFollow,createFollowups,followupKey,type FollowupCall} from './dock-followup.tsx'
 import {useDockFocus} from './card-review-pane.tsx'
@@ -24,12 +28,23 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
   'cluskit-asset-topology':DockNavigation
   'cluskit-perf-chart':DockNavigation
   'cluskit-bench-revise':DockNavigation
+  'cluskit-trace-detail':DockNavigation
+  'cluskit-resource-ledger':DockNavigation
+  'cluskit-worker-projection':DockNavigation
+  'cluskit-skill-eval':DockNavigation
  }
 }
 const detailEvent='cluskit-ui:task-detail', openEvent='cluskit-ui:dock-open'
 const locateEvent='cluskit-ui:task-locate'
 const locateActivityEvent='cluskit-ui:trajectory-locate'
 const kinds=Object.keys(dockKinds) as DockKind[]
+const allTabTitles:Record<DockKind,string>={
+ ...dockKinds,
+ 'cluskit-perf-chart':'性能图表',
+ 'cluskit-asset-topology':'资产拓扑',
+ 'cluskit-bench-revise':'基准修订',
+}
+const allKinds=Object.keys(allTabTitles) as DockKind[]
 function portion(value:unknown):value is string{return typeof value==='string'&&value.length>0&&value.length<=250&&!/[\u0000-\u001f\u007f]/u.test(value)}
 function targetOf(params:unknown):DockTarget|null {
  if(!params||typeof params!=='object'||!('sessionId' in params)||!('taskId' in params)||!portion(params.sessionId)||!portion(params.taskId))return null
@@ -101,9 +116,16 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  }
  const bridge=(event:Event)=>{
   if(!(event instanceof CustomEvent))return
-  const target=targetOf(event.detail)
+  const session=store.snapshot().current
+  if(event.type===openEvent&&session&&identity()&&['cluskit-resource-ledger','cluskit-worker-projection','cluskit-skill-eval'].includes(event.detail?.kind)&&!event.detail?.taskId){
+   sidebar.openTabIn(session as SessionId,event.detail.kind)
+   event.preventDefault()
+   return
+  }
   const kind=event.type===detailEvent?'cluskit-matter-detail':event.detail?.kind
-  if(!target||typeof kind!=='string'||!Object.hasOwn(dockKinds,kind)||!valid(target))return
+  const rawDetail=event.detail&&typeof event.detail==='object'?{...event.detail,...(!event.detail.sessionId&&session?{sessionId:session}:{})}:event.detail
+  const target=targetOf(rawDetail)
+  if(!target||typeof kind!=='string'||!Object.hasOwn(allTabTitles,kind)||!valid(target))return
   remember(target)
   if(open(target,kind as DockKind))event.preventDefault()
  }
@@ -111,8 +133,8 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   window.addEventListener(detailEvent,bridge);window.addEventListener(openEvent,bridge)
   return ()=>{window.removeEventListener(detailEvent,bridge);window.removeEventListener(openEvent,bridge);invoker=null}
  },'Cluskit: native DockKit navigation')
- for(const kind of kinds){
-  ctx.effect(()=>registry.register({id:kind,kind,title:()=>dockKinds[kind],keepMounted:false}),'Cluskit: right-side tab definition')
+ for(const kind of allKinds){
+  ctx.effect(()=>registry.register({id:kind,kind,title:()=>allTabTitles[kind],keepMounted:false}),'Cluskit: right-side tab definition')
   function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
    const {tab}=useTabInfo(),params=tab.navigation.params
    const source=invoker?.element
@@ -137,8 +159,42 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    const visible=authorized&&tab.visible&&!tab.signal.aborted
    if(kind==='cluskit-matter-detail'&&params===undefined&&tab.visible&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     const items=snapshot.data?.items??[]
-    return <section className="cluskit-dock-body" aria-label="事项详情" data-cluskit-session-ui>
+    return <section className="cluskit-dock-body" aria-label="任务详情" data-cluskit-session-ui>
      {items.length?<TaskActivities items={items} open={task=>open({sessionId:session,taskId:task.id},kind)}/>:<p role="status">暂无运维任务</p>}
+    </section>
+   }
+   if(kind==='cluskit-trace-detail'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
+    if(!tab.visible||tab.signal.aborted)return null
+    const activeEvent=selected&&(!params?.intent||params.intent===selected.intent)?selected.event:null
+    return <section ref={panel} tabIndex={-1} aria-label="步骤详情" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
+     <DockTraceDetailPage
+      event={activeEvent}
+      sessionId={session}
+      taskId={pending?.taskId??activeEvent?.taskId}
+      call={call}
+      signal={tab.signal}
+      onOpenTab={(targetKind,taskId)=>{
+       const tid=taskId??pending?.taskId??activeEvent?.taskId
+       if(tid)open({sessionId:session,taskId:tid},targetKind)
+      }}
+      onLocateTrajectory={(taskId,eventId)=>{
+       window.dispatchEvent(new CustomEvent(locateActivityEvent,{detail:{sessionId:session,taskId,...eventId?{eventId}:{}}}))
+      }}
+     />
+    </section>
+   }
+   if(kind==='cluskit-worker-projection'&&!pending&&assistantOnly(snapshot)&&session&&session===snapshot.current&&tab.visible&&!tab.signal.aborted)
+    return <section className="cluskit-dock-body" data-cluskit-session-ui><DockWorkerProjectionPage b={{call,signal:tab.signal,target:{sessionId:session},quarantined:!!snapshot.data?.recovery.quarantined,openTask:(taskId,targetKind)=>open({sessionId:session,taskId},targetKind),resume:()=>!window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:session}))}}/></section>
+   if(kind==='cluskit-resource-ledger'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
+    if(!tab.visible||tab.signal.aborted)return null
+    return <section ref={panel} tabIndex={-1} aria-label="资源台账" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
+     <DockResourceLedgerPage b={{call,signal:tab.signal,sessionId:session}} navigate={(taskId,page)=>open({sessionId:session,taskId},page)}/>
+    </section>
+   }
+   if(kind==='cluskit-skill-eval'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
+    if(!tab.visible||tab.signal.aborted)return null
+    return <section ref={panel} tabIndex={-1} aria-label="Skill 评测" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
+     <DockSkillEvalPage call={call} signal={tab.signal} sessionId={session} onOpenSettings={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'skills'},cancelable:true}))}/>
     </section>
    }
    if(kind==='cluskit-matter-detail'&&selected&&params?.intent===selected.intent&&
@@ -162,6 +218,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    const b:DockBase={fileActions:ctx.get('fileActions' as never) as unknown as DockBase['fileActions'],
     target:pending,call:scopedCall,assistantStore:store,signal:tab.signal,visible,quarantined:snapshot.data!.recovery.quarantined,
     open:targetKind=>{if(live()){if(tab.actions)tab.actions.openTab(targetKind,{params});else open(pending,targetKind)}},
+    openTask:(taskId,targetKind)=>{if(live())open({sessionId:pending.sessionId,taskId},targetKind)},
     openFiles:tab.actions?path=>{
      if(!live()||!tab.actions)return
      // Pinned workspace-path's format scopes the resource to the Session.
@@ -192,9 +249,9 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
      await applied
     }}
    const key=params?.intent
-   const Page=kind==='cluskit-matter-detail'?DockMatterPage:kind==='cluskit-asset-topology'?DockTopologyPage:kind==='cluskit-perf-chart'?DockChartPage:DockRevisionPage
-   return <section ref={panel} tabIndex={-1} aria-label={dockKinds[kind]} className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-dock-task={pending.taskId} data-cluskit-session-ui>
-    {kind!=='cluskit-matter-detail'&&<header className="cluskit-dock-heading"><h2>{dockKinds[kind]}</h2><small>事项 #{pending.taskId}</small></header>}
+   const Page=kind==='cluskit-matter-detail'?DockMatterPage:kind==='cluskit-asset-topology'?DockTopologyPage:kind==='cluskit-perf-chart'?DockChartPage:kind==='cluskit-worker-projection'?DockWorkerProjectionPage:DockRevisionPage
+   return <section ref={panel} tabIndex={-1} aria-label={allTabTitles[kind]} className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-dock-task={pending.taskId} data-cluskit-session-ui>
+    {kind!=='cluskit-matter-detail'&&kind!=='cluskit-worker-projection'&&<header className="cluskit-dock-heading"><h2>{allTabTitles[kind]}</h2><small>任务 #{pending.taskId.slice(-6)}</small></header>}
     {task&&canReference&&<followups.Editor key={scope} scope={scope} target={pending} task={task} valid={live}/>}
     <Page key={key} b={b}/>
    </section>
@@ -205,7 +262,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    // An unlinked record opens the event pane, not a task detail. The label is
    // presentation only and still follows the resolved navigation token.
    const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
-   const title=event?'事件详情':dockKinds[kind]
+   const title=kind==='cluskit-trace-detail'?'步骤详情':event?'步骤详情':allTabTitles[kind]
    const shortId=target?.taskId?target.taskId.slice(-6):''
    return <span title={target?title+' · '+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
   }
@@ -220,7 +277,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    if(active instanceof HTMLElement)invoker={sessionId,element:new WeakRef(active)}
    if(event.taskId)targets.set(intent,{sessionId,taskId:event.taskId})
    publish({intent,event})
-   sidebar.openTabIn(sessionId as SessionId,'cluskit-matter-detail',{params:{intent}})
+   sidebar.openTabIn(sessionId as SessionId,'cluskit-trace-detail',{params:{intent}})
    return true
   },
   clear(sessionId:string,id:string){

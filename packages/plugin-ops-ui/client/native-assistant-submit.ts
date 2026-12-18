@@ -1,4 +1,5 @@
 export type AdmissionTarget=
+ | {replyTo:import('../src/cluster-scope.ts').ReplyToTarget;referenceTaskId?:never;taskId?:never;threadKey?:never}
  | {referenceTaskId:string;taskId?:never;threadKey?:never}
  | {taskId:string;expectedRevision:number;expectedControlRevision:number;referenceTaskId?:never;threadKey?:never}
  | {threadKey:string;taskId?:never;referenceTaskId?:never}

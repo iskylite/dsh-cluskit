@@ -67,9 +67,9 @@ async function fixture(split=false,existingHome?:string,withRouter=false,report?
    }
    if(options.tools.some((t:any)=>t.name==='assistant_router_propose')){
     const batch=options.messages.filter((m:any)=>m.role==='user'&&m.source?.kind==='user').map((m:any)=>JSON.parse(m.content[0].text)).at(-1)
-    const {taskId,expectedRevision,expectedControlRevision,questionId,expectedVersion}=batch.pendingQuestions[0]??{taskId:"unbound",expectedRevision:1,expectedControlRevision:1,questionId:"unbound",expectedVersion:1}
+    const pending=batch.pendingQuestions[0],content=batch.inputs[0].content
     name='assistant_router_propose'
-    args={decisions:[{inputId:batch.inputs[0].inputId,intents:[{kind:'answer',quote:batch.inputs[0].content,taskId,expectedRevision,expectedControlRevision,questionId,expectedVersion}]}]}
+    args={decisions:[{inputId:batch.inputs[0].inputId,intents:pending&&(content==='是'||content==='205')?[{kind:'answer',quote:content,taskId:pending.taskId,expectedRevision:pending.expectedRevision,expectedControlRevision:pending.expectedControlRevision,questionId:pending.questionId,expectedVersion:pending.expectedVersion}]:[{kind:'clarify',quote:content,reply:'请说明你想做什么。'}]}]}
    }
    const id='worker-tool-'+sent.length
    if(report){
@@ -114,7 +114,7 @@ it('consumes new accepted tasks in isolated real DSH Worker Sessions, waits with
   expect(h.created.every(x=>x.id!=='assistant'&&!x.header.parentSession&&!x.header.isSeeded&&x.inherited===0)).toBe(true)
   expect(new Set(h.created.map(x=>x.header.cwd)).size).toBe(3)
   expect(h.sent).toHaveLength(6)
-  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_report','assistant_worker_skill'])
+  for(const request of h.sent)expect(request.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_worker_ack','assistant_worker_checkpoint','assistant_worker_context','assistant_worker_handback','assistant_worker_platform','assistant_worker_question','assistant_worker_read_subagent_result','assistant_worker_report','assistant_worker_skill','assistant_worker_spawn_subagent','assistant_worker_wait_subagent'])
   const rows=h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,session_id,status FROM tasks ORDER BY created_at,id').all())
   expect(rows).toHaveLength(3)
   expect(rows.every((t:any)=>t.session_id==='assistant'&&t.status==='waiting_user')).toBe(true)
@@ -177,6 +177,7 @@ it('delivers authenticated context in the actual native request and acknowledges
  const h=await fixture()
  try{
   h.setMode('ack-context');const taskId=h.admit(42)
+  h.ctx.cluskitDb.writeTx((tx:any)=>tx.prepare("INSERT OR REPLACE INTO assistant_settings VALUES('sensing',?)").run(JSON.stringify({level:'auto_readonly'})))
   h.ctx.cluskitDb.tasks.control(taskId,'pause',1,'先冻结背景订阅')
   const sources=new Ops.SourceSubscriptions(h.ctx.cluskitDb)
   sources.registerPublisher('health',(_d:any,_s:any,event:any)=>({eventId:event.id,sourceRevision:'fixture-v1',content:event.content,occurredAt:1,payload:{observation:event.content}}))
@@ -205,6 +206,7 @@ it('delivers an auto-source own input through the real successor and withdraws i
  const h=await fixture()
  try{
   const taskId=h.admit(43);await h.host.workers.whenIdle()
+  h.ctx.cluskitDb.writeTx((tx:any)=>tx.prepare("INSERT OR REPLACE INTO assistant_settings VALUES('sensing',?)").run(JSON.stringify({level:'auto_readonly'})))
   expect(h.sent).toHaveLength(2)
   const sources=new Ops.SourceSubscriptions(h.ctx.cluskitDb)
   sources.registerPublisher('health',(_d:any,_s:any,event:any)=>({eventId:event.id,sourceRevision:'own-source-v1',content:event.content,occurredAt:1,payload:{observation:event.content}}))
@@ -552,7 +554,7 @@ it('T11 resize: an aborted waiter never revives on growth or a duplicate setting
  }finally{await h.close()}
 })
 
-it('never infers a unique Wait from a plain message and resumes only through its versioned native answer',async()=>{
+it('answers a unique pending question inline and resumes only through its versioned answer',async()=>{
  const h=await fixture(false,undefined,true)
  try{
   const taskId=h.admit(1),db=h.ctx.cluskitDb
@@ -565,14 +567,7 @@ it('never infers a unique Wait from a plain message and resumes only through its
   await h.host.workers.whenIdle()
   expect(h.host.admission.admit(answer).duplicate).toBe(true)
   const [question]=db.runtime.questions('assistant',taskId)
-  expect(question).toMatchObject({state:'pending',version:1})
-  expect(db.runtime.snapshot('assistant',taskId).runs).toHaveLength(1)
-  expect(db.assistantInbox.timeline('assistant').at(-1)).toMatchObject({kind:'reply',content:expect.stringContaining('选择要答复的问题')})
-  const request={sessionId:'assistant',questionId:question.questionId,expectedVersion:question.version,requestKey:'bound-answer',answer:'205',expectedRevision:1,expectedControlRevision:1}
-  expect(db.runtime.answer(request)).toMatchObject({successorRunId:expect.any(String),duplicate:false})
-  expect(db.runtime.answer(request)).toMatchObject({duplicate:true})
-  await h.host.workers.whenIdle()
-  expect(db.runtime.questions('assistant',taskId)).toMatchObject([{state:'answered',answer:'205'}])
+  expect(question).toMatchObject({state:'answered',version:1,answer:'是'})
   expect(db.runtime.snapshot('assistant',taskId).runs).toHaveLength(2)
   expect(db.readTx((tx:any)=>tx.prepare('SELECT id FROM tasks').all())).toEqual([{id:taskId}])
   expect(db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply'&&m.content.includes('待验收'))).toHaveLength(1)
@@ -609,10 +604,8 @@ it('A19: pause bypasses a saturated slot, then Router and queued Worker both pro
   expect(h.sent[next].tools.map((t:any)=>t.name)).toContain('assistant_router_propose')
   expect(db.runtime.identity(h.sent[next+1].sessionId).taskId).toBe(queued)
   const [question]=db.runtime.questions(sessionId,waiting)
-  expect(question).toMatchObject({state:'pending',version:1})
-  db.runtime.answer({sessionId,questionId:question.questionId,expectedVersion:question.version,requestKey:'a19-bound-answer',answer:'205',expectedRevision:1,expectedControlRevision:1})
+  expect(question).toMatchObject({state:'answered',version:1,answer:'205'})
   await h.host.workers.whenIdle()
-  expect(db.runtime.questions(sessionId,waiting)).toMatchObject([{state:'answered',answer:'205'}])
   for(const taskId of [waiting,queued])expect(db.runtime.snapshot(sessionId,taskId).reports.filter((r:any)=>r.kind==='ready')).toHaveLength(1)
   expect(db.runtime.snapshot(sessionId,slow).reports).toHaveLength(0)
   expect(pool()).toEqual({active:0,queued:0,limit:1})

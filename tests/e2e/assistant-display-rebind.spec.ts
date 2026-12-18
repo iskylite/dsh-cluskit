@@ -158,7 +158,7 @@ test('logical assistant keeps its active task, native question and private Sourc
   expect(originalQuestion.state).toBe('pending')
   // Pause using the existing native card, then let the real applied Worker
   // report feed one read-only Source context without launching another Run.
-  await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'暂停新工作',exact:true}).click()
+  await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'暂停新工作',exact:true}).click()
   await expect.poll(async()=>{view=await rpc<RuntimeView>('cluskit.ui/runtimeTask',{sessionId:oldSessionId,taskId});return view.task.controlIntent}).toBe('pause')
   phase='real internal result Source context'
   const firstRun=view.runs.at(-1)!.runId
@@ -257,7 +257,7 @@ test('logical assistant keeps its active task, native question and private Sourc
   await panel.getByRole('button',{name:'提交答复',exact:true}).click()
   await expect.poll(async()=>{view=await rpc<RuntimeView>('cluskit.ui/runtimeTask',{sessionId:newSessionId,taskId});return view.questions.find(item=>item.questionId===originalQuestion.questionId)?.state}).toBe('answered')
   const answerLayout=await screenshot('display-rebound-answer-saved.png')
-  await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'恢复推进',exact:true}).click()
+  await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'恢复推进',exact:true}).click()
   await expect(panel.getByText(ready,{exact:true})).toBeVisible({timeout:25000})
   expect(posts.some(post=>post.role==='worker'&&post.body.includes(question)&&post.body.includes(followup))).toBe(true)
   expect(audit(db=>Number(db.prepare("SELECT count(*) n FROM run_inputs i JOIN task_runs r ON r.run_id=i.run_id WHERE r.task_id=? AND r.run_id<>? AND i.input_mode='context'").get(taskId,firstRun)!.n))).toBeGreaterThan(0)

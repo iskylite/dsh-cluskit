@@ -227,6 +227,43 @@ export class IncidentManualRepair {
   return this.status({sessionId:q.sessionId,incidentId:q.incidentId,requestKey})
  }
  status(q:Lookup){return this.store.readTx(d=>repairStatusIn(d,q))}
+ private scheduleObserve(){
+  if(this.store.controlPlane?.role==='ui'||this.#closed)return
+  const prev=this.#active??Promise.resolve()
+  const next:Promise<void>=prev.then(()=>this.#closed?undefined:this.observe()).catch(()=>{}).finally(()=>{if(this.#active===next)this.#active=undefined})
+  this.#active=next
+ }
+ retryDrainSample(q:OwnerScope & {requestKey?:string}){
+  if(q.requestKey!==undefined)key(q.requestKey)
+  const nextKey=this.store.writeTx(d=>{
+   const {sessionId,expectedBindingRevision,incidentId,expectedRevision,expectedGeneration}=q
+   for(const id of [sessionId,incidentId])servingId(id)
+   if(!Number.isSafeInteger(expectedGeneration)||checkGeneration(d,expectedGeneration)!==expectedGeneration)
+    throw Error('stale_recovery_generation')
+   const binding=assertAssistantDisplayIn(d,sessionId)
+   if(binding.revision!==expectedBindingRevision)throw Error('incident_repair_owner_changed')
+   const open=openRepairIn(d,incidentId)
+   if(!open)throw Error('incident_repair_not_found')
+   if(open.wait_id!=null)throw Error('incident_repair_wait_pending')
+   const sample=d.prepare('SELECT outcome FROM incident_repair_samples WHERE request_key=?').get(String(open.request_key))
+   if(!sample||sample.outcome!=='unknown')throw Error('incident_repair_wait_pending')
+   const {plan}=owner(d,{sessionId,incidentId,requestKey:String(open.request_key)})
+   if(plan.sessionId!==sessionId||plan.expectedBindingRevision!==expectedBindingRevision||plan.expectedGeneration!==expectedGeneration)
+    throw Error('incident_repair_binding_changed')
+   if(!d.prepare('SELECT 1 FROM incidents WHERE incident_id=? AND revision=?').get(incidentId,expectedRevision)||expectedRevision!==plan.expectedRevision)
+    throw Error('stale_incident_revision')
+   const {plan:revalidated}=this.prepareIn(d,plan,String(open.request_key))
+   if(servingDigest(revalidated)!==servingDigest(plan))throw Error('incident_repair_preview_changed')
+   const nextKey='retry-drain:'+randomUUID()
+   d.prepare('INSERT INTO incident_repair_requests VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+    nextKey,plan.incidentId,plan.taskId,plan.targetRef,plan.physicalKey,plan.ticketRef,plan.expectedGeneration,
+    servingDigest({retryOf:String(open.request_key),requestKey:nextKey}),JSON.stringify(plan),this.now(),
+   )
+   return nextKey
+  })
+  this.scheduleObserve()
+  return this.status({sessionId:q.sessionId,incidentId:q.incidentId,requestKey:nextKey})
+ }
  private async observe(){
   const row=this.store.writeTx(d=>{
    const r=d.prepare(`SELECT r.* FROM incident_repair_requests r

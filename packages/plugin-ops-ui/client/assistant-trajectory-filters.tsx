@@ -9,9 +9,9 @@ import {
   type AssistantActivityFilter, type AssistantActivityOptions,
 } from '../src/trajectory-contract.ts'
 import {
-  activityDay, activityTimeLabel, activityZone, calendarCells, clockValues, formatActivityDate, formatActivityTime,
-  initialActivityRange, parseActivityDate, parseActivityTime, validateActivityRange,
-  type ActivityRangeDraft,
+  activityDay, activitySelectedTimeLabel, activityTimeLabel, activityTodayDate, activityZone, calendarCells, clockValues,
+  formatActivityDate, formatActivityTime, initialActivityRange, parseActivityDate, parseActivityTime,
+  validateActivityRange, type ActivityRangeDraft,
 } from './assistant-trajectory-time.ts'
 import './dsh-select.css'
 import './assistant-trajectory-filters.css'
@@ -19,11 +19,11 @@ import './assistant-trajectory-filters.css'
 export { activityTimeLabel, activityZone } from './assistant-trajectory-time.ts'
 
 export const activityModuleLabels: Record<ActivityModule, string> = {
-  user: '用户', assistant: '助手', timer: '定时器', external: '外部来源',
-  router: 'Router', runtime: '运行时', worker: 'Worker', tool: '工具', mcp: 'MCP',
+  user: '用户消息', assistant: '主助手 L1', timer: '调度器', external: '外部感知',
+  router: '意图路由', runtime: '策略护栏', worker: 'Worker / Subagent', tool: '内置工具', mcp: 'MCP 工具 / MCP 同步',
 }
 export const activitySourceLabels: Record<ActivitySource, string> = {
-  user: '用户消息', schedule: '定时触发', external: '外部来源', system: '系统', unknown: '未知来源',
+  user: '用户对话', schedule: '定时巡检', external: '外部感知告警', system: '系统事件 / 远端回执', unknown: '未知来源',
 }
 export const activityStatusLabels: Record<ActivityStatus, string> = {
   registered: '已登记', triggered: '已触发', accepted: '已受理', proposed: '已提案',
@@ -114,6 +114,13 @@ function DatePanel({ value, onPick, close }: { value: string; onPick: (date: str
         aria-current={active ? 'date' : undefined} data-adjacent={cell.current ? undefined : ''}
         onClick={() => { onPick(date); close() }}>{cell.day}</Button>
     })}</div>
+    <div className="cluskit-range-pop-foot">
+      <Button size="sm" variant="ghost" onClick={() => {
+        const today = parseActivityDate(activityTodayDate())
+        if (today) { setView({ year: today.year, month: today.month }); onPick(formatActivityDate(today.year, today.month, today.day)) }
+      }}>今天</Button>
+      <Button size="sm" variant="outline" onClick={close}>完成</Button>
+    </div>
   </div>
 }
 
@@ -132,6 +139,7 @@ function ClockPanel({ value, onPick, close }: { value: string; onPick: (time: st
     { label: '分', max: 60, current: seed.minute, pick: (minute: number) => onPick(formatActivityTime(seed.hour, minute, seed.second)) },
     { label: '秒', max: 60, current: seed.second, pick: (second: number) => onPick(formatActivityTime(seed.hour, seed.minute, second)) },
   ]
+  const selected = activitySelectedTimeLabel(value) ?? formatActivityTime(seed.hour, seed.minute, seed.second)
   return <div className="cluskit-range-pop" role="group" aria-label="选择时间">
     <div className="cluskit-range-clock-head" aria-hidden="true"><span>时</span><span>分</span><span>秒</span></div>
     <div className="cluskit-range-clock" ref={clock}>{columns.map(column => <div key={column.label} className="cluskit-range-clock-col" role="group" aria-label={column.label}>
@@ -139,7 +147,10 @@ function ClockPanel({ value, onPick, close }: { value: string; onPick: (time: st
         aria-label={two(option) + ' ' + column.label} aria-current={option === column.current ? 'time' : undefined}
         onClick={() => column.pick(option)}>{two(option)}</Button>)}
     </div>)}</div>
-    <div className="cluskit-range-pop-foot"><Button size="sm" variant="outline" onClick={close}>完成</Button></div>
+    <div className="cluskit-range-pop-foot cluskit-range-clock-foot">
+      <span className="cluskit-range-clock-selected" aria-live="polite">已选 {selected}</span>
+      <Button size="sm" variant="outline" onClick={close}>完成</Button>
+    </div>
   </div>
 }
 
@@ -220,11 +231,11 @@ function optional<T extends keyof AssistantActivityFilter>(value: AssistantActiv
   return next
 }
 
-function children<T extends string>(key: string, title: string, values: readonly T[], labels: Record<T, string>, selected?: T) {
-  return { id: key, label: title, submenu: [
+function choices<T extends string>(key: string, title: string, values: readonly T[], labels: Record<T, string>, selected?: T): MenuEntry[] {
+  return [
     { id: key + ':all', label: '全部' + title, icon: !selected && <IconCheckOutlineRegular/> },
     ...values.map(v => ({ id: key + ':' + v, label: labels[v], icon: v === selected && <IconCheckOutlineRegular/> })),
-  ] }
+  ]
 }
 
 // Names are presentation only. Select the retained, owner-scoped ID, never a
@@ -285,28 +296,25 @@ function Filters({ value, options, onChange, panelId }: Props) {
   const active = value.to !== undefined ? 'custom' : value.from === undefined ? 'all' :
     preset && preset.from === value.from ? preset.id : 'custom'
   const time = active === 'custom' ? activityTimeLabel(value) : presets.find(p => p.id === active)?.label
-  const { source, module, status, ...rest } = value
-  // Keep each active condition's own label; "MCP" alone hides whether it is a
-  // module, a source or a status.
-  const selectedMore = [
-    source && '来源 · ' + activitySourceLabels[source],
-    module && '模块 · ' + activityModuleLabels[module],
-    status && '状态 · ' + activityStatusLabels[status],
-  ].filter(Boolean) as string[]
-  const moreItems: MenuEntry[] = [
-    children('source', '来源', activitySources, activitySourceLabels, source),
-    children('module', '模块', activityModules, activityModuleLabels, module),
-    children('status', '状态', activityStatuses, activityStatusLabels, status),
-    { id: 'separator', type: 'separator' },
-    { id: 'clear', label: '清除更多筛选', disabled: !selectedMore.length },
-  ]
-  function more(id: string) {
-    if (id === 'clear') return onChange(rest)
-    const keys = { source: activitySources, module: activityModules, status: activityStatuses }
-    for (const key of ['source', 'module', 'status'] as const) {
-      const choice = keys[key].find(v => id === key + ':' + v)
-      if (choice || id === key + ':all') return onChange(optional(value, key, choice))
-    }
+  const { source, module, status } = value
+  const chooseSource = (id: string) => {
+    if (id === 'source:all') { onChange(optional(value, 'source', undefined)); return }
+    const next = activitySources.find(item => id === 'source:' + item)
+    if (next) onChange(optional(value, 'source', next))
+  }
+  const chooseModule = (id: string) => {
+    if (id === 'module:all') { onChange(optional(value, 'module', undefined)); return }
+    const next = activityModules.find(item => id === 'module:' + item)
+    if (next) onChange(optional(value, 'module', next))
+  }
+  const chooseStatus = (id: string) => {
+    if (id === 'status:all') { onChange(optional(value, 'status', undefined)); return }
+    const next = activityStatuses.find(item => id === 'status:' + item)
+    if (next) onChange(optional(value, 'status', next))
+  }
+  const clearTime = () => {
+    const { from: _from, to: _to, ...base } = value
+    setPreset(undefined); onChange(base)
   }
   const term = search.trim()
   useEffect(() => setSearch(value.search ?? ''), [value.search])
@@ -322,7 +330,7 @@ function Filters({ value, options, onChange, panelId }: Props) {
         { id: panelId + '-pending', panelId, value: 'pending', label: '待处理' },
         { id: panelId + '-exception', panelId, value: 'exception', label: '异常' },
       ]} value={value.view ?? 'all'} onChange={v => onChange(optional(value, 'view', v === 'all' ? undefined : v))}/>
-    <Choice caption={active === 'custom' ? '自定义时间段' : time ?? '全部时间'} title={'时间：' + time} items={presets} selectedId={active} onSelect={id => {
+    <Choice caption={active === 'custom' ? '自定义时间段' : time ?? '全部时间'} title={'时间：' + (time ?? '全部时间')} items={presets} selectedId={active} onSelect={id => {
       if (id === 'custom') return setModal(true)
       const { from: _from, to: _to, ...base } = value
       if (id === 'all') { setPreset(undefined); onChange(base) }
@@ -331,9 +339,18 @@ function Filters({ value, options, onChange, panelId }: Props) {
         setPreset({ id, from }); onChange({ ...base, from })
       }
     }}/>
-    <Choice caption={tasks.title} title={'任务：' + tasks.title} items={tasks.items} selectedId={tasks.selected}
+    {active !== 'all' && time && <span className="cluskit-trajectory-time-chip" data-testid="cluskit-trajectory-time-chip">
+      <span className="cluskit-trajectory-time-chip-label">{time}</span>
+      <Button variant="ghost" size="sm" className="cluskit-trajectory-time-clear" aria-label="清除时间筛选" title="清除时间筛选" onClick={clearTime}>×</Button>
+    </span>}
+    <Choice caption={tasks.title} title={'任务：' + tasks.title + '（任务/节点）'} items={tasks.items} selectedId={tasks.selected}
       onSelect={id => { const next = tasks.changes.get(id); if (next) onChange(next) }}/>
-    <Choice caption={selectedMore.length ? selectedMore.join(' · ') : '更多筛选'} title={'更多筛选' + (selectedMore.length ? '：' + selectedMore.join(' · ') : '')} items={moreItems} onSelect={more}/>
+    <Choice caption={source ? activitySourceLabels[source] : '全部来源'} title={'来源：' + (source ? activitySourceLabels[source] : '全部')}
+      items={choices('source', '来源', activitySources, activitySourceLabels, source)} selectedId={source ? 'source:' + source : 'source:all'} onSelect={chooseSource}/>
+    <Choice caption={module ? activityModuleLabels[module] : '全部模块'} title={'模块：' + (module ? activityModuleLabels[module] : '全部')}
+      items={choices('module', '模块', activityModules, activityModuleLabels, module)} selectedId={module ? 'module:' + module : 'module:all'} onSelect={chooseModule}/>
+    <Choice caption={status ? activityStatusLabels[status] : '全部状态'} title={'状态：' + (status ? activityStatusLabels[status] : '全部')}
+      items={choices('status', '状态', activityStatuses, activityStatusLabels, status)} selectedId={status ? 'status:' + status : 'status:all'} onSelect={chooseStatus}/>
     <Input icon={<IconSearchOutlineRegular/>} className="cluskit-trajectory-text"
       aria-label="搜索全部匹配记录" placeholder="搜索全部匹配记录" value={search} maxLength={128}
       onChange={event => setSearch(event.target.value)}

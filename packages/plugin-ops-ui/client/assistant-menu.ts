@@ -103,7 +103,7 @@ export function installAssistantMenu(ctx:Context,store:AssistantStore,settings:(
  // and the afterContent group. A heading must not be a disabled menu action.
  ctx.effect(()=>ctx.slots.inject('contextMenu.content',()=>ctx.slots.register({
   name:'contextMenu.content',key:'sessionHeader',
- },({target})=>target.kind==='sessionHeader'&&active(target.value.sessionId)?'运维扩展菜单':null)),'Cluskit: assistant menu heading')
+ },({target})=>target.kind==='sessionHeader'&&active(target.value.sessionId)?'运维扩展':null)),'Cluskit: assistant menu heading')
  ctx.effect(()=>menus.register({
   id:'cluskit.assistant',target:'sessionHeader',order:100,
   observe:()=>[source,sessions.list,ctx.layout.panelInfo],
@@ -137,6 +137,11 @@ export function installAssistantMenu(ctx:Context,store:AssistantStore,settings:(
    }
    const root=document.querySelector<HTMLElement>('.cluskit-panel')
    const panel=root?.querySelector<HTMLButtonElement>('[data-session-panel-toggle]')
+   const openTab=(kind:'cluskit-matter-detail'|'cluskit-resource-ledger')=>{
+    if(!active(sessionId))return
+    const sidebar=ctx.get('sidebarRight') as unknown as {openTabIn?:(session:SessionId,kind:string,options?:object)=>void}|undefined
+    sidebar?.openTabIn?.(sessionId as SessionId,kind)
+   }
    return [
     {id:'panel',label:'切换会话面板停靠 / 浮窗',disabled:!panel||panel.getAttribute('aria-disabled')==='true',
      run:()=>{if(root&&active(sessionId))switchPanelMode(root,()=>active(sessionId),text=>menus.notify(text,true))}},
@@ -146,9 +151,10 @@ export function installAssistantMenu(ctx:Context,store:AssistantStore,settings:(
      if(!path||!await writeClipboard(path))throw Error('copy_failed')
      menus.notify('工作区路径已复制',true)
     }},
-    {id:'audit',label:'导出运维审计包（脱敏）',afterContent:true,disabled,run:()=>save(false),failureLabel:'审计包导出失败，请检查助手连接。'},
-    {id:'mcp',afterContent:true,label:'核对当前受控 MCP 授权摘要',run:()=>{if(active(sessionId))settings('mcp')}},
+    {id:'history',afterContent:true,label:'全部历史运维任务',run:()=>openTab('cluskit-matter-detail')},
+    {id:'audit',label:'导出脱敏运维诊断包',afterContent:true,disabled,run:()=>save(false),failureLabel:'诊断包导出失败，请检查助手连接。'},
     {id:'settings',afterContent:true,label:'跳至「设置 → Cluskit 运维」',run:()=>{if(active(sessionId))settings('policy')}},
+    {id:'ledger',afterContent:true,label:'打开统一资源台账',run:()=>openTab('cluskit-resource-ledger')},
    ]
   },
  }),'Cluskit: assistant header actions')

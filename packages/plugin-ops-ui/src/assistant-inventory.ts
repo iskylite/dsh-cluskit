@@ -1,57 +1,56 @@
 import {isDeepStrictEqual} from 'node:util'
+import {isIP} from 'node:net'
 import type {Context} from '@deepseek-ai/cordis'
 import {assertAssistantDisplayIn,type WorkerClaim,type WorkerReport} from '@cluskit/plugin-ops-store'
-import {inventoryNodeIn} from '@cluskit/plugin-cluster-ledger'
 import {z} from 'zod'
 
 // This is a target verifier, never a message dispatcher. The Router must
-// accept the whole utterance and the Worker must propose this one read.
-// An explicit name is literal, never an alias. There is no last-task default.
 export function inventoryInquiry(text:string){
- if(text.length>220||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(text))return
- // An explicit trailing connection is a literal display name, never an
- // address suffix. Match the entire owner sentence, including its read-only
- // constraint. No inference from prior turns or a model-selected fragment.
- const direct=/^(?:请 *)?(?:帮我 *)?(?:只查|查询|查看|看看|查一下|看下) *(?:节点 *)?(p[0-7]c[0-9]) *(?:的 *)?[Dd][Cc][Uu] *(?:型号 *(?:和|、) *卡数|卡数 *(?:和|、) *型号) *[，,] *(?:用|使用) *(?:连接 *(?:「([A-Za-z0-9._-]{1,120})」|([A-Za-z0-9._-]{1,120}))|([0-9]{1,12})) *[，,] *只读(?: *[，,] *不(?:动|修改)配置)?[。！？?]?$/u.exec(text.trim())
- if(direct)return {node:direct[1]!,connection:(direct[2]??direct[3]??direct[4])!}
- const m=/^(?:请|请帮我|帮我)? *(查询|查看|看下|看一下|看看|查一下|查下|查查|获取)? *(?:连接「([^「」]{1,120})」 *(?:的 *)?)?(?:节点 *)?(p[0-7]c[0-9]) *(?:的 *)?(.+?)[。！？?]?$/u.exec(text.trim())
- if(!m||m[2]!==m[2]?.trim())return
- const ask=m[4]!.replaceAll(' ','').replace(/DCU/giu,'DCU')
+ if(text.length>260||/[\u0000-\u001f\u007f\u2028\u2029]/u.test(text))return
+ const trimmed=text.trim()
+ // Count literal node tokens first: a composite/templated statement must
+ // never be narrowed by a model or regex fragment into one target.
+ const nodes=[...trimmed.matchAll(/(?<![A-Za-z0-9_])p[0-7]c[0-9](?![A-Za-z0-9_])/giu)].map(m=>m[0].toLowerCase())
+ if(nodes.length!==1)return
+ const node=nodes[0]!
+ // Whole-sentence anchored grammar: optional polite/query lead, optional
+ // named connection, one literal node, a single hardware question, then
+ // optional literal connection and read-only constraints. Anything else
+ // (negation, conditions, extra clauses, actions, alternatives) fails to
+ // parse instead of relying on a word-blacklist regex.
+ const whole=/^(?:请(?:帮我)?\s*|帮我\s*)?(?:(?:只查|查询|查看|看看|查一下|看下|查下|查|检查)\s*)?(?:(?:用\s*)?连接\s*(?:「([^「」\r\n]{1,120})」|([A-Za-z0-9._-]{1,120}))\s*的?\s*)?(?:节点\s*)?p[0-7]c[0-9]\s*(?:的\s*)?([^\r\n，,]+?)\s*(?:[，,]\s*(?:用|使用)\s*(?:连接\s*)?(?:「([^「」\r\n]{1,120})」|([A-Za-z0-9._-]{1,120}))\s*)?(?:[，,]\s*(?:只读(?:\s*[，,]\s*不(?:动|修改)配置)?|不动配置|不改配置)\s*)?[。！？?]?\s*$/iu.exec(trimmed)
+ if(!whole)return
+ const preConnection=whole[1]??whole[2]
+ const postConnection=whole[4]??whole[5]
+ if(preConnection&&postConnection)return
+ const connection=preConnection??postConnection
+ const ask=whole[3]!.replaceAll(' ','').replace(/DCU/giu,'DCU')
  const count=/^(?:一共|总共)?有?(?:几|多少)(?:张|块)(?:DCU卡?|卡)(?:[，、,和]?是?(?:什么|啥)型号)?$/u
  const model=/^(?:DCU卡?|加速卡)(?:是|的|用的|用的是)?(?:什么|啥)型号$/u
- if(!count.test(ask)&&!model.test(ask)&&!(m[1]&&/^DCU(?:硬件信息|硬件清单|硬件拓扑)$/u.test(ask)))return
- return {connection:m[2],node:m[3]!}
+ const hardware=/^(?:DCU)?(?:型号(?:[和、,及]?卡数)?|卡数(?:[和、,及]?型号)?|硬件(?:信息|清单|拓扑))$/u
+ if(!count.test(ask)&&!model.test(ask)&&!hardware.test(ask))return
+ return {node,...connection?{connection}:{}}
 }
-
 type Tx=Parameters<Parameters<Context['cluskitDb']['readTx']>[0]>[0]
-// Resolve only from ONE admitted object and ONE observation source. Never
-// choose the first configured server or filter ambiguity by authorization.
-// The full ledger and MCP gates subsequently verify the physical target,
-// native discovery evidence, selected connection, tools, owner and epochs.
-function singleSource(d:Tx,node:string,receivedAt:number){
- const deny=():never=>{throw Error('inventory_source_ambiguous')}
- const [asset,other]=d.prepare("SELECT object_ref,updated_at FROM ops_assets WHERE kind='node' AND lower(display_name)=? LIMIT 2").all(node)
- if(!asset||other||Number(asset.updated_at)>=receivedAt)return deny()
- const [source,extra]=d.prepare(`SELECT DISTINCT l.provider_id,l.provider_revision,m.display_name
-  FROM discovery_observations o JOIN discovery_candidates c ON c.status='admitted' AND c.admitted_asset_ref=o.object_ref
-    AND json_extract(c.payload_json,'$.observationIds[0]')=o.observation_id
-  JOIN discovery_scan_leases l ON l.lease_id=c.batch_id
-  LEFT JOIN mcp_connections m ON m.id=l.provider_id AND m.revision=l.provider_revision
-  WHERE o.object_ref=? AND o.channel='inband_ssh' LIMIT 2`).all(asset.object_ref!)
- if(!source||extra||typeof source.display_name!=='string'||!source.display_name.trim()||
-    d.prepare('SELECT 1 FROM mcp_connections WHERE display_name=? AND id<>?').get(source.display_name,source.provider_id!))return deny()
- const original=d.prepare(`SELECT o.observation_id FROM discovery_observations o
-   JOIN discovery_candidates c ON c.admitted_asset_ref=o.object_ref AND c.status='admitted'
-    AND json_extract(c.payload_json,'$.observationIds[0]')=o.observation_id
-   WHERE o.object_ref=? AND o.channel='inband_ssh' AND o.received_at<? AND EXISTS(
-    SELECT 1 FROM asset_identity_commands x,json_each(x.result_json,'$.items') i
-    WHERE x.command_kind='admit_batch' AND x.created_at<? AND json_extract(x.result_json,'$.batchId')=c.batch_id
-      AND json_extract(i.value,'$.status')='admitted' AND json_extract(i.value,'$.candidateId')=c.candidate_id
-      AND json_extract(i.value,'$.objectRef')=o.object_ref)
-   ORDER BY o.sampled_at DESC LIMIT 1`).get(asset.object_ref!,receivedAt,receivedAt)
- if(!original)return deny()
- return {connection:source.display_name,connectionId:String(source.provider_id),revision:Number(source.provider_revision),
-   objectRef:String(asset.object_ref),observationId:String(original.observation_id)}
+// A named node is enough for a read-only DCU lookup. Resolve the local target
+// from the ledger and let the selected MCP connection provide the transport;
+// historical admission receipts and separate bench_info action bindings are
+// no longer required. The model still cannot choose a tool or arbitrary args.
+function inventoryTarget(d:Tx,node:string){
+ const [asset,other]=d.prepare("SELECT object_ref,physical_key FROM ops_assets WHERE kind='node' AND lower(display_name)=? LIMIT 2").all(node)
+ if(!asset||other)throw Error('inventory_source_ambiguous')
+ const obs=d.prepare(`SELECT observation_id,payload_json FROM discovery_observations WHERE object_ref=? AND channel='inband_ssh' AND json_valid(payload_json) AND json_extract(payload_json,'$.address') IS NOT NULL ORDER BY sampled_at DESC,rowid DESC LIMIT 1`).get(asset.object_ref!)
+ if(!obs)throw Error('inventory_source_unavailable')
+ let payload:Record<string,unknown>={}
+ try{payload=JSON.parse(String(obs.payload_json)) as Record<string,unknown>}catch{throw Error('inventory_source_unavailable')}
+ const address=typeof payload.address==='string'?payload.address:''
+ if(isIP(address)!==4)throw Error('inventory_source_unavailable')
+ return {objectRef:String(asset.object_ref),physicalKey:String(asset.physical_key??asset.object_ref),address,observationId:String(obs.observation_id)}
+}
+function inventoryConnection(d:Tx,connection:string){
+ const rows=d.prepare('SELECT coalesce(display_name,name) name FROM mcp_connections WHERE display_name=? OR name=? LIMIT 2').all(connection,connection)
+ if(rows.length!==1)throw Error('inventory_connection_unavailable')
+ return String(rows[0]!.name)
 }
 const zero=z.literal(0).optional()
 const envelope=z.object({
@@ -96,7 +95,7 @@ export function prepareInventoryInquiry(ctx:Context,claim:WorkerClaim,assertCurr
  if(!input||claim.frozenInputs.length!==1||input.inputMode!=='own'||input.materialIds.length||input.contextRefs.length)return
  const inquiry=inventoryInquiry(input.content)
  if(!inquiry)return
- const db=ctx.cluskitDb
+ const db=ctx.cluskitDb,gateway=ctx.get('opsMcp')
  const verify=()=>db.readTx(d=>{
   const binding=assertAssistantDisplayIn(d,claim.sourceSessionId)
   const row=d.prepare(`SELECT t.trigger_id,t.received_at,t.payload_json FROM assistant_inputs i JOIN assistant_triggers t USING(trigger_id)
@@ -107,18 +106,32 @@ export function prepareInventoryInquiry(ctx:Context,claim:WorkerClaim,assertCurr
   if(!row)throw Error('inventory_source_changed')
   const original=JSON.parse(String(row.payload_json))
   if(original.content!==input.content||original.taskId||original.referenceTaskId||original.materialIds?.length)throw Error('inventory_source_changed')
-  return {revision:binding.revision,trigger:String(row.trigger_id),source:inquiry.connection?undefined:singleSource(d,inquiry.node,Number(row.received_at))}
+  return {revision:binding.revision,trigger:String(row.trigger_id)}
  })
+ const connectionName=()=>{
+  if(inquiry.connection)return db.readTx(d=>inventoryConnection(d,inquiry.connection!))
+  if(!gateway?.tools)throw Error('inventory_unavailable')
+  const tools=gateway.tools(claim.sourceSessionId).filter(t=>t.toolName==='bench_info')
+  const ids=[...new Set(tools.map(t=>t.connectionId))]
+  if(!ids.length)throw Error('inventory_connection_unavailable')
+  if(ids.length>1)throw Error('inventory_source_ambiguous')
+  return db.readTx(d=>{
+   const row=d.prepare('SELECT coalesce(display_name,name) name FROM mcp_connections WHERE id=?').get(ids[0]!)
+   if(!row)throw Error('inventory_connection_unavailable')
+   return String(row.name)
+  })
+ }
  try{
-  const pin=verify()
+  const pin=verify(),name=connectionName()
   const resolve=(connectionId:string,revision:number)=>{
    assertCurrent()
-   if(!isDeepStrictEqual(pin,verify()))throw Error('inventory_source_changed')
-   const asset=db.readTx(d=>inventoryNodeIn(d,db.actionAuthority,inquiry.node,connectionId,revision,Date.now()))
-   if(!asset||pin.source&&(pin.source.connectionId!==connectionId||pin.source.revision!==revision||pin.source.objectRef!==asset.objectRef||pin.source.observationId!==asset.observationId))throw Error('inventory_asset_unverified')
-   return asset
+   const current=verify();if(current.trigger!==pin.trigger||current.revision!==pin.revision)throw Error('inventory_source_changed')
+   const target=db.readTx(d=>inventoryTarget(d,inquiry.node))
+   const actual=db.readTx(d=>d.prepare('SELECT coalesce(display_name,name) name FROM mcp_connections WHERE id=? AND revision=?').get(connectionId,revision))
+   if(!actual||String(actual.name)!==name)throw Error('inventory_source_changed')
+   return {...target,generation:Number(db.getRuntimeState().recovery_generation)}
   }
-  const read=ctx.get('opsMcp')?.prepareAssistantDcuInfo?.(claim.sourceSessionId,pin.trigger,inquiry.connection??pin.source!.connection,resolve)
+  const read=gateway?.prepareAssistantDcuInfo?.(claim.sourceSessionId,pin.trigger,name,resolve)
   if(!read)throw Error('inventory_unavailable')
   return async(signal:AbortSignal):Promise<WorkerReport>=>{
    let id:string|undefined,preview:string|undefined
@@ -138,9 +151,10 @@ export function prepareInventoryInquiry(ctx:Context,claim:WorkerClaim,assertCurr
    }
   }
  }catch(e){
-  if(e instanceof Error&&e.message==='inventory_source_ambiguous')return async()=>blocked('未能唯一核准 '+inquiry.node+' 的带内来源。请确认连接名称及节点的纳管记录。未发起硬件查询。')
-  return async()=>blocked(e instanceof Error&&e.message==='inventory_asset_unverified'?
-   '未能核准 '+inquiry.node+' 的物理身份。请检查同一连接的带内发现记录、节点名称与纳管状态。未发起硬件查询。':
-   '未能核准指定连接的 bench_info。请检查直连工具版本、只读审核和个人助手授权。未发起硬件查询。')
+  if(e instanceof Error&&e.message==='inventory_source_ambiguous')return async()=>blocked('台账中有多个同名节点，或存在多个可用于 DCU 查询的连接。请明确节点名称或指定连接。未发起硬件查询。')
+  if(e instanceof Error&&e.message==='inventory_source_unavailable')return async()=>blocked('台账中没有 '+inquiry.node+' 的带内地址记录，无法确定查询目标。未发起硬件查询。')
+  if(e instanceof Error&&e.message==='inventory_connection_unavailable')return async()=>blocked('未找到可用于 DCU 查询的已授权 MCP 连接。请检查连接启用与 bench_info 工具授权。未发起硬件查询。')
+  if(e instanceof Error&&e.message==='inventory_schema')return async()=>blocked('当前 bench_info 工具不满足只读查询要求。未发起硬件查询。')
+  return async()=>blocked('当前无法发起 DCU 硬件查询，请检查连接与节点台账。未发起硬件查询。')
  }
 }

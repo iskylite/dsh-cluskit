@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope,McpPlan} from '@cluskit/plugin-ops-mcp'
 import {unverifiedHost,type ConnectionRow} from './settings-mcp-model.ts'
-import {Button,Checkbox,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconEditOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-discovery.css'
@@ -176,8 +176,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
     <Button size="sm" variant="ghost" onClick={()=>void load()} disabled={busy}>刷新发现来源</Button>
     <Button size="sm" variant="outline" onClick={()=>begin()} disabled={busy||!data}>新增发现计划</Button>
    </div>
-   {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}
-    {!data.connections.some(c=>reviewedDiscoverySource(c))&&<p>没有可用的 Cluskit2 发现来源。请先同步工具列表，逐项审核 discover、task_status 和 task_stream 的只读语义，再刷新发现来源。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
+   {data?<>{data.plans.length?<Rows {...data} onEdit={begin}/>:<p>没有已登记的发现计划。</p>}</>:busy&&<p role="status">正在读取发现计划和连接…</p>}
    {draft&&<fieldset disabled={busy}>
     <legend>{draft.planId?'编辑发现计划':'新增发现计划'}</legend>
     <div className="ckd-fields">
@@ -224,4 +223,364 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
    {error&&<p role="alert">{error}</p>}{note&&<p role="status">{note}</p>}
   </div>}
  </SettingsDisclosure>
+}
+
+type SensingMode='off'|'observe'|'auto_readonly'
+const sensingOptions:[SensingMode,string,string][]=[
+ ['off','关闭主动响应','外部告警仅写轨迹不弹窗，不影响定时巡检与在途回执。'],
+ ['observe','观察提醒（推荐 · 默认）','对话内温和提醒并附「立即排查」按钮，不打断当前对话。'],
+ ['auto_readonly','仅自动只读排查','自动派只读 Worker 采样定位，进入自愈须人工确认。'],
+]
+const sensingShort:Record<SensingMode,string>={off:'关闭主动响应',observe:'观察提醒模式',auto_readonly:'仅自动只读排查'}
+type DefaultPermission='read-only'|'workspace-write'|'auto-review'|'full-access'
+const permissionOptions:[DefaultPermission,string,string][]=[
+ ['read-only','仅可查看','仅允许只读 MCP 与查询本地台账，全面阻断集群与工作区写操作。'],
+ ['workspace-write','工作区内修改','允许修改本地工作区报告与草稿文件，写入远端集群仍须弹审批卡。'],
+ ['auto-review','自动审查（推荐）','只读工具零阻塞直放，写集群 / 重启 / 压测由运行时自动弹单卡审批。'],
+ ['full-access','完全权限','放行常规写入与待调试新机重启；仍坚守物理锁、销毁、在役隔离重启与交付签收。'],
+]
+const permissionShort:Record<DefaultPermission,string>={'read-only':'仅可查看','workspace-write':'工作区内修改','auto-review':'自动审查 · 推荐','full-access':'完全权限'}
+
+type HealthRuleItem={
+ ruleId:string;targetRef:string;targetName:string;category:'nhc';onUnhealthy:'observe'|'open_incident'
+ intervalMs:number;freshnessMs:number;unhealthyCount:number;recoveryCount:number;recoveryWindowMs:number
+ revision:number;generation:number;enabled:boolean;nextDueAt:number|null;previewDigest:string
+}
+type UnifiedScheduleRow={
+ kind:'discovery'|'nhc'
+ id:string
+ name:string
+ scopeText:string
+ cycleText:string
+ policyAndRecent:string
+ enabled:boolean
+ discovery?:ListedPlan
+ nhc?:HealthRuleItem
+}
+
+function formatScopeText(scope:DiscoveryScope):string{
+ if(scope.targets?.length)return scope.targets.join('、')
+ if(scope.ipRange?.length)return scope.ipRange.join('、')
+ return '全网段'
+}
+
+/**
+ * V2 §5.3/§5.5 设置 Tab 1「MCP 与能力开放」底部两个可展开折叠行（严格对齐 SVG 08 & SVG 23）：
+ * 1. 外部感知与定时巡检策略（合并发现计划 cronExpr 与 NHC 巡检计划、5 列表格、Switch 与 22×22 图标按钮）
+ * 2. 运维助手新会话默认权限模式与 MCP 优先软纠偏策略（Switch）
+ */
+export function ExternalSensingAndDefaults({call,connection,quarantined}:{
+ call:<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
+ connection:ConnectionHandle
+ quarantined:boolean
+}){
+ const [openSensing,setOpenSensing]=useState(false)
+ const [openDefaults,setOpenDefaults]=useState(false)
+ const [mode,setMode]=useState<SensingMode>('observe')
+ const [defaultPerm,setDefaultPerm]=useState<DefaultPermission>('auto-review')
+ const [softNudge,setSoftNudge]=useState(true)
+ const [plans,setPlans]=useState<ListedPlan[]>([])
+ const [nhcRules,setNhcRules]=useState<HealthRuleItem[]>([])
+ const [connections,setConnections]=useState<ConnectionRow[]>([])
+ const [saving,setSaving]=useState(false)
+ const [msg,setMsg]=useState('')
+ const [err,setErr]=useState('')
+ const [modalOpen,setModalOpen]=useState(false)
+ const [draft,setDraft]=useState<DiscoveryDraft>(initial)
+
+ const mcpCall=useCallback(async<T,>(method:string,signal:AbortSignal,request?:object)=>{
+  const result=await connection.rpc.call('/api',method,{args:request===undefined?{}:{request}},signal)
+  if(!result.ok){const e=result.error;throw Error([e.code,e.message].filter(x=>typeof x==='string').join(' ').slice(0,512))}
+  return result.value as T
+ },[connection])
+
+ const loadAll=useCallback(async(signal?:AbortSignal)=>{
+  const ctrl=signal?undefined:new AbortController()
+  const sig=signal??ctrl!.signal
+  const [sRes,pRes,dRes,hRes,cRes]=await Promise.allSettled([
+   call<{level:SensingMode;updatedAt:number}>('cluskit.ui/getSensingPolicy',{},sig),
+   call<{defaultPermissionMode:DefaultPermission;mcpSoftNudge:boolean}>('cluskit.ui/getAssistantPreferences',{},sig),
+   mcpCall<ListedPlan[]>('cluskit.ledger/listDiscoveryPlans',sig,{}),
+   call<{rules:HealthRuleItem[]}>('cluskit.health/list',{},sig),
+   mcpCall<ConnectionRow[]>('cluskit.mcp/list',sig),
+  ])
+  if(sig.aborted)return
+  if(sRes.status==='fulfilled'&&sRes.value?.level)setMode(sRes.value.level)
+  if(pRes.status==='fulfilled'&&pRes.value){
+   if(pRes.value.defaultPermissionMode)setDefaultPerm(pRes.value.defaultPermissionMode)
+   setSoftNudge(pRes.value.mcpSoftNudge!==false)
+  }
+  if(dRes.status==='fulfilled'&&Array.isArray(dRes.value))setPlans(dRes.value)
+  if(hRes.status==='fulfilled'&&Array.isArray(hRes.value?.rules))setNhcRules(hRes.value.rules)
+  if(cRes.status==='fulfilled'&&Array.isArray(cRes.value))setConnections(cRes.value)
+ },[call,mcpCall])
+
+ useEffect(()=>{
+  const c=new AbortController()
+  void loadAll(c.signal)
+  return ()=>c.abort()
+ },[loadAll])
+
+ const changeSensing=async(next:SensingMode)=>{
+  setSaving(true);setMsg('');setErr('')
+  try{
+   const res=await call<{level:SensingMode;updatedAt:number}>('cluskit.ui/setSensingPolicy',{level:next})
+   setMode(res.level)
+   setMsg('外部感知策略已更新（永久只读红线始终生效）。')
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const savePrefs=async(patch:{defaultPermissionMode?:DefaultPermission;mcpSoftNudge?:boolean})=>{
+  setSaving(true);setMsg('');setErr('')
+  try{
+   const res=await call<{defaultPermissionMode:DefaultPermission;mcpSoftNudge:boolean}>('cluskit.ui/setAssistantPreferences',patch)
+   setDefaultPerm(res.defaultPermissionMode)
+   setSoftNudge(res.mcpSoftNudge)
+   setMsg('默认权限与工具优先策略已保存。')
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const toggleRowEnabled=async(row:UnifiedScheduleRow,next:boolean)=>{
+  setSaving(true);setMsg('');setErr('')
+  try{
+   if(row.kind==='discovery'&&row.discovery){
+    const p=row.discovery
+    if('review' in p){
+     await call('cluskit.ledger/saveDiscoveryPlan',{planId:p.planId,revision:p.revision,name:p.name,connectionId:p.connectionId,sourceKind:p.sourceKind,scope:p.scope,cronExpr:p.cronExpr,timezone:p.timezone,misfirePolicy:p.misfirePolicy,enabled:next,review:p.review})
+    }else{
+     await call('cluskit.ledger/saveDiscoveryToolPlan',{planId:p.planId,revision:p.revision,name:p.name,sourceKind:p.sourceKind,scope:p.scope,cronExpr:p.cronExpr,timezone:p.timezone,misfirePolicy:p.misfirePolicy,enabled:next,selection:p.selection})
+    }
+   }else if(row.kind==='nhc'&&row.nhc){
+    const r=row.nhc
+    let previewDigest=r.previewDigest
+    if(next){
+     const prev=await call<{previewDigest:string}>('cluskit.health/preview',{ruleId:r.ruleId,targetRef:r.targetRef,category:r.category,onUnhealthy:r.onUnhealthy,intervalMs:r.intervalMs,freshnessMs:r.freshnessMs,unhealthyCount:r.unhealthyCount,recoveryCount:r.recoveryCount,recoveryWindowMs:r.recoveryWindowMs,expectedRevision:r.revision,expectedGeneration:r.generation})
+     previewDigest=prev.previewDigest
+    }
+    await call('cluskit.health/setEnabled',{ruleId:r.ruleId,expectedRevision:r.revision,expectedGeneration:r.generation,requestKey:crypto.randomUUID(),enabled:next,...(next?{previewDigest}:{})})
+   }
+   await loadAll()
+   setMsg(next?'已启用计划。':'已暂停计划。')
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const runOnce=async(row:UnifiedScheduleRow)=>{
+  setSaving(true);setMsg('');setErr('')
+  try{
+   if(row.kind==='discovery'&&row.discovery){
+    await call('cluskit.ledger/scanNow',{planId:row.discovery.planId,revision:row.discovery.revision,requestKey:crypto.randomUUID()})
+    setMsg(`已触发「${row.name}」立即只读执行一次。`)
+   }else if(row.kind==='nhc'&&row.nhc){
+    const r=row.nhc
+    await call('cluskit.health/sampleNow',{ruleId:r.ruleId,expectedRevision:r.revision,expectedGeneration:r.generation,requestKey:crypto.randomUUID()})
+    setMsg(`已登记「${row.name}」立即巡检采样。`)
+   }
+   await loadAll()
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const deleteRow=async(row:UnifiedScheduleRow)=>{
+  setSaving(true);setMsg('');setErr('')
+  try{
+   if(row.kind==='discovery'&&row.discovery){
+    await call('cluskit.ledger/deleteDiscoveryPlan',{planId:row.discovery.planId,revision:row.discovery.revision})
+    setMsg(`已删除计划「${row.name}」。`)
+   }else if(row.kind==='nhc'&&row.nhc){
+    const r=row.nhc
+    await call('cluskit.health/setEnabled',{ruleId:r.ruleId,expectedRevision:r.revision,expectedGeneration:r.generation,requestKey:crypto.randomUUID(),enabled:false})
+    setMsg(`已停用 NHC 巡检规则「${row.name}」（保留审计取证）。`)
+   }
+   await loadAll()
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const openEditor=(plan?:Plan)=>{
+  setErr('');setMsg('')
+  if(plan)setDraft(draftOf(plan))
+  else{
+   const conn=connections.find(c=>c.enabled&&c.handshakeState==='healthy')??connections[0]
+   setDraft({...initial(),connectionId:conn?.connectionId??'',timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Shanghai',cronExpr:'0 9 * * 1',enabled:false})
+  }
+  setModalOpen(true)
+ }
+
+ const saveModal=async()=>{
+  setSaving(true);setErr('');setMsg('')
+  try{
+   const conn=connections.find(c=>c.connectionId===draft.connectionId)
+   if(!conn)throw Error('source_unavailable')
+   const reviewed=reviewedDiscoverySource(conn)
+   if(reviewed){
+    const req=discoveryPlanRequest(draft,conn)
+    await call('cluskit.ledger/saveDiscoveryPlan',req)
+   }else{
+    const list=tokens(draft.range)
+    if(!draft.name.trim()||!list.length)throw Error('invalid_discovery_scope')
+    const scope:DiscoveryScope=draft.rangeMode==='targets'?{targets:list}:{ipRange:list}
+    const discoverTool=conn.tools.find(t=>/^(?:discover|clusconf_discover)$/u.test(t.toolName))??conn.tools.find(t=>t.readOnlyHint&&t.toolName.includes('discover'))??conn.tools[0]
+    if(!discoverTool)throw Error('source_unavailable')
+    await call('cluskit.ledger/saveDiscoveryToolPlan',{
+     ...(draft.planId?{planId:draft.planId,revision:draft.revision}:{}),
+     name:draft.name.trim(),
+     sourceKind:draft.sourceKind,
+     scope,
+     cronExpr:draft.cronExpr.trim()||'0 9 * * 1',
+     timezone:draft.timezone.trim()||'Asia/Shanghai',
+     misfirePolicy:draft.misfirePolicy,
+     enabled:draft.enabled,
+     selection:{
+      connectionId:conn.connectionId,
+      toolName:discoverTool.toolName,
+      toolDigest:discoverTool.digest,
+      argsTemplate:draft.rangeMode==='targets'?{targets:{$cluskit:'targets'}}:{ip_range:{$cluskit:'ipRange'}},
+      resultMapping:discoverTool.toolName==='discover'?'cluskit2':'model',
+     },
+    })
+   }
+   setModalOpen(false)
+   await loadAll()
+   setMsg('定时发现与巡检计划已保存。')
+  }catch(e){setErr(safeError(e))}
+  finally{setSaving(false)}
+ }
+
+ const rows:UnifiedScheduleRow[]=[
+  ...plans.map(p=>({
+   kind:'discovery' as const,
+   id:'disc:'+p.planId,
+   name:p.name,
+   scopeText:formatScopeText(p.scope),
+   cycleText:p.cronExpr,
+   policyAndRecent:`发现挂纳管卡 · ${p.enabled?(p.nextScheduledAt?'下次 '+new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short'}).format(p.nextScheduledAt):'已启用'):'已暂停'}`,
+   enabled:p.enabled,
+   discovery:p,
+  })),
+  ...nhcRules.map(r=>({
+   kind:'nhc' as const,
+   id:'nhc:'+r.ruleId,
+   name:`${r.targetName} NHC 巡检`,
+   scopeText:r.targetRef,
+   cycleText:`每 ${Math.round(r.intervalMs/1000)}s`,
+   policyAndRecent:`${r.onUnhealthy==='open_incident'?'异常转故障观察':'只读观察'} · ${r.enabled?(r.nextDueAt?'下次 '+new Intl.DateTimeFormat('zh-CN',{timeStyle:'short'}).format(r.nextDueAt):'已启用'):'已暂停'}`,
+   enabled:r.enabled,
+   nhc:r,
+  })),
+ ]
+
+ const disabled=quarantined||saving
+ return <div className="cluskit-v2-sensing-stack" data-testid="cluskit-external-sensing-picker">
+  <SettingsDisclosure
+   className="ckd"
+   testId="cluskit-disclosure-sensing"
+   title={`外部感知与定时巡检策略（当前：${sensingShort[mode]} · ${rows.length} 个定时计划）`}
+   open={openSensing}
+   onOpenChange={setOpenSensing}
+  >
+   <div className="cluskit-policy-section">
+    <div className="cluskit-policy-head">
+     <div>
+      <h3>外部感知响应策略（MCP 告警 / 硬件异动推送）</h3>
+      <p>控制收到外部 MCP 推送事件时的助手响应方式；任何模式下均绝不自动执行集群写操作或隔离自愈。</p>
+     </div>
+     {msg&&<span role="status" className="cluskit-policy-status">{msg}</span>}
+    </div>
+    <div className="cluskit-v2-card-grid" role="group" aria-label="外部感知响应策略">
+     {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant={mode===value?'primary':'outline'}
+      disabled={disabled} className={`cluskit-v2-choice-card ${mode===value?'is-active':''}`}
+      onClick={()=>void changeSensing(value)}>
+      <strong>{label}</strong>
+      <span>{desc}</span>
+     </Button>)}
+    </div>
+   </div>
+
+   <div className="cluskit-policy-section">
+    <div className="cluskit-policy-head">
+     <div>
+      <h3>定时发现与定时巡检计划（严格只读 · 压测/重启期间自动静默顺延）</h3>
+      <p>集中管理定时资产发现与 NHC 健康巡检；节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
+     </div>
+     <Button size="sm" variant="primary" disabled={disabled} onClick={()=>openEditor()}>+ 新建计划</Button>
+    </div>
+    {err&&<p role="alert">{err}</p>}
+    {rows.length===0?<p className="cluskit-dock-info">暂未配置定时发现或巡检计划，点击右上角「+ 新建计划」添加。</p>
+     :<table className="cluskit-policy-table" data-testid="cluskit-schedule-table">
+      <thead><tr><th>计划名称与作用范围</th><th>执行周期</th><th>策略与最近结果</th><th>启用</th><th>操作</th></tr></thead>
+      <tbody>{rows.map(row=><tr key={row.id}>
+       <td><strong>{row.name}</strong><span className="cluskit-sched-sub">{row.scopeText}</span></td>
+       <td>{row.cycleText}</td>
+       <td>{row.policyAndRecent}</td>
+       <td><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/></td>
+       <td>
+        <div className="cluskit-sched-actions">
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}>▶</Button>
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
+        </div>
+       </td>
+      </tr>)}</tbody>
+     </table>}
+   </div>
+  </SettingsDisclosure>
+
+  <SettingsDisclosure
+   className="ckd"
+   testId="cluskit-disclosure-defaults"
+   title={`运维助手新会话默认权限模式与 MCP 优先策略（当前：${permissionShort[defaultPerm]}）`}
+   open={openDefaults}
+   onOpenChange={setOpenDefaults}
+  >
+   <div className="cluskit-policy-section">
+    <div className="cluskit-policy-head">
+     <div>
+      <h3>运维助手新会话默认权限模式（1:1 对齐 DSH 原生 4 档预设）</h3>
+      <p>仅决定新建运维助手会话时的默认权限档位；进行中的会话可随时在对话框底部 PermissionSelect 即时切换。</p>
+     </div>
+    </div>
+    <div className="cluskit-v2-card-grid is-four" role="group" aria-label="运维助手默认权限模式">
+     {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant={defaultPerm===value?'primary':'outline'}
+      disabled={disabled} className={`cluskit-v2-choice-card ${defaultPerm===value?'is-active':''}`}
+      onClick={()=>void savePrefs({defaultPermissionMode:value})}>
+      <strong>{label}</strong>
+      <span>{desc}</span>
+     </Button>)}
+    </div>
+   </div>
+
+   <div className="cluskit-policy-row">
+    <div>
+     <h3>MCP 优先软纠偏策略（通用域 / 故障排查域）</h3>
+     <p>已接入集群 MCP 时，首次误用 bash ssh 远程探查将温和引导改调 MCP；若 MCP 未覆盖或未接入，降级走 bash 单卡确认而不锁死。</p>
+    </div>
+    <Switch checked={softNudge} disabled={disabled} label="启用 MCP 优先软纠偏策略" onChange={v=>void savePrefs({mcpSoftNudge:v})}/>
+   </div>
+  </SettingsDisclosure>
+
+  {modalOpen&&<Modal open title={draft.planId?'编辑定时发现/巡检计划':'新建定时发现/巡检计划'} closeLabel="关闭" onClose={()=>{if(!saving)setModalOpen(false)}} footer={
+   <div className="ckd-actions">
+    <Button variant="outline" disabled={saving} onClick={()=>setModalOpen(false)}>取消</Button>
+    <Button variant="primary" disabled={saving||!draft.name.trim()||!draft.connectionId||!draft.range.trim()} onClick={()=>void saveModal()}>保存计划</Button>
+   </div>
+  }>
+   <div className="ckd-fields">
+    <label>计划名称<SettingsInput maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.currentTarget.value})} placeholder="例如 新机柜网段每周资产发现"/></label>
+    <div className="ckd-field"><span>MCP 来源</span><DshSelect label="MCP 来源" value={draft.connectionId} disabled={saving}
+     options={[{value:'',label:'请选择已接入的 MCP 连接'},...connections.map(c=>{const ready=c.enabled&&c.handshakeState==='healthy';return {value:c.connectionId,label:c.name+(ready?'':'（未就绪）'),disabled:!ready}})]}
+     onChange={connectionId=>setDraft({...draft,connectionId})}/></div>
+    <div className="ckd-field"><span>发现方式</span><DshSelect label="发现方式" value={draft.sourceKind} options={sourceOptions} disabled={saving} onChange={sourceKind=>setDraft({...draft,sourceKind})}/></div>
+    <div className="ckd-field"><span>范围类型</span><DshSelect label="范围类型" value={draft.rangeMode} options={rangeOptions} disabled={saving} onChange={rangeMode=>setDraft({...draft,rangeMode})}/></div>
+    <label className="ckd-wide">{draft.rangeMode==='targets'?'目标主机名或 IPv4':'IPv4 范围（CIDR 或起止地址）'}
+     <SettingsTextarea rows={2} maxLength={65536} value={draft.range} onChange={e=>setDraft({...draft,range:e.currentTarget.value})} placeholder={draft.rangeMode==='targets'?'例如 node-a, node-b':'例如 172.20.3.0/24'}/></label>
+    <label>Cron（五段）<SettingsInput maxLength={160} value={draft.cronExpr} onChange={e=>setDraft({...draft,cronExpr:e.currentTarget.value})} placeholder="例如 0 9 * * 1"/></label>
+    <label>IANA 时区<SettingsInput maxLength={80} value={draft.timezone} onChange={e=>setDraft({...draft,timezone:e.currentTarget.value})} placeholder="Asia/Shanghai"/></label>
+    <Checkbox className="ckd-check" checked={draft.enabled} disabled={saving} onChange={enabled=>setDraft({...draft,enabled})} label="保存后立即启用"/>
+   </div>
+   {err&&<p role="alert">{err}</p>}
+  </Modal>}
+ </div>
 }

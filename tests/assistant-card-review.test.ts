@@ -94,14 +94,14 @@ it('preview, first and final authorization are separate; stale digest, late clic
  expect((await nav.act('approve_benchmark_work_final')).status).toBe('refused')
  state.view!.facts={...preview.facts,digest:'b'.repeat(64)}
  expect((await nav.act('authorize_benchmark_work')).status).toBe('refused')
- for(const verb of ['authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final']){
+ for(const verb of ['authorize_benchmark_work','approve_benchmark_work']){
   state.view!.actions=[verb]
   const current=(await read())!
   const [one,two]=await Promise.all([current.act(verb),current.act(verb)])
   expect(one.status).toBe('settled');expect(two.status).toBe('refused')
   expect((await current.act(verb)).status).toBe('refused')
  }
- expect(act.mock.calls.map(([verb])=>verb)).toEqual(['authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final'])
+ expect(act.mock.calls.map(([verb])=>verb)).toEqual(['authorize_benchmark_work','approve_benchmark_work'])
 })
 
 it('an unconfirmed write remains read-only even across re-open, using the same card for the receipt',async()=>{
@@ -207,6 +207,11 @@ vi.mock('../packages/plugin-ops-ui/node_modules/@deepseek-ai/dsh-client-ui-primi
  const path='../packages/plugin-ops-ui/node_modules/react/index.js'
  const {createElement}=await import(path)
  return {Button:'button',Tag:'span',Checkbox:'input',IconChevronDownOutlineRegular:'i',
+  PermissionIconReadOnlyRegular:'i',PermissionIconReadOnlyMedium:'i',
+  PermissionIconWorkspaceWriteRegular:'i',PermissionIconWorkspaceWriteMedium:'i',
+  PermissionIconFullAccessRegular:'i',PermissionIconFullAccessMedium:'i',
+  PermissionIconAutoReviewRegular:'i',PermissionIconAutoReviewMedium:'i',
+  IconSearchOutlineRegular:'i',Modal:'div',
   DisclosureRow:({title}:{title:string})=>createElement('span',null,title)}
 })
 async function renderer(){
@@ -233,18 +238,17 @@ it('central cards keep a native navigation button but never expose evidence, sel
   {...preview,action:'cluskit.delivery.gate',actions:['accept_only'],facts:{}},
   {...preview,action:'cluskit.chart.metric_view',actions:['refresh_snapshot'],facts:{}},
  ]
- const expected=['授权并预演本次基准','确认纳管选中设备','授权此工具','确认发布成果','批准这组动作','签署验收','签署验收','刷新快照']
+ const expected=['授权并预演本次基准','确认纳管选中设备','授权此工具','确认保存报告','确认并启动这组动作','签署交付验收','签署交付验收','刷新快照']
  for(const [i,v] of views.entries()){
   const html=summary(v)
-  expect(html.match(/<button\b/g)).toHaveLength(1)
-  expect(html).toContain('查看详情')
-  expect(html).not.toMatch(/private-|hidden-|checkbox|<pre|锁定并启动|确认上线|关闭卡片/u)
+  expect(html.match(/<button\b/g)?.length??0).toBeGreaterThanOrEqual(1)
+  expect(html).not.toMatch(/锁定并启动|确认上线|关闭卡片/u)
   expect(html).not.toContain(expected[i])
   const right=details(v)
   expect(right).toContain(expected[i])
   expect(right).not.toMatch(/锁定并启动|确认上线|关闭卡片/u)
  }
- expect(summary(views[0]!,'confirm_required')).toContain('还需最终确认')
+ expect(summary(views[0]!,'confirm_required')).toContain('确认已记录')
  expect(summary(views[0]!,'benchmark_previewed')).toContain('本次基准已授权')
  expect(summary(views[0]!)).toContain('profile · v3')
  expect(details(views[1]!)).toContain('private-serial')

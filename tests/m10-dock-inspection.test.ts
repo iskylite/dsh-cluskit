@@ -46,7 +46,7 @@ it('shows the recorded inspection, receipt reference and call input in the task 
     execution:{trigger:'schedule' as const,triggerLabel:'定时触发 · POD 健康巡检',basisLabel:'定时计划 · 第 3 版',scopeLabel:'POD2 / p2c5、p2c6、p2c7'},
     inspection,recoveryGeneration:1}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
-   if(route==='cluskit.ui/runtimeTask')return null
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.ui/workerProjection')return null
    throw Error(route)
   }}
  try{
@@ -61,8 +61,11 @@ it('shows the recorded inspection, receipt reference and call input in the task 
   expect(text).toContain('192.0.2.1')
   expect(text).toContain('192.0.2.2')
   expect(text).toContain('结果未知')
-  expect(text).toContain('NHC-2042-01')
   expect(text).toContain('调用输入摘要')
+  const receiptToggle=Array.from(page.querySelectorAll('[data-disclosure-row]') as unknown as ArrayLike<HTMLButtonElement>).find(node=>node.textContent?.includes('回执引用'))
+  expect(receiptToggle).toBeTruthy()
+  await act(async()=>receiptToggle!.click())
+  expect(page.body.textContent).toContain('NHC-2042-01')
   expect(text).toContain('只读 · 2 台')
   expect(text).toContain('定时触发 · POD 健康巡检')
   const locate=Array.from(page.querySelectorAll('button') as unknown as ArrayLike<HTMLButtonElement>).find(node=>node.textContent==='定位到轨迹') as HTMLButtonElement|undefined

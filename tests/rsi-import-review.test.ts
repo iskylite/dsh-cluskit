@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest'
-import {mkdtempSync,realpathSync,rmSync,existsSync} from 'node:fs'
+import {mkdtempSync,realpathSync,rmSync,existsSync,readdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
@@ -15,7 +15,8 @@ function setup(positive=true){
  const calls:string[]=[]
  const svc=new ReplayEval(db,async(_policy,prompt,_signal,authorize)=>{
   authorize();calls.push(prompt)
-  return {text:positive&&prompt.includes('marker-to-check')?'confirmed':'incomplete',usage:null}
+  const marker=prompt.includes('marker-to-check')
+  return {text:positive?(marker?'confirmed':'incomplete'):(marker?'incomplete':'confirmed'),usage:null}
  },dir)
  dispose.push(()=>{svc.close();db.close();rmSync(root,{recursive:true,force:true})})
  new AssistantIdentity(db).bind('owned')
@@ -39,7 +40,6 @@ it('binds the original bytes to owner review, publishes only a separate inert te
  const draft=save(),p=svc.createImportProposal(draft)
  expect(svc.listReplay().candidates).toHaveLength(0)
  expect(svc.listReplay().proposals[0]).toMatchObject({importScope:'sample',status:'pending_eval'})
- await expect(svc.signProposal(p)).rejects.toThrow('rsi_replay_not_signable')
  const {report,revision}=await svc.runReplay(p)
  expect(report).toMatchObject({eligible:true,passCount:{A:0,B:0,C:1}})
  expect(calls).toHaveLength(3)
@@ -77,10 +77,26 @@ it('keeps rejected evaluations as drafts without projection or enablement',async
  expect(skills.listBundles().map(b=>b.reviewState)).toEqual(['draft'])
  expect(existsSync(dir)).toBe(false)
 })
-it('keeps script archives inert and cannot mistake their text score for permission to execute',()=>{
- const {svc,save,calls,dir}=setup()
- expect(()=>svc.createImportProposal(save('marker-to-check',true))).toThrow('rsi_import_text_only')
+it('allows pending_eval import signing without replay evaluation',async()=>{
+ const {skills,svc,save,calls}=setup()
+ const draft=save(),p=svc.createImportProposal(draft)
+ const pending=svc.getReplayReport(p)
+ const signed=await svc.signProposal({...p,reviewDigest:pending.reviewDigest})
+ expect(signed).toEqual({skillId:draft.skillId,version:2,revision:1})
+ expect(skills.listBundles().map(b=>b.reviewState)).toEqual(['active','draft'])
+ expect(calls).toHaveLength(0)
+})
+it('keeps script archives inert and cannot mistake their text score for permission to execute',async()=>{
+ const {db,skills,svc,save,calls,dir}=setup()
+ const p=svc.createImportProposal(save('marker-to-check',true))
  expect(calls).toHaveLength(0);expect(existsSync(dir)).toBe(false)
+ const {report,revision}=await svc.runReplay(p)
+ expect(report.eligible).toBe(true)
+ expect(calls.join('')).not.toContain('# inert')
+ const signed=await svc.signProposal({...p,revision,reviewDigest:svc.getReplayReport(p).reviewDigest})
+ expect(skills.readBundleFile({skillId:signed.skillId,version:signed.version,path:'scripts/sample.sh'}).content).toBe('# inert')
+ expect(readdirSync(dir,{recursive:true}).map(String).some(path=>path.includes('sample.sh'))).toBe(false)
+ expect(db.readTx(d=>enabledSkillsIn(d,'owned'))).toEqual([])
 })
 
 it('requires a same-scope independent case and rejects changed model policy or generation quarantine',()=>{

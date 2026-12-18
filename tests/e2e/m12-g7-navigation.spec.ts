@@ -95,8 +95,7 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   const assistantDraft=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await expect(assistantDraft).toBeEditable()
   await assistantDraft.fill(phase.draft)
-  const chartReview=await openCardReview(page,cardId)
-  await chartReview.getByRole('button',{name:'全部性能图表',exact:true}).click()
+  await card.getByRole('button',{name:'查看完整性能曲线 ›',exact:true}).click()
   await expect(right(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')).toBeVisible()
   await expect(assistantDraft).toHaveText(phase.draft)
   await details(page)
@@ -112,48 +111,42 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
 
   await details(page)
   await receipts(page)
-  proofStep='open topology and follow up while retaining draft'
+  proofStep='open resource ledger and follow up while retaining draft'
   await right(page).getByRole('button',{name:'打开资产拓扑视图',exact:true}).click()
-  await expect(right(page).locator('[data-cluskit-dock-tab="cluskit-asset-topology"]')).toBeVisible()
-  const assetRow=right(page).getByRole('listitem').filter({hasText:'M10 独立测试节点'})
-    .filter({has:page.getByRole('button',{name:'查看详情',exact:true})})
-  await expect(assetRow).toBeVisible()
-  await assetRow.getByRole('button',{name:'查看详情',exact:true}).click()
-  await expect(assetRow).toContainText(data.asset)
+  const ledger=right(page).locator('[data-cluskit-dock-tab="cluskit-resource-ledger"]')
+  await expect(ledger).toBeVisible()
+  await expect(ledger.getByText('M10 独立测试节点',{exact:true}).locator('visible=true').first()).toBeVisible()
 
   proofStep='require explicit confirmation for a real isolated asset record'
-  const topology=right(page).locator('[data-cluskit-dock-tab="cluskit-asset-topology"]')
-  const manual=topology.getByRole('button',{name:'手工录入离线资产',exact:true})
-  await expect(manual).toHaveAttribute('aria-expanded','false')
-  await manual.press('Enter')
-  await expect(manual).toHaveAttribute('aria-expanded','true')
-  const register=topology.getByRole('button',{name:'确认手工录入',exact:true})
-  await expect(register).toBeDisabled()
-  await chooseMenuItem(page,topology.getByRole('button',{name:/^设备类型：/u}),'交换节点')
-  const assetName='G7 隔离验收交换节点'
-  await topology.getByRole('textbox',{name:'显示名称',exact:true}).fill(assetName)
-  const assetsBefore=authoritativeOps(p.home).assets
-  const confirm=page.getByRole('dialog',{name:'录入离线资产',exact:true})
-  await register.click()
+  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  const confirm=page.getByRole('dialog',{name:'手工录入资产',exact:true})
   await expect(confirm).toBeVisible()
+  const register=confirm.getByRole('button',{name:'确认手工录入',exact:true})
+  await expect(register).toBeDisabled()
+  const assetName='G7 隔离验收交换节点'
+  await confirm.getByRole('textbox',{name:/节点名称/u}).fill(assetName)
+  await expect(register).toBeEnabled()
+  const assetsBefore=authoritativeOps(p.home).assets
   const cancel=confirm.getByRole('button',{name:'取消',exact:true})
-  await expect(cancel).toBeFocused()
-  expect(authoritativeOps(p.home).assets).toEqual(assetsBefore)
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)
-  await register.click()
+  expect(authoritativeOps(p.home).assets).toEqual(assetsBefore)
+  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  await expect(confirm).toBeVisible()
   await cancel.click()
   await expect(confirm).toHaveCount(0)
   expect(authoritativeOps(p.home).assets).toEqual(assetsBefore)
+  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  await confirm.getByRole('textbox',{name:/节点名称/u}).fill(assetName)
   await register.click()
-  await confirm.getByRole('button',{name:'确认录入',exact:true}).click()
   await expect.poll(()=>authoritativeOps(p.home).assets).toEqual(expect.arrayContaining([
-   ...assetsBefore,expect.objectContaining({display_name:assetName,kind:'switch',lifecycle_state:'pending_review',source_mode:'manual'}),
+   ...assetsBefore,expect.objectContaining({display_name:assetName,kind:'node',lifecycle_state:'pending_review',source_mode:'manual'}),
   ]))
   await expect.poll(()=>authoritativeOps(p.home).assets.length).toBe(assetsBefore.length+1)
   await expect(confirm).toHaveCount(0)
   proofStep='follow up from asset topology preserving the original draft'
   await details(page)
+  await right(page).getByRole('tab',{name:'作业对账与锁',exact:true}).click()
   await right(page).getByRole('button',{name:'补充任务',exact:true}).click()
   await expect(right(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
   await expect(right(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()

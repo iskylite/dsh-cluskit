@@ -24,7 +24,7 @@ test('P2 native MCP multiline preserves IME and blank lines; only the explicit f
   const add=panel.getByRole('button',{name:/新增 MCP 服务/u})
   const dialog=page.getByRole('dialog',{name:'新增受控 MCP 服务',exact:true})
   const args=dialog.getByRole('textbox',{name:'参数（每行一个，空行是空参数）',exact:true})
-  const confirm=dialog.getByRole('button',{name:'确认登记（待握手）',exact:true})
+  const confirm=dialog.getByRole('button',{name:'保存并同步',exact:true})
   const calls:string[]=[]
   page.on('request',r=>{
    const key=new URL(r.url()).pathname.split('/api/cluskit.mcp/')[1]
@@ -48,7 +48,7 @@ test('P2 native MCP multiline preserves IME and blank lines; only the explicit f
   await page.keyboard.press('Shift+Tab')
   await expect(args).toBeFocused()
   await expect(args).toHaveValue('首行\n\n尾行')
-  await expect(confirm).toBeDisabled()
+  await expect(confirm).toBeEnabled()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await page.screenshot({path:info.outputPath('P2-MCP-multiline.png')})
   await args.press('Escape')
@@ -65,6 +65,7 @@ test('P2 native MCP multiline preserves IME and blank lines; only the explicit f
    await dialog.getByLabel('本地可执行文件绝对路径',{exact:true}).fill(process.execPath)
    await args.fill(fileURLToPath(new URL('../fixtures/m4-gateway-stdio.mjs',import.meta.url)))
    for(const line of [options,wire]){await args.press('Enter');await page.keyboard.insertText(line)}
+   await dialog.getByRole('checkbox',{name:'保存后自动握手、同步工具并启用给运维助手',exact:true}).uncheck()
    await dialog.getByRole('button',{name:'离线预检（不连接）',exact:true}).click()
    await expect(confirm).toBeEnabled()
    await confirm.click()
@@ -72,8 +73,8 @@ test('P2 native MCP multiline preserves IME and blank lines; only the explicit f
    await expect(row).toContainText('待握手')
    await row.getByRole('button',{name:'测试连接',exact:true}).click()
    await expect(row).toContainText('已握手 · 无可见工具')
-   await row.getByRole('button',{name:'同步工具列表',exact:true}).click()
-   await row.getByRole('button',{name:/^其他工具/u}).click()
+   await row.getByRole('button',{name:'同步并 AI 识别域',exact:true}).click()
+   await row.getByRole('button',{name:/^扩展 · read 工具/u}).click()
    const sample=row.getByRole('row').filter({has:page.getByRole('rowheader').filter({hasText:'read_sample'})})
    await sample.getByRole('button',{name:'参数',exact:true}).click()
    const review=page.getByRole('dialog',{name:'工具详情 · read_sample',exact:true})
@@ -129,7 +130,7 @@ test('P2 native Skill viewer keeps links inert, copies archive bytes and compare
    await expect(modal).toHaveCount(0)
    await expect(panel.getByText('未启用草稿',{exact:true})).toHaveCount(body===prev?1:2)
   }
-  const open=(version:number)=>panel.getByRole('listitem').filter({hasText:'native-preview'}).filter({hasText:'版本 v'+version+' ·'}).getByRole('button',{name:'只读查看',exact:true})
+  const open=(version:number)=>panel.getByRole('row').filter({hasText:'native-preview'}).filter({hasText:'v'+version}).getByRole('button',{name:'只读查看',exact:true})
   const viewer=page.getByRole('dialog',{name:'Skill 内容与附带资源只读查看器',exact:true})
   const diff=viewer.getByRole('tab',{name:/版本差异/u})
   await open(1).click()

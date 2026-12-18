@@ -25,6 +25,7 @@ data/
 Thumbs.db
 
 # Isolated verification artifacts (never commit session tokens or browser data)
+/.tmp/
 playwright-report/
 test-results/
 /docs/verification

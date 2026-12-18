@@ -5,10 +5,18 @@ import {assertNoPhysicalHolds,physicalLeaves} from '@cluskit/plugin-cluster-ledg
 import {coverageReport} from './coverage.ts'
 import {checkGeneration,verifyNhcEvidence,type NhcService,type NhcResult} from './nhc.ts'
 import type {DeliveryAcceptRequest,DeliveryPreview,DeliveryPreviewRequest,DeliveryReadRequest,DeliveryReceipt,DeliveryScopeKind,DeliveryState} from './delivery.ts'
+export type DeliveryServingState='unknown'|'online'|'offline'
+declare module './delivery.ts' {
+ interface DeliveryPreview{serving_state:DeliveryServingState}
+ interface DeliveryReceipt{serving_state:DeliveryServingState}
+ interface DeliveryState{serving_state:DeliveryServingState}
+ interface DeliveryPreviewRequest{hasServingMcp?:boolean}
+ interface DeliveryAcceptRequest{hasServingMcp?:boolean}
+}
 type Store=Pick<OpsStore,'writeTx'|'readTx'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
-export interface PodDeliveryRequest{podRef:string;taskId:string;revision:number;requestKey:string;expectedGeneration?:number}
-export interface PodDeliveryReceipt{deliveryId:string;podRef:string;taskId:string;stage:'accepted'|'activated'|'review_required';revision:number;acceptanceId:string;validUntil:number;nhc?:NhcResult;reason?:string}
+export interface PodDeliveryRequest{podRef:string;taskId:string;revision:number;requestKey:string;expectedGeneration?:number;hasServingMcp?:boolean}
+export interface PodDeliveryReceipt{deliveryId:string;podRef:string;taskId:string;stage:'accepted'|'activated'|'review_required';revision:number;acceptanceId:string;validUntil:number;nhc?:NhcResult;reason?:string;serving?:'unknown';serving_state?:DeliveryServingState}
 const fail=(code:string):never=>{throw Error(code)}
 const id=(v:unknown)=>typeof v==='string'&&/^[\w.:/@+-]{1,250}$/u.test(v)
 const digest=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex')
@@ -76,7 +84,8 @@ function scopedRequest(q:unknown,extra:readonly string[]=[]):asserts q is Delive
   Object.keys(q).some(key=>!['targetRef','scopeKind','taskId','revision','expectedGeneration',...extra].includes(key)))fail('invalid_delivery_request')
  const r=q as Record<string,unknown>
  if(!id(r.targetRef)||!id(r.taskId)||r.scopeKind!=='node'&&r.scopeKind!=='pod'||!Number.isSafeInteger(r.revision)||Number(r.revision)<0||
-  r.expectedGeneration!==undefined&&(!Number.isSafeInteger(r.expectedGeneration)||Number(r.expectedGeneration)<1))fail('invalid_delivery_request')
+  r.expectedGeneration!==undefined&&(!Number.isSafeInteger(r.expectedGeneration)||Number(r.expectedGeneration)<1)||
+  r.hasServingMcp!==undefined&&typeof r.hasServingMcp!=='boolean')fail('invalid_delivery_request')
 }
 function scopedBasis(d:Tx,q:DeliveryPreviewRequest,now:number){
  const generation=checkGeneration(d,q.expectedGeneration),target=snapshot(d,q.targetRef,q.scopeKind)
@@ -96,28 +105,30 @@ function scopedBasis(d:Tx,q:DeliveryPreviewRequest,now:number){
  if(states.some(state=>!['debugging','pending_delivery'].includes(String(state))))reasons.push('delivery_member_state_mismatch')
  if(target.descendants.some(a=>Boolean(d.prepare("SELECT 1 FROM config_update_gates WHERE object_ref=? AND state IN ('awaiting_reboot','verifying')").get(a.object_ref!))))reasons.push('config_reboot_verification_pending')
  try{assertNoPhysicalHolds(d,q.targetRef)}catch(error){if(error instanceof Error&&error.message==='hold_conflict')reasons.push('hold_conflict');else throw error}
+ const serving_state:DeliveryServingState='unknown'
  const body={targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,revision:q.revision,generation,
   memberSnapshot:target.descendants.map(a=>({objectRef:String(a.object_ref),kind:String(a.kind),physicalKey:a.physical_key===null?null:String(a.physical_key)})),
-  targetDigest:target.digest,basisDigest:report.basisDigest,validUntil:report.validUntil,ready:reasons.length===0,reasons,serving:'unknown' as const}
+  targetDigest:target.digest,basisDigest:report.basisDigest,validUntil:report.validUntil,ready:reasons.length===0,reasons,serving:'unknown' as const,serving_state}
  return {preview:{...body,previewDigest:digest({body,task})},target,report,generation,prior}
 }
 export function previewScopedDelivery(store:Store,q:DeliveryPreviewRequest,now:number):DeliveryPreview{
  scopedRequest(q);return store.readTx(d=>scopedBasis(d,q,now).preview)
 }
 export function acceptScopedDelivery(store:Store,q:DeliveryAcceptRequest,now:number):DeliveryReceipt{
- scopedRequest(q,['requestKey','previewDigest'])
+ scopedRequest(q,['requestKey','previewDigest','hasServingMcp'])
  if(!id(q.requestKey)||typeof q.previewDigest!=='string'||!/^[a-f0-9]{64}$/u.test(q.previewDigest))fail('invalid_delivery_request')
- const key=digest(['scoped_accept',q.targetRef,q.scopeKind,q.taskId,q.revision,q.expectedGeneration??null,q.previewDigest])
+ const key=digest(['scoped_accept',q.targetRef,q.scopeKind,q.taskId,q.revision,q.expectedGeneration??null,q.previewDigest,q.hasServingMcp??null])
  return store.writeTx(d=>{
   // A lost response is still the original signing, even if its basis has since
   // expired or the current runtime is quarantined. Never re-resolve this key.
-  const old=receipt<DeliveryReceipt>(d,q.requestKey,key);if(old)return old
+  const old=receipt<DeliveryReceipt>(d,q.requestKey,key)
+  if(old)return {...old,serving:'unknown',serving_state:old.serving_state??'unknown'}
   const {preview,target,report,generation,prior}=scopedBasis(d,q,now)
   if(preview.previewDigest!==q.previewDigest)fail('delivery_preview_stale')
   if(!preview.ready)fail(preview.reasons[0]??'delivery_coverage_required')
   const facts=writeAcceptance(d,{targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,revision:q.revision,requestKey:q.requestKey},
-   {target,report,generation,prior,now,scoped:true})
-  const out:DeliveryReceipt={...facts,targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,stage:'accepted',serving:'unknown'}
+   {target,report,generation,prior,now,scoped:true,inService:q.hasServingMcp===false})
+  const out:DeliveryReceipt={...facts,targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,stage:'accepted',serving:'unknown',serving_state:'unknown'}
   d.prepare('INSERT INTO pod_delivery_actions VALUES(?,?,?,?,?,?)').run(q.requestKey,out.deliveryId,'accept',key,JSON.stringify(out),now)
   return out
  })
@@ -129,20 +140,25 @@ export function readScopedDelivery(store:Store,q:DeliveryReadRequest):DeliverySt
   const row=d.prepare('SELECT * FROM pod_deliveries WHERE pod_ref=? AND task_id=?').get(q.targetRef,q.taskId)
   if(row&&row.scope_kind!==q.scopeKind)fail('delivery_scope_kind_mismatch')
   const basis=row?d.prepare('SELECT acceptance_id,valid_until FROM pod_acceptance_bases WHERE delivery_id=? ORDER BY revision DESC LIMIT 1').get(row.delivery_id!):undefined
+  const plan=row?d.prepare('SELECT state FROM serving_plans WHERE delivery_id=? AND target_ref=? ORDER BY updated_at DESC,rowid DESC LIMIT 1').get(String(row.delivery_id),String(row.pod_ref)) as {state?:unknown}|undefined:undefined
+  const serving_state:DeliveryServingState=plan?.state==='activated'?'online':plan?.state==='review_required'?'offline':'unknown'
   return {targetRef:q.targetRef,scopeKind:q.scopeKind,taskId:q.taskId,revision:Number(row?.revision??0),stage:(row?.stage??'not_accepted') as DeliveryState['stage'],
-   ...row?{deliveryId:String(row.delivery_id)}:{},...basis?{acceptanceId:String(basis.acceptance_id),validUntil:Number(basis.valid_until)}:{},serving:'unknown'}
+   ...row?{deliveryId:String(row.delivery_id)}:{},...basis?{acceptanceId:String(basis.acceptance_id),validUntil:Number(basis.valid_until)}:{},serving:'unknown',serving_state}
  })
 }
 function writeAcceptance(d:Tx,q:{targetRef:string;scopeKind:DeliveryScopeKind;taskId:string;revision:number;requestKey:string},
- basis:{target:ReturnType<typeof snapshot>;report:ReturnType<typeof coverageReport>;generation:number;prior:Record<string,SQLOutputValue>|undefined;now:number;scoped:boolean}){
- const {target,report,generation,prior,now,scoped}=basis,deliveryId=prior?String(prior.delivery_id):randomUUID(),acceptanceId=randomUUID(),revision=q.revision+1,validUntil=report.validUntil??fail('delivery_coverage_required')
+ basis:{target:ReturnType<typeof snapshot>;report:ReturnType<typeof coverageReport>;generation:number;prior:Record<string,SQLOutputValue>|undefined;now:number;scoped:boolean;inService?:boolean}){
+ const {target,report,generation,prior,now,scoped,inService}=basis,deliveryId=prior?String(prior.delivery_id):randomUUID(),acceptanceId=randomUUID(),revision=q.revision+1,validUntil=report.validUntil??fail('delivery_coverage_required')
  if(!prior)d.prepare("INSERT INTO pod_deliveries(delivery_id,pod_ref,task_id,stage,acceptance_evidence_ttl_ms,member_snapshot_sha256,accepted_at,revision,scope_kind) VALUES(?,?,?,'accepted',?,?,?,?,?)")
   .run(deliveryId,q.targetRef,q.taskId,validUntil-now,target.digest,now,revision,q.scopeKind)
  else d.prepare("UPDATE pod_deliveries SET stage='accepted',acceptance_evidence_ttl_ms=?,member_snapshot_sha256=?,accepted_at=?,activated_at=NULL,nhc_evidence_id=NULL,revision=? WHERE delivery_id=? AND revision=?")
   .run(validUntil-now,target.digest,now,revision,deliveryId,q.revision)
  d.prepare('INSERT INTO pod_acceptance_bases VALUES(?,?,?,?,?,?,?,?,?)').run(acceptanceId,deliveryId,revision,generation,report.basisDigest,target.digest,validUntil,now,
   JSON.stringify({...scoped?{scopeKind:q.scopeKind,targetRef:q.targetRef}:{},members:target.descendants,required:report.required.cells,planned:report.planned.cells}))
- setLifecycle(d,q.targetRef,scoped?target.descendants.filter(a=>a.object_ref!==q.targetRef).map(a=>String(a.object_ref)):target.memberRefs,'pending_delivery',acceptanceId,q.requestKey,now)
+ // Asset delivery acceptance can enter in-service monitoring without a
+ // serving MCP; actual serving_state stays explicitly unknown.
+ setLifecycle(d,q.targetRef,scoped?target.descendants.filter(a=>a.object_ref!==q.targetRef).map(a=>String(a.object_ref)):target.memberRefs,
+  inService===true?'in_service':'pending_delivery',acceptanceId,q.requestKey,now)
  return {deliveryId,revision,acceptanceId,validUntil}
 }
 /** Shared current qualification for real serving plans. Holds are checked by the
@@ -173,7 +189,7 @@ export function markPodAcceptanceStale(d:Tx,targetRef:string,now:number,cause:'h
 }
 function setLifecycle(d:Tx,pod:string,leaves:string[],stage:'pending_delivery'|'in_service',id:string,key:string,now:number){
  const rows=[pod,...leaves].map(ref=>d.prepare('SELECT object_ref,lifecycle_state,revision,health_state FROM ops_assets WHERE object_ref=?').get(ref)??fail('delivery_member_changed'))
- const expected=stage==='in_service'?['pending_delivery']:['debugging','pending_delivery']
+ const expected=stage==='in_service'?['debugging','pending_delivery','in_service']:['debugging','pending_delivery']
  if(rows.some(r=>!expected.includes(String(r.lifecycle_state))))fail('delivery_member_state_mismatch')
  const changes=rows.filter(r=>r.lifecycle_state!==stage).map(r=>{
   const {object_ref,lifecycle_state,revision,health_state}=r
@@ -201,15 +217,15 @@ export class PodDelivery{
    assertNoPhysicalHolds(d,q.podRef)
    if(!readyForPod(target,report)||!report.validUntil||report.validUntil<=now)return fail('delivery_coverage_required')
    if(invalidatedMeasurement(target,report))return fail('delivery_measurement_invalidated')
-   const facts=writeAcceptance(d,{targetRef:q.podRef,scopeKind:'pod',taskId:q.taskId,revision:q.revision,requestKey:q.requestKey},{target,report,generation:gen,prior,now,scoped:false})
-   const out:PodDeliveryReceipt={podRef:q.podRef,taskId:q.taskId,...facts,stage:'accepted'}
+   const facts=writeAcceptance(d,{targetRef:q.podRef,scopeKind:'pod',taskId:q.taskId,revision:q.revision,requestKey:q.requestKey},{target,report,generation:gen,prior,now,scoped:false,inService:q.hasServingMcp===false})
+   const out:PodDeliveryReceipt={podRef:q.podRef,taskId:q.taskId,...facts,stage:'accepted',serving:'unknown',serving_state:'unknown'}
    this.#put(d,q,key,'accept',out,now);return out
   })
  }
  async activate(q:PodDeliveryRequest):Promise<PodDeliveryReceipt>{
   const key=check(q,'activate');q=structuredClone(q)
   const previous=this.store.readTx(d=>receipt(d,q.requestKey,key))
-  if(previous)return previous
+  if(previous)return {...previous,serving:previous.serving??'unknown',serving_state:previous.serving_state??'unknown'}
   const running=this.#active.get(q.podRef)
   if(running)fail('delivery_activation_in_progress')
   const attempt=this.store.writeTx(d=>{
@@ -218,7 +234,7 @@ export class PodDelivery{
    const basis=d.prepare('SELECT * FROM pod_acceptance_bases WHERE delivery_id=? AND revision=?').get(row.delivery_id!,q.revision)??fail('delivery_acceptance_basis_missing')
    const deliveryId=String(row.delivery_id),acceptanceId=String(basis.acceptance_id),validUntil=Number(basis.valid_until),now=this.now()
    const target=snapshot(d,q.podRef),report=coverageReport(d,{taskId:q.taskId,targetRef:q.podRef,now})
-   const base={podRef:q.podRef,taskId:q.taskId,deliveryId,revision:q.revision,acceptanceId,validUntil}
+   const base={podRef:q.podRef,taskId:q.taskId,deliveryId,revision:q.revision,acceptanceId,validUntil,serving:'unknown' as const,serving_state:'unknown' as const}
    if(!readyForPod(target,report)||report.basisDigest!==basis.coverage_digest||target.digest!==basis.target_digest||validUntil<=now||basis.generation!==generation)
     return {review:this.#review(d,q,key,base,now,'acceptance_basis_changed')} as const
    assertNoPhysicalHolds(d,q.podRef)
@@ -246,7 +262,7 @@ export class PodDelivery{
  }
  #review(d:Tx,q:PodDeliveryRequest,key:string,base:Omit<PodDeliveryReceipt,'stage'>,now:number,reason:string){
   d.prepare("UPDATE pod_deliveries SET stage='review_required',revision=revision+1 WHERE delivery_id=? AND stage='accepted'").run(base.deliveryId)
-  const out:PodDeliveryReceipt={...base,stage:'review_required',revision:base.revision+1,reason}
+  const out:PodDeliveryReceipt={...base,stage:'review_required',revision:base.revision+1,reason,serving:'unknown',serving_state:'unknown'}
   this.#put(d,q,key,'activate',out,now);return out
  }
  #put(d:Tx,q:PodDeliveryRequest,key:string,kind:'accept'|'activate',out:PodDeliveryReceipt,now:number){

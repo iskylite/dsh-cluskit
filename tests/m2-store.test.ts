@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { initSql, type Sql } from '../packages/plugin-ops-store/src/db.ts'
+import { latestSchemaVersion } from '../packages/plugin-ops-store/src/migrations.ts'
 import { openStore } from '../packages/plugin-ops-store/src/inspect.ts'
 import { TaskControl } from '../packages/plugin-ops-store/src/control.ts'
 import { root } from '../scripts/prepare-bundle.ts'
@@ -531,7 +532,7 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    }finally{external.close()}
    expect(db.readTx(d=>d.prepare('SELECT count(*) as n FROM task_reason_specs').get()?.n)).toBe(29)
    expect(db.readTx(d=>d.prepare('SELECT description,migration_only FROM task_reason_specs WHERE code=?').get('needs_action_adoption'))).toEqual({description:'等待明确接入动作授权范围',migration_only:0})
-   expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual(Array.from({length:46},(_,i)=>({version:i+1})))
+    expect(db.readTx(d=>d.prepare('SELECT version FROM schema_migrations ORDER BY version').all())).toEqual(Array.from({length:latestSchemaVersion},(_,i)=>({version:i+1})))
    expect(()=>db.writeTx(d=>d.exec("INSERT INTO task_acceptances VALUES('a','no-task',1,NULL,'accepted','',1)"))).toThrow('FOREIGN KEY')
    close()
    expect(open(h).db.getRuntimeState()).toMatchObject({singleton:1,recovery_quarantine:0,recovery_generation:1})
@@ -662,10 +663,12 @@ it('preserves all v43 asset links and receipts across the 044 rebuild',()=>{
     INSERT INTO discovery_observations VALUES('o','n','inband_ssh',2,3,'healthy','{}');
     INSERT INTO asset_lifecycle_receipts VALUES('l','n','pending_review','pending_debug','review','key','o',3,'digest','{}');
   `)
-  before=tables.map(t=>prev.prepare('SELECT * FROM '+t+' ORDER BY rowid').all())
+  const clean=(t:string,rows:any[])=>t==='ops_assets'?rows.map(row=>{const {manual_owner,manual_note,...rest}=row;return rest}):rows
+  before=tables.map(t=>clean(t,prev.prepare('SELECT * FROM '+t+' ORDER BY rowid').all() as any[]))
+  var cleanRows=clean
  }finally{prev.close()}
  const upgraded=open(h)
- expect(upgraded.db.readTx(d=>tables.map(t=>d.prepare('SELECT * FROM '+t+' ORDER BY rowid').all()))).toEqual(before)
+ expect(upgraded.db.readTx(d=>tables.map(t=>cleanRows(t,d.prepare('SELECT * FROM '+t+' ORDER BY rowid').all() as any[])))).toEqual(before)
  upgraded.close()
  const check=new DatabaseSync(path,{readOnly:true})
  try{expect(check.prepare('PRAGMA foreign_key_check').all()).toEqual([])}finally{check.close()}

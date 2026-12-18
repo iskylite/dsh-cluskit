@@ -69,7 +69,8 @@ test('offline messages stay deferred until the owner selects two across pages an
   await expect(statuses.filter({hasText:'已保存，设置模型后可重试'})).toHaveCount(17,{timeout:15000})
   await expect(page.getByRole('region',{name:'助手判断状态'})).toHaveCount(0)
   await expect(page.locator('.cluskit-composer [data-cluskit-message-status]')).toHaveCount(0)
-  await expect(statuses.getByRole('button')).toHaveCount(0)
+  await expect(statuses.getByRole('button',{name:'重试此消息'})).toHaveCount(0)
+  await expect(statuses.getByRole('button',{name:/查看报错/u})).toHaveCount(17)
   const policy=await rpc('policySettings',{}),route={provider,model}
   await rpc('savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   await expect(statuses.filter({hasText:'设置模型后可重试'})).toHaveCount(0,{timeout:15000})

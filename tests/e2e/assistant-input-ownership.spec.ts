@@ -121,7 +121,7 @@ test('owner hands one unhandled task input back through the native panel and los
    return view.inputs.find(input=>input.inputId===followup.id)?.state
   }).toMatch(/^(assigned|delivered|included)$/u)
   const row=panel.getByText(supplement,{exact:true}).locator('..')
-  const handback=row.getByRole('button',{name:'交回协调',exact:true})
+  const handback=row.getByRole('button',{name:'退回主对话',exact:true})
   await expect(handback).toBeVisible({timeout:10000})
   const runsBeforeHandback=audit(db=>Number(db.prepare('SELECT count(*) n FROM task_runs WHERE task_id=?').get(oldTaskId)!.n))
   await page.screenshot({path:info.outputPath('ownership-before-handback.png'),animations:'disabled'})
@@ -141,7 +141,7 @@ test('owner hands one unhandled task input back through the native panel and los
    view=await rpc<RuntimeView>('runtimeTask',{sessionId,taskId:oldTaskId})
    return view.inputs.find(input=>input.inputId===followup.id)?.state
   }).toBe('handback')
-  await expect(row.getByText('已交回协调',{exact:true})).toBeVisible({timeout:10000})
+  await expect(row.getByText('已退回主对话',{exact:true})).toBeVisible({timeout:10000})
   await expect(handback).toHaveCount(0)
   expect(committed).toBeDefined()
   const originalRequest=attempts[0]!
@@ -168,7 +168,7 @@ test('owner hands one unhandled task input back through the native panel and los
   expect(settled).toMatchObject({taskCount:1,reowned:0,runs:runsBeforeHandback});expect(settled.snapshots).toBeGreaterThan(0)
   const retained=page.locator('[data-chat-flow-kind="user"]').filter({hasText:supplement})
   await expect(retained).toHaveCount(1)
-  await expect(retained.locator('[data-cluskit-message-status]')).toContainText('当前无法处理这条消息，原文已保存。请核对模型设置与任务状态后重试。',{timeout:10000})
+  await expect(retained.locator('[data-cluskit-message-status]')).toContainText('未能处理，原文已保存。助手给出的处理方案未通过校验。',{timeout:10000})
   await expect(page.locator('.cluskit-bubble').filter({hasText:'消息已保存，未能处理。'})).toHaveCount(0)
   expect(audit(db=>db.prepare('SELECT count(*) n FROM ops_operations').get()!.n)).toBe(0)
   await page.screenshot({path:info.outputPath('ownership-handback-rejected-old-task.png'),animations:'disabled'})
@@ -178,8 +178,8 @@ test('owner hands one unhandled task input back through the native panel and los
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   panel=await openTask()
   const restored=panel.getByText(supplement,{exact:true}).locator('..')
-  await expect(restored.getByText('已交回协调',{exact:true})).toBeVisible()
-  await expect(restored.getByRole('button',{name:'交回协调',exact:true})).toHaveCount(0)
+  await expect(restored.getByText('已退回主对话',{exact:true})).toBeVisible()
+  await expect(restored.getByRole('button',{name:'退回主对话',exact:true})).toHaveCount(0)
   expect((await rpcEnvelope('handbackAssistantInput',originalRequest)).result?.ok).toBe(true)
   expect(ownership()).toEqual(authoritative)
   expect(auditNoReassignment()).toEqual(settled)

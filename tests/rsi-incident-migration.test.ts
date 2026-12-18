@@ -33,7 +33,7 @@ function legacy(d:DatabaseSync){
 function snapshot(d:DatabaseSync){
  const tables=['tasks','experience_candidates','rsi_candidate_sources','skill_proposals','skill_evaluation_runs','rsi_proposal_bindings','skill_bundles','rsi_skill_sources']
  return tables.map(t=>{
-  const fields=d.prepare('PRAGMA table_info('+t+')').all().map(x=>'typeof('+x.name+'),hex('+x.name+')')
+  const fields=d.prepare('PRAGMA table_info('+t+')').all().filter(x=>!(t==='tasks'&&['completion_policy','completed_by'].includes(String(x.name)))).map(x=>'typeof('+x.name+'),hex('+x.name+')')
   return d.prepare('SELECT rowid,'+fields.join(',')+' FROM '+t+' ORDER BY rowid').all()
  })
 }

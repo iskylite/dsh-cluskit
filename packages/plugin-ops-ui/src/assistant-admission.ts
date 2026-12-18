@@ -1,3 +1,4 @@
+import {reportMessageId} from '@cluskit/plugin-ops-store'
 import { rejectionSql, rejectionText } from './router-rejection.ts'
 import {reviewChoices} from './assistant-file-review.ts'
 import {randomUUID} from 'node:crypto'
@@ -51,6 +52,8 @@ function deferredDetail(code:string|null|undefined,selectionReason:string|null|u
  if(raw==='ops_physical_wire_detached')return '原因：发送期间模型配置发生变更，请直接重试'
  if(raw==='router_context_envelope_invalid')return '原因：请求内容或工具配置超出安全限制'
  if(raw==='router_model_not_selected')return '原因：尚未在「模型策略」选择可用路由模型'
+ if(raw==='router_model_unavailable')return '原因：当前配置的路由模型不可用或已不在模型列表中，请前往「设置 → 模型策略」更换可用模型后重试'
+ if(raw==='router_provider_error')return '原因：调用路由模型接口失败，请检查模型服务或前往「设置 → 模型策略」核对路由模型后重试'
  if(raw==='ops_model_policy_not_enabled')return '原因：当前处于「仅规则（不调模型）」模式，未配置启用模型'
  if(raw==='router_no_valid_proposal')return '原因：模型未按预期返回有效结果，请重试'
  return undefined
@@ -76,7 +79,7 @@ export function installAssistantAdmission(ctx:Context){
    CASE WHEN u.batch_id IS NOT NULL THEN 'unknown' WHEN f.input_id IS NOT NULL THEN 'deferred'
     WHEN b.batch_id IS NOT NULL OR cj.job_id IS NOT NULL THEN 'responding' ELSE 'saved' END phase,
    CASE WHEN f.code IN ('router_input_budget','ops_physical_wire_budget_exceeded') THEN 'budget'
-    WHEN f.code IN ('ops_physical_wire_unavailable','ops_physical_wire_detached') THEN 'wire'
+    WHEN f.code IN ('ops_physical_wire_unavailable','ops_physical_wire_detached','router_model_unavailable','router_provider_error') THEN 'wire'
     WHEN f.code='router_no_valid_proposal' AND EXISTS(
      SELECT 1 FROM assistant_route_batches r JOIN router_epoch_batches e ON e.batch_id=r.batch_id
       JOIN router_epochs a ON a.epoch_id=e.epoch_id JOIN rsi_context_selections s ON s.session_id=a.execution_session_id
@@ -170,7 +173,34 @@ export function installAssistantAdmission(ctx:Context){
    WHERE p.kind='reply' AND ${assistantObjectScopeSql('projection','p.projection_id')} AND NOT EXISTS
    (SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL) ORDER BY p.rowid DESC LIMIT 100`).all(sessionId,sessionId))
   const reviewFiles=db.readTx(tx=>[...new Set(origins.flatMap(o=>(o.source==='prompt'||o.source==='model')&&o.root?[o.root]:[]))].flatMap(root=>reviewChoices(tx,sessionId,root)))
-  return {items,pendingCount,deferredCount,unresolvedAttempts,modelUnavailable,messageStates,origins,waiting,splitRoots,...reviewFiles.length?{reviewFiles}:{},
+  const deliveries=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,json_extract(j.value,'$.kind') kind,t.id taskId,t.requirements requirements,
+   coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content'),'') inputContent,
+   (SELECT q.question_id FROM run_questions q WHERE q.task_id=t.id AND q.state='pending' ORDER BY rowid DESC LIMIT 1) questionId,
+   (SELECT a.assignment_id FROM run_questions q JOIN run_assignments a ON a.run_id=q.run_id WHERE q.task_id=t.id AND q.state='pending' ORDER BY q.rowid DESC,a.rowid DESC LIMIT 1) assignmentId,
+   (SELECT json_group_array(DISTINCT m.object_ref) FROM ops_operations op JOIN ops_hold_members m ON op.operation_id=m.operation_id WHERE op.task_id=t.id) targets,
+   (SELECT c.id FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) connectionId,
+   (SELECT c.cluster_scope FROM ops_operations op JOIN mcp_connections c ON c.id=op.provider_id WHERE op.task_id=t.id ORDER BY op.updated_at DESC LIMIT 1) clusterScope,
+   json_extract(tr.payload_json,'$.replyTo') inherited
+   FROM assistant_decisions d JOIN json_each(d.results_json) j JOIN assistant_inputs i ON i.input_id=json_extract(j.value,'$.inputId')
+   JOIN assistant_triggers tr ON tr.trigger_id=i.trigger_id
+   LEFT JOIN tasks t ON t.id=json_extract(j.value,'$.taskId')
+   WHERE ${assistantObjectScopeSql('input','i.input_id')} ORDER BY d.created_at DESC LIMIT 500`).all(sessionId).map(row=>{
+   const inherited=row.inherited?JSON.parse(String(row.inherited)):{}
+   const quoteRefs=Array.isArray(inherited.targetRefs)?(inherited.targetRefs as unknown[]).filter((x):x is string=>typeof x==='string'):[]
+   let targetRefs=row.targets!=='[]'?JSON.parse(String(row.targets)) as string[]:[]
+   // Direct answers, configuration and read-only tasks have no remote operation
+   // rows; inherit their asset targets from the anchored task/input text so a
+   // follow-up quote keeps the same structured target set.
+   if(!targetRefs.length){
+    const anchor=String(row.requirements??row.inputContent??'').slice(0,4000)
+    if(anchor)targetRefs=tx.prepare(`SELECT object_ref FROM ops_assets WHERE kind IN ('node','pod','switch','accelerator') AND (instr(?,display_name)>0 OR instr(?,object_ref)>0) ORDER BY display_name,object_ref LIMIT 40`).all(anchor,anchor).map(x=>String(x.object_ref))
+   }
+   targetRefs=[...new Set([...quoteRefs,...targetRefs])]
+   const {requirements:_requirements,inputContent:_inputContent,...rest}=row
+   return {...rest,sessionId,questionMessageId:row.assignmentId?reportMessageId(String(row.assignmentId)):undefined,
+    inherited:{...inherited,...row.connectionId?{connectionId:row.connectionId,clusterScope:row.clusterScope}:{},...targetRefs.length?{targetRefs}:{}}}
+  }))
+  return {items,pendingCount,deferredCount,unresolvedAttempts,modelUnavailable,messageStates,deliveries,origins,waiting,splitRoots,...reviewFiles.length?{reviewFiles}:{},
    deliveryPending:undelivered.length>0,deliveryRoots:undelivered.flatMap(row=>typeof row.root==="string"?[row.root]:[]),...items.length===limit?{nextCursor:items[0]!.projectionId}:{}}
  }
  async function projectBatch(sessionId:string,items:AssistantProjection[],generation:number){

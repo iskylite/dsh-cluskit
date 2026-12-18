@@ -207,7 +207,9 @@ describe('M7 separate POD acceptance and activation',()=>{
    expect(()=>new PodDelivery(f.db,f.nhc,()=>now).accept(draft)).toThrow(kind==='switch'?'delivery_measurement_invalidated':'delivery_coverage_required')
    return
   }
-  expect(coverage()).toMatchObject({ready:true,required:{passed:2,total:2},planned:{passed:2,total:2}})
+  // V2 dual denominator: the device-bound rule also counts its accelerator card.
+  const extra=kind==='device'?1:0
+  expect(coverage()).toMatchObject({ready:true,required:{passed:2+extra,total:2+extra,deviceTotal:extra,devicePassed:extra},planned:{passed:2+extra,total:2+extra,deviceTotal:extra,devicePassed:extra}})
   if(kind!=='legacy'){
    expect(preview.reasons).toEqual([])
    expect(service.accept({...request,requestKey:'new-preview',previewDigest:preview.previewDigest})).toMatchObject({stage:'accepted',serving:'unknown'})
@@ -217,7 +219,7 @@ describe('M7 separate POD acceptance and activation',()=>{
   f.db.writeTx(d=>kind==='device'?markPodAcceptanceStale(d,'part',99996,'hardware_changed'):markPodAcceptanceStale(d,'n1',99995,'configuration_changed'))
   const after=coverage()
   for(const layer of [after.required,after.planned]){
-   expect(layer).toMatchObject({passed:1,total:2})
+   expect(layer).toMatchObject({passed:1,total:2+extra})
    expect(layer.cells.find(c=>!c.passed)).toMatchObject({reason:'stale_evidence',historical_observation:{resultId:kind==='device'?'result':'solo-result'}})
   }
   expect(service.preview({...request,revision:2}).ready).toBe(false)

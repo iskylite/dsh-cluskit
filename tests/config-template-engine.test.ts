@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest'
 import {configInstanceDef,configmgtCatalog,catalogGroups,REBOOT_REQUIRED_INSTANCES} from '../packages/plugin-cluskit-ops/src/config-template-catalog.ts'
-import {applySafetyMargin,applySeedingSelection,buildBaselineSeedingDraft,diffSeedingDraft,evaluateConfigBaseline,hpcEfficiencyBaseline,parseHpcEfficiencyYaml,performanceBaselineFromSamples,previewConfigUpdate,selectOnlyBlankAndNew,summarizeConfigDiff} from '../packages/plugin-cluskit-ops/src/config-template-engine.ts'
+import {applySafetyMargin,applySeedingSelection,buildBaselineSeedingDraft,diffSeedingDraft,evaluateConfigBaseline,performanceBaselineFromSamples,previewConfigUpdate,selectOnlyBlankAndNew,summarizeConfigDiff} from '../packages/plugin-cluskit-ops/src/config-template-engine.ts'
 
 const definition={schema:'cluskit2-config-baseline/v1' as const,entries:[
  {domain:'outband' as const,group:'BMCConfig',instance:'bmc_snmptrap_notification',capability:'updatable' as const,postaction:'NONE' as const,want:{ServiceEnabled:true}},
@@ -13,7 +13,10 @@ describe('Cluskit2-MCP aligned config template catalog and seeding engine',()=>{
   expect(configInstanceDef('bmc_snmptrap_notification')).toMatchObject({domain:'outband',capability:'updatable',postaction:'NONE'})
   expect(configInstanceDef('bmc_ntp_service')).toBeTruthy()
   expect(configInstanceDef('esw_snmptrap_notification')).toBeTruthy()
-  for(const name of ['bmc','bios','x40_dcuvbios_fw_version','shca'])expect(configInstanceDef(name)).toMatchObject({group:'BMCFirmware',postaction:'REBOOT'})
+  expect(configInstanceDef('bmc')).toMatchObject({group:'BMCFirmware',postaction:'RESET'})
+  expect(configInstanceDef('bmc')?.description).toContain('仅复位 BMC，主机不重启')
+  for(const name of ['bios','x40_dcuvbios_fw_version','shca'])expect(configInstanceDef(name)).toMatchObject({group:'BMCFirmware',postaction:'REBOOT'})
+  expect(REBOOT_REQUIRED_INSTANCES).not.toContain('bmc')
   expect(configInstanceDef('os_kernel_version')).toMatchObject({capability:'check_only'})
   expect(configInstanceDef('selinux_status')).toMatchObject({capability:'updatable',postaction:'REBOOT'})
   expect(configInstanceDef('hydcu_driver_version')?.postaction).toBe('REBOOT')
@@ -36,13 +39,6 @@ describe('Cluskit2-MCP aligned config template catalog and seeding engine',()=>{
   expect(()=>applySafetyMargin(312,0)).toThrow('invalid_safety_margin')
   const items=performanceBaselineFromSamples([{metric:'HPL Rmax',value:312,unit:'TFLOPS',qualified:true}],95)
   expect(items[0]).toMatchObject({metric:'HPL Rmax',threshold:296.4,marginPct:95})
- })
- it('parses hpc.efficiency.yaml and derives thresholds',()=>{
-  const text=['Version: 0.2','Modify: 2026-07-22','Series:','  - Product: R6250H0','    Platform: CPU','    Model: Hygon C86-4G 7495 64-Core Processor','    Rmax: 5.2 # TFLOPS','    Effi: 0.85','  - Product: R6250H0','    Platform: CPU','    Model: Hygon C86-4G (OPN:7495H)','    Rmax: 6.7','    Effi: 0.87'].join('\n')
-  const doc=parseHpcEfficiencyYaml(text)
-  expect(doc.version).toBe('0.2');expect(doc.series).toHaveLength(2);expect(doc.series[0]).toMatchObject({product:'R6250H0',rmax:5.2,effi:0.85})
-  const b=hpcEfficiencyBaseline(text,95)
-  expect(b[0]?.threshold).toBe(4.94);expect(b[0]?.source).toBe('hpc.efficiency.yaml')
  })
  it('builds seeding draft: empty values are anomalies and unchecked by default',()=>{
   const draft=buildBaselineSeedingDraft([{instance:'os_kernel_version',value:'5.10.134'},{instance:'bmc_snmptrap_notification',value:'',state:'empty'}])

@@ -70,7 +70,7 @@ async function fixture(review=true,maxNodes=1){
  const identity=new AssetIdentity(store),batchId=randomUUID(),observation={channel:'inband_ssh' as const,address:'192.0.2.48',serial:'BENCH-HOST-0048',hostname:'基准隔离节点',health:'healthy' as const}
  identity.recordBatch({batchId,observations:[{...observation,sampledAt:Date.now()}]})
  const objectRef=identity.admitBatch({batchId,previewDigest:identity.previewBatch(batchId).previewDigest,requestKey:'admit-benchmark-node'}).items[0]!.objectRef!
- if(maxNodes===1)for(const targetState of ['pending_debug','debugging'] as const){const revision=Number(store.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));new Lifecycle(store).apply({objectRef,targetState,reason:'隔离宿主验证对象',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
+ if(maxNodes===1)for(const targetState of ['debugging'] as const){const revision=Number(store.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(objectRef)!.revision));new Lifecycle(store).apply({objectRef,targetState,reason:'隔离宿主验证对象',requestKey:randomUUID(),expectedRevision:revision,expectedGeneration:1})}
  await new Promise(resolve=>setTimeout(resolve,2));identity.recordBatch({batchId:randomUUID(),observations:[{...observation,sampledAt:Date.now()}]})
  await installUi(ctx)
  const {Peer}=await load('@deepseek-ai/dsh-client-connection'),owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'guest'}})
@@ -114,14 +114,14 @@ it('creates a benchmark draft through public owner RPC, then advances one native
  const previewReceipt=JSON.parse(String(h.rows('action_owner_receipts').find(row=>row.kind==='benchmark_preview')!.result_json))
  expect(previewReceipt.ownerCAS).toMatchObject({sessionId:'owner',taskId:draft.taskId,expectedTaskRevision:h.rows('tasks')[0]!.revision,expectedControlRevision:h.rows('tasks')[0]!.control_revision,expectedBindingRevision:1})
  expect(previewReceipt.domainRevision).toBe(1)
- const first={sessionId:'owner',cardId:card.cardId,verb:'approve_benchmark_work'}
- expect(await h.send('actCard',first)).toMatchObject({status:'settled',decision:{phase:'confirm_required'}})
+ // Destructive benchmark approval requires the same-card risk checkbox.
+ expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb:'approve_benchmark_work'})).toMatchObject({status:'refused'})
  expect(h.authority.ready()).toEqual([]);expect(h.starts()).toEqual([])
- expect((await h.send('cardView',{sessionId:'owner',cardId:card.cardId})).actions).toEqual(['approve_benchmark_work_final','reject_benchmark_work'])
- const final={sessionId:'owner',cardId:card.cardId,verb:'approve_benchmark_work_final'}
- const accepted=await h.send('actCard',final)
+ const approve={sessionId:'owner',cardId:card.cardId,verb:'approve_benchmark_work',payload:{riskAcknowledged:true}}
+ const accepted=await h.send('actCard',approve)
  expect(accepted).toMatchObject({status:'settled',decision:{phase:'approved'}})
- expect(await h.send('actCard',final)).toEqual(accepted)
+ expect(await h.send('actCard',approve)).toEqual(accepted)
+ expect((await h.send('cardView',{sessionId:'owner',cardId:card.cardId})).actions).toEqual([])
  expect(h.authority.ready()).toHaveLength(1);expect(h.rows('action_mandates')).toHaveLength(1)
  expect(h.rows('action_owner_commands')).toHaveLength(1);expect(h.rows('ops_operations')).toEqual([]);expect(h.starts()).toEqual([]);expect(h.sends()).toBe(0)
 },15000)
@@ -138,7 +138,7 @@ it('retires a reauthorization offer once the original benchmark steps are commit
  const h=await fixture(),draft=await h.send('prepareBenchmarkDraft',h.draftRequest)
  const card=await h.send('offerCard',{sessionId:'owner',action:'cluskit.benchmark.preview',draftId:draft.draftId})
  await h.root.whenIdle()
- for(const verb of ['authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final'])expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb})).toMatchObject({status:'settled'})
+ for(const verb of ['authorize_benchmark_work','approve_benchmark_work'])expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb,...verb==='approve_benchmark_work'?{payload:{riskAcknowledged:true}}:{}})).toMatchObject({status:'settled'})
  const runId=String(h.rows('benchmark_runs')[0]!.run_id),hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
  const pending=await makeProof(h.ctx,'owner','cluskit.benchmark.preview',{existing:{taskId:draft.taskId,runId}},hash)
  expect(await cardSnapshot(h.ctx,'owner',pending,1,hash)).toMatchObject({state:'open'})
@@ -181,7 +181,7 @@ it.each(['current','superseded','legacy','rebound'] as const)('builds a separate
  const h=await fixture(),draft=await h.send('prepareBenchmarkDraft',h.draftRequest)
  const card=await h.send('offerCard',{sessionId:'owner',action:'cluskit.benchmark.preview',draftId:draft.draftId})
  await h.root.whenIdle()
- for(const verb of ['authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final'])expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb})).toMatchObject({status:'settled'})
+ for(const verb of ['authorize_benchmark_work','approve_benchmark_work'])expect(await h.send('actCard',{sessionId:'owner',cardId:card.cardId,verb,...verb==='approve_benchmark_work'?{payload:{riskAcknowledged:true}}:{}})).toMatchObject({status:'settled'})
  const started=await h.service!.actions!.dispatch(h.authority.ready()[0]!.actionMandateId)
  expect((await h.service!.actions!.reconcile(started.operationId)).state).toBe('completed')
  const quality=await h.service!.collectEvidence(draft.taskId,started.operationId)
@@ -434,6 +434,12 @@ it('owner selects a signed POD member via Typert and authorizes a separate nativ
  const targetRef=identity.manualRegister({requestKey:'register-pod',asset:{kind:'pod',displayName:'本地 POD'},reason:'独立资格测试'}).objectRef
  const topology=new Topology(h.store),change={expectedTopologyRevision:1,changes:[memberRef,other].map(childRef=>({op:'upsert' as const,category:'membership' as const,type:'physical_parent' as const,parentRef:targetRef,childRef}))}
  topology.commit({...change,previewDigest:topology.preview(change).previewDigest})
+ // V2 direct admission leaves members pending_debug while the manual POD is
+ // pending_review; align members so the group transition sees one from-state.
+ for(const ref of [memberRef,other]){
+  const asset=h.rows('ops_assets').find(t=>t.object_ref===ref)!
+  if(asset.lifecycle_state==='pending_debug')new Lifecycle(h.store).apply({objectRef:ref,targetState:'pending_review',requestKey:randomUUID(),reason:'统一POD成员待复核状态',expectedRevision:Number(asset.revision),expectedGeneration:1})
+ }
  for(const objectRef of [targetRef,memberRef,other])for(const targetState of ['pending_debug','debugging'] as const){
   const asset=h.rows('ops_assets').find(t=>t.object_ref===objectRef)!
   if(asset.lifecycle_state===targetState||asset.lifecycle_state==='debugging')continue
@@ -447,9 +453,9 @@ it('owner selects a signed POD member via Typert and authorizes a separate nativ
  async function authorize(draftId:string){
   const {cardId}=await h.send('offerCard',{sessionId,action:'cluskit.benchmark.preview',draftId})
   await h.root.whenIdle()
-  for(const [verb,phase] of [['authorize_benchmark_work','benchmark_previewed'],['approve_benchmark_work','confirm_required'],['approve_benchmark_work_final','approved']]){
+  for(const [verb,phase] of [['authorize_benchmark_work','benchmark_previewed'],['approve_benchmark_work','approved']] as const){
    expect(h.authority.ready()).toHaveLength(0)
-   expect(await h.send('actCard',{sessionId,cardId,verb})).toMatchObject({status:'settled',decision:{phase}})
+   expect(await h.send('actCard',{sessionId,cardId,verb,...verb==='approve_benchmark_work'?{payload:{riskAcknowledged:true}}:{}})).toMatchObject({status:'settled',decision:{phase}})
   }
   expect(h.authority.ready()).toHaveLength(1)
  }

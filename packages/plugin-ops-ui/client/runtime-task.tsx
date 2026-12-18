@@ -11,11 +11,12 @@ import type {ActionTaskMethod} from './action-task-model.ts'
 import type {PublicStream,StreamSnapshot} from './assistant-live.ts'
 import './biz-cards.css'
 
+function Fields({rows}:{rows:readonly [string,React.ReactNode][]}){return <dl className="cluskit-card-facts">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
 type Review={identity:string;reason:string;error:string}
 type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
 type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'|'assistantStreams'
 export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
-const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'执行失败',interrupted:'执行中断',cancelled:'已停止'}
+const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'未能处理',interrupted:'执行中断',cancelled:'已停止'}
 function reason(error:unknown){
  const code=error instanceof Error?error.message:''
  if(/unsettled|unhandled|unsatisfied/u.test(code))return '还有未完成的工作，请核对事项后再提交。'
@@ -118,10 +119,12 @@ function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:s
  const child=current.items?.find(x=>x.id===proof.dependsOnTaskId),parent=current.items?.find(x=>x.id===taskId)
  return <section className="cluskit-card-frame" aria-label="子任务成果复核"><div className="cluskit-business-card" aria-busy={busy}>
   <p>父任务已恢复。请重新确认是否使用这份已验收的子任务成果。</p>
-  <p>{child?.title?taskName(child)+' · ':''}子任务编号：{proof.dependsOnTaskId} · 修订 {proof.requiredContractRevision}</p>
-  <p>报告编号：{proof.reportId}<br/>SHA-256：{proof.expectedReportSha256}</p>
+  <p>{child?.title?taskName(child)+' · ':''}已验收的子任务成果可用于继续当前任务。</p>
+  <OpsDisclosure title="技术与审计详情（子任务、报告编号与校验值）">
+   <Fields rows={[[ '子任务编号',<code>{proof.dependsOnTaskId}</code>],['修订',String(proof.requiredContractRevision)],['报告编号',<code>{proof.reportId}</code>],['SHA-256',<code>{proof.expectedReportSha256}</code>]]}/>
+  </OpsDisclosure>
   <footer><ConfirmAction variant="primary" disabled={busy} onConfirm={()=>void confirm()}
-   confirmation={{key:identity,title:'确认使用子任务成果',description:'将使用报告 '+proof.reportId+' 继续「'+(parent?taskName(parent):view.task.title)+'」，不重新执行子任务。',confirmLabel:'确认继续父任务'}}>复核子任务成果</ConfirmAction></footer>
+   confirmation={{key:identity,title:'确认使用子任务成果',description:'将使用已验收成果继续「'+(parent?taskName(parent):view.task.title)+'」，不重新执行子任务。',confirmLabel:'确认继续父任务'}}>复核子任务成果</ConfirmAction></footer>
   {message&&<p role="status">{message}</p>}
  </div></section>
 }
@@ -175,7 +178,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
  },[sessionId,taskId,scope.data,attempt,call])
  useEffect(()=>{
   if(returningInput&&view?.inputs.some(input=>input.inputId===returningInput&&input.state==='handback')){
-   setMessage('已交回协调。');setReturningInput(null)
+   setMessage('已退回主对话。');setReturningInput(null)
   }
  },[returningInput,view])
  if(!view||view.task.taskId!==taskId)return error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:<p role="status">正在读取执行记录…</p>
@@ -224,7 +227,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   }catch(caught){if(alive.current){setReview({...review,error:reason(caught)});refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
- const ownInputs=view.inputs.filter(input=>input.mode==='own'&&(input.state==='handback'||(view.task.status==='active'&&['assigned','delivered'].includes(input.state))))
+ const ownInputs=view.inputs.filter(input=>input.mode==='own'&&(input.state==='handback'||(!['completed','cancelled'].includes(view.task.status)&&['assigned','delivered','included'].includes(input.state))))
  const returnInput=async(input:RuntimeTaskView['inputs'][number])=>{
   if(locked.current||disabled||input.mode!=='own'||!['assigned','delivered','included'].includes(input.state))return
   const fingerprint=JSON.stringify(['return-input',taskId,input.inputId,input.ownershipRevision,view.task.revision,view.task.controlRevision])
@@ -233,8 +236,8 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   locked.current=true;setBusy(true);setMessage('');setReturningInput(input.inputId)
   try{
    await call('handbackAssistantInput',{sessionId,taskId,inputId:input.inputId,expectedRevision:view.task.revision,
-    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理输入交回协调。'})
-   if(alive.current){setMessage('已交回协调。');refresh()}
+    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理输入退回主对话。'})
+   if(alive.current){setMessage('已退回主对话。');refresh()}
   }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
@@ -262,9 +265,9 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   </section>}
   {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
   {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
-  {currentFailure?<p>失败原因：{failureSummary(currentFailure.summary)}</p>:
-   view.task.status==='interrupted'&&item?.reason==='budget_exhausted'?<p>失败原因：本次执行超出预算或上下文上限，请拆分任务后重试。</p>:null}
-  {pastFailures.length>0&&<OpsDisclosure title={'历史失败与受阻记录（'+pastFailures.length+'）'}>
+  {currentFailure?<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>:
+   view.task.status==='interrupted'&&item?.reason==='budget_exhausted'?<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> 本次执行超出预算或上下文上限，请拆分任务后重试。</p>:null}
+  {pastFailures.length>0&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
    {pastFailures.map(r=><p key={r.reportId}>{new Date(r.storedAt).toLocaleString()} · {failureSummary(r.summary)}</p>)}
   </OpsDisclosure>}
   {liveStreams.map(stream=><section key={stream.messageId} className="cluskit-card-frame" aria-label="实时执行输出" data-testid="cluskit-task-live-stream">
@@ -282,15 +285,17 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="任务输入"><div className="cluskit-business-card" aria-busy={busy}>
    <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
     <p>{input.content}</p>
-    {input.state==='handback'?<Tag tone="quiet">已交回协调</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>交回协调</Button>}
+    {input.state==='handback'?<Tag tone="quiet">已退回主对话</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>退回主对话</Button>}
    </div></li>)}</ul>
   </div></section>}
   {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
    <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
     {currentReview&&ready?<>
-     <p>{item?taskName(item):view.task.title} · 修订 {view.task.revision}</p>
+     <p>{item?taskName(item):view.task.title}</p>
      <p>{ready.summary}</p>
-     <p>报告编号：{ready.reportId}<br/>SHA-256：{ready.sha256}</p>
+     <OpsDisclosure title="技术与审计详情（修订、报告编号与校验值）">
+      <Fields rows={[[ '修订',String(view.task.revision)],['报告编号',<code>{ready.reportId}</code>],['SHA-256',<code>{ready.sha256}</code>]]}/>
+     </OpsDisclosure>
      <p>保留原报告，安排一次只读返工。新报告需单独验收，不会自动发布或外发。</p>
     </>:<p role="status">当前报告或授权已变化，请关闭后重新核对。</p>}
     <p><label htmlFor={reasonId}>返工要求</label>
@@ -302,15 +307,15 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
      <Button type="submit" variant="primary" disabled={!canReturn||busy}>{busy?'正在提交…':'确认返工'}</Button></footer>
    </form>
   </Modal>}
-  {returned&&returned.taskId===taskId&&<div className="cluskit-business-card"><p role="status">已驳回原报告，返工已入队。{returned.duplicate?'已核对原回执。':''}原报告：{returned.reportId}，返工编号：{returned.successorRunId}</p></div>}
+  {returned&&returned.taskId===taskId&&<div className="cluskit-business-card"><p role="status">已驳回原报告，返工已入队。{returned.duplicate?'已核对原回执。':''}</p><OpsDisclosure title="技术与审计详情（报告与返工编号）"><Fields rows={[[ '原报告编号',<code>{returned.reportId}</code>],['返工编号',<code>{returned.successorRunId}</code>]]}/></OpsDisclosure></div>}
   {history.length>0&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
    {history.map(report=><div key={report.reportId} className="cluskit-business-card">
-    <p>{report.summary}</p><p>报告编号：{report.reportId}<br/>SHA-256：{report.sha256}</p>
+    <p>{report.summary}</p><OpsDisclosure title="技术与审计详情（报告编号与校验值）"><Fields rows={[[ '报告编号',<code>{report.reportId}</code>],['SHA-256',<code>{report.sha256}</code>]]}/></OpsDisclosure>
    </div>)}
   </OpsDisclosure>}
   {view.budget.unknown>0&&<p role="status">有 {view.budget.unknown} 次模型用量未确认，预算暂按预留额度计算。</p>}
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
-  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|工作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
  </section>
 }

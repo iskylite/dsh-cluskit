@@ -70,7 +70,7 @@ async function discoverNode(rpc:PublicCall,sessionId:string,bindingRevision:numb
  const first=await scan('node-delivery-inventory-first'),ready=first.batch.items.filter((item:Json)=>item.status==='ready');expect(ready).toHaveLength(1)
  const admitted=await rpc('cluskit.ledger/admitDiscoveryBatch',{batchId:first.receipt.leaseId,previewDigest:first.batch.previewDigest,candidateIds:ready.map((item:Json)=>item.candidateId),requestKey:'node-delivery-admit',reason:'本人仅纳管本地隔离协议节点，用于软件流程验收，不证明现场硬件或HPL性能。'})
  expect(admitted.items[0].status).toBe('admitted');const node=admitted.items[0].objectRef as string
- for(const targetState of ['pending_debug','debugging']){
+ for(const targetState of ['debugging']){
   const detail=await rpc('cluskit.ledger/assetDetail',{objectRef:node}),topology=await rpc('cluskit.ledger/topologySnapshot',{})
   await rpc('cluskit.ledger/applyLifecycle',{objectRef:node,targetState,expectedRevision:detail.asset.revision,expectedGeneration:topology.recoveryGeneration,expectedTopologyRevision:topology.topologyRevision,requestKey:'node-delivery-lifecycle-'+targetState,reason:'本人确认该隔离协议节点进入本地维护测试；不是设备性能验收。'})
  }
@@ -137,18 +137,20 @@ test('native health observation is explicitly enabled, merges investigations and
   const binding=await rpc('cluskit.ui/previewConfiguredBenchmarkAction',{sessionId,action:'benchmark.execute'})
   await rpc('cluskit.ui/reviewConfiguredBenchmarkAction',{sessionId,expectedBindingRevision:state.binding.revision,requestKey:'health-benchmark-binding',expectedRevision:binding.expectedRevision,action:'benchmark.execute',expectedPreviewDigest:binding.previewDigest})
   const draft=await rpc('cluskit.ui/prepareBenchmarkDraft',{sessionId,expectedBindingRevision:state.binding.revision,requestKey:'health-context-draft',name:'节点健康观察设置',targetRef:assets.node,profileId:'health-context-only',version:1}),card=await rpc('cluskit.ui/offerCard',{sessionId,action:'cluskit.benchmark.preview',draftId:draft.draftId})
-  const benchmarkCard=await openCardReview(page,card.cardId);await expect(benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true})).toBeVisible({timeout:15000})
-  const authorize=responseFor('cluskit.ui/actCard',q=>q.cardId===card.cardId&&q.verb==='authorize_benchmark_work');await benchmarkCard.getByRole('button',{name:'授权并预演本次基准',exact:true}).click();expect((await(await authorize).json()).result).toMatchObject({ok:true,value:{status:'settled'}})
+  const benchmarkCard=page.locator('section[data-action-card='+JSON.stringify(card.cardId)+']').getByTestId('cluskit-business-card')
+  await expect(benchmarkCard).toBeVisible({timeout:15000})
+  await expect(benchmarkCard.getByRole('button',{name:'确认并启动压测',exact:true})).toBeDisabled()
+  expect(await rpc('cluskit.ui/actCard',{sessionId,cardId:card.cardId,verb:'authorize_benchmark_work'})).toMatchObject({status:'settled'})
   expect(table('benchmark_runs')).toHaveLength(1);expect(table('ops_operations')).toEqual([]);expect(table('action_mandates')).toEqual([])
   const todo=page.getByTestId('cluskit-todo-panel'),taskToggle=todo.getByRole('button',{name:/^任务/u})
   const openContextTask=async()=>{
    if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
    const task=todo.getByRole('button',{name:'查看详情：节点健康观察设置',exact:true})
    await expect(task).toBeVisible();await task.click()
-   await expect(page.getByRole('region',{name:'事项详情',exact:true})).toHaveAttribute('data-cluskit-dock-task',draft.taskId)
+   await expect(page.getByRole('region',{name:'任务详情',exact:true})).toHaveAttribute('data-cluskit-dock-task',draft.taskId)
   }
   await openContextTask()
-  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click();await page.getByRole('region',{name:'事项详情',exact:true}).getByRole('button',{name:'配置健康监控规则',exact:true}).click()
+  await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click();await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'配置健康监控规则',exact:true}).click()
   const modal=page.getByRole('dialog',{name:'健康观察规则',exact:true});await expect(modal).toBeVisible();await expect(modal.getByRole('button',{name:'保存观察草案',exact:true})).toBeEnabled()
   const verifyHealthLayout=async(label:string)=>{
    const heading=modal.getByRole('heading',{name:'健康观察规则',exact:true}),close=modal.getByRole('button',{name:'关闭',exact:true}).first(),scroller=modal.locator('.cluskit-business-modal-content')
@@ -219,7 +221,7 @@ test('native health observation is explicitly enabled, merges investigations and
   const [support,counter]=source.observations.map((r:Json)=>r.observation_id)
   expect(support).toBeTruthy();expect(counter).toBeTruthy();expect(support).not.toBe(counter)
   await modal.getByRole('button',{name:'查看调查事项',exact:true}).first().click()
-  const investigation=page.getByRole('region',{name:'事项详情',exact:true})
+  const investigation=page.getByRole('region',{name:'任务详情',exact:true})
   const choose=async(name:RegExp,value:string)=>{
    await investigation.getByRole('button',{name}).click()
    await page.getByRole('menuitem').filter({hasText:value}).click()
@@ -230,7 +232,7 @@ test('native health observation is explicitly enabled, merges investigations and
   await investigation.getByLabel('根因假设',{exact:true}).fill('设备状态需要现场核实')
   await choose(/^支持证据/u,support)
   const saveHypothesis=investigation.getByRole('button',{name:'保存根因假设',exact:true})
-  await expect(saveHypothesis).toBeDisabled()
+  await expect(saveHypothesis).toBeEnabled()
   await choose(/^反证/u,counter)
   const savedHypothesis=responseFor('cluskit.incident/addHypothesis')
   await saveHypothesis.click()
@@ -252,7 +254,7 @@ test('native health observation is explicitly enabled, merges investigations and
   expect(table('ops_waits')).toEqual([]);expect(table('ops_operations')).toEqual([])
   checks.push({phase,candidate})
   await openContextTask()
-  await page.getByRole('tablist',{name:'事项详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
+  await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
   await investigation.getByRole('button',{name:'配置健康监控规则',exact:true}).click()
   await expect(modal.getByRole('button',{name:'停用定时观察',exact:true})).toBeEnabled()
   await modal.getByRole('button',{name:'异常与恢复记录',exact:true}).click()
@@ -269,8 +271,8 @@ test('native health observation is explicitly enabled, merges investigations and
    servingPlanId:'missing-plan',expectedGeneration:topology.recoveryGeneration,requestKey:'unbound-recovery-must-not-sample'})
   expect(unbound.result?.ok).toBe(false)
   await modal.getByRole('button',{name:'查看调查事项',exact:true}).first().click()
-  const incidentPanel=page.getByRole('region',{name:'事项详情',exact:true})
-  await expect(incidentPanel.getByRole('heading',{name:'故障五步规范处置',exact:true})).toBeVisible()
+  const incidentPanel=page.getByRole('region',{name:'任务详情',exact:true})
+  await expect(incidentPanel.getByRole('heading',{name:'故障排查与修复闭环',exact:true})).toBeVisible()
   await expect(incidentPanel.getByRole('button',{name:'发起只读服务复核',exact:true})).toHaveCount(0)
   expect(table('serving_owner_receipts')).toEqual([])
   checks.push({phase,beforeRefresh,unbound})

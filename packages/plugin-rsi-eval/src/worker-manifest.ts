@@ -10,12 +10,17 @@ import {credibleUsage} from './wire-usage.ts'
 import {contextByteCeiling,opsContextPressure} from './context-budget.ts'
 import {materialWorkspaceSourceIn} from './material-source.ts'
 import {workerSkillsIn,type WorkerSkillRef} from './worker-skills.ts'
+import {assembleWorkingContext,type AssembledWorkingContext} from './working-context.ts'
 
 export type WorkerRunRef=RunRef
 export interface WorkerRegistrationOptions {
  beforeWire?:()=>Promise<void>
  // Host-only restriction: narrows tool exposure and can only reject a step.
  domainRead?:{settled:()=>boolean}
+ // Host-admitted capability tools (MCP public names, shared_base, workspace
+ // files, local bash). The host computes this per Domain; the wire only admits
+ // names in this list in addition to the built-in worker/action tools.
+ capabilityTools?:readonly string[]
 }
 interface WorkerContext {
  sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:unknown;
@@ -42,7 +47,7 @@ type Slots=ReturnType<typeof createModelSlots>
 type Binding={agent:Agent;ref:WorkerRunRef;options:WorkerRegistrationOptions;live:boolean}
 // The host resolves a provider default after pre-step. Bind its precise
 // value, not a wildcard, before the adapter prepares the outbound request.
-type Frame={wireEffort:string|undefined;binding:Binding;selectionId:string;turn:number;step:number;signal:AbortSignal;body:string;digest:string;
+type Frame={wireEffort:string|undefined;binding:Binding;selectionId:string;turn:number;step:number;signal:AbortSignal;body:string;digest:string;baseDigest:string;working:AssembledWorkingContext;
  route:{provider:string;model:string;reasoningEffort?:string};policy:string;window:number;reserve:number;refs:{materialId:string;sha256:string;sizeBytes:number;sourceDigest?:string}[];inputProof:FrozenInputProof[];actionProof:FrozenActionProof|null;skills:WorkerSkillRef[]}
 const section='cluskit-worker-context'
 const tools=new Set(['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_platform'])
@@ -154,12 +159,76 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
    materials:result.refs,skills:result.skills,actions:result.actionProof??{available:false,reason:'action_authority_unavailable'}}
   const body=JSON.stringify(index)
   if(Buffer.byteLength(body)>16*1024)throw Error('worker_context_index_too_large')
-  return {input,body,digest:hash(body),refs:result.refs,inputProof:result.inputProof,actionProof:result.actionProof,skills:result.skills}
+  return {input,index,body,digest:hash(body),refs:result.refs,inputProof:result.inputProof,actionProof:result.actionProof,skills:result.skills}
  }
  function check(frame:Frame){
   frame.signal.throwIfAborted();assertBinding(frame.binding)
-  if(frames.get(frame.binding.agent.id)!==frame||policy()!==frame.policy||snapshot(frame.binding).digest!==frame.digest)throw Error('worker_context_changed')
+  if(frames.get(frame.binding.agent.id)!==frame||policy()!==frame.policy||snapshot(frame.binding).digest!==frame.baseDigest)throw Error('worker_context_changed')
  }
+ function workingMeta(ref:WorkerRunRef,sourceSessionId:string,inputWatermark:unknown,tokenBudget:number){
+  return store.readTx(tx=>{
+   const task=tx.prepare('SELECT session_id,task_kind,current_contract_revision FROM tasks WHERE id=?').get(ref.taskId)
+   const flow=tx.prepare('SELECT flow_id,domain FROM task_flow_nodes WHERE task_id=? ORDER BY sort_order,node_key LIMIT 1').get(ref.taskId)
+   const contract=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,ref.contractRevision)
+   let businessDomain:string|undefined
+   if(typeof contract?.contract_json==='string'){try{
+    const body=JSON.parse(contract.contract_json) as {business?:{domain?:unknown}}
+    if(typeof body.business?.domain==='string'&&['discovery','configuration','benchmark','incident','delivery','general'].includes(body.business.domain))businessDomain=body.business.domain
+   }catch{/* validated by snapshot() before pre-step builds the frame */}}
+   let domain=typeof flow?.domain==='string'&&['discovery','configuration','benchmark','incident','delivery','general'].includes(flow.domain)?flow.domain:businessDomain
+   if(!domain&&typeof task?.task_kind==='string'){
+    const kind=task.task_kind==='pod_delivery'?'delivery':task.task_kind
+    if(['discovery','configuration','benchmark','incident','delivery','general'].includes(kind))domain=kind
+   }
+   return {sessionId:typeof task?.session_id==='string'?task.session_id:sourceSessionId,
+    ...typeof flow?.flow_id==='string'?{flowId:flow.flow_id}:{},...domain?{domain}:{},
+    ...inputWatermark!==undefined?{inputWatermark}:{},tokenBudget}
+  })
+ }
+ function workingFallback(sessionId:string,ref:WorkerRunRef,meta:{flowId?:string;domain?:string},tokenBudget:number):AssembledWorkingContext{
+  return {umodelSubgraph:[],recentNodeActivity:[],archive:null,capabilities:null,skills:{bundles:[],official:[]},promptBlock:'',
+   manifest:{assembledAt:Date.now(),sessionId,taskId:ref.taskId,flowId:meta.flowId??null,clusterScope:null,domain:meta.domain??null,targetRefs:[],
+    counts:{assets:0,observations:0,operations:0,transitions:0,incidents:0,nhc:0,benchmarks:0,holds:0,tasks:0,toolCalls:0,checkpoints:0,inputs:0,upstreamOutputs:0,skills:0,domainTools:0},
+    sources:[],tokenBudgetEstimate:0,tokenBudget,truncated:false,archive:null,capabilities:null,skills:{bundles:[],official:[]},topology:[]}}
+ }
+ function injectWorkingContext(selected:ReturnType<typeof snapshot>,working:AssembledWorkingContext){
+  const maxBytes=16*1024
+  // Only data-relevant fields enter the model index; omit wall-clock assembly
+  // time so an unchanged context keeps an identical body across native steps.
+  const injectedManifest=(manifest:AssembledWorkingContext['manifest'],truncated:boolean,tokenBudgetEstimate:number)=>({
+   taskId:manifest.taskId,flowId:manifest.flowId,domain:manifest.domain,
+   targetRefs:manifest.targetRefs.slice(0,32),counts:manifest.counts,sources:manifest.sources,tokenBudget:manifest.tokenBudget,
+   tokenBudgetEstimate,truncated,
+  })
+  let promptBlock=working.promptBlock,manifest={...working.manifest}
+  const build=(promptBlock:string,manifest:AssembledWorkingContext['manifest'])=>JSON.stringify({...selected.index,
+   workingContext:{manifest:injectedManifest(manifest,manifest.truncated,Math.ceil(promptBlock.length/3)),promptBlock}})
+  let body=build(promptBlock,manifest),guard=0
+  while(Buffer.byteLength(body)>maxBytes&&promptBlock.length>0&&guard++<32){
+   const over=Buffer.byteLength(body)-maxBytes
+   const nextLength=Math.max(0,promptBlock.length-Math.max(1,Math.ceil(over*1.1)+32))
+   const candidate=promptBlock.slice(0,nextLength),cut=candidate.lastIndexOf('\n')
+   promptBlock=cut>0?candidate.slice(0,cut):candidate
+   manifest={...manifest,truncated:true,tokenBudgetEstimate:Math.ceil(promptBlock.length/3)}
+   body=build(promptBlock,manifest)
+  }
+  if(Buffer.byteLength(body)>maxBytes){
+   promptBlock=''
+   manifest={...manifest,truncated:true,tokenBudgetEstimate:0}
+   body=build(promptBlock,manifest)
+  }
+  if(Buffer.byteLength(body)>maxBytes){
+   const trimmed={...working,promptBlock:'',manifest}
+   return {body:selected.body,baseDigest:selected.digest,digest:selected.digest,working:trimmed}
+  }
+  const trimmed={...working,promptBlock,manifest}
+  return {body,baseDigest:selected.digest,digest:hash(body),working:trimmed}
+ }
+ const capabilityAdmitted=(frame:Frame,name:string)=>{
+ if(frame.binding.options.domainRead)return domainTools.has(name)
+ return tools.has(name)||(frame.actionProof?.available===true&&actionTools.has(name))||
+  (frame.binding.options.capabilityTools?.includes(name)??false)
+}
  function admittedIndex(binding:Binding,text:string,current:string){
   if(text===current)return true
   // Native DSH retains earlier per-step context in the same isolated Run.
@@ -211,7 +280,6 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
   const downstream=await next()
   if(downstream.kind==='reject'||signal.aborted)return {kind:'reject'}
   const selected=snapshot(binding),chosen=route(selected.input.modelRef)
-  checkInputs(binding,event.messages,selected.body)
   if(modelSelection.provider!==chosen.provider||modelSelection.model!==chosen.model||modelSelection.reasoningEffort!==chosen.reasoningEffort)
    throw Error('worker_model_route_changed')
   const proof=policy(),info=await ctx.llm.resolveModelInfo(chosen.provider,chosen.model,signal)
@@ -219,9 +287,20 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
   const window=positive(info.context?.contextWindow)?info.context.contextWindow:128*1024
   const reserve=agent.options.maxTokens??info.defaultMaxTokens??4096
   if(!positive(reserve)||reserve>=window*.9||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('worker_model_budget_invalid')
-  const frame:Frame={wireEffort:chosen.reasoningEffort??info.reasoning?.defaultEffort,binding,selectionId:randomUUID(),turn,step,signal,...selected,route:chosen,policy:proof,window,reserve}
+  const tokenBudget=Math.max(128,Math.min(900,Math.floor((window-reserve)*0.02)))
+  const meta=workingMeta(binding.ref,selected.input.sourceSessionId,selected.input.inputWatermark,tokenBudget)
+  let working:AssembledWorkingContext
+  try{working=assembleWorkingContext(store,{sessionId:meta.sessionId,taskId:binding.ref.taskId,...meta.flowId?{flowId:meta.flowId}:{},...meta.domain?{domain:meta.domain}:{},
+   ...meta.inputWatermark!==undefined?{inputWatermark:meta.inputWatermark}:{},tokenBudget})}
+  catch{working=workingFallback(meta.sessionId,binding.ref,meta,tokenBudget)}
+  const injected=injectWorkingContext(selected,working)
+  checkInputs(binding,event.messages,injected.body)
+  const frame:Frame={wireEffort:chosen.reasoningEffort??info.reasoning?.defaultEffort,binding,selectionId:randomUUID(),turn,step,signal,
+   body:injected.body,digest:injected.digest,baseDigest:selected.digest,refs:selected.refs,inputProof:selected.inputProof,actionProof:selected.actionProof,skills:selected.skills,working:injected.working,
+   route:chosen,policy:proof,window,reserve}
   store.writeTx(tx=>tx.prepare('INSERT INTO rsi_context_selections VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(frame.selectionId,agent.id,turn,step,
-   binding.ref.taskId,binding.ref.contractRevision,binding.ref.controlRevision,binding.ref.generation,frame.digest,JSON.stringify({materials:frame.refs,workerInputs:frame.inputProof,actions:frame.actionProof,workerRunId:binding.ref.runId,skills:frame.skills,requiredValidators:frame.skills.length?['rsi.skills.v1']:[]}),'selected',null,Date.now()))
+   binding.ref.taskId,binding.ref.contractRevision,binding.ref.controlRevision,binding.ref.generation,frame.digest,JSON.stringify({materials:frame.refs,workerInputs:frame.inputProof,actions:frame.actionProof,workerRunId:binding.ref.runId,skills:frame.skills,requiredValidators:frame.skills.length?['rsi.skills.v1']:[],
+    workingContext:{assembledAt:frame.working.manifest.assembledAt,counts:frame.working.manifest.counts,sources:frame.working.manifest.sources,targetRefs:frame.working.manifest.targetRefs,truncated:frame.working.manifest.truncated,tokenBudgetEstimate:frame.working.manifest.tokenBudgetEstimate,promptDigest:hash(frame.working.promptBlock)}}),'selected',null,Date.now()))
   frames.set(agent.id,frame)
   return downstream
  },{prepend:true})
@@ -244,8 +323,10 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
   }).catch(()=>{})
  })
  function envelope(o:GenerateOptions){
-  const {signal:_signal,...body}=o,raw=JSON.stringify(body),bytes=Buffer.byteLength(raw),ascii=(raw.match(/[\x00-\x7f]/gu)??[]).length
-  return {raw,bytes,estimated:Math.ceil(ascii/3)+bytes-ascii+o.messages.length*4,sha:hash(raw),refs:o.messages.map(m=>'id' in m?String(m.id):hash(JSON.stringify(m)))}
+  const {signal:_signal,...body}=o,raw=JSON.stringify(body)
+  const wireRaw=JSON.stringify({...body,messages:o.messages.map(m=>{const {source:_source,...rest}=m as typeof m&{source?:unknown};return rest})})
+  const bytes=Buffer.byteLength(wireRaw),ascii=(wireRaw.match(/[\x00-\x7f]/gu)??[]).length
+  return {raw,bytes,estimated:Math.ceil(ascii/3)+Math.ceil((bytes-ascii)*2/3)+o.messages.length*4,sha:hash(raw),refs:o.messages.map(m=>'id' in m?String(m.id):hash(JSON.stringify(m)))}
  }
  function stream(o:GenerateOptions,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>{
   return (async function*(){
@@ -263,7 +344,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
     const sections=o.messages.flatMap(m=>m.role==='user'&&String(m.source?.kind)==='runtime-context'?
      ((m.source as {sections?:{name:string;text:string}[]}).sections??[]).filter(s=>s.name===section):[])
     if(!sections.some(s=>s.text===frame.body)||sections.some(s=>!admittedIndex(frame.binding,s.text,frame.body))||
-      o.tools?.some(t=>frame.binding.options.domainRead?!domainTools.has(t.name):!tools.has(t.name)&&!(frame.actionProof?.available&&actionTools.has(t.name)))||
+      o.tools?.some(t=>!capabilityAdmitted(frame,t.name))||
       o.messages.some(m=>m.content.some(b=>b.type==='file'||b.type==='image')))throw Error('worker_context_envelope_invalid')
     const pressure=opsContextPressure({estimated:measured.estimated,reserve,window:frame.window,bytes:measured.bytes})
     if(pressure.exceeded.length)throw Error('ops_context_budget_exceeded')
@@ -291,7 +372,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
        if(frame!.actionProof)store.actionAuthority!.assertWorkerProofIn(tx,frame!.binding.ref,frame!.actionProof.digest)
        const ordinal=Number(tx.prepare('SELECT coalesce(max(ordinal),0)+1 n FROM rsi_wire_attempts WHERE selection_id=?').get(frame!.selectionId)!.n)
        tx.prepare('INSERT INTO context_manifests VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(manifest,frame!.binding.agent.id,frame!.binding.ref.taskId,
-        frame!.binding.ref.contractRevision,frame!.binding.ref.controlRevision,frame!.digest,JSON.stringify({messageRefs:measured.refs,workerInputs:frame!.inputProof,actions:frame!.actionProof}),JSON.stringify(frame!.refs),'[]',JSON.stringify(frame!.skills),bytes,estimated,0,now)
+        frame!.binding.ref.contractRevision,frame!.binding.ref.controlRevision,frame!.digest,JSON.stringify({messageRefs:measured.refs,workerInputs:frame!.inputProof,actions:frame!.actionProof,workingContext:frame!.working.manifest,workingPromptDigest:hash(frame!.working.promptBlock)}),JSON.stringify(frame!.refs),'[]',JSON.stringify(frame!.skills),bytes,estimated,Number(frame!.working.manifest.truncated)||0,now)
        tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,frame!.selectionId,ordinal,manifest,o.provider,o.model,measured.sha,bytes,estimated,reserve,frame!.window,'admitted',null,now)
        runtime().reserveWireIn(tx,frame!.binding.ref,id,estimated+reserve)
        if(proof)recordRequestProof(tx,id,proof,'armed',null,now,kind)

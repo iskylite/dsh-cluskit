@@ -171,7 +171,7 @@ it('POD card signs the ledger but never offers activation without actual service
   expect(nhcCalls).toBe(0)
   expect((await cardSnapshot(ctx,sid,signing,1,hash)).state).toBe('expired')
   const activation=await makeProof(ctx,sid,action,request,hash),activate=await cardSnapshot(ctx,sid,activation,1,hash)
-  expect(activate).toMatchObject({actions:[],facts:{stage:'accepted',assetState:'pending_delivery',serviceAdmission:'台账已验收，实际服务准入需另行核实'}})
+  expect(activate).toMatchObject({actions:[],facts:{stage:'accepted',assetState:'pending_delivery',serviceAdmission:'实际服务状态：未知',receiptNote:'已完成资产交付验收；实际服务状态：未知。'}})
   await expect(actOnCard(ctx,sid,activation,'activate_in_service',undefined,activate,'unconnected-service',1)).rejects.toThrow('card_action_not_offered')
   db.writeTx(d=>d.prepare("UPDATE asset_topology_relations SET revision=2,updated_at=? WHERE relation_id='member'").run(now))
   expect(await pod.activate({podRef:'pod',taskId,revision:1,requestKey:'now-stale',expectedGeneration:1})).toMatchObject({stage:'review_required'})

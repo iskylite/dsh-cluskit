@@ -21,7 +21,7 @@ export {toolPurpose}
 
 function display(t:ToolRow){return t.digest&&t.display?.digest===t.digest?t.display:undefined}
 export function toolSummary(t:ToolRow){
- const text=display(t)?.summary||toolPurpose(t.toolName)||t.description||''
+ const text=t.aiSummaryZh||display(t)?.summary||toolPurpose(t.toolName)||t.description||''
  const line=text.trim().split(/[\r\n]/u,1)[0]??''
  const chars=Array.from(line)
  return chars.length>100?chars.slice(0,99).join('')+'…':line

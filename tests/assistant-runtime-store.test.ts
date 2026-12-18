@@ -26,7 +26,7 @@ function setup(){
  const owner=acquireRuntimeOwner(home,'embedded');cleanup.push(()=>owner.close())
  const db=handle.db,inbox=new AssistantInbox(db),runtime=new TaskRuntime(db,owner),tasks=new TaskControl(db)
  db.writeTx(d=>{d.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run();d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('policy','test','single_model','fixture/model','fixture/model',1,1,1)").run()})
- const create=(content='只读检查')=>{const a=inbox.admit({sessionId:'assistant',clientMessageId:crypto.randomUUID(),content});const r=inbox.commit({sessionId:'assistant',requestKey:crypto.randomUUID(),decisions:[{inputId:a.inputId,kind:'accept',title:content}]});return {taskId:r.results[0]!.taskId!,inputId:a.inputId}}
+ const create=(content='待验收检查')=>{const a=inbox.admit({sessionId:'assistant',clientMessageId:crypto.randomUUID(),content});const r=inbox.commit({sessionId:'assistant',requestKey:crypto.randomUUID(),decisions:[{inputId:a.inputId,kind:'accept',title:content}]});return {taskId:r.results[0]!.taskId!,inputId:a.inputId}}
  return {home,handle,db,owner,inbox,runtime,tasks,create,closeStore}
 }
 function report(runtime:TaskRuntime,claim:WorkerClaim,body:WorkerReport){
@@ -227,7 +227,7 @@ it('closes only local wait/question causes when an unread delegation is returned
 })
 describe('persistent owned readonly Worker runtime',()=>{
  it('accepts one original contract and Run atomically, claims isolated Session and stable flushed delivery, and ready requires owner acceptance',()=>{
-  const {runtime,create,db}=setup(),task=create('查只读状态'),c=runtime.claimNext()!
+  const {runtime,create,db}=setup(),task=create('待验收只读状态'),c=runtime.claimNext()!
   expect(c.taskId).toBe(task.taskId);expect(c.sourceSessionId).toBe('assistant');expect(c.executionSessionId).not.toBe('assistant')
   expect(runtime.claimNext()).toBeUndefined();expect(runtime.context(c).inputs).toEqual(c.inputs)
   const delivery=runtime.deliveries(c)[0]!
@@ -244,7 +244,7 @@ describe('persistent owned readonly Worker runtime',()=>{
   expect(db.readTx(d=>d.prepare('SELECT count(*) AS n FROM task_acceptances').get()?.n)).toBe(1)
  })
  it('accepts only the latest reworked report after a clock rollback and preserves the original',()=>{
-  const {db,owner,inbox,create}=setup(),task=create('核对全部节点')
+  const {db,owner,inbox,create}=setup(),task=create('待验收核对全部节点')
   let clock=Date.now()
   const runtime=new TaskRuntime(db,owner,()=>clock),first=runtime.claimNext()!
   const supplement=inbox.admit({sessionId:'assistant',clientMessageId:crypto.randomUUID(),content:'补充逐节点原件'})

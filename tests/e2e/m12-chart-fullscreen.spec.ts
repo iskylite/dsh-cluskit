@@ -132,8 +132,7 @@ test('G5 native performance chart fills the viewport without losing filters, ran
   await expect(invoke(page,'cluskit.ui/cardView',{sessionId,cardId})).resolves.toMatchObject({
    action:'cluskit.chart.metric_view',state:'open',subject:{taskId:history.hpl,operationId:rcclOperation},
   })
-  const chartReview=await openCardReview(page,cardId)
-  await chartReview.getByRole('button',{name:'全部性能图表',exact:true}).click()
+  await page.locator('section[data-action-card='+JSON.stringify(cardId)+']').getByRole('button',{name:'查看完整性能曲线 ›',exact:true}).click()
   const dock=page.locator(chartDock)
   const report=dock.getByRole('region',{name:'性能图表',exact:true})
   const metric=report.getByRole('button',{name:/^测量指标(?:：|$)/u})
@@ -184,7 +183,7 @@ test('G5 native performance chart fills the viewport without losing filters, ran
   await expect(modal).toBeVisible()
   await expect(modal.getByRole('button',{name:'BusBW',exact:true})).toHaveAttribute('aria-pressed','false')
   await expect(modal.getByRole('button',{name:'重置范围',exact:true})).toBeVisible()
-  await expect(modal.getByRole('table')).toBeVisible()
+  await expect(modal.getByRole('table').first()).toBeVisible()
   expect(await currentCsv(page,modal)).toBe(before)
   await modal.getByRole('button',{name:'查看图形',exact:true}).click()
   const large=modal.locator('.cluskit-chart-plot')

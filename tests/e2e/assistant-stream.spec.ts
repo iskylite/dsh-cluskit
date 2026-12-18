@@ -85,7 +85,7 @@ async function pausedModel(home:string,sameTitle:boolean){
     }
    }else{
     const text=JSON.stringify(body.messages)
-    const isChatWorker=text.includes('没有 shell、外部设备、MCP、任意文件读写或任务修改工具')
+    const isChatWorker=!body.tools?.length&&body.messages.at(-1)?.role==='user'&&/并发问题[一二]/u.test(JSON.stringify(body.messages.at(-1).content))
     if(isChatWorker){
      const last=body.messages.at(-1)?.content
      const raw=typeof last==='string'?last:Array.isArray(last)?last.map((b:any)=>b.text??'').join(''):''
@@ -421,7 +421,8 @@ test('two admitted Workers publish verified stages and separate report outcomes'
  await expect(A).toContainText('正在整理报告。')
  await expect(A).toHaveAttribute('data-status','streaming')
  await peer.report(a,{requestKey:'ready',kind:'ready',summary:'甲组资料清单'})
- await expect(A).toContainText('待验收：甲组资料清单')
+ await expect(A).toContainText('甲组资料清单')
+ await expect(A).not.toContainText('待验收')
  await expect(A).toHaveAttribute('data-status','settled')
  await expect(live).toHaveCount(0)
  expect(rows().filter(r=>String(r.content).includes('资料清单'))).toHaveLength(1)
@@ -571,7 +572,7 @@ test('fast-triage router automatically dispatches concurrent chat workers and ta
  await expect(page.locator('.cluskit-todo-toggle')).toBeVisible({timeout:15000})
  await expect(firstBubble).toHaveAttribute('data-status','streaming')
  // Verify anchored ordering: user1 -> bubble1 -> user2 -> bubble2 -> pair.
- const sequence=()=>page.locator('[data-chat-flow] [data-chat-flow-kind="user"], [data-chat-flow] .cluskit-bubble').evaluateAll(els=>els.map(e=>e.textContent?.slice(0,12)??''))
+ const sequence=()=>page.locator('[data-chat-flow] [data-chat-flow-kind="user"], [data-chat-flow] .cluskit-bubble').evaluateAll(els=>els.map(e=>e.textContent?.slice(0,48)??''))
  await expect.poll(async()=>{
   const texts=await sequence()
   const u1=texts.findIndex(t=>t.includes('并发问题一'))

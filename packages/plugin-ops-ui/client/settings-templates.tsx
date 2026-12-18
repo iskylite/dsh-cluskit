@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Button,Checkbox,Modal,SegmentedControl,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,Modal,SegmentedControl,SegmentedTabs,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {clusbenchRuncCatalog} from '../../plugin-cluskit-ops/src/config-template-catalog.ts'
 import './settings-templates.css'
 
 export type TemplatesCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
@@ -17,6 +18,16 @@ type DraftRef={specId:string;version:number}
 type HistoryRun={label:string;operationId:string;objectRef:string;recordedAt:number;items:AnyRecord[]}
 type State={baselines:Baseline[];templates:Template[];bindings:AnyRecord[];nodeCandidates:Candidate[];catalog?:CatalogEntry[];defaultStageSwitches?:{outband:boolean;inband:boolean;benchmark:boolean;revision:number;updatedAt:number}}
 type EditTarget={kind:'baseline'|'template';specId?:string;templateId?:string;version?:number;isNew?:boolean}
+type TemplateTab='config'|'performance'
+interface RuncCaseItem{caseId:string;name?:string;description?:string;kind?:string;image?:string|null;modelPath?:string|null;cards?:number|null;required?:boolean;thresholds?:{tokensPerSec?:string;ttftSec?:string;mfuPct?:string};dryRunSupported?:boolean}
+interface RuncCatalogCase{caseId:string;name:string;description:string;kind?:string;image?:string|null;modelPath?:string|null;cards?:number|null;dryRunSupported?:boolean}
+const coreBenchmarks=[
+ {name:'RCCL',type:'基础 · 多节点 DCU 通信',threshold:'BusBW ≥ 185 GB/s',required:true},
+ {name:'HPL / OSU / STREAM',type:'基础 · 算力/延迟/内存',threshold:'效率 ≥ 85% · P99 ≤ 1.9μs',required:true},
+ {name:'NHC',type:'基础 · 独立健康复检',threshold:'0 Critical / 0 Error',required:true},
+] as const
+const postActionTone=(e:AnyRecord)=>e.postaction==='REBOOT'?'danger':e.postaction==='RESET'?'warning':'info'
+const postActionLabel=(e:AnyRecord)=>e.postaction==='REBOOT'?'更新后需重启主机':e.postaction==='RESET'?'仅复位 BMC（主机不重启）':e.capability==='check_only'?'仅检查':'即时更新'
 
 const emptyDefinition={schema:'cluskit2-config-baseline/v1',entries:[]}
 const errText=(e:unknown)=>e instanceof Error?e.message:'请求未返回确认，请重试。'
@@ -43,7 +54,11 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
  const [stepFilter,setStepFilter]=useState<'all'|'changed'|'missing'|'blank'>('all')
  const [jsonView,setJsonView]=useState(false),[history,setHistory]=useState<HistoryRun[]|null>(null),[openedDraft,setOpenedDraft]=useState('')
  const reloadedDraftRef=useRef('')
- const [importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState(''),[importResult,setImportResult]=useState<{items:{metric:string;baseline:number;threshold:number;marginPct:number;unit:string;source:string}[];marginPct:number}|null>(null)
+ const [importOpen,setImportOpen]=useState(false)
+ const [editorTab,setEditorTab]=useState<TemplateTab>('config')
+ const [runcCatalog,setRuncCatalog]=useState<RuncCatalogCase[]>([])
+ const [runcOpen,setRuncOpen]=useState(false),[runcLoading,setRuncLoading]=useState(false),[runcMessage,setRuncMessage]=useState('')
+ const [runcPreflight,setRuncPreflight]=useState<Record<string,{busy?:boolean;ok?:boolean;text:string}>>({})
  const modeSwitchId=useId()
 
  const reload=useCallback(async()=>{try{setState(await call<State>('cluskit.ui/configTemplatesState',{}))}catch(e){setError(errText(e))}},[call])
@@ -64,8 +79,16 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
   const base=baselines.find(x=>x.isDefault)??baselines[0]
   setEdit({kind:'template',isNew:true});setDraftName('');setDraftDesc('')
   setDraftDef(JSON.stringify({configBaselineSpecId:base?.specId??'',configBaselineVersion:base?.version??1,performanceBaseline:{},switches:{outband:true,inband:true,benchmark:true}},null,2))
-  setJsonView(false)
+  setJsonView(false);setEditorTab('config')
  }
+
+ useEffect(()=>{
+  if(!state||edit)return
+  const t=state.templates.find(x=>x.isDefault)??state.templates[0]
+  if(t){beginEditTemplate(t);return}
+  const b=state.baselines.find(x=>x.isDefault)??state.baselines[0]
+  if(b)beginEditBaseline(b)
+ },[state])
 
  useEffect(()=>{
   if(!draftRef||!state)return
@@ -142,13 +165,61 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
 
  const baselineName=(specId:string)=>bList.find(x=>x.specId===specId)?.name??specId
  const tplSwitches=(defObj.switches&&typeof defObj.switches==='object'&&!Array.isArray(defObj.switches)?defObj.switches as AnyRecord:{})
- const tplPerfItems=Array.isArray((defObj.performanceBaseline as AnyRecord|undefined)?.items)?((defObj.performanceBaseline as AnyRecord).items as unknown[]).length:0
+ const tplPerf=(defObj.performanceBaseline&&typeof defObj.performanceBaseline==='object'&&!Array.isArray(defObj.performanceBaseline)?defObj.performanceBaseline as AnyRecord:{})
+ const tplPerfItems=Array.isArray(tplPerf.items)?(tplPerf.items as unknown[]).length:0
+ const tplRuncCases=(Array.isArray(tplPerf.runcCases)?tplPerf.runcCases as RuncCaseItem[]:[])
+ // 性能基准与 runc 算例持久化到模板 performanceBaseline.runcCases（Tokens/s / TTFT / MFU）
+ const patchPerf=(patch:AnyRecord)=>patchDef({performanceBaseline:{...tplPerf,...patch}})
+ const setRuncCases=(next:RuncCaseItem[])=>patchPerf({runcCases:next})
+ const updateRuncCase=(index:number,patch:Partial<RuncCaseItem>)=>setRuncCases(tplRuncCases.map((item,i)=>i===index?{...item,...patch}:item))
+ const updateRuncThreshold=(index:number,key:keyof NonNullable<RuncCaseItem['thresholds']>,value:string)=>updateRuncCase(index,{thresholds:{...tplRuncCases[index]?.thresholds,[key]:value}})
+ const removeRuncCase=(index:number)=>setRuncCases(tplRuncCases.filter((_,i)=>i!==index))
+ const addRuncCase=(item:RuncCatalogCase)=>{
+  if(tplRuncCases.some(existing=>existing.caseId===item.caseId)){setNote('该 runc 算例已在当前模板中。');return}
+  setRuncCases([...tplRuncCases,{caseId:item.caseId,name:item.name,description:item.description,kind:item.kind??'inference',image:item.image??null,modelPath:item.modelPath??null,cards:item.cards??null,required:true,dryRunSupported:item.dryRunSupported!==false,thresholds:{tokensPerSec:'',ttftSec:'',mfuPct:''}}])
+  setRuncOpen(false);setNote('已添加 runc 算例到当前模板草稿（尚未保存）。')
+ }
+ const loadRuncCatalog=async()=>{
+  if(runcLoading)return
+  setRuncLoading(true);setRuncMessage('')
+  try{
+   const result=await call<{cases?:RuncCatalogCase[]}>('cluskit.mcp/listRuncCases',{})
+   const cases=Array.isArray(result?.cases)?result.cases:[]
+   setRuncCatalog(cases);setRuncOpen(true)
+   if(!cases.length)setRuncMessage('远端 runc_case_list 未返回已注册算例；请先在目标集群登记容器算例或检查 MCP 连接。')
+  }catch(e){setRuncMessage('runc_case_list 拉取未完成：'+errText(e));setRuncOpen(true)}
+  finally{setRuncLoading(false)}
+ }
+ const preflightRunc=async(row:RuncCaseItem)=>{
+  const key=row.caseId
+  setRuncPreflight(prev=>({...prev,[key]:{busy:true,text:'正在调用 runc_exec(dry_run=true)…'}}))
+  try{
+   const result=await call<{ok?:boolean;dryRun?:boolean;result?:unknown}>('cluskit.mcp/preflightRuncCase',{caseName:row.caseId,...(row.kind==='training'?{args:{mode:'train'}}:{})})
+   const ok=result?.ok!==false
+   const detail=typeof result?.result==='string'?result.result:JSON.stringify(result?.result??result)
+   setRuncPreflight(prev=>({...prev,[key]:{ok,text:(ok?'预检通过：':'预检返回需核对：')+detail.slice(0,240)}}))
+  }catch(e){setRuncPreflight(prev=>({...prev,[key]:{ok:false,text:'runc_exec(dry_run=true) 预检未完成：'+errText(e)}}))}
+ }
+ const linkedBaselineSpecId=String(defObj.configBaselineSpecId??'')
+ const linkedBaselineVersion=Number(defObj.configBaselineVersion??1)
+ const linkedBaseline=bList.find(x=>x.specId===linkedBaselineSpecId&&x.version===linkedBaselineVersion)
+ const linkedEntries=linkedBaseline?.definition.entries??[]
+ const baselineEntryCount=(t:Template)=>bList.find(x=>x.specId===t.configBaselineSpecId&&x.version===t.configBaselineVersion)?.definition.entries.length??0
+ const templateRuncCount=(t:Template)=>Array.isArray((t.performanceBaseline as AnyRecord|undefined)?.runcCases)?((t.performanceBaseline as AnyRecord).runcCases as unknown[]).length:0
  const notices=<>{error&&<p className="cluskit-tpl-alert" role="alert">{error}</p>}{note&&<p className="cluskit-tpl-status" role="status">{note}</p>}</>
+
+ const editorTabs:readonly [{value:TemplateTab;label:string;id:string;panelId:string},{value:TemplateTab;label:string;id:string;panelId:string}]=[
+  {value:'config',label:'配置与固件基线（Cluskit2 枚举）',id:'cluskit-tpl-tab-config',panelId:'cluskit-tpl-panel-config'},
+  {value:'performance',label:'性能基准与 runc 容器算例（动态目录）',id:'cluskit-tpl-tab-performance',panelId:'cluskit-tpl-panel-performance'},
+ ]
 
  const editorTitle=edit?(edit.kind==='baseline'?(edit.isNew?'新建配置基线':'编辑配置基线'+(draftName?' · '+draftName:'')):(edit.isNew?'新建调试组合模板':'编辑组合模板'+(draftName?' · '+draftName:''))):''
 
  return <section data-testid="cluskit-settings-templates" className="cluskit-tpl" aria-label="基线与组合模板">
-  {notices}
+  <div className="cluskit-tpl-topbar">
+   <Button size="sm" variant="ghost" onClick={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger'},cancelable:true}))}}>资源台账</Button>
+   {notices}
+  </div>
 
   <section className="cluskit-tpl-group" aria-label="全局默认阶段开关">
    <header className="cluskit-tpl-header">
@@ -163,149 +234,233 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
    </div>
   </section>
 
-  <section className="cluskit-tpl-group" aria-label="采集回填与历史导入">
-   <div className="cluskit-tpl-banner">
-    <div>
-     <strong>采集回填与历史导入</strong>
-     <p>从标杆节点只读采集配置填充基线，或导入历史达标压测与预设基准。</p>
-    </div>
-    <div className="cluskit-tpl-banner-actions">
-     <Button size="sm" variant="outline" disabled={locked} onClick={()=>setWizard(1)}>从节点采集…</Button>
-     <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>setImportOpen(true)}>导入实测/预设…</Button>
-    </div>
-   </div>
-  </section>
+  <div className="cluskit-tpl-layout">
+   <aside className="cluskit-tpl-left" aria-label="组合模板清单">
+    <section className="cluskit-tpl-group" aria-label="组合模板清单">
+     <header className="cluskit-tpl-header">
+      <div>
+       <h3>组合模板清单</h3>
+       <p>配置基线、性能基准与阶段策略一次绑定。</p>
+      </div>
+      <Button size="sm" variant="primary" disabled={locked} onClick={()=>beginNewTemplate(bList)}>+ 新建</Button>
+     </header>
+     {tList.length===0?<p className="cluskit-tpl-empty">尚无调试组合模板。点击「+ 新建」或从节点采集一键生成。</p>:
+      <ul className="cluskit-tpl-list">{tList.map(t=>{
+       const perf=t.performanceBaseline as AnyRecord|undefined
+       const perfCount=Array.isArray(perf?.items)?perf.items.length:0
+       const selected=edit?.kind==='template'&&edit.templateId===t.templateId&&edit.version===t.version
+       const bound=state.bindings.filter(b=>String(b.templateId??'')===t.templateId).map(b=>String(b.objectRef??b.displayName??'')).filter(Boolean).slice(0,4)
+       return <li key={t.templateId+':'+t.version} className={selected?'cluskit-tpl-card is-selected':'cluskit-tpl-card'} data-selected={selected?'true':'false'}>
+        <div className="cluskit-tpl-card-head">
+         <div className="cluskit-tpl-card-title">
+          <strong>{t.name} · v{t.version}</strong>
+          {statusTag(t.status)}
+          {t.isDefault&&<Tag tone="info">全局默认</Tag>}
+         </div>
+        </div>
+        <p className="cluskit-tpl-card-meta">配置 {baselineEntryCount(t)} · 基准 {perfCount} · runc {templateRuncCount(t)}</p>
+        {bound.length>0&&<p className="cluskit-tpl-card-meta">已绑定：{bound.join('、')}</p>}
+        <div className="cluskit-tpl-actions">
+         <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>{beginEditTemplate(t);setEditorTab('config')}}>打开编辑</Button>
+         <Button size="sm" variant="ghost" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configTemplateSaveDraft',{templateId:t.templateId,name:t.name,description:t.description,configBaselineSpecId:t.configBaselineSpecId,configBaselineVersion:t.configBaselineVersion,performanceBaseline:t.performanceBaseline,switches:t.switches}),'已创建新草稿版本。')}>新版本</Button>
+         <Button size="sm" variant="ghost" disabled={locked||t.status!=='published'||t.isDefault} onClick={()=>void run(()=>call('cluskit.ui/configTemplateSetDefault',{templateId:t.templateId,version:t.version}),'已设为默认组合模板。')}>{t.isDefault?'默认':'设默认'}</Button>
+        </div>
+       </li>
+      })}</ul>}
+    </section>
 
-  <section className="cluskit-tpl-group" aria-label="配置基线">
-   <header className="cluskit-tpl-header">
-    <div>
-     <h3>配置基线</h3>
-     <p>对齐 Cluskit2-MCP 带外与带内支持项，已发布版本不可变。</p>
-    </div>
-    <Button size="sm" variant="outline" disabled={locked} onClick={beginNewBaseline}>+ 新建配置基线</Button>
-   </header>
-   {bList.length===0?<p className="cluskit-tpl-empty">尚无配置基线。点击右上角「+ 新建配置基线」或上方「从节点采集…」创建首版基线。</p>:
-    <ul className="cluskit-tpl-list">{bList.map(b=><li key={b.specId+':'+b.version} className="cluskit-tpl-card">
-     <div className="cluskit-tpl-card-head">
-      <div className="cluskit-tpl-card-title">
-       <strong>{b.name} · v{b.version}</strong>
-       {statusTag(b.status)}
-       {b.isDefault&&<Tag tone="info">全局默认</Tag>}
+    <section className="cluskit-tpl-group" aria-label="阈值与基线来源">
+     <div className="cluskit-tpl-banner">
+      <div>
+       <strong>阈值与基线来源（2 种）</strong>
+       <p>① 从健康节点采集回填向导 › ② 从历史通过实测导入阈值 › 或在右侧直接手工编辑 / 在主对话用自然语言修订。</p>
+      </div>
+      <div className="cluskit-tpl-banner-actions">
+       <Button size="sm" variant="outline" disabled={locked} onClick={()=>setWizard(1)}>从健康节点采集回填向导 ›</Button>
+       <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>setImportOpen(true)}>从历史通过实测导入阈值 ›</Button>
+      </div>
+     </div>
+    </section>
+
+    <section className="cluskit-tpl-group" aria-label="配置基线">
+     <header className="cluskit-tpl-header">
+      <div>
+       <h3>配置基线</h3>
+       <p>对齐 Cluskit2-MCP 带外与带内支持项，已发布版本不可变。</p>
+      </div>
+      <Button size="sm" variant="outline" disabled={locked} onClick={beginNewBaseline}>+ 新建配置基线</Button>
+     </header>
+     {bList.length===0?<p className="cluskit-tpl-empty">尚无配置基线。点击「+ 新建配置基线」或「从健康节点采集回填向导」创建首版基线。</p>:
+      <ul className="cluskit-tpl-list">{bList.map(b=><li key={b.specId+':'+b.version} className={edit?.kind==='baseline'&&edit.specId===b.specId&&edit.version===b.version?'cluskit-tpl-card is-selected':'cluskit-tpl-card'}>
+       <div className="cluskit-tpl-card-head">
+        <div className="cluskit-tpl-card-title">
+         <strong>{b.name} · v{b.version}</strong>
+         {statusTag(b.status)}
+         {b.isDefault&&<Tag tone="info">全局默认</Tag>}
+        </div>
+       </div>
+       <p className="cluskit-tpl-card-meta">{b.description||'共 '+b.definition.entries.length+' 项配置条目'}</p>
+       <div className="cluskit-tpl-actions">
+        <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditBaseline(b)}>打开编辑</Button>
+        <Button size="sm" variant="ghost" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configBaselineSaveDraft',{specId:b.specId,name:b.name,description:b.description,definition:b.definition,baseVersion:b.version}),'已创建新草稿版本。')}>新版本</Button>
+        <Button size="sm" variant="ghost" disabled={locked||b.status!=='published'||b.isDefault} onClick={()=>void run(()=>call('cluskit.ui/configBaselineSetDefault',{specId:b.specId,version:b.version}),'已设为默认基线。')}>{b.isDefault?'默认':'设默认'}</Button>
+       </div>
+      </li>)}</ul>}
+    </section>
+   </aside>
+
+   <div className="cluskit-tpl-editor-pane" aria-label="模板编辑器">
+    {!edit?<p className="cluskit-tpl-empty">从左侧选择组合模板或配置基线开始编辑。</p>:
+    <article className="cluskit-tpl-editor" data-testid="cluskit-tpl-editor">
+     <header className="cluskit-tpl-editor-head">
+      <div>
+       <h3>{editorTitle}</h3>
+       <p className="cluskit-tpl-card-meta">{edit.kind==='template'?'配置与固件基线（Cluskit2 枚举）与性能基准 / runc 容器算例（动态目录）':'严格限定在 Cluskit2-MCP 声明的配置对象（bmc.yaml / base.yaml / global.yaml），不支持自定义脚本。'}</p>
       </div>
       <div className="cluskit-tpl-actions">
-       <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditBaseline(b)}>编辑</Button>
-       <Button size="sm" variant="outline" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configBaselineSaveDraft',{specId:b.specId,name:b.name,description:b.description,definition:b.definition,baseVersion:b.version}),'已创建新草稿版本。')}>新版本</Button>
-       <Button size="sm" variant="outline" disabled={locked||b.status!=='published'||b.isDefault} onClick={()=>void run(()=>call('cluskit.ui/configBaselineSetDefault',{specId:b.specId,version:b.version}),'已设为默认基线。')}>{b.isDefault?'默认':'设默认'}</Button>
+       <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setEdit(null)}>取消</Button>
+       {edit.kind==='baseline'&&edit.version!==undefined&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configBaselineSaveDraft',{specId:edit.specId,name:draftName,description:draftDesc,definition:parseDef(),baseVersion:edit.version}),'已创建新草稿版本。')}>另存为新版本</Button>}
+       {edit.kind==='template'&&edit.version!==undefined&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configTemplateSaveDraft',{templateId:edit.templateId,name:draftName,description:draftDesc,configBaselineSpecId:String(defObj.configBaselineSpecId??''),configBaselineVersion:Number(defObj.configBaselineVersion??1),performanceBaseline:tplPerf,switches:tplSwitches}),'已另存为新草稿版本。')}>另存为新版本</Button>}
+       <Button size="sm" variant="outline" disabled={locked} onClick={saveDraft}>保存草稿</Button>
+       {edit.kind==='baseline'&&edit.version!==undefined&&<Button size="sm" variant="primary" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configBaselinePublish',{specId:edit.specId,version:edit.version}),'已发布基线新版本。')}>发布此版本</Button>}
+       {edit.kind==='template'&&edit.version!==undefined&&<Button size="sm" variant="primary" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configTemplatePublish',{templateId:edit.templateId,version:edit.version}),'已发布组合模板新版本。')}>发布此版本</Button>}
       </div>
+     </header>
+     {notices}
+     <div className="cluskit-tpl-two">
+      <label className="cluskit-tpl-field"><span>名称</span><SettingsInput aria-label="名称" value={draftName} onChange={e=>setDraftName(e.target.value)}/></label>
+      <label className="cluskit-tpl-field"><span>说明</span><SettingsInput aria-label="说明" value={draftDesc} onChange={e=>setDraftDesc(e.target.value)}/></label>
      </div>
-     <p className="cluskit-tpl-card-meta">{b.description||'共 '+b.definition.entries.length+' 项配置条目'}</p>
-    </li>)}</ul>}
-  </section>
+     <div className="cluskit-tpl-toolbar">
+      <SegmentedControl id={modeSwitchId} label="编辑视图模式" value={jsonView?'json':'form'} onChange={v=>setJsonView(v==='json')}
+       options={edit.kind==='baseline'
+        ?[{value:'form',label:'结构化表单 ('+entries.length+')'},{value:'json',label:'JSON 源码'}]
+        :[{value:'form',label:'可视化编辑'},{value:'json',label:'JSON 源码'}]}/>
+      {edit.kind==='baseline'&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>setWizard(1)}>从节点采集填充草稿…</Button>}
+      {edit.kind==='template'&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>setImportOpen(true)}>导入性能基准…</Button>}
+     </div>
 
-  <section className="cluskit-tpl-group" aria-label="调试组合模板">
-   <header className="cluskit-tpl-header">
-    <div>
-     <h3>调试组合模板</h3>
-     <p>组合配置基线、性能基准与阶段策略，供任务立项或资产绑定选用。</p>
-    </div>
-    <Button size="sm" variant="primary" disabled={locked} onClick={()=>beginNewTemplate(bList)}>+ 新建组合模板</Button>
-   </header>
-   {tList.length===0?<p className="cluskit-tpl-empty">尚无调试组合模板。可先创建配置基线，再点击右上角「+ 新建组合模板」或通过节点采集一键生成。</p>:
-    <ul className="cluskit-tpl-list">{tList.map(t=>{
-     const perf=t.performanceBaseline as AnyRecord|undefined
-     const perfCount=Array.isArray(perf?.items)?perf.items.length:0
-     return <li key={t.templateId+':'+t.version} className="cluskit-tpl-card">
-      <div className="cluskit-tpl-card-head">
-       <div className="cluskit-tpl-card-title">
-        <strong>{t.name} · v{t.version}</strong>
-        {statusTag(t.status)}
-        {t.isDefault&&<Tag tone="info">全局默认</Tag>}
+     {edit.kind==='template'&&!jsonView&&<>
+      <SegmentedTabs items={editorTabs} value={editorTab} onChange={setEditorTab} label="组合模板编辑视图" className="cluskit-tpl-dual-tabs" size="sm"/>
+      {editorTab==='config'&&<div className="cluskit-tpl-structured" id="cluskit-tpl-panel-config" role="tabpanel" aria-labelledby="cluskit-tpl-tab-config">
+       <label className="cluskit-tpl-field">
+        <span>绑定配置基线</span>
+        <DshSelect label="绑定配置基线" value={String(defObj.configBaselineSpecId??'')+':'+String(defObj.configBaselineVersion??1)}
+         options={bList.map(b=>({value:b.specId+':'+b.version,label:b.name+' · v'+b.version+(b.isDefault?'（默认）':'')}))}
+         disabled={locked} onChange={v=>{const [specId,ver]=v.split(':');patchDef({configBaselineSpecId:specId,configBaselineVersion:Number(ver)||1})}}/>
+       </label>
+       <fieldset className="cluskit-tpl-wizard-fieldset"><legend>默认阶段开关</legend>
+        {stageItems.map(([k,label])=><Checkbox key={k} label={label} checked={tplSwitches[k]!==false} disabled={locked} onChange={v=>patchDef({switches:{...tplSwitches,[k]:v}})}/>)}
+       </fieldset>
+       <div className="cluskit-tpl-section-head">
+        <h4>Cluskit2 真实配置项（{linkedEntries.length}）</h4>
+        {linkedBaseline&&<Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditBaseline(linkedBaseline)}>编辑关联配置基线</Button>}
        </div>
+       {linkedEntries.length===0?<p className="cluskit-tpl-empty">当前绑定的配置基线暂无配置条目。</p>:
+        <table className="cluskit-tpl-table" aria-label="Cluskit2 配置与固件基线">
+         <thead><tr><th>Cluskit2 真实配置项</th><th>生效动作</th><th>模板期望值（可编辑）</th><th>启用</th></tr></thead>
+         <tbody>{linkedEntries.map((e,i)=><tr key={i}>
+          <td><strong>{String(e.instance)}</strong><span className="cluskit-tpl-card-meta">{String(e.group??'')}</span></td>
+          <td><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag></td>
+          <td>{typeof e.want==='string'?e.want:JSON.stringify(e.want??'')}</td>
+          <td><Checkbox label={'启用 '+String(e.instance)} checked={e.enabled!==false} disabled onChange={()=>{}}/></td>
+         </tr>)}</tbody>
+        </table>}
+       <p className="cluskit-tpl-note">严格限定在 Cluskit2-MCP 声明的配置对象（bmc.yaml / base.yaml / global.yaml），不支持自定义脚本。其余配置条目已折叠 · 仅保留 Cluskit2 真实枚举。</p>
+      </div>}
+      {editorTab==='performance'&&<div className="cluskit-tpl-structured cluskit-tpl-runc-panel" id="cluskit-tpl-panel-performance" role="tabpanel" aria-labelledby="cluskit-tpl-tab-performance" data-testid="cluskit-runc-catalog">
+       <div className="cluskit-tpl-section-head">
+        <h4>配套性能基准与 runc 容器算例（对齐 bench_list + runc_case_list 动态目录）</h4>
+       </div>
+       <table className="cluskit-tpl-table" aria-label="性能基准与 runc 算例">
+        <thead><tr><th>测项 / 算例名称</th><th>类型与口径</th><th>达标阈值（标杆/手工）</th><th>必测</th><th>操作</th></tr></thead>
+        <tbody>
+         {coreBenchmarks.map(item=><tr key={item.name}>
+          <td><strong>{item.name}</strong></td>
+          <td>{item.type}</td>
+          <td>{item.threshold}</td>
+          <td><Tag tone="info">必测</Tag></td>
+          <td><Tag tone="neutral">基础</Tag></td>
+         </tr>)}
+         {tplRuncCases.map((row,index)=>{
+          const preflightState=row.caseId?runcPreflight[row.caseId]:undefined
+          return <tr key={row.caseId+':'+index}>
+           <td><strong>{row.name||row.caseId}</strong><span className="cluskit-tpl-card-meta">{row.caseId}{row.image?' · '+row.image:''}{row.modelPath?' · '+row.modelPath:''}</span></td>
+           <td>{row.kind==='training'?'runc 训练算例':'runc 推理算例'}{row.description?' · '+row.description:''}</td>
+           <td>
+            <div className="cluskit-tpl-thresholds">
+             <label className="cluskit-tpl-field"><span>Tokens/s</span><SettingsInput aria-label={(row.caseId||'runc')+' Tokens/s'} value={row.thresholds?.tokensPerSec??''} onChange={e=>updateRuncThreshold(index,'tokensPerSec',e.target.value)} placeholder="≥ 1,800"/></label>
+             <label className="cluskit-tpl-field"><span>TTFT</span><SettingsInput aria-label={(row.caseId||'runc')+' TTFT'} value={row.thresholds?.ttftSec??''} onChange={e=>updateRuncThreshold(index,'ttftSec',e.target.value)} placeholder="≤ 0.4s"/></label>
+             <label className="cluskit-tpl-field"><span>MFU</span><SettingsInput aria-label={(row.caseId||'runc')+' MFU'} value={row.thresholds?.mfuPct??''} onChange={e=>updateRuncThreshold(index,'mfuPct',e.target.value)} placeholder="≥ 48%"/></label>
+            </div>
+           </td>
+           <td><Checkbox label={(row.caseId||'runc')+' 必测'} checked={row.required!==false} disabled={locked} onChange={next=>updateRuncCase(index,{required:next})}/></td>
+           <td>
+            <div className="cluskit-tpl-actions">
+             <Button size="sm" variant="outline" disabled={locked||!!preflightState?.busy} onClick={()=>void preflightRunc(row)}>{preflightState?.busy?'预检中…':'runc_exec(dry_run=true) 预检'}</Button>
+             <Button size="sm" variant="ghost" disabled={locked} onClick={()=>removeRuncCase(index)}>移除</Button>
+            </div>
+            {preflightState&&<span className={preflightState.ok?'cluskit-tpl-preflight ok':'cluskit-tpl-preflight'}>{preflightState.text}</span>}
+           </td>
+          </tr>
+         })}
+        </tbody>
+       </table>
        <div className="cluskit-tpl-actions">
-        <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditTemplate(t)}>编辑</Button>
-        <Button size="sm" variant="outline" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configTemplateSaveDraft',{templateId:t.templateId,name:t.name,description:t.description,configBaselineSpecId:t.configBaselineSpecId,configBaselineVersion:t.configBaselineVersion,performanceBaseline:t.performanceBaseline,switches:t.switches}),'已创建新草稿版本。')}>新版本</Button>
-        <Button size="sm" variant="outline" disabled={locked||t.status!=='published'||t.isDefault} onClick={()=>void run(()=>call('cluskit.ui/configTemplateSetDefault',{templateId:t.templateId,version:t.version}),'已设为默认组合模板。')}>{t.isDefault?'默认':'设默认'}</Button>
+        <Button size="sm" variant="outline" disabled={locked||runcLoading} onClick={()=>void loadRuncCatalog()}>{runcLoading?'正在拉取 runc_case_list…':'+ 从 runc_case_list 添加算例'}</Button>
+        <span className="cluskit-tpl-card-meta">阈值仅来自标杆/历史实测导入或手工设定</span>
        </div>
-      </div>
-      <p className="cluskit-tpl-card-meta">配置基线：{baselineName(t.configBaselineSpecId)} v{t.configBaselineVersion}{perfCount>0?` · 性能基准：${perfCount} 项（${Number(perf?.marginPct??100)}% 裕度）`:''}{t.description?` · ${t.description}`:''}</p>
-     </li>
-    })}</ul>}
-  </section>
+       {runcOpen&&<div className="cluskit-tpl-runc-picker" aria-label="runc_case_list 可用算例">
+        {runcMessage&&<p className="cluskit-tpl-alert" role="alert">{runcMessage}</p>}
+        {runcCatalog.length>0&&<ul className="cluskit-tpl-list">{runcCatalog.map(item=><li key={item.caseId} className="cluskit-tpl-runc-option">
+         <div><strong>{item.name}</strong><span className="cluskit-tpl-card-meta">{item.caseId} · {item.description||'runc 容器算例'}</span></div>
+         <Button size="sm" variant="outline" disabled={locked||tplRuncCases.some(existing=>existing.caseId===item.caseId)} onClick={()=>addRuncCase(item)}>{tplRuncCases.some(existing=>existing.caseId===item.caseId)?'已添加':'添加到模板'}</Button>
+        </li>)}</ul>}
+        {!runcCatalog.length&&!runcMessage&&!runcLoading&&<p className="cluskit-tpl-empty">正在读取 runc_case_list 目录…</p>}
+       </div>}
+       <p className="cluskit-tpl-note">派发前自动支持 runc_exec(dry_run=true) 核验镜像与模型路径；执行期接入异步 task_status 对账与 runc_logs 实时流。</p>
+      </div>}
+     </>}
 
-  {edit&&<TplModal title={editorTitle} shortcutModal="cluskit-tpl-editor" busy={busy} onClose={()=>setEdit(null)} footer={
-   <div className="cluskit-tpl-modal-footer">
-    <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setEdit(null)}>取消</Button>
-    <div className="cluskit-tpl-modal-footer-right">
-     <Button size="sm" variant="outline" disabled={locked} onClick={saveDraft}>保存草稿</Button>
-     {edit.kind==='baseline'&&edit.version!==undefined&&<Button size="sm" variant="primary" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configBaselinePublish',{specId:edit.specId,version:edit.version}),'已发布基线新版本。')}>发布基线新版本</Button>}
-     {edit.kind==='template'&&edit.version!==undefined&&<Button size="sm" variant="primary" disabled={locked} onClick={()=>void run(()=>call('cluskit.ui/configTemplatePublish',{templateId:edit.templateId,version:edit.version}),'已发布组合模板新版本。')}>发布组合模板</Button>}
-    </div>
-   </div>
-  }>
-   {notices}
-   <div className="cluskit-tpl-two">
-    <label className="cluskit-tpl-field"><span>名称</span><SettingsInput aria-label="名称" value={draftName} onChange={e=>setDraftName(e.target.value)}/></label>
-    <label className="cluskit-tpl-field"><span>说明</span><SettingsInput aria-label="说明" value={draftDesc} onChange={e=>setDraftDesc(e.target.value)}/></label>
-   </div>
-   <div className="cluskit-tpl-toolbar">
-    <SegmentedControl id={modeSwitchId} label="编辑视图模式" value={jsonView?'json':'form'} onChange={v=>setJsonView(v==='json')}
-     options={edit.kind==='baseline'
-      ?[{value:'form',label:`结构化表单 (${entries.length})`},{value:'json',label:'JSON 源码'}]
-      :[{value:'form',label:'基础配置与开关'},{value:'json',label:'JSON 源码'}]}/>
-    {edit.kind==='baseline'&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>setWizard(1)}>从节点采集填充草稿…</Button>}
-    {edit.kind==='template'&&<Button size="sm" variant="outline" disabled={locked} onClick={()=>setImportOpen(true)}>导入性能基准…</Button>}
-   </div>
-
-   {edit.kind==='baseline'&&!jsonView&&<div className="cluskit-tpl-structured" aria-label="结构化配置条目">
-    <h4>结构化配置条目（{entries.length}）</h4>
-    {entries.map((e,i)=>{
-     const c=cat.find(x=>x.instance===String(e.instance))
-     const instOpts=[...cat.filter(x=>x.domain===String(e.domain)).map(x=>({value:x.instance,label:x.instance+' · '+x.group})),...(cat.some(x=>x.domain===String(e.domain)&&x.instance===String(e.instance))||!e.instance?[]:[{value:String(e.instance),label:String(e.instance)}])]
-     return <div key={i} className="cluskit-tpl-entry" data-entry-index={i}>
-      <div className="cluskit-tpl-entry-head">
-       <div className="cluskit-tpl-entry-title">
-        <span>条目 {i+1} · {String(e.instance||'未选择')}</span>
-        <Tag tone={e.capability==='check_only'?'neutral':'info'}>{e.capability==='check_only'?'check_only · 仅检查':'updatable · 支持更新'}</Tag>
-        <Tag tone={e.postaction==='REBOOT'?'warning':'quiet'}>{e.postaction==='REBOOT'?'REBOOT':'NONE'}</Tag>
+     {edit.kind==='baseline'&&!jsonView&&<div className="cluskit-tpl-structured" aria-label="结构化配置条目">
+      <h4>结构化配置条目（{entries.length}）</h4>
+      {entries.map((e,i)=>{
+       const c=cat.find(x=>x.instance===String(e.instance))
+       const instOpts=[...cat.filter(x=>x.domain===String(e.domain)).map(x=>({value:x.instance,label:x.instance+' · '+x.group})),...(cat.some(x=>x.domain===String(e.domain)&&x.instance===String(e.instance))||!e.instance?[]:[{value:String(e.instance),label:String(e.instance)}])]
+       return <div key={i} className="cluskit-tpl-entry" data-entry-index={i}>
+        <div className="cluskit-tpl-entry-head">
+         <div className="cluskit-tpl-entry-title">
+          <span>条目 {i+1} · {String(e.instance||'未选择')}</span>
+          <Tag tone={e.capability==='check_only'?'neutral':'info'}>{e.capability==='check_only'?'check_only · 仅检查':'updatable · 支持更新'}</Tag>
+          <Tag tone={e.postaction==='REBOOT'?'danger':e.postaction==='RESET'?'warning':'info'}>{e.postaction==='REBOOT'?'更新后需重启主机':e.postaction==='RESET'?'仅复位 BMC（主机不重启）':e.capability==='check_only'?'仅检查':'即时更新'}</Tag>
+         </div>
+         <Button size="sm" variant="ghost" disabled={locked} onClick={()=>removeEntry(i)}>删除条目</Button>
+        </div>
+        <div className="cluskit-tpl-entry-fields">
+         <label className="cluskit-tpl-field"><span>域</span><DshSelect label={'条目 '+i+' 域'} value={String(e.domain)} options={domainOptions} disabled={locked} onChange={v=>updateEntry(i,{domain:v})}/></label>
+         <label className="cluskit-tpl-field"><span>实例</span><DshSelect label={'条目 '+i+' 实例'} value={String(e.instance)} options={instOpts} disabled={locked} onChange={v=>chooseInstance(i,v)}/></label>
+         {c?.fields.map(f=>{
+          const single=(c.fields.length??0)===1;const v=wantOf(e,f,single)
+          if(f.type==='enum'&&f.enumValues?.length)return <label key={f.name} className="cluskit-tpl-field"><span>{f.name}</span><DshSelect label={f.name} value={String(v??'')} options={[...f.enumValues.map(x=>({value:x,label:x})),...(v!==undefined&&v!==null&&v!==''&&!f.enumValues.includes(String(v))?[{value:String(v),label:String(v)}]:[])]} disabled={locked} onChange={x=>setWant(i,e,f,x)}/></label>
+          if(f.type==='bool')return <Checkbox key={f.name} label={f.name} checked={v===true} disabled={locked} onChange={x=>setWant(i,e,f,x)}/>
+          if(f.type==='list'&&f.enumValues?.length){
+           const cur=Array.isArray(v)?v.map(String):typeof v==='string'&&v?v.split(',').map(s=>s.trim()).filter(Boolean):[]
+           return <fieldset key={f.name} className="cluskit-tpl-fieldset"><legend>{f.name}</legend>{f.enumValues.map(opt=><Checkbox key={opt} label={opt} checked={cur.includes(opt)} disabled={locked} onChange={on=>setWant(i,e,f,on?[...cur,opt]:cur.filter(x=>x!==opt))}/>)}</fieldset>
+          }
+          return <label key={f.name} className="cluskit-tpl-field"><span>{f.name}</span><SettingsInput aria-label={'条目 '+i+' '+f.name+' want'} value={Array.isArray(v)?v.join(', '):typeof v==='string'||typeof v==='number'?String(v):v===undefined||v===null?'':JSON.stringify(v)} onChange={x=>{const raw=x.target.value;if(f.type==='int')setWant(i,e,f,raw===''?'':Number(raw));else if(f.type==='list'){try{const p=JSON.parse(raw);if(Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw.split(',').map(s=>s.trim()).filter(Boolean))}else if(f.type==='hash'){try{const p=JSON.parse(raw);if(p&&typeof p==='object'&&!Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw)}else setWant(i,e,f,raw)}}/></label>
+         })}
+         {!c&&<label className="cluskit-tpl-field"><span>want</span><SettingsInput aria-label={'条目 '+i+' want'} value={typeof e.want==='string'?e.want:JSON.stringify(e.want??'')} onChange={x=>updateEntry(i,{want:x.target.value})}/></label>}
+        </div>
        </div>
-       <Button size="sm" variant="ghost" disabled={locked} onClick={()=>removeEntry(i)}>删除条目</Button>
-      </div>
-      <div className="cluskit-tpl-entry-fields">
-       <label className="cluskit-tpl-field"><span>域</span><DshSelect label={'条目 '+i+' 域'} value={String(e.domain)} options={domainOptions} disabled={locked} onChange={v=>updateEntry(i,{domain:v})}/></label>
-       <label className="cluskit-tpl-field"><span>实例</span><DshSelect label={'条目 '+i+' 实例'} value={String(e.instance)} options={instOpts} disabled={locked} onChange={v=>chooseInstance(i,v)}/></label>
-       {c?.fields.map(f=>{
-        const single=(c.fields.length??0)===1;const v=wantOf(e,f,single)
-        if(f.type==='enum'&&f.enumValues?.length)return <label key={f.name} className="cluskit-tpl-field"><span>{f.name}</span><DshSelect label={f.name} value={String(v??'')} options={[...f.enumValues.map(x=>({value:x,label:x})),...(v!==undefined&&v!==null&&v!==''&&!f.enumValues.includes(String(v))?[{value:String(v),label:String(v)}]:[])]} disabled={locked} onChange={x=>setWant(i,e,f,x)}/></label>
-        if(f.type==='bool')return <Checkbox key={f.name} label={f.name} checked={v===true} disabled={locked} onChange={x=>setWant(i,e,f,x)}/>
-        if(f.type==='list'&&f.enumValues?.length){
-         const cur=Array.isArray(v)?v.map(String):typeof v==='string'&&v?v.split(',').map(s=>s.trim()).filter(Boolean):[]
-         return <fieldset key={f.name} className="cluskit-tpl-fieldset"><legend>{f.name}</legend>{f.enumValues.map(opt=><Checkbox key={opt} label={opt} checked={cur.includes(opt)} disabled={locked} onChange={on=>setWant(i,e,f,on?[...cur,opt]:cur.filter(x=>x!==opt))}/>)}</fieldset>
-        }
-        return <label key={f.name} className="cluskit-tpl-field"><span>{f.name}</span><SettingsInput aria-label={'条目 '+i+' '+f.name+' want'} value={Array.isArray(v)?v.join(', '):typeof v==='string'||typeof v==='number'?String(v):v===undefined||v===null?'':JSON.stringify(v)} onChange={x=>{const raw=x.target.value;if(f.type==='int')setWant(i,e,f,raw===''?'':Number(raw));else if(f.type==='list'){try{const p=JSON.parse(raw);if(Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw.split(',').map(s=>s.trim()).filter(Boolean))}else if(f.type==='hash'){try{const p=JSON.parse(raw);if(p&&typeof p==='object'&&!Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw)}else setWant(i,e,f,raw)}}/></label>
-       })}
-       {!c&&<label className="cluskit-tpl-field"><span>want</span><SettingsInput aria-label={'条目 '+i+' want'} value={typeof e.want==='string'?e.want:JSON.stringify(e.want??'')} onChange={x=>updateEntry(i,{want:x.target.value})}/></label>}
-      </div>
-     </div>
-    })}
-    <Button size="sm" variant="outline" className="cluskit-tpl-add-entry" disabled={locked} onClick={addEntry}>+ 添加基线条目</Button>
-    <p className="cluskit-tpl-note">切换上方「JSON 源码」标签可查看或批量粘贴完整 JSON 定义。</p>
-   </div>}
+      })}
+      <Button size="sm" variant="outline" className="cluskit-tpl-add-entry" disabled={locked} onClick={addEntry}>+ 添加基线条目</Button>
+      <p className="cluskit-tpl-note">切换上方「JSON 源码」标签可查看或批量粘贴完整 JSON 定义。</p>
+     </div>}
 
-   {edit.kind==='template'&&!jsonView&&<div className="cluskit-tpl-structured">
-    <label className="cluskit-tpl-field">
-     <span>绑定配置基线</span>
-     <DshSelect label="绑定配置基线" value={String(defObj.configBaselineSpecId??'')+':'+String(defObj.configBaselineVersion??1)}
-      options={bList.map(b=>({value:b.specId+':'+b.version,label:`${b.name} · v${b.version}${b.isDefault?'（默认）':''}`}))}
-      disabled={locked} onChange={v=>{const [specId,ver]=v.split(':');patchDef({configBaselineSpecId:specId,configBaselineVersion:Number(ver)||1})}}/>
-    </label>
-    <fieldset className="cluskit-tpl-wizard-fieldset"><legend>默认阶段开关</legend>
-     {stageItems.map(([k,label])=><Checkbox key={k} label={label} checked={tplSwitches[k]!==false} disabled={locked} onChange={v=>patchDef({switches:{...tplSwitches,[k]:v}})}/>)}
-    </fieldset>
-    <p className="cluskit-tpl-note">当前已关联性能基准项：{tplPerfItems} 项。可点击上方「导入性能基准…」从历史压测或 `hpc.efficiency.yaml` 回填。</p>
-   </div>}
-
-   {jsonView&&<label className="cluskit-tpl-field"><span>定义（JSON）</span><SettingsTextarea aria-label="定义 JSON" value={draftDef} onChange={e=>setDraftDef(e.target.value)} rows={12}/></label>}
-  </TplModal>}
+     {jsonView&&<label className="cluskit-tpl-field"><span>定义（JSON）</span><SettingsTextarea aria-label="定义 JSON" value={draftDef} onChange={e=>setDraftDef(e.target.value)} rows={12}/></label>}
+    </article>}
+   </div>
+  </div>
 
   {wizard!==null&&<TplModal title="从节点采集回填向导" shortcutModal="cluskit-tpl-wizard" wide={wizard===2} busy={busy} onClose={()=>setWizard(null)} footer={
    <div className="cluskit-tpl-modal-footer">
@@ -364,22 +519,16 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
    </>}
   </TplModal>}
 
-  {importOpen&&<TplModal title="导入历史实测 / hpc.efficiency.yaml 性能基准" shortcutModal="cluskit-tpl-import" busy={busy} onClose={()=>setImportOpen(false)} footer={
+  {importOpen&&<TplModal title="导入历史实测性能基准" shortcutModal="cluskit-tpl-import" busy={busy} onClose={()=>setImportOpen(false)} footer={
    <div className="cluskit-tpl-modal-footer">
     <Button size="sm" variant="ghost" disabled={busy} onClick={()=>setImportOpen(false)}>关闭</Button>
     <div className="cluskit-tpl-modal-footer-right">
      <Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>void loadHistory()}>列出历史达标压测运行</Button>
-     <Button size="sm" variant="primary" disabled={busy||quarantined||!importText.trim()} onClick={()=>void run(async()=>{const r=await call<typeof importResult>('cluskit.ui/configImportHpcEfficiency',{text:importText,marginPct:Number(margin)});setImportResult(r)},'已提取性能基准。')}>提取性能基准</Button>
     </div>
    </div>
   }>
    {notices}
-   <label className="cluskit-tpl-field"><span>hpc.efficiency 文本</span><SettingsTextarea aria-label="hpc.efficiency 文本" value={importText} onChange={e=>setImportText(e.target.value)} rows={6}/></label>
    <label className="cluskit-tpl-field"><span>安全裕度</span><DshSelect label="导入安全裕度" value={margin} options={[{value:'100',label:'100%'},{value:'95',label:'95%'},{value:'90',label:'90%'}]} onChange={v=>{setMargin(v);setHistory(null)}}/></label>
-   {importResult&&<div className="cluskit-tpl-status" role="status">
-    <div>已提取 {importResult.items.length} 项：{importResult.items.map(x=>x.metric+' '+x.threshold).join('、')}</div>
-    <div className="cluskit-tpl-actions"><Button size="sm" variant="outline" disabled={locked} onClick={()=>applyPerformance(importResult.items,'hpc.efficiency.yaml')}>应用提取项到当前组合模板草稿</Button></div>
-   </div>}
    {history&&<ul className="cluskit-tpl-history" aria-label="历史达标压测运行">
     {history.length===0&&<li>暂无历史达标压测</li>}
     {history.map(h=><li key={h.operationId}><span>{h.label} · {h.objectRef}</span><Button size="sm" variant="outline" disabled={locked} onClick={()=>applyPerformance(h.items,h.label)}>一键回填 performanceBaseline</Button></li>)}

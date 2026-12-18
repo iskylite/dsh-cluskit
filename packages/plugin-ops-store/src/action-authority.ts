@@ -133,6 +133,25 @@ export type ActionStore=Pick<OpsDatabase,'readTx'|'writeTx'>
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
 function canonical(value:unknown,depth=0):ActionJson {if(depth>20)throw Error('invalid_action_json');if(value===null||typeof value==='string'||typeof value==='boolean')return value;if(typeof value==='number'&&Number.isFinite(value))return value;if(Array.isArray(value))return value.map(v=>canonical(v,depth+1));if(value&&typeof value==='object'&&[Object.prototype,null].includes(Object.getPrototypeOf(value)))return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,canonical(v,depth+1)]));throw Error('invalid_action_json')}
 function sync<T>(callback:()=>T):T{const value=callback();if(value&&typeof (value as {then?:unknown}).then==='function')throw Error('action_callback_must_be_synchronous');return value}
+/** B4 lock granularity shared with operation receipts: BMC RESET is
+ * out-of-band only; host reboot and benchmark/exclusive holds fence the host. */
+export type ActionHoldScope='outband_only'|'whole_machine'
+export function actionHoldScope(holderKind:string,holderRef=''):ActionHoldScope{
+ const text=(holderKind+' '+holderRef).toLowerCase()
+ return /bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text)||holderKind==='bmc_resetting'?'outband_only':'whole_machine'
+}
+function assertNoHostRebootHoldIn(d:Sql,targets:ActionTargetSnapshot){
+ for(const target of targets.targets){
+  const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
+   AND (h.object_ref=? OR h.physical_key=? OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id
+    AND (m.object_ref=? OR m.physical_key=?)))`).all(target.objectRef,target.physicalKey,target.objectRef,target.physicalKey)
+  for(const hold of holds){
+   const kind=String(hold.holder_kind??''),text=(kind+' '+String(hold.holder_ref??'')).toLowerCase()
+   if(kind==='host_rebooting'||/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))
+    throw Error('host_rebooting: 正在重启等待复检，禁止新的写入或压测')
+  }
+ }
+}
 const json=(v:unknown,max=131072)=>{const text=JSON.stringify(canonical(v));if(Buffer.byteLength(text)>max)throw Error('action_size_limit');return text}
 const key=(v:unknown):string=>{if(typeof v!=='string'||!v.length||v.length>256||/[\x00-\x1f\x7f]/u.test(v))throw Error('invalid_action_request');return v}
 const ids=(v:readonly string[],max=16)=>{if(!Array.isArray(v)||v.length>max||new Set(v).size!==v.length)throw Error('invalid_action_targets');return [...v].map(key).sort()}
@@ -472,7 +491,7 @@ export class ActionAuthority {
    d.prepare('INSERT INTO action_plan_versions VALUES(?,?,?,?,?,?,?)').run(planId,nextVersion,planRaw,digest(planRaw),q.sessionId,binding.revision,this.now())
    for(const e of entries)d.prepare('INSERT INTO action_plan_steps VALUES(?,?,?,?,?)').run(planId,nextVersion,e.hostStepId,e.stepExecutionId,json(e.dependsOn))
    d.prepare('UPDATE action_plans SET head_revision=?,primary_group_id=?,contract_revision=? WHERE plan_id=?').run(nextVersion,group?.group_id??null,task.current_contract_revision!,planId)
-   const contract=d.prepare('SELECT content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,task.current_contract_revision!)!,expiresAt=this.now()+300000
+   const contract=d.prepare('SELECT content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,task.current_contract_revision!)!,expiresAt=this.now()+1800000
    const payload={workMandateId:String(mandate.mandate_id),planId,planVersion:nextVersion,planHash:digest(planRaw),taskId:q.taskId,assistantId:binding.assistantId,contractRevision:Number(task.current_contract_revision),contractHash:String(contract.content_digest),controlRevision:Number(task.control_revision),generation:Number(runtime(d).recovery_generation),bindingRevision:binding.revision,expiresAt,steps:entries,actions:entries.map(e=>e.actionRef),executions:execBodies}
    const previewDigest=digest(json(payload)),result:ActionPreview={reviewId,proposalId:q.proposalId,planId,planVersion:nextVersion,stepExecutionId:entries[0]!.stepExecutionId,actionRef:entries[0]!.actionRef,actions:entries.map(e=>e.actionRef),previewDigest,bindingRevision:binding.revision,expiresAt,body:canonical(payload)}
    d.prepare('INSERT INTO action_previews VALUES(?,?,?,?,?,?,?,?,?,?)').run(previewDigest,reviewId,q.proposalId,planId,nextVersion,entries[0]!.stepExecutionId,json(payload),binding.revision,expiresAt,this.now())
@@ -500,9 +519,13 @@ export class ActionAuthority {
    if(existing){if(existing.decision!==q.decision)throw Error('action_review_already_decided');const mandateIds=d.prepare('SELECT mandate_id FROM action_mandates WHERE decision_id=? ORDER BY created_at,mandate_id').all(existing.decision_id!).map(r=>String(r.mandate_id));const result:ActionReviewReceipt={reviewId:q.reviewId,decision:q.decision,actionMandateId:mandateIds[0]??null,actionMandateIds:mandateIds,duplicate:true};save(d,q.requestKey,'decide',params,result,this.now());return result}
    if(q.decision==='approve'&&task.control_intent!=='run')throw Error('action_task_paused')
    if(q.decision==='approve'&&payload.executions.some(e=>e.binding.risk==='destructive')){
+    // V2: the risk checkbox is part of the same card. One explicit owner
+    // action (confirmationPhase 1, or the legacy 2 from older cards) records
+    // the acknowledgement and approves in this transaction. Never ask for a
+    // second confirmation round.
+    if(q.confirmationPhase!==1&&q.confirmationPhase!==2)throw Error('action_risk_acknowledgement_required')
     const first=d.prepare('SELECT 1 FROM action_review_confirmations WHERE review_id=? AND preview_digest=?').get(q.reviewId,q.previewDigest)
-    if(!first){if(q.confirmationPhase!==1)throw Error('action_second_confirmation_required');d.prepare('INSERT INTO action_review_confirmations VALUES(?,?,?,?,?)').run(q.reviewId,q.previewDigest,q.sessionId,binding.revision,this.now());const result:ActionReviewReceipt={reviewId:q.reviewId,decision:'confirm_required',actionMandateId:null,duplicate:false};save(d,q.requestKey,'decide',params,result,this.now());return result}
-    if(q.confirmationPhase!==2)throw Error('action_second_confirmation_required')
+    if(!first)d.prepare('INSERT INTO action_review_confirmations VALUES(?,?,?,?,?)').run(q.reviewId,q.previewDigest,q.sessionId,binding.revision,this.now())
    }
    const decisionId=randomUUID();d.prepare('INSERT INTO action_review_decisions VALUES(?,?,?,?,?,?,?)').run(decisionId,q.reviewId,q.previewDigest,q.decision,q.sessionId,binding.revision,this.now())
    const mandateIds:string[]=[];if(q.decision==='approve')for(const action of payload.actions){const id=randomUUID();mandateIds.push(id);d.prepare('INSERT INTO action_mandates VALUES(?,?,?,?,?,?,?)').run(id,q.reviewId,decisionId,action.stepExecutionId,json({...payload,actionRef:action,decisionId}),payload.expiresAt,this.now())}
@@ -605,6 +628,7 @@ export class ActionAuthority {
   const targetsByKey=new Map<string,ActionTarget>();const planBody=JSON.parse(String(d.prepare('SELECT body_json FROM action_plan_versions WHERE plan_id=? AND version=?').get(f.planId,f.planVersion)!.body_json)) as {executions:{targets:ActionTargetSnapshot}[]};for(const body of planBody.executions)for(const t of body.targets.targets)targetsByKey.set(t.physicalKey,t)
   const targets={topologyRevision:f.targetSnapshot.topologyRevision,targets:[...targetsByKey.values()].sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey))};if(!targets.targets.length||targets.targets.length>16)throw Error('action_plan_target_limit')
   if(reservation&&json((JSON.parse(String(reservation.scope_json)) as ActionTargetSnapshot).targets.map(t=>({objectRef:t.objectRef,physicalKey:t.physicalKey})).sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey)))!==json(targets.targets.map(t=>({objectRef:t.objectRef,physicalKey:t.physicalKey}))))throw Error('action_reservation_scope_changed')
+  assertNoHostRebootHoldIn(d,targets)
   sync(()=>this.reservationValidator!(d,{reservationId:f.reservationId,planId:f.planId,targets,heldIds:members.map(m=>String(m.hold_id))}))
   if(!reservation){d.prepare('INSERT INTO action_reservations VALUES(?,?,?,?,?,?)').run(f.reservationId,f.planId,json(targets),digest(json(targets)),f.generation,this.now());for(const t of targets.targets){const holdId=randomUUID();d.prepare("INSERT INTO physical_holds VALUES(?,?,?,'maintenance',?,?,?,NULL)").run(holdId,t.physicalKey,t.objectRef,f.planId,f.generation,this.now());d.prepare('INSERT INTO action_reservation_members VALUES(?,?,?,?)').run(holdId,f.reservationId,t.objectRef,t.physicalKey)}}
   return d.prepare('SELECT * FROM action_reservation_members WHERE reservation_id=?').all(f.reservationId).filter(m=>f.targetSnapshot.targets.some(t=>t.physicalKey===m.physical_key))
@@ -645,7 +669,28 @@ export class ActionAuthority {
   const {task,binding}=owner(d,q,true);if(original.taskId!==q.taskId)throw Error('action_operation_scope_denied');if(task.control_intent!=='pause'&&task.control_intent!=='stop')throw Error('action_cancel_requires_paused_task');const state=runtime(d);if(state.recovery_generation!==original.generation)throw Error('action_cancel_recovery_review_required');if(original.state==='completed'||original.state==='failed')throw Error('action_operation_already_exited');if(!original.remoteJobId||!original.frozen.binding.capabilities.cancel.supported)throw Error('action_cancel_unsupported');const adapter=this.adapters.get(original.frozen.binding.transportKind);if(!adapter||json(sync(()=>adapter.validateBindingIn(d,original.frozen.binding)))!==json(original.frozen.binding))throw Error('action_original_provider_unavailable');return json({operationId:original.operationId,job:original.remoteJobId,provider:original.providerId,providerRevision:original.providerRevision,key:original.requestKey,bindingDigest:original.frozen.bindingDigest,owner:q.sessionId,bindingRevision:binding.revision,taskRevision:task.revision,controlRevision:task.control_revision,generation:state.recovery_generation})
  }
  queueCancel(q:OwnerActionCAS&{operationId:string;confirmationPhase?:1|2}):ActionCancelReceipt {
-  const params=json(q);return this.db.writeTx(d=>{assertAssistantDisplayIn(d,q.sessionId);const replay=prior<ActionCancelReceipt>(d,q.requestKey,'queue_cancel',params);if(replay)return {...replay,fresh:false,duplicate:true};const original=this.originalIn(d,q.operationId),stamp=this.cancelStampIn(d,q,original);const attempt=d.prepare("SELECT attempt_id FROM action_transport_attempts WHERE operation_id=? AND phase='cancel'").get(q.operationId);if(attempt){const receipt:ActionCancelReceipt={original,fresh:false,queued:false,duplicate:true,decision:'approved',cancelAttemptId:String(attempt.attempt_id)};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt}const old=d.prepare('SELECT command_id FROM action_cancel_commands WHERE operation_id=? AND stamp=?').get(q.operationId,digest(stamp));if(old){const receipt:ActionCancelReceipt={original,fresh:false,queued:true,duplicate:true,decision:'approved',cancelCommandId:String(old.command_id)};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt}const confirmation=d.prepare('SELECT 1 FROM action_cancel_confirmations WHERE operation_id=? AND stamp=?').get(q.operationId,digest(stamp));if(!confirmation){if(q.confirmationPhase===2)throw Error('action_first_confirmation_required');d.prepare('INSERT INTO action_cancel_confirmations VALUES(?,?,?,?,?)').run(q.operationId,digest(stamp),stamp,q.sessionId,this.now());const receipt:ActionCancelReceipt={original,fresh:false,queued:false,duplicate:false,decision:'confirm_required'};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt}if(q.confirmationPhase!==2)throw Error('action_second_confirmation_required');const commandId=randomUUID();d.prepare('INSERT INTO action_cancel_commands VALUES(?,?,?,?,?,?)').run(commandId,q.operationId,digest(stamp),stamp,json(q),this.now());const receipt:ActionCancelReceipt={original,fresh:false,queued:true,duplicate:false,decision:'approved',cancelCommandId:commandId};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt})
+  const params=json(q);return this.db.writeTx(d=>{
+   assertAssistantDisplayIn(d,q.sessionId);const replay=prior<ActionCancelReceipt>(d,q.requestKey,'queue_cancel',params);if(replay)return {...replay,fresh:false,duplicate:true}
+   const original=this.originalIn(d,q.operationId)
+   // V2 single-step cancellation: one explicit owner action is the whole
+   // confirmation. If the task is still running, pause local scheduling in the
+   // same transaction so the remote cancel command may be queued.
+   const task=assertTaskAssistantIn(d,q.sessionId,q.taskId);let cas=q
+   if(task.control_intent==='run'){
+    if(task.revision!==q.expectedTaskRevision||task.control_revision!==q.expectedControlRevision)throw Error('stale_task_revision')
+    if(task.status==='completed'||task.status==='cancelled')throw Error('terminal_task')
+    const changed=d.prepare("UPDATE tasks SET control_intent='pause',control_revision=control_revision+1,updated_at=? WHERE id=? AND revision=? AND control_revision=? AND control_intent='run'").run(this.now(),q.taskId,q.expectedTaskRevision,q.expectedControlRevision)
+    if(changed.changes!==1)throw Error('stale_task_revision')
+    cas={...q,expectedControlRevision:q.expectedControlRevision+1}
+   }
+   const stamp=this.cancelStampIn(d,cas,original)
+   const attempt=d.prepare("SELECT attempt_id FROM action_transport_attempts WHERE operation_id=? AND phase='cancel'").get(q.operationId);if(attempt){const receipt:ActionCancelReceipt={original,fresh:false,queued:false,duplicate:true,decision:'approved',cancelAttemptId:String(attempt.attempt_id)};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt}
+   const old=d.prepare('SELECT command_id FROM action_cancel_commands WHERE operation_id=? AND stamp=?').get(q.operationId,digest(stamp));if(old){const receipt:ActionCancelReceipt={original,fresh:false,queued:true,duplicate:true,decision:'approved',cancelCommandId:String(old.command_id)};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt}
+   const confirmation=d.prepare('SELECT 1 FROM action_cancel_confirmations WHERE operation_id=? AND stamp=?').get(q.operationId,digest(stamp))
+   if(!confirmation)d.prepare('INSERT INTO action_cancel_confirmations VALUES(?,?,?,?,?)').run(q.operationId,digest(stamp),stamp,q.sessionId,this.now())
+   const commandId=randomUUID();d.prepare('INSERT INTO action_cancel_commands VALUES(?,?,?,?,?,?)').run(commandId,q.operationId,digest(stamp),stamp,json(cas),this.now())
+   const receipt:ActionCancelReceipt={original,fresh:false,queued:true,duplicate:false,decision:'approved',cancelCommandId:commandId};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt
+  })
  }
  readyCancels(limit=16):ActionCancelCommand[]{assertRuntimeOwner(this.owner);if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_action_page');return this.db.readTx(d=>{const scan=(after:number)=>d.prepare("SELECT c.rowid AS scan_rowid,c.* FROM action_cancel_commands c WHERE c.rowid>? AND NOT EXISTS(SELECT 1 FROM action_transport_attempts a WHERE a.operation_id=c.operation_id AND a.phase='cancel') AND NOT EXISTS(SELECT 1 FROM action_cancel_commands newer WHERE newer.operation_id=c.operation_id AND newer.rowid>c.rowid) ORDER BY c.rowid LIMIT 256").all(after);let rows=scan(this.cancelCursor);if(!rows.length){this.cancelCursor=0;rows=scan(0)}if(rows.length)this.cancelCursor=Number(rows.at(-1)!.scan_rowid);const out:ActionCancelCommand[]=[];for(const row of rows){const q=JSON.parse(String(row.owner_cas_json)) as OwnerActionCAS;try{if(this.cancelStampIn(d,q,this.originalIn(d,String(row.operation_id)))!==row.body_json)continue;out.push({commandId:String(row.command_id),operationId:String(row.operation_id),ownerCAS:q});if(out.length>=limit)break}catch{/* Stale approvals stay immutable and require a new explicit owner decision. */}}return out})}
  commitQueuedCancel(commandId:string,validator:ActionCancelValidator):ActionCancelReceipt {

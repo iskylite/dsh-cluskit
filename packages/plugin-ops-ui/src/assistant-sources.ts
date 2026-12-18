@@ -1,3 +1,4 @@
+import {ExternalSensingService,evaluateExternalSensing,routeRemoteOperationReceipt,type ExternalSensingLevel,type ExternalSensingPolicy} from './external-sensing.ts'
 import type {Context} from '@deepseek-ai/cordis'
 import {assertTaskAssistantIn,assistantObjectScopeSql,type SchedulePublication,type ScheduleStamp,type SourcePortView,type SourceSubscriptions} from '@cluskit/plugin-ops-store'
 import {assertAssistant,assertNotQuarantined} from './policy.ts'
@@ -25,19 +26,47 @@ function receiptIn(tx:Sql,source:SourcePortView,event:unknown){
  const row=tx.prepare(`SELECT e.rowid AS position,e.*,o.task_id FROM ops_effect_receipts e JOIN ops_operations o ON o.operation_id=e.operation_id
   JOIN tasks t ON t.id=o.task_id WHERE e.receipt_id=? AND e.rowid=? AND e.operation_id=? AND ${assistantObjectScopeSql('task','t.id')}`).get(record.id,record.position,operationId,source.sessionId)
  if(!row)throw Error('source_record_scope_denied')
- const payload={receiptId:row.receipt_id,operationId:row.operation_id,taskId:row.task_id,providerId:row.provider_id,requestKey:row.request_key,
+ const state=String(row.remote_execution_state).toLowerCase()
+ const members=tx.prepare('SELECT hold_id,object_ref FROM ops_hold_members WHERE operation_id=?').all(operationId)
+ const route=routeRemoteOperationReceipt({operationId,targetRefs:members.map(x=>String(x.object_ref)),holdIds:members.map(x=>String(x.hold_id)),state:state==='timeout'||state==='lost'?state:row.remote_exit_verified===1&&state==='exited'&&(row.outcome==='failed'||row.outcome==='cancelled')?'failed':row.remote_exit_verified===1&&state==='exited'&&row.outcome==='completed'?'succeeded':'unknown'})
+ const payload={reconcileRequired:route.reconcileRequired,retainHold:route.retainHold,holdIds:route.holdIds,receiptId:row.receipt_id,operationId:row.operation_id,taskId:row.task_id,providerId:row.provider_id,requestKey:row.request_key,
   generation:row.generation,remoteJobId:row.remote_job_id,remoteExecutionState:row.remote_execution_state,
   remoteExitVerified:row.remote_exit_verified===1,outcome:row.outcome,receivedAt:row.received_at}
  return {eventId:record.id,sourceRevision:'1',occurredAt:Number(row.received_at),payload,
   content:`Operation 回执（只读事实，不是新的操作授权）：${JSON.stringify(payload)}`}
 }
-function driftIn(tx:Sql,source:SourcePortView,event:unknown){
+function validSensing(value:unknown):ExternalSensingPolicy|null{
+ if(!value||typeof value!=='object'||Array.isArray(value))return null
+ const v=value as {level?:unknown;updatedAt?:unknown},level=v.level
+ if(level!=='off'&&level!=='observe'&&level!=='auto_readonly')return null
+ return {level:level as ExternalSensingLevel,updatedAt:typeof v.updatedAt==='number'?v.updatedAt:0}
+}
+function resolveSensing(tx:Sql,sensing:ExternalSensingService):ExternalSensingPolicy{
+ const current=sensing.get()
+ if(sensing.hasPersistence()||current.updatedAt!==0)return current
+ try{
+  const raw=tx.prepare("SELECT value FROM assistant_settings WHERE key='sensing'").get()?.value
+  if(typeof raw==='string')return validSensing(JSON.parse(raw))??current
+ }catch{/* older archives without settings keep the in-memory default */}
+ return current
+}
+function driftIn(tx:Sql,source:SourcePortView,event:unknown,sensing?:ExternalSensingService){
  const record=recordIdentity(event),objectRef=identifier((source.scope as {objectRef?:unknown}).objectRef)
  const row=tx.prepare('SELECT rowid AS position,* FROM asset_drift_events WHERE event_id=? AND rowid=? AND object_ref=?').get(record.id,record.position,objectRef)
  if(!row)throw Error('source_record_scope_denied')
- const payload={eventId:row.event_id,objectRef:row.object_ref,cause:row.cause,evidenceRef:row.evidence_ref,observedAt:row.observed_at}
+ const policy=sensing?resolveSensing(tx,sensing):{level:'observe' as const,updatedAt:0}
+ const decision=evaluateExternalSensing(policy,{sourceKind:'alert',actionKind:'read',summary:objectRef})
+ // External sensing never grants write/reboot/self-heal authority. The
+ // structured marker is advisory provenance only; every ingestion stays readonly.
+ const payload={eventId:row.event_id,objectRef:row.object_ref,cause:row.cause,evidenceRef:row.evidence_ref,observedAt:row.observed_at,
+  authoritative:false,workMode:'readonly' as const,sensing:{level:policy.level,mode:decision.mode}}
+ const prefix=decision.mode==='record_only'
+  ?'外部感知温和提醒（仅记录，不打断当前对话，不自动派发写任务）：'
+  :decision.mode==='dispatch_readonly'
+   ?'外部感知自动只读排查（workMode: readonly，永久禁止写操作与自愈隔离）：'
+   :''
  return {eventId:record.id,sourceRevision:'1',occurredAt:Number(row.observed_at),payload,
-  content:`资产漂移观测（只读背景，不表示已修复或允许变更）：${JSON.stringify(payload)}`}
+  content:`${prefix}资产漂移观测（只读背景，不表示已修复或允许变更）：${JSON.stringify(payload)}`}
 }
 function resultIn(tx:Sql,source:SourcePortView,event:unknown){
  const record=recordIdentity(event),runId=identifier((source.scope as {runId?:unknown}).runId)
@@ -68,13 +97,13 @@ function recordsIn(tx:Sql,source:SourcePortView):Row[]{
 }
 
 /** Consume only existing domain receipts. No RPC accepts a claimed actor, raw event, or cursor. */
-export function installAssistantSources(ctx:Context){
+export function installAssistantSources(ctx:Context,sensing=new ExternalSensingService()){
  const db=ctx.cluskitDb,sources=db.sourceSubscriptions
  const embedded=db.controlPlane?.role==='embedded'
  let closed=false,scheduled=false,flight:Promise<void>|undefined
  let afterSource:string|undefined
  const failures=new Map<string,string>()
- const registered=sources?[sources.registerPublisher('operation_receipt',receiptIn),sources.registerPublisher('health',driftIn),sources.registerPublisher('internal_result',resultIn)]:[]
+ const registered=sources?[sources.registerPublisher('operation_receipt',receiptIn),sources.registerPublisher('health',(tx,source,event)=>driftIn(tx,source,event,sensing)),sources.registerPublisher('internal_result',resultIn)]:[]
  async function consume(){
   if(!sources||!embedded||closed||db.getRuntimeState().recovery_quarantine!==0)return
   const sessionId=db.readTx(tx=>tx.prepare('SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1').get()?.assistant_session_id)
@@ -91,6 +120,28 @@ export function installAssistantSources(ctx:Context){
    try{
     const rows=db.readTx(tx=>recordsIn(tx,port))
     if(!rows.length){failures.delete(port.sourceId);continue}
+    if(port.kind==='health'){
+     const policy=db.readTx(tx=>resolveSensing(tx,sensing))
+     // An explicitly configured in-memory service (for example a standalone
+     // test/host adapter) is mirrored so downstream dispatch honors the same
+     // policy without changing anything for the persisted production service.
+     if(!sensing.hasPersistence()&&policy.updatedAt>0){
+      try{
+       db.writeTx(tx=>{
+        const raw=tx.prepare("SELECT value FROM assistant_settings WHERE key='sensing'").get()?.value
+        const stored=typeof raw==='string'?validSensing(JSON.parse(raw)):null
+        if(stored?.level!==policy.level||stored.updatedAt!==policy.updatedAt)
+         tx.prepare("INSERT OR REPLACE INTO assistant_settings VALUES('sensing',?)").run(JSON.stringify(policy))
+       })
+      }catch{/* archives without settings still keep the in-memory policy */}
+     }
+     const decision=evaluateExternalSensing(policy,{sourceKind:'alert',actionKind:'read',summary:String(port.scope.objectRef??port.sourceId)})
+     if(decision.mode==='dropped'){
+      // Off still advances the domain cursor so re-enabling does not replay old alerts.
+      db.writeTx(tx=>tx.prepare("UPDATE source_ports SET cursor=?,updated_at=? WHERE source_id=? AND cursor=? AND revision=?").run(Number(rows.at(-1)!.position),Date.now(),port.sourceId,port.cursor,port.revision))
+      continue
+     }
+    }
     sources.publisher(port.sourceId,port.revision).ingest({expectedCursor:port.cursor,nextCursor:Number(rows.at(-1)!.position),
      records:rows.map(row=>({position:Number(row.position),event:{id:String(row.id),position:Number(row.position)}}))})
     db.runtime?.enqueueSourceInputs(16)

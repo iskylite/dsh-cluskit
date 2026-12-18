@@ -1,3 +1,4 @@
+import {routeRemoteOperationReceipt} from '@cluskit/plugin-ops-store'
 import {assertQualityDependencies} from './benchmark-runner.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {SQLOutputValue} from 'node:sqlite'
@@ -11,6 +12,27 @@ type Db=Parameters<Parameters<Store['readTx']>[0]>[0]
 type Provider=Pick<CluskitPool,'providerId'|'catalogDigest'|'dispatch'|'lookup'>&{readonly requiresActionPermit?:boolean}
 export interface DispatchRequest{
  taskId:string;stepId:string;requestKey:string;generation:number;taskRevision:number;controlRevision:number;runRevision:number;stepRevision:number;frozen:FrozenBenchmarkPreflight
+}
+/** B4 lock granularity: bmc_resetting only fences the out-of-band BMC
+ * maintenance window and never blocks same-node in-band read-only work.
+ * host_rebooting and benchmark/exclusive holds are whole-machine locks. */
+export type PhysicalHoldScope='outband_only'|'whole_machine'
+export function physicalHoldScope(holderKind:string,holderRef=''):PhysicalHoldScope{
+ const text=(holderKind+' '+holderRef).toLowerCase()
+ return /bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text)||holderKind==='bmc_resetting'?'outband_only':'whole_machine'
+}
+export function wholeMachineHoldKind(holderKind:string,holderRef=''){return physicalHoldScope(holderKind,holderRef)==='whole_machine'}
+function assertNoHostRebootHoldIn(d:Db,refs:readonly string[]){
+ for(const ref of refs){
+  const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
+   AND (h.object_ref=? OR h.physical_key=(SELECT physical_key FROM ops_assets WHERE object_ref=?)
+    OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id AND m.object_ref=?))`).all(ref,ref,ref)
+  for(const hold of holds){
+   const kind=String(hold.holder_kind??''),text=(kind+' '+String(hold.holder_ref??'')).toLowerCase()
+   if(kind==='host_rebooting'||/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))
+    throw Error('host_rebooting: 正在重启等待复检，禁止新的写入或压测')
+  }
+ }
 }
 const fail=(reason:string):never=>{throw Error(reason)}
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&[null,Object.prototype].includes(Object.getPrototypeOf(v))
@@ -79,6 +101,7 @@ export class OperationEngine{
    const deps:unknown=JSON.parse(String(s.depends_on_json))
    if(!Array.isArray(deps)||deps.some(k=>!id(k)||d.prepare('SELECT status FROM benchmark_steps WHERE run_id=? AND step_id=?').get(s.run_id!,k)?.status!=='completed'))throw Error('benchmark_dependency_unsatisfied')
    const now=this.now();assertQualityDependencies(d,q.taskId,q.stepId,now)
+   assertNoHostRebootHoldIn(d,q.frozen.intent.targets.map(t=>t.objectRef))
    const targets=assertFrozenBenchmarkPreflight(d,q.frozen,cap,now)
    const args=savedArgs(q.frozen,JSON.parse(String(s.params_json))),opId=randomUUID()
    d.prepare(`INSERT INTO ops_operations(operation_id,kind,task_id,step_id,generation,provider_id,request_key,params_digest,effect_state,created_at,updated_at)
@@ -170,6 +193,9 @@ export class OperationEngine{
    const terminal=state==='completed'||state==='cancelled'||state==='failed'
    const exitEvidence=terminal&&receipt?.exitProven===true&&typeof receipt.remoteExitGeneration==='string'&&/^[a-f0-9]{32}$/u.test(receipt.remoteExitGeneration)
    const reason=error??(state==='not_found'?'original_key_not_found':state==='unknown'?'provider_outcome_unknown':terminal&&!exitEvidence?'remote_exit_unproven':null)
+   const members=d.prepare('SELECT hold_id,object_ref FROM ops_hold_members WHERE operation_id=?').all(operationId)
+   const route=routeRemoteOperationReceipt({operationId,holdIds:members.map(x=>String(x.hold_id)),targetRefs:members.map(x=>String(x.object_ref)),
+    state:exitEvidence?state==='completed'?'succeeded':'failed':/timeout/i.test(error??'')?'timeout':/lost/i.test(error??'')?'lost':'unknown'})
    const receiptId=randomUUID()
    d.prepare(`INSERT INTO ops_effect_receipts(receipt_id,operation_id,provider_id,request_key,generation,remote_job_id,remote_exit_generation,remote_execution_state,remote_exit_verified,outcome,received_at,recovery_attempt_id)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(receiptId,operationId,r.provider_id!,r.request_key!,r.generation!,remoteJob,exitEvidence?receipt!.remoteExitGeneration!:null,exitEvidence?'EXITED':null,exitEvidence?1:0,state,now,recovery?.attemptId??null)
@@ -189,7 +215,7 @@ export class OperationEngine{
    const status=exitEvidence?(state==='completed'?'completed':'failed'):reason?'unknown':'dispatched'
    d.prepare('UPDATE ops_operations SET effect_state=?,remote_job_id=?,last_poll_error=?,last_poll_at=?,updated_at=? WHERE operation_id=?')
     .run(status,remoteJob,reason,now,now,operationId)
-   if(exitEvidence&&remoteJob){
+   if(route.autoReleaseHold&&exitEvidence&&remoteJob){
     releasePhysicalHolds(d,{operationId,generation:Number(r.generation),providerId:String(r.provider_id),requestKey:String(r.request_key),remoteJobId:remoteJob,outcome:state as 'completed'|'cancelled'|'failed',receiptId},now)
     d.prepare("UPDATE ops_waits SET closed_at=?,close_reason=?,version=version+1 WHERE wait_id=? AND version=? AND closed_at IS NULL").run(now,'remote_exit_'+state,original.wait_id!,original.wait_version!)
     settleLookup(d,operationId,now)

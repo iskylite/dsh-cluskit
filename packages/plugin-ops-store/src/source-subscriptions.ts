@@ -202,7 +202,7 @@ export class SourceSubscriptions {
   for(const event of d.prepare('SELECT * FROM source_events WHERE source_id=? AND sequence>? ORDER BY sequence LIMIT ?').all(sub.source_id!,sub.cursor_sequence!,limit)){
    let state='queued'
    if(task.status==='completed'||task.status==='cancelled'||task.control_intent==='stop'||!sameAssistantIn(d,String(task.session_id),String(source.session_id)))state='inactive'
-   else if(source.mode!=='auto'||source.kind==='schedule'&&!allowedSchedule(d,String(event.event_id),sub))state='observed'
+   else if((()=>{if(source.kind==='health'){const row=d.prepare("SELECT json_extract(value,'$.level') level FROM assistant_settings WHERE key='sensing'").get();if(row&&row.level!=='auto_readonly')return true}return source.mode!=='auto'||source.kind==='schedule'&&!allowedSchedule(d,String(event.event_id),sub)})())state='observed'
    const key=String(sub.subscription_id)+':'+sub.revision+':'+event.event_id
    const old=d.prepare('SELECT 1 FROM source_deliveries WHERE delivery_key=?').get(key)
    if(!old){

@@ -1,23 +1,25 @@
+import {TaskFlowStore,type ConditionExpr,type TaskFlowNodeKind} from './task-flows.ts'
+export interface AssistantQuote {quoteTier:1|2;quoteMessageId?:string;quoteExcerpt?:string;questionId?:string;taskId?:string;connectionId?:string;clusterScope?:string;targetRefs?:string[]}
 import {discoveryDraftsIn,discoveryScope,discoveryTurn,draftDescription} from './discovery-drafts.ts'
 import {businessIntent,type BusinessIntent} from './business-intent.ts'
 import {trustedProjectionSql} from './public-history.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {OpsDatabase,Row,Sql} from './db.ts'
-import {taskMessageIn,answerRuntimeQuestionIn,enqueueRunIn,retireInputRunsIn} from './task-runs.ts'
+import {taskMessageIn,answerRuntimeQuestionIn,enqueueRunIn,retireInputRunsIn,taskCompletionPolicy} from './task-runs.ts'
 import {assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,sameAssistantIn,currentAssistantIn,stampAssistantObjectIn} from './assistant-identity.ts'
 import {issueReadPlanWorkMandateIn} from './action-authority.ts'
 import {TaskControl,type Intent} from './control.ts'
 
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface AssistantAdmission {
- sessionId:string;clientMessageId:string;content:string;taskId?:string;referenceTaskId?:string;threadKey?:string;
+ sessionId:string;clientMessageId:string;content:string;taskId?:string;replyTo?:AssistantQuote;referenceTaskId?:string;threadKey?:string;
  expectedRevision?:number;expectedControlRevision?:number;materialIds?:readonly string[]
 }
 export type AdmissionState='pending_route'|'assigned'|'readonly'
 export interface AdmissionReceipt {admissionId:string;triggerId:string;inputId:string;state:AdmissionState;taskId?:string;duplicate:boolean}
 export interface AssistantInput {
  inputId:string;admissionId:string;triggerId:string;sessionId:string;content:string;
- state:string;taskId?:string;referenceTaskId?:string;threadKey?:string;materialIds:string[];createdAt:number
+ state:string;taskId?:string;replyTo?:AssistantQuote;referenceTaskId?:string;threadKey?:string;materialIds:string[];createdAt:number
  priorOwnership:{taskId:string;status:string;controlIntent:string;releaseReason:string|null}[]
  parentInputId?:string;intentId?:string;originSpan?:{start:number;end:number}
 }
@@ -32,7 +34,8 @@ export interface AssistantIntentDecision {
  kind:AssistantDecisionKind;quote:string;span?:{start:number;end:number};
  business?:BusinessIntent;benchmarkDraft?:true;questionId?:string;expectedVersion?:number;
  title?:string;reply?:string;taskId?:string;expectedRevision?:number;expectedControlRevision?:number;
- materialIds?:readonly string[];querySnapshotId?:string;controlIntent?:Intent;requirements?:string
+ materialIds?:readonly string[];querySnapshotId?:string;controlIntent?:Intent;requirements?:string;
+ nodeKey?:string;dependsOn?:readonly string[];nodeKind?:'task'|'condition_branch'|'approval_gate';conditionExpr?:string
 }
 export interface AssistantFragment {proposal:AssistantIntentDecision;start:number;end:number}
 export type AssistantDecision=({inputId:string;kind:AssistantDecisionKind;intents?:never}&Omit<AssistantIntentDecision,'quote'|'span'|'kind'>&{quote?:string;span?:{start:number;end:number}})|{inputId:string;intents:readonly AssistantIntentDecision[];kind?:never}
@@ -49,9 +52,61 @@ export interface DecisionResult {inputId:string;kind:AssistantDecisionKind;taskI
 export interface AssistantProjection {
  projectionId:string;sessionId:string;sourceSessionId?:string;messageId:string;content:string;kind:'input'|'reply';inputId:string|null;ownerCommandId?:string;createdAt:number
 }
-export type AssistantQueryResolverIn=(d:Sql,q:{sessionId:string;requestKey:string;snapshotId:string;referenceTaskId?:string})=>{reply:string}
+export type AssistantQueryResolverIn=(d:Sql,q:{sessionId:string;requestKey:string;snapshotId:string;referenceTaskId?:string;refresh?:boolean})=>{reply:string}
 export type BenchmarkIntakeIn=(d:Sql,q:{sessionId:string;inputId:string;quote:string})=>string|undefined
+// A unique open question may be answered inline only when the owner is plainly
+// answering it. A new standalone request must never be hijacked by that wait.
+export function isIndependentNewGoal(text:string){
+ return /(?:帮我|帮忙|请|麻烦|给我)\s*(?:查|查看|查下|查一下|看|看看|看下|排查|诊断|分析|检查|发现|扫描|纳管|配置|修改|更新|重启|停止|取消|执行|创建|跑|压测|部署|修复|处理)|为什么|怎么回事|什么原因|怎么解决|怎么排查/u.test(text.trim())
+}
+export function inlineAnswerQuestions<T extends {taskId:string}>(text:string,questions:readonly T[],referenceTaskId?:string):T[]{
+ if(referenceTaskId)return questions.filter(q=>q.taskId===referenceTaskId)
+ return questions.length===1&&!isIndependentNewGoal(text)?[...questions]:[]
+}
 const digest=(v:string)=>createHash('sha256').update(v).digest('hex')
+const conditionKinds=['anomaly','healthy','has_failures','all_succeeded','field_equals'] as const
+type ConditionKind=(typeof conditionKinds)[number]
+function parseConditionExpr(raw:string|undefined,fallbackFrom:string):ConditionExpr|null{
+ const value=raw?.trim()
+ if(!value)return null
+ try{
+  const parsed=JSON.parse(value) as unknown
+  if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)){
+   const obj=parsed as Record<string,unknown>
+   const kind=String(obj.kind??'')
+   if((conditionKinds as readonly string[]).includes(kind)){
+    const from=typeof obj.fromNodeKey==='string'&&obj.fromNodeKey.trim()?obj.fromNodeKey.trim():fallbackFrom
+    if(kind==='field_equals'){
+     const field=typeof obj.field==='string'?obj.field.trim():''
+     if(!field)return null
+     return {kind:'field_equals',fromNodeKey:from,field,...(obj.equals!==undefined?{equals:obj.equals}:{})}
+    }
+    return {kind:kind as ConditionKind,fromNodeKey:from}
+   }
+  }
+ }catch{}
+ const aliases:Record<string,ConditionKind>={
+  anomaly:'anomaly',异常:'anomaly',healthy:'healthy',正常:'healthy',
+  has_failures:'has_failures',failed:'has_failures',有失败:'has_failures',
+  all_succeeded:'all_succeeded',allsucceeded:'all_succeeded',全部成功:'all_succeeded',
+  field_equals:'field_equals',equals:'field_equals',
+ }
+ const head=value.split(/[:=]/)[0]?.trim()??''
+ const kind=aliases[head.toLowerCase()]
+ if(!kind)return null
+ if(kind==='field_equals'){
+  const rest=value.slice(head.length).replace(/^[:=]+/,'').trim()
+  const sep=rest.indexOf('=')
+  const field=(sep>=0?rest.slice(0,sep):rest.split(':')[0]??'').trim()
+  if(!field)return null
+  const rawEquals=sep>=0?rest.slice(sep+1):rest.split(':').slice(1).join(':')
+  let equals:unknown=rawEquals.trim()
+  try{equals=JSON.parse(String(equals))}catch{}
+  return {kind:'field_equals',fromNodeKey:fallbackFrom,field,equals}
+ }
+ const rest=value.slice(head.length).replace(/^[\s:=]+/,'').replace(/^\(/u,'').replace(/\)$/u,'').trim()
+ return {kind,fromNodeKey:rest||fallbackFrom}
+}
 function canonical(value:unknown,depth=0):unknown {
  if(depth>12)throw Error('invalid_assistant_decision')
  if(value===null||typeof value==='string'||typeof value==='boolean')return value
@@ -120,7 +175,7 @@ function linkedStopReceiptIn(d:Sql,taskId:string){
 function input(r:Row):AssistantInput {
  const p=JSON.parse(String(r.payload_json)) as AssistantAdmission
  return {inputId:String(r.input_id),admissionId:String(r.admission_id),triggerId:String(r.trigger_id),sessionId:String(r.session_id),content:typeof r.fragment_content==='string'?r.fragment_content:p.content,
- ...p.referenceTaskId?{referenceTaskId:p.referenceTaskId}:{},...p.threadKey?{threadKey:p.threadKey}:{},
+ ...p.replyTo?{replyTo:p.replyTo}:{},...p.referenceTaskId?{referenceTaskId:p.referenceTaskId}:{},...p.threadKey?{threadKey:p.threadKey}:{},
  state:String(r.state),...(typeof r.task_id==='string'?{taskId:r.task_id}:{}),materialIds:typeof r.fragment_material_ids_json==='string'?JSON.parse(r.fragment_material_ids_json) as string[]:[...(p.materialIds??[])],createdAt:Number(r.created_at),priorOwnership:[],
  ...typeof r.parent_input_id==='string'?{parentInputId:r.parent_input_id}: {},
  ...typeof r.intent_id==='string'?{intentId:r.intent_id,originSpan:{start:Number(r.span_start),end:Number(r.span_end)}}:{}}
@@ -183,7 +238,7 @@ export class AssistantInbox {
   if(q.taskId===undefined&&(q.expectedRevision!==undefined||q.expectedControlRevision!==undefined))throw Error('invalid_assistant_input')
   if(q.referenceTaskId!==undefined){requireKey(q.referenceTaskId);if(q.taskId!==undefined)throw Error('invalid_assistant_input')}
   if(q.threadKey!==undefined){requireKey(q.threadKey);if(q.taskId!==undefined||q.referenceTaskId!==undefined||q.threadKey.length>128)throw Error('invalid_assistant_input')}
-  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.threadKey?{threadKey:q.threadKey}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
+  const canonical=JSON.stringify({sessionId:q.sessionId,clientMessageId:q.clientMessageId,content:q.content,...q.replyTo?{replyTo:q.replyTo}:{},...q.referenceTaskId?{referenceTaskId:q.referenceTaskId}:{},...q.threadKey?{threadKey:q.threadKey}:{},...q.taskId===undefined?{}:{taskId:q.taskId,expectedRevision:q.expectedRevision,expectedControlRevision:q.expectedControlRevision},materialIds:ids})
   const hash=digest(canonical),now=this.now()
   const result=this.db.writeTx(d=>{
    session(d,q.sessionId)
@@ -198,27 +253,38 @@ export class AssistantInbox {
    // A lost ACK must still resolve to the existing receipt while the daemon is down.
    beforeNew?.(d)
    for(const id of ids)assertMaterialAssistantIn(d,q.sessionId,id)
-   if(q.referenceTaskId)assertTaskAssistantIn(d,q.sessionId,q.referenceTaskId)
+   const replyTask=q.replyTo?.taskId?assertTaskAssistantIn(d,q.sessionId,q.replyTo.taskId):undefined
+   const referenceTask=q.referenceTaskId?assertTaskAssistantIn(d,q.sessionId,q.referenceTaskId):undefined
+   const referencedTerminal=Boolean((replyTask&&(replyTask.status==='completed'||replyTask.status==='cancelled'))||(referenceTask&&(referenceTask.status==='completed'||referenceTask.status==='cancelled')))
    const t=q.taskId===undefined?undefined:target(d,q.sessionId,q.taskId,q.expectedRevision,q.expectedControlRevision)
-   const readonly=t&&(t.status==='completed'||t.status==='cancelled')
-   const state:AdmissionState=t?readonly?'readonly':'assigned':'pending_route'
+   // Follow-ups against a finished referenced/quoted task degrade to the main
+   // assistant instead of being rejected as a read-only dead end. Only an
+   // explicit taskId ownership pointer keeps the legacy readonly carriage.
+   const terminalTask=!!t&&(t.status==='completed'||t.status==='cancelled')
+   // Any anchored follow-up (quote/thread/reference) to a finished task degrades
+   // to a Tier 2 contextual continuation instead of a read-only dead end.
+   const anchored=Boolean(q.replyTo||q.referenceTaskId||q.threadKey)
+   const degradedFinished=terminalTask&&(referencedTerminal||anchored)
+   const readonly=terminalTask&&!degradedFinished
+   const state:AdmissionState=t?readonly?'readonly':degradedFinished?'pending_route':'assigned':'pending_route'
    d.prepare("INSERT INTO assistant_sources(source_id,session_id,kind,actor,created_at) VALUES(?,?,'owner_ui','owner',?) ON CONFLICT(source_id) DO NOTHING").run(sid,q.sessionId,now)
    if(d.prepare('SELECT enabled FROM assistant_sources WHERE source_id=?').get(sid)?.enabled!==1)throw Error('assistant_source_disabled')
-   const thread=t?'task:'+t.id:q.threadKey?'chat:'+q.threadKey:'timeline:'+q.sessionId
-   d.prepare('INSERT INTO assistant_threads(thread_id,source_id,task_id) VALUES(?,?,?) ON CONFLICT(thread_id) DO NOTHING').run(thread,sid,t?.id??null)
+   const ownerTask=degradedFinished?undefined:t
+   const thread=ownerTask?'task:'+ownerTask.id:q.threadKey?'chat:'+q.threadKey:'timeline:'+q.sessionId
+   d.prepare('INSERT INTO assistant_threads(thread_id,source_id,task_id) VALUES(?,?,?) ON CONFLICT(thread_id) DO NOTHING').run(thread,sid,ownerTask?.id??null)
    d.prepare('UPDATE assistant_threads SET sequence=sequence+1 WHERE thread_id=?').run(thread)
    const sequence=d.prepare('SELECT sequence FROM assistant_threads WHERE thread_id=?').get(thread)!.sequence!
    const trigger=randomUUID(),id=randomUUID(),admission=randomUUID()
    d.prepare('INSERT INTO assistant_triggers VALUES(?,?,?,?,?,?,?,?)').run(trigger,sid,q.clientMessageId,hash,canonical,thread,sequence,now)
-   d.prepare('INSERT INTO assistant_inputs(input_id,admission_id,trigger_id,session_id,task_id,state,admission_state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(id,admission,trigger,q.sessionId,t?.id??null,state,state,now,now)
-   const revision=t?undefined:unconfigured?.(d)
+   d.prepare('INSERT INTO assistant_inputs(input_id,admission_id,trigger_id,session_id,task_id,state,admission_state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').run(id,admission,trigger,q.sessionId,ownerTask?.id??null,state,state,now,now)
+   const revision=ownerTask?undefined:unconfigured?.(d)
    if(revision!==undefined)this.holdIn(d,q.sessionId,[id],revision,now)
-   if(t&&!readonly)own(d,id,t,now)
-   if(t&&!readonly&&t.control_intent==='run'&&t.status==='active'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(t.id!))enqueueRunIn(d,{taskId:String(t.id),causeKind:'task_input',causeRef:id,causeVersion:1,stage:'followup',inputIds:[id]},now)
+   if(ownerTask&&!readonly)own(d,id,ownerTask,now)
+   if(ownerTask&&!readonly&&ownerTask.control_intent==='run'&&ownerTask.status==='active'&&d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(ownerTask.id!))enqueueRunIn(d,{taskId:String(ownerTask.id),causeKind:'task_input',causeRef:id,causeVersion:1,stage:'followup',inputIds:[id]},now)
    enqueue(d,q.sessionId,id,'input',q.content,now)
    if(readonly)enqueue(d,q.sessionId,id,'reply','该任务已结束，本条消息已保存为只读追问；新的工作需要重新委托。',now)
    d.prepare('UPDATE assistant_sources SET cursor=cursor+1 WHERE source_id=?').run(sid)
-   return {receipt:{admissionId:admission,triggerId:trigger,inputId:id,state,...t?{taskId:String(t.id)}:{},duplicate:false}}
+   return {receipt:{admissionId:admission,triggerId:trigger,inputId:id,state,...ownerTask?{taskId:String(ownerTask.id)}:{},duplicate:false}}
   })
   if(result.conflict)throw Error('assistant_event_conflict')
   return result.receipt!
@@ -283,7 +349,7 @@ export class AssistantInbox {
     if(batch.policy_revision!==revision&&!unavailableOnly)throw Error('model_policy_revision_conflict')
     if(batch.generation!==d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation&&!unavailableOnly)throw Error('stale_recovery_generation')
    }
-   const results:DecisionResult[]=[],decisionId=randomUUID()
+   const results:DecisionResult[]=[],decisionId=randomUUID(),acceptedChoices=new Map<string,AssistantIntentDecision>()
    const replies:{sid:string;inputId:string;taskId:string|undefined;content:string;messageId:string|undefined}[]=[]
    const chatJobs:{jobId:string;sid:string;inputId:string;intentId:string|undefined;messageId:string;userContent:string;historyJson:string;modelRef:string;policyRevision:number;generation:number}[]=[]
    let expanded=0
@@ -295,7 +361,8 @@ export class AssistantInbox {
     const frozen=d.prepare("SELECT b.request_key FROM assistant_route_batch_inputs i JOIN assistant_route_batches b ON b.batch_id=i.batch_id WHERE i.input_id=? AND b.state<>'committed'").get(entry.inputId)
     if(frozen&&frozen.request_key!==q.requestKey)throw Error('assistant_batch_conflict')
     const original=input(r),legacy=!entry.intents
-    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','business','benchmarkDraft','questionId','expectedVersion'])
+    const terminalReference=Boolean(original.referenceTaskId&&(()=>{const row=d.prepare('SELECT status FROM tasks WHERE id=? AND '+assistantObjectScopeSql('task','id')).get(original.referenceTaskId,String(r.session_id));return row&&(row.status==='completed'||row.status==='cancelled')})())
+    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','business','benchmarkDraft','questionId','expectedVersion','nodeKey','dependsOn','nodeKind','conditionExpr'])
     if(Object.keys(entry).some(k=>!allowed.has(k)))throw Error('invalid_assistant_decision')
     if(entry.intents&&Object.keys(entry).some(k=>k!=='inputId'&&k!=='intents'))throw Error('invalid_assistant_decision')
     const proposals:readonly AssistantIntentDecision[]=entry.intents??[{...entry,quote:original.content}]
@@ -310,20 +377,33 @@ export class AssistantInbox {
      const existing=d.prepare('SELECT span_start,span_end FROM assistant_intents WHERE parent_input_id=? ORDER BY span_start').all(entry.inputId)
      if(existing.length&&(existing.length!==ranges.length||existing.some((e,i)=>e.span_start!==ranges[i]!.start||e.span_end!==ranges[i]!.end)))throw Error('assistant_intent_split_conflict')
     }
-    for(const range of ranges){
-    let choice=range.proposal
-    const business=businessIntent(choice.business)
+     for(const range of ranges){
+     let choice=range.proposal
+     // Presentation-only leftovers (old models attach `title` to chat/reply)
+     // are ignored instead of rejecting an otherwise valid intent.
+     if(choice.kind!=='accept'&&choice.title!==undefined){const {title:_ignored,...rest}=choice;choice=rest as AssistantIntentDecision}
+     const business=businessIntent(choice.business)
     if(business&&choice.kind!=='accept')throw Error('invalid_business_intent')
     if(!['answer','reply','chat','accept','attach','query','control','revise','clarify','ignore','unavailable'].includes(choice.kind))throw Error('invalid_assistant_decision')
     if(choice.kind!=='answer'&&(choice.questionId!==undefined||choice.expectedVersion!==undefined))throw Error('invalid_assistant_decision')
-    if(original.referenceTaskId&&(choice.kind==='accept'||choice.taskId!==undefined&&choice.taskId!==original.referenceTaskId))throw Error('assistant_reference_mismatch')
+    if(original.referenceTaskId&&(choice.kind==='accept'||choice.taskId!==undefined&&choice.taskId!==original.referenceTaskId)&&!terminalReference)throw Error('assistant_reference_mismatch')
     if(choice.kind==='reply'){
      if(Object.keys(choice).some(k=>!['inputId','kind','quote','span','reply'].includes(k)))throw Error('invalid_assistant_decision')
      bounded(choice.reply,16*1024)
     }
     if(choice.kind==='chat'){
      if(Object.keys(choice).some(k=>!['inputId','kind','quote','span'].includes(k)))throw Error('invalid_assistant_decision')
-     if(original.referenceTaskId||original.materialIds.length)throw Error('invalid_assistant_decision')
+     if((original.referenceTaskId&&!terminalReference)||original.materialIds.length)throw Error('invalid_assistant_decision')
+    }
+    if(choice.nodeKey!==undefined||choice.dependsOn!==undefined||choice.nodeKind!==undefined||choice.conditionExpr!==undefined){
+     if(choice.kind!=='accept')throw Error('invalid_assistant_decision')
+     if(choice.nodeKey!==undefined)requireKey(choice.nodeKey)
+     if(choice.dependsOn!==undefined){
+      if(!Array.isArray(choice.dependsOn)||choice.dependsOn.length>16||new Set(choice.dependsOn).size!==choice.dependsOn.length)throw Error('invalid_assistant_decision')
+      for(const dep of choice.dependsOn)requireKey(dep)
+     }
+     if(choice.nodeKind!==undefined&&!['task','condition_branch','approval_gate'].includes(choice.nodeKind))throw Error('invalid_assistant_decision')
+     if(choice.conditionExpr!==undefined&&(typeof choice.conditionExpr!=='string'||!choice.conditionExpr.trim()||Buffer.byteLength(choice.conditionExpr)>4096))throw Error('invalid_assistant_decision')
     }
     const materialIds=[...(choice.materialIds??(legacy||typeof r.parent_input_id==='string'||proposals.length===1?original.materialIds:[]))]
     if(new Set(materialIds).size!==materialIds.length||materialIds.some(id=>!original.materialIds.includes(id)))throw Error('material_scope_denied')
@@ -423,11 +503,13 @@ export class AssistantInbox {
     }else if(choice.kind==='accept'){
      const title=bounded(choice.title,512),body=JSON.stringify({business,requirements:choice.quote,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
      taskId=randomUUID()
-     d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?)").run(taskId,r.session_id!,title,choice.quote,now,now)
+     const completionPolicy=taskCompletionPolicy({business:business??null,title,requirements:choice.quote,taskKind:'general'})
+     const hasCompletionPolicy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completion_policy')
+     if(hasCompletionPolicy)d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,completion_policy,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?,?)").run(taskId,r.session_id!,title,choice.quote,completionPolicy,now,now)
+     else d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?)").run(taskId,r.session_id!,title,choice.quote,now,now)
      stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
-     issueReadPlanWorkMandateIn(d,taskId,actualId,now)
      enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
      if(batch||choice.reply!==undefined)reply='已创建任务，等待处理。'
     }else if(choice.kind==='attach'){
@@ -445,6 +527,8 @@ export class AssistantInbox {
      reply=choice.controlIntent==='stop'&&original.referenceTaskId===taskId?linkedStopReceiptIn(d,taskId):
       ({run:'已恢复任务推进。',pause:'已暂停任务推进。',stop:'已停止任务推进。'} as const)[choice.controlIntent]
     }else if(choice.kind==='revise'){
+     const flows=TaskFlowStore.inTransaction(d),bound=flows.flowForTask(choice.taskId!)
+     if(bound)flows.reviseFlowScope(bound.flow.flowId,{objectiveUpdates:{[bound.node.nodeKey]:choice.requirements??choice.quote}})
      const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision),requirements=bounded(choice.requirements??choice.quote,48*1024)
      if(handedBackTo(d,actualId,String(t.id)))throw Error('assistant_handback_reassignment')
      if(!choice.quote.includes(requirements))throw Error('assistant_revision_not_quoted')
@@ -468,12 +552,13 @@ export class AssistantInbox {
      if(!key(choice.questionId)||!Number.isSafeInteger(choice.expectedVersion))throw Error('invalid_assistant_decision')
      // Count current candidates across the logical assistant, even beyond the
      // overview's page. A model-selected task alone cannot resolve ambiguity.
+     const quotedId=original.replyTo?.quoteTier===1&&original.replyTo.taskId===choice.taskId?original.replyTo.questionId??null:null
      const candidates=d.prepare(`SELECT q.question_id,q.task_id,q.version FROM run_questions q
       JOIN tasks t ON t.id=q.task_id JOIN run_wait_members w ON w.wait_id=q.wait_id JOIN run_wait_groups g ON g.group_id=w.group_id
       WHERE ${assistantObjectScopeSql('task','t.id')} AND (? IS NULL OR t.id=?) AND q.state='pending' AND w.state='open'
       AND g.closed_at IS NULL AND (w.deadline_at IS NULL OR w.deadline_at>?) AND t.control_intent<>'stop'
       AND t.status NOT IN ('cancelled','completed') AND q.contract_revision=t.current_contract_revision
-      AND q.generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1) LIMIT 2`).all(sessionId,original.referenceTaskId??null,original.referenceTaskId??null,now)
+      AND q.generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1) AND (? IS NULL OR q.question_id=?) LIMIT 2`).all(sessionId,original.referenceTaskId??null,original.referenceTaskId??null,now,quotedId,quotedId)
      if(candidates.length>1){
       choice={kind:'clarify',quote:choice.quote}
       reply='有多个问题等待答复，请在任务详情中选择要回答的问题。'
@@ -523,7 +608,14 @@ export class AssistantInbox {
      })
     }else if(choice.kind==='query'){
      if(!choice.querySnapshotId||!this.queryResolver)throw Error('assistant_query_snapshot_required')
-     const snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId,...original.referenceTaskId?{referenceTaskId:original.referenceTaskId}:{}})
+     let snapshot
+     try{snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId,...original.referenceTaskId?{referenceTaskId:original.referenceTaskId}:{}})}
+     catch(error){
+      // A read-only snapshot may drift only because the local ledger moved on.
+      // Re-read once from current facts; scope/forgery errors still hard fail.
+      if(!(error instanceof Error)||error.message!=='router_reference_drift')throw error
+      snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId,refresh:true,...original.referenceTaskId?{referenceTaskId:original.referenceTaskId}:{}})
+     }
      if(choice.reply!==undefined&&choice.reply!==snapshot.reply)throw Error('assistant_query_reply_mismatch')
      reply=bounded(snapshot.reply,16*1024)
     }
@@ -541,7 +633,86 @@ export class AssistantInbox {
      if(intent?.state!=='committed')d.prepare('UPDATE assistant_intents SET kind=?,state=?,result_json=?,committed_at=? WHERE intent_id=?').run(choice.kind,choice.kind==='unavailable'?'pending':'committed',choice.kind==='unavailable'?null:encoded,choice.kind==='unavailable'?null:now,intentId)
      d.prepare('INSERT INTO assistant_intent_decisions VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(),intentId,decisionId,q.requestKey,digest(JSON.stringify(canonical(choice))),encoded,choice.kind==='unavailable'?'pending':'committed',now)
     }
+    if(choice.kind==='accept'&&taskId)acceptedChoices.set(taskId,{...choice})
     results.push(result)
+    }
+    const accepted=results.filter(x=>x.kind==='accept'&&x.taskId&&(x.parentInputId??x.inputId)===entry.inputId)
+    const planFirst=/先.{0,8}(?:方案|计划).*确认|等我确认.*执行/u.test(original.content)
+    if(accepted.length>1||accepted.length===1&&planFirst){
+     const flows=TaskFlowStore.inTransaction(d)
+     const validDomains=new Set(['discovery','configuration','benchmark','incident','delivery','general'])
+     type Declaration={x:DecisionResult;task:Row;choice:AssistantIntentDecision|undefined;nodeKey:string;domain:'discovery'|'configuration'|'benchmark'|'incident'|'delivery'|'general';isSummary:boolean;nodeKind:TaskFlowNodeKind;title:string;objective:string;condition:ConditionExpr|null}
+     const declarations:Declaration[]=accepted.map((x,i)=>{
+      const task=d.prepare('SELECT title,requirements FROM tasks WHERE id=?').get(x.taskId!) as Row
+      const matchedChoice=acceptedChoices.get(x.taskId!)??(ranges.find(r=>r.proposal.kind==='accept'&&r.proposal.title===String(task.title))?.proposal as AssistantIntentDecision|undefined)
+      const dTag=matchedChoice?.business?.domain&&validDomains.has(matchedChoice.business.domain)?matchedChoice.business.domain:'general'
+      const req=String(task.requirements??'')
+      const isSummary=/汇总|总结|整理成/.test(req)&&i>0
+      const nodeKind:TaskFlowNodeKind=matchedChoice?.nodeKind??(isSummary?'summary':'task')
+      return {x,task,choice:matchedChoice,nodeKey:matchedChoice?.nodeKey??'step'+i,domain:dTag as Declaration['domain'],isSummary,nodeKind,title:String(task.title),objective:req,condition:null}
+     })
+     const seenNodeKeys=new Set<string>()
+     for(const declaration of declarations){
+      if(seenNodeKeys.has(declaration.nodeKey))throw Error('invalid_assistant_decision')
+      seenNodeKeys.add(declaration.nodeKey)
+     }
+     for(let i=0;i<declarations.length;i++){
+      const declaration=declarations[i]!
+      if(!declaration.choice?.conditionExpr)continue
+      const fallbackFrom=declaration.choice.dependsOn?.[0]??declarations[i-1]?.nodeKey??declarations[0]?.nodeKey??''
+      declaration.condition=parseConditionExpr(declaration.choice.conditionExpr,fallbackFrom)
+     }
+     const nodes:import('./task-flows.ts').TaskFlowNodeInput[]=declarations.map(d=>({
+      nodeKey:d.nodeKey,domain:d.domain,nodeKind:d.nodeKind,title:d.title,objective:d.objective,
+      joinPolicy:d.isSummary?'all_settled':'all_completed',...(d.condition?{conditionExpr:d.condition}:{}),
+     }))
+     const edges:import('./task-flows.ts').TaskFlowEdgeInput[]=[]
+     const edgeSeen=new Set<string>()
+     const addEdge=(fromNodeKey:string,toNodeKey:string,edgeKind:import('./task-flows.ts').TaskFlowEdgeKind='finish_to_start')=>{
+      const key=fromNodeKey+':'+toNodeKey+':'+edgeKind
+      if(edgeSeen.has(key))return
+      edgeSeen.add(key);edges.push({fromNodeKey,toNodeKey,edgeKind})
+     }
+     const declarationByKey=new Map(declarations.map(d=>[d.nodeKey,d]))
+     const resolveDep=(dep:string):string|undefined=>{
+      if(declarationByKey.has(dep))return dep
+      const stepMatch=/^(?:step)?(\d+)$/u.exec(dep)
+      if(stepMatch){const n=Number(stepMatch[1]);if(n>=1&&n<=declarations.length)return declarations[n-1]!.nodeKey;if(n===0)return declarations[0]?.nodeKey}
+      return declarations.find(d=>d.title===dep)?.nodeKey
+     }
+     const inferEdgeKind=(from:Declaration|undefined,to:Declaration):import('./task-flows.ts').TaskFlowEdgeKind=>{
+      if(from?.nodeKind==='approval_gate')return 'on_approved'
+      if(to.nodeKind==='condition_branch')return 'finish_to_start'
+      const kind=to.condition?.kind
+      if(kind==='anomaly'||kind==='has_failures')return 'on_anomaly'
+      if(kind==='healthy'||kind==='all_succeeded')return 'on_healthy'
+      return 'finish_to_start'
+     }
+     for(let i=1;i<declarations.length;i++){
+      const toDecl=declarations[i]!
+      const structuredDeps=Array.isArray(toDecl.choice?.dependsOn)?toDecl.choice!.dependsOn!:undefined
+      if(structuredDeps){
+       for(const dep of structuredDeps){
+        const fromKey=resolveDep(dep)
+        if(!fromKey||fromKey===toDecl.nodeKey)throw Error('invalid_assistant_decision')
+        addEdge(fromKey,toDecl.nodeKey,inferEdgeKind(declarationByKey.get(fromKey),toDecl))
+       }
+       continue
+      }
+      const node=nodes[i]!
+      if(node.joinPolicy==='all_settled'){
+       for(const previous of declarations.slice(0,i))addEdge(previous.nodeKey,toDecl.nodeKey,'finish_to_start')
+       continue
+      }
+      const edgeKind=/(?:如果|若|如有).*异常|异常则/.test(node.objective)?'on_anomaly':/(?:若|如果).*正常|正常则/.test(node.objective)?'on_healthy':inferEdgeKind(declarations[i-1],toDecl)
+      const isParallel=/^(?:同时|并|以及|另外)/u.test(node.objective.trim())
+      if(edgeKind!=='finish_to_start'||(!isParallel&&(/^(?:然后|接着|再|完成后|之后|依次|随后)/u.test(node.objective.trim())||/然后|完成后|再执行|之后|依次|随后/.test(node.objective)||/依次/.test(original.content)||planFirst)))
+       addEdge(declarations[i-1]!.nodeKey,toDecl.nodeKey,edgeKind)
+     }
+     const flowTitle=nodes.length>1?`${nodes[0]!.title}（共 ${nodes.length} 步）`:nodes[0]!.title
+     const pattern:import('./task-flows.ts').TaskFlowPattern=planFirst||nodes.some(n=>n.nodeKind==='approval_gate')?'approval_gated':edges.some(e=>e.edgeKind!=='finish_to_start')?'conditional':!edges.length?'parallel':edges.length===nodes.length-1?'serial':'hybrid'
+     const flow=flows.createFlow({sessionId:q.sessionId,createdFromInputId:entry.inputId,title:flowTitle,pattern,nodes,edges})
+     accepted.forEach((x,i)=>flows.bindNodeTask(flow.flowId,declarations[i]!.nodeKey,x.taskId!))
     }
     if(entry.intents&&r.parent_input_id===null)d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=?").run(now,entry.inputId)
     }catch(error){

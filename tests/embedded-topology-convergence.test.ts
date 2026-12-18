@@ -51,8 +51,8 @@ it('Phase 1: embedded mode runs AdmissionAudit consume loop and allows embedded 
  writeFileSync(control,JSON.stringify({receipt:{contract:'cluskit_configuration_versions_v1',objectRef,physicalKey:objectRef,observedAt:now,versions:{'dtk.version':'26.10'}}}),{mode:0o600})
  embeddedControl.publish('owner',{id:'dtk',version:1,expected:{'dtk.version':'26.10'}})
  const pub=embeddedControl.admission.publish({sessionId:'owner',expectedBindingRevision:1,expectedGeneration:1,batchId:'batch-1',objectRef,profileId:profile.profileId,expectedProfileRevision:profile.revision,baselineRef:{id:'dtk',version:1}})
- expect(pub?.state).toBe('waiting_review')
- life.apply({objectRef,targetState:'pending_debug',reason:'embedded review',requestKey:'life-emb',expectedRevision:1,expectedGeneration:1})
+ // V2 direct admission is already pending_debug; the read may proceed without a review step.
+ expect(pub?.state).toBe('pending')
  await embeddedControl.tick()
  expect(embeddedControl.admission.status(pub!.requestKey)).toMatchObject({state:'settled',current:true,compliant:true})
 })

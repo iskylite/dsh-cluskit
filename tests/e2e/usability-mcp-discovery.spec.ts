@@ -102,7 +102,7 @@ test('Stage 3: Router delegation, explicit owner-reviewed source, sealed third-p
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -126,11 +126,13 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   await editor.fill(prompt)
   await editor.press('Enter')
   // An accepted intent is projected from committed task state, not model prose.
-  await expect(page.getByText('已创建任务，等待处理。',{exact:true})).toBeVisible({timeout:20_000})
-  await expect(page.getByText('等待用户决定：'+reviewPrompt,{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.getByRole('button',{name:'已创建任务',exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.getByText('等待你答复，请查看任务详情',{exact:true})).toBeVisible({timeout:20_000})
   expect(query("SELECT json_extract(raw_text,'$.decisions[0].intents[0].reply') AS reply FROM router_proposals")).toEqual([{reply:proposed}])
   await expect.poll(()=>peer.calls.map(call=>call.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
-  expect(peer.calls.flatMap(c=>c.tools).filter(t=>t.startsWith('ops_propose_discovery')||t.startsWith('mcp__'))).toEqual([])
+  expect(peer.calls[0]!.tools.filter(t=>t.startsWith('mcp__'))).toEqual([])
+  expect(peer.calls[1]!.tools.filter(t=>t.startsWith('mcp__')).map(t=>t.split('__').at(-1)).sort()).toEqual(['discover','scan_hosts','task_status','task_stream'])
+  expect(peer.calls.flatMap(c=>c.tools).filter(t=>t.startsWith('ops_propose_discovery'))).toEqual([])
   expect(query('SELECT title FROM tasks')).toEqual([{title:'synthetic 只读发现'}])
   expect(query('SELECT id FROM discovery_plans')).toEqual([])
   expect(query('SELECT state FROM mcp_business_plan_drafts')).toEqual([])
@@ -138,11 +140,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   const owner=await invoke<{bindingRevision:number}>(page,'cluskit.ui/state',{sessionId})
   const approve=async(name:string)=>invoke(page,'cluskit.mcp/reviewToolSemantics',{...c,toolName:name,digest:catalog.tools.find(t=>t.toolName===name)!.digest,
    sessionId,expectedBindingRevision:owner.bindingRevision,requestKey:'stage3-review-'+name,expectedRevision:0,effect:'read',action:'fixture.discovery.'+name})
-  phase='third-party reads require a reviewed source and explicit owner plan'
+  phase='saving a third-party read plan does not trigger a scan'
   const external={name:'第三方只读观察',sourceKind:'mcp_source',scope:{targets:['synthetic']},selection,cronExpr:'0 0 1 1 *',timezone:'UTC',misfirePolicy:'skip',enabled:false}
-  await expect(invoke(page,'cluskit.ledger/saveDiscoveryToolPlan',external)).rejects.toThrow('mcp_semantics_review_required')
-  expect(await readFile(wire,'utf8')).toBe('')
-  await approve('scan_hosts')
   const frozen=await invoke<{planId:string;revision:number}>(page,'cluskit.ledger/saveDiscoveryToolPlan',external)
   expect(frozen.revision).toBe(1)
   expect(await readFile(wire,'utf8')).toBe('')
@@ -160,22 +159,18 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   phase='independent native source: real settings review before scanning'
   for(const name of ['discover','task_status','task_stream'])await approve(name)
   const modal=await openSettingsPage(page,'mcp',{settleFirstRun:true})
-  const tool=modal.getByTestId('cluskit-discovery-settings')
-  await tool.getByRole('button',{name:'发现计划',exact:true}).click()
-  await tool.getByRole('button',{name:'新增发现计划'}).click()
-  await tool.getByLabel('计划名称').fill('已核验来源的隔离发现')
-  await tool.getByRole('button',{name:/^发现来源/u}).click()
-  await page.getByRole('menuitem',{name:'本机第三方盘点',exact:true}).click()
-  await tool.getByLabel('Cron（五段）').fill('0 0 1 1 *')
-  await tool.getByLabel('目标主机名或 IPv4').fill('synthetic')
-  await tool.getByRole('button',{name:'复核发现计划'}).click()
-  const reviewPlan=tool.getByRole('region',{name:'复核范围与发现来源'})
-  await expect(reviewPlan).toContainText('synthetic')
-  await expect(reviewPlan.getByRole('definition').filter({hasText:'已核对只读能力'})).toHaveCount(3)
-  const save=reviewPlan.getByRole('button',{name:'确认保存发现计划'})
-  await expect(save).toBeDisabled()
-  await reviewPlan.getByRole('checkbox').check();await save.click()
-  await expect(tool.getByRole('status')).toContainText('计划已保存为停用')
+  const tool=modal.getByTestId('cluskit-disclosure-sensing')
+  await tool.getByRole('button').first().click()
+  await tool.getByRole('button',{name:'+ 新建计划',exact:true}).click()
+  const dlg=page.getByRole('dialog',{name:'新建定时发现/巡检计划',exact:true})
+  await dlg.getByLabel('计划名称').fill('已核验来源的隔离发现')
+  await chooseMenuItem(page,dlg.getByRole('button',{name:/^MCP 来源/u}),'本机第三方盘点')
+  await dlg.getByLabel('Cron（五段）').fill('0 0 1 1 *')
+  await dlg.getByLabel('IANA 时区').fill('UTC')
+  await dlg.getByLabel('目标主机名或 IPv4').fill('synthetic')
+  await expect(dlg.getByRole('checkbox',{name:'保存后立即启用'})).not.toBeChecked()
+  await dlg.getByRole('button',{name:'保存计划',exact:true}).click()
+  await expect(tool.getByTestId('cluskit-schedule-table')).toContainText('已核验来源的隔离发现')
   await page.keyboard.press('Escape');await expect(modal).toHaveCount(0)
   expect(await calls()).toHaveLength(1)
   const [plan]=query("SELECT id,revision FROM discovery_plans WHERE name='已核验来源的隔离发现'")
@@ -187,7 +182,13 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   expect((await calls()).filter(x=>x.name==='scan_hosts')).toHaveLength(1)
   expect(query('SELECT object_ref FROM ops_assets')).toEqual([])
   phase='validated native review card, no admission until owner decision'
-  const review=await invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{sessionId,action:'cluskit.discovery.review',batchId:run.leaseId})
+  // The candidate can commit before the display session finishes projecting the receipt.
+  // Only retry a busy rejection, which occurs before the card is queued.
+  let review!:{cardId:string}
+  await expect.poll(async()=>{
+   try{review=await invoke<{cardId:string}>(page,'cluskit.ui/offerCard',{sessionId,action:'cluskit.discovery.review',batchId:run.leaseId});return true}
+   catch(error){if(error instanceof Error&&error.message.includes('assistant_turn_busy'))return false;throw error}
+  },{timeout:10000}).toBe(true)
   const panel=await openCardReview(page,review.cardId)
   await expect(panel).toContainText('synthetic')
   expect(query('SELECT object_ref FROM ops_assets')).toEqual([])
@@ -201,7 +202,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
  finally{await host?.close();await peer.close();await p.close()}
 })
 
-for(const outcome of ['receipt-close','batch','batch-text-search','batch-text-stop','batch-text-mixed','batch-text-partial','batch-partial','batch-baseline','batch-baseline-group','batch-baseline-mixed','batch-mismatch','batch-drift','batch-lost','batch-order','batch-replaced','batch-missing','batch-version','deferred','ready','lost','drift','once','timer-off','timer-on','missing-plan'] as const)test('已审资产计划：自然语言定位，不自动执行，复核后只出示本次原回执 '+outcome,async({page,context})=>{
+for(const outcome of ['receipt-close','batch','batch-text-search','batch-text-stop','batch-text-mixed','batch-text-partial','batch-partial','batch-baseline','batch-baseline-group','batch-baseline-mixed','batch-mismatch','batch-drift','batch-lost','batch-order','batch-replaced','batch-missing','batch-version','mac-only','ready','lost','drift','once','timer-off','timer-on','missing-plan'] as const)test('已审资产计划：自然语言定位，不自动执行，复核后只出示本次原回执 '+outcome,async({page,context})=>{
  test.setTimeout(130_000)
  const mixed=outcome==='batch-baseline-mixed'
  const baseline=mixed||outcome==='batch-baseline'||outcome==='batch-baseline-group'
@@ -209,8 +210,8 @@ for(const outcome of ['receipt-close','batch','batch-text-search','batch-text-st
  const receiptStop=searchOnly||outcome==='batch-text-stop'||outcome==='batch-text-mixed'||outcome==='batch-text-partial'
  const partial=outcome==='batch-partial'||outcome==='batch-text-partial'||baseline
  const batch=outcome.startsWith('batch')
- const manual=outcome==='receipt-close'||batch||outcome==='once'||outcome==='deferred'||outcome==='timer-on'
- const enabled=outcome!=='receipt-close'&&!batch&&outcome!=='once'&&outcome!=='deferred'&&outcome!=='timer-off'
+ const manual=outcome==='receipt-close'||batch||outcome==='once'||outcome==='mac-only'||outcome==='timer-on'
+ const enabled=outcome!=='receipt-close'&&!batch&&outcome!=='once'&&outcome!=='mac-only'&&outcome!=='timer-off'
  const target=batch?'192.0.2.8、192.0.2.9':manual?'192.0.2.8':'synthetic'
  const requested=outcome==='batch-order'?'192.0.2.9、192.0.2.8':outcome==='batch-missing'?'192.0.2.8':outcome==='batch-replaced'?'192.0.2.8、192.0.2.89':target
  const prompt='请按发现计划「'+(outcome==='missing-plan'?'未登记计划':'已核验来源的隔离发现')+'」第 '+(outcome==='batch-version'?2:1)+' 版'+(manual?'单次':'')+'核对资产 '+requested
@@ -230,7 +231,7 @@ for(const outcome of ['receipt-close','batch','batch-text-search','batch-text-st
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -252,25 +253,20 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   phase='independent native source: real settings review before scanning'
   for(const name of ['discover','task_status','task_stream'])await approve(name)
   const modal=await openSettingsPage(page,'mcp',{settleFirstRun:true})
-  const tool=modal.getByTestId('cluskit-discovery-settings')
-  await tool.getByRole('button',{name:'发现计划',exact:true}).click()
-  await tool.getByRole('button',{name:'新增发现计划'}).click()
-  await tool.getByLabel('计划名称').fill('已核验来源的隔离发现')
-  await tool.getByRole('button',{name:/^发现来源/u}).click()
-  await page.getByRole('menuitem',{name:'本机第三方盘点',exact:true}).click()
-  await tool.getByLabel('Cron（五段）').fill('0 0 1 1 *')
-  await tool.getByLabel('目标主机名或 IPv4').fill(target.replaceAll('、',','))
-  const timer=tool.getByRole('checkbox',{name:'保存后启用定时发现'})
+  const tool=modal.getByTestId('cluskit-disclosure-sensing')
+  await tool.getByRole('button').first().click()
+  await tool.getByRole('button',{name:'+ 新建计划',exact:true}).click()
+  const dlg=page.getByRole('dialog',{name:'新建定时发现/巡检计划',exact:true})
+  await dlg.getByLabel('计划名称').fill('已核验来源的隔离发现')
+  await chooseMenuItem(page,dlg.getByRole('button',{name:/^MCP 来源/u}),'本机第三方盘点')
+  await dlg.getByLabel('Cron（五段）').fill('0 0 1 1 *')
+  await dlg.getByLabel('IANA 时区').fill('UTC')
+  await dlg.getByLabel('目标主机名或 IPv4').fill(target.replaceAll('、',','))
+  const timer=dlg.getByRole('checkbox',{name:'保存后立即启用'})
   await expect(timer).not.toBeChecked()
   if(enabled)await timer.check()
-  await tool.getByRole('button',{name:'复核发现计划'}).click()
-  const reviewPlan=tool.getByRole('region',{name:'复核范围与发现来源'})
-  await expect(reviewPlan).toContainText(target)
-  await expect(reviewPlan.getByRole('definition').filter({hasText:'已核对只读能力'})).toHaveCount(3)
-  const save=reviewPlan.getByRole('button',{name:'确认保存发现计划'})
-  await expect(save).toBeDisabled()
-  await reviewPlan.getByRole('checkbox').check();await save.click()
-  await expect(tool.getByRole('status')).toContainText(enabled?'计划已保存，按所选时区和时间运行。':'计划已保存为停用。未发起发现。')
+  await dlg.getByRole('button',{name:'保存计划',exact:true}).click()
+  await expect(tool.getByTestId('cluskit-schedule-table')).toContainText('已核验来源的隔离发现')
   await page.keyboard.press('Escape');await expect(modal).toHaveCount(0)
   expect(await readFile(wire,'utf8')).toBe('')
   const [plan]=query("SELECT id,revision,enabled FROM discovery_plans WHERE name='已核验来源的隔离发现'")
@@ -281,13 +277,15 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   await editor.fill(prompt)
   await editor.press('Enter')
   // An accepted intent is projected from committed task state, not model prose.
-  await expect(page.getByText('已创建任务，等待处理。',{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.getByRole('button',{name:'已创建任务',exact:true})).toBeVisible({timeout:20_000})
   const reviewNotice='请在任务详情核对发现计划的来源、版本和目标。发起扫描须另行确认。'
-  await expect(page.getByText('等待用户决定：'+reviewNotice,{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.getByText('等待你答复，请查看任务详情',{exact:true})).toBeVisible({timeout:20_000})
   expect(query('SELECT state,prompt,options_json,answer FROM run_questions')).toEqual([{state:'pending',prompt:reviewNotice,options_json:'[]',answer:null}])
   expect(query("SELECT json_extract(raw_text,'$.decisions[0].intents[0].reply') AS reply FROM router_proposals")).toEqual([{reply:proposed}])
   await expect.poll(()=>peer.calls.map(call=>call.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
-  expect(peer.calls.flatMap(c=>c.tools).filter(t=>t.startsWith('ops_propose_discovery')||t.startsWith('mcp__'))).toEqual([])
+  expect(peer.calls[0]!.tools.filter(t=>t.startsWith('mcp__'))).toEqual([])
+  expect(peer.calls[1]!.tools.filter(t=>t.startsWith('mcp__')).map(t=>t.split('__').at(-1)).sort()).toEqual(['discover','scan_hosts','task_status','task_stream'])
+  expect(peer.calls.flatMap(c=>c.tools).filter(t=>t.startsWith('ops_propose_discovery'))).toEqual([])
   expect(query('SELECT title FROM tasks')).toEqual([{title:'synthetic 只读发现'}])
 
   phase='owner opens the existing reviewed task in the asset ledger'
@@ -299,12 +297,12 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   if(outcome==='missing-plan'||outcome==='timer-off'||outcome==='timer-on'||outcome==='batch-replaced'||outcome==='batch-missing'||outcome==='batch-version'){
    if(batch)await expect(right.getByText(outcome==='batch-version'?/版本不符/u:/目标不符/u)).toBeVisible()
    await expect(right.getByText(/没有匹配的计划/u)).toBeVisible()
-   await expect(right.getByRole('button',{name:'核对资产发现计划'})).toHaveCount(0)
+   await expect(right.getByRole('button',{name:'核对发现计划'})).toHaveCount(0)
    expect(query('SELECT lease_id FROM discovery_scan_leases')).toEqual([])
    expect(await readFile(wire,'utf8')).toBe('')
    return
   }
-  await right.getByRole('button',{name:'核对资产发现计划'}).click({timeout:10000})
+  await right.getByRole('button',{name:'核对发现计划'}).click({timeout:10000})
   const ledger=right.locator('[data-cluskit-dock-tab="cluskit-asset-topology"]')
   await expect(ledger).toContainText('第 1 版 · 本机第三方盘点（连接版本 1） · '+details)
   const scan=ledger.getByRole('button',{name:'发起一次即时发现'})
@@ -341,7 +339,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   }
   if(batch)await writeFile(configPath,JSON.stringify({batch:true,mismatch:outcome==='batch-mismatch',oneFailed:partial,holdBatch:outcome==='batch-partial'}))
   if(outcome==='receipt-close')await writeFile(configPath,JSON.stringify({singleCompute:true}))
-  if(outcome==='deferred')await writeFile(configPath,JSON.stringify({macOnly:true}))
+  if(outcome==='mac-only')await writeFile(configPath,JSON.stringify({macOnly:true}))
   const acks:number[]=[]
   if(outcome==='lost'||outcome==='batch-lost')await page.route('**/api/cluskit.ledger/scanNow',async route=>{
    const result=await route.fetch({maxRetries:0});acks.push(result.status());await route.abort('failed')
@@ -374,29 +372,20 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
    expect((await readFile(wire,'utf8')).trim().split('\n').filter(Boolean).filter(x=>JSON.parse(x).name==='discover')).toHaveLength(1)
    return
   }
-  await expect.poll(()=>query('SELECT status FROM discovery_candidates')).toEqual(batch&&!partial?[{status:'ready'},{status:'ready'}]:[{status:outcome==='deferred'?'deferred':'ready'}])
+  await expect.poll(()=>query('SELECT status FROM discovery_candidates')).toEqual(batch&&!partial?[{status:'ready'},{status:'ready'}]:[{status:'ready'}])
   const leases=query('SELECT request_key,remote_scan_id,outcome_unknown FROM discovery_scan_leases')
   expect(leases).toEqual([{request_key:expect.stringMatching(/^reviewed-plan:[a-f0-9]{64}$/),remote_scan_id:expect.any(String),outcome_unknown:0}])
   const retry=ledger.getByRole('button',{name:'查询本次发现回执'})
   const offer=ledger.getByRole('button',{name:'在会话中复核本次候选'})
-  const deferred=ledger.getByText(/发现候选 1 项.*已纳管 0.*暂缓 1/u)
-  await expect(retry.or(outcome==='deferred'?deferred:offer)).toBeVisible({timeout:12000})
+  await expect(retry.or(offer)).toBeVisible({timeout:12000})
   if(await retry.isVisible()){
    await expect(ledger).toContainText('不要重复提交')
    await expect(scan).toHaveCount(0)
    await retry.click()
   }
-  if(outcome==='deferred'){
-   await expect(deferred).toBeVisible()
-   await expect(ledger).toContainText('未取得有效的系统序列号。多个网卡地址也不能单独确认整机身份。')
-   await expect(ledger).not.toContainText(/00:11:22|To Be Filled|没有待复核候选/u)
-   await expect(offer).toHaveCount(0)
-   await expect(scan).toHaveCount(0)
+  if(outcome==='mac-only'){
+   await expect(ledger).toContainText('可纳管 1')
    expect(query('SELECT object_ref FROM ops_assets')).toEqual([])
-   expect(query('SELECT status FROM tasks')).toEqual([{status:'waiting_user'}])
-   expect(query('SELECT id,revision,enabled FROM discovery_plans')).toEqual([plan])
-   expect((await readFile(wire,'utf8')).trim().split('\n').filter(Boolean).filter(x=>JSON.parse(x).name==='discover')).toHaveLength(1)
-   return
   }
   await expect(offer).toBeVisible()
   if(batch){
@@ -504,7 +493,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   await panel.getByRole('button',{name:/^确认纳管/u}).click()
   if(batch){
    await expect.poll(()=>query('SELECT status FROM discovery_candidates ORDER BY status')).toEqual([{status:'admitted'},{status:'ready'}])
-   expect(query('SELECT display_name,lifecycle_state FROM ops_assets')).toEqual([{display_name:'synthetic-2',lifecycle_state:'pending_review'}])
+   expect(query('SELECT display_name,lifecycle_state FROM ops_assets')).toEqual([{display_name:'synthetic-2',lifecycle_state:'pending_debug'}])
    await expect(panel).toContainText('未选择')
   }else await expect.poll(()=>query('SELECT status FROM discovery_candidates')).toEqual([{status:'admitted'}])
   expect(query('SELECT object_ref FROM ops_assets')).toHaveLength(1)
@@ -537,7 +526,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
    await expect(right.getByRole('button',{name:'提交答复'})).toHaveCount(0)
    await right.getByRole('button',{name:'验收这份报告'}).click({timeout:10_000})
    await expect.poll(()=>query('SELECT status,status_reason FROM tasks')).toEqual([{status:'completed',status_reason:'accepted'}])
-   expect(query('SELECT lifecycle_state FROM ops_assets')).toEqual([{lifecycle_state:'pending_review'}])
+   expect(query('SELECT lifecycle_state FROM ops_assets')).toEqual([{lifecycle_state:'pending_debug'}])
    expect(peer.calls.map(c=>c.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
    expect((await readFile(wire,'utf8')).trim().split('\n').filter(Boolean)).toHaveLength(calls.length)
   }

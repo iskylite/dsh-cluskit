@@ -78,7 +78,9 @@ it.each(['direct','direct-other','direct-revoked','natural','natural-revoked','n
   const {objectRef}=identity.admitBatch({batchId,previewDigest:identity.previewBatch(batchId).previewDigest,requestKey:'admit'}).items[0]!
   if(!objectRef)throw Error('missing asset')
   if(mode!=='unmanaged'){
-   new Lifecycle(db).apply({objectRef,targetState:'pending_debug',reason:'Synthetic identity test',requestKey:'verified',expectedRevision:1,expectedGeneration:1})
+   const state=db.readTx((d:any)=>d.prepare('SELECT lifecycle_state FROM ops_assets WHERE object_ref=?').get(objectRef)?.lifecycle_state)
+   if(state!=='pending_debug')new Lifecycle(db).apply({objectRef,targetState:'pending_debug',reason:'Synthetic identity test',requestKey:'verified',expectedRevision:1,expectedGeneration:1})
+   expect(state??'pending_debug').toBe('pending_debug')
    const found=db.readTx((d:any)=>inventoryNodeIn(d,db.actionAuthority,'p2c5',conn.connectionId,conn.revision,Date.now()))
    expect(found).toMatchObject({objectRef,address:ip})
   }
@@ -148,12 +150,12 @@ it.each(['direct','direct-other','direct-revoked','natural','natural-revoked','n
    expect(db.readTx((d:any)=>d.prepare("SELECT count(*) n FROM ops_operations").get().n)).toBe(0)
    expect(db.readTx((d:any)=>d.prepare("SELECT DISTINCT tool_name FROM mcp_connection_calls").all())).toEqual(mode==='direct'?[{tool_name:'bench_info'}]:[])
   }
-  if(['direct','natural','ok','mismatch','contradiction','partial','drop'].includes(mode)){
+  if(['direct','natural','ok','unreviewed','unmanaged','drift','mismatch','contradiction','partial','drop'].includes(mode)){
    expect(reads,JSON.stringify(report)).toEqual([{name:'bench_info',args:{nodes:ip,protocol:'ssh',device:'dcu',sync:true}}])
    const receipt=db.readTx((tx:any)=>tx.prepare("SELECT * FROM mcp_connection_calls WHERE tool_name='bench_info'").get())
    expect(receipt.archive_rel_path).toBeTruthy()
    expect(report.evidenceRefs).toEqual(['mcp_call:'+receipt.call_id])
-   if(mode==='ok'||mode==='natural'||mode==='direct'){
+   if(mode==='ok'||mode==='natural'||mode==='direct'||mode==='unreviewed'||mode==='unmanaged'||mode==='drift'){
     expect(report.kind).toBe('ready')
     expect(report.summary).toContain('p2c5：DCU 型号 BW1300_LC，共 4 张')
    }else{

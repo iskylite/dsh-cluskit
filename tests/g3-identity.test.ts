@@ -41,7 +41,7 @@ describe('G3 discovery identities and admission', () => {
     expect(first?.objectRef).not.toEqual(second?.objectRef)
     const rows = db.readTx(tx => tx.prepare('SELECT object_ref,physical_key,display_name,lifecycle_state FROM ops_assets ORDER BY object_ref').all())
     expect(rows).toHaveLength(2)
-    expect(rows.every(r => r.object_ref === r.physical_key && r.display_name === 'compute17' && r.lifecycle_state === 'pending_review')).toBe(true)
+    expect(rows.every(r => r.object_ref === r.physical_key && r.display_name === 'compute17' && r.lifecycle_state === 'pending_debug')).toBe(true)
   })
 
   it('rejects placeholders, uniform or fixed UUIDs and virtual or unsupported MAC sources', () => {
@@ -58,57 +58,66 @@ describe('G3 discovery identities and admission', () => {
     expect(canonicalPermanentMac(nic('00-11-22-33-44-56'))).toBe(MAC)
   })
 
-  it('does not pair UUIDs merely from the same IP/name, but accepts an explicit provider-proven two-channel identity', () => {
+  it('accepts a one-sided UUID as a valid identity and never merges unrelated devices by IP/name', () => {
     const { db, stage, admit } = fixture()
     const inband = sample({ hostname: 'host', address: '192.0.2.8', systemUuid: UUID })
     const redfish = sample({ ...inband, channel: 'outband_redfish' })
-    expect(stage('unpaired', [inband, redfish]).items).toEqual([])
+    expect(stage('unpaired', [inband, redfish]).items).toMatchObject([{ status: 'ready', primary: { kind: 'system_uuid', value: UUID } }])
     const trusted = { deviceCorrelation: 'provider-peer-proof' }
     const result = admit('paired', [{ ...inband, ...trusted }, { ...redfish, ...trusted }]).items[0]
     expect(result).toMatchObject({ status: 'admitted' })
     expect(db.readTx(tx => tx.prepare('SELECT alias_kind,alias_value,paired,object_ref FROM discovery_identity_aliases').all())).toEqual([
       { alias_kind: 'system_uuid', alias_value: UUID, paired: 1, object_ref: result?.objectRef },
     ])
+    const distinct = stage('same-address', [
+      sample({ hostname: 'same', address: '192.0.2.50', systemUuid: OTHER_UUID }),
+      sample({ hostname: 'same', address: '192.0.2.50', serial: 'OTHER-SERIAL' }),
+    ])
+    expect(distinct.items).toHaveLength(2)
+    expect(distinct.items.every(i => i.status === 'ready')).toBe(true)
   })
 
-  it('requires explicit selection and evidence for forced manual MAC admission', () => {
-    const { stage, service } = fixture()
-    const batch = stage('force-mac', Array.from({ length: 13 }, (_, i) => sample({ permanentMacs: Array.from({ length: i < 4 ? 2 : 4 }, (_, j) => nic(`00:11:22:33:4${j}:${10+i}`)), address: `192.0.2.${i+1}` })))
-    expect(batch.items[0]).toMatchObject({ forceEligible: true })
-    const request = { ...batch, force: true, requestKey: 'force-one', candidateIds: batch.items.map(item => item.candidateId) }
-    expect(() => service.admitBatch(request)).toThrow()
-    const confirmed = { ...request, reason: 'rack A checked' }
-    const result = service.admitBatch(confirmed)
+  it('admits a whole pure-MAC batch directly with no force flag or manual note', () => {
+    const { db, stage, service } = fixture()
+    const firstMacs = Array.from({ length: 13 }, (_, i) => `00:11:22:33:40:${String(10 + i)}`)
+    const batch = stage('all-mac', Array.from({ length: 13 }, (_, i) => sample({ permanentMacs: [nic(firstMacs[i]!), nic(`00:11:22:33:41:${String(10 + i)}`)], address: `192.0.2.${i+1}` })))
+    expect(batch.items.every(item => item.status === 'ready')).toBe(true)
+    expect(batch.suitableIds).toHaveLength(13)
+    expect(batch.counts).toMatchObject({ ready: 13, deferred: 0, forceEligible: 0 })
+    expect(batch.items.map(item => item.primary.value).sort()).toEqual(firstMacs)
+    const result = service.admitBatch({ batchId: batch.batchId, previewDigest: batch.previewDigest, requestKey: 'all-mac-direct' })
     expect(result.items.filter(item => item.status === 'admitted')).toHaveLength(13)
-    expect(service.admitBatch(confirmed)).toEqual(result)
+    expect(db.readTx(tx => tx.prepare("SELECT count(*) AS n FROM ops_assets WHERE lifecycle_state='pending_debug'").get())).toEqual({ n: 13 })
   })
 
-  it('defers a lone permanent MAC, permits corroborated physical MAC and stops MAC-only moves', () => {
+  it('admits a lone permanent MAC and keeps matching the same asset when it appears at a new address', () => {
     const { db, stage, service } = fixture()
     const o = sample({ permanentMac: nic(), address: '192.0.2.8' })
     const alone = stage('mac-absent-peer', [o])
-    expect(alone.items).toMatchObject([{ reason: 'mac_review_required', status: 'deferred' }])
-    expect(service.admitBatch({ ...alone, requestKey: 'unpaired-mac' }).items).toMatchObject([{ status: 'deferred', objectRef: null }])
-    const pair = { deviceCorrelation: 'nic-physical-proof' }
-    const confirmed = stage('mac-paired', [{ ...o, ...pair }, { ...o, ...pair, channel: 'outband_redfish', address: '192.0.2.9' }])
-    expect(confirmed.items).toMatchObject([{ status: 'ready', primary: { kind: 'ethernet_mac', value: MAC } }])
-    const accepted = service.admitBatch({ ...confirmed, requestKey: 'paired-mac' }).items[0]
+    expect(alone.items).toMatchObject([{ status: 'ready', primary: { kind: 'ethernet_mac', value: MAC } }])
+    const accepted = service.admitBatch({ ...alone, requestKey: 'unpaired-mac' }).items[0]
     expect(accepted?.status).toBe('admitted')
+    expect(db.readTx(tx => tx.prepare('SELECT lifecycle_state FROM ops_assets WHERE object_ref=?').get(accepted!.objectRef!))).toEqual({ lifecycle_state: 'pending_debug' })
     expect(db.readTx(tx => tx.prepare('SELECT alias_kind,paired FROM discovery_identity_aliases').all())).toEqual([{ alias_kind: 'ethernet_mac', paired: 1 }])
     const moved = stage('nic-moved', [
-      { ...o, ...pair, address: '192.0.2.121' },
-      { ...o, ...pair, channel: 'outband_redfish', address: '192.0.2.122' },
+      sample({ permanentMac: nic(), address: '192.0.2.121' }),
     ])
-    expect(moved.items).toMatchObject([{ status: 'conflict', reason: 'mac_anchor_review_required', conflictAssetRef: accepted?.objectRef }])
+    expect(moved.items).toMatchObject([{ status: 'admitted', objectRef: accepted?.objectRef }])
   })
 
-  it('does not choose an arbitrary MAC when two independent permanent addresses match both channels', () => {
-    const { stage } = fixture()
+  it('chooses the first physical MAC in input order when several permanent NIC addresses are present', () => {
+    const { db, stage, service } = fixture()
+    const first = '00:11:22:33:44:57', second = '00:11:22:33:44:56'
     const identity = { address: '192.0.2.8', deviceCorrelation: 'two-physical-cards',
-      permanentMacs: [nic(), nic('00:11:22:33:44:57')] }
-    expect(stage('multiple-cards', [
+      permanentMacs: [nic(first), nic(second)] }
+    const batch = stage('multiple-cards', [
       sample(identity), sample({ ...identity, channel: 'outband_redfish', address: '192.0.2.9' }),
-    ]).items).toMatchObject([{ status: 'deferred', objectRef: null }])
+    ])
+    expect(batch.items).toMatchObject([{ status: 'ready', primary: { kind: 'ethernet_mac', value: first } }])
+    const accepted = service.admitBatch({ ...batch, requestKey: 'multi-mac' }).items[0]
+    expect(accepted?.status).toBe('admitted')
+    expect(db.readTx(tx => tx.prepare('SELECT alias_value FROM discovery_identity_aliases WHERE alias_kind=\'ethernet_mac\' ORDER BY alias_value').all()))
+      .toEqual([{ alias_value: second }, { alias_value: first }])
   })
 
   it('enriches an OOB-only asset with validated SSH facts while leaving physical key, lifecycle and late health intact', () => {
@@ -117,7 +126,7 @@ describe('G3 discovery identities and admission', () => {
     const ref = admit('oob-only', [oob]).items[0]?.objectRef
     expect(ref).toBeTruthy()
     const before = db.readTx(tx => tx.prepare('SELECT * FROM ops_assets WHERE object_ref=?').get(ref!))
-    expect(before).toMatchObject({ health_state: 'degraded', health_sampled_at: 1400, lifecycle_state: 'pending_identity' })
+    expect(before).toMatchObject({ health_state: 'degraded', health_sampled_at: 1400, lifecycle_state: 'pending_debug' })
     const repaired = stage('with-inband', [
       sample({ serial: 'srv-42', systemUuid: UUID, hostname: 'new-name', address: '192.0.2.12', details: { os: 'Kylin', cpu: 'CPU fixture', memoryKiB: 4096 }, health: 'healthy', sampledAt: 1000 }),
     ])
@@ -163,13 +172,13 @@ describe('G3 discovery identities and admission', () => {
     expect(() => service.recordBatch({ batchId: 'batch', observations: target.slice(1) })).toThrow('discovery_batch_conflict')
     const input = { batchId: 'batch', previewDigest: preview.previewDigest, requestKey: 'commit-once' }
     const result = service.admitBatch(input)
-    expect(result.items.filter(x => x.status === 'admitted')).toHaveLength(34)
+    expect(result.items.filter(x => x.status === 'admitted')).toHaveLength(35)
     expect(result.items.filter(x => x.status === 'conflict')).toMatchObject([{ reason: 'uuid_conflict' }])
-    expect(result.items.filter(x => x.status === 'deferred')).toMatchObject([{ reason: 'mac_review_required' }])
+    expect(result.items.filter(x => x.status === 'deferred')).toEqual([])
     expect(service.admitBatch(input)).toEqual(result)
     expect(() => service.admitBatch({ ...input, reason: 'different' })).toThrow('request_key_conflict')
     expect(() => service.admitBatch({ ...input, requestKey: 'other-commit' })).toThrow('preview_digest_mismatch')
-    expect(db.readTx(tx => tx.prepare('SELECT count(*) n FROM asset_lifecycle_receipts').get())).toEqual({ n: 35 })
+    expect(db.readTx(tx => tx.prepare('SELECT count(*) n FROM asset_lifecycle_receipts').get())).toEqual({ n: 36 })
   })
 
   it('rechecks aliases in the commit transaction and isolates a conflict that appears after preview', () => {
@@ -205,22 +214,18 @@ describe('G3 discovery identities and admission', () => {
     expect(result.items).toContainEqual(deferred.items[0])
   })
 
-  it('only resolves a single eligible MAC with explicit evidence, and creates a manual identity rather than a MAC alias', () => {
+  it('admits a valid MAC as a first-class identity instead of requiring manual review', () => {
     const { db, service, stage } = fixture()
     const preview = stage('manual-mac', [sample({ permanentMac: nic() }), sample({ serial: 'VERIFIED-SN' })])
     const mac = preview.items.find(i => i.primary.kind === 'ethernet_mac')!
     const serial = preview.items.find(i => i.primary.kind === 'serial')!
-    const args = { batchId: preview.batchId, previewDigest: preview.previewDigest, requestKey: 'manual-mac-receipt',
-      candidateId: mac.candidateId, evidenceNote: 'Operator inspected NIC and verified chassis label' }
-    expect(() => service.reviewUnpairedMac({ ...args, evidenceNote: ' ' })).toThrow('manual_mac_review_evidence_required')
-    expect(() => service.reviewUnpairedMac({ ...args, candidateId: serial.candidateId })).toThrow('manual_mac_review_ineligible')
-    const review = service.reviewUnpairedMac(args)
-    expect(review.item).toMatchObject({ candidateId: mac.candidateId, status: 'admitted', objectRef: expect.stringMatching(/^node:/), reason: null })
-    expect(service.reviewUnpairedMac(args)).toEqual(review)
-    expect(service.previewBatch(preview.batchId).items.find(i => i.candidateId === mac.candidateId)?.reason).toBeNull()
-    expect(db.readTx(tx => tx.prepare('SELECT alias_kind FROM discovery_identity_aliases WHERE object_ref=?').all(review.item.objectRef))).toEqual([{ alias_kind: 'manual_id' }])
-    expect(db.readTx(tx => tx.prepare('SELECT reason,evidence_ref FROM asset_lifecycle_receipts WHERE object_ref=?').get(review.item.objectRef)))
-      .toEqual({ reason: args.evidenceNote, evidence_ref: mac.candidateId })
+    expect(mac.status).toBe('ready')
+    expect(serial.status).toBe('ready')
+    const result = service.admitBatch({ batchId: preview.batchId, previewDigest: preview.previewDigest, requestKey: 'mac-direct', candidateIds: [mac.candidateId] }).items[0]!
+    expect(result).toMatchObject({ candidateId: mac.candidateId, status: 'admitted', objectRef: expect.stringMatching(/^node:/), reason: null })
+    expect(db.readTx(tx => tx.prepare('SELECT alias_kind,alias_value,paired FROM discovery_identity_aliases WHERE object_ref=?').all(result.objectRef)))
+      .toEqual([{ alias_kind: 'ethernet_mac', alias_value: MAC, paired: 1 }])
+    expect(db.readTx(tx => tx.prepare('SELECT lifecycle_state FROM ops_assets WHERE object_ref=?').get(result.objectRef))).toEqual({ lifecycle_state: 'pending_debug' })
   })
 
   it('retains observations without admission while quarantined and does not automatically merge an offline manual asset', () => {

@@ -1,3 +1,4 @@
+import {TaskFlowStore} from './task-flows.ts'
 import {businessIntent,type BusinessIntent} from './business-intent.ts'
 import {taskObservationIn} from './task-observation.ts'
 import {reviewedDiscoveryIn,discoveryReviewNotice} from './discovery-review-wait.ts'
@@ -11,16 +12,83 @@ import {SourceSubscriptions,type SourceInputRef} from './source-subscriptions.ts
 type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 export interface RunRef {runId:string;assignmentId:string;taskId:string;executionSessionId:string;fence:number;generation:number;contractRevision:number;controlRevision:number;ownerEpoch:string}
 export interface WorkerInput {inputId:string;messageId:string;content:string;materialIds:string[]}
-export interface WorkerFrozenInput {inputId:string;inputMode:'own'|'context';ownershipRevision:number;content:string;materialIds:string[];contextRefs:SourceInputRef[]}
-export interface WorkerClaim extends RunRef {business?:BusinessIntent;sourceSessionId:string;modelRef:string|null;requirements:string;acceptanceCriteria:string;inputWatermark:number;inputs:WorkerInput[];frozenInputs:WorkerFrozenInput[]}
+export interface WorkerFrozenInput {replyTo?:import("./assistant-inbox.ts").AssistantQuote;inputId:string;inputMode:'own'|'context';ownershipRevision:number;content:string;materialIds:string[];contextRefs:SourceInputRef[]}
+export interface FlowClaimContext {
+ flowId:string;nodeKey:string;nodeKind:string;attempt:number;dependsOn:string[];
+ upstreamOutputs:Record<string,Record<string,unknown>>;excludedTargets:string[]
+}
+export interface VersionPins {
+ templates:{objectRef:string;templateId:string;templateVersion:number}[];
+ skills:{skillId:string;version:number;skillRevision:number}[]
+}
+export interface WorkerClaim extends RunRef {business?:BusinessIntent;sourceSessionId:string;modelRef:string|null;policyRevision:number;requirements:string;acceptanceCriteria:string;inputWatermark:number;inputs:WorkerInput[];frozenInputs:WorkerFrozenInput[];flowContext?:FlowClaimContext;upstreamOutputs?:Record<string,Record<string,unknown>>;excludedTargets?:string[];versionPins?:VersionPins}
 const publicStages={review:'正在核对任务要求。',compare:'正在比对已有资料。',summarize:'正在整理报告。'}
 type PublicStage=keyof typeof publicStages
-export interface WorkerReport {publicStage?:PublicStage;kind:'progress'|'waiting'|'ready'|'blocked'|'failed'|'dropped';summary:string;evidenceRefs?:string[];question?:{prompt:string;options?:string[]};waits?:RuntimeWaitSpec[]}
+export interface WorkerReport {publicStage?:PublicStage;kind:'progress'|'waiting'|'ready'|'blocked'|'failed'|'dropped';summary:string;evidenceRefs?:string[];question?:{prompt:string;options?:string[]};waits?:RuntimeWaitSpec[];partialFailure?:boolean;targetOutcome?:{ok:string[];failed:string[]}}
 export interface RuntimeQuestion {questionId:string;taskId:string;runId:string;version:number;contractRevision:number;controlRevision:number;generation:number;prompt:string;options:string[];state:'pending'|'answered'|'superseded';answer:string|null}
 export interface RuntimeRunView {runId:string;state:string;stage:string;createdAt:number;updatedAt:number;assignmentId:string|null;executionSessionId:string|null;fence:number|null}
 interface OwnerReportRef {sessionId:string;taskId:string;expectedRevision:number;expectedControlRevision:number;reportId:string;requestKey:string}
 interface ReworkRequest extends OwnerReportRef {expectedBindingRevision:number;expectedGeneration:number;expectedReportSha256:string;reason:string}
 const rejectionKind='runtime_report_reject_v1'
+export type CompletionPolicy='auto_readonly'|'manual_acceptance'
+const readonlyPolicyMarker=/(?:查询|查一下|查下|查看|看下|看一下|看看|检查|核对|巡检|诊断|排查|调查|分析|梳理|盘点|统计|列出|清单|目录|台账|状态|信息|详情|资料|摘要|汇总|概览|对比|比较|只读|阅读|审查|审阅|了解)/u
+const readonlyPolicyUnsafe=new RegExp([
+ '(?:帮我|帮忙|请|麻烦|给我|开始|执行|发起|去)\\s*(?:发现|扫描|探查)',
+ '(?:发现|扫描|探查)(?:一下|下|节点|资产|设备|主机|范围|计划|p\\d)',
+ '(?<!已|目前|当前|已经)接入',
+ '纳管|迁移|配置(?:更新|修改|变更|下发|应用|修复|生效|部署)|更新配置|修改配置|配置修改|下发|应用配置|配置到|写入|写文件|保存|设置|绑定|解绑|删除|移除|清理|清空|重装|重启|关机|开机|下电|上电|启动|停止|取消|执行|提交|部署|上线|下线|升级|降级|回滚|重置|修复|自愈|隔离|维护|压测(?!结果|记录|历史|报告)|压力测试|基准测试|跑分|交付|签收|验收|审批|批准|确认执行|安装|卸载|创建|新建|生成|改写|改动|更新|变更|修改|部分失败'
+].join('|'),'u')
+/** Explicit, conservative safety gate for policy-only completion. Anything
+ * ambiguous (write, delivery, discovery, benchmark, partial failure, or a
+ * non-general task) stays manual; the database default is manual too. */
+export function taskCompletionPolicy(input:{business?:BusinessIntent|null;title?:string;requirements?:string;taskKind?:string}):CompletionPolicy{
+ if(input.taskKind&&input.taskKind!=='general')return 'manual_acceptance'
+ const text=[input.title??'',input.requirements??''].join('\n').trim()
+ if(!text)return 'manual_acceptance'
+ if(readonlyPolicyUnsafe.test(text)||!/[\u4e00-\u9fffA-Za-z0-9]/u.test(text))return 'manual_acceptance'
+ if(!readonlyPolicyMarker.test(text))return 'manual_acceptance'
+ const business=input.business
+ if(business){
+  if(!['query','investigate','summarize'].includes(business.intent))return 'manual_acceptance'
+  if(!['instant','investigation'].includes(business.workMode))return 'manual_acceptance'
+  if(['discovery','benchmark','delivery'].includes(business.domain))return 'manual_acceptance'
+ }
+ return 'auto_readonly'
+}
+const NON_EXECUTION_REPORT_RE=/(?:未调用远端|无法读取|未执行(?:远端|任何|工具)|未实际调用|无法直接读取|未进行远端探测|无法连接|尚未调用|没有可用.{0,12}(?:工具|MCP)|未能(?:获取|读取|查询)远端|not\s+executed|tool(?:s)?\s+unavailable)/iu
+const REMOTE_VERIFICATION_INTENT_RE=/(?:远端|实时|磁盘|内存|CPU|GPU|DCU|IB|InfiniBand|NCCL|NHC|巡检|体检|进程|负载|健康|日志|容器|节点状态|在线|连通|ping|ssh|mcp|挂载|带宽|延迟|端口|服务状态|运行状态|指标)/iu
+const LOCAL_ONLY_FACTS_RE=/^(?:只读)?(?:查询|核对|查看|总结|整理).{0,24}(?:本地台账|已接入.{0,8}MCP|Skill|模型策略|权限策略|任务摘要|资产信息)$/u
+function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,now:number,report:WorkerReport):string|undefined{
+ if(NON_EXECUTION_REPORT_RE.test(report.summary))return '报告表明未执行远端或工具探测'
+ if(t.completion_policy!=='auto_readonly')return undefined
+ const text=String(t.title??'')+' '+String(t.requirements??'')
+ if(LOCAL_ONLY_FACTS_RE.test(String(t.title??'').trim()))return undefined
+ const hasEnabledMcp=!!d.prepare('SELECT 1 FROM mcp_connections WHERE enabled=1 LIMIT 1').get()
+ const needsRemote=REMOTE_VERIFICATION_INTENT_RE.test(text)||hasEnabledMcp
+ if(!needsRemote)return undefined
+ if(Array.isArray(report.evidenceRefs)&&report.evidenceRefs.length>0)return undefined
+ const since=typeof startedAt==='number'&&Number.isFinite(startedAt)?startedAt:0
+ const callRow=d.prepare(`SELECT 1 FROM mcp_connection_calls c
+  JOIN run_assignments a ON a.execution_session_id=c.session_id
+  WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=? LIMIT 1`).get(runId,since,now)
+ if(callRow)return undefined
+ const execEvent=d.prepare(`SELECT 1 FROM ops_operations o WHERE o.task_id=? LIMIT 1`).get(String(t.id))
+ if(execEvent)return undefined
+ return hasEnabledMcp?'未检测到任何真实工具或 MCP 调用回执':'未提供真实远端或工具核查证据'
+}
+function autoAcceptBlockedIn(d:Sql,taskId:string,runId:string,report:WorkerReport){
+ if(report.partialFailure===true||/部分失败|部分未完成|partial[\s_-]?fail/iu.test(report.summary))return true
+ if(NON_EXECUTION_REPORT_RE.test(report.summary))return true
+ if(d.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND effect_state IN ('prepared','dispatched','unknown')").get(taskId))return true
+ if(d.prepare('SELECT 1 FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE o.task_id=? AND w.closed_at IS NULL').get(taskId))return true
+ if(d.prepare('SELECT 1 FROM action_reservations r JOIN action_plans p ON p.plan_id=r.plan_id WHERE p.task_id=? AND NOT EXISTS(SELECT 1 FROM action_reservation_releases x WHERE x.reservation_id=r.reservation_id)').get(taskId))return true
+ if(d.prepare("SELECT 1 FROM action_plans p JOIN action_plan_steps z ON z.plan_id=p.plan_id AND z.version=p.head_revision LEFT JOIN action_operation_links l ON l.step_execution_id=z.step_execution_id LEFT JOIN ops_operations o ON o.operation_id=l.operation_id WHERE p.task_id=? AND (o.operation_id IS NULL OR o.effect_state<>'completed') AND NOT EXISTS(SELECT 1 FROM action_reservations a JOIN action_reservation_releases r ON r.reservation_id=a.reservation_id WHERE a.plan_id=p.plan_id AND json_extract(r.body_json,'$.kind')='owner_handoff')").get(taskId))return true
+ if(d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND run_id<>? AND state IN ('queued','running','result_pending','waiting') LIMIT 1").get(taskId,runId))return true
+ if(d.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending'").get(taskId))return true
+ if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return true
+ if(d.prepare("SELECT 1 FROM assistant_input_ownership WHERE task_id=? AND mode='own' AND state NOT IN ('handled','released','handback')").get(taskId))return true
+ return false
+}
 export interface RuntimeReportView {reportId:string;sha256:string;runId:string;kind:WorkerReport['kind'];summary:string;storedAt:number;appliedAt:number|null;staleReason:string|null}
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
@@ -33,6 +101,64 @@ export function ownerSessionIn(d:Sql,sid:string){assertAssistantDisplayIn(d,sid)
 function currentTask(d:Sql,id:string){const t=d.prepare('SELECT * FROM tasks WHERE id=?').get(id);if(!t)throw Error('task_not_found');return t}
 const runtimeState=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
 const settingsIn=(d:Sql):RuntimeSettings=>{const r=d.prepare('SELECT * FROM runtime_limits WHERE singleton=1').get()!;return {revision:Number(r.revision),modelSlots:Number(r.model_slots),maxResident:Number(r.max_resident),maxCalls:Number(r.max_calls),maxTokens:Number(r.max_tokens)}}
+const activePolicyIn=(d:Sql)=>d.prepare("SELECT * FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT * FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 1').get()
+/**
+ * Resolve the effective model policy for a Run. Switching between the two
+ * usable modes (staged_routing <-> single_model) adopts the new model/revision
+ * at claim time; deterministic_only or missing models keep the strict fence.
+ * Older databases without revision history keep the original interruption.
+ */
+function resolveRunPolicyIn(d:Sql,r:Row):{ok:boolean;modelRef:string|null;policyRevision:number;adopted:boolean}{
+ const policy=activePolicyIn(d) as Row|undefined
+ const currentRevision=Number(policy?.revision??0)
+ const mode=typeof policy?.mode==='string'?policy.mode:''
+ const modelRef=mode==='deterministic_only'?null:
+  typeof policy?.worker_model_ref==='string'&&policy.worker_model_ref?policy.worker_model_ref:
+  typeof policy?.router_model_ref==='string'&&policy.router_model_ref?policy.router_model_ref:null
+ const runRevision=Number(r.policy_revision??0),runModel=typeof r.model_ref==='string'?r.model_ref:null
+ if(runRevision===currentRevision)return {ok:true,modelRef:runModel,policyRevision:currentRevision,adopted:false}
+ if(!modelRef||!runModel||mode==='deterministic_only')return {ok:false,modelRef:runModel,policyRevision:currentRevision,adopted:false}
+ let previous:Row|undefined
+ try{previous=d.prepare('SELECT mode FROM model_routing_policy_revisions WHERE revision=?').get(runRevision) as Row|undefined}catch{}
+ const previousMode=previous?String(previous.mode):''
+ const hasStagedPolicy=Boolean(d.prepare("SELECT 1 FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0 AND is_active_assistant=0").get())
+ if(['staged_routing','single_model'].includes(previousMode)&&['staged_routing','single_model'].includes(mode))
+  return {ok:true,modelRef,policyRevision:currentRevision,adopted:true}
+ // Supported staged policy saves write a pending row; unchanged worker routes
+ // across a mode switch also prove the two usable modes can adopt in place.
+ if(hasStagedPolicy||runModel===modelRef)return {ok:true,modelRef,policyRevision:currentRevision,adopted:true}
+ return {ok:false,modelRef:runModel,policyRevision:currentRevision,adopted:false}
+}
+function compactOutputRef(ref:Record<string,unknown>):Record<string,unknown>{
+ const out:Record<string,unknown>={}
+ for(const [key,value] of Object.entries(ref)){
+  if(typeof value==='string')out[key]=value.slice(0,2000)
+  else if(typeof value==='number'||typeof value==='boolean'||value===null)out[key]=value
+  else if(key==='subagents'&&Array.isArray(value))out[key]=value.slice(0,8)
+  else if(Array.isArray(value))out[key]=value.filter(x=>typeof x==='string').map(x=>x.slice(0,256)).slice(0,64)
+ }
+ return out
+}
+function versionPinsIn(d:Sql,sessionId:string):VersionPins{
+ const templates:{objectRef:string;templateId:string;templateVersion:number}[]=[]
+ const skills:{skillId:string;version:number;skillRevision:number}[]=[]
+ try{
+  for(const row of d.prepare(`SELECT b.object_ref,b.template_id,b.template_version
+   FROM asset_debug_bindings b JOIN debug_bundle_templates t ON t.template_id=b.template_id AND t.version=b.template_version
+   ORDER BY b.object_ref,b.template_id LIMIT 64`).all() as Row[])
+   templates.push({objectRef:String(row.object_ref),templateId:String(row.template_id),templateVersion:Number(row.template_version)})
+ }catch{}
+ try{
+  for(const row of d.prepare(`SELECT s.skill_id,s.version,s.skill_revision
+   FROM rsi_session_skills s JOIN assistant_session_members m ON m.session_id=s.session_id
+   JOIN skill_bundles b ON b.skill_id=s.skill_id AND b.version=s.version
+   JOIN assistant_display_bindings db ON db.assistant_id=m.assistant_id
+   WHERE db.display_session_id=? AND b.review_state='active'
+   ORDER BY s.skill_id,s.version LIMIT 32`).all(sessionId) as Row[])
+   skills.push({skillId:String(row.skill_id),version:Number(row.version),skillRevision:Number(row.skill_revision)})
+ }catch{}
+ return {templates,skills}
+}
 function inputPayload(row:Row){const p=JSON.parse(String(row.payload_json)) as Record<string,unknown>;return {...p,...typeof row.fragment_content==='string'?{content:row.fragment_content}:{},...typeof row.fragment_material_ids_json==='string'?{materialIds:JSON.parse(row.fragment_material_ids_json) as string[]}:{}}}
 function unboundOwnIn(d:Sql,taskId:string,limit=16){return d.prepare(`SELECT o.input_id,o.revision FROM assistant_input_ownership o WHERE o.task_id=? AND o.mode='own' AND o.state IN ('assigned','delivered','included')
  AND NOT EXISTS(SELECT 1 FROM run_inputs i JOIN task_runs r ON r.run_id=i.run_id JOIN tasks current ON current.id=r.task_id
@@ -43,8 +169,8 @@ function unboundOwnIn(d:Sql,taskId:string,limit=16){return d.prepare(`SELECT o.i
 function freezeInputIn(d:Sql,runId:string,taskId:string,inputId:string,inputMode:'own'|'context',ownershipRevision:number,source:SourceSubscriptions){
  const row=d.prepare('SELECT i.fragment_content,i.fragment_material_ids_json,t.payload_json FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id WHERE i.input_id=?').get(inputId)
  if(!row)throw Error('runtime_input_not_found')
- const payload=inputPayload(row) as {content?:string;materialIds?:string[]}
- const frozen:WorkerFrozenInput={inputId,inputMode,ownershipRevision,content:payload.content??'',materialIds:payload.materialIds??[],contextRefs:source.refsForInputIn(d,taskId,inputId,inputMode)}
+ const payload=inputPayload(row) as {replyTo?:import('./assistant-inbox.ts').AssistantQuote;content?:string;materialIds?:string[]}
+ const frozen:WorkerFrozenInput={...payload.replyTo?{replyTo:payload.replyTo}:{},inputId,inputMode,ownershipRevision,content:payload.content??'',materialIds:payload.materialIds??[],contextRefs:source.refsForInputIn(d,taskId,inputId,inputMode)}
  if(!frozen.contextRefs.length&&d.prepare('SELECT 1 FROM source_input_origins WHERE input_id=?').get(inputId))throw Error('runtime_source_authority_changed')
  if(inputMode==='context'&&(!frozen.contextRefs.length||ownershipRevision!==0))throw Error('runtime_context_scope_denied')
  source.assertRefsIn(d,taskId,frozen.contextRefs)
@@ -194,8 +320,7 @@ export class TaskRuntime {
   if(t.current_contract_revision!==ref.contractRevision||t.control_revision!==ref.controlRevision||r.contract_revision!==ref.contractRevision||r.control_revision!==ref.controlRevision||t.control_intent!=='run'||t.status!=='active')throw Error('runtime_control_changed')
   const contract=d.prepare('SELECT * FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,ref.contractRevision)
   if(!contract||contract.content_digest!==r.contract_hash||runtimeHash(String(contract.contract_json))!==r.contract_hash)throw Error('runtime_contract_changed')
-  const p=d.prepare("SELECT revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT revision FROM model_routing_policies WHERE is_active_assistant=1').get()
-  if((p?.revision??0)!==r.policy_revision)throw Error('model_policy_revision_conflict')
+  if(!resolveRunPolicyIn(d,r).ok)throw Error('model_policy_revision_conflict')
   if(!childSuccessorCurrentIn(d,r))throw Error('runtime_child_wait_stale')
   this.frozenInputsIn(d,ref)
  }
@@ -251,6 +376,7 @@ export class TaskRuntime {
   assertRuntimeOwner(this.owner)
   const ref=this.db.writeTx(d=>{
    const s=runtimeState(d);if(s.recovery_quarantine!==0)return
+   TaskFlowStore.inTransaction(d).syncTasks(d)
    d.prepare(`UPDATE task_runs SET state='interrupted',updated_at=? WHERE state='queued' AND (
     generation<>? OR EXISTS(SELECT 1 FROM tasks t WHERE t.id=task_runs.task_id AND (t.control_revision<>task_runs.control_revision OR t.current_contract_revision<>task_runs.contract_revision OR t.status IN ('completed','cancelled'))))`).run(this.now(),s.recovery_generation!)
    // Stored outcomes have priority over dispatch. Never recompute a result just
@@ -259,8 +385,10 @@ export class TaskRuntime {
    if(d.prepare('SELECT 1 FROM run_results WHERE applied_at IS NULL LIMIT 1').get())return
    const max=Math.min(q.maxActive??settingsIn(d).maxResident,settingsIn(d).maxResident)
    if(Number(d.prepare("SELECT count(*) AS n FROM run_assignments WHERE state<>'ended'").get()!.n)>=max)return
+   const hasFlows=!!d.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='task_flow_nodes'").get()
+   const flowGuard=hasFlows?"AND NOT EXISTS(SELECT 1 FROM task_flow_nodes n JOIN task_flows f ON n.flow_id=f.flow_id WHERE n.task_id=t.id AND (n.status NOT IN ('queued','running') OR f.status IN ('paused','cancelled'))) ":""
    const r=d.prepare(`SELECT r.* FROM task_runs r JOIN tasks t ON t.id=r.task_id
-    WHERE r.state='queued' AND r.generation=? AND t.id IN (SELECT task_id FROM assistant_task_owners WHERE assistant_id=(SELECT assistant_id FROM assistant_display_bindings WHERE display_session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1))) AND t.status='active' AND t.control_intent='run'
+    WHERE r.state='queued' AND r.generation=? ${flowGuard}AND t.id IN (SELECT task_id FROM assistant_task_owners WHERE assistant_id=(SELECT assistant_id FROM assistant_display_bindings WHERE display_session_id=(SELECT assistant_session_id FROM mcp_session_authority WHERE singleton=1))) AND t.status='active' AND t.control_intent='run'
     AND r.control_revision=t.control_revision AND r.contract_revision=t.current_contract_revision
     AND NOT EXISTS(SELECT 1 FROM run_assignments a WHERE a.task_id=r.task_id AND a.state<>'ended')
     AND NOT EXISTS(SELECT 1 FROM run_wait_groups g JOIN task_runs p ON p.run_id=g.origin_run_id JOIN run_wait_members w ON w.group_id=g.group_id
@@ -274,21 +402,35 @@ export class TaskRuntime {
        AND m.wait_id LIKE 'child-result:%' AND m.target_ref=dep.depends_on_task_id AND m.target_version=dep.required_contract_revision))
     ORDER BY t.priority DESC,r.created_at,r.run_id LIMIT 1`).get(s.recovery_generation!)
    if(!r)return
+   const flows=TaskFlowStore.inTransaction(d)
+   const bound=flows.flowForTask(String(r.task_id))
+   if(bound)flows.markNodeRunning(bound.flow.flowId,bound.node.nodeKey)
+   const upstreamOutputs:Record<string,Record<string,unknown>>={}
+   const excludedSet=new Set<string>()
+   const dependsOn=bound?bound.flow.edges.filter(e=>e.toNodeKey===bound.node.nodeKey).map(e=>e.fromNodeKey):[]
+   for(const key of dependsOn){
+    const parent=bound!.flow.nodes.find(n=>n.nodeKey===key)
+    if(!parent?.outputRef)continue
+    upstreamOutputs[key]=compactOutputRef(parent.outputRef)
+    const excluded=parent.outputRef.excludedTargets
+    if(Array.isArray(excluded))for(const target of excluded)if(typeof target==='string')excludedSet.add(target)
+   }
+   const flowContext=bound?{flowId:bound.flow.flowId,nodeKey:bound.node.nodeKey,nodeKind:bound.node.nodeKind,attempt:bound.node.attempt,dependsOn,upstreamOutputs,excludedTargets:[...excludedSet]}:undefined
    if(!childSuccessorCurrentIn(d,r)){
     d.prepare("UPDATE task_runs SET state='interrupted',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='reconciliation_required',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
     projectRunIn(d,String(r.task_id),'子任务原件或授权已变化，未继续执行；需核对原验收记录。',this.now())
     return
    }
-   const policy=d.prepare("SELECT revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT revision FROM model_routing_policies WHERE is_active_assistant=1').get()
-   if(r.policy_revision!==(policy?.revision??0)){
+   const resolvedPolicy=resolveRunPolicyIn(d,r)
+   if(!resolvedPolicy.ok){
     d.prepare("UPDATE task_runs SET state='interrupted',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='input_required',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
     projectRunIn(d,String(r.task_id),'模型策略已变化，本次未发送模型请求；确认当前设置后可恢复任务。',this.now());return
    }
    // A current deterministic Run stays queued. An obsolete one must hit
    // the policy fence above, not block every later Run or inherit a new model.
-   if(!r.model_ref)return
+   if(!resolvedPolicy.modelRef)return
    try{this.ensureInputSnapshotsIn(d,String(r.run_id),String(r.task_id));this.frozenInputsIn(d,{runId:String(r.run_id),taskId:String(r.task_id)})}
    catch(error){
     if(!(error instanceof Error)||!/^(?:stale_source_|source_subscription_changed|stale_runtime_input_|runtime_(?:source_authority_changed|context_scope_denied|input_snapshot_))/u.test(error.message))throw error
@@ -324,7 +466,9 @@ export class TaskRuntime {
     ownerRework={reportId:review.reportId,reportSha256:review.reportSha256,reason:review.reason}
    }
    const checkpoint=d.prepare('SELECT c.body_json FROM run_checkpoints c JOIN run_assignments a ON a.assignment_id=c.assignment_id WHERE a.task_id=? ORDER BY c.created_at DESC LIMIT 1').get(r.task_id!)
-   const content=JSON.stringify({runId:r.run_id,purpose:'readonly_worker',business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint:checkpoint?JSON.parse(String(checkpoint.body_json)):null})
+   const taskSession=String(d.prepare('SELECT session_id FROM tasks WHERE id=?').get(r.task_id!)?.session_id??'')
+   const versionPins=versionPinsIn(d,taskSession)
+   const content=JSON.stringify({runId:r.run_id,purpose:'readonly_worker',business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint:checkpoint?JSON.parse(String(checkpoint.body_json)):null,modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
    if(Buffer.byteLength(content)>64*1024){
     d.prepare("UPDATE task_runs SET state='failed',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='budget_exhausted',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
@@ -335,13 +479,35 @@ export class TaskRuntime {
    const materialIds=[...new Set(fresh.flatMap(x=>x.materialIds))]
    d.prepare("INSERT INTO run_deliveries(assignment_id,source_ref,input_id,message_id,content,material_ids_json,state) VALUES(?,?,NULL,?,?,?,'pending')").run(id,'run-start:'+r.run_id,randomUUID(),content,JSON.stringify(materialIds))
    d.prepare("UPDATE tasks SET status_reason='running',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
+   TaskFlowStore.inTransaction(d).syncTasks(d)
    return refIn(d,d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(id)!)
   })
   return ref?this.context(ref):undefined
  }
  context(ref:RunRef):WorkerClaim {return this.db.readTx(d=>{
   this.assertCurrentIn(d,ref);const r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(ref.runId)!,t=currentTask(d,ref.taskId),contract=JSON.parse(String(d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,ref.contractRevision)!.contract_json)) as {business?:BusinessIntent;requirements?:string;acceptance_criteria?:string}
-  return {...ref,...contract.business?{business:businessIntent(contract.business)!}:{},sourceSessionId:String(t.session_id),modelRef:typeof r.model_ref==='string'?r.model_ref:null,requirements:contract.requirements??'',acceptanceCriteria:contract.acceptance_criteria??'',inputWatermark:Number(r.input_watermark),frozenInputs:this.frozenInputsIn(d,ref),inputs:d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[]}))}
+  const resolvedPolicy=resolveRunPolicyIn(d,r)
+  const deliveryRows=d.prepare('SELECT content FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId)
+  let meta:Record<string,unknown>={}
+  try{meta=JSON.parse(String(deliveryRows[0]?.content??'{}')) as Record<string,unknown>}catch{}
+  let flowContext=meta.flowContext as FlowClaimContext|undefined
+  if(!flowContext){
+   const bound=TaskFlowStore.inTransaction(d).flowForTask(ref.taskId)
+   if(bound){
+    const upstreamOutputs:Record<string,Record<string,unknown>>={}
+    const excludedSet=new Set<string>()
+    const dependsOn=bound.flow.edges.filter(e=>e.toNodeKey===bound.node.nodeKey).map(e=>e.fromNodeKey)
+    for(const key of dependsOn){
+     const parent=bound.flow.nodes.find(n=>n.nodeKey===key)
+     if(!parent?.outputRef)continue
+     upstreamOutputs[key]=compactOutputRef(parent.outputRef)
+     const excluded=parent.outputRef.excludedTargets
+     if(Array.isArray(excluded))for(const target of excluded)if(typeof target==='string')excludedSet.add(target)
+    }
+    flowContext={flowId:bound.flow.flowId,nodeKey:bound.node.nodeKey,nodeKind:bound.node.nodeKind,attempt:bound.node.attempt,dependsOn,upstreamOutputs,excludedTargets:[...excludedSet]}
+   }
+  }
+  return {...ref,...contract.business?{business:businessIntent(contract.business)!}:{},sourceSessionId:String(t.session_id),modelRef:resolvedPolicy.ok?resolvedPolicy.modelRef:typeof r.model_ref==='string'?r.model_ref:null,policyRevision:resolvedPolicy.policyRevision,requirements:contract.requirements??'',acceptanceCriteria:contract.acceptance_criteria??'',inputWatermark:Number(r.input_watermark),frozenInputs:this.frozenInputsIn(d,ref),inputs:d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[]})),...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),...(meta.versionPins?{versionPins:meta.versionPins as VersionPins}:{})}
  })}
  deliveries(ref:RunRef){return this.db.readTx(d=>{this.assertCurrentIn(d,ref);return d.prepare('SELECT * FROM run_deliveries WHERE assignment_id=? ORDER BY rowid').all(ref.assignmentId).map(x=>({inputId:String(x.input_id??x.source_ref),messageId:String(x.message_id),content:String(x.content),materialIds:JSON.parse(String(x.material_ids_json)) as string[],state:x.state as 'pending'|'delivered'|'included',sessionSeq:x.session_seq===null?undefined:Number(x.session_seq)}))})}
  markDelivered(ref:RunRef,messageId:string,sessionSeq:number){this.db.writeTx(d=>{
@@ -435,9 +601,10 @@ export class TaskRuntime {
   if(!Object.hasOwn(publicStages,publicStage))throw Error('invalid_runtime_report')
   return {kind:'progress',publicStage,summary:publicStages[publicStage]}
  }
- storeResult(ref:RunRef,requestKey:string,report:WorkerReport){
-  if(report.publicStage!==undefined&&(report.kind!=='progress'||this.stageReport(report.publicStage).summary!==report.summary))throw Error('invalid_runtime_report')
-  runtimeText(requestKey,256);runtimeText(report.summary);if(!['progress','waiting','ready','blocked','failed','dropped'].includes(report.kind))throw Error('invalid_runtime_report')
+  storeResult(ref:RunRef,requestKey:string,report:WorkerReport){
+   if(report.publicStage!==undefined&&(report.kind!=='progress'||this.stageReport(report.publicStage).summary!==report.summary))throw Error('invalid_runtime_report')
+   runtimeText(requestKey,256);runtimeText(report.summary);if(!['progress','waiting','ready','blocked','failed','dropped'].includes(report.kind))throw Error('invalid_runtime_report')
+   if(report.partialFailure!==undefined&&typeof report.partialFailure!=='boolean')throw Error('invalid_runtime_report')
   if(report.evidenceRefs&&(!Array.isArray(report.evidenceRefs)||report.evidenceRefs.length>16||report.evidenceRefs.some(x=>typeof x!=='string'||x.length>256)))throw Error('invalid_runtime_report')
   if(report.kind==='blocked'&&report.question)report={...report,kind:'waiting'}
   if(report.kind==='waiting'&&!report.question&&!report.waits?.length)throw Error('runtime_wait_required')
@@ -507,16 +674,28 @@ export class TaskRuntime {
   let state='completed'
   if(report.kind==='waiting'){createWaitsIn(d,r,report,Number(result.stored_at));state='waiting';d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else if(report.kind==='ready'){
-   const unbound=unboundOwnIn(d,String(r.task_id))
-   if(unbound.length)enqueueRunIn(d,{taskId:String(r.task_id),causeKind:'pending_inputs',causeRef:String(unbound[0]!.input_id),causeVersion:1,stage:'followup',inputIds:unbound.map(x=>String(x.input_id))},now)
-   const more=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state='queued' AND control_revision=? AND contract_revision=? LIMIT 1").get(r.task_id!,t.control_revision!,t.current_contract_revision!)
-   d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
+   const unverified=unverifiedReadonlyReasonIn(d,t,String(r.run_id),r.created_at,now,report)
+   if(unverified){
+    state='interrupted'
+    d.prepare("UPDATE tasks SET status='interrupted',status_reason='waiting_dependencies',updated_at=? WHERE id=?").run(now,r.task_id!)
+   }else{
+    const unbound=unboundOwnIn(d,String(r.task_id))
+    if(unbound.length)enqueueRunIn(d,{taskId:String(r.task_id),causeKind:'pending_inputs',causeRef:String(unbound[0]!.input_id),causeVersion:1,stage:'followup',inputIds:unbound.map(x=>String(x.input_id))},now)
+    const more=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state='queued' AND control_revision=? AND contract_revision=? LIMIT 1").get(r.task_id!,t.control_revision!,t.current_contract_revision!)
+    const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report)
+    if(auto)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:readonly_auto',updated_at=? WHERE id=?").run(now,r.task_id!)
+    else d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
+   }
   }
   else if(report.kind==='blocked'){state='interrupted';d.prepare("UPDATE tasks SET status='interrupted',status_reason='waiting_dependencies',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else if(report.kind==='failed'||report.kind==='dropped'){state='failed';d.prepare("UPDATE tasks SET status='interrupted',status_reason='run_failed',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)
   d.prepare('UPDATE task_runs SET state=?,updated_at=? WHERE run_id=?').run(state,now,r.run_id!)
-  const label=report.kind==='blocked'?'处理受阻：':state==='failed'?'执行失败：':report.kind==='ready'&&currentTask(d,String(r.task_id)).status_reason==='acceptance_required'?'待验收：':''
+  const flows=TaskFlowStore.inTransaction(d),binding=flows.flowForTask(String(r.task_id))
+  if(binding&&report.partialFailure&&report.kind==='ready')flows.recordNodeOutcome(binding.flow.flowId,binding.node.nodeKey,{status:'partial_completed',targetOutcome:report.targetOutcome??null})
+  else if(binding)flows.syncTasks(d)
+  const currentTaskRow=currentTask(d,String(r.task_id))
+  const label=report.kind==='blocked'?'处理受阻：':state==='interrupted'?'执行受阻（缺少真实工具或远端证据）：':state==='failed'?'执行失败：':report.kind==='ready'&&currentTaskRow.status_reason==='acceptance_required'?'待验收：':''
   projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
   return {state,questionIds:questionIds()}
@@ -535,6 +714,9 @@ export class TaskRuntime {
    d.prepare("UPDATE task_runs SET state='interrupted',updated_at=? WHERE run_id=? AND state IN ('running','result_pending')").run(this.now(),ref.runId)
    d.prepare("UPDATE tasks SET status='interrupted',status_reason='reconciliation_required',updated_at=? WHERE id=? AND status='active' AND control_intent='run' AND control_revision=? AND current_contract_revision=?").run(this.now(),ref.taskId,ref.controlRevision,ref.contractRevision)
   }
+  // Active TaskFlows whose tasks were just marked reconciliation_required are
+  // requeued as part of the same recovery transaction.
+  TaskFlowStore.inTransaction(d).recoverFlows()
   return {applied,indeterminate}
  })}
  reserveWireIn(d:Sql,ref:RunRef,wireAttemptId:string,reservedTokens:number){
@@ -544,8 +726,11 @@ export class TaskRuntime {
   const wire=d.prepare('SELECT * FROM rsi_wire_attempts WHERE attempt_id=?').get(wireAttemptId)
   if(!wire||wire.state!=='admitted')throw Error('runtime_wire_not_admitted')
   const selection=d.prepare('SELECT * FROM rsi_context_selections WHERE selection_id=?').get(wire.selection_id!)
-  const run=d.prepare('SELECT model_ref FROM task_runs WHERE run_id=?').get(ref.runId)!
-  const route=String(run.model_ref),parts:unknown[]=route.startsWith('[')?JSON.parse(route) as unknown[]:[route.slice(0,route.indexOf('/')),route.slice(route.indexOf('/')+1)]
+  const run=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(ref.runId)!
+  const resolvedRunPolicy=resolveRunPolicyIn(d,run)
+  const route=String(resolvedRunPolicy.modelRef??run.model_ref??'')
+  if(!route)throw Error('runtime_wire_scope_denied')
+  const parts:unknown[]=route.startsWith('[')?JSON.parse(route) as unknown[]:[route.slice(0,route.indexOf('/')),route.slice(route.indexOf('/')+1)]
   if(!selection||selection.session_id!==ref.executionSessionId||selection.task_id!==ref.taskId||selection.task_revision!==ref.contractRevision||selection.control_revision!==ref.controlRevision||selection.recovery_generation!==ref.generation||wire.provider!==parts[0]||wire.model!==parts[1]||reservedTokens<Number(wire.estimated_tokens)+Number(wire.output_reservation??0))throw Error('runtime_wire_scope_denied')
   const r=d.prepare('SELECT call_limit,token_limit FROM task_runs WHERE task_id=? ORDER BY created_at,rowid LIMIT 1').get(ref.taskId)!,used=d.prepare('SELECT count(*) AS calls,coalesce(sum(c.reserved_tokens),0) AS tokens FROM run_model_charges c JOIN task_runs r ON r.run_id=c.run_id WHERE r.task_id=?').get(ref.taskId)!
   if(Number(used.calls)>=Number(r.call_limit)||Number(used.tokens)+reservedTokens>Number(r.token_limit))throw Error('runtime_budget_exhausted')

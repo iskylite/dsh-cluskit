@@ -117,7 +117,7 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   }
   await expect(panel(page).getByText('未启用草稿',{exact:true})).toHaveCount(4)
   await expect(panel(page).getByText('native-second',{exact:true})).toHaveCount(0)
-  const view=(name:string)=>panel(page).getByRole('listitem').filter({hasText:name}).getByRole('button',{name:'只读查看',exact:true})
+  const view=(name:string)=>panel(page).getByRole('row').filter({hasText:name}).getByRole('button',{name:'只读查看',exact:true})
   await view('现场检查范围').click()
   const viewer=page.getByRole('dialog',{name:'Skill 内容与附带资源只读查看器',exact:true}),parsed=viewer.getByTestId('cluskit-skill-inert-preview')
   await expect(parsed).toContainText(escaped)
@@ -127,7 +127,7 @@ test('M11 native Skill settings: four picker shapes, exact previews, only inert 
   const source=tabs.getByRole('tab',{name:'SKILL.md 原文源码',exact:true})
   await expect(preview).toHaveAttribute('aria-selected','true')
   await expect(tabs.getByRole('tab',{name:/版本差异/u})).toBeDisabled()
-  await preview.press('ArrowLeft')
+  await preview.press('ArrowRight')
   await expect(source).toBeFocused()
   await expect(source).toHaveAttribute('aria-selected','true')
   await expect(viewer.getByRole('tabpanel',{name:'SKILL.md 原文源码'})).toBeVisible()

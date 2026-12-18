@@ -33,7 +33,7 @@ function makeStore(task:object){
  return store
 }
 
-it('routes chat-delegated general task (scope=global + execution) to 3-tab general view with real data and no config/firmware',async()=>{
+it('routes chat-delegated general task (scope=global + execution) to the V2 unified task detail with real data and no config/firmware',async()=>{
  const {win,act,createRoot,createElement,DockMatterPage}=ui
  const page=win.document,root=createRoot(page.getElementById('root')),target={sessionId:'s',taskId:'t-gen'}
  const task={id:'t-gen',kind:'general',title:'查询当前接入的 MCP 能力域',status:'active',reason:'running',accepted:false,
@@ -55,20 +55,19 @@ it('routes chat-delegated general task (scope=global + execution) to 3-tab gener
     ],
    }
    if(route==='cluskit.ui/runtimeTask')return {task:{taskId:'t-gen',status:'active',revision:1,controlRevision:1,controlIntent:'run'},inputs:[],runs:[],questions:[],reports:[],waits:[],budget:{unknown:0}}
+   if(route==='cluskit.ui/workerProjection')return null
    throw Error(route)
   }}
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
   const tabs=Array.from(page.querySelectorAll('[role=tab]')).map((n:any)=>n.textContent.trim())
-  expect(tabs).toEqual(['概览与进展','产出与报告','审计与回执'])
+  expect(tabs).toEqual([])
   expect(page.querySelector('.cluskit-dock-general')).toBeTruthy()
   expect(page.body.textContent).toContain('对话委托')
   expect(page.body.textContent).toContain('任务约定 · 第 1 版')
-  expect(page.body.textContent).toContain('在对话中引用续办')
+  expect(page.body.textContent).toContain('在对话中追问')
   expect(page.body.textContent).not.toContain('配置与固件')
-  await act(async()=>(page.querySelectorAll('[role=tab]')[1] as HTMLElement).click())
   expect(page.body.textContent).toContain('outputs/mcp.md')
-  await act(async()=>(page.querySelectorAll('[role=tab]')[2] as HTMLElement).click())
   expect(page.body.textContent).toContain('验收记录')
   expect(page.body.textContent).toContain('已验收')
  }finally{await act(async()=>root.unmount());store.close()}
@@ -93,7 +92,7 @@ it.each([
   call:async(route:string)=>{
    if(route==='cluskit.ui/dockOverview')return {task,recoveryGeneration:1,...extra}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
-   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/detail')return null
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/detail'||route==='cluskit.ui/workerProjection')return null
    throw Error(route)
   }}
  try{

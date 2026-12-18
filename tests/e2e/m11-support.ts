@@ -38,7 +38,7 @@ export async function attachLiveNavigation(info:TestInfo,page:Page,where:string)
  })).catch(()=>null)
  if(state)await info.attach(where,{body:JSON.stringify(state),contentType:'application/json'})
 }
-const tabName={mcp:'受控 MCP 管理',templates:'基线与组合模板',policy:'模型策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
+const tabName={mcp:'MCP 与能力开放',templates:'基线与组合模板',policy:'模型与并发策略',recovery:'备份与恢复',skills:'Skill 管理'} as const
 /** Open the installed DSH Settings shell through its native sidebar control,
  * then discover the Cluskit contribution by the same accessible navigation
  * used by an operator. No synthetic settings route or DOM class dependency. */

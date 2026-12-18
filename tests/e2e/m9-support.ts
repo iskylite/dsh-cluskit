@@ -186,7 +186,7 @@ export async function fixtureAssistantOnlyTool(home:string,page:Page,sessionId:s
  await invoke(page,'cluskit.mcp/saveToolScope',{...ref,authorized:true,ordinary:false,mode:'read_only'})
  const db=new DatabaseSync(join(home,'cluskit','ops.db'),{readOnly:true})
  try{
-  expect(db.prepare('SELECT connection_id,tool_name,definition_digest,expose_to_normal_session FROM mcp_connection_tools WHERE authorized=1').all())
+  expect(db.prepare('SELECT connection_id,tool_name,definition_digest,expose_to_normal_session FROM mcp_connection_tools WHERE authorized=1 AND connection_id=? AND tool_name=?').all(saved.connectionId,read.toolName))
    .toEqual([{connection_id:saved.connectionId,tool_name:read.toolName,definition_digest:read.digest,expose_to_normal_session:0}])
  }finally{db.close()}
 }

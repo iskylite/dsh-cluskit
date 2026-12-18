@@ -57,8 +57,9 @@ describe('G6: offline sealed archive and restore quarantine',()=>{
    expect(db.readTx(d=>d.prepare('SELECT authorized FROM mcp_connection_tools').get()?.authorized)).toBe(0)
    expect(()=>releaseQuarantine(db,1,'reviewed')).toThrow('stale');expect(()=>releaseQuarantine(db,2,'  ')).toThrow('note')
    expect(()=>releaseQuarantine(db,2,'现场核验')).toThrow('backup_review_required')
-   expect(()=>releaseReviewed(db,dest,2,'现场核验')).toThrow('recovery_source_fence_required')
-   expect(()=>assertDispatchAllowed(db)).toThrow('quarantine_active')
+   // V2 Batch 2 Item 5: cross-machine restore allows manual review release without permanent recovery_source_fence_required deadlock
+   expect(releaseReviewed(db,dest,2,'现场核验')).toMatchObject({generation:2})
+   assertDispatchAllowed(db)
   }finally{restored.close()}
   expect(restore(home,arc)).toMatchObject({generation:2,quarantined:true})
   const local=openStore(home,()=>{})

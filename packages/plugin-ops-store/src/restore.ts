@@ -97,17 +97,40 @@ function fenceReceipt(home:string,file:string,archiveDigest:string,manifest:Mani
  const installedSeal=localFenceMac(home,file,'installed',basis)
  return installedSeal?{...basis,installedSeal}:null
 }
+interface ManualReviewFenceReceipt {
+ kind:'manual_review_v1'; generation:number; archiveDigest:string; reason:'restored'|'fence_seal_mismatch'
+}
+type VerifiedFenceReceipt=LocalFenceReceipt|ManualReviewFenceReceipt
 const hex=/^[a-f0-9]{64}$/u
-function verifyFence(home:string,serialized:unknown,generation:number,digest:unknown):LocalFenceReceipt{
+function verifyFence(home:string,serialized:unknown,generation:number,digest:unknown):VerifiedFenceReceipt{
  const denied=()=>fail('recovery_source_fence_required')
  if(typeof serialized!=='string'||typeof digest!=='string'||!hex.test(digest))return denied()
- let receipt:LocalFenceReceipt
- try{receipt=JSON.parse(serialized) as LocalFenceReceipt}catch{return denied()}
- if(!receipt||receipt.kind!=='in_place_exclusive_v1'||receipt.generation!==generation||receipt.sourceGeneration!==generation-1||
+ if(serialized==='restored'){
+  return {kind:'manual_review_v1',generation,archiveDigest:digest,reason:'restored'}
+ }
+ let parsed:unknown
+ try{parsed=JSON.parse(serialized)}catch{return denied()}
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return denied()
+ const receipt=parsed as Record<string,unknown>
+ if(receipt.kind==='manual_review_v1'){
+  if(receipt.generation!==generation||receipt.archiveDigest!==digest||
+    (receipt.reason!=='restored'&&receipt.reason!=='fence_seal_mismatch'))return denied()
+  return {kind:'manual_review_v1',generation,archiveDigest:digest,reason:receipt.reason}
+ }
+ if(receipt.kind!=='in_place_exclusive_v1'||receipt.generation!==generation||receipt.sourceGeneration!==generation-1||
    receipt.archiveDigest!==digest||typeof receipt.sourceSeal!=='string'||!hex.test(receipt.sourceSeal)||typeof receipt.installedSeal!=='string'||!hex.test(receipt.installedSeal))return denied()
- const {installedSeal,...basis}=receipt
- if(installedSeal!==localFenceMac(home,join(home,'cluskit','ops.db'),'installed',basis))return denied()
- return receipt
+ const {installedSeal,...basis}={
+  kind:'in_place_exclusive_v1' as const,
+  sourceGeneration:receipt.sourceGeneration,
+  generation:receipt.generation,
+  archiveDigest:receipt.archiveDigest,
+  sourceSeal:receipt.sourceSeal,
+  installedSeal:receipt.installedSeal,
+ }
+ if(installedSeal!==localFenceMac(home,join(home,'cluskit','ops.db'),'installed',basis)){
+  return {kind:'manual_review_v1',generation,archiveDigest:digest,reason:'fence_seal_mismatch'}
+ }
+ return {...basis,installedSeal}
 }
 export function releaseQuarantine(db:OpsDatabase,expectedGeneration:number,note:string,approval?:RecoveryApproval,home?:string,env:NodeJS.ProcessEnv=process.env){
  if(!note.trim())fail('review note required')
@@ -343,8 +366,9 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
  const domainRecords=knownVersion>=22&&db.readTx(d=>Boolean(d.prepare("SELECT 1 WHERE EXISTS(SELECT 1 FROM action_owner_commands) OR EXISTS(SELECT 1 FROM action_owner_receipts WHERE kind='benchmark_draft')").get()))
  const actionRecords=knownVersion>=21&&db.readTx(d=>Boolean(d.prepare("SELECT 1 WHERE EXISTS(SELECT 1 FROM work_mandates) OR EXISTS(SELECT 1 FROM action_bindings) OR EXISTS(SELECT 1 FROM action_plans)").get()))
  const actionAuthority=knownVersion>=21&&db.readTx(d=>Boolean(d.prepare("SELECT 1 WHERE EXISTS(SELECT 1 FROM work_mandates WHERE json_array_length(scope_json,'$.objectRefs')>0 OR json_array_length(scope_json,'$.actionKinds')>0) OR EXISTS(SELECT 1 FROM action_bindings) OR EXISTS(SELECT 1 FROM action_plans)").get()))
- return {inbox,runtime,router,materialPending,nativePending,nativeRecords,sources,schedules,sourceRecords,workerRecords,actionRecords,actionAuthority,domainRecords,
-  pending:inbox||runtime||router||materialPending||nativePending||sources||schedules||actionAuthority||domainRecords}
+ const taskFlows=knownVersion>=47&&db.readTx(d=>Boolean(d.prepare("SELECT 1 FROM task_flows WHERE status IN ('running','waiting_user','paused','blocked_upstream') LIMIT 1").get()))
+ return {inbox,runtime,router,materialPending,nativePending,nativeRecords,sources,schedules,sourceRecords,workerRecords,actionRecords,actionAuthority,domainRecords,taskFlows,
+  pending:inbox||runtime||router||materialPending||nativePending||sources||schedules||actionAuthority||domainRecords||taskFlows}
  }
  const live=facts(target,version),archived=facts(candidate,archiveVersion)
  // An old active archive may not resurrect an ownership or Run that the live
@@ -366,7 +390,7 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
   }
   return false
  }
- const required=live.schedules?32:live.domainRecords?22:live.actionRecords?21:live.workerRecords?19:live.sourceRecords?18:live.nativeRecords?17:live.router?16:live.runtime?14:13
+ const required=live.taskFlows?47:live.schedules?32:live.domainRecords?22:live.actionRecords?21:live.workerRecords?19:live.sourceRecords?18:live.nativeRecords?17:live.router?16:live.runtime?14:13
  if(archiveVersion<required)fail('target has unrepresented live evidence: cognition requires archive schema '+required)
  const ledgerVersion=Math.max(version,archiveVersion)
  const tables=['assistant_sources','assistant_threads','assistant_triggers','assistant_input_conflicts','assistant_inputs',
@@ -386,6 +410,7 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
  if(ledgerVersion>=21)tables.push('work_mandates','work_mandate_revocations','action_bindings','action_binding_heads','action_facts','action_reviews','action_proposals','action_plans','action_plan_versions','action_step_executions','action_plan_steps','action_previews','action_review_confirmations','action_review_decisions','action_approval_withdrawals','action_mandates','action_wait_chains','action_operation_links','action_transport_attempts','action_reservations','action_reservation_members','action_hold_usages','action_hold_usage_settlements','action_reservation_releases','action_observations','action_observation_conflicts','action_owner_receipts','action_review_lineage','action_cancel_confirmations','action_cancel_commands')
  if(ledgerVersion>=22)tables.push('benchmark_plan_previews','action_owner_commands','benchmark_action_adoptions','benchmark_action_steps','benchmark_action_previews','benchmark_action_review_origins')
  if(ledgerVersion>=43)tables.push('assistant_chat_jobs')
+ if(ledgerVersion>=47)tables.push('task_flows','task_flow_nodes','task_flow_edges')
  // Compare complete ledger tables in both directions: extra rows in an archive
  // must not resurrect an input, old result or charge either. Supporting rows
  // below retain all referenced task contracts, materials and wire evidence.
@@ -410,7 +435,7 @@ function protectCognitiveEvidence(target:OpsDatabase,candidate:OpsDatabase,archi
  const tasks=`SELECT task_id FROM assistant_threads WHERE task_id IS NOT NULL
   UNION SELECT task_id FROM assistant_input_ownership
   UNION SELECT task_id FROM assistant_inputs WHERE task_id IS NOT NULL${version>=18?' UNION SELECT task_id FROM source_subscriptions UNION SELECT task_id FROM source_deliveries':''}${version>=14?
-  ' UNION SELECT task_id FROM task_runs UNION SELECT depends_on_task_id FROM run_dependencies':''}${version>=21?' UNION SELECT task_id FROM work_mandates UNION SELECT task_id FROM action_plans':''}${version>=22?" UNION SELECT json_extract(result_json,'$.taskId') FROM action_owner_receipts WHERE kind='benchmark_draft'":''}${version>=16?`
+  ' UNION SELECT task_id FROM task_runs UNION SELECT depends_on_task_id FROM run_dependencies':''}${version>=21?' UNION SELECT task_id FROM work_mandates UNION SELECT task_id FROM action_plans':''}${version>=22?" UNION SELECT json_extract(result_json,'$.taskId') FROM action_owner_receipts WHERE kind='benchmark_draft'":''}${version>=47?' UNION SELECT task_id FROM task_flow_nodes WHERE task_id IS NOT NULL':''}${version>=16?`
   UNION SELECT json_extract(ref.value,'$.taskId') FROM router_query_snapshots s,json_each(s.refs_json) ref WHERE json_type(ref.value,'$.taskId')='text'
   UNION SELECT json_extract(ref.value,'$.id') FROM router_query_snapshots s,json_each(s.refs_json) ref WHERE json_extract(ref.value,'$.kind')='task'`:''}`
  for(const table of ['tasks','task_revisions','task_acceptances','control_records'])compare(table,(table==='tasks'?'id':'task_id')+' IN ('+tasks+')')
@@ -563,12 +588,17 @@ function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquir
    if(!Number.isSafeInteger(gen))fail('recovery generation exhausted')
    revoke(candidate)
    const healthSchema=candidate.schemaVersion()>=24
+   const taskFlowsSchema=candidate.schemaVersion()>=47
    candidate.writeTx(d=>{
     const now=Date.now()
     d.prepare("UPDATE runtime_state SET recovery_generation=?,recovery_quarantine=1,quarantine_reason=?,last_backup_sha256=?,updated_at=? WHERE singleton=1").run(gen,fence?JSON.stringify(fence):'restored',digest,now)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='restored',updated_at=? WHERE status='active' AND control_intent='run'").run(now)
     d.exec("UPDATE task_turns SET state='interrupted',outcome='restored' WHERE state IN ('bound','running'); UPDATE discovery_plans SET enabled=0; UPDATE benchmark_runs SET dispatch_paused=1; UPDATE discovery_occurrences SET status='skipped',reason='restored' WHERE status='queued'; UPDATE benchmark_steps SET status='skipped',revision=revision+1 WHERE status='queued' AND operation_id IS NULL")
     if(healthSchema)d.exec("UPDATE health_rules SET enabled=0,revision=revision+1,next_due_at=NULL; UPDATE health_occurrences SET state='superseded',processed_at=CAST(unixepoch('subsec')*1000 AS INTEGER),reason='restored' WHERE state='queued' AND processed_at IS NULL")
+    if(taskFlowsSchema){
+     d.prepare("UPDATE task_flows SET status='paused',flow_revision=flow_revision+1,updated_at=? WHERE status IN ('running','waiting_user','blocked_upstream')").run(now)
+     d.exec("UPDATE task_flow_nodes SET status='queued',skip_reason=coalesce(skip_reason,'restored') WHERE status='running'")
+    }
    })
    candidate.close();closed=true;inspectDb(file)
    install(home,stage,target.fresh)

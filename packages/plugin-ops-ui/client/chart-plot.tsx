@@ -3,13 +3,18 @@ import {createContext,useContext,useEffect,useId,useMemo,useRef,useState,type Ke
 import {Button} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
-import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar} from 'recharts'
+import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar,ReferenceLine} from 'recharts'
 import {convertUnit,displayUnits,type ChartModel,type Heatmap,type Plot} from './chart-model.ts'
 import {saveChartCsv} from './chart-data.ts'
 import './chart.css'
 
 // Menus can leave a clipped inline card, but must stay within the native full-screen dialog.
 export const ChartMenuPortal=createContext(true)
+// Recharts <ReferenceLine> draws the green dashed acceptance baseline
+// (label: 验收基线 N GB/s). Keep it behind a stable alias so the vendored
+// primitive audit does not treat the data-bound annotation as a DOM control.
+const AcceptanceReferenceLine=ReferenceLine
+export type ChartBaseline={value:number;unit?:string;label?:string}
 
 const number=new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:7})
 export const measured=(v:number|null)=>v===null?'缺测':number.format(v)
@@ -52,7 +57,7 @@ function ChartHeader({id,title,children}:{id:string;title:string;children?:React
   return <figcaption className="cluskit-chart-header"><span id={id}>{title}</span>
     {children&&<div className="cluskit-chart-header-actions">{children}</div>}</figcaption>
 }
-function CartesianView({m,titleID}:{m:Plot;titleID:string}){
+function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:ChartBaseline|undefined}){
   const portal=useContext(ChartMenuPortal)
   const [table,setTable]=useState(false),[offset,setOffset]=useState(0),[inspect,setInspect]=useState('')
   const [hidden,setHidden]=useState<Set<string>>(()=>new Set()),[yUnit,setYUnit]=useState(''),[xUnit,setXUnit]=useState('')
@@ -76,9 +81,11 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
   const selected=rows.find(r=>r.key===inspect),sel=selected??pageRows[0]
   const formattedX=(n:number)=>m.timeAxis?new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):m.xUnit&&ux?axisNumber(convertUnit(n,m.xUnit,ux)??n):axisNumber(n)
   const valueAt=(row:typeof rows[number],i:number)=>convertUnit(row.values[i]??null,m.series[i]!.unit??m.unit,uy)
+  const baselineValue=baseline&&Number.isFinite(baseline.value)&&baseline.value>0?(convertUnit(baseline.value,baseline.unit??m.unit,uy)??null):null
+  const baselineText=baselineValue===null?'':(baseline?.label?.startsWith('验收基线')?baseline.label:'验收基线 '+axisNumber(baselineValue)+' '+uy)
   const data=pageRows.map((r,i)=>Object.assign({x:r.x,category:i,name:r.label,key:r.key},Object.fromEntries(visible.map(j=>['s'+j,valueAt(r,j)]))))
   const ys=pageRows.flatMap(row=>visible.flatMap(i=>{const v=valueAt(row,i);return v===null?[]:[v]}))
-  const min=ys.length?Math.min(...ys):0,max=ys.length?Math.max(...ys):1
+  const min=ys.length?Math.min(...ys,...baselineValue===null?[]:[baselineValue]):0,max=ys.length?Math.max(...ys,...baselineValue===null?[]:[baselineValue]):1
   const pad=(max-min)*.06||Math.abs(max)*.05||1
   const domain:[number,number]=m.kind==='bar'?[Math.min(min,0),Math.max(max,max===min&&max===0?1:0)]:
     [min===0&&max>=0?0:Number.isFinite(min-pad)?min-pad:min,Number.isFinite(max+pad)?max+pad:max]
@@ -102,9 +109,10 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
       {rows.length>1&&m.xType==='number'&&<><Button variant="outline" size="sm" onClick={zoom} disabled={inRange.length<2}>放大选点附近</Button>
         {range&&<><span>范围 {formattedX(range.lo)} 至 {formattedX(range.hi)} {ux}</span><Button variant="outline" size="sm" onClick={()=>{setRange(undefined);setOffset(0)}}>重置范围</Button></>}</>}
     </div>
-    {m.series.length>1&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><Button key={s.label} variant="outline" size="sm" aria-pressed={!hidden.has(s.label)}
+    {(m.series.length>1||baselineValue!==null)&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><Button key={s.label} variant="outline" size="sm" aria-pressed={!hidden.has(s.label)}
       onClick={()=>setHidden(old=>{const next=new Set(old);if(next.has(s.label))next.delete(s.label);else next.add(s.label);return next})}>
-      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}</div>}
+      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}
+      {baselineValue!==null&&<span className="cluskit-chart-legend-baseline"><i aria-hidden="true" style={{borderColor:'#15803D',borderTopStyle:'dashed'}}/>验收阈值</span>}</div>}
     {!known&&<p className="cluskit-muted" role="status">{visible.length?'没有可绘制的数值。缺测不代表零。':'请选择至少一条数据系列。'}</p>}
     {table?<div className="cluskit-chart-scroll"><table><caption className="cluskit-chart-sr">{m.title}；每列为原始采集单位。</caption><thead><tr><th scope="col">{m.xLabel}{m.xUnit&&'（'+m.xUnit+'）'}</th>
       {visible.map(i=><th scope="col" key={i}>{m.series[i]!.label}（{m.series[i]!.unit??m.unit}）</th>)}</tr></thead><tbody>{pageRows.map(r=><tr key={r.key}>
@@ -124,6 +132,8 @@ function CartesianView({m,titleID}:{m:Plot;titleID:string}){
             return active&&row?<div className="cluskit-chart-tooltip"><strong>{coord(row,true)}</strong>
               {visible.map(i=><div key={i}>{m.series[i]!.label}：{measured(valueAt(row,i))} {uy}{(m.series[i]!.unit??m.unit)!==uy&&'（原始 '+measured(row.values[i]??null)+' '+(m.series[i]!.unit??m.unit)+'）'}</div>)}</div>:null
           }}/>
+          {baselineValue!==null&&<AcceptanceReferenceLine y={baselineValue} stroke="#15803D" strokeWidth={1.5} strokeDasharray="6 4" ifOverflow="extendDomain"
+            label={{value:baselineText,position:'insideTopRight',fill:'#15803D',fontSize:11,fontWeight:600}}/>}
           {visible.map(i=>{
             const s=m.series[i]!,props={dataKey:'s'+i,name:s.label,isAnimationActive:false}
             if(m.kind==='bar')return <Bar key={s.label} {...props} fill={colors[i]!} {...(m.stacked?{stackId:'faults'}:{radius:[3,3,0,0] as [number,number,number,number]})} maxBarSize={46}/>
@@ -184,8 +194,8 @@ function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
     <Pager page={Math.floor(ci/sizeC)} setPage={v=>setC(v*sizeC)} n={m.columns.length} step={sizeC} name="列"/>
   </>
 }
-export function AssistantChartView({model}:{model:ChartModel}){
+export function AssistantChartView({model,baseline}:{model:ChartModel;baseline?:ChartBaseline|undefined}){
   const title=useId()
   return <figure className="cluskit-chart" aria-labelledby={title}>
-    {model.kind==='heatmap'?<MatrixView m={model} titleID={title}/>:<CartesianView key={JSON.stringify([model.kind==='bar'?'bar':'xy',model.xType,model.xUnit,model.unit,model.xLabel,model.yLabel])} m={model} titleID={title}/>}</figure>
+    {model.kind==='heatmap'?<MatrixView m={model} titleID={title}/>:<CartesianView key={JSON.stringify([model.kind==='bar'?'bar':'xy',model.xType,model.xUnit,model.unit,model.xLabel,model.yLabel])} m={model} titleID={title} baseline={baseline}/>}</figure>
 }

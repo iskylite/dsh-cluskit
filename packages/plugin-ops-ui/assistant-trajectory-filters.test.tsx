@@ -13,7 +13,7 @@ import type { AssistantActivityFilter, AssistantActivityOptions } from './src/tr
 // Capture the exported client primitives at the same boundary as dsh-select.test.
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   Button: vi.fn(() => null), Menu: vi.fn(() => null), SegmentedTabs: vi.fn(() => null),
-  Input: vi.fn(() => null), IconSearchOutlineRegular: () => null,
+  Input: vi.fn(() => null), Modal: vi.fn(() => null), IconSearchOutlineRegular: () => null,
   IconChevronDownOutlineRegular: () => null, IconCheckOutlineRegular: () => null,
   IconChevronLeftOutlineRegular: () => null, IconChevronRightOutlineRegular: () => null,
 }))
@@ -29,8 +29,8 @@ function render(value: AssistantActivityFilter, options?: AssistantActivityOptio
     expect(menu.anchor.props['aria-haspopup']).toBe('menu')
     return menu
   })
-  expect(menus).toHaveLength(3)
-  return { time: menus[0]!, tasks: menus[1]!, more: menus[2]!, change }
+  expect(menus).toHaveLength(5)
+  return { time: menus[0]!, tasks: menus[1]!, source: menus[2]!, module: menus[3]!, status: menus[4]!, change }
 }
 
 it('converts inclusive local second bounds and rejects invalid or reversed civil times', () => {
@@ -77,7 +77,7 @@ it('rejects a nonexistent DST wall time, yet accepts the same clock reading in U
 
 it('uses native tabs and menus and keeps the search literal across scope and time changes', () => {
   const search = '%_a[7].*'
-  const { time, more, change } = render({ search, from: 1, to: 999 })
+  const { time, source, module, status, change } = render({ search, from: 1, to: 999 })
   const tabs = vi.mocked(SegmentedTabs).mock.calls[0]![0]
   expect(tabs.items.map(item => item.panelId)).toEqual(['events', 'events', 'events'])
   tabs.onChange('pending')
@@ -93,12 +93,12 @@ it('uses native tabs and menus and keeps the search literal across scope and tim
   } finally { now.mockRestore() }
   time.onSelect!('all')
   expect(change).toHaveBeenLastCalledWith({ search })
-  for (const [key, value] of [['module', 'mcp'], ['source', 'schedule'], ['status', 'unknown']]) {
-    more.onSelect!(key + ':' + value)
-    expect(change).toHaveBeenLastCalledWith({ search, from: 1, to: 999, [key!]: value })
+  for (const [menu, key, value] of [[module, 'module', 'mcp'], [source, 'source', 'schedule'], [status, 'status', 'unknown']] as const) {
+    menu.onSelect!(key + ':' + value)
+    expect(change).toHaveBeenLastCalledWith({ search, from: 1, to: 999, [key]: value })
   }
   change.mockClear()
-  more.onSelect!('source:unknown-typed')
+  source.onSelect!('source:unknown-typed')
   expect(change).not.toHaveBeenCalled()
 })
 

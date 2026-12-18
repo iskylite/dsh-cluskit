@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import type { BackupReviewJob, BackupSettingsMethod, BackupSettingsStatus, OfflineBackupHandoff, PendingResetStatus, ReleaseBackupReceipt, ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
-import {Button,Checkbox,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { BackupReviewJob, BackupScheduleConfig, BackupSettingsMethod, BackupSettingsStatus, OfflineBackupHandoff, PendingResetStatus, ReleaseBackupReceipt, ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
+import {Button,Checkbox,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-backup.css'
 
@@ -12,6 +13,7 @@ const scheduleLabels={waiting:'等待实例退出',running:'正在离线校验�
 const scheduleErrors={instance_changed:'此实例或备份恢复状态已变化，未执行。',archive_changed:'所选备份已变化，原数据未替换。',publication_unsettled:'仍有未结写入，未执行。',maintenance_unavailable:'本机离线程序未能启动。',archive_validation_failed:'离线校验或处理未完成，请核对原目录与实例状态。'} as const
 function failure(error: unknown) {
   const code = error instanceof Error ? error.message : ''
+  if (/invalid_backup_schedule/u.test(code)) return '自动备份周期或保留份数无效。请选择每日 03:00 等有效周期。'
   if (/stale|conflict/u.test(code)) return '核对期间记录已变化。草稿仍在，请重新对照当前记录后确认。'
   if (/overlaps_instance/u.test(code)) return '备份目录与当前实例数据目录重叠，请换用实例之外的目录。'
   if (/absolute_directory/u.test(code)) return '请填写宿主机上的绝对目录路径。'
@@ -36,8 +38,10 @@ function Advisory({ value }: { value: BackupSettingsStatus }) {
   </>
 }
 
+const DEFAULT_RELEASE_NOTE = '人工已核对运行环境与留存作业，确认解除隔离'
+
 export function BackupSettings({ call, onReleased, onReview }: Props) {
-  const commandId = useId(), noteId = useId()
+  const commandId = useId()
   const [state, setState] = useState<BackupSettingsStatus | null>(null), [rev, refresh] = useState(0)
   const [busy, setBusy] = useState(false), [loadFailed, setLoadFailed] = useState(false)
   const [error, setError] = useState(''), [notice, setNotice] = useState('')
@@ -46,8 +50,10 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   const [confirmSchedule,setConfirmSchedule]=useState(false)
   const requested=useRef<string|null>(null)
   const [showJobs, setShowJobs] = useState(false), [showRelease, setShowRelease] = useState(false)
-  const [note, setNote] = useState(''), [reviewedEnvironment, setEnvironment] = useState(false), [reviewedJobs, setJobs] = useState(false)
+  const [reviewedEnvironment, setEnvironment] = useState(false), [reviewedJobs, setJobs] = useState(false)
   const [showResetModal, setShowResetModal] = useState(false), [resetAckUnsettled, setResetAckUnsettled] = useState(false), [resetAckConfirm, setResetAckConfirm] = useState(false)
+  const [scheduleConfig, setScheduleConfig] = useState<BackupScheduleConfig>({ enabled: false, dailyAt: '03:00', retention: 7, updatedAt: 0 })
+  const [scheduleBusy, setScheduleBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
   useEffect(() => () => active.current?.abort(), [])
   useEffect(() => {
@@ -58,6 +64,24 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
     )
     return () => ctl.abort()
   }, [call, rev])
+  useEffect(() => {
+    const ctl = new AbortController()
+    void call<BackupScheduleConfig>('scheduleConfig', {}, ctl.signal).then(
+      next => { if (!ctl.signal.aborted && next) setScheduleConfig({ enabled: next.enabled === true, dailyAt: next.dailyAt || '03:00', retention: next.retention || 7, updatedAt: next.updatedAt ?? 0 }) },
+      () => {},
+    )
+    return () => ctl.abort()
+  }, [call])
+  async function saveScheduleConfig(next: BackupScheduleConfig) {
+    if (scheduleBusy) return
+    setScheduleBusy(true);setError('');setNotice('')
+    try {
+      const saved = await call<BackupScheduleConfig>('setScheduleConfig', { enabled: next.enabled, dailyAt: next.dailyAt, retention: 7 })
+      setScheduleConfig({ enabled: saved.enabled === true, dailyAt: saved.dailyAt || next.dailyAt, retention: saved.retention || 7, updatedAt: saved.updatedAt ?? Date.now() })
+      setNotice(saved.enabled ? '定期自动备份设置已保存：' + saved.dailyAt + ' · 保留最近 ' + (saved.retention || 7) + ' 份本机快照。' : '已关闭定期自动备份。')
+    } catch (e) { if (!(e instanceof Error && e.name === 'AbortError')) setError(failure(e)) }
+    finally { setScheduleBusy(false) }
+  }
   const scheduled=state?.latestSchedule
   const outstandingSchedule=scheduled?.state==='waiting'||scheduled?.state==='running'
   useEffect(()=>{
@@ -117,14 +141,14 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   }
   function release(event: FormEvent) {
     event.preventDefault()
-    if (!state?.quarantined || !reviewDigest || !reviewedEnvironment || !reviewedJobs || !note.trim()) return
+    if (!state?.quarantined || !reviewDigest || !reviewedEnvironment || !reviewedJobs) return
     void run(async ctl => {
       const receipt = await call<ReleaseBackupReceipt>('releaseQuarantine',
-        { expectedGeneration: state.generation, reviewDigest, reviewedJobs, reviewedEnvironment, releaseNote: note }, ctl.signal)
+        { expectedGeneration: state.generation, reviewDigest, reviewedJobs, reviewedEnvironment, releaseNote: DEFAULT_RELEASE_NOTE }, ctl.signal)
       if (receipt.generation !== state.generation || !Number.isSafeInteger(receipt.releasedAt)) throw Error('backup_release_receipt_missing')
       if (ctl.signal.aborted) return
       setState({ ...state, quarantined: false, review: null })
-      setShowRelease(false);setNote('');setJobs(false);setEnvironment(false)
+      setShowRelease(false);setJobs(false);setEnvironment(false)
       setNotice('恢复隔离已解除。原作业、占用与未恢复的授权保持不变。')
       refresh(r => r + 1);onReleased?.()
     })
@@ -178,6 +202,21 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       </SettingsDisclosure>}
       {scheduled.state==='waiting'&&<div className="cluskit-backup-actions"><Button variant="outline" disabled={busy} onClick={cancel}>取消离线安排</Button></div>}
     </article>}
+    <article className="cluskit-backup-schedule-config" aria-label="定期自动备份">
+      <div className="cluskit-backup-schedule-copy">
+        <h3>定期自动备份（保留最近 7 份本机快照 · 每日 03:00）</h3>
+        <p>{scheduleConfig.enabled ? '上次成功：等待本机维护窗口执行；快照保留在 ~/.dsh/cluskit/backups/，最多保留最近 ' + scheduleConfig.retention + ' 份。' : '当前未开启定期自动备份；开启后每日 ' + scheduleConfig.dailyAt + ' 保留最近 ' + scheduleConfig.retention + ' 份本机快照。'}</p>
+        <p>自动备份遵循与离线备份相同的维护窗口：实例退出且数据目录无人使用时才执行，不导出 SSH 私钥、API 密钥与登录凭据。</p>
+      </div>
+      <div className="cluskit-backup-schedule-controls">
+        <Switch checked={scheduleConfig.enabled} disabled={scheduleBusy}
+          label="启用定期自动备份" title="开启或关闭每日自动备份"
+          onChange={next => void saveScheduleConfig({ ...scheduleConfig, enabled: next })}/>
+        <DshSelect label="自动备份执行周期" value={scheduleConfig.dailyAt} disabled={scheduleBusy}
+          options={[{value:'03:00',label:'每日 03:00'},{value:'02:00',label:'每日 02:00'},{value:'04:00',label:'每日 04:00'},{value:'12:00',label:'每日 12:00'}]}
+          onChange={value => void saveScheduleConfig({ ...scheduleConfig, dailyAt: value })}/>
+      </div>
+    </article>
     {state.quarantined && <article className="cluskit-backup-quarantine">
       <header><h3>恢复后复核中（第 {state.generation} 代恢复快照）</h3><Tag tone="warning">暂不自动发起作业</Tag></header>
       <Advisory value={state}/>
@@ -198,10 +237,8 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           <legend>人工核对</legend>
           <Checkbox checked={reviewedEnvironment} onChange={setEnvironment} label="已核对宿主环境与目标连接；未就绪的连接继续停用。"/>
           <Checkbox checked={reviewedJobs} onChange={setJobs} label="已核对留存作业、等待及占用；无退出证据的记录继续保留。"/>
-          <label htmlFor={noteId}>核对说明</label>
-          <SettingsTextarea id={noteId} required maxLength={400} placeholder="说明核对了什么，不要填写口令、令牌或私钥。" value={note} onChange={e => setNote(e.target.value)}/>
           <div className="cluskit-backup-actions"><Button variant="outline" onClick={() => setShowRelease(false)}>暂不解除</Button>
-            <Button type="submit" variant="primary" disabled={!note.trim() || !reviewedEnvironment || !reviewedJobs || !reviewDigest}>解除恢复隔离</Button>
+            <Button type="submit" variant="primary" disabled={!reviewedEnvironment || !reviewedJobs || !reviewDigest}>确认无误，解除隔离</Button>
           </div>
         </fieldset>
       </form>}

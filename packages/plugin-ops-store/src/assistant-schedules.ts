@@ -43,6 +43,73 @@ function sourceIn(d:Sql,now:number){
  return new SourceSubscriptions({readTx:fn=>fn(d),writeTx:fn=>fn(d)},()=>now)
 }
 
+/** B6: a schedule delegated to a task inherits that task's explicit asset
+ * scope. Only exact object refs present in UModel participate; arbitrary task
+ * prose never becomes a target. Unscoped schedules keep their legacy cadence. */
+function scheduleTargetsIn(d:Sql,taskId:string|null):string[]{
+ if(!taskId)return []
+ const found=new Set<string>()
+ const add=(v:unknown)=>{if(typeof v==='string'&&v.length>0&&v.length<=250)found.add(v)}
+ const walk=(v:unknown,key?:string)=>{
+  if(typeof v==='string'){if(key&&/^(?:targetRef|objectRef|objectRefs|targetRefs|scopeObjectRefs|memberRefs|targets)$/iu.test(key))add(v);return}
+  if(Array.isArray(v)){for(const x of v)walk(x,key);return}
+  if(v&&typeof v==='object'&&!Array.isArray(v))for(const [k,x] of Object.entries(v as Record<string,unknown>))walk(x,k)
+ }
+ for(const row of d.prepare('SELECT scope_json FROM work_mandates WHERE task_id=? ORDER BY created_at DESC, revision DESC LIMIT 8').all(taskId)){
+  try{
+   const scope=JSON.parse(String(row.scope_json)) as {objectRefs?:unknown}
+   if(Array.isArray(scope.objectRefs))for(const ref of scope.objectRefs)add(ref)
+   walk(scope)
+  }catch{/* malformed historical scope never becomes a target */}
+ }
+ for(const row of d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? ORDER BY revision DESC LIMIT 1').all(taskId)){
+  try{walk(JSON.parse(String(row.contract_json)))}catch{/* ignore malformed contract */}
+ }
+ for(const row of d.prepare(`SELECT t.payload_json FROM assistant_inputs i JOIN assistant_triggers t ON t.trigger_id=i.trigger_id
+  WHERE i.task_id=? ORDER BY i.created_at DESC LIMIT 16`).all(taskId)){
+  try{
+   const payload=JSON.parse(String(row.payload_json)) as {replyTo?:{targetRefs?:unknown}}
+   if(Array.isArray(payload.replyTo?.targetRefs))for(const ref of payload.replyTo.targetRefs)add(ref)
+  }catch{/* ignore malformed trigger payload */}
+ }
+ const refs=[...found]
+ if(!refs.length)return []
+ const placeholders=refs.map(()=>'?').join(',')
+ return d.prepare('SELECT object_ref FROM ops_assets WHERE object_ref IN ('+placeholders+') ORDER BY object_ref').all(...refs).map(row=>String(row.object_ref))
+}
+
+/** B6/B4: whole-machine reboot, benchmark/exclusive locks and maintenance
+ * silently defer the scheduled read-only tick. bmc_resetting only fences the
+ * out-of-band BMC window and never blocks the node's in-band read-only work. */
+function scheduleDeferredIn(d:Sql,taskId:string|null):string|null{
+ const refs=scheduleTargetsIn(d,taskId)
+ for(const ref of refs){
+  const asset=d.prepare('SELECT physical_key FROM ops_assets WHERE object_ref=?').get(ref)
+  if(!asset)continue
+  if(d.prepare(`WITH RECURSIVE scope(ref) AS (SELECT ? UNION SELECT r.parent_ref FROM asset_topology_relations r
+   JOIN scope s ON r.child_ref=s.ref WHERE r.relation_category='membership')
+   SELECT 1 FROM scope s JOIN ops_assets a ON a.object_ref=s.ref WHERE a.lifecycle_state='maintenance' LIMIT 1`).get(ref))
+   return 'maintenance'
+  const key=typeof asset.physical_key==='string'?asset.physical_key:null
+  const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
+   AND (h.object_ref=? OR (? IS NOT NULL AND h.physical_key=?)
+    OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id
+     AND (m.object_ref=? OR (? IS NOT NULL AND m.physical_key=?))))
+   ORDER BY h.acquired_at,h.hold_id`).all(ref,key,key,ref,key,key) as {holder_kind?:unknown;holder_ref?:unknown}[]
+  for(const hold of holds){
+   const kind=String(hold.holder_kind??''),text=(kind+' '+String(hold.holder_ref??'')).toLowerCase()
+   // holder_kind CHECK reserves the schema vocabulary; restart windows may
+   // be carried by holder_ref while benchmark/maintenance stay whole-machine.
+   if(/bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text))continue
+   if(/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))return 'host_rebooting'
+   if(kind==='benchmark'||/benchmark/.test(text))return 'active_benchmark_hold'
+   if(kind==='maintenance')return 'maintenance_hold'
+   return kind||'active_hold'
+  }
+ }
+ return null
+}
+
 export class AssistantSchedules {
  private readonly db:Store
  private readonly owner:RuntimeOwner|undefined
@@ -165,7 +232,8 @@ export class AssistantSchedules {
      settling=true
      const id=String(v.source_id),revision=Number(v.revision),cursor=Number(v.cursor)
      const first=Number(v.next_utc),step=Number(v.interval_ms),missed=Math.floor((now-first)/step),at=first+missed*step
-     const disposition=missed&&v.misfire==='skip'?'skipped':
+     const deferred=scheduleDeferredIn(d,v.task_id===null||v.task_id===undefined?null:String(v.task_id))
+     const disposition=deferred?'skipped':missed&&v.misfire==='skip'?'skipped':
       d.prepare('SELECT 1 FROM assistant_schedule_authorized WHERE source_id=? AND revision=?').get(id,revision)?'context':'observed'
      const eventKey=id+':'+at
      // All ledger writes, source event, delivery and both cursors commit together.

@@ -15,7 +15,7 @@ it('migrates a nonempty schema 31 and rolls back interrupted DDL without creatin
  const db=new DatabaseSync(join(home,'ops.db'))
  try{
   seed31(db)
-  const rows=()=>['tasks','source_owner_actions','runtime_state','mcp_session_authority'].map(t=>db.prepare('SELECT rowid,* FROM '+t+' ORDER BY rowid').all())
+  const rows=()=>['tasks','source_owner_actions','runtime_state','mcp_session_authority'].map(t=>db.prepare('SELECT rowid,* FROM '+t+' ORDER BY rowid').all().map(row=>t==='tasks'?Object.fromEntries(Object.entries(row).filter(([key])=>key!=='completion_policy'&&key!=='completed_by')):row))
   const before=rows()
   expect(verifySchema(db)).toBe(31)
   db.exec('BEGIN IMMEDIATE')

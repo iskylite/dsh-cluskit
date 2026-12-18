@@ -12,12 +12,16 @@ export interface Draft {name:string;transport:Transport;useSystemProxy:boolean;c
  httpMode:'streamable_http'|'http_sse';url:string;bearer:'none'|'stored'|'env';bearerEnv:string}
 export interface ToolRow {toolName:string;digest:string;description:string;inputSchema:unknown;readOnlyHint:boolean|null;destructiveHint:boolean|null;
  display?:{digest:string;summary:string;group:string};
- schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null}
+ schemaError:string|null;authorized:boolean;mode:string|null;ordinary:boolean;semanticEffect?:'read'|'device_write'|'local_write'|null;semanticBinding?:{bindingId:string;version:number;sha256:string}|null;
+ domainTag?:'discovery'|'configuration'|'benchmark'|'incident'|'delivery'|'general';domainSource?:'builtin'|'heuristic'|'ai_sync'|'manual'|'unclassified';
+ aiSummaryZh?:string|null;aiConfidence?:number|null;classifiedDigest?:string|null;schemaChangedSinceManual?:boolean;sharedBase?:boolean;sharedBaseSource?:string|null}
+export interface ClassifyErrorView {errorId:string;mode:string;payload:null|{category?:string;statusCode?:number|null;model?:string|null;provider?:string|null;endpoint?:string|null;durationMs?:number;requestId?:string;toolCount?:number;rawError?:string;rawOutput?:string;schemaPath?:string;suggestion?:string;createdAt?:number;connectionName?:string;toolNames?:string[]};createdAt:number;resolvedAt:number|null}
 export interface ConnectionRow {connectionId:string;revision:number;name:string;config:ConnectionConfig;enabled:boolean;exposeToNormalSession:boolean;handshakeState:string;lastCheckError?:string;
- hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[]}
+ hasPassword:boolean;hasPrivateKey:boolean;hasPassphrase:boolean;hasBearer:boolean;tools:ToolRow[];
+ adapterProfile?:'cluskit2'|'generic';clusterScope?:string;adapterEvidence?:unknown;classifyErrors?:ClassifyErrorView[]}
 export type SecretField='bearer'|'targetPassword'|'targetPrivateKey'|'targetPassphrase'|'jumpPassword'|'jumpPrivateKey'|'jumpPassphrase'
 export type ScopeDraft={connectionId:string;revision:number;toolName:string;digest:string;authorized:boolean;ordinary:boolean;mode:McpToolMode}
-export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'agent',trust:'fingerprint',fingerprint:'',knownHosts:'',insecureAck:false})
+export const emptyEndpoint=():EndpointDraft=>({host:'',port:'22',username:'',auth:'password',trust:'fingerprint',fingerprint:'',knownHosts:'',insecureAck:false})
 export const emptyDraft=():Draft=>({name:'',transport:'stdio',useSystemProxy:false,command:'',args:'',env:'',target:emptyEndpoint(),jumpEnabled:false,jump:emptyEndpoint(),
  httpMode:'streamable_http',url:'',bearer:'none',bearerEnv:''})
 export function fromConnection(c:ConnectionRow|undefined):Draft{
@@ -142,7 +146,7 @@ export function builtinReview(t:ToolRow){
 export function toolDraft(c:ConnectionRow,t:ToolRow):ScopeDraft{
  const risk=riskTier(t)
  const mode:ScopeDraft['mode']=t.mode==='manual_debug_only'?'manual_debug_only':risk==='read'&&t.mode==='read_only'?'read_only':t.mode==='confirmed'?'confirmed':(risk==='read'?'read_only':'confirmed')
- return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,ordinary:risk==='read'&&t.authorized&&t.ordinary,mode}
+ return {connectionId:c.connectionId,revision:c.revision,toolName:t.toolName,digest:t.digest,authorized:t.authorized,ordinary:t.ordinary,mode}
 }
 export function scopeCurrent(c:ConnectionRow|undefined,d:ScopeDraft){
  const t=c?.tools.find(x=>x.toolName===d.toolName)
@@ -191,3 +195,26 @@ export function message(error:unknown){
  if(/timeout|abort|transport/u.test(s))return '未得到连接确认，请先核对服务状态，再决定是否重试。'
  return '此操作暂未完成，请核对配置、连接状态和授权后重试。'
 }
+export const toolDomainTags=['discovery','configuration','benchmark','incident','delivery','general'] as const
+export type ToolDomainTag=typeof toolDomainTags[number]
+export const toolDomainLabels:Record<ToolDomainTag,string>={
+ discovery:'发现域',configuration:'配置域',benchmark:'压测域',incident:'故障排查域',delivery:'交付域',general:'通用域',
+}
+export function toolDomainLabel(tag?:string|null){return toolDomainLabels[(tag??'general') as ToolDomainTag]??'通用域'}
+export type ToolDomainSourceLabel='人工指定'|'AI建议'|'规则识别'|'待分类'
+export function toolDomainSourceLabel(row:Pick<ToolRow,'domainSource'|'domainTag'|'classifiedDigest'|'digest'>):ToolDomainSourceLabel{
+ if(row.domainSource==='manual')return '人工指定'
+ if(row.domainSource==='ai_sync')return 'AI建议'
+ if(row.domainSource==='builtin'||row.domainSource==='heuristic')return '规则识别'
+ return '待分类'
+}
+export function toolDomainChanged(row:Pick<ToolRow,'schemaChangedSinceManual'|'domainSource'|'classifiedDigest'|'digest'>){
+ return row.schemaChangedSinceManual===true||(row.domainSource==='manual'&&!!row.classifiedDigest&&row.classifiedDigest!==row.digest)
+}
+export const internalLedgerToolDefs=[
+ {name:'cluskit_ledger_query_assets',title:'查询统一资源台账',description:'查询统一资源台账（节点、POD、机柜等资产事实与手工备注）'},
+ {name:'cluskit_ledger_query_config',title:'查询配置实测缓存与差异',description:'查询本地配置实测缓存与模板差异'},
+ {name:'cluskit_ledger_query_topology',title:'查询集群物理与逻辑拓扑',description:'查询集群物理与逻辑拓扑关系'},
+ {name:'cluskit_ops_list_recent_tasks',title:'查看最近运维任务结论与报告',description:'查看最近运维任务结论与报告'},
+] as const
+export interface InternalLedgerToolView{name:string;description:string;enabled:boolean;readOnly:true;title?:string}

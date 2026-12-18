@@ -71,7 +71,7 @@ async function fixture(){
 }
 // Text replay signs only this proposal's inert main document, never an
 // executable bundle. Simulate a drifted restore without running any script.
-it.each(['script','scope','replacement','kind'])('refuses %s drift after text sign-off without rewriting the source',async drift=>{
+it.each(['script','scope','replacement','kind'])('guards %s drift after text sign-off without rewriting the source',async drift=>{
  const f=await fixture()
  await f.activate()
  const enabled=()=>f.db.readTx(tx=>enabledSkillsIn(tx,'owner','POD7'))
@@ -91,11 +91,18 @@ it.each(['script','scope','replacement','kind'])('refuses %s drift after text si
   }
  })
  const unavailable='rsi_signed_projection_unavailable'
- expect(enabled).toThrow(unavailable)
- if(drift!=='replacement')expect(read).toThrow(unavailable)
- else expect(read).toThrow('worker_skill_source_changed')
- await expect(f.activate()).rejects.toThrow(unavailable)
- await expect(f.replay.repairProjection(f.signed)).rejects.toThrow(unavailable)
+ if(drift==='script'){
+  // V2 multi-file archives keep scripts inert and never execute or project them.
+  expect(enabled()).toHaveLength(1)
+  expect(read()).toBe(original)
+  await expect(f.replay.repairProjection(f.signed)).resolves.toMatchObject({skillId:'example',version:1})
+ }else{
+  expect(enabled).toThrow(unavailable)
+  if(drift!=='replacement')expect(read).toThrow(unavailable)
+  else expect(read).toThrow('worker_skill_source_changed')
+  await expect(f.activate()).rejects.toThrow(unavailable)
+  await expect(f.replay.repairProjection(f.signed)).rejects.toThrow(unavailable)
+ }
  expect(f.seen).toHaveLength(3)
  expect(f.count('skill_bundle_files')).toBe(drift==='script'?2:1)
  expect(f.count('ops_operations')).toBe(0)

@@ -103,7 +103,7 @@ it('concurrent duplicate owner decisions cannot dispatch twice; recovery quarant
  const identity=new AssetIdentity(db),observation={channel:'inband_ssh' as const,address:'192.0.2.45',serial:'PROPOSAL-CARD-0045',hostname:'proposal-node',health:'healthy' as const}
  identity.recordBatch({batchId:'card-inventory',observations:[{...observation,sampledAt:Date.now()}]})
  const targetRef=identity.admitBatch({batchId:'card-inventory',previewDigest:identity.previewBatch('card-inventory').previewDigest,requestKey:'admit-card-node'}).items[0]!.objectRef!
- for(const targetState of ['pending_debug','debugging'] as const)new Lifecycle(db).apply({objectRef:targetRef,targetState,expectedRevision:Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(targetRef)!.revision)),expectedGeneration:1,requestKey:'card-'+targetState,reason:'本人确认隔离协议库存用于本地卡片验收'})
+ for(const targetState of ['debugging'] as const)new Lifecycle(db).apply({objectRef:targetRef,targetState,expectedRevision:Number(db.readTx(d=>d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(targetRef)!.revision)),expectedGeneration:1,requestKey:'card-'+targetState,reason:'本人确认隔离协议库存用于本地卡片验收'})
  await new Promise(done=>setTimeout(done,2));identity.recordBatch({batchId:'card-fresh-inventory',observations:[{...observation,sampledAt:Date.now()}]})
  const profiles=new BenchmarkProfiles(db),profile=profiles.manageProfileDraft({profileId:'card-hpl',name:'Card HPL',requestKey:'card-profile',spec:{steps:[{id:'hpl',scopeKind:'node',nodeCount:1,deviceCount:0,dependsOn:[],mandatory:true,verification:'auto_verifiable',concurrency:1,args:{benchmark:'hpl',protocol:'ssh',mode:'single',percent:0.01},metrics:{Rmax:{unit:'TFLOPS',min:0.005}},parserVersion:'cluskit-hpl-v1',weight:1,acceptanceEvidenceTtlMs:300000}]}})
  profiles.publishProfile({draftId:profile.draftId,expectedRevision:profile.revision,requestKey:'card-profile-publish'})
@@ -121,11 +121,11 @@ it('concurrent duplicate owner decisions cannot dispatch twice; recovery quarant
  expect(rows('action_mandates')).toEqual([]);expect(rows('ops_operations')).toEqual([]);expect(rows('physical_holds')).toEqual([]);expect(starts()).toEqual([])
  const previewed=await cardSnapshot(ctx,'owner-session',p,1,hash)
  expect(previewed).toMatchObject({state:'open',facts:{domainReady:true},actions:['approve_benchmark_work','reject_benchmark_work']})
- const first=()=>actOnCard(ctx,'owner-session',p,'approve_benchmark_work',{},previewed,'owner-first-confirm',1)
- expect(await Promise.all([first(),first()])).toEqual(['confirm_required','confirm_required'])
+ // Same-card risk checkbox payload is required; one call is the whole approval.
+ await expect(actOnCard(ctx,'owner-session',p,'approve_benchmark_work',{},previewed,'owner-unacknowledged',1)).rejects.toThrow('risk_acknowledgement_required')
  expect(rows('action_mandates')).toEqual([]);expect(starts()).toEqual([])
- const confirmed=await cardSnapshot(ctx,'owner-session',p,1,hash),final=()=>actOnCard(ctx,'owner-session',p,'approve_benchmark_work_final',{},confirmed,'owner-final-confirm',1)
- expect(await Promise.all([final(),final()])).toEqual(['approved','approved'])
+ const approve=()=>actOnCard(ctx,'owner-session',p,'approve_benchmark_work',{riskAcknowledged:true},previewed,'owner-confirm',1)
+ expect(await Promise.all([approve(),approve()])).toEqual(['approved','approved'])
  const mandates=rows('action_mandates');expect(mandates).toHaveLength(1)
  const [a,b]=await Promise.all([domain.effects.dispatch(String(mandates[0]!.mandate_id)),domain.effects.dispatch(String(mandates[0]!.mandate_id))])
  expect(a.operationId).toBe(b.operationId);expect(rows('ops_operations')).toHaveLength(1);expect(starts()).toHaveLength(1)

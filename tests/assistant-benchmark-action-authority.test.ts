@@ -34,7 +34,7 @@ function fixture(configurationLedger=false,now=Date.now){
  const ui=new ActionAuthority(db,undefined,now),daemon=new ActionAuthority(db,owner,now);configure(ui);configure(daemon,true);ui.reviewBinding({sessionId:'owner',expectedRevision:0,expectedBindingRevision:1,requestKey:'review',definition})
  const cas=():OwnerActionCAS=>{const binding=identity.current()!;return db.readTx(d=>{const t=d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!;return {sessionId:binding.displaySessionId,taskId,expectedTaskRevision:Number(t.revision),expectedControlRevision:Number(t.control_revision),expectedBindingRevision:binding.revision,requestKey:randomUUID()}})}
  const preview=(expectedPlanRevision=0)=>ui.previewBenchmarkWork({...cas(),request:{kind:'admission'},expectedDomainRevision:0,expectedDomainControlRevision:0,issuer:{kind:'typed_command'},expectedPlanRevision})
- const approve=(p:BenchmarkWorkPreview)=>{const q={...p.ownerCAS,domainPreviewId:p.domainPreviewId,domainDigest:p.domainDigest,actionRefs:p.actionPreview.actions,decision:'approve' as const};expect(ui.approveBenchmarkWork({...q,requestKey:randomUUID(),confirmationPhase:1}).decision).toBe('confirm_required');return ui.approveBenchmarkWork({...q,requestKey:randomUUID(),confirmationPhase:2})}
+ const approve=(p:BenchmarkWorkPreview)=>{const q={...p.ownerCAS,domainPreviewId:p.domainPreviewId,domainDigest:p.domainDigest,actionRefs:p.actionPreview.actions,decision:'approve' as const};return ui.approveBenchmarkWork({...q,requestKey:randomUUID(),confirmationPhase:1})}
  const count=(table:string)=>db.readTx(d=>Number(d.prepare('SELECT count(*) n FROM '+table).get()!.n))
  return {home,db,handle,owner,identity,taskId,runId,stepId,ui,daemon,adapter,port,cas,preview,approve,count,setQuality(v:boolean){quality=v},setApproval(v:boolean){approvalAllowed=v},failMaterialize(){failMaterialize=true},failCommit(){failCommit=true},revise(mode:string,target='node'){benchmark=mode;currentTarget=target;db.writeTx(d=>{if(target==='node2'&&!d.prepare('SELECT 1 FROM ops_assets WHERE object_ref=?').get(target))d.prepare("INSERT INTO ops_assets(object_ref,kind,display_name,physical_key,lifecycle_state,created_at,updated_at) VALUES('node2','node','Second typed node','physical-node2','debugging',1,1)").run();d.prepare('UPDATE benchmark_runs SET revision=revision+1 WHERE run_id=?').run(runId);d.prepare('UPDATE benchmark_steps SET revision=revision+1 WHERE step_id=?').run(stepId)})}}
 }
@@ -278,9 +278,8 @@ it.each([[true,'missing'],[false,'missing'],[true,'no-reader'],[true,'fake-diges
  expect(f.count('ops_operations')).toBe(0)
  expect(()=>f.db.writeTx(d=>d.exec("INSERT OR REPLACE INTO configuration_steps SELECT 'another-step',configuration_plan_id,object_ref,physical_key,configuration_revision,batch_no,step_revision,operation_id FROM configuration_steps"))).toThrow('immutable_configuration_evidence')
  const approve={...p.ownerCAS,domainPreviewId:p.domainPreviewId,domainDigest:p.domainDigest,actionRefs:p.actionPreview.actions,decision:'approve' as const}
- expect(f.ui.approveConfigurationWork({...approve,requestKey:'config-first',confirmationPhase:1})).toMatchObject({decision:'confirm_required'})
  expect(f.daemon.ready()).toHaveLength(0)
- expect(f.ui.approveConfigurationWork({...approve,requestKey:'config-second',confirmationPhase:2})).toMatchObject({decision:'approve'})
+ expect(f.ui.approveConfigurationWork({...approve,requestKey:'config-once',confirmationPhase:1})).toMatchObject({decision:'approve'})
  if(!proofMatchesDraft||continueBatch==='no-reader'||continueBatch==='fake-digest'){
   const mandate=f.db.readTx(tx=>tx.prepare('SELECT mandate_id FROM action_mandates WHERE step_execution_id=?').get(p.actionPreview.actions[0]!.stepExecutionId))
   expect(()=>f.daemon.prepareApproved(String(mandate!.mandate_id))).toThrow(!proofMatchesDraft?'configuration_install_proof_required':

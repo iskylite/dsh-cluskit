@@ -53,7 +53,9 @@ export interface Observed {resultId:string;operationId:string;remoteJobId:string
  originalSha256:string|null;nativeResultId:string;observedAt:number;metrics:Record<string,Metric>;binding:MeasurementBinding}
 export interface CoverageCell {stepName:string;targetRef:string;scopeKind:'node'|'group'|null;status:Applicability;
  reason:string;passed:boolean;historical_observation:Observed|null;historical_observations:Observed[];validUntil:number|null}
-export interface Denominator{state:'available'|'unavailable';total:number|null;passed:number;cells:CoverageCell[]}
+export interface Denominator{state:'available'|'unavailable';total:number|null;passed:number;cells:CoverageCell[];
+ /** 加速卡（DCU/GPU）也计入分母：total/passed 已含节点单元 + 每张卡；这两个字段保留拆分。 */
+ deviceTotal:number;devicePassed:number}
 export interface CoverageReport {
  version:2;required:Denominator;planned:Denominator;current_applicability:Applicability;
  basisDigest:string;validUntil:number|null;ready:boolean
@@ -199,12 +201,26 @@ export function coverageReport(tx:CoverageTx,input:{taskId:string,targetRef:stri
  }
  function denominator(rows:typeof plans,isPlan:boolean):Denominator{
   const cells=rows.map(row=>cell(row,isPlan))
-  return {state:cells.length?'available':'unavailable',total:cells.length||null,passed:cells.filter(c=>c.passed).length,cells}
+  // V2 dual denominator: every accelerator (DCU/GPU) bound by a cell rule also
+  // counts as one denominator item, in addition to the node/group cell. A
+  // device-scoped cell only passes when its result binds all of those cards.
+  let deviceTotal=0,devicePassed=0
+  for(const [i,c] of cells.entries()){
+   const n=asRule(decode(rows[i]!.required_rule_json))?.deviceIds?.length??0
+   if(!n)continue
+   deviceTotal+=n
+   if(c.passed)devicePassed+=n
+  }
+  const cellPassed=cells.filter(c=>c.passed).length
+  return {state:cells.length?'available':'unavailable',total:cells.length?cells.length+deviceTotal:null,passed:cellPassed+devicePassed,cells,deviceTotal,devicePassed}
  }
  const req=denominator(required,false),planned=denominator(plans.filter(p=>p.active===1),true),cells=[...req.cells,...planned.cells]
  const applicable:Applicability=cells.some(c=>c.status==='review_required')?'review_required':cells.length&&cells.every(c=>c.status==='current')?'current':'unavailable'
  const ready=applicable==='current'&&req.total!==null&&planned.total!==null&&req.passed===req.total&&planned.passed===planned.total
  const validUntil=ready?Math.min(...cells.map(c=>c.validUntil!)):null
- const basisDigest=digestEvidence({taskId,targetRef,required:req,planned})
+ // Keep the digest compatible with previously signed bases: the cell set is
+ // the identity, the displayed totals are derived from the same cells/rules.
+ const legacy=(d:Denominator)=>({state:d.state,total:d.cells.length||null,passed:d.cells.filter(c=>c.passed).length,cells:d.cells})
+ const basisDigest=digestEvidence({taskId,targetRef,required:legacy(req),planned:legacy(planned)})
  return {version:2 as const,required:req,planned,current_applicability:applicable,basisDigest,validUntil,ready}
 }

@@ -1,7 +1,7 @@
 import type {AssistantPanel} from './assistant-panel.tsx'
-import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
-import {Button,Checkbox,Input,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconSearchOutlineRegular,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {BenchmarkDraft,ConfiguredBenchmarkReview,type BenchmarkDraftMethod} from './benchmark-draft.tsx'
@@ -18,6 +18,7 @@ import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx
 import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
 import {LocalRsiActions} from './assistant-bubbles.tsx'
 import './biz-cards.css'
+
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
 type Body=ActionCardBodyProps<'actionCards'>
 type Json=ActionCardFields[string]
@@ -28,29 +29,55 @@ const labels={
  'cluskit.delivery.gate':'交付确认',
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
  'intake.gaps':'立项前缺漏检查','intake.template':'模板选单','intake.batch_precheck':'批量目标与 D-17 预检','intake.seed_confirm':'标杆采集确认','intake.seed_review':'回填草案审校与发布','intake.diff_actions':'配置检查差异与下一步','intake.dual_sync':'历史卡已同步',
+ 'intake.template_diff':'创建 / 更新运维模板确认','intake.ledger_field_diff':'资产台账字段变更确认',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
- authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准这组基准动作',approve_benchmark_work_final:'最终确认启动基准',reject_benchmark_work:'拒绝这组基准动作',
- confirm_action:'批准这组动作',confirm_action_final:'最终确认启动',reject_action:'拒绝这组动作',
- scan_once:'确认一次性只读发现',admit_selected:'确认纳管选中设备',defer:'暂缓处理',request_revise:'调整测试方案',
- accept_only:'签署验收',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
- confirm_publish:'确认发布成果',reject:'拒绝写入',refresh_snapshot:'刷新快照',
- waive_diff:'豁免只读差异并跑基准',preview_update:'预演更新(含重启)',incident_ticket:'转故障单',publish_seed:'确认生成基线与组合模板 v1',save_seed_draft:'存草稿并去设置精修 ›',confirm_seed:'确认开始只读采集',confirm_selection:'确认所选目标立项',open_mcp_settings:'若缺只读授权点此去设置 ›',open_template_settings:'查看/编辑',start_seed_flow:'+ 从节点采集建模板',choose_template:'选择模板',edit_template:'查看/编辑',seed_template:'+ 从节点采集建模板',
+ authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准并启动这组基准动作',reject_benchmark_work:'拒绝这组基准动作',
+ confirm_action:'确认并启动这组动作',reject_action:'拒绝',
+ scan_once:'确认一次性只读发现',admit_selected:'确认纳管选中设备',defer:'暂缓处理',request_revise:'调整测项 ›',
+ accept_only:'签署交付验收',activate_in_service:'签署交付并上线',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
+ confirm_publish:'确认保存报告',reject:'拒绝写入',refresh_snapshot:'刷新快照',
+ waive_diff:'豁免只读差异并跑基准',preview_update:'预演更新',incident_ticket:'转故障单',publish_seed:'确认生成基线与组合模板 v1',save_seed_draft:'存草稿并去设置精修 ›',confirm_seed:'确认开始只读采集',confirm_selection:'确认所选目标立项',open_mcp_settings:'若缺只读授权点此去设置 ›',open_template_settings:'查看/编辑',start_seed_flow:'+ 从节点采集建模板',choose_template:'选择模板',edit_template:'查看/编辑',seed_template:'+ 从节点采集建模板',save_draft:'存草稿去设置精修 ›',cancel:'取消',publish_and_bind:'确认发布并绑定',confirm_apply:'确认修改',
 }
-const primaryVerbs = new Set(['scan_once','authorize_benchmark_work','approve_benchmark_work','approve_benchmark_work_final','confirm_action','confirm_action_final','admit_selected','accept_only','rehandshake','confirm_publish','refresh_snapshot'])
+const primaryVerbs = new Set(['scan_once','authorize_benchmark_work','approve_benchmark_work','confirm_action','admit_selected','accept_only','activate_in_service','rehandshake','confirm_publish','refresh_snapshot'])
+const riskVerbs = new Set(['confirm_action','confirm_action_final','approve_benchmark_work','approve_benchmark_work_final'])
 const stati:Record<CardView['state'],string>={open:'可操作',settled:'已处理',expired:'已失效',unavailable:'暂不可用'}
 const cardState=(view:CardView)=>view.state==='open'&&!view.actions.length?'只读':stati[view.state]
 const arr=(v:Json|undefined):Record<string,Json>[]=>Array.isArray(v)?v.filter((r):r is Record<string,Json>=>r!==null&&typeof r==='object'&&!Array.isArray(r)):[]
 const obj=(v:Json|undefined):Record<string,Json>=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v:{}
 const val=(v:Json|undefined,alt='未记录')=>typeof v==='number'||typeof v==='string'?String(v):alt
 const fmtTime=(v:Json|undefined)=>typeof v==='number'&&v>0?new Date(v).toLocaleString('zh-CN',{hour12:false}):val(v)
+const fmtDataVal=(v:Json|undefined,alt='空值'):string=>{
+ if(v===null||v===undefined||v==='')return alt
+ if(typeof v==='string'||typeof v==='number'||typeof v==='boolean')return String(v)
+ return JSON.stringify(v)
+}
+const fmtSize=(bytes:number)=>bytes>=1024?(bytes/1024).toFixed(1)+' KiB':bytes+' B'
 const list=(v:Json|undefined)=>Array.isArray(v)?v.map(part=>val(part)):[]
-const candidates:Record<string,string>={ready:'可纳管',conflict:'需复核',admitted:'已纳管',deferred:'已暂缓',unreachable:'不可达'}
-const resultLabel=(row:Record<string,Json>)=>row.receiptState==='unselected'?'未选择':candidates[val(row.receiptState??row.state)]??'待核对'
+const candidates:Record<string,string>={ready:'可直接纳管',conflict:'身份冲突',admitted:'已纳管',deferred:'已暂缓',unreachable:'不可达'}
+const resultLabel=(row:Record<string,Json>)=>{
+ if(row.receiptState==='unselected')return '未选择'
+ const st=val(row.receiptState??row.state)
+ if(st==='deferred'&&row.rawReason==='identity_unavailable'&&!row.receiptState)return '缺少有效物理标识'
+ return candidates[st]??'待核对'
+}
+function discoveryTierInfo(r:Record<string,Json>):{badge:string;tone:string;detail:string}{
+ const st=val(r.state)
+ const rawReason=typeof r.rawReason==='string'?r.rawReason:''
+ if(st==='conflict'||/conflict/u.test(rawReason)){
+  return {badge:'身份冲突',tone:'amber',detail:typeof r.conflictAssetRef==='string'?'与已纳管资产冲突，需先核对':'硬件标识冲突，需先核对'}
+ }
+ const pk=typeof r.primaryKind==='string'?r.primaryKind:''
+ const pv=typeof r.primaryValue==='string'?r.primaryValue:''
+ if(pk==='serial'||(!pk&&typeof r.serial==='string'&&r.serial))return {badge:'梯队 1 · SN',tone:'green',detail:'主板序列号：'+(pv||val(r.serial))}
+ if(pk==='system_uuid'||(!pk&&typeof r.uuid==='string'&&r.uuid))return {badge:'梯队 2 · UUID',tone:'blue',detail:'主板 UUID：'+(pv||val(r.uuid))}
+ if(pk==='ethernet_mac'||(!pk&&typeof r.mac==='string'&&r.mac))return {badge:'梯队 3 · NIC0 MAC',tone:'blue',detail:'首物理 MAC：'+(pv||val(r.mac))}
+ return {badge:'缺少有效物理标识',tone:'gray',detail:'缺少主板 SN/UUID 与有效物理以太网 MAC'}
+}
 function DiscoveryResult({view}:{view:CardView}){
  const r=obj(view.facts.receipt)
  if(view.state!=='settled'||typeof r.count!=='number'||typeof r.selected!=='number')return null
- return <p>本次已{r.defer?'暂缓':'纳管'} {r.count} 台 · 已选 {r.selected} 台 / 共 {val(view.facts.total)} 台</p>
+ return <p>本次已{r.defer?'暂缓':'纳管'} {r.count} 台 · 已选 {r.selected} 台 / 共 {val(view.facts.total)} 台{!r.defer&&Number(view.facts.total)>r.selected?'（其余未选择设备可随时继续纳管）':''}</p>
 }
 const taskStates:Record<string,string>={active:'运行中',waiting_user:'待确认',completed:'已完成',cancelled:'已取消',interrupted:'已中断'}
 export function nativeCardPhaseFeedback(phase:string){
@@ -58,7 +85,7 @@ export function nativeCardPhaseFeedback(phase:string){
  if(phase==='approved')return '批准已记录；执行结果以作业回执为准。'
  if(phase==='dismissed')return '卡片已关闭。'
  if(phase==='benchmark_previewed')return '本次基准已授权并生成预演。请核对整组动作后再决定。'
- if(phase==='confirm_required')return '首次确认已保存；还需最终确认才会启动。'
+ if(phase==='confirm_required')return '确认已记录；执行结果以作业回执为准。'
  return '已收到回执。'
 }
 export function nativePlanStepRows(value:Json|undefined){return arr(value).map((step,index)=>({
@@ -66,7 +93,8 @@ export function nativePlanStepRows(value:Json|undefined){return arr(value).map((
  mandatory:step.mandatory===true,
  supported:typeof step.supported==='boolean'?step.supported:null,reason:typeof step.reason==='string'?step.reason:'',
  after:list(step.dependsOn??step.after),
- risk:step.risk==='destructive'?'破坏性动作，须两次确认':step.risk==='write'?'设备写入':step.risk==='read'?'只读':'风险待核定',
+ risk:step.risk==='destructive'?'破坏性动作（同卡勾选风险确认后一次启动）':step.risk==='write'?'设备写入':step.risk==='read'?'只读':'风险待核定',
+ isDestructive:step.risk==='destructive',
  expectedEffect:typeof step.expectedEffect==='string'?step.expectedEffect:'',verification:typeof step.verification==='string'?step.verification:'',rollback:typeof step.rollback==='string'?step.rollback:'',
  args:val(step.args??step.arguments,'未提供完整参数'),auditTargets:list(step.auditTargets),auditExpectedEffect:typeof step.auditExpectedEffect==='string'?step.auditExpectedEffect:'',
 }))}
@@ -85,7 +113,7 @@ function PlanSteps({steps,checkSupport=false}:{steps:Json|undefined;checkSupport
   ]}/>
   {step.reason&&<p role={step.supported===false?'status':undefined}>{step.reason}</p>}
   <OpsDisclosure title="参数与审计"><pre>{step.args}</pre>
-   {step.auditTargets.length>0&&<Facts entries={[["原目标记录",step.auditTargets.join('、')]]}/>}
+   {step.auditTargets.length>0&&<Facts entries={[["原目标记录",step.auditTargets.join('、')]]}/> }
    {step.auditExpectedEffect&&<pre aria-label="原效果定义">{step.auditExpectedEffect}</pre>}
   </OpsDisclosure>
  </div></li>)}</ol>
@@ -100,61 +128,436 @@ function Chart({target,call}:{target:Record<string,string>;call:Call}){
   void call<BenchmarkChartSnapshot>('dockChart',target,c.signal).then(v=>{if(!c.signal.aborted)set(v)},()=>{if(!c.signal.aborted)error(true)})
   return ()=>c.abort()
  },[target.sessionId,target.taskId,target.operationId,call])
- return data?<BenchmarkChartView snapshot={data}/>:<p role="status">{err?'图表证据暂时无法读取。':'正在读取测量证据…'}</p>
+ const kpis=useMemo(()=>{
+  if(!data?.series?.length)return []
+  return data.series.slice(0,3).map(s=>{
+   const nums=s.points.map(p=>p.value).filter((x):x is number=>typeof x==='number'&&Number.isFinite(x))
+   const peak=nums.length?Math.max(...nums):null
+   return {label:s.metric,peak,unit:s.unit,verified:s.verified}
+  })
+ },[data])
+ if(!data)return <p role="status">{err?'图表证据暂时无法读取。':'正在读取测量证据…'}</p>
+ return <div className="cluskit-chart-inline">
+  {kpis.length>0&&<div className="cluskit-chart-kpi-row">{kpis.map(k=><div key={k.label} className="cluskit-chart-kpi">
+   <span>{k.label}</span>
+   <strong>{k.peak!==null?`${Number(k.peak.toFixed(2))} ${k.unit}`:'—'}</strong>
+  </div>)}</div>}
+  <BenchmarkChartView snapshot={data}/>
+ </div>
 }
 function openDock(sessionId:string,taskId:string,kind:string){return !window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{cancelable:true,detail:{sessionId,taskId,kind}}))}
+function openLedger(sessionId?:string){
+ if(sessionId)return !window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{cancelable:true,detail:{sessionId,kind:'cluskit-resource-ledger'}}))
+ return false
+}
 type CardNavigation=(source:CardRef)=>boolean
 type CardUpdate=(source:CardRef)=>void
 
-/** A native turn summary has no mutation callback, projected Markdown, or raw
- * evidence. The one button can navigate but never execute as a fallback. */
+function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onInspect,deferReceipt,receiptMode}:{
+ rows:Record<string,Json>[]
+ openReview:boolean
+ ready:boolean
+ pending:boolean
+ selected:string[]
+ onSelect:(next:string[])=>void
+ onInspect:(row:Record<string,Json>)=>void
+ deferReceipt?:boolean
+ receiptMode?:boolean
+}){
+ const [filter,setFilter]=useState<'all'|'ready'|'blocked'>('all')
+ const readyIds=useMemo(()=>rows.filter(r=>r.state==='ready').map(r=>val(r.id)),[rows])
+ const blockedCount=useMemo(()=>rows.filter(r=>r.state==='conflict'||(r.state==='deferred'&&!r.receiptState)||(r.state==='deferred'&&r.rawReason==='identity_unavailable')).length,[rows])
+ const filteredRows=useMemo(()=>{
+  if(filter==='ready')return rows.filter(r=>r.state==='ready')
+  if(filter==='blocked')return rows.filter(r=>r.state==='conflict'||r.state==='deferred')
+  return rows
+ },[rows,filter])
+ return <>
+  {rows.length>0&&<div className="cluskit-discovery-pills" role="group" aria-label="发现设备筛选">
+   <Button type="button" size="sm" variant={filter==='all'?'primary':'outline'} onClick={()=>setFilter('all')}>全部 ({rows.length})</Button>
+   <Button type="button" size="sm" variant={filter==='ready'?'primary':'outline'} onClick={()=>setFilter('ready')}>可直接纳管 ({readyIds.length})</Button>
+   <Button type="button" size="sm" variant={filter==='blocked'?'primary':'outline'} onClick={()=>setFilter('blocked')}>冲突/缺标识 ({blockedCount})</Button>
+   {openReview&&readyIds.length>0&&<Button type="button" size="sm" variant="outline" disabled={!ready||pending} onClick={()=>onSelect(readyIds)}>全选可直接 ({readyIds.length})</Button>}
+  </div>}
+  {filteredRows.length>0&&<table className="cluskit-discovery-table">
+   <thead>
+    <tr>
+     <th>设备</th>
+     <th>管理地址</th>
+     <th>三梯队唯一标识（SN→UUID→首物理MAC）</th>
+     <th>{receiptMode&&deferReceipt===false?'纳管结果':receiptMode?'处理结果':'判定'}</th>
+     <th className="cluskit-discovery-icon-col">查</th>
+    </tr>
+   </thead>
+   <tbody>{filteredRows.map(r=>{
+    const id=val(r.id),state=val(r.state)
+    const tier=discoveryTierInfo(r)
+    const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='admitted'?'green':state==='conflict'?'amber':'gray')
+    const canCheck=r.forceEligible===true||['conflict','ready'].includes(state)||(state==='deferred'&&r.rawReason==='identity_unavailable')
+    return <tr key={id}>
+     <td>{openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
+      disabled={!ready||pending||!canCheck}
+      onChange={on=>onSelect(on?[...new Set([...selected,id])]:selected.filter(k=>k!==id))}/>:val(r.label)}</td>
+     <td>{val(r.address,'—')}</td>
+     <td className="cluskit-discovery-tier-cell">
+      <Tag label={tier.badge} tone={tier.tone}/>
+      <small>{tier.detail}</small>
+     </td>
+     <td><Tag label={resultLabel(r)} tone={tone}/></td>
+     <td className="cluskit-discovery-icon-col">
+      <Button type="button" variant="ghost" size="sm" className="cluskit-icon-22" title="查看节点与台账详情" aria-label={'查看 '+val(r.label)} onClick={()=>onInspect(r)}>
+       <IconSearchOutlineRegular size={13}/>
+      </Button>
+     </td>
+    </tr>
+   })}</tbody>
+  </table>}
+ </>
+}
+
+function DiscoveryReceiptSummary({view,sessionId,call,onOffered}:{
+ view:CardView;sessionId:string;call?:Call|undefined;onOffered?:(()=>void)|undefined
+}){
+ const rows=arr(view.facts.candidates)
+ const r=obj(view.facts.receipt)
+ const autoCheck=obj(view.facts.autoConfigCheck)
+ const totalCount=typeof view.facts.total==='number'?view.facts.total:rows.length
+ const admittedRows=rows.filter(x=>x.receiptState==='admitted'||x.state==='admitted')
+ const admittedCount=typeof r.count==='number'&&!r.defer?r.count:admittedRows.length
+ const pendingCount=Math.max(0,totalCount-admittedCount)
+ const admittedNames=admittedRows.slice(0,4).map(x=>val(x.label)).filter(Boolean)
+ const [reopening,setReopening]=useState(false)
+ const [receiptNote,setReceiptNote]=useState('')
+ if(view.state!=='settled'&&admittedCount===0)return null
+ const batchId=view.subject.batchId
+ const canContinue=pendingCount>0&&rows.some(x=>x.state==='ready'||x.state==='conflict'||x.rawReason==='identity_unavailable')
+ const startFullFlow=()=>{
+  const targetText=admittedNames.length?admittedNames.join('、'):`已纳管的 ${admittedCount} 台设备`
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请对刚纳管的 ${targetText} 发起完整上线流（配置检查 → 压测 → 交付）`}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:sessionId}))
+ }
+ const continueRemaining=async()=>{
+  if(!call||!batchId||reopening)return
+  setReopening(true);setReceiptNote('')
+  try{
+   await call('offerCard',{sessionId,action:'cluskit.discovery.review',batchId})
+   setReceiptNote('已在下方打开剩余设备的纳管确认卡。')
+   onOffered?.()
+  }catch{
+   openLedger(sessionId)
+  }finally{
+   setReopening(false)
+  }
+ }
+ return <div className="cluskit-discovery-receipt" data-testid="cluskit-discovery-receipt">
+  <DiscoveryResult view={view}/>
+  <div className="cluskit-discovery-kpi-grid">
+   <div className="cluskit-discovery-kpi"><span>本次发现总数</span><strong>{totalCount}</strong></div>
+   <div className="cluskit-discovery-kpi"><span>本次已纳管（可用）</span><strong>{admittedCount}</strong></div>
+   <div className="cluskit-discovery-kpi"><span>待人工处理</span><strong>{pendingCount}</strong></div>
+  </div>
+  {(autoCheck.triggered===true||(typeof view.facts.nextStep==='string'&&view.facts.nextStep)||admittedCount>0)&&<div className="cluskit-discovery-blue-banner">
+   <strong>{autoCheck.triggered===true?val(autoCheck.summary):(typeof view.facts.nextStep==='string'&&view.facts.nextStep?view.facts.nextStep:'已进入可用态「待调试」，可随时发起纯只读配置基线核查')}</strong>
+   <span>零写入、不重启；修改配置、压测或故障自愈仍需人工确认，绝不静默变更。</span>
+  </div>}
+  {receiptNote&&<p role="status">{receiptNote}</p>}
+  <div className="cluskit-discovery-receipt-actions">
+   {admittedCount>0&&<Button type="button" variant="primary" size="sm" onClick={startFullFlow}>发起完整上线流 ›</Button>}
+   {admittedCount>0&&<Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>免调试入在役</Button>}
+   <Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>查看资源台账</Button>
+   {pendingCount>0&&<Button type="button" variant="outline" size="sm" disabled={reopening} onClick={()=>{if(canContinue&&call&&batchId)void continueRemaining();else openLedger(sessionId)}}>继续处理剩余 {pendingCount} 台</Button>}
+  </div>
+ </div>
+}
 
 function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;call:Call}){
  const {sessionId,cardId,action}=source
  const [view,setView]=useState<CardView|null|undefined>(undefined),[rev,setRev]=useState(0),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
- const [picked,setPicked]=useState<string[]>([])
+ const [picked,setPicked]=useState<string[]>([]),[rebootAck,setRebootAck]=useState(false)
  useEffect(()=>{const c=new AbortController();void call<CardView|null>('cardView',{sessionId,cardId},c.signal).then(v=>{if(!c.signal.aborted)setView(v)},()=>{if(!c.signal.aborted)setView(null)});return()=>c.abort()},[sessionId,cardId,rev,call])
  useEffect(()=>{if(view?.action==='intake.seed_review'&&view.state==='open'){const c=Array.isArray(view.facts.candidates)?view.facts.candidates:[];setPicked(c.filter((x:any)=>x&&x.selected===true).map((x:any)=>String(x.instance)))}},[view,rev])
  useEffect(()=>{if(view?.action==='intake.batch_precheck'&&view.state==='open'){const c=Array.isArray(view.facts.targets)?view.facts.targets:[];setPicked(c.filter((x:any)=>x&&x.usable===true&&x.selected!==false).map((x:any)=>String(x.objectRef)))}},[view,rev])
+ useEffect(()=>{setRebootAck(false)},[cardId,rev])
  if(view===undefined)return <p role="status">正在核验卡片来源…</p>
  if(!view)return <p role="status">这条卡片无法核验。</p>
  const f=view.facts
  const rows=arr(f.candidates??f.rows??f.targets)
- const go=(target:string)=>{const sec=target==='settings.mcp'?'mcp':'templates';window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:sec,...(target==='seed_flow'?{seedObjectRef:String(f.objectRef??'')}:{})},cancelable:true}))}
+ const diffs=arr(f.diffs)
+ const diffByInst=new Map(diffs.map(d=>[val(d.instance),d]))
+ const hasRebootDiff=action==='intake.diff_actions'&&rows.some(r=>r.status==='different'&&r.capability==='updatable'&&r.postaction==='REBOOT')
+ const effectLabel=(r:Record<string,Json>)=>r.capability==='check_only'?'仅检查':r.postaction==='REBOOT'?'更新后需重启主机':r.postaction==='RESET'?'仅复位 BMC':'即时更新'
+ const go=(target:string)=>{const sec=target==='settings.mcp'?'mcp':'templates';window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:sec,...(target==='seed_flow'?{seedObjectRef:typeof f.objectRef==='string'&&f.objectRef?f.objectRef:'auto'}:{})},cancelable:true}))}
  const act=async(verb:string,payload?:Json):Promise<any>=>{if(busy)return undefined;setBusy(true);setNotice('');try{const a=await call<{status:string}>('actCard',{sessionId,cardId,verb,...payload===undefined?{}:{payload}});setNotice(a.status==='refused'?'当前状态已变化，请重新核对。':'已收到回执。');setRev(n=>n+1);return a}catch{setNotice('未收到回执，请核对原卡片。');return undefined}finally{setBusy(false)}}
- const nav=async(verb:string)=>{if(verb==='open_mcp_settings')go('settings.mcp');else if(verb==='open_template_settings'||verb==='edit_template'||verb==='choose_template'||verb==='start_seed_flow'||verb==='seed_template')go('settings.templates');await act(verb)}
+ const nav=async(verb:string)=>{if(verb==='open_mcp_settings')go('settings.mcp');else if(verb==='start_seed_flow'||verb==='seed_template')go('seed_flow');else if(verb==='open_template_settings'||verb==='edit_template'||verb==='choose_template')go('settings.templates');await act(verb)}
  return <div className="cluskit-business-card cluskit-intake-card" data-testid="cluskit-intake-card" data-intake-kind={action} data-cluskit-session-ui>
   <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={view.state==='open'?'blue':view.state==='settled'?'green':'amber'}/></header>
   <p>{view.brief}</p>
   {action==='intake.gaps'&&<ul>{arr(f.gaps).map((g,i)=>{const a=obj(g.action);return <li key={i}><span>{val(g.label)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go(val(a.target))}>{val(a.label,'去设置 ›')}</Button></li>})}</ul>}
-  {action==='intake.template'&&<><ul>{arr(f.templates).map((t,i)=>{const key=val(t.templateId??t.template_id)+'@'+val(t.version??t.template_version);return <li key={key}><Checkbox label={'选择模板 '+val(t.name)} checked={picked.includes(key)} onChange={on=>setPicked(p=>on?[key]:p.filter(x=>x!==key))}/> <span>{val(t.name)} · v{val(t.version??t.template_version)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go('settings.templates')}>查看/编辑</Button></li>})}</ul>{typeof f.objectRef!=='string'&&<p role="note">未指定目标节点，请在设置页管理模板或先指定节点。</p>}</>}
-  {action==='intake.batch_precheck'&&<table><thead><tr><th>选</th><th>目标</th><th>预检</th></tr></thead><tbody>{rows.map((r,i)=>{const id=val(r.objectRef);const usable=r.usable===true;return <tr key={id}><td><Checkbox label={'选择 '+id} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/></td><td>{val(r.label)}</td><td>{usable?'可入调':'已剔除：'+val(r.reason)}</td></tr>})}</tbody></table>}
+  {action==='intake.template'&&<><ul>{arr(f.templates).map((t)=>{const key=val(t.templateId??t.template_id)+'@'+val(t.version??t.template_version);return <li key={key}><Checkbox label={'选择模板 '+val(t.name)} checked={picked.includes(key)} onChange={on=>setPicked(p=>on?[key]:p.filter(x=>x!==key))}/> <span>{val(t.name)} · v{val(t.version??t.template_version)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go('settings.templates')}>查看/编辑</Button></li>})}</ul>{typeof f.objectRef!=='string'&&<p role="note">未指定目标节点，请在设置页管理模板或先指定节点。</p>}</>}
+  {action==='intake.batch_precheck'&&<table><thead><tr><th>选</th><th>目标</th><th>预检</th></tr></thead><tbody>{rows.map((r)=>{const id=val(r.objectRef);const usable=r.usable===true;return <tr key={id}><td><Checkbox label={'选择 '+id} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/></td><td>{val(r.label)}</td><td>{usable?'可入调':'已剔除：'+val(r.reason)}</td></tr>})}</tbody></table>}
   {action==='intake.seed_confirm'&&<p>将从 {val(f.objectRef)} 实时只读采集配置。采集完成后请审校候选项，再选择保存草稿或发布。</p>}
-  {action==='intake.seed_review'&&<><p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项（勾选 {picked.length} 项）</p><ul>{rows.slice(0,60).map((c,i)=>{const inst=val(c.instance);return <li key={inst}><Checkbox label={'选择 '+inst} checked={picked.includes(inst)} onChange={on=>setPicked(p=>on?[...p,inst]:p.filter(x=>x!==inst))}/> {c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</li>})}</ul></>}
-  {action==='intake.diff_actions'&&<table><thead><tr><th>实例</th><th>能力</th><th>状态</th></tr></thead><tbody>{rows.map((r,i)=><tr key={i}><td>{val(r.instance)}</td><td>{r.capability==='check_only'?'仅检查':r.capability==='updatable'?'支持更新':val(r.capability)}</td><td>{r.status==='match'?'一致':r.status==='different'?'有差异':val(r.status)}</td></tr>)}</tbody></table>}
+  {action==='intake.seed_review'&&<>
+   <div className="cluskit-seed-steps">
+    <Tag label={'✓ 1. 选标杆 '+val(f.objectRef)} tone="green"/>
+    <Tag label="2. 与当前草稿差异勾选" tone="blue"/>
+    <Tag label="3. 发布并同步台账" tone="gray"/>
+   </div>
+   <p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项（勾选 {picked.length} 项）</p>
+   <table>
+    <thead><tr><th>配置 / 基准项</th><th>当前草稿原值</th><th>标杆采集新值</th></tr></thead>
+    <tbody>{rows.slice(0,60).map((c)=>{
+     const inst=val(c.instance)
+     const diff=diffByInst.get(inst)
+     const currentVal=diff?fmtDataVal(diff.current,'空值'):'—'
+     const incomingVal=c.anomaly?'空值（默认不覆盖）':fmtDataVal(c.want??diff?.incoming,'空值')
+     return <tr key={inst}>
+      <td><Checkbox label={'选择 '+inst} checked={picked.includes(inst)} onChange={on=>setPicked(p=>on?[...p,inst]:p.filter(x=>x!==inst))}/> {c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</td>
+      <td>{currentVal}</td>
+      <td>{incomingVal}{diff?.change==='new'?' · 新增':diff?.change==='changed'?' · 变更':''}</td>
+     </tr>
+    })}</tbody>
+   </table>
+  </>}
+  {action==='intake.diff_actions'&&<>
+   <table>
+    <thead><tr><th>Cluskit2 配置项</th><th>生效动作</th><th>期望 vs 实测值</th><th>状态</th></tr></thead>
+    <tbody>{rows.map((r,i)=><tr key={i}>
+     <td>{val(r.instance)}</td>
+     <td><Tag label={effectLabel(r)} tone={r.postaction==='REBOOT'?'red':r.postaction==='RESET'?'amber':'gray'}/></td>
+     <td>{fmtDataVal(r.expected)} ≠ {fmtDataVal(r.observed)}</td>
+     <td>{r.status==='match'?'一致':r.status==='different'?'有差异':r.status==='missing'?'缺失':val(r.status)}</td>
+    </tr>)}</tbody>
+   </table>
+   {view.state==='open'&&hasRebootDiff&&<Checkbox label="我已知晓 BIOS 更新需重启宿主机（BMC 仅复位 BMC），恢复后自动复检" checked={rebootAck} disabled={busy} onChange={setRebootAck}/>}
+  </>}
   {action==='intake.dual_sync'&&<p>{val(f.conclusion)}</p>}
+  {action==='intake.template_diff'&&<>
+   {typeof f.name==='string'&&f.name&&<p><strong>{f.name}</strong>{typeof f.baseLabel==='string'?' · '+f.baseLabel+' → '+val(f.nextLabel,'新版本'):''}</p>}
+   <table className="cluskit-intake-diff-table">
+    <thead><tr><th>枚举字段 / 测项</th><th>原值</th><th>新值</th><th>生效影响</th></tr></thead>
+    <tbody>{arr(f.rows).map((r,i)=>{
+     const impact=val(r.impact)
+     const toneText=impact.includes('复位')?'amber':impact.includes('重启')?'red':impact.includes('标准')?'blue':'gray'
+     return <tr key={val(r.instance)+':'+i}>
+      <td><strong>{val(r.label??r.instance)}</strong></td>
+      <td>{val(r.oldValue,'空')}</td>
+      <td><strong>{val(r.newValue)}</strong></td>
+      <td><Tag label={impact} tone={toneText}/></td>
+     </tr>
+    })}</tbody>
+   </table>
+   {typeof f.bindingPreview==='string'&&<p role="note">{f.bindingPreview}</p>}
+   {typeof f.objectRef==='string'&&f.objectRef&&<p role="note">仅改模板不写节点；确认发布后新建版本并绑定 {f.objectRef}。</p>}
+  </>}
+  {action==='intake.ledger_field_diff'&&<>
+   {typeof f.displayName==='string'&&f.displayName&&<p><strong>@{f.displayName}</strong>{typeof f.objectRef==='string'?' · '+f.objectRef:''}</p>}
+   <table className="cluskit-intake-diff-table">
+    <thead><tr><th>台账字段</th><th>原值</th><th>新值</th></tr></thead>
+    <tbody>{arr(f.rows).map((r,i)=><tr key={val(r.field)+':'+i}>
+     <td><strong>{val(r.label??r.field)}</strong> <Tag label="手工录入" tone="gray"/></td>
+     <td>{val(r.oldValue,'空（未采集）')}</td>
+     <td><strong>{val(r.newValue)}</strong></td>
+    </tr>)}</tbody>
+   </table>
+   <p role="note">仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。</p>
+  </>}
   {notice&&<p role="status">{notice}</p>}
-  <footer>{view.actions.filter(v=>!['open_mcp_settings','open_template_settings','start_seed_flow','edit_template','seed_template'].includes(v)).map(v=><Button key={v} size="sm" type="button" variant="outline" disabled={busy||(action==='intake.seed_review'&&['publish_seed','save_seed_draft'].includes(v)&&picked.length===0)||(action==='intake.template'&&v==='choose_template'&&(typeof f.objectRef!=='string'||picked.length!==1))||(action==='intake.batch_precheck'&&v==='confirm_selection'&&picked.length===0)} onClick={()=>{if(v==='confirm_selection')void act(v,{objectRefs:picked});else if(action==='intake.seed_review'&&(v==='publish_seed'||v==='save_seed_draft')){void(async()=>{const a=await act(v,{selectedInstances:picked});if(v==='save_seed_draft'&&a&&a.status!=='refused'){const detail:any={section:'templates'};if(typeof a.draftSpecId==='string')detail.draftSpecId=a.draftSpecId;if(typeof a.draftVersion==='number')detail.draftVersion=a.draftVersion;window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail,cancelable:true}))}})()}else if(action==='intake.template'&&v==='choose_template'){const t=arr(f.templates).find(x=>val(x.templateId??x.template_id)+'@'+val(x.version??x.template_version)===picked[0]);if(t)void act(v,{templateId:val(t.templateId??t.template_id),templateVersion:Number(t.version??t.template_version),...(typeof f.objectRef==='string'?{objectRef:f.objectRef}:{})})}else void act(v)}}>{verbs[v]??v}</Button>)}
+  <footer>{view.actions.filter(v=>!['open_mcp_settings','open_template_settings','edit_template'].includes(v)).map(v=><Button key={v} size="sm" type="button" variant={v==='publish_seed'||v==='confirm_selection'||v==='confirm_seed'||v==='publish_and_bind'||v==='confirm_apply'?'primary':'outline'} disabled={busy||(action==='intake.seed_review'&&['publish_seed','save_seed_draft'].includes(v)&&picked.length===0)||(action==='intake.template'&&v==='choose_template'&&(typeof f.objectRef!=='string'||picked.length!==1))||(action==='intake.batch_precheck'&&v==='confirm_selection'&&picked.length===0)||(action==='intake.diff_actions'&&v==='preview_update'&&hasRebootDiff&&!rebootAck)} onClick={()=>{if(v==='start_seed_flow'||v==='seed_template'){void nav(v)}else if(v==='confirm_selection')void act(v,{objectRefs:picked});else if(action==='intake.seed_review'&&(v==='publish_seed'||v==='save_seed_draft')){void(async()=>{const a=await act(v,{selectedInstances:picked});if(v==='save_seed_draft'&&a&&a.status!=='refused'){const detail:any={section:'templates'};if(typeof a.draftSpecId==='string')detail.draftSpecId=a.draftSpecId;if(typeof a.draftVersion==='number')detail.draftVersion=a.draftVersion;window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail,cancelable:true}))}})()}else if(action==='intake.template_diff'&&v==='save_draft'){void(async()=>{const a=await act(v);if(a&&a.status!=='refused'){const detail:any={section:'templates'};if(typeof a.draftSpecId==='string')detail.draftSpecId=a.draftSpecId;if(typeof a.draftVersion==='number')detail.draftVersion=a.draftVersion;window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail,cancelable:true}))}})()}else if(action==='intake.template'&&v==='choose_template'){const t=arr(f.templates).find(x=>val(x.templateId??x.template_id)+'@'+val(x.version??x.template_version)===picked[0]);if(t)void act(v,{templateId:val(t.templateId??t.template_id),templateVersion:Number(t.version??t.template_version),...(typeof f.objectRef==='string'?{objectRef:f.objectRef}:{})})}else if(action==='intake.diff_actions'&&v==='preview_update'&&hasRebootDiff){void act(v,{riskAcknowledged:true})}else void act(v)}}>{v==='preview_update'?(hasRebootDiff?'预演更新（需重启主机）':rows.some(r=>r.status==='different'&&r.postaction==='RESET')?'预演更新（仅复位 BMC，主机不重启）':'预演更新'):verbs[v]??v}</Button>)}
    <Button size="sm" type="button" variant="outline" disabled={busy} onClick={()=>open({sessionId,cardId,action})}>查看详情</Button></footer>
  </div>
 }
-export function BusinessSummary({view,phase,open}:{view:CardView;phase:string|undefined;open:()=>boolean}){
- const {action,state,facts:f}=view
+
+export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh}:{
+ view:CardView;phase:string|undefined;open:()=>boolean;call?:Call|undefined;sessionId?:string|undefined;cardId?:string|undefined;onRefresh?:(()=>void)|undefined
+}){
+ const {action,state,facts:f,subject}=view
  const [failed,fail]=useState(false)
- const summary=action==='cluskit.benchmark.preview'&&typeof f.profile==='string'?f.profile+' · v'+val(f.version):
-  action==='cluskit.discovery.review'?val(f.total,String(arr(f.candidates).length))+' 个候选设备':
-  action==='cluskit.mcp.tool_review'?arr(f.tools).length+' 个工具':
-  action==='cluskit.chart.metric_view'?val(f.title,''):''
- return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-cluskit-session-ui>
-  <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={state==='open'?'blue':state==='settled'?'green':'amber'}/></header>
-  {action==='cluskit.discovery.review'&&state==='settled'&&f.receipt?<DiscoveryResult view={view}/>:summary&&<p>{summary}</p>}
+ const [busy,setBusy]=useState(false)
+ const [riskChecked,setRiskChecked]=useState(false)
+ const [online,setOnline]=useState(false)
+ const [notice,setNotice]=useState('')
+ const [uncertain,setUncertain]=useState(false)
+ const locked=useRef(false)
+ useEffect(()=>{setRiskChecked(false);setOnline(false)},[cardId,view.state,view.actions.join(',')])
+ const taskId=subject.taskId
+ const allow=state==='open'&&view.actions.length>0&&!!call&&!!sessionId&&!!cardId
+ const provider=obj(f.providerReview)
+ const steps=nativePlanStepRows(f.steps)
+ const submit=async(verb:string,payload?:ActionCardFields):Promise<boolean>=>{
+  if(locked.current||!call||!sessionId||!cardId)return false
+  locked.current=true;setBusy(true);setNotice('');setUncertain(false)
+  try{
+   const res=await call<{status:string;decision?:{phase?:string}}>('actCard',{sessionId,cardId,verb,...(payload===undefined?{}:{payload})})
+   if(res.status==='refused'){setNotice('当前状态或授权已变化，请核对原卡片。');onRefresh?.();return false}
+   setNotice(nativeCardPhaseFeedback(res.decision?.phase??verb))
+   onRefresh?.()
+   return true
+  }catch{
+   setUncertain(true)
+   setNotice('未收到明确回执，不会重复发送。')
+   return false
+  }finally{
+   locked.current=false;setBusy(false)
+  }
+ }
+ const submitBenchmark=async()=>{
+  if(locked.current||!call||!sessionId||!cardId||!riskChecked)return
+  if(view.actions.includes('approve_benchmark_work')){await submit('approve_benchmark_work',{riskAcknowledged:true});return}
+  if(!view.actions.includes('authorize_benchmark_work'))return
+  locked.current=true;setBusy(true);setNotice('');setUncertain(false)
+  try{
+   const auth=await call<{status:string;decision?:{phase?:string}}>('actCard',{sessionId,cardId,verb:'authorize_benchmark_work'})
+   if(auth.status==='refused'){setNotice('当前状态或授权已变化，请核对原卡片。');onRefresh?.();return}
+   const app=await call<{status:string;decision?:{phase?:string}}>('actCard',{sessionId,cardId,verb:'approve_benchmark_work',payload:{riskAcknowledged:true}})
+   if(app.status==='refused'){setNotice('已生成基准预演，但当前状态已变化，请核对后重新启动。');onRefresh?.();return}
+   setNotice(nativeCardPhaseFeedback(app.decision?.phase??'approved'))
+   onRefresh?.()
+  }catch{
+   setUncertain(true)
+   setNotice('未收到明确回执，请先核对原卡片状态，不要重复派发。')
+  }finally{
+   locked.current=false;setBusy(false)
+  }
+ }
+ const diffStr=useMemo(()=>action==='cluskit.workspace.publish'&&f.diff!=null?diffText(f.diff):'',[action,f.diff])
+ const fileSize=useMemo(()=>{
+  if(action!=='cluskit.workspace.publish')return ''
+  if(typeof f.sizeBytes==='number'&&f.sizeBytes>=0)return fmtSize(f.sizeBytes)
+  const len=new TextEncoder().encode(diffStr).length
+  return len>0?fmtSize(len):''
+ },[action,f.sizeBytes,diffStr])
+ const badgeLabel=state==='open'&&action==='cluskit.benchmark.preview'&&f.destructive===true?'高风险确认':
+  state==='open'&&action==='cluskit.action.review'?'等待批准':
+  state==='open'&&(action==='cluskit.pod.delivery_gate'||action==='cluskit.delivery.gate')&&arr(f.blockers).length===0?'核验通过':
+  cardState(view)
+ const badgeTone=state==='open'&&action==='cluskit.benchmark.preview'&&f.destructive===true?'amber':
+  state==='open'?'blue':state==='settled'?'green':'amber'
+ return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-card-action={action} data-cluskit-session-ui>
+  <header><h3>{view.title}</h3><Tag label={badgeLabel} tone={badgeTone}/></header>
+
+  {action==='cluskit.action.review'&&<>
+   <p>{view.brief}</p>
+   {steps.length>0&&<ul className="cluskit-card-items">{steps.map(s=><li key={s.number}>
+    <div className="cluskit-action-step-row">
+     <div>
+      <strong>{s.number}. {s.name}</strong> <Tag label={s.risk} tone={s.isDestructive?'red':'blue'}/>
+      <small>影响设备：{s.targets.join('、')||'未记录'}{s.expectedEffect?' · '+s.expectedEffect:''}</small>
+     </div>
+     <OpsDisclosure title="查看参数明细"><pre>{s.args}</pre>
+      {s.verification&&<p>{s.verification}</p>}
+      {s.rollback&&<p>{s.rollback}</p>}
+     </OpsDisclosure>
+    </div>
+   </li>)}</ul>}
+   {state==='open'&&f.destructive===true&&<div className="cluskit-card-risk-box">
+    <p role="status">这组动作包含破坏性操作：请核对目标与影响范围并勾选风险确认。</p>
+    <Checkbox label="我已核对目标与影响，确认执行以上破坏性动作" checked={riskChecked} disabled={busy||!allow} onChange={setRiskChecked}/>
+   </div>}
+  </>}
+
+  {action==='cluskit.benchmark.preview'&&<>
+   <p>目标与方案：<strong>{typeof f.profile==='string'?`${f.profile} · v${val(f.version)}`:'基准方案'}</strong>
+    {typeof f.scopeNodes==='number'?` · 共 ${f.scopeNodes} 节点`:''}
+    {typeof f.devices==='number'&&f.devices>0?` ${f.devices} 卡`:''}</p>
+   {steps.length>0&&<ol className="cluskit-bench-steps">{steps.map(s=><li key={s.number}>
+    <span>{s.number}. {s.name}{s.targets.length?`（${s.targets.join('、')}）`:''}</span>
+    {s.mandatory&&<Tag label="必测" tone="gray"/>}
+    {s.supported===false&&<Tag label="未接入" tone="amber"/>}
+   </li>)}</ol>}
+   <p className="cluskit-card-risk-note">影响说明：压测期间独占目标节点全部计算与显存资源，若节点有在途作业会被中断。不会修改系统配置或固件；随时可在右侧栏取消。</p>
+   <OpsDisclosure title="展开详细参数与审计">
+    <PlanSteps steps={f.steps} checkSupport/>
+    {typeof f.digest==='string'&&<Facts entries={[['预演校验值',f.digest]]}/>}
+   </OpsDisclosure>
+   {state==='open'&&view.actions.includes('publish_benchmark_provider')&&typeof provider.previewDigest==='string'&&<div className="cluskit-card-risk-box">
+    <p>当前基准执行端尚未审核（{val(provider.providerId)} · {val(provider.toolName)}）。单步确认发布能力绑定后即可直接启动压测。</p>
+   </div>}
+   {state==='open'&&!view.actions.includes('publish_benchmark_provider')&&<div className="cluskit-card-risk-box">
+    <Checkbox label="我已确认目标节点当前空闲，同意占用算力并立即启动压测" checked={riskChecked} disabled={busy||!allow} onChange={setRiskChecked}/>
+   </div>}
+   {typeof f.reason==='string'&&<p>{f.reason}</p>}
+  </>}
+
+  {(action==='cluskit.pod.delivery_gate'||action==='cluskit.delivery.gate')&&<>
+   <Facts entries={[
+    ['交付对象',<span>{val(f.name)} {typeof f.assetState==='string'&&<AssetTag state={val(f.assetState)}/>}</span>],
+    ['独立健康复检',val(f.nhc,'已有独立复检记录')],
+    ['服务状态',val(f.serviceAdmission,'实际服务状态：未知')],
+   ]}/>
+   <Denom title="基线与配置覆盖" row={obj(f.required)}/>
+   <Denom title="CPU + DCU 压测覆盖" row={obj(f.planned)}/>
+   {state==='open'&&f.servingAvailable===true&&view.actions.includes('activate_in_service')?<Checkbox label={'同时发起上线计划（'+val(f.profileName)+'），签收后核对远端上线验证'} checked={online} disabled={busy||!allow} onChange={setOnline}/>:
+    <p className="cluskit-card-note">签收后归档报告并转入在役监控；未接上线 MCP 时仅签收资产交付（实际服务状态：未知）。</p>}
+   {typeof f.receiptNote==='string'&&<p role="status">{f.receiptNote}</p>}
+   {list(f.blockers).map((reason,index)=><p key={index} role="status">{reason}</p>)}
+  </>}
+
+  {action==='cluskit.workspace.publish'&&<>
+   <p>目标路径：<strong>{val(f.path)}</strong>（{f.oldSha256?'更新文件':'新建文件'}{fileSize?` · ${fileSize}`:''}）</p>
+   {diffStr&&<pre className="cluskit-publish-snippet" aria-label="改动摘要">{diffStr.split('\n').slice(0,5).join('\n')}</pre>}
+   <OpsDisclosure title="展开完整改动预览与文件校验指纹">
+    <Facts entries={[['目标文件',val(f.path)],['原 SHA-256',val(f.oldSha256,'新文件')],['新 SHA-256',val(f.digest)],['有效期至',fmtTime(f.expiresAt)]]}/>
+    {diffStr&&<pre aria-label="文件改动预览">{diffStr}</pre>}
+   </OpsDisclosure>
+   <p className="cluskit-card-note">仅写入本地助手工作区，不修改集群设备</p>
+  </>}
+
+  {action==='cluskit.chart.metric_view'&&<>
+   <p>{val(f.title)} · {taskStates[val(f.status)]??'待核对'}</p>
+   {call&&sessionId&&taskId&&state!=='unavailable'&&state!=='expired'&&<Chart target={{sessionId,taskId,...(subject.operationId?{operationId:subject.operationId}:{})}} call={call}/>}
+  </>}
+
+  {action==='cluskit.mcp.tool_review'&&<p>{val(f.name)} · {arr(f.tools).length} 个工具</p>}
+  {action==='cluskit.discovery.review'&&state==='settled'&&f.receipt&&<DiscoveryResult view={view}/>}
+
   {state==='expired'?<p role="status">原依据已变化，这张卡片已失效。</p>:
-   phase?<p role="status">{nativeCardPhaseFeedback(phase)}</p>:
-   f.destructive===true&&state==='open'&&<p role="status">破坏性动作，须两次确认。</p>}
-  <footer><Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button></footer>
+   uncertain?<p role="status">{notice}<Button type="button" variant="outline" size="sm" onClick={()=>onRefresh?.()}>核对原回执</Button></p>:
+   notice?<p role="status">{notice}</p>:
+   phase?<p role="status">{nativeCardPhaseFeedback(phase)}</p>:null}
+
+  <footer aria-busy={busy}>
+   {action==='cluskit.action.review'&&<>
+    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
+    {allow&&view.actions.includes('reject_action')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject_action')}>拒绝</Button>}
+    {allow&&view.actions.includes('confirm_action')&&<Button type="button" variant="primary" size="sm" disabled={busy||(f.destructive===true&&!riskChecked)} onClick={()=>void submit('confirm_action',f.destructive===true?{riskAcknowledged:true}:undefined)}>确认并启动这组动作</Button>}
+   </>}
+
+   {action==='cluskit.benchmark.preview'&&<>
+    {allow&&view.actions.includes('publish_benchmark_provider')&&typeof provider.previewDigest==='string'?<>
+     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
+     <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('publish_benchmark_provider',{previewDigest:String(provider.previewDigest)})}>确认并发布基准执行端</Button>
+    </>:<>
+     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(allow&&view.actions.includes('request_revise'))void submit('request_revise').then(ok=>{if(ok&&sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise')});else if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise');else fail(!open())}}>调整测项 ›</Button>
+     {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(view.actions.includes('reject_benchmark_work'))void submit('reject_benchmark_work');else fail(!open())}}>取消</Button>}
+     {allow&&<Button type="button" variant="primary" size="sm" disabled={busy||!riskChecked} onClick={()=>void submitBenchmark()}>确认并启动压测</Button>}
+     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
+    </>}
+   </>}
+
+   {(action==='cluskit.pod.delivery_gate'||action==='cluskit.delivery.gate')&&<>
+    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-matter-detail');else fail(!open())}}>查看交付报告 ›</Button>
+    {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>驳回并补充</Button>}
+    {allow&&(view.actions.includes('accept_only')||view.actions.includes('activate_in_service'))&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit(online&&f.servingAvailable===true&&view.actions.includes('activate_in_service')?'activate_in_service':'accept_only')}>{online&&f.servingAvailable===true?'签署交付并上线':'签署交付验收'}</Button>}
+   </>}
+
+   {action==='cluskit.workspace.publish'&&<>
+    {allow&&view.actions.includes('reject')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject')}>拒绝写入</Button>}
+    {allow&&view.actions.includes('confirm_publish')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('confirm_publish')}>确认保存报告</Button>}
+    {!allow&&<Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
+   </>}
+
+   {action==='cluskit.chart.metric_view'&&<>
+    {allow&&view.actions.includes('refresh_snapshot')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('refresh_snapshot')}>刷新快照</Button>}
+    <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-perf-chart');else fail(!open())}}>查看完整性能曲线 ›</Button>
+   </>}
+
+   {!['cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.chart.metric_view'].includes(action)&&
+    <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
+  </footer>
   {failed&&<p role="status">右栏暂不可用，请返回原卡片重试。未执行操作。</p>}
  </div>
 }
+
 function BusinessBody({wire,sessionId,decision,open,watch,call}:{wire:Body['proposal'];sessionId:SessionId;decision:Body['decision'];open:CardNavigation;watch:Set<CardUpdate>;call:Call}){
  const [view,set]=useState<CardView|null|undefined>(undefined),[rev,refresh]=useState(0)
  useEffect(()=>{
@@ -169,20 +572,16 @@ function BusinessBody({wire,sessionId,decision,open,watch,call}:{wire:Body['prop
  if(view===undefined)return <p role="status">正在核验卡片来源…</p>
  if(!view)return <div className="cluskit-card-untrusted" role="status">这条卡片无法核验，未提供可执行操作。</div>
  const phase=decision?.cardId===wire.cardId&&decision.action===view.action?decision.phase:undefined
- return <BusinessSummary view={view} phase={phase} open={()=>open({sessionId,cardId:wire.cardId,action:view.action})}/>
+ return <BusinessSummary view={view} phase={phase} open={()=>open({sessionId,cardId:wire.cardId,action:view.action})} call={call} sessionId={sessionId} cardId={wire.cardId} onRefresh={()=>refresh(n=>n+1)}/>
 }
 
-// The native proposal owns one surface (cardId === messageId). Only the
-// owner-bound cardView can supply candidates, versions and allowed verbs.
-// Each visible surface has its own intent; the detail pane shares only locks.
-function DiscoverySurface({source,gate,open,watch,phase}:{
- source:CardRef;gate:CardReviewGate;open:CardNavigation;watch:Set<CardUpdate>;phase?:string|undefined
+function DiscoverySurface({source,gate,open,watch,phase,call}:{
+ source:CardRef;gate:CardReviewGate;open:CardNavigation;watch:Set<CardUpdate>;phase?:string|undefined;call?:Call
 }){
  const {sessionId,cardId,action}=source
  const [review,set]=useState<CardReview|null>(),[rev,reload]=useState(0),[notice,feedback]=useState('')
  const [pending,wait]=useState(false),locked=useRef(false)
  const [selected,choose]=useState<string[]>([])
- const [note,setNote]=useState('')
  useLayoutEffect(()=>{
   const update:CardUpdate=r=>{if(r.cardId===cardId&&r.sessionId===sessionId&&r.action===action)reload(n=>n+1)}
   watch.add(update)
@@ -194,7 +593,7 @@ function DiscoverySurface({source,gate,open,watch,phase}:{
   void gate.read(intent,controller.signal).then(next=>{
    if(controller.signal.aborted)return
    set(next)
-   choose([]);setNote('')
+   choose([])
   })
   return ()=>{controller.abort();gate.clear()}
  },[gate,sessionId,cardId,action,phase,rev])
@@ -205,15 +604,14 @@ function DiscoverySurface({source,gate,open,watch,phase}:{
   rows.length>0&&new Set(rows.map(r=>r.id)).size===rows.length&&rows.every(r=>
    typeof r.id==='string'&&r.id&&typeof r.label==='string'&&r.label&&typeof r.state==='string'&&Object.hasOwn(candidates,r.state))
  const once=action==='cluskit.discovery.once'
- const selectable=rows.filter(r=>r.state==='ready'||r.forceEligible===true).map(r=>val(r.id))
  const force=rows.some(r=>r.forceEligible===true&&selected.includes(val(r.id)))
  const can=(verb:string)=>once?view.state==='open'&&!uncertain&&!locked.current&&verb==='scan_once'&&view.actions.includes(verb):ready&&!locked.current&&view.actions.includes(verb)&&selected.length>0&&
-  selected.every(id=>rows.some(row=>row.id===id&&(row.state==='ready'||(verb==='admit_selected'&&row.forceEligible===true&&!!note.trim())||(verb==='defer'&&row.state==='conflict'))))
+  selected.every(id=>rows.some(row=>row.id===id&&(row.state==='ready'||(verb==='admit_selected'&&row.forceEligible===true)||(verb==='defer'&&row.state!=='admitted'))))
  const submit=async(verb:string)=>{
   if(!can(verb))return
   locked.current=true;wait(true)
   try{
-   const result=await review.act(verb,once?undefined:{candidateIds:selected,...force?{force:true,reason:note.trim() }:{}})
+   const result=await review.act(verb,once?undefined:{candidateIds:selected,...force&&verb==='admit_selected'?{force:true,reason:'人工确认纳管'}:{}})
    feedback(result.status==='refused'?'依据或授权已变化，请重新复核。':'')
   }catch{feedback('未收到明确回执，请先核对原卡片。')}
   finally{locked.current=false;wait(false);set(undefined);reload(n=>n+1)}
@@ -224,51 +622,42 @@ function DiscoverySurface({source,gate,open,watch,phase}:{
   {can('scan_once')&&<Button type="button" variant="primary" disabled={pending} onClick={()=>void submit('scan_once')}>{verbs.scan_once}</Button>}
  </div>
  const openReview=view.state==='open'&&view.actions.length>0
+ const receiptObj=obj(view.facts.receipt)
  return <div className="cluskit-business-card cluskit-discovery-surface" data-cluskit-session-ui>
   <header>
    <h3>{view.title}</h3>
-   <Tag label={openReview?'待确认':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
+   <Tag label={openReview?'待选择':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
   </header>
-  {rows.length>0&&<table>
-   <thead><tr><th>{openReview?<Checkbox label="全选可纳管设备" checked={!!selectable.length&&selectable.every(id=>selected.includes(id))} disabled={!ready||pending||!selectable.length} onChange={on=>choose(on?selectable:[])}/>: '设备'}</th><th>管理地址</th><th>身份三元组</th><th>{view.facts.receipt&&obj(view.facts.receipt).defer===false?'纳管结果':'复核结果'}</th></tr></thead>
-   <tbody>{rows.map(r=>{
-    const id=val(r.id),state=val(r.state)
-    const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='conflict'?'amber':'gray')
-    return <tr key={id}>
-     <td>{openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
-      disabled={!ready||pending||r.forceEligible!==true&&!['conflict','ready'].includes(state)}
-      onChange={on=>choose(ids=>on?[...ids,id]:ids.filter(k=>k!==id))}/>:val(r.label)}</td>
-     <td>{val(r.address,'—')}</td>
-     <td>序列号：{val(r.serial,'缺失')}<br/>UUID：{val(r.uuid,'缺失')}<br/>MAC：{val(r.mac,'缺失')}</td>
-     <td><Tag label={r.forceEligible===true&&!r.receiptState?'网卡 MAC 未交叉验证，需人工核验':r.macBlocked===true?'MAC 未交叉验证，不满足人工复核条件':resultLabel(r)} tone={tone}/></td>
-    </tr>
-   })}</tbody>
-  </table>}
-  {openReview&&force&&<label>缺少可信身份的设备须逐台现场核验，强制纳管不会将网卡 MAC 作为可信身份。填写核验依据：<Input disabled={pending} maxLength={400} value={note} onChange={e=>setNote(e.currentTarget.value)}/></label>}
-  <DiscoveryResult view={view}/>
+  <DiscoveryTierTable rows={rows} openReview={openReview} ready={ready} pending={pending} selected={selected} onSelect={choose}
+   onInspect={()=>{if(!openLedger(sessionId))open(source)}} deferReceipt={receiptObj.defer===true} receiptMode={Boolean(view.facts.receipt)}/>
+  {openReview&&<p className="cluskit-discovery-hint">按「主板 SN → 主板 UUID → 首物理以太网永久 MAC」三梯队逐级判定唯一标识；满足任一梯队即可直接纳管进入「待调试」。</p>}
+  <DiscoveryReceiptSummary view={view} sessionId={sessionId} call={call} onOffered={()=>reload(n=>n+1)}/>
   {view.state==='expired'?<p role="status">原依据已变化，这张卡片已失效。请重新复核。</p>:
    uncertain?<p role="status">未收到明确回执，不会重新发送。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>核对原回执</Button></p>:
-   notice?<p role="status">{notice}</p>:view.state==='settled'&&typeof view.facts.nextStep==='string'&&<p>{view.facts.nextStep}</p>}
+   notice?<p role="status">{notice}</p>:null}
   <footer aria-busy={pending}>
    {openReview&&<span>已选 {selected.length} 台</span>}
    <span data-testid="cluskit-business-card"><Button size="sm" type="button" variant="outline" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button></span>
    {openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
-    <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{force&&v==='admit_selected'?'确认强制纳管选中设备':verbs[v]}</Button>)}
+    <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
   </footer>
  </div>
 }
 
 export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&{call:Call}){
  const {view,act}=current,{sessionId}=source
- const [inFlight,wait]=useState(false),[reviewDigest,review]=useState<string>(),[checked,choose]=useState<string[]>([])
+ const [online,setOnline]=useState(false)
+ const [inFlight,wait]=useState(false),[reviewDigest,review]=useState<string>(),[checked,choose]=useState<string[]>([]),[riskChecked,setRiskChecked]=useState(false)
  const mounted=useRef(false),locked=useRef(false)
  useLayoutEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
  const run=async(verb:string,payload?:ActionCardFields)=>{
   if(locked.current||!view.actions.includes(verb))return
+  const needsRisk=view.facts.destructive===true&&riskVerbs.has(verb)
+  if(needsRisk&&!riskChecked){refresh('请先在卡片内勾选风险确认，再一次点击启动。');return}
   locked.current=true;wait(true)
   let notice='操作未确认，请先核对原回执。'
   try{
-   const ack=await act(verb,payload)
+   const ack=await act(verb,needsRisk?{...payload,riskAcknowledged:true}:payload)
    if(!mounted.current)return
    if(ack.status==='refused')notice='当前状态或授权已变化，请核对原卡片。'
    else if(ack.status==='unconfirmed')notice='没有收到确认。请先核对已有记录，不要重复派发。'
@@ -280,23 +669,26 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
   finally{if(mounted.current)refresh(notice)}
  }
  const {action,facts:f,state,subject}=view
- const pick=(id:string)=>choose(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id])
  const rows=arr(f.candidates),tools=arr(f.tools),provider=obj(f.providerReview)
  const allow=state==='open'&&view.actions.length>0
  const chart=action==='cluskit.chart.metric_view',taskId=subject.taskId
+ const force=rows.some(r=>r.forceEligible===true&&checked.includes(val(r.id)))
  return <div className="cluskit-business-card" data-testid="cluskit-card-review-body" data-cluskit-session-ui>
   <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={state==='open'?'blue':state==='settled'?'green':'amber'}/></header>
   <p>{view.brief}</p>
   {action==='cluskit.action.review'&&<>
    <PlanSteps steps={f.steps}/>
-   {allow&&f.destructive===true&&<p role="status">{f.confirmationPhase===1?'首次确认已保存。最终确认后才会启动整组动作。':'这组动作包含破坏性操作；首次确认不会启动。'}</p>}
+   {allow&&f.destructive===true&&<>
+    <p role="status">这组动作包含破坏性操作：请勾选风险确认，再一次点击启动。</p>
+    <Checkbox label="我已核对目标与影响，确认执行以上破坏性动作" checked={riskChecked} disabled={inFlight} onChange={on=>setRiskChecked(on)}/>
+   </>}
   </>}
-  {action==='cluskit.discovery.review'&&<DiscoveryResult view={view}/>}
   {action==='cluskit.discovery.once'&&<p>{val(f.summary)}</p>}
-  {action==='cluskit.discovery.review'&&<ul className="cluskit-card-items">{rows.map(r=>{const id=val(r.id);return <li key={id}><Checkbox label={val(r.label)} checked={allow?checked.includes(id):!!r.receiptState&&r.receiptState!=='unselected'} disabled={!allow||inFlight||r.state==='admitted'||r.state==='deferred'} onChange={()=>pick(id)}/>
-   <Tag label={resultLabel(r)} tone={r.receiptState==='admitted'?'green':(r.receiptState??r.state)==='conflict'?'amber':'gray'}/><small>SN {val(r.serial??r.sn,'—')} · UUID {val(r.uuid,'—')} · MAC {val(r.mac,'—')}</small>
-   {typeof r.address==='string'&&<small>带内地址：{val(r.address)}</small>}
-   <small>位置：{val(r.location??r.assetRef,'未配置')}</small></li>})}</ul>}
+  {action==='cluskit.discovery.review'&&<>
+   <DiscoveryTierTable rows={rows} openReview={allow} ready={!inFlight&&!current.uncertain} pending={inFlight} selected={checked} onSelect={choose}
+    onInspect={()=>openLedger(sessionId)} deferReceipt={obj(f.receipt).defer===true} receiptMode={Boolean(f.receipt)}/>
+   <DiscoveryReceiptSummary view={view} sessionId={sessionId} call={call}/>
+  </>}
   {action==='cluskit.benchmark.preview'&&<>
    <Facts entries={[
     ['已发布方案',typeof f.profile==='string'?f.profile+' · v'+String(f.version):'见关联事项'],['目标范围节点',val(f.scopeNodes,'—')],
@@ -310,7 +702,7 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
     <Modal open={reviewDigest===provider.previewDigest} title="审核当前基准执行端" closeLabel="关闭" onClose={()=>review(undefined)}>
      <div className="cluskit-business-card">
       <p>本次只发布能力绑定。每个作业仍需核对范围、预演并逐次批准。</p>
-      <Facts entries={[[ '动作','benchmark.execute'],['工具',val(provider.toolName)],['风险','破坏性动作，每次执行须两次确认。']]}/>
+      <Facts entries={[[ '动作','benchmark.execute'],['工具',val(provider.toolName)],['风险','破坏性动作，每次执行须同卡勾选风险确认。']]}/>
       <p>现场能力尚未验证；须按原始测量证据核验，作业退出不等于质量通过。</p>
       <OpsDisclosure title="查看执行端与 Schema 摘要"><Facts entries={[[ '执行端',val(provider.providerId)],['版本',val(provider.providerRevision)],['工具定义',val(provider.toolDigest)],['审核摘要',val(provider.previewDigest)]]}/></OpsDisclosure>
       <footer><Button type="button" variant="outline" data-modal-autofocus onClick={()=>review(undefined)}>关闭</Button>
@@ -323,21 +715,25 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
     <PlanSteps steps={f.steps} checkSupport/>
     {arr(f.actionSteps).length>0&&<><h4>动作预演</h4><PlanSteps steps={f.actionSteps}/></>}
     {f.domainReady===false&&<p>授权后才会生成本次完整预演，尚未发送设备请求。</p>}
-    {allow&&f.domainReady===true&&f.destructive===true&&<p role="status">{f.confirmationPhase===1?'首次确认已保存。最终确认后才会启动整组基准动作。':'本次预演包含破坏性动作；首次确认不会启动。'}</p>}
-    {allow&&f.domainReady===true&&f.confirmationPhase===1&&view.actions.includes('approve_benchmark_work_final')&&
-     arr(f.actionSteps).some(step=>step.action==='benchmark.execute'&&step.risk==='destructive')&&
-     <p role="status">助手未核对节点上的其他作业。请逐台确认空闲后再启动；更换节点需重新预演。</p>}
+    {allow&&f.domainReady===true&&f.destructive===true&&<>
+     <p role="status">本次预演包含破坏性动作：请勾选风险确认，再一次点击启动。</p>
+     <Checkbox label="我已核对目标与影响，确认执行以上破坏性基准动作" checked={riskChecked} disabled={inFlight} onChange={on=>setRiskChecked(on)}/>
+     {arr(f.actionSteps).some(step=>step.action==='benchmark.execute'&&step.risk==='destructive')&&
+      <p role="status">助手未核对节点上的其他作业。请逐台确认空闲后再启动；更换节点需重新预演。</p>}
+    </>}
    </>:arr(f.steps).map((step,index)=><p key={index}>{val(step.name)}{typeof step.targets==='number'?' · '+step.targets+' 个目标':''}</p>)}
    {typeof f.reason==='string'&&<p>{f.reason}</p>}
    {typeof f.digest==='string'&&<OpsDisclosure title="预演依据"><Facts entries={[["预演校验值",f.digest]]}/></OpsDisclosure>}
   </>}
   {(action==='cluskit.pod.delivery_gate'||action==='cluskit.delivery.gate')&&<><Facts entries={[
-   ['交付对象',val(f.name)],...(action==='cluskit.delivery.gate'?[['交付范围',val(f.scope)] as [string,ReactNode]]:[['资产状态',<AssetTag state={val(f.assetState)}/>] as [string,ReactNode],['独立健康复检',val(f.nhc)] as [string,ReactNode]]),['实际服务',val(f.serviceAdmission)],
+   ['交付对象',val(f.name)],...(action==='cluskit.delivery.gate'?[['交付范围',val(f.scope)] as [string,ReactNode]]:[['资产状态',<AssetTag state={val(f.assetState)}/>] as [string,ReactNode],['独立健康复检',val(f.nhc)] as [string,ReactNode]]),['服务状态',val(f.serviceAdmission)],
   ]}/><Denom title="受理基线" row={obj(f.required)}/><Denom title="修订计划" row={obj(f.planned)}/>
+   {f.servingAvailable===true&&view.actions.includes('activate_in_service')&&<Checkbox label={'同时发起上线计划（'+val(f.profileName)+'），需在任务详情批准并核对回执'} checked={online} disabled={inFlight} onChange={setOnline}/>}
+   {typeof f.receiptNote==='string'&&<p role="status">{f.receiptNote}</p>}
    {list(f.blockers).map((reason,index)=><p key={index} role="status">{reason}</p>)}
   </>}
   {action==='cluskit.mcp.tool_review'&&<><strong>{val(f.name)}</strong><ul className="cluskit-card-items">{tools.map(t=><li key={val(t.name)}>
-   <strong>{val(t.name)}</strong> <small>{!t.allowed?'待复核':t.risk==='destructive'?'破坏性 · 逐次二次确认':t.risk==='write'?'写入 · 逐次确认':'只读'} · {t.authorized?'已授权':'未授权'}</small>
+   <strong>{val(t.name)}</strong> <small>{!t.allowed?'待复核':t.risk==='destructive'?'破坏性 · 同卡确认':t.risk==='write'?'写入 · 按权限确认':'只读'} · {t.authorized?'已授权':'未授权'}</small>
    {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<Button type="button" variant="outline" size="sm" disabled={inFlight} onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</Button>}
   </li>)}</ul></>}
   {action==='cluskit.workspace.publish'&&<><Facts entries={[['目标文件',val(f.path)],['原 SHA-256',val(f.oldSha256,'新文件')],['新 SHA-256',val(f.digest)],['有效期至',typeof f.expiresAt==='number'?new Date(f.expiresAt).toLocaleString():'未知']]}/>
@@ -347,7 +743,7 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
   {state==='expired'&&<p role="status">原依据已变化，这张卡片已失效。请重新预演或复核。</p>}
   <footer aria-busy={inFlight}>
    {taskId&&<Button type="button" variant="outline" size="sm" disabled={inFlight} onClick={()=>openDock(sessionId,taskId,chart?'cluskit-perf-chart':'cluskit-matter-detail')}>{chart?'全部性能图表':'查看任务'}</Button>}
-   {allow&&view.actions.filter(v=>Object.hasOwn(verbs,v)&&v!=='save_authorized_tools').map(v=><Button key={v} type="button" variant={primaryVerbs.has(v)?'primary':'outline'} size="sm" disabled={inFlight||(['admit_selected','defer'].includes(v)&&(!checked.length||(v==='admit_selected'&&rows.some(r=>checked.includes(val(r.id))&&r.state!=='ready'))))} onClick={()=>void run(v,['admit_selected','defer'].includes(v)?{candidateIds:checked}:undefined)}>{verbs[v]}</Button>)}
+   {allow&&view.actions.filter(v=>Object.hasOwn(verbs,v)&&v!=='save_authorized_tools'&&(v!=='accept_only'||!online||!view.actions.includes('activate_in_service'))&&(v!=='activate_in_service'||online&&f.servingAvailable===true)).map(v=><Button key={v} type="button" variant={primaryVerbs.has(v)?'primary':'outline'} size="sm" disabled={inFlight||(riskVerbs.has(v)&&f.destructive===true&&!riskChecked)||(['admit_selected','defer'].includes(v)&&(!checked.length||(v==='admit_selected'&&rows.some(r=>checked.includes(val(r.id))&&r.state!=='ready'&&r.forceEligible!==true))))} onClick={()=>void run(v,['admit_selected','defer'].includes(v)?{candidateIds:checked,...(v==='admit_selected'&&force?{force:true,reason:'人工确认纳管'}:{})}:undefined)}>{v==='accept_only'&&typeof f.buttonLabel==='string'?f.buttonLabel:verbs[v]}</Button>)}
   </footer>
  </div>
 }
@@ -363,9 +759,6 @@ function diffText(v:Json):string {
  return ''
 }
 
-// DSH hides the action-card fence visually but its native copy action
-// concatenates raw closing blocks. Also replace cloud Good/Bad feedback and
-// Fork branch in the assistant panel with 100% local ops.db RSI actions.
 export function withCardTail<P extends object>(View:ComponentType<P>){
  return function AssistantCardTail(props:P){
   const typed=props as unknown as {
@@ -392,7 +785,6 @@ export function withCardTail<P extends object>(View:ComponentType<P>){
  }
 }
 
-// Only register our action bodies. The host retains its own turn reader and card frame.
 export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,assistant?:AssistantPanel){
  const registry=ctx.get('actionCards') as unknown as ActionCardRegistry
  const watch=new Set<CardUpdate>(),locks=new CardReviewLocks()
@@ -402,18 +794,16 @@ export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,
    props.refresh(message)
   }}/>,assistant,{locks}):()=>false
  for(const action of Object.keys(labels)){
-  // The provider outlives this plugin on HMR. Its returned disposer must be owned here.
   ctx.effect(()=>registry.register({action,locale:'actionCards',Body:function CluskitAction(p:Body){
    const snap=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
    const [gate]=useState(()=>new CardReviewGate(store.snapshot,(assistant?.mounted??ctx.sidebarRight.mounted).getSnapshot,call,locks))
    if(!assistantOnly(snap)||snap.current!==p.sessionId||p.proposal.action!==action)return null
-   // Deliberately omit the model-provided summary and verb labels.
    const key=JSON.stringify([p.sessionId,p.proposal.cardId,action,snap.data?.assistantId,snap.data?.bindingRevision,
     snap.data?.recovery.generation,snap.data?.recovery.quarantined,snap.phase])
    return <div data-cluskit-surface={p.proposal.cardId} key={key}>
     {action==='cluskit.discovery.review'||action==='cluskit.discovery.once'?
      <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
-      phase={p.decision?.phase} open={open} watch={watch}/>:
+      phase={p.decision?.phase} open={open} watch={watch} call={call}/>:
      action.startsWith('intake.')?<IntakeSurface source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action:action as CardAction}} open={open} call={call}/>:
      <BusinessBody sessionId={p.sessionId} wire={p.proposal} decision={p.decision} open={open} watch={watch} call={call}/>}
    </div>

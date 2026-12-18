@@ -27,12 +27,12 @@ beforeAll(async()=>{ui=await setup()})
 afterAll(()=>{vi.unstubAllGlobals()})
 
 it.each([
- ['running',false,'复检已登记，结果待核对','当前阶段'],
- ['unknown',null,'排空结果待核对','尚未开始'],
- ['unknown',false,'复检结果待核对','待核对'],
- ['unknown',true,'复检结果待核对','待核对'],
- ['unhealthy',false,'独立复检未通过','未通过'],
-] as const)('manual repair dock distinguishes %s with replacement=%s',async(stage,partsReplaced,label,phase)=>{
+ ['running',false,'复检已登记，结果待核对'],
+ ['unknown',null,'排空结果待核对'],
+ ['unknown',false,'复检结果待核对'],
+ ['unknown',true,'复检结果待核对'],
+ ['unhealthy',false,'独立复检未通过'],
+] as const)('manual repair dock distinguishes %s with replacement=%s',async(stage,partsReplaced,label)=>{
  const {win,act,createRoot,createElement,DockMatterPage}=ui
  const page=win.document,root=createRoot(page.getElementById('root')),target={sessionId:'s',taskId:'t'}
  const task={id:'t',kind:'incident',title:'核对维修',revision:1,controlRevision:1,controlIntent:'run',status:'active',accepted:false,children:[]}
@@ -50,7 +50,7 @@ it.each([
    reads.push(route)
    if(route==='cluskit.ui/dockOverview')return {task,incident,recoveryGeneration:1}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
-   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/manualRepairOptions')return null
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/manualRepairOptions'||route==='cluskit.ui/workerProjection')return null
    if(route==='cluskit.incident/detail'){
     expect(q).toEqual({...target,incidentId:'i',expectedBindingRevision:3})
     return structuredClone(detail)
@@ -58,22 +58,22 @@ it.each([
    throw Error(route)
   }}
  const work=()=>page.querySelector('[aria-label="人工维修工单"]')
- const badge=()=>page.querySelectorAll('.cluskit-dock-steps li')[3]?.querySelector('.cluskit-dock-tag')?.textContent
+ const badge=()=>work()?.querySelector('.cluskit-dock-tag')?.textContent
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  expect.soft(work()?.textContent).toContain(label)
-  expect(badge()).toBe(phase)
+  expect(work()?.textContent).toContain(label)
+  expect(work()?.textContent).toContain(partsReplaced===null?'尚未回报换件':partsReplaced?'已换件':'未换件')
+  expect(badge()).toBe(label)
   if(stage==='unknown'&&reported){
    // The order must never re-label a different overview or another task.
    detail.revision++
    await act(async()=>root.render(createElement(DockMatterPage,{key:1,b})))
-   expect(badge()).toBe('未通过')
+   expect(work()).toBeFalsy()
    detail.revision--;detail.taskId='other'
    await act(async()=>root.render(createElement(DockMatterPage,{key:2,b})))
    expect(work()).toBeFalsy()
-   expect(badge()).toBe('未通过')
   }
-  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.incident/detail',...stage==='unhealthy'?['cluskit.incident/manualRepairOptions']:[]]))
+  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.ui/workerProjection','cluskit.incident/detail',...stage==='unhealthy'?['cluskit.incident/manualRepairOptions']:[]]))
  }finally{await act(async()=>root.unmount());store.close()}
 })
 
@@ -96,7 +96,7 @@ it.each(['closed','accepted','open','stale','other task','other owner','binding 
    reads.push(route)
    if(route==='cluskit.ui/dockOverview')return {task,incident,recoveryGeneration:1}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
-   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.serving/incidentRecoveryStatus')return null
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.serving/incidentRecoveryStatus'||route==='cluskit.ui/workerProjection')return null
    if(route!=='cluskit.incident/detail')throw Error(route)
    expect(q).toEqual({...target,incidentId:'i',expectedBindingRevision:3})
    if(scenario==='binding denied')throw Error('incident_repair_owner_changed')
@@ -109,6 +109,6 @@ it.each(['closed','accepted','open','stale','other task','other owner','binding 
   if(scenario==='closed')expect(fields).toMatchObject({'故障单':'已关闭','调查成果':'尚未验收'})
   else expect(fields).not.toHaveProperty('调查成果')
   if(accepted)expect(page.body.textContent).toContain('已验收')
-  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.incident/detail',...open?['cluskit.serving/incidentRecoveryStatus']:[]]))
+  expect(new Set(reads)).toEqual(new Set(['cluskit.ui/dockOverview','cluskit.ui/dockReceipts','cluskit.ui/runtimeTask','cluskit.ui/workerProjection','cluskit.incident/detail',...open?['cluskit.serving/incidentRecoveryStatus']:[]]))
  }finally{await act(async()=>root.unmount());store.close()}
 })

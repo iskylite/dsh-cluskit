@@ -46,8 +46,8 @@ test('blocked model send opens local policy without replay and unknown stays on 
   await expect(input).toHaveText('保留草稿')
   unknown=true
   await expect(status).toContainText('发送中断，未自动重试',{timeout:10000})
-  await expect(status.getByRole('button')).toHaveCount(1)
   await expect(status.getByRole('button',{name:'查看发送记录'})).toBeVisible()
+  await expect(status.getByRole('button',{name:/查看报错/u})).toBeVisible()
   await expect(source).toHaveCount(1)
   await expect(page.locator('.cluskit-bubble')).toHaveCount(0)
   expect(requests).toEqual(['admitAssistant'])

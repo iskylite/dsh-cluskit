@@ -1,8 +1,8 @@
-import {canWaiveCheckOnlyDiff,precheckBatchTargets,requiresRebootGate,type BatchTargetRow,type ConfigDiffCardRow,type IntakeGap} from './assistant-intake.ts'
+import {canWaiveCheckOnlyDiff,precheckBatchTargets,requiresRebootGate,requiresResetGate,type BatchTargetRow,type ConfigDiffCardRow,type IntakeGap,type TemplateDiffValidatedRow,type LedgerFieldDiffRow} from './assistant-intake.ts'
 
 /** 消息区 A2UI 立项前/差异/双同步卡片的确定性模型（无模型参与，全部由 agent 状态/DB生成）。 */
 export interface IntakeCardAction{id:string;label:string;destination?:string}
-export interface IntakeCard{kind:'intake.gaps'|'intake.template'|'intake.batch_precheck'|'intake.seed_confirm'|'intake.seed_review'|'intake.diff_actions'|'intake.dual_sync';title:string;body:string;actions:IntakeCardAction[]}
+export interface IntakeCard{kind:'intake.gaps'|'intake.template'|'intake.batch_precheck'|'intake.seed_confirm'|'intake.seed_review'|'intake.diff_actions'|'intake.dual_sync'|'intake.template_diff'|'intake.ledger_field_diff';title:string;body:string;actions:IntakeCardAction[]}
 export function gapsCard(gaps:readonly IntakeGap[]):IntakeCard{
  return {kind:'intake.gaps',title:'立项前核对：缺漏与下一步',body:gaps.map(g=>g.label).join('；'),actions:gaps.map(g=>({id:g.kind,label:g.action.label,destination:g.action.target}))}
 }
@@ -22,11 +22,46 @@ export function seedReviewCard(objectRef:string,candidates:readonly {instance:st
   {id:'discard',label:'放弃本次采集结果'}]}
 }
 export function diffActionCard(rows:readonly ConfigDiffCardRow[]):IntakeCard{
- return {kind:'intake.diff_actions',title:'配置检查差异回执',body:'可更 '+rows.filter(r=>r.status==='different'&&r.capability==='updatable').length+' 项 · 只读差 '+rows.filter(r=>r.status==='different'&&r.capability==='check_only').length+' 项',actions:[
+ const reboot=requiresRebootGate(rows),reset=requiresResetGate(rows)
+ const effects=[...(reset?['BMC 固件仅复位 BMC，主机不重启']:[]),...(reboot?['BIOS/驱动等需重启主机']:[])]
+ return {kind:'intake.diff_actions',title:'配置检查差异回执',body:'可更 '+rows.filter(r=>r.status==='different'&&r.capability==='updatable').length+' 项 · 只读差 '+rows.filter(r=>r.status==='different'&&r.capability==='check_only').length+' 项'+(effects.length?' · '+effects.join(' · '):''),actions:[
   ...(canWaiveCheckOnlyDiff(rows)?[{id:'waive',label:'豁免只读差异并跑基准'}]:[]),
-  ...(requiresRebootGate(rows)?[{id:'preview-update',label:'预演更新(含重启)'}]:[{id:'preview-update',label:'预演更新'}]),
+  {id:'preview-update',label:reboot?'预演更新（需重启主机）':reset?'预演更新（仅复位 BMC，主机不重启）':'预演更新'},
   {id:'incident',label:'转故障单'},{id:'fulltable',label:'右栏全表 ›',destination:'dock.config'}]}
 }
 export function dualSyncCard(cardId:string,conclusion:string):IntakeCard{
  return {kind:'intake.dual_sync',title:'新结论（历史卡 '+cardId.slice(0,12)+' 已同步定格）',body:conclusion,actions:[{id:'history',label:'查看原卡',destination:cardId}]}
+}
+
+export function templateDiffCard(input:{
+ name:string
+ rows:readonly TemplateDiffValidatedRow[]
+ baseLabel?:string
+ nextLabel?:string
+ objectRef?:string|null
+ withBinding?:boolean
+}):IntakeCard{
+ const base=input.baseLabel??'当前版本',next=input.nextLabel??'新版本'
+ const bind=input.objectRef?` → 绑 ${input.objectRef}`:''
+ return {kind:'intake.template_diff',
+  title:'确认创建 / 更新运维模板 · '+input.name,
+  body:'已解析为「'+input.name+'」'+next+' 草案（所有字段均通过 Cluskit2 枚举校验）：'+input.rows.map(r=>`${r.label} ${r.oldValue||'空'} → ${r.newValue}`).join('；')+(input.withBinding?'。仅改模板不写节点，确认发布后将绑定目标。':'。'),
+  actions:[
+   {id:'save_draft',label:'存草稿去设置精修 ›',destination:'settings.templates'},
+   {id:'cancel',label:'取消'},
+   {id:'publish_and_bind',label:'确认发布并绑定'},
+  ]}
+}
+export function ledgerFieldDiffCard(input:{
+ objectRef:string
+ displayName?:string
+ rows:readonly LedgerFieldDiffRow[]
+}):IntakeCard{
+ return {kind:'intake.ledger_field_diff',
+  title:'确认更新资产台账字段 · @'+(input.displayName||input.objectRef),
+  body:'仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。',
+  actions:[
+   {id:'confirm_apply',label:'确认修改'},
+   {id:'cancel',label:'取消'},
+  ]}
 }

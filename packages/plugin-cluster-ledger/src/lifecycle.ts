@@ -3,6 +3,7 @@ import {currentAssistantIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/p
 import {currentNhcRecheckIn,verifyNhcEvidence,nhcResultIn,boundNhcSourceIn} from './nhc-evidence.ts'
 import {observedKernelIn} from './discovery-kernel.ts'
 import {pendingNodeReviewIn} from './pending-node-review.ts'
+import {hasAdmissibleIdentity} from './identity.ts'
 import {assertNoPhysicalHolds, physicalLeaves} from './topology.ts'
 
 type Store = Pick<OpsStore, 'readTx'|'writeTx'|'actionAuthority'>
@@ -201,11 +202,12 @@ export class Lifecycle {
    if(from==='maintenance')requireMaintenanceRecheck(d,ref,evidence,gen,rev,now)
    const ids=group?[ref,...physicalLeaves(d,ref).filter(l=>l!==ref)]:[ref]
    if(group&&ids.length===1)fail('topology_unknown')
-   const changed:Changed[]=ids.map(id=>{
+   const changed:Changed[]=ids.flatMap(id=>{
     const member=row(d,id)
+    // Directly admitted nodes already reached the review target. Do not revise them twice.
+    if(group&&id!==ref&&from==='pending_review'&&target==='pending_debug'&&member.lifecycle_state===target)return []
     if(member.lifecycle_state!==from)fail('group_member_state_mismatch')
-    if(from==='pending_identity'&&d.prepare(`SELECT count(DISTINCT alias_kind) AS n FROM discovery_identity_aliases
-      WHERE object_ref=? AND alias_kind IN ('serial','system_uuid','ethernet_mac') AND length(trim(alias_value))>0`).get(id)?.n!==3)fail('identity_triad_incomplete')
+    if(from==='pending_identity'&&!hasAdmissibleIdentity(d,id))fail('identity_evidence_incomplete')
     return {objectRef:id,fromState:from,toState:target,revision:Number(member.revision)+1}
    })
    const receipt:Receipt={receiptId:randomUUID(),objectRef:ref,revision:rev+1,changed,recordedAt:now}

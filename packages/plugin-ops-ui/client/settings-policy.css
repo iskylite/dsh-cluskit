@@ -1,10 +1,43 @@
 .cluskit-policy-settings {
   container: cluskit-policy / inline-size;
   min-inline-size: 0;
+  display: grid;
+  gap: 14px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--dsw-alias-label-primary);
 }
+.cluskit-v2-sensing-stack { display: grid; gap: 14px; }
+.cluskit-policy-section { display: grid; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.cluskit-policy-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.cluskit-policy-head h3 { margin: 0 0 2px; font-size: 13px; }
+.cluskit-policy-head p { margin: 0; font-size: 12px; opacity: .76; }
+.cluskit-policy-status { font-size: 12px; color: var(--dsh-color-accent, #2563eb); }
+.cluskit-v2-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.cluskit-v2-card-grid.is-four { grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); }
+.cluskit-v2-choice-card {
+  text-align: left; padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: transparent; color: inherit; display: grid; gap: 4px; font-size: 12px;
+}
+.cluskit-v2-choice-card strong { font-size: 12.5px; }
+.cluskit-v2-choice-card span { opacity: .75; line-height: 1.45; }
+.cluskit-v2-choice-card.is-active {
+  border-color: var(--dsh-color-accent, #2563eb);
+  background: color-mix(in srgb, var(--dsh-color-accent, #2563eb) 8%, transparent);
+}
+.cluskit-policy-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cluskit-policy-table th, .cluskit-policy-table td { padding: 7px 8px; text-align: left; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); vertical-align: middle; }
+.cluskit-sched-actions { display: inline-flex; align-items: center; gap: 4px; }
+.cluskit-sched-icon-btn {
+  width: 22px; height: 22px; padding: 0; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  background: transparent; color: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+}
+.cluskit-sched-icon-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.cluskit-sched-icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+.cluskit-sched-sub { display: block; font-size: 11px; color: var(--dsw-alias-label-secondary); }
 .cluskit-policy-settings h3 {
   margin: 0;
   font-size: 13px;
@@ -64,6 +97,17 @@
   padding: 8px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2);
 }
 .cluskit-policy-history-list strong { font-weight: 500; margin-inline-end: 6px; }
+.cluskit-policy-role { display: grid; gap: 4px; }
+.cluskit-policy-reuse { padding: 0 0 10px 2px; font-size: 12px; }
+.cluskit-policy-concurrency {
+  display: grid; gap: 4px; padding: 12px; border-radius: 10px;
+  border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2);
+}
+.cluskit-policy-concurrency-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cluskit-policy-concurrency-head h3 { font-size: 13px; font-weight: 600; }
+.cluskit-policy-concurrency-note { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cluskit-policy-concurrency .cluskit-policy-row { border-bottom: .5px solid var(--dsw-alias-border-l2); padding-block: 8px; }
+.cluskit-policy-concurrency .cluskit-policy-row:last-of-type { border-bottom: 0; }
 @container cluskit-policy (max-width: 440px) {
   .cluskit-policy-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }

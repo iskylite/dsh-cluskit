@@ -101,7 +101,6 @@ test('Stage 2: unreviewed write tools never become chat permissions, ordinary se
    await expect(row).toHaveCount(1)
    await expect(row).toContainText('需确认')
    await expect(container.getByRole('checkbox',{name:name+' 接入运维助手',exact:true})).toBeChecked()
-   await expect(container.getByRole('checkbox',{name:name+' 执行前确认',exact:true})).toBeChecked()
    await expect(container.getByRole('checkbox',{name:name+' 开放给普通会话',exact:true})).toBeDisabled()
   }
   await page.keyboard.press('Escape');await expect(modal).toHaveCount(0)

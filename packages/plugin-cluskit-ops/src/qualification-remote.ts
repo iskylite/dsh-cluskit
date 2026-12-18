@@ -10,7 +10,7 @@ const podActions=['nhcSource','bindNhc','unbindNhc','runNhc','accept','activate'
 const deliveryActions=['preview','accept','read'] as const
 const servingActions=['options','bindingPreview','bindingReview','prepare','lookup','preview','approve','status','control','finalize','recoveryReference','incidentRecoveryEvidence','requalificationCandidate','incidentRecoveryStatus','requestIncidentRecoveryRefresh'] as const
 const healthActions=['list','preview','save','setEnabled','sampleNow','episode'] as const
-const incidentActions=['detail','create','addHypothesis','advanceStep','recordReplacement','recheck','retainRequalification','closeAfterServing','manualRepairOptions','previewManualRepair','beginManualRepair','reportManualRepair','manualRepairStatus'] as const
+const incidentActions=['detail','create','addHypothesis','advanceStep','recordReplacement','recheck','retainRequalification','closeAfterServing','manualRepairOptions','previewManualRepair','beginManualRepair','reportManualRepair','manualRepairStatus','retryDrainSample'] as const
 export function descriptors(namespace:string,service:string,methods:readonly string[]):InvocationDescriptor[]{
  return methods.map(method=>({id:packageName+'#'+namespace+'/'+method,service,namespace,method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}))
 }
@@ -133,6 +133,7 @@ export class IncidentRemote extends TypertRemoteService{
  beginManualRepair(q:unknown){return owner(this.ctx).manualRepair.begin(only(q,...workOrder,'profileId','requestKey','previewDigest','confirmed'))}
  reportManualRepair(q:unknown){return owner(this.ctx).manualRepair.report(only(q,...workOrder,'waitId','requestKey','partsReplaced','confirmed'))}
  manualRepairStatus(q:unknown){return owner(this.ctx).manualRepair.status(only(q,'sessionId','incidentId','requestKey'))}
+ retryDrainSample(q:unknown){return owner(this.ctx).manualRepair.retryDrainSample(only(q,'sessionId','expectedBindingRevision','incidentId','expectedRevision','expectedGeneration','requestKey'))}
  recheck(q:unknown){return owner(this.ctx).incidents.recheck(only(q,...note))}
 }
 export class ConfigurationAuditRemote extends TypertRemoteService{

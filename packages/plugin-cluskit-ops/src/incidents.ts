@@ -44,6 +44,9 @@ function id(v:unknown){if(typeof v!=='string'||!/^[A-Za-z0-9_.:@/+\-]{1,250}$/u.
 function text(v:unknown){if(typeof v!=='string'||v.trim().length===0||v.trim()!==v||v.length>2048||/[\u0000-\u001f\u007f]/u.test(v))fail('invalid_incident_note');return v}
 function positive(v:unknown){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<1)fail('invalid_incident_revision');return v}
 function ids(v:unknown){if(!Array.isArray(v)||v.length===0||v.length>64)fail('incident_evidence_required');const refs=v.map(id).sort();if(new Set(refs).size!==refs.length)fail('duplicate_incident_evidence');return refs}
+// Counter-evidence is valuable but optional: one credible supporting observation
+// is enough to record a hypothesis; an empty counter list must not block it.
+function optionalIds(v:unknown){if(!Array.isArray(v)||v.length>64)fail('incident_evidence_required');const refs=v.map(id).sort();if(new Set(refs).size!==refs.length)fail('duplicate_incident_evidence');return refs}
 function runtime(d:Sql,g:number){const r=d.prepare('SELECT recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get();if(!r||r.recovery_generation!==g)fail('stale_recovery_generation');if(r.recovery_quarantine!==0)fail('recovery_quarantine')}
 function head(d:Sql,i:string){return d.prepare('SELECT * FROM incidents WHERE incident_id=?').get(i)??fail('incident_not_found')}
 function qualification(d:Sql,i:string){return d.prepare('SELECT * FROM incident_qualification WHERE incident_id=?').get(i)??fail('incident_history_read_only')}
@@ -83,12 +86,16 @@ function changeAsset(d:Sql,a:Row,expected:string,next:string,now:number){
     .run(randomUUID(),now,now,t)
 }
 function observation(d:Sql,ref:string,target:string,now:number){
-  if(!d.prepare('SELECT 1 FROM discovery_observations WHERE observation_id=? AND object_ref=? AND sampled_at<=? AND received_at<=? AND json_valid(payload_json)').get(ref,target,now,now))
-    fail('incident_evidence_unbound')
+  const ok=d.prepare('SELECT 1 FROM discovery_observations WHERE observation_id=? AND object_ref=? AND sampled_at<=? AND received_at<=? AND json_valid(payload_json)').get(ref,target,now,now)
+   ||d.prepare('SELECT 1 FROM config_observations WHERE observation_id=? AND object_ref=? AND sampled_at<=?').get(ref,target,now)
+   ||d.prepare('SELECT 1 FROM nhc_evidences WHERE evidence_id=? AND target_ref=? AND checked_at<=?').get(ref,target,now)
+   ||d.prepare("SELECT 1 FROM mcp_connection_calls WHERE call_id=? AND status='ok' AND created_at<=?").get(ref,now)
+  if(!ok)fail('incident_evidence_unbound')
 }
 function link(d:Sql,i:string,observations:readonly string[]){
+  const has=d.prepare('SELECT 1 FROM discovery_observations WHERE observation_id=?')
   const insert=d.prepare('INSERT INTO incident_observation_links(incident_id,observation_id) VALUES(?,?) ON CONFLICT(incident_id,observation_id) DO NOTHING')
-  for(const obs of observations)insert.run(i,obs)
+  for(const obs of observations)if(has.get(obs))insert.run(i,obs)
 }
 function relatedOperation(d:Sql,o:string,t:string){
   if(!d.prepare(`SELECT 1 FROM ops_operations o JOIN ops_hold_members m ON o.operation_id=m.operation_id WHERE o.operation_id=? AND o.kind='benchmark_run' AND m.object_ref=?
@@ -227,7 +234,7 @@ export class Incidents {
  // maintenance, execution or closure branch, even with source='model'.
  addHypothesis(q:IncidentHypothesis,source:'operator'|'model'='operator'){
    if(source!=='operator'&&source!=='model')fail('invalid_incident_actor')
-   const f=requested(q),s=text(q.summary),support=ids(q.supportingObservationIds),counter=ids(q.counterObservationIds)
+   const f=requested(q),s=text(q.summary),support=ids(q.supportingObservationIds),counter=optionalIds(q.counterObservationIds)
    if(support.some(ref=>counter.includes(ref)))fail('incident_evidence_not_distinct')
    const digest=hash([f,s,support,counter,source])
    this.store.writeTx(d=>{
@@ -271,7 +278,7 @@ export class Incidents {
       // A stale monitored proposal may not fall back to an unbound note.
       // This is still only the existing manual maintenance ledger entry.
       if(repairProposals(d,f.i,now).get(String(hypothesis))===null)fail('incident_repair_proposal_changed')
-      const supporting=ids(JSON.parse(String(selected.supporting_evidence_json))),counter=ids(JSON.parse(String(selected.counter_evidence_json)))
+      const supporting=ids(JSON.parse(String(selected.supporting_evidence_json))),counter=optionalIds(JSON.parse(String(selected.counter_evidence_json)))
       if(supporting.some(ref=>counter.includes(ref)))fail('incident_evidence_not_distinct')
       for(const obs of [...supporting,...counter])observation(d,obs,target,now)
       const state=String(a.lifecycle_state);if(!maintainable.includes(state))fail('incident_asset_changed')
@@ -291,11 +298,11 @@ export class Incidents {
       fail('independent_recheck_required')
     const proof=independent(d,this.nhc,last,String(h.nhc_evidence_id),target,now)
     needsPostReplacementObservation(d,target,base.replaced_at,Number(proof.checked_at))
-    const lifecycle='pending_review'
-    // Independent NHC proves health, not scheduler admission, traffic or a
-    // stable business probe. Keep maintenance responsibility until the shared
-    // serving adapter can establish those facts; do not close first.
-    if(base.previous_state==='in_service')fail('incident_serving_adapter_unavailable')
+    // V2: an in-service node that passes the independent healthy recheck is
+    // restored to in-service monitoring and the incident may close. This is
+    // monitoring recovery, not a claim of business serving admission.
+    const previousInService=base.previous_state==='in_service'
+    const lifecycle=previousInService?'in_service':'pending_review'
     assertConsistentMaintenanceOriginIn(d,target)
     save(d,f.key,action,f.i,digest,f.rev+1,f.gen,{note,lifecycle,evidenceId:h.nhc_evidence_id,attemptId:last.attempt_id},now)
     d.prepare('UPDATE incident_qualification SET closed_at=? WHERE incident_id=?').run(now,f.i)

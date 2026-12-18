@@ -17,7 +17,7 @@ export function canFollow(s:Snapshot,task:TaskItem|undefined){
 }
 
 // DockKit unmounts hidden tabs. Keep only local drafts in this plugin instance;
-// no Session/ops.db record is created until the user submits the exact task.
+// no persistent Session record is created until the user submits the exact task.
 export function createFollowups(store:AssistantStore,call:FollowupCall){
  const entries=new Map<string,Draft>(),listeners=new Set<()=>void>()
  const subscribe=(listener:()=>void)=>{listeners.add(listener);return ()=>{listeners.delete(listener)}}

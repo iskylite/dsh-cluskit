@@ -7,6 +7,7 @@ import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.t
 import {SourceSubscriptions} from '../packages/plugin-ops-store/src/source-subscriptions.ts'
 import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
 import {TaskRuntime} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 
 // Store contract only: the deterministic occurrence stands in for a reviewed
 // schedule ledger row. No producer is installed on the product by this test.
@@ -81,6 +82,7 @@ it('never delivers an unpublished schedule into an existing task, even with an e
    f.db.writeTx(d=>d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('p','p','single_model','test/m','test/m',1,1,1)").run())
    const input=f.inbox.admit({sessionId:'assistant',clientMessageId:'owner',content:'把计划到期情况列入只读报告'})
    const taskId=f.inbox.commit({sessionId:'assistant',requestKey:'accept',decisions:[{inputId:input.inputId,kind:'accept',title:'只读报告'}]}).results[0]!.taskId!
+   f.db.writeTx(d=>issueReadPlanWorkMandateIn(d,taskId,input.inputId))
    const {sourceId,revision}=f.sources.configureOwner({kind:'schedule',mode:'auto',scope:{scheduleId:'plan-1'},sessionId:'assistant',expectedRevision:0,requestKey:'test-plan'})
    const sub=f.sources.subscribeOwner({sessionId:'assistant',sourceId,taskId,mode:'context',expectedRevision:0,expectedTaskRevision:1,expectedControlRevision:1,requestKey:'context'})
    f.register()

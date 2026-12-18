@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import * as Rsi from '../packages/plugin-rsi-eval/src/index.ts'
 import {projectRunIn} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 import {ReplayEval,syncExperienceIn} from '../packages/plugin-rsi-eval/src/replay-eval.ts'
 import {draftExperience} from '../packages/plugin-rsi-eval/src/experience-worker.ts'
 import {sha} from '../packages/plugin-rsi-eval/src/skill-publish.ts'
@@ -16,6 +17,7 @@ afterEach(()=>{for(const stop of cleanup.splice(0))stop()})
 function reply(db:Pick<Ops.OpsStore,'readTx'|'writeTx'>,inbox:Ops.AssistantInbox,sessionId:string){
   const {inputId}=inbox.admit({sessionId,clientMessageId:'owner-input',content:'核对任务报告'})
   const taskId=inbox.commit({sessionId,requestKey:'owner-accept',decisions:[{inputId,kind:'accept',title:'报告'}]}).results[0]!.taskId!
+  db.writeTx(tx=>issueReadPlanWorkMandateIn(tx,taskId,inputId))
   db.writeTx(tx=>projectRunIn(tx,taskId,'仅来自投影的原文，不得写入技能',Date.now()))
   const {projectionId,messageId,content,kind}=inbox.timeline(sessionId).find(item=>item.kind==='reply')!
   const data={projectionId,messageId,content,kind,inputId}
@@ -50,10 +52,10 @@ it('preserves legacy turn receipt bytes; only projection evidence uses the new a
   const prior=draftExperience(event)
   expect(prior.receipt).toMatchObject({
     inputSha256:'abf34e293f1fa42a22b02532935f11ee42990f635fe381e711e0252ea409858c',
-    bodySha256:'25edae7b708ef37451cb46b014e129f7254f4068aa588d6b2799fa7152a4b5e2',
+    bodySha256:'ad1eac48b55d28d1310d372041ba070e8cd691858605ccbad4c3dc540bcbe660',
   })
   const projected=draftExperience({...event,sourceKind:'projection'})
-  expect(projected.body).toBe(prior.body.replace('原消息与任务回合已核对','已核对原生回复投影与任务归属'))
+  expect(projected.body).toBe(prior.body.replace('已核对原消息归属','已核对原生回复投影与任务归属'))
   expect(projected.receipt.bodySha256).not.toBe(prior.receipt.bodySha256)
 })
 

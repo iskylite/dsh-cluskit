@@ -24,7 +24,7 @@ async function fixture(){
  process.env.DSH_HOME=home
  const {Context}=await load('@deepseek-ai/cordis'),ctx=new Context(),llm=await load('@deepseek-ai/dsh-llm')
  const requests:any[]=[]
- const options:{effort?:'off'|'high';prepare?:()=>void;stream?:(o:any)=>AsyncIterable<any>;tools?:string[]}={}
+ const options:{effort?:'off'|'high';prepare?:()=>void;stream?:(o:any)=>AsyncIterable<any>;tools?:string[];capabilityTools?:string[]}={}
  class Adapter extends llm.LlmAdapter {
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:32768},defaultMaxTokens:128,
    ...options.effort?{reasoning:{defaultEffort:options.effort,efforts:[{id:'off',name:'Off'},{id:'high',name:'High'}]}}:{}}}
@@ -67,7 +67,7 @@ async function fixture(){
    for(const name of options.tools??[])child.tools.register({name,description:'Authenticated host tool fixture',
     parameters:{type:'object',properties:{},additionalProperties:false},
     output:{schema:{type:'object',additionalProperties:true},render:()=>[{type:'text',text:'scoped'}]},async execute(){return {scoped:true}}})
-   if(registered)child.effect(()=>manifest.registerWorker(subject,claim,{beforeWire:async()=>{
+   if(registered)child.effect(()=>manifest.registerWorker(subject,claim,{...options.capabilityTools?{capabilityTools:options.capabilityTools}:{},beforeWire:async()=>{
     await ctx.sessions.flush(subject.session)
     for(const delivery of runtime.deliveries(claim)){
      const events=await subject.session.readEvents(),event=events.find((e:any)=>e.type==='user/message'&&e.data.id===delivery.messageId)
@@ -433,4 +433,19 @@ it.each([1,2])('T11 slot contention: the next bounded turn admits Router and dra
  }finally{
   first.resolve();others.resolve();await Promise.allSettled(jobs);await router.dispose()
  }
+})
+
+it('admits host-approved capability tools at the wire and rejects registered tools outside that list',async()=>{
+ const h=await fixture(),claim=h.create()
+ h.options.tools=['assistant_worker_context','assistant_worker_report','bash']
+ h.options.capabilityTools=['bash']
+ await h.deliver(await h.agent(claim),claim)
+ expect(h.requests.length).toBeGreaterThan(0)
+ expect(h.requests[0].tools.map((tool:any)=>tool.name).sort()).toEqual(['assistant_worker_context','assistant_worker_report','bash'].sort())
+ const blocked=await fixture(),other=blocked.create()
+ blocked.options.tools=['assistant_worker_context','assistant_worker_report','bash']
+ blocked.options.capabilityTools=['read']
+ await blocked.deliver(await blocked.agent(other),other)
+ expect(blocked.requests).toEqual([])
+ expect(blocked.runtime.budget(other).calls).toBe(0)
 })

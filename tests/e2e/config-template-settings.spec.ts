@@ -85,7 +85,7 @@ test('settings 基线与组合模板: real RPC CRUD, publish, default and seedin
   await expect(benchSwitch).not.toBeChecked()
   // 新建 → 编辑 → 保存草稿 → 发布 → 设默认，全走 Typert RPC + ops.db.
   await pane.getByRole('button',{name:'+ 新建配置基线'}).click()
-  const dlg=page.getByRole('dialog',{name:'新建配置基线',exact:true})
+  const dlg=pane.getByTestId('cluskit-tpl-editor')
   await expect(dlg.getByRole('tab',{name:'JSON 源码',exact:true})).toBeVisible()
   await expect(dlg.getByText('结构化配置条目（0）')).toBeVisible()
   await dlg.getByRole('button',{name:'+ 添加基线条目',exact:true}).click()
@@ -96,16 +96,15 @@ test('settings 基线与组合模板: real RPC CRUD, publish, default and seedin
   await dlg.getByRole('tab',{name:'JSON 源码',exact:true}).click()
   await dlg.getByLabel('定义 JSON',{exact:true}).fill(JSON.stringify(def))
   await dlg.getByRole('button',{name:'保存草稿',exact:true}).click()
-  const savedDlg=page.getByRole('dialog',{name:/编辑配置基线 · E2E基线/})
-  await expect(savedDlg.getByRole('status')).toContainText('草稿已保存',{timeout:10000})
-  await savedDlg.getByRole('button',{name:'取消',exact:true}).click()
+  await expect(dlg).toContainText('编辑配置基线 · E2E基线',{timeout:10000})
+  await expect(dlg.getByRole('status')).toContainText('草稿已保存',{timeout:10000})
+  await dlg.getByRole('button',{name:'取消',exact:true}).click()
   await expect(pane.getByText(/E2E基线 · v1/)).toBeVisible({timeout:10000})
   const row=pane.locator('li').filter({hasText:'E2E基线 · v1'}).first()
-  await row.getByRole('button',{name:'编辑',exact:true}).click()
-  const editDlg=page.getByRole('dialog',{name:/编辑配置基线 · E2E基线/})
-  await editDlg.getByRole('button',{name:'发布基线新版本',exact:true}).click()
-  await expect(editDlg.getByRole('status')).toContainText('已发布基线新版本',{timeout:10000})
-  await editDlg.getByRole('button',{name:'取消',exact:true}).click()
+  await row.getByRole('button',{name:'打开编辑',exact:true}).click()
+  await dlg.getByRole('button',{name:'发布此版本',exact:true}).click()
+  await expect(dlg.getByRole('status')).toContainText('已发布基线新版本',{timeout:10000})
+  await dlg.getByRole('button',{name:'取消',exact:true}).click()
   await expect(row).toContainText('已发布',{timeout:10000})
   await row.getByRole('button',{name:'设默认',exact:true}).click()
   await expect(row).toContainText('全局默认',{timeout:10000})
@@ -117,7 +116,7 @@ test('settings 基线与组合模板: real RPC CRUD, publish, default and seedin
   seedNode(profile.home,Date.now())
   await page.reload();await expect(nativeComposer(page)).toBeVisible()
   const s2=await openSettingsPage(page,'templates');const p2=s2.getByTestId('cluskit-settings-templates')
-  await p2.getByRole('button',{name:'从节点采集…'}).click()
+  await p2.getByRole('button',{name:'从健康节点采集回填向导 ›'}).click()
   const wiz=page.getByRole('dialog',{name:'从节点采集回填向导',exact:true})
   await expect(wiz.getByText('向导 Step 1 · 选择采集源、采集域与性能基准数据源')).toBeVisible()
   await wiz.getByRole('button',{name:'开始只读采集',exact:true}).click()
@@ -136,15 +135,14 @@ test('settings 基线与组合模板: real RPC CRUD, publish, default and seedin
   const st=await invoke<any>(page,'cluskit.ui/configTemplatesState',{})
   const seeded=st.templates.find((x:any)=>String(x.name).includes('标杆采集基线'))
   expect(seeded?.performanceBaseline?.marginPct).toBe(95)
-  await p2.getByRole('button',{name:'导入实测/预设…',exact:true}).click()
-  const imp=page.getByRole('dialog',{name:'导入历史实测 / hpc.efficiency.yaml 性能基准',exact:true})
-  await imp.getByLabel('hpc.efficiency 文本',{exact:true}).fill(['Version: 0.2','Series:','  - Product: R6250H0','    Platform: CPU','    Model: Test CPU','    Rmax: 5.2','    Effi: 0.85'].join('\n'))
-  await imp.getByRole('button',{name:'提取性能基准',exact:true}).click()
-  await expect(imp.getByText(/已提取 1 项/)).toBeVisible({timeout:10000})
+  await p2.getByRole('button',{name:'从历史通过实测导入阈值 ›',exact:true}).click()
+  const imp=page.getByRole('dialog',{name:'导入历史实测性能基准',exact:true})
+  await imp.getByRole('button',{name:'列出历史达标压测运行'}).click()
+  await expect(imp.getByRole('list',{name:'历史达标压测运行'})).toBeVisible()
   await imp.getByRole('button',{name:'关闭',exact:true}).nth(1).click().catch(()=>imp.getByRole('button',{name:'关闭',exact:true}).first().click())
   await page.reload();await expect(nativeComposer(page)).toBeVisible()
   const s3=await openSettingsPage(page,'templates')
-  await expect(s3.getByTestId('cluskit-settings-templates').getByText(/标杆采集基线 · v1/)).toBeVisible()
+  await expect(s3.getByTestId('cluskit-settings-templates').getByText(/标杆采集基线 · v1/).first()).toBeVisible()
  }finally{await host?.close();await peer?.close();await profile.close()}
 })
 
@@ -177,8 +175,8 @@ test('DockKit: specialist ConfigFirmware reads real config_observations; general
   // nodes details shows real IPs and action buttons; use asset topology detail via assetDetail? go open asset ledger.
   await page.evaluate(({sid,taskId})=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:sid,taskId,kind:'cluskit-matter-detail'},cancelable:true})),{sid,taskId:'task-e2e-general'})
   await expect(page.locator('.cluskit-dock-general')).toBeVisible({timeout:15000})
-  await expect(page.locator('.cluskit-dock-general').getByRole('tab')).toHaveCount(3)
-  await expect(page.locator('.cluskit-dock-general')).toContainText('通用任务')
+  await expect(page.locator('.cluskit-dock-general').getByRole('tab')).toHaveCount(0)
+  await expect(page.locator('.cluskit-dock-general')).toContainText('任务管控')
  }finally{await host?.close();await peer?.close();await profile.close()}
 })
 
@@ -234,7 +232,7 @@ test('消息区 intake 闭环 RPC: 缺漏预检卡、D-17 预检、标杆草案�
   const sc=await invoke<any>(page,'cluskit.ui/configIntakeSeedCard',{objectRef:'node:e2e-seed'})
   expect(sc.card.kind).toBe('intake.seed_review');expect(sc.card.actions.map((a:any)=>a.label)).toContain('确认生成基线与组合模板 v1')
   expect(sc.draft.candidates.length).toBeGreaterThan(0)
-  // 3) check_only 差异 → 豁免；可更+REBOOT 差异 → 预演更新(含重启) + gate
+  // 3) check_only 差异 → 豁免；可更+REBOOT 差异 → 预演更新（需重启主机） + gate
   const setObs=async(values:any)=>{const d=db(profile.home);try{d.prepare("INSERT INTO config_observations(observation_id,object_ref,source,sampled_at,recorded_at,state,values_json) VALUES(?,?, 'umodel_cache',?,?,'ok',?)").run('obs-'+Math.random(),'node:e2e-seed',Date.now(),Date.now(),JSON.stringify(values))}finally{d.close()}}
   await setObs({os_kernel_version:'5.10.999',selinux_status:'disabled'})
   const dc1=await invoke<any>(page,'cluskit.ui/configIntakeDiffCard',{objectRef:'node:e2e-seed'})
@@ -243,7 +241,7 @@ test('消息区 intake 闭环 RPC: 缺漏预检卡、D-17 预检、标杆草案�
   expect(w.waiverId).toMatch(/^config-waiver:/)
   await setObs({os_kernel_version:'5.10.134',selinux_status:'enabled'})
   const dc2=await invoke<any>(page,'cluskit.ui/configIntakeDiffCard',{objectRef:'node:e2e-seed'})
-  expect(dc2.requiresReboot).toBe(true);expect(dc2.card.actions.map((a:any)=>a.label)).toContain('预演更新(含重启)')
+  expect(dc2.requiresReboot).toBe(true);expect(dc2.card.actions.map((a:any)=>a.label)).toContain('预演更新（需重启主机）')
   const pv=await invoke<any>(page,'cluskit.ui/configUpdatePreview',{objectRef:'node:e2e-seed',requestKey:'e2e-gate'})
   expect(pv.preview.requiresReboot).toBe(true);expect(pv.gate.state).toBe('previewed')
   const ap=await invoke<any>(page,'cluskit.ui/configUpdateApprove',{gateId:pv.gate.gateId})
@@ -387,11 +385,12 @@ test('消息区标杆采集卡：确认采集→seed_review 点击发布→预�
   const draft=st.baselines.filter((x:any)=>x.name==='标杆采集基线'&&x.status==='draft').at(-1)
   expect(draft.definition.entries.map((e:any)=>e.instance)).toEqual(['os_kernel_version'])
   expect(ev.draftSpecId).toBe(draft.specId);expect(ev.draftVersion).toBe(draft.version)
-  await expect(page.getByRole('dialog',{name:/编辑配置基线/})).toBeVisible({timeout:10000})
+  await expect(page.getByTestId('cluskit-tpl-editor')).toContainText('编辑配置基线',{timeout:10000})
   await page.reload();await openAssistant(page);await expect(nativeComposer(page)).toBeVisible()
   const dc=await invoke<any>(page,'cluskit.ui/offerCard',{sessionId:sid,action:'intake.diff_actions',objectRef:'node:e2e-seed'})
   const dcw=page.locator('[data-cluskit-surface="'+dc.cardId+'"]');await expect(dcw).toBeVisible({timeout:10000})
-  await dcw.getByRole('button',{name:'预演更新(含重启)',exact:true}).click()
+  await dcw.getByRole('checkbox',{name:/我已知晓 BIOS 更新需重启宿主机/u}).check()
+  await dcw.getByRole('button',{name:'预演更新（需重启主机）',exact:true}).click()
 
   await expect.poll(()=>cnt('SELECT count(*) n FROM config_update_gates'),{timeout:10000}).toBeGreaterThan(0)
   const gate=(()=>{const x=db(profile.home);try{return x.prepare('SELECT gate_id,state,requires_reboot FROM config_update_gates ORDER BY created_at DESC LIMIT 1').get() as any}finally{x.close()}})()
@@ -514,7 +513,7 @@ test('ConfigFirmware 闭环：节点模板切换入口/阶段开关/豁免只读
  }finally{await host?.close();await peer?.close();await profile.close()}
 })
 
-test('非 REBOOT 门禁闭环：预演→确认进入 verifying→ConfigFirmware 立即复核确认（未匹配有回执，匹配后 verified 解除阻塞）',async({page,context})=>{
+test('非 REBOOT 门禁闭环：预演→确认进入 verifying→ConfigFirmware 无实时工具时即使缓存匹配也不得解除阻塞',async({page,context})=>{
  const profile=await privateProfile();let peer=await prepareOfflineAdapter(profile.home);let host:any
  try{
   host=await startHost(profile,fixtureCredential);await openWithAuth(page,context,host,true);await openAssistant(page);await expect(nativeComposer(page)).toBeVisible()
@@ -548,15 +547,15 @@ test('非 REBOOT 门禁闭环：预演→确认进入 verifying→ConfigFirmware
   await expect(verifyBtn).toBeVisible({timeout:10000})
   await expect(verifyBtn).toBeEnabled()
   await verifyBtn.click()
-  await expect(tab.getByText('复核未全量匹配：仍差 selinux_status；门禁保持 verifying。',{exact:true})).toBeVisible({timeout:10000})
+  const failure=tab.getByText('只读重采失败：没有可用的只读采集工具，请检查 MCP 连接和工具同步状态；门禁保持 verifying。',{exact:true})
+  await expect(failure).toBeVisible()
   expect(await gateState()).toBe('verifying')
   setObs({os_kernel_version:'5.10.134',selinux_status:'disabled'})
-  await tab.getByRole('button',{name:'立即复核确认',exact:true}).click()
-  await expect.poll(gateState,{timeout:10000}).toBe('verified')
-  await expect(tab.getByText('复核全量匹配：门禁已核销为 verified，阻塞已解除。',{exact:true})).toBeVisible({timeout:10000})
-  await expect(tab.getByRole('button',{name:'立即复核确认',exact:true})).toHaveCount(0)
-  await expect(tab.getByText('门禁未核销：监控重入保持阻塞，请完成复核。',{exact:true})).toHaveCount(0)
-  await expect(tab).toContainText('门禁状态：verified')
+  await verifyBtn.click()
+  await expect(verifyBtn).toBeEnabled()
+  await expect(failure).toBeVisible()
+  await expect(tab).toContainText('门禁未核销：监控重入保持阻塞')
+  expect(await gateState()).toBe('verifying')
  }finally{await host?.close();await peer?.close();await profile.close()}
 })
 

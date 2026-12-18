@@ -3,6 +3,7 @@ import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
 import {TaskControl} from '../packages/plugin-ops-store/src/control.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 import {projectRunIn} from '../packages/plugin-ops-store/src/task-runs.ts'
 import {sha} from '../packages/plugin-rsi-eval/src/skill-publish.ts'
 import {projectionCorrectionIn} from '../packages/plugin-rsi-eval/src/projection-correction.ts'
@@ -21,6 +22,7 @@ function fixture(split=false){
   const decision=inbox.commit({sessionId,requestKey:'accept',decisions:[split
     ?{inputId:admitted.inputId,intents:[choice]}:{inputId:admitted.inputId,kind:'accept',title:'报告'}]})
   const {inputId,taskId}=decision.results[0]!
+  db.writeTx(tx=>issueReadPlanWorkMandateIn(tx,taskId!,inputId))
   db.writeTx(tx=>projectRunIn(tx,taskId!,'仅供核对的回复',Date.now()))
   const item=inbox.timeline(sessionId).find(item=>item.kind==='reply')!
   const {projectionId,messageId}=item
@@ -87,6 +89,7 @@ it('rejects ownership history A → B → A, even with A as the only active owne
   f.flush()
   const second=f.inbox.admit({sessionId:'owner',clientMessageId:'b',content:'另一项工作'})
   const taskB=f.inbox.commit({sessionId:'owner',requestKey:'accept-b',decisions:[{inputId:second.inputId,kind:'accept',title:'B'}]}).results[0]!.taskId!
+  f.db.writeTx(tx=>issueReadPlanWorkMandateIn(tx,taskB,second.inputId))
   expect(f.verify({taskId:taskB})).toBeNull()
   expect(f.verify()).not.toBeNull()
   f.db.writeTx(tx=>tx.prepare("INSERT INTO assistant_input_ownership(input_id,task_id,mode,state,task_revision,control_revision,updated_at) VALUES(?,?,'own','handback',1,1,0)").run(f.inputId,taskB))

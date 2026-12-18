@@ -9,7 +9,10 @@ const directory=new URL('../packages/plugin-ops-store/migrations/',import.meta.u
 function tableRows(d:DatabaseSync,table:string){
  const ddl=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?").get(table)!.sql)
  const columns=d.prepare('PRAGMA table_info('+table+')').all().filter(c=>Number(c.pk)>0).sort((a,b)=>Number(a.pk)-Number(b.pk)).map(c=>String(c.name)).join(',')
- return d.prepare(/WITHOUT\s+ROWID/u.test(ddl)?'SELECT * FROM '+table+' ORDER BY '+columns:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()
+ const data=d.prepare(/WITHOUT\s+ROWID/u.test(ddl)?'SELECT * FROM '+table+' ORDER BY '+columns:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()
+ if(table==='tasks')return data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='completion_policy'&&key!=='completed_by')))
+ if(table==='ops_assets')return data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='manual_owner'&&key!=='manual_note')))
+ return data
 }
 function rows(d:DatabaseSync){return Object.fromEntries(d.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>[String(r.name),tableRows(d,String(r.name))]))}
 function fixture(){const root=mkdtempSync(join(tmpdir(),'health24-migration-')),file=join(root,'ops.db'),d=new DatabaseSync(file);d.exec('PRAGMA foreign_keys=ON')

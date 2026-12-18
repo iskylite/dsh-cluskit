@@ -6,7 +6,7 @@ type Store=Pick<OpsDatabase,'readTx'|'writeTx'>
 /** Cluskit2-MCP configmgt 能力标注：只有 getter 的项为 check_only，带 setter 的项为 updatable。 */
 export type ConfigCapability='check_only'|'updatable'
 /** Cluskit2-MCP setter postaction 枚举（原样保留 REBOOT 语义）。 */
-export type ConfigPostAction='NONE'|'REBOOT'
+export type ConfigPostAction='NONE'|'RESET'|'REBOOT'
 export type ConfigDomain='outband'|'inband'
 
 export interface ConfigBaselineEntry{
@@ -67,8 +67,9 @@ export function validateConfigBaselineDefinition(v:unknown):ConfigBaselineDefini
  if(!isRecord(v)||v.schema!=='cluskit2-config-baseline/v1'||!Array.isArray(v.entries))throw Error('invalid_config_baseline_definition')
  for(const e of v.entries){
   if(!isRecord(e)||(e.domain!=='outband'&&e.domain!=='inband')||typeof e.group!=='string'||!e.group||typeof e.instance!=='string'||!e.instance||
-   (e.capability!=='check_only'&&e.capability!=='updatable')||(e.postaction!=='NONE'&&e.postaction!=='REBOOT'))throw Error('invalid_config_baseline_definition')
+   (e.capability!=='check_only'&&e.capability!=='updatable')||(e.postaction!=='NONE'&&e.postaction!=='RESET'&&e.postaction!=='REBOOT'))throw Error('invalid_config_baseline_definition')
   if(e.capability==='check_only'&&e.postaction==='REBOOT')throw Error('check_only_cannot_require_reboot')
+  if(e.capability==='check_only'&&e.postaction==='RESET')throw Error('check_only_cannot_require_reset')
  }
  return v as unknown as ConfigBaselineDefinition
 }

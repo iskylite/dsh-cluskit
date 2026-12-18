@@ -118,7 +118,7 @@ export function ConfiguredBenchmarkReview({open,sessionId,call,onClose}:{open:bo
   <div className="cluskit-business-card" aria-busy={busy||loading}>
    <p>本次只发布能力绑定。每个作业仍需核对范围、预演并逐次批准。</p>
    {loading&&<p role="status">正在核对执行端与 Schema…</p>}
-   {preview&&<><dl className="cluskit-card-facts"><div><dt>动作</dt><dd>{preview.definition.action}</dd></div><div><dt>工具</dt><dd>{preview.definition.toolName}</dd></div><div><dt>风险</dt><dd>{preview.definition.risk==='destructive'?'破坏性动作，每次执行须两次确认。':'设备写入，每次执行须明确批准。'}</dd></div></dl>
+   {preview&&<><dl className="cluskit-card-facts"><div><dt>动作</dt><dd>{preview.definition.action}</dd></div><div><dt>工具</dt><dd>{preview.definition.toolName}</dd></div><div><dt>风险</dt><dd>{preview.definition.risk==='destructive'?'破坏性动作，每次执行须在确认卡内勾选风险确认后一次批准。':'设备写入，每次执行须明确批准。'}</dd></div></dl>
     <p>现场能力尚未验证；须按原始测量证据核验，作业退出不等于质量通过。</p>
     <OpsDisclosure title="查看执行端与 Schema"><pre>{JSON.stringify(preview.definition,null,2)}</pre></OpsDisclosure>
    </>}

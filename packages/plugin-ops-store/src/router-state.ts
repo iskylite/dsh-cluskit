@@ -183,7 +183,13 @@ export class RouterState {
    if(d.prepare('SELECT 1 FROM router_indeterminate_batches WHERE batch_id=? AND resolved_at IS NULL').get(batchId))throw Error('router_batch_indeterminate')
    for(const s of d.prepare('SELECT snapshot_id FROM router_query_snapshots WHERE epoch_id=? AND batch_id=?').all(ref.epochId,batchId)){
     if(!this.validateSnapshotIn)throw Error('router_query_validation_unavailable')
-    this.validateSnapshotIn(d,{sessionId:ref.sourceSessionId,epochId:ref.epochId,batchId},String(s.snapshot_id))
+    try{this.validateSnapshotIn(d,{sessionId:ref.sourceSessionId,epochId:ref.epochId,batchId},String(s.snapshot_id))}
+    catch(error){
+     // A read-only snapshot drifting with the local ledger no longer kills the
+     // whole proposal. AssistantInbox re-pulls that exact query once at commit;
+     // scope, generation and forged-reference errors still fail closed here.
+     if(!(error instanceof Error)||error.message!=='router_reference_drift')throw error
+    }
    }
   }
  }

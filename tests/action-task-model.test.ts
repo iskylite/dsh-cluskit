@@ -59,18 +59,14 @@ it('shows only the latest mandate of the current contract without reviving an ol
  expect(actionWorkMandates(view,'task-A').current).toBeUndefined()
 })
 
-it('retains each cancel phase after a lost receipt and uses a distinct key with the first phase CAS',()=>{
+it('uses one explicit cancel confirmation and replays the exact request after a lost receipt',()=>{
  let serial=0;const requests=new ActionTaskRequests(()=> 'request-'+(++serial)),view=state(),cas=actionTaskCas(view,'display-B','task-A')
- const first=actionCancelRequest(requests,cas,'original-operation',1)
+ const first=actionCancelRequest(requests,cas,'original-operation')
  expect(first.confirmationPhase).toBe(1)
  view.tasks[0]!.revision=8;view.tasks[0]!.control_revision=6;view.binding.revision=4
  const polled=actionTaskCas(view,'display-B','task-A')
- expect(actionCancelRequest(requests,polled,'original-operation',1)).toEqual(first)
- const second=actionCancelRequest(requests,polled,'original-operation',2)
- expect(second.requestKey).not.toBe(first.requestKey)
- expect(second).toEqual({...first,requestKey:'request-2',confirmationPhase:2})
- expect(actionCancelRequest(requests,polled,'original-operation',2)).toEqual(second)
- expect(serial).toBe(2)
+ expect(actionCancelRequest(requests,polled,'original-operation')).toEqual(first)
+ expect(serial).toBe(1)
 })
 
 it('replays responsibility handoff without changing its reviewed reason or CAS',()=>{
@@ -100,7 +96,7 @@ it('preserves a general review route but honors explicit domain provenance and e
 
 it('labels a typed command as a dedicated scope without inventing natural language owner quotes',()=>{
  expect(actionWorkScopeText(null,true)).toBe('基准专用范围')
- expect(actionWorkScopeText(null,false)).toBe('类型化工作范围')
+ expect(actionWorkScopeText(null,false)).toBe('操作授权范围')
  expect(actionWorkScopeText('本人的精确原话',true)).toBe('本人的精确原话')
 })
 

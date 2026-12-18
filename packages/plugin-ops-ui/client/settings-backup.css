@@ -72,6 +72,16 @@
 .cluskit-backup-reset-modal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 1.55; }
 .cluskit-backup-reset-modal p { margin: 0; }
 .cluskit-backup-reset-stats { margin: 0; padding: 8px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3); font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cluskit-backup .cluskit-backup-schedule-config {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+}
+.cluskit-backup-schedule-copy { display: grid; gap: 4px; min-inline-size: 0; }
+.cluskit-backup-schedule-copy h3 { font-size: 13px; font-weight: 500; }
+.cluskit-backup-schedule-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 @container cluskit-backup (max-width: 440px) {
+  .cluskit-backup .cluskit-backup-schedule-config { grid-template-columns: minmax(0, 1fr); }
+  .cluskit-backup-schedule-controls { justify-content: flex-start; }
   .cluskit-backup .cluskit-backup-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }

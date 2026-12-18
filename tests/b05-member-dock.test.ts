@@ -43,7 +43,7 @@ it('owner chooses one cell and a matching published profile before explicitly re
    if(route==='cluskit.ui/dockOverview')return {task,recoveryGeneration:1}
    if(route==='cluskit.ui/dockCoverage')return {coverage:null,podImpact:impact}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
-   if(route==='cluskit.ui/runtimeTask')return null
+   if(route==='cluskit.ui/runtimeTask'||route==='cluskit.ui/workerProjection')return null
    calls.push({route,q})
    if(route==='cluskit.ui/benchmarkDraftOptions')return {bindingRevision:1,memberSource:source,profiles:{versions,defaultProfileId:null,defaultVersion:null},targets:[]}
    if(route==='cluskit.ui/prepareBenchmarkDraft'){

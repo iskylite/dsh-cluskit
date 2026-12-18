@@ -1,3 +1,4 @@
+import {UserDeliveryBadge} from './assistant-bubbles.tsx'
 import {createContext,useContext,type ReactNode,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Checkbox,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,type AssistantStore} from './model.ts'
@@ -25,6 +26,7 @@ const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:
 interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
 interface RecoveryStatus {
+ deliveries?:{root:string;sessionId:string;kind:string;taskId?:string;questionId?:string;questionMessageId?:string;inherited?:import('../src/cluster-scope.ts').ReplyToTarget}[]
  reviewFiles?:ReviewFile[]
  origins?:{messageId:string;root:string|null;source:'status'|'budget'|'model'|'receipt'|'prompt'|'record'}[]
  splitRoots?:string[]
@@ -144,7 +146,7 @@ function useStatus({sessionId,store,call}:Source,scope?:string|null){
 }
 
 type Notice=Source&{configure:()=>void;mounted:{subscribe:(fn:()=>void)=>()=>void;getSnapshot:()=>string|undefined};open:(sessionId:string,scope:string,focusInputId?:string)=>boolean;outstanding:(scope:string)=>boolean;requests?:(sessionId:string,scope:string)=>AssistantRecoveryRequests|null}
-const Progress=createContext<{configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;retryInputs:(inputIds:readonly string[])=>Promise<boolean|undefined>;outstanding:()=>boolean;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:(focusInputId?:string)=>boolean}|null>(null)
+const Progress=createContext<{sessionId:string;configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;retryInputs:(inputIds:readonly string[])=>Promise<boolean|undefined>;outstanding:()=>boolean;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:(focusInputId?:string)=>boolean}|null>(null)
 
 /** One shared status reader for the mounted timeline, never one per bubble. */
 export function MessageProgressProvider({children,...props}:Notice&{children:ReactNode}){
@@ -184,9 +186,10 @@ export function MessageProgressProvider({children,...props}:Notice&{children:Rea
   try{return await settleQueued(requests,()=>requests.retryInputs(inputIds,live),live)}
   finally{if(live())refresh()}
  }
- return <Progress.Provider value={scope?{configure:props.configure,readFile,retryInputs,outstanding:()=>props.outstanding(scope)||!!fallback.current.get(scope)?.outstanding,status:error?undefined:status,error,refresh,open:(focusInputId?:string)=>props.open(props.sessionId,scope,focusInputId)}:null}>{children}</Progress.Provider>
+ return <Progress.Provider value={scope?{sessionId:props.sessionId,configure:props.configure,readFile,retryInputs,outstanding:()=>props.outstanding(scope)||!!fallback.current.get(scope)?.outstanding,status:error?undefined:status,error,refresh,open:(focusInputId?:string)=>props.open(props.sessionId,scope,focusInputId)}:null}>{children}</Progress.Provider>
 }
 
+export function useDeliveries(){return useContext(Progress)?.status?.deliveries}
 export function useReplyOrigins(){return useContext(Progress)?.status?.origins}
 export function useRefreshProgress(){return useContext(Progress)?.refresh}
 
@@ -227,7 +230,7 @@ function ReviewAttachments({inputId}:{inputId:string}){
 }
 
 export function MessageProgress({inputId}:{inputId:string}){
- return <><InputStatus inputId={inputId}/><ReviewAttachments inputId={inputId}/></>
+ return <><UserDelivery inputId={inputId}/><InputStatus inputId={inputId}/><ReviewAttachments inputId={inputId}/></>
 }
 
 export const ReplyPhases=createContext<ReadonlyMap<string,ReplyPhase>>(new Map())
@@ -276,10 +279,22 @@ function InputStatus({inputId}:{inputId:string}){
   }finally{setRetrying(false)}
  }
  const statusText=failed?'暂时无法打开消息记录，请稍后重试。':notice||text
+ const editAndResend=(el:HTMLElement|null)=>{
+  const root=el?.closest('[data-chat-flow-key]')
+  const clone=root?.cloneNode(true) as HTMLElement|undefined
+  clone?.querySelectorAll('[data-cluskit-message-status],.cluskit-message-progress,.cluskit-bubble-actions').forEach(n=>n.remove())
+  const draft=clone?.textContent?.trim()??''
+  if(draft)window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:draft}}))
+ }
+ const viewError=()=>{
+  window.dispatchEvent(new CustomEvent('cluskit-ui:trajectory-locate',{detail:{sessionId:context.sessionId,inputId,openTraceDetail:true}}))
+ }
  return <div data-cluskit-message-status="" className="cluskit-message-progress" style={{flexWrap:'wrap'}}>
   <span role="status">{statusText}</span>
   {!unknown&&reason==='wire'&&<Button size="sm" onClick={context.configure}>查看模型策略</Button>}
   {!unknown&&deferred&&!status.modelUnavailable&&retryIds.length>0&&<Button size="sm" className="cluskit-retry-pill" icon={<IconRefreshOutlineRegular size={13}/>} disabled={retrying} onClick={()=>void retryThis()}>{retrying?'正在重试…':'重试此消息'}</Button>}
+  {(deferred||unknown)&&<Button size="sm" variant="ghost" onClick={e=>editAndResend(e.currentTarget)}>修改重发</Button>}
+  {(deferred||unknown)&&<Button size="sm" variant="ghost" onClick={viewError}>查看报错 ›</Button>}
   {unknown&&<Button size="sm" onClick={()=>setFailed(!open(inputId))}>查看发送记录</Button>}
   {!unknown&&(canBatch||!!notice)&&<Button size="sm" onClick={()=>setFailed(!open(retryIds[0]??inputId))}>{canBatch?`批量管理 (${status.deferredCount??retryIds.length})`:'查看消息记录'}</Button>}
  </div>
@@ -411,4 +426,15 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
   </section>}
   {feedback&&<p className="cluskit-dock-info" role="status">{feedback}</p>}
  </div>
+}
+
+function UserDelivery({inputId}:{inputId:string}){
+ const context=useContext(Progress),status=context?.status
+ const item=status?.deliveries?.find(x=>x.root===inputId)
+ const row=status?.messageStates?.find(x=>x.root===inputId)
+ if(!status||!context)return null
+ const mineIds=status.messageStates?.filter(x=>x.root===inputId&&x.phase==='deferred').map(x=>x.inputId)??[]
+ const state=row?.phase==='deferred'?'delivery_failed':status.waiting?.some(x=>x.root===inputId&&x.reason==='approval')?'waiting_confirm':item?.kind==='accept'?'created_task':item?.taskId?'routed_task':status.deliveryRoots?.includes(inputId)?'sending':'delivered_main'
+ return <UserDeliveryBadge state={state} onOpen={()=>{if(state==='delivery_failed')void context.retryInputs(mineIds).catch(()=>context.open(inputId))
+ else if(item?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:item.sessionId,taskId:item.taskId},cancelable:true}))}}/>
 }

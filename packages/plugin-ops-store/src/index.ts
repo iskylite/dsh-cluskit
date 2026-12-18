@@ -11,6 +11,7 @@ import { resetPluginData } from './reset.ts'
 import { OpsDatabase } from './db.ts'
 import { AssistantInbox } from './assistant-inbox.ts'
 import {TaskRuntime,reportMessageId,taskMessageIn} from './task-runs.ts'
+import {TaskFlowStore} from './task-flows.ts'
 import {acquireRuntimeOwner} from './runtime-owner.ts'
 import {startRuntimeHealth} from './runtime-health.ts'
 import {RouterState} from './router-state.ts'
@@ -31,8 +32,10 @@ export { TaskControl, OpsDatabase, openStore }
 export {assertArtifactOriginIn,reportArtifactId} from './artifact-origin.ts'
 export { AssistantEntryError } from './assistant-inbox.ts'
 export { AssistantInbox }
-export {validateAssistantFragments,type AssistantFragment,type AssistantIntentDecision,type ChatJob} from './assistant-inbox.ts'
+export {validateAssistantFragments,inlineAnswerQuestions,isIndependentNewGoal,type AssistantFragment,type AssistantIntentDecision,type ChatJob} from './assistant-inbox.ts'
 export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn}
+export {TaskFlowStore,type TaskFlowPattern,type TaskFlowStatus,type TaskFlowNodeKind,type TaskFlowDomain,type TaskFlowJoinPolicy,type TaskFlowNodeStatus,type TaskFlowEdgeKind,type ConditionExpr,type TargetOutcome,type TaskFlowNodeInput,type TaskFlowEdgeInput,type CreateTaskFlowInput,type TaskFlowNodeRecord,type TaskFlowEdgeRecord,type TaskFlowView} from './task-flows.ts'
+export {taskCompletionPolicy,type CompletionPolicy} from './task-runs.ts'
 export {assertPortableExperience,assertNoCredentials} from './experience-privacy.ts'
 export {incidentPreviewEvidenceIn,type IncidentPreviewRef,reproveIncidentReviewIn,readIncidentReviewSourceIn,reviewableClosure,type IncidentCloseRef} from './incident-review-source.ts'
 export {assertRuntimeOwner} from './runtime-owner.ts'
@@ -57,6 +60,7 @@ export interface OpsStore {
   assistantSchedules?:Pick<AssistantSchedules,'publish'|'disable'>
   sourceSubscriptions?:SourceSubscriptions
   runtime?:TaskRuntime
+  taskFlows?:TaskFlowStore
   router?:RouterState
   routerContext?:RouterContext
   assistantInbox?:AssistantInbox
@@ -81,15 +85,21 @@ export function createAssistantRuntime(db:OpsDatabase,owner?:ConstructorParamete
  const routerContext=new RouterContext(db)
  const router=new RouterState(db,owner,Date.now,(tx,scope,snapshotId)=>routerContext.validateIn(tx,scope,snapshotId))
  const assistantInbox=new AssistantInbox(db,Date.now,(tx,q)=>{
-  const row=tx.prepare('SELECT epoch_id,batch_id,generation,request_key FROM router_query_snapshots WHERE snapshot_id=? AND session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?))').get(q.snapshotId,q.sessionId)
+  const originalSnapshotId=q.snapshotId
+  const row=tx.prepare('SELECT epoch_id,batch_id,generation,request_key FROM router_query_snapshots WHERE snapshot_id=? AND session_id IN (SELECT session_id FROM assistant_session_members WHERE assistant_id=(SELECT assistant_id FROM assistant_session_members WHERE session_id=?))').get(originalSnapshotId,q.sessionId)
   const batch=row?tx.prepare('SELECT request_key,raw_text FROM assistant_route_batches WHERE batch_id=?').get(row.batch_id!):undefined
    if(!row||batch?.request_key!==q.requestKey)throw Error('router_query_scope_denied')
-   const snapshot=routerContext.validateIn(tx,{sessionId:q.sessionId,epochId:String(row.epoch_id),batchId:String(row.batch_id)},q.snapshotId)
+   let snapshotId=originalSnapshotId
+   if(q.refresh)snapshotId=routerContext.refreshIn(tx,{sessionId:q.sessionId,epochId:String(row.epoch_id),batchId:String(row.batch_id)},originalSnapshotId).snapshotId
+   const snapshot=routerContext.validateIn(tx,{sessionId:q.sessionId,epochId:String(row.epoch_id),batchId:String(row.batch_id)},snapshotId)
+   // configurationQueryReply proves the original proposal/batch origin by the
+   // snapshot id captured at proposal time; refreshed facts keep that identity.
+   const proofSnapshot=q.refresh?{...snapshot,snapshotId:originalSnapshotId}:snapshot
    if(q.referenceTaskId&&(!snapshot.refs.length||snapshot.refs.some(ref=>ref.taskId!==q.referenceTaskId)))throw Error('assistant_reference_mismatch')
    if(String(row.request_key).startsWith('local-receipt:')){
     const ds=JSON.parse(String(batch.raw_text)).decisions
     const only=ds?.length===1&&ds[0]?.intents?.length===1?ds[0].intents[0]:undefined
-    if(!q.referenceTaskId||only?.kind!=='query'||only.querySnapshotId!==q.snapshotId||snapshot.kind!=='search'||
+    if(!q.referenceTaskId||only?.kind!=='query'||only.querySnapshotId!==originalSnapshotId||snapshot.kind!=='search'||
        snapshot.result.matchedBy!=='id'||localReceiptKey(tx,{sessionId:q.sessionId,taskId:q.referenceTaskId,
         batchId:String(row.batch_id),inputId:ds[0].inputId,content:only.quote,generation:snapshot.generation})!==row.request_key)
      throw Error('router_reference_drift')
@@ -103,8 +113,8 @@ export function createAssistantRuntime(db:OpsDatabase,owner?:ConstructorParamete
    if((q.referenceTaskId||snapshot.kind==='search'||snapshot.kind==='read')&&typeof batch.raw_text==='string'){
     const decisions=JSON.parse(batch.raw_text).decisions
     const only=decisions?.length===1&&decisions[0]?.intents?.length===1?decisions[0].intents[0]:undefined
-    if(only?.kind==='query'&&only.querySnapshotId===q.snapshotId){
-     const baseline=configurationQueryReply(tx,q,snapshot,decisions[0].inputId,only.quote,verdict)
+    if(only?.kind==='query'&&only.querySnapshotId===originalSnapshotId){
+     const baseline=configurationQueryReply(tx,q,proofSnapshot,decisions[0].inputId,only.quote,verdict)
      if(baseline)return {reply:baseline}
      if(!q.referenceTaskId&&empty)
       return {reply:'我只查了当前助手的任务记录，没找到匹配任务，未执行其他操作。如需处理某个任务，请从任务清单中引用它。'}
@@ -146,7 +156,8 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   ctx.effect(()=>()=>store.close())
   const db=store.db, tasks=new TaskControl(db,false)
   const owner=acquireRuntimeOwner(storeHome,'embedded')
-  const runtime=new TaskRuntime(db,owner),actionAuthority=new ActionAuthority(db,owner)
+  const runtime=new TaskRuntime(db,owner),actionAuthority=new ActionAuthority(db,owner),taskFlows=new TaskFlowStore(db)
+  taskFlows.recoverFlows()
   const {routerContext,router,assistantInbox,bindConfigurationVerdict}=createAssistantRuntime(db,owner)
   const sourceSubscriptions=new SourceSubscriptions(db),assistantIdentity=new AssistantIdentity(db)
   if(owner)ctx.effect(()=>()=>owner.close())
@@ -183,7 +194,7 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   })
   const readTx=db.readTx.bind(db)
   ctx.effect(()=>{embeddedOwners.set(readTx,owner);return ()=>{embeddedOwners.delete(readTx)}})
-  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx,writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
+  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,taskFlows,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx,writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'
@@ -197,6 +208,9 @@ export { formatOpsError, lookupOpsError, findOpsError, opsErrorCatalog } from '.
 export { riskTier, type McpRisk, type McpToolMode } from './mcp-risk.ts'
 
 export * from './platform-facts.ts'
+export * from './assistant-local-facts.ts'
 export * from './business-intent.ts'
 export * from './discovery-drafts.ts'
 export {projectRunIn} from './task-runs.ts'
+
+export * from './remote-receipt.ts'

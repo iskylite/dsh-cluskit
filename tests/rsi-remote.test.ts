@@ -157,10 +157,13 @@ it.each([false,true])('G6 controlled adapter=%s: owner RPC uses actual Typert pe
    await expect(blocked()).rejects.toThrow('ops_physical_wire_unavailable')
    for(const proposal of [fromImport,p]){
     const {proposalId,revision}=proposal
-    await expect(send('getReplayReport',{proposalId})).resolves.toMatchObject({evalTarget:'rsi-test-provider/rsi-test-model',
+    const pendingReport=await send('getReplayReport',{proposalId})
+    expect(pendingReport).toMatchObject({evalTarget:'rsi-test-provider/rsi-test-model',
      evalBlockedReason:'ops_physical_wire_unavailable',report:null,status:'pending_eval'})
     await expect(send('runReplay',{proposalId,revision})).rejects.toThrow('ops_physical_wire_unavailable')
-    await expect(send('signProposal',{proposalId,revision})).rejects.toThrow()
+    const q=proposal===fromImport?{proposalId,revision,reviewDigest:pendingReport.reviewDigest}:{proposalId,revision}
+    await expect(send('signProposal',q,guest)).rejects.toThrow()
+    await expect(send('signProposal',q)).resolves.toMatchObject({revision:1})
    }
    expect(ctx.cluskitDb.readTx((db:any)=>db.prepare('SELECT count(*) n FROM rsi_replay_arms').get().n)).toBe(0)
    expect(ctx.cluskitDb.readTx((db:any)=>db.prepare('SELECT count(*) n FROM rsi_replay_editions WHERE basis IS NOT NULL').get().n)).toBe(0)

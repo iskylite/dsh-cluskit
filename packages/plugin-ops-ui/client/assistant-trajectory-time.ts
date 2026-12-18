@@ -72,6 +72,13 @@ export function parseActivityTime(value:string){
 }
 export function formatActivityDate(year:number,month:number,day:number){return [year,pad(month),pad(day)].join('/')}
 export function formatActivityTime(hour:number,minute:number,second:number){return [hour,minute,second].map(pad).join(':')}
+/** Today's local civil date for the calendar panel footer. */
+export function activityTodayDate(now=Date.now()){return local(now).date}
+/** Normalized HH:mm:ss shown in the clock panel footer; invalid drafts stay unlabeled. */
+export function activitySelectedTimeLabel(value:string){
+ const time=parseActivityTime(value)
+ return time?formatActivityTime(time.hour,time.minute,time.second):null
+}
 /** Six Monday-first weeks, including the adjacent month's days. */
 export function calendarCells(year:number,month:number){
  const first=new Date(year,month-1,1)

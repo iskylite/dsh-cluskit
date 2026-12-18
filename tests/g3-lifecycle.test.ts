@@ -16,6 +16,13 @@ function setup(){
  return {db,ledger,q}
 }
 describe('M5 ledger state, explicit topology and D-17',()=>{
+ it('aligns a reviewed POD without changing directly admitted members twice',()=>{
+  const {db,ledger,q}=setup()
+  db.writeTx(d=>d.prepare("UPDATE ops_assets SET lifecycle_state='pending_review' WHERE object_ref='P'").run())
+  const receipt=ledger.apply({...q,targetState:'pending_debug'})
+  expect(receipt.changed.map(x=>x.objectRef)).toEqual(['P'])
+  expect(ledger.apply({...q,expectedRevision:2,requestKey:'job-B'}).changed).toHaveLength(3)
+ })
  it('blocks the whole group on a held accelerator alias; reports the conflicting operation and never dispatches a benchmark',()=>{
   const {db,ledger,q}=setup()
   db.writeTx(d=>d.prepare("INSERT INTO physical_holds VALUES('hold','DCU_phys','other/alias','benchmark','existing',1,1,NULL)").run())

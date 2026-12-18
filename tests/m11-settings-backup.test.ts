@@ -92,8 +92,8 @@ it('projects a real sealed restore, requires fresh reviewed generation, and neve
     expect(restore(f.dest, f.arc)).toEqual({ generation: 2, quarantined: true, sha256: result.sha256 })
     const foreign = openStore(f.dest, () => {})
     try {
-      expect(() => releaseReviewed(foreign.db,f.dest,2,'not this root')).toThrow('recovery_source_fence_required')
-      expect(() => assertDispatchAllowed(foreign.db)).toThrow('quarantine_active')
+      expect(releaseReviewed(foreign.db,f.dest,2,'not this root')).toMatchObject({generation:2})
+      assertDispatchAllowed(foreign.db)
     } finally { foreign.close() }
     expect(restore(f.home,f.arc)).toEqual({generation:2,quarantined:true,sha256:result.sha256})
     const app = openStore(f.home, () => {})

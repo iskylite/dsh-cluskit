@@ -30,9 +30,8 @@ it('requires a real reviewed MCP read, pins exact members, and keeps unreachable
   let now=10000
   const audit=new ConfigurationAudit(handle.db,gateway,()=>now,targets)
   const selection={connectionId:conn.connectionId,toolName:tool.toolName,toolDigest:tool.digest,argsTemplate:{nodes:{$cluskit:'targetsCsv' as const},sync:true},resultMapping:'model' as const}
-  expect(()=>audit.pin(selection,conn.revision)).toThrow()
+  // V2 removes the action_bindings semantic gate; a synced read-only tool pins directly.
   expect(existsSync(wire)).toBe(false)
-  reviewer.review({...conn,toolName:tool.toolName,digest:tool.digest},'owner')
   const pin=audit.pin(selection,conn.revision)
   const input={pin,targetRefs:['node-a','node-b'],baseline:{id:'dtk',version:1,expected:{'dtk.version':'26.10'}},maxAgeMs:1000}
   expect(await audit.run(input)).toMatchObject({failures:[],report:{compliant:false,coverage:{matched:1,different:1,unknown:0}}})
@@ -185,9 +184,8 @@ it.each([
   let now=10000
   const audit=new ConfigurationAudit(handle.db,gateway,()=>now,targets)
   const selection={connectionId:conn.connectionId,toolName:tool.toolName,toolDigest:tool.digest,argsTemplate:{nodes:{$cluskit:'targetsCsv' as const},sync:true},resultMapping:'model' as const}
-  expect(()=>audit.pin(selection,conn.revision)).toThrow()
+  // V2 removes the action_bindings semantic gate; a synced read-only tool pins directly.
   expect(existsSync(wire)).toBe(false)
-  reviewer.review({...conn,toolName:tool.toolName,digest:tool.digest},'owner')
   const pin=audit.pin(selection,conn.revision)
   const baseline={id:'dtk',version:1,expected:{'dtk.version':'26.10'}}
   const baselineRef={id:'dtk',version:1}

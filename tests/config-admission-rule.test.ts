@@ -82,7 +82,13 @@ async function fixture(withTask=false,hasProfile=true){
  }
  const objectRef=stage('first')
  writeFileSync(control,JSON.stringify({receipt:{contract:'cluskit_configuration_versions_v1',objectRef,physicalKey:objectRef,observedAt:now,versions:{'dtk.version':'26.10'}}}),{mode:0o600})
- const review=()=>life.apply({objectRef,targetState:'pending_debug',reason:'independent identity review',requestKey:'life-check',expectedRevision:1,expectedGeneration:1})
+ // V2 direct admission is already pending_debug. Keep this helper compatible
+ // with the legacy pending_review branch without failing on the new state.
+ const review=()=>{
+  const asset=db.readTx(tx=>tx.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(objectRef)) as {lifecycle_state:string;revision:number}|undefined
+  if(!asset||asset.lifecycle_state==='pending_debug')return
+  life.apply({objectRef,targetState:'pending_debug',reason:'independent identity review',requestKey:'life-check',expectedRevision:Number(asset.revision),expectedGeneration:1})
+ }
  const auth={sessionId:'owner',expectedBindingRevision:1,expectedGeneration:1},q={...auth,objectRef,batchId:'first',baselineRef:{id:'dtk',version:1},profileId:profile.profileId,expectedProfileRevision:profile.revision}
  const baseline={...q.baselineRef,expected:{'dtk.version':'26.10'}}
  const approve=()=>reviewer.review({...conn,toolName:selection.toolName,digest:selection.toolDigest},'owner')
@@ -114,12 +120,10 @@ it('binds a single first admission to a reviewed read, never authorizes a write 
   expect(publish()).toBe(k)
   expect(()=>remote().publishAdmissionAudit({...q,baselineRef:{id:'dtk',version:2}})).toThrow('key_conflict')
   expect(ui.admissionNextStep('first',1)).toBeNull()
+  // V2 direct admission can be read immediately after the reviewed source and
+  // baseline exist; there is no waiting_review gate.
   await pump.tick()
-  expect(queue()).toHaveLength(0)
-  expect(remote().status({requestKey:k})).toEqual({state:'waiting_review',requestKey:k})
-  review()
   await ui.tick()
-  expect(queue()).toHaveLength(0)
   await Promise.all([pump.tick(),pump.tick()])
   expect(remote().status({requestKey:k})).toMatchObject({state:'settled',requestKey:k,current:true,compliant:true,receipt:{generation:1}})
   expect(queue()).toMatchObject([{attempts:1}])

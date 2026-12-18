@@ -5,7 +5,7 @@
  * 严禁在此之外添加「自定义 Shell / YAML 脚本」或虚构的带外字段。
  */
 export type ConfigCapability='check_only'|'updatable'
-export type ConfigPostAction='NONE'|'REBOOT'
+export type ConfigPostAction='NONE'|'RESET'|'REBOOT'
 export type ConfigDomain='outband'|'inband'
 
 export interface ConfigFieldDef{name:string;type:'bool'|'string'|'int'|'enum'|'list'|'hash';enumValues?:readonly string[];description?:string}
@@ -30,10 +30,10 @@ export const configmgtCatalog:readonly ConfigInstanceDef[]=[
   description:'交换机 SNMPTrap（{TrapServerAddress} {TrapServerPort} {CommunityName}）',
   fields:[f('value','list',undefined,'每行 {TrapServerAddress} {TrapServerPort} {CommunityName}')]},
  // ---- 带外/硬件固件：BMCFirmware（默认 bmc、bios；可扩展 x40_dcuvbios_fw_version、shca） ----
- {domain:'outband',group:'BMCFirmware',instance:'bmc',capability:'updatable',postaction:'REBOOT',description:'BMC 固件',fields:[f('version','string')]},
- {domain:'outband',group:'BMCFirmware',instance:'bios',capability:'updatable',postaction:'REBOOT',description:'BIOS 固件',fields:[f('version','string')]},
- {domain:'outband',group:'BMCFirmware',instance:'x40_dcuvbios_fw_version',capability:'updatable',postaction:'REBOOT',description:'x40 DCU VBIOS 固件（可选）',fields:[f('version','string')]},
- {domain:'outband',group:'BMCFirmware',instance:'shca',capability:'updatable',postaction:'REBOOT',description:'SHCA IB 网卡 hca / 交换机 sw 固件（可选）',fields:[f('kind','enum',['hca','sw']),f('version','string')]},
+ {domain:'outband',group:'BMCFirmware',instance:'bmc',capability:'updatable',postaction:'RESET',description:'BMC 固件（ActiveBMC；更新后仅复位 BMC，主机不重启）',fields:[f('version','string')]},
+ {domain:'outband',group:'BMCFirmware',instance:'bios',capability:'updatable',postaction:'REBOOT',description:'BIOS 固件（更新后需重启主机）',fields:[f('version','string')]},
+ {domain:'outband',group:'BMCFirmware',instance:'x40_dcuvbios_fw_version',capability:'updatable',postaction:'REBOOT',description:'x40 DCU VBIOS 固件（可选；更新后需重启主机）',fields:[f('version','string')]},
+ {domain:'outband',group:'BMCFirmware',instance:'shca',capability:'updatable',postaction:'REBOOT',description:'SHCA IB 网卡 hca / 交换机 sw 固件（可选；更新后需重启主机）',fields:[f('kind','enum',['hca','sw']),f('version','string')]},
  // ---- 带内只读：check_only（只有 getter） ----
  {domain:'inband',group:'cpu_memory',instance:'cpu_cores_num',capability:'check_only',postaction:'NONE',fields:[f('value','int')]},
  {domain:'inband',group:'cpu_memory',instance:'cpu_model',capability:'check_only',postaction:'NONE',fields:[f('value','string')]},
@@ -75,10 +75,54 @@ export const configmgtCatalog:readonly ConfigInstanceDef[]=[
 const byInstance=new Map(configmgtCatalog.map(x=>[x.instance,x]))
 export function configInstanceDef(instance:string):ConfigInstanceDef|undefined{return byInstance.get(instance)}
 export const configmgtCapabilities:readonly ConfigCapability[]=['check_only','updatable']
-export const configmgtPostActions:readonly ConfigPostAction[]=['NONE','REBOOT']
+export const configmgtPostActions:readonly ConfigPostAction[]=['NONE','RESET','REBOOT']
+export const RESET_REQUIRED_INSTANCES:readonly string[]=configmgtCatalog.filter(x=>x.postaction==='RESET').map(x=>x.instance)
 export const REBOOT_REQUIRED_INSTANCES:readonly string[]=configmgtCatalog.filter(x=>x.postaction==='REBOOT').map(x=>x.instance)
 export function catalogGroups(domain?:ConfigDomain){
  const out=new Map<string,ConfigInstanceDef[]>()
  for(const e of configmgtCatalog)if(!domain||e.domain===domain){const a=out.get(e.group);if(a)a.push(e);else out.set(e.group,[e])}
  return [...out].map(([group,instances])=>({group,instances}))
 }
+
+export interface ClusbenchRuncEntry {
+ caseId:string
+ tool:'runc_case_list'|'runc_exec'
+ dryRunSupported:boolean
+ description:string
+ defaultArgs:Record<string,unknown>
+}
+
+/**
+ * Cluskit2-MCP 性能测试严格对齐 clusbench.core 与 clusbench.runc（§6.3）。
+ * 支持通过 runc_case_list 发现容器化用例，通过 runc_exec(dry_run=true) 预检容器压测参数。
+ */
+export const clusbenchRuncCatalog:readonly ClusbenchRuncEntry[]=[
+ {
+  caseId:'runc.discovery.case_list',
+  tool:'runc_case_list',
+  dryRunSupported:true,
+  description:'列出远端 Cluskit2-MCP 已注册的 clusbench.runc 容器压测用例目录（只读）',
+  defaultArgs:{},
+ },
+ {
+  caseId:'runc.hpl.container',
+  tool:'runc_exec',
+  dryRunSupported:true,
+  description:'容器化 HPL 算力基准测试（支持 dry_run=true 预演校验）',
+  defaultArgs:{case_name:'hpl',dry_run:true},
+ },
+ {
+  caseId:'runc.rccl.container',
+  tool:'runc_exec',
+  dryRunSupported:true,
+  description:'容器化 RCCL/集合通信带宽测试（支持 dry_run=true 预演校验）',
+  defaultArgs:{case_name:'rccl',dry_run:true},
+ },
+ {
+  caseId:'runc.stream.container',
+  tool:'runc_exec',
+  dryRunSupported:true,
+  description:'容器化 STREAM 内存带宽测试（支持 dry_run=true 预演校验）',
+  defaultArgs:{case_name:'stream',dry_run:true},
+ },
+]

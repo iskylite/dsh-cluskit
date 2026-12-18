@@ -65,7 +65,7 @@ test('owner reconciles an interrupted Router request and explicitly retries once
   await composer.getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
   const summary=page.locator('[data-chat-flow-kind="user"] [data-cluskit-message-status]').filter({hasText:'发送中断，未自动重试'})
   await expect(summary).toBeVisible({timeout:35000})
-  await expect(summary.getByRole('button')).toHaveCount(1)
+  await expect(summary.getByRole('button',{name:'查看发送记录',exact:true})).toBeVisible()
   await expect(page.locator('.cluskit-composer [data-cluskit-message-status]')).toHaveCount(0)
   await expect(page.getByRole('region',{name:'助手判断状态'})).toHaveCount(0)
   await expect(page.getByText('尚未提交的片段')).toHaveCount(0)

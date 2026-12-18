@@ -152,13 +152,16 @@ it('refuses an epoch retired during adapter preparation without sending its migr
  expect(h.requests).toHaveLength(0);expect(h.rows('SELECT * FROM router_model_charges')).toHaveLength(0)
 })
 
-it('rechecks a remembered Task control version after asynchronous model preparation',async()=>{
+it('does not kill an in-flight readonly query when a remembered Task changes during model preparation',async()=>{
  const h=await fixture(),taskId=h.store.tasks.createTask(source,'remembered guard Task'),b=h.batch()
  h.store.routerContext!.search({sessionId:source,epochId:h.epoch.epochId,batchId:b.batchId},{requestKey:'remember-task',query:taskId})
  const agent=await h.agent()
  h.options.prepare=()=>{delete h.options.prepare;h.store.tasks.control(taskId,'pause',1,'Changed after recall')}
  await h.deliver(agent,b)
- expect(h.requests).toHaveLength(0);expect(h.rows('SELECT * FROM router_model_charges')).toHaveLength(0)
+ // The readonly snapshot may be re-pulled at commit; it must not invalidate
+ // unrelated in-flight work. The paused Task itself is unchanged by the draft.
+ expect(h.requests).toHaveLength(1)
+ expect(h.store.readTx((tx:any)=>tx.prepare('SELECT control_intent FROM tasks WHERE id=?').get(taskId))).toEqual({control_intent:'pause'})
 })
 
 it('includes old complete native turns in the hard budget while preserving the new input exactly',async()=>{

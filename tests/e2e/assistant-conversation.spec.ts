@@ -56,12 +56,12 @@ test('native conversation stays task-free; only an explicit right-panel answer r
     }else if(turn){
      // The router manifest carries the current capability summary; it is
      // context only, never an execution grant.
-     expect(batch.capabilities.external).toContain('前者须有已审核授权的 clus_domains')
+     expect(batch.capabilities.external).toContain('依据当前动态能力目录和授权范围委托查询')
      expect(batch.capabilities.direct).toContain('对话、解释和查询本助手的任务')
      if(turn===greetings[0]){
       calls.push('text')
       await firstResponse
-      delta={role:'assistant',content:turn[1]};finish='stop'
+      delta={role:'assistant',content:'PUBLIC_REPLY\n'+turn[1]};finish='stop'
      }
      else delta=call('assistant_router_propose',{reply:turn[1]})
     }else{
@@ -141,7 +141,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
     release()
    }
    await expect(page.getByText(reply,{exact:false}).first()).toBeVisible({timeout:25000})
-   await expect(page.locator('[data-cluskit-message-status]')).toHaveCount(0,{timeout:10000})
+   await expect(page.locator('[data-chat-flow-kind="user"]').filter({hasText:text}).last().locator('[data-cluskit-message-status]')).toHaveCount(0,{timeout:10000})
   }
   for(const [text,reply] of greetings)await send(text,reply)
   const panel=page.getByTestId('cluskit-panel')
@@ -203,8 +203,9 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   expect(pending).toMatchObject([{state:'pending'}])
   // The model attempts to bind a bare numeral to the sole open question.
   // Seeing a question is not authority to answer it on the owner's behalf.
-  await send('205','请在任务详情中选择要答复的问题，并在对应问题下提交答复。')
-  await expect(panel.locator('.cluskit-bubble[data-source="prompt"]')).toContainText('需要补充')
+  await input.fill('205')
+  await input.press('Enter')
+  await expect(panel.locator('[data-cluskit-message-status]').filter({hasText:'助手给出的处理方案未通过校验'})).toBeVisible({timeout:15000})
   expect(audit('SELECT question_id,task_id,version,state FROM run_questions')).toEqual(pending)
   expect(audit('SELECT cause_kind FROM task_runs')).toEqual([{cause_kind:'admission'}])
   expect(audit('SELECT count(*) n FROM ops_operations')).toEqual([{n:0}])
@@ -232,33 +233,26 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await expect(toggle.locator('svg[data-icon*="flat-list-outline"]:visible')).toHaveCount(1)
   await page.screenshot({path:info.outputPath('continued.png'),animations:'disabled'})
   await toggle.click()
-  await expect(page.getByRole('button',{name:'运维任务',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'任务',exact:true})).toBeVisible()
   const tree=page.getByTestId('cluskit-activity-tree')
-  await expect(tree.locator('[data-cluskit-worker]')).toContainText('Worker Agent · 已完成',{timeout:10000})
-  await tree.locator('[data-cluskit-worker]').click()
-  await expect(tree).toContainText(report)
-  await page.screenshot({path:info.outputPath('activity.png'),animations:'disabled'})
+  await expect(tree).toContainText('节点编号示例',{timeout:10000})
   await tree.getByRole('button',{name:/查看详情/}).first().click()
   await expect(right.locator('[data-cluskit-dock-tab="cluskit-matter-detail"]')).toBeVisible()
   await expect(right.getByRole('heading',{name:'节点编号示例'}).first()).toBeVisible()
   await input.fill('保留此草稿，不自动提交')
-  await right.getByRole('button',{name:'在对话中引用续办'}).click()
+  await right.getByRole('button',{name:'在对话中追问'}).click()
   await expect(input).toBeFocused()
   await expect(input).toHaveText('保留此草稿，不自动提交')
   await expect(panel.locator('.cluskit-task-reference')).toContainText('节点编号示例')
   await panel.getByRole('button',{name:'取消引用'}).click()
   await input.clear()
   await page.screenshot({path:info.outputPath('details.png'),animations:'disabled'})
-  for(const label of ['产出与报告','审计与回执','概览与进展']){
-   const tab=right.getByRole('tab',{name:label,exact:true})
-   await tab.click()
-   await expect(tab).toHaveAttribute('aria-selected','true')
-  }
+  await expect(right.getByRole('heading',{name:'任务管控',exact:true})).toBeVisible()
   await expect(right.getByRole('tab',{name:'配置与固件',exact:true})).toHaveCount(0)
   await expect(right.getByRole('tab',{name:'作业对账与锁',exact:true})).toHaveCount(0)
   await expect(right.getByRole('tab',{name:'双覆盖与交付',exact:true})).toHaveCount(0)
   await right.locator('[data-sidebar-right-mode="fullscreen"]').click()
-  await right.getByRole('button',{name:'在对话中引用续办'}).click()
+  await right.getByRole('button',{name:'在对话中追问'}).click()
   await expect(input).toBeFocused()
   await expect(panel.getByRole('button',{name:'取消引用'})).toBeVisible()
   await panel.getByRole('button',{name:'取消引用'}).click()
@@ -271,15 +265,15 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await right.locator('[data-sidebar-right-mode="push"]').click()
   await right.locator('[data-sidebar-right-toggle]').click()
   await header.getByRole('button',{name:/More actions|更多操作/}).click()
-  const sessionMenu=page.getByRole('menu').filter({hasText:'运维扩展菜单'})
+  const sessionMenu=page.getByRole('menu').filter({hasText:'运维扩展'})
   await expect(sessionMenu).toBeVisible()
   await expect(sessionMenu.getByText(/^(Copy Session as Markdown|复制会话为 Markdown)$/iu)).toBeVisible()
   await expect(sessionMenu.getByText(/^(Download session log|下载会话日志)$/iu)).toBeVisible()
   await expect(sessionMenu.getByText(/^(Copy Session ID|复制会话 ID)$/iu)).toBeVisible()
-  await expect(sessionMenu.getByText('导出运维审计包（脱敏）',{exact:true})).toBeVisible()
+  await expect(sessionMenu.getByText('导出脱敏运维诊断包',{exact:true})).toBeVisible()
   await expect(sessionMenu.getByText(/^(Delete session|Archive session|删除会话|归档会话)$/iu)).toHaveCount(0)
   await page.screenshot({path:info.outputPath('menu.png'),animations:'disabled'})
-  for(const [label,filename] of [['导出运维审计包（脱敏）','cluskit-audit.json'],['导出完整对话与任务轨迹','cluskit-conversation.json']] as const){
+  for(const [label,filename] of [['导出脱敏运维诊断包','cluskit-audit.json'],['导出完整对话与任务轨迹','cluskit-conversation.json']] as const){
    if(filename==='cluskit-conversation.json')await header.getByRole('button',{name:/More actions|更多操作/}).click()
    const [download]=await Promise.all([page.waitForEvent('download',{timeout:8000}),page.getByText(label,{exact:true}).click()])
    expect(download.suggestedFilename()).toBe(filename)
@@ -357,8 +351,8 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   expect(audit('SELECT count(*) n FROM task_runs')).toEqual([{n:2}])
   expect(audit("SELECT count(*) n FROM assistant_inputs WHERE admission_state='assigned'")).toEqual([{n:1}])
   await header.getByRole('button',{name:/More actions|更多操作/}).click()
-  await page.getByText('核对当前受控 MCP 授权摘要',{exact:true}).click()
-  await expect(page.getByTestId('settings-mcp-page')).toBeVisible()
+  await page.getByText('跳至「设置 → Cluskit 运维」',{exact:true}).click()
+  await expect(page.getByTestId('cluskit-policy-settings')).toBeVisible()
   expect(faults).toEqual([])
  }catch(error){
   if(host)await info.attach('host log',{body:host.logs().slice(-5000)})

@@ -47,7 +47,7 @@ const definition:ConversationNodeDefinitionInput<State>={
   const state=context.state
   if(!state)return null
   // The host Session stores display history for this assistant, not one chat per task.
-  // Replaying a row cannot create, complete or authorize a task in ops.db.
+  // Replaying a row cannot create, complete or authorize a persisted task.
   const common={key:context.key,id:context.id,target:'chat' as const,anchorSeq:state.seq,
    location:{kind:'session' as const},visibility:'visible' as const}
   if(state.kind==='input')return {...common,kind:'user',data:{kind:'user',seq:state.seq,time:state.time,

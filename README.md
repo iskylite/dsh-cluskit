@@ -98,7 +98,13 @@ pnpm profile:install cluskit-web
 pnpm exec dsh --profile cluskit-web --host 127.0.0.1 --port 3080 --no-open
 ```
 
-验证使用 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSKIT_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。
+运行 `pnpm gate` 做完整验收。类型检查与插件构建并行，单测和浏览器测试共用一次构建。可用 `CLUSKIT_GATE_PARALLEL=1 pnpm gate` 让两套测试同时跑，默认最多分配 3 个浏览器 worker，给单测保留其余核心中的一部分。可用 `CLUSKIT_E2E_WORKERS` 调整浏览器并发数。
+
+- `pnpm gate:quick` 做增量类型检查和 Vitest 根据相对 HEAD 的改动选出的单测。动态依赖可能漏选，验收仍用全量。
+- `pnpm gate:failed` 复查最近全量或续跑失败的阶段，优先跑失败的单测文件和浏览器用例，保留原门禁结果。
+- `pnpm gate:resume` 复用已通过阶段。源码、锁文件或并发设置等输入变化后重新全跑。并行运行后续跑请沿用相同环境变量。切换浏览器版本或本地依赖环境后用 `pnpm gate`。阶段耗时和结果保存在 `node_modules/.cache/cluskit-gate/state.json`。
+
+也可单独运行 `pnpm typecheck`、`pnpm test`、`pnpm test:e2e`。E2E 需要可用的 Chromium（`pnpm exec playwright install chromium`，也可通过 `CLUSKIT_CHROMIUM_EXECUTABLE` 指向本机 Chrome）。测试使用临时 DSH_HOME，使用 3080 端口时请先关闭自己的开发实例。Desktop Profile 保留官方 Electron 私有宿主；其打包与原生退出验证属于 M12，Web 测试不替代它。
 
 ### 离线备份/恢复（M3）
 

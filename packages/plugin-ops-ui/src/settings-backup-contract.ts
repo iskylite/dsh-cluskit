@@ -1,4 +1,4 @@
-export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset'
+export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset' | 'scheduleConfig' | 'setScheduleConfig'
 export const settingsBackupNamespace = 'cluskit.store'
 export interface ResetDataSummary {
   tasks: number
@@ -48,6 +48,12 @@ export interface OfflineBackupHandoff {
   command: string
 }
 export interface ReleaseBackupReceipt { generation: number; releasedAt: number }
+export interface BackupScheduleConfig {
+  enabled: boolean
+  dailyAt: string
+  retention: number
+  updatedAt: number
+}
 
 export interface ScheduledBackupReceipt {
   id: string

@@ -3,6 +3,27 @@ import type {WorkerClaim,WorkerReport} from '@cluskit/plugin-ops-store'
 import {platformFactsIn,platformAnswer,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 
+/** V2 capability domains used by Worker capability assembly (design §3.1/§3.4). */
+export const capabilityDomains=['discovery','configuration','benchmark','incident','delivery','general'] as const
+export type CapabilityDomain=(typeof capabilityDomains)[number]
+export const deterministicCapabilityDomains=['discovery','configuration','benchmark','delivery'] as const
+export type DeterministicCapabilityDomain=(typeof deterministicCapabilityDomains)[number]
+export function isDeterministicCapabilityDomain(domain:CapabilityDomain):domain is DeterministicCapabilityDomain{
+ return (deterministicCapabilityDomains as readonly string[]).includes(domain)
+}
+
+/** A task's business/task kind is coordination metadata only, never a capability grant.
+ * It selects the noise-reduction profile: four deterministic domains get only their own
+ * MCP tools + shared_base, incident/general get every enabled MCP tool. */
+export function capabilityDomainFor(input:{taskKind?:unknown;businessDomain?:unknown}):CapabilityDomain{
+ const kind=typeof input.taskKind==='string'?input.taskKind:''
+ if(kind==='discovery'||kind==='benchmark'||kind==='incident')return kind
+ if(kind==='pod_delivery')return 'delivery'
+ const business=typeof input.businessDomain==='string'?input.businessDomain:''
+ if(business==='configuration'||business==='discovery'||business==='benchmark')return business
+ return 'general'
+}
+
 // A whole owner utterance, never a model's paraphrase, quoted fragment,
 // uploaded document, scheduled trigger, cross-task context or previous turn.
 export function domainInquiry(text:string){
@@ -19,11 +40,17 @@ const domain=z.object({
 const body=z.object({domains:z.array(domain).min(1).max(7)}).refine(t=>new Set(t.domains.map(d=>d.id)).size===t.domains.length)
 const failure=(summary:string,callId?:string):WorkerReport=>({kind:'blocked',summary,...callId?{evidenceRefs:['mcp_call:'+callId]}:{}})
 
+// Operational / real-time node & cluster inspection must never be hijacked by the
+// local platform-catalog shortcut, even if Router misclassifies domain='platform'.
+export function isRemoteOperationalQuery(text:string){
+ return /(?:实时|磁盘|内存|CPU|GPU|显存|负载|健康|巡检|节点|主机|集群|排查|故障|压测|拓扑|清理|优化|重启|隔离|下线|上线|服务状态|部署|配置差异|基线|\bdf\b|\bfree\b|\btop\b|\bnvidia|\bslurm|\bibstat|\bnhc\b|\bp\d+c\d+\b)/iu.test(text)
+}
+
 export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent:()=>void){
  const input=claim.frozenInputs[0]
  if(!input||claim.frozenInputs.length!==1||input.inputMode!=='own'||input.materialIds.length||input.contextRefs.length)return
  const inquiry=domainInquiry(input.content)
- const local=claim.business?.domain==='platform'&&claim.business.workMode==='investigation'&&['investigate','query','summarize'].includes(claim.business.intent)
+ const local=!inquiry&&claim.business?.domain==='platform'&&claim.business.workMode==='investigation'&&['investigate','query','summarize'].includes(claim.business.intent)&&!isRemoteOperationalQuery(input.content)
  if(!inquiry&&!local)return
  const db=ctx.cluskitDb
  const source=()=>db.readTx(d=>{
@@ -72,6 +99,9 @@ export function prepareDomainInquiry(ctx:Context,claim:WorkerClaim,assertCurrent
    }
   }
  }catch(error){
+  // For non-explicit domain inquiries (e.g. a split child task inside a compound TaskFlow),
+  // fall back to the normal MCP-capable Worker instead of aborting with a capability-domain error.
+  if(!inquiry)return undefined
   return async()=>failure(error instanceof Error&&error.message==='assistant_domains_ambiguous'
    ?'多个连接可查询能力域。请指定名称，例如：查询连接「集群 A」的 Cluskit 能力域。'
    :'无法读取能力域。请检查连接名称，确认已同步工具目录并授权给个人助手。')

@@ -1,5 +1,5 @@
 /** One explicit "locate this record in the trajectory" request, scoped by Session. */
-export type ActivityFocus={taskId:string;eventId?:string}
+export type ActivityFocus={taskId?:string;eventId?:string;inputId?:string;openTraceDetail?:boolean}
 type Entry={focus:ActivityFocus;serial:number}
 const pending=new Map<string,Entry>()
 const listeners=new Set<()=>void>()

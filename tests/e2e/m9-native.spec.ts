@@ -217,9 +217,11 @@ test('native Cluskit 1280×820: singleton timeline, two-level task dock, policy 
   const owner=tree(page).locator(':scope > ul > li').filter({hasText:testTask})
   await expect(owner).toHaveCount(1)
   await expect(owner.getByText(testTask,{exact:true})).toBeVisible()
-  const nested=owner.locator('ul > li').filter({hasText:testJob})
+  const compactJob=testJob.length>10?`${testJob.slice(0,4)}…${testJob.slice(-4)}`:testJob
+  const nested=owner.locator('ul > li').filter({hasText:compactJob})
   await expect(nested).toHaveCount(1)
-  await expect(nested.getByText('远端作业 '+testJob,{exact:true})).toBeVisible()
+  await expect(nested.getByText('远端作业 '+compactJob,{exact:true})).toBeVisible()
+  await expect(otherOpsUnderWrongTask(tree(page),runningTask,compactJob)).toHaveCount(0)
   await expect(otherOpsUnderWrongTask(tree(page),runningTask,testJob)).toHaveCount(0)
   await capture(page,info,'M9-原生会话面板两级-1280×820')
   await owner.getByRole('button',{name:'查看详情：'+testTask,exact:true}).click()
@@ -465,7 +467,7 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   // cannot be promoted or automatically replayed on the new model.
   const summary=page.locator('[data-cluskit-message-status]').filter({hasText:'发送中断，未自动重试'})
   await expect(summary).toBeVisible()
-  await expect(summary.getByRole('button')).toHaveCount(1)
+  await expect(summary.getByRole('button',{name:'查看发送记录',exact:true})).toBeVisible()
   await expect(page.getByRole('button',{name:/结束第 .* 次中断请求|重试所选消息/u})).toHaveCount(0)
   await summary.getByRole('button',{name:'查看发送记录',exact:true}).click()
   const recoveryPane=page.locator('[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-router-recovery"]')
@@ -493,7 +495,7 @@ test('browser policy change leaves a real in-flight host stream intact and selec
   // tools may not be injected into its private decision requests.
   for(const post of posts){
    expect(post).toMatchObject({privateSection:true,output:4096,ordinary:false})
-   expect([...post.tools].sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
+   expect([...post.tools].sort()).toEqual(['assistant_router_asset_fact','assistant_router_platform_catalog','assistant_router_propose','assistant_router_read','assistant_router_search','assistant_router_task_summary'])
   }
   expect(physicalPostReceipts(profile.home)).toEqual(posts.map(({bytes,sha256,output})=>({bytes,sha256,output})))
   await capture(page,info,'M9-下回合仅用新策略-1280×820')

@@ -48,6 +48,9 @@ function nodesAndPod(store:TestStore){
  const topology=new Topology(store.db),l=new Lifecycle(store.db)
  const change={expectedTopologyRevision:1,changes:nodes.map(childRef=>({op:'upsert' as const,category:'membership' as const,type:'physical_parent' as const,parentRef:pod,childRef}))}
  topology.commit({...change,previewDigest:topology.preview(change).previewDigest})
+ // V2 direct admission lands nodes in pending_debug while a manual POD starts
+ // in pending_review; align the members before the group transition.
+ for(const node of nodes){const asset=lifecycle(store,node);if(asset.lifecycle_state==='pending_debug')l.apply({objectRef:node,targetState:'pending_review',reason:'统一POD成员待复核状态',requestKey:'g4-m7-align-'+node,expectedRevision:Number(asset.revision),expectedGeneration:1})}
  l.apply({objectRef:pod,targetState:'pending_debug',reason:'台账已复核',requestKey:'g4-m7-review',expectedRevision:Number(lifecycle(store,pod).revision),expectedGeneration:1,expectedTopologyRevision:2})
  return {pod,nodes}
 }

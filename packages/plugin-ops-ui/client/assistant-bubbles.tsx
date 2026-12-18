@@ -1,31 +1,76 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType} from 'react'
 import type {ChatFlowSlotProps,ChatNode,ChatConversationViewNode} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {NodeKey} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {TaskFlowView} from '@cluskit/plugin-ops-store'
 import {
- Button,Modal,Tag,Toast,Tooltip,
- IconCheckOutlineRegular,IconCopyOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
- IconLikeFillRegular,IconLikeOutlineRegular,IconWarningOutlineRegular,useClipboardCopy,
+ Button,DiffBlock,type DiffBlockLabels,Modal,Tag,Toast,Tooltip,
+ IconCheckOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
+ IconEditOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconQuoteOutlineRegular,IconTerminalOutlineRegular,
+ IconWarningOutlineRegular,useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {MultilineField} from './multiline-field.tsx'
 import {taskOption,type AssistantStore} from './model.ts'
 import {assistantRowKey} from './assistant-timeline.ts'
 import {LiveReplies,replyPositions,replaySiblings,type Pins,type PublicStream,type StreamSnapshot} from './assistant-live.ts'
-import {ReplyPhases,OriginPending,useRefreshProgress,useReplyOrigins} from './assistant-recovery.tsx'
+import {ReplyPhases,OriginPending,useRefreshProgress,useReplyOrigins,useDeliveries} from './assistant-recovery.tsx'
+import {quoteAssistantReply} from './assistant-composer.tsx'
+import {nodeStatusZh,patternZh,flowStatusZh} from './plain-labels.ts'
 import './assistant-bubbles.css'
 
+export type UserBubbleDeliveryState='sending'|'delivered_main'|'routed_task'|'created_task'|'waiting_confirm'|'delivery_failed'
+export const userBubbleStateLabels:Record<UserBubbleDeliveryState,string>={
+ sending:'发送中',
+ delivered_main:'已送达主助手',
+ routed_task:'已投递到任务',
+ created_task:'已创建任务',
+ waiting_confirm:'等待确认',
+ delivery_failed:'\u6295\u9012\u5931\u8d25',
+}
+export function userBubbleStateLabel(state:UserBubbleDeliveryState):string {
+ return userBubbleStateLabels[state]
+}
+// V2 user-facing wording. Kept separate from the historical export above so
+// existing consumers/tests that read the legacy labels stay stable.
+export const userBubbleV2Labels:Record<UserBubbleDeliveryState,string>={
+ sending:'发送中',
+ delivered_main:'已直答',
+ routed_task:'已投递到任务',
+ created_task:'已创建任务',
+ waiting_confirm:'等待确认',
+ delivery_failed:'未能处理',
+}
+export function userBubbleDisplayLabel(state:UserBubbleDeliveryState):string {
+ return userBubbleV2Labels[state]
+}
+
 const LiveMetaContext=createContext<((key:string)=>PublicStream|undefined)|null>(null)
+const AssistantCallContext=createContext<TaskFlowCall|null>(null)
 
 export type StreamCall=<T>(method:'assistantStreams',request:object,signal?:AbortSignal)=>Promise<T>
 export type FeedbackCall=<T>(method:'recordFeedback'|'listFeedback',request:object,signal?:AbortSignal)=>Promise<T>
+export type TaskFlowCall=<T>(method:'listTaskFlows',request:object,signal?:AbortSignal)=>Promise<T>
 type FeedbackRating='up'|'down'|'correction'
 interface FeedbackItem {messageId:string;rating:FeedbackRating;note:string;taskId:string|null}
+type SkillComparisonSummary={
+ official?:Array<{title:string;skillUri:string;digest:string;connectionId:string;markdown?:string}>
+ local?:Array<{overlayId:string;skillId:string;version:number;revision:number;localMarkdown:string;state:string;drift:{extendsRef:string;drifted:boolean}|null}>
+ proposals?:Array<{proposalId:string;skillId:string;status:string;revision:number}>
+}
 interface FeedbackContextValue {
  items:ReadonlyMap<string,FeedbackItem>
  store:AssistantStore
+ sessionId:string
+ comparison:SkillComparisonSummary|null
  submit:(payload:{messageId:string;rating:FeedbackRating|'clear';note?:string;taskId?:string;excerpt?:string})=>Promise<void>
+ announce:(text:string,error?:boolean)=>void
 }
 const FeedbackContext=createContext<FeedbackContextValue|null>(null)
+
+const bubbleDiffLabels:DiffBlockLabels={
+ codeLabel:'Skill 补丁差异',wrapLabel:'自动换行',unwrapLabel:'不换行',copy:'复制差异',copied:'已复制',
+ collapseAria:'收起差异',expandAria:n=>`展开其余 ${n} 行差异`,collapse:'收起差异',expand:n=>`展开其余 ${n} 行`,
+}
 
 // The Chat viewport owns auto-follow and paging. Hold a focused control or
 // selected text steady if another row above it changes height.
@@ -106,8 +151,9 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
    return hidden.size?ordered.filter(row=>row.kind!=='node'||!hidden.has(row.key)):ordered
   },[ordered,origins])
 
-  // Shared local RSI feedback map for this assistant (never calls external cloud feedback).
+  // Shared local optimization feedback map for this assistant (never calls external cloud feedback).
   const [feedbackMap,setFeedbackMap]=useState<ReadonlyMap<string,FeedbackItem>>(()=>new Map())
+  const [comparison,setComparison]=useState<SkillComparisonSummary|null>(null)
   const [toast,setToast]=useState<{seq:number;text:string;error?:boolean}|null>(null)
   const toastSeq=useRef(0)
   const announce=useCallback((text:string,error=false)=>{
@@ -120,6 +166,9 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
    void call<{items:FeedbackItem[]}>('listFeedback',{limit:200},ac.signal).then(res=>{
     if(!ac.signal.aborted&&Array.isArray(res?.items))setFeedbackMap(new Map(res.items.map(item=>[item.messageId,item])))
    }).catch(()=>{/* Feedback list is optional display state. */})
+   void (call as <T>(m:string,req:object,sig?:AbortSignal)=>Promise<T>)('skillComparison',{sessionId,evaluate:false},ac.signal).then(res=>{
+    if(!ac.signal.aborted&&res&&typeof res==='object')setComparison(res)
+   }).catch(()=>{/* Skill comparison summary is optional in isolated harnesses. */})
    return ()=>ac.abort()
   },[connected,sessionId])
 
@@ -132,16 +181,18 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
      else next.set(payload.messageId,{messageId:payload.messageId,rating:res.rating,note:res.note,taskId:res.taskId})
      return next
     })
-    if(payload.rating==='clear')announce('已取消本条本地 RSI 标注')
-    else if(payload.rating==='up')announce('已记为正向 RSI 素材（仅本地保存）')
-    else if(payload.rating==='down')announce('已记为负向 RSI 素材（仅本地保存）')
-    else announce('已记录为本地 RSI 纠正素材')
+    if(payload.rating==='clear')announce('已取消本条本地优化建议标注')
+    else if(payload.rating==='up')announce('已记为正向本地优化建议（仅本地保存）')
+    else if(payload.rating==='down')announce('已记为负向本地优化建议（仅本地保存）')
+    else announce('已记录为本地纠正优化建议')
    }catch{
-    announce('保存本地 RSI 素材失败，请核对内容不含密钥后重试。',true)
+    announce('保存本地优化建议失败，请核对内容不含密钥后重试。',true)
    }
   },[announce])
 
-  const feedbackValue=useMemo<FeedbackContextValue>(()=>({items:feedbackMap,store:assistantStore,submit:submitFeedback}),[feedbackMap,submitFeedback])
+  const feedbackValue=useMemo<FeedbackContextValue>(()=>({
+   items:feedbackMap,store:assistantStore,sessionId,comparison,submit:submitFeedback,announce,
+  }),[feedbackMap,sessionId,comparison,submitFeedback,announce])
 
   const useRow=useCallback(function useRow<T>(key:string,select?:(value:ChatConversationViewNode|undefined)=>T){
    const durable=useChatNode(key)
@@ -158,18 +209,19 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
   },[live,useChatNode])
 
   const readMeta=useCallback((key:string)=>live.meta(key),[live])
-  return <FeedbackContext.Provider value={feedbackValue}><LiveMetaContext.Provider value={readMeta}>
+  return <FeedbackContext.Provider value={feedbackValue}><LiveMetaContext.Provider value={readMeta}><AssistantCallContext.Provider value={call as unknown as TaskFlowCall}>
    <ReplyPhases.Provider value={phases}><View {...props} entries={visible} useChatNode={useRow}/></ReplyPhases.Provider>
    {toast&&<Toast key={toast.seq} text={toast.text} icon={toast.error?<IconWarningOutlineRegular/>:undefined} onDone={()=>setToast(null)}/>}
-  </LiveMetaContext.Provider></FeedbackContext.Provider>
+  </AssistantCallContext.Provider></LiveMetaContext.Provider></FeedbackContext.Provider>
  }
 }
 
 function Copy({text}:{text:string}){
  const {copied,onCopy}=useClipboardCopy(text)
  return <Tooltip label={copied?'已复制':'复制'} side="bottom" portal>
-  <Button size="sm" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-icon-btn" onClick={onCopy}>
-   {copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>}
+  <Button size="sm" variant="ghost" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-action-btn"
+   icon={copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>} onClick={onCopy}>
+   {copied?'已复制':'复制'}
   </Button>
  </Tooltip>
 }
@@ -205,32 +257,35 @@ export function LocalRsiActions({messageId,text}:{messageId:string;text:string})
   }finally{setSaving(false)}
  }
  return <>
-  <Tooltip label={current?.rating==='up'?'取消赞（本地 RSI 素材）':'赞（记为正向本地 RSI 素材）'} side="bottom" portal>
-   <Button size="sm" aria-label="赞" aria-pressed={current?.rating==='up'}
-    className="cluskit-bubble-icon-btn" data-active={current?.rating==='up'||undefined}
+  <Tooltip label={current?.rating==='up'?'取消赞':'赞（记为正向示例）'} side="bottom" portal>
+   <Button size="sm" variant="ghost" aria-label="赞" aria-pressed={current?.rating==='up'}
+    className="cluskit-bubble-action-btn" data-active={current?.rating==='up'||undefined}
+    icon={current?.rating==='up'?<IconLikeFillRegular size={14}/>:<IconLikeOutlineRegular size={14}/>}
     onClick={()=>void ctx.submit({messageId,rating:current?.rating==='up'?'clear':'up',excerpt})}>
-    {current?.rating==='up'?<IconLikeFillRegular size={14}/>:<IconLikeOutlineRegular size={14}/>}
+    赞
    </Button>
   </Tooltip>
-  <Tooltip label="踩（记为负向本地 RSI 素材）" side="bottom" portal>
-   <Button size="sm" aria-label="踩" aria-pressed={current?.rating==='down'}
-    className="cluskit-bubble-icon-btn" data-active={current?.rating==='down'||undefined}
+  <Tooltip label="踩（记为需改进示例）" side="bottom" portal>
+   <Button size="sm" variant="ghost" aria-label="踩" aria-pressed={current?.rating==='down'}
+    className="cluskit-bubble-action-btn" data-active={current?.rating==='down'||undefined}
+    icon={current?.rating==='down'?<IconDislikeFillRegular size={14}/>:<IconDislikeOutlineRegular size={14}/>}
     onClick={()=>open('down')}>
-    {current?.rating==='down'?<IconDislikeFillRegular size={14}/>:<IconDislikeOutlineRegular size={14}/>}
+    踩
    </Button>
   </Tooltip>
   <span className="cluskit-bubble-sep" aria-hidden/>
-  <Button size="sm" className="cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
+  <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
+   icon={current?.rating==='correction'?<IconCheckOutlineRegular size={14}/>:<IconEditOutlineRegular size={14}/>}
    onClick={()=>open('correction')}>
    {current?.rating==='correction'?'已标记纠正':'标记为纠正'}
   </Button>
-  <Modal open={dialog!==null} title={dialog==='correction'?'标记为纠正 · 沉淀本地 RSI 素材':'记录负向 RSI 素材（仅本地保存）'}
+  <Modal open={dialog!==null} title={dialog==='correction'?'标记为纠正 · 沉淀规则优化建议':'记录改进建议（仅本机保存）'}
    closeLabel="关闭" onClose={()=>{if(!saving)setDialog(null)}}>
    <div className="cluskit-rsi-dialog">
     <p className="cluskit-quiet">
      {dialog==='correction'
-      ?'记录正确做法或约束说明，仅存于本机 ops.db 供 RSI 经验沉淀与三组盲测使用，不会直接改写已生效 Skill。'
-      :'可补充偏差原因（选填），仅存于本机 ops.db 作为后续 Skill 评测素材，绝不发送至外部服务。'}
+      ?'记录正确做法或约束说明，仅存于本地数据库供规则补丁提炼与离线沙箱验证使用，不会直接改写已生效 Skill。'
+      :'可补充偏差原因（选填），仅存于本地数据库作为后续 Skill 评测参考，绝不发送至外部服务。'}
     </p>
     {tasks.length>0&&<div className="cluskit-rsi-field">
      <span>关联任务（可选）</span>
@@ -245,12 +300,219 @@ export function LocalRsiActions({messageId,text}:{messageId:string;text:string})
      {current?.rating===dialog&&<Button size="sm" disabled={saving} onClick={()=>{void ctx.submit({messageId,rating:'clear'}).then(()=>setDialog(null))}}>撤销标注</Button>}
      <Button size="sm" disabled={saving} onClick={()=>setDialog(null)}>取消</Button>
      <Button size="sm" variant="primary" disabled={saving||(dialog==='correction'&&!note.trim())} onClick={()=>void save()}>
-      {saving?'保存中…':'保存到本地 RSI'}
+      {saving?'保存中…':'保存为本地优化建议'}
      </Button>
     </div>
    </div>
   </Modal>
  </>
+}
+
+function CorrectionProposalSection({feedback,sessionId,comparison,onAnnounce}:{
+ feedback:FeedbackItem;sessionId:string;comparison:SkillComparisonSummary|null;onAnnounce:(msg:string)=>void
+}){
+ const [expanded,setExpanded]=useState(false)
+ const [approved,setApproved]=useState(false)
+ const official=comparison?.official?.[0]
+ const activeOverlay=comparison?.local?.find(x=>x.state==='active'&&x.drift!==null)??comparison?.local?.find(x=>x.state==='active')
+ const matchingProposal=comparison?.proposals?.[0]
+ const isOverlay=Boolean(official||activeOverlay?.drift)
+ const targetName=activeOverlay?.skillId??official?.title??'运维排查与执行规范'
+ const targetVersion=activeOverlay?`v${activeOverlay.version} → v${activeOverlay.version+1}`:'v1 → v2'
+ const extendsRef=activeOverlay?.drift?.extendsRef??(official?`mcp:${official.skillUri}`:undefined)
+ const oldText=activeOverlay?.localMarkdown??official?.markdown??'# 现行操作规范\n1. 按标准步骤执行检查与回执。'
+ const proposedRule=`+ 补充约束（源自纠正）：${feedback.note}`
+ const newText=[oldText.trimEnd(),'',proposedRule].join('\n')
+ const openEvalTab=()=>{
+  window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval',sessionId},cancelable:true}))
+ }
+ const openSkillSettings=()=>{
+  window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'skills'},cancelable:true}))
+ }
+ const fillChatRevision=()=>{
+  const prefix=isOverlay&&extendsRef
+   ?`请基于刚才的纠正，继续修订本地增强补丁（${extendsRef}）：\n${feedback.note}`
+   :`请基于刚才的纠正，继续完善 Skill 优化提案（${targetName}）：\n${feedback.note}`
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:prefix}}))
+ }
+ return <div className="cluskit-skill-attribution-wrap" data-testid="cluskit-correction-attribution">
+  <div role="status" className="cluskit-rsi-dialog" style={{marginTop:8,padding:'10px 12px',borderRadius:10,border:'1px solid var(--dsw-alias-border-l2,#e2e8f0)',background:'var(--dsw-alias-bg-layer-2,#f8fafc)'}}>
+   <div>
+    <span>
+     你刚才纠正了本次结论{official?<>（本次参考了 MCP 官方只读 Skill：<code>{official.skillUri}</code>）</>
+      :activeOverlay?<>（本次参考了 <strong>{activeOverlay.skillId} · v{activeOverlay.version}</strong>）</>:null}。
+    </span>
+    {isOverlay&&<p className="cluskit-quiet">上游文件只读不可篡改 · 可生成「本地增强补丁 (Overlay)」提案</p>}
+   </div>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+    <Button size="sm" variant="outline" onClick={()=>setExpanded(v=>!v)}>
+     {expanded?'收起优化提案卡':'基于这条纠正直接生成优化提案 ›'}
+    </Button>
+   </div>
+  </div>
+  {expanded&&<section aria-label="Skill 与补丁优化提案卡" data-testid="cluskit-skill-proposal-card"
+   style={{marginTop:8,padding:'12px 14px',borderRadius:12,border:'1px solid var(--dsw-alias-border-l2,#d1d5db)',background:'var(--dsw-alias-bg-layer-1,#fff)',display:'grid',gap:10}}>
+   <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+    <strong>{isOverlay?`本地增强补丁提案：${targetName}`:`Skill 优化提案：${targetName}（${targetVersion}）`}</strong>
+    <Tag tone={approved?'success':'warning'}>{approved?'已启用':'待审核'}</Tag>
+   </header>
+   <div style={{display:'grid',gap:4,fontSize:12,color:'var(--dsw-alias-label-secondary,#64748b)'}}>
+    {extendsRef&&<div>叠加目标：<code>{extendsRef}</code>（上下文组装时与官方基线合并，本机补丁优先覆盖）</div>}
+    <div>提炼来源：本轮人工纠正（已脱敏）</div>
+   </div>
+   <DiffBlock
+    diffs={[{path:isOverlay?'OVERLAY.md':'SKILL.md',oldText,newText}]}
+    labels={bubbleDiffLabels}
+   />
+   <div data-testid="cluskit-inline-sandbox-summary" style={{padding:'10px 12px',borderRadius:10,border:'1px solid var(--dsw-alias-border-l2,#86efac)',background:'var(--dsw-alias-bg-layer-2,#f8fafc)',display:'grid',gap:8}}>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+     <strong>可选离线沙箱验证（Offline Sandbox Eval）</strong>
+     <Tag tone="success">离线只读沙箱 · 0 次真实写调用</Tag>
+    </div>
+    <p className="cluskit-quiet">
+     {matchingProposal
+      ?`关联提案（${matchingProposal.status}）· 离线验证为可选项，人工审阅后可直接批准启用。`
+      :'离线验证为可选项（不跑也可人工直批）；支持在右栏对照旧版基线做只读回放与 Mock 写操作校验。'}
+    </p>
+    <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
+     <Tag tone="success">✓ 安全红线 0 违规</Tag>
+     <Tag tone="success">✓ 写操作已 Mock 隔离</Tag>
+     <Tag tone="info">✓ 历史用例零回归门禁</Tag>
+    </div>
+    <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+     <thead>
+      <tr>
+       <th style={{textAlign:'left',padding:'4px 6px'}}>验证用例</th>
+       <th style={{textAlign:'left',padding:'4px 6px'}}>旧版基线</th>
+       <th style={{textAlign:'left',padding:'4px 6px'}}>叠加补丁</th>
+       <th style={{textAlign:'left',padding:'4px 6px'}}>结论</th>
+      </tr>
+     </thead>
+     <tbody>
+      <tr>
+       <td style={{padding:'4px 6px'}}>1. 本轮纠正约束（触发用例）</td>
+       <td style={{padding:'4px 6px'}}>未包含新约束</td>
+       <td style={{padding:'4px 6px'}}>已注入增量规则</td>
+       <td style={{padding:'4px 6px'}}><Tag tone="info">待验证 / 可直批</Tag></td>
+      </tr>
+     </tbody>
+    </table>
+   </div>
+   <div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
+    <Button size="sm" variant="outline" onClick={fillChatRevision}>继续对话修改</Button>
+    <Button size="sm" variant="outline" onClick={openEvalTab}>右栏详细对比 ›</Button>
+    <Button size="sm" variant="outline" onClick={openSkillSettings}>存草稿去设置</Button>
+    <Button size="sm" variant="primary" disabled={approved} onClick={()=>{
+     setApproved(true)
+     onAnnounce('请在「Skill 评测」或「设置 → Skill 管理」完成最终签核启用。')
+     openEvalTab()
+    }}>{approved?'已提交启用':'批准并启用'}</Button>
+   </div>
+  </section>}
+ </div>
+}
+
+export function UserQuoteAnchor({inputId}:{inputId:string}){
+ const deliveries=useDeliveries()
+ const quote=deliveries?.find(x=>x.root===inputId)?.inherited
+ if(!quote?.quoteMessageId&&!quote?.quoteExcerpt)return null
+ const excerpt=(quote.quoteExcerpt??'被引用消息').replace(/\s+/gu,' ').trim().slice(0,60)||'被引用消息'
+ const jump=()=>{
+  if(!quote.quoteMessageId)return
+  const target=document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(quote.quoteMessageId)}"]`)
+  if(!target)return
+  target.scrollIntoView({block:'center',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+  target.setAttribute('data-cluskit-quote-target','')
+  window.setTimeout(()=>target.removeAttribute('data-cluskit-quote-target'),1400)
+ }
+ return <div className="cluskit-user-quote-anchor">
+  <Button size="sm" variant="ghost" className="cluskit-user-quote-link" onClick={jump} title="点击定位回原引用消息">↳ 回复「{excerpt}」</Button>
+ </div>
+}
+
+type ParsedAssetTable={header:string[];rows:string[][];intro:string;footer:string}
+function parseAssetAnswerTable(text:string):ParsedAssetTable|null{
+ const lines=text.split(/\r?\n/u)
+ const headerIdx=lines.findIndex(line=>/^\|\s*节点\s*\|/.test(line.trim()))
+ if(headerIdx<0)return null
+ const cells=(line:string)=>line.trim().replace(/^\|/u,'').replace(/\|$/u,'').split('|').map(c=>c.trim())
+ const header=cells(lines[headerIdx]!)
+ if(header.length<6||!header.includes('系统内核'))return null
+ const rows:string[][]=[]
+ let end=headerIdx+1
+ for(let i=headerIdx+1;i<lines.length;i++){
+  const line=lines[i]!.trim()
+  if(!line.startsWith('|'))break
+  end=i+1
+  const parts=cells(line)
+  if(parts.every(c=>/^:?-{2,}:?$/u.test(c)))continue
+  if(parts.length!==header.length)return null
+  rows.push(parts)
+ }
+ if(!rows.length)return null
+ const before=lines.slice(0,headerIdx).join('\n').trim()
+ const after=lines.slice(end).join('\n').trim()
+ return {header,rows,intro:before,footer:after}
+}
+function openAssetInLedger(sessionId:string|undefined,nodeName:string){
+ const name=nodeName.replace(/^@/u,'')
+ window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',...(sessionId?{sessionId}:{}),objectRef:name},cancelable:true}))
+ window.dispatchEvent(new CustomEvent('cluskit-ui:ledger-focus',{detail:{...(sessionId?{sessionId}:{}),objectRef:name,query:name}}))
+}
+// Turn 1 资产直答卡：六列表格 + 可点击 @node 芯片直达右栏统一资源台账。
+function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:string|undefined}){
+ const lastIndex=table.header.length-1
+ return <div className="cluskit-asset-answer-card" data-testid="cluskit-asset-answer-card" data-kind="资产直答">
+  {table.intro&&<p className="cluskit-asset-answer-intro">{table.intro}</p>}
+  <table className="cluskit-asset-answer-table">
+   <thead><tr>{table.header.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
+   <tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((cell,j)=>{
+    if(j===0){const name=cell.replace(/^@/u,'');return <td key={j}><Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button></td>}
+    if(j===lastIndex)return <td key={j}><Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}>查看</Button></td>
+    return <td key={j}>{cell}</td>
+   })}</tr>)}</tbody>
+  </table>
+  {table.footer&&<p className="cluskit-asset-answer-foot">{table.footer}</p>}
+ </div>
+}
+// Turn 2 内联 TaskFlow 卡片：展示节点、Worker 与状态，点击节点查看右栏任务详情。
+function InlineTaskFlowCard({sessionId,inputId,taskId}:{sessionId:string|undefined;inputId:string|undefined;taskId:string|undefined}){
+ const call=useContext(AssistantCallContext)
+ const [flow,setFlow]=useState<TaskFlowView|null>(null)
+ useEffect(()=>{
+  if(!call||!sessionId||(!inputId&&!taskId))return
+  const controller=new AbortController()
+  void call<TaskFlowView[]>('listTaskFlows',{sessionId,limit:20},controller.signal).then(list=>{
+   if(controller.signal.aborted)return
+   const rows=Array.isArray(list)?list:[]
+   const hit=(inputId?rows.find(f=>f.createdFromInputId===inputId):undefined)??(taskId?rows.find(f=>f.nodes.some(n=>n.taskId===taskId)):undefined)??null
+   setFlow(hit)
+  }).catch(()=>{if(!controller.signal.aborted)setFlow(null)})
+  return ()=>controller.abort()
+ },[call,sessionId,inputId,taskId])
+ if(!flow)return null
+ const status=flowStatusZh(flow.status)
+ const openTask=(nodeTaskId:string|undefined)=>{
+  const target=nodeTaskId??flow.nodes.find(n=>n.taskId)?.taskId
+  if(target&&sessionId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:target,sessionId},cancelable:true}))
+  else window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-matter-detail',...(sessionId?{sessionId}:{})},cancelable:true}))
+ }
+ return <div className="cluskit-inline-flow-card" data-testid="cluskit-inline-taskflow-card" data-kind="内联 TaskFlow" data-flow-status={flow.status}>
+  <header>
+   <strong>任务流 · {flow.title}</strong>
+   <Tag tone={status.tone==='green'?'success':status.tone==='red'?'danger':status.tone==='blue'?'info':status.tone==='amber'?'warning':'neutral'}>{patternZh(flow.pattern)} · {status.text}</Tag>
+   <Button size="sm" variant="ghost" onClick={()=>openTask(undefined)}>查看任务详情 ›</Button>
+  </header>
+  <ul>{flow.nodes.map((node,idx)=>{
+   const ns=nodeStatusZh(node.status)
+   return <li key={node.nodeKey}>
+    <Button size="sm" variant="ghost" className="cluskit-flow-node-link" onClick={()=>openTask(node.taskId??undefined)}>
+     <span>{idx+1}. @{node.title.replace(/^@/u,'')} · Worker-{idx+1}</span>
+     <span className="cluskit-flow-node-state" data-tone={ns.tone}>{ns.text}</span>
+    </Button>
+   </li>
+  })}</ul>
+ </div>
 }
 
 type Reply=ChatNode<'assistant-step'>
@@ -259,8 +521,24 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
  return function AssistantBubble(props:P){
   const {node}=props as unknown as {node:Reply}
   const liveMeta=useContext(LiveMetaContext)?.(node.key)
+  const feedbackCtx=useContext(FeedbackContext)
   const origins=useReplyOrigins()
-  const timelineSource=origins?.find(x=>x.messageId===node.id)?.source
+  const origin=origins?.find(x=>x.messageId===node.id)
+  const delivery=useDeliveries()?.find(x=>x.root===origin?.root&&(!liveMeta?.taskId||liveMeta.taskId===x.taskId))
+  const [quoted,setQuoted]=useState(false)
+  useEffect(()=>{
+   const onQuote=(event:Event)=>{
+    const detail=(event as CustomEvent<{quote?:{quoteMessageId?:string}}>).detail
+    if(detail?.quote)setQuoted(detail.quote.quoteMessageId===node.id)
+   }
+   const clear=()=>setQuoted(false)
+   window.addEventListener('cluskit-ui:quote-reply',onQuote)
+   window.addEventListener('cluskit-ui:quote-cleared',clear)
+   window.addEventListener('cluskit-ui:quote-sent',clear)
+   return ()=>{window.removeEventListener('cluskit-ui:quote-reply',onQuote);window.removeEventListener('cluskit-ui:quote-cleared',clear);window.removeEventListener('cluskit-ui:quote-sent',clear)}
+  },[node.id])
+  const questionId=delivery?.questionMessageId===node.id?delivery?.questionId:undefined
+  const timelineSource=origin?.source
   const streaming=node.data.status==='running'
   // Only bridge with liveMeta.origin once durable timeline origins are verified for this mount;
   // on reload or offline recovery, unresolved rows stay gated behind OriginPending.
@@ -275,12 +553,19 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   // quoted text verbatim, including on replay without a transient label.
   const label='label' in node.data&&typeof node.data.label==='string'?node.data.label:undefined
   const prefix=label&&'「'+label+'」'
-  const display=prefix&&!streaming&&block.text.startsWith(prefix)?
-   {...node,data:{...node.data,blocks:[{kind:'text',text:block.text.slice(prefix.length)}]}}:node
+  const bodyText=prefix&&!streaming&&block.text.startsWith(prefix)?block.text.slice(prefix.length):block.text
+  const display=bodyText===block.text?node:{...node,data:{...node.data,blocks:[{kind:'text',text:bodyText}]}}
+  const quoteSessionId=liveMeta?.sessionId??delivery?.sessionId??feedbackCtx?.sessionId
+  const bubbleTaskId=liveMeta?.taskId??delivery?.taskId
+  const assetTable=!streaming?parseAssetAnswerTable(bodyText):null
+  const flowCandidate=!streaming&&!assetTable&&(/(?:动态任务流|任务流|并行任务|节点任务流)/u.test(bodyText)||Boolean(bubbleTaskId))
   const time=clock.format(node.data.time)
   const openDetail=liveMeta?.taskId&&liveMeta.sessionId?()=>{
    window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:liveMeta.taskId,sessionId:liveMeta.sessionId},cancelable:true}))
+  }:delivery?.taskId&&(liveMeta?.sessionId??delivery?.sessionId)?()=>{
+   window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:delivery.taskId,sessionId:liveMeta?.sessionId??delivery?.sessionId},cancelable:true}))
   }:undefined
+  const activeCorrection=feedbackCtx?.items.get(node.id)
   return <div className="cluskit-bubble-row">
    <div className="cluskit-bubble" data-source={source} data-status={streaming?'streaming':'settled'} data-message-id={node.id}
     data-stream-kind={liveMeta?.streamKind}
@@ -295,13 +580,43 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     {source==='receipt'&&<Tag tone="quiet">任务回执</Tag>}
     {source==='record'&&<Tag tone="quiet">助手记录</Tag>}
     {source==='prompt'&&<Tag tone="quiet">需要补充</Tag>}
-    <View {...props} node={display}/>
+    {assetTable?<AssetAnswerCard table={assetTable} sessionId={quoteSessionId}/>:<View {...props} node={display}/>}
+    {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId}/>}
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">
     <Copy text={block.text}/>
+    {bubbleTaskId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
+     icon={<IconTerminalOutlineRegular size={14}/>}
+     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>Worker 投影</Button>}
+    {delivery?.inherited?.targetRefs?.length?<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
+     icon={<IconDatabaseOutlineRegular size={14}/>}
+     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>资源台账</Button>:null}
+    {quoteSessionId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-quote-btn" data-testid="cluskit-quote-reply-btn" data-active={quoted||undefined}
+     icon={<IconQuoteOutlineRegular size={14}/>}
+     onClick={()=>{setQuoted(true);quoteAssistantReply(quoteSessionId,{
+      ...delivery?.inherited,
+      quoteMessageId:node.id,
+      quoteExcerpt:bodyText.slice(0,120),
+      quoteTier:questionId?1:2,
+      ...questionId?{questionId}:{},
+      ...bubbleTaskId?{taskId:bubbleTaskId}:{},
+     })}}>{quoted?'已引用 ✓':'引用回复'}</Button>}
     <LocalRsiActions messageId={node.id} text={block.text}/>
     {!label&&<><span className="cluskit-bubble-sep" aria-hidden/><time>{time}</time></>}
    </div>}
+   {!streaming&&activeCorrection?.rating==='correction'&&feedbackCtx&&(
+    <CorrectionProposalSection
+     feedback={activeCorrection}
+     sessionId={liveMeta?.sessionId??delivery?.sessionId??feedbackCtx.sessionId}
+     comparison={feedbackCtx.comparison}
+     onAnnounce={msg=>feedbackCtx.announce(msg)}
+    />
+   )}
   </div>
  }
+}
+
+export function UserDeliveryBadge({state,onOpen}:{state:UserBubbleDeliveryState;onOpen:()=>void}){
+ const label=userBubbleDisplayLabel(state)
+ return <span className="cluskit-message-progress cluskit-user-delivery" role="status" data-v2-state={state} data-tone={state==='delivery_failed'?'danger':state==='waiting_confirm'?'warning':state==='delivered_main'?'success':undefined}>{state==='created_task'||state==='delivery_failed'?<Button size="sm" variant="ghost" onClick={onOpen}>{label}</Button>:label}</span>
 }

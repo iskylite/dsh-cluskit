@@ -176,7 +176,7 @@ it('gives each admission one turn on a real restricted Router Agent and reuses t
   expect(JSON.stringify(h.sent[1].messages)).toContain('先建立第一个独立任务')
   expect(h.created[0].header.cwd).toContain('/workspaces/router/')
   expect(h.created[0].header.isSeeded).toBeFalsy();expect(h.created[0].inherited).toBe(0)
-  for(const q of h.sent)expect(q.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
+  for(const q of h.sent)expect(q.tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_asset_fact','assistant_router_platform_catalog','assistant_router_propose','assistant_router_read','assistant_router_search','assistant_router_task_summary'])
   expect((await h.display.session.readEvents()).filter((e:any)=>e.type==='turn/start')).toHaveLength(0)
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare("SELECT count(*) n FROM router_epoch_batches WHERE state='applied'").get().n)).toBe(3)
  }finally{await h.close()}
@@ -682,7 +682,7 @@ it('delivers short user-facing clarification guidance without granting or claimi
   const wire=JSON.stringify(h.sent[0].messages)
   for(const text of [question,'简单请求最多两小段','在消息区询问目标','不要让用户输入或粘贴任务 ID',
    '没有回执就说无法确认','不要向用户展示内部字段、工具名'])expect(wire).toContain(text)
-  expect(h.sent[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_propose','assistant_router_read','assistant_router_search'])
+  expect(h.sent[0].tools.map((t:any)=>t.name).sort()).toEqual(['assistant_router_asset_fact','assistant_router_platform_catalog','assistant_router_propose','assistant_router_read','assistant_router_search','assistant_router_task_summary'])
   expect(db.assistantInbox.timeline('assistant').map((i:any)=>i.content)).toEqual([question,reply])
   for(const table of ['tasks','ops_operations','mcp_connection_calls'])expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM '+table).get().n)).toBe(0)
  }finally{await h.close()}
@@ -840,17 +840,19 @@ it('keeps an unmarked terminal message out of proposals, chat history and subseq
  }finally{await h.close()}
 })
 
-it('retains the cold-start discovery scope across unrelated conversation without creating an empty Worker',async()=>{
+it('routes cold-start discovery and follow-up turns through the router model without hardcoded discovery interception',async()=>{
  const h=await fixture()
  try{
   const db=h.ctx.cluskitDb
   h.admit('pod1','你发现下POD1超节点的节点吧，主要包括p1c[0-9]和p1s[0-3]');await h.host.admission.whenIdle()
   h.setMode('text');h.setTarget('你好');h.admit('greeting','你好呀');await h.host.admission.whenIdle()
-  h.admit('resume','继续刚才的发现');await h.host.admission.whenIdle()
-  expect(h.sent).toHaveLength(1)
-  const reply=db.assistantInbox.timeline('assistant').at(-1).content
-  expect(reply).toContain('POD1');expect(reply).toContain('p1c9');expect(reply).toContain('p1s3')
-  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM task_runs').get().n)).toBe(0)
+  h.setTarget('继续刚才的发现');h.admit('resume','继续刚才的发现');await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(3)
+  const replies=db.assistantInbox.timeline('assistant').filter((m:any)=>m.kind==='reply').map((m:any)=>m.content)
+  expect(replies).toContain('你好')
+  expect(replies).toContain('继续刚才的发现')
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM task_runs').get().n)).toBe(1)
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
  }finally{await h.close()}
 })
 
@@ -861,12 +863,31 @@ it('answers asset questions and corrections from fresh ledger facts without atta
   db.writeTx((d:any)=>d.prepare("INSERT INTO ops_assets(object_ref,kind,display_name,lifecycle_state,health_state,created_at,updated_at) VALUES('rack:9','rack','P1C9','in_service','healthy',1,1)").run())
   db.writeTx((d:any)=>d.prepare(`INSERT INTO discovery_observations(observation_id,object_ref,channel,sampled_at,received_at,payload_json) VALUES('obs9','rack:9','inband_ssh',1,1,?)`).run(JSON.stringify({address:'192.0.2.9',details:{os:'BigCloud Enterprise Linux',memoryKiB:791820012}})))
   h.setMode('attach')
+  let rounds=0
+  h.setRouterHandler(async function*(o:any){
+   const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
+   const parsed=JSON.parse(user.content[0].text),payload=parsed.frozenBatch??parsed,input=payload.inputs[0]
+   const toolResult=o.messages.slice(o.messages.indexOf(user)+1).find((m:any)=>m.role==='tool')
+   const emit=function*(name:string,args:any){
+    const id='fact-call-'+(++rounds),raw=JSON.stringify(args)
+    yield {type:'block-start',index:0,blockType:'tool-call'}
+    yield {type:'tool-call-delta',index:0,id,name,argumentsDelta:raw}
+    yield {type:'block-end',index:0,block:{type:'tool-call',id,name,arguments:raw}}
+    yield {type:'usage',usage:{inputTokens:50,outputTokens:10}}
+    yield {type:'finish',reason:{kind:'tool-calls'}}
+   }
+   if(!toolResult){yield* emit('assistant_router_asset_fact',{query:'p1c9'});return}
+   const result=JSON.parse(toolResult.content[0].text)
+   yield* emit('assistant_router_propose',{decisions:[{inputId:input.inputId,intents:[{kind:'reply',quote:input.content,reply:String(result.answer??'')}]}]})
+  })
   h.admit('asset-q','目前 p1c9 有哪些信息？');await h.host.admission.whenIdle()
-  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('755.1 GiB')
-  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('机柜，生命周期：在役')
+  const firstReply=JSON.stringify(db.assistantInbox.timeline('assistant'))
+  expect(firstReply).toContain('755.1 GiB')
+  expect(firstReply).toContain('| 类型 | 机柜 |')
+  expect(firstReply).toContain('| 生命周期 | 在役 |')
   db.writeTx((d:any)=>d.prepare("UPDATE ops_assets SET health_state='degraded' WHERE object_ref='rack:9'").run())
   h.admit('asset-correction','我问的是资产信息，不是问任务');await h.host.admission.whenIdle()
-  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('健康状态：降级')
-  expect(h.sent).toHaveLength(0)
+  expect(JSON.stringify(db.assistantInbox.timeline('assistant'))).toContain('| 健康 | 降级 |')
+  expect(h.sent.length).toBeGreaterThan(0)
  }finally{await h.close()}
 })

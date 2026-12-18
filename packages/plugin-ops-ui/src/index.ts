@@ -1,4 +1,7 @@
+import {assembleWorkingContext,skillComparisonIn} from '@cluskit/plugin-rsi-eval'
+import {SessionId} from '@deepseek-ai/dsh-session'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
+import {assetFactsIn,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
 import {policyState,decodeRoute} from './policy.ts'
 import {toolPurpose} from './mcp-purposes.ts'
 import {confirmFileReview,readPrefix} from './assistant-file-review.ts'
@@ -10,7 +13,6 @@ import {TypertRemoteService,type InvocationDescriptor} from '@deepseek-ai/dsh-ty
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import {installOpsUiHost,type OpsUiHost} from './host.ts'
 import {fail,fields,id,revision,text,uiNamespace} from './contract.ts'
-import {validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
 import {configmgtCatalog} from '@cluskit/plugin-cluskit-ops'
 import {installMcpPlanning} from './mcp-planning.ts'
 import {installOpsCards} from './cards.ts'
@@ -27,16 +29,29 @@ import {resolveAssistantAttachments,type AssistantAttachmentsRequest} from './as
 import {installAssistantActions,type AssistantActions} from './assistant-actions.ts'
 import {installAssistantSources,type AssistantSourcePage} from './assistant-sources.ts'
 import {routerIntakePrecheck} from './assistant-router.ts'
-import {seedReviewCard,diffActionCard,dualSyncCard} from './assistant-intake-cards.ts'
-import {dualSync} from './assistant-intake.ts'
+import {seedReviewCard,diffActionCard,dualSyncCard,templateDiffCard,ledgerFieldDiffCard} from './assistant-intake-cards.ts'
+import {dualSync,normalizeTemplateDiffRequest,normalizeLedgerFieldDiffRequest,buildLedgerFieldDiffRows,applyLedgerFieldPatchIn,readLedgerFieldStateIn,normalizeLedgerFieldValue,type LedgerFieldKey} from './assistant-intake.ts'
+import {enableExtendedKinds} from './cards-domains.ts'
 import {workerConclusionSync} from './assistant-workers.ts'
+import {readPersistedSubagents} from './worker-subagents.ts'
+import {modelDomainClassifier} from './mcp-domain-classifier.ts'
+import {AssistantSettings} from './assistant-settings.ts'
+import {AssistantPermissionService} from './assistant-permission.ts'
+import {ExternalSensingService,type ExternalSensingLevel} from './external-sensing.ts'
+import {isPermissionMode,type PermissionMode} from './policy.ts'
+export {AssistantPermissionService,evaluateAssistantPolicy,detectPlanFirstIntent} from './assistant-permission.ts'
+export {ExternalSensingService,evaluateExternalSensing,routeRemoteOperationReceipt,type ExternalSensingLevel} from './external-sensing.ts'
+export {resolveClusterScope,resolveQuoteReplyTier,type ReplyToTarget,type ClusterConnectionScope,type ClusterScopeResolution} from './cluster-scope.ts'
+export {createSubagentManager,selectToolAssemblyMode} from './worker-subagents.ts'
+export {deliveryActionSpec} from './delivery-cards.ts'
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configImportHpcEfficiency','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync'] as const
+const methods=['ledgerNodes','saveLedgerNode','skillComparison','organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync','configTemplateDiffCard','configLedgerFieldDiffCard','configIntakeTemplateDiffCard','configIntakeLedgerFieldDiffCard','configTemplateDiff','configLedgerFieldDiff','getPermissionMode','setPermissionMode','getSensingPolicy','setSensingPolicy','getAssistantPreferences','setAssistantPreferences','listTaskFlows','getTaskFlow','workerProjection','retryTaskFlowNode','approveTaskFlowNode','excludeTaskFlowFailed','pauseTaskFlow','resumeTaskFlow','cancelTaskFlow','activeUserWorksCount'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
- cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>}
+ assistantPermission:AssistantPermissionService
+ cluskitUi:OpsUiHost&{relay:ReturnType<typeof installAiRelay>;actions:AssistantActions;sources:ReturnType<typeof installAssistantSources>;admitAttachments:(q:AssistantAttachmentsRequest)=>Promise<{materialIds:string[]}>;policySettings:ReturnType<typeof installPolicySettings>;dock:DockDataService;cards?:ReturnType<typeof installOpsCards>;permission:AssistantPermissionService;sensing:ExternalSensingService}
  cluskitUiRemote:OpsUiRemote
 }}
 const dockTarget=(q:Record<string,unknown>)=>({sessionId:id(q.sessionId),taskId:id(q.taskId)})
@@ -262,7 +277,6 @@ export class OpsUiRemote extends TypertRemoteService{
  configAssetUnbindTemplate(input:unknown){this.configWrite();const q=fields(input,'objectRef');return this.ctx.cluskitOps.configTemplates.unbindAssetDebugTemplate(id(q.objectRef))}
  configAssetStageSwitches(input:unknown){this.configWrite();const q=fields(input,'objectRef','stageSwitches');if(!isRecordValue(q.stageSwitches))return fail('invalid_ops_ui_request');return this.ctx.cluskitOps.configTemplates.setAssetStageSwitches(id(q.objectRef),q.stageSwitches as Record<string,unknown>)}
  configTemplateCandidates(input:unknown){this.owner();fields(input);return this.ctx.cluskitOps.configTemplates.seedingNodeCandidates()}
- configImportHpcEfficiency(input:unknown){this.owner();const q=fields(input,'text','marginPct','name');const marginPct=q.marginPct===undefined?100:q.marginPct;if(marginPct!==100&&marginPct!==95&&marginPct!==90)return fail('invalid_ops_ui_request');return this.ctx.cluskitOps.configTemplates.importPerformanceBaseline({text:text(q.text,2_000_000),marginPct,...q.name===undefined?{}:{name:optionalText(q.name,240)}})}
  configAssetAddresses(input:unknown){const q=fields(input,'objectRef');return this.configRead().assetNetworkAddresses(id(q.objectRef))}
  configAssetDirectMonitor(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey','reason');return this.ctx.cluskitOps.configTemplates.directMonitorLatest(id(q.objectRef),id(q.requestKey),q.reason===undefined?'免调试直入在役监控':text(q.reason,512))}
  configAssetPromoteIdentity(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey');id(q.requestKey);return this.ctx.cluskitOps.configTemplates.promotePendingIdentity(id(q.objectRef))}
@@ -270,12 +284,33 @@ export class OpsUiRemote extends TypertRemoteService{
  configIntakeSeedCard(input:unknown){const q=fields(input,'objectRef');const d=this.configRead().seedingDraftFromObservation(id(q.objectRef));return {card:seedReviewCard(id(q.objectRef),d.candidates),draft:d}}
  configIntakeDiffCard(input:unknown){const q=fields(input,'objectRef');const v=this.configRead().configView(id(q.objectRef));const rows=v.rows.filter(r=>r.status!=='missing').map(r=>({instance:r.instance,capability:r.capability,postaction:r.postaction,status:r.status as 'match'|'different'}));return {card:diffActionCard(rows),rows,requiresReboot:rows.some(r=>r.status==='different'&&r.capability==='updatable'&&r.postaction==='REBOOT')}}
  configIntakeDualSync(input:unknown){this.configWrite();const q=fields(input,'historyCardId','conclusion','sessionId');const conclusion=text(q.conclusion,4096);return workerConclusionSync(this.ctx.cluskitDb,id(q.sessionId),id(q.historyCardId),conclusion)}
+ configTemplateDiffCard(input:unknown){
+  this.owner()
+  const plan=normalizeTemplateDiffRequest(input)
+  const card=templateDiffCard({name:plan.name,rows:plan.changes,baseLabel:plan.baseVersion?`v${plan.baseVersion}`:'当前版本',nextLabel:plan.templateId?'新版本':'新建草稿',objectRef:plan.objectRef??null,withBinding:!!plan.objectRef})
+  return {card,rows:plan.changes,plan,valid:true}
+ }
+ configLedgerFieldDiffCard(input:unknown){
+  this.owner()
+  const q=normalizeLedgerFieldDiffRequest(input)
+  const sessionId=isRecordValue(input)&&typeof input.sessionId==='string'?id(input.sessionId):undefined
+  const built=this.ctx.cluskitDb.readTx(tx=>{
+   if(sessionId)assertAssistant(tx,sessionId)
+   return buildLedgerFieldDiffRows(tx,q.objectRef,q.patch)
+  })
+  if(!built.exists)throw Error('unknown_asset')
+  return {card:ledgerFieldDiffCard({objectRef:q.objectRef,displayName:built.displayName,rows:built.rows}),rows:built.rows,displayName:built.displayName,conflicts:built.state.conflicts}
+ }
+ configIntakeTemplateDiffCard(input:unknown){return this.configTemplateDiffCard(input)}
+ configIntakeLedgerFieldDiffCard(input:unknown){return this.configLedgerFieldDiffCard(input)}
+ configTemplateDiff(input:unknown){return this.configTemplateDiffCard(input)}
+ configLedgerFieldDiff(input:unknown){return this.configLedgerFieldDiffCard(input)}
  state(input:unknown){const h=this.owner(),q=fields(input,'sessionId');return h.service.state(q.sessionId===undefined?undefined:id(q.sessionId))}
  openAssistant(input:unknown){const h=this.owner();fields(input);return h.openAssistant()}
  rebindAssistant(input:unknown){const h=this.owner(),q=fields(input,'expectedSessionId','expectedBindingRevision','requestKey');return h.rebindAssistant(id(q.expectedSessionId),revision(q.expectedBindingRevision),id(q.requestKey))}
  admitAssistantAttachments(input:unknown){return this.owner().admitAttachments(input as AssistantAttachmentsRequest)}
  admitAssistant(input:unknown){
-  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey','threadKey')
+  const h=this.owner(),q=fields(input,'sessionId','clientMessageId','content','referenceTaskId','taskId','expectedRevision','expectedControlRevision','materialIds','readAttachmentKey','threadKey','replyTo')
   if(q.readAttachmentKey!==undefined){
    fields(input,'sessionId','readAttachmentKey')
    return h.admission.admit(this.ctx.cluskitDb.readTx(tx=>confirmFileReview(tx,id(q.sessionId),id(q.readAttachmentKey))))
@@ -288,6 +323,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const materialIds=raw.map(id)
   if(new Set(materialIds).size!==materialIds.length)return fail('invalid_ops_ui_request')
   return h.admission.admit({sessionId:id(q.sessionId),clientMessageId:id(q.clientMessageId),content:text(q.content,48*1024),materialIds,
+   ...q.replyTo===undefined?{}:{replyTo:parseQuote(q.replyTo)},
    ...q.referenceTaskId===undefined?{}:{referenceTaskId:id(q.referenceTaskId)},
    ...q.threadKey===undefined?{}:{threadKey:id(q.threadKey)},
    ...q.taskId===undefined?{}:{taskId:id(q.taskId)},...q.expectedRevision===undefined?{}:{expectedRevision:revision(q.expectedRevision)},
@@ -423,21 +459,475 @@ export class OpsUiRemote extends TypertRemoteService{
   return h.dock.topology({sessionId:id(q.sessionId),...q.filterState===undefined?{}:{filterState:id(q.filterState)},
    ...q.cursor===undefined?{}:{cursor:id(q.cursor)},...q.limit===undefined?{}:{limit:revision(q.limit)}})
  }
+ getPermissionMode(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId')
+  return h.permission.get(id(q.sessionId))
+ }
+ setPermissionMode(input:unknown){
+  const h=this.owner(),q=fields(input,'sessionId','mode','confirmedFullAccess')
+  if(!isPermissionMode(q.mode))return fail('invalid_permission_mode')
+  return h.permission.set(id(q.sessionId),q.mode as PermissionMode,{confirmedFullAccess:q.confirmedFullAccess===true})
+ }
+ getSensingPolicy(input:unknown){
+  const h=this.owner();fields(input)
+  return h.sensing.get()
+ }
+ setSensingPolicy(input:unknown){
+  const h=this.owner(),q=fields(input,'level')
+  if(q.level!=='off'&&q.level!=='observe'&&q.level!=='auto_readonly')return fail('invalid_external_sensing_level')
+  return h.sensing.set(q.level as ExternalSensingLevel)
+ }
+ getAssistantPreferences(input:unknown){
+  this.owner();fields(input)
+  const settings=new AssistantSettings(this.ctx.cluskitDb)
+  const def=settings.read<{mode?:string;updatedAt?:number}>('default_permission_mode')
+  const nudge=settings.read<{enabled?:boolean;updatedAt?:number}>('mcp_soft_nudge')
+  return {
+   defaultPermissionMode:isPermissionMode(def?.mode)?def.mode:'auto-review',
+   mcpSoftNudge:nudge?.enabled!==false,
+  }
+ }
+ setAssistantPreferences(input:unknown){
+  this.owner();const q=fields(input,'defaultPermissionMode','mcpSoftNudge')
+  const settings=new AssistantSettings(this.ctx.cluskitDb),now=Date.now()
+  if(q.defaultPermissionMode!==undefined){
+   if(!isPermissionMode(q.defaultPermissionMode))return fail('invalid_permission_mode')
+   settings.save('default_permission_mode',{mode:q.defaultPermissionMode,updatedAt:now})
+  }
+  if(q.mcpSoftNudge!==undefined){
+   settings.save('mcp_soft_nudge',{enabled:Boolean(q.mcpSoftNudge),updatedAt:now})
+  }
+  return this.getAssistantPreferences({})
+ }
+ ledgerNodes(input:unknown):{nodes:Record<string,unknown>[];activity:ReturnType<typeof assembleWorkingContext>['recentNodeActivity'];topology:Record<string,unknown>[];recoveryGeneration:number}{
+  this.owner()
+  const q=fields(input,'sessionId','objectRef'),sessionId=id(q.sessionId),db=this.ctx.cluskitDb
+  const {nodes,topology,recoveryGeneration}=db.readTx(tx=>{
+   assertAssistant(tx,sessionId)
+   const facts=new Map(assetFactsIn(tx,sessionId,'*').rows.map(r=>[r.objectRef,r]))
+   const edges=tx.prepare(`SELECT r.relation_id,r.relation_category,r.relation_type,r.parent_ref,r.child_ref,r.metadata_json,r.revision,r.updated_at,
+    p.display_name AS parent_name,p.kind AS parent_kind,c.display_name AS child_name,c.kind AS child_kind
+    FROM asset_topology_relations r
+    LEFT JOIN ops_assets p ON p.object_ref=r.parent_ref
+    LEFT JOIN ops_assets c ON c.object_ref=r.child_ref
+    WHERE r.relation_category IN ('membership','location','dependency')
+       OR r.relation_type IN ('physical_parent','physical_component','located_in','depends_on','connected_to')
+    ORDER BY CASE r.relation_type WHEN 'physical_parent' THEN 0 WHEN 'physical_component' THEN 1 ELSE 2 END, r.relation_id`).all() as Record<string,unknown>[]
+   const edgesByRef=new Map<string,Record<string,unknown>[]>()
+   for(const edge of edges)for(const ref of [String(edge.parent_ref),String(edge.child_ref)]){
+    const list=edgesByRef.get(ref)
+    if(list)list.push(edge)
+    else edgesByRef.set(ref,[edge])
+   }
+   const rows=tx.prepare(`SELECT a.object_ref,a.kind,a.display_name,a.lifecycle_state,a.health_state,a.manual_owner,a.manual_note,
+    a.health_sampled_at,a.revision,a.source_mode,a.physical_key,b.template_id,
+    t.name AS template_name,t.version AS template_version,
+    (SELECT json_extract(o.payload_json,'$.cluster_scope') FROM discovery_observations o
+      WHERE o.object_ref=a.object_ref AND json_valid(o.payload_json) AND json_extract(o.payload_json,'$.cluster_scope') IS NOT NULL
+      ORDER BY o.sampled_at DESC,o.rowid DESC LIMIT 1) AS observed_cluster_scope,
+    (SELECT p.display_name FROM asset_topology_relations r JOIN ops_assets p ON p.object_ref=r.parent_ref
+      WHERE r.child_ref=a.object_ref AND p.kind='cluster' ORDER BY r.relation_id LIMIT 1) AS topology_cluster_scope,
+    (SELECT stage FROM pod_deliveries WHERE pod_ref=a.object_ref ORDER BY rowid DESC LIMIT 1) delivery,
+    (SELECT outcome FROM serving_observations WHERE object_ref=a.object_ref AND kind='scheduler' ORDER BY observed_at DESC LIMIT 1) serving
+    FROM ops_assets a
+    LEFT JOIN asset_debug_bindings b ON a.object_ref=b.object_ref
+    LEFT JOIN debug_bundle_templates t ON t.template_id=b.template_id AND t.version=b.template_version
+    WHERE a.kind IN ('node','pod') ORDER BY CASE a.kind WHEN 'node' THEN 0 ELSE 1 END, a.display_name`).all() as Record<string,unknown>[]
+   const identityOwners=new Map<string,string[]>()
+   const built=rows.map(row=>{
+    const ref=String(row.object_ref)
+    const state=readLedgerFieldStateIn(tx,ref)
+    const f=facts.get(ref)
+    const macs=(state.current.mac||(f?.macs??[]).join(',')).split(',').map(x=>x.trim()).filter(Boolean)
+    const nodeEdges=edgesByRef.get(ref)??[]
+    const parentEdges=nodeEdges.filter(e=>String(e.child_ref)===ref&&String(e.relation_category)==='membership')
+    const podRef=parentEdges.find(e=>String(e.parent_kind)==='pod')?.parent_ref??null
+    const clusterRef=parentEdges.find(e=>String(e.parent_kind)==='cluster')?.parent_ref??null
+    const conflictLabels:string[]=[]
+    for(const c of state.conflicts)conflictLabels.push('手工录入与实测不一致：'+c.label)
+    if(parentEdges.length>1)conflictLabels.push('同一节点存在多个归属槽位')
+    const manualFields=[...new Set([
+     ...(Array.isArray(state.manualRaw?.manual_fields)?state.manualRaw!.manual_fields as string[]:[]),
+     ...Object.keys(state.manual),
+     ...(state.current.manual_owner?'manual_owner':[]),
+     ...(state.current.manual_note?'manual_note':[]),
+    ])]
+    const serial=state.current.serial||f?.serial||null
+    const uuid=state.current.uuid||f?.uuid||null
+    const firstMac=macs[0]??null
+    for(const [kind,value] of [['serial',serial],['uuid',uuid],['mac',firstMac]] as const){
+     if(!value)continue
+     const key=kind+':'+String(value).toLowerCase()
+     const owners=identityOwners.get(key)
+     if(owners){if(!owners.includes(ref))owners.push(ref)}else identityOwners.set(key,[ref])
+    }
+    return {
+     ...row,
+     cluster_scope: state.current.cluster_scope || String(row.observed_cluster_scope??row.topology_cluster_scope??'') || '默认集群',
+     inband_ip: state.current.inband_ip || f?.inbandIp || null,
+     outband_ip: state.current.address || f?.outbandIp || null,
+     cpu: state.observed.cpu || f?.cpu || null,
+     memory_kib: state.observed.memory_kib ? Number(state.observed.memory_kib) : (f?.memoryKiB ?? null),
+     serial,
+     uuid,
+     macs,
+     mac: firstMac,
+     source: manualFields.length ? '手工录入' : (f?.source ?? null),
+     sampled_at: f?.sampledAt ?? null,
+     template_label: row.template_name?`${String(row.template_name)} v${String(row.template_version)}`:(f?.template??null),
+     manual_fields: manualFields,
+     field_conflicts: state.conflicts.map(c=>({field:c.field,label:c.label,manual:c.manual,observed:c.observed})),
+     conflict: state.conflicts.length>0||parentEdges.length>1,
+     double_slot_conflict: state.conflicts.length>0,
+     field_conflict: state.conflicts.length>0,
+     slot_conflict: parentEdges.length>1,
+     identity_conflict: false,
+     conflict_labels: conflictLabels,
+     field_slots: {
+      address: {manual:state.manual.address??'',observed:state.observed.outband_ip??'',conflict:state.conflicts.some(c=>c.field==='address')},
+      inband_ip: {manual:state.manual.inband_ip??'',observed:state.observed.inband_ip??'',conflict:state.conflicts.some(c=>c.field==='inband_ip')},
+      serial: {manual:state.manual.serial??'',observed:state.observed.serial??'',conflict:state.conflicts.some(c=>c.field==='serial')},
+      uuid: {manual:state.manual.uuid??'',observed:state.observed.uuid??'',conflict:state.conflicts.some(c=>c.field==='uuid')},
+      mac: {manual:state.manual.mac??'',observed:state.observed.mac??'',conflict:state.conflicts.some(c=>c.field==='mac')},
+      cluster_scope: {manual:state.manual.cluster_scope??'',observed:state.observed.cluster_scope??'',conflict:state.conflicts.some(c=>c.field==='cluster_scope')},
+     },
+     topology_edges: nodeEdges,
+     relations: nodeEdges,
+     topology: {
+      parent_ref: parentEdges[0]?.parent_ref??null,
+      parent_name: parentEdges[0]?.parent_name??null,
+      pod_ref: podRef,
+      cluster_ref: clusterRef,
+      parents: parentEdges,
+      components: nodeEdges.filter(e=>String(e.parent_ref)===ref&&String(e.relation_type)==='physical_component'),
+      children: nodeEdges.filter(e=>String(e.parent_ref)===ref),
+      edges: nodeEdges,
+     },
+     observed: state.observed,
+     manual: state.manual,
+     revision: Number(row.revision??0),
+    }
+   })
+   for(const node of built){
+    const dup:boolean[]=[]
+    for(const [kind,value] of [['serial',node.serial],['uuid',node.uuid],['mac',node.mac]] as const){
+     if(!value)continue
+     const owners=identityOwners.get(kind+':'+String(value).toLowerCase())??[]
+     if(owners.length>1)dup.push(true)
+    }
+    if(dup.length){
+     node.identity_conflict=true
+     ;(node.conflict_labels as string[]).push('身份冲突：同一标识被多个资产占用')
+    }
+   }
+   const recoveryGeneration=Number((tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get() as {recovery_generation?:number}|undefined)?.recovery_generation??1)
+   return {nodes:built,topology:edges,recoveryGeneration}
+  })
+  return {nodes,topology,recoveryGeneration,activity:q.objectRef?assembleWorkingContext(db,{sessionId,targetRefs:[id(q.objectRef)],limit:40}).recentNodeActivity:[]}
+ }
+ saveLedgerNode(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','objectRef','manual_owner','manual_note','display_name','address','outband_ip','inband_ip','serial','uuid','mac','macs','cluster_scope','reason')
+  const patch:Partial<Record<LedgerFieldKey,string>>={}
+  const put=(field:LedgerFieldKey,value:unknown)=>{if(value!==undefined)patch[field]=normalizeLedgerFieldValue(field,value)}
+  put('manual_owner',q.manual_owner);put('manual_note',q.manual_note);put('display_name',q.display_name)
+  put('address',q.address??q.outband_ip);put('inband_ip',q.inband_ip);put('serial',q.serial);put('uuid',q.uuid)
+  if(q.mac!==undefined||q.macs!==undefined)put('mac',q.mac??q.macs)
+  put('cluster_scope',q.cluster_scope)
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   assertAssistant(tx,id(q.sessionId))
+   const result=applyLedgerFieldPatchIn(tx,id(q.objectRef),patch,{reason:typeof q.reason==='string'&&q.reason.trim()?q.reason.trim().slice(0,500):'统一资源台账手工维护',source:'ledger_tab'})
+   return {...result,node:readLedgerFieldStateIn(tx,id(q.objectRef)).current}
+  })
+ }
+ skillComparison(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','evaluate')
+  return this.ctx.cluskitDb.readTx(tx=>{
+   assertAssistant(tx,id(q.sessionId))
+   return skillComparisonIn(tx,q.evaluate===true)
+  })
+ }
+ listTaskFlows(input:unknown){
+  this.owner();const q=fields(input,'sessionId','activeOnly','limit')
+  const flows=this.ctx.cluskitDb.taskFlows;if(!flows)return []
+  return flows.listFlows(id(q.sessionId),{activeOnly:q.activeOnly===true,...q.limit===undefined?{}:{limit:revision(q.limit)}})
+ }
+ getTaskFlow(input:unknown){
+  this.owner();const q=fields(input,'flowId')
+  return this.ctx.cluskitDb.taskFlows?.getFlow(id(q.flowId))??null
+ }
+ async workerProjection(input:unknown){
+  this.owner()
+  const q=fields(input,'sessionId','taskId','nodeKey')
+  const sessionId=id(q.sessionId),db=this.ctx.cluskitDb
+  const requestedTaskId=q.taskId===undefined?undefined:id(q.taskId)
+  const requestedNodeKey=q.nodeKey===undefined?undefined:id(q.nodeKey)
+  const flow=requestedTaskId?db.taskFlows?.flowForTask(requestedTaskId)?.flow??null:null
+  const targetNode=flow?.nodes.find(n=>requestedNodeKey?n.nodeKey===requestedNodeKey:n.taskId===requestedTaskId)??null
+  const focusTaskId=targetNode?.taskId??requestedTaskId
+  const snapshot=db.readTx(tx=>{
+   assertAssistant(tx,sessionId)
+   if(!focusTaskId)return null
+   const task=tx.prepare('SELECT id,title,status,status_reason,control_intent,requirements,revision,control_revision,updated_at FROM tasks WHERE id=? AND session_id=?').get(focusTaskId,sessionId)
+   if(!task)return null
+   const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_identities WHERE active=1 LIMIT 1').get()?.revision??1)
+   const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 5').all(focusTaskId)
+   const assignment=tx.prepare(`SELECT a.assignment_id,a.run_id,a.execution_session_id,a.state,a.claimed_at,a.ended_at
+    FROM run_assignments a JOIN task_runs r USING(run_id)
+    WHERE r.task_id=? ORDER BY a.claimed_at DESC,a.fence DESC LIMIT 1`).get(focusTaskId)
+   const execSid=assignment?String(assignment.execution_session_id):null
+   const toolCalls=execSid?tx.prepare(`SELECT call_id,connection_name,tool_name,public_name,status,duration_ms,preview_text,error_code,error_detail,created_at
+    FROM mcp_connection_calls WHERE session_id=? ORDER BY created_at ASC,rowid ASC LIMIT 50`).all(execSid):[]
+   const questions=tx.prepare('SELECT question_id,prompt,state,answer,answered_at FROM run_questions WHERE task_id=? ORDER BY rowid ASC LIMIT 20').all(focusTaskId)
+   const reports=tx.prepare(`SELECT rr.result_id,rr.kind,json_extract(rr.body_json,'$.summary') AS summary,json_extract(rr.body_json,'$.evidenceRefs') AS evidence_refs_json,rr.stored_at,rr.applied_at
+    FROM run_results rr JOIN run_assignments a USING(assignment_id) WHERE a.task_id=? ORDER BY rr.stored_at DESC LIMIT 10`).all(focusTaskId)
+   const proposals=tx.prepare(`SELECT p.proposal_id,p.params_digest,p.review_id,p.binding_id AS action_key,p.body_json,p.target_json,
+    coalesce((SELECT d.decision FROM action_review_decisions d WHERE d.review_id=p.review_id ORDER BY d.created_at DESC LIMIT 1),'pending') AS state,
+    coalesce(json_extract(p.body_json,'$.summary'),json_extract(p.body_json,'$.action'),p.binding_id) AS summary,
+    (SELECT pr.preview_digest FROM action_previews pr WHERE pr.review_id=p.review_id ORDER BY pr.rowid DESC LIMIT 1) AS preview_digest,
+    (SELECT pr.body_json FROM action_previews pr WHERE pr.review_id=p.review_id ORDER BY pr.rowid DESC LIMIT 1) AS preview_body_json,
+    (SELECT pr.binding_revision FROM action_previews pr WHERE pr.review_id=p.review_id ORDER BY pr.rowid DESC LIMIT 1) AS preview_binding_revision,
+    p.created_at
+    FROM action_proposals p WHERE p.task_id=? ORDER BY p.created_at DESC LIMIT 10`).all(focusTaskId)
+   return {task,bindingRevision,runs,assignment,execSid,toolCalls,questions,reports,proposals}
+  })
+  const scrub=(v:unknown):string=>typeof v==='string'?v.replace(/(?:bearer\s+|(?:password|token|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/giu,'[REDACTED]').slice(0,400):''
+  const persistedSubagents=(()=>{if(!focusTaskId)return [];try{return readPersistedSubagents(db,focusTaskId)}catch{return []}})()
+  const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]=[]
+  const subagents:{subagentId:string;label:string;childSessionId?:string;sessionId?:string;objective:string;targetSubset:string[];allowedTools:string[];status:string;summary:string|null;error?:string|null;startedAt:number;finishedAt?:number|null;calls:{tool:string;targets:string;duration:string;result:string}[]}[]=[]
+  if(snapshot?.execSid&&this.ctx.sessionQuery){
+   try{
+    const saved=await this.ctx.sessionQuery.readSession(SessionId(snapshot.execSid))
+    const callNames=new Map<string,string>()
+    const spawnCalls=new Map<string,{objective:string;targetSubset:string[];allowedTools:string[];at:number}>()
+    for(const ev of saved.events){
+     const ts=typeof ev.time==='number'?ev.time:Date.now()
+     if(ev.type==='assistant/message'){
+      for(const blk of ev.data.message.content){
+       if(blk.type==='reasoning'&&blk.text?.trim())sessionEvents.push({kind:'thinking',title:'推理与规划摘要',detail:scrub(blk.text),at:ts})
+       else if(blk.type==='text'&&blk.text?.trim())sessionEvents.push({kind:'message',title:'Worker 输出',detail:scrub(blk.text),at:ts})
+      }
+     }else if(ev.type==='tool/call'){
+      const tName=ev.data.name
+      const callId=String(ev.data.callId)
+      callNames.set(callId,tName)
+      if(tName==='assistant_worker_spawn_subagent'){
+       let parsed:{objective?:string;targetSubset?:string[];allowedTools?:string[]}={}
+       try{parsed=JSON.parse(String(ev.data.arguments||'{}'))}catch{}
+       spawnCalls.set(callId,{objective:scrub(parsed.objective??''),targetSubset:Array.isArray(parsed.targetSubset)?parsed.targetSubset.map(String):[],allowedTools:Array.isArray(parsed.allowedTools)?parsed.allowedTools.map(String):['只读 MCP / 台账'],at:ts})
+       sessionEvents.push({kind:'subagent',title:'派发受控只读 Subagent',detail:scrub(ev.data.arguments),status:'running',at:ts})
+      }else if(tName!=='assistant_worker_context'&&tName!=='assistant_worker_ack')sessionEvents.push({kind:'tool_call',title:tName,detail:scrub(ev.data.arguments),at:ts})
+     }else if(ev.type==='tool/result'){
+      const callId=String(ev.data.message.toolCallId)
+      const tName=callNames.get(callId)??'tool'
+      if(tName==='assistant_worker_spawn_subagent'){
+       const req=spawnCalls.get(callId)
+       let resObj:{subagentId?:string;status?:string;summary?:string}={}
+       try{
+        const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
+        resObj=JSON.parse(rawText)
+       }catch{}
+       const sid=String(resObj.subagentId??`sub-${subagents.length+1}`)
+       subagents.push({
+        subagentId:sid,
+        label:`Sub-${subagents.length+1}`,
+        objective:req?.objective||'只读分片采集',
+        targetSubset:req?.targetSubset??[],
+        allowedTools:req?.allowedTools??['只读 MCP / 台账'],
+        status:String(resObj.status??'completed'),
+        summary:resObj.summary?scrub(resObj.summary):null,
+        startedAt:req?.at??ts,
+        calls:[],
+       })
+       continue
+      }
+      if(tName==='assistant_worker_wait_subagent'||tName==='assistant_worker_read_subagent_result'){
+       try{
+        const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
+        const parsed=JSON.parse(rawText)
+        const list=Array.isArray(parsed)?parsed:[parsed]
+        for(const item of list){
+         const target=subagents.find(s=>s.subagentId===item?.subagentId)
+         if(target){
+          if(typeof item.status==='string')target.status=item.status
+          if(typeof item.summary==='string')target.summary=scrub(item.summary)
+         }
+        }
+       }catch{}
+      }
+      if(tName==='assistant_worker_report'||tName==='assistant_worker_question')continue
+      sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(JSON.stringify(ev.data.message.content??'')),status:ev.data.message.isError||ev.data.error?'failed':'completed',at:ts})
+     }
+    }
+   }catch{/* Persisted execution session may already be pruned or still initializing; SQLite receipts remain visible. */}
+  }
+  // Merge durable Subagent records written by the controlled Worker manager so
+  // a refreshed projection restores Sub-2a details even when the native
+  // execution session log has not yet been flushed or has been pruned.
+  for(const record of persistedSubagents){
+   let target=subagents.find(item=>item.subagentId===record.subagentId)
+   if(!target){
+    target={subagentId:record.subagentId,label:'Sub-'+(subagents.length+1),childSessionId:record.childSessionId,sessionId:record.childSessionId,objective:record.objective,
+     targetSubset:[...record.targetSubset],allowedTools:[...record.allowedTools],status:record.status,
+     summary:record.summary?scrub(record.summary):null,error:record.error,startedAt:record.startedAt,finishedAt:record.finishedAt,calls:[]}
+    subagents.push(target)
+   }else{
+    const childSessionId=record.childSessionId||target.childSessionId
+    if(childSessionId){target.childSessionId=childSessionId;target.sessionId=childSessionId}
+    target.objective=record.objective||target.objective
+    target.targetSubset=record.targetSubset.length?[...record.targetSubset]:target.targetSubset
+    target.allowedTools=record.allowedTools.length?[...record.allowedTools]:target.allowedTools
+    target.status=record.status||target.status
+    if(record.summary)target.summary=scrub(record.summary)
+    if(record.error)target.error=record.error
+    if(record.startedAt)target.startedAt=Math.min(target.startedAt||record.startedAt,record.startedAt)
+    if(record.finishedAt)target.finishedAt=record.finishedAt
+   }
+   if(record.calls?.length)target.calls=record.calls.map(call=>({
+    tool:String(call.tool??''),targets:scrub(String(call.targets??'')),duration:String(call.duration??''),result:scrub(String(call.result??'')),
+   }))
+  }
+  const taskRev=Number(snapshot?.task?.revision??1)
+  const taskCtrlRev=Number(snapshot?.task?.control_revision??1)
+  const bindingRev=Number(snapshot?.bindingRevision??1)
+  return {
+   lockedTaskId:requestedTaskId??null,
+   flow,
+   targetNode,
+   task:snapshot?.task?{
+    taskId:String(snapshot.task.id),
+    title:String(snapshot.task.title),
+    status:String(snapshot.task.status),
+    statusReason:String(snapshot.task.status_reason??''),
+    controlIntent:String(snapshot.task.control_intent??'run'),
+    revision:taskRev,
+    controlRevision:taskCtrlRev,
+    updatedAt:Number(snapshot.task.updated_at??0),
+   }:null,
+   executionSessionId:snapshot?.execSid??null,
+   toolCalls:(snapshot?.toolCalls??[]).map(c=>({
+    callId:String(c.call_id),
+    connectionName:String(c.connection_name??'MCP'),
+    toolName:String(c.tool_name),
+    publicName:String(c.public_name??c.tool_name),
+    status:String(c.status),
+    durationMs:Number(c.duration_ms??0),
+    previewText:scrub(c.preview_text??''),
+    errorCode:c.error_code?String(c.error_code):null,
+    createdAt:Number(c.created_at??0),
+   })),
+   questions:(snapshot?.questions??[]).map(x=>({
+    questionId:String(x.question_id),
+    prompt:String(x.prompt),
+    state:String(x.state),
+    answer:x.answer==null?null:String(x.answer),
+   })),
+   approvals:(snapshot?.proposals??[]).map(p=>{
+    let body:Record<string,unknown>={},targets:string[]=[],previewActions:unknown[]=[]
+    try{body=JSON.parse(String(p.body_json??'{}'))}catch{}
+    try{const tj=JSON.parse(String(p.target_json??'{}')) as {targets?:{objectRef?:string;displayName?:string}[]};targets=(tj.targets??[]).map(t=>String(t.displayName||t.objectRef||''))}catch{}
+    try{const pb=JSON.parse(String(p.preview_body_json??'{}')) as {actions?:unknown[]};previewActions=Array.isArray(pb.actions)?pb.actions:[]}catch{}
+    return {
+     proposalId:String(p.proposal_id),
+     proposalDigest:String(p.params_digest??''),
+     reviewId:String(p.review_id),
+     actionKey:String(p.action_key),
+     toolName:String(body.action??p.action_key),
+     targets,
+     impact:scrub(String(body.expectedEffect??body.summary??'集群写变更操作')),
+     interceptReason:'当前权限模式为「自动审查」，集群写操作需批准',
+     state:String(p.state),
+     summary:scrub(p.summary??''),
+     previewDigest:p.preview_digest?String(p.preview_digest):null,
+     actionRef:previewActions[0]??null,
+     actionRefs:previewActions,
+     expectedTaskRevision:taskRev,
+     expectedControlRevision:taskCtrlRev,
+     expectedBindingRevision:Number(p.preview_binding_revision??bindingRev),
+    }
+   }),
+   subagents,
+   reports:(snapshot?.reports??[]).map(r=>({
+    resultId:String(r.result_id),
+    kind:String(r.kind),
+    summary:scrub(r.summary),
+    storedAt:Number(r.stored_at??0),
+    appliedAt:r.applied_at==null?null:Number(r.applied_at),
+   })),
+   sessionEvents:sessionEvents.slice(-60),
+  }
+ }
+ retryTaskFlowNode(input:unknown){
+  this.owner();const q=fields(input,'flowId','nodeKey','failedOnly')
+  const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
+  const flow=flows.retryNode(id(q.flowId),id(q.nodeKey),{failedOnly:q.failedOnly===true})
+  this.ctx.cluskitUi.workers.wake()
+  return flow
+ }
+ approveTaskFlowNode(input:unknown){
+  this.owner();const q=fields(input,'flowId','nodeKey','expectedRevision','approvalDigest')
+  const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
+  const flow=flows.approveNode(id(q.flowId),id(q.nodeKey),{expectedRevision:revision(q.expectedRevision),approvalDigest:id(q.approvalDigest)})
+  this.ctx.cluskitUi.workers.wake()
+  return flow
+ }
+ excludeTaskFlowFailed(input:unknown){
+  this.owner();const q=fields(input,'flowId','nodeKey','excludedTargets')
+  const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
+  const excludedTargets=Array.isArray(q.excludedTargets)?q.excludedTargets.map(id):undefined
+  return flows.excludeFailedAndContinue(id(q.flowId),id(q.nodeKey),{...(excludedTargets?{excludedTargets}:{})})
+ }
+ pauseTaskFlow(input:unknown){
+  this.owner();const q=fields(input,'flowId')
+  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).pauseFlow(id(q.flowId))
+ }
+ resumeTaskFlow(input:unknown){
+  this.owner();const q=fields(input,'flowId')
+  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).resumeFlow(id(q.flowId))
+ }
+ cancelTaskFlow(input:unknown){
+  this.owner();const q=fields(input,'flowId')
+  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).cancelFlow(id(q.flowId))
+ }
+ activeUserWorksCount(input:unknown){
+  this.owner();const q=fields(input,'sessionId')
+  return this.ctx.cluskitDb.taskFlows?.countActiveUserWorks(id(q.sessionId))??{total:0,activeFlows:0,standaloneTasks:0}
+ }
 }
 export async function apply(ctx:Context){
+ // Metadata-only synchronous classifier for third-party MCP sync. It uses no tools and
+ // never changes the ordinary DSH session policy. Classifier failures are recorded by
+ // the gateway without rolling back the already-committed tools/list.
+ if(ctx.get('opsMcp')?.setDomainClassifier)ctx.opsMcp.setDomainClassifier(modelDomainClassifier(ctx))
+ const settings=new AssistantSettings(ctx.cluskitDb)
+ const permission=new AssistantPermissionService(Date.now,settings)
+ const sensing=new ExternalSensingService(Date.now,settings)
+ ctx.provide('assistantPermission',permission)
  const streams=assistantStreams(ctx.cluskitDb)
  ctx.effect(()=>()=>streams.close(),'Cluskit: close display streams')
  await installOpsContextPressureProjection(ctx)
  await ctx.sessionProjections.register(assistantTimelineProjection)
+ enableExtendedKinds()
  const cards=ctx.get('actionCards')?installOpsCards(ctx):undefined
  if(ctx.get('opsMcp')&&ctx.get('cluskitLedger'))installMcpPlanning(ctx,cards)
  const host=installOpsUiHost(ctx,cards?{onDisplayBound:sessionId=>cards.rebuild(sessionId)}:{})
  installDesktopLifecycle(ctx,host)
- ctx.provide('cluskitUi',{...host,relay:installAiRelay(ctx),actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology)})
+ ctx.provide('cluskitUi',{...host,relay:installAiRelay(ctx),actions:installAssistantActions(ctx,()=>host.workers.wake()),sources:installAssistantSources(ctx,sensing),admitAttachments:q=>resolveAssistantAttachments(ctx,q),policySettings:installPolicySettings(ctx),...(cards?{cards}:{}),dock:new DockDataService(ctx.cluskitDb,ctx.get('cluskitOps'),ctx.get('cluskitLedger')?.topology),permission,sensing})
  ctx.typert.register({package:pkg,face:'host',schemas:[],model:{objects:[],services:[],events:[]},invocations:[...settingsBackupInvocations,...methods.map((method):InvocationDescriptor=>({
   id:pkg+'#'+uiNamespace+'/'+method,service:'cluskitUiRemote',namespace:uiNamespace,method,invocation:{kind:'direct'},
   parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec,
  }))]})
  await registerSettingsBackup(ctx)
  await ctx.plugin(OpsUiRemote)
+}
+
+function parseQuote(value:unknown):import('./cluster-scope.ts').ReplyToTarget{
+ const q=fields(value,'quoteMessageId','quoteTier','quoteExcerpt','questionId','taskId','connectionId','clusterScope','targetRefs')
+ if(q.quoteTier!==1&&q.quoteTier!==2)throw Error('invalid_quote_tier')
+ return {quoteTier:q.quoteTier,quoteMessageId:id(q.quoteMessageId),
+  ...typeof q.quoteExcerpt==='string'?{quoteExcerpt:q.quoteExcerpt.slice(0,120)}:{},
+  ...q.questionId?{questionId:id(q.questionId)}:{},...q.taskId?{taskId:id(q.taskId)}:{},
+  ...q.clusterScope?{clusterScope:id(q.clusterScope)}:{},...q.connectionId?{connectionId:id(q.connectionId)}:{},
+  ...Array.isArray(q.targetRefs)?{targetRefs:q.targetRefs.map(id)}:{}}
 }

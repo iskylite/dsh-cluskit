@@ -42,8 +42,7 @@ function preview(f:Fixture,id:string,kind:'online'|'compensate'='online'){
 }
 function approve(f:Fixture,id:string,p:ReturnType<typeof preview>){
  const q={sessionId:'owner-session',servingPlanId:id,domainPreviewId:p.domainPreviewId,decision:'approve' as const}
- expect(f.service.approve({...q,requestKey:'approve-1:'+p.domainPreviewId,confirmationPhase:1})).toMatchObject({decision:'confirm_required'})
- expect(f.service.approve({...q,requestKey:'approve-2:'+p.domainPreviewId,confirmationPhase:2})).toMatchObject({decision:'approve'})
+ expect(f.service.approve({...q,requestKey:'approve-once:'+p.domainPreviewId,confirmationPhase:1})).toMatchObject({decision:'approve'})
 }
 function finalizeRequest(f:Fixture,id:string,key:string,s=f.status(id)){
  const c=s.completion!;return {...c.ownerCAS,sessionId:'owner-session',servingPlanId:id,expectedGeneration:c.expectedGeneration,expectedRevision:c.expectedRevision,expectedPlanRevision:c.expectedPlanRevision,requestKey:key}

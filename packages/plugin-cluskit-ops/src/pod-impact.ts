@@ -54,7 +54,7 @@ export function podCoverageIn(d:CoverageTx,q:ReadTarget,now:number,own?:{taskId:
  // Only review a same-cell transition from passed to stale; an unknown,
  // missing, group-scoped or substituted original is not a precise subset.
  function axis(old:unknown,live:Denominator){
-  if(live.state!=='available'||!Array.isArray(old)||!old.length||old.length!==live.total||
+  if(live.state!=='available'||!Array.isArray(old)||!old.length||
      old.length!==live.cells.length)return
   const cells:CellRef[]=[]
   for(const [i,c] of live.cells.entries()){
@@ -69,7 +69,7 @@ export function podCoverageIn(d:CoverageTx,q:ReadTarget,now:number,own?:{taskId:
    cells.push({stepName:c.stepName,targetRef:c.targetRef})
   }
   return {signed:{state:'available',total:old.length,passed:old.length,cells:old},
-   review:{total:old.length,passed:live.passed,cells}}
+   review:{total:old.length,passed:live.cells.filter(c=>c.passed).length,cells}}
  }
  const required=axis(base.required,report.required),planned=axis(base.planned,report.planned)
  if(!required||!planned||!required.review.cells.length&&!planned.review.cells.length||

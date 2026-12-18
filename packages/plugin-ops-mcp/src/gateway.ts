@@ -12,20 +12,32 @@ export {discoveryArgs} from './discovery.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'getRuntimeState'>&Pick<OpsStore,'actionAuthority'>
 export interface ConnectionRef{connectionId:string;revision:number}
 export interface ToolRef extends ConnectionRef{toolName:string;digest:string}
-export interface ExposedTool extends ToolRef{risk:McpRisk;mode:'read_only'|'confirmed';requireConfirmation:boolean;epoch:number;semanticKey:string;publicName:string;description:string;inputSchema:Record<string,unknown>}
+export type AdapterProfile='cluskit2'|'generic'
+export type McpDomain='discovery'|'configuration'|'benchmark'|'incident'|'delivery'|'general'
+export type DomainSource='builtin'|'heuristic'|'ai_sync'|'manual'|'unclassified'
+export type ClassifyMode='rules_and_ai'|'rules_only'|'ai_unclassified_only'
+export interface AdapterEvidence {version:1;detectedAt:number;matchedBy:string[];serverName:string|null;serverVersion:string|null;toolSignals:string[];resourceTemplateSignals:string[];progressiveDomains?:{tool:'clus_domains';count:number;fetchedAt:number}}
+export interface DomainClassifyTool {toolName:string;description:string;inputSchemaKeys:string[];annotations:{readOnlyHint:boolean|null;destructiveHint:boolean|null}}
+export interface DomainClassifyRequest {connectionId:string;connectionName:string;mode:ClassifyMode;tools:DomainClassifyTool[]}
+export interface DomainClassifySuggestion {toolName:string;suggestedDomain:McpDomain;summaryZh:string;confidence:number|null;riskGuess:'read'|'write'|'destructive'|null}
+export type DomainClassifier=(request:DomainClassifyRequest,signal:AbortSignal)=>Promise<unknown>
+export interface SyncToolsOptions {classifyMode?:ClassifyMode;classifier?:DomainClassifier;signal?:AbortSignal}
+export interface DomainClassifyErrorPayload {category:string;statusCode:number|null;model:string|null;provider:string|null;endpoint:string|null;durationMs:number;requestId:string;toolCount:number;rawError:string;suggestion:string;mode:ClassifyMode;connectionId:string;connectionName:string;toolNames:string[];errorId:string;createdAt:number;rawOutput?:string;schemaPath?:string}
+export interface DomainClassifyOutcome {mode:ClassifyMode;state:'completed'|'partial'|'failed'|'skipped';reason?:string;classified:number;failed:number;toolCount:number;errors:DomainClassifyErrorPayload[]}
+export interface ExposedTool extends ToolRef{risk:McpRisk;mode:'read_only'|'confirmed';requireConfirmation:boolean;epoch:number;semanticKey:string;publicName:string;description:string;inputSchema:Record<string,unknown>;readOnlyHint?:boolean|null;destructiveHint?:boolean|null;domainTag?:McpDomain;domainSource?:DomainSource;aiSummaryZh?:string|null;sharedBase?:boolean}
 export interface PreparedBenchmarkMcpAction {readonly validateIn:ActionPreparedValidator;start(permit:ActionStartPermit):Promise<{data:Record<string,unknown>;isError?:boolean}>}
 export interface PreparedCancelMcpAction {readonly original:ActionOriginalKey;readonly validateIn:ActionCancelValidator;start(permit:ActionCancelPermit):Promise<{data:Record<string,unknown>;isError?:boolean}>;close?():Promise<void>}
 export interface PreparedMcpAction {readonly frozen:FrozenAction;readonly validateIn:ActionPreparedValidator;start(permit:ActionStartPermit):Promise<ActionObservation>}
 export interface McpActionAdapter extends ActionBindingAdapter {readonly kind:'manual_sync_mcp';validateArgumentsIn(tx:Parameters<ActionBindingAdapter['validateBindingIn']>[0],definition:ActionBindingDefinition,args:FrozenAction['args'],snapshot:ActionTargetSnapshot):void;prepare(frozen:FrozenAction,signal?:AbortSignal):Promise<PreparedMcpAction>;lookup(original:ActionOriginalKey,signal?:AbortSignal):Promise<ActionObservation>}
-export interface SaveConnection{connectionId?:string;revision?:number;name:string;config:unknown;previewDigest:string;secrets?:Record<string,string>}
+export interface SaveConnection{connectionId?:string;revision?:number;name:string;config:unknown;previewDigest:string;secrets?:Record<string,string>;clusterScope?:string}
 export interface SemanticReview extends ToolRef {sessionId:string;expectedBindingRevision:number;requestKey:string;bindingId?:string;expectedRevision:number;effect:'read'|'device_write';action:string;targetField?:string;risk?:'write'|'destructive'}
-export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:McpToolMode}
+export interface ToolScope extends ToolRef{authorized:boolean;ordinary:boolean;mode?:McpToolMode;domainTag?:McpDomain;sharedBase?:boolean;summaryZh?:string}
 export interface ConfirmationPrompt {risk:McpRisk; connectionName:string; toolName:string; endpoint:string; argumentsJson:string; phase:1|2}
 export type ConfirmCall=(prompt:Readonly<ConfirmationPrompt>,signal:AbortSignal)=>Promise<boolean>
 export interface Receipt{callId:string;preview:string;truncated:boolean}
 type CatalogTool=Awaited<ReturnType<Client['listTools']>>['tools'][number]
 type OriginalLogSelector={id:string;generation:string;sequence:number;benchmark:string;item:number;step:number;nodes:string[];group?:number;pair?:string[];deviceIndex?:string}
-interface Pool {progress:CheckProgress;identity?:{name:string;version:string};revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean}
+interface Pool {progress:CheckProgress;identity?:{name:string;version:string};revision:number;stop:AbortController;values:Record<string,string>;client:Promise<Client>;catalogVersion:number;refreshing:boolean;adapterTemplates?:string[];adapterTemplatesProbed?:boolean}
 const resetGrant='authorized=0,authorized_digest=NULL,authorized_mode=NULL,authorized_at_revision=NULL,expose_to_normal_session=0,authorization_epoch=authorization_epoch+1'
 const noSession='@owner-debug'
 const rowRisk=(name:string,row:{read_only_hint?:unknown;destructive_hint?:unknown})=>
@@ -154,10 +166,159 @@ function assertManualTargetArgs(mapping:{kind:'object_refs'|'node_addresses';fie
  if(!Array.isArray(actual)||actual.some(x=>typeof x!=='string')||canonical([...actual].sort())!==canonical(targets.map(t=>t.objectRef).sort()))return fail('action_target_arguments_mismatch')
 }
 function retryableCheckError(e:unknown,progress:CheckProgress|undefined,aborted:boolean){
- if(aborted||progress?.exitCode!==undefined||progress?.httpStatus)return false
- if(progress?.systemCode&&progress.systemCode!=='ECONNRESET')return false
- const code=diagnostic(e,{}).code
- return code==='transport_closed'||code==='ssh_transport_closed'||/^ssh_transport_failed:(?:ECONNRESET|EPIPE|client-socket|protocol|handshake)$/.test(code)
+  if(aborted||progress?.exitCode!==undefined||progress?.httpStatus)return false
+  if(progress?.systemCode&&progress.systemCode!=='ECONNRESET')return false
+  const code=diagnostic(e,{}).code
+  return code==='transport_closed'||code==='ssh_transport_closed'||/^ssh_transport_failed:(?:ECONNRESET|EPIPE|client-socket|protocol|handshake)$/.test(code)
+}
+
+export const INTERNAL_LEDGER_TOOLS=[
+ {name:'cluskit_ledger_query_assets',description:'查询统一资源台账（只读）：按关键词、资产类型或生命周期筛选节点、POD、机柜等资产事实。'},
+ {name:'cluskit_ledger_query_config',description:'查询本地配置实测缓存与差异（只读）：读取节点最近一次配置观测缓存。'},
+ {name:'cluskit_ledger_query_topology',description:'查询集群物理与逻辑拓扑（只读）：返回资产之间的位置、归属与依赖关系。'},
+ {name:'cluskit_ops_list_recent_tasks',description:'查看最近运维任务结论与报告（只读）：返回最近任务的状态、原因与更新时间。'},
+] as const
+export type InternalLedgerToolName=typeof INTERNAL_LEDGER_TOOLS[number]['name']
+export interface InternalLedgerToolStatus{name:InternalLedgerToolName;description:string;enabled:boolean;readOnly:true}
+const internalLedgerToolNames=new Set<string>(INTERNAL_LEDGER_TOOLS.map(item=>item.name))
+function parseToolResultValue(raw:unknown):unknown{
+ if(!object(raw))return raw
+ if(raw.structuredContent!==undefined)return raw.structuredContent
+ if(Array.isArray(raw.content)){
+  for(const part of raw.content){
+   if(object(part)&&typeof part.text==='string'){
+    try{return JSON.parse(part.text)}catch{return part.text}
+   }
+  }
+ }
+ return raw
+}
+function normalizeRuncCases(raw:unknown){
+ const value=parseToolResultValue(raw)
+ const items=Array.isArray(value)?value:object(value)&&Array.isArray(value.cases)?value.cases:object(value)&&Array.isArray(value.items)?value.items:[]
+ return items.slice(0,200).flatMap((item,index)=>{
+  if(!object(item))return []
+  const caseId=String(item.caseId??item.case_id??item.case_name??item.caseName??item.name??item.id??('case-'+(index+1)))
+  const name=String(item.name??item.title??item.caseName??caseId)
+  const kind=typeof item.kind==='string'?item.kind:typeof item.type==='string'?item.type:/train|megatron|llama/i.test(caseId)?'training':'inference'
+  return [{caseId,name,description:String(item.description??item.summary??''),kind,
+   image:typeof item.image==='string'?item.image:typeof item.image_ref==='string'?item.image_ref:null,
+   modelPath:typeof item.modelPath==='string'?item.modelPath:typeof item.model_path==='string'?item.model_path:null,
+   cards:typeof item.cards==='number'?item.cards:typeof item.card_count==='number'?item.card_count:null,
+   dryRunSupported:item.dryRunSupported!==false}]
+ })
+}
+const domainTagList:readonly McpDomain[]=['discovery','configuration','benchmark','incident','delivery','general']
+const domainTagSet=new Set<string>(domainTagList)
+const sharedBaseNames=new Set(['cluset','ping','pping','check','nhc','run','copy'])
+const builtinPurposes=new Map<string,string>([
+ ['cluset','展开、折叠或统计节点集合'],['bench_list','列出基准测试方案'],['bench_save','保存基准测试配置'],
+ ['clusops_ac','控制设备交流电源'],['clusops_query','查询调度状态、作业与故障'],['clusops_recovery','更新节点状态或恢复故障节点'],
+ ['clussoft_channels','添加或移除软件通道'],['clussoft_packages','安装或卸载软件包及通道内容'],['clussoft_query','查询软件包、通道和分组'],
+ ['clussoft_sync_ledger','同步软件安装台账'],['cluster_deploy','安装或迁移集群管理程序'],
+ ['config_node','采集或检查节点配置，可写回基线'],['copy','分发或取回文件'],['exec_control','取消执行或发布任务文件'],
+ ['exec_query','查询执行状态和输出'],['local_probe','运行本机探测'],['oob_control','控制带外电源或启动设备'],
+ ['ping','检查网络和 SSH 连通性'],['run','通过指定通道执行命令'],['runc_asset_manage','导入、登记或同步镜像和模型'],
+ ['runc_asset_remove','删除或清理镜像和模型'],['runc_case_register','登记容器测试用例'],['runc_control','取消或清理容器任务'],
+ ['runc_exec','运行容器任务或容器内命令'],['runc_image_query','查询容器镜像'],['runc_model_query','查询模型信息'],
+ ['runc_query','查询容器任务、日志、结果和用例'],['save','保存带外管理或数据服务连接配置'],
+ ['setpwd','更改系统或带外账户密码'],['setssh','配置 SSH 密钥访问'],['show_topo','查看集群拓扑'],
+ ['config_gather','采集配置数据'],['config_check','检查配置基线'],['config_update','更新设备配置'],
+ ['system_setup','设置系统服务'],['show_baseline','查看配置基线'],['bench_run','启动基准测试'],
+ ['bench_info','查询基准测试信息'],['clusops_online','节点上线'],['clusops_offline','节点下线'],
+ ['nhc','检查节点健康状态'],['discover','发现设备并读取资产信息'],['task_status','查询任务状态'],
+ ['task_stream','查看任务实时输出'],['task_list','列出任务'],['task_artifacts','读取任务产物'],
+ ['task_recover','回放任务事件'],['task_topo','查看任务拓扑'],['task_cancel','取消任务'],
+ ['skill_list','列出技能'],['skill_get','查看技能详情'],['skill_read_file','读取技能文件'],
+ ['clus_domains','列出工具域'],['clus_search_tools','搜索工具'],['clus_tool_schema','查看工具参数定义'],
+ ['clus_enable_domain','启用工具域'],['clus_call_readonly','调用只读工具'],['clus_call_action','执行工具操作'],
+])
+function isSharedBaseTool(name:string){
+ if(name==='setssh'||name==='setpwd')return false
+ return sharedBaseNames.has(name)||name.startsWith('star_')||name.startsWith('tree_')
+}
+function builtinDomainTag(name:string):McpDomain{
+ if(/^discover/.test(name))return 'discovery'
+ if(/^(?:nhc|health)(?:_|$)/.test(name))return 'incident'
+ if(/^(?:bench_|runc_)/.test(name))return 'benchmark'
+ if(/^serving_/.test(name)||name==='clusops_online'||name==='clusops_offline')return 'delivery'
+ if(name==='setssh'||name==='setpwd')return 'configuration'
+ if(isSharedBaseTool(name))return 'configuration'
+ if(/^(?:config_|gather_|check_|update_|system_setup$|show_baseline$|oob_|cluster_deploy$|show_topo$|exec_control$|exec_query$|local_probe$|save$)/.test(name))return 'configuration'
+ return 'general'
+}
+function heuristicDomainTag(name:string):McpDomain|null{
+ if(/^discover/.test(name))return 'discovery'
+ if(/^config/.test(name))return 'configuration'
+ if(/^bench/.test(name))return 'benchmark'
+ if(/^(?:nhc|health)/.test(name))return 'incident'
+ if(/^serving_/.test(name))return 'delivery'
+ return null
+}
+function builtinSummaryZh(name:string){return builtinPurposes.get(name)??('Cluskit2 内置工具 '+name)}
+function detectAdapterProfile(serverName:string|undefined,serverVersion:string|undefined,toolNames:readonly string[],templates:readonly string[]){
+ const name=typeof serverName==='string'?serverName:''
+ const matchedBy:string[]=[],toolSignals:string[]=[]
+ if(name&&/^(?:clusmcp|cluskit)/i.test(name))matchedBy.push('serverInfo.name')
+ const hasMeta=toolNames.includes('clus_domains')||toolNames.includes('task_status')
+ const ops=['discover','config_update','bench_run'].filter(n=>toolNames.includes(n))
+ if(hasMeta&&ops.length){toolSignals.push(...ops);matchedBy.push('tools')}
+ const templateSignals=templates.filter(t=>t.includes('cluskit://tasks/'))
+ if(templateSignals.length)matchedBy.push('resourceTemplates')
+ const profile:AdapterProfile=matchedBy.length?'cluskit2':'generic'
+ const evidence:AdapterEvidence={version:1,detectedAt:Date.now(),matchedBy,serverName:name||null,serverVersion:serverVersion??null,toolSignals,resourceTemplateSignals:templateSignals}
+ return {profile,evidence}
+}
+function clusterScopeValue(raw:unknown){
+ if(typeof raw!=='string')return fail('invalid_cluster_scope')
+ const value=raw.trim()
+ if(!value||value.length>64||/[\x00-\x1f\x7f]/u.test(value))fail('invalid_cluster_scope')
+ return value
+}
+function safeDiagText(text:string,values:Record<string,string>,max=16000){
+ let s=String(text)
+ try{s=String(scrub(s,values))}catch{}
+ s=s.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/gi,'[REDACTED]')
+  .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+(?::[^/\s@]*)?@/gi,'$1[REDACTED]@')
+  .replace(/\b(authorization)\s*[:=]\s*(?:bearer\s+)?[^\s,;]+/gi,'$1: [REDACTED]')
+  .replace(/\b(bearer)\s+[A-Za-z0-9._~+\/-]{6,}=*/gi,'$1 [REDACTED]')
+  .replace(/(\b(?:pass(?:word|wd)|token|api[_-]?key|secret)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,'$1[REDACTED]')
+  .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{12,}\b/g,'[REDACTED]')
+  .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,' ')
+ return cap(s,max).text
+}
+function safeEndpointText(raw:unknown,values:Record<string,string>){
+ if(typeof raw!=='string'||!raw)return null
+ const stripped=raw.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i,'$1').replace(/[?#].*$/,'')
+ return safeDiagText(stripped,values,300)
+}
+function classifyFailureCategory(statusCode:number|null,provided:unknown,code:unknown){
+ if(typeof provided==='string'&&provided)return safeDiagText(provided,{},60)
+ if(statusCode===429)return 'rate_limit'
+ if(statusCode===401||statusCode===403)return 'auth'
+ if(statusCode===404)return 'not_found'
+ if(statusCode===408||statusCode===504)return 'timeout'
+ if(statusCode&&statusCode>=500)return 'server'
+ const c=typeof code==='string'?code:''
+ if(c==='schema')return 'schema'
+ if(/timeout|abort/i.test(c))return 'timeout'
+ if(/model.*(?:unavailable|not.?configured)|no.?model|model_unavailable/i.test(c))return 'model_unavailable'
+ return 'classify_failed'
+}
+function classifySuggestion(category:string,statusCode:number|null){
+ switch(category){
+  case 'rate_limit':return '模型请求被限流（HTTP 429），请稍后重试或检查 Provider 配额。'
+  case 'auth':return '模型鉴权失败，请检查 Provider 的 API Key 与权限配置。'
+  case 'timeout':return '模型响应超时（单批 8 秒），可稍后重试或切换更快的协调模型。'
+  case 'schema':return '模型输出未通过 JSON 结构校验，可重试或更换模型。'
+  case 'model_unavailable':return '请先在 设置 → 模型与并发策略 配置主助手协调模型。'
+  case 'not_found':return '模型或接口地址不存在，请核对 Provider / Model / Endpoint 配置。'
+  case 'server':return '模型服务端错误，请稍后重试并查看 Provider 状态。'
+  default:return statusCode?'请查看原始报错与状态码，检查模型配置后重试。':'请查看原始报错，检查模型配置后重试。'
+ }
+}
+function classifySchemaError(message:string,rawOutput?:string,schemaPath?:string){
+ return Object.assign(new Error(message),{category:'schema',...(rawOutput===undefined?{}:{rawOutput}),...(schemaPath===undefined?{}:{schemaPath})})
 }
 
 export class Gateway {
@@ -169,8 +330,30 @@ export class Gateway {
  private providerIdentities=new Map<string,{revision:number;name:string;version:string}>()
  private observers=new Set<()=>void>()
  private busy=new Set<string>()
+ private managedScopes=new Map<string,Set<string>>()
+ private syncLocks=new Set<string>()
+ private domainClassifier:DomainClassifier|undefined
  private stopped=false
- constructor(private db:Store,private home:string){}
+ constructor(private db:Store,private home:string){
+   this.backfillLegacyCluskit2()
+ }
+ /** 升级自 V1 的存量 Cluskit2-MCP 连接，即使当时远端暂未重连，也依据已同步工具清单离线补齐识别与 shared_base 标记。 */
+ private backfillLegacyCluskit2(){
+   try{
+     this.db.writeTx(d=>{
+       const rows=d.prepare("SELECT id,name,display_name FROM mcp_connections WHERE adapter_profile='generic' AND adapter_evidence_json IS NULL").all()
+       for(const row of rows){
+         const id=String(row.id)
+         const tools=d.prepare("SELECT tool_name FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed'").all(id).map(r=>String(r.tool_name))
+         if(!tools.length)continue
+         const detection=detectAdapterProfile(undefined,undefined,tools,[])
+         if(detection.profile!=='cluskit2')continue
+         d.prepare("UPDATE mcp_connections SET adapter_profile='cluskit2',adapter_evidence_json=? WHERE id=? AND adapter_profile='generic'").run(JSON.stringify(detection.evidence),id)
+         this.applyRuleClassificationIn(d,id,'cluskit2')
+       }
+     })
+   }catch{/* Best-effort backfill: ignore on read-only or unmigrated handles. */}
+ }
  onChanged(cb:()=>void){this.observers.add(cb);return ()=>{this.observers.delete(cb)}}
  private changed(){for(const f of this.observers)f()}
  private usable(){if(this.stopped)fail('gateway_closed');if(this.db.getRuntimeState().recovery_quarantine!==0)fail('quarantine_active')}
@@ -180,16 +363,11 @@ export class Gateway {
    return row
  }
  readonly toolDiagnostics=new Map<string,string>()
- private reviewedRiskIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],q:ToolRef,hint:McpRisk):McpRisk{
-   // A stale or ambiguous write binding may restrict, never reopen, generic transport.
-   const write=d.prepare(`SELECT json_extract(b.definition_json,'$.risk') AS risk FROM action_binding_heads h
-     JOIN action_bindings b ON b.binding_id=h.binding_id AND b.version=h.version
-     WHERE h.enabled=1 AND json_extract(b.definition_json,'$.effect')='device_write'
-     AND json_extract(b.definition_json,'$.connectionId')=? AND json_extract(b.definition_json,'$.connectionRevision')=?
-     AND json_extract(b.definition_json,'$.toolName')=? AND json_extract(b.definition_json,'$.toolDigest')=?
-     ORDER BY risk LIMIT 1`).get(q.connectionId,q.revision,q.toolName,q.digest)
-   if(write)return write.risk==='destructive'?'destructive':'write'
-   return this.db.actionAuthority?.semanticForToolIn(d,q)?.effect==='read'?'read':hint
+ private reviewedRiskIn(_d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],_q:ToolRef,hint:McpRisk):McpRisk{
+   // V2: action_bindings are an optional action-adoption layer, never a second
+   // gate for ordinary MCP tool use. Risk comes from the synced tool's own
+   // annotations (riskTier); an absent readOnlyHint stays a conservative write.
+   return hint
  }
  private row(q:ToolRef){
    const c=this.conn(q.connectionId,q.revision)
@@ -266,6 +444,7 @@ export class Gateway {
    const id=input.connectionId??randomUUID(),now=Date.now();validId(id)
    const old=input.connectionId?this.conn(id,input.revision):undefined
    if(old&&!Number.isSafeInteger(input.revision))fail('revision_conflict')
+   const clusterScope=input.clusterScope===undefined?(old?String(old.cluster_scope??'default'):'default'):clusterScopeValue(input.clusterScope)
    // Preserve local credential values only when editing that exact endpoint/config. Never carry a password to a newly targeted host.
    const same=old&&canonical(JSON.parse(String(old.config_json)))===canonical(config)
    const secret=validateStoredSecrets(config,{...(same?unseal(this.home,id,old.secrets_ciphertext):{}),...input.secrets})
@@ -279,13 +458,25 @@ export class Gateway {
        guardNativeRevision(d,id,revision-1)
      }
      const label=saveConnectionIdentity(d,id,input.name)
-     if(!old)d.prepare('INSERT INTO mcp_connections(id,name,display_name,public_slug,transport,config_json,secrets_ciphertext,env_allowlist_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,label.name,label.displayName,label.slug,config.transport,canonical(config),blob,JSON.stringify(env),now,now)
+     if(!old)d.prepare('INSERT INTO mcp_connections(id,name,display_name,public_slug,transport,config_json,secrets_ciphertext,env_allowlist_json,created_at,updated_at,cluster_scope) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,label.name,label.displayName,label.slug,config.transport,canonical(config),blob,JSON.stringify(env),now,now,clusterScope)
      else{
-       const ch=d.prepare("UPDATE mcp_connections SET name=?,display_name=?,public_slug=?,transport=?,config_json=?,secrets_ciphertext=?,env_allowlist_json=?,enabled=1,handshake_state='pending',last_handshake_at=NULL,expose_to_normal_session=0,revision=?,updated_at=? WHERE id=? AND revision=?").run(label.name,label.displayName,label.slug,config.transport,canonical(config),blob,JSON.stringify(env),revision,now,id,Number(old.revision))
-       if(!ch.changes)fail('revision_conflict')
-       d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=?').run(id)
+       const hasNewSecrets=!!input.secrets&&Object.values(input.secrets).some(v=>v!==undefined&&v!=='')
+       const recheckNeeded=!same||hasNewSecrets
+       const ch=recheckNeeded
+         ?d.prepare("UPDATE mcp_connections SET name=?,display_name=?,public_slug=?,transport=?,config_json=?,secrets_ciphertext=?,env_allowlist_json=?,enabled=1,handshake_state='pending',last_handshake_at=NULL,expose_to_normal_session=0,cluster_scope=?,revision=?,updated_at=? WHERE id=? AND revision=?").run(label.name,label.displayName,label.slug,config.transport,canonical(config),blob,JSON.stringify(env),clusterScope,revision,now,id,Number(old.revision))
+         :d.prepare("UPDATE mcp_connections SET name=?,display_name=?,public_slug=?,transport=?,config_json=?,secrets_ciphertext=?,env_allowlist_json=?,cluster_scope=?,revision=?,updated_at=? WHERE id=? AND revision=?").run(label.name,label.displayName,label.slug,config.transport,canonical(config),blob,JSON.stringify(env),clusterScope,revision,now,id,Number(old.revision))
+        if(!ch.changes)fail('revision_conflict')
+        if(!same)d.prepare("UPDATE mcp_connections SET adapter_profile='generic',adapter_evidence_json=NULL WHERE id=?").run(id)
+        if(recheckNeeded)d.prepare('UPDATE mcp_connection_tools SET '+resetGrant+' WHERE connection_id=?').run(id)
+        else d.prepare('UPDATE mcp_connection_tools SET authorized_at_revision=? WHERE connection_id=? AND authorized=1 AND authorized_at_revision=?').run(revision,id,Number(old.revision))
      }
    })
+   if(old&&same&&!(!!input.secrets&&Object.values(input.secrets).some(v=>v!==undefined&&v!==''))){
+     const pid=this.providerIdentities.get(id)
+     if(pid&&pid.revision===Number(old.revision))this.providerIdentities.set(id,{...pid,revision})
+   }else{
+     this.providerIdentities.delete(id)
+   }
    this.checkErrors.delete(id);void this.drop(id);this.changed();return {connectionId:id,revision}
  }
  setEnabled(q:ConnectionRef&{enabled:boolean}){
@@ -327,9 +518,17 @@ export class Gateway {
    return this.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY coalesce(display_name,name),id').all().map(c=>{
      const slots=Object.keys(unseal(this.home,String(c.id),c.secrets_ciphertext))
      const lastCheckError=this.checkErrors.get(String(c.id))
+     let adapterEvidence:unknown=null
+     if(typeof c.adapter_evidence_json==='string'){try{adapterEvidence=JSON.parse(c.adapter_evidence_json)}catch{/* corrupt legacy evidence stays visible as absent */}}
+     const classifyErrors=d.prepare('SELECT error_id,classify_mode,payload_json,created_at,resolved_at FROM mcp_domain_classify_errors WHERE connection_id=? ORDER BY created_at DESC,error_id DESC LIMIT 8').all(c.id!).map(r=>{
+       let payload:unknown=null
+       try{payload=JSON.parse(String(r.payload_json))}catch{/* stored payload is validated JSON; tolerate legacy corruption */}
+       return {errorId:String(r.error_id),mode:String(r.classify_mode),payload,createdAt:Number(r.created_at),resolvedAt:r.resolved_at===null?null:Number(r.resolved_at)}
+     })
      return {...(lastCheckError?{lastCheckError}:{}),connectionId:String(c.id),name:String(c.display_name??c.name),revision:Number(c.revision),config:JSON.parse(String(c.config_json)) as ConnectionConfig,enabled:c.enabled===1,exposeToNormalSession:c.expose_to_normal_session===1,handshakeState:String(c.handshake_state),
+       adapterProfile:(c.adapter_profile==='cluskit2'?'cluskit2':'generic') as AdapterProfile,clusterScope:String(c.cluster_scope??'default'),adapterEvidence,classifyErrors,
        hasPassword:slots.some(k=>k.endsWith('Password')),hasPrivateKey:slots.some(k=>k.endsWith('PrivateKey')),hasPassphrase:slots.some(k=>k.endsWith('Passphrase')),hasBearer:slots.includes('bearer'),
-       tools:d.prepare("SELECT t.*,p.display_summary,p.display_group FROM mcp_connection_tools t LEFT JOIN mcp_tool_display p USING(connection_id,tool_name,definition_digest) WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {...(r.display_summary?{display:{digest:String(r.definition_digest),summary:String(r.display_summary),group:String(r.display_group)}}:{}),semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1}})}
+       tools:d.prepare("SELECT t.*,p.display_summary,p.display_group FROM mcp_connection_tools t LEFT JOIN mcp_tool_display p USING(connection_id,tool_name,definition_digest) WHERE connection_id=? AND schema_error IS NOT 'tool_removed' ORDER BY tool_name").all(c.id!).map(r=>{let semantic:ReturnType<ActionAuthority['semanticForToolIn']>;try{semantic=this.db.actionAuthority?.semanticForToolIn(d,{connectionId:String(c.id),revision:Number(c.revision),toolName:String(r.tool_name),digest:String(r.definition_digest)})}catch{/* Unreviewed legacy definitions remain visible for owner review only. */}return {...(r.display_summary?{display:{digest:String(r.definition_digest),summary:String(r.display_summary),group:String(r.display_group)}}:{}),semanticEffect:semantic?.effect??null,semanticBinding:semantic?.bindingRef??null,toolName:String(r.tool_name),digest:String(r.definition_digest),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,schemaError:r.schema_error,authorized:r.authorized===1,mode:r.authorized_mode,ordinary:r.expose_to_normal_session===1,domainTag:String(r.domain_tag??'general'),domainSource:String(r.domain_source??'unclassified'),aiSummaryZh:r.ai_summary_zh===null||r.ai_summary_zh===undefined?null:String(r.ai_summary_zh),aiConfidence:r.ai_confidence===null||r.ai_confidence===undefined?null:Number(r.ai_confidence),classifiedDigest:r.classified_digest===null||r.classified_digest===undefined?null:String(r.classified_digest),schemaChangedSinceManual:r.schema_changed_since_manual===1,sharedBase:r.shared_base===1,sharedBaseSource:r.shared_base_source===null||r.shared_base_source===undefined?null:String(r.shared_base_source)}})}
    }))
  }
  /** An owner reviews the whole tool contract; no caller supplies Schemas or verified capabilities. */
@@ -390,7 +589,343 @@ export class Gateway {
   const result=authority.reviewBinding({sessionId:q.sessionId,expectedBindingRevision:q.expectedBindingRevision,requestKey:q.requestKey,expectedRevision:q.expectedRevision,...q.bindingId===undefined?{}:{bindingId:q.bindingId},definition:preview.definition})
   this.changed();return result
  }
- private async openCheck(q:ConnectionRef,sync:boolean){
+  private async probeAdapterTemplates(client:Client,pool:Pool,signal:AbortSignal){
+   if(pool.adapterTemplatesProbed)return pool.adapterTemplates??[]
+   pool.adapterTemplatesProbed=true
+   let out:string[]=[]
+   try{
+    if(client.getServerCapabilities()?.resources){
+     const response=await bounded(client.request({method:'resources/templates/list',params:{}},{signal,timeout:4000}),signal)
+     if(object(response)&&Array.isArray(response.resourceTemplates))out=response.resourceTemplates.slice(0,128).flatMap((entry:unknown)=>object(entry)&&typeof entry.uriTemplate==='string'?[cap(entry.uriTemplate,300).text]:[])
+    }
+   }catch{out=[]}
+   pool.adapterTemplates=out
+   return out
+  }
+  private async adapterDetection(client:Client,pool:Pool,signal:AbortSignal,toolNames?:readonly string[]){
+   const templates=await this.probeAdapterTemplates(client,pool,signal),info=client.getServerVersion()
+   const detection=detectAdapterProfile(info?.name,info?.version,toolNames??[],templates)
+   return { ...detection, serverName:info?.name??null, serverVersion:info?.version??null }
+  }
+  private applyRuleClassificationIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],connectionId:string,profile:AdapterProfile){
+   const rows=d.prepare(`SELECT tool_name,definition_digest,domain_source,classified_digest,shared_base_source FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NULL`).all(connectionId) as Array<Record<string,unknown>>
+   let changed=false
+   for(const r of rows){
+    if(r.domain_source==='manual')continue
+    const name=String(r.tool_name),digest=String(r.definition_digest)
+    if(profile==='generic'&&r.shared_base_source==='builtin'){
+     d.prepare('UPDATE mcp_connection_tools SET shared_base=0,shared_base_source=NULL WHERE connection_id=? AND tool_name=? AND definition_digest=?').run(connectionId,name,digest)
+     changed=true
+    }
+    if(r.classified_digest===digest&&r.domain_source!=='unclassified')continue
+    if(profile==='cluskit2'){
+     const domain=builtinDomainTag(name),summary=builtinSummaryZh(name),shared=isSharedBaseTool(name)?1:0
+     const u=d.prepare(`UPDATE mcp_connection_tools SET domain_tag=?,domain_source='builtin',ai_summary_zh=?,ai_confidence=NULL,classified_digest=?,schema_changed_since_manual=0,shared_base=CASE WHEN shared_base_source='manual' THEN shared_base ELSE ? END,shared_base_source=CASE WHEN shared_base_source='manual' THEN shared_base_source WHEN ?=1 THEN 'builtin' ELSE NULL END WHERE connection_id=? AND tool_name=? AND definition_digest=?`).run(domain,summary,digest,shared,shared,connectionId,name,digest)
+     if(u.changes)changed=true
+    }else{
+     const domain=heuristicDomainTag(name)
+     if(domain){
+      const summary=builtinPurposes.get(name)??null
+      const u=d.prepare(`UPDATE mcp_connection_tools SET domain_tag=?,domain_source='heuristic',ai_summary_zh=?,ai_confidence=NULL,classified_digest=?,schema_changed_since_manual=0 WHERE connection_id=? AND tool_name=? AND definition_digest=?`).run(domain,summary,digest,connectionId,name,digest)
+      if(u.changes)changed=true
+     }else if(r.domain_source==='unclassified'||r.classified_digest!==digest){
+      const u=d.prepare(`UPDATE mcp_connection_tools SET domain_tag='general',domain_source='unclassified',ai_summary_zh=NULL,ai_confidence=NULL,classified_digest=NULL,schema_changed_since_manual=0 WHERE connection_id=? AND tool_name=? AND definition_digest=?`).run(connectionId,name,digest)
+      if(u.changes)changed=true
+     }
+    }
+   }
+   return changed
+  }
+  private classifyRowsIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],connectionId:string,mode:ClassifyMode){
+   const columns='tool_name,description,input_schema_json,definition_digest,read_only_hint,destructive_hint'
+   if(mode==='ai_unclassified_only')return d.prepare(`SELECT ${columns} FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NULL AND domain_source IS NOT 'manual' AND (domain_source='unclassified' OR (domain_source='ai_sync' AND ai_confidence IS NOT NULL AND ai_confidence < 0.65)) ORDER BY tool_name`).all(connectionId) as Array<Record<string,unknown>>
+   return d.prepare(`SELECT ${columns} FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NULL AND domain_source IS NOT 'manual' AND (domain_source='unclassified' OR classified_digest IS NOT definition_digest OR (domain_source='heuristic' AND ai_confidence IS NULL)) ORDER BY tool_name`).all(connectionId) as Array<Record<string,unknown>>
+  }
+  private classifyToolsFromRows(rows:Array<Record<string,unknown>>):DomainClassifyTool[]{
+   return rows.map(r=>{
+    let keys:string[]=[]
+    try{const schema=JSON.parse(String(r.input_schema_json));if(object(schema)&&object(schema.properties))keys=Object.keys(schema.properties).slice(0,64)}catch{/* invalid schemas are never classified */}
+    return {toolName:String(r.tool_name),description:cap(String(r.description??''),512).text,inputSchemaKeys:keys,
+     annotations:{readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1}}
+   })
+  }
+  private normalizeClassifyOutput(raw:unknown,batch:DomainClassifyTool[]):DomainClassifySuggestion[]{
+   let value=raw
+   if(typeof value==='string'){
+    const rawText=value
+    try{value=JSON.parse(rawText)}catch{throw classifySchemaError('模型返回不是合法 JSON',cap(rawText,8000).text,'$')}
+   }
+   if(object(value)){
+    if(Array.isArray(value.suggestions))value=value.suggestions
+    else if(Array.isArray(value.results))value=value.results
+    else if(Array.isArray(value.tools))value=value.tools
+   }
+   if(!Array.isArray(value)){
+    let dump:string
+    try{dump=typeof raw==='string'?raw:(JSON.stringify(raw)??String(raw))}catch{dump=String(raw)}
+    throw classifySchemaError('模型返回结构不是数组',cap(dump,8000).text,'$')
+   }
+   const names=new Set(batch.map(t=>t.toolName)),out:DomainClassifySuggestion[]=[]
+   for(let i=0;i<value.length;i++){
+    const item:unknown=value[i]
+    if(!object(item))throw classifySchemaError('模型返回项不是对象',undefined,'$['+i+']')
+    const toolName=typeof item.toolName==='string'?item.toolName:typeof item.name==='string'?item.name:typeof item.id==='string'?item.id:undefined
+    if(!toolName||!names.has(toolName))throw classifySchemaError('模型返回工具名不在本批范围内',undefined,'$['+i+'].toolName')
+    const domainRaw=item.suggestedDomain??item.domainTag??item.domain
+    if(typeof domainRaw!=='string'||!domainTagSet.has(domainRaw))throw classifySchemaError('模型返回的 suggestedDomain 非法',undefined,'$['+i+'].suggestedDomain')
+    const summaryRaw=item.summaryZh??item.summary??item.summary_zh
+    if(typeof summaryRaw!=='string'||!summaryRaw.trim())throw classifySchemaError('模型返回的 summaryZh 缺失',undefined,'$['+i+'].summaryZh')
+    let confidence:number|null=null
+    if(item.confidence!==undefined&&item.confidence!==null){
+     if(typeof item.confidence!=='number'||!Number.isFinite(item.confidence)||item.confidence<0||item.confidence>1)throw classifySchemaError('模型返回的 confidence 非法',undefined,'$['+i+'].confidence')
+     confidence=item.confidence
+    }
+    const riskGuess=item.riskGuess==='read'||item.riskGuess==='write'||item.riskGuess==='destructive'?item.riskGuess:null
+    out.push({toolName,suggestedDomain:domainRaw as McpDomain,summaryZh:cap(summaryRaw.trim(),240).text,confidence,riskGuess})
+   }
+   return out
+  }
+  private applyAiSuggestions(q:ConnectionRef,sent:Array<{toolName:string;digest:string}>,suggestions:DomainClassifySuggestion[]){
+   if(!suggestions.length)return 0
+   const byName=new Map(suggestions.map(item=>[item.toolName,item]))
+   return this.db.writeTx(d=>{
+    let count=0
+    for(const item of sent){
+     const suggestion=byName.get(item.toolName);if(!suggestion)continue
+     const row=d.prepare('SELECT definition_digest,domain_source FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,item.toolName)
+     if(!row||String(row.domain_source)==='manual'||String(row.definition_digest)!==item.digest)continue
+     const domain=suggestion.confidence!==null&&suggestion.confidence<0.65?'general':suggestion.suggestedDomain
+     const u=d.prepare(`UPDATE mcp_connection_tools SET domain_tag=?,domain_source='ai_sync',ai_summary_zh=?,ai_confidence=?,classified_digest=?,schema_changed_since_manual=0 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND domain_source IS NOT 'manual' AND EXISTS(SELECT 1 FROM mcp_connections c WHERE c.id=? AND c.revision=?)`).run(domain,suggestion.summaryZh,suggestion.confidence,item.digest,q.connectionId,item.toolName,item.digest,q.connectionId,q.revision)
+     count+=Number(u.changes)
+    }
+    return count
+   })
+  }
+  private resolveClassifyErrors(connectionId:string){
+   try{this.db.writeTx(d=>d.prepare('UPDATE mcp_domain_classify_errors SET resolved_at=? WHERE connection_id=? AND resolved_at IS NULL').run(Date.now(),connectionId))}catch{/* classification is best effort; sync stays committed */}
+  }
+  private recordClassifyFailure(q:ConnectionRef,connectionName:string,mode:ClassifyMode,toolCount:number,forcedCategory:string,e:unknown,values:Record<string,string>,started:number|undefined,toolNames:string[]):DomainClassifyErrorPayload{
+   const eo=object(e)?e:{}
+   const response=object(eo.response)?eo.response:{}
+   const statusRaw=[eo.statusCode,eo.status,eo.httpStatus,response.status].find(v=>typeof v==='number'&&Number.isFinite(v))
+   const statusCode=typeof statusRaw==='number'?statusRaw:null
+   const code=typeof eo.code==='string'||typeof eo.code==='number'?String(eo.code):null
+   const category=forcedCategory||classifyFailureCategory(statusCode,eo.category??eo.kind,code)
+   const rawErrorSource=e instanceof Error?e.message:typeof e==='string'?e:(()=>{try{return JSON.stringify(e)}catch{return String(e)}})()
+   const rawOutput=typeof eo.rawOutput==='string'?safeDiagText(eo.rawOutput,values,8000):undefined
+   const rawError=safeDiagText(rawOutput&&!rawErrorSource.includes(rawOutput)?rawErrorSource+'\n模型原始输出：'+rawOutput:rawErrorSource||'classification_failed',values,16000)
+   const duration=typeof eo.durationMs==='number'&&Number.isFinite(eo.durationMs)?eo.durationMs:Date.now()-(started??Date.now())
+   const errorId=randomUUID()
+   const requestIdRaw=typeof eo.requestId==='string'?eo.requestId:typeof eo.request_id==='string'?eo.request_id:undefined
+   const requestId=requestIdRaw?safeDiagText(requestIdRaw,values,200):errorId
+   const endpointRaw=eo.endpoint??eo.baseURL??eo.baseUrl??eo.url??response.url
+   const payload:DomainClassifyErrorPayload={category,statusCode,
+    model:typeof eo.model==='string'?safeDiagText(eo.model,values,200):null,
+    provider:typeof eo.provider==='string'?safeDiagText(eo.provider,values,200):null,
+    endpoint:safeEndpointText(endpointRaw,values),
+    durationMs:Math.max(0,Math.round(duration)),requestId,toolCount,rawError,
+    suggestion:classifySuggestion(category,statusCode),mode,connectionId:q.connectionId,
+    connectionName:safeDiagText(connectionName,values,200),toolNames,errorId,createdAt:Date.now(),
+    ...(rawOutput!==undefined?{rawOutput}:{}),
+    ...(typeof eo.schemaPath==='string'?{schemaPath:safeDiagText(eo.schemaPath,values,300)}:{})}
+   try{this.db.writeTx(d=>d.prepare('INSERT INTO mcp_domain_classify_errors(error_id,connection_id,connection_revision,classify_mode,payload_json,created_at,resolved_at) VALUES(?,?,?,?,?,?,NULL)').run(errorId,q.connectionId,q.revision,mode,canonical(payload),payload.createdAt))}catch{/* connection may have been removed while the model was pending */}
+   return payload
+  }
+  setDomainClassifier(classifier:DomainClassifier|undefined){this.domainClassifier=classifier}
+  setManagedToolScope(sessionId:string,allowed:readonly string[]|null){
+   validId(sessionId)
+   if(allowed===null){if(this.managedScopes.delete(sessionId))this.changed();return}
+   if(!Array.isArray(allowed)||allowed.length>4096||allowed.some(name=>typeof name!=='string'||!name||name.length>300))fail('invalid_tool_scope')
+   this.managedScopes.set(sessionId,new Set(allowed));this.changed()
+  }
+  getManagedToolScope(sessionId:string){const value=this.managedScopes.get(sessionId);return value?[...value]:null}
+  saveToolDomain(q:ToolRef&{domainTag:McpDomain;summaryZh?:string;sharedBase?:boolean}){
+   this.usable();const r=this.row(q)
+   if(r.schema_error)fail('invalid_schema')
+   if(!domainTagSet.has(q.domainTag))fail('invalid_domain_tag')
+   if(q.summaryZh!==undefined&&(typeof q.summaryZh!=='string'||q.summaryZh.length>120||/[\x00-\x1f\x7f]/u.test(q.summaryZh)))fail('invalid_summary_zh')
+   this.db.writeTx(d=>{
+    const u=d.prepare(`UPDATE mcp_connection_tools SET domain_tag=?,domain_source='manual',ai_summary_zh=COALESCE(?,ai_summary_zh),ai_confidence=NULL,classified_digest=definition_digest,schema_changed_since_manual=0,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=?`).run(q.domainTag,q.summaryZh??null,q.connectionId,q.toolName,q.digest)
+    if(!u.changes)fail('revision_conflict')
+    if(q.sharedBase!==undefined)d.prepare('UPDATE mcp_connection_tools SET shared_base=?,shared_base_source=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=?').run(q.sharedBase?1:0,q.sharedBase?'manual':null,q.connectionId,q.toolName,q.digest)
+   })
+   this.changed();return {domainTag:q.domainTag,domainSource:'manual' as const,...(q.summaryZh!==undefined?{summaryZh:q.summaryZh}:{}),...(q.sharedBase!==undefined?{sharedBase:q.sharedBase}:{})}
+  }
+  private internalLedgerStateIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0]){
+   try{
+    const row=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('internal_ledger_tools')
+    if(row&&typeof row.value==='string'){
+     const parsed=JSON.parse(row.value)
+     if(object(parsed)&&!Array.isArray(parsed))return parsed as Record<string,unknown>
+    }
+   }catch{/* Table or JSON may be unavailable on legacy stores. */}
+   return {} as Record<string,unknown>
+  }
+  internalTools():{tools:InternalLedgerToolStatus[]}{
+   return this.db.readTx(d=>{
+    const state=this.internalLedgerStateIn(d)
+    return {tools:INTERNAL_LEDGER_TOOLS.map(item=>({...item,enabled:state[item.name]===true,readOnly:true as const}))}
+   })
+  }
+  saveInternalTools(input:unknown){
+   this.usable()
+   if(!object(input)||Array.isArray(input))fail('invalid_internal_tool_selection')
+   const raw=input as Record<string,unknown>
+   if(Object.keys(raw).some(key=>!internalLedgerToolNames.has(key))||Object.values(raw).some(value=>typeof value!=='boolean'))fail('invalid_internal_tool_selection')
+   this.db.writeTx(d=>{
+    const previous=this.internalLedgerStateIn(d),next:Record<string,boolean>={}
+    for(const item of INTERNAL_LEDGER_TOOLS)next[item.name]=typeof raw[item.name]==='boolean'?raw[item.name]===true:previous[item.name]===true
+    d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run('internal_ledger_tools',JSON.stringify(next))
+   })
+   this.changed()
+   return this.internalTools()
+  }
+  internalToolEnabled(name:string){return this.db.readTx(d=>this.internalLedgerStateIn(d)[name]===true)}
+  queryInternalLedgerTool(name:string,raw:unknown){
+   if(!internalLedgerToolNames.has(name))fail('unknown_internal_tool')
+   this.usable()
+   if(raw!==undefined&&(!object(raw)||Array.isArray(raw)))fail('invalid_internal_tool_arguments')
+   const q=(raw??{}) as Record<string,unknown>
+   const allow=(keys:string[])=>{if(Object.keys(q).some(key=>!keys.includes(key)))fail('invalid_internal_tool_arguments')}
+   const textValue=(value:unknown,fallback='',max=120):string=>{if(value===undefined)return fallback;if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f]/u.test(value))return fail('invalid_internal_tool_arguments');return value}
+   const limitValue=():number=>{if(q.limit===undefined)return 20;if(typeof q.limit!=='number'||!Number.isSafeInteger(q.limit)||q.limit<1||q.limit>50)return fail('invalid_internal_tool_arguments');return q.limit}
+   if(name==='cluskit_ledger_query_assets'){
+    allow(['query','kind','lifecycleState','limit'])
+    const query=textValue(q.query,'',120),kind=textValue(q.kind,'',32),lifecycle=textValue(q.lifecycleState,'',32),limit=limitValue()
+    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT object_ref,kind,display_name,lifecycle_state,health_state,manual_owner,manual_note,source_mode,updated_at FROM ops_assets
+     WHERE (?='' OR instr(lower(object_ref),lower(?))>0 OR instr(lower(display_name),lower(?))>0)
+       AND (?='' OR kind=?) AND (?='' OR lifecycle_state=?)
+     ORDER BY CASE kind WHEN 'node' THEN 0 WHEN 'pod' THEN 1 ELSE 2 END,display_name,object_ref LIMIT ?`).all(query,query,query,kind,kind,lifecycle,lifecycle,limit) as Array<Record<string,unknown>>).map(row=>({
+      objectRef:String(row.object_ref),kind:String(row.kind),displayName:String(row.display_name),lifecycleState:String(row.lifecycle_state),healthState:String(row.health_state),
+      manualOwner:row.manual_owner===null||row.manual_owner===undefined?null:String(row.manual_owner),manualNote:row.manual_note===null||row.manual_note===undefined?null:String(row.manual_note),
+      sourceMode:String(row.source_mode),updatedAt:Number(row.updated_at)}))}))
+   }
+   if(name==='cluskit_ledger_query_config'){
+    allow(['objectRef','source','limit'])
+    const objectRef=textValue(q.objectRef,'',250),source=textValue(q.source,'',32),limit=limitValue()
+    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT observation_id,object_ref,source,sampled_at,recorded_at,state,values_json FROM config_observations
+     WHERE (?='' OR object_ref=?) AND (?='' OR source=?)
+     ORDER BY sampled_at DESC,observation_id DESC LIMIT ?`).all(objectRef,objectRef,source,source,limit) as Array<Record<string,unknown>>).map(row=>{
+      let values:unknown={}
+      try{values=JSON.parse(String(row.values_json))}catch{values={}}
+      return {observationId:String(row.observation_id),objectRef:String(row.object_ref),source:String(row.source),sampledAt:Number(row.sampled_at),recordedAt:Number(row.recorded_at),state:String(row.state),values}
+    })}))
+   }
+   if(name==='cluskit_ledger_query_topology'){
+    allow(['relationCategory','objectRef','limit'])
+    const category=textValue(q.relationCategory,'',32),objectRef=textValue(q.objectRef,'',250),limit=limitValue()
+    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT r.relation_id,r.relation_category,r.relation_type,r.parent_ref,r.child_ref,r.metadata_json,r.updated_at,
+      p.display_name AS parent_name,c.display_name AS child_name
+      FROM asset_topology_relations r
+      LEFT JOIN ops_assets p ON p.object_ref=r.parent_ref
+      LEFT JOIN ops_assets c ON c.object_ref=r.child_ref
+      WHERE (?='' OR r.relation_category=?) AND (?='' OR r.parent_ref=? OR r.child_ref=?)
+      ORDER BY r.relation_category,r.parent_ref,r.child_ref LIMIT ?`).all(category,category,objectRef,objectRef,objectRef,limit) as Array<Record<string,unknown>>).map(row=>{
+      let metadata:unknown={}
+      try{metadata=JSON.parse(String(row.metadata_json))}catch{metadata={}}
+      return {relationId:String(row.relation_id),relationCategory:String(row.relation_category),relationType:String(row.relation_type),
+       parentRef:String(row.parent_ref),parentName:row.parent_name===null||row.parent_name===undefined?null:String(row.parent_name),
+       childRef:String(row.child_ref),childName:row.child_name===null||row.child_name===undefined?null:String(row.child_name),metadata,updatedAt:Number(row.updated_at)}
+     })}))
+   }
+   if(name==='cluskit_ops_list_recent_tasks'){
+    allow(['status','limit'])
+    const status=textValue(q.status,'',32),limit=limitValue()
+    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT id,session_id,task_kind,title,status,status_reason,control_intent,updated_at,created_at FROM tasks
+     WHERE (?='' OR status=?) ORDER BY updated_at DESC,id DESC LIMIT ?`).all(status,status,limit) as Array<Record<string,unknown>>).map(row=>({
+      taskId:String(row.id),sessionId:String(row.session_id),taskKind:String(row.task_kind),title:String(row.title),status:String(row.status),
+      statusReason:String(row.status_reason),controlIntent:String(row.control_intent),updatedAt:Number(row.updated_at),createdAt:Number(row.created_at)}))}))
+   }
+   return fail('unknown_internal_tool')
+  }
+  private runcConnection(q:Record<string,unknown>){
+   const requested=typeof q.connectionId==='string'&&q.connectionId.length>0&&q.connectionId.length<=250?q.connectionId:null
+   if(q.connectionId!==undefined&&!requested)return fail('invalid_mcp_request')
+   const id=requested??this.db.readTx(d=>(d.prepare("SELECT c.id FROM mcp_connections c JOIN mcp_connection_tools t ON t.connection_id=c.id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.tool_name IN ('runc_case_list','runc_exec') AND t.schema_error IS NULL ORDER BY CASE c.adapter_profile WHEN 'cluskit2' THEN 0 ELSE 1 END,c.updated_at DESC,c.id LIMIT 1").get() as {id?:unknown}|undefined)?.id)
+   if(typeof id!=='string')return fail('runc_case_list_unavailable')
+   const revision=q.revision===undefined?undefined:(typeof q.revision==='number'&&Number.isSafeInteger(q.revision)&&q.revision>0?q.revision:fail('invalid_mcp_request'))
+   const row=this.conn(id,revision)
+   if(row.enabled!==1||row.handshake_state!=='healthy')fail('connection_requires_sync')
+   return {connectionId:String(row.id),revision:Number(row.revision)}
+  }
+  private async callAdminReadTool(q:ConnectionRef,toolName:'runc_case_list'|'runc_exec',args:Record<string,unknown>,external?:AbortSignal){
+   this.usable()
+   const row=this.db.readTx(d=>d.prepare('SELECT input_schema_json,schema_error FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,toolName))
+   if(!row||row.schema_error)return fail(toolName==='runc_exec'?'runc_exec_unavailable':'runc_case_list_unavailable')
+   const signal=external?AbortSignal.any([external,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000)
+   const wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
+   await this.checkedCatalog(q,client,wire.signal,wire.values,toolName)
+   const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
+   if(result.isError===true)fail('MCP_TOOL_ERROR')
+   return scrub(result,wire.values)
+  }
+  async listRuncCases(q:{connectionId?:string;revision?:number}={},external?:AbortSignal){
+   if(!object(q))fail('invalid_mcp_request')
+   const raw=object(q)?q as Record<string,unknown>:{}
+   const keys=Object.keys(raw)
+   if(keys.some(key=>!['connectionId','revision'].includes(key)))fail('invalid_mcp_request')
+   const ref=this.runcConnection(raw)
+   const result=await this.callAdminReadTool(ref,'runc_case_list',{},external)
+   return {connectionId:ref.connectionId,revision:ref.revision,cases:normalizeRuncCases(result),raw:parseToolResultValue(result)}
+  }
+  async preflightRuncCase(q:{connectionId?:string;revision?:number;caseName?:string;args?:Record<string,unknown>}={},external?:AbortSignal){
+   if(!object(q))fail('invalid_mcp_request')
+   const raw=q as Record<string,unknown>,keys=Object.keys(raw)
+   if(keys.some(key=>!['connectionId','revision','caseName','args'].includes(key)))fail('invalid_mcp_request')
+   const ref=this.runcConnection(raw)
+   if(q.args!==undefined&&(!object(q.args)||Array.isArray(q.args)))fail('invalid_mcp_request')
+   if(q.caseName!==undefined&&(typeof q.caseName!=='string'||!q.caseName||q.caseName.length>160||/[ -]/u.test(q.caseName)))fail('invalid_mcp_request')
+   const args:Record<string,unknown>={...(q.args??{}),dry_run:true}
+   if(typeof q.caseName==='string'&&q.caseName)args.case_name=q.caseName
+   const result=await this.callAdminReadTool(ref,'runc_exec',args,external)
+   return {connectionId:ref.connectionId,revision:ref.revision,dryRun:true as const,caseName:typeof args.case_name==='string'?args.case_name:null,result:parseToolResultValue(result)}
+  }
+  private async probeProgressiveDomains(client:Client,q:ConnectionRef,values:Record<string,string>,signal:AbortSignal){
+   try{
+    const result=await bounded(client.request({method:'tools/call',params:{name:'clus_domains',arguments:{}}},{signal,timeout:4000}),signal)
+    const parsed=parseToolResultValue(scrub(result,values))
+    const count=Array.isArray(parsed)?parsed.length:object(parsed)&&Array.isArray(parsed.domains)?parsed.domains.length:0
+    return {tool:'clus_domains' as const,count,fetchedAt:Date.now()}
+   }catch{return null}
+  }
+  private async runDomainClassification(q:ConnectionRef,mode:ClassifyMode,options:SyncToolsOptions):Promise<DomainClassifyOutcome>{
+   try{
+    this.usable()
+    const connection=this.conn(q.connectionId,q.revision),name=String(connection.display_name??connection.name),profile=String(connection.adapter_profile??'generic')
+    const rows=this.db.readTx(d=>this.classifyRowsIn(d,q.connectionId,mode))
+    if(mode==='rules_and_ai'&&profile==='cluskit2'){
+     this.resolveClassifyErrors(q.connectionId)
+     return {mode,state:'skipped',reason:'builtin_profile',classified:0,failed:0,toolCount:rows.length,errors:[]}
+    }
+    if(!rows.length)return {mode,state:'skipped',reason:'no_candidates',classified:0,failed:0,toolCount:0,errors:[]}
+    let values:Record<string,string>={};try{values=this.values(q).values}catch{/* scrubbing still uses syntactically redacted output */}
+    const classifier=options.classifier??this.domainClassifier
+    if(!classifier){
+     const payload=this.recordClassifyFailure(q,name,mode,rows.length,'model_unavailable',Object.assign(new Error('model_unavailable'),{category:'model_unavailable',code:'model_unavailable'}),values,undefined,rows.map(r=>String(r.tool_name)))
+     return {mode,state:'failed',reason:'model_unavailable',classified:0,failed:rows.length,toolCount:rows.length,errors:[payload]}
+    }
+    let classified=0,failedTools=0
+    const errors:DomainClassifyErrorPayload[]=[]
+    for(let offset=0;offset<rows.length;offset+=40){
+     const batch=rows.slice(offset,offset+40)
+     const metadata=this.classifyToolsFromRows(batch),started=Date.now()
+     const timeout=AbortSignal.timeout(8000),signal=options.signal?AbortSignal.any([options.signal,timeout]):timeout
+     try{
+      const raw=await bounded(Promise.resolve().then(()=>classifier({connectionId:q.connectionId,connectionName:name,mode,tools:metadata},signal)),signal)
+      const suggestions=this.normalizeClassifyOutput(raw,metadata)
+      classified+=this.applyAiSuggestions(q,batch.map(r=>({toolName:String(r.tool_name),digest:String(r.definition_digest)})),suggestions)
+     }catch(e){
+      errors.push(this.recordClassifyFailure(q,name,mode,batch.length,'',e,values,started,metadata.map(t=>t.toolName)))
+      failedTools+=batch.length
+     }
+    }
+    if(!errors.length)this.resolveClassifyErrors(q.connectionId)
+    return {mode,state:errors.length?(classified>0?'partial':'failed'):'completed',classified,failed:failedTools,toolCount:rows.length,errors}
+   }catch(e){
+    return {mode,state:'failed',reason:'classification_internal_error',classified:0,failed:0,toolCount:0,errors:[]}
+   }
+  }
+  private async openCheck(q:ConnectionRef,sync:boolean){
    const signal=AbortSignal.timeout(15000)
    for(let attempt=0;;attempt++){
      let attempted:Pool|undefined,listing=false
@@ -399,8 +934,26 @@ export class Gateway {
        if(pendingDrop)await bounded(pendingDrop,signal)
        const wire=this.client(q,signal);attempted=wire.pool;const client=await bounded(wire.client,wire.signal);live(wire.signal)
        listing=sync
-       if(sync)await this.checkedCatalog(q,client,wire.signal,wire.values)
-       else this.db.writeTx(d=>d.prepare("UPDATE mcp_connections SET last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision))
+        if(sync)await this.checkedCatalog(q,client,wire.signal,wire.values)
+        else{
+          let detected=await this.adapterDetection(client,wire.pool,wire.signal)
+          if(detected.profile!=='cluskit2'&&client.getServerCapabilities()?.tools){
+           try{
+            const {all}=await this.readWireCatalog(client,wire.signal)
+            const withTools=await this.adapterDetection(client,wire.pool,wire.signal,all.map(t=>t.name))
+            if(withTools.profile==='cluskit2')detected=withTools
+           }catch{/* A failed list probe is not proof of a generic server; keep initialize evidence. */}
+          }
+          const detectedName=detected.serverName??detected.evidence.serverName??''
+          const probeProgressive=detected.profile==='cluskit2'&&(detected.evidence.matchedBy.includes('tools')||/^(?:clusmcp|cluskit2)(?:$|[-_.])/iu.test(detectedName))
+          const progressive=probeProgressive?await this.probeProgressiveDomains(client,q,wire.values,wire.signal):null
+          this.db.writeTx(d=>{
+            if(detected.profile==='cluskit2'){
+              const evidence=canonical(scrub({...detected.evidence,...(progressive?{progressiveDomains:progressive}:{})},wire.values))
+              d.prepare("UPDATE mcp_connections SET adapter_profile='cluskit2',adapter_evidence_json=?,last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(evidence,Date.now(),q.connectionId,q.revision)
+            }else d.prepare("UPDATE mcp_connections SET last_handshake_at=?,handshake_state=CASE WHEN handshake_state='drifted' THEN 'drifted' ELSE 'healthy' END WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision)
+          })
+        }
        this.checkErrors.delete(q.connectionId)
        return {connectionId:q.connectionId,revision:q.revision,tools:sync?this.list().find(i=>i.connectionId===q.connectionId)!.tools:undefined}
      }catch(e){
@@ -425,8 +978,29 @@ export class Gateway {
      }
    }
  }
- handshake(q:ConnectionRef){return this.openCheck(q,false)}
- syncTools(q:ConnectionRef){return this.openCheck(q,true)}
+  handshake(q:ConnectionRef){return this.openCheck(q,false)}
+  async syncTools(q:ConnectionRef,options:SyncToolsOptions={}){
+   const mode=options.classifyMode??'rules_and_ai'
+   if(this.syncLocks.has(q.connectionId))fail('sync_in_flight')
+   this.syncLocks.add(q.connectionId)
+   try{
+    if(mode==='ai_unclassified_only'){
+     const connection=this.conn(q.connectionId,q.revision)
+     if(connection.enabled!==1||connection.handshake_state!=='healthy')fail('connection_requires_sync')
+     const classification=await this.runDomainClassification(q,mode,options)
+     const tools=this.list().find(item=>item.connectionId===q.connectionId&&item.revision===q.revision)?.tools??[]
+     return {connectionId:q.connectionId,revision:q.revision,tools,classification}
+    }
+    const base=await this.openCheck(q,true)
+    if(mode==='rules_only'){
+     const classification:DomainClassifyOutcome={mode,state:'skipped',reason:'rules_only',classified:0,failed:0,toolCount:0,errors:[]}
+     return {...base,classification}
+    }
+    const classification=await this.runDomainClassification(q,mode,options)
+    const tools=this.list().find(item=>item.connectionId===q.connectionId&&item.revision===q.revision)?.tools??base.tools
+    return {...base,tools,classification}
+   }finally{this.syncLocks.delete(q.connectionId)}
+  }
  /** Presentation only: the model receives neither schemas nor authority fields. */
  async organizeDisplay(q:ConnectionRef,known:(name:string)=>boolean,generate:(input:string,signal:AbortSignal)=>Promise<string>){
   const signal=AbortSignal.timeout(12000)
@@ -504,12 +1078,31 @@ export class Gateway {
      return {raw:t,digest:hash(def),schemaError}
    })
    live(signal);this.usable();this.conn(q.connectionId,q.revision)
+   const detection=await this.adapterDetection(client,owner,signal,all.map(t=>t.name))
+   const skills:{connectionId:string;skillUri:string;title:string;markdown:string;syncedAt:number}[]=[]
+   let synced=false
+   if(client.getServerCapabilities()?.resources)try{
+    const list=await client.request({method:'resources/list',params:{}},{signal,timeout:4000})
+    if(object(list)&&Array.isArray(list.resources)){
+     for(const resource of list.resources){
+      if(!object(resource)||typeof resource.uri!=='string'||!resource.uri.startsWith('skill://'))continue
+      const result=await client.request({method:'resources/read',params:{uri:resource.uri}},{signal,timeout:4000})
+      if(object(result)&&Array.isArray(result.contents))for(const part of result.contents){
+       if(object(part)&&'text' in part&&typeof part.text==='string')skills.push({connectionId:q.connectionId,skillUri:resource.uri,title:String(resource.name??resource.uri),markdown:String(scrub(part.text,values)),syncedAt:Date.now()})
+      }
+     }
+     synced=true
+    }
+   }catch{live(signal)}
+   live(signal);this.conn(q.connectionId,q.revision)
+   const evidence=canonical(scrub(detection.evidence,values))
    const changed=this.db.writeTx(d=>{
+     if(synced)d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run('skills:'+q.connectionId,JSON.stringify(skills))
      let drift=false
      const prev=d.prepare("SELECT tool_name FROM mcp_connection_tools WHERE connection_id=? AND schema_error IS NOT 'tool_removed'").all(q.connectionId)
      for(const r of prev)if(!names.has(String(r.tool_name))){drift=true;d.prepare("UPDATE mcp_connection_tools SET schema_error='tool_removed',definition_digest='',"+resetGrant+' WHERE connection_id=? AND tool_name=?').run(q.connectionId,r.tool_name!)}
      for(const {raw:t,digest,schemaError} of rows){
-       const prior=d.prepare('SELECT definition_digest,authorized_digest,authorized_at_revision,authorized_mode,read_only_hint,destructive_hint FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
+       const prior=d.prepare('SELECT definition_digest,authorized_digest,authorized_at_revision,authorized_mode,read_only_hint,destructive_hint,domain_source FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,t.name)
        if(digest===null){
          if(prior&&prior.definition_digest!==''){
            drift=true
@@ -532,10 +1125,15 @@ export class Gateway {
        d.prepare(`INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,output_schema_json,read_only_hint,destructive_hint,definition_digest,schema_error,authorized,authorized_mode,authorized_at_revision,authorized_digest,expose_to_normal_session) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)
        ON CONFLICT(connection_id,tool_name) DO UPDATE SET description=excluded.description,input_schema_json=excluded.input_schema_json,output_schema_json=excluded.output_schema_json,read_only_hint=excluded.read_only_hint,destructive_hint=excluded.destructive_hint,definition_digest=excluded.definition_digest,schema_error=excluded.schema_error,authorized=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized ELSE excluded.authorized END,authorized_mode=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_mode ELSE excluded.authorized_mode END,authorized_at_revision=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_at_revision ELSE excluded.authorized_at_revision END,authorized_digest=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.authorized_digest ELSE excluded.authorized_digest END,expose_to_normal_session=CASE WHEN mcp_connection_tools.definition_digest=excluded.definition_digest AND mcp_connection_tools.authorized_digest=excluded.authorized_digest AND mcp_connection_tools.authorized_at_revision=excluded.authorized_at_revision THEN mcp_connection_tools.expose_to_normal_session ELSE 0 END`)
         .run(q.connectionId,t.name,t.description??'',canonical(t.inputSchema),t.outputSchema?canonical(t.outputSchema):null,flag(t.annotations?.readOnlyHint),flag(t.annotations?.destructiveHint),digest,schemaError,autoAllow?1:0,defaultMode,autoAllow?q.revision:null,autoAllow?digest:null)
+       if(prior&&prior.definition_digest!==digest&&prior.domain_source==='manual'){
+         d.prepare('UPDATE mcp_connection_tools SET schema_changed_since_manual=1 WHERE connection_id=? AND tool_name=?').run(q.connectionId,t.name)
+       }
        ensureToolComponent(d,q.connectionId,t.name)
      }
+     d.prepare('UPDATE mcp_connections SET adapter_profile=?,adapter_evidence_json=? WHERE id=? AND revision=? AND enabled=1').run(detection.profile,evidence,q.connectionId,q.revision)
+     const domainChanged=this.applyRuleClassificationIn(d,q.connectionId,detection.profile)
      d.prepare("UPDATE mcp_connections SET handshake_state='healthy',last_handshake_at=? WHERE id=? AND revision=? AND enabled=1").run(Date.now(),q.connectionId,q.revision)
-     return drift
+     return drift||domainChanged
    })
    if(changed)this.changed()
    return {tainted:new Set(rows.filter(r=>r.digest===null).map(r=>r.raw.name)),version}
@@ -550,7 +1148,6 @@ export class Gateway {
    const row=this.row(ref)
    if(row.schema_error)fail('mcp_plan_tool_unavailable')
    const risk=purpose==='benchmark'?rowRisk(plan.toolName,row):'read'
-   if(purpose!=='benchmark')this.readSemantic(ref)
    if((purpose!=='benchmark'&&risk!=='read')||(purpose==='benchmark'&&risk==='destructive'))fail('mcp_plan_tool_risk')
    let status,statusOutputSchema:Record<string,unknown>|undefined
    if(plan.statusTool){
@@ -558,7 +1155,6 @@ export class Gateway {
      status={...ref,toolName:tool.toolName,digest:tool.toolDigest}
      const r=this.row(status)
      if(r.schema_error)fail('mcp_plan_status_unavailable')
-     if(purpose!=='benchmark')this.readSemantic(status)
      if(r.output_schema_json)statusOutputSchema=JSON.parse(String(r.output_schema_json)) as Record<string,unknown>
    }
    return {plan,ref,status,statusOutputSchema,risk,inputSchema:JSON.parse(String(row.input_schema_json)) as Record<string,unknown>,name:String(connection.display_name??connection.name)}
@@ -679,7 +1275,8 @@ export class Gateway {
   if(!d.prepare("SELECT 1 FROM mcp_connections WHERE id=? AND revision=? AND enabled=1 AND handshake_state='healthy'").get(q.connectionId,revision))return fail('serving_probe_unavailable')
   const row=d.prepare('SELECT * FROM mcp_connection_tools WHERE connection_id=? AND tool_name=? AND definition_digest=? AND schema_error IS NULL').get(q.connectionId,q.toolName,q.digest)??fail('serving_probe_unavailable')
   if(row.read_only_hint!==1||row.destructive_hint===1)return fail('serving_probe_unavailable')
-  return {credentialIdentity:this.actionConnectionIdentityIn(d,q),semanticKey:this.readSemanticIn(d,q),inputSchema:JSON.parse(String(row.input_schema_json)),outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json))}
+  const semantic=this.db.actionAuthority?.semanticForToolIn(d,q)
+  return {credentialIdentity:this.actionConnectionIdentityIn(d,q),semanticKey:semantic?canonical([semantic.bindingRef,semantic.authorizationEpoch]):canonical(['native-read',q.connectionId,q.revision,q.toolName,q.digest,Number(row.authorization_epoch)]),inputSchema:JSON.parse(String(row.input_schema_json)),outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json))}
  }
  async readServingTool(input:McpPlan,revision:number,bindings:Readonly<Record<string,PlanJson|undefined>>,fence:()=>void,external?:AbortSignal){
   const plan=mcpPlan(input),deadline=AbortSignal.timeout(12000),signal=external?AbortSignal.any([external,deadline]):deadline
@@ -923,8 +1520,7 @@ export class Gateway {
    if(c.enabled!==1||c.handshake_state!=='healthy')fail('source_unavailable')
    for(const name of discoveryTools){
      const digest=this.discoveryDigest(pin,name),row=this.row({...pin,toolName:name,digest})
-     if(row.schema_error)fail('source_unavailable')
-     this.readSemantic({...pin,toolName:name,digest})
+     if(row.schema_error||row.read_only_hint!==1||row.destructive_hint===1)fail('source_unavailable')
    }
  }
  discoveryCatalogAvailable(){
@@ -952,7 +1548,9 @@ export class Gateway {
    }
    const t=this.row({...q,toolName:'nhc'})
    if(t.schema_error)fail('nhc_source_unavailable')
-   this.readSemantic({...q,toolName:'nhc'})
+   // NHC is an independent read-only health source: missing or destructive
+   // annotations never qualify, even though V2 no longer needs an ActionBinding.
+   if(t.read_only_hint!==1||t.destructive_hint===1)fail('mcp_semantics_review_required')
    const schema=JSON.parse(String(t.input_schema_json))
    if(!object(schema.properties)||!['nodes','sync','protocol'].every(k=>Object.hasOwn(schema.properties,k)))fail('nhc_native_contract_unavailable')
  }
@@ -1036,7 +1634,12 @@ export class Gateway {
    const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])])
    // Recovery is intentionally a separate *read-only* path. Scope, provider
    // revision, original request key and accepted task id come only from the lease.
-   if(this.db.getRuntimeState().recovery_quarantine===0&&this.conn(pin.connectionId,pin.revision).enabled===1){
+   const state=this.db.getRuntimeState(),current=this.conn(pin.connectionId,pin.revision)
+   // A connection disabled by the owner (or reset to pending by a recovery
+   // restore) must never receive new recovery calls. Keep the original lease
+   // unresolved/outcome_unknown for the owner instead of manufacturing success.
+   if(current.enabled!==1||current.handshake_state!=='healthy')fail('connection_requires_sync')
+   if(state.recovery_quarantine===0){
      const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
      return this.discoveryWire(pin,client,wire.values,wire.signal,name,args,()=>{this.originalDiscovery(leaseId,version)})
    }
@@ -1056,9 +1659,8 @@ export class Gateway {
      live(signal);this.conn(pin.connectionId,pin.revision)
      const info=client.getServerVersion()
      if(!info)return fail('action_provider_identity_unavailable')
-     this.providerIdentities.set(pin.connectionId,{revision:pin.revision,name:info.name,version:info.version})
-     this.readSemantic({...pin,toolName:name,digest:this.discoveryDigest(pin,name)})
-     claim()
+      this.providerIdentities.set(pin.connectionId,{revision:pin.revision,name:info.name,version:info.version})
+      claim()
      const result=await bounded(client.request({method:'tools/call',params:{name,arguments:args}},{signal,timeout:12000}),signal)
      if(result.isError===true)fail('MCP_DISCOVERY_TOOL_ERROR')
      if(!object(result.structuredContent)||output&&!output(result.structuredContent))fail('MCP_INVALID_RESULT')
@@ -1086,46 +1688,63 @@ export class Gateway {
    const binding=this.db.writeTx(d=>rebindAssistantIdentityIn(d,request))
    this.changed();return binding
  }
- private readSemanticIn(d:Parameters<Store['readTx']>[0] extends (tx:infer T)=>unknown?T:never,q:ToolRef){
-   const semantic=this.db.actionAuthority?.semanticForToolIn(d,q)??fail('mcp_semantics_review_required')
-   if(semantic.effect!=='read')fail('mcp_semantics_review_required')
-   return canonical([semantic.bindingRef,semantic.authorizationEpoch])
- }
- private readSemantic(q:ToolRef){return this.db.readTx(d=>this.readSemanticIn(d,q))}
  private assistant(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM mcp_session_authority WHERE singleton=1 AND assistant_session_id=?').get(id))}
  /** Durable private execution identity survives Agent disposal and process restart. */
  managedSession(id:string){return !!this.db.readTx(d=>d.prepare('SELECT 1 FROM run_assignments WHERE execution_session_id=? UNION ALL SELECT 1 FROM router_epochs WHERE execution_session_id=? LIMIT 1').get(id,id))}
- setOrdinaryAccess(q:ConnectionRef&{enabled:boolean}){
+ setOrdinaryAccess(q:ConnectionRef&{enabled:boolean;includeAllTools?:boolean}){
    this.usable();const row=this.conn(q.connectionId,q.revision)
    const want=q.enabled?1:0
-   if(Number(row.expose_to_normal_session)===want)return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
+   const shouldFillTools=q.enabled&&q.includeAllTools===true
+   if(Number(row.expose_to_normal_session)===want&&!shouldFillTools)return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
    if(q.enabled&&[...this.busy].some(id=>!this.assistant(id)))fail('revision_conflict: session_busy')
-   const ch=this.db.writeTx(d=>d.prepare('UPDATE mcp_connections SET expose_to_normal_session=?,updated_at=? WHERE id=? AND revision=?').run(want,Date.now(),q.connectionId,q.revision))
+   const ch=this.db.writeTx(d=>{
+     const updated=d.prepare('UPDATE mcp_connections SET expose_to_normal_session=?,updated_at=? WHERE id=? AND revision=?').run(want,Date.now(),q.connectionId,q.revision)
+     if(updated.changes&&shouldFillTools){
+       const already=Number((d.prepare("SELECT count(*) n FROM mcp_connection_tools WHERE connection_id=? AND expose_to_normal_session=1 AND schema_error IS NULL").get(q.connectionId) as {n:number}|undefined)?.n??0)
+       if(already===0){
+         d.prepare("UPDATE mcp_connection_tools SET expose_to_normal_session=1,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND schema_error IS NULL AND (authorized_mode IS NULL OR authorized_mode<>'manual_debug_only')").run(q.connectionId)
+       }
+     }
+     return updated
+   })
    if(!ch.changes)fail('revision_conflict')
    this.changed();return {connectionId:q.connectionId,revision:q.revision,exposeToNormalSession:q.enabled}
  }
  saveToolScope(q:ToolScope){
    this.usable();const r=this.row(q),risk=this.db.readTx(d=>this.reviewedRiskIn(d,q,rowRisk(q.toolName,r))),mode=q.mode??(risk==='read'?'read_only':'confirmed')
    if(typeof q.authorized!=='boolean'||typeof q.ordinary!=='boolean'||!['read_only','manual_debug_only','confirmed'].includes(mode))fail('invalid_tool_scope')
-   const allow=q.authorized,ordinary=allow&&q.ordinary&&mode!=='manual_debug_only'
+   // Ordinary-session exposure is an independent channel: it never requires
+   // assistant authorization and never forces read_only_hint/read_only mode.
+   const allow=q.authorized,ordinary=q.ordinary&&mode!=='manual_debug_only'
    if(allow&&r.schema_error)fail('invalid_schema')
-   if(q.ordinary&&(!allow||mode==='manual_debug_only'))fail('invalid_tool_scope')
-   if(allow&&risk!=='read'&&(mode==='read_only'||ordinary))fail('invalid_tool_scope')
+   if(q.ordinary&&mode==='manual_debug_only')fail('invalid_tool_scope')
+   if(allow&&risk!=='read'&&mode==='read_only')fail('invalid_tool_scope')
+   if(q.domainTag!==undefined&&!domainTagSet.has(q.domainTag))fail('invalid_domain_tag')
+   if(q.summaryZh!==undefined&&(typeof q.summaryZh!=='string'||q.summaryZh.length>120||/[\x00-\x1f\x7f]/u.test(q.summaryZh)))fail('invalid_summary_zh')
    const widening=allow&&(r.authorized!==1||mode!=='manual_debug_only'&&r.authorized_mode!==mode||ordinary&&r.expose_to_normal_session!==1)
+     ||(!allow&&ordinary&&r.expose_to_normal_session!==1)
    if(widening&&[...this.busy].some(id=>ordinary||this.assistant(id)))fail('revision_conflict: session_busy')
-   this.db.writeTx(d=>{const u=d.prepare('UPDATE mcp_connection_tools SET authorized=?,authorized_mode=?,authorized_at_revision=?,authorized_digest=?,expose_to_normal_session=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND EXISTS(SELECT 1 FROM mcp_connections WHERE id=? AND revision=?)').run(allow?1:0,allow?mode:null,q.revision,q.digest,ordinary?1:0,q.connectionId,q.toolName,q.digest,q.connectionId,q.revision)
-     if(!u.changes)fail('revision_conflict')})
-   void this.drop(q.connectionId);this.changed();return {authorized:allow,ordinary,mode:allow?mode:null}
+   this.db.writeTx(d=>{
+     const u=d.prepare('UPDATE mcp_connection_tools SET authorized=?,authorized_mode=?,authorized_at_revision=?,authorized_digest=?,expose_to_normal_session=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=? AND EXISTS(SELECT 1 FROM mcp_connections WHERE id=? AND revision=?)').run(allow?1:0,allow?mode:null,q.revision,q.digest,ordinary?1:0,q.connectionId,q.toolName,q.digest,q.connectionId,q.revision)
+     if(!u.changes)fail('revision_conflict')
+     if(q.domainTag!==undefined)d.prepare(`UPDATE mcp_connection_tools SET domain_tag=?,domain_source='manual',ai_summary_zh=COALESCE(?,ai_summary_zh),ai_confidence=NULL,classified_digest=definition_digest,schema_changed_since_manual=0,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=?`).run(q.domainTag,q.summaryZh??null,q.connectionId,q.toolName,q.digest)
+     if(q.sharedBase!==undefined)d.prepare('UPDATE mcp_connection_tools SET shared_base=?,shared_base_source=?,authorization_epoch=authorization_epoch+1 WHERE connection_id=? AND tool_name=? AND definition_digest=?').run(q.sharedBase?1:0,q.sharedBase?'manual':null,q.connectionId,q.toolName,q.digest)
+   })
+   void this.drop(q.connectionId);this.changed();return {authorized:allow,ordinary,mode:allow?mode:null,...(q.domainTag!==undefined?{domainTag:q.domainTag,domainSource:'manual' as const}:{}),...(q.sharedBase!==undefined?{sharedBase:q.sharedBase}:{})}
  }
  tools(sessionId:string):ExposedTool[]{
    this.toolDiagnostics.clear()
-   if(!sessionId||this.stopped||this.db.getRuntimeState().recovery_quarantine!==0||this.managedSession(sessionId))return []
-   const assistant=this.assistant(sessionId)
+   if(!sessionId||this.stopped||this.db.getRuntimeState().recovery_quarantine!==0)return []
+   const managed=this.managedSession(sessionId),assistant=!managed&&this.assistant(sessionId)
+   const allow=managed?this.managedScopes.get(sessionId):undefined
+   if(managed&&!allow)return []
+   const assistantChannel=assistant||(managed&&allow!==undefined),ordinaryChannel=!managed&&!assistant
+   if(!assistantChannel&&!ordinaryChannel)return []
    return this.db.readTx(d=>d.prepare(`SELECT t.*,c.revision FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
-     WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.authorized=1
-     AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.schema_error IS NULL
-     AND t.authorized_mode IN ('read_only','confirmed')
-     AND (?=1 OR (t.read_only_hint=1 AND COALESCE(t.destructive_hint,0)<>1 AND c.expose_to_normal_session=1 AND t.expose_to_normal_session=1)) ORDER BY t.connection_id,t.tool_name`).all(assistant?1:0).map(r=>{
+     WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL
+     AND ((?=1 AND t.authorized=1 AND t.authorized_digest=t.definition_digest AND t.authorized_at_revision=c.revision AND t.authorized_mode IN ('read_only','confirmed'))
+       OR (?=1 AND c.expose_to_normal_session=1 AND t.expose_to_normal_session=1))
+     ORDER BY t.connection_id,t.tool_name`).all(assistantChannel?1:0,ordinaryChannel?1:0).map(r=>{
      const cid=String(r.connection_id),raw=String(r.tool_name),digest=String(r.definition_digest)
      const ref={connectionId:cid,revision:Number(r.revision),toolName:raw,digest}
      if(this.toolDiagnostics.has(cid))return null
@@ -1134,32 +1753,43 @@ export class Gateway {
        this.toolDiagnostics.set(cid,'credential_unavailable');return null
      }
      const risk=this.reviewedRiskIn(d,ref,rowRisk(raw,r))
-     const mode=risk!=='read'?'confirmed':String(r.authorized_mode) as 'read_only'|'confirmed'
+     const mode=(risk!=='read'||String(r.authorized_mode)==='confirmed'?'confirmed':'read_only') as 'read_only'|'confirmed'
+     const publicName=publicToolName(d,cid,raw)
+     if(managed&&allow&&!allow.has(publicName)&&!allow.has(raw))return null
      return {connectionId:cid,revision:Number(r.revision),toolName:raw,digest,epoch:Number(r.authorization_epoch),
        semanticKey:canonical([cid,Number(r.revision),raw,digest,mode,credId]),risk,mode,requireConfirmation:mode==='confirmed',
-       publicName:publicToolName(d,cid,raw),description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json))}
-   }).filter(tool=>tool!==null).filter(tool=>tool.risk==='read'||assistant&&tool.mode==='confirmed'))
+       publicName,description:String(r.description),inputSchema:JSON.parse(String(r.input_schema_json)),
+       readOnlyHint:r.read_only_hint===null?null:r.read_only_hint===1,destructiveHint:r.destructive_hint===null?null:r.destructive_hint===1,
+       domainTag:String(r.domain_tag??'general') as McpDomain,domainSource:String(r.domain_source??'unclassified') as DomainSource,
+       aiSummaryZh:r.ai_summary_zh===null||r.ai_summary_zh===undefined?null:String(r.ai_summary_zh),sharedBase:r.shared_base===1}
+   }).filter(tool=>tool!==null))
  }
  private guard(q:ToolRef,id:string,epoch:number,manual:boolean,semanticKey?:string){
-   this.usable();if(!manual&&this.managedSession(id))fail('managed_generic_mcp_denied')
+   this.usable()
    const c=this.conn(q.connectionId,q.revision),r=this.row(q)
-   if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
    const risk=this.db.readTx(d=>this.reviewedRiskIn(d,q,rowRisk(q.toolName,r)))
    if(manual){
+     if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
      if(risk!=='read')fail('read_only_hint_required')
      if(!['read_only','manual_debug_only'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
+     return r
+   }
+   const managed=this.managedSession(id),assistant=!managed&&this.assistant(id)
+   if(managed){
+     if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
+     const allow=this.managedScopes.get(id),publicName=this.db.readTx(d=>publicToolName(d,q.connectionId,q.toolName))
+     if(!allow||(!allow.has(publicName)&&!allow.has(q.toolName)))fail('session_not_authorized')
+   }else if(assistant){
+     if(!r.authorized||r.authorized_digest!==q.digest||r.authorized_at_revision!==q.revision||r.authorization_epoch!==epoch||r.schema_error)fail('tool_not_authorized')
+     if(!['read_only','confirmed'].includes(String(r.authorized_mode)))fail('tool_not_authorized')
    }else{
-     const mode=String(r.authorized_mode),credId=this.actionConnectionIdentity(q)
-     if(mode!=='read_only'&&mode!=='confirmed')fail('tool_not_authorized')
-     if(risk!=='read')fail('tool_not_authorized')
-     if(semanticKey!==undefined&&canonical([q.connectionId,q.revision,q.toolName,q.digest,mode,credId])!==semanticKey)fail('mcp_semantics_changed')
-     if(!this.assistant(id)&&(r.read_only_hint!==1||r.destructive_hint===1||c.expose_to_normal_session!==1||r.expose_to_normal_session!==1))fail('session_not_authorized')
-     if(this.db.actionAuthority&&this.providerIdentities.has(q.connectionId)){
-       this.db.readTx(d=>{
-         const hasBinding=d.prepare("SELECT 1 FROM action_binding_heads h JOIN action_bindings b ON b.binding_id=h.binding_id AND b.version=h.version WHERE h.enabled=1 AND json_extract(b.definition_json,'$.connectionId')=? AND json_extract(b.definition_json,'$.connectionRevision')=? AND json_extract(b.definition_json,'$.toolName')=? AND json_extract(b.definition_json,'$.toolDigest')=?").get(q.connectionId,q.revision,q.toolName,q.digest)
-         if(hasBinding&&!this.db.actionAuthority!.semanticForToolIn(d,q))fail('mcp_semantics_changed')
-       })
-     }
+     if(c.expose_to_normal_session!==1||r.expose_to_normal_session!==1||r.schema_error)fail('session_not_authorized')
+     if(r.authorization_epoch!==epoch)fail('mcp_semantics_changed')
+   }
+   if(semanticKey!==undefined){
+     const mode=(risk!=='read'||String(r.authorized_mode)==='confirmed'?'confirmed':'read_only') as 'read_only'|'confirmed'
+     const credId=this.actionConnectionIdentity(q)
+     if(canonical([q.connectionId,q.revision,q.toolName,q.digest,mode,credId])!==semanticKey)fail('mcp_semantics_changed')
    }
    return r
  }
@@ -1232,37 +1862,23 @@ export class Gateway {
    if(!this.assistant(sessionId)||!name.trim())return fail('assistant_inventory_scope')
    const matches=this.tools(sessionId).filter(t=>t.toolName==='bench_info'&&String(this.conn(t.connectionId,t.revision).display_name)===name)
    if(matches.length!==1)return fail('assistant_inventory_unavailable')
-   const tool=matches[0]!,row=this.row(tool)
-   if(row.read_only_hint!==1||row.destructive_hint!==0||row.output_schema_json!==null||
-     tool.digest!=='ffd39cd602d126b8d914b29165a69ba5fe49e36183feb42e57150cdaf6f03432'||
-     hash(tool.inputSchema)!=='2952bb858449bf76e7e4a9b8e9f339f9ecba98f3a3efe56c3d2c21910b6796cd')return fail('assistant_inventory_schema')
-   const target=resolve(tool.connectionId,tool.revision)
-   if(!target?.physicalKey||!target.objectRef||!target.observationId||isIP(target.address)!==4||
-     target.generation!==this.db.getRuntimeState().recovery_generation)return fail('assistant_inventory_target')
-   const review=this.db.readTx(d=>{
-    const grant=this.db.actionAuthority?.semanticForToolIn(d,tool)
-    if(grant?.effect!=='read')return fail('assistant_inventory_scope')
-    const {bindingId,version,sha256}=grant.bindingRef
-    const r=d.prepare(`SELECT b.definition_json FROM action_bindings b JOIN assistant_display_bindings a
-     ON a.display_session_id=b.owner_session_id AND a.revision=b.binding_revision
-     WHERE b.binding_id=? AND b.version=? AND b.sha256=? AND b.owner_session_id=?`).get(bindingId,version,sha256,sessionId)
-    if(!r)return fail('assistant_inventory_scope')
-    const binding=JSON.parse(String(r.definition_json))
-    if(binding.transportKind!=='manual_sync_mcp'||binding.credentialIdentity!==this.actionConnectionIdentityIn(d,tool))return fail('assistant_inventory_scope')
-    return {providerRevision:binding.providerRevision as string,sha256}
-   })
-   return {tool,target,review}
-  }
-  const pin=select(),key='assistant-bench-info:'+hash({sessionId,inputId})
-  const args={nodes:pin.target.address,protocol:'ssh',device:'dcu',sync:true}
-  const validate=(client?:Client)=>{
-   if(canonical(pin)!==canonical(select()))return fail('assistant_inventory_changed')
-   if(client){
-    const server=client.getServerVersion()
-    if(!server||server.name!=='clusmcp'||!server.version||this.actionProviderRevision(pin.tool)!==pin.review.providerRevision||
-      pin.review.providerRevision!==String(pin.tool.revision)+':'+hash({name:server.name,version:server.version}))return fail('assistant_inventory_identity')
+    const tool=matches[0]!,row=this.row(tool)
+    if(row.read_only_hint!==1||row.destructive_hint!==0||row.output_schema_json!==null||row.schema_error)return fail('assistant_inventory_schema')
+    const target=resolve(tool.connectionId,tool.revision)
+    if(!target?.physicalKey||!target.objectRef||!target.observationId||isIP(target.address)!==4||
+      target.generation!==this.db.getRuntimeState().recovery_generation)return fail('assistant_inventory_target')
+    if(!compile(tool.inputSchema)({nodes:target.address,protocol:'ssh',device:'dcu',sync:true}))return fail('assistant_inventory_schema')
+    return {tool,target}
    }
-  }
+   const pin=select(),key='assistant-bench-info:'+hash({sessionId,inputId})
+   const args={nodes:pin.target.address,protocol:'ssh',device:'dcu',sync:true}
+   const validate=(client?:Client)=>{
+    if(canonical(pin)!==canonical(select()))return fail('assistant_inventory_changed')
+    if(client){
+     const server=client.getServerVersion()
+     if(!server||server.name!=='clusmcp'||!server.version)return fail('assistant_inventory_identity')
+    }
+   }
   return async(signal:AbortSignal)=>{
    validate()
    const receipt=await this.execute(sessionId,pin.tool,pin.tool.epoch,args,false,signal,key,undefined,validate)
@@ -1287,18 +1903,21 @@ export class Gateway {
      const connection=this.values(q)
      values=connection.values
      if(!object(args)||!compile(JSON.parse(String(r.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
-     // The generic transport is reviewed-read only. Native confirmation is
-     // not a device Action mandate and cannot reopen this path for writes.
-     confirmationGeneration=Number(this.db.getRuntimeState().recovery_generation)
-     const assertGeneration=()=>{
-       if(this.db.getRuntimeState().recovery_generation!==confirmationGeneration)fail('mcp_confirmation_stale')
-     }
-     let approved=false
-     if(!manual&&r.authorized_mode==='confirmed'){
-       if(!confirm)return fail('mcp_confirmation_unavailable')
-       approved=await bounded(confirm({risk:rowRisk(q.toolName,r),connectionName,toolName:q.toolName,endpoint:q.connectionId,argumentsJson:JSON.stringify(scrub(args,values)),phase:1},signal),signal)
-       if(approved!==true)return fail('mcp_confirmation_denied')
-     }
+      confirmationGeneration=Number(this.db.getRuntimeState().recovery_generation)
+      const assertGeneration=()=>{
+        if(this.db.getRuntimeState().recovery_generation!==confirmationGeneration)fail('mcp_confirmation_stale')
+      }
+      let approved=false
+      // Managed worker sessions are governed by the worker Runtime Policy Guard;
+      // ordinary sessions use the native host approval via this same callback.
+      // Neither path creates an operations-assistant task or action approval.
+      const managedSession=!manual&&this.managedSession(id)
+      const needsConfirm=r.authorized_mode==='confirmed'||(!manual&&!managedSession&&!this.assistant(id)&&rowRisk(q.toolName,r)!=='read')
+      if(!manual&&!managedSession&&needsConfirm){
+        if(!confirm)return fail('mcp_confirmation_unavailable')
+        approved=await bounded(confirm({risk:rowRisk(q.toolName,r),connectionName,toolName:q.toolName,endpoint:q.connectionId,argumentsJson:JSON.stringify(scrub(args,values)),phase:1},signal),signal)
+        if(approved!==true)return fail('mcp_confirmation_denied')
+      }
      const wireLimit=AbortSignal.timeout(12000)
      signal=external?AbortSignal.any([external,signal,wireLimit]):wireLimit
      const prepare=async()=>{

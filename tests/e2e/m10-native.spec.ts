@@ -12,7 +12,7 @@ import {
 
 const business=(p:Page,cardId:string)=>p.locator('section[data-action-card]').filter({has:p.getByTestId('cluskit-business-card')}).and(p.locator('[data-action-card='+JSON.stringify(cardId)+']'))
 const taskDock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
-const subpages=(p:Page)=>p.getByRole('tablist',{name:'事项详情',exact:true})
+const subpages=(p:Page)=>p.getByRole('tablist',{name:'任务详情',exact:true})
 const rightPane=(p:Page)=>p.locator('[data-sidebar-right-session]')
 const subpage=(p:Page,name:string)=>subpages(p).getByRole('tab',{name,exact:true})
 const jobPanel=(p:Page)=>p.getByRole('tabpanel',{name:'作业对账与锁',exact:true})
@@ -190,6 +190,7 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
    }catch(error){if(!held){upstreamError=error;started.resolve()}}
   })
   await subpage(page,'作业对账与锁').click()
+  await jobPanel(page).getByRole('button',{name:'技术与审计详情（作业编号、请求键）',exact:true}).click()
   await expect(jobPanel(page)).toContainText(hplJob)
   await expect(jobPanel(page)).toContainText('远端运行中')
   await expect(jobPanel(page)).toContainText(/每\s+10\s+秒/u)
@@ -209,6 +210,7 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   expect((await aborted).failure()?.errorText).toMatch(/(ABORT|CANCEL)/iu)
   release.resolve()
   await subpage(page,'作业对账与锁').click()
+  await jobPanel(page).getByRole('button',{name:'技术与审计详情（作业编号、请求键）',exact:true}).click()
   await expect(jobPanel(page)).toContainText(secondJob)
   await expect(jobPanel(page)).not.toContainText(hplJob)
   await expect.poll(()=>seen.includes(secondOperation)).toBe(true)
@@ -281,7 +283,8 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
   })
   const card=business(page,cardId)
   await expect(card).toBeVisible()
-  const review=await openCardReview(page,cardId)
+  await card.getByRole('button',{name:'查看完整性能曲线 ›',exact:true}).click()
+  const review=page.locator('[data-sidebar-right-session] section[data-cluskit-dock-tab="cluskit-perf-chart"]')
   const report=review.getByRole('region',{name:'性能图表',exact:true})
   await expect(report.getByRole('img',{name:/RCCL 通信带宽/u})).toBeVisible()
   const alg=report.getByRole('button',{name:'AlgBW',exact:true}),bus=report.getByRole('button',{name:'BusBW',exact:true})
@@ -292,8 +295,8 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
   // later measured value, not connect across the missing intermediate size.
   await expect.poll(async()=>{const data=await report.locator('.recharts-line-curve').first().getAttribute('d');return (data?.match(/M/g)??[]).length}).toBeGreaterThanOrEqual(2)
   await report.getByRole('button',{name:'查看数据表',exact:true}).click()
-  const raw=report.getByRole('table')
-  await expect(raw).toHaveCount(1)
+  const raw=report.getByRole('table').first()
+  await expect(raw).toBeVisible()
   await expect(raw.getByRole('row').nth(1).getByRole('cell').first()).toHaveText('0')
   await expect(raw.getByRole('row').nth(2).getByRole('cell').first()).toHaveText(/未测|缺测/u)
   await bus.press('Space')
@@ -308,8 +311,7 @@ test('G5 native 1280×820: persisted RCCL zero versus missing, directed HSL and 
   expect(csv.trimEnd().replaceAll(String.fromCharCode(13), '').split(String.fromCharCode(10)).slice(-3)).toEqual(['1024,0','2048,','4096,168'])
   await snap(page,info,'M10-RCCL当前曲线零值缺口与原始CSV')
 
-  await review.getByRole('button',{name:'全部性能图表',exact:true}).click()
-  const dock=rightPane(page).locator('[data-cluskit-dock-tab="cluskit-perf-chart"]')
+  const dock=review
   const selector=dock.getByRole('button',{name:/^测量指标(?:：|$)/u})
   await expect(selector).toBeVisible()
   await chooseMenuItem(page,selector,/STREAM 带宽/u)

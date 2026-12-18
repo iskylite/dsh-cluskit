@@ -38,7 +38,7 @@ function canonical(value:unknown):unknown {
 }
 function positive(value:number,min:number,max:number){if(!Number.isSafeInteger(value)||value<min||value>max)fail('invalid_router_context_request');return value}
 function currentTask(d:Sql,sessionId:string,id:string){return d.prepare('SELECT * FROM tasks WHERE id=? AND '+assistantObjectScopeSql('task','id')).get(id,sessionId)??fail('router_context_not_available')}
-function authority(d:Sql,scope:RouterContextScope,mode:'produce'|'validate'='produce'){
+function authority(d:Sql,scope:RouterContextScope,mode:'produce'|'validate'|'refresh'='produce'){
  key(scope.sessionId);key(scope.epochId);key(scope.batchId)
  assertLogicalSourceIn(d,scope.sessionId)
  const runtime=d.prepare('SELECT recovery_generation,recovery_quarantine FROM runtime_state WHERE singleton=1').get()!
@@ -46,11 +46,14 @@ function authority(d:Sql,scope:RouterContextScope,mode:'produce'|'validate'='pro
  const link=d.prepare('SELECT * FROM router_epoch_batches WHERE epoch_id=? AND batch_id=?').get(scope.epochId,scope.batchId)
  const batch=d.prepare('SELECT * FROM assistant_route_batches WHERE batch_id=?').get(scope.batchId)
  if(!epoch||!sameAssistantIn(d,String(epoch.source_session_id),scope.sessionId)||!link||!batch||!sameAssistantIn(d,String(batch.session_id),scope.sessionId))fail('router_context_scope_denied')
- const active=epoch.state==='active'&&batch.state==='prepared'&&['pending','delivered','included'].includes(String(link.state))
- // A new owner may apply an already stored model result using its original
- // snapshots. This grants no new query or model authority to the old epoch.
- const stored=mode==='validate'&&['active','closed','interrupted'].includes(String(epoch.state))&&batch.state==='result_stored'&&link.state==='result_stored'
- if(!active&&!stored)fail('router_context_scope_denied')
+  const active=epoch.state==='active'&&batch.state==='prepared'&&['pending','delivered','included'].includes(String(link.state))
+  // A new owner may apply an already stored model result using its original
+  // snapshots. This grants no new query or model authority to the old epoch.
+  const stored=mode==='validate'&&['active','closed','interrupted'].includes(String(epoch.state))&&batch.state==='result_stored'&&link.state==='result_stored'
+  // A stale read-only snapshot may be re-pulled once while the same active
+  // epoch's stored proposal is being committed. This never widens scope.
+  const refresh=mode==='refresh'&&epoch.state==='active'&&batch.state==='result_stored'&&link.state==='result_stored'
+  if(!active&&!stored&&!refresh)fail('router_context_scope_denied')
  if(runtime.recovery_quarantine!==0||runtime.recovery_generation!==epoch.generation||runtime.recovery_generation!==batch.generation)fail('router_context_generation_changed')
  return Number(runtime.recovery_generation)
 }
@@ -250,24 +253,28 @@ export class RouterContext {
   if((result.nextCursor!==undefined)!==more||more&&(result.nextCursor!==row.snapshot_id||result.nextRowid!==Number(page.rows[ids.length-1]!.cursor_rowid)))fail('router_reference_drift')
  }
  validate(scope:RouterContextScope,id:string){return this.store.readTx(d=>this.validateIn(d,scope,id))}
- private query<T extends object>(scope:RouterContextScope,requestKey:string,kind:RouterQuerySnapshot['kind'],query:unknown,make:(d:Sql,id:string)=>{result:T;refs:RouterContextReference[]}):T {
+ private query<T extends object>(scope:RouterContextScope,requestKey:string,kind:RouterQuerySnapshot['kind'],query:unknown,make:(d:Sql,id:string)=>{result:T;refs:RouterContextReference[]},mode:'produce'|'refresh'='produce'):T {
+  return this.store.writeTx(d=>({value:this.queryWith(d,scope,requestKey,kind,query,make,mode)})).value
+ }
+ private queryWith<T extends object>(d:Sql,scope:RouterContextScope,requestKey:string,kind:RouterQuerySnapshot['kind'],query:unknown,make:(d:Sql,id:string)=>{result:T;refs:RouterContextReference[]},mode:'produce'|'refresh'='produce'):T {
   key(requestKey);const queryJson=JSON.stringify(canonical(query))
-  return this.store.writeTx(d=>{
-   const generation=authority(d,scope),old=d.prepare('SELECT * FROM router_query_snapshots WHERE batch_id=? AND request_key=?').get(scope.batchId,requestKey)
-   if(old){if(old.kind!==kind||old.query_json!==queryJson)fail('request_key_conflict');return {value:this.validateIn(d,scope,String(old.snapshot_id)).result as T}}
-   const budget=d.prepare('SELECT count(*) n,coalesce(sum(result_bytes),0) bytes FROM router_query_snapshots WHERE batch_id=?').get(scope.batchId)!
-   if(Number(budget.n)>=callLimit)fail('router_context_budget_exhausted')
-   const id=randomUUID(),made=make(d,id),resultJson=JSON.stringify(made.result),size=Buffer.byteLength(resultJson)
-   if(size>byteLimit||Number(budget.bytes)+size>batchByteLimit)fail('router_context_budget_exhausted')
-   d.prepare('INSERT INTO router_query_snapshots VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,scope.sessionId,scope.epochId,scope.batchId,generation,requestKey,kind,queryJson,resultJson,JSON.stringify(made.refs),hash(resultJson),size,this.now())
-   return {value:made.result}
-  }).value
+  const generation=authority(d,scope,mode),old=d.prepare('SELECT * FROM router_query_snapshots WHERE batch_id=? AND request_key=?').get(scope.batchId,requestKey)
+  if(old){if(old.kind!==kind||old.query_json!==queryJson)fail('request_key_conflict');return this.validateIn(d,scope,String(old.snapshot_id)).result as T}
+  const budget=d.prepare('SELECT count(*) n,coalesce(sum(result_bytes),0) bytes FROM router_query_snapshots WHERE batch_id=?').get(scope.batchId)!
+  if(mode==='produce'&&Number(budget.n)>=callLimit)fail('router_context_budget_exhausted')
+  const id=randomUUID(),made=make(d,id),resultJson=JSON.stringify(made.result),size=Buffer.byteLength(resultJson)
+  if(size>byteLimit||mode==='produce'&&Number(budget.bytes)+size>batchByteLimit)fail('router_context_budget_exhausted')
+  d.prepare('INSERT INTO router_query_snapshots VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,scope.sessionId,scope.epochId,scope.batchId,generation,requestKey,kind,queryJson,resultJson,JSON.stringify(made.refs),hash(resultJson),size,this.now())
+  return made.result
  }
  search(scope:RouterContextScope,q:{requestKey:string;query?:string;filter?:TaskFilter;cursor?:string;limit?:number}):RouterSearchResult {
+  return this.searchIn(scope,q,'produce')
+ }
+ private searchIn(scope:RouterContextScope,q:{requestKey:string;query?:string;filter?:TaskFilter;cursor?:string;limit?:number},mode:'produce'|'refresh',inTx?:Sql):RouterSearchResult {
   if(q.filter!==undefined&&!['all','waiting_user','acceptance_required'].includes(q.filter))fail('invalid_router_context_request')
   if(q.query===undefined?!q.filter:typeof q.query!=='string'||!q.query.trim()||Buffer.byteLength(q.query)>512)fail('invalid_router_context_request')
   const limit=positive(q.limit??16,1,16),query=q.query?.trim()??''
-  return this.query(scope,q.requestKey,'search',{query,filter:q.filter,cursor:q.cursor??null,limit},(d,id)=>{
+  const make=(d:Sql,id:string)=>{
    const after=this.searchAfterIn(d,scope,query,q.cursor,q.filter),{rows,matchedBy}=searchPage(d,scope,query,after,limit,q.filter)
    const items:RouterSearchItem[]=[],refs:RouterContextReference[]=[]
    let nextRowid=after
@@ -281,12 +288,16 @@ export class RouterContext {
    if(rows.length&&!items.length)fail('router_context_budget_exhausted')
    const result={snapshotId:id,...after?{continuation:true}:{},items,matchedBy,...more?{nextCursor:id,nextRowid}:{}}
    return {result,refs}
-  })
+  }
+  return inTx?this.queryWith(inTx,scope,q.requestKey,'search',{query,filter:q.filter,cursor:q.cursor??null,limit},make,mode):this.query(scope,q.requestKey,'search',{query,filter:q.filter,cursor:q.cursor??null,limit},make,mode)
  }
  read(scope:RouterContextScope,q:{requestKey:string;ref:RouterReadRef;offset?:number;limit?:number}):RouterReadResult {
+  return this.readIn(scope,q,'produce')
+ }
+ private readIn(scope:RouterContextScope,q:{requestKey:string;ref:RouterReadRef;offset?:number;limit?:number},mode:'produce'|'refresh',inTx?:Sql):RouterReadResult {
   if(!plain(q.ref)||!kinds.has(q.ref.kind)||typeof q.ref.id!=='string')fail('invalid_router_context_reference')
   const offset=positive(q.offset??0,0,Number.MAX_SAFE_INTEGER),limit=positive(q.limit??4096,1,byteLimit)
-  return this.query(scope,q.requestKey,'read',{ref:q.ref,offset,limit},(d,id)=>{
+  const make=(d:Sql,id:string)=>{
    let depth=0,canonical:RouterReadRef=q.ref
    if(q.ref.viaSnapshotId){
     const parent=this.validateIn(d,scope,q.ref.viaSnapshotId),found=parent.refs.find(ref=>ref.kind===q.ref.kind&&ref.id===q.ref.id&&(q.ref.taskId===undefined||ref.taskId===q.ref.taskId))
@@ -304,8 +315,36 @@ export class RouterContext {
    while(bytes(result())>byteLimit&&end>offset)end=utf8End(buffer,offset+Math.floor((end-offset)/2))
    if(bytes(result())>byteLimit||end===offset&&offset<buffer.length)fail('router_context_budget_exhausted')
    return {result:result(),refs}
-  })
+  }
+  return inTx?this.queryWith(inTx,scope,q.requestKey,'read',{ref:q.ref,offset,limit},make,mode):this.query(scope,q.requestKey,'read',{ref:q.ref,offset,limit},make,mode)
  }
+  /** Re-read the exact bounded query of one stored read-only snapshot against
+   * current local facts. Called at most once per commit by AssistantInbox.
+   * Cursor/parent references are refreshed recursively within the same batch. */
+  refreshIn(d:Sql,scope:RouterContextScope,snapshotId:string,depth=0):RouterQuerySnapshot {
+   key(snapshotId)
+   if(depth>4)fail('router_context_refresh_depth')
+   const row=d.prepare('SELECT * FROM router_query_snapshots WHERE snapshot_id=?').get(snapshotId)
+   if(!row||!sameAssistantIn(d,String(row.session_id),scope.sessionId)||row.epoch_id!==scope.epochId||row.batch_id!==scope.batchId)fail('router_context_scope_denied')
+   const kind=String(row.kind) as RouterQuerySnapshot['kind']
+   if(kind!=='search'&&kind!=='read')fail('router_context_refresh_unsupported')
+   const original=JSON.parse(String(row.query_json)) as Record<string,unknown>
+   let query:Record<string,unknown>=original
+   const refreshRef=(id:string)=>{try{this.validateIn(d,scope,id);return id}catch(error){if(!(error instanceof Error)||error.message!=='router_reference_drift')throw error;return this.refreshIn(d,scope,id,depth+1).snapshotId}}
+   if(kind==='search'&&typeof original.cursor==='string'&&original.cursor)query={...original,cursor:refreshRef(original.cursor)}
+   if(kind==='read'&&plain(original.ref)&&typeof original.ref.viaSnapshotId==='string')query={...original,ref:{...original.ref,viaSnapshotId:refreshRef(original.ref.viaSnapshotId)}}
+   const attempt=Number(d.prepare('SELECT count(*) n FROM router_query_snapshots WHERE batch_id=? AND request_key LIKE ?').get(scope.batchId,'refresh:'+snapshotId+':%')!.n)+1
+   const requestKey='refresh:'+snapshotId+':'+attempt
+   if(kind==='search'){
+    const q=query as {query:string;filter?:TaskFilter;cursor?:string|null;limit:number}
+    const result=this.searchIn(scope,{requestKey,query:q.query,...q.filter!==undefined?{filter:q.filter}:{},...q.cursor?{cursor:q.cursor}:{},limit:q.limit},'refresh',d)
+    return this.validateIn(d,scope,result.snapshotId)
+   }
+   const q=query as {ref:RouterReadRef;offset:number;limit:number}
+   const result=this.readIn(scope,{requestKey,ref:q.ref,offset:q.offset,limit:q.limit},'refresh',d)
+   return this.validateIn(d,scope,result.snapshotId)
+  }
+  refresh(scope:RouterContextScope,snapshotId:string){return this.store.writeTx(d=>this.refreshIn(d,scope,snapshotId))}
  // Filtering the overview alone cannot retract content from an existing
  // native Agent. Rotate before a retry goes backwards, an unresolved turn
  // would reappear in history, or a legacy overview contains such a turn.
@@ -343,7 +382,7 @@ export class RouterContext {
    // back to an earlier unrelated checkpoint. Keep ordinary recent turns.
    const checkpoint=latest&&JSON.parse(String(latest.body_json))?.questions?.length?undefined:latest
    const refs:RouterContextReference[]=[],checkpointBody=checkpoint?JSON.parse(String(checkpoint.body_json)) as unknown:null
-   const savedSummary=plain(checkpointBody)&&typeof checkpointBody.summary==='string'?checkpointBody.summary:checkpoint?String(checkpoint.body_json):''
+   const savedSummary=plain(checkpointBody)&&typeof checkpointBody.summary==='string'?checkpointBody.summary:plain(checkpointBody)&&typeof checkpointBody.notice==='string'?checkpointBody.notice:checkpoint?'运维助手上下文检查点（已恢复）':''
    if(q.summary!==undefined&&q.summary!==savedSummary)fail('router_context_summary_not_bound')
    let coordinationSummary=cut(savedSummary,2048),summaryRef:RouterContextReference|undefined
    if(checkpoint){const resolved=resolve(d,scope,{kind:'checkpoint',id:String(checkpoint.checkpoint_id)},0);refs.push(resolved.ref);summaryRef=published(resolved.ref,id)}

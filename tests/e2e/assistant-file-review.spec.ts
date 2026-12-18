@@ -64,10 +64,10 @@ test('native file review: only the selected owner upload enters its own Worker a
     if(materialIds.length)expect(attachmentStatus).toBe('unread')
     if(content===aside){
      calls.push('text')
-     delta={role:'assistant',content:answer};finish='stop'
+     delta={role:'assistant',content:'PUBLIC_REPLY\n'+answer};finish='stop'
     }else if(content==='请说明你收到了什么。'||content==='你好'){
      calls.push('text')
-     delta={role:'assistant',content:content==='你好'?'你好，今天好！':'已读完，文件里有虚构结果。'};finish='stop'
+     delta={role:'assistant',content:'PUBLIC_REPLY\n'+(content==='你好'?'你好，今天好！':'已读完，文件里有虚构结果。')};finish='stop'
     }else{
      if(content===request)approved=materialIds[0]
      if(variants.includes(content))reviewed.set(materialIds[0],variants.indexOf(content))
@@ -127,7 +127,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^执行模型(?:：|$)/}),/browser-chat-fixture|Isolated conversation/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/browser-chat-fixture|Isolated conversation/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -160,7 +160,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   await send('只保存，不要分析附件。',['合成未指定三'],'附件已保存，尚未读取')
   expect(audit('SELECT id FROM tasks')).toEqual([])
   await send(request,[source],summary)
-  expect(audit('SELECT status,status_reason FROM tasks')).toEqual([{status:'waiting_user',status_reason:'acceptance_required'}])
+  expect(audit('SELECT status,status_reason FROM tasks')).toEqual([{status:'completed',status_reason:'accepted'}])
   const reports=audit("SELECT body_json FROM run_results WHERE kind='ready'")
   expect(reports).toHaveLength(1)
   expect(JSON.parse(String(reports[0]!.body_json)).evidenceRefs).toEqual(['material:'+approved,'sha256:'+createHash('sha256').update(source).digest('hex')])

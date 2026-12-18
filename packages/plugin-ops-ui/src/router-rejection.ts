@@ -13,5 +13,7 @@ export function rejectionSql(batch:'b.batch_id'|'f.batch_id'){
 export function rejectionText(code:unknown){
  if(code==='old_snapshot')return '本次查询引用了之前请求的结果，无法核实当前信息。请点击重试，重新查询。'
  if(code==='chat_title')return '助手在普通对话中多返回了标题，回复格式未通过校验。请点击重试。'
+ if(code==='router_model_unavailable')return '当前配置的路由模型不可用或已不在模型列表中，请前往「设置 → 模型策略」更换可用模型后重试。'
+ if(code==='router_provider_error')return '调用路由模型接口失败，请检查模型服务或前往「设置 → 模型策略」核对路由模型后重试。'
  return '助手给出的处理方案未通过校验。请点击重试；若仍失败，请拆分问题后重新发送。'
 }

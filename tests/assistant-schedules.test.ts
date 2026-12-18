@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach,expect,it,vi} from 'vitest'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 import {AssistantIdentity} from '../packages/plugin-ops-store/src/assistant-identity.ts'
 import {AssistantSchedules,startAssistantSchedules} from '../packages/plugin-ops-store/src/assistant-schedules.ts'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
@@ -48,6 +49,7 @@ function fixture(){
   const newTask=()=>{
    const input=inbox.admit({sessionId:'assistant',clientMessageId:'owner',content:'定时整理只读报告'})
    const taskId=inbox.commit({sessionId:'assistant',requestKey:'accept',decisions:[{inputId:input.inputId,kind:'accept',title:'只读报告'}]}).results[0]!.taskId!
+    store.writeTx(d=>issueReadPlanWorkMandateIn(d,taskId,input.inputId))
    const mandate=rows('work_mandates')[0]!
    return {taskId,expectedTaskRevision:1,expectedControlRevision:1,mandateId:String(mandate.mandate_id),mandateHash:String(mandate.body_hash)}
   }
@@ -249,7 +251,9 @@ it.each([false,true])('keeps a deterministic resume from blocking other tasks in
  f.store.writeTx(d=>beginRouterPolicyIn(d,sessionId,3,t-400))
  function accept(id:string){
   const input=f.inbox.admit({sessionId,clientMessageId:id,content:id})
-  return f.inbox.commit({sessionId,requestKey:'accept-'+id,decisions:[{inputId:input.inputId,kind:'accept',title:id}]}).results[0]!.taskId!
+  const taskId=f.inbox.commit({sessionId,requestKey:'accept-'+id,decisions:[{inputId:input.inputId,kind:'accept',title:id}]}).results[0]!.taskId!
+  f.store.writeTx(d=>issueReadPlanWorkMandateIn(d,taskId,input.inputId))
+  return taskId
  }
  f.at(t-1)
  const b=accept('委托 B')

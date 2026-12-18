@@ -87,7 +87,7 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
  const [filter,setFilter]=useState<Filter>({})
  const [options,setOptions]=useState<Choices>()
  const [current,select]=useState<string>()
- const [locate,setLocate]=useState<{eventId?:string;serial:number}>()
+ const [locate,setLocate]=useState<{eventId?:string;inputId?:string;openTraceDetail?:boolean;serial:number}>()
  const [problem,showProblem]=useState(false)
  const selected=useRef<string|undefined>(undefined)
  useEffect(()=>{
@@ -95,7 +95,12 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
   // An explicit locate wins over the previous filter: show the task's records,
   // then scroll to the exact record when the request carried one.
   setFilter(focus.taskId?{taskId:focus.taskId}:{})
-  setLocate({...focus.eventId?{eventId:focus.eventId}:{},serial:focusSerial})
+  setLocate({
+   ...(focus.eventId?{eventId:focus.eventId}:{}),
+   ...(focus.inputId?{inputId:focus.inputId}:{}),
+   ...(focus.openTraceDetail?{openTraceDetail:true}:{}),
+   serial:focusSerial,
+  })
   consumed()
  },[focus,focusSerial])
  function choose(item:Entry){
@@ -120,7 +125,7 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
 
 type StreamProps=Omit<Props,'dock'>&{
  reset:()=>void;filter:Filter;panelId:string;selected:string|undefined;choices:Choices|undefined
- locate:{eventId?:string;serial:number}|undefined
+ locate:{eventId?:string;inputId?:string;openTraceDetail?:boolean;serial:number}|undefined
  choose:(item:Entry)=>void;options:(value:Choices)=>void;stale:(id:string)=>void
 }
 type Reading={id:string;offset:number}
@@ -287,8 +292,16 @@ function ActivityStream(props:StreamProps){
   // Wait for the first page: an empty rail would otherwise look like
   // "record missing" and the fallback would consume the serial before rows land.
   if(!rows.length&&loading)return
-  if(actions.current?.focus(locate.eventId))focused.current=locate.serial
- },[locate,rows,loading])
+  const match=(locate.eventId?rows.find(r=>r.id===locate.eventId):undefined)
+   ??(locate.inputId?[...rows].reverse().find(r=>r.inputId===locate.inputId&&['failed','unknown','partial'].includes(r.status)):undefined)
+   ??(locate.inputId?[...rows].reverse().find(r=>r.inputId===locate.inputId):undefined)
+   ??(locate.openTraceDetail?[...rows].reverse().find(r=>['failed','unknown','partial'].includes(r.status)):undefined)
+  const targetId=match?.id??locate.eventId
+  if(actions.current?.focus(targetId)){
+   focused.current=locate.serial
+   if(locate.openTraceDetail&&match)choose(match)
+  }
+ },[locate,rows,loading,choose])
  const scope=activityScopeLabel(filter,choices)
  const last=rows.at(-1)
  const batches=filter.scheduleId?new Set(rows.map(item=>item.batchId).filter(Boolean)).size:0

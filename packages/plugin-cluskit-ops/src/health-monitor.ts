@@ -15,6 +15,57 @@ export interface HealthRuleView extends HealthRuleConfig{ruleId:string;targetRef
 export interface HealthSampleReceipt{occurrenceId:string;sourceKey:string;state:string}
 export interface HealthSignalView{occurrenceId:string;sourceKey:string;state:string;evidenceId:string|null;sampledAt:number|null;health:string|null;reason:string|null}
 export interface HealthEpisodeView{episodeId:string;targetRef:string;targetName:string;physicalKey:string;category:'nhc';state:'active'|'resolved';firstSampleAt:number;lastSampleAt:number;resolvedAt:number|null;previousEpisodeId:string|null;incidentId:string|null;taskId:string|null;signals:HealthSignalView[]}
+export type HealthSensingLevel='off'|'observe'|'auto_readonly'
+export type HealthSensingSource={get():{level?:unknown;updatedAt?:unknown}}|(()=>unknown)|HealthSensingLevel
+function validSensingLevel(value:unknown):value is HealthSensingLevel{return value==='off'||value==='observe'||value==='auto_readonly'}
+/** Resolve the V2 external-sensing policy for NHC consumption. Unconfigured
+ * installations keep the historic open-incident behavior; an explicit policy
+ * is honored from the injected service or the persistent assistant settings. */
+function sensingLevelIn(d:Tx,injected?:HealthSensingSource):HealthSensingLevel|'legacy'{
+ let service:HealthSensingLevel|undefined,updatedAt=0
+ if(typeof injected==='string'){if(validSensingLevel(injected)){service=injected;updatedAt=1}}
+ else if(typeof injected==='function'){const v=injected();if(validSensingLevel(v)){service=v;updatedAt=1}}
+ else if(injected&&typeof injected==='object'&&typeof (injected as {get?:unknown}).get==='function'){
+  const p=(injected as {get():{level?:unknown;updatedAt?:unknown}}).get()
+  if(p&&validSensingLevel(p.level)){service=p.level;updatedAt=typeof p.updatedAt==='number'?p.updatedAt:0}
+ }
+ if(service&&updatedAt>0)return service
+ try{
+  const raw=d.prepare("SELECT value FROM assistant_settings WHERE key='sensing'").get()?.value
+  if(typeof raw==='string'){
+   const parsed=JSON.parse(raw) as {level?:unknown;updatedAt?:unknown}
+   if(validSensingLevel(parsed.level))return parsed.level
+  }
+ }catch{/* older archives without settings keep the legacy path */}
+ return service??'legacy'
+}
+/** B4/B6: bmc_resetting only fences out-of-band BMC work and never blocks the
+ * in-band SSH read-only NHC sample. Whole-machine reboot or exclusive benchmark
+ * holds and maintenance lifecycle silently defer the scheduled sample. */
+function holdKindMeaning(holderKind:unknown,holderRef:unknown):string{
+ const k=String(holderKind??''),text=(k+' '+String(holderRef??'')).toLowerCase()
+ // Existing physical_holds holder_kind CHECK only permits benchmark/maintenance/
+ // group_debug, so fine-grained restart windows may be encoded in holder_ref.
+ if(/bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text))return 'bmc_resetting'
+ if(/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))return 'host_rebooting'
+ if(k==='benchmark'||/benchmark/.test(text))return 'benchmark'
+ if(k==='maintenance')return 'maintenance_hold'
+ return k||'active_hold'
+}
+function samplingDeferredIn(d:Tx,targetRef:string,physicalKey:string):string|null{
+ if(d.prepare(`WITH RECURSIVE scope(ref) AS (SELECT ? UNION SELECT r.parent_ref FROM asset_topology_relations r
+  JOIN scope s ON r.child_ref=s.ref WHERE r.relation_category='membership')
+  SELECT 1 FROM scope s JOIN ops_assets a ON a.object_ref=s.ref WHERE a.lifecycle_state='maintenance' LIMIT 1`).get(targetRef))return 'maintenance'
+ const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
+  AND (h.object_ref=? OR h.physical_key=? OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id
+   AND (m.object_ref=? OR m.physical_key=?))) ORDER BY h.acquired_at,h.hold_id`).all(targetRef,physicalKey,targetRef,physicalKey)
+ for(const hold of holds){
+  const meaning=holdKindMeaning(hold.holder_kind,hold.holder_ref)
+  if(meaning==='bmc_resetting')continue
+  return meaning==='benchmark'?'active_benchmark_hold':meaning
+ }
+ return null
+}
 const fail=(code:string):never=>{throw Error(code)},hash=(v:unknown)=>createHash('sha256').update(canonicalMcpJson(v)).digest('hex')
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:@/+\-]{1,250}$/u.test(v)
 const integer=(v:unknown,min:number,max=Number.MAX_SAFE_INTEGER)=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max
@@ -64,7 +115,7 @@ function saveReceipt(d:Tx,key:string,kind:string,digest:string,ruleId:string,res
  * service restoration or second device scheduler is installed here. */
 export class HealthMonitor{
  #closed=false;#flight:Promise<void>|undefined
- constructor(readonly store:Store,readonly nhc:Pick<NhcService,'source'|'run'>,readonly incidents:Pick<Incidents,'createIn'>,readonly now=Date.now){}
+ constructor(readonly store:Store,readonly nhc:Pick<NhcService,'source'|'run'>,readonly incidents:Pick<Incidents,'createIn'>,readonly now=Date.now,readonly sensing?:HealthSensingSource){}
  preview(q:HealthRuleInput):HealthRulePreview{input(q);const pin=this.nhc.source()??fail('nhc_source_unavailable');return this.store.readTx(d=>previewIn(d,q,pin))}
  save(q:HealthRuleInput&{requestKey:string;previewDigest:string}):HealthRuleView{
   input(q,['requestKey','previewDigest']);if(!id(q.requestKey)||typeof q.previewDigest!=='string')fail('invalid_health_request');const digest=hash(q)
@@ -118,6 +169,10 @@ export class HealthMonitor{
  #enqueue(d:Tx,r:Row,sourceKey:string,at:number):HealthSampleReceipt{
   const existing=d.prepare('SELECT * FROM health_occurrences WHERE source_key=?').get(sourceKey)
   if(existing)return {occurrenceId:String(existing.occurrence_id),sourceKey,state:String(existing.state)}
+  const deferred=sourceKey.startsWith('schedule:')?samplingDeferredIn(d,String(r.target_ref),String(r.physical_key)):null
+  // Only the scheduled NHC cadence is silently deferred; explicit incident
+  // rechecks (manual sampleNow) must still be able to observe maintenance.
+  if(deferred)return {occurrenceId:'',sourceKey,state:'deferred:'+deferred}
   const occurrenceId='health-sample:'+randomUUID(),key='health-nhc:'+hash(occurrenceId)
   d.prepare("INSERT INTO health_occurrences(occurrence_id,rule_id,rule_revision,generation,source_key,nhc_request_key,scheduled_at,created_at,state,rule_snapshot_json) VALUES(?,?,?,?,?,?,?,?,'queued',?)")
    .run(occurrenceId,r.rule_id!,r.revision!,r.generation!,sourceKey,key,at,this.now(),JSON.stringify(r))
@@ -134,7 +189,12 @@ export class HealthMonitor{
    if(!currentAssistantIn(d))return []
    const a=owner(d),now=this.now()
    for(const r of d.prepare('SELECT * FROM health_rules WHERE assistant_id=? AND enabled=1 AND next_due_at<=? ORDER BY next_due_at LIMIT 4').all(a.assistantId,now)){
-    try{this.#fence(d,r);if(!d.prepare("SELECT 1 FROM health_occurrences WHERE rule_id=? AND processed_at IS NULL AND state IN('queued','submitted','unknown')").get(r.rule_id!))this.#enqueue(d,r,'schedule:'+r.rule_id+':'+r.revision+':'+r.next_due_at,Number(r.next_due_at))}catch{/* visible saved rule stays stale, never silently repins */}
+    try{
+     this.#fence(d,r)
+     const deferred=samplingDeferredIn(d,String(r.target_ref),String(r.physical_key))
+     if(!deferred&&!d.prepare("SELECT 1 FROM health_occurrences WHERE rule_id=? AND processed_at IS NULL AND state IN('queued','submitted','unknown')").get(r.rule_id!))
+      this.#enqueue(d,r,'schedule:'+r.rule_id+':'+r.revision+':'+r.next_due_at,Number(r.next_due_at))
+    }catch{/* visible saved rule stays stale, never silently repins */}
     const c=JSON.parse(String(r.config_json)) as HealthRuleConfig;d.prepare('UPDATE health_rules SET next_due_at=? WHERE rule_id=? AND revision=?').run(now+c.intervalMs,r.rule_id!,r.revision!)
    }
    return d.prepare(`SELECT o.* FROM health_occurrences o JOIN health_rules r USING(rule_id) WHERE r.assistant_id=? AND o.processed_at IS NULL
@@ -146,6 +206,8 @@ export class HealthMonitor{
   const snapshot=JSON.parse(String(o.rule_snapshot_json)) as Row
   if(o.state==='queued'){
    const claimed=this.store.writeTx(d=>{try{this.#fence(d,snapshot)}catch{d.prepare("UPDATE health_occurrences SET state='superseded',processed_at=?,reason='health_rule_changed' WHERE occurrence_id=? AND state='queued'").run(this.now(),o.occurrence_id!);return false}
+    const deferred=String(o.source_key).startsWith('schedule:')?samplingDeferredIn(d,String(snapshot.target_ref),String(snapshot.physical_key)):null
+    if(deferred){d.prepare("UPDATE health_occurrences SET state='superseded',processed_at=?,reason=? WHERE occurrence_id=? AND state='queued'").run(this.now(),'skipped:'+deferred,o.occurrence_id!);return false}
     return d.prepare("UPDATE health_occurrences SET state='submitted' WHERE occurrence_id=? AND state='queued' AND processed_at IS NULL").run(o.occurrence_id!).changes===1})
    if(!claimed)return
    try{await this.nhc.run({targetRef:String(snapshot.target_ref),requestKey:String(o.nhc_request_key),expectedGeneration:Number(o.generation),expiresWithinMs:Math.min(300000,(JSON.parse(String(snapshot.config_json)) as HealthRuleConfig).freshnessMs)},d=>this.#fence(d,snapshot))}
@@ -198,16 +260,35 @@ export class HealthMonitor{
  }
  #investigate(d:Tx,r:Row,o:Row,e:Row,episodeId:string){
   const assistant=owner(d);if(assistant.assistantId!==r.assistant_id)fail('health_rule_scope_denied')
+  const level=sensingLevelIn(d,this.sensing)
+  const cause={kind:'health_episode',episodeId,ruleId:r.rule_id,ruleRevision:r.revision,sourceKey:o.source_key,evidenceId:e.evidence_id,workMode:'readonly' as const}
+  // Global off/observe never opens an incident or dispatches a task. Observe
+  // records a gentle reminder timeline fact; off only retains the observation.
+  if(level==='off'||level==='observe'){
+   d.prepare('UPDATE health_episodes SET incident_cause_json=? WHERE episode_id=? AND incident_id IS NULL AND incident_cause_json IS NULL')
+    .run(JSON.stringify({...cause,sensing:level,action:level==='off'?'observe_only':'remind_only',reminder:level==='observe',notify:level==='observe'?'gentle_reminder':null}),episodeId)
+   return
+  }
   const existing=d.prepare("SELECT i.incident_id,i.task_id FROM incidents i JOIN incident_qualification q USING(incident_id) WHERE i.target_ref=? AND i.status<>'closed' ORDER BY i.created_at LIMIT 1").get(r.target_ref!)
   let taskId=existing?.task_id as string|null??null,incidentId=existing?.incident_id as string|undefined
   if(taskId&&!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(taskId,assistant.assistantId))return
   if(!incidentId){
    taskId=TaskControl.createTaskIn(d,assistant.displaySessionId,'NHC 健康告警：待人工调查','incident')
-   d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(taskId)
+   if(level==='auto_readonly'){
+    // Auto-readonly dispatch is investigation only: annotate the immutable
+    // contract with workMode=readonly and keep the task queued for read-only work.
+    const revision=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=1').get(taskId)
+    if(revision){
+     const next={...(JSON.parse(String(revision.contract_json)) as Record<string,unknown>),workMode:'readonly',sensing:'auto_readonly'}
+     const raw=JSON.stringify(next)
+     d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(raw,createHash('sha256').update(raw).digest('hex'),taskId)
+    }
+    d.prepare("UPDATE tasks SET status='active',status_reason='queued' WHERE id=?").run(taskId)
+   }else d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required' WHERE id=?").run(taskId)
    incidentId=this.incidents.createIn(d,{targetRef:String(r.target_ref),taskId,expectedGeneration:Number(r.generation),requestKey:'health-incident:'+hash(episodeId)})
   }
   d.prepare('UPDATE health_episodes SET incident_id=?,task_id=?,incident_cause_json=? WHERE episode_id=? AND incident_id IS NULL')
-   .run(incidentId,taskId,JSON.stringify({kind:'health_episode',episodeId,ruleId:r.rule_id,ruleRevision:r.revision,sourceKey:o.source_key,evidenceId:e.evidence_id,action:'open_investigation_only'}),episodeId)
+   .run(incidentId,taskId,JSON.stringify({...cause,action:level==='auto_readonly'?'dispatch_readonly_investigation':'open_investigation_only',sensing:level==='legacy'?'auto_readonly':level}),episodeId)
  }
  async close(){this.#closed=true;await this.#flight}
 }

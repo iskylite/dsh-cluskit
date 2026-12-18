@@ -3,7 +3,7 @@
       name: '@cluskit/plugin-ops-store'
     - id: cluskit-mcp-manager
       name: '@cluskit/plugin-ops-mcp'
-      inject: [cluskitDb, tools, typert]
+      inject: [cluskitDb, tools, agents, typert]
     - id: cluskit-ledger
       name: '@cluskit/plugin-cluster-ledger'
       inject: [cluskitDb, opsMcp, typert]

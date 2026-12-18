@@ -20,8 +20,7 @@ async function arrange(home:string,targetName:string){
   const ledger=new AssetIdentity(store.db),batchId='bench-e2e'
   ledger.recordBatch({batchId,observations:[{channel:'inband_ssh',sampledAt:Date.now(),address:'192.0.2.90',hostname:targetName,serial:'E2E-SN-A',health:'healthy'}]})
   const preview=ledger.previewBatch(batchId),node=ledger.admitBatch({batchId,previewDigest:preview.previewDigest,requestKey:'setup:admit',reason:'已核对测试节点'}).items[0]!.objectRef!
-  const revision=store.db.readTx(d=>Number(d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(node)!.revision))
-  new Lifecycle(store.db).apply({objectRef:node,targetState:'pending_debug',reason:'复核通过',requestKey:'bench-test:review',expectedRevision:revision,expectedGeneration:1,expectedTopologyRevision:1})
+  expect(store.db.readTx(d=>d.prepare('SELECT lifecycle_state FROM ops_assets WHERE object_ref=?').get(node)!.lifecycle_state)).toBe('pending_debug')
   const after=store.db.readTx(d=>Number(d.prepare('SELECT revision FROM ops_assets WHERE object_ref=?').get(node)!.revision))
   new Lifecycle(store.db).apply({objectRef:node,targetState:'debugging',reason:'隔离协议就绪',requestKey:'bench-test:debug',expectedRevision:after,expectedGeneration:1,expectedTopologyRevision:1})
   const profiles=new BenchmarkProfiles(store.db),draft=profiles.manageProfileDraft({profileId:'accept-hpl',name:'HPL 小规模验收',spec:{steps:[{

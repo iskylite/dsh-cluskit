@@ -89,7 +89,7 @@ async function reply(quote:string,success:number[],variant?:'unbound'|'drift'|'m
 }
 it('projects verified member observations only, independent of candidate count and order',async()=>{
  expect(await reply(question,[1])).toContain('已查到结果：192.0.2.9。未见成功回执：192.0.2.8。')
- expect(await reply('具体是哪几台查到了，哪几台没拿到结果？只回复文字，不要再扫。',[0],'no-serial')).toMatch(/已查到结果：192\.0\.2\.8。未见成功回执：192\.0\.2\.9。.*候选 0 项，已纳管 0 项/)
+ expect(await reply('具体是哪几台查到了，哪几台没拿到结果？只回复文字，不要再扫。',[0],'no-serial')).toMatch(/已查到结果：192\.0\.2\.8。未见成功回执：192\.0\.2\.9。.*候选 1 项，已纳管 0 项/)
  expect(await reply('只用文字告诉我这次发现实际查过哪几台，不要核对基线，不要重扫。',[1])).toContain('已查到结果：192.0.2.9。')
  expect(await reply('这次发现核对了哪些节点？',[1,0])).toContain('已查到结果：192.0.2.8、192.0.2.9。')
 })

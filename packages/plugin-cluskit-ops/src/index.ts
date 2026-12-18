@@ -55,7 +55,7 @@ export * from './config-template-engine.ts'
 export {mcpBenchmarkActionAdapter,type NativeBenchmarkGateway} from './mcp-benchmark-action-adapter.ts'
 
 export {CluskitPool, OperationEngine, OperationOutbox}
-export {ConfigTemplateRuntime,CONFIG_UPDATE_GATE_MODE,CONFIG_UPDATE_GATE_BOUNDARY_NOTICE,type ConfigMgtGateway} from './config-template-runtime.ts'
+export {ConfigTemplateRuntime,CONFIG_UPDATE_GATE_MODE,CONFIG_UPDATE_DISPATCH_MODE,CONFIG_UPDATE_GATE_BOUNDARY_NOTICE,type ConfigMgtGateway,type ConfigUpdateGateMode} from './config-template-runtime.ts'
 export {expandBenchmarkPlan, freezeBenchmarkPreflight} from './preflight.ts'
 export const name='cluskit-ops-engine'
 export const inject=['cluskitDb','typert']

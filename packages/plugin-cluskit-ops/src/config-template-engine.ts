@@ -9,7 +9,7 @@ export interface ConfigDiffRow{
  capability:ConfigBaselineEntry['capability'];postaction:ConfigBaselineEntry['postaction']
  expected:unknown;observed:unknown;status:ConfigDiffStatus
 }
-export interface ConfigDiffSummary{total:number;matched:number;different:number;missing:number;requiresReboot:boolean;checkOnlyDifferent:number;updatableDifferent:number;waivable:boolean}
+export interface ConfigDiffSummary{total:number;matched:number;different:number;missing:number;requiresReboot:boolean;requiresReset:boolean;checkOnlyDifferent:number;updatableDifferent:number;waivable:boolean}
 
 const canonical=(v:unknown)=>JSON.stringify(v??null)
 const empty=(v:unknown)=>v===undefined||v===null||v===''||(Array.isArray(v)&&v.length===0)
@@ -24,10 +24,18 @@ export function summarizeConfigDiff(rows:readonly ConfigDiffRow[]):ConfigDiffSum
  const different=rows.filter(r=>r.status==='different'),missing=rows.filter(r=>r.status==='missing')
  const checkOnlyDifferent=different.filter(r=>r.capability==='check_only').length,updatableDifferent=different.filter(r=>r.capability==='updatable').length
  return {total:rows.length,matched:rows.length-different.length-missing.length,different:different.length,missing:missing.length,
-  requiresReboot:differenceNeedsReboot(rows),checkOnlyDifferent,updatableDifferent,waivable:different.length>0&&updatableDifferent===0&&checkOnlyDifferent>0}
+  requiresReboot:differenceNeedsReboot(rows),requiresReset:differenceNeedsReset(rows),checkOnlyDifferent,updatableDifferent,waivable:different.length>0&&updatableDifferent===0&&checkOnlyDifferent>0}
 }
 export function differenceNeedsReboot(rows:readonly ConfigDiffRow[]):boolean{
  return rows.some(r=>r.status==='different'&&r.postaction==='REBOOT')
+}
+/** BMC 固件（ActiveBMC/bmc）只需复位 BMC 控制器，主机操作系统不重启。 */
+export function differenceNeedsReset(rows:readonly ConfigDiffRow[]):boolean{
+ return rows.some(r=>r.status==='different'&&r.postaction==='RESET')
+}
+/** 生效方式的人话文案：NONE / RESET（仅复位 BMC）/ REBOOT（需重启主机）。 */
+export function postActionLabel(postaction:ConfigBaselineEntry['postaction']):string{
+ return postaction==='REBOOT'?'需重启主机':postaction==='RESET'?'仅复位 BMC，主机不重启':'无需重启'
 }
 
 /** 安全裕度折算：100% / 95% / 90% 的阈值 = 实测基准 * 系数。 */
@@ -40,36 +48,6 @@ export interface PerformanceSample{metric:string;value:number;unit?:string;quali
 export interface PerformanceBaselineItem{metric:string;baseline:number;threshold:number;marginPct:number;unit:string;source:string}
 export function performanceBaselineFromSamples(samples:readonly PerformanceSample[],marginPct=100):PerformanceBaselineItem[]{
  return samples.filter(s=>s.qualified!==false).map(s=>({metric:s.metric,baseline:s.value,threshold:applySafetyMargin(s.value,marginPct),marginPct,unit:s.unit??'',source:s.source??'historical'}))
-}
-
-export interface HpcEfficiencySeries{product:string;platform:string;model:string;rmax:number|null;effi:number|null}
-export interface HpcEfficiencyDoc{version:string;modify:string;series:HpcEfficiencySeries[]}
-/** Minimal read of share/environment/hpc.efficiency.yaml (only top-level scalar keys are read). */
-export function parseHpcEfficiencyYaml(text:string):HpcEfficiencyDoc{
- let version='',modify='';const series:HpcEfficiencySeries[]=[];let cur:HpcEfficiencySeries|null=null
- for(const raw of text.split(/\r?\n/)){
-  const line=raw.replace(/#.*$/,'');if(!line.trim())continue
-  const m=line.match(/^(\s*)(-\s*)?([A-Za-z0-9_]+):\s*(.*)$/);if(!m)continue
-  const [,indent,dash,key,rv]=m;const val=(rv??'').trim().replace(/^['"]|['"]$/g,'')
-  if(!dash&&/^\s*$/.test(indent??'')&&key==='Version'){version=val;continue}
-  if(!dash&&/^\s*$/.test(indent??'')&&key==='Modify'){modify=val;continue}
-  if(dash){cur={product:'',platform:'',model:'',rmax:null,effi:null};series.push(cur)}
-  if(!cur)continue
-  const k=(key??'').toLowerCase()
-  if(k==='product')cur.product=val
-  else if(k==='platform')cur.platform=val
-  else if(k==='model')cur.model=val
-  else if(k==='rmax')cur.rmax=val?Number(val):null
-  else if(k==='effi')cur.effi=val?Number(val):null
- }
- return {version,modify,series}
-}
-export function hpcEfficiencyBaseline(text:string,marginPct=100):PerformanceBaselineItem[]{
- const doc=parseHpcEfficiencyYaml(text)
- return doc.series.flatMap(s=>{
-  const value=s.rmax??s.effi;if(value===null||value<=0)return []
-  return [{metric:'Rmax:'+s.model,baseline:value,threshold:applySafetyMargin(value,marginPct),marginPct,unit:s.rmax!==null?'TFLOPS':'Effi',source:'hpc.efficiency.yaml'}]
- })
 }
 
 export interface BaselineSeedingCandidate{
@@ -112,12 +90,13 @@ export function applySeedingSelection(current:Pick<ConfigBaselineDefinition,'ent
 }
 
 export interface ConfigUpdatePreview{
- items:ConfigDiffRow[];changed:number;requiresReboot:boolean;rebootItems:string[];digest:string;summary:ConfigDiffSummary
+ items:ConfigDiffRow[];changed:number;requiresReboot:boolean;requiresReset:boolean;rebootItems:string[];resetItems:string[];digest:string;summary:ConfigDiffSummary
 }
 /** 预演摘要：明确列出每一处变更、能力（仅检查 vs 支持更新）与 REBOOT 门禁。 */
 export function previewConfigUpdate(definition:Pick<ConfigBaselineDefinition,'entries'>,observed:Record<string,unknown>):ConfigUpdatePreview{
  const items=evaluateConfigBaseline(definition,observed),summary=summarizeConfigDiff(items)
  const rebootItems=items.filter(i=>i.status==='different'&&i.postaction==='REBOOT').map(i=>i.instance)
- return {items,changed:summary.different,requiresReboot:summary.requiresReboot,rebootItems,summary,
+ const resetItems=items.filter(i=>i.status==='different'&&i.postaction==='RESET').map(i=>i.instance)
+ return {items,changed:summary.different,requiresReboot:summary.requiresReboot,requiresReset:summary.requiresReset,rebootItems,resetItems,summary,
   digest:createHash('sha256').update(JSON.stringify([items,summary])).digest('hex')}
 }

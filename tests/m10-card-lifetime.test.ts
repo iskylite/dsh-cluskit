@@ -20,6 +20,8 @@ const actions = [
   'intake.seed_review',
   'intake.diff_actions',
   'intake.dual_sync',
+  'intake.template_diff',
+  'intake.ledger_field_diff',
 ]
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'

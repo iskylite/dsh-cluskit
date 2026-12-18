@@ -104,16 +104,14 @@ it.each(['verified','preview','approval','commit','permit','ancestor','supersede
   const command=rows('action_owner_commands').find(r=>r.task_id===task)!
   expect(JSON.parse(String(command.body_json)).command.memberRetest).toMatchObject({taskId:q.taskId,memberRef,stepName:'hpl',pin:request.retest.basisDigest,parentCredit:false})
   const approval={...f.domain.cas(task),domainPreviewId:preview.domainPreviewId,domainDigest:preview.domainDigest,actionRefs:preview.actionPreview.actions,decision:'approve' as const}
-  const approve=(phase:1|2)=>f.domain.authority.approveBenchmarkWork({...approval,requestKey:'decide-'+phase,confirmationPhase:phase})
-  expect(approve(1).decision).toBe('confirm_required')
-  expect(rows('action_mandates')).toHaveLength(mandates)
+  const approve=()=>f.domain.authority.approveBenchmarkWork({...approval,requestKey:'decide-once',confirmationPhase:1})
   if(stage==='approval'){
    mark()
-   expect(()=>approve(2)).toThrow()
+   expect(()=>approve()).toThrow()
    expect(rows('action_mandates')).toHaveLength(mandates)
    return
   }
-  approve(2)
+  approve()
   const stepId=String(f.db.readTx(d=>d.prepare('SELECT step_id FROM benchmark_steps WHERE run_id=?').get(preview.runId)!.step_id))
   if(stage==='commit'){
    mark()

@@ -15,7 +15,7 @@ import {Gateway} from '../packages/plugin-ops-mcp/dist/gateway.js'
 const args=process.argv.slice(2)
 const option=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1]??fallback}
 const endpoint=option('--gateway','http://127.0.0.1:3425/v1')
-const models=option('--models','group/mxflash,group/deekseek-flash,workbuddy/deepseek-v4.1-flash').split(',')
+const models=option('--models','group/mxflash,group/deepseek-v4.1-flash-1214,workbuddy/deepseek-v4.1-flash').split(',')
 const out=resolve(option('--out',join(tmpdir(),'assistant-live-acceptance-'+Date.now()+'.json')))
 if(!/^24\./u.test(process.versions.node))throw Error('Pinned Node 24 required')
 const url=new URL(endpoint)
@@ -27,7 +27,7 @@ const password=readFileSync(join(privateRoot,'root-password'),'utf8').trim()
 const work=mkdtempSync(join(tmpdir(),'assistant-live-'))
 const store=openStore(work,()=>{})
 const gateway=new Gateway(store.db,work)
-const evidence={version:1,at:new Date().toISOString(),node:process.version,dsh:'0.2.3-alpha.4',
+const evidence={version:1,at:new Date().toISOString(),node:process.version,dsh:'0.3.0-rc.2',
  scope:'Real 205 clusmcp read-only MCP and local magpie through the shipped DSH pi-ai adapter',
  remote:{host:'10.2.209.205',jump:'10.2.209.202',command:'/opt/cluskit/bin/clusmcp'},gateway:endpoint,
  models:[],mcp:{},limitations:['No device writes, benchmark execution, service activation, or repair is exercised.']}

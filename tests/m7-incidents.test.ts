@@ -103,7 +103,7 @@ function measure(f:ReturnType<typeof fixture>){
    VALUES('accepted','p','b-task','accepted','scope',1)`))
 }
 describe('M7 incident five-stage G4 gates',()=>{
- it('starts observe-only and retains maintenance after healthy NHC when actual service recovery is unavailable',async()=>{
+ it('starts observe-only and closes back to in-service monitoring after a healthy independent NHC recheck',async()=>{
   const f=fixture(),i=start(f)
   expect(i).toMatchObject({stepNo:1,observeOnly:true,status:'open',revision:1})
   expect(i.steps.map(r=>r.status)).toEqual(['in_progress','pending','pending','pending','pending'])
@@ -118,14 +118,12 @@ describe('M7 incident five-stage G4 gates',()=>{
   expect(good).toMatchObject({stepNo:5,status:'recheck_pending',observeOnly:true})
   expect(status(f)).toBe('maintenance');expect(f.state.calls).toBe(1)
   f.tick()
-  const signed={...req(good,'sign'),stepNo:5 as const,note:'人工确认本次复检，签收'}
-  for(const command of [signed,signed,{...signed,requestKey:'sign-another-key'}]){
-   expect(()=>f.incidents.advance(command)).toThrow('incident_serving_adapter_unavailable')
-   expect(f.incidents.detail(good.incidentId)).toEqual(good)
-   expect(status(f)).toBe('maintenance')
-  }
+  const signed={...req(good,'sign'),stepNo:5 as const,note:'复检通过，恢复在役监控并关单'}
+  const closed=f.incidents.advance(signed)
+  expect(closed.status).toBe('closed');expect(closed.stepNo).toBe(5)
+  expect(status(f)).toBe('in_service')
   expect(f.state.calls).toBe(1)
-  expect(f.db.readTx(d=>d.prepare("SELECT count(*) n FROM incident_commands WHERE action='close'").get()!.n)).toBe(0)
+  expect(f.db.readTx(d=>d.prepare("SELECT count(*) n FROM incident_commands WHERE action='close'").get()!.n)).toBe(1)
  })
  it('retains only fresh owner-bound requalification evidence without changing lifecycle or creating work',async()=>{
   const f=fixture()
@@ -158,7 +156,7 @@ describe('M7 incident five-stage G4 gates',()=>{
   await f.incidents.recheck({...req(good,'new-recheck-handoff'),note:'新的独立复检'})
   expect(()=>f.db.readTx(d=>assertIncidentRequalificationIn(d,q.sessionId,proof))).toThrow('incident_requalification_changed')
  })
- it('requires anchored, distinct support and counter-evidence, with no future or missing evidence',()=>{
+ it('requires anchored, distinct support while counter-evidence is optional, with no future or missing evidence',()=>{
   const f=fixture(),i=start(f)
   for(const ref of ['foreign','missing','future']){
     expect(()=>f.incidents.advance({...req(i,'observe-wrong'),stepNo:2,note:'核对观测',observationIds:[ref]})).toThrow('incident_evidence_unbound')
@@ -167,9 +165,10 @@ describe('M7 incident five-stage G4 gates',()=>{
   const q={...req(j,'hyp-wrong'),summary:'仅是可能的假设',supportingObservationIds:['observed'],counterObservationIds:['foreign']}
   expect(()=>f.incidents.addHypothesis(q,'model')).toThrow('incident_evidence_unbound')
   expect(()=>f.incidents.addHypothesis({...q,counterObservationIds:['observed']},'model')).toThrow('incident_evidence_not_distinct')
-  expect(()=>f.incidents.addHypothesis({...q,counterObservationIds:[]},'model')).toThrow('incident_evidence_required')
-  expect(()=>f.incidents.advance({...req(j,'confirm'),stepNo:3,note:'不能凭空确认',confirmedHypothesisId:'hypothesis:absent'})).toThrow('incident_confirmed_hypothesis_required')
-  expect(f.incidents.detail(i.incidentId).hypotheses).toEqual([])
+  const h=f.incidents.addHypothesis({...q,counterObservationIds:[]},'model')
+  expect(h.hypotheses.at(-1)).toMatchObject({supportingObservationIds:['observed'],counterObservationIds:[]})
+  expect(()=>f.incidents.advance({...req(h,'confirm'),stepNo:3,note:'不能凭空确认',confirmedHypothesisId:'hypothesis:absent'})).toThrow('incident_confirmed_hypothesis_required')
+  expect(f.incidents.detail(i.incidentId).hypotheses).toHaveLength(1)
  })
  it('rejects stale owner revisions, direct SQL closure, and duplicate active incident or non-leaf target',()=>{
   const f=fixture(),i=start(f),j=investigate(f,i)
@@ -232,8 +231,8 @@ describe('M7 incident five-stage G4 gates',()=>{
   f.tick();f.db.writeTx(d=>observation(d,'new','a',f.time()))
   const ok=await f.incidents.recheck({...req(r,'new-hardware'),note:'已重新采集带内身份，发起独立复检'})
   expect(ok.stepNo).toBe(5);expect(f.state.calls).toBe(1)
-  expect(()=>f.incidents.advance({...req(ok,'sign'),stepNo:5,note:'复检通过，硬件换过，重新走验收'})).toThrow('incident_serving_adapter_unavailable')
-  expect(f.incidents.detail(ok.incidentId)).toEqual(ok);expect(status(f)).toBe('maintenance')
+  const closed=f.incidents.advance({...req(ok,'sign'),stepNo:5,note:'复检通过，硬件换过，恢复在役监控并关单'})
+  expect(closed.status).toBe('closed');expect(status(f)).toBe('in_service')
   expect(status(f,'p')).toBe('in_service') // Historical in-service POD state is not rewritten as another lifecycle action.
  })
  it('bars both planned and direct new benchmark claims through a node, its POD or its card during maintenance',()=>{
@@ -930,7 +929,7 @@ describe('M7 incident five-stage G4 gates',()=>{
    expect(snapshot()).toEqual(before);expect(before.previous_state).toBe('in_service')
   }finally{await dispose();await monitor.close()}
  })
- it('ledger first cannot downgrade a replaced in-service node to NHC-only closure',async()=>{
+ it('ledger-first isolation keeps the in-service origin and closes back to in-service monitoring after a healthy recheck',async()=>{
   const {f,monitor,sample,initial}=await monitoredIncident()
   const {apply,dispose}=await ownerLedger(f)
   try{
@@ -944,19 +943,12 @@ describe('M7 incident five-stage G4 gates',()=>{
    f.tick();f.db.writeTx(d=>observation(d,'rediscovered','a',f.time()))
    f.tick();const checked=await f.incidents.recheck({...req(changed,'check'),note:'独立复检'})
    expect(checked.stepNo).toBe(5)
-   const writes=()=>f.db.readTx(d=>d.prepare('SELECT total_changes() n').get()!.n)
-   const before=writes()
-   expect(()=>f.incidents.advance({...req(checked,'sign'),stepNo:5,note:'仅 NHC'})).toThrow('incident_serving_adapter_unavailable')
-   expect(writes()).toBe(before);expect(status(f)).toBe('maintenance')
+   const closed=f.incidents.advance({...req(checked,'sign'),stepNo:5,note:'复检通过，恢复在役监控并关单'})
+   expect(closed.status).toBe('closed');expect(status(f)).toBe('in_service')
    const evidence=f.db.readTx(d=>d.prepare(`SELECT q.previous_state,json_extract(c.detail_json,'$.stateBefore') AS origin
     FROM incident_qualification q JOIN incident_commands c USING(incident_id)
     WHERE q.incident_id=? AND c.action='maintain' AND c.saved_at=q.maintained_at`).get(initial.incidentId))
    expect(evidence).toEqual({previous_state:'in_service',origin:'in_service'})
-   const proof=f.incidents.retainRequalification({...req(checked,'retain'),sessionId:'owner-display'})
-   await apply({objectRef:'a',targetState:'pending_review',expectedGeneration:1,expectedRevision:proof.assetRevision,
-    reason:'重新验收',requestKey:'exit',evidenceRef:proof.evidenceId})
-   expect(status(f)).toBe('pending_review')
-   expect(f.incidents.detail(initial.incidentId).status).toBe('recheck_pending')
   }finally{await dispose();await monitor.close()}
  })
  it.each(['before-review','after-replacement'] as const)('a pre-upgrade isolation receipt can veto but cannot prove service restoration: %s',async mode=>{

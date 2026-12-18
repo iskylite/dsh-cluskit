@@ -10,6 +10,7 @@ import {Lifecycle,lifecycleStates,type Change,type Disposition} from './lifecycl
 import {clusterTrends,type TrendRange} from './trends.ts'
 import {pendingNodeReviewIn} from './pending-node-review.ts'
 export {pendingNodeReviewIn}
+export {hasAdmissibleIdentity,hasAdmissibleAssetIdentity} from './identity.ts'
 import {observedKernelIn} from './discovery-kernel.ts'
 
 export {assertNoPhysicalHolds,physicalLeaves,unlockedPhysicalLeaves} from './topology.ts'
@@ -32,7 +33,7 @@ export class Ledger {
 declare module '@deepseek-ai/cordis' {
  interface Context {cluskitLedger:Ledger;cluskitLedgerRemote:LedgerRemote}
 }
-const methods=['topologySnapshot','saveDiscoveryPlan','saveDiscoveryToolPlan','listDiscoveryPlans','scanNow','manualRegister','clusterTrends','applyLifecycle','recordDisposition','previewTopologyEdit','commitTopologyEdit','previewDiscoveryBatch','admitDiscoveryBatch','deferDiscoveryBatch','reviewUnpairedMac','assetDetail'] as const
+const methods=['topologySnapshot','saveDiscoveryPlan','saveDiscoveryToolPlan','deleteDiscoveryPlan','listDiscoveryPlans','scanNow','manualRegister','clusterTrends','applyLifecycle','recordDisposition','previewTopologyEdit','commitTopologyEdit','previewDiscoveryBatch','admitDiscoveryBatch','deferDiscoveryBatch','reviewUnpairedMac','assetDetail'] as const
 const codec={mode:'src-json'} as const
 function descriptor(method:typeof methods[number]):InvocationDescriptor{
  return {id:`${packageName}#${ledgerNamespace}/${method}`,service:serviceKey,namespace:ledgerNamespace,method,invocation:{kind:'direct'},parameters:[{name:'request',wire:'request',source:'json',codec}],result:codec}
@@ -70,6 +71,7 @@ export class LedgerRemote extends TypertRemoteService {
   return {...l.topology.snapshot(q),setupStatus:l.discovery.setupStatus(),recoveryGeneration:Number(l.store.getRuntimeState().recovery_generation)}
  }
  listDiscoveryPlans(request:unknown){const l=this.owner();fields(request,[]);return l.discovery.listPlans()}
+ deleteDiscoveryPlan(request:unknown){const l=this.owner();return l.discovery.deletePlan(fields<{planId:string;revision:number}>(request,['planId','revision'],['planId','revision']))}
  saveDiscoveryPlan(request:unknown){const l=this.owner();return l.discovery.savePlan(fields<DiscoveryPlanInput>(request,['planId','name','sourceKind','connectionId','scope','cronExpr','timezone','misfirePolicy','revision','enabled','review']))}
  saveDiscoveryToolPlan(request:unknown){const l=this.owner();return l.discovery.saveToolPlan(fields<ToolDiscoveryPlanInput>(request,['planId','name','sourceKind','scope','cronExpr','timezone','misfirePolicy','revision','enabled','selection'],['name','sourceKind','scope','cronExpr','timezone','misfirePolicy','selection']))}
  scanNow(request:unknown){const l=this.owner();return l.discovery.scanNow(fields<ScanNowInput>(request,['planId','requestKey','revision'],['planId','requestKey']))}

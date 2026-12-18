@@ -66,13 +66,18 @@ async function fixture(mode:'manual'|'scheduled'|'default'|'pending'='default'){
  }else batchId=await scan('initial',kernel)
  const {objectRef}=identity.admitBatch({batchId,previewDigest:identity.previewBatch(batchId).previewDigest,requestKey:'admit'}).items[0]!
  if(!objectRef)throw Error('missing asset')
+ // V2 admits directly to pending_debug. This legacy-review fixture reconstructs the old
+ // pending_review staging row so pendingNodeReviewIn's exact proof path stays covered.
+ if(mode==='pending')db.writeTx(d=>{
+  d.prepare("UPDATE ops_assets SET lifecycle_state='pending_review' WHERE object_ref=?").run(objectRef)
+  d.prepare("UPDATE asset_transitions SET lifecycle_state='pending_review' WHERE object_ref=?").run(objectRef)
+  d.prepare("UPDATE asset_lifecycle_receipts SET to_state='pending_review' WHERE object_ref=?").run(objectRef)
+ })
  const detail=(kind='owner')=>{
   const api=Object.assign(Object.create(LedgerRemote.prototype),{ctx:{invocation:{peer:{principal:{kind}}},cluskitLedger:{store:db}}}) as LedgerRemote
-  return api.assetDetail({objectRef})
+ return api.assetDetail({objectRef})
  }
  const read=(at=Date.now())=>db.readTx(d=>observedKernelIn(d,reviewer.authority,objectRef,at))
- expect(read()).toBeUndefined()
- if(mode!=='pending')new Lifecycle(db).apply({objectRef,targetState:'pending_debug',reason:'Independent identity review',requestKey:'reviewed',expectedRevision:1,expectedGeneration:1})
  return {detail,db,read,objectRef,batchId,scan,wire,gateway,conn,digest,authority:reviewer.authority}
 }
 

@@ -8,7 +8,7 @@ export const onceResultSql=`CASE WHEN t.status='waiting_user' AND t.status_reaso
  SELECT json_object('total',count(*),'admitted',sum(c.status='admitted'),'deferred',sum(c.status='deferred'))
  FROM discovery_scan_leases l JOIN discovery_occurrences o USING(lease_id)
  JOIN discovery_candidates c ON c.batch_id=l.lease_id
- WHERE l.request_key='once:'||t.id AND l.settled_at IS NOT NULL AND l.outcome_unknown=0
+ WHERE l.plan_id='once:'||t.id AND l.settled_at IS NOT NULL AND l.outcome_unknown=0
  AND l.remote_scan_id IS NOT NULL AND o.status='completed'
  AND EXISTS(SELECT 1 FROM asset_identity_commands a JOIN json_each(a.result_json,'$.items') i
   JOIN discovery_candidates decided ON decided.batch_id=l.lease_id AND decided.candidate_id=json_extract(i.value,'$.candidateId')

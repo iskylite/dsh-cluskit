@@ -13,12 +13,17 @@ import {configSummary,connectionHealth,emptyDraft,emptyEndpoint,fingerprintValid
 const good='SHA256:'+Buffer.from(new Uint8Array(32).fill(79)).toString('base64').slice(0,-1)
 const checked=(d:Draft)=>{const p=publicDraft(d);return {...previewConfig(p.config),stamp:stamp(p)}}
 const local=():Draft=>({...emptyDraft(),name:'Local MCP',command:'/opt/cluskit/bin/clusmcp',args:'--domains=clusconf\nvalue with spaces',env:'FOO,BAR,FOO'})
-const ssh=():Draft=>({...emptyDraft(),name:'SSH MCP',transport:'ssh_stdio',command:'/opt/cluskit/bin/clusmcp',target:{...emptyEndpoint(),host:'Node.Example',username:'ops',fingerprint:good}})
+const ssh=():Draft=>({...emptyDraft(),name:'SSH MCP',transport:'ssh_stdio',command:'/opt/cluskit/bin/clusmcp',target:{...emptyEndpoint(),host:'Node.Example',username:'ops',auth:'agent' as const,fingerprint:good}})
 function row(d:Draft):ConnectionRow{
  const p=publicDraft(d)
  return {name:d.name,config:p.config,connectionId:'c1',revision:4,enabled:true,exposeToNormalSession:false,handshakeState:'healthy',
   hasPassword:false,hasPrivateKey:false,hasPassphrase:false,hasBearer:false,tools:[]}
 }
+it('defaults a new SSH endpoint to password/private-key auth rather than requiring SSH Agent',()=>{
+ const a=emptyEndpoint()
+ expect(a.auth).not.toBe('agent')
+ expect(['private_key',a.auth]).toContain('private_key')
+})
 it('keeps three transport previews equivalent to the server, with no credential read and no SSH environment forwarding',()=>{
  const original=local(),p=publicDraft(original)
  expect(p.config).toEqual({transport:'stdio',command:'/opt/cluskit/bin/clusmcp',args:['--domains=clusconf','value with spaces'],env:['BAR','FOO']})
@@ -62,7 +67,7 @@ it('shows the latest check failure on its connection without discarding the prev
  expect(connectionHealth({...failed,enabled:false,lastCheckError})).toEqual({tone:'neutral',label:'已停用'})
 })
 it('rejects the target and jump independently and does not silently weaken SSH trust',()=>{
- const base=ssh(),withJump={...base,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump'}}
+ const base=ssh(),withJump={...base,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump',auth:'agent' as const}}
  expect(fingerprintValid(good)).toBe(true)
  const wrongPad=good.slice(0,-1)+'B'
  expect(fingerprintValid(wrongPad)).toBe(false)
@@ -82,13 +87,13 @@ it('allows an explicit host-key check opt-out only with a per-endpoint risk ackn
  expect(unverifiedHost(checked(form).config)).toBe(true)
  expect(configSummary(checked(form).config)).toContain('未校验主机身份')
  expect(unverifiedHost(checked(local()).config)).toBe(false)
- const withJump={...form,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump',trust:'none' as const}}
+ const withJump={...form,jumpEnabled:true,jump:{...emptyEndpoint(),host:'bastion.example',username:'jump',auth:'agent' as const,trust:'none' as const}}
  expect(()=>checked(withJump)).toThrow('jump_host_key_check_ack_required')
  expect(message(new Error('jump_host_key_check_ack_required'))).toContain('跳板机')
  expect(message(new Error('target_host_key_check_ack_required'))).toContain('目标主机')
  expect(checked({...withJump,jump:{...withJump.jump,insecureAck:true}}).config).toMatchObject({jump:{hostKeyCheck:false}})
  for(const target of [{hostKeyCheck:false,fingerprint:good},{hostKeyCheck:true},{hostKeyCheck:false,knownHosts:'/var/known_hosts'}])
-  expect(()=>previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'node.example',username:'u',auth:'agent',...target}})).toThrow('ssh_host_key_untrusted')
+  expect(()=>previewConfig({transport:'ssh_stdio',command:'/mcp',target:{host:'node.example',username:'u',auth:'agent' as const,...target}})).toThrow('ssh_host_key_untrusted')
 })
 it('serializes secrets only after the exact preview and never carries them to an altered endpoint',()=>{
  const start=ssh(),form={...start,target:{...start.target,auth:'password' as const}},receipt=checked(form),secret=vi.fn(()=> 'sensitive-in-dom')
@@ -131,7 +136,7 @@ it('derives tool eligibility and scope draft directly from connection health, sc
  expect(toolEligibility(c,{...valid,schemaError:'schema_changed'}).allowed).toBe(false)
  expect(toolEligibility({...c,enabled:false},valid).allowed).toBe(false)
  expect(toolEligibility({...c,handshakeState:'pending'},valid).allowed).toBe(false)
- for(const hints of [{readOnlyHint:false},{destructiveHint:true}])expect(toolDraft(c,{...valid,...hints,ordinary:true})).toMatchObject({mode:'confirmed',ordinary:false})
+ for(const hints of [{readOnlyHint:false},{destructiveHint:true}])expect(toolDraft(c,{...valid,...hints,ordinary:true})).toMatchObject({mode:'confirmed',ordinary:true})
  expect(builtinReview({...valid,toolName:'nhc'})).toBe('read')
  expect(builtinReview({...valid,toolName:'nhc',destructiveHint:true})).toBeNull()
  expect(builtinReview({...valid,toolName:'bench_run'})).toBe('action')

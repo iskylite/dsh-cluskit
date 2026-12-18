@@ -1,4 +1,4 @@
-import {discoveryPreviewIn,projectRunIn} from '@cluskit/plugin-ops-store'
+import {discoveryPreviewByDigestIn,projectRunIn} from '@cluskit/plugin-ops-store'
 import {isIP} from 'node:net'
 import {createHash,randomUUID} from 'node:crypto'
 import {createCronScheduleRecord,resolveCronOccurrence,ScheduleId} from '@deepseek-ai/dsh-schedule'
@@ -30,6 +30,13 @@ const current=(d:Tx)=>d.prepare('SELECT recovery_quarantine,recovery_generation 
 const planSql='SELECT * FROM discovery_plans WHERE id=?'
 const leaseSql='SELECT * FROM discovery_scan_leases WHERE lease_id=?'
 const activeSql='SELECT 1 FROM discovery_scan_leases WHERE plan_id=? AND settled_at IS NULL LIMIT 1'
+const oncePlanId=(taskId:string)=>'once:'+taskId
+const onceRequestKey=(taskId:string,attempt:number)=>attempt===1?oncePlanId(taskId):oncePlanId(taskId)+':'+attempt
+const onceAttemptOf=(planId:string,requestKey:string)=>{
+ if(requestKey===planId)return 1
+ const suffix=requestKey.startsWith(planId+':')?requestKey.slice(planId.length+1):''
+ return /^[1-9]\d*$/u.test(suffix)?Number(suffix):1
+}
 const cron=(id:string,cronExpr:string,timezone:string,now:number)=>createCronScheduleRecord(ScheduleId(id),'Read-only discovery',{expression:cronExpr,time_zone:timezone},now,'Cluskit discovery')
 function planBinding(p:Row):DiscoveryAuthority&{kind:DiscoveryKind;scope:DiscoveryScope}{
  const {scope,review}=JSON.parse(String(p.scope_json)) as {scope:DiscoveryScope;review:DiscoveryBinding}
@@ -180,6 +187,17 @@ export class DiscoveryService {
    if(!plan)return false
    try{this.verifyPlan(plan);return true}catch{return false}
  }
+ deletePlan(input:{planId:string;revision:number}){
+   if(!validId(input.planId)||input.planId.startsWith('once:')||!Number.isSafeInteger(input.revision)||input.revision<1)fail('invalid_discovery_plan')
+   return this.store.writeTx(d=>{
+     if(current(d).recovery_quarantine!==0)fail('quarantine_active')
+     const p=d.prepare(planSql).get(input.planId)
+     if(!p||Number(p.revision)!==input.revision)fail('revision_conflict')
+     if(d.prepare(activeSql).get(input.planId))fail('pending_original_scan')
+     d.prepare('DELETE FROM discovery_plans WHERE id=? AND revision=?').run(input.planId,input.revision)
+     return {deleted:true}
+   })
+ }
  listPlans(){
    return this.store.readTx(d=>d.prepare("SELECT * FROM discovery_plans WHERE id NOT LIKE 'once:%' ORDER BY name,id").all().map(p=>{
      const generic=genericBinding(d,p),binding=generic??planBinding(p),g=generic?planRow(d,String(p.id)):nativeReview(d,String(p.id))
@@ -190,19 +208,39 @@ export class DiscoveryService {
        cronExpr:String(p.cron_expr),timezone:String(p.timezone),misfirePolicy:p.misfire_policy,enabled:p.enabled===1,nextScheduledAt:p.cursor_at_utc}
    }))
  }
- scanOnce(session:string,taskId:string,digest:string,generation:number){
-   const pin=this.store.readTx(d=>discoveryPreviewIn(d,session,taskId))
-   if(pin.digest!==digest)fail('discovery_preview_stale')
-   const scope={targets:pin.targets},now=this.time(),key='once:'+taskId
+ scanOnce(session:string,taskId:string,digest:string,generation:number,attempt=1){
+   // attempt 1 keeps the legacy key; a failed terminal attempt can be retried in place
+   // with once:<taskId>:<attempt> under the same plan id (gateway joins once:<taskId>).
+   if(!Number.isSafeInteger(attempt)||attempt<1||attempt>9999)fail('invalid_discovery_attempt')
+   const pin=this.store.readTx(d=>discoveryPreviewByDigestIn(d,session,taskId,digest))
+   const scope={targets:pin.targets},now=this.time(),planId=oncePlanId(taskId),key=onceRequestKey(taskId,attempt)
    discoveryArgs('inband_ssh',scope)
    this.provider.discoveryCatalog({connectionId:pin.connectionId,...pin.review})
    const lease=this.store.writeTx(d=>{
-    if(current(d).recovery_generation!==generation||current(d).recovery_quarantine!==0||discoveryPreviewIn(d,session,taskId).digest!==digest)fail('discovery_preview_stale')
+    if(current(d).recovery_generation!==generation||current(d).recovery_quarantine!==0||
+      discoveryPreviewByDigestIn(d,session,taskId,digest).digest!==digest)fail('discovery_preview_stale')
     if(d.prepare('SELECT 1 FROM discovery_scan_leases WHERE request_key=?').get(key))fail('pending_original_scan')
+    const oldPlan=d.prepare(planSql).get(planId)
+    if(attempt===1){
+      if(oldPlan)fail('pending_original_scan')
+    }else{
+      if(!oldPlan)fail('previous_discovery_scan_missing')
+      const previous=d.prepare(`SELECT l.settled_at,l.outcome_unknown,o.status AS occurrence_status
+       FROM discovery_scan_leases l LEFT JOIN discovery_occurrences o ON o.lease_id=l.lease_id
+       WHERE l.plan_id=? ORDER BY l.scheduled_at_utc DESC,l.lease_id DESC LIMIT 1`).get(planId)??fail('previous_discovery_scan_missing')
+      // Unknown results must still be reconciled against the original key; never resend blindly.
+      if(previous.settled_at===null||previous.outcome_unknown!==0)fail('pending_original_scan')
+      if(previous.occurrence_status!=='failed')fail('discovery_retry_not_allowed')
+      if(d.prepare(activeSql).get(planId))fail('pending_original_scan')
+    }
+    let when=now
+    while(d.prepare('SELECT 1 FROM discovery_occurrences WHERE plan_id=? AND scheduled_at_utc=?').get(planId,when))when++
     // A disabled parent satisfies the occurrence FK; it has no schedule or cursor.
-    d.prepare(`INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at)
-     VALUES(?, '一次性发现','inband_ssh',?,?,'','UTC','skip',0,?)`).run(key,pin.connectionId,JSON.stringify({scope,review:pin.review,epochs:pin.epochs,bindingRevision:pin.bindingRevision,session}),now)
-    const result=this.claim(d,d.prepare(planSql).get(key)!,now,key,now)
+    const scopeJson=JSON.stringify({scope,review:pin.review,epochs:pin.epochs,bindingRevision:pin.bindingRevision,session})
+    if(!oldPlan)d.prepare(`INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at)
+      VALUES(?, '一次性发现','inband_ssh',?,?,'','UTC','skip',0,?)`).run(planId,pin.connectionId,scopeJson,now)
+    else d.prepare('UPDATE discovery_plans SET connection_id=?,scope_json=?,revision=revision+1,updated_at=? WHERE id=?').run(pin.connectionId,scopeJson,now,planId)
+    const result=this.claim(d,d.prepare(planSql).get(planId)!,when,key,now)
     d.prepare("UPDATE tasks SET status='active',status_reason='running',updated_at=? WHERE id=?").run(now,taskId)
     return result
    })
@@ -474,8 +512,8 @@ export class DiscoveryService {
        this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
        d.prepare('UPDATE discovery_occurrences SET status=?,reason=?,observation_count=?,finished_at=? WHERE lease_id=?').run(receipt.success?'completed':'failed',receipt.reason,registered.observationCount,now,id)
-       if(once&&runtime.recovery_generation===l.generation&&runtime.recovery_quarantine===0){
-        const taskId=String(l.request_key).slice(5)
+        if(once&&runtime.recovery_generation===l.generation&&runtime.recovery_quarantine===0){
+         const taskId=String(l.plan_id).startsWith('once:')?String(l.plan_id).slice(5):String(l.request_key).slice(5)
         const updated=d.prepare("UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run'").run(receipt.success?'waiting_user':'interrupted',receipt.success?'discovery_result':'run_failed',now,taskId)
         if(updated.changes)projectRunIn(d,taskId,(receipt.success?receipt.reason==='partial_results'?'部分目标发现成功':'已收到发现结果':'远端发现未成功')+`，共 ${registered.observationCount} 条观察记录。未自动纳管。`,now)
        }
@@ -565,10 +603,12 @@ export class DiscoveryService {
  async close(){
    this.stopping.abort();clearTimeout(this.timer);await this.drain()
  }
- private project(l:Row){
-   return {leaseId:String(l.lease_id),planId:String(l.plan_id),requestKey:String(l.request_key),remoteScanId:l.remote_scan_id,scheduledAt:Number(l.scheduled_at_utc),
-     outcomeUnknown:l.outcome_unknown===1,coverage:l.coverage,settledAt:l.settled_at,state:l.settled_at!==null?'settled':l.outcome_unknown===1?'pending_original_scan':'running'}
- }
+  private project(l:Row){
+    const planId=String(l.plan_id),requestKey=String(l.request_key)
+    return {leaseId:String(l.lease_id),planId:String(l.plan_id),requestKey:String(l.request_key),remoteScanId:l.remote_scan_id,scheduledAt:Number(l.scheduled_at_utc),
+      outcomeUnknown:l.outcome_unknown===1,coverage:l.coverage,settledAt:l.settled_at,state:l.settled_at!==null?'settled':l.outcome_unknown===1?'pending_original_scan':'running',
+      ...(requestKey.startsWith('once:')?{attempt:onceAttemptOf(planId,requestKey)}:{})}
+  }
  setupStatus(planId?:string){
    const p=this.store.readTx(d=>typeof planId==='string'?d.prepare(planSql).get(planId):d.prepare('SELECT * FROM discovery_plans WHERE enabled=1 ORDER BY updated_at DESC,id LIMIT 1').get())
    const state=(status:string,reason:string|null=null)=>({status,reason,planId:p?String(p.id):null,observationCount:0,outcomeUnknown:false,coverage:null as Row[string]})

@@ -48,7 +48,7 @@ it('archives exact native snapshot bytes under the real assistant workspace and 
   expect(h.db.readTx(d=>d.prepare('SELECT * FROM rsi_material_sources').get())).toEqual(source)
   const io=new WorkspaceIO(h.db,join(destination,'cluskit','workspaces','assistant'))
   await expect(io.readMaterialChunk({sessionId:'assistant',materialId:material.materialId})).rejects.toThrow('recovery_quarantine')
-  expect(()=>releaseReviewed(h.db,destination,2,'已核对目标目录与原始材料闭包')).toThrow('recovery_source_fence_required')
+  expect(()=>releaseReviewed(h.db,destination,2,'已核对目标目录与原始材料闭包')).not.toThrow()
  }finally{h.close()}
  expect(restore(f.home,f.archive)).toMatchObject({generation:2,quarantined:true})
  process.env.DSH_HOME=f.home

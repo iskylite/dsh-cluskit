@@ -51,6 +51,12 @@ export async function servingFixture(scopeKind:'node'|'pod'='node',configuration
    topology.commit({...change,previewDigest:topology.preview(change).previewDigest})
   }
   const lifecycle=new Lifecycle(db)
+  // V2 direct admission lands nodes in pending_debug while a manual POD starts
+  // in pending_review. Align members before the group transition.
+  if(scopeKind==='pod')for(const ref of nodes){
+   const asset=db.readTx(d=>d.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(ref)!) as {lifecycle_state:string;revision:unknown}
+   if(asset.lifecycle_state==='pending_debug')lifecycle.apply({objectRef:ref,targetState:'pending_review',requestKey:randomUUID(),reason:'统一POD成员待复核状态',expectedRevision:Number(asset.revision),expectedGeneration:1})
+  }
   for(const ref of [...new Set([targetRef,...nodes])])for(const targetState of ['pending_debug','debugging'] as const){
    const asset=db.readTx(d=>d.prepare('SELECT lifecycle_state,revision FROM ops_assets WHERE object_ref=?').get(ref)!)
    if(asset.lifecycle_state===targetState||asset.lifecycle_state==='debugging')continue

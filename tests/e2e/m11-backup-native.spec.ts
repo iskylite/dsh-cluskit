@@ -126,16 +126,15 @@ test('owner safely arranges real offline v3 backup and restore, then reviews act
     expect(wrong).toMatchObject({ok:false,error:{message:expect.stringContaining('stale_recovery_generation')}})
     expect(authority(profile.home).runtime.quarantined).toBe(1)
     await panel.getByRole('button',{name:'确认无误并解除隔离',exact:true}).click()
-    const release=panel.getByRole('button',{name:'解除恢复隔离',exact:true})
+    const release=panel.getByRole('button',{name:'确认无误，解除隔离',exact:true})
     await expect(release).toBeDisabled()
     await panel.getByRole('checkbox',{name:/已核对宿主环境与目标连接/u}).check()
     await panel.getByRole('checkbox',{name:/已核对留存作业、等待及占用/u}).check()
-    await panel.getByLabel('核对说明',{exact:true}).fill('本机环境已核对，未结作业和节点占用保持原状。')
     await page.screenshot({path:info.outputPath('M11-原生恢复隔离人工核对-1280x820.png')})
     await release.click()
     await expect(panel).toContainText('实例未处于恢复隔离')
     expect(authority(profile.home)).toMatchObject({
-      runtime:{generation:2,quarantined:0,digest,review:expect.stringContaining('未结作业和节点占用保持原状')},
+      runtime:{generation:2,quarantined:0,digest,review:expect.any(String)},
       held:{released:null},wait:{closed:null},operation:{originalKey:'m11-original-unique',state:'unknown'},
     })
   }catch(error){

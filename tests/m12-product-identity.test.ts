@@ -35,9 +35,10 @@ it('keeps the assistant sidebar entry and scoped composer task dock independent 
  expect(frame).toContain("export const assistantTitle='运维助手'")
  expect(entry).toContain("const PANEL='cluskit-assistant'")
  expect(entry).toMatch(/slots\.inject\('sidebar\.panellist',\s*\(\)=>slots\.register\(\{name:'sidebar\.panellist',id:PANEL,[^}]*label:assistantTitle/u)
- // Cloned conversation.content mounts the task list above the native InputBar only in the current assistant panel.
+ // Assistant tasks mount only in the native top-right session panel section (no duplicate header island).
  const composer=entry.match(/const assistantComposer:AssistantComposerEntry=\{[\s\S]*?renderSlot\('cluskit\.conversation\.composer\.bar'[^)]*\)/u)?.[0]??''
  expect(frame).toContain("local('conversation.composer')")
  expect(composer).toMatch(/!pendingInteraction\s*&&\s*sessionId\s*&&\s*ctx\.layout\.panelInfo\.getSnapshot\(\)\.activePanelId===PANEL\s*&&\s*store\.snapshot\(\)\.current===sessionId\s*\?\s*sessionId\s*:\s*null/u)
- expect(composer).toMatch(/<TaskDock \{\.\.\.shared\}\/>\s*\{renderSlot\('cluskit\.conversation\.composer\.bar'/u)
+ expect(entry).not.toContain('cluskit-task-island')
+ expect(entry).toMatch(/conversation\.session\.panel\.section[\s\S]*<AssistantActivitiesSection\b/u)
 })

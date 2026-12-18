@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {projectRunIn} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {issueReadPlanWorkMandateIn} from '../packages/plugin-ops-store/src/action-authority.ts'
 import {ReplayEval} from '../packages/plugin-rsi-eval/src/replay-eval.ts'
 import {RsiRemote} from '../packages/plugin-rsi-eval/src/index.ts'
 import {sha} from '../packages/plugin-rsi-eval/src/skill-publish.ts'
@@ -19,7 +20,9 @@ function fixture(){
   const inbox=new Ops.AssistantInbox(db)
   const accept=(key:string)=>{
     const {inputId}=inbox.admit({sessionId,clientMessageId:key,content:'原始委托'+key})
-    return inbox.commit({sessionId,requestKey:'accept:'+key,decisions:[{inputId,kind:'accept',title:'报告'}]}).results[0]!.taskId!
+    const taskId=inbox.commit({sessionId,requestKey:'accept:'+key,decisions:[{inputId,kind:'accept',title:'报告'}]}).results[0]!.taskId!
+    db.writeTx(tx=>issueReadPlanWorkMandateIn(tx,taskId,inputId))
+    return taskId
   }
   const taskId=accept('A'),other=accept('B'),request={sessionId,taskId}
   const events:{type:string;seq:number;ignorable:true;data:{content:string;inputId:string|null;projectionId:string;messageId:string;kind:string}}[]=[]

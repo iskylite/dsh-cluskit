@@ -87,7 +87,9 @@ it('blocks unresolved publication, later generation, and invalidated acceptance 
  expect(db.readTx(d=>d.prepare('SELECT count(*) AS n FROM artifacts').get()!.n)).toBe(2)
 })
 it.each(['handler','direct','unsupported'] as const)('checks %s owner receipt order and exact original UTF8 after identical superseded Run',order=>{
- const f=fixture(),{runtime,inbox,create,db,read,exact}=f,{taskId}=create(),first=runtime.claimNext()!
+ const f=fixture(),{runtime,inbox,create,db,read,exact}=f,{taskId}=create()
+ db.writeTx(d=>d.prepare("UPDATE tasks SET completion_policy='manual_acceptance' WHERE id=?").run(taskId))
+ const first=runtime.claimNext()!
  const a=inbox.admit({sessionId,clientMessageId:crypto.randomUUID(),content:'再核对一次'})
  inbox.commit({sessionId,requestKey:'attach',decisions:[{inputId:a.inputId,kind:'attach',taskId,expectedRevision:1,expectedControlRevision:1}]})
  const ready={kind:'ready' as const,summary:'同样的报告\n有中文',evidenceRefs:['id-only']}
