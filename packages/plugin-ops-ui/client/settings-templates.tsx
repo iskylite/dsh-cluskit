@@ -216,10 +216,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
  const editorTitle=edit?(edit.kind==='baseline'?(edit.isNew?'新建配置基线':'编辑配置基线'+(draftName?' · '+draftName:'')):(edit.isNew?'新建调试组合模板':'编辑组合模板'+(draftName?' · '+draftName:''))):''
 
  return <section data-testid="cluskit-settings-templates" className="cluskit-tpl" aria-label="基线与组合模板">
-  <div className="cluskit-tpl-topbar">
-   <Button size="sm" variant="ghost" onClick={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger'},cancelable:true}))}}>资源台账</Button>
-   {notices}
-  </div>
+  {notices}
 
   <section className="cluskit-tpl-group" aria-label="全局默认阶段开关">
    <header className="cluskit-tpl-header">
@@ -234,7 +231,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
    </div>
   </section>
 
-  <div className="cluskit-tpl-layout">
+  <div className={edit?'cluskit-tpl-layout has-editor':'cluskit-tpl-layout'}>
    <aside className="cluskit-tpl-left" aria-label="组合模板清单">
     <section className="cluskit-tpl-group" aria-label="组合模板清单">
      <header className="cluskit-tpl-header">
@@ -309,8 +306,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
     </section>
    </aside>
 
-   <div className="cluskit-tpl-editor-pane" aria-label="模板编辑器">
-    {!edit?<p className="cluskit-tpl-empty">从左侧选择组合模板或配置基线开始编辑。</p>:
+   {edit&&<div className="cluskit-tpl-editor-pane" aria-label="模板编辑器">
     <article className="cluskit-tpl-editor" data-testid="cluskit-tpl-editor">
      <header className="cluskit-tpl-editor-head">
       <div>
@@ -458,8 +454,8 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
      </div>}
 
      {jsonView&&<label className="cluskit-tpl-field"><span>定义（JSON）</span><SettingsTextarea aria-label="定义 JSON" value={draftDef} onChange={e=>setDraftDef(e.target.value)} rows={12}/></label>}
-    </article>}
-   </div>
+    </article>
+   </div>}
   </div>
 
   {wizard!==null&&<TplModal title="从节点采集回填向导" shortcutModal="cluskit-tpl-wizard" wide={wizard===2} busy={busy} onClose={()=>setWizard(null)} footer={

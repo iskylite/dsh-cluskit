@@ -490,7 +490,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
      {msg&&<span role="status" className="cluskit-policy-status">{msg}</span>}
     </div>
     <div className="cluskit-v2-card-grid" role="group" aria-label="外部感知响应策略">
-     {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant={mode===value?'primary':'outline'}
+     {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
       disabled={disabled} className={`cluskit-v2-choice-card ${mode===value?'is-active':''}`}
       onClick={()=>void changeSensing(value)}>
       <strong>{label}</strong>
@@ -543,7 +543,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
      </div>
     </div>
     <div className="cluskit-v2-card-grid is-four" role="group" aria-label="运维助手默认权限模式">
-     {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant={defaultPerm===value?'primary':'outline'}
+     {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
       disabled={disabled} className={`cluskit-v2-choice-card ${defaultPerm===value?'is-active':''}`}
       onClick={()=>void savePrefs({defaultPermissionMode:value})}>
       <strong>{label}</strong>
@@ -552,7 +552,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
     </div>
    </div>
 
-   <div className="cluskit-policy-row">
+   <div className="cluskit-v2-switch-row">
     <div>
      <h3>MCP 优先软纠偏策略（通用域 / 故障排查域）</h3>
      <p>已接入集群 MCP 时，首次误用 bash ssh 远程探查将温和引导改调 MCP；若 MCP 未覆盖或未接入，降级走 bash 单卡确认而不锁死。</p>

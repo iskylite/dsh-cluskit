@@ -775,15 +775,15 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     {internalTools.map(tool=>{
      const def=internalLedgerToolDefs.find(item=>item.name===tool.name)
      return <div key={tool.name} className="ckm-internal-row">
-      <div>
+      <div className="ckm-internal-row-head">
        <strong>{def?.title??tool.name}</strong>
-       <span className="ckm-help">{tool.name}</span>
+       <span className="ckm-manual">
+        <Checkbox className="ckm-check-icon" label={tool.name+' 向普通会话开放'} checked={tool.enabled} disabled={internalBusy}
+         onChange={next=>{setInternalTools(list=>list.map(item=>item.name===tool.name?{...item,enabled:next}:item));setInternalDirty(true)}}/>
+        <span aria-hidden="true">向普通会话开放</span>
+       </span>
       </div>
-      <span className="ckm-manual">
-       <Checkbox className="ckm-check-icon" label={tool.name+' 向普通会话开放'} checked={tool.enabled} disabled={internalBusy}
-        onChange={next=>{setInternalTools(list=>list.map(item=>item.name===tool.name?{...item,enabled:next}:item));setInternalDirty(true)}}/>
-       <span aria-hidden="true">向普通会话开放</span>
-      </span>
+      <span className="ckm-help">{tool.name}</span>
      </div>
     })}
    </div>
