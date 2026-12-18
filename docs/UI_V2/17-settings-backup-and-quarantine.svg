@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 800" width="1260" height="800">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1260 984" width="1260" height="984">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
@@ -12,7 +12,7 @@
     </style>
   </defs>
 
-  <rect width="1260" height="800" fill="#F8FAFC"/>
+  <rect width="1260" height="984" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 17 「Cluskit 运维」设置内容区：备份与恢复、恢复隔离复核与安全重置（仅绘内容区）</text>
   <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅设置插件内容区</text>
@@ -108,4 +108,47 @@
   <text x="948" y="540" class="sans" font-size="11.5" fill="#475569">右对齐到同一垂直基准线。</text>
 
   <path d="M928 496 L888 496" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="806" width="1212" height="160" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="814" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="829" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="829" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1222" y="829" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="842" x2="1224" y2="842" stroke="#E2E8F0"/>
+    <line x1="630.0" y1="848" x2="630.0" y2="956" stroke="#E2E8F0"/>
+    <rect x="40.0" y="849" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="106.5" y="862.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">顶部分段 5 Tab</text>
+    <text x="181.0" y="862.5" font-size="10.3" fill="#334155">在 Cluskit 运维设置 5 个子页间切换</text>
+    <text x="618.0" y="862.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图08/15/14/16/17</text>
+    <rect x="36.0" y="874" width="588.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="877" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="106.5" y="890.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">立即导出备份…</text>
+    <text x="181.0" y="890.5" font-size="10.3" fill="#334155">选本地目录导出台账/任务流/模板/Skill(不含凭据)</text>
+    <text x="618.0" y="890.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 系统目录选择框</text>
+    <rect x="40.0" y="905" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="106.5" y="918.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">选择目录恢复…</text>
+    <text x="181.0" y="918.5" font-size="10.3" fill="#334155">从离线备份还原数据并自动进入安全观察态</text>
+    <text x="618.0" y="918.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 恢复后显第3区复核</text>
+    <rect x="36.0" y="930" width="588.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="933" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="106.5" y="946.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">自动备份开关 / 周期 ▾</text>
+    <text x="181.0" y="946.5" font-size="10.3" fill="#334155">启停定期本机快照并设每日执行时间</text>
+    <text x="618.0" y="946.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 保存定时备份策略</text>
+    <rect x="640.0" y="849" width="115" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="697.5" y="862.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">▸ 展开备份校验指纹</text>
+    <text x="763.0" y="862.5" font-size="10.3" fill="#334155">查看备份摘要校验值与恢复代次审计</text>
+    <text x="1218.0" y="862.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="636.0" y="874" width="588.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="640.0" y="877" width="115" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="697.5" y="890.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">确认无误，解除隔离</text>
+    <text x="763.0" y="890.5" font-size="10.3" fill="#334155">完成2项人工核对后恢复定时计划与写入</text>
+    <text x="1218.0" y="890.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 退出观察态恢复正常</text>
+    <rect x="640.0" y="905" width="115" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="697.5" y="918.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重置全部本地数据…</text>
+    <text x="763.0" y="918.5" font-size="10.3" fill="#334155">弹二次确认框清空本地数据(不动远端集群)</text>
+    <text x="1218.0" y="918.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 危险重置二次弹窗</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

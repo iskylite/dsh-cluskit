@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1120" width="1280" height="1120">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1360" width="1280" height="1360">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
@@ -15,7 +15,7 @@
     </style>
   </defs>
 
-  <rect width="1280" height="1120" fill="#F8FAFC"/>
+  <rect width="1280" height="1360" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 08 「Cluskit 运维」设置内容区：Cluskit2 自动识别 + 第三方 MCP 同步与 AI 报错诊断抽屉</text>
   <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅设置插件内容区</text>
@@ -263,4 +263,70 @@
   <path d="M948 252 L908 232" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M948 404 L888 424" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M948 1016 L908 1016" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="1126" width="1232" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1134" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1149" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1149" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1242" y="1149" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1162" x2="1244" y2="1162" stroke="#E2E8F0"/>
+    <line x1="640.0" y1="1168" x2="640.0" y2="1332" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1169" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1182.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">顶部分段 5 Tab</text>
+    <text x="168.0" y="1182.5" font-size="10.3" fill="#334155">在 Cluskit 运维设置 5 个子页间切换</text>
+    <text x="628.0" y="1182.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图08/15/14/16/17</text>
+    <rect x="36.0" y="1194" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1197" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1210.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">+ 新增 MCP 服务</text>
+    <text x="168.0" y="1210.5" font-size="10.3" fill="#334155">打开三协议新增/编辑 MCP 配置弹窗</text>
+    <text x="628.0" y="1210.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 新增弹窗 (图14左)</text>
+    <rect x="40.0" y="1225" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1238.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">展开工具 ▾</text>
+    <text x="168.0" y="1238.5" font-size="10.3" fill="#334155">展开或折叠该 MCP 下的工具明细表</text>
+    <text x="628.0" y="1238.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="36.0" y="1250" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1253" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1266.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">同步并 AI 识别域 ▾</text>
+    <text x="168.0" y="1266.5" font-size="10.3" fill="#334155">组合下拉：含AI同步 / 仅同步 / 补分类</text>
+    <text x="628.0" y="1266.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 同步工具并写轨迹</text>
+    <rect x="40.0" y="1281" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1294.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">测试连接</text>
+    <text x="168.0" y="1294.5" font-size="10.3" fill="#334155">握手探测连通性与延迟，不改配置</text>
+    <text x="628.0" y="1294.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位返回连通结果</text>
+    <rect x="36.0" y="1306" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1309" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1322.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">允许接入普通会话开关</text>
+    <text x="168.0" y="1322.5" font-size="10.3" fill="#334155">控制该 MCP 工具是否暴露给普通会话</text>
+    <text x="628.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 立即同步工具可见性</text>
+    <rect x="650.0" y="1169" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1182.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">收起详情 / 复制诊断</text>
+    <text x="788.0" y="1182.5" font-size="10.3" fill="#334155">展开/收起 AI 报错抽屉或复制脱敏日志</text>
+    <text x="1238.0" y="1182.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 抽屉展开 / 剪贴板</text>
+    <rect x="646.0" y="1194" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1197" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1210.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重试 AI 识别 / 模型›</text>
+    <text x="788.0" y="1210.5" font-size="10.3" fill="#334155">重跑未分类工具识别，或去换协调模型</text>
+    <text x="1238.0" y="1210.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 重试 / 模型策略(图14)</text>
+    <rect x="650.0" y="1225" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1238.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">归属 Domain 下拉</text>
+    <text x="788.0" y="1238.5" font-size="10.3" fill="#334155">人工指定工具域(后续同步永不覆盖)</text>
+    <text x="1238.0" y="1238.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 标「人工指定」</text>
+    <rect x="646.0" y="1250" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1253" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1266.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">全选/仅只读/清空/保存</text>
+    <text x="788.0" y="1266.5" font-size="10.3" fill="#334155">批量勾选普通会话开放工具并持久化</text>
+    <text x="1238.0" y="1266.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 保存并生效权限</text>
+    <rect x="650.0" y="1281" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1294.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">内部台账4个开关</text>
+    <text x="788.0" y="1294.5" font-size="10.3" fill="#334155">控制普通会话能否只读查本地台账缓存</text>
+    <text x="1238.0" y="1294.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 实时注册只读工具</text>
+    <rect x="646.0" y="1306" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1309" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1322.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">外部感知/默认权限 ›</text>
+    <text x="788.0" y="1322.5" font-size="10.3" fill="#334155">展开外部感知策略、定时巡检与默认权限</text>
+    <text x="1238.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 展开态详图 (图23)</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

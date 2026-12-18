@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 960" width="1520" height="960">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 1172" width="1520" height="1172">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
@@ -15,7 +15,7 @@
     </style>
   </defs>
 
-  <rect width="1520" height="960" fill="#F8FAFC"/>
+  <rect width="1520" height="1172" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 24 回复气泡引用（区分 Tier 1 待办直投 vs Tier 2 续聊）、一次性引用条与用户气泡精细状态</text>
   <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：主对话区真实交互</text>
@@ -284,4 +284,60 @@
 
   <path d="M1218 372 L1182 372" fill="none" stroke="#15803D" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1218 854 L1182 860" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="966" width="1472" height="188" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="974" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="989" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="989" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1482" y="989" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1002" x2="1484" y2="1002" stroke="#E2E8F0"/>
+    <line x1="760.0" y1="1008" x2="760.0" y2="1144" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1009" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">引用回复 (助手底栏)</text>
+    <text x="168.0" y="1022.5" font-size="10.3" fill="#334155">置入 Composer 顶部单槽(替换旧引用)</text>
+    <text x="748.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 顶部一次性引用条</text>
+    <rect x="36.0" y="1034" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1037" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">引用条 × 清除按钮</text>
+    <text x="168.0" y="1050.5" font-size="10.3" fill="#334155">手动取消本次引用，恢复普通发送模式</text>
+    <text x="748.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 清空顶部引用条</text>
+    <rect x="40.0" y="1065" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">发送 (Tier 1 待办)</text>
+    <text x="168.0" y="1078.5" font-size="10.3" fill="#334155">带问题版本锁直投目标 Worker(发后清条)</text>
+    <text x="748.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 唤醒任务 / 降级Tier2</text>
+    <rect x="36.0" y="1090" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1093" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">发送 (Tier 2 续聊)</text>
+    <text x="168.0" y="1106.5" font-size="10.3" fill="#334155">带 replyTo 锚点交 L1 理解追问或新任务</text>
+    <text x="748.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 派生新任务/续聊</text>
+    <rect x="40.0" y="1121" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">已发气泡顶部回溯锚点</text>
+    <text x="168.0" y="1134.5" font-size="10.3" fill="#334155">点击原位滚动高亮定位被引用的历史消息</text>
+    <text x="748.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 对话流平滑定位</text>
+    <rect x="770.0" y="1009" width="145" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="842.5" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">已唤醒/查看详情 ›</text>
+    <text x="923.0" y="1022.5" font-size="10.3" fill="#334155">打开关联任务或新创建的任务流详情页</text>
+    <text x="1478.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图02 / 图27–29</text>
+    <rect x="766.0" y="1034" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1037" width="145" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="842.5" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">点选目标任务 (状态⑤)</text>
+    <text x="923.0" y="1050.5" font-size="10.3" fill="#334155">多待答任务歧义时点选要投递的目标任务</text>
+    <text x="1478.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 定向直投该任务</text>
+    <rect x="770.0" y="1065" width="145" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="842.5" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重试 / 修改重发 (状态⑥)</text>
+    <text x="923.0" y="1078.5" font-size="10.3" fill="#334155">按原消息重试，或回填输入框修改后重发</text>
+    <text x="1478.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位重发 / 回填输入</text>
+    <rect x="766.0" y="1090" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1093" width="145" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="842.5" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看报错 › (状态⑥)</text>
+    <text x="923.0" y="1106.5" font-size="10.3" fill="#334155">直接打开该失败请求的独立步骤详情页</text>
+    <text x="1478.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·步骤详情 (图20)</text>
+    <rect x="770.0" y="1121" width="145" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="842.5" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">复制 / 赞 / 踩 / 纠正</text>
+    <text x="923.0" y="1134.5" font-size="10.3" fill="#334155">复制助手回复或提交纠偏反馈沉淀 Skill</text>
+    <text x="1478.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 剪贴板 / 图16</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

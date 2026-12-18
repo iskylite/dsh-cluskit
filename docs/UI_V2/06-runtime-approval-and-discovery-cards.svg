@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 960" width="1520" height="960">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 1200" width="1520" height="1200">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.06"/>
@@ -12,7 +12,7 @@
     </style>
   </defs>
 
-  <rect width="1520" height="960" fill="#F8FAFC"/>
+  <rect width="1520" height="1200" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 06 运行时统一审批卡（BMC 仅复位 vs BIOS 重启）、紧凑完全权限弹窗与三梯队硬件去重纳管卡</text>
   <rect x="28" y="46" width="84" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="70" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 UI</text>
@@ -262,4 +262,70 @@
   <text x="1218" y="814" class="sans" font-size="11.5" fill="#475569">同时保留全部可选下一步按钮。</text>
 
   <path d="M1198 680 L1162 340" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="966" width="1472" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="974" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="989" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="989" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1482" y="989" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1002" x2="1484" y2="1002" stroke="#E2E8F0"/>
+    <line x1="760.0" y1="1008" x2="760.0" y2="1172" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1009" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看参数明细</text>
+    <text x="172.0" y="1022.5" font-size="10.3" fill="#334155">展开即将下发的脱敏 MCP 调用入参</text>
+    <text x="748.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="36.0" y="1034" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1037" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">取消 (审批卡)</text>
+    <text x="172.0" y="1050.5" font-size="10.3" fill="#334155">拒绝本次写操作并唤醒 Worker 终止该步</text>
+    <text x="748.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡定格「已拒绝」</text>
+    <rect x="40.0" y="1065" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">批准并启动</text>
+    <text x="172.0" y="1078.5" font-size="10.3" fill="#334155">勾选确认后放行写调用(BMC复位/重启)</text>
+    <text x="748.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 执行并同步右栏(图28)</text>
+    <rect x="36.0" y="1090" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1093" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">确认切换 (完全权限)</text>
+    <text x="172.0" y="1106.5" font-size="10.3" fill="#334155">勾选风险须知后开启当前会话完全权限</text>
+    <text x="748.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 生效新权限档位</text>
+    <rect x="40.0" y="1121" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">全部 / 可直管 / 冲突</text>
+    <text x="172.0" y="1134.5" font-size="10.3" fill="#334155">按三梯队去重结果筛选候选设备清单</text>
+    <text x="748.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 表内即时过滤</text>
+    <rect x="36.0" y="1146" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1149" width="124" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.0" y="1162.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">全选可直接 (12)</text>
+    <text x="172.0" y="1162.5" font-size="10.3" fill="#334155">一键勾选所有命中 SN/UUID/MAC 设备</text>
+    <text x="748.0" y="1162.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 更新已选计数</text>
+    <rect x="770.0" y="1009" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查 (👁 行图标)</text>
+    <text x="905.0" y="1022.5" font-size="10.3" fill="#334155">查看该候选设备的采集硬件标识详情</text>
+    <text x="1478.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 侧滑/展开标识明细</text>
+    <rect x="766.0" y="1034" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1037" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">暂不纳管（结束）</text>
+    <text x="905.0" y="1050.5" font-size="10.3" fill="#334155">放弃本批次入库并和平关闭发现任务</text>
+    <text x="1478.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务关闭归档</text>
+    <rect x="770.0" y="1065" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">确认纳管选中的 12 台</text>
+    <text x="905.0" y="1078.5" font-size="10.3" fill="#334155">原子入库至 UModel「待调试」并启核查</text>
+    <text x="1478.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 下方纳管回执态</text>
+    <rect x="766.0" y="1090" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1093" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">发起完整上线流 ›</text>
+    <text x="905.0" y="1106.5" font-size="10.3" fill="#334155">创建「配置→压测→交付」串行任务流</text>
+    <text x="1478.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务流详情 (图02)</text>
+    <rect x="770.0" y="1121" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">免调试入在役 / 看台账</text>
+    <text x="905.0" y="1134.5" font-size="10.3" fill="#334155">跳过压测直接切在役，或打开资源台账</text>
+    <text x="1478.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 资产更新 / 图05</text>
+    <rect x="766.0" y="1146" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1149" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="833.5" y="1162.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">继续处理剩余 2 台</text>
+    <text x="905.0" y="1162.5" font-size="10.3" fill="#334155">复用本批次核对冲突/缺标识剩余设备</text>
+    <text x="1478.0" y="1162.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 发现详情 (图28左)</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

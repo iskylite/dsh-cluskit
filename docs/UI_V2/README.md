@@ -1,8 +1,8 @@
-# `docs/UI_V2` — 个人运维助手 V2 全量 26 张视觉与交互设计图集（00–25）
+# `docs/UI_V2` — 个人运维助手 V2 全量 29 张视觉与交互设计图集（00–29，不含已移除 03）
 
-本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 三层并发与动态 TaskFlow 编排 + Composer 权限控制 + 右侧栏 5 类纯粹多 Tab 详情与管控中心」** 全量重构的 **26 张 SVG 设计原型（`00`–`25`）**。
+本目录存放基于 **「四层解耦（能力提供 × 主助手协调 × 执行 Worker / 受控 Subagent × 运行时安全管控）+ 统一资源模型（UModel）+ 三层并发与动态 TaskFlow 编排 + Composer 权限控制 + 右侧栏 5 类纯粹多 Tab 详情与管控中心 + Watchdog 监控与 AI 报错分析」** 全量重构的 **29 张 SVG 设计原型（`00`–`29`，`03` 已移除直接复用原生会话）**。
 
-> **100% 覆盖声明**：旧目录 [`docs/UI`](../UI/README.md) 仅保留 V1 历史归档（`00`–`32`，早期过渡草图 `33–37` 已清理）；本目录 `docs/UI_V2` 已按 V2 最终架构**无遗漏**全量重绘、整合与扩展，并与正式设计文档 [《个人运维助手-V2架构与交互重构设计.md》](../个人运维助手-V2架构与交互重构设计.md) 完全同步。
+> **100% 覆盖声明**：旧目录 [`docs/UI`](../UI/README.md) 仅保留 V1 历史归档（`00`–`32`，早期过渡草图 `33–37` 已清理）；本目录 `docs/UI_V2` 已按 V2 最终架构及最新 Patch **无遗漏**全量重绘、整合与扩展，并与正式设计文档 [《个人运维助手-V2架构与交互重构设计.md》](../个人运维助手-V2架构与交互重构设计.md) 及 [《个人运维助手-V2补丁-任务详情重构与Watchdog异常诊断设计Patch.md》](../个人运维助手-V2补丁-任务详情重构与Watchdog异常诊断设计Patch.md) 完全同步。
 
 ---
 
@@ -11,7 +11,7 @@
 1. **100% 复用 DSH 原生 UI 外壳与公开组件（严守框架边界）**：
    - **不改左侧栏，不改右侧栏 `38px` 顶栏**：所有 V2 设计严格收敛在 **中间会话区（`#FFFFFF`）+ 右侧栏 `ui-dockkit` 内容区（严禁修改 DSH 38px 框架顶栏，插件仅注册 Tab 标题与渲染内容区）+ 设置弹窗**；统一资源台账挂在右栏 DockKit「开始」页并支持右上 `⛶` 全屏展开宽表。
    - **保留原生「对话 | 轨迹」顶栏 + 最新灵动岛「任务 N」**：中栏顶栏完整保留 DSH 原生 `对话 | 轨迹` 一级切换（享有全宽审阅空间，不藏入 `···`）；右上角复用 DSH 最新灵动岛 `SessionPanelToggle`（有活跃任务时显示 `[• 任务 N]` 胶囊，点击展开 3 级任务树浮窗）。
-   - **Composer 与权限选择器**：1:1 复用 `ui-conversation/InputBar.tsx` + `ui-permission-presets/PermissionSelect.tsx`（`仅可查看` / `工作区内修改` / `完全权限` / `自动审查 EXP`[推荐默认]）+ 紧凑无留白原生 `RiskConfirmation` 与 `TodoPanel.tsx`。
+   - **Composer 与权限选择器**：1:1 复用 `ui-conversation/InputBar.tsx` + `ui-permission-presets/PermissionSelect.tsx`（`仅可查看` / `工作区内修改` / `完全权限` / `自动审查 EXP`[推荐默认]）+ 紧凑无留白原生 `RiskConfirmation`；彻底移除 Composer 上方冗余 `TodoPanel`（由右上角灵动岛「任务 N」唯一承担任务清单），并归零空 Dock 占高使 Composer 下移贴底。
    - **Worker / Subagent 实时投影**：100% 复用 `ui-subagent/sidebar-chat` + `SubagentHeaderLineage` + `SubagentReadOnlyComposer`。
    - **设置内容区（不画、不改宿主左菜单）**：全部设置类 SVG（`08`/`15`/`16`/`17`/`23`）**仅绘制「Cluskit 运维」右侧插件内容区（自原生 `SegmentedTabs` 起）**，不绘制 DSH 设置弹窗左侧系统菜单栏与外框，避免实施 Agent 误改宿主菜单栏。
    - **右侧栏 5 类纯粹 Tab（职责不混杂）**：① `任务详情`（`cluskit-matter-detail`）、② **独立 `步骤详情`（`cluskit-trace-detail`，从轨迹或失败节点点开，红框置顶完整报错诊断，与任务详情双向互链）**、③ `Worker / Subagent 实时投影`、④ `统一资源台账 / 资产详情`（4 子 Tab + `⛶` 全屏）、⑤ `Skill 评测对比 / 曲线 / 文件`。
@@ -19,7 +19,7 @@
    - **气泡精细状态与一次性引用条**：每条用户气泡下方展示 6 种精细状态；助手回复底栏提供 `引用回复` 图标钮，复用原生 Composer `accessory` 单槽位精准区分 **Tier 1 待办直投** 与 **Tier 2 锚定续聊**，发送后立即清空（详见 `24`）。
    - **显式助手气泡与表格优先**：助手自然语言回复带浅灰气泡（`#F4F5F7`），多字段资产、配置差异、候选设备、工具策略与节点明细一律表格呈现；资产台账支持直接展开查看「绑定模板完整内容（含 `runc` 算例）」。
    - **紧凑空间统一图标按钮**：表格操作列与紧凑节点卡采用 `22×22` / `28×28` 清晰矢量图标按钮（悬停显示中文 Tooltip），节省横向空间、避免文本拥挤。
-   - **纯 UI vs 外部标注栏分离**：左侧为 **100% 纯真实产品界面**，右侧独立标注边栏用编号圆点 `①②③` + 虚线箭头说明设计意图；同行按钮严格等高共基线。
+   - **纯 UI vs 外部标注栏分离**：左侧为 **100% 纯真实产品界面**，右侧独立标注边栏用编号圆点 `①②③` + 虚线箭头说明设计意图；**全部 29 张 SVG 底部均统一追加「原型外标注 · 按钮动作与跳转路由」虚线规范卡（不属真实 UI）**，逐一标明每个按钮/控件的触发动作与目标页面链接（含关联 `图XX` 编号）；同行按钮严格等高共基线。
 3. **关键业务规则严格对齐真实底座**：
    - **TaskFlow 动态编排与节点内嵌智能体**：串/并行/条件/确认流均由 L1 主助手按需动态编排（非固定死步骤），顺序与产出存本地数据库自动推进（重启/换模型不丢）；任务详情编排节点内直接展示归属 `Worker` 与 `↳ Subagent`，失败节点直达独立「步骤详情」Tab。
    - **三梯队硬件身份去重（对齐 `Cluskit2-MCP` `clusconf`）**：`主板 SN → 主板 UUID → 首个物理以太网永久 MAC` 逐级判定，有效首物理 MAC 直接进入「可直接纳管」，仅真实冲突或无有效物理 MAC 才需人工处理。
@@ -29,53 +29,57 @@
 
 ---
 
-## 2. V2 全量 26 张设计图索引（00–25）
+## 2. V2 全量 29 张设计图索引（00–29）
 
 ### A. 核心架构与主工作区（00–07）
 
 | 编号 | 原型文件 | 尺寸 | 核心覆盖场景与 V2 改造要点 |
 | :--- | :--- | :---: | :--- |
-| **`00`** | [00-assistant-home.svg](00-assistant-home.svg) | `1320 × 820` | **空态首页（纯中间会话区）**：保留原生 `对话 \| 轨迹` 顶栏与右上灵动岛入口，居中极简 DSH `EmptyHero` + 原生 `InputBar` 与 `PermissionSelect` 4 档展开菜单 |
-| **`01`** | [01-main-workspace-and-composer-permissions.svg](01-main-workspace-and-composer-permissions.svg) | `1440 × 1050` | **主工作区（纯中间会话 + 右侧栏）**：原生 `对话 \| 轨迹` + 灵动岛「任务 2」+ 用户气泡下方精细状态行 + 助手底栏 `引用回复` 按钮 + 表格化资产答复 + 动态编排 TaskFlow 卡 + 原生 `TodoPanel` & `Composer` |
-| **`02`** | [02-rightbar-taskflow-and-worker-control.svg](02-rightbar-taskflow-and-worker-control.svg) | `1520 × 1020` | **右侧栏「任务详情与管控」（串行 + 并行/条件对称视图）**：严守 38px 框架顶栏不动；编排节点内嵌 `Worker` / `↳ Subagent`；失败节点提供「查看报错详情 ›」直跳独立「步骤详情」Tab；串/并行对称节点明细表 |
-| **`03`** | [03-rightbar-worker-live-projection-tab.svg](03-rightbar-worker-live-projection-tab.svg) | `1440 × 940` | **右侧栏独立 Tab · Worker / Subagent 完整实时投影**：100% 复用 `ui-subagent/sidebar-chat` + `SubagentHeaderLineage` + `SubagentReadOnlyComposer` 与就地审批卡 |
-| **`04`** | [04-rightbar-domain-and-general-task-views.svg](04-rightbar-domain-and-general-task-views.svg) | `1480 × 960` | **全 Domain 与通用任务详情全景 + 完整管理操作矩阵**：覆盖 5 大确定性 Domain + 通用探索域（全量开放已启用 MCP + `bash` 降级护栏）与右侧栏管理矩阵 |
-| **`05`** | [05-rightbar-asset-detail-and-topology.svg](05-rightbar-asset-detail-and-topology.svg) | `1520 × 1020` | **统一资源台账（右栏全屏宽表 + 单节点 4 子 Tab 全数据联结 + 对话改字段）**：三梯队硬件标识、点击「绑定模板」直查配置+基准+`runc` 算例；单节点含 `概览与基线 \| 操作与变更 \| 故障与压测 \| 任务与轨迹` 4 子 Tab 并反哺上下文组装 |
-| **`06`** | [06-runtime-approval-and-discovery-cards.svg](06-runtime-approval-and-discovery-cards.svg) | `1520 × 960` | **运行时审批卡、紧凑「完全权限」弹窗与三梯队去重纳管卡**：精准区分 BMC 仅复位 vs BIOS 需重启；消除 `RiskConfirmation` 空白；三梯队去重（`SN→UUID→首物理以太网 MAC`）与纳管后自动只读核查+4 可选推进按钮 |
-| **`07`** | [07-architecture-context-and-sensing-flow.svg](07-architecture-context-and-sensing-flow.svg) | `1480 × 960` | **系统架构与数据流全景图**：双源驱动、三层并发、Worker 持久档案袋 × UModel × 按 Domain 能力 → 工作上下文组装器、独立运行时安全管控层 |
+| **`00`** | [00-assistant-home.svg](00-assistant-home.svg) | `1320 × 1004` | **空态首页（纯中间会话区）**：保留原生 `对话 \| 轨迹` 顶栏与右上灵动岛入口，居中极简 DSH `EmptyHero` + 原生 `InputBar` 与 `PermissionSelect` 4 档展开菜单 |
+| **`01`** | [01-main-workspace-and-composer-permissions.svg](01-main-workspace-and-composer-permissions.svg) | `1440 × 1290` | **主工作区（纯中间会话 + 右侧栏 · Patch 升级）**：原生 `对话 \| 轨迹` + 灵动岛「任务 2」（唯一任务清单）+ 气泡精细状态与 `引用回复` + 表格化资产答复 + 动态编排 TaskFlow 卡；彻底移除 Composer 上方 `TodoPanel`，空 Dock 归零且 Composer 下移贴底 |
+| **`02`** | [02-rightbar-taskflow-and-worker-control.svg](02-rightbar-taskflow-and-worker-control.svg) | `1520 × 1232` | **右侧栏「任务详情与管控」（串行 + 并行/条件对称视图）**：严守 38px 框架顶栏不动；编排节点内嵌 `Worker` / `↳ Subagent`；失败节点提供「查看报错详情 ›」直跳独立「步骤详情」Tab；串/并行对称节点明细表 |
+| **`03`** | *(已移除：直接复用 DSH 原生会话)* | — | **右侧栏独立 Tab · Worker / Subagent 完整实时投影**：不再手绘或自建卡片外框，直接以完整 DSH 原生普通会话视图呈现（极简血缘栏 + `conversation.content` 全高会话流 + 原生只读状态条） |
+| **`04`** | [04-rightbar-domain-and-general-task-views.svg](04-rightbar-domain-and-general-task-views.svg) | `1360 × 1252` | **全 Domain 与通用任务详情全景 + 完整管理操作矩阵**：覆盖 5 大确定性 Domain + 通用探索域（全量开放已启用 MCP + `bash` 降级护栏）与右侧栏管理矩阵 |
+| **`05`** | [05-rightbar-asset-detail-and-topology.svg](05-rightbar-asset-detail-and-topology.svg) | `1520 × 1260` | **统一资源台账（右栏全屏宽表 + 单节点 4 子 Tab 全数据联结 + 对话改字段）**：三梯队硬件标识、点击「绑定模板」直查配置+基准+`runc` 算例；单节点含 `概览与基线 \| 操作与变更 \| 故障与压测 \| 任务与轨迹` 4 子 Tab 并反哺上下文组装 |
+| **`06`** | [06-runtime-approval-and-discovery-cards.svg](06-runtime-approval-and-discovery-cards.svg) | `1520 × 1200` | **运行时审批卡、紧凑「完全权限」弹窗与三梯队去重纳管卡**：精准区分 BMC 仅复位 vs BIOS 需重启；消除 `RiskConfirmation` 空白；三梯队去重（`SN→UUID→首物理以太网 MAC`）与纳管后自动只读核查+4 可选推进按钮 |
+| **`07`** | [07-architecture-context-and-sensing-flow.svg](07-architecture-context-and-sensing-flow.svg) | `1360 × 1184` | **系统架构与数据流全景图**：双源驱动、三层并发、Worker 持久档案袋 × UModel × 按 Domain 能力 → 工作上下文组装器、独立运行时安全管控层 |
 
 ### B. 顶栏抽屉、全业务确认卡与右栏专项视图（09–13）
 
 | 编号 | 原型文件 | 尺寸 | 核心覆盖场景与 V2 改造要点 |
 | :--- | :--- | :---: | :--- |
-| **`09`** | [09-header-three-buttons-and-task-panel.svg](09-header-three-buttons-and-task-panel.svg) | `1480 × 860` | **顶栏三按钮全景**：左钮对齐最新灵动岛「任务 2」触发器 + 3 级执行树浮窗（配图标快捷操作）；中钮 `···` 保留原生（不移走轨迹）；右钮展示仅改内容区的 DockKit 开始页 |
-| **`10`** | [10-action-cards-complete-and-charts.svg](10-action-cards-complete-and-charts.svg) | `1520 × 940` | **高影响确认卡家族与交互式性能曲线 Tab**：高风险压测单卡、POD/单节点交付验收卡、工作区报告保存卡与右栏交互式 `RCCL` 性能曲线 |
-| **`11`** | [11-intake-config-and-baseline-seeding.svg](11-intake-config-and-baseline-seeding.svg) | `1540 × 980` | **配置核对、对话内创建/更新模板与标杆采集建模板**：精准区分 BMC 仅复位 vs BIOS 需重启；对话内自然语言创建/更新组合模板确认卡（严格对齐 `Cluskit2-MCP`）+ 标杆 3 步差异回填 |
-| **`12`** | [12-rightbar-reconcile-locks-and-coverage.svg](12-rightbar-reconcile-locks-and-coverage.svg) | `1480 × 900` | **右侧栏专精视图：远端作业对账与设备锁 / 双覆盖验收与产出**：自动查证与退出自动解锁、CPU + GPU/DCU 双覆盖核验、工作区报告与健康趋势 |
-| **`13`** | [13-rightbar-incident-and-benchmark-revise.svg](13-rightbar-incident-and-benchmark-revise.svg) | `1480 × 900` | **右侧栏专精视图：故障处置全流程与基准测项修订预演**：坚守故障自愈人工确认红线，解除双证据硬锁与在役关单死锁；确定性修订未派发压测项 |
+| **`09`** | [09-header-three-buttons-and-task-panel.svg](09-header-three-buttons-and-task-panel.svg) | `1480 × 1100` | **顶栏三按钮全景**：左钮 100% 复用 DSH 原生 `SessionPanelToggle`（收起态灵动岛「任务 N」/展开态图标钮）+ 原生 `ActivitySection` / `HoverCard` / `item.content` 编排树抽屉；中钮 `···` 保留原生；右钮展示仅改内容区的 DockKit 开始页 |
+| **`26`** | [26-native-dsh-session-panel.svg](26-native-dsh-session-panel.svg) | `1520 × 1172` | **基于真实 DSH 窗口的 `ui-session-panel` 原生复用方案全景**：展示实际 DSH 顶栏三按钮、停靠面板 `环境` + `任务` 原生 `ActivitySection`、向左弹出的 `PanelDetails` HoverCard 与收起态灵动岛 |
+| **`10`** | [10-action-cards-complete-and-charts.svg](10-action-cards-complete-and-charts.svg) | `1360 × 1212` | **高影响确认卡家族与交互式性能曲线 Tab**：高风险压测单卡、POD/单节点交付验收卡、工作区报告保存卡与右栏交互式 `RCCL` 性能曲线 |
+| **`11`** | [11-intake-config-and-baseline-seeding.svg](11-intake-config-and-baseline-seeding.svg) | `1540 × 1220` | **配置核对、对话内创建/更新模板与标杆采集建模板**：精准区分 BMC 仅复位 vs BIOS 需重启；对话内自然语言创建/更新组合模板确认卡（严格对齐 `Cluskit2-MCP`）+ 标杆 3 步差异回填 |
+| **`12`** | [12-rightbar-reconcile-locks-and-coverage.svg](12-rightbar-reconcile-locks-and-coverage.svg) | `1360 × 1160` | **右侧栏专精视图：远端作业对账与设备锁 / 双覆盖验收与产出**：自动查证与退出自动解锁、CPU + GPU/DCU 双覆盖核验、工作区报告与健康趋势 |
+| **`13`** | [13-rightbar-incident-and-benchmark-revise.svg](13-rightbar-incident-and-benchmark-revise.svg) | `1360 × 1160` | **右侧栏专精视图：故障处置全流程与基准测项修订预演**：坚守故障自愈人工确认红线，解除双证据硬锁与在役关单死锁；确定性修订未派发压测项 |
+| **`27`** | [27-rightbar-general-task-and-watchdog-diagnostics.svg](27-rightbar-general-task-and-watchdog-diagnostics.svg) | `1620 × 1220` | **右侧栏「通用探索任务详情」真实 420px 三态完整页（Patch 新增）**：统一 5 段黄金骨架，覆盖失败诊断态（红框置顶原生退出码/Watchdog/AI 报错提炼）、运行中 Watchdog 告警态与已完成完整结论态（不截断、去噪音） |
+| **`28`** | [28-rightbar-discovery-and-config-task-detail.svg](28-rightbar-discovery-and-config-task-detail.svg) | `1200 × 1200` | **右侧栏确定性任务详情：发现与纳管域 × 配置与固件域（420px 完整页 · Patch 新增）**：淘汰 V1 5-Tab 老壳子；发现与纳管统一为单任务两阶段（`扫描 ✓ → 核验与纳管确认 ◉`），`待纳管确认` / `待审批确认` 强绑定第 2 段就地确认/审批卡并与对话 A2UI 同步 |
+| **`29`** | [29-rightbar-benchmark-incident-delivery-task-detail.svg](29-rightbar-benchmark-incident-delivery-task-detail.svg) | `1620 × 1200` | **右侧栏确定性任务详情：基准压测域 × 故障排查域 × 交付上线域（420px 完整页 · Patch 新增）**：统一 5 段骨架，含 `runc` 算例+双覆盖+物理锁心跳、故障按阶段渐进表单、交付 3 项硬门禁与台账/上线清晰区分 |
 
 ### C. 设置弹窗内容区全子页（08、14–17、23 · 严禁绘左菜单）
 
 | 编号 | 原型文件 | 尺寸 | 核心覆盖场景与 V2 改造要点 |
 | :--- | :--- | :---: | :--- |
-| **`08`** | [08-settings-mcp-domain-and-policy.svg](08-settings-mcp-domain-and-policy.svg) | `1280 × 1120` | **设置内容区：Cluskit2 自动识别 + 第三方组合下拉同步 + AI 报错诊断抽屉 + 普通会话放开**：仅绘插件内容区；展示握手自动识别 `Cluskit2-MCP`（零 AI 分域+同步官方 `skill://`）与第三方 AI 识别报错三层可排查输出（内嵌条 + 展开详情抽屉 + 一键复制 + 轨迹留痕）；手改域永不覆盖 |
-| **`14`** | [14-settings-mcp-add-and-model-policy.svg](14-settings-mcp-add-and-model-policy.svg) | `1520 × 920` | **新增/编辑 MCP 弹窗（SSH 默认密码/私钥 + 握手识别）+ 模型与并发策略**：提供 `密码认证` \| `私钥文件` 默认选项（不默认依赖 SSH Agent）与 `同步并 AI 识别 / 仅同步工具` 开关及 `[保存并同步 \| ▾]` 组合钮 |
-| **`15`** | [15-settings-templates-and-baselines.svg](15-settings-templates-and-baselines.svg) | `1280 × 990` | **设置内容区「基线与组合模板」（含 `runc` 容器算例 · 彻底移除 `hpc.efficiency.yaml`）**：仅绘插件内容区；拆分 `BMC 固件 (仅复位 BMC)` 与 `BIOS 固件 (需重启主机)`；配套基础基准（`bench_list`）+ `runc` 容器算例（`runc_case_list`）动态目录 |
-| **`16`** | [16-settings-skills-import-and-viewer.svg](16-settings-skills-import-and-viewer.svg) | `1560 × 990` | **设置内容区「Skill 管理」（含 MCP 官方只读 Skill 与本地补丁）+ 对话内 Skill Diff 提炼闭环**：仅绘插件内容区；区分 `MCP 官方只读`、`本地增强补丁 (extends)`、`本机个人` 三层，带验证状态徽标并链向图 25 |
-| **`17`** | [17-settings-backup-and-quarantine.svg](17-settings-backup-and-quarantine.svg) | `1260 × 800` | **设置内容区「备份与恢复」**：仅绘插件内容区；离线目录导出/恢复（不导出明文凭据）、定期自动备份、恢复后安全观察态一步解除与危险重置区 |
-| **`23`** | [23-settings-sensing-schedules-and-defaults.svg](23-settings-sensing-schedules-and-defaults.svg) | `1280 × 910` | **设置内容区展开态：外部感知、定时巡检计划表与新会话默认权限模式**：仅绘插件内容区，承接图 08 底部展开项，含外部感知 3 档单选卡、定时发现/巡检表（图标操作 ▶/✎/🗑 + 防误报顺延）、DSH 原生 4 档默认权限与 MCP 优先开关 |
+| **`08`** | [08-settings-mcp-domain-and-policy.svg](08-settings-mcp-domain-and-policy.svg) | `1280 × 1360` | **设置内容区：Cluskit2 自动识别 + 第三方组合下拉同步 + AI 报错诊断抽屉 + 普通会话放开**：仅绘插件内容区；展示握手自动识别 `Cluskit2-MCP`（零 AI 分域+同步官方 `skill://`）与第三方 AI 识别报错三层可排查输出（内嵌条 + 展开详情抽屉 + 一键复制 + 轨迹留痕）；手改域永不覆盖 |
+| **`14`** | [14-settings-mcp-add-and-model-policy.svg](14-settings-mcp-add-and-model-policy.svg) | `1520 × 1300` | **新增/编辑 MCP 弹窗 + 模型与并发策略（Patch 升级 5 角色）**：新增默认启用的 **`4. Watchdog 监控 Agent`** 与 **`5. AI Worker 报错分析 Agent`**；明确解除 Worker 步数/超时/Token 硬上限，交由 Watchdog 监控 |
+| **`15`** | [15-settings-templates-and-baselines.svg](15-settings-templates-and-baselines.svg) | `1280 × 1230` | **设置内容区「基线与组合模板」（含 `runc` 容器算例 · 彻底移除 `hpc.efficiency.yaml`）**：仅绘插件内容区；拆分 `BMC 固件 (仅复位 BMC)` 与 `BIOS 固件 (需重启主机)`；配套基础基准（`bench_list`）+ `runc` 容器算例（`runc_case_list`）动态目录 |
+| **`16`** | [16-settings-skills-import-and-viewer.svg](16-settings-skills-import-and-viewer.svg) | `1560 × 1230` | **设置内容区「Skill 管理」（含 MCP 官方只读 Skill 与本地补丁）+ 对话内 Skill Diff 提炼闭环**：仅绘插件内容区；区分 `MCP 官方只读`、`本地增强补丁 (extends)`、`本机个人` 三层，带验证状态徽标并链向图 25 |
+| **`17`** | [17-settings-backup-and-quarantine.svg](17-settings-backup-and-quarantine.svg) | `1260 × 984` | **设置内容区「备份与恢复」**：仅绘插件内容区；离线目录导出/恢复（不导出明文凭据）、定期自动备份、恢复后安全观察态一步解除与危险重置区 |
+| **`23`** | [23-settings-sensing-schedules-and-defaults.svg](23-settings-sensing-schedules-and-defaults.svg) | `1280 × 1094` | **设置内容区展开态：外部感知、定时巡检计划表与新会话默认权限模式**：仅绘插件内容区，承接图 08 底部展开项，含外部感知 3 档单选卡、定时发现/巡检表（图标操作 ▶/✎/🗑 + 防误报顺延）、DSH 原生 4 档默认权限与 MCP 优先开关 |
 
 ### D. 并发流式交互、轨迹步骤诊断、引用投递、Skill 沙箱验证与全局规范（18–22、24–25）
 
 | 编号 | 原型文件 | 尺寸 | 核心覆盖场景与 V2 改造要点 |
 | :--- | :--- | :---: | :--- |
-| **`18`** | [18-assistant-parallel-streaming-lifecycle.svg](18-assistant-parallel-streaming-lifecycle.svg) | `1480 × 920` | **并发流式回复全生命周期**：双气泡生成中 → 首条原位完成 → 全部收敛统一汇总 + 随时插话不阻塞 |
-| **`19`** | [19-assistant-a2ui-resize-and-receipt.svg](19-assistant-a2ui-resize-and-receipt.svg) | `1480 × 900` | **消息列自由调宽（640–824px）与并发流下 A2UI 原位回执同步**：保留边缘拖宽与右栏让位，原位同步纳管回执且并发流刷新绝不重置复选框 |
-| **`20`** | [20-troubleshooting-logs-overview-and-filters.svg](20-troubleshooting-logs-overview-and-filters.svg) | `1560 × 990` | **全局轨迹与独立右栏「步骤详情」Tab**：保留原生顶栏 `对话 \| 轨迹` 与 5 维筛选；点任意异常/失败步骤（无论是否关联任务）一律打开独立 `步骤详情` Tab，红框置顶完整报错原文/退出码/复制排障信息，并与「任务详情」「Worker 投影」双向互跳 |
-| **`21`** | [21-troubleshooting-logs-custom-time-picker.svg](21-troubleshooting-logs-custom-time-picker.svg) | `1480 × 900` | **全局轨迹 · 自定义起止时间筛选**：周一开头单月日历与时/分/秒三列时钟互斥浮层、非法区间禁用应用与失配空态保护 |
-| **`22`** | [22-v2-plain-language-copy-and-ia-spec.svg](22-v2-plain-language-copy-and-ia-spec.svg) | `1480 × 1000` | **V2 信息架构总览、DSH 复用铁律与人话文案词典（终版）**：同步全部 26 张图规范、右栏 5 类 Tab 边界、实机验收硬门禁与 13 条人话替换表 |
-| **`24`** | [24-reply-quote-and-message-states.svg](24-reply-quote-and-message-states.svg) | `1520 × 960` | **回复气泡引用（Tier 1 待办直投 vs Tier 2 锚定续聊）、一次性引用条与用户气泡 6 态全集**：展示点击助手气泡「引用回复」置入原生 `accessory` 单槽位、发送后立即自动清空、气泡留紧凑回溯锚点与 6 种精细状态 |
-| **`25`** | [25-skill-eval-verification-flow.svg](25-skill-eval-verification-flow.svg) | `1560 × 980` | **Skill 可选离线沙箱验证三面联动 + MCP 官方 Skill 本地增强补丁（Overlay）**：展示对话内离线只读沙箱回放进度与汇总表、右栏独立 `Skill 评测对比` Tab（旧新并排 Diff + 带问题回对话修订）及上游 MCP Skill 升级漂移核对 |
+| **`18`** | [18-assistant-parallel-streaming-lifecycle.svg](18-assistant-parallel-streaming-lifecycle.svg) | `1360 × 1064` | **并发流式回复全生命周期**：双气泡生成中 → 首条原位完成 → 全部收敛统一汇总 + 随时插话不阻塞 |
+| **`19`** | [19-assistant-a2ui-resize-and-receipt.svg](19-assistant-a2ui-resize-and-receipt.svg) | `1560 × 1152` | **A2UI 表格三档容器自适应（`@container a2ui-card`）+ 首列 Sticky + 原位回执同步（Patch 升级）**：宽态（`≥680px`）全列舒展、中态（`480–679px`）次要列合副行、窄态（`<480px`）堆叠行卡片彻底杜绝单字竖排，8+ 列超宽表首列 Sticky 锁定，切换档位与并发流刷新绝不重置复选框 |
+| **`20`** | [20-troubleshooting-logs-overview-and-filters.svg](20-troubleshooting-logs-overview-and-filters.svg) | `1560 × 1230` | **全局轨迹（短徽章零重影 + Watchdog/报错分析留痕）与独立右栏「步骤详情」Tab（Patch 升级）**：行内模块徽章严格 ≤4 字消除重影，全量 MCP 显示真实工具名与报错，默认隐藏用量流水，Watchdog 与 AI 报错分析完整留痕 |
+| **`21`** | [21-troubleshooting-logs-custom-time-picker.svg](21-troubleshooting-logs-custom-time-picker.svg) | `1440 × 1152` | **全局轨迹 · 自定义起止时间筛选**：周一开头单月日历与时/分/秒三列时钟互斥浮层、非法区间禁用应用与失配空态保护 |
+| **`22`** | [22-v2-plain-language-copy-and-ia-spec.svg](22-v2-plain-language-copy-and-ia-spec.svg) | `1480 × 1184` | **V2 信息架构总览、DSH 复用铁律与人话文案词典（终版）**：同步全部 26 张图规范、右栏 5 类 Tab 边界、实机验收硬门禁与 13 条人话替换表 |
+| **`24`** | [24-reply-quote-and-message-states.svg](24-reply-quote-and-message-states.svg) | `1520 × 1172` | **回复气泡引用（Tier 1 待办直投 vs Tier 2 锚定续聊）、一次性引用条与用户气泡 6 态全集**：展示点击助手气泡「引用回复」置入原生 `accessory` 单槽位、发送后立即自动清空、气泡留紧凑回溯锚点与 6 种精细状态 |
+| **`25`** | [25-skill-eval-verification-flow.svg](25-skill-eval-verification-flow.svg) | `1560 × 1220` | **Skill 可选离线沙箱验证三面联动 + MCP 官方 Skill 本地增强补丁（Overlay）**：展示对话内离线只读沙箱回放进度与汇总表、右栏独立 `Skill 评测对比` Tab（旧新并排 Diff + 带问题回对话修订）及上游 MCP Skill 升级漂移核对 |
 
 ---
 
@@ -136,7 +140,7 @@
 | `32-assistant-trajectory-proposal-details.svg` | [20-troubleshooting-logs-overview-and-filters.svg](20-troubleshooting-logs-overview-and-filters.svg)（右栏） | 升级为独立「步骤详情」Tab（红框置顶完整报错诊断 + 与任务详情/Worker 双向直达） |
 
 > **V2 纯新增核心架构/视图（旧版 `docs/UI/` 无对应原型）**：
-> - [03-rightbar-worker-live-projection-tab.svg](03-rightbar-worker-live-projection-tab.svg)（独立右侧栏 Worker / Subagent 实时执行投影 Tab）
+> - ~~03-rightbar-worker-live-projection-tab.svg~~（已移除：直接复用 DSH 原生会话投影，不再单独绘制自定义卡片原型）
 > - [07-architecture-context-and-sensing-flow.svg](07-architecture-context-and-sensing-flow.svg)（双源驱动 + 三层并发 + 上下文四件套 + 运行时安全管控全景架构图）
 > - [23-settings-sensing-schedules-and-defaults.svg](23-settings-sensing-schedules-and-defaults.svg)（设置内容区展开态：外部感知策略、定时巡检计划表、新会话默认权限模式与 MCP 优先开关）
 > - [24-reply-quote-and-message-states.svg](24-reply-quote-and-message-states.svg)（回复气泡引用双层投递 Tier 1 vs Tier 2、Composer 一次性引用条与用户气泡 6 态全集）

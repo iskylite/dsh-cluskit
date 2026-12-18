@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 1020" width="1520" height="1020">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 1232" width="1520" height="1232">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="4" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.06"/>
@@ -15,7 +15,7 @@
     </style>
   </defs>
 
-  <rect width="1520" height="1020" fill="#F8FAFC"/>
+  <rect width="1520" height="1232" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 02 右侧栏「任务详情与管控」（编排节点内嵌 Worker/Subagent + 串/并行对称节点明细表 + 图标按钮）</text>
   <rect x="28" y="46" width="84" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="70" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 UI</text>
@@ -381,4 +381,60 @@
   <path d="M1188 148 L1164 100" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1188 276 L1124 294" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1188 570 L1140 732" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="1026" width="1472" height="188" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1034" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1049" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1049" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1482" y="1049" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1062" x2="1484" y2="1062" stroke="#E2E8F0"/>
+    <line x1="760.0" y1="1068" x2="760.0" y2="1204" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1069" width="119" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.5" y="1082.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重试失败节点</text>
+    <text x="167.0" y="1082.5" font-size="10.3" fill="#334155">仅重跑所有失败阻塞节点，保留已成</text>
+    <text x="748.0" y="1082.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位推进任务流</text>
+    <rect x="36.0" y="1094" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1097" width="119" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.5" y="1110.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">在对话中追问</text>
+    <text x="167.0" y="1110.5" font-size="10.3" fill="#334155">带 @任务流 锚点切回主对话调整编排</text>
+    <text x="748.0" y="1110.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话 (图24)</text>
+    <rect x="40.0" y="1125" width="119" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.5" y="1138.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重试 @p1c3</text>
+    <text x="167.0" y="1138.5" font-size="10.3" fill="#334155">仅对失败单机重新下发固件复检</text>
+    <text x="748.0" y="1138.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 节点2原位重试</text>
+    <rect x="36.0" y="1150" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1153" width="119" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.5" y="1166.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">剔除 @p1c3 继续下游</text>
+    <text x="167.0" y="1166.5" font-size="10.3" fill="#334155">排除异常机将健康清单传给节点3压测</text>
+    <text x="748.0" y="1166.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 推进节点3压测</text>
+    <rect x="40.0" y="1181" width="119" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.5" y="1194.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看报错详情 ›</text>
+    <text x="167.0" y="1194.5" font-size="10.3" fill="#334155">打开该失败步骤的独立红框诊断页</text>
+    <text x="748.0" y="1194.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·步骤详情 (图20)</text>
+    <rect x="770.0" y="1069" width="138" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="839.0" y="1082.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">投影图标 ▢</text>
+    <text x="916.0" y="1082.5" font-size="10.3" fill="#334155">新开该 Worker 或 Subagent 原生会话</text>
+    <text x="1478.0" y="1082.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生投影</text>
+    <rect x="766.0" y="1094" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1097" width="138" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="839.0" y="1110.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">↻ / ⏭ / ⏸ / ✓ 图标</text>
+    <text x="916.0" y="1110.5" font-size="10.3" fill="#334155">节点级重试、跳过、暂停或就地审批</text>
+    <text x="1478.0" y="1110.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 节点原位状态更新</text>
+    <rect x="770.0" y="1125" width="138" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="839.0" y="1138.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">POD1› / @p1c3›</text>
+    <text x="916.0" y="1138.5" font-size="10.3" fill="#334155">打开对应资产实体详情与基线历史</text>
+    <text x="1478.0" y="1138.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·资产 (图05)</text>
+    <rect x="766.0" y="1150" width="718.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="770.0" y="1153" width="138" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="839.0" y="1166.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">pod1-config-diff.md›</text>
+    <text x="916.0" y="1166.5" font-size="10.3" fill="#334155">用 DSH 原生文件 Tab 预览产出报告</text>
+    <text x="1478.0" y="1166.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生文件Tab</text>
+    <rect x="770.0" y="1181" width="138" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="839.0" y="1194.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">▸ 技术与审计详情</text>
+    <text x="916.0" y="1194.5" font-size="10.3" fill="#334155">展开流ID、ContextManifest或跳轨迹</text>
+    <text x="1478.0" y="1194.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位展开 / 图20</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 980" width="1560" height="980">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 1220" width="1560" height="1220">
   <defs>
     <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
       <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.08"/>
@@ -12,7 +12,7 @@
     </style>
   </defs>
 
-  <rect width="1560" height="980" fill="#F8FAFC"/>
+  <rect width="1560" height="1220" fill="#F8FAFC"/>
   <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 25 Skill 可选离线沙箱验证三面联动 + MCP 官方 Skill 本地增强补丁（Overlay）</text>
   <rect x="28" y="46" width="160" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
   <text x="108" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：主对话卡 + 右栏评测</text>
@@ -268,4 +268,65 @@
 
   <path d="M1256 340 L1220 380" fill="none" stroke="#15803D" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1256 740 L1220 760" fill="none" stroke="#B45309" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="986" width="1512" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="994" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1009" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1009" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1522" y="1009" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1022" x2="1524" y2="1022" stroke="#E2E8F0"/>
+    <line x1="780.0" y1="1028" x2="780.0" y2="1192" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1029" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1042.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">验证用例表格行</text>
+    <text x="166.0" y="1042.5" font-size="10.3" fill="#334155">点击任一用例联动右侧栏定位该用例 Diff</text>
+    <text x="768.0" y="1042.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·Skill评测对比</text>
+    <rect x="36.0" y="1054" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1057" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1070.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">继续对话修改</text>
+    <text x="166.0" y="1070.5" font-size="10.3" fill="#334155">携带当前补丁提案回主对话微调规则</text>
+    <text x="768.0" y="1070.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话续改</text>
+    <rect x="40.0" y="1085" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1098.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右栏详细对比 ›</text>
+    <text x="166.0" y="1098.5" font-size="10.3" fill="#334155">在右侧栏打开「Skill 评测对比」独立 Tab</text>
+    <text x="768.0" y="1098.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 本图右栏对比 Tab</text>
+    <rect x="36.0" y="1110" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1113" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1126.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">存草稿</text>
+    <text x="166.0" y="1126.5" font-size="10.3" fill="#334155">将补丁保存为未启用草稿(不影响线上)</text>
+    <text x="768.0" y="1126.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 设置·Skill (图16)</text>
+    <rect x="40.0" y="1141" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1154.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">批准并启用补丁</text>
+    <text x="166.0" y="1154.5" font-size="10.3" fill="#334155">启用本地增强补丁并在上下文组装叠加</text>
+    <text x="768.0" y="1154.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 生效并同步图16</text>
+    <rect x="36.0" y="1166" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1169" width="118" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="99.0" y="1182.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">用例下拉 ▾ / ← →</text>
+    <text x="166.0" y="1182.5" font-size="10.3" fill="#334155">在 4 个沙箱回放用例间前后切换对比</text>
+    <text x="768.0" y="1182.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 刷新左右新旧对比</text>
+    <rect x="790.0" y="1029" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="844.5" y="1042.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">带此用例回对话修订</text>
+    <text x="907.0" y="1042.5" font-size="10.3" fill="#334155">将当前不满意用例带回主对话针对性改写</text>
+    <text x="1518.0" y="1042.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话精准修订</text>
+    <rect x="786.0" y="1054" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="790.0" y="1057" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="844.5" y="1070.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重跑沙箱验证</text>
+    <text x="907.0" y="1070.5" font-size="10.3" fill="#334155">在离线只读 Mock 沙箱重新回放全部用例</text>
+    <text x="1518.0" y="1070.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位刷新通过率</text>
+    <rect x="790.0" y="1085" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="844.5" y="1098.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">确认无冲突沿用</text>
+    <text x="907.0" y="1098.5" font-size="10.3" fill="#334155">上游官方 Skill 升级后确认继续沿用补丁</text>
+    <text x="1518.0" y="1098.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 更新 upstream_digest</text>
+    <rect x="786.0" y="1110" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="790.0" y="1113" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="844.5" y="1126.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">回对话合并修订补丁</text>
+    <text x="907.0" y="1126.5" font-size="10.3" fill="#334155">让助手基于新版官方 Skill 合并精简补丁</text>
+    <text x="1518.0" y="1126.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话生成合并Diff</text>
+    <rect x="790.0" y="1141" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="844.5" y="1154.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">停用此补丁</text>
+    <text x="907.0" y="1154.5" font-size="10.3" fill="#334155">停用该本地补丁仅使用上游官方只读版</text>
+    <text x="1518.0" y="1154.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 同步至设置页 (图16)</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

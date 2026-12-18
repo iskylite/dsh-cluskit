@@ -1,0 +1,271 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" width="1200" height="1200">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="1200" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 28 右侧栏确定性任务详情（发现与纳管域 × 配置与固件域 · 状态与就地确认强绑定）</text>
+  <rect x="28" y="46" width="108" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="82" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 420px UI</text>
+  <rect x="144" y="46" width="144" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="216" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== DOMAIN 1: DISCOVERY & ADMISSION (2-STAGE SINGLE TASK, PENDING CONFIRMATION!) ==================== -->
+  <rect x="28" y="78" width="420" height="854" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <!-- Native 38px DockKit Topbar -->
+  <rect x="38" y="84" width="142" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="109" y="101" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">任务详情 · 发现纳管 ×</text>
+  <text x="192" y="101" class="sans" font-size="11.5" fill="#64748B">资源台账</text>
+  <rect x="372" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="394" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="416" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="28" y1="116" x2="448" y2="116" stroke="#EAECEF"/>
+
+  <!-- [1] Header & Core Actions (UNIFIED STATE: 待纳管确认!) -->
+  <text x="44" y="142" class="sans" font-size="14" font-weight="700" fill="#0F1115">POD2 资产发现与纳管（16 台）</text>
+  <rect x="358" y="127" width="74" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="395" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">待纳管确认</text>
+  <text x="44" y="160" class="sans" font-size="11" fill="#64748B">发现与纳管域 · Cluskit2-MCP · 18:00 · 单任务两阶段</text>
+
+  <!-- 2-Stage Mini Stepper inside Discovery & Admission Domain -->
+  <rect x="44" y="172" width="154" height="24" rx="12" fill="#DCFCE7"/>
+  <text x="121" y="188" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">✓ 1. 只读扫描发现 (16台)</text>
+  <text x="208" y="188" class="sans" font-size="11" fill="#94A3B8">→</text>
+  <rect x="224" y="172" width="160" height="24" rx="12" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="304" y="188" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">◉ 2. 核验与纳管确认</text>
+
+  <!-- [2] PINNED IN-PLACE CONFIRMATION CARD (Status=待纳管确认 => MUST have inline confirm buttons!) -->
+  <rect x="44" y="208" width="388" height="140" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="58" y="230" class="sans" font-size="12.5" font-weight="700" fill="#92400E">待你确认纳管（与对话 A2UI 卡实时同步）</text>
+  <text x="58" y="252" class="sans" font-size="11.5" fill="#78350F">已扫描出 16 台候选：其中 <tspan font-weight="700" fill="#15803D">14 台可直接纳管</tspan>（命中 SN/首物理</text>
+  <text x="58" y="270" class="sans" font-size="11.5" fill="#78350F">MAC），1 台待核验，1 台 IP 冲突已拦截。</text>
+  <text x="58" y="290" class="sans" font-size="10.5" fill="#B45309">「重新发起纳管 / 续管」均归口本任务批次，绝不另建通用任务</text>
+
+  <rect x="58" y="306" width="144" height="28" rx="7" fill="#0F1115"/>
+  <text x="130" y="324" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">确认纳管 14 台直管</text>
+  <rect x="210" y="306" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#D97706"/>
+  <text x="258" y="324" text-anchor="middle" class="sans" font-size="11.5" fill="#92400E">逐台勾选 ›</text>
+  <rect x="314" y="306" width="70" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="349" y="324" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">暂不纳管</text>
+
+  <!-- [3] Discovery KPI + Candidate Classification Table -->
+  <rect x="44" y="360" width="388" height="248" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="58" y="382" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">候选设备分类摘要（三梯队去重：SN → UUID → MAC）</text>
+  <line x1="44" y1="394" x2="432" y2="394" stroke="#E5E7EB"/>
+
+  <rect x="44" y="394" width="388" height="26" fill="#F8FAFC"/>
+  <text x="58" y="411" class="sans" font-size="10.5" font-weight="600" fill="#64748B">分类</text>
+  <text x="156" y="411" class="sans" font-size="10.5" font-weight="600" fill="#64748B">数量</text>
+  <text x="214" y="411" class="sans" font-size="10.5" font-weight="600" fill="#64748B">身份依据 / 说明</text>
+  <line x1="44" y1="420" x2="432" y2="420" stroke="#E5E7EB"/>
+
+  <text x="58" y="444" class="sans" font-size="11.5" font-weight="600" fill="#15803D">可直接纳管</text>
+  <text x="156" y="444" class="mono" font-size="11.5" fill="#0F1115">14 台</text>
+  <text x="214" y="444" class="sans" font-size="11" fill="#334155">命中有效 SN / UUID / 首物理 MAC</text>
+  <line x1="56" y1="456" x2="420" y2="456" stroke="#F1F5F9"/>
+
+  <text x="58" y="480" class="sans" font-size="11.5" font-weight="600" fill="#B45309">待人工核验</text>
+  <text x="156" y="480" class="mono" font-size="11.5" fill="#0F1115">1 台</text>
+  <text x="214" y="480" class="sans" font-size="11" fill="#334155">172.20.2.138 无有效物理 MAC</text>
+  <line x1="56" y1="492" x2="420" y2="492" stroke="#F1F5F9"/>
+
+  <text x="58" y="516" class="sans" font-size="11.5" font-weight="600" fill="#DC2626">身份冲突</text>
+  <text x="156" y="516" class="mono" font-size="11.5" fill="#0F1115">1 台</text>
+  <text x="214" y="516" class="sans" font-size="11" fill="#991B1B">与现有 @p1c9 同 IP 不同 SN</text>
+  <line x1="56" y1="530" x2="420" y2="530" stroke="#F1F5F9"/>
+
+  <text x="58" y="556" class="sans" font-size="11" fill="#475569">原位操作：<tspan fill="#1D4ED8">原位重新扫描</tspan>　·　<tspan fill="#1D4ED8">在资源台账查看全表 ›</tspan></text>
+  <text x="58" y="582" class="sans" font-size="11" fill="#64748B">纳管完成后自动触发只读核查，可衔接配置/压测/免调试上线</text>
+
+  <!-- [4] Compact Execution Summary -->
+  <rect x="44" y="622" width="388" height="82" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="58" y="644" class="sans" font-size="12" font-weight="700" fill="#0F1115">执行单元与证据</text>
+  <rect x="336" y="630" width="82" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="377" y="645" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">实时投影 ›</text>
+  <text x="58" y="670" class="sans" font-size="11" fill="#475569">Worker-1（发现纳管域）· 2 次 MCP 扫描调用（0 异常）</text>
+  <text x="58" y="690" class="sans" font-size="11" fill="#1D4ED8">▸ 展开调用明细　　查看「轨迹」›</text>
+
+  <!-- [5] Bottom Collapsed Audit -->
+  <rect x="44" y="718" width="388" height="34" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="58" y="739" class="sans" font-size="11.5" fill="#475569">▸ 技术与审计详情（批次号、扫描范围与版本）</text>
+
+  <!-- ==================== DOMAIN 2: CONFIG & FIRMWARE TASK DETAIL (WITH IN-PLACE APPROVAL!) ==================== -->
+  <rect x="468" y="78" width="420" height="854" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <rect x="478" y="84" width="136" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="546" y="101" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">任务详情 · 配置基线 ×</text>
+  <text x="628" y="101" class="sans" font-size="11.5" fill="#64748B">资产 p1c9</text>
+  <rect x="812" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="834" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="856" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="468" y1="116" x2="888" y2="116" stroke="#EAECEF"/>
+
+  <!-- [1] Header (UNIFIED STATE: 待审批确认!) -->
+  <text x="484" y="142" class="sans" font-size="14" font-weight="700" fill="#0F1115">POD1 基线核对与固件更新</text>
+  <rect x="798" y="127" width="74" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="835" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">待审批确认</text>
+  <text x="484" y="160" class="sans" font-size="11" fill="#64748B">配置与固件域 · 模板 DCU 标准 v3 · 采样 10:12</text>
+
+  <!-- [2] PINNED IN-PLACE APPROVAL CARD (Matches status=待审批确认 1:1!) -->
+  <rect x="484" y="172" width="388" height="114" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="498" y="194" class="sans" font-size="12.5" font-weight="700" fill="#92400E">待你批准配置与固件更新（与对话审批卡同步）</text>
+  <text x="498" y="216" class="sans" font-size="11" fill="#78350F">本次更新 2 项：bmc_fw（仅复位 BMC，主机不重启）与 bios_fw</text>
+  <text x="498" y="232" class="sans" font-size="11" fill="#991B1B">（@p1c3 需重启宿主机并自动回读复检）。</text>
+  <rect x="498" y="246" width="108" height="28" rx="7" fill="#0F1115"/>
+  <text x="552" y="264" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">批准并执行</text>
+  <rect x="614" y="246" width="76" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
+  <text x="652" y="264" text-anchor="middle" class="sans" font-size="11.5" fill="#DC2626">拒绝更新</text>
+  <rect x="698" y="246" width="84" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="740" y="264" text-anchor="middle" class="sans" font-size="11.5" fill="#1D4ED8">对话追问</text>
+
+  <!-- [3] Diff-First Config Table -->
+  <rect x="484" y="298" width="388" height="312" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="498" y="320" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">差异项置顶对照（18 项共检 · 16 项一致已折叠）</text>
+  <line x1="484" y1="332" x2="872" y2="332" stroke="#E5E7EB"/>
+
+  <rect x="484" y="332" width="388" height="26" fill="#F8FAFC"/>
+  <text x="498" y="349" class="sans" font-size="10.5" font-weight="600" fill="#64748B">配置项与重启影响</text>
+  <text x="688" y="349" class="sans" font-size="10.5" font-weight="600" fill="#64748B">目标 ← 实测</text>
+  <line x1="484" y1="358" x2="872" y2="358" stroke="#E5E7EB"/>
+
+  <!-- Diff Row 1 -->
+  <text x="498" y="380" class="mono" font-size="11" font-weight="600" fill="#0F1115">bmc_fw</text>
+  <rect x="556" y="367" width="76" height="17" rx="8.5" fill="#FEF3C7"/>
+  <text x="594" y="379" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#B45309">仅复位 BMC</text>
+  <text x="688" y="380" class="mono" font-size="10.5" fill="#B45309">2.18.0 ← 2.14.0</text>
+  <text x="498" y="398" class="sans" font-size="10.5" fill="#64748B">影响 @p1c2, @p1c7 · 宿主机不重启</text>
+  <line x1="496" y1="410" x2="860" y2="410" stroke="#F1F5F9"/>
+
+  <!-- Diff Row 2 -->
+  <text x="498" y="432" class="mono" font-size="11" font-weight="600" fill="#0F1115">bios_fw</text>
+  <rect x="556" y="419" width="78" height="17" rx="8.5" fill="#FEE2E2"/>
+  <text x="595" y="431" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#DC2626">需重启主机</text>
+  <text x="688" y="432" class="mono" font-size="10.5" fill="#DC2626">3.04 ← 3.01</text>
+  <text x="498" y="450" class="sans" font-size="10.5" fill="#991B1B">影响 @p1c3 · 更新后需重启并自动回读复核</text>
+  <line x1="496" y1="462" x2="860" y2="462" stroke="#F1F5F9"/>
+
+  <!-- Diff Row 3 -->
+  <text x="498" y="484" class="mono" font-size="11" font-weight="600" fill="#0F1115">os_kernel</text>
+  <rect x="568" y="471" width="52" height="17" rx="8.5" fill="#EEF4FF"/>
+  <text x="594" y="483" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">仅检查</text>
+  <text x="688" y="484" class="sans" font-size="10.5" fill="#15803D">13 台一致（1 超时）</text>
+  <line x1="496" y1="498" x2="860" y2="498" stroke="#F1F5F9"/>
+
+  <!-- Collapsed 16 Matched Items -->
+  <rect x="496" y="510" width="364" height="30" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="508" y="529" class="sans" font-size="11" fill="#475569">▸ 展开其余 16 项已符合配置（SNMPTrap / NTP / IB / DCU）</text>
+
+  <text x="498" y="566" class="sans" font-size="11" fill="#1D4ED8">实时重采　　查看完整对比全表 ›　　切换模板 ›</text>
+  <text x="498" y="592" class="sans" font-size="10.5" fill="#64748B">关联资产：<tspan class="mono" fill="#1D4ED8">POD1 ›  @p1c2 ›  @p1c3 ›</tspan></text>
+
+  <!-- [4] Compact Execution Summary -->
+  <rect x="484" y="622" width="388" height="82" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="498" y="644" class="sans" font-size="12" font-weight="700" fill="#0F1115">执行单元与证据</text>
+  <rect x="776" y="630" width="82" height="22" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="817" y="645" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">实时投影 ›</text>
+  <text x="498" y="670" class="sans" font-size="11" fill="#475569">Worker-1（配置域 + shared_base）· 4 次调用（1 台采集超时）</text>
+  <text x="498" y="690" class="sans" font-size="11" fill="#1D4ED8">▸ 展开调用明细　　查看超时步骤详情 ›</text>
+
+  <!-- [5] Bottom Collapsed Audit -->
+  <rect x="484" y="718" width="388" height="34" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="498" y="739" class="sans" font-size="11.5" fill="#475569">▸ 技术与审计详情（模板版本、采样回执与门禁编号）</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=908..1176) ==================== -->
+  <rect x="908" y="78" width="268" height="854" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="924" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">发现纳管闭环与状态强一致</text>
+  <line x1="924" y1="118" x2="1160" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="936" cy="148" r="10" fill="#2563EB"/>
+  <text x="936" y="152" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="954" y="152" class="sans" font-size="12" font-weight="700" fill="#0F1115">发现与纳管 = 单任务两阶段</text>
+  <text x="926" y="174" class="sans" font-size="11" fill="#475569">发现（扫描）与纳管（确认入库）</text>
+  <text x="926" y="190" class="sans" font-size="11" fill="#475569">是「发现与纳管域」同一任务的</text>
+  <text x="926" y="206" class="sans" font-size="11" fill="#475569">两个阶段；「重新发起纳管/续管」</text>
+  <text x="926" y="222" class="sans" font-size="11" fill="#475569">全部归口本域，绝不建通用任务。</text>
+
+  <circle cx="936" cy="278" r="10" fill="#D97706"/>
+  <text x="936" y="282" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="954" y="282" class="sans" font-size="12" font-weight="700" fill="#B45309">待确认必有就地确认按钮</text>
+  <text x="926" y="304" class="sans" font-size="11" fill="#475569">凡状态为待纳管/待审批/待答复</text>
+  <text x="926" y="320" class="sans" font-size="11" fill="#475569">/待验收，第 2 段焦点卡必须就地</text>
+  <text x="926" y="336" class="sans" font-size="11" fill="#475569">提供确认/拒绝按钮，并与主对话</text>
+  <text x="926" y="352" class="sans" font-size="11" fill="#475569">A2UI 卡片双入口实时同步消费。</text>
+
+  <circle cx="936" cy="408" r="10" fill="#16A34A"/>
+  <text x="936" y="412" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="954" y="412" class="sans" font-size="12" font-weight="700" fill="#15803D">不留 V1 历史包袱</text>
+  <text x="926" y="434" class="sans" font-size="11" fill="#475569">不考虑历史兼容性，彻底删除 V1</text>
+  <text x="926" y="450" class="sans" font-size="11" fill="#475569">5-Tab 壳子、老版 Overview 与</text>
+  <text x="926" y="466" class="sans" font-size="11" fill="#475569">多入口断线死态。</text>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="966" width="1152" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="974" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="989" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="989" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1162" y="989" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1002" x2="1164" y2="1002" stroke="#E2E8F0"/>
+    <line x1="600.0" y1="1008" x2="600.0" y2="1172" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1009" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">确认纳管 14 台直管</text>
+    <text x="173.0" y="1022.5" font-size="10.3" fill="#334155">原子入库全部直管设备并双端同步回执</text>
+    <text x="588.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 台账待调试 + 图19</text>
+    <rect x="36.0" y="1034" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1037" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">逐台勾选 ›</text>
+    <text x="173.0" y="1050.5" font-size="10.3" fill="#334155">聚焦或打开完整逐台勾选 A2UI 确认表</text>
+    <text x="588.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 对话A2UI / 图06/19</text>
+    <rect x="40.0" y="1065" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">暂不纳管</text>
+    <text x="173.0" y="1078.5" font-size="10.3" fill="#334155">放弃本批入库并双端同步关闭待确认态</text>
+    <text x="588.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务结束归档</text>
+    <rect x="36.0" y="1090" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1093" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">原位重新扫描</text>
+    <text x="173.0" y="1106.5" font-size="10.3" fill="#334155">在当前发现任务内重扫网段生成新批次</text>
+    <text x="588.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 阶段1重新扫描</text>
+    <rect x="40.0" y="1121" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">在资源台账查看全表 ›</text>
+    <text x="173.0" y="1134.5" font-size="10.3" fill="#334155">打开右栏统一资源台账查看已入库资产</text>
+    <text x="588.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·台账 (图05)</text>
+    <rect x="36.0" y="1146" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1149" width="125" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="102.5" y="1162.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">批准并执行 (配置)</text>
+    <text x="173.0" y="1162.5" font-size="10.3" fill="#334155">单卡放行配置/固件更新(同步消费对话卡)</text>
+    <text x="588.0" y="1162.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 执行更新并自动复检</text>
+    <rect x="610.0" y="1009" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1022.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">拒绝更新 / 对话追问</text>
+    <text x="774.0" y="1022.5" font-size="10.3" fill="#334155">拒绝本次写变更，或带锚点回主对话讨论</text>
+    <text x="1158.0" y="1022.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 标已拒绝 / 主对话</text>
+    <rect x="606.0" y="1034" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="610.0" y="1037" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1050.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">▸ 展开其余 16 项一致</text>
+    <text x="774.0" y="1050.5" font-size="10.3" fill="#334155">按需展开已符合基线期望的配置明细</text>
+    <text x="1158.0" y="1050.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="610.0" y="1065" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1078.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">实时重采 / 完整对比›</text>
+    <text x="774.0" y="1078.5" font-size="10.3" fill="#334155">重新只读采集或全屏查看 18 项对比全表</text>
+    <text x="1158.0" y="1078.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 重采 / 全表视图</text>
+    <rect x="606.0" y="1090" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="610.0" y="1093" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1106.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">切换模板 ›</text>
+    <text x="774.0" y="1106.5" font-size="10.3" fill="#334155">为目标资产更换绑定的配置与压测模板</text>
+    <text x="1158.0" y="1106.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 模板选择 (图11/15)</text>
+    <rect x="610.0" y="1121" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1134.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">POD1› / @p1c2› / @p1c3›</text>
+    <text x="774.0" y="1134.5" font-size="10.3" fill="#334155">打开对应 POD 或单节点资产详情页</text>
+    <text x="1158.0" y="1134.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·资产 (图05)</text>
+    <rect x="606.0" y="1146" width="558.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="610.0" y="1149" width="156" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="688.0" y="1162.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">实时投影› / 超时步骤›</text>
+    <text x="774.0" y="1162.5" font-size="10.3" fill="#334155">看 Worker 原生投影或超时调用步骤详情</text>
+    <text x="1158.0" y="1162.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原生投影 / 图20</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+</svg>
