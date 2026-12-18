@@ -19,7 +19,16 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.cluskit-settings-tabs { margin-block: 0 16px; }
+.cluskit-settings-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  padding-block: 4px 12px;
+  margin-block-end: 12px;
+  border-block-end: .5px solid var(--dsw-alias-border-l2);
+}
+.cluskit-settings-tabs { margin-block: 0; }
 .cluskit-settings-tabs [role=tab] { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cluskit-settings [role=tabpanel] { min-inline-size: 0; overflow-wrap: anywhere; }
 .ck-settings-input { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; }

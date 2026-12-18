@@ -188,7 +188,7 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
   scheduling=true
   try{
    const sessionId=selected
-   const maxConcurrent=Math.max(2,Math.min(8,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident??3))))
+   const maxConcurrent=Math.max(2,Math.min(32,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident??6))))
    const available=maxConcurrent-active.size
    if(available<=0)return
    const queued=inbox.pendingChatJobs(sessionId,available)

@@ -303,7 +303,7 @@ export class TaskRuntime {
  configure(q:{sessionId:string;expectedRevision:number;requestKey:string;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}):RuntimeSettings {
   const hash=runtimeHash(JSON.stringify(q));return this.db.writeTx(d=>{ownerSessionIn(d,q.sessionId);const old=receiptIn<RuntimeSettings>(d,q.requestKey,'configure',hash);if(old)return old
    if(settingsIn(d).revision!==q.expectedRevision)throw Error('runtime_settings_conflict')
-   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>8||q.maxResident<1||q.maxResident>16||q.maxCalls<1||q.maxCalls>100||q.maxTokens<1024||q.maxTokens>10000000)throw Error('invalid_runtime_settings')
+   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>32||q.maxResident<1||q.maxResident>32||q.maxCalls<1||q.maxCalls>10000||q.maxTokens<1024||q.maxTokens>1000000000)throw Error('invalid_runtime_settings')
    d.prepare('UPDATE runtime_limits SET revision=revision+1,model_slots=?,max_resident=?,max_calls=?,max_tokens=? WHERE singleton=1').run(q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens)
    const result=settingsIn(d);saveReceipt(d,q.requestKey,'configure',hash,result,this.now());return result
   })

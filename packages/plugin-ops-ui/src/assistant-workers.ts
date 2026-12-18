@@ -715,7 +715,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    }
    agentCtx.on('agent/pre-step',async(frame,next)=>{
     if(frame.agent!==agent)return {kind:'reject'}
-    try{assert(claim);if(item.terminalReport||frame.step>12)return {kind:'reject'};await reconcile(claim,agent);return next()}
+    try{assert(claim);if(item.terminalReport||frame.step>64)return {kind:'reject'};await reconcile(claim,agent);return next()}
     catch{return {kind:'reject'}}
    })
    agentCtx.tools.register({name:'assistant_worker_context',description:'读取当前任务的冻结要求、输入、检查点、问题答案和证据索引。首次可传空对象；仅接受materialId/offset/limit，不传requestKey。materialId只能是本任务已获准材料。',

@@ -114,7 +114,7 @@ function laneKeyForInput(input:AssistantInput){
  if(input.threadKey)return 'chat:'+input.threadKey
  return ''
 }
-interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;onThinking?:(batchId:string)=>void;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean}
+interface Resident {finish?:string;ref:RouterEpochRef;handle:AgentHandle;batch?:RouterBatchRef;onThinking?:(batchId:string)=>void;proposal?:string;staleProposal?:boolean;rotation?:string;compaction?:CheckpointCompaction;persistenceFailed?:boolean;invalidToolArgRetries?:number}
 
 /** 立项前缺漏检查（Router 侧真实查询）：缺 MCP/只读授权、未绑模板、D-17 混合目标逐台预检。 */
 export function routerIntakePrecheck(ctx:Pick<Context,'cluskitDb'>,targets:readonly {objectRef:string;label?:string;locked?:boolean;state?:string}[]=[]){
@@ -314,7 +314,19 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     current(item);await reconcile(item);return next()
    })
    // A Router model failure never transparently replays an indeterminate call.
-   agentCtx.on('agent/request-error',async()=>undefined,{prepend:true})
+   // Only INVALID_TOOL_ARGUMENTS with settled known usage (complete response
+   // with malformed tool JSON before any tool ran) may retry boundedly.
+   agentCtx.on('agent/request-error',async frame=>{
+    const active=item,batch=active?.batch
+    if(frame.failure.code!=='INVALID_TOOL_ARGUMENTS'||!active||!batch||active.proposal||active.rotation||active.persistenceFailed||frame.signal.aborted)return undefined
+    const retries=active.invalidToolArgRetries??0
+    if(retries>=2)return undefined
+    const settled=store.readTx(tx=>tx.prepare('SELECT state FROM router_model_charges WHERE batch_id=? AND epoch_id=? ORDER BY rowid DESC LIMIT 1').get(batch.batchId,active.ref.epochId))
+    if(settled?.state!=='known')return undefined
+    active.invalidToolArgRetries=retries+1
+    ctx.logger.warn(`Router tool arguments invalid (${batch.batchId}), auto-retrying attempt ${retries+1}/2`)
+    return {kind:'retry'}
+   },{prepend:true})
    agentCtx.tools.register({name:toolNames[0]!,description:'按明确ID或关键词召回本助手任务和当前版本；返回持久snapshotId及可继续读取的ref。',parameters:{type:'object',properties:{query:{type:'string'},filter:{type:'string',enum:['all','waiting_user','acceptance_required']},cursor:{type:'string'},limit:{type:'integer',minimum:1,maximum:16}},additionalProperties:false},output,
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=searchSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.query!==target||q.cursor))throw Error('router_context_scope_denied')
@@ -582,7 +594,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   }
   for(let rotation=0;rotation<2;rotation++){
    if(!referencedTask(batch))router.attachOverview(batch)
-   const item=await ensure(batch);item.batch=batch;delete item.finish;delete item.proposal;delete item.rotation;delete item.staleProposal;delete item.persistenceFailed
+   const item=await ensure(batch);item.batch=batch;delete item.finish;delete item.proposal;delete item.rotation;delete item.staleProposal;delete item.persistenceFailed;delete item.invalidToolArgRetries
    const agent=item.handle.agent,known=new Set((await agent.session.readEvents()).filter(e=>e.type==='user/message').map(e=>e.data.id))
    for(const c of router.context(item.ref).carriers)if(!known.has(MessageId(c.messageId))&&!agent.inbox.nextStep.some(m=>m.id===c.messageId))agent.send(fixed(c.messageId,c.content,c.source as UserMessage['source']),'next-step',false)
    const queued=[...agent.inbox.nextTurn,...agent.inbox.nextStep].some(m=>m.id===batch.messageId)
@@ -624,7 +636,9 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
       value==='ops_physical_wire_budget_exceeded'||value==='ops_physical_request_identity_mismatch'||value==='ops_physical_body_not_observed')
      if(!wireFailure){
       const detail=`${typeof code==='string'?code:''} ${typeof message==='string'?message:''}`
-      wireFailure=/model.{0,24}(not[_\s-]?found|does not exist|unavailable|unsupported|invalid)|unknown[_\s-]?model|\b404\b/iu.test(detail)
+      wireFailure=code==='INVALID_TOOL_ARGUMENTS'
+       ?'router_invalid_tool_arguments'
+       :/model.{0,24}(not[_\s-]?found|does not exist|unavailable|unsupported|invalid)|unknown[_\s-]?model|\b404\b/iu.test(detail)
        ?'router_model_unavailable':'router_provider_error'
      }
     }
@@ -741,6 +755,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      ?'消息已保存，但所选模型尚未配置完成或凭证不可用。请前往「设置 → 模型」检查密钥，并在「模型策略」核对。'
      :wireFailure==='router_model_unavailable'
      ?'消息已保存，但当前配置的路由模型不可用或已不在模型列表中。请前往「设置 → 模型策略」更换可用模型后重试。'
+     :wireFailure==='router_invalid_tool_arguments'
+     ?'消息已保存，但路由模型输出的工具参数 JSON 格式有误（已自动重试仍失败）。请点击重试，或精简拆分指令后重发。'
      :wireFailure==='router_provider_error'
      ?'消息已保存，但调用路由模型接口失败。请检查模型网关状态或前往「设置 → 模型策略」核对当前路由模型后重试。'
      :'消息已保存，但未能生成完整回复。请重试。'
@@ -884,7 +900,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
    inbox.holdUnconfigured(sessionId,pending.map(i=>i.inputId),unconfiguredRouterRevision)
    return
   }
-  const maxConcurrent=Math.max(1,Math.min(8,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident ?? 3))))
+  const maxConcurrent=Math.max(1,Math.min(32,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident ?? 6))))
   const seen=new Set<string>(activeLanes.keys())
   for(const first of pending){
    if(closed||activeLanes.size>=maxConcurrent)break

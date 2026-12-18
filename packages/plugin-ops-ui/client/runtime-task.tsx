@@ -282,7 +282,9 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   {view.observation&&<ScheduleObservation key={JSON.stringify([sessionId,taskId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
   {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
-  {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="任务输入"><div className="cluskit-business-card" aria-busy={busy}>
+  {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
+  {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="原始委托内容"><div className="cluskit-business-card" aria-busy={busy}>
+   <header><h3>原始委托内容</h3></header>
    <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
     <p>{input.content}</p>
     {input.state==='handback'?<Tag tone="quiet">已退回主对话</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>退回主对话</Button>}

@@ -173,7 +173,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
   checks.push({phase,assets})
   const profiles={negative:await profile(rpc,'p4-quality-negative',1),positive:await profile(rpc,'p4-quality-positive',0.005)}
   checks.push({phase:'published immutable quality profiles',profiles})
-  expect(await rpc('cluskit.ui/runtimeSettings',{sessionId})).toMatchObject({maxCalls:8,maxTokens:131072})
+  expect(await rpc('cluskit.ui/runtimeSettings',{sessionId})).toMatchObject({maxCalls:500,maxTokens:100000000})
   phase='native assistant input with loopback Router, no pre-authorized benchmark provider'
   await router.configure(page)
   const todo=page.getByTestId('cluskit-todo-panel'),prompts:string[]=[]

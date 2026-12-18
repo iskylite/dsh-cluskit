@@ -15,5 +15,6 @@ export function rejectionText(code:unknown){
  if(code==='chat_title')return '助手在普通对话中多返回了标题，回复格式未通过校验。请点击重试。'
  if(code==='router_model_unavailable')return '当前配置的路由模型不可用或已不在模型列表中，请前往「设置 → 模型策略」更换可用模型后重试。'
  if(code==='router_provider_error')return '调用路由模型接口失败，请检查模型服务或前往「设置 → 模型策略」核对路由模型后重试。'
+ if(code==='router_invalid_tool_arguments')return '路由模型输出的工具参数 JSON 格式有误（已自动重试仍失败），请点击重试或精简拆分指令后重发。'
  return '助手给出的处理方案未通过校验。请点击重试；若仍失败，请拆分问题后重新发送。'
 }

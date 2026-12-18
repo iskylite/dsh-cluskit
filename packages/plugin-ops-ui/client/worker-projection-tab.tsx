@@ -1,4 +1,7 @@
-import {useCallback,useEffect,useState} from 'react'
+import {useCallback,useEffect,useState,type ReactNode} from 'react'
+import type {ISessions,SessionReference} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {SessionProviderComponent} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import {
  Button,
  IconChevronLeftOutlineRegular,
@@ -18,6 +21,8 @@ import {compactRef,domainZh,flowStatusZh,formatShortTime,nodeStatusZh,patternZh,
 
 export interface WorkerProjectionSubagent {
  subagentId:string
+ childSessionId?:string
+ sessionId?:string
  label:string
  objective:string
  targetSubset:string[]
@@ -61,13 +66,41 @@ export interface WorkerProjectionData {
  sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]
 }
 
+export interface NativeWorkerChatBridge {
+ sessions:ISessions
+ SessionProvider:SessionProviderComponent
+ renderConversation:()=>ReactNode
+}
+
 export interface WorkerProjectionTabProps {
  b:Pick<DockBase,'call'|'signal'|'quarantined'>&{
   target:{sessionId:string;taskId?:string}
   open?:(kind:DockKind)=>void
   openTask?:((taskId:string,kind:DockKind)=>void)|undefined
   resume?:(()=>unknown)|undefined
+  nativeChat?:NativeWorkerChatBridge|undefined
  }
+}
+
+function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|null){
+ const [ref,setRef]=useState<SessionReference|null>(null)
+ const [state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle')
+ useEffect(()=>{
+  if(!sessions||!sessionId){setRef(null);setState('idle');return}
+  const controller=new AbortController()
+  let next:SessionReference|null=null
+  let cancelled=false
+  setState('loading')
+  try{
+   next=sessions.retain(sessionId as SessionId,{source:'cluskitWorker',facets:{conversation:true},signal:controller.signal})
+   setRef(next)
+   void next.ready.then(()=>{if(!cancelled)setState('ready')},()=>{if(!cancelled)setState('error')})
+  }catch{
+   setRef(null);setState('error')
+  }
+  return()=>{cancelled=true;controller.abort();next?.release();setRef(null)}
+ },[sessions,sessionId])
+ return {ref,state}
 }
 
 const tagTone=(tone:'green'|'amber'|'red'|'blue'|'gray')=>
@@ -195,7 +228,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const activeNode=safeFlow?.nodes.find(n=>n.taskId===lockedId)??projection?.targetNode??null
  const statusBadge=task?taskStatusZh(task.status,task.statusReason,task.controlIntent):safeFlow?flowStatusZh(safeFlow.status):{text:'等待调度',tone:'gray' as const}
  const thinkingItems=(projection?.sessionEvents??[]).filter(e=>e.kind==='thinking')
- const legacySubagents=(projection?.sessionEvents??[]).filter(e=>e.kind==='subagent').map((e,idx)=>{
+ const legacySubagents:WorkerProjectionSubagent[]=(projection?.sessionEvents??[]).filter(e=>e.kind==='subagent').map((e,idx)=>{
   let parsed:{objective?:string;targetSubset?:string[]}={}
   try{parsed=JSON.parse(e.detail)}catch{}
   return {
@@ -216,11 +249,22 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const nodeIdx=safeFlow&&activeNode?safeFlow.nodes.findIndex(n=>n.nodeKey===activeNode.nodeKey):-1
  const workerShort=activeNode?`Worker-${nodeIdx>=0?nodeIdx+1:1}`:'Worker-1'
  const workerTitle=activeNode?`${workerShort} · ${activeNode.title}`:(task?task.title:'Worker 实时投影')
+ const targetChatSessionId=activeSubagent?(activeSubagent.childSessionId??activeSubagent.sessionId??null):(projection?.executionSessionId??null)
+ const retained=useRetainedWorkerSession(b.nativeChat?.sessions,targetChatSessionId)
+ const canRenderNativeChat=Boolean(b.nativeChat&&retained.ref&&retained.state!=='error')
+ const renderNativeChat=(sessionTitle:string)=>canRenderNativeChat&&b.nativeChat&&retained.ref?(
+  <div className="cluskit-wp-chat-host" data-testid="cluskit-wp-native-conversation" aria-label={sessionTitle}>
+   <b.nativeChat.SessionProvider session={retained.ref} empty={()=><p className="cluskit-dock-info">正在加载 {sessionTitle} 对话流…</p>}>
+    {b.nativeChat.renderConversation()}
+   </b.nativeChat.SessionProvider>
+  </div>
+ ):null
 
  // Subagent 下钻投影视图（SVG 03 右侧 Sub-2a 投影）
  if(activeSubagent){
   const done=activeSubagent.status==='completed'
-  return <div className="cluskit-worker-projection" data-testid="cluskit-subagent-projection">
+  const subChat=renderNativeChat(`${activeSubagent.label} 标准对话`)
+  return <div className={`cluskit-worker-projection${subChat?' is-native-chat':''}`} data-testid="cluskit-subagent-projection">
    <section className="cluskit-dock-box cluskit-wp-header-card">
     <nav className="cluskit-wp-lineage" aria-label="子智能体血缘面包屑">
      <Button size="sm" variant="ghost" onClick={()=>setSelectedSubagentId(null)}>
@@ -240,29 +284,31 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     </header>
    </section>
 
-   <section className="cluskit-dock-box" data-testid="cluskit-subagent-scope-card">
-    <header><h3>继承的执行范围（只读受控）</h3><Tag tone="info">零写权限</Tag></header>
-    <dl className="cluskit-dock-fields">
-     <div><dt>目标对象</dt><dd>{activeSubagent.targetSubset.length?activeSubagent.targetSubset.join('、'):'继承父任务范围'}</dd></div>
-     <div><dt>可用工具</dt><dd>{activeSubagent.allowedTools.join('、')}</dd></div>
-     <div><dt>生命周期</dt><dd>随父 {workerShort} 自动回收</dd></div>
-    </dl>
-   </section>
+   {subChat??<>
+    <section className="cluskit-dock-box" data-testid="cluskit-subagent-scope-card">
+     <header><h3>继承的执行范围（只读受控）</h3><Tag tone="info">零写权限</Tag></header>
+     <dl className="cluskit-dock-fields">
+      <div><dt>目标对象</dt><dd>{activeSubagent.targetSubset.length?activeSubagent.targetSubset.join('、'):'继承父任务范围'}</dd></div>
+      <div><dt>可用工具</dt><dd>{activeSubagent.allowedTools.join('、')}</dd></div>
+      <div><dt>生命周期</dt><dd>随父 {workerShort} 自动回收</dd></div>
+     </dl>
+    </section>
 
-   <section className="cluskit-dock-box">
-    <header><h3>子智能体工具调用</h3><Tag tone="neutral">{activeSubagent.calls.length} 次调用</Tag></header>
-    {activeSubagent.calls.length>0?<table className="cluskit-flow-table">
-     <thead><tr><th>工具调用</th><th>目标</th><th>耗时</th><th>结果</th></tr></thead>
-     <tbody>{activeSubagent.calls.map((c,i)=><tr key={i}>
-      <td>{c.tool}</td><td>{c.targets}</td><td>{c.duration}</td><td>{c.result}</td>
-     </tr>)}</tbody>
-    </table>:<p className="cluskit-dock-info">本次子智能体聚焦只读台账/历史或分片调查，未产生独立外呼记录。</p>}
-   </section>
+    <section className="cluskit-dock-box">
+     <header><h3>子智能体工具调用</h3><Tag tone="neutral">{activeSubagent.calls.length} 次调用</Tag></header>
+     {activeSubagent.calls.length>0?<table className="cluskit-flow-table">
+      <thead><tr><th>工具调用</th><th>目标</th><th>耗时</th><th>结果</th></tr></thead>
+      <tbody>{activeSubagent.calls.map((c,i)=><tr key={i}>
+       <td>{c.tool}</td><td>{c.targets}</td><td>{c.duration}</td><td>{c.result}</td>
+      </tr>)}</tbody>
+     </table>:<p className="cluskit-dock-info">本次子智能体聚焦只读台账/历史或分片调查，未产生独立外呼记录。</p>}
+    </section>
 
-   {activeSubagent.summary&&<section className="cluskit-dock-box">
-    <header><h3>返回给父 {workerShort} 的结构化摘要</h3></header>
-    <p className="cluskit-dock-summary">{activeSubagent.summary}</p>
-   </section>}
+    {activeSubagent.summary&&<section className="cluskit-dock-box">
+     <header><h3>返回给父 {workerShort} 的结构化摘要</h3></header>
+     <p className="cluskit-dock-summary">{activeSubagent.summary}</p>
+    </section>}
+   </>}
 
    <footer className="cluskit-wp-readonly-composer" role="status">
     <strong>子智能体{done?'已完成并回收':'执行投影只读视图'}</strong>
@@ -275,7 +321,8 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   </div>
  }
 
- return <div className="cluskit-worker-projection" data-testid="cluskit-worker-projection">
+ const workerChat=renderNativeChat(workerTitle)
+ return <div className={`cluskit-worker-projection${workerChat?' is-native-chat':''}`} data-testid="cluskit-worker-projection">
   {!targetTaskId&&flows.length>0&&<section className="cluskit-dock-box">
    <header>
     <h3>会话任务流切换</h3>
@@ -343,12 +390,6 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   </section>}
 
   {projection&&<>
-   {thinkingItems.length>0&&<section className="cluskit-dock-box cluskit-wp-thinking">
-    <OpsDisclosure title={`思考过程（${thinkingItems.length} 段）`}>
-     {thinkingItems.map((item,idx)=><p key={idx} className="cluskit-dock-summary">{item.detail}</p>)}
-    </OpsDisclosure>
-   </section>}
-
    {subagentList.length>0&&<section className="cluskit-dock-box">
     <header><h3><IconBranchOutlineRegular size={14}/> 派发 {subagentList.length} 个受控只读子智能体</h3><Tag tone="info">{subagentList.every(s=>s.status==='completed')?'全部完成':'执行中'}</Tag></header>
     <ul className="cluskit-dock-rows">{subagentList.map(s=><li key={s.subagentId}>
@@ -357,27 +398,47 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     </li>)}</ul>
    </section>}
 
-   <section className="cluskit-dock-box">
-    <header>
-     <h3>MCP 与工具调用回执</h3>
-     <Tag tone={projection.toolCalls.length?'success':'neutral'}>{projection.toolCalls.length} 次真实调用</Tag>
-    </header>
-    {projection.toolCalls.length===0?<p className="cluskit-dock-info">本次执行尚未产生 MCP 工具调用记录（纯本地分析或等待工具执行）。</p>
-     :<ul className="cluskit-wp-tools">{projection.toolCalls.map(c=>{
-      const ok=c.status==='ok'||c.status==='succeeded'
-      const blocked=c.status==='blocked'
-      return <li key={c.callId} className="cluskit-wp-tool-card">
+   {workerChat??<>
+    {thinkingItems.length>0&&<section className="cluskit-dock-box cluskit-wp-thinking">
+     <OpsDisclosure title={`思考过程（${thinkingItems.length} 段）`}>
+      {thinkingItems.map((item,idx)=><p key={idx} className="cluskit-dock-summary">{item.detail}</p>)}
+     </OpsDisclosure>
+    </section>}
+
+    <section className="cluskit-dock-box">
+     <header>
+      <h3>MCP 与工具调用回执</h3>
+      <Tag tone={projection.toolCalls.length?'success':'neutral'}>{projection.toolCalls.length} 次真实调用</Tag>
+     </header>
+     {projection.toolCalls.length===0?<p className="cluskit-dock-info">本次执行尚未产生 MCP 工具调用记录（纯本地分析或等待工具执行）。</p>
+      :<ul className="cluskit-wp-tools">{projection.toolCalls.map(c=>{
+       const ok=c.status==='ok'||c.status==='succeeded'
+       const blocked=c.status==='blocked'
+       return <li key={c.callId} className="cluskit-wp-tool-card">
+        <div className="cluskit-wp-tool-head">
+         <span><strong>{c.toolName}</strong> <small>· {c.connectionName} · {c.durationMs}ms · {formatShortTime(c.createdAt)}</small></span>
+         <Tag tone={ok?'success':blocked?'warning':'danger'}>{ok?'调用成功':blocked?'已拦截':'调用异常'}</Tag>
+        </div>
+        {c.errorCode&&<p className="cluskit-wp-err"><IconWarningTriangleOutlineRegular size={13}/> {c.errorCode}</p>}
+        {c.previewText&&<div className="cluskit-wp-collapse"><OpsDisclosure title="查看脱敏工具输出">
+         <pre>{c.previewText}</pre>
+        </OpsDisclosure></div>}
+       </li>
+      })}</ul>}
+    </section>
+
+    <section className="cluskit-dock-box">
+     <header><h3>阶段汇报与结构化结果</h3><Tag tone={projection.reports.length?'info':'neutral'}>{projection.reports.length} 条记录</Tag></header>
+     {projection.reports.length===0?<p className="cluskit-dock-info">Worker 正在汇总或尚未提交阶段汇报。</p>
+      :<ul className="cluskit-wp-reports">{projection.reports.map(r=><li key={r.resultId}>
        <div className="cluskit-wp-tool-head">
-        <span><strong>{c.toolName}</strong> <small>· {c.connectionName} · {c.durationMs}ms · {formatShortTime(c.createdAt)}</small></span>
-        <Tag tone={ok?'success':blocked?'warning':'danger'}>{ok?'调用成功':blocked?'已拦截':'调用异常'}</Tag>
+        <strong><IconCheckOutlineRegular size={13}/> {r.kind==='ready'?'阶段完成汇报':r.kind==='waiting'?'等待用户确认':r.kind==='blocked'?'执行受阻':r.kind==='failed'?'执行失败':'进度更新'}</strong>
+        <small>{formatShortTime(r.storedAt)}</small>
        </div>
-       {c.errorCode&&<p className="cluskit-wp-err"><IconWarningTriangleOutlineRegular size={13}/> {c.errorCode}</p>}
-       {c.previewText&&<div className="cluskit-wp-collapse"><OpsDisclosure title="查看脱敏工具输出">
-        <pre>{c.previewText}</pre>
-       </OpsDisclosure></div>}
-      </li>
-     })}</ul>}
-   </section>
+       <p className="cluskit-dock-summary">{r.summary}</p>
+      </li>)}</ul>}
+    </section>
+   </>}
 
    {projection.approvals.map(a=>{
     const pending=a.state==='pending'
@@ -417,21 +478,9 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     </div>
    </section>}
 
-   <section className="cluskit-dock-box">
-    <header><h3>阶段汇报与结构化结果</h3><Tag tone={projection.reports.length?'info':'neutral'}>{projection.reports.length} 条记录</Tag></header>
-    {projection.reports.length===0?<p className="cluskit-dock-info">Worker 正在汇总或尚未提交阶段汇报。</p>
-     :<ul className="cluskit-wp-reports">{projection.reports.map(r=><li key={r.resultId}>
-      <div className="cluskit-wp-tool-head">
-       <strong><IconCheckOutlineRegular size={13}/> {r.kind==='ready'?'阶段完成汇报':r.kind==='waiting'?'等待用户确认':r.kind==='blocked'?'执行受阻':r.kind==='failed'?'执行失败':'进度更新'}</strong>
-       <small>{formatShortTime(r.storedAt)}</small>
-      </div>
-      <p className="cluskit-dock-summary">{r.summary}</p>
-     </li>)}</ul>}
-   </section>
-
-   <div className="cluskit-tech-details"><OpsDisclosure title="技术与审计标识">
+   {!workerChat&&<div className="cluskit-tech-details"><OpsDisclosure title="技术与审计标识">
     <p>目标任务：{compactRef(projection.task?.taskId)}{projection.executionSessionId?` · 执行会话：${compactRef(projection.executionSessionId)}`:''}{safeFlow?` · 编排流：${compactRef(safeFlow.flowId)}`:''}</p>
-   </OpsDisclosure></div>
+   </OpsDisclosure></div>}
   </>}
 
   <footer className="cluskit-wp-readonly-composer" role="status">

@@ -239,7 +239,7 @@ function InputStatus({inputId}:{inputId:string}){
  const context=useContext(Progress)
  const phase=useContext(ReplyPhases).get(inputId)
  const [failed,setFailed]=useState(false),[retrying,setRetrying]=useState(false),[notice,setNotice]=useState('')
- const progress=phase?<div data-cluskit-message-status="" data-reply-phase={phase} className="cluskit-message-progress" role="status">
+ const progress=phase?<div data-cluskit-message-status="" data-cluskit-inline-status="" data-reply-phase={phase} className="cluskit-message-progress" role="status">
   {phase==='thinking'?'思考中…':'正在回复…'}
  </div>:null
  if(!context?.status)return progress
@@ -289,7 +289,8 @@ function InputStatus({inputId}:{inputId:string}){
  const viewError=()=>{
   window.dispatchEvent(new CustomEvent('cluskit-ui:trajectory-locate',{detail:{sessionId:context.sessionId,inputId,openTraceDetail:true}}))
  }
- return <div data-cluskit-message-status="" className="cluskit-message-progress" style={{flexWrap:'wrap'}}>
+ const inline=!unknown&&!deferred&&!pending&&!failed&&!notice&&!canBatch
+ return <div data-cluskit-message-status="" data-cluskit-inline-status={inline?'':undefined} className="cluskit-message-progress" style={inline?undefined:{flexWrap:'wrap'}}>
   <span role="status">{statusText}</span>
   {!unknown&&reason==='wire'&&<Button size="sm" onClick={context.configure}>查看模型策略</Button>}
   {!unknown&&deferred&&!status.modelUnavailable&&retryIds.length>0&&<Button size="sm" className="cluskit-retry-pill" icon={<IconRefreshOutlineRegular size={13}/>} disabled={retrying} onClick={()=>void retryThis()}>{retrying?'正在重试…':'重试此消息'}</Button>}
@@ -430,11 +431,11 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
 
 function UserDelivery({inputId}:{inputId:string}){
  const context=useContext(Progress),status=context?.status
+ const phase=useContext(ReplyPhases).get(inputId)
  const item=status?.deliveries?.find(x=>x.root===inputId)
- const row=status?.messageStates?.find(x=>x.root===inputId)
+ const mine=status?.messageStates?.filter(x=>x.root===inputId)??[]
  if(!status||!context)return null
- const mineIds=status.messageStates?.filter(x=>x.root===inputId&&x.phase==='deferred').map(x=>x.inputId)??[]
- const state=row?.phase==='deferred'?'delivery_failed':status.waiting?.some(x=>x.root===inputId&&x.reason==='approval')?'waiting_confirm':item?.kind==='accept'?'created_task':item?.taskId?'routed_task':status.deliveryRoots?.includes(inputId)?'sending':'delivered_main'
- return <UserDeliveryBadge state={state} onOpen={()=>{if(state==='delivery_failed')void context.retryInputs(mineIds).catch(()=>context.open(inputId))
- else if(item?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:item.sessionId,taskId:item.taskId},cancelable:true}))}}/>
+ if(phase||mine.some(x=>x.phase==='saved'||x.phase==='responding'||x.phase==='unknown'||x.phase==='deferred')||status.deliveryRoots?.includes(inputId))return null
+ const state=status.waiting?.some(x=>x.root===inputId&&x.reason==='approval')?'waiting_confirm':item?.kind==='accept'?'created_task':item?.taskId?'routed_task':'delivered_main'
+ return <UserDeliveryBadge state={state} onOpen={()=>{if(item?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:item.sessionId,taskId:item.taskId},cancelable:true}))}}/>
 }

@@ -1,4 +1,10 @@
 .cluskit-dock-body{box-sizing:border-box;width:100%;min-width:0;min-height:0;height:100%;overflow:auto;overscroll-behavior:contain;color:inherit;padding:12px 14px 24px;overflow-wrap:anywhere;font-size:13px;line-height:1.5;container-type:inline-size}
+.cluskit-dock-body.is-worker-projection:has(.is-native-chat){display:flex;flex-direction:column;padding:10px 12px 12px;overflow:hidden}
+.cluskit-worker-projection.is-native-chat{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden}
+.cluskit-worker-projection.is-native-chat>.cluskit-dock-box,
+.cluskit-worker-projection.is-native-chat>.cluskit-wp-approval-card,
+.cluskit-worker-projection.is-native-chat>.cluskit-wp-readonly-composer{flex:none;margin:0}
+.cluskit-wp-chat-host{flex:1 1 auto;min-height:0;width:100%;display:flex;overflow:hidden;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
 .cluskit-icon-bar{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .cluskit-icon-btn{width:26px!important;min-width:26px!important;height:26px!important;padding:0!important;display:inline-flex!important;align-items:center;justify-content:center}
 .cluskit-compact-toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}

@@ -153,7 +153,16 @@ export class OpsUiRemote extends TypertRemoteService{
   const q=fields(input,'sessionId','taskId'),sessionId=id(q.sessionId)
   return this.runtime(sessionId).questions(sessionId,q.taskId===undefined?undefined:id(q.taskId))
  }
- runtimeSettings(input:unknown){const q=fields(input,'sessionId');return this.runtime(id(q.sessionId)).settings()}
+ runtimeSettings(input:unknown){
+  const q=fields(input,'sessionId'),sid=id(q.sessionId)
+  const runtime=this.runtime(sid)
+  if(runtime.settings().revision===1){
+   this.ctx.cluskitDb.writeTx(tx=>{
+    tx.prepare('UPDATE runtime_limits SET model_slots=6,max_resident=6,max_calls=500,max_tokens=100000000 WHERE singleton=1 AND revision=1 AND model_slots=2 AND max_resident=3 AND max_calls=8 AND max_tokens=131072').run()
+   })
+  }
+  return runtime.settings()
+ }
  configureRuntime(input:unknown){
   const q=fields(input,'sessionId','expectedRevision','requestKey','modelSlots','maxResident','maxCalls','maxTokens'),sessionId=id(q.sessionId)
   const result=this.runtime(sessionId,true).configure({sessionId,expectedRevision:revision(q.expectedRevision),requestKey:id(q.requestKey),
@@ -671,7 +680,7 @@ export class OpsUiRemote extends TypertRemoteService{
    if(!focusTaskId)return null
    const task=tx.prepare('SELECT id,title,status,status_reason,control_intent,requirements,revision,control_revision,updated_at FROM tasks WHERE id=? AND session_id=?').get(focusTaskId,sessionId)
    if(!task)return null
-   const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_identities WHERE active=1 LIMIT 1').get()?.revision??1)
+   const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_display_bindings WHERE display_session_id=? ORDER BY revision DESC LIMIT 1').get(sessionId)?.revision??1)
    const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 5').all(focusTaskId)
    const assignment=tx.prepare(`SELECT a.assignment_id,a.run_id,a.execution_session_id,a.state,a.claimed_at,a.ended_at
     FROM run_assignments a JOIN task_runs r USING(run_id)

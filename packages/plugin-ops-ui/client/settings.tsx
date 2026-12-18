@@ -78,8 +78,10 @@ export function installSettings(ctx:Context,store:AssistantStore){
    close();window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId,taskId},cancelable:true}))
   }
   return <div className="cluskit-settings" data-testid="cluskit-settings">
-   {build?.restartRequired&&<p className="cluskit-settings-restart" role="status">插件已更新，请完全退出并重新打开 DSH 以加载新版本。</p>}
-   <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
+   <div className="cluskit-settings-sticky">
+    {build?.restartRequired&&<p className="cluskit-settings-restart" role="status">插件已更新，请完全退出并重新打开 DSH 以加载新版本。</p>}
+    <SegmentedTabs items={tabItems} value={page} onChange={id=>{setError(false);set(id)}} label="Cluskit 运维设置" className="cluskit-settings-tabs" size="sm"/>
+   </div>
    <section role="tabpanel" id={'cluskit-pane-'+page} aria-labelledby={'cluskit-tab-'+page}>
     {page==='mcp'&&<><McpSettings connection={connection}/><ExternalSensingAndDefaults call={call} connection={connection} quarantined={!!data.data?.recovery.quarantined}/></>}
     {page==='templates'&&<TemplatesSettings call={call} seedObjectRef={seedRef} draftRef={draftRef} quarantined={!!data.data?.recovery.quarantined} onClose={close}/>}

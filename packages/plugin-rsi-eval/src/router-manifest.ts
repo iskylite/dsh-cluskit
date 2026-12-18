@@ -59,7 +59,7 @@ const measure=(o:GenerateOptions)=>{
  * forwarding an assistant's timeline. Every send is attached to one live batch. */
 export function installRouterManifest(ctx:Context,wire:ReturnType<typeof installProviderWire>,slots:ReturnType<typeof createModelSlots>){
  const store=ctx.cluskitDb,agents=new WeakMap<Agent,Binding>(),bindings=new Map<string,Binding>(),frames=new Map<string,Frame>()
- const usageRefs=new Map<string,{id:string;end:'complete'|'failed'|'cancelled';usage?:object}>()
+ const usageRefs=new Map<string,{id:string;end:'complete'|'failed'|'cancelled';retryableInvalidToolArgs?:boolean;usage?:object}>()
  const settlements=new Map<string,Set<Promise<void>>>()
  const failedBatches=new Set<string>()
  const batchKey=(frame:Frame)=>JSON.stringify([frame.binding.ref.epochId,frame.batchId,frame.attemptId])
@@ -165,7 +165,7 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
   usageRefs.delete(key)
   const usage=event.type==='assistant/message'?event.data.usage??pending.usage:pending.usage
   const waiting=settlements.get(session.id)??new Set<Promise<void>>();settlements.set(session.id,waiting)
-  const job=ctx.sessions.flush(session).then(ok=>{if(ok)router().settleWire(pending.id,{state:pending.end==='complete'&&credibleUsage(usage)?'known':'unknown',
+  const job=ctx.sessions.flush(session).then(ok=>{if(ok)router().settleWire(pending.id,{state:(pending.end==='complete'||pending.retryableInvalidToolArgs===true)&&credibleUsage(usage)?'known':'unknown',
    ...usage?{usage}:{},sessionSeq:Number(event.seq)})}).catch(()=>{}).finally(()=>{waiting.delete(job);if(!waiting.size)settlements.delete(session.id)})
   waiting.add(job)
  })
@@ -177,7 +177,7 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
   if(failedBatches.has(batchKey(f)))throw Error('router_batch_indeterminate')
   check(f)
   const release=await slots.acquire(f.signal,'router'),attempts:string[]=[]
-  let end:'complete'|'failed'|'cancelled'='failed',usage:object|undefined,lastSequence=0,finished=false
+  let end:'complete'|'failed'|'cancelled'='failed',failureCode:string|undefined,usage:object|undefined,lastSequence=0,finished=false
   try{
    await f.binding.options.beforeWire?.();check(f);inputs(f.binding,o.messages,f)
    const measured=measure(o),reserve=o.maxTokens??f.reserve
@@ -245,7 +245,7 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
     ...kind==='pi-ai'?{envelopeProof:{bytes:measured.bytes,sha256:measured.sha256,estimatedTokens:measured.estimated,maxTokens:reserve}}:{},
     abort:reason=>f.binding.agent.cancel({kind:'hook',reason},{keepInbox:true}),check:proof=>{check(f);if(proof)record(proof);else if(kind==='fixture'&&!started){started=true;record()}}},next)){
     if(chunk.type==='usage')usage=chunk.usage
-    if(chunk.type==='finish'){f.binding.options.onFinish?.(f.batchId,chunk.reason.kind);finished=true;end=chunk.reason.kind==='aborted'?'cancelled':chunk.reason.kind==='error'?'failed':'complete'}
+    if(chunk.type==='finish'){f.binding.options.onFinish?.(f.batchId,chunk.reason.kind);finished=true;end=chunk.reason.kind==='aborted'?'cancelled':chunk.reason.kind==='error'?'failed':'complete';failureCode=chunk.reason.kind==='error'?chunk.reason.failure.code:undefined}
     if(chunk.type==='block-start'&&chunk.blockType==='reasoning')markThinking()
     if(chunk.type==='reasoning-delta'){markThinking();yield {...chunk,text:''};continue}
     if(chunk.type==='block-end'&&chunk.block.type==='reasoning'){
@@ -284,11 +284,12 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
    if(f.signal.aborted&&!finished)end='cancelled'
    const id=attempts.at(-1)
    try{if(id){
-    if(end!=='complete')failedBatches.add(batchKey(f))
+    const retryableInvalidToolArgs=end==='failed'&&failureCode==='INVALID_TOOL_ARGUMENTS'&&credibleUsage(usage)
+    if(end!=='complete'&&!retryableInvalidToolArgs)failedBatches.add(batchKey(f))
     store.writeTx(tx=>tx.prepare("UPDATE rsi_wire_attempts SET state=? WHERE attempt_id=? AND state='admitted'").run(end,id))
-    const known=end==='complete'&&credibleUsage(usage)
+    const known=(end==='complete'||retryableInvalidToolArgs)&&credibleUsage(usage)
     router().settleWire(id,{state:known?'known':'unknown',...usage?{usage}:{}})
-    usageRefs.set(JSON.stringify([f.binding.agent.id,f.turn,f.step]),{id,end,...usage?{usage}:{}})
+    usageRefs.set(JSON.stringify([f.binding.agent.id,f.turn,f.step]),{id,end,retryableInvalidToolArgs,...usage?{usage}:{}})
    }}finally{release()}
   }
  })()}

@@ -72,8 +72,13 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
      if(!isMissingAssistantTimeline(error))throw error
     }
    }
+   const upgradeUntouchedLimits=(tx:Parameters<typeof seedPolicy>[0])=>{
+    tx.prepare('UPDATE runtime_limits SET model_slots=6,max_resident=6,max_calls=500,max_tokens=100000000 WHERE singleton=1 AND revision=1 AND model_slots=2 AND max_resident=3 AND max_calls=8 AND max_tokens=131072').run()
+   }
    if(header){
-    db.readTx(tx=>assertAssistant(tx,sid))
+    if(db.readTx(tx=>{assertAssistant(tx,sid);return !!tx.prepare('SELECT 1 FROM runtime_limits WHERE singleton=1 AND revision=1 AND model_slots=2 AND max_resident=3 AND max_calls=8 AND max_tokens=131072').get()})){
+     db.writeTx(tx=>{assertAssistant(tx,sid);upgradeUntouchedLimits(tx)})
+    }
     const registered=existingWorkspace()
     // Preserve previous installations' group membership and user-defined titles.
     return registered?{sessionId,workspaceId:registered.id}:{sessionId}
@@ -84,7 +89,7 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
    verify()
    const created=await ctx.sessionController.create({sessionId,cwd})
    if(created.sessionId!==sessionId)throw Error('assistant_identity_changed')
-   db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,undefined,Date.now())})
+   db.writeTx(tx=>{assertAssistant(tx,sid);assertNotQuarantined(tx);seedPolicy(tx,undefined,Date.now());upgradeUntouchedLimits(tx)})
    return {sessionId}
   }
   opening=run().then(result=>{

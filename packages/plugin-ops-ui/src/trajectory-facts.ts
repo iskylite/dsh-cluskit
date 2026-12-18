@@ -34,6 +34,7 @@ const routerErrorLabels:Record<string,string>={
  router_timeout:'路由等待超时',
  router_truncated:'模型输出达到上限被截断',
  router_invalid_tool_result:'工具调用结果异常',
+ router_invalid_tool_arguments:'模型输出的工具参数 JSON 格式有误（已自动重试仍失败）',
  router_no_valid_proposal:'模型未返回有效结构化提案',
  router_model_unavailable:'当前路由模型不可用或已不在模型列表中（请在「设置 → 模型策略」更换）',
  router_provider_error:'调用路由模型接口失败（请检查模型网关或「设置 → 模型策略」）',
@@ -83,7 +84,7 @@ function describeIntent(intent:{kind?:unknown;benchmarkDraft?:unknown;controlInt
 function safeText(value:unknown){
  return visible(value,'内容已隐藏')
 }
-function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unknown,tasks:Map<string,string>){
+function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unknown,tasks:Map<string,string>,routeLabel?:string){
  const failed=error!==null&&error!==undefined
  const stale=staleReason!==null&&staleReason!==undefined
  const parsed=parseJson(rawText) as {decisions?:unknown[];reply?:unknown}|undefined
@@ -106,8 +107,11 @@ function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unkno
  if(failed){
   const code=typeof error==='string'?error:''
   const reason=routerErrorLabels[code]??'路由模型未产生有效提案'
-  details.push({label:'提案结论',value:'未产生有效提案'})
   details.push({label:'失败原因',value:reason})
+  if(code)details.push({label:'错误码',value:code})
+  details.push({label:'失败环节',value:'router'})
+  if(routeLabel)details.push({label:'路由模型',value:routeLabel})
+  details.push({label:'提案结论',value:'未产生有效提案'})
   return {title:'路由提案 · 未产生有效提案',summary:`未产生有效提案（${reason}）。`,details}
  }
  const conclusion=uniqueDetail.length?uniqueDetail.join('；'):'未包含可解析意图'
@@ -171,13 +175,18 @@ function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>,re
   details,
  }
 }
-function summarizeRouterCharge(state:unknown,provider:unknown,model:unknown,reservedTokens:unknown,usageJson:unknown){
+function summarizeRouterCharge(state:unknown,provider:unknown,model:unknown,reservedTokens:unknown,usageJson:unknown,errorCode?:unknown){
  const details:AssistantActivityDetail[]=[]
  if(typeof provider==='string'&&typeof model==='string'&&provider&&model){
   const modelText=visible(`${provider} / ${model}`,'')
   if(modelText)details.push({label:'调用模型',value:modelText})
  }
  details.push({label:'用量状态',value:state==='known'?'已有实际用量记录':state==='unknown'?'实际用量未确认':'仅登记了预算'})
+ if(state==='unknown'&&typeof errorCode==='string'&&errorCode){
+  details.push({label:'错误码',value:errorCode})
+  details.push({label:'失败环节',value:'router'})
+  details.push({label:'失败原因',value:routerErrorLabels[errorCode]??'请求中断，未能确认最终处理结果'})
+ }
  if(typeof reservedTokens==='number'&&Number.isSafeInteger(reservedTokens)&&reservedTokens>0){
   details.push({label:'预算预留',value:`${reservedTokens.toLocaleString('en-US')} tokens`})
  }
@@ -412,11 +421,13 @@ export function activityFacts(tx:Tx,assistantId:string){
    ...group.every(x=>x.taskId===first.taskId)?task(first.taskId):{}}
  }
  for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at,b.result_at,b.error,
+   ib.code AS indeterminate_code,ib.created_at AS indeterminate_at,
    EXISTS(SELECT 1 FROM router_proposals rp WHERE rp.batch_id=b.batch_id) AS has_proposal,b.state,b.route_ref,b.policy_revision,d.results_json,
    CASE WHEN d.results_json LIKE '%unavailable%' THEN ${rejectionSql('b.batch_id')} END rejection,
    (SELECT count(*) FROM assistant_route_batch_inputs bi WHERE bi.batch_id=eb.batch_id) AS input_count
   FROM router_epoch_batches eb JOIN assistant_route_batches b ON b.batch_id=eb.batch_id
   JOIN assistant_router_owners o ON o.router_id=eb.epoch_id
+  LEFT JOIN router_indeterminate_batches ib ON ib.batch_id=b.batch_id
   LEFT JOIN assistant_decisions d ON d.request_key=b.request_key AND d.session_id=b.session_id
   WHERE o.assistant_id=?`).all(assistantId)){
   const link=route(r.epoch_id,r.batch_id)
@@ -430,9 +441,10 @@ export function activityFacts(tx:Tx,assistantId:string){
    {label:'当前状态',value:batchStateLabels[String(r.state)]??'已登记'},
   ]
   event('10'+r.batch_id,r.created_at,'router','registered','请求进入路由',`已登记本批请求（共 ${count} 条输入）。`,link,undefined,batchDetails)
-  if(r.error&&!r.has_proposal){
-   const failure=summarizeRouterProposal('',r.error,null,tasks)
-   event('12'+r.batch_id,r.result_at,'router','failed',failure.title,failure.summary,link,undefined,failure.details)
+  const batchError=r.error??r.indeterminate_code
+  if(batchError&&!r.has_proposal){
+   const failure=summarizeRouterProposal('',batchError,null,tasks,routeLabel)
+   event('12'+r.batch_id,r.result_at??r.indeterminate_at,'router','failed',failure.title,failure.summary,link,undefined,failure.details)
   }
   const decision=summarizeRouterDecision(r.results_json,tasks,r.rejection)
   event('13'+r.batch_id,r.committed_at,'router',decision.failed?'failed':'completed',decision.title,decision.summary,link,undefined,decision.details)
@@ -445,16 +457,23 @@ export function activityFacts(tx:Tx,assistantId:string){
   event('12'+r.proposal_id,r.stored_at,'router',r.error!==null?'failed':r.stale_reason!==null?'cancelled':'proposed',
    proposal.title,proposal.summary,link,undefined,proposal.details)
  }
- for(const r of tx.prepare(`SELECT c.epoch_id,c.batch_id,c.wire_attempt_id,c.created_at,c.state,c.reserved_tokens,c.usage_json,w.provider,w.model
+ for(const r of tx.prepare(`SELECT c.epoch_id,c.batch_id,c.wire_attempt_id,c.created_at,c.state,c.reserved_tokens,c.usage_json,w.provider,w.model,
+   b.error AS batch_error,ib.code AS indeterminate_code
   FROM router_model_charges c
   JOIN assistant_router_owners o ON o.router_id=c.epoch_id
   JOIN router_epochs e ON e.epoch_id=c.epoch_id JOIN rsi_wire_attempts w ON w.attempt_id=c.wire_attempt_id
+  JOIN assistant_route_batches b ON b.batch_id=c.batch_id
+  LEFT JOIN router_indeterminate_batches ib ON ib.batch_id=c.batch_id
   JOIN rsi_context_selections s ON s.selection_id=w.selection_id AND s.session_id=e.execution_session_id AND s.task_id IS NULL
   WHERE o.assistant_id=?`).all(assistantId)){
   const link=route(r.epoch_id,r.batch_id)
+  const chargeError=r.batch_error??r.indeterminate_code
+  const chargeSummary=r.state==='unknown'
+   ?(typeof chargeError==='string'&&chargeError?`${routerErrorLabels[chargeError]??'请求中断'}（实际用量未确认）。`:'实际用量未确认。')
+   :r.state==='known'?'已有用量记录。':'仅登记了预算。'
   if(link)event('11'+r.wire_attempt_id,r.created_at,'router',r.state==='unknown'?'unknown':'registered','路由模型用量登记',
-   r.state==='unknown'?'实际用量未确认。':r.state==='known'?'已有用量记录。':'仅登记了预算。',link,undefined,
-   summarizeRouterCharge(r.state,r.provider,r.model,r.reserved_tokens,r.usage_json))
+   chargeSummary,link,undefined,
+   summarizeRouterCharge(r.state,r.provider,r.model,r.reserved_tokens,r.usage_json,chargeError))
  }
  const assignedRuns=new Map<string,string>(),operationRuns=new Map<string,string>()
  const runs=new Map<string,Link>(),workers=new Map<string,Link>()

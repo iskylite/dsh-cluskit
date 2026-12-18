@@ -239,7 +239,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
   }
   expect(await jsonLines(effectsPath)).toEqual([])
   const runtimeSettings=await rpc<Json>('cluskit.ui/runtimeSettings',{sessionId})
-  expect(runtimeSettings).toMatchObject({maxCalls:8,maxTokens:131072})
+  expect(runtimeSettings).toMatchObject({maxCalls:500,maxTokens:100000000})
   checks.push({phase:'unchanged default model budget',runtimeSettings})
   const policy=await rpc<{revision:number}>('cluskit.ui/policySettings',{})
   await rpc('cluskit.ui/savePolicySettings',{mode:'staged_routing',router:{provider,model},worker:{provider,model},eval:null,expectedRevision:policy.revision})

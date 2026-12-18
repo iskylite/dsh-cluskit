@@ -86,6 +86,7 @@ it('requires unique admission, trigger and active display interval for the MCP r
   for(const [key,sid,time,native] of [['old','B',1100,'old'],['prebind','A',900,k],['premature','A',1150,k],['valid','A',1300,k],['late','A',1400,k],['wrong','B',1500,k],['wrong-trigger','A',1300,'other']] as const)
    stmt.run(key,sid,time,native)
  })
+
  at(1400)
  identity.rebind({sessionId:'A',targetSessionId:'B',expectedRevision:1,requestKey:'next',cutoff:0})
  const result=page({sessionId:'B',filter:{module:'mcp'}})
@@ -258,8 +259,26 @@ it('projects router proposal and committed decision conclusions and redacted dat
  const failedProposal=items.find(e=>e.at===1310&&e.status==='failed')!
  expect(failedProposal.title).toBe('路由提案 · 未产生有效提案')
  expect(failedProposal.details).toEqual([
-  {label:'提案结论',value:'未产生有效提案'},
   {label:'失败原因',value:'路由等待超时'},
+  {label:'错误码',value:'router_timeout'},
+  {label:'失败环节',value:'router'},
+  {label:'路由模型',value:'test / m'},
+  {label:'提案结论',value:'未产生有效提案'},
  ])
  expect(page({filter:{module:'router',search:'分派对话'}}).items.map(e=>e.id)).toEqual([chatProposal.id,chatDecision.id])
+
+ at(1320)
+ inbox.commit({sessionId:'A',requestKey:failBatch.requestKey,decisions:[{inputId:failInput.inputId,kind:'unavailable',reply:'超时'}]})
+ router.markApplied(failBatch)
+
+ at(1400)
+ const unknownText='需要核对的请求'
+ const unknownInput=ask(unknownText)
+ const unknownBatch=router.beginBatch(epoch,{inputIds:[unknownInput.inputId],manifest:{inputs:[{inputId:unknownInput.inputId,content:unknownText}]}})
+ at(1410)
+ router.failBatch(unknownBatch,{code:'router_provider_error',indeterminate:true})
+ const unknownFailed=page({filter:{module:'router'}}).items.find(e=>e.at===1410&&e.status==='failed')!
+ expect(unknownFailed.title).toBe('路由提案 · 未产生有效提案')
+ expect(unknownFailed.details).toContainEqual({label:'错误码',value:'router_provider_error'})
+ expect(unknownFailed.details).toContainEqual({label:'失败环节',value:'router'})
 })

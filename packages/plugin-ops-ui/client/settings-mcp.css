@@ -91,6 +91,7 @@
 .ckm-endpoint legend { padding-inline: 4px; }
 .ckm-fields { display: grid; gap: 8px; min-inline-size: 0; }
 .ckm-two { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ckm-endpoint .ckm-two { grid-template-columns: minmax(0,1fr); }
 .ckm-three { grid-template-columns: minmax(0,2fr) minmax(0,.9fr) minmax(0,1.5fr); }
 .ckm-json { margin: 0; padding: 8px; background: var(--dsw-alias-bg-layer-3); overflow: auto; max-block-size: 250px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; border-radius: var(--dsw-radius-md); }
 .ckm-conflict { border: 1px solid var(--ckm-border); border-radius: var(--dsw-radius-md); padding: 8px; overflow-wrap: anywhere; }

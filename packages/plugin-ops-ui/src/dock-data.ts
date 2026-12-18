@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {assertAssistantDisplayIn,assertTaskAssistantIn,type OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,discoveryScope,draftDescription,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
 import {discoveryHint,onceResultIn} from './dock-discovery.ts'
@@ -246,6 +246,18 @@ export class DockDataService{
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
    const onceResult=r.status_reason==='discovery_result'?onceResultIn(tx,q.taskId):undefined
    const discovery=catalog&&r.task_kind==='general'&&r.status==='waiting_user'?discoveryHint(tx,q):undefined
+   const discoveryDraft=(()=>{
+    if(onceResult||discovery||r.task_kind!=='general'||r.status!=='waiting_user'||r.status_reason!=='input_required')return undefined
+    const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
+    if(!rev)return undefined
+    try{
+     const c=JSON.parse(String(rev.contract_json)) as {oneTimeDraft?:unknown;requirements?:unknown}
+     if(c.oneTimeDraft!==1)return undefined
+     const reqText=String(c.requirements??r.title??'')
+     const scope=discoveryScope(reqText)
+     return {needsScope:scope.invalid||!scope.targets.length,targets:scope.targets,summary:draftDescription(reqText)}
+    }catch{return undefined}
+   })()
    const execution=executionOf(tx,q.taskId,r)
    // Benchmark tasks keep their own evidence view; the inspection section is
    // for check/delivery/incident tasks that never carry a benchmark run.
@@ -253,7 +265,7 @@ export class DockDataService{
     .filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))
    const hasExternalOperations=!!tx.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND kind!='publication' LIMIT 1").get(q.taskId)
    const created=when(r.created_at)
-   return {...onceResult?{onceResult}:{},...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

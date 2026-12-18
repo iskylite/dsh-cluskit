@@ -891,3 +891,52 @@ it('answers asset questions and corrections from fresh ledger facts without atta
   expect(h.sent.length).toBeGreaterThan(0)
  }finally{await h.close()}
 })
+
+it('auto-retries INVALID_TOOL_ARGUMENTS when credible usage is observed and succeeds on retry',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  let round=0
+  h.setRouterHandler(async function*(o:any){
+   round++
+   const user=[...o.messages].reverse().find((m:any)=>m.role==='user'&&m.source?.kind==='user'&&m.content?.[0]?.text.includes('"inputs"'))
+   const parsed=JSON.parse(user.content[0].text),payload=parsed.frozenBatch??parsed,input=payload.inputs[0]
+   if(round===1){
+    yield {type:'usage',usage:{inputTokens:1650,outputTokens:2651,cacheReadTokens:4864,totalTokens:9165}}
+    yield {type:'finish',reason:{kind:'error',failure:{code:'INVALID_TOOL_ARGUMENTS',message:'Tool call "assistant_router_propose": Expected \',\' or \']\' at position 749'}}}
+    return
+   }
+   const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:'发现 POD2 超节点'}]}]})
+   yield {type:'block-start',index:0,blockType:'tool-call'}
+   yield {type:'tool-call-delta',index:0,id:'retry-ok',name:'assistant_router_propose',argumentsDelta:raw}
+   yield {type:'block-end',index:0,block:{type:'tool-call',id:'retry-ok',name:'assistant_router_propose',arguments:raw}}
+   yield {type:'usage',usage:{inputTokens:1650,outputTokens:120,totalTokens:1770}}
+   yield {type:'finish',reason:{kind:'tool-calls'}}
+  })
+  h.admit('invalid-json-retry','你发现下 pod2 这个超节点 p2c[0-9] 和 p2s[0-3]')
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(2)
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
+  expect(db.readTx((d:any)=>d.prepare('SELECT state FROM router_model_charges ORDER BY rowid').all())).toEqual([{state:'known'},{state:'known'}])
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM router_indeterminate_batches').get().n)).toBe(0)
+ }finally{await h.close()}
+})
+
+it('defers with router_invalid_tool_arguments after bounded retries exhaust without marking indeterminate',async()=>{
+ const h=await fixture()
+ try{
+  const db=h.ctx.cluskitDb
+  h.setRouterHandler(async function*(){
+   yield {type:'usage',usage:{inputTokens:1200,outputTokens:300,totalTokens:1500}}
+   yield {type:'finish',reason:{kind:'error',failure:{code:'INVALID_TOOL_ARGUMENTS',message:'Tool call "assistant_router_propose": malformed JSON'}}}
+  })
+  h.admit('invalid-json-exhaust','发现并纳管 pod2 超节点')
+  await h.host.admission.whenIdle()
+  expect(h.sent).toHaveLength(3)
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(0)
+  expect(db.readTx((d:any)=>d.prepare('SELECT error FROM assistant_route_batches').get())).toEqual({error:'router_invalid_tool_arguments'})
+  expect(db.readTx((d:any)=>d.prepare('SELECT code FROM router_deferred_inputs WHERE released_at IS NULL').get())).toEqual({code:'router_invalid_tool_arguments'})
+  expect(db.readTx((d:any)=>d.prepare('SELECT count(*) n FROM router_indeterminate_batches').get().n)).toBe(0)
+  expect(db.readTx((d:any)=>d.prepare('SELECT state FROM router_model_charges ORDER BY rowid').all())).toEqual([{state:'known'},{state:'known'},{state:'known'}])
+ }finally{await h.close()}
+})

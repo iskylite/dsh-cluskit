@@ -1680,9 +1680,7 @@ function matterSections(o:DockOverview|null):Section[]{
  )
 }
 function taskHeading(o:DockOverview,task:TaskItem|undefined,prefix?:string){
- const badge:{text:string;tone:string;secondary?:string|undefined}=o.task.controlIntent==='stop'||task?.controlIntent==='stop'
-  ?(task?taskLabel(task):{text:o.task.status==='cancelled'?'本地已停止':'正在停止',tone:'gray'})
-  :taskStatusZh(o.task.status,o.task.reason,o.task.controlIntent)
+ const badge:{text:string;tone:string;secondary?:string|undefined}=task?taskLabel(task):taskStatusZh(o.task.status,o.task.reason,o.task.controlIntent)
  const stamp=o.task.createdAt?(()=>{const d=new Date(o.task.createdAt!),pad=(n:number)=>String(n).padStart(2,'0')
   return `${d.getMonth()+1} 月 ${d.getDate()} 日 ${pad(d.getHours())}:${pad(d.getMinutes())}`})():undefined
  const meta=[prefix||domainZh(o.task.kind),o.execution?.triggerLabel,stamp].filter(Boolean).join(' · ')
@@ -1772,6 +1770,16 @@ export function DockGeneralTaskPage({b,overview,onRefresh}:{b:DockBase;overview?
     <div className="cluskit-dock-actions">
      <Button variant="primary" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在资源台账查看/纳管 ›</Button>
      <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>查看发现拓扑</Button>
+    </div>
+   </Box>}
+
+   {o.discoveryDraft&&<Box title={o.discoveryDraft.needsScope?'等待补充发现目标范围':'待确认一次性资产发现草案'} aside={<Tag label={o.discoveryDraft.needsScope?'待补充':'待确认'} tone="amber"/>}>
+    <p className="cluskit-dock-summary">{o.discoveryDraft.summary}</p>
+    <p className="cluskit-dock-info">{o.discoveryDraft.needsScope?'请在下方点击「补充目标范围」或在主对话说明具体节点名 / IP 范围（如 p1c[0-9]），确认范围后才会发起只读扫描。':'仅筹备一次性只读扫描，可在资源台账发起或通过对话调整范围；若不再需要请取消该草案。'}</p>
+    <div className="cluskit-dock-actions">
+     {current.canReference&&<Button variant="primary" size="sm" disabled={current.synchronizing} onClick={current.reference}>补充目标范围</Button>}
+     <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>前往资源台账</Button>
+     {ctl.plan&&!ctl.unknown&&<Button variant="ghost" size="sm" disabled={ctl.busy} onClick={()=>void ctl.stop()}>取消草案</Button>}
     </div>
    </Box>}
 

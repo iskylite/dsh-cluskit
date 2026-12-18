@@ -41,9 +41,11 @@ function detailRows(event:AssistantActivityEvent):DetailRow[]{
   .map(row=>({label:row.label.trim(),value:row.value.trim()})).filter(row=>row.label&&row.value)
 }
 function findDetail(rows:DetailRow[],needles:string[]):string|undefined{
- for(const row of rows){
-  const label=row.label.toLowerCase()
-  if(needles.some(needle=>label.includes(needle.toLowerCase())))return row.value
+ for(const needle of needles){
+  const target=needle.toLowerCase()
+  for(const row of rows){
+   if(row.label.toLowerCase().includes(target))return row.value
+  }
  }
  return undefined
 }
@@ -115,7 +117,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
  const raw=active as unknown as Record<string,unknown>
  const rows=detailRows(active)
  const summary=String(raw.summary??raw.title??'轨迹事件')
- const human=findDetail(rows,['人话结论','结论','原因'])??summary
+ const human=findDetail(rows,['人话结论','失败原因','原因','结论'])??summary
  const nextStep=findDetail(rows,['建议下一步','下一步','建议'])
  const errorCode=findDetail(rows,['错误码','错误编号','error code'])??rawText(raw,['errorCode','error_code','code'])
  const exitCode=findDetail(rows,['退出码','exit code','exit'])??rawText(raw,['exitCode','exit_code','remoteExitCode'])
@@ -196,7 +198,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
    </div>
   </section>
 
-  <section className="cluskit-dock-box cluskit-trace-lock">
+  {(active.taskId||!['router','user','assistant'].includes(active.module))&&<section className="cluskit-dock-box cluskit-trace-lock">
    <header><h3>物理锁状态与恢复</h3></header>
    <dl className="cluskit-dock-fields">
     <div><dt>物理锁状态</dt><dd>{lockText||'保持隔离锁，未自动解锁；请先核对在途作业与节点状态。'}</dd></div>
@@ -207,7 +209,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
     <Button size="sm" variant="outline" onClick={checkConnection}>检查连接设置 ›</Button>
    </div>
    {actionNote&&<p className="cluskit-trace-action-note" role="status">{actionNote}</p>}
-  </section>
+  </section>}
 
   <section className="cluskit-dock-box">
    <header>

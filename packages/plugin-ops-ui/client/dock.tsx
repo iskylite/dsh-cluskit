@@ -2,11 +2,13 @@ import type {AssistantActivityEvent} from '../src/trajectory-contract.ts'
 import {EventSummary} from './assistant-trajectory.tsx'
 import {TaskActivities} from './assistant-activities.tsx'
 import type {AssistantPanel} from './assistant-panel.tsx'
-import {useCallback,useSyncExternalStore,type RefObject} from 'react'
+import {useCallback,useSyncExternalStore,type ReactNode,type RefObject} from 'react'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
+import type {PropsRenderFactories,PropsRenderSlots,PropsRuntime,SessionProviderComponent} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {ISessions} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {ConversationViewsProps,WorkspaceSelectedHandler} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
-import type {PropsRuntime} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {DockTarget} from '../src/dock-contract.ts'
 import type {AssistantStore} from './model.ts'
@@ -21,6 +23,20 @@ import {canFollow,createFollowups,followupKey,type FollowupCall} from './dock-fo
 import {useDockFocus} from './card-review-pane.tsx'
 import './dock.css'
 
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+ interface SessionReferenceSourceMap { cluskitWorker:unknown }
+}
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+ interface SlotMap {
+  'cluskit.worker.conversation':{kind:'single';scope:'session';inject:{openWorkspace:WorkspaceSelectedHandler}}
+ }
+}
+function FixedWorkerChatView(props:ConversationViewsProps){
+ return <>{props.renderSlot('conversation.session',{view:'chat'})}</>
+}
+function WorkerConversationPanel({renderFactorySlot,openWorkspace}:PropsRuntime<'cluskit.worker.conversation'>&PropsRenderFactories){
+ return renderFactorySlot('conversation.content',{variant:'embedded',phase:'active',hero:false,onWorkspaceSelected:openWorkspace},{slots:{views:FixedWorkerChatView}})
+}
 type DockNavigation={intent:string}
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
  interface SidebarRightTabParamsMap {
@@ -54,6 +70,15 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  const followups=createFollowups(store,followupCall)
  const sidebar=ctx.sidebarRight,mounted=embedded?.mounted??sidebar.mounted
  const registry=ctx.sidebarRightTabs,slots=ctx.slots
+ const sessions=ctx.get('sessions' as never) as unknown as ISessions|undefined
+ const uiWorkspace=ctx.get('uiWorkspace' as never) as unknown as {openWorkspace?:WorkspaceSelectedHandler}|undefined
+ const isWorkerProjectionSession=(id?:string)=>Boolean(id&&(id.startsWith('cluskit-worker-')||id.startsWith('subagent-')))
+ ctx.effect(()=>slots.inject('cluskit.worker.conversation',()=>slots.register({name:'cluskit.worker.conversation'},WorkerConversationPanel)),'Cluskit: native Worker conversation panel')
+ ctx.effect(()=>slots.inject('conversation.composer',()=>slots.register({
+  name:'conversation.composer',
+  priority:-5,
+  select:owner=>isWorkerProjectionSession(owner.sessionId)?{sessionId:owner.sessionId}:null,
+ },()=>null)),'Cluskit: suppress editable composer in Worker live projection')
  const call:DockCall=async<T,>(route:Parameters<DockCall>[0],request:object,signal?:AbortSignal):Promise<T>=>{
   const rpc=(ctx.get('connection') as unknown as ConnectionHandle).rpc
   const r=await rpc.call('/api',route,{args:{request}},signal)
@@ -135,15 +160,16 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  },'Cluskit: native DockKit navigation')
  for(const kind of allKinds){
   ctx.effect(()=>registry.register({id:kind,kind,title:()=>allTabTitles[kind],keepMounted:false}),'Cluskit: right-side tab definition')
-  function Body({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab'>){
+  function Body({useTabInfo,SessionProvider,renderSlot}:PropsRuntime<'sidebar.right.pane.tab'>&Partial<PropsRenderSlots<'cluskit.worker.conversation'>>){
    const {tab}=useTabInfo(),params=tab.navigation.params
    const source=invoker?.element
    const bound=useCallback(()=>!!resolve(params)&&invoker?.element===source,[params,source])
    const panel=useDockFocus(sidebar,tab,bound,source)
-   return <Content params={params} tab={tab} panel={panel}/>
+   const renderSidebarChat=renderSlot?()=>renderSlot('cluskit.worker.conversation',{}):undefined
+   return <Content params={params} tab={tab} panel={panel} {...(SessionProvider?{SessionProvider}:{})} {...(renderSidebarChat?{renderSidebarChat}:{})}/>
   }
   type Tab=ReturnType<PropsRuntime<'sidebar.right.pane.tab'>['useTabInfo']>['tab']
-  function Content({params,tab,panel}:{params:Tab['navigation']['params'];tab:Pick<Tab,'signal'|'visible'>&Partial<Pick<Tab,'actions'>>;panel?:RefObject<HTMLElement|null>}){
+  function Content({params,tab,panel,SessionProvider,renderSidebarChat}:{params:Tab['navigation']['params'];tab:Pick<Tab,'signal'|'visible'>&Partial<Pick<Tab,'actions'>>;panel?:RefObject<HTMLElement|null>;SessionProvider?:SessionProviderComponent|undefined;renderSidebarChat?:(()=>ReactNode)|undefined}){
    const snapshot=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
    const session=useSyncExternalStore(mounted.subscribe,mounted.getSnapshot,mounted.getSnapshot)
    const selected=useSyncExternalStore(watch,currentChoice,currentChoice)
@@ -183,8 +209,9 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
      />
     </section>
    }
+   const nativeChat=kind==='cluskit-worker-projection'&&SessionProvider&&renderSidebarChat&&sessions?{sessions,SessionProvider,renderConversation:renderSidebarChat}:undefined
    if(kind==='cluskit-worker-projection'&&!pending&&assistantOnly(snapshot)&&session&&session===snapshot.current&&tab.visible&&!tab.signal.aborted)
-    return <section className="cluskit-dock-body" data-cluskit-session-ui><DockWorkerProjectionPage b={{call,signal:tab.signal,target:{sessionId:session},quarantined:!!snapshot.data?.recovery.quarantined,openTask:(taskId,targetKind)=>open({sessionId:session,taskId},targetKind),resume:()=>!window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:session}))}}/></section>
+    return <section className="cluskit-dock-body is-worker-projection" data-cluskit-dock-tab={kind} data-cluskit-session-ui><DockWorkerProjectionPage b={{call,signal:tab.signal,target:{sessionId:session},quarantined:!!snapshot.data?.recovery.quarantined,openTask:(taskId,targetKind)=>open({sessionId:session,taskId},targetKind),resume:()=>!window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:session})),nativeChat}}/></section>
    if(kind==='cluskit-resource-ledger'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     if(!tab.visible||tab.signal.aborted)return null
     return <section ref={panel} tabIndex={-1} aria-label="资源台账" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
@@ -249,11 +276,12 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
      await applied
     }}
    const key=params?.intent
+   const baseProps=kind==='cluskit-worker-projection'?{...b,nativeChat}:b
    const Page=kind==='cluskit-matter-detail'?DockMatterPage:kind==='cluskit-asset-topology'?DockTopologyPage:kind==='cluskit-perf-chart'?DockChartPage:kind==='cluskit-worker-projection'?DockWorkerProjectionPage:DockRevisionPage
-   return <section ref={panel} tabIndex={-1} aria-label={allTabTitles[kind]} className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-dock-task={pending.taskId} data-cluskit-session-ui>
+   return <section ref={panel} tabIndex={-1} aria-label={allTabTitles[kind]} className={`cluskit-dock-body${kind==='cluskit-worker-projection'?' is-worker-projection':''}`} data-cluskit-dock-tab={kind} data-cluskit-dock-task={pending.taskId} data-cluskit-session-ui>
     {kind!=='cluskit-matter-detail'&&kind!=='cluskit-worker-projection'&&<header className="cluskit-dock-heading"><h2>{allTabTitles[kind]}</h2><small>任务 #{pending.taskId.slice(-6)}</small></header>}
     {task&&canReference&&<followups.Editor key={scope} scope={scope} target={pending} task={task} valid={live}/>}
-    <Page key={key} b={b}/>
+    <Page key={key} b={baseProps}/>
    </section>
   }
   function Title({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab.title'>){
@@ -266,7 +294,8 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    const shortId=target?.taskId?target.taskId.slice(-6):''
    return <span title={target?title+' · '+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
   }
-  ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind},Body)),'Cluskit: right-side tab body')
+  const workerTabChildren={'cluskit.worker.conversation':{kind:'single' as const,scope:'session' as const,inject:{openWorkspace:uiWorkspace?.openWorkspace??(async()=>{})}}}
+  ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind,...(kind==='cluskit-worker-projection'?{children:workerTabChildren}:{})},Body as any)),'Cluskit: right-side tab body')
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab.title',()=>slots.register({name:'sidebar.right.pane.tab.title',key:kind},Title)),'Cluskit: right-side tab title')
  }
  return {

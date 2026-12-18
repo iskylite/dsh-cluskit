@@ -54,6 +54,7 @@ function deferredDetail(code:string|null|undefined,selectionReason:string|null|u
  if(raw==='router_model_not_selected')return '原因：尚未在「模型策略」选择可用路由模型'
  if(raw==='router_model_unavailable')return '原因：当前配置的路由模型不可用或已不在模型列表中，请前往「设置 → 模型策略」更换可用模型后重试'
  if(raw==='router_provider_error')return '原因：调用路由模型接口失败，请检查模型服务或前往「设置 → 模型策略」核对路由模型后重试'
+ if(raw==='router_invalid_tool_arguments')return '原因：路由模型输出的工具参数 JSON 格式有误（已自动重试仍失败），请点击重试或精简拆分指令后重发'
  if(raw==='ops_model_policy_not_enabled')return '原因：当前处于「仅规则（不调模型）」模式，未配置启用模型'
  if(raw==='router_no_valid_proposal')return '原因：模型未按预期返回有效结果，请重试'
  return undefined
@@ -92,7 +93,7 @@ export function installAssistantAdmission(ctx:Context){
     WHEN f.code IN ('ops_physical_request_identity_mismatch','ops_physical_body_not_observed') THEN 'unverified'
     WHEN f.code='router_timeout' THEN 'timeout'
     WHEN f.code='router_truncated' THEN 'truncated'
-    WHEN f.code IN ('router_no_valid_proposal','router_invalid_tool_result') THEN 'incomplete'
+    WHEN f.code IN ('router_no_valid_proposal','router_invalid_tool_result','router_invalid_tool_arguments') THEN 'incomplete'
     WHEN f.code IN ('proposal_unavailable','stored_proposal_unavailable') THEN 'unavailable' END reason,
    f.code failureCode,
    CASE WHEN f.code IN ('proposal_unavailable','stored_proposal_unavailable') THEN ${rejectionSql('f.batch_id')} END rejection,

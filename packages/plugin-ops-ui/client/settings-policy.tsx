@@ -198,6 +198,8 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const evalReusesWorker=!!draft.worker&&!!draft.eval&&draft.eval.provider===draft.worker.provider&&draft.eval.model===draft.worker.model
  const runtimeDirty=runtimeChanged(runtimeDraft,runtime)
  const runtimeLocked=locked||!runtimeDraft
+ const slotOptions=(values:number[],current:number,unit:string)=>[...new Set([...values,current])].sort((a,b)=>a-b).map(n=>({value:String(n),label:`${n} ${unit}`}))
+ const tokenOptions=(values:number[],current:number)=>[...new Set([...values,current])].sort((a,b)=>a-b).map(n=>({value:String(n),label:n>=10000000?`${Math.round(n/10000)} 万 tokens（不限日常任务）`:`${n.toLocaleString('zh-CN')} tokens`}))
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
   <ModePicker draft={draft} update={update} disabled={locked}/>
   <div className="cluskit-policy-toolbar">
@@ -231,29 +233,32 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
      <div className="cluskit-policy-actions"><Button size="sm" variant="outline" disabled={runtimeBusy} onClick={()=>void initAssistant()}>{runtimeBusy?'正在初始化…':'初始化运维助手'}</Button></div>
     </div>:!runtimeDraft?<p role={runtimeError?'alert':'status'}>{runtimeError||'正在读取调度器并发设置…'}</p>:<>
      <div className="cluskit-policy-row">
-      <div><h3>最大并行 Worker 槽位（TaskFlow 并行度）</h3></div>
+      <div><h3>最大并行 Worker 槽位（TaskFlow 并行度）</h3><p>控制同一时间可并行执行的任务与节点数；复杂多节点运维建议 6～16。</p></div>
       <DshSelect label="最大并行 Worker 槽位" value={String(runtimeDraft.modelSlots)} disabled={runtimeLocked}
-       options={[1,2,3,4,5,6,7,8].map(n=>({value:String(n),label:`${n} 个并发槽`}))}
+       options={slotOptions([1,2,4,6,8,12,16],runtimeDraft.modelSlots,'个并发槽')}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,modelSlots:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
      <div className="cluskit-policy-row">
-      <div><h3>单 Worker 最大并行受控 Subagent 数量</h3></div>
+      <div><h3>单 Worker 最大并行受控 Subagent 数量</h3><p>单任务分片只读排查时同时派发的子智能体数量上限。</p></div>
       <DshSelect label="单 Worker 最大并行受控 Subagent 数量" value={String(runtimeDraft.maxResident)} disabled={runtimeLocked}
-       options={[1,2,3,4,5,6,7,8].map(n=>({value:String(n),label:`${n} 个子智能体`}))}
+       options={slotOptions([1,2,3,4,6,8,12,16],runtimeDraft.maxResident,'个子智能体')}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxResident:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
-     <div className="cluskit-policy-row">
-      <div><h3>单任务调用预算（maxCalls）</h3></div>
-      <DshSelect label="单任务调用预算" value={String(runtimeDraft.maxCalls)} disabled={runtimeLocked}
-       options={[4,8,16,32,64,100].map(n=>({value:String(n),label:`${n} 次调用`}))}
-       onChange={value=>{setRuntimeDraft(d=>d?{...d,maxCalls:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
-     </div>
-     <div className="cluskit-policy-row">
-      <div><h3>单任务 Token 预算（maxTokens）</h3></div>
-      <DshSelect label="单任务 Token 预算" value={String(runtimeDraft.maxTokens)} disabled={runtimeLocked}
-       options={[32768,65536,131072,262144,524288].map(n=>({value:String(n),label:`${n.toLocaleString('zh-CN')} tokens`}))}
-       onChange={value=>{setRuntimeDraft(d=>d?{...d,maxTokens:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
-     </div>
+     <SettingsDisclosure title="防死循环保护阈值（默认极宽松 · 一般无需调整）" className="cluskit-policy-history">
+      <p>仅用于防止异常死循环耗尽额度；默认 500 次调用 / 1 亿 tokens 不限制日常复杂运维任务。</p>
+      <div className="cluskit-policy-row">
+       <div><h3>单任务防死循环调用上限</h3></div>
+       <DshSelect label="单任务防死循环调用上限" value={String(runtimeDraft.maxCalls)} disabled={runtimeLocked}
+        options={slotOptions([100,200,500,1000,2000,5000],runtimeDraft.maxCalls,'次调用')}
+        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxCalls:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+      </div>
+      <div className="cluskit-policy-row">
+       <div><h3>单任务累计 Token 防护上限</h3></div>
+       <DshSelect label="单任务累计 Token 防护上限" value={String(runtimeDraft.maxTokens)} disabled={runtimeLocked}
+        options={tokenOptions([10000000,20000000,50000000,100000000,200000000],runtimeDraft.maxTokens)}
+        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxTokens:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+      </div>
+     </SettingsDisclosure>
     </>}
    <p className="cluskit-policy-concurrency-note">切换模型或并发上限仅对新任务或旧任务下一推理回合生效，不中断在途作业。</p>
    {runtimeError&&<p role="alert">{runtimeError}</p>}
