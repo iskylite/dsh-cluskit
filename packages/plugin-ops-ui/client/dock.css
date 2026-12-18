@@ -19,8 +19,10 @@
 .cluskit-flow-node-card[data-depth]:not([data-depth="0"])::after{content:'';position:absolute;left:-5px;top:23px;width:7px;height:7px;border-top:1px solid color-mix(in srgb,currentColor 40%,transparent);border-right:1px solid color-mix(in srgb,currentColor 40%,transparent);transform:rotate(45deg)}
 .cluskit-flow-connector{position:absolute;left:6px;top:-17px;font-size:10.5px;line-height:1;padding:1px 5px;border-radius:999px;background:color-mix(in srgb,currentColor 8%,transparent);opacity:.78;white-space:nowrap}
 .cluskit-flow-node-card.is-current{border-color:color-mix(in srgb,#2563eb 55%,transparent);background:color-mix(in srgb,#2563eb 5%,transparent)}
-.cluskit-flow-node-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.cluskit-flow-node-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.cluskit-flow-node-head>div{flex:1 1 auto;min-width:0}
 .cluskit-flow-node-head small{display:block;opacity:.72;margin-top:2px}
+.cluskit-flow-node-head .cluskit-dock-tag,.cluskit-flow-table .cluskit-dock-tag{flex:none;white-space:nowrap}
 .cluskit-flow-worker-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .cluskit-worker-chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;opacity:.88}
 .cluskit-flow-subagent-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;opacity:.82;padding-left:10px;border-left:1px solid color-mix(in srgb,currentColor 16%,transparent)}

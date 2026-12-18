@@ -29,9 +29,17 @@
 .cluskit-activity-row span, .cluskit-activity-row small, .cluskit-executors :is(button span,div) {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.cluskit-activity-tree .cluskit-executors { padding-inline: 26px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 20px; }
-.cluskit-executors button { height: 22px; padding: 0; font: inherit; max-width: 100%; color: inherit; }
+.cluskit-activity-item-row {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+}
+.cluskit-activity-item-row > .cluskit-activity-row { flex: 1 1 auto; min-width: 0; }
+.cluskit-activity-tree .cluskit-executors { padding-inline: 22px 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 20px; }
+.cluskit-executors button {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0; font: inherit; max-width: 100%; color: inherit; min-width: 0;
+}
 .cluskit-executors button:hover { color: var(--dsw-alias-state-business-primary); }
+.cluskit-executors :is(button span,div) { min-width: 0; }
 .cluskit-executors :is(button span,div)::before { content: "↳ "; }
 .cluskit-executors p { margin: 0; padding-inline-start: 12px; overflow-wrap: anywhere; }
 .cluskit-activity-counts { font-size: 11px; color: var(--dsw-alias-label-secondary); }

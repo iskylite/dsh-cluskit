@@ -824,11 +824,49 @@ export class TaskFlowStore {
           row.task_id,
         )
       }
+      // Repair historical executable tasks bound to condition_branch nodes that were
+      // prematurely marked completed before ever being dispatched to a Worker.
+      const swallowed = tx
+        .prepare(
+          `SELECT n.flow_id, n.node_key, n.task_id, n.output_ref_json FROM task_flow_nodes n
+           JOIN tasks t ON t.id=n.task_id
+           WHERE n.node_kind='condition_branch' AND n.status='completed'
+             AND t.status='active' AND t.status_reason='queued'
+             AND NOT EXISTS (SELECT 1 FROM run_assignments a WHERE a.task_id=t.id)`,
+        )
+        .all() as Array<{ flow_id: string; node_key: string; task_id: string; output_ref_json: string | null }>
+      for (const row of swallowed) {
+        const out = parseJson<{ matched?: boolean }>(row.output_ref_json)
+        if (out?.matched === false) {
+          tx.prepare("UPDATE task_flow_nodes SET status='skipped', skip_reason='condition_not_met' WHERE flow_id=? AND node_key=?").run(
+            row.flow_id,
+            row.node_key,
+          )
+          tx.prepare("UPDATE tasks SET status='interrupted', status_reason='waiting_dependencies', updated_at=? WHERE id=? AND status='active'").run(
+            this.now(),
+            row.task_id,
+          )
+          tx.prepare("UPDATE task_runs SET state='cancelled', updated_at=? WHERE task_id=? AND state='queued'").run(
+            this.now(),
+            row.task_id,
+          )
+        } else {
+          tx.prepare("UPDATE task_flow_nodes SET node_kind='task', status='queued' WHERE flow_id=? AND node_key=?").run(
+            row.flow_id,
+            row.node_key,
+          )
+          tx.prepare("UPDATE task_flows SET status='running', updated_at=? WHERE flow_id=? AND status='completed'").run(
+            this.now(),
+            row.flow_id,
+          )
+        }
+        this.advanceFlowIn(tx, row.flow_id)
+      }
       const flows = tx
         .prepare(`SELECT flow_id FROM task_flows WHERE status IN ('running','waiting_user','blocked_upstream')`)
         .all() as Array<{ flow_id: string }>
       for (const f of flows) this.recomputeFlowStatusIn(tx, String(f.flow_id))
-      return Number(res.changes ?? 0)
+      return Number(res.changes ?? 0) + swallowed.length
     })
   }
 
@@ -936,7 +974,31 @@ export class TaskFlowStore {
             anomaly: node.conditionExpr.kind === 'anomaly' ? matched : !matched,
             branch: matched ? node.conditionExpr.kind : 'else',
           }
-          tx.prepare(`UPDATE task_flow_nodes SET status='completed', output_ref_json=? WHERE flow_id=? AND node_key=?`).run(
+          if (!node.taskId) {
+            tx.prepare(`UPDATE task_flow_nodes SET status='completed', output_ref_json=? WHERE flow_id=? AND node_key=?`).run(
+              JSON.stringify(out),
+              flowId,
+              node.nodeKey,
+            )
+            changed = true
+            continue
+          }
+          if (!matched) {
+            tx.prepare(
+              `UPDATE task_flow_nodes SET status='skipped', skip_reason='condition_not_met', output_ref_json=? WHERE flow_id=? AND node_key=?`,
+            ).run(JSON.stringify(out), flowId, node.nodeKey)
+            tx.prepare("UPDATE tasks SET status='interrupted', status_reason='waiting_dependencies', updated_at=? WHERE id=? AND status='active'").run(
+              this.now(),
+              node.taskId,
+            )
+            tx.prepare("UPDATE task_runs SET state='cancelled', updated_at=? WHERE task_id=? AND state='queued'").run(
+              this.now(),
+              node.taskId,
+            )
+            changed = true
+            continue
+          }
+          tx.prepare(`UPDATE task_flow_nodes SET status='queued', output_ref_json=? WHERE flow_id=? AND node_key=?`).run(
             JSON.stringify(out),
             flowId,
             node.nodeKey,

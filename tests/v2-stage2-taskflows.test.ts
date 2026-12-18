@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openRuntimeStore, TaskFlowStore } from '@cluskit/plugin-ops-store'
+import { AssistantInbox, openRuntimeStore, TaskFlowStore } from '@cluskit/plugin-ops-store'
 
 const dirs: string[] = []
 const stores: Array<{ close(): void }> = []
@@ -142,6 +142,109 @@ describe('V2 Stage 2 — TaskFlowStore DAG orchestration', () => {
     expect(resumed.status).toBe('running')
     const cancelled = store.cancelFlow(flow.flowId)
     expect(cancelled.status).toBe('cancelled')
+    db.close()
+  })
+
+  it('keeps executable conditional accept tasks runnable (never auto-completes condition_branch with bound taskId) and emits one receipt', () => {
+    const db = tempDb()
+    db.writeTx((tx) => {
+      tx.prepare("INSERT INTO mcp_session_authority VALUES(1,'assistant')").run()
+    })
+    const inbox = new AssistantInbox(db)
+    const flows = new TaskFlowStore(db)
+    const admitted = inbox.admit({
+      sessionId: 'assistant',
+      clientMessageId: 'cond-flow-1',
+      content: '你发现下pod2这个超节点p2c[0-9]和p2s[0-3]，没问题就直接纳管',
+    })
+    const committed = inbox.commit({
+      sessionId: 'assistant',
+      requestKey: 'cond-flow-req',
+      decisions: [
+        {
+          inputId: admitted.inputId,
+          intents: [
+            {
+              kind: 'accept',
+              quote: '你发现下pod2这个超节点p2c[0-9]和p2s[0-3]',
+              title: '发现 pod2 超节点资产',
+              reply: '受理',
+              nodeKey: 'step0',
+              dependsOn: [],
+              nodeKind: 'task',
+            },
+            {
+              kind: 'accept',
+              quote: '没问题就直接纳管',
+              title: '发现无异常后纳管 pod2 资产',
+              reply: '受理',
+              nodeKey: 'step1',
+              dependsOn: ['step0'],
+              nodeKind: 'condition_branch',
+              conditionExpr: '{"kind":"healthy","fromNodeKey":"step0"}',
+            },
+          ],
+        },
+      ],
+    })
+
+    const replies = inbox.outbox('assistant').filter((x) => x.kind === 'reply')
+    expect(replies).toHaveLength(1)
+    expect(replies[0]!.content).toContain('已创建任务流（共 2 步）')
+
+    const step0TaskId = committed.results[0]!.taskId!
+    const step1TaskId = committed.results[1]!.taskId!
+    const flow = flows.flowForTask(step0TaskId)!.flow
+    expect(flow.nodes.find((n) => n.nodeKey === 'step1')?.nodeKind).toBe('task')
+    expect(flow.edges[0]?.edgeKind).toBe('on_healthy')
+
+    const afterStep0 = flows.recordNodeOutcome(flow.flowId, 'step0', {
+      status: 'completed',
+      targetOutcome: { ok: ['p2c0'], failed: [] },
+      outputRef: { anomaly: false },
+    })
+    expect(afterStep0.status).toBe('running')
+    expect(afterStep0.nodes.find((n) => n.nodeKey === 'step1')?.status).toBe('queued')
+
+    // Also verify bound condition_branch nodes and recoverFlows rescue swallowed queued tasks
+    const legacyFlow = flows.createFlow({
+      sessionId: 'assistant',
+      title: '历史误标条件节点',
+      pattern: 'serial',
+      createdFromInputId: 'legacy-in',
+      nodes: [
+        { nodeKey: 'a', domain: 'discovery', title: '发现', objective: '发现' },
+        {
+          nodeKey: 'b',
+          nodeKind: 'condition_branch',
+          domain: 'discovery',
+          title: '纳管',
+          objective: '纳管',
+          conditionExpr: { kind: 'healthy', fromNodeKey: 'a' },
+        },
+      ],
+      edges: [{ fromNodeKey: 'a', toNodeKey: 'b', edgeKind: 'finish_to_start' }],
+    })
+    flows.bindNodeTask(legacyFlow.flowId, 'b', step1TaskId)
+    const afterA = flows.recordNodeOutcome(legacyFlow.flowId, 'a', {
+      status: 'completed',
+      outputRef: { anomaly: false },
+    })
+    expect(afterA.nodes.find((n) => n.nodeKey === 'b')?.status).toBe('queued')
+    expect(afterA.status).toBe('running')
+
+    // Simulate pre-fix swallowed DB state and verify recoverFlows repairs it
+    db.writeTx((tx) => {
+      tx.prepare("UPDATE task_flow_nodes SET status='completed', output_ref_json=? WHERE flow_id=? AND node_key='b'").run(
+        JSON.stringify({ matched: true, anomaly: false, branch: 'healthy' }),
+        legacyFlow.flowId,
+      )
+      tx.prepare("UPDATE task_flows SET status='completed' WHERE flow_id=?").run(legacyFlow.flowId)
+    })
+    expect(flows.recoverFlows()).toBeGreaterThanOrEqual(1)
+    const rescued = flows.getFlow(legacyFlow.flowId)!
+    expect(rescued.status).toBe('running')
+    expect(rescued.nodes.find((n) => n.nodeKey === 'b')?.status).toBe('queued')
     db.close()
   })
 })

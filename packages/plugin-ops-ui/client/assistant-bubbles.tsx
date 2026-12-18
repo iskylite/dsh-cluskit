@@ -475,9 +475,18 @@ function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:str
   {table.footer&&<p className="cluskit-asset-answer-foot">{table.footer}</p>}
  </div>
 }
-// Turn 2 内联 TaskFlow 卡片：展示节点、Worker 与状态，点击节点查看右栏任务详情。
-function InlineTaskFlowCard({sessionId,inputId,taskId}:{sessionId:string|undefined;inputId:string|undefined;taskId:string|undefined}){
+const noopSubscribe=()=>()=>{}
+const noopSnapshot=()=>null
+// Turn 2 内联 TaskFlow 卡片：展示节点、Worker 与状态，随 AssistantStore 刷新实时同步，点击节点查看右栏任务详情。
+function InlineTaskFlowCard({sessionId,inputId,taskId,source,explicitFlowText}:{sessionId:string|undefined;inputId:string|undefined;taskId:string|undefined;source:string|undefined;explicitFlowText:boolean}){
  const call=useContext(AssistantCallContext)
+ const store=useContext(FeedbackContext)?.store
+ const snap=useSyncExternalStore(store?.subscribe??noopSubscribe,store?.snapshot??noopSnapshot,store?.snapshot??noopSnapshot)
+ const tasksSig=useMemo(()=>{
+  const list=snap?.data?.items
+  if(!list?.length)return ''
+  return list.map(t=>`${t.id}:${t.status}:${t.reason}:${t.accepted?1:0}:${t.updatedAt}`).join('|')
+ },[snap])
  const [flow,setFlow]=useState<TaskFlowView|null>(null)
  useEffect(()=>{
   if(!call||!sessionId||(!inputId&&!taskId))return
@@ -489,8 +498,13 @@ function InlineTaskFlowCard({sessionId,inputId,taskId}:{sessionId:string|undefin
    setFlow(hit)
   }).catch(()=>{if(!controller.signal.aborted)setFlow(null)})
   return ()=>controller.abort()
- },[call,sessionId,inputId,taskId])
+ },[call,sessionId,inputId,taskId,tasksSig])
  if(!flow)return null
+ // Show the inline flow card once on the flow's primary receipt bubble (or explicit flow mention),
+ // rather than duplicating it onto every node receipt or follow-up worker report.
+ if(!explicitFlowText&&source!=='receipt'&&source!==undefined)return null
+ const primaryTaskId=flow.nodes.find(n=>n.taskId)?.taskId
+ if(taskId&&primaryTaskId&&taskId!==primaryTaskId&&!explicitFlowText)return null
  const status=flowStatusZh(flow.status)
  const openTask=(nodeTaskId:string|undefined)=>{
   const target=nodeTaskId??flow.nodes.find(n=>n.taskId)?.taskId
@@ -499,7 +513,7 @@ function InlineTaskFlowCard({sessionId,inputId,taskId}:{sessionId:string|undefin
  }
  return <div className="cluskit-inline-flow-card" data-testid="cluskit-inline-taskflow-card" data-kind="内联 TaskFlow" data-flow-status={flow.status}>
   <header>
-   <strong>任务流 · {flow.title}</strong>
+   <strong title={flow.title}>任务流 · {flow.title}</strong>
    <Tag tone={status.tone==='green'?'success':status.tone==='red'?'danger':status.tone==='blue'?'info':status.tone==='amber'?'warning':'neutral'}>{patternZh(flow.pattern)} · {status.text}</Tag>
    <Button size="sm" variant="ghost" onClick={()=>openTask(undefined)}>查看任务详情 ›</Button>
   </header>
@@ -507,7 +521,7 @@ function InlineTaskFlowCard({sessionId,inputId,taskId}:{sessionId:string|undefin
    const ns=nodeStatusZh(node.status)
    return <li key={node.nodeKey}>
     <Button size="sm" variant="ghost" className="cluskit-flow-node-link" onClick={()=>openTask(node.taskId??undefined)}>
-     <span>{idx+1}. @{node.title.replace(/^@/u,'')} · Worker-{idx+1}</span>
+     <span title={node.title}>{idx+1}. @{node.title.replace(/^@/u,'')} · Worker-{idx+1}</span>
      <span className="cluskit-flow-node-state" data-tone={ns.tone}>{ns.text}</span>
     </Button>
    </li>
@@ -558,7 +572,8 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const quoteSessionId=liveMeta?.sessionId??delivery?.sessionId??feedbackCtx?.sessionId
   const bubbleTaskId=liveMeta?.taskId??delivery?.taskId
   const assetTable=!streaming?parseAssetAnswerTable(bodyText):null
-  const flowCandidate=!streaming&&!assetTable&&(/(?:动态任务流|任务流|并行任务|节点任务流)/u.test(bodyText)||Boolean(bubbleTaskId))
+  const explicitFlowText=/(?:动态任务流|任务流|并行任务|节点任务流)/u.test(bodyText)
+  const flowCandidate=!streaming&&!assetTable&&(explicitFlowText||Boolean(bubbleTaskId))
   const time=clock.format(node.data.time)
   const openDetail=liveMeta?.taskId&&liveMeta.sessionId?()=>{
    window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:liveMeta.taskId,sessionId:liveMeta.sessionId},cancelable:true}))
@@ -581,7 +596,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     {source==='record'&&<Tag tone="quiet">助手记录</Tag>}
     {source==='prompt'&&<Tag tone="quiet">需要补充</Tag>}
     {assetTable?<AssetAnswerCard table={assetTable} sessionId={quoteSessionId}/>:<View {...props} node={display}/>}
-    {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId}/>}
+    {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId} source={source} explicitFlowText={explicitFlowText}/>}
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">
     <Copy text={block.text}/>

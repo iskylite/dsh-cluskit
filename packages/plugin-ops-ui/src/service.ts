@@ -115,10 +115,19 @@ export class OpsUiService{
       SELECT 1 FROM ops_operations o WHERE o.task_id=t.id AND o.effect_state='unknown')))`).get(assistantSessionId)?.n??0)
     return result
    }
-   const totals=tx.prepare(`WITH s AS (${projected} WHERE ${assistantObjectScopeSql('task','t.id')}) SELECT
-    coalesce(sum(accepted),0) AS accepted,coalesce(sum(status='active' AND needs_confirmation=0 AND accepted=0),0) AS running,
-    coalesce(sum(needs_confirmation AND once_result IS NULL),0) AS pending FROM s`).get(sessionId)!
-   result.counts={accepted:Number(totals.accepted),running:Number(totals.running),pending:Number(totals.pending)}
+   const hasFlows=!!tx.prepare("SELECT 1 AS ok FROM sqlite_master WHERE type='table' AND name='task_flows'").get()
+   const activeFlowClause=hasFlows
+    ?`WHERE NOT EXISTS(SELECT 1 FROM task_flow_nodes n JOIN task_flows f ON f.flow_id=n.flow_id WHERE n.task_id=s.id AND f.status IN ('running','waiting_user','paused','blocked_upstream'))`
+    :''
+   const totals=tx.prepare(`WITH s AS (${projected} WHERE ${assistantObjectScopeSql('task','t.id')}),
+    standalone AS (SELECT * FROM s ${activeFlowClause})
+    SELECT
+    (SELECT coalesce(sum(accepted),0) FROM s) AS accepted,
+    (SELECT coalesce(sum(status='active' AND needs_confirmation=0 AND accepted=0),0) FROM standalone) AS running,
+    (SELECT coalesce(sum(needs_confirmation AND once_result IS NULL),0) FROM standalone) AS pending`).get(sessionId)!
+   const flowRunning=hasFlows?Number(tx.prepare(`SELECT count(*) AS n FROM task_flows WHERE session_id=? AND status IN ('running','paused','blocked_upstream')`).get(sessionId)?.n??0):0
+   const flowPending=hasFlows?Number(tx.prepare(`SELECT count(*) AS n FROM task_flows WHERE session_id=? AND status='waiting_user'`).get(sessionId)?.n??0):0
+   result.counts={accepted:Number(totals.accepted),running:flowRunning+Number(totals.running),pending:flowPending+Number(totals.pending)}
    result.pendingCount=result.counts.pending
    const order=` WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status `,p=` ORDER BY t.priority DESC,t.updated_at DESC,t.id LIMIT 80`
    const active=tx.prepare(projected+order+"IN ('active','waiting_user','interrupted') AND once_result IS NULL"+p).all(sessionId)

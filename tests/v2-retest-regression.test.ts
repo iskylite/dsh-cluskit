@@ -221,4 +221,19 @@ describe('V2 desktop retest P0/P1 anti-regression',()=>{
   expect(mcpSrc).toContain('if (desired.size > (managed?12:10))')
   expect(mcpSrc).toContain('const inline=new Set(managed.filter(name=>desired.has(name)).slice(0,4))')
  })
+
+ it('9) counts user-level active TaskFlows as 1, never hides non-ended tasks in TaskActivities, and opens full projection on Worker click',()=>{
+  const actSrc=readFileSync('packages/plugin-ops-ui/client/assistant-activities.tsx','utf8')
+  expect(actSrc).toContain('const activeFlowTaskIds=new Set(activeFlows.flatMap')
+  expect(actSrc).toContain('!activeFlowTaskIds.has(t.id)')
+  expect(actSrc).toContain('onOpen={launchProjection}')
+  expect(actSrc).toContain('if(onOpen)onOpen()')
+
+  const bubblesSrc=readFileSync('packages/plugin-ops-ui/client/assistant-bubbles.tsx','utf8')
+  expect(bubblesSrc).toContain('const store=useContext(FeedbackContext)?.store')
+  expect(bubblesSrc).toContain('tasksSig')
+
+  const svcSrc=readFileSync('packages/plugin-ops-ui/src/service.ts','utf8')
+  expect(svcSrc).toContain('flowRunning+Number(totals.running)')
+ })
 })

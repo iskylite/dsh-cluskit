@@ -186,7 +186,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    if(kind==='cluskit-matter-detail'&&params===undefined&&tab.visible&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     const items=snapshot.data?.items??[]
     return <section className="cluskit-dock-body" aria-label="任务详情" data-cluskit-session-ui>
-     {items.length?<TaskActivities items={items} open={task=>open({sessionId:session,taskId:task.id},kind)}/>:<p role="status">暂无运维任务</p>}
+     {items.length?<TaskActivities items={items} sessionId={session} open={task=>open({sessionId:session,taskId:task.id},kind)} openProjection={taskId=>open({sessionId:session,taskId},'cluskit-worker-projection')}/>:<p role="status">暂无运维任务</p>}
     </section>
    }
    if(kind==='cluskit-trace-detail'&&assistantOnly(snapshot)&&session&&session===snapshot.current){

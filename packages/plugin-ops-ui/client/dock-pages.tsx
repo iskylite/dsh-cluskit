@@ -1,5 +1,5 @@
 import {useCallback,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {Button,Checkbox,IconBranchOutlineRegular,IconCloseOutlineRegular,IconRefreshOutlineRegular,IconWarningTriangleOutlineRegular,Input,Modal,SegmentedTabs,Tag as DshTag,type SegmentedTab,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconBranchOutlineRegular,IconCloseOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,IconWarningTriangleOutlineRegular,Input,Modal,SegmentedTabs,Tag as DshTag,type SegmentedTab,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import {compactRef,domainZh,flowStatusZh,nodeStatusZh,patternZh,taskStatusZh} from './plain-labels.ts'
 import type {WorkerProjectionData} from './worker-projection-tab.tsx'
 import type {NhcResult,IncidentRetestStep} from '@cluskit/plugin-cluster-ledger'
@@ -527,9 +527,9 @@ function TaskFlowSection({b,o,projection,onRefresh}:{b:DockBase;o:DockOverview;p
  return <Box title={`任务编排视图 · ${patternZh(flow.pattern)}`} aside={<div className="cluskit-icon-bar">
   <Tag label={fst.text} tone={fst.tone}/>
   {flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn" title="暂停任务流" disabled={flowBusy||b.quarantined}
-   onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}>⏸</Button>}
+   onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}><IconPauseOutlineRegular size={12}/></Button>}
   {flow.status==='paused'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn" title="恢复任务流" disabled={flowBusy||b.quarantined}
-   onClick={()=>void flowAct('cluskit.ui/resumeTaskFlow',{flowId:flow.flowId},'已恢复任务流。')}>▶</Button>}
+   onClick={()=>void flowAct('cluskit.ui/resumeTaskFlow',{flowId:flow.flowId},'已恢复任务流。')}><IconPlayOutlineRegular size={12}/></Button>}
   {flow.status!=='completed'&&flow.status!=='cancelled'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn" title="取消任务流" disabled={flowBusy||b.quarantined}
    onClick={()=>void flowAct('cluskit.ui/cancelTaskFlow',{flowId:flow.flowId},'已取消任务流。')}><IconCloseOutlineRegular size={13}/></Button>}
  </div>}>
@@ -570,11 +570,11 @@ function TaskFlowSection({b,o,projection,onRefresh}:{b:DockBase;o:DockOverview;p
        {(node.status==='partial_completed'||node.status==='failed')&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="剔除异常继续下游" disabled={flowBusy||b.quarantined}
         onClick={()=>void flowAct('cluskit.ui/excludeTaskFlowFailed',{flowId:flow.flowId,nodeKey:node.nodeKey},'已剔除失败项并继续。')}>⏭</Button>}
        {node.status==='running'&&flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="暂停任务流" disabled={flowBusy||b.quarantined}
-        onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}>⏸</Button>}
+        onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}><IconPauseOutlineRegular size={12}/></Button>}
        {gateReady&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="批准审批门并推进下游" disabled={flowBusy||b.quarantined}
         onClick={()=>approveGate(node.nodeKey)}>✓</Button>}
        {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="打开 Worker 实时投影"
-        onClick={()=>openProjection(node.taskId!)}>▢</Button>}
+        onClick={()=>openProjection(node.taskId!)}><IconTerminalOutlineRegular size={12}/></Button>}
       </div>
      </div>
      {node.taskId&&<div className="cluskit-flow-subagent-line"><span>↳ Subagent</span>{subagents.length?<small>{subagents.join(' · ')}</small>:<small>按需只读派生</small>}</div>}
@@ -617,11 +617,11 @@ function TaskFlowSection({b,o,projection,onRefresh}:{b:DockBase;o:DockOverview;p
         {(node.status==='partial_completed'||node.status==='failed')&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="剔除异常继续下游" disabled={flowBusy||b.quarantined}
          onClick={()=>void flowAct('cluskit.ui/excludeTaskFlowFailed',{flowId:flow.flowId,nodeKey:node.nodeKey},'已剔除失败项并继续。')}>⏭</Button>}
         {node.status==='running'&&flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="暂停任务流" disabled={flowBusy||b.quarantined}
-         onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}>⏸</Button>}
+         onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}><IconPauseOutlineRegular size={12}/></Button>}
         {gateReady&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="批准审批门并推进下游" disabled={flowBusy||b.quarantined}
          onClick={()=>approveGate(node.nodeKey)}>✓</Button>}
         {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="打开 Worker 实时投影"
-         onClick={()=>openProjection(node.taskId!)}>▢</Button>}
+         onClick={()=>openProjection(node.taskId!)}><IconTerminalOutlineRegular size={12}/></Button>}
        </div>
       </td>
      </tr>

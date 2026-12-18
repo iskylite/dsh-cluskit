@@ -231,7 +231,18 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  min-width: 0;
+}
+.cluskit-inline-flow-card > header > strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cluskit-inline-flow-card > header > :not(strong) {
+  flex: none;
+  white-space: nowrap;
 }
 .cluskit-inline-flow-card > ul {
   display: grid;
@@ -242,12 +253,26 @@
 }
 .cluskit-flow-node-link {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 10px;
   width: 100%;
+  min-width: 0;
   height: auto;
   padding: 6px 8px;
   border-radius: 7px;
   text-align: left;
+}
+.cluskit-flow-node-link > span:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cluskit-flow-node-state {
+  flex: none;
+  white-space: nowrap;
 }
 .cluskit-flow-node-state[data-tone="green"] { color: #15803d; }
 .cluskit-flow-node-state[data-tone="red"] { color: #dc2626; }

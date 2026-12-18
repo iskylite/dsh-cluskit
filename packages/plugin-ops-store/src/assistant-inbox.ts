@@ -648,7 +648,8 @@ export class AssistantInbox {
       const dTag=matchedChoice?.business?.domain&&validDomains.has(matchedChoice.business.domain)?matchedChoice.business.domain:'general'
       const req=String(task.requirements??'')
       const isSummary=/汇总|总结|整理成/.test(req)&&i>0
-      const nodeKind:TaskFlowNodeKind=matchedChoice?.nodeKind??(isSummary?'summary':'task')
+      const rawKind=matchedChoice?.nodeKind
+      const nodeKind:TaskFlowNodeKind=rawKind&&rawKind!=='condition_branch'?rawKind:(isSummary?'summary':'task')
       return {x,task,choice:matchedChoice,nodeKey:matchedChoice?.nodeKey??'step'+i,domain:dTag as Declaration['domain'],isSummary,nodeKind,title:String(task.title),objective:req,condition:null}
      })
      const seenNodeKeys=new Set<string>()
@@ -682,10 +683,10 @@ export class AssistantInbox {
      }
      const inferEdgeKind=(from:Declaration|undefined,to:Declaration):import('./task-flows.ts').TaskFlowEdgeKind=>{
       if(from?.nodeKind==='approval_gate')return 'on_approved'
-      if(to.nodeKind==='condition_branch')return 'finish_to_start'
       const kind=to.condition?.kind
       if(kind==='anomaly'||kind==='has_failures')return 'on_anomaly'
       if(kind==='healthy'||kind==='all_succeeded')return 'on_healthy'
+      if(to.nodeKind==='condition_branch')return 'finish_to_start'
       return 'finish_to_start'
      }
      for(let i=1;i<declarations.length;i++){
@@ -713,6 +714,17 @@ export class AssistantInbox {
      const pattern:import('./task-flows.ts').TaskFlowPattern=planFirst||nodes.some(n=>n.nodeKind==='approval_gate')?'approval_gated':edges.some(e=>e.edgeKind!=='finish_to_start')?'conditional':!edges.length?'parallel':edges.length===nodes.length-1?'serial':'hybrid'
      const flow=flows.createFlow({sessionId:q.sessionId,createdFromInputId:entry.inputId,title:flowTitle,pattern,nodes,edges})
      accepted.forEach((x,i)=>flows.bindNodeTask(flow.flowId,declarations[i]!.nodeKey,x.taskId!))
+     if(accepted.length>1&&edges.length>0){
+      const flowInputIds=new Set(accepted.map(x=>x.inputId))
+      const firstIdx=replies.findIndex(rp=>flowInputIds.has(rp.inputId))
+      if(firstIdx>=0){
+       const first=replies[firstIdx]!
+       for(let ri=replies.length-1;ri>=0;ri--){
+        if(ri!==firstIdx&&flowInputIds.has(replies[ri]!.inputId))replies.splice(ri,1)
+       }
+       first.content=`已创建任务流（共 ${nodes.length} 步），按依赖顺序自动推进。`
+      }
+     }
     }
     if(entry.intents&&r.parent_input_id===null)d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=?").run(now,entry.inputId)
     }catch(error){
