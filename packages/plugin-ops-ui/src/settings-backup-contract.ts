@@ -1,15 +1,27 @@
 export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset' | 'scheduleConfig' | 'setScheduleConfig'
 export const settingsBackupNamespace = 'cluskit.store'
+export const ALL_RESET_SCOPES = ['conversations', 'ledger', 'templates', 'mcp', 'policies'] as const
+export type ResetScope = (typeof ALL_RESET_SCOPES)[number]
 export interface ResetDataSummary {
   tasks: number
   connections: number
   messages: number
   sessions: number
   unsettled: number
+  traces?: number
+  assets?: number
+  benchmarks?: number
+  incidents?: number
+  templates?: number
+  skills?: number
+  memories?: number
+  modelPolicies?: number
+  schedules?: number
 }
 export interface PendingResetStatus {
   requestedAt: number
   force: boolean
+  scopes: ResetScope[]
   counts: ResetDataSummary
   command: string
   workerScheduled: boolean

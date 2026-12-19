@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { clearPendingReset, collectCluskitSessionIdsIn, disjoint, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, writePendingReset, type OpsStore, type PendingResetMarker } from '@cluskit/plugin-ops-store'
+import { clearPendingReset, collectCluskitSessionIdsIn, disjoint, isFullResetScopes, normalizeResetScopes, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, writePendingReset, type OpsStore, type PendingResetMarker, type ResetScope } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
@@ -33,11 +33,13 @@ function launchWorker(home:string,id:string,onError:()=>void){
   })
   child.once('error',()=>{try{onError()}catch{/* waiting expires without dispatch */}});child.unref()
 }
-function resetCommand(home:string,force:boolean){
-  return `DSH_HOME=${quote(home)} dsh cluskit reset${force?' --force':''}`
+function resetCommand(home:string,force:boolean,scopes:readonly ResetScope[]){
+  const scopeArg=isFullResetScopes(scopes)?'':` --scopes=${scopes.join(',')}`
+  return `DSH_HOME=${quote(home)} dsh cluskit reset${force?' --force':''}${scopeArg}`
 }
 function toPendingResetStatus(home:string,marker:PendingResetMarker,workerScheduled:boolean):PendingResetStatus{
-  return {requestedAt:marker.requestedAt,force:marker.force,counts:marker.counts,command:resetCommand(home,marker.force),workerScheduled}
+  const scopes=normalizeResetScopes(marker.scopes)
+  return {requestedAt:marker.requestedAt,force:marker.force,scopes,counts:marker.counts,command:resetCommand(home,marker.force,scopes),workerScheduled}
 }
 function archiveTarget(home:string,path:string,action:'backup'|'restore'){
   const info=lstatSync(path,{throwIfNoEntry:false})
@@ -153,8 +155,17 @@ export class SettingsBackup {
   }
 
   async prepareReset(request: unknown): Promise<PendingResetStatus> {
-    const q = fields(request, 'expectedGeneration', 'force', 'confirmed')
+    const q = fields(request, 'expectedGeneration', 'force', 'confirmed', 'scopes')
     if (q.confirmed !== true || typeof q.force !== 'boolean') return fail('reset_confirmation_required')
+    let scopes: ResetScope[]
+    try {
+      scopes = normalizeResetScopes(q.scopes as readonly string[] | undefined)
+    } catch {
+      return fail('invalid_reset_scopes')
+    }
+    if (scopes.includes('templates') && !scopes.includes('conversations')) {
+      return fail('reset_templates_require_conversations')
+    }
     const expectedGeneration = revision(q.expectedGeneration)
     const home = pathText(this.home())
     const { generation, summary, sessionIds } = this.store.readTx(sql => ({
@@ -163,8 +174,8 @@ export class SettingsBackup {
       sessionIds: collectCluskitSessionIdsIn(sql),
     }))
     if (generation !== expectedGeneration) return fail('stale_recovery_generation')
-    if (!q.force && summary.unsettled > 0) return fail('reset_unsettled_work')
-    const marker = writePendingReset(home, { version: 1, requestedAt: Date.now(), force: q.force, sessionIds, counts: summary })
+    if (!q.force && scopes.includes('conversations') && summary.unsettled > 0) return fail('reset_unsettled_work')
+    const marker = writePendingReset(home, { version: 1, requestedAt: Date.now(), force: q.force, scopes, sessionIds, counts: summary })
     let workerScheduled = false
     if (this.canLock && this.launchReset) {
       try {

@@ -109,6 +109,9 @@ export const opsErrorCatalog={
  connection_referenced_by_benchmark_preview:copy('MCP 服务已关联不可变的基准测试记录','该服务包含受审计保护的基准预演关联记录，不能直接移除。','可先停用服务，或在「备份与恢复」中重置全部插件数据。'),
  reset_unsettled_work:copy('仍有未结算的作业或占用记录','尚有在途作业、未解除物理占用或未结束等待，默认禁止直接清空。','请先核对处理，或在确认弹窗中勾选强制一并清空本机记录后再重试。'),
  reset_pending_in_progress:copy('已登记全部数据重置','当前实例正在等待退出以完成数据清空，暂不能创建备份或恢复。','请退出并重启 DSH 完成重置，或先取消待执行的重置。'),
+ invalid_reset_scopes:copy('重置范围无效','未选择有效的重置数据类别。','请至少勾选一项要清空的数据类别后重试。'),
+ reset_scope_referenced_by_history:copy('所选配置仍被历史记录引用','当前保留的会话或历史记录仍引用了要清空的 MCP 服务，无法单独删除。','请同时勾选「会话、任务与执行轨迹」后重新执行重置。'),
+ reset_templates_require_conversations:copy('模板/Skill/记忆需与会话记录一并重建','受不可变审计保护约束，单独清空模板、Skill 或记忆需要同步重建业务库。','请同时勾选「会话、任务与执行轨迹」后重试。'),
 } as const satisfies Record<string,OpsErrorCopy>
 const generic=copy('运维请求失败','本次操作未能完成。','请按调用编号核对日志。')
 const transportReasons:Readonly<Record<string,string>>={ECONNRESET:'对端重置了连接。',ECONNREFUSED:'对端拒绝连接。',ETIMEDOUT:'等待连接或握手超时。',ENOTFOUND:'无法解析主机名。',EHOSTUNREACH:'目标主机不可达。',AUTHENTICATION:'SSH 认证未通过。'}

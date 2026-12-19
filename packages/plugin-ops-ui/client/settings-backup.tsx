@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import type { BackupReviewJob, BackupScheduleConfig, BackupSettingsMethod, BackupSettingsStatus, OfflineBackupHandoff, PendingResetStatus, ReleaseBackupReceipt, ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
+import { ALL_RESET_SCOPES, type BackupReviewJob, type BackupScheduleConfig, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type PendingResetStatus, type ReleaseBackupReceipt, type ResetDataSummary, type ResetScope, type ScheduledBackupReceipt } from '../src/settings-backup-contract.ts'
 import {Button,Checkbox,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
@@ -22,8 +22,83 @@ function failure(error: unknown) {
   if (/backup_destination_exists/u.test(code)) return '导出目录已经存在，请选择新的目录。'
   if (/archive_directory_required|v3 manifest|manifest file|ENOENT/u.test(code)) return '找不到可用的备份。请检查目录路径和备份内容。'
   if (/reset_unsettled_work/u.test(code)) return '当前仍有未结算的作业或占用记录，请在重置弹窗中确认一并清空本机数据后重试。'
-  if (/reset_pending_in_progress/u.test(code)) return '已登记全部数据重置并等待退出重启；请先取消重置后再执行备份或恢复。'
+  if (/reset_pending_in_progress/u.test(code)) return '已登记数据重置并等待退出重启；请先取消重置后再执行备份或恢复。'
+  if (/invalid_reset_scopes/u.test(code)) return '请至少勾选一项要清空的数据类别后再试。'
+  if (/reset_templates_require_conversations/u.test(code)) return '受不可变审计约束，清空模板/Skill/记忆需同时勾选「会话、任务与执行轨迹」。'
+  if (/reset_scope_referenced_by_history/u.test(code)) return '当前保留的会话或历史记录仍引用了要清空的 MCP 服务，请同时勾选「会话、任务与执行轨迹」后再试。'
   return '未能确认操作结果。请刷新状态后再试。'
+}
+
+interface ResetScopeMeta {
+  key: ResetScope
+  label: string
+  shortLabel: string
+  desc: string
+  statText: (s: ResetDataSummary) => string
+}
+
+const RESET_SCOPE_META: readonly ResetScopeMeta[] = [
+  {
+    key: 'conversations',
+    label: '会话、任务与执行轨迹',
+    shortLabel: '会话/任务',
+    desc: '助手对话与输入、TaskFlow 进度、工具调用轨迹、Watchdog 诊断及会话日志',
+    statText: s => `会话 ${s.sessions} · 任务 ${s.tasks} · 轨迹 ${s.traces ?? 0}`,
+  },
+  {
+    key: 'ledger',
+    label: '集群资产台账与业务记录',
+    shortLabel: '台账',
+    desc: 'UModel 资产台账、发现候选、压测结果、故障单、交付验收与健康告警状态',
+    statText: s => `资产 ${s.assets ?? 0} · 压测 ${s.benchmarks ?? 0} · 故障 ${s.incidents ?? 0}`,
+  },
+  {
+    key: 'templates',
+    label: '模板、Skill 与经验记忆',
+    shortLabel: '模板/Skill',
+    desc: '基线与组合模板、本地导入 / 补丁 Skill、评测记录与认知记忆库（cognition.sqlite）',
+    statText: s => `模板 ${s.templates ?? 0} · Skill ${s.skills ?? 0} · 记忆 ${s.memories ?? 0}`,
+  },
+  {
+    key: 'mcp',
+    label: 'MCP 服务与连接凭据',
+    shortLabel: 'MCP',
+    desc: '服务地址与协议、工具目录、域映射、加密凭据及 instance.key（保留免重配）',
+    statText: s => `MCP ${s.connections} 个 · 含加密密钥`,
+  },
+  {
+    key: 'policies',
+    label: '模型策略与运行偏好',
+    shortLabel: '模型策略/偏好',
+    desc: '模型路由与并发槽、外部感知档位、默认权限与自动备份配置',
+    statText: s => `策略 ${s.modelPolicies ?? 0} 份 · 定时 ${s.schedules ?? 0} 项`,
+  },
+]
+
+const PRESET_KEEP_MCP_POLICY: readonly ResetScope[] = ['conversations', 'ledger', 'templates']
+const PRESET_CONVERSATIONS_ONLY: readonly ResetScope[] = ['conversations']
+
+function sameScopeSet(a: readonly ResetScope[], b: readonly ResetScope[]): boolean {
+  return a.length === b.length && a.every(k => b.includes(k))
+}
+
+function toggleResetScope(current: readonly ResetScope[], key: ResetScope, checked: boolean): ResetScope[] {
+  const next = new Set<ResetScope>(current)
+  if (checked) {
+    next.add(key)
+    if (key === 'ledger' || key === 'templates') next.add('conversations')
+  } else {
+    next.delete(key)
+    if (key === 'conversations') {
+      next.delete('ledger')
+      next.delete('templates')
+    }
+  }
+  return ALL_RESET_SCOPES.filter(s => next.has(s))
+}
+
+function formatScopeShortList(scopes: readonly ResetScope[]): string {
+  return RESET_SCOPE_META.filter(m => scopes.includes(m.key)).map(m => m.shortLabel).join(' · ')
 }
 function Advisory({ value }: { value: BackupSettingsStatus }) {
   const { review, outstanding } = value
@@ -52,6 +127,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   const [showJobs, setShowJobs] = useState(false), [showRelease, setShowRelease] = useState(false)
   const [reviewedEnvironment, setEnvironment] = useState(false), [reviewedJobs, setJobs] = useState(false)
   const [showResetModal, setShowResetModal] = useState(false), [resetAckUnsettled, setResetAckUnsettled] = useState(false), [resetAckConfirm, setResetAckConfirm] = useState(false)
+  const [selectedResetScopes, setSelectedResetScopes] = useState<ResetScope[]>(() => [...ALL_RESET_SCOPES])
   const [scheduleConfig, setScheduleConfig] = useState<BackupScheduleConfig>({ enabled: false, dailyAt: '03:00', retention: 7, updatedAt: 0 })
   const [scheduleBusy, setScheduleBusy] = useState(false)
   const active = useRef<AbortController | null>(null)
@@ -154,15 +230,25 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
     })
   }
   function submitReset() {
-    if (!state || !resetAckConfirm) return
+    if (!state || !resetAckConfirm || selectedResetScopes.length === 0) return
+    const clearConversations = selectedResetScopes.includes('conversations')
     const hasUnsettled = (state.resetSummary?.unsettled ?? 0) > 0 || state.outstanding.jobs > 0 || state.outstanding.holds > 0 || state.outstanding.waits > 0 || state.outstanding.publications > 0
-    if (hasUnsettled && !resetAckUnsettled) return
+    const requireForceAck = clearConversations && hasUnsettled
+    if (requireForceAck && !resetAckUnsettled) return
+    const isFull = selectedResetScopes.length === ALL_RESET_SCOPES.length
     void run(async ctl => {
-      const pending = await call<PendingResetStatus>('prepareReset', { expectedGeneration: state.generation, force: hasUnsettled, confirmed: true }, ctl.signal)
+      const pending = await call<PendingResetStatus>('prepareReset', {
+        expectedGeneration: state.generation,
+        force: requireForceAck,
+        confirmed: true,
+        scopes: selectedResetScopes,
+      }, ctl.signal)
       if (ctl.signal.aborted) return
       setState({ ...state, resetPending: pending })
       setShowResetModal(false); setResetAckUnsettled(false); setResetAckConfirm(false)
-      setNotice('已登记全部数据重置，请完全退出并重新打开 DeepSeek Harness 以完成清空。')
+      setNotice(isFull
+        ? '已登记全部数据重置，请完全退出并重新打开 DeepSeek Harness 以完成清空。'
+        : `已登记所选 ${selectedResetScopes.length} 类数据重置，请完全退出并重新打开 DeepSeek Harness 以完成清空。`)
       refresh(r => r + 1)
     })
   }
@@ -184,6 +270,13 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   const summary = state.resetSummary ?? { tasks: 0, connections: 0, messages: 0, sessions: 0, unsettled: 0 }
   const hasUnsettled = summary.unsettled > 0 || state.outstanding.jobs > 0 || state.outstanding.holds > 0 || state.outstanding.waits > 0 || state.outstanding.publications > 0
   const resetPending = state.resetPending ?? null
+  const isFullReset = selectedResetScopes.length === ALL_RESET_SCOPES.length
+  const clearedScopeMeta = RESET_SCOPE_META.filter(m => selectedResetScopes.includes(m.key))
+  const preservedScopeMeta = RESET_SCOPE_META.filter(m => !selectedResetScopes.includes(m.key))
+  const requireForceAck = selectedResetScopes.includes('conversations') && hasUnsettled
+  const pendingScopes = resetPending?.scopes?.length ? resetPending.scopes : ALL_RESET_SCOPES
+  const pendingPreservedScopes = ALL_RESET_SCOPES.filter(s => !pendingScopes.includes(s))
+  const pendingIsFull = pendingScopes.length === ALL_RESET_SCOPES.length
   return <section className="cluskit-backup" data-testid="cluskit-settings-backup" aria-label="备份与恢复">
     <header>
       <h3>离线备份与恢复</h3>
@@ -290,9 +383,15 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
     {state.lastArchiveFingerprint ? <SettingsDisclosure title="最近一次校验指纹"><code>{state.lastArchiveFingerprint}</code></SettingsDisclosure>
       : <p>此实例尚无备份校验记录。</p>}
     {resetPending && <article className="cluskit-backup-reset-pending" data-testid="cluskit-reset-pending" aria-label="等待重启完成数据重置">
-      <header><h3>全部数据重置已就绪</h3><Tag tone="warning">等待退出 DSH</Tag></header>
-      <p>请完全退出并重新打开 DeepSeek Harness（macOS 可按 Cmd + Q）。{resetPending.workerScheduled ? '退出后后台清理程序将自动清空数据；若立即重启，启动阶段也会自动完成清空并初始化全新状态。' : '重新启动时将自动完成清空并初始化全新状态。'}</p>
-      <p>待清理范围：任务 {resetPending.counts.tasks} 项 · MCP 服务 {resetPending.counts.connections} 个 · 交互输入 {resetPending.counts.messages} 条 · 助手会话 {resetPending.counts.sessions} 个。</p>
+      <header>
+        <h3>{pendingIsFull ? '全部数据重置已就绪' : `所选数据重置已就绪（${pendingScopes.length} / ${ALL_RESET_SCOPES.length} 类）`}</h3>
+        <Tag tone="warning">等待退出 DSH</Tag>
+      </header>
+      <p>请完全退出并重新打开 DeepSeek Harness（macOS 可按 Cmd + Q）。{resetPending.workerScheduled ? '退出后后台清理程序将自动执行所选清理；若立即重启，启动阶段也会自动完成。' : '重新启动时将自动完成所选清理。'}</p>
+      <div className="cluskit-backup-reset-scope-chips">
+        <span className="cluskit-backup-chip-clear">清空：{formatScopeShortList(pendingScopes)}</span>
+        {pendingPreservedScopes.length > 0 && <span className="cluskit-backup-chip-keep">保留：{formatScopeShortList(pendingPreservedScopes)}</span>}
+      </div>
       <div className="cluskit-backup-actions">
         <Button variant="outline" disabled={busy} onClick={cancelReset}>取消重置</Button>
       </div>
@@ -304,32 +403,108 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         }}>复制命令</Button>
       </SettingsDisclosure>
     </article>}
-    <article className="cluskit-backup-row cluskit-backup-danger">
-      <div>
-        <h3>重置全部数据</h3>
-        <p>清空交互记录、任务、台账、MCP 服务与凭据、模型策略及 Skill 版本；不影响 DSH 原生账号与普通会话。</p>
+    <article className="cluskit-backup-danger-card" data-testid="cluskit-reset-scopes">
+      <header className="cluskit-backup-danger-head">
+        <div>
+          <div className="cluskit-backup-danger-title">
+            <h3>危险操作：重置本地运维数据</h3>
+            <Tag tone="danger">默认全选 · 可按需保留</Tag>
+          </div>
+          <p>勾选需要清空的数据类别；不影响 DSH 原生账号、普通会话及远端集群设备。</p>
+        </div>
+      </header>
+      <div className="cluskit-backup-reset-toolbar">
+        <div className="cluskit-backup-reset-count">
+          <span>选择重置范围</span>
+          <Tag tone={selectedResetScopes.length > 0 ? 'danger' : 'neutral'}>已选 {selectedResetScopes.length} / {ALL_RESET_SCOPES.length}</Tag>
+        </div>
+        <div className="cluskit-backup-reset-presets" role="group" aria-label="快捷选择重置范围">
+          <button type="button" data-testid="cluskit-reset-preset-all"
+            className={sameScopeSet(selectedResetScopes, ALL_RESET_SCOPES) ? 'is-active' : undefined}
+            disabled={busy || !!resetPending}
+            onClick={() => setSelectedResetScopes([...ALL_RESET_SCOPES])}>全选</button>
+          <button type="button" data-testid="cluskit-reset-preset-keep-config"
+            className={sameScopeSet(selectedResetScopes, PRESET_KEEP_MCP_POLICY) ? 'is-active' : undefined}
+            disabled={busy || !!resetPending}
+            onClick={() => setSelectedResetScopes([...PRESET_KEEP_MCP_POLICY])}>保留 MCP 与策略</button>
+          <button type="button" data-testid="cluskit-reset-preset-conversations"
+            className={sameScopeSet(selectedResetScopes, PRESET_CONVERSATIONS_ONLY) ? 'is-active' : undefined}
+            disabled={busy || !!resetPending}
+            onClick={() => setSelectedResetScopes([...PRESET_CONVERSATIONS_ONLY])}>仅清会话与轨迹</button>
+        </div>
       </div>
-      <Button variant="outline" className="cluskit-backup-danger-btn" disabled={busy || loadFailed || !!resetPending}
-        onClick={() => { setResetAckUnsettled(false); setResetAckConfirm(false); setShowResetModal(true) }}>一键重置全部数据</Button>
+      <div className="cluskit-backup-scope-list" role="group" aria-label="可选择的重置数据范围">
+        {RESET_SCOPE_META.map(meta => {
+          const checked = selectedResetScopes.includes(meta.key)
+          const disabled = busy || !!resetPending
+          return <div key={meta.key} data-testid={`cluskit-reset-scope-${meta.key}`}
+            className={`cluskit-backup-scope-row ${checked ? 'is-clear' : 'is-keep'}${disabled ? ' is-disabled' : ''}`}
+            onClick={e => {
+              if (disabled) return
+              if ((e.target as HTMLElement).closest('input, label')) return
+              setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, !checked))
+            }}>
+            <span className="cluskit-backup-scope-check">
+              <Checkbox className="cluskit-backup-check-icon" checked={checked} disabled={disabled} label={meta.label}
+                onChange={next => setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, next))}/>
+            </span>
+            <span className="cluskit-backup-scope-body">
+              <span className="cluskit-backup-scope-top">
+                <strong>{meta.label}</strong>
+                <Tag tone={checked ? 'danger' : 'success'}>{checked ? '将清空' : '将保留'}</Tag>
+                <span className="cluskit-backup-scope-stat">{meta.statText(summary)}</span>
+              </span>
+              <span className="cluskit-backup-scope-desc">{meta.desc}</span>
+            </span>
+          </div>
+        })}
+      </div>
+      <p className="cluskit-backup-scope-hint">联动保护：清空「资产台账」或「模板/Skill/记忆」会自动联动「会话、任务与执行轨迹」；保留 MCP 时自动解绑旧引用并保留 <code>instance.key</code>。</p>
+      <footer className="cluskit-backup-danger-footer">
+        <p>建议先导出离线备份 · 取消全选时右侧按钮自动禁用</p>
+        <Button variant="outline" data-testid="cluskit-reset-submit"
+          className="cluskit-backup-danger-primary-trigger"
+          disabled={busy || loadFailed || !!resetPending || selectedResetScopes.length === 0}
+          onClick={() => { setResetAckUnsettled(false); setResetAckConfirm(false); setShowResetModal(true) }}>
+          {selectedResetScopes.length === 0
+            ? '请选择重置范围'
+            : isFullReset
+              ? '一键重置全部数据…'
+              : `重置已选 ${selectedResetScopes.length} 类数据…`}
+        </Button>
+      </footer>
     </article>
-    <Modal open={showResetModal} closeLabel="关闭对话框" tone="warning" title="确认重置全部 Cluskit 数据"
+    <Modal open={showResetModal} closeLabel="关闭对话框" tone="warning"
+      title={isFullReset ? '确认重置全部 Cluskit 数据' : `确认重置已选 Cluskit 数据（${selectedResetScopes.length} / ${ALL_RESET_SCOPES.length} 类）`}
       onClose={() => { if (!busy) setShowResetModal(false) }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setShowResetModal(false)}>取消</Button>
         <Button variant="primary" className="cluskit-backup-danger-primary"
-          disabled={busy || !resetAckConfirm || (hasUnsettled && !resetAckUnsettled)}
-          onClick={submitReset}>{busy ? '正在登记…' : '确认重置全部数据'}</Button>
+          disabled={busy || selectedResetScopes.length === 0 || !resetAckConfirm || (requireForceAck && !resetAckUnsettled)}
+          onClick={submitReset}>
+          {busy ? '正在登记…' : isFullReset ? '确认重置全部数据' : `确认重置已选 ${selectedResetScopes.length} 类`}
+        </Button>
       </>}>
       <div className="cluskit-backup-reset-modal">
-        <p>重置将清空本机 Cluskit 业务库、加密凭据、助手工作区与相关会话日志，不影响 DSH 原生账号与普通会话。</p>
-        <p className="cluskit-backup-reset-stats">当前数据概览：任务 {summary.tasks} 项 · MCP 服务 {summary.connections} 个 · 交互输入 {summary.messages} 条 · 助手会话 {summary.sessions} 个</p>
-        {hasUnsettled && <>
-          <p role="alert">当前仍有未结记录（作业 {state.outstanding.jobs}、占用 {state.outstanding.holds}、等待 {state.outstanding.waits}、发布 {state.outstanding.publications}）。清空本机数据不会自动停止远端机器上的进程。</p>
+        <div className="cluskit-backup-modal-box is-clear">
+          <strong>将被永久清空（{clearedScopeMeta.length} 类）</strong>
+          <ul>{clearedScopeMeta.map(meta => <li key={meta.key}>{meta.label}：{meta.statText(summary)}</li>)}</ul>
+        </div>
+        {preservedScopeMeta.length > 0 && <div className="cluskit-backup-modal-box is-keep">
+          <strong>将被完整保留（{preservedScopeMeta.length} 类）</strong>
+          <ul>{preservedScopeMeta.map(meta => <li key={meta.key}>{meta.label}：{meta.statText(summary)}</li>)}</ul>
+          <p className="cluskit-backup-modal-note">另：DSH 原生账号、普通会话及本地离线备份不受影响。</p>
+        </div>}
+        {preservedScopeMeta.length === 0 && <p>不影响 DSH 原生账号、普通会话与本地离线备份。</p>}
+        {requireForceAck && <div className="cluskit-backup-modal-box is-warn">
+          <p role="alert">当前仍有未结记录（作业 {state.outstanding.jobs}、占用 {state.outstanding.holds}、等待 {state.outstanding.waits}、发布 {state.outstanding.publications}）。清空本机数据不会自动停止远端进程。</p>
           <Checkbox checked={resetAckUnsettled} onChange={setResetAckUnsettled} disabled={busy}
-            label="我已了解存在未结记录，确认一并清空本机数据"/>
-        </>}
+            label="我已了解存在未结记录，确认一并清空本机所选数据"/>
+        </div>}
         <Checkbox checked={resetAckConfirm} onChange={setResetAckConfirm} disabled={busy}
-          label="确认永久清空本机全部 Cluskit 运维数据（包含已有交互记录与任务），此操作不可撤销"/>
+          label={isFullReset
+            ? '确认永久清空本机全部 Cluskit 运维数据，此操作不可撤销'
+            : `确认永久清空上述 ${selectedResetScopes.length} 类 Cluskit 数据，此操作不可撤销`}/>
       </div>
     </Modal>
     {error && <p role="alert">{error}</p>}

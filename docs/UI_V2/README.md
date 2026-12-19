@@ -66,7 +66,7 @@
 | **`14`** | [14-settings-mcp-add-and-model-policy.svg](14-settings-mcp-add-and-model-policy.svg) | `1520 × 1300` | **新增/编辑 MCP 弹窗 + 模型与并发策略（Patch 升级 5 角色）**：新增默认启用的 **`4. Watchdog 监控 Agent`** 与 **`5. AI Worker 报错分析 Agent`**；明确解除 Worker 步数/超时/Token 硬上限，交由 Watchdog 监控 |
 | **`15`** | [15-settings-templates-and-baselines.svg](15-settings-templates-and-baselines.svg) | `1280 × 1230` | **设置内容区「基线与组合模板」（含 `runc` 容器算例 · 彻底移除 `hpc.efficiency.yaml`）**：仅绘插件内容区；拆分 `BMC 固件 (仅复位 BMC)` 与 `BIOS 固件 (需重启主机)`；配套基础基准（`bench_list`）+ `runc` 容器算例（`runc_case_list`）动态目录 |
 | **`16`** | [16-settings-skills-import-and-viewer.svg](16-settings-skills-import-and-viewer.svg) | `1560 × 1230` | **设置内容区「Skill 管理」（含 MCP 官方只读 Skill 与本地补丁）+ 对话内 Skill Diff 提炼闭环**：仅绘插件内容区；区分 `MCP 官方只读`、`本地增强补丁 (extends)`、`本机个人` 三层，带验证状态徽标并链向图 25 |
-| **`17`** | [17-settings-backup-and-quarantine.svg](17-settings-backup-and-quarantine.svg) | `1260 × 984` | **设置内容区「备份与恢复」**：仅绘插件内容区；离线目录导出/恢复（不导出明文凭据）、定期自动备份、恢复后安全观察态一步解除与危险重置区 |
+| **`17`** | [17-settings-backup-and-quarantine.svg](17-settings-backup-and-quarantine.svg) | `1460 × 1136` | **设置内容区「备份与恢复」（含可选范围重置）**：仅绘插件内容区；离线目录导出/恢复（不导出明文凭据）、定期自动备份、恢复后安全观察态一步解除、5 类可选范围重置（默认全选 · 可保留 MCP 与模型策略）、二次确认清空/保留对照弹窗及待重启状态条 |
 | **`23`** | [23-settings-sensing-schedules-and-defaults.svg](23-settings-sensing-schedules-and-defaults.svg) | `1280 × 1094` | **设置内容区展开态：外部感知、定时巡检计划表与新会话默认权限模式**：仅绘插件内容区，承接图 08 底部展开项，含外部感知 3 档单选卡、定时发现/巡检表（图标操作 ▶/✎/🗑 + 防误报顺延）、DSH 原生 4 档默认权限与 MCP 优先开关 |
 
 ### D. 并发流式交互、轨迹步骤诊断、引用投递、Skill 沙箱验证与全局规范（18–22、24–25）

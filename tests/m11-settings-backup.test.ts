@@ -29,6 +29,7 @@ function testDirs() {
   mkdirSync(home, { mode: 0o700 })
   return { root, home, dest, arc }
 }
+import { ALL_RESET_SCOPES, normalizeResetScopes, parseResetScopesArg, readPendingReset, resetPluginData } from '../packages/plugin-ops-store/src/reset.ts'
 import {openRuntimeStore} from '../packages/plugin-ops-store/src/control-plane.ts'
 it('refuses pending-reset backup without losing source tasks or creating an archive',async()=>{
   const f=testDirs()
@@ -377,4 +378,104 @@ it('leaves timed-out resets for startup and rejects stale or damaged markers',as
     expect(existsSync(file)).toBe(false)
     expect(existsSync(join(f.home,'cluskit','ops.db'))).toBe(true)
   } finally {cleanup(f.root)}
+})
+
+it('preserves MCP credentials, instance.key, and model policies during selective reset',async()=>{
+  const f=testDirs()
+  try {
+    prepare(f.home)
+    const keyPath=join(f.home,'cluskit','instance.key')
+    const keyBefore=readFileSync(keyPath)
+    const cogPath=join(f.home,'cluskit','cognition.sqlite')
+    writeFileSync(cogPath,'',{mode:0o600})
+    const projcacheDir=join(f.home,'storages','session_projcache','sessions')
+    mkdirSync(projcacheDir,{recursive:true})
+    writeFileSync(join(projcacheDir,'session-cluskit-1.json'),'{}')
+    writeFileSync(join(projcacheDir,'ordinary-user.json'),'{}')
+    const live=openStore(f.home,()=>{})
+    let mcpBefore:unknown, toolsBefore:unknown, policiesBefore:unknown
+    try {
+      live.db.writeTx(d=>{
+        d.prepare("INSERT OR REPLACE INTO model_routing_policies (policy_id, display_name, mode, router_model_ref, worker_model_ref, eval_model_ref, is_active_assistant, revision, updated_at) VALUES ('default', 'Default', 'staged_routing', 'm-router', 'm-worker', 'm-eval', 1, 1, 1000)").run()
+        d.prepare("INSERT OR REPLACE INTO assistant_settings (key, value) VALUES ('sensing', '{\"level\":\"auto_readonly\"}')").run()
+        d.prepare("INSERT OR REPLACE INTO assistant_settings (key, value) VALUES ('backup_schedule', '{\"enabled\":true,\"dailyAt\":\"03:00\",\"retention\":7,\"updatedAt\":1000}')").run()
+        d.prepare("INSERT OR REPLACE INTO assistant_settings (key, value) VALUES ('skills:mcp-1', '[{\"name\":\"official-skill\"}]')").run()
+        d.prepare("INSERT OR REPLACE INTO assistant_settings (key, value) VALUES ('permission:session-cluskit-1', '\"auto\"')").run()
+        d.prepare("INSERT OR REPLACE INTO ops_assets (object_ref, kind, display_name, lifecycle_state, created_at, updated_at) VALUES ('node-1', 'node', 'p1c1', 'in_service', 1000, 1000)").run()
+        d.prepare("INSERT OR REPLACE INTO memories (memory_id, scope_kind, scope_value, title, content, source_conversation_id, source_message_seq, created_at, updated_at) VALUES ('mem-1', 'global_preference', 'global', 't', 'c', 'session-cluskit-1', 1, 1000, 1000)").run()
+      })
+      mcpBefore=live.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY id').all())
+      toolsBefore=live.db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools ORDER BY connection_id, tool_name').all())
+      policiesBefore=live.db.readTx(d=>d.prepare('SELECT * FROM model_routing_policies ORDER BY policy_id').all())
+
+      const ui=new SettingsBackup(store(live.db),()=>f.home,{},true,undefined,null)
+      const status=ui.status()
+      expect(status.resetSummary?.assets).toBe(1)
+      expect(status.resetSummary?.memories).toBe(1)
+      expect(status.resetSummary?.modelPolicies).toBe(1)
+
+      await expect(ui.prepareReset({expectedGeneration:1,force:true,confirmed:true,scopes:[]})).rejects.toThrow('invalid_reset_scopes')
+      await expect(ui.prepareReset({expectedGeneration:1,force:true,confirmed:true,scopes:['templates']})).rejects.toThrow('reset_templates_require_conversations')
+
+      const pending=await ui.prepareReset({expectedGeneration:1,force:true,confirmed:true,scopes:['conversations','ledger','templates']})
+      expect(pending.scopes).toEqual(['conversations','ledger','templates'])
+      expect(pending.command).toContain('--scopes=conversations,ledger,templates')
+    } finally { live.close() }
+
+    const fresh=openRuntimeStore(f.home)
+    try {
+      expect(existsSync(keyPath)).toBe(true)
+      expect(readFileSync(keyPath).equals(keyBefore)).toBe(true)
+      expect(existsSync(cogPath)).toBe(false)
+      expect(existsSync(join(f.home,'cluskit-reset-pending.json'))).toBe(false)
+
+      expect(fresh.db.readTx(d=>d.prepare('SELECT * FROM mcp_connections ORDER BY id').all())).toEqual(mcpBefore)
+      expect(fresh.db.readTx(d=>d.prepare('SELECT * FROM mcp_connection_tools ORDER BY connection_id, tool_name').all())).toEqual(toolsBefore)
+      expect(fresh.db.readTx(d=>d.prepare('SELECT * FROM model_routing_policies ORDER BY policy_id').all())).toEqual(policiesBefore)
+
+      const keptSettings=fresh.db.readTx(d=>d.prepare('SELECT key FROM assistant_settings ORDER BY key').all().map(r=>r.key))
+      expect(keptSettings).toEqual(['backup_schedule','sensing','skills:mcp-1'])
+
+      expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM tasks').get())).toEqual({n:0})
+      expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM ops_assets').get())).toEqual({n:0})
+      expect(fresh.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM memories').get())).toEqual({n:0})
+      expect(existsSync(join(f.home,'storages','session_projcache','sessions','session-cluskit-1.json'))).toBe(false)
+      expect(existsSync(join(f.home,'storages','session_projcache','sessions','ordinary-user.json'))).toBe(true)
+    } finally { fresh.close() }
+  } finally { cleanup(f.root) }
+})
+
+it('preserves static assets when resetting only conversations and normalizes dependent scopes',()=>{
+  expect(normalizeResetScopes(['ledger'])).toEqual(['conversations','ledger'])
+  expect(parseResetScopesArg('conversations,ledger,templates')).toEqual(['conversations','ledger','templates'])
+  expect(()=>parseResetScopesArg('unknown')).toThrow('invalid_reset_scopes')
+  expect(ALL_RESET_SCOPES).toHaveLength(5)
+
+  const f=testDirs()
+  try {
+    prepare(f.home)
+    const live=openStore(f.home,()=>{})
+    try {
+      live.db.writeTx(d=>{
+        d.prepare("INSERT OR REPLACE INTO ops_assets (object_ref, kind, display_name, lifecycle_state, created_at, updated_at) VALUES ('node-2', 'node', 'p2c1', 'in_service', 1000, 1000)").run()
+        d.prepare("INSERT OR REPLACE INTO memories (memory_id, scope_kind, scope_value, title, content, source_conversation_id, source_message_seq, created_at, updated_at) VALUES ('mem-2', 'global_preference', 'global', 't', 'c', 'session-cluskit-1', 1, 1000, 1000)").run()
+      })
+    } finally { live.close() }
+
+    const res=resetPluginData(f.home,{force:true,scopes:['conversations']})
+    expect(res.fullReset).toBe(false)
+    expect(res.scopes).toEqual(['conversations'])
+
+    const after=openStore(f.home,()=>{})
+    try {
+      expect(after.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM tasks').get())).toEqual({n:0})
+      expect(after.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM ops_assets').get())).toEqual({n:1})
+      expect(after.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM memories').get())).toEqual({n:1})
+      expect(after.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM mcp_connections').get())).toEqual({n:2})
+    } finally { after.close() }
+
+    const markerFile=join(f.home,'cluskit-reset-pending.json')
+    writeFileSync(markerFile,JSON.stringify({version:1,requestedAt:Date.now(),force:true,instanceDigest:null,sessionIds:[],counts:{tasks:0,connections:0,messages:0,sessions:0,unsettled:0},scopes:['bad']}),{mode:0o600})
+    expect(()=>readPendingReset(f.home)).toThrow('invalid_reset_marker')
+  } finally { cleanup(f.root) }
 })
