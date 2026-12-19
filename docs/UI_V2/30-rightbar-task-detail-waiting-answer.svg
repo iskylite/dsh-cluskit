@@ -34,11 +34,13 @@
   <rect x="416" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
   <line x1="28" y1="116" x2="448" y2="116" stroke="#EAECEF"/>
 
-  <!-- [1] Header Summary + Two-Stage Stepper + Deduped Actions -->
-  <text x="44" y="142" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">发现 p[2,6,7]c[0-9] 资产并按 POD 区分纳管</text>
-  <rect x="380" y="127" width="52" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
-  <text x="406" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">待补充</text>
-  <text x="44" y="160" class="sans" font-size="11" fill="#64748B">资产发现域 · 对话委托 · 12月19日 11:28 · 全局</text>
+  <!-- [1] Header Summary + Two-Stage Stepper + Unified ⋯ Button (NO floating button row!) -->
+  <text x="44" y="142" class="sans" font-size="13" font-weight="700" fill="#0F1115">发现 p[2,6,7]c[0-9] 并按 POD 纳管</text>
+  <rect x="322" y="127" width="72" height="20" rx="10" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="358" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">待补充答复</text>
+  <rect x="402" y="125" width="26" height="24" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="415" y="141" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#475569">⋯</text>
+  <text x="44" y="160" class="sans" font-size="11" fill="#64748B">发现与纳管域 · 对话委托 · 12月19日 11:28 · 单任务两阶段</text>
 
   <!-- Two-stage Stepper pinned directly under header (fixed truth: Stage 1 done!) -->
   <rect x="44" y="172" width="176" height="26" rx="13" fill="#DCFCE7"/>
@@ -46,24 +48,18 @@
   <text x="228" y="189" text-anchor="middle" class="sans" font-size="11" fill="#94A3B8">→</text>
   <rect x="238" y="172" width="194" height="26" rx="13" fill="#FEF3C7" stroke="#FCD34D"/>
   <text x="335" y="189" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#B45309">◉ 2. 核验与纳管确认</text>
-
-  <!-- Top Actions: NO duplicate "看投影" button (lives inside Section 3 card) -->
-  <rect x="44" y="208" width="84" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="86" y="226" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">暂停新工作</text>
-  <rect x="136" y="208" width="94" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="183" y="226" text-anchor="middle" class="sans" font-size="11.5" fill="#1D4ED8">在对话中追问</text>
-  <rect x="404" y="208" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="418" y="226" text-anchor="middle" class="sans" font-size="12" fill="#475569">⋯</text>
-  <line x1="44" y1="246" x2="432" y2="246" stroke="#F1F5F9"/>
+  <line x1="44" y1="208" x2="432" y2="208" stroke="#F1F5F9"/>
 
   <!-- [2] Execution Unit & Projection (placed ABOVE interactive question card) -->
-  <rect x="44" y="256" width="388" height="68" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
-  <text x="58" y="280" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">执行单元与实时投影</text>
-  <rect x="336" y="266" width="82" height="20" rx="10" fill="#DCFCE7"/>
-  <text x="377" y="280" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">20 次工具调用</text>
-  <text x="58" y="306" class="sans" font-size="11.5" fill="#475569">⑂ Worker-1 · 主执行器</text>
-  <rect x="320" y="291" width="98" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="369" y="307" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#1D4ED8">查看实时投影 ›</text>
+  <rect x="44" y="218" width="388" height="106" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="58" y="246" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">执行单元与实时投影</text>
+  <rect x="336" y="232" width="82" height="20" rx="10" fill="#DCFCE7"/>
+  <text x="377" y="246" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">20 次工具调用</text>
+  <text x="58" y="276" class="sans" font-size="11.5" fill="#475569">⑂ Worker-1 · 主执行器（支持已结束历史回放）</text>
+  <rect x="320" y="286" width="98" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="369" y="302" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#1D4ED8">查看实时投影 ›</text>
+  <rect x="58" y="286" width="96" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="106" y="302" text-anchor="middle" class="sans" font-size="11" fill="#374151">在对话中追问</text>
 
   <!-- [3] Amber Focus Card: 待补充答复 -->
   <rect x="44" y="336" width="388" height="296" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
@@ -139,8 +135,8 @@
   <rect x="468" y="116" width="420" height="36" fill="#FAFBFC"/>
   <text x="484" y="138" class="sans" font-size="11.5" fill="#64748B">独立任务 ›</text>
   <text x="546" y="138" class="sans" font-size="12" font-weight="600" fill="#0F1115">发现 p[2,6,7]c[0-9] 资产并按…</text>
-  <rect x="794" y="124" width="52" height="20" rx="10" fill="#FEF3C7"/>
-  <text x="820" y="138" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">待确认</text>
+  <rect x="774" y="124" width="72" height="20" rx="10" fill="#FEF3C7"/>
+  <text x="810" y="138" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">待补充答复</text>
   <text x="862" y="138" class="sans" font-size="13" fill="#64748B">↻</text>
   <line x1="468" y1="152" x2="888" y2="152" stroke="#EAECEF"/>
 
@@ -206,10 +202,10 @@
 
   <circle cx="946" cy="436" r="10" fill="#2563EB"/>
   <text x="946" y="440" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
-  <text x="964" y="440" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">去掉重复「看投影」按钮</text>
-  <text x="936" y="462" class="sans" font-size="11.5" fill="#475569">顶栏与「执行单元与实时投影」卡</text>
-  <text x="936" y="480" class="sans" font-size="11.5" fill="#475569">重复出现两处投影入口，收敛为卡</text>
-  <text x="936" y="498" class="sans" font-size="11.5" fill="#475569">片内唯一主入口「查看实时投影 ›」。</text>
+  <text x="964" y="440" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">⋯ 收归标题行 + 去重动作</text>
+  <text x="936" y="462" class="sans" font-size="11.5" fill="#475569">全领域取消独立悬浮按钮行；⋯ 仅</text>
+  <text x="936" y="480" class="sans" font-size="11.5" fill="#475569">保留定位/轨迹/台账/停止 4 项，</text>
+  <text x="936" y="498" class="sans" font-size="11.5" fill="#475569">投影入口唯一收敛于执行单元卡。</text>
 
   <circle cx="946" cy="576" r="10" fill="#475569"/>
   <text x="946" y="580" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>

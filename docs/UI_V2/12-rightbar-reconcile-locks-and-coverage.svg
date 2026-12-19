@@ -185,6 +185,7 @@
           </g>
           <text x="20" y="168" font-size="11.5" fill="#374151">当前概览：健康 12 台 · 降级告警 1 台（<tspan fill="#DC2626">@p1c4</tspan>）· 未知 1 台（<tspan fill="#61666B">@p1c9</tspan>）</text>
           <text x="20" y="186" font-size="10.5" fill="#81858C">注：缺测节点明确标为「未知」，绝不以默认健康冒充。</text>
+          <text x="20" y="204" font-size="10.5" fill="#1D4ED8">万卡规范（Patch 2）：物理锁按活跃波次动态加解锁（禁全集群预锁）；双覆盖采用「集群→POD→异常节点」层级汇总。</text>
         </g>
       </g>
     </g>

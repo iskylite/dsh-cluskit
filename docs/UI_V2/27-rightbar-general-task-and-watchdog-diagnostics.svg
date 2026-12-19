@@ -30,43 +30,38 @@
   <rect x="416" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
   <line x1="28" y1="116" x2="448" y2="116" stroke="#EAECEF"/>
 
-  <!-- [1] Header + Pinned Core Actions (<=3 + more) -->
-  <text x="44" y="142" class="sans" font-size="14" font-weight="700" fill="#0F1115">分析 Slurm 作业挂起与节点日志异常</text>
-  <rect x="368" y="127" width="64" height="20" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
-  <text x="400" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#DC2626">执行失败</text>
+  <!-- [1] Header + Unified ⋯ Button (NO floating button row!) -->
+  <text x="44" y="142" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">分析 Slurm 作业挂起与节点日志异常</text>
+  <rect x="332" y="127" width="64" height="20" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="364" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#DC2626">执行失败</text>
+  <rect x="404" y="125" width="26" height="24" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="417" y="141" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#475569">⋯</text>
   <text x="44" y="160" class="sans" font-size="11" fill="#64748B">通用探索域 · 对话委托 · 18:00 · 耗时 2分14秒</text>
+  <line x1="44" y1="172" x2="432" y2="172" stroke="#F1F5F9"/>
 
-  <rect x="44" y="172" width="82" height="28" rx="7" fill="#0F1115"/>
-  <text x="85" y="190" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">重新执行</text>
-  <rect x="134" y="172" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="182" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#1D4ED8">在对话中追问</text>
-  <rect x="238" y="172" width="82" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="279" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">补充要求</text>
-  <rect x="404" y="172" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="418" y="190" text-anchor="middle" class="sans" font-size="12" fill="#475569">⋯</text>
-  <line x1="44" y1="212" x2="432" y2="212" stroke="#F1F5F9"/>
+  <!-- [2] Pinned Red Failure Diagnostic Card (Primary Actions Consolidated Here) -->
+  <rect x="44" y="182" width="388" height="276" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="58" y="204" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">失败原因与诊断</text>
+  <rect x="330" y="190" width="88" height="20" rx="10" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="374" y="204" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#DC2626">AI 报错提炼</text>
 
-  <!-- [2] Pinned Red Failure Diagnostic Card -->
-  <rect x="44" y="222" width="388" height="236" rx="10" fill="#FEF2F2" stroke="#FCA5A5"/>
-  <text x="58" y="244" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">失败原因与诊断</text>
-  <rect x="330" y="230" width="88" height="20" rx="10" fill="#FFFFFF" stroke="#FECACA"/>
-  <text x="374" y="244" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#DC2626">AI 报错提炼</text>
-
-  <text x="58" y="268" class="sans" font-size="12" font-weight="600" fill="#7F1D1D">Cluskit2 未配置 GridView endpoint，拉取作业日志即失败</text>
-  <text x="58" y="288" class="sans" font-size="11" fill="#991B1B">• 退出机制：Watchdog 检出反复调用 task_list/skill_list (×5) 并中止</text>
-  <text x="58" y="306" class="sans" font-size="11" fill="#991B1B">• 明面报错：stage=exec, code=1 ("GridView endpoint 未配置")</text>
-  <text x="58" y="324" class="sans" font-size="11" fill="#1D4ED8">• 建议下一步：检查 Cluskit2 GridView 配置后再点「重新执行」</text>
+  <text x="58" y="232" class="sans" font-size="12" font-weight="600" fill="#7F1D1D">Cluskit2 未配置 GridView endpoint，拉取作业日志即失败</text>
+  <text x="58" y="254" class="sans" font-size="11" fill="#991B1B">• 退出机制：Watchdog 检出反复调用 task_list/skill_list (×5) 并中止</text>
+  <text x="58" y="274" class="sans" font-size="11" fill="#991B1B">• 明面报错：stage=exec, code=1 ("GridView endpoint 未配置")</text>
+  <text x="58" y="294" class="sans" font-size="11" fill="#1D4ED8">• 建议下一步：检查 Cluskit2 GridView 配置后再点「重新执行」</text>
 
   <!-- Direct Error Evidence Box -->
-  <rect x="58" y="336" width="360" height="66" rx="7" fill="#FFFFFF" stroke="#FECACA"/>
-  <text x="68" y="354" class="mono" font-size="10" fill="#64748B">原生退出码：aborted (hook: watchdog:repetitive_loop)</text>
-  <text x="68" y="372" class="mono" font-size="10" fill="#DC2626">关键证据：task_artifacts → "GridView endpoint 未配置"</text>
-  <text x="68" y="390" class="sans" font-size="10.5" fill="#64748B">仅分析 Worker 表面输出（耗时 2.4s · 已记入轨迹）</text>
+  <rect x="58" y="312" width="360" height="72" rx="7" fill="#FFFFFF" stroke="#FECACA"/>
+  <text x="68" y="332" class="mono" font-size="10" fill="#64748B">原生退出码：aborted (hook: watchdog:repetitive_loop)</text>
+  <text x="68" y="350" class="mono" font-size="10" fill="#DC2626">关键证据：task_artifacts → "GridView endpoint 未配置"</text>
+  <text x="68" y="368" class="sans" font-size="10.5" fill="#64748B">仅分析 Worker 表面输出（耗时 2.4s · 已记入轨迹）</text>
 
-  <rect x="58" y="414" width="118" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
-  <text x="117" y="432" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#991B1B">查看报错步骤 ›</text>
-  <rect x="184" y="414" width="124" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="246" y="432" text-anchor="middle" class="sans" font-size="11" fill="#374151">打开 Worker 投影 ›</text>
+  <rect x="58" y="400" width="90" height="28" rx="7" fill="#0F1115"/>
+  <text x="103" y="418" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#FFFFFF">重新执行</text>
+  <rect x="156" y="400" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
+  <text x="212" y="418" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#991B1B">查看报错步骤 ›</text>
+  <rect x="276" y="400" width="102" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="327" y="418" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">在对话中追问</text>
 
   <!-- [3] Execution Summary & Key Calls (Collapsed Normal Calls!) -->
   <rect x="44" y="472" width="388" height="248" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
@@ -114,38 +109,32 @@
   <rect x="856" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
   <line x1="468" y1="116" x2="888" y2="116" stroke="#EAECEF"/>
 
-  <!-- [1] Header -->
-  <text x="484" y="142" class="sans" font-size="14" font-weight="700" fill="#0F1115">排查 POD1 网络抖动与交换机误码</text>
-  <rect x="814" y="127" width="58" height="20" rx="10" fill="#EEF4FF" stroke="#BFDBFE"/>
-  <text x="843" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">执行中</text>
+  <!-- [1] Header + Unified ⋯ Button (NO floating button row!) -->
+  <text x="484" y="142" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">排查 POD1 网络抖动与交换机误码</text>
+  <rect x="778" y="127" width="58" height="20" rx="10" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="807" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">执行中</text>
+  <rect x="844" y="125" width="26" height="24" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="857" y="141" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#475569">⋯</text>
   <text x="484" y="160" class="sans" font-size="11" fill="#64748B">通用探索域 · 对话委托 · 已运行 3分42秒 · 无硬超时截断</text>
-
-  <rect x="484" y="172" width="76" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="522" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">暂停推进</text>
-  <rect x="568" y="172" width="58" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
-  <text x="597" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#DC2626">停止</text>
-  <rect x="634" y="172" width="96" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="682" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#1D4ED8">在对话中追问</text>
-  <rect x="844" y="172" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="858" y="190" text-anchor="middle" class="sans" font-size="12" fill="#475569">⋯</text>
-  <line x1="484" y1="212" x2="872" y2="212" stroke="#F1F5F9"/>
+  <line x1="484" y1="172" x2="872" y2="172" stroke="#F1F5F9"/>
 
   <!-- [2] Watchdog Live Alert Banner (Stalled / No Output) -->
-  <rect x="484" y="222" width="388" height="148" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
-  <text x="498" y="244" class="sans" font-size="12.5" font-weight="700" fill="#92400E">⚠ Watchdog 监控提醒：Worker 长时间无输出</text>
-  <rect x="802" y="230" width="58" height="19" rx="9.5" fill="#FEF3C7"/>
-  <text x="831" y="243" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#B45309">静默 95s</text>
+  <rect x="484" y="182" width="388" height="188" rx="10" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.2"/>
+  <text x="498" y="206" class="sans" font-size="12.5" font-weight="700" fill="#92400E">⚠ Watchdog 监控提醒：Worker 长时间无输出</text>
+  <rect x="802" y="192" width="58" height="19" rx="9.5" fill="#FEF3C7"/>
+  <text x="831" y="205" text-anchor="middle" class="sans" font-size="10" font-weight="700" fill="#B45309">静默 95s</text>
 
-  <text x="498" y="268" class="sans" font-size="11.5" fill="#78350F">当前停留在调用 <tspan class="mono" font-weight="600">clusconf.run</tspan>（目标 @p1c4..@p1c7），</text>
-  <text x="498" y="286" class="sans" font-size="11.5" fill="#78350F">已连续 95 秒无流式输出或工具回执，疑似远端 SSH 挂起。</text>
-  <text x="498" y="306" class="sans" font-size="10.5" fill="#B45309">已同步记录至「轨迹」（监控 WD）；若配置「告警并中止」将自动收敛</text>
+  <text x="498" y="236" class="sans" font-size="11.5" fill="#78350F">当前停留在调用 <tspan class="mono" font-weight="600">clusconf.run</tspan>（目标 @p1c4..@p1c7），</text>
+  <text x="498" y="256" class="sans" font-size="11.5" fill="#78350F">已连续 95 秒无流式输出或工具回执，疑似远端 SSH 挂起。</text>
+  <text x="498" y="278" class="sans" font-size="10.5" fill="#B45309">已同步记录至「轨迹」（监控 WD）；在途异步作业自动豁免不误杀</text>
+  <text x="498" y="298" class="sans" font-size="10.5" fill="#64748B">控制动作收归焦点卡与右上角 ⋯ 去重菜单（暂停 / 追问 / 停止）</text>
 
   <rect x="498" y="324" width="112" height="28" rx="7" fill="#0F1115"/>
   <text x="554" y="342" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#FFFFFF">立即中止并诊断</text>
   <rect x="618" y="324" width="118" height="28" rx="7" fill="#FFFFFF" stroke="#D97706"/>
   <text x="677" y="342" text-anchor="middle" class="sans" font-size="11" fill="#92400E">继续等待观察</text>
   <rect x="744" y="324" width="114" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="801" y="342" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">看实时投影 ›</text>
+  <text x="801" y="342" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">在对话中追问</text>
 
   <!-- [3] Live Progress & Subagents -->
   <rect x="484" y="384" width="388" height="174" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
@@ -185,41 +174,39 @@
   <rect x="1296" y="90" width="12" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
   <line x1="908" y1="116" x2="1328" y2="116" stroke="#EAECEF"/>
 
-  <!-- [1] Header -->
-  <text x="924" y="142" class="sans" font-size="14" font-weight="700" fill="#0F1115">排查重跑纳管 pod2 任务失败原因</text>
-  <rect x="1254" y="127" width="58" height="20" rx="10" fill="#DCFCE7" stroke="#86EFAC"/>
-  <text x="1283" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#15803D">已完成</text>
+  <!-- [1] Header + Unified ⋯ Button (NO floating button row!) -->
+  <text x="924" y="142" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">排查重跑纳管 pod2 任务失败原因</text>
+  <rect x="1218" y="127" width="58" height="20" rx="10" fill="#DCFCE7" stroke="#86EFAC"/>
+  <text x="1247" y="141" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#15803D">已完成</text>
+  <rect x="1284" y="125" width="26" height="24" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1297" y="141" text-anchor="middle" class="sans" font-size="13" font-weight="700" fill="#475569">⋯</text>
   <text x="924" y="160" class="sans" font-size="11" fill="#64748B">通用探索域 · 对话委托 · 18:06 · 只读自动完成 · 耗时 18s</text>
-
-  <rect x="924" y="172" width="96" height="28" rx="7" fill="#0F1115"/>
-  <text x="972" y="190" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">在对话中追问</text>
-  <rect x="1028" y="172" width="82" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="1069" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">再次运行</text>
-  <rect x="1118" y="172" width="84" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="1160" y="190" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">定位原消息</text>
-  <rect x="1284" y="172" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
-  <text x="1298" y="190" text-anchor="middle" class="sans" font-size="12" fill="#475569">⋯</text>
-  <line x1="924" y1="212" x2="1312" y2="212" stroke="#F1F5F9"/>
+  <line x1="924" y1="172" x2="1312" y2="172" stroke="#F1F5F9"/>
 
   <!-- [3] Complete Un-truncated Markdown Conclusion -->
-  <rect x="924" y="222" width="388" height="266" rx="10" fill="#FFFFFF" stroke="#86EFAC"/>
-  <text x="938" y="244" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">结论摘要</text>
-  <rect x="1220" y="230" width="78" height="19" rx="9.5" fill="#DCFCE7"/>
-  <text x="1259" y="243" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">已查实证据</text>
-  <line x1="924" y1="256" x2="1312" y2="256" stroke="#F1F5F9"/>
+  <rect x="924" y="182" width="388" height="306" rx="10" fill="#FFFFFF" stroke="#86EFAC"/>
+  <text x="938" y="204" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">结论摘要（若需人工验收，第②段显示琥珀验收卡）</text>
+  <rect x="1220" y="190" width="78" height="19" rx="9.5" fill="#DCFCE7"/>
+  <text x="1259" y="203" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">已查实证据</text>
+  <line x1="924" y1="216" x2="1312" y2="216" stroke="#F1F5F9"/>
 
-  <text x="938" y="278" class="sans" font-size="12" font-weight="600" fill="#0F1115">根因：执行器前置配置缺失（GridView endpoint 未配置）</text>
-  <text x="938" y="300" class="sans" font-size="11.5" fill="#334155">失败原因不是 pod2 节点或网络问题，任务在 exec 阶段</text>
-  <text x="938" y="318" class="sans" font-size="11.5" fill="#334155">启动瞬间（13ms）即失败，根本未下发到任何节点。</text>
-  <text x="938" y="344" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">关键证据（完整呈现，绝不 400 字硬截断）：</text>
-  <text x="938" y="364" class="mono" font-size="10.5" fill="#475569">1. 任务 info-20261218T100208-3769906-2 (13ms 失败)</text>
-  <text x="938" y="382" class="mono" font-size="10.5" fill="#475569">2. node_log: stage=exec, state=failed, code=1</text>
-  <text x="938" y="400" class="mono" font-size="10.5" fill="#DC2626">   message: "GridView endpoint is not configured"</text>
-  <text x="938" y="428" class="sans" font-size="11" fill="#15803D">✓ 存在 8 次真实 MCP 调用，不再被正则误杀成失败</text>
+  <text x="938" y="242" class="sans" font-size="12" font-weight="600" fill="#0F1115">根因：执行器前置配置缺失（GridView endpoint 未配置）</text>
+  <text x="938" y="266" class="sans" font-size="11.5" fill="#334155">失败原因不是 pod2 节点或网络问题，任务在 exec 阶段</text>
+  <text x="938" y="286" class="sans" font-size="11.5" fill="#334155">启动瞬间（13ms）即失败，根本未下发到任何节点。</text>
+  <text x="938" y="314" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">关键证据（完整呈现，绝不 400 字硬截断）：</text>
+  <text x="938" y="336" class="mono" font-size="10.5" fill="#475569">1. 任务 info-20261218T100208-3769906-2 (13ms 失败)</text>
+  <text x="938" y="356" class="mono" font-size="10.5" fill="#475569">2. node_log: stage=exec, state=failed, code=1</text>
+  <text x="938" y="376" class="mono" font-size="10.5" fill="#DC2626">   message: "GridView endpoint is not configured"</text>
+  <text x="938" y="404" class="sans" font-size="11" fill="#15803D">✓ 存在 8 次真实 MCP 调用，不再被正则误杀成失败</text>
 
-  <!-- Related Assets & Outputs -->
-  <line x1="938" y1="444" x2="1298" y2="444" stroke="#F1F5F9"/>
-  <text x="938" y="468" class="sans" font-size="11" fill="#64748B">关联对象：<tspan class="mono" fill="#1D4ED8">POD2 ›</tspan>   ·   <tspan fill="#1D4ED8">复制完整结论</tspan></text>
+  <!-- Primary actions consolidated at bottom of result card -->
+  <line x1="938" y1="422" x2="1298" y2="422" stroke="#F1F5F9"/>
+  <rect x="938" y="432" width="96" height="28" rx="7" fill="#0F1115"/>
+  <text x="986" y="450" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#FFFFFF">在对话中追问</text>
+  <rect x="1042" y="432" width="76" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1080" y="450" text-anchor="middle" class="sans" font-size="11" fill="#374151">再次运行</text>
+  <text x="1298" y="450" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">复制完整结论</text>
+  <text x="938" y="476" class="sans" font-size="10.5" fill="#64748B">关联对象：<tspan class="mono" fill="#1D4ED8">POD2 ›</tspan></text>
 
   <!-- [4] Compact Execution Summary -->
   <rect x="924" y="502" width="388" height="128" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
@@ -244,9 +231,10 @@
 
   <circle cx="1376" cy="148" r="10" fill="#2563EB"/>
   <text x="1376" y="152" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
-  <text x="1394" y="152" class="sans" font-size="12" font-weight="700" fill="#0F1115">操作置顶 ≤3 钮 + ⋯</text>
-  <text x="1366" y="174" class="sans" font-size="11" fill="#475569">删除底部 8 钮堆砌卡；按状态</text>
-  <text x="1366" y="190" class="sans" font-size="11" fill="#475569">仅置顶最核心 2–3 个动作。</text>
+  <text x="1394" y="152" class="sans" font-size="12" font-weight="700" fill="#0F1115">⋯ 收归标题行（4 项去重）</text>
+  <text x="1366" y="174" class="sans" font-size="11" fill="#475569">全领域取消独立悬浮按钮行，</text>
+  <text x="1366" y="190" class="sans" font-size="11" fill="#475569">主动作内聚到第②段焦点卡；</text>
+  <text x="1366" y="206" class="sans" font-size="11" fill="#475569">⋯ 仅留定位/轨迹/台账/停止。</text>
 
   <circle cx="1376" cy="242" r="10" fill="#DC2626"/>
   <text x="1376" y="246" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>

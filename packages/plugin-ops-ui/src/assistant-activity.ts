@@ -62,6 +62,14 @@ const pages=new WeakMap<Reader,Map<string,Bookmark>>()
 const key=(e:Event)=>JSON.stringify([e.at,e.id])
 const order=(a:Event,b:Event)=>a.at-b.at||(a.id<b.id?-1:a.id>b.id?1:0)
 const limit=50
+export function findAssistantActivityEvent(db:Reader,sessionId:string,eventId:string):Event|undefined{
+ return db.readTx(tx=>{
+  const binding=assertAssistantDisplayIn(tx,sessionId)
+  const facts=activityFacts(tx,binding.assistantId)
+  return facts.events.find(e=>e.id===eventId)
+ })
+}
+
 export function assistantActivity(db:Reader,input:unknown):AssistantActivityPage{
  const q=fields(input,'sessionId','filter','before','after','selectedId'),sessionId=id(q.sessionId)
  const filter=readFilter(q.filter),selectedId=q.selectedId===undefined?undefined:id(q.selectedId)

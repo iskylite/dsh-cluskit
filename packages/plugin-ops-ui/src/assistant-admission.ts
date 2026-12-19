@@ -50,6 +50,7 @@ function deferredDetail(code:string|null|undefined,selectionReason:string|null|u
  if(raw.startsWith('ops_physical_wire_unavailable:host_services_unavailable'))return '原因：DSH 模型服务尚未就绪，请稍候或重启 DSH'
  if(raw.startsWith('ops_physical_wire_unavailable'))return '原因：所选模型暂不可用，请打开「模型策略」查看具体原因'
  if(raw==='ops_physical_wire_detached')return '原因：发送期间模型配置发生变更，请直接重试'
+ if(raw==='router_budget_exhausted'||raw==='ops_physical_wire_budget_exceeded')return '原因：路由单批调用次数达到上限（或历史记录受旧版 maxTokens 预留上限拦截），请求在发送前被中止'
  if(raw==='router_context_envelope_invalid')return '原因：请求内容或工具配置超出安全限制'
  if(raw==='router_model_not_selected')return '原因：尚未在「模型策略」选择可用路由模型'
  if(raw==='router_model_unavailable')return '原因：当前配置的路由模型不可用或已不在模型列表中，请前往「设置 → 模型策略」更换可用模型后重试'
@@ -79,7 +80,7 @@ export function installAssistantAdmission(ctx:Context){
   const messageStates=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,i.input_id inputId,
    CASE WHEN u.batch_id IS NOT NULL THEN 'unknown' WHEN f.input_id IS NOT NULL THEN 'deferred'
     WHEN b.batch_id IS NOT NULL OR cj.job_id IS NOT NULL THEN 'responding' ELSE 'saved' END phase,
-   CASE WHEN f.code IN ('router_input_budget','ops_physical_wire_budget_exceeded') THEN 'budget'
+   CASE WHEN f.code IN ('router_input_budget','router_budget_exhausted','ops_physical_wire_budget_exceeded') THEN 'budget'
     WHEN f.code IN ('ops_physical_wire_unavailable','ops_physical_wire_detached','router_model_unavailable','router_provider_error') THEN 'wire'
     WHEN f.code='router_no_valid_proposal' AND EXISTS(
      SELECT 1 FROM assistant_route_batches r JOIN router_epoch_batches e ON e.batch_id=r.batch_id

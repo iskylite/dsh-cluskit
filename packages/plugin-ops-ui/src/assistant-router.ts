@@ -655,6 +655,14 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
        :/model.{0,24}(not[_\s-]?found|does not exist|unavailable|unsupported|invalid)|unknown[_\s-]?model|\b404\b/iu.test(detail)
        ?'router_model_unavailable':'router_provider_error'
      }
+    }else if(ownTurn&&end?.type==='turn/end'&&end.data.reason.kind==='aborted'&&end.data.reason.reason.kind==='hook'){
+     const hookReason=(end.data.reason.reason as {reason?:unknown}).reason
+     if(typeof hookReason==='string'&&(
+      hookReason==='router_budget_exhausted'||hookReason==='router_model_budget_invalid'||hookReason==='router_step_limit'||
+      hookReason==='router_context_envelope_invalid'||hookReason==='router_physical_proof_invalid'||hookReason==='router_wire_scope_denied'||
+      hookReason==='ops_physical_wire_unavailable'||hookReason==='ops_physical_wire_detached'||
+      hookReason==='ops_physical_wire_budget_exceeded'||hookReason==='ops_physical_request_identity_mismatch'||hookReason==='ops_physical_body_not_observed'
+     ))wireFailure=hookReason
     }
     // DSH may default a missing finish to stop. Require an explicit wire
     // stop and exactly one durable, tool-free message in this batch's turn.
@@ -771,6 +779,8 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      ?'消息已保存，但当前配置的路由模型不可用或已不在模型列表中。请前往「设置 → 模型策略」更换可用模型后重试。'
      :wireFailure==='router_invalid_tool_arguments'
      ?'消息已保存，但路由模型输出的工具参数 JSON 格式有误（已自动重试仍失败）。请点击重试，或精简拆分指令后重发。'
+     :wireFailure==='router_budget_exhausted'||wireFailure==='ops_physical_wire_budget_exceeded'
+     ?'消息已保存，但本批路由请求已达单批调用上限（或历史策略预算上限），请求已在发送前被本地中止。请重试或拆分指令后重发。'
      :wireFailure==='router_provider_error'
      ?'消息已保存，但调用路由模型接口失败。请检查模型网关状态或前往「设置 → 模型策略」核对当前路由模型后重试。'
      :'消息已保存，但未能生成完整回复。请重试。'

@@ -218,8 +218,9 @@
         <text x="16" y="50" font-size="12" fill="#1E3A8A">• 对话区直接嵌入核心 KPI（峰值 BusBW 182.4 GB/s · 全部达标）与迷你缩略折线；</text>
         <text x="16" y="72" font-size="12" fill="#1E3A8A">• 点击卡片上的「查看完整性能曲线 ›」即在右侧栏打开本独立 Tab，支持分栏与全屏；</text>
         <text x="16" y="94" font-size="12" fill="#1E3A8A">• 不再局限于 Cluskit2 CPU 日志：GPU/DCU 压测与第三方 Prometheus 指标趋势均走同一图表组件。</text>
-        <rect x="16" y="112" width="160" height="30" rx="7" fill="#FFFFFF" stroke="#93C5FD" />
-        <text x="96" y="131" text-anchor="middle" font-size="11.5" font-weight="500" fill="#1D4ED8">返回 POD-B03 任务详情</text>
+        <text x="16" y="114" font-size="11" fill="#1D4ED8">• 万卡规模（Patch 2）：卡片展示折叠 nodeset + 波次；曲线切换 P50/P95/Min/Max 分位带 + 慢节点离群下钻。</text>
+        <rect x="16" y="122" width="160" height="28" rx="7" fill="#FFFFFF" stroke="#93C5FD" />
+        <text x="96" y="140" text-anchor="middle" font-size="11.5" font-weight="500" fill="#1D4ED8">返回 POD-B03 任务详情</text>
       </g>
     </g>
   </g>

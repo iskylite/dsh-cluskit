@@ -357,6 +357,17 @@
   <path d="M1212 264 L1176 213" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1212 600 L1176 640" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
 
+  <circle cx="1242" cy="708" r="10" fill="#D97706"/>
+  <text x="1242" y="712" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="1260" y="712" class="sans" font-size="12" font-weight="700" fill="#B45309">万卡规模分页与拓扑聚合</text>
+  <text x="1232" y="734" class="sans" font-size="11" fill="#475569">• 宽表服务端分页（每页 50，显</text>
+  <text x="1232" y="752" class="sans" font-size="11" fill="#475569">  总数），禁 .slice(0,30) 截断；</text>
+  <text x="1232" y="770" class="sans" font-size="11" fill="#475569">• 支持 asset_role 筛选（计算/</text>
+  <text x="1232" y="788" class="sans" font-size="11" fill="#475569">  通用/管理存储/交换机）与</text>
+  <text x="1232" y="806" class="sans" font-size="11" fill="#475569">  nodeset 表达式搜索；</text>
+  <text x="1232" y="824" class="sans" font-size="11" fill="#475569">• 拓扑 &gt;48 台自动切换 POD /</text>
+  <text x="1232" y="842" class="sans" font-size="11" fill="#475569">  机架 / 交换机聚合层级可下钻。</text>
+
   <!-- EXTERNAL_BUTTON_SPEC_START -->
   <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
     <rect x="24" y="1026" width="1472" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>

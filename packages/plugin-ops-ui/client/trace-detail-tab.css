@@ -17,3 +17,10 @@
   margin:8px 0 0; padding:6px 8px; border-radius:var(--dsw-radius-sm, 6px);
   background:var(--dsw-alias-bg-module-platform); font-size:12px; color:var(--dsw-alias-label-secondary);
 }
+.cluskit-trace-ai-card {
+  margin-top:10px; padding:10px 12px; border-radius:var(--dsw-radius-sm, 6px);
+  border:1px solid color-mix(in srgb, var(--dsh-color-info, #2563eb) 32%, transparent);
+  background:color-mix(in srgb, var(--dsh-color-info, #2563eb) 5%, transparent);
+  display:grid; gap:6px;
+}
+.cluskit-trace-ai-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px; }

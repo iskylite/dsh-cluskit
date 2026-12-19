@@ -28,7 +28,7 @@ function assertPolicy(d:Sql,ref:Pick<RouterEpochRef,'policyRevision'|'modelRef'>
  if(!p||p.mode==='deterministic_only'||p.revision!==ref.policyRevision||(p.mode==='single_model'?p.worker_model_ref:p.router_model_ref)!==ref.modelRef)throw Error('model_policy_revision_conflict')
 }
 const joinedBatch=`SELECT eb.*,b.attempt_id,b.request_key,b.session_id,b.state AS route_state,b.policy_revision,b.generation,b.manifest_json FROM router_epoch_batches eb JOIN assistant_route_batches b ON b.batch_id=eb.batch_id`
-const bounds=Object.freeze({inputBytes:65536,summaryBytes:8192,maxSteps:8,maxBatches:8,maxCalls:8,maxTokens:131072})
+const bounds=Object.freeze({inputBytes:65536,summaryBytes:8192,maxSteps:8,maxBatches:8,maxCalls:8})
 
 /** Cognition ownership and durable routing state are independent of the
  * personal display Session. No model-generated text grants execution rights. */
@@ -411,8 +411,12 @@ export class RouterState {
   const wire=d.prepare('SELECT * FROM rsi_wire_attempts WHERE attempt_id=?').get(wireAttemptId),selection=wire?d.prepare('SELECT * FROM rsi_context_selections WHERE selection_id=?').get(wire.selection_id!):undefined
   const model=(ref.modelRef.startsWith('[')?JSON.parse(ref.modelRef):[ref.modelRef.slice(0,ref.modelRef.indexOf('/')),ref.modelRef.slice(ref.modelRef.indexOf('/')+1)]) as string[]
   if(!wire||wire.state!=='admitted'||selection?.session_id!==ref.executionSessionId||selection.task_id!==null||selection.recovery_generation!==ref.generation||wire.provider!==model[0]||wire.model!==model[1]||reservedTokens<Number(wire.estimated_tokens)+Number(wire.output_reservation??0))throw Error('router_wire_scope_denied')
-  const used=d.prepare('SELECT count(*) AS n,coalesce(sum(reserved_tokens),0) AS tokens FROM router_model_charges WHERE batch_id=?').get(batchId)!
-  if(Number(used.n)>=bounds.maxCalls||Number(used.tokens)+reservedTokens>bounds.maxTokens)throw Error('router_budget_exhausted')
+  // Align with native DSH and Worker (task-runs.ts): do not block requests on
+  // upstream model maxTokens/output_reservation against a hardcoded token cap.
+  // Context window fit is enforced by router-manifest/compaction; keep maxCalls
+  // strictly as a per-batch runaway loop guard, and settle actual usage post-hoc.
+  const used=d.prepare('SELECT count(*) AS n FROM router_model_charges WHERE batch_id=?').get(batchId)!
+  if(Number(used.n)>=bounds.maxCalls)throw Error('router_budget_exhausted')
   const b=d.prepare('SELECT attempt_id FROM assistant_route_batches WHERE batch_id=?').get(batchId)!
   d.prepare("INSERT INTO router_model_charges VALUES(?,?,?,?,?,'reserved',NULL,NULL,?)").run(wireAttemptId,ref.epochId,batchId,b.attempt_id!,reservedTokens,this.now())
   d.prepare('UPDATE router_epochs SET last_request_bytes=? WHERE epoch_id=?').run(wire.bytes!,ref.epochId)

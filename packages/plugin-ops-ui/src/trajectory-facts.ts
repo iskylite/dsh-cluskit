@@ -36,12 +36,20 @@ const routerErrorLabels:Record<string,string>={
  router_invalid_tool_result:'工具调用结果异常',
  router_invalid_tool_arguments:'模型输出的工具参数 JSON 格式有误（已自动重试仍失败）',
  router_no_valid_proposal:'模型未返回有效结构化提案',
+ router_budget_exhausted:'路由本批调用已达上限（或历史记录中输入估算 + 输出预留 maxTokens 超过旧版单批上限，发送前被本地拦截）',
+ router_model_budget_invalid:'当前路由模型的上下文窗口或最大输出配置无效',
+ router_step_limit:'本批路由调用步数已达上限',
+ router_context_envelope_invalid:'请求内容或工具配置超出路由安全限制',
+ router_physical_proof_invalid:'物理发送校验凭证不匹配',
+ router_wire_scope_denied:'物理发送范围校验未通过',
  router_model_unavailable:'当前路由模型不可用或已不在模型列表中（请在「设置 → 模型策略」更换）',
  router_provider_error:'调用路由模型接口失败（请检查模型网关或「设置 → 模型策略」）',
  router_input_budget:'输入与上下文超出模型上限',
  ops_physical_wire_unavailable:'所选模型尚未配置完成或凭证不可用',
  ops_physical_wire_detached:'模型连接已断开',
  ops_physical_wire_budget_exceeded:'模型调用超出预算限制',
+ ops_physical_request_identity_mismatch:'物理请求身份不匹配',
+ ops_physical_body_not_observed:'未观测到物理请求体',
  stale_router_proposal:'提案写入时批次已失效',
  router_rotation_needed:'路由上下文达到上限并触发轮转',
  proposal_unavailable:'提案内容未通过宿主核验',
@@ -84,7 +92,60 @@ function describeIntent(intent:{kind?:unknown;benchmarkDraft?:unknown;controlInt
 function safeText(value:unknown){
  return visible(value,'内容已隐藏')
 }
-function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unknown,tasks:Map<string,string>,routeLabel?:string){
+type RouterWireEvidence={
+ state?:string|undefined
+ reason?:string|undefined
+ provider?:string|undefined
+ model?:string|undefined
+ bytes?:number|undefined
+ estimatedTokens?:number|undefined
+ outputReservation?:number|undefined
+ contextWindow?:number|undefined
+ selectionReason?:string|undefined
+ inputCount?:number|undefined
+ policyRevision?:number|undefined
+}
+function routerWireDiagnostics(evidence:RouterWireEvidence|undefined,fallbackCode:string){
+ const blockedReason=evidence?.state==='blocked'&&typeof evidence.reason==='string'&&evidence.reason.trim()?evidence.reason.trim():undefined
+ const selReason=typeof evidence?.selectionReason==='string'&&evidence.selectionReason.trim()?evidence.selectionReason.trim():undefined
+ const effectiveCode=blockedReason&&(fallbackCode==='router_no_valid_proposal'||!fallbackCode)
+  ?blockedReason
+  :selReason&&(fallbackCode==='router_no_valid_proposal'||!fallbackCode)
+  ?selReason
+  :fallbackCode
+ const lines:string[]=[]
+ if(evidence?.state){
+  lines.push(`wire_attempt: ${evidence.state}${evidence.reason?` (${evidence.reason})`:''}`)
+ }else if(selReason){
+  lines.push(`selection_rejected: ${selReason}`)
+ }
+ if(evidence?.provider&&evidence?.model){
+  lines.push(`model: ${evidence.provider} / ${evidence.model}`)
+ }
+ const metrics:string[]=[]
+ if(typeof evidence?.bytes==='number')metrics.push(`bytes=${evidence.bytes}`)
+ if(typeof evidence?.estimatedTokens==='number')metrics.push(`estimated_tokens=${evidence.estimatedTokens}`)
+ if(typeof evidence?.outputReservation==='number')metrics.push(`output_reservation=${evidence.outputReservation}`)
+ if(typeof evidence?.estimatedTokens==='number'&&typeof evidence?.outputReservation==='number'){
+  metrics.push(`total_reserved=${evidence.estimatedTokens+evidence.outputReservation}`)
+ }
+ if(typeof evidence?.contextWindow==='number')metrics.push(`context_window=${evidence.contextWindow}`)
+ if(metrics.length)lines.push(`envelope: ${metrics.join(', ')}`)
+ if(!lines.length&&effectiveCode)lines.push(`error_code: ${effectiveCode}`)
+ const inputSummaryObj:Record<string,unknown>={}
+ if(typeof evidence?.inputCount==='number')inputSummaryObj.inputCount=evidence.inputCount
+ if(typeof evidence?.policyRevision==='number')inputSummaryObj.policyRevision=evidence.policyRevision
+ if(evidence?.provider&&evidence?.model)inputSummaryObj.model=`${evidence.provider}/${evidence.model}`
+ if(typeof evidence?.estimatedTokens==='number')inputSummaryObj.estimatedTokens=evidence.estimatedTokens
+ if(typeof evidence?.outputReservation==='number')inputSummaryObj.outputReservation=evidence.outputReservation
+ if(typeof evidence?.contextWindow==='number')inputSummaryObj.contextWindow=evidence.contextWindow
+ if(typeof evidence?.bytes==='number')inputSummaryObj.bytes=evidence.bytes
+ if(evidence?.state)inputSummaryObj.wireState=evidence.state
+ if(evidence?.reason)inputSummaryObj.wireReason=evidence.reason
+ const sanitizedInput=Object.keys(inputSummaryObj).length?JSON.stringify(inputSummaryObj,null,2):undefined
+ return {effectiveCode,rawDetail:lines.length?lines.join('\n'):undefined,sanitizedInput}
+}
+function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unknown,tasks:Map<string,string>,routeLabel?:string,wire?:RouterWireEvidence){
  const failed=error!==null&&error!==undefined
  const stale=staleReason!==null&&staleReason!==undefined
  const parsed=parseJson(rawText) as {decisions?:unknown[];reply?:unknown}|undefined
@@ -105,12 +166,17 @@ function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unkno
  const uniqueDetail=[...new Set(described.map(x=>x.info.detail))]
  const details:AssistantActivityDetail[]=[]
  if(failed){
-  const code=typeof error==='string'?error:''
-  const reason=routerErrorLabels[code]??'路由模型未产生有效提案'
+  const rawCode=typeof error==='string'?error:''
+  const diag=routerWireDiagnostics(wire,rawCode)
+  const code=diag.effectiveCode
+  const reason=routerErrorLabels[code]??routerErrorLabels[rawCode]??'路由模型未产生有效提案'
   details.push({label:'失败原因',value:reason})
   if(code)details.push({label:'错误码',value:code})
+  if(rawCode&&code&&rawCode!==code)details.push({label:'上层兜底码',value:rawCode})
   details.push({label:'失败环节',value:'router'})
   if(routeLabel)details.push({label:'路由模型',value:routeLabel})
+  if(diag.sanitizedInput)details.push({label:'脱敏入参摘要',value:diag.sanitizedInput})
+  if(diag.rawDetail)details.push({label:'原始报错',value:diag.rawDetail})
   details.push({label:'提案结论',value:'未产生有效提案'})
   return {title:'路由提案 · 未产生有效提案',summary:`未产生有效提案（${reason}）。`,details}
  }
@@ -142,7 +208,7 @@ function summarizeRouterProposal(rawText:unknown,error:unknown,staleReason:unkno
  const summary=uniqueDetail.length?`提案结论：${conclusion}（共 ${intents.length} 项意图）。已登记提案，不代表授权。`:'已登记提案，不代表授权。'
  return {title,summary,details}
 }
-function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>,rejection:unknown){
+function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>,rejection:unknown,batchError?:unknown,routeLabel?:string,wire?:RouterWireEvidence){
  const parsed=parseJson(resultsJson)
  type RawResult={kind?:unknown;taskId?:unknown;revision?:unknown;controlRevision?:unknown}
  const results=Array.isArray(parsed)?parsed.filter((x):x is RawResult=>Boolean(x&&typeof x==='object')):[]
@@ -165,8 +231,18 @@ function summarizeRouterDecision(resultsJson:unknown,tasks:Map<string,string>,re
  }
  const failures=results.filter(r=>r.kind==='unavailable').length
  if(failures){
-  const reason=rejectionText(rejection)
+  const rawCode=typeof batchError==='string'?batchError:''
+  const diag=routerWireDiagnostics(wire,rawCode)
+  const effectiveCode=diag.effectiveCode||(typeof rejection==='string'?rejection:'')
+  const reason=(rejection&&typeof rejection==='string'?rejectionText(rejection):undefined)
+   ??(effectiveCode?rejectionText(effectiveCode):rejectionText(rejection))
   details.push({label:'原因与下一步',value:reason})
+  if(effectiveCode)details.push({label:'错误码',value:effectiveCode})
+  if(rawCode&&effectiveCode&&rawCode!==effectiveCode)details.push({label:'上层兜底码',value:rawCode})
+  details.push({label:'失败环节',value:'router'})
+  if(routeLabel)details.push({label:'路由模型',value:routeLabel})
+  if(diag.sanitizedInput)details.push({label:'脱敏入参摘要',value:diag.sanitizedInput})
+  if(diag.rawDetail)details.push({label:'原始报错',value:diag.rawDetail})
   return {failed:true,title:failures===results.length?'未能处理':'部分消息未能处理',summary:`原文已保存。${reason}`,details}
  }
  return {
@@ -420,6 +496,42 @@ export function activityFacts(tx:Tx,assistantId:string){
   return {source:group.every(x=>x.source===first.source)?first.source:'unknown',
    ...group.every(x=>x.taskId===first.taskId)?task(first.taskId):{}}
  }
+ const routerWire=new Map<string,RouterWireEvidence>()
+ for(const w of tx.prepare(`SELECT e.epoch_id,json_extract(s.refs_json,'$.batchId') AS batch_id,
+   w.state,w.reason,w.provider,w.model,w.bytes,w.estimated_tokens,w.output_reservation,w.context_window
+  FROM rsi_wire_attempts w
+  JOIN rsi_context_selections s ON s.selection_id=w.selection_id AND s.task_id IS NULL
+  JOIN router_epochs e ON e.execution_session_id=s.session_id
+  JOIN assistant_router_owners o ON o.router_id=e.epoch_id
+  WHERE o.assistant_id=? AND json_valid(s.refs_json)
+  ORDER BY w.rowid ASC`).all(assistantId)){
+  const bid=typeof w.batch_id==='string'?w.batch_id:''
+  if(!bid)continue
+  const key=JSON.stringify([w.epoch_id,bid])
+  const prev=routerWire.get(key)
+  routerWire.set(key,{
+   ...prev,
+   state:typeof w.state==='string'?w.state:undefined,
+   reason:typeof w.reason==='string'?w.reason:undefined,
+   provider:typeof w.provider==='string'?w.provider:undefined,
+   model:typeof w.model==='string'?w.model:undefined,
+   bytes:typeof w.bytes==='number'?w.bytes:undefined,
+   estimatedTokens:typeof w.estimated_tokens==='number'?w.estimated_tokens:undefined,
+   outputReservation:typeof w.output_reservation==='number'?w.output_reservation:undefined,
+   contextWindow:typeof w.context_window==='number'?w.context_window:undefined,
+  })
+ }
+ for(const s of tx.prepare(`SELECT e.epoch_id,json_extract(s.refs_json,'$.batchId') AS batch_id,s.reason
+  FROM rsi_context_selections s
+  JOIN router_epochs e ON e.execution_session_id=s.session_id
+  JOIN assistant_router_owners o ON o.router_id=e.epoch_id
+  WHERE o.assistant_id=? AND s.task_id IS NULL AND s.state='rejected' AND s.reason IS NOT NULL AND json_valid(s.refs_json)
+  ORDER BY s.rowid ASC`).all(assistantId)){
+  const bid=typeof s.batch_id==='string'?s.batch_id:''
+  if(!bid)continue
+  const key=JSON.stringify([s.epoch_id,bid])
+  routerWire.set(key,{...routerWire.get(key),selectionReason:String(s.reason)})
+ }
  for(const r of tx.prepare(`SELECT eb.epoch_id,eb.batch_id,eb.created_at,b.committed_at,b.result_at,b.error,
    ib.code AS indeterminate_code,ib.created_at AS indeterminate_at,
    EXISTS(SELECT 1 FROM router_proposals rp WHERE rp.batch_id=b.batch_id) AS has_proposal,b.state,b.route_ref,b.policy_revision,d.results_json,
@@ -434,6 +546,11 @@ export function activityFacts(tx:Tx,assistantId:string){
   if(!link)continue
   const count=Number(r.input_count??0)
   const routeLabel=routeModelLabel(r.route_ref)
+  const wireKey=JSON.stringify([r.epoch_id,r.batch_id])
+  const wireBase=routerWire.get(wireKey)
+  const wire:RouterWireEvidence|undefined=wireBase||count||typeof r.policy_revision==='number'
+   ?{...wireBase,inputCount:count,...typeof r.policy_revision==='number'?{policyRevision:r.policy_revision}:{}}
+   :undefined
   const batchDetails:AssistantActivityDetail[]=[
    {label:'批次输入',value:`${count} 条消息`},
    ...routeLabel?[{label:'路由模型',value:routeLabel}]:[],
@@ -443,10 +560,10 @@ export function activityFacts(tx:Tx,assistantId:string){
   event('10'+r.batch_id,r.created_at,'router','registered','请求进入路由',`已登记本批请求（共 ${count} 条输入）。`,link,undefined,batchDetails)
   const batchError=r.error??r.indeterminate_code
   if(batchError&&!r.has_proposal){
-   const failure=summarizeRouterProposal('',batchError,null,tasks,routeLabel)
+   const failure=summarizeRouterProposal('',batchError,null,tasks,routeLabel,wire)
    event('12'+r.batch_id,r.result_at??r.indeterminate_at,'router','failed',failure.title,failure.summary,link,undefined,failure.details)
   }
-  const decision=summarizeRouterDecision(r.results_json,tasks,r.rejection)
+  const decision=summarizeRouterDecision(r.results_json,tasks,r.rejection,batchError,routeLabel,wire)
   event('13'+r.batch_id,r.committed_at,'router',decision.failed?'failed':'completed',decision.title,decision.summary,link,undefined,decision.details)
  }
  for(const r of tx.prepare(`SELECT p.proposal_id,p.epoch_id,p.batch_id,p.stored_at,p.raw_text,p.error,p.stale_reason

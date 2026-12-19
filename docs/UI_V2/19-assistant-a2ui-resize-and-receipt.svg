@@ -224,6 +224,15 @@
   <text x="1310" y="478" class="sans" font-size="11" fill="#475569">• SN/MAC/路径省略+Tooltip</text>
   <text x="1310" y="496" class="sans" font-size="11" fill="#475569">• 切换档位绝不重置复选框</text>
 
+  <circle cx="1320" cy="552" r="10" fill="#1D4ED8"/>
+  <text x="1320" y="556" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1338" y="556" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">万卡规模分组与分页</text>
+  <text x="1310" y="578" class="sans" font-size="11" fill="#475569">• 大表支持「按 POD 分组」切换</text>
+  <text x="1310" y="596" class="sans" font-size="11" fill="#475569">• 底部配服务端分页与搜索筛选</text>
+  <text x="1310" y="614" class="sans" font-size="11" fill="#475569">  （第 1/50 页 · 每页 50 条）</text>
+  <text x="1310" y="632" class="sans" font-size="11" fill="#475569">• 禁 .slice(0,60) 静默丢数据</text>
+  <text x="1310" y="650" class="sans" font-size="11" fill="#475569">• 跨页与调宽均保留已勾选状态</text>
+
   <!-- EXTERNAL_BUTTON_SPEC_START -->
   <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
     <rect x="24" y="946" width="1512" height="188" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>

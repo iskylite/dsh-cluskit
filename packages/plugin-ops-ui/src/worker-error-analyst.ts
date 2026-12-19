@@ -205,6 +205,87 @@ async function callErrorAnalystAgent(
  }
 }
 
+export async function analyzeActivityStepFailure(input:{
+ ctx:Context
+ store:Pick<OpsStore,'readTx'>
+ event:{
+  id:string
+  module:string
+  source:string
+  status:string
+  title:string
+  summary:string
+  details?:{label:string;value:string}[]
+ }
+ now?:()=>number
+}):Promise<RunErrorDiagnostic>{
+ const nowTs=(input.now??Date.now)()
+ const diagnosticId=randomUUID()
+ const detailText=(input.event.details??[]).map(d=>`${d.label}: ${d.value}`).join('\n').slice(0,2600)
+ const errorCode=input.event.details?.find(d=>d.label==='错误码')?.value??input.event.status
+ const policy=input.store.readTx(d=>policyState(d).active)
+ const modelRef=policy.errorAnalyst??policy.worker??policy.router
+ if(policy.errorAnalystEnabled&&modelRef){
+  const route=decodeRoute(modelRef)
+  const llm=(input.ctx as unknown as {llm?:{prepareCall?:(opts:Record<string,unknown>,signal:AbortSignal)=>Promise<{config:Record<string,unknown>;stream:(req:GenerateOptions)=>AsyncIterable<{type:string;text?:string;block?:{type:string;text?:string}}>}>}}).llm
+  if(route&&llm?.prepareCall){
+   const signal=AbortSignal.timeout(20_000)
+   try{
+    const prepared=await llm.prepareCall({...route,maxTokens:2048,reasoningEffort:'low'},signal)
+    const payload=JSON.stringify({
+     module:input.event.module,
+     source:input.event.source,
+     status:input.event.status,
+     title:input.event.title.slice(0,200),
+     summary:input.event.summary.slice(0,600),
+     details:detailText,
+    }).slice(0,3800)
+    const req={
+     ...prepared.config,
+     system:'你是运维助手步骤报错分析官（严格无工具、禁止编造未展示的日志或节点状态）。仅根据给定的单步脱敏轨迹信息与诊断明细，分析失败原因与可执行建议。输出严格 JSON：{"summary":"一句话摘要","likelyCause":"最可能根因","evidenceItems":["证据1","证据2"],"suggestedAction":"下一步建议"}',
+     messages:[{role:'user',content:payload}],
+     tools:[],
+     signal,
+    } as unknown as GenerateOptions
+    let raw=''
+    for await(const chunk of prepared.stream(req)){
+     if(chunk.type==='text-delta'&&typeof chunk.text==='string')raw+=chunk.text
+     else if(chunk.type==='block-end'&&chunk.block?.type==='text'&&typeof chunk.block.text==='string'&&!raw)raw+=chunk.block.text
+    }
+    const match=/\{[\s\S]*\}/u.exec(raw)
+    if(match){
+     const parsed=JSON.parse(match[0]) as {summary?:unknown;likelyCause?:unknown;evidenceItems?:unknown;suggestedAction?:unknown}
+     if(typeof parsed.summary==='string'&&parsed.summary.trim()){
+      return {
+       diagnosticId,
+       exitReason:errorCode,
+       summary:parsed.summary.trim().slice(0,300),
+       likelyCause:typeof parsed.likelyCause==='string'&&parsed.likelyCause.trim()?parsed.likelyCause.trim().slice(0,400):'基于当前步骤信息尚无法进一步确认根因',
+       evidenceItems:Array.isArray(parsed.evidenceItems)?parsed.evidenceItems.slice(0,5).map(x=>String(x).slice(0,240)):[],
+       suggestedAction:typeof parsed.suggestedAction==='string'&&parsed.suggestedAction.trim()?parsed.suggestedAction.trim().slice(0,300):'请核对步骤诊断明细或重试。',
+       generatedBy:'error_analyst',
+       modelRef,
+       createdAt:nowTs,
+      }
+     }
+    }
+   }catch{/* Fall through to host_native fallback below. */}
+  }
+ }
+ const rawErr=input.event.details?.find(d=>d.label==='原始报错'||d.label==='stderr')?.value
+ return {
+  diagnosticId,
+  exitReason:errorCode,
+  summary:input.event.summary||input.event.title,
+  likelyCause:rawErr?`已记录底层证据：${rawErr.slice(0,320)}`:(policy.errorAnalystEnabled?'当前无可用分析模型或调用超时，仅展示宿主已记录的事实摘要。':'「报错分析模型」已在设置中禁用，仅展示宿主已记录的事实摘要。'),
+  evidenceItems:(input.event.details??[]).slice(0,5).map(d=>`${d.label}: ${d.value.slice(0,180)}`),
+  suggestedAction:policy.errorAnalystEnabled?'可在「设置 → 模型策略」核对报错分析模型后重试分析，或查看上方原始报错与错误码。':'如需 AI 根因分析，请在「设置 → 模型策略」启用报错分析模型。',
+  generatedBy:'host_native',
+  modelRef:null,
+  createdAt:nowTs,
+ }
+}
+
 export async function diagnoseWorkerFailure(input:FailureAnalysisInput):Promise<RunErrorDiagnostic>{
  const nowTs=(input.now??Date.now)()
  const diagnosticId=randomUUID()

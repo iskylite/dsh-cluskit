@@ -143,7 +143,7 @@
   <rect x="922" y="520" width="110" height="28" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
   <text x="932" y="538" class="sans" font-size="11" fill="#0F1115">无输出：90s ▾</text>
   <rect x="1040" y="520" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#BFDBFE"/>
-  <text x="1050" y="538" class="sans" font-size="11" fill="#0F1115">告警并中止 ▾</text>
+  <text x="1050" y="538" class="sans" font-size="11" fill="#0F1115">仅告警提醒 ▾</text>
   <text x="624" y="568" class="sans" font-size="10.5" fill="#64748B">长耗时远端作业（如压测/升级）仅盯控制面心跳不误判；所有判定写入原生「轨迹」可追溯</text>
 
   <!-- Role 5: NEW AI Worker Failure Analyst Agent (Default ON!) -->

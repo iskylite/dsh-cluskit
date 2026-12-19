@@ -321,8 +321,10 @@
   <text x="1166" y="886" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">移除冗余任务条 · Composer 下移</text>
   <text x="1138" y="908" class="sans" font-size="11.5" fill="#475569">• 右上灵动岛「任务 N」为唯一任务清单，</text>
   <text x="1138" y="926" class="sans" font-size="11.5" fill="#475569">  彻底移除 Composer 上方 TodoPanel；</text>
-  <text x="1138" y="944" class="sans" font-size="11.5" fill="#475569">• 下方原 Dock 移除后空位同步归零，</text>
-  <text x="1138" y="962" class="sans" font-size="11.5" fill="#475569">  Composer 下移贴底（仅留 12px 边距）。</text>
+  <text x="1138" y="944" class="sans" font-size="11.5" fill="#475569">• 停转空 conversation.composer.dock 并</text>
+  <text x="1138" y="962" class="sans" font-size="11.5" fill="#475569">  display:none，贴底仅留 12px 边距；</text>
+  <text x="1138" y="982" class="sans" font-size="11" fill="#475569">• 流程拍板全直出 A2UI 卡（无「助手记录」</text>
+  <text x="1138" y="1000" class="sans" font-size="11" fill="#475569">  与双气泡）；万卡发现卡按 POD 聚合分页。</text>
 
   <path d="M1118 148 L1088 100" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1118 886 L756 948" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>

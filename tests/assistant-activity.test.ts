@@ -263,6 +263,8 @@ it('projects router proposal and committed decision conclusions and redacted dat
   {label:'错误码',value:'router_timeout'},
   {label:'失败环节',value:'router'},
   {label:'路由模型',value:'test / m'},
+  {label:'脱敏入参摘要',value:JSON.stringify({inputCount:1,policyRevision:1},null,2)},
+  {label:'原始报错',value:'error_code: router_timeout'},
   {label:'提案结论',value:'未产生有效提案'},
  ])
  expect(page({filter:{module:'router',search:'分派对话'}}).items.map(e=>e.id)).toEqual([chatProposal.id,chatDecision.id])
@@ -281,4 +283,31 @@ it('projects router proposal and committed decision conclusions and redacted dat
  expect(unknownFailed.title).toBe('路由提案 · 未产生有效提案')
  expect(unknownFailed.details).toContainEqual({label:'错误码',value:'router_provider_error'})
  expect(unknownFailed.details).toContainEqual({label:'失败环节',value:'router'})
+
+ at(1500)
+ const budgetEpoch=router.ensureEpoch({sourceSessionId:'A',modelRef:'test/m',policyRevision:1})
+ const budgetInput=ask('发现节点')
+ const budgetBatch=router.beginBatch(budgetEpoch,{inputIds:[budgetInput.inputId],manifest:{inputs:[{inputId:budgetInput.inputId,content:'发现节点'}]}})
+ db.writeTx(tx=>{
+  tx.prepare('INSERT INTO rsi_context_selections VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+   'sel-budget',budgetEpoch.executionSessionId,1,1,null,null,null,budgetEpoch.generation,'digest',
+   JSON.stringify({epochId:budgetEpoch.epochId,batchId:budgetBatch.batchId,attemptId:budgetBatch.attemptId}),
+   'ended','aborted',1505)
+  tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+   'wire-budget','sel-budget',1,null,'magpie','scnetx-apan/deepseek-v4.1-flash-1214','sha',25004,15745,393216,1000000,'blocked','router_budget_exhausted',1505)
+ })
+ at(1510)
+ router.failBatch(budgetBatch,{code:'router_no_valid_proposal',indeterminate:false})
+ at(1520)
+ inbox.commit({sessionId:'A',requestKey:budgetBatch.requestKey,decisions:[{inputId:budgetInput.inputId,kind:'unavailable',reply:'预算超限'}]})
+ router.markApplied(budgetBatch)
+ const budgetItems=page({filter:{module:'router'}}).items
+ const budgetProposal=budgetItems.find(e=>e.at===1510&&e.status==='failed')!
+ expect(budgetProposal.details).toContainEqual({label:'错误码',value:'router_budget_exhausted'})
+ expect(budgetProposal.details).toContainEqual({label:'上层兜底码',value:'router_no_valid_proposal'})
+ expect(budgetProposal.details?.find(d=>d.label==='原始报错')?.value).toContain('total_reserved=408961')
+ const budgetDecision=budgetItems.find(e=>e.at===1520&&e.status==='failed')!
+ expect(budgetDecision.title).toBe('未能处理')
+ expect(budgetDecision.details).toContainEqual({label:'错误码',value:'router_budget_exhausted'})
+ expect(budgetDecision.summary).toContain('maxTokens')
 })

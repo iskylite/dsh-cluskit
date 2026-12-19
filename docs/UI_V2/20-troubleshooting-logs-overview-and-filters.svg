@@ -248,10 +248,22 @@
   <circle cx="1286" cy="432" r="10" fill="#D97706"/>
   <text x="1286" y="436" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
   <text x="1304" y="436" class="sans" font-size="12.5" font-weight="700" fill="#B45309">Watchdog 与报错分析完整留痕</text>
-  <text x="1276" y="458" class="sans" font-size="11.5" fill="#475569">Watchdog 检出无输出/反复循环、</text>
-  <text x="1276" y="476" class="sans" font-size="11.5" fill="#475569">报错分析 Agent 提炼结果均独立写</text>
-  <text x="1276" y="494" class="sans" font-size="11.5" fill="#475569">入轨迹，点开即见原生退出码与明</text>
-  <text x="1276" y="512" class="sans" font-size="11.5" fill="#475569">面证据片段。</text>
+    <text x="1276" y="458" class="sans" font-size="11.5" fill="#475569">Watchdog 检出无输出/反复循环、</text>
+    <text x="1276" y="476" class="sans" font-size="11.5" fill="#475569">报错分析 Agent 提炼结果均独立写</text>
+    <text x="1276" y="494" class="sans" font-size="11.5" fill="#475569">入轨迹，点开即见原生退出码与明</text>
+    <text x="1276" y="512" class="sans" font-size="11.5" fill="#475569">面证据片段。</text>
+
+  <circle cx="1286" cy="566" r="10" fill="#16A34A"/>
+  <text x="1286" y="570" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1304" y="570" class="sans" font-size="12.5" font-weight="700" fill="#15803D">步骤详情分层渲染（Patch 2）</text>
+  <text x="1276" y="592" class="sans" font-size="11" fill="#475569">• 非失败/非工具事件隐藏 stderr</text>
+  <text x="1276" y="610" class="sans" font-size="11" fill="#475569">  与物理锁面板（仅真实持有锁显示）</text>
+  <text x="1276" y="628" class="sans" font-size="11" fill="#475569">• 移除 UUID 整段「内容已隐藏」，</text>
+  <text x="1276" y="646" class="sans" font-size="11" fill="#475569">  改用字段级凭据打码；</text>
+  <text x="1276" y="664" class="sans" font-size="11" fill="#475569">• 处置字段真实反映关联任务；</text>
+  <text x="1276" y="682" class="sans" font-size="11" fill="#475569">• Ajv 透出具体未知参数名；</text>
+  <text x="1276" y="700" class="sans" font-size="11" fill="#475569">• 大输出（183 KB+）标「已归档」</text>
+  <text x="1276" y="718" class="sans" font-size="11" fill="#475569">  并提供完整查看/下载（不标红报错）</text>
 
   <path d="M1256 156 L1220 156" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M1256 440 L1220 412" fill="none" stroke="#D97706" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>

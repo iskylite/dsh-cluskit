@@ -77,12 +77,27 @@ function extractNodes(rows:DetailRow[],nodeText:string|undefined,other:string[])
  return found.slice(0,8)
 }
 
-/** 独立右侧栏「步骤详情」Tab（cluskit-trace-detail）：不覆盖事项详情，支持从任务失败节点自动解析报错步骤，置顶红框错误诊断卡并支持一键复制。 */
+type StepErrorAnalysis={
+ diagnosticId:string
+ exitReason:string
+ summary:string
+ likelyCause:string
+ evidenceItems:string[]
+ suggestedAction:string
+ generatedBy:'host_native'|'error_analyst'|'watchdog'
+ modelRef:string|null
+ createdAt:number
+}
+
+/** 独立右侧栏「步骤详情」Tab（cluskit-trace-detail）：不覆盖事项详情，支持从任务失败节点自动解析报错步骤，置顶红框错误诊断卡并支持一键复制与 AI 分析。 */
 export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTab,onLocateTrajectory}:TraceDetailTabProps){
  const [resolved,setResolved]=useState<AssistantActivityEvent|null>(null)
  const [loading,setLoading]=useState(false)
  const [actionNote,setActionNote]=useState('')
  const [retrying,setRetrying]=useState(false)
+ const [aiDiag,setAiDiag]=useState<StepErrorAnalysis|null>(null)
+ const [analyzing,setAnalyzing]=useState(false)
+ const [analyzeError,setAnalyzeError]=useState('')
 
  useEffect(()=>{
   if(event||!taskId||!call){setResolved(null);setLoading(false);return}
@@ -102,7 +117,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
   return ()=>{cancelled=true;ctrl.abort()}
  },[event,taskId,sessionId,call,signal])
 
- useEffect(()=>{setActionNote('')},[event?.id,resolved?.id])
+ useEffect(()=>{setActionNote('');setAiDiag(null);setAnalyzing(false);setAnalyzeError('')},[event?.id,resolved?.id])
 
  const selectedEvent=event??resolved
  const diagText=selectedEvent?buildDiagnosticText(selectedEvent):''
@@ -177,6 +192,18 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
   setActionNote(primaryNode?'已在主对话填入 @'+primaryNode+' 的 SOL 排查指令；也可点击「检查连接设置」核对带外凭据。'
    :'当前记录未包含节点名；已在主对话填入检查指令，请先核对带外地址。')
  }
+ async function analyzeStep(){
+  if(analyzing||!call)return
+  setAnalyzing(true);setAnalyzeError('')
+  try{
+   const result=await call<StepErrorAnalysis>('cluskit.ui/analyzeActivityStep',{sessionId,eventId:active.id},signal)
+   setAiDiag(result)
+  }catch{
+   setAnalyzeError('暂时无法完成 AI 分析，请检查「设置 → 模型策略」中的报错分析模型后重试。')
+  }finally{
+   setAnalyzing(false)
+  }
+ }
  function checkConnection(){
   window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'mcp'},cancelable:true}))
  }
@@ -203,10 +230,28 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
     <Button size="sm" variant="outline" onClick={onCopy} data-testid="cluskit-trace-copy-diag">
      {copied?'已复制排障信息':'复制排障信息'}
     </Button>
+    {call&&<Button size="sm" variant="outline" disabled={analyzing} onClick={()=>void analyzeStep()} data-testid="cluskit-trace-ai-analyze">
+     {analyzing?'AI 分析中…':aiDiag?'重新 AI 分析':'AI 分析原因'}
+    </Button>}
     {active.taskId&&<Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-worker-projection',active.taskId!)}>
      打开 Worker 实时投影
     </Button>}
    </div>
+   {analyzeError&&<p className="cluskit-trace-action-note" role="status">{analyzeError}</p>}
+   {aiDiag&&<div className="cluskit-trace-ai-card" role="region" aria-label="AI 报错分析结果" data-testid="cluskit-trace-ai-result">
+    <div className="cluskit-trace-ai-head">
+     <strong>{aiDiag.generatedBy==='error_analyst'?'AI 根因分析':'宿主事实摘要'}</strong>
+     <Tag tone={aiDiag.generatedBy==='error_analyst'?'info':'neutral'}>
+      {aiDiag.generatedBy==='error_analyst'?'error_analyst':'host_native'}
+     </Tag>
+    </div>
+    <p className="cluskit-dock-summary"><strong>摘要：</strong>{aiDiag.summary}</p>
+    <p className="cluskit-dock-summary"><strong>可能根因：</strong>{aiDiag.likelyCause}</p>
+    {aiDiag.evidenceItems.length>0&&<ul className="cluskit-dock-diagnostic-list">
+     {aiDiag.evidenceItems.map((ev,idx)=><li key={idx}>{ev}</li>)}
+    </ul>}
+    <p className="cluskit-dock-summary"><strong>建议下一步：</strong>{aiDiag.suggestedAction}</p>
+   </div>}
   </section>}
 
   <section className="cluskit-dock-box cluskit-trace-evidence">

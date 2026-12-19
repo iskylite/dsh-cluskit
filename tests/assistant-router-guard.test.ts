@@ -277,3 +277,20 @@ it('records one actual pi-ai HTTP send, guarded transport proof and Router charg
  expect(h.rows('SELECT decision,sequence,measurement_scope FROM rsi_transport_proofs')).toEqual([{decision:'armed',sequence:1,measurement_scope:'dsh-envelope'}])
  expect(h.rows('SELECT state FROM router_model_charges')).toEqual([{state:'known'}])
 },15000)
+
+it('does not block Router on model maxTokens > 131072 while keeping maxCalls=8 loop guard',async()=>{
+ const h=await fixture(),b=h.batch('发现节点')
+ const addWire=(idx:number,estimated:number,output:number)=>h.store.writeTx((tx:any)=>{
+  const sel='sel-'+idx,wire='wire-'+idx
+  tx.prepare('INSERT INTO rsi_context_selections VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+   sel,h.epoch.executionSessionId,1,idx,null,null,null,h.epoch.generation,'digest',
+   JSON.stringify({epochId:h.epoch.epochId,batchId:b.batchId,attemptId:b.attemptId}),
+   'selected',null,1000)
+  tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+   wire,sel,1,null,provider,model,'sha',25004,estimated,output,1000000,'admitted',null,1000)
+  h.router.reserveWireIn(tx,h.epoch,b.batchId,wire,estimated+output)
+ })
+ // 15745 + 393216 = 408961 > legacy hardcoded 131072 must be admitted.
+ for(let i=1;i<=8;i++)addWire(i,15745,393216)
+ expect(()=>addWire(9,100,100)).toThrow('router_budget_exhausted')
+})

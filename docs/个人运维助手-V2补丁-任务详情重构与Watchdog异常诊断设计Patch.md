@@ -1,5 +1,7 @@
 # 个人运维助手 V2 补丁：任务闭环、右侧栏详情重构、Watchdog 异常诊断与主区/A2UI 自适应设计 Patch
 
+> **最新增量补丁**：请结合 [《个人运维助手-V2补丁2-万卡规模容量、单任务闭环与交互统一设计Patch.md》](./个人运维助手-V2补丁2-万卡规模容量、单任务闭环与交互统一设计Patch.md)（AC81–AC96，万卡规模容量、MCP 超时做减法、全领域右栏 `⋯` 统一、单任务两阶段闭环与步骤详情分层渲染）一并执行。
+
 > **适用范围**：增量修订并覆盖 [《个人运维助手-V2架构与交互重构设计.md》](./个人运维助手-V2架构与交互重构设计.md) 中的发现与纳管建模（§2/§3）、主工作区与 Composer 布局（§4）、A2UI 表格响应式规范（§4.3）、任务状态与右侧栏任务详情（§10.1/§10.3）、Worker 运行时限制与报错链路（§3.4/§11）、模型策略配置（§6/§11）以及轨迹视图（§10.1），并同步升级/补齐 `docs/UI_V2/` 中的 7 张关键效果图。  
 > **核查基线**：已直接核对 DSH 宿主真实内核 [`agent-loop/src/agent.ts`](../third_party/deepseek-harness/packages/core/agent-loop/src/agent.ts)、[`session/src/types.ts`](../third_party/deepseek-harness/packages/core/session/src/types.ts)、[`agent/src/runtime-types.ts`](../third_party/deepseek-harness/packages/core/agent/src/runtime-types.ts)、[`InputBar.module.css`](../third_party/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css) 及本仓 `plugin-ops-ui` / `plugin-ops-store` 实际源码。
 
@@ -104,7 +106,7 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
    - 初筛命中疑似异常时自动唤起 **Watchdog Agent**（默认复用主助手轻量快速模型，独立于 Worker 并发槽，输入严格裁剪为直接遥测摘要 + 最近 6 条表面步骤，≤ 3K tokens，`maxTokens: 2048`、`reasoningEffort: 'low'`，超时 20s；无可用模型时按确定性规则直接降级判定）。
    - 输出强结构化 JSON（`verdict: healthy_slow | stalled | repetitive_loop`、`headline`、`detail`、`recommendedAction: wait | alert_only | abort_worker`）。
    - **处置与留痕**：
-     - 无论选择「**告警并中止**（默认）」还是「**仅告警提醒**」，立即 ① 写入原生「轨迹」（模块 `watchdog`，短徽章 `监控 WD`，见 [SVG 20](./UI_V2/20-troubleshooting-logs-overview-and-filters.svg)），② 实时推送至右侧栏任务详情第 2 段提醒卡（[SVG 27 状态 B](./UI_V2/27-rightbar-general-task-and-watchdog-diagnostics.svg)）及主对话状态提示；
+     - 无论选择「**仅告警提醒**（默认，Patch 2 修订）」还是「**告警并中止**」，立即 ① 写入原生「轨迹」（模块 `watchdog`，短徽章 `监控 WD`，见 [SVG 20](./UI_V2/20-troubleshooting-logs-overview-and-filters.svg)），② 实时推送至右侧栏任务详情第 2 段提醒卡（[SVG 27 状态 B](./UI_V2/27-rightbar-general-task-and-watchdog-diagnostics.svg)）及主对话状态提示；
      - 策略为「告警并中止」且判定 `abort_worker` 时，调用 DSH 原生取消原语：
        ```ts
        agent.cancel({ kind: 'hook', reason: `watchdog:${verdict}:${compactHeadline}` }, { keepInbox: true })
@@ -156,10 +158,10 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 | 1 | `router` | 主助手协调模型 | 必选（智能路由时） | 用户所选快速模型（推理关闭） | 推理强度 |
 | 2 | `worker` | 任务执行模型 | 必选 | 用户所选执行模型 | 推理强度（**不限步数/超时/Token**） |
 | 3 | `eval` | 评测与提炼模型 | 可选 | 复用 `worker` | — |
-| **4** | **`watchdog`** | **Watchdog 监控 Agent** | **默认启用（ON）** | **默认复用 `router`（可独立指定）** | ① 开关（默认开）<br>② 无输出静默阈值（默认 `90s`，可选 `60s / 90s / 180s / 300s`）<br>③ 异常处置方式（默认「告警并中止」，可选「仅告警提醒」） |
+| **4** | **`watchdog`** | **Watchdog 监控 Agent** | **默认启用（ON）** | **默认复用 `router`（可独立指定）** | ① 开关（默认开）<br>② 无输出静默阈值（默认 `90s`，可选 `60s / 90s / 180s / 300s`）<br>③ 异常处置方式（默认「仅告警提醒」，可选「告警并中止」） |
 | **5** | **`error_analyst`** | **AI Worker 报错分析 Agent** | **默认启用（ON）** | **默认复用 `router`（可独立指定）** | ① 开关（默认开）<br>② 固定「仅表面分析 · 无工具」 |
 
-**数据迁移（`050_watchdog_and_error_diagnostics.sql`）**：扩展策略持久化字段（`watchdog_enabled=1`, `watchdog_model_ref=NULL`, `watchdog_silent_sec=90`, `watchdog_action='abort'`, `error_analyst_enabled=1`, `error_analyst_model_ref=NULL`）；新增 `task_run_diagnostics` 与 `watchdog_events` 表供右侧栏详情与轨迹投影统一读取。
+**数据迁移（`050_watchdog_and_error_diagnostics.sql`）**：扩展策略持久化字段（`watchdog_enabled=1`, `watchdog_model_ref=NULL`, `watchdog_silent_sec=90`, `watchdog_action='alert_only'`, `error_analyst_enabled=1`, `error_analyst_model_ref=NULL`）；新增 `task_run_diagnostics` 与 `watchdog_events` 表供右侧栏详情与轨迹投影统一读取。
 
 ---
 
@@ -296,3 +298,33 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 4. **上下文与分片读取上限对齐**：`read` / `context` / `skill` / `readWorkerMaterial` 分片上限统一对齐至 `32768`（与 `workspace-io.ts` 一致）；`injectWorkingContext` 动态按窗口 `25%`（钳制 `16KB–64KB`）计算；`tokenBudget` 按可用窗口 `5%`（钳制 `1024–8192`）计算。
 5. **只读语义与审批透传**：保留 `task_runs.purpose = 'readonly_worker'` 数据库 `CHECK` 约束与展示兼容性，在 `run_deliveries` 载荷中新增 `effectivePermissionMode` 与 `hasApprovedAnswer` 表达真实授权态，并在 `capabilityPrompt` 中明确说明。
 6. **待答状态右栏布局**：新增 [SVG 30](./UI_V2/30-rightbar-task-detail-waiting-answer.svg)，确认顺序为「头部 + 两阶段进度条 → 执行单元与实时投影 → 待补充答复（琥珀焦点卡） → 执行调用摘要 → 底部折叠区（任务进程 / 技术审计）」。
+
+---
+
+## 十三、补充对齐记录：解除 Router `maxTokens` 硬预留拦截与「步骤详情」同步诊断
+
+### 13.1 根因复盘（`router_budget_exhausted` 误拦 + 误报）
+十二章已将输出 `maxTokens` 交由模型默认值，但 `RouterState.reserveWireIn` 仍残留旧版硬编码 `bounds.maxTokens = 131072` 的事前拦截。对比 DSH 原生（`0.3.0-rc.2`）：
+- `dsh-agent-loop`：`agent.options.maxTokens` 可选，不传时交由 adapter 默认值并记录 `adapterDefaults: { maxTokens: true }`。
+- `dsh-llm-pi-ai`：模型最大输出默认为 `DEFAULT_MAX_TOKENS = 128,000`，上游配置可显式声明更高值（例如 `393,216`）。
+- `dsh-compaction-basic`：`reservedCompletionTokens = header.config.maxTokens ?? defaultMaxTokens ?? 0`，仅用于计算 `contextWindow - reservedCompletionTokens - headroomTokens` 的窗口容量与自动压缩阈值，**不存在按 `maxTokens` 事前卡死单批 `131,072` 的硬预算拦截**。
+
+因此在旧实现中，只要模型显式声明 `maxTokens >= 128k`（例如 `393216`），即便输入仅 `15745` tokens 且 `contextWindow = 1000000`，`15745 + 393216 = 408961 > 131072` 也会在发往模型前触发 `router_budget_exhausted` 并以 `turn/end: aborted (hook)` 终止；同时 `assistant-router.ts` 仅读取 `reason.kind === 'error'`，导致真实原因被兜底覆盖为 `router_no_valid_proposal`。
+
+### 13.2 对齐设计决策（Router 与 Worker 一致）
+1. **不限制模型配置或请求中的 `maxTokens`**：尊重模型 `defaultMaxTokens`，不再要求用户修改 `settings.yaml` 中的 `maxTokens`。
+2. **Router 与 Worker 统一去除事前 Token 硬拦截**：
+   - `packages/plugin-ops-store/src/task-runs.ts`（Worker）已在此前移除 `token_limit` 事前硬拦截；
+   - `packages/plugin-ops-store/src/router-state.ts`（Router）同步移除 `bounds.maxTokens = 131072` 的事前总 token 硬比较，**仅保留 `bounds.maxCalls = 8` 作为单批防死循环保护**（与 `router_step_limit = 8` 对齐）；
+   - `router-manifest.ts` 与 `worker-manifest.ts` 继续负责 DSH 原生口径的 `contextWindow` 压力校验与自动轮转/压缩；
+   - `router_model_charges` / `run_model_charges` 继续记录 `reserved_tokens`（仅作审计与可观测）并在回合结束后按真实 `usage` 结算为 `known`（中断未确认时标记 `unknown`）。
+3. **边界说明**：若某上游模型自身声明的 `maxTokens` 接近或超过其 `contextWindow`（扣除 `headroomTokens` 后无可用消息空间），DSH 原生 `compaction-basic` 仍会报容量不足，需更换窗口更大的模型或由该模型提供方修正声明。
+
+### 13.3 报错透传与「步骤详情」同步对齐任务详情
+1. **拦截错误码零吞没**：`assistant-router.ts` 补充识别 `turn/end` 中 `reason.kind === 'aborted' && reason.reason.kind === 'hook'` 的白名单原因码（包括 `router_budget_exhausted` 等），并同步补齐 `router-rejection.ts`、`assistant-admission.ts`、`error-catalog.ts`、`trajectory-facts.ts` 的人话说明。
+2. **步骤详情回溯底层发送证据**：`trajectory-facts.ts` 关联 `rsi_wire_attempts` 与 `rsi_context_selections`，即使面对历史已落盘为 `router_no_valid_proposal` 的记录，也在「路由提案 · 未产生有效提案」和「未能处理」两条步骤详情中回显真实 `错误码`、`上层兜底码`、`脱敏入参摘要`（JSON）与 `原始报错`（如 `wire_attempt: blocked (...)` 与 `estimated_tokens` / `output_reservation` / `total_reserved` / `context_window`）。
+3. **步骤详情按需 AI 分析**：新增只读、零工具、20s 超时的 `cluskit.ui/analyzeActivityStep` RPC（`worker-error-analyst.ts` + `assistant-activity.ts` + `index.ts`），在 `trace-detail-tab.tsx` 红框「异常与报错详情」中提供 **「AI 分析原因」** 按钮（复用模型策略中的 `errorAnalyst`，不可用时回退宿主事实摘要），与任务详情能力保持一致。
+
+### 13.4 增量验收点
+- **AC79**：将 Router 绑定到 `contextWindow: 1000000`、`maxTokens: 393216` 的模型时，单次 `estimated_tokens + output_reservation > 131072` 的请求正常准入记账并发送，不再触发 `router_budget_exhausted`；单批调用次数达到 `8` 次时仍触发防循环保护。
+- **AC80**：打开历史或新产生的路由失败步骤详情（含「路由提案 · 未产生有效提案」与「未能处理」），可见真实错误码、脱敏入参摘要与底层发送诊断；点击 **「AI 分析原因」** 可就地输出结构化根因分析或明确回退摘要。

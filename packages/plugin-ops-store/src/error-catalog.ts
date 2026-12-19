@@ -64,7 +64,7 @@ export const opsErrorCatalog={
  router_batch_indeterminate:copy('消息发送中断','未能确认结果，系统没有自动重试。','请从原消息下方查看发送记录。'),
  stale_router_epoch:copy('请求已失效','助手会话或模型设置已变化。','请查看最新消息，确认是否需要重新发送。'),
  router_reference_drift:copy('查询依据已变化','已读取的任务、控制版本或查询成员不再与当前记录一致。','请重新查询当前记录后再决定。'),
- router_budget_exhausted:copy('本次处理已达上限','助手没有取得完整结果。','请查看发送记录，再决定是否重试。'),
+ router_budget_exhausted:copy('路由单批调用已达上限','本批路由请求的调用次数达到上限（或历史记录中预留 token 超过旧版单批上限），请求在发送前被本地拦截。','请精简或拆分问题后重试；如为历史记录，升级后已对齐原生 DSH 不再按 maxTokens 硬拦。'),
  router_attempt_not_unknown:copy('请求状态已变化','这次请求已经结束或无法继续操作。','请刷新消息记录。'),
  router_context_scope_denied:copy('查询引用不属于当前协调范围','来源、批次或对象关联不能支持这次读取。','请通过当前助手重新查询，使用返回的有效引用。'),
  router_query_validation_unavailable:copy('查询核验服务未就绪','当前宿主无法核验已保存查询的来源与版本。','请检查运行服务，原输入和查询证据会保留。'),

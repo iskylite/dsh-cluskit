@@ -19,6 +19,7 @@ it('explains only verified proposal violations without exposing model output',()
    expect(explain({kind:'query',querySnapshotId:'secret'})).toContain('之前请求')
    expect(explain(chat,chat)).toBe(rejectionText(null))
    expect(explain(chat)).not.toContain('secret')
+   expect(rejectionText('router_budget_exhausted')).toContain('maxTokens')
    expect(rejectionText('secret')).toContain('重试')
   }
  }finally{db.close()}
