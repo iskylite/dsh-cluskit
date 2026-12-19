@@ -138,6 +138,21 @@ export function assistantIdentity(home:string){
 export const testTask='M9 回环任务：核对作业'
 export const runningTask='M9 回环任务：资产只读核查'
 export const testJob='bench-m9-local-fixture'
+export async function openSessionActivities(page:Page,timeout=25_000){
+ const toggle=page.locator('button[data-session-panel-toggle]').first()
+ await expect(toggle).toBeVisible({timeout})
+ if((await toggle.getAttribute('aria-expanded'))!=='true')await toggle.click()
+ const activities=page.locator('[data-session-panel-activities="cluskit-activities"]')
+ await expect(activities).toBeVisible({timeout})
+ return activities
+}
+export async function openSessionTask(page:Page,title?:string,timeout=25_000){
+ const activities=await openSessionActivities(page,timeout)
+ const row=title?activities.locator('[data-activity-item]').filter({hasText:title}).first():activities.locator('[data-activity-item]').first()
+ await expect(row).toBeVisible({timeout})
+ await row.getByRole('button').first().click()
+ return page.locator('[data-sidebar-right-session]')
+}
 /** Arrange test-owned history with real storage APIs while the temporary
  * DSH host is stopped. Nothing here dispatches to a cluster or provider. */
 export async function fixtureHistory(home:string,sessionId:string,{quarantine=false}={}){

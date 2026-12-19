@@ -2,7 +2,7 @@ import {expect,test,type Page} from '@playwright/test'
 import {join} from 'node:path'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
-import {privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureTaskState} from './m9-support.ts'
+import {openSessionTask,privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureTaskState} from './m9-support.ts'
 const entry=(p:Page)=>p.getByTestId('cluskit-assistant-entry')
 const summary=(p:Page)=>p.getByTestId('cluskit-policy-summary')
 const policy=(p:Page)=>p.getByTestId('cluskit-policy')
@@ -41,17 +41,15 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
   }finally{db.close()}
   host=await startHost(profile)
   await openWithAuth(page,context,host,true);await assistant(page)
-  const todo=page.getByTestId('cluskit-todo-panel'),pane=page.locator('[data-sidebar-right-session]')
-  await todo.getByRole('button',{name:/^任务/u}).click()
-  await todo.getByRole('button',{name:/查看详情/u}).first().click()
-  const button=pane.getByRole('button',{name:'停止',exact:true}),modal=page.getByRole('dialog',{name:/停止任务：/u})
-  await expect(button).toBeVisible()
-  await expect(todo.getByRole('button',{name:/停止本地/u})).toHaveCount(0)
-  await pane.getByRole('tab',{name:'作业对账与锁',exact:true}).click()
-  await pane.getByRole('button',{name:'补充任务',exact:true}).click()
+  const pane=await openSessionTask(page,title)
+  const modal=page.getByRole('dialog',{name:/停止任务：/u})
+  const openMenu=()=>pane.getByRole('button',{name:'更多操作',exact:true})
+  await expect(openMenu()).toBeVisible()
+  await openMenu().click()
+  await page.getByRole('menuitem',{name:'补充任务信息',exact:true}).click()
   const draft=pane.getByRole('textbox',{name:'补充要求'})
   await draft.fill('保持为未发送草稿')
-  await pane.getByRole('tab',{name:'概览与阶段',exact:true}).click()
+  const openStop=async()=>{await openMenu().click();await page.getByRole('menuitem',{name:'停止任务',exact:true}).click()}
   const requests:object[]=[]
   let cancels=0
   page.on('request',r=>{if(r.url().endsWith('/cluskit.ui/cancelAction'))cancels++})
@@ -61,20 +59,21 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
    expect((await response.json()).result.ok).toBe(true)
    await route.abort('failed')
   })
-  const dismiss=modal.getByRole('button',{name:'取消',exact:true})
-  await button.click()
+  const dismiss=modal.getByRole('button',{name:'取消',exact:true}).first()
+  await openStop()
   await expect(dismiss).toBeFocused()
   await expect(modal).toContainText('停止后无法恢复')
   await page.keyboard.press('Escape')
   await expect(modal).toHaveCount(0);await expect(draft).toHaveValue('保持为未发送草稿')
-  await button.click();await dismiss.click();await expect(modal).toHaveCount(0)
+  await openStop();await dismiss.click();await expect(modal).toHaveCount(0)
   expect(requests).toHaveLength(0)
-  await button.click();await modal.getByRole('button',{name:'确认停止'}).click()
+  await openStop();await modal.getByRole('button',{name:'确认停止'}).click()
   await expect.poll(()=>fixtureTaskState(profile.home,taskId)).toEqual({task:{intent:'stop',revision:2},followups:[]})
   await expect(pane.getByText('本地已停止',{exact:true}).first()).toBeVisible()
   await expect(pane.getByText('远端待核对',{exact:true}).first()).toBeVisible()
   await expect(draft).toHaveCount(0)
-  await expect(button).toHaveCount(0)
+  await openMenu().click()
+  await expect(page.getByRole('menuitem',{name:'停止任务',exact:true})).toHaveCount(0)
   expect(cancels).toBe(0)
   expect(requests).toHaveLength(1)
   expect(JSON.stringify(requests)).toContain('expectedBindingRevision')

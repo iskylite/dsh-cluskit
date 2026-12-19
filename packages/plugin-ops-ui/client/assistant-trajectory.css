@@ -47,7 +47,7 @@
 }
 .cluskit-trajectory-events .cluskit-trajectory-row {
  display: grid;
- grid-template-columns: 62px 22px 76px minmax(0,1fr) minmax(62px,14%) 76px 16px;
+ grid-template-columns: 62px 22px minmax(72px,92px) minmax(0,1fr) minmax(62px,14%) 76px 16px;
  justify-items: start;
  text-align: start;
  line-height: inherit;
@@ -57,6 +57,13 @@
  height: auto;
  gap: 8px;
  white-space: normal;
+}
+.cluskit-trajectory-row > :nth-child(3) {
+ min-width: 0;
+ max-width: 100%;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ white-space: nowrap;
 }
 .cluskit-trajectory-events .cluskit-trajectory-row[aria-pressed=true] {
  background: color-mix(in srgb,var(--dsw-alias-state-business-primary) 8%,transparent);

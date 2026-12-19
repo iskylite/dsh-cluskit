@@ -4,7 +4,7 @@ import {writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 type RuntimeView={task:{taskId:string;revision:number;controlRevision:number;status:string};questions:{questionId:string;state:string;prompt:string}[];inputs:{inputId:string;mode:string;state:string;ownershipRevision:number;content:string}[]}
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
@@ -74,12 +74,10 @@ test('owner hands one unhandled task input back through the native panel and los
  let host:Awaited<ReturnType<typeof startHost>>|undefined
  const audit=<T,>(read:(db:DatabaseSync)=>T)=>{const db=new DatabaseSync(join(profile.home,'cluskit/ops.db'),{readOnly:true});try{return read(db)}finally{db.close()}}
  const openTask=async()=>{
-  const dock=page.getByTestId('cluskit-todo-panel')
-  await expect(dock).toBeVisible({timeout:25000})
-  const detail=dock.getByRole('button',{name:/查看详情/u}).first()
-  if(!await detail.isVisible())await dock.getByRole('button',{name:/^任务/u}).click()
-  await detail.click()
-  return page.getByTestId('cluskit-runtime-task')
+  await openSessionTask(page,'输入交回核查',25000)
+  const runtime=page.getByTestId('cluskit-runtime-task')
+  await expect(runtime).toBeVisible({timeout:25000})
+  return runtime
  }
  try{
   await new Promise<void>((resolve,reject)=>peer.once('error',reject).listen(0,'127.0.0.1',resolve))

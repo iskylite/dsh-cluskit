@@ -4,17 +4,47 @@ import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import type {Context} from '@deepseek-ai/cordis'
 export const modes=['staged_routing','single_model','deterministic_only'] as const
 export type PolicyMode=(typeof modes)[number]
-export interface PolicyView {mode:PolicyMode;router:string|null;worker:string|null;eval:string|null}
+export type WatchdogAction='alert_only'|'alert_and_abort'
+export interface PolicyView {
+ mode:PolicyMode
+ router:string|null
+ worker:string|null
+ eval:string|null
+ watchdogEnabled?:boolean
+ watchdog?:string|null
+ watchdogSilentSec?:number
+ watchdogAction?:WatchdogAction
+ errorAnalystEnabled?:boolean
+ errorAnalyst?:string|null
+}
+export type PolicyUpdateInput = Pick<PolicyView,'mode'|'router'|'worker'|'eval'> & Partial<Omit<PolicyView,'mode'|'router'|'worker'|'eval'>>
 export interface PolicyState {active:PolicyView;effectiveNext:PolicyView;revision:number}
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 const detailedPolicy='下回合详细模型策略'
 const activeId='cluskit-assistant-policy',nextId='cluskit-assistant-pending'
-const missing:PolicyView={mode:'staged_routing',router:null,worker:null,eval:null}
+const missing:PolicyView={
+ mode:'staged_routing',router:null,worker:null,eval:null,
+ watchdogEnabled:true,watchdog:null,watchdogSilentSec:90,watchdogAction:'alert_and_abort',
+ errorAnalystEnabled:true,errorAnalyst:null,
+}
 function view(row:ReturnType<ReturnType<Tx['prepare']>['get']>):PolicyView{
  if(!row)return {...missing}
  if(!modes.includes(row.mode as PolicyMode))throw Error('invalid_assistant_policy')
  const ref=(s:unknown)=>typeof s==='string'?s:null
- return {mode:row.mode as PolicyMode,router:ref(row.router_model_ref),worker:ref(row.worker_model_ref),eval:ref(row.eval_model_ref)}
+ const silent=Number(row.watchdog_silent_sec)
+ const action=row.watchdog_action==='alert_only'||row.watchdog_action==='alert_and_abort'?row.watchdog_action:'alert_and_abort'
+ return {
+  mode:row.mode as PolicyMode,
+  router:ref(row.router_model_ref),
+  worker:ref(row.worker_model_ref),
+  eval:ref(row.eval_model_ref),
+  watchdogEnabled:row.watchdog_enabled===undefined?true:Number(row.watchdog_enabled)!==0,
+  watchdog:ref(row.watchdog_model_ref),
+  watchdogSilentSec:Number.isSafeInteger(silent)&&silent>=15&&silent<=3600?silent:90,
+  watchdogAction:action,
+  errorAnalystEnabled:row.error_analyst_enabled===undefined?true:Number(row.error_analyst_enabled)!==0,
+  errorAnalyst:ref(row.error_analyst_model_ref),
+ }
 }
 const current=(tx:Tx)=>{
  const rows=tx.prepare('SELECT * FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 2').all()
@@ -37,23 +67,50 @@ export function unconfiguredRouterRevision(tx:Tx){
 export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  if(current(tx))return
  const route=model?encodeRoute(model):null
+ const initial:PolicyView={...missing,router:route,worker:route}
  tx.prepare('INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at) VALUES(?,?,?,?,?,?,1,1,?)')
  .run(activeId,'运维助手','staged_routing',route,route,null,now)
- recordPolicyRevisionIn(tx,1,{mode:'staged_routing',router:route,worker:route,eval:null},'初始化默认策略',now)
+ recordPolicyRevisionIn(tx,1,initial,'初始化默认策略',now)
 }
-export function recordPolicyRevisionIn(tx:Tx,revision:number,p:PolicyView,note:string,now:number){
- tx.prepare(`INSERT OR IGNORE INTO model_routing_policy_revisions(revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at)
-  VALUES(?,?,?,?,?,?,?)`).run(revision,p.mode,p.router,p.worker,p.eval,note,now)
+function normalizePolicy(p:PolicyUpdateInput,base:PolicyView=missing){
+ return {
+  mode:p.mode,
+  router:p.router,
+  worker:p.worker,
+  eval:p.eval,
+  watchdogEnabled:p.watchdogEnabled??base.watchdogEnabled??true,
+  watchdog:p.watchdog!==undefined?p.watchdog:(base.watchdog??null),
+  watchdogSilentSec:p.watchdogSilentSec??base.watchdogSilentSec??90,
+  watchdogAction:p.watchdogAction??base.watchdogAction??'alert_and_abort',
+  errorAnalystEnabled:p.errorAnalystEnabled??base.errorAnalystEnabled??true,
+  errorAnalyst:p.errorAnalyst!==undefined?p.errorAnalyst:(base.errorAnalyst??null),
+ }
+}
+export function recordPolicyRevisionIn(tx:Tx,revision:number,p:PolicyUpdateInput,note:string,now:number){
+ const full=normalizePolicy(p)
+ tx.prepare(`INSERT OR IGNORE INTO model_routing_policy_revisions(
+  revision,mode,router_model_ref,worker_model_ref,eval_model_ref,
+  watchdog_enabled,watchdog_model_ref,watchdog_silent_sec,watchdog_action,
+  error_analyst_enabled,error_analyst_model_ref,note,created_at)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  revision,full.mode,full.router,full.worker,full.eval,
+  full.watchdogEnabled?1:0,full.watchdog,full.watchdogSilentSec,full.watchdogAction,
+  full.errorAnalystEnabled?1:0,full.errorAnalyst,note,now,
+ )
 }
 export interface PolicyRevisionRow {revision:number;profile:PolicyView;note:string;createdAt:number}
 export function listPolicyHistoryIn(tx:Tx,limit=20):PolicyRevisionRow[]{
  const n=Math.max(1,Math.min(50,limit))
- return tx.prepare('SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at FROM model_routing_policy_revisions ORDER BY revision DESC LIMIT ?').all(n).map(r=>({
+ return tx.prepare(`SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,
+  watchdog_enabled,watchdog_model_ref,watchdog_silent_sec,watchdog_action,
+  error_analyst_enabled,error_analyst_model_ref,note,created_at FROM model_routing_policy_revisions ORDER BY revision DESC LIMIT ?`).all(n).map(r=>({
   revision:Number(r.revision),profile:view(r),note:String(r.note??''),createdAt:Number(r.created_at??0),
  }))
 }
 export function getPolicyRevisionIn(tx:Tx,rev:number):PolicyRevisionRow|null{
- const r=tx.prepare('SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,note,created_at FROM model_routing_policy_revisions WHERE revision=?').get(rev)
+ const r=tx.prepare(`SELECT revision,mode,router_model_ref,worker_model_ref,eval_model_ref,
+  watchdog_enabled,watchdog_model_ref,watchdog_silent_sec,watchdog_action,
+  error_analyst_enabled,error_analyst_model_ref,note,created_at FROM model_routing_policy_revisions WHERE revision=?`).get(rev)
  return r?{revision:Number(r.revision),profile:view(r),note:String(r.note??''),createdAt:Number(r.created_at??0)}:null
 }
 export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevision:number,now:number):PolicyState{
@@ -62,36 +119,56 @@ export function stagePolicy(tx:Tx,session:string,mode:PolicyMode,expectedRevisio
  const p=policyState(tx)
  if(p.revision!==expectedRevision)throw Error('model_policy_revision_conflict')
  if(p.effectiveNext.mode===mode)return p
- const {router,worker,eval:ev}=p.effectiveNext
+ const next=normalizePolicy({...p.effectiveNext,mode})
  const nextRevision=Math.max(1,p.revision)+1
- tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
- VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET mode=excluded.mode,router_model_ref=excluded.router_model_ref,
- worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
- .run(nextId,'下回合模型策略',mode,router,worker,ev,nextRevision,now)
- recordPolicyRevisionIn(tx,nextRevision,{mode,router,worker,eval:ev},'快捷切换策略模式',now)
+ tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,
+  watchdog_enabled,watchdog_model_ref,watchdog_silent_sec,watchdog_action,error_analyst_enabled,error_analyst_model_ref,
+  is_active_assistant,revision,updated_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET mode=excluded.mode,router_model_ref=excluded.router_model_ref,
+ worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,
+ watchdog_enabled=excluded.watchdog_enabled,watchdog_model_ref=excluded.watchdog_model_ref,watchdog_silent_sec=excluded.watchdog_silent_sec,
+ watchdog_action=excluded.watchdog_action,error_analyst_enabled=excluded.error_analyst_enabled,error_analyst_model_ref=excluded.error_analyst_model_ref,
+ revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
+ .run(nextId,'下回合模型策略',next.mode,next.router,next.worker,next.eval,
+  next.watchdogEnabled?1:0,next.watchdog,next.watchdogSilentSec,next.watchdogAction,next.errorAnalystEnabled?1:0,next.errorAnalyst,nextRevision,now)
+ recordPolicyRevisionIn(tx,nextRevision,next,'快捷切换策略模式',now)
  return policyState(tx)
 }
 /** Full settings save stages one atomically fenced profile. It never rewrites an active turn. */
-export function stageDetailedPolicy(tx:Tx,requested:PolicyView,expectedRevision:number,now:number,note='设置保存模型策略'):PolicyState{
+export function stageDetailedPolicy(tx:Tx,requested:PolicyUpdateInput,expectedRevision:number,now:number,note='设置保存模型策略'):PolicyState{
  assertNotQuarantined(tx)
  const p=policyState(tx)
  if(p.revision!==expectedRevision)throw Error('model_policy_revision_conflict')
  if(!modes.includes(requested.mode))throw Error('invalid_assistant_policy')
- const {mode,router,worker,eval:ev}=requested
- for(const ref of [router,worker,ev])decodeRoute(ref)
+ const next=normalizePolicy(requested,p.effectiveNext)
+ const prev=normalizePolicy(p.effectiveNext)
+ if(!Number.isSafeInteger(next.watchdogSilentSec)||next.watchdogSilentSec<15||next.watchdogSilentSec>3600)throw Error('invalid_assistant_policy')
+ if(next.watchdogAction!=='alert_only'&&next.watchdogAction!=='alert_and_abort')throw Error('invalid_assistant_policy')
+ for(const ref of [next.router,next.worker,next.eval,next.watchdog,next.errorAnalyst])decodeRoute(ref)
  const pending=staged(tx)
  const evalRow=tx.prepare('SELECT provider,model,reasoning_effort FROM rsi_eval_policy WHERE singleton=1').get()
- const selection=decodeRoute(ev)
+ const selection=decodeRoute(next.eval)
  const evalChanged=(evalRow?.provider??null)!==(selection?.provider??null)||
   (evalRow?.model??null)!==(selection?.model??null)||(evalRow?.reasoning_effort??null)!==(selection?.reasoningEffort??null)
- if(p.effectiveNext.mode===mode&&p.effectiveNext.router===router&&p.effectiveNext.worker===worker&&p.effectiveNext.eval===ev&&
-    (!evalChanged||pending?.display_name===detailedPolicy))return p
+ const sameProfile=
+  prev.mode===next.mode&&prev.router===next.router&&prev.worker===next.worker&&prev.eval===next.eval&&
+  prev.watchdogEnabled===next.watchdogEnabled&&prev.watchdog===next.watchdog&&
+  prev.watchdogSilentSec===next.watchdogSilentSec&&prev.watchdogAction===next.watchdogAction&&
+  prev.errorAnalystEnabled===next.errorAnalystEnabled&&prev.errorAnalyst===next.errorAnalyst
+ if(sameProfile&&(!evalChanged||pending?.display_name===detailedPolicy))return p
  const nextRevision=Math.max(1,p.revision)+1
- tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,is_active_assistant,revision,updated_at)
- VALUES(?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET display_name=excluded.display_name,mode=excluded.mode,router_model_ref=excluded.router_model_ref,
- worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
- .run(nextId,detailedPolicy,mode,router,worker,ev,nextRevision,now)
- recordPolicyRevisionIn(tx,nextRevision,{mode,router,worker,eval:ev},note,now)
+ tx.prepare(`INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,eval_model_ref,
+  watchdog_enabled,watchdog_model_ref,watchdog_silent_sec,watchdog_action,error_analyst_enabled,error_analyst_model_ref,
+  is_active_assistant,revision,updated_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(policy_id) DO UPDATE SET display_name=excluded.display_name,mode=excluded.mode,router_model_ref=excluded.router_model_ref,
+ worker_model_ref=excluded.worker_model_ref,eval_model_ref=excluded.eval_model_ref,
+ watchdog_enabled=excluded.watchdog_enabled,watchdog_model_ref=excluded.watchdog_model_ref,watchdog_silent_sec=excluded.watchdog_silent_sec,
+ watchdog_action=excluded.watchdog_action,error_analyst_enabled=excluded.error_analyst_enabled,error_analyst_model_ref=excluded.error_analyst_model_ref,
+ revision=excluded.revision,updated_at=excluded.updated_at WHERE is_active_assistant=0`)
+ .run(nextId,detailedPolicy,next.mode,next.router,next.worker,next.eval,
+  next.watchdogEnabled?1:0,next.watchdog,next.watchdogSilentSec,next.watchdogAction,next.errorAnalystEnabled?1:0,next.errorAnalyst,
+  nextRevision,now)
+ recordPolicyRevisionIn(tx,nextRevision,next,note,now)
  return policyState(tx)
 }
 export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:ModelSelection|undefined,now:number){
@@ -114,8 +191,12 @@ function promotePendingIn(tx:Tx,now:number){
  const active=current(tx)!,pending=staged(tx)
  if(pending){
   if(Number(pending.revision)<=Number(active.revision))throw Error('model_policy_revision_conflict')
-  tx.prepare('UPDATE model_routing_policies SET mode=?,router_model_ref=?,worker_model_ref=?,eval_model_ref=?,revision=?,updated_at=? WHERE policy_id=? AND is_active_assistant=1')
-   .run(pending.mode!,pending.router_model_ref!,pending.worker_model_ref!,pending.eval_model_ref!,pending.revision!,now,active.policy_id!)
+  tx.prepare(`UPDATE model_routing_policies SET mode=?,router_model_ref=?,worker_model_ref=?,eval_model_ref=?,
+   watchdog_enabled=?,watchdog_model_ref=?,watchdog_silent_sec=?,watchdog_action=?,
+   error_analyst_enabled=?,error_analyst_model_ref=?,revision=?,updated_at=? WHERE policy_id=? AND is_active_assistant=1`)
+   .run(pending.mode!,pending.router_model_ref!,pending.worker_model_ref!,pending.eval_model_ref!,
+    pending.watchdog_enabled??1,pending.watchdog_model_ref??null,pending.watchdog_silent_sec??90,pending.watchdog_action??'alert_and_abort',
+    pending.error_analyst_enabled??1,pending.error_analyst_model_ref??null,pending.revision!,now,active.policy_id!)
   if(pending.display_name===detailedPolicy){
    const selected=decodeRoute(typeof pending.eval_model_ref==='string'?pending.eval_model_ref:null)
    const values=[selected?.provider??null,selected?.model??null,selected?.reasoningEffort??null]

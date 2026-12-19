@@ -54,7 +54,10 @@ it('owner reconciles only the displayed publication after explicit native confir
  let rev=0
  const enter=async()=>{
   await act(async()=>root.render(createElement(DockMatterPage,{key:++rev,b})))
-  await click(el('[role=tab]','回执与文件'))
+  const tech=Array.from(page.querySelectorAll('[data-disclosure-row]')).find((x:any)=>x.textContent?.includes('技术信息与历史审计')) as HTMLElement
+  await click(tech)
+  const rec=Array.from(page.querySelectorAll('[data-disclosure-row]')).find((x:any)=>x.textContent?.includes('回执与产出文件')) as HTMLElement
+  await click(rec)
  }
  try{
   await enter()

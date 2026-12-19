@@ -6,9 +6,12 @@
   min-width:0;
 }
 .cluskit-trajectory-filters .cluskit-trajectory-views {
-  flex:1 1 186px;
-  max-width:240px;
+  flex:0 0 auto;
+  max-width:100%;
   min-width:0;
+}
+.cluskit-trajectory-filters .cluskit-trajectory-views [role="tab"] {
+  white-space:nowrap;
 }
 .cluskit-trajectory-filters .cluskit-trajectory-choice {
   min-width:0;

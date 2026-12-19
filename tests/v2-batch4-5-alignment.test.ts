@@ -27,7 +27,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
   for(const tool of ['cluskit_ledger_query_assets','cluskit_ledger_query_config','cluskit_ledger_query_topology','cluskit_ops_list_recent_tasks'])expect(mcpHost).toContain(tool)
   expect(mcpHost+read('packages/plugin-ops-mcp/src/gateway.ts')).toContain('clus_domains')
   const policy=client('settings-policy.tsx')
-  for(const text of ['1. 主助手协调模型','2. 任务执行模型','3. 评测与提炼模型','并发槽位与预算控制'])expect(policy).toContain(text)
+  for(const text of ['1. 主助手协调模型','2. 任务执行模型','3. 评测与提炼模型','4. Watchdog 监控模型','5. 报错分析模型','并发槽位与预算控制'])expect(policy).toContain(text)
   const tpl=client('settings-templates.tsx')
   for(const text of ['runc_case_list','runc_exec(dry_run=true)','performanceBaseline','配置与固件基线','性能基准与 runc 容器算例'])expect(tpl).toContain(text)
   const backup=client('settings-backup.tsx')
@@ -36,7 +36,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
 
  it('aligns unified resource ledger, in-conversation template and ledger diff cards',()=>{
   const ledger=client('resource-ledger-tab.tsx')
-  for(const text of ['+ 手工录入','发现新设备','发给运维助手','批量绑模板','批量重采','导出 CSV','切维护','概览与基线','操作与变更','故障与压测','任务与轨迹','实时只读检查','免调试入在役','标杆建基线 ›','在轨迹中筛选','双来源槽位冲突','cluster_scope'])expect(ledger).toContain(text)
+  for(const text of ['手工录入','发现新设备','发给运维助手','批量绑模板','批量重采','导出 CSV','切维护','概览与基线','操作与变更','故障与压测','任务与轨迹','实时只读检查','免调试入在役','标杆建基线 ›','在轨迹中筛选','双来源槽位冲突','cluster_scope'])expect(ledger).toContain(text)
   const intake=read('packages/plugin-ops-ui/src/assistant-intake-cards.ts')
   expect(intake).toContain('intake.template_diff')
   expect(intake).toContain('intake.ledger_field_diff')
@@ -70,7 +70,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
   const filters=client('assistant-trajectory-filters.tsx')
   for(const text of ['时间：','任务：','来源：','模块：','状态：','清除时间筛选','今天','完成','已选'])expect(filters).toContain(text)
   const trace=client('trace-detail-tab.tsx')
-  for(const text of ['cluskit-trace-stderr','重试此步骤','右侧终端开 SOL','检查连接设置'])expect(trace).toContain(text)
+  for(const text of ['cluskit-trace-stderr','重试任务','在对话中继续排查','终端排查 SOL','检查连接设置'])expect(trace).toContain(text)
  })
 
  it('synchronizes the design doc backup spec, AC range and inline threshold',()=>{
@@ -82,6 +82,6 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
   expect(doc).toContain('AC01–AC65')
   expect(doc).toContain('DEFAULT_INLINE_THRESHOLD = 12')
   const svgs=readdirSync('docs/UI_V2').filter(name=>/^\d{2}-.*\.svg$/u.test(name))
-  expect(svgs).toHaveLength(26)
+  expect(svgs).toHaveLength(29)
  })
 })

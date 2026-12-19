@@ -1,4 +1,4 @@
-export const activityModules=['user','assistant','timer','external','router','runtime','worker','tool','mcp'] as const
+export const activityModules=['user','assistant','timer','external','router','runtime','worker','tool','mcp','watchdog','analyst'] as const
 export const activitySources=['user','schedule','external','system','unknown'] as const
 export const activityStatuses=['registered','triggered','accepted','proposed','waiting','running','dispatched','received','partial','verified','unknown','failed','cancelled','replied','observed','completed'] as const
 export type ActivityModule=typeof activityModules[number]
@@ -7,6 +7,7 @@ export type ActivityStatus=typeof activityStatuses[number]
 export type AssistantActivityFilter={
  from?:number;to?:number;taskId?:string;unlinked?:boolean;scheduleId?:string;batchId?:string
  source?:ActivitySource;module?:ActivityModule;status?:ActivityStatus;search?:string;view?:'all'|'pending'|'exception'
+ hideModelUsage?:boolean
 }
 export type AssistantActivityQuery={sessionId:string;filter?:AssistantActivityFilter;before?:string;after?:string;selectedId?:string}
 export type AssistantActivityDetail={label:string;value:string}

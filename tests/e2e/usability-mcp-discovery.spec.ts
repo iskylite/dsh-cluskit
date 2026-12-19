@@ -10,7 +10,7 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {DatabaseSync} from 'node:sqlite'
-import {openWithAuth,privateProfile} from './m9-support.ts'
+import {openSessionTask,openWithAuth,privateProfile} from './m9-support.ts'
 import {invoke,openAssistant} from './m10-support.ts'
 import {arrangeG7Assistant,g7Credential,startG7Host} from './m12-g7-support.ts'
 
@@ -102,7 +102,7 @@ test('Stage 3: Router delegation, explicit owner-reviewed source, sealed third-p
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:（Worker）)?(?:：|$)/}),/deepseek-flash|Local discovery test/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -231,7 +231,7 @@ for(const outcome of ['receipt-close','batch','batch-text-search','batch-text-st
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/deepseek-flash|Local discovery test/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:（Worker）)?(?:：|$)/}),/deepseek-flash|Local discovery test/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')
@@ -284,25 +284,22 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   expect(query("SELECT json_extract(raw_text,'$.decisions[0].intents[0].reply') AS reply FROM router_proposals")).toEqual([{reply:proposed}])
   await expect.poll(()=>peer.calls.map(call=>call.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
   expect(peer.calls[0]!.tools.filter(t=>t.startsWith('mcp__'))).toEqual([])
-  expect(peer.calls[1]!.tools.filter(t=>t.startsWith('mcp__')).map(t=>t.split('__').at(-1)).sort()).toEqual(['discover','scan_hosts','task_status','task_stream'])
+  // V2 §2 L96/L144: deterministic specialist domains filter MCP tools strictly to domainTag===domain + shared_base.
+  expect(peer.calls[1]!.tools.filter(t=>t.startsWith('mcp__')).map(t=>t.split('__').at(-1)).sort()).toEqual(['discover'])
   expect(peer.calls.flatMap(c=>c.tools).filter(t=>t.startsWith('ops_propose_discovery'))).toEqual([])
   expect(query('SELECT title FROM tasks')).toEqual([{title:'synthetic 只读发现'}])
 
   phase='owner opens the existing reviewed task in the asset ledger'
-  const todo=page.getByTestId('cluskit-todo-panel')
-  const fold=todo.getByRole('button').filter({hasText:/任务|事项/u}).first()
-  if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
-  await todo.getByRole('button',{name:'查看详情：synthetic 只读发现',exact:true}).click()
-  const right=page.locator('[data-sidebar-right-session]')
+  const right=await openSessionTask(page,'synthetic 只读发现',20_000)
   if(outcome==='missing-plan'||outcome==='timer-off'||outcome==='timer-on'||outcome==='batch-replaced'||outcome==='batch-missing'||outcome==='batch-version'){
    if(batch)await expect(right.getByText(outcome==='batch-version'?/版本不符/u:/目标不符/u)).toBeVisible()
    await expect(right.getByText(/没有匹配的计划/u)).toBeVisible()
-   await expect(right.getByRole('button',{name:'核对发现计划'})).toHaveCount(0)
+   await expect(right.getByRole('button',{name:'查看候选与拓扑 ›'})).toHaveCount(0)
    expect(query('SELECT lease_id FROM discovery_scan_leases')).toEqual([])
    expect(await readFile(wire,'utf8')).toBe('')
    return
   }
-  await right.getByRole('button',{name:'核对发现计划'}).click({timeout:10000})
+  await right.getByRole('button',{name:'查看候选与拓扑 ›'}).click({timeout:10000})
   const ledger=right.locator('[data-cluskit-dock-tab="cluskit-asset-topology"]')
   await expect(ledger).toContainText('第 1 版 · 本机第三方盘点（连接版本 1） · '+details)
   const scan=ledger.getByRole('button',{name:'发起一次即时发现'})
@@ -521,8 +518,7 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
     ON p.projection_id=d.projection_id AND p.message_id=d.message_id AND p.session_id=d.display_session_id
     WHERE p.kind='reply' AND p.content LIKE '%请验收本次发现报告。%' AND p.projected_at IS NOT NULL AND d.projected_at IS NOT NULL`)).toEqual([{n:1}])
    expect(query('SELECT decision FROM task_acceptances')).toEqual([])
-   if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
-   await todo.getByRole('button',{name:'查看详情：synthetic 只读发现',exact:true}).click()
+   await openSessionTask(page,'synthetic 只读发现')
    await expect(right.getByRole('button',{name:'提交答复'})).toHaveCount(0)
    await right.getByRole('button',{name:'验收这份报告'}).click({timeout:10_000})
    await expect.poll(()=>query('SELECT status,status_reason FROM tasks')).toEqual([{status:'completed',status_reason:'accepted'}])

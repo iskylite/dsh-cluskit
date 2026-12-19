@@ -15,18 +15,18 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { TaskFlowView } from '@cluskit/plugin-ops-store'
 import type { TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
-import {taskName,failedTask, AssistantStore, UiCallError, assistantOnly, watchDisplayRetirement, retryAssistantOpen, taskLabel, waitForProjection } from './model.ts'
+import {AssistantStore, UiCallError, assistantOnly, watchDisplayRetirement, retryAssistantOpen, waitForProjection } from './model.ts'
 import {installNewSessionNavigation} from './session-navigation.tsx'
 import {installAssistantMenu} from './assistant-menu.ts'
 import {installSettings} from './settings.tsx'
 import {PolicyPicker} from './policy-picker.tsx'
-import {HomeSuggestions,referenceTask,registerAssistantAssetTrigger,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
+import {HomeSuggestions,registerAssistantAssetTrigger,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
 import {toolEligibility,type ConnectionRow} from './settings-mcp-model.ts'
 import {mountAssistantFrame,assistantTitle,type AssistantComposerEntry} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
-import {TaskCaption,TaskActivities} from './assistant-activities.tsx'
+import {buildSessionActivityItems,TaskFlowActivityContent,TaskActivityItemActions} from './assistant-activities.tsx'
 import {installDock} from './dock.tsx'
-import {Button,IconFlatListOutlineRegular,IconChevronUpOutlineRegular,IconChevronDownOutlineRegular,IconAgentPresetOutlineRegular,IconChecklistOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconFlatListOutlineRegular,IconAgentPresetOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {installBusinessCards} from './biz-cards.tsx'
 import {RelayControl,relayLink,type RelayMethod} from './relay.ts'
 import {RelaySwitch} from './relay-switch.tsx'
@@ -196,93 +196,70 @@ function Policy({store,call}:Shared){
  return <PolicyPicker state={active} disabled={disabled} pending={inflight}
   error={error} onDismissError={()=>setError(null)} onSelect={mode=>{void select(mode)}} onConfigure={()=>goSettings('policy')}/>
 }
-// The host TodoDock reads session.todos and hides empty lists. Reuse its UI
-// primitives without duplicating the persisted task projection in the session.
-const taskDots={green:'done',amber:'warning',blue:'ongoing',red:'error',gray:'idle'} as const
-function TaskDock({store,locator}:Shared){
- const s=useData(store),[expand,setExpand]=useState(false),[message,setMessage]=useState<string|null>(null)
- const dock=useRef<HTMLElement>(null)
+// Headless locate bridge without rendering a redundant TodoPanel above the composer.
+function TaskLocateListener({store,locator}:Shared){
+ const s=useData(store)
  const items=s.data?.items??[]
- const rows=items.filter(task=>!failedTask(task)&&!task.onceResult&&!(task.status==='completed'&&(task.accepted||task.reason==='accepted'))).map(task=>({task,badge:taskLabel(task)}))
- const done=rows.filter(row=>row.badge.tone==='green'&&!row.task.accepted).length
- const active=rows.filter(row=>row.badge.tone==='blue').length
- const pending=rows.filter(row=>row.badge.tone==='gray'&&row.task.status!=='cancelled'&&row.task.controlIntent!=='stop').length
- const progress=[done&&`${done} 已完成`,active&&`${active} 进行中`,pending&&`${pending} 待处理`]
- const extra=new Map<string,number>()
- for(const {task,badge} of rows){
-  if(badge.tone==='amber'||badge.tone==='red'||(badge.tone==='gray'&&(task.status==='cancelled'||task.controlIntent==='stop'))){
-   const label=badge.secondary??badge.text
-   extra.set(label,(extra.get(label)??0)+1)
-  }
- }
- const summaryText=[...progress,...Array.from(extra,([label,n])=>`${n} ${label}`)].filter(Boolean).join(' · ')
  useEffect(()=>{
   const locate=(event:Event)=>{
    const e=event as CustomEvent<{sessionId?:string;taskId?:string}>
    if(!assistantOnly(s)||e.detail?.sessionId!==s.current)return
    const task=items.find(t=>t.id===e.detail.taskId)
    if(!task)return
-   setMessage(locator.locate(task,null)?null:'原始消息未在当前视图中。')
+   locator.locate(task,null)
    event.preventDefault()
   }
   window.addEventListener('cluskit-ui:task-locate',locate)
   return ()=>window.removeEventListener('cluskit-ui:task-locate',locate)
  },[s,items,locator])
- if(!assistantOnly(s)||!rows.length||!s.current)return null
- const sessionId=s.current
- const details=(task:TaskItem)=>setMessage(openTaskDetail(task,sessionId)?null:'暂时无法打开右栏详情。')
- return <section ref={dock} aria-label="任务" className="cluskit-todo" data-expanded={expand} data-testid="cluskit-todo-panel" data-cluskit-session-ui>
-  <Button size="sm" className="cluskit-todo-toggle" aria-expanded={expand} onClick={()=>setExpand(v=>!v)}>
-   <span className="cluskit-todo-glyph" aria-hidden><IconChecklistOutlineRegular/></span>
-   <span className="cluskit-todo-title">任务</span>
-   <span className="cluskit-todo-progress">{summaryText}</span>
-   <span className="cluskit-todo-glyph" aria-hidden>{expand?<IconChevronDownOutlineRegular/>:<IconChevronUpOutlineRegular/>}</span>
-  </Button>
-  {expand&&<ul className="cluskit-task-list">{rows.map(({task,badge})=>
-   <li key={task.id} className="cluskit-task-row">
-    <span className="cluskit-todo-glyph" role="img" aria-label={badge.text}><StateDot state={taskDots[badge.tone]}/></span>
-    <Button size="sm" className="cluskit-task-name" title={taskName(task)} aria-label={'查看详情：'+taskName(task)} onClick={()=>details(task)}><TaskCaption task={task}/></Button>
-    {badge.secondary&&<Tag tone="warning">{badge.secondary}</Tag>}
-    <Button size="sm" className="cluskit-task-link" aria-label="引用续办" disabled={s.phase!=='ready'||s.data?.recovery.quarantined}
-     onClick={()=>setMessage(referenceTask(sessionId,task.id)?null:'输入区暂不可用。')}>@ 续办</Button>
-    <Button size="sm" className="cluskit-task-link" aria-label="定位原消息"
-     onClick={()=>setMessage(locator.locate(task,dock.current)?null:'原始消息未在当前视图中。')}>定位</Button>
-    <Button size="sm" className="cluskit-task-link cluskit-task-detail"
-     onClick={()=>details(task)}>查看详情 ›</Button>
-   </li>
-  )}</ul>}
-  {message&&<p role="status" className="cluskit-feedback">{message}</p>}
- </section>
+ return null
 }
-function AssistantActivitiesSection({sessionId,store,call,dismissOverlay}:{sessionId:string;store:AssistantStore;call:Call;dismissOverlay:()=>void}){
+const EMPTY_FLOWS:TaskFlowView[]=[]
+class FlowFeed {
+ private flowsBySession=new Map<string,TaskFlowView[]>()
+ private inflight=new Set<string>()
+ private readonly listeners=new Set<()=>void>()
+ constructor(private readonly call:Call){}
+ snapshot=(sessionId:string):TaskFlowView[]=>this.flowsBySession.get(sessionId)??EMPTY_FLOWS
+ subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener)}}
+ refresh(sessionId:string){
+  if(!sessionId||this.inflight.has(sessionId))return
+  this.inflight.add(sessionId)
+  void this.call<TaskFlowView[]>('listTaskFlows',{sessionId}).then(list=>{
+   const next=Array.isArray(list)?list:[]
+   const prev=this.flowsBySession.get(sessionId)
+   if(prev&&JSON.stringify(prev)===JSON.stringify(next))return
+   this.flowsBySession.set(sessionId,next)
+   for(const listener of this.listeners)listener()
+  }).catch(()=>{}).finally(()=>{this.inflight.delete(sessionId)})
+ }
+}
+function useFlows(feed:FlowFeed,sessionId:string){
+ const snap=useCallback(()=>feed.snapshot(sessionId),[feed,sessionId])
+ return useSyncExternalStore(feed.subscribe,snap,snap)
+}
+function AssistantActivitySlotScope({sessionId,itemId,store,feed,call,dismissOverlay,mode}:{
+ sessionId:string;itemId:string;store:AssistantStore;feed:FlowFeed;call:Call;dismissOverlay?:()=>void;mode:'content'|'actions'
+}){
  const s=useData(store)
- const [flows,setFlows]=useState<TaskFlowView[]>([])
- const loadFlows=useCallback(()=>{
-  if(!sessionId)return
-  void call<TaskFlowView[]>('listTaskFlows',{sessionId}).then(list=>{
-   setFlows(Array.isArray(list)?list:[])
-  }).catch(()=>{})
- },[call,sessionId])
- useEffect(()=>{
-  if(store.snapshot().current===sessionId)store.refresh()
-  loadFlows()
- },[sessionId,store,loadFlows])
+ const flows=useFlows(feed,sessionId)
  if(!assistantOnly(s)||s.current!==sessionId)return null
  const items=s.data?.items??[]
- if(!items.length&&!flows.length)return null
- return <TaskActivities items={items} flows={flows} sessionId={sessionId} open={task=>{
-  if(!openTaskDetail(task,sessionId))return false
-  dismissOverlay()
-  return true
- }} openProjection={taskId=>{
+ const openTask=(task:TaskItem)=>openTaskDetail(task,sessionId)
+ const openProjection=(taskId:string)=>{
   window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId,taskId},cancelable:true}))
-  dismissOverlay()
- }} onFlowAction={async(action,flowId)=>{
-  const rpcMethod=action==='pause'?'pauseTaskFlow':action==='resume'?'resumeTaskFlow':'cancelTaskFlow'
-  await call(rpcMethod,{flowId})
-  loadFlows()
-  store.refresh()
- }}/>
+ }
+ if(mode==='actions'){
+  return <TaskActivityItemActions itemId={itemId} items={items} flows={flows} openTask={openTask}
+   openProjection={openProjection} dismissOverlay={dismissOverlay??(()=>{})}/>
+ }
+ return <TaskFlowActivityContent itemId={itemId} items={items} flows={flows} openTask={openTask}
+  openProjection={openProjection} onFlowAction={async(action,flowId)=>{
+   const rpcMethod=action==='pause'?'pauseTaskFlow':action==='resume'?'resumeTaskFlow':'cancelTaskFlow'
+   await call(rpcMethod,{flowId})
+   feed.refresh(sessionId)
+   store.refresh()
+  }}/>
 }
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
  interface SessionReferenceSourceMap { cluskitPanel:unknown }
@@ -293,6 +270,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   'cluskit.conversation.composer.bar':SlotMap['conversation.composer.bar']
   'cluskit.rightbar':SlotMap['rightbar.session']
   'cluskit.conversation.session.panel.activity.icon':SlotMap['conversation.session.panel.activity.icon']
+  'cluskit.conversation.session.panel.section.actions':SlotMap['conversation.session.panel.section.actions']
+  'cluskit.conversation.session.panel.activity.item.content':SlotMap['conversation.session.panel.activity.item.content']
+  'cluskit.conversation.session.panel.activity.item.actions':SlotMap['conversation.session.panel.activity.item.actions']
   'cluskit.conversation.session.header.actions':SlotMap['conversation.session.header.actions']
  }
 }
@@ -362,7 +342,7 @@ export function apply(ctx:Context){
     <div className="cluskit-composer-stack" data-cluskit-session-ui>
      {hero&&<div className="cluskit-composer-heading"><IconAgentPresetOutlineRegular size={28}/>{assistantTitle}</div>}
      <Recovery {...shared}/>
-     <TaskDock {...shared}/>
+     <TaskLocateListener {...shared}/>
      {renderSlot('cluskit.conversation.composer.bar',{variant:hero?'hero':'composer',occurrence:'main'})}
     </div>
    </HomeSuggestions.Provider>
@@ -453,45 +433,69 @@ export function apply(ctx:Context){
  slots.inject('main',()=>slots.register({name:'main',key:PANEL,
   children:{'cluskit.conversation':{kind:'single',scope:'session'},'cluskit.rightbar':{kind:'single',scope:'session'}},
  },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/>))
- // The native toggle owns the activity lifecycle, glow, tooltip and accessible
- // name. Report a single uncounted signal; the section below owns the rows.
+ // Reuse DSH native SessionPanel ActivitySection + SessionPanelToggle island.
  const idle:readonly SessionPanelActivityItem[]=[]
- let cachedKey=''
- let cachedItems:readonly SessionPanelActivityItem[]=idle
- const activeItemsFor=(runningCount:number,pendingCount:number):readonly SessionPanelActivityItem[]=>{
-  const totalRunning=Math.max(0,runningCount),totalPending=Math.max(0,pendingCount)
-  if(totalRunning+totalPending===0)return idle
-  const key=totalRunning+':'+totalPending
-  if(key===cachedKey)return cachedItems
-  const list:SessionPanelActivityItem[]=[]
-  for(let i=0;i<totalRunning;i++)list.push({id:'task-run-'+i,text:'进行中',status:'running'})
-  for(let i=0;i<totalPending;i++)list.push({id:'task-wait-'+i,text:'待确认',status:'attention'})
-  cachedKey=key;cachedItems=list
-  return list
+ const flowFeed=new FlowFeed(call)
+ const onCancelFlow=async(sessionId:string,flowId:string):Promise<boolean>=>{
+  try{
+   await call('cancelTaskFlow',{flowId})
+   flowFeed.refresh(sessionId)
+   store.refresh()
+   return true
+  }catch{
+   return false
+  }
  }
  ctx.effect(()=>ctx.sessionPanelActivities.register({
-  id:'cluskit-activities',title:()=> '任务',order:20,
-  observe:sessionId=>({subscribe:store.subscribe,getSnapshot:()=>{
-   const s=store.snapshot()
-   if(s.current!==sessionId||!assistantOnly(s))return idle
-   const counts=s.data?.counts
-   return activeItemsFor(counts?.running??0,counts?.pending??0)
-  }}),
- }),'cluskit: assistant task indicator')
+  id:'cluskit-activities',title:()=>'任务',order:20,
+  observe:sessionId=>{
+   let lastData:UiState|null|undefined
+   let lastFlows:TaskFlowView[]|undefined
+   let cached:readonly SessionPanelActivityItem[]=idle
+   const refreshIfNeeded=()=>{
+    const s=store.snapshot()
+    if(s.current===sessionId&&assistantOnly(s))flowFeed.refresh(sessionId)
+   }
+   return {
+    getSnapshot:()=>{
+     const s=store.snapshot()
+     if(s.current!==sessionId||!assistantOnly(s))return idle
+     const flows=flowFeed.snapshot(sessionId)
+     if(s.data!==lastData||flows!==lastFlows){
+      lastData=s.data
+      lastFlows=flows
+      cached=buildSessionActivityItems(s.data?.items??[],flows,{
+       openTask:task=>{openTaskDetail(task,sessionId)},
+       onCancelFlow:flowId=>onCancelFlow(sessionId,flowId),
+      })
+     }
+     return cached
+    },
+    subscribe:listener=>{
+     refreshIfNeeded()
+     const offStore=store.subscribe(()=>{refreshIfNeeded();listener()})
+     const offFlows=flowFeed.subscribe(listener)
+     return ()=>{offStore();offFlows()}
+    },
+   }
+  },
+ }),'cluskit: native session-panel activities')
  slots.inject('cluskit.conversation.session.panel.activity.icon',()=>slots.register({
   name:'cluskit.conversation.session.panel.activity.icon',key:'cluskit-activities',
  },()=> <span className="cluskit-task-glyph"><IconFlatListOutlineRegular size={16}/><span className="cluskit-task-dot"/></span>))
-
- slots.inject('conversation.session.panel.section',()=>slots.register({
-  name:'conversation.session.panel.section',id:'cluskit-activities',label:'任务',order:20,
- },({sessionId,dismissOverlay})=><AssistantActivitiesSection sessionId={sessionId} store={store} call={call} dismissOverlay={dismissOverlay}/>))
- slots.inject('conversation.session.panel.section.actions',()=>slots.register({
-  name:'conversation.session.panel.section.actions',key:'cluskit-activities',
+ slots.inject('cluskit.conversation.session.panel.section.actions',()=>slots.register({
+  name:'cluskit.conversation.session.panel.section.actions',key:'cluskit-activities',
  },({sessionId})=>{
   const s=useData(store)
   if(!assistantOnly(s)||s.current!==sessionId||!s.data?.counts)return null
   const {running,pending}=s.data.counts
   return <span className="cluskit-activity-counts">{[running&&running+' 进行中',pending&&pending+' 待确认'].filter(Boolean).join(' · ')}</span>
  }))
+ slots.inject('cluskit.conversation.session.panel.activity.item.content',()=>slots.register({
+  name:'cluskit.conversation.session.panel.activity.item.content',key:'cluskit-activities',
+ },({sessionId,itemId})=><AssistantActivitySlotScope sessionId={sessionId} itemId={itemId} store={store} feed={flowFeed} call={call} mode="content"/>))
+ slots.inject('cluskit.conversation.session.panel.activity.item.actions',()=>slots.register({
+  name:'cluskit.conversation.session.panel.activity.item.actions',key:'cluskit-activities',
+ },({sessionId,itemId,dismissOverlay})=><AssistantActivitySlotScope sessionId={sessionId} itemId={itemId} store={store} feed={flowFeed} call={call} dismissOverlay={dismissOverlay} mode="actions"/>))
 }
 export default {inject,apply}

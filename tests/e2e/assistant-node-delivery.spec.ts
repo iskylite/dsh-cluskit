@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {awaitNativeWorkspace} from './m11-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
 
@@ -135,7 +135,6 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   checks.push({phase:'real node identity and fresh public observations, no POD',assets})
   const profile=await rpc('cluskit.bench/manageProfileDraft',{profileId:'node-delivery-hpl',name:'单节点隔离HPL协议基线',requestKey:'node-delivery-profile',spec:{steps:[{id:'hpl',dependsOn:[],mandatory:true,verification:'auto_verifiable',parserVersion:'cluskit-hpl-v1',scopeKind:'node',nodeCount:1,deviceCount:0,concurrency:1,args:{benchmark:'hpl',protocol:'ssh',mode:'single',percent:0.01},metrics:{Rmax:{unit:'TFLOPS',min:0.005}},weight:1,acceptanceEvidenceTtlMs:300000}]}})
   await rpc('cluskit.bench/publishProfile',{draftId:profile.draftId,expectedRevision:profile.revision,requestKey:'node-delivery-profile-publish'})
-  const todo=page.getByTestId('cluskit-todo-panel')
   await router.configure(page)
   phase='native node benchmark input → operator capability review, not work approval'
   const prompt='请在 isolated-delivery-node 上预演并运行 单节点隔离HPL协议基线，先让我核对资源。'
@@ -151,7 +150,6 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   await expect(card.getByRole('button',{name:'批准并启动这组基准动作',exact:true})).toBeVisible()
   expect(table('action_owner_commands')).toMatchObject([{issuer_kind:'input',input_id:saved.inputId,quote:prompt,span_start:0,span_end:prompt.length}])
   expect(table('ops_operations')).toEqual([]);expect(table('physical_holds')).toEqual([])
-  const taskToggle=todo.getByRole('button',{name:/^任务/u});if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
   await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}));await screenshot('node-benchmark-preview.png')
   await card.getByRole('checkbox',{name:'我已核对目标与影响，确认执行以上破坏性基准动作'}).check()
   expect(table('ops_operations')).toEqual([]);expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(c=>c.name==='bench_run')).toEqual([])
@@ -167,10 +165,8 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   const calls=await jsonLines(join(witness.tasks,'bench-calls.jsonl')),starts=calls.filter(c=>c.name==='bench_run');expect(starts).toHaveLength(1);expect(starts[0]!.args).toMatchObject({nodes:'192.0.2.25',sync:false,idempotency_key:operation.requestKey})
   expect(calls.filter(c=>c.name==='task_status'&&c.args.idempotency_key===operation.requestKey).every(c=>c.args.task_id===undefined&&c.args.tool==='bench_run')).toBe(true)
   const openTask=async(requireActions=true)=>{
-   if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
    const name='isolated-delivery-node · 单节点隔离HPL协议基线'
-   const detail=todo.getByRole('button',{name:'查看详情：'+name,exact:true})
-   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   await openSessionTask(page,name,15000)
    const panel=page.getByRole('region',{name:'任务详情',exact:true})
    await expect(panel).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
    await expect(panel.getByRole('heading',{name,exact:true})).toBeVisible()
@@ -206,12 +202,11 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
   expect(table('pod_deliveries')).toEqual(rows)
   checks.push({phase,saved,operation,reservation,coverage,original,deliveryRequest,preview,wrongScope,delivery,acceptedEnvelope,acceptedView,replay,duplicate,deliveryRow:rows[0]})
   await expect(deliverySummary).toContainText('已处理')
-  if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
   await deliverySummary.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}));await screenshot('node-native-ledger-accepted-service-unknown.png')
   phase='refresh preserves original node receipt and forbids fake service activation'
   await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();await openTask()
   await expect(page.getByRole('button',{name:'授权并预演本次基准',exact:true})).toHaveCount(0)
-  await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click();const detail=page.getByRole('region',{name:'任务详情',exact:true})
+  const detail=page.getByRole('region',{name:'任务详情',exact:true})
   await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible();await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)
   await screenshot('node-reloaded-original-coverage-service-unknown.png')
   phase='native serving modal fails closed without reviewed probes'
@@ -257,7 +252,6 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
    host=await startHost(p,router.env);await openWithAuth(page,context,host,false)
    expect(assistantIdentity(p.home)).toBe(sessionId)
    await page.getByRole('button',{name:'运维助手',exact:true}).click();await openTask(false)
-   await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
    phase='native B06 preview, two approvals and independent finalization'
    await detail.getByRole('button',{name:'实际服务交付',exact:true}).click()
    await serving.getByRole('button',{name:/^已审核服务方案/u}).click()
@@ -279,7 +273,6 @@ for(const exerciseServing of [false,true])test(exerciseServing?'native serving a
    expect(audit(db=>db.prepare("SELECT stage FROM pod_deliveries").get()?.stage)).toBe('accepted')
    expect(audit(db=>db.prepare("SELECT count(*) AS n FROM physical_holds WHERE released_at IS NULL").get()?.n)).toBe(1)
    await openTask(false)
-   await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
    await detail.getByRole('button',{name:'实际服务交付',exact:true}).click()
    await serving.getByRole('button',{name:'确认完成交付',exact:true}).click()
    await expect.poll(()=>audit(db=>db.prepare("SELECT stage FROM pod_deliveries").get()?.stage)).toBe('activated')

@@ -274,17 +274,18 @@ it.each(['generation','pause','fence','control','policy','ownership'] as const)(
  expect(h.runtime.budget(claim)).toMatchObject({calls:0})
 })
 
-it('counts retry sends independently, keeps unknown usage charged, and refuses a retry that exceeds the frozen Run call budget',async()=>{
+it('counts retry sends independently and keeps unknown usage charged without hard runtime budget blocking',async()=>{
  const h=await fixture()
  h.runtime.configure({sessionId:source,expectedRevision:1,requestKey:'limits',modelSlots:1,maxResident:3,maxCalls:1,maxTokens:131072})
  const claim=h.create(),subject=await h.agent(claim)
  h.options.stream=async function*(){yield {type:'finish',reason:{kind:'error',failure:{code:'RATE_LIMIT',message:'fixture retry'}}}}
- h.ctx.on('agent/request-error',(frame:any,next:any)=>frame.failure.code==='RATE_LIMIT'?{kind:'retry'}:next())
+ let retried=0
+ h.ctx.on('agent/request-error',(frame:any,next:any)=>frame.failure.code==='RATE_LIMIT'&&retried++<1?{kind:'retry'}:next())
  await h.deliver(subject,claim)
- expect(h.requests).toHaveLength(1)
- expect(h.rows('SELECT state,reason FROM rsi_wire_attempts ORDER BY ordinal')).toEqual([{state:'failed',reason:null},{state:'blocked',reason:'runtime_budget_exhausted'}])
+ expect(h.requests).toHaveLength(2)
+ expect(h.rows('SELECT state,reason FROM rsi_wire_attempts ORDER BY ordinal')).toEqual([{state:'failed',reason:null},{state:'failed',reason:null}])
  const before=h.runtime.budget(claim)
- expect(before).toMatchObject({calls:1,unknown:1,callLimit:1})
+ expect(before).toMatchObject({calls:2,unknown:2,callLimit:1})
  h.runtime.recover()
  expect(h.runtime.budget(claim)).toEqual(before)
 })

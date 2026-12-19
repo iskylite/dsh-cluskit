@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {OpsDatabase} from '../../packages/plugin-ops-store/src/db.ts'
 import {TaskControl} from '../../packages/plugin-ops-store/src/control.ts'
-import {openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {invoke,openAssistant} from './m10-support.ts'
 import {arrangeG7Assistant} from './m12-g7-support.ts'
 
@@ -54,11 +54,12 @@ test('owner can download a frozen 10 MiB artifact from the native receipt panel'
    const baseline=snapshot()
    expect(baseline).toEqual({accepted:1,published:1,operations:1})
    expect(guard.prepare('SELECT kind,provider_id FROM ops_operations').all()).toEqual([{kind:'publication',provider_id:'rsi:local-workspace'}])
-   const dock=page.getByTestId('cluskit-todo-panel')
-   const toggle=dock.getByRole('button').filter({hasText:/任务|事项/u}).first()
-   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-   await dock.getByRole('listitem').filter({hasText:label}).getByRole('button',{name:/查看详情/u}).first().click()
-   const right=page.locator('[data-sidebar-right-session]')
+   // DSH host keeps SessionPanelToggle disabled while data-content-phase="hero"; open the task pane directly via dock-open.
+   await page.evaluate(({sid,taskId})=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:sid,taskId,kind:'cluskit-matter-detail'},cancelable:true})),{sid:sessionId,taskId})
+   const right=page.locator('[data-sidebar-right-session][data-sidebar-right-open="true"]')
+   await expect(right.getByTestId('cluskit-matter-detail-v2')).toBeVisible({timeout:15000})
+   await right.getByRole('button',{name:'技术信息与历史审计',exact:true}).click()
+   await right.getByRole('button',{name:/回执与产出文件/u}).click()
    await right.getByText('预览已验收原件',{exact:true}).click()
    const raw=right.locator('pre.cluskit-dock-original')
    await expect(raw).toBeVisible()

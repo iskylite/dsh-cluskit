@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {mkdir,writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,nativeComposer,newNativeSession,openSessionActivities,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {invoke} from './m10-support.ts'
 import {captureChat,streamEvidenceDir,streamSource} from './assistant-stream-source.ts'
 
@@ -439,10 +439,11 @@ test.describe('same-title tasks',()=>{
   const state=await invoke<{items:{id:string;title:string;titleOrdinal?:number}[]}>(page,'cluskit.ui/state',{sessionId})
   const target=state.items.find(t=>t.titleOrdinal===2)!
   expect(target.title).toBe('同名核对')
-  const todo=page.getByTestId('cluskit-todo-panel')
-  await todo.getByRole('button',{name:/^任务/}).click()
-  for(const n of [1,2])await expect(todo.getByRole('button',{name:'查看详情：同名核对 · '+n,exact:true})).toBeVisible()
-  await todo.getByRole('button',{name:/^任务/}).click()
+  const activities=await openSessionActivities(page)
+  const flowRow=activities.locator('[data-activity-item]').first()
+  if(await activities.locator('[data-activity-item]').filter({hasText:'同名核对 · 1'}).count()===0)await flowRow.getByRole('button').first().click()
+  for(const n of [1,2])await expect(activities.getByRole('button',{name:'查看详情：同名核对 · '+n,exact:true})).toBeVisible()
+  await page.locator('button[data-session-panel-toggle]').first().click()
   const draft=page.locator('.cluskit-composer [data-composer-input][contenteditable="true"]')
   await draft.focus()
   await page.keyboard.type('@')
@@ -511,11 +512,14 @@ simulated('native tail spacing survives draft, history, task dock and reopen',as
  await atTail('history-return')
  await draft.clear()
  await send(page,pair)
- const toggle=page.locator('.cluskit-todo-toggle')
+ const toggle=page.locator('button[data-session-panel-toggle]').first()
  await expect(toggle).toBeVisible({timeout:15000})
  await settled('任务回执','已生成任务。')
+ await expect(page.locator('.cluskit-bubble').filter({hasText:'已创建任务'})).toHaveCount(2,{timeout:10000})
+ await expect(page.getByText('正在核对消息来源')).toHaveCount(0,{timeout:10000})
  await atTail('task-dock')
  await toggle.click()
+ await expect(page.getByText('正在核对消息来源')).toHaveCount(0,{timeout:10000})
  await atTail('task-dock-toggled')
  await page.setViewportSize({width:1280,height:820})
  await page.reload({waitUntil:'domcontentloaded'})
@@ -569,7 +573,7 @@ test('fast-triage router automatically dispatches concurrent chat workers and ta
  // Also dispatch two tasks immediately while chat worker 1 is still streaming!
  await send(page,pair)
  await expect.poll(()=>peer.calls).toEqual(['并发问题一','并发问题二',pair])
- await expect(page.locator('.cluskit-todo-toggle')).toBeVisible({timeout:15000})
+ await expect(page.locator('button[data-session-panel-toggle]').first()).toBeVisible({timeout:15000})
  await expect(firstBubble).toHaveAttribute('data-status','streaming')
  // Verify anchored ordering: user1 -> bubble1 -> user2 -> bubble2 -> pair.
  const sequence=()=>page.locator('[data-chat-flow] [data-chat-flow-kind="user"], [data-chat-flow] .cluskit-bubble').evaluateAll(els=>els.map(e=>e.textContent?.slice(0,48)??''))
@@ -592,7 +596,7 @@ test('fast-triage router automatically dispatches concurrent chat workers and ta
 test('concurrent workers stream summary deltas per task into chat bubbles and rightbar task detail',async({page,app},info)=>{
  const {peer,rows}=app
  await send(page,pair)
- await expect(page.locator('.cluskit-todo-toggle')).toBeVisible({timeout:15000})
+ await expect(page.locator('button[data-session-panel-toggle]').first()).toBeVisible({timeout:15000})
  const streamA=await peer.startWorkerStream(assignments[0]!,'{"requestKey":"stream-a","kind":"ready","summary":"甲组流式进度：')
  streamA.push('CPU 负载平稳。')
  const streamB=await peer.startWorkerStream(assignments[1]!,'{"requestKey":"stream-b","kind":"ready","summary":"乙组流式进度：')
@@ -604,8 +608,12 @@ test('concurrent workers stream summary deltas per task into chat bubbles and ri
  await expect(bubbleA).toContainText('CPU 负载平稳。')
  await expect(bubbleB).toContainText('内存占用正常。')
  // Open rightbar task detail for assignment A and verify live task-scoped streaming card.
- await page.locator('.cluskit-todo-toggle').click()
- await page.getByRole('button',{name:'查看详情：'+assignments[0]}).click()
+ const activities=await openSessionActivities(page)
+ const nodeButton=activities.getByRole('button',{name:'查看详情：'+assignments[0],exact:true})
+ if(!await nodeButton.isVisible().catch(()=>false)){
+  await activities.locator('[data-activity-item]').first().getByRole('button').first().click()
+ }
+ await nodeButton.click()
  const detailCard=page.getByTestId('cluskit-task-live-stream')
  await expect(detailCard).toContainText('甲组流式进度：CPU 负载平稳。',{timeout:15000})
  await expect(detailCard).not.toContainText('乙组流式进度')

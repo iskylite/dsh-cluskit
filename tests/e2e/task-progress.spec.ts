@@ -1,7 +1,7 @@
 import {expect,test} from '@playwright/test'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
-import {privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureHistory,runningTask,testTask,testJob} from './m9-support.ts'
+import {openSessionTask,privateProfile,startHost,openWithAuth,seedAssistantPreboot,fixtureHistory,runningTask,testTask,testJob} from './m9-support.ts'
 
 test('任务进程只读已选事项的真实时间记录，支持键盘切换和空记录',async({page,context},info)=>{
  const profile=await privateProfile()
@@ -24,12 +24,9 @@ test('任务进程只读已选事项的真实时间记录，支持键盘切换�
   await openWithAuth(page,context,host,true)
   await expect(toggle).toHaveCount(0)
   await entry.click()
-  const dock=page.getByTestId('cluskit-todo-panel'),details=page.locator('[data-sidebar-right-session]')
+  const details=page.locator('[data-sidebar-right-session]')
   const select=async(title:string)=>{
-   const expand=dock.getByRole('button',{name:/^任务/u})
-   await expect(expand).toBeVisible()
-   if(await expand.getAttribute('aria-expanded')==='false')await expand.click()
-   await dock.getByRole('button',{name:'查看详情：'+title,exact:true}).click()
+   await openSessionTask(page,title)
    await expect(details.getByRole('heading',{name:title,exact:true})).toBeVisible()
    await expect(toggle).toHaveAttribute('aria-expanded','false')
   }
@@ -53,12 +50,12 @@ test('任务进程只读已选事项的真实时间记录，支持键盘切换�
   await toggle.click()
   await expect(flow).toBeVisible()
   await page.setViewportSize({width:1280,height:820})
-  await details.getByRole('tab',{name:'回执与文件',exact:true}).click()
+  await details.getByRole('button',{name:'技术信息与历史审计',exact:true}).click()
+  await details.getByRole('button',{name:/回执与产出文件/u}).click()
   const accepted=details.getByRole('listitem').filter({hasText:'远端作业回执'}).filter({hasText:'已受理'})
   await expect(accepted).toHaveCount(1)
   await expect(details.getByText('已验收',{exact:true})).toHaveCount(0)
   await page.screenshot({path:info.outputPath('remote-accepted.png')})
-  await details.getByRole('tab',{name:'概览与阶段',exact:true}).click()
   await select(runningTask)
   await toggle.click()
   await expect(details.getByText('暂无带时间的进程记录。')).toBeVisible()

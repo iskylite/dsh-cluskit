@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto'
-import {assertAssistantDisplayIn,assertTaskAssistantIn,discoveryScope,draftDescription,type OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,deriveTaskDisplayState,discoveryScope,draftDescription,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
 import {discoveryHint,onceResultIn} from './dock-discovery.ts'
@@ -265,7 +265,8 @@ export class DockDataService{
     .filter((ref):ref is string=>typeof ref==='string'&&ref.length>0))
    const hasExternalOperations=!!tx.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND kind!='publication' LIMIT 1").get(q.taskId)
    const created=when(r.created_at)
-   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...discovery?{discovery}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   const displayState=deriveTaskDisplayState(tx,q.taskId)
+   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

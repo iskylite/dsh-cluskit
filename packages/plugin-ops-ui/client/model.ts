@@ -104,19 +104,28 @@ export function failedTask(t:TaskItem){
 }
 export function failureSummary(summary:string){
  const text=summary.trim()
- if(text.includes('runtime_budget_exhausted'))return '本次执行已达到任务预算，请缩小范围或调整预算后重试。'
- const phase=/^Worker 未完成本次认知段（(admission|workspace|session_lookup|agent_setup|delivery|turn)）/.exec(text)?.[1]
+ if(!text)return '未能完成本次执行，请检查执行记录。'
+ const phase=/^Worker (?:未完成本次认知段|异常终止)（(admission|workspace|session_lookup|agent_setup|delivery|turn)）/.exec(text)?.[1]
  const stages:Record<string,string>={admission:'任务准入',workspace:'准备工作区',session_lookup:'读取会话',agent_setup:'初始化执行环境',delivery:'投递输入',turn:'执行请求'}
  if(phase)return stages[phase]+'时发生错误，本次执行未完成。'
- if(!text||text.length>400||/密钥|口令|密码|令牌|凭据|私钥|secret|token|pass(?:word|wd)|credential|access.?key|sk-|(?:\d{1,3}\.){3}\d{1,3}|authorization|bearer|cookie|api.?key|[a-z0-9_-]{24}|[\/\\{}=]|[\p{Cc}\p{Cf}]/iu.test(text))return '未能完成本次执行，报告缺少可安全展示的说明。'
- return text
+ if(/[\p{Cc}\p{Cf}]/u.test(text))return '未能完成本次执行，报告包含不可安全展示的控制字符。'
+ const redacted=text
+  .replace(/(?:bearer\s+|(?:password|passwd|token|api[_-]?key|secret|credential|access.?key)\s*[:=]\s*)[^\s,;]+/giu,'[已脱敏]')
+  .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g,'[已脱敏]')
+ return redacted.slice(0,2000)
 }
 export function taskLabel(t:TaskItem):TaskLabel {
- if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
  if(t.controlIntent==='stop'){
   const pending=t.children.some(c=>c.kind==='operation'&&c.remoteJobId&&['unknown','awaiting_confirmation','dispatched','remote_running','running','queued','accepted'].includes(c.status))
   return {text:t.status==='cancelled'?'本地已停止':'正在停止',tone:'gray',...pending?{secondary:'远端待核对' as const}:{}}
  }
+ if(t.displayState){
+  const s=t.displayState
+  const base:TaskLabel={text:s.badgeText,tone:s.tone}
+  if(s.pendingAction)base.secondary='待确认'
+  return base
+ }
+ if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
  if(t.status==='cancelled')return {text:'已取消',tone:'gray'}
  if(t.reason==='reconciliation_required'&&!(t.status==='waiting_user'&&t.controlIntent==='pause'))return {text:'待核对',tone:'amber'}
  if(t.controlIntent==='pause'){

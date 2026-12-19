@@ -1,8 +1,9 @@
 import {useState} from 'react'
-import {Button,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconTerminalOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconTerminalOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import type {SessionPanelActivityItem,SessionPanelActivityItemStatus} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {TaskChild,TaskItem} from '../src/contract.ts'
-import {taskName,failedTask,childLabel,taskLabel} from './model.ts'
+import {taskName,failedTask,failureSummary,childLabel,taskLabel} from './model.ts'
 import {compactRef,flowStatusZh,nodeStatusZh,patternZh} from './plain-labels.ts'
 import './assistant-activities.css'
 
@@ -20,6 +21,8 @@ const workerStates:Record<string,string>={
  queued:'排队中',running:'运行中',waiting:'等待中',result_pending:'提交结果中',
  completed:'已完成',failed:'未能处理',interrupted:'已中断',cancelled:'已取消',
 }
+const toneDots={green:'done',amber:'warning',blue:'ongoing',red:'error',gray:'idle'} as const
+
 function lifecycle(child:TaskChild){
  const at=(ms:number)=>new Date(ms).toLocaleTimeString()
  return [child.startedAt&&'开始 '+at(child.startedAt),child.endedAt&&'结束 '+at(child.endedAt)].filter(Boolean).join(' · ')
@@ -56,6 +59,220 @@ export function TaskExecutors({task,sessionId,openProjection}:{task:TaskItem;ses
   })}
  </ul>
 }
+
+export function partitionSessionTasks(items:TaskItem[],flows:TaskFlowView[]){
+ const activeFlows=flows.filter(f=>!['completed','cancelled'].includes(f.status))
+ // Only tasks currently rendered inside activeFlows are omitted from standaloneItems;
+ // any non-terminal task belonging to an ended/stale flow remains visible in `standaloneItems`.
+ const activeFlowTaskIds=new Set(activeFlows.flatMap(f=>f.nodes.map(n=>n.taskId).filter((x):x is string=>Boolean(x))))
+ const standaloneItems=items.filter(t=>!activeFlowTaskIds.has(t.id))
+ return {activeFlows,standaloneItems}
+}
+
+function flowActivityStatus(status:string):SessionPanelActivityItemStatus{
+ if(status==='waiting_user'||status==='blocked_upstream')return 'attention'
+ if(status==='running')return 'running'
+ if(status==='paused'||status==='pending'||status==='queued')return 'waiting'
+ if(status==='completed')return 'done'
+ if(status==='cancelled')return 'canceled'
+ return 'failed'
+}
+
+function taskActivityStatus(task:TaskItem):SessionPanelActivityItemStatus{
+ if(task.status==='completed')return 'done'
+ if(task.status==='cancelled')return 'canceled'
+ if(task.reason==='reconciliation_required'&&!(task.status==='waiting_user'&&task.controlIntent==='pause'))return 'attention'
+ if(task.controlIntent==='pause')return task.status==='waiting_user'?'attention':'waiting'
+ if(task.status==='waiting_user')return 'attention'
+ if(failedTask(task)||task.status==='interrupted')return 'failed'
+ if(task.reason==='queued'||task.reason==='waiting_dependencies')return 'waiting'
+ return 'running'
+}
+
+function taskProgressLabel(task:TaskItem):string|undefined{
+ const p=task.progress
+ if(!p)return undefined
+ if(p.kind==='incident')return `${p.step}/5`
+ return `${Math.floor(100*p.completed/p.total)}%`
+}
+
+/**
+ * Project assistant TaskFlows and standalone Tasks into DSH-native
+ * `SessionPanelActivityItem` entries for `sessionPanelActivities` and
+ * `ActivitySection`.
+ */
+export function buildSessionActivityItems(
+ items:TaskItem[],
+ flows:TaskFlowView[],
+ opts:{
+  openTask:(task:TaskItem)=>void
+  onCancelFlow?:(flowId:string)=>Promise<boolean>
+ },
+):readonly SessionPanelActivityItem[]{
+ const {activeFlows,standaloneItems}=partitionSessionTasks(items,flows)
+ const flowRows:SessionPanelActivityItem[]=activeFlows.map(flow=>{
+  const fst=flowStatusZh(flow.status)
+  const doneCount=flow.nodes.filter(n=>n.status==='completed'||n.status==='skipped').length
+  const nodeSummary=flow.nodes.slice(0,4).map((node,idx)=>`Worker-${idx+1} · ${node.title}（${nodeStatusZh(node.status).text}）`)
+  return {
+   id:'flow:'+flow.flowId,
+   status:flowActivityStatus(flow.status),
+   text:flow.title,
+   time:`${doneCount}/${flow.nodes.length}`,
+   action:{kind:'expand'},
+   ...(opts.onCancelFlow?{onStop:()=>opts.onCancelFlow!(flow.flowId)}:{}),
+   details:{
+    title:flow.title,
+    statusText:fst.text,
+    description:[`${patternZh(flow.pattern)} · ${doneCount}/${flow.nodes.length} 节点`,...nodeSummary],
+   },
+  }
+ })
+ const taskRows:SessionPanelActivityItem[]=standaloneItems.map(task=>{
+  const status=taskActivityStatus(task)
+  const badge=taskLabel(task)
+  const measure=taskProgressLabel(task)
+  const hint=task.progress?.kind==='incident'?'处置步骤 '+measure:task.progress?.kind==='benchmark'?
+   '已完成 '+task.progress.completed+'/'+task.progress.total+' 个测项':undefined
+  const workerLine=task.worker?'Worker Agent · '+(workerStates[task.worker.state]??'未知'):undefined
+  const childLines=task.children.slice(0,4).map(child=>
+   (child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label)+' · '+childLabel(child).text)
+  const summaryLine=task.worker?.summary
+   ?(status==='failed'?failureSummary(task.worker.summary):task.worker.summary)
+   :undefined
+  const description=[workerLine,hint,...childLines,summaryLine].filter((line):line is string=>Boolean(line))
+  return {
+   id:'task:'+task.id,
+   status,
+   text:taskName(task),
+   time:status==='running'||status==='done'||status==='failed'||status==='canceled'
+    ?task.updatedAt
+    :(measure??badge.secondary??null),
+   action:{kind:'goto',onClick:()=>opts.openTask(task)},
+   details:{
+    title:taskName(task),
+    statusText:badge.secondary?`${badge.text} · ${badge.secondary}`:badge.text,
+    ...(description.length?{description}:{}),
+   },
+  }
+ })
+ return [...flowRows,...taskRows]
+}
+
+/**
+ * Native `conversation.session.panel.activity.item.content` drawer rendered
+ * when a TaskFlow activity row is expanded inside DSH `ActivitySection`.
+ */
+export function TaskFlowActivityContent({
+ itemId,items,flows,openTask,openProjection,onFlowAction,
+}:{
+ itemId:string
+ items:TaskItem[]
+ flows:TaskFlowView[]
+ openTask:(task:TaskItem)=>boolean
+ openProjection:(taskId:string)=>void
+ onFlowAction:(action:'pause'|'resume'|'cancel',flowId:string)=>void|Promise<void>
+}){
+ const [failed,setFailed]=useState(false)
+ if(!itemId.startsWith('flow:'))return null
+ const flowId=itemId.slice('flow:'.length)
+ const flow=flows.find(f=>f.flowId===flowId)
+ if(!flow)return null
+ const byId=new Map(items.map(t=>[t.id,t]))
+ const primaryTask=flow.nodes.map(n=>n.taskId?byId.get(n.taskId):undefined).find((t):t is TaskItem=>Boolean(t))
+ return <div className="cluskit-flow-drawer" data-cluskit-flow-drawer={flow.flowId}>
+  <ul className="cluskit-flow-nodes" aria-label="编排执行树">
+   {flow.nodes.map((node,idx)=>{
+    const ns=nodeStatusZh(node.status)
+    const linkedTask=node.taskId?byId.get(node.taskId):undefined
+    const deps=flow.edges.filter(e=>e.toNodeKey===node.nodeKey).map(e=>flow.nodes.findIndex(x=>x.nodeKey===e.fromNodeKey)+1).filter(x=>x>0)
+    const rowTitle=`Worker-${idx+1} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
+    const subagents=linkedTask?.children.filter(c=>c.kind==='subagent')??[]
+    return <li key={node.nodeKey} className="cluskit-flow-node-item">
+     <div className="cluskit-flow-node-row">
+      <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[ns.tone]} size={11}/></span>
+      {linkedTask?<Button size="sm" variant="ghost" className="cluskit-flow-node-label" title={rowTitle} aria-label={'查看详情：'+taskName(linkedTask)} onClick={()=>setFailed(!openTask(linkedTask))}>{rowTitle}</Button>:<span className="cluskit-flow-node-label" title={rowTitle}>{rowTitle}</span>}
+      <span className="cluskit-flow-node-state" data-tone={ns.tone}>{ns.text}</span>
+      {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" data-tone="blue" title="打开 Worker/Subagent 投影"
+       aria-label={`打开 ${rowTitle} 实时投影`} onClick={()=>openProjection(node.taskId!)}>
+       <IconTerminalOutlineRegular size={12}/>
+      </Button>}
+     </div>
+     {subagents.map(child=>{
+      const cs=childLabel(child)
+      const subTitle=child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label
+      return <div key={child.kind+':'+child.id} className="cluskit-flow-sub-row">
+       <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[cs.tone]} size={10}/></span>
+       <span className="cluskit-flow-node-label" title={subTitle}>{subTitle}</span>
+       <span className="cluskit-flow-node-state" data-tone={cs.tone}>{cs.text}</span>
+       {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="打开 Worker/Subagent 投影"
+        aria-label={`打开 ${subTitle} 实时投影`} onClick={()=>openProjection(node.taskId!)}>
+        <IconTerminalOutlineRegular size={11}/>
+       </Button>}
+      </div>
+     })}
+    </li>
+   })}
+  </ul>
+  <div className="cluskit-flow-drawer-foot">
+   {primaryTask?<Button size="sm" variant="ghost" className="cluskit-flow-detail-link" onClick={()=>setFailed(!openTask(primaryTask))}>打开任务详情 ›</Button>:<span/>}
+   {flow.status!=='completed'&&flow.status!=='cancelled'&&<span className="cluskit-flow-drawer-actions">
+    {flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="暂停任务流" aria-label="暂停任务流"
+     onClick={()=>void onFlowAction('pause',flow.flowId)}><IconPauseOutlineRegular size={12}/></Button>}
+    {flow.status==='paused'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="恢复任务流" aria-label="恢复任务流"
+     onClick={()=>void onFlowAction('resume',flow.flowId)}><IconPlayOutlineRegular size={12}/></Button>}
+    <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="取消任务流" aria-label="取消任务流"
+     onClick={()=>void onFlowAction('cancel',flow.flowId)}><IconCloseOutlineRegular size={12}/></Button>
+   </span>}
+  </div>
+  {failed&&<p className="cluskit-feedback" role="status">暂时无法打开右栏详情。</p>}
+ </div>
+}
+
+/**
+ * Native `conversation.session.panel.activity.item.actions` row-end control:
+ * - TaskFlows get a quick "open task detail" chevron button (next to native expand chevron).
+ * - Standalone tasks with Worker/Subagents get a projection terminal button.
+ * - Simple standalone tasks keep DSH's pass-through goto marker.
+ */
+export function TaskActivityItemActions({
+ itemId,items,flows,openTask,openProjection,dismissOverlay,
+}:{
+ itemId:string
+ items:TaskItem[]
+ flows:TaskFlowView[]
+ openTask:(task:TaskItem)=>boolean
+ openProjection:(taskId:string)=>void
+ dismissOverlay:()=>void
+}){
+ if(itemId.startsWith('flow:')){
+  const flowId=itemId.slice('flow:'.length)
+  const flow=flows.find(f=>f.flowId===flowId)
+  const byId=new Map(items.map(t=>[t.id,t]))
+  const primaryTask=flow?.nodes.map(n=>n.taskId?byId.get(n.taskId):undefined).find((t):t is TaskItem=>Boolean(t))
+  if(!primaryTask)return null
+  return <Button size="sm" variant="ghost" title="打开任务详情" aria-label="打开任务详情"
+   onClick={()=>{if(openTask(primaryTask))dismissOverlay()}}>
+   <IconChevronRightOutlineRegular size={14}/>
+  </Button>
+ }
+ if(itemId.startsWith('task:')){
+  const taskId=itemId.slice('task:'.length)
+  const task=items.find(t=>t.id===taskId)
+  if(task&&(task.worker||task.children.length>0)){
+   return <Button size="sm" variant="ghost" title="打开 Worker/Subagent 投影" aria-label={`打开 ${taskName(task)} 实时投影`}
+    onClick={()=>{openProjection(task.id);dismissOverlay()}}>
+    <IconTerminalOutlineRegular size={13}/>
+   </Button>
+  }
+  return <span className="cluskit-activity-goto" data-activity-action="goto" aria-hidden="true">
+   <IconChevronRightOutlineRegular size={14}/>
+  </span>
+ }
+ return null
+}
+
+/** Standalone fallback list used inside the rightbar when no taskId param is selected. */
 export function TaskActivities({items,flows,sessionId,open,openProjection,onFlowAction}:{
  items:TaskItem[]
  flows?:TaskFlowView[]
@@ -66,11 +283,7 @@ export function TaskActivities({items,flows,sessionId,open,openProjection,onFlow
 }){
  const [expanded,setExpanded]=useState(false),[failed,setFailed]=useState(false)
  const byId=new Map(items.map(t=>[t.id,t]))
- const activeFlows=(flows??[]).filter(f=>!['completed','cancelled'].includes(f.status))
- // Only tasks currently rendered inside activeFlows are omitted from standaloneItems;
- // any non-terminal task belonging to an ended/stale flow remains visible in `active`.
- const activeFlowTaskIds=new Set(activeFlows.flatMap(f=>f.nodes.map(n=>n.taskId).filter((x):x is string=>Boolean(x))))
- const standaloneItems=items.filter(t=>!activeFlowTaskIds.has(t.id))
+ const {activeFlows,standaloneItems}=partitionSessionTasks(items,flows??[])
  const ended=(t:TaskItem)=>failedTask(t)||t.status==='completed'||t.status==='cancelled'
  const active=standaloneItems.filter(t=>!ended(t)),recent=items.filter(ended)
  const limit=Math.max(1,4-active.length-activeFlows.length)

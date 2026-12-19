@@ -21,6 +21,7 @@ import {DockSkillEvalPage} from './skill-eval-tab.tsx'
 import {referenceTask} from './assistant-composer.tsx'
 import {canFollow,createFollowups,followupKey,type FollowupCall} from './dock-followup.tsx'
 import {useDockFocus} from './card-review-pane.tsx'
+import {formatWorkerPromptText} from './plain-labels.ts'
 import './dock.css'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
@@ -79,6 +80,18 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   priority:-5,
   select:owner=>isWorkerProjectionSession(owner.sessionId)?{sessionId:owner.sessionId}:null,
  },()=>null)),'Cluskit: suppress editable composer in Worker live projection')
+ ctx.inject(['uiConversation'],scope=>{
+  scope.effect(()=>scope.uiConversation.userText.register({
+   id:'text.cluskit-worker-envelope',
+   order:0,
+   match(text,from){
+    if(from!==0||!text.startsWith('{')||!text.includes('"readonly_worker"'))return undefined
+    const display=formatWorkerPromptText(text)
+    if(!display||display===text)return undefined
+    return {id:'text',start:0,end:text.length,data:{text,display}}
+   },
+  }),'Cluskit: format Worker run JSON envelope in projection user bubble')
+ })
  const call:DockCall=async<T,>(route:Parameters<DockCall>[0],request:object,signal?:AbortSignal):Promise<T>=>{
   const rpc=(ctx.get('connection') as unknown as ConnectionHandle).rpc
   const r=await rpc.call('/api',route,{args:{request}},signal)

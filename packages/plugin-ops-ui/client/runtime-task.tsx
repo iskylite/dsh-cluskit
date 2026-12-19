@@ -16,7 +16,7 @@ type Review={identity:string;reason:string;error:string}
 type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
 type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'|'assistantStreams'
 export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
-const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'未能处理',interrupted:'执行中断',cancelled:'已停止'}
+const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'未能处理',interrupted:'已暂停/等待处理',cancelled:'已停止'}
 function reason(error:unknown){
  const code=error instanceof Error?error.message:''
  if(/unsettled|unhandled|unsatisfied/u.test(code))return '还有未完成的工作，请核对事项后再提交。'
@@ -131,7 +131,7 @@ function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:s
 
 /** Only the open task and an explicitly selected child are read. The owner decides on an exact
  * question/report revision; free text in the general composer cannot accept it. */
-export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall}){
+export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFocus=false}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall;compactFocus?:boolean}){
  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
@@ -254,19 +254,18 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
-  {ready&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
+  {ready&&(!compactFocus||view.task.status!=='completed')&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
    <p>{ready.summary}</p>
    {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
     <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
     <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
    </footer>}
-   {view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
+   {!compactFocus&&view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
    </div>
   </section>}
   {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
-  {latest&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag>{view.waits.filter(wait=>wait.state==='open').length?' · 等待中的条件尚未全部满足':''}</p>}
-  {currentFailure?<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>:
-   view.task.status==='interrupted'&&item?.reason==='budget_exhausted'?<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> 本次执行超出预算或上下文上限，请拆分任务后重试。</p>:null}
+  {!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
+  {!compactFocus&&currentFailure&&<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>}
   {pastFailures.length>0&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
    {pastFailures.map(r=><p key={r.reportId}>{new Date(r.storedAt).toLocaleString()} · {failureSummary(r.summary)}</p>)}
   </OpsDisclosure>}
@@ -282,7 +281,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
   {view.observation&&<ScheduleObservation key={JSON.stringify([sessionId,taskId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
   {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
-  {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
+  {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
   {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="原始委托内容"><div className="cluskit-business-card" aria-busy={busy}>
    <header><h3>原始委托内容</h3></header>
    <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
@@ -310,12 +309,11 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress}:{progres
    </form>
   </Modal>}
   {returned&&returned.taskId===taskId&&<div className="cluskit-business-card"><p role="status">已驳回原报告，返工已入队。{returned.duplicate?'已核对原回执。':''}</p><OpsDisclosure title="技术与审计详情（报告与返工编号）"><Fields rows={[[ '原报告编号',<code>{returned.reportId}</code>],['返工编号',<code>{returned.successorRunId}</code>]]}/></OpsDisclosure></div>}
-  {history.length>0&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
+  {!compactFocus&&history.length>0&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
    {history.map(report=><div key={report.reportId} className="cluskit-business-card">
     <p>{report.summary}</p><OpsDisclosure title="技术与审计详情（报告编号与校验值）"><Fields rows={[[ '报告编号',<code>{report.reportId}</code>],['SHA-256',<code>{report.sha256}</code>]]}/></OpsDisclosure>
    </div>)}
   </OpsDisclosure>}
-  {view.budget.unknown>0&&<p role="status">有 {view.budget.unknown} 次模型用量未确认，预算暂按预留额度计算。</p>}
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
   <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>

@@ -32,7 +32,7 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
       // Only the internal, static migration can admit this special authorizer callback.
       const catalogCheck=migration&&action===c.SQLITE_PRAGMA&&(
         arg1==='foreign_key_check'&&arg2==null||arg1==='defer_foreign_keys'&&arg2==='ON'||arg1==='quick_check'&&
-        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='mcp_connections'||arg2==='tasks'||arg2==='discovery_scan_leases'||arg2==='runtime_state'||arg2==='run_inputs'||arg2==='rsi_transport_proofs'||arg2==='config_update_gates'))
+        (arg2==='mcp_connection_tools'||arg2==='mcp_connection_calls'||arg2==='mcp_connections'||arg2==='tasks'||arg2==='discovery_scan_leases'||arg2==='runtime_state'||arg2==='run_inputs'||arg2==='rsi_transport_proofs'||arg2==='config_update_gates'||arg2==='model_routing_policies'||arg2==='model_routing_policy_revisions'))
       return (write?catalogCheck||!forbidden.has(action):ro.has(action))?c.SQLITE_OK:c.SQLITE_DENY
     })
     const value=fn(sql)

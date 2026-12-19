@@ -37,6 +37,7 @@ export {validateAssistantFragments,inlineAnswerQuestions,isIndependentNewGoal,ty
 export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn}
 export {TaskFlowStore,type TaskFlowPattern,type TaskFlowStatus,type TaskFlowNodeKind,type TaskFlowDomain,type TaskFlowJoinPolicy,type TaskFlowNodeStatus,type TaskFlowEdgeKind,type ConditionExpr,type TargetOutcome,type TaskFlowNodeInput,type TaskFlowEdgeInput,type CreateTaskFlowInput,type TaskFlowNodeRecord,type TaskFlowEdgeRecord,type TaskFlowView} from './task-flows.ts'
 export {taskCompletionPolicy,type CompletionPolicy} from './task-runs.ts'
+export {deriveTaskDisplayState,reconcileGhostWaitingStateIn,type TaskDomain,type UnifiedDisplayStatus,type DisplayTone,type PendingActionDescriptor,type WatchdogAlertView,type TaskDiagnosticView,type TaskDisplayState} from './task-display-state.ts'
 export {assertPortableExperience,assertNoCredentials} from './experience-privacy.ts'
 export {incidentPreviewEvidenceIn,type IncidentPreviewRef,reproveIncidentReviewIn,readIncidentReviewSourceIn,reviewableClosure,type IncidentCloseRef} from './incident-review-source.ts'
 export {assertRuntimeOwner} from './runtime-owner.ts'

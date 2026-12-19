@@ -1,5 +1,5 @@
 import {discoveryHint,onceResultSql} from './dock-discovery.ts'
-import {assertAssistantDisplayIn,currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,type OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,deriveTaskDisplayState,type OpsStore} from '@cluskit/plugin-ops-store'
 import {assistantId,assertAssistant,assertNotQuarantined,policyState,stagePolicy,type PolicyMode} from './policy.ts'
 import {fail,type ControlInput,type FollowupInput,type TaskChild,type TaskItem,type UiState} from './contract.ts'
 
@@ -137,6 +137,8 @@ export class OpsUiService{
    attachMessageAnchors(tx,result.items,sessionId)
    attachProgress(tx,result.items)
    for(const task of result.items){
+    const derived=deriveTaskDisplayState(tx,task.id)
+    if(derived)task.displayState=derived
     if(task.status!=='waiting_user'||task.reason!=='input_required')continue
     const hint=discoveryHint(tx,{sessionId,taskId:task.id})
     if(hint&&hint.state!=='blocked')task.discoveryStage=hint.state

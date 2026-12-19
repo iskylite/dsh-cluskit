@@ -637,7 +637,8 @@ export class AssistantInbox {
     results.push(result)
     }
     const accepted=results.filter(x=>x.kind==='accept'&&x.taskId&&(x.parentInputId??x.inputId)===entry.inputId)
-    const planFirst=/先.{0,8}(?:方案|计划).*确认|等我确认.*执行/u.test(original.content)
+    const singleDiscovery=accepted.length===1&&acceptedChoices.get(accepted[0]!.taskId!)?.business?.domain==='discovery'
+    const planFirst=!singleDiscovery&&/先.{0,8}(?:方案|计划).*确认|等我确认.*执行/u.test(original.content)
     if(accepted.length>1||accepted.length===1&&planFirst){
      const flows=TaskFlowStore.inTransaction(d)
      const validDomains=new Set(['discovery','configuration','benchmark','incident','delivery','general'])

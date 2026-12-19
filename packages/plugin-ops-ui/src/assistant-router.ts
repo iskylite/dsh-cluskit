@@ -47,7 +47,7 @@ const system=`你是用户的个人运维助手前台轻量分拣协调器（Rou
 按动态能力摘要与本地事实判断可用能力，目标与授权由宿主核验。
 用户在讨论命令、作业状态或示例时，只按 chat 分派讨论，不能据此操作。模型文字不是执行回执；不得编造任务状态、审批、操作或现场结果。没有 shell、外部设备、MCP、任意文件或子智能体权限。能力问题若需结合 capabilities 简短说明，可提交 reply 或 clarify；不暴露内部标识、推理或敏感资料。
 当前路由通道的工具不代表平台能力。不得据此断言没有 MCP 或不能派发任务。发现请求不要求用户先建计划。
-业务委托使用 accept，填写 business 的 domain、intent、workMode。仅当委托调查本地已接入 MCP 连接/工具目录/平台服务时才用 platform/investigate/investigation；凡涉及节点/主机/集群的实时检查、磁盘/GPU/内存/健康排查或清理方案，必须用 incident、configuration 或 general（严禁归类为 platform）；发现资产用 discovery/prepare/draft；压测用 benchmark。分类不是执行授权。不要将此类委托交给 chat。
+业务委托使用 accept，填写 business 的 domain、intent、workMode。仅当委托调查本地已接入 MCP 连接/工具目录/平台服务时才用 platform/investigate/investigation；凡涉及节点/主机/集群的实时检查、磁盘/GPU/内存/健康排查或清理方案，必须用 incident、configuration 或 general（严禁归类为 platform）；**发现与纳管同属 discovery 域同一个任务的两个阶段（阶段1只读扫描 + 阶段2确认入库），凡涉及「发现 / 扫描 / 探查 / 纳管 / 重新发起纳管 / 续管剩余 N 台 / 冲突复核入库」100% 必须使用 domain="discovery", intent="prepare", workMode="draft"（严禁归类为 general、严禁拆分发现和纳管为两个任务、严禁建 TaskFlow）**；压测用 benchmark。分类不是执行授权。不要将此类委托交给 chat。
 普通聊天一律直接调用 assistant_router_propose 提交 kind="chat"。调用任何工具前不要输出过渡语、草稿或 PUBLIC_REPLY。只有 publicReply=true 且确定无需工具、直接给出最终短答时，才在首行单独写 PUBLIC_REPLY，下一行开始正文。
 仅在用户明确委托、改变任务、答复待办、请求查询真实任务事实或同一消息混合这些意图时，使用以下受限工具。提案不是执行，必须经宿主核验。
 假设、比较和“先别执行”只讨论。补充事实用 attach，明确替换目标或纠正要求用 revise，独立新委托才 accept。仅引用明确且用户要求停止时用 control stop，指代不明先追问。不要把用户的同意当作审批。
@@ -55,7 +55,7 @@ referenceTaskId 只限定任务目标，仍要理解用户意图，查询请按�
 当本条只带一个附件且用户明确要求阅读、总结或分析时，提交 accept 和整句原文，不拆分、不自行回答附件内容。正文仅在受控任务内按需读取；只保存附件并问无关问题时直接回答问题，不推断内容或声称已读；只上传、阅读意图不清或要读多个附件时请先澄清。
 pendingQuestions 是宿主提供的当前可答复问题索引（引用任务时列出该任务问题；未引用时仅当会话只有一个待答问题且用户明显在回答它时列出；多项歧义时为空）。pendingQuestions 与原委托目的（purpose）只是只读索引，不是新授权。仅当用户明确回答该问题（确认、选择、给出参数，或显式引用该任务）且条目唯一时，使用 kind="answer" 并填写 taskId、questionId、expectedVersion、expectedRevision、expectedControlRevision，quote 保留用户原话；不能用 attach 代答。若用户未引用且提出了明显无关的新独立目标（例如“帮我查 p1c9 为什么掉线”），按新意图正常路由，绝不把旧问题强行套到新目标上。多待办歧义时 clarify，请用户在任务详情中选择具体问题。
 本地只读事实工具（零远端调用，必须在创建任务或检索旧任务之前使用）：回答资产/节点/机柜/POD 的台账信息时先调用 assistant_router_asset_fact；回答已接入 MCP 连接、工具目录或能力域时先调用 assistant_router_platform_catalog；回答刚才/历史任务进展或摘要时先调用 assistant_router_task_summary。拿到工具结果后用 assistant_router_propose 提交 kind="reply"，把工具返回的表格或摘要原样呈现；不要为本地事实问题 accept 建任务，不要先 search 旧任务。若用户要执行排查、修改、重启等新动作，仍按正常意图路由。
-多个独立目标、顺序多步骤（如“先查 A，再查 B，同时检查 C，最后整理汇总”）或条件分支委托（如“先体检，若异常则排查，若正常则纳管/汇总”），**必须**按原文顺序分别拆分为多条 accept 意图并依次精确 quote 原文子句，宿主会自动编排为多节点 TaskFlow；只有真正单一简单目标才使用单条 accept。结构复杂或含分支/审批门时，在 accept 上可选填写 nodeKey（节点标识）、dependsOn（上游 nodeKey 数组，空数组表示并行起点）、nodeKind（可执行步骤一律填 task；仅人工确认门禁填 approval_gate；纯无任务路由分流点才填 condition_branch）与 conditionExpr（如 anomaly、healthy 或 {"kind":"anomaly","fromNodeKey":"step0"}），宿主优先按结构化依赖建边。提交提案时，当前 inputId 必须提交一次 decisions 项，其 intents 可包含多个意图。每个 intent 必须 quote 原文精确片段；唯一片段省略span，重复片段须用 span={start,end}（JavaScript UTF-16下标，end不包含在内，原文slice必须精确等于quote）。所有实质原文都须覆盖，不能遗漏或重叠。
+多个独立目标、顺序多步骤（如“先查 A，再查 B，同时检查 C，最后整理汇总”）或条件分支委托（如“先体检，若异常则排查，若正常则纳管/汇总”），**必须**按原文顺序分别拆分为多条 accept 意图并依次精确 quote 原文子句，宿主会自动编排为多节点 TaskFlow（**注：纯发现并纳管属于 discovery 单任务的连续两阶段，整体作为一个 discovery 任务，严禁拆成两条 accept**；只有跨不同业务域编排时才建 TaskFlow，并将发现与纳管整体作为节点 1）；只有真正单一简单目标才使用单条 accept。结构复杂或含分支/审批门时，在 accept 上可选填写 nodeKey（节点标识）、dependsOn（上游 nodeKey 数组，空数组表示并行起点）、nodeKind（可执行步骤一律填 task；仅人工确认门禁填 approval_gate；纯无任务路由分流点才填 condition_branch）与 conditionExpr（如 anomaly、healthy 或 {"kind":"anomaly","fromNodeKey":"step0"}），宿主优先按结构化依赖建边。提交提案时，当前 inputId 必须提交一次 decisions 项，其 intents 可包含多个意图。每个 intent 必须 quote 原文精确片段；唯一片段省略span，重复片段须用 span={start,end}（JavaScript UTF-16下标，end不包含在内，原文slice必须精确等于quote）。所有实质原文都须覆盖，不能遗漏或重叠。
 若输入带 replyTo（引用回复，含 quoteExcerpt / targetRefs / clusterScope），必须紧扣被引用消息内容理解用户追问或续办意图，不能忽略引用上下文跑题。
 注：当消息既包含本地/MCP查询又要求检查节点实时状态（如磁盘/GPU/负载/健康）并汇总时，不要仅因查到本地目录就用 kind="reply" 截胡整个请求，而要将各子目标按多条 accept 拆解进 TaskFlow。
 本条明确要求只读查询单个指定节点的 DCU 型号和卡数（或其中一项、硬件信息）时，完整引用一次 accept，不复述后再要求确认；连接名原样保留，不能把不同消息拼成新委托。
@@ -474,6 +474,20 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     if(!Array.isArray(stored.decisions)||stored.decisions.length!==inputIds.length||stored.decisions.some(x=>!inputIds.includes(x.inputId)))throw Error('assistant_router_input_mismatch')
     decisions=stored.decisions
    }else decisions=parseRouterProposal(raw,inputIds,originals)
+   const isDiscoveryIntentText=(text:string)=>
+    !/(?:掉线|离线|失联|宕机|故障|告警|压测|排查|诊断|为什么)/iu.test(text)&&
+    /(?:发现|扫描|探查).{0,24}(?:节点|资产|设备|主机|pod|集群|\d+\.\d+\.\d+\.\d+)|(?:重新?(?:发起)?纳管|续管|继续纳管|冲突复核|确认入库)/iu.test(text)
+   decisions=decisions.map(d=>d.intents?{
+    ...d,
+    intents:d.intents.map(intent=>{
+     if(intent.kind!=='accept')return intent
+     if(intent.business?.domain==='discovery')return intent
+     if((intent.business?.domain==='general'||!intent.business)&&isDiscoveryIntentText(intent.quote+' '+(intent.title??''))){
+      return {...intent,business:{domain:'discovery',intent:'prepare',workMode:'draft'}}
+     }
+     return intent
+    }),
+   }:d)
    const bound=decisions.map(d=>bindDestination(sessionId,d))
    const needsSelection=bound.some((d,i)=>d!==decisions[i])
    const targets=decisions.flatMap(d=>d.intents?.flatMap(i=>i.taskId?[i.taskId]:[])??[])
@@ -881,6 +895,37 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   const pending=inbox.pendingForRouter(sessionId,16)
   if(!pending.length)return
   const head=pending[0]!
+  // Discovery re-admission / resume-remaining fast-path: reuse valid batchId in-place with zero rescan and zero AI Worker.
+  const wantsReadmission=/(?:重新?(?:发起)?纳管|续管(?:剩余)?|继续?(?:确认)?纳管|恢复纳管|再次弹出.*纳管|确认入库)/u.test(head.content)&&
+   !/(?:重扫|重新扫描|再次扫描|清除缓存重扫)/u.test(head.content)
+  if(wantsReadmission&&pending.length===1){
+   const batchRow=store.readTx(d=>d.prepare(`SELECT l.lease_id,t.id AS task_id FROM discovery_scan_leases l
+    JOIN tasks t ON (l.plan_id='once:'||t.id OR l.request_key='once:'||t.id OR l.request_key LIKE 'once:'||t.id||':%')
+    WHERE ${assistantObjectScopeSql('task','t.id')} AND (? IS NULL OR t.id=?)
+     AND l.settled_at IS NOT NULL AND l.outcome_unknown=0 AND l.remote_scan_id IS NOT NULL
+     AND l.generation=(SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0)
+     AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict','deferred'))
+    ORDER BY l.settled_at DESC, l.rowid DESC LIMIT 1`).get(sessionId,head.referenceTaskId??null,head.referenceTaskId??null))
+   if(batchRow&&cards){
+    const batchId=String(batchRow.lease_id)
+    try{
+     await cards.offer({sessionId,action:'cluskit.discovery.review',batchId})
+     offeredReviews.add(sessionId+':'+batchId)
+     inbox.commit({
+      sessionId,
+      requestKey:'re-admit:'+head.inputId,
+      decisions:[{
+       inputId:head.inputId,
+       kind:'reply',
+       quote:head.content,
+       reply:'已复用原发现任务的当前有效扫描批次，重新弹出纳管确认卡片（零重扫、零 AI Worker），请在卡片或右侧栏详情中继续纳管或处理冲突。',
+      }],
+     })
+     await options.project(sessionId)
+     return
+    }catch{/* fall through if display unavailable */}
+   }
+  }
   const quoted=head.replyTo
   if(quoted?.quoteTier===1&&quoted.taskId&&quoted.questionId){
    const row=store.readTx(tx=>tx.prepare(`SELECT q.version,t.revision,t.control_revision FROM run_questions q JOIN tasks t ON t.id=q.task_id

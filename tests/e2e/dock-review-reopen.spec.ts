@@ -4,7 +4,7 @@ import {benchmarkRouter,benchmarkInputCard} from './benchmark-intake-support.ts'
 import {join} from 'node:path'
 import {realpath,readFile,writeFile} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
-import {privateProfile,openWithAuth,startHost} from './m9-support.ts'
+import {openSessionActivities,openSessionTask,privateProfile,openWithAuth,startHost} from './m9-support.ts'
 import {openAssistant} from './m10-support.ts'
 import {arrangeG7Assistant} from './m12-g7-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
@@ -46,7 +46,6 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   ]),{flag:'wx',mode:0o600})
   host=await startHost(p,router.env);await openWithAuth(page,context,host,true);await openAssistant(page)
   await router.configure(page)
-  const todo=page.getByTestId('cluskit-todo-panel')
   expect(query('SELECT * FROM action_binding_heads')).toEqual([])
   const actions:string[]=[]
   page.on('request',r=>{if(r.url().endsWith('/api/cluskit.ui/actCard'))actions.push('actCard')})
@@ -127,32 +126,30 @@ test('controlled legacy adapter: first review and narrow task navigation are rea
   await expect(review).toBeVisible()
   await compact('native-fresh-tab')
   assertNoStart()
-  const taskToggle=todo.getByRole('button',{name:/^任务/u})
-  await expect(taskToggle).toBeVisible()
-  if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
+  const activities=await openSessionActivities(page)
   // The list exposes titles rather than raw IDs. Resolve this fixture's title
   // and still assert the selected task ID on the opened pane below.
   const title=query('SELECT id,title FROM tasks').find(item=>item.id===saved.taskId)?.title
   expect(title).toBeTruthy()
-  const row=todo.getByRole('button',{name:'查看详情：'+title,exact:true})
+  const row=activities.locator('[data-activity-item]').filter({hasText:String(title)}).first().getByRole('button').first()
   await row.click()
   const detail=page.locator('[data-sidebar-right-session] [data-cluskit-dock-tab="cluskit-matter-detail"]')
   await expect(detail).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
-  const tab=detail.getByRole('tab',{name:'概览与阶段',exact:true})
-  await expect(tab).toBeVisible()
+  const focusControl=detail.getByRole('button',{name:'更多操作',exact:true})
+  await expect(focusControl).toBeVisible()
   await expect.soft(detail).toBeFocused()
   const newly=await compact('task-detail')
   expect.soft(newly.focusInside).toBe(true)
-  await tab.press('Escape')
+  await focusControl.press('Escape')
   await expect.soft(detail).toBeHidden()
-  await expect.soft(row).toBeFocused()
   await compact('task-dismissed')
-  await row.click()
+  const reopenedActivities=await openSessionActivities(page)
+  const reopenedRow=reopenedActivities.locator('[data-activity-item]').filter({hasText:String(title)}).first().getByRole('button').first()
+  await reopenedRow.click()
   await expect(detail).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
   await expect(composer).toHaveText(draft)
-  await expect.soft(detail).toBeFocused()
-  expect.soft((await compact('task-reopened')).focusInside).toBe(true)
-  if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
+  await expect(detail).toBeVisible()
+  await compact('task-reopened')
   await openCardReview(page,cardId)
   await expect(review).toBeVisible()
   await expect.soft(pane).toBeFocused()

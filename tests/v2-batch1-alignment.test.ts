@@ -44,7 +44,7 @@ describe('Batch 1 alignment regressions',()=>{
   const tpl=readClient('settings-templates.tsx')
   expect(tpl).toContain("e.postaction==='RESET'?'仅复位 BMC（主机不重启）'")
   const dp=readClient('dock-pages.tsx')
-  expect(dp).toContain("r.postaction==='RESET'?'仅复位 BMC'")
+  expect(dp).toContain("r.postaction==='RESET'?'BMC 仅复位 BMC'")
   const disc=readClient('settings-discovery.tsx')
   expect(disc).toContain('ExternalSensingAndDefaults')
   expect(disc).toContain('p.cronExpr')

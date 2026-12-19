@@ -8,7 +8,7 @@ import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
 import type {ActionAuthorityState,ActionPreview,OwnerActionCAS} from '../../packages/plugin-ops-store/src/action-authority.ts'
 import type {RuntimeTaskView} from '../../packages/plugin-ops-store/src/task-runs.ts'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {awaitNativeWorkspace} from './m11-support.ts'
 
 const contentText=(value:unknown):string=>typeof value==='string'?value:Array.isArray(value)?value.map(block=>typeof block?.text==='string'?block.text:'').join(''):''
@@ -249,13 +249,7 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    return {sessionId,taskId,expectedTaskRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedBindingRevision:state.binding.revision,requestKey}
   }
   const openTask=async(taskId:string,title:string)=>{
-   const dock=page.getByTestId('cluskit-todo-panel')
-   await expect(dock).toBeVisible({timeout:20000})
-   const toggle=dock.getByRole('button',{name:/^任务/u})
-   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-   // The visible task label is its title, not the ID. Check the actual task ID at the destination.
-   const detail=dock.getByRole('button',{name:'查看详情：'+title,exact:true})
-   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   await openSessionTask(page,title,20000)
    const actions=page.locator('[data-cluskit-dock-task='+JSON.stringify(taskId)+']').getByTestId('cluskit-action-task')
    await expect(actions).toBeVisible({timeout:15000});return actions
   }
@@ -306,7 +300,10 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    if(name==='PAUSE_PREVIEW'||name==='REVOKE_PREVIEW'){
     phase='unapproved preview invalidated by '+name
     if(name==='PAUSE_PREVIEW'){
-     await page.getByRole('region',{name:'任务详情',exact:true}).getByRole('button',{name:'暂停新工作',exact:true}).click()
+     const detail=page.getByRole('region',{name:'任务详情',exact:true})
+     const directPause=detail.getByRole('button',{name:'暂停新工作',exact:true})
+     if(await directPause.isVisible().catch(()=>false))await directPause.click()
+     else{await detail.getByRole('button',{name:'更多操作',exact:true}).click();await page.getByRole('menuitem',{name:'暂停新工作',exact:true}).click()}
      await expect.poll(async()=>(await taskState(taskId)).tasks[0]!.control_intent).toBe('pause')
     }else{
      await actions.getByRole('button',{name:'撤销授权范围',exact:true}).click()
@@ -328,14 +325,12 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
     continue
    }
    phase='native destructive first confirmation does not dispatch'
-   const taskToggle=page.getByTestId('cluskit-todo-panel').getByRole('button',{name:/^任务/u})
-   if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
    expect((await settledNativeLayout(page)).settled).toBe(true)
    await card.scrollIntoViewIfNeeded()
    await screenshot('actions-native-preview.png')
-   const previewBox=await card.boundingBox(),toggleBox=await taskToggle.boundingBox()
+   const previewBox=await card.boundingBox(),composerBox=await page.locator('.cluskit-composer [data-composer-card]').boundingBox()
    expect(previewBox!.y).toBeGreaterThanOrEqual(76)
-   expect(previewBox!.y+previewBox!.height,'native preview card must remain above the sticky task/composer seat').toBeLessThanOrEqual(toggleBox!.y+0.5)
+   expect(previewBox!.y+previewBox!.height,'native preview card must remain above the sticky composer seat').toBeLessThanOrEqual(composerBox!.y+0.5)
    const finalCard=await openCardReview(page,offered.cardId)
    const launch=finalCard.getByRole('button',{name:'确认并启动这组动作',exact:true})
    await expect(launch).toBeDisabled()

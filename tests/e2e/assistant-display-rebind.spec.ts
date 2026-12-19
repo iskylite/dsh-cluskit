@@ -4,7 +4,7 @@ import {mkdir,writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,nativeComposer,newNativeSession,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,nativeComposer,newNativeSession,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {awaitNativeWorkspace} from './m11-support.ts'
 
 type RuntimeView={task:{taskId:string;revision:number;controlRevision:number;status:string;controlIntent:string};runs:{runId:string;state:string}[];questions:{questionId:string;version:number;state:string;prompt:string}[];inputs:{inputId:string;content:string;state:string}[]}
@@ -108,17 +108,14 @@ test('logical assistant keeps its active task, native question and private Sourc
   return measurement.after
  }
  const openTask=async(taskId:string)=>{
-  const dock=page.getByTestId('cluskit-todo-panel'),hero=page.locator('[data-cluskit-hero-notice]')
-  await expect(dock.or(hero).filter({visible:true}).first()).toBeVisible({timeout:20000})
-  if(await dock.isVisible()){
-   const details=dock.getByRole('button',{name:/查看详情/u}).first()
-   if(!await details.isVisible())await dock.getByRole('button',{name:/^任务/u}).click()
-   await details.click()
-  }else{
+  const hero=page.locator('[data-cluskit-hero-notice]')
+  if(await hero.filter({visible:true}).first().isVisible().catch(()=>false)){
    const task=hero.getByTestId('cluskit-activity-task').filter({hasText:taskId})
    if(!await task.isVisible())await hero.getByRole('button',{name:'运维任务',exact:true}).click()
    await expect(task).toBeVisible({timeout:15000})
    await task.getByRole('button',{name:/查看详情/u}).first().click()
+  }else{
+   await openSessionTask(page,undefined,20000)
   }
   const panel=page.getByTestId('cluskit-runtime-task')
   await expect(panel).toBeVisible()

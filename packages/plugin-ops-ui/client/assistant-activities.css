@@ -1,8 +1,4 @@
-/* Keep the native 28px button. The activity title remains in its accessible name. */
-.cluskit-panel [data-session-panel-toggle] > span[aria-hidden]:not([data-collapsed]) > span:has(.cluskit-task-glyph) {
-  padding-inline: 6px;
-}
-.cluskit-panel [data-session-panel-toggle] span[aria-hidden] > span:has(.cluskit-task-glyph) > span ~ span { display: none; }
+/* Let DSH SessionPanelToggle render its native island (glyph + title + count + glow). */
 .cluskit-task-glyph { position: relative; display: flex; }
 .cluskit-task-dot {
   position: absolute; top: -2px; right: -2px; width: 5px; height: 5px;
@@ -10,6 +6,153 @@
   box-shadow: 0 0 0 1px var(--dsw-alias-bg-base); pointer-events: none;
 }
 
+/* Native ActivitySection item.actions goto marker alignment */
+.cluskit-activity-goto {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* Native ActivitySection item.content drawer for TaskFlow Worker/Subagent tree */
+.cluskit-flow-drawer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 6px 6px 14px;
+  padding: 4px 0 2px 14px;
+  border-left: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+  min-width: 0;
+}
+.cluskit-flow-nodes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cluskit-flow-node-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.cluskit-flow-node-row,
+.cluskit-flow-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 2px;
+  border-radius: var(--dsw-radius-xs, 4px);
+  min-width: 0;
+}
+.cluskit-flow-sub-row {
+  padding-left: 16px;
+}
+.cluskit-flow-node-row:hover,
+.cluskit-flow-sub-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 4%, transparent));
+}
+.cluskit-flow-node-dot {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.cluskit-flow-node-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-primary);
+}
+button.cluskit-flow-node-label {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+button.cluskit-flow-node-label:hover {
+  text-decoration: underline;
+}
+.cluskit-flow-sub-row .cluskit-flow-node-label {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary);
+}
+.cluskit-flow-node-state {
+  flex: none;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+}
+.cluskit-flow-node-state[data-tone="amber"] { color: var(--dsw-alias-state-warning-primary, #b45309); }
+.cluskit-flow-node-state[data-tone="red"] { color: var(--dsw-alias-state-error-primary, #dc2626); }
+.cluskit-flow-node-state[data-tone="green"] { color: var(--dsw-alias-state-success-primary, #15803d); }
+.cluskit-flow-node-state[data-tone="blue"] { color: var(--dsw-alias-state-business-primary, #2563eb); }
+
+.cluskit-flow-icon-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 4px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+.cluskit-flow-icon-btn:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 6%, transparent));
+}
+.cluskit-flow-icon-btn[data-tone="blue"] { color: var(--dsw-alias-link, #2563eb); }
+
+.cluskit-flow-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 4px;
+}
+.cluskit-flow-detail-link {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-link, #2563eb);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.cluskit-flow-detail-link:hover { text-decoration: underline; }
+.cluskit-flow-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Dock fallback task list (used in rightbar when no taskId param is selected) */
 .cluskit-activity-tree > ul { gap: 2px; }
 .cluskit-activity-tree > ul > li { padding: 0 0 4px; border-radius: 8px; }
 .cluskit-activity-tree > ul > li:is(:hover,:focus-within) { background: color-mix(in srgb,currentColor 4%,transparent); }

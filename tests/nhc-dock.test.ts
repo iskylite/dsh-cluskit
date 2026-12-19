@@ -57,7 +57,6 @@ it('shows only the current NHC check and distinguishes an observation from an in
  const change=async(node:string)=>{current=node;task.revision++;await act(async()=>store.refresh())}
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  await click(el('[role=tab]','双覆盖与交付'))
   await run()
   expect(status()).toBe('健康')
   expect(el('dt','复检对象').nextElementSibling?.textContent).toBe('node-A')

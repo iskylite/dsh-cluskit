@@ -12,7 +12,7 @@ async function openPolicy(page:Page){
  await openSettingsPage(page,'policy',{settleFirstRun:true})
  await expect(view(page).getByRole('button',{name:'刷新模型目录'})).toBeVisible({timeout:15000})
 }
-const worker=(p:Page)=>view(p).getByRole('button',{name:/^2\. 任务执行模型(?:：|$)/u})
+const worker=(p:Page)=>view(p).getByRole('button',{name:/^2\. 任务执行模型(?:（Worker）)?(?:：|$)/u})
 const longName='FixtureWorkerProductionValidationLongModelLabel_A12345678901234567890123456789012345678901234567890'
 async function hasNoHorizontalOverflow(modal:Locator,pane:Locator){
  await expect(modal).toBeInViewport({ratio:1})
@@ -70,7 +70,7 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
   await expect(view(page).getByRole('group',{name:'默认调度模式与生效边界'})).toHaveAccessibleDescription(/路由模型快速分拣意图并派发.*问答与任务共用同一个模型.*不调用模型/u)
   await chooseMenuItem(page,mode,'单模型')
   await expect(mode).toHaveAccessibleName('默认调度模式：单模型')
-  await expect(view(page).getByRole('button',{name:/^1\. 主助手协调模型：/u})).toBeDisabled()
+  await expect(view(page).getByRole('button',{name:/^1\. 主助手协调模型(?:（Router）)?：/u})).toBeDisabled()
   await chooseMenuItem(page,picker,new RegExp('^'+longName+' · ','u'))
   await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
   for(const width of [1280,760]){

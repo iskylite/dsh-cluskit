@@ -11,6 +11,8 @@ import {assetFactsIn,createAssistantRuntime} from '../packages/plugin-ops-store/
 import {isolateAgentSurface} from '../packages/plugin-ops-ui/src/internal-sessions.ts'
 import {isRemoteOperationalQuery,prepareDomainInquiry} from '../packages/plugin-ops-ui/src/assistant-domains.ts'
 import {Gateway} from '../packages/plugin-ops-mcp/src/gateway.ts'
+import {formatWorkerPromptText} from '../packages/plugin-ops-ui/client/plain-labels.ts'
+import {buildSessionActivityItems} from '../packages/plugin-ops-ui/client/assistant-activities.tsx'
 
 const cleanup:(()=>void)[]=[]
 afterEach(()=>{for(const fn of cleanup.splice(0).reverse())fn()})
@@ -235,5 +237,78 @@ describe('V2 desktop retest P0/P1 anti-regression',()=>{
 
   const svcSrc=readFileSync('packages/plugin-ops-ui/src/service.ts','utf8')
   expect(svcSrc).toContain('flowRunning+Number(totals.running)')
+ })
+
+ it('10) formats readonly_worker JSON envelope into readable prompt text and keeps Worker projection free of TaskFlow clutter',()=>{
+  const envelope=JSON.stringify({
+   runId:'1b0eb198-5e0d-4766-9abc-937257d711ea',
+   purpose:'readonly_worker',
+   business:{domain:'discovery',intent:'prepare',workMode:'draft'},
+   requirements:'发现 pod2 超节点 p2c[0-9] 与 p2s[0-3] 共 14 台资产',
+   acceptanceCriteria:'确认所有设备可达且无异常',
+   answers:[{question_id:'q1',answer:'包含带外地址'}],
+   excludedTargets:['p2c9'],
+  })
+  const formatted=formatWorkerPromptText(envelope)
+  expect(formatted).toContain('发现 pod2 超节点 p2c[0-9] 与 p2s[0-3] 共 14 台资产')
+  expect(formatted).toContain('验收标准：确认所有设备可达且无异常')
+  expect(formatted).toContain('补充回答：包含带外地址')
+  expect(formatted).toContain('已剔除目标：p2c9')
+  expect(formatted).not.toContain('readonly_worker')
+  expect(formatWorkerPromptText('普通用户文本')).toBe('普通用户文本')
+  expect(formatWorkerPromptText('{"foo":"bar"}')).toBe('{"foo":"bar"}')
+
+  const dockSrc=readFileSync('packages/plugin-ops-ui/client/dock.tsx','utf8')
+  expect(dockSrc).toContain('text.cluskit-worker-envelope')
+  expect(dockSrc).toContain('formatWorkerPromptText')
+
+  const wpSrc=readFileSync('packages/plugin-ops-ui/client/worker-projection-tab.tsx','utf8')
+  expect(wpSrc).toContain('cluskit-wp-lineage-bar')
+  expect(wpSrc).toContain('cluskit-wp-chat-host')
+  expect(wpSrc).not.toContain('会话任务流切换')
+  expect(wpSrc).not.toContain('剔除失败并继续')
+ })
+
+ it('11) projects TaskFlows and standalone Tasks into native DSH SessionPanelActivityItems',()=>{
+  const opened:string[]=[]
+  const tasks=[
+   {
+    id:'t-flow-1',title:'发现超节点',status:'completed',reason:'completed',
+    controlIntent:'run' as const,controlRevision:1,revision:1,anchorTurnId:null,updatedAt:1000,children:[],
+   },
+   {
+    id:'t-failed',title:'纳管 pod2',status:'interrupted',reason:'run_failed',
+    controlIntent:'run' as const,controlRevision:1,revision:2,anchorTurnId:null,updatedAt:2000,
+    worker:{state:'failed',summary:'Worker 未完成本次认知段（turn）：SessionHandleClosedError'},
+    children:[],
+   },
+   {
+    id:'t-running',title:'核查 POD1 基线',status:'active',reason:'running',
+    controlIntent:'run' as const,controlRevision:1,revision:1,anchorTurnId:null,updatedAt:3000,
+    children:[],
+   },
+  ]
+  const flows=[
+   {
+    flowId:'f1',sessionId:'s1',title:'发现 pod2 超节点并纳管',pattern:'serial',status:'waiting_user',
+    nodes:[
+     {nodeKey:'n1',title:'资产发现',taskId:'t-flow-1',status:'completed'},
+     {nodeKey:'n2',title:'纳管确认',taskId:null,status:'waiting_user'},
+    ],
+    edges:[{fromNodeKey:'n1',toNodeKey:'n2'}],
+   } as any,
+  ]
+  const result=buildSessionActivityItems(tasks,flows,{
+   openTask:t=>{opened.push(t.id)},
+   onCancelFlow:async()=>true,
+  })
+  expect(result.map(r=>r.id)).toEqual(['flow:f1','task:t-failed','task:t-running'])
+  expect(result[0]).toMatchObject({status:'attention',text:'发现 pod2 超节点并纳管',time:'1/2',action:{kind:'expand'}})
+  expect(result[0]!.onStop).toBeTypeOf('function')
+  expect(result[1]).toMatchObject({status:'failed',text:'纳管 pod2',time:2000,action:{kind:'goto'}})
+  expect(result[1]!.details?.description).toContain('执行请求时发生错误，本次执行未完成。')
+  expect(result[2]).toMatchObject({status:'running',text:'核查 POD1 基线',time:3000,action:{kind:'goto'}})
+  if(result[2]!.action?.kind==='goto')result[2]!.action.onClick()
+  expect(opened).toEqual(['t-running'])
  })
 })

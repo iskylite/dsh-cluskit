@@ -4,7 +4,7 @@ import {writeFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 for(const requestRework of [false,true])test(requestRework?'owner explicitly returns a report for read-only rework and accepts only the new result in the actual Web UI':'owner answers a scoped Worker question and explicitly accepts its report through the actual Web UI',async({page,context},info)=>{
  const profile=await privateProfile(),model='browser-runtime-fixture',provider='runtime-browser',credential='local-browser-proof-only'
@@ -82,14 +82,10 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
   await rpc('savePolicySettings',{mode:'staged_routing',router:route,worker:route,eval:null,expectedRevision:policy.revision})
   await input.fill('只核对给定清单 [1,2,3]，先询问报告标题，收到答案后生成只读报告。')
   await composer.getByRole('button',{name:/^(发送(?:消息)?|Send(?: message)?)$/i}).click()
-  const dock=page.getByTestId('cluskit-todo-panel')
-  // Open the pending task only after the worker's question reaches the list.
-  const toggle=dock.getByRole('button',{name:/^任务/u})
-  await expect(toggle).toHaveAccessibleName(/1 待确认/u,{timeout:25000})
-  await expect(toggle).toHaveAttribute('aria-expanded','false')
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded','true')
-  await dock.getByRole('button',{name:'查看详情：浏览器只读报告',exact:true}).click()
+  // Open the pending task only after the worker's question reaches the native session panel.
+  const toggle=page.locator('button[data-session-panel-toggle]')
+  await expect(toggle).toHaveAccessibleName(/任务 1/u,{timeout:25000})
+  await openSessionTask(page,'浏览器只读报告',25000)
   const task=page.getByTestId('cluskit-runtime-task')
   await expect(task.getByText('报告使用什么标题？',{exact:true})).toBeVisible({timeout:25000})
   const progress=task.getByRole('list',{name:/任务进程记录/u})
@@ -146,13 +142,16 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
     await expect(reworkBox).toContainText(receipt.successorRunId)
     expect(rework.prepare("SELECT run_id FROM task_runs WHERE cause_kind='owner_rework'").all()).toEqual([{run_id:receipt.successorRunId}])
    }finally{rework.close()}
-   await task.getByText('历史报告（1）',{exact:true}).click()
-   await expect(task.getByText('浏览器报告：已核对给定清单，三项数据之和为 6。',{exact:true})).toBeVisible()
+   const detailsPane=page.locator('[data-sidebar-right-session]')
+   await detailsPane.getByRole('button',{name:'技术信息与历史审计',exact:true}).click()
+   await detailsPane.getByRole('button',{name:/历史运行报告（2 条）/u}).click()
+   await expect(detailsPane.getByText(/浏览器报告：已核对给定清单，三项数据之和为 6。/)).toBeVisible()
    await expect(task.getByRole('button',{name:'验收这份报告',exact:true})).toHaveCount(1)
    await page.screenshot({path:info.outputPath('rework-revised.png'),animations:'disabled'})
   }
   await task.getByRole('button',{name:'验收这份报告',exact:true}).click()
-  await expect(task.getByText('已验收',{exact:true})).toBeVisible({timeout:15000})
+  const detailsPane=page.locator('[data-sidebar-right-session]')
+  await expect(detailsPane.getByText('已验收',{exact:true}).first()).toBeVisible({timeout:15000})
   await expect(progress).toContainText('验收通过')
   await expect(progress).toContainText('报告')
   if(requestRework){await expect(progress).toContainText('已驳回');await expect(progress).toContainText('报告返工')}
@@ -173,6 +172,8 @@ for(const requestRework of [false,true])test(requestRework?'owner explicitly ret
    expect(final.prepare('SELECT count(*) n FROM run_model_charges').get()!.n).toBe(posts.filter(post=>post.role==='worker').length)
   }finally{final.close()}
   const details=page.locator('[data-sidebar-right-session]')
+  if(!requestRework)await details.getByRole('button',{name:'技术信息与历史审计',exact:true}).click()
+  await details.getByRole('button',{name:/^回执与产出文件/u}).click()
   const decisions=details.getByRole('listitem').filter({hasText:'验收记录'})
   await expect(decisions.filter({hasText:'已验收'})).toHaveCount(1)
   await expect(decisions.filter({hasText:'已受理'})).toHaveCount(0)

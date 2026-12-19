@@ -91,15 +91,13 @@ it.each([{kib:9,unicode:true},{kib:32,unicode:false},{kib:32,unicode:true}])('re
  expect(h.ctx.cluskitDb.runtime.snapshot('owner',taskId).reports.some((r:any)=>r.kind==='ready')).toBe(true)
  const ref=h.rows('SELECT assignment_id FROM run_assignments')[0];expect(()=>h.rsi.readWorkerSkill({assignmentId:ref.assignment_id} as any,{skillId:'reference'})).toThrow('worker_identity_not_registered')
 })
-it('reports a large multilingual Skill budget refusal explicitly without pretending it read the remaining body',async()=>{
+it('reads a multi-chunk multilingual Skill to completion without hard runtime budget blocking',async()=>{
  const h=await fixture(),body='指导'.repeat(5461)+'xx';h.seed('reference',1,body)
  await h.rsi.bindSkill({skillId:'reference',version:1,revision:1,enabled:true})
  const taskId=h.admit('bounded-multilingual');await h.workers.whenIdle()
  const view=h.ctx.cluskitDb.runtime.snapshot('owner',taskId)
- expect(view.reports.some((r:any)=>r.kind==='ready')).toBe(false)
- expect(view.reports).toEqual(expect.arrayContaining([expect.objectContaining({kind:'blocked',summary:expect.stringContaining('runtime_budget_exhausted')})]))
- expect(h.rows("SELECT count(*) n FROM rsi_wire_attempts WHERE state='blocked' AND reason='runtime_budget_exhausted'")[0].n).toBeGreaterThan(0)
- expect(Buffer.byteLength(h.chunks.map(c=>c.text).join(''))).toBeLessThan(Buffer.byteLength(body))
+ expect(view.reports.some((r:any)=>r.kind==='ready')).toBe(true)
+ expect(sha(h.chunks.map(c=>c.text).join(''))).toBe(sha(body))
 })
 it('keeps v1 fixed in its Run after v2 enable, gives a new Run v2 and blocks an explicit disable before any additional adapter request',async()=>{
  const h=await fixture(),v1='first '.repeat(1600),v2='second '.repeat(1400)

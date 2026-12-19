@@ -1,7 +1,7 @@
 import {assembleWorkingContext,skillComparisonIn} from '@cluskit/plugin-rsi-eval'
 import {SessionId} from '@deepseek-ai/dsh-session'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
-import {assetFactsIn,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
+import {assetFactsIn,deriveTaskDisplayState,reconcileGhostWaitingStateIn,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
 import {policyState,decodeRoute} from './policy.ts'
 import {toolPurpose} from './mcp-purposes.ts'
 import {confirmFileReview,readPrefix} from './assistant-file-review.ts'
@@ -47,7 +47,7 @@ export {deliveryActionSpec} from './delivery-cards.ts'
 export const name='cluskit-ops-ui'
 export const inject=['cluskitDb','opsMcp','agents','sessions','fileUploads','attachments','sessionController','sessionQuery','sessionPersistence','sessionProjections','workspaceRegistry','agentDefaultModel','cluskitOps','cluskitLedger','rsiEval','actionCards','llm','typert']
 const pkg='@cluskit/plugin-ops-ui',codec={mode:'src-json'} as const
-const methods=['ledgerNodes','saveLedgerNode','skillComparison','organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync','configTemplateDiffCard','configLedgerFieldDiffCard','configIntakeTemplateDiffCard','configIntakeLedgerFieldDiffCard','configTemplateDiff','configLedgerFieldDiff','getPermissionMode','setPermissionMode','getSensingPolicy','setSensingPolicy','getAssistantPreferences','setAssistantPreferences','listTaskFlows','getTaskFlow','workerProjection','retryTaskFlowNode','approveTaskFlowNode','excludeTaskFlowFailed','pauseTaskFlow','resumeTaskFlow','cancelTaskFlow','activeUserWorksCount'] as const
+const methods=['ledgerNodes','saveLedgerNode','skillComparison','organizeMcpDisplay','relayStatus','relayStart','relayStop','benchmarkDraftOptions','prepareBenchmarkDraft','previewConfiguredBenchmarkAction','reviewConfiguredBenchmarkAction','previewBenchmarkWork','approveBenchmarkWork','benchmarkWorkReceipt','cancelAction','handoffActionReservation','assistantActions','reviewActionBinding','adoptActionWork','previewAction','decideAction','revokeActionWork','withdrawActionApproval','releaseActionReservation','state','openAssistant','rebindAssistant','admitAssistant','admitAssistantAttachments','retryAssistant','assistantStreams','assistantActivity','assistantTimeline','resolveRouterAttempt','routerControlPreview','routerControlReceipt','assistantSources','publishAssistantSchedule','disableAssistantSchedule','configureAssistantSource','subscribeAssistantSource','handbackAssistantInput','runtimeTask','runtimeQuestions','runtimeSettings','configureRuntime','addRuntimeDependency','previewRuntimeChildWait','parkRuntimeChildWait','runtimeChildReconfirmation','reconfirmRuntimeChildWait','answerRuntimeQuestion','acceptRuntimeReport','rejectRuntimeReport','wakeRuntime','stagePolicy','control','submitFollowup','dockOverview','dockIncidentReview','dockOperations','dockPoll','dockCoverage','dockReceipts','dockTopology','dockRevision','dockOriginal','cardView','offerCard','cardSources','actCard','dockChart','buildStatus','policySettings','savePolicySettings','rollbackPolicySettings','probePolicySettings','configTemplatesState','configStageDefaultsSave','configPerformanceHistory','configBaselineSaveDraft','configBaselineUpdateDraft','configBaselinePublish','configBaselineSetDefault','configTemplateSaveDraft','configTemplateUpdateDraft','configTemplatePublish','configTemplateSetDefault','configSeedingDraft','configSeedingCommit','configObservationList','configGatherLive','configUpdatePreview','configUpdateApprove','configUpdateVerify','configDiffWaive','configAssetView','configAssetBindTemplate','configAssetUnbindTemplate','configAssetStageSwitches','configTemplateCandidates','configAssetAddresses','configAssetDirectMonitor','configAssetPromoteIdentity','configIntakePrecheck','configIntakeSeedCard','configIntakeDiffCard','configIntakeDualSync','configTemplateDiffCard','configLedgerFieldDiffCard','configIntakeTemplateDiffCard','configIntakeLedgerFieldDiffCard','configTemplateDiff','configLedgerFieldDiff','getPermissionMode','setPermissionMode','getSensingPolicy','setSensingPolicy','getAssistantPreferences','setAssistantPreferences','listTaskFlows','getTaskFlow','workerProjection','retryTaskFlowNode','approveTaskFlowNode','excludeTaskFlowFailed','pauseTaskFlow','resumeTaskFlow','cancelTaskFlow','activeUserWorksCount','acknowledgeWatchdog','admitDiscoveryBatch'] as const
 
 declare module '@deepseek-ai/cordis' { interface Context {
  assistantPermission:AssistantPermissionService
@@ -440,7 +440,11 @@ export class OpsUiRemote extends TypertRemoteService{
      (db,planId)=>this.ctx.cluskitOps.serving.reviewProfileCurrentIn(db,planId))
   }catch{return {state:'unavailable'} as const}
  }
- dockOverview(input:unknown){const h=this.owner();return h.dock.overview(dockTarget(fields(input,'sessionId','taskId')),this.ctx.get('cluskitLedger')?.discovery)}
+ dockOverview(input:unknown){
+  const h=this.owner(),target=dockTarget(fields(input,'sessionId','taskId'))
+  try{this.ctx.cluskitDb.writeTx(tx=>{assertAssistant(tx,target.sessionId);reconcileGhostWaitingStateIn(tx,target.taskId)})}catch{}
+  return h.dock.overview(target,this.ctx.get('cluskitLedger')?.discovery)
+ }
  dockOperations(input:unknown){const h=this.owner();return h.dock.operations(dockTarget(fields(input,'sessionId','taskId')))}
  dockCoverage(input:unknown){const h=this.owner();return h.dock.coverage(dockTarget(fields(input,'sessionId','taskId')))}
  dockReceipts(input:unknown){
@@ -675,19 +679,23 @@ export class OpsUiRemote extends TypertRemoteService{
   const flow=requestedTaskId?db.taskFlows?.flowForTask(requestedTaskId)?.flow??null:null
   const targetNode=flow?.nodes.find(n=>requestedNodeKey?n.nodeKey===requestedNodeKey:n.taskId===requestedTaskId)??null
   const focusTaskId=targetNode?.taskId??requestedTaskId
+  if(focusTaskId){
+   try{db.writeTx(tx=>{assertAssistant(tx,sessionId);reconcileGhostWaitingStateIn(tx,focusTaskId)})}catch{}
+  }
   const snapshot=db.readTx(tx=>{
    assertAssistant(tx,sessionId)
    if(!focusTaskId)return null
    const task=tx.prepare('SELECT id,title,status,status_reason,control_intent,requirements,revision,control_revision,updated_at FROM tasks WHERE id=? AND session_id=?').get(focusTaskId,sessionId)
    if(!task)return null
+   const displayState=deriveTaskDisplayState(tx,focusTaskId)
    const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_display_bindings WHERE display_session_id=? ORDER BY revision DESC LIMIT 1').get(sessionId)?.revision??1)
    const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 5').all(focusTaskId)
    const assignment=tx.prepare(`SELECT a.assignment_id,a.run_id,a.execution_session_id,a.state,a.claimed_at,a.ended_at
     FROM run_assignments a JOIN task_runs r USING(run_id)
     WHERE r.task_id=? ORDER BY a.claimed_at DESC,a.fence DESC LIMIT 1`).get(focusTaskId)
    const execSid=assignment?String(assignment.execution_session_id):null
-   const toolCalls=execSid?tx.prepare(`SELECT call_id,connection_name,tool_name,public_name,status,duration_ms,preview_text,error_code,error_detail,created_at
-    FROM mcp_connection_calls WHERE session_id=? ORDER BY created_at ASC,rowid ASC LIMIT 50`).all(execSid):[]
+   const toolCalls=execSid?tx.prepare(`SELECT call_id,connection_name,tool_name,public_name,status,duration_ms,args_redacted_json,preview_text,error_code,error_detail,created_at
+    FROM mcp_connection_calls WHERE session_id=? ORDER BY created_at ASC,rowid ASC LIMIT 100`).all(execSid):[]
    const questions=tx.prepare('SELECT question_id,prompt,state,answer,answered_at FROM run_questions WHERE task_id=? ORDER BY rowid ASC LIMIT 20').all(focusTaskId)
    const reports=tx.prepare(`SELECT rr.result_id,rr.kind,json_extract(rr.body_json,'$.summary') AS summary,json_extract(rr.body_json,'$.evidenceRefs') AS evidence_refs_json,rr.stored_at,rr.applied_at
     FROM run_results rr JOIN run_assignments a USING(assignment_id) WHERE a.task_id=? ORDER BY rr.stored_at DESC LIMIT 10`).all(focusTaskId)
@@ -699,9 +707,11 @@ export class OpsUiRemote extends TypertRemoteService{
     (SELECT pr.binding_revision FROM action_previews pr WHERE pr.review_id=p.review_id ORDER BY pr.rowid DESC LIMIT 1) AS preview_binding_revision,
     p.created_at
     FROM action_proposals p WHERE p.task_id=? ORDER BY p.created_at DESC LIMIT 10`).all(focusTaskId)
-   return {task,bindingRevision,runs,assignment,execSid,toolCalls,questions,reports,proposals}
+   return {task,displayState,bindingRevision,runs,assignment,execSid,toolCalls,questions,reports,proposals}
   })
-  const scrub=(v:unknown):string=>typeof v==='string'?v.replace(/(?:bearer\s+|(?:password|token|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/giu,'[REDACTED]').slice(0,400):''
+  const redact=(v:unknown,max:number):string=>typeof v==='string'?v.replace(/(?:bearer\s+|(?:password|token|api[_-]?key|secret)\s*[:=]\s*)[^\s,;]+/giu,'[REDACTED]').slice(0,max):''
+  const scrub=(v:unknown):string=>redact(v,8000)
+  const scrubShort=(v:unknown):string=>redact(v,1200)
   const persistedSubagents=(()=>{if(!focusTaskId)return [];try{return readPersistedSubagents(db,focusTaskId)}catch{return []}})()
   const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]=[]
   const subagents:{subagentId:string;label:string;childSessionId?:string;sessionId?:string;objective:string;targetSubset:string[];allowedTools:string[];status:string;summary:string|null;error?:string|null;startedAt:number;finishedAt?:number|null;calls:{tool:string;targets:string;duration:string;result:string}[]}[]=[]
@@ -822,10 +832,13 @@ export class OpsUiRemote extends TypertRemoteService{
     publicName:String(c.public_name??c.tool_name),
     status:String(c.status),
     durationMs:Number(c.duration_ms??0),
-    previewText:scrub(c.preview_text??''),
+    argsRedacted:c.args_redacted_json?scrubShort(c.args_redacted_json):null,
+    previewText:scrubShort(c.preview_text??''),
     errorCode:c.error_code?String(c.error_code):null,
+    errorDetail:c.error_detail?scrub(c.error_detail):null,
     createdAt:Number(c.created_at??0),
    })),
+   displayState:snapshot?.displayState??null,
    questions:(snapshot?.questions??[]).map(x=>({
     questionId:String(x.question_id),
     prompt:String(x.prompt),
@@ -902,6 +915,36 @@ export class OpsUiRemote extends TypertRemoteService{
  activeUserWorksCount(input:unknown){
   this.owner();const q=fields(input,'sessionId')
   return this.ctx.cluskitDb.taskFlows?.countActiveUserWorks(id(q.sessionId))??{total:0,activeFlows:0,standaloneTasks:0}
+ }
+ acknowledgeWatchdog(input:unknown){
+  this.owner();const q=fields(input,'sessionId','eventId')
+  const sessionId=id(q.sessionId),eventId=id(q.eventId),now=Date.now()
+  return this.ctx.cluskitDb.writeTx(tx=>{
+   assertAssistant(tx,sessionId)
+   tx.prepare("UPDATE watchdog_events SET action_taken=CASE WHEN action_taken='alert_only' THEN 'acknowledged' ELSE action_taken END,resolved_at=? WHERE event_id=? AND resolved_at IS NULL").run(now,eventId)
+   return {ok:true,eventId,resolvedAt:now}
+  })
+ }
+ admitDiscoveryBatch(input:unknown){
+  const host=this.owner()
+  const q=fields(input,'sessionId','taskId','batchId','mode','requestKey')
+  const sessionId=id(q.sessionId),taskId=id(q.taskId),batchId=id(q.batchId),mode=id(q.mode),requestKey=id(q.requestKey)
+  if(mode!=='admit_ready'&&mode!=='defer')fail('invalid_ops_ui_request')
+  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx);if(!tx.prepare('SELECT 1 FROM tasks WHERE task_id=? AND assistant_id=?').get(taskId,sessionId))fail('task_not_found')})
+  const ledger=this.ctx.cluskitLedger??fail('discovery_ledger_unavailable')
+  const batch=ledger.identity.previewBatch(batchId)
+  const candidateIds=batch.items
+   .filter((item:any)=>mode==='admit_ready'?item.state==='ready':item.state!=='admitted')
+   .map((item:any)=>String(item.id))
+  if(!candidateIds.length)fail('discovery_no_candidates')
+  const reason=mode==='admit_ready'?'用户在任务详情就地确认纳管全部可直接设备':'用户在任务详情暂缓本批候选设备'
+  const res=mode==='admit_ready'
+   ?ledger.identity.admitBatch({batchId,previewDigest:batch.previewDigest,candidateIds,requestKey,reason})
+   :ledger.identity.deferBatch({batchId,previewDigest:batch.previewDigest,candidateIds,requestKey,reason})
+  this.ctx.cluskitDb.writeTx(tx=>{assertAssistant(tx,sessionId);reconcileGhostWaitingStateIn(tx,taskId)})
+  host.cards?.rebuild(sessionId)
+  void host.admission.project(sessionId).catch(()=>{})
+  return {ok:true,mode,count:candidateIds.length,result:res}
  }
 }
 export async function apply(ctx:Context){

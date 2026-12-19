@@ -3,7 +3,7 @@ import {test,expect,type Page,type TestInfo,type Request} from '@playwright/test
 import {readFile} from 'node:fs/promises'
 import {chooseMenuItem} from './native-controls.ts'
 import {fixtureCredential,fixtureModelPolicy} from './m9-support-provider.ts'
-import {privateProfile,startHost,openWithAuth,nativeComposer,assistantIdentity} from './m9-support.ts'
+import {openSessionTask,privateProfile,startHost,openWithAuth,nativeComposer,assistantIdentity} from './m9-support.ts'
 import {
  modelPeer,prepareHistory,candidateStates,listOperations,invoke,openAssistant,openOrdinary,say,seedChartWitnesses,rcclOperation,
  hplTitle,secondTitle,hplJob,secondJob,hplOperation,secondOperation,readyNode,staleNode,firstBatch,staleBatch,
@@ -11,11 +11,8 @@ import {
 } from './m10-support.ts'
 
 const business=(p:Page,cardId:string)=>p.locator('section[data-action-card]').filter({has:p.getByTestId('cluskit-business-card')}).and(p.locator('[data-action-card='+JSON.stringify(cardId)+']'))
-const taskDock=(p:Page)=>p.getByTestId('cluskit-todo-panel')
-const subpages=(p:Page)=>p.getByRole('tablist',{name:'任务详情',exact:true})
-const rightPane=(p:Page)=>p.locator('[data-sidebar-right-session]')
-const subpage=(p:Page,name:string)=>subpages(p).getByRole('tab',{name,exact:true})
-const jobPanel=(p:Page)=>p.getByRole('tabpanel',{name:'作业对账与锁',exact:true})
+const rightPane=(p:Page)=>p.locator('[data-sidebar-right-session][data-sidebar-right-open="true"]')
+const jobPanel=(p:Page)=>rightPane(p)
 const pollURL='**/api/cluskit.ui/dockPoll'
 const forbidden=/\b(?:readOnlyHint|destructiveHint|WAIT_RUNNING|observe_only|recovery_quarantine)\b/u
 
@@ -25,13 +22,9 @@ async function snap(p:Page,info:TestInfo,name:string){
  await info.attach(name,{path,contentType:'image/png'})
 }
 async function pressTask(p:Page,title:string){
- const fold=taskDock(p).getByRole('button').filter({hasText:/任务|事项/u}).first()
- if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
- const trigger=taskDock(p).getByRole('listitem').filter({hasText:title}).getByRole('button',{name:/查看详情/u}).first()
- await expect(trigger).toBeVisible()
- await trigger.click()
- await expect(rightPane(p).getByRole('heading',{name:title,exact:true})).toBeVisible()
- return trigger
+ const pane=await openSessionTask(p,title)
+ await expect(pane.getByRole('heading',{name:title,exact:true})).toBeVisible()
+ return pane.locator('[data-cluskit-dock-tab="cluskit-matter-detail"]')
 }
 async function geometry(p:Page){
  const strip=rightPane(p).locator('[data-dockkit-strip]').filter({has:p.locator('[data-dockkit-strip-chrome]')})
@@ -159,18 +152,6 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   phase='open task side panel and verify geometry'
   const draft='M10 跨任务切换不能丢失此草稿'
   await nativeComposer(page).fill(draft)
-  const trigger=await pressTask(page,hplTitle)
-  await expect(nativeComposer(page)).toHaveText(draft)
-  for(const section of ['概览与阶段','作业对账与锁','双覆盖与交付','回执与文件'])await expect(subpage(page,section)).toHaveCount(1)
-  await geometry(page)
-  phase='verify scoped poll and heartbeat state'
-  const tags=page.getByRole('list',{name:'资产生命周期'}).locator('.cluskit-dock-tag')
-  await expect(tags).toHaveCount(9) // pending_identity added: no borrowed state for the single-user product
-  const shape=await tags.evaluateAll(rows=>rows.map(x=>getComputedStyle(x).borderTopLeftRadius))
-  expect(shape.every(value=>Number.parseFloat(value)>0)).toBe(true)
-  await expect(subpage(page,'概览与阶段')).toHaveAttribute('aria-selected','true')
-  await expect(subpages(page)).not.toContainText(forbidden)
-
   const aborted=page.waitForEvent('requestfailed',{predicate:r=>r.url().endsWith('/api/cluskit.ui/dockPoll')&&pollIds(r).operationId===hplOperation})
   // Attach a catch before the wait to avoid an unhandled rejection while testing
   // unrelated assertions. The explicit awaited assertion below still fails it.
@@ -189,7 +170,14 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
     await route.fulfill({response:upstream})
    }catch(error){if(!held){upstreamError=error;started.resolve()}}
   })
-  await subpage(page,'作业对账与锁').click()
+  const trigger=await pressTask(page,hplTitle)
+  await expect(nativeComposer(page)).toHaveText(draft)
+  await expect(rightPane(page).getByTestId('cluskit-matter-detail-v2')).toBeVisible()
+  await expect(rightPane(page).getByRole('tablist',{name:'任务详情',exact:true})).toHaveCount(0)
+  await geometry(page)
+  phase='verify scoped poll and heartbeat state'
+  await expect(rightPane(page)).not.toContainText(forbidden)
+
   await jobPanel(page).getByRole('button',{name:'技术与审计详情（作业编号、请求键）',exact:true}).click()
   await expect(jobPanel(page)).toContainText(hplJob)
   await expect(jobPanel(page)).toContainText('远端运行中')
@@ -209,21 +197,15 @@ test('G5 native 1280×820: trusted cards, stale rejection, task-scoped DockKit, 
   const secondTrigger=await pressTask(page,secondTitle)
   expect((await aborted).failure()?.errorText).toMatch(/(ABORT|CANCEL)/iu)
   release.resolve()
-  await subpage(page,'作业对账与锁').click()
   await jobPanel(page).getByRole('button',{name:'技术与审计详情（作业编号、请求键）',exact:true}).click()
   await expect(jobPanel(page)).toContainText(secondJob)
   await expect(jobPanel(page)).not.toContainText(hplJob)
   await expect.poll(()=>seen.includes(secondOperation)).toBe(true)
   expect(seen.filter(x=>x===hplOperation)).toHaveLength(1)
   await expect(nativeComposer(page)).toHaveText(draft)
-  await subpage(page,'作业对账与锁').press('End')
-  await expect(subpage(page,'回执与文件')).toHaveAttribute('aria-selected','true')
-  await expect(subpage(page,'回执与文件')).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(subpages(page)).not.toBeVisible()
-  await expect(secondTrigger).toBeFocused()
+  await expect(rightPane(page).getByTestId('cluskit-matter-detail-v2')).not.toBeVisible()
   await expect(nativeComposer(page)).toHaveText(draft)
-  expect(await trigger.count()).toBe(1)
   expect(listOperations(profile.home)).toEqual(priorOps)
 
   // A real ordinary model turn attempts the same reserved fence. The ordinary

@@ -1,7 +1,7 @@
 import type {AssistantPanel} from './assistant-panel.tsx'
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType,type ReactNode} from 'react'
 import type {ChatNode} from '@deepseek-ai/dsh-client-ui-chat/client'
-import {Button,Checkbox,IconSearchOutlineRegular,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconFullscreenOutlineRegular,IconSearchOutlineRegular,Modal} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {BenchmarkDraft,ConfiguredBenchmarkReview,type BenchmarkDraftMethod} from './benchmark-draft.tsx'
@@ -153,6 +153,61 @@ function openLedger(sessionId?:string){
 type CardNavigation=(source:CardRef)=>boolean
 type CardUpdate=(source:CardRef)=>void
 
+export interface AdaptiveA2uiColumn{
+ key:string
+ header:string
+ role:'primary'|'secondary'|'status'|'action'|'metric'
+}
+export interface AdaptiveA2uiRow{
+ key:string
+ cells:Record<string,ReactNode>
+ subLines?:ReactNode[]
+}
+export function AdaptiveA2uiTable({
+ className,
+ title,
+ columns,
+ rows,
+}:{
+ className?:string
+ title?:string
+ columns:AdaptiveA2uiColumn[]
+ rows:AdaptiveA2uiRow[]
+}){
+ const [fullOpen,setFullOpen]=useState(false)
+ const isWide=columns.length>=8
+ const table=(full=false)=><div className={isWide&&!full?'cluskit-a2ui-table-scroll':undefined}>
+  <table className={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}>
+   <thead>
+    <tr>{columns.map(c=><th key={c.key} className={c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined}>{c.header}</th>)}</tr>
+   </thead>
+   <tbody>
+    {rows.map(r=><tr key={r.key}>{columns.map(c=>{
+     const cls=c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined
+     return <td key={c.key} data-label={c.header} className={cls}>
+      {r.cells[c.key]}
+      {c.role==='primary'&&!full&&r.subLines&&r.subLines.length>0&&<div className="cluskit-a2ui-subcell">
+       {r.subLines.map((line,i)=><div key={i}>{line}</div>)}
+      </div>}
+     </td>
+    })}</tr>)}
+   </tbody>
+  </table>
+ </div>
+ return <>
+  {isWide&&rows.length>0&&<div className="cluskit-a2ui-table-headbar">
+   <Button type="button" size="sm" variant="ghost" title="右栏/全屏展开宽表" onClick={()=>setFullOpen(true)}>
+    <IconFullscreenOutlineRegular size={13}/> 展开全屏宽表
+   </Button>
+  </div>}
+  {table(false)}
+  {isWide&&<Modal open={fullOpen} title={title??'宽表详情'} closeLabel="关闭" onClose={()=>setFullOpen(false)} className="cluskit-business-modal" contentClassName="cluskit-business-modal-content"
+   footer={<Button variant="outline" onClick={()=>setFullOpen(false)}>关闭</Button>}>
+   {table(true)}
+  </Modal>}
+ </>
+}
+
 function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onInspect,deferReceipt,receiptMode}:{
  rows:Record<string,Json>[]
  openReview:boolean
@@ -172,6 +227,30 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
   if(filter==='blocked')return rows.filter(r=>r.state==='conflict'||r.state==='deferred')
   return rows
  },[rows,filter])
+ const tableRows:AdaptiveA2uiRow[]=filteredRows.map(r=>{
+  const id=val(r.id),state=val(r.state),addr=val(r.address,'—')
+  const tier=discoveryTierInfo(r)
+  const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='admitted'?'green':state==='conflict'?'amber':'gray')
+  const canCheck=r.forceEligible===true||['conflict','ready'].includes(state)||(state==='deferred'&&r.rawReason==='identity_unavailable')
+  return {
+   key:id,
+   cells:{
+    device:openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
+     disabled={!ready||pending||!canCheck}
+     onChange={on=>onSelect(on?[...new Set([...selected,id])]:selected.filter(k=>k!==id))}/>:val(r.label),
+    address:<span title={addr}>{addr}</span>,
+    identity:<span className="cluskit-discovery-tier-cell"><Tag label={tier.badge} tone={tier.tone}/> <small title={tier.detail}>{tier.detail}</small></span>,
+    status:<Tag label={resultLabel(r)} tone={tone}/>,
+    inspect:<Button type="button" variant="ghost" size="sm" className="cluskit-icon-22" title="查看节点与台账详情" aria-label={'查看 '+val(r.label)} onClick={()=>onInspect(r)}>
+     <IconSearchOutlineRegular size={13}/>
+    </Button>,
+   },
+   subLines:[
+    <span>管理地址：{addr}</span>,
+    <span>{tier.badge} · {tier.detail}</span>,
+   ],
+  }
+ })
  return <>
   {rows.length>0&&<div className="cluskit-discovery-pills" role="group" aria-label="发现设备筛选">
    <Button type="button" size="sm" variant={filter==='all'?'primary':'outline'} onClick={()=>setFilter('all')}>全部 ({rows.length})</Button>
@@ -179,39 +258,15 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
    <Button type="button" size="sm" variant={filter==='blocked'?'primary':'outline'} onClick={()=>setFilter('blocked')}>冲突/缺标识 ({blockedCount})</Button>
    {openReview&&readyIds.length>0&&<Button type="button" size="sm" variant="outline" disabled={!ready||pending} onClick={()=>onSelect(readyIds)}>全选可直接 ({readyIds.length})</Button>}
   </div>}
-  {filteredRows.length>0&&<table className="cluskit-discovery-table">
-   <thead>
-    <tr>
-     <th>设备</th>
-     <th>管理地址</th>
-     <th>三梯队唯一标识（SN→UUID→首物理MAC）</th>
-     <th>{receiptMode&&deferReceipt===false?'纳管结果':receiptMode?'处理结果':'判定'}</th>
-     <th className="cluskit-discovery-icon-col">查</th>
-    </tr>
-   </thead>
-   <tbody>{filteredRows.map(r=>{
-    const id=val(r.id),state=val(r.state)
-    const tier=discoveryTierInfo(r)
-    const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='admitted'?'green':state==='conflict'?'amber':'gray')
-    const canCheck=r.forceEligible===true||['conflict','ready'].includes(state)||(state==='deferred'&&r.rawReason==='identity_unavailable')
-    return <tr key={id}>
-     <td>{openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
-      disabled={!ready||pending||!canCheck}
-      onChange={on=>onSelect(on?[...new Set([...selected,id])]:selected.filter(k=>k!==id))}/>:val(r.label)}</td>
-     <td>{val(r.address,'—')}</td>
-     <td className="cluskit-discovery-tier-cell">
-      <Tag label={tier.badge} tone={tier.tone}/>
-      <small>{tier.detail}</small>
-     </td>
-     <td><Tag label={resultLabel(r)} tone={tone}/></td>
-     <td className="cluskit-discovery-icon-col">
-      <Button type="button" variant="ghost" size="sm" className="cluskit-icon-22" title="查看节点与台账详情" aria-label={'查看 '+val(r.label)} onClick={()=>onInspect(r)}>
-       <IconSearchOutlineRegular size={13}/>
-      </Button>
-     </td>
-    </tr>
-   })}</tbody>
-  </table>}
+  {filteredRows.length>0&&<AdaptiveA2uiTable className="cluskit-discovery-table" title="发现设备列表"
+   columns={[
+    {key:'device',header:'设备',role:'primary'},
+    {key:'address',header:'管理地址',role:'secondary'},
+    {key:'identity',header:'三梯队唯一标识（SN→UUID→首物理MAC）',role:'secondary'},
+    {key:'status',header:receiptMode&&deferReceipt===false?'纳管结果':receiptMode?'处理结果':'判定',role:'status'},
+    {key:'inspect',header:'查',role:'action'},
+   ]}
+   rows={tableRows}/>}
  </>
 }
 
@@ -294,7 +349,12 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
   <p>{view.brief}</p>
   {action==='intake.gaps'&&<ul>{arr(f.gaps).map((g,i)=>{const a=obj(g.action);return <li key={i}><span>{val(g.label)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go(val(a.target))}>{val(a.label,'去设置 ›')}</Button></li>})}</ul>}
   {action==='intake.template'&&<><ul>{arr(f.templates).map((t)=>{const key=val(t.templateId??t.template_id)+'@'+val(t.version??t.template_version);return <li key={key}><Checkbox label={'选择模板 '+val(t.name)} checked={picked.includes(key)} onChange={on=>setPicked(p=>on?[key]:p.filter(x=>x!==key))}/> <span>{val(t.name)} · v{val(t.version??t.template_version)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go('settings.templates')}>查看/编辑</Button></li>})}</ul>{typeof f.objectRef!=='string'&&<p role="note">未指定目标节点，请在设置页管理模板或先指定节点。</p>}</>}
-  {action==='intake.batch_precheck'&&<table><thead><tr><th>选</th><th>目标</th><th>预检</th></tr></thead><tbody>{rows.map((r)=>{const id=val(r.objectRef);const usable=r.usable===true;return <tr key={id}><td><Checkbox label={'选择 '+id} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/></td><td>{val(r.label)}</td><td>{usable?'可入调':'已剔除：'+val(r.reason)}</td></tr>})}</tbody></table>}
+  {action==='intake.batch_precheck'&&<AdaptiveA2uiTable title="批量目标预检"
+   columns={[{key:'target',header:'目标',role:'primary'},{key:'check',header:'预检',role:'status'}]}
+   rows={rows.map(r=>{const id=val(r.objectRef);const usable=r.usable===true;return {key:id,cells:{
+    target:<Checkbox label={val(r.label)} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/>,
+    check:usable?<Tag label="可入调" tone="green"/>:<Tag label={'已剔除：'+val(r.reason)} tone="amber"/>,
+   }}})}/>}
   {action==='intake.seed_confirm'&&<p>将从 {val(f.objectRef)} 实时只读采集配置。采集完成后请审校候选项，再选择保存草稿或发布。</p>}
   {action==='intake.seed_review'&&<>
    <div className="cluskit-seed-steps">
@@ -303,62 +363,70 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
     <Tag label="3. 发布并同步台账" tone="gray"/>
    </div>
    <p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项（勾选 {picked.length} 项）</p>
-   <table>
-    <thead><tr><th>配置 / 基准项</th><th>当前草稿原值</th><th>标杆采集新值</th></tr></thead>
-    <tbody>{rows.slice(0,60).map((c)=>{
-     const inst=val(c.instance)
-     const diff=diffByInst.get(inst)
+   <AdaptiveA2uiTable title="标杆采集候选"
+    columns={[{key:'item',header:'配置 / 基准项',role:'primary'},{key:'current',header:'当前草稿原值',role:'secondary'},{key:'incoming',header:'标杆采集新值',role:'status'}]}
+    rows={rows.slice(0,60).map(c=>{
+     const inst=val(c.instance),diff=diffByInst.get(inst)
      const currentVal=diff?fmtDataVal(diff.current,'空值'):'—'
      const incomingVal=c.anomaly?'空值（默认不覆盖）':fmtDataVal(c.want??diff?.incoming,'空值')
-     return <tr key={inst}>
-      <td><Checkbox label={'选择 '+inst} checked={picked.includes(inst)} onChange={on=>setPicked(p=>on?[...p,inst]:p.filter(x=>x!==inst))}/> {c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</td>
-      <td>{currentVal}</td>
-      <td>{incomingVal}{diff?.change==='new'?' · 新增':diff?.change==='changed'?' · 变更':''}</td>
-     </tr>
-    })}</tbody>
-   </table>
+     const nextLabel=incomingVal+(diff?.change==='new'?' · 新增':diff?.change==='changed'?' · 变更':'')
+     return {key:inst,cells:{
+      item:<>{<Checkbox label={'选择 '+inst} checked={picked.includes(inst)} onChange={on=>setPicked(p=>on?[...p,inst]:p.filter(x=>x!==inst))}/>}{c.anomaly?<Tag label="异常：默认不勾选" tone="amber"/>:null}</>,
+      current:currentVal,
+      incoming:nextLabel,
+     },subLines:[<span>当前草稿：{currentVal}</span>]}
+    })}/>
   </>}
   {action==='intake.diff_actions'&&<>
-   <table>
-    <thead><tr><th>Cluskit2 配置项</th><th>生效动作</th><th>期望 vs 实测值</th><th>状态</th></tr></thead>
-    <tbody>{rows.map((r,i)=><tr key={i}>
-     <td>{val(r.instance)}</td>
-     <td><Tag label={effectLabel(r)} tone={r.postaction==='REBOOT'?'red':r.postaction==='RESET'?'amber':'gray'}/></td>
-     <td>{fmtDataVal(r.expected)} ≠ {fmtDataVal(r.observed)}</td>
-     <td>{r.status==='match'?'一致':r.status==='different'?'有差异':r.status==='missing'?'缺失':val(r.status)}</td>
-    </tr>)}</tbody>
-   </table>
+   <AdaptiveA2uiTable title="配置检查差异"
+    columns={[{key:'item',header:'Cluskit2 配置项',role:'primary'},{key:'effect',header:'生效动作',role:'status'},{key:'compare',header:'期望 vs 实测值',role:'secondary'},{key:'status',header:'状态',role:'status'}]}
+    rows={rows.map((r,i)=>({
+     key:String(i),
+     cells:{
+      item:val(r.instance),
+      effect:<Tag label={effectLabel(r)} tone={r.postaction==='REBOOT'?'red':r.postaction==='RESET'?'amber':'gray'}/>,
+      compare:`${fmtDataVal(r.expected)} ≠ ${fmtDataVal(r.observed)}`,
+      status:r.status==='match'?'一致':r.status==='different'?'有差异':r.status==='missing'?'缺失':val(r.status),
+     },
+     subLines:[<span>{fmtDataVal(r.expected)} ≠ {fmtDataVal(r.observed)}</span>],
+    }))}/>
    {view.state==='open'&&hasRebootDiff&&<Checkbox label="我已知晓 BIOS 更新需重启宿主机（BMC 仅复位 BMC），恢复后自动复检" checked={rebootAck} disabled={busy} onChange={setRebootAck}/>}
   </>}
   {action==='intake.dual_sync'&&<p>{val(f.conclusion)}</p>}
   {action==='intake.template_diff'&&<>
    {typeof f.name==='string'&&f.name&&<p><strong>{f.name}</strong>{typeof f.baseLabel==='string'?' · '+f.baseLabel+' → '+val(f.nextLabel,'新版本'):''}</p>}
-   <table className="cluskit-intake-diff-table">
-    <thead><tr><th>枚举字段 / 测项</th><th>原值</th><th>新值</th><th>生效影响</th></tr></thead>
-    <tbody>{arr(f.rows).map((r,i)=>{
+   <AdaptiveA2uiTable className="cluskit-intake-diff-table" title="运维模板变更确认"
+    columns={[{key:'field',header:'枚举字段 / 测项',role:'primary'},{key:'old',header:'原值',role:'secondary'},{key:'next',header:'新值',role:'secondary'},{key:'impact',header:'生效影响',role:'status'}]}
+    rows={arr(f.rows).map((r,i)=>{
      const impact=val(r.impact)
      const toneText=impact.includes('复位')?'amber':impact.includes('重启')?'red':impact.includes('标准')?'blue':'gray'
-     return <tr key={val(r.instance)+':'+i}>
-      <td><strong>{val(r.label??r.instance)}</strong></td>
-      <td>{val(r.oldValue,'空')}</td>
-      <td><strong>{val(r.newValue)}</strong></td>
-      <td><Tag label={impact} tone={toneText}/></td>
-     </tr>
-    })}</tbody>
-   </table>
+     return {
+      key:val(r.instance)+':'+i,
+      cells:{
+       field:<strong>{val(r.label??r.instance)}</strong>,
+       old:val(r.oldValue,'空'),
+       next:<strong>{val(r.newValue)}</strong>,
+       impact:<Tag label={impact} tone={toneText}/>,
+      },
+      subLines:[<span>原：{val(r.oldValue,'空')} → 新：{val(r.newValue)}</span>],
+     }
+    })}/>
    {typeof f.bindingPreview==='string'&&<p role="note">{f.bindingPreview}</p>}
    {typeof f.objectRef==='string'&&f.objectRef&&<p role="note">仅改模板不写节点；确认发布后新建版本并绑定 {f.objectRef}。</p>}
   </>}
   {action==='intake.ledger_field_diff'&&<>
    {typeof f.displayName==='string'&&f.displayName&&<p><strong>@{f.displayName}</strong>{typeof f.objectRef==='string'?' · '+f.objectRef:''}</p>}
-   <table className="cluskit-intake-diff-table">
-    <thead><tr><th>台账字段</th><th>原值</th><th>新值</th></tr></thead>
-    <tbody>{arr(f.rows).map((r,i)=><tr key={val(r.field)+':'+i}>
-     <td><strong>{val(r.label??r.field)}</strong> <Tag label="手工录入" tone="gray"/></td>
-     <td>{val(r.oldValue,'空（未采集）')}</td>
-     <td><strong>{val(r.newValue)}</strong></td>
-    </tr>)}</tbody>
-   </table>
+   <AdaptiveA2uiTable className="cluskit-intake-diff-table" title="台账字段变更确认"
+    columns={[{key:'field',header:'台账字段',role:'primary'},{key:'old',header:'原值',role:'secondary'},{key:'next',header:'新值',role:'status'}]}
+    rows={arr(f.rows).map((r,i)=>({
+     key:val(r.field)+':'+i,
+     cells:{
+      field:<><strong>{val(r.label??r.field)}</strong> <Tag label="手工录入" tone="gray"/></>,
+      old:val(r.oldValue,'空（未采集）'),
+      next:<strong>{val(r.newValue)}</strong>,
+     },
+     subLines:[<span>原值：{val(r.oldValue,'空（未采集）')}</span>],
+    }))}/>
    <p role="note">仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。</p>
   </>}
   {notice&&<p role="status">{notice}</p>}
@@ -800,7 +868,7 @@ export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,
    if(!assistantOnly(snap)||snap.current!==p.sessionId||p.proposal.action!==action)return null
    const key=JSON.stringify([p.sessionId,p.proposal.cardId,action,snap.data?.assistantId,snap.data?.bindingRevision,
     snap.data?.recovery.generation,snap.data?.recovery.quarantined,snap.phase])
-   return <div data-cluskit-surface={p.proposal.cardId} key={key}>
+   return <div className="cluskit-a2ui-card" data-cluskit-surface={p.proposal.cardId} key={key}>
     {action==='cluskit.discovery.review'||action==='cluskit.discovery.once'?
      <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
       phase={p.decision?.phase} open={open} watch={watch} call={call}/>:

@@ -6,6 +6,7 @@ const DOMAIN_ZH: Record<string, string> = {
   benchmark: '基准压测域',
   incident: '故障排查域',
   delivery: '交付上线域',
+  pod_delivery: '交付上线域',
   general: '通用探索域',
   platform: '平台能力域',
 }
@@ -154,4 +155,55 @@ export function formatShortTime(ts?: number | null): string {
 export function compactRef(id?: string | null): string {
   if (!id) return ''
   return id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : id
+}
+
+/** 将 Worker 派发 JSON 信封（purpose=readonly_worker）格式化为人类可读的任务指令文本。 */
+export function formatWorkerPromptText(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{') || !trimmed.includes('"readonly_worker"')) return raw
+  let parsed: Record<string, unknown>
+  try {
+    const value = JSON.parse(trimmed)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return raw
+    parsed = value as Record<string, unknown>
+  } catch {
+    return raw
+  }
+  if (parsed.purpose !== 'readonly_worker') return raw
+
+  const lines: string[] = []
+  const req = typeof parsed.requirements === 'string' ? parsed.requirements.trim() : ''
+  if (req) {
+    lines.push(req)
+  } else if (Array.isArray(parsed.inputs)) {
+    const ownText = parsed.inputs
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .filter(x => x.inputMode !== 'context' && typeof x.content === 'string' && x.content.trim())
+      .map(x => String(x.content).trim())
+      .join('\n')
+    if (ownText) lines.push(ownText)
+  }
+
+  const criteria = typeof parsed.acceptanceCriteria === 'string' ? parsed.acceptanceCriteria.trim() : ''
+  if (criteria && criteria !== req) lines.push(`验收标准：${criteria}`)
+
+  if (Array.isArray(parsed.answers) && parsed.answers.length > 0) {
+    const ans = parsed.answers
+      .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+      .map(a => (typeof a.answer === 'string' ? a.answer.trim() : ''))
+      .filter(Boolean)
+    if (ans.length > 0) lines.push(`补充回答：${ans.join('；')}`)
+  }
+
+  if (parsed.ownerRework && typeof parsed.ownerRework === 'object') {
+    const reason = (parsed.ownerRework as Record<string, unknown>).reason
+    if (typeof reason === 'string' && reason.trim()) lines.push(`返工说明：${reason.trim()}`)
+  }
+
+  if (Array.isArray(parsed.excludedTargets) && parsed.excludedTargets.length > 0) {
+    const excluded = parsed.excludedTargets.map(String).filter(Boolean)
+    if (excluded.length > 0) lines.push(`已剔除目标：${excluded.join('、')}`)
+  }
+
+  return lines.length > 0 ? lines.join('\n') : raw
 }

@@ -40,5 +40,6 @@ it('keeps the assistant sidebar entry and scoped composer task dock independent 
  expect(frame).toContain("local('conversation.composer')")
  expect(composer).toMatch(/!pendingInteraction\s*&&\s*sessionId\s*&&\s*ctx\.layout\.panelInfo\.getSnapshot\(\)\.activePanelId===PANEL\s*&&\s*store\.snapshot\(\)\.current===sessionId\s*\?\s*sessionId\s*:\s*null/u)
  expect(entry).not.toContain('cluskit-task-island')
- expect(entry).toMatch(/conversation\.session\.panel\.section[\s\S]*<AssistantActivitiesSection\b/u)
+ expect(entry).toMatch(/sessionPanelActivities\.register[\s\S]*buildSessionActivityItems\b/u)
+ expect(entry).toMatch(/cluskit\.conversation\.session\.panel\.activity\.item\.content[\s\S]*<AssistantActivitySlotScope\b/u)
 })

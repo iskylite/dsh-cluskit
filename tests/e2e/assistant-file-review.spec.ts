@@ -127,7 +127,7 @@ test('native file review: only the selected owner upload enters its own Worker a
   const settings=policy.getByTestId('cluskit-policy-settings')
   const mode=settings.getByRole('button',{name:/^默认调度模式：/})
   if(!(await mode.innerText()).includes('单模型'))await chooseMenuItem(page,mode,'单模型')
-  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:：|$)/}),/browser-chat-fixture|Isolated conversation/i)
+  await chooseMenuItem(page,settings.getByRole('button',{name:/^(?:2\. 任务)?执行模型(?:（Worker）)?(?:：|$)/}),/browser-chat-fixture|Isolated conversation/i)
   await settings.getByRole('button',{name:/保存策略/}).click()
   await expect(settings.getByText(/策略已保存/)).toBeVisible()
   await page.keyboard.press('Escape')

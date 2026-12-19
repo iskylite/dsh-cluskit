@@ -3,7 +3,7 @@ import {benchmarkRouter,submitBenchmark,benchmarkInputCard,reviewBenchmarkProvid
 import {join} from 'node:path'
 import {realpath,readFile,writeFile} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
-import {privateProfile,openWithAuth,startHost} from './m9-support.ts'
+import {openSessionTask,privateProfile,openWithAuth,startHost} from './m9-support.ts'
 import {invoke,openAssistant} from './m10-support.ts'
 import {arrangeG7Assistant} from './m12-g7-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
@@ -46,7 +46,6 @@ test('published profile proposal → native owner preview → one admitted run, 
   ]),{flag:'wx',mode:0o600})
   host=await startHost(p,router.env);await openWithAuth(page,context,host,true);await openAssistant(page)
   await router.configure(page)
-  const todo=page.getByTestId('cluskit-todo-panel')
   expect(query('SELECT * FROM action_binding_heads')).toEqual([])
   const unclear='请在这台节点上运行 HPL 小规模验收。'
   await submitBenchmark(page,sid,unclear)
@@ -89,10 +88,7 @@ test('published profile proposal → native owner preview → one admitted run, 
   expect(query('SELECT task_id FROM benchmark_runs')).toEqual([{task_id:d!.task_id}])
   expect(query('SELECT status FROM benchmark_steps')).toEqual([{status:'completed'}])
   expect(query('SELECT * FROM physical_holds WHERE released_at IS NULL').length).toBeGreaterThan(0)
-  const taskToggle=todo.getByRole('button',{name:/^任务/u})
-  if(await taskToggle.getAttribute('aria-expanded')==='false')await taskToggle.click()
-  const task=todo.getByRole('button',{name:'查看详情：e2e-hpl-node · HPL 小规模验收',exact:true})
-  await expect(task).toBeVisible();await task.click()
+  await openSessionTask(page,'e2e-hpl-node · HPL 小规模验收')
   await expect(page.getByRole('region',{name:'任务详情',exact:true})).toHaveAttribute('data-cluskit-dock-task',saved.taskId)
   await page.getByTestId('cluskit-action-task').getByRole('button',{name:'释放已验证资源',exact:true}).click()
   await page.getByRole('dialog',{name:'释放已验证资源',exact:true}).getByRole('button',{name:'释放已验证资源',exact:true}).click()

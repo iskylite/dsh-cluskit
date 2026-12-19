@@ -201,10 +201,10 @@ it('polls a queued command by its original key only, including a missing or mism
 it('keeps task-list navigation read-only with separate detail, projection and locate actions',()=>{
  const source=readFileSync('packages/plugin-ops-ui/client/index.tsx','utf8')
  const activities=readFileSync('packages/plugin-ops-ui/client/assistant-activities.tsx','utf8')
- const section=source.slice(source.indexOf('function AssistantActivitiesSection('),source.indexOf('declare module'))
+ const section=source.slice(source.indexOf('class FlowFeed'),source.indexOf('declare module'))
  expect(section).toContain('openTaskDetail(task,sessionId)')
  expect(section).toContain('cluskit-worker-projection')
- expect(section).toContain("call<TaskFlowView[]>('listTaskFlows'")
+ expect(section).toContain("this.call<TaskFlowView[]>('listTaskFlows'")
  expect(section).not.toMatch(/cluskit-activity-detail|setSelected|submitFollowup|admitAssistant/u)
  expect(source).toContain("window.addEventListener('cluskit-ui:task-locate',locate)")
  expect(source).toContain('locator.locate(task,null)')

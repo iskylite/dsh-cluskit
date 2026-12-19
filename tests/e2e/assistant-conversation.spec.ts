@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {readFile,writeFile} from 'node:fs/promises'
 import {randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 
 const greetings=[
  ['你好','已完成任务。'],
@@ -217,10 +217,7 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   expect(audit('SELECT question_id,task_id,version,state FROM run_questions')).toEqual(pending)
   expect(audit('SELECT cause_kind FROM task_runs')).toEqual([{cause_kind:'admission'}])
   expect(audit('SELECT count(*) n FROM ops_operations')).toEqual([{n:0}])
-  const pendingList=panel.getByTestId('cluskit-todo-panel')
-  const openList=pendingList.getByRole('button',{name:/^任务/})
-  if(await openList.getAttribute('aria-expanded')!=='true')await openList.click()
-  await pendingList.getByRole('button',{name:'查看详情：节点编号示例',exact:true}).click()
+  await openSessionTask(page,'节点编号示例')
   const task=right.getByTestId('cluskit-runtime-task')
   await expect(task.getByText(question,{exact:true})).toBeVisible()
   await task.getByRole('textbox',{name:'补充信息',exact:true}).fill('205')
@@ -229,7 +226,6 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await expect(panel.locator('.cluskit-bubble').filter({hasText:report})).toBeVisible({timeout:25000})
   await expect(original.locator('[data-cluskit-task-status="acceptance"]')).toBeVisible({timeout:10000})
   await right.locator('[data-sidebar-right-toggle]').click()
-  if(await openList.getAttribute('aria-expanded')==='true')await openList.click()
   expect(audit('SELECT status FROM tasks')).toEqual([{status:'waiting_user'}])
   expect(audit('SELECT state,answer FROM run_questions')).toEqual([{state:'answered',answer:'205'}])
   expect(audit('SELECT cause_kind FROM task_runs ORDER BY rowid')).toEqual([{cause_kind:'admission'},{cause_kind:'wait_group'}])
@@ -237,14 +233,15 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   for(const table of ['task_acceptances','ops_operations'])expect(audit('SELECT count(*) n FROM '+table)).toEqual([{n:0}])
   await expect(toggle).toHaveAttribute('data-running','',{timeout:10000})
   await expect(toggle.locator('.cluskit-task-dot')).toBeVisible()
-  await expect(toggle).toHaveCSS('width','28px')
+  await expect(toggle).toContainText('任务')
+  await expect(toggle).toContainText('1')
   await expect(toggle.locator('svg[data-icon*="flat-list-outline"]:visible')).toHaveCount(1)
   await page.screenshot({path:info.outputPath('continued.png'),animations:'disabled'})
   await toggle.click()
   await expect(page.getByRole('button',{name:'任务',exact:true})).toBeVisible()
-  const tree=page.getByTestId('cluskit-activity-tree')
-  await expect(tree).toContainText('节点编号示例',{timeout:10000})
-  await tree.getByRole('button',{name:/查看详情/}).first().click()
+  const activities=page.locator('[data-session-panel-activities="cluskit-activities"]')
+  await expect(activities).toContainText('节点编号示例',{timeout:10000})
+  await activities.getByRole('button',{name:/节点编号示例/}).first().click()
   await expect(right.locator('[data-cluskit-dock-tab="cluskit-matter-detail"]')).toBeVisible()
   await expect(right.getByRole('heading',{name:'节点编号示例'}).first()).toBeVisible()
   await input.fill('保留此草稿，不自动提交')
@@ -255,7 +252,8 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   await panel.getByRole('button',{name:'取消引用'}).click()
   await input.clear()
   await page.screenshot({path:info.outputPath('details.png'),animations:'disabled'})
-  await expect(right.getByRole('heading',{name:'任务管控',exact:true})).toBeVisible()
+  await expect(right.getByTestId('cluskit-matter-detail-v2')).toBeVisible()
+  await expect(right.getByRole('tab',{name:'概览与阶段',exact:true})).toHaveCount(0)
   await expect(right.getByRole('tab',{name:'配置与固件',exact:true})).toHaveCount(0)
   await expect(right.getByRole('tab',{name:'作业对账与锁',exact:true})).toHaveCount(0)
   await expect(right.getByRole('tab',{name:'双覆盖与交付',exact:true})).toHaveCount(0)
@@ -322,18 +320,17 @@ test('native conversation stays task-free; only an explicit right-panel answer r
    expect(n).toBe(1)
   }
   expect(calls).toEqual(beforeReload)
-  const todo=panel.getByTestId('cluskit-todo-panel')
-  await todo.getByRole('button',{name:/^任务/}).click()
-  const row=todo.getByRole('listitem').filter({hasText:'节点编号示例'})
-  await row.getByRole('button',{name:'定位原消息'}).click()
+  await openSessionTask(page,'节点编号示例')
+  await right.getByRole('button',{name:'更多操作',exact:true}).click()
+  await page.getByRole('menuitem',{name:'在对话中定位原消息',exact:true}).click()
   await expect(panel.locator('[data-chat-flow-kind="user"][data-cluskit-focus-turn]')).toContainText(request)
   await input.fill('保留这份草稿')
-  await row.getByRole('button',{name:'引用续办'}).click()
+  await right.getByRole('button',{name:'在对话中追问',exact:true}).click()
   await expect(input).toBeFocused()
   await expect(input).toHaveText('保留这份草稿')
   await expect(panel.locator('.cluskit-task-reference')).toContainText('节点编号示例')
   expect(calls).toEqual(beforeReload)
-  await todo.getByRole('button',{name:/^任务/}).click()
+  await right.locator('[data-sidebar-right-toggle]').click()
   const pickTask=async()=>{
    await input.focus()
    await page.keyboard.press('End')

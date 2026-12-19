@@ -27,7 +27,7 @@ it('owner chooses one cell and a matching published profile before explicitly re
  const {DockMatterPage}=await import('../packages/plugin-ops-ui/client/dock-pages.tsx')
  const root=createRoot(win.document.getElementById('root')),target={sessionId:'s',taskId:'t'}
 
- const task={id:'t',status:'running',title:'本地成果',revision:1,controlRevision:1,controlIntent:'run',children:[],accepted:false}
+ const task={id:'t',kind:'pod_delivery',status:'running',title:'本地成果',revision:1,controlRevision:1,controlIntent:'run',children:[],accepted:false}
  const data={assistantSessionId:'s',assistantId:'owner',bindingRevision:1,recovery:{generation:1,quarantined:false},items:[task],pendingCount:0,policy:{}}
  const store=new AssistantStore(async()=>structuredClone(data as never))
  store.select('s');await Promise.resolve()
@@ -63,7 +63,6 @@ it('owner chooses one cell and a matching published profile before explicitly re
  }
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  await click(el('[role=tab]','双覆盖与交付'))
   expect(calls).toEqual([])
   await click(button('下一页'))
   expect(calls).toHaveLength(0)

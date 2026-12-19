@@ -47,7 +47,8 @@ it('receipts tab only receives a qualified reference',async()=>{
   return outcome
  })}
  const b={fileActions,target,assistantStore:store,visible:true,quarantined:false,signal:new AbortController().signal,call:vi.fn(async(route:string,q:any,signal:AbortSignal)=>{
-  if(route==='cluskit.ui/dockOverview')return new Promise(()=>{})
+  if(route==='cluskit.ui/dockOverview')return {task}
+  if(route==='cluskit.ui/workerProjection')return null
   if(route!=='cluskit.ui/dockReceipts')return new Promise(()=>{})
   if(!q.preview)return list
   requested.push({q,signal})
@@ -57,11 +58,9 @@ it('receipts tab only receives a qualified reference',async()=>{
  const page=win.document
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
-  const tab=Array.from(page.querySelectorAll('[role=tab]')).find((x:any)=>x.textContent==='回执与文件') as HTMLElement
-  await act(async()=>tab.click())
-  const original=b.call
-  b.call=vi.fn(async(route:string,...args:any[])=>route==='cluskit.ui/dockOverview'?{task}:Reflect.apply(original,null,[route,...args])) as typeof original
-  await act(async()=>root.render(createElement(DockMatterPage,{b})))
+  const toggle=(label:string)=>Array.from(page.querySelectorAll('[data-disclosure-row]')).find((x:any)=>x.textContent?.includes(label)) as HTMLElement
+  await act(async()=>toggle('技术信息与历史审计').click())
+  await act(async()=>toggle('回执与产出文件').click())
   expect(page.body.textContent).toContain('工作区成果')
   const tagged=Array.from(page.querySelectorAll('.cluskit-dock-receipts li')) as HTMLElement[]
   const tagOf=(kind:string)=>tagged.find(el=>el.querySelector('strong')?.textContent===kind)?.querySelector('.cluskit-dock-tag')?.textContent

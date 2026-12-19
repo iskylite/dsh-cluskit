@@ -133,7 +133,10 @@
 }
 .cluskit-policy-history-list strong { font-weight: 500; margin-inline-end: 6px; }
 .cluskit-policy-role { display: grid; gap: 4px; }
-.cluskit-policy-reuse { padding: 0 0 10px 2px; font-size: 12px; }
+.cluskit-policy-reuse { padding: 0 0 10px 2px; font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.cluskit-policy-watchdog-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cluskit-policy-inline-field { display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.cluskit-policy-inline-field > span { white-space: nowrap; flex: none; }
 .cluskit-policy-concurrency {
   display: grid; gap: 4px; padding: 12px; border-radius: 10px;
   border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2);

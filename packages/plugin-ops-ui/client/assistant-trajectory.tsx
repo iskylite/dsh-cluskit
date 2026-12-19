@@ -5,7 +5,7 @@ import type {
  AssistantActivityPage as Page,AssistantActivityQuery as Query,ActivityStatus,
 } from '../src/trajectory-contract.ts'
 import {assistantOnly,UiCallError,type AssistantStore} from './model.ts'
-import {AssistantTrajectoryFilters,activityModuleLabels,activityScopeLabel,activitySourceLabels,activityStatusLabels,
+import {AssistantTrajectoryFilters,activityModuleRowLabels,activityScopeLabel,activitySourceLabels,activityStatusLabels,
  activityTimeLabel,activityZone} from './assistant-trajectory-filters.tsx'
 import {activityClock,activityDayLabel,activityStamp} from './assistant-trajectory-time.ts'
 import {consumeActivityLocate,readActivityLocate,subscribeActivityLocate,type ActivityFocus} from './assistant-locate.ts'
@@ -84,7 +84,7 @@ type ViewProps=Props&{focus?:ActivityFocus|undefined;focusSerial?:number|undefin
 function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps){
  const panelId=useId()
  const [version,reopen]=useState(0)
- const [filter,setFilter]=useState<Filter>({})
+ const [filter,setFilter]=useState<Filter>({hideModelUsage:true})
  const [options,setOptions]=useState<Choices>()
  const [current,select]=useState<string>()
  const [locate,setLocate]=useState<{eventId?:string;inputId?:string;openTraceDetail?:boolean;serial:number}>()
@@ -94,7 +94,7 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
   if(!focus||focusSerial===undefined)return
   // An explicit locate wins over the previous filter: show the task's records,
   // then scroll to the exact record when the request carried one.
-  setFilter(focus.taskId?{taskId:focus.taskId}:{})
+  setFilter(focus.taskId?{taskId:focus.taskId,hideModelUsage:true}:{hideModelUsage:true})
   setLocate({
    ...(focus.eventId?{eventId:focus.eventId}:{}),
    ...(focus.inputId?{inputId:focus.inputId}:{}),
@@ -305,7 +305,7 @@ function ActivityStream(props:StreamProps){
  const scope=activityScopeLabel(filter,choices)
  const last=rows.at(-1)
  const batches=filter.scheduleId?new Set(rows.map(item=>item.batchId).filter(Boolean)).size:0
- const filtered=Object.keys(filter).length>0
+ const filtered=Object.keys(filter).some(k=>k!=='hideModelUsage')||filter.hideModelUsage===false
  const loadedAll=total!==undefined&&rows.length>=total
  const summary=[
   !filtered&&last?activityDayLabel(last.at):undefined,
@@ -333,7 +333,7 @@ function ActivityStream(props:StreamProps){
     <time dateTime={new Date(item.at).toISOString()} title={dateTime(item.at)}>{new Date(item.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
     <span className="cluskit-trajectory-marker"><StateDot appearance="step" size={10}
      state={item.status==='failed'?'error':tone[item.status]==='warning'?'warning':tone[item.status]==='success'?'done':'idle'}/></span>
-    <Tag tone={item.module==='user'||item.module==='assistant'?'info':'neutral'}>{activityModuleLabels[item.module]}</Tag>
+    <span title={item.module}><Tag tone={item.module==='user'||item.module==='assistant'?'info':item.module==='watchdog'?'warning':item.module==='analyst'?'danger':'neutral'}>{activityModuleRowLabels[item.module]}</Tag></span>
     <span className="cluskit-trajectory-title">{(item.module==='user'||item.module==='assistant')&&item.summary?item.summary:item.title}
      {item.occurredAt!==undefined&&item.occurredAt!==item.at&&<small>发生于 {dateTime(item.occurredAt)}</small>}
     </span>
@@ -357,7 +357,7 @@ function ActivityStream(props:StreamProps){
   <footer className="cluskit-trajectory-foot" aria-live="polite">
    {total!==undefined&&<span>{summary}</span>}
    {reading&&<Button size="sm" variant="primary" className="cluskit-trajectory-latest" onClick={()=>actions.current?.latest()}>{pending>0?'新增 '+pending+' 条 · ':''}回到最新</Button>}
-   {last&&<span>{reading?(located?'已定位到所选记录':pending>0?'已上翻 · 新增 '+pending+' 条':'已上翻 · 未跟随最新'):(Object.keys(filter).length?'匹配结果最新':'已显示最新记录')+' · '+activityClock(last.at)}</span>}
+   {last&&<span>{reading?(located?'已定位到所选记录':pending>0?'已上翻 · 新增 '+pending+' 条':'已上翻 · 未跟随最新'):(filtered?'匹配结果最新':'已显示最新记录')+' · '+activityClock(last.at)}</span>}
   </footer>
  </div>
 }

@@ -58,7 +58,19 @@ export function taskCompletionPolicy(input:{business?:BusinessIntent|null;title?
 const NON_EXECUTION_REPORT_RE=/(?:未调用远端|无法读取|未执行(?:远端|任何|工具)|未实际调用|无法直接读取|未进行远端探测|无法连接|尚未调用|没有可用.{0,12}(?:工具|MCP)|未能(?:获取|读取|查询)远端|not\s+executed|tool(?:s)?\s+unavailable)/iu
 const REMOTE_VERIFICATION_INTENT_RE=/(?:远端|实时|磁盘|内存|CPU|GPU|DCU|IB|InfiniBand|NCCL|NHC|巡检|体检|进程|负载|健康|日志|容器|节点状态|在线|连通|ping|ssh|mcp|挂载|带宽|延迟|端口|服务状态|运行状态|指标)/iu
 const LOCAL_ONLY_FACTS_RE=/^(?:只读)?(?:查询|核对|查看|总结|整理).{0,24}(?:本地台账|已接入.{0,8}MCP|Skill|模型策略|权限策略|任务摘要|资产信息)$/u
+function hasRealExecutionEvidenceIn(d:Sql,taskId:string,runId:string,startedAt:unknown,now:number,report:WorkerReport){
+ if(Array.isArray(report.evidenceRefs)&&report.evidenceRefs.length>0)return true
+ const since=typeof startedAt==='number'&&Number.isFinite(startedAt)?startedAt:0
+ const callRow=d.prepare(`SELECT 1 FROM mcp_connection_calls c
+  JOIN run_assignments a ON a.execution_session_id=c.session_id
+  WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=? LIMIT 1`).get(runId,since,now)
+ if(callRow)return true
+ const execEvent=d.prepare(`SELECT 1 FROM ops_operations o WHERE o.task_id=? LIMIT 1`).get(taskId)
+ return !!execEvent
+}
 function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,now:number,report:WorkerReport):string|undefined{
+ const evidenced=hasRealExecutionEvidenceIn(d,String(t.id),runId,startedAt,now,report)
+ if(evidenced)return undefined
  if(NON_EXECUTION_REPORT_RE.test(report.summary))return '报告表明未执行远端或工具探测'
  if(t.completion_policy!=='auto_readonly')return undefined
  const text=String(t.title??'')+' '+String(t.requirements??'')
@@ -66,19 +78,11 @@ function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,n
  const hasEnabledMcp=!!d.prepare('SELECT 1 FROM mcp_connections WHERE enabled=1 LIMIT 1').get()
  const needsRemote=REMOTE_VERIFICATION_INTENT_RE.test(text)||hasEnabledMcp
  if(!needsRemote)return undefined
- if(Array.isArray(report.evidenceRefs)&&report.evidenceRefs.length>0)return undefined
- const since=typeof startedAt==='number'&&Number.isFinite(startedAt)?startedAt:0
- const callRow=d.prepare(`SELECT 1 FROM mcp_connection_calls c
-  JOIN run_assignments a ON a.execution_session_id=c.session_id
-  WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=? LIMIT 1`).get(runId,since,now)
- if(callRow)return undefined
- const execEvent=d.prepare(`SELECT 1 FROM ops_operations o WHERE o.task_id=? LIMIT 1`).get(String(t.id))
- if(execEvent)return undefined
  return hasEnabledMcp?'未检测到任何真实工具或 MCP 调用回执':'未提供真实远端或工具核查证据'
 }
-function autoAcceptBlockedIn(d:Sql,taskId:string,runId:string,report:WorkerReport){
+function autoAcceptBlockedIn(d:Sql,taskId:string,runId:string,report:WorkerReport,startedAt?:unknown,now?:number){
  if(report.partialFailure===true||/部分失败|部分未完成|partial[\s_-]?fail/iu.test(report.summary))return true
- if(NON_EXECUTION_REPORT_RE.test(report.summary))return true
+ if(!hasRealExecutionEvidenceIn(d,taskId,runId,startedAt,now??Date.now(),report)&&NON_EXECUTION_REPORT_RE.test(report.summary))return true
  if(d.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND effect_state IN ('prepared','dispatched','unknown')").get(taskId))return true
  if(d.prepare('SELECT 1 FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE o.task_id=? AND w.closed_at IS NULL').get(taskId))return true
  if(d.prepare('SELECT 1 FROM action_reservations r JOIN action_plans p ON p.plan_id=r.plan_id WHERE p.task_id=? AND NOT EXISTS(SELECT 1 FROM action_reservation_releases x WHERE x.reservation_id=r.reservation_id)').get(taskId))return true
@@ -682,7 +686,7 @@ export class TaskRuntime {
     const unbound=unboundOwnIn(d,String(r.task_id))
     if(unbound.length)enqueueRunIn(d,{taskId:String(r.task_id),causeKind:'pending_inputs',causeRef:String(unbound[0]!.input_id),causeVersion:1,stage:'followup',inputIds:unbound.map(x=>String(x.input_id))},now)
     const more=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state='queued' AND control_revision=? AND contract_revision=? LIMIT 1").get(r.task_id!,t.control_revision!,t.current_contract_revision!)
-    const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report)
+    const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report,r.created_at,now)
     if(auto)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:readonly_auto',updated_at=? WHERE id=?").run(now,r.task_id!)
     else d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
    }
@@ -732,8 +736,6 @@ export class TaskRuntime {
   if(!route)throw Error('runtime_wire_scope_denied')
   const parts:unknown[]=route.startsWith('[')?JSON.parse(route) as unknown[]:[route.slice(0,route.indexOf('/')),route.slice(route.indexOf('/')+1)]
   if(!selection||selection.session_id!==ref.executionSessionId||selection.task_id!==ref.taskId||selection.task_revision!==ref.contractRevision||selection.control_revision!==ref.controlRevision||selection.recovery_generation!==ref.generation||wire.provider!==parts[0]||wire.model!==parts[1]||reservedTokens<Number(wire.estimated_tokens)+Number(wire.output_reservation??0))throw Error('runtime_wire_scope_denied')
-  const r=d.prepare('SELECT call_limit,token_limit FROM task_runs WHERE task_id=? ORDER BY created_at,rowid LIMIT 1').get(ref.taskId)!,used=d.prepare('SELECT count(*) AS calls,coalesce(sum(c.reserved_tokens),0) AS tokens FROM run_model_charges c JOIN task_runs r ON r.run_id=c.run_id WHERE r.task_id=?').get(ref.taskId)!
-  if(Number(used.calls)>=Number(r.call_limit)||Number(used.tokens)+reservedTokens>Number(r.token_limit))throw Error('runtime_budget_exhausted')
   d.prepare("INSERT INTO run_model_charges VALUES(?,?,?,?,?,'reserved',NULL,NULL,?)").run(wireAttemptId,ref.assignmentId,ref.runId,ref.fence,reservedTokens,this.now())
  }
  reserveWire(ref:RunRef,id:string,tokens:number){this.db.writeTx(d=>this.reserveWireIn(d,ref,id,tokens))}

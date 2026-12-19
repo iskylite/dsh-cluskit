@@ -588,7 +588,7 @@ export function activityFacts(tx:Tx,assistantId:string){
   const key=JSON.stringify([r.session_id,hash])
   admitted.set(key,admitted.has(key)?null:{link,start:Number(r.created_at)})
  }
- for(const r of tx.prepare(`SELECT c.call_id,c.session_id,c.native_call_id,c.created_at,c.status,c.outcome_unknown,c.truncated,c.tool_name,w.assignment_id
+ for(const r of tx.prepare(`SELECT c.call_id,c.session_id,c.native_call_id,c.created_at,c.status,c.outcome_unknown,c.truncated,c.tool_name,c.args_redacted_json,c.error_code,c.error_detail,c.duration_ms,w.assignment_id
    FROM mcp_connection_calls c
    LEFT JOIN assistant_session_members m ON m.session_id=c.session_id
    LEFT JOIN mcp_retired_assistants retired ON retired.session_id=c.session_id
@@ -601,9 +601,53 @@ export function activityFacts(tx:Tx,assistantId:string){
   const exact=prefix&&typeof r.native_call_id==='string'&&r.native_call_id.startsWith(prefix)?admitted.get(JSON.stringify([r.session_id,r.native_call_id.slice(prefix.length)])):undefined
   const link=r.assignment_id?workers.get(String(r.assignment_id)):exact&&ms(r.created_at)&&r.created_at>=exact.start?exact.link:undefined
   if(!link)continue
-  const status=r.outcome_unknown===1?'unknown':r.status==='ok'?r.truncated===1?'partial':'received':r.status==='error'||r.status==='blocked'?'failed':'unknown'
-  const name=['bench_info','clus_domains','clus_discover','clus_info','check_nhc','gather_fw'].includes(String(r.tool_name))?' · '+r.tool_name:''
-  event('32'+r.call_id,r.created_at,'mcp',status,'MCP 调用'+name,status==='received'?'调用记录已有返回，不代表业务完成。':status==='partial'?'已返回，预览有截断。':status==='failed'?'调用失败或未获允许。':'是否生效尚不明确。',link,assignedRuns.get(String(r.assignment_id)))
+  const status=r.outcome_unknown===1?'unknown':r.status==='ok'?r.truncated===1?'partial':'received':r.status==='error'||r.status==='blocked'||r.status==='failed'?'failed':'unknown'
+  const toolName=String(r.tool_name??'tool')
+  const errDetail=typeof r.error_detail==='string'&&r.error_detail.trim()?r.error_detail.trim():typeof r.error_code==='string'&&r.error_code.trim()?r.error_code.trim():''
+  const mcpDetails:AssistantActivityDetail[]=[
+   {label:'工具名称',value:toolName},
+   ...(typeof r.duration_ms==='number'?[{label:'耗时',value:`${r.duration_ms} ms`}]:[]),
+   ...(typeof r.args_redacted_json==='string'&&r.args_redacted_json.trim()?[{label:'脱敏入参',value:r.args_redacted_json.slice(0,2000)}]:[]),
+   ...(errDetail?[{label:'错误详情',value:errDetail.slice(0,2000)}]:[]),
+  ]
+  const summary=status==='failed'
+   ?(errDetail?`调用失败：${errDetail.slice(0,180)}`:'调用失败或未获允许。')
+   :status==='received'?'调用记录已有返回，不代表业务完成。':status==='partial'?'已返回，预览有截断。':'是否生效尚不明确。'
+  event('32'+r.call_id,r.created_at,'mcp',status,'MCP 调用 · '+toolName,summary,link,assignedRuns.get(String(r.assignment_id)),mcpDetails)
+ }
+ const hasWatchdog=!!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchdog_events'").get()
+ if(hasWatchdog){
+  for(const r of tx.prepare(`SELECT w.* FROM watchdog_events w JOIN assistant_task_owners o ON o.task_id=w.task_id
+    WHERE o.assistant_id=? ORDER BY w.created_at DESC LIMIT 100`).all(assistantId)){
+   const link:Link={source:'system',...task(String(r.task_id))}
+   const wStatus:ActivityStatus=r.action_taken==='aborted'?'failed':r.action_taken==='exempted'?'observed':'waiting'
+   const wTitle=r.kind==='long_job_heartbeat_ok'?'Watchdog 长作业心跳豁免':r.action_taken==='aborted'?'Watchdog 已中止异常执行':'Watchdog 监控告警'
+   const wDetails:AssistantActivityDetail[]=[
+    {label:'触发类型',value:String(r.kind)},
+    {label:'执行动作',value:String(r.action_taken)},
+    ...(typeof r.silent_sec==='number'?[{label:'静默时长',value:`${r.silent_sec} s`}]:[]),
+    ...(typeof r.repeat_count==='number'?[{label:'重复次数',value:`${r.repeat_count} 次`}]:[]),
+    {label:'判定结论',value:String(r.verdict_reason??'')},
+   ]
+   event('52'+r.event_id,r.created_at,'watchdog',wStatus,wTitle,String(r.verdict_reason??''),link,typeof r.run_id==='string'?r.run_id:undefined,wDetails)
+  }
+ }
+ const hasDiag=!!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_run_diagnostics'").get()
+ if(hasDiag){
+  for(const r of tx.prepare(`SELECT d.* FROM task_run_diagnostics d JOIN assistant_task_owners o ON o.task_id=d.task_id
+    WHERE o.assistant_id=? ORDER BY d.created_at DESC LIMIT 100`).all(assistantId)){
+   const link:Link={source:'system',...task(String(r.task_id))}
+   let evItems:string[]=[]
+   try{evItems=JSON.parse(String(r.evidence_items_json??'[]'))}catch{}
+   const dDetails:AssistantActivityDetail[]=[
+    {label:'退出码 / 原因',value:String(r.exit_reason)},
+    {label:'分析来源',value:String(r.generated_by)+(typeof r.model_ref==='string'&&r.model_ref?' · '+r.model_ref:'')},
+    {label:'可能根因',value:String(r.likely_cause)},
+    ...(evItems.length?[{label:'表面证据',value:evItems.join('；')}]:[]),
+    ...(typeof r.suggested_action==='string'&&r.suggested_action?[{label:'建议操作',value:r.suggested_action}]:[]),
+   ]
+   event('53'+r.diagnostic_id,r.created_at,'analyst','failed','报错分析 · '+String(r.exit_reason),String(r.summary),link,typeof r.run_id==='string'?r.run_id:undefined,dDetails)
+  }
  }
   // V2 Stage 1: MCP domain-classification failures are not task-bound; keep them
   // visible in the same read-only trajectory instead of a separate settings-only log.

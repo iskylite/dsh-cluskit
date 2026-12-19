@@ -2,7 +2,7 @@ import {openCardReview} from './card-review-support.ts'
 import {expect,test,type Page} from '@playwright/test'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
-import {assistantIdentity,nativeComposer,openWithAuth,privateProfile} from './m9-support.ts'
+import {assistantIdentity,nativeComposer,openSessionTask,openWithAuth,privateProfile} from './m9-support.ts'
 import {hplTitle,invoke,openAssistant,openOrdinary,prepareHistory,rcclOperation,seedChartWitnesses} from './m10-support.ts'
 import {arrangeG7Assistant,authoritativeOps,g7Credential,prepareG7Peer,startG7Host} from './m12-g7-support.ts'
 import {chooseMenuItem} from './native-controls.ts'
@@ -50,14 +50,13 @@ async function nativeRail(p:Page,path:string){
 const right=(p:Page)=>p.locator('[data-sidebar-right-session]')
 const tasks=(p:Page)=>p.getByTestId('cluskit-todo-panel')
 async function details(p:Page){
- const fold=tasks(p).getByRole('button').filter({hasText:/任务|事项/u}).first()
- if(await fold.getAttribute('aria-expanded')==='false')await fold.click()
- await tasks(p).getByRole('listitem').filter({hasText:hplTitle}).getByRole('button',{name:/查看详情/u}).first().click()
+ await openSessionTask(p,hplTitle)
  await expect(right(p).getByRole('heading',{name:hplTitle,exact:true})).toBeVisible()
 }
 async function receipts(p:Page){
- await right(p).getByRole('tab',{name:'回执与文件',exact:true}).click()
- await expect(right(p).getByRole('heading',{name:'工作区交付与回执',exact:true})).toBeVisible()
+ await right(p).getByRole('button',{name:'技术信息与历史审计',exact:true}).click()
+ await right(p).getByRole('button',{name:/回执与产出文件/u}).click()
+ await expect(right(p).getByText(/工作区交付与回执|回执与产出文件/u).first()).toBeVisible()
 }
 
 test('G7 native navigation: published report, scoped chart and asset topology, original draft survives right-panel followup',async({page,context},info)=>{
@@ -112,13 +111,14 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await details(page)
   await receipts(page)
   proofStep='open resource ledger and follow up while retaining draft'
-  await right(page).getByRole('button',{name:'打开资产拓扑视图',exact:true}).click()
+  await right(page).getByRole('button',{name:'更多操作',exact:true}).click()
+  await page.getByRole('menuitem',{name:'打开统一资源台账',exact:true}).click()
   const ledger=right(page).locator('[data-cluskit-dock-tab="cluskit-resource-ledger"]')
   await expect(ledger).toBeVisible()
   await expect(ledger.getByText('M10 独立测试节点',{exact:true}).locator('visible=true').first()).toBeVisible()
 
   proofStep='require explicit confirmation for a real isolated asset record'
-  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  await ledger.getByRole('button',{name:'手工录入',exact:true}).click()
   const confirm=page.getByRole('dialog',{name:'手工录入资产',exact:true})
   await expect(confirm).toBeVisible()
   const register=confirm.getByRole('button',{name:'确认手工录入',exact:true})
@@ -131,12 +131,12 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)
   expect(authoritativeOps(p.home).assets).toEqual(assetsBefore)
-  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  await ledger.getByRole('button',{name:'手工录入',exact:true}).click()
   await expect(confirm).toBeVisible()
   await cancel.click()
   await expect(confirm).toHaveCount(0)
   expect(authoritativeOps(p.home).assets).toEqual(assetsBefore)
-  await ledger.getByRole('button',{name:'+ 手工录入',exact:true}).click()
+  await ledger.getByRole('button',{name:'手工录入',exact:true}).click()
   await confirm.getByRole('textbox',{name:/节点名称/u}).fill(assetName)
   await register.click()
   await expect.poll(()=>authoritativeOps(p.home).assets).toEqual(expect.arrayContaining([
@@ -146,11 +146,11 @@ test('G7 native navigation: published report, scoped chart and asset topology, o
   await expect(confirm).toHaveCount(0)
   proofStep='follow up from asset topology preserving the original draft'
   await details(page)
-  await right(page).getByRole('tab',{name:'作业对账与锁',exact:true}).click()
-  await right(page).getByRole('button',{name:'补充任务',exact:true}).click()
+  await right(page).getByRole('button',{name:'更多操作',exact:true}).click()
+  await page.getByRole('menuitem',{name:'补充任务信息',exact:true}).click()
   await expect(right(page).getByText('补充至 @'+data.hpl,{exact:true})).toBeVisible()
   await expect(right(page).getByRole('textbox',{name:'补充要求'})).toBeFocused()
-  await expect(tasks(page).locator('textarea,input,form,select')).toHaveCount(0)
+  await expect(tasks(page)).toHaveCount(0)
   await expect(assistantDraft).toHaveText(phase.draft)
 
   await openOrdinary(page)

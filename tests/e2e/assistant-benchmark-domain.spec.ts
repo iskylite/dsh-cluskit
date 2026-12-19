@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
-import {assistantIdentity,openWithAuth,privateProfile,startHost} from './m9-support.ts'
+import {assistantIdentity,openSessionTask,openWithAuth,privateProfile,startHost} from './m9-support.ts'
 import {awaitNativeWorkspace} from './m11-support.ts'
 import {provision} from '../fixtures/benchmark-witness.ts'
 
@@ -176,7 +176,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
   expect(await rpc('cluskit.ui/runtimeSettings',{sessionId})).toMatchObject({maxCalls:500,maxTokens:100000000})
   phase='native assistant input with loopback Router, no pre-authorized benchmark provider'
   await router.configure(page)
-  const todo=page.getByTestId('cluskit-todo-panel'),prompts:string[]=[]
+  const prompts:string[]=[]
   expect(table('work_mandates')).toEqual([]);expect(table('ops_operations')).toEqual([]);expect(table('physical_holds')).toEqual([])
   expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(call=>call.name==='bench_run')).toEqual([])
   const stateFor=(taskId:string)=>rpc('cluskit.ui/assistantActions',{sessionId,taskId,limit:50})
@@ -186,11 +186,7 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    return {sessionId,taskId,expectedTaskRevision:task.revision,expectedControlRevision:task.control_revision,expectedBindingRevision:current.binding.revision,requestKey}
   }
   const openTask=async(taskId:string,name:string)=>{
-   const toggle=todo.getByRole('button',{name:/^任务/u})
-   await expect(toggle).toBeVisible({timeout:15000})
-   if(await toggle.getAttribute('aria-expanded')==='false')await toggle.click()
-   const detail=todo.getByRole('button',{name:'查看详情：'+name,exact:true})
-   await expect(detail).toBeVisible({timeout:15000});await detail.click()
+   await openSessionTask(page,name,15000)
    const panel=page.getByRole('region',{name:'任务详情',exact:true})
    await expect(panel).toHaveAttribute('data-cluskit-dock-task',taskId)
    await expect(panel.getByRole('heading',{name,exact:true})).toBeVisible()
@@ -240,8 +236,6 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
    expect(run.steps).toHaveLength(1);expect(run.steps[0].operation_id).toBeNull()
    expect(table('ops_operations').length).toBe(before.operations);expect(table('physical_holds').length).toBe(before.holds)
    await expect(card.getByRole('button',{name:'批准并启动这组基准动作',exact:true})).toBeVisible()
-   const toggle=todo.getByRole('button',{name:/^任务/u})
-   if(await toggle.getAttribute('aria-expanded')==='true')await toggle.click()
    expect((await settledNativeLayout(page)).settled).toBe(true)
    await card.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}))
    await screenshot((scenario.pass?'positive':'negative')+'-domain-preview.png')
@@ -359,8 +353,6 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     const finalStarts=(await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(call=>call.name==='bench_run')
     expect(finalStarts).toHaveLength(2)
     await expect(deliverySummary).toContainText('已处理')
-    const taskToggle=todo.getByRole('button',{name:/^任务/u})
-    if(await taskToggle.getAttribute('aria-expanded')==='true')await taskToggle.click()
     await deliverySummary.evaluate(element=>element.scrollIntoView({block:'start',inline:'nearest'}))
     await screenshot('positive-native-pod-acceptance.png')
     await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click()
@@ -371,7 +363,6 @@ test('native benchmark protocol 2 keeps domain provenance, separates exit from q
     expect((await jsonLines(join(witness.tasks,'bench-calls.jsonl'))).filter(call=>call.name==='bench_run')).toEqual(finalStarts)
     expect((await rpc('cluskit.bench/doubleCoverage',{taskId:saved.taskId})).ready).toBe(true)
     await screenshot('positive-reloaded-resource-and-domain-receipt.png')
-    await page.getByRole('tablist',{name:'任务详情',exact:true}).getByRole('tab',{name:'双覆盖与交付',exact:true}).click()
     const detail=page.getByRole('region',{name:'任务详情',exact:true})
     await expect(detail.getByText('台账已验收，实际服务准入需另行核实。台账验收与健康复检分别留存，不代表服务已上线。',{exact:true})).toBeVisible()
     await expect(detail.getByRole('button',{name:'确认上线并切换整组在役',exact:true})).toHaveCount(0)

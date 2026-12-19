@@ -64,9 +64,16 @@ it('routes chat-delegated general task (scope=global + execution) to the V2 unif
   expect(tabs).toEqual([])
   expect(page.querySelector('.cluskit-dock-general')).toBeTruthy()
   expect(page.body.textContent).toContain('对话委托')
-  expect(page.body.textContent).toContain('任务约定 · 第 1 版')
+  expect(page.body.textContent).toContain('查看完整报告')
   expect(page.body.textContent).toContain('在对话中追问')
   expect(page.body.textContent).not.toContain('配置与固件')
+  const techToggle=Array.from(page.querySelectorAll('[data-disclosure-row]')).find((n:any)=>n.textContent?.includes('技术信息与历史审计')) as HTMLElement|undefined
+  expect(techToggle).toBeTruthy()
+  await act(async()=>{techToggle!.click()})
+  expect(page.body.textContent).toContain('任务约定 · 第 1 版')
+  const receiptsToggle=Array.from(page.querySelectorAll('[data-disclosure-row]')).find((n:any)=>n.textContent?.includes('回执与产出文件')) as HTMLElement|undefined
+  expect(receiptsToggle).toBeTruthy()
+  await act(async()=>{receiptsToggle!.click()})
   expect(page.body.textContent).toContain('outputs/mcp.md')
   expect(page.body.textContent).toContain('验收记录')
   expect(page.body.textContent).toContain('已验收')
@@ -74,13 +81,13 @@ it('routes chat-delegated general task (scope=global + execution) to the V2 unif
 })
 
 it.each([
- ['benchmark',{benchmark:{runId:'r1',targetRef:'node:1',profileId:'p',profileVersion:1,revision:1,dispatchPaused:false,steps:[]}},['概览与阶段','配置与固件','作业对账与锁','双覆盖与交付','回执与文件']],
- ['pod_delivery',{delivery:{id:'d1',podRef:'pod:1',stage:'pending',revision:1,acceptedAt:null,activatedAt:null}},['概览与阶段','作业对账与锁','双覆盖与交付','回执与文件']],
- ['incident',{incident:{id:'i1',targetRef:'node:1',stage:1,status:'open',revision:1,steps:[]}},['概览与阶段','回执与文件']],
- ['discovery',{discovery:{state:'review',planId:'p1'}},['概览与阶段','回执与文件']],
- ['general',{inspection:{checkedAt:100,verified:1,total:1,summary:'1 台正常',receiptRef:'NHC-1',readOnly:true,inputSummary:'只读 · 1 台',nodes:[]}},['概览与阶段','回执与文件']],
- ['general',{hasExternalOperations:true},['概览与阶段','作业对账与锁','回执与文件']],
-] as const)('projects task_kind=%s to only its domain tabs',async(kind,extra,expectedTabs)=>{
+ ['benchmark',{benchmark:{runId:'r1',targetRef:'node:1',profileId:'p',profileVersion:1,revision:1,dispatchPaused:false,steps:[]}},'独立健康复检与证据有效'],
+ ['pod_delivery',{delivery:{id:'d1',podRef:'pod:1',stage:'pending',revision:1,acceptedAt:null,activatedAt:null}},'独立健康复检与证据有效'],
+ ['incident',{incident:{id:'i1',targetRef:'node:1',stage:1,status:'open',revision:1,steps:[]}},'故障排查与修复闭环'],
+ ['discovery',{discovery:{state:'review',planId:'p1'}},'发现计划执行摘要'],
+ ['general',{inspection:{checkedAt:100,verified:1,total:1,summary:'1 台正常',receiptRef:'NHC-1',readOnly:true,inputSummary:'只读 · 1 台',nodes:[]}},'节点健康检查汇总'],
+ ['general',{hasExternalOperations:true},'该事项没有外部作业'],
+] as const)('projects task_kind=%s into the unified V2 5-section view with no V1 5-tabs',async(kind,extra,expectedSectionText)=>{
  const {win,act,createRoot,createElement,DockMatterPage}=ui
  const page=win.document,root=createRoot(page.getElementById('root')),target={sessionId:'s',taskId:'t-'+kind}
  const task={id:'t-'+kind,kind,title:'任务 '+kind,status:'active',reason:'running',accepted:false,
@@ -92,12 +99,16 @@ it.each([
   call:async(route:string)=>{
    if(route==='cluskit.ui/dockOverview')return {task,recoveryGeneration:1,...extra}
    if(route==='cluskit.ui/dockReceipts')return {receipts:[],assets:[]}
+   if(route==='cluskit.ui/dockOperations')return {operations:[]}
+   if(route==='cluskit.ui/dockCoverage')return {coverage:null}
    if(route==='cluskit.ui/runtimeTask'||route==='cluskit.incident/detail'||route==='cluskit.ui/workerProjection')return null
    throw Error(route)
   }}
  try{
   await act(async()=>root.render(createElement(DockMatterPage,{b})))
   const tabs=Array.from(page.querySelectorAll('[role=tab]')).map((n:any)=>n.textContent.trim())
-  expect(tabs).toEqual([...expectedTabs])
+  expect(tabs).toEqual([])
+  expect(page.querySelector('[data-testid="cluskit-matter-detail-v2"]')).toBeTruthy()
+  expect(page.body.textContent).toContain(expectedSectionText)
  }finally{await act(async()=>root.unmount());store.close()}
 })

@@ -13,7 +13,9 @@ import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import type {Agent,AgentHandle} from '@deepseek-ai/dsh-agent'
 import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
-import {SessionId} from '@deepseek-ai/dsh-session'
+import {SessionId,type TurnEndReason} from '@deepseek-ai/dsh-session'
+import {createWorkerWatchdogMonitor} from './worker-watchdog.ts'
+import {diagnoseWorkerFailure} from './worker-error-analyst.ts'
 import {reportMessageId,taskMessageIn,type RunRef,type WorkerClaim,type WorkerReport} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {decodeRoute,commandPolicy,mutationPolicy,permissionModeFor,usesClusterCli,workspaceFilePolicy,type CommandPolicyResult,type PermissionMode} from './policy.ts'
@@ -64,7 +66,7 @@ const actionProperties={action:{type:'string'},targets:{type:'array',items:{type
 const actionRequired=['action','targets','args','evidence','expected_effect','verify','rollback']
 const jsonOutput={schema:{type:'object' as const,additionalProperties:true},render:(_args:unknown,result:unknown)=>[{type:'text' as const,text:JSON.stringify(result)}]}
 type StageStream=ReturnType<ReturnType<typeof assistantStreams>['begin']>
-interface Resident {stream?:StageStream;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean}
+interface Resident {stream?:StageStream;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean;onActivity?:(a:{kind:'tool'|'text'|'stream';toolName?:string;signature?:string})=>void}
 
 async function workerDirectory(claim:RunRef){
  const parts=['cluskit','workspaces','tasks',claim.taskId,claim.runId]
@@ -715,7 +717,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    }
    agentCtx.on('agent/pre-step',async(frame,next)=>{
     if(frame.agent!==agent)return {kind:'reject'}
-    try{assert(claim);if(item.terminalReport||frame.step>64)return {kind:'reject'};await reconcile(claim,agent);return next()}
+    try{assert(claim);if(item.terminalReport)return {kind:'reject'};await reconcile(claim,agent);return next()}
     catch{return {kind:'reject'}}
    })
    agentCtx.tools.register({name:'assistant_worker_context',description:'读取当前任务的冻结要求、输入、检查点、问题答案和证据索引。首次可传空对象；仅接受materialId/offset/limit，不传requestKey。materialId只能是本任务已获准材料。',
@@ -914,7 +916,10 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
  async function consume(claim:WorkerClaim,item:Resident){
   if(!runtime)return
   let phase='admission'
-  let timeout:ReturnType<typeof setTimeout>|undefined
+  let watchdog:ReturnType<typeof createWorkerWatchdogMonitor>|undefined
+  let lastRequestError:{code?:string;message?:string;provider?:string}|undefined
+  let lastAgentError:{code?:string;message?:string}|undefined
+  let offWatchEvents:(() => void)[]=[]
   try{
    assert(claim)
    const route=decodeRoute(claim.modelRef)
@@ -942,31 +947,80 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    for(const d of pending.slice(0,-1))if(!queued.has(MessageId(d.messageId)))agent.send(fixedMessage(d.messageId,d.content),'next-step',false)
    const last=pending.at(-1)!
    if(queued.has(MessageId(last.messageId)))agent.inbox.remove(MessageId(last.messageId))
+   watchdog=createWorkerWatchdogMonitor({ctx,store,claim,agent,onAlert:sid=>options.onOutput?.(sid)})
+   item.onActivity=a=>watchdog?.touch(a)
+   offWatchEvents=[
+    ctx.on('agent/assistant-stream',ev=>{
+     if(ev.agent!==agent)return
+     watchdog?.touch({kind:'stream'})
+     if(ev.frame.type==='chunk'&&ev.frame.chunk.type==='block-end'&&ev.frame.chunk.block.type==='text'){
+      const t=ev.frame.chunk.block.text?.trim()
+      if(t)watchdog?.touch({kind:'text',signature:t.slice(0,240)})
+     }
+    }),
+    ctx.on('tools/result',exec=>{
+     if(exec.agent&&exec.agent!==agent)return
+     const name=exec.name||'tool'
+     let sig=name
+     try{sig=name+':'+JSON.stringify(exec.arguments??'')}catch{}
+     watchdog?.touch({kind:'tool',toolName:name,signature:sig})
+     return undefined
+    }),
+    ctx.on('agent/request-error',async(ev,next)=>{
+     if(ev.agent===agent)lastRequestError={code:ev.failure?.code,message:ev.failure?.message,provider:ev.provider}
+     return await next()
+    }),
+    ctx.on('agent/error',ev=>{
+     if(ev.agent!==agent)return
+     const err=(ev as unknown as {error?:{code?:string;message?:string}}).error
+     lastAgentError={...(err?.code?{code:err.code}:{}),...(err?.message?{message:err.message}:{})}
+    }),
+   ]
    using _stream=observeWorkerStream(agent,item,claim)
    agent.followup(fixedMessage(last.messageId,last.content))
    phase='turn'
-   timeout=setTimeout(()=>agent.cancel({kind:'user'},{keepInbox:true}),120_000);timeout.unref()
    await agent.whenIdle()
    if(!await ctx.sessions.flush(agent.session))throw Error('worker_session_not_persisted')
    if(!item.terminalReport){
-    try{assert(claim)
+    try{
+     assert(claim)
+     const events=await agent.session.readEvents()
+     const at=events.findLastIndex(e=>e.type==='user/message'&&e.data.id===last.messageId)
+     const tail=at>=0?events.slice(at+1):events
+     const endEvent=tail.findLast((e):e is Extract<typeof tail[number],{type:'turn/end'}> =>e.type==='turn/end')
+     const turnEndReason:TurnEndReason|undefined=endEvent?.data.reason
+     const recentTexts=tail.filter(e=>e.type==='assistant/message').flatMap(e=>{
+      const blocks=(e.data as {content?:Array<{type?:string;text?:string}>})?.content
+      if(!Array.isArray(blocks))return []
+      const text=blocks.filter(b=>b.type==='text'&&typeof b.text==='string').map(b=>b.text!).join('\n').trim()
+      return text?[text]:[]
+     })
+     const diag=await diagnoseWorkerFailure({
+      ctx,store,claim,
+      ...(turnEndReason?{turnEndReason}:{}),
+      ...(lastRequestError?{requestError:lastRequestError}:{}),
+      ...(lastAgentError?{agentError:lastAgentError}:{}),
+      recentAssistantTexts:recentTexts,
+     })
      const skillBudget=store.readTx(tx=>tx.prepare(`SELECT 1 FROM rsi_wire_attempts w JOIN rsi_context_selections s USING(selection_id)
       WHERE s.session_id=? AND json_array_length(s.refs_json,'$.skills')>0 AND w.state='blocked' AND w.reason='runtime_budget_exhausted' LIMIT 1`).get(claim.executionSessionId))
-     const anyBudget=skillBudget||store.readTx(tx=>tx.prepare(`SELECT 1 FROM rsi_wire_attempts w JOIN rsi_context_selections s USING(selection_id)
-      WHERE s.session_id=? AND w.state='blocked' AND w.reason='runtime_budget_exhausted' LIMIT 1`).get(claim.executionSessionId))
-     persistReport(item,'host:missing-report',{kind:'blocked',summary:skillBudget?
-      '本次技能读取已达到任务预算（runtime_budget_exhausted），未读完的内容未计为完成；请明确调整预算或缩小本次要求。':
-      anyBudget?
-      '本次执行已达到任务模型预算上限（runtime_budget_exhausted），未能继续完成后续步骤；请缩小任务范围或重试。':
-      '本次执行已结束，但没有提交可校验的结构化报告；请检查模型输出和执行记录。'})}
-    catch{/* A paused, replaced or late assignment has no authority to change the current Run. */}
+     if(skillBudget){
+      persistReport(item,'host:missing-report',{kind:'blocked',summary:'本次技能读取已达到任务预算（runtime_budget_exhausted），未读完的内容未计为完成；请明确调整预算或缩小本次要求。'})
+     }else{
+      const reportKind=diag.exitReason==='blocked'?'blocked':'failed'
+      persistReport(item,diag.generatedBy==='watchdog'?'host:watchdog':'host:exit',{kind:reportKind,summary:diag.summary})
+     }
+     options.onOutput?.(item.sourceSessionId)
+    }catch{/* A paused, replaced or late assignment has no authority to change the current Run. */}
    }
   }catch(error){
    ctx.logger.warn('Cluskit Worker lifecycle stopped: '+phase+' '+safeFailure(error))
-   try{persistReport(item,'host:failure',{kind:'blocked',summary:'Worker 未完成本次认知段（'+phase+'）：'+safeFailure(error)})}catch{/* Original state and unknown execution remain available for recovery. */}
+   try{persistReport(item,'host:failure',{kind:'failed',summary:'Worker 异常终止（'+phase+'）：'+safeFailure(error)})}catch{/* Original state and unknown execution remain available for recovery. */}
   }finally{
+   delete item.onActivity
+   for(const off of offWatchEvents)try{off()}catch{}
+   watchdog?.[Symbol.dispose]()
    clearStream(item)
-   clearTimeout(timeout)
    try{await item.handle?.dispose()}finally{
     // Releasing residency is strictly after native owned work and its writer
     // have drained. It does not prove any external Operation has exited.

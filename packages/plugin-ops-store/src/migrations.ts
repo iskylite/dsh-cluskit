@@ -52,7 +52,8 @@ export const displaySql=readFileSync(new URL('../migrations/046_mcp_tool_display
 export const taskFlowsSql=readFileSync(new URL('../migrations/047_task_flows.sql',import.meta.url),'utf8')
 export const assistantSettingsSql=readFileSync(new URL('../migrations/048_assistant_settings.sql',import.meta.url),'utf8')
 export const relaxRuntimeLimitsSql=readFileSync(new URL('../migrations/049_relax_runtime_limits.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=49
+export const watchdogAndErrorDiagnosticsSql=readFileSync(new URL('../migrations/050_watchdog_and_error_diagnostics.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=50
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -103,6 +104,7 @@ const steps=[
   {version:47,sql:taskFlowsSql,label:'V2 P0 MCP adapter/domain metadata, readonly completion policy and TaskFlow foundation'},
   {version:48,sql:assistantSettingsSql,label:'Assistant settings and ledger annotations'},
   {version:49,sql:relaxRuntimeLimitsSql,label:'Relax default runtime concurrency slots and runaway call/token limits'},
+  {version:50,sql:watchdogAndErrorDiagnosticsSql,label:'Watchdog and Error Analyst 5-role policy and task_run_diagnostics/watchdog_events tables'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

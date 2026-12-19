@@ -421,7 +421,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
     ]}/>
    </div>
    <div className="cluskit-ledger-toolbar">
-    <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={13}/>} disabled={busy} onClick={()=>setManualOpen(true)}>+ 手工录入</Button>
+    <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={13}/>} disabled={busy} onClick={()=>setManualOpen(true)}>手工录入</Button>
     <Button size="sm" variant="outline" disabled={busy} onClick={discoverNew}>发现新设备</Button>
     <Button size="sm" variant="primary" disabled={!selectedIds.length} onClick={sendToAssistant}>发给运维助手 ({selectedIds.length}) ›</Button>
    </div>

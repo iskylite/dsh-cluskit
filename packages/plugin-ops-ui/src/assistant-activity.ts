@@ -15,7 +15,7 @@ function choice<T extends string>(input:unknown,values:readonly T[]):T{
 function readFilter(input:unknown){
  const f:Filter={}
  if(input===undefined)return f
- const raw=fields(input,'from','to','taskId','unlinked','scheduleId','batchId','source','module','status','view','search')
+ const raw=fields(input,'from','to','taskId','unlinked','scheduleId','batchId','source','module','status','view','search','hideModelUsage')
  for(const k of ['from','to'] as const)if(raw[k]!==undefined){
   const ms=revision(raw[k],0)
   if(ms>8640000000000000)return invalid()
@@ -34,9 +34,14 @@ function readFilter(input:unknown){
   if(typeof raw.search!=='string'||raw.search.length>128||raw.search.includes('\0'))return invalid()
   if(raw.search.trim())f.search=raw.search.trim().toLowerCase()
  }
+ if(raw.hideModelUsage!==undefined){
+  if(typeof raw.hideModelUsage!=='boolean')return invalid()
+  if(raw.hideModelUsage)f.hideModelUsage=true
+ }
  return f
 }
 function matches(e:Event,f:Filter,related?:Pick<Event,'scheduleId'|'batchId'>[]){
+ if(f.hideModelUsage&&(e.title==='执行模型用量登记'||e.title==='路由模型用量登记'))return false
  if(f.from!==undefined&&e.at<f.from||f.to!==undefined&&e.at>f.to||f.unlinked&&e.taskId)return false
  // A run may consume several simultaneous schedule events. Match their
  // exact context references, without relabelling the run's actual trigger.

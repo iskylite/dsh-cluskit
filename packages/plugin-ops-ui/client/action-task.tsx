@@ -140,19 +140,19 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
  const showScope=scopeRequested||hasWriteBindings||!!work||workHistory.length>0||state.reviews.length>0||benchmark
  if(!showScope&&!state.operations.length&&!state.reservations.length)return null
  return <section aria-label="任务动作" data-testid="cluskit-action-task">
-  {showScope&&<section className="cluskit-card-frame"><div className="cluskit-business-card">
-   <header><h3>授权范围</h3></header>
-   {work?.scope.actionKinds.length?<>
-    <p>{actionWorkScopeText(work.quote,benchmark)}</p><p>{work.scope.objectRefs.map(ref=>names.get(ref)??ref).join('、')} · {work.scope.actionKinds.join('、')}</p>
-    {work.revoked?<Tag tone="quiet">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销授权范围</Button>}
-   </>:<p>{benchmark?'请从基准预演卡片确认本次范围。':'尚未确认设备动作范围。'}</p>}
-   {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{item.scope.actionKinds.length>0&&<p>{item.scope.objectRefs.map(ref=>names.get(ref)??ref).join('、')} · {item.scope.actionKinds.join('、')}</p>}{item.revoked&&<Tag tone="quiet">已撤销</Tag>}</div>)}</OpsDisclosure>}
-   {!benchmark&&!terminal&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认操作范围</Button></footer>}
-  </div></section>}
-  {state.reviews.map(review=><section className="cluskit-card-frame" key={review.reviewId}><div className="cluskit-business-card">
-   <header><h3>动作计划</h3><Tag tone="quiet">{states[review.state]??review.state}</Tag></header>
-   <ol>{review.proposals.map(proposal=>{const body=object(proposal.body);return <li key={proposal.proposalId}><strong>{string(body.action)}</strong><p>{texts(body.targets).map(ref=>names.get(ref)??ref).join('、')}</p>{texts(body.dependsOn).length>0&&<p>在前置步骤完成后执行：{texts(body.dependsOn).join('、')}</p>}</li>})}</ol>
-   {review.preview&&review.state!=='stopped'&&<p>已冻结整组 {review.preview.actions.length} 个动作。预演有效期至 {new Date(review.preview.expiresAt).toLocaleString()}。</p>}
+   {showScope&&<section className="cluskit-card-frame"><div className="cluskit-business-card">
+    <header><h3>授权范围</h3></header>
+    {work?.scope?.actionKinds?.length?<>
+     <p>{actionWorkScopeText(work.quote,benchmark)}</p><p>{(work.scope.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {work.scope.actionKinds.join('、')}</p>
+     {work.revoked?<Tag tone="quiet">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销授权范围</Button>}
+    </>:<p>{benchmark?'请从基准预演卡片确认本次范围。':'尚未确认设备动作范围。'}</p>}
+    {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{(item.scope?.actionKinds?.length??0)>0&&<p>{(item.scope?.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {(item.scope?.actionKinds??[]).join('、')}</p>}{item.revoked&&<Tag tone="quiet">已撤销</Tag>}</div>)}</OpsDisclosure>}
+    {!benchmark&&!terminal&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认操作范围</Button></footer>}
+   </div></section>}
+   {state.reviews.map(review=><section className="cluskit-card-frame" key={review.reviewId}><div className="cluskit-business-card">
+    <header><h3>动作计划</h3><Tag tone="quiet">{states[review.state]??review.state}</Tag></header>
+    <ol>{review.proposals.map(proposal=>{const body=object(proposal.body);return <li key={proposal.proposalId}><strong>{string(body.action)}</strong><p>{texts(body.targets).map(ref=>names.get(ref)??ref).join('、')}</p>{texts(body.dependsOn).length>0&&<p>在前置步骤完成后执行：{texts(body.dependsOn).join('、')}</p>}</li>})}</ol>
+    {review.preview&&review.state!=='stopped'&&<p>已冻结整组 {review.preview.actions?.length??0} 个动作。预演有效期至 {new Date(review.preview.expiresAt).toLocaleString()}。</p>}
    <footer>
     {actionBenchmarkReview(state,taskId,review)?<Button type="button" variant="primary" size="sm" disabled={disabled} onClick={()=>offer(review.reviewId)}>在会话中查看基准预演</Button>:<>
      {!terminal&&<Button type="button" variant="outline" size="sm" disabled={disabled} onClick={()=>preview(review)}>{review.preview?'重新生成动作预演':'生成动作预演'}</Button>}

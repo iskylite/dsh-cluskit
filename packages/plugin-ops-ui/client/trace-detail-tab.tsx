@@ -3,6 +3,7 @@ import {Button,CodeBlock,Tag,useClipboardCopy} from '@deepseek-ai/dsh-client-ui-
 import type {AssistantActivityEvent,AssistantActivityPage} from '../src/trajectory-contract.ts'
 import {EventSummary} from './assistant-trajectory.tsx'
 import type {DockCall,DockKind} from './dock-pages.tsx'
+import type {DockOverview} from '../src/dock-contract.ts'
 import './trace-detail-tab.css'
 
 export interface TraceDetailTabProps {
@@ -81,6 +82,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
  const [resolved,setResolved]=useState<AssistantActivityEvent|null>(null)
  const [loading,setLoading]=useState(false)
  const [actionNote,setActionNote]=useState('')
+ const [retrying,setRetrying]=useState(false)
 
  useEffect(()=>{
   if(event||!taskId||!call){setResolved(null);setLoading(false);return}
@@ -117,17 +119,17 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
  const raw=active as unknown as Record<string,unknown>
  const rows=detailRows(active)
  const summary=String(raw.summary??raw.title??'轨迹事件')
- const human=findDetail(rows,['人话结论','失败原因','原因','结论'])??summary
- const nextStep=findDetail(rows,['建议下一步','下一步','建议'])
- const errorCode=findDetail(rows,['错误码','错误编号','error code'])??rawText(raw,['errorCode','error_code','code'])
+ const human=findDetail(rows,['人话结论','失败原因','可能根因','判定结论','原因','结论'])??summary
+ const nextStep=findDetail(rows,['建议下一步','建议操作','下一步','建议'])
+ const errorCode=findDetail(rows,['错误码','错误编号','退出码 / 原因','error code'])??rawText(raw,['errorCode','error_code','code'])
  const exitCode=findDetail(rows,['退出码','exit code','exit'])??rawText(raw,['exitCode','exit_code','remoteExitCode'])
  const exitLabel=exitCode?(/^exit\b/iu.test(exitCode)?exitCode:'exit '+exitCode):null
  const codeLabel=[errorCode,exitLabel].filter(Boolean).join(' ')||'未记录'
- const tool=findDetail(rows,['失败环节','工具','环节','stage','tool'])??rawText(raw,['toolName','tool','stage','module'])
+ const tool=findDetail(rows,['失败环节','工具名称','工具','环节','stage','tool'])??rawText(raw,['toolName','tool','stage','module'])
  const nodeText=findDetail(rows,['涉及实体节点','实体节点','节点','target','object'])??rawText(raw,['node','nodeRef','objectRef','targetRef','target'])
  const lockText=findDetail(rows,['物理锁','隔离锁','锁状态','锁'])??rawText(raw,['lock','physicalLock','physical_lock','holdState','holdStatus'])
  const inputText=findDetail(rows,['脱敏入参','入参摘要','入参','参数摘要','input'])??rawText(raw,['sanitizedInput','input','args','params'])
- const stderrText=findDetail(rows,['stderr','原始报错','错误原文','报错原文','远端错误','rawError','errorBody'])
+ const stderrText=findDetail(rows,['stderr','错误详情','原始报错','脱敏原始报错','错误原文','报错原文','远端错误','表面证据','rawError','errorBody'])
   ??rawText(raw,['stderr','rawError','errorBody','error','detail'])
  const nodes=extractNodes(rows,nodeText,[human,summary,...rows.map(row=>row.value)])
  const primaryNode=nodes[0]
@@ -138,20 +140,42 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
    cancelable:true,
   }))
  }
- function retryStep(){
-  window.dispatchEvent(new CustomEvent('cluskit-ui:retry-step',{
-   detail:{sessionId,eventId:active.id,...(active.taskId?{taskId:active.taskId}:{}),...(primaryNode?{node:primaryNode}:{})},
-   cancelable:true,
-  }))
-  setActionNote('已登记重试此步骤的请求；历史失败记录保持只读，不会被新状态覆盖。')
+ async function retryStep(){
+  if(retrying)return
+  if(active.taskId&&call){
+   setRetrying(true)
+   try{
+    const ov=await call<DockOverview>('cluskit.ui/dockOverview',{sessionId,taskId:active.taskId},signal)
+    await call('cluskit.ui/submitFollowup',{
+     sessionId,
+     taskId:active.taskId,
+     requestKey:`trace-retry:${active.taskId}:${active.id}:${Date.now()}`,
+     expectedRevision:ov.task.revision,
+     expectedControlRevision:ov.task.controlRevision,
+     content:`请基于原参数重试步骤（${tool||activityLabel(active)}）：${human}`,
+     materialIds:[],
+    },signal)
+    setActionNote('已唤醒原任务并入队重试；历史失败记录保持只读。')
+    return
+   }catch{/* fall back cleanly to composer draft */}finally{setRetrying(false)}
+  }
+  const text=active.taskId?`请重试任务 ${active.taskId} 的异常步骤（${tool||activityLabel(active)}）：${human}`:`请重新核查步骤（${tool||activityLabel(active)}）：${human}`
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:sessionId}))
+  setActionNote('已在主对话填入重试指令，发送即可重新执行。')
+ }
+ function continueInChat(){
+  const text=`继续排查报错 [${codeLabel}]（${tool||activityLabel(active)}）：${human}${primaryNode?` · 相关节点 @${primaryNode}`:''}`
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:sessionId}))
+  setActionNote('已携带当前步骤报错锚点切回主对话。')
  }
  function openSol(){
-  window.dispatchEvent(new CustomEvent('cluskit-ui:open-terminal',{
-   detail:{sessionId,node:primaryNode??null,mode:'SOL',label:'右侧终端开 SOL'},
-   cancelable:true,
-  }))
-  setActionNote(primaryNode?'已请求在右侧终端打开 '+primaryNode+' 的 SOL 会话；终端未就绪时请检查 MCP 连接。'
-   :'已请求在右侧终端打开 SOL 会话；当前记录未包含节点名，请先核对带外地址。')
+  const text=primaryNode?`请开启 @${primaryNode} 的带外 SOL 控制台或只读检查其带外连通性（${codeLabel}）`:`请核对当前异常步骤的带外地址并检查 MCP 连接（${codeLabel}）`
+  window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text}}))
+  window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:sessionId}))
+  setActionNote(primaryNode?'已在主对话填入 @'+primaryNode+' 的 SOL 排查指令；也可点击「检查连接设置」核对带外凭据。'
+   :'当前记录未包含节点名；已在主对话填入检查指令，请先核对带外地址。')
  }
  function checkConnection(){
   window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:'mcp'},cancelable:true}))
@@ -204,8 +228,9 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
     <div><dt>物理锁状态</dt><dd>{lockText||'保持隔离锁，未自动解锁；请先核对在途作业与节点状态。'}</dd></div>
    </dl>
    <div className="cluskit-dock-actions cluskit-trace-recovery-actions">
-    <Button size="sm" variant="primary" onClick={retryStep}>重试此步骤</Button>
-    <Button size="sm" variant="outline" onClick={openSol}>右侧终端开 SOL ›</Button>
+    <Button size="sm" variant="primary" disabled={retrying} onClick={()=>void retryStep()}>{retrying?'正在入队…':'重试任务'}</Button>
+    <Button size="sm" variant="outline" onClick={continueInChat}>在对话中继续排查</Button>
+    <Button size="sm" variant="outline" onClick={openSol}>终端排查 SOL ›</Button>
     <Button size="sm" variant="outline" onClick={checkConnection}>检查连接设置 ›</Button>
    </div>
    {actionNote&&<p className="cluskit-trace-action-note" role="status">{actionNote}</p>}

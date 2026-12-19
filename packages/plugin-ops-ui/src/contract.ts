@@ -1,4 +1,5 @@
 import type {PolicyState} from './policy.ts'
+import type {TaskDisplayState} from '@cluskit/plugin-ops-store'
 export const uiNamespace='cluskit.ui'
 export interface TaskChild {
  id:string
@@ -26,6 +27,7 @@ export interface TaskItem {
  onceResult?:import('./dock-discovery.ts').OnceResult
  discoveryStage?:'review'|'waiting'|'ready'|'settled'
  worker?:{state:string;summary:string}
+ displayState?:TaskDisplayState
  children:TaskChild[]
 }
 export interface UiState {

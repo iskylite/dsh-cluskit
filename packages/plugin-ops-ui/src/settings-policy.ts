@@ -3,12 +3,23 @@ import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import {ReasoningEffortId,type LlmResolvedModelInfo} from '@deepseek-ai/dsh-llm'
 import {resolvePolicyOutputReserve} from '@cluskit/plugin-rsi-eval'
 import {fields,revision} from './contract.ts'
-import {assertNotQuarantined,decodeRoute,encodeRoute,getPolicyRevisionIn,listPolicyHistoryIn,modes,policyState,stageDetailedPolicy,type PolicyMode} from './policy.ts'
+import {assertNotQuarantined,decodeRoute,encodeRoute,getPolicyRevisionIn,listPolicyHistoryIn,modes,policyState,stageDetailedPolicy,type PolicyMode,type WatchdogAction} from './policy.ts'
 
-export type Role='router'|'worker'|'eval'
-export const roles=['router','worker','eval'] as const
+export type Role='router'|'worker'|'eval'|'watchdog'|'errorAnalyst'
+export const roles=['router','worker','eval','watchdog','errorAnalyst'] as const
 export interface SettingsRoute {provider:string;model:string;reasoningEffort?:string}
-export interface PolicyDraft {mode:PolicyMode;router:SettingsRoute|null;worker:SettingsRoute|null;eval:SettingsRoute|null}
+export interface PolicyDraft {
+ mode:PolicyMode
+ router:SettingsRoute|null
+ worker:SettingsRoute|null
+ eval:SettingsRoute|null
+ watchdogEnabled?:boolean
+ watchdog?:SettingsRoute|null
+ watchdogSilentSec?:number
+ watchdogAction?:WatchdogAction
+ errorAnalystEnabled?:boolean
+ errorAnalyst?:SettingsRoute|null
+}
 export interface PolicyRevisionEntry {revision:number;draft:PolicyDraft;note:string;createdAt:number}
 export interface ModelChoice {
  provider:string;providerName:string;model:string;modelName:string;proven:boolean;budget:boolean;canUseForConversation:boolean;canUseForRouter:boolean;blockedReason?:string;routerBlockedReason?:string;routeReason?:string;nativeToolUpdates:boolean;
@@ -35,15 +46,44 @@ function route(raw:unknown):ModelSelection|null{
  return {provider:String(q.provider),model:String(q.model),...typeof q.reasoningEffort==='string'?{reasoningEffort:ReasoningEffortId(q.reasoningEffort)}:{}}
 }
 function draftOf(raw:ReturnType<typeof policyState>['active']):PolicyDraft{
- return {mode:raw.mode,router:decodeRoute(raw.router),worker:decodeRoute(raw.worker),eval:decodeRoute(raw.eval)}
+ return {
+  mode:raw.mode,
+  router:decodeRoute(raw.router),
+  worker:decodeRoute(raw.worker),
+  eval:decodeRoute(raw.eval),
+  watchdogEnabled:raw.watchdogEnabled??true,
+  watchdog:decodeRoute(raw.watchdog??null),
+  watchdogSilentSec:raw.watchdogSilentSec??90,
+  watchdogAction:raw.watchdogAction??'alert_and_abort',
+  errorAnalystEnabled:raw.errorAnalystEnabled??true,
+  errorAnalyst:decodeRoute(raw.errorAnalyst??null),
+ }
 }
 function request(input:unknown){
- const q=fields(input,'mode','router','worker','eval','expectedRevision'),mode=q.mode as PolicyMode
+ if(!input||typeof input!=='object'||Array.isArray(input))throw Error('invalid_assistant_policy')
+ const obj=input as Record<string,unknown>
+ const allowedKeys=new Set(['mode','router','worker','eval','expectedRevision','watchdogEnabled','watchdog','watchdogSilentSec','watchdogAction','errorAnalystEnabled','errorAnalyst'])
+ for(const k of Object.keys(obj))if(!allowedKeys.has(k))throw Error('invalid_assistant_policy')
+ for(const req of ['mode','router','worker','eval','expectedRevision'])if(!(req in obj))throw Error('invalid_assistant_policy')
+ const mode=obj.mode as PolicyMode
  if(!modes.includes(mode))throw Error('invalid_assistant_policy')
- const r={mode,router:route(q.router),worker:route(q.worker),eval:route(q.eval)}
+ const r={
+  mode,
+  router:route(obj.router),
+  worker:route(obj.worker),
+  eval:route(obj.eval),
+  watchdogEnabled:obj.watchdogEnabled===undefined?true:Boolean(obj.watchdogEnabled),
+  watchdog:obj.watchdog===undefined?null:route(obj.watchdog),
+  watchdogSilentSec:obj.watchdogSilentSec===undefined?90:Number(obj.watchdogSilentSec),
+  watchdogAction:obj.watchdogAction===undefined?'alert_and_abort':obj.watchdogAction,
+  errorAnalystEnabled:obj.errorAnalystEnabled===undefined?true:Boolean(obj.errorAnalystEnabled),
+  errorAnalyst:obj.errorAnalyst===undefined?null:route(obj.errorAnalyst),
+ }
+ if(!Number.isSafeInteger(r.watchdogSilentSec)||r.watchdogSilentSec<15||r.watchdogSilentSec>3600)throw Error('invalid_assistant_policy')
+ if(r.watchdogAction!=='alert_only'&&r.watchdogAction!=='alert_and_abort')throw Error('invalid_assistant_policy')
  // Without the required stages, do not silently use an unselected default.
  if((mode==='staged_routing'&&(!r.router||!r.worker))||(mode==='single_model'&&!r.worker))r.mode='deterministic_only'
- return {...r,expectedRevision:revision(q.expectedRevision,0)}
+ return {...r,watchdogAction:r.watchdogAction as WatchdogAction,expectedRevision:revision(obj.expectedRevision,0)}
 }
 const bounded=(signal?:AbortSignal)=>AbortSignal.any([AbortSignal.timeout(12_000),...signal?[signal]:[]])
 async function abortable<T>(signal:AbortSignal,work:()=>Promise<T>):Promise<T>{
@@ -124,7 +164,7 @@ export function installPolicySettings(ctx:Context){
    throw Error('model_policy_unavailable')
   }
  }
- function distinct(q:Omit<ReturnType<typeof request>,'expectedRevision'>){
+ function distinct(q:Pick<ReturnType<typeof request>,'mode'|'router'|'worker'|'eval'|'watchdog'|'errorAnalyst'>){
   const byRef=new Map<string,{route:ModelSelection;roles:Role[]}>()
   for(const role of roles){
    const selected=q[role]
@@ -179,9 +219,24 @@ export function installPolicySettings(ctx:Context){
     const previous=policyState(tx).effectiveNext
     // A mode switch does not wipe dormant bindings; disabled inputs cannot
     // supply a previously unknown route, even in a hand-made RPC request.
-    const next=q.mode==='deterministic_only'?{...previous,mode:q.mode}:{
+    const next=q.mode==='deterministic_only'?{
+     ...previous,
+     mode:q.mode,
+     watchdogEnabled:q.watchdogEnabled,
+     watchdog:q.watchdog?encodeRoute(q.watchdog):null,
+     watchdogSilentSec:q.watchdogSilentSec,
+     watchdogAction:q.watchdogAction,
+     errorAnalystEnabled:q.errorAnalystEnabled,
+     errorAnalyst:q.errorAnalyst?encodeRoute(q.errorAnalyst):null,
+    }:{
      mode:q.mode,router:q.mode==='single_model'?previous.router:q.router&&encodeRoute(q.router),
      worker:q.worker&&encodeRoute(q.worker),eval:q.eval&&encodeRoute(q.eval),
+     watchdogEnabled:q.watchdogEnabled,
+     watchdog:q.watchdog?encodeRoute(q.watchdog):null,
+     watchdogSilentSec:q.watchdogSilentSec,
+     watchdogAction:q.watchdogAction,
+     errorAnalystEnabled:q.errorAnalystEnabled,
+     errorAnalyst:q.errorAnalyst?encodeRoute(q.errorAnalyst):null,
     }
     const saved=stageDetailedPolicy(tx,next,q.expectedRevision,Date.now())
     const history=listPolicyHistoryIn(tx).map(h=>({revision:h.revision,draft:draftOf(h.profile),note:h.note,createdAt:h.createdAt}))
@@ -204,6 +259,8 @@ export function installPolicySettings(ctx:Context){
     router:decodeRoute(row.profile.router),
     worker:decodeRoute(row.profile.worker),
     eval:decodeRoute(row.profile.eval),
+    watchdog:decodeRoute(row.profile.watchdog??null),
+    errorAnalyst:decodeRoute(row.profile.errorAnalyst??null),
    }
    const selected=target.mode==='deterministic_only'?[]:distinct({...target,router:target.mode==='single_model'?null:target.router})
    const verified=await Promise.all(selected.map(async({route,roles})=>({provider:route.provider,kind:(await verify(route,signal,false,roles.includes('router'))).kind})))

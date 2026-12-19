@@ -12,10 +12,14 @@ type Props={call:PolicySettingsCall;openNativeModels:()=>void;onSaved?:()=>void}
 type State=Omit<PolicySettingsSnapshot,'models'|'unavailable'>
 const modes={staged_routing:['智能路由','路由模型快速分拣意图并派发；自由对话与复杂任务交给执行模型并发流式处理'],single_model:['单模型','问答与任务共用同一个模型'],
  deterministic_only:['仅规则（不调模型）','不调用模型，继续使用内置规则与手动任务操作']} as const
-const roles=['router','worker','eval'] as const
-const roleCopy={router:['1. 主助手协调模型','L1 对话 / TaskFlow 编排 / 同步期 AI 域分类。推荐响应快、结构化输出稳定的模型（默认关闭深度思考保证秒回）。'],
- worker:['2. 任务执行模型','L2 Task Worker / 受控 Subagent / 并发流式作答。负责多步规划、MCP 参数拼装、故障日志排查与综合报告撰写。'],
- eval:['3. 评测与提炼模型','可选 · 用于 Skill 提炼提案与离线对比评测；可复用任务执行模型。']} as const
+const roles=['router','worker','eval','watchdog','errorAnalyst'] as const
+const roleCopy={
+ router:['1. 主助手协调模型（Router）','L1 对话 / TaskFlow 编排 / 同步期 AI 域分类。推荐响应快、结构化输出稳定的模型（默认关闭深度思考保证秒回）。'],
+ worker:['2. 任务执行模型（Worker）','L2 Task Worker / 受控 Subagent / 并发流式作答。解除步数/超时/Token 截断，仅由 Watchdog 守护异常停滞或死循环。'],
+ eval:['3. 评测与提炼模型（Eval）','可选 · 用于 Skill 提炼提案与离线对比评测；可复用任务执行模型。'],
+ watchdog:['4. Watchdog 监控模型','默认启用 · 后台每 10s 巡检运行中 Worker，检测长时间无输出或原地反复重复调用并决定告警或中止（仅无工具确认）。'],
+ errorAnalyst:['5. 报错分析模型','默认启用 · Worker 异常终止且原生退出码不足以定位时触发（零工具、仅读表面调用链，10s 内输出原因与建议）。'],
+} as const
 interface RuntimeSettings{revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
 const runtimeErrorText=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
@@ -199,7 +203,6 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
  const runtimeDirty=runtimeChanged(runtimeDraft,runtime)
  const runtimeLocked=locked||!runtimeDraft
  const slotOptions=(values:number[],current:number,unit:string)=>[...new Set([...values,current])].sort((a,b)=>a-b).map(n=>({value:String(n),label:`${n} ${unit}`}))
- const tokenOptions=(values:number[],current:number)=>[...new Set([...values,current])].sort((a,b)=>a-b).map(n=>({value:String(n),label:n>=10000000?`${Math.round(n/10000)} 万 tokens（不限日常任务）`:`${n.toLocaleString('zh-CN')} tokens`}))
  return <section data-testid="cluskit-policy-settings" className="cluskit-policy-settings" aria-label="模型策略">
   <ModePicker draft={draft} update={update} disabled={locked}/>
   <div className="cluskit-policy-toolbar">
@@ -211,13 +214,33 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
   </div>
   <div>
    {roles.map(role=><div key={role} className="cluskit-policy-role">
-    <RoutePicker role={role} models={before.models} current={draft[role]}
-     disabled={locked||draft.mode==='deterministic_only'||draft.mode==='single_model'&&role==='router'}
+    <RoutePicker role={role} models={before.models} current={draft[role]??null}
+     disabled={locked||(draft.mode==='deterministic_only'&&role!=='watchdog'&&role!=='errorAnalyst')||(draft.mode==='single_model'&&role==='router')||(role==='watchdog'&&draft.watchdogEnabled===false)||(role==='errorAnalyst'&&draft.errorAnalystEnabled===false)}
      update={r=>update({...draft,[role]:r,...role==='worker'&&evalReusesWorker?{eval:r}:{}})}/>
     {role==='eval'&&<div className="cluskit-policy-reuse">
      <Checkbox label={`复用任务执行模型（${label(before.models,draft.worker)}）`} checked={evalReusesWorker}
       disabled={locked||draft.mode==='deterministic_only'||!draft.worker}
       onChange={next=>update({...draft,eval:next?draft.worker:null})}/>
+    </div>}
+    {role==='watchdog'&&<div className="cluskit-policy-reuse cluskit-policy-watchdog-opts">
+     <Checkbox label="启用 Watchdog 监控" checked={draft.watchdogEnabled??true} disabled={locked}
+      onChange={next=>update({...draft,watchdogEnabled:next})}/>
+     {(draft.watchdogEnabled??true)&&<div className="cluskit-policy-watchdog-fields">
+      <div className="cluskit-policy-inline-field"><span>静默阈值</span>
+       <DshSelect label="无输出静默阈值" value={String(draft.watchdogSilentSec??90)} disabled={locked}
+        options={[{value:'60',label:'60 秒'},{value:'90',label:'90 秒（默认）'},{value:'120',label:'120 秒'},{value:'180',label:'180 秒'},{value:'300',label:'300 秒'}]}
+        onChange={v=>update({...draft,watchdogSilentSec:Number(v)})}/>
+      </div>
+      <div className="cluskit-policy-inline-field"><span>超时动作</span>
+       <DshSelect label="触发动作策略" value={draft.watchdogAction??'alert_and_abort'} disabled={locked}
+        options={[{value:'alert_and_abort',label:'告警并中止（默认）'},{value:'alert_only',label:'仅告警不中止'}]}
+        onChange={v=>update({...draft,watchdogAction:v as 'alert_only'|'alert_and_abort'})}/>
+      </div>
+     </div>}
+    </div>}
+    {role==='errorAnalyst'&&<div className="cluskit-policy-reuse">
+     <Checkbox label="启用报错分析（异常结束无明面报错时自动分析表层调用链）" checked={draft.errorAnalystEnabled??true} disabled={locked}
+      onChange={next=>update({...draft,errorAnalystEnabled:next})}/>
     </div>}
    </div>)}
    {before.models.length===0&&<p>「设置 → 模型」中暂无可用模型，请先添加提供方，或继续使用「仅规则」模式。</p>}
@@ -244,21 +267,6 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
        options={slotOptions([1,2,3,4,6,8,12,16],runtimeDraft.maxResident,'个子智能体')}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxResident:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
-     <SettingsDisclosure title="防死循环保护阈值（默认极宽松 · 一般无需调整）" className="cluskit-policy-history">
-      <p>仅用于防止异常死循环耗尽额度；默认 500 次调用 / 1 亿 tokens 不限制日常复杂运维任务。</p>
-      <div className="cluskit-policy-row">
-       <div><h3>单任务防死循环调用上限</h3></div>
-       <DshSelect label="单任务防死循环调用上限" value={String(runtimeDraft.maxCalls)} disabled={runtimeLocked}
-        options={slotOptions([100,200,500,1000,2000,5000],runtimeDraft.maxCalls,'次调用')}
-        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxCalls:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
-      </div>
-      <div className="cluskit-policy-row">
-       <div><h3>单任务累计 Token 防护上限</h3></div>
-       <DshSelect label="单任务累计 Token 防护上限" value={String(runtimeDraft.maxTokens)} disabled={runtimeLocked}
-        options={tokenOptions([10000000,20000000,50000000,100000000,200000000],runtimeDraft.maxTokens)}
-        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxTokens:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
-      </div>
-     </SettingsDisclosure>
     </>}
    <p className="cluskit-policy-concurrency-note">切换模型或并发上限仅对新任务或旧任务下一推理回合生效，不中断在途作业。</p>
    {runtimeError&&<p role="alert">{runtimeError}</p>}
