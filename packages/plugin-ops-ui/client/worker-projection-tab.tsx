@@ -6,18 +6,15 @@ import {
  Button,
  IconChevronLeftOutlineRegular,
  IconBranchOutlineRegular,
- IconCheckOutlineRegular,
  IconChevronRightOutlineRegular,
  IconRefreshOutlineRegular,
- IconWarningTriangleOutlineRegular,
  StateDot,
  Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {TaskDisplayState,TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {DockBase,DockKind} from './dock-pages.tsx'
-import {OpsDisclosure} from './ops-content-controls.tsx'
 import {DshSelect} from './dsh-select.tsx'
-import {compactRef,flowStatusZh,formatShortTime,nodeStatusZh,taskStatusZh} from './plain-labels.ts'
+import {flowStatusZh,nodeStatusZh,taskStatusZh} from './plain-labels.ts'
 
 export interface WorkerProjectionSubagent {
  subagentId:string
@@ -216,9 +213,8 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const task=projection?.task
  const activeNode=safeFlow?.nodes.find(n=>n.taskId===lockedId)??projection?.targetNode??null
  const statusBadge=task?taskStatusZh(task.status,task.statusReason,task.controlIntent):safeFlow?flowStatusZh(safeFlow.status):{text:'等待调度',tone:'gray' as const}
- const thinkingItems=(projection?.sessionEvents??[]).filter(e=>e.kind==='thinking')
- const subagentList=(projection?.subagents??[])
-  .filter(s=>Boolean(s.childSessionId||s.sessionId||s.status==='running'||s.calls.length>0||s.summary))
+ // Only subagents backed by a real native child session can be projected here.
+ const subagentList=(projection?.subagents??[]).filter(s=>Boolean((s.childSessionId??s.sessionId)?.trim()))
  const activeSubagent=selectedSubagentId?subagentList.find(s=>s.subagentId===selectedSubagentId)??null:null
  const nodeIdx=safeFlow&&activeNode?safeFlow.nodes.findIndex(n=>n.nodeKey===activeNode.nodeKey):-1
  const workerShort=activeNode?`Worker-${nodeIdx>=0?nodeIdx+1:1}`:'Worker-1'
@@ -233,11 +229,18 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
    </b.nativeChat.SessionProvider>
   </div>
  ):null
+ const renderUnavailable=(label:string)=>(
+  <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
+   <p className="cluskit-dock-info" role="status">
+    {retained.state==='loading'?`正在连接 ${label} 原生会话流…`:retained.state==='error'?`${label} 原生会话流暂不可用，请点击右上角刷新重试。`:`${label} 尚未建立可挂载的原生会话流。`}
+   </p>
+  </div>
+ )
 
- // Subagent 下钻投影视图（对齐 DSH ui-subagent/sidebar-chat + SubagentHeaderLineage + SubagentReadOnlyComposer）
+ // Subagent 下钻投影视图（统一走 DSH 原生 SessionProvider + conversation.content，无第二套兜底 UI）
  if(activeSubagent){
   const done=activeSubagent.status==='completed'
-  const subChat=renderNativeChat(`${activeSubagent.label} 标准对话`)
+  const subChat=renderNativeChat(`${activeSubagent.label} 原生对话`)
   return <div className={`cluskit-worker-projection${subChat?' is-native-chat':''}`} data-testid="cluskit-subagent-projection">
    <header className="cluskit-wp-lineage-bar">
     <nav className="cluskit-wp-lineage" aria-label="子智能体血缘面包屑">
@@ -252,23 +255,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     </Tag>
    </header>
 
-   {subChat??<div className="cluskit-wp-fallback-scroll">
-    <section className="cluskit-dock-box" data-testid="cluskit-subagent-scope-card">
-     <header><h3>{activeSubagent.status==='failed'?'子智能体未启动或执行失败':'子智能体摘要'}</h3><Tag tone={done?'success':activeSubagent.status==='failed'||activeSubagent.status==='aborted'?'danger':'info'}>{done?'已完成':activeSubagent.status==='failed'?'失败':activeSubagent.status==='aborted'?'已中止':'无原生会话'}</Tag></header>
-     {activeSubagent.targetSubset.length>0&&<p className="cluskit-dock-summary"><strong>目标范围：</strong>{activeSubagent.targetSubset.join('、')}</p>}
-     {activeSubagent.summary?<p className="cluskit-dock-summary">{activeSubagent.summary}</p>:<p className="cluskit-dock-info">当前子智能体暂无可挂载的原生对话流。</p>}
-    </section>
-
-    {activeSubagent.calls.length>0&&<section className="cluskit-dock-box">
-     <header><h3>子智能体工具调用</h3><Tag tone="neutral">{activeSubagent.calls.length} 次调用</Tag></header>
-     <table className="cluskit-flow-table">
-      <thead><tr><th>工具调用</th><th>目标</th><th>耗时</th><th>结果</th></tr></thead>
-      <tbody>{activeSubagent.calls.map((c,i)=><tr key={i}>
-       <td>{c.tool}</td><td>{c.targets}</td><td>{c.duration}</td><td>{c.result}</td>
-      </tr>)}</tbody>
-     </table>
-    </section>}
-   </div>}
+   {subChat??renderUnavailable(activeSubagent.label)}
 
    <footer className="cluskit-wp-readonly-composer" role="status">
     <span><strong>{done?'一次性子智能体记录':'子智能体只读视图'}</strong> · 仅展示执行过程，不支持直接输入</span>
@@ -327,51 +314,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   </div>}
 
   {projection&&<>
-   {workerChat??<div className="cluskit-wp-fallback-scroll">
-    {thinkingItems.length>0&&<section className="cluskit-dock-box cluskit-wp-thinking">
-     <OpsDisclosure title={`思考过程（${thinkingItems.length} 段）`}>
-      {thinkingItems.map((item,idx)=><p key={idx} className="cluskit-dock-summary">{item.detail}</p>)}
-     </OpsDisclosure>
-    </section>}
-
-    <section className="cluskit-dock-box">
-     <header>
-      <h3>MCP 与工具调用回执</h3>
-      <Tag tone={projection.toolCalls.length?'success':'neutral'}>{projection.toolCalls.length} 次真实调用</Tag>
-     </header>
-     {projection.toolCalls.length===0?<p className="cluskit-dock-info">本次执行尚未产生独立会话流（可能尚未启动或在会话建立前已中止）。</p>
-      :<ul className="cluskit-wp-tools">{projection.toolCalls.map(c=>{
-       const ok=c.status==='ok'||c.status==='succeeded'
-       const blocked=c.status==='blocked'
-       return <li key={c.callId} className="cluskit-wp-tool-card">
-        <div className="cluskit-wp-tool-head">
-         <span><strong>{c.toolName}</strong> <small>· {c.connectionName} · {c.durationMs}ms · {formatShortTime(c.createdAt)}</small></span>
-         <Tag tone={ok?'success':blocked?'warning':'danger'}>{ok?'调用成功':blocked?'已拦截':'调用异常'}</Tag>
-        </div>
-        {c.errorCode&&<p className="cluskit-wp-err"><IconWarningTriangleOutlineRegular size={13}/> {c.errorCode}</p>}
-        {c.previewText&&<div className="cluskit-wp-collapse"><OpsDisclosure title="查看脱敏工具输出">
-         <pre>{c.previewText}</pre>
-        </OpsDisclosure></div>}
-       </li>
-      })}</ul>}
-    </section>
-
-    <section className="cluskit-dock-box">
-     <header><h3>阶段汇报与结构化结果</h3><Tag tone={projection.reports.length?'info':'neutral'}>{projection.reports.length} 条记录</Tag></header>
-     {projection.reports.length===0?<p className="cluskit-dock-info">Worker 正在汇总或尚未提交阶段汇报。</p>
-      :<ul className="cluskit-wp-reports">{projection.reports.map(r=><li key={r.resultId}>
-       <div className="cluskit-wp-tool-head">
-        <strong><IconCheckOutlineRegular size={13}/> {r.kind==='ready'?'阶段完成汇报':r.kind==='waiting'?'等待用户确认':r.kind==='blocked'?'执行受阻':r.kind==='failed'?'执行失败':'进度更新'}</strong>
-        <small>{formatShortTime(r.storedAt)}</small>
-       </div>
-       <p className="cluskit-dock-summary">{r.summary}</p>
-      </li>)}</ul>}
-    </section>
-
-    <div className="cluskit-tech-details"><OpsDisclosure title="技术与审计标识">
-     <p>目标任务：{compactRef(projection.task?.taskId)}{projection.executionSessionId?` · 执行会话：${compactRef(projection.executionSessionId)}`:''}{safeFlow?` · 编排流：${compactRef(safeFlow.flowId)}`:''}</p>
-    </OpsDisclosure></div>
-   </div>}
+   {workerChat??renderUnavailable(workerShort)}
 
    {visibleApprovals.map(a=>{
     const pending=a.state==='pending'

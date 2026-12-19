@@ -714,12 +714,10 @@ export class OpsUiRemote extends TypertRemoteService{
   const scrubShort=(v:unknown):string=>redact(v,1200)
   const persistedSubagents=(()=>{if(!focusTaskId)return [];try{return readPersistedSubagents(db,focusTaskId)}catch{return []}})()
   const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]=[]
-  const subagents:{subagentId:string;label:string;childSessionId?:string;sessionId?:string;objective:string;targetSubset:string[];allowedTools:string[];status:string;summary:string|null;error?:string|null;startedAt:number;finishedAt?:number|null;calls:{tool:string;targets:string;duration:string;result:string}[]}[]=[]
   if(snapshot?.execSid&&this.ctx.sessionQuery){
    try{
     const saved=await this.ctx.sessionQuery.readSession(SessionId(snapshot.execSid))
     const callNames=new Map<string,string>()
-    const spawnCalls=new Map<string,{objective:string;targetSubset:string[];allowedTools:string[];at:number}>()
     for(const ev of saved.events){
      const ts=typeof ev.time==='number'?ev.time:Date.now()
      if(ev.type==='assistant/message'){
@@ -729,98 +727,40 @@ export class OpsUiRemote extends TypertRemoteService{
       }
      }else if(ev.type==='tool/call'){
       const tName=ev.data.name
-      const callId=String(ev.data.callId)
-      callNames.set(callId,tName)
+      callNames.set(String(ev.data.callId),tName)
       if(tName==='assistant_worker_spawn_subagent'){
-       let parsed:{objective?:string;targetSubset?:string[];allowedTools?:string[]}={}
-       try{parsed=JSON.parse(String(ev.data.arguments||'{}'))}catch{}
-       spawnCalls.set(callId,{objective:scrub(parsed.objective??''),targetSubset:Array.isArray(parsed.targetSubset)?parsed.targetSubset.map(String):[],allowedTools:Array.isArray(parsed.allowedTools)?parsed.allowedTools.map(String):['只读 MCP / 台账'],at:ts})
        sessionEvents.push({kind:'subagent',title:'派发受控只读 Subagent',detail:scrub(ev.data.arguments),status:'running',at:ts})
       }else if(tName!=='assistant_worker_context'&&tName!=='assistant_worker_ack')sessionEvents.push({kind:'tool_call',title:tName,detail:scrub(ev.data.arguments),at:ts})
      }else if(ev.type==='tool/result'){
       const callId=String(ev.data.message.toolCallId)
       const tName=callNames.get(callId)??'tool'
-      if(tName==='assistant_worker_spawn_subagent'){
-       const req=spawnCalls.get(callId)
-       const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
-       const isErr=Boolean(ev.data.message.isError||ev.data.error)
-       let resObj:{subagentId?:string;childSessionId?:string;sessionId?:string;status?:string;summary?:string;error?:string}={}
-       let parsedOk=false
-       if(!isErr){
-        try{
-         const parsed=JSON.parse(rawText)
-         if(parsed&&typeof parsed==='object'&&typeof parsed.subagentId==='string'&&parsed.subagentId.trim()){
-          resObj=parsed;parsedOk=true
-         }
-        }catch{}
-       }
-       if(isErr||!parsedOk){
-        // Keep failed spawn attempts in diagnostic sessionEvents, never fabricate a fake completed Sub-N tab.
-        sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(rawText||'subagent_spawn_failed'),status:'failed',at:ts})
-        continue
-       }
-       const childSid=typeof resObj.childSessionId==='string'&&resObj.childSessionId?resObj.childSessionId:typeof resObj.sessionId==='string'&&resObj.sessionId?resObj.sessionId:undefined
-       subagents.push({
-        subagentId:String(resObj.subagentId),
-        label:`Sub-${subagents.length+1}`,
-        ...(childSid?{childSessionId:childSid,sessionId:childSid}:{}),
-        objective:req?.objective||'只读分片采集',
-        targetSubset:req?.targetSubset??[],
-        allowedTools:req?.allowedTools??['只读 MCP / 台账'],
-        status:String(resObj.status??'running'),
-        summary:resObj.summary?scrub(resObj.summary):null,
-        ...(resObj.error?{error:scrub(resObj.error)}:{}),
-        startedAt:req?.at??ts,
-        calls:[],
-       })
-       continue
-      }
-      if(tName==='assistant_worker_wait_subagent'||tName==='assistant_worker_read_subagent_result'){
-       try{
-        const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
-        const parsed=JSON.parse(rawText)
-        const list=Array.isArray(parsed)?parsed:[parsed]
-        for(const item of list){
-         const target=subagents.find(s=>s.subagentId===item?.subagentId)
-         if(target){
-          if(typeof item.status==='string')target.status=item.status
-          if(typeof item.summary==='string')target.summary=scrub(item.summary)
-         }
-        }
-       }catch{}
-      }
       if(tName==='assistant_worker_report'||tName==='assistant_worker_question')continue
       sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(JSON.stringify(ev.data.message.content??'')),status:ev.data.message.isError||ev.data.error?'failed':'completed',at:ts})
      }
     }
    }catch{/* Persisted execution session may already be pruned or still initializing; SQLite receipts remain visible. */}
   }
-  // Merge durable Subagent records written by the controlled Worker manager so
-  // a refreshed projection restores Sub-2a details even when the native
-  // execution session log has not yet been flushed or has been pruned.
-  for(const record of persistedSubagents){
-   let target=subagents.find(item=>item.subagentId===record.subagentId)
-   if(!target){
-    target={subagentId:record.subagentId,label:'Sub-'+(subagents.length+1),childSessionId:record.childSessionId,sessionId:record.childSessionId,objective:record.objective,
-     targetSubset:[...record.targetSubset],allowedTools:[...record.allowedTools],status:record.status,
-     summary:record.summary?scrub(record.summary):null,error:record.error,startedAt:record.startedAt,finishedAt:record.finishedAt,calls:[]}
-    subagents.push(target)
-   }else{
-    const childSessionId=record.childSessionId||target.childSessionId
-    if(childSessionId){target.childSessionId=childSessionId;target.sessionId=childSessionId}
-    target.objective=record.objective||target.objective
-    target.targetSubset=record.targetSubset.length?[...record.targetSubset]:target.targetSubset
-    target.allowedTools=record.allowedTools.length?[...record.allowedTools]:target.allowedTools
-    target.status=record.status||target.status
-    if(record.summary)target.summary=scrub(record.summary)
-    if(record.error)target.error=record.error
-    if(record.startedAt)target.startedAt=Math.min(target.startedAt||record.startedAt,record.startedAt)
-    if(record.finishedAt)target.finishedAt=record.finishedAt
-   }
-   if(record.calls?.length)target.calls=record.calls.map(call=>({
-    tool:String(call.tool??''),targets:scrub(String(call.targets??'')),duration:String(call.duration??''),result:scrub(String(call.result??'')),
+  // Source of truth: only real durable Subagent records backed by an actual native childSessionId.
+  // Never synthesize fake Sub-N tabs from raw tool/call or failed spawn results.
+  const subagents=persistedSubagents
+   .filter(record=>Boolean(record.childSessionId&&record.childSessionId.trim()))
+   .map((record,idx)=>({
+    subagentId:record.subagentId,
+    label:`Sub-${idx+1}`,
+    childSessionId:record.childSessionId,
+    sessionId:record.childSessionId,
+    objective:record.objective,
+    targetSubset:[...record.targetSubset],
+    allowedTools:[...record.allowedTools],
+    status:record.status,
+    summary:record.summary?scrub(record.summary):null,
+    error:record.error,
+    startedAt:record.startedAt,
+    finishedAt:record.finishedAt,
+    calls:(record.calls??[]).map(call=>({
+     tool:String(call.tool??''),targets:scrub(String(call.targets??'')),duration:String(call.duration??''),result:scrub(String(call.result??'')),
+    })),
    }))
-  }
   const taskRev=Number(snapshot?.task?.revision??1)
   const taskCtrlRev=Number(snapshot?.task?.control_revision??1)
   const bindingRev=Number(snapshot?.bindingRevision??1)

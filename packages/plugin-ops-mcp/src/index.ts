@@ -284,7 +284,7 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
     name: item.publicName,
     description: item.description,
     parameters: item.inputSchema,
-    timeoutMs: item.risk==='read'?12_000:195_000,
+    timeoutMs: item.risk==='read'?(/^(?:discover|run|nhc|check|star_|tree_)/iu.test(item.toolName)?120_000:30_000):195_000,
     output: {
       schema: {
         type: 'object', additionalProperties: false, required: ['callId', 'preview', 'truncated'],
@@ -375,7 +375,7 @@ export async function apply(ctx: Context): Promise<void> {
   const internalDefinition = (item: InternalLedgerToolStatus): ToolDefinition => ({
     name: item.name,
     description: item.description,
-    timeoutMs: 12_000,
+    timeoutMs: 30_000,
     parameters: internalParameters[item.name] as ToolDefinition['parameters'],
     output: internalOutput,
     async execute(args) {

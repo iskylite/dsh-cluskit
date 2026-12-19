@@ -1,5 +1,8 @@
 import {assembleWorkingContext,PrivateCompaction,bindPrivateCompaction} from '@cluskit/plugin-rsi-eval'
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
+import * as repeatToolReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
+import * as toolCallTimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
+import type {SubagentRun} from '@deepseek-ai/dsh-subagent'
 import {detectPlanFirstIntent,evaluateAssistantPolicy} from './assistant-permission.ts'
 import {platformFactsIn,publicToolName} from '@cluskit/plugin-ops-store'
 import {discoveryReviewNotice as discoveryReview} from '@cluskit/plugin-ops-store'
@@ -452,15 +455,25 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     }
     const parentAbort=new AbortController()
     const formatDuration=(ms:number)=>ms<1000?ms+'ms':(ms/1000).toFixed(1)+'s'
-    const runReadOnlyChild=async(req:any,helpers:{contextFor:(targets:string[])=>ReturnType<typeof assembleWorkingContext>}):Promise<{summary:string}>=>{
+    const subagentProviderName=`cluskit-readonly-${claim.runId.replace(/[^a-zA-Z0-9_-]/g,'-')}`
+    const pendingSubagentRuns=new Map<string,{req:any;helpers:{contextFor:(targets:string[])=>ReturnType<typeof assembleWorkingContext>};resolveSummary:(s:string)=>void;rejectRun:(e:unknown)=>void}>()
+    const mountNativeGuards=async(scopeCtx:Context)=>{
+     try{
+      await scopeCtx.plugin(toolCallTimeoutPolicy)
+     }catch{/* optional in minimal isolated harnesses */}
+     try{
+      await scopeCtx.plugin(repeatToolReminder,{
+       thresholds:[3,5,8],
+       exclude:['assistant_worker_checkpoint','assistant_worker_report'],
+       restartCountAfter:['assistant_worker_wait_subagent','assistant_worker_question','mcp_load_tools'],
+       argumentsPreviewChars:500,
+      })
+     }catch{/* optional in minimal isolated harnesses */}
+    }
+    const executeRealChild=async(req:any,helpers:{contextFor:(targets:string[])=>ReturnType<typeof assembleWorkingContext>}):Promise<{summary:string;stopReason:'completed'|'aborted'|'error';diagnostic?:string}>=>{
      assert(claim)
-     const fallback=()=>{
-      const activity=helpers.contextFor(req.targetSubset).recentNodeActivity
-      req.recordCall({tool:'history',targets:req.targetSubset.join(', '),duration:'1ms',result:'本地台账近期活动 '+activity.length+' 条',status:'completed',durationMs:1,at:Date.now()})
-      return {summary:JSON.stringify(activity)}
-     }
      const route=decodeRoute(claim.modelRef)
-     if(!route||!ctx.agents?.create)return fallback()
+     if(!route||!ctx.agents?.create)throw Error('subagent_runtime_unavailable')
      const exposed=(()=>{try{return gateway?.tools?.(claim.executionSessionId)??[]}catch{return []}})() as any[]
      const readOnlyByName=new Map<string,any>()
      for(const tool of exposed){
@@ -475,9 +488,10 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const onAbort=()=>{try{void handle?.agent.cancel({kind:'user'},{keepInbox:true})}catch{}}
      try{
       if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
-      handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side'},agentOptions:{...route},signal:req.signal,
+      handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side',parentSession:agent.session.id},agentOptions:{...route},signal:req.signal,
        setup:async(childCtx:Context,childAgent:Agent)=>{
         isolateAgentSurface(childCtx,childAgent,childToolNames)
+        await mountNativeGuards(childCtx)
         if(childCtx.get('tokenMeter')){
          try{
           const scoped=childCtx.isolate('compaction')
@@ -506,6 +520,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
          }})
         for(const [name,tool] of readOnlyByName){
          childCtx.tools.register({name,description:String(tool.description??name),parameters:tool.inputSchema??{type:'object',additionalProperties:true},output:receiptOutput,
+          timeoutMs:/^(?:discover|run|nhc|check|star_|tree_)/iu.test(String(tool.toolName??name))?120_000:30_000,
           async execute(raw,exec){
            if(exec.agent!==childAgent)throw Error('subagent_scope_denied')
            if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
@@ -528,7 +543,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
       child.followup(fixedMessage(randomUUID(),childPrompt))
       await child.whenIdle()
-      if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
+      if(req.signal.aborted)return {summary:'',stopReason:'aborted',diagnostic:String(req.signal.reason??'subagent_aborted')}
       try{await ctx.sessions.flush(child.session)}catch{/* summary still returns from the live session log */}
       const events=await child.session.readEvents()
       let summary=''
@@ -538,11 +553,84 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        if(text)summary=text
       }
       if(summary.length>8000)summary=summary.slice(0,8000)+'…'
-      return {summary:summary||('子智能体已完成对 '+req.targetSubset.join('、')+' 的只读调查。')}
+      return {summary:summary||('子智能体已完成对 '+req.targetSubset.join('、')+' 的只读调查。'),stopReason:'completed'}
      }finally{
       req.signal.removeEventListener('abort',onAbort)
       if(handle)await handle.dispose().catch(()=>{})
      }
+    }
+    const subagentsSvc=ctx.get('subagents')
+    if(subagentsSvc?.registerProvider){
+     const disposeProvider=subagentsSvc.registerProvider({
+      name:subagentProviderName,
+      capabilities:{agentOptions:true,agentPreset:false,outputSchema:false,depthLimit:true},
+      inheritsParentContext:false,
+      async start(startReq):Promise<SubagentRun>{
+       const launchKey=startReq.label
+       const launch=launchKey?pendingSubagentRuns.get(launchKey):undefined
+       if(!launchKey||!launch)throw Error('subagent_launch_not_registered')
+       pendingSubagentRuns.delete(launchKey)
+       const runCtrl=new AbortController()
+       const onExtAbort=()=>{if(!runCtrl.signal.aborted)runCtrl.abort(startReq.signal.reason??'subagent_aborted')}
+       startReq.signal.addEventListener('abort',onExtAbort,{once:true})
+       const mergedSignal=AbortSignal.any([launch.req.signal,runCtrl.signal])
+       const resultPromise=executeRealChild({...launch.req,signal:mergedSignal},launch.helpers).then(out=>{
+        if(out.stopReason==='completed')launch.resolveSummary(out.summary)
+        return {
+         output:out.summary?[{type:'text' as const,text:out.summary}]:[],
+         stopReason:out.stopReason,
+         ...(out.diagnostic?{diagnostic:out.diagnostic.slice(0,4096)}:{}),
+        }
+       }).catch((err:unknown)=>{
+        launch.rejectRun(err)
+        const msg=err instanceof Error?err.message:String(err)
+        return {output:[],stopReason:mergedSignal.aborted?'aborted' as const:'error' as const,diagnostic:msg.slice(0,4096)}
+       }).finally(()=>{
+        startReq.signal.removeEventListener('abort',onExtAbort)
+       })
+       return {
+        id:SessionId(launch.req.childSessionId),
+        result:resultPromise,
+        async dispose(){
+         if(!runCtrl.signal.aborted)runCtrl.abort('subagent_disposed')
+         await resultPromise
+        },
+       }
+      },
+     })
+     agentCtx.effect(()=>()=>{pendingSubagentRuns.clear();disposeProvider()})
+    }
+    const runReadOnlyChild=async(req:any,helpers:{contextFor:(targets:string[])=>ReturnType<typeof assembleWorkingContext>}):Promise<{summary:string}>=>{
+     assert(claim)
+     if(subagentsSvc?.startActivation&&decodeRoute(claim.modelRef)){
+      let summaryText=''
+      let failure:unknown
+      pendingSubagentRuns.set(req.subagentId,{
+       req,helpers,
+       resolveSummary:s=>{summaryText=s},
+       rejectRun:e=>{failure=e},
+      })
+      const activation=await subagentsSvc.startActivation({
+       provider:subagentProviderName,
+       label:req.subagentId,
+       prompt:[{type:'text',text:req.objective}],
+       parent:agent,
+       signal:req.signal,
+       delivery:'caller',
+      })
+      try{
+       const settled=await activation.result
+       if(settled.stopReason==='aborted')throw Error(settled.diagnostic||'subagent_aborted')
+       if(settled.stopReason!=='completed')throw failure??Error(settled.diagnostic||'subagent_failed')
+       return {summary:summaryText}
+      }finally{
+       pendingSubagentRuns.delete(req.subagentId)
+       await activation.dispose().catch(()=>{})
+      }
+     }
+     const out=await executeRealChild(req,helpers)
+     if(out.stopReason!=='completed')throw Error(out.diagnostic||'subagent_failed')
+     return {summary:out.summary}
     }
     const {manager}=workerInvestigation(store,claim,capability.domain,refs,()=>assert(claim),{
      parentSignal:parentAbort.signal,
@@ -853,6 +941,17 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      const question=reviewOnly?{prompt:discoveryReview}:{prompt:q.prompt,...q.options===undefined?{}:{options:q.options}}
      return persistReport(item,q.requestKey,{kind:'waiting',summary:'等待用户决定：'+question.prompt,question})
     }})
+   try{
+    await agentCtx.plugin(toolCallTimeoutPolicy)
+   }catch{/* optional in minimal isolated harnesses */}
+   try{
+    await agentCtx.plugin(repeatToolReminder,{
+     thresholds:[3,5,8],
+     exclude:['assistant_worker_checkpoint','assistant_worker_report'],
+     restartCountAfter:['assistant_worker_wait_subagent','assistant_worker_question','mcp_load_tools'],
+     argumentsPreviewChars:500,
+    })
+   }catch{/* optional in minimal isolated harnesses */}
    if(agentCtx.get('tokenMeter')){
     try{
      const scoped=agentCtx.isolate('compaction')

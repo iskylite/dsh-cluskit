@@ -41,20 +41,25 @@ function detectLoop(window:readonly WindowItem[]):{repeatCount:number;pattern:st
    if(tools[i]!.sig===last.sig)consecutive++
    else break
   }
-  if(consecutive>=4){
+  // Defer to native @deepseek-ai/dsh-repeat-tool-reminder nudges at [3, 5, 8];
+  // Watchdog escalates only if the exact same call repeats >= 9 times with zero progress.
+  if(consecutive>=9){
    return {repeatCount:consecutive,pattern:`连续 ${consecutive} 次重复相同工具调用 (${last.toolName??last.sig})`}
   }
  }
- // 2-step or 3-step ping-pong cycle repeated >= 3 times
+ // 2-step or 3-step ping-pong cycle repeated >= 3 times (must involve >= 2 distinct calls;
+ // identical single-tool repeats are handled by native repeat-tool-reminder until >= 9)
  for(const period of [2,3]){
   if(tools.length>=period*3){
    const tail=tools.slice(-period*3)
+   const head=tail.slice(0,period)
+   if(new Set(head.map(t=>t.sig)).size<2)continue
    let match=true
    for(let i=0;i<tail.length;i++){
-    if(tail[i]!.sig!==tail[i%period]!.sig){match=false;break}
+    if(tail[i]!.sig!==head[i%period]!.sig){match=false;break}
    }
    if(match){
-    const names=tail.slice(0,period).map(t=>t.toolName??t.sig).join(' → ')
+    const names=head.map(t=>t.toolName??t.sig).join(' → ')
     return {repeatCount:3,pattern:`检测到 ${period} 步工具循环 (${names}) 连续重复 3 轮`}
    }
   }
@@ -147,7 +152,7 @@ export function createWorkerWatchdogMonitor(params:{
     ...(activity.toolName?{toolName:activity.toolName}:{}),
     at:ts,
    })
-   if(window.length>12)window.splice(0,window.length-12)
+   if(window.length>16)window.splice(0,window.length-16)
    alertedInCooldown=false
   }
  }

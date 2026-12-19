@@ -95,7 +95,7 @@ describe('V2 Patch AC66-AC78',()=>{
   expect(runtime.budget(c).calls).toBe(2)
  })
 
- it('AC71-AC73: Watchdog detects 4x identical loop and aborts, exempts active async job heartbeats, and ErrorAnalyst persists diagnostics',async()=>{
+ it('AC71-AC73: Watchdog defers <=8 identical calls to repeat-tool-reminder, aborts on 9x and 2-step cycles, exempts active async job heartbeats, and ErrorAnalyst persists diagnostics',async()=>{
   const {ctx,db}=await createStore()
   const sid=new Ops.AssistantIdentity(db).current()!.displaySessionId
   const inbox=db.assistantInbox!,runtime=db.runtime!
@@ -115,11 +115,27 @@ describe('V2 Patch AC66-AC78',()=>{
    expect(await wd.evaluateOnce()).toBeNull()
    expect(cancelled).toBeNull()
 
-   // 4 identical consecutive tool calls trigger repetitive_loop abort
-   for(let i=0;i<4;i++)wd.touch({kind:'tool',toolName:'node_list',signature:'node_list:{"pod":"p1"}',timestamp:fakeNow+i*100})
+   // 8 identical consecutive tool calls defer to native @deepseek-ai/dsh-repeat-tool-reminder ([3,5,8])
+   for(let i=0;i<8;i++)wd.touch({kind:'tool',toolName:'node_list',signature:'node_list:{"pod":"p1"}',timestamp:fakeNow+i*100})
+   expect(await wd.evaluateOnce()).toBeNull()
+   expect(cancelled).toBeNull()
+
+   // 9th identical consecutive tool call escalates to Watchdog repetitive_loop abort
+   wd.touch({kind:'tool',toolName:'node_list',signature:'node_list:{"pod":"p1"}',timestamp:fakeNow+800})
    const verdict=await wd.evaluateOnce()
    expect(verdict?.kind).toBe('repetitive_loop')
    expect(verdict?.actionTaken).toBe('aborted')
+   expect(cancelled).toEqual({kind:'hook',reason:'watchdog:repetitive_loop'})
+
+   // Genuine 2-step ping-pong cycle (A → B repeated 3 times) still triggers Watchdog immediately
+   cancelled=null
+   for(let i=0;i<3;i++){
+    wd.touch({kind:'tool',toolName:'task_list',signature:'task_list:{}',timestamp:fakeNow+1000+i*200})
+    wd.touch({kind:'tool',toolName:'task_status',signature:'task_status:{}',timestamp:fakeNow+1100+i*200})
+   }
+   const cycleVerdict=await wd.evaluateOnce()
+   expect(cycleVerdict?.kind).toBe('repetitive_loop')
+   expect(cycleVerdict?.reason).toContain('task_list → task_status')
    expect(cancelled).toEqual({kind:'hook',reason:'watchdog:repetitive_loop'})
   }finally{
    wd[Symbol.dispose]()

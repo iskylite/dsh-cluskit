@@ -220,6 +220,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: ^0.3.0-rc.1
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))
+      '@deepseek-ai/dsh-repeat-tool-reminder':
+        specifier: ^0.3.0-rc.1
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-agent@0.3.0-rc.2(f6a0fc69df0429ffb550f1ecd0721874))(@deepseek-ai/dsh-tools@0.3.0-rc.2(16d0f2f124f447a27f766fc93efb059e))
       '@deepseek-ai/dsh-session':
         specifier: ^0.3.0-rc.1
         version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-llm@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)))
@@ -238,6 +241,9 @@ importers:
       '@deepseek-ai/dsh-token-meter':
         specifier: ^0.3.0-rc.1
         version: 0.3.0-rc.2(576ab92ccbb737cb8c34ce7a49a62349)
+      '@deepseek-ai/dsh-tool-call-timeout-policy':
+        specifier: ^0.3.0-rc.1
+        version: 0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-llm@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0)))(@deepseek-ai/dsh-timeout@0.3.0-rc.2(@deepseek-ai/cordis@4.2.0))(@deepseek-ai/dsh-tools@0.3.0-rc.2(16d0f2f124f447a27f766fc93efb059e))
       '@deepseek-ai/dsh-tools':
         specifier: ^0.3.0-rc.1
         version: 0.3.0-rc.2(16d0f2f124f447a27f766fc93efb059e)

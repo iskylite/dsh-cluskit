@@ -263,6 +263,9 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
     const ids=compactionCheckpoints.get(binding.agent.id)
     const cid=typeof (message.source as {compactionId?:unknown}).compactionId==='string'?(message.source as {compactionId:string}).compactionId:''
     if(!ids?.has(cid))throw Error('worker_input_not_admitted')
+   }else if((message.source as {kind?:string}|undefined)?.kind==='repeat-tool-reminder'){
+    const src=message.source as {form?:unknown}
+    if(src.form!=='notice'||message.content.length!==1||message.content[0]?.type!=='text')throw Error('worker_input_not_admitted')
    }else{
     if(message.source?.kind!=='user'||!('id' in message)||deliveries.get(String(message.id))===undefined||message.content.length!==1||
      message.content[0]?.type!=='text'||message.content[0].text!==deliveries.get(String(message.id)))throw Error('worker_input_not_admitted')
