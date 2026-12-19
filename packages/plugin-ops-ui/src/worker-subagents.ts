@@ -81,7 +81,7 @@ export interface SubagentManagerOptions {
  * - Bound to parent abort signal; disposing or aborting parent cancels all live subagents.
  */
 export function createSubagentManager(opts: SubagentManagerOptions) {
-  const maxSubagents = Math.max(1, Math.min(3, opts.maxSubagents ?? 3))
+  const maxSubagents = Math.max(1, Math.min(8, opts.maxSubagents ?? 8))
   const parentTargets = new Set(opts.parentTargets)
   const parentReadOnly = new Set(opts.parentReadOnlyTools)
   const now = opts.now ?? (() => Date.now())

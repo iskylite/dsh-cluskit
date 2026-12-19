@@ -120,15 +120,29 @@ export function workerSkillsIn(tx:Tx,run:RunRef,source:string):WorkerSkillRef[]{
  return refs
 }
 export function readWorkerSkillIn(tx:Tx,run:RunRef,source:string,refs:WorkerSkillRef[],q:{skillId:string;offset?:number;limit?:number}){
- const offset=q.offset??0,limit=q.limit??8192
- if(!q||Object.keys(q).some(k=>!['skillId','offset','limit'].includes(k))||!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>8192)throw Error('invalid_worker_skill_chunk')
+ const offset=q.offset??0,limit=q.limit??32768
+ if(!q||Object.keys(q).some(k=>!['skillId','offset','limit'].includes(k))||!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>32768)throw Error('invalid_worker_skill_chunk')
  assertTaskAssistantIn(tx,source,run.taskId)
- const ref=refs.find(r=>r.skillId===q.skillId);if(!ref)throw Error('worker_skill_scope_denied')
- const body=Buffer.from(assertWorkerSkillIn(tx,source,ref),'utf8')
+ const ref=refs.find(r=>r.skillId===q.skillId)
+ let bodyText:string
+ let version:number
+ let revision:number
+ let bodySha256:string
+ let resolvedSkillId:string
+ if(ref){
+  bodyText=assertWorkerSkillIn(tx,source,ref)
+  version=ref.version;revision=ref.revision;bodySha256=ref.bodySha256;resolvedSkillId=ref.skillId
+ }else{
+  const official=loadOfficialMcpSkillsIn(tx).find(s=>s.skillUri===q.skillId||s.title===q.skillId)
+  if(!official)throw Error('worker_skill_scope_denied')
+  bodyText=official.markdown
+  version=0;revision=0;bodySha256=official.digest;resolvedSkillId=official.skillUri
+ }
+ const body=Buffer.from(bodyText,'utf8')
  if(offset>body.length||offset<body.length&&(body[offset]!&0xc0)===0x80)throw Error('invalid_worker_skill_offset')
  let end=Math.min(body.length,offset+limit);while(end<body.length&&(body[end]!&0xc0)===0x80)end--
  if(end===offset&&offset<body.length)throw Error('worker_skill_limit_too_small')
- return {skillId:ref.skillId,version:ref.version,revision:ref.revision,sha256:ref.bodySha256,totalBytes:body.length,offset,nextOffset:end,
+ return {skillId:resolvedSkillId,version,revision,sha256:bodySha256,totalBytes:body.length,offset,nextOffset:end,
   text:body.subarray(offset,end).toString('utf8'),complete:end===body.length,runId:run.runId}
 }
 /** A daemon can install this synchronous guard without mounting RSI, Agents

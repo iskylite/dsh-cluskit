@@ -50,8 +50,8 @@
 
   <rect x="64" y="530" width="276" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text x="76" y="550" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 3 · Worker / Subagent 实时投影</text>
-  <text x="76" y="570" class="sans" font-size="11" fill="#475569">100% 复用 ui-subagent/sidebar-chat + 就地审批</text>
-  <text x="76" y="585" class="sans" font-size="10.5" fill="#64748B">见图 03</text>
+  <text x="76" y="570" class="sans" font-size="11" fill="#475569">原生会话流 + 仅成功子智能体 + 底部单行待答条</text>
+  <text x="76" y="585" class="sans" font-size="10.5" fill="#64748B">见图 02 / 27 / 30（交互卡在主对话与任务详情）</text>
 
   <rect x="352" y="530" width="276" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
   <text x="364" y="550" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 4 · 统一资源台账 / 资产详情（4 子 Tab）</text>
@@ -76,7 +76,7 @@
   <text x="64" y="878" class="sans" font-size="11.5" fill="#1E3A8A">① 严分「纯 UI 画布」与「右侧外部标注栏」；不画主左栏、不画设置左菜单、不改右栏 38px 顶栏</text>
   <text x="64" y="898" class="sans" font-size="11.5" fill="#1E3A8A">② 同行按钮严格等高共基线；表格与紧凑卡片统一采用 22×22 矢量图标按钮（配中文 Tooltip）</text>
   <text x="64" y="918" class="sans" font-size="11.5" fill="#1E3A8A">③ 多字段结构化信息一律采用对齐表格，杜绝无序长文本；所有改动图须经 Chrome 渲染逐张复核</text>
-  <text x="64" y="938" class="sans" font-size="11.5" fill="#1E3A8A">④ 历史 `docs/UI/33–37` 过渡草图已清理，全仓唯一现行图集为 `docs/UI_V2/`（`00–25` 共 26 张）</text>
+  <text x="64" y="938" class="sans" font-size="11.5" fill="#1E3A8A">④ 历史 `docs/UI/33–37` 过渡草图已清理，全仓唯一现行图集为 `docs/UI_V2/`（`00–30` 不含 `03`，共 30 张）</text>
 
   <!-- RIGHT COLUMN: PLAIN LANGUAGE TABLE (x=684, y=78, w=768, h=894) -->
   <rect x="684" y="78" width="768" height="894" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>

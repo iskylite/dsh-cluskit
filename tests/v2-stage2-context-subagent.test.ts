@@ -46,6 +46,7 @@ describe('V2 Stage 2 — WorkingContext & Controlled Subagents', () => {
       parentTaskId: 'task_1',
       parentTargets: ['p1c1', 'p1c2', 'p1c3'],
       parentReadOnlyTools: ['cluset', 'pping', 'nhc'],
+      maxSubagents: 3,
       parentSignal: parentCtrl.signal,
       executor: async ({ objective, signal }) => {
         if (objective === 'slow') {

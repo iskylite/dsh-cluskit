@@ -144,8 +144,11 @@ export function installRouterManifest(ctx:Context,wire:ReturnType<typeof install
   if(event.modelSelection.provider!==chosen.provider||event.modelSelection.model!==chosen.model||event.modelSelection.reasoningEffort!==chosen.reasoningEffort)throw Error('router_model_route_changed')
   const info=await ctx.llm.resolveModelInfo(chosen.provider,chosen.model,event.signal)
   assert(binding,selected.current.batchId)
-  const window=info.context?.contextWindow,reserve=event.agent.options.maxTokens??info.defaultMaxTokens
-  if(!positive(window)||!positive(reserve)||reserve>=window*.9||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('router_model_budget_invalid')
+  const window=info.context?.contextWindow
+  if(!positive(window)||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('router_model_budget_invalid')
+  const rawReserve=event.agent.options.maxTokens??info.defaultMaxTokens??Math.max(4096,Math.min(65_536,Math.floor(window*.25)))
+  if(!positive(rawReserve))throw Error('router_model_budget_invalid')
+  const reserve=rawReserve>=window*.9?Math.max(1,Math.floor(window*.5)):rawReserve
   const frame:Frame={wireEffort:chosen.reasoningEffort??info.reasoning?.defaultEffort,binding,id:randomUUID(),turn:event.turn,step:event.step,signal:event.signal,batchId:selected.current.batchId,
    attemptId:selected.current.attemptId,messageId:selected.current.messageId,body:selected.body,digest:selected.digest,window,reserve}
   if(event.step>8)throw Error('router_step_limit')

@@ -1701,9 +1701,10 @@ export function DockMatterPage({b}:{b:DockBase}){
  if(topActions.length<3&&b.resume){
   topActions.push(<Button key="resume" size="sm" variant="outline" disabled={current.synchronizing} onClick={b.resume}>在对话中追问</Button>)
  }
+ const hasProjectionCard=Boolean(proj.value?.flow||(proj.value?.executionSessionId||calls.length>0))
  if(topActions.length<3){
   if(primaryFile&&b.openFiles)topActions.push(<Button key="file" size="sm" variant="ghost" onClick={()=>b.openFiles!(primaryFile)}>查看完整报告 ›</Button>)
-  else topActions.push(<Button key="proj" size="sm" variant="ghost" onClick={()=>b.open('cluskit-worker-projection')}>看投影 ›</Button>)
+  else if(!hasProjectionCard)topActions.push(<Button key="proj" size="sm" variant="ghost" onClick={()=>b.open('cluskit-worker-projection')}>看投影 ›</Button>)
  }
 
  const menuItems:MenuEntry[]=[
@@ -1730,8 +1731,11 @@ export function DockMatterPage({b}:{b:DockBase}){
  }
 
  const needsReboot=pending?.kind==='approval'&&pending.rebootRequired
+ const discoveryStage1Done=pending?.kind==='admission'||pending?.kind==='answer'||(okCalls.length>0&&o.task.status==='waiting_user')||ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='ready'||o.discovery?.state==='settled'
+ const discoveryStage2Done=ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='settled'
+ const discoveryStage2Current=pending?.kind==='admission'||pending?.kind==='answer'||o.discovery?.state==='ready'
  return <div className="cluskit-dock-general" data-testid="cluskit-matter-detail-v2">
-  {/* ① 头部摘要与置顶 <=3 高频动作 + ⋯ 菜单 */}
+  {/* ① 头部摘要 + 发现两阶段进度条 + 精简动作栏 */}
   <header className="cluskit-dock-heading cluskit-dock-heading-split">
    <div className="cluskit-dock-heading-main">
     <h2>{heading.title}</h2>
@@ -1742,6 +1746,11 @@ export function DockMatterPage({b}:{b:DockBase}){
     {heading.label.secondary&&<Tag label={heading.label.secondary} tone="amber"/>}
    </span>
   </header>
+  {domain==='discovery'&&<ol className="cluskit-discovery-stages" aria-label="发现与纳管两阶段">
+   <li className={discoveryStage1Done?'is-done':ds?.status==='running'?'is-current':''}><span>1. 只读扫描发现</span><strong>{discoveryStage1Done?'✓':ds?.status==='running'?'进行中':'待扫描'}</strong></li>
+   <li className="cluskit-dock-arrow" aria-hidden="true">→</li>
+   <li className={discoveryStage2Done?'is-done':discoveryStage2Current?'is-current':''}><span>2. 核验与纳管确认</span><strong>{discoveryStage2Done?'✓':discoveryStage2Current?'◉':'待进入'}</strong></li>
+  </ol>}
   <div className="cluskit-dock-top-bar">
    <div className="cluskit-dock-top-actions">{topActions.slice(0,3)}</div>
    <Menu open={menuOpen} align="end" portal anchor={
@@ -1836,16 +1845,6 @@ export function DockMatterPage({b}:{b:DockBase}){
 
   {/* ③ 领域核心业务结果 */}
   {domain==='discovery'&&<>
-   {(()=>{
-    const stage1Done=pending?.kind==='admission'||ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='ready'||o.discovery?.state==='settled'
-    const stage2Done=ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='settled'
-    const stage2Current=pending?.kind==='admission'||o.discovery?.state==='ready'
-    return <ol className="cluskit-discovery-stages" aria-label="发现与纳管两阶段">
-     <li className={stage1Done?'is-done':ds?.status==='running'?'is-current':''}><span>1. 只读扫描发现</span><strong>{stage1Done?'✓':ds?.status==='running'?'进行中':'待扫描'}</strong></li>
-     <li className="cluskit-dock-arrow" aria-hidden="true">→</li>
-     <li className={stage2Done?'is-done':stage2Current?'is-current':''}><span>2. 核验与纳管确认</span><strong>{stage2Done?'✓':stage2Current?'◉':'待进入'}</strong></li>
-    </ol>
-   })()}
    {!o.onceResult&&!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
     <div className="cluskit-kpi-row">
      <div><span>可直接纳管</span><strong>{pending.pendingCount} 台</strong></div>

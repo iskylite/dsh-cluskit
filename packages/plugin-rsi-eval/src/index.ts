@@ -28,6 +28,7 @@ import {readWorkerSkillIn,registerSkillActionGuard} from './worker-skills.ts'
 export {registerSkillActionGuard} from './worker-skills.ts'
 export {bindExperienceOwner,startExperienceConsumer} from './replay-host.ts'
 export {resolvePolicyOutputReserve} from './policy-output-reserve.ts'
+export {PrivateCompaction,bindPrivateCompaction} from './native-compaction.ts'
 export {assembleWorkingContext,type WorkingContextInput,type UModelAssetSummary,type RecentNodeActivityItem,type WorkingContextManifest,type AssembledWorkingContext} from './working-context.ts'
 export {
  skillComparisonIn,computeSkillDigest,normalizeMcpOfficialSkill,createLocalSkillOverlay,evaluateSkillOverlayDrift,evaluateMultiFileSkillEnablement,
@@ -87,7 +88,7 @@ export class RsiEval {
   return io.readMaterialChunk({...q,sessionId})
  }
  async readWorkerMaterial(ref:WorkerRunRef,q:{materialId:string;offset?:number;limit?:number}){
-  if(!id(q.materialId)||!Number.isSafeInteger(q.offset??0)||(q.offset??0)<0||!num(q.limit??8192)||(q.limit??8192)>8192)throw Error('invalid_worker_material_chunk')
+  if(!id(q.materialId)||!Number.isSafeInteger(q.offset??0)||(q.offset??0)<0||!num(q.limit??32768)||(q.limit??32768)>32768)throw Error('invalid_worker_material_chunk')
   const proof=this.manifest.workerContext(ref)
   const allowed=proof.refs.find(row=>row.materialId===q.materialId)
   if(!allowed)throw Error('worker_material_scope_denied')

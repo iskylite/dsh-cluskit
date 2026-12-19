@@ -254,7 +254,7 @@
   <text x="1238" y="180" class="sans" font-size="11.5" fill="#475569">• <tspan font-weight="600">Tier 1 确定性直投</tspan>：A2UI 审批/</text>
   <text x="1238" y="198" class="sans" font-size="11.5" fill="#475569">  确认钮、任务管控钮、右栏补充、</text>
   <text x="1238" y="216" class="sans" font-size="11.5" fill="#475569">  @活跃任务+附件、以及引用打开中</text>
-  <text x="1238" y="234" class="sans" font-size="11.5" fill="#475569">  的待答问题（带版本锁直投）。</text>
+  <text x="1238" y="234" class="sans" font-size="11.5" fill="#475569">  的待答问题（亦内联 A2UI 选择卡）。</text>
   <text x="1238" y="254" class="sans" font-size="11.5" fill="#475569">• <tspan font-weight="600">Tier 2 强锚定续聊</tspan>：引用普通回</text>
   <text x="1238" y="272" class="sans" font-size="11.5" fill="#475569">  复、已完结回执、运行中进度或纯</text>
   <text x="1238" y="290" class="sans" font-size="11.5" fill="#475569">  文本 @任务，携带 replyTo 交 L1</text>
@@ -273,7 +273,7 @@
   <text x="1266" y="552" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">用户气泡下方 6 种精细状态</text>
   <text x="1238" y="574" class="sans" font-size="11.5" fill="#475569">时间、复制图标与送达状态合并为</text>
   <text x="1238" y="592" class="sans" font-size="11.5" fill="#475569">单行右对齐展示，清晰反馈每条消</text>
-  <text x="1238" y="610" class="sans" font-size="11.5" fill="#475569">息的真实去向，不再占用两行高度。</text>
+  <text x="1238" y="610" class="sans" font-size="11.5" fill="#475569">息去向；单任务创建不再重复发回执。</text>
 
   <circle cx="1248" cy="842" r="10" fill="#DC2626"/>
   <text x="1248" y="846" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>

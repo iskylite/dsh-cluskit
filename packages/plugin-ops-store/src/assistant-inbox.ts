@@ -511,7 +511,7 @@ export class AssistantInbox {
      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
      enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
-     if(batch||choice.reply!==undefined)reply='已创建任务，等待处理。'
+     if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
     }else if(choice.kind==='attach'){
      const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision)
      if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')

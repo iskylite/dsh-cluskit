@@ -123,7 +123,7 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
   }
   try{
    assertLive()
-   const prepared=await ctx.llm.prepareCall({...route,maxTokens:4096},signal)
+   const prepared=await ctx.llm.prepareCall({...route},signal)
    assertLive()
    if(prepared.config.provider!==route.provider||prepared.config.model!==route.model||
       route.reasoningEffort!==undefined&&prepared.config.reasoningEffort!==route.reasoningEffort)

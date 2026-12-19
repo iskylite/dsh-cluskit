@@ -162,9 +162,9 @@ async function callErrorAnalystAgent(
  if(!route)return null
  const llm=(ctx as unknown as {llm?:{prepareCall?:(opts:Record<string,unknown>,signal:AbortSignal)=>Promise<{config:Record<string,unknown>;stream:(req:GenerateOptions)=>AsyncIterable<{type:string;text?:string;block?:{type:string;text?:string}}>}>}}).llm
  if(!llm?.prepareCall)return null
- const signal=AbortSignal.timeout(10_000)
+ const signal=AbortSignal.timeout(20_000)
  try{
-  const prepared=await llm.prepareCall({...route,maxTokens:512},signal)
+  const prepared=await llm.prepareCall({...route,maxTokens:2048,reasoningEffort:'low'},signal)
   const boundedCalls=surfacePayload.recentToolCalls.slice(-10).map(c=>({
    tool:c.toolName,
    status:c.status,

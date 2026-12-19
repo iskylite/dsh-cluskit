@@ -128,7 +128,7 @@ export function prepareFileReview(ctx:Context,claim:WorkerClaim,assertCurrent:()
    const parts:Buffer[]=[]
    let offset=0
    do{
-    const part=await rsi.readWorkerMaterial(claim,{materialId,offset,limit:8192})
+    const part=await rsi.readWorkerMaterial(claim,{materialId,offset,limit:32768})
     verify()
     const bytes=Buffer.from(part.contentBase64,'base64')
     if(!bytes.length||part.materialId!==id||part.offset!==offset||part.nextOffset!==offset+bytes.length||

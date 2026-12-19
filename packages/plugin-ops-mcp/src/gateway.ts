@@ -1972,7 +1972,8 @@ export class Gateway {
      value??={error:failed}
      if(attempted&&!signal.aborted&&isRetryableTransportFailure(specific))void this.drop(q.connectionId,attempted,'transport_closed')
    }
-   let text=JSON.stringify(value),preview=cap(text,16*1024),path:string|null=null
+   const previewLimit=q.toolName==='discover'?96*1024:16*1024
+   let text=JSON.stringify(value),preview=cap(text,previewLimit),path:string|null=null
    try{path=archive(this.home,callId,text)}catch{
      // A missing archive is never a successful receipt. Keep the real call
      // status (including unknown outcomes), a bounded diagnostic and its ID.
@@ -1982,7 +1983,7 @@ export class Gateway {
        text=JSON.stringify({error:failed});preview=cap(text,16*1024)
      }
    }
-   const safeArgs=classification==='blocked'?{blocked:true}:scrub(args,values)
+   const safeArgs=classification==='blocked'?(failed==='MCP_INVALID_ARGUMENTS'?{blocked:true,args:scrub(args,values)}:{blocked:true}):scrub(args,values)
    if(claimed)this.db.writeTx(d=>d.prepare('UPDATE mcp_connection_calls SET preview_text=?,archive_rel_path=?,truncated=?,status=?,duration_ms=?,outcome_unknown=?,error_code=?,error_detail=? WHERE call_id=?').run(preview.text,path,Number(preview.truncated),classification,Date.now()-start,Number(unknown),failed,detail,callId))
    else this.db.writeTx(d=>d.prepare('INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,preview_text,archive_rel_path,truncated,status,duration_ms,created_at,outcome_unknown,error_code,error_detail,connection_name,public_name,native_call_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(callId,q.connectionId,Number.isSafeInteger(q.revision)?q.revision:Number(c.revision),q.toolName,id,JSON.stringify(safeArgs),preview.text,path,Number(preview.truncated),classification,Date.now()-start,start,Number(unknown),failed,detail,connectionName,publicName,nativeCallId??null))
    if(failed)throw Object.assign(new Error(detail!),{code:failed,callId})

@@ -742,20 +742,34 @@ export class OpsUiRemote extends TypertRemoteService{
       const tName=callNames.get(callId)??'tool'
       if(tName==='assistant_worker_spawn_subagent'){
        const req=spawnCalls.get(callId)
-       let resObj:{subagentId?:string;status?:string;summary?:string}={}
-       try{
-        const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
-        resObj=JSON.parse(rawText)
-       }catch{}
-       const sid=String(resObj.subagentId??`sub-${subagents.length+1}`)
+       const rawText=Array.isArray(ev.data.message.content)?ev.data.message.content.map((b:any)=>typeof b?.text==='string'?b.text:'').join(''):String(ev.data.message.content??'')
+       const isErr=Boolean(ev.data.message.isError||ev.data.error)
+       let resObj:{subagentId?:string;childSessionId?:string;sessionId?:string;status?:string;summary?:string;error?:string}={}
+       let parsedOk=false
+       if(!isErr){
+        try{
+         const parsed=JSON.parse(rawText)
+         if(parsed&&typeof parsed==='object'&&typeof parsed.subagentId==='string'&&parsed.subagentId.trim()){
+          resObj=parsed;parsedOk=true
+         }
+        }catch{}
+       }
+       if(isErr||!parsedOk){
+        // Keep failed spawn attempts in diagnostic sessionEvents, never fabricate a fake completed Sub-N tab.
+        sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(rawText||'subagent_spawn_failed'),status:'failed',at:ts})
+        continue
+       }
+       const childSid=typeof resObj.childSessionId==='string'&&resObj.childSessionId?resObj.childSessionId:typeof resObj.sessionId==='string'&&resObj.sessionId?resObj.sessionId:undefined
        subagents.push({
-        subagentId:sid,
+        subagentId:String(resObj.subagentId),
         label:`Sub-${subagents.length+1}`,
+        ...(childSid?{childSessionId:childSid,sessionId:childSid}:{}),
         objective:req?.objective||'只读分片采集',
         targetSubset:req?.targetSubset??[],
         allowedTools:req?.allowedTools??['只读 MCP / 台账'],
-        status:String(resObj.status??'completed'),
+        status:String(resObj.status??'running'),
         summary:resObj.summary?scrub(resObj.summary):null,
+        ...(resObj.error?{error:scrub(resObj.error)}:{}),
         startedAt:req?.at??ts,
         calls:[],
        })

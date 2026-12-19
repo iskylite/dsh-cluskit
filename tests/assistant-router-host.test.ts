@@ -576,12 +576,13 @@ it('only redelivers presentation after the task transaction survived a display i
   }
  })
  try{
-  h.admit('display-fault','仅整理文档');await h.host.admission.whenIdle()
+  h.setMode('discussion')
+  h.admit('display-fault','先解释 RDMA，再帮我排查节点 A 的网络');await h.host.admission.whenIdle()
   expect(h.host.admission.timeline('assistant')).toMatchObject({pendingCount:0,deliveryPending:true})
   fail=false
   await h.host.admission.project('assistant');await h.host.admission.project('assistant')
   expect(h.host.admission.timeline('assistant')).toMatchObject({pendingCount:0,deliveryPending:false})
-  expect((await h.display.session.readEvents()).filter((e:any)=>e.type==='plugin:cluskit/assistant-output'&&e.data.kind==='reply')).toHaveLength(1)
+  expect((await h.display.session.readEvents()).filter((e:any)=>e.type==='plugin:cluskit/assistant-output'&&e.data.kind==='reply')).toHaveLength(2)
   expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT count(*) n FROM tasks').get().n)).toBe(1)
   expect(h.sent).toHaveLength(1)
  }finally{await h.close()}

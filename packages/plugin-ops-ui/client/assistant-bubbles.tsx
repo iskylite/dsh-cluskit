@@ -1,7 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ComponentType} from 'react'
 import type {ChatFlowSlotProps,ChatNode,ChatConversationViewNode} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {NodeKey} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {TaskFlowView} from '@cluskit/plugin-ops-store'
+import type {RuntimeQuestion,TaskFlowView} from '@cluskit/plugin-ops-store'
 import {
  Button,DiffBlock,type DiffBlockLabels,Modal,Tag,Toast,Tooltip,
  IconCheckOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
@@ -49,7 +49,7 @@ const AssistantCallContext=createContext<TaskFlowCall|null>(null)
 
 export type StreamCall=<T>(method:'assistantStreams',request:object,signal?:AbortSignal)=>Promise<T>
 export type FeedbackCall=<T>(method:'recordFeedback'|'listFeedback',request:object,signal?:AbortSignal)=>Promise<T>
-export type TaskFlowCall=<T>(method:'listTaskFlows',request:object,signal?:AbortSignal)=>Promise<T>
+export type TaskFlowCall=<T>(method:'listTaskFlows'|'runtimeQuestions'|'answerRuntimeQuestion',request:object,signal?:AbortSignal)=>Promise<T>
 type FeedbackRating='up'|'down'|'correction'
 interface FeedbackItem {messageId:string;rating:FeedbackRating;note:string;taskId:string|null}
 type SkillComparisonSummary={
@@ -531,6 +531,98 @@ function InlineTaskFlowCard({sessionId,inputId,taskId,source,explicitFlowText}:{
 
 type Reply=ChatNode<'assistant-step'>
 const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit'})
+function InlineQuestionCard({sessionId,taskId,questionId,onOpenDetail}:{
+ sessionId:string|undefined;taskId:string|undefined;questionId:string|undefined;onOpenDetail:(()=>void)|undefined
+}){
+ const call=useContext(AssistantCallContext)
+ const feedback=useContext(FeedbackContext)
+ const store=feedback?.store
+ const snap=useSyncExternalStore(store?.subscribe??noopSubscribe,store?.snapshot??noopSnapshot,store?.snapshot??noopSnapshot)
+ const task=useMemo(()=>snap?.data?.items?.find(t=>t.id===taskId),[snap,taskId])
+ const syncSig=useMemo(()=>`${task?.status??''}:${task?.reason??''}:${task?.revision??''}:${task?.controlRevision??''}:${task?.updatedAt??''}:${snap?.data?.recovery.quarantined?1:0}`,[task,snap?.data?.recovery.quarantined])
+ const [question,setQuestion]=useState<RuntimeQuestion|null>(null)
+ const [selected,setSelected]=useState('')
+ const [customText,setCustomText]=useState('')
+ const [busy,setBusy]=useState(false)
+ const [notice,setNotice]=useState('')
+ const reqRef=useRef<{fp:string;key:string}|undefined>(undefined)
+ const alive=useRef(true)
+ useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
+ useEffect(()=>{
+  if(!call||!sessionId||!taskId)return
+  const controller=new AbortController()
+  void call<RuntimeQuestion[]>('runtimeQuestions',{sessionId,taskId},controller.signal).then(rows=>{
+   if(controller.signal.aborted||!Array.isArray(rows))return
+   const match=(questionId?rows.find(q=>q.questionId===questionId):undefined)
+    ??rows.find(q=>q.state==='pending')
+    ??rows[0]
+    ??null
+   setQuestion(match)
+  }).catch(()=>{/* optional inline card when runtime endpoint is unavailable */})
+  return ()=>controller.abort()
+ },[call,sessionId,taskId,questionId,syncSig])
+ if(!question||!call||!sessionId||!taskId)return null
+ const pending=question.state==='pending'
+ const quarantined=Boolean(snap?.data?.recovery.quarantined)
+ const effectiveAnswer=(question.options.length?selected:customText).trim()
+ const submit=async()=>{
+  if(!pending||busy||quarantined||!effectiveAnswer||!task)return
+  const fp=JSON.stringify([question.questionId,question.version,task.revision,task.controlRevision,effectiveAnswer])
+  if(reqRef.current?.fp!==fp)reqRef.current={fp,key:crypto.randomUUID()}
+  setBusy(true);setNotice('')
+  try{
+   await call('answerRuntimeQuestion',{
+    sessionId,
+    questionId:question.questionId,
+    expectedVersion:question.version,
+    expectedRevision:task.revision,
+    expectedControlRevision:task.controlRevision,
+    requestKey:reqRef.current.key,
+    answer:effectiveAnswer,
+   })
+   if(alive.current){
+    setQuestion(prev=>prev?{...prev,state:'answered',answer:effectiveAnswer}:prev)
+    setNotice('答复已提交，任务将继续执行。')
+    feedback?.announce('已提交选择，任务将继续推进。')
+    store?.refresh()
+   }
+  }catch{
+   if(alive.current){setNotice('提交未完成，请核对任务状态后重试。');store?.refresh()}
+  }finally{if(alive.current)setBusy(false)}
+ }
+ return <section className="cluskit-a2ui-card cluskit-inline-question-card" data-testid="cluskit-inline-question-card" data-state={question.state} aria-label="确认与选择卡">
+  <header className="cluskit-iq-head">
+   <strong>{pending?'请选择处理方案':'已记录答复'}</strong>
+   <Tag tone={pending?'warning':question.state==='answered'?'success':'neutral'}>
+    {pending?'待答复':question.state==='answered'?'已答复':'已失效'}
+   </Tag>
+  </header>
+  {pending&&question.options.length>0&&<div className="cluskit-iq-options" role="radiogroup" aria-label="可选方案">
+   {question.options.map((opt,idx)=>{
+    const active=selected===opt
+    return <button key={opt} type="button" role="radio" aria-checked={active}
+     disabled={busy||quarantined}
+     className={`cluskit-iq-option${active?' is-selected':''}`}
+     onClick={()=>{setSelected(opt);setNotice('')}}>
+     <span className="cluskit-iq-radio" aria-hidden="true"/>
+     <span className="cluskit-iq-option-text"><b>{idx+1}.</b> {opt}</span>
+    </button>
+   })}
+  </div>}
+  {pending&&question.options.length===0&&<div className="cluskit-iq-input">
+   <MultilineField aria-label="补充说明" value={customText} rows={2} maxLength={2000} disabled={busy||quarantined}
+    placeholder="请输入你的答复或确认意见…" onChange={event=>{setCustomText(event.target.value);setNotice('')}}/>
+  </div>}
+  {!pending&&question.answer&&<p className="cluskit-iq-settled">已选择：{question.answer}</p>}
+  {pending&&notice&&<p className="cluskit-iq-notice" role="status">{notice}</p>}
+  <footer className="cluskit-iq-foot">
+   {onOpenDetail?<Button size="sm" variant="ghost" onClick={onOpenDetail}>查看任务详情 ›</Button>:<span/>}
+   {pending&&<Button size="sm" variant="primary" disabled={busy||quarantined||!effectiveAnswer||!task} onClick={()=>void submit()}>
+    {busy?'正在提交…':'提交答复'}
+   </Button>}
+  </footer>
+ </section>
+}
 export function withAssistantBubble<P extends object>(View:ComponentType<P>){
  return function AssistantBubble(props:P){
   const {node}=props as unknown as {node:Reply}
@@ -574,6 +666,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const assetTable=!streaming?parseAssetAnswerTable(bodyText):null
   const explicitFlowText=/(?:动态任务流|任务流|并行任务|节点任务流)/u.test(bodyText)
   const flowCandidate=!streaming&&!assetTable&&(explicitFlowText||Boolean(bubbleTaskId))
+  const questionCandidate=!streaming&&Boolean(bubbleTaskId)&&(Boolean(questionId)||bodyText.startsWith('等待用户决定：'))
   const time=clock.format(node.data.time)
   const openDetail=liveMeta?.taskId&&liveMeta.sessionId?()=>{
    window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:liveMeta.taskId,sessionId:liveMeta.sessionId},cancelable:true}))
@@ -596,6 +689,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     {source==='record'&&<Tag tone="quiet">助手记录</Tag>}
     {source==='prompt'&&<Tag tone="quiet">需要补充</Tag>}
     {assetTable?<AssetAnswerCard table={assetTable} sessionId={quoteSessionId}/>:<View {...props} node={display}/>}
+    {questionCandidate&&<InlineQuestionCard sessionId={quoteSessionId} taskId={bubbleTaskId} questionId={questionId} onOpenDetail={openDetail}/>}
     {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId} source={source} explicitFlowText={explicitFlowText}/>}
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">

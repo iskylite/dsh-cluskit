@@ -4,7 +4,6 @@ import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {RuntimeQuestion,RuntimeTaskView,RuntimeWaitView,TaskRuntime} from '@cluskit/plugin-ops-store'
 import {taskName,failureSummary,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
 import {ChildWait,childScope} from './child-wait.tsx'
-import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.tsx'
 import {ActionTaskPanel} from './action-task.tsx'
 import type {ActionTaskMethod} from './action-task-model.ts'
@@ -47,17 +46,37 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
   }catch(error){if(alive.current&&!signal?.aborted){setMessage(reason(error));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
+ const firstLine=question.prompt.split(/\r?\n/u)[0]?.trim()||question.prompt.trim()
+ const sentenceEnd=firstLine.search(/[。？！；]/u)
+ const shortHeading=sentenceEnd>0&&sentenceEnd<=72?firstLine.slice(0,sentenceEnd+1):firstLine.length>72?firstLine.slice(0,72).replace(/[，、；：,\s（(]+$/u,'')+'…':firstLine
+ const hasLongPrompt=question.prompt.length>120||question.prompt.includes('\n')
  return <section className="cluskit-card-frame">
-  <form className="cluskit-business-card" aria-labelledby={id+'-prompt'} method="post" aria-busy={busy} onSubmit={event=>{event.preventDefault();void submit()}}>
-   <header><h3 id={id+'-prompt'}>{question.prompt}</h3></header>
-   {question.options.length?<p><DshSelect label="选择答复" value={answer} options={question.options.map(option=>({value:option,label:option}))}
-    disabled={disabled} pending={busy} align="start" onChange={value=>{setAnswer(value);setMessage('')}}/></p>
+  <form className="cluskit-business-card cluskit-answer-focus-card" aria-labelledby={id+'-prompt'} method="post" aria-busy={busy} onSubmit={event=>{event.preventDefault();void submit()}}>
+   <header className="cluskit-iq-head">
+    <h3 id={id+'-prompt'}>{hasLongPrompt?'待补充答复':question.prompt}</h3>
+    <Tag tone="warning">与主对话同步</Tag>
+   </header>
+   {hasLongPrompt&&<p className="cluskit-answer-summary">{shortHeading}</p>}
+   {question.options.length?<div className="cluskit-iq-options" role="radiogroup" aria-label="选择答复">
+    {question.options.map((option,idx)=>{
+     const active=answer===option
+     return <button key={option} type="button" role="radio" aria-checked={active} disabled={disabled||busy}
+      className={`cluskit-iq-option${active?' is-selected':''}`}
+      onClick={()=>{setAnswer(option);setMessage('')}}>
+      <span className="cluskit-iq-radio" aria-hidden="true"/>
+      <span className="cluskit-iq-option-text"><b>{idx+1}.</b> {option}</span>
+     </button>
+    })}
+   </div>
     :<p><label htmlFor={id+'-answer'}>补充信息</label><OpsTextArea id={id+'-answer'} name="answer" value={answer} required maxLength={2000} rows={3} readOnly={busy} disabled={disabled}
      aria-describedby={message?id+'-status':undefined} onChange={event=>{setAnswer(event.target.value);setMessage('')}}/></p>}
    {view.task.controlIntent==='pause'&&<p>任务已暂停；答复会保存，恢复后继续。</p>}
    {waiting&&(binding?<ChildWait key={binding} {...{sessionId,scope,view,question,call,store,answer,busy}} save={(send,signal)=>void submit(send,signal)}/>:<p role="status">当前无法设置等待，请核对任务状态。</p>)}
+   {hasLongPrompt&&<OpsDisclosure title="展开完整说明">
+    <p className="cluskit-dock-summary" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{question.prompt}</p>
+   </OpsDisclosure>}
    <footer>{(waiting||binding)&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>setWaiting(!waiting)}>{waiting?'返回普通答复':'等待子任务验收'}</Button>}
-   {!waiting&&<Button variant="primary" type="submit" disabled={disabled||busy}>{busy?'正在保存…':'提交答复'}</Button>}</footer>
+   {!waiting&&<Button variant="primary" type="submit" disabled={disabled||busy||!answer.trim()}>{busy?'正在保存…':'提交答复'}</Button>}</footer>
    {message&&<p id={id+'-status'} role="status">{message}</p>}
   </form>
  </section>
@@ -263,7 +282,6 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    {!compactFocus&&view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
    </div>
   </section>}
-  {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
   {!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
   {!compactFocus&&currentFailure&&<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>}
   {pastFailures.length>0&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
@@ -317,5 +335,6 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
   <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+  {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
  </section>
 }

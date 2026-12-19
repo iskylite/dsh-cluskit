@@ -84,9 +84,9 @@ async function confirmWithWatchdogAgent(
  if(!route)return null
  const llm=(ctx as unknown as {llm?:{prepareCall?:(opts:Record<string,unknown>,signal:AbortSignal)=>Promise<{config:Record<string,unknown>;stream:(req:GenerateOptions)=>AsyncIterable<{type:string;text?:string;block?:{type:string;text?:string}}>}>}}).llm
  if(!llm?.prepareCall)return null
- const signal=AbortSignal.timeout(8_000)
+ const signal=AbortSignal.timeout(20_000)
  try{
-  const prepared=await llm.prepareCall({...route,maxTokens:256},signal)
+  const prepared=await llm.prepareCall({...route,maxTokens:2048,reasoningEffort:'low'},signal)
   const prompt=JSON.stringify({
    kind:summary.kind,
    silentSec:summary.silentSec,

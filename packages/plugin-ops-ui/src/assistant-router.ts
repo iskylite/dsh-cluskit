@@ -32,7 +32,7 @@ const intentSchema=z.object({business:businessSchema.optional(),benchmarkDraft:z
  nodeKey:key.optional(),dependsOn:z.array(key).max(16).optional(),nodeKind:z.enum(['task','condition_branch','approval_gate']).optional(),conditionExpr:z.string().min(1).max(4096).optional()}).strict()
 const proposalSchema=z.object({independentInputs:z.literal(true).optional(),decisions:z.array(z.object({inputId:key,intents:z.array(intentSchema).min(1).max(16)}).strict()).min(1).max(16)}).strict()
 const searchSchema=z.object({query:z.string().min(1).max(1024).optional(),filter:z.enum(['all','waiting_user','acceptance_required']).optional(),cursor:key.optional(),limit:z.number().int().min(1).max(16).optional()}).strict().refine(q=>q.query||q.filter)
-const readSchema=z.object({ref:z.object({kind:z.enum(['task','contract','report','question','trigger','thread','operation','object','projection','checkpoint']),id:key,taskId:key.optional(),depth:z.number().int().min(0).max(4).optional(),viaSnapshotId:key.optional()}).strict(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(8192).optional()}).strict()
+const readSchema=z.object({ref:z.object({kind:z.enum(['task','contract','report','question','trigger','thread','operation','object','projection','checkpoint']),id:key,taskId:key.optional(),depth:z.number().int().min(0).max(4).optional(),viaSnapshotId:key.optional()}).strict(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(32768).optional()}).strict()
 const output={schema:{type:'object' as const,additionalProperties:true},render:(_q:unknown,value:unknown)=>[{type:'text' as const,text:JSON.stringify(value)}]}
 const toolNames=['assistant_router_search','assistant_router_read','assistant_router_propose']
 const factTools=['assistant_router_asset_fact','assistant_router_platform_catalog','assistant_router_task_summary'] as const
@@ -331,7 +331,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=searchSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.query!==target||q.cursor))throw Error('router_context_scope_denied')
      return queries.search(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,...q.query?{query:q.query}:{},...q.filter?{filter:q.filter}:{},...q.cursor===undefined?{}:{cursor:q.cursor},...q.limit===undefined?{}:{limit:q.limit}})}})
-   agentCtx.tools.register({name:toolNames[1]!,description:'读取search返回的ref/links，最多8KiB，返回可信snapshotId、精确版本与后续引用。',parameters:{type:'object',properties:{ref:{type:'object',properties:{kind:{type:'string'},id:{type:'string'},taskId:{type:'string'},depth:{type:'integer'},viaSnapshotId:{type:'string'}},required:['kind','id'],additionalProperties:false},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:8192}},required:['ref'],additionalProperties:false},output,
+   agentCtx.tools.register({name:toolNames[1]!,description:'读取search返回的ref/links，最多32KiB，返回可信snapshotId、精确版本与后续引用。',parameters:{type:'object',properties:{ref:{type:'object',properties:{kind:{type:'string'},id:{type:'string'},taskId:{type:'string'},depth:{type:'integer'},viaSnapshotId:{type:'string'}},required:['kind','id'],additionalProperties:false},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:32768}},required:['ref'],additionalProperties:false},output,
     async execute(raw,exec){if(!item)throw Error('router_identity_missing');const batch=current(item),q=readSchema.parse(raw),target=referencedTask(batch)
      if(target&&(q.ref.kind==='task'?q.ref.id:q.ref.taskId)!==target)throw Error('router_context_scope_denied')
      return queries.read(scope(batch),{requestKey:batch.attemptId+':'+exec.callId,ref:{kind:q.ref.kind,id:q.ref.id,...q.ref.taskId===undefined?{}:{taskId:q.ref.taskId},...q.ref.depth===undefined?{}:{depth:q.ref.depth},...q.ref.viaSnapshotId===undefined?{}:{viaSnapshotId:q.ref.viaSnapshotId}},...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})}})
@@ -395,7 +395,7 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   }
   let exists=false
   try{const read=await ctx.sessionPersistence.open(SessionId(ref.executionSessionId),'read');await read.close();exists=true}catch(e){if(!types.isNativeError(e)||e.name!=='SessionPersistenceNotFoundError')throw e}
-  const config={agentOptions:{...model,maxTokens:4096},setup}
+  const config={agentOptions:{...model},setup}
   const handle=exists?await ctx.agents.resume({resumeSessionId:SessionId(ref.executionSessionId),...config}):await ctx.agents.create({sessionId:SessionId(ref.executionSessionId),meta:internalSessionMeta(store,ref.executionSessionId,cwd),...config})
   item={ref,handle};residents.set(ref.laneKey,item)
   if(compaction)item.compaction=compaction

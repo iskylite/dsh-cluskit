@@ -298,3 +298,97 @@
   gap: 6px;
   color: #991b1b;
 }
+.cluskit-inline-question-card {
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l2, #d8dde6);
+  background: var(--dsw-alias-bg-layer-1, #ffffff);
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.cluskit-iq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cluskit-iq-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.cluskit-iq-options {
+  display: grid;
+  gap: 6px;
+}
+.cluskit-iq-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dsw-alias-border-l2, #d8dde6);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.cluskit-iq-option:hover:not(:disabled) {
+  border-color: var(--cluskit-stream-color, #4176e6);
+  background: color-mix(in srgb, var(--cluskit-stream-color, #4176e6) 6%, transparent);
+}
+.cluskit-iq-option.is-selected {
+  border-color: var(--cluskit-stream-color, #4176e6);
+  background: color-mix(in srgb, var(--cluskit-stream-color, #4176e6) 10%, transparent);
+}
+.cluskit-iq-option:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.cluskit-iq-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 1.5px solid var(--dsw-alias-label-tertiary, #94a3b8);
+  box-sizing: border-box;
+  position: relative;
+}
+.cluskit-iq-option.is-selected .cluskit-iq-radio {
+  border-color: var(--cluskit-stream-color, #4176e6);
+}
+.cluskit-iq-option.is-selected .cluskit-iq-radio::after {
+  content: "";
+  position: absolute;
+  inset: 2.5px;
+  border-radius: 50%;
+  background: var(--cluskit-stream-color, #4176e6);
+}
+.cluskit-iq-option-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cluskit-iq-settled,
+.cluskit-iq-notice {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-secondary);
+}
+.cluskit-iq-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}

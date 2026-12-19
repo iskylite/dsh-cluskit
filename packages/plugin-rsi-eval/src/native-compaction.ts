@@ -22,6 +22,9 @@ export interface PrivateSummaryPermit extends PrivateCompactionBinding {
 const scopes=new AsyncLocalStorage<PrivateScope>()
 const pending=new WeakMap<GenerateOptions,PrivateSummaryPermit>()
 const engines=new WeakMap<Agent,PrivateCompaction>()
+export function bindPrivateCompaction(agent:Agent,engine:PrivateCompaction){
+ engines.set(agent,engine)
+}
 const denied=()=>{throw Error('private_session_auxiliary_request_blocked')}
 
 export async function withPrivateCompactionStep<T>(agent:Agent,binding:PrivateCompactionBinding,work:()=>Promise<T>):Promise<T>{
@@ -79,7 +82,7 @@ Object.freeze(directive.content[0]);Object.freeze(directive.content);Object.free
  * remain upstream-owned. Only the PRIVATE summary request is constructed here:
  * a route-pinned, exact-object capability can therefore be consumed at the gate.
  * The ordinary/multi-provider summary implementation is left entirely alone. */
-export default class PrivateCompaction extends BasicCompactionEngine {
+export class PrivateCompaction extends BasicCompactionEngine {
  constructor(ctx:Context,config:BasicCompactionConfig={}){
   super(ctx,config)
   ctx.on('agent/created',({agent})=>{engines.set(agent,this);return undefined})
@@ -138,3 +141,4 @@ async function summarizePrivate(ctx:Context,config:BasicCompactionEngine['config
    return {summary,rawOutput,llmStreamCall:true as const,provider,model,maxTokens,...assembler.usage?{usage:assembler.usage}:{}}
   }finally{pending.delete(o);stop.abort()}
  }
+export default PrivateCompaction

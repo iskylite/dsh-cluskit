@@ -10,6 +10,8 @@ import {credibleUsage} from './wire-usage.ts'
 import {contextByteCeiling,opsContextPressure} from './context-budget.ts'
 import {materialWorkspaceSourceIn} from './material-source.ts'
 import {workerSkillsIn,type WorkerSkillRef} from './worker-skills.ts'
+import {SessionLogOffset} from '@deepseek-ai/dsh-session'
+import {requestNativeCompaction,takePrivateSummaryPermit,withPrivateCompactionStep} from './native-compaction.ts'
 import {assembleWorkingContext,type AssembledWorkingContext} from './working-context.ts'
 
 export type WorkerRunRef=RunRef
@@ -75,8 +77,9 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
 
 /** Registration is host-only: no RPC or tool can provide a RunRef or Agent.
  * Historical execution identities remain private even after their binding ends. */
-export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
+ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
  const store=ctx.cluskitDb,bindings=new Map<string,Binding>(),frames=new Map<string,Frame>()
+ const compactionCheckpoints=new Map<string,Set<string>>()
  const usageRefs=new Map<string,{attemptId:string;end:'complete'|'failed'|'cancelled';usage?:object}>()
  const runtime=()=>{const value=(store as OpsStore&{runtime?:WorkerRuntime}).runtime;if(!value)throw Error('worker_runtime_unavailable');return value}
  const managed=(id:string)=>bindings.has(id)||Boolean((store as OpsStore&{runtime?:WorkerRuntime}).runtime?.identity(id))
@@ -191,8 +194,8 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
     counts:{assets:0,observations:0,operations:0,transitions:0,incidents:0,nhc:0,benchmarks:0,holds:0,tasks:0,toolCalls:0,checkpoints:0,inputs:0,upstreamOutputs:0,skills:0,domainTools:0},
     sources:[],tokenBudgetEstimate:0,tokenBudget,truncated:false,archive:null,capabilities:null,skills:{bundles:[],official:[]},topology:[]}}
  }
- function injectWorkingContext(selected:ReturnType<typeof snapshot>,working:AssembledWorkingContext){
-  const maxBytes=16*1024
+ function injectWorkingContext(selected:ReturnType<typeof snapshot>,working:AssembledWorkingContext,window=128*1024){
+  const maxBytes=Math.max(16*1024,Math.min(64*1024,Math.floor(contextByteCeiling(window)*.25)))
   // Only data-relevant fields enter the model index; omit wall-clock assembly
   // time so an unchanged context keeps an identical body across native steps.
   const injectedManifest=(manifest:AssembledWorkingContext['manifest'],truncated:boolean,tokenBudgetEstimate:number)=>({
@@ -256,13 +259,18 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
     if(!own.length||own.some(row=>!admittedIndex(binding,row.text,body))||sections.some(row=>row.name==='cluskit-ops-context'||row.name==='cluskit-router-context')||
      own.some(row=>!message.content.some(block=>block.type==='text'&&block.text.includes(row.text))))
      throw Error('worker_input_not_admitted')
+   }else if(message.source?.kind==='compact-checkpoint'){
+    const ids=compactionCheckpoints.get(binding.agent.id)
+    const cid=typeof (message.source as {compactionId?:unknown}).compactionId==='string'?(message.source as {compactionId:string}).compactionId:''
+    if(!ids?.has(cid))throw Error('worker_input_not_admitted')
    }else{
     if(message.source?.kind!=='user'||!('id' in message)||deliveries.get(String(message.id))===undefined||message.content.length!==1||
      message.content[0]?.type!=='text'||message.content[0].text!==deliveries.get(String(message.id)))throw Error('worker_input_not_admitted')
     observed.add(String(message.id))
    }
   }
-  if(complete&&[...deliveries.keys()].some(id=>!observed.has(id)))throw Error('worker_frozen_input_missing')
+  const hasCompaction=(compactionCheckpoints.get(binding.agent.id)?.size??0)>0
+  if(complete&&!hasCompaction&&[...deliveries.keys()].some(id=>!observed.has(id)))throw Error('worker_frozen_input_missing')
  }
  ctx.systemPrompt.context({name:section,order:951,required:true,interpolate:false,text:({agent,signal})=>{
   const frame=agent&&frames.get(agent.id);return frame&&frame.binding.agent===agent&&frame.signal===signal?frame.body:''
@@ -285,15 +293,16 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
   const proof=policy(),info=await ctx.llm.resolveModelInfo(chosen.provider,chosen.model,signal)
   assertBinding(binding);if(policy()!==proof)throw Error('ops_model_authority_changed')
   const window=positive(info.context?.contextWindow)?info.context.contextWindow:128*1024
-  const reserve=agent.options.maxTokens??info.defaultMaxTokens??4096
-  if(!positive(reserve)||reserve>=window*.9||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('worker_model_budget_invalid')
-  const tokenBudget=Math.max(128,Math.min(900,Math.floor((window-reserve)*0.02)))
+  const rawReserve=agent.options.maxTokens??info.defaultMaxTokens??Math.max(4096,Math.min(65_536,Math.floor(window*.25)))
+  if(!positive(rawReserve)||info.inputModalities&&!info.inputModalities.includes('text'))throw Error('worker_model_budget_invalid')
+  const reserve=rawReserve>=window*.9?Math.max(1,Math.floor(window*.5)):rawReserve
+  const tokenBudget=Math.max(1024,Math.min(8192,Math.floor((window-reserve)*.05)))
   const meta=workingMeta(binding.ref,selected.input.sourceSessionId,selected.input.inputWatermark,tokenBudget)
   let working:AssembledWorkingContext
   try{working=assembleWorkingContext(store,{sessionId:meta.sessionId,taskId:binding.ref.taskId,...meta.flowId?{flowId:meta.flowId}:{},...meta.domain?{domain:meta.domain}:{},
    ...meta.inputWatermark!==undefined?{inputWatermark:meta.inputWatermark}:{},tokenBudget})}
   catch{working=workingFallback(meta.sessionId,binding.ref,meta,tokenBudget)}
-  const injected=injectWorkingContext(selected,working)
+  const injected=injectWorkingContext(selected,working,window)
   checkInputs(binding,event.messages,injected.body)
   const frame:Frame={wireEffort:chosen.reasoningEffort??info.reasoning?.defaultEffort,binding,selectionId:randomUUID(),turn,step,signal,
    body:injected.body,digest:injected.digest,baseDigest:selected.digest,refs:selected.refs,inputProof:selected.inputProof,actionProof:selected.actionProof,skills:selected.skills,working:injected.working,
@@ -302,6 +311,23 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
    binding.ref.taskId,binding.ref.contractRevision,binding.ref.controlRevision,binding.ref.generation,frame.digest,JSON.stringify({materials:frame.refs,workerInputs:frame.inputProof,actions:frame.actionProof,workerRunId:binding.ref.runId,skills:frame.skills,requiredValidators:frame.skills.length?['rsi.skills.v1']:[],
     workingContext:{assembledAt:frame.working.manifest.assembledAt,counts:frame.working.manifest.counts,sources:frame.working.manifest.sources,targetRefs:frame.working.manifest.targetRefs,truncated:frame.working.manifest.truncated,tokenBudgetEstimate:frame.working.manifest.tokenBudgetEstimate,promptDigest:hash(frame.working.promptBlock)}}),'selected',null,Date.now()))
   frames.set(agent.id,frame)
+  // Proactively run native compaction when message pressure approaches window or byte ceilings.
+  try{
+   const raw=JSON.stringify(event.messages),bytes=Buffer.byteLength(raw),ascii=(raw.match(/[\x00-\x7f]/gu)??[]).length
+   const estimated=Math.ceil(ascii/3)+Math.ceil((bytes-ascii)*2/3)+event.messages.length*4
+   const byteCeiling=contextByteCeiling(window)
+   if(bytes>=Math.ceil(byteCeiling*0.8)||estimated+reserve>=Math.floor(window*0.8)){
+    const result=await withPrivateCompactionStep(agent,{provider:chosen.provider,model:chosen.model,signal,assertCurrent:()=>assertBinding(binding)},
+     ()=>requestNativeCompaction(agent,signal,{bytes,byteCeiling}))
+    if(result){
+     const set=compactionCheckpoints.get(agent.id)??new Set<string>()
+     set.add(String(result.compactionId))
+     compactionCheckpoints.set(agent.id,set)
+     const events=await agent.session.readEvents(SessionLogOffset(result.summarySeq),SessionLogOffset(result.endSeq))
+     for(const ev of events)if(ev.type==='user/message'&&ev.data.source.kind==='compact-checkpoint'&&ev.data.source.compactionId)set.add(String(ev.data.source.compactionId))
+    }
+   }
+  }catch{/* Best-effort compaction; failures must not abort an otherwise valid Worker run. */}
   return downstream
  },{prepend:true})
  ctx.on('session/event',(session,event)=>{
@@ -331,7 +357,29 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
  function stream(o:GenerateOptions,next:()=>AsyncIterable<StreamChunk>):AsyncIterable<StreamChunk>{
   return (async function*(){
    const frame=o.sessionId&&frames.get(o.sessionId)
-   if(!frame||!isAgentLoopRequest(o)||o.signal!==frame.signal||o.provider!==frame.route.provider||o.model!==frame.route.model||
+   if(!isAgentLoopRequest(o)){
+    const permit=takePrivateSummaryPermit(o)
+    if(!permit||!frame||permit.agent!==frame.binding.agent||permit.turnSignal!==frame.signal||permit.provider!==frame.route.provider||permit.model!==frame.route.model)
+     throw Error('worker_model_attempt_not_bound')
+    const release=await slots.acquire(permit.signal)
+    try{
+     permit.assertCurrent()
+     const measured=envelope(o),reserve=o.maxTokens??frame.reserve
+     const pressure=opsContextPressure({estimated:measured.estimated,reserve,window:frame.window,bytes:measured.bytes})
+     if(pressure.exceeded.length)throw Error('ops_context_budget_exceeded')
+     const kind=wire.requireRoute(o.provider,store,frame.selectionId)
+     yield* wire.stream({provider:o.provider,model:o.model,sessionId:permit.agent.id,purpose:'compaction',signal:permit.signal,
+      byteCeiling:pressure.byteCeiling,...kind==='pi-ai'?{envelopeProof:{bytes:measured.bytes,sha256:measured.sha,estimatedTokens:measured.estimated,maxTokens:reserve}}:{},
+      abort:permit.abort,
+      check:proof=>{
+       permit.assertCurrent()
+       if(proof&&(proof.maxTokens!==reserve||opsContextPressure({estimated:proof.estimatedTokens,reserve,window:frame.window,bytes:budgetedBytes(proof)}).exceeded.length))
+        throw Error('ops_context_budget_exceeded')
+      }},next)
+    }finally{release()}
+    return
+   }
+   if(!frame||o.signal!==frame.signal||o.provider!==frame.route.provider||o.model!==frame.route.model||
     o.reasoningEffort!==frame.wireEffort)throw Error('worker_model_attempt_not_bound')
    check(frame)
    const release=await slots.acquire(frame.signal)
@@ -411,7 +459,7 @@ export function installWorkerManifest(ctx:Context,wire:Wire,slots:Slots){
    }
   })()
  }
- ctx.effect(()=>()=>{for(const b of bindings.values())b.live=false;bindings.clear();frames.clear();usageRefs.clear()})
+ ctx.effect(()=>()=>{for(const b of bindings.values())b.live=false;bindings.clear();frames.clear();usageRefs.clear();compactionCheckpoints.clear()})
  return {
   managed,
   registerWorker(agent:Agent,ref:WorkerRunRef,options:WorkerRegistrationOptions={}){

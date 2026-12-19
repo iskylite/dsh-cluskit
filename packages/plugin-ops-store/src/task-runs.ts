@@ -469,10 +469,27 @@ export class TaskRuntime {
     }
     ownerRework={reportId:review.reportId,reportSha256:review.reportSha256,reason:review.reason}
    }
-   const checkpoint=d.prepare('SELECT c.body_json FROM run_checkpoints c JOIN run_assignments a ON a.assignment_id=c.assignment_id WHERE a.task_id=? ORDER BY c.created_at DESC LIMIT 1').get(r.task_id!)
+   const checkpointRows=d.prepare('SELECT c.body_json FROM run_checkpoints c JOIN run_assignments a ON a.assignment_id=c.assignment_id WHERE a.task_id=? ORDER BY c.created_at ASC,c.rowid ASC LIMIT 20').all(r.task_id!)
+   const allCheckpoints=checkpointRows.map(row=>{try{return JSON.parse(String(row.body_json))}catch{return String(row.body_json)}})
+   const checkpoint=allCheckpoints.length?allCheckpoints.at(-1):null
    const taskSession=String(d.prepare('SELECT session_id FROM tasks WHERE id=?').get(r.task_id!)?.session_id??'')
+   let effectivePermissionMode:string|null=null
+   try{
+    const permRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('permission:'+taskSession)
+    if(typeof permRow?.value==='string'){
+     const parsed=JSON.parse(permRow.value) as {mode?:unknown}
+     if(typeof parsed.mode==='string'&&parsed.mode)effectivePermissionMode=parsed.mode
+    }
+   }catch{/* permission lookup is advisory metadata */}
+   const hasApprovedAnswer=answers.length>0
    const versionPins=versionPinsIn(d,taskSession)
-   const content=JSON.stringify({runId:r.run_id,purpose:'readonly_worker',business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint:checkpoint?JSON.parse(String(checkpoint.body_json)):null,modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
+   const buildContent=(checkpoints:unknown[])=>JSON.stringify({runId:r.run_id,purpose:'readonly_worker',...(effectivePermissionMode?{effectivePermissionMode}:{}),...(hasApprovedAnswer?{hasApprovedAnswer}:{}),business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint,...(checkpoints.length>1?{checkpoints}:{}),...(r.stage==='resume'&&(checkpoint!==null||previousReport)?{resumeHint:'已有阶段发现结果与检查点，请直接基于已有 checkpoints / previousReport 和用户答复继续推进，不要从头重复扫描已完成目标。'}:{}),modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
+   let keptCheckpoints=allCheckpoints
+   let content=buildContent(keptCheckpoints)
+   while(Buffer.byteLength(content)>56*1024&&keptCheckpoints.length>1){
+    keptCheckpoints=keptCheckpoints.slice(1)
+    content=buildContent(keptCheckpoints)
+   }
    if(Buffer.byteLength(content)>64*1024){
     d.prepare("UPDATE task_runs SET state='failed',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='budget_exhausted',updated_at=? WHERE id=?").run(this.now(),r.task_id!)

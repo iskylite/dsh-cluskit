@@ -1,4 +1,5 @@
-import {assembleWorkingContext} from '@cluskit/plugin-rsi-eval'
+import {assembleWorkingContext,PrivateCompaction,bindPrivateCompaction} from '@cluskit/plugin-rsi-eval'
+import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
 import {detectPlanFirstIntent,evaluateAssistantPolicy} from './assistant-permission.ts'
 import {platformFactsIn,publicToolName} from '@cluskit/plugin-ops-store'
 import {discoveryReviewNotice as discoveryReview} from '@cluskit/plugin-ops-store'
@@ -48,7 +49,7 @@ const reportSchema=z.object({requestKey,kind:z.enum(['progress','waiting','ready
  evidenceRefs:z.array(reference).max(16).optional(),waits:z.array(waitSchema).max(8).optional(),targetOutcome:z.object({ok:z.array(key),failed:z.array(key)}).optional(),partialFailure:z.boolean().optional()}).strict()
 const questionSchema=z.object({requestKey,prompt:z.string().min(1).max(4000),options:z.array(z.string().min(1).max(500)).min(1).max(8).optional()}).strict()
 const checkpointSchema=z.object({requestKey,body:z.string().min(1).max(16*1024)}).strict()
-const contextSchema=z.object({materialId:key.optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(8192).optional()}).strict()
+const contextSchema=z.object({materialId:key.optional(),offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(32768).optional()}).strict()
 const ackSchema=z.object({requestKey,inputId:key,expectedOwnershipRevision:z.number().int().nonnegative()}).strict()
 const handbackSchema=ackSchema.extend({reason:z.string().min(1).max(2048)}).strict()
 const workerTools=['assistant_worker_context','assistant_worker_checkpoint','assistant_worker_report','assistant_worker_question','assistant_worker_ack','assistant_worker_handback','assistant_worker_skill','assistant_worker_platform'] as const
@@ -74,6 +75,47 @@ async function workerDirectory(claim:RunRef){
  return prepareWorkspace(parts,'untrusted_worker_workspace')
 }
 const fixedMessage=(messageId:string,content:string):UserMessage=>Object.freeze({id:MessageId(messageId),role:'user',source:{kind:'user' as const},content:[{type:'text' as const,text:content}]})
+function expandBracketExpr(expr:string,limit=256):string[]{
+ const match=/\[([^\]]+)\]/.exec(expr)
+ if(!match)return [expr]
+ const before=expr.slice(0,match.index),after=expr.slice(match.index+match[0].length),parts=match[1]!.split(',')
+ const values:string[]=[]
+ for(const rawPart of parts){
+  const part=rawPart.trim()
+  const range=/^(\d+)-(\d+)$/.exec(part)
+  if(range){
+   const startStr=range[1]!,endStr=range[2]!,start=Number(startStr),end=Number(endStr)
+   if(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&end>=start&&end-start<=limit){
+    const pad=startStr.length===endStr.length?startStr.length:0
+    for(let n=start;n<=end&&values.length<limit;n++)values.push(pad?String(n).padStart(pad,'0'):String(n))
+   }
+  }else if(/^[a-zA-Z0-9._-]+$/.test(part)){
+   values.push(part)
+  }
+  if(values.length>=limit)break
+ }
+ if(!values.length)return []
+ const out:string[]=[]
+ for(const v of values){
+  for(const expanded of expandBracketExpr(before+v+after,Math.max(1,limit-out.length))){
+   out.push(expanded)
+   if(out.length>=limit)return out
+  }
+ }
+ return out
+}
+/** Expands explicit host/nodeset bracket tokens present in the user input (e.g. p[2,6,7]c[0-9]) when UModel has no onboarded rows yet. */
+function expandHostPatternsFromInput(input:string,limit=256):string[]{
+ const out=new Set<string>()
+ const tokenRe=/[a-zA-Z][a-zA-Z0-9_-]*(?:\[[0-9a-zA-Z,_-]+\][a-zA-Z0-9_-]*)+/g
+ for(const m of input.matchAll(tokenRe)){
+  for(const host of expandBracketExpr(m[0],limit-out.size)){
+   out.add(host)
+   if(out.size>=limit)return [...out]
+  }
+ }
+ return [...out]
+}
 const safeFailure=(error:unknown)=>types.isNativeError(error)?/^[a-z_]{2,96}$/u.test(error.message)?error.message:
  /^[A-Za-z][A-Za-z0-9_]{1,96}$/u.test(error.name)?'assistant_worker_failed:'+error.name:'assistant_worker_failed':'assistant_worker_failed'
 
@@ -250,7 +292,7 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
 }
 
 function capabilityPrompt(plan:WorkerCapabilityPlan){
- const shared=`复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（预算最多 3 个，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
+ const shared=`若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（预算最多 8 个，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
  const nudge=plan.softNudge!==false?'已启用集群 MCP 时，首次用本机 bash 执行 ssh/scp/ipmitool 会返回一次软纠偏提示；':'当前已关闭 MCP 软纠偏，本机 bash 直接按当前权限模式审批；'
  if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
  return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform / assistant_worker_facts 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
@@ -298,9 +340,12 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
   // storeResult intentionally retains a stale worker's evidence; only apply
   // may advance a current Run under its frozen contract/control/fence.
   const result=runtime.storeResult(item.ref,item.ref.assignmentId+':'+requestKey,normalized)
-  if(!result.stale){
-   const {progress,...receipt}=runtime.applyResult(result.resultId)
-   if(normalized.kind!=='progress')item.terminalReport=true
+   if(!result.stale){
+    const {progress,...receipt}=runtime.applyResult(result.resultId)
+    if(normalized.kind!=='progress'){
+     item.terminalReport=true
+     if(receipt.state!=='stale')queueMicrotask(()=>{try{item.handle?.agent.cancel({kind:'user'},{keepInbox:true})}catch{}})
+    }
    if(normalized.kind==='ready'&&receipt.state==='completed'){
     try{
      const final=store.readTx(d=>d.prepare("SELECT 1 FROM tasks WHERE id=? AND ((status='waiting_user' AND status_reason='acceptance_required') OR (status='completed' AND completed_by='policy:readonly_auto'))").get(item.ref.taskId))
@@ -326,7 +371,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
   return {resultId:result.resultId,stale:true}
  }
  function setup(claim:WorkerClaim,item:Resident,cwd:string){
-  return (agentCtx:Context,agent:Agent)=>{
+  return async(agentCtx:Context,agent:Agent)=>{
    if(!runtime)throw Error('assistant_worker_unavailable')
    assert(claim)
    const manifest=ctx.get('rsiEval')?.manifest
@@ -357,7 +402,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     if(capability.mcpTools.length)allowedTools.add('mcp_load_tools')
     for(const tool of capability.mcpTools)allowedTools.add(tool.publicName)
    }
-   agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{await reconcile(claim,agent);review?.beforeWire()},
+   agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{if(item.terminalReport)return;await reconcile(claim,agent);review?.beforeWire()},
     ...domains||review?{domainRead:{settled:()=>domainReportApplied}}:{},...capability?{capabilityTools:[...allowedTools]}:{}}))
    // Capture the host-native workspace/bash definitions before the isolated
    // root replaces inherited tools, then admit only the Domain-approved names.
@@ -397,7 +442,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      }
     }
     const inherited=claim.frozenInputs.find(x=>x.replyTo)?.replyTo
-    const refs=inherited?.targetRefs??store.readTx(tx=>tx.prepare("SELECT object_ref FROM ops_assets WHERE kind='node' AND (instr(?,object_ref)>0 OR instr(?,display_name)>0) LIMIT 40").all(input,input).map(x=>String(x.object_ref)))
+    const ledgerRefs=inherited?.targetRefs??store.readTx(tx=>tx.prepare("SELECT object_ref FROM ops_assets WHERE kind='node' AND (instr(?,object_ref)>0 OR instr(?,display_name)>0) LIMIT 40").all(input,input).map(x=>String(x.object_ref)))
+    const refs=ledgerRefs.length?ledgerRefs:expandHostPatternsFromInput(input)
     const readonlyMcp=capability.mcpTools.filter(isWorkerReadOnlyMcpTool)
     const readonlyNames=[...new Set(readonlyMcp.map(tool=>tool.publicName))]
     const rawToPublic=new Map<string,string>()
@@ -429,9 +475,15 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const onAbort=()=>{try{void handle?.agent.cancel({kind:'user'},{keepInbox:true})}catch{}}
      try{
       if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
-      handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side'},agentOptions:{...route,maxTokens:4096},signal:req.signal,
-       setup:(childCtx:Context,childAgent:Agent)=>{
+      handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side'},agentOptions:{...route},signal:req.signal,
+       setup:async(childCtx:Context,childAgent:Agent)=>{
         isolateAgentSurface(childCtx,childAgent,childToolNames)
+        if(childCtx.get('tokenMeter')){
+         try{
+          const scoped=childCtx.isolate('compaction')
+          await scoped.plugin(BasicCompactionEngine,{auto:true})
+         }catch{/* compaction optional in isolated harnesses without tokenMeter */}
+        }
         childCtx.systemPrompt.section({name:'cluskit-subagent',order:20,text:'你是父 Worker 派生的受控只读子智能体：只继承父任务目标子集与只读工具，禁止写操作、禁止自签审批、禁止访问目标子集外的对象；父 Worker 结束或取消时你会被一并回收。'})
         childCtx.tools.register({name:'history',description:'查询本子智能体获准目标子集的本地 UModel 近期活动与台账事实。',
          parameters:{type:'object',properties:{targets:{type:'array',items:{type:'string'},maxItems:64}},additionalProperties:false},output:jsonOutput,
@@ -453,7 +505,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
           }
          }})
         for(const [name,tool] of readOnlyByName){
-         childCtx.tools.register({name,description:String(tool.description??name),parameters:tool.inputSchema??{type:'object',additionalProperties:true},timeoutMs:12000,output:receiptOutput,
+         childCtx.tools.register({name,description:String(tool.description??name),parameters:tool.inputSchema??{type:'object',additionalProperties:true},output:receiptOutput,
           async execute(raw,exec){
            if(exec.agent!==childAgent)throw Error('subagent_scope_denied')
            if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
@@ -504,12 +556,12 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     const historyText=[quoteHeader.trim(),upstreamContext.trim(),inherited?JSON.stringify({inherited}):''].filter(Boolean).join('\n')
     agentCtx.systemPrompt.section({name:'cluskit-worker-history',order:24,text:historyText})
     agentCtx.effect(()=>()=>{try{parentAbort.abort('parent_disposed')}catch{};manager.abortAll()})
-    agentCtx.tools.register({name:'assistant_worker_spawn_subagent',description:'派生受控只读子智能体执行目标子集分片调查（预算<=3，仅继承父只读 MCP 工具与台账查询，随父回收）。',parameters:{type:'object',properties:{objective:{type:'string'},targetSubset:{type:'array',items:{type:'string'}},allowedTools:{type:'array',items:{type:'string'}},timeoutMs:{type:'integer'}},required:['objective','targetSubset'],additionalProperties:false},output:jsonOutput,async execute(raw){
+    agentCtx.tools.register({name:'assistant_worker_spawn_subagent',description:'派生受控只读子智能体执行目标子集分片调查（预算<=8，仅继承父只读 MCP 工具与台账查询，随父回收）。',parameters:{type:'object',properties:{objective:{type:'string'},targetSubset:{type:'array',items:{type:'string'}},allowedTools:{type:'array',items:{type:'string'}},timeoutMs:{type:'integer'}},required:['objective','targetSubset'],additionalProperties:false},output:jsonOutput,async execute(raw){
      assert(claim)
      const q=z.object({objective:z.string().min(1).max(2000),targetSubset:z.array(z.string().min(1)).min(1).max(64),allowedTools:z.array(z.string().min(1)).max(32).optional(),timeoutMs:z.number().int().positive().max(300000).optional()}).strict().parse(raw)
      const requested=q.allowedTools?.length?q.allowedTools:['history',...readonlyNames]
      const allowedTools=[...new Set(requested.map(name=>name==='history'||readonlyNames.includes(name)?name:rawToPublic.get(name)??name))]
-     const spawned=manager.spawn({objective:q.objective,targetSubset:q.targetSubset,allowedTools,...q.timeoutMs?{timeoutMs:q.timeoutMs}:{timeoutMs:60000}})
+     const spawned=manager.spawn({objective:q.objective,targetSubset:q.targetSubset,allowedTools,...q.timeoutMs?{timeoutMs:q.timeoutMs}:{timeoutMs:120000}})
      const record=manager.readResult(spawned.subagentId)
      return {...spawned,sessionId:record.childSessionId,objective:record.objective,targetSubset:record.targetSubset,allowedTools:record.allowedTools,status:record.status,childSessionId:record.childSessionId}
     }})
@@ -601,7 +653,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const write=tool&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
-      const actionKind=external?'external_sensing_write':tool?.destructiveHint?'destructive':exec.name==='bash'||command?'shell_command':!tool?'workspace_write':/delivery.*accept|signoff/i.test(tool.toolName)?'delivery_signoff':/isolate|reboot|restart|benchmark/i.test(tool.toolName)&&targetsInService(store,exec.arguments)?'in_service_disruptive':'write_mcp'
+      const actionKind=external?'external_sensing_write':exec.name==='bash'||command?'shell_command':tool?.destructiveHint?'destructive':!tool?'workspace_write':/delivery.*accept|signoff/i.test(tool.toolName)?'delivery_signoff':/isolate|reboot|restart|benchmark/i.test(tool.toolName)&&targetsInService(store,exec.arguments)?'in_service_disruptive':'write_mcp'
       const policy=evaluateAssistantPolicy({mode:capability.mode,userRequestedPlanFirst:planFirst,actionKind,command:command??''})
       if(policy.decision==='deny')return {kind:'deny',reason:policy.reason}
       if(policy.decision==='confirm'&&policy.hardRedline)return {kind:'ask',reason:policy.reason,displayReason:{zh:policy.reason,en:policy.reason}}
@@ -630,7 +682,15 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       catch{assert(claim);result=review.unavailable}
       return finish(result)
      }})
-    return {commit(){assert(claim)}}
+    if(agentCtx.get('tokenMeter')){
+    try{
+     const scoped=agentCtx.isolate('compaction')
+     await scoped.plugin(PrivateCompaction,{auto:false})
+     const registered=scoped.get('compaction')
+     if(registered instanceof PrivateCompaction)bindPrivateCompaction(agent,registered)
+    }catch{/* compaction optional in isolated harnesses without tokenMeter */}
+   }
+   return {commit(){assert(claim)}}
    }
    // A plan-specific coaching message is not part of an unrelated
    // assignment. It is never evidence of a plan, approval or target.
@@ -670,7 +730,7 @@ frozenInputs中的inputMode=context仅为只读背景，没有归属权，不能
 无法经办own输入时可调用assistant_worker_handback并给出原因，它会安全结束本次Run；不得对context归还，归还后不要继续工作或重报成果。
 checkpoint、report、question、ack、handback的requestKey使用本Run内稳定且简短的唯一键；同键重试必须同参。ready报告仍会兼容确认本次真实纳入上下文的输入。
 assistant_worker_context 仅接受 materialId、offset、limit，可用空对象首次读取，不传 requestKey。只能引用实际获得的证据。
-本次索引的skills是已人工签发启用的只读参考，固定版本不授予设备权限。用assistant_worker_skill按skillId/offset/limit分段读取，limit最多8192字节，按nextOffset续读并核sha256；不得猜测其他Skill或改用未列出的版本。`})
+本次索引的skills是已人工签发启用的只读参考，固定版本不授予设备权限。用assistant_worker_skill按skillId/offset/limit分段读取，limit最多32768字节，按nextOffset续读并核sha256；不得猜测其他Skill或改用未列出的版本。`})
    if(inventory)agentCtx.systemPrompt.section({name:'cluskit-dcu-inventory',order:22,text:'本次只查询用户明确指定节点的 DCU 硬件。先调用 assistant_worker_context({}) 读取原始要求，再调用 assistant_worker_report({requestKey:"inventory",kind:"request_dcu_inventory"}) 提交只读提案。不得传入节点、连接、工具参数或结论。'})
    else if(domains)agentCtx.systemPrompt.section({name:'cluskit-domain-proposal',order:22,text:'本次是用户独立委托的能力域只读查询。只允许先调用 assistant_worker_context({}) 读取上下文，再调用 assistant_worker_report({requestKey:"domains",kind:"request_domains"}) 提交提案。宿主核对授权并生成报告。不得填写连接、参数、摘要或推测结果。'})
    if(!domains){
@@ -721,7 +781,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
     catch{return {kind:'reject'}}
    })
    agentCtx.tools.register({name:'assistant_worker_context',description:'读取当前任务的冻结要求、输入、检查点、问题答案和证据索引。首次可传空对象；仅接受materialId/offset/limit，不传requestKey。materialId只能是本任务已获准材料。',
-    parameters:{type:'object',properties:{materialId:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:8192}},additionalProperties:false},output:jsonOutput,
+    parameters:{type:'object',properties:{materialId:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:32768}},additionalProperties:false},output:jsonOutput,
     async execute(raw){
      const q=contextSchema.parse(raw);assert(claim)
      if(q.materialId){
@@ -733,7 +793,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       if(!rsi?.readWorkerMaterial)throw Error('worker_material_reader_unavailable')
       return rsi.readWorkerMaterial(claim,{materialId:q.materialId,...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})
      }
-     const full=Buffer.from(JSON.stringify(runtime.context(claim)),'utf8'),offset=q.offset??0,limit=q.limit??8192
+     const full=Buffer.from(JSON.stringify(runtime.context(claim)),'utf8'),offset=q.offset??0,limit=q.limit??32768
      if(offset>full.length||offset<full.length&&(full[offset]!&0xc0)===0x80)throw Error('invalid_worker_context_offset')
      // Chunk boundaries follow UTF-8 code points; the next byte offset is explicit.
      let end=Math.min(full.length,offset+limit)
@@ -743,9 +803,9 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      return {taskId:claim.taskId,runId:claim.runId,offset,nextOffset:end,totalBytes:full.length,text:full.subarray(offset,end).toString('utf8'),complete:end===full.length}
     }})
    if(!domains)agentCtx.tools.register({name:'assistant_worker_skill',description:'分段读取本Run索引中人工签发启用的固定Skill原文；只读参考，不授设备权限。按nextOffset续读，核对sha256。',
-    parameters:{type:'object',properties:{skillId:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:8192}},required:['skillId'],additionalProperties:false},output:jsonOutput,
+    parameters:{type:'object',properties:{skillId:{type:'string'},offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:32768}},required:['skillId'],additionalProperties:false},output:jsonOutput,
     async execute(raw){
-     const q=z.object({skillId:key,offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(8192).optional()}).strict().parse(raw)
+     const q=z.object({skillId:key,offset:z.number().int().nonnegative().optional(),limit:z.number().int().min(1).max(32768).optional()}).strict().parse(raw)
      assert(claim);const rsi=ctx.get('rsiEval');if(!rsi?.readWorkerSkill)throw Error('worker_skill_reader_unavailable')
      return rsi.readWorkerSkill(claim,{skillId:q.skillId,...q.offset===undefined?{}:{offset:q.offset},...q.limit===undefined?{}:{limit:q.limit}})
     }})
@@ -793,6 +853,14 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      const question=reviewOnly?{prompt:discoveryReview}:{prompt:q.prompt,...q.options===undefined?{}:{options:q.options}}
      return persistReport(item,q.requestKey,{kind:'waiting',summary:'等待用户决定：'+question.prompt,question})
     }})
+   if(agentCtx.get('tokenMeter')){
+    try{
+     const scoped=agentCtx.isolate('compaction')
+     await scoped.plugin(PrivateCompaction,{auto:false})
+     const registered=scoped.get('compaction')
+     if(registered instanceof PrivateCompaction)bindPrivateCompaction(agent,registered)
+    }catch{/* compaction optional in isolated harnesses without tokenMeter */}
+   }
    return {commit(){assert(claim)}}
   }
  }
@@ -927,7 +995,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    phase='workspace'
    const cwd=await workerDirectory(claim)
    assert(claim)
-   const agentOptions={agentOptions:{...route,maxTokens:4096},setup:setup(claim,item,cwd)}
+   const agentOptions={agentOptions:{...route},setup:setup(claim,item,cwd)}
    let exists=false
    phase='session_lookup'
    try{const read=await ctx.sessionPersistence.open(SessionId(claim.executionSessionId),'read');await read.close();exists=true}

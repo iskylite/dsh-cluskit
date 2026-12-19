@@ -101,7 +101,7 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
      - **A. 长时间无输出不动（`stalled`）**：`now - max(lastStreamAt, lastStepAt) >= silentThresholdSec`（默认 `90s`）；**防误杀豁免**：若正处于已知异步长作业轮询期（如 `bench_run` / 固件升级）且控制面心跳正常，不计为卡死。
      - **B. 持续反复输出 / 原地打转（`repetitive_loop`）**：最近窗口内 ① 相同工具 + 近似参数连续重复 ≥ 4 次且无新进展；② 在 2~3 个工具间往复循环 ≥ 3 个周期（如 `task_list → task_status → skill_list` 反复打转）；③ 连续输出高度重复文本片段。
 2. **第二级：Watchdog Agent 判定与直接反馈（角色 `watchdog`，无工具 `tools: []`）**
-   - 初筛命中疑似异常时自动唤起 **Watchdog Agent**（默认复用主助手轻量快速模型，独立于 Worker 并发槽，输入严格裁剪为直接遥测摘要 + 最近 6 条表面步骤，≤ 3K tokens，超时 8s；无可用模型时按确定性规则直接降级判定）。
+   - 初筛命中疑似异常时自动唤起 **Watchdog Agent**（默认复用主助手轻量快速模型，独立于 Worker 并发槽，输入严格裁剪为直接遥测摘要 + 最近 6 条表面步骤，≤ 3K tokens，`maxTokens: 2048`、`reasoningEffort: 'low'`，超时 20s；无可用模型时按确定性规则直接降级判定）。
    - 输出强结构化 JSON（`verdict: healthy_slow | stalled | repetitive_loop`、`headline`、`detail`、`recommendedAction: wait | alert_only | abort_worker`）。
    - **处置与留痕**：
      - 无论选择「**告警并中止**（默认）」还是「**仅告警提醒**」，立即 ① 写入原生「轨迹」（模块 `watchdog`，短徽章 `监控 WD`，见 [SVG 20](./UI_V2/20-troubleshooting-logs-overview-and-filters.svg)），② 实时推送至右侧栏任务详情第 2 段提醒卡（[SVG 27 状态 B](./UI_V2/27-rightbar-general-task-and-watchdog-diagnostics.svg)）及主对话状态提示；
@@ -278,3 +278,21 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 | **AC76** | 检查主工作区 Composer 上下方区域（对齐 [SVG 01](./UI_V2/01-main-workspace-and-composer-permissions.svg)） | Composer 上方不再渲染 `TodoPanel` 任务清单（仅一次性引用回复条按需出现且发送清空）；空 `data-composer-dock` 占高为 `0`，Composer 下移贴底（底边距 `12px`），无悬空死白 |
 | **AC77** | 对同一张 A2UI 表格分别测试宽态（`≥680px`）、开右栏中态（`480–679px`）、极窄态（`<480px`）及 8+ 列超宽表（对齐 [SVG 19](./UI_V2/19-assistant-a2ui-resize-and-receipt.svg)） | `@container a2ui-card` 自动平滑切换全列 / 副行折叠 / 堆叠行卡片，**零单字竖排、徽章零折行**；超宽表首列 Sticky 锁定 + 受控横滑；切换档位与并发流刷新绝不重置复选框 |
 | **AC78** | 零历史兼容代码清理验收 | 源码中彻底无 V1 5-Tab `DockMatterPage` 壳子、无老版 `Overview`/`TaskSummaryControls` 回退分支、无 `.cluskit-todo` 渲染残留 |
+
+---
+
+## 十二、补充对齐记录：原生 DSH (`0.3.0-rc.2`) Agent 参数与自动压缩统一
+
+为消除人为硬截断并对齐宿主内核（`@deepseek-ai/dsh*` `0.3.0-rc.2`）设计，已统一以下参数与机制：
+
+1. **输出 `maxTokens` 交由模型默认值与父子继承**：主助手、Router、Chat Worker、Task Worker 及 Subagent 均移除写死的 `maxTokens: 4096`，对齐 `dsh-llm` `prepareCall`（回退模型 `defaultMaxTokens`）与 `dsh-subagent`（子继承父）；`policy-output-reserve.ts` 上限由 `16_384` 对齐为 `65_536`，`worker-manifest.ts` 与 `router-manifest.ts` 的 `rawReserve` 回退采用 `Math.max(4096, Math.min(65_536, Math.floor(window * 0.25)))` 并保留安全夹逼。
+2. **全 Agent 接入自动压缩**：
+   - 主助手：`PrivateCompaction`（已有）；Router：`CheckpointCompaction`（已有）；
+   - Task Worker：挂载隔离 `PrivateCompaction({ auto: false })` 并在 `agent/pre-step` 达到 `0.8` 阈值时主动触发；
+   - Subagent：挂载 `BasicCompactionEngine({ auto: true })`（采用原生默认 `thresholdRatio = 0.8`、`retainRatio = 0.16`、`headroomTokens = 65_536`）。
+3. **辅助短分类/诊断 Agent 与子智能体并发**：
+   - `watchdog` / `error_analyst` 对齐 `dsh-session-title-llm` 轻量化策略，显式使用 `timeout: 20_000`、`maxTokens: 2048`、`reasoningEffort: 'low'`；
+   - `worker-subagents.ts` 的 `maxSubagents` 默认与上限由 `3` 提升至 `8`（对齐 `dsh-subagent`），移除 Subagent MCP 工具硬编码 `timeoutMs: 12000`，`spawn_subagent` 默认超时 `120000ms`。
+4. **上下文与分片读取上限对齐**：`read` / `context` / `skill` / `readWorkerMaterial` 分片上限统一对齐至 `32768`（与 `workspace-io.ts` 一致）；`injectWorkingContext` 动态按窗口 `25%`（钳制 `16KB–64KB`）计算；`tokenBudget` 按可用窗口 `5%`（钳制 `1024–8192`）计算。
+5. **只读语义与审批透传**：保留 `task_runs.purpose = 'readonly_worker'` 数据库 `CHECK` 约束与展示兼容性，在 `run_deliveries` 载荷中新增 `effectivePermissionMode` 与 `hasApprovedAnswer` 表达真实授权态，并在 `capabilityPrompt` 中明确说明。
+6. **待答状态右栏布局**：新增 [SVG 30](./UI_V2/30-rightbar-task-detail-waiting-answer.svg)，确认顺序为「头部 + 两阶段进度条 → 执行单元与实时投影 → 待补充答复（琥珀焦点卡） → 执行调用摘要 → 底部折叠区（任务进程 / 技术审计）」。

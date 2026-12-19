@@ -66,6 +66,7 @@
 }
 [data-cluskit-surface] > [role="status"] { margin: 14px 20px; }
 .cluskit-a2ui-card {
+ box-sizing: border-box;
  container-type: inline-size;
  container-name: a2ui-card;
  width: 100%;
