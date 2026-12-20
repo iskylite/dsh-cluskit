@@ -1142,9 +1142,10 @@ function Receipts({b,o,version}:{b:DockBase;o?:DockOverview|null;version:string}
 type TopologyData=DockTopology
 const edgeTypes={located_in:['所在位置','location'],physical_parent:['归属','membership'],physical_component:['物理组件','membership'],
  depends_on:['运行依赖','dependency'],connected_to:['互联','dependency']} as const
-const stateFill:Record<string,string>={
- in_service:'#15803d',commissioning:'#4176e6',pending_commissioning:'#4176e6',
- pending_review:'#dd8629',pending_delivery:'#dd8629',maintenance:'#dd8629',faulty:'#ec1313',decommissioned:'#81858c',
+const stateFill:Record<AssetState,string>={
+ pending_admission:'#81858c',pending_review:'#dd8629',pending_identity:'#dd8629',
+ pending_debug:'#4176e6',debugging:'#4176e6',pending_delivery:'#4176e6',
+ in_service:'#15803d',maintenance:'#dd8629',retired:'#81858c',
 }
 function TopologyGraph({graph}:{graph:TopologyData}){
  const [drillKind,setDrillKind]=useState<string|null>(null)
@@ -1153,22 +1154,25 @@ function TopologyGraph({graph}:{graph:TopologyData}){
  const upper=graph.items.filter(x=>x.kind!=='node')
  const shownNodes=autoAggregate?[]:drillKind?allNodes.filter(x=>x.lifecycleState===drillKind):allNodes
  const points=new Map<string,{x:number;y:number;name:string;color:string}>()
+ let lastY=0
  const place=(rows:typeof upper,startY:number)=>{
   rows.forEach((x,n)=>{
-   points.set(x.objectRef,{x:36+n%4*70,y:startY+Math.floor(n/4)*42,name:x.displayName,color:stateFill[x.lifecycleState]??'#61666b'})
+   const y=startY+Math.floor(n/4)*42
+   if(y>lastY)lastY=y
+   points.set(x.objectRef,{x:52+n%4*85,y,name:x.displayName,color:Object.hasOwn(stateFill,x.lifecycleState)?stateFill[x.lifecycleState as AssetState]:'#61666b'})
   })
-  return rows.length?startY+Math.ceil(rows.length/4)*42+10:startY
+  return rows.length?startY+(Math.ceil(rows.length/4)-1)*42+42:startY
  }
  const nextY=place(upper,24)
- const endY=place(shownNodes,nextY)
- const width=286,height=Math.max(64,endY+10)
+ place(shownNodes,nextY)
+ const width=360,height=Math.max(72,lastY+32)
  if(autoAggregate){
   const byState=new Map<string,number>()
   for(const n of allNodes)byState.set(n.lifecycleState,(byState.get(n.lifecycleState)??0)+1)
   return <div className="cluskit-dock-box" data-testid="cluskit-topology-aggregated">
    <header><h3>拓扑聚合视图（共 {allNodes.length} 台节点）</h3><small>超过 48 台自动聚合</small></header>
    <div className="cluskit-dock-actions">
-    {[...byState.entries()].map(([state,count])=><Button key={state} size="sm" variant="outline" onClick={()=>setDrillKind(state)}>{state} · <span className="mono">{count}</span> 台</Button>)}
+    {[...byState.entries()].map(([state,count])=><Button key={state} size="sm" variant="outline" onClick={()=>setDrillKind(state)}>{Object.hasOwn(assetNames,state)?assetNames[state as AssetState]:state} · <span className="mono">{count}</span> 台</Button>)}
    </div>
   </div>
  }
@@ -1179,8 +1183,11 @@ function TopologyGraph({graph}:{graph:TopologyData}){
     const a=points.get(l.parentRef),b=points.get(l.childRef)
     return a&&b?<path key={l.relationId} stroke="currentColor" opacity=".32" d={`M ${a.x} ${a.y} L ${b.x} ${b.y}`}/>:null
    })}
-   {[...points.entries()].map(([id,p])=><g key={id}><title>{p.name}</title><circle cx={p.x} cy={p.y} r="5.5" fill={p.color}/>
-    <text x={p.x} y={p.y+15} fill="currentColor" textAnchor="middle" fontSize="8">{p.name.slice(0,10)}</text></g>)}
+   {[...points.entries()].map(([id,p])=>{
+    const short=p.name.length>8?p.name.slice(0,8)+'…':p.name
+    return <g key={id}><title>{p.name}</title><circle cx={p.x} cy={p.y} r="5.5" fill={p.color}/>
+     <text x={p.x} y={p.y+15} fill="currentColor" textAnchor="middle" fontSize="8" paintOrder="stroke" stroke="var(--dsw-alias-bg-layer-1, #fff)" strokeWidth="2.5">{short}</text></g>
+   })}
   </svg>:null}
  </div>
 }
@@ -1914,7 +1921,7 @@ export function DockMatterPage({b}:{b:DockBase}){
   {/* ④ 领域核心业务区（严格对齐 UI_V2/10 6 段顺序） */}
   {domain==='discovery'&&<>
    {o.discoveryCandidates&&o.discoveryCandidates.length>0
-    ?<DiscoveryBody candidates={o.discoveryCandidates} completed={discoveryStage2Done} onOpenNode={()=>current.open('cluskit-resource-ledger')}/>
+    ?<DiscoveryBody candidates={o.discoveryCandidates} completed={discoveryStage2Done} onOpenNode={ref=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-resource-ledger',objectRef:ref},cancelable:true}))}/>
     :<>
      {!o.onceResult&&!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
       <div className="cluskit-kpi-row">
@@ -1963,21 +1970,18 @@ export function DockMatterPage({b}:{b:DockBase}){
   </>}
 
   {(domain==='benchmark'||domain==='delivery'||o.benchmark||o.delivery||o.benchData||o.hasExternalOperations)&&<>
-   {o.benchData&&<section className="cluskit-dock-box" data-testid="cluskit-bench-modular-section">
-    <header style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
-     <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
-      <Tag label={o.benchData.hasBaseline?'按基线阈值判定':'无基线标准 · 仅实测'} tone={o.benchData.hasBaseline?'blue':'amber'}/>
-      <Tag label={o.benchData.routingTier==='L2'?'L2 Skill 指南':o.benchData.routingTier==='L3'?'L3 AI 方案确认':'L1 MCP 原生'} tone="gray"/>
-     </div>
-     {o.benchData.rawLogs&&o.benchData.rawLogs.length>0&&<RawLogButton sources={o.benchData.rawLogs} title="测试原始日志（run.log）"/>}
-    </header>
-    {o.benchData.mode==='compute'&&<ComputeBenchBody {...(o.benchData.hplSingle?{hplSingle:o.benchData.hplSingle}:{})} {...(o.benchData.hplMp?{hplMp:o.benchData.hplMp}:{})} {...(o.benchData.streamOps?{streamOps:o.benchData.streamOps}:{})} {...(o.benchData.gemmRows?{gemmRows:o.benchData.gemmRows}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='rccl'&&<RcclBody sweepRows={o.benchData.rcclSweep??[]} scalingRows={o.benchData.rcclScaling??[]} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='network'&&<NetworkBody {...(o.benchData.osuPt2Pt?{osuPt2Pt:o.benchData.osuPt2Pt}:{})} {...(o.benchData.osuColl?{osuColl:o.benchData.osuColl}:{})} {...(o.benchData.ibPerf?{ibPerf:o.benchData.ibPerf}:{})} {...(o.benchData.hslMatrices?{hslMatrices:o.benchData.hslMatrices}:{})} {...(o.benchData.hslAnchors?{hslAnchors:o.benchData.hslAnchors}:{})} {...(o.benchData.hslSummary?{hslSummary:o.benchData.hslSummary}:{})} {...(o.benchData.rocmMatrices?{rocmMatrices:o.benchData.rocmMatrices}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='runc'&&<RuncBody {...(o.benchData.deepEpRows?{deepEpRows:o.benchData.deepEpRows}:{})} {...(o.benchData.otherCases?{otherCases:o.benchData.otherCases}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-   </section>}
+   {o.benchData&&<div className="ck-td-body-stack" data-testid="cluskit-bench-modular-section">
+    <div style={{display:'flex',alignItems:'center',gap:6,flexWrap:'wrap'}}>
+     <Tag label={o.benchData.hasBaseline?'按基线阈值判定':'无基线标准 · 仅实测'} tone={o.benchData.hasBaseline?'blue':'amber'}/>
+     <Tag label={o.benchData.routingTier==='L2'?'L2 Skill 指南':o.benchData.routingTier==='L3'?'L3 AI 方案确认':'L1 MCP 原生'} tone="gray"/>
+    </div>
+    {o.benchData.mode==='compute'&&<ComputeBenchBody key={o.task.id} {...(o.benchData.hplSingle?{hplSingle:o.benchData.hplSingle}:{})} {...(o.benchData.hplMp?{hplMp:o.benchData.hplMp}:{})} {...(o.benchData.streamOps?{streamOps:o.benchData.streamOps}:{})} {...(o.benchData.gemmRows?{gemmRows:o.benchData.gemmRows}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='rccl'&&<RcclBody key={o.task.id} sweepRows={o.benchData.rcclSweep??[]} scalingRows={o.benchData.rcclScaling??[]} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='network'&&<NetworkBody key={o.task.id} {...(o.benchData.osuPt2Pt?{osuPt2Pt:o.benchData.osuPt2Pt}:{})} {...(o.benchData.osuColl?{osuColl:o.benchData.osuColl}:{})} {...(o.benchData.ibPerf?{ibPerf:o.benchData.ibPerf}:{})} {...(o.benchData.hslMatrices?{hslMatrices:o.benchData.hslMatrices}:{})} {...(o.benchData.hslAnchors?{hslAnchors:o.benchData.hslAnchors}:{})} {...(o.benchData.hslSummary?{hslSummary:o.benchData.hslSummary}:{})} {...(o.benchData.rocmMatrices?{rocmMatrices:o.benchData.rocmMatrices}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='runc'&&<RuncBody key={o.task.id} {...(o.benchData.deepEpRows?{deepEpRows:o.benchData.deepEpRows}:{})} {...(o.benchData.otherCases?{otherCases:o.benchData.otherCases}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+   </div>}
    {o.deliveryData&&<DeliveryBody nodes={o.deliveryData.nodes} artifacts={o.deliveryData.artifacts} toolCalls={o.deliveryData.toolCalls}/>}
-   {(domain==='benchmark'||domain==='delivery'||o.benchmark||o.delivery)&&<Coverage b={current} o={o} refresh={refresh}/>}
+   {(o.benchmark||o.delivery||(!o.benchData&&(domain==='benchmark'||domain==='delivery'))||o.benchData?.hasBaseline)&&<Coverage b={current} o={o} refresh={refresh}/>}
    {(o.hasExternalOperations||o.benchmark||o.delivery)&&<Jobs b={current} o={o} refresh={refresh}/>}
   </>}
 
@@ -2007,50 +2011,54 @@ export function DockMatterPage({b}:{b:DockBase}){
   {/* ⑤ 原始委托 + 实际下发 Worker 提示词（严格对齐 UI_V2/10） */}
   <DualPromptCard userPrompt={o.userPrompt??o.task.title} {...(o.dispatchedPrompt?{workerPrompt:o.dispatchedPrompt}:{})}/>
 
-  {/* ⑥ 折叠任务进程、调用摘要与技术审计（严格对齐 UI_V2/10） */}
-  <OpsDisclosure title={`任务进程与调用摘要${calls.length?`（${calls.length} 次调用）`:''}`} defaultOpen={false}>
-   <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
-   {calls.length>0&&<Box title={`执行调用与过程摘要（${calls.length} 次）`} aside={<Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/>}>
-    {failedCalls.map(c=><div key={c.callId} className="cluskit-dock-call-err">
-     <div className="cluskit-dock-call-err-head">
-      <strong>{c.toolName}</strong>
-      <Button size="sm" variant="outline" onClick={()=>{
-       window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-trace-detail',taskId:o.task.id,callId:c.callId},cancelable:true}))
-      }}>步骤详情 ›</Button>
-     </div>
-     <small>{c.errorDetail||c.errorCode||'调用返回异常'} · {c.durationMs}ms</small>
-    </div>)}
-    {okCalls.length>0&&<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`}>
-     <ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
-      <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
-      <Tag label="成功" tone="green"/>
-     </li>)}</ul>
-    </OpsDisclosure>}
-   </Box>}
-  </OpsDisclosure>
+  {/* ⑥ 折叠任务进程、调用摘要与技术审计（统一 ck-td-audit 卡片边框，对齐 UI_V2/10） */}
+  <section className="ck-td-card ck-td-audit">
+   <OpsDisclosure title={`任务进程与调用摘要${calls.length?`（${calls.length} 次调用）`:''}`} defaultOpen={false}>
+    <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
+    {calls.length>0&&<Box title={`执行调用与过程摘要（${calls.length} 次）`} aside={<Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/>}>
+     {failedCalls.map(c=><div key={c.callId} className="cluskit-dock-call-err">
+      <div className="cluskit-dock-call-err-head">
+       <strong>{c.toolName}</strong>
+       <Button size="sm" variant="outline" onClick={()=>{
+        window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-trace-detail',taskId:o.task.id,callId:c.callId},cancelable:true}))
+       }}>步骤详情 ›</Button>
+      </div>
+      <small>{c.errorDetail||c.errorCode||'调用返回异常'} · {c.durationMs}ms</small>
+     </div>)}
+     {okCalls.length>0&&<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`}>
+      <ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
+       <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
+       <Tag label="成功" tone="green"/>
+      </li>)}</ul>
+     </OpsDisclosure>}
+    </Box>}
+   </OpsDisclosure>
+  </section>
 
-  {/* 底部折叠历史与审计（单层箭头，零重影） */}
-  <OpsDisclosure title="技术信息与历史审计">
-   <Fields rows={[
-    ['任务编号',o.task.code??task?.code??compactRef(o.task.id)],
-    ...((o.task.code??task?.code)?[['内部短码',compactRef(o.task.id)] as [string,ReactNode]]:[]),
-    ['业务领域',domainZh(domain)],
-    ['控制版本',`第 ${o.task.controlRevision} 版 · 契约第 ${o.task.revision} 版`],
-    ...(o.execution?[['触发来源',o.execution.triggerLabel] as [string,ReactNode],['执行依据',o.execution.basisLabel] as [string,ReactNode]]:[]),
-    ...(proj.value?.executionSessionId?[['执行通道',compactRef(proj.value.executionSessionId)] as [string,ReactNode]]:[]),
-   ]}/>
-   {reports.length>1&&<OpsDisclosure title={`历史运行报告（${reports.length-1} 条）`}>
-    {reports.slice(1).map(r=><div key={r.resultId} className="cluskit-dock-info">
-     <strong>{r.kind}</strong> · {time(r.storedAt)}：<OpsMarkdown text={r.summary}/>
-    </div>)}
-   </OpsDisclosure>}
-   {(publications.length>0||allReceipts.length>0)&&<OpsDisclosure title={`回执与产出文件（${allReceipts.length} 条）`}>
-    <ReceiptItems b={current} read={receipts} rows={allReceipts} version={receiptVersion} emptyText="暂无产出或回执。" showWorkspaceFallback={false}/>
-   </OpsDisclosure>}
-   {b.locateActivity&&<div className="cluskit-dock-actions">
-    <Button size="sm" variant="ghost" onClick={b.locateActivity}>在全局轨迹中查看全部 ›</Button>
-   </div>}
-  </OpsDisclosure>
+  {/* 底部折叠历史与审计（单层箭头，统一卡片边框） */}
+  <section className="ck-td-card ck-td-audit">
+   <OpsDisclosure title="技术信息与历史审计">
+    <Fields rows={[
+     ['任务编号',o.task.code??task?.code??compactRef(o.task.id)],
+     ...((o.task.code??task?.code)?[['内部短码',compactRef(o.task.id)] as [string,ReactNode]]:[]),
+     ['业务领域',domainZh(domain)],
+     ['控制版本',`第 ${o.task.controlRevision} 版 · 契约第 ${o.task.revision} 版`],
+     ...(o.execution?[['触发来源',o.execution.triggerLabel] as [string,ReactNode],['执行依据',o.execution.basisLabel] as [string,ReactNode]]:[]),
+     ...(proj.value?.executionSessionId?[['执行通道',compactRef(proj.value.executionSessionId)] as [string,ReactNode]]:[]),
+    ]}/>
+    {reports.length>1&&<OpsDisclosure title={`历史运行报告（${reports.length-1} 条）`}>
+     {reports.slice(1).map(r=><div key={r.resultId} className="cluskit-dock-info">
+      <strong>{r.kind}</strong> · {time(r.storedAt)}：<OpsMarkdown text={r.summary}/>
+     </div>)}
+    </OpsDisclosure>}
+    {(publications.length>0||allReceipts.length>0)&&<OpsDisclosure title={`回执与产出文件（${allReceipts.length} 条）`}>
+     <ReceiptItems b={current} read={receipts} rows={allReceipts} version={receiptVersion} emptyText="暂无产出或回执。" showWorkspaceFallback={false}/>
+    </OpsDisclosure>}
+    {b.locateActivity&&<div className="cluskit-dock-actions">
+     <Button size="sm" variant="ghost" onClick={b.locateActivity}>在全局轨迹中查看全部 ›</Button>
+    </div>}
+   </OpsDisclosure>
+  </section>
  </div>
 }
 

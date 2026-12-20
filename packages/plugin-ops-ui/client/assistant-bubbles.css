@@ -90,11 +90,16 @@
 .cluskit-bubble-actions {
   --cluskit-action-size: calc(28px + var(--dsh-content-font-delta,0px));
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  height: var(--cluskit-action-size);
-  gap: 2px;
+  min-height: var(--cluskit-action-size);
+  height: auto;
+  gap: 4px 2px;
   padding-inline-start: 2px;
   line-height: calc(24px + var(--dsh-content-font-delta,0px));
+}
+.cluskit-bubble-actions > .cluskit-bubble-sep {
+  margin-inline-start: auto;
 }
 .cluskit-bubble-actions .cluskit-bubble-action-btn {
   height: 22px;

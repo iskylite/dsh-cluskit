@@ -356,8 +356,8 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
  </>
 }
 
-function DiscoveryReceiptSummary({view,sessionId,call,onOffered}:{
- view:CardView;sessionId:string;call?:Call|undefined;onOffered?:(()=>void)|undefined
+function DiscoveryReceiptSummary({view,sessionId,call,onOffered,onViewDetail}:{
+ view:CardView;sessionId:string;call?:Call|undefined;onOffered?:(()=>void)|undefined;onViewDetail?:(()=>void)|undefined
 }){
  const rows=arr(view.facts.candidates)
  const r=obj(view.facts.receipt)
@@ -403,9 +403,14 @@ function DiscoveryReceiptSummary({view,sessionId,call,onOffered}:{
   </div>}
   {receiptNote&&<p role="status">{receiptNote}</p>}
   <div className="cluskit-discovery-receipt-actions">
+   {onViewDetail&&<Button type="button" variant="outline" size="sm" onClick={onViewDetail}>查看详情</Button>}
    {pendingCount>0&&<Button type="button" variant="outline" size="sm" disabled={reopening} onClick={()=>{if(canContinue&&call&&batchId)void continueRemaining();else openLedger(sessionId)}}>继续处理剩余 {pendingCount} 台</Button>}
    <Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>查看资源台账</Button>
-   {admittedCount>0&&<Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>免调试入在役</Button>}
+   {admittedCount>0&&<Button type="button" variant="outline" size="sm" onClick={()=>{
+    const targetText=admittedNames.length?admittedNames.join('、'):`已纳管的 ${admittedCount} 台设备`
+    window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请对刚纳管的 ${targetText} 发起免调试直入在役检查（NHC 核验通过后直入在役）`}}))
+    window.dispatchEvent(new CustomEvent('cluskit-ui:reveal-conversation',{detail:sessionId}))
+   }}>免调试入在役</Button>}
    {admittedCount>0&&<Button type="button" variant="primary" size="sm" onClick={startFullFlow}>发起完整上线流 ›</Button>}
   </div>
  </div>
@@ -837,16 +842,17 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
   <DiscoveryTierTable rows={rows} openReview={openReview} ready={ready} pending={pending} selected={selected} onSelect={choose}
    onInspect={()=>{if(!openLedger(sessionId))open(source)}} deferReceipt={receiptObj.defer===true} receiptMode={Boolean(view.facts.receipt)}/>
   {openReview&&<p className="cluskit-discovery-hint">按「主板 SN → 主板 UUID → 首物理以太网永久 MAC」三梯队逐级判定唯一标识；满足任一梯队即可直接纳管进入「待调试」。</p>}
-  <DiscoveryReceiptSummary view={view} sessionId={sessionId} call={call} onOffered={()=>reload(n=>n+1)}/>
+  <DiscoveryReceiptSummary view={view} sessionId={sessionId} call={call} onOffered={()=>reload(n=>n+1)}
+   onViewDetail={view.state==='settled'?()=>{if(!open(source))feedback('暂时无法查看详情。')}:undefined}/>
   {view.state==='expired'?<p role="status">原依据已变化，这张卡片已失效。请重新复核。</p>:
    uncertain?<p role="status">未收到明确回执，不会重新发送。<Button type="button" variant="outline" size="sm" onClick={()=>reload(n=>n+1)}>核对原回执</Button></p>:
    notice?<p role="status">{notice}</p>:null}
-  <footer aria-busy={pending}>
+  {view.state!=='settled'&&<footer aria-busy={pending}>
    {openReview&&<span>已选 {selected.length} 台</span>}
    <span data-testid="cluskit-business-card"><Button size="sm" type="button" variant="outline" disabled={pending} onClick={()=>{if(!open(source))feedback('暂时无法查看详情。')}}>查看详情</Button></span>
    {openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
     <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
-  </footer>
+  </footer>}
   <Modal open={fullscreen} title={view.title} closeLabel="关闭" className="cluskit-business-modal cluskit-wide-modal" contentClassName="cluskit-business-modal-content" onClose={()=>setFullscreen(false)}>
    <div className="cluskit-discovery-surface">
     <DiscoveryTierTable rows={rows} openReview={openReview} ready={ready} pending={pending} selected={selected} onSelect={choose}

@@ -1,4 +1,4 @@
-import {useMemo,useState} from 'react'
+import {useId,useMemo,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import './bench-views.css'
@@ -103,6 +103,7 @@ export function MatrixHeatmapView({
  hslSummary,
  headerActions,
 }:MatrixHeatmapViewProps){
+ const uid=useId()
  const [rocmDir,setRocmDir]=useState<'all'|'uni'|'bi'>('all')
  const visible=useMemo(()=>{
   if(mode!=='rocm'||rocmDir==='all')return matrices
@@ -115,7 +116,7 @@ export function MatrixHeatmapView({
     <span className="ck-td-muted">Anchor 节点:</span>
     <SegmentedTabs size="sm" label="Anchor 切换" value={selectedAnchor??anchorOptions[0]!}
      onChange={v=>onAnchorChange?.(v)}
-     items={anchorOptions.map(a=>({id:'hm-tab-'+a,value:a,label:a,panelId:'hm-panel-'+a})) as [{id:string;value:string;label:string;panelId:string},...{id:string;value:string;label:string;panelId:string}[]]}/>
+     items={anchorOptions.map(a=>({id:`${uid}-hm-tab-${a}`,value:a,label:a,panelId:`${uid}-hm-panel-${a}`})) as [{id:string;value:string;label:string;panelId:string},...{id:string;value:string;label:string;panelId:string}[]]}/>
    </div>}
    {mode==='hsl'&&hslSummary&&<div className="ck-hm-summary" data-testid="hsl-summary-metrics">
     {([['D2RD',hslSummary.d2rd],['RD2D',hslSummary.rd2d],['H2RD',hslSummary.h2rd],['RD2H',hslSummary.rd2h]] as const).map(([k,v])=>(
@@ -127,9 +128,9 @@ export function MatrixHeatmapView({
    </div>}
    {mode==='rocm'&&<div className="ck-hm-toolbar">
     <SegmentedTabs size="sm" label="方向筛选" value={rocmDir} onChange={v=>setRocmDir(v as 'all'|'uni'|'bi')} items={[
-     {id:'ck-tab-'+String('all'),value:'all',label:`全部 (${matrices.length})`,panelId:'ck-panel-all'},
-     {id:'ck-tab-'+String('uni'),value:'uni',label:'单向 Uni',panelId:'ck-panel-uni'},
-     {id:'ck-tab-'+String('bi'),value:'bi',label:'双向 Bi',panelId:'ck-panel-bi'},
+     {id:`${uid}-tab-all`,value:'all',label:`全部 (${matrices.length})`,panelId:`${uid}-panel-all`},
+     {id:`${uid}-tab-uni`,value:'uni',label:'单向 Uni',panelId:`${uid}-panel-uni`},
+     {id:`${uid}-tab-bi`,value:'bi',label:'双向 Bi',panelId:`${uid}-panel-bi`},
     ]}/>
    </div>}
    {visible.length===0?<div className="ck-db-empty">暂无矩阵数据</div>:visible.map(m=><HeatmapTable key={m.id} matrix={m}/>)}

@@ -1,4 +1,4 @@
-import {useMemo,useState} from 'react'
+import {useId,useMemo,useState} from 'react'
 import {Button,SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import './domain-bodies.css'
@@ -35,6 +35,7 @@ const statusMeta:Record<DiscoveryCandidateRow['status'],{label:string;tone:'succ
  * - Optional POD distribution (collapses to 0px when no POD data)
  */
 export function DiscoveryBody({candidates,completed=false,onOpenNode}:DiscoveryBodyProps){
+ const uid=useId()
  const [filter,setFilter]=useState<'all'|DiscoveryCandidateRow['status']>('all')
  const [viewMode,setViewMode]=useState<'detail'|'summary'>(completed?'summary':'detail')
  const [page,setPage]=useState(1)
@@ -87,7 +88,7 @@ export function DiscoveryBody({candidates,completed=false,onOpenNode}:DiscoveryB
    title="发现候选清单"
    subtitle={filter==='all'?`共 ${filtered.length} 台`:`筛选：${statusMeta[filter].label} · ${filtered.length} 台`}
    headerActions={<SegmentedTabs size="sm" label="展示模式" value={viewMode} onChange={v=>setViewMode(v as 'detail'|'summary')}
-    items={[{id:'ck-tab-'+String('summary'),value:'summary',label:'摘要',panelId:'ck-panel-'+String('summary')},{id:'ck-tab-'+String('detail'),value:'detail',label:'详情',panelId:'ck-panel-'+String('detail')}]}/>}
+    items={[{id:`${uid}-tab-summary`,value:'summary',label:'摘要',panelId:`${uid}-panel-summary`},{id:`${uid}-tab-detail`,value:'detail',label:'详情',panelId:`${uid}-panel-detail`}]}/>}
    {...(viewMode==='detail'?{pagination:{page:safePage,totalPages,totalItems:filtered.length,pageSize:PAGE_SIZE,onPageChange:setPage}}:{})}
    testId="discovery-candidates-card">
    {viewMode==='summary'

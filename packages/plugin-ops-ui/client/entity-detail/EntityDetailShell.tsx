@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react'
+import {useId,useState,type ReactNode} from 'react'
 import {Button,SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import './entity-detail.css'
@@ -24,6 +24,8 @@ export interface EntityDetailShellProps {
  onClose?:()=>void
  headerActions?:ReactNode
  tabs:readonly EntityDetailTab[]
+ activeTab?:string
+ onTabChange?:(tabId:string)=>void
  summaryMetrics?:readonly {label:string;value:string;tone?:string}[]
 }
 
@@ -51,10 +53,15 @@ export function EntityDetailShell({
  onClose,
  headerActions,
  tabs,
+ activeTab,
+ onTabChange,
  summaryMetrics,
 }:EntityDetailShellProps){
- const [activeTab,setActiveTab]=useState(tabs[0]?.id??'')
- const current=tabs.find(t=>t.id===activeTab)??tabs[0]
+ const uid=useId()
+ const [innerTab,setInnerTab]=useState(tabs[0]?.id??'')
+ const selectedTabId=activeTab??innerTab
+ const current=tabs.find(t=>t.id===selectedTabId)??tabs[0]
+ const handleTabChange=(next:string)=>{if(onTabChange)onTabChange(next);else setInnerTab(next)}
 
  return <section className="ck-ed-shell" data-testid="entity-detail-shell" data-kind={kind}>
   <header className="ck-ed-header">
@@ -88,8 +95,8 @@ export function EntityDetailShell({
    </div>)}
   </div>}
   {tabs.length>0&&<div className="ck-ed-tabs">
-   <SegmentedTabs size="sm" label={`${kindLabel[kind]}详情标签`} value={current?.id??''} onChange={setActiveTab}
-    items={tabs.map(t=>({id:'ck-tab-'+String(t.id),value:t.id,label:t.label,panelId:'ed-panel-'+t.id})) as [{id:string;value:string;label:string;panelId:string},...{id:string;value:string;label:string;panelId:string}[]]}/>
+   <SegmentedTabs size="sm" label={`${kindLabel[kind]}详情标签`} value={current?.id??''} onChange={handleTabChange}
+    items={tabs.map(t=>({id:`${uid}-tab-${String(t.id)}`,value:t.id,label:t.label,panelId:`${uid}-panel-${t.id}`})) as [{id:string;value:string;label:string;panelId:string},...{id:string;value:string;label:string;panelId:string}[]]}/>
   </div>}
   <DomainCardFrame title={current?.label??'详情'} fullscreenEnabled={false} testId="entity-detail-body">
    {current?.content??<div className="ck-db-empty">暂无数据</div>}

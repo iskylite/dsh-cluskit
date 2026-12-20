@@ -1,4 +1,4 @@
-import {useMemo,useState} from 'react'
+import {useId,useMemo,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import './domain-bodies.css'
@@ -30,6 +30,7 @@ const groupLabel:Record<ConfigCheckItem['group'],string>={
  * - 4-way view switch: anomalies / all / firmware groups / by node
  */
 export function ConfigBody({items}:ConfigBodyProps){
+ const uid=useId()
  const [tab,setTab]=useState<'anomalies'|'all'|'firmware'|'byNode'>('anomalies')
  const [page,setPage]=useState(1)
  const pageSize=10
@@ -62,10 +63,10 @@ export function ConfigBody({items}:ConfigBodyProps){
 
  return <div className="ck-db-stack" data-testid="config-body">
   <SegmentedTabs size="sm" label="配置视图" value={tab} onChange={v=>{setTab(v as typeof tab);setPage(1)}} items={[
-   {id:'ck-tab-'+String('anomalies'),value:'anomalies',label:`异常 (${anomalies.length})`,panelId:'ck-panel-anomalies'},
-   {id:'ck-tab-'+String('all'),value:'all',label:`全表 (${items.length})`,panelId:'ck-panel-all'},
-   {id:'ck-tab-'+String('firmware'),value:'firmware',label:'固件分组',panelId:'ck-panel-firmware'},
-   {id:'ck-tab-'+String('byNode'),value:'byNode',label:'按节点',panelId:'ck-panel-byNode'},
+   {id:`${uid}-tab-anomalies`,value:'anomalies',label:`异常 (${anomalies.length})`,panelId:`${uid}-panel-anomalies`},
+   {id:`${uid}-tab-all`,value:'all',label:`全表 (${items.length})`,panelId:`${uid}-panel-all`},
+   {id:`${uid}-tab-firmware`,value:'firmware',label:'固件分组',panelId:`${uid}-panel-firmware`},
+   {id:`${uid}-tab-byNode`,value:'byNode',label:'按节点',panelId:`${uid}-panel-byNode`},
   ]}/>
   {(tab==='anomalies'||tab==='all')&&<DomainCardFrame
    title={tab==='anomalies'?'配置异常清单':'完整配置核对表'}

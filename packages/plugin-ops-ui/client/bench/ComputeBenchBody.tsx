@@ -1,5 +1,5 @@
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
-import {useState} from 'react'
+import {useEffect,useId,useRef,useState} from 'react'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
 import './bench-views.css'
@@ -47,7 +47,15 @@ export interface ComputeBenchBodyProps {
  * - Online MP HPL real-time CLUSKIT_HPL_PROGRESS bar curve + task_stream status (no removed MMP/group_size)
  */
 export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}:ComputeBenchBodyProps){
- const [tab,setTab]=useState<'hpl'|'stream'|'gemm'|'mp'>(hplMp?'mp':'hpl')
+ const uid=useId()
+ const userPicked=useRef(false)
+ const preferredTab:'hpl'|'stream'|'gemm'|'mp'=hplMp?'mp':hplSingle?'hpl':streamOps?.length?'stream':gemmRows?.length?'gemm':'hpl'
+ const [tab,setTab]=useState<'hpl'|'stream'|'gemm'|'mp'>(preferredTab)
+ useEffect(()=>{
+  if(userPicked.current)return
+  const hasCurrent=(tab==='mp'&&Boolean(hplMp))||(tab==='hpl'&&Boolean(hplSingle))||(tab==='stream'&&Boolean(streamOps?.length))||(tab==='gemm'&&Boolean(gemmRows?.length))
+  if(!hasCurrent&&preferredTab!==tab)setTab(preferredTab)
+ },[tab,preferredTab,hplMp,hplSingle,streamOps?.length,gemmRows?.length])
  const logBtn=<RawLogButton sources={rawLogs} title="算力基准原始日志（run.log）"/>
 
  // Check strict residual string equality across rounds
@@ -60,11 +68,11 @@ export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}
  const maxMp=Math.max(1,...(hplMp?.progress.map(p=>p.gflops)??[1]))
 
  return <div className="ck-bb-stack" data-testid="compute-bench-body">
-  <SegmentedTabs size="sm" label="算力基准视图" value={tab} onChange={v=>setTab(v as typeof tab)} items={[
-   {id:'ck-tab-'+String('hpl'),value:'hpl',label:'HPL 单机',panelId:'ck-panel-'+String('hpl')},
-   {id:'ck-tab-'+String('mp'),value:'mp',label:'HPL 联机',panelId:'ck-panel-'+String('mp')},
-   {id:'ck-tab-'+String('stream'),value:'stream',label:'STREAM (5)',panelId:'ck-panel-'+String('stream')},
-   {id:'ck-tab-'+String('gemm'),value:'gemm',label:'GEMM (7)',panelId:'ck-panel-'+String('gemm')},
+  <SegmentedTabs size="sm" label="算力基准视图" value={tab} onChange={v=>{userPicked.current=true;setTab(v as typeof tab)}} items={[
+   {id:`${uid}-tab-hpl`,value:'hpl',label:'HPL 单机',panelId:`${uid}-panel-hpl`},
+   {id:`${uid}-tab-mp`,value:'mp',label:'HPL 联机',panelId:`${uid}-panel-mp`},
+   {id:`${uid}-tab-stream`,value:'stream',label:'STREAM (5)',panelId:`${uid}-panel-stream`},
+   {id:`${uid}-tab-gemm`,value:'gemm',label:'GEMM (7)',panelId:`${uid}-panel-gemm`},
   ]}/>
   {tab==='hpl'&&<DomainCardFrame title="单机 HPL 基准" subtitle={hplSingle?.cardArg?`参数 ${hplSingle.cardArg}`:undefined} headerActions={logBtn} testId="compute-hpl-card">
    {!hplSingle?<div className="ck-db-empty">暂无单机 HPL 数据</div>:<>

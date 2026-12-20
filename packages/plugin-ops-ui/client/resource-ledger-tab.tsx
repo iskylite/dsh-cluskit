@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useState} from 'react'
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
  import {
   Button,Checkbox,IconChevronLeftOutlineRegular,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconDatabaseOutlineRegular,IconEditOutlineRegular,IconEyeOutlineRegular,IconFullscreenOutlineRegular,IconPlusOutlineRegular,
   IconRefreshOutlineRegular,IconSearchOutlineRegular,Input,Modal,SegmentedTabs,Tag,
@@ -117,8 +117,9 @@ function primaryHardwareTier(n:LedgerNodeRow){
  if(n.macs?.length)return {tier:'梯队 3 · 首物理 MAC',value:n.macs[0]!}
  return {tier:'缺少有效物理标识',value:'缺 SN / UUID / 物理 MAC'}
 }
+export type LedgerFocusRequest={objectRef?:string;query?:string;seq:number}
 /** 右侧栏「资源台账」（cluskit-resource-ledger · SVG 05）：统一资源台账全生命周期 + 单节点 4 子 Tab。 */
-export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:AbortSignal;sessionId:string};navigate?:(taskId:string,page:DockKind)=>void}){
+export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCall;signal:AbortSignal;sessionId:string};navigate?:(taskId:string,page:DockKind)=>void;focusRequest?:LedgerFocusRequest|null}){
  const [nodes,setNodes]=useState<LedgerNodeRow[]>([])
  const [topology,setTopology]=useState<TopologyEdgeRow[]>([])
  const [selected,setSelected]=useState<string>('')
@@ -168,6 +169,23 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
  },[b])
 
  useEffect(()=>{void load(selected||undefined)},[load,selected])
+ const appliedFocusSeq=useRef(0)
+ useEffect(()=>{
+  if(!focusRequest||focusRequest.seq===appliedFocusSeq.current)return
+  const raw=(focusRequest.objectRef??focusRequest.query??'').trim()
+  if(!raw){appliedFocusSeq.current=focusRequest.seq;return}
+  const clean=raw.replace(/^@/,'')
+  const match=nodes.find(n=>n.object_ref===raw||n.object_ref===clean||n.display_name.replace(/^@/,'')===clean)
+  if(match){
+   appliedFocusSeq.current=focusRequest.seq
+   setSelected(match.object_ref)
+   setSubTab('overview')
+  }else if(nodes.length>0){
+   appliedFocusSeq.current=focusRequest.seq
+   setSelected('')
+   setQuery(clean)
+  }
+ },[focusRequest,nodes])
  useEffect(()=>{
   const onRefresh=()=>void load(selected||undefined)
   window.addEventListener('cluskit-ui:dock-refresh',onRefresh)
@@ -208,10 +226,37 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
 
  useEffect(()=>{if(chosen)void loadBinding(chosen.object_ref,chosen.object_ref)},[chosen?.object_ref,loadBinding])
 
+ const derivedPods=useMemo<LedgerNodeRow[]>(()=>{
+  if(nodes.some(n=>n.kind==='pod'))return []
+  const byPod=new Map<string,LedgerNodeRow[]>()
+  for(const n of nodes){
+   if((n.kind??'node')!=='node')continue
+   const rawScope=(n.topology?.parent_name||n.cluster_scope||'').trim()
+   const isDefault=!rawScope||rawScope==='global'||rawScope==='default'||rawScope==='默认集群'
+   const podMatch=n.display_name.match(/^p(\d+)[cs]\d+/i)
+   const scope=isDefault?(podMatch?`POD${podMatch[1]}`:''):rawScope
+   if(!scope)continue
+   const list=byPod.get(scope)??[]
+   list.push(n)
+   byPod.set(scope,list)
+  }
+  return [...byPod.entries()].map(([name,members])=>({
+   object_ref:`pod:${name}`,
+   display_name:name,
+   kind:'pod',
+   cluster_scope:name,
+   lifecycle_state:members.some(m=>m.lifecycle_state==='in_service')?'in_service':(members[0]?.lifecycle_state??'pending_debug'),
+   health_state:members.some(m=>m.health_state==='unhealthy')?'unhealthy':(members[0]?.health_state??'unknown'),
+   serving:members.some(m=>m.serving==='serving')?'serving':'not_serving',
+   delivery:`含 ${members.length} 台节点`,
+   template_label:members.find(m=>m.template_label)?.template_label??null,
+  }))
+ },[nodes])
+ const allLedgerRows=useMemo(()=>derivedPods.length?[...nodes,...derivedPods]:nodes,[nodes,derivedPods])
  const visibleNodes=useMemo(()=>{
   const q=query.trim().toLowerCase()
   const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
-  return nodes.filter(n=>{
+  return allLedgerRows.filter(n=>{
    const kind=n.kind??'node'
    if(viewMode==='node'&&kind!=='node')return false
    if(viewMode==='pod'&&kind!=='pod')return false
@@ -224,14 +269,14 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
    const hay=[n.display_name,n.object_ref,n.inband_ip,n.outband_ip,n.serial,n.uuid,n.mac,...(n.macs??[]),n.cluster_scope,n.template_label].filter(Boolean).join(' ').toLowerCase()
    return hay.includes(q)
   }).sort((a,b)=>naturalCompare(a.display_name,b.display_name)||a.object_ref.localeCompare(b.object_ref))
- },[nodes,viewMode,statusFilter,missingFilter,query])
+ },[allLedgerRows,viewMode,statusFilter,missingFilter,query])
 
- const save=async(extra?:Partial<Record<'display_name'|'address'|'serial'|'uuid'|'mac'|'cluster_scope',string>>)=>{
+ const save=async(extra?:Partial<Record<'display_name'|'address'|'inband_ip'|'serial'|'uuid'|'mac'|'cluster_scope',string>>)=>{
   if(!chosen)return
   const sessionId=b.sessionId,objectRef=chosen.object_ref
   setBusy(true);setNotice('')
   try{
-   await b.call('cluskit.ui/saveLedgerNode',{sessionId,objectRef,manual_owner:owner,manual_note:note,display_name:extra?.display_name??editName,address:extra?.address??editAddress,serial:extra?.serial??editSerial,uuid:extra?.uuid??editUuid,mac:extra?.mac??editMac,cluster_scope:extra?.cluster_scope??editScope},b.signal)
+   await b.call('cluskit.ui/saveLedgerNode',{sessionId,objectRef,manual_owner:owner,manual_note:note,display_name:extra?.display_name??editName,address:extra?.address??editAddress,...(extra?.inband_ip!==undefined?{inband_ip:extra.inband_ip}:{}),serial:extra?.serial??editSerial,uuid:extra?.uuid??editUuid,mac:extra?.mac??editMac,cluster_scope:extra?.cluster_scope??editScope},b.signal)
    setNotice('已保存资产台账字段（手工录入已标记并记审计日志）。')
    setEditOpen(false)
    await load(objectRef)
@@ -375,9 +420,11 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
   return [header.join(','),...rows.map(n=>[n.display_name,n.cluster_scope,lifecycleZh(n.lifecycle_state),healthZh(n.health_state),n.inband_ip??'',n.outband_ip??'',n.cpu??'',fmtMemory(n.memory_kib),n.serial??'',n.uuid??'',(n.macs??[]).join(';'),n.template_label??''].map(esc).join(','))].join('\n')
  }
 
+ const isVirtualPod=useCallback((n:LedgerNodeRow)=>n.kind==='pod'&&n.object_ref.startsWith('pod:')&&!nodes.some(x=>x.object_ref===n.object_ref),[nodes])
+ const selectableNodes=useMemo(()=>visibleNodes.filter(n=>!isVirtualPod(n)),[visibleNodes,isVirtualPod])
  const nodeCount=nodes.filter(n=>(n.kind??'node')==='node').length
- const podCount=nodes.filter(n=>n.kind==='pod').length
- const allVisibleSelected=visibleNodes.length>0&&visibleNodes.every(n=>selectedIds.includes(n.object_ref))
+ const podCount=allLedgerRows.filter(n=>n.kind==='pod').length
+ const allVisibleSelected=selectableNodes.length>0&&selectableNodes.every(n=>selectedIds.includes(n.object_ref))
 
  const subActivities=useMemo(()=>{
   if(subTab==='operations')return activity.filter(a=>['config_observations','ops_operations','asset_transitions'].includes(a.source))
@@ -518,7 +565,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
         <tr>
          <th>
           <span className="cluskit-ledger-sticky-cell">
-           <span className="cluskit-ledger-check-only"><Checkbox label="全选" checked={allVisibleSelected} indeterminate={!allVisibleSelected&&visibleNodes.some(n=>selectedIds.includes(n.object_ref))} onChange={on=>setSelectedIds(on?[...new Set([...selectedIds,...visibleNodes.map(n=>n.object_ref)])]:selectedIds.filter(id=>!visibleNodes.some(n=>n.object_ref===id)))}/></span>
+           <span className="cluskit-ledger-check-only"><Checkbox label="全选" disabled={selectableNodes.length===0} checked={allVisibleSelected} indeterminate={!allVisibleSelected&&selectableNodes.some(n=>selectedIds.includes(n.object_ref))} onChange={on=>setSelectedIds(on?[...new Set([...selectedIds,...selectableNodes.map(n=>n.object_ref)])]:selectedIds.filter(id=>!selectableNodes.some(n=>n.object_ref===id)))}/></span>
            <span>节点 / POD</span>
           </span>
          </th>
@@ -533,11 +580,12 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
         {pagedNodes.map(n=>{
          const hw=primaryHardwareTier(n)
          const active=n.object_ref===selected
+         const virtualPod=isVirtualPod(n)
          const conflict=!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)
          return <tr key={n.object_ref} className={active?'is-selected':''}>
           <td className="cluskit-ledger-name-cell">
            <div className="cluskit-ledger-sticky-cell">
-            <span className="cluskit-ledger-check-only"><Checkbox label={'选择 '+n.display_name} checked={selectedIds.includes(n.object_ref)} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/></span>
+            <span className="cluskit-ledger-check-only"><Checkbox label={'选择 '+n.display_name} disabled={virtualPod} checked={!virtualPod&&selectedIds.includes(n.object_ref)} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/></span>
             <div>
              <strong>{n.display_name}</strong>
              <small>{n.topology?.parent_name||n.cluster_scope||'默认集群'}{n.manual_owner?` · ${n.manual_owner}`:''}</small>
@@ -566,23 +614,29 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
           </td>
           <td>
            <div>
-            <Button size="sm" variant="outline" className="cluskit-ledger-template-btn" disabled={busy} onClick={()=>setBindTarget(n.object_ref)}>
-             {n.template_label?`${n.template_label} ›`:'+ 绑定模板 ›'}
-            </Button>
+            {virtualPod
+             ?<span className="cluskit-ledger-cell-note">{n.template_label||'按成员节点管理'}</span>
+             :<Button size="sm" variant="outline" className="cluskit-ledger-template-btn" disabled={busy} onClick={()=>setBindTarget(n.object_ref)}>
+              {n.template_label?`${n.template_label} ›`:'+ 绑定模板 ›'}
+             </Button>}
             <small className="cluskit-ledger-cell-note">{n.sampled_at?`${formatShortTime(n.sampled_at)} 实测`:servingZh(n.serving)}</small>
            </div>
           </td>
           <td>
            <div className="cluskit-icon-bar">
-            <Button size="sm" variant="outline" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>{setSelected(n.object_ref);setSubTab('overview')}}>
-             <IconEyeOutlineRegular size={13}/>
-            </Button>
-            <Button size="sm" variant="outline" className="cluskit-icon-22" title="编辑字段" aria-label={'编辑 '+n.display_name} disabled={busy} onClick={()=>{setSelected(n.object_ref);setEditOpen(true)}}>
-             <IconEditOutlineRegular size={13}/>
-            </Button>
-            <Button size="sm" variant="outline" className="cluskit-icon-22" title="实时重采" aria-label={'重采 '+n.display_name} disabled={busy} onClick={()=>void singleGather(n.object_ref)}>
-             <IconRefreshOutlineRegular size={13}/>
-            </Button>
+            {virtualPod
+             ?<Button size="sm" variant="outline" onClick={()=>{setViewMode('node');setQuery(n.display_name);setSelected('')}}>查看成员节点</Button>
+             :<>
+              <Button size="sm" variant="outline" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>{setSelected(n.object_ref);setSubTab('overview')}}>
+               <IconEyeOutlineRegular size={13}/>
+              </Button>
+              <Button size="sm" variant="outline" className="cluskit-icon-22" title="编辑字段" aria-label={'编辑 '+n.display_name} disabled={busy} onClick={()=>{setSelected(n.object_ref);setEditOpen(true)}}>
+               <IconEditOutlineRegular size={13}/>
+              </Button>
+              <Button size="sm" variant="outline" className="cluskit-icon-22" title="实时重采" aria-label={'重采 '+n.display_name} disabled={busy} onClick={()=>void singleGather(n.object_ref)}>
+               <IconRefreshOutlineRegular size={13}/>
+              </Button>
+             </>}
            </div>
           </td>
          </tr>
@@ -661,6 +715,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
 
   {chosen&&<div data-testid="cluskit-ledger-detail">
    <EntityDetailShell
+    key={chosen.object_ref}
     kind={chosen.kind==='pod'?'pod':chosen.kind==='switch'?'switch':'node'}
     name={chosen.display_name}
     refId={chosen.object_ref}
@@ -668,9 +723,18 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
     statusTone={lifecycleTone(chosen.lifecycle_state)}
     subtitle={`健康：${healthZh(chosen.health_state)} · 模板：${chosen.template_label||'未绑定'}`}
     sshCommand={chosen.inband_ip?`ssh root@${chosen.inband_ip}`:`ssh ${chosen.display_name}`}
+    activeTab={subTab}
+    onTabChange={v=>setSubTab(v as DetailSubTab)}
     onOpenSshTerminal={(ref,cmd)=>{
-     window.dispatchEvent(new CustomEvent('cluskit-ui:terminal-open',{detail:{sessionId:b.sessionId,objectRef:ref,command:cmd},cancelable:true}))
-     setNotice(`已在终端发起 SSH：${cmd??ref}`)
+     const targetCmd=cmd??ref
+     const ev=new CustomEvent('cluskit-ui:terminal-open',{detail:{sessionId:b.sessionId,objectRef:ref,command:cmd},cancelable:true})
+     const handled=!window.dispatchEvent(ev)
+     if(handled){
+      setNotice(`已在终端发起 SSH：${targetCmd}`)
+     }else{
+      if(navigator.clipboard?.writeText)void navigator.clipboard.writeText(targetCmd).catch(()=>{})
+      setNotice(`宿主终端未接管 SSH，已复制命令：${targetCmd}`)
+     }
     }}
     onBack={()=>setSelected('')}
     onClose={()=>setSelected('')}
@@ -740,7 +804,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
       </OpsDisclosure>
      </>},
      {id:'operations',label:'操作与变更',content:<>{subActivities.length===0?<p className="cluskit-dock-info">暂无关联记录。</p>:<ul className="cluskit-dock-rows">{subActivities.map(a=><li key={a.source+':'+a.id}><div><strong>{a.summary}</strong><small>{sourceLabel[a.source]??a.source} · {formatShortTime(a.timestamp)}</small></div></li>)}</ul>}</>},
-     {id:'incident_bench',label:'故障与压测',content:<div className="ck-ed-footer-actions"><Button size="sm" variant="outline" onClick={locateTrajectory}>在轨迹中筛选 @{chosen.display_name.replace(/^@/,'')} ›</Button></div>},
+     {id:'incident_bench',label:'故障与压测',content:<><div className="ck-ed-footer-actions"><Button size="sm" variant="outline" onClick={locateTrajectory}>在轨迹中筛选 @{chosen.display_name.replace(/^@/,'')} ›</Button></div>{subActivities.length===0?<p className="cluskit-dock-info">暂无关联故障或压测记录。</p>:<ul className="cluskit-dock-rows">{subActivities.map(a=><li key={a.source+':'+a.id}><div><strong>{a.summary}</strong><small>{sourceLabel[a.source]??a.source} · {formatShortTime(a.timestamp)}</small></div></li>)}</ul>}</>},
      {id:'tasks',label:'任务与轨迹',content:<><div className="ck-ed-footer-actions"><Button size="sm" variant="outline" onClick={locateTrajectory}>在轨迹中筛选 @{chosen.display_name.replace(/^@/,'')} ›</Button></div>{subActivities.length===0?<p className="cluskit-dock-info">暂无关联任务。</p>:<ul className="cluskit-dock-rows">{subActivities.map(a=><li key={a.source+':'+a.id}><div><strong>{a.summary}</strong><small>{sourceLabel[a.source]??a.source} · {formatShortTime(a.timestamp)}</small></div>{a.source==='tasks'&&navigate&&<Button size="sm" variant="outline" onClick={()=>openTaskOrTrace(a)}>任务详情 <IconChevronRightOutlineRegular size={12}/></Button>}</li>)}</ul>}</>},
     ]}
    />

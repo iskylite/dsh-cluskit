@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useId,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
 import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
@@ -35,13 +35,14 @@ export interface RcclBodyProps {
  * - 2-card -> 10-node 40-card scaling wide table
  */
 export function RcclBody({sweepRows,scalingRows,rawLogs=[]}:RcclBodyProps){
+ const uid=useId()
  const [tab,setTab]=useState<'sweep'|'scaling'>('sweep')
  const logBtn=<RawLogButton sources={rawLogs} title="RCCL 集合通信原始日志（run.log）"/>
 
  return <div className="ck-bb-stack" data-testid="rccl-body">
   <SegmentedTabs size="sm" label="RCCL 视图" value={tab} onChange={v=>setTab(v as 'sweep'|'scaling')} items={[
-   {id:'ck-tab-'+String('sweep'),value:'sweep',label:`Size 扫频 (${sweepRows.length})`,panelId:'ck-panel-sweep'},
-   {id:'ck-tab-'+String('scaling'),value:'scaling',label:`梯度扩展 (${scalingRows.length})`,panelId:'ck-panel-scaling'},
+   {id:`${uid}-tab-sweep`,value:'sweep',label:`Size 扫频 (${sweepRows.length})`,panelId:`${uid}-panel-sweep`},
+   {id:`${uid}-tab-scaling`,value:'scaling',label:`梯度扩展 (${scalingRows.length})`,panelId:`${uid}-panel-scaling`},
   ]}/>
   {tab==='sweep'&&<DomainCardFrame title="RCCL Size 扫频结果" headerActions={logBtn} testId="rccl-sweep-card">
    <table className="ck-db-table">

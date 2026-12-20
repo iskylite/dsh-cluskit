@@ -156,7 +156,7 @@ export function evaluateAssistantPolicy(input: AssistantPolicyInput): AssistantP
       decision: 'confirm',
       hardRedline: true,
       requiresRiskCheckbox: true,
-      reason: input.reasonHint || '不可逆销毁操作需在同一审批卡内勾选风险确认。',
+      reason: input.reasonHint || '该操作属于高风险变更，请核对目标与影响范围后再决定是否允许执行。',
     }
   }
 

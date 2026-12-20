@@ -195,7 +195,7 @@ export function installMcpPlanning(ctx:Context,cards?:Cards){
    const next=ctx.cluskitDb.readTx(d=>d.prepare("SELECT * FROM mcp_business_notices WHERE session_id=? AND generation=? AND delivered_at IS NULL ORDER BY created_at,notice_id LIMIT 1").get(agent.id,g))
    if(!next)continue
    const content=next.kind==='mapping'
-    ?'已授权的资产发现任务取得隔离回执。读取 leaseId='+next.reason+' 的原始数据并只生成候选，等用户复核。不要自行派发新扫描或修改资产。'
+    ?'已授权的资产发现任务取得隔离回执。请读取本次回执的原始数据并只生成候选，等用户复核。不要自行派发新扫描或修改资产。'
     :'发现计划 '+next.plan_id+' 待复核：'+(next.reason==='mcp_plan_schema_changed'?'工具已变化或消失':'连续调用失败')+'。请重新选择服务工具并提交草案。不要重发旧请求。'
    agent.followup(createUserMessage({source:{kind:'cluskit-plan-notice'},content:[{type:'text',text:content}]}))
    ctx.cluskitDb.writeTx(d=>d.prepare('UPDATE mcp_business_notices SET delivered_at=? WHERE notice_id=? AND delivered_at IS NULL').run(Date.now(),next.notice_id!))

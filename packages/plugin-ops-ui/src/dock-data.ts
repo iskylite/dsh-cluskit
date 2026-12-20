@@ -363,31 +363,39 @@ export class DockDataService{
     const osuPt2Pt:NonNullable<DockBenchProjection['osuPt2Pt']>=[]
     const ibPerf:NonNullable<DockBenchProjection['ibPerf']>=[]
     let routingTier:DockBenchProjection['routingTier']='L1'
+    let hplSingle:DockBenchProjection['hplSingle']|undefined
     try{
-     const resRows=run?tx.prepare('SELECT result_id,metrics_json,status FROM benchmark_results WHERE operation_id IN (SELECT operation_id FROM ops_operations WHERE task_id=?) LIMIT 32').all(q.taskId):[]
+     const resRows=tx.prepare('SELECT result_id,metrics_json,applicability FROM benchmark_results WHERE operation_id IN (SELECT operation_id FROM ops_operations WHERE task_id=?) LIMIT 32').all(q.taskId)
      for(const rr of resRows){
       const m=typeof rr.metrics_json==='string'?JSON.parse(rr.metrics_json) as Record<string,{value?:number;unit?:string}>:{}
       for(const [k,mv] of Object.entries(m)){
-       const val=typeof mv?.value==='number'?mv.value:Number(mv)
-       if(!Number.isFinite(val))continue
+       const rawVal=typeof mv?.value==='number'?mv.value:Number(mv)
+       if(!Number.isFinite(rawVal))continue
+       const unit=typeof mv?.unit==='string'?mv.unit:''
        if(/^(copy|scale|add|triad|fill)/i.test(k)){
         const op=(k[0]!.toUpperCase()+k.slice(1).toLowerCase()) as 'Copy'|'Scale'|'Add'|'Triad'|'Fill'
-        if(['Copy','Scale','Add','Triad','Fill'].includes(op))streamOps.push({operator:op,bwGBs:val,passed:rr.status!=='failed'})
+        const bwGBs=/mb\/s/i.test(unit)?rawVal/1000:rawVal
+        if(['Copy','Scale','Add','Triad','Fill'].includes(op)&&!streamOps.some(s=>s.operator===op))streamOps.push({operator:op,bwGBs,passed:rr.applicability==='current'})
+       }else if(/^(fp64|fp32|tf32|fp16|bf16|fp8|int8)/i.test(k)){
+        const precision=k.slice(0,k.match(/^(fp64|fp32|tf32|fp16|bf16|fp8|int8)/i)![0].length).toUpperCase() as 'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8'
+        const tflops=/gflop/i.test(unit)?rawVal/1000:rawVal
+        if(!gemmRows.some(g=>g.precision===precision))gemmRows.push({precision,tflops,passed:rr.applicability==='current'})
        }
       }
      }
-     const runIds=tx.prepare('SELECT execution_session_id FROM task_runs WHERE task_id=? ORDER BY created_at DESC LIMIT 4').all(q.taskId).map(x=>String(x.execution_session_id)).filter(Boolean)
+     const runIds=tx.prepare('SELECT execution_session_id FROM run_assignments WHERE task_id=? ORDER BY claimed_at DESC LIMIT 4').all(q.taskId).map(x=>String(x.execution_session_id)).filter(Boolean)
      if(runIds.length){
       const ph=runIds.map(()=>'?').join(',')
-      const calls=tx.prepare(`SELECT call_id,tool_name,result_summary,status FROM mcp_connection_calls WHERE session_id IN (${ph}) ORDER BY rowid DESC LIMIT 16`).all(...runIds)
+      const calls=tx.prepare(`SELECT call_id,tool_name,preview_text,archive_rel_path,truncated,status FROM mcp_connection_calls WHERE session_id IN (${ph}) ORDER BY rowid DESC LIMIT 16`).all(...runIds)
       for(const c of calls){
        const tn=String(c.tool_name??'')
        if(/skill_/i.test(tn))routingTier='L2'
-       const sum=typeof c.result_summary==='string'?c.result_summary:''
+       const sum=typeof c.preview_text==='string'?c.preview_text:''
        if(sum&&(/bench|stream|rccl|hsl|osu|rocm|runc|hpl|gemm|hy-smi/i.test(tn)||sum.length>20)){
         rawLogs.push({id:String(c.call_id),label:`${tn||'call'} (${String(c.status??'ok')})`,content:sum.slice(0,4000)})
        }
-       // Best-effort extraction of STREAM / RCCL / HSL structured JSON from result summaries
+       const callOk=String(c.status??'ok')!=='failed'&&String(c.status??'ok')!=='error'
+       // Best-effort extraction of STREAM / GEMM / HPL / RCCL / OSU / IBPerf / HSL structured JSON from result summaries
        if(sum.trim().startsWith('{')||sum.trim().startsWith('[')){
         try{
          const j=JSON.parse(sum) as Record<string,unknown>
@@ -402,12 +410,56 @@ export class DockDataService{
           const values=(details.UnidirectionalMatrix as unknown[]).map(row=>Array.isArray(row)?row.map(Number):[])
           if(headers.length&&values.length)hslMatrices.push({id:`hsl-uni-${String(c.call_id)}`,label:'HSL 单向带宽 (Uni)',headers,values,unit:'GB/s',direction:'fwd'})
          }
+         for(const [k,v] of Object.entries(details)){
+          const mOp=k.match(/^(copy|scale|add|triad|fill)(?:_?(?:bw|bandwidth|gbps|mbs|rate))?$/i)
+          if(mOp){
+           const n=typeof v==='number'?v:(v&&typeof v==='object'&&typeof (v as {value?:unknown}).value==='number'?(v as {value:number}).value:Number(v))
+           const op=(mOp[1]![0]!.toUpperCase()+mOp[1]!.slice(1).toLowerCase()) as 'Copy'|'Scale'|'Add'|'Triad'|'Fill'
+           if(Number.isFinite(n)&&!streamOps.some(s=>s.operator===op))streamOps.push({operator:op,bwGBs:/mbs/i.test(k)?n/1000:n,passed:callOk})
+          }
+          const mGemm=k.match(/^(fp64|fp32|tf32|fp16|bf16|fp8|int8)(?:_?tflops?)?$/i)
+          if(mGemm){
+           const n=typeof v==='number'?v:Number(v)
+           const precision=mGemm[1]!.toUpperCase() as 'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8'
+           if(Number.isFinite(n)&&!gemmRows.some(g=>g.precision===precision))gemmRows.push({precision,tflops:n,passed:callOk})
+          }
+         }
+         if(Array.isArray(details.results)){
+          for(const item of details.results as unknown[]){
+           if(!item||typeof item!=='object')continue
+           const row=item as Record<string,unknown>
+           if(typeof row.size!=='undefined'&&(typeof row.bus_bw==='number'||typeof row.busBw==='number')){
+            const alg=Number(row.alg_bw??row.algBw??0),bus=Number(row.bus_bw??row.busBw??0)
+            if(Number.isFinite(bus))rcclSweep.push({size:String(row.size),algBw:Number.isFinite(alg)?alg:0,busBw:bus,...(Number.isFinite(Number(row.time_us??row.timeUs))?{timeUs:Number(row.time_us??row.timeUs)}:{})})
+           }else if(typeof row.size!=='undefined'&&(typeof row.latency_us==='number'||typeof row.latencyUs==='number'||typeof row.bw_mbs==='number'||typeof row.bwMBs==='number')){
+            osuPt2Pt.push({test:String(row.test??tn??'osu'),size:String(row.size),...(Number.isFinite(Number(row.latency_us??row.latencyUs))?{latencyUs:Number(row.latency_us??row.latencyUs)}:{}),...(Number.isFinite(Number(row.bw_mbs??row.bwMBs))?{bwMBs:Number(row.bw_mbs??row.bwMBs)}:{})})
+           }else if(typeof row.bw_gb==='number'||typeof row.bwGb==='number'){
+            const bwGb=Number(row.bw_gb??row.bwGb)
+            if(Number.isFinite(bwGb))ibPerf.push({tool:String(row.tool??tn??'ibperf'),pair:String(row.pair??target?.name??'—'),bwGb,status:callOk?'ok':'warn'})
+           }
+          }
+         }
+         const hplVal=Number(details.gflops??details.Gflops??details.finalGflops??NaN)
+         if(Number.isFinite(hplVal)&&hplVal>0&&!hplSingle&&/hpl/i.test(tn+titleStr)){
+          hplSingle={finalGflops:hplVal,unit:String(details.unit??'Gflop/s'),rounds:[{round:1,node:target?.name??'node',gflops:hplVal,residualText:String(details.residual??'—'),passed:callOk}]}
+         }
         }catch{}
+       }
+       // Plain-text fallback for STREAM / HPL summary lines
+       if(sum&&!streamOps.length&&/stream/i.test(tn+titleStr+sum)){
+        for(const op of ['Copy','Scale','Add','Triad','Fill'] as const){
+         const m=sum.match(new RegExp(`\\b${op}\\b\\s*[:=]?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(GB\\/s|MB\\/s)?`,'i'))
+         if(m){
+          const val=Number(m[1])
+          if(Number.isFinite(val))streamOps.push({operator:op,bwGBs:/mb\/s/i.test(m[2]??'')?val/1000:val,passed:callOk})
+         }
+        }
        }
       }
      }
     }catch{}
     return {mode,hasBaseline,routingTier,
+     ...(hplSingle?{hplSingle}:{}),
      ...(streamOps.length?{streamOps}:{}),
      ...(gemmRows.length?{gemmRows}:{}),
      ...(rcclSweep.length?{rcclSweep}:{}),

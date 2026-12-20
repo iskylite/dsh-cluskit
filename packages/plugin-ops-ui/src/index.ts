@@ -900,7 +900,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const q=fields(input,'sessionId','taskId','batchId','mode','requestKey')
   const sessionId=id(q.sessionId),taskId=id(q.taskId),batchId=id(q.batchId),mode=id(q.mode),requestKey=id(q.requestKey)
   if(mode!=='admit_ready'&&mode!=='defer')fail('invalid_ops_ui_request')
-  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx);if(!tx.prepare('SELECT 1 FROM tasks WHERE task_id=? AND assistant_id=?').get(taskId,sessionId))fail('task_not_found')})
+  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx);if(!tx.prepare('SELECT 1 FROM tasks WHERE id=? AND session_id=?').get(taskId,sessionId))fail('task_not_found')})
   const ledger=this.ctx.cluskitLedger??fail('discovery_ledger_unavailable')
   const batch=ledger.identity.previewBatch(batchId)
   const candidateIds=batch.items

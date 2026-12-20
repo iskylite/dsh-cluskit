@@ -24,11 +24,12 @@
  gap: 8px;
  align-items: center;
  min-height: 40px;
+ border-bottom: 0.5px solid var(--dsw-alias-border-l2);
  color: var(--dsw-alias-label-tertiary);
  font-size: 12px;
 }
 .cluskit-trajectory-meta > :last-child { text-align: end; }
-.cluskit-trajectory-events { list-style: none; margin: 0; padding: 0; }
+.cluskit-trajectory-events { list-style: none; margin: 0; padding: 6px 0 0; }
 .cluskit-trajectory-meta button { color:var(--dsw-alias-state-business-primary); }
 .cluskit-trajectory-marker {
  display:grid; place-items:center; justify-self:center;
@@ -42,7 +43,7 @@
 .cluskit-trajectory-events li:last-child::before { bottom:50%; }
 .cluskit-trajectory-events li {
  position:relative;
- scroll-margin-block-start: var(--activity-toolbar-height,100px);
+ scroll-margin-block-start: calc(var(--activity-toolbar-height,60px) + var(--activity-meta-height,40px) + 6px);
  scroll-margin-block-end: calc(var(--dsh-composer-height,120px) + 48px);
 }
 .cluskit-trajectory-events .cluskit-trajectory-row {

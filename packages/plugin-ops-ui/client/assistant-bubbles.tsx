@@ -708,7 +708,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
      onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>Worker 投影</Button>}
     {delivery?.inherited?.targetRefs?.length?<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
      icon={<IconDatabaseOutlineRegular size={14}/>}
-     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>资源台账</Button>:null}
+     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId},cancelable:true}))}>资源台账</Button>:null}
     {quoteSessionId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-quote-btn" data-testid="cluskit-quote-reply-btn" data-active={quoted||undefined}
      icon={<IconQuoteOutlineRegular size={14}/>}
      onClick={()=>{setQuoted(true);quoteAssistantReply(quoteSessionId,{

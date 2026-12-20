@@ -19,7 +19,7 @@ const tone:Partial<Record<ActivityStatus,TagTone>>={
  failed:'danger',unknown:'warning',waiting:'warning',partial:'warning',verified:'success',completed:'success',
  running:'info',dispatched:'info',proposed:'info',
 }
-export function EventSummary({item}:{item:Entry}){
+export function EventSummary({item,hideHeader=false}:{item:Entry;hideHeader?:boolean}){
  // V2 Patch 2 (AC94): Disposition copy reflects real taskId and event type accurately.
  const disposition=item.status==='observed'?'仅记录，未下发操作':
   item.taskId?(item.module==='worker'?'已归属任务执行':'已关联任务记录'):
@@ -29,13 +29,13 @@ export function EventSummary({item}:{item:Entry}){
  const shortDetails=item.details?.filter(r=>!isCodeLike(r.value))??[]
  const blockDetails=item.details?.filter(r=>isCodeLike(r.value))??[]
  return <div className="cluskit-dock-event">
-  <header className="cluskit-dock-heading cluskit-dock-heading-split">
+  {!hideHeader&&<header className="cluskit-dock-heading cluskit-dock-heading-split">
    <div className="cluskit-dock-heading-main">
     <h2>{item.title}</h2>
     <small>{activitySourceLabels[item.source]} · {activityStamp(item.at)} · {activityZone()}</small>
    </div>
    <Tag tone={tone[item.status]??'neutral'}>{activityStatusLabels[item.status]}</Tag>
-  </header>
+  </header>}
   <section className="cluskit-dock-box">
    <header><h3>事件详情</h3></header>
    <dl className="cluskit-dock-fields">
@@ -299,7 +299,8 @@ function ActivityStream(props:StreamProps){
   }
   rail.addEventListener('focusin',focusRow)
   const resize=new ResizeObserver(()=>{
-   element.style.setProperty('--activity-toolbar-height',toolbar.getBoundingClientRect().height+'px')
+   element.style.setProperty('--activity-toolbar-height',Math.floor(toolbar.getBoundingClientRect().height)+'px')
+   if(meta)element.style.setProperty('--activity-meta-height',Math.ceil(meta.getBoundingClientRect().height)+'px')
    adjust()
   })
   for(const node of [rail,host,toolbar,meta,composer])if(node)resize.observe(node)

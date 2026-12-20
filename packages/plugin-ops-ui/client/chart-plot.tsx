@@ -77,28 +77,30 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
   const inRange=range?rows.filter(r=>r.x>=range.lo&&r.x<=range.hi):rows
   const step=table?24:128,page=Math.max(0,Math.min(Math.ceil(inRange.length/step)-1,Math.floor(offset/step))),start=page*step
   const pageRows=inRange.slice(start,start+step)
-  const selected=rows.find(r=>r.key===inspect),sel=selected??pageRows[0]
+  const selected=inRange.find(r=>r.key===inspect)??rows.find(r=>r.key===inspect),sel=selected??pageRows[0]
   const formattedX=(n:number)=>m.timeAxis?new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):m.xUnit&&ux?axisNumber(convertUnit(n,m.xUnit,ux)??n):axisNumber(n)
   const valueAt=(row:typeof rows[number],i:number)=>convertUnit(row.values[i]??null,m.series[i]!.unit??m.unit,uy)
   const baselineValue=baseline&&Number.isFinite(baseline.value)&&baseline.value>0?(convertUnit(baseline.value,baseline.unit??m.unit,uy)??null):null
-  const baselineText=baselineValue===null?'':(baseline?.label?.startsWith('验收基线')?baseline.label:'验收基线 '+axisNumber(baselineValue)+' '+uy)
+  const baselineText=baselineValue===null?'':(baseline?.label?.startsWith('验收基线')&&uy===(baseline.unit??m.unit)?baseline.label:'验收基线 '+axisNumber(baselineValue)+' '+uy)
   const data=pageRows.map((r,i)=>Object.assign({x:r.x,category:i,name:r.label,key:r.key},Object.fromEntries(visible.map(j=>['s'+j,valueAt(r,j)]))))
   const ys=pageRows.flatMap(row=>visible.flatMap(i=>{const v=valueAt(row,i);return v===null?[]:[v]}))
+  const rangeYs=inRange.flatMap(row=>visible.flatMap(i=>{const v=valueAt(row,i);return v===null?[]:[v]}))
   const min=ys.length?Math.min(...ys,...baselineValue===null?[]:[baselineValue]):0,max=ys.length?Math.max(...ys,...baselineValue===null?[]:[baselineValue]):1
   const pad=(max-min)*.06||Math.abs(max)*.05||1
+  const topPad=baselineValue!==null&&baselineValue>=max*.85?((max-min)*.14||Math.abs(max)*.14||1):pad
   const domain:[number,number]=m.kind==='bar'?[Math.min(min,0),Math.max(max,max===min&&max===0?1:0)]:
-    [min===0&&max>=0?0:Number.isFinite(min-pad)?min-pad:min,Number.isFinite(max+pad)?max+pad:max]
+    [min===0&&max>=0?0:Number.isFinite(min-pad)?min-pad:min,Number.isFinite(max+topPad)?max+topPad:max]
   const known=inRange.some(r=>visible.some(i=>valueAt(r,i)!==null)),xName=m.xLabel+(ux?'（'+ux+'）':'')
   const percentileBand=useMemo(()=>{
-    if(m.series.length<=16||!ys.length)return null
-    const sorted=[...ys].sort((a,b)=>a-b)
+    if(m.series.length<=16||!rangeYs.length)return null
+    const sorted=[...rangeYs].sort((a,b)=>a-b)
     const pct=(p:number)=>sorted[Math.min(sorted.length-1,Math.max(0,Math.floor((sorted.length-1)*p)))]!
     return {min:sorted[0]!,p50:pct(0.5),p95:pct(0.95),max:sorted.at(-1)!,count:sorted.length}
-  },[m.series.length,ys])
+  },[m.series.length,rangeYs])
   const tick={fill:'var(--muted)',fontSize:11}
   function zoom(){
-    if(inRange.length<2||!sel)return
-    const mid=Math.max(0,inRange.indexOf(sel)),length=Math.max(1,Math.ceil(inRange.length/2))
+    if(inRange.length<3||!sel)return
+    const mid=Math.max(0,inRange.indexOf(sel)),length=Math.max(2,Math.ceil(inRange.length/2))
     const a=Math.max(0,Math.min(inRange.length-length,mid-Math.floor(length/2)))
     setRange({lo:inRange[a]!.x,hi:inRange[a+length-1]!.x});setOffset(0)
   }
@@ -111,12 +113,12 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
       ])}>导出当前 CSV</Button></ChartHeader>
     <div className="cluskit-chart-tools cluskit-chart-controls"><span className="cluskit-chart-axis-summary">{xName} · {m.yLabel}（{uy}）</span>
       {m.xUnit&&<Units label="横轴单位" base={m.xUnit} active={ux} select={setXUnit}/>}
-      {rows.length>1&&m.xType==='number'&&<><Button variant="outline" size="sm" onClick={zoom} disabled={inRange.length<2}>放大选点附近</Button>
+      {rows.length>1&&m.xType==='number'&&<><Button variant="outline" size="sm" onClick={zoom} disabled={inRange.length<3}>放大选点附近</Button>
         {range&&<><span>范围 {formattedX(range.lo)} 至 {formattedX(range.hi)} {ux}</span><Button variant="outline" size="sm" onClick={()=>{setRange(undefined);setOffset(0)}}>重置范围</Button></>}</>}
     </div>
     {(m.series.length>1||baselineValue!==null)&&<div className="cluskit-chart-legend" role="group" aria-label="显示数据系列">{m.series.map((s,i)=><Button key={s.label} variant="outline" size="sm" aria-pressed={!hidden.has(s.label)}
       onClick={()=>setHidden(old=>{const next=new Set(old);if(next.has(s.label))next.delete(s.label);else next.add(s.label);return next})}>
-      <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}
+      <i aria-hidden="true" style={{borderColor:colors[i%colors.length]!,borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}
       {baselineValue!==null&&<span className="cluskit-chart-legend-baseline"><i aria-hidden="true" style={{borderColor:'#15803D',borderTopStyle:'dashed'}}/>验收阈值</span>}</div>}
     {percentileBand&&<div className="cluskit-chart-tools cluskit-chart-controls" role="status" aria-label="大集群分位统计">
       <span>分位带（{m.series.length} 条系列 · {percentileBand.count} 采样点）</span>
@@ -147,10 +149,10 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
           {baselineValue!==null&&<AcceptanceReferenceLine y={baselineValue} stroke="#15803D" strokeWidth={1.5} strokeDasharray="6 4" ifOverflow="extendDomain"
             label={{value:baselineText,position:'insideTopRight',fill:'#15803D',fontSize:11,fontWeight:600}}/>}
           {visible.map(i=>{
-            const s=m.series[i]!,props={dataKey:'s'+i,name:s.label,isAnimationActive:false}
-            if(m.kind==='bar')return <Bar key={s.label} {...props} fill={colors[i]!} {...(m.stacked?{stackId:'faults'}:{radius:[3,3,0,0] as [number,number,number,number]})} maxBarSize={46}/>
-            if(m.kind==='scatter')return <Scatter key={s.label} {...props} fill={colors[i]!}/>
-            return <Line key={s.label} {...props} type="linear" connectNulls={false} stroke={colors[i]!} strokeWidth={2} {...(i%2?{strokeDasharray:'5 3'}:{})} dot={pageRows.length<80?{r:2,strokeWidth:1}:false} activeDot={{r:4}}/>
+            const s=m.series[i]!,color=colors[i%colors.length]!,props={dataKey:'s'+i,name:s.label,isAnimationActive:false}
+            if(m.kind==='bar')return <Bar key={s.label} {...props} fill={color} {...(m.stacked?{stackId:'faults'}:{radius:[3,3,0,0] as [number,number,number,number]})} maxBarSize={46}/>
+            if(m.kind==='scatter')return <Scatter key={s.label} {...props} fill={color}/>
+            return <Line key={s.label} {...props} type="linear" connectNulls={false} stroke={color} strokeWidth={2} {...(i%2?{strokeDasharray:'5 3'}:{})} dot={pageRows.length<80?{r:2,strokeWidth:1}:false} activeDot={{r:4}}/>
           })}
         </ComposedChart></ResponsiveContainer></div>}
     {rows.length>1&&<OpsDisclosure className="cluskit-chart-inspect" title="查看采样点">

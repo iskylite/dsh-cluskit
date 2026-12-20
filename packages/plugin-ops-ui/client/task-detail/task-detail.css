@@ -159,15 +159,15 @@
 .ck-td-focus.is-pending_approval,
 .ck-td-focus.is-running_watchdog {
   border-color: #f59e0b;
-  background: #fffbeb;
+  background: color-mix(in srgb, #f59e0b 10%, var(--dsw-alias-bg-layer-1, #fff));
 }
 .ck-td-focus.is-failed_diagnostic {
   border-color: #ef4444;
-  background: #fef2f2;
+  background: color-mix(in srgb, #ef4444 10%, var(--dsw-alias-bg-layer-1, #fff));
 }
 .ck-td-focus.is-pending_acceptance {
   border-color: #3b82f6;
-  background: #eff6ff;
+  background: color-mix(in srgb, #3b82f6 10%, var(--dsw-alias-bg-layer-1, #fff));
 }
 .ck-td-focus-body {
   max-height: 110px;

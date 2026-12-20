@@ -242,12 +242,13 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
   }
 
   async function handleExecuteReset() {
-    if (!resetAckConfirm || busy || !selectedResetScopes.length) return
+    const unsettled = state?.resetSummary?.unsettled ?? 0
+    if (!resetAckConfirm || (unsettled > 0 && !resetAckUnsettled) || busy || !selectedResetScopes.length) return
     setBusy(true); setError(''); setNotice('')
     try {
       await call<{ reset: boolean }>('executeReset', {
         confirmed: true,
-        force: resetAckUnsettled || true,
+        force: unsettled > 0 ? resetAckUnsettled : false,
         scopes: selectedResetScopes,
       })
       setShowResetModal(false)
@@ -389,10 +390,10 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           <Button size="sm" variant={sameScopeSet(selectedResetScopes, ALL_RESET_SCOPES) ? 'primary' : 'outline'} className={sameScopeSet(selectedResetScopes, ALL_RESET_SCOPES) ? 'is-active' : undefined}
             data-testid="cluskit-reset-preset-all" disabled={busy || !!resetPending}
             onClick={() => setSelectedResetScopes([...ALL_RESET_SCOPES])}>全选</Button>
-          <Button size="sm" variant={sameScopeSet(selectedResetScopes, PRESET_KEEP_MCP_POLICY) ? 'primary' : 'outline'}
+          <Button size="sm" variant={sameScopeSet(selectedResetScopes, PRESET_KEEP_MCP_POLICY) ? 'primary' : 'outline'} className={sameScopeSet(selectedResetScopes, PRESET_KEEP_MCP_POLICY) ? 'is-active' : undefined}
             data-testid="cluskit-reset-preset-keep-config" disabled={busy || !!resetPending}
             onClick={() => setSelectedResetScopes([...PRESET_KEEP_MCP_POLICY])}>保留 MCP 与策略</Button>
-          <Button size="sm" variant={sameScopeSet(selectedResetScopes, PRESET_CONVERSATIONS_ONLY) ? 'primary' : 'outline'}
+          <Button size="sm" variant={sameScopeSet(selectedResetScopes, PRESET_CONVERSATIONS_ONLY) ? 'primary' : 'outline'} className={sameScopeSet(selectedResetScopes, PRESET_CONVERSATIONS_ONLY) ? 'is-active' : undefined}
             data-testid="cluskit-reset-preset-conversations" disabled={busy || !!resetPending}
             onClick={() => setSelectedResetScopes([...PRESET_CONVERSATIONS_ONLY])}>仅清会话与轨迹</Button>
         </div>
@@ -402,7 +403,12 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           const checked = selectedResetScopes.includes(meta.key)
           const disabled = busy || !!resetPending
           return <div key={meta.key} data-testid={`cluskit-reset-scope-${meta.key}`}
-            className={`cluskit-backup-scope-row ${checked ? 'is-clear' : 'is-keep'}${disabled ? ' is-disabled' : ''}`}>
+            className={`cluskit-backup-scope-row ${checked ? 'is-clear' : 'is-keep'}${disabled ? ' is-disabled' : ''}`}
+            onClick={e => {
+              if (disabled) return
+              if ((e.target as HTMLElement | null)?.closest('.cluskit-backup-scope-check')) return
+              setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, !checked))
+            }}>
             <span className="cluskit-backup-scope-check">
               <Checkbox className="cluskit-backup-check-icon" checked={checked} disabled={disabled} label={meta.label}
                 onChange={next => setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, next))} />
@@ -482,7 +488,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
     <Modal open={showResetModal} title="确认重置本地运维数据" closeLabel="关闭" onClose={() => { if (!busy) setShowResetModal(false) }}
       footer={<div className="cluskit-backup-modal-footer">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => setShowResetModal(false)}>取消</Button>
-        <Button size="sm" variant="primary" disabled={busy || !resetAckConfirm} data-testid="cluskit-reset-confirm-btn"
+        <Button size="sm" variant="primary" disabled={busy || !resetAckConfirm || (summary.unsettled > 0 && !resetAckUnsettled)} data-testid="cluskit-reset-confirm-btn"
           onClick={() => void handleExecuteReset()}>
           {busy ? '正在重置…' : '确认立即重置'}
         </Button>

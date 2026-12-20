@@ -20,8 +20,8 @@
   flex-direction: column;
   padding: 5px 7px;
   border-radius: 6px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
+  border: 1px solid var(--dsw-alias-border-l2, #e2e8f0);
   font-size: 11px;
 }
 .ck-hm-block {
@@ -48,18 +48,18 @@
 }
 .ck-hm-table th,
 .ck-hm-table td {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--dsw-alias-border-l2, #e2e8f0);
   padding: 3px 5px;
   text-align: center;
   white-space: nowrap;
 }
 .ck-hm-corner {
-  background: #f8fafc;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
   font-weight: 600;
 }
 .ck-hm-table th {
-  background: #f8fafc;
-  color: #334155;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
+  color: var(--dsw-alias-label-secondary, #334155);
   font-weight: 600;
 }
 .ck-hm-cell {

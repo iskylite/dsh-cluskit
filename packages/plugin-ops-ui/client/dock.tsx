@@ -15,7 +15,7 @@ import type {AssistantStore} from './model.ts'
 import {assistantOnly,UiCallError,waitForProjection} from './model.ts'
 import {DockChartPage,DockMatterPage,DockRevisionPage,DockTopologyPage,dockKinds,safeOutputPath,type DockBase,type DockCall,type DockKind} from './dock-pages.tsx'
 import {DockTraceDetailPage} from './trace-detail-tab.tsx'
-import {DockResourceLedgerPage} from './resource-ledger-tab.tsx'
+import {DockResourceLedgerPage,type LedgerFocusRequest} from './resource-ledger-tab.tsx'
 import {DockWorkerProjectionPage} from './worker-projection-tab.tsx'
 import {DockSkillEvalPage} from './skill-eval-tab.tsx'
 import {referenceTask} from './assistant-composer.tsx'
@@ -54,6 +54,7 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
 const detailEvent='cluskit-ui:task-detail', openEvent='cluskit-ui:dock-open'
 const locateEvent='cluskit-ui:task-locate'
 const locateActivityEvent='cluskit-ui:trajectory-locate'
+const ledgerFocusEvent='cluskit-ui:ledger-focus'
 const kinds=Object.keys(dockKinds) as DockKind[]
 const allTabTitles:Record<DockKind,string>={
  ...dockKinds,
@@ -116,6 +117,18 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  type Choice={intent:string;event:AssistantActivityEvent|null}
  let choice:Choice|null=null
  const currentChoice=()=>scope!==null&&scope===identity()?choice:null
+ let ledgerFocus:LedgerFocusRequest|null=null
+ let ledgerFocusSeq=0
+ const ledgerFocusObservers=new Set<()=>void>()
+ const watchLedgerFocus=(fn:()=>void)=>{ledgerFocusObservers.add(fn);return ()=>{ledgerFocusObservers.delete(fn)}}
+ const currentLedgerFocus=()=>ledgerFocus
+ const publishLedgerFocus=(req:{objectRef?:string;query?:string})=>{
+  const objectRef=typeof req.objectRef==='string'&&req.objectRef.trim()?req.objectRef.trim():undefined
+  const query=typeof req.query==='string'&&req.query.trim()?req.query.trim():undefined
+  if(!objectRef&&!query)return
+  ledgerFocus={...(objectRef?{objectRef}:{}),...(query?{query}:{}),seq:++ledgerFocusSeq}
+  for(const fn of ledgerFocusObservers)fn()
+ }
  const observers=new Set<()=>void>()
  const watch=(fn:()=>void)=>{observers.add(fn);return ()=>{observers.delete(fn)}}
  const publish=(next:Choice|null)=>{
@@ -159,6 +172,9 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   if(!(event instanceof CustomEvent))return
   const session=store.snapshot().current
   if(event.type===openEvent&&session&&identity()&&['cluskit-resource-ledger','cluskit-worker-projection','cluskit-skill-eval'].includes(event.detail?.kind)&&!event.detail?.taskId){
+   if(event.detail.kind==='cluskit-resource-ledger'&&typeof event.detail?.objectRef==='string'&&event.detail.objectRef.trim()){
+    publishLedgerFocus({objectRef:event.detail.objectRef})
+   }
    sidebar.openTabIn(session as SessionId,event.detail.kind)
    event.preventDefault()
    return
@@ -172,8 +188,15 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   if(open(target,kind as DockKind,callId))event.preventDefault()
  }
  ctx.effect(()=>{
-  window.addEventListener(detailEvent,bridge);window.addEventListener(openEvent,bridge)
-  return ()=>{window.removeEventListener(detailEvent,bridge);window.removeEventListener(openEvent,bridge);invoker=null}
+  const onLedgerFocus=(event:Event)=>{
+   if(!(event instanceof CustomEvent)||!event.detail||typeof event.detail!=='object')return
+   const d=event.detail as {sessionId?:string;objectRef?:string;query?:string}
+   const session=store.snapshot().current
+   if(d.sessionId&&session&&d.sessionId!==session)return
+   publishLedgerFocus(d)
+  }
+  window.addEventListener(detailEvent,bridge);window.addEventListener(openEvent,bridge);window.addEventListener(ledgerFocusEvent,onLedgerFocus)
+  return ()=>{window.removeEventListener(detailEvent,bridge);window.removeEventListener(openEvent,bridge);window.removeEventListener(ledgerFocusEvent,onLedgerFocus);invoker=null}
  },'Cluskit: native DockKit navigation')
  for(const kind of allKinds){
   ctx.effect(()=>registry.register({id:kind,kind,title:()=>allTabTitles[kind],keepMounted:false}),'Cluskit: right-side tab definition')
@@ -190,6 +213,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    const snapshot=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
    const session=useSyncExternalStore(mounted.subscribe,mounted.getSnapshot,mounted.getSnapshot)
    const selected=useSyncExternalStore(watch,currentChoice,currentChoice)
+   const focusRequest=useSyncExternalStore(watchLedgerFocus,currentLedgerFocus,currentLedgerFocus)
    const pending=resolve(params)
    const live=useCallback(()=>!!pending&&!tab.signal.aborted&&resolve(params)===pending,[pending,tab.signal])
    const scopedCall=useCallback<DockCall>(async<T,>(route:Parameters<DockCall>[0],request:object,signal?:AbortSignal)=>{
@@ -234,7 +258,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    if(kind==='cluskit-resource-ledger'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     if(!tab.visible||tab.signal.aborted)return null
     return <section ref={panel} tabIndex={-1} aria-label="资源台账" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
-     <DockResourceLedgerPage b={{call,signal:tab.signal,sessionId:session}} navigate={(taskId,page)=>open({sessionId:session,taskId},page)}/>
+     <DockResourceLedgerPage b={{call,signal:tab.signal,sessionId:session}} focusRequest={focusRequest} navigate={(taskId,page)=>open({sessionId:session,taskId},page)}/>
     </section>
    }
    if(kind==='cluskit-skill-eval'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
@@ -311,9 +335,12 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    // An unlinked record opens the event pane, not a task detail. The label is
    // presentation only and still follows the resolved navigation token.
    const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
+   const isGlobalTab=kind==='cluskit-resource-ledger'||kind==='cluskit-skill-eval'
    const title=kind==='cluskit-trace-detail'?'步骤详情':event?'步骤详情':allTabTitles[kind]
-   const shortId=taskItem?.code??(target?.taskId?target.taskId.slice(-6):'')
-   return <span title={target?title+' · '+(taskItem?.code?taskItem.code+' · ':'')+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
+   const shortId=isGlobalTab?'':(taskItem?.code??(target?.taskId?target.taskId.slice(-6):''))
+   const compactPrefix=kind==='cluskit-matter-detail'?'任务':kind==='cluskit-trace-detail'?'步骤':kind==='cluskit-worker-projection'?'投影':title
+   const label=shortId?`${compactPrefix} ${shortId}`:title
+   return <span title={!isGlobalTab&&target?title+' · '+(taskItem?.code?taskItem.code+' · ':'')+target.taskId:title}>{label}</span>
   }
   const workerTabChildren={'cluskit.worker.conversation':{kind:'single' as const,scope:'session' as const,inject:{openWorkspace:uiWorkspace?.openWorkspace??(async()=>{})}}}
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind,...(kind==='cluskit-worker-projection'?{children:workerTabChildren}:{})},Body as any)),'Cluskit: right-side tab body')

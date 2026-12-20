@@ -169,7 +169,7 @@
   padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
   border-radius: 8px;
-  background: #f8fafc;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -180,11 +180,6 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-.cluskit-backup-reset-presets button[aria-pressed="true"],
-.cluskit-backup-reset-presets .is-active {
-  background: var(--dsw-alias-label-primary, #111827);
-  color: #fff;
 }
 @container cluskit-backup (max-width: 520px) {
   .cluskit-backup .cluskit-backup-hero,
@@ -286,9 +281,9 @@
   line-height: 1.4;
 }
 .cluskit-backup-reset-presets button.is-active {
-  background: #eef4ff;
-  border-color: #2563eb;
-  color: #1d4ed8;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 12%, var(--dsw-alias-bg-layer-1, #fff));
+  border-color: var(--dsw-alias-state-business-primary, #2563eb);
+  color: var(--dsw-alias-state-business-primary, #1d4ed8);
   font-weight: 600;
 }
 .cluskit-backup-reset-presets button:disabled { opacity: .55; cursor: not-allowed; }

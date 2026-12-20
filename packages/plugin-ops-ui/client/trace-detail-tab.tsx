@@ -124,7 +124,18 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
   return ()=>{cancelled=true;ctrl.abort()}
  },[event,taskId,callId,sessionId,call,signal])
 
- useEffect(()=>{setActionNote('');setAiDiag(null);setAnalyzing(false);setAnalyzeError('')},[event?.id,resolved?.id])
+ useEffect(()=>{setActionNote('');setAiDiag(null);setAnalyzing(false);setAnalyzeError('');setArchiveBody(null);setArchiveBusy(false)},[event?.id,resolved?.id])
+
+ const [archiveBody,setArchiveBody]=useState<string|null>(null)
+ const [archiveUrl,setArchiveUrl]=useState<string|null>(null)
+ const [archiveBusy,setArchiveBusy]=useState(false)
+ useEffect(()=>{
+  if(!archiveBody){setArchiveUrl(null);return}
+  const blob=new Blob([archiveBody],{type:'application/json'})
+  const url=URL.createObjectURL(blob)
+  setArchiveUrl(url)
+  return ()=>{URL.revokeObjectURL(url)}
+ },[archiveBody])
 
  const selectedEvent=event??resolved
  const diagText=selectedEvent?buildDiagnosticText(selectedEvent):''
@@ -160,16 +171,6 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
  const archivedFlag=Boolean(raw.truncated)||raw.status==='partial'||rows.some(r=>/已归档|truncated/i.test(r.label+r.value))
  const hasRealLock=Boolean(lockText)
  const showEvidence=failed||isToolOrMcp||Boolean(inputText)||Boolean(stderrText)
- const [archiveBody,setArchiveBody]=useState<string|null>(null)
- const [archiveUrl,setArchiveUrl]=useState<string|null>(null)
- const [archiveBusy,setArchiveBusy]=useState(false)
- useEffect(()=>{
-  if(!archiveBody){setArchiveUrl(null);return}
-  const blob=new Blob([archiveBody],{type:'application/json'})
-  const url=URL.createObjectURL(blob)
-  setArchiveUrl(url)
-  return ()=>{URL.revokeObjectURL(url)}
- },[archiveBody])
  async function loadArchive(){
   if(archiveBusy||!callIdVal||!call)return
   setArchiveBusy(true)
@@ -330,7 +331,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
    {actionNote&&<p className="cluskit-trace-action-note" role="status">{actionNote}</p>}
   </section>}
 
-  <EventSummary item={showEvidence?{...active,details:Array.isArray((active as {details?:unknown}).details)?((active as {details:Array<{label:string;value:string}>}).details).filter(d=>!/^(脱敏入参|脱敏入参摘要|入参摘要|stderr)$/iu.test(String(d.label??'').trim())):(active as {details?:unknown}).details} as AssistantActivityEvent:active}/>
+  <EventSummary hideHeader item={showEvidence?{...active,details:Array.isArray((active as {details?:unknown}).details)?((active as {details:Array<{label:string;value:string}>}).details).filter(d=>!/^(脱敏入参|脱敏入参摘要|入参摘要|stderr)$/iu.test(String(d.label??'').trim())):(active as {details?:unknown}).details} as AssistantActivityEvent:active}/>
 
   {active.taskId&&<section className="cluskit-dock-box">
    <header><h3>上下游关联跳转</h3></header>
