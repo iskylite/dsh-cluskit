@@ -230,6 +230,9 @@ export class SettingsBackup {
     if (q.confirmed !== true) return fail('reset_confirmation_required')
     if (!this.store.rawDb) return fail('online_reset_unavailable')
     const scopes = normalizeResetScopes(q.scopes as readonly string[] | undefined)
+    if (scopes.includes('templates') && !scopes.includes('conversations')) {
+      return fail('reset_templates_require_conversations')
+    }
     const summary = executeOnlineReset(this.store.rawDb, pathText(this.home()), scopes, q.force !== false)
     return { reset: true, scopes, summary }
   }

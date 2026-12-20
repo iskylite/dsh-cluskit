@@ -133,6 +133,20 @@ export class OpsDatabase {
     if(migrateExisting)transact(this.#db,true,d=>migrate(d,false),true)
     this.#notify()
   }
+  /** Temporarily close the SQLite handle to replace/rebuild the DB file, then always reopen it. */
+  withClosedHandle<T>(fn:()=>T,migrateExisting=false):T{
+    if(this.#db.isTransaction)throw new Error('cannot close during active transaction')
+    try{this.#db.close()}catch{/* ignore close error */}
+    try{
+      return fn()
+    }finally{
+      this.#changeCount=undefined
+      this.#db=new DatabaseSync(this.#file)
+      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=4000')
+      if(migrateExisting)transact(this.#db,true,d=>migrate(d,false),true)
+      this.#notify()
+    }
+  }
   get filePath(){return this.#file}
   dataVersion(){return this.#db.prepare('PRAGMA data_version').get()!.data_version}
   close(){clearInterval(this.#peerTimer);this.#writeObservers.clear();this.#db.close()}

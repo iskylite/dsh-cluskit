@@ -1,11 +1,11 @@
 import {execFileSync} from 'node:child_process'
-import {createHash,randomUUID} from 'node:crypto'
-import {chmodSync,copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs'
+import {createHash,randomBytes,randomUUID} from 'node:crypto'
+import {chmodSync,copyFileSync,existsSync,lstatSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename,dirname,join,resolve} from 'node:path'
 import {OpsDatabase} from './db.ts'
 import {dependencies,readManifest,revoke,type Dependency,type Manifest} from './backup.ts'
-import {readResetSummaryIn,resetPluginData,type ResetDataSummary,type ResetScope} from './reset.ts'
+import {clearCluskitSessions,clearPendingReset,clearTargetedScopesInPlace,collectCluskitSessionIdsIn,normalizeResetScopes,readResetSummaryIn,rebuildOpsDbWithPreserved,resetPluginData,type ResetDataSummary,type ResetScope} from './reset.ts'
 import type {Entry} from './archive-files.ts'
 
 const sha256File=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex')
@@ -247,59 +247,55 @@ export function resolveSnapshotPath(home:string,name:string):string{
 
 /**
  * Online reset helper for Web / single-process mode:
- * Runs resetPluginData against the store directory after releasing the current handle, then reopens ops.db.
+ * Reuses the FK-safe and trigger-safe database rebuild and targeted-scope helpers from reset.ts,
+ * temporarily closing the active handle without touching live process lock files or backups/.
  */
 export function executeOnlineReset(db:OpsDatabase,home:string,scopes:readonly ResetScope[],force=true):ResetDataSummary{
-  const liveDb=join(home,'cluskit','ops.db')
-  const backup=exportHotArchive(db,home,undefined,'pre-reset')
-  void backup
-  // Close handle temporarily so resetPluginData can cleanly replace SQLite files
-  const full=scopes.length===5
-  if(full){
-    db.writeTx(d=>{
-      const tables=d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r=>String(r.name))
-      for(const t of tables){
-        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits'||t==='task_reason_specs')continue
-        try{d.exec(`DELETE FROM "${t.replaceAll('"','""')}"`)}catch{/* ignore FK order; cleared in second pass */}
-      }
-      for(const t of tables){
-        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits'||t==='task_reason_specs')continue
-        try{d.exec(`DELETE FROM "${t.replaceAll('"','""')}"`)}catch{/* ignore */}
-      }
-      d.prepare('UPDATE runtime_state SET recovery_generation=recovery_generation+1, recovery_quarantine=0 WHERE singleton=1').run()
-    })
-  }else{
-    db.writeTx(d=>{
-      if(scopes.includes('conversations')){
-        for(const t of ['run_results','run_inputs','runs','tasks','task_flows','task_flow_nodes','task_flow_edges','assistant_inputs','assistant_batches','rsi_context_selections','rsi_wire_attempts']){
-          try{d.exec(`DELETE FROM "${t}"`)}catch{/* optional table */}
-        }
-      }
-      if(scopes.includes('ledger')){
-        for(const t of ['ops_assets','asset_topology_relations','asset_debug_bindings','config_asset_template_choices','benchmark_runs','incidents']){
-          try{d.exec(`DELETE FROM "${t}"`)}catch{/* optional table */}
-        }
-      }
-      if(scopes.includes('templates')){
-        for(const t of ['benchmark_profiles','benchmark_profile_default','benchmark_profile_drafts','debug_bundle_templates','config_baseline_specs','skill_bundles','skill_bundle_files','memories']){
-          try{d.exec(`DELETE FROM "${t}"`)}catch{/* optional table */}
-        }
-      }
-      if(scopes.includes('mcp')){
-        for(const t of ['mcp_connection_calls','mcp_connection_tools','mcp_tool_components','mcp_tool_display','mcp_domain_classify_errors','mcp_connections']){
-          try{d.exec(`DELETE FROM "${t}"`)}catch{/* optional table */}
-        }
-      }
-      if(scopes.includes('policies')){
-        for(const t of ['model_routing_policy_revisions','model_routing_policies','assistant_schedules']){
-          try{d.exec(`DELETE FROM "${t}"`)}catch{/* optional table */}
-        }
-        try{d.exec("DELETE FROM assistant_settings WHERE key IN ('sensing','mcp_soft_nudge','backup_schedule','internal_ledger_tools','default_permission')")}catch{/* optional */}
-      }
-    })
+  const normalized=normalizeResetScopes(scopes)
+  if(normalized.includes('templates')&&!normalized.includes('conversations')){
+    throw Error('reset_templates_require_conversations')
   }
-  void force
-  db.reopen(liveDb,false)
+  const root=existsSync(home)?realpathSync(home):home
+  const cluskitDir=join(root,'cluskit')
+  const clearConversations=normalized.includes('conversations')
+  const clearMcp=normalized.includes('mcp')
+
+  const {summaryBefore,prevGen,sessionIds}=db.readTx(sql=>({
+    summaryBefore:readResetSummaryIn(sql),
+    prevGen:Number(sql.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation??1),
+    sessionIds:new Set(collectCluskitSessionIdsIn(sql)),
+  }))
+  if(!force&&clearConversations&&summaryBefore.unsettled>0){
+    throw Error('reset_unsettled_work')
+  }
+
+  exportHotArchive(db,root,undefined,'pre-reset')
+
+  db.withClosedHandle(()=>{
+    if(clearConversations){
+      rebuildOpsDbWithPreserved(cluskitDir,normalized,force)
+      rmSync(join(cluskitDir,'workspaces'),{recursive:true,force:true})
+      rmSync(join(cluskitDir,'runtime-health.json'),{force:true})
+    }else{
+      clearTargetedScopesInPlace(cluskitDir,normalized)
+    }
+    if(clearMcp){
+      const tmpKey=join(cluskitDir,`.instance.key.rotate-${randomUUID()}`)
+      writeFileSync(tmpKey,randomBytes(32),{mode:0o600})
+      renameSync(tmpKey,join(cluskitDir,'instance.key'))
+    }
+  })
+
+  if(clearConversations){
+    db.writeTx(d=>{
+      d.prepare('UPDATE runtime_state SET recovery_generation=?, recovery_quarantine=0 WHERE singleton=1').run(prevGen+1)
+    })
+    rmSync(join(root,'.cluskit-control-locks'),{recursive:true,force:true})
+    rmSync(join(root,'cluskit-control-plane.json'),{force:true})
+    clearCluskitSessions(root,sessionIds)
+  }
+
+  try{clearPendingReset(root)}catch{/* ignore missing/unreadable marker */}
   return db.readTx(sql=>readResetSummaryIn(sql))
 }
 

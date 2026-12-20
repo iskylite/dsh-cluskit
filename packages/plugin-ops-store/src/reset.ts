@@ -298,7 +298,7 @@ function removeDbFiles(dir: string, base: string) {
   }
 }
 
-function rebuildOpsDbWithPreserved(cluskitDir: string, scopes: readonly ResetScope[], force: boolean) {
+export function rebuildOpsDbWithPreserved(cluskitDir: string, scopes: readonly ResetScope[], force: boolean) {
   const dbFile = join(cluskitDir, 'ops.db')
   if (!stat(dbFile)?.isFile()) return
 
@@ -393,7 +393,7 @@ function rebuildOpsDbWithPreserved(cluskitDir: string, scopes: readonly ResetSco
   }
 }
 
-function clearTargetedScopesInPlace(cluskitDir: string, scopes: readonly ResetScope[]) {
+export function clearTargetedScopesInPlace(cluskitDir: string, scopes: readonly ResetScope[]) {
   const dbFile = join(cluskitDir, 'ops.db')
   if (!stat(dbFile)?.isFile()) return
   const clearTemplates = scopes.includes('templates')
@@ -438,6 +438,40 @@ function clearTargetedScopesInPlace(cluskitDir: string, scopes: readonly ResetSc
   } finally {
     db.close()
   }
+}
+
+export function clearCluskitSessions(root: string, sessionIds: ReadonlySet<string>): { clearedSessions: number; clearedProjcache: number } {
+  let clearedSessions = 0
+  let clearedProjcache = 0
+  const sessionsDir = join(root, 'sessions')
+  if (stat(sessionsDir)?.isDirectory()) {
+    for (const entry of readdirSync(sessionsDir)) {
+      const full = join(sessionsDir, entry)
+      if (!stat(full)?.isDirectory()) continue
+      for (const segment of readdirSync(full)) {
+        const session = join(full, segment)
+        if (!stat(session)?.isDirectory()) continue
+        // DSH encodeSegment escapes UTF-16 code units as ~XXXX.
+        const id = readHeaderSessionId(session) ?? segment.replace(/~([0-9A-F]{4})/gu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+        if (!sessionPrefix.test(id) && !sessionIds.has(id)) continue
+        rmSync(session, { recursive: true, force: true })
+        clearedSessions++
+      }
+    }
+  }
+
+  const cacheDir = join(root, 'storages', 'session_projcache', 'sessions')
+  if (stat(cacheDir)?.isDirectory()) {
+    for (const entry of readdirSync(cacheDir)) {
+      if (!entry.endsWith('.json')) continue
+      const sid = entry.slice(0, -5)
+      if (sessionPrefix.test(sid) || sessionIds.has(sid)) {
+        rmSync(join(cacheDir, entry), { force: true })
+        clearedProjcache++
+      }
+    }
+  }
+  return { clearedSessions, clearedProjcache }
 }
 
 export function resetPluginData(
@@ -513,34 +547,7 @@ function executeReset(
   let clearedSessions = 0
   let clearedProjcache = 0
   if (clearConversations) {
-    const sessionsDir = join(root, 'sessions')
-    if (stat(sessionsDir)?.isDirectory()) {
-      for (const entry of readdirSync(sessionsDir)) {
-        const full = join(sessionsDir, entry)
-        if (!stat(full)?.isDirectory()) continue
-        for (const segment of readdirSync(full)) {
-          const session = join(full, segment)
-          if (!stat(session)?.isDirectory()) continue
-          // DSH encodeSegment escapes UTF-16 code units as ~XXXX.
-          const id = readHeaderSessionId(session) ?? segment.replace(/~([0-9A-F]{4})/gu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-          if (!sessionPrefix.test(id) && !sessionIds.has(id)) continue
-          rmSync(session, { recursive: true, force: true })
-          clearedSessions++
-        }
-      }
-    }
-
-    const cacheDir = join(root, 'storages', 'session_projcache', 'sessions')
-    if (stat(cacheDir)?.isDirectory()) {
-      for (const entry of readdirSync(cacheDir)) {
-        if (!entry.endsWith('.json')) continue
-        const sid = entry.slice(0, -5)
-        if (sessionPrefix.test(sid) || sessionIds.has(sid)) {
-          rmSync(join(cacheDir, entry), { force: true })
-          clearedProjcache++
-        }
-      }
-    }
+    ({ clearedSessions, clearedProjcache } = clearCluskitSessions(root, sessionIds))
   }
 
   clearPendingReset(root)
