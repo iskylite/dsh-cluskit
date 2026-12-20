@@ -56,7 +56,7 @@ it('owner chooses one cell and a matching published profile before explicitly re
  const page=win.document
  const el=(selector:string,label:string)=>Array.from(page.querySelectorAll(selector)).find((x:any)=>x.textContent.trim()===label) as HTMLButtonElement
  const click=async(node:HTMLElement)=>{expect(node).toBeTruthy();await act(async()=>node.click())}
- const button=(label:string)=>el('button',label)
+ const button=(label:string)=>Array.from(page.querySelectorAll('button')).find((x:any)=>x.textContent.trim()===label||x.getAttribute('aria-label')===label) as HTMLButtonElement
  const choose=async(label:string,text:string)=>{
   await click(page.querySelector('button[aria-label^="'+label+'"]'))
   await click(el('[role^=menuitem]',text))

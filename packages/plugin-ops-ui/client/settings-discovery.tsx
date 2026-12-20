@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope,McpPlan} from '@cluskit/plugin-ops-mcp'
 import {unverifiedHost,type ConnectionRow} from './settings-mcp-model.ts'
-import {Button,Checkbox,IconEditOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,IconEditOutlineRegular,IconPlayOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-discovery.css'
@@ -474,92 +474,96 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
 
  const disabled=quarantined||saving
  return <div className="cluskit-v2-sensing-stack" data-testid="cluskit-external-sensing-picker">
-  <SettingsDisclosure
-   className="ckd"
-   testId="cluskit-disclosure-sensing"
-   title={`外部感知与定时巡检策略（当前：${sensingShort[mode]} · ${rows.length} 个定时计划）`}
-   open={openSensing}
-   onOpenChange={setOpenSensing}
-  >
-   <div className="cluskit-policy-section">
-    <div className="cluskit-policy-head">
-     <div>
-      <h3>外部感知响应策略（MCP 告警 / 硬件异动推送）</h3>
-      <p>控制收到外部 MCP 推送事件时的助手响应方式；任何模式下均绝不自动执行集群写操作或隔离自愈。</p>
+  <div className="ckd-card-disclosure" data-testid="cluskit-disclosure-sensing">
+   <Button variant="ghost" className="ckd-disclosure-bar" aria-expanded={openSensing} onClick={()=>setOpenSensing(v=>!v)}>
+    <span className="ckd-disclosure-title">{openSensing?<IconChevronDownOutlineRegular size={13} aria-hidden/>:<IconChevronRightOutlineRegular size={13} aria-hidden/>} 外部感知与定时巡检策略（当前：{sensingShort[mode]} · {rows.length} 个定时计划）</span>
+    <span className="ckd-disclosure-action">{openSensing?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronRightOutlineRegular size={12} aria-hidden/></>}</span>
+   </Button>
+   {openSensing&&<div className="ckd-disclosure-panel">
+    <div className="cluskit-policy-section">
+     <div className="cluskit-policy-head">
+      <div>
+       <h3>外部感知响应策略（MCP 告警 / 硬件异动推送）</h3>
+       <p>控制收到外部 MCP 推送事件时的助手响应方式；任何模式下均绝不自动执行集群写操作或隔离自愈。</p>
+      </div>
+      {msg&&<span role="status" className="cluskit-policy-status">{msg}</span>}
      </div>
-     {msg&&<span role="status" className="cluskit-policy-status">{msg}</span>}
-    </div>
-    <div className="cluskit-v2-card-grid" role="group" aria-label="外部感知响应策略">
-     {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
-      disabled={disabled} className={`cluskit-v2-choice-card ${mode===value?'is-active':''}`}
-      onClick={()=>void changeSensing(value)}>
-      <strong>{label}</strong>
-      <span>{desc}</span>
-     </Button>)}
-    </div>
-   </div>
-
-   <div className="cluskit-policy-section">
-    <div className="cluskit-policy-head">
-     <div>
-      <h3>定时发现与定时巡检计划（严格只读 · 压测/重启期间自动静默顺延）</h3>
-      <p>集中管理定时资产发现与 NHC 健康巡检；节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
-     </div>
-     <Button size="sm" variant="primary" disabled={disabled} onClick={()=>openEditor()}>+ 新建计划</Button>
-    </div>
-    {err&&<p role="alert">{err}</p>}
-    {rows.length===0?<p className="cluskit-dock-info">暂未配置定时发现或巡检计划，点击右上角「+ 新建计划」添加。</p>
-     :<table className="cluskit-policy-table" data-testid="cluskit-schedule-table">
-      <thead><tr><th>计划名称与作用范围</th><th>执行周期</th><th>策略与最近结果</th><th>启用</th><th>操作</th></tr></thead>
-      <tbody>{rows.map(row=><tr key={row.id}>
-       <td><strong>{row.name}</strong><span className="cluskit-sched-sub">{row.scopeText}</span></td>
-       <td>{row.cycleText}</td>
-       <td>{row.policyAndRecent}</td>
-       <td><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/></td>
-       <td>
-        <div className="cluskit-sched-actions">
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}>▶</Button>
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
-        </div>
-       </td>
-      </tr>)}</tbody>
-     </table>}
-   </div>
-  </SettingsDisclosure>
-
-  <SettingsDisclosure
-   className="ckd"
-   testId="cluskit-disclosure-defaults"
-   title={`运维助手新会话默认权限模式与 MCP 优先策略（当前：${permissionShort[defaultPerm]}）`}
-   open={openDefaults}
-   onOpenChange={setOpenDefaults}
-  >
-   <div className="cluskit-policy-section">
-    <div className="cluskit-policy-head">
-     <div>
-      <h3>运维助手新会话默认权限模式（1:1 对齐 DSH 原生 4 档预设）</h3>
-      <p>仅决定新建运维助手会话时的默认权限档位；进行中的会话可随时在对话框底部 PermissionSelect 即时切换。</p>
+     <div className="cluskit-v2-card-grid" role="group" aria-label="外部感知响应策略">
+      {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
+       disabled={disabled} className={`cluskit-v2-choice-card ${mode===value?'is-active':''}`}
+       onClick={()=>void changeSensing(value)}>
+       <strong className="ckd-radio-heading">
+        <span className={`ckd-radio-dot${mode===value?' is-checked':''}`} aria-hidden="true"/>
+        {label}
+       </strong>
+       <span>{desc}</span>
+      </Button>)}
      </div>
     </div>
-    <div className="cluskit-v2-card-grid is-four" role="group" aria-label="运维助手默认权限模式">
-     {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
-      disabled={disabled} className={`cluskit-v2-choice-card ${defaultPerm===value?'is-active':''}`}
-      onClick={()=>void savePrefs({defaultPermissionMode:value})}>
-      <strong>{label}</strong>
-      <span>{desc}</span>
-     </Button>)}
-    </div>
-   </div>
 
-   <div className="cluskit-v2-switch-row">
-    <div>
-     <h3>MCP 优先软纠偏策略（通用域 / 故障排查域）</h3>
-     <p>已接入集群 MCP 时，首次误用 bash ssh 远程探查将温和引导改调 MCP；若 MCP 未覆盖或未接入，降级走 bash 单卡确认而不锁死。</p>
+    <div className="cluskit-policy-section">
+     <div className="cluskit-policy-head">
+      <div>
+       <h3>定时发现与定时巡检计划（严格只读 · 压测/重启期间自动静默顺延）</h3>
+       <p>集中管理定时资产发现与 NHC 健康巡检；节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
+      </div>
+      <Button size="sm" variant="primary" disabled={disabled} onClick={()=>openEditor()}>+ 新建计划</Button>
+     </div>
+     {err&&<p role="alert">{err}</p>}
+     {rows.length===0?<p className="cluskit-dock-info">暂未配置定时发现或巡检计划，点击右上角「+ 新建计划」添加。</p>
+      :<div className="cluskit-policy-table-scroll"><table className="cluskit-policy-table" data-testid="cluskit-schedule-table">
+       <thead><tr><th>计划名称与作用范围</th><th>执行周期</th><th>策略与最近结果</th><th>启用</th><th>操作</th></tr></thead>
+       <tbody>{rows.map(row=><tr key={row.id}>
+        <td><strong>{row.name}</strong><span className="cluskit-sched-sub">{row.scopeText}</span></td>
+        <td>{row.cycleText}</td>
+        <td>{row.policyAndRecent}</td>
+        <td><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/></td>
+        <td>
+         <div className="cluskit-sched-actions">
+          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
+          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
+          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
+         </div>
+        </td>
+       </tr>)}</tbody>
+      </table></div>}
     </div>
-    <Switch checked={softNudge} disabled={disabled} label="启用 MCP 优先软纠偏策略" onChange={v=>void savePrefs({mcpSoftNudge:v})}/>
-   </div>
-  </SettingsDisclosure>
+   </div>}
+  </div>
+
+  <div className="ckd-card-disclosure" data-testid="cluskit-disclosure-defaults">
+   <Button variant="ghost" className="ckd-disclosure-bar" aria-expanded={openDefaults} onClick={()=>setOpenDefaults(v=>!v)}>
+    <span className="ckd-disclosure-title">{openDefaults?<IconChevronDownOutlineRegular size={13} aria-hidden/>:<IconChevronRightOutlineRegular size={13} aria-hidden/>} 运维助手新会话默认权限模式与 MCP 优先策略（当前：{permissionShort[defaultPerm]}）</span>
+    <span className="ckd-disclosure-action">{openDefaults?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronRightOutlineRegular size={12} aria-hidden/></>}</span>
+   </Button>
+   {openDefaults&&<div className="ckd-disclosure-panel">
+    <div className="cluskit-policy-section">
+     <div className="cluskit-policy-head">
+      <div>
+       <h3>运维助手新会话默认权限模式（1:1 对齐 DSH 原生 4 档预设）</h3>
+       <p>仅决定新建运维助手会话时的默认权限档位；进行中的会话可随时在对话框底部 PermissionSelect 即时切换。</p>
+      </div>
+     </div>
+     <div className="cluskit-v2-card-grid is-four" role="group" aria-label="运维助手默认权限模式">
+      {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
+       disabled={disabled} className={`cluskit-v2-choice-card ${defaultPerm===value?'is-active':''}`}
+       onClick={()=>void savePrefs({defaultPermissionMode:value})}>
+       <strong>{label}</strong>
+       <span>{desc}</span>
+       {defaultPerm===value&&<span className="ckd-default-pill">当前默认</span>}
+      </Button>)}
+     </div>
+    </div>
+
+    <div className="cluskit-v2-switch-row">
+     <div>
+      <h3>MCP 优先软纠偏策略（通用域 / 故障排查域）</h3>
+      <p>已接入集群 MCP 时，首次误用 bash ssh 远程探查将温和引导改调 MCP；若 MCP 未覆盖或未接入，降级走 bash 单卡确认而不锁死。</p>
+     </div>
+     <Switch checked={softNudge} disabled={disabled} label="启用 MCP 优先软纠偏策略" onChange={v=>void savePrefs({mcpSoftNudge:v})}/>
+    </div>
+   </div>}
+  </div>
 
   {modalOpen&&<Modal open title={draft.planId?'编辑定时发现/巡检计划':'新建定时发现/巡检计划'} closeLabel="关闭" onClose={()=>{if(!saving)setModalOpen(false)}} footer={
    <div className="ckd-actions">

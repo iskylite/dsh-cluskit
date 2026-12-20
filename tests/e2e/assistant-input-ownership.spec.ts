@@ -119,7 +119,7 @@ test('owner hands one unhandled task input back through the native panel and los
    return view.inputs.find(input=>input.inputId===followup.id)?.state
   }).toMatch(/^(assigned|delivered|included)$/u)
   const row=panel.getByText(supplement,{exact:true}).locator('..')
-  const handback=row.getByRole('button',{name:'退回主对话',exact:true})
+  const handback=row.getByRole('button',{name:'重新分派此委托',exact:true})
   await expect(handback).toBeVisible({timeout:10000})
   const runsBeforeHandback=audit(db=>Number(db.prepare('SELECT count(*) n FROM task_runs WHERE task_id=?').get(oldTaskId)!.n))
   await page.screenshot({path:info.outputPath('ownership-before-handback.png'),animations:'disabled'})
@@ -134,12 +134,13 @@ test('owner hands one unhandled task input back through the native panel and los
   },{times:1})
   phase='native handback with lost receipt'
   await handback.click()
+  await page.getByRole('button',{name:'确认重新分派',exact:true}).click()
   await expect.poll(()=>attempts.length).toBe(1)
   await expect.poll(async()=>{
    view=await rpc<RuntimeView>('runtimeTask',{sessionId,taskId:oldTaskId})
    return view.inputs.find(input=>input.inputId===followup.id)?.state
   }).toBe('handback')
-  await expect(row.getByText('已退回主对话',{exact:true})).toBeVisible({timeout:10000})
+  await expect(row.getByText('已交回主助手重判',{exact:true})).toBeVisible({timeout:10000})
   await expect(handback).toHaveCount(0)
   expect(committed).toBeDefined()
   const originalRequest=attempts[0]!
@@ -176,8 +177,8 @@ test('owner hands one unhandled task input back through the native panel and los
   await expect(page.getByTestId('cluskit-policy')).toBeVisible({timeout:20000})
   panel=await openTask()
   const restored=panel.getByText(supplement,{exact:true}).locator('..')
-  await expect(restored.getByText('已退回主对话',{exact:true})).toBeVisible()
-  await expect(restored.getByRole('button',{name:'退回主对话',exact:true})).toHaveCount(0)
+  await expect(restored.getByText('已交回主助手重判',{exact:true})).toBeVisible()
+  await expect(restored.getByRole('button',{name:'重新分派此委托',exact:true})).toHaveCount(0)
   expect((await rpcEnvelope('handbackAssistantInput',originalRequest)).result?.ok).toBe(true)
   expect(ownership()).toEqual(authoritative)
   expect(auditNoReassignment()).toEqual(settled)

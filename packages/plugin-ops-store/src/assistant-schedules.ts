@@ -74,8 +74,7 @@ function scheduleTargetsIn(d:Sql,taskId:string|null):string[]{
  }
  const refs=[...found]
  if(!refs.length)return []
- const placeholders=refs.map(()=>'?').join(',')
- return d.prepare('SELECT object_ref FROM ops_assets WHERE object_ref IN ('+placeholders+') ORDER BY object_ref').all(...refs).map(row=>String(row.object_ref))
+ return d.prepare('SELECT object_ref FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?)) ORDER BY object_ref').all(JSON.stringify(refs)).map(row=>String(row.object_ref))
 }
 
 /** B6/B4: whole-machine reboot, benchmark/exclusive locks and maintenance
@@ -83,29 +82,29 @@ function scheduleTargetsIn(d:Sql,taskId:string|null):string[]{
  * out-of-band BMC window and never blocks the node's in-band read-only work. */
 function scheduleDeferredIn(d:Sql,taskId:string|null):string|null{
  const refs=scheduleTargetsIn(d,taskId)
- for(const ref of refs){
-  const asset=d.prepare('SELECT physical_key FROM ops_assets WHERE object_ref=?').get(ref)
-  if(!asset)continue
-  if(d.prepare(`WITH RECURSIVE scope(ref) AS (SELECT ? UNION SELECT r.parent_ref FROM asset_topology_relations r
-   JOIN scope s ON r.child_ref=s.ref WHERE r.relation_category='membership')
-   SELECT 1 FROM scope s JOIN ops_assets a ON a.object_ref=s.ref WHERE a.lifecycle_state='maintenance' LIMIT 1`).get(ref))
-   return 'maintenance'
-  const key=typeof asset.physical_key==='string'?asset.physical_key:null
-  const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
-   AND (h.object_ref=? OR (? IS NOT NULL AND h.physical_key=?)
-    OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id
-     AND (m.object_ref=? OR (? IS NOT NULL AND m.physical_key=?))))
-   ORDER BY h.acquired_at,h.hold_id`).all(ref,key,key,ref,key,key) as {holder_kind?:unknown;holder_ref?:unknown}[]
-  for(const hold of holds){
-   const kind=String(hold.holder_kind??''),text=(kind+' '+String(hold.holder_ref??'')).toLowerCase()
-   // holder_kind CHECK reserves the schema vocabulary; restart windows may
-   // be carried by holder_ref while benchmark/maintenance stay whole-machine.
-   if(/bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text))continue
-   if(/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))return 'host_rebooting'
-   if(kind==='benchmark'||/benchmark/.test(text))return 'active_benchmark_hold'
-   if(kind==='maintenance')return 'maintenance_hold'
-   return kind||'active_hold'
-  }
+ if(!refs.length)return null
+ const refsJson=JSON.stringify(refs)
+ const maint=d.prepare(`WITH RECURSIVE scope(ref) AS (
+   SELECT value FROM json_each(?)
+   UNION
+   SELECT r.parent_ref FROM asset_topology_relations r JOIN scope s ON r.child_ref=s.ref WHERE r.relation_category='membership'
+  )
+  SELECT 1 FROM scope s JOIN ops_assets a ON a.object_ref=s.ref WHERE a.lifecycle_state='maintenance' LIMIT 1`).get(refsJson)
+ if(maint)return 'maintenance'
+ const keys=d.prepare('SELECT physical_key FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?)) AND physical_key IS NOT NULL').all(refsJson).map(r=>String(r.physical_key))
+ const keysJson=JSON.stringify(keys)
+ const holds=d.prepare(`SELECT h.holder_kind,h.holder_ref FROM physical_holds h WHERE h.released_at IS NULL
+  AND (h.object_ref IN (SELECT value FROM json_each(?)) OR h.physical_key IN (SELECT value FROM json_each(?))
+   OR EXISTS(SELECT 1 FROM ops_hold_members m WHERE m.hold_id=h.hold_id
+    AND (m.object_ref IN (SELECT value FROM json_each(?)) OR m.physical_key IN (SELECT value FROM json_each(?)))))
+  ORDER BY h.acquired_at,h.hold_id`).all(refsJson,keysJson,refsJson,keysJson) as {holder_kind?:unknown;holder_ref?:unknown}[]
+ for(const hold of holds){
+  const kind=String(hold.holder_kind??''),text=(kind+' '+String(hold.holder_ref??'')).toLowerCase()
+  if(/bmc[_\- ]?resetting|bmc[_\- ]?reset/.test(text))continue
+  if(/host[_\- ]?rebooting|host[_\- ]?reboot/.test(text))return 'host_rebooting'
+  if(kind==='benchmark'||/benchmark/.test(text))return 'active_benchmark_hold'
+  if(kind==='maintenance')return 'maintenance_hold'
+  return kind||'active_hold'
  }
  return null
 }

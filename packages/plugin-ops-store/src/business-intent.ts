@@ -1,4 +1,15 @@
-export const domains=['platform','discovery','assets','configuration','benchmark','tasks','general'] as const
+export const domains=['platform','discovery','assets','configuration','benchmark','incident','delivery','serving','tasks','general'] as const
+export type BusinessDomain = typeof domains[number]
+export type TaskKindValue = 'general' | 'discovery' | 'benchmark' | 'pod_delivery' | 'incident'
+export function domainToTaskKind(domain: BusinessDomain | undefined): TaskKindValue {
+ switch (domain) {
+  case 'discovery': return 'discovery'
+  case 'benchmark': return 'benchmark'
+  case 'incident': return 'incident'
+  case 'delivery': return 'pod_delivery'
+  default: return 'general'
+ }
+}
 export const intents=['query','investigate','prepare','execute','control','summarize'] as const
 export const workModes=['instant','investigation','draft','confirmation'] as const
 export interface BusinessIntent {domain:typeof domains[number];intent:typeof intents[number];workMode:typeof workModes[number]}

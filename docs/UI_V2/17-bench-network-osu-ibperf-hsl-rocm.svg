@@ -1,0 +1,980 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2420 1120" width="2420" height="1120">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2420" height="1120" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 17 独立网络测试与矩阵热力图族（OSU / IBPerf / HSL 卡×卡 8×8 / ROCm 单机全 6 矩阵）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">HSL 联机与 ROCm 单机带宽统一采用 MatrixHeatmapView（卡×卡 / 卡×NUMA 矩阵热力图），数值 100% 取自 ScaleX40 Excel 实测并对齐 Cluskit2-MCP Details 字段</text>
+
+  <!-- ==================== COL 1 (420px): POINT-TO-POINT (OSU Pt2Pt + IBPerf) ==================== -->
+  <rect x="28" y="88" width="420" height="926" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3" filter="url(#cardShadow)"/>
+  <rect x="28" y="88" width="420" height="40" rx="12" fill="#ECFDF5"/>
+  <line x1="28" y1="128" x2="448" y2="128" stroke="#A7F3D0"/>
+  <text x="44" y="113" class="sans" font-size="12" font-weight="700" fill="#065F46">1. 点对点（OSU Pt2Pt + IBPerf）</text>
+  <rect x="318" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="347" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="380" y="98" width="54" height="20" rx="4" fill="#FFFFFF" stroke="#6EE7B7"/><text x="407" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#065F46">⤢ 放大</text>
+
+  <text x="44" y="152" class="sans" font-size="10" font-weight="700" fill="#0F1115">A. OSU Pt2Pt（osu_bw / bibw / latency）</text>
+  <rect x="42" y="164" width="392" height="214" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="54" y="184" class="mono" font-size="8.2" fill="#475569">Y1: 带宽 (MB/s) · Y2: 延迟 (μs) · X: Size (B→MB)</text>
+  <line x1="78" y1="212" x2="416" y2="212" stroke="#E2E8F0"/>
+  <line x1="78" y1="264" x2="416" y2="264" stroke="#E2E8F0"/>
+  <line x1="78" y1="316" x2="416" y2="316" stroke="#CBD5E1"/>
+  <polyline fill="none" stroke="#059669" stroke-width="2.2" points="82,312 138,304 194,282 250,248 306,226 362,218 412,216"/>
+  <polyline fill="none" stroke="#D97706" stroke-width="1.8" stroke-dasharray="4 3" points="82,310 138,308 194,302 250,288 306,268 362,250 412,240"/>
+  <text x="82" y="334" class="mono" font-size="7.5" fill="#64748B">1B</text>
+  <text x="250" y="334" text-anchor="middle" class="mono" font-size="7.5" fill="#64748B">64KB</text>
+  <text x="412" y="334" text-anchor="end" class="mono" font-size="7.5" fill="#64748B">4MB</text>
+  <text x="54" y="362" class="mono" font-size="8" fill="#065F46">━ osu_bw (MB/s)   ┄ osu_latency (μs)</text>
+
+  <text x="44" y="408" class="sans" font-size="10" font-weight="700" fill="#0F1115">B. IBPerf（ib_write_bw / ib_send_lat）</text>
+  <rect x="42" y="420" width="392" height="224" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="54" y="432" width="128" height="18" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="118" y="444" text-anchor="middle" class="mono" font-size="7.8" fill="#334155">HCA: mlx5_0,1 ▾</text>
+  <rect x="190" y="432" width="84" height="18" rx="4" fill="#065F46"/><text x="232" y="444" text-anchor="middle" class="sans" font-size="7.8" fill="#FFFFFF">带宽 Gb/s</text>
+  <rect x="280" y="432" width="76" height="18" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="318" y="444" text-anchor="middle" class="sans" font-size="7.8" fill="#334155">延迟 μs</text>
+  <rect x="54" y="464" width="368" height="114" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="64" y="484" class="mono" font-size="8" fill="#475569">         p2c0      p2c1      p2c3</text>
+  <text x="64" y="510" class="mono" font-size="8.2" fill="#475569">p2c0</text>
+  <rect x="112" y="494" width="86" height="24" rx="3" fill="#E2E8F0"/><text x="155" y="510" text-anchor="middle" class="mono" font-size="8" fill="#94A3B8">—</text>
+  <rect x="206" y="494" width="86" height="24" rx="3" fill="#DCFCE7"/><text x="249" y="510" text-anchor="middle" class="mono" font-size="8" fill="#15803D">384.2</text>
+  <rect x="300" y="494" width="108" height="24" rx="3" fill="#FEE2E2" stroke="#DC2626"/><text x="354" y="510" text-anchor="middle" class="mono" font-size="8" font-weight="700" fill="#DC2626">214.6!</text>
+  <text x="64" y="544" class="mono" font-size="8.2" fill="#DC2626">p2c3</text>
+  <rect x="112" y="528" width="86" height="24" rx="3" fill="#FEE2E2" stroke="#DC2626"/><text x="155" y="544" text-anchor="middle" class="mono" font-size="8" font-weight="700" fill="#DC2626">210.4!</text>
+  <rect x="206" y="528" width="86" height="24" rx="3" fill="#FEF3C7"/><text x="249" y="544" text-anchor="middle" class="mono" font-size="8" fill="#B45309">315.2</text>
+  <rect x="300" y="528" width="108" height="24" rx="3" fill="#E2E8F0"/><text x="354" y="544" text-anchor="middle" class="mono" font-size="8" fill="#94A3B8">—</text>
+  <text x="54" y="606" class="mono" font-size="8.2" fill="#DC2626">TOP 掉队: p2c3↔p2c0 · mlx5_0 · 210.4 Gb/s · 4.8 μs</text>
+  <text x="54" y="626" class="mono" font-size="8" fill="#64748B">placement: HCA / UCX（忽略 --dcu / --numa）</text>
+
+  <!-- Mini raw log link card -->
+  <rect x="42" y="664" width="392" height="106" rx="8" fill="#0F172A"/>
+  <text x="54" y="686" class="mono" font-size="8.5" font-weight="700" fill="#E2E8F0">▾ ibperf 原始日志摘要</text>
+  <text x="366" y="686" class="sans" font-size="8" fill="#93C5FD">完整日志 ↗</text>
+  <text x="54" y="710" class="mono" font-size="7.8" fill="#94A3B8">p2c0↔p2c1 mlx5_0 BW=384.2 Gb/s lat=2.1 us</text>
+  <text x="54" y="730" class="mono" font-size="7.8" fill="#FCA5A5">p2c3↔p2c0 mlx5_0 BW=210.4 Gb/s [BELOW BASELINE]</text>
+  <text x="54" y="750" class="mono" font-size="7.8" fill="#60A5FA">点击 [原始日志] 唤起 15 RawLogViewer</text>
+
+  <!-- ==================== COL 2 (420px): OSU COLLECTIVES ==================== -->
+  <rect x="468" y="88" width="420" height="926" rx="12" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.3" filter="url(#cardShadow)"/>
+  <rect x="468" y="88" width="420" height="40" rx="12" fill="#ECFDF5"/>
+  <line x1="468" y1="128" x2="888" y2="128" stroke="#A7F3D0"/>
+  <text x="484" y="113" class="sans" font-size="12" font-weight="700" fill="#065F46">2. OSU 网络集合通信</text>
+  <rect x="758" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="787" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="820" y="98" width="54" height="20" rx="4" fill="#FFFFFF" stroke="#6EE7B7"/><text x="847" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#065F46">⤢ 放大</text>
+
+  <text x="484" y="152" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">osu_allreduce · -d dcu (DCU:0-3)</text>
+  <rect x="484" y="164" width="66" height="18" rx="9" fill="#065F46"/><text x="517" y="176" text-anchor="middle" class="mono" font-size="7.8" fill="#FFFFFF">DCU 模式</text>
+  <rect x="556" y="164" width="84" height="18" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/><text x="598" y="176" text-anchor="middle" class="mono" font-size="7.8" fill="#334155">CPU (NUMA)</text>
+  <rect x="646" y="164" width="84" height="18" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/><text x="688" y="176" text-anchor="middle" class="mono" font-size="7.8" fill="#334155">alg: 默认 ▾</text>
+
+  <rect x="482" y="194" width="392" height="230" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="494" y="214" class="mono" font-size="8.2" fill="#475569">Y: Latency (μs) · X: Size (B→MB 对数)</text>
+  <line x1="518" y1="242" x2="856" y2="242" stroke="#E2E8F0"/>
+  <line x1="518" y1="298" x2="856" y2="298" stroke="#E2E8F0"/>
+  <line x1="518" y1="354" x2="856" y2="354" stroke="#CBD5E1"/>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.2" points="522,350 582,346 642,334 702,306 762,272 822,250 852,244"/>
+  <polyline fill="none" stroke="#DC2626" stroke-width="1.4" stroke-dasharray="4 3" points="522,346 582,340 642,324 702,292 762,256 822,232 852,226"/>
+  <polyline fill="none" stroke="#16A34A" stroke-width="1.4" stroke-dasharray="4 3" points="522,352 582,349 642,340 702,316 762,286 822,266 852,260"/>
+  <text x="522" y="374" class="mono" font-size="7.5" fill="#64748B">4B</text>
+  <text x="702" y="374" text-anchor="middle" class="mono" font-size="7.5" fill="#64748B">64KB</text>
+  <text x="852" y="374" text-anchor="end" class="mono" font-size="7.5" fill="#64748B">4MB</text>
+  <text x="494" y="406" class="mono" font-size="8" fill="#334155">━ Avg   ┄ Max (红)   ┄ Min (绿)</text>
+
+  <rect x="482" y="438" width="392" height="170" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="482" y="438" width="392" height="22" fill="#F1F5F9"/>
+  <text x="494" y="453" class="sans" font-size="8.2" font-weight="700" fill="#475569">Size</text>
+  <text x="572" y="453" class="sans" font-size="8.2" font-weight="700" fill="#475569">Avg (μs)</text>
+  <text x="668" y="453" class="sans" font-size="8.2" font-weight="700" fill="#475569">Min (μs)</text>
+  <text x="764" y="453" class="sans" font-size="8.2" font-weight="700" fill="#475569">Max (μs)</text>
+  <text x="494" y="480" class="mono" font-size="8.8" fill="#0F1115">1 KB</text><text x="572" y="480" class="mono" font-size="8.8" fill="#1D4ED8">14.8</text><text x="668" y="480" class="mono" font-size="8.8" fill="#15803D">14.1</text><text x="764" y="480" class="mono" font-size="8.8" fill="#DC2626">16.5</text>
+  <line x1="494" y1="492" x2="862" y2="492" stroke="#F1F5F9"/>
+  <text x="494" y="516" class="mono" font-size="8.8" fill="#0F1115">64 KB</text><text x="572" y="516" class="mono" font-size="8.8" fill="#1D4ED8">42.7</text><text x="668" y="516" class="mono" font-size="8.8" fill="#15803D">41.8</text><text x="764" y="516" class="mono" font-size="8.8" fill="#DC2626">48.9</text>
+  <line x1="494" y1="528" x2="862" y2="528" stroke="#F1F5F9"/>
+  <text x="494" y="552" class="mono" font-size="8.8" fill="#0F1115">1 MB</text><text x="572" y="552" class="mono" font-size="8.8" fill="#1D4ED8">218.4</text><text x="668" y="552" class="mono" font-size="8.8" fill="#15803D">212.0</text><text x="764" y="552" class="mono" font-size="8.8" fill="#DC2626">236.1</text>
+  <text x="494" y="592" class="mono" font-size="8" fill="#64748B">args: OSU:m=1:1024,i=10,x=1 · CPU用 CPU:0,1</text>
+
+  <!-- ==================== COL 3 (542px): HSL ONLINE CARD-TO-CARD 8x8 HEATMAPS ==================== -->
+  <rect x="908" y="88" width="542" height="926" rx="12" fill="#FFFFFF" stroke="#16A34A" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="908" y="88" width="542" height="40" rx="12" fill="#ECFDF5"/>
+  <line x1="908" y1="128" x2="1450" y2="128" stroke="#A7F3D0"/>
+  <text x="924" y="113" class="sans" font-size="12" font-weight="700" fill="#065F46">3. HSL 联机（卡对卡 node:D# × node:D#）</text>
+  <rect x="1320" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1349" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="1382" y="98" width="54" height="20" rx="4" fill="#FFFFFF" stroke="#6EE7B7"/><text x="1409" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#065F46">⤢ 放大</text>
+
+  <!-- Top switcher -->
+  <rect x="922" y="140" width="174" height="24" rx="6" fill="#E2E8F0"/>
+  <rect x="925" y="143" width="56" height="18" rx="4" fill="#FFFFFF"/><text x="953" y="155" text-anchor="middle" class="sans" font-size="8" font-weight="700" fill="#0F1115">双向 Bi</text>
+  <text x="1012" y="155" text-anchor="middle" class="sans" font-size="8" fill="#475569">单向 Uni</text>
+  <text x="1066" y="155" text-anchor="middle" class="sans" font-size="8" fill="#475569">对比</text>
+  <rect x="1104" y="140" width="134" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1171" y="155" text-anchor="middle" class="mono" font-size="7.8" fill="#334155">规模: 2n/8c (→10n) ▾</text>
+  <rect x="1246" y="140" width="124" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1308" y="155" text-anchor="middle" class="mono" font-size="7.8" fill="#334155">Anchor: 全部 ▾</text>
+  <text x="922" y="177" class="sans" font-size="8" fill="#64748B">多节点（3n/12c ~ 10n/40c）自动支持节点对筛选 + 内部双向滚动 + 全屏浮窗</text>
+
+  <!-- Matrix A: HSL Bi 8x8 -->
+  <rect x="922" y="184" width="516" height="246" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="932" y="200" class="sans" font-size="9" font-weight="700" fill="#0F1115">A. HSL 双向（HSL:bi / -A）· 8×8 卡对卡全矩阵</text>
+  <text x="932" y="214" class="mono" font-size="7.4" fill="#64748B">行=源 · 列=目的 · 跨机 314.0–321.0 GB/s · 同机对角灰显 —</text>
+  <text x="1004.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D0</text>
+  <text x="1060.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D1</text>
+  <text x="1116.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D2</text>
+  <text x="1172.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D3</text>
+  <text x="1228.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D0</text>
+  <text x="1284.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D1</text>
+  <text x="1340.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D2</text>
+  <text x="1396.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D3</text>
+  <text x="972" y="253.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D0</text>
+  <rect x="977" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1033" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1089" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1145" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1201" y="241" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1228.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1257" y="241" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1284.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">320.0</text>
+  <rect x="1313" y="241" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1340.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">320.0</text>
+  <rect x="1369" y="241" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1396.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">321.0</text>
+  <text x="972" y="275.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D1</text>
+  <rect x="977" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1033" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1089" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1145" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1201" y="263" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1257" y="263" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1284.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1313" y="263" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1340.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1369" y="263" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1396.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">316.0</text>
+  <text x="972" y="297.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D2</text>
+  <rect x="977" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1033" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1089" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1145" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1201" y="285" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1257" y="285" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1284.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1313" y="285" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1340.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1369" y="285" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1396.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">314.0</text>
+  <text x="972" y="319.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D3</text>
+  <rect x="977" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1033" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1089" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1145" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1201" y="307" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1257" y="307" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1284.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1313" y="307" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1340.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">316.0</text>
+  <rect x="1369" y="307" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1396.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <text x="972" y="341.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D0</text>
+  <rect x="977" y="329" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1004.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1033" y="329" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1060.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1089" y="329" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1116.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1145" y="329" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1172.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">319.0</text>
+  <rect x="1201" y="329" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1257" y="329" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1313" y="329" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1369" y="329" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="341.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <text x="972" y="363.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D1</text>
+  <rect x="977" y="351" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1004.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">320.0</text>
+  <rect x="1033" y="351" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1089" y="351" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1145" y="351" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1201" y="351" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1257" y="351" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1313" y="351" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1369" y="351" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="363.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <text x="972" y="385.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D2</text>
+  <rect x="977" y="373" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1004.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">320.0</text>
+  <rect x="1033" y="373" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1089" y="373" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1145" y="373" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">316.0</text>
+  <rect x="1201" y="373" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1257" y="373" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1313" y="373" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1369" y="373" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="385.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <text x="972" y="407.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D3</text>
+  <rect x="977" y="395" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1004.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">321.0</text>
+  <rect x="1033" y="395" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">316.0</text>
+  <rect x="1089" y="395" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1116.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">314.0</text>
+  <rect x="1145" y="395" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">315.0</text>
+  <rect x="1201" y="395" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1257" y="395" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1313" y="395" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1369" y="395" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="407.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+
+  <!-- Divider label -->
+  <rect x="922" y="446" width="516" height="24" rx="6" fill="#ECFDF5" stroke="#A7F3D0"/>
+  <text x="934" y="462" class="sans" font-size="8.5" font-weight="700" fill="#065F46">单向模式（HSL:uni）→ Forward 与 Reverse 独立保留，绝不合并平均</text>
+
+  <!-- Matrix B1: HSL Uni Forward 8x8 -->
+  <rect x="922" y="480" width="516" height="238" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="932" y="496" class="sans" font-size="9" font-weight="700" fill="#0F1115">B1. HSL 单向 Forward · 8×8 卡对卡</text>
+  <text x="932" y="510" class="mono" font-size="7.4" fill="#64748B">p2c0→p2c1: 172.4–175.0 · p2c1→p2c0: 168.1–169.8 GB/s</text>
+  <text x="1004.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D0</text>
+  <text x="1060.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D1</text>
+  <text x="1116.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D2</text>
+  <text x="1172.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D3</text>
+  <text x="1228.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D0</text>
+  <text x="1284.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D1</text>
+  <text x="1340.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D2</text>
+  <text x="1396.0" y="530" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D3</text>
+  <text x="972" y="549.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D0</text>
+  <rect x="977" y="537" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="537" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="537" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="537" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="537" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1228.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.9</text>
+  <rect x="1257" y="537" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1284.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.8</text>
+  <rect x="1313" y="537" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1340.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.9</text>
+  <rect x="1369" y="537" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1396.0" y="549.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">175.0</text>
+  <text x="972" y="570.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D1</text>
+  <rect x="977" y="558" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="558" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="558" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="558" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="558" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1228.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.8</text>
+  <rect x="1257" y="558" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1284.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">175.0</text>
+  <rect x="1313" y="558" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1340.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.8</text>
+  <rect x="1369" y="558" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1396.0" y="570.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.5</text>
+  <text x="972" y="591.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D2</text>
+  <rect x="977" y="579" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="579" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="579" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="579" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="579" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1228.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.4</text>
+  <rect x="1257" y="579" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1284.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">172.9</text>
+  <rect x="1313" y="579" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1340.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">172.4</text>
+  <rect x="1369" y="579" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1396.0" y="591.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">174.0</text>
+  <text x="972" y="612.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D3</text>
+  <rect x="977" y="600" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="600" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="600" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="600" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="600" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1228.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.6</text>
+  <rect x="1257" y="600" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1284.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.8</text>
+  <rect x="1313" y="600" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1340.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.9</text>
+  <rect x="1369" y="600" width="54" height="19" rx="2.5" fill="#86EFAC"/>
+  <text x="1396.0" y="612.1" text-anchor="middle" class="mono" font-size="7.0" fill="#064E3B">174.6</text>
+  <text x="972" y="633.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D0</text>
+  <rect x="977" y="621" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1004.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.7</text>
+  <rect x="1033" y="621" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.8</text>
+  <rect x="1089" y="621" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.5</text>
+  <rect x="1145" y="621" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.7</text>
+  <rect x="1201" y="621" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="621" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="621" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="621" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="633.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="654.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D1</text>
+  <rect x="977" y="642" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1004.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.6</text>
+  <rect x="1033" y="642" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.7</text>
+  <rect x="1089" y="642" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.7</text>
+  <rect x="1145" y="642" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.4</text>
+  <rect x="1201" y="642" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="642" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="642" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="642" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="654.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="675.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D2</text>
+  <rect x="977" y="663" width="54" height="19" rx="2.5" fill="#FEF3C7"/>
+  <text x="1004.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#92400E">168.7</text>
+  <rect x="1033" y="663" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.5</text>
+  <rect x="1089" y="663" width="54" height="19" rx="2.5" fill="#FEF3C7"/>
+  <text x="1116.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#92400E">168.1</text>
+  <rect x="1145" y="663" width="54" height="19" rx="2.5" fill="#FEF3C7"/>
+  <text x="1172.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#92400E">168.2</text>
+  <rect x="1201" y="663" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="663" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="663" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="663" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="675.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="696.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D3</text>
+  <rect x="977" y="684" width="54" height="19" rx="2.5" fill="#FEF3C7"/>
+  <text x="1004.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#92400E">169.2</text>
+  <rect x="1033" y="684" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.7</text>
+  <rect x="1089" y="684" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.5</text>
+  <rect x="1145" y="684" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">169.5</text>
+  <rect x="1201" y="684" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="684" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="684" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="684" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="696.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+
+  <!-- Matrix B2: HSL Uni Reverse 8x8 -->
+  <rect x="922" y="728" width="516" height="238" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="932" y="744" class="sans" font-size="9" font-weight="700" fill="#0F1115">B2. HSL 单向 Reverse · 8×8 卡对卡</text>
+  <text x="932" y="758" class="mono" font-size="7.4" fill="#64748B">p2c0→p2c1: 173.1–174.1 · p2c1→p2c0: 171.8–174.0 GB/s</text>
+  <text x="1004.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D0</text>
+  <text x="1060.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D1</text>
+  <text x="1116.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D2</text>
+  <text x="1172.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c0:D3</text>
+  <text x="1228.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D0</text>
+  <text x="1284.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D1</text>
+  <text x="1340.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D2</text>
+  <text x="1396.0" y="778" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">c1:D3</text>
+  <text x="972" y="797.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D0</text>
+  <rect x="977" y="785" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="785" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="785" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="785" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="785" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.4</text>
+  <rect x="1257" y="785" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1284.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.5</text>
+  <rect x="1313" y="785" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1340.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.1</text>
+  <rect x="1369" y="785" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1396.0" y="797.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.2</text>
+  <text x="972" y="818.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D1</text>
+  <rect x="977" y="806" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="806" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="806" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="806" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="806" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.5</text>
+  <rect x="1257" y="806" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1284.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.5</text>
+  <rect x="1313" y="806" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1340.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.2</text>
+  <rect x="1369" y="806" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1396.0" y="818.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.2</text>
+  <text x="972" y="839.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D2</text>
+  <rect x="977" y="827" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="827" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="827" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="827" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="827" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">174.0</text>
+  <rect x="1257" y="827" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1284.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.9</text>
+  <rect x="1313" y="827" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1340.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.6</text>
+  <rect x="1369" y="827" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1396.0" y="839.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.7</text>
+  <text x="972" y="860.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c0:D3</text>
+  <rect x="977" y="848" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1004.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1033" y="848" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1060.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1089" y="848" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1116.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1145" y="848" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1172.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1201" y="848" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1228.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">174.1</text>
+  <rect x="1257" y="848" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1284.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">174.0</text>
+  <rect x="1313" y="848" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1340.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.8</text>
+  <rect x="1369" y="848" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1396.0" y="860.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.9</text>
+  <text x="972" y="881.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D0</text>
+  <rect x="977" y="869" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1004.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">174.0</text>
+  <rect x="1033" y="869" width="54" height="19" rx="2.5" fill="#FEF3C7"/>
+  <text x="1060.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#92400E">171.8</text>
+  <rect x="1089" y="869" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1116.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.9</text>
+  <rect x="1145" y="869" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1172.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.8</text>
+  <rect x="1201" y="869" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="869" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="869" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="869" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="881.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="902.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D1</text>
+  <rect x="977" y="890" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1004.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.7</text>
+  <rect x="1033" y="890" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1060.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.8</text>
+  <rect x="1089" y="890" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1116.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.4</text>
+  <rect x="1145" y="890" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1172.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.5</text>
+  <rect x="1201" y="890" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="890" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="890" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="890" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="902.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="923.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D2</text>
+  <rect x="977" y="911" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1004.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.6</text>
+  <rect x="1033" y="911" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1060.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.5</text>
+  <rect x="1089" y="911" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1116.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.3</text>
+  <rect x="1145" y="911" width="54" height="19" rx="2.5" fill="#BBF7D0"/>
+  <text x="1172.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#14532D">173.3</text>
+  <rect x="1201" y="911" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="911" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="911" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="911" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="923.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <text x="972" y="944.1" text-anchor="end" class="mono" font-size="6.8" fill="#334155">p2c1:D3</text>
+  <rect x="977" y="932" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1004.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.1</text>
+  <rect x="1033" y="932" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1060.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.1</text>
+  <rect x="1089" y="932" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1116.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">172.9</text>
+  <rect x="1145" y="932" width="54" height="19" rx="2.5" fill="#DCFCE7"/>
+  <text x="1172.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#166534">173.0</text>
+  <rect x="1201" y="932" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1228.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1257" y="932" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1284.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1313" y="932" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1340.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+  <rect x="1369" y="932" width="54" height="19" rx="2.5" fill="#E2E8F0"/>
+  <text x="1396.0" y="944.1" text-anchor="middle" class="mono" font-size="7.0" fill="#94A3B8">—</text>
+
+  <!-- 4-category link summary strip (D2RD / RD2D / H2RD / RD2H) -->
+  <rect x="922" y="968" width="516" height="36" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="934" y="990" class="mono" font-size="7.8" fill="#0F1115">汇总(Min/Avg/Max): <tspan fill="#15803D" font-weight="700">D2RD</tspan> 168/172/175 · <tspan fill="#15803D" font-weight="700">RD2D</tspan> 171/174/174 · <tspan fill="#1D4ED8" font-weight="700">H2RD</tspan> 49/50/50 · <tspan fill="#1D4ED8" font-weight="700">RD2H</tspan> 49/50/50</text>
+
+  <!-- ==================== COL 4 (628px): ROCM SINGLE-NODE — ALL 6 REAL MATRICES! ==================== -->
+  <rect x="1464" y="88" width="628" height="926" rx="12" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="1464" y="88" width="628" height="40" rx="12" fill="#EEF4FF"/>
+  <line x1="1464" y1="128" x2="2092" y2="128" stroke="#BFDBFE"/>
+  <text x="1480" y="113" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">4. ROCm 单机带宽（rocm-bandwidth-test · 全 6 张矩阵）</text>
+  <rect x="1962" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1991" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="2024" y="98" width="54" height="20" rx="4" fill="#FFFFFF" stroke="#93C5FD"/><text x="2051" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">⤢ 放大</text>
+
+  <!-- Top switcher -->
+  <rect x="1478" y="140" width="222" height="24" rx="6" fill="#E2E8F0"/>
+  <rect x="1481" y="143" width="76" height="18" rx="4" fill="#FFFFFF"/><text x="1519" y="155" text-anchor="middle" class="sans" font-size="8" font-weight="700" fill="#1D4ED8">全量 6 矩阵</text>
+  <text x="1592" y="155" text-anchor="middle" class="sans" font-size="8" fill="#475569">单向 (3)</text>
+  <text x="1660" y="155" text-anchor="middle" class="sans" font-size="8" fill="#475569">双向 (3)</text>
+  <rect x="1710" y="140" width="118" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1769" y="155" text-anchor="middle" class="mono" font-size="8" fill="#334155">节点: p2c0 ▾</text>
+  <text x="1840" y="155" class="sans" font-size="8" fill="#64748B">与 HSL 共用 MatrixHeatmapView 组件</text>
+
+  <!-- Column headers for Uni (left) & Bi (right) -->
+  <text x="1478" y="177" class="sans" font-size="8.5" font-weight="700" fill="#065F46">▸ 单向 Unidirectional（3 矩阵）</text>
+  <text x="1792" y="177" class="sans" font-size="8.5" font-weight="700" fill="#1D4ED8">▸ 双向 Bidirectional（3 矩阵）</text>
+
+  <!-- All 6 real ROCm heatmaps -->
+  <rect x="1476" y="184" width="276" height="158" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1486" y="200" class="sans" font-size="9" font-weight="700" fill="#0F1115">1. 单向 D2D（DCU×DCU）</text>
+  <text x="1486" y="214" class="mono" font-size="7.4" fill="#64748B">UnidirectionalMatrix · 169.1–175.0 GB/s</text>
+  <text x="1542.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU0</text>
+  <text x="1598.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU1</text>
+  <text x="1654.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU2</text>
+  <text x="1710.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU3</text>
+  <text x="1510" y="253.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU0</text>
+  <rect x="1515" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1542.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1571" y="241" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1598.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.5</text>
+  <rect x="1627" y="241" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1654.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.6</text>
+  <rect x="1683" y="241" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1710.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">174.7</text>
+  <text x="1510" y="275.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU1</text>
+  <rect x="1515" y="263" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1542.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">175.0</text>
+  <rect x="1571" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1598.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1627" y="263" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1654.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.6</text>
+  <rect x="1683" y="263" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1710.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">174.8</text>
+  <text x="1510" y="297.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU2</text>
+  <rect x="1515" y="285" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1542.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">174.6</text>
+  <rect x="1571" y="285" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1598.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">174.5</text>
+  <rect x="1627" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1654.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1683" y="285" width="54" height="20" rx="2.5" fill="#86EFAC"/>
+  <text x="1710.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#064E3B">174.7</text>
+  <text x="1510" y="319.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU3</text>
+  <rect x="1515" y="307" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1542.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.3</text>
+  <rect x="1571" y="307" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1598.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.1</text>
+  <rect x="1627" y="307" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1654.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">169.3</text>
+  <rect x="1683" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1710.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1476" y="354" width="292" height="158" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1486" y="370" class="sans" font-size="9" font-weight="700" fill="#0F1115">2. 单向 D2H（DCU×NUMA）</text>
+  <text x="1486" y="384" class="mono" font-size="7.4" fill="#64748B">UnidirectionalMatrix · ~50.0 GB/s</text>
+  <text x="1534.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N0</text>
+  <text x="1574.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N1</text>
+  <text x="1614.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N2</text>
+  <text x="1654.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N3</text>
+  <text x="1694.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N4</text>
+  <text x="1734.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N5</text>
+  <text x="1510" y="423.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU0</text>
+  <rect x="1515" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1534.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1555" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1574.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1595" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1614.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1635" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1675" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1694.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1715" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1734.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <text x="1510" y="445.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU1</text>
+  <rect x="1515" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1534.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1555" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1574.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1595" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1614.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1635" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1675" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1694.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1715" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1734.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <text x="1510" y="467.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU2</text>
+  <rect x="1515" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1534.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1555" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1574.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1595" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1614.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1635" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1675" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1694.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1715" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1734.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <text x="1510" y="489.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU3</text>
+  <rect x="1515" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1534.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1555" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1574.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1595" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1614.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1635" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1675" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1694.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1715" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1734.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">50.0</text>
+  <rect x="1476" y="524" width="276" height="190" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1486" y="540" class="sans" font-size="9" font-weight="700" fill="#0F1115">3. 单向 H2D（NUMA×DCU）</text>
+  <text x="1486" y="554" class="mono" font-size="7.4" fill="#64748B">UnidirectionalMatrix · ~49.9 GB/s</text>
+  <text x="1542.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU0</text>
+  <text x="1598.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU1</text>
+  <text x="1654.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU2</text>
+  <text x="1710.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU3</text>
+  <text x="1510" y="592.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA0</text>
+  <rect x="1515" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <text x="1510" y="612.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA1</text>
+  <rect x="1515" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <text x="1510" y="632.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA2</text>
+  <rect x="1515" y="621" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="621" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="621" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="621" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <text x="1510" y="652.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA3</text>
+  <rect x="1515" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <text x="1510" y="672.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA4</text>
+  <rect x="1515" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <text x="1510" y="692.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA5</text>
+  <rect x="1515" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1542.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1571" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1598.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1627" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1654.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1683" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1710.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">49.9</text>
+  <rect x="1790" y="184" width="276" height="158" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1800" y="200" class="sans" font-size="9" font-weight="700" fill="#0F1115">4. 双向 D2D（DCU×DCU）</text>
+  <text x="1800" y="214" class="mono" font-size="7.4" fill="#64748B">BidirectionalMatrix · 309.9–312.9 GB/s</text>
+  <text x="1856.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU0</text>
+  <text x="1912.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU1</text>
+  <text x="1968.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU2</text>
+  <text x="2024.0" y="234" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU3</text>
+  <text x="1824" y="253.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU0</text>
+  <rect x="1829" y="241" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1856.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1885" y="241" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1912.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">312.9</text>
+  <rect x="1941" y="241" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1968.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.9</text>
+  <rect x="1997" y="241" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="2024.0" y="253.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.8</text>
+  <text x="1824" y="275.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU1</text>
+  <rect x="1829" y="263" width="54" height="20" rx="2.5" fill="#BBF7D0"/>
+  <text x="1856.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#14532D">312.9</text>
+  <rect x="1885" y="263" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1912.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1941" y="263" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1968.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">310.0</text>
+  <rect x="1997" y="263" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="2024.0" y="275.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">309.9</text>
+  <text x="1824" y="297.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU2</text>
+  <rect x="1829" y="285" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1856.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.9</text>
+  <rect x="1885" y="285" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1912.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">310.0</text>
+  <rect x="1941" y="285" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="1968.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1997" y="285" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="2024.0" y="297.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.4</text>
+  <text x="1824" y="319.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU3</text>
+  <rect x="1829" y="307" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1856.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.8</text>
+  <rect x="1885" y="307" width="54" height="20" rx="2.5" fill="#FEF3C7"/>
+  <text x="1912.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#92400E">309.9</text>
+  <rect x="1941" y="307" width="54" height="20" rx="2.5" fill="#DCFCE7"/>
+  <text x="1968.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#166534">310.4</text>
+  <rect x="1997" y="307" width="54" height="20" rx="2.5" fill="#E2E8F0"/>
+  <text x="2024.0" y="319.6" text-anchor="middle" class="mono" font-size="7.2" fill="#94A3B8">—</text>
+  <rect x="1790" y="354" width="292" height="158" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1800" y="370" class="sans" font-size="9" font-weight="700" fill="#0F1115">5. 双向 D2H（DCU×NUMA）</text>
+  <text x="1800" y="384" class="mono" font-size="7.4" fill="#64748B">BidirectionalMatrix · 76.2–76.9 GB/s</text>
+  <text x="1848.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N0</text>
+  <text x="1888.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N1</text>
+  <text x="1928.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N2</text>
+  <text x="1968.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N3</text>
+  <text x="2008.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N4</text>
+  <text x="2048.0" y="404" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">N5</text>
+  <text x="1824" y="423.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU0</text>
+  <rect x="1829" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1848.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1869" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1888.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1909" y="411" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="1928.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1949" y="411" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="1968.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1989" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="2008.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="2029" y="411" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="2048.0" y="423.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <text x="1824" y="445.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU1</text>
+  <rect x="1829" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1848.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1869" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1888.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1909" y="433" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="1928.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1949" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1968.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1989" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="2008.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="2029" y="433" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="2048.0" y="445.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <text x="1824" y="467.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU2</text>
+  <rect x="1829" y="455" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1848.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.6</text>
+  <rect x="1869" y="455" width="38" height="20" rx="2.5" fill="#93C5FD"/>
+  <text x="1888.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.7</text>
+  <rect x="1909" y="455" width="38" height="20" rx="2.5" fill="#93C5FD"/>
+  <text x="1928.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.8</text>
+  <rect x="1949" y="455" width="38" height="20" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.9</text>
+  <rect x="1989" y="455" width="38" height="20" rx="2.5" fill="#93C5FD"/>
+  <text x="2008.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.8</text>
+  <rect x="2029" y="455" width="38" height="20" rx="2.5" fill="#93C5FD"/>
+  <text x="2048.0" y="467.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.9</text>
+  <text x="1824" y="489.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">DCU3</text>
+  <rect x="1829" y="477" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="1848.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.2</text>
+  <rect x="1869" y="477" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="1888.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1909" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1928.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1949" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="1968.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1989" y="477" width="38" height="20" rx="2.5" fill="#DBEAFE"/>
+  <text x="2008.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="2029" y="477" width="38" height="20" rx="2.5" fill="#BFDBFE"/>
+  <text x="2048.0" y="489.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1790" y="524" width="276" height="190" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1800" y="540" class="sans" font-size="9" font-weight="700" fill="#0F1115">6. 双向 H2D（NUMA×DCU）</text>
+  <text x="1800" y="554" class="mono" font-size="7.4" fill="#64748B">BidirectionalMatrix · 76.2–76.9 GB/s</text>
+  <text x="1856.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU0</text>
+  <text x="1912.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU1</text>
+  <text x="1968.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU2</text>
+  <text x="2024.0" y="574" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">DCU3</text>
+  <text x="1824" y="592.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA0</text>
+  <rect x="1829" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1856.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1885" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1912.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1941" y="581" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1968.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.6</text>
+  <rect x="1997" y="581" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="2024.0" y="592.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.2</text>
+  <text x="1824" y="612.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA1</text>
+  <rect x="1829" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1856.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1885" y="601" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1912.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1941" y="601" width="54" height="18" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.7</text>
+  <rect x="1997" y="601" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="2024.0" y="612.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <text x="1824" y="632.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA2</text>
+  <rect x="1829" y="621" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="1856.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1885" y="621" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="1912.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1941" y="621" width="54" height="18" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.8</text>
+  <rect x="1997" y="621" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="2024.0" y="632.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <text x="1824" y="652.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA3</text>
+  <rect x="1829" y="641" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="1856.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <rect x="1885" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1912.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1941" y="641" width="54" height="18" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.9</text>
+  <rect x="1997" y="641" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="2024.0" y="652.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <text x="1824" y="672.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA4</text>
+  <rect x="1829" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1856.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1885" y="661" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1912.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1941" y="661" width="54" height="18" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.8</text>
+  <rect x="1997" y="661" width="54" height="18" rx="2.5" fill="#DBEAFE"/>
+  <text x="2024.0" y="672.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.3</text>
+  <text x="1824" y="692.6" text-anchor="end" class="mono" font-size="6.8" fill="#334155">NUMA5</text>
+  <rect x="1829" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1856.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1885" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="1912.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+  <rect x="1941" y="681" width="54" height="18" rx="2.5" fill="#93C5FD"/>
+  <text x="1968.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.9</text>
+  <rect x="1997" y="681" width="54" height="18" rx="2.5" fill="#BFDBFE"/>
+  <text x="2024.0" y="692.6" text-anchor="middle" class="mono" font-size="7.0" fill="#1E3A8A">76.4</text>
+
+  <!-- Summary & MCP payload proof box inside ROCm bottom -->
+  <rect x="1478" y="724" width="600" height="122" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1494" y="748" class="sans" font-size="9.5" font-weight="700" fill="#0F1115">统一色阶图例与实测摘要（p2c0 · DTK 26.10.1）</text>
+  <rect x="1494" y="762" width="22" height="12" rx="2" fill="#E2E8F0"/><text x="1522" y="772" class="sans" font-size="8" fill="#64748B">对角/空 (—)</text>
+  <rect x="1596" y="762" width="22" height="12" rx="2" fill="#DBEAFE"/><text x="1624" y="772" class="sans" font-size="8" fill="#1E3A8A">Host↔DCU (49–77 GB/s)</text>
+  <rect x="1768" y="762" width="22" height="12" rx="2" fill="#DCFCE7"/><text x="1796" y="772" class="sans" font-size="8" fill="#166534">单向 D2D (169–175 GB/s)</text>
+  <rect x="1936" y="762" width="22" height="12" rx="2" fill="#86EFAC"/><text x="1964" y="772" class="sans" font-size="8" fill="#064E3B">高值峰值 (309–321 GB/s)</text>
+  <line x1="1494" y1="786" x2="2062" y2="786" stroke="#E2E8F0"/>
+  <text x="1494" y="808" class="mono" font-size="8.2" fill="#334155">Uni D2D 均 171.6 · Uni D2H 均 50.0 · Uni H2D 均 49.9 GB/s</text>
+  <text x="1494" y="828" class="mono" font-size="8.2" fill="#1D4ED8">Bi  D2D 均 310.8 · Bi  D2H 均 76.5 · Bi  H2D 均 76.5 GB/s</text>
+
+  <!-- Right-aligned action bar -->
+  <rect x="1478" y="862" width="600" height="44" rx="8" fill="#F8FAFF" stroke="#DBEAFE"/>
+  <text x="1494" y="888" class="sans" font-size="8.5" fill="#475569">数据来源：Cluskit2-MCP 原始返回（非缺失，已对齐完整矩阵）</text>
+  <rect x="1844" y="871" width="106" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1897" y="888" text-anchor="middle" class="sans" font-size="8.8" fill="#334155">导出矩阵 CSV</text>
+  <rect x="1958" y="871" width="108" height="26" rx="5" fill="#0F1115"/><text x="2012" y="888" text-anchor="middle" class="sans" font-size="8.8" font-weight="600" fill="#FFFFFF">发观测卡到对话</text>
+
+  <!-- ==================== EXTERNAL CALLOUT PANEL (x=2108..2396) ==================== -->
+  <rect x="2108" y="88" width="288" height="926" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="2126" y="118" class="sans" font-size="11.5" font-weight="700" fill="#92400E">原型外标注（S3 / S7）</text>
+  <text x="2126" y="148" class="sans" font-size="9.5" font-weight="700" fill="#78350F">1. 修正 HSL 为卡对卡</text>
+  <text x="2126" y="168" class="sans" font-size="8.8" fill="#78350F">HSL 联机本质是跨节点</text>
+  <text x="2126" y="185" class="mono" font-size="8.2" fill="#78350F">node:D# × node:D#</text>
+  <text x="2126" y="203" class="sans" font-size="8.8" fill="#78350F">卡对卡热力图，而非节点</text>
+  <text x="2126" y="220" class="sans" font-size="8.8" fill="#78350F">级聚合；双向与单向的</text>
+  <text x="2126" y="237" class="sans" font-size="8.8" fill="#78350F">Forward/Reverse 分别</text>
+  <text x="2126" y="254" class="sans" font-size="8.8" fill="#78350F">独立绘制。</text>
+
+  <text x="2126" y="290" class="sans" font-size="9.5" font-weight="700" fill="#78350F">2. MCP 原始数据完整</text>
+  <text x="2126" y="310" class="sans" font-size="8.8" fill="#78350F">已核实 Cluskit2-MCP</text>
+  <text x="2126" y="328" class="mono" font-size="7.8" fill="#78350F">report_console_rocm.go</text>
+  <text x="2126" y="346" class="sans" font-size="8.8" fill="#78350F">已完整返回：</text>
+  <text x="2126" y="366" class="mono" font-size="7.8" fill="#1D4ED8">• Details["DeviceHeaders"]</text>
+  <text x="2126" y="384" class="mono" font-size="7.8" fill="#1D4ED8">• UnidirectionalMatrix</text>
+  <text x="2126" y="402" class="mono" font-size="7.8" fill="#1D4ED8">• BidirectionalMatrix</text>
+  <text x="2126" y="420" class="mono" font-size="7.8" fill="#1D4ED8">• HSLUniData (D2RD/RD2D/</text>
+  <text x="2126" y="436" class="mono" font-size="7.8" fill="#1D4ED8">  H2RD/RD2H)</text>
+  <text x="2126" y="458" class="sans" font-size="8.8" fill="#78350F">此前原型误将 D2H/H2D 与</text>
+  <text x="2126" y="475" class="sans" font-size="8.8" fill="#78350F">双向 D2D 简化为文字框，</text>
+  <text x="2126" y="492" class="sans" font-size="8.8" fill="#78350F">现已补全全部 6 张真矩阵。</text>
+
+  <text x="2126" y="528" class="sans" font-size="9.5" font-weight="700" fill="#78350F">3. 单位差异</text>
+  <text x="2126" y="548" class="mono" font-size="8" fill="#78350F">OSU BW:   MB/s</text>
+  <text x="2126" y="565" class="mono" font-size="8" fill="#78350F">OSU Lat:  μs</text>
+  <text x="2126" y="582" class="mono" font-size="8" fill="#78350F">IBPerf:   Gb/s &amp; μs</text>
+  <text x="2126" y="599" class="mono" font-size="8" fill="#78350F">HSL:      GB/s (卡×卡)</text>
+  <text x="2126" y="616" class="mono" font-size="8" fill="#78350F">ROCm BW:  GB/s (6 矩阵)</text>
+
+  <text x="2126" y="656" class="mono" font-size="8.5" fill="#1D4ED8">日志 → 15 RawLogViewer</text>
+  <text x="2126" y="676" class="mono" font-size="8.5" fill="#1D4ED8">关联 → 10 ④ / 16</text>
+
+  <!-- Bottom reference bar -->
+  <rect x="28" y="1034" width="2368" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="48" y="1068" class="mono" font-size="10" fill="#475569">源码与数据对齐：Cluskit2-MCP internal/domain/bench/report/report_console_rocm.go · report_hsl_uni.go · ScaleX40 Excel（HSL联机带宽矩阵 / ROCm单机带宽矩阵）</text>
+</svg>

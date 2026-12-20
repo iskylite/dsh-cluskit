@@ -129,7 +129,7 @@ function verdictFor(model:Plot,row:{values:(number|null)[]},baseline?:ChartBasel
   :values.filter((value):value is number=>value!==null).sort((a,b)=>b-a)[0]
  if(compare===undefined)return {text:'缺测',tone:'muted' as const}
  const delta=(compare/threshold-1)*100
- if(compare>=threshold)return {text:'✓ 达标（'+(delta>=0?'+':'')+delta.toFixed(1)+'%）',tone:'pass' as const}
+ if(compare>=threshold)return {text:'达标（'+(delta>=0?'+':'')+delta.toFixed(1)+'%）',tone:'pass' as const}
  return {text:'未达标（'+delta.toFixed(1)+'%）',tone:'fail' as const}
 }
 function KeyPointTable({tile,baseline}:{tile:ChartTile;baseline?:ChartBaseline|undefined}){
@@ -199,8 +199,7 @@ function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select,sessionId,on
    <p className="cluskit-muted">{tile.description} · {tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</p>
    {view==='chart'?<>
     <AssistantChartView model={tile.model} baseline={resolved}/>
-    <OpsDisclosure title="查看证据来源"><ul>{tile.references.slice(0,32).map(ref=><li key={ref}><small>{ref}</small></li>)}</ul>
-    {tile.references.length>32&&<p>另有 {tile.references.length-32} 条关联记录。</p>}</OpsDisclosure>
+    <OpsDisclosure title={`查看证据来源（${tile.references.length} 条）`}><ul>{tile.references.map(ref=><li key={ref}><small className="mono">{ref}</small></li>)}</ul></OpsDisclosure>
    </>:<div className="cluskit-chart-detail">
     <dl className="cluskit-chart-detail-meta">
      <div><dt>指标</dt><dd>{tile.model.title}</dd></div>
@@ -208,8 +207,7 @@ function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select,sessionId,on
      <div><dt>证据状态</dt><dd>{tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</dd></div>
      <div><dt>验收基线</dt><dd>{resolved?measured(resolved.value)+' '+(resolved.unit??tile.model.unit):'未设置验收基线（按参考档展示）'}</dd></div>
     </dl>
-    <OpsDisclosure title="查看证据来源"><ul>{tile.references.slice(0,32).map(ref=><li key={ref}><small>{ref}</small></li>)}</ul>
-    {tile.references.length>32&&<p>另有 {tile.references.length-32} 条关联记录。</p>}</OpsDisclosure>
+    <OpsDisclosure title={`查看证据来源（${tile.references.length} 条）`}><ul>{tile.references.map(ref=><li key={ref}><small className="mono">{ref}</small></li>)}</ul></OpsDisclosure>
    </div>}
    <section className="cluskit-chart-keypoints" aria-label="关键档位测量明细">
     <header className="cluskit-chart-keypoints-head">

@@ -1,13 +1,14 @@
 import {useCallback,useEffect,useMemo,useState} from 'react'
-import {
- Button,Checkbox,IconChevronRightOutlineRegular,IconEditOutlineRegular,IconEyeOutlineRegular,IconPlusOutlineRegular,
- IconRefreshOutlineRegular,IconSearchOutlineRegular,Input,Modal,SegmentedTabs,Tag,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+ import {
+  Button,Checkbox,IconChevronLeftOutlineRegular,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconDatabaseOutlineRegular,IconEditOutlineRegular,IconEyeOutlineRegular,IconPlusOutlineRegular,
+  IconRefreshOutlineRegular,IconSearchOutlineRegular,Input,Modal,SegmentedTabs,Tag,
+ } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {DockCall,DockKind} from './dock-pages.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {ConfirmAction,OpsDisclosure} from './ops-content-controls.tsx'
 import {clusbenchRuncCatalog} from '../../plugin-cluskit-ops/src/config-template-catalog.ts'
 import {formatShortTime,healthZh,lifecycleZh,servingZh,taskStatusZh} from './plain-labels.ts'
+import {TablePagination} from './table-pagination.tsx'
 
 export interface LedgerNodeRow {
  object_ref:string
@@ -166,6 +167,10 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
  useEffect(()=>{void load(selected||undefined)},[load,selected])
 
  const chosen=nodes.find(n=>n.object_ref===selected)
+ const [page,setPage]=useState(0)
+ const [catalogPage,setCatalogPage]=useState(0)
+ const ledgerPageSize=50
+ useEffect(()=>{setPage(0)},[query,statusFilter,missingFilter,viewMode])
  useEffect(()=>{
   if(!chosen)return
   setOwner(chosen.manual_owner??'');setNote(chosen.manual_note??'')
@@ -197,6 +202,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
 
  const visibleNodes=useMemo(()=>{
   const q=query.trim().toLowerCase()
+  const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
   return nodes.filter(n=>{
    const kind=n.kind??'node'
    if(viewMode==='node'&&kind!=='node')return false
@@ -209,7 +215,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
    if(!q)return true
    const hay=[n.display_name,n.object_ref,n.inband_ip,n.outband_ip,n.serial,n.uuid,n.mac,...(n.macs??[]),n.cluster_scope,n.template_label].filter(Boolean).join(' ').toLowerCase()
    return hay.includes(q)
-  })
+  }).sort((a,b)=>naturalCompare(a.display_name,b.display_name)||a.object_ref.localeCompare(b.object_ref))
  },[nodes,viewMode,statusFilter,missingFilter,query])
 
  const save=async(extra?:Partial<Record<'display_name'|'address'|'serial'|'uuid'|'mac'|'cluster_scope',string>>)=>{
@@ -384,6 +390,13 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
  const activeBaseline=assetConfig?.baseline??configState?.baselines.find(b=>activeTemplate&&b.specId===activeTemplate.configBaselineSpecId&&b.version===activeTemplate.configBaselineVersion)??null
  const expectationRows=activeBaseline?.definition?.entries??[]
  const catalogRows=configState?.catalog??[]
+ const catalogByInstance=useMemo(()=>new Map(catalogRows.map(c=>[c.instance,c])),[catalogRows])
+ const totalPages=Math.max(1,Math.ceil(visibleNodes.length/ledgerPageSize))
+ const safePage=Math.min(page,totalPages-1)
+ const pagedNodes=useMemo(()=>visibleNodes.slice(safePage*ledgerPageSize,(safePage+1)*ledgerPageSize),[visibleNodes,safePage])
+ const catalogTotalPages=Math.max(1,Math.ceil(catalogRows.length/ledgerPageSize))
+ const safeCatalogPage=Math.min(catalogPage,catalogTotalPages-1)
+ const pagedCatalogRows=useMemo(()=>catalogRows.slice(safeCatalogPage*ledgerPageSize,(safeCatalogPage+1)*ledgerPageSize),[catalogRows,safeCatalogPage])
  const perfItems=(()=>{
   const perf=activeTemplate?.performanceBaseline as {items?:unknown[]}|undefined
   if(Array.isArray(perf?.items))return perf.items.map(item=>{
@@ -393,24 +406,35 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
   return []
  })()
 
- return <div className="cluskit-resource-ledger" data-testid="cluskit-resource-ledger">
-  <section className="cluskit-dock-box cluskit-ledger-top">
+ const isEmptyLedger=viewMode!=='topology'&&nodes.length===0
+ const hasActiveFilters=Boolean(query.trim()||statusFilter!=='all'||missingFilter!=='all')
+ const inServiceCount=useMemo(()=>visibleNodes.filter(n=>n.lifecycle_state==='in_service').length,[visibleNodes])
+ const pendingCount=useMemo(()=>visibleNodes.filter(n=>n.lifecycle_state==='pending_debug'||n.lifecycle_state==='pending_review'||n.lifecycle_state==='pending_identity').length,[visibleNodes])
+ const askListAll=()=>window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:'查全部节点'}}))
+
+ return <div className={`cluskit-resource-ledger${chosen?' has-detail':''}`} data-testid="cluskit-resource-ledger">
+  <section className="cluskit-ledger-top">
    <header className="cluskit-ledger-head">
-    <h3>统一资源台账</h3>
-    <div className="cluskit-icon-bar">
-     <SegmentedTabs size="sm" label="台账视图" value={viewMode} onChange={v=>{setViewMode(v);setSelected('')}} items={[
-      {value:'node',label:`节点 (${nodeCount})`,id:'ledger-tab-node',panelId:'ledger-panel'},
-      {value:'pod',label:`POD (${podCount})`,id:'ledger-tab-pod',panelId:'ledger-panel'},
-      {value:'topology',label:'物理拓扑',id:'ledger-tab-topo',panelId:'ledger-panel'},
-     ]}/>
-     <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="刷新台账" onClick={()=>void load(selected||undefined)}>
+    <SegmentedTabs size="sm" label="台账视图" value={viewMode} onChange={v=>{setViewMode(v);setSelected('')}} items={[
+     {value:'node',label:`节点 (${nodeCount})`,id:'ledger-tab-node',panelId:'ledger-panel'},
+     {value:'pod',label:`POD (${podCount})`,id:'ledger-tab-pod',panelId:'ledger-panel'},
+     {value:'topology',label:'物理拓扑',id:'ledger-tab-topo',panelId:'ledger-panel'},
+    ]}/>
+    <div className="cluskit-icon-bar cluskit-ledger-head-actions">
+     {!isEmptyLedger&&<>
+      <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="手工录入" aria-label="手工录入" disabled={busy} onClick={()=>setManualOpen(true)}>
+       <IconPlusOutlineRegular size={14}/>
+      </Button>
+      <Button size="sm" variant="outline" className="cluskit-ledger-discover-btn" disabled={busy} onClick={discoverNew}>发现新设备</Button>
+     </>}
+     <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="刷新台账" aria-label="刷新台账" onClick={()=>void load(selected||undefined)}>
       <IconRefreshOutlineRegular size={14}/>
      </Button>
     </div>
    </header>
 
-   <div className="cluskit-ledger-filters" role="search">
-    <Input icon={<IconSearchOutlineRegular size={13}/>} value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索节点名 / IP / SN / 机柜…" aria-label="搜索资产台账"/>
+   {!isEmptyLedger&&viewMode!=='topology'&&<div className="cluskit-ledger-filters" role="search">
+    <Input className="cluskit-ledger-search-input" icon={<IconSearchOutlineRegular size={13}/>} value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索节点名 / IP / SN / 机柜…" aria-label="搜索资产台账"/>
     <DshSelect label="状态筛选" value={statusFilter} onChange={setStatusFilter} align="start" options={[
      {value:'all',label:'状态：全部'},{value:'pending_debug',label:'待调测'},{value:'pending_review',label:'待复核'},
      {value:'pending_identity',label:'待识别'},{value:'in_service',label:'在役'},{value:'maintenance',label:'维护中'},
@@ -419,12 +443,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
      {value:'all',label:'缺信息：全部'},{value:'no_outband',label:'缺带外 IP'},{value:'no_template',label:'未绑模板'},
      {value:'unhealthy',label:'非健康态'},{value:'missing_id',label:'缺少有效物理标识'},
     ]}/>
-   </div>
-   <div className="cluskit-ledger-toolbar">
-    <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={13}/>} disabled={busy} onClick={()=>setManualOpen(true)}>手工录入</Button>
-    <Button size="sm" variant="outline" disabled={busy} onClick={discoverNew}>发现新设备</Button>
-    <Button size="sm" variant="primary" disabled={!selectedIds.length} onClick={sendToAssistant}>发给运维助手 ({selectedIds.length}) ›</Button>
-   </div>
+   </div>}
    {notice&&<p className="cluskit-dock-info" role="status">{notice}</p>}
   </section>
 
@@ -446,7 +465,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
       </div>)}
      </div>}
     <OpsDisclosure title={`物理拓扑边（${topology.length} 条 · 实测边 / 手工申报边 / 冲突边）`}>
-     {topology.length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<table className="cluskit-ledger-table">
+     {topology.length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table">
       <thead><tr><th>关系类型</th><th>父对象</th><th>子对象</th><th>分类</th></tr></thead>
       <tbody>{topology.map(e=><tr key={e.relation_id}>
        <td><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag></td>
@@ -454,12 +473,36 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
        <td>{e.child_name??e.child_ref}<small>{e.child_kind??''}</small></td>
        <td>{e.relation_category??'membership'}</td>
       </tr>)}</tbody>
-     </table>}
+     </table></div>}
     </OpsDisclosure>
    </section>
   ):(
-   <section className="cluskit-dock-box cluskit-ledger-table-box" id="ledger-panel">
-    {visibleNodes.length===0?<p className="cluskit-dock-info">当前筛选条件下暂无匹配资产。可在对话说「查全部节点」或发起一次性发现。</p>:<>
+   <section className="cluskit-ledger-table-box" id="ledger-panel">
+    {nodes.length===0?(
+     <div className="cluskit-ledger-empty" data-testid="cluskit-ledger-empty">
+      <div className="cluskit-ledger-empty-icon" aria-hidden="true">
+       <IconDatabaseOutlineRegular size={24}/>
+      </div>
+      <h4>尚未纳管任何资产</h4>
+      <p>发起一次性只读发现自动录入，或手工登记节点</p>
+      <div className="cluskit-ledger-empty-actions">
+       <Button size="sm" variant="primary" disabled={busy} onClick={discoverNew}>发现新设备</Button>
+       <Button size="sm" variant="outline" icon={<IconPlusOutlineRegular size={13}/>} disabled={busy} onClick={()=>setManualOpen(true)}>手工录入</Button>
+      </div>
+      <div className="cluskit-ledger-empty-hint">
+       <Button size="sm" variant="ghost" className="cluskit-ledger-hint-chip" onClick={askListAll}>或在对话中说「查全部节点」</Button>
+      </div>
+     </div>
+    ):visibleNodes.length===0?(
+     <div className="cluskit-ledger-empty is-filtered">
+      <p>当前筛选条件下暂无匹配资产。</p>
+      {hasActiveFilters&&<Button size="sm" variant="outline" onClick={()=>{setQuery('');setStatusFilter('all');setMissingFilter('all')}}>重置筛选</Button>}
+     </div>
+    ):<>
+     <div className="cluskit-ledger-summary-bar">
+      <span>共 <strong className="mono">{visibleNodes.length}</strong> 台 · 在役 <span className="mono">{inServiceCount}</span> · 待调测 <span className="mono">{pendingCount}</span></span>
+      <Checkbox label="全选" checked={allVisibleSelected} indeterminate={!allVisibleSelected&&visibleNodes.some(n=>selectedIds.includes(n.object_ref))} onChange={on=>setSelectedIds(on?[...new Set([...selectedIds,...visibleNodes.map(n=>n.object_ref)])]:selectedIds.filter(id=>!visibleNodes.some(n=>n.object_ref===id)))}/>
+     </div>
      <div className="cluskit-ledger-wide-wrap">
       <table className="cluskit-ledger-table">
        <thead>
@@ -474,7 +517,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
         </tr>
        </thead>
        <tbody>
-        {visibleNodes.map(n=>{
+        {pagedNodes.map(n=>{
          const hw=primaryHardwareTier(n)
          const active=n.object_ref===selected
          const conflict=!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)
@@ -493,13 +536,13 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
            </div>
           </td>
           <td>
-           <div className="cluskit-ledger-mono">
+           <div className="cluskit-ledger-mono mono">
             <span>内：{n.inband_ip||'未采集'}</span>
             <small>外：{n.outband_ip||'缺带外'}</small>
            </div>
           </td>
           <td>
-           <div className="cluskit-ledger-mono">
+           <div className="cluskit-ledger-mono mono">
             <span>{hw.value}</span>
             <small>{hw.tier}</small>
            </div>
@@ -532,32 +575,55 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
      </div>
 
      <ul className="cluskit-ledger-narrow-cards">
-      {visibleNodes.map(n=>{
+      {pagedNodes.map(n=>{
        const active=n.object_ref===selected
-       return <li key={n.object_ref} className={`cluskit-flow-node-card ${active?'is-current':''}`}>
-        <div className="cluskit-flow-node-head">
-         <div>
-          <strong className="cluskit-nowrap-name">{n.display_name}</strong>
-          <small>{n.inband_ip||'待采集 IP'} · {n.outband_ip||'缺带外'} · {n.cluster_scope||'默认集群'}</small>
+       const checked=selectedIds.includes(n.object_ref)
+       const conflict=!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)
+       return <li key={n.object_ref} className={`cluskit-ledger-card${checked?' is-checked':''}${active?' is-current':''}`}>
+        <div className="cluskit-ledger-card-top">
+         <div className="cluskit-ledger-card-ident">
+          <Checkbox label={'选择 '+n.display_name} checked={checked} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/>
+          <strong className="cluskit-nowrap-name mono">{n.display_name}</strong>
+          <Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>
+          {conflict&&<Tag tone="warning">存在冲突</Tag>}
          </div>
          <div className="cluskit-icon-bar">
-          <Checkbox label={'选择 '+n.display_name} checked={selectedIds.includes(n.object_ref)} onChange={on=>setSelectedIds(p=>on?[...new Set([...p,n.object_ref])]:p.filter(id=>id!==n.object_ref))}/>
-          <Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>
-          <Button size="sm" variant="ghost" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>setSelected(n.object_ref)}><IconEyeOutlineRegular size={13}/></Button>
+          <Button size="sm" variant="ghost" className="cluskit-icon-22" title="查看详情" aria-label={'查看 '+n.display_name} onClick={()=>{setSelected(n.object_ref);setSubTab('overview')}}><IconEyeOutlineRegular size={13}/></Button>
+          <Button size="sm" variant="ghost" className="cluskit-icon-22" title="编辑字段" aria-label={'编辑 '+n.display_name} disabled={busy} onClick={()=>{setSelected(n.object_ref);setEditOpen(true)}}><IconEditOutlineRegular size={13}/></Button>
+          <Button size="sm" variant="ghost" className="cluskit-icon-22" title="实时重采" aria-label={'重采 '+n.display_name} disabled={busy} onClick={()=>void singleGather(n.object_ref)}><IconRefreshOutlineRegular size={13}/></Button>
          </div>
         </div>
-        <small>{n.template_label||'未绑定模板'} · 健康：{healthZh(n.health_state)} · {primaryHardwareTier(n).tier}</small>
+        <div className="cluskit-ledger-card-ips mono">
+         <span>内 {n.inband_ip||'待采集'}</span>
+         <span className={n.outband_ip?'':'is-missing'}>外 {n.outband_ip||'缺带外'}</span>
+        </div>
+        <div className="cluskit-ledger-card-foot">
+         <span>{n.cluster_scope||'默认集群'}{n.topology?.parent_name?` · ${n.topology.parent_name}`:''} · 健康：{healthZh(n.health_state)}</span>
+         <Button size="sm" variant="ghost" className="cluskit-ledger-template-btn" disabled={busy} onClick={()=>setBindTarget(n.object_ref)}>
+          {n.template_label?`${n.template_label} ›`:'+ 绑定模板 ›'}
+         </Button>
+        </div>
        </li>
       })}
      </ul>
+     {visibleNodes.length>ledgerPageSize&&<TablePagination page={safePage} totalPages={totalPages} onPageChange={setPage} ariaLabel="资产台账分页"
+      summary={<>第 {safePage+1} / {totalPages} 页 · 共 <span className="mono">{visibleNodes.length}</span> 台</>}/>}
     </>}
 
     {selectedIds.length>0&&<div className="cluskit-ledger-batchbar" role="group" aria-label="批量操作">
-     <span>已选 {selectedIds.length} 台</span>
-     <Button size="sm" variant="outline" disabled={busy} onClick={()=>setBindTarget('__batch__')}>批量绑模板</Button>
-     <Button size="sm" variant="outline" disabled={busy} onClick={()=>void batchGather()}>批量重采</Button>
-     <Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportCsv()}>导出 CSV</Button>
-     <ConfirmAction size="sm" variant="outline" disabled={busy} confirmation={{key:`batch-maintenance:${selectedIds.length}`,title:'批量切换维护状态',description:`将选中的 ${selectedIds.length} 台资产切换为维护中；需要关联未关闭故障单证据。`,confirmLabel:'确认切维护'}} onConfirm={()=>void batchMaintenance()}>切维护</ConfirmAction>
+     <div className="cluskit-ledger-batchbar-head">
+      <div className="cluskit-ledger-batchbar-count">
+       <span>已选 <strong className="mono">{selectedIds.length}</strong> 台</span>
+       <Button size="sm" variant="ghost" onClick={()=>setSelectedIds([])}>取消</Button>
+      </div>
+      <Button size="sm" variant="primary" disabled={!selectedIds.length} onClick={sendToAssistant}>发给运维助手 ({selectedIds.length}) ›</Button>
+     </div>
+     <div className="cluskit-ledger-batchbar-actions">
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>setBindTarget('__batch__')}>批量绑模板</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>void batchGather()}>批量重采</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={()=>void exportCsv()}>导出 CSV</Button>
+      <ConfirmAction size="sm" variant="outline" disabled={busy} confirmation={{key:`batch-maintenance:${selectedIds.length}`,title:'批量切换维护状态',description:`将选中的 ${selectedIds.length} 台资产切换为维护中；需要关联未关闭故障单证据。`,confirmLabel:'确认切维护'}} onConfirm={()=>void batchMaintenance()}>切维护</ConfirmAction>
+     </div>
     </div>}
 
     {bindTarget&&<section className="cluskit-ledger-template-drawer" data-testid="cluskit-ledger-template-drawer">
@@ -577,21 +643,23 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
       {activeTemplate&&typeof activeTemplate.description==='string'&&activeTemplate.description&&<span>{activeTemplate.description}</span>}
      </div>
      <h4>配置期望项（Cluskit2-MCP 固定枚举）</h4>
-     {expectationRows.length>0?<table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>期望值</th><th>能力</th><th>生效影响</th></tr></thead>
+     {expectationRows.length>0?<div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>期望值</th><th>能力</th><th>生效影响</th></tr></thead>
       <tbody>{expectationRows.map((raw,idx)=>{
        const e=raw as Record<string,unknown>
        const instance=String(e.instance??'')
-       const catalog=catalogRows.find(c=>c.instance===instance)
+       const catalog=catalogByInstance.get(instance)
        const group=String(e.group??catalog?.group??'')
        const capability=String(e.capability??catalog?.capability??'')
        const postaction=String(e.postaction??catalog?.postaction??'')
        return <tr key={instance+':'+idx}><td><strong>{group}.{instance}</strong>{catalog?.description?<small> · {catalog.description}</small>:null}</td><td>{fmtData(e.want)}</td><td>{capability==='check_only'?'仅检查':capability==='updatable'?'可更新':capability}</td><td><Tag tone={postaction==='REBOOT'?'danger':postaction==='RESET'?'warning':'neutral'}>{effectOf(postaction)}</Tag></td></tr>
-      })}</tbody></table>
-      :catalogRows.length>0?<table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>说明</th><th>能力</th><th>生效影响</th></tr></thead>
-       <tbody>{catalogRows.slice(0,30).map(c=><tr key={c.instance}><td><strong>{c.group}.{c.instance}</strong></td><td>{c.description??'—'}</td><td>{c.capability==='check_only'?'仅检查':'可更新'}</td><td><Tag tone={c.postaction==='REBOOT'?'danger':c.postaction==='RESET'?'warning':'neutral'}>{effectOf(c.postaction)}</Tag></td></tr>)}</tbody></table>
+      })}</tbody></table></div>
+      :catalogRows.length>0?<><div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table"><thead><tr><th>配置项 / 域</th><th>说明</th><th>能力</th><th>生效影响</th></tr></thead>
+       <tbody>{pagedCatalogRows.map(c=><tr key={c.instance}><td><strong>{c.group}.{c.instance}</strong></td><td>{c.description??'—'}</td><td>{c.capability==='check_only'?'仅检查':'可更新'}</td><td><Tag tone={c.postaction==='REBOOT'?'danger':c.postaction==='RESET'?'warning':'neutral'}>{effectOf(c.postaction)}</Tag></td></tr>)}</tbody></table></div>
+       {catalogRows.length>ledgerPageSize&&<TablePagination page={safeCatalogPage} totalPages={catalogTotalPages} onPageChange={setCatalogPage} ariaLabel="配置目录分页"
+        summary={<>第 {safeCatalogPage+1} / {catalogTotalPages} 页 · 共 <span className="mono">{catalogRows.length}</span> 项</>}/>}</>
       :<p className="cluskit-dock-info">尚未选择已发布模板；可在上方「更换模板」选择，或到设置中编辑基线。</p>}
      <h4>配套基准与 runc 容器算例（标杆 / 手填）</h4>
-     <table className="cluskit-ledger-table">
+     <div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table">
       <thead><tr><th>性能基准 / 容器算例</th><th>阈值</th><th>说明</th></tr></thead>
       <tbody>
        {perfItems.map((p,i)=><tr key={p.label+i}><td><strong>{p.label}</strong></td><td>{p.text}</td><td>来自模板性能基线</td></tr>)}
@@ -602,7 +670,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
        </>}
        {clusbenchRuncCatalog.filter(x=>x.tool==='runc_exec').map(c=><tr key={c.caseId}><td><strong>runc：{c.caseId}</strong></td><td>dry_run 预检 · 标杆/手填阈值</td><td>{c.description}</td></tr>)}
       </tbody>
-     </table>
+     </table></div>
     </section>}
    </section>
   )}
@@ -610,12 +678,15 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
   {chosen&&<section className="cluskit-dock-box cluskit-ledger-detail" data-testid="cluskit-ledger-detail">
    <header>
     <div>
+     <Button size="sm" variant="ghost" className="cluskit-ledger-back-btn" icon={<IconChevronLeftOutlineRegular size={12} aria-hidden/>} onClick={()=>setSelected('')}>
+      返回列表
+     </Button>
      <h3>资产 · @{chosen.display_name.replace(/^@/,'')}</h3>
      <small>ref：{chosen.object_ref} · {lifecycleZh(chosen.lifecycle_state)} · 健康：{healthZh(chosen.health_state)} · 模板：{chosen.template_label||'未绑定'}</small>
     </div>
     <div className="cluskit-icon-bar">
      <Tag tone={lifecycleTone(chosen.lifecycle_state)}>{lifecycleZh(chosen.lifecycle_state)}</Tag>
-     <Button size="sm" variant="ghost" className="cluskit-icon-22" title="收起详情" aria-label="收起详情" onClick={()=>setSelected('')}>×</Button>
+     <Button size="sm" variant="ghost" className="cluskit-icon-22" title="收起详情" aria-label="收起详情" onClick={()=>setSelected('')}><IconCloseOutlineRegular size={12} aria-hidden/></Button>
     </div>
    </header>
    <div className="cluskit-ledger-detail-actions">
@@ -669,7 +740,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
       <Button size="sm" variant="outline" disabled={busy} onClick={()=>{setEditOpen(true)}}>全字段编辑</Button>
      </div>
      {assetConfig?.rows?.length?<OpsDisclosure title={`模板期望 vs 最近实测（${assetConfig.rows.length} 项 · ${assetConfig.summary?.different??0} 项差异）`}>
-      <table className="cluskit-ledger-table">
+      <div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table">
        <thead><tr><th>配置项</th><th>能力类型</th><th>模板期望值</th><th>最近实测值</th><th>状态</th></tr></thead>
        <tbody>{[...assetConfig.rows].sort((a,b)=>Number(b.status==='different')-Number(a.status==='different')).map(r=><tr key={r.instance}>
         <td>{r.group?r.group+'.':''}{r.instance}</td>
@@ -678,13 +749,13 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
         <td>{fmtData(r.observed)}</td>
         <td><Tag tone={r.status==='match'?'success':r.status==='different'?'warning':'neutral'}>{statusZh(r.status)}</Tag></td>
        </tr>)}</tbody>
-      </table>
+      </table></div>
      </OpsDisclosure>:null}
     </>}
 
     {subTab==='overview'&&<OpsDisclosure title="对象物理引用、来源与拓扑边">
      <p>对象引用：{chosen.object_ref} · 数据来源：{chosen.source||'本地资源台账'}</p>
-     {(chosen.topology_edges??[]).length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<table className="cluskit-ledger-table">
+     {(chosen.topology_edges??[]).length===0?<p className="cluskit-dock-info">暂无拓扑连接记录。</p>:<div className="cluskit-ledger-table-scroll"><table className="cluskit-ledger-table">
       <thead><tr><th>物理关系</th><th>父对象</th><th>子对象</th><th>分类</th></tr></thead>
       <tbody>{(chosen.topology_edges??[]).map((e,idx)=><tr key={(e.relation_id??'edge')+idx}>
        <td><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag></td>
@@ -692,7 +763,7 @@ export function DockResourceLedgerPage({b,navigate}:{b:{call:DockCall;signal:Abo
        <td>{e.child_name??e.child_ref}</td>
        <td>{e.relation_category??'membership'}</td>
       </tr>)}</tbody>
-     </table>}
+     </table></div>}
     </OpsDisclosure>}
 
     {subTab!=='overview'&&<>

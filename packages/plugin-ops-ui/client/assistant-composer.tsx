@@ -69,10 +69,10 @@ export function registerAssistantTaskTrigger(inputTriggers:TaskTriggerRegistrar,
    return (snap.data?.items??[])
     .filter(item=>{
      if(!q)return true
-     return taskName(item).toLowerCase().includes(q)||item.title.toLowerCase().includes(q)||taskLabel(item).text.toLowerCase().includes(q)
+     return (item.code?.toLowerCase().includes(q)??false)||taskName(item).toLowerCase().includes(q)||item.title.toLowerCase().includes(q)||taskLabel(item).text.toLowerCase().includes(q)
     })
     .map(item=>({
-     name:taskName(item),
+     name:item.code?`${item.code} · ${taskName(item)}`:taskName(item),
      description:taskLabel(item).text,
      icon:IconChecklistOutlineRegular,
      section:'运维任务',
@@ -87,7 +87,7 @@ export function registerAssistantTaskTrigger(inputTriggers:TaskTriggerRegistrar,
   lexicon(session){
    const snap=store.snapshot()
    if(!assistantOnly(snap)||snap.current!==session.sessionId||snap.phase!=='ready'||snap.data?.recovery.quarantined)return []
-   return (snap.data?.items??[]).map(item=>taskName(item))
+   return (snap.data?.items??[]).map(item=>item.code?`${item.code} · ${taskName(item)}`:taskName(item))
   },
   subscribeLexicon(_session,listener){
    return store.subscribe(listener)
@@ -376,7 +376,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
    }
    if(key==='conversation.input.right'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.input.right',...args)
    if(key==='conversation.input.activity'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.input.activity',...args)
-   if(key==='conversation.composer.dock'&&forwarded?.has(key))return props.renderSlot('cluskit.conversation.composer.dock',...args)
+   if(key==='conversation.composer.dock')return null
    return null
   },[props.renderSlot,policy,relay,forwarded,sessionId,call,enabled,busy])
 
@@ -393,7 +393,7 @@ export function withAssistantInputBar(StockInputBar:ComponentType<NativeInputBar
      <IconCloseOutlineRegular size={12}/>
     </Button>
    </span>:target?<span className="cluskit-task-pill">
-    <span>{task?`续办目标：@${taskName(task)}`:'引用「任务已不可用」'}</span>
+    <span>{task?`续办目标：@${task.code?`${task.code} · `:''}${taskName(task)}`:'引用「任务已不可用」'}</span>
     <Button size="sm" className="cluskit-task-pill-close" aria-label="取消引用" disabled={busy} onClick={()=>setTarget(undefined)}>
      <IconCloseOutlineRegular size={12}/>
     </Button>

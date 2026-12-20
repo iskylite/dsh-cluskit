@@ -87,7 +87,9 @@ export function taskStatusZh(status?: string | null, reason?: string | null, con
       return { text: '部分完成', tone: 'amber' }
     case 'waiting_user':
       if (reason === 'acceptance_required') return { text: '待验收', tone: 'amber' }
-      return { text: '待确认', tone: 'amber' }
+      if (reason === 'approval_required') return { text: '待审批确认', tone: 'amber' }
+      if (reason === 'delivery_required') return { text: '待交付验收', tone: 'amber' }
+      return { text: '待补充答复', tone: 'amber' }
     case 'active':
     case 'running':
     case 'in_progress':
@@ -102,7 +104,7 @@ export function taskStatusZh(status?: string | null, reason?: string | null, con
       return { text: '已暂停', tone: 'amber' }
     case 'interrupted':
       if (reason === 'waiting_dependencies') return { text: '执行受阻', tone: 'red' }
-      if (reason === 'input_required') return { text: '待确认', tone: 'amber' }
+      if (reason === 'input_required') return { text: '待补充答复', tone: 'amber' }
       if (reason === 'run_failed' || reason === 'budget_exhausted') return { text: '执行失败', tone: 'red' }
       if (reason === 'reconciliation_required') return { text: '待核对状态', tone: 'amber' }
       return { text: '已中断', tone: 'red' }
@@ -127,7 +129,7 @@ export function flowStatusZh(status?: string | null): {
     case 'running':
       return { text: '进行中', tone: 'blue' }
     case 'waiting_user':
-      return { text: '待确认', tone: 'amber' }
+      return { text: '待补充答复', tone: 'amber' }
     case 'blocked_upstream':
       return { text: '上游受阻', tone: 'amber' }
     case 'paused':

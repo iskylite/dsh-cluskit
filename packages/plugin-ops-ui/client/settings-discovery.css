@@ -23,6 +23,61 @@
 .ckd-review button { justify-self: start; max-inline-size: 100%; }
 .ckd-review dd { margin: 0 0 4px; }
 .ckd-review dt { font-weight: 600; }
+.ckd-card-disclosure {
+  display: grid;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.ckd-disclosure-bar.ckd-disclosure-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid #bfdbfe;
+  background: #f8fafc;
+  color: var(--dsw-alias-label-primary, #0f1115);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: start;
+  white-space: normal;
+}
+.ckd-disclosure-bar.ckd-disclosure-bar:hover { background: #eef4ff; }
+.ckd-disclosure-title { display: inline-flex; align-items: center; gap: 6px; min-inline-size: 0; overflow-wrap: anywhere; }
+.ckd-disclosure-action { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11.5px; font-weight: 600; color: #1d4ed8; white-space: nowrap; }
+.ckd-disclosure-panel { display: grid; gap: 12px; min-inline-size: 0; }
+.ckd-radio-heading { display: inline-flex; align-items: center; gap: 7px; }
+.ckd-radio-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #fff;
+  box-sizing: border-box;
+}
+.ckd-radio-dot.is-checked {
+  border-color: #2563eb;
+  border-width: 4px;
+}
+.cluskit-v2-sensing-stack .cluskit-v2-choice-card span.ckd-default-pill {
+  display: inline-block;
+  margin-block-start: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 1;
+}
 @container cluskit-discovery (max-width: 480px) {
   .ckd-fields { grid-template-columns: minmax(0,1fr); }
   .ckd-plans li { grid-template-columns: minmax(0,1fr) auto; }

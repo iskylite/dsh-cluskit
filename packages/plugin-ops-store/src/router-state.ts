@@ -25,7 +25,7 @@ const state=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').
 function assertSource(d:Sql,sid:string){assertLogicalSourceIn(d,sid)}
 function assertPolicy(d:Sql,ref:Pick<RouterEpochRef,'policyRevision'|'modelRef'>){
  const p=d.prepare("SELECT * FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT * FROM model_routing_policies WHERE is_active_assistant=1').get()
- if(!p||p.mode==='deterministic_only'||p.revision!==ref.policyRevision||(p.mode==='single_model'?p.worker_model_ref:p.router_model_ref)!==ref.modelRef)throw Error('model_policy_revision_conflict')
+ if(!p||p.revision!==ref.policyRevision||(p.mode==='single_model'?p.worker_model_ref:p.router_model_ref)!==ref.modelRef)throw Error('model_policy_revision_conflict')
 }
 const joinedBatch=`SELECT eb.*,b.attempt_id,b.request_key,b.session_id,b.state AS route_state,b.policy_revision,b.generation,b.manifest_json FROM router_epoch_batches eb JOIN assistant_route_batches b ON b.batch_id=eb.batch_id`
 const bounds=Object.freeze({inputBytes:65536,summaryBytes:8192,maxSteps:8,maxBatches:8,maxCalls:8})

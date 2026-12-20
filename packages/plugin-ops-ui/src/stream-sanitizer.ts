@@ -5,19 +5,28 @@ export const publicReplyHeader='PUBLIC_REPLY\n'
 // Guard private host identifiers and internal channels, not generic language,
 // punctuation or JSON syntax. Model text is a conversation, never an operation
 // receipt: only a typed proposal + the ledger may change task state.
-const privateFields=/PUBLIC_REPLY|assistant[_/](?:router|worker)|cluskit-(?:router|worker)|<\/?(?:think|reasoning|tool)|(?:querySnapshotId|snapshotId|inputId|taskId|materialId|sessionId|attemptId|epochId|ownerEpoch|batchId|requestKey|controlIntent|pendingQuestions|priorOwnership|expected(?:Control)?Revision|tool_calls|reasoning_content|frozenBatch|executionSessionId|bindingRevision|policyRevision|materialIds)["']?[:=]|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/iu
+// V2 Patch 2: Do NOT reject generic hardware/node UUIDs in user-facing output.
+// Redact credential field values inline instead of blanking whole replies.
+const privateFields=/PUBLIC_REPLY|assistant[_/](?:router|worker)|cluskit-(?:router|worker)|<\/?(?:think|reasoning|tool)|(?:querySnapshotId|snapshotId|inputId|taskId|materialId|sessionId|attemptId|epochId|ownerEpoch|batchId|requestKey|controlIntent|pendingQuestions|priorOwnership|expected(?:Control)?Revision|tool_calls|reasoning_content|frozenBatch|executionSessionId|bindingRevision|policyRevision|materialIds)["']?[:=]/iu
 
-export function conversationText(text:string,maxBytes=16384){
+export function redactCredentials(text:string){
+ return text
+  .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}/giu,'$1[REDACTED]')
+  .replace(/((?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization|cookie|密码|口令|令牌|密钥|凭据)["']?\s*(?:是|为|[:=])\s*)["']?[^\s"',;}\]]+["']?/giu,'$1[REDACTED]')
+  .replace(/([a-z][a-z0-9+.-]*:\/\/[^:\s/]+:)[^@\s/]+@/giu,'$1[REDACTED]@')
+}
+
+export function conversationText(text:string,maxBytes=256*1024){
  if(!text.trim()||text.includes('\0')||Buffer.byteLength(text)>maxBytes)return false
  const normalized=text.normalize('NFKC').replace(/[\p{Cf}]/gu,'')
  const compact=normalized.replace(/[\s*]/gu,'')
- if(privateFields.test(compact)||/(?:密码|口令|令牌|密钥|凭据|token|secret|password|api[_-]?key)["']?\s*(?:是|为|[:=])\s*\S/iu.test(normalized))return false
+ if(privateFields.test(compact)||/(?:密码|口令|令牌|密钥|凭据|token|secret|password|api[_-]?key)["']?\s*(?:是|为|[:=])\s*(?!\[REDACTED\])\S/iu.test(normalized))return false
  try{assertNoCredentials(normalized);return true}catch{return false}
 }
 
 // Do not apply the owner-facing display exception to an outbound file,
 // persisted report, or speculative streaming preview.
-export function guardedMaterialText(text:string,maxBytes=16384){
+export function guardedMaterialText(text:string,maxBytes=256*1024){
  if(!conversationText(text,maxBytes))return false
  try{assertPortableExperience(text);return true}catch{return false}
 }
@@ -32,7 +41,6 @@ function holdbackLength(unemitted:string,fullBody:string){
  const patterns=[
   /<\/?[a-zA-Z_]{0,16}$/u,
   /[a-zA-Z_][a-zA-Z0-9_/-]{0,48}(?:["']?\s*[:=]\s*[^\n]{0,36})?$/u,
-  /[0-9a-f]{4,}(?:-[0-9a-f]{0,12}){0,4}$/iu,
   /(?:Bearer\s+|密码|口令|令牌|密钥|凭据)[^\n]{0,48}$/iu,
   /["'][a-zA-Z0-9_/-]{0,48}$/u,
  ]
@@ -76,8 +84,8 @@ export function createStreamSanitizer(options:{
  onEmit:(delta:string)=>void
  onCancel:()=>void
 }){
- const maxBytes=options.maxBytes??16384
- const maxRaw=Math.max(maxBytes*2,128*1024)
+ const maxBytes=options.maxBytes??256*1024
+ const maxRaw=Math.max(maxBytes*2,512*1024)
  const stripHeader=options.requirePublicHeader||options.stripPublicHeader
  let raw='',bodyStart=0,headerResolved=false,emitted=0,cancelled=false,thinking=false
  function markThinking(){

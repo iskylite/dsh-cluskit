@@ -5,7 +5,7 @@ export function probePreview(draft:PolicyDraft,models:ModelChoice[]){
  const seen=new Set<string>()
  let eligible=0
  const roles:Role[]=draft.mode==='single_model'?['worker','eval','watchdog','errorAnalyst']:['router','worker','eval','watchdog','errorAnalyst']
- if(draft.mode==='deterministic_only'||!draft.worker||draft.mode==='staged_routing'&&!draft.router)return {total:0,eligible}
+ if(!draft.worker||draft.mode==='staged_routing'&&!draft.router)return {total:0,eligible}
  for(const role of roles){
   const route=draft[role]
   if(!route)continue

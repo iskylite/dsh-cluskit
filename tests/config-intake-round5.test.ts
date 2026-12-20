@@ -89,26 +89,23 @@ describe('Router 目标级预检与自然表达',()=>{
   try{
    db.writeTx(d=>d.exec("UPDATE ops_assets SET display_name=CASE object_ref WHEN 'node:ok1' THEN 'gpu-1' ELSE 'gpu-10' END WHERE object_ref IN ('node:ok1','node:ok2')"))
    const ctx={cluskitDb:db,cluskitOps:{configTemplates:rt},cluskitUi:{cards:{offer:async(q:unknown)=>offers.push(q)}}} as never
-   await offerIntakeCards(ctx,'s','配置检查gpu-10')
+   await offerIntakeCards(ctx,'s',{intakeKind:'config_check',targets:['gpu-10']})
    expect(offers.pop()).toMatchObject({action:'intake.diff_actions',objectRef:'node:ok2'})
-   await offerIntakeCards(ctx,'s','配置检查 gpu-1、gpu-10')
+   await offerIntakeCards(ctx,'s',{intakeKind:'config_check',targets:['gpu-1','gpu-10']})
    expect(offers.pop()).toMatchObject({action:'intake.batch_precheck',targets:[{objectRef:'node:ok1'},{objectRef:'node:ok2'}]})
   }finally{db.close()}
  })
- it('自然表达与 display_name/object_ref 匹配，纯问答和健康巡检不误触发',async()=>{
+ it('结构化 intakeKind 与 display_name/object_ref 精确匹配，不依赖自然语言正则猜测',async()=>{
   const {db,rt}=fixture();const offers:any[]=[]
   const ctx:any={cluskitDb:db,cluskitOps:{configTemplates:rt},cluskitUi:{cards:{offer:async(q:any)=>{offers.push(q);return {cardId:'c'+offers.length}}}}}
-  await expect(offerIntakeCards(ctx,'s','请帮我对 e2e-gpu-01 做配置检查')).resolves.toBe(true)
+  await expect(offerIntakeCards(ctx,'s',{intakeKind:'config_check',targets:['e2e-gpu-01']})).resolves.toBe(true)
   expect(offers.at(-1)).toMatchObject({action:'intake.diff_actions',objectRef:'node:ok1'})
-  await expect(offerIntakeCards(ctx,'s','帮我做固件检查 pod-b03')).resolves.toBe(true)
+  await expect(offerIntakeCards(ctx,'s',{intakeKind:'config_check',targets:['pod-b03']})).resolves.toBe(true)
   expect(offers.at(-1)).toMatchObject({action:'intake.diff_actions',objectRef:'pod:1'})
-  await expect(offerIntakeCards(ctx,'s','重采标杆 e2e-gpu-02')).resolves.toBe(true)
+  await expect(offerIntakeCards(ctx,'s',{intakeKind:'seed_capture',targets:['e2e-gpu-02']})).resolves.toBe(true)
   expect(offers.at(-1)).toMatchObject({action:'intake.seed_confirm',objectRef:'node:ok2'})
-  const before=offers.length
-  await expect(offerIntakeCards(ctx,'s','配置模板是什么？')).resolves.toBe(false)
-  await expect(offerIntakeCards(ctx,'s','配置检查怎么做？')).resolves.toBe(false)
-  await expect(offerIntakeCards(ctx,'s','帮我做健康巡检')).resolves.toBe(false)
-  expect(offers.length).toBe(before)
+  await expect(offerIntakeCards(ctx,'s',{intakeKind:'template_bind',targets:['e2e-gpu-01']})).resolves.toBe(true)
+  expect(offers.at(-1)).toMatchObject({action:'intake.template',objectRef:'node:ok1'})
   db.close()
  })
  it('未授权只读工具时 routerIntakePrecheck 返回 readAuth=false 与 read_auth_missing',()=>{

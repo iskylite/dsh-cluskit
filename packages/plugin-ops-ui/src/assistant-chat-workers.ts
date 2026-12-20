@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
-import {assertNoCredentials,displaySessionIn,type ChatJob} from '@cluskit/plugin-ops-store'
+import {assertNoCredentials,displaySessionIn,MAX_RUNTIME_CONCURRENCY,defaultCpuConcurrency,type ChatJob} from '@cluskit/plugin-ops-store'
 import {assistantStreams} from './assistant-streams.ts'
 import {conversationText} from './assistant-public-reply.ts'
 import {createStreamSanitizer} from './stream-sanitizer.ts'
@@ -107,7 +107,7 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
   let rawText=''
   const deltas=new Set<number>()
   const sanitizer=createStreamSanitizer({
-   maxBytes:48*1024,
+   maxBytes:256*1024,
    onThinking:()=>stream.thinking(),
    onEmit:delta=>{if(!closed&&!unsafe&&!toolAttempt)stream.append(delta)},
    onCancel:()=>{unsafe=true;stream.cancel()},
@@ -156,11 +156,11 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
      finished=true
      finishKind=chunk.reason.kind
     }
-    if(Buffer.byteLength(sanitizer.body)>48*1024||Buffer.byteLength(rawText)>128*1024)throw Error('chat_worker_output_budget')
+    if(Buffer.byteLength(sanitizer.body)>256*1024||Buffer.byteLength(rawText)>512*1024)throw Error('chat_worker_output_budget')
    }
    assertLive()
    sanitizer.flushSafe()
-   if(!finished||finishKind!=='stop'||unsafe||toolAttempt||!conversationText(sanitizer.body))
+   if(!finished||finishKind!=='stop'||unsafe||toolAttempt||!conversationText(sanitizer.body,256*1024))
     throw Error(chatFinishFailure(unsafe,finishKind))
    const final=sanitizer.body
    if(inbox.completeChatJob(job.jobId,job.generation,final)){
@@ -188,7 +188,7 @@ export function installAssistantChatWorkers(ctx:Context,options:{onOutput?:(sess
   scheduling=true
   try{
    const sessionId=selected
-   const maxConcurrent=Math.max(2,Math.min(32,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident??6))))
+   const maxConcurrent=Math.max(2,Math.min(MAX_RUNTIME_CONCURRENCY,store.readTx(tx=>Number(tx.prepare('SELECT max_resident FROM runtime_limits WHERE singleton=1').get()?.max_resident??defaultCpuConcurrency()))))
    const available=maxConcurrent-active.size
    if(available<=0)return
    const queued=inbox.pendingChatJobs(sessionId,available)

@@ -159,6 +159,7 @@ export interface SkillBundleSummary {
 export interface McpOfficialSkillSummary {
   skillUri: string
   title: string
+  description?: string
   connectionId: string
   bytes: number
   digest: string
@@ -534,7 +535,7 @@ function deriveTaskAnchors(tx: Tx, input: WorkingContextInput): string[] {
     for (const row of safeAll(
       tx,
       `SELECT output_ref_json, target_outcome_json FROM task_flow_nodes
-       WHERE flow_id=? ORDER BY sort_order, node_key LIMIT 64`,
+       WHERE flow_id=? ORDER BY sort_order, node_key LIMIT 256`,
       input.flowId,
     )) {
       collectRefStrings(parseJson(row.target_outcome_json), refs)
@@ -617,14 +618,14 @@ function buildWorkerArchive(
     ? safeAll(
         tx,
         `SELECT flow_id, node_key, task_id, status, domain, sort_order, output_ref_json, title
-         FROM task_flow_nodes WHERE flow_id=? ORDER BY sort_order, node_key LIMIT 64`,
+         FROM task_flow_nodes WHERE flow_id=? ORDER BY sort_order, node_key LIMIT 256`,
         flowId,
       )
     : input.taskId
       ? safeAll(
           tx,
           `SELECT flow_id, node_key, task_id, status, domain, sort_order, output_ref_json, title
-           FROM task_flow_nodes WHERE task_id=? ORDER BY sort_order, node_key LIMIT 64`,
+           FROM task_flow_nodes WHERE task_id=? ORDER BY sort_order, node_key LIMIT 256`,
           input.taskId,
         )
       : []
@@ -755,7 +756,7 @@ function buildWorkerArchive(
      WHERE c.session_id=? OR (? IS NOT NULL AND c.session_id IN (
        SELECT a.execution_session_id FROM run_assignments a WHERE a.task_id=?
      ))
-     ORDER BY c.created_at DESC, c.call_id DESC LIMIT 12`,
+     ORDER BY c.created_at DESC, c.call_id DESC LIMIT 50`,
     input.sessionId,
     input.taskId ?? null,
     input.taskId ?? '',
@@ -860,7 +861,45 @@ function buildCapabilities(tx: Tx, domain: string, sources: string[]): DomainCap
   }
 }
 
-function buildSkills(tx: Tx, sources: string[]): { bundles: SkillBundleSummary[]; official: McpOfficialSkillSummary[] } {
+const SKILL_DOMAIN_MATCHERS: Record<string, RegExp> = {
+  discovery: /discover|scan|admit|asset|inventory|nodeset|发现|探查|纳管|资产/i,
+  benchmark: /bench|nccl|hpl|gemm|stream|stress|clusbench|基准|压测/i,
+  config: /config|configuration|baseline|template|bios|bmc|firmware|fw|ntp|snmp|配置|基线|模板|固件/i,
+  configuration: /config|configuration|baseline|template|bios|bmc|firmware|fw|ntp|snmp|配置|基线|模板|固件/i,
+  incident: /incident|fault|nhc|health|alarm|diag|triage|故障|告警|排查|诊断/i,
+  delivery: /deliver|serving|accept|gate|交付|上线|验收/i,
+  platform: /mcp|platform|catalog|plugin|gateway|平台|目录|网关/i,
+}
+
+function skillDomainKey(domain: string | undefined): string | undefined {
+  if (!domain) return undefined
+  const norm = domain.trim().toLowerCase()
+  if (!norm || norm === 'general' || norm === 'all' || norm === 'global') return undefined
+  return norm
+}
+
+function extractSkillDescription(record: Record<string, unknown>, markdown: string): string {
+  const direct = concise(record.description ?? record.summary, 120)
+  if (direct) return direct
+  const cleaned = markdown.replace(/^---[\s\S]*?---\s*/, '')
+  const firstLine = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith('#') && !line.startsWith('```') && !line.startsWith('---'))
+  return concise(firstLine ?? '', 120) ?? ''
+}
+
+function matchesAnyOtherDomain(text: string, currentDomain: string): boolean {
+  for (const [key, pattern] of Object.entries(SKILL_DOMAIN_MATCHERS)) {
+    if (key === currentDomain) continue
+    if (key === 'config' && currentDomain === 'configuration') continue
+    if (key === 'configuration' && currentDomain === 'config') continue
+    if (pattern.test(text)) return true
+  }
+  return false
+}
+
+function buildSkills(tx: Tx, sources: string[], domain?: string): { bundles: SkillBundleSummary[]; official: McpOfficialSkillSummary[] } {
   const official: McpOfficialSkillSummary[] = []
   const officialMap = new Map<string, McpOfficialSkillSummary>()
   const settingRows = safeAll(tx, "SELECT key, value FROM assistant_settings WHERE key LIKE 'skills:%' ORDER BY key")
@@ -875,9 +914,11 @@ function buildSkills(tx: Tx, sources: string[]): { bundles: SkillBundleSummary[]
       if (!skillUri || !skillUri.startsWith('skill://')) continue
       const markdown = typeof record.markdown === 'string' ? record.markdown : ''
       const digest = str(record.digest) ?? createHash('sha256').update(markdown).digest('hex')
+      const description = extractSkillDescription(record, markdown)
       const entry: McpOfficialSkillSummary = {
         skillUri,
         title: concise(record.title, 120) ?? skillUri,
+        ...(description ? { description } : {}),
         connectionId: str(record.connectionId) ?? String(row.key ?? '').replace(/^skills:/, ''),
         bytes: Buffer.byteLength(markdown),
         digest,
@@ -922,7 +963,38 @@ function buildSkills(tx: Tx, sources: string[]): { bundles: SkillBundleSummary[]
       overlayDrifted,
     })
   }
-  return { bundles, official }
+
+  const activeDomain = skillDomainKey(domain)
+  if (!activeDomain) return { bundles, official }
+  const matcher = SKILL_DOMAIN_MATCHERS[activeDomain]
+
+  const rankBundle = (b: SkillBundleSummary): number => {
+    const scope = b.scopeLabel.toLowerCase()
+    if (scope === activeDomain || (activeDomain === 'configuration' && scope === 'config') || (activeDomain === 'config' && scope === 'configuration')) return 3
+    const text = `${b.skillId} ${b.summary}`
+    if (matcher?.test(text)) return 2
+    if (scope === 'global' && !matchesAnyOtherDomain(text, activeDomain)) return 1
+    return 0
+  }
+  const filteredBundles = bundles
+    .map((b) => ({ b, score: rankBundle(b) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.b.skillId.localeCompare(b.b.skillId))
+    .map(({ b }) => b)
+
+  const rankOfficial = (o: McpOfficialSkillSummary): number => {
+    const text = `${o.skillUri} ${o.title} ${o.description ?? ''}`
+    if (matcher?.test(text)) return 3
+    if (!matchesAnyOtherDomain(text, activeDomain)) return 1
+    return 0
+  }
+  const filteredOfficial = official
+    .map((o) => ({ o, score: rankOfficial(o) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.o.skillUri.localeCompare(b.o.skillUri))
+    .map(({ o }) => o)
+
+  return { bundles: filteredBundles, official: filteredOfficial }
 }
 
 /**
@@ -1243,8 +1315,8 @@ export function assembleWorkingContext(
     // 4. Material C: Domain capability inventory.
     const capabilities = input.domain ? buildCapabilities(tx, input.domain, sources) : null
 
-    // 5. Material D: active Skill bundles + MCP official read-only skills.
-    const skills = buildSkills(tx, sources)
+    // 5. Material D: active Skill bundles + MCP official read-only skills (domain-filtered).
+    const skills = buildSkills(tx, sources, input.domain)
 
     activity.sort((a, b) => b.timestamp - a.timestamp)
     const activityCap = limit * 2
@@ -1395,14 +1467,14 @@ export function assembleWorkingContext(
       const skillLines = [
         ...skills.bundles.slice(0, 12).map((bundle) =>
           concise(
-            `- 本地 Skill ${bundle.skillId}@${bundle.version} [${bundle.scopeLabel}/${bundle.sourceKind}]${bundle.extendsRef ? ` extends=${bundle.extendsRef}${bundle.overlayDrifted === true ? ' 上游已漂移' : ''}` : ''}${bundle.summary ? ` ${bundle.summary}` : ''}`,
-            280,
+            `- 本地 Skill ${bundle.skillId}@${bundle.version} [${bundle.scopeLabel}/${bundle.sourceKind}]${bundle.extendsRef ? ` extends=${bundle.extendsRef}${bundle.overlayDrifted === true ? ' 上游已漂移' : ''}` : ''}${bundle.summary ? ` — ${bundle.summary}` : ''}`,
+            320,
           )!,
         ),
         ...skills.official.slice(0, 12).map((official) =>
           concise(
-            `- MCP 官方只读 Skill ${official.skillUri} 标题=${official.title} 连接=${official.connectionId} bytes=${official.bytes} digest=${official.digest.slice(0, 12)}…`,
-            260,
+            `- MCP 官方只读 Skill ${official.skillUri} 标题=${official.title}${official.description ? ` — ${official.description}` : ''} 连接=${official.connectionId} bytes=${official.bytes} digest=${official.digest.slice(0, 12)}…`,
+            320,
           )!,
         ),
       ]

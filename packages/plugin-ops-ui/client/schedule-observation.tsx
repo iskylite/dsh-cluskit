@@ -41,7 +41,7 @@ export function ScheduleObservation({sessionId,view,scope,store,call,refresh,dis
   finally{locked.current=false;if(valid()){setBusy(false);refresh()}}
  }
  return <section className="cluskit-card-frame" aria-label="通用计划"><div className="cluskit-business-card" aria-busy={busy}>
-  <header><h3>通用计划</h3><Tag tone="quiet">{x.enabled?(x.stale?'已失效 · 不再触发':'已启用 · 仅观察'):x.revision?'已停用':'尚未保存'}</Tag></header>
+  <header><h3>通用计划</h3><Tag tone="neutral">{x.enabled?(x.stale?'已失效 · 不再触发':'已启用 · 仅观察'):x.revision?'已停用':'尚未保存'}</Tag></header>
   <p>{description}<br/>首次时间（UTC）：{utc(x.firstUtc)}</p>
   <p>只记录到期时间，不调用模型或执行任务，不操作设备。启用后独立运行，需另行停用。</p>
   {x.stale&&<p>原计划的生效条件已变化，不会触发。请核对后另建计划。</p>}

@@ -104,7 +104,7 @@ export function HealthMonitor({open,targetRef,targetName,generation,sessionId,ca
       preview?<Button type="button" variant="primary" disabled={busy||dirty} onClick={()=>void run('enable')}>确认启用定时观察</Button>:<Button type="button" variant="primary" disabled={busy||dirty||!rule} onClick={()=>void run('review')}>核对启用预演</Button>}
     </>}
    </footer>
-   {episodes.length>0&&<OpsDisclosure title="异常与恢复记录">{episodes.slice(0,16).map(episode=><article key={episode.episodeId}>
+   {episodes.length>0&&<OpsDisclosure title="异常与恢复记录">{episodes.map(episode=><article key={episode.episodeId}>
     <p>{episode.state==='active'?episode.taskId&&episode.incidentId?'异常调查中':'异常观察中':'健康已稳定恢复'} · {new Date(episode.firstSampleAt).toLocaleString('zh-CN')}</p>
     <p>健康恢复不自动关闭工单或恢复实际服务。</p>
     {episode.taskId&&<Button type="button" variant="outline" size="sm" onClick={()=>{

@@ -1,6 +1,6 @@
 .cluskit-side-glyph { display: inline-flex; }
 .cluskit-quiet,.cluskit-muted,.cluskit-empty,.cluskit-feedback {
-  color: var(--dsh-color-text-secondary, #61666b);
+  color: var(--dsw-alias-label-secondary, #61666b);
 }
 .cluskit-sr {
   position: absolute; overflow: hidden; clip-path: inset(50%); width: 1px; height: 1px; white-space: nowrap;
@@ -8,7 +8,7 @@
 .cluskit-link { padding-inline: 4px; white-space: nowrap; }
 .cluskit-policy-select select:disabled { cursor: default; opacity: .52; }
 .cluskit-link:focus-visible,.cluskit-policy-select select:focus-visible {
-  outline: 2px solid var(--dsh-color-accent, #4176e6); outline-offset: 2px;
+  outline: 2px solid var(--dsw-alias-link, #4176e6); outline-offset: 2px;
 }
 .cluskit-pending {
   background: #a96113; color: white; display: inline-block; font-size: 11px; line-height: 16px;
@@ -41,7 +41,7 @@
 }
 .cluskit-tree-dot[data-tone="blue"] { background: var(--dsw-alias-state-business-primary, #2563eb); }
 .cluskit-tree-dot[data-tone="green"] { background: var(--dsw-alias-state-success-primary, #15803d); }
-.cluskit-tree-dot[data-tone="amber"] { background: var(--dsw-alias-state-warning-primary, #d97706); }
+.cluskit-tree-dot[data-tone="amber"] { background: var(--dsw-alias-state-warn-primary, #d97706); }
 .cluskit-tree-dot[data-tone="red"] { background: var(--dsw-alias-state-error-primary, #dc2626); }
 .cluskit-tree-l1-head > strong {
   flex: 1 1 auto;
@@ -123,7 +123,7 @@
 .cluskit-task-facts-title { display: flex; align-items: center; gap: 5px; }
 .cluskit-task-facts-title strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 530; }
 .cluskit-task-facts .cluskit-quiet { font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cluskit-children { display: grid; gap: 3px; padding: 4px 0 2px 10px; border-inline-start: 1px solid var(--dsh-color-border, #e5e7eb); margin-inline-start: 6px; font-size: 11px; }
+.cluskit-children { display: grid; gap: 3px; padding: 4px 0 2px 10px; border-inline-start: 1px solid var(--dsw-alias-border-default, #e5e7eb); margin-inline-start: 6px; font-size: 11px; }
 .cluskit-children li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .cluskit-activity-tree > ul { display: grid; gap: 8px; }
 .cluskit-activity-tree > ul > li { padding-block: 5px; min-width: 0; }
@@ -133,9 +133,9 @@
   border: 1px solid #edc58a; padding: 1px 6px; border-radius: 6px;
   color: #80480e; background: #fff3db; font-size: 11.5px;
 }
-.cluskit-opening { display: grid; justify-content: center; align-content: center; height: 100%; color: var(--dsh-color-text-secondary, #61666b); font-size: 13px; }
+.cluskit-opening { display: grid; justify-content: center; align-content: center; height: 100%; color: var(--dsw-alias-label-secondary, #61666b); font-size: 13px; }
 @media(prefers-color-scheme:dark) {
- .cluskit-quiet,.cluskit-empty,.cluskit-feedback,.cluskit-opening { color: var(--dsh-color-text-secondary,#b9bfc9); }
+ .cluskit-quiet,.cluskit-empty,.cluskit-feedback,.cluskit-opening { color: var(--dsw-alias-label-secondary,#b9bfc9); }
  .cluskit-error { color: #f09794; }
  .cluskit-recovery { color: #ffc988; background: #322717; border-color: #705332; }
 }
@@ -147,7 +147,7 @@
 }
 [data-cluskit-focus-turn] {
   border-radius: 10px;
-  outline: 2px solid var(--dsh-color-accent, #4176e6);
+  outline: 2px solid var(--dsw-alias-link, #4176e6);
   outline-offset: 3px;
   background: color-mix(in srgb, #4176e6 11%, transparent);
 }
@@ -163,10 +163,10 @@
   width: 100%;
   padding-bottom: 12px;
 }
-.cluskit-composer [data-composer-dock]:empty {
-  display: none;
-  min-height: 0;
-  padding-top: 0;
+.cluskit-composer [data-composer-dock] {
+  display: none !important;
+  min-height: 0 !important;
+  padding-top: 0 !important;
 }
 .cluskit-composer-stack:has(.cluskit-composer-heading) { padding-bottom: 0; }
 .cluskit-composer-heading {
@@ -395,7 +395,7 @@
 /* Merge user delivery/inline status with native clock + copy action into a single footer line. */
 .cluskit-conversation [data-chat-flow-kind="user"] :has(> [data-clock="start"]):has(.cluskit-user-delivery, [data-cluskit-inline-status]) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, auto);
   align-items: center;
   justify-items: end;
   column-gap: 8px;
@@ -435,6 +435,12 @@
   max-width: 100%;
   height: calc(28px + var(--dsh-content-font-delta, 0px));
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cluskit-conversation [data-chat-flow-kind="user"] :has(> [data-clock="start"]):has(.cluskit-user-delivery, [data-cluskit-inline-status]) > :is([data-slot$="conversation.chat.user.before"] > [data-cluskit-inline-status], [data-cluskit-inline-status]) > [role="status"] {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

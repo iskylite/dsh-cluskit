@@ -15,7 +15,7 @@
     "@cluskit/plugin-cluster-ledger": "workspace:*",
     "@cluskit/plugin-ops-mcp": "workspace:*",
     "@cluskit/plugin-ops-store": "workspace:*",
-    "@deepseek-ai/dsh-web-app": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-web-app": "0.3.0-rc.4",
     "@cluskit/plugin-rsi-eval": "workspace:*",
     "@cluskit/plugin-ops-ui": "workspace:*"
   },

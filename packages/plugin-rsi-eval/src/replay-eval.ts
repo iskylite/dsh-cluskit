@@ -280,7 +280,7 @@ function proposeSnapshot(db:Tx,id:string,revision:number):Snapshot{
     JSON.stringify([live.provider,live.model,live.reasoningEffort])!==row.eval_model_ref)throw new Error('rsi_eval_policy_changed')
   if(!su||typeof su.cases_json!=='string'||su.digest!==sha(su.cases_json))throw new Error('rsi_invalid_suite')
   const central=activeModelPolicy(db)
-  if(central.some(p=>p.mode==='deterministic_only'))throw new Error('rsi_eval_disabled')
+  if(central.some(p=>!p.worker_model_ref&&!p.router_model_ref))throw new Error('rsi_eval_disabled')
   const suite=validateSuite(detach<ReplayInput[]>(su,'cases_json'))
   const production=skills(db).filter(p=>suite.some(c=>applies(p.scope,c.scope_label)))
   // Replay is a reader of production guidance too. An active row does not
@@ -726,7 +726,7 @@ export class ReplayEval {
       const scope=scopeLabel(source.scopeLabel),draft=markdown(source.body)
       assertPortableExperience(draft);assertPortableExperience(scope)
       const configured=proposalPolicy(db,q.expectedPolicyRevision)
-      if(activeModelPolicy(db).some(p=>p.mode==='deterministic_only'))throw Error('rsi_eval_disabled')
+      if(activeModelPolicy(db).some(p=>!p.worker_model_ref&&!p.router_model_ref))throw Error('rsi_eval_disabled')
       const suite=db.prepare('SELECT cases_json,digest FROM rsi_eval_suites WHERE suite_id=?').get(suiteId)
       if(!suite||typeof suite.cases_json!=='string'||sha(suite.cases_json)!==suite.digest)throw Error('rsi_invalid_suite')
       const cases=validateSuite(detach<ReplayInput[]>(suite,'cases_json'))
@@ -1038,9 +1038,9 @@ function sourceOrigin(db:Tx,row:Row):Source{
   if(!source)throw new Error('rsi_source_changed')
   return detach<Source>(source,'source_json')
 }
-function activeModelPolicy(db:Tx):{mode:string;revision:number;policy_id:string}[]{
-  return db.prepare('SELECT policy_id,revision,mode FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id')
-    .all().map(r=>({mode:String(r.mode),revision:Number(r.revision),policy_id:String(r.policy_id)}))
+function activeModelPolicy(db:Tx):{mode:string;revision:number;policy_id:string;router_model_ref:string|null;worker_model_ref:string|null}[]{
+  return db.prepare('SELECT policy_id,revision,mode,router_model_ref,worker_model_ref FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id')
+    .all().map(r=>({mode:String(r.mode),revision:Number(r.revision),policy_id:String(r.policy_id),router_model_ref:typeof r.router_model_ref==='string'?r.router_model_ref:null,worker_model_ref:typeof r.worker_model_ref==='string'?r.worker_model_ref:null}))
 }
 // Tie a human confirmation to the reviewed edition, not a shared revision
 // number. A different result, input, source or basis changes this digest.

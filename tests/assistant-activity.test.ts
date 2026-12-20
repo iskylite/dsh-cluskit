@@ -151,7 +151,7 @@ it('drains out-of-order additions larger than a page once, including a selected 
 })
 it('searches normalized and generated display text without exposing private words or clipped suffixes',()=>{
  const {page,ask}=fixture()
- ask('ＡＢＣ   屏幕');ask('系统提示: 不显示');ask('甲'.repeat(161)+'绝不显示')
+ ask('ＡＢＣ   屏幕');ask('系统提示: 不显示');ask('甲'.repeat(241)+'绝不显示')
  const count=(search:string)=>page({filter:{search}}).total
  expect(count('abc 屏幕')).toBe(1)
  expect(count('不显示')).toBe(0)
@@ -248,7 +248,7 @@ it('projects router proposal and committed decision conclusions and redacted dat
  const taskProposal=items.find(e=>e.at===1210&&e.status==='proposed')!
  expect(taskProposal.title).toBe('路由提案 · 新建任务')
  expect(taskProposal.details).toContainEqual({label:'拟建标题',value:'查询 Cluskit 能力域'})
- expect(taskProposal.details).toContainEqual({label:'原文片段',value:'内容已隐藏'})
+ expect(taskProposal.details).toContainEqual({label:'原文片段',value:''})
 
  const taskDecision=items.find(e=>e.at===1220&&e.status==='completed')!
  expect(taskDecision.title).toBe('路由决定已提交 · 新建任务')

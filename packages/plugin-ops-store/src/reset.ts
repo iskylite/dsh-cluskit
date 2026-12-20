@@ -88,6 +88,7 @@ const PRESERVED_POLICY_TABLES = [
   'model_routing_policies',
   'model_routing_policy_revisions',
   'runtime_limits_v2',
+  'runtime_limits_v3',
 ] as const
 
 const PRESERVED_TEMPLATE_TABLES = [
@@ -116,6 +117,7 @@ const SINGLETON_REPLACE_TABLES = new Set([
   'config_global_stage_switches',
   'rsi_eval_policy',
   'runtime_limits_v2',
+  'runtime_limits_v3',
 ])
 
 export function pendingResetPath(home: string) {

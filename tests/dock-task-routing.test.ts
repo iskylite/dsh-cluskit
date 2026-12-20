@@ -64,8 +64,10 @@ it('routes chat-delegated general task (scope=global + execution) to the V2 unif
   expect(tabs).toEqual([])
   expect(page.querySelector('.cluskit-dock-general')).toBeTruthy()
   expect(page.body.textContent).toContain('对话委托')
-  expect(page.body.textContent).toContain('查看完整报告')
+  expect(page.body.textContent).toContain('暂停新工作')
+  expect(page.body.textContent).toContain('取消任务')
   expect(page.body.textContent).toContain('在对话中追问')
+  expect(page.body.textContent!.indexOf('取消任务')).toBeLessThan(page.body.textContent!.indexOf('在对话中追问'))
   expect(page.body.textContent).not.toContain('配置与固件')
   const techToggle=Array.from(page.querySelectorAll('[data-disclosure-row]')).find((n:any)=>n.textContent?.includes('技术信息与历史审计')) as HTMLElement|undefined
   expect(techToggle).toBeTruthy()
@@ -75,6 +77,7 @@ it('routes chat-delegated general task (scope=global + execution) to the V2 unif
   expect(receiptsToggle).toBeTruthy()
   await act(async()=>{receiptsToggle!.click()})
   expect(page.body.textContent).toContain('outputs/mcp.md')
+  expect(page.body.textContent).toContain('在「文件」页签打开报告')
   expect(page.body.textContent).toContain('验收记录')
   expect(page.body.textContent).toContain('已验收')
  }finally{await act(async()=>root.unmount());store.close()}

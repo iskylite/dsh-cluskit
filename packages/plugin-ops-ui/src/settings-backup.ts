@@ -1,17 +1,21 @@
 import { spawn } from 'node:child_process'
-import { existsSync,lstatSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { createReadStream, existsSync, lstatSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-host-webserver'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
-import { clearPendingReset, collectCluskitSessionIdsIn, disjoint, isFullResetScopes, normalizeResetScopes, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, writePendingReset, type OpsStore, type PendingResetMarker, type ResetScope } from '@cluskit/plugin-ops-store'
+import { clearPendingReset, collectCluskitSessionIdsIn, deleteSnapshot, disjoint, executeOnlineReset, exportHotArchive, importAndRestore, inspectArchive, isFullResetScopes, listSnapshots, normalizeResetScopes, readPendingReset, readResetSummaryIn, recoveryReviewIn, readManifest, resolveSnapshotPath, writePendingReset, type OpsStore, type PendingResetMarker, type ResetScope } from '@cluskit/plugin-ops-store'
 import { TypertRemoteService, type InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { fail, fields, revision, text } from './contract.ts'
 import { BackupQueue,backupInstanceDigest,scheduledId } from './settings-backup-queue.ts'
 import { settingsBackupNamespace, type BackupScheduleConfig, type BackupSettingsMethod, type BackupSettingsStatus, type OfflineBackupHandoff, type PendingResetStatus, type ReleaseBackupReceipt, type ScheduledBackupReceipt } from './settings-backup-contract.ts'
 
-type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'> & { writeTx?: OpsStore['writeTx'] }
+type Access = Pick<OpsStore, 'readTx' | 'releaseQuarantine'> & { writeTx?: OpsStore['writeTx']; rawDb?: OpsStore['rawDb'] }
 const digestShape = /^[0-9a-f]{64}$/u
 const pathText = (v: unknown): string => {
   if (typeof v !== 'string' || !isAbsolute(v) || Buffer.byteLength(v, 'utf8') > 4096 || /[\x00-\x1f\x7f]/u.test(v))
@@ -191,10 +195,48 @@ export class SettingsBackup {
     const home = pathText(this.home())
     return { cancelled: clearPendingReset(home) }
   }
+
+  exportHot(request: unknown) {
+    const q = fields(request, 'targetPath')
+    if (!this.store.rawDb) return fail('hot_backup_unavailable')
+    const outPath = typeof q.targetPath === 'string' && q.targetPath.trim() ? pathText(q.targetPath) : undefined
+    return exportHotArchive(this.store.rawDb, pathText(this.home()), outPath)
+  }
+
+  inspectArchive(request: unknown) {
+    const { archivePath } = fields(request, 'archivePath')
+    return inspectArchive(pathText(archivePath))
+  }
+
+  importAndRestore(request: unknown) {
+    const { archivePath } = fields(request, 'archivePath')
+    if (!this.store.rawDb) return fail('hot_restore_unavailable')
+    return importAndRestore(this.store.rawDb, pathText(this.home()), pathText(archivePath))
+  }
+
+  listSnapshots(request: unknown) {
+    fields(request)
+    return listSnapshots(pathText(this.home()))
+  }
+
+  deleteSnapshot(request: unknown) {
+    const { name } = fields(request, 'name')
+    if (typeof name !== 'string' || !name.trim()) return fail('invalid_snapshot_name')
+    return { deleted: deleteSnapshot(pathText(this.home()), name) }
+  }
+
+  executeReset(request: unknown) {
+    const q = fields(request, 'confirmed', 'force', 'scopes')
+    if (q.confirmed !== true) return fail('reset_confirmation_required')
+    if (!this.store.rawDb) return fail('online_reset_unavailable')
+    const scopes = normalizeResetScopes(q.scopes as readonly string[] | undefined)
+    const summary = executeOnlineReset(this.store.rawDb, pathText(this.home()), scopes, q.force !== false)
+    return { reset: true, scopes, summary }
+  }
 }
 
 const serviceKey = 'cluskitBackupRemote', pkg = '@cluskit/plugin-ops-ui', codec = { mode: 'src-json' } as const
-const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled','prepareReset','cancelReset','scheduleConfig','setScheduleConfig'] satisfies BackupSettingsMethod[]
+const methods = ['status', 'backup', 'restore', 'releaseQuarantine','schedule','cancelScheduled','prepareReset','cancelReset','scheduleConfig','setScheduleConfig','exportHot','inspectArchive','importAndRestore','listSnapshots','deleteSnapshot','executeReset'] satisfies BackupSettingsMethod[]
 declare module '@deepseek-ai/cordis' { interface Context { cluskitBackupRemote: SettingsBackupRemote } }
 export class SettingsBackupRemote extends TypertRemoteService {
   static inject = ['cluskitDb', 'typert']
@@ -217,6 +259,12 @@ export class SettingsBackupRemote extends TypertRemoteService {
   cancelReset(request: unknown) { return this.owner().cancelReset(request) }
   scheduleConfig(request: unknown) { return this.owner().scheduleConfig(request) }
   setScheduleConfig(request: unknown) { return this.owner().setScheduleConfig(request) }
+  exportHot(request: unknown) { return this.owner().exportHot(request) }
+  inspectArchive(request: unknown) { return this.owner().inspectArchive(request) }
+  importAndRestore(request: unknown) { return this.owner().importAndRestore(request) }
+  listSnapshots(request: unknown) { return this.owner().listSnapshots(request) }
+  deleteSnapshot(request: unknown) { return this.owner().deleteSnapshot(request) }
+  executeReset(request: unknown) { return this.owner().executeReset(request) }
 }
 // Typert permits exactly one host contribution per package. The Ops UI entry
 // includes these descriptors in its existing contribution before loading the service.
@@ -224,4 +272,130 @@ export const settingsBackupInvocations: readonly InvocationDescriptor[] = method
   id: pkg + '#' + settingsBackupNamespace + '/' + method, service: serviceKey, namespace: settingsBackupNamespace, method,
   invocation: { kind: 'direct' }, parameters: [{ name: 'request', wire: 'request', source: 'json', codec }], result: codec,
 }))
-export async function registerSettingsBackup(ctx: Context) { await ctx.plugin(SettingsBackupRemote) }
+
+const uploadedArchives = new Map<string, { path: string; dir: string; expiresAt: number }>()
+function cleanupUploads() {
+  const now = Date.now()
+  for (const [k, v] of uploadedArchives) {
+    if (v.expiresAt < now) {
+      rmSync(v.dir, { recursive: true, force: true })
+      uploadedArchives.delete(k)
+    }
+  }
+}
+async function readBodyBuffer(req: import('node:http').IncomingMessage, maxBytes = 256 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of req) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    total += b.length
+    if (total > maxBytes) throw Error('upload_too_large')
+    chunks.push(b)
+  }
+  return Buffer.concat(chunks)
+}
+function registerBackupHttpRoutes(ctx: Context) {
+  const web = ctx.get('webServer')
+  if (!web) return
+  const disposers = [
+    web.register({
+      kind: 'exact', auth: 'required', path: '/cluskit/backup/export',
+      async handler(req, res, peer) {
+        if (peer?.principal.kind !== 'owner') { res.writeHead(403).end(); return }
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return }
+        const db = ctx.cluskitDb.rawDb
+        if (!db) { res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'hot_backup_unavailable' })); return }
+        try {
+          const home = resolveDshHome()
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+          const snapName = url.searchParams.get('snapshot')
+          let filePath: string, filename: string, sha256 = '', generation = 0, sizeBytes = 0
+          if (snapName) {
+            filePath = resolveSnapshotPath(home, snapName)
+            filename = snapName
+            sizeBytes = statSync(filePath).size
+          } else {
+            const exported = exportHotArchive(db, home)
+            filePath = exported.path; filename = exported.filename; sha256 = exported.sha256; generation = exported.generation; sizeBytes = exported.sizeBytes
+          }
+          res.writeHead(200, {
+            'content-type': 'application/gzip',
+            'content-length': sizeBytes,
+            'content-disposition': `attachment; filename="${filename}"`,
+            'x-cluskit-sha256': sha256,
+            'x-cluskit-generation': String(generation),
+            'x-cluskit-filename': filename,
+            'cache-control': 'private, no-store',
+            'x-content-type-options': 'nosniff',
+          })
+          if (req.method === 'HEAD') { res.end(); return }
+          await pipeline(createReadStream(filePath), res)
+        } catch (err) {
+          res.writeHead(500, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : 'export_failed' }))
+        }
+      },
+    }),
+    web.register({
+      kind: 'exact', auth: 'required', path: '/cluskit/backup/inspect',
+      async handler(req, res, peer) {
+        if (peer?.principal.kind !== 'owner') { res.writeHead(403).end(); return }
+        if (req.method !== 'POST') { res.writeHead(405).end(); return }
+        cleanupUploads()
+        const dir = mkdtempSync(join(tmpdir(), 'cluskit-upload-'))
+        try {
+          const buf = await readBodyBuffer(req)
+          if (!buf.length) throw Error('empty_upload')
+          const archivePath = join(dir, 'upload.tar.gz')
+          writeFileSync(archivePath, buf, { mode: 0o600 })
+          const preview = inspectArchive(archivePath)
+          const uploadToken = randomUUID()
+          uploadedArchives.set(uploadToken, { path: archivePath, dir, expiresAt: Date.now() + 15 * 60_000 })
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'private, no-store' })
+            .end(JSON.stringify({ uploadToken, preview }))
+        } catch (err) {
+          rmSync(dir, { recursive: true, force: true })
+          res.writeHead(400, { 'content-type': 'application/json' })
+            .end(JSON.stringify({ error: err instanceof Error ? err.message : 'inspect_failed' }))
+        }
+      },
+    }),
+    web.register({
+      kind: 'exact', auth: 'required', path: '/cluskit/backup/restore',
+      async handler(req, res, peer) {
+        if (peer?.principal.kind !== 'owner') { res.writeHead(403).end(); return }
+        if (req.method !== 'POST') { res.writeHead(405).end(); return }
+        cleanupUploads()
+        const db = ctx.cluskitDb.rawDb
+        if (!db) { res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'hot_restore_unavailable' })); return }
+        try {
+          const body = JSON.parse((await readBodyBuffer(req, 64 * 1024)).toString('utf8')) as { uploadToken?: string; snapshotName?: string }
+          const home = resolveDshHome()
+          let archivePath: string
+          let cleanupToken: string | undefined
+          if (body.uploadToken && uploadedArchives.has(body.uploadToken)) {
+            archivePath = uploadedArchives.get(body.uploadToken)!.path
+            cleanupToken = body.uploadToken
+          } else if (body.snapshotName) {
+            archivePath = resolveSnapshotPath(home, body.snapshotName)
+          } else {
+            throw Error('missing_restore_source')
+          }
+          const result = importAndRestore(db, home, archivePath)
+          if (cleanupToken) {
+            const u = uploadedArchives.get(cleanupToken)
+            if (u) rmSync(u.dir, { recursive: true, force: true })
+            uploadedArchives.delete(cleanupToken)
+          }
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'private, no-store' }).end(JSON.stringify(result))
+        } catch (err) {
+          res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: err instanceof Error ? err.message : 'restore_failed' }))
+        }
+      },
+    }),
+  ]
+  ctx.effect(() => () => disposers.forEach(d => d()))
+}
+export async function registerSettingsBackup(ctx: Context) {
+  await ctx.plugin(SettingsBackupRemote)
+  registerBackupHttpRoutes(ctx)
+}

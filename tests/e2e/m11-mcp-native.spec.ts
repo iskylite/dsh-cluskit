@@ -11,12 +11,12 @@ import {fixtureCredential,prepareOfflineAdapter} from './m9-support-provider.ts'
 
 const add=(p:Page)=>p.getByRole('button',{name:/新增 MCP 服务/u})
 const manager=(p:Page)=>p.getByTestId('settings-mcp-page')
-const dialog=(p:Page,title='新增受控 MCP 服务')=>p.getByRole('dialog',{name:title,exact:true})
+const dialog=(p:Page,title='新增 / 编辑 MCP 服务')=>p.getByRole('dialog',{name:title,exact:true})
 const sha=(value:number)=>'SHA256:'+Buffer.alloc(32,value).toString('base64').replace(/=+$/u,'')
 const exists=(p:string)=>access(p).then(()=>true,()=>false)
 const preflight=(p:Page)=>p.getByRole('button',{name:'离线预检（不连接）',exact:true})
 const confirm=(p:Page)=>p.getByRole('button',{name:'保存并同步',exact:true})
-const nameField=(p:Page)=>p.getByLabel('服务名称（工具命名空间前缀）',{exact:true})
+const nameField=(p:Page)=>p.getByLabel('服务名称',{exact:true})
 const row=(p:Page,n:string)=>manager(p).locator('article').filter({has:p.getByRole('heading',{name:n,exact:true})})
 type Host=Awaited<ReturnType<typeof startHost>>
 // SettingsRoot intentionally closes overlays during initial onboarding

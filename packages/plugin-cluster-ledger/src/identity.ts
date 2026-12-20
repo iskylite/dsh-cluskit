@@ -69,7 +69,7 @@ const SERIAL_PLACEHOLDERS = new Set([
   'NOT AVAILABLE', 'NOT APPLICABLE', 'NOT SET', 'DEFAULT STRING', 'SYSTEM SERIAL NUMBER',
   'TO BE FILLED BY O.E.M.', 'TO BE FILLED BY OEM', 'SERIAL NUMBER',
 ])
-const cap = 4096
+const cap = 16_384
 const fail = (code: string): never => { throw new Error(code) }
 const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const unique = <T>(items: T[]) => [...new Set(items)].sort()
@@ -157,34 +157,62 @@ function evidence(samples: Normalized[], observationIds: string[]): CandidateEvi
     reason: observedSerial.length > 1 ? 'serial_conflict' : observedUuid.length > 1 ? 'uuid_conflict' : null }
 }
 function group(samples: Normalized[], batchId: string): CandidateEvidence[] {
-  // V2 groups across samples by chassis serial, system UUID, first physical ethernet MAC or a
-  // trusted provider correlation. Never by IP or hostname. A shared serial does not merge
-  // devices whose UUID or first physical MAC contradicts it (vendor duplicate SN fallback).
+  // V2 Patch 2: O(N) hash-indexed Union-Find (replaces O(N^2) nested loops).
+  // Never merges by IP or hostname; a shared serial does not merge devices whose
+  // UUID or first physical MAC contradicts it (vendor duplicate SN fallback).
   const parent = samples.map((_, i) => i)
   const root = (i: number): number => {
     while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]! }
     return i
   }
   const union = (a: number, b: number) => { const ra = root(a), rb = root(b); if (ra !== rb) parent[rb] = ra }
-  for (let i = 0; i < samples.length; i++) for (let j = i + 1; j < samples.length; j++) {
-    const a = samples[i]!, b = samples[j]!
-    if (a.kind !== b.kind) continue
-    const sameUuid = !!a.uuid && a.uuid === b.uuid
-    const sameMac = !!a.macs[0] && a.macs[0] === b.macs[0]
-    if (sameUuid || sameMac) { union(i, j); continue }
-    const sameSerial = !!a.serial && a.serial === b.serial
-    const uuidConflict = !!a.uuid && !!b.uuid && a.uuid !== b.uuid
-    const macConflict = !!a.macs[0] && !!b.macs[0] && a.macs[0] !== b.macs[0]
-    if (sameSerial && !uuidConflict && !macConflict) union(i, j)
-  }
+  const byUuid = new Map<string, number>()
+  const byMac = new Map<string, number>()
+  const bySerial = new Map<string, number[]>()
   const correlated = new Map<string, number>()
-  samples.forEach((o, index) => {
-    if (!o.sourceKey || !o.correlation) return
-    const key = JSON.stringify([o.kind, o.sourceKey, 'paired-provider', o.correlation])
-    const first = correlated.get(key)
-    if (first !== undefined) union(index, first)
-    else correlated.set(key, index)
-  })
+  for (let i = 0; i < samples.length; i++) {
+    const o = samples[i]!
+    if (o.uuid) {
+      const k = o.kind + '\0' + o.uuid
+      const prev = byUuid.get(k)
+      if (prev !== undefined) union(i, prev)
+      else byUuid.set(k, i)
+    }
+    const mac0 = o.macs[0]
+    if (mac0) {
+      const k = o.kind + '\0' + mac0
+      const prev = byMac.get(k)
+      if (prev !== undefined) union(i, prev)
+      else byMac.set(k, i)
+    }
+    if (o.serial) {
+      const k = o.kind + '\0' + o.serial
+      const bucket = bySerial.get(k)
+      if (bucket) bucket.push(i)
+      else bySerial.set(k, [i])
+    }
+    if (o.sourceKey && o.correlation) {
+      const k = JSON.stringify([o.kind, o.sourceKey, 'paired-provider', o.correlation])
+      const prev = correlated.get(k)
+      if (prev !== undefined) union(i, prev)
+      else correlated.set(k, i)
+    }
+  }
+  // Merge serial buckets only when UUID and first MAC do not conflict across members.
+  for (const bucket of bySerial.values()) {
+    if (bucket.length < 2) continue
+    const uuids = new Set<string>()
+    const macs = new Set<string>()
+    for (const idx of bucket) {
+      const s = samples[idx]!
+      if (s.uuid) uuids.add(s.uuid)
+      if (s.macs[0]) macs.add(s.macs[0])
+    }
+    if (uuids.size <= 1 && macs.size <= 1) {
+      const first = bucket[0]!
+      for (let k = 1; k < bucket.length; k++) union(first, bucket[k]!)
+    }
+  }
   const groups = new Map<number, { samples: Normalized[]; ids: string[] }>()
   samples.forEach((sample, index) => {
     const i = root(index), g = groups.get(i) ?? { samples: [], ids: [] }
@@ -367,7 +395,7 @@ function insertManualAlias(tx: Tx, ref: string, now: number) {
  * Only samples with no valid tier, or with an identity that still collides after the fallback,
  * are deferred/conflict.
  */
-function resolveCandidates(candidates: CandidateEvidence[]) {
+function resolveCandidates(candidates: CandidateEvidence[], knownAmbiguous: ReadonlySet<string> = new Set()) {
   const serialOwners = new Map<string, CandidateEvidence[]>()
   const uuidOwners = new Map<string, number>()
   const firstMacOwners = new Map<string, number>()
@@ -380,9 +408,11 @@ function resolveCandidates(candidates: CandidateEvidence[]) {
     const mac = c.observedMac[0]
     if (mac) firstMacOwners.set(mac, (firstMacOwners.get(mac) ?? 0) + 1)
   }
+  const newlyAmbiguous = new Set<string>()
   for (const c of candidates) {
-    const ambiguous = c.observedSerial.filter(s => (serialOwners.get(s)?.length ?? 0) > 1)
+    const ambiguous = c.observedSerial.filter(s => (serialOwners.get(s)?.length ?? 0) > 1 || knownAmbiguous.has(s))
     if (ambiguous.length) {
+      for (const s of ambiguous) if ((serialOwners.get(s)?.length ?? 0) > 1) newlyAmbiguous.add(s)
       c.ambiguousSerials = ambiguous
       const drop = new Set(ambiguous)
       c.proofs = c.proofs.filter(p => !(p.kind === 'serial' && drop.has(p.value)))
@@ -412,6 +442,7 @@ function resolveCandidates(candidates: CandidateEvidence[]) {
     owners.set(k, c)
   }
   for (const c of candidates) if (c.reason) c.primary = null
+  return newlyAmbiguous
 }
 export class AssetIdentity {
   constructor(private readonly store: Store) {}
@@ -439,7 +470,24 @@ export class AssetIdentity {
     for (const o of samples) tx.prepare(`INSERT INTO discovery_observations(observation_id,channel,sampled_at,received_at,health,payload_json)
       VALUES(?,?,?,?,?,?)`).run(observationId(batchId, o), o.channel, o.sampledAt, now, o.health, JSON.stringify(o))
     const candidates = group(samples, batchId)
-    resolveCandidates(candidates)
+    const allSerials = [...new Set(candidates.flatMap(c => c.observedSerial))]
+    const knownAmbiguous = new Set<string>()
+    if (allSerials.length) {
+      try {
+        for (const r of tx.prepare('SELECT serial_value FROM ambiguous_serials WHERE serial_value IN (SELECT value FROM json_each(?))').all(JSON.stringify(allSerials))) {
+          knownAmbiguous.add(String(r.serial_value))
+        }
+      } catch { /* table created by migration 051 */ }
+    }
+    const newlyAmbiguous = resolveCandidates(candidates, knownAmbiguous)
+    if (newlyAmbiguous.size) {
+      try {
+        const up = tx.prepare(`INSERT INTO ambiguous_serials(serial_value,first_seen_at,sample_count,reason)
+          VALUES(?,?,2,'duplicate_oem_serial')
+          ON CONFLICT(serial_value) DO UPDATE SET sample_count=sample_count+1`)
+        for (const s of newlyAmbiguous) up.run(s, now)
+      } catch { /* optional before migration 051 */ }
+    }
     const allowEnrichment = input.allowEnrichment !== false && !quarantined(tx)
     let candidateCount = 0
     for (const c of candidates) {

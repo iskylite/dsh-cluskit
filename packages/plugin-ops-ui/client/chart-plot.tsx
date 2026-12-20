@@ -6,6 +6,7 @@ import {OpsDisclosure} from './ops-content-controls.tsx'
 import {ResponsiveContainer,ComposedChart,CartesianGrid,XAxis,YAxis,Tooltip,Line,Scatter,Bar,ReferenceLine} from 'recharts'
 import {convertUnit,displayUnits,type ChartModel,type Heatmap,type Plot} from './chart-model.ts'
 import {saveChartCsv} from './chart-data.ts'
+import {TablePagination} from './table-pagination.tsx'
 import './chart.css'
 
 // Menus can leave a clipped inline card, but must stay within the native full-screen dialog.
@@ -34,11 +35,9 @@ export function alignedRows(m:Plot){
 }
 function Pager({page,setPage,n,step,name}:{page:number;setPage:(v:number)=>void;n:number;step:number;name:string}){
   if(n<=step)return null
-  return <nav className="cluskit-chart-page" aria-label={name+'分页'}>
-    <Button variant="outline" size="sm" disabled={page===0} onClick={()=>setPage(page-1)} aria-label={'上一页'+name}>上一页</Button>
-    <span>{name} {page*step+1}–{Math.min(n,(page+1)*step)} / {n}</span>
-    <Button variant="outline" size="sm" disabled={(page+1)*step>=n} onClick={()=>setPage(page+1)} aria-label={'下一页'+name}>下一页</Button>
-  </nav>
+  return <TablePagination page={page} totalPages={Math.max(1,Math.ceil(n/step))} onPageChange={setPage}
+    ariaLabel={name+'分页'} prevLabel={'上一页'+name} nextLabel={'下一页'+name}
+    summary={<span>{name} {page*step+1}–{Math.min(n,(page+1)*step)} / {n}</span>}/>
 }
 const axisNumber=(v:number)=>v!==0&&(Math.abs(v)<0.0001||Math.abs(v)>=1e9)?v.toExponential(2):new Intl.NumberFormat('zh-CN',{maximumSignificantDigits:5}).format(v)
 function suggested(base:string,magnitude:number){
@@ -90,6 +89,12 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
   const domain:[number,number]=m.kind==='bar'?[Math.min(min,0),Math.max(max,max===min&&max===0?1:0)]:
     [min===0&&max>=0?0:Number.isFinite(min-pad)?min-pad:min,Number.isFinite(max+pad)?max+pad:max]
   const known=inRange.some(r=>visible.some(i=>valueAt(r,i)!==null)),xName=m.xLabel+(ux?'（'+ux+'）':'')
+  const percentileBand=useMemo(()=>{
+    if(m.series.length<=16||!ys.length)return null
+    const sorted=[...ys].sort((a,b)=>a-b)
+    const pct=(p:number)=>sorted[Math.min(sorted.length-1,Math.max(0,Math.floor((sorted.length-1)*p)))]!
+    return {min:sorted[0]!,p50:pct(0.5),p95:pct(0.95),max:sorted.at(-1)!,count:sorted.length}
+  },[m.series.length,ys])
   const tick={fill:'var(--muted)',fontSize:11}
   function zoom(){
     if(inRange.length<2||!sel)return
@@ -113,6 +118,13 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
       onClick={()=>setHidden(old=>{const next=new Set(old);if(next.has(s.label))next.delete(s.label);else next.add(s.label);return next})}>
       <i aria-hidden="true" style={{borderColor:colors[i],borderTopStyle:i%2?'dashed':'solid'}}/>{s.label}</Button>)}
       {baselineValue!==null&&<span className="cluskit-chart-legend-baseline"><i aria-hidden="true" style={{borderColor:'#15803D',borderTopStyle:'dashed'}}/>验收阈值</span>}</div>}
+    {percentileBand&&<div className="cluskit-chart-tools cluskit-chart-controls" role="status" aria-label="大集群分位统计">
+      <span>分位带（{m.series.length} 条系列 · {percentileBand.count} 采样点）</span>
+      <span className="mono">Min {axisNumber(percentileBand.min)} {uy}</span>
+      <span className="mono">P50 {axisNumber(percentileBand.p50)} {uy}</span>
+      <span className="mono">P95 {axisNumber(percentileBand.p95)} {uy}</span>
+      <span className="mono">Max {axisNumber(percentileBand.max)} {uy}</span>
+    </div>}
     {!known&&<p className="cluskit-muted" role="status">{visible.length?'没有可绘制的数值。缺测不代表零。':'请选择至少一条数据系列。'}</p>}
     {table?<div className="cluskit-chart-scroll"><table><caption className="cluskit-chart-sr">{m.title}；每列为原始采集单位。</caption><thead><tr><th scope="col">{m.xLabel}{m.xUnit&&'（'+m.xUnit+'）'}</th>
       {visible.map(i=><th scope="col" key={i}>{m.series[i]!.label}（{m.series[i]!.unit??m.unit}）</th>)}</tr></thead><tbody>{pageRows.map(r=><tr key={r.key}>

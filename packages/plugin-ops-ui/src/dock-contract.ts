@@ -15,7 +15,7 @@ export interface DockPoll {operation:DockOperation;logs:DockLog[];nextSeq:number
 export type AssetState='pending_admission'|'pending_review'|'pending_identity'|'pending_debug'|'debugging'|'pending_delivery'|'in_service'|'maintenance'|'retired'
 export interface DockAsset {ref:string;name:string;state:AssetState;kind:string}
 export interface DockTask {
- id:string;title:string;kind:string;status:string;reason:string;accepted:boolean
+ id:string;code?:string;title:string;kind:string;status:string;reason:string;accepted:boolean
  revision:number;controlRevision:number;controlIntent:string;scope:string
  /** Recorded task creation time; absent only for callers that omit the projection. */
  createdAt?:number

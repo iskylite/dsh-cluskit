@@ -135,7 +135,7 @@ it('distinguishes no observations, a sealed failure, stale review and an unavail
 })
 it('rejects invalid or oversized scopes without dispatch and recognizes the native catalogue independently of the command spelling',async()=>{
  const f=await setup()
- for(const scope of [{ipRange:['192.0.2.0/22']},{targets:['a','a']},{targets:['a:22']},{targets:['a'],bmcRange:['198.51.100.1/32']},{ipRange:['192.0.2.0/24'],bmcRange:['192.0.2.3/32']}])
+ for(const scope of [{ipRange:['10.0.0.0/16']},{targets:['a','a']},{targets:['a:22']},{targets:['a'],bmcRange:['198.51.100.1/32']},{ipRange:['192.0.2.0/24'],bmcRange:['192.0.2.3/32']}])
   expect(()=>f.service.savePlan({...f.input,scope})).toThrow()
  const config={transport:'stdio',command:process.execPath,args:[fixture],env:['DSH_G3_CONTROL','DSH_G3_LOG','DSH_G3_PROVIDER']}
  const checked=f.gateway.preview(config),ref=f.gateway.save({name:'same tools, different command',config,previewDigest:checked.digest})

@@ -1,11 +1,11 @@
 import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
-import {Button,Checkbox,CodeBlock,JsonTree,type JsonTreeLabels,useClipboardCopy,IconPlusOutlineRegular,Menu,Modal,SegmentedControl,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,CodeBlock,IconChevronDownOutlineRegular,IconChevronUpOutlineRegular,IconEditOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconPlusOutlineRegular,IconTrashOutlineRegular,JsonTree,type JsonTreeLabels,useClipboardCopy,Menu,Modal,SegmentedControl,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import type {ActionAuthorityState,ActionBindingDefinition} from '@cluskit/plugin-ops-store'
 import {BenchmarkOwnerRequest as OwnerRequest} from './benchmark-draft.tsx'
 import {NhcSourceControl} from './settings-nhc.tsx'
 import {DshSelect} from './dsh-select.tsx'
-import {catalogDiff,groupTools,toolPurpose,toolSummary} from './mcp-catalog.ts'
+import {catalogDiff,toolPurpose,toolSummary} from './mcp-catalog.ts'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
@@ -102,6 +102,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
  const [autoHandshake,setAutoHandshake]=useState(true),[exposeNormal,setExposeNormal]=useState(base?.exposeToNormalSession??false)
  const [saveMode,setSaveMode]=useState<'sync_ai'|'sync_rules'|'save_only'>('sync_ai'),[saveMenu,setSaveMenu]=useState(false)
  const transportId=useId()
+ const classifyModeId=useId()
  const formId=useId()
  const form=useRef<HTMLFormElement>(null),alive=useRef(true),flight=useRef<AbortController|undefined>(undefined)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;flight.current?.abort()}},[])
@@ -166,15 +167,16 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
   }finally{if(flight.current===controller){flight.current=undefined;if(alive.current)setBusy(null)}}
  }
  const onDismiss=()=>{clearCredentials();onClose()}
- return <Dialog title={base?'编辑受控 MCP 服务':'新增受控 MCP 服务'} onClose={onDismiss} busy={busy!==null} footer={
-  <div className="ckm-actions">
+ return <Dialog title="新增 / 编辑 MCP 服务" onClose={onDismiss} busy={busy!==null} footer={
+  <div className="ckm-modal-footer">
+   <Button variant="outline" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</Button>
+   <div className="ckm-actions">
     <Button variant="outline" onClick={onDismiss} disabled={busy!==null}>取消</Button>
-    <Button variant="outline" onClick={()=>void check()} disabled={busy!==null||conflict||confirmed}>{busy==='checking'?'预检中…':'离线预检（不连接）'}</Button>
     <div className="ckm-split">
      <Button type="submit" form={formId} variant="primary" disabled={busy!==null||conflict||confirmed}>{busy==='saving'?'保存中…':'保存并同步'}</Button>
      <Menu open={saveMenu} align="end" side="top" portal
       className="ckm-split-menu"
-      anchor={<Button type="button" variant="primary" className="ckm-split-toggle" disabled={busy!==null||conflict||confirmed} aria-label="更多保存与同步方式" onClick={()=>setSaveMenu(v=>!v)}>▾</Button>}
+      anchor={<Button type="button" variant="primary" className="ckm-split-toggle" disabled={busy!==null||conflict||confirmed} aria-label="更多保存与同步方式" onClick={()=>setSaveMenu(v=>!v)}><IconChevronDownOutlineRegular size={12} aria-hidden/></Button>}
       items={[
        {id:'sync_ai',label:'保存并同步并 AI 识别域'},
        {id:'sync_rules',label:'仅同步（不调 AI）'},
@@ -185,21 +187,17 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
       onClose={()=>setSaveMenu(false)}/>
     </div>
    </div>
+  </div>
  }>
   <form id={formId} ref={form} autoComplete="off" noValidate onSubmit={e=>{e.preventDefault();void save()}}>
    <div className="ckm-dialog-body">
     {anchor&&<p className="ckm-help">保存配置后须重新握手，并重新确认现有的逐工具授权。</p>}
     <fieldset disabled={busy!==null||confirmed} className="ckm-reset">
-     <TextField label="服务名称（工具命名空间前缀）" value={draft.name} onValue={set('name')}/>
-     <fieldset className="ckm-transport"><legend>连接传输协议</legend>
+     <fieldset className="ckm-transport"><legend>连接协议</legend>
       <SegmentedControl id={transportId} label="连接传输协议" value={draft.transport} options={transportOptions} disabled={busy!==null||confirmed}
        onChange={value=>{clearCredentials();set('transport')(value)}}/>
      </fieldset>
-     <Checkbox checked={autoHandshake} disabled={busy!==null||confirmed} onChange={setAutoHandshake} label="保存后自动握手、同步工具并启用给运维助手"/>
-     <Checkbox checked={exposeNormal} disabled={busy!==null||confirmed} onChange={setExposeNormal} label="允许接入普通会话（读写工具均可按需勾选，走原生审批管控）"/>
-     <Checkbox checked={draft.useSystemProxy} disabled={busy!==null||confirmed} onChange={set('useSystemProxy')} label="使用系统代理"/>
-     {draft.useSystemProxy&&draft.transport==='stdio'&&<p className="ckm-help">仅向子进程传入代理环境变量，是否使用由程序决定。</p>}
-     {draft.useSystemProxy&&draft.transport==='ssh_stdio'&&draft.jumpEnabled&&<p className="ckm-help">仅连接跳板机时使用系统代理。</p>}
+     <TextField label="服务名称" value={draft.name} onValue={set('name')} placeholder="cluskit2-mcp"/>
      {draft.transport==='ssh_stdio'&&<>
       <EndpointFields prefix="target" e={draft.target} onValue={set('target')} existing={!!anchor} disabled={busy!==null||confirmed}/>
       <Checkbox checked={draft.jumpEnabled} disabled={busy!==null||confirmed} onChange={set('jumpEnabled')} label="启用 SSH 跳板机（可选）"/>
@@ -207,7 +205,7 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
       <p className="ckm-help">目标与跳板各自核验：SHA256 指纹、严格 known_hosts，或显式跳过并确认风险。known_hosts 路径位于运行 Cluskit 的主机。远程 Stdio 不转发本地环境变量，请在受控远端服务配置中设置。</p>
      </>}
      {(draft.transport==='stdio'||draft.transport==='ssh_stdio')&&<>
-      <TextField label={draft.transport==='stdio'?'本地可执行文件绝对路径':'远端可执行文件绝对路径'} value={draft.command} onValue={set('command')} placeholder={draft.transport==='stdio'?'/path/to/tool':'/opt/cluskit/bin/clusmcp'}/>
+      <TextField label={draft.transport==='stdio'?'本地可执行文件绝对路径':'远端启动命令'} value={draft.command} onValue={set('command')} placeholder={draft.transport==='stdio'?'/path/to/tool':'/opt/cluskit/bin/clusmcp'}/>
       <Area label="参数（每行一个，空行是空参数）" value={draft.args} onValue={set('args')} placeholder="--domains=clusconf"/>
       {draft.transport==='stdio'&&<>
        <TextField label="环境变量白名单（只填名称）" value={draft.env} onValue={set('env')} placeholder="CLUSKIT_TOKEN, CLUSKIT_READONLY_PROFILE"/>
@@ -225,6 +223,21 @@ function Edit({base,invoke,refresh,onSaved,onClose}:{base?:ConnectionRow;invoke:
       {draft.bearer==='stored'&&<Secret name="bearer" label="Bearer 凭据" existing={!!anchor}/>}
       <p className="ckm-help">远端只接受 HTTPS。MCP 的 SSE 不会接入浏览器的会话事件通道。</p>
      </>}
+     <fieldset className="ckm-transport"><legend>工具同步与域归属识别（可按需关闭 AI）</legend>
+      <SegmentedControl id={classifyModeId} label="工具同步与域归属识别"
+       value={saveMode==='sync_rules'?'sync_rules':'sync_ai'}
+       options={[{value:'sync_ai',label:'同步并 AI 识别域（已配模型推荐）'},{value:'sync_rules',label:'仅同步工具（不调 AI · 通用域）'}]}
+       disabled={busy!==null||confirmed}
+       onChange={value=>{setSaveMode(value);setAutoHandshake(true)}}/>
+      <p className="ckm-help">握手自动识别 Cluskit2-MCP（零 AI 分域+同步官方 Skill）；第三方仅读元数据单次分类。</p>
+     </fieldset>
+     <div className="ckm-checkbox-stack">
+      <Checkbox checked={autoHandshake} disabled={busy!==null||confirmed} onChange={v=>{setAutoHandshake(v);if(!v)setSaveMode('save_only');else if(saveMode==='save_only')setSaveMode('sync_ai')}} label="保存后自动握手、同步工具并启用给运维助手"/>
+      <Checkbox checked={exposeNormal} disabled={busy!==null||confirmed} onChange={setExposeNormal} label="允许接入普通会话（读写工具均可按需勾选，走原生审批管控）"/>
+      <Checkbox checked={draft.useSystemProxy} disabled={busy!==null||confirmed} onChange={set('useSystemProxy')} label="使用系统代理（仅 HTTP / SSE 协议生效）"/>
+     </div>
+     {draft.useSystemProxy&&draft.transport==='stdio'&&<p className="ckm-help">仅向子进程传入代理环境变量，是否使用由程序决定。</p>}
+     {draft.useSystemProxy&&draft.transport==='ssh_stdio'&&draft.jumpEnabled&&<p className="ckm-help">仅连接跳板机时使用系统代理。</p>}
     </fieldset>
     {checked&&<p className="ckm-note" role="status">配置校验通过，保存时将自动握手并同步工具；不会在预检阶段启动程序或连接服务。</p>}
     {feedback&&<p className="ckm-alert" role="alert">{feedback}</p>}
@@ -462,7 +475,7 @@ function SyncSplitButton({row,mode,onMode,onRun,blocked,busy}:{row:ConnectionRow
   <Button size="sm" variant="primary" disabled={!runnable} onClick={()=>onRun(mode)}>{busy?'正在处理…':syncModeLabels[mode]}</Button>
   <Menu open={open} align="end" portal
    className="ckm-split-menu"
-   anchor={<Button size="sm" variant="primary" className="ckm-split-toggle" disabled={disabled} aria-label={row.name+' 切换同步方式'} title="同步并 AI 识别域 / 仅同步（不调 AI）/ 仅补跑未分类" onClick={()=>setOpen(v=>!v)}>▾</Button>}
+   anchor={<Button size="sm" variant="primary" className="ckm-split-toggle" disabled={disabled} aria-label={row.name+' 切换同步方式'} title="同步并 AI 识别域 / 仅同步（不调 AI）/ 仅补跑未分类" onClick={()=>setOpen(v=>!v)}><IconChevronDownOutlineRegular size={12} aria-hidden/></Button>}
    items={[
     {id:'rules_and_ai',label:'同步并 AI 识别域'},
     {id:'rules_only',label:'仅同步（不调 AI）'},
@@ -482,7 +495,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
  const [edit,setEdit]=useState<{base?:ConnectionRow}>(),[debug,setDebug]=useState<{row:ConnectionRow;tool:ToolRow}>(),[review,setReview]=useState<{row:ConnectionRow;tool:ToolRow}>(),[inspect,setInspect]=useState<{row:ConnectionRow;tool:ToolRow}>(),[removeTarget,setRemoveTarget]=useState<ConnectionRow>()
  const [busy,setBusy]=useState(''),[domainSaving,setDomainSaving]=useState(''),[scopes,setScopes]=useState<Record<string,ScopeDraft>>({}),[ordinaryConns,setOrdinaryConns]=useState<Record<string,{revision:number;enabled:boolean}>>({}),[scopeConflicts,setScopeConflicts]=useState<ReadonlySet<string>>(()=>new Set())
  const [internalTools,setInternalTools]=useState<InternalLedgerToolView[]>(()=>internalLedgerToolDefs.map(item=>({...item,enabled:false,readOnly:true})))
- const [internalDirty,setInternalDirty]=useState(false),[internalBusy,setInternalBusy]=useState(false)
+ const [internalBusy,setInternalBusy]=useState(false)
+ const [expandedConns,setExpandedConns]=useState<Record<string,boolean>>({})
  const current=useRef<AbortController|undefined>(undefined),mutation=useRef<AbortController|undefined>(undefined)
  const refresh=useCallback(async()=>{
   current.current?.abort()
@@ -509,14 +523,14 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   }catch(e){if(!c.signal.aborted)setError(message(e))}
   finally{if(mutation.current===c){mutation.current=undefined;if(!c.signal.aborted)setDomainSaving('')}}
  }
- async function saveInternalTools(){
+ async function saveInternalTools(nextList:InternalLedgerToolView[]){
   if(internalBusy)return
   setInternalBusy(true);setError('');setNote('')
   try{
-   const tools=Object.fromEntries(internalTools.map(t=>[t.name,t.enabled]))
+   const tools=Object.fromEntries(nextList.map(t=>[t.name,t.enabled]))
    const result=await invoke<{tools:InternalLedgerToolView[]}>('saveInternalTools',{tools})
    if(Array.isArray(result?.tools))setInternalTools(result.tools)
-   setInternalDirty(false);setNote('内部台账查询工具配置已保存。')
+   setNote('内部台账查询工具配置已保存。')
   }catch(e){setError(message(e))}
   finally{setInternalBusy(false)}
  }
@@ -654,9 +668,13 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
  const highlight=useRef<HTMLDivElement>(null)
  useEffect(()=>{if(connectionId&&rows?.some(r=>r.connectionId===connectionId))highlight.current?.scrollIntoView({block:'nearest'})},[connectionId,rows])
  return <div className="ckm ckm-page" data-testid="settings-mcp-page">
-  <div className="ckm-title"><div><h3>MCP 服务</h3>
-   <p>{rows?.length===0?'暂无服务。登记后自动握手同步；普通会话默认隔离，可按连接和工具勾选开放，并使用 DSH 原生权限审批。':'同步后默认接入运维助手；普通会话默认隔离，可按连接和工具勾选开放，并使用 DSH 原生权限审批。'}</p></div>
-   <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} onClick={()=>setEdit({})} disabled={!!busy}>新增 MCP 服务</Button></div>
+  <div className="ckm-title">
+   <div className="ckm-title-row">
+    <h3>MCP 服务</h3>
+    <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} onClick={()=>setEdit({})} disabled={!!busy}>新增 MCP 服务</Button>
+   </div>
+   <p>{rows?.length===0?'暂无服务。登记后自动握手同步；普通会话与运维助手均直接接入所勾选工具（含读写）。':'普通会话与运维助手均直接接入所勾选工具（含读写），写入执行由各自会话权限模式与审批卡管控。'}</p>
+  </div>
   {error&&<p className="ckm-alert" role="alert">{error} <Button variant="outline" onClick={()=>{setError('');void refresh()}}>刷新列表</Button></p>}
   {note&&<p className="ckm-note" role="status">{note}</p>}
   {rows===undefined&&!error&&<p role="status">正在读取 MCP 服务…</p>}
@@ -668,123 +686,142 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
    const stale=scopeConflicts.has(row.connectionId)||changed.some(q=>!scopeCurrent(row,q))||(!!connStaged&&connStaged.revision!==row.revision)
    const blocked=!!busy,health=connectionHealth(row),report=reports[row.connectionId]
    const synced=report?.revision===row.revision&&!row.lastCheckError&&row.handshakeState==='healthy'
-   const groups=groupTools(row.tools)
-   const assistantCount=row.tools.filter(t=>assistantAccess(row,t)).length
-   const ordinaryCount=row.tools.filter(t=>ordinaryAccess(row,t)).length
    const pendingCount=changed.length+(connDirty?1:0)
    const syncMode=syncModes[row.connectionId]??'rules_and_ai'
-   return <article key={row.connectionId} className="ckm-card" ref={row.connectionId===connectionId?highlight:undefined}>
-    <header><div><h4>{row.name}</h4><p>{configSummary(row.config)}{row.hasPassword||row.hasPrivateKey||row.hasBearer?' · 已加密保存凭据':''}</p></div>
-    <div className="ckm-tags"><Tag tone={health.tone}>{health.label}</Tag>
-     {row.adapterProfile==='cluskit2'&&<Tag tone="success">已识别 Cluskit2 · 原生适配</Tag>}
-     {row.adapterProfile==='cluskit2'&&<Tag tone="neutral">{row.tools.length} 工具 · 5 官方 Skill</Tag>}
-     {row.clusterScope&&row.clusterScope!=='default'&&<Tag tone="neutral">集群 {row.clusterScope}</Tag>}
-     {row.exposeToNormalSession&&<Tag tone="info">已接入普通会话</Tag>}
-     {row.classifyErrors?.some(e=>e.resolvedAt===null)&&<Tag tone="warning">AI 识别待重试</Tag>}
-     {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}</div></header>
+   const isCluskit2=row.adapterProfile==='cluskit2'
+   const isExpanded=expandedConns[row.connectionId]??(!isCluskit2)
+   const toggleExpand=()=>setExpandedConns(prev=>({...prev,[row.connectionId]:!isExpanded}))
+   if(!isExpanded){
+    return <article key={row.connectionId} className={`ckm-card ckm-card-collapsed${isCluskit2?' is-native':''}`} ref={row.connectionId===connectionId?highlight:undefined}>
+     <div className="ckm-collapsed-head">
+      <h4>{row.name}</h4>
+      {isCluskit2&&<Tag tone="info">已识别 Cluskit2 · 原生适配</Tag>}
+      {isCluskit2?<Tag tone="success">{row.tools.length} 工具 · 5 官方 Skill</Tag>:<Tag tone={health.tone}>{health.label}</Tag>}
+      {row.classifyErrors?.some(e=>e.resolvedAt===null)&&<Tag tone="danger">AI 识别待重试</Tag>}
+      {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}
+     </div>
+     <div className="ckm-collapsed-row">
+      <p className="ckm-help">{isCluskit2?'握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://':configSummary(row.config)}</p>
+      <Button size="sm" variant="outline" onClick={toggleExpand}>展开工具 <IconChevronDownOutlineRegular size={12} aria-hidden/></Button>
+     </div>
+    </article>
+   }
+   return <article key={row.connectionId} className={`ckm-card${isCluskit2?' is-native-open':''}`} ref={row.connectionId===connectionId?highlight:undefined}>
+    <header>
+     <div>
+      <div className="ckm-card-title-row">
+       <h4>{row.name}</h4>
+       {isCluskit2?<Tag tone="info">已识别 Cluskit2 · 原生适配</Tag>:<Tag tone="neutral">通用第三方 MCP</Tag>}
+       <Tag tone={health.tone}>{health.label}{row.tools.length>0?` · ${row.tools.length} 工具`:''}</Tag>
+       {row.clusterScope&&row.clusterScope!=='default'&&<Tag tone="neutral">集群 {row.clusterScope}</Tag>}
+       {row.exposeToNormalSession&&<Tag tone="info">已接入普通会话</Tag>}
+       {row.classifyErrors?.some(e=>e.resolvedAt===null)&&<Tag tone="danger">AI 识别待重试</Tag>}
+       {unverifiedHost(row.config)&&<Tag tone="danger">未校验主机身份</Tag>}
+      </div>
+      <p>{configSummary(row.config)}{row.hasPassword||row.hasPrivateKey||row.hasBearer?' · 已加密保存凭据':''}</p>
+     </div>
+     <Button size="sm" variant="ghost" onClick={toggleExpand}>收起 <IconChevronUpOutlineRegular size={12} aria-hidden/></Button>
+    </header>
     {health.detail&&<p className="ckm-alert" role="alert">{health.detail}</p>}
-    {row.adapterProfile==='cluskit2'&&<p className="ckm-help">握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://</p>}
-    <div className="ckm-card-buttons">
-     <SyncSplitButton row={row} mode={syncMode} busy={busy===row.connectionId} blocked={blocked} onMode={value=>setSyncModes(prev=>({...prev,[row.connectionId]:value}))} onRun={value=>void remote(row,'syncTools',value)}/>
-     <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
-     <NhcSourceControl key={JSON.stringify([row.revision,row.tools.find(t=>t.toolName==='nhc')?.digest,row.tools.find(t=>t.toolName==='nhc')?.semanticBinding])}
-      connection={connection} row={row} disabled={blocked||stale||pendingCount>0}/>
-     <span className="ckm-icon-actions">
-      <Button size="sm" variant="outline" className="ckm-icon" disabled={blocked} aria-label={row.name+' 编辑配置'} title="编辑配置" onClick={()=>setEdit({base:row})}>✎</Button>
-      <Button size="sm" variant="outline" className="ckm-icon" disabled={blocked} aria-label={row.name+(row.enabled?' 停用服务':' 启用服务')} title={row.enabled?'停用服务':'启用服务'} onClick={()=>void toggleEnabled(row)}>{row.enabled?'⏸':'▶'}</Button>
-      <Button size="sm" variant="outline" className="ckm-icon ckm-danger-btn" disabled={blocked} aria-label={row.name+' 删除服务'} title="删除服务" onClick={()=>setRemoveTarget(row)}>🗑</Button>
-     </span>
+    {isCluskit2&&<p className="ckm-help">握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://</p>}
+    <div className="ckm-action-bar">
+     <div className="ckm-card-buttons">
+      <SyncSplitButton row={row} mode={syncMode} busy={busy===row.connectionId} blocked={blocked} onMode={value=>setSyncModes(prev=>({...prev,[row.connectionId]:value}))} onRun={value=>void remote(row,'syncTools',value)}/>
+      <Button size="sm" variant="outline" disabled={blocked||!row.enabled} onClick={()=>void remote(row,'handshake')}>测试连接</Button>
+      <NhcSourceControl key={JSON.stringify([row.revision,row.tools.find(t=>t.toolName==='nhc')?.digest,row.tools.find(t=>t.toolName==='nhc')?.semanticBinding])}
+       connection={connection} row={row} disabled={blocked||stale||pendingCount>0}/>
+      <span className="ckm-icon-actions">
+       <Button size="sm" variant="outline" className="ckm-icon" disabled={blocked} aria-label={row.name+' 编辑配置'} title="编辑配置" onClick={()=>setEdit({base:row})}><IconEditOutlineRegular size={13} aria-hidden/></Button>
+       <Button size="sm" variant="outline" className="ckm-icon" disabled={blocked} aria-label={row.name+(row.enabled?' 停用服务':' 启用服务')} title={row.enabled?'停用服务':'启用服务'} onClick={()=>void toggleEnabled(row)}>{row.enabled?<IconPauseOutlineRegular size={13} aria-hidden/>:<IconPlayOutlineRegular size={13} aria-hidden/>}</Button>
+       <Button size="sm" variant="outline" className="ckm-icon ckm-danger-btn" disabled={blocked} aria-label={row.name+' 删除服务'} title="删除服务" onClick={()=>setRemoveTarget(row)}><IconTrashOutlineRegular size={13} aria-hidden/></Button>
+      </span>
+     </div>
+     {row.tools.length>0&&<Checkbox className="ckm-ordinary-check" label="允许接入普通会话" checked={connOrdinary} disabled={blocked||stale||!row.enabled||row.handshakeState!=='healthy'}
+      onChange={next=>stageConnOrdinary(row,next)}/>}
     </div>
     <SyncClassifyError row={row} blocked={blocked} onRetry={()=>void remote(row,'syncTools','ai_unclassified_only')}/>
     {synced&&<SyncResult diff={report.diff}/>}
-    {!row.tools.length&&row.enabled&&<p className="ckm-help">{synced?'服务未返回工具，请检查服务配置。':'点击「同步工具列表」拉取工具并接入运维助手。'}</p>}
+    {!row.tools.length&&row.enabled&&<p className="ckm-help">{synced?'服务未返回工具，请检查服务配置。':'点击「同步并 AI 识别域」拉取工具并接入运维助手。'}</p>}
     {row.tools.length>0&&<>
-     <div className="ckm-overview">
-      <div className="ckm-ordinary-bar">
-       <strong>共 {row.tools.length} 个工具 · 运维助手已接入 {assistantCount} 个 · 普通会话已开放 {ordinaryCount} 个</strong>
-       <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={row.name+' 允许接入普通会话'} checked={connOrdinary} disabled={blocked||stale||!row.enabled||row.handshakeState!=='healthy'}
-        onChange={next=>stageConnOrdinary(row,next)}/><span aria-hidden="true">允许接入普通会话</span></span>
+     <div className="ckm-table-scroll ckm-matrix-wrap"><table className="ckm-table ckm-matrix-table" aria-label={row.name+' 工具矩阵'}>
+      <thead><tr>
+       <th scope="col">工具名称与中文摘要</th>
+       <th scope="col">性质</th>
+       <th scope="col">归属 Domain（手动指定永不覆盖）</th>
+       <th scope="col" className="ckm-col-center">运维助手</th>
+       <th scope="col" className="ckm-col-center">普通会话</th>
+      </tr></thead>
+      <tbody>{row.tools.map(t=>{
+       const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
+       const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
+       const status=t.schemaError?'异常':!row.enabled||row.handshakeState!=='healthy'?'未连':trust.risk==='destructive'?'高风险':trust.risk==='read'?'只读':'写入'
+       const tone=t.schemaError||trust.risk==='destructive'||trust.risk!=='read'?'danger':'success'
+       const sourceLabel=toolDomainSourceLabel(t)
+       const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)
+       return <tr key={t.toolName}>
+        <td>
+         <div className="ckm-tool-name-row">
+          <strong className="ckm-mono">{t.toolName}</strong>
+          {domainUpdated&&<Tag tone="warning">定义已更新</Tag>}
+         </div>
+         <span className="ckm-help">{toolSummary(t)||t.aiSummaryZh||t.description||''}</span>
+        </td>
+        <td><Tag tone={tone}>{status}</Tag></td>
+        <td className="ckm-domain-cell">
+         <DshSelect label={t.toolName+' 归属 Domain'} value={(t.domainTag??'general') as ToolDomainTag}
+          options={domainOptions.map(o=>o.value===(t.domainTag??'general')?{...o,label:`${o.label} · ${sourceLabel}`}:o)}
+          disabled={blocked||stale||domainSaving===t.toolName} onChange={tag=>void saveToolDomain(row,t,tag as ToolDomainTag)}/>
+        </td>
+        <td className="ckm-col-center">
+         <Checkbox className="ckm-check-icon" label={t.toolName+' 接入运维助手'} checked={assistantOn} disabled={blocked||stale||!trust.allowed}
+          onChange={next=>stage(row,t,{authorized:next,ordinary:draft.ordinary,mode:next?(trust.risk==='read'?'read_only':'confirmed'):'manual_debug_only'})}/>
+        </td>
+        <td className="ckm-col-center">
+         <Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={connOrdinary&&draft.ordinary} disabled={blocked||stale||!trust.allowed||!connOrdinary}
+          onChange={next=>stage(row,t,{ordinary:next})}/>
+        </td>
+       </tr>
+      })}</tbody>
+     </table></div>
+     {stale&&<p className="ckm-alert" role="alert">工具或连接修订已变化，旧草稿不会自动执行。
+      <Button variant="outline" onClick={()=>discardDraft(row)}>清除旧策略草稿</Button></p>}
+     <footer className="ckm-card-foot">
+      <div className="ckm-quick-actions">
+       <Button size="sm" variant="outline" disabled={blocked||stale||!connOrdinary} onClick={()=>selectForOrdinary(row,'all')}>全选给普通会话</Button>
+       <Button size="sm" variant="outline" disabled={blocked||stale||!connOrdinary} onClick={()=>selectForOrdinary(row,'read')}>仅选只读</Button>
+       <Button size="sm" variant="outline" disabled={blocked||stale||!connOrdinary} onClick={()=>selectForOrdinary(row,'none')}>清空</Button>
+       <span className="ckm-help ckm-foot-hint">下拉支持：同步并 AI 识别 / 仅同步（不调 AI）/ 仅补跑未分类</span>
       </div>
-      {connOrdinary&&<div className="ckm-quick-actions">
-       <Button size="sm" variant="outline" disabled={blocked||stale} onClick={()=>selectForOrdinary(row,'all')}>全选全部开放</Button>
-       <Button size="sm" variant="outline" disabled={blocked||stale} onClick={()=>selectForOrdinary(row,'read')}>仅选只读</Button>
-       <Button size="sm" variant="outline" disabled={blocked||stale} onClick={()=>selectForOrdinary(row,'none')}>清空普通会话工具</Button>
-      </div>}
-     </div>
-     <div>{groups.map(group=>{
-      const assistantInGroup=group.tools.filter(t=>assistantAccess(row,t)).length
-      const ordinaryInGroup=group.tools.filter(t=>{
-       const saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       return connOrdinary&&draft.ordinary
-      }).length
-      const invalid=group.tools.filter(t=>t.schemaError).length
-      const dangerous=group.tools.some(t=>t.destructiveHint===true)
-      const summary=[group.title+'（'+group.tools.length+'）',dangerous&&'含高风险','运维助手 '+assistantInGroup,'普通会话 '+ordinaryInGroup,invalid&&invalid+' 个定义异常'].filter(Boolean).join(' · ')
-      return <SettingsDisclosure key={group.title} title={summary} className="ckm-group">
-       <table className="ckm-table" aria-label={group.title+'工具'}>
-        <thead><tr><th scope="col">工具名称与中文摘要</th><th scope="col">性质</th><th scope="col">归属 Domain（手动指定永不覆盖）</th><th scope="col">操作</th></tr></thead>
-       {group.tools.map(t=>{
-        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-        const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
-        const status=t.schemaError?'定义异常':!row.enabled||row.handshakeState!=='healthy'?'未连接':!assistantOn?(draft.authorized?'仅手动试调':'已停用'):draft.mode==='confirmed'?(trust.risk==='destructive'?'高风险 · 需确认':'写入 · 需确认'):'只读'
-        const tone=t.schemaError||trust.risk==='destructive'?'danger':!assistantOn||trust.risk!=='read'?'warning':'success'
-        const sourceLabel=toolDomainSourceLabel(t),sourceTone=sourceLabel==='人工指定'?'info':sourceLabel==='AI建议'?'success':sourceLabel==='待分类'?'warning':'neutral'
-        const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)
-        return <tbody key={t.toolName}><tr><th scope="row">{toolSummary(t)||t.aiSummaryZh}<span className="ckm-help">{t.toolName}</span></th>
-         <td><Tag tone={tone}>{status}</Tag></td>
-         <td className="ckm-domain-cell">
-          <DshSelect label={t.toolName+' 归属 Domain'} value={(t.domainTag??'general') as ToolDomainTag} options={domainOptions} disabled={blocked||stale||domainSaving===t.toolName} onChange={tag=>void saveToolDomain(row,t,tag as ToolDomainTag)}/>
-          <span className="ckm-domain-source"><Tag tone={sourceTone}>{sourceLabel}</Tag>{domainUpdated&&<Tag tone="warning">定义已更新</Tag>}</span>
-         </td>
-         <td>{trust.allowed&&trust.risk==='read'&&<Button variant="ghost" size="sm" disabled={blocked||!draft.authorized||draft.mode==='confirmed'} onClick={()=>setDebug({row,tool:t})}>试调 ›</Button>}
-          <Button variant="outline" size="sm" onClick={()=>setInspect({row,tool:t})}>参数</Button>
-          {builtinReview(t)==='action'&&<Button variant="outline" size="sm" disabled={blocked||stale||!trust.allowed} onClick={()=>setReview({row,tool:t})}>{t.semanticEffect?'重新绑定':'能力绑定'}</Button>}</td>
-        </tr>
-        {trust.allowed&&<tr><td colSpan={4}><div className="ckm-debug">
-         <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 接入运维助手'} checked={assistantOn} disabled={blocked||stale}
-          onChange={next=>stage(row,t,{authorized:next,ordinary:draft.ordinary,mode:next?(trust.risk==='read'?'read_only':'confirmed'):'manual_debug_only'})}/><span aria-hidden="true">运维助手</span></span>
-         <span className="ckm-manual"><Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={connOrdinary&&draft.ordinary} disabled={blocked||stale||!connOrdinary}
-          onChange={next=>stage(row,t,{ordinary:next})}/><span aria-hidden="true">普通会话</span></span>
-        </div></td></tr>}
-        </tbody>
-       })}
-       </table>
-      </SettingsDisclosure>
-     })}</div>
+      <div className="ckm-actions">
+       {pendingCount>0&&<Button size="sm" variant="ghost" disabled={blocked} onClick={()=>discardDraft(row)}>取消</Button>}
+       <Button size="sm" variant="primary" disabled={blocked||stale||pendingCount===0} onClick={()=>void saveScopes(row)}>保存配置</Button>
+      </div>
+     </footer>
     </>}
-    {stale&&<p className="ckm-alert" role="alert">工具或连接修订已变化，旧草稿不会自动执行。
-     <Button variant="outline" onClick={()=>discardDraft(row)}>清除旧策略草稿</Button></p>}
-    {pendingCount>0&&<footer>
-     <span className="ckm-help">{pendingCount} 项策略尚未保存。</span>
-     <div className="ckm-actions">
-      <Button size="sm" variant="outline" disabled={blocked} onClick={()=>discardDraft(row)}>取消</Button>
-      <Button size="sm" variant="primary" disabled={blocked||stale} onClick={()=>void saveScopes(row)}>保存策略</Button>
-     </div>
-    </footer>}
    </article>
   })}
   <section className="ckm-card ckm-internal-tools" aria-label="内部台账查询工具（向普通会话开放）">
-   <header>
+   <header className="ckm-internal-head">
     <div>
      <h4>内部台账查询工具（向普通会话开放）</h4>
      <p>开启后，在 DSH 普通会话中可直接读取本地统一资源台账、配置实测缓存与历史任务报告。</p>
     </div>
-    <Button size="sm" variant="primary" disabled={internalBusy||!internalDirty} onClick={()=>void saveInternalTools()}>{internalBusy?'保存中…':'保存配置'}</Button>
    </header>
-   <div className="ckm-internal-list">
+   <div className="ckm-internal-grid">
     {internalTools.map(tool=>{
      const def=internalLedgerToolDefs.find(item=>item.name===tool.name)
-     return <div key={tool.name} className="ckm-internal-row">
-      <div className="ckm-internal-row-head">
+     return <label key={tool.name} className="ckm-internal-item">
+      <Checkbox className="ckm-check-icon" label={def?.title??tool.name} checked={tool.enabled} disabled={internalBusy}
+       onChange={next=>{
+        const updated=internalTools.map(item=>item.name===tool.name?{...item,enabled:next}:item)
+        setInternalTools(updated)
+        void saveInternalTools(updated)
+       }}/>
+      <span className="ckm-internal-copy">
        <strong>{def?.title??tool.name}</strong>
-       <span className="ckm-manual">
-        <Checkbox className="ckm-check-icon" label={tool.name+' 向普通会话开放'} checked={tool.enabled} disabled={internalBusy}
-         onChange={next=>{setInternalTools(list=>list.map(item=>item.name===tool.name?{...item,enabled:next}:item));setInternalDirty(true)}}/>
-        <span aria-hidden="true">向普通会话开放</span>
-       </span>
-      </div>
-      <span className="ckm-help">{tool.name}</span>
-     </div>
+       <span className="ckm-help ckm-mono">{tool.name}</span>
+      </span>
+     </label>
     })}
    </div>
   </section>

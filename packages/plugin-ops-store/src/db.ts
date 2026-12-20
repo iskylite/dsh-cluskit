@@ -1,6 +1,7 @@
 import { DatabaseSync, constants as c, type SQLInputValue, type SQLOutputValue } from 'node:sqlite'
 import { types } from 'node:util'
 import { migrate, readSchemaVersion } from './migrations.ts'
+import { defaultCpuConcurrency } from './task-runs.ts'
 export { initSql } from './migrations.ts'
 
 export type Row = Record<string,SQLOutputValue>
@@ -45,15 +46,17 @@ function transact<T>(db:DatabaseSync,write:boolean,fn:(db:Sql)=>Sync<T>,migratio
   }
 }
 export class OpsDatabase {
+  #file:string
   #db:DatabaseSync
   #writeObservers=new Set<() => undefined>()
   #notifyingWriteObservers=false
   #peerTimer?:ReturnType<typeof setInterval>
-  #changeCount?:ReturnType<DatabaseSync['prepare']>
+  #changeCount:ReturnType<DatabaseSync['prepare']>|undefined
   constructor(file:string,fresh:boolean,migrateExisting=false){
+    this.#file=file
     this.#db=new DatabaseSync(file)
     try{
-      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
+      this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=4000')
       if(fresh||migrateExisting){
         const version=fresh?0:readSchemaVersion(this.#db)
         // Historical migrations rely on FK actions. Only 044 may suppress them.
@@ -68,7 +71,11 @@ export class OpsDatabase {
             },true)
           }finally{this.#db.exec('PRAGMA foreign_keys=ON')}
         }
-        transact(this.#db,true,d=>migrate(d,fresh),true)
+        transact(this.#db,true,d=>{
+          migrate(d,fresh)
+          const cpu=defaultCpuConcurrency()
+          d.prepare('UPDATE runtime_limits SET model_slots=?, max_resident=? WHERE singleton=1 AND revision=1 AND model_slots=2 AND max_resident=3').run(cpu,cpu)
+        },true)
       }
     }catch(e){this.#db.close();throw e}
   }
@@ -114,6 +121,19 @@ export class OpsDatabase {
   getRuntimeState(){return this.readTx(db=>db.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!)}
   /** SQLite requires VACUUM INTO outside transactions; caller holds the instance owner lock. */
   vacuumInto(newFile:string){this.#db.prepare('VACUUM INTO ?').run(newFile)}
+  /** Atomically reopen the underlying SQLite handle after an online restore or reset. */
+  reopen(file?:string,migrateExisting=false){
+    const target=file??this.#file
+    if(this.#db.isTransaction)throw new Error('cannot reopen during active transaction')
+    try{this.#db.close()}catch{/* ignore close error */}
+    this.#file=target
+    this.#changeCount=undefined
+    this.#db=new DatabaseSync(target)
+    this.#db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536; PRAGMA wal_autocheckpoint=4000')
+    if(migrateExisting)transact(this.#db,true,d=>migrate(d,false),true)
+    this.#notify()
+  }
+  get filePath(){return this.#file}
   dataVersion(){return this.#db.prepare('PRAGMA data_version').get()!.data_version}
   close(){clearInterval(this.#peerTimer);this.#writeObservers.clear();this.#db.close()}
 }

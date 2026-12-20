@@ -53,7 +53,11 @@ export const taskFlowsSql=readFileSync(new URL('../migrations/047_task_flows.sql
 export const assistantSettingsSql=readFileSync(new URL('../migrations/048_assistant_settings.sql',import.meta.url),'utf8')
 export const relaxRuntimeLimitsSql=readFileSync(new URL('../migrations/049_relax_runtime_limits.sql',import.meta.url),'utf8')
 export const watchdogAndErrorDiagnosticsSql=readFileSync(new URL('../migrations/050_watchdog_and_error_diagnostics.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=50
+export const scaleIndexesUmodelWatchdogSql=readFileSync(new URL('../migrations/051_scale_indexes_umodel_and_watchdog.sql',import.meta.url),'utf8')
+export const taskCodesSql=readFileSync(new URL('../migrations/052_task_codes.sql',import.meta.url),'utf8')
+export const cpuConcurrencyLimitsSql=readFileSync(new URL('../migrations/053_cpu_concurrency_limits.sql',import.meta.url),'utf8')
+export const removeDeterministicOnlySql=readFileSync(new URL('../migrations/054_remove_deterministic_only.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=54
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -105,6 +109,10 @@ const steps=[
   {version:48,sql:assistantSettingsSql,label:'Assistant settings and ledger annotations'},
   {version:49,sql:relaxRuntimeLimitsSql,label:'Relax default runtime concurrency slots and runaway call/token limits'},
   {version:50,sql:watchdogAndErrorDiagnosticsSql,label:'Watchdog and Error Analyst 5-role policy and task_run_diagnostics/watchdog_events tables'},
+  {version:51,sql:scaleIndexesUmodelWatchdogSql,label:'V2 Patch 2 10k-scale indexes, UModel columns, ambiguous_serials, fault domain aggregation, and alert_only default'},
+  {version:52,sql:taskCodesSql,label:'Unified monotonic human-readable task codes (T-0001)'},
+  {version:53,sql:cpuConcurrencyLimitsSql,label:'Widen runtime concurrency slots to 256 for CPU-core defaults'},
+  {version:54,sql:removeDeterministicOnlySql,label:'Remove deterministic_only mode from model routing policy tables'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

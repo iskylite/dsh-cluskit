@@ -11,7 +11,7 @@ function tableRows(d:DatabaseSync,table:string){
  const columns=d.prepare('PRAGMA table_info('+table+')').all().filter(c=>Number(c.pk)>0).sort((a,b)=>Number(a.pk)-Number(b.pk)).map(c=>String(c.name)).join(',')
  const data=d.prepare(/WITHOUT\s+ROWID/u.test(ddl)?'SELECT * FROM '+table+' ORDER BY '+columns:'SELECT rowid AS saved_rowid,* FROM '+table+' ORDER BY rowid').all()
  if(table==='tasks')return data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='completion_policy'&&key!=='completed_by')))
- if(table==='ops_assets')return data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='manual_owner'&&key!=='manual_note')))
+ if(table==='ops_assets')return data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!['manual_owner','manual_note','asset_role','fabric_plane','attributes_json'].includes(key))))
  return data
 }
 function rows(d:DatabaseSync){return Object.fromEntries(d.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>[String(r.name),tableRows(d,String(r.name))]))}

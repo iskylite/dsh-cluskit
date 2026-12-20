@@ -110,6 +110,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  }
  let scope=identity()
  const targets=new Map<string,DockTarget>()
+ const callIds=new Map<string,string>()
  // Activity selection is panel-local. Only the opaque navigation token is
  // persisted. A restored tab cannot reconstruct a task or an observation.
  type Choice={intent:string;event:AssistantActivityEvent|null}
@@ -130,10 +131,10 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  ctx.effect(()=>{
   const invalidate=()=>{
    const current=identity()
-   if(current!==scope){targets.clear();scope=current;invoker=null;publish(null)}
+   if(current!==scope){targets.clear();callIds.clear();scope=current;invoker=null;publish(null)}
   }
   const unbind=store.subscribe(invalidate),unmount=mounted.subscribe(invalidate)
-  return ()=>{unbind();unmount();targets.clear();scope=null}
+  return ()=>{unbind();unmount();targets.clear();callIds.clear();scope=null}
  },'Cluskit: expire task navigation on scope change')
  const valid=(target:DockTarget)=>scope!==null&&identity()===scope&&target.sessionId===store.snapshot().current
  // A single timeline source return point, not one per internal tab switch.
@@ -142,12 +143,14 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   const focused=document.activeElement
   if(focused instanceof HTMLElement&&!focused.closest('.cluskit-dock-body'))invoker={sessionId:target.sessionId,element:new WeakRef(focused)}
  }
- const open=(target:DockTarget,kind:DockKind)=>{
+ const open=(target:DockTarget,kind:DockKind,callId?:string)=>{
   if(!valid(target))return false
   // The controller is the pinned host's actual session-aware navigation API.
   let intent:string|undefined
   for(const [id,item] of targets)if(id!==choice?.intent&&item.taskId===target.taskId){intent=id;break}
   if(!intent){intent=crypto.randomUUID();targets.set(intent,target)}
+  if(callId)callIds.set(intent,callId)
+  else callIds.delete(intent)
   const params={intent}
   sidebar.openTabIn(target.sessionId as SessionId,kind,{params})
   return true
@@ -165,7 +168,8 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   const target=targetOf(rawDetail)
   if(!target||typeof kind!=='string'||!Object.hasOwn(allTabTitles,kind)||!valid(target))return
   remember(target)
-  if(open(target,kind as DockKind))event.preventDefault()
+  const callId=kind==='cluskit-trace-detail'&&typeof rawDetail?.callId==='string'&&portion(rawDetail.callId)?rawDetail.callId:undefined
+  if(open(target,kind as DockKind,callId))event.preventDefault()
  }
  ctx.effect(()=>{
   window.addEventListener(detailEvent,bridge);window.addEventListener(openEvent,bridge)
@@ -205,11 +209,13 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    if(kind==='cluskit-trace-detail'&&assistantOnly(snapshot)&&session&&session===snapshot.current){
     if(!tab.visible||tab.signal.aborted)return null
     const activeEvent=selected&&(!params?.intent||params.intent===selected.intent)?selected.event:null
+    const activeCallId=typeof params?.intent==='string'?callIds.get(params.intent):undefined
     return <section ref={panel} tabIndex={-1} aria-label="步骤详情" className="cluskit-dock-body" data-cluskit-dock-tab={kind} data-cluskit-session-ui>
      <DockTraceDetailPage
       event={activeEvent}
       sessionId={session}
       taskId={pending?.taskId??activeEvent?.taskId}
+      callId={activeCallId}
       call={call}
       signal={tab.signal}
       onOpenTab={(targetKind,taskId)=>{
@@ -292,7 +298,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
    const baseProps=kind==='cluskit-worker-projection'?{...b,nativeChat}:b
    const Page=kind==='cluskit-matter-detail'?DockMatterPage:kind==='cluskit-asset-topology'?DockTopologyPage:kind==='cluskit-perf-chart'?DockChartPage:kind==='cluskit-worker-projection'?DockWorkerProjectionPage:DockRevisionPage
    return <section ref={panel} tabIndex={-1} aria-label={allTabTitles[kind]} className={`cluskit-dock-body${kind==='cluskit-worker-projection'?' is-worker-projection':''}`} data-cluskit-dock-tab={kind} data-cluskit-dock-task={pending.taskId} data-cluskit-session-ui>
-    {kind!=='cluskit-matter-detail'&&kind!=='cluskit-worker-projection'&&<header className="cluskit-dock-heading"><h2>{allTabTitles[kind]}</h2><small>任务 #{pending.taskId.slice(-6)}</small></header>}
+    {kind!=='cluskit-matter-detail'&&kind!=='cluskit-worker-projection'&&<header className="cluskit-dock-heading"><h2>{allTabTitles[kind]}</h2><small>任务 {task?.code??('#'+pending.taskId.slice(-6))}</small></header>}
     {task&&canReference&&<followups.Editor key={scope} scope={scope} target={pending} task={task} valid={live}/>}
     <Page key={key} b={baseProps}/>
    </section>
@@ -300,12 +306,14 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
   function Title({useTabInfo}:PropsRuntime<'sidebar.right.pane.tab.title'>){
    const {tab}=useTabInfo(),target=resolve(tab.navigation.params)
    const selected=useSyncExternalStore(watch,currentChoice,currentChoice)
+   const snapshot=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+   const taskItem=target?snapshot.data?.items?.find(x=>x.id===target.taskId):undefined
    // An unlinked record opens the event pane, not a task detail. The label is
    // presentation only and still follows the resolved navigation token.
    const event=!target&&selected&&tab.navigation.params?.intent===selected.intent?selected.event:null
    const title=kind==='cluskit-trace-detail'?'步骤详情':event?'步骤详情':allTabTitles[kind]
-   const shortId=target?.taskId?target.taskId.slice(-6):''
-   return <span title={target?title+' · '+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
+   const shortId=taskItem?.code??(target?.taskId?target.taskId.slice(-6):'')
+   return <span title={target?title+' · '+(taskItem?.code?taskItem.code+' · ':'')+target.taskId:title}>{shortId?`${title} · ${shortId}`:title}</span>
   }
   const workerTabChildren={'cluskit.worker.conversation':{kind:'single' as const,scope:'session' as const,inject:{openWorkspace:uiWorkspace?.openWorkspace??(async()=>{})}}}
   ctx.effect(()=>slots.inject('sidebar.right.pane.tab',()=>slots.register({name:'sidebar.right.pane.tab',key:kind,...(kind==='cluskit-worker-projection'?{children:workerTabChildren}:{})},Body as any)),'Cluskit: right-side tab body')

@@ -17,9 +17,9 @@ it('shows that one-model mode uses the same worker for routing and execution whi
  })
 })
 
-it('does not show unused router or worker refs in rule-only mode, and preserves the separate eval view',()=>{
- expect(describe({...baseline,mode:'deterministic_only'})).toMatchObject({
-  router:'不调用模型',worker:'不调用模型',evaluation:'evaluation/held-out',missingDialogueModel:false,
+it('reports missing dialogue model when required refs are null in either remaining mode',()=>{
+ expect(describe({...baseline,mode:'single_model',worker:null})).toMatchObject({
+  router:'未配置',worker:'未配置',evaluation:'evaluation/held-out',missingDialogueModel:true,
  })
 })
 

@@ -202,7 +202,7 @@ it('retains failed physical usage as unknown and refuses native transparent repl
  expect(h.requests).toHaveLength(1)
  expect(h.rows('SELECT state FROM router_model_charges')).toEqual([{state:'unknown'}])
  expect(h.rows('SELECT state FROM rsi_wire_attempts')).toEqual([{state:'failed'}])
- expect(h.manifest.modelSlots()).toEqual({active:0,queued:0,limit:2})
+ expect(h.manifest.modelSlots()).toEqual({active:0,queued:0,limit:Ops.defaultCpuConcurrency()})
 })
 
 it('preserves complete provider usage when native teardown aborts the scope after the final stop',async()=>{

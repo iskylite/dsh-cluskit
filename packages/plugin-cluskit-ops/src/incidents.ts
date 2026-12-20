@@ -4,7 +4,7 @@ import type {Context} from '@deepseek-ai/cordis'
 import {assertRepairAccessIn,freshRepairAddressIn,releaseRepairIn,type RepairPermit} from './incident-manual-guard.ts'
 import {manualRepairViewIn,type WorkOrderReader} from './incident-manual-repair.ts'
 import {servingDigest} from './serving-contract.ts'
-import {assertAssistantDisplayIn,assertTaskAssistantIn,readIncidentReviewSourceIn,type OpsStore} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,foldNodeset,readIncidentReviewSourceIn,type OpsStore} from '@cluskit/plugin-ops-store'
 
 import {manualRepairProposal,repairBasisIn,type RepairProposal} from './incident-repair.ts'
 import type {ServingService} from './serving-service.ts'
@@ -178,6 +178,53 @@ function repairProposals(d:Sql,i:string,now:number){
   proposals.set(hypothesisId,plan&&basis&&Object.entries(basis).every(([key,v])=>plan[key as keyof RepairProposal]===v)?plan:null)
  }
  return proposals
+}
+
+/**
+ * V2 Patch 2 (AC88): Fault-domain aggregation.
+ * When >= threshold (default 3) nodes under the same switch / rack / POD raise anomalies within
+ * the correlation window (default 60s), aggregate into ONE parent incident carrying
+ * `fault_domain_ref`, `affected_nodeset`, and `member_count` instead of causing a ticket storm.
+ */
+export function aggregateFaultDomainIn(
+  d: Sql,
+  input: {
+    faultDomainRef: string
+    affectedRefs: readonly string[]
+    windowMs?: number
+    threshold?: number
+    now?: number
+  },
+): { incidentId: string; aggregated: boolean; memberCount: number; affectedNodeset: string; faultDomainRef: string } | null {
+  const unique = [...new Set(input.affectedRefs)].sort()
+  const threshold = input.threshold ?? 3
+  if (unique.length < threshold) return null
+  const now = input.now ?? Date.now()
+  const windowMs = input.windowMs ?? 60_000
+  const nodeset = foldNodeset(unique)
+  const existing = d.prepare(
+    `SELECT fd.incident_id, fd.member_count FROM incident_fault_domains fd
+     JOIN incidents i ON i.incident_id = fd.incident_id
+     WHERE fd.fault_domain_ref=? AND i.status<>'closed' AND fd.updated_at>=?
+     ORDER BY fd.updated_at DESC LIMIT 1`,
+  ).get(input.faultDomainRef, now - windowMs)
+  if (existing) {
+    const id = String(existing.incident_id)
+    d.prepare(
+      `UPDATE incident_fault_domains SET affected_nodeset=?, member_count=?, updated_at=? WHERE incident_id=?`,
+    ).run(nodeset, unique.length, now, id)
+    return { incidentId: id, aggregated: true, memberCount: unique.length, affectedNodeset: nodeset, faultDomainRef: input.faultDomainRef }
+  }
+  const incidentId = 'inc-domain:' + randomUUID()
+  d.prepare(
+    `INSERT INTO incidents(incident_id,task_id,target_ref,current_step,observe_only,parts_replaced,status,revision,created_at,updated_at)
+     VALUES(?,NULL,?,1,1,0,'open',1,?,?)`,
+  ).run(incidentId, input.faultDomainRef, now, now)
+  d.prepare(
+    `INSERT INTO incident_fault_domains(incident_id,fault_domain_ref,affected_nodeset,member_count,updated_at)
+     VALUES(?,?,?,?,?)`,
+  ).run(incidentId, input.faultDomainRef, nodeset, unique.length, now)
+  return { incidentId, aggregated: true, memberCount: unique.length, affectedNodeset: nodeset, faultDomainRef: input.faultDomainRef }
 }
 
 export class Incidents {

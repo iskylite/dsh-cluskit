@@ -316,7 +316,7 @@ export interface BenchmarkReservationDiscount {planId:string;holdIds:readonly st
 /** A plan may discount only its exact current root members. The remaining
  * preflight still checks every ancestor/installed card and competing alias. */
 function verifiedReservationHolds(tx:Tx,q:BenchmarkReservationDiscount,generation:number){
- if(!validIdentifier(q.planId)||!Array.isArray(q.holdIds)||!q.holdIds.length||q.holdIds.length>16||new Set(q.holdIds).size!==q.holdIds.length)fail('benchmark_pre_send_hold_binding')
+ if(!validIdentifier(q.planId)||!Array.isArray(q.holdIds)||!q.holdIds.length||q.holdIds.length>16_384||new Set(q.holdIds).size!==q.holdIds.length)fail('benchmark_pre_send_hold_binding')
  const rows=tx.prepare(`SELECT m.hold_id,m.object_ref,m.physical_key,h.object_ref AS actual_ref,h.physical_key AS actual_key,
   h.holder_ref,h.holder_kind,h.generation,h.released_at,r.generation AS root_generation
   FROM action_reservations r JOIN action_reservation_members m USING(reservation_id)

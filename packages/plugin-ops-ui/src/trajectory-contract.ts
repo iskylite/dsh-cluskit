@@ -14,11 +14,11 @@ export type AssistantActivityDetail={label:string;value:string}
 export type AssistantActivityEvent={
  id:string;at:number;occurredAt?:number;module:ActivityModule;source:ActivitySource;status:ActivityStatus
  title:string;summary:string;details?:AssistantActivityDetail[]
- taskId?:string;taskTitle?:string;scheduleId?:string;batchId?:string
+ taskId?:string;taskCode?:string;taskTitle?:string;scheduleId?:string;batchId?:string
  operationId?:string;receiptId?:string;inputId?:string;messageId?:string
 }
 export type AssistantActivityOptions={
- tasks:{id:string;title:string}[];schedules:{id:string;title:string}[];batches:{id:string;scheduleId:string;at:number}[]
+ tasks:{id:string;code?:string;title:string}[];schedules:{id:string;title:string}[];batches:{id:string;scheduleId:string;at:number}[]
 }
 export type AssistantActivityPage={
  items:AssistantActivityEvent[];total:number;before?:string;after:string;newCount:number;hasMoreNew:boolean

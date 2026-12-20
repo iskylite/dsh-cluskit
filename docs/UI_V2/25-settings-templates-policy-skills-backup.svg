@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2200 1720" width="2200" height="1720">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2200" height="1720" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 25 设置中心：模板 / 策略 / Skill / 备份隔离（真实 680px 宽 · 含关键弹窗态）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">承接 24，完整覆盖 settings.tsx 其余 4 个真实 Tab + 多基准阈值编辑弹窗 + 重置数据域二次确认弹窗</text>
+
+  <!-- ==================== TAB 2: TEMPLATES (680px, x=28..708, y=88..692) ==================== -->
+  <rect x="28" y="88" width="680" height="604" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="46" y="98" width="430" height="24" rx="7" fill="#F1F5F9"/>
+  <text x="92" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">MCP 与能力开放</text>
+  <rect x="142" y="100" width="76" height="20" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="180" y="114" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#0F1115">基线与模板</text>
+  <text x="256" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">模型与并发</text>
+  <text x="334" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">Skill 管理</text>
+  <text x="418" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">备份与恢复</text>
+  <text x="48" y="138" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 2 · 基线与组合模板（自然宽 Tab）</text>
+  <rect x="572" y="102" width="116" height="28" rx="7" fill="#0F1115"/><text x="630" y="120" text-anchor="middle" class="sans" font-size="9.5" fill="#FFFFFF">+ 新建模板</text>
+  <line x1="28" y1="142" x2="708" y2="142" stroke="#E5E7EB"/>
+
+  <rect x="46" y="156" width="644" height="30" rx="6" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="60" y="175" class="sans" font-size="9.5" fill="#78350F">⚠ 1 个未发布草稿（DCU 标准 v4-draft），不影响在役 v3。</text>
+
+  <rect x="46" y="198" width="644" height="172" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="46" y="198" width="644" height="24" fill="#F8FAFC"/>
+  <text x="60" y="214" class="sans" font-size="8.8" font-weight="700" fill="#475569">模板名 · 类型 / 版本</text>
+  <text x="420" y="214" class="sans" font-size="8.8" font-weight="700" fill="#475569">绑定</text>
+  <text x="498" y="214" class="sans" font-size="8.8" font-weight="700" fill="#475569">状态</text>
+  <text x="606" y="214" class="sans" font-size="8.8" font-weight="700" fill="#475569">操作</text>
+
+  <text x="60" y="246" class="sans" font-size="10" font-weight="700" fill="#0F1115">DCU 标准配置基线</text>
+  <text x="60" y="262" class="sans" font-size="8.5" fill="#64748B">配置（带内 + 带外项）· v3</text>
+  <text x="420" y="254" class="mono" font-size="9" fill="#334155">30 台</text>
+  <rect x="494" y="242" width="52" height="17" rx="8.5" fill="#DCFCE7"/><text x="520" y="254" text-anchor="middle" class="sans" font-size="7.5" fill="#15803D">已发布</text>
+  <text x="606" y="254" class="sans" font-size="9" fill="#1D4ED8">编辑 · 对比</text>
+  <line x1="60" y1="278" x2="674" y2="278" stroke="#F1F5F9"/>
+
+  <text x="60" y="304" class="sans" font-size="10" font-weight="700" fill="#0F1115">集群验收压测组合套</text>
+  <text x="60" y="320" class="sans" font-size="8.5" fill="#64748B">单机 + 联机 + 网测 + runc · v2.4</text>
+  <text x="420" y="312" class="mono" font-size="9" fill="#334155">20 台</text>
+  <rect x="494" y="300" width="52" height="17" rx="8.5" fill="#DCFCE7"/><text x="520" y="312" text-anchor="middle" class="sans" font-size="7.5" fill="#15803D">已发布</text>
+  <text x="606" y="312" class="sans" font-size="9" fill="#1D4ED8">编辑 · 阈值</text>
+
+  <!-- Inline multi-baseline summary -->
+  <rect x="46" y="386" width="644" height="220" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="62" y="410" class="sans" font-size="10" font-weight="700" fill="#0F1115">多基准阈值编辑弹窗（点击「阈值」展开）</text>
+  <rect x="62" y="424" width="612" height="44" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="76" y="450" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">hpl</text>
+  <rect x="136" y="436" width="144" height="20" rx="10" fill="#DCFCE7"/><text x="208" y="450" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">Rmax ≥ 80 TF ×</text>
+  <rect x="288" y="436" width="166" height="20" rx="10" fill="#EEF4FF"/><text x="371" y="450" text-anchor="middle" class="mono" font-size="8.2" fill="#1D4ED8">residual==="1.8e-9" ×</text>
+  <text x="660" y="450" text-anchor="end" class="sans" font-size="9" fill="#1D4ED8">+ 添加</text>
+  <rect x="62" y="478" width="612" height="44" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="76" y="504" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">runc_infer</text>
+  <rect x="166" y="490" width="136" height="20" rx="10" fill="#DCFCE7"/><text x="234" y="504" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">output_tps≥1200</text>
+  <rect x="310" y="490" width="134" height="20" rx="10" fill="#EEF4FF"/><text x="377" y="504" text-anchor="middle" class="mono" font-size="8.2" fill="#1D4ED8">p99_ttft≤150ms</text>
+  <rect x="452" y="490" width="134" height="20" rx="10" fill="#EEF4FF"/><text x="519" y="504" text-anchor="middle" class="mono" font-size="8.2" fill="#1D4ED8">p99_tpot≤25ms</text>
+  <text x="660" y="504" text-anchor="end" class="sans" font-size="9" fill="#1D4ED8">+ 添加</text>
+  <rect x="62" y="534" width="612" height="54" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="76" y="556" class="sans" font-size="9" fill="#64748B">Key 来源：下拉自 MCP metrics_catalog / metric_baseline.go（或输入自然语言交 AI 校验翻译）</text>
+  <text x="76" y="574" class="mono" font-size="8.5" fill="#1D4ED8">baseline_scope: all / average / minimum</text>
+
+  <line x1="28" y1="628" x2="708" y2="628" stroke="#E5E7EB"/>
+  <rect x="478" y="644" width="94" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/><text x="525" y="663" text-anchor="middle" class="sans" font-size="10" fill="#374151">丢弃草稿</text>
+  <rect x="582" y="644" width="108" height="30" rx="7" fill="#0F1115"/><text x="636" y="663" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">发布新版本</text>
+
+  <!-- ==================== TAB 3: POLICY (680px, x=734..1414, y=88..692) ==================== -->
+  <rect x="734" y="88" width="680" height="604" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="752" y="98" width="430" height="24" rx="7" fill="#F1F5F9"/>
+  <text x="798" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">MCP 与能力开放</text>
+  <text x="886" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">基线与模板</text>
+  <rect x="928" y="100" width="76" height="20" rx="5" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="966" y="114" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#0F1115">模型与并发</text>
+  <text x="1044" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">Skill 管理</text>
+  <text x="1126" y="114" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">备份与恢复</text>
+  <text x="754" y="138" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 3 · 模型与并发策略（自然宽 Tab）</text>
+  <rect x="1322" y="106" width="72" height="22" rx="11" fill="#DCFCE7"/><text x="1358" y="121" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#15803D">生效 v4</text>
+  <line x1="734" y1="142" x2="1414" y2="142" stroke="#E5E7EB"/>
+
+  <rect x="752" y="158" width="644" height="252" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="768" y="184" class="sans" font-size="10" font-weight="700" fill="#0F1115">调度模式：</text>
+  <rect x="844" y="168" width="84" height="24" rx="6" fill="#0F1115"/><text x="886" y="184" text-anchor="middle" class="sans" font-size="9.5" fill="#FFFFFF">智能路由</text>
+  <rect x="936" y="168" width="76" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="974" y="184" text-anchor="middle" class="sans" font-size="9.5" fill="#475569">单模型</text>
+
+  <text x="768" y="220" class="sans" font-size="9.5" fill="#334155">1. Router 主协调（禁思考）</text>
+  <rect x="976" y="204" width="318" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="988" y="220" class="mono" font-size="9" fill="#0F1115">deepseek/deepseek-chat</text><text x="1282" y="220" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <rect x="1302" y="206" width="76" height="20" rx="10" fill="#F1F5F9" stroke="#CBD5E1"/><text x="1340" y="219" text-anchor="middle" class="sans" font-size="8" fill="#64748B">自动锁定 off</text>
+  <text x="768" y="256" class="sans" font-size="9.5" fill="#334155">2. Worker 执行（全权推理）</text>
+  <rect x="976" y="240" width="248" height="24" rx="5" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.2"/><text x="988" y="256" class="mono" font-size="8.6" fill="#0F1115">deepseek/deepseek-reasoner</text><text x="1214" y="256" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <rect x="1232" y="240" width="146" height="24" rx="5" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.2"/><text x="1242" y="256" class="sans" font-size="8.6" fill="#0F1115">推理强度：high</text><text x="1368" y="256" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <text x="768" y="292" class="sans" font-size="9.5" fill="#334155">3. RSI 评测与提炼</text>
+  <rect x="976" y="276" width="402" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="988" y="292" class="mono" font-size="9" fill="#0F1115">复用 Worker 模型 ▾</text>
+  <text x="768" y="328" class="sans" font-size="9.5" fill="#334155">4. Watchdog 监控（90s · 仅告警）</text>
+  <rect x="976" y="312" width="402" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="988" y="328" class="mono" font-size="9" fill="#0F1115">复用 Router · alert_only ▾</text>
+  <text x="768" y="364" class="sans" font-size="9.5" fill="#334155">5. 报错分析 Agent（只读无工具）</text>
+  <rect x="976" y="348" width="402" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="988" y="364" class="mono" font-size="9" fill="#0F1115">复用 Router · 已启用 ▾</text>
+
+  <rect x="752" y="424" width="644" height="106" rx="9" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="768" y="450" class="sans" font-size="10" font-weight="700" fill="#0F1115">并发槽位（默认 = CPU 核心数 · 上限 256）</text>
+  <text x="768" y="482" class="sans" font-size="9.5" fill="#334155">最大并行 Worker 槽位</text>
+  <rect x="1264" y="466" width="114" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1321" y="482" text-anchor="middle" class="sans" font-size="9.5" fill="#0F1115">16 个槽 ▾</text>
+  <text x="768" y="512" class="sans" font-size="9.5" fill="#334155">单 Worker 最大并行 Subagent</text>
+  <rect x="1264" y="496" width="114" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1321" y="512" text-anchor="middle" class="sans" font-size="9.5" fill="#0F1115">16 个子体 ▾</text>
+
+  <rect x="752" y="544" width="644" height="32" rx="6" fill="#F0FDF4" stroke="#86EFAC"/>
+  <text x="766" y="564" class="sans" font-size="9.5" fill="#15803D">✓ 连通性测试通过（Router 182ms · Worker 310ms）</text>
+  <rect x="752" y="588" width="644" height="26" rx="6" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="766" y="605" class="sans" font-size="9" fill="#475569">▸ 策略修订历史（v1..v4 · 支持 CAS 回滚）</text>
+
+  <line x1="734" y1="628" x2="1414" y2="628" stroke="#E5E7EB"/>
+  <rect x="1174" y="644" width="108" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1228" y="663" text-anchor="middle" class="sans" font-size="10" fill="#374151">测试连通性</text>
+  <rect x="1292" y="644" width="104" height="30" rx="7" fill="#0F1115"/><text x="1344" y="663" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">保存策略</text>
+
+  <!-- ==================== TAB 4: SKILLS (680px, x=28..708, y=724..1328) ==================== -->
+  <rect x="28" y="724" width="680" height="604" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="48" y="758" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">Tab 4 · Skill 管理与评测</text>
+  <rect x="572" y="738" width="116" height="28" rx="7" fill="#0F1115"/><text x="630" y="756" text-anchor="middle" class="sans" font-size="9.5" fill="#FFFFFF">+ 导入 Skill</text>
+  <line x1="28" y1="778" x2="708" y2="778" stroke="#E5E7EB"/>
+
+  <rect x="46" y="794" width="644" height="402" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="46" y="794" width="644" height="24" fill="#F8FAFC"/>
+  <text x="60" y="810" class="sans" font-size="8.8" font-weight="700" fill="#475569">Skill · 来源 / 版本</text>
+  <text x="412" y="810" class="sans" font-size="8.8" font-weight="700" fill="#475569">评测结论</text>
+  <text x="580" y="810" class="sans" font-size="8.8" font-weight="700" fill="#475569">操作</text>
+
+  <text x="60" y="844" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">clusbench (官方)</text>
+  <text x="60" y="860" class="mono" font-size="8.5" fill="#64748B">skill:// 只读同步 · v1.0.4</text>
+  <rect x="410" y="840" width="66" height="17" rx="8.5" fill="#EEF4FF"/><text x="443" y="852" text-anchor="middle" class="sans" font-size="7.5" fill="#1D4ED8">官方只读</text>
+  <text x="580" y="852" class="sans" font-size="9" fill="#1D4ED8">查看 · 补丁</text>
+  <line x1="60" y1="876" x2="674" y2="876" stroke="#F1F5F9"/>
+
+  <text x="60" y="902" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">dcu-xid-triage</text>
+  <text x="60" y="918" class="sans" font-size="8.5" fill="#64748B">自研/RSI · v2 active</text>
+  <rect x="410" y="898" width="66" height="17" rx="8.5" fill="#DCFCE7"/><text x="443" y="910" text-anchor="middle" class="sans" font-size="7.5" fill="#15803D">回放通过</text>
+  <text x="580" y="910" class="sans" font-size="9" fill="#1D4ED8">查看 · 评测</text>
+  <line x1="60" y1="934" x2="674" y2="934" stroke="#F1F5F9"/>
+
+  <text x="60" y="960" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">ib-crc-check</text>
+  <text x="60" y="976" class="sans" font-size="8.5" fill="#64748B">local_overlay · v1 draft</text>
+  <rect x="410" y="956" width="66" height="17" rx="8.5" fill="#FEF3C7"/><text x="443" y="968" text-anchor="middle" class="sans" font-size="7.5" font-weight="700" fill="#B45309">待人工签</text>
+  <text x="580" y="968" class="sans" font-size="9" fill="#1D4ED8">签发 · 对比</text>
+
+  <line x1="28" y1="1264" x2="708" y2="1264" stroke="#E5E7EB"/>
+  <rect x="470" y="1280" width="102" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="521" y="1299" text-anchor="middle" class="sans" font-size="10" fill="#374151">评测对比页</text>
+  <rect x="582" y="1280" width="108" height="30" rx="7" fill="#0F1115"/><text x="636" y="1299" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">签发选中项</text>
+
+  <!-- ==================== TAB 5: BACKUP & QUARANTINE (680px, x=734..1414, y=724..1328) ==================== -->
+  <rect x="734" y="724" width="680" height="604" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="754" y="758" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">Tab 5 · 备份与恢复隔离</text>
+  <line x1="734" y1="778" x2="1414" y2="778" stroke="#E5E7EB"/>
+
+  <rect x="752" y="794" width="644" height="40" rx="7" fill="#F0FDF4" stroke="#86EFAC"/>
+  <text x="766" y="818" class="sans" font-size="9.5" fill="#15803D">✓ Generation 1（正常状态，非隔离期）· 最新校验通过</text>
+
+  <rect x="752" y="848" width="644" height="190" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="768" y="876" class="mono" font-size="9.5" fill="#0F1115">📦 ops-20261219-2200.db</text>
+  <text x="768" y="892" class="mono" font-size="8.2" fill="#64748B">24.8 MB · schema v54 · SHA256 ok</text>
+  <text x="1380" y="882" text-anchor="end" class="sans" font-size="9" fill="#1D4ED8">校验 · 导出 · 恢复</text>
+  <line x1="768" y1="908" x2="1380" y2="908" stroke="#E2E8F0"/>
+  <text x="768" y="936" class="mono" font-size="9.5" fill="#0F1115">📦 ops-20261218-2200.db</text>
+  <text x="768" y="952" class="mono" font-size="8.2" fill="#64748B">21.3 MB · schema v52 · SHA256 ok</text>
+  <text x="1380" y="942" text-anchor="end" class="sans" font-size="9" fill="#1D4ED8">校验 · 导出 · 恢复</text>
+
+  <!-- Inline quarantine state banner preview -->
+  <rect x="752" y="1054" width="644" height="60" rx="8" fill="#FFFBEB" stroke="#F59E0B"/>
+  <text x="766" y="1078" class="sans" font-size="9.5" font-weight="700" fill="#92400E">隔离观察态预览（恢复后自动进入）：</text>
+  <text x="766" y="1098" class="sans" font-size="9" fill="#78350F">已冻结定时巡检与远端写入，核对未决锁后可解除。</text>
+  <rect x="1282" y="1071" width="100" height="26" rx="6" fill="#0F1115"/><text x="1332" y="1088" text-anchor="middle" class="sans" font-size="9" fill="#FFFFFF">解除隔离态</text>
+
+  <line x1="734" y1="1264" x2="1414" y2="1264" stroke="#E5E7EB"/>
+  <rect x="1150" y="1280" width="122" height="30" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/><text x="1211" y="1299" text-anchor="middle" class="sans" font-size="10" fill="#DC2626">重置指定数据域</text>
+  <rect x="1282" y="1280" width="114" height="30" rx="7" fill="#0F1115"/><text x="1339" y="1299" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">立即创建备份</text>
+
+  <!-- ==================== MODAL: RESET SCOPES CONFIRMATION (x=1442..2172, y=88..692) ==================== -->
+  <rect x="1442" y="88" width="730" height="604" rx="14" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="1442" y="88" width="730" height="46" rx="14" fill="#FEF2F2"/>
+  <text x="1464" y="117" class="sans" font-size="13.5" font-weight="700" fill="#991B1B">弹窗：重置指定数据域（点击「重置指定数据域」打开）</text>
+  <text x="2148" y="117" text-anchor="end" class="sans" font-size="13" fill="#DC2626">✕</text>
+
+  <text x="1464" y="164" class="sans" font-size="10" font-weight="700" fill="#0F1115">勾选需清空的数据域（默认全选 · 可取消勾选以保留）：</text>
+  <rect x="1464" y="178" width="686" height="236" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1484" y="210" class="sans" font-size="10.5" fill="#0F1115">☑ 统一资源台账与资产历史（nodes / pods / observations）</text>
+  <text x="1484" y="248" class="sans" font-size="10.5" fill="#0F1115">☑ 任务、轨迹与执行证据（tasks / runs / receipts）</text>
+  <text x="1484" y="286" class="sans" font-size="10.5" fill="#0F1115">☑ 基线与压测组合模板（templates / baselines）</text>
+  <text x="1484" y="324" class="sans" font-size="10.5" fill="#475569">☐ MCP 服务连接与凭据（保留已登记连接与工具授权）</text>
+  <text x="1484" y="362" class="sans" font-size="10.5" fill="#475569">☐ 模型策略与并发配置（保留 5 角色路由）</text>
+  <text x="1484" y="396" class="sans" font-size="9" fill="#DC2626">※ 清空前自动生成一份紧急备份快照；存在活跃任务锁时禁用执行。</text>
+
+  <rect x="1464" y="432" width="686" height="44" rx="7" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="1480" y="458" class="sans" font-size="10" fill="#991B1B">请输入 <tspan class="mono" font-weight="700">RESET</tspan> 以确认清空上述勾选的 3 个数据域：</text>
+  <rect x="1786" y="440" width="160" height="28" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="1798" y="458" class="mono" font-size="10" fill="#DC2626">RESET</text>
+
+  <line x1="1442" y1="628" x2="2172" y2="628" stroke="#E5E7EB"/>
+  <rect x="1936" y="644" width="84" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/><text x="1978" y="663" text-anchor="middle" class="sans" font-size="10" fill="#374151">取消</text>
+  <rect x="2030" y="644" width="120" height="30" rx="7" fill="#DC2626"/><text x="2090" y="663" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#FFFFFF">确认清空所选</text>
+
+  <!-- External Callout Panel (x=1442..2172, y=724..1328) -->
+  <rect x="1442" y="724" width="730" height="604" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1464" y="758" class="sans" font-size="12" font-weight="700" fill="#92400E">原型外标注：SettingsPageShell 统一规范（S1–S7）</text>
+  <text x="1464" y="792" class="sans" font-size="10" fill="#78350F">• 全部 5 个 Tab（含 24）均采用真实宽度 680px、共享 4 插槽壳层。</text>
+  <text x="1464" y="820" class="sans" font-size="10" fill="#78350F">• Tab 2：多基准阈值支持同一测项绑定 N 条断言，HPL residual 按文本严格相等。</text>
+  <text x="1464" y="848" class="sans" font-size="10" fill="#78350F">• Tab 3：Router 强制锁定不思考；Watchdog 默认 alert_only；已彻底移除</text>
+  <text x="1478" y="868" class="mono" font-size="9.5" fill="#78350F">deterministic_only。</text>
+  <text x="1464" y="898" class="sans" font-size="10" fill="#78350F">• Tab 4：MCP 官方 skill:// 只读同步（本地增强走 local_overlay / extends），</text>
+  <text x="1478" y="918" class="sans" font-size="10" fill="#78350F">评测对比详见正式图 23。</text>
+  <text x="1464" y="948" class="sans" font-size="10" fill="#78350F">• Tab 5：重置弹窗支持勾选保留 MCP 与模型策略，避免每次重置后重配连接。</text>
+  <text x="1464" y="982" class="sans" font-size="10" fill="#78350F">• 所有底部操作栏均严格遵守 S1（主/次按钮靠右）。</text>
+
+  <!-- ==================== EXPANDED MODEL & EFFORT DROPDOWNS (y=1354..1616) ==================== -->
+  <rect x="28" y="1354" width="2144" height="262" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="48" y="1384" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">展开态补全 · Tab 3 模型选择 &amp; 推理深度下拉菜单（对应建议 4 · settings-policy.tsx）</text>
+
+  <!-- Model Dropdown -->
+  <text x="48" y="1410" class="sans" font-size="10" font-weight="600" fill="#334155">① 模型选择下拉（以 Worker 执行角色为例）</text>
+  <rect x="48" y="1420" width="540" height="26" rx="6" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.3"/>
+  <text x="60" y="1437" class="mono" font-size="9.5" fill="#0F1115">deepseek/deepseek-reasoner</text>
+  <text x="574" y="1437" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <rect x="48" y="1450" width="540" height="148" rx="8" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="62" y="1473" class="sans" font-size="9.5" fill="#334155">复用任务执行模型</text><text x="574" y="1473" text-anchor="end" class="mono" font-size="8" fill="#94A3B8">inherit</text>
+  <line x1="58" y1="1482" x2="576" y2="1482" stroke="#F1F5F9"/>
+  <text x="62" y="1503" class="mono" font-size="9.5" fill="#0F1115">deepseek/deepseek-chat</text><text x="574" y="1503" text-anchor="end" class="sans" font-size="8" fill="#64748B">64K · 低延迟（Router 推荐）</text>
+  <rect x="54" y="1514" width="528" height="34" rx="6" fill="#EEF4FF"/>
+  <text x="62" y="1535" class="mono" font-size="9.5" font-weight="700" fill="#1D4ED8">✓ deepseek/deepseek-reasoner</text><text x="574" y="1535" text-anchor="end" class="sans" font-size="8" fill="#1D4ED8">128K · 支持思考</text>
+  <text x="62" y="1568" class="mono" font-size="9.5" fill="#0F1115">qwen/qwen3-max</text><text x="574" y="1568" text-anchor="end" class="sans" font-size="8" fill="#64748B">128K · 工具调用稳定</text>
+  <text x="62" y="1589" class="sans" font-size="8" fill="#94A3B8">⋮ 读取 DSH 当前已配置的全部可用模型列表</text>
+
+  <!-- Effort Dropdown -->
+  <text x="628" y="1410" class="sans" font-size="10" font-weight="600" fill="#334155">② 推理深度下拉（Reasoning Effort）</text>
+  <rect x="628" y="1420" width="268" height="26" rx="6" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.3"/>
+  <text x="640" y="1437" class="mono" font-size="9.5" fill="#0F1115">high</text>
+  <text x="882" y="1437" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <rect x="628" y="1450" width="268" height="148" rx="8" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="642" y="1474" class="mono" font-size="9.5" fill="#0F1115">off</text><text x="882" y="1474" text-anchor="end" class="sans" font-size="8" fill="#64748B">关闭思考（最快）</text>
+  <line x1="638" y1="1484" x2="884" y2="1484" stroke="#F1F5F9"/>
+  <text x="642" y="1508" class="mono" font-size="9.5" fill="#0F1115">low</text><text x="882" y="1508" text-anchor="end" class="sans" font-size="8" fill="#64748B">轻量推理</text>
+  <line x1="638" y1="1518" x2="884" y2="1518" stroke="#F1F5F9"/>
+  <text x="642" y="1542" class="mono" font-size="9.5" fill="#0F1115">medium</text><text x="882" y="1542" text-anchor="end" class="sans" font-size="8" fill="#64748B">均衡推荐</text>
+  <rect x="634" y="1552" width="256" height="32" rx="6" fill="#EEF4FF"/>
+  <text x="642" y="1572" class="mono" font-size="9.5" font-weight="700" fill="#1D4ED8">✓ high</text><text x="882" y="1572" text-anchor="end" class="sans" font-size="8" fill="#1D4ED8">深度排障/规划</text>
+
+  <!-- Dashed pointers from Tab 3 Worker selects to expanded dropdowns -->
+  <path d="M 1100 264 L 1100 270 L 722 270 L 722 1344 L 318 1344 L 318 1420" fill="none" stroke="#60A5FA" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>
+  <path d="M 1305 264 L 1305 274 L 1428 274 L 1428 1348 L 762 1348 L 762 1420" fill="none" stroke="#60A5FA" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.7"/>
+  <circle cx="1100" cy="264" r="3" fill="#2563EB"/>
+  <circle cx="1305" cy="264" r="3" fill="#2563EB"/>
+
+  <!-- Locked Router note card -->
+  <rect x="932" y="1420" width="540" height="178" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="952" y="1448" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">Router 主协调锁定态示例（仅单个模型下拉）</text>
+  <rect x="952" y="1464" width="380" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="964" y="1482" class="mono" font-size="9" fill="#0F1115">deepseek/deepseek-chat</text><text x="1320" y="1482" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <rect x="1342" y="1467" width="110" height="22" rx="11" fill="#E2E8F0"/><text x="1397" y="1482" text-anchor="middle" class="sans" font-size="8.2" fill="#475569">自动锁定 off</text>
+  <text x="952" y="1518" class="sans" font-size="9" fill="#475569">• Router 仅提供 1 个模型下拉，无推理强度选择器；保存时</text>
+  <text x="962" y="1536" class="sans" font-size="9" fill="#475569">系统自动回填 off / minimal / low 以确保低延迟路由。</text>
+  <text x="952" y="1560" class="sans" font-size="9" fill="#475569">• 仅 Worker 行（ckp-worker-row）并排提供模型 + 推理强度 2 个下拉；</text>
+  <text x="962" y="1578" class="sans" font-size="9" fill="#475569">模型不支持推理档位时，右侧强度下拉自动置灰禁用。</text>
+
+  <!-- Dashed callout for SegmentedTabs -->
+  <rect x="1508" y="1420" width="644" height="178" rx="9" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1528" y="1448" class="sans" font-size="10.5" font-weight="700" fill="#92400E">原型外标注 · SegmentedTabs 落地要求（S6）</text>
+  <text x="1528" y="1476" class="sans" font-size="9.5" fill="#78350F">• 设置页顶部 5 个固定 Tab 按内容自然宽度左对齐，字号统一 12px，</text>
+  <text x="1540" y="1496" class="sans" font-size="9.5" fill="#78350F">左右等内边距，禁止 flex: 1 1 0% 撑满整行导致文字挤压。</text>
+  <text x="1528" y="1524" class="sans" font-size="9.5" fill="#78350F">• 实际编码落地时同步调整 packages/plugin-ops-ui/client/settings.css</text>
+  <text x="1540" y="1544" class="mono" font-size="9" fill="#78350F">中的 .cluskit-settings-tabs 与 [role="tab"]（已写入 README 1.1）。</text>
+
+  <!-- Bottom reference bar -->
+  <rect x="28" y="1636" width="2144" height="58" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="48" y="1670" class="mono" font-size="10" fill="#475569">源码对齐：packages/plugin-ops-ui/client/settings.css · settings-templates.tsx · settings-policy.tsx · settings-skills.tsx · settings-backup.tsx</text>
+</svg>

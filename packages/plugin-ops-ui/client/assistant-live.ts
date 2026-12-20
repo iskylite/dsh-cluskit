@@ -19,6 +19,7 @@ export interface PublicStream {
  taskId?:string
  anchorMessageId?:string
  origin?:StreamOrigin
+ stageOnly?:boolean
  truncated?:boolean
  status:'streaming'|'settled'
  time:number
@@ -64,6 +65,8 @@ export class LiveReplies {
  private retired=new Set<string>()
  private phases=new Map<string,ReplyPhase>()
  inputPhases=():ReadonlyMap<string,ReplyPhase>=>this.phases
+ private taskStages=new Map<string,string>()
+ taskStageMap=():ReadonlyMap<string,string>=>this.taskStages
  private order:NodeKey[]=[]
  private listeners=new Set<Listener>()
  private seats=new Map<string,Set<Listener>>()
@@ -78,7 +81,7 @@ export class LiveReplies {
   this.groups=readGroups(this.storageKey)
  }
  private remember(){
-  const ids=Array.from(this.rows.values()).filter(row=>row.source.status==='streaming'&&row.source.text.trim()).map(row=>row.source.messageId)
+  const ids=Array.from(this.rows.values()).filter(row=>row.source.status==='streaming'&&!row.source.stageOnly&&row.source.text.trim()).map(row=>row.source.messageId)
   if(ids.length<2)return
   const related=(group:string[])=>group.some(id=>ids.includes(id))
   const group=Array.from(new Set([...this.groups.filter(related).flat(),...ids])).slice(-64)
@@ -89,7 +92,11 @@ export class LiveReplies {
  anchor=(key:string)=>this.rows.get(key)?.source.anchorMessageId
  meta=(key:string)=>this.rows.get(key)?.source
  keys=()=>this.order
- get=(key:string)=>this.rows.get(key)?.source.text.trim()?this.rows.get(key):undefined
+ get=(key:string)=>{
+  const row=this.rows.get(key)
+  if(!row||!row.source.text.trim()||(row.source.status==='streaming'&&row.source.stageOnly))return undefined
+  return row
+ }
  subscribe=(fn:Listener)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn)}}
  watch(key:string,fn:Listener){
   const set=this.seats.get(key)??new Set<Listener>()
@@ -130,8 +137,14 @@ export class LiveReplies {
    this.labels.delete(key)
   }
   const phases=new Map<string,ReplyPhase>()
+  const taskStages=new Map<string,string>()
   const keys:NodeKey[]=[]
   for(const [key,{source}] of next){
+   if(source.status==='streaming'&&source.stageOnly){
+    const latest=source.text.trim().split(/\n+/).map(s=>s.trim()).filter(Boolean).at(-1)?.replace(/[。.]$/,'')
+    if(source.taskId&&latest)taskStages.set(source.taskId,latest)
+    continue
+   }
    const visible=!!source.text.trim()
    if(visible)keys.push(key as NodeKey)
    const {inputId}=source
@@ -141,11 +154,13 @@ export class LiveReplies {
   }
   const changed=phases.size!==this.phases.size||[...phases].some(([id,p])=>this.phases.get(id)!==p)
   if(changed)this.phases=phases
+  const stagesChanged=taskStages.size!==this.taskStages.size||[...taskStages].some(([id,s])=>this.taskStages.get(id)!==s)
+  if(stagesChanged)this.taskStages=taskStages
   if(keys.length!==this.order.length||keys.some((key,i)=>key!==this.order[i])){
    this.order=keys
    this.remember()
    for(const fn of this.listeners)fn()
-  }else if(changed)for(const fn of this.listeners)fn()
+  }else if(changed||stagesChanged)for(const fn of this.listeners)fn()
   for(const key of new Set([...prior.keys(),...keys])){
    if(prior.get(key)!==next.get(key))for(const fn of this.seats.get(key)??[])fn()
   }

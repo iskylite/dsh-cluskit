@@ -24,11 +24,11 @@
   },
   "dependencies": {
     "@cluskit/bundle-cluskit": "workspace:*",
-    "@deepseek-ai/dsh": "0.3.0-rc.2"
+    "@deepseek-ai/dsh": "0.3.0-rc.4"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/dsh-action-cards": "0.3.0-rc.2",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-action-cards": "0.3.0-rc.4",
     "@playwright/test": "1.59.1",
     "@types/node": "24.12.2",
     "@types/react": "19.3.2",

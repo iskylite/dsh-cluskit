@@ -5,7 +5,7 @@ it('uses a bounded fallback only for a supported pi-ai model with a known window
  expect(resolvePolicyOutputReserve('pi-ai',4096,undefined)).toBe(1024)
  expect(resolvePolicyOutputReserve('pi-ai',4097,undefined)).toBe(1024)
  expect(resolvePolicyOutputReserve('pi-ai',65536,undefined)).toBe(16384)
- expect(resolvePolicyOutputReserve('pi-ai',262144,undefined)).toBe(16384)
+ expect(resolvePolicyOutputReserve('pi-ai',262144,undefined)).toBe(65536)
  for(const window of [undefined,0,4095,4096.1,Infinity,'65536'])
   expect(resolvePolicyOutputReserve('pi-ai',window,undefined)).toBeNull()
  expect(resolvePolicyOutputReserve('native',65536,undefined)).toBeNull()

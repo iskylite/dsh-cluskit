@@ -14,7 +14,7 @@ import type { AssistantActivityFilter, AssistantActivityOptions } from './src/tr
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   Button: vi.fn(() => null), Checkbox: vi.fn(() => null), Menu: vi.fn(() => null), SegmentedTabs: vi.fn(() => null),
   Input: vi.fn(() => null), Modal: vi.fn(() => null), IconSearchOutlineRegular: () => null,
-  IconChevronDownOutlineRegular: () => null, IconCheckOutlineRegular: () => null,
+  IconChevronDownOutlineRegular: () => null, IconCheckOutlineRegular: () => null, IconCloseOutlineRegular: () => null,
   IconChevronLeftOutlineRegular: () => null, IconChevronRightOutlineRegular: () => null,
 }))
 

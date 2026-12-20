@@ -179,13 +179,13 @@ describe('M8 frozen replay and human-only RSI evolution',()=>{
     expect(readdirSync(f.root)).toHaveLength(1)
     expect(f.seen).toHaveLength(3)
   })
-  it('blocks a changed evaluation policy, deterministic-only policy or source drift before signing',async()=>{
+  it('blocks a changed evaluation policy, missing-model policy or source drift before signing',async()=>{
     const f=setup(undefined,{edge:true})
     const p=await f.proposal()
     const result=await f.svc.runReplay(p)
     f.db.writeTx(d=>d.exec("UPDATE ops_assets SET physical_key='different-key',revision=revision+1 WHERE object_ref='a'"))
     await expect(f.svc.signProposal({proposalId:p.proposalId,revision:result.revision})).rejects.toThrow('rsi_stale_candidate_source')
-    f.db.writeTx(d=>d.exec("INSERT INTO model_routing_policies(policy_id,display_name,mode,is_active_assistant,updated_at) VALUES('primary','只读','deterministic_only',1,0)"))
+    f.db.writeTx(d=>d.exec("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,updated_at) VALUES('primary','无模型','staged_routing',NULL,NULL,1,0)"))
     await expect(async()=>await f.svc.runReplay({...p,revision:result.revision})).rejects.toThrow('rsi_eval_disabled')
     const calls=f.seen.length
     f.svc.bindEvalPolicy({provider:'local',model:'other',revision:2})

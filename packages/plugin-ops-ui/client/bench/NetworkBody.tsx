@@ -1,0 +1,96 @@
+import {useState} from 'react'
+import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {MatrixHeatmapView,type HslSummaryMetrics,type MatrixDataSet} from './MatrixHeatmapView.tsx'
+import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
+import './bench-views.css'
+
+export interface OsuRow {
+ test:string
+ size:string
+ latencyUs?:number
+ bwMBs?:number
+}
+
+export interface IbPerfRow {
+ tool:string
+ pair:string
+ bwGb:number
+ msgRate?:number
+ status:'ok'|'warn'
+}
+
+export interface NetworkBodyProps {
+ osuPt2Pt?:readonly OsuRow[]
+ osuColl?:readonly OsuRow[]
+ ibPerf?:readonly IbPerfRow[]
+ hslMatrices?:readonly MatrixDataSet[]
+ hslAnchors?:readonly string[]
+ hslSummary?:HslSummaryMetrics
+ rocmMatrices?:readonly MatrixDataSet[]
+ rawLogs?:readonly RawLogSource[]
+}
+
+/**
+ * NetworkBody (UI_V2/17):
+ * - OSU Pt2Pt + IBPerf
+ * - OSU Collectives
+ * - HSL inter-node matrix heatmap (via MatrixHeatmapView)
+ * - ROCm intra-node all 6 matrix heatmaps (via MatrixHeatmapView)
+ */
+export function NetworkBody({
+ osuPt2Pt=[],
+ osuColl=[],
+ ibPerf=[],
+ hslMatrices=[],
+ hslAnchors=[],
+ hslSummary,
+ rocmMatrices=[],
+ rawLogs=[],
+}:NetworkBodyProps){
+ const [tab,setTab]=useState<'pt2pt'|'coll'|'hsl'|'rocm'>(hslMatrices.length?'hsl':rocmMatrices.length?'rocm':'pt2pt')
+ const [anchor,setAnchor]=useState(hslAnchors[0]??'')
+ const logBtn=<RawLogButton sources={rawLogs} title="网络基准原始日志（run.log）"/>
+
+ return <div className="ck-bb-stack" data-testid="network-body">
+  <SegmentedTabs size="sm" label="网络测试视图" value={tab} onChange={v=>setTab(v as typeof tab)} items={[
+   {id:'ck-tab-'+String('pt2pt'),value:'pt2pt',label:'OSU/IBPerf',panelId:'ck-panel-'+String('pt2pt')},
+   {id:'ck-tab-'+String('coll'),value:'coll',label:'OSU 集合',panelId:'ck-panel-'+String('coll')},
+   {id:'ck-tab-'+String('hsl'),value:'hsl',label:'HSL 8×8',panelId:'ck-panel-'+String('hsl')},
+   {id:'ck-tab-'+String('rocm'),value:'rocm',label:'ROCm 6 矩阵',panelId:'ck-panel-'+String('rocm')},
+  ]}/>
+  {tab==='pt2pt'&&<>
+   <DomainCardFrame title="OSU 点对点" headerActions={logBtn} testId="net-osu-pt2pt-card">
+    <table className="ck-db-table">
+     <thead><tr><th>测项</th><th>Size</th><th>延迟 (μs)</th><th>带宽 (MB/s)</th></tr></thead>
+     <tbody>{osuPt2Pt.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 OSU 点对点数据</td></tr>:osuPt2Pt.map((r,i)=><tr key={i}>
+      <td className="mono">{r.test}</td><td className="mono">{r.size}</td>
+      <td className="mono">{r.latencyUs??'—'}</td><td className="mono">{r.bwMBs??'—'}</td>
+     </tr>)}</tbody>
+    </table>
+   </DomainCardFrame>
+   <DomainCardFrame title="IBPerf 吞吐" headerActions={logBtn} testId="net-ibperf-card">
+    <table className="ck-db-table">
+     <thead><tr><th>工具</th><th>链路对端</th><th>带宽 (Gb/s)</th><th>状态</th></tr></thead>
+     <tbody>{ibPerf.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 IBPerf 数据</td></tr>:ibPerf.map((r,i)=><tr key={i}>
+      <td className="mono">{r.tool}</td><td className="mono">{r.pair}</td>
+      <td className="mono">{r.bwGb.toFixed(1)}</td>
+      <td><DshTag tone={r.status==='ok'?'success':'warning'}>{r.status==='ok'?'达标':'偏低'}</DshTag></td>
+     </tr>)}</tbody>
+    </table>
+   </DomainCardFrame>
+  </>}
+  {tab==='coll'&&<DomainCardFrame title="OSU 集合通信" headerActions={logBtn} testId="net-osu-coll-card">
+   <table className="ck-db-table">
+    <thead><tr><th>算子</th><th>Size</th><th>延迟 (μs)</th><th>带宽 (MB/s)</th></tr></thead>
+    <tbody>{osuColl.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 OSU 集合通信数据</td></tr>:osuColl.map((r,i)=><tr key={i}>
+     <td className="mono">{r.test}</td><td className="mono">{r.size}</td>
+     <td className="mono">{r.latencyUs??'—'}</td><td className="mono">{r.bwMBs??'—'}</td>
+    </tr>)}</tbody>
+   </table>
+  </DomainCardFrame>}
+  {tab==='hsl'&&<MatrixHeatmapView mode="hsl" title="HSL 联机卡×卡热力图" matrices={hslMatrices}
+   anchorOptions={hslAnchors} selectedAnchor={anchor} onAnchorChange={setAnchor} hslSummary={hslSummary} headerActions={logBtn}/>}
+  {tab==='rocm'&&<MatrixHeatmapView mode="rocm" title="ROCm 单机带宽（全 6 矩阵）" matrices={rocmMatrices} headerActions={logBtn}/>}
+ </div>
+}

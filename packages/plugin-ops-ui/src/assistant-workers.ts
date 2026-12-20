@@ -1,17 +1,19 @@
 import {assembleWorkingContext,PrivateCompaction,bindPrivateCompaction} from '@cluskit/plugin-rsi-eval'
 import {BasicCompactionEngine} from '@deepseek-ai/dsh-compaction-basic'
+import {setSandboxMode} from '@deepseek-ai/dsh-sandbox-policy'
+type DshSandboxMode = Parameters<typeof setSandboxMode>[1]
 import * as repeatToolReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
 import * as toolCallTimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 import type {SubagentRun} from '@deepseek-ai/dsh-subagent'
-import {detectPlanFirstIntent,evaluateAssistantPolicy} from './assistant-permission.ts'
+import {evaluateAssistantPolicy} from './assistant-permission.ts'
 import {platformFactsIn,publicToolName} from '@cluskit/plugin-ops-store'
-import {discoveryReviewNotice as discoveryReview} from '@cluskit/plugin-ops-store'
+import {discoveryReviewNotice as discoveryReview,discoveryPreviewIn,discoveryCounts,unfoldNodeset,DISCOVERY_MAX_TARGETS,MCP_BUSINESS_TIMEOUT_MS,TEXT_OUTPUT_MAX_BYTES} from '@cluskit/plugin-ops-store'
 import {discoveryReference} from './dock-discovery.ts'
-import {fileReviewRequest,prepareFileReview} from './assistant-file-review.ts'
+import {prepareFileReview} from './assistant-file-review.ts'
 import {prepareInventoryInquiry} from './assistant-inventory.ts'
 import {prepareDomainInquiry,capabilityDomainFor,type CapabilityDomain} from './assistant-domains.ts'
 import {assistantStreams} from './assistant-streams.ts'
-import {randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {prepareWorkspace} from './private-workspace.ts'
 import {types} from 'node:util'
 import type {Context} from '@deepseek-ai/cordis'
@@ -31,6 +33,13 @@ import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
 import {createSubagentManager,selectToolAssemblyMode,persistSubagentRecord,readPersistedSubagents,type SubagentRecord} from './worker-subagents.ts'
+function toDshSandboxMode(mode:PermissionMode):DshSandboxMode{
+ if(mode==='read-only')return 'read-only'
+ return 'workspace-write'
+}
+function syncWorkerSandbox(agent:Agent,mode:PermissionMode){
+ try{setSandboxMode(agent.session,toDshSandboxMode(mode))}catch{/* ignore if session is closed or sandbox unavailable */}
+}
 /** 持久化双同步：ops.db 去重锁历史卡（重启不重放），并底端追加新结论流。 */
 export function workerConclusionSync(store:{readTx:(f:(d:any)=>any)=>any;writeTx:(f:(d:any)=>any)=>any},sessionId:string,cardId:string,conclusion:string,withStream=true,taskId?:string){
  let appended=false
@@ -70,7 +79,7 @@ const actionProperties={action:{type:'string'},targets:{type:'array',items:{type
 const actionRequired=['action','targets','args','evidence','expected_effect','verify','rollback']
 const jsonOutput={schema:{type:'object' as const,additionalProperties:true},render:(_args:unknown,result:unknown)=>[{type:'text' as const,text:JSON.stringify(result)}]}
 type StageStream=ReturnType<ReturnType<typeof assistantStreams>['begin']>
-interface Resident {stream?:StageStream;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean;onActivity?:(a:{kind:'tool'|'text'|'stream';toolName?:string;signature?:string})=>void}
+interface Resident {stream?:StageStream;stageStream?:boolean;ref:RunRef;sourceSessionId:string;handle?:AgentHandle;done:Promise<void>;terminalReport:boolean;onActivity?:(a:{kind:'tool'|'text'|'stream';toolName?:string;signature?:string})=>void}
 
 async function workerDirectory(claim:RunRef){
  const parts=['cluskit','workspaces','tasks',claim.taskId,claim.runId]
@@ -295,10 +304,11 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
 }
 
 function capabilityPrompt(plan:WorkerCapabilityPlan){
- const shared=`若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（预算最多 8 个，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
+ const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解（如“刚才纳管的节点”“POD2 的机器”，可先用 assistant_worker_facts / history 查询核实）、范围核对、排除过滤（如“排除 p2c3”）与缺参追问（调用 assistant_worker_question）均由你（Worker）自行完成。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
  const nudge=plan.softNudge!==false?'已启用集群 MCP 时，首次用本机 bash 执行 ssh/scp/ipmitool 会返回一次软纠偏提示；':'当前已关闭 MCP 软纠偏，本机 bash 直接按当前权限模式审批；'
- if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
- return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform / assistant_worker_facts 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
+ const discoveryGuidance=plan.domain==='discovery'?'【发现与纳管执行 SOP】请直接基于用户原始提问（quote）自主推理目标范围：若含指代（如“刚才纳管的节点”“POD2 的机器”），先调用 assistant_worker_facts / history 查出精确节点；若含排除条件（如“排除/除了/跳过某台节点”），调用 assistant_worker_discovery_scan 时传入 excludeTargets。当目标范围明确时直接调用 assistant_worker_discovery_scan（只返回精简计数摘要，明细已落库供前端 A2UI 确认卡分页展示）；若目标范围缺失、有歧义或非法，直接调用 assistant_worker_question 向用户追问补充信息，答复后自动续办。禁止静默纳管入库；扫描完成后必须调用 assistant_worker_report(kind="ready", summary=..., evidenceRefs=["discovery:<leaseId>"])，交由运行时弹出阶段二人工纳管确认卡。':''
+ if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。${discoveryGuidance}当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
+ return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。${discoveryGuidance}未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform / assistant_worker_facts 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
 }
 /** Owns real, isolated DSH execution Sessions. The runtime remains the sole business authority. */
 export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionId:string)=>void}={}){
@@ -330,6 +340,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
  function clearStream(item:Resident,settled=false){
   const stream=item.stream
   delete item.stream
+  delete item.stageStream
   if(settled)stream?.finish()
   else stream?.cancel()
  }
@@ -352,7 +363,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
    if(normalized.kind==='ready'&&receipt.state==='completed'){
     try{
      const final=store.readTx(d=>d.prepare("SELECT 1 FROM tasks WHERE id=? AND ((status='waiting_user' AND status_reason='acceptance_required') OR (status='completed' AND completed_by='policy:readonly_auto'))").get(item.ref.taskId))
-     if(final)workerConclusionSync(store,item.sourceSessionId,'worker:'+item.ref.taskId+':'+result.resultId,report.summary,true,item.ref.taskId)
+     // V2 Patch 2 (AC93): Persist dedupe lock only (withStream=false) — do NOT open a duplicate random-UUID temp stream.
+     if(final)workerConclusionSync(store,item.sourceSessionId,'worker:'+item.ref.taskId+':'+result.resultId,report.summary,false,item.ref.taskId)
     }catch{ctx.logger.warn('Worker conclusion sync unavailable')}
    }
    if(receipt.state==='stale')clearStream(item)
@@ -362,8 +374,11 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     try{
      assert(item.ref)
      const separator=item.stream?'\n\n':''
-     item.stream??=assistantStreams(store).begin({sessionId:item.sourceSessionId,messageId:progress.messageId,
-      attemptId:randomUUID(),label:progress.label,streamKind:'task',threadKey:'task:'+item.ref.taskId,taskId:item.ref.taskId})
+     if(!item.stream){
+      item.stream=assistantStreams(store).begin({sessionId:item.sourceSessionId,messageId:progress.messageId,
+       attemptId:randomUUID(),label:progress.label,streamKind:'task',threadKey:'task:'+item.ref.taskId,taskId:item.ref.taskId,stageOnly:true})
+      item.stageStream=true
+     }
      item.stream.append(separator+progress.text)
     }catch{clearStream(item)}
    }else if(report.kind!=='progress')clearStream(item,true)
@@ -401,8 +416,9 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     for(const suffix of ['spawn_subagent','wait_subagent','read_subagent_result'])allowedTools.add('assistant_worker_'+suffix)
     if(deterministicDomain)allowedTools.add('assistant_worker_propose_task')
     if(terminalHandoff)allowedTools.add('assistant_worker_terminal_handoff')
+    if(capability.domain==='discovery')allowedTools.add('assistant_worker_discovery_scan')
     if(fullCapabilityDomain(capability.domain))allowedTools.add('bash')
-    if(capability.mcpTools.length)allowedTools.add('mcp_load_tools')
+    if(capability.mcpTools.length){allowedTools.add('mcp_load_tools');allowedTools.add('mcp_read_receipt')}
     for(const tool of capability.mcpTools)allowedTools.add(tool.publicName)
    }
    agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{if(item.terminalReport)return;await reconcile(claim,agent);review?.beforeWire()},
@@ -491,6 +507,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side',parentSession:agent.session.id},agentOptions:{...route},signal:req.signal,
        setup:async(childCtx:Context,childAgent:Agent)=>{
         isolateAgentSurface(childCtx,childAgent,childToolNames)
+        try{setSandboxMode(childAgent.session,'read-only')}catch{/* subagent read-only sandbox defense-in-depth */}
         await mountNativeGuards(childCtx)
         if(childCtx.get('tokenMeter')){
          try{
@@ -520,7 +537,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
          }})
         for(const [name,tool] of readOnlyByName){
          childCtx.tools.register({name,description:String(tool.description??name),parameters:tool.inputSchema??{type:'object',additionalProperties:true},output:receiptOutput,
-          timeoutMs:/^(?:discover|run|nhc|check|star_|tree_)/iu.test(String(tool.toolName??name))?120_000:30_000,
+          timeoutMs:MCP_BUSINESS_TIMEOUT_MS,
           async execute(raw,exec){
            if(exec.agent!==childAgent)throw Error('subagent_scope_denied')
            if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
@@ -552,7 +569,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        const text=event.data.message.content.filter((block:any)=>block?.type==='text'&&typeof block.text==='string').map((block:any)=>String(block.text)).join('').trim()
        if(text)summary=text
       }
-      if(summary.length>8000)summary=summary.slice(0,8000)+'…'
+      if(summary.length>TEXT_OUTPUT_MAX_BYTES)summary=summary.slice(0,TEXT_OUTPUT_MAX_BYTES)+'…'
       return {summary:summary||('子智能体已完成对 '+req.targetSubset.join('、')+' 的只读调查。'),stopReason:'completed'}
      }finally{
       req.signal.removeEventListener('abort',onAbort)
@@ -635,6 +652,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     const {manager}=workerInvestigation(store,claim,capability.domain,refs,()=>assert(claim),{
      parentSignal:parentAbort.signal,
      parentReadOnlyTools:['history',...readonlyNames],
+     maxSubagents:runtime.settings().maxResident,
      executeSubagent:runReadOnlyChild,
      onRecord:record=>{
       if(record.status!=='running'){try{options.onOutput?.(claim.sourceSessionId)}catch{/* projection refresh is best effort */}}
@@ -644,7 +662,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     const historyText=[quoteHeader.trim(),upstreamContext.trim(),inherited?JSON.stringify({inherited}):''].filter(Boolean).join('\n')
     agentCtx.systemPrompt.section({name:'cluskit-worker-history',order:24,text:historyText})
     agentCtx.effect(()=>()=>{try{parentAbort.abort('parent_disposed')}catch{};manager.abortAll()})
-    agentCtx.tools.register({name:'assistant_worker_spawn_subagent',description:'派生受控只读子智能体执行目标子集分片调查（预算<=8，仅继承父只读 MCP 工具与台账查询，随父回收）。',parameters:{type:'object',properties:{objective:{type:'string'},targetSubset:{type:'array',items:{type:'string'}},allowedTools:{type:'array',items:{type:'string'}},timeoutMs:{type:'integer'}},required:['objective','targetSubset'],additionalProperties:false},output:jsonOutput,async execute(raw){
+    agentCtx.tools.register({name:'assistant_worker_spawn_subagent',description:'派生受控只读子智能体执行目标子集分片调查（受运行时并发预算管控，仅继承父只读 MCP 工具与台账查询，随父回收）。',parameters:{type:'object',properties:{objective:{type:'string'},targetSubset:{type:'array',items:{type:'string'}},allowedTools:{type:'array',items:{type:'string'}},timeoutMs:{type:'integer'}},required:['objective','targetSubset'],additionalProperties:false},output:jsonOutput,async execute(raw){
      assert(claim)
      const q=z.object({objective:z.string().min(1).max(2000),targetSubset:z.array(z.string().min(1)).min(1).max(64),allowedTools:z.array(z.string().min(1)).max(32).optional(),timeoutMs:z.number().int().positive().max(300000).optional()}).strict().parse(raw)
      const requested=q.allowedTools?.length?q.allowedTools:['history',...readonlyNames]
@@ -707,6 +725,90 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       })}catch{/* handoff hint still returns to the Worker/model */}
       return handoff
      }})
+    if(capability.domain==='discovery')agentCtx.tools.register({name:'assistant_worker_discovery_scan',description:'执行一次性只读资产发现扫描。支持显式传入 targets 与 excludeTargets（处理原文排除条件）；结果明细直接落库，仅返回精简计数摘要供汇报。',
+     parameters:{type:'object',properties:{targets:{type:'array',items:{type:'string'},maxItems:1024},excludeTargets:{type:'array',items:{type:'string'},maxItems:1024},connectionId:{type:'string'}},additionalProperties:false},output:jsonOutput,
+     async execute(raw,exec){
+      assert(claim)
+      const q=z.object({targets:z.array(z.string().min(1).max(256)).max(1024).optional(),excludeTargets:z.array(z.string().min(1).max(256)).max(1024).optional(),connectionId:key.optional()}).strict().parse(raw)
+      const expandList=(items:readonly string[])=>{
+       const out=new Set<string>()
+       for(const item of items){
+        const trimmed=item.trim();if(!trimmed)continue
+        if(trimmed.includes('[')&&trimmed.includes(']')){for(const name of unfoldNodeset(trimmed,DISCOVERY_MAX_TARGETS))out.add(name)}
+        else out.add(trimmed)
+       }
+       return [...out]
+      }
+      if(q.targets?.length||q.excludeTargets?.length){
+       let targetErr:string|undefined
+       store.writeTx((d:any)=>{
+        const taskRow=d.prepare('SELECT current_contract_revision,requirements FROM tasks WHERE id=?').get(claim.taskId)
+        if(!taskRow){targetErr='task_not_found';return}
+        const currentRev=Number(taskRow.current_contract_revision)
+        const revRow=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,currentRev)
+        let parsed:Record<string,unknown>={}
+        try{if(typeof revRow?.contract_json==='string')parsed=JSON.parse(revRow.contract_json) as Record<string,unknown>}catch{}
+        let baseTargets:string[]=[]
+        try{
+         const rawBase=q.targets?.length?q.targets:(Array.isArray(parsed.targets)?parsed.targets.map(String):[])
+         baseTargets=expandList(rawBase)
+         if(q.excludeTargets?.length){
+          const excluded=new Set(expandList(q.excludeTargets))
+          baseTargets=baseTargets.filter(t=>!excluded.has(t))
+         }
+        }catch{targetErr='invalid_discovery_targets';return}
+        if(baseTargets.length>DISCOVERY_MAX_TARGETS){targetErr='discovery_scope_too_large';return}
+        const nextJson=JSON.stringify({...parsed,oneTimeDraft:true,targets:baseTargets})
+        const nextDigest=createHash('sha256').update(nextJson).digest('hex')
+        d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=?').run(nextJson,nextDigest,claim.taskId,currentRev)
+        d.prepare('UPDATE task_runs SET contract_hash=? WHERE run_id=?').run(nextDigest,claim.runId)
+       })
+       if(targetErr)return {ok:false,error:targetErr,hint:'目标范围或排除表达式无效，请向用户确认明确的主机名、IP 或 nodeset 范围。'}
+      }
+      let preview:{digest:string}|undefined
+      try{preview=store.readTx((d:any)=>discoveryPreviewIn(d,claim.sourceSessionId,claim.taskId,q.connectionId))}
+      catch(error){
+       const code=error instanceof Error?error.message:'discovery_preview_failed'
+       return {ok:false,error:code,hint:code==='discovery_scope_required'?'目标范围缺失或不明确，请调用 assistant_worker_question 向用户补充主机名/IP/nodeset 范围。':'当前没有可用的已审核只读发现 MCP 来源，请说明原因并等待处理。'}
+      }
+      const discoveryService=(ctx.get('cluskitLedger') as {discovery?:{scanOnce:(s:string,t:string,d:string,g:number,a?:number)=>{leaseId:string}}}|undefined)?.discovery
+      if(!discoveryService)return {ok:false,error:'discovery_service_unavailable',hint:'发现服务当前不可用，请向用户说明并报告 blocked。'}
+      const meta=store.readTx((d:any)=>({
+       gen:Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0').get()?.recovery_generation??0),
+       prevCount:Number(d.prepare('SELECT count(*) n FROM discovery_scan_leases WHERE plan_id=?').get('once:'+claim.taskId)?.n??0),
+       existingLease:d.prepare('SELECT lease_id,settled_at,outcome_unknown FROM discovery_scan_leases WHERE plan_id=? ORDER BY rowid DESC LIMIT 1').get('once:'+claim.taskId) as {lease_id:string;settled_at:number|null;outcome_unknown:number}|undefined,
+      }))
+      if(meta.gen<=0)return {ok:false,error:'recovery_quarantine',hint:'当前处于恢复隔离期，暂不能发起发现扫描。'}
+      let leaseId:string
+      if(meta.existingLease&&meta.existingLease.settled_at===null){
+       leaseId=String(meta.existingLease.lease_id)
+      }else{
+       const attempt=meta.prevCount+1
+       try{
+        const started=discoveryService.scanOnce(claim.sourceSessionId,claim.taskId,preview!.digest,meta.gen,attempt)
+        leaseId=started.leaseId
+       }catch(error){
+        const code=error instanceof Error?error.message:'discovery_scan_failed'
+        return {ok:false,error:code,hint:'扫描启动失败，请根据错误码说明原因或向用户追问。'}
+       }
+      }
+      const deadline=Date.now()+60_000
+      while(Date.now()<deadline){
+       if(exec.signal?.aborted)return {ok:false,leaseId,error:'aborted',hint:'扫描等待被取消。'}
+       const lease=store.readTx((d:any)=>d.prepare('SELECT lease_id,settled_at,outcome_unknown FROM discovery_scan_leases WHERE lease_id=?').get(leaseId) as {lease_id:string;settled_at:number|null;outcome_unknown:number}|undefined)
+       if(lease?.settled_at!==null&&lease?.settled_at!==undefined){
+        const counts=store.readTx((d:any)=>discoveryCounts(d,leaseId))
+        const status=lease.outcome_unknown?'outcome_unknown':counts.batchReceipt?.status??'settled'
+        return {ok:true,leaseId,status,total:counts.total,ready:counts.ready,conflict:counts.conflict,pendingReview:counts.macOnly+counts.multipleMac,deferred:counts.deferred,admitted:counts.admitted}
+       }
+       await new Promise<void>(resolve=>{
+        const timer=setTimeout(resolve,150)
+        const onAbort=()=>{clearTimeout(timer);resolve()}
+        exec.signal?.addEventListener('abort',onAbort,{once:true})
+       })
+      }
+      return {ok:true,leaseId,status:'running',pending:true,hint:'扫描仍在进行中，明细完成后将自动生成阶段二纳管确认卡。'}
+     }})
     const coreTool=(tool:typeof capability.mcpTools[number])=>/^(?:run|ping|nhc|discover)$/iu.test(tool.toolName)
     const preferredTool=(tool:typeof capability.mcpTools[number])=>Boolean(tool.sharedBase)||/^(?:check|task_status|clusops_query|get_|list_)/iu.test(tool.toolName)
     const assembly=selectToolAssemblyMode(capability.mcpTools.length)
@@ -734,13 +836,19 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     agentCtx.on('tools/pre-execute',async(exec,next)=>{
      if(closed||exec.agent!==agent||!allowedTools.has(exec.name))return next()
      const tool=capability.byPublic.get(exec.name)
-     const text=claim.frozenInputs.map(i=>i.content).join(' ')
-     const planFirst=detectPlanFirstIntent(text)||store.taskFlows?.flowForTask(claim.taskId)?.flow.pattern==='approval_gated'
+     const readContract=():{planFirst?:unknown;readAttachment?:unknown}=>{
+      try{
+       const rev=store.readTx(tx=>tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,claim.contractRevision))
+       return rev?.contract_json?JSON.parse(String(rev.contract_json)) as {planFirst?:unknown;readAttachment?:unknown}:{}
+      }catch{return {}}
+     }
+     const planFirst=readContract().planFirst===true||store.taskFlows?.flowForTask(claim.taskId)?.flow.pattern==='approval_gated'
      const external=claim.frozenInputs.some(i=>i.contextRefs.some(ref=>store.readTx(tx=>tx.prepare("SELECT 1 FROM source_ports WHERE source_id=? AND kind='health'").get(ref.sourceId))))
      const command=commandFromToolArgs(exec.arguments)
      const write=tool&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
+      syncWorkerSandbox(agent,capability.mode)
       const actionKind=external?'external_sensing_write':exec.name==='bash'||command?'shell_command':tool?.destructiveHint?'destructive':!tool?'workspace_write':/delivery.*accept|signoff/i.test(tool.toolName)?'delivery_signoff':/isolate|reboot|restart|benchmark/i.test(tool.toolName)&&targetsInService(store,exec.arguments)?'in_service_disruptive':'write_mcp'
       const policy=evaluateAssistantPolicy({mode:capability.mode,userRequestedPlanFirst:planFirst,actionKind,command:command??''})
       if(policy.decision==='deny')return {kind:'deny',reason:policy.reason}
@@ -818,7 +926,7 @@ frozenInputs中的inputMode=context仅为只读背景，没有归属权，不能
 无法经办own输入时可调用assistant_worker_handback并给出原因，它会安全结束本次Run；不得对context归还，归还后不要继续工作或重报成果。
 checkpoint、report、question、ack、handback的requestKey使用本Run内稳定且简短的唯一键；同键重试必须同参。ready报告仍会兼容确认本次真实纳入上下文的输入。
 assistant_worker_context 仅接受 materialId、offset、limit，可用空对象首次读取，不传 requestKey。只能引用实际获得的证据。
-本次索引的skills是已人工签发启用的只读参考，固定版本不授予设备权限。用assistant_worker_skill按skillId/offset/limit分段读取，limit最多32768字节，按nextOffset续读并核sha256；不得猜测其他Skill或改用未列出的版本。`})
+本次索引的skills仅为按需查阅的只读参考（固定版本，不授予设备权限）；不要在任务开始时盲目通读所有Skill，仅在确实需要查阅特定SOP或操作规范时，再用assistant_worker_skill按skillId/offset/limit分段读取（limit最多32768字节，按nextOffset续读并核sha256）；不得猜测其他Skill或改用未列出的版本。`})
    if(inventory)agentCtx.systemPrompt.section({name:'cluskit-dcu-inventory',order:22,text:'本次只查询用户明确指定节点的 DCU 硬件。先调用 assistant_worker_context({}) 读取原始要求，再调用 assistant_worker_report({requestKey:"inventory",kind:"request_dcu_inventory"}) 提交只读提案。不得传入节点、连接、工具参数或结论。'})
    else if(domains)agentCtx.systemPrompt.section({name:'cluskit-domain-proposal',order:22,text:'本次是用户独立委托的能力域只读查询。只允许先调用 assistant_worker_context({}) 读取上下文，再调用 assistant_worker_report({requestKey:"domains",kind:"request_domains"}) 提交提案。宿主核对授权并生成报告。不得填写连接、参数、摘要或推测结果。'})
    if(!domains){
@@ -875,7 +983,13 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      if(q.materialId){
       // A rework Run may retain the original contract's material ids, but
       // a single-message read receipt is not a standing grant to read again.
-      if(fileReviewRequest(claim.requirements)&&!claim.frozenInputs.some(i=>i.inputMode==='own'&&i.materialIds.includes(q.materialId!)))
+      const isSingleAttachmentReview=store.readTx(tx=>{
+       try{
+        const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,claim.contractRevision)
+        return rev?.contract_json?(JSON.parse(String(rev.contract_json)) as {readAttachment?:unknown}).readAttachment===true:false
+       }catch{return false}
+      })
+      if(isSingleAttachmentReview&&!claim.frozenInputs.some(i=>i.inputMode==='own'&&i.materialIds.includes(q.materialId!)))
        throw Error('attachment_review_scope_denied')
       const rsi=ctx.get('rsiEval')
       if(!rsi?.readWorkerMaterial)throw Error('worker_material_reader_unavailable')
@@ -991,13 +1105,18 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
   const toolStream=(idx:number,name:string)=>{
    let entry=activeTools.get(idx)
    if(entry)return entry
-   const needsSeparator=Boolean(item.stream)
+   const needsSeparator=Boolean(item.stream)&&!item.stageStream
    const sanitizer=createStreamSanitizer({
-    maxBytes:24*1024,
+    maxBytes:TEXT_OUTPUT_MAX_BYTES,
     onEmit:delta=>{
      if(closed||item.terminalReport||entry!.cancelled)return
      try{
       assert(claim)
+      if(item.stream&&item.stageStream){
+       item.stream.beginReport()
+       item.stageStream=false
+       entry!.needsSeparator=false
+      }
       item.stream??=assistantStreams(store).begin({
        sessionId:item.sourceSessionId,
        messageId:reportMessageId(claim.assignmentId),
@@ -1103,6 +1222,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    phase='agent_setup'
    item.handle=exists?await ctx.agents.resume({resumeSessionId:SessionId(claim.executionSessionId),...agentOptions}):await ctx.agents.create({sessionId:SessionId(claim.executionSessionId),meta:internalSessionMeta(store,claim.executionSessionId,cwd),...agentOptions})
    const agent=item.handle.agent
+   try{const pm=permissionModeFor(ctx,item.sourceSessionId);syncWorkerSandbox(agent,pm)}catch{/* keep default sandbox */}
    phase='delivery'
    await reconcile(claim,agent)
    const deliveries=runtime.deliveries(claim),included=new Set((await agent.session.readEvents()).filter(e=>e.type==='user/message').map(e=>e.data.id))
@@ -1169,14 +1289,8 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       ...(lastAgentError?{agentError:lastAgentError}:{}),
       recentAssistantTexts:recentTexts,
      })
-     const skillBudget=store.readTx(tx=>tx.prepare(`SELECT 1 FROM rsi_wire_attempts w JOIN rsi_context_selections s USING(selection_id)
-      WHERE s.session_id=? AND json_array_length(s.refs_json,'$.skills')>0 AND w.state='blocked' AND w.reason='runtime_budget_exhausted' LIMIT 1`).get(claim.executionSessionId))
-     if(skillBudget){
-      persistReport(item,'host:missing-report',{kind:'blocked',summary:'本次技能读取已达到任务预算（runtime_budget_exhausted），未读完的内容未计为完成；请明确调整预算或缩小本次要求。'})
-     }else{
-      const reportKind=diag.exitReason==='blocked'?'blocked':'failed'
-      persistReport(item,diag.generatedBy==='watchdog'?'host:watchdog':'host:exit',{kind:reportKind,summary:diag.summary})
-     }
+     const reportKind=diag.exitReason==='blocked'?'blocked':'failed'
+     persistReport(item,diag.generatedBy==='watchdog'?'host:watchdog':'host:exit',{kind:reportKind,summary:diag.summary})
      options.onOutput?.(item.sourceSessionId)
     }catch{/* A paused, replaced or late assignment has no authority to change the current Run. */}
    }
@@ -1245,7 +1359,12 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
  })()}
  ctx.effect(()=>close)
  wake()
- return {wake,enabled,close,live:()=>[...resident.values()].map(item=>item.ref),async whenIdle(){
+ function syncSandbox(sessionId:string,mode:PermissionMode){
+  for(const item of resident.values()){
+   if(item.sourceSessionId===sessionId&&item.handle?.agent)syncWorkerSandbox(item.handle.agent,mode)
+  }
+ }
+ return {wake,enabled,close,syncSandbox,live:()=>[...resident.values()].map(item=>item.ref),async whenIdle(){
   do{await Promise.resolve();await pumping;await Promise.allSettled([...resident.values()].map(item=>item.done))}while(scheduled||pumping||resident.size)
  }}
 }
@@ -1254,6 +1373,7 @@ export type AssistantWorkers=ReturnType<typeof installAssistantWorkers>
 export interface WorkerInvestigationOptions {
  parentSignal?: AbortSignal
  parentReadOnlyTools?: readonly string[]
+ maxSubagents?: number
  executeSubagent?: (req:any,helpers:{contextFor:(targetRefs:string[])=>ReturnType<typeof assembleWorkingContext>})=>Promise<{summary:string}>
  onRecord?: (record:SubagentRecord)=>void
 }
@@ -1264,6 +1384,7 @@ export function workerInvestigation(store:Parameters<typeof assembleWorkingConte
     const settingsStore=store as Parameters<typeof assembleWorkingContext>[0]&{writeTx?:(fn:(d:any)=>any)=>any}
     const parentReadOnlyTools=[...new Set(['history',...(options?.parentReadOnlyTools??['history'])])]
     const manager=createSubagentManager({parentTaskId:claim.taskId,parentTargets:refs,parentReadOnlyTools,
+     ...options?.maxSubagents!==undefined?{maxSubagents:options.maxSubagents}:{},
      ...options?.parentSignal?{parentSignal:options.parentSignal}:{},
      onRecord:record=>{
       persistSubagentRecord(settingsStore,record)

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular,
+  Button, Checkbox, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconSearchOutlineRegular, Input, Menu, Modal, SegmentedTabs, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
@@ -42,7 +42,10 @@ export const activityStatusLabels: Record<ActivityStatus, string> = {
 const shortId = (id: string) => id.slice(0, 8)
 /** Scope context for the trajectory header; names stay presentation only. */
 export function activityScopeLabel(value: AssistantActivityFilter, options?: AssistantActivityOptions) {
-  if (value.taskId) return '指定任务 ' + shortId(value.taskId)
+  if (value.taskId) {
+    const code = options?.tasks.find(t => t.id === value.taskId)?.code
+    return '指定任务 ' + (code ?? shortId(value.taskId))
+  }
   if (value.batchId) return '指定执行批次'
   if (value.scheduleId) return options?.schedules.find(plan => plan.id === value.scheduleId)?.title ?? '指定计划'
   if (value.unlinked) return '未关联任务'
@@ -268,7 +271,8 @@ function taskChoices(options: AssistantActivityOptions | undefined, value: Assis
   // still tells two same-titled tasks apart without hiding the title.
   const taskItems = tasks.map(t => {
     const name = taskName(t)
-    return row('task:' + t.id, name === t.id ? shortId(t.id) : shortId(t.id) + ' · ' + name, { taskId: t.id }, t.id === taskId)
+    const prefix = t.code ?? shortId(t.id)
+    return row('task:' + t.id, name === t.id ? prefix : prefix + ' · ' + name, { taskId: t.id }, t.id === taskId)
   })
   const plans: MenuEntry[] = []
   const byPlan = new Map<string, AssistantActivityOptions['batches']>()
@@ -348,7 +352,7 @@ function Filters({ value, options, onChange, panelId }: Props) {
     }}/>
     {active !== 'all' && time && <span className="cluskit-trajectory-time-chip" data-testid="cluskit-trajectory-time-chip">
       <span className="cluskit-trajectory-time-chip-label">{time}</span>
-      <Button variant="ghost" size="sm" className="cluskit-trajectory-time-clear" aria-label="清除时间筛选" title="清除时间筛选" onClick={clearTime}>×</Button>
+      <Button variant="ghost" size="sm" className="cluskit-trajectory-time-clear" aria-label="清除时间筛选" title="清除时间筛选" onClick={clearTime}><IconCloseOutlineRegular size={12} aria-hidden/></Button>
     </span>}
     <Choice caption={tasks.title} title={'任务：' + tasks.title + '（任务/节点）'} items={tasks.items} selectedId={tasks.selected}
       onSelect={id => { const next = tasks.changes.get(id); if (next) onChange(next) }}/>

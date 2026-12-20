@@ -24,9 +24,11 @@ export function plainAncestors(base:string, rel:string){
  let p=base
  for(const c of rel.split('/').slice(0,-1)){safeName(c);p=join(p,c);if(stat(p)&&!stat(p)!.isDirectory())fail('not a plain directory: '+p)}
 }
-function scan(base:string, paths:readonly string[], dest?:string){
+export const volatileReceiptRoots = new Set(['workspace/cluskit-mcp-receipts'])
+function scan(base:string, paths:readonly string[], dest?:string, exclude:ReadonlySet<string>=new Set()){
  const seal:Seal={entries:[],identities:[]}
  function item(rel:string){
+  if(exclude.has(rel))return
   for(const c of rel.split('/'))safeName(c)
   plainAncestors(base,rel)
   const p=join(base,rel),s=lstatSync(p,{bigint:true}), before=stamp(s)
@@ -52,7 +54,7 @@ function scan(base:string, paths:readonly string[], dest?:string){
  for(const rel of paths){plainAncestors(base,rel);if(stat(join(base,rel)))item(rel)}
  return seal
 }
-export const managedFiles=(home:string,dest?:string)=>scan(home,roots,dest)
+export const managedFiles=(home:string,dest?:string,options?:{excludeVolatileReceipts?:boolean})=>scan(home,roots,dest,options?.excludeVolatileReceipts?volatileReceiptRoots:undefined)
 export function archiveFiles(dir:string,dest?:string){
  if(!lstatSync(dir).isDirectory())fail('not a directory archive')
  const names=readdirSync(dir).filter(x=>x!=='manifest.json').sort()

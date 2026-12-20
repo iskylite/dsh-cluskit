@@ -80,7 +80,19 @@ export function confirmFileReview(tx:Tx,sessionId:string,key:string){
 
 export function prepareFileReview(ctx:Context,claim:WorkerClaim,assertCurrent:()=>void){
  const input=claim.frozenInputs[0]
- if(!input||!input.materialIds.length||!fileReviewRequest(claim.requirements))return
+ if(!input||!input.materialIds.length)return
+ const authorized=ctx.cluskitDb.readTx(tx=>{
+  const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,claim.contractRevision)
+  if(rev?.contract_json){
+   try{
+    const parsed=JSON.parse(String(rev.contract_json)) as {readAttachment?:unknown}
+    if(parsed.readAttachment===true)return true
+   }catch{/* fall through */}
+  }
+  const ev=tx.prepare('SELECT t.event_id FROM assistant_inputs i JOIN assistant_triggers t USING(trigger_id) WHERE i.input_id=?').get(input.inputId)
+  return typeof ev?.event_id==='string'&&ev.event_id.startsWith(readPrefix)
+ })
+ if(!authorized)return
  const materialId=input.materialIds[0]!,sessionId=claim.sourceSessionId
  const source=()=>ctx.cluskitDb.readTx(tx=>{
   const binding=assertAssistantDisplayIn(tx,sessionId)

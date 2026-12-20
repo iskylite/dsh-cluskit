@@ -420,7 +420,7 @@ export class DiscoveryService {
    })
  }
  mapCandidates(leaseId:string,sha256:string,proposed:unknown){
-   if(!validId(leaseId)||!grant(sha256)||!Array.isArray(proposed)||!proposed.length||proposed.length>256)fail('invalid_mcp_mapping')
+   if(!validId(leaseId)||!grant(sha256)||!Array.isArray(proposed)||!proposed.length||proposed.length>2000)fail('invalid_mcp_mapping')
    const now=this.time()
    return this.store.writeTx(d=>{
      const state=current(d),l=d.prepare(leaseSql).get(leaseId)
@@ -486,9 +486,9 @@ export class DiscoveryService {
      if(status.results_complete!==true){
        let next=status.results_next_seq
        for(let i=0;;i++){
-         if(i>=32||!finite(next)||next<1)fail('invalid_discovery_cursor')
+         if(i>=512||!finite(next)||next<1)fail('invalid_discovery_cursor')
          const page=await this.provider.observeDiscoveryLease(id,version,next as number,signal)
-         if(page.task_id!==job||taskState(page.state)!==state||!Array.isArray(page.events)||events.length+page.events.length>8000)fail('invalid_discovery_event_page')
+         if(page.task_id!==job||taskState(page.state)!==state||!Array.isArray(page.events)||events.length+page.events.length>65536)fail('invalid_discovery_event_page')
          events.push(...page.events as unknown[])
          if(page.terminal===true)break
          const cursor=page.next_seq

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import type { OpsStore } from '@cluskit/plugin-ops-store'
+import { CLUSTER_MAX_TARGETS, type OpsStore } from '@cluskit/plugin-ops-store'
 
 type Store=Pick<OpsStore,'readTx'|'writeTx'>
 type Sql=Parameters<Parameters<OpsStore['writeTx']>[0]>[0]
@@ -59,7 +59,16 @@ function load(sql:Sql):Graph {
  }))
  return {assets,edges}
 }
-function asPairKey(p:Pair){return JSON.stringify([p.type,...(p.type==='connected_to'?sorted([p.parentRef,p.childRef]):[p.parentRef,p.childRef])])}
+function asPairKey(p:Pair,metadata?:Record<string,Json>){
+ if(p.type==='connected_to'){
+  const srcPort=typeof metadata?.src_port==='string'?metadata.src_port:''
+  const dstPort=typeof metadata?.dst_port==='string'?metadata.dst_port:''
+  const plane=typeof metadata?.plane==='string'?metadata.plane:''
+  if(srcPort||dstPort||plane)return JSON.stringify([p.type,...sorted([p.parentRef+':'+srcPort,p.childRef+':'+dstPort]),plane])
+  return JSON.stringify([p.type,...sorted([p.parentRef,p.childRef])])
+ }
+ return JSON.stringify([p.type,p.parentRef,p.childRef])
+}
 function checkPair(p:Pair,assets:Graph['assets']):string|undefined{
  if(!Object.hasOwn(categoryFor,p.type)||categoryFor[p.type]!==p.category)return 'relation_category_mismatch'
  const parent=assets.get(p.parentRef),child=assets.get(p.childRef)
@@ -84,8 +93,9 @@ function validateGraph(g:Graph){
  const pairs=new Set<string>(),parents=new Set<string>()
  for(const p of g.edges){
   const err=checkPair(p,g.assets);if(err)fail(err)
-  const key=asPairKey(p);if(pairs.has(key))fail('duplicate_relation');pairs.add(key)
-  if(p.category!=='dependency'){
+  const key=asPairKey(p,p.metadata);if(pairs.has(key))fail('duplicate_relation');pairs.add(key)
+  // V2 Patch 2: POD is membership-scoped and may span multiple racks via located_in.
+  if(p.category!=='dependency'&&!(p.type==='located_in'&&g.assets.get(p.childRef)?.kind==='pod')){
     const slot=JSON.stringify([p.category,p.childRef]);if(parents.has(slot))fail('parent_conflict');parents.add(slot)
   }
  }
@@ -105,12 +115,83 @@ function validateGraph(g:Graph){
   if(roots.length!==counts.size)fail('topology_cycle')
  }
 }
-function holds(sql:Sql,graph:Graph,refs:Set<string>):Hold[]{
- const keys=new Set([...refs].map(r=>graph.assets.get(r)?.physicalKey).filter((k):k is string=>k!=null))
- return sql.prepare('SELECT * FROM physical_holds WHERE released_at IS NULL ORDER BY physical_key,hold_id').all()
- .filter(r=>refs.has(String(r.object_ref))||keys.has(String(r.physical_key))).map(r=>({
+function holdsScoped(sql:Sql,refs:Set<string>,keys:Set<string>):Hold[]{
+ if(!refs.size&&!keys.size)return []
+ const refJson=JSON.stringify([...refs])
+ const keyJson=JSON.stringify([...keys])
+ return sql.prepare(`SELECT hold_id,object_ref,physical_key,holder_kind,holder_ref,acquired_at
+  FROM physical_holds
+  WHERE released_at IS NULL
+    AND (object_ref IN (SELECT value FROM json_each(?)) OR physical_key IN (SELECT value FROM json_each(?)))
+  ORDER BY physical_key,hold_id`).all(refJson,keyJson).map(r=>({
   holdId:String(r.hold_id),objectRef:String(r.object_ref),physicalKey:String(r.physical_key),holderKind:String(r.holder_kind),holderRef:String(r.holder_ref),acquiredAt:Number(r.acquired_at),
  }))
+}
+function scopedSubgraph(sql:Sql,targets:Iterable<string>){
+ const list=[...new Set([...targets].map(cleanRef))]
+ if(!list.length)return {assets:new Map<string,Entity>(),leaves:[] as string[],refs:new Set<string>(),keys:new Set<string>(),parentEdges:new Map<string,Array<{parentRef:string;childRef:string;type:RelationType}>>(),childEdges:new Map<string,Array<{parentRef:string;childRef:string;type:RelationType}>>()}
+ const targetJson=JSON.stringify(list)
+ const relRows=sql.prepare(`WITH RECURSIVE
+  down(ref) AS (
+   SELECT value FROM json_each(?)
+   UNION
+   SELECT r.child_ref FROM asset_topology_relations r JOIN down d ON r.parent_ref=d.ref WHERE r.relation_category='membership'
+  ),
+  up(ref) AS (
+   SELECT value FROM json_each(?)
+   UNION
+   SELECT r.parent_ref FROM asset_topology_relations r JOIN up u ON r.child_ref=u.ref WHERE r.relation_category='membership'
+  ),
+  scope_refs(ref) AS (SELECT ref FROM down UNION SELECT ref FROM up)
+  SELECT r.parent_ref,r.child_ref,r.relation_type
+  FROM asset_topology_relations r
+  WHERE r.relation_category='membership'
+    AND (r.parent_ref IN (SELECT ref FROM scope_refs) OR r.child_ref IN (SELECT ref FROM scope_refs))`).all(targetJson,targetJson)
+ const allRefs=new Set<string>(list)
+ const parentEdges=new Map<string,Array<{parentRef:string;childRef:string;type:RelationType}>>()
+ const childEdges=new Map<string,Array<{parentRef:string;childRef:string;type:RelationType}>>()
+ for(const row of relRows){
+  const parentRef=String(row.parent_ref),childRef=String(row.child_ref),type=row.relation_type as RelationType
+  allRefs.add(parentRef);allRefs.add(childRef)
+  const e={parentRef,childRef,type}
+  const downList=childEdges.get(parentRef);if(downList)downList.push(e);else childEdges.set(parentRef,[e])
+  const upList=parentEdges.get(childRef);if(upList)upList.push(e);else parentEdges.set(childRef,[e])
+ }
+ const assetRows=sql.prepare(`SELECT object_ref,kind,display_name,physical_key,lifecycle_state,health_state,health_sampled_at,revision
+  FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...allRefs]))
+ const assets=new Map<string,Entity>()
+ for(const r of assetRows){
+  const a:Entity={objectRef:String(r.object_ref),kind:r.kind as AssetKind,displayName:String(r.display_name),physicalKey:r.physical_key==null?null:String(r.physical_key),lifecycleState:String(r.lifecycle_state),health:String(r.health_state),healthSampledAt:r.health_sampled_at==null?null:Number(r.health_sampled_at),revision:Number(r.revision)}
+  assets.set(a.objectRef,a)
+ }
+ const leaves=new Set<string>(),refs=new Set<string>(),keys=new Set<string>()
+ for(const rootRef of list){
+  if(!assets.has(rootRef))fail('unknown_object_ref')
+  const desc=new Set<string>([rootRef]),dq=[rootRef]
+  for(let i=0;i<dq.length;i++)for(const e of childEdges.get(dq[i]!)??[]){if(!desc.has(e.childRef)){desc.add(e.childRef);dq.push(e.childRef)}}
+  const anc=new Set<string>([rootRef]),aq=[rootRef]
+  for(let i=0;i<aq.length;i++)for(const e of parentEdges.get(aq[i]!)??[]){if(!anc.has(e.parentRef)){anc.add(e.parentRef);aq.push(e.parentRef)}}
+  for(const ref of desc){
+   const up=parentEdges.get(ref)??[]
+   if(up.length>1)fail('topology_unknown')
+   for(const e of up){
+    const p=assets.get(e.parentRef),c=assets.get(e.childRef)
+    if(!p||!c||!pairs[e.type]?.[p.kind]?.includes(c.kind))fail('topology_unknown')
+   }
+  }
+  const partLeaves=[...desc].filter(ref=>{const k=assets.get(ref)?.kind;return k==='node'||k==='switch'||(ref===rootRef&&k==='accelerator')})
+  const rootKind=assets.get(rootRef)!.kind
+  if((rootKind==='pod'||rootKind==='cluster')&&!partLeaves.length)fail('topology_unknown')
+  if(!partLeaves.length)fail('physical_members_required')
+  for(const r of desc){refs.add(r);const pk=assets.get(r)?.physicalKey;if(pk)keys.add(pk)}
+  for(const r of anc){refs.add(r);const pk=assets.get(r)?.physicalKey;if(pk)keys.add(pk)}
+  for(const l of partLeaves)leaves.add(l)
+ }
+ return {assets,leaves:sorted(leaves),refs,keys,parentEdges,childEdges}
+}
+function holds(sql:Sql,graph:Graph,refs:Set<string>):Hold[]{
+ const keys=new Set([...refs].map(r=>graph.assets.get(r)?.physicalKey).filter((k):k is string=>k!=null))
+ return holdsScoped(sql,refs,keys)
 }
 function membershipIndexes(g:Graph){
  return {f:indexEdges(g.edges,'parentRef',membership),r:indexEdges(g.edges,'childRef',membership)}
@@ -138,24 +219,17 @@ function scope(g:Graph,objectRef:string,index=membershipIndexes(g)){
  return {leaves:leaves.sort(),refs}
 }
 /** Caller holds the write transaction when the result guards any mutation. */
-export function physicalLeaves(sql:Sql,objectRef:string):string[]{return scope(load(sql),objectRef).leaves}
-/** Batch admission: inspect one graph and one set of locks in the caller's writeTx,
- * even when a workload spans thousands of nodes; retain the same M5 scope rules. */
+export function physicalLeaves(sql:Sql,objectRef:string):string[]{return scopedSubgraph(sql,[objectRef]).leaves}
+/** Batch admission: scoped WITH RECURSIVE traversal instead of full-graph SELECT *. */
 export function unlockedPhysicalLeaves(sql:Sql,targets:Iterable<string>):string[]{
- const graph=load(sql),indices=membershipIndexes(graph),refs=new Set<string>(),leaves=new Set<string>()
- for(const requested of targets){
-  const part=scope(graph,requested,indices)
-  if(!part.leaves.length)fail('physical_members_required')
-  for(const r of part.refs)refs.add(r)
-  for(const r of part.leaves)leaves.add(r)
- }
- const conflicts=holds(sql,graph,refs)
+ const sg=scopedSubgraph(sql,targets)
+ const conflicts=holdsScoped(sql,sg.refs,sg.keys)
  if(conflicts.length)throw new TopologyError('hold_conflict',conflicts)
- return sorted(leaves)
+ return sg.leaves
 }
 export function assertNoPhysicalHolds(sql:Sql,objectRef:string):void{
- const graph=load(sql)
- const conflicts=holds(sql,graph,scope(graph,objectRef).refs)
+ const sg=scopedSubgraph(sql,[objectRef])
+ const conflicts=holdsScoped(sql,sg.refs,sg.keys)
  if(conflicts.length)throw new TopologyError('hold_conflict',conflicts)
 }
 function topoKnown(graph:Graph,parents:Map<string,Edge[]>,ref:string):boolean{
@@ -180,7 +254,7 @@ function edits(sql:Sql,input:TopologyEdit){
  if(!plain(input))fail('invalid_topology_changes')
  const state=stateRevision(sql)
  if(input.expectedTopologyRevision!==state.revision)fail('revision_conflict')
- if(!Array.isArray(input.changes)||input.changes.length<1||input.changes.length>256)fail('invalid_topology_changes')
+ if(!Array.isArray(input.changes)||input.changes.length<1||input.changes.length>CLUSTER_MAX_TARGETS)fail('invalid_topology_changes')
  const before=load(sql),after={assets:before.assets,edges:before.edges.slice()}
  const previousById=new Map(before.edges.map(e=>[e.relationId,e]))
  const updated=new Map<string,Edge>(),deleted=new Set<string>(),seen=new Set<string>()

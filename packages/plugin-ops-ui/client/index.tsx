@@ -124,7 +124,7 @@ type Shared={store:AssistantStore;call:Call;locator:ReturnType<typeof createLoca
 function HomeHints({store,connection}:{store:AssistantStore;connection:ConnectionHandle}){
  const s=useData(store),[mcpCount,setMcpCount]=useState<number|null>(null),[assetCount,setAssetCount]=useState<number|null>(null)
  const policy=s.data?.policy?.effectiveNext
- const configured=policy&&(policy.mode==='deterministic_only'||(policy.mode==='single_model'?policy.worker:policy.router))
+ const configured=policy&&(policy.mode==='single_model'?policy.worker:policy.router)
  useEffect(()=>{
   if(!assistantOnly(s)||s.phase!=='ready'||s.data?.recovery.quarantined)return
   let pending:AbortController|undefined
@@ -429,7 +429,7 @@ export function apply(ctx:Context){
   ({size}:PropsRuntime<'sidebar.panellist'>)=><span data-testid="cluskit-assistant-entry" className="cluskit-side-glyph"><IconAgentPresetOutlineRegular size={size}/></span>))
  slots.inject('sidebar.panellist.trailing',()=>slots.register({name:'sidebar.panellist.trailing',id:PANEL},
   ({wide}:PropsRuntime<'sidebar.panellist.trailing'>)=>{const count=useData(store).data?.pendingCount??0
-   return count>0?<span className="cluskit-pending" data-wide={wide} aria-label={`${count} 项待确认`}>{wide?count:null}</span>:null}))
+   return count>0?<span className="cluskit-pending" data-wide={wide} aria-label={`${count} 项待处理`}>{wide?count:null}</span>:null}))
  slots.inject('main',()=>slots.register({name:'main',key:PANEL,
   children:{'cluskit.conversation':{kind:'single',scope:'session'},'cluskit.rightbar':{kind:'single',scope:'session'}},
  },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/>))
@@ -489,7 +489,7 @@ export function apply(ctx:Context){
   const s=useData(store)
   if(!assistantOnly(s)||s.current!==sessionId||!s.data?.counts)return null
   const {running,pending}=s.data.counts
-  return <span className="cluskit-activity-counts">{[running&&running+' 进行中',pending&&pending+' 待确认'].filter(Boolean).join(' · ')}</span>
+  return <span className="cluskit-activity-counts">{[running&&running+' 进行中',pending&&pending+' 待处理'].filter(Boolean).join(' · ')}</span>
  }))
  slots.inject('cluskit.conversation.session.panel.activity.item.content',()=>slots.register({
   name:'cluskit.conversation.session.panel.activity.item.content',key:'cluskit-activities',

@@ -13,12 +13,12 @@
 | 编号 | 文件路径 | Patch 2 核心升级点 |
 | :---: | :--- | :--- |
 | **`01`** | [docs/UI_V2/01-main-workspace-and-composer-permissions.svg](./UI_V2/01-main-workspace-and-composer-permissions.svg) | 停转空 `conversation.composer.dock` 并彻底 `display:none`（贴底仅 12px）；流程拍板全部直出 A2UI 卡（无「助手记录」与双气泡）；万卡发现卡按 POD 聚合分页 |
-| **`05`** | [docs/UI_V2/05-rightbar-asset-detail-and-topology.svg](./UI_V2/05-rightbar-asset-detail-and-topology.svg) | 统一资源台账服务端分页（每页 50，显总数）+ `asset_role` 筛选 + nodeset 搜索；拓扑 >48 台自动切换 POD/机架/交换机聚合层级可下钻 |
+| **`05`** | [docs/UI_V2/05-rightbar-asset-detail-and-topology.svg](./UI_V2/05-rightbar-asset-detail-and-topology.svg) | 统一资源台账服务端分页（每页 50，显总数）+ `asset_role` 筛选 + nodeset 搜索；拓扑 >48 台自动切换 POD/机架/交换机聚合层级可下钻；窄栏去冗余标题与双层边框、搜索撑满、筛选 50/50 并排、区分 0 资产空态引导、勾选后吸底批量条及窄栏可返回详情抽屉 |
 | **`06`** | [docs/UI_V2/06-runtime-approval-and-discovery-cards.svg](./UI_V2/06-runtime-approval-and-discovery-cards.svg) | 审批卡展示折叠 nodeset 与滚动波次（金丝雀→按 POD 滚动·熔断锁）；纳管卡按 POD 聚合+分页（范围限 SSH/Redfish） |
 | **`10`** | [docs/UI_V2/10-action-cards-complete-and-charts.svg](./UI_V2/10-action-cards-complete-and-charts.svg) | 压测/交付 A2UI 卡展示折叠 nodeset + 波次；性能曲线切换 `P50/P95/Min/Max` 分位带 + 慢节点离群下钻 |
 | **`12`** | [docs/UI_V2/12-rightbar-reconcile-locks-and-coverage.svg](./UI_V2/12-rightbar-reconcile-locks-and-coverage.svg) | 物理锁按活跃波次动态加解锁（禁全集群预锁）；双覆盖采用「集群→POD→异常节点」层级汇总 |
 | **`13`** | [docs/UI_V2/13-rightbar-incident-and-benchmark-revise.svg](./UI_V2/13-rightbar-incident-and-benchmark-revise.svg) | 故障支持按交换机/POD 故障域聚合为单父单防风暴；基准修订作用于折叠 nodeset/待跑波次 |
-| **`14`** | [docs/UI_V2/14-settings-mcp-add-and-model-policy.svg](./UI_V2/14-settings-mcp-add-and-model-policy.svg) | Watchdog 监控 Agent 默认处置动作改为 **「仅告警提醒」（`alert_only`）**，不再默认中止 Worker |
+| **`14`** | [docs/UI_V2/14-settings-mcp-add-and-model-policy.svg](./UI_V2/14-settings-mcp-add-and-model-policy.svg) | Watchdog 监控 Agent 默认处置动作改为 **「仅告警提醒」（`alert_only`）**，不再默认中止 Worker；**Role 1 主助手协调模型（Router）隐藏「推理强度」选择器，系统强制锁定不思考并自动回填 `off → minimal → low → undefined`** |
 | **`19`** | [docs/UI_V2/19-assistant-a2ui-resize-and-receipt.svg](./UI_V2/19-assistant-a2ui-resize-and-receipt.svg) | A2UI 大表支持「按 POD 分组」切换 + 服务端分页与搜索筛选，跨页与调宽均保留已勾选状态（禁 `.slice(0,60)`） |
 | **`20`** | [docs/UI_V2/20-troubleshooting-logs-overview-and-filters.svg](./UI_V2/20-troubleshooting-logs-overview-and-filters.svg) | 步骤详情条件渲染（非错误/非工具事件隐藏 `stderr` 与物理锁）；字段级凭据打码保留 UUID；透出 Ajv 具体未知参数名；大输出（183 KB+）标「已归档」不标红报错 |
 | **`24`** | [docs/UI_V2/24-reply-quote-and-message-states.svg](./UI_V2/24-reply-quote-and-message-states.svg) | 用户气泡状态单行原位演进（`已创建任务` → `执行中` → `待纳管确认 · 查看任务详情 ›` / `待验收 ›`），禁止折行 |
@@ -112,14 +112,14 @@
 - **自动 GC**：支持可配 TTL（默认 30 天）+ 磁盘配额（默认 20 GB），自动清理过期且未被 `ops_effect_receipts` / `incidents` / `pod_deliveries` 引用的归档并置空 `archive_rel_path`。
 - **备份解耦与去重**：`backup.ts` / `archive-files.ts` 将大体积易失 MCP 回执与原子控制面备份解耦（单独打包或增量档）；消除 3/4 遍重复 SHA-256 与单文件 `fsyncSync` 风暴；移除 `16 MB` `manifest.json` 硬限制。
 
-### 2.9 前端万卡级聚合与分页规范（对应图 05 / 06 / 10 / 12 / 13 / 19）
+### 2.9 前端万卡级聚合与分页规范（对应图 20 / 06 / 10 / 12 / 13 / 19）
 
-- **A2UI 表格分组、分页与跨页保留（图 19 / 图 06）**：大表支持「按 POD 分组」切换、搜索筛选与服务端分页（如每页 50 条并展示总数），跨页与列宽三档切换均保留已勾选状态；发现纳管卡主视图按 POD/梯队聚合（`p2c[0-9] 0/10`、`p6c[0-9] 8/2`、`p7c[0-9] 8/2`），保留顶部「一键纳管全部 N 台直管」（禁 `.slice(0, 60)` 静默截断）。
-- **审批卡滚动波次预览（图 06）**：高风险变更/压测审批卡展示折叠 `TargetSelector` nodeset（如 `p[1-250]c[0-9] · 2,500 台`）及滚动波次策略（金丝雀 → 按 POD 滚动、`maxUnavailable`、失败率熔断、按波次动态加解锁）。
-- **性能曲线分位带与离群下钻（图 10）**：压测/交付卡展示折叠 nodeset + 波次摘要；千台规模性能图自动切换 `P50 / P95 / Min / Max` 分位带 + 慢节点离群下钻，避免渲染数千条重叠折线。
-- **动态波次锁与层级覆盖（图 12）**：物理锁视图仅锁定当前活跃波次并按波次动态加解锁（禁全集群预锁）；双覆盖采用「集群总覆盖 → 分 POD 汇总 → 异常/未达标节点下钻」。
-- **故障域聚合与待跑波次修订（图 13）**：故障页展示交换机/POD 故障域聚合父单（抑制衍生告警风暴）；基准修订作用于折叠 nodeset 与待跑波次，不解锁已完成波次。
-- **统一资源台账与拓扑聚合（图 05）**：台账改为服务端分页/筛选（支持 `asset_role` 与 nodeset 搜索，消除 `.slice(0, 30)`），点击绑定模板列打开**模板内容预览抽屉**（而非更换绑定弹窗）；拓扑视图节点 > 48 台自动切换 **POD / 机架 / 交换机聚合层级**，点击下钻到单 POD 节点视图（消除 `.slice(0, 24)`）。
+- **A2UI 表格分组、跨页全选与纯图标分页（图 09 / 图 07）**：大表支持「按 POD 分组」切换、搜索筛选与分页（默认每页 10 条、台账每页 50 条并展示总数），跨页与列宽三档切换均保留已勾选状态；所有可勾选表格（发现纳管、批量预检、标杆采集候选及统一资源台账）统一在表头首列与窄态头部栏提供**跨页全选复选框**（支持 `indeterminate` 半选态与一键取消全选，无需逐页勾选），发现纳管卡仍保留「全选可直接」快捷按钮；翻页控件统一采用 **`TablePagination` 纯图标控件**（`|<` 首页、`<` 上一页、数字页码且超 7 页折叠 `···` 悬停切为 `«`/`»` ±5 页快跳、`>` 下一页、`>|` 末页，配套 `aria-label` 与 `aria-current="page"`，窄容器 `<520px` 自动折叠为紧凑 `当前页/总页数`）。发现纳管卡主视图按 POD/梯队聚合（`p2c[0-9] 0/10`、`p6c[0-9] 8/2`、`p7c[0-9] 8/2`），禁 `.slice(0, 60)` 静默截断。
+- **审批卡滚动波次预览（图 07）**：高风险变更/压测审批卡展示折叠 `TargetSelector` nodeset（如 `p[1-250]c[0-9] · 2,500 台`）及滚动波次策略（金丝雀 → 按 POD 滚动、`maxUnavailable`、失败率熔断、按波次动态加解锁）。
+- **性能曲线分位带与离群下钻（图 06）**：压测/交付卡展示折叠 nodeset + 波次摘要；千台规模性能图自动切换 `P50 / P95 / Min / Max` 分位带 + 慢节点离群下钻，避免渲染数千条重叠折线。
+- **动态波次锁与层级覆盖（图 13）**：物理锁视图仅锁定当前活跃波次并按波次动态加解锁（禁全集群预锁）；双覆盖采用「集群总覆盖 → 分 POD 汇总 → 异常/未达标节点下钻」。
+- **故障域聚合与待跑波次修订（图 14）**：故障页展示交换机/POD 故障域聚合父单（抑制衍生告警风暴）；基准修订作用于折叠 nodeset 与待跑波次，不解锁已完成波次。
+- **统一资源台账与拓扑聚合（图 20）**：台账改为服务端分页/筛选（支持 `asset_role` 与 nodeset 搜索，消除 `.slice(0, 30)`），点击绑定模板列打开**模板内容预览抽屉**（而非更换绑定弹窗）；拓扑视图节点 > 48 台自动切换 **POD / 机架 / 交换机聚合层级**，点击下钻到单 POD 节点视图（消除 `.slice(0, 24)`）。窄栏（`<680px`）采用扁平去双层边框头部（复用顶部 Tab）、100% 撑满搜索框与 50/50 并排筛选器、独立 0 资产空态引导（隐藏无效筛选）、勾选后吸底浮出上下文批量操作条，以及可返回的独立单节点详情抽屉态。
 
 ---
 
@@ -149,7 +149,7 @@
    - 审计全仓 `task_kind === 'general'` 守卫，确保所有域任务均可正常追问、控制、验收与展示。
 2. **打通发现与纳管确定性闭环**：
    - `discovery-drafts.ts:11,35` 升级 `discoveryScope()` 完整支持 `p[2,6,7]c[0-9]` 逗号集合与范围语法；
-   - 命中有效未过期批次直接复用原任务进入阶段 2（零重扫、零 AI Worker）；否则在阶段 1 原位调用 `Cluskit2-MCP / discover` 并将结果写入 `discovery_scan_leases` → `discovery_observations` → `discovery_candidates`，自动推进至 `waiting_admission` 并双端同步弹出 `cluskit.discovery.review` 确认卡。
+   - 命中有效未过期批次直接复用原任务进入阶段 2（零重扫、零 AI Worker）；否则在阶段 1 原位调用 `Cluskit2-MCP / discover` 并将结果写入 `discovery_scan_leases` → `discovery_observations` → `discovery_candidates`，自动推进至 `waiting_admission` 并双端同步弹出 `cluskit.discovery.review` 确认卡。目标范围有效且为单意图发现时，不额外向对话流插入冗余的 `draftDescription`「任务回执」草案气泡（对齐普通单意图 `accept`，由用户气泡单行状态条与 `cluskit.discovery.review` 确认卡承接；仅范围缺失/无效时发补充提示气泡，多意图拆分沿用标准任务流回执）。
    - 明确**绝不将「发现 + 纳管」拆成两个任务或走 `propose_task`**。
 
 ---
@@ -159,8 +159,10 @@
 1. **状态四处 100% 强一致**：
    - 移除 `model.ts:122-127` 无条件附加 `secondary = '待确认'` 的逻辑；
    - 统一 `assistant-activities.tsx:81-90,148-156,345`、`index.tsx:432,492`、`assistant-frame.tsx:99`、`biz-cards.tsx:82`、`plain-labels.ts:130,144-146` 全部唯一消费 `deriveTaskDisplayState().badgeText`。
-2. **用户气泡单行可点状态**：
-   - 合并 `assistant-recovery.tsx` 中并列的 `<UserDelivery>` 与 `<InputStatus>` 为单一状态槽，原位替换（`已创建任务` → `执行中` → `待纳管确认 · 查看任务详情 ›` / `待验收 · 查看任务详情 ›`），统一蓝色可点样式与 `›` 箭头；补齐 `↳ 回复「…」` 锚点。
+2. **用户气泡单行可点状态（单槽互斥 + 合入 Worker 阶段进度）**：
+   - 合并 `assistant-recovery.tsx` 中并列的 `<UserDelivery>` 与 `<InputStatus>` 为单一状态槽，原位替换（`已创建任务` → `正在核对任务要求 / 正在比对已有资料 / 正在整理报告` → `待确认 / 等待你答复 / 待验收 · 查看任务详情 ›`），统一蓝色/琥珀色可点样式与 `›` 箭头；补齐 `↳ 回复「…」` 锚点。
+   - **Worker 公开阶段合入状态行**：后端为 `publicStage` 临时流标记 `stageOnly: true`（不暴露 `publicStage` 字段名，Worker 开始输出真实报告/提问时通过 `beginReport()` 切换并清空阶段前缀）；前端 `LiveReplies` 将 `stageOnly` 流路由至 `taskStages` 上下文而非主对话占位气泡，主对话消息区助手气泡**仅保留最终结论与待用户决策交互**；同一用户消息拆出多个并发任务时，状态行聚合显示为 `N 个任务执行中 · <最新阶段> · 查看任务详情 ›`。
+   - **5 级单槽互斥优先级**（严禁与「思考中…」共存）：`① 异常/重试/投递中/超限` > `② 主路由思考中/正在回复` > `③ 等待用户介入（待确认/等待你答复/待验收）` > `④ Worker 执行阶段（核对/比对/整理）` > `⑤ 静态投递结果（已创建任务/已投递到任务/已直答）`；消除旧实现中 `InputStatus` 提前拦截 `waiting` 导致 `UserDelivery` 的 `waiting_confirm` 可点链接被短路的割裂问题。
 3. **消息区 A2UI 全覆盖**：
    - 自动推送 `cluskit.action.review`、`cluskit.delivery.gate`、`cluskit.pod.delivery_gate`、`cluskit.discovery.once`；
    - 仅针对通用探索任务新增 `cluskit.task.acceptance`、跨领域联动新增 `cluskit.task.proposal`；删除 `task-runs.ts:719` 硬拼 `'待验收：'` 前缀。
@@ -175,18 +177,27 @@
 
 ## 六、右侧栏任务详情统一规范、步骤详情、历史投影与 Composer 贴底
 
-1. **右侧栏任务详情统一规范（全领域对齐图 27–30 / 31 标准）**：
+1. **右侧栏任务详情统一规范（全领域对齐图 12–30 / 31 标准）**：
    - 取消标题下方独立悬浮按钮行，紧凑 `⋯` 按钮统一收归第①段标题行右侧（紧邻单一权威状态徽章）；
-   - `⋯` 菜单精简去重为 4 项（`在对话中定位原消息` / `查看全部执行轨迹` / `打开统一资源台账` / 危险区 `停止任务`）；
-   - 主动作内聚到第②段状态焦点卡（补齐 `waiting_acceptance` / `waiting_answer` / `waiting_admission` 强绑定），第④段异常调用置顶并携带精确 `callId/eventId` 跳转对应步骤详情。
-2. **步骤详情分层渲染（对齐图 20）**：
+   - `⋯` 菜单精简去重为 4 项（`在对话中定位原消息` / `查看全部执行轨迹` / `打开统一资源台账` / 危险区 `取消任务`，**所有未终态、未验收任务类型均支持**，不再仅限通用任务）；
+   - 主动作内聚到第②段状态焦点卡（补齐 `waiting_acceptance` / `waiting_answer` / `waiting_admission` 强绑定），第④段异常调用置顶并携带精确 `callId/eventId` 跳转对应步骤详情；
+   - **紧凑化布局与交互修订（2026-12-19）**：发现与纳管单任务将**两阶段纵向进度条**（圆形序号 + 左侧细连接线 + 右侧状态胶囊）与底部执行单元栏合二为一为单张复合卡（`.cluskit-stage-worker-card`）：**彻底移除 `deterministic_only`（仅规则、不调模型）模式**（模型策略仅保留 `staged_routing` 与 `single_model`，迁移 `054` 自动转换历史行）。**Router 仅做极简前台分类分拣**（判别 `chat`/本地只读 `reply`/`accept`/TaskFlow 拆分并原样透传用户原文 `quote`），不在 Router 阶段查库展开目标；**全部任务（含 `discovery`）统一派发给 Worker 执行**，由 Worker 自主完成推理、指代消解、范围核对、排除过滤（`excludeTargets`）、缺参追问（`assistant_worker_question`）及专用工具调用（`assistant_worker_discovery_scan` 仅回传精简计数摘要并保留阶段二人工纳管确认卡门禁），底部统一渲染 **`Worker-1 · 主执行器` + 紧凑 `实时投影 ↗` 按钮**及气泡 `Worker 投影` 入口。默认 `modelSlots` 与 `maxResident`（单 Worker 受控 Subagent 并发预算）均等于宿主机 CPU 核心数（`availableParallelism / cpus.length`，上限放宽至 `256`）。无焦点卡的单 Worker 任务将「暂停新工作 / 恢复推进 · 取消任务 · 在对话中追问」内聚为该卡片贴底分栏操作条（**全任务类型均支持取消任务，移除与顶部 `实时投影 ↗` 重复的 `看投影 ›` 按钮，并将 `取消任务` 与 `在对话中追问` 互换位置**；确认弹窗、反馈与轨迹文案统一为「取消任务」）；「原始委托」降噪为左竖线浅灰引用块，提示词严格限制**单行省略**（`title` 悬停可见全文），右上角操作由易产生页面切换歧义的「退回主对话」更名为「**重新分派此委托**」（悬停明示不会切换当前页面，点击弹出二次确认框，交回后标注「已交回主助手重判」）；发现与台账表格默认按节点自然序排列、A2UI 表格默认每页 10 条分页（跨页保留已勾选）且宽/中/窄三档自适应，统一提供**表头/窄态跨页全选复选框（含半选态）**与 **`TablePagination` 纯图标数字翻页栏（首页/上页/页码/±5页快跳/下页/末页）**，气泡下方纯文本 `pending` 补显提示合并入单行页脚。
+2. **步骤详情分层渲染（对齐图 21）**：
    - `trace-detail-tab.tsx` 对非失败/非工具事件隐藏 `stderr` 与「物理锁状态与恢复」；仅真实存在 `physical_holds` 记录时展示锁状态；
    - 从 `isErrorEvent()` 移除 `partial`，大输出归档标「已成功归档」并提供完整 JSON 查看与下载；
    - `assistant-trajectory.tsx:24-25` 按真实 `taskId` 与事件类型输出 `处置` 文案。
-3. **Worker 历史投影修复**：
-   - `worker-projection-tab.tsx` 在 `sessions.retain()` 因 `origin: 'side'` dispose 抛 `unknown session` 时自动回退渲染后端已读出的持久化 `sessionEvents`；修复刷新按钮真正重新加载。
+3. **Worker 投影状态徽章与历史回放修复**：
+   - `worker-projection-tab.tsx` 头部状态徽章统一读取 `projection.displayState` 单一真相源（不再以原始 `waiting_user` 硬编码回退为「待补充答复」）；在 `sessions.retain()` 因 `origin: 'side'` dispose 抛 `unknown session` 时自动回退渲染后端已读出的持久化 `sessionEvents`；修复刷新按钮真正重新加载。
 4. **Composer 底部死白归零**：
    - `assistant-frame.tsx:269`、`assistant-composer.tsx:379`、`index.tsx:413` 停止转发空 `conversation.composer.dock`，并在 `style.css` 强制隐藏空 dock 容器，贴底仅留 `12px`。
+5. **统一任务编号（`T-0001`）**：
+   - 采用伴生表 `task_codes(task_id, seq_no, task_code, assigned_at)` + `task_code_counter` + `AFTER INSERT ON tasks` 触发器，在不改动 `tasks` 表既有列结构与 UUID 主键的前提下，自动为每个任务原子分配全局单调递增、不可变的人类可读编号 `T-0001`（4 位补零，超过 `9999` 自然递增为 `T-10000`）；历史任务按 `created_at ASC, rowid ASC` 迁移回填，更新 `task_code` / `seq_no` / `task_id` 由 `BEFORE UPDATE` 触发器拦截并抛出 `immutable_task_code`。
+   - **全界面统一展示与检索口径**：
+     - 主对话用户气泡状态条：`已创建任务 T-0001 · 查看任务详情 ›`（状态文案导出保持兼容，编号仅在状态条展示位拼接）；
+     - 右侧栏 Tab 标题：`任务详情 · T-0001` / `Worker 实时投影 · T-0001`（非详情/投影 Dock 副标题同步显示 `任务 T-0001`）；
+     - 任务详情头部副标题首段：`T-0001 · 资产发现域 · 对话委托 · …`，底部「技术信息与历史审计」将「任务短码」升级为 `任务编号`（`T-0001`）并保留 `内部短码`（UUID 摘要）；
+     - Worker 实时投影血缘栏：独立任务显示 `独立任务 · T-0001`，任务流内当前节点显示 `Worker-N · T-0001 · 节点标题`；
+     - 顶栏任务抽屉与 TaskFlow 节点行、Composer `@` 续办引用与候选搜索、全局轨迹筛选下拉/分组头/列表行/详情摘要与关键词搜索均统一透出并支持按 `T-0001` 检索。
 
 ---
 
@@ -238,10 +249,16 @@ DSH 原生沙箱（macOS `seatbelt` / Linux `bwrap` 或 `landlock` / Windows `wi
    - 合并重复冲突规则：`.cluskit-wp-lineage`（`dock.css:5` vs `:55`）、`.cluskit-flow-icon-btn`（`dock.css:48` vs `assistant-activities.css:107`）、`.cluskit-ledger-table`/`.cluskit-ledger-edit`（`dock.css:88-97` vs `biz-cards.css:424-439`）；
    - 为 `.cluskit-ledger-template-drawer`（`resource-ledger-tab.tsx:563`）补齐边框/背景/内边距/头部 flex 样式；
    - `dock.css:113,117,187` 非标 `font-weight: 650` 统一为 `600`/`700`；主 CTA 按钮主题色与图 `19` 统一（消除仅 `.cluskit-discovery-surface` 生效的局部覆盖）。
+6. **右侧栏「资源台账」窄栏视觉降噪与交互收敛（对齐图 20）**：
+   - 去除重复的 `统一资源台账` 标题与外层 `.cluskit-dock-box` 双层套框，复用顶部「资源台账」Tab，单行展示 `SegmentedTabs` 与紧凑操作图标钮；
+   - 搜索框 100% 宽度撑满（修复右侧留白与「机柜」截断），「状态 / 缺信息」筛选器采用 CSS Grid 50/50 同行并排；
+   - 严格区分 **0 资产空态** 与筛选无结果：0 台时隐藏无效筛选器与灰态按钮，居中展示「发现新设备」「手工录入」与对话指令提示「或在对话中说『查全部节点』」；筛选无结果时提供「重置筛选」；
+   - 「发给运维助手 (N) ›」及批量操作（批量绑模板 / 批量重采 / 导出 CSV / 切维护）收归勾选后吸底浮出的上下文操作条，不再常驻置灰占位；
+   - 窄栏（`<680px`）点击节点切换为带「返回列表」按钮的独立详情抽屉态，避免在窄栏列表底部堆叠长滚动。
 
 ---
 
-## 九、分阶段实施路线与增量验收矩阵（AC81–AC99）
+## 九、分阶段实施路线与增量验收矩阵（AC81–AC100）
 
 ### 实施阶段
 - **Phase 1**：万卡容量底座、去除硬截断、MCP 超时做减法、Watchdog 默认 `alert_only` 与豁免、脱敏器精确化、DSH 原生沙箱模式同步
@@ -251,7 +268,7 @@ DSH 原生沙箱（macOS `seatbelt` / Linux `bwrap` 或 `landlock` / Windows `wi
 - **Phase 5**：全领域右栏任务详情统一 `⋯`、步骤详情分层渲染、Worker 历史投影、Composer 贴底、前端万卡聚合分页、**UI/图标/Tag/Markdown/CSS 全量视觉对齐（§八）**
 - **Phase 6**：万卡规模压测单测、端到端回归与本地部署验证
 
-### 增量验收标准（AC81–AC99）
+### 增量验收标准（AC81–AC100）
 
 | 编号 | 验收场景 | 通过标准 |
 | :---: | :--- | :--- |
@@ -269,8 +286,96 @@ DSH 原生沙箱（macOS `seatbelt` / Linux `bwrap` 或 `landlock` / Windows `wi
 | **AC92** | 全界面任务状态与用户气泡 | 灵动岛、对话气泡、A2UI 卡、右栏头部 100% 一致；气泡下方单行可点原位替换不换行 |
 | **AC93** | 消息区 A2UI 与气泡洁净度 | 所有拍板操作在消息区直出 A2UI 卡；无「助手记录」伪标签、无生成中双气泡、无 `待验收：` 硬拼文本 |
 | **AC94** | 已结束 Worker 投影 & 步骤详情 | `origin:'side'` 结束后仍可回放历史投影且刷新有效；正常回复隐藏 `stderr`/物理锁、保留 UUID 不隐为「内容已隐藏」、`partial` 不标红报错、Ajv 透出未知字段名 |
-| **AC95** | 全领域右栏任务详情 & Composer 贴底 | 图 27–30 统一 `⋯` 收归标题行去重 4 项、取消独立悬浮按钮行；空 `[data-composer-dock]` 占高 `0`，贴底仅留 `12px` |
+| **AC95** | 全领域右栏任务详情 & Composer 贴底 | 图 12–30 统一 `⋯` 收归标题行去重 4 项、取消独立悬浮按钮行；空 `[data-composer-dock]` 占高 `0`，贴底仅留 `12px` |
 | **AC96** | 万卡级前端交互与回复容量 | 报告/回复支持 `256 KB` 且含 UUID 正常显示；A2UI 发现卡按 POD 聚合分页，拓扑 >48 台自动聚合可下钻，台账点模板开预览抽屉 |
 | **AC97** | Watchdog 默认动作 | 新部署/默认策略 `watchdogAction = 'alert_only'`；异常仅告警留痕并出提醒卡由用户决策，不默认强杀 Worker |
 | **AC98** | DSH 原生沙箱复用 | Worker 启动与权限切换同步调用 `setSandboxMode`（`read-only` 真核禁写，`auto-review`/`workspace-write` 限工作区，Subagent 强 `read-only`）；远端 MCP 仍受风险门禁保护 |
 | **AC99** | UI / 图标 / Tag / 排版 / CSS 对齐 `docs/UI_V2/` | 零无效 CSS token（`warn-primary` 等）；状态 Tag 无裸 `quiet` 无底文本与裸 `✓`；裸 Unicode 全换 DSH SVG 图标；气泡底栏常显 22px 边框钮与常态蓝框 `引用回复`；Markdown 摘要用 `<MarkdownText>`；步骤详情零双层套框与零 JSON 断字折行；KPI/IP/SN 统一 `.mono` + `tabular-nums` |
+| **AC100** | 统一任务编号 `T-0001` 全链路透出与不可变性 | 通过 `task_codes` + `task_code_counter` 伴生表与触发器自动分配（不改动 `tasks` 表列结构），老数据按 `created_at ASC, rowid ASC` 回填且编号不可修改；气泡状态条、右侧栏 Tab、任务详情头部与审计区、Worker 投影血缘栏、任务抽屉、`@` 引用及轨迹筛选/列表/搜索全量统一显示 `T-0001` |
+
+---
+
+## 十、Router 去正则劫持、结构化直出与强制不思考收敛
+
+### 10.1 设计原则：语义理解归 AI，执行校验归确定性代码
+- **彻底撤除自然语言入口的正则劫持**：不再用关键词正则猜测用户意图或推翻 AI 判定。已撤除/不再由主流程调用的路径包括：
+  1. `wantsReadmission`（续管/重纳管前置正则快路径）
+  2. `isDiscoveryIntentText`（discovery 域后置正则强覆盖）
+  3. `delegatedPlatformInquiry`（platform MCP 调查后置正则强覆盖）
+  4. `router:` 路径上的 `discoveryTurn`（强制转草案与原文抠范围）
+  5. `hasIntakeIntent`（配置/标杆立项卡片原文正则盲扫与子串抠节点）
+  6. `detectPlanFirstIntent`（Router 与 Worker 对原文跑正则猜是否“先出方案”）
+  7. `isIndependentNewGoal`（`inlineAnswerQuestions` 对唯一待答问题的正则预过滤）
+  8. `fileReviewRequest` / `independentOfUpload`（附件阅读句式正则门禁）
+  9. `acceptBenchmarkDraftIn`（强制从原文子串抠资产名与压测方案名）
+  10. `processLane` 多集群同名节点前置 `clarify` 截胡
+- **保留执行期确定性边界**：`discoveryPreviewIn` / `scanOnce` / `admitBatch` 的 SHA-256 digest 与只读授权校验、租约、确认卡片、显式 `taskId` 追问、Tier-1 引用回复直通、资产与压测方案存在性校验、权限矩阵及危险操作确认卡。
+
+### 10.2 `assistant_router_propose` 统一结构化契约
+Router 结合对话上下文与本地只读事实工具（资产台账 / MCP 目录 / 任务摘要），在 `accept` 意图中直接输出结构化字段，并持久化至 `task_revisions.contract_json` 供下游确定性管道与 Worker 读取：
+
+| 字段 | 类型 | 职责与下游消费者 |
+| :--- | :--- | :--- |
+| `targets` | `string[]` | 展开后的目标节点 / IP / nodeset（支持上下文指代展开）；供 `discoveryDraftsIn`、`discoveryPreviewIn`、`dock-data`、`offerIntakeCards`、`acceptBenchmarkDraftIn` 及 Worker 读取 |
+| `planFirst` | `true` | 用户明确要求“先给方案/计划、确认后再执行”；供 Worker 权限策略判定读取 |
+| `intakeKind` | `'config_check' \| 'seed_capture' \| 'template_bind'` | 配置基线检查 / 标杆采集 / 模板绑定立项类型；由 `enqueueIntakeOffer` 严格按该字段投递 A2UI 立项卡 |
+| `benchmarkProfile` | `string` | 基准压测方案 ID 或名称；配合 `targets` 由 `acceptBenchmarkDraftIn` 做确定性存在性与版本校验 |
+| `readAttachment` | `true` | 单附件阅读授权显式标记；替代句式正则，供 `bindDestination`、`prepareFileReview` 与 Worker `assistant_worker_context` 核验 |
+| `clusterScope` | `string` | 多集群同名节点歧义场景下由 AI 结合 `capabilities.clusterScopeCandidates` 显式回传的集群范围 |
+
+*(注：`discovery-draft:` 旧兼容性测试入口与精确合同语句 `discoveryReference` 仅作为确定性合同校验保留，不介入正常自然语言分拣。另在 `assistant-router.ts` 中记录结构化 `ctx.logger.info` 日志：路由落库打印 `source=ai_router`，Stage-1 自动扫描打印 `source=deterministic_stage1_scan_once`，便于 APP 日志直接区分 AI 分拣与确定性执行。)*
+
+### 10.3 模型策略：Router 强制锁定不思考
+1. **UI（`docs/UI_V2/14` & `settings-policy.tsx`）**：对 `role === 'router'` 隐藏「推理强度」下拉框，避免误选 `medium`/`high` 拖慢前台分拣；Worker/Eval 等角色保持可调。
+2. **后端自动回填（`settings-policy.ts`）**：`save()` / `rollback()` / `probe()` 统一通过 `normalizeRouterEffort` 按 `off → minimal → low → undefined` 自动回填并持久化 Router 的 `reasoningEffort`，确保与 `router-manifest.ts` 的 `wireEffort` 强校验完全一致；单模型模式下与 Worker 共享路由时探测自动分组，互不干扰。
+3. **系统提示词（`assistant-router.ts`）**：`system` 首行明确要求**“禁止思考、禁止输出推理过程或过渡说明，直接调用工具输出结构化分拣结论”**。
+
+---
+
+## 十一、故障排查域：多源联合根因分析与有向因果图（Causal Graph）协议
+
+为避免根因证据链以扁平叠加列表呈现、无法一眼看出因果传导路径，补充以下后端契约、Agent 提示词与前端渲染规范：
+
+1. **多源联合归因输入（Incident Worker 强制取证顺序）**：
+   - 统一资源台账（`assistant_worker_facts`）：读取目标节点硬件型号、BMC 地址、绑定配置基线版本、所属 POD/机架与对端交换机端口拓扑；
+   - 运维查询与实时采集（`clusops_query` / `BMC SEL` / `dmesg` / `ipmitool`）：获取硬件事件时间戳、传感器阈值与带外告警；
+   - 历史压测与性能指标（`cluskit_ledger_benchmark_history` / 监控曲线）：关联故障窗口内是否同步出现算力跌落、NCCL/IB 带宽抖动或丢包。
+2. **结构化输出契约（`causalGraph`）**：
+   ```ts
+   interface IncidentCausalGraph {
+     elapsedSec: number
+     nodes: Array<{
+       id: string
+       kind: 'symptom' | 'impact' | 'root_cause' | 'action'
+       title: string          // 单行结论，UI 溢出省略 + hover 全文
+       sourceTag: '台账' | 'BMC SEL' | '带内日志' | '压测指标' | '拓扑关联'
+       confidence?: number    // 0..100
+       evidenceRef?: string   // 可点击在右侧栏打开对应证据/曲线/日志
+     }>
+     edges: Array<{
+       from: string
+       to: string
+       relation: 'triggers' | 'correlates' | 'caused_by' | 'mitigated_by'
+     }>
+   }
+   ```
+3. **UI 渲染规则**：按 `phenomenon (现象)` → `impact (影响)` → `root_cause (根因)` → `action (处置)` 渲染为**有向因果树 / 链路图**，每张节点卡仅保留标题（S2 省略+hover）、来源徽章、置信度与可点击证据链接；若 Worker 未产出 `causalGraph`（如仅收集到单条线索），自动降级为单链步骤视图，不伪造未证实的边。
+
+
+---
+
+## 附录：V2 正式图集（`00–29`）模块化目录与在线热备份同步规范（2026-12-20 定稿）
+
+1. **4 大 UI Shell 模块化目录（代码与 `docs/UI_V2/00–29` 一一对应）**：
+   - **`TaskDetailShell`**（图 `10`/`11`/`12`）：`packages/plugin-ops-ui/client/task-detail/`（`TaskDetailShell.tsx`、`TaskHeaderBar.tsx`、`TaskExecutorCard.tsx`、`TaskFocusSlot.tsx`、`DomainCardFrame.tsx`、`DualPromptCard.tsx`、`TaskAuditDisclosure.tsx`）+ `packages/plugin-ops-ui/client/domain-bodies/`（`DiscoveryBody.tsx`、`ConfigBody.tsx`、`IncidentCausalGraphBody.tsx`、`DeliveryBody.tsx`）。
+   - **`A2UI Card Shell`**（图 `06`/`07`/`08`/`09`）：`biz-cards.tsx` / `benchmark-draft.tsx`，内部自适应滚动至 `max-height: 260px`、`[⤢全屏]` 浮窗、底排按钮统一靠右（S1）、4 模式预演与 `--args`/镜像/权重/多基准阈值（`metrics_catalog`）编辑弹窗。
+   - **`EntityDetailShell`**（图 `19`/`20`）：`packages/plugin-ops-ui/client/entity-detail/`（节点 / POD / 交换机前瞻统一详情壳层，节点页接入 DSH 原生 SSH 终端入口）。
+   - **`SettingsPageShell`**（图 `24–27`）：680px 插件内容区，顶部 `SegmentedTabs` 必须按内容自然宽度左对齐（等字号 `12px`、等内边距，严禁 `flex: 1 1 0%` 强行撑满）。
+2. **共享压测可视化与原始日志组件（图 `15–18`）**：
+   - **`MatrixHeatmapView`**：统一承载 **HSL 联机（卡对卡 `node:D# × node:D#`：双向 8×8 + 单向 Forward/Reverse 独立热力图 + Anchor 切换 + `D2RD/RD2D/H2RD/RD2H` 汇总）** 与 **ROCm 单机带宽（全 6 矩阵：Uni/Bi × D2D/D2H/H2D）**，消费 `Details["DeviceHeaders"]`、`UnidirectionalMatrix`、`BidirectionalMatrix` 与 `HSLUniData`。
+   - **`RawLogViewer`**：挂载于全部压测 / 网络 / `runc` 卡片的 `[原始日志]` 入口，读取 `run.log`，支持节点/轮次/对端/算例切换、搜索、换行、仅看错、复制与下载。
+   - **已移除约束**：严格对齐 `Cluskit2-MCP`，不再存在 `MMP`/`group_size` 参数与 `deterministic_only` 模型模式。
+3. **在线热备份 `.tar.gz` 双端一键导入/导出与安全观察态（图 `27`）**：
+   - 存储层（`packages/plugin-ops-store/src/backup.ts`、`restore.ts`）：基于 `VACUUM INTO` 在线热快照导出，脱敏（不导出明文凭据与易失回执）并打包单文件 `.tar.gz`（含 `manifest.json` v3 与 SHA-256）；提供只读 `inspectArchive` 核验预览（MCP/模板/Skill/台账/任务数量）与 `importAndRestore`（自动生成 `pre-restore-*.tar.gz` 回滚快照 → 原子替换 + `OpsDatabase.reopen()` 重开连接 → 自动进入安全观察态）。
+   - 服务层：Web 暴露 `GET /cluskit/backup/export`（流式下载）、`POST /cluskit/backup/inspect`、`POST /cluskit/backup/restore`；Desktop 接通系统原生保存/打开对话框与「在访达中显示」。
+   - 前端（`settings-backup.tsx`）：移除主流程手填路径与退出跑 CLI；「2. 定期自动备份」下拉框固定足够宽度完整显示 `每日 03:00 ▾`（零截断）；旧 CLI 收归底部默认折叠 `▸ 高级：离线维护 CLI 命令`；支持 5/5 数据域在线重置回归空态。

@@ -87,7 +87,11 @@ export function watchDisplayRetirement(store:AssistantStore,id:string,active:()=
 }
 // A display hint only. Selection and draft hydration always use the
 // original task id, revision and control revision, never this caption.
-type NamedTask=Pick<TaskItem,'id'|'title'|'titleOrdinal'>
+type NamedTask=Pick<TaskItem,'id'|'title'|'titleOrdinal'|'code'>
+export function taskCodeOf(t?:{id?:string;code?:string}|null):string{
+ if(t?.code)return t.code
+ return t?.id?t.id.slice(-6):''
+}
 export function taskName(t:NamedTask,compact=false){
  if(!t.titleOrdinal)return t.title
  const letters=Array.from(t.title)
@@ -98,7 +102,7 @@ export function taskOption(t:NamedTask){
  return {label:taskName(t,true),title:taskName(t)+' · #'+t.id}
 }
 export type TaskTone='blue'|'amber'|'green'|'gray'|'red'
-export interface TaskLabel {text:string;tone:TaskTone;secondary?:'待确认'|'远端待核对'}
+export interface TaskLabel {text:string;tone:TaskTone;secondary?:'远端待核对'}
 export function failedTask(t:TaskItem){
  return t.status==='interrupted'&&(t.reason.endsWith('failed')||t.reason==='waiting_dependencies'||t.reason==='budget_exhausted')
 }
@@ -121,9 +125,7 @@ export function taskLabel(t:TaskItem):TaskLabel {
  }
  if(t.displayState){
   const s=t.displayState
-  const base:TaskLabel={text:s.badgeText,tone:s.tone}
-  if(s.pendingAction)base.secondary='待确认'
-  return base
+  return {text:s.badgeText,tone:s.tone}
  }
  if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
  if(t.status==='cancelled')return {text:'已取消',tone:'gray'}
@@ -132,11 +134,11 @@ export function taskLabel(t:TaskItem):TaskLabel {
   const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停'
   // A pause freezes new work, not the owner's pending decision. Never infer
   // waiting_user from amber tone, a running child or the aggregate count.
-  return t.status==='waiting_user'?{text,tone:'amber',secondary:'待确认'}:{text,tone:'amber'}
+  return {text,tone:'amber'}
  }
  if(t.status==='waiting_user'){
   const text=t.reason==='acceptance_required'?'待验收':t.discoveryStage?
-   ({review:'待核对计划',waiting:'等待扫描回执',ready:'待复核候选',settled:'已处理 · 待答复'})[t.discoveryStage]:'待确认'
+   ({review:'待核对计划',waiting:'等待扫描回执',ready:'待纳管确认',settled:'已处理 · 待补充答复'})[t.discoveryStage]:'待补充答复'
   return {text,tone:'amber'}
  }
  if(t.status==='interrupted')return {text:failedTask(t)?'执行失败':'已中断',tone:'red'}
@@ -167,7 +169,7 @@ export function counts(items:readonly TaskItem[]){
   running:items.filter(x=>islandStatus(x)==='running').length,
   pending:items.filter(x=>x.status==='waiting_user'||x.reason==='reconciliation_required').length}
 }
-export const policyLabels:Record<PolicyMode,string>={staged_routing:'智能路由',single_model:'单模型',deterministic_only:'仅规则（不调模型）'}
+export const policyLabels:Record<PolicyMode,string>={staged_routing:'智能路由',single_model:'单模型'}
 
 interface ObservableSource {
  subscribe(listener:()=>void):()=>void

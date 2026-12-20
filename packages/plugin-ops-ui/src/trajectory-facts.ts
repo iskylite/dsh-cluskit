@@ -2,6 +2,7 @@ import { rejectionSql, rejectionText } from './router-rejection.ts'
 import {createHash} from 'node:crypto'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
 import {conversationText} from './assistant-public-reply.ts'
+import {redactCredentials} from './stream-sanitizer.ts'
 import type {ActivityModule,ActivityStatus,AssistantActivityDetail,AssistantActivityFilter,AssistantActivityEvent as Event,AssistantActivityOptions} from './trajectory-contract.ts'
 
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
@@ -10,11 +11,15 @@ const ms=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&
 const digest=(...keys:unknown[])=>createHash('sha256').update(JSON.stringify(keys)).digest('hex')
 const allowedId=(v:unknown):v is string=>typeof v==='string'&&v.length<=250&&/^[\p{Letter}\p{Number}._:@/-]+$/u.test(v)
 function visible(body:unknown,fallback:string){
- if(typeof body!=='string'||!conversationText(body))return fallback
- const s=body.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim()
- if(/"kind"\s*:\s*"router_checkpoint"/iu.test(s))return '运维助手上下文检查点（已恢复）'
- if(!s||/password|token|secret|bearer|authorization|cookie|api.?key|private.?key|凭据|口令|密码|密钥|令牌|系统提示|system.?prompt|developer.?message|reasoning|<\/?think|tool.?args|payload|ssh:\/\/|:\/\/\S+@|[\x00-\x1f]/iu.test(s))return fallback
- return Array.from(s).slice(0,160).join('')+(Array.from(s).length>160?'…':'')
+ if(typeof body!=='string')return fallback
+ const normalized=body.normalize('NFKC').replace(/\p{Cf}/gu,'').replace(/\s+/gu,' ').trim()
+ if(!normalized)return fallback
+ if(/"kind"\s*:\s*"router_checkpoint"/iu.test(normalized))return '运维助手上下文检查点（已恢复）'
+ if(/^(?:系统提示|system\s*prompt)\s*[:：]/iu.test(normalized))return fallback
+ const redacted=redactCredentials(normalized).replace(/[\x00-\x1f]/gu,' ').trim()
+ if(!redacted)return fallback
+ const chars=Array.from(redacted)
+ return chars.slice(0,240).join('')+(chars.length>240?'…':'')
 }
 const intentLabels:Record<string,{short:string;detail:string;outcome:string}>={
  chat:{short:'分派对话',detail:'普通对话（转交并发对话执行器）',outcome:'已入队并发对话执行器，未创建任务'},
@@ -29,7 +34,7 @@ const intentLabels:Record<string,{short:string;detail:string;outcome:string}>={
  ignore:{short:'忽略请求',detail:'不触发操作',outcome:'已忽略本条输入，未触发操作'},
  unavailable:{short:'未能处理',detail:'暂不可用或未能处理',outcome:'暂未能处理，已保留原输入'},
 }
-const controlLabels:Record<string,string>={run:'恢复运行',pause:'暂停任务',stop:'停止任务'}
+const controlLabels:Record<string,string>={run:'恢复运行',pause:'暂停任务',stop:'取消任务'}
 const routerErrorLabels:Record<string,string>={
  router_timeout:'路由等待超时',
  router_truncated:'模型输出达到上限被截断',
@@ -90,7 +95,7 @@ function describeIntent(intent:{kind?:unknown;benchmarkDraft?:unknown;controlInt
  return intentLabels[kind]??{short:'未识别意图',detail:'未识别分拣类型',outcome:'已记录处理结果'}
 }
 function safeText(value:unknown){
- return visible(value,'内容已隐藏')
+ return visible(value,'')
 }
 type RouterWireEvidence={
  state?:string|undefined
@@ -296,17 +301,21 @@ export function activityFacts(tx:Tx,assistantId:string){
    related.set(item,links)
   }
  }
- const tasks=new Map<string,string>()
- for(const r of tx.prepare(`SELECT t.id,t.title FROM assistant_task_owners o JOIN tasks t ON t.id=o.task_id
+ const tasks=new Map<string,string>(),taskCodes=new Map<string,string>()
+ for(const r of tx.prepare(`SELECT t.id,t.title,tc.task_code AS task_code FROM assistant_task_owners o JOIN tasks t ON t.id=o.task_id
    JOIN assistant_session_members m ON m.session_id=t.session_id AND m.assistant_id=o.assistant_id
+   LEFT JOIN task_codes tc ON tc.task_id=t.id
    WHERE o.assistant_id=? ORDER BY t.created_at DESC,t.id`).all(assistantId)){
   if(!allowedId(r.id))continue
   const title=visible(r.title,'任务（标题已隐藏）')
-  tasks.set(r.id,title);options.tasks.push({id:r.id,title})
+  const code=typeof r.task_code==='string'&&r.task_code?r.task_code:undefined
+  if(code)taskCodes.set(r.id,code)
+  tasks.set(r.id,title);options.tasks.push({id:r.id,...(code?{code}:{}),title})
  }
  function task(id:unknown){
   const title=typeof id==='string'&&tasks.get(id)
-  return title?{taskId:String(id),taskTitle:title}:{}
+  const code=typeof id==='string'?taskCodes.get(id):undefined
+  return title?{taskId:String(id),...(code?{taskCode:code}:{}),taskTitle:title}:{}
  }
  const schedules=new Map<string,string>(),batches=new Map<string,Link>()
  for(const r of tx.prepare(`SELECT p.source_id,p.scope_json FROM source_ports p
@@ -653,7 +662,7 @@ export function activityFacts(tx:Tx,assistantId:string){
  for(const r of tx.prepare(`SELECT c.id,c.task_id,c.intent,c.created_at FROM control_records c
    JOIN assistant_task_owners o ON o.task_id=c.task_id WHERE o.assistant_id=?`).all(assistantId)){
   if(tasks.has(String(r.task_id)))event('27'+r.id,r.created_at,'runtime','registered',
-   r.intent==='pause'?'登记暂停':r.intent==='stop'?'登记停止':'登记运行','控制意图不是远端回执。',{source:'unknown',...task(r.task_id)})
+   r.intent==='pause'?'登记暂停':r.intent==='stop'?'登记取消':'登记运行','控制意图不是远端回执。',{source:'unknown',...task(r.task_id)})
  }
  for(const r of tx.prepare(`SELECT q.question_id,q.run_id,q.answered_at FROM run_questions q JOIN task_runs t ON t.run_id=q.run_id AND t.task_id=q.task_id
    JOIN assistant_task_owners o ON o.task_id=q.task_id WHERE o.assistant_id=? AND q.answered_at IS NOT NULL`).all(assistantId)){

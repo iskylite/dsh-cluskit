@@ -6,6 +6,7 @@ import type {ReactNode} from 'react'
 vi.mock('@deepseek-ai/dsh-client-ui-primitives',()=>({
  Button:()=>null,StateDot:()=>null,
  Tag:({children}:{children?:ReactNode})=><span>{children}</span>,
+ Tooltip:({children}:{children?:ReactNode})=>children,
  IconChevronRightOutlineRegular:()=>null,IconChevronUpOutlineRegular:()=>null,
 }))
 

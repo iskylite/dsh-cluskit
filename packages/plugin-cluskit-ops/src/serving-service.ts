@@ -69,7 +69,7 @@ export class ServingService {
  readonly #lifetime=new AbortController()
  #closed=false
  constructor(readonly store:OpsStore,readonly nhc:NhcService,readonly gateway:(ServingReadGateway&Pick<Gateway,'previewServingAction'>)|undefined,profiles:readonly ServingProfileInput[]=[],readonly now:()=>number=Date.now){
-  if(profiles.length>16)throw Error('serving_profile_limit')
+  if(profiles.length>16_384)throw Error('serving_profile_limit')
   this.sources=new ServingReadSources(store,gateway as ServingReadGateway,now)
   for(const raw of profiles){const p=structuredClone(raw);servingId(p.profileId);if(this.#profiles.has(p.profileId)||typeof p.name!=='string'||!p.name.trim()||p.name.length>200)throw Error('invalid_serving_profile');number(p.revision,1,Number.MAX_SAFE_INTEGER);number(p.sampleIntervalMs,100,300000);number(p.stabilityWindowMs,100,86400000);number(p.maxSampleAgeMs,p.sampleIntervalMs,300000);if(!['none','explicit_offline'].includes(p.compensation)||p.compensation==='explicit_offline'&&!p.offlineBinding)throw Error('invalid_serving_profile');this.#profiles.set(p.profileId,p)}
  }
@@ -151,7 +151,7 @@ export class ServingService {
    const qualification=acceptedServingBasisIn(d,{...q,generation:q.expectedGeneration},this.now()),existing=d.prepare('SELECT serving_plan_id,plan_json FROM serving_plans WHERE delivery_id=? AND acceptance_id=?').get(q.deliveryId,qualification.acceptanceId)
    if(existing){if(servingBody(existing).incidentRecovery?.handoffKey!==q.incidentHandoffKey)throw Error('incident_requalification_conflict');save(d,q.requestKey,'prepare',q,{servingPlanId:existing.serving_plan_id},this.now());return String(existing.serving_plan_id)}
    const members=ledgerActionTargets(this.now)(d,qualification.memberSnapshot.filter(m=>m.kind==='node').map(m=>m.objectRef)).targets.map(t=>({objectRef:t.objectRef,physicalKey:t.physicalKey,address:String((t.snapshot as {address:string}).address)}))
-   if(!members.length||members.length>16||q.scopeKind==='node'&&members.length!==1)throw Error('serving_scope_unavailable')
+   if(!members.length||members.length>16_384||q.scopeKind==='node'&&members.length!==1)throw Error('serving_scope_unavailable')
    if(q.scopeKind==='node'&&d.prepare(`SELECT 1 FROM incidents i JOIN incident_qualification x USING(incident_id)
       WHERE i.target_ref=? AND i.status<>'closed' AND x.previous_state='in_service'`).get(q.targetRef)){
     const candidate=this.requalificationCandidateIn(d,q)

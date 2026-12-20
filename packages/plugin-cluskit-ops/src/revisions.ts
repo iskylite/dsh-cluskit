@@ -62,7 +62,13 @@ function asset(d:ProfileTx,ref:string,kind?:string){
 }
 function nodesFor(d:ProfileTx,ref:string){
  const root=asset(d,ref)
- const targets=root.kind==='pod'?unlockedPhysicalLeaves(d,[ref]).filter(i=>d.prepare("SELECT 1 FROM ops_assets WHERE object_ref=? AND kind='node'").get(i)):root.kind==='node'?[ref]:die('invalid_benchmark_scope')
+ if(root.kind==='node')return {root,targets:[ref]}
+ if(root.kind!=='pod')return die('invalid_benchmark_scope')
+ const leaves=unlockedPhysicalLeaves(d,[ref])
+ if(!leaves.length)return die('benchmark_exact_scope_required')
+ const nodeRows=d.prepare("SELECT object_ref FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?)) AND kind='node'").all(JSON.stringify(leaves))
+ const nodeSet=new Set(nodeRows.map(r=>String(r.object_ref)))
+ const targets=leaves.filter(i=>nodeSet.has(i))
  if(!targets.length)return die('benchmark_exact_scope_required')
  return {root,targets}
 }
@@ -78,8 +84,23 @@ function buildStep(d:ProfileTx,step:ProfileStep,rootRef:string,scope:'node'|'pod
 function collectCells(d:ProfileTx,step:PersistedStep):Cell[]{
  const {intent,args,frozen,spec}=step
  const memberRefs=intent.targets.map(t=>t.objectRef)
- const memberKeys=memberRefs.map(t=>asset(d,t,'node').key)
- const deviceIds=intent.targets.flatMap(t=>t.deviceRefs.map(key=>asset(d,key,'accelerator').key))
+ const allDevRefs=intent.targets.flatMap(t=>t.deviceRefs)
+ const preloadRefs=[...new Set([...memberRefs,...allDevRefs])]
+ const preloaded=new Map<string,{key:string;kind:string;revision:number}>()
+ if(preloadRefs.length){
+  for(const r of d.prepare('SELECT object_ref,physical_key,kind,revision,lifecycle_state FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?))').all(JSON.stringify(preloadRefs))){
+   if(typeof r.physical_key==='string'&&r.physical_key&&!['retired','pending_identity'].includes(String(r.lifecycle_state))){
+    preloaded.set(String(r.object_ref),{key:r.physical_key,kind:String(r.kind),revision:Number(r.revision)})
+   }
+  }
+ }
+ const getAsset=(ref:string,kind:'node'|'accelerator')=>{
+  const a=preloaded.get(ref)
+  if(!a||a.kind!==kind)return die('benchmark_target_unavailable')
+  return a
+ }
+ const memberKeys=memberRefs.map(t=>getAsset(t,'node').key)
+ const deviceIds=allDevRefs.map(key=>getAsset(key,'accelerator').key)
  const argumentDigest=benchmarkDigest(frozen?validateBenchmarkTargetArguments(frozen,args):args)
  const rule:Omit<CoverageRule,'memberRefs'|'memberKeys'>={
   scopeKind:spec.scopeKind,benchmark:String(args.benchmark),parserVersion:spec.parserVersion,
@@ -89,7 +110,7 @@ function collectCells(d:ProfileTx,step:PersistedStep):Cell[]{
  }
  return spec.scopeKind==='group'?[{targetRef:intent.targetRef,rule:{...rule,memberRefs,memberKeys,...(deviceIds.length?{deviceIds}:{})}}]:
   memberRefs.map((targetRef,i)=>{
-   const cardKeys=intent.targets[i]!.deviceRefs.map(r=>asset(d,r,'accelerator').key)
+   const cardKeys=intent.targets[i]!.deviceRefs.map(r=>getAsset(r,'accelerator').key)
    return {targetRef,rule:{...rule,memberRefs:[targetRef],memberKeys:[memberKeys[i]!],...(cardKeys.length?{deviceIds:cardKeys}:{})}}
   })
 }

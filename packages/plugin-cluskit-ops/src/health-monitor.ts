@@ -3,7 +3,7 @@ import type {SQLOutputValue} from 'node:sqlite'
 import {currentAssistantIn,TaskControl,type OpsStore} from '@cluskit/plugin-ops-store'
 import {canonicalMcpJson} from '@cluskit/plugin-ops-mcp'
 import {checkGeneration,type NhcResult,type NhcService} from './nhc.ts'
-import type {Incidents} from './incidents.ts'
+import {aggregateFaultDomainIn,type Incidents} from './incidents.ts'
 type Store=Pick<OpsStore,'readTx'|'writeTx'|'controlPlane'>
 type Tx=Parameters<Parameters<Store['writeTx']>[0]>[0]
 type Row=Record<string,SQLOutputValue>
@@ -80,7 +80,7 @@ function input(q:HealthRuleInput,extra:readonly string[]=[]){
 function owner(d:Tx){return currentAssistantIn(d)??fail('health_owner_required')}
 function rule(d:Tx,ruleId:string){const r=d.prepare('SELECT * FROM health_rules WHERE rule_id=?').get(ruleId)??fail('health_rule_not_found');if(r.assistant_id!==owner(d).assistantId)fail('health_rule_scope_denied');return r}
 function target(d:Tx,ref:string){const a=d.prepare('SELECT kind,physical_key,lifecycle_state,display_name FROM ops_assets WHERE object_ref=?').get(ref)
- if(!a||a.kind!=='node'||typeof a.physical_key!=='string'||!a.physical_key||['pending_admission','pending_review','pending_identity','retired'].includes(String(a.lifecycle_state)))fail('health_target_not_eligible')
+ if(!a||!['node','pod','switch'].includes(String(a.kind))||(a.kind==='node'&&(typeof a.physical_key!=='string'||!a.physical_key))||['pending_admission','pending_review','pending_identity','retired'].includes(String(a.lifecycle_state)))fail('health_target_not_eligible')
  if(d.prepare("SELECT 1 FROM config_update_gates WHERE object_ref=? AND state IN ('awaiting_reboot','verifying')").get(ref))fail('config_reboot_verification_pending')
  return a!}
 function pinIn(d:Tx):HealthSourcePin|null{
@@ -126,7 +126,7 @@ export class HealthMonitor{
    const p=previewIn(d,q,pin);if(p.previewDigest!==q.previewDigest)fail('health_preview_stale')
    const now=this.now(),ruleId=q.ruleId??'health-rule:'+randomUUID(),assistant=owner(d)
    if(q.ruleId)d.prepare('UPDATE health_rules SET physical_key=?,source_pin_json=?,config_json=?,revision=revision+1,enabled=0,generation=?,next_due_at=NULL,updated_at=? WHERE rule_id=?').run(p.physicalKey,JSON.stringify(pin),JSON.stringify(p.config),q.expectedGeneration,now,ruleId)
-   else{if(Number(d.prepare('SELECT count(*) n FROM health_rules').get()!.n)>=32)fail('health_rule_limit');d.prepare('INSERT INTO health_rules VALUES(?,?,?,?,?,?,?,1,0,?,NULL,?,?)').run(ruleId,assistant.assistantId,q.targetRef,'nhc',p.physicalKey,JSON.stringify(pin),JSON.stringify(p.config),q.expectedGeneration,now,now)}
+   else{d.prepare('INSERT INTO health_rules VALUES(?,?,?,?,?,?,?,1,0,?,NULL,?,?)').run(ruleId,assistant.assistantId,q.targetRef,'nhc',p.physicalKey,JSON.stringify(pin),JSON.stringify(p.config),q.expectedGeneration,now,now)}
    this.#supersede(d,ruleId,now);const out=view(d,rule(d,ruleId));saveReceipt(d,q.requestKey,'save',digest,ruleId,out,now);return out
   })
  }
@@ -188,7 +188,7 @@ export class HealthMonitor{
    if(d.prepare('SELECT recovery_quarantine FROM runtime_state').get()!.recovery_quarantine!==0)return []
    if(!currentAssistantIn(d))return []
    const a=owner(d),now=this.now()
-   for(const r of d.prepare('SELECT * FROM health_rules WHERE assistant_id=? AND enabled=1 AND next_due_at<=? ORDER BY next_due_at LIMIT 4').all(a.assistantId,now)){
+   for(const r of d.prepare('SELECT * FROM health_rules WHERE assistant_id=? AND enabled=1 AND next_due_at<=? ORDER BY next_due_at LIMIT 64').all(a.assistantId,now)){
     try{
      this.#fence(d,r)
      const deferred=samplingDeferredIn(d,String(r.target_ref),String(r.physical_key))
@@ -198,9 +198,13 @@ export class HealthMonitor{
     const c=JSON.parse(String(r.config_json)) as HealthRuleConfig;d.prepare('UPDATE health_rules SET next_due_at=? WHERE rule_id=? AND revision=?').run(now+c.intervalMs,r.rule_id!,r.revision!)
    }
    return d.prepare(`SELECT o.* FROM health_occurrences o JOIN health_rules r USING(rule_id) WHERE r.assistant_id=? AND o.processed_at IS NULL
-    AND o.state IN('queued','submitted','unknown') ORDER BY CASE o.state WHEN 'queued' THEN 0 ELSE 1 END,o.last_lookup_at,o.created_at,o.occurrence_id LIMIT 4`).all(a.assistantId)
+    AND o.state IN('queued','submitted','unknown') ORDER BY CASE o.state WHEN 'queued' THEN 0 ELSE 1 END,o.last_lookup_at,o.created_at,o.occurrence_id LIMIT 64`).all(a.assistantId)
   })
-  for(const o of pending)await this.#sample(o)
+  let idx=0
+  const pool=Array.from({length:Math.min(16,pending.length)},async()=>{
+   while(idx<pending.length){const o=pending[idx++]!;await this.#sample(o)}
+  })
+  await Promise.allSettled(pool)
  }
  async #sample(o:Row){
   const snapshot=JSON.parse(String(o.rule_snapshot_json)) as Row
@@ -268,6 +272,25 @@ export class HealthMonitor{
    d.prepare('UPDATE health_episodes SET incident_cause_json=? WHERE episode_id=? AND incident_id IS NULL AND incident_cause_json IS NULL')
     .run(JSON.stringify({...cause,sensing:level,action:level==='off'?'observe_only':'remind_only',reminder:level==='observe',notify:level==='observe'?'gentle_reminder':null}),episodeId)
    return
+  }
+  // V2 Patch 2 (AC88): Fault-domain topology aggregation — collapse >= 3 unhealthy nodes under the same switch/rack/POD.
+  const now=this.now()
+  const parentDomains=d.prepare(`SELECT DISTINCT r.parent_ref FROM asset_topology_relations r
+   JOIN ops_assets a ON a.object_ref=r.parent_ref
+   WHERE r.child_ref=? AND a.kind IN ('switch','rack','pod')
+   ORDER BY CASE a.kind WHEN 'switch' THEN 0 WHEN 'rack' THEN 1 ELSE 2 END, r.parent_ref LIMIT 4`).all(r.target_ref!)
+  for(const parent of parentDomains){
+   const faultDomainRef=String(parent.parent_ref)
+   const siblingRows=d.prepare(`SELECT DISTINCT e2.target_ref FROM health_episodes e2
+    JOIN asset_topology_relations r2 ON r2.child_ref=e2.target_ref
+    WHERE r2.parent_ref=? AND e2.state='active' AND e2.last_sample_at>=?`).all(faultDomainRef,now-60_000)
+   const affectedRefs=[...new Set([String(r.target_ref),...siblingRows.map(x=>String(x.target_ref))])]
+   const agg=aggregateFaultDomainIn(d,{faultDomainRef,affectedRefs,windowMs:60_000,threshold:3,now})
+   if(agg){
+    d.prepare('UPDATE health_episodes SET incident_id=?,incident_cause_json=? WHERE episode_id=? AND incident_id IS NULL')
+     .run(agg.incidentId,JSON.stringify({...cause,faultDomainAggregated:true,faultDomainRef:agg.faultDomainRef,affectedNodeset:agg.affectedNodeset,memberCount:agg.memberCount,sensing:level==='legacy'?'auto_readonly':level}),episodeId)
+    return
+   }
   }
   const existing=d.prepare("SELECT i.incident_id,i.task_id FROM incidents i JOIN incident_qualification q USING(incident_id) WHERE i.target_ref=? AND i.status<>'closed' ORDER BY i.created_at LIMIT 1").get(r.target_ref!)
   let taskId=existing?.task_id as string|null??null,incidentId=existing?.incident_id as string|undefined

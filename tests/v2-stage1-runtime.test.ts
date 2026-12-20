@@ -119,7 +119,7 @@ describe('V2 Stage 1 router resilience and inline answers',()=>{
   expect(isIndependentNewGoal('帮我查 p1c9 为什么掉线')).toBe(true)
   expect(isIndependentNewGoal('继续执行')).toBe(false)
   expect(inlineAnswerQuestions('继续执行',[question])).toEqual([question])
-  expect(inlineAnswerQuestions('帮我查 p1c9 为什么掉线',[question])).toEqual([])
+  expect(inlineAnswerQuestions('帮我查 p1c9 为什么掉线',[question])).toEqual([question])
   expect(inlineAnswerQuestions('继续执行',[question,{taskId:'task-2',questionId:'q-2'}])).toEqual([])
   expect(inlineAnswerQuestions('继续执行',[question,{taskId:'task-2',questionId:'q-2'}],'task-1')).toEqual([question])
   const f=fixture(),task=f.accept('交付任务','交付任务'),claim=f.runtime.claimNext()!

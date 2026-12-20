@@ -1,7 +1,8 @@
 import {TaskFlowStore,type ConditionExpr,type TaskFlowNodeKind} from './task-flows.ts'
 export interface AssistantQuote {quoteTier:1|2;quoteMessageId?:string;quoteExcerpt?:string;questionId?:string;taskId?:string;connectionId?:string;clusterScope?:string;targetRefs?:string[]}
-import {discoveryDraftsIn,discoveryScope,discoveryTurn,draftDescription} from './discovery-drafts.ts'
-import {businessIntent,type BusinessIntent} from './business-intent.ts'
+import {discoveryDraftsIn,discoveryScope,discoveryTurn,draftDescription,resolveDiscoveryScope} from './discovery-drafts.ts'
+import {DISCOVERY_MAX_TARGETS} from './limits.ts'
+import {businessIntent,domainToTaskKind,type BusinessIntent} from './business-intent.ts'
 import {trustedProjectionSql} from './public-history.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {OpsDatabase,Row,Sql} from './db.ts'
@@ -34,7 +35,7 @@ export interface AssistantIntentDecision {
  kind:AssistantDecisionKind;quote:string;span?:{start:number;end:number};
  business?:BusinessIntent;benchmarkDraft?:true;questionId?:string;expectedVersion?:number;
  title?:string;reply?:string;taskId?:string;expectedRevision?:number;expectedControlRevision?:number;
- materialIds?:readonly string[];querySnapshotId?:string;controlIntent?:Intent;requirements?:string;
+ materialIds?:readonly string[];targets?:readonly string[];planFirst?:true;intakeKind?:'config_check'|'seed_capture'|'template_bind';benchmarkProfile?:string;readAttachment?:true;clusterScope?:string;querySnapshotId?:string;controlIntent?:Intent;requirements?:string;
  nodeKey?:string;dependsOn?:readonly string[];nodeKind?:'task'|'condition_branch'|'approval_gate';conditionExpr?:string
 }
 export interface AssistantFragment {proposal:AssistantIntentDecision;start:number;end:number}
@@ -53,15 +54,15 @@ export interface AssistantProjection {
  projectionId:string;sessionId:string;sourceSessionId?:string;messageId:string;content:string;kind:'input'|'reply';inputId:string|null;ownerCommandId?:string;createdAt:number
 }
 export type AssistantQueryResolverIn=(d:Sql,q:{sessionId:string;requestKey:string;snapshotId:string;referenceTaskId?:string;refresh?:boolean})=>{reply:string}
-export type BenchmarkIntakeIn=(d:Sql,q:{sessionId:string;inputId:string;quote:string})=>string|undefined
+export type BenchmarkIntakeIn=(d:Sql,q:{sessionId:string;inputId:string;quote:string;targets?:readonly string[];benchmarkProfile?:string})=>string|undefined
 // A unique open question may be answered inline only when the owner is plainly
 // answering it. A new standalone request must never be hijacked by that wait.
 export function isIndependentNewGoal(text:string){
  return /(?:帮我|帮忙|请|麻烦|给我)\s*(?:查|查看|查下|查一下|看|看看|看下|排查|诊断|分析|检查|发现|扫描|纳管|配置|修改|更新|重启|停止|取消|执行|创建|跑|压测|部署|修复|处理)|为什么|怎么回事|什么原因|怎么解决|怎么排查/u.test(text.trim())
 }
-export function inlineAnswerQuestions<T extends {taskId:string}>(text:string,questions:readonly T[],referenceTaskId?:string):T[]{
+export function inlineAnswerQuestions<T extends {taskId:string}>(_text:string,questions:readonly T[],referenceTaskId?:string):T[]{
  if(referenceTaskId)return questions.filter(q=>q.taskId===referenceTaskId)
- return questions.length===1&&!isIndependentNewGoal(text)?[...questions]:[]
+ return questions.length===1?[...questions]:[]
 }
 const digest=(v:string)=>createHash('sha256').update(v).digest('hex')
 const conditionKinds=['anomaly','healthy','has_failures','all_succeeded','field_equals'] as const
@@ -362,7 +363,7 @@ export class AssistantInbox {
     if(frozen&&frozen.request_key!==q.requestKey)throw Error('assistant_batch_conflict')
     const original=input(r),legacy=!entry.intents
     const terminalReference=Boolean(original.referenceTaskId&&(()=>{const row=d.prepare('SELECT status FROM tasks WHERE id=? AND '+assistantObjectScopeSql('task','id')).get(original.referenceTaskId,String(r.session_id));return row&&(row.status==='completed'||row.status==='cancelled')})())
-    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','querySnapshotId','controlIntent','requirements','business','benchmarkDraft','questionId','expectedVersion','nodeKey','dependsOn','nodeKind','conditionExpr'])
+    const allowed=new Set(['inputId','intents','kind','quote','span','title','reply','taskId','expectedRevision','expectedControlRevision','materialIds','targets','planFirst','intakeKind','benchmarkProfile','readAttachment','clusterScope','querySnapshotId','controlIntent','requirements','business','benchmarkDraft','questionId','expectedVersion','nodeKey','dependsOn','nodeKind','conditionExpr'])
     if(Object.keys(entry).some(k=>!allowed.has(k)))throw Error('invalid_assistant_decision')
     if(entry.intents&&Object.keys(entry).some(k=>k!=='inputId'&&k!=='intents'))throw Error('invalid_assistant_decision')
     const proposals:readonly AssistantIntentDecision[]=entry.intents??[{...entry,quote:original.content}]
@@ -389,7 +390,7 @@ export class AssistantInbox {
     if(original.referenceTaskId&&(choice.kind==='accept'||choice.taskId!==undefined&&choice.taskId!==original.referenceTaskId)&&!terminalReference)throw Error('assistant_reference_mismatch')
     if(choice.kind==='reply'){
      if(Object.keys(choice).some(k=>!['inputId','kind','quote','span','reply'].includes(k)))throw Error('invalid_assistant_decision')
-     bounded(choice.reply,16*1024)
+     bounded(choice.reply,256*1024)
     }
     if(choice.kind==='chat'){
      if(Object.keys(choice).some(k=>!['inputId','kind','quote','span'].includes(k)))throw Error('invalid_assistant_decision')
@@ -434,14 +435,15 @@ export class AssistantInbox {
      if(!owners.length||owners.some(o=>o.state!=='released'&&o.state!=='handback'))throw Error('assistant_intent_not_handed_back')
     }
     if(['answer','accept','attach','control','revise'].includes(choice.kind)&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=? UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id) SELECT 1 FROM ancestors a JOIN source_input_origins o ON o.input_id=a.input_id LIMIT 1`).get(actualId))throw Error('source_observation_not_mandate')
-    if(choice.reply!==undefined)bounded(choice.reply,16*1024)
+    if(choice.reply!==undefined)bounded(choice.reply,256*1024)
     if((choice.kind==='accept'||choice.kind==='attach')&&d.prepare(`WITH RECURSIVE ancestors(input_id,parent_input_id) AS (
      SELECT input_id,parent_input_id FROM assistant_inputs WHERE input_id=? UNION ALL SELECT i.input_id,i.parent_input_id FROM assistant_inputs i JOIN ancestors a ON i.input_id=a.parent_input_id)
      SELECT 1 FROM ancestors a JOIN assistant_input_ownership o ON o.input_id=a.input_id JOIN tasks t ON t.id=o.task_id
      WHERE o.state='released' AND o.release_reason='task_ended' AND t.status='cancelled' AND t.control_intent='stop' LIMIT 1`).get(actualId))throw Error('assistant_stopped_input_requires_new_event')
     let taskId:string|undefined
     let reply=choice.reply,revision:number|undefined,controlRevision:number|undefined
-    const turn=!batch&&legacy&&q.requestKey==='discovery-draft:'+actualId&&choice.kind==='reply'&&
+    const discoveryDraftEligible=!batch&&legacy&&q.requestKey==='discovery-draft:'+actualId&&choice.kind==='reply'
+    const turn=discoveryDraftEligible&&
      !original.parentInputId&&!original.referenceTaskId&&!original.taskId&&!materialIds.length&&
      d.prepare(`SELECT 1 FROM assistant_triggers tr JOIN assistant_sources s USING(source_id)
       WHERE tr.trigger_id=? AND s.source_id=? AND s.enabled=1 AND s.kind='owner_ui' AND s.actor='owner'`).get(original.triggerId,'assistant:'+q.sessionId)?discoveryTurn(original.content):undefined
@@ -452,15 +454,28 @@ export class AssistantInbox {
       AND t.status NOT IN ('completed','cancelled') AND t.id<>? LIMIT 1`).get(q.sessionId,drafts[0]?.id??'')
      const selected=matches.length===1&&!otherOpen?matches[0]:undefined
      if(turn==='create'){
-      const body=JSON.stringify({oneTimeDraft:true,business:{domain:'discovery',intent:'prepare',workMode:'draft'},requirements:original.content,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:[]})
-      taskId=randomUUID()
-      d.prepare(`INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at)
-       VALUES(?,?,'general',?,?,'waiting_user','input_required',?,?)`).run(taskId,q.sessionId,'一次性资产发现 '+scope.pods.join('、'),original.content,now,now)
-      stampAssistantObjectIn(d,'task',taskId,assertAssistantDisplayIn(d,q.sessionId).assistantId)
-      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
-      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
-      choice={kind:'accept',quote:original.content}
-      reply=draftDescription(original.content)
+      const reusableDiscovery=d.prepare(`SELECT t.id,t.revision,t.control_revision FROM tasks t
+       JOIN discovery_scan_leases l ON (l.plan_id='once:'||t.id OR instr(l.request_key,t.id)>0)
+       JOIN discovery_candidates c ON c.batch_id=l.lease_id AND c.status IN ('ready','conflict')
+       WHERE ${assistantObjectScopeSql('task','t.id')} AND t.task_kind='discovery' AND t.status IN ('waiting_user','active')
+       GROUP BY t.id ORDER BY l.settled_at DESC,t.updated_at DESC LIMIT 1`).get(r.session_id!)
+      if(reusableDiscovery){
+       taskId=String(reusableDiscovery.id)
+       d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,taskId)
+       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+       choice={kind:'accept',quote:original.content}
+       reply=reply??'已复用现有发现批次，请核对纳管确认卡完成入库。'
+      }else{
+       const body=JSON.stringify({oneTimeDraft:true,business:{domain:'discovery',intent:'prepare',workMode:'draft'},requirements:original.content,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:[]})
+       taskId=randomUUID()
+       d.prepare(`INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at)
+        VALUES(?,?,'discovery',?,?,'waiting_user','input_required',?,?)`).run(taskId,q.sessionId,'一次性资产发现 '+scope.pods.join('、'),original.content,now,now)
+       stampAssistantObjectIn(d,'task',taskId,assertAssistantDisplayIn(d,q.sessionId).assistantId)
+       d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+       own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+       choice={kind:'accept',quote:original.content}
+       reply=draftDescription(original.content)
+      }
      }else if(!selected){
       reply='请指定要处理的发现事项：'+drafts.slice(0,8).map(t=>draftDescription(t.requirements)).join('；')
      }else{
@@ -489,7 +504,9 @@ export class AssistantInbox {
      const source=d.prepare("SELECT s.kind,s.actor FROM assistant_sources s JOIN assistant_triggers t ON t.source_id=s.source_id WHERE t.trigger_id=?").get(r.trigger_id!)
      if(source?.kind!=='owner_ui'||source.actor!=='owner')throw Error('action_owner_input_required')
      const sessionId=assertLogicalSourceIn(d,q.sessionId).displaySessionId
-     taskId=benchmarkIntake(d,{sessionId,inputId:actualId,quote:choice.quote})
+     const bTargets=Array.isArray(choice.targets)?choice.targets.map(t=>String(t).trim()).filter(Boolean):undefined
+     const bProfile=typeof choice.benchmarkProfile==='string'&&choice.benchmarkProfile.trim()?choice.benchmarkProfile.trim():undefined
+     taskId=benchmarkIntake(d,{sessionId,inputId:actualId,quote:choice.quote,...(bTargets?.length?{targets:bTargets}:{}),...(bProfile?{benchmarkProfile:bProfile}:{})})
      if(taskId){
       const task=d.prepare("SELECT * FROM tasks WHERE id=? AND session_id=? AND task_kind='benchmark' AND status='waiting_user'").get(taskId,sessionId)
       if(!task)throw Error('invalid_benchmark_intake')
@@ -501,17 +518,54 @@ export class AssistantInbox {
       reply='请明确一个节点或 POD 名称，以及一个已发布的基准方案名称。尚未创建任务或下发作业。'
      }
     }else if(choice.kind==='accept'){
-     const title=bounded(choice.title,512),body=JSON.stringify({business,requirements:choice.quote,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
-     taskId=randomUUID()
-     const completionPolicy=taskCompletionPolicy({business:business??null,title,requirements:choice.quote,taskKind:'general'})
-     const hasCompletionPolicy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completion_policy')
-     if(hasCompletionPolicy)d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,completion_policy,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?,?)").run(taskId,r.session_id!,title,choice.quote,completionPolicy,now,now)
-     else d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,'general',?,?,'active','queued',?,?)").run(taskId,r.session_id!,title,choice.quote,now,now)
-     stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
-     d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
-     own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
-     enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
-     if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
+     const title=bounded(choice.title,512)
+     const resolvedKind=domainToTaskKind(business?.domain)
+     const targets=Array.isArray(choice.targets)?choice.targets.map(t=>String(t).trim()).filter(Boolean):undefined
+     if(targets&&targets.length>DISCOVERY_MAX_TARGETS)throw Error('invalid_assistant_decision')
+     const contractMeta={
+      ...(targets?.length?{targets}:{}),
+      ...(choice.planFirst===true?{planFirst:true}:{}),
+      ...(choice.intakeKind!==undefined?{intakeKind:choice.intakeKind}:{}),
+      ...(choice.readAttachment===true?{readAttachment:true}:{}),
+      ...(typeof choice.clusterScope==='string'&&choice.clusterScope.trim()?{clusterScope:choice.clusterScope.trim()}:{}),
+      ...(typeof choice.benchmarkProfile==='string'&&choice.benchmarkProfile.trim()?{benchmarkProfile:choice.benchmarkProfile.trim()}:{}),
+     }
+     // V2 Patch 2 (AC91): Reuse existing unexpired discovery task with pending candidates (single-task 2-stage loop, zero rescan).
+     const reusableDiscovery=resolvedKind==='discovery'?d.prepare(`SELECT t.id,t.revision,t.control_revision FROM tasks t
+      JOIN discovery_scan_leases l ON (l.plan_id='once:'||t.id OR instr(l.request_key,t.id)>0)
+      JOIN discovery_candidates c ON c.batch_id=l.lease_id AND c.status IN ('ready','conflict')
+      WHERE ${assistantObjectScopeSql('task','t.id')} AND t.task_kind='discovery' AND t.status IN ('waiting_user','active')
+      GROUP BY t.id ORDER BY l.settled_at DESC,t.updated_at DESC LIMIT 1`).get(r.session_id!):undefined
+     if(reusableDiscovery){
+      taskId=String(reusableDiscovery.id)
+      d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,taskId)
+      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      reply=reply??'已复用现有发现批次，请核对纳管确认卡完成入库。'
+     }else if(resolvedKind==='discovery'){
+      const body=JSON.stringify({oneTimeDraft:true,business:business??{domain:'discovery',intent:'prepare',workMode:'draft'},requirements:choice.quote,...contractMeta,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
+      taskId=randomUUID()
+      const completionPolicy=taskCompletionPolicy({business:business??null,title,requirements:choice.quote,taskKind:resolvedKind})
+      const hasCompletionPolicy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completion_policy')
+      if(hasCompletionPolicy)d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,completion_policy,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,completionPolicy,now,now)
+      else d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,now,now)
+      stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
+      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
+      if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
+     }else{
+      const body=JSON.stringify({oneTimeDraft:false,business,requirements:choice.quote,...contractMeta,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
+      taskId=randomUUID()
+      const completionPolicy=taskCompletionPolicy({business:business??null,title,requirements:choice.quote,taskKind:resolvedKind})
+      const hasCompletionPolicy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completion_policy')
+      if(hasCompletionPolicy)d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,completion_policy,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,completionPolicy,now,now)
+      else d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,now,now)
+      stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
+      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
+      if(choice.reply!==undefined||(batch&&q.decisions.length>1)||batch&&ranges.length>1)reply='已创建任务，等待处理。'
+     }
     }else if(choice.kind==='attach'){
      const t=target(d,q.sessionId,choice.taskId!,choice.expectedRevision,choice.expectedControlRevision)
      if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')
@@ -573,7 +627,7 @@ export class AssistantInbox {
     }else if(choice.kind==='chat'){
      const policy=d.prepare("SELECT mode,router_model_ref,worker_model_ref,revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()
       ??d.prepare('SELECT mode,router_model_ref,worker_model_ref,revision FROM model_routing_policies WHERE is_active_assistant=1').get()
-     const modelRef=policy?.mode==='deterministic_only'?null:policy?.mode==='single_model'?policy.worker_model_ref:(policy?.worker_model_ref??policy?.router_model_ref)
+     const modelRef=policy?.mode==='single_model'?policy.worker_model_ref:(policy?.worker_model_ref??policy?.router_model_ref)
      if(typeof modelRef!=='string'||!modelRef)throw Error('ops_model_policy_not_enabled')
      const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
      const cutoff=d.prepare('SELECT rowid FROM assistant_triggers WHERE trigger_id=?').get(r.trigger_id!)?.rowid??Number.MAX_SAFE_INTEGER
@@ -617,7 +671,7 @@ export class AssistantInbox {
       snapshot=this.queryResolver(d,{sessionId:q.sessionId,requestKey:q.requestKey,snapshotId:choice.querySnapshotId,refresh:true,...original.referenceTaskId?{referenceTaskId:original.referenceTaskId}:{}})
      }
      if(choice.reply!==undefined&&choice.reply!==snapshot.reply)throw Error('assistant_query_reply_mismatch')
-     reply=bounded(snapshot.reply,16*1024)
+     reply=bounded(snapshot.reply,256*1024)
     }
     if(!['accept','attach','revise','unavailable'].includes(choice.kind))d.prepare("UPDATE assistant_inputs SET state='handled',updated_at=? WHERE input_id=?").run(now,actualId)
     // An unavailable decision only records deferral. Neither an error nor a
@@ -886,7 +940,7 @@ export class AssistantInbox {
   })
  }
  completeChatJob(jobId:string,generation:number,replyText:string):boolean{
-  requireKey(jobId);bounded(replyText,16*1024)
+  requireKey(jobId);bounded(replyText,256*1024)
   return this.db.writeTx(d=>{
    live(d)
    const row=d.prepare("SELECT * FROM assistant_chat_jobs WHERE job_id=? AND state='running' AND generation=?").get(jobId,generation)

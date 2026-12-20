@@ -131,9 +131,9 @@ export class ConfigurationDrainQueue {
    WHERE draft_receipt_key=? AND object_ref=? AND read_kind='drain' AND generation=? AND scope_digest=?
     AND recorded_at<=? AND observed_at=(SELECT max(observed_at) FROM configuration_change_reads WHERE draft_receipt_key=?
       AND object_ref=? AND read_kind='drain' AND generation=? AND scope_digest=? AND recorded_at<=?)
-   ORDER BY recorded_at DESC,read_id LIMIT 17`)
+   ORDER BY recorded_at DESC,read_id LIMIT 16385`)
    .all(receiptKey,object.objectRef,object.generation,scopeDigest,cutoff,receiptKey,object.objectRef,object.generation,scopeDigest,cutoff)
-  if(!rows.length||rows.length>16)throw Error('configuration_change_current_drain_required')
+  if(!rows.length||rows.length>16_384)throw Error('configuration_change_current_drain_required')
   // A failed scheduler read has no observation row. Keep the positive receipt as
   // history, but require an observation strictly newer than the failed read;
   // retrying against a stale scheduler cache cannot restore eligibility.
@@ -248,7 +248,7 @@ export class ConfigurationDrainQueue {
  async #consume(reader:ServingReadSources){
   const work=this.store.readTx(tx=>tx.prepare(`SELECT o.id,o.payload_json FROM ops_outbox o
    WHERE o.id GLOB 'configuration-drain:*' AND o.settled_at IS NULL AND o.due_at<=?
-    AND EXISTS(${liveDraft}json_extract(o.payload_json,'$.receiptKey')) ORDER BY o.due_at,o.id LIMIT 4`).all(this.now()))
+    AND EXISTS(${liveDraft}json_extract(o.payload_json,'$.receiptKey')) ORDER BY o.due_at,o.id LIMIT 64`).all(this.now()))
   for(const item of work){
    if(this.#shutdown.signal.aborted)return
    const pending=JSON.parse(String(item.payload_json)) as Pending,q=pending.request

@@ -1,0 +1,304 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2180 1240" width="2180" height="1240">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2180" height="1240" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 27 设置中心「备份与恢复」重构（系统原生保存/选择框 · 在线热导出 · 一键导入恢复）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">彻底替代旧版“手填绝对路径 + 退出应用跑终端命令”；同时修复「每日 0...」截断问题，适配 Desktop App 与 Web 双端</text>
+
+  <!-- ==================== PANEL 1 (LEFT · 680px REAL WIDTH): TAB 5 BACKUP & RESTORE ==================== -->
+  <rect x="28" y="88" width="680" height="1054" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+
+  <!-- Natural-width compact SegmentedTabs (S6: NOT stretched 100%) -->
+  <rect x="46" y="104" width="468" height="32" rx="8" fill="#F1F5F9"/>
+  <text x="103" y="124" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">MCP 与能力开放</text>
+  <text x="196" y="124" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">基线与模板</text>
+  <text x="278" y="124" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">模型与并发</text>
+  <text x="358" y="124" text-anchor="middle" class="sans" font-size="10.5" fill="#64748B">Skill 管理</text>
+  <rect x="404" y="108" width="106" height="24" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="457" y="124" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#0F1115">备份与恢复</text>
+
+  <line x1="28" y1="150" x2="708" y2="150" stroke="#E5E7EB"/>
+
+  <!-- Card 1: One-click Export & Import -->
+  <rect x="46" y="168" width="644" height="178" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="64" y="196" class="sans" font-size="12" font-weight="700" fill="#0F1115">1. 一键备份与恢复</text>
+  <rect x="194" y="182" width="128" height="20" rx="10" fill="#DCFCE7"/>
+  <text x="258" y="196" text-anchor="middle" class="sans" font-size="8.8" font-weight="600" fill="#15803D">运行正常 · Generation 1</text>
+
+  <text x="64" y="222" class="sans" font-size="9.5" fill="#475569">含 UModel、TaskFlow、模板、Skill 与记忆；自动脱敏，不导出明文凭据。</text>
+  <text x="64" y="240" class="sans" font-size="9" fill="#64748B">在线热快照（SQLite VACUUM INTO），无需退出应用或手敲终端命令。</text>
+
+  <!-- Right-aligned action buttons (S1) -->
+  <rect x="424" y="256" width="120" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="484" y="275" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#0F1115">导入备份恢复…</text>
+  <rect x="552" y="256" width="120" height="30" rx="7" fill="#0F1115"/>
+  <text x="612" y="275" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">立即导出备份…</text>
+
+  <!-- Recent export receipt strip -->
+  <rect x="64" y="298" width="608" height="34" rx="7" fill="#F0FDF4" stroke="#86EFAC"/>
+  <text x="78" y="319" class="mono" font-size="8.8" fill="#166534">✓ 已导出 cluskit-backup-20261220-1215.tar.gz (3.9 MB · SHA256 ok)</text>
+  <text x="568" y="319" text-anchor="end" class="sans" font-size="8.5" font-weight="600" fill="#1D4ED8">在访达中显示</text>
+  <text x="658" y="319" text-anchor="end" class="sans" font-size="8.5" font-weight="600" fill="#1D4ED8">复制路径</text>
+
+  <!-- Card 2: Scheduled auto-backups (FIXED "每日 03:00" truncation!) -->
+  <rect x="46" y="362" width="644" height="218" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="64" y="390" class="sans" font-size="12" font-weight="700" fill="#0F1115">2. 定期自动备份</text>
+  <text x="176" y="390" class="sans" font-size="9" fill="#64748B">保留最近 7 份本机快照 · ~/.dsh/cluskit/backups/</text>
+  <!-- Fixed wide select (124px) showing full "每日 03:00 ▾" -->
+  <rect x="498" y="372" width="124" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="512" y="389" class="sans" font-size="9.5" fill="#0F1115">每日 03:00</text>
+  <text x="610" y="389" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+  <!-- Toggle switch -->
+  <rect x="632" y="375" width="40" height="20" rx="10" fill="#0F1115"/>
+  <circle cx="662" cy="385" r="7" fill="#FFFFFF"/>
+
+  <line x1="64" y1="410" x2="672" y2="410" stroke="#F1F5F9"/>
+
+  <!-- Snapshot list -->
+  <rect x="64" y="422" width="608" height="142" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="64" y="422" width="608" height="24" rx="7" fill="#F1F5F9"/>
+  <text x="78" y="438" class="sans" font-size="8.5" font-weight="700" fill="#475569">快照文件</text>
+  <text x="380" y="438" class="sans" font-size="8.5" font-weight="700" fill="#475569">大小 / 校验</text>
+  <text x="656" y="438" text-anchor="end" class="sans" font-size="8.5" font-weight="700" fill="#475569">操作</text>
+
+  <text x="78" y="468" class="mono" font-size="9" fill="#0F1115">cluskit-auto-20261220-0300.tar.gz</text>
+  <text x="380" y="468" class="mono" font-size="8.5" fill="#15803D">3.9 MB · ✓</text>
+  <text x="656" y="468" text-anchor="end" class="sans" font-size="8.8" fill="#1D4ED8">下载  ·  恢复  ·  <tspan fill="#DC2626">删除</tspan></text>
+  <line x1="78" y1="482" x2="656" y2="482" stroke="#E2E8F0"/>
+
+  <text x="78" y="504" class="mono" font-size="9" fill="#0F1115">cluskit-auto-20261219-0300.tar.gz</text>
+  <text x="380" y="504" class="mono" font-size="8.5" fill="#15803D">3.7 MB · ✓</text>
+  <text x="656" y="504" text-anchor="end" class="sans" font-size="8.8" fill="#1D4ED8">下载  ·  恢复  ·  <tspan fill="#DC2626">删除</tspan></text>
+  <line x1="78" y1="518" x2="656" y2="518" stroke="#E2E8F0"/>
+
+  <text x="78" y="542" class="mono" font-size="9" fill="#64748B">cluskit-auto-20261218-0300.tar.gz</text>
+  <text x="380" y="542" class="mono" font-size="8.5" fill="#15803D">3.6 MB · ✓</text>
+  <text x="656" y="542" text-anchor="end" class="sans" font-size="8.8" fill="#1D4ED8">下载  ·  恢复  ·  <tspan fill="#DC2626">删除</tspan></text>
+
+  <!-- Card 3: Quarantine banner preview -->
+  <rect x="46" y="596" width="644" height="74" rx="10" fill="#FFFBEB" stroke="#F59E0B"/>
+  <text x="64" y="622" class="sans" font-size="10.5" font-weight="700" fill="#92400E">3. 安全观察态（仅恢复后出现）</text>
+  <text x="64" y="644" class="sans" font-size="9" fill="#78350F">已自动暂停定时巡检与远端写入，核对未决作业锁与 MCP 凭据后即可解除。</text>
+  <rect x="548" y="619" width="124" height="28" rx="6" fill="#0F1115"/>
+  <text x="610" y="637" text-anchor="middle" class="sans" font-size="9.2" font-weight="600" fill="#FFFFFF">核对并解除隔离</text>
+
+  <!-- Card 4: Dangerous Reset -->
+  <rect x="46" y="686" width="644" height="366" rx="10" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>
+  <rect x="46" y="686" width="644" height="40" rx="10" fill="#FEF2F2"/>
+  <line x1="46" y1="726" x2="690" y2="726" stroke="#FECACA"/>
+  <text x="64" y="711" class="sans" font-size="11.5" font-weight="700" fill="#991B1B">4. 危险操作：重置本地运维数据</text>
+  <rect x="268" y="696" width="124" height="20" rx="10" fill="#FEE2E2"/>
+  <text x="330" y="710" text-anchor="middle" class="sans" font-size="8.2" font-weight="600" fill="#DC2626">默认全选 · 可按需保留</text>
+  <text x="64" y="748" class="sans" font-size="9" fill="#64748B">不影响 DSH 原生账号、普通会话及远端集群设备。</text>
+
+  <!-- Preset pills -->
+  <text x="64" y="776" class="sans" font-size="9.5" font-weight="600" fill="#334155">选择重置范围（已选 5 / 5）</text>
+  <rect x="400" y="760" width="54" height="22" rx="5" fill="#EEF4FF" stroke="#93C5FD"/><text x="427" y="774" text-anchor="middle" class="sans" font-size="8.5" font-weight="600" fill="#1D4ED8">全选</text>
+  <rect x="460" y="760" width="108" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="514" y="774" text-anchor="middle" class="sans" font-size="8.5" fill="#334155">保留 MCP 与策略</text>
+  <rect x="574" y="760" width="98" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="623" y="774" text-anchor="middle" class="sans" font-size="8.5" fill="#334155">仅清会话与轨迹</text>
+
+  <!-- 5 Checkboxes -->
+  <rect x="64" y="794" width="608" height="198" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="80" y="822" class="sans" font-size="9.8" font-weight="600" fill="#0F1115">☑ 会话、任务与执行轨迹</text><text x="656" y="822" text-anchor="end" class="mono" font-size="8.3" fill="#64748B">会话 12 · 任务 18 · 轨迹 412</text>
+  <line x1="80" y1="836" x2="656" y2="836" stroke="#E2E8F0"/>
+  <text x="80" y="860" class="sans" font-size="9.8" font-weight="600" fill="#0F1115">☑ 集群资产台账与业务记录</text><text x="656" y="860" text-anchor="end" class="mono" font-size="8.3" fill="#64748B">资产 30 · 压测 14 · 故障 2</text>
+  <line x1="80" y1="874" x2="656" y2="874" stroke="#E2E8F0"/>
+  <text x="80" y="898" class="sans" font-size="9.8" font-weight="600" fill="#0F1115">☑ 模板、Skill 与经验记忆</text><text x="656" y="898" text-anchor="end" class="mono" font-size="8.3" fill="#64748B">模板 4 · Skill 6 · 记忆 9</text>
+  <line x1="80" y1="912" x2="656" y2="912" stroke="#E2E8F0"/>
+  <text x="80" y="936" class="sans" font-size="9.8" font-weight="600" fill="#0F1115">☑ MCP 服务与连接凭据</text><text x="656" y="936" text-anchor="end" class="mono" font-size="8.3" fill="#64748B">MCP 2 个 · 含加密密钥</text>
+  <line x1="80" y1="950" x2="656" y2="950" stroke="#E2E8F0"/>
+  <text x="80" y="974" class="sans" font-size="9.8" font-weight="600" fill="#0F1115">☑ 模型策略与运行偏好</text><text x="656" y="974" text-anchor="end" class="mono" font-size="8.3" fill="#64748B">策略 1 份 · 定时 2 项</text>
+
+  <rect x="530" y="1008" width="142" height="30" rx="7" fill="#DC2626"/>
+  <text x="601" y="1027" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">重置所选数据域…</text>
+
+  <!-- Collapsed Advanced CLI Disclosure -->
+  <rect x="46" y="1068" width="644" height="50" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="64" y="1097" class="sans" font-size="9.5" font-weight="600" fill="#475569">▸ 高级：离线维护 CLI 命令</text>
+  <text x="672" y="1097" text-anchor="end" class="sans" font-size="8.5" fill="#94A3B8">仅排障 / 超大库迁移使用（默认折叠）</text>
+
+  <!-- ==================== DASHED CONNECTORS FROM CARD 1 BUTTONS ==================== -->
+  <path d="M 672 271 L 728 271 L 728 184 L 748 184" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <circle cx="672" cy="271" r="3" fill="#2563EB"/>
+  <path d="M 484 286 L 484 294 L 720 294 L 720 656 L 748 656" fill="none" stroke="#0F1115" stroke-width="1.4" stroke-dasharray="4 3"/>
+  <circle cx="484" cy="286" r="3" fill="#0F1115"/>
+
+  <!-- ==================== PANEL 2 (TOP RIGHT · 740px): EXPORT FLOW (DESKTOP + WEB) ==================== -->
+  <rect x="748" y="88" width="740" height="444" rx="14" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.4" filter="url(#cardShadow)"/>
+  <rect x="748" y="88" width="740" height="42" rx="14" fill="#EEF4FF"/>
+  <line x1="748" y1="130" x2="1488" y2="130" stroke="#BFDBFE"/>
+  <text x="768" y="114" class="sans" font-size="13" font-weight="700" fill="#1D4ED8">导出流程（点击「立即导出备份…」直接触发 · 零路径输入）</text>
+
+  <!-- 2A: Desktop OS Native Save Panel -->
+  <text x="768" y="156" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">2A. Desktop App（直接弹系统原生保存框 NSSavePanel）</text>
+  <rect x="768" y="168" width="420" height="202" rx="10" fill="#F1F5F9" stroke="#94A3B8" filter="url(#cardShadow)"/>
+  <!-- macOS traffic lights -->
+  <circle cx="786" cy="184" r="4.5" fill="#EF4444"/><circle cx="800" cy="184" r="4.5" fill="#F59E0B"/><circle cx="814" cy="184" r="4.5" fill="#22C55E"/>
+  <text x="978" y="188" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#334155">导出 Cluskit 备份</text>
+  <line x1="768" y1="198" x2="1188" y2="198" stroke="#CBD5E1"/>
+
+  <text x="818" y="226" text-anchor="end" class="sans" font-size="9.2" fill="#334155">存储为：</text>
+  <rect x="826" y="211" width="336" height="24" rx="5" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.2"/>
+  <text x="836" y="227" class="mono" font-size="8.6" fill="#0F1115">cluskit-backup-20261220-1215.tar.gz</text>
+
+  <text x="818" y="262" text-anchor="end" class="sans" font-size="9.2" fill="#334155">位置：</text>
+  <rect x="826" y="247" width="336" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="836" y="263" class="sans" font-size="9" fill="#0F1115">📁 Downloads</text>
+  <text x="1152" y="263" text-anchor="end" class="sans" font-size="9" fill="#64748B">▾</text>
+
+  <text x="818" y="298" text-anchor="end" class="sans" font-size="9.2" fill="#334155">格式：</text>
+  <rect x="826" y="283" width="336" height="24" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="836" y="299" class="sans" font-size="8.8" fill="#475569">Cluskit 脱敏备份包（.tar.gz · manifest v3）</text>
+
+  <rect x="1032" y="328" width="60" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1062" y="345" text-anchor="middle" class="sans" font-size="9.2" fill="#334155">取消</text>
+  <rect x="1100" y="328" width="62" height="26" rx="6" fill="#2563EB"/><text x="1131" y="345" text-anchor="middle" class="sans" font-size="9.2" font-weight="600" fill="#FFFFFF">存储</text>
+
+  <!-- 2B: Progress & Web Download -->
+  <text x="1208" y="156" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">2B. Web 模式（直下）</text>
+  <rect x="1208" y="168" width="260" height="202" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="1224" y="186" width="228" height="72" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1238" y="208" class="sans" font-size="9.2" font-weight="700" fill="#0F1115">↓ 浏览器下载栏</text>
+  <text x="1238" y="228" class="mono" font-size="8" fill="#1D4ED8">cluskit-backup-2026…</text>
+  <rect x="1238" y="238" width="198" height="6" rx="3" fill="#E2E8F0"/>
+  <rect x="1238" y="238" width="160" height="6" rx="3" fill="#2563EB"/>
+
+  <text x="1224" y="286" class="sans" font-size="8.6" fill="#334155">• 支持 File System Access 时弹</text>
+  <text x="1232" y="302" class="mono" font-size="8" fill="#475569">showSaveFilePicker()</text>
+  <text x="1224" y="324" class="sans" font-size="8.6" fill="#334155">• 其他浏览器直接流式下载</text>
+  <text x="1232" y="340" class="mono" font-size="8" fill="#475569">GET /backup/export (.tar.gz)</text>
+
+  <!-- Inline Progress Strip across Panel 2 -->
+  <rect x="768" y="388" width="700" height="122" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="786" y="414" class="sans" font-size="10" font-weight="700" fill="#0F1115">导出执行态（点击「存储」后在卡片内即时显示，不跳转不阻塞）</text>
+  <rect x="786" y="430" width="664" height="8" rx="4" fill="#E2E8F0"/>
+  <rect x="786" y="430" width="490" height="8" rx="4" fill="#16A34A"/>
+  <text x="786" y="458" class="mono" font-size="8.6" fill="#15803D">1. VACUUM INTO 热快照 ✓   2. 剔除明文凭据与易失回执 ✓   3. 计算 SHA-256 并打包 .tar.gz（74%）…</text>
+  <text x="786" y="486" class="sans" font-size="8.5" fill="#64748B">完成后自动切换为 Card 1 绿色回执条：[在访达中显示] [复制路径]；异常时保留明确原因并支持一键重试。</text>
+
+  <!-- ==================== PANEL 3 (BOTTOM RIGHT · 740px): IMPORT & RESTORE MODAL ==================== -->
+  <rect x="748" y="556" width="740" height="586" rx="14" fill="#FFFFFF" stroke="#0F1115" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="748" y="556" width="740" height="44" rx="14" fill="#0F1115"/>
+  <text x="768" y="584" class="sans" font-size="13" font-weight="700" fill="#FFFFFF">导入恢复流程（系统文件选择框 → 核验预览弹窗 → 确认恢复）</text>
+
+  <!-- Step 1: OS File Picker mini bar -->
+  <rect x="768" y="616" width="700" height="52" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="786" y="646" class="sans" font-size="9.5" font-weight="700" fill="#0F1115">步骤 1：</text>
+  <rect x="838" y="629" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="947" y="646" text-anchor="middle" class="sans" font-size="8.8" fill="#334155">Desktop: 系统 NSOpenPanel 选包</text>
+  <text x="1072" y="646" class="sans" font-size="9.5" fill="#94A3B8">/</text>
+  <rect x="1088" y="629" width="218" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1197" y="646" text-anchor="middle" class="sans" font-size="8.8" fill="#334155">Web: input[type=file] 上传/拖入</text>
+  <text x="1450" y="646" text-anchor="end" class="sans" font-size="8.5" fill="#15803D">支持 .tar.gz / 旧备份目录</text>
+
+  <!-- Step 2: Validation & Confirm Modal -->
+  <rect x="768" y="684" width="700" height="436" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="768" y="684" width="700" height="42" rx="12" fill="#F8FAFC"/>
+  <line x1="768" y1="726" x2="1468" y2="726" stroke="#E2E8F0"/>
+  <text x="788" y="710" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">步骤 2 · 弹窗：备份包核验与恢复确认</text>
+  <text x="1446" y="710" text-anchor="end" class="sans" font-size="12" fill="#64748B">✕</text>
+
+  <!-- File summary -->
+  <rect x="788" y="742" width="660" height="58" rx="8" fill="#F0FDF4" stroke="#86EFAC"/>
+  <text x="804" y="766" class="mono" font-size="10" font-weight="700" fill="#14532D">cluskit-backup-20261220-1215.tar.gz</text>
+  <rect x="1352" y="751" width="80" height="20" rx="10" fill="#DCFCE7"/>
+  <text x="1392" y="765" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#15803D">SHA256 通过</text>
+  <text x="804" y="786" class="mono" font-size="8.5" fill="#166534">3.9 MB · manifest v3 · Generation 1 · 导出时间 2026-12-20 12:15</text>
+
+  <!-- Stats Grid -->
+  <text x="788" y="826" class="sans" font-size="9.5" font-weight="700" fill="#334155">包内数据预览（即将导入以下对象）：</text>
+  <rect x="788" y="838" width="124" height="58" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="850" y="858" text-anchor="middle" class="sans" font-size="8.5" fill="#64748B">MCP 服务</text>
+  <text x="850" y="882" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#0F1115">2 个</text>
+
+  <rect x="922" y="838" width="124" height="58" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="984" y="858" text-anchor="middle" class="sans" font-size="8.5" fill="#64748B">基线与模板</text>
+  <text x="984" y="882" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#0F1115">4 份</text>
+
+  <rect x="1056" y="838" width="124" height="58" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1118" y="858" text-anchor="middle" class="sans" font-size="8.5" fill="#64748B">Skill 与记忆</text>
+  <text x="1118" y="882" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#0F1115">6 个</text>
+
+  <rect x="1190" y="838" width="124" height="58" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1252" y="858" text-anchor="middle" class="sans" font-size="8.5" fill="#64748B">统一资源台账</text>
+  <text x="1252" y="882" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#0F1115">30 台</text>
+
+  <rect x="1324" y="838" width="124" height="58" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1386" y="858" text-anchor="middle" class="sans" font-size="8.5" fill="#64748B">历史任务</text>
+  <text x="1386" y="882" text-anchor="middle" class="mono" font-size="15" font-weight="700" fill="#0F1115">18 个</text>
+
+  <!-- Safety checklist -->
+  <rect x="788" y="912" width="660" height="72" rx="8" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="804" y="936" class="sans" font-size="9.2" font-weight="700" fill="#92400E">安全保障：</text>
+  <text x="804" y="955" class="sans" font-size="8.8" fill="#78350F">• 恢复前自动生成一份本机回滚快照（~/.dsh/cluskit/backups/pre-restore-*.tar.gz）。</text>
+  <text x="804" y="973" class="sans" font-size="8.8" fill="#78350F">• 明文凭据不随备份导入；恢复完成后自动进入「安全观察态」，核对凭据并重新握手即可启用。</text>
+
+  <!-- Confirm checkbox + optional mode -->
+  <text x="788" y="1014" class="sans" font-size="9.5" fill="#0F1115">☑ 我已知悉将替换当前实例数据，并在恢复后进入安全观察态核对凭据与锁</text>
+
+  <!-- Right-aligned footer (S1) -->
+  <line x1="768" y1="1046" x2="1468" y2="1046" stroke="#E2E8F0"/>
+  <rect x="1158" y="1064" width="128" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1222" y="1084" text-anchor="middle" class="sans" font-size="9.5" fill="#374151">重新选择文件</text>
+  <rect x="1294" y="1064" width="76" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="1332" y="1084" text-anchor="middle" class="sans" font-size="9.5" fill="#374151">取消</text>
+  <rect x="1378" y="1064" width="70" height="32" rx="7" fill="#0F1115" stroke="#0F1115"/>
+  <text x="1413" y="1084" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">恢复</text>
+
+  <!-- ==================== EXTERNAL CALLOUT PANEL (RIGHT · x=1516..2152) ==================== -->
+  <rect x="1516" y="88" width="636" height="1054" rx="14" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1540" y="124" class="sans" font-size="13" font-weight="700" fill="#92400E">原型外标注：重构原因、技术可行性与双端验证闭环</text>
+
+  <text x="1540" y="162" class="sans" font-size="10.5" font-weight="700" fill="#78350F">1. 为什么旧设计是“反人类”的？</text>
+  <text x="1540" y="186" class="sans" font-size="9.5" fill="#78350F">• 旧版 settings-backup.tsx 仅生成 offline_handoff 文本命令，要求用户：</text>
+  <text x="1552" y="206" class="sans" font-size="9.5" fill="#78350F">手填绝对路径 → 自己退出桌面/Web → 开终端粘贴命令 → 重开应用。</text>
+  <text x="1540" y="228" class="sans" font-size="9.5" fill="#78350F">• 实际核查 backup.ts 后发现：核心快照已使用 SQLite VACUUM INTO，</text>
+  <text x="1552" y="248" class="sans" font-size="9.5" fill="#78350F">本身支持在线一致性热备份，完全无需强迫用户退出应用手敲命令。</text>
+
+  <text x="1540" y="288" class="sans" font-size="10.5" font-weight="700" fill="#78350F">2. 双端实现方案（Desktop vs Web）</text>
+  <text x="1540" y="314" class="sans" font-size="9.5" font-weight="700" fill="#1D4ED8">• Desktop App（Electron / 原生宿主）</text>
+  <text x="1552" y="334" class="sans" font-size="9.2" fill="#78350F">导出：调 dialog.showSaveDialog() 弹系统保存框，选定路径后流式写出</text>
+  <text x="1552" y="352" class="sans" font-size="9.2" fill="#78350F">.tar.gz，完成后支持「在访达中显示」与「复制路径」。</text>
+  <text x="1552" y="372" class="sans" font-size="9.2" fill="#78350F">导入：调 dialog.showOpenDialog() 选 .tar.gz（或旧备份目录）→</text>
+  <text x="1552" y="390" class="sans" font-size="9.2" fill="#78350F">本地校验 manifest v3 与 SHA-256 → 弹窗预览统计 → 确认后热替重启。</text>
+
+  <text x="1540" y="422" class="sans" font-size="9.5" font-weight="700" fill="#15803D">• Web 模式（Browser / 127.0.0.1:3080）</text>
+  <text x="1552" y="442" class="sans" font-size="9.2" fill="#78350F">导出：优先调用 showSaveFilePicker()，不支持则触发浏览器直接下载</text>
+  <text x="1552" y="460" class="mono" font-size="8.6" fill="#78350F">GET /cluskit/backup/export</text>
+  <text x="1552" y="480" class="sans" font-size="9.2" fill="#78350F">导入：点击直接唤起文件选择框（input[type=file]）上传 .tar.gz，</text>
+  <text x="1552" y="498" class="sans" font-size="9.2" fill="#78350F">后端临时解压核验后返回预览统计 JSON，弹窗确认后自动备份当前库</text>
+  <text x="1552" y="516" class="sans" font-size="9.2" fill="#78350F">并替换重开连接（不暴露宿主机绝对路径输入框）。</text>
+
+  <text x="1540" y="556" class="sans" font-size="10.5" font-weight="700" fill="#78350F">3. 同步修复截图发现的截断 Bug</text>
+  <text x="1540" y="580" class="sans" font-size="9.5" fill="#78350F">• 截图中的「每日 0...」因下拉框宽度过窄截断；改为 124px 宽，</text>
+  <text x="1552" y="600" class="sans" font-size="9.5" fill="#78350F">完整显示「每日 03:00 ▾」。</text>
+  <text x="1540" y="622" class="sans" font-size="9.5" fill="#78350F">• 顶部 SegmentedTabs 改为自然宽度左对齐不撑满（对齐 S6）。</text>
+  <text x="1540" y="644" class="sans" font-size="9.5" fill="#78350F">• 底部保留「▸ 高级：离线维护 CLI 命令」默认折叠，兼容大库排障。</text>
+
+  <text x="1540" y="684" class="sans" font-size="10.5" font-weight="700" fill="#78350F">4. Web 端真实验证闭环（用户要求）</text>
+  <rect x="1540" y="700" width="588" height="196" rx="8" fill="#FFFFFF" stroke="#FCD34D"/>
+  <text x="1558" y="728" class="mono" font-size="9" font-weight="700" fill="#0F1115">Step A  脱敏导出当前 App 配置备份（只读 ~/.dsh/cluskit/ops.db）</text>
+  <text x="1558" y="750" class="sans" font-size="8.8" fill="#475569">        → 生成真实 .tar.gz，绝不修改桌面 App 现网数据。</text>
+  <text x="1558" y="780" class="mono" font-size="9" font-weight="700" fill="#1D4ED8">Step B  Web 模式导入备份验证</text>
+  <text x="1558" y="802" class="sans" font-size="8.8" fill="#475569">        → Playwright 操控 127.0.0.1:3080 上传备份 → 核验弹窗 → 恢复并截图。</text>
+  <text x="1558" y="832" class="mono" font-size="9" font-weight="700" fill="#DC2626">Step C  Web 模式一键重置全部数据</text>
+  <text x="1558" y="854" class="sans" font-size="8.8" fill="#475569">        → 勾选 5/5 数据域重置 → 验证空态并截图。</text>
+  <text x="1558" y="884" class="mono" font-size="9" font-weight="700" fill="#15803D">Step D  依据导出信息在 Web UI 全量重新配置并截图对照 SVG。</text>
+
+  <text x="1540" y="936" class="sans" font-size="9.5" font-weight="700" fill="#78350F">5. 与正式 SVG 合并去向</text>
+  <text x="1540" y="960" class="mono" font-size="9" fill="#1D4ED8">合并后编号 → 27-settings-backup-quarantine-and-reset.svg</text>
+  <text x="1540" y="982" class="mono" font-size="9" fill="#1D4ED8">源码修改   → packages/plugin-ops-store/src/backup.ts</text>
+  <text x="1540" y="1002" class="mono" font-size="9" fill="#1D4ED8">             packages/plugin-ops-ui/client/settings-backup.tsx</text>
+  <text x="1540" y="1022" class="mono" font-size="9" fill="#1D4ED8">             packages/plugin-ops-ui/client/settings-backup.css</text>
+
+  <!-- Bottom note strip -->
+  <rect x="28" y="1164" width="2124" height="52" rx="10" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="48" y="1195" class="mono" font-size="10" fill="#475569">严格遵循 docs/UI_V2/README.md 第 1.1 节 S1–S7 · 确认本临时原型后立即生成完整更新版实施总提示词</text>
+</svg>

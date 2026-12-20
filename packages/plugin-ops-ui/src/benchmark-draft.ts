@@ -46,18 +46,44 @@ function exactMention(text:string,label:string){
     token.test(text[end]??'')&&token.test(label.at(-1)??''))return
  return {start,end}
 }
-// The Router only classifies the quoted intent. No model-supplied object,
-// arguments, profile version, authority or execution key crosses this boundary.
-export function acceptBenchmarkDraftIn(revisions:BenchmarkDraftPort,d:Tx,q:{sessionId:string;inputId:string;quote:string}){
- const candidates=d.prepare("SELECT object_ref,display_name FROM ops_assets WHERE kind IN ('node','pod') AND length(trim(display_name))>0 AND instr(?,display_name)>0 LIMIT 17").all(q.quote)
- const versions=d.prepare("SELECT profile_id,version,name FROM benchmark_profiles WHERE length(trim(name))>0 AND instr(?,name)>0 LIMIT 17").all(q.quote)
- if(candidates.length>16||versions.length>16)return
- const assets=candidates.filter(row=>exactMention(q.quote,String(row.display_name)))
- const profiles=versions.filter(row=>exactMention(q.quote,String(row.name)))
- if(assets.length!==1||profiles.length!==1)return
- const asset=assets[0]!,profile=profiles[0]!
- const targetSpan=exactMention(q.quote,String(asset.display_name))!,profileSpan=exactMention(q.quote,String(profile.name))!
- if(targetSpan.start<profileSpan.end&&profileSpan.start<targetSpan.end)return
+// Prefer Router-supplied structured targets/benchmarkProfile when present,
+// falling back to exact mentions in quote. Every object and profile version is
+// still deterministically verified against the ledger and resolved with a digest.
+export function acceptBenchmarkDraftIn(revisions:BenchmarkDraftPort,d:Tx,q:{sessionId:string;inputId:string;quote:string;targets?:readonly string[];benchmarkProfile?:string}){
+ const structuredTarget=q.targets?.length===1?q.targets[0]?.trim():undefined
+ const structuredProfile=q.benchmarkProfile?.trim()||undefined
+ let asset:{object_ref:unknown;display_name:unknown}|undefined
+ let profile:{profile_id:unknown;version:unknown;name:unknown}|undefined
+ if(structuredTarget){
+  const matched=d.prepare("SELECT object_ref,display_name FROM ops_assets WHERE kind IN ('node','pod') AND (object_ref=? OR display_name=?) LIMIT 2").all(structuredTarget,structuredTarget)
+  if(matched.length!==1)return
+  asset=matched[0] as {object_ref:unknown;display_name:unknown}
+ }
+ if(structuredProfile){
+  const matched=d.prepare('SELECT profile_id,version,name FROM benchmark_profiles WHERE profile_id=? OR name=? ORDER BY version DESC LIMIT 2').all(structuredProfile,structuredProfile)
+  if(!matched.length)return
+  if(matched.length>1&&matched[0]!.profile_id!==matched[1]!.profile_id)return
+  profile=matched[0] as {profile_id:unknown;version:unknown;name:unknown}
+ }
+ if(!asset||!profile){
+  const candidates=asset?[]:d.prepare("SELECT object_ref,display_name FROM ops_assets WHERE kind IN ('node','pod') AND length(trim(display_name))>0 AND instr(?,display_name)>0 LIMIT 17").all(q.quote)
+  const versions=profile?[]:d.prepare("SELECT profile_id,version,name FROM benchmark_profiles WHERE length(trim(name))>0 AND instr(?,name)>0 LIMIT 17").all(q.quote)
+  if(candidates.length>16||versions.length>16)return
+  if(!asset){
+   const assets=candidates.filter(row=>exactMention(q.quote,String(row.display_name)))
+   if(assets.length!==1)return
+   asset=assets[0] as {object_ref:unknown;display_name:unknown}
+  }
+  if(!profile){
+   const profiles=versions.filter(row=>exactMention(q.quote,String(row.name)))
+   if(profiles.length!==1)return
+   profile=profiles[0] as {profile_id:unknown;version:unknown;name:unknown}
+  }
+  if(!structuredTarget&&!structuredProfile){
+   const targetSpan=exactMention(q.quote,String(asset.display_name)),profileSpan=exactMention(q.quote,String(profile.name))
+   if(targetSpan&&profileSpan&&targetSpan.start<profileSpan.end&&profileSpan.start<targetSpan.end)return
+  }
+ }
  const selection={targetRef:String(asset.object_ref),profileId:String(profile.profile_id),version:Number(profile.version)}
  const expected=revisions.resolveProposal(d,selection)
  return saveBenchmarkDraftIn({cluskitOps:{revisions}},d,{id:randomUUID(),session:q.sessionId,

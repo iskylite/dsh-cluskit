@@ -86,7 +86,7 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
  const policy=()=>store.readTx(tx=>{
   const pending=tx.prepare("SELECT mode,worker_model_ref,revision FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()
   const row=pending??tx.prepare('SELECT mode,worker_model_ref,revision FROM model_routing_policies WHERE is_active_assistant=1').get()
-  if(!row||row.mode==='deterministic_only')throw Error('ops_model_policy_not_enabled')
+  if(!row||!row.worker_model_ref)throw Error('ops_model_policy_not_enabled')
   return JSON.stringify(row)
  })
  function assertBinding(binding:Binding){
@@ -161,7 +161,7 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
    frozenInputs:result.inputProof,
    materials:result.refs,skills:result.skills,actions:result.actionProof??{available:false,reason:'action_authority_unavailable'}}
   const body=JSON.stringify(index)
-  if(Buffer.byteLength(body)>16*1024)throw Error('worker_context_index_too_large')
+  if(Buffer.byteLength(body)>256*1024)throw Error('worker_context_index_too_large')
   return {input,index,body,digest:hash(body),refs:result.refs,inputProof:result.inputProof,actionProof:result.actionProof,skills:result.skills}
  }
  function check(frame:Frame){

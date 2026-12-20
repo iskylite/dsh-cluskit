@@ -1,0 +1,206 @@
+.ck-db-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.ck-db-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.ck-db-kpi-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  height: auto;
+}
+.ck-db-kpi-num {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.ck-db-kpi-label {
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.ck-db-pod-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ck-db-pod-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+.ck-db-bar-track {
+  height: 8px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.ck-db-bar-fill {
+  height: 100%;
+  background: #2563eb;
+  border-radius: 99px;
+}
+.ck-db-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.ck-db-table th,
+.ck-db-table td {
+  text-align: left;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, #f1f5f9);
+  vertical-align: top;
+}
+.ck-db-table th {
+  position: sticky;
+  top: 0;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #475569);
+}
+.ck-db-cell-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+.ck-db-inline-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.ck-db-small {
+  font-size: 11px;
+}
+.ck-db-empty {
+  padding: 12px 6px;
+  text-align: center;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  font-size: 11.5px;
+}
+.ck-db-summary-text {
+  font-size: 12px;
+  line-height: 1.5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ck-db-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck-db-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, #f1f5f9);
+  min-inline-size: 0;
+}
+.ck-db-group-block {
+  margin-bottom: 8px;
+}
+.ck-db-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.ck-db-group-items {
+  padding-inline-start: 6px;
+}
+.ck-db-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ck-db-step {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+.ck-db-step.is-active { background: #eff6ff; }
+.ck-db-step.is-failed { background: #fef2f2; }
+.ck-db-step-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 99px;
+  background: #cbd5e1;
+  color: #0f172a;
+  font-size: 10px;
+  font-weight: 700;
+}
+.ck-db-step.is-done .ck-db-step-idx { background: #16a34a; color: #fff; }
+.ck-db-step.is-active .ck-db-step-idx { background: #2563eb; color: #fff; }
+.ck-db-step.is-failed .ck-db-step-idx { background: #dc2626; color: #fff; }
+.ck-db-causal-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ck-db-causal-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ck-db-causal-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+.ck-db-causal-detail {
+  margin: 0;
+  font-size: 11px;
+  color: var(--dsw-alias-label-secondary, #475569);
+  padding-inline-start: 4px;
+}
+.ck-db-causal-arrow {
+  text-align: center;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1;
+}
+.ck-db-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.ck-db-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ck-db-link {
+  padding: 0;
+  height: auto;
+  font-weight: 600;
+}

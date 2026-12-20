@@ -16,6 +16,7 @@ const allowedRuntimeContexts=new Set([
  'cluskit-router-context',
  'cluskit-worker-context',
  'working-directory:current',
+ 'sandbox:policy',
 ])
 
 /** Native navigation classification for an already registered execution.

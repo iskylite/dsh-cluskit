@@ -298,7 +298,7 @@
   <text x="1138" y="320" class="sans" font-size="11.5" fill="#475569">  为单行展示，不再两行堆叠</text>
   <text x="1138" y="338" class="sans" font-size="11.5" fill="#475569">• 助手底栏统一为「图标+文本」按钮</text>
   <text x="1138" y="356" class="sans" font-size="11.5" fill="#475569">  （复制/引用回复/赞/踩/标记为纠正）</text>
-  <text x="1138" y="374" class="sans" font-size="11.5" fill="#475569">• 严格区分待办直投 vs 续聊（见图 24）</text>
+  <text x="1138" y="374" class="sans" font-size="11.5" fill="#475569">• 严格区分待办直投 vs 续聊（见图 05）</text>
 
   <circle cx="1148" cy="434" r="10" fill="#2563EB"/>
   <text x="1148" y="438" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
@@ -341,16 +341,16 @@
     <rect x="40.0" y="1099" width="113" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="96.5" y="1112.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">对话 | 轨迹</text>
     <text x="161.0" y="1112.5" font-size="10.3" fill="#334155">切换主对话或全宽只读审计轨迹</text>
-    <text x="708.0" y="1112.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全局轨迹 (图20)</text>
+    <text x="708.0" y="1112.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全局轨迹 (图21)</text>
     <rect x="36.0" y="1124" width="678.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="40.0" y="1127" width="113" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="96.5" y="1140.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">● 任务 2 (灵动岛)</text>
     <text x="161.0" y="1140.5" font-size="10.3" fill="#334155">展开原生任务面板(唯一任务清单)</text>
-    <text x="708.0" y="1140.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务面板 (图09/26)</text>
+    <text x="708.0" y="1140.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务面板 (图02/26)</text>
     <rect x="40.0" y="1155" width="113" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="96.5" y="1168.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">@p1c9 / 👁 图标</text>
     <text x="161.0" y="1168.5" font-size="10.3" fill="#334155">按 object_ref 直达单节点4子Tab详情</text>
-    <text x="708.0" y="1168.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·资产 (图05)</text>
+    <text x="708.0" y="1168.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·资产 (图20)</text>
     <rect x="36.0" y="1180" width="678.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="40.0" y="1183" width="113" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="96.5" y="1196.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">↻ 节点刷新图标</text>
@@ -364,16 +364,16 @@
     <rect x="40.0" y="1239" width="113" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="96.5" y="1252.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右栏查看全部 ›</text>
     <text x="161.0" y="1252.5" font-size="10.3" fill="#334155">展开完整台账并自动筛 POD1 节点</text>
-    <text x="708.0" y="1252.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·台账 (图05)</text>
+    <text x="708.0" y="1252.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·台账 (图20)</text>
     <rect x="730.0" y="1099" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1112.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">复制/引用回复/赞踩</text>
     <text x="868.0" y="1112.5" font-size="10.3" fill="#334155">引用置入顶部单槽(发后清空)或纠偏</text>
-    <text x="1398.0" y="1112.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 引用投递 (图24)</text>
+    <text x="1398.0" y="1112.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 引用投递 (图05)</text>
     <rect x="726.0" y="1124" width="678.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="730.0" y="1127" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1140.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">标记为纠正</text>
     <text x="868.0" y="1140.5" font-size="10.3" fill="#334155">记录纠偏反馈并可生成 Skill 提案</text>
-    <text x="1398.0" y="1140.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ Skill闭环 (图16)</text>
+    <text x="1398.0" y="1140.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ Skill闭环 (图26)</text>
     <rect x="730.0" y="1155" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1168.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">节点投影图标 ▢</text>
     <text x="868.0" y="1168.5" font-size="10.3" fill="#334155">新开该 Worker/Subagent 原生会话投影</text>
@@ -382,16 +382,16 @@
     <rect x="730.0" y="1183" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1196.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">⏸ / ✕ / 任务详情 ›</text>
     <text x="868.0" y="1196.5" font-size="10.3" fill="#334155">暂停或中止任务流；展开右栏编排详情</text>
-    <text x="1398.0" y="1196.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务流详情 (图02)</text>
+    <text x="1398.0" y="1196.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务流详情 (图10)</text>
     <rect x="730.0" y="1211" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1224.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">一键纳入台账 / SSH›</text>
     <text x="868.0" y="1224.5" font-size="10.3" fill="#334155">未入库节点转发现纳管或开右栏终端</text>
-    <text x="1398.0" y="1224.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 发现(图28)/原生终端</text>
+    <text x="1398.0" y="1224.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 发现(图10)/原生终端</text>
     <rect x="726.0" y="1236" width="678.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="730.0" y="1239" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="795.0" y="1252.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右栏开始页卡片</text>
     <text x="868.0" y="1252.5" font-size="10.3" fill="#334155">开工作区文件、终端、台账或任务中心</text>
-    <text x="1398.0" y="1252.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图05 / 图02 / 原生</text>
+    <text x="1398.0" y="1252.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图20 / 图10 / 原生</text>
   </g>
   <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

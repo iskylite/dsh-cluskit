@@ -1,5 +1,5 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
-import {Button,StateDot,Tag,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,CodeBlock,StateDot,Tag,Tooltip,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,type TagTone} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
  AssistantActivityEvent as Entry,AssistantActivityFilter as Filter,AssistantActivityOptions as Choices,
  AssistantActivityPage as Page,AssistantActivityQuery as Query,ActivityStatus,
@@ -20,19 +20,21 @@ const tone:Partial<Record<ActivityStatus,TagTone>>={
  running:'info',dispatched:'info',proposed:'info',
 }
 export function EventSummary({item}:{item:Entry}){
- // Derived from the recorded status only; never upgraded to an executed action.
+ // V2 Patch 2 (AC94): Disposition copy reflects real taskId and event type accurately.
  const disposition=item.status==='observed'?'仅记录，未下发操作':
+  item.taskId?(item.module==='worker'?'已归属任务执行':'已关联任务记录'):
   item.module==='user'||item.module==='assistant'?'未创建任务':'仅登记，未下发操作'
- // The design separates the event header, the recorded disposition and the
- // receipt row. The object stays "未记录" unless a record actually carries one.
  const object=item.module==='user'||item.module==='assistant'?'对话消息':item.taskTitle?'关联任务':'未记录'
+ const isCodeLike=(v:string)=>{const t=v.trim();return t.includes('\n')||t.length>80||((t.startsWith('{')&&t.endsWith('}'))||(t.startsWith('[')&&t.endsWith(']')))}
+ const shortDetails=item.details?.filter(r=>!isCodeLike(r.value))??[]
+ const blockDetails=item.details?.filter(r=>isCodeLike(r.value))??[]
  return <div className="cluskit-dock-event">
   <header className="cluskit-dock-heading cluskit-dock-heading-split">
    <div className="cluskit-dock-heading-main">
     <h2>{item.title}</h2>
     <small>{activitySourceLabels[item.source]} · {activityStamp(item.at)} · {activityZone()}</small>
    </div>
-   <Tag tone={tone[item.status]??'quiet'}>{activityStatusLabels[item.status]}</Tag>
+   <Tag tone={tone[item.status]??'neutral'}>{activityStatusLabels[item.status]}</Tag>
   </header>
   <section className="cluskit-dock-box">
    <header><h3>事件详情</h3></header>
@@ -40,20 +42,24 @@ export function EventSummary({item}:{item:Entry}){
     <div><dt>来源</dt><dd>{activitySourceLabels[item.source]}</dd></div>
     <div><dt>对象</dt><dd>{object}</dd></div>
     <div><dt>处置</dt><dd>{disposition}</dd></div>
-    <div><dt>关联任务</dt><dd>{item.taskTitle??item.taskId??'未关联任务'}</dd></div>
-    {item.occurredAt!==undefined&&item.occurredAt!==item.at&&<div><dt>发生时间</dt><dd>{dateTime(item.occurredAt)}</dd></div>}
+    <div><dt>关联任务</dt><dd className="mono">{item.taskCode?`${item.taskCode} · `:''}{item.taskTitle??item.taskId??'未关联任务'}</dd></div>
+    {item.occurredAt!==undefined&&item.occurredAt!==item.at&&<div><dt>发生时间</dt><dd className="mono">{dateTime(item.occurredAt)}</dd></div>}
    </dl>
   </section>
-  {item.details?.length?<section className="cluskit-dock-box">
+  {(shortDetails.length>0||blockDetails.length>0)?<section className="cluskit-dock-box">
    <header><h3>结论与数据</h3></header>
-   <dl className="cluskit-dock-fields">
-    {item.details.map((row,index)=><div key={`${row.label}-${index}`}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
-   </dl>
+   {shortDetails.length>0&&<dl className="cluskit-dock-fields">
+    {shortDetails.map((row,index)=><div key={`${row.label}-${index}`}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+   </dl>}
+   {blockDetails.map((row,index)=><div key={`blk-${row.label}-${index}`} className="cluskit-trace-evidence-block">
+    <h4>{row.label}</h4>
+    <CodeBlock className="cluskit-trace-input" code={row.value+'\n'} lang={row.value.trim().startsWith('{')||row.value.trim().startsWith('[')?'json':'text'} diff={false} showHeader={false} copyLabel="复制" copiedLabel="已复制"/>
+   </div>)}
   </section>:null}
   <section className="cluskit-dock-box">
    <header><h3>接收记录</h3></header>
    <ul className="cluskit-dock-log"><li>
-    <time dateTime={new Date(item.at).toISOString()}>{activityClock(item.at)}</time>
+    <time dateTime={new Date(item.at).toISOString()} className="mono">{activityClock(item.at)}</time>
     <span>{item.summary||item.title}</span>
    </li></ul>
   </section>
@@ -123,6 +129,23 @@ function ActivityView({sessionId,call,dock,focus,focusSerial,consumed}:ViewProps
  </section>
 }
 
+function TrajectoryTitleText({text}:{text:string}){
+ const ref=useRef<HTMLSpanElement>(null)
+ const [truncated,setTruncated]=useState(false)
+ useLayoutEffect(()=>{
+  const el=ref.current
+  if(!el)return
+  const check=()=>setTruncated(el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1)
+  check()
+  if(typeof ResizeObserver==='undefined')return
+  const ro=new ResizeObserver(check)
+  ro.observe(el)
+  return ()=>ro.disconnect()
+ },[text])
+ return <Tooltip label={text} side="top" delayMs={200} maxWidth={420} portal disabled={!truncated}>
+  <span ref={ref} className="cluskit-trajectory-title-text">{text}</span>
+ </Tooltip>
+}
 type StreamProps=Omit<Props,'dock'>&{
  reset:()=>void;filter:Filter;panelId:string;selected:string|undefined;choices:Choices|undefined
  locate:{eventId?:string;inputId?:string;openTraceDetail?:boolean;serial:number}|undefined
@@ -324,20 +347,22 @@ function ActivityStream(props:StreamProps){
    if(key!==group){
     group=key
     events.push(<li className="cluskit-trajectory-group" key={'group:'+key}>
-     <h3>{activityDayLabel(item.at)} · {item.taskId??'未建任务'}{item.taskTitle&&item.taskTitle!==item.taskId?' · '+item.taskTitle:''}</h3>
+     <h3>{activityDayLabel(item.at)} · {item.taskCode??item.taskId??'未建任务'}{item.taskTitle&&item.taskTitle!==item.taskId?' · '+item.taskTitle:''}</h3>
     </li>)
    }
   }
+  const headline=(item.module==='user'||item.module==='assistant')&&item.summary?item.summary:item.title
   events.push(<li key={item.id} data-activity-id={item.id}>
    <Button variant="ghost" className="cluskit-trajectory-row" aria-pressed={selected===item.id} onClick={()=>choose(item)}>
     <time dateTime={new Date(item.at).toISOString()} title={dateTime(item.at)}>{new Date(item.at).toLocaleTimeString('zh-CN',{hour12:false})}</time>
     <span className="cluskit-trajectory-marker"><StateDot appearance="step" size={10}
      state={item.status==='failed'?'error':tone[item.status]==='warning'?'warning':tone[item.status]==='success'?'done':'idle'}/></span>
     <span title={item.module}><Tag tone={item.module==='user'||item.module==='assistant'?'info':item.module==='watchdog'?'warning':item.module==='analyst'?'danger':'neutral'}>{activityModuleRowLabels[item.module]}</Tag></span>
-    <span className="cluskit-trajectory-title">{(item.module==='user'||item.module==='assistant')&&item.summary?item.summary:item.title}
+    <span className="cluskit-trajectory-title">
+     <TrajectoryTitleText text={headline}/>
      {item.occurredAt!==undefined&&item.occurredAt!==item.at&&<small>发生于 {dateTime(item.occurredAt)}</small>}
     </span>
-    <span className="cluskit-trajectory-task" title={item.taskId}>{item.taskTitle??item.taskId??'未建任务'}</span>
+    <span className="cluskit-trajectory-task" title={item.taskId}>{item.taskCode?`${item.taskCode}${item.taskTitle&&item.taskTitle!==item.taskId?' · '+item.taskTitle:''}`:(item.taskTitle??item.taskId??'未建任务')}</span>
     <Tag tone={tone[item.status]??'neutral'}>{activityStatusLabels[item.status]}</Tag>
     <IconChevronRightOutlineRegular size={14}/>
    </Button>

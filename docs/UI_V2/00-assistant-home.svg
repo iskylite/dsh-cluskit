@@ -176,30 +176,30 @@
     <rect x="40.0" y="869" width="106" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="93.0" y="882.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">对话 | 轨迹</text>
     <text x="154.0" y="882.5" font-size="10.3" fill="#334155">切换主对话流或只读审计轨迹视图</text>
-    <text x="648.0" y="882.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全局轨迹 (图20)</text>
+    <text x="648.0" y="882.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全局轨迹 (图21)</text>
     <rect x="36.0" y="894" width="618.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="40.0" y="897" width="106" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="93.0" y="910.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">任务 (右上灵动岛)</text>
     <text x="154.0" y="910.5" font-size="10.3" fill="#334155">展开/收起原生任务面板与执行树</text>
-    <text x="648.0" y="910.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务面板 (图09/26)</text>
+    <text x="648.0" y="910.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 任务面板 (图02/26)</text>
     <rect x="40.0" y="925" width="106" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="93.0" y="938.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">打开资源台账</text>
     <text x="154.0" y="938.5" font-size="10.3" fill="#334155">在右侧栏打开统一资源台账宽表</text>
-    <text x="648.0" y="938.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·台账 (图05)</text>
+    <text x="648.0" y="938.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·台账 (图20)</text>
     <rect x="36.0" y="950" width="618.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="40.0" y="953" width="106" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="93.0" y="966.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">MCP 设置</text>
     <text x="154.0" y="966.5" font-size="10.3" fill="#334155">直达设置弹窗 MCP 与能力开放页</text>
-    <text x="648.0" y="966.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 设置·MCP (图08)</text>
+    <text x="648.0" y="966.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 设置·MCP (图26)</text>
     <rect x="670.0" y="869" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="736.5" y="882.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">自动审查 ▾ (权限)</text>
     <text x="811.0" y="882.5" font-size="10.3" fill="#334155">切换4档权限(完全权限弹确认框)</text>
-    <text x="1278.0" y="882.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 权限确认 (图06)</text>
+    <text x="1278.0" y="882.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 权限确认 (图07)</text>
     <rect x="666.0" y="894" width="618.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="670.0" y="897" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="736.5" y="910.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">智能路由 ▾ (策略)</text>
     <text x="811.0" y="910.5" font-size="10.3" fill="#334155">切换路由/直连模型或调推理强度</text>
-    <text x="1278.0" y="910.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 模型策略 (图14)</text>
+    <text x="1278.0" y="910.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 模型策略 (图25)</text>
     <rect x="670.0" y="925" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="736.5" y="938.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">输入 + / / @ / 发送</text>
     <text x="811.0" y="938.5" font-size="10.3" fill="#334155">发消息、/指令或@文件资产任务</text>
@@ -208,7 +208,7 @@
     <rect x="670.0" y="953" width="133" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
     <text x="736.5" y="966.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右栏收起 / 更多 ···</text>
     <text x="811.0" y="966.5" font-size="10.3" fill="#334155">开关 DockKit 右栏或开原生更多菜单</text>
-    <text x="1278.0" y="966.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 顶栏三钮 (图09)</text>
+    <text x="1278.0" y="966.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 顶栏三钮 (图02)</text>
   </g>
   <!-- EXTERNAL_BUTTON_SPEC_END -->
 </svg>

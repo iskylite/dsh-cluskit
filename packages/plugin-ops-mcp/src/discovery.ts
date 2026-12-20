@@ -1,4 +1,5 @@
 import {isIP} from 'node:net'
+import {DISCOVERY_MAX_BMC_MAP,DISCOVERY_MAX_IPS,DISCOVERY_MAX_RANGES,DISCOVERY_MAX_TARGETS} from '@cluskit/plugin-ops-store'
 import {fail,object} from './security.ts'
 
 export type DiscoveryKind='inband_ssh'|'outband_redfish'|'mcp_source'
@@ -34,19 +35,19 @@ export function discoveryArgs(kind:DiscoveryKind,value:unknown):Record<string,un
  const targets=value.targets,ip=value.ipRange,bmc=value.bmcRange,map=value.bmcMap
  const protocol=kind==='inband_ssh'?'ssh':kind==='outband_redfish'?'redfish':kind==='mcp_source'?'both':fail('invalid_discovery_source')
  if((ip===undefined)===(targets===undefined))fail('exactly_one_discovery_scope')
- if(targets!==undefined&&(!Array.isArray(targets)||!targets.length||targets.length>256||!targets.every(target)||new Set(targets).size!==targets.length))fail('invalid_discovery_targets')
+ if(targets!==undefined&&(!Array.isArray(targets)||!targets.length||targets.length>DISCOVERY_MAX_TARGETS||!targets.every(target)||new Set(targets).size!==targets.length))fail('invalid_discovery_targets')
  if(bmc!==undefined&&(protocol!=='both'||ip===undefined||map!==undefined))fail('invalid_bmc_range')
  const ranges:number[][]=[]
  for(const v of [ip,bmc])if(v!==undefined){
-   if(!Array.isArray(v)||!v.length||v.length>32||!v.every(x=>typeof x==='string'&&x.length<40))return fail('invalid_discovery_range')
+   if(!Array.isArray(v)||!v.length||v.length>DISCOVERY_MAX_RANGES||!v.every(x=>typeof x==='string'&&x.length<40))return fail('invalid_discovery_range')
    for(const s of v as string[])ranges.push(countRange(s))
  }
- if(ranges.reduce((n,[a,b])=>n+b!-a!+1,0)>256)fail('discovery_scope_too_large')
+ if(ranges.reduce((n,[a,b])=>n+b!-a!+1,0)>DISCOVERY_MAX_IPS)fail('discovery_scope_too_large')
  ranges.sort((a,b)=>a[0]!-b[0]!)
  if(ranges.some(([a],i)=>i>0&&a!<=ranges[i-1]![1]!))fail('overlapping_discovery_range')
  let mappings:string[]|undefined
  if(map!==undefined){
-   if(!object(map)||protocol!=='both'||Object.keys(map).length>256)return fail('invalid_bmc_map')
+   if(!object(map)||protocol!=='both'||Object.keys(map).length>DISCOVERY_MAX_BMC_MAP)return fail('invalid_bmc_map')
    mappings=Object.entries(map).map(([name,value])=>{
      if(!target(name)||Array.isArray(targets)&&!targets.includes(name)||typeof value!=='string')return fail('invalid_bmc_map')
      const [host,port,...tail]=value.split(':')

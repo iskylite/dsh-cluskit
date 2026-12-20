@@ -14,6 +14,8 @@ import {withAssistantInputBar,type AssistantComposerDeps} from './assistant-comp
 
 export const assistantTitle='运维助手'
 
+const blockedHeaderActions=new Set(['agent-preset','delete-session','archive-session','session-trash'])
+
 // Only the assistant frame projects this tab. Never turn on the global
 // developer option or select the host's request inspector for this view.
 const activityView='cluskit-activity'
@@ -96,7 +98,7 @@ function createGuideProps(store:AssistantStore,rpcCall:unknown){
     {id:'cluskit-resource-ledger',kind:'cluskit-resource-ledger',providerId:'cluskit-resource-ledger',order:31,
      title:()=>`统一资源台账 ${assets??0} 台 ›`,description:()=>'',icon:IconChecklistOutlineRegular},
     {id:'matter',kind:'cluskit-matter-detail',providerId:'cluskit-matter-detail',order:32,
-     title:()=>`任务详情与管控 ${running} 运行中${pending?` · ${pending} 待确认`:''}`,description:()=> '查看运维任务、执行进展与回执',icon:IconChecklistOutlineRegular},
+     title:()=>`任务详情与管控 ${running} 运行中${pending?` · ${pending} 待处理`:''}`,description:()=> '查看运维任务、执行进展与回执',icon:IconChecklistOutlineRegular},
    ],[native,assets,running,pending]))
   }
   return {useGuideEntries:entries}
@@ -184,7 +186,7 @@ export function mountAssistantFrame(
   for(const entry of slots.entriesOfSlot(key)){
    const {component,children,options,store,locale,inject,select}=entry
    if(key==='conversation.view'&&options.id==='trajectory')continue
-   if(key==='conversation.session.header.actions'&&options.id==='agent-preset')continue
+   if(key==='conversation.session.header.actions'&&typeof options.id==='string'&&blockedHeaderActions.has(options.id))continue
    const childKeys=Object.keys(children??{}) as Key[]
    const Component=component as ComponentType<Props>
    const View=childKeys.length?(props:Props)=><Component {...{
@@ -266,7 +268,7 @@ export function mountAssistantFrame(
   const stockBar=slots.entriesOfSlot('conversation.composer.bar')[0]
   if(!stockBar)return
   const forwarded=['conversation.input.attachments','conversation.input.overlay','conversation.input.left',
-   'conversation.input.right','conversation.input.activity','conversation.input.placeholder','conversation.composer.dock'] as const
+   'conversation.input.right','conversation.input.activity','conversation.input.placeholder'] as const
   const children:Record<string,unknown>={}
   const mountedKeys:Key[]=[]
   for(const key of forwarded){

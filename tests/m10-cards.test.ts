@@ -101,9 +101,9 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
    })
   }finally{db.close()}
   host=await startHost(profile);invoke=await auth()
-  const policy=await invoke('stagePolicy',{sessionId:sid,mode:'deterministic_only',expectedRevision:1})
+  const policy=await invoke('stagePolicy',{sessionId:sid,mode:'single_model',expectedRevision:1})
   expect(policy?.ok,JSON.stringify(policy?.error)).toBe(true)
-  expect(policy).toMatchObject({ok:true,value:{effectiveNext:{mode:'deterministic_only'},active:{mode:'staged_routing'}}})
+  expect(policy).toMatchObject({ok:true,value:{effectiveNext:{mode:'single_model'},active:{mode:'staged_routing'}}})
   const request={sessionId:sid,action:'cluskit.chart.metric_view',taskId}
   expect((await invoke('offerCard',request,false))?.ok).not.toBe(true)
   const offered=await invoke('offerCard',request)
@@ -112,7 +112,7 @@ it('publishes a real native card through the owner RPC, without provider I/O or 
   const cardId=offered!.value.cardId
   expect(await invoke('cardView',{sessionId:sid,cardId})).toMatchObject({ok:true,value:{action:'cluskit.chart.metric_view',state:'open',subject:{taskId}}})
   expect(await invoke('cardView',{sessionId:'other',cardId})).toMatchObject({ok:true,value:null})
-  expect(await invoke('state',{sessionId:sid})).toMatchObject({ok:true,value:{policy:{effectiveNext:{mode:'deterministic_only'},active:{mode:'staged_routing'}}}})
+  expect(await invoke('state',{sessionId:sid})).toMatchObject({ok:true,value:{policy:{effectiveNext:{mode:'single_model'},active:{mode:'staged_routing'}}}})
   const direct=await invoke('actionCards/act',{agentId:sid,cardId,verb:'refresh_snapshot'})
   expect(direct,'native bypass '+JSON.stringify(direct)).toMatchObject({ok:true,value:{status:'refused'}})
   const refresh=await invoke('actCard',{sessionId:sid,cardId,verb:'refresh_snapshot'})

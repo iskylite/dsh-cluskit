@@ -17,6 +17,8 @@ import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
 import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx'
 import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
 import {LocalRsiActions} from './assistant-bubbles.tsx'
+import {OpsMarkdown} from './ops-markdown.tsx'
+import {TablePagination} from './table-pagination.tsx'
 import './biz-cards.css'
 
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
@@ -30,12 +32,14 @@ const labels={
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
  'intake.gaps':'立项前缺漏检查','intake.template':'模板选单','intake.batch_precheck':'批量目标与 D-17 预检','intake.seed_confirm':'标杆采集确认','intake.seed_review':'回填草案审校与发布','intake.diff_actions':'配置检查差异与下一步','intake.dual_sync':'历史卡已同步',
  'intake.template_diff':'创建 / 更新运维模板确认','intake.ledger_field_diff':'资产台账字段变更确认',
+ 'cluskit.task.acceptance':'任务结论验收确认','cluskit.task.proposal':'跨领域联动任务提案',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
  authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准并启动这组基准动作',reject_benchmark_work:'拒绝这组基准动作',
  confirm_action:'确认并启动这组动作',reject_action:'拒绝',
  scan_once:'确认一次性只读发现',admit_selected:'确认纳管选中设备',defer:'暂缓处理',request_revise:'调整测项 ›',
  accept_only:'签署交付验收',activate_in_service:'签署交付并上线',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
+ accept_report:'验收通过',reject_report:'驳回返工',confirm_proposal:'确认创建联动流程',
  confirm_publish:'确认保存报告',reject:'拒绝写入',refresh_snapshot:'刷新快照',
  waive_diff:'豁免只读差异并跑基准',preview_update:'预演更新',incident_ticket:'转故障单',publish_seed:'确认生成基线与组合模板 v1',save_seed_draft:'存草稿并去设置精修 ›',confirm_seed:'确认开始只读采集',confirm_selection:'确认所选目标立项',open_mcp_settings:'若缺只读授权点此去设置 ›',open_template_settings:'查看/编辑',start_seed_flow:'+ 从节点采集建模板',choose_template:'选择模板',edit_template:'查看/编辑',seed_template:'+ 从节点采集建模板',save_draft:'存草稿去设置精修 ›',cancel:'取消',publish_and_bind:'确认发布并绑定',confirm_apply:'确认修改',
 }
@@ -79,7 +83,7 @@ function DiscoveryResult({view}:{view:CardView}){
  if(view.state!=='settled'||typeof r.count!=='number'||typeof r.selected!=='number')return null
  return <p>本次已{r.defer?'暂缓':'纳管'} {r.count} 台 · 已选 {r.selected} 台 / 共 {val(view.facts.total)} 台{!r.defer&&Number(view.facts.total)>r.selected?'（其余未选择设备可随时继续纳管）':''}</p>
 }
-const taskStates:Record<string,string>={active:'运行中',waiting_user:'待确认',completed:'已完成',cancelled:'已取消',interrupted:'已中断'}
+const taskStates:Record<string,string>={active:'运行中',waiting_user:'待补充答复',completed:'已完成',cancelled:'已取消',interrupted:'已中断'}
 export function nativeCardPhaseFeedback(phase:string){
  if(phase==='rejected')return '本次操作已拒绝。'
  if(phase==='approved')return '批准已记录；执行结果以作业回执为准。'
@@ -153,9 +157,12 @@ function openLedger(sessionId?:string){
 type CardNavigation=(source:CardRef)=>boolean
 type CardUpdate=(source:CardRef)=>void
 
+const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
+
 export interface AdaptiveA2uiColumn{
  key:string
  header:string
+ title?:string
  role:'primary'|'secondary'|'status'|'action'|'metric'
 }
 export interface AdaptiveA2uiRow{
@@ -163,26 +170,78 @@ export interface AdaptiveA2uiRow{
  cells:Record<string,ReactNode>
  subLines?:ReactNode[]
 }
+export interface AdaptiveA2uiSelection {
+ selectedKeys:string[]
+ selectableKeys:string[]
+ onChange:(next:string[])=>void
+ disabled?:boolean
+ label?:string
+}
 export function AdaptiveA2uiTable({
  className,
  title,
  columns,
  rows,
+ pageSize=10,
+ selection,
 }:{
  className?:string
  title?:string
  columns:AdaptiveA2uiColumn[]
  rows:AdaptiveA2uiRow[]
+ pageSize?:number
+ selection?:AdaptiveA2uiSelection|undefined
 }){
  const [fullOpen,setFullOpen]=useState(false)
+ const [page,setPage]=useState(0)
+ const effectivePageSize=Math.max(1,pageSize)
+ const totalPages=Math.max(1,Math.ceil(rows.length/effectivePageSize))
+ const safePage=Math.min(page,totalPages-1)
+ useEffect(()=>{if(page>=totalPages)setPage(0)},[page,totalPages])
+ const pagedRows=rows.length>effectivePageSize?rows.slice(safePage*effectivePageSize,(safePage+1)*effectivePageSize):rows
+ const selectableSet=useMemo(()=>new Set(selection?.selectableKeys??[]),[selection?.selectableKeys])
+ const selectedInSelectable=useMemo(()=>{
+  if(!selection)return 0
+  let n=0
+  for(const k of selection.selectedKeys)if(selectableSet.has(k))n++
+  return n
+ },[selection,selectableSet])
+ const allSelected=Boolean(selection&&selection.selectableKeys.length>0&&selectedInSelectable===selection.selectableKeys.length)
+ const someSelected=selectedInSelectable>0&&!allSelected
+ const toggleAll=(checked:boolean)=>{
+  if(!selection)return
+  if(checked)selection.onChange([...new Set([...selection.selectedKeys,...selection.selectableKeys])])
+  else selection.onChange(selection.selectedKeys.filter(k=>!selectableSet.has(k)))
+ }
+ const selectAllControl=selection?<Checkbox
+  label={selection.label??`全选 (${selection.selectableKeys.length})`}
+  checked={allSelected}
+  indeterminate={someSelected}
+  disabled={Boolean(selection.disabled)||selection.selectableKeys.length===0}
+  onChange={toggleAll}/>:null
+ const podGroups=useMemo(()=>{
+  if(rows.length<=effectivePageSize)return null
+  const counts=new Map<string,number>()
+  for(const r of rows){
+   const m=/^(p\d+|pod[-_]?\w+)/i.exec(r.key)
+   const g=m?m[1]!.toUpperCase():'其他'
+   counts.set(g,(counts.get(g)??0)+1)
+  }
+  if(counts.size<=1)return null
+  return [...counts.entries()].sort((a,b)=>naturalCompare(a[0],b[0])).slice(0,8)
+ },[rows,effectivePageSize])
  const isWide=columns.length>=8
- const table=(full=false)=><div className={isWide&&!full?'cluskit-a2ui-table-scroll':undefined}>
+ const table=(full=false)=>{
+  const list=full?rows:pagedRows
+  return <div className="cluskit-a2ui-table-scroll">
   <table className={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}>
    <thead>
-    <tr>{columns.map(c=><th key={c.key} className={c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined}>{c.header}</th>)}</tr>
+    <tr>{columns.map((c,idx)=><th key={c.key} title={c.title} className={c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined}>
+     {idx===0&&selectAllControl?selectAllControl:c.header}
+    </th>)}</tr>
    </thead>
    <tbody>
-    {rows.map(r=><tr key={r.key}>{columns.map(c=>{
+    {list.map(r=><tr key={r.key}>{columns.map(c=>{
      const cls=c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined
      return <td key={c.key} data-label={c.header} className={cls}>
       {r.cells[c.key]}
@@ -193,14 +252,24 @@ export function AdaptiveA2uiTable({
     })}</tr>)}
    </tbody>
   </table>
- </div>
+  </div>
+ }
  return <>
-  {isWide&&rows.length>0&&<div className="cluskit-a2ui-table-headbar">
-   <Button type="button" size="sm" variant="ghost" title="右栏/全屏展开宽表" onClick={()=>setFullOpen(true)}>
+  {(isWide||podGroups)&&rows.length>0&&<div className="cluskit-a2ui-table-headbar">
+   {podGroups&&<div className="cluskit-icon-bar" aria-label="POD 分组统计">
+    {podGroups.map(([pod,count])=><Tag key={pod} label={`${pod}: ${count}`} tone="gray"/>)}
+   </div>}
+   {isWide&&<Button type="button" size="sm" variant="ghost" title="右栏/全屏展开宽表" onClick={()=>setFullOpen(true)}>
     <IconFullscreenOutlineRegular size={13}/> 展开全屏宽表
-   </Button>
+   </Button>}
+  </div>}
+  {selectAllControl&&rows.length>0&&<div className="cluskit-a2ui-select-bar">
+   {selectAllControl}
+   <span>已选 <span className="mono">{selectedInSelectable}</span> / <span className="mono">{selection!.selectableKeys.length}</span></span>
   </div>}
   {table(false)}
+  {rows.length>effectivePageSize&&<TablePagination page={safePage} totalPages={totalPages} onPageChange={setPage} ariaLabel="表格分页"
+   summary={<>第 {safePage+1} / {totalPages} 页 · 共 <span className="mono">{rows.length}</span> 条（翻页保留已勾选）</>}/>}
   {isWide&&<Modal open={fullOpen} title={title??'宽表详情'} closeLabel="关闭" onClose={()=>setFullOpen(false)} className="cluskit-business-modal" contentClassName="cluskit-business-modal-content"
    footer={<Button variant="outline" onClick={()=>setFullOpen(false)}>关闭</Button>}>
    {table(true)}
@@ -220,13 +289,16 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
  receiptMode?:boolean
 }){
  const [filter,setFilter]=useState<'all'|'ready'|'blocked'>('all')
- const readyIds=useMemo(()=>rows.filter(r=>r.state==='ready').map(r=>val(r.id)),[rows])
- const blockedCount=useMemo(()=>rows.filter(r=>r.state==='conflict'||(r.state==='deferred'&&!r.receiptState)||(r.state==='deferred'&&r.rawReason==='identity_unavailable')).length,[rows])
+ const sortedRows=useMemo(()=>[...rows].sort((a,b)=>
+  naturalCompare(val(a.label),val(b.label))||naturalCompare(val(a.address),val(b.address))||val(a.id).localeCompare(val(b.id))
+ ),[rows])
+ const readyIds=useMemo(()=>sortedRows.filter(r=>r.state==='ready').map(r=>val(r.id)),[sortedRows])
+ const blockedCount=useMemo(()=>sortedRows.filter(r=>r.state==='conflict'||(r.state==='deferred'&&!r.receiptState)||(r.state==='deferred'&&r.rawReason==='identity_unavailable')).length,[sortedRows])
  const filteredRows=useMemo(()=>{
-  if(filter==='ready')return rows.filter(r=>r.state==='ready')
-  if(filter==='blocked')return rows.filter(r=>r.state==='conflict'||r.state==='deferred')
-  return rows
- },[rows,filter])
+  if(filter==='ready')return sortedRows.filter(r=>r.state==='ready')
+  if(filter==='blocked')return sortedRows.filter(r=>r.state==='conflict'||r.state==='deferred')
+  return sortedRows
+ },[sortedRows,filter])
  const tableRows:AdaptiveA2uiRow[]=filteredRows.map(r=>{
   const id=val(r.id),state=val(r.state),addr=val(r.address,'—')
   const tier=discoveryTierInfo(r)
@@ -251,6 +323,10 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
    ],
   }
  })
+ const selectableIds=useMemo(()=>filteredRows.filter(r=>{
+  const state=val(r.state)
+  return r.forceEligible===true||['conflict','ready'].includes(state)||(state==='deferred'&&r.rawReason==='identity_unavailable')
+ }).map(r=>val(r.id)),[filteredRows])
  return <>
   {rows.length>0&&<div className="cluskit-discovery-pills" role="group" aria-label="发现设备筛选">
    <Button type="button" size="sm" variant={filter==='all'?'primary':'outline'} onClick={()=>setFilter('all')}>全部 ({rows.length})</Button>
@@ -259,12 +335,13 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
    {openReview&&readyIds.length>0&&<Button type="button" size="sm" variant="outline" disabled={!ready||pending} onClick={()=>onSelect(readyIds)}>全选可直接 ({readyIds.length})</Button>}
   </div>}
   {filteredRows.length>0&&<AdaptiveA2uiTable className="cluskit-discovery-table" title="发现设备列表"
+   selection={openReview?{selectedKeys:selected,selectableKeys:selectableIds,onChange:onSelect,disabled:!ready||pending,label:`全选 (${selectableIds.length})`}:undefined}
    columns={[
     {key:'device',header:'设备',role:'primary'},
     {key:'address',header:'管理地址',role:'secondary'},
-    {key:'identity',header:'三梯队唯一标识（SN→UUID→首物理MAC）',role:'secondary'},
+    {key:'identity',header:'唯一标识 (SN/UUID/MAC)',title:'三梯队唯一标识（SN→UUID→首物理MAC）',role:'secondary'},
     {key:'status',header:receiptMode&&deferReceipt===false?'纳管结果':receiptMode?'处理结果':'判定',role:'status'},
-    {key:'inspect',header:'查',role:'action'},
+    {key:'inspect',header:'详情',role:'action'},
    ]}
    rows={tableRows}/>}
  </>
@@ -349,23 +426,28 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
   <p>{view.brief}</p>
   {action==='intake.gaps'&&<ul>{arr(f.gaps).map((g,i)=>{const a=obj(g.action);return <li key={i}><span>{val(g.label)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go(val(a.target))}>{val(a.label,'去设置 ›')}</Button></li>})}</ul>}
   {action==='intake.template'&&<><ul>{arr(f.templates).map((t)=>{const key=val(t.templateId??t.template_id)+'@'+val(t.version??t.template_version);return <li key={key}><Checkbox label={'选择模板 '+val(t.name)} checked={picked.includes(key)} onChange={on=>setPicked(p=>on?[key]:p.filter(x=>x!==key))}/> <span>{val(t.name)} · v{val(t.version??t.template_version)}</span> <Button size="sm" variant="outline" type="button" onClick={()=>go('settings.templates')}>查看/编辑</Button></li>})}</ul>{typeof f.objectRef!=='string'&&<p role="note">未指定目标节点，请在设置页管理模板或先指定节点。</p>}</>}
-  {action==='intake.batch_precheck'&&<AdaptiveA2uiTable title="批量目标预检"
-   columns={[{key:'target',header:'目标',role:'primary'},{key:'check',header:'预检',role:'status'}]}
-   rows={rows.map(r=>{const id=val(r.objectRef);const usable=r.usable===true;return {key:id,cells:{
-    target:<Checkbox label={val(r.label)} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/>,
-    check:usable?<Tag label="可入调" tone="green"/>:<Tag label={'已剔除：'+val(r.reason)} tone="amber"/>,
-   }}})}/>}
+  {action==='intake.batch_precheck'&&(()=>{
+   const usableIds=rows.filter(r=>r.usable===true).map(r=>val(r.objectRef))
+   return <AdaptiveA2uiTable title="批量目标预检"
+    selection={{selectedKeys:picked,selectableKeys:usableIds,onChange:setPicked,label:`全选可入调 (${usableIds.length})`}}
+    columns={[{key:'target',header:'目标',role:'primary'},{key:'check',header:'预检',role:'status'}]}
+    rows={rows.map(r=>{const id=val(r.objectRef);const usable=r.usable===true;return {key:id,cells:{
+     target:<Checkbox label={val(r.label)} checked={picked.includes(id)} disabled={!usable} onChange={on=>setPicked(p=>on?[...p,id]:p.filter(x=>x!==id))}/>,
+     check:usable?<Tag label="可入调" tone="green"/>:<Tag label={'已剔除：'+val(r.reason)} tone="amber"/>,
+    }}})}/>
+  })()}
   {action==='intake.seed_confirm'&&<p>将从 {val(f.objectRef)} 实时只读采集配置。采集完成后请审校候选项，再选择保存草稿或发布。</p>}
   {action==='intake.seed_review'&&<>
    <div className="cluskit-seed-steps">
-    <Tag label={'✓ 1. 选标杆 '+val(f.objectRef)} tone="green"/>
+    <Tag label={'1. 选标杆 '+val(f.objectRef)} tone="green"/>
     <Tag label="2. 与当前草稿差异勾选" tone="blue"/>
     <Tag label="3. 发布并同步台账" tone="gray"/>
    </div>
    <p>采样：{fmtTime(f.sampledAt)} · {val(f.source)} · 候选 {rows.length} 项（勾选 {picked.length} 项）</p>
    <AdaptiveA2uiTable title="标杆采集候选"
+    selection={{selectedKeys:picked,selectableKeys:rows.map(c=>val(c.instance)),onChange:setPicked,label:`全选 (${rows.length})`}}
     columns={[{key:'item',header:'配置 / 基准项',role:'primary'},{key:'current',header:'当前草稿原值',role:'secondary'},{key:'incoming',header:'标杆采集新值',role:'status'}]}
-    rows={rows.slice(0,60).map(c=>{
+    rows={rows.map(c=>{
      const inst=val(c.instance),diff=diffByInst.get(inst)
      const currentVal=diff?fmtDataVal(diff.current,'空值'):'—'
      const incomingVal=c.anomaly?'空值（默认不覆盖）':fmtDataVal(c.want??diff?.incoming,'空值')
@@ -505,6 +587,17 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
 
   {action==='cluskit.action.review'&&<>
    <p>{view.brief}</p>
+   {(typeof f.nodeset==='string'||Array.isArray(f.waves))&&<OpsDisclosure title={`目标范围与滚动波次${typeof f.nodeset==='string'?' · '+f.nodeset:''}`}>
+    <Facts entries={[
+     ...(typeof f.nodeset==='string'?[['目标范围',<span className="mono">{f.nodeset}</span>] as [string,ReactNode]]:[]),
+     ...(typeof f.waveCount==='number'?[['波次数量',<span className="mono">{f.waveCount}</span>] as [string,ReactNode]]:[]),
+     ...(typeof f.maxUnavailable==='number'?[['最大不可用',<span className="mono">{f.maxUnavailable}</span>] as [string,ReactNode]]:[]),
+    ]}/>
+    {Array.isArray(f.waves)&&f.waves.length>0&&<ul className="cluskit-card-items">{f.waves.map((w,idx)=>{
+     const wave=obj(w)
+     return <li key={idx}><strong>波次 {idx+1}</strong>：{val(wave.label,val(wave.nodeset,`目标 ${arr(wave.targets).length}`))}</li>
+    })}</ul>}
+   </OpsDisclosure>}
    {steps.length>0&&<ul className="cluskit-card-items">{steps.map(s=><li key={s.number}>
     <div className="cluskit-action-step-row">
      <div>
@@ -573,6 +666,12 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
   {action==='cluskit.chart.metric_view'&&<>
    <p>{val(f.title)} · {taskStates[val(f.status)]??'待核对'}</p>
    {call&&sessionId&&taskId&&state!=='unavailable'&&state!=='expired'&&<Chart target={{sessionId,taskId,...(subject.operationId?{operationId:subject.operationId}:{})}} call={call}/>}
+  </>}
+
+  {(action==='cluskit.task.acceptance'||action==='cluskit.task.proposal')&&<>
+   <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
+   {Array.isArray(f.items)&&f.items.length>0&&<ul className="cluskit-card-items">{arr(f.items).map((item,i)=><li key={i}>{val(item.label,val(item.title,'条目 '+(i+1)))}{typeof item.detail==='string'&&item.detail?` · ${item.detail}`:''}</li>)}</ul>}
+   {typeof f.reason==='string'&&f.reason&&<p className="cluskit-card-note">{f.reason}</p>}
   </>}
 
   {action==='cluskit.mcp.tool_review'&&<p>{val(f.name)} · {arr(f.tools).length} 个工具</p>}
@@ -745,6 +844,12 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
   <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={state==='open'?'blue':state==='settled'?'green':'amber'}/></header>
   <p>{view.brief}</p>
   {action==='cluskit.action.review'&&<>
+   {(typeof f.nodeset==='string'||Array.isArray(f.waves))&&<OpsDisclosure title={`目标范围与滚动波次${typeof f.nodeset==='string'?' · '+f.nodeset:''}`}>
+    <Facts entries={[
+     ...(typeof f.nodeset==='string'?[['目标范围',<span className="mono">{f.nodeset}</span>] as [string,ReactNode]]:[]),
+     ...(typeof f.maxUnavailable==='number'?[['最大不可用',<span className="mono">{f.maxUnavailable}</span>] as [string,ReactNode]]:[]),
+    ]}/>
+   </OpsDisclosure>}
    <PlanSteps steps={f.steps}/>
    {allow&&f.destructive===true&&<>
     <p role="status">这组动作包含破坏性操作：请勾选风险确认，再一次点击启动。</p>
@@ -804,6 +909,10 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
    <strong>{val(t.name)}</strong> <small>{!t.allowed?'待复核':t.risk==='destructive'?'破坏性 · 同卡确认':t.risk==='write'?'写入 · 按权限确认':'只读'} · {t.authorized?'已授权':'未授权'}</small>
    {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<Button type="button" variant="outline" size="sm" disabled={inFlight} onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</Button>}
   </li>)}</ul></>}
+  {(action==='cluskit.task.acceptance'||action==='cluskit.task.proposal')&&<>
+   <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
+   {typeof f.reason==='string'&&f.reason&&<p className="cluskit-card-note">{f.reason}</p>}
+  </>}
   {action==='cluskit.workspace.publish'&&<><Facts entries={[['目标文件',val(f.path)],['原 SHA-256',val(f.oldSha256,'新文件')],['新 SHA-256',val(f.digest)],['有效期至',typeof f.expiresAt==='number'?new Date(f.expiresAt).toLocaleString():'未知']]}/>
    {f.diff!=null&&<pre aria-label="文件改动预览">{diffText(f.diff)}</pre>}</>}
   {action==='cluskit.chart.metric_view'&&<><p>{val(f.title)} · {taskStates[val(f.status)]??'待核对'}</p>{taskId&&state!=='unavailable'&&state!=='expired'&&<Chart target={{sessionId,taskId,...subject.operationId?{operationId:subject.operationId}:{}}} call={call}/>}</>}

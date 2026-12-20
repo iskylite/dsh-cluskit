@@ -22,6 +22,8 @@ const actions = [
   'intake.dual_sync',
   'intake.template_diff',
   'intake.ledger_field_diff',
+  'cluskit.task.acceptance',
+  'cluskit.task.proposal',
 ]
 const seat = 'conversation.chat.turnTail'
 const nativeId = '@deepseek-ai/dsh-client-ui-action-cards'

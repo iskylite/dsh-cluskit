@@ -33,12 +33,12 @@ const name='cluskit-ops-context',defaultWindow=128*1024
 const localBudgetRetry='OPS_LOCAL_CONTEXT_RECLAIMED'
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const pos=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0
-const policy=(tx:ContextReadTx)=>tx.prepare('SELECT policy_id,mode,revision FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 2').all()
+const policy=(tx:ContextReadTx)=>tx.prepare('SELECT policy_id,mode,router_model_ref,worker_model_ref,revision FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 2').all()
 const fail=(code:string):never=>{throw Error(code)}
 const assistant=(tx:ContextReadTx,s:string)=>currentAssistantIn(tx)?.displaySessionId===s
 const validIds=(v:unknown,n:number):v is string[]=>Array.isArray(v)&&v.length<=n&&v.every(x=>typeof x==='string'&&x.length>0&&x.length<=250)&&new Set(v).size===v.length
 function checkPolicy(tx:ContextReadTx){
- const p=policy(tx);if(p.length!==1||p[0]!.mode==='deterministic_only')fail('ops_model_policy_not_enabled')
+ const p=policy(tx);if(p.length!==1||(!p[0]!.router_model_ref&&!p[0]!.worker_model_ref))fail('ops_model_policy_not_enabled')
  return JSON.stringify(p[0])
 }
 function taskBinding(tx:ContextReadTx,session:string,turn:number){

@@ -88,9 +88,9 @@ function graphSnapshot(tx:ContextReadTx,roots:readonly string[]){
  for(let depth=0;depth<2;depth++){
   const frontier=sorted([...result].filter(([,v])=>v.depth===depth).map(([r])=>r))
   if(!frontier.length)break
-  const q=frontier.map(()=>'?').join(',')
+  const frontierJson=JSON.stringify(frontier)
   const rows=tx.prepare(`SELECT relation_id,parent_ref,child_ref,relation_category,relation_type,revision,updated_at FROM asset_topology_relations
-    WHERE parent_ref IN (${q}) OR child_ref IN (${q}) ORDER BY relation_id LIMIT 513`).all(...frontier,...frontier)
+    WHERE parent_ref IN (SELECT value FROM json_each(?)) OR child_ref IN (SELECT value FROM json_each(?)) ORDER BY relation_id LIMIT 513`).all(frontierJson,frontierJson)
   if(rows.length>512)truncated=true
   for(const row of rows.slice(0,512)){
    const from=String(row.parent_ref),to=String(row.child_ref),unknown=[from,to].filter(r=>!result.has(r))
@@ -100,13 +100,15 @@ function graphSnapshot(tx:ContextReadTx,roots:readonly string[]){
    edges.set(id,{id,from,to,kind:String(row.relation_category),type:String(row.relation_type),revision:Number(row.revision),at:Number(row.updated_at)})
   }
  }
- const assets=tx.prepare('SELECT object_ref,kind,display_name,lifecycle_state,health_state,health_sampled_at,revision FROM ops_assets WHERE object_ref=?')
+ const resultRefs=sorted(result.keys())
+ const resultJson=JSON.stringify(resultRefs)
+ const assetMap=new Map(resultRefs.length?tx.prepare(`SELECT object_ref,kind,display_name,lifecycle_state,health_state,health_sampled_at,revision FROM ops_assets WHERE object_ref IN (SELECT value FROM json_each(?))`).all(resultJson).map(r=>[String(r.object_ref),r]):[])
  const relevantObs=tx.prepare(`SELECT observation_id,channel,sampled_at,received_at,health,
   json_extract(CASE WHEN json_valid(payload_json) THEN payload_json END,'$.details.model') AS model
  FROM discovery_observations WHERE object_ref=? AND channel IN ('inband_ssh','outband_redfish','nhc')
  ORDER BY sampled_at DESC,received_at DESC,observation_id LIMIT 8`)
- const entities=sorted(result.keys()).flatMap(ref=>{
-  const row=assets.get(ref)
+ const entities=resultRefs.flatMap(ref=>{
+  const row=assetMap.get(ref)
   if(!row)return []
   const latest=relevantObs.all(ref),health=latest.find(o=>o.health!==null)
   const model=latest.find(o=>typeof o.model==='string'&&o.model.trim()&&Buffer.byteLength(o.model)<=200)
@@ -116,11 +118,11 @@ function graphSnapshot(tx:ContextReadTx,roots:readonly string[]){
    latestHealth:health?{ref:String(health.observation_id),sampledAt:health.sampled_at,health:cnHealth[String(health.health)]??'未知'}:null,
    hardwareProfile:model?String(model.model):null}]
  })
- const included=entities.map(e=>e.ref),placeholders=included.map(()=>'?').join(',')
+ const included=entities.map(e=>e.ref),includedJson=JSON.stringify(included)
  const holds=included.length?tx.prepare(`SELECT hold_id,object_ref,holder_kind,acquired_at,generation
-  FROM physical_holds WHERE released_at IS NULL AND object_ref IN (${placeholders}) ORDER BY acquired_at,hold_id LIMIT 129`).all(...included):[]
+  FROM physical_holds WHERE released_at IS NULL AND object_ref IN (SELECT value FROM json_each(?)) ORDER BY acquired_at,hold_id LIMIT 129`).all(includedJson):[]
  const incidents=included.length?tx.prepare(`SELECT incident_id,target_ref,current_step,status,revision FROM incidents
-  WHERE status<>'closed' AND target_ref IN (${placeholders}) ORDER BY incident_id LIMIT 129`).all(...included):[]
+  WHERE status<>'closed' AND target_ref IN (SELECT value FROM json_each(?)) ORDER BY incident_id LIMIT 129`).all(includedJson):[]
  const relevant=[...edges.values()].sort((a,b)=>cmp(a.id,b.id))
  const scope={roots:[...roots],entities,edges:relevant,holds:holds.slice(0,128),incidents:incidents.slice(0,128),truncated:truncated||holds.length>128||incidents.length>128}
  const visible={

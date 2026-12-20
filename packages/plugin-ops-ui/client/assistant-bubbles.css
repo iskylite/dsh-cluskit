@@ -97,10 +97,13 @@
   line-height: calc(24px + var(--dsh-content-font-delta,0px));
 }
 .cluskit-bubble-actions .cluskit-bubble-action-btn {
-  height: 24px;
-  padding-inline: 6px;
+  height: 22px;
+  padding-inline: 7px;
   gap: 4px;
-  font-size: calc(12px + var(--dsh-content-font-delta,0px));
+  border: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  font-size: calc(11.5px + var(--dsh-content-font-delta,0px));
   font-weight: 400;
   color: inherit;
 }
@@ -112,7 +115,7 @@
   color: var(--dsw-alias-link, #4176e6);
 }
 .cluskit-bubble-actions .cluskit-bubble-correct[data-active] {
-  color: var(--dsw-alias-state-success, #15803d);
+  color: var(--dsw-alias-state-success-primary, #15803d);
 }
 .cluskit-bubble-sep {
   width: 1px;
@@ -136,11 +139,11 @@
   justify-content: flex-end;
   gap: 8px;
 }
-@media (hover:hover) {
-  .cluskit-bubble-row:not(:hover,:focus-within) .cluskit-bubble-actions:not(:has([data-active])) {
-    opacity: 0;
-    pointer-events: none;
-  }
+/* V2 Patch 2 (AC99, SVG 01/24): Bubble footer actions always visible with light-blue outlined quote button. */
+.cluskit-bubble-actions .cluskit-bubble-quote-btn {
+  color: var(--dsw-alias-link, #2563eb);
+  border-color: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 35%, transparent);
+  background: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 6%, transparent);
 }
 .cluskit-bubble-actions .cluskit-bubble-quote-btn[data-active] {
   background: var(--dsw-alias-state-business-primary, #2563eb);
@@ -180,18 +183,23 @@
   border: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1, #fff);
-  overflow: hidden;
+  overflow-x: auto;
 }
-.cluskit-asset-answer-intro,
-.cluskit-asset-answer-foot {
+.cluskit-asset-answer-intro {
   margin: 0;
   padding: 8px 12px 0;
   color: var(--dsw-alias-label-secondary, #64748b);
   font-size: 11.5px;
 }
-.cluskit-asset-answer-foot { padding: 0 12px 8px; }
+.cluskit-asset-answer-foot {
+  margin: 0;
+  padding: 0 12px 8px;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  font-size: 11.5px;
+}
 .cluskit-asset-answer-table {
   width: 100%;
+  min-width: 100%;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -207,6 +215,7 @@
   padding: 8px 12px;
   border-top: 1px solid var(--dsw-alias-border-l1, #f1f5f9);
   vertical-align: middle;
+  overflow-wrap: break-word;
 }
 .cluskit-node-chip {
   height: 22px;
@@ -289,7 +298,10 @@
   white-space: nowrap;
 }
 .cluskit-user-delivery[data-tone="success"] { color: #15803d; }
-.cluskit-user-delivery[data-tone="warning"] { color: #b45309; }
+.cluskit-user-delivery[data-tone="info"],
+.cluskit-user-delivery[data-tone="info"] button { color: #2563eb; }
+.cluskit-user-delivery[data-tone="warning"],
+.cluskit-user-delivery[data-tone="warning"] button { color: #b45309; }
 .cluskit-user-delivery[data-tone="danger"],
 .cluskit-user-delivery[data-tone="danger"] button { color: #dc2626; font-weight: 600; }
 .cluskit-task-failure {

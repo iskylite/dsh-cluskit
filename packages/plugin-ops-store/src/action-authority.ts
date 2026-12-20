@@ -1,6 +1,73 @@
 import {assertConfigurationPreviewScope,type ConfigurationScopeReceipt} from './configuration-scope.ts'
 export {configurationBatchMembers} from './configuration-scope.ts'
 import {createHash,randomUUID} from 'node:crypto'
+import {CLUSTER_MAX_TARGETS} from './limits.ts'
+import {expandTargetSelector,foldNodeset,toTargetSelector} from './nodeset.ts'
+
+export type WaveStrategy = 'pod' | 'rack' | 'fixed_batch'
+export interface RolloutWavePolicy {
+ canaryCount?: number
+ waveStrategy?: WaveStrategy
+ batchSize?: number
+ maxUnavailable?: number
+ maxFailureRate?: number
+ continueOnNodeFailure?: boolean
+}
+export interface PlannedWave {
+ index: number
+ label: string
+ isCanary: boolean
+ refs: string[]
+ nodeset: string
+}
+export function planRolloutWaves(
+ targets: readonly string[],
+ policy: RolloutWavePolicy = {},
+ groupOf?: (ref: string) => string,
+): PlannedWave[] {
+ const unique = [...new Set(targets)].sort()
+ if (!unique.length) return []
+ const canaryCount = Math.max(0, Math.min(unique.length, policy.canaryCount ?? 0))
+ const waves: PlannedWave[] = []
+ let rest = unique
+ if (canaryCount > 0) {
+  const canaryRefs = unique.slice(0, canaryCount)
+  waves.push({ index: 0, label: `canary (${canaryRefs.length})`, isCanary: true, refs: canaryRefs, nodeset: foldNodeset(canaryRefs) })
+  rest = unique.slice(canaryCount)
+ }
+ if (!rest.length) return waves
+ const strategy = policy.waveStrategy ?? 'pod'
+ if (strategy === 'fixed_batch' || !groupOf) {
+  const size = Math.max(1, policy.batchSize ?? policy.maxUnavailable ?? 50)
+  for (let i = 0; i < rest.length; i += size) {
+   const slice = rest.slice(i, i + size)
+   waves.push({ index: waves.length, label: `batch-${waves.length} (${slice.length})`, isCanary: false, refs: slice, nodeset: foldNodeset(slice) })
+  }
+  return waves
+ }
+ const buckets = new Map<string, string[]>()
+ for (const ref of rest) {
+  const g = groupOf(ref) || 'default'
+  const list = buckets.get(g)
+  if (list) list.push(ref)
+  else buckets.set(g, [ref])
+ }
+ for (const [group, refs] of [...buckets.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+  const maxU = policy.maxUnavailable && policy.maxUnavailable > 0 ? policy.maxUnavailable : refs.length
+  for (let i = 0; i < refs.length; i += maxU) {
+   const slice = refs.slice(i, i + maxU)
+   waves.push({ index: waves.length, label: `${group}${refs.length > maxU ? ` #${Math.floor(i / maxU) + 1}` : ''}`, isCanary: false, refs: slice, nodeset: foldNodeset(slice) })
+  }
+ }
+ return waves
+}
+export function shouldTripCircuitBreaker(completed: number, failed: number, policy: RolloutWavePolicy = {}): boolean {
+ const maxRate = policy.maxFailureRate
+ if (maxRate === undefined || maxRate < 0 || maxRate > 1) return false
+ const total = completed + failed
+ if (total <= 0) return false
+ return failed / total > maxRate
+}
 import {types} from 'node:util'
 import type {OpsDatabase,Row,Sql} from './db.ts'
 import {stoppedLocalWaitsIn} from './run-waits.ts'
@@ -152,9 +219,9 @@ function assertNoHostRebootHoldIn(d:Sql,targets:ActionTargetSnapshot){
   }
  }
 }
-const json=(v:unknown,max=131072)=>{const text=JSON.stringify(canonical(v));if(Buffer.byteLength(text)>max)throw Error('action_size_limit');return text}
+const json=(v:unknown,max=4*1024*1024)=>{const text=JSON.stringify(canonical(v));if(Buffer.byteLength(text)>max)throw Error('action_size_limit');return text}
 const key=(v:unknown):string=>{if(typeof v!=='string'||!v.length||v.length>256||/[\x00-\x1f\x7f]/u.test(v))throw Error('invalid_action_request');return v}
-const ids=(v:readonly string[],max=16)=>{if(!Array.isArray(v)||v.length>max||new Set(v).size!==v.length)throw Error('invalid_action_targets');return [...v].map(key).sort()}
+const ids=(v:readonly string[],max=CLUSTER_MAX_TARGETS)=>{if(!Array.isArray(v)||v.length>max||new Set(v).size!==v.length)throw Error('invalid_action_targets');return [...v].map(key).sort()}
 const runtime=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
 const live=(d:Sql)=>{if(runtime(d).recovery_quarantine!==0)throw Error('recovery_quarantine')}
 function owner(d:Sql,q:OwnerActionCAS,terminal=false){const binding=assertAssistantDisplayIn(d,q.sessionId);if(binding.revision!==q.expectedBindingRevision)throw Error('assistant_binding_conflict');live(d);const task=assertTaskAssistantIn(d,q.sessionId,q.taskId);if(task.revision!==q.expectedTaskRevision||task.control_revision!==q.expectedControlRevision)throw Error('stale_task_revision');if(!terminal&&(task.status==='completed'||task.status==='cancelled'||task.control_intent==='stop'))throw Error('terminal_task');return {binding,task}}
@@ -248,7 +315,7 @@ export class ActionAuthority {
  registerReservationValidator(check:ActionReservationValidator){if(this.reservationValidator||types.isAsyncFunction(check))throw Error('action_reservation_validator_conflict');this.reservationValidator=check;return ()=>{if(this.reservationValidator===check)this.reservationValidator=undefined}}
  registerContextValidator(name:string,check:ActionContextValidator){key(name);if(this.contextValidators.has(name)||types.isAsyncFunction(check))throw Error('action_context_validator_conflict');this.contextValidators.set(name,check);return ()=>{if(this.contextValidators.get(name)===check)this.contextValidators.delete(name)}}
  registerConsumer(kind:ActionTransportKind){if(this.consumers.has(kind))throw Error('action_consumer_conflict');const token={};this.consumers.set(kind,token);return ()=>{if(this.consumers.get(kind)===token)this.consumers.delete(kind)}}
- private targetsIn(d:Sql,refs:readonly string[]):ActionTargetSnapshot {if(!this.resolver)throw Error('action_target_resolver_unavailable');const raw=sync(()=>this.resolver!(d,ids(refs)));if(!raw||!Number.isSafeInteger(raw.topologyRevision)||!Array.isArray(raw.targets)||!raw.targets.length||raw.targets.length>16)throw Error('invalid_action_target_snapshot');const targets=raw.targets.map(target=>{key(target.objectRef);key(target.physicalKey);if(!Number.isSafeInteger(target.revision)||target.revision<1||typeof target.configurationRevision!=='string')throw Error('invalid_action_target_snapshot');json(target.snapshot);return structuredClone(target)}).sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey));if(new Set(targets.map(t=>t.physicalKey)).size!==targets.length)throw Error('action_physical_alias_duplicate');return {topologyRevision:raw.topologyRevision,targets}}
+ private targetsIn(d:Sql,refs:readonly string[]):ActionTargetSnapshot {if(!this.resolver)throw Error('action_target_resolver_unavailable');const raw=sync(()=>this.resolver!(d,ids(refs)));if(!raw||!Number.isSafeInteger(raw.topologyRevision)||!Array.isArray(raw.targets)||!raw.targets.length||raw.targets.length>CLUSTER_MAX_TARGETS)throw Error('invalid_action_target_snapshot');const targets=raw.targets.map(target=>{key(target.objectRef);key(target.physicalKey);if(!Number.isSafeInteger(target.revision)||target.revision<1||typeof target.configurationRevision!=='string')throw Error('invalid_action_target_snapshot');json(target.snapshot);return structuredClone(target)}).sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey));if(new Set(targets.map(t=>t.physicalKey)).size!==targets.length)throw Error('action_physical_alias_duplicate');return {topologyRevision:raw.topologyRevision,targets}}
  private mandateIn(d:Sql,ref:RunRef):{mandate_id:string;scope_json:string;revision:number;body_hash:string;revoked:boolean}|undefined{const task=assertTaskAssistantIn(d,String(d.prepare('SELECT session_id FROM tasks WHERE id=?').get(ref.taskId)?.session_id),ref.taskId),m=d.prepare('SELECT * FROM work_mandates WHERE task_id=? AND contract_revision=? ORDER BY revision DESC LIMIT 1').get(ref.taskId,task.current_contract_revision!);if(!m)return;const contract=d.prepare('SELECT content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(ref.taskId,task.current_contract_revision!)!;if(m.contract_hash!==contract.content_digest)throw Error('action_contract_drift');return {mandate_id:String(m.mandate_id),scope_json:String(m.scope_json),revision:Number(m.revision),body_hash:String(m.body_hash),revoked:!!d.prepare('SELECT 1 FROM work_mandate_revocations WHERE mandate_id=?').get(m.mandate_id!)} }
  bindingReviewReceipt(q:{sessionId:string;expectedBindingRevision:number;expectedRevision:number;requestKey:string;bindingId?:string;definitionDigest:string;action?:string}):ActionBindingRef|undefined {return this.db.readTx(d=>{assertAssistantDisplayIn(d,q.sessionId);const row=d.prepare('SELECT * FROM action_owner_receipts WHERE request_key=?').get(key(q.requestKey));if(!row)return;if(row.kind!=='binding_review')throw Error('request_key_conflict');const ref=JSON.parse(String(row.result_json)) as ActionBindingRef,binding=d.prepare('SELECT * FROM action_bindings WHERE binding_id=? AND version=?').get(ref.bindingId,ref.version);if(!binding||binding.sha256!==q.definitionDigest||binding.sha256!==ref.sha256)throw Error('request_key_conflict');const definition=JSON.parse(String(binding.definition_json)) as ActionBindingDefinition;if(q.action!==undefined&&q.action!==definition.action)throw Error('request_key_conflict');return prior<ActionBindingRef>(d,q.requestKey,'binding_review',json({sessionId:q.sessionId,expectedBindingRevision:q.expectedBindingRevision,expectedRevision:q.expectedRevision,requestKey:q.requestKey,...q.bindingId?{bindingId:q.bindingId}:{},definition}))})}
  reviewBinding(q:{sessionId:string;bindingId?:string;expectedRevision:number;expectedBindingRevision:number;requestKey:string;definition:ActionBindingDefinition}):ActionBindingRef {
@@ -263,7 +330,7 @@ export class ActionAuthority {
   return this.reviewBindingInOwnerTransaction(q,guard)
  }
  private reviewBindingInOwnerTransaction(q:Parameters<ActionAuthority['reviewBinding']>[0],guard?:(d:Sql)=>void):ActionBindingRef {
-  const params=json(q);return this.db.writeTx(d=>{const principal=assertAssistantDisplayIn(d,q.sessionId);if(principal.revision!==q.expectedBindingRevision)throw Error('assistant_binding_conflict');live(d);const oldReceipt=prior<ActionBindingRef>(d,q.requestKey,'binding_review',params);if(oldReceipt)return oldReceipt;if(guard)sync(()=>guard(d));const adapter=this.adapters.get(q.definition.transportKind);if(!adapter)throw Error('action_adapter_unavailable');const definition=sync(()=>adapter.validateBindingIn(d,structuredClone(q.definition)));if(json(definition)!==json(q.definition))throw Error('action_binding_definition_changed');key(definition.action);key(definition.providerId);key(definition.providerRevision);if(!['read','device_write','local_write'].includes(definition.effect)||!['read','write','destructive'].includes(definition.risk)||definition.effect==='read'&&definition.risk!=='read'||definition.effect!=='read'&&definition.risk==='read'||definition.maxTargets<1||definition.maxTargets>16||!Number.isSafeInteger(definition.timeoutMs)||definition.timeoutMs<1)throw Error('invalid_action_binding');for(const cap of Object.values(definition.capabilities))if(typeof cap.supported!=='boolean'||typeof cap.verified!=='boolean'||cap.verified&&(!cap.supported||!cap.evidenceRefs.length))throw Error('action_capability_unverified');if(definition.verification==='automatic'&&(!definition.capabilities.lookup.verified||!definition.capabilities.verify.verified||definition.idempotency!=='original_key'))throw Error('action_capability_unverified');const bindingId=q.bindingId??'binding-'+digest(definition.action+':'+definition.providerId+':'+definition.toolName),head=bindingRow(d,bindingId);if((head?.head_revision??0)!==q.expectedRevision)throw Error('action_binding_conflict');const raw=json(definition),sha=digest(raw)
+  const params=json(q);return this.db.writeTx(d=>{const principal=assertAssistantDisplayIn(d,q.sessionId);if(principal.revision!==q.expectedBindingRevision)throw Error('assistant_binding_conflict');live(d);const oldReceipt=prior<ActionBindingRef>(d,q.requestKey,'binding_review',params);if(oldReceipt)return oldReceipt;if(guard)sync(()=>guard(d));const adapter=this.adapters.get(q.definition.transportKind);if(!adapter)throw Error('action_adapter_unavailable');const definition=sync(()=>adapter.validateBindingIn(d,structuredClone(q.definition)));if(json(definition)!==json(q.definition))throw Error('action_binding_definition_changed');key(definition.action);key(definition.providerId);key(definition.providerRevision);if(!['read','device_write','local_write'].includes(definition.effect)||!['read','write','destructive'].includes(definition.risk)||definition.effect==='read'&&definition.risk!=='read'||definition.effect!=='read'&&definition.risk==='read'||definition.maxTargets<1||definition.maxTargets>CLUSTER_MAX_TARGETS||!Number.isSafeInteger(definition.timeoutMs)||definition.timeoutMs<1)throw Error('invalid_action_binding');for(const cap of Object.values(definition.capabilities))if(typeof cap.supported!=='boolean'||typeof cap.verified!=='boolean'||cap.verified&&(!cap.supported||!cap.evidenceRefs.length))throw Error('action_capability_unverified');if(definition.verification==='automatic'&&(!definition.capabilities.lookup.verified||!definition.capabilities.verify.verified||definition.idempotency!=='original_key'))throw Error('action_capability_unverified');const bindingId=q.bindingId??'binding-'+digest(definition.action+':'+definition.providerId+':'+definition.toolName),head=bindingRow(d,bindingId);if((head?.head_revision??0)!==q.expectedRevision)throw Error('action_binding_conflict');const raw=json(definition),sha=digest(raw)
   // An explicit re-review after an assistant rebind must mint a fresh
   // configuration binding. Original receipts remain readable under their keys.
   if(head?.sha256===sha&&(definition.action!=='configuration.install'||head.owner_session_id===q.sessionId&&head.binding_revision===principal.revision)){const result=bindingRef(head);save(d,q.requestKey,'binding_review',params,result,this.now());return result}const version=Number(head?.version??0)+1;d.prepare('INSERT INTO action_bindings VALUES(?,?,?,?,?,?,?)').run(bindingId,version,raw,sha,q.sessionId,principal.revision,this.now());if(head)d.prepare('UPDATE action_binding_heads SET version=?,revision=revision+1,authorization_epoch=authorization_epoch+1,enabled=1 WHERE binding_id=?').run(version,bindingId);else d.prepare('INSERT INTO action_binding_heads VALUES(?,?,1,1,1)').run(bindingId,version);const result={bindingId,version,sha256:sha};save(d,q.requestKey,'binding_review',params,result,this.now());return result})
@@ -431,7 +498,7 @@ export class ActionAuthority {
    const definitions=new Map<string,Row>(proposals.map(r=>[String(r.proposal_id),r]))
    const retainedSteps=()=>proposals.map(r=>{const body=JSON.parse(String(r.body_json)) as {localKey:string;dependsOn:string[]};return {proposalId:String(r.proposal_id),stepId:body.localKey,dependsOn:body.dependsOn,mandatory:true as const}})
    const chosen=q.steps??retainedSteps()
-   if(!chosen.length||chosen.length>16||chosen.some(s=>s.mandatory!==true))throw Error('action_plan_limit')
+   if(!chosen.length||chosen.length>CLUSTER_MAX_TARGETS||chosen.some(s=>s.mandatory!==true))throw Error('action_plan_limit')
    const labels=chosen.map(s=>key(s.stepId??s.proposalId));if(new Set(labels).size!==labels.length)throw Error('action_plan_duplicate_step')
    const visited=new Set<string>(),stack=new Set<string>();const visit=(name:string)=>{if(stack.has(name))throw Error('action_plan_cycle');if(visited.has(name))return;stack.add(name);for(const dep of ids(chosen[labels.indexOf(name)]!.dependsOn)){if(!labels.includes(dep))throw Error('action_plan_dependency_missing');visit(dep)}stack.delete(name);visited.add(name)};labels.forEach(visit)
    const domainCommand=first.domain_command_id?d.prepare('SELECT * FROM action_owner_commands WHERE command_id=?').get(first.domain_command_id!):undefined,domainRef=domainCommand?(JSON.parse(String(first.body_json)) as {domain:BenchmarkActionRef|ServingActionRef|ConfigurationActionRef}).domain:undefined,domainRun=domainRef?.kind==='benchmark'?domainRef.runId:undefined,servingPlan=domainRef?.kind==='serving'?domainRef.servingPlanId:undefined,configurationPlan=domainRef?.kind==='configuration'?domainRef.configurationPlanId:undefined,domainId=domainRun??servingPlan??configurationPlan
@@ -487,12 +554,15 @@ export class ActionAuthority {
     if(entries.length>32)throw Error('action_plan_limit')
    }
    if(previousPlan)for(const old of d.prepare('SELECT s.step_execution_id FROM action_plan_steps s JOIN action_operation_links l ON l.step_execution_id=s.step_execution_id WHERE s.plan_id=? AND s.version=?').all(planId,previousVersion))if(!entries.some(e=>e.stepExecutionId===old.step_execution_id))throw Error('action_committed_step_cannot_drop')
-   const planBody={contractRevision:Number(task.current_contract_revision),workMandateId:String(mandate.mandate_id),steps:entries,actions:entries.map(e=>e.actionRef),executions:execBodies},planRaw=json(planBody)
+   const allTargetRefs=[...new Set(execBodies.flatMap(raw=>{const targets=(raw.targets as {targets?:Array<{objectRef?:string}>}|undefined)?.targets;return Array.isArray(targets)?targets.flatMap(t=>typeof t.objectRef==='string'?[t.objectRef]:[]):[]}))]
+   const targetSelector=allTargetRefs.length?toTargetSelector(allTargetRefs):undefined
+   const nodeset=targetSelector?(targetSelector.kind==='nodeset'?targetSelector.expr:foldNodeset(expandTargetSelector(targetSelector))):undefined
+   const planBody={contractRevision:Number(task.current_contract_revision),workMandateId:String(mandate.mandate_id),steps:entries,actions:entries.map(e=>e.actionRef),executions:execBodies,...(targetSelector?{targetSelector,nodeset}:{})},planRaw=json(planBody)
    d.prepare('INSERT INTO action_plan_versions VALUES(?,?,?,?,?,?,?)').run(planId,nextVersion,planRaw,digest(planRaw),q.sessionId,binding.revision,this.now())
    for(const e of entries)d.prepare('INSERT INTO action_plan_steps VALUES(?,?,?,?,?)').run(planId,nextVersion,e.hostStepId,e.stepExecutionId,json(e.dependsOn))
    d.prepare('UPDATE action_plans SET head_revision=?,primary_group_id=?,contract_revision=? WHERE plan_id=?').run(nextVersion,group?.group_id??null,task.current_contract_revision!,planId)
    const contract=d.prepare('SELECT content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,task.current_contract_revision!)!,expiresAt=this.now()+1800000
-   const payload={workMandateId:String(mandate.mandate_id),planId,planVersion:nextVersion,planHash:digest(planRaw),taskId:q.taskId,assistantId:binding.assistantId,contractRevision:Number(task.current_contract_revision),contractHash:String(contract.content_digest),controlRevision:Number(task.control_revision),generation:Number(runtime(d).recovery_generation),bindingRevision:binding.revision,expiresAt,steps:entries,actions:entries.map(e=>e.actionRef),executions:execBodies}
+   const payload={workMandateId:String(mandate.mandate_id),planId,planVersion:nextVersion,planHash:digest(planRaw),taskId:q.taskId,assistantId:binding.assistantId,contractRevision:Number(task.current_contract_revision),contractHash:String(contract.content_digest),controlRevision:Number(task.control_revision),generation:Number(runtime(d).recovery_generation),bindingRevision:binding.revision,expiresAt,steps:entries,actions:entries.map(e=>e.actionRef),executions:execBodies,...(targetSelector?{targetSelector,nodeset}:{})}
    const previewDigest=digest(json(payload)),result:ActionPreview={reviewId,proposalId:q.proposalId,planId,planVersion:nextVersion,stepExecutionId:entries[0]!.stepExecutionId,actionRef:entries[0]!.actionRef,actions:entries.map(e=>e.actionRef),previewDigest,bindingRevision:binding.revision,expiresAt,body:canonical(payload)}
    d.prepare('INSERT INTO action_previews VALUES(?,?,?,?,?,?,?,?,?,?)').run(previewDigest,reviewId,q.proposalId,planId,nextVersion,entries[0]!.stepExecutionId,json(payload),binding.revision,expiresAt,this.now())
    save(d,q.requestKey,'preview',params,result,this.now());return result
@@ -619,18 +689,34 @@ export class ActionAuthority {
   if(!dependencies)throw Error('action_plan_changed')
   for(const dep of JSON.parse(String(dependencies.depends_on_json)) as string[]){const previous=d.prepare('SELECT o.effect_state,w.closed_at FROM action_plan_steps s JOIN action_operation_links l ON l.step_execution_id=s.step_execution_id JOIN ops_operations o ON o.operation_id=l.operation_id JOIN ops_waits w ON w.operation_id=o.operation_id WHERE s.plan_id=? AND s.version=? AND s.host_step_id=?').get(f.planId,f.planVersion,dep);if(!previous||previous.effect_state!=='completed'||previous.closed_at===null)throw Error('action_dependency_unsatisfied')}
  }
- ready(limit=16){if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_action_page');assertRuntimeOwner(this.owner);return this.db.readTx(d=>{if(runtime(d).recovery_quarantine!==0)return [];const rows=d.prepare('SELECT m.mandate_id,m.step_execution_id FROM action_mandates m LEFT JOIN action_operation_links l ON l.step_execution_id=m.step_execution_id WHERE l.operation_id IS NULL ORDER BY m.created_at,m.mandate_id LIMIT 256').all(),out:{actionMandateId:string;stepExecutionId:string}[]=[];for(const row of rows){try{const frozen=this.frozenIn(d,String(row.mandate_id));this.assertFrozenIn(d,frozen);out.push({actionMandateId:String(row.mandate_id),stepExecutionId:String(row.step_execution_id)})}catch{/* Invalidated approvals remain evidence, never dispatch. */}if(out.length>=limit)break}return out})}
+ ready(limit=16){if(!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_action_page');assertRuntimeOwner(this.owner);return this.db.readTx(d=>{if(runtime(d).recovery_quarantine!==0)return [];const rows=d.prepare('SELECT m.mandate_id,m.step_execution_id FROM action_mandates m LEFT JOIN action_operation_links l ON l.step_execution_id=m.step_execution_id WHERE l.operation_id IS NULL ORDER BY m.created_at,m.mandate_id LIMIT 256').all(),out:{actionMandateId:string;stepExecutionId:string}[]=[];for(const row of rows){try{const frozen=this.frozenIn(d,String(row.mandate_id));this.assertFrozenIn(d,frozen);out.push({actionMandateId:String(row.mandate_id),stepExecutionId:String(row.step_execution_id)})}catch{/* Invalidated approvals remain evidence, never dispatch. */}if(out.length>=limit)break}return out})}
  prepareApproved(actionMandateId:string){assertRuntimeOwner(this.owner);return this.db.readTx(d=>{const frozen=this.frozenIn(d,actionMandateId);this.assertFrozenIn(d,frozen);return frozen})}
  private reserveIn(d:Sql,f:FrozenAction){
   if(!this.reservationValidator)throw Error('action_reservation_validator_unavailable')
   const reservation=d.prepare('SELECT * FROM action_reservations WHERE reservation_id=?').get(f.reservationId),members=reservation?d.prepare('SELECT m.*,h.released_at FROM action_reservation_members m JOIN physical_holds h ON h.hold_id=m.hold_id WHERE m.reservation_id=?').all(f.reservationId):[]
   if(reservation&&d.prepare('SELECT 1 FROM action_reservation_releases WHERE reservation_id=?').get(f.reservationId))throw Error('action_reservation_already_released')
-  const targetsByKey=new Map<string,ActionTarget>();const planBody=JSON.parse(String(d.prepare('SELECT body_json FROM action_plan_versions WHERE plan_id=? AND version=?').get(f.planId,f.planVersion)!.body_json)) as {executions:{targets:ActionTargetSnapshot}[]};for(const body of planBody.executions)for(const t of body.targets.targets)targetsByKey.set(t.physicalKey,t)
-  const targets={topologyRevision:f.targetSnapshot.topologyRevision,targets:[...targetsByKey.values()].sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey))};if(!targets.targets.length||targets.targets.length>16)throw Error('action_plan_target_limit')
-  if(reservation&&json((JSON.parse(String(reservation.scope_json)) as ActionTargetSnapshot).targets.map(t=>({objectRef:t.objectRef,physicalKey:t.physicalKey})).sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey)))!==json(targets.targets.map(t=>({objectRef:t.objectRef,physicalKey:t.physicalKey}))))throw Error('action_reservation_scope_changed')
+  // V2 Patch 2 (AC87): Dynamic per-wave locking for large rolling rollouts (>16 targets),
+  // while keeping full small-DAG reservation semantics when total plan targets <= 16.
+  const allByKey=new Map<string,ActionTarget>()
+  const planBody=JSON.parse(String(d.prepare('SELECT body_json FROM action_plan_versions WHERE plan_id=? AND version=?').get(f.planId,f.planVersion)!.body_json)) as {executions:{targets:ActionTargetSnapshot}[]}
+  for(const body of planBody.executions)for(const t of body.targets.targets)allByKey.set(t.physicalKey,t)
+  const lockPool=allByKey.size>16?f.targetSnapshot.targets:[...allByKey.values()]
+  const targets={topologyRevision:f.targetSnapshot.topologyRevision,targets:[...lockPool].sort((a,b)=>a.physicalKey.localeCompare(b.physicalKey))}
+  if(!targets.targets.length||targets.targets.length>CLUSTER_MAX_TARGETS)throw Error('action_plan_target_limit')
   assertNoHostRebootHoldIn(d,targets)
+  const existingKeys=new Set(members.map(m=>String(m.physical_key)))
   sync(()=>this.reservationValidator!(d,{reservationId:f.reservationId,planId:f.planId,targets,heldIds:members.map(m=>String(m.hold_id))}))
-  if(!reservation){d.prepare('INSERT INTO action_reservations VALUES(?,?,?,?,?,?)').run(f.reservationId,f.planId,json(targets),digest(json(targets)),f.generation,this.now());for(const t of targets.targets){const holdId=randomUUID();d.prepare("INSERT INTO physical_holds VALUES(?,?,?,'maintenance',?,?,?,NULL)").run(holdId,t.physicalKey,t.objectRef,f.planId,f.generation,this.now());d.prepare('INSERT INTO action_reservation_members VALUES(?,?,?,?)').run(holdId,f.reservationId,t.objectRef,t.physicalKey)}}
+  if(!reservation){
+   d.prepare('INSERT INTO action_reservations VALUES(?,?,?,?,?,?)').run(f.reservationId,f.planId,json(targets),digest(json(targets)),f.generation,this.now())
+  }
+  const insertHold=d.prepare("INSERT INTO physical_holds VALUES(?,?,?,'maintenance',?,?,?,NULL)")
+  const insertMember=d.prepare('INSERT INTO action_reservation_members VALUES(?,?,?,?)')
+  for(const t of targets.targets){
+   if(existingKeys.has(t.physicalKey))continue
+   const holdId=randomUUID()
+   insertHold.run(holdId,t.physicalKey,t.objectRef,f.planId,f.generation,this.now())
+   insertMember.run(holdId,f.reservationId,t.objectRef,t.physicalKey)
+  }
   return d.prepare('SELECT * FROM action_reservation_members WHERE reservation_id=?').all(f.reservationId).filter(m=>f.targetSnapshot.targets.some(t=>t.physicalKey===m.physical_key))
  }
  commitApproved(q:{actionMandateId:string;stepExecutionId:string},validateIn:ActionPreparedValidator):ActionCommitReceipt {
@@ -692,7 +778,7 @@ export class ActionAuthority {
    const receipt:ActionCancelReceipt={original,fresh:false,queued:true,duplicate:false,decision:'approved',cancelCommandId:commandId};save(d,q.requestKey,'queue_cancel',params,receipt,this.now());return receipt
   })
  }
- readyCancels(limit=16):ActionCancelCommand[]{assertRuntimeOwner(this.owner);if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_action_page');return this.db.readTx(d=>{const scan=(after:number)=>d.prepare("SELECT c.rowid AS scan_rowid,c.* FROM action_cancel_commands c WHERE c.rowid>? AND NOT EXISTS(SELECT 1 FROM action_transport_attempts a WHERE a.operation_id=c.operation_id AND a.phase='cancel') AND NOT EXISTS(SELECT 1 FROM action_cancel_commands newer WHERE newer.operation_id=c.operation_id AND newer.rowid>c.rowid) ORDER BY c.rowid LIMIT 256").all(after);let rows=scan(this.cancelCursor);if(!rows.length){this.cancelCursor=0;rows=scan(0)}if(rows.length)this.cancelCursor=Number(rows.at(-1)!.scan_rowid);const out:ActionCancelCommand[]=[];for(const row of rows){const q=JSON.parse(String(row.owner_cas_json)) as OwnerActionCAS;try{if(this.cancelStampIn(d,q,this.originalIn(d,String(row.operation_id)))!==row.body_json)continue;out.push({commandId:String(row.command_id),operationId:String(row.operation_id),ownerCAS:q});if(out.length>=limit)break}catch{/* Stale approvals stay immutable and require a new explicit owner decision. */}}return out})}
+ readyCancels(limit=16):ActionCancelCommand[]{assertRuntimeOwner(this.owner);if(!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_action_page');return this.db.readTx(d=>{const scan=(after:number)=>d.prepare("SELECT c.rowid AS scan_rowid,c.* FROM action_cancel_commands c WHERE c.rowid>? AND NOT EXISTS(SELECT 1 FROM action_transport_attempts a WHERE a.operation_id=c.operation_id AND a.phase='cancel') AND NOT EXISTS(SELECT 1 FROM action_cancel_commands newer WHERE newer.operation_id=c.operation_id AND newer.rowid>c.rowid) ORDER BY c.rowid LIMIT 256").all(after);let rows=scan(this.cancelCursor);if(!rows.length){this.cancelCursor=0;rows=scan(0)}if(rows.length)this.cancelCursor=Number(rows.at(-1)!.scan_rowid);const out:ActionCancelCommand[]=[];for(const row of rows){const q=JSON.parse(String(row.owner_cas_json)) as OwnerActionCAS;try{if(this.cancelStampIn(d,q,this.originalIn(d,String(row.operation_id)))!==row.body_json)continue;out.push({commandId:String(row.command_id),operationId:String(row.operation_id),ownerCAS:q});if(out.length>=limit)break}catch{/* Stale approvals stay immutable and require a new explicit owner decision. */}}return out})}
  commitQueuedCancel(commandId:string,validator:ActionCancelValidator):ActionCancelReceipt {
   assertRuntimeOwner(this.owner);if(typeof validator!=='function'||types.isAsyncFunction(validator))throw Error('action_prepared_proof_required');const result=this.db.writeTx(d=>{const row=d.prepare('SELECT * FROM action_cancel_commands WHERE command_id=?').get(key(commandId));if(!row)throw Error('action_cancel_command_not_found');const original=this.originalIn(d,String(row.operation_id)),existing=d.prepare("SELECT attempt_id FROM action_transport_attempts WHERE operation_id=? AND phase='cancel'").get(original.operationId);if(existing)return {original,fresh:false,queued:false,duplicate:true,decision:'approved' as const,cancelAttemptId:String(existing.attempt_id),stamp:'',q:undefined};const q=JSON.parse(String(row.owner_cas_json)) as OwnerActionCAS,stamp=this.cancelStampIn(d,q,original);if(stamp!==row.body_json)throw Error('action_cancel_fence_changed');sync(()=>validator(d,original));const attemptId=randomUUID();d.prepare("INSERT INTO action_transport_attempts VALUES(?,?,'cancel',?,?,NULL,NULL)").run(attemptId,original.operationId,digest(stamp),this.now());return {original,fresh:true,queued:false,duplicate:false,decision:'approved' as const,cancelAttemptId:attemptId,stamp,q}});const {q,stamp,...receipt}=result;if(!receipt.fresh)return receipt;const permit=Object.freeze({}) as ActionCancelPermit;this.cancelPermits.set(permit,{original:structuredClone(result.original),validator,attemptId:result.cancelAttemptId,ownerCAS:structuredClone(q!),stamp});return {...receipt,permit}
  }
@@ -711,7 +797,7 @@ export class ActionAuthority {
   const row=d.prepare("SELECT o.*,l.frozen_json,w.wait_id,w.version FROM ops_operations o JOIN action_operation_links l ON l.operation_id=o.operation_id JOIN ops_waits w ON w.operation_id=o.operation_id WHERE o.operation_id=? AND o.kind='action'").get(operationId);if(!row)throw Error('action_operation_not_found')
   return {operationId,taskId:String(row.task_id),providerId:String(row.provider_id),providerRevision:(JSON.parse(String(row.frozen_json)) as FrozenAction).providerRevision,requestKey:String(row.request_key),remoteJobId:typeof row.remote_job_id==='string'?row.remote_job_id:null,generation:Number(row.generation),waitId:String(row.wait_id),waitVersion:Number(row.version),state:String(row.effect_state),frozen:JSON.parse(String(row.frozen_json)) as FrozenAction}
  }
- dueLookups(limit=16):ActionOriginalKey[]{assertRuntimeOwner(this.owner);if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_action_page');return this.db.readTx(d=>d.prepare("SELECT o.operation_id FROM ops_operations o JOIN ops_outbox x ON x.id='action-lookup:'||o.operation_id JOIN runtime_state s ON s.singleton=1 WHERE o.kind='action' AND o.effect_state IN('prepared','dispatched','unknown') AND o.generation=s.recovery_generation AND s.recovery_quarantine=0 AND x.settled_at IS NULL AND x.due_at<=? ORDER BY x.due_at,x.id LIMIT ?").all(this.now(),limit).map(r=>this.originalIn(d,String(r.operation_id))))}
+ dueLookups(limit=16):ActionOriginalKey[]{assertRuntimeOwner(this.owner);if(!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_action_page');return this.db.readTx(d=>d.prepare("SELECT o.operation_id FROM ops_operations o JOIN ops_outbox x ON x.id='action-lookup:'||o.operation_id JOIN runtime_state s ON s.singleton=1 WHERE o.kind='action' AND o.effect_state IN('prepared','dispatched','unknown') AND o.generation=s.recovery_generation AND s.recovery_quarantine=0 AND x.settled_at IS NULL AND x.due_at<=? ORDER BY x.due_at,x.id LIMIT ?").all(this.now(),limit).map(r=>this.originalIn(d,String(r.operation_id))))}
  markUnknown(operationId:string,reason:string){assertRuntimeOwner(this.owner);key(reason);this.db.writeTx(d=>{const row=this.originalIn(d,operationId);if(row.state==='completed'||row.state==='failed'||runtime(d).recovery_generation!==row.generation||runtime(d).recovery_quarantine!==0)return;d.prepare("UPDATE ops_operations SET effect_state='unknown',last_poll_error=?,last_poll_at=?,updated_at=? WHERE operation_id=?").run(reason,this.now(),this.now(),operationId);const attempts=Number(d.prepare('SELECT attempts FROM ops_outbox WHERE id=?').get('action-lookup:'+operationId)?.attempts??0)+1,next=this.now()+Math.min(300000,5000*2**Math.min(attempts-1,6));d.prepare("UPDATE ops_outbox SET kind='wait_timeout_reconcile',attempts=?,due_at=?,next_retry_at=? WHERE id=? AND settled_at IS NULL").run(attempts,next,next,'action-lookup:'+operationId)})}
  sealObservation(adapter:ActionBindingAdapter,observation:ActionObservation,phase:'start'|'lookup'|'host_unknown'|'cancel'):ActionSealedObservation {assertRuntimeOwner(this.owner);const original=this.original(observation.operationId);if(this.adapters.get(original.frozen.binding.transportKind)!==adapter||!['start','lookup','host_unknown','cancel'].includes(phase))throw Error('action_observation_seal_denied');json(observation,1024*1024);const token=Object.freeze({}) as ActionSealedObservation;this.observations.set(token,{observation:structuredClone(observation),phase});return token}
  recordObservation(token:ActionSealedObservation,q:{expectedWaitVersion:number}){
@@ -748,7 +834,7 @@ export class ActionAuthority {
  }
  private planVerificationIn(d:Sql,planId:string):ActionPlanVerification {const plan=d.prepare('SELECT * FROM action_plans WHERE plan_id=?').get(planId);if(!plan)return {available:false,ready:false,evidenceRefs:[],reason:'action_plan_unavailable'};if(plan.configuration_plan_id){try{const checker=this.configurationDomain?.verificationIn;if(!checker)return {available:false,ready:false,evidenceRefs:[],reason:'configuration_checker_unavailable'};return sync(()=>checker(d,{planId}))}catch{return {available:false,ready:false,evidenceRefs:[],reason:'configuration_verification_unavailable'}}}if(plan.serving_plan_id){try{const callback=this.servingDomain?.verificationIn;if(!callback)return {available:false,ready:false,evidenceRefs:[],reason:'serving_checker_unavailable'};return sync(()=>callback(d,{planId}))}catch{return {available:false,ready:false,evidenceRefs:[],reason:'serving_verification_unavailable'}}}if(plan.benchmark_run_id){try{const callback=this.benchmarkDomain?.verificationIn;if(!callback)return {available:false,ready:false,evidenceRefs:[],reason:'benchmark_quality_checker_unavailable'};const value=sync(()=>callback(d,{planId}));json(value,8192);ids(value.evidenceRefs);return value}catch{return {available:false,ready:false,evidenceRefs:[],reason:'benchmark_quality_verification_unavailable'}}}const rows=d.prepare('SELECT l.frozen_json,o.operation_id,o.effect_state,w.closed_at FROM action_plan_steps s LEFT JOIN action_operation_links l ON l.step_execution_id=s.step_execution_id LEFT JOIN ops_operations o ON o.operation_id=l.operation_id LEFT JOIN ops_waits w ON w.operation_id=o.operation_id WHERE s.plan_id=? AND s.version=?').all(planId,plan.head_revision!);if(!rows.length||rows.some(r=>r.frozen_json===null||r.effect_state!=='completed'||r.closed_at===null))return {available:true,ready:false,evidenceRefs:[],reason:'action_plan_unsettled'};const evidenceRefs=rows.flatMap(r=>d.prepare('SELECT receipt_id FROM ops_effect_receipts WHERE operation_id=? AND remote_exit_verified=1 ORDER BY received_at DESC LIMIT 1').all(r.operation_id!).map(x=>'ops-effect-receipt:'+String(x.receipt_id)));try{for(const row of rows){const frozen=JSON.parse(String(row.frozen_json)) as FrozenAction,adapter=this.adapters.get(frozen.binding.transportKind);if(!adapter?.validateVerificationIn)return {available:false,ready:false,evidenceRefs:[],reason:'action_verification_unavailable'};sync(()=>adapter.validateVerificationIn!(d,frozen,evidenceRefs))}return {available:true,ready:true,evidenceRefs}}catch{return {available:true,ready:false,evidenceRefs:[],reason:'action_verification_required'}}}
  state(sessionId:string,q:{taskId?:string;limit?:number}={}):ActionAuthorityState {return this.db.readTx(d=>{
-  const binding=assertAssistantDisplayIn(d,sessionId),limit=q.limit??16;if(!Number.isSafeInteger(limit)||limit<1||limit>50)throw Error('invalid_action_page');if(q.taskId)assertTaskAssistantIn(d,sessionId,q.taskId)
+  const binding=assertAssistantDisplayIn(d,sessionId),limit=q.limit??16;if(!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_action_page');if(q.taskId)assertTaskAssistantIn(d,sessionId,q.taskId)
   const tasks=d.prepare('SELECT t.* FROM tasks t WHERE '+assistantObjectScopeSql('task','t.id')+' AND (? IS NULL OR t.id=?) ORDER BY t.updated_at DESC,t.id LIMIT ?').all(sessionId,q.taskId??null,q.taskId??null,limit)
   const taskIds=tasks.map(t=>String(t.id)),filter=json(taskIds),plans=d.prepare('SELECT plan_id,task_id,head_revision,contract_revision FROM action_plans WHERE task_id IN(SELECT value FROM json_each(?)) ORDER BY created_at DESC LIMIT ?').all(filter,limit).map(p=>({planId:String(p.plan_id),taskId:String(p.task_id),revision:Number(p.head_revision),contractRevision:Number(p.contract_revision)})),workMandates=d.prepare('SELECT * FROM work_mandates WHERE task_id IN(SELECT value FROM json_each(?)) ORDER BY created_at DESC,mandate_id LIMIT ?').all(filter,limit).map(m=>({workMandateId:m.mandate_id,taskId:m.task_id,contractRevision:m.contract_revision,revision:m.revision,scope:JSON.parse(String(m.scope_json)),ownerInputId:m.issuer_input_id,...typeof m.issuer_command_id==='string'?{ownerCommandId:m.issuer_command_id}:{},quote:m.quote,span:m.issuer_input_id===null?null:{start:m.span_start,end:m.span_end},revoked:!!d.prepare('SELECT 1 FROM work_mandate_revocations WHERE mandate_id=?').get(m.mandate_id!)}))
   const proposals=d.prepare('SELECT * FROM action_proposals WHERE task_id IN(SELECT value FROM json_each(?)) ORDER BY created_at DESC,proposal_id LIMIT ?').all(filter,limit).map(p=>({proposalId:p.proposal_id,proposalDigest:p.params_digest,reviewId:p.review_id,taskId:p.task_id,body:JSON.parse(String(p.body_json)),createdAt:p.created_at}))

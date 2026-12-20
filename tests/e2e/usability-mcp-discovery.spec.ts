@@ -127,7 +127,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   await editor.press('Enter')
   // An accepted intent is projected from committed task state, not model prose.
   await expect(page.getByRole('button',{name:'已创建任务',exact:true})).toBeVisible({timeout:20_000})
-  await expect(page.getByText('等待你答复，请查看任务详情',{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.locator('[data-cluskit-task-status="question"]')).toContainText('等待你答复',{timeout:20_000})
+  await expect(page.locator('[data-cluskit-task-status="question"]')).toContainText('查看任务详情',{timeout:20_000})
   expect(query("SELECT json_extract(raw_text,'$.decisions[0].intents[0].reply') AS reply FROM router_proposals")).toEqual([{reply:proposed}])
   await expect.poll(()=>peer.calls.map(call=>call.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
   expect(peer.calls[0]!.tools.filter(t=>t.startsWith('mcp__'))).toEqual([])
@@ -279,7 +280,8 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   // An accepted intent is projected from committed task state, not model prose.
   await expect(page.getByRole('button',{name:'已创建任务',exact:true})).toBeVisible({timeout:20_000})
   const reviewNotice='请在任务详情核对发现计划的来源、版本和目标。发起扫描须另行确认。'
-  await expect(page.getByText('等待你答复，请查看任务详情',{exact:true})).toBeVisible({timeout:20_000})
+  await expect(page.locator('[data-cluskit-task-status="question"]')).toContainText('等待你答复',{timeout:20_000})
+  await expect(page.locator('[data-cluskit-task-status="question"]')).toContainText('查看任务详情',{timeout:20_000})
   expect(query('SELECT state,prompt,options_json,answer FROM run_questions')).toEqual([{state:'pending',prompt:reviewNotice,options_json:'[]',answer:null}])
   expect(query("SELECT json_extract(raw_text,'$.decisions[0].intents[0].reply') AS reply FROM router_proposals")).toEqual([{reply:proposed}])
   await expect.poll(()=>peer.calls.map(call=>call.name)).toEqual(['assistant_router_propose','assistant_worker_question'])

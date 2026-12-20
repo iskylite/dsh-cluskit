@@ -101,16 +101,14 @@ test('G7 模型设置：相同原生目录、真实零工具试答、两窗冲�
 
   // Window 2 saves a new revision first. Window 1 cannot silently overwrite it.
   const otherMode=view(second).getByRole('button',{name:/^默认调度模式：/u})
-  await chooseMenuItem(second,otherMode,'仅规则（不调模型）')
-  await expect(otherMode).toHaveAccessibleName('默认调度模式：仅规则（不调模型）')
-  await expect(worker(second)).toBeDisabled()
-  await expect(view(second).getByRole('button',{name:'测试连通性'})).toBeDisabled()
+  await chooseMenuItem(second,otherMode,'智能路由')
+  await expect(otherMode).toHaveAccessibleName('默认调度模式：智能路由')
   await view(second).getByRole('button',{name:/保存策略/}).click()
   await expect(view(second).getByText(/策略已保存/)).toBeVisible()
   await view(page).getByRole('button',{name:/保存策略/}).click()
   await expect(view(page).getByRole('alert').filter({hasText:'当前草稿已保留'})).toBeVisible({timeout:15000})
   await expect(picker).toHaveAccessibleName(new RegExp(longName,'u'))
-  expect(policyRows(profile.home)).toMatchObject([baseline,{active:0,mode:'deterministic_only',worker:baseline.worker}])
+  expect(policyRows(profile.home)).toMatchObject([baseline,{active:0,mode:'staged_routing',worker:baseline.worker}])
   await page.screenshot({path:info.outputPath('M11-模型策略冲突保留草稿.png')})
 
   await view(page).getByRole('button',{name:'保留草稿并核对新版'}).click()

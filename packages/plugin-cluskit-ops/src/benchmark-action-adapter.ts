@@ -15,7 +15,7 @@ export function configuredBenchmarkDefinition(pool:CluskitPool,action:string):Ac
  if(!catalog.inputSchema||!catalog.nativeRoute)throw Error('benchmark_native_contract_unavailable')
  return {action,effect:'device_write',transportKind:'cluskit2_benchmark',providerId:catalog.providerId,providerRevision:catalog.providerRevision,toolName:catalog.toolName,toolDigest:catalog.toolDigest,
   inputSchema:catalog.inputSchema as ActionBindingDefinition['inputSchema'],outputSchema:catalog.outputSchema as ActionBindingDefinition['outputSchema'],nativeRoute:catalog.nativeRoute as NonNullable<ActionBindingDefinition['nativeRoute']>,
-  argsTemplate:{kind:'identity'},targetMapping:{kind:'cluskit2_benchmark_v1'},effectMapping:{kind:'cluskit2_benchmark_v1'},risk:'destructive',verification:'manual',idempotency:'original_key',maxTargets:16,timeoutMs:12000,
+  argsTemplate:{kind:'identity'},targetMapping:{kind:'cluskit2_benchmark_v1'},effectMapping:{kind:'cluskit2_benchmark_v1'},risk:'destructive',verification:'manual',idempotency:'original_key',maxTargets:16_384,timeoutMs:86_400_000,
   capabilities:{start:cap(true),lookup:cap(true),status:cap(true),evidence:cap(false),cancel:cap(false),verify:cap(false),compensate:cap(false)}}
 }
 /** First native adapter: the already configured, pinned Cluskit2 protocol.

@@ -518,6 +518,8 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
        {name:'source_subscription_retained'},
        {name:'source_task_terminal'},
        {name:'trg_discovery_lease_original_binding'},
+       {name:'trg_task_codes_immutable'},
+       {name:'trg_tasks_assign_code'},
        {name:'trg_tasks_reason_insert'},
        {name:'trg_tasks_reason_update'},
        {name:'unique_incident_command'},
@@ -663,7 +665,7 @@ it('preserves all v43 asset links and receipts across the 044 rebuild',()=>{
     INSERT INTO discovery_observations VALUES('o','n','inband_ssh',2,3,'healthy','{}');
     INSERT INTO asset_lifecycle_receipts VALUES('l','n','pending_review','pending_debug','review','key','o',3,'digest','{}');
   `)
-  const clean=(t:string,rows:any[])=>t==='ops_assets'?rows.map(row=>{const {manual_owner,manual_note,...rest}=row;return rest}):rows
+  const clean=(t:string,rows:any[])=>t==='ops_assets'?rows.map(row=>{const {manual_owner,manual_note,asset_role,fabric_plane,attributes_json,...rest}=row;return rest}):rows
   before=tables.map(t=>clean(t,prev.prepare('SELECT * FROM '+t+' ORDER BY rowid').all() as any[]))
   var cleanRows=clean
  }finally{prev.close()}

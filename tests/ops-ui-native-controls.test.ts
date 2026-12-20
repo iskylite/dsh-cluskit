@@ -164,6 +164,7 @@ function audit(sources:Record<string,string>){
      const tag=arg&&ts.isStringLiteralLike(arg)?arg.text:undefined
      const direct=call.getText(file)
      if(!(name==='chart-data.ts'&&owner(node)==='saveChartCsv'&&direct==='document.createElement'&&tag==='a')
+      &&!(name==='bench/RawLogViewer.tsx'&&owner(node)==='downloadLog'&&direct==='document.createElement'&&tag==='a')
       &&!(name==='index.tsx'&&owner(node)==='apply'&&direct==='document.createElement'&&tag==='style')
       // Stable host for createPortal; the fullscreen UI remains a real DSH Modal.
       &&!(name==='chart-view.tsx'&&owner(node)==='ChartViewport'&&direct==='slot.ownerDocument.createElement'&&tag==='div')

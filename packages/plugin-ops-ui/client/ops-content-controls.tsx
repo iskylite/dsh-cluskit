@@ -3,8 +3,8 @@ import {Button,DisclosureRow,IconChevronDownOutlineRegular,Modal} from '@deepsee
 import {MultilineField} from './multiline-field.tsx'
 import './ops-content-controls.css'
 
-export function OpsDisclosure({title,children,className,onOpenChange}:{title:string;children:ReactNode;className?:string;onOpenChange?:(open:boolean)=>void}){
- const [open,show]=useState(false)
+export function OpsDisclosure({title,children,className,onOpenChange,defaultOpen=false}:{title:string;children:ReactNode;className?:string;onOpenChange?:(open:boolean)=>void;defaultOpen?:boolean}){
+ const [open,show]=useState(defaultOpen)
  return <DisclosureRow className={['cluskit-content-disclosure',className].filter(Boolean).join(' ')}
   title={title} icon={<IconChevronDownOutlineRegular size={16}/>} open={open} expandable expandOnRowClick previewChevron={false}
   onToggle={()=>{show(!open);onOpenChange?.(!open)}}>{children}</DisclosureRow>

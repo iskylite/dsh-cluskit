@@ -328,3 +328,22 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 ### 13.4 增量验收点
 - **AC79**：将 Router 绑定到 `contextWindow: 1000000`、`maxTokens: 393216` 的模型时，单次 `estimated_tokens + output_reservation > 131072` 的请求正常准入记账并发送，不再触发 `router_budget_exhausted`；单批调用次数达到 `8` 次时仍触发防循环保护。
 - **AC80**：打开历史或新产生的路由失败步骤详情（含「路由提案 · 未产生有效提案」与「未能处理」），可见真实错误码、脱敏入参摘要与底层发送诊断；点击 **「AI 分析原因」** 可就地输出结构化根因分析或明确回退摘要。
+
+
+---
+
+## 附录：V2 正式图集（`00–29`）模块化目录与在线热备份同步规范（2026-12-20 定稿）
+
+1. **4 大 UI Shell 模块化目录（代码与 `docs/UI_V2/00–29` 一一对应）**：
+   - **`TaskDetailShell`**（图 `10`/`11`/`12`）：`packages/plugin-ops-ui/client/task-detail/`（`TaskDetailShell.tsx`、`TaskHeaderBar.tsx`、`TaskExecutorCard.tsx`、`TaskFocusSlot.tsx`、`DomainCardFrame.tsx`、`DualPromptCard.tsx`、`TaskAuditDisclosure.tsx`）+ `packages/plugin-ops-ui/client/domain-bodies/`（`DiscoveryBody.tsx`、`ConfigBody.tsx`、`IncidentCausalGraphBody.tsx`、`DeliveryBody.tsx`）。
+   - **`A2UI Card Shell`**（图 `06`/`07`/`08`/`09`）：`biz-cards.tsx` / `benchmark-draft.tsx`，内部自适应滚动至 `max-height: 260px`、`[⤢全屏]` 浮窗、底排按钮统一靠右（S1）、4 模式预演与 `--args`/镜像/权重/多基准阈值（`metrics_catalog`）编辑弹窗。
+   - **`EntityDetailShell`**（图 `19`/`20`）：`packages/plugin-ops-ui/client/entity-detail/`（节点 / POD / 交换机前瞻统一详情壳层，节点页接入 DSH 原生 SSH 终端入口）。
+   - **`SettingsPageShell`**（图 `24–27`）：680px 插件内容区，顶部 `SegmentedTabs` 必须按内容自然宽度左对齐（等字号 `12px`、等内边距，严禁 `flex: 1 1 0%` 强行撑满）。
+2. **共享压测可视化与原始日志组件（图 `15–18`）**：
+   - **`MatrixHeatmapView`**：统一承载 **HSL 联机（卡对卡 `node:D# × node:D#`：双向 8×8 + 单向 Forward/Reverse 独立热力图 + Anchor 切换 + `D2RD/RD2D/H2RD/RD2H` 汇总）** 与 **ROCm 单机带宽（全 6 矩阵：Uni/Bi × D2D/D2H/H2D）**，消费 `Details["DeviceHeaders"]`、`UnidirectionalMatrix`、`BidirectionalMatrix` 与 `HSLUniData`。
+   - **`RawLogViewer`**：挂载于全部压测 / 网络 / `runc` 卡片的 `[原始日志]` 入口，读取 `run.log`，支持节点/轮次/对端/算例切换、搜索、换行、仅看错、复制与下载。
+   - **已移除约束**：严格对齐 `Cluskit2-MCP`，不再存在 `MMP`/`group_size` 参数与 `deterministic_only` 模型模式。
+3. **在线热备份 `.tar.gz` 双端一键导入/导出与安全观察态（图 `27`）**：
+   - 存储层（`packages/plugin-ops-store/src/backup.ts`、`restore.ts`）：基于 `VACUUM INTO` 在线热快照导出，脱敏（不导出明文凭据与易失回执）并打包单文件 `.tar.gz`（含 `manifest.json` v3 与 SHA-256）；提供只读 `inspectArchive` 核验预览（MCP/模板/Skill/台账/任务数量）与 `importAndRestore`（自动生成 `pre-restore-*.tar.gz` 回滚快照 → 原子替换 + `OpsDatabase.reopen()` 重开连接 → 自动进入安全观察态）。
+   - 服务层：Web 暴露 `GET /cluskit/backup/export`（流式下载）、`POST /cluskit/backup/inspect`、`POST /cluskit/backup/restore`；Desktop 接通系统原生保存/打开对话框与「在访达中显示」。
+   - 前端（`settings-backup.tsx`）：移除主流程手填路径与退出跑 CLI；「2. 定期自动备份」下拉框固定足够宽度完整显示 `每日 03:00 ▾`（零截断）；旧 CLI 收归底部默认折叠 `▸ 高级：离线维护 CLI 命令`；支持 5/5 数据域在线重置回归空态。

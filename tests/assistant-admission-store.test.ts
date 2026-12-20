@@ -233,7 +233,7 @@ describe('Router conversation and task receipts',()=>{
  it('stores one bounded reply per decision without any task, run, ownership or operation',()=>{
   const {db,inbox}=setup(),{inputId}=inbox.admit({...q,content:'你好'})
   const request={sessionId:'assistant',requestKey:'hello',decisions:[{inputId,kind:'reply' as const,reply:'你好！'}]}
-  for(const fields of [{reply:' '},{reply:'😀'.repeat(4097)},{taskId:'other'},{controlIntent:'stop' as const},{benchmarkDraft:true as const}]){
+  for(const fields of [{reply:' '},{reply:'😀'.repeat(65537)},{taskId:'other'},{controlIntent:'stop' as const},{benchmarkDraft:true as const}]){
    expect(()=>inbox.commit({...request,decisions:[{...request.decisions[0]!,...fields}]})).toThrow('invalid_assistant')
   }
   expect(inbox.commit(request).results).toMatchObject([{inputId,kind:'reply'}])

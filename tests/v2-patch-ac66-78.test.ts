@@ -62,6 +62,14 @@ describe('V2 Patch AC66-AC78',()=>{
   expect(db.taskFlows?.flowForTask(taskId)).toBeNull()
   expect(db.readTx(tx=>Ops.deriveTaskDisplayState(tx,taskId))!.domain).toBe('discovery')
 
+  // AC91: Stage 1 of discovery creates a waiting draft without enqueuing an AI worker run.
+  expect(db.readTx(tx=>Number(tx.prepare('SELECT count(*) n FROM task_runs WHERE task_id=?').get(taskId)!.n))).toBe(0)
+  // Explicitly enqueue a run on this task to verify AC68 NON_EXECUTION_REPORT_RE bypass when MCP proof exists.
+  const inputId=adm.inputId
+  db.writeTx(tx=>{
+   tx.prepare("UPDATE tasks SET status='active',status_reason='queued' WHERE id=?").run(taskId)
+   Ops.enqueueRunIn(tx,{taskId,causeKind:'admission',causeRef:inputId,causeVersion:1,stage:'initial',inputIds:[inputId]},Date.now())
+  })
   // Simulate real MCP call during this run, then submit a report whose text mentions '未连接' on one IP -> must NOT be falsely rejected by NON_EXECUTION_REPORT_RE
   const claim=runtime.claimNext()!
   db.writeTx(tx=>{
@@ -120,23 +128,32 @@ describe('V2 Patch AC66-AC78',()=>{
    expect(await wd.evaluateOnce()).toBeNull()
    expect(cancelled).toBeNull()
 
-   // 9th identical consecutive tool call escalates to Watchdog repetitive_loop abort
+   // V2 Patch 2 (AC84 & AC97): default watchdogAction is 'alert_only' and missing/timed-out LLM degrades safely without aborting.
    wd.touch({kind:'tool',toolName:'node_list',signature:'node_list:{"pod":"p1"}',timestamp:fakeNow+800})
    const verdict=await wd.evaluateOnce()
    expect(verdict?.kind).toBe('repetitive_loop')
-   expect(verdict?.actionTaken).toBe('aborted')
-   expect(cancelled).toEqual({kind:'hook',reason:'watchdog:repetitive_loop'})
+   expect(verdict?.actionTaken).toBe('alert_only')
+   expect(cancelled).toBeNull()
 
-   // Genuine 2-step ping-pong cycle (A → B repeated 3 times) still triggers Watchdog immediately
-   cancelled=null
-   for(let i=0;i<3;i++){
-    wd.touch({kind:'tool',toolName:'task_list',signature:'task_list:{}',timestamp:fakeNow+1000+i*200})
-    wd.touch({kind:'tool',toolName:'task_status',signature:'task_status:{}',timestamp:fakeNow+1100+i*200})
+   // Explicit 'alert_and_abort' with LLM confirmation returning anomaly=true aborts the worker.
+   const abortPolicyCtx={...ctx,llm:{prepareCall:async()=>({config:{provider:'mock',model:'wd-mini'},stream:async function*(){yield {type:'text-delta',index:0,text:JSON.stringify({anomaly:true,reason:'confirmed loop'})};yield {type:'finish',reason:{kind:'stop'}}}})}} as any
+   db.writeTx(d=>{
+    d.prepare("UPDATE model_routing_policies SET watchdog_action='alert_and_abort',watchdog_model_ref='mock/wd-mini' WHERE is_active_assistant=1").run()
+   })
+   const wdAbort=createWorkerWatchdogMonitor({ctx:abortPolicyCtx,store:db,claim,agent:fakeAgent,pollIntervalMs:60_000,now:()=>fakeNow})
+   try{
+    cancelled=null
+    for(let i=0;i<3;i++){
+     wdAbort.touch({kind:'tool',toolName:'task_list',signature:'task_list:{}',timestamp:fakeNow+1000+i*200})
+     wdAbort.touch({kind:'tool',toolName:'task_status',signature:'task_status:{}',timestamp:fakeNow+1100+i*200})
+    }
+    const cycleVerdict=await wdAbort.evaluateOnce()
+    expect(cycleVerdict?.kind).toBe('repetitive_loop')
+    expect(cycleVerdict?.actionTaken).toBe('aborted')
+    expect(cancelled).toEqual({kind:'hook',reason:'watchdog:repetitive_loop'})
+   }finally{
+    wdAbort[Symbol.dispose]()
    }
-   const cycleVerdict=await wd.evaluateOnce()
-   expect(cycleVerdict?.kind).toBe('repetitive_loop')
-   expect(cycleVerdict?.reason).toContain('task_list → task_status')
-   expect(cancelled).toEqual({kind:'hook',reason:'watchdog:repetitive_loop'})
   }finally{
    wd[Symbol.dispose]()
   }

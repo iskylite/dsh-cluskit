@@ -1,0 +1,292 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1296" width="1920" height="1296">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1920" height="1240" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 19 右侧栏资产/对象详情家族（EntityDetailShell · 3 类对象完整线框版）</text>
+  <text x="28" y="62" class="sans" font-size="11.5" fill="#64748B">与任务详情 TaskDetailShell 完全同构：顶部统一「标题 + 紧凑图标按钮 / 第二行主键 + 状态徽章」；底排按钮统一靠右；交换机为前瞻预留规范原型（建议 19）</text>
+
+  <!-- TOP: 5-SLOT SHELL ANATOMY STRIP -->
+  <rect x="28" y="80" width="1864" height="84" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <text x="48" y="106" class="sans" font-size="12" font-weight="700" fill="#0F1115">统一 5 插槽结构：</text>
+  <rect x="176" y="96" width="290" height="48" rx="8" fill="#EEF4FF" stroke="#93C5FD"/>
+  <text x="321" y="117" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#1D4ED8">① EntityHeaderBar（固定）</text>
+  <text x="321" y="134" text-anchor="middle" class="sans" font-size="9.5" fill="#1E40AF">名称 + [↻][&gt;_][⋯] / 主键 + 健康徽章</text>
+  <text x="484" y="125" text-anchor="middle" class="sans" font-size="16" fill="#94A3B8">→</text>
+  <rect x="502" y="96" width="310" height="48" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="657" y="117" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#B45309">② EntityAlertBanner（动态）</text>
+  <text x="657" y="134" text-anchor="middle" class="sans" font-size="9.5" fill="#78350F">维护锁 / 告警 / 隔离提示（正常时折叠 0px）</text>
+  <text x="830" y="125" text-anchor="middle" class="sans" font-size="16" fill="#94A3B8">→</text>
+  <rect x="848" y="96" width="320" height="48" rx="8" fill="#F0FDF4" stroke="#22C55E" stroke-dasharray="5 3"/>
+  <text x="1008" y="117" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#15803D">③ EntityMetricsCard[kind]（插拔）</text>
+  <text x="1008" y="134" text-anchor="middle" class="sans" font-size="9.5" fill="#166534">节点硬件 / POD 矩阵 / 交换机端口 KPI</text>
+  <text x="1186" y="125" text-anchor="middle" class="sans" font-size="16" fill="#94A3B8">→</text>
+  <rect x="1204" y="96" width="320" height="48" rx="8" fill="#F0FDF4" stroke="#22C55E" stroke-dasharray="5 3"/>
+  <text x="1364" y="117" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#15803D">④ Topology &amp; Baseline[kind]（插拔）</text>
+  <text x="1364" y="134" text-anchor="middle" class="sans" font-size="9.5" fill="#166534">拓扑链路图 / 模板合规 / 端口明细表</text>
+  <text x="1542" y="125" text-anchor="middle" class="sans" font-size="16" fill="#94A3B8">→</text>
+  <rect x="1560" y="96" width="312" height="48" rx="8" fill="#EEF4FF" stroke="#93C5FD"/>
+  <text x="1716" y="117" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#1D4ED8">⑤ EntityRelatedTasks（固定）</text>
+  <text x="1716" y="134" text-anchor="middle" class="sans" font-size="9.5" fill="#1E40AF">关联历史任务列表（统一 T-xxxx 跳转）</text>
+
+  <!-- ==================== ENTITY 1: COMPUTE NODE @p2c7 (x=28, w=596, h=1020) ==================== -->
+  <rect x="28" y="190" width="596" height="1018" rx="14" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#cardShadow)"/>
+  <!-- Dock topbar -->
+  <rect x="44" y="200" width="144" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="116" y="217" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">资产详情 · @p2c7 ×</text>
+  <text x="206" y="217" class="sans" font-size="11.5" fill="#64748B">资源台账</text>
+  <line x1="28" y1="234" x2="624" y2="234" stroke="#EAECEF"/>
+
+  <!-- ① EntityHeaderBar -->
+  <rect x="48" y="250" width="556" height="82" rx="10" fill="#F8FAFF" stroke="#93C5FD"/>
+  <text x="64" y="280" class="sans" font-size="16" font-weight="700" fill="#0F1115">@p2c7 <tspan font-size="12" font-weight="400" fill="#64748B">· 计算节点（kind=node）</tspan></text>
+  <rect x="498" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="511" y="278" text-anchor="middle" class="sans" font-size="12" fill="#475569">↻</text>
+  <rect x="530" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="543" y="277" text-anchor="middle" class="mono" font-size="10.5" fill="#475569">&gt;_</text>
+  <rect x="562" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="575" y="278" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#475569">⋯</text>
+  <text x="64" y="314" class="mono" font-size="10.5" fill="#64748B">172.20.2.138 · SN-A9001-P2C7 · POD2 · 机柜 R02-U14</text>
+  <rect x="520" y="299" width="68" height="22" rx="11" fill="#DCFCE7"/>
+  <text x="554" y="314" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">在役健康</text>
+
+  <!-- ② Dynamic Lock Banner -->
+  <rect x="48" y="348" width="556" height="46" rx="8" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="64" y="375" class="sans" font-size="11" fill="#78350F">🔒 当前由任务 <tspan class="mono" font-weight="700">T-0012</tspan> 持有只读巡检锁（预计 2 min 释放）</text>
+  <text x="588" y="375" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#B45309">查看任务 ›</text>
+
+  <!-- ③ Hardware 4-Metric Grid -->
+  <text x="48" y="424" class="sans" font-size="12" font-weight="700" fill="#15803D">③ 节点硬件与带外标识（NodeMetricsCard）</text>
+  <rect x="48" y="436" width="270" height="72" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="64" y="460" class="sans" font-size="10.5" fill="#64748B">加速卡（DCU / GPU）</text>
+  <text x="64" y="490" class="mono" font-size="18" font-weight="700" fill="#0F1115">8 × DCU K100</text>
+  <rect x="334" y="436" width="270" height="72" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="350" y="460" class="sans" font-size="10.5" fill="#64748B">内存容量 / CPU</text>
+  <text x="350" y="490" class="mono" font-size="18" font-weight="700" fill="#0F1115">1 TB · 128C</text>
+  <rect x="48" y="522" width="270" height="72" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="64" y="546" class="sans" font-size="10.5" fill="#64748B">高速网络（IB / RoCE）</text>
+  <text x="64" y="576" class="mono" font-size="18" font-weight="700" fill="#0F1115">2 × 400G IB</text>
+  <rect x="334" y="522" width="270" height="72" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="350" y="546" class="sans" font-size="10.5" fill="#64748B">BMC 带外管理地址</text>
+  <text x="350" y="576" class="mono" font-size="16" font-weight="700" fill="#0F1115">10.20.2.138</text>
+
+  <!-- Identity Key Details Table -->
+  <rect x="48" y="608" width="556" height="106" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="64" y="632" class="sans" font-size="10.5" fill="#64748B">首物理 MAC</text><text x="588" y="632" text-anchor="end" class="mono" font-size="10.5" fill="#0F1115">e8:61:1a:b7:74:a3</text>
+  <line x1="64" y1="644" x2="588" y2="644" stroke="#F1F5F9"/>
+  <text x="64" y="668" class="sans" font-size="10.5" fill="#64748B">操作系统 / 内核</text><text x="588" y="668" text-anchor="end" class="mono" font-size="10.5" fill="#0F1115">Ubuntu 22.04 · 5.15.0-91</text>
+  <line x1="64" y1="680" x2="588" y2="680" stroke="#F1F5F9"/>
+  <text x="64" y="702" class="sans" font-size="10.5" fill="#64748B">资产纳管时间 / 梯队</text><text x="588" y="702" text-anchor="end" class="sans" font-size="10.5" fill="#0F1115">2026-12-19 23:12 · 梯队 1（SN 主键）</text>
+
+  <!-- ④ Mini Topology + Bound Baseline -->
+  <text x="48" y="744" class="sans" font-size="12" font-weight="700" fill="#15803D">④ 拓扑关联与配置基线合规</text>
+  <rect x="48" y="756" width="556" height="122" rx="8" fill="#F8FAFC" stroke="#E5E7EB"/>
+  <!-- Topology boxes -->
+  <rect x="86" y="788" width="150" height="44" rx="8" fill="#EEF4FF" stroke="#93C5FD"/>
+  <text x="161" y="808" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">sw-pod2-leaf1</text>
+  <text x="161" y="823" text-anchor="middle" class="sans" font-size="9" fill="#475569">IB Leaf · Port 14</text>
+  <line x1="236" y1="810" x2="366" y2="810" stroke="#16A34A" stroke-width="2"/>
+  <rect x="268" y="797" width="66" height="18" rx="9" fill="#DCFCE7"/>
+  <text x="301" y="810" text-anchor="middle" class="mono" font-size="8.5" font-weight="700" fill="#15803D">400G Up</text>
+  <rect x="366" y="788" width="150" height="44" rx="8" fill="#FFFFFF" stroke="#0F1115" stroke-width="1.4"/>
+  <text x="441" y="808" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#0F1115">@p2c7</text>
+  <text x="441" y="823" text-anchor="middle" class="sans" font-size="9" fill="#64748B">mlx5_0 / mlx5_1</text>
+  <text x="64" y="862" class="sans" font-size="10.5" fill="#334155">绑定模板：<tspan font-weight="700">DCU 标准 v3</tspan>（<tspan fill="#15803D" font-weight="700">18/18 项一致</tspan>）</text>
+  <text x="588" y="862" text-anchor="end" class="sans" font-size="10.5" fill="#1D4ED8">对比基线 › · 更换模板 ›</text>
+
+  <!-- ⑤ Related Tasks -->
+  <text x="48" y="908" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">⑤ 关联历史任务（EntityRelatedTasks）</text>
+  <rect x="48" y="920" width="556" height="118" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="64" y="948" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">T-0012</text>
+  <text x="128" y="948" class="sans" font-size="10.5" fill="#0F1115">POD2 定期健康巡检</text>
+  <rect x="492" y="935" width="52" height="18" rx="9" fill="#EEF4FF"/><text x="518" y="948" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#1D4ED8">运行中</text>
+  <text x="588" y="948" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">›</text>
+  <line x1="64" y1="964" x2="588" y2="964" stroke="#F1F5F9"/>
+  <text x="64" y="990" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">T-0001</text>
+  <text x="128" y="990" class="sans" font-size="10.5" fill="#0F1115">发现并纳管 p[2,6,7]c[0-9]</text>
+  <rect x="492" y="977" width="52" height="18" rx="9" fill="#DCFCE7"/><text x="518" y="990" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#15803D">已完成</text>
+  <text x="588" y="990" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">›</text>
+  <line x1="64" y1="1006" x2="588" y2="1006" stroke="#F1F5F9"/>
+  <text x="64" y="1028" class="sans" font-size="10" fill="#64748B">快捷发起：健康体检 · 配置核对 · 基准压测</text>
+
+  <!-- Quick bottom bar (RIGHT ALIGNED - Rule 1) -->
+  <rect x="114" y="1058" width="154" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="191" y="1078" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">在对话中引用 @p2c7</text>
+  <rect x="278" y="1058" width="146" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="351" y="1078" text-anchor="middle" class="sans" font-size="11" fill="#374151">实时采集状态</text>
+  <rect x="434" y="1058" width="170" height="32" rx="7" fill="#0F1115"/><text x="519" y="1078" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#FFFFFF">右侧终端 SSH ↗</text>
+
+  <!-- ==================== ENTITY 2: POD AGGREGATION (x=662, w=596, h=1020) ==================== -->
+  <rect x="662" y="190" width="596" height="1018" rx="14" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#cardShadow)"/>
+  <rect x="678" y="200" width="144" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="750" y="217" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">POD 详情 · POD2 ×</text>
+  <line x1="662" y1="234" x2="1258" y2="234" stroke="#EAECEF"/>
+
+  <!-- ① Header -->
+  <rect x="682" y="250" width="556" height="82" rx="10" fill="#F8FAFF" stroke="#93C5FD"/>
+  <text x="698" y="280" class="sans" font-size="16" font-weight="700" fill="#0F1115">POD2 <tspan font-size="12" font-weight="400" fill="#64748B">· 10 台计算节点（kind=pod）</tspan></text>
+  <rect x="1164" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1177" y="278" text-anchor="middle" class="sans" font-size="12" fill="#475569">↻</text>
+  <rect x="1196" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1209" y="278" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#475569">⋯</text>
+  <text x="698" y="314" class="sans" font-size="10.5" fill="#64748B">集群 A · 机柜 R02 · 80 × DCU K100 · 标准基线 DCU v3</text>
+  <rect x="1154" y="299" width="68" height="22" rx="11" fill="#FEF3C7" stroke="#FCD34D"/>
+  <text x="1188" y="314" text-anchor="middle" class="sans" font-size="10.5" font-weight="700" fill="#B45309">1 台异常</text>
+
+  <!-- ② Alert Banner -->
+  <rect x="682" y="348" width="556" height="46" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="698" y="375" class="sans" font-size="11" fill="#991B1B">⚠ <tspan class="mono" font-weight="700">@p2c3</tspan> 温度告警（88°C），已自动隔离出生产调度池</text>
+  <text x="1222" y="375" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">查看节点 ›</text>
+
+  <!-- ③ Node Health Heatmap Matrix + KPI -->
+  <text x="682" y="424" class="sans" font-size="12" font-weight="700" fill="#15803D">③ 节点健康矩阵与合规 KPI（PodMetricsCard）</text>
+  <rect x="682" y="436" width="176" height="62" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="698" y="458" class="sans" font-size="10" fill="#15803D">在役健康</text><text x="698" y="486" class="mono" font-size="22" font-weight="700" fill="#15803D">9 / 10</text>
+  <rect x="872" y="436" width="176" height="62" rx="8" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="888" y="458" class="sans" font-size="10" fill="#DC2626">告警/隔离</text><text x="888" y="486" class="mono" font-size="22" font-weight="700" fill="#DC2626">1</text>
+  <rect x="1062" y="436" width="176" height="62" rx="8" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="1078" y="458" class="sans" font-size="10" fill="#1D4ED8">基线合规率</text><text x="1078" y="486" class="mono" font-size="22" font-weight="700" fill="#1D4ED8">90%</text>
+
+  <!-- 10-node Heatmap Grid (5×2) -->
+  <rect x="682" y="512" width="556" height="148" rx="8" fill="#F8FAFC" stroke="#E5E7EB"/>
+  <text x="698" y="534" class="sans" font-size="10.5" fill="#475569">点击任意节点方格下钻至 @p2cX 节点详情：</text>
+  <!-- Row 1: p2c0..p2c4 -->
+  <rect x="698" y="548" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="746" y="573" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c0</text>
+  <rect x="805" y="548" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="853" y="573" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c1</text>
+  <rect x="912" y="548" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="960" y="573" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c2</text>
+  <rect x="1019" y="548" width="96" height="42" rx="7" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.5"/><text x="1067" y="573" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#DC2626">p2c3 !</text>
+  <rect x="1126" y="548" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="1174" y="573" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c4</text>
+  <!-- Row 2: p2c5..p2c9 -->
+  <rect x="698" y="602" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="746" y="627" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c5</text>
+  <rect x="805" y="602" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="853" y="627" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c6</text>
+  <rect x="912" y="602" width="96" height="42" rx="7" fill="#EEF4FF" stroke="#93C5FD"/><text x="960" y="627" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#1D4ED8">p2c7 🔒</text>
+  <rect x="1019" y="602" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="1067" y="627" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c8</text>
+  <rect x="1126" y="602" width="96" height="42" rx="7" fill="#DCFCE7" stroke="#86EFAC"/><text x="1174" y="627" text-anchor="middle" class="mono" font-size="11" font-weight="700" fill="#15803D">p2c9</text>
+
+  <!-- ④ Delivery Progress & Batch Ops -->
+  <text x="682" y="694" class="sans" font-size="12" font-weight="700" fill="#15803D">④ 交付就绪度与批量运维入口</text>
+  <rect x="682" y="706" width="556" height="172" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="698" y="732" class="sans" font-size="11" font-weight="700" fill="#0F1115">POD2 正式交付验收进度</text>
+  <text x="1222" y="732" text-anchor="end" class="mono" font-size="11" font-weight="700" fill="#15803D">90%</text>
+  <rect x="698" y="744" width="524" height="12" rx="6" fill="#E2E8F0"/>
+  <rect x="698" y="744" width="472" height="12" rx="6" fill="#16A34A"/>
+  <text x="698" y="782" class="sans" font-size="10.5" fill="#334155">• 资产身份：10/10 已核验　　• 固件基线：9/10 合规（p2c3 待复检）</text>
+  <text x="698" y="806" class="sans" font-size="10.5" fill="#334155">• 集合压测：最近 NCCL 均速 382 GB/s（达标线 ≥ 360 GB/s）</text>
+  <rect x="752" y="828" width="160" height="30" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="832" y="847" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">查看完整 POD 拓扑 ›</text>
+  <rect x="922" y="828" width="144" height="30" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="994" y="847" text-anchor="middle" class="sans" font-size="10.5" fill="#374151">批量基准压测</text>
+  <rect x="1076" y="828" width="146" height="30" rx="6" fill="#0F1115"/><text x="1149" y="847" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">批量基线核对</text>
+
+  <!-- ⑤ Related Tasks -->
+  <text x="682" y="908" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">⑤ 关联历史任务（EntityRelatedTasks）</text>
+  <rect x="682" y="920" width="556" height="118" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="698" y="948" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">T-0014</text>
+  <text x="762" y="948" class="sans" font-size="10.5" fill="#0F1115">排查 @p2c3 温度告警</text>
+  <rect x="1126" y="935" width="52" height="18" rx="9" fill="#FEF3C7"/><text x="1152" y="948" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#B45309">待修复</text>
+  <text x="1222" y="948" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">›</text>
+  <line x1="698" y1="964" x2="1222" y2="964" stroke="#F1F5F9"/>
+  <text x="698" y="990" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">T-0001</text>
+  <text x="762" y="990" class="sans" font-size="10.5" fill="#0F1115">发现并纳管 p[2,6,7]c[0-9]</text>
+  <rect x="1126" y="977" width="52" height="18" rx="9" fill="#DCFCE7"/><text x="1152" y="990" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#15803D">已完成</text>
+  <text x="1222" y="990" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">›</text>
+  <line x1="698" y1="1006" x2="1222" y2="1006" stroke="#F1F5F9"/>
+  <text x="698" y="1028" class="sans" font-size="10" fill="#64748B">快捷操作：导出 POD2 清单 CSV · 在对话中引用 POD2</text>
+
+  <!-- ==================== ENTITY 3: NETWORK SWITCH (x=1296, w=596, h=1020) ==================== -->
+  <rect x="1296" y="190" width="596" height="1018" rx="14" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#cardShadow)"/>
+  <rect x="1312" y="200" width="184" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="1404" y="217" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">交换机 · sw-pod2-leaf1 ×</text>
+  <line x1="1296" y1="234" x2="1892" y2="234" stroke="#EAECEF"/>
+
+  <!-- ① Header -->
+  <rect x="1316" y="250" width="556" height="82" rx="10" fill="#F8FAFF" stroke="#93C5FD"/>
+  <text x="1332" y="280" class="sans" font-size="16" font-weight="700" fill="#0F1115">sw-pod2-leaf1 <tspan font-size="12" font-weight="400" fill="#64748B">· IB Leaf（kind=switch）</tspan></text>
+  <rect x="1766" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1779" y="278" text-anchor="middle" class="sans" font-size="12" fill="#475569">↻</text>
+  <rect x="1798" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1811" y="277" text-anchor="middle" class="mono" font-size="10.5" fill="#475569">&gt;_</text>
+  <rect x="1830" y="260" width="26" height="26" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1843" y="278" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#475569">⋯</text>
+  <text x="1332" y="314" class="mono" font-size="10.5" fill="#64748B">172.20.0.12 · NDR 400G · 机柜 R02-U40</text>
+  <rect x="1788" y="299" width="68" height="22" rx="11" fill="#DCFCE7"/>
+  <text x="1822" y="314" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">运行正常</text>
+
+  <!-- ② Forward-looking Prototype Disclaimer Banner (Suggestion 19) -->
+  <rect x="1316" y="344" width="556" height="58" rx="8" fill="#EEF4FF" stroke="#60A5FA" stroke-dasharray="4 3"/>
+  <text x="1332" y="366" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">ℹ 前瞻原型（先做规范 · 建议 19）：交换机分析与监控数据待接入</text>
+  <text x="1332" y="384" class="sans" font-size="9.5" fill="#1E40AF">当前实现仅接入交换机台账基础信息；以下端口误码、链路拓扑与 CLI 下钻为后续演进预留</text>
+  <text x="1332" y="397" class="sans" font-size="8.5" fill="#475569">（数据源未接入时，③/④ 自动降级显示“暂无监控数据源”提示与台账基础属性）。</text>
+
+  <!-- ③ Port KPI Bar -->
+  <text x="1316" y="424" class="sans" font-size="12" font-weight="700" fill="#15803D">③ 端口健康概览（SwitchMetricsCard）</text>
+  <rect x="1316" y="436" width="130" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="1330" y="458" class="sans" font-size="10" fill="#64748B">总端口</text><text x="1330" y="486" class="mono" font-size="22" font-weight="700" fill="#0F1115">32</text>
+  <rect x="1458" y="436" width="130" height="62" rx="8" fill="#F0FDF4" stroke="#BBF7D0"/>
+  <text x="1472" y="458" class="sans" font-size="10" fill="#15803D">Link Up</text><text x="1472" y="486" class="mono" font-size="22" font-weight="700" fill="#15803D">28</text>
+  <rect x="1600" y="436" width="130" height="62" rx="8" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="1614" y="458" class="sans" font-size="10" fill="#64748B">Down</text><text x="1614" y="486" class="mono" font-size="22" font-weight="700" fill="#475569">2</text>
+  <rect x="1742" y="436" width="130" height="62" rx="8" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="1756" y="458" class="sans" font-size="10" fill="#B45309">误码告警</text><text x="1756" y="486" class="mono" font-size="22" font-weight="700" fill="#B45309">2</text>
+
+  <!-- ④ Port / Link Table -->
+  <text x="1316" y="532" class="sans" font-size="12" font-weight="700" fill="#15803D">④ 端口与对端链路明细表</text>
+  <rect x="1316" y="544" width="556" height="314" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="1316" y="544" width="556" height="28" fill="#F8FAFC"/>
+  <text x="1332" y="562" class="sans" font-size="10" font-weight="600" fill="#475569">端口</text>
+  <text x="1430" y="562" class="sans" font-size="10" font-weight="600" fill="#475569">对端对象</text>
+  <text x="1600" y="562" class="sans" font-size="10" font-weight="600" fill="#475569">速率</text>
+  <text x="1690" y="562" class="sans" font-size="10" font-weight="600" fill="#475569">误码率</text>
+  <text x="1800" y="562" class="sans" font-size="10" font-weight="600" fill="#475569">状态</text>
+  <line x1="1316" y1="572" x2="1872" y2="572" stroke="#E5E7EB"/>
+
+  <text x="1332" y="600" class="mono" font-size="10.5" fill="#0F1115">1/1/1</text>
+  <text x="1430" y="600" class="mono" font-size="10.5" fill="#1D4ED8">@p2c0 · mlx5_0</text>
+  <text x="1600" y="600" class="mono" font-size="10.5" fill="#334155">400G</text>
+  <text x="1690" y="600" class="mono" font-size="10.5" fill="#15803D">0</text>
+  <rect x="1800" y="587" width="46" height="18" rx="9" fill="#DCFCE7"/><text x="1823" y="599" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#15803D">Up</text>
+  <line x1="1332" y1="616" x2="1856" y2="616" stroke="#F1F5F9"/>
+
+  <text x="1332" y="644" class="mono" font-size="10.5" fill="#0F1115">1/1/10</text>
+  <text x="1430" y="644" class="mono" font-size="10.5" fill="#B45309">@p2c3 · mlx5_0</text>
+  <text x="1600" y="644" class="mono" font-size="10.5" fill="#334155">400G</text>
+  <text x="1690" y="644" class="mono" font-size="10.5" fill="#B45309">1.4e-6</text>
+  <rect x="1800" y="631" width="46" height="18" rx="9" fill="#FEF3C7"/><text x="1823" y="643" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#B45309">误码</text>
+  <line x1="1332" y1="660" x2="1856" y2="660" stroke="#F1F5F9"/>
+
+  <text x="1332" y="688" class="mono" font-size="10.5" fill="#0F1115">1/1/14</text>
+  <text x="1430" y="688" class="mono" font-size="10.5" fill="#1D4ED8">@p2c7 · mlx5_0</text>
+  <text x="1600" y="688" class="mono" font-size="10.5" fill="#334155">400G</text>
+  <text x="1690" y="688" class="mono" font-size="10.5" fill="#15803D">0</text>
+  <rect x="1800" y="675" width="46" height="18" rx="9" fill="#DCFCE7"/><text x="1823" y="687" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#15803D">Up</text>
+  <line x1="1332" y1="704" x2="1856" y2="704" stroke="#F1F5F9"/>
+
+  <text x="1332" y="732" class="mono" font-size="10.5" fill="#0F1115">1/1/31</text>
+  <text x="1430" y="732" class="mono" font-size="10.5" fill="#64748B">（未接线）</text>
+  <text x="1600" y="732" class="mono" font-size="10.5" fill="#64748B">—</text>
+  <text x="1690" y="732" class="mono" font-size="10.5" fill="#64748B">—</text>
+  <rect x="1800" y="719" width="46" height="18" rx="9" fill="#F1F5F9"/><text x="1823" y="731" text-anchor="middle" class="sans" font-size="9" fill="#64748B">Down</text>
+  <line x1="1332" y1="748" x2="1856" y2="748" stroke="#F1F5F9"/>
+
+  <text x="1332" y="776" class="mono" font-size="10.5" fill="#0F1115">1/1/32</text>
+  <text x="1430" y="776" class="mono" font-size="10.5" fill="#1D4ED8">sw-spine-01 · 1/4</text>
+  <text x="1600" y="776" class="mono" font-size="10.5" fill="#334155">400G</text>
+  <text x="1690" y="776" class="mono" font-size="10.5" fill="#15803D">0</text>
+  <rect x="1800" y="763" width="46" height="18" rx="9" fill="#DCFCE7"/><text x="1823" y="775" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#15803D">上联</text>
+  <text x="1332" y="832" class="sans" font-size="10" fill="#1D4ED8">▸ 展开全部 32 端口（支持按 Down / 误码 筛选）</text>
+
+  <!-- ⑤ Related Tasks -->
+  <text x="1316" y="908" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">⑤ 关联历史任务（EntityRelatedTasks）</text>
+  <rect x="1316" y="920" width="556" height="118" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="1332" y="948" class="mono" font-size="10.5" font-weight="700" fill="#1D4ED8">T-0016</text>
+  <text x="1396" y="948" class="sans" font-size="10.5" fill="#0F1115">IB 端口 1/1/10 误码排查</text>
+  <rect x="1760" y="935" width="52" height="18" rx="9" fill="#EEF4FF"/><text x="1786" y="948" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#1D4ED8">运行中</text>
+  <text x="1856" y="948" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">›</text>
+  <line x1="1332" y1="964" x2="1856" y2="964" stroke="#F1F5F9"/>
+  <text x="1332" y="990" class="sans" font-size="10" fill="#64748B">点击右上角 &gt;_ 打开交换机 CLI 交互终端（ui-sidebar-terminal）</text>
+  <!-- Quick bottom bar (RIGHT ALIGNED - Rule 1) -->
+  <rect x="1384" y="1058" width="152" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1460" y="1078" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">导出端口表 CSV</text>
+  <rect x="1546" y="1058" width="152" height="32" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1622" y="1078" text-anchor="middle" class="sans" font-size="11" fill="#374151">重采端口计数</text>
+  <rect x="1708" y="1058" width="164" height="32" rx="7" fill="#0F1115"/><text x="1790" y="1078" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#FFFFFF">打开交换机 CLI</text>
+
+  <!-- External Callout Footer (S3 + Point 9 SSH native truth + Point 19 Switch) -->
+  <rect x="28" y="1216" width="1864" height="58" rx="10" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="46" y="1238" class="sans" font-size="10" font-weight="700" fill="#92400E">原型外标注（回答建议 9 &amp; 19）：</text>
+  <text x="220" y="1238" class="sans" font-size="9.5" fill="#78350F">• SSH 能力边界（assistant_worker_terminal_handoff）：DSH 原生支持唤起 ui-sidebar-terminal 右侧终端接力（生成/复制 ssh 目标命令），但暂不支持静默自动输密直连登录。</text>
+  <text x="46" y="1259" class="mono" font-size="9.5" fill="#475569">• 交换机卡为前瞻预留规范（数据源未接入时自动降级台账基础态） · 组件目录：client/entity-detail/ → EntityDetailShell · EntityHeaderBar · body-registry[node|pod|switch]</text>
+</svg>

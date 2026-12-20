@@ -4,16 +4,16 @@ import type {NodeKey} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {RuntimeQuestion,TaskFlowView} from '@cluskit/plugin-ops-store'
 import {
  Button,DiffBlock,type DiffBlockLabels,Modal,Tag,Toast,Tooltip,
- IconCheckOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
- IconEditOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconQuoteOutlineRegular,IconTerminalOutlineRegular,
- IconWarningOutlineRegular,useClipboardCopy,
+ IconCheckOutlineRegular,IconChevronRightOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
+ IconEditOutlineRegular,IconEyeOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconQuoteOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,
+ IconTreeCornerRegular,IconWarningOutlineRegular,useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {MultilineField} from './multiline-field.tsx'
 import {taskOption,type AssistantStore} from './model.ts'
 import {assistantRowKey} from './assistant-timeline.ts'
 import {LiveReplies,replyPositions,replaySiblings,type Pins,type PublicStream,type StreamSnapshot} from './assistant-live.ts'
-import {ReplyPhases,OriginPending,useRefreshProgress,useReplyOrigins,useDeliveries} from './assistant-recovery.tsx'
+import {ReplyPhases,TaskStages,OriginPending,useRefreshProgress,useReplyOrigins,useDeliveries} from './assistant-recovery.tsx'
 import {quoteAssistantReply} from './assistant-composer.tsx'
 import {nodeStatusZh,patternZh,flowStatusZh} from './plain-labels.ts'
 import './assistant-bubbles.css'
@@ -66,6 +66,7 @@ interface FeedbackContextValue {
  announce:(text:string,error?:boolean)=>void
 }
 const FeedbackContext=createContext<FeedbackContextValue|null>(null)
+const noopSub=()=>()=>{},noopSnap=()=>null
 
 const bubbleDiffLabels:DiffBlockLabels={
  codeLabel:'Skill 补丁差异',wrapLabel:'自动换行',unwrapLabel:'不换行',copy:'复制差异',copied:'已复制',
@@ -133,6 +134,7 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
   const live=useMemo(()=>new LiveReplies(sessionId,()=>{refreshRef.current?.()}),[sessionId])
   useEffect(()=>connected?watchStreams(sessionId,call,live):undefined,[connected,sessionId,live])
   const phases=useSyncExternalStore(live.subscribe,live.inputPhases)
+  const taskStages=useSyncExternalStore(live.subscribe,live.taskStageMap)
   const keys=useSyncExternalStore(live.subscribe,live.keys)
   const pins=useRef<Pins>(new Map())
   const anchored=useRef<Set<NodeKey>>(new Set())
@@ -210,7 +212,7 @@ export function withAssistantFlow<P extends object>(View:ComponentType<P>,call:S
 
   const readMeta=useCallback((key:string)=>live.meta(key),[live])
   return <FeedbackContext.Provider value={feedbackValue}><LiveMetaContext.Provider value={readMeta}><AssistantCallContext.Provider value={call as unknown as TaskFlowCall}>
-   <ReplyPhases.Provider value={phases}><View {...props} entries={visible} useChatNode={useRow}/></ReplyPhases.Provider>
+   <TaskStages.Provider value={taskStages}><ReplyPhases.Provider value={phases}><View {...props} entries={visible} useChatNode={useRow}/></ReplyPhases.Provider></TaskStages.Provider>
    {toast&&<Toast key={toast.seq} text={toast.text} icon={toast.error?<IconWarningOutlineRegular/>:undefined} onDone={()=>setToast(null)}/>}
   </AssistantCallContext.Provider></LiveMetaContext.Provider></FeedbackContext.Provider>
  }
@@ -375,17 +377,17 @@ function CorrectionProposalSection({feedback,sessionId,comparison,onAnnounce}:{
       :'离线验证为可选项（不跑也可人工直批）；支持在右栏对照旧版基线做只读回放与 Mock 写操作校验。'}
     </p>
     <div style={{display:'flex',gap:6,flexWrap:'wrap'}}>
-     <Tag tone="success">✓ 安全红线 0 违规</Tag>
-     <Tag tone="success">✓ 写操作已 Mock 隔离</Tag>
-     <Tag tone="info">✓ 历史用例零回归门禁</Tag>
+     <Tag tone="success">安全红线 0 违规</Tag>
+     <Tag tone="success">写操作已 Mock 隔离</Tag>
+     <Tag tone="info">历史用例零回归门禁</Tag>
     </div>
-    <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+    <div style={{width:'100%',maxWidth:'100%',overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
      <thead>
       <tr>
-       <th style={{textAlign:'left',padding:'4px 6px'}}>验证用例</th>
-       <th style={{textAlign:'left',padding:'4px 6px'}}>旧版基线</th>
-       <th style={{textAlign:'left',padding:'4px 6px'}}>叠加补丁</th>
-       <th style={{textAlign:'left',padding:'4px 6px'}}>结论</th>
+       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>验证用例</th>
+       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>旧版基线</th>
+       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>叠加补丁</th>
+       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>结论</th>
       </tr>
      </thead>
      <tbody>
@@ -396,7 +398,7 @@ function CorrectionProposalSection({feedback,sessionId,comparison,onAnnounce}:{
        <td style={{padding:'4px 6px'}}><Tag tone="info">待验证 / 可直批</Tag></td>
       </tr>
      </tbody>
-    </table>
+    </table></div>
    </div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
     <Button size="sm" variant="outline" onClick={fillChatRevision}>继续对话修改</Button>
@@ -426,7 +428,7 @@ export function UserQuoteAnchor({inputId}:{inputId:string}){
   window.setTimeout(()=>target.removeAttribute('data-cluskit-quote-target'),1400)
  }
  return <div className="cluskit-user-quote-anchor">
-  <Button size="sm" variant="ghost" className="cluskit-user-quote-link" onClick={jump} title="点击定位回原引用消息">↳ 回复「{excerpt}」</Button>
+  <Button size="sm" variant="ghost" className="cluskit-user-quote-link" icon={<IconTreeCornerRegular size={12}/>} onClick={jump} title="点击定位回原引用消息">回复「{excerpt}」</Button>
  </div>
 }
 
@@ -462,14 +464,21 @@ function openAssetInLedger(sessionId:string|undefined,nodeName:string){
 // Turn 1 资产直答卡：六列表格 + 可点击 @node 芯片直达右栏统一资源台账。
 function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:string|undefined}){
  const lastIndex=table.header.length-1
+ const sortedRows=useMemo(()=>{
+  const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
+  return [...table.rows].sort((a,b)=>naturalCompare((a[0]??'').replace(/^@/u,''),(b[0]??'').replace(/^@/u,'')))
+ },[table.rows])
  return <div className="cluskit-asset-answer-card" data-testid="cluskit-asset-answer-card" data-kind="资产直答">
   {table.intro&&<p className="cluskit-asset-answer-intro">{table.intro}</p>}
   <table className="cluskit-asset-answer-table">
    <thead><tr>{table.header.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
-   <tbody>{table.rows.map((row,i)=><tr key={i}>{row.map((cell,j)=>{
+   <tbody>{sortedRows.map((row,i)=><tr key={i}>{row.map((cell,j)=>{
     if(j===0){const name=cell.replace(/^@/u,'');return <td key={j}><Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button></td>}
-    if(j===lastIndex)return <td key={j}><Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}>查看</Button></td>
-    return <td key={j}>{cell}</td>
+    if(j===lastIndex)return <td key={j}><span className="cluskit-icon-bar">
+     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
+     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
+    </span></td>
+    return <td key={j} className={j===2||j===4?'mono':undefined}>{cell}</td>
    })}</tr>)}</tbody>
   </table>
   {table.footer&&<p className="cluskit-asset-answer-foot">{table.footer}</p>}
@@ -597,16 +606,16 @@ function InlineQuestionCard({sessionId,taskId,questionId,onOpenDetail}:{
     {pending?'待答复':question.state==='answered'?'已答复':'已失效'}
    </Tag>
   </header>
-  {pending&&question.options.length>0&&<div className="cluskit-iq-options" role="radiogroup" aria-label="可选方案">
+  {pending&&question.options.length>0&&<div className="cluskit-iq-options" role="group" aria-label="可选方案">
    {question.options.map((opt,idx)=>{
     const active=selected===opt
-    return <button key={opt} type="button" role="radio" aria-checked={active}
+    return <Button key={opt} size="sm" variant={active?'primary':'outline'}
      disabled={busy||quarantined}
      className={`cluskit-iq-option${active?' is-selected':''}`}
      onClick={()=>{setSelected(opt);setNotice('')}}>
      <span className="cluskit-iq-radio" aria-hidden="true"/>
      <span className="cluskit-iq-option-text"><b>{idx+1}.</b> {opt}</span>
-    </button>
+    </Button>
    })}
   </div>}
   {pending&&question.options.length===0&&<div className="cluskit-iq-input">
@@ -628,6 +637,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const {node}=props as unknown as {node:Reply}
   const liveMeta=useContext(LiveMetaContext)?.(node.key)
   const feedbackCtx=useContext(FeedbackContext)
+  const storeSnap=useSyncExternalStore(feedbackCtx?.store.subscribe??noopSub,feedbackCtx?.store.snapshot??noopSnap,feedbackCtx?.store.snapshot??noopSnap)
   const origins=useReplyOrigins()
   const origin=origins?.find(x=>x.messageId===node.id)
   const delivery=useDeliveries()?.find(x=>x.root===origin?.root&&(!liveMeta?.taskId||liveMeta.taskId===x.taskId))
@@ -685,9 +695,8 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
       :<strong className="cluskit-bubble-label">{label}</strong>)}
      {streaming?<span role="status">{liveMeta?.truncated?'生成中（完整内容完成后显示）':'生成中'}</span>:<time>{time}</time>}
     </div>}
-    {source==='receipt'&&<Tag tone="quiet">任务回执</Tag>}
-    {source==='record'&&<Tag tone="quiet">助手记录</Tag>}
-    {source==='prompt'&&<Tag tone="quiet">需要补充</Tag>}
+    {source==='receipt'&&<Tag tone="neutral">任务回执</Tag>}
+    {source==='prompt'&&<Tag tone="neutral">需要补充</Tag>}
     {assetTable?<AssetAnswerCard table={assetTable} sessionId={quoteSessionId}/>:<View {...props} node={display}/>}
     {questionCandidate&&<InlineQuestionCard sessionId={quoteSessionId} taskId={bubbleTaskId} questionId={questionId} onOpenDetail={openDetail}/>}
     {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId} source={source} explicitFlowText={explicitFlowText}/>}
@@ -709,7 +718,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
       quoteTier:questionId?1:2,
       ...questionId?{questionId}:{},
       ...bubbleTaskId?{taskId:bubbleTaskId}:{},
-     })}}>{quoted?'已引用 ✓':'引用回复'}</Button>}
+     })}}>{quoted?<><IconCheckOutlineRegular size={12}/> 已引用</>:'引用回复'}</Button>}
     <LocalRsiActions messageId={node.id} text={block.text}/>
     {!label&&<><span className="cluskit-bubble-sep" aria-hidden/><time>{time}</time></>}
    </div>}
@@ -725,7 +734,12 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
  }
 }
 
-export function UserDeliveryBadge({state,onOpen}:{state:UserBubbleDeliveryState;onOpen:()=>void}){
- const label=userBubbleDisplayLabel(state)
- return <span className="cluskit-message-progress cluskit-user-delivery" role="status" data-v2-state={state} data-tone={state==='delivery_failed'?'danger':state==='waiting_confirm'?'warning':state==='delivered_main'?'success':undefined}>{state==='created_task'||state==='delivery_failed'?<Button size="sm" variant="ghost" onClick={onOpen}>{label}</Button>:label}</span>
+export function UserDeliveryBadge({state,onOpen,detailLabel,taskCode,tone,taskStatus,taskStage,clickableOverride}:{
+ state:UserBubbleDeliveryState;onOpen:()=>void;detailLabel?:string;taskCode?:string;
+ tone?:'success'|'warning'|'danger'|'info';taskStatus?:string;taskStage?:string;clickableOverride?:boolean;
+}){
+ const label=detailLabel??userBubbleDisplayLabel(state)
+ const effectiveTone=tone??(state==='delivery_failed'?'danger':state==='waiting_confirm'?'warning':state==='delivered_main'?'success':undefined)
+ const clickable=clickableOverride??(state==='created_task'||state==='routed_task'||state==='waiting_confirm'||state==='delivery_failed')
+ return <span className="cluskit-message-progress cluskit-user-delivery" role="status" data-v2-state={state} data-tone={effectiveTone} data-cluskit-task-status={taskStatus} data-cluskit-task-stage={taskStage}>{clickable?<Button size="sm" variant="ghost" className="cluskit-user-delivery-link" onClick={onOpen}>{label}{taskCode?` ${taskCode}`:''} · 查看任务详情 <IconChevronRightOutlineRegular size={12}/></Button>:label}</span>
 }

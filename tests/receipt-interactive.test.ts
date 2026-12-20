@@ -121,7 +121,7 @@ it('receipts tab only receives a qualified reference',async()=>{
   const sizeBytes=Buffer.byteLength(prefix+tail),offset=Buffer.byteLength(prefix)
   const firstPage={text:prefix,sha256,sizeBytes,previewBytes:offset,truncated:true}
   const lastPage={text:tail,sha256,sizeBytes,previewBytes:sizeBytes-offset,truncated:false,offset}
-  const button=(label:string)=>Array.from(page.querySelectorAll('button')).find((x:any)=>x.textContent===label) as HTMLButtonElement
+  const button=(label:string)=>Array.from(page.querySelectorAll('button')).find((x:any)=>x.textContent===label||x.getAttribute('aria-label')===label) as HTMLButtonElement
   await act(async()=>resolve(firstPage))
   expect(button('上一页').disabled).toBe(true)
   await click(button('下一页'))

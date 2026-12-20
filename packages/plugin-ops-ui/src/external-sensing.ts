@@ -13,8 +13,13 @@ export interface ExternalSensingEventInput {
 
 export interface ExternalSensingDecision {
   allowed: boolean
-  mode: 'dropped' | 'record_only' | 'dispatch_readonly' | 'denied_write'
+  mode: 'dropped' | 'record_only' | 'dispatch_readonly' | 'denied_write' | 'storm_degraded'
   reason: string
+}
+
+export interface StormGuardOptions {
+  windowMs?: number
+  maxAutoDispatch?: number
 }
 
 /**
@@ -56,7 +61,17 @@ export function evaluateExternalSensing(
 
 export class ExternalSensingService {
   private policy: ExternalSensingPolicy = { level: 'observe', updatedAt: 0 }
-  constructor(private readonly now: () => number = () => Date.now(), private settings?:import('./assistant-settings.ts').AssistantSettings) {}
+  private dispatchTimestamps: number[] = []
+  private readonly windowMs: number
+  private readonly maxAutoDispatch: number
+  constructor(
+    private readonly now: () => number = () => Date.now(),
+    private settings?: import('./assistant-settings.ts').AssistantSettings,
+    storm?: StormGuardOptions,
+  ) {
+    this.windowMs = storm?.windowMs ?? 60_000
+    this.maxAutoDispatch = storm?.maxAutoDispatch ?? 5
+  }
 
   /** True when policy updates are backed by the persistent assistant settings. */
   hasPersistence(): boolean {
@@ -71,9 +86,21 @@ export class ExternalSensingService {
     return { ...this.policy }
   }
 
-  /** Evaluate one external event against the current live policy. */
+  /** Evaluate one external event against the current live policy with storm circuit-breaking. */
   decide(event: ExternalSensingEventInput): ExternalSensingDecision {
-    return evaluateExternalSensing(this.get(), event)
+    const base = evaluateExternalSensing(this.get(), event)
+    if (base.mode !== 'dispatch_readonly') return base
+    const ts = this.now()
+    this.dispatchTimestamps = this.dispatchTimestamps.filter(t => ts - t < this.windowMs)
+    if (this.dispatchTimestamps.length >= this.maxAutoDispatch) {
+      return {
+        allowed: true,
+        mode: 'storm_degraded',
+        reason: `触发外部感知风暴熔断（${Math.round(this.windowMs / 1000)}s 内自动派发已达 ${this.maxAutoDispatch} 次），已自动降级为 observe 并汇总告警。`,
+      }
+    }
+    this.dispatchTimestamps.push(ts)
+    return base
   }
 
   set(level: ExternalSensingLevel): ExternalSensingPolicy {

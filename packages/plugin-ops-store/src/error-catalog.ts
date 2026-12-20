@@ -37,7 +37,7 @@ export const opsErrorCatalog={
  native_managed_tool_history_unverifiable:copy('工具历史结果无法核验','审计账本没有匹配这条结果的可信记录。','请按调用编号核对账本，不要将该条历史作为执行依据。'),
  native_managed_tool_history_hidden_in_checkpoint:copy('工具历史已被压缩','原始工具结果位于历史摘要之中。','需要查看原始信息时，请核对审计记录。'),
  native_managed_tool_grant_changed:copy('历史工具授权已变更','当前权限与历史调用时不同。','请以当前授权决定能否发起新的调用。'),
- ops_model_policy_not_enabled:copy('未启用任何模型','当前处于「仅规则（不调模型）」模式或尚未选择模型。','请在输入框下方切换模式，或在「设置 → Cluskit 运维 → 模型策略」配置模型。'),
+ ops_model_policy_not_enabled:copy('未启用任何模型','当前尚未配置协调或执行模型。','请在「设置 → Cluskit 运维 → 模型策略」配置所需模型。'),
  ops_context_budget_exceeded:copy('内容超出模型长度限制','本轮对话、资料与预留回复超过了模型可用的上下文窗口。','请精简输入、移除部分附件，或改用上下文更大的模型。'),
  attachment_budget_unbounded:copy('无法估算附件长度','当前模型未声明支持的附件长度限制，无法安全计算输入大小。','请改用纯文本，或更换支持该附件类型的模型。'),
  unknown_output_reservation:copy('模型输出上限未配置','当前模型未设置合法的上下文窗口或最大输出限制。','请在「设置 → 模型」核对上下文与最大输出配置。'),

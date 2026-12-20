@@ -567,7 +567,7 @@ function restoreArchive(home:string,path:string,locked?:ReturnType<typeof acquir
       // A sealed copy changes the root inode. Without a trustworthy mapping,
       // protect every managed output matching a published relative name.
       const archived=new Map(copied.entries.map(entry=>[entry.path,entry]))
-      for(const entry of managedFiles(home).entries){
+      for(const entry of managedFiles(home,undefined,{excludeVolatileReceipts:true}).entries){
        if(!keepAll){
         if(!entry.path.startsWith('workspace/')&&!entry.path.startsWith('cluskit/workspaces/'))continue
         const parts=entry.path.normalize('NFC').toLocaleLowerCase('en-US').split('/')

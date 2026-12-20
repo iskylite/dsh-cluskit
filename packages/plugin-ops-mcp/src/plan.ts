@@ -1,3 +1,4 @@
+import {CLUSTER_MAX_TARGETS,TEXT_OUTPUT_MAX_BYTES} from '@cluskit/plugin-ops-store'
 import {canonical,fail,object} from './security.ts'
 
 export type PlanJson = string | number | boolean | null | PlanJson[] | {[key:string]:PlanJson}
@@ -13,13 +14,13 @@ const exact=(o:Record<string,unknown>,keys:readonly string[])=>Object.keys(o).ev
 const identifier=(s:unknown):s is string=>typeof s==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,249}$/u.test(s)
 const sha=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{64}$/u.test(s)
 const unsafeKeys=/^(?:__proto__|prototype|constructor|authorization|password|passphrase|secret|token|api[_-]?key|private[_-]?key)$/iu
-const variables=new Set(['targets','targetsCsv','ipRange','bmcRange','requestKey','jobId','benchmarkArgs'])
+const variables=new Set(['targets','targetsCsv','nodeset','ipRange','bmcRange','requestKey','jobId','benchmarkArgs'])
 function json(v:unknown,depth=0):PlanJson{
  if(depth>12)throw Error('mcp_plan_arguments_too_large')
  if(v===null||typeof v==='boolean'||typeof v==='number'&&Number.isFinite(v))return v
- if(typeof v==='string'){if(v.length>4096||v.includes('\0'))throw Error('mcp_plan_arguments_too_large');return v}
+ if(typeof v==='string'){if(v.length>TEXT_OUTPUT_MAX_BYTES||v.includes('\0'))throw Error('mcp_plan_arguments_too_large');return v}
  if(Array.isArray(v)){
-  if(v.length>256)throw Error('mcp_plan_arguments_too_large')
+  if(v.length>CLUSTER_MAX_TARGETS)throw Error('mcp_plan_arguments_too_large')
   return v.map(i=>json(i,depth+1))
  }
  if(!object(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))return fail('invalid_mcp_plan_arguments')
@@ -30,7 +31,7 @@ function json(v:unknown,depth=0):PlanJson{
 }
 function args(v:unknown){
  const q=json(v)
- if(!object(q)||Object.hasOwn(q,'$cluskit')||Buffer.byteLength(canonical(q))>4096)return fail('invalid_mcp_plan_arguments')
+ if(!object(q)||Object.hasOwn(q,'$cluskit')||Buffer.byteLength(canonical(q))>TEXT_OUTPUT_MAX_BYTES*2)return fail('invalid_mcp_plan_arguments')
  return q as PlanArgs
 }
 function tool(v:unknown):PlanTool{

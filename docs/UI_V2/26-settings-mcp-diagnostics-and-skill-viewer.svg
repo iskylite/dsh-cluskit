@@ -1,0 +1,627 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2924" height="1458" viewBox="0 0 2924 1458">
+  <rect width="2924" height="1458" fill="#F8FAFC"/>
+  <text x="24" y="34" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 26 MCP 第三方 AI 分域报错诊断抽屉与 Skill 查看器 / Diff 审校精华（680px 内容区规范）</text>
+  <text x="24" y="58" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12.5" fill="#475569">遵守 S1–S7 与自然宽 SegmentedTabs 规范：左栏承接原 08 AI 分域识别与三层报错诊断抽屉；右栏承接原 16 MCP 只读 Skill、本地补丁与 Diff 审校查看器</text>
+  <g transform="translate(24, 74)">
+    <text x="0" y="-6" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#334155">A. MCP 同步与 AI 分域报错诊断抽屉（合并原 08）</text>
+    
+  <defs>
+    <filter id="l_cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.07"/>
+    </filter>
+    <filter id="l_menuShadow" x="-8%" y="-8%" width="116%" height="122%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#0F1115" flood-opacity="0.14"/>
+    </filter>
+    <marker id="l_arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="1360" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 08 「Cluskit 运维」设置内容区：Cluskit2 自动识别 + 第三方 MCP 同步与 AI 报错诊断抽屉</text>
+  <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅设置插件内容区</text>
+  <rect x="180" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="250" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI: SETTINGS CONTENT AREA ONLY (NO HOST LEFT MENU!) (x=28, y=78, w=900, h=1014) ==================== -->
+  <g filter="url(#l_cardShadow)">
+    <rect x="28" y="78" width="900" height="1014" rx="14" fill="#FFFFFF" stroke="#E2E8F0"/>
+  </g>
+  <clipPath id="l_set08Clip">
+    <rect x="28" y="78" width="900" height="1014" rx="14"/>
+  </clipPath>
+
+  <g clip-path="url(#l_set08Clip)">
+    <!-- Native SegmentedTabs (starts directly at top of plugin content area) -->
+    <rect x="52" y="98" width="852" height="36" rx="10" fill="#F4F5F7"/>
+    <rect x="56" y="102" width="166" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="139" y="120" text-anchor="middle" class="sans" font-size="12.5" font-weight="600" fill="#0F1115">MCP 与能力开放</text>
+    <text x="304" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">基线与组合模板</text>
+    <text x="468" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">模型与并发策略</text>
+    <text x="632" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">Skill 管理</text>
+    <text x="796" y="120" text-anchor="middle" class="sans" font-size="12.5" fill="#64748B">备份与恢复</text>
+
+    <!-- Section 1 Header -->
+    <text x="52" y="164" class="sans" font-size="14.5" font-weight="700" fill="#0F1115">MCP 服务（Cluskit2 自动识别原生适配 · 第三方 MCP 平等接入）</text>
+    <text x="52" y="184" class="sans" font-size="11.5" fill="#64748B">普通会话与运维助手均直接接入所勾选工具（含读写），写入执行由各自会话权限模式与审批卡管控。</text>
+    <rect x="774" y="150" width="130" height="30" rx="8" fill="#0F1115"/>
+    <text x="839" y="169" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">+ 新增 MCP 服务</text>
+
+    <!-- Compact Card 1: Cluskit2-MCP Auto-Detected on Handshake! (x=52, y=198, w=852, h=70) -->
+    <rect x="52" y="198" width="852" height="70" rx="11" fill="#FAFBFC" stroke="#BFDBFE"/>
+    <text x="72" y="224" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">cluskit2-mcp</text>
+    <rect x="174" y="209" width="144" height="20" rx="10" fill="#EEF4FF"/>
+    <text x="246" y="223" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">已识别 Cluskit2 · 原生适配</text>
+    <rect x="326" y="209" width="128" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="390" y="223" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">38 工具 · 5 官方 Skill</text>
+    <text x="72" y="250" class="sans" font-size="11" fill="#475569">握手自动完成：7 子域零 AI 映射 · 绑定异步对账/runc 算例/NHC 源/BMC 复位规则 · 只读同步官方 skill://</text>
+    <rect x="814" y="220" width="74" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="851" y="237" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">展开工具 ▾</text>
+
+    <!-- Card 2: Third-party Generic MCP with Split Button + AI Error Diagnostic Drawer! (x=52, y=280, w=852, h=512) -->
+    <rect x="52" y="280" width="852" height="512" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="306" class="sans" font-size="14" font-weight="700" fill="#0F1115">prometheus-slurm-mcp</text>
+    <rect x="240" y="291" width="86" height="20" rx="10" fill="#F1F5F9"/>
+    <text x="283" y="305" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#475569">通用第三方 MCP</text>
+    <rect x="334" y="291" width="84" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="376" y="305" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">已同步 · 8 工具</text>
+    <rect x="426" y="291" width="96" height="20" rx="10" fill="#EEF4FF"/>
+    <text x="474" y="305" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">已接入普通会话</text>
+    <rect x="530" y="291" width="110" height="20" rx="10" fill="#FEF2F2"/>
+    <text x="585" y="305" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">AI 识别待重试</text>
+    <text x="72" y="326" class="mono" font-size="11" fill="#64748B">HTTP / SSE · https://prom-mcp.internal/sse · 工具已安全入库，可随时补跑 AI 分类</text>
+
+    <!-- Action Button Bar: Split Button for Sync (AI Optional!) + Compact Icon Buttons -->
+    <rect x="72" y="338" width="158" height="28" rx="7" fill="#0F1115"/>
+    <text x="138" y="356" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">同步并 AI 识别域</text>
+    <line x1="204" y1="343" x2="204" y2="361" stroke="#334155" stroke-width="1"/>
+    <path d="M213 350.5l3.5 3.5 3.5-3.5" fill="none" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="238" y="338" width="74" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="275" y="356" text-anchor="middle" class="sans" font-size="12" fill="#1F2937">测试连接</text>
+    <rect x="320" y="338" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <path d="M329 357.5l1.2-4 7-7 2.8 2.8-7 7-4 1.2z" fill="none" stroke="#374151" stroke-width="1.2" stroke-linejoin="round"/>
+    <rect x="354" y="338" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <line x1="365" y1="347" x2="365" y2="357" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/>
+    <line x1="371" y1="347" x2="371" y2="357" stroke="#374151" stroke-width="1.6" stroke-linecap="round"/>
+    <rect x="388" y="338" width="28" height="28" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <path d="M397 348h10M399 348v9h6v-9M400.5 346h3" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Service-level Ordinary Session Checkbox -->
+    <rect x="742" y="344" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M745.5 352l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <text x="766" y="356" class="sans" font-size="12" font-weight="600" fill="#0F1115">允许接入普通会话</text>
+
+    <!-- ==================== AI DOMAIN CLASSIFICATION ERROR INLINE BAR + EXPANDABLE DIAGNOSTIC DRAWER (y=378..532) ==================== -->
+    <rect x="72" y="378" width="812" height="154" rx="9" fill="#FEF2F2" stroke="#FCA5A5"/>
+    <!-- Layer 1: Inline Error Headline + Action Buttons -->
+    <text x="86" y="400" class="sans" font-size="12" font-weight="700" fill="#991B1B">⚠ AI 域识别未完成：HTTP 429 限流（8/8 工具已入通用域）</text>
+    <rect x="502" y="384" width="76" height="24" rx="6" fill="#FFFFFF" stroke="#FCA5A5"/>
+    <text x="540" y="400" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#991B1B">收起详情 ▴</text>
+    <rect x="584" y="384" width="84" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="626" y="400" text-anchor="middle" class="sans" font-size="11" fill="#1F2937">复制诊断信息</text>
+    <rect x="674" y="384" width="84" height="24" rx="6" fill="#0F1115"/>
+    <text x="716" y="400" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#FFFFFF">重试 AI 识别</text>
+    <rect x="764" y="384" width="76" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="802" y="400" text-anchor="middle" class="sans" font-size="11" fill="#1D4ED8">模型配置 ›</text>
+    <text x="864" y="400" text-anchor="middle" class="sans" font-size="11" fill="#64748B">忽略</text>
+
+    <!-- Layer 2: Expanded Structured Diagnostic Drawer -->
+    <rect x="86" y="416" width="784" height="106" rx="7" fill="#FFFFFF" stroke="#FECACA"/>
+    <text x="98" y="434" class="sans" font-size="11" fill="#475569">错误类别：<tspan class="mono" font-weight="600" fill="#DC2626">HTTP 429 Too Many Requests</tspan>   ·   调用模型：<tspan class="mono" fill="#0F1115">deepseek / deepseek-chat</tspan>   ·   耗时：<tspan class="mono" fill="#0F1115">8,012 ms</tspan></text>
+    <text x="98" y="452" class="sans" font-size="11" fill="#475569">请求接口：<tspan class="mono" fill="#0F1115">https://api.deepseek.com/v1/chat/completions</tspan>（已脱敏）  ·  Request ID：<tspan class="mono" fill="#0F1115">req_94f2a8c1</tspan>  ·  送检：<tspan fill="#0F1115">8 工具 (~1,420 tok)</tspan></text>
+    <rect x="98" y="460" width="760" height="34" rx="5" fill="#F8FAFC" stroke="#E2E8F0"/>
+    <text x="108" y="474" class="mono" font-size="10.5" fill="#991B1B">{"error":{"type":"rate_limit_error","message":"RPM limit exceeded for deepseek-chat (60 RPM)."}}</text>
+    <text x="108" y="489" class="mono" font-size="10" fill="#64748B">// 若为 JSON 校验失败，此处同步输出模型原始文本摘录 + Schema 失败字段路径（严禁泄露 API Key）</text>
+    <text x="98" y="514" class="sans" font-size="11" fill="#334155">排查建议：已触发模型提供方速率限制；可稍候点「重试 AI 识别」或在「模型与并发策略」切换备用协调模型 · <tspan fill="#1D4ED8">已在「轨迹」留痕 ›</tspan></text>
+
+    <line x1="52" y1="544" x2="904" y2="544" stroke="#EAECEF"/>
+
+    <!-- Tool Matrix Table -->
+    <rect x="52" y="544" width="852" height="28" fill="#F8FAFC"/>
+    <text x="72" y="562" class="sans" font-size="11.5" font-weight="600" fill="#64748B">工具名称与中文摘要</text>
+    <text x="406" y="562" class="sans" font-size="11.5" font-weight="600" fill="#64748B">性质</text>
+    <text x="482" y="562" class="sans" font-size="11.5" font-weight="600" fill="#64748B">归属 Domain（手动指定永不覆盖）</text>
+    <text x="696" y="562" class="sans" font-size="11.5" font-weight="600" fill="#64748B">运维助手</text>
+    <text x="802" y="562" class="sans" font-size="11.5" font-weight="600" fill="#64748B">普通会话</text>
+    <line x1="52" y1="572" x2="904" y2="572" stroke="#E5E7EB"/>
+
+    <!-- Row 1: Unclassified fallback safely in general -->
+    <text x="72" y="594" class="mono" font-size="12" font-weight="600" fill="#0F1115">prom_query_range</text>
+    <text x="72" y="612" class="sans" font-size="11" fill="#64748B">Query Prometheus range vectors（通用域已立即可用）</text>
+    <rect x="406" y="586" width="44" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="428" y="600" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">只读</text>
+    <rect x="482" y="584" width="168" height="26" rx="6" fill="#FFFBEB" stroke="#FCD34D"/>
+    <text x="492" y="601" class="sans" font-size="11.5" fill="#92400E">通用域 · 待分类 ▾</text>
+    <rect x="714" y="589" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M717.5 597l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <rect x="820" y="589" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M823.5 597l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <line x1="52" y1="624" x2="904" y2="624" stroke="#F1F5F9"/>
+
+    <!-- Row 2: Manual override protected -->
+    <text x="72" y="646" class="mono" font-size="12" font-weight="600" fill="#0F1115">slurm_queue_stats</text>
+    <rect x="200" y="633" width="66" height="17" rx="8" fill="#FEF3C7"/>
+    <text x="233" y="645" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#B45309">定义已更新</text>
+    <text x="72" y="664" class="sans" font-size="11" fill="#64748B">查看 Slurm 作业队列排队原因与分区空闲卡数</text>
+    <rect x="406" y="638" width="44" height="20" rx="10" fill="#DCFCE7"/>
+    <text x="428" y="652" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">只读</text>
+    <rect x="482" y="636" width="168" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="492" y="653" class="sans" font-size="11.5" fill="#0F1115">通用域 · 人工指定 ▾</text>
+    <rect x="714" y="641" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M717.5 649l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <rect x="820" y="641" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M823.5 649l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <line x1="52" y1="676" x2="904" y2="676" stroke="#F1F5F9"/>
+
+    <!-- Row 3: Write tool open to ordinary session too -->
+    <text x="72" y="698" class="mono" font-size="12" font-weight="600" fill="#0F1115">slurm_drain_node</text>
+    <text x="72" y="716" class="sans" font-size="11" fill="#64748B">将指定节点置为 Drain 排空（受当前会话权限审批）</text>
+    <rect x="406" y="690" width="44" height="20" rx="10" fill="#FEE2E2"/>
+    <text x="428" y="704" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#DC2626">写入</text>
+    <rect x="482" y="688" width="168" height="26" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="492" y="705" class="sans" font-size="11.5" fill="#0F1115">故障排查域 · AI建议 ▾</text>
+    <rect x="714" y="693" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M717.5 701l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <rect x="820" y="693" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M823.5 701l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+
+    <!-- Card Footer Row -->
+    <line x1="52" y1="738" x2="904" y2="738" stroke="#EAECEF"/>
+    <rect x="72" y="750" width="110" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="127" y="768" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">全选给普通会话</text>
+    <rect x="190" y="750" width="84" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="232" y="768" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">仅选只读</text>
+    <rect x="282" y="750" width="60" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="312" y="768" text-anchor="middle" class="sans" font-size="11.5" fill="#374151">清空</text>
+    <text x="358" y="768" class="sans" font-size="11" fill="#64748B">下拉支持：同步并 AI 识别 / 仅同步（不调 AI）/ 仅补跑未分类</text>
+    <rect x="796" y="750" width="88" height="28" rx="7" fill="#0F1115"/>
+    <text x="840" y="768" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">保存配置</text>
+
+    <!-- Section 2: Internal Ledger Tools (x=52, y=806, w=852, h=172) -->
+    <rect x="52" y="806" width="852" height="172" rx="12" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="832" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">内部台账查询工具（向普通会话开放）</text>
+    <text x="72" y="850" class="sans" font-size="11.5" fill="#64748B">开启后，在 DSH 普通会话中可直接读取本地统一资源台账、配置实测缓存与历史任务报告。</text>
+    <line x1="52" y1="862" x2="904" y2="862" stroke="#EAECEF"/>
+
+    <rect x="72" y="878" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M75.5 886l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <text x="98" y="890" class="sans" font-size="12" font-weight="600" fill="#0F1115">查询统一资源台账</text>
+    <text x="98" y="908" class="mono" font-size="11" fill="#64748B">cluskit_ledger_query_assets</text>
+
+    <rect x="492" y="878" width="16" height="16" rx="4" fill="#0F1115"/>
+    <path d="M495.5 886l3 3 5-5.5" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+    <text x="518" y="890" class="sans" font-size="12" font-weight="600" fill="#0F1115">查询配置实测缓存与差异</text>
+    <text x="518" y="908" class="mono" font-size="11" fill="#64748B">cluskit_ledger_query_config</text>
+
+    <rect x="72" y="928" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="98" y="940" class="sans" font-size="12" font-weight="600" fill="#0F1115">查询集群物理与逻辑拓扑</text>
+    <text x="98" y="958" class="mono" font-size="11" fill="#64748B">cluskit_ledger_query_topology</text>
+
+    <rect x="492" y="928" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/>
+    <text x="518" y="940" class="sans" font-size="12" font-weight="600" fill="#0F1115">查看最近运维任务结论与报告</text>
+    <text x="518" y="958" class="mono" font-size="11" fill="#64748B">cluskit_ops_list_recent_tasks</text>
+
+    <!-- Bottom Disclosure Rows -->
+    <rect x="52" y="992" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
+    <text x="72" y="1016" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 外部感知与定时巡检策略（当前：观察提醒模式 · 2 个定时计划）</text>
+    <text x="888" y="1016" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置（详见图 24）›</text>
+
+    <rect x="52" y="1038" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
+    <text x="72" y="1062" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 运维助手新会话默认权限模式与 MCP 优先策略（当前：自动审查 · 推荐）</text>
+    <text x="888" y="1062" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置（详见图 24）›</text>
+  </g>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=948..1252) ==================== -->
+  <rect x="948" y="78" width="304" height="1014" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="966" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="966" y1="118" x2="1234" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="978" cy="148" r="10" fill="#2563EB"/>
+  <text x="978" y="152" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="996" y="152" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">仅绘插件内容区，不动左菜单</text>
+  <text x="968" y="174" class="sans" font-size="11.5" fill="#475569">设置弹窗外框与左侧系统菜单全属</text>
+  <text x="968" y="192" class="sans" font-size="11.5" fill="#475569">DSH 宿主，插件严禁改动，仅使用</text>
+  <text x="968" y="210" class="sans" font-size="11.5" fill="#475569">原生 SegmentedTabs 渲染内容区。</text>
+
+  <circle cx="978" cy="252" r="10" fill="#2563EB"/>
+  <text x="978" y="256" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="996" y="256" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">握手自动识别 Cluskit2-MCP</text>
+  <text x="968" y="278" class="sans" font-size="11.5" fill="#475569">零 AI 映射 7 子域、自动接入异步</text>
+  <text x="968" y="296" class="sans" font-size="11.5" fill="#475569">对账/runc 算例/BMC 复位规则，并</text>
+  <text x="968" y="314" class="sans" font-size="11.5" fill="#475569">自动只读同步官方 skill:// 指南。</text>
+
+  <circle cx="978" cy="404" r="10" fill="#DC2626"/>
+  <text x="978" y="408" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="996" y="408" class="sans" font-size="12.5" font-weight="700" fill="#991B1B">AI 识别报错：三层可排查输出</text>
+  <text x="968" y="430" class="sans" font-size="11.5" fill="#475569">① 工具同步与 AI 分类两阶段解耦，</text>
+  <text x="968" y="448" class="sans" font-size="11.5" fill="#475569">AI 报错绝不回滚工具，暂归通用域；</text>
+  <text x="968" y="466" class="sans" font-size="11.5" fill="#475569">② 卡片内嵌报错条可展开完整诊断</text>
+  <text x="968" y="484" class="sans" font-size="11.5" fill="#475569">抽屉（状态码/模型/脱敏原文/一键</text>
+  <text x="968" y="502" class="sans" font-size="11.5" fill="#475569">复制诊断信息）；</text>
+  <text x="968" y="520" class="sans" font-size="11.5" fill="#475569">③ 同步写入「轨迹」永久可查。</text>
+
+  <circle cx="978" cy="604" r="10" fill="#2563EB"/>
+  <text x="978" y="608" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="996" y="608" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">手改域永不覆盖 · 陌生归通用域</text>
+  <text x="968" y="630" class="sans" font-size="11.5" fill="#475569">• 人工指定的域以后同步绝不覆盖，</text>
+  <text x="968" y="648" class="sans" font-size="11.5" fill="#475569">  仅参数变更时标「定义已更新」；</text>
+  <text x="968" y="666" class="sans" font-size="11.5" fill="#475569">• 通用域全量开放已启用工具，新</text>
+  <text x="968" y="684" class="sans" font-size="11.5" fill="#475569">  领域 MCP 落通用域天然可用。</text>
+
+  <circle cx="978" cy="756" r="10" fill="#2563EB"/>
+  <text x="978" y="760" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="996" y="760" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">组合下拉按钮（3 种同步模式）</text>
+  <text x="968" y="782" class="sans" font-size="11.5" fill="#475569">支持「同步并 AI 识别」「仅同步不调</text>
+  <text x="968" y="800" class="sans" font-size="11.5" fill="#475569">AI」「仅对未分类补跑 AI」；未配</text>
+  <text x="968" y="818" class="sans" font-size="11.5" fill="#475569">模型自动降级仅同步。</text>
+
+  <circle cx="978" cy="1016" r="10" fill="#2563EB"/>
+  <text x="978" y="1020" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">6</text>
+  <text x="996" y="1020" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">底部展开态详图见图 24</text>
+  <text x="968" y="1042" class="sans" font-size="11.5" fill="#475569">外部感知、定时巡检表与默认权限</text>
+  <text x="968" y="1060" class="sans" font-size="11.5" fill="#475569">展开态详见图 24。</text>
+
+  <path d="M948 252 L908 232" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#l_arrowBlue)"/>
+  <path d="M948 404 L888 424" fill="none" stroke="#DC2626" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#l_arrowBlue)"/>
+  <path d="M948 1016 L908 1016" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#l_arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="l_external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="1126" width="1232" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1134" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1149" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1149" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1242" y="1149" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1162" x2="1244" y2="1162" stroke="#E2E8F0"/>
+    <line x1="640.0" y1="1168" x2="640.0" y2="1332" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1169" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1182.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">顶部分段 5 Tab</text>
+    <text x="168.0" y="1182.5" font-size="10.3" fill="#334155">在 Cluskit 运维设置 5 个子页间切换</text>
+    <text x="628.0" y="1182.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图26/15/14/16/17</text>
+    <rect x="36.0" y="1194" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1197" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1210.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">+ 新增 MCP 服务</text>
+    <text x="168.0" y="1210.5" font-size="10.3" fill="#334155">打开三协议新增/编辑 MCP 配置弹窗</text>
+    <text x="628.0" y="1210.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 新增弹窗 (图25左)</text>
+    <rect x="40.0" y="1225" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1238.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">展开工具 ▾</text>
+    <text x="168.0" y="1238.5" font-size="10.3" fill="#334155">展开或折叠该 MCP 下的工具明细表</text>
+    <text x="628.0" y="1238.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="36.0" y="1250" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1253" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1266.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">同步并 AI 识别域 ▾</text>
+    <text x="168.0" y="1266.5" font-size="10.3" fill="#334155">组合下拉：含AI同步 / 仅同步 / 补分类</text>
+    <text x="628.0" y="1266.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 同步工具并写轨迹</text>
+    <rect x="40.0" y="1281" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1294.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">测试连接</text>
+    <text x="168.0" y="1294.5" font-size="10.3" fill="#334155">握手探测连通性与延迟，不改配置</text>
+    <text x="628.0" y="1294.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位返回连通结果</text>
+    <rect x="36.0" y="1306" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1309" width="120" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="100.0" y="1322.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">允许接入普通会话开关</text>
+    <text x="168.0" y="1322.5" font-size="10.3" fill="#334155">控制该 MCP 工具是否暴露给普通会话</text>
+    <text x="628.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 立即同步工具可见性</text>
+    <rect x="650.0" y="1169" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1182.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">收起详情 / 复制诊断</text>
+    <text x="788.0" y="1182.5" font-size="10.3" fill="#334155">展开/收起 AI 报错抽屉或复制脱敏日志</text>
+    <text x="1238.0" y="1182.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 抽屉展开 / 剪贴板</text>
+    <rect x="646.0" y="1194" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1197" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1210.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">重试 AI 识别 / 模型›</text>
+    <text x="788.0" y="1210.5" font-size="10.3" fill="#334155">重跑未分类工具识别，或去换协调模型</text>
+    <text x="1238.0" y="1210.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 重试 / 模型策略(图25)</text>
+    <rect x="650.0" y="1225" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1238.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">归属 Domain 下拉</text>
+    <text x="788.0" y="1238.5" font-size="10.3" fill="#334155">人工指定工具域(后续同步永不覆盖)</text>
+    <text x="1238.0" y="1238.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 标「人工指定」</text>
+    <rect x="646.0" y="1250" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1253" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1266.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">全选/仅只读/清空/保存</text>
+    <text x="788.0" y="1266.5" font-size="10.3" fill="#334155">批量勾选普通会话开放工具并持久化</text>
+    <text x="1238.0" y="1266.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 保存并生效权限</text>
+    <rect x="650.0" y="1281" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1294.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">内部台账4个开关</text>
+    <text x="788.0" y="1294.5" font-size="10.3" fill="#334155">控制普通会话能否只读查本地台账缓存</text>
+    <text x="1238.0" y="1294.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 实时注册只读工具</text>
+    <rect x="646.0" y="1306" width="598.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="650.0" y="1309" width="130" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="715.0" y="1322.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">外部感知/默认权限 ›</text>
+    <text x="788.0" y="1322.5" font-size="10.3" fill="#334155">展开外部感知策略、定时巡检与默认权限</text>
+    <text x="1238.0" y="1322.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 展开态详图 (图24)</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+
+  </g>
+  <g transform="translate(1340, 74)">
+    <text x="0" y="-6" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#334155">B. Skill 提炼 Diff 审校与只读查看器（合并原 16）</text>
+    
+  <defs>
+    <filter id="r_cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.08"/>
+    </filter>
+    <marker id="r_arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1560" height="1230" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 16 Skill 提炼与优化全闭环（左：对话内 Diff 审校卡 · 右：设置内容区含 MCP 只读 Skill 与本地补丁）</text>
+  <rect x="28" y="46" width="144" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="100" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：仅真实 UI 内容区</text>
+  <rect x="180" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="250" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== PURE UI PANEL A: IN-CHAT SKILL PROPOSAL & OPTIMIZATION CARD (x=28, y=78, w=596, h=884) ==================== -->
+  <rect x="28" y="78" width="596" height="884" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#r_cardShadow)"/>
+  <text x="48" y="108" class="sans" font-size="14" font-weight="700" fill="#0F1115">运维助手主对话 · Skill 提炼与本地补丁迭代闭环</text>
+  <line x1="28" y1="122" x2="624" y2="122" stroke="#EAECEF"/>
+
+  <!-- Attribution Feedback Banner after user clicks "纠正" -->
+  <rect x="48" y="138" width="556" height="54" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="64" y="160" class="sans" font-size="12" fill="#334155">你刚才纠正了本次排查结论（本次参考了 <tspan font-weight="600" fill="#0F1115">ib-link-troubleshoot · v2</tspan>）。</text>
+  <text x="64" y="180" class="sans" font-size="12" fill="#1D4ED8">基于这条纠正直接生成 v3 优化提案 ›</text>
+
+  <!-- User follow-up message -->
+  <rect x="192" y="206" width="412" height="36" rx="16" fill="#EDF3FE"/>
+  <text x="208" y="229" class="sans" font-size="13" fill="#0F1115">好的，把刚才“先查对端交换机 FEC 再下结论”更新进这个 Skill。</text>
+
+  <!-- IN-CHAT SKILL PROPOSAL REVIEW CARD (Native DiffBlock + Optional Eval Link to SVG 25) -->
+  <rect x="48" y="258" width="556" height="470" rx="12" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="64" y="286" class="sans" font-size="14" font-weight="700" fill="#0F1115">Skill 优化提案：ib-link-troubleshoot（v2 → v3）</text>
+  <rect x="526" y="270" width="62" height="22" rx="11" fill="#FEF3C7"/>
+  <text x="557" y="285" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#B45309">待审核</text>
+
+  <!-- Meta Table inside card -->
+  <line x1="64" y1="300" x2="588" y2="300" stroke="#EAECEF"/>
+  <text x="64" y="322" class="sans" font-size="11.5" fill="#64748B">归属 Domain</text>
+  <text x="150" y="322" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">故障排查域（通用域始终可检索）</text>
+  <text x="64" y="344" class="sans" font-size="11.5" fill="#64748B">主助手摘要</text>
+  <text x="150" y="344" class="sans" font-size="11.5" fill="#0F1115">IB/RoCE 降速与光模块衰减的双端联合排查剧本</text>
+  <text x="64" y="366" class="sans" font-size="11.5" fill="#64748B">提炼来源</text>
+  <text x="150" y="366" class="sans" font-size="11.5" fill="#475569">故障单 @p1c4 真实回执 + 本轮用户纠正（已脱敏）</text>
+
+  <!-- Native DSH DiffBlock Preview -->
+  <rect x="64" y="382" width="524" height="162" rx="8" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <rect x="64" y="382" width="524" height="26" rx="8" fill="#F1F5F9"/>
+  <rect x="64" y="400" width="524" height="8" fill="#F1F5F9"/>
+  <text x="78" y="399" class="mono" font-size="11" font-weight="600" fill="#475569">SKILL.md 差异对照（v2 → v3）</text>
+  <text x="574" y="399" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">查看全文 ›</text>
+
+  <text x="78" y="428" class="mono" font-size="11" fill="#475569">  1. 只读采集本端网卡 ethtool 光模块 Rx/Tx 光功率与温度；</text>
+  <rect x="65" y="436" width="522" height="22" fill="#FEF2F2"/>
+  <text x="78" y="451" class="mono" font-size="11" fill="#DC2626">- 2. 光功率低于 -8 dBm 直接判定光模块老化。</text>
+  <rect x="65" y="460" width="522" height="22" fill="#ECFDF5"/>
+  <text x="78" y="475" class="mono" font-size="11" fill="#15803D">+ 2. 派生并行只读子智能体，同时查本端 dmesg 与对端 Leaf FEC；</text>
+  <rect x="65" y="484" width="522" height="22" fill="#ECFDF5"/>
+  <text x="78" y="499" class="mono" font-size="11" fill="#15803D">+ 3. 交叉确认对端 FEC 飙升与低光功率后再定性模块衰减。</text>
+  <text x="78" y="528" class="mono" font-size="11" fill="#475569">  4. 如需重置端口，必须经运行时审批卡获批后执行。</text>
+
+  <!-- Optional Offline Eval Result Strip inside same card (Links to SVG 25!) -->
+  <rect x="64" y="556" width="524" height="58" rx="8" fill="#ECFDF5" stroke="#86EFAC"/>
+  <text x="78" y="576" class="sans" font-size="12" font-weight="600" fill="#15803D">✓ 可选离线沙箱验证通过（4/4 用例 · 0 回归 · 零真实集群写调用）</text>
+  <text x="78" y="596" class="sans" font-size="11" fill="#166534">未启用前绝不影响现行 v2；启用后保留旧版一键回滚。</text>
+  <rect x="462" y="582" width="114" height="24" rx="6" fill="#FFFFFF" stroke="#86EFAC"/>
+  <text x="519" y="598" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#15803D">右栏详细对比 ›</text>
+
+  <line x1="64" y1="630" x2="588" y2="630" stroke="#EAECEF"/>
+  <!-- 4 STRICTLY ALIGNED ACTION BUTTONS (h=30, y=676) -->
+  <text x="64" y="656" class="sans" font-size="11.5" fill="#64748B">可直接回复继续改写，或点下方按钮完成操作（完整评测三面联动见图 23）</text>
+  <rect x="64" y="676" width="110" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="119" y="695" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#1F2937">继续对话修改</text>
+  <rect x="182" y="676" width="108" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="236" y="695" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#1F2937">运行可选验证</text>
+  <rect x="298" y="676" width="114" height="30" rx="8" fill="#FFFFFF" stroke="#D1D5DB"/>
+  <text x="355" y="695" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#374151">存草稿去设置</text>
+  <rect x="420" y="676" width="168" height="30" rx="8" fill="#0F1115"/>
+  <text x="504" y="695" text-anchor="middle" class="sans" font-size="12" font-weight="500" fill="#FFFFFF">批准并启用 v3</text>
+
+  <!-- Post-Approval Receipt Bubble -->
+  <rect x="48" y="744" width="556" height="68" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="64" y="770" class="sans" font-size="12.5" font-weight="600" fill="#15803D">✓ 已启用 ib-link-troubleshoot · v3，并同步刷新主助手能力目录</text>
+  <text x="64" y="794" class="sans" font-size="11.5" fill="#64748B">上一版 v2 已安全归档 · <tspan fill="#1D4ED8">一键回滚至 v2</tspan>  ·  <tspan fill="#1D4ED8">在设置页查看全部版本 ›</tspan></text>
+
+  <!-- ==================== PURE UI PANEL B: SETTINGS CONTENT AREA ONLY (NO HOST LEFT MENU!) (x=644, y=78, w=588, h=884) ==================== -->
+  <rect x="644" y="78" width="588" height="884" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#r_cardShadow)"/>
+
+  <!-- Native SegmentedTabs (Tab 4 Active) -->
+  <rect x="664" y="96" width="548" height="34" rx="9" fill="#F4F5F7"/>
+  <text x="722" y="117" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">MCP 与能力</text>
+  <text x="826" y="117" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">基线模板</text>
+  <text x="930" y="117" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">模型与并发</text>
+  <rect x="984" y="99" width="112" height="28" rx="7" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="1040" y="117" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">Skill 管理</text>
+  <text x="1154" y="117" text-anchor="middle" class="sans" font-size="11.5" fill="#64748B">备份恢复</text>
+
+  <!-- Section 1: Layered Skills (MCP Official Read-Only + Local Overlay Patch + Local User) -->
+  <text x="664" y="160" class="sans" font-size="13" font-weight="700" fill="#0F1115">1. 分层 Skill 目录（MCP 官方只读 + 本地增强补丁 + 本机个人）</text>
+  <rect x="1100" y="142" width="112" height="26" rx="7" fill="#0F1115"/>
+  <text x="1156" y="159" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">+ 手动导入 Skill</text>
+
+  <rect x="664" y="176" width="548" height="240" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <rect x="664" y="176" width="548" height="28" rx="10" fill="#F8FAFC"/>
+  <rect x="664" y="196" width="548" height="8" fill="#F8FAFC"/>
+  <line x1="664" y1="204" x2="1212" y2="204" stroke="#E5E7EB"/>
+  <text x="678" y="194" class="sans" font-size="11" font-weight="600" fill="#64748B">Skill 名称与来源</text>
+  <text x="920" y="194" class="sans" font-size="11" font-weight="600" fill="#64748B">来源 / 验证</text>
+  <text x="1036" y="194" class="sans" font-size="11" font-weight="600" fill="#64748B">状态</text>
+  <text x="1196" y="194" text-anchor="end" class="sans" font-size="11" font-weight="600" fill="#64748B">操作</text>
+
+  <!-- Row 1: MCP Official Read-Only Skill -->
+  <text x="678" y="226" class="mono" font-size="11.5" font-weight="700" fill="#0F1115">clusbench (Cluskit2)</text>
+  <text x="678" y="242" class="mono" font-size="10" fill="#64748B">skill://clusbench · 压测域 · 上游只读</text>
+  <rect x="920" y="216" width="84" height="19" rx="9" fill="#EEF4FF"/>
+  <text x="962" y="229" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#1D4ED8">MCP 官方只读</text>
+  <rect x="1036" y="216" width="60" height="19" rx="9" fill="#DCFCE7"/>
+  <text x="1066" y="229" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">已同步 ✓</text>
+  <text x="1196" y="229" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">查看 · +补丁</text>
+  <line x1="664" y1="254" x2="1212" y2="254" stroke="#F1F5F9"/>
+
+  <!-- Row 2: Local Overlay Patch on MCP Official Skill! -->
+  <rect x="665" y="255" width="546" height="54" fill="#FFFBEB"/>
+  <text x="678" y="276" class="mono" font-size="11.5" font-weight="700" fill="#92400E">↳ clusbench-pod1-patch · v1</text>
+  <text x="678" y="294" class="sans" font-size="10.5" fill="#B45309">extends: mcp:cluskit2/clusbench · 上游已更新</text>
+  <rect x="920" y="266" width="84" height="19" rx="9" fill="#FEF3C7"/>
+  <text x="962" y="279" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#B45309">本地增强补丁</text>
+  <rect x="1036" y="266" width="66" height="19" rx="9" fill="#DCFCE7"/>
+  <text x="1069" y="279" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">验证 4/4 ✓</text>
+  <text x="1196" y="279" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">核对 · 重测</text>
+  <line x1="664" y1="309" x2="1212" y2="309" stroke="#F1F5F9"/>
+
+  <!-- Row 3: Local User Multi-file Skill -->
+  <text x="678" y="332" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">ib-link-troubleshoot · v3</text>
+  <text x="678" y="348" class="sans" font-size="10.5" fill="#64748B">含 references/ 3 文件（只读）· 故障域</text>
+  <rect x="920" y="322" width="68" height="19" rx="9" fill="#F1F5F9"/>
+  <text x="954" y="335" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#475569">本机个人</text>
+  <rect x="1036" y="322" width="66" height="19" rx="9" fill="#DCFCE7"/>
+  <text x="1069" y="335" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">验证 4/4 ✓</text>
+  <text x="1196" y="335" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">查看 · 回滚</text>
+  <line x1="664" y1="362" x2="1212" y2="362" stroke="#F1F5F9"/>
+
+  <!-- Row 4: Hardware drift stale warning -->
+  <text x="678" y="384" class="mono" font-size="11.5" font-weight="600" fill="#0F1115">dcu-benchmark-tuning · v1</text>
+  <text x="678" y="400" class="sans" font-size="10.5" fill="#B45309">硬件已更换，停自动注入（未跑验证）</text>
+  <rect x="920" y="374" width="68" height="19" rx="9" fill="#F1F5F9"/>
+  <text x="954" y="387" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#475569">本机个人</text>
+  <rect x="1036" y="374" width="54" height="19" rx="9" fill="#FEF3C7"/>
+  <text x="1063" y="387" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#B45309">待复审</text>
+  <text x="1196" y="387" text-anchor="end" class="sans" font-size="11" fill="#1D4ED8">沿用 · 修订</text>
+
+  <!-- Section 2: Feedback & Batch Extract -->
+  <text x="664" y="448" class="sans" font-size="13" font-weight="700" fill="#0F1115">2. 运维反馈记录（勾选后一键在对话发起 Skill / 补丁提炼）</text>
+  <rect x="664" y="460" width="548" height="172" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="678" y="488" class="sans" font-size="12" fill="#0F1115">☑  [纠正] “POD1 跑 runc 算例前必须先核对 /models 挂载路径” · 09:21</text>
+  <line x1="664" y1="502" x2="1212" y2="502" stroke="#F1F5F9"/>
+  <text x="678" y="530" class="sans" font-size="12" fill="#0F1115">☑  [纠正] “光模块排查必须先查对端交换机 FEC” · 10:55</text>
+  <line x1="664" y1="544" x2="1212" y2="544" stroke="#F1F5F9"/>
+  <text x="678" y="572" class="sans" font-size="12" fill="#475569">☐  [有用] “POD1 串行流失败后跳过单台继续非常清晰” · 11:10</text>
+  <line x1="664" y1="586" x2="1212" y2="586" stroke="#EAECEF"/>
+  <text x="678" y="614" class="sans" font-size="11.5" fill="#64748B">已选 2 条反馈</text>
+  <rect x="1032" y="596" width="164" height="28" rx="7" fill="#0F1115"/>
+  <text x="1114" y="614" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">提炼为 Skill 提案（对话）</text>
+
+  <!-- Section 3: Multi-File Import & Personal Memory -->
+  <text x="664" y="662" class="sans" font-size="13" font-weight="700" fill="#0F1115">3. 多文件导入与个人长期记忆</text>
+  <rect x="664" y="674" width="548" height="162" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="680" y="700" class="sans" font-size="12" font-weight="600" fill="#0F1115">支持导入单文件 / 文件夹 / ZIP / 批量两层目录</text>
+  <text x="680" y="724" class="mono" font-size="11" fill="#334155">• SKILL.md · references/*.md · scripts/*.py（附带脚本仅作只读参考，永不执行）</text>
+  <text x="680" y="748" class="sans" font-size="11.5" fill="#475569">• 查看器提供「渲染预览 / 原文 / 版本差异 / 评测历史」四视图（详见图 23）</text>
+  <line x1="680" y1="766" x2="1196" y2="766" stroke="#EAECEF"/>
+  <text x="680" y="792" class="sans" font-size="12" font-weight="600" fill="#0F1115">个人长期记忆（3 条生效 · 不覆盖 UModel 实时状态）</text>
+  <text x="680" y="814" class="sans" font-size="11.5" fill="#475569">• 压测汇报先给表格结论再给曲线 · POD1 变更窗口为每日 22:00 后</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1252..1532) ==================== -->
+  <rect x="1252" y="78" width="280" height="884" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1270" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1270" y1="118" x2="1514" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1282" cy="156" r="10" fill="#2563EB"/>
+  <text x="1282" y="160" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1300" y="160" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">仅绘插件内容区，不动左菜单</text>
+  <text x="1272" y="182" class="sans" font-size="11.5" fill="#475569">右栏设置页仅绘制「Cluskit 运维」</text>
+  <text x="1272" y="200" class="sans" font-size="11.5" fill="#475569">SegmentedTabs 内容区，绝不绘制</text>
+  <text x="1272" y="218" class="sans" font-size="11.5" fill="#475569">或改动 DSH 宿主左菜单。</text>
+
+  <circle cx="1282" cy="274" r="10" fill="#2563EB"/>
+  <text x="1282" y="278" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1300" y="278" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">MCP 官方 Skill + 本地补丁</text>
+  <text x="1272" y="300" class="sans" font-size="11.5" fill="#475569">• MCP 通过 skill:// 同步的官方指</text>
+  <text x="1272" y="318" class="sans" font-size="11.5" fill="#475569">  南严格只读，RSI 永不篡改上游；</text>
+  <text x="1272" y="336" class="sans" font-size="11.5" fill="#475569">• 用户纠偏生成本地补丁 Overlay</text>
+  <text x="1272" y="354" class="sans" font-size="11.5" fill="#475569">  （extends），上下文组装叠加；</text>
+  <text x="1272" y="372" class="sans" font-size="11.5" fill="#475569">• 上游升级自动预警核对差异。</text>
+
+  <circle cx="1282" cy="444" r="10" fill="#2563EB"/>
+  <text x="1282" y="448" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1300" y="448" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">可选验证完整三面联动</text>
+  <text x="1272" y="470" class="sans" font-size="11.5" fill="#475569">对话卡运行只读离线沙箱回放、右</text>
+  <text x="1272" y="488" class="sans" font-size="11.5" fill="#475569">侧栏开独立「Skill 评测对比」看</text>
+  <text x="1272" y="506" class="sans" font-size="11.5" fill="#475569">新旧并排 Diff、设置页留存验证徽</text>
+  <text x="1272" y="524" class="sans" font-size="11.5" fill="#475569">标——完整流程图详见图 23。</text>
+
+  <circle cx="1282" cy="610" r="10" fill="#2563EB"/>
+  <text x="1282" y="614" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="1300" y="614" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">解除多文件导入与评测死锁</text>
+  <text x="1272" y="636" class="sans" font-size="11.5" fill="#475569">含 references/scripts 的多文件包</text>
+  <text x="1272" y="654" class="sans" font-size="11.5" fill="#475569">可直接启用（附带脚本永不执行）；</text>
+  <text x="1272" y="672" class="sans" font-size="11.5" fill="#475569">无回归即可通过，不强行卡审。</text>
+
+  <path d="M1252 274 L1214 274" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#r_arrowBlue)"/>
+  <path d="M1252 610 L1200 610" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#r_arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="r_external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="996" width="1512" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1004" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1019" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1019" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1522" y="1019" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1032" x2="1524" y2="1032" stroke="#E2E8F0"/>
+    <line x1="780.0" y1="1038" x2="780.0" y2="1202" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1039" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1052.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">生成 v3 优化提案 ›</text>
+    <text x="187.0" y="1052.5" font-size="10.3" fill="#334155">根据刚才的用户纠正自动起草 Skill Diff</text>
+    <text x="768.0" y="1052.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 下方提案审批卡</text>
+    <rect x="36.0" y="1064" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1067" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1080.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看全文 › (SKILL.md)</text>
+    <text x="187.0" y="1080.5" font-size="10.3" fill="#334155">展开完整 SKILL.md 渲染预览与原文</text>
+    <text x="768.0" y="1080.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 详情查看器</text>
+    <rect x="40.0" y="1095" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1108.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右栏详细对比 ›</text>
+    <text x="187.0" y="1108.5" font-size="10.3" fill="#334155">在右侧栏打开旧新并排逐用例评测页</text>
+    <text x="768.0" y="1108.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 评测对比 (图23右)</text>
+    <rect x="36.0" y="1120" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1123" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1136.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">继续对话修改</text>
+    <text x="187.0" y="1136.5" font-size="10.3" fill="#334155">引用本提案回对话继续调整规则条文</text>
+    <text x="768.0" y="1136.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话续改</text>
+    <rect x="40.0" y="1151" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1164.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">运行可选验证</text>
+    <text x="187.0" y="1164.5" font-size="10.3" fill="#334155">在离线只读沙箱重放历史用例(零写集群)</text>
+    <text x="768.0" y="1164.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 沙箱验证 (图23左)</text>
+    <rect x="36.0" y="1176" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1179" width="139" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="109.5" y="1192.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">存草稿去设置</text>
+    <text x="187.0" y="1192.5" font-size="10.3" fill="#334155">保存为未启用草稿并跳至设置 Skill 页</text>
+    <text x="768.0" y="1192.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 本图右栏设置页</text>
+    <rect x="790.0" y="1039" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1052.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">批准并启用 v3</text>
+    <text x="938.0" y="1052.5" font-size="10.3" fill="#334155">启用新版 Skill 并归档 v2 供随时回滚</text>
+    <text x="1518.0" y="1052.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 下方回执条 + 目录刷新</text>
+    <rect x="786.0" y="1064" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="790.0" y="1067" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1080.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">一键回滚至 v2</text>
+    <text x="938.0" y="1080.5" font-size="10.3" fill="#334155">立即恢复上一版本并刷新能力目录</text>
+    <text x="1518.0" y="1080.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位回滚生效</text>
+    <rect x="790.0" y="1095" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1108.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">+ 手动导入 Skill</text>
+    <text x="938.0" y="1108.5" font-size="10.3" fill="#334155">导入单文件/文件夹/ZIP/批量两层目录</text>
+    <text x="1518.0" y="1108.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 文件选择与预检弹窗</text>
+    <rect x="786.0" y="1120" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="790.0" y="1123" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1136.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看 / +补丁 / 核对重测</text>
+    <text x="938.0" y="1136.5" font-size="10.3" fill="#334155">看官方只读 Skill、建本地补丁或上游核对</text>
+    <text x="1518.0" y="1136.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图23 / 查看器</text>
+    <rect x="790.0" y="1151" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1164.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">回滚 / 沿用 / 修订</text>
+    <text x="938.0" y="1164.5" font-size="10.3" fill="#334155">回滚个人 Skill 或复审硬件变更后旧规则</text>
+    <text x="1518.0" y="1164.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 状态更新 / 对话修订</text>
+    <rect x="786.0" y="1176" width="738.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="790.0" y="1179" width="140" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="860.0" y="1192.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">提炼为 Skill 提案</text>
+    <text x="938.0" y="1192.5" font-size="10.3" fill="#334155">把勾选的运维反馈批量发回对话起草提案</text>
+    <text x="1518.0" y="1192.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话提案卡</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+
+  </g>
+</svg>

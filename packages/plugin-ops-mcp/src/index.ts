@@ -9,6 +9,11 @@ import {
   type InvocationDescriptor,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry'
+import {
+  LEDGER_QUERY_MAX_LIMIT,
+  MCP_BUSINESS_TIMEOUT_MS,
+  MCP_RECEIPT_READ_MAX_LIMIT,
+} from '@cluskit/plugin-ops-store'
 import { Gateway, INTERNAL_LEDGER_TOOLS, type ConnectionRef, type ExposedTool, type InternalLedgerToolStatus, type McpDomain, type SaveConnection, type SyncToolsOptions, type ToolRef, type ToolScope } from './gateway.ts'
 
 export {openClient} from './transport.ts'
@@ -66,7 +71,7 @@ const connectionFields = ['connectionId', 'revision'] as const
 const toolFields = [...connectionFields, 'toolName', 'digest'] as const
 const secretFields = ['bearer', 'targetPassword', 'targetPrivateKey', 'targetPassphrase', 'jumpPassword', 'jumpPrivateKey', 'jumpPassphrase'] as const
 const codec = { mode: 'src-json' } as const
-const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'saveToolDomain', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list', 'internalTools', 'saveInternalTools', 'listRuncCases', 'preflightRuncCase'] as const
+const methods = ['preview', 'save', 'setEnabled', 'setOrdinaryAccess', 'remove', 'handshake', 'syncTools', 'saveToolScope', 'saveToolDomain', 'reviewToolSemantics', 'reviewBenchmarkAction', 'debug', 'list', 'internalTools', 'saveInternalTools', 'listRuncCases', 'preflightRuncCase', 'readReceipt'] as const
 const domainTags = ['discovery', 'configuration', 'benchmark', 'incident', 'delivery', 'general'] as const
 
 function descriptor(method: typeof methods[number]): InvocationDescriptor {
@@ -269,6 +274,22 @@ export class OpsMcpRemote extends TypertRemoteService {
     }
     return gateway.preflightRuncCase(input, this.ctx.invocation?.signal)
   }
+
+  readReceipt(request: unknown) {
+    const gateway = this.owner()
+    const q = fields(request, ['callId', 'offset', 'limit', 'jsonPath'])
+    const options: { offset?: number; limit?: number; jsonPath?: string } = {}
+    if (q.offset !== undefined) {
+      if (typeof q.offset !== 'number' || !Number.isSafeInteger(q.offset) || q.offset < 0) invalid()
+      options.offset = q.offset
+    }
+    if (q.limit !== undefined) {
+      if (typeof q.limit !== 'number' || !Number.isSafeInteger(q.limit) || q.limit < 1 || q.limit > MCP_RECEIPT_READ_MAX_LIMIT) invalid()
+      options.limit = q.limit
+    }
+    if (q.jsonPath !== undefined) options.jsonPath = text(q.jsonPath, 256)
+    return gateway.readReceipt(text(q.callId, 128), options)
+  }
 }
 
 interface Registration {
@@ -284,7 +305,7 @@ function definitionFor(ctx:Context, gateway: Gateway, agent: Agent, item: Expose
     name: item.publicName,
     description: item.description,
     parameters: item.inputSchema,
-    timeoutMs: item.risk==='read'?(/^(?:discover|run|nhc|check|star_|tree_)/iu.test(item.toolName)?120_000:30_000):195_000,
+    timeoutMs: MCP_BUSINESS_TIMEOUT_MS,
     output: {
       schema: {
         type: 'object', additionalProperties: false, required: ['callId', 'preview', 'truncated'],
@@ -354,18 +375,23 @@ export async function apply(ctx: Context): Promise<void> {
   const internalParameters: Record<string, Record<string, unknown>> = {
     cluskit_ledger_query_assets: { type: 'object', additionalProperties: false, properties: {
       query: { type: 'string', maxLength: 120 }, kind: { type: 'string', enum: ['cluster','pod','rack','node','accelerator','switch'] },
-      lifecycleState: { type: 'string', maxLength: 32 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+      lifecycleState: { type: 'string', maxLength: 32 }, healthState: { type: 'string', maxLength: 32 },
+      assetRole: { type: 'string', maxLength: 32 }, filter: { type: 'object', additionalProperties: true },
+      offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: LEDGER_QUERY_MAX_LIMIT },
     } },
     cluskit_ledger_query_config: { type: 'object', additionalProperties: false, properties: {
       objectRef: { type: 'string', maxLength: 250 }, source: { type: 'string', enum: ['umodel_cache','mcp_live'] },
-      limit: { type: 'integer', minimum: 1, maximum: 50 },
+      filter: { type: 'object', additionalProperties: true },
+      offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: LEDGER_QUERY_MAX_LIMIT },
     } },
     cluskit_ledger_query_topology: { type: 'object', additionalProperties: false, properties: {
       relationCategory: { type: 'string', enum: ['location','membership','dependency'] },
-      objectRef: { type: 'string', maxLength: 250 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+      objectRef: { type: 'string', maxLength: 250 }, filter: { type: 'object', additionalProperties: true },
+      offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: LEDGER_QUERY_MAX_LIMIT },
     } },
     cluskit_ops_list_recent_tasks: { type: 'object', additionalProperties: false, properties: {
-      status: { type: 'string', maxLength: 32 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+      status: { type: 'string', maxLength: 32 }, filter: { type: 'object', additionalProperties: true },
+      offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: LEDGER_QUERY_MAX_LIMIT },
     } },
   }
   const internalOutput = {
@@ -438,7 +464,34 @@ export async function apply(ctx: Context): Promise<void> {
       },
     }
     const dispose = agent.ctx.tools.register(definition)
-    loaders.set(agent,{grants,dispose})
+    let disposeReadReceipt: (() => void) | undefined
+    try {
+      disposeReadReceipt = agent.ctx.tools.register({
+        name: 'mcp_read_receipt',
+        description: '分段读取已归档的 MCP 工具大输出（支持字节 offset/limit 与 jsonPath 路径提取）。',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['callId'],
+          properties: {
+            callId: { type: 'string', minLength: 1, maxLength: 128 },
+            offset: { type: 'integer', minimum: 0 },
+            limit: { type: 'integer', minimum: 1, maximum: MCP_RECEIPT_READ_MAX_LIMIT },
+            jsonPath: { type: 'string', maxLength: 256 },
+          },
+        },
+        output: internalOutput,
+        async execute(args) {
+          const q = args as { callId: string; offset?: number; limit?: number; jsonPath?: string }
+          return gateway.readReceipt(q.callId, {
+            ...(q.offset !== undefined ? { offset: q.offset } : {}),
+            ...(q.limit !== undefined ? { limit: q.limit } : {}),
+            ...(q.jsonPath !== undefined ? { jsonPath: q.jsonPath } : {}),
+          })
+        },
+      })
+    } catch { /* already registered or denied */ }
+    loaders.set(agent,{grants,dispose:()=>{disposeReadReceipt?.();dispose()}})
   }
 
   function visible(agent: Agent) {

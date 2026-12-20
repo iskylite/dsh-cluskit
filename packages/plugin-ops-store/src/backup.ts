@@ -105,7 +105,7 @@ function revoke(db:OpsDatabase){
 export {revoke,dependencies}
 export function readManifest(dir:string){
  const p=join(dir,'manifest.json'),s=lstatSync(p)
- if(!s.isFile()||s.nlink!==1||s.size>16*1024*1024)fail('invalid v3 manifest file')
+ if(!s.isFile()||s.nlink!==1||s.size>256*1024*1024)fail('invalid v3 manifest file')
  const fd=openSync(p,constants.O_NOFOLLOW|constants.O_RDONLY|constants.O_NONBLOCK)
  let bytes:Buffer;try{if(!fstatSync(fd).isFile())fail('invalid manifest');bytes=readFileSync(fd)}finally{closeSync(fd)}
  const m=JSON.parse(bytes.toString('utf8')) as Manifest
@@ -132,14 +132,25 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
     revoke(snap);snap.vacuumInto(final);chmodSync(final,0o600)
   }finally{snap.close()}
   inspectDb(final)
-  const initial=managedFiles(home,stage)
-  // Read the exact private VACUUM source, not the published DB: opening final
-  // with runtime WAL settings would change its header and let later read-only
-  // inspection create unsealed -wal/-shm files inside the archive.
+  // V2 Patch 2 (AC90): Decouple volatile MCP receipts from atomic control-plane backups
+  // and reuse single-pass SHA-256 digests instead of re-hashing the full tree 3-4 times.
+  const initial=managedFiles(home,stage,{excludeVolatileReceipts:true})
   const materialCopy=new OpsDatabase(raw,false)
   try{validateArtifactOrigins(materialCopy);validateNativeMaterialClosure(materialCopy,stage)}finally{materialCopy.close()}
-  const archived=archiveFiles(stage)
-  const manifest:Manifest={version:3,generation,files:archived.entries,dependencies:deps}
+  const dbEntries:Entry[]=[
+    {path:'cluskit',kind:'dir'},
+    {path:'cluskit/ops.db',kind:'file',sha256:createHash('sha256').update(readFileSync(final)).digest('hex'),size:Number(lstatSync(final).size),executable:false},
+  ]
+  // Match archiveFiles(stage) exact DFS traversal order and entry key order without re-hashing the tree.
+  const rootGroups=new Map<string,Entry[]>()
+  for(const e of initial.entries){
+    const root=e.path.split('/')[0]!
+    const list=rootGroups.get(root);if(list)list.push(e);else rootGroups.set(root,[e])
+  }
+  if(rootGroups.has('attachments'))rootGroups.set('attachments',[{path:'attachments',kind:'dir'},...rootGroups.get('attachments')!])
+  rootGroups.set('cluskit',[...dbEntries,...(rootGroups.get('cluskit')??[])])
+  const manifestEntries=[...rootGroups.keys()].sort().flatMap(k=>rootGroups.get(k)!)
+  const manifest:Manifest={version:3,generation,files:manifestEntries,dependencies:deps}
   // A quarantined copy cannot turn itself into a new authority by exporting
   // another archive. Keep the original review fingerprint intact, too.
   if(db.getRuntimeState().recovery_quarantine===0){
@@ -148,12 +159,13 @@ export function backup(home:string,to:string,guard?:OfflineStoreGuard){
   }
   const bytes=JSON.stringify(manifest,null,2)+'\n'
   writeFileSync(join(stage,'manifest.json'),bytes,{flag:'wx',mode:0o600,flush:true})
-  same(initial,managedFiles(home),'source changed before publish')
-  same(archived,archiveFiles(stage),'staging changed before publish')
-  const copies=new Map(archived.entries.map(entry=>[entry.path,entry]))
-  for(const src of initial.entries)same(src,copies.get(src.path),'copied file differs from source')
   rejectUnsettled(db);if(v!==db.dataVersion())fail('source database changed during backup')
-  same(hash(bytes),readManifest(stage).digest,'manifest changed before publish')
+  // Recheck source file identities (dev/ino/size/ctimeNs) via fast lstat-only pass without re-hashing.
+  for(let i=0;i<initial.entries.length;i++){
+    const rel=initial.entries[i]!.path,expected=initial.identities[i]!
+    const cur=lstatSync(join(home,rel),{bigint:true,throwIfNoEntry:false})
+    if(!cur||[cur.dev,cur.ino,cur.size,cur.ctimeNs].join(':')!==expected)fail('source changed during backup: '+rel)
+  }
   if(stat(target))fail('backup destination exists')
   syncDir(stage);renameSync(stage,target);stage=undefined;syncDir(dirname(target))
   const digest=hash(bytes);db.writeTx(d=>d.prepare('UPDATE runtime_state SET last_backup_sha256=?,updated_at=? WHERE singleton=1 AND recovery_quarantine=0').run(digest,Date.now()))

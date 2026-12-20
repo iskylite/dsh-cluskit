@@ -37,7 +37,7 @@ export function assessConfiguration(q:{
  baseline?:ConfigurationBaseline;now:number;maxAgeMs:number
 }){
  const {baseline}=q
- if(!finite(q.now)||q.now<1||!finite(q.maxAgeMs)||q.maxAgeMs<1||q.maxAgeMs>86400000||!finite(q.topologyRevision)||q.topologyRevision<1||!Array.isArray(q.targets)||q.targets.length<1||q.targets.length>16||!Array.isArray(q.observations)||q.observations.length>q.targets.length)throw Error('invalid_configuration_scope')
+ if(!finite(q.now)||q.now<1||!finite(q.maxAgeMs)||q.maxAgeMs<1||q.maxAgeMs>86400000||!finite(q.topologyRevision)||q.topologyRevision<1||!Array.isArray(q.targets)||q.targets.length<1||q.targets.length>16_384||!Array.isArray(q.observations)||q.observations.length>q.targets.length)throw Error('invalid_configuration_scope')
  if(baseline){
   if(!id(baseline.id)||!finite(baseline.version)||baseline.version<1)throw Error('invalid_configuration_baseline')
   validateVersions(baseline.expected)

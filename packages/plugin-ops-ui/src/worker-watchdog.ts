@@ -179,9 +179,11 @@ export function createWorkerWatchdogMonitor(params:{
      recentSteps:window.map(w=>`${w.kind}:${w.toolName??w.sig}`),
     })
     if(closed)return null
-    const anomaly=ai?ai.anomaly:true
-    const verdictReason=ai?.reason??loop.pattern
-    const actionTaken:WatchdogVerdict['actionTaken']=!anomaly?'exempted':policy.watchdogAction==='alert_and_abort'?'aborted':'alert_only'
+    // V2 Patch 2: Never fail closed to anomaly=true when the Watchdog confirmation LLM times out or fails.
+    const anomaly=ai?ai.anomaly:false
+    const degraded=!ai
+    const verdictReason=ai?.reason??(degraded?'Watchdog 确认模型超时或不可用，已降级为观察告警，未中止 Worker':loop.pattern)
+    const actionTaken:WatchdogVerdict['actionTaken']=degraded?'alert_only':!anomaly?'exempted':policy.watchdogAction==='alert_and_abort'?'aborted':'alert_only'
     const eventId=randomUUID()
     store.writeTx(d=>{
      d.prepare(`INSERT INTO watchdog_events(event_id,task_id,run_id,session_id,kind,action_taken,silent_sec,repeat_count,evidence_json,verdict_reason,created_at)
@@ -198,20 +200,26 @@ export function createWorkerWatchdogMonitor(params:{
    }
 
    if(silentMs>=(policy.watchdogSilentSec??90)*1000&&!alertedInCooldown){
-    // Exempt long-running async control-plane operations whose poll heartbeat is fresh.
+    // Exempt long-running async control-plane operations whose poll heartbeat is fresh,
+    // AND in-flight MCP tool calls whose outcome is still pending (outcome_unknown=1, status='timeout', duration_ms=0).
     const activeRemoteOp=store.readTx(d=>d.prepare(`SELECT operation_id,kind,remote_job_id,last_poll_at FROM ops_operations
      WHERE task_id=? AND effect_state IN ('prepared','dispatched') AND last_poll_at IS NOT NULL AND (? - last_poll_at) <= 60000
      ORDER BY last_poll_at DESC LIMIT 1`).get(claim.taskId,currentTs))
-    if(activeRemoteOp){
+    const activeMcpCall=!activeRemoteOp?store.readTx(d=>d.prepare(`SELECT call_id,tool_name,created_at FROM mcp_connection_calls
+     WHERE session_id=? AND outcome_unknown=1 AND status='timeout' AND duration_ms=0 AND (? - created_at) <= 86400000
+     ORDER BY created_at DESC LIMIT 1`).get(claim.executionSessionId,currentTs)):undefined
+    if(activeRemoteOp||activeMcpCall){
      if(currentTs-exemptedAt>=60_000){
       exemptedAt=currentTs
       const eventId=randomUUID()
-      const reason=`远端异步作业（${String(activeRemoteOp.kind)} ${String(activeRemoteOp.remote_job_id??activeRemoteOp.operation_id)}）控制面心跳正常，豁免静默超时判定`
+      const reason=activeRemoteOp
+       ?`远端异步作业（${String(activeRemoteOp.kind)} ${String(activeRemoteOp.remote_job_id??activeRemoteOp.operation_id)}）控制面心跳正常，豁免静默超时判定`
+       :`在途 MCP 工具调用（${String(activeMcpCall!.tool_name)} ${String(activeMcpCall!.call_id)}）仍在执行中，豁免静默超时判定`
       store.writeTx(d=>{
        d.prepare(`INSERT INTO watchdog_events(event_id,task_id,run_id,session_id,kind,action_taken,silent_sec,repeat_count,evidence_json,verdict_reason,resolved_at,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         eventId,claim.taskId,claim.runId,claim.executionSessionId,'long_job_heartbeat_ok','exempted',
-        silentSec,null,JSON.stringify({operationId:activeRemoteOp.operation_id}),reason,currentTs,currentTs,
+        silentSec,null,JSON.stringify(activeRemoteOp?{operationId:activeRemoteOp.operation_id}:{callId:activeMcpCall!.call_id,toolName:activeMcpCall!.tool_name}),reason,currentTs,currentTs,
        )
       })
      }
@@ -229,9 +237,11 @@ export function createWorkerWatchdogMonitor(params:{
      recentSteps:window.map(w=>`${w.kind}:${w.toolName??w.sig}`),
     })
     if(closed)return null
-    const anomaly=ai?ai.anomaly:true
-    const verdictReason=ai?.reason??hostReason
-    const actionTaken:WatchdogVerdict['actionTaken']=!anomaly?'exempted':policy.watchdogAction==='alert_and_abort'?'aborted':'alert_only'
+    // V2 Patch 2: Never fail closed to anomaly=true when the Watchdog confirmation LLM times out or fails.
+    const anomaly=ai?ai.anomaly:false
+    const degraded=!ai
+    const verdictReason=ai?.reason??(degraded?'Watchdog 确认模型超时或不可用，已降级为观察告警，未中止 Worker':hostReason)
+    const actionTaken:WatchdogVerdict['actionTaken']=degraded?'alert_only':!anomaly?'exempted':policy.watchdogAction==='alert_and_abort'?'aborted':'alert_only'
     const eventId=randomUUID()
     store.writeTx(d=>{
      d.prepare(`INSERT INTO watchdog_events(event_id,task_id,run_id,session_id,kind,action_taken,silent_sec,repeat_count,evidence_json,verdict_reason,created_at)

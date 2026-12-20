@@ -1,0 +1,669 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2288" height="3436" viewBox="0 0 2288 3436">
+  <rect width="2288" height="3436" fill="#F8FAFC"/>
+  <text x="24" y="36" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 06 A2UI 统一模块化规范（合并确认卡家族 · 4 模式预演 · 参数/阈值弹窗 · 性能曲线）</text>
+  <text x="24" y="60" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12.5" fill="#475569">遵守 S1–S7：纯 UI 线框 + 外置虚线标注；上半部为 06 全量模块化规范（已移除 MMP/group_size，OSU 归网络）；下半部合并高风险确认卡与 P50/P95 性能曲线</text>
+  <g transform="translate(24, 80)">
+    <text x="0" y="-8" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#334155">A. A2UI 模块化卡片与弹窗规范（06 升格）</text>
+    
+  <defs>
+    <filter id="t_cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2240" height="2080" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 06 A2UI 交互卡片家族（含参数/args/阈值编辑弹窗 · 移除 MMP · OSU 归网络）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">严格遵守 S1–S7：纯 UI 线框 + 外置虚线标注；补齐点击「调整参数 / 阈值 / 队列」后的完整弹窗；区分 --args 参数与 baseline 阈值</text>
+
+  <!-- ==================== CARD 1: DISCOVERY REVIEW (x=28, y=88, w=1070, h=460) ==================== -->
+  <rect x="28" y="88" width="1070" height="460" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#t_cardShadow)"/>
+  <rect x="28" y="88" width="1070" height="48" rx="14" fill="#F8FAFF"/>
+  <line x1="28" y1="136" x2="1098" y2="136" stroke="#DBEAFE"/>
+  <text x="48" y="117" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">1. 资产发现候选确认卡 · T-0001</text>
+  <rect x="910" y="101" width="84" height="24" rx="6" fill="#FFFFFF" stroke="#93C5FD"/><text x="952" y="117" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">⤢ 全屏浮窗</text>
+  <rect x="1002" y="101" width="76" height="24" rx="12" fill="#FEF3C7" stroke="#FCD34D"/><text x="1040" y="117" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#B45309">待纳管确认</text>
+
+  <rect x="48" y="150" width="1030" height="32" rx="6" fill="#FFFBEB" stroke="#FCD34D"/>
+  <text x="62" y="170" class="sans" font-size="10" fill="#78350F">⚠ 仅入库勾选设备；冲突项默认取消勾选。</text>
+
+  <rect x="48" y="194" width="1030" height="240" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="48" y="194" width="1030" height="28" fill="#F1F5F9"/>
+  <line x1="176" y1="194" x2="176" y2="434" stroke="#CBD5E1" stroke-width="1.4"/>
+  <text x="62" y="212" class="sans" font-size="9.5" font-weight="700" fill="#0F1115">☑ 节点名</text>
+  <text x="190" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">管理 IP</text>
+  <text x="330" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">序列号 (SN)</text>
+  <text x="500" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">首物理 MAC</text>
+  <text x="674" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">BMC 地址</text>
+  <text x="814" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">POD</text>
+  <text x="896" y="212" class="sans" font-size="9.5" font-weight="700" fill="#475569">分类状态</text>
+
+  <text x="62" y="246" class="mono" font-size="10" font-weight="700" fill="#0F1115">☑ p2c0</text>
+  <text x="190" y="246" class="mono" font-size="9.5" fill="#334155">172.20.2.131</text>
+  <text x="330" y="246" class="mono" font-size="9.5" fill="#334155">SN-A9001-P2C0</text>
+  <text x="500" y="246" class="mono" font-size="9.5" fill="#334155">e8:61:1a:b7:70:01</text>
+  <text x="674" y="246" class="mono" font-size="9.5" fill="#334155">10.20.2.131</text>
+  <text x="814" y="246" class="mono" font-size="9.5" fill="#475569">POD2</text>
+  <rect x="896" y="233" width="76" height="18" rx="9" fill="#DCFCE7"/><text x="934" y="245" text-anchor="middle" class="sans" font-size="8.5" fill="#15803D">可直接纳管</text>
+  <line x1="56" y1="262" x2="1064" y2="262" stroke="#F1F5F9"/>
+
+  <text x="62" y="286" class="mono" font-size="10" font-weight="700" fill="#B45309">☑ p2c7</text>
+  <text x="190" y="286" class="mono" font-size="9.5" fill="#334155">172.20.2.138</text>
+  <text x="330" y="286" class="mono" font-size="9.5" fill="#B45309">（无有效 SN）</text>
+  <text x="500" y="286" class="mono" font-size="9.5" fill="#334155">e8:61:1a:b7:74:a3</text>
+  <text x="674" y="286" class="mono" font-size="9.5" fill="#334155">10.20.2.138</text>
+  <text x="814" y="286" class="mono" font-size="9.5" fill="#475569">POD2</text>
+  <rect x="896" y="273" width="76" height="18" rx="9" fill="#FEF3C7"/><text x="934" y="285" text-anchor="middle" class="sans" font-size="8.5" fill="#B45309">待人工核验</text>
+  <line x1="56" y1="302" x2="1064" y2="302" stroke="#F1F5F9"/>
+
+  <text x="62" y="326" class="mono" font-size="10" font-weight="700" fill="#DC2626">☐ p2c8</text>
+  <text x="190" y="326" class="mono" font-size="9.5" fill="#DC2626">172.20.2.139</text>
+  <text x="330" y="326" class="mono" font-size="9.5" fill="#DC2626">SN-CONFLICT-09</text>
+  <text x="500" y="326" class="mono" font-size="9.5" fill="#334155">e8:61:1a:b7:75:7f</text>
+  <text x="674" y="326" class="mono" font-size="9.5" fill="#DC2626">10.20.2.139</text>
+  <text x="814" y="326" class="mono" font-size="9.5" fill="#475569">—</text>
+  <rect x="896" y="313" width="76" height="18" rx="9" fill="#FEE2E2"/><text x="934" y="325" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#DC2626">身份冲突</text>
+
+  <rect x="1068" y="226" width="6" height="162" rx="3" fill="#F1F5F9"/><rect x="1068" y="230" width="6" height="62" rx="3" fill="#94A3B8"/>
+  <rect x="182" y="384" width="880" height="6" rx="3" fill="#F1F5F9"/><rect x="182" y="384" width="420" height="6" rx="3" fill="#94A3B8"/>
+  <line x1="48" y1="396" x2="1078" y2="396" stroke="#E2E8F0"/>
+  <text x="62" y="420" class="sans" font-size="9.5" fill="#64748B">第 1 / 3 页 · 共 30 条</text>
+  <rect x="910" y="405" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="921" y="420" text-anchor="middle" class="mono" font-size="9" fill="#64748B">|&lt;</text>
+  <rect x="936" y="405" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="947" y="420" text-anchor="middle" class="mono" font-size="9" fill="#64748B">&lt;</text>
+  <rect x="962" y="405" width="22" height="22" rx="4" fill="#0F1115"/><text x="973" y="420" text-anchor="middle" class="mono" font-size="9" fill="#FFFFFF">1</text>
+  <rect x="988" y="405" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="999" y="420" text-anchor="middle" class="mono" font-size="9" fill="#334155">2</text>
+  <rect x="1014" y="405" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1025" y="420" text-anchor="middle" class="mono" font-size="9" fill="#64748B">&gt;</text>
+  <rect x="1040" y="405" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1051" y="420" text-anchor="middle" class="mono" font-size="9" fill="#64748B">&gt;|</text>
+
+  <!-- Right-aligned action bar -->
+  <text x="48" y="472" class="sans" font-size="10.5" font-weight="600" fill="#0F1115">已选 29 / 30 台</text>
+  <rect x="780" y="452" width="72" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="816" y="471" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">重扫</text>
+  <rect x="860" y="452" width="72" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/><text x="896" y="471" text-anchor="middle" class="sans" font-size="10.5" fill="#374151">暂缓</text>
+  <rect x="940" y="452" width="138" height="30" rx="7" fill="#0F1115"/><text x="1009" y="471" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">确认纳管 29 台</text>
+  <line x1="28" y1="500" x2="1098" y2="500" stroke="#E5E7EB"/>
+  <text x="48" y="528" class="mono" font-size="9.5" fill="#64748B">lease_8a12…f09</text>
+  <text x="1078" y="528" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">查看任务详情 ›</text>
+
+  <!-- ==================== CARD 2: CONFIG CHANGE APPROVAL (x=1122, y=88, w=1090, h=460) ==================== -->
+  <rect x="1122" y="88" width="1090" height="460" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#t_cardShadow)"/>
+  <rect x="1122" y="88" width="1090" height="48" rx="14" fill="#F8FAFF"/>
+  <line x1="1122" y1="136" x2="2212" y2="136" stroke="#DBEAFE"/>
+  <text x="1142" y="117" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">2. 配置与固件变更审批卡 · T-0012</text>
+  <rect x="2024" y="101" width="84" height="24" rx="6" fill="#FFFFFF" stroke="#93C5FD"/><text x="2066" y="117" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">⤢ 全屏浮窗</text>
+  <rect x="2116" y="101" width="76" height="24" rx="12" fill="#FEE2E2" stroke="#FCA5A5"/><text x="2154" y="117" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#DC2626">待审批执行</text>
+
+  <rect x="1142" y="150" width="1050" height="32" rx="6" fill="#FEF2F2" stroke="#FCA5A5"/>
+  <text x="1156" y="170" class="sans" font-size="10" fill="#991B1B">⚠ [带外] bios_fw 将触发 @p1c3 宿主机重启（金丝雀波次 1 台先行）。</text>
+
+  <rect x="1142" y="192" width="86" height="22" rx="5" fill="#0F1115"/><text x="1185" y="207" text-anchor="middle" class="sans" font-size="9" fill="#FFFFFF">按节点分组</text>
+  <rect x="1234" y="192" width="90" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1279" y="207" text-anchor="middle" class="sans" font-size="9" fill="#334155">按配置项</text>
+  <rect x="1330" y="192" width="72" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1366" y="207" text-anchor="middle" class="sans" font-size="9" fill="#334155">平铺明细</text>
+  <rect x="1426" y="192" width="46" height="22" rx="11" fill="#0F1115"/><text x="1449" y="207" text-anchor="middle" class="sans" font-size="8.5" fill="#FFFFFF">全部</text>
+  <rect x="1478" y="192" width="66" height="22" rx="11" fill="#EEF4FF" stroke="#93C5FD"/><text x="1511" y="207" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">带内配置</text>
+  <rect x="1550" y="192" width="66" height="22" rx="11" fill="#FFF7ED" stroke="#FDBA74"/><text x="1583" y="207" text-anchor="middle" class="sans" font-size="8.5" fill="#C2410C">带外配置</text>
+
+  <!-- Group header + indented rows (NO rowspan) -->
+  <rect x="1142" y="224" width="1050" height="172" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="1142" y="224" width="1050" height="30" rx="8" fill="#F1F5F9"/>
+  <text x="1158" y="243" class="mono" font-size="10" font-weight="700" fill="#0F1115">▾ ☑ @p1c3（2 项 · 已选 1 · 含重启）</text>
+  <text x="1186" y="276" class="mono" font-size="9.5" fill="#0F1115">☑ bios_fw</text>
+  <rect x="1282" y="264" width="38" height="16" rx="3" fill="#FFF7ED" stroke="#FDBA74"/><text x="1301" y="275" text-anchor="middle" class="sans" font-size="7.5" font-weight="700" fill="#C2410C">带外</text>
+  <text x="1338" y="276" class="mono" font-size="9.5" fill="#DC2626">3.01 → <tspan font-weight="700">3.04</tspan></text>
+  <rect x="1520" y="264" width="76" height="17" rx="8.5" fill="#FEE2E2"/><text x="1558" y="276" text-anchor="middle" class="sans" font-size="8" font-weight="700" fill="#DC2626">重启主机</text>
+  <text x="1630" y="276" class="sans" font-size="9" fill="#15803D">✓ 自动复核</text>
+
+  <line x1="1178" y1="290" x2="2180" y2="290" stroke="#F1F5F9"/>
+  <text x="1186" y="314" class="mono" font-size="9.5" fill="#64748B">☐ ib_mtu</text>
+  <rect x="1282" y="302" width="38" height="16" rx="3" fill="#EEF4FF" stroke="#93C5FD"/><text x="1301" y="313" text-anchor="middle" class="sans" font-size="7.5" font-weight="700" fill="#1D4ED8">带内</text>
+  <text x="1338" y="314" class="mono" font-size="9.5" fill="#64748B">2048 → 4096</text>
+  <rect x="1520" y="302" width="76" height="17" rx="8.5" fill="#EEF4FF"/><text x="1558" y="314" text-anchor="middle" class="sans" font-size="8" fill="#1D4ED8">在线生效</text>
+  <text x="1630" y="314" class="sans" font-size="9" fill="#94A3B8">已单独豁免</text>
+
+  <rect x="1142" y="330" width="1050" height="30" fill="#F1F5F9"/>
+  <text x="1158" y="349" class="mono" font-size="10" font-weight="700" fill="#0F1115">▾ ☑ @p1c2（1 项 · 仅复位 BMC）</text>
+  <text x="1186" y="382" class="mono" font-size="9.5" fill="#0F1115">☑ bmc_fw</text>
+  <rect x="1282" y="370" width="38" height="16" rx="3" fill="#FFF7ED" stroke="#FDBA74"/><text x="1301" y="381" text-anchor="middle" class="sans" font-size="7.5" font-weight="700" fill="#C2410C">带外</text>
+  <text x="1338" y="382" class="mono" font-size="9.5" fill="#B45309">2.14.0 → <tspan font-weight="700">2.18.0</tspan></text>
+  <rect x="1520" y="370" width="76" height="17" rx="8.5" fill="#FEF3C7"/><text x="1558" y="382" text-anchor="middle" class="sans" font-size="8" fill="#B45309">复位 BMC</text>
+
+  <rect x="1142" y="408" width="1050" height="32" rx="6" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1156" y="428" class="sans" font-size="9.5" font-weight="600" fill="#0F1115">☑ 我已确认所选 2 项变更（豁免 @p1c3/ib_mtu），知悉 @p1c3 将重启。</text>
+
+  <text x="1142" y="472" class="sans" font-size="10.5" fill="#475569">已选 2 / 3 项 · 预计 12 min</text>
+  <rect x="1886" y="452" width="90" height="30" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/><text x="1931" y="471" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">对话追问</text>
+  <rect x="1986" y="452" width="90" height="30" rx="7" fill="#FFFFFF" stroke="#FCA5A5"/><text x="2031" y="471" text-anchor="middle" class="sans" font-size="10.5" fill="#DC2626">拒绝更新</text>
+  <rect x="2086" y="452" width="106" height="30" rx="7" fill="#0F1115"/><text x="2139" y="471" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">批准并执行</text>
+  <line x1="1122" y1="500" x2="2212" y2="500" stroke="#E5E7EB"/>
+  <text x="1142" y="528" class="mono" font-size="9.5" fill="#64748B">DCU 标准 v3 · rev_4c91</text>
+  <text x="2192" y="528" text-anchor="end" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">查看任务详情 ›</text>
+
+  <!-- ==================== CARD 3: 4-MODE PREVIEW (NO MMP! OSU IN NETWORK!) (y=572..940) ==================== -->
+  <rect x="28" y="572" width="2184" height="368" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#t_cardShadow)"/>
+  <rect x="28" y="572" width="2184" height="44" rx="14" fill="#F8FAFF"/>
+  <line x1="28" y1="616" x2="2212" y2="616" stroke="#DBEAFE"/>
+  <text x="48" y="600" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">3. 压测与算例预演参数卡（4 模式 · 无 MMP/group_size · OSU 归网络）</text>
+  <rect x="2104" y="582" width="88" height="24" rx="6" fill="#FFFFFF" stroke="#93C5FD"/><text x="2148" y="598" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">⤢ 全屏浮窗</text>
+
+  <!-- 3A Single -->
+  <rect x="48" y="632" width="520" height="288" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="64" y="646" width="110" height="19" rx="9.5" fill="#0F1115"/><text x="119" y="659" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#FFFFFF">3A · 单机压测</text>
+  <text x="184" y="659" class="mono" font-size="9" fill="#64748B">mode=single/separate</text>
+  <text x="64" y="688" class="mono" font-size="9.5" fill="#334155">nodes: p2c[0-9] · device: dcu · iters: 3</text>
+  <text x="64" y="708" class="mono" font-size="9" fill="#475569">dcu: 0-3 · percent: 0.9 · enable_nhc: true</text>
+  <rect x="64" y="724" width="488" height="134" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="76" y="746" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">hpl (args: N, NB, PXQ, MEM, DCU)</text>
+  <rect x="76" y="756" width="146" height="18" rx="9" fill="#DCFCE7"/><text x="149" y="768" text-anchor="middle" class="mono" font-size="8" fill="#15803D">Rmax ≥ 80 TF</text>
+  <rect x="228" y="756" width="150" height="18" rx="9" fill="#EEF4FF"/><text x="303" y="768" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">residual="文本精确"</text>
+  <line x1="76" y1="784" x2="538" y2="784" stroke="#F1F5F9"/>
+  <text x="76" y="806" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">stream / dgemm</text>
+  <rect x="76" y="816" width="146" height="18" rx="9" fill="#DCFCE7"/><text x="149" y="828" text-anchor="middle" class="mono" font-size="8" fill="#15803D">Triad ≥ 1550 GB/s</text>
+  <rect x="336" y="874" width="106" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="389" y="892" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">调整参数/阈值</text>
+  <rect x="450" y="874" width="102" height="28" rx="6" fill="#0F1115"/><text x="501" y="892" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">确认启动</text>
+
+  <!-- 3B Online MP (SINGLE GROUP PER TASK, NO MMP, NO OSU!) -->
+  <rect x="588" y="632" width="520" height="288" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="604" y="646" width="110" height="19" rx="9.5" fill="#1D4ED8"/><text x="659" y="659" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#FFFFFF">3B · 联机压测</text>
+  <text x="724" y="659" class="mono" font-size="9" fill="#64748B">mode=mp (单组独立 task_id)</text>
+  <text x="604" y="688" class="mono" font-size="9.5" fill="#334155">nodes: p2c[0-9] (10 台单组) · protocol: tree</text>
+  <text x="604" y="708" class="mono" font-size="9" fill="#475569">retain_on_disconnect: true · iters: 3</text>
+  <rect x="604" y="724" width="488" height="134" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="616" y="746" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">1. rccl:allreduce (args: RCCL_MIN/MAX_BYTES)</text>
+  <rect x="616" y="756" width="146" height="18" rx="9" fill="#DCFCE7"/><text x="689" y="768" text-anchor="middle" class="mono" font-size="8" fill="#15803D">busbw ≥ 125 GB/s</text>
+  <line x1="616" y1="784" x2="1078" y2="784" stroke="#F1F5F9"/>
+  <text x="616" y="806" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">2. hpl / hplmxp / hpcg (-m)</text>
+  <rect x="616" y="816" width="146" height="18" rx="9" fill="#DCFCE7"/><text x="689" y="828" text-anchor="middle" class="mono" font-size="8" fill="#15803D">Rmax ≥ 800 TF</text>
+  <rect x="768" y="816" width="146" height="18" rx="9" fill="#EEF4FF"/><text x="841" y="828" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">residual="文本精确"</text>
+  <rect x="876" y="874" width="106" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="929" y="892" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">调整参数/队列</text>
+  <rect x="990" y="874" width="102" height="28" rx="6" fill="#0F1115"/><text x="1041" y="892" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">确认启动</text>
+
+  <!-- 3C Network (OSU Pt2Pt + OSU Coll + IBPerf + HSL + ROCm!) -->
+  <rect x="1128" y="632" width="520" height="288" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="1144" y="646" width="118" height="19" rx="9.5" fill="#047857"/><text x="1203" y="659" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#FFFFFF">3C · 独立网络测试</text>
+  <text x="1272" y="659" class="mono" font-size="9" fill="#64748B">osu / ibperf / hsl / pcie</text>
+  <text x="1144" y="688" class="mono" font-size="9.5" fill="#334155">点对点: osu_bw/bibw/latency · ibperf</text>
+  <text x="1144" y="708" class="mono" font-size="9" fill="#475569">集合/矩阵: osu_allreduce · hsl(bi/uni) · rocm-bw</text>
+  <rect x="1144" y="724" width="488" height="134" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1156" y="746" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">ibperf (ibperf_hcas · ibperf_runtime=30)</text>
+  <text x="1156" y="770" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">osu (args: OSU:m=1:1024,i=10,x=1 · HCA)</text>
+  <text x="1156" y="794" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">hsl (args: HSL:bi / HSL:uni)</text>
+  <text x="1156" y="818" class="mono" font-size="9.5" fill="#475569">rocm-bandwidth-test (无 --dcu 子集)</text>
+  <rect x="1416" y="874" width="106" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1469" y="892" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">调整参数/HCA</text>
+  <rect x="1530" y="874" width="102" height="28" rx="6" fill="#0F1115"/><text x="1581" y="892" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">确认启动</text>
+
+  <!-- 3D runc (Generic + Optional fields) -->
+  <rect x="1668" y="632" width="524" height="288" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="1684" y="646" width="118" height="19" rx="9.5" fill="#7C3AED"/><text x="1743" y="659" text-anchor="middle" class="sans" font-size="8.5" font-weight="700" fill="#FFFFFF">3D · runc 算例</text>
+  <text x="1812" y="659" class="mono" font-size="9" fill="#64748B">runc_exec · dry_run=true</text>
+  <text x="1684" y="688" class="mono" font-size="9" fill="#0F1115">通用必填: case · nodes · image</text>
+  <text x="1684" y="708" class="mono" font-size="9" fill="#64748B">按算例可选: weights · dataset · p/d/router</text>
+  <rect x="1684" y="724" width="492" height="134" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1696" y="746" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">x40_deepep-sglang (mode=multi)</text>
+  <text x="1696" y="770" class="mono" font-size="9" fill="#475569">env: PHASE=all · PRESSURE=auto · SMS/EXPERTS</text>
+  <text x="1696" y="794" class="mono" font-size="9" fill="#475569">baselines: ht:dispatch_bw_gbs&gt;=110 …</text>
+  <text x="1696" y="818" class="mono" font-size="9" fill="#475569">baseline_scope: all / average / minimum</text>
+  <rect x="1960" y="874" width="106" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="2013" y="892" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">编辑算例参数</text>
+  <rect x="2074" y="874" width="102" height="28" rx="6" fill="#0F1115"/><text x="2125" y="892" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#FFFFFF">确认启动</text>
+
+  <!-- ==================== NEW: MODAL — ADJUST PARAMS / ARGS / BASELINES / QUEUE (y=966..1490) ==================== -->
+  <rect x="28" y="966" width="1440" height="524" rx="14" fill="#FFFFFF" stroke="#0F1115" stroke-width="1.5" filter="url(#t_cardShadow)"/>
+  <rect x="28" y="966" width="1440" height="46" rx="14" fill="#0F1115"/>
+  <text x="48" y="995" class="sans" font-size="13.5" font-weight="700" fill="#FFFFFF">弹窗态 · 调整参数 / --args / 阈值 / 队列（点击 3A–3D「调整参数」按钮打开）</text>
+  <text x="1446" y="995" text-anchor="end" class="sans" font-size="13" fill="#CBD5E1">✕</text>
+
+  <!-- Tabs inside modal -->
+  <rect x="48" y="1028" width="106" height="28" rx="6" fill="#0F1115"/><text x="101" y="1046" text-anchor="middle" class="sans" font-size="10" fill="#FFFFFF">通用与 --args</text>
+  <rect x="162" y="1028" width="114" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="219" y="1046" text-anchor="middle" class="sans" font-size="10" fill="#334155">多基准阈值</text>
+  <rect x="284" y="1028" width="114" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="341" y="1046" text-anchor="middle" class="sans" font-size="10" fill="#334155">runc 可选字段</text>
+  <rect x="406" y="1028" width="114" height="28" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="463" y="1046" text-anchor="middle" class="sans" font-size="10" fill="#334155">测试队列排序</text>
+  <rect x="1282" y="1028" width="166" height="28" rx="6" fill="#EEF4FF" stroke="#93C5FD"/><text x="1365" y="1046" text-anchor="middle" class="mono" font-size="9.5" font-weight="600" fill="#1D4ED8">查看 --help-args 示例</text>
+
+  <!-- Left: args KEY:VALUE editor -->
+  <rect x="48" y="1070" width="684" height="340" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="64" y="1094" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">--args / env KEY:VALUE 结构化编辑器</text>
+  <text x="64" y="1124" class="sans" font-size="9.5" fill="#475569">目标 nodes</text>
+  <rect x="164" y="1108" width="320" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="174" y="1125" class="mono" font-size="9.5" fill="#0F1115">p2c[0-9]</text>
+  <text x="502" y="1124" class="sans" font-size="9.5" fill="#475569">iterations</text>
+  <rect x="572" y="1108" width="140" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="584" y="1125" class="mono" font-size="9.5" fill="#0F1115">3</text>
+
+  <!-- Key-Value rows -->
+  <rect x="64" y="1150" width="180" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="74" y="1167" class="mono" font-size="9.5" fill="#0F1115">RCCL_MIN_BYTES</text>
+  <rect x="252" y="1150" width="396" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="262" y="1167" class="mono" font-size="9.5" fill="#1D4ED8">4MB</text>
+  <rect x="656" y="1150" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="684" y="1167" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删除</text>
+
+  <rect x="64" y="1184" width="180" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="74" y="1201" class="mono" font-size="9.5" fill="#0F1115">RCCL_MAX_BYTES</text>
+  <rect x="252" y="1184" width="396" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="262" y="1201" class="mono" font-size="9.5" fill="#1D4ED8">16GB</text>
+  <rect x="656" y="1184" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="684" y="1201" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删除</text>
+
+  <rect x="64" y="1218" width="180" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="74" y="1235" class="mono" font-size="9.5" fill="#0F1115">MPI</text>
+  <rect x="252" y="1218" width="396" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="262" y="1235" class="mono" font-size="9.5" fill="#1D4ED8">+NCCL_DEBUG=INFO</text>
+  <rect x="656" y="1218" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="684" y="1235" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删除</text>
+
+  <rect x="64" y="1256" width="134" height="26" rx="5" fill="#FFFFFF" stroke="#93C5FD"/><text x="131" y="1273" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">+ 添加 --args 行</text>
+
+  <!-- runc conditional fields preview -->
+  <line x1="64" y1="1298" x2="712" y2="1298" stroke="#E2E8F0"/>
+  <text x="64" y="1320" class="sans" font-size="9.5" font-weight="700" fill="#5B21B6">runc 条件显隐字段（切换算例自动更新）：</text>
+  <text x="64" y="1342" class="mono" font-size="9" fill="#334155">image (通用): dcu/admin/base/sglang:0.5.18-dtk2604</text>
+  <text x="64" y="1364" class="mono" font-size="9" fill="#334155">weights (仅 require_weights=true): /models/qwen2.5-7b</text>
+  <text x="64" y="1386" class="mono" font-size="9" fill="#334155">p_nodes / d_nodes / router_node (仅 mode=pd 显示)</text>
+
+  <!-- Right: Baseline Rules editor -->
+  <rect x="748" y="1070" width="700" height="340" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="764" y="1094" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">多基准阈值编辑器（Key 来源于 MCP 目录 / 预置）</text>
+
+  <rect x="764" y="1110" width="210" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="774" y="1127" class="mono" font-size="9.5" fill="#0F1115">Rmax (TFLOPS) ▾</text>
+  <rect x="982" y="1110" width="70" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1017" y="1127" text-anchor="middle" class="mono" font-size="9.5" fill="#0F1115">≥</text>
+  <rect x="1060" y="1110" width="308" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1072" y="1127" class="mono" font-size="9.5" fill="#15803D">80</text>
+  <rect x="1376" y="1110" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="1404" y="1127" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删</text>
+
+  <rect x="764" y="1146" width="210" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="774" y="1163" class="mono" font-size="9.5" fill="#0F1115">residual (残差文本) ▾</text>
+  <rect x="982" y="1146" width="70" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1017" y="1163" text-anchor="middle" class="mono" font-size="9.5" fill="#0F1115">===</text>
+  <rect x="1060" y="1146" width="308" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1072" y="1163" class="mono" font-size="9.5" fill="#1D4ED8">1.23e-09 (严格文本相等)</text>
+  <rect x="1376" y="1146" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="1404" y="1163" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删</text>
+
+  <rect x="764" y="1182" width="210" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="774" y="1199" class="mono" font-size="9.5" fill="#0F1115">max_latency (μs) ▾</text>
+  <rect x="982" y="1182" width="70" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1017" y="1199" text-anchor="middle" class="mono" font-size="9.5" fill="#0F1115">≤</text>
+  <rect x="1060" y="1182" width="308" height="26" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1072" y="1199" class="mono" font-size="9.5" fill="#334155">18.0</text>
+  <rect x="1376" y="1182" width="56" height="26" rx="5" fill="#FFFFFF" stroke="#FCA5A5"/><text x="1404" y="1199" text-anchor="middle" class="sans" font-size="9" fill="#DC2626">删</text>
+
+  <rect x="764" y="1220" width="134" height="26" rx="5" fill="#FFFFFF" stroke="#93C5FD"/><text x="831" y="1237" text-anchor="middle" class="sans" font-size="9.5" fill="#1D4ED8">+ 添加基准断言</text>
+
+  <!-- Natural language AI helper input -->
+  <line x1="764" y1="1264" x2="1432" y2="1264" stroke="#E2E8F0"/>
+  <text x="764" y="1286" class="sans" font-size="9.5" font-weight="700" fill="#1D4ED8">自然语言转基准 / --args（可选 · 交给 AI 校验翻译）：</text>
+  <rect x="764" y="1298" width="548" height="58" rx="6" fill="#FFFFFF" stroke="#93C5FD"/>
+  <text x="776" y="1320" class="sans" font-size="9.5" fill="#0F1115">“把 HPL 算力基线设为 82 TFLOPS，</text>
+  <text x="776" y="1338" class="sans" font-size="9.5" fill="#0F1115">残差跟上次基准跑出来的完全一致。”</text>
+  <rect x="1322" y="1312" width="110" height="30" rx="6" fill="#EEF4FF" stroke="#93C5FD"/><text x="1377" y="1331" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">AI 解析回填</text>
+  <text x="764" y="1386" class="sans" font-size="9" fill="#64748B">baseline_scope：</text>
+  <rect x="866" y="1372" width="60" height="22" rx="11" fill="#0F1115"/><text x="896" y="1387" text-anchor="middle" class="mono" font-size="8.5" fill="#FFFFFF">all</text>
+  <rect x="932" y="1372" width="76" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1"/><text x="970" y="1387" text-anchor="middle" class="mono" font-size="8.5" fill="#334155">average</text>
+  <rect x="1014" y="1372" width="76" height="22" rx="11" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1052" y="1387" text-anchor="middle" class="mono" font-size="8.5" fill="#334155">minimum</text>
+
+  <!-- Modal footer (RIGHT ALIGNED) -->
+  <line x1="28" y1="1426" x2="1468" y2="1426" stroke="#E5E7EB"/>
+  <rect x="1142" y="1442" width="82" height="32" rx="7" fill="#FFFFFF" stroke="#D1D5DB"/><text x="1183" y="1462" text-anchor="middle" class="sans" font-size="10.5" fill="#374151">取消</text>
+  <rect x="1234" y="1442" width="110" height="32" rx="7" fill="#FFFFFF" stroke="#93C5FD"/><text x="1289" y="1462" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">重新预演校验</text>
+  <rect x="1354" y="1442" width="94" height="32" rx="7" fill="#0F1115"/><text x="1401" y="1462" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">应用参数</text>
+
+  <!-- External Callout Panel for Key Source (Point 11!) (x=1492..2212, y=966..1490) -->
+  <rect x="1492" y="966" width="720" height="524" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1512" y="998" class="sans" font-size="12.5" font-weight="700" fill="#92400E">原型外标注：指标 Key 来源与参数差异（回答建议 8 / 11）</text>
+  <text x="1512" y="1028" class="sans" font-size="10.5" font-weight="700" fill="#78350F">1. 基准阈值 Key 从哪里来？（严格对齐 Cluskit2-MCP 源码）</text>
+  <text x="1512" y="1050" class="sans" font-size="9.5" fill="#78350F">• bench_run（metric_baseline.go）：支持数值阈值与残差原文；</text>
+  <text x="1512" y="1068" class="mono" font-size="9" fill="#78350F">  canonicalMetricKey: effi → efficiency, latency → max_latency</text>
+  <text x="1512" y="1086" class="sans" font-size="9.5" fill="#78350F">  且 residual 必须按文本严格相等判定，而非浮点小于比较！</text>
+  <text x="1512" y="1108" class="sans" font-size="9.5" fill="#78350F">• runc_exec（case.yaml → metrics_catalog）：每个算例自描述</text>
+  <text x="1512" y="1126" class="sans" font-size="9.5" fill="#78350F">  指标名、单位、方向（higher/lower）与 aliases。</text>
+  <text x="1512" y="1148" class="sans" font-size="9.5" fill="#78350F">• 三层输入策略：优先下拉选择 MCP 目录/预置 Key →</text>
+  <text x="1512" y="1166" class="sans" font-size="9.5" fill="#78350F">  其次支持用户用自然语言描述由 AI 校验翻译回填，严禁裸写非法 Key。</text>
+
+  <text x="1512" y="1206" class="sans" font-size="10.5" font-weight="700" fill="#78350F">2. 参数 (--args / env) 与基准 (baseline) 严格分离</text>
+  <text x="1512" y="1228" class="sans" font-size="9.5" fill="#78350F">• --args / env 控制怎么跑（如 RCCL_MIN_BYTES / HSL:uni /</text>
+  <text x="1512" y="1246" class="sans" font-size="9.5" fill="#78350F">  OSU:m=1:1024 / N / NB / PXQ / MPI:+KEY=VAL），点击「查看</text>
+  <text x="1512" y="1264" class="sans" font-size="9.5" fill="#78350F">  --help-args 示例」直接实时调用 MCP help_args=true 返回。</text>
+  <text x="1512" y="1286" class="sans" font-size="9.5" fill="#78350F">• baseline 控制怎么判合格（不改变运行参数）。</text>
+
+  <text x="1512" y="1326" class="sans" font-size="10.5" font-weight="700" fill="#78350F">3. MMP 移除 &amp; OSU 归属调整</text>
+  <text x="1512" y="1348" class="sans" font-size="9.5" fill="#78350F">• Cluskit2-MCP MCP 层已移除 group_size 与 MMP:N；</text>
+  <text x="1512" y="1366" class="sans" font-size="9.5" fill="#78350F">  多组联机由 AI 拆组后并行发起多个独立 mode=mp 任务。</text>
+  <text x="1512" y="1384" class="sans" font-size="9.5" fill="#78350F">• OSU 已移出 3B 联机，归入 3C 独立网络（Pt2Pt + 集合）。</text>
+
+  <text x="1512" y="1424" class="sans" font-size="10.5" font-weight="700" fill="#1D4ED8">4. 配置项与节点属性区分</text>
+  <text x="1512" y="1446" class="sans" font-size="9.5" fill="#1E3A8A">• 带内/带外标签永远绑在「配置项」上（如 bios_fw 带外、</text>
+  <text x="1512" y="1464" class="sans" font-size="9.5" fill="#1E3A8A">  ib_mtu 带内），节点只是载体。</text>
+
+  <!-- ==================== CARD 4: METRIC CHART OBSERVATION CARD (y=1518..2052) ==================== -->
+  <rect x="28" y="1518" width="2184" height="534" rx="14" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#t_cardShadow)"/>
+  <rect x="28" y="1518" width="2184" height="48" rx="14" fill="#F8FAFF"/>
+  <line x1="28" y1="1566" x2="2212" y2="1566" stroke="#DBEAFE"/>
+  <text x="48" y="1547" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">4. 指标图表观测卡 · T-0015</text>
+  <rect x="1884" y="1530" width="114" height="24" rx="12" fill="#DCFCE7" stroke="#86EFAC"/><text x="1941" y="1546" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#15803D">● 实时更新 (2s)</text>
+  <rect x="2006" y="1530" width="102" height="24" rx="6" fill="#FFFFFF" stroke="#93C5FD"/><text x="2057" y="1546" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#1D4ED8">⤢ 全屏缩放</text>
+  <rect x="2116" y="1530" width="76" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/><text x="2154" y="1546" text-anchor="middle" class="sans" font-size="9.5" fill="#334155">[-] [+]</text>
+
+  <rect x="48" y="1580" width="2144" height="36" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="64" y="1602" class="mono" font-size="10" font-weight="700" fill="#1D4ED8">T-0015</text>
+  <rect x="136" y="1587" width="184" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="228" y="1602" text-anchor="middle" class="sans" font-size="9.5" fill="#0F1115">测项：rccl:all_reduce ▾</text>
+  <rect x="330" y="1587" width="214" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="437" y="1602" text-anchor="middle" class="sans" font-size="9.5" fill="#0F1115">轮次：● 实时跟随 / R1 / R2 ▾</text>
+  <rect x="554" y="1587" width="184" height="22" rx="5" fill="#FFFFFF" stroke="#CBD5E1"/><text x="646" y="1602" text-anchor="middle" class="sans" font-size="9.5" fill="#0F1115">指标：BusBW (GB/s) ▾</text>
+
+  <!-- Chart A -->
+  <rect x="48" y="1630" width="1310" height="304" rx="9" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <line x1="104" y1="1668" x2="1320" y2="1668" stroke="#E2E8F0"/>
+  <line x1="104" y1="1730" x2="1320" y2="1730" stroke="#E2E8F0"/>
+  <line x1="104" y1="1792" x2="1320" y2="1792" stroke="#E2E8F0"/>
+  <line x1="104" y1="1854" x2="1320" y2="1854" stroke="#CBD5E1"/>
+  <text x="94" y="1672" text-anchor="end" class="mono" font-size="9" fill="#64748B">150</text>
+  <text x="94" y="1734" text-anchor="end" class="mono" font-size="9" fill="#64748B">125</text>
+  <text x="94" y="1796" text-anchor="end" class="mono" font-size="9" fill="#64748B">100</text>
+  <text x="94" y="1858" text-anchor="end" class="mono" font-size="9" fill="#64748B">75</text>
+  <line x1="104" y1="1730" x2="1320" y2="1730" stroke="#DC2626" stroke-dasharray="5 4"/>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.4" points="104,1712 280,1706 456,1714 632,1698 808,1704 984,1696 1160,1702 1320,1698"/>
+  <polyline fill="none" stroke="#D97706" stroke-width="2.4" points="104,1718 280,1734 456,1768 632,1796 808,1758 984,1724 1160,1716 1320,1714"/>
+  <text x="104" y="1874" class="mono" font-size="8.5" fill="#64748B">22:15</text>
+  <text x="712" y="1874" text-anchor="middle" class="mono" font-size="8.5" fill="#64748B">22:45</text>
+  <text x="1320" y="1874" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">23:15</text>
+  <text x="104" y="1912" class="mono" font-size="9" fill="#334155">P50: 131.2 · P95: 133.4 · Min: <tspan fill="#B45309" font-weight="700">94.8 GB/s</tspan></text>
+
+  <!-- Chart B: Single-value fallback -->
+  <rect x="1378" y="1630" width="814" height="304" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="1398" y="1658" class="sans" font-size="11" font-weight="700" fill="#0F1115">单终值测项降级（多节点柱状 / 单节点仪表条）</text>
+  <rect x="1398" y="1674" width="374" height="122" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="1426" y="1708" width="44" height="68" rx="4" fill="#16A34A"/>
+  <rect x="1486" y="1712" width="44" height="64" rx="4" fill="#16A34A"/>
+  <rect x="1546" y="1736" width="44" height="40" rx="4" fill="#DC2626"/>
+  <rect x="1606" y="1706" width="44" height="70" rx="4" fill="#16A34A"/>
+  <line x1="1410" y1="1720" x2="1758" y2="1720" stroke="#DC2626" stroke-dasharray="4 3"/>
+
+  <rect x="1788" y="1674" width="384" height="122" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1804" y="1708" class="mono" font-size="9.5" fill="#0F1115">Rmax: 81.98 / 80.0 TF</text>
+  <rect x="1974" y="1698" width="180" height="10" rx="5" fill="#DCFCE7"/><rect x="1974" y="1698" width="160" height="10" rx="5" fill="#16A34A"/>
+  <text x="1804" y="1752" class="mono" font-size="9.5" fill="#0F1115">残差: 1.8e-9 === 基准</text>
+  <rect x="1974" y="1742" width="180" height="10" rx="5" fill="#DBEAFE"/><rect x="1974" y="1742" width="180" height="10" rx="5" fill="#2563EB"/>
+
+  <!-- External note box inside right -->
+  <rect x="1398" y="1812" width="774" height="106" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="4 3"/>
+  <text x="1414" y="1836" class="sans" font-size="9.5" font-weight="700" fill="#92400E">原型外标注：唤出与生命周期</text>
+  <text x="1414" y="1858" class="sans" font-size="9" fill="#78350F">• 3 种唤出入口：① 对话请求 ② 右栏迷你图点 [⤢ 发对话] ③ 点击热力矩阵单元格/列头下钻。</text>
+  <text x="1414" y="1878" class="sans" font-size="9" fill="#78350F">• 单机 HPL 无实时曲线（见 15），仅联机 MP HPL / RCCL / DeepEP 180s / 训练 Loss 支持实时流。</text>
+  <text x="1414" y="1898" class="sans" font-size="9" fill="#78350F">• 点击「锁定快照」可将运行态冻结为不可变观测回执。</text>
+
+  <!-- Right aligned action bar -->
+  <text x="48" y="1982" class="sans" font-size="10.5" fill="#475569">采集 23:15:08 · ch_90d2…1a</text>
+  <rect x="1760" y="1962" width="106" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1813" y="1981" text-anchor="middle" class="sans" font-size="10.5" fill="#374151">锁定快照</text>
+  <rect x="1876" y="1962" width="96" height="30" rx="7" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1924" y="1981" text-anchor="middle" class="sans" font-size="10.5" fill="#374151">导出 CSV</text>
+  <rect x="1982" y="1962" width="96" height="30" rx="7" fill="#FFFFFF" stroke="#93C5FD"/><text x="2030" y="1981" text-anchor="middle" class="sans" font-size="10.5" fill="#1D4ED8">全屏缩放</text>
+  <rect x="2088" y="1962" width="104" height="30" rx="7" fill="#0F1115"/><text x="2140" y="1981" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#FFFFFF">刷新数据</text>
+
+  </g>
+  <g transform="translate(24, 2200)">
+    <text x="0" y="-8" font-family="system-ui, -apple-system, 'PingFang SC', sans-serif" font-size="12" font-weight="700" fill="#334155">B. 高风险确认卡家族与交互式性能曲线（合并原 10 核心）</text>
+    
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+    <filter id="b_shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1360" height="1212" fill="#F2F4F7" />
+  <text x="28" y="34" class="sans" font-size="17" font-weight="600" fill="#0F1115">UI_V2 · 10 完整业务确认卡家族（高风险压测 / 交付上线 / 成果发布）与交互式性能曲线 Tab</text>
+  <text x="28" y="54" class="sans" font-size="12" fill="#61666B">对应旧图 10 升级：取消消息区空壳“查看详情”强制跳右栏；所有高风险卡在对话内四要素一次完成，图表支持点击展开右侧栏全屏「性能曲线」Tab。</text>
+
+  <!-- ==================== LEFT COLUMN: 3 HIGH-IMPACT V2 ACTION CARDS ==================== -->
+  <g transform="translate(28, 72)">
+
+    <!-- Card 1: High-Risk Benchmark Single-Card Confirmation (CPU + DCU/GPU supported!) -->
+    <rect x="0" y="0" width="644" height="332" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.4" filter="url(#b_shadow)" />
+    <text x="20" y="28" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">1. 基准压测单卡确认（合并范围 + 破坏性风险，支持 DCU/GPU）</text>
+    <rect x="556" y="12" width="70" height="20" rx="10" fill="#FEF3C7" />
+    <text x="591" y="25.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#B45309">高风险确认</text>
+    <line x1="20" y1="40" x2="624" y2="40" stroke="#EAECEF" />
+
+    <g transform="translate(20, 54)" class="sans" font-size="12">
+      <text x="0" y="14" fill="#61666B">目标与方案：<tspan font-weight="600" fill="#0F1115">POD-B03（@p2c0..p2c2，共 3 节点 24 卡）· DCU 标准压测 v3</tspan></text>
+      <text x="0" y="36" fill="#61666B">执行步骤：<tspan fill="#0F1115">① 环境就绪只读检查 → ② RCCL 24 卡通信压测 → ③ HPL 算力基准</tspan></text>
+      <rect x="0" y="48" width="604" height="58" rx="8" fill="#FEF2F2" stroke="#FECACA" />
+      <text x="12" y="69" font-size="11.5" font-weight="600" fill="#991B1B">影响说明：压测期间独占 3 节点全部 DCU 与显存，若节点有在途作业会被中断。</text>
+      <text x="12" y="90" font-size="11" fill="#7F1D1D">不会修改系统配置或固件；随时可在右侧栏一键取消。　<tspan fill="#2563EB">▸ 展开详细参数与审计</tspan></text>
+
+      <!-- Same-card destructive checkbox (replaces 2-phase click!) -->
+      <rect x="0" y="118" width="604" height="42" rx="8" fill="#FFFBEB" stroke="#FCD34D" />
+      <rect x="12" y="131" width="16" height="16" rx="4" fill="#D97706" />
+      <path d="M16 139l3 3 5-6" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+      <text x="36" y="143" font-size="12" font-weight="600" fill="#0F1115">我已确认这 3 台节点当前空闲，同意占用算力并立即启动压测</text>
+
+      <text x="0" y="182" font-size="11" fill="#15803D">✓ 条件已满足（原「审核执行端→确认工作范围→首次确认→最终确认」合并为 1 次提交）</text>
+      <line x1="0" y1="202" x2="604" y2="202" stroke="#EAECEF" />
+      <rect x="242" y="216" width="106" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="295" y="236" text-anchor="middle" font-size="12" fill="#374151">调整测项 ›</text>
+      <rect x="356" y="216" width="84" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+      <text x="398" y="236" text-anchor="middle" font-size="12" fill="#374151">取消</text>
+      <rect x="448" y="216" width="156" height="32" rx="8" fill="#0F1115" />
+      <text x="526" y="236" text-anchor="middle" font-size="12" font-weight="500" fill="#FFFFFF">确认并启动压测</text>
+    </g>
+
+    <!-- Card 2: Delivery Gate Card -->
+    <g transform="translate(0, 354)">
+      <rect x="0" y="0" width="644" height="260" rx="16" fill="#FFFFFF" stroke="#86EFAC" stroke-width="1.3" filter="url(#b_shadow)" />
+      <text x="20" y="28" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">2. POD / 单节点交付确认卡（正式交付保留人工验收）</text>
+      <rect x="556" y="12" width="70" height="20" rx="10" fill="#E6FAED" />
+      <text x="591" y="25.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#15803D">核验通过</text>
+      <line x1="20" y1="40" x2="624" y2="40" stroke="#EAECEF" />
+
+      <g transform="translate(20, 56)" class="sans" font-size="12">
+        <text x="0" y="14" fill="#61666B">交付对象：<tspan font-weight="600" fill="#0F1115">POD-B03（@p2c0, @p2c1, @p2c2）</tspan>　·　独立健康复检：<tspan font-weight="600" fill="#15803D">通过（10 分钟前）</tspan></text>
+        <!-- Progress meters -->
+        <text x="0" y="42" fill="#374151">基线与配置覆盖</text>
+        <rect x="120" y="31" width="320" height="10" rx="5" fill="#E5E7EB" />
+        <rect x="120" y="31" width="320" height="10" rx="5" fill="#15803D" />
+        <text x="454" y="41" font-weight="600" fill="#15803D">3/3（100%）</text>
+
+        <text x="0" y="68" fill="#374151">CPU + DCU 压测覆盖</text>
+        <rect x="120" y="57" width="320" height="10" rx="5" fill="#E5E7EB" />
+        <rect x="120" y="57" width="320" height="10" rx="5" fill="#15803D" />
+        <text x="454" y="67" font-weight="600" fill="#15803D">27/27（100%）</text>
+
+        <text x="0" y="96" font-size="11" fill="#374151">签收后归档报告并转入在役监控；<tspan font-weight="600" fill="#B45309">未接上线 MCP 时仅签收资产交付，明确「实际服务状态：未知」</tspan>。</text>
+        <text x="0" y="114" font-size="10.5" fill="#64748B">若已接入业务准入/Slurm 上线 MCP 且下方勾选启用，主按钮动态切换为「签署交付并上线」。</text>
+        <line x1="0" y1="126" x2="604" y2="126" stroke="#EAECEF" />
+        <rect x="0" y="140" width="118" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="59" y="160" text-anchor="middle" font-size="12" fill="#2563EB">查看交付报告 ›</text>
+        <rect x="348" y="140" width="102" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="399" y="160" text-anchor="middle" font-size="12" fill="#374151">驳回并补充</text>
+        <rect x="460" y="140" width="144" height="32" rx="8" fill="#0F1115" />
+        <text x="532" y="160" text-anchor="middle" font-size="12" font-weight="500" fill="#FFFFFF">签署交付验收</text>
+      </g>
+    </g>
+
+    <!-- Card 3: Workspace File Publish Card -->
+    <g transform="translate(0, 636)">
+      <rect x="0" y="0" width="644" height="264" rx="16" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#b_shadow)" />
+      <text x="20" y="28" class="sans" font-size="14.5" font-weight="600" fill="#0F1115">3. 工作区成果文件写入确认卡（去掉裸 64 位 SHA-256 干扰）</text>
+      <rect x="556" y="12" width="70" height="20" rx="10" fill="#EDF3FE" />
+      <text x="591" y="25.5" text-anchor="middle" class="sans" font-size="10.5" font-weight="600" fill="#2563EB">待确认</text>
+      <line x1="20" y1="40" x2="624" y2="40" stroke="#EAECEF" />
+
+      <g transform="translate(20, 56)" class="sans" font-size="12">
+        <text x="0" y="14" fill="#61666B">目标路径：<tspan class="mono" fill="#0F1115">outputs/pod-b03-acceptance-report.md</tspan><tspan fill="#15803D">（新建文件 · 4.2 KiB）</tspan></text>
+        <rect x="0" y="26" width="604" height="84" rx="8" fill="#F8F9FA" stroke="#EAECEF" />
+        <text x="12" y="46" class="mono" font-size="11" fill="#15803D">+ # POD-B03 交付验收报告（2026-12-17）</text>
+        <text x="12" y="64" class="mono" font-size="11" fill="#15803D">+ - 覆盖节点：p2c0, p2c1, p2c2（24 × DCU）</text>
+        <text x="12" y="82" class="mono" font-size="11" fill="#15803D">+ - RCCL 峰值带宽：182.4 GB/s · HPL：达标</text>
+        <text x="12" y="100" class="sans" font-size="10.5" fill="#61666B">▸ 展开完整改动预览与文件校验指纹（SHA-256 折叠收纳）</text>
+
+        <line x1="0" y1="130" x2="604" y2="130" stroke="#EAECEF" />
+        <text x="0" y="164" font-size="11.5" fill="#61666B">仅写入本地助手工作区，不修改集群设备</text>
+        <rect x="356" y="144" width="94" height="32" rx="8" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="403" y="164" text-anchor="middle" font-size="12" fill="#374151">拒绝写入</text>
+        <rect x="460" y="144" width="144" height="32" rx="8" fill="#0F1115" />
+        <text x="532" y="164" text-anchor="middle" font-size="12" font-weight="500" fill="#FFFFFF">确认保存报告</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN: INTERACTIVE PERFORMANCE CHART TAB ==================== -->
+  <g transform="translate(696, 72)">
+    <rect x="0" y="0" width="636" height="900" rx="16" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4" filter="url(#b_shadow)" />
+
+    <!-- DockKit Tab Header -->
+    <rect x="0" y="0" width="636" height="42" rx="16" fill="#FAFAFB" />
+    <line x1="0" y1="42" x2="636" y2="42" stroke="#EAECEF" />
+    <rect x="12" y="7" width="148" height="28" rx="7" fill="#F3F4F6" />
+    <text x="86" y="25" text-anchor="middle" class="sans" font-size="11.5" fill="#4B5563">任务详情 · POD-B03</text>
+    <rect x="168" y="7" width="166" height="28" rx="7" fill="#FFFFFF" stroke="#4176E6" stroke-width="1.2" />
+    <text x="251" y="25" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">性能曲线 · RCCL 压测 ×</text>
+    <text x="618" y="25" text-anchor="end" class="sans" font-size="12" fill="#61666B">⛶　✕</text>
+
+    <g transform="translate(20, 58)" class="sans">
+      <text x="0" y="18" font-size="16" font-weight="650" fill="#0F1115">POD-B03 RCCL AllReduce 实测曲线（24 × DCU）</text>
+      <text x="0" y="38" font-size="11.5" fill="#61666B">来源：Cluskit2-MCP 实测证据（今天 10:18）· 支持切换指标、对比基线、导出 CSV</text>
+
+      <!-- Controls strip -->
+      <g transform="translate(0, 50)" font-size="11.5">
+        <rect x="0" y="0" width="164" height="28" rx="7" fill="#F4F5F7" />
+        <rect x="3" y="3" width="78" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="42" y="18" text-anchor="middle" font-weight="600" fill="#0F1115">曲线图</text>
+        <text x="122" y="18" text-anchor="middle" fill="#61666B">明细表</text>
+
+        <rect x="176" y="0" width="142" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="188" y="18" fill="#0F1115">指标：BusBW + AlgBW ▾</text>
+
+        <rect x="492" y="0" width="104" height="28" rx="7" fill="#FFFFFF" stroke="#D1D5DB" />
+        <text x="544" y="18" text-anchor="middle" font-weight="500" fill="#0F1115">导出 CSV</text>
+      </g>
+
+      <!-- Chart Canvas -->
+      <g transform="translate(0, 94)">
+        <rect x="0" y="0" width="596" height="330" rx="12" fill="#FAFAFB" stroke="#E5E7EB" />
+        <!-- Grid lines -->
+        <line x1="56" y1="40" x2="566" y2="40" stroke="#EAECEF" />
+        <line x1="56" y1="100" x2="566" y2="100" stroke="#EAECEF" />
+        <line x1="56" y1="160" x2="566" y2="160" stroke="#EAECEF" />
+        <line x1="56" y1="220" x2="566" y2="220" stroke="#EAECEF" />
+        <line x1="56" y1="280" x2="566" y2="280" stroke="#D1D5DB" />
+        <line x1="56" y1="40" x2="56" y2="280" stroke="#D1D5DB" />
+
+        <!-- Y axis labels -->
+        <text x="48" y="44" text-anchor="end" class="mono" font-size="10.5" fill="#61666B">200</text>
+        <text x="48" y="104" text-anchor="end" class="mono" font-size="10.5" fill="#61666B">150</text>
+        <text x="48" y="164" text-anchor="end" class="mono" font-size="10.5" fill="#61666B">100</text>
+        <text x="48" y="224" text-anchor="end" class="mono" font-size="10.5" fill="#61666B">50</text>
+        <text x="48" y="284" text-anchor="end" class="mono" font-size="10.5" fill="#61666B">0</text>
+        <text x="16" y="28" font-size="10.5" fill="#61666B">GB/s</text>
+
+        <!-- Baseline dashed line (160 GB/s threshold) -->
+        <line x1="56" y1="88" x2="566" y2="88" stroke="#15803D" stroke-width="1.4" stroke-dasharray="5,4" />
+        <text x="562" y="82" text-anchor="end" font-size="10.5" font-weight="600" fill="#15803D">验收基线 160 GB/s</text>
+
+        <!-- BusBW Curve (Blue) -->
+        <polyline points="80,264 160,224 240,152 320,96 400,72 480,62 550,61" fill="none" stroke="#2563EB" stroke-width="2.6" />
+        <!-- AlgBW Curve (Purple) -->
+        <polyline points="80,268 160,242 240,192 320,154 400,136 480,128 550,127" fill="none" stroke="#7E22CE" stroke-width="2.2" />
+
+        <!-- Data points -->
+        <circle cx="480" cy="62" r="4.5" fill="#2563EB" />
+        <circle cx="550" cy="61" r="4.5" fill="#2563EB" />
+        <rect x="410" y="20" width="144" height="32" rx="6" fill="#FFFFFF" stroke="#93C5FD" />
+        <text x="482" y="40" text-anchor="middle" font-size="11" font-weight="600" fill="#1D4ED8">1GB: BusBW 182.4 GB/s</text>
+
+        <!-- X axis labels -->
+        <g transform="translate(0, 298)" class="mono" font-size="10" fill="#61666B" text-anchor="middle">
+          <text x="80">1MB</text>
+          <text x="160">8MB</text>
+          <text x="240">32MB</text>
+          <text x="320">128MB</text>
+          <text x="400">256MB</text>
+          <text x="480">512MB</text>
+          <text x="550">1GB</text>
+        </g>
+
+        <!-- Legend -->
+        <g transform="translate(64, 314)" font-size="11">
+          <line x1="0" y1="0" x2="16" y2="0" stroke="#2563EB" stroke-width="2.5" />
+          <text x="22" y="4" fill="#0F1115">BusBW（总线带宽）</text>
+          <line x1="150" y1="0" x2="166" y2="0" stroke="#7E22CE" stroke-width="2.2" />
+          <text x="172" y="4" fill="#0F1115">AlgBW（算法带宽）</text>
+          <line x1="300" y1="0" x2="316" y2="0" stroke="#15803D" stroke-width="1.5" stroke-dasharray="4,2" />
+          <text x="322" y="4" fill="#15803D">验收阈值</text>
+        </g>
+      </g>
+
+      <!-- Compact Data Table Preview -->
+      <g transform="translate(0, 442)">
+        <rect x="0" y="0" width="596" height="198" rx="12" fill="#FFFFFF" stroke="#E5E7EB" />
+        <text x="14" y="24" font-size="12.5" font-weight="600" fill="#0F1115">关键档位测量明细（自动解析自实测回执，也支持第三方 MCP 图表数据）</text>
+        <line x1="14" y1="36" x2="582" y2="36" stroke="#EAECEF" />
+        <g transform="translate(14, 54)" font-size="11.5">
+          <text x="0" y="0" font-weight="600" fill="#61666B">消息大小</text>
+          <text x="140" y="0" font-weight="600" fill="#61666B">AlgBW (GB/s)</text>
+          <text x="280" y="0" font-weight="600" fill="#61666B">BusBW (GB/s)</text>
+          <text x="430" y="0" font-weight="600" fill="#61666B">达标结论</text>
+
+          <text x="0" y="28" class="mono">128 MB</text><text x="140" y="28" class="mono">105.2</text><text x="280" y="28" class="mono">153.4</text><text x="430" y="28" fill="#61666B">参考档</text>
+          <line x1="0" y1="40" x2="568" y2="40" stroke="#F3F4F6" />
+          <text x="0" y="64" class="mono">512 MB</text><text x="140" y="64" class="mono">126.1</text><text x="280" y="64" class="mono" fill="#15803D">181.6</text><text x="430" y="64" font-weight="600" fill="#15803D">✓ 达标（+13.5%）</text>
+          <line x1="0" y1="76" x2="568" y2="76" stroke="#F3F4F6" />
+          <text x="0" y="100" class="mono">1 GB</text><text x="140" y="100" class="mono">126.8</text><text x="280" y="100" class="mono" fill="#15803D">182.4</text><text x="430" y="100" font-weight="600" fill="#15803D">✓ 达标（+14.0%）</text>
+        </g>
+      </g>
+
+      <!-- Inline Chat Mini Chart Card reference -->
+      <g transform="translate(0, 658)">
+        <rect x="0" y="0" width="596" height="160" rx="12" fill="#EEF4FF" stroke="#BFDBFE" />
+        <text x="16" y="26" font-size="13" font-weight="600" fill="#1D4ED8">对话区内的「运维查询与图表」摘要卡联动</text>
+        <text x="16" y="50" font-size="12" fill="#1E3A8A">• 对话区直接嵌入核心 KPI（峰值 BusBW 182.4 GB/s · 全部达标）与迷你缩略折线；</text>
+        <text x="16" y="72" font-size="12" fill="#1E3A8A">• 点击卡片上的「查看完整性能曲线 ›」即在右侧栏打开本独立 Tab，支持分栏与全屏；</text>
+        <text x="16" y="94" font-size="12" fill="#1E3A8A">• 不再局限于 Cluskit2 CPU 日志：GPU/DCU 压测与第三方 Prometheus 指标趋势均走同一图表组件。</text>
+        <text x="16" y="114" font-size="11" fill="#1D4ED8">• 万卡规模（Patch 2）：卡片展示折叠 nodeset + 波次；曲线切换 P50/P95/Min/Max 分位带 + 慢节点离群下钻。</text>
+        <rect x="16" y="122" width="160" height="28" rx="7" fill="#FFFFFF" stroke="#93C5FD" />
+        <text x="96" y="140" text-anchor="middle" font-size="11.5" font-weight="500" fill="#1D4ED8">返回 POD-B03 任务详情</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="b_external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="1006" width="1312" height="188" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1014" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1029" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1029" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1322" y="1029" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1042" x2="1324" y2="1042" stroke="#E2E8F0"/>
+    <line x1="680.0" y1="1048" x2="680.0" y2="1184" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1049" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="103.5" y="1062.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">▸ 展开详细参数与审计</text>
+    <text x="175.0" y="1062.5" font-size="10.3" fill="#334155">展开压测命令、节点与约束明细</text>
+    <text x="668.0" y="1062.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 卡内原位展开</text>
+    <rect x="36.0" y="1074" width="638.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1077" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="103.5" y="1090.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">调整测项 ›</text>
+    <text x="175.0" y="1090.5" font-size="10.3" fill="#334155">打开右栏基准修订页调整或跳过测项</text>
+    <text x="668.0" y="1090.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 基准修订 (图14右)</text>
+    <rect x="40.0" y="1105" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="103.5" y="1118.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">取消 / 确认并启动压测</text>
+    <text x="175.0" y="1118.5" font-size="10.3" fill="#334155">放弃或单卡批准并加物理锁启动压测</text>
+    <text x="668.0" y="1118.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 压测详情 (图10左)</text>
+    <rect x="36.0" y="1130" width="638.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1133" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="103.5" y="1146.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">查看交付报告 ›</text>
+    <text x="175.0" y="1146.5" font-size="10.3" fill="#334155">在右侧栏原生文件 Tab 预览验收报告</text>
+    <text x="668.0" y="1146.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生文件Tab</text>
+    <rect x="40.0" y="1161" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="103.5" y="1174.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">驳回并补充</text>
+    <text x="175.0" y="1174.5" font-size="10.3" fill="#334155">退回交付验收并切回对话说明补充项</text>
+    <text x="668.0" y="1174.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 主对话补充整改</text>
+    <rect x="690.0" y="1049" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="758.0" y="1062.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">签署交付验收</text>
+    <text x="834.0" y="1062.5" font-size="10.3" fill="#334155">核验签收归档并更新台账为在役监控</text>
+    <text x="1318.0" y="1062.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 交付详情 (图10右)</text>
+    <rect x="686.0" y="1074" width="638.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="690.0" y="1077" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="758.0" y="1090.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">拒绝写入 / 确认保存</text>
+    <text x="834.0" y="1090.5" font-size="10.3" fill="#334155">取消或将报告写入本地工作区 outputs/</text>
+    <text x="1318.0" y="1090.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原位定格已保存</text>
+    <rect x="690.0" y="1105" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="758.0" y="1118.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">曲线图 | 明细表</text>
+    <text x="834.0" y="1118.5" font-size="10.3" fill="#334155">在交互式折线图与档位数据表间切换</text>
+    <text x="1318.0" y="1118.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ Tab 内视图切换</text>
+    <rect x="686.0" y="1130" width="638.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="690.0" y="1133" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="758.0" y="1146.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">指标下拉 ▾ / 导出 CSV</text>
+    <text x="834.0" y="1146.5" font-size="10.3" fill="#334155">切换 BusBW/AlgBW 等指标或导出本地CSV</text>
+    <text x="1318.0" y="1146.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 重绘曲线 / 导出</text>
+    <rect x="690.0" y="1161" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="758.0" y="1174.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">⛶ 全屏 / 返回任务详情</text>
+    <text x="834.0" y="1174.5" font-size="10.3" fill="#334155">全屏放大曲线或切回 POD-B03 任务详情</text>
+    <text x="1318.0" y="1174.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原生全屏 / 图10左</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+
+  </g>
+</svg>

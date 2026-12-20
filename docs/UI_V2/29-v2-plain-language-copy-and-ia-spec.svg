@@ -1,0 +1,235 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1184" width="1480" height="1184">
+  <defs>
+    <filter id="cardShadow" x="-3%" y="-3%" width="106%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="1480" height="1184" fill="#F8FAFC"/>
+  <text x="28" y="36" class="sans" font-size="20" font-weight="700" fill="#0F1115">UI_V2 · 29 V2 信息架构总览、DSH 复用铁律、制图规范与人话文案词典（终版 · 30 张图总纲 · 00–29）</text>
+  <text x="28" y="58" class="sans" font-size="12.5" fill="#64748B">零改主窗口左栏、零改设置弹窗左菜单、零改右栏 38px 顶栏、保留原生「对话 | 轨迹」与灵动岛「任务 N」，最终须真实桌面端 App 自然语言实机验收</text>
+
+  <!-- LEFT COLUMN: IA & DSH REUSE SPEC (x=28, y=78, w=636, h=894) -->
+  <rect x="28" y="78" width="636" height="894" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="48" y="108" class="sans" font-size="15.5" font-weight="700" fill="#0F1115">一、V2 信息架构与 DSH 原生复用规范</text>
+  <line x1="48" y1="122" x2="644" y2="122" stroke="#EAECEF"/>
+
+  <!-- Boundary Rule -->
+  <rect x="48" y="136" width="596" height="114" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="64" y="160" class="sans" font-size="13" font-weight="700" fill="#0F1115">1. 框架边界铁律（三不改 + 保留原生轨迹）</text>
+  <text x="64" y="182" class="sans" font-size="12" fill="#334155">• <tspan font-weight="600">不改主窗口左栏 &amp; 不改设置左菜单</tspan>：所有设置 SVG 仅绘「Cluskit 运维」内容区</text>
+  <text x="64" y="204" class="sans" font-size="12" fill="#334155">• <tspan font-weight="600">不改右侧栏 38px 顶栏</tspan>：Tab/分屏/全屏/收起属 DSH 框架，插件仅注册 Tab 与内容</text>
+  <text x="64" y="226" class="sans" font-size="12" fill="#334155">• <tspan font-weight="600">保留中栏原生「对话 | 轨迹」+ 灵动岛「任务 N」</tspan>：统一台账挂右栏开始页并支持 ⛶ 全屏</text>
+
+  <!-- Center Conversation -->
+  <rect x="48" y="262" width="596" height="148" rx="10" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="64" y="286" class="sans" font-size="13" font-weight="700" fill="#1D4ED8">2. 主对话干线（L1 个人助手 · 90% 事务对话内闭环）</text>
+  <text x="64" y="308" class="sans" font-size="12" fill="#1E293B">• 气泡精细状态（发送中/理解中/已直答/已拆分/红标报错）+ <tspan font-weight="600">表格化资产回复</tspan></text>
+  <text x="64" y="330" class="sans" font-size="12" fill="#1E293B">• 助手气泡 <tspan font-weight="600">「引用回复」一次性引用条</tspan>：精准区分 Tier 1 待办直投 vs Tier 2 续聊（图 05）</text>
+  <text x="64" y="352" class="sans" font-size="12" fill="#1E293B">• 对话内动态编排串/并行 TaskFlow、创建/更新组合模板（图 08）、Skill Diff 审校与验证（图 26/25）</text>
+  <text x="64" y="374" class="sans" font-size="12" fill="#1E293B">• Composer 原生 PermissionSelect 4 档直控运行时护栏（默认「自动审查」）</text>
+  <text x="64" y="396" class="sans" font-size="11.5" fill="#64748B">• 故障自愈坚守人工确认红线；纳管后满条件自动只读核查并保留 4 个可选推进按钮</text>
+
+  <!-- Right DockKit 5 Pure Tabs -->
+  <rect x="48" y="422" width="596" height="252" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="64" y="446" class="sans" font-size="13" font-weight="700" fill="#0F1115">3. 右侧栏 5 类纯粹 Tab（仅定制内容区 · 职责绝不混杂）</text>
+
+  <rect x="64" y="458" width="276" height="64" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="76" y="478" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 1 · 任务详情（cluskit-matter-detail）</text>
+  <text x="76" y="498" class="sans" font-size="11" fill="#475569">全生命周期、内嵌 Worker 编排与管控（图 10/04）</text>
+  <text x="76" y="514" class="sans" font-size="10.5" fill="#1D4ED8">失败节点点「查看报错详情 ›」跳入 Tab 2</text>
+
+  <rect x="352" y="458" width="276" height="64" rx="8" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="364" y="478" class="sans" font-size="12" font-weight="700" fill="#991B1B">Tab 2 · 步骤详情（cluskit-trace-detail）</text>
+  <text x="364" y="498" class="sans" font-size="11" fill="#7F1D1D">点轨迹任意步骤打开；异常红框置顶完整报错</text>
+  <text x="364" y="514" class="sans" font-size="10.5" fill="#991B1B">与任务详情严格分离，一键双向跳转（图 21）</text>
+
+  <rect x="64" y="530" width="276" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="76" y="550" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 3 · Worker / Subagent 实时投影</text>
+  <text x="76" y="570" class="sans" font-size="11" fill="#475569">仅真实 Worker 任务开放（确定性直连任务不挂投影）</text>
+  <text x="76" y="585" class="sans" font-size="10.5" fill="#64748B">头部状态复用 displayState 单一真相源（图 10/27/30）</text>
+
+  <rect x="352" y="530" width="276" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="364" y="550" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 4 · 统一资源台账 / 资产详情（4 子 Tab）</text>
+  <text x="364" y="570" class="sans" font-size="11" fill="#475569">概览基线 | 操作变更 | 故障压测 | 任务轨迹</text>
+  <text x="364" y="585" class="sans" font-size="10.5" fill="#64748B">支持 ⛶ 全屏宽表与 object_ref 上下文聚合（图 20）</text>
+
+  <rect x="64" y="600" width="564" height="60" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="76" y="622" class="sans" font-size="12" font-weight="700" fill="#0F1115">Tab 5 · 专精视图（Skill 评测对比 / RCCL 曲线 / 对账锁 / 故障五步 / 原生文件）</text>
+  <text x="76" y="644" class="sans" font-size="11" fill="#475569">Skill 可选沙箱验证旧新并排 Diff + 带问题回对话修订（图 23）；压测曲线与故障单（图 06/12/13）</text>
+
+  <!-- Settings & Cluskit2-MCP Boundary -->
+  <rect x="48" y="686" width="596" height="134" rx="10" fill="#FAFBFC" stroke="#E5E7EB"/>
+  <text x="64" y="710" class="sans" font-size="13" font-weight="700" fill="#0F1115">4. MCP、模板、Skill 边界与实机验收硬门禁</text>
+  <text x="64" y="732" class="sans" font-size="11.5" fill="#334155">• <tspan font-weight="600">Cluskit2 自动识别 + shared_base</tspan>：clusconf.exec 批处理全域标配（只读直放）+ AI 报错详查（图 26）</text>
+  <text x="64" y="754" class="sans" font-size="11.5" fill="#334155">• <tspan font-weight="600">性能模板含 runc 容器算例</tspan>：对接 bench_list + runc_case_list，彻底移除 hpc.efficiency.yaml（图 25）</text>
+  <text x="64" y="776" class="sans" font-size="11.5" fill="#334155">• <tspan font-weight="600">交付与上线严格区分 + 统一权限矩阵</tspan>：无上线 MCP 仅签收并标「服务状态未知」；助手权限与普通会话彻底隔离</text>
+  <text x="64" y="798" class="sans" font-size="11.5" fill="#DC2626">• <tspan font-weight="700">阶段性 + 最终实机门禁</tspan>：每个 Stage 结束均须真实启桌面端 App 验核心闭环，Stage 4 全量实机签收</text>
+
+  <!-- SVG Drawing Standard -->
+  <rect x="48" y="832" width="596" height="122" rx="10" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="64" y="856" class="sans" font-size="13" font-weight="700" fill="#1D4ED8">5. V2 SVG 制图与像素对齐强制标准</text>
+  <text x="64" y="878" class="sans" font-size="11.5" fill="#1E3A8A">① 严分「纯 UI 画布」与「右侧外部标注栏」；不画主左栏、不画设置左菜单、不改右栏 38px 顶栏</text>
+  <text x="64" y="898" class="sans" font-size="11.5" fill="#1E3A8A">② 同行按钮严格等高共基线；表格与紧凑卡片统一采用 22×22 矢量图标按钮（配中文 Tooltip）</text>
+  <text x="64" y="918" class="sans" font-size="11.5" fill="#1E3A8A">③ 多字段结构化信息一律采用对齐表格，杜绝无序长文本；所有改动图须经 Chrome 渲染逐张复核</text>
+  <text x="64" y="938" class="sans" font-size="11.5" fill="#1E3A8A">④ 历史 `docs/UI/33–37` 过渡草图已清理，全仓唯一现行图集为 `docs/UI_V2/`（`00–30` 不含 `03`，共 30 张）</text>
+
+  <!-- RIGHT COLUMN: PLAIN LANGUAGE TABLE (x=684, y=78, w=768, h=894) -->
+  <rect x="684" y="78" width="768" height="894" rx="14" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#cardShadow)"/>
+  <text x="704" y="108" class="sans" font-size="15.5" font-weight="700" fill="#0F1115">二、全局禁用黑话与 V2 标准人话文案 / 机制对照表（强制执行）</text>
+  <text x="704" y="128" class="sans" font-size="12" fill="#64748B">主界面严禁暴露内部错误码、协议黑话与调度术语；同时在排查抽屉/步骤详情提供完整脱敏排障证据。</text>
+
+  <!-- Table Header -->
+  <rect x="704" y="142" width="728" height="32" rx="8" fill="#0F1115"/>
+  <text x="718" y="162" class="sans" font-size="12" font-weight="600" fill="#FFFFFF">禁用旧文案 / 易误解术语</text>
+  <text x="954" y="162" class="sans" font-size="12" font-weight="600" fill="#FFFFFF">V2 标准人话文案 / 正确机制</text>
+  <text x="1286" y="162" class="sans" font-size="12" font-weight="600" fill="#FFFFFF">生效位置</text>
+
+  <!-- 13 Rows (53px each) -->
+  <rect x="704" y="180" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="201" class="mono" font-size="11" fill="#DC2626">交回协调 / handback / 退回主对话</text>
+  <text x="718" y="219" class="sans" font-size="11" fill="#94A3B8">易误解为仅切换页面</text>
+  <text x="954" y="201" class="sans" font-size="12" font-weight="600" fill="#0F1115">重新分派此委托（需二次确认）· 已交回主助手重判</text>
+  <text x="954" y="219" class="sans" font-size="11" fill="#475569">悬停提示与确认框均明示“不会切换当前页面”</text>
+  <text x="1286" y="210" class="sans" font-size="11.5" fill="#334155">对话 / 任务详情</text>
+
+  <rect x="704" y="234" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="255" class="mono" font-size="11" fill="#DC2626">只做持久化 DAG 推进</text>
+  <text x="718" y="273" class="sans" font-size="11" fill="#94A3B8">工程黑话难懂</text>
+  <text x="954" y="255" class="sans" font-size="12" font-weight="600" fill="#0F1115">顺序与产出存本地数据库，重启/换模型不丢</text>
+  <text x="954" y="273" class="sans" font-size="11" fill="#475569">宿主按依赖自动推进，不靠大模型聊天记忆</text>
+  <text x="1286" y="264" class="sans" font-size="11.5" fill="#334155">TaskFlow 编排</text>
+
+  <rect x="704" y="288" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="309" class="sans" font-size="11.5" fill="#DC2626">人工覆写不可侵犯与通用域兜底</text>
+  <text x="718" y="327" class="sans" font-size="11" fill="#94A3B8">生硬书面黑话</text>
+  <text x="954" y="309" class="sans" font-size="12" font-weight="600" fill="#0F1115">手动改的分类绝不覆盖 · 新工具留通用域照样能用</text>
+  <text x="954" y="327" class="sans" font-size="11" fill="#475569">5 域只做降噪，通用域默认开放全部已启用工具</text>
+  <text x="1286" y="318" class="sans" font-size="11.5" fill="#334155">MCP 域识别</text>
+
+  <rect x="704" y="342" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="363" class="sans" font-size="11.5" fill="#DC2626">AI 报错 / 任务失败只给 1 句摘要</text>
+  <text x="718" y="381" class="sans" font-size="11" fill="#94A3B8">无法定位真实根因</text>
+  <text x="954" y="363" class="sans" font-size="12" font-weight="600" fill="#DC2626">可展开诊断抽屉 + 独立「步骤详情」红框详报</text>
+  <text x="954" y="381" class="sans" font-size="11" fill="#475569">展示状态码/模型/stderr/脱敏入参并支持一键复制</text>
+  <text x="1286" y="372" class="sans" font-size="11.5" fill="#334155">MCP 设置 / 轨迹</text>
+
+  <rect x="704" y="396" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="417" class="sans" font-size="11.5" fill="#DC2626">已结束任务引用即拒收 / 混为一谈</text>
+  <text x="718" y="435" class="sans" font-size="11" fill="#94A3B8">死板拒答打断对话</text>
+  <text x="954" y="417" class="sans" font-size="12" font-weight="600" fill="#15803D">引用区分 Tier 1 待办直投 vs Tier 2 锚定续聊</text>
+  <text x="954" y="435" class="sans" font-size="11" fill="#475569">Composer 引用条发送即清空，绝不误拦截续聊</text>
+  <text x="1286" y="426" class="sans" font-size="11.5" fill="#334155">对话气泡 / Composer</text>
+
+  <rect x="704" y="450" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="471" class="sans" font-size="11.5" fill="#DC2626">BMC 固件误标「需重启主机」</text>
+  <text x="718" y="489" class="sans" font-size="11" fill="#94A3B8">与 Cluskit2-MCP 不符</text>
+  <text x="954" y="471" class="sans" font-size="12" font-weight="600" fill="#0F1115">BMC 仅复位 BMC / BIOS 需重启宿主机</text>
+  <text x="954" y="489" class="sans" font-size="11" fill="#475569">精准对齐 postaction=RESET vs REBOOT</text>
+  <text x="1286" y="480" class="sans" font-size="11.5" fill="#334155">配置与固件管理</text>
+
+  <rect x="704" y="504" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="525" class="mono" font-size="11" fill="#DC2626">依赖 hpc.efficiency.yaml / 缺 runc</text>
+  <text x="718" y="543" class="sans" font-size="11" fill="#94A3B8">默认不加载且漏容器压测</text>
+  <text x="954" y="525" class="sans" font-size="12" font-weight="600" fill="#0F1115">彻底移除 hpc.efficiency.yaml · 补齐 runc 容器算例</text>
+  <text x="954" y="543" class="sans" font-size="11" fill="#475569">阈值仅来自标杆/历史实测导入或手工填写</text>
+  <text x="1286" y="534" class="sans" font-size="11.5" fill="#334155">压测组合模板</text>
+
+  <rect x="704" y="558" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="579" class="sans" font-size="11.5" fill="#DC2626">未完成 / 失败显示绿勾</text>
+  <text x="718" y="597" class="sans" font-size="11" fill="#94A3B8">状态颜色严重误导</text>
+  <text x="954" y="579" class="sans" font-size="12" font-weight="600" fill="#DC2626">统一红标「未能处理」+ 人话原因 + 重试/查报错</text>
+  <text x="954" y="597" class="sans" font-size="11" fill="#475569">气泡状态、任务栏、右栏、轨迹四处完全一致</text>
+  <text x="1286" y="588" class="sans" font-size="11.5" fill="#334155">全局统一投影</text>
+
+  <rect x="704" y="612" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="633" class="mono" font-size="11" fill="#DC2626">mac_review_required 纳管死锁</text>
+  <text x="718" y="651" class="sans" font-size="11" fill="#94A3B8">缺 SN 强迫手写理由</text>
+  <text x="954" y="633" class="sans" font-size="12" font-weight="600" fill="#0F1115">三梯队去重（SN → UUID → 首物理以太网 MAC）</text>
+  <text x="954" y="651" class="sans" font-size="11" fill="#475569">命中任一梯队直接纳管，仅冲突/缺物理 MAC 拦截</text>
+  <text x="1286" y="642" class="sans" font-size="11.5" fill="#334155">发现纳管 / 台账</text>
+
+  <rect x="704" y="666" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="687" class="sans" font-size="11.5" fill="#DC2626">本地 RSI 候补素材 / 忽略 MCP Skill</text>
+  <text x="718" y="705" class="sans" font-size="11" fill="#94A3B8">提炼断链且不支持官方 Skill</text>
+  <text x="954" y="687" class="sans" font-size="12" font-weight="600" fill="#0F1115">MCP 只读 Skill + 本地增强补丁 + 可选沙箱验证</text>
+  <text x="954" y="705" class="sans" font-size="11" fill="#475569">对话/右栏评测对比/设置三面联动（脚本永不执行）</text>
+  <text x="1286" y="696" class="sans" font-size="11.5" fill="#334155">Skill 全闭环</text>
+
+  <rect x="704" y="720" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="741" class="sans" font-size="11.5" fill="#DC2626">确认工作范围 / 6 段套娃确认</text>
+  <text x="718" y="759" class="sans" font-size="11" fill="#94A3B8">多步重复确认阻塞</text>
+  <text x="954" y="741" class="sans" font-size="12" font-weight="600" fill="#0F1115">合并入单卡一次确认 + 单步取消弹窗</text>
+  <text x="954" y="759" class="sans" font-size="11" fill="#475569">取消后台自动确认退出并释放物理锁</text>
+  <text x="1286" y="750" class="sans" font-size="11.5" fill="#334155">全领域门禁</text>
+
+  <rect x="704" y="774" width="728" height="52" rx="6" fill="#FFFFFF"/>
+  <text x="718" y="795" class="sans" font-size="11.5" fill="#DC2626">只读任务强卡「人工验收」</text>
+  <text x="718" y="813" class="sans" font-size="11" fill="#94A3B8">查完信息还要点结单</text>
+  <text x="954" y="795" class="sans" font-size="12" font-weight="600" fill="#0F1115">只读确定性自动完成 · 故障自愈必人工确认</text>
+  <text x="954" y="813" class="sans" font-size="11" fill="#475569">严格区分自动完成与用户人工签收审计</text>
+  <text x="1286" y="804" class="sans" font-size="11.5" fill="#334155">状态机闭环</text>
+
+  <rect x="704" y="828" width="728" height="52" rx="6" fill="#F8FAFC"/>
+  <text x="718" y="849" class="sans" font-size="11.5" fill="#DC2626">仅凭单测/Mock 宣告交付完成</text>
+  <text x="718" y="867" class="sans" font-size="11" fill="#94A3B8">实机对话链路仍可能卡死</text>
+  <text x="954" y="849" class="sans" font-size="12" font-weight="600" fill="#DC2626">两道门禁：单测 + 真实桌面端 App 自然语言实测</text>
+  <text x="954" y="867" class="sans" font-size="11" fill="#475569">须挂载真实 Cluskit2-MCP 与模型留存截图/录屏证据</text>
+  <text x="1286" y="858" class="sans" font-size="11.5" fill="#334155">最终验收门禁</text>
+
+  <!-- Footer Banner -->
+  <rect x="704" y="902" width="728" height="50" rx="8" fill="#0F1115"/>
+  <text x="1068" y="932" text-anchor="middle" class="sans" font-size="12.5" font-weight="600" fill="#FFFFFF">终极准则：100% 复用 DSH 原生壳与顶栏，能力与风控解耦，让用户始终只和一个省心、可排查、可控的运维助手对话。</text>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="1006" width="1432" height="160" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="1014" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="1029" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="1029" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1442" y="1029" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="1042" x2="1444" y2="1042" stroke="#E2E8F0"/>
+    <line x1="740.0" y1="1048" x2="740.0" y2="1156" stroke="#E2E8F0"/>
+    <rect x="40.0" y="1049" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="108.0" y="1062.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Tab 1 · 任务详情</text>
+    <text x="184.0" y="1062.5" font-size="10.3" fill="#334155">全领域 5 段式详情与 TaskFlow 编排管控</text>
+    <text x="728.0" y="1062.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图10 / 图12 / 28 / 29</text>
+    <rect x="36.0" y="1074" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1077" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="108.0" y="1090.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Tab 2 · 步骤详情</text>
+    <text x="184.0" y="1090.5" font-size="10.3" fill="#334155">单步红框报错诊断，与任务详情双向互链</text>
+    <text x="728.0" y="1090.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 步骤详情 (图21)</text>
+    <rect x="40.0" y="1105" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="108.0" y="1118.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Tab 3 · Worker 投影</text>
+    <text x="184.0" y="1118.5" font-size="10.3" fill="#334155">100% 复用 DSH 原生会话流与就地审批</text>
+    <text x="728.0" y="1118.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生投影</text>
+    <rect x="36.0" y="1130" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1133" width="136" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="108.0" y="1146.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Tab 4 · 资源台账/资产</text>
+    <text x="184.0" y="1146.5" font-size="10.3" fill="#334155">统一台账全屏宽表 + 单节点 4 子 Tab</text>
+    <text x="728.0" y="1146.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 台账与资产 (图20)</text>
+    <rect x="750.0" y="1049" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="804.5" y="1062.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Tab 5 · 专精视图</text>
+    <text x="867.0" y="1062.5" font-size="10.3" fill="#334155">Skill 评测对比、RCCL 曲线、对账锁、故障单</text>
+    <text x="1438.0" y="1062.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图06/12/13/25</text>
+    <rect x="746.0" y="1074" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="750.0" y="1077" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="804.5" y="1090.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">主对话与引用体系</text>
+    <text x="867.0" y="1090.5" font-size="10.3" fill="#334155">气泡6态、一次性引用条与三档 A2UI 表格</text>
+    <text x="1438.0" y="1090.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图01 / 图09 / 图05</text>
+    <rect x="750.0" y="1105" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="804.5" y="1118.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">设置内容区 5 子页</text>
+    <text x="867.0" y="1118.5" font-size="10.3" fill="#334155">MCP/模板/5角色模型策略/Skill/备份恢复</text>
+    <text x="1438.0" y="1118.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图26/14–17/23</text>
+    <rect x="746.0" y="1130" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="750.0" y="1133" width="109" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="804.5" y="1146.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">规范总纲说明</text>
+    <text x="867.0" y="1146.5" font-size="10.3" fill="#334155">本图为 V2 信息架构与文案词典，无业务钮</text>
+    <text x="1438.0" y="1146.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全套 29 图总索引</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+</svg>

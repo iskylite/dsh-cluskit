@@ -1,9 +1,11 @@
 import {randomUUID} from 'node:crypto'
 import {types} from 'node:util'
-import type {ActionAuthority,ActionOriginalKey,ActionObservation,OwnerActionCAS,ActionCancelCommand} from '@cluskit/plugin-ops-store'
+import {planRolloutWaves,shouldTripCircuitBreaker,type ActionAuthority,type ActionOriginalKey,type ActionObservation,type OwnerActionCAS,type ActionCancelCommand,type PlannedWave,type RolloutWavePolicy} from '@cluskit/plugin-ops-store'
 import {ActionAdapterRegistry,type PreparedAction,type TypedActionAdapter} from './action-adapter.ts'
 
-export interface ActionRuntimeOptions {now?:()=>number;onError?:(code:string)=>void;roundLimit?:number;consumer?:boolean}
+export interface ActionRuntimeOptions {now?:()=>number;onError?:(code:string)=>void;roundLimit?:number;consumer?:boolean;rolloutPolicy?:RolloutWavePolicy}
+export interface RolloutMandateTarget {actionMandateId:string;targetRef:string;group?:string}
+export interface RolloutDispatchResult {tripped:boolean;completed:number;failed:number;executedWaves:PlannedWave[];skippedMandateIds:string[]}
 export type ActionCancelRequest=OwnerActionCAS&{operationId:string;confirmationPhase?:1|2}
 export type ActionCancelResult={operation:ActionOriginalKey;cancelSupported:false}|{operation:ActionOriginalKey;cancelSupported:true;decision:'confirm_required'|'approved';duplicate:boolean;queued:boolean}
 const code=(error:unknown)=>types.isNativeError(error)&&/^[a-z][a-z0-9_]{2,100}$/u.test(error.message)?error.message:'action_consumer_unavailable'
@@ -21,8 +23,8 @@ export class ActionRuntime {
  #timer:ReturnType<typeof setInterval>|undefined
  #closed=false
  constructor(readonly authority:ActionAuthority,readonly adapters=new ActionAdapterRegistry(),readonly options:ActionRuntimeOptions={}){
-  this.#now=options.now??Date.now;this.#limit=options.roundLimit??16
-  if(!Number.isSafeInteger(this.#limit)||this.#limit<1||this.#limit>32)throw Error('invalid_action_round_limit')
+  this.#now=options.now??Date.now;this.#limit=options.roundLimit??64
+  if(!Number.isSafeInteger(this.#limit)||this.#limit<1||this.#limit>256)throw Error('invalid_action_round_limit')
  }
  registerAdapter(adapter:TypedActionAdapter){
   if(this.#closed)throw Error('action_runtime_closed')
@@ -137,23 +139,65 @@ export class ActionRuntime {
    requestKey:original.requestKey,remoteJobId:original.remoteJobId,state:'unknown',remoteExitVerified:false,remoteExitGeneration:null,
    raw:{reason},observedAt:this.#now()}
  }
+ async dispatchRollout(mandates:readonly RolloutMandateTarget[],policy:RolloutWavePolicy=this.options.rolloutPolicy??{}):Promise<RolloutDispatchResult>{
+  if(this.#closed||this.options.consumer===false)return {tripped:false,completed:0,failed:0,executedWaves:[],skippedMandateIds:mandates.map(m=>m.actionMandateId)}
+  const byTarget=new Map<string,RolloutMandateTarget>()
+  const groups=new Map<string,string>()
+  for(const m of mandates){
+   byTarget.set(m.targetRef,m)
+   if(m.group)groups.set(m.targetRef,m.group)
+  }
+  const waves=planRolloutWaves([...byTarget.keys()],policy,groups.size?ref=>groups.get(ref)??'default':undefined)
+  let completed=0,failed=0,tripped=false
+  const executedWaves:PlannedWave[]=[]
+  const executedIds=new Set<string>()
+  for(const wave of waves){
+   if(this.#closed||tripped)break
+   executedWaves.push(wave)
+   const results=await Promise.allSettled(wave.refs.map(ref=>{
+    const m=byTarget.get(ref)!
+    executedIds.add(m.actionMandateId)
+    return this.dispatch(m.actionMandateId)
+   }))
+   for(const res of results){
+    if(res.status==='fulfilled'&&res.value.state!=='failed')completed++
+    else{
+     failed++
+     if(res.status==='rejected')this.options.onError?.(code(res.reason))
+    }
+   }
+   if(shouldTripCircuitBreaker(completed,failed,policy)){
+    tripped=true
+    this.options.onError?.('action_rollout_circuit_breaker_tripped')
+    break
+   }
+  }
+  const skippedMandateIds=mandates.filter(m=>!executedIds.has(m.actionMandateId)).map(m=>m.actionMandateId)
+  return {tripped,completed,failed,executedWaves,skippedMandateIds}
+ }
  tick():Promise<void>{
   if(this.#closed||this.options.consumer===false)return Promise.resolve()
   if(this.#round)return this.#round
   this.#round=Promise.resolve().then(async()=>{
-   for(const command of this.authority.readyCancels(this.#limit)){
-    if(this.#closed)break
-    try{await this.#cancelCommand(command)}catch(error){this.options.onError?.(code(error))}
+   const runBounded=async<T>(items:T[],concurrency:number,fn:(item:T)=>Promise<unknown>)=>{
+    let next=0
+    const workers=Array.from({length:Math.min(concurrency,items.length)},async()=>{
+     while(!this.#closed&&next<items.length){
+      const item=items[next++]!
+      try{await fn(item)}catch(error){this.options.onError?.(code(error))}
+     }
+    })
+    await Promise.allSettled(workers)
    }
+   await runBounded(this.authority.readyCancels(this.#limit),8,c=>this.#cancelCommand(c))
    // Old external responsibility is serviced before making fresh commitments.
-   for(const original of this.authority.dueLookups(this.#limit)){
-    if(this.#closed)break
-    try{await this.reconcile(original.operationId)}catch(error){this.options.onError?.(code(error))}
-   }
+   await runBounded(this.authority.dueLookups(this.#limit),16,o=>this.reconcile(o.operationId))
    if(this.#closed)return
-   for(const candidate of this.authority.ready(this.#limit)){
-    if(this.#closed)break
-    try{await this.dispatch(candidate.actionMandateId)}catch(error){this.options.onError?.(code(error))}
+   const ready=this.authority.ready(this.#limit)
+   if(ready.length>1&&this.options.rolloutPolicy){
+    await this.dispatchRollout(ready.map(c=>({actionMandateId:c.actionMandateId,targetRef:c.actionMandateId})),this.options.rolloutPolicy)
+   }else{
+    await runBounded(ready,16,c=>this.dispatch(c.actionMandateId))
    }
   }).finally(()=>{this.#round=undefined})
   return this.#round

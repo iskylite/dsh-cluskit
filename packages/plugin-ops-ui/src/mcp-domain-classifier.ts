@@ -37,7 +37,6 @@ export function modelDomainClassifier(ctx: Context): DomainClassifier {
     if (!manifest?.streamAssistantChat || !llm) throw failure('尚未配置主助手协调模型，AI 域识别未执行', 'model_unavailable')
     const routePin = () => ctx.cluskitDb.readTx(tx => {
       const active = policyState(tx).active
-      if (active.mode === 'deterministic_only') return null
       return active.mode === 'single_model' ? active.worker : active.router
     })
     const pin = routePin()

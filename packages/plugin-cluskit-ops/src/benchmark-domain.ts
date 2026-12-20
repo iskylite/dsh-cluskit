@@ -109,14 +109,14 @@ export function benchmarkActionDomain(store:ProfileStore,revisions:BenchmarkRevi
     if(!frozen||body.spec.scopeKind!=='node'||requiresLinkedBenchmarkTargets(frozen.providerId,body.args)||frozen.intent.verification!=='auto_verifiable'||frozen.intent.targets.some(t=>t.deviceRefs.length)){
      unsupported.push({stepId:id,reason:!frozen?'benchmark_manual_only':'benchmark_action_scope_unavailable',mandatory:row.mandatory===1});continue
     }
-    if(frozen.targets.length>16)throw Error('benchmark_action_scope_too_large')
+    if(frozen.targets.length>16_384)throw Error('benchmark_action_scope_too_large')
     for(const reserved of ['nodes','idempotency_key','sync'])if(Object.hasOwn(body.args,reserved))throw Error('benchmark_scope_override')
     const {nodes:ignoredNodes,...args}=validateBenchmarkTargetArguments(frozen,body.args)
     selected.push({stepId:id,stepRevision:Number(row.revision),action,targets:frozen.intent.targets.map(t=>t.objectRef),args:args as ActionJson,
      dependsOn:JSON.parse(String(row.depends_on_json)) as string[],preflight:frozen as unknown as ActionJson,preflightHash:benchmarkDigest(frozen),
      expectedEffect:{kind:'benchmark_measurement'},verify:{kind:'benchmark_coverage'},rollback:{kind:'unavailable'}})
    }
-   if(!selected.length||selected.length>16)throw Error('benchmark_automatic_plan_unavailable')
+   if(!selected.length||selected.length>16_384)throw Error('benchmark_automatic_plan_unavailable')
    const automatic=new Set(selected.map(step=>step.stepId))
    for(const step of selected)if(step.dependsOn.some(id=>!automatic.has(id)))throw Error('benchmark_manual_dependency_unavailable')
    const binding=JSON.parse(String(run.binding_json)) as ActionJson

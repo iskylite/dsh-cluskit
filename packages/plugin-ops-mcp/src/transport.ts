@@ -133,18 +133,18 @@ class PipeTransport implements Transport {
   this.progress.stage=name+' SSH 连接'
   ssh.once('connect',()=>{this.progress.stage=name+' SSH 握手'})
   ssh.once('handshake',()=>{this.progress.stage=name+' SSH 认证'})
-  let mismatch=false
-  return new Promise((resolve,reject)=>{
-   ssh.on('error',err=>{const e=sshFailure(mismatch?'ssh_host_key_untrusted':'ssh_transport_failed',role,err,this.values,h);this.onFailure(e);reject(e);this.onerror?.(e)})
-   ssh.once('close',()=>{const e=sshFailure('ssh_transport_closed',role,undefined,this.values,h);if(!this.closed)this.onFailure(e);reject(e);void this.close()})
-   ssh.once('ready',()=>resolve(ssh))
-   try{
-    ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:12000,keepaliveInterval:15000,keepaliveCountMax:3,
-     hostVerifier:(raw:Buffer)=>{
-      const ok=verify(raw)
-      if(!ok){mismatch=true;this.progress.stage=name+' SSH 主机校验'}
-      return ok
-     }})
+   let mismatch=false
+   return new Promise((resolve,reject)=>{
+    ssh.on('error',err=>{const e=sshFailure(mismatch?'ssh_host_key_untrusted':'ssh_transport_failed',role,err,this.values,h);this.onFailure(e);reject(e);this.onerror?.(e)})
+    ssh.once('close',()=>{const e=sshFailure('ssh_transport_closed',role,undefined,this.values,h);if(!this.closed)this.onFailure(e);reject(e);void this.close()})
+    ssh.once('ready',()=>resolve(ssh))
+    try{
+     ssh.connect({...auth,host:h.host,port:h.port,username:h.username,...(sock?{sock}:{}),agentForward:false,readyTimeout:30000,keepaliveInterval:15000,keepaliveCountMax:3,
+      hostVerifier:(raw:Buffer)=>{
+       const ok=verify(raw)
+       if(!ok){mismatch=true;this.progress.stage=name+' SSH 主机校验'}
+       return ok
+      }})
    }catch(e){
     if(h.auth==='private_key'&&e instanceof Error&&e.message.startsWith('Cannot parse privateKey')){
      this.progress.stage=name+' SSH 凭据准备'
@@ -168,13 +168,25 @@ class PipeTransport implements Transport {
     this.pipe={reader:child.stdout,writer:child.stdin}
     await new Promise<void>((ok,no)=>{child.once('spawn',ok);child.once('error',()=>no(fault('stdio_start_failed')))})
   }else{
-    let socket:ClientChannel|undefined
-    if(c.jump){
-      const jump=await this.dial(c.jump,'jump');this.alive()
-      this.progress.stage='SSH 跳板转发'
-      socket=await new Promise<ClientChannel>((ok,no)=>jump.forwardOut('127.0.0.1',0,c.target.host,c.target.port,(err,channel)=>err?no(sshFailure('ssh_jump_forward_failed','jump',err,this.values,c.jump!)):ok(channel)))
+    const dialOnce=async()=>{
+      let socket:ClientChannel|undefined
+      if(c.jump){
+        const jump=await this.dial(c.jump,'jump');this.alive()
+        this.progress.stage='SSH 跳板转发'
+        socket=await new Promise<ClientChannel>((ok,no)=>jump.forwardOut('127.0.0.1',0,c.target.host,c.target.port,(err,channel)=>err?no(sshFailure('ssh_jump_forward_failed','jump',err,this.values,c.jump!)):ok(channel)))
+      }
+      const remote=await this.dial(c.target,'target',socket);this.alive()
+      return remote
     }
-    const remote=await this.dial(c.target,'target',socket);this.alive()
+    let remote:SSH
+    try{
+      remote=await dialOnce()
+    }catch(e){
+      const retryable=e instanceof Error&&/^ssh_transport_(?:closed|failed:(?:ECONNRESET|EPIPE|client-socket|protocol|handshake))$/.test(e.message)
+      if(!retryable||this.closed)throw e
+      this.progress.stage='SSH 握手瞬断，正在重连'
+      remote=await dialOnce()
+    }
     const cmd=[c.command,...c.args].map(quote).join(' ')
     this.progress.stage='启动远端 MCP 程序'
     const channel=await new Promise<ClientChannel>((ok,no)=>remote.exec(cmd,{pty:false},(err,stream)=>err?no(sshFailure('remote_command_failed','target',err,this.values,c.target)):ok(stream)))
@@ -184,7 +196,7 @@ class PipeTransport implements Transport {
   }
   this.alive()
   this.progress.stage='MCP 初始化握手'
-  const reader=new ReadBuffer({maxBufferSize:4*1024*1024})
+  const reader=new ReadBuffer({maxBufferSize:128*1024*1024})
   const failed=()=>{this.onerror?.(fault('invalid_mcp_stream'));void this.close()}
   this.pipe.reader.on('error',failed);this.pipe.writer.on('error',failed)
   this.pipe.reader.on('end',()=>void this.close())
@@ -242,7 +254,7 @@ export async function openClient(config:ConnectionConfig,secrets:Record<string,s
  const interrupted=new Promise<never>((_,no)=>{rejectAbort=no})
  const abort=()=>{rejectAbort(fault('connection_aborted'));void t.close().catch(()=>{})}
  signal.addEventListener('abort',abort,{once:true})
- try{await Promise.race([client.connect(t,{timeout:12000,signal}),interrupted]);signal.throwIfAborted();return client}
+ try{await Promise.race([client.connect(t,{timeout:30000,signal}),interrupted]);signal.throwIfAborted();return client}
  catch(e){await t.close().catch(()=>{});throw e}
  finally{signal.removeEventListener('abort',abort)}
 }

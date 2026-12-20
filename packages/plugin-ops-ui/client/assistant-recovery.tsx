@@ -1,9 +1,10 @@
-import {UserDeliveryBadge} from './assistant-bubbles.tsx'
+import {UserDeliveryBadge,UserQuoteAnchor} from './assistant-bubbles.tsx'
 import {createContext,useContext,type ReactNode,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Checkbox,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {reviewScope} from './card-review.ts'
 import type {ReplyPhase} from './assistant-live.ts'
+import {CursorPagination} from './table-pagination.tsx'
 import './biz-cards.css'
 import './dock.css'
 
@@ -26,7 +27,7 @@ const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:
 interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
 interface RecoveryStatus {
- deliveries?:{root:string;sessionId:string;kind:string;taskId?:string;questionId?:string;questionMessageId?:string;inherited?:import('../src/cluster-scope.ts').ReplyToTarget}[]
+ deliveries?:{root:string;sessionId:string;kind:string;taskId?:string;taskCode?:string;questionId?:string;questionMessageId?:string;inherited?:import('../src/cluster-scope.ts').ReplyToTarget}[]
  reviewFiles?:ReviewFile[]
  origins?:{messageId:string;root:string|null;source:'status'|'budget'|'model'|'receipt'|'prompt'|'record'}[]
  splitRoots?:string[]
@@ -229,11 +230,24 @@ function ReviewAttachments({inputId}:{inputId:string}){
  </div>
 }
 
+// V2 Patch 2 (AC92): Single inline status slot combining UserDelivery + InputStatus (never render two stacked status rows).
+// Priority: error/retry/pending/budget > router active (thinking/responding) > waiting > worker stage > static delivery.
 export function MessageProgress({inputId}:{inputId:string}){
- return <><UserDelivery inputId={inputId}/><InputStatus inputId={inputId}/><ReviewAttachments inputId={inputId}/></>
+ const context=useContext(Progress),status=context?.status
+ const phase=useContext(ReplyPhases).get(inputId)
+ const mine=status?.messageStates?.filter(x=>x.root===inputId)??[]
+ const pending=Boolean(status?.deliveryRoots?.includes(inputId))
+ const hasBudget=!mine.length&&!pending&&Boolean(status?.splitRoots?.includes(inputId)||status?.origins?.some(row=>row.root===inputId&&row.source==='budget'))
+ const hasActiveInputStatus=Boolean(phase)||mine.some(x=>x.phase==='saved'||x.phase==='responding'||x.phase==='unknown'||x.phase==='deferred')||pending||hasBudget
+ return <>
+  <UserQuoteAnchor inputId={inputId}/>
+  {hasActiveInputStatus?<InputStatus inputId={inputId}/>:<UserDelivery inputId={inputId}/>}
+  <ReviewAttachments inputId={inputId}/>
+ </>
 }
 
 export const ReplyPhases=createContext<ReadonlyMap<string,ReplyPhase>>(new Map())
+export const TaskStages=createContext<ReadonlyMap<string,string>>(new Map())
 
 function InputStatus({inputId}:{inputId:string}){
  const context=useContext(Progress)
@@ -251,10 +265,9 @@ function InputStatus({inputId}:{inputId:string}){
  if(progress&&!unknown&&!deferred&&!pending&&!failed&&!notice)return progress
  if(!mine.length&&!pending){
   const budget=status.splitRoots?.includes(inputId)||status.origins?.some(row=>row.root===inputId&&row.source==='budget')
-  const waiting=status.waiting?.find(row=>row.root===inputId)
-  if(!budget&&!waiting)return null
-  return <div className="cluskit-message-progress" role="status" data-cluskit-task-status={budget?'budget':waiting?.reason}>
-   {budget?deferredLabels.budget:waiting&&waitLabels[waiting.reason]}
+  if(!budget)return null
+  return <div className="cluskit-message-progress" role="status" data-cluskit-task-status="budget">
+   {deferredLabels.budget}
   </div>
  }
  const deferredRow=mine.find(row=>row.phase==='deferred')
@@ -289,9 +302,9 @@ function InputStatus({inputId}:{inputId:string}){
  const viewError=()=>{
   window.dispatchEvent(new CustomEvent('cluskit-ui:trajectory-locate',{detail:{sessionId:context.sessionId,inputId,openTraceDetail:true}}))
  }
- const inline=!unknown&&!deferred&&!pending&&!failed&&!notice&&!canBatch
+ const inline=!unknown&&!deferred&&!failed&&!notice&&!canBatch
  return <div data-cluskit-message-status="" data-cluskit-inline-status={inline?'':undefined} className="cluskit-message-progress" style={inline?undefined:{flexWrap:'wrap'}}>
-  <span role="status">{statusText}</span>
+  <span role="status" title={statusText}>{statusText}</span>
   {!unknown&&reason==='wire'&&<Button size="sm" onClick={context.configure}>查看模型策略</Button>}
   {!unknown&&deferred&&!status.modelUnavailable&&retryIds.length>0&&<Button size="sm" className="cluskit-retry-pill" icon={<IconRefreshOutlineRegular size={13}/>} disabled={retrying} onClick={()=>void retryThis()}>{retrying?'正在重试…':'重试此消息'}</Button>}
   {(deferred||unknown)&&<Button size="sm" variant="ghost" onClick={e=>editAndResend(e.currentTarget)}>修改重发</Button>}
@@ -372,7 +385,7 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
     <small>当前会话未完成请求与待重发消息</small>
    </div>
    <div className="cluskit-recovery-tags">
-    {pending>0&&<Tag tone="quiet" className="cluskit-dock-tag">{pending} 条待处理</Tag>}
+    {pending>0&&<Tag tone="neutral" className="cluskit-dock-tag">{pending} 条待处理</Tag>}
     {unresolved.length>0&&<Tag tone="warning" className="cluskit-dock-tag">{unresolved.length} 次待核对</Tag>}
    </div>
   </header>
@@ -415,11 +428,12 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
      </li>
     })}
    </ul>
-   {(after||page.nextCursor)&&<div className="cluskit-recovery-pager">
-    <Button variant="outline" size="sm" disabled={disabled||!after} onClick={()=>navigate(cursors.slice(0,-1))}>上一页</Button>
-    <span>第 {cursors.length+1} 页 · 已选 {selected.length}/16</span>
-    <Button variant="outline" size="sm" disabled={disabled||!page.nextCursor} onClick={()=>navigate([...cursors,page.nextCursor!])}>下一页</Button>
-   </div>}
+   {(after||page.nextCursor)&&<CursorPagination hasPrev={Boolean(after)} hasNext={Boolean(page.nextCursor)} disabled={disabled}
+    onFirst={()=>navigate([])}
+    onPrev={()=>navigate(cursors.slice(0,-1))}
+    onNext={()=>navigate([...cursors,page.nextCursor!])}
+    ariaLabel="消息处理记录分页"
+    summary={<span>第 {cursors.length+1} 页 · 已选 {selected.length}/16</span>}/>}
    <footer className="cluskit-recovery-footer">
     <span>已选 {selected.length} 条</span>
     <Button variant="primary" size="sm" disabled={disabled||!selected.length||status?.modelUnavailable} onClick={()=>void act()}>重试所选消息</Button>
@@ -429,13 +443,41 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
  </div>
 }
 
+const waitingShortLabels:Partial<Record<keyof typeof waitLabels,string>>={
+ approval:'待确认',
+ acceptance:'待验收',
+ question:'等待你答复',
+}
 function UserDelivery({inputId}:{inputId:string}){
  const context=useContext(Progress),status=context?.status
  const phase=useContext(ReplyPhases).get(inputId)
- const item=status?.deliveries?.find(x=>x.root===inputId)
+ const taskStages=useContext(TaskStages)
+ const items=status?.deliveries?.filter(x=>x.root===inputId)??[]
+ const item=items[0]
  const mine=status?.messageStates?.filter(x=>x.root===inputId)??[]
  if(!status||!context)return null
  if(phase||mine.some(x=>x.phase==='saved'||x.phase==='responding'||x.phase==='unknown'||x.phase==='deferred')||status.deliveryRoots?.includes(inputId))return null
- const state=status.waiting?.some(x=>x.root===inputId&&x.reason==='approval')?'waiting_confirm':item?.kind==='accept'?'created_task':item?.taskId?'routed_task':'delivered_main'
- return <UserDeliveryBadge state={state} onOpen={()=>{if(item?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:item.sessionId,taskId:item.taskId},cancelable:true}))}}/>
+ const openDetail=(target?:{sessionId:string;taskId?:string})=>{
+  if(target?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:target.sessionId,taskId:target.taskId},cancelable:true}))
+ }
+ const waiting=status.waiting?.find(x=>x.root===inputId)
+ if(waiting){
+  const detailLabel=waitingShortLabels[waiting.reason]??waitLabels[waiting.reason]
+  return <UserDeliveryBadge state="waiting_confirm" detailLabel={detailLabel} {...(item?.taskCode?{taskCode:item.taskCode}:{})} taskStatus={waiting.reason} clickableOverride={Boolean(item?.taskId)} onOpen={()=>openDetail(item)}/>
+ }
+ const seen=new Set<string>()
+ const activeStages=items.filter(x=>{
+  if(!x.taskId||!taskStages.has(x.taskId)||seen.has(x.taskId))return false
+  seen.add(x.taskId);return true
+ }).map(x=>({item:x,stage:taskStages.get(x.taskId!)!}))
+ if(activeStages.length===1){
+  const current=activeStages[0]!
+  return <UserDeliveryBadge state={current.item.kind==='accept'?'created_task':'routed_task'} detailLabel={current.stage} {...(current.item.taskCode?{taskCode:current.item.taskCode}:{})} tone="info" taskStage="active" onOpen={()=>openDetail(current.item)}/>
+ }
+ if(activeStages.length>1){
+  const first=activeStages[0]!
+  return <UserDeliveryBadge state="created_task" detailLabel={`${activeStages.length} 个任务执行中 · ${first.stage}`} tone="info" taskStage="active" onOpen={()=>openDetail(first.item)}/>
+ }
+ const state=item?.kind==='accept'?'created_task':item?.taskId?'routed_task':'delivered_main'
+ return <UserDeliveryBadge state={state} {...(item?.taskCode?{taskCode:item.taskCode}:{})} onOpen={()=>openDetail(item)}/>
 }

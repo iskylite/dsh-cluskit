@@ -174,7 +174,8 @@ describe('Phase 2: J2/F3 部分发现回执追问与确定性 intake 卡片投�
     async resolveModel(provider:string,id:string){return {provider,id,name:id,context:{contextWindow:32768},defaultMaxTokens:4096}}
     async *stream(o:any){
      const input=currentBatch(o).inputs[0]
-     const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:'配置检查'}]}]})
+     const isIntake=input.content.includes('配置检查')
+     const raw=JSON.stringify({decisions:[{inputId:input.inputId,intents:[{kind:'accept',quote:input.content,title:isIntake?'配置检查':'健康巡检',...(isIntake?{intakeKind:'config_check',targets:['node:ok1']}:{})}]}]})
      const id='prop-1'
      yield {type:'block-start',index:0,blockType:'tool-call'}
      yield {type:'tool-call-delta',index:0,id,name:'assistant_router_propose',argumentsDelta:raw}

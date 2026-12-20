@@ -5,7 +5,7 @@ import {
  prepareSkillUpload,skillDisplayBytes,skillError,skillScopes,skillSelections,skillStateLabel,skillTextBlocks,
  type PreparedUpload,type SkillImportPreview,type SkillStored,type UploadKind,
 } from './settings-skills-model.ts'
-import {Button,Checkbox,CodeBlock,DiffBlock,type DiffBlockLabels,useClipboardCopy,SegmentedControl,IconPlusOutlineRegular,Modal as DshModal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,CodeBlock,DiffBlock,type DiffBlockLabels,useClipboardCopy,SegmentedControl,IconCheckOutlineRegular,IconPlusOutlineRegular,IconTreeCornerRegular,Modal as DshModal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import './settings-skills.css'
@@ -445,8 +445,8 @@ function ReplaySettings({shared,state,bundles,reload,preset}:{shared:Shared;stat
      <span>通过 {pass} / {total}</span></div>
    })}</div>
     <p>候选方案改善 {edition.report.positivePairs} 项 · 退步 {edition.report.regressionPairs} 项 · 违规复用 {edition.report.forbiddenHits} 项</p>
-    <SettingsDisclosure title="逐例结果"><table><thead><tr><th>用例</th><th>组 A</th><th>组 B</th><th>组 C</th></tr></thead><tbody>
-     {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></SettingsDisclosure></>:<p>尚未运行离线沙箱评测（可直接人工审阅后签核启用，或按需补跑验证）。</p>}
+    <SettingsDisclosure title="逐例结果"><div className="cluskit-sk-report"><table><thead><tr><th>用例</th><th>组 A</th><th>组 B</th><th>组 C</th></tr></thead><tbody>
+     {edition.report.cases.map(c=><tr key={c.index}><th>{c.index+1} · {c.scope}</th>{(['A','B','C'] as const).map(a=><td key={a}>{c.arms[a].passed?'通过':'未通过'}</td>)}</tr>)}</tbody></table></div></SettingsDisclosure></>:<p>尚未运行离线沙箱评测（可直接人工审阅后签核启用，或按需补跑验证）。</p>}
    <p className="cluskit-sk-note">评测模型：{edition.evalTarget||'未确定'}。{progress?'完整评测每例 3 组':'每例向该模型发送 3 次请求'}，只读工具 + 写操作全 Mock 沙箱（零真实写调用）。不发送原始包，不执行现场命令。</p>
    {edition.evalBlockedReason&&<p role="status">{skillError(edition.evalBlockedReason)}</p>}
    <div className="cluskit-sk-line"><Button variant="outline" disabled={locked||!!edition.evalBlockedReason||!!progress&&progress.state!=='resume'||!edition.evalTarget||!['pending_eval','ready_to_sign','rejected'].includes(edition.status)} onClick={()=>void replay()}>{progress?.state==='resume'?(progress.completed===progress.total?'汇总已完成的评测':'继续未发送的组'):edition.report?'重跑离线沙箱评测':'运行可选沙箱评测'}</Button>
@@ -488,6 +488,7 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
  const [feedbackFilter,setFeedbackFilter]=useState<'all'|'up'|'down'|'correction'>('all')
  const [selectedFeedbackIds,setSelectedFeedbackIds]=useState<string[]>([])
  const [preset,setPreset]=useState<DraftPreset|undefined>()
+ const [showReplay,setShowReplay]=useState(false)
  const shared:Shared={call,signal,quarantined},picked=bundles.find(b=>bundleKey(b)===chosen),reload=()=>setGeneration(n=>n+1)
  const shownFeedback=feedbackFilter==='all'?feedback:feedback.filter(x=>x.rating===feedbackFilter)
  const localOverlayMap=new Map((comparison?.local??[]).map(item=>[item.skillId+'@'+item.version,item]))
@@ -496,6 +497,7 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
   const item=localOverlayMap.get(bundleKey(b))
   return !item?.drift
  })
+ const activeMemoryCount=memories.filter(m=>m.reviewState==='active').length
  const promoteToDraft=(item:FeedbackEntry)=>{
   const matched=item.candidateId?replay?.candidates.find(c=>c.candidateId===item.candidateId):undefined
   const markdown=matched?.draftMarkdown??[
@@ -504,6 +506,7 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
    item.excerpt&&`## 对话参考摘要\n${item.excerpt}`,
   ].filter(Boolean).join('\n\n')
   setPreset(prev=>({...(matched?{candidateId:matched.candidateId}:{}),draftMarkdown:markdown,token:(prev?.token??0)+1}))
+  setShowReplay(true)
  }
  const batchPromoteToChat=()=>{
   const pickedItems=feedback.filter(x=>selectedFeedbackIds.includes(x.feedbackId))
@@ -564,100 +567,117 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
  },[call,signal,generation])
  const officialSkills=comparison?.official??[]
  return <div className="cluskit-sk-settings" data-testid="cluskit-settings-skills">
-  <section className="cluskit-sk-group" aria-label="分层 Skill 目录">
+  <section className="cluskit-sk-block" aria-label="分层 Skill 目录">
    <header className="cluskit-sk-header">
     <h3>1. 分层 Skill 目录（MCP 官方只读 + 本地增强补丁 + 本机个人）</h3>
-    <div className="cluskit-sk-line">
-     <Button size="sm" variant="ghost" onClick={()=>{window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval'},cancelable:true}))}}>Skill 评测</Button>
-     <Button variant="ghost" size="sm" disabled={loading} onClick={reload}>刷新</Button>
-     <Button variant="outline" size="sm" icon={<IconPlusOutlineRegular size={13}/>} disabled={quarantined} onClick={()=>setImporting(true)}>手动导入 Skill</Button>
-    </div>
+    <Button variant="primary" size="sm" icon={<IconPlusOutlineRegular size={13}/>} disabled={quarantined} onClick={()=>setImporting(true)}>手动导入 Skill</Button>
    </header>
    {quarantined&&<p className="cluskit-sk-note">恢复隔离期间只读，导入、签核、启用、停用和评测暂不可用。</p>}
    <Notes value={error??message}/>
    {loading&&<p role="status">正在读取分层 Skill 目录…</p>}
-   {!loading&&officialSkills.length===0&&bundles.length===0&&<p>暂无已同步或已保存的 Skill。</p>}
-   {(officialSkills.length>0||bundles.length>0)&&<div className="cluskit-sk-report" data-testid="cluskit-skill-layered-catalog">
-    <table>
-     <thead>
-      <tr><th>Skill 名称与来源</th><th>来源 / 层级</th><th>状态</th><th>操作</th></tr>
-     </thead>
-     <tbody>
-      {officialSkills.map(item=><tr key={item.connectionId+':'+item.skillUri}>
-       <td><strong>{item.title}</strong><p>{item.skillUri} · 上游只读 · {short(item.digest)}</p></td>
-       <td><Tag tone="info">MCP 官方只读</Tag></td>
-       <td><Tag tone="success">已同步 ✓</Tag></td>
-       <td><div className="cluskit-sk-line">
-        <Button size="sm" variant="ghost" disabled={quarantined} onClick={()=>{
-         const patchDraft=`---\nname: ${item.title.toLowerCase().replace(/[^a-z0-9]+/gu,'-').replace(/^-|-$/g,'')||'mcp-overlay'}\ndescription: "针对 ${item.skillUri} 的本地增强补丁"\nextends: mcp:${item.skillUri}\nupstream_digest: ${item.digest}\n---\n# 本地增强补丁\n`
-         setPreset(prev=>({draftMarkdown:patchDraft,token:(prev?.token??0)+1}))
-         setMessage(`已为 ${item.skillUri} 预填本地增强补丁（Overlay）草稿。`)
-        }}>+补丁</Button>
-        <Button size="sm" variant="ghost" onClick={()=>{
-         window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval'},cancelable:true}))
-        }}>查看</Button>
-       </div></td>
-      </tr>)}
-      {overlayBundles.map(b=>{
-       const meta=localOverlayMap.get(bundleKey(b))
-       return <tr key={bundleKey(b)}>
-        <td><strong>↳ {b.scopeLabel}</strong> <small>· v{b.version}</small><p>extends: {meta?.drift?.extendsRef} · {meta?.drift?.drifted?'上游已更新，建议核对':'与上游同步'}</p></td>
-        <td><Tag tone="warning">本地增强补丁</Tag></td>
-        <td><div className="cluskit-sk-line"><SkillState value={b.reviewState}/>{meta?.drift?.drifted&&<Tag tone="warning">上游变更</Tag>}</div></td>
-        <td><div className="cluskit-sk-line">
-         <Button size="sm" variant="outline" onClick={()=>setChosen(bundleKey(b))}>只读查看</Button>
-         <Button size="sm" variant="ghost" onClick={()=>{
+   {!loading&&officialSkills.length===0&&bundles.length===0&&<div className="cluskit-sk-empty">暂无已同步或已保存的 Skill。</div>}
+   {(officialSkills.length>0||bundles.length>0)&&<div className="cluskit-sk-table-card" data-testid="cluskit-skill-layered-catalog">
+    <div className="cluskit-sk-report">
+     <table>
+      <thead>
+       <tr><th>Skill 名称与来源</th><th>来源 / 验证</th><th>状态</th><th className="cluskit-sk-col-actions">操作</th></tr>
+      </thead>
+      <tbody>
+       {officialSkills.map(item=><tr key={item.connectionId+':'+item.skillUri}>
+        <td><strong className="cluskit-sk-mono">{item.title}</strong><p className="cluskit-sk-sub">{item.skillUri} · 上游只读 · {short(item.digest)}</p></td>
+        <td><Tag tone="info">MCP 官方只读</Tag></td>
+        <td><Tag tone="success">已同步 <IconCheckOutlineRegular size={10} aria-hidden/></Tag></td>
+        <td className="cluskit-sk-actions-cell">
+         <Button size="sm" variant="ghost" className="cluskit-sk-link" onClick={()=>{
           window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval'},cancelable:true}))
-         }}>核对 · 重测</Button>
-        </div></td>
-       </tr>
-      })}
-      {personalBundles.map(b=><tr key={bundleKey(b)}>
-       <td><strong>{b.scopeLabel}</strong> <small>· v{b.version}</small><p>{b.sourceKind==='skill_bundle'?'多文件包（含只读存档）':'SKILL.md'}</p><SettingsDisclosure title="技术与校验信息"><code>{b.sourceSha256}</code></SettingsDisclosure></td>
-       <td><Tag tone="neutral">本机个人</Tag></td>
-       <td><SkillState value={b.reviewState}/></td>
-       <td><Button size="sm" variant="outline" onClick={()=>setChosen(bundleKey(b))}>只读查看</Button></td>
-      </tr>)}
-     </tbody>
-    </table>
+         }}>查看</Button>
+         <span className="cluskit-sk-sep" aria-hidden="true">·</span>
+         <Button size="sm" variant="ghost" className="cluskit-sk-link" disabled={quarantined} onClick={()=>{
+          const patchDraft=`---\nname: ${item.title.toLowerCase().replace(/[^a-z0-9]+/gu,'-').replace(/^-|-$/g,'')||'mcp-overlay'}\ndescription: "针对 ${item.skillUri} 的本地增强补丁"\nextends: mcp:${item.skillUri}\nupstream_digest: ${item.digest}\n---\n# 本地增强补丁\n`
+          setPreset(prev=>({draftMarkdown:patchDraft,token:(prev?.token??0)+1}))
+          setShowReplay(true)
+          setMessage(`已为 ${item.skillUri} 预填本地增强补丁（Overlay）草稿。`)
+         }}>+补丁</Button>
+        </td>
+       </tr>)}
+       {overlayBundles.map(b=>{
+        const meta=localOverlayMap.get(bundleKey(b))
+        return <tr key={bundleKey(b)} className="is-overlay">
+         <td><strong className="cluskit-sk-mono"><IconTreeCornerRegular size={12} aria-hidden/> {b.scopeLabel} · v{b.version}</strong><p className="cluskit-sk-sub">extends: {meta?.drift?.extendsRef} · {meta?.drift?.drifted?'上游已更新':'与上游同步'}</p></td>
+         <td><Tag tone="warning">本地增强补丁</Tag></td>
+         <td><SkillState value={b.reviewState}/></td>
+         <td className="cluskit-sk-actions-cell">
+         <Button size="sm" variant="ghost" className="cluskit-sk-link" onClick={()=>setChosen(bundleKey(b))}>核对</Button>
+         <span className="cluskit-sk-sep" aria-hidden="true">·</span>
+         <Button size="sm" variant="ghost" className="cluskit-sk-link" onClick={()=>{
+          window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval'},cancelable:true}))
+         }}>重测</Button>
+         </td>
+        </tr>
+       })}
+       {personalBundles.map(b=><tr key={bundleKey(b)}>
+        <td><strong className="cluskit-sk-mono">{b.scopeLabel} · v{b.version}</strong><p className="cluskit-sk-sub">{b.sourceKind==='skill_bundle'?'多文件包（含只读存档）':'SKILL.md'} · {short(b.sourceSha256)}</p></td>
+        <td><Tag tone="neutral">本机个人</Tag></td>
+        <td><SkillState value={b.reviewState}/></td>
+        <td className="cluskit-sk-actions-cell">
+         <Button size="sm" variant="ghost" className="cluskit-sk-link" onClick={()=>setChosen(bundleKey(b))}>查看</Button>
+        </td>
+       </tr>)}
+      </tbody>
+     </table>
+    </div>
    </div>}
   </section>
-  <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload} {...preset?{preset}:{}}/>
-  <section className="cluskit-sk-group" aria-label="运维反馈记录">
+
+  <section className="cluskit-sk-block" aria-label="运维反馈记录">
    <header className="cluskit-sk-header">
-    <div>
-     <h3>2. 运维反馈记录（勾选后一键在对话发起 Skill / 补丁提炼）</h3>
-     <p>当前记录 {feedback.length} 条，全部仅存于本地数据库，供后续 Skill / 补丁提炼与可选离线沙箱验证使用。</p>
-    </div>
-    <SegmentedControl id={feedbackFilterId} value={feedbackFilter} onChange={setFeedbackFilter} label="筛选本地反馈类型"
-     options={[{value:'all',label:'全部'},{value:'up',label:'赞'},{value:'down',label:'踩'},{value:'correction',label:'纠正'}]}/>
+    <h3>2. 运维反馈记录（勾选后一键在对话发起 Skill / 补丁提炼）</h3>
+    {feedback.length>0&&<SegmentedControl id={feedbackFilterId} value={feedbackFilter} onChange={setFeedbackFilter} label="筛选本地反馈类型"
+     options={[{value:'all',label:'全部'},{value:'up',label:'赞'},{value:'down',label:'踩'},{value:'correction',label:'纠正'}]}/>}
    </header>
-   {shownFeedback.length>0&&<ul className="cluskit-sk-list">{shownFeedback.map(item=><li key={item.feedbackId}>
-    <div>
+   <div className="cluskit-sk-card">
+    {shownFeedback.length===0?<p className="cluskit-sk-card-empty">暂无符合条件的运维反馈记录。</p>:
+    <ul className="cluskit-sk-fb-list">{shownFeedback.map(item=><li key={item.feedbackId}>
      <Checkbox
       checked={selectedFeedbackIds.includes(item.feedbackId)}
       disabled={quarantined}
       label={`[${feedbackLabels[item.rating].label}] ${item.note||item.excerpt||'已标注回复'}`}
       onChange={checked=>setSelectedFeedbackIds(prev=>checked?[...new Set([...prev,item.feedbackId])]:prev.filter(x=>x!==item.feedbackId))}
      />
-     {item.note&&item.excerpt&&<p>{item.excerpt}</p>}
-    </div>
-    <Tag tone={feedbackLabels[item.rating].tone}>{feedbackLabels[item.rating].label}</Tag>
-    <div className="cluskit-sk-line">
-     <Button size="sm" variant="outline" disabled={quarantined} onClick={()=>promoteToDraft(item)}>{item.candidateId?'填入经验提案':'填入草稿'}</Button>
-     <Button size="sm" variant="ghost" disabled={quarantined} onClick={()=>void removeFeedback(item.messageId)}>移除</Button>
-    </div>
-   </li>)}</ul>}
-   <div className="cluskit-sk-header" style={{marginTop:12}}>
-    <span>已选 {selectedFeedbackIds.length} 条反馈</span>
-    <Button size="sm" variant="primary" disabled={quarantined||selectedFeedbackIds.length===0} onClick={batchPromoteToChat}>提炼为 Skill 提案（对话）</Button>
+     <div className="cluskit-sk-fb-actions">
+      <Button size="sm" variant="ghost" className="cluskit-sk-link" disabled={quarantined} onClick={()=>promoteToDraft(item)}>{item.candidateId?'提炼草稿':'草稿'}</Button>
+      <span className="cluskit-sk-sep" aria-hidden="true">·</span>
+      <Button size="sm" variant="ghost" className="cluskit-sk-link cluskit-sk-link-muted" disabled={quarantined} onClick={()=>void removeFeedback(item.messageId)}>移除</Button>
+     </div>
+    </li>)}</ul>}
+    <footer className="cluskit-sk-fb-footer">
+     <span>已选 {selectedFeedbackIds.length} 条反馈</span>
+     <Button size="sm" variant="primary" disabled={quarantined||selectedFeedbackIds.length===0} onClick={batchPromoteToChat}>提炼为 Skill 提案（对话）</Button>
+    </footer>
    </div>
   </section>
-  <section className="cluskit-sk-group" aria-label="个人长期记忆只读概览"><h3>3. 个人长期记忆</h3>
-   <p>当前显示 {memories.length} 条，仅供查看。请在运维助手对话中管理记忆。</p>
-   <ul className="cluskit-sk-list">{memories.map(m=><li key={m.memoryId}><strong>{m.title}</strong><span>{m.pinned&&'已置顶'}</span>
-    <span>{m.reviewState==='active'?'已生效':m.reviewState==='stale'?'待复审':m.reviewState==='revoked'?'已撤销':'草稿'}</span></li>)}</ul>
+
+  <section className="cluskit-sk-block" aria-label="多文件导入与个人长期记忆">
+   <h3>3. 多文件导入与个人长期记忆</h3>
+   <div className="cluskit-sk-card cluskit-sk-card-soft">
+    <div className="cluskit-sk-info-block">
+     <strong>支持导入单文件 / 文件夹 / ZIP / 批量两层目录</strong>
+     <p className="cluskit-sk-mono">• SKILL.md · references/*.md · scripts/*.py（附带脚本仅作只读参考，永不执行）</p>
+     <p>• 查看器提供「渲染预览 / 原文 / 版本差异 / 评测历史」四视图</p>
+    </div>
+    <div className="cluskit-sk-divider"/>
+    <div className="cluskit-sk-info-block">
+     <strong>个人长期记忆（{activeMemoryCount} 条生效 · 不覆盖 UModel 实时状态）</strong>
+     {memories.length===0?<p>• 暂无长期记忆，可在运维助手对话中沉淀个人偏好与运维约定。</p>:
+      <p>• {memories.slice(0,4).map(m=>m.title).join(' · ')}{memories.length>4?` · 等共 ${memories.length} 条`:''}</p>}
+    </div>
+   </div>
   </section>
+
+  <SettingsDisclosure title="提案与可选离线沙箱评测" className="cluskit-sk-replay-bar" open={showReplay} onOpenChange={setShowReplay}>
+   <ReplaySettings shared={shared} state={replay} bundles={bundles} reload={reload} {...preset?{preset}:{}}/>
+  </SettingsDisclosure>
+
   {importing&&<ImportDialog shared={shared} onClose={()=>setImporting(false)} onDone={n=>{setImporting(false);setMessage('已导入 '+n+' 个未启用草稿。');reload()}}/>}
   {picked&&<Viewer key={bundleKey(picked)} row={picked} versions={bundles} proposals={replay?.proposals??[]} shared={shared} onClose={()=>setChosen(null)} onChanged={reload}/>}
  </div>

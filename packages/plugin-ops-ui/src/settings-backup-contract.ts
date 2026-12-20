@@ -1,4 +1,4 @@
-export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset' | 'scheduleConfig' | 'setScheduleConfig'
+export type BackupSettingsMethod = 'status' | 'backup' | 'restore' | 'releaseQuarantine' | 'schedule' | 'cancelScheduled' | 'prepareReset' | 'cancelReset' | 'scheduleConfig' | 'setScheduleConfig' | 'exportHot' | 'inspectArchive' | 'importAndRestore' | 'listSnapshots' | 'deleteSnapshot' | 'executeReset'
 export const settingsBackupNamespace = 'cluskit.store'
 export const ALL_RESET_SCOPES = ['conversations', 'ledger', 'templates', 'mcp', 'policies'] as const
 export type ResetScope = (typeof ALL_RESET_SCOPES)[number]
@@ -67,6 +67,38 @@ export interface BackupScheduleConfig {
   updatedAt: number
 }
 
+export interface HotExportReceipt {
+  filename: string
+  path: string
+  sizeBytes: number
+  sha256: string
+  generation: number
+  files: number
+  createdAt: number
+}
+export interface ArchivePreviewReceipt {
+  format: 'tar.gz' | 'directory'
+  generation: number
+  fileCount: number
+  sizeBytes: number
+  sha256: string
+  dependencies: { connection: string; transport: string; endpoint: string; variables: string[] }[]
+  summary: ResetDataSummary
+  verified: boolean
+}
+export interface SnapshotItem {
+  name: string
+  path: string
+  sizeBytes: number
+  createdAt: number
+  sha256: string
+}
+export interface HotRestoreReceipt {
+  generation: number
+  quarantined: boolean
+  rollbackPath: string
+  summary: ResetDataSummary
+}
 export interface ScheduledBackupReceipt {
   id: string
   action: 'backup' | 'restore'

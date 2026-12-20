@@ -4,6 +4,7 @@ import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
 import {AssistantInbox} from '../packages/plugin-ops-store/src/assistant-inbox.ts'
 import {reportMessageId} from '../packages/plugin-ops-store/src/index.ts'
 import {assistantStreams} from '../packages/plugin-ops-ui/src/assistant-streams.ts'
+import {LiveReplies} from '../packages/plugin-ops-ui/client/assistant-live.ts'
 
 const sessionId='assistant'
 const cleanup:Array<()=>void>=[]
@@ -154,4 +155,54 @@ it('clears orphaned handoff thinking rows immediately when worker aborts early',
  bus.clearHandoff(sessionId,inputId)
  const after=await waiting
  expect(after.streams).toEqual([])
+})
+
+it('marks stageOnly streams, clears them on beginReport and strips stageOnly on finish',async()=>{
+ const {bus,inbox,source}=fixture()
+ const a1=inbox.admit({sessionId,clientMessageId:'stage-1',content:'核对资料'})
+ const accepted=inbox.commit({sessionId,requestKey:'req-stage',decisions:[{inputId:a1.inputId,kind:'accept',title:'核对',reply:'已建任务'}]})
+ const taskId=accepted.results[0]!.taskId!
+ const msgId=reportMessageId('stage-assign')
+ const st=bus.begin({...source(),messageId:msgId,streamKind:'task',threadKey:'task:'+taskId,taskId,stageOnly:true})
+ st.append('正在核对任务要求。')
+ st.append('\n\n正在比对已有资料。')
+ const mid=await bus.read(sessionId)
+ expect(mid.streams).toMatchObject([{messageId:msgId,taskId,stageOnly:true,text:'正在核对任务要求。\n\n正在比对已有资料。',status:'streaming'}])
+
+ st.beginReport()
+ const reset=await bus.read(sessionId)
+ expect(reset.streams).toEqual([])
+ st.append('最终报告内容')
+ const reporting=await bus.read(sessionId)
+ expect(reporting.streams).toMatchObject([{messageId:msgId,taskId,text:'最终报告内容',status:'streaming'}])
+ expect(reporting.streams[0]).not.toHaveProperty('stageOnly')
+
+ const a2=inbox.admit({sessionId,clientMessageId:'stage-2',content:'追问'})
+ const replyId=inbox.replyMessageId('stage-final')
+ const st2=bus.begin({...source(),messageId:replyId,streamKind:'task',threadKey:'task:'+taskId,taskId,stageOnly:true})
+ st2.append('正在整理报告。')
+ inbox.commit({sessionId,requestKey:'stage-final',decisions:[{inputId:a2.inputId,kind:'reply',reply:'完成'}]})
+ st2.finish()
+ const settled=(await bus.read(sessionId)).streams.find(s=>s.messageId===replyId)
+ expect(settled).toMatchObject({messageId:replyId,status:'settled',text:'完成'})
+ expect(settled).not.toHaveProperty('stageOnly')
+})
+
+it('routes stageOnly streaming entries to taskStageMap instead of chat bubbles in LiveReplies',()=>{
+ const live=new LiveReplies(sessionId)
+ const base={sessionId,messageId:'m-stage',attemptId:'a1',streamKind:'task' as const,taskId:'task-1',status:'streaming' as const,time:1}
+ live.update([{...base,seq:1,stageOnly:true,text:'正在核对任务要求。'}])
+ expect(live.keys()).toEqual([])
+ expect(live.get('assistant:m-stage')).toBeUndefined()
+ expect(live.taskStageMap().get('task-1')).toBe('正在核对任务要求')
+
+ live.update([{...base,seq:2,stageOnly:true,text:'正在核对任务要求。\n\n正在比对已有资料。'}])
+ expect(live.keys()).toEqual([])
+ expect(live.taskStageMap().get('task-1')).toBe('正在比对已有资料')
+
+ // Transitioning out of stageOnly exposes the final report bubble and clears the stage slot.
+ live.update([{...base,seq:3,text:'最终报告'}])
+ expect(live.taskStageMap().size).toBe(0)
+ expect(live.keys()).toHaveLength(1)
+ expect(live.get(live.keys()[0]!)?.source.text).toBe('最终报告')
 })

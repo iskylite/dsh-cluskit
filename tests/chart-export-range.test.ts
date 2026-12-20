@@ -12,6 +12,7 @@ vi.mock('../packages/plugin-ops-ui/node_modules/@deepseek-ai/dsh-client-ui-primi
   if(typeof children==='string')buttons.set(children,onClick)
   return null
  },DisclosureRow:()=>null,IconChevronDownOutlineRegular:()=>null,
+ IconChevronLeftOutlineRegular:()=>null,IconChevronRightOutlineRegular:()=>null,IconEllipsisOutlineRegular:()=>null,
 }))
 vi.mock('../packages/plugin-ops-ui/client/chart-data.ts',async original=>({
  ...await original<typeof import('../packages/plugin-ops-ui/client/chart-data.ts')>(),saveChartCsv:save,

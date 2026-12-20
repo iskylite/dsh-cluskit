@@ -75,13 +75,13 @@ export interface SubagentManagerOptions {
 
 /**
  * V2 §4.4 Controlled Worker Subagent Manager:
- * - Budget capped at <= 3 subagents per Worker run.
+ * - Budget capped by runtime concurrency setting (default 8, up to 256 per Worker run).
  * - Strict read-only tool subset (subset of parent's read-only tools; zero write tools).
  * - Strict target subset (subset of parent's authorized targets).
  * - Bound to parent abort signal; disposing or aborting parent cancels all live subagents.
  */
 export function createSubagentManager(opts: SubagentManagerOptions) {
-  const maxSubagents = Math.max(1, Math.min(8, opts.maxSubagents ?? 8))
+  const maxSubagents = Math.max(1, Math.min(256, opts.maxSubagents ?? 8))
   const parentTargets = new Set(opts.parentTargets)
   const parentReadOnly = new Set(opts.parentReadOnlyTools)
   const now = opts.now ?? (() => Date.now())

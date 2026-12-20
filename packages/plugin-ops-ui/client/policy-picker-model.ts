@@ -14,10 +14,10 @@ function displayPolicyRef(ref:string|null):string{
 export function describeNextPolicy({active,effectiveNext:next}:PolicyState){
  const pending=active.mode!==next.mode||active.router!==next.router||active.worker!==next.worker||active.eval!==next.eval
  // Match beginPolicyTurn: single-model uses the worker binding for both
- // conversation stages; rule-only uses neither. Skill eval is separate.
+ // conversation stages. Skill eval is separate.
  return {
-  router:next.mode==='deterministic_only'?'不调用模型':displayPolicyRef(next.mode==='single_model'?next.worker:next.router),
-  worker:next.mode==='deterministic_only'?'不调用模型':displayPolicyRef(next.worker),
+  router:displayPolicyRef(next.mode==='single_model'?next.worker:next.router),
+  worker:displayPolicyRef(next.worker),
   evaluation:displayPolicyRef(next.eval),
   stagingNotice:pending?'当前：'+policyLabels[active.mode]+'，下回合生效':null,
   missingDialogueModel:next.mode==='staged_routing'&&(!next.router||!next.worker)||next.mode==='single_model'&&!next.worker,

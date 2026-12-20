@@ -1,0 +1,301 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2200 1900" width="2200" height="1900">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2200" height="1900" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 15 算力基准专项：HPL / HPL-MxP / HPCG / STREAM / GEMM（420px 竖向排布）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">严格对齐 Cluskit2-MCP result_hpl_progress.go + metric_baseline.go + Excel 算力与单机；全部图表在 420px 真实宽度内上下竖向排列（S6）</text>
+
+  <!-- ==================== COL 1 (420px): SINGLE-NODE HPL (1-round vs multi-round + residual mismatch!) ==================== -->
+  <rect x="28" y="88" width="420" height="1430" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="28" y="88" width="420" height="40" rx="12" fill="#F8FAFF"/>
+  <line x1="28" y1="128" x2="448" y2="128" stroke="#DBEAFE"/>
+  <text x="44" y="113" class="sans" font-size="12" font-weight="700" fill="#0F1115">1. 单机 HPL / HPL-MxP</text>
+  <rect x="318" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="347" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="380" y="98" width="54" height="20" rx="4" fill="#EEF4FF" stroke="#93C5FD"/><text x="407" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">⤢ 放大</text>
+
+  <!-- 1A: Single Node × Single Round (NO realtime curve!) -->
+  <text x="44" y="152" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">A. 单节点 · 单轮（running → 完成态）</text>
+  <rect x="42" y="164" width="392" height="118" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="56" y="186" class="mono" font-size="9.5" fill="#1D4ED8">● 运行中 · @p2c0 · hpl-node (4 卡)</text>
+  <rect x="56" y="198" width="364" height="8" rx="4" fill="#E2E8F0"/><rect x="56" y="198" width="210" height="8" rx="4" fill="#2563EB"/>
+  <text x="56" y="224" class="mono" font-size="8.8" fill="#64748B">已耗时 04m 18s · 无逐行实时曲线（仅终值）</text>
+  <line x1="56" y1="236" x2="420" y2="236" stroke="#E2E8F0"/>
+  <text x="56" y="256" class="mono" font-size="9.5" font-weight="700" fill="#15803D">完成后 Rmax: 81.98 TFLOPS (≥80 ✓)</text>
+  <text x="56" y="273" class="mono" font-size="9" fill="#1D4ED8">residual: 1.842e-09 (=== 基准 ✓)</text>
+
+  <!-- 1B: Single Node × Multi Round (Line chart ABOVE + Table BELOW!) -->
+  <text x="44" y="314" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">B. 单节点 · 多轮（含残差不一致告警）</text>
+  <!-- Residual mismatch alert banner! -->
+  <rect x="42" y="326" width="392" height="40" rx="7" fill="#FEF2F2" stroke="#DC2626"/>
+  <text x="54" y="344" class="sans" font-size="9.5" font-weight="700" fill="#991B1B">⚠ 残差不一致告警（R2 与 R1/R3 文本不同）</text>
+  <text x="54" y="359" class="mono" font-size="8.5" fill="#DC2626">R1=1.842e-09 · R2=2.011e-09 · R3=1.842e-09</text>
+
+  <!-- Vertical Chart (top) -->
+  <rect x="42" y="378" width="392" height="214" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="54" y="398" class="sans" font-size="9" font-weight="700" fill="#334155">Y: Rmax (TFLOPS) · X: 轮次</text>
+  <line x1="84" y1="422" x2="416" y2="422" stroke="#E2E8F0"/>
+  <line x1="84" y1="472" x2="416" y2="472" stroke="#E2E8F0"/>
+  <line x1="84" y1="522" x2="416" y2="522" stroke="#CBD5E1"/>
+  <text x="76" y="426" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">84</text>
+  <text x="76" y="476" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">81</text>
+  <text x="76" y="526" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">78</text>
+  <line x1="84" y1="489" x2="416" y2="489" stroke="#DC2626" stroke-dasharray="4 3"/>
+  <text x="412" y="483" text-anchor="end" class="sans" font-size="7.5" fill="#DC2626">基线 80</text>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.2" points="138,456 250,446 362,458"/>
+  <circle cx="138" cy="456" r="4.5" fill="#16A34A"/><text x="138" y="446" text-anchor="middle" class="mono" font-size="8" fill="#15803D">81.9</text>
+  <circle cx="250" cy="446" r="5" fill="#DC2626"/><text x="250" y="436" text-anchor="middle" class="mono" font-size="8" font-weight="700" fill="#DC2626">82.5!</text>
+  <circle cx="362" cy="458" r="4.5" fill="#16A34A"/><text x="362" y="448" text-anchor="middle" class="mono" font-size="8" fill="#15803D">81.8</text>
+  <text x="138" y="542" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">R1</text>
+  <text x="250" y="542" text-anchor="middle" class="mono" font-size="8.5" fill="#DC2626">R2</text>
+  <text x="362" y="542" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">R3</text>
+  <text x="54" y="576" class="mono" font-size="8.2" fill="#475569">hpl-card 均值 ≈ 19.9 TF · hpl-node ≈ 82.0 TF</text>
+
+  <!-- Vertical Table (bottom) -->
+  <rect x="42" y="604" width="392" height="176" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="42" y="604" width="392" height="24" fill="#F1F5F9"/>
+  <text x="54" y="620" class="sans" font-size="8.5" font-weight="700" fill="#475569">轮次</text>
+  <text x="108" y="620" class="sans" font-size="8.5" font-weight="700" fill="#475569">TFLOPS</text>
+  <text x="192" y="620" class="sans" font-size="8.5" font-weight="700" fill="#475569">残差原文</text>
+  <text x="316" y="620" class="sans" font-size="8.5" font-weight="700" fill="#475569">耗时</text>
+  <text x="380" y="620" class="sans" font-size="8.5" font-weight="700" fill="#475569">校验</text>
+  <text x="54" y="650" class="mono" font-size="9" fill="#0F1115">R1</text><text x="108" y="650" class="mono" font-size="9" fill="#15803D">81.9</text><text x="192" y="650" class="mono" font-size="8.8" fill="#1D4ED8">1.842e-09</text><text x="316" y="650" class="mono" font-size="8.5" fill="#475569">7m48s</text><text x="380" y="650" class="sans" font-size="8.5" fill="#15803D">✓</text>
+  <line x1="54" y1="664" x2="420" y2="664" stroke="#F1F5F9"/>
+  <text x="54" y="688" class="mono" font-size="9" font-weight="700" fill="#DC2626">R2</text><text x="108" y="688" class="mono" font-size="9" fill="#15803D">82.5</text><text x="192" y="688" class="mono" font-size="8.8" font-weight="700" fill="#DC2626">2.011e-09</text><text x="316" y="688" class="mono" font-size="8.5" fill="#475569">7m42s</text><text x="380" y="688" class="sans" font-size="8.5" font-weight="700" fill="#DC2626">✗</text>
+  <line x1="54" y1="702" x2="420" y2="702" stroke="#F1F5F9"/>
+  <text x="54" y="726" class="mono" font-size="9" fill="#0F1115">R3</text><text x="108" y="726" class="mono" font-size="9" fill="#15803D">81.8</text><text x="192" y="726" class="mono" font-size="8.8" fill="#1D4ED8">1.842e-09</text><text x="316" y="726" class="mono" font-size="8.5" fill="#475569">7m45s</text><text x="380" y="726" class="sans" font-size="8.5" fill="#15803D">✓</text>
+  <rect x="42" y="746" width="392" height="34" fill="#F8FAFC"/>
+  <text x="54" y="767" class="mono" font-size="8.5" fill="#475569">hplmxp-card ≈ 239.4 TF · hplmxp-node ≈ 1011.7 TF</text>
+
+  <!-- 1C: Separate (-S per card) -->
+  <text x="44" y="812" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">C. 单卡独立模式（-S / hpl-card）</text>
+  <rect x="42" y="824" width="392" height="196" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="54" y="844" class="sans" font-size="9" font-weight="700" fill="#334155">Y: 单卡 Rmax (TFLOPS) · X: 卡号 DCU0–3</text>
+  <line x1="72" y1="900" x2="412" y2="900" stroke="#DC2626" stroke-dasharray="4 3"/>
+  <rect x="92" y="882" width="54" height="96" rx="4" fill="#16A34A"/><text x="119" y="996" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">D0</text><text x="119" y="876" text-anchor="middle" class="mono" font-size="8" fill="#15803D">19.9</text>
+  <rect x="172" y="880" width="54" height="98" rx="4" fill="#16A34A"/><text x="199" y="996" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">D1</text><text x="199" y="874" text-anchor="middle" class="mono" font-size="8" fill="#15803D">20.1</text>
+  <rect x="252" y="916" width="54" height="62" rx="4" fill="#DC2626"/><text x="279" y="996" text-anchor="middle" class="mono" font-size="8.5" fill="#DC2626">D2</text><text x="279" y="910" text-anchor="middle" class="mono" font-size="8" fill="#DC2626">17.8!</text>
+  <rect x="332" y="882" width="54" height="96" rx="4" fill="#16A34A"/><text x="359" y="996" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">D3</text><text x="359" y="876" text-anchor="middle" class="mono" font-size="8" fill="#15803D">20.0</text>
+
+  <!-- ==================== COL 2 (420px): MULTI-NODE SINGLE/MULTI ITEM (x=472..892) ==================== -->
+  <rect x="472" y="88" width="420" height="1430" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="472" y="88" width="420" height="40" rx="12" fill="#F8FAFF"/>
+  <line x1="472" y1="128" x2="892" y2="128" stroke="#DBEAFE"/>
+  <text x="488" y="113" class="sans" font-size="12" font-weight="700" fill="#0F1115">2. 多节点 × 单/多测项</text>
+  <rect x="762" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="791" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="824" y="98" width="54" height="20" rx="4" fill="#EEF4FF" stroke="#93C5FD"/><text x="851" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">⤢ 放大</text>
+
+  <text x="488" y="152" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">A. 多节点 × 单测项（HPL 升序分布）</text>
+  <rect x="486" y="164" width="392" height="236" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="498" y="176" width="38" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="517" y="189" text-anchor="middle" class="mono" font-size="8" fill="#334155">R1</text>
+  <rect x="540" y="176" width="38" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="559" y="189" text-anchor="middle" class="mono" font-size="8" fill="#334155">R2</text>
+  <rect x="582" y="176" width="48" height="20" rx="4" fill="#0F1115"/><text x="606" y="189" text-anchor="middle" class="sans" font-size="8" fill="#FFFFFF">均值</text>
+  <rect x="634" y="176" width="66" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="667" y="189" text-anchor="middle" class="sans" font-size="8" fill="#334155">多轮波动</text>
+
+  <line x1="504" y1="276" x2="862" y2="276" stroke="#DC2626" stroke-dasharray="4 3"/>
+  <text x="858" y="270" text-anchor="end" class="sans" font-size="7.5" fill="#DC2626">基线 80 TF</text>
+  <rect x="514" y="314" width="32" height="58" rx="3" fill="#DC2626"/><text x="530" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#DC2626">p2c3</text>
+  <rect x="556" y="266" width="32" height="106" rx="3" fill="#D97706"/><text x="572" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c7</text>
+  <rect x="598" y="256" width="32" height="116" rx="3" fill="#16A34A"/><text x="614" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c4</text>
+  <rect x="640" y="252" width="32" height="120" rx="3" fill="#16A34A"/><text x="656" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c1</text>
+  <rect x="682" y="248" width="32" height="124" rx="3" fill="#16A34A"/><text x="698" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c2</text>
+  <rect x="724" y="246" width="32" height="126" rx="3" fill="#16A34A"/><text x="740" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c6</text>
+  <rect x="766" y="244" width="32" height="128" rx="3" fill="#16A34A"/><text x="782" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c9</text>
+  <rect x="808" y="242" width="32" height="130" rx="3" fill="#16A34A"/><text x="824" y="386" text-anchor="middle" class="mono" font-size="7.5" fill="#475569">p2c0</text>
+
+  <!-- Vertical Node Table below -->
+  <rect x="486" y="412" width="392" height="138" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="486" y="412" width="392" height="22" fill="#F1F5F9"/>
+  <text x="498" y="427" class="sans" font-size="8.5" font-weight="700" fill="#475569">节点</text>
+  <text x="556" y="427" class="sans" font-size="8.5" font-weight="700" fill="#475569">均值 TF</text>
+  <text x="636" y="427" class="sans" font-size="8.5" font-weight="700" fill="#475569">残差一致</text>
+  <text x="736" y="427" class="sans" font-size="8.5" font-weight="700" fill="#475569">CV</text>
+  <text x="816" y="427" class="sans" font-size="8.5" font-weight="700" fill="#475569">判定</text>
+  <text x="498" y="454" class="mono" font-size="9" font-weight="700" fill="#DC2626">p2c3</text><text x="556" y="454" class="mono" font-size="9" fill="#DC2626">72.4</text><text x="636" y="454" class="sans" font-size="8.5" fill="#DC2626">✗ R2偏移</text><text x="736" y="454" class="mono" font-size="8.5" fill="#DC2626">5.8%</text><text x="816" y="454" class="sans" font-size="8.5" fill="#DC2626">失败</text>
+  <line x1="498" y1="466" x2="866" y2="466" stroke="#F1F5F9"/>
+  <text x="498" y="488" class="mono" font-size="9" fill="#0F1115">p2c0</text><text x="556" y="488" class="mono" font-size="9" fill="#15803D">82.0</text><text x="636" y="488" class="sans" font-size="8.5" fill="#15803D">✓ 一致</text><text x="736" y="488" class="mono" font-size="8.5" fill="#475569">0.4%</text><text x="816" y="488" class="sans" font-size="8.5" fill="#15803D">通过</text>
+  <text x="498" y="534" class="mono" font-size="8.2" fill="#64748B">P50: 81.9 · P95: 82.4 · 最低: 72.4 (p2c3)</text>
+
+  <!-- 2B: Multi Node × Multi Item Heatmap Matrix -->
+  <text x="488" y="582" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">B. 多节点 × 多测项（冻结首列矩阵）</text>
+  <rect x="486" y="594" width="392" height="226" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="486" y="594" width="392" height="26" fill="#F1F5F9"/>
+  <text x="496" y="611" class="sans" font-size="8.5" font-weight="700" fill="#0F1115">节点</text>
+  <text x="576" y="611" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">HPL</text>
+  <text x="668" y="611" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">MxP</text>
+  <text x="760" y="611" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">Triad</text>
+  <text x="840" y="611" text-anchor="middle" class="mono" font-size="8" fill="#1D4ED8">DGEMM</text>
+
+  <text x="496" y="646" class="mono" font-size="9" font-weight="700" fill="#0F1115">p2c0</text>
+  <rect x="536" y="628" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="576" y="645" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">82.0</text>
+  <rect x="628" y="628" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="668" y="645" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">1012</text>
+  <rect x="720" y="628" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="760" y="645" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">1615</text>
+  <rect x="810" y="628" width="58" height="26" rx="4" fill="#DCFCE7"/><text x="839" y="645" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">✓</text>
+
+  <text x="496" y="684" class="mono" font-size="9" font-weight="700" fill="#DC2626">p2c3</text>
+  <rect x="536" y="666" width="80" height="26" rx="4" fill="#FEE2E2" stroke="#DC2626"/><text x="576" y="683" text-anchor="middle" class="mono" font-size="8.2" font-weight="700" fill="#DC2626">72.4!</text>
+  <rect x="628" y="666" width="80" height="26" rx="4" fill="#FEF3C7"/><text x="668" y="683" text-anchor="middle" class="mono" font-size="8.2" fill="#B45309">968</text>
+  <rect x="720" y="666" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="760" y="683" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">1590</text>
+  <rect x="810" y="666" width="58" height="26" rx="4" fill="#DCFCE7"/><text x="839" y="683" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">✓</text>
+
+  <text x="496" y="722" class="mono" font-size="9" fill="#0F1115">p2c7</text>
+  <rect x="536" y="704" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="576" y="721" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">81.2</text>
+  <rect x="628" y="704" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="668" y="721" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">1004</text>
+  <rect x="720" y="704" width="80" height="26" rx="4" fill="#DCFCE7"/><text x="760" y="721" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">1608</text>
+  <rect x="810" y="704" width="58" height="26" rx="4" fill="#DCFCE7"/><text x="839" y="721" text-anchor="middle" class="mono" font-size="8.2" fill="#15803D">✓</text>
+  <rect x="536" y="794" width="330" height="5" rx="2.5" fill="#F1F5F9"/><rect x="540" y="794" width="160" height="5" rx="2.5" fill="#94A3B8"/>
+
+  <!-- 2C: Single Node × Multi Item Normalized Bar -->
+  <text x="488" y="852" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">C. 单节点 × 多测项（归一化达成率）</text>
+  <rect x="486" y="864" width="392" height="156" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <line x1="766" y1="880" x2="766" y2="996" stroke="#DC2626" stroke-dasharray="4 3"/>
+  <text x="498" y="900" class="mono" font-size="8.5" fill="#0F1115">HPL_node</text><rect x="568" y="888" width="204" height="14" rx="3" fill="#16A34A"/><text x="778" y="899" class="mono" font-size="8" fill="#15803D">102%</text>
+  <text x="498" y="930" class="mono" font-size="8.5" fill="#0F1115">MxP_node</text><rect x="568" y="918" width="210" height="14" rx="3" fill="#16A34A"/><text x="784" y="929" class="mono" font-size="8" fill="#15803D">105%</text>
+  <text x="498" y="960" class="mono" font-size="8.5" fill="#0F1115">STREAM</text><rect x="568" y="948" width="202" height="14" rx="3" fill="#16A34A"/><text x="776" y="959" class="mono" font-size="8" fill="#15803D">101%</text>
+  <text x="498" y="990" class="mono" font-size="8.5" fill="#DC2626">ROCm_D2D</text><rect x="568" y="978" width="160" height="14" rx="3" fill="#DC2626"/><text x="734" y="989" class="mono" font-size="8" fill="#DC2626">82%</text>
+
+  <!-- ==================== COL 3 (420px): STREAM & GEMM (x=916..1336) ==================== -->
+  <rect x="916" y="88" width="420" height="1430" rx="12" fill="#FFFFFF" stroke="#CBD5E1" filter="url(#cardShadow)"/>
+  <rect x="916" y="88" width="420" height="40" rx="12" fill="#F8FAFF"/>
+  <line x1="916" y1="128" x2="1336" y2="128" stroke="#DBEAFE"/>
+  <text x="932" y="113" class="sans" font-size="12" font-weight="700" fill="#0F1115">3. STREAM &amp; GEMM/DGEMM</text>
+  <rect x="1206" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1235" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="1268" y="98" width="54" height="20" rx="4" fill="#EEF4FF" stroke="#93C5FD"/><text x="1295" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">⤢ 放大</text>
+
+  <text x="932" y="152" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">DCU STREAM 独立算子带宽（GB/s）</text>
+  <rect x="930" y="164" width="392" height="220" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="942" y="186" class="sans" font-size="8.5" fill="#475569">Y: 带宽 (GB/s) · X: Copy / Mul / Add / Triad / Dot</text>
+  <rect x="954" y="218" width="46" height="128" rx="4" fill="#2563EB"/><text x="977" y="362" text-anchor="middle" class="mono" font-size="8" fill="#334155">Copy</text><text x="977" y="212" text-anchor="middle" class="mono" font-size="7.5" fill="#1D4ED8">1564</text>
+  <rect x="1024" y="216" width="46" height="130" rx="4" fill="#2563EB"/><text x="1047" y="362" text-anchor="middle" class="mono" font-size="8" fill="#334155">Mul</text><text x="1047" y="210" text-anchor="middle" class="mono" font-size="7.5" fill="#1D4ED8">1572</text>
+  <rect x="1094" y="208" width="46" height="138" rx="4" fill="#16A34A"/><text x="1117" y="362" text-anchor="middle" class="mono" font-size="8" fill="#334155">Add</text><text x="1117" y="202" text-anchor="middle" class="mono" font-size="7.5" fill="#15803D">1614</text>
+  <rect x="1164" y="208" width="46" height="138" rx="4" fill="#16A34A"/><text x="1187" y="362" text-anchor="middle" class="mono" font-size="8" fill="#334155">Triad</text><text x="1187" y="202" text-anchor="middle" class="mono" font-size="7.5" fill="#15803D">1615</text>
+  <rect x="1234" y="236" width="46" height="110" rx="4" fill="#7C3AED"/><text x="1257" y="362" text-anchor="middle" class="mono" font-size="8" fill="#334155">Dot</text><text x="1257" y="230" text-anchor="middle" class="mono" font-size="7.5" fill="#5B21B6">1450</text>
+
+  <rect x="930" y="396" width="392" height="170" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="930" y="396" width="392" height="22" fill="#F1F5F9"/>
+  <text x="942" y="411" class="sans" font-size="8.5" font-weight="700" fill="#475569">算子</text><text x="1028" y="411" class="sans" font-size="8.5" font-weight="700" fill="#475569">均值 GB/s</text><text x="1142" y="411" class="sans" font-size="8.5" font-weight="700" fill="#475569">样本</text><text x="1238" y="411" class="sans" font-size="8.5" font-weight="700" fill="#475569">多轮波动</text>
+  <text x="942" y="438" class="mono" font-size="9" fill="#0F1115">Copy</text><text x="1028" y="438" class="mono" font-size="9" fill="#15803D">1563.9</text><text x="1142" y="438" class="mono" font-size="9" fill="#475569">40 卡</text><text x="1238" y="438" class="mono" font-size="9" fill="#475569">±0.4%</text>
+  <text x="942" y="464" class="mono" font-size="9" fill="#0F1115">Mul</text><text x="1028" y="464" class="mono" font-size="9" fill="#15803D">1572.0</text><text x="1142" y="464" class="mono" font-size="9" fill="#475569">40 卡</text><text x="1238" y="464" class="mono" font-size="9" fill="#475569">±0.3%</text>
+  <text x="942" y="490" class="mono" font-size="9" fill="#0F1115">Add</text><text x="1028" y="490" class="mono" font-size="9" fill="#15803D">1614.4</text><text x="1142" y="490" class="mono" font-size="9" fill="#475569">40 卡</text><text x="1238" y="490" class="mono" font-size="9" fill="#475569">±0.3%</text>
+  <text x="942" y="516" class="mono" font-size="9" fill="#0F1115">Triad</text><text x="1028" y="516" class="mono" font-size="9" fill="#15803D">1614.6</text><text x="1142" y="516" class="mono" font-size="9" fill="#475569">40 卡</text><text x="1238" y="516" class="mono" font-size="9" fill="#475569">±0.2%</text>
+  <text x="942" y="542" class="mono" font-size="9" fill="#0F1115">Dot</text><text x="1028" y="542" class="mono" font-size="9" fill="#15803D">1450.1</text><text x="1142" y="542" class="mono" font-size="9" fill="#475569">40 卡</text><text x="1238" y="542" class="mono" font-size="9" fill="#475569">±0.5%</text>
+
+  <text x="932" y="600" class="sans" font-size="10.5" font-weight="700" fill="#0F1115">GEMM / DGEMM 七精度（TFLOPS）</text>
+  <rect x="930" y="612" width="392" height="220" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="930" y="612" width="392" height="22" fill="#F1F5F9"/>
+  <text x="942" y="627" class="sans" font-size="8.5" font-weight="700" fill="#475569">精度</text><text x="1042" y="627" class="sans" font-size="8.5" font-weight="700" fill="#475569">实测均值</text><text x="1152" y="627" class="sans" font-size="8.5" font-weight="700" fill="#475569">轮次</text><text x="1248" y="627" class="sans" font-size="8.5" font-weight="700" fill="#475569">判定</text>
+  <text x="942" y="656" class="mono" font-size="9" fill="#0F1115">FP64 (dgemm)</text><text x="1042" y="656" class="mono" font-size="9" fill="#15803D">26.4 TF</text><text x="1152" y="656" class="mono" font-size="8.5" fill="#475569">10/50</text><text x="1248" y="656" class="sans" font-size="8.5" fill="#15803D">✓</text>
+  <line x1="942" y1="670" x2="1310" y2="670" stroke="#F1F5F9"/>
+  <text x="942" y="694" class="mono" font-size="9" fill="#0F1115">FP32 / TF32</text><text x="1042" y="694" class="mono" font-size="9" fill="#15803D">52.8 / 210 TF</text><text x="1152" y="694" class="mono" font-size="8.5" fill="#475569">10/50</text><text x="1248" y="694" class="sans" font-size="8.5" fill="#15803D">✓</text>
+  <line x1="942" y1="708" x2="1310" y2="708" stroke="#F1F5F9"/>
+  <text x="942" y="732" class="mono" font-size="9" fill="#0F1115">BF16 / FP16</text><text x="1042" y="732" class="mono" font-size="9" fill="#15803D">412 / 428 TF</text><text x="1152" y="732" class="mono" font-size="8.5" fill="#475569">10/50</text><text x="1248" y="732" class="sans" font-size="8.5" fill="#15803D">✓</text>
+  <line x1="942" y1="746" x2="1310" y2="746" stroke="#F1F5F9"/>
+  <text x="942" y="770" class="mono" font-size="9" fill="#0F1115">FP8 / INT8</text><text x="1042" y="770" class="mono" font-size="9" fill="#15803D">824 / 836 TOPS</text><text x="1152" y="770" class="mono" font-size="8.5" fill="#475569">10/50</text><text x="1248" y="770" class="sans" font-size="8.5" fill="#15803D">✓</text>
+
+  <!-- ==================== COL 4 (420px): ONLINE MP HPL REAL-TIME STREAM (x=1360..1780) ==================== -->
+  <rect x="1360" y="88" width="420" height="1430" rx="12" fill="#FFFFFF" stroke="#60A5FA" stroke-width="1.3" filter="url(#cardShadow)"/>
+  <rect x="1360" y="88" width="420" height="40" rx="12" fill="#EEF4FF"/>
+  <line x1="1360" y1="128" x2="1780" y2="128" stroke="#BFDBFE"/>
+  <text x="1376" y="113" class="sans" font-size="12" font-weight="700" fill="#1D4ED8">4. 联机 MP HPL / MxP / HPCG</text>
+  <rect x="1650" y="98" width="58" height="20" rx="4" fill="#FFFFFF" stroke="#CBD5E1"/><text x="1679" y="111" text-anchor="middle" class="sans" font-size="8.2" fill="#334155">原始日志</text>
+  <rect x="1712" y="98" width="54" height="20" rx="4" fill="#FFFFFF" stroke="#93C5FD"/><text x="1739" y="111" text-anchor="middle" class="sans" font-size="8.5" fill="#1D4ED8">⤢ 放大</text>
+
+  <!-- Real-time HPL progress curve (ONLY MP!) -->
+  <rect x="1374" y="142" width="392" height="218" rx="8" fill="#F8FAFC" stroke="#93C5FD"/>
+  <text x="1386" y="162" class="sans" font-size="9" font-weight="700" fill="#1D4ED8">● 实时进度曲线（CLUSKIT_HPL_PROGRESS）</text>
+  <text x="1386" y="178" class="mono" font-size="8" fill="#475569">Y: Gflop/s · X: fraction %（单组 10 节点 · 无 MMP）</text>
+  <line x1="1418" y1="204" x2="1748" y2="204" stroke="#E2E8F0"/>
+  <line x1="1418" y1="254" x2="1748" y2="254" stroke="#E2E8F0"/>
+  <line x1="1418" y1="304" x2="1748" y2="304" stroke="#CBD5E1"/>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.4" points="1418,224 1474,218 1530,226 1586,232 1642,229"/>
+  <circle cx="1642" cy="229" r="4.5" fill="#2563EB"/>
+  <text x="1418" y="322" class="mono" font-size="8" fill="#64748B">0%</text>
+  <text x="1583" y="322" text-anchor="middle" class="mono" font-size="8" fill="#64748B">50%</text>
+  <text x="1748" y="322" text-anchor="end" class="mono" font-size="8" fill="#64748B">100%</text>
+  <text x="1386" y="346" class="mono" font-size="8.5" fill="#1D4ED8">step=142 · fraction=68.4% · 812.6 TF</text>
+
+  <!-- Multi-round summary below -->
+  <rect x="1374" y="374" width="392" height="176" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1386" y="396" class="sans" font-size="9.5" font-weight="700" fill="#0F1115">多轮结果与残差一致校验（R1/R2）</text>
+  <rect x="1414" y="424" width="84" height="86" rx="4" fill="#2563EB"/><text x="1456" y="418" text-anchor="middle" class="mono" font-size="8.5" fill="#1D4ED8">808 TF</text><text x="1456" y="528" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">R1 ✓</text>
+  <rect x="1548" y="418" width="84" height="92" rx="4" fill="#2563EB"/><text x="1590" y="412" text-anchor="middle" class="mono" font-size="8.5" fill="#1D4ED8">814 TF</text><text x="1590" y="528" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">R2 (中)</text>
+  <line x1="1386" y1="444" x2="1752" y2="444" stroke="#DC2626" stroke-dasharray="4 3"/>
+
+  <!-- task_stream console below -->
+  <rect x="1374" y="564" width="392" height="186" rx="8" fill="#0F172A"/>
+  <text x="1388" y="586" class="mono" font-size="9" font-weight="700" fill="#E2E8F0">▾ task_stream 实时日志（自动滚底）</text>
+  <text x="1388" y="610" class="mono" font-size="8.2" fill="#94A3B8">step=140 col=17920 fraction=67.8% Gflops=811.4</text>
+  <text x="1388" y="630" class="mono" font-size="8.2" fill="#86EFAC">step=142 col=18176 fraction=68.4% Gflops=812.6</text>
+  <text x="1388" y="650" class="mono" font-size="8.2" fill="#60A5FA">[HPCG 仅转发原始字节流，不产生推测进度曲线]</text>
+
+  <!-- ==================== EXTERNAL CALLOUT PANEL (x=1804..2172) ==================== -->
+  <rect x="1804" y="88" width="368" height="1430" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1822" y="118" class="sans" font-size="11.5" font-weight="700" fill="#92400E">原型外标注（S3 / S7）</text>
+  <text x="1822" y="152" class="sans" font-size="9.5" font-weight="700" fill="#78350F">1. 为什么单机 HPL 没有实时曲线？</text>
+  <text x="1822" y="172" class="sans" font-size="9" fill="#78350F">源码 result_hpl_progress.go 明确注释：</text>
+  <text x="1822" y="190" class="sans" font-size="9" fill="#78350F">逐行进度帧 CLUSKIT_HPL_PROGRESS 仅</text>
+  <text x="1822" y="208" class="sans" font-size="9" fill="#78350F">联机 MP 路径触发，纯单机 standalone</text>
+  <text x="1822" y="226" class="sans" font-size="9" fill="#78350F">不推送逐行进度（避免伪造曲线）。</text>
+
+  <text x="1822" y="266" class="sans" font-size="9.5" font-weight="700" fill="#78350F">2. 残差文本严格相等（建议 12）</text>
+  <text x="1822" y="286" class="sans" font-size="9" fill="#78350F">同一节点/参数多轮 HPL 残差原文必须</text>
+  <text x="1822" y="304" class="sans" font-size="9" fill="#78350F">完全一致；如 R2 出现偏移立即置顶红条</text>
+  <text x="1822" y="322" class="sans" font-size="9" fill="#78350F">告警并标红该轮（对齐 metric_baseline.go）。</text>
+
+  <text x="1822" y="362" class="sans" font-size="9.5" font-weight="700" fill="#78350F">3. HPCG 与多组联机边界</text>
+  <text x="1822" y="382" class="sans" font-size="9" fill="#78350F">• HPCG 仅转发原始字节流到日志窗。</text>
+  <text x="1822" y="400" class="sans" font-size="9" fill="#78350F">• MCP 已移除 group_size / MMP，</text>
+  <text x="1822" y="418" class="sans" font-size="9" fill="#78350F">  多组联机由 AI 拆组并行发起多个</text>
+  <text x="1822" y="436" class="sans" font-size="9" fill="#78350F">  独立 task_id 的 MP 卡片。</text>
+
+  <text x="1822" y="476" class="sans" font-size="9.5" font-weight="700" fill="#78350F">4. 横纵轴与单位严格对齐</text>
+  <text x="1822" y="496" class="mono" font-size="8.5" fill="#78350F">HPL / MxP: TFLOPS + residual</text>
+  <text x="1822" y="514" class="mono" font-size="8.5" fill="#78350F">STREAM:    GB/s (Copy/Mul/Add/</text>
+  <text x="1822" y="530" class="mono" font-size="8.5" fill="#78350F">           Triad/Dot, CPU含Scale)</text>
+  <text x="1822" y="548" class="mono" font-size="8.5" fill="#78350F">GEMM:      TFLOPS / TOPS</text>
+
+  <text x="1822" y="592" class="mono" font-size="9" fill="#1D4ED8">关联 → 10 ④ Slot</text>
+  <text x="1822" y="612" class="mono" font-size="9" fill="#1D4ED8">预演 → 06 3A / 3B</text>
+  <text x="1822" y="632" class="mono" font-size="9" fill="#1D4ED8">RCCL → 16</text>
+
+  <!-- ==================== SHARED RAW LOG VIEWER WIREFRAME (y=1544..1872, referenced by 15/06/07/08) ==================== -->
+  <rect x="28" y="1544" width="2144" height="328" rx="14" fill="#0F172A" stroke="#334155" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="28" y="1544" width="2144" height="48" rx="14" fill="#1E293B"/>
+  <line x1="28" y1="1592" x2="2172" y2="1592" stroke="#334155"/>
+  <text x="48" y="1573" class="sans" font-size="13" font-weight="700" fill="#F8FAFC">原始日志查看器（RawLogViewer · 浮窗/抽屉 · 15/06/07/08 通用）</text>
+  <text x="530" y="1573" class="mono" font-size="10" fill="#93C5FD">nodes/p2c0/hpl-node-r2.run.log</text>
+
+  <!-- Right-aligned toolbar controls -->
+  <rect x="1150" y="1555" width="124" height="26" rx="5" fill="#0F172A" stroke="#475569"/><text x="1212" y="1572" text-anchor="middle" class="mono" font-size="9" fill="#E2E8F0">节点: p2c0 ▾</text>
+  <rect x="1282" y="1555" width="98" height="26" rx="5" fill="#0F172A" stroke="#475569"/><text x="1331" y="1572" text-anchor="middle" class="mono" font-size="9" fill="#E2E8F0">轮次: R2 ▾</text>
+  <rect x="1388" y="1555" width="206" height="26" rx="5" fill="#0F172A" stroke="#475569"/><text x="1400" y="1572" class="sans" font-size="9" fill="#94A3B8">搜索关键词 / 正则…</text>
+  <rect x="1602" y="1555" width="76" height="26" rx="5" fill="#0F172A" stroke="#475569"/><text x="1640" y="1572" text-anchor="middle" class="sans" font-size="8.8" fill="#CBD5E1">☐ 换行</text>
+  <rect x="1686" y="1555" width="84" height="26" rx="5" fill="#0F172A" stroke="#475569"/><text x="1728" y="1572" text-anchor="middle" class="sans" font-size="8.8" fill="#FCA5A5">☐ 仅看错</text>
+  <rect x="1778" y="1555" width="66" height="26" rx="5" fill="#334155"/><text x="1811" y="1572" text-anchor="middle" class="sans" font-size="8.8" fill="#F8FAFC">复制</text>
+  <rect x="1852" y="1555" width="108" height="26" rx="5" fill="#2563EB"/><text x="1906" y="1572" text-anchor="middle" class="sans" font-size="8.8" font-weight="600" fill="#FFFFFF">下载 run.log</text>
+  <rect x="1968" y="1555" width="184" height="26" rx="5" fill="#1E293B" stroke="#475569"/><text x="2060" y="1572" text-anchor="middle" class="sans" font-size="8.8" fill="#CBD5E1">切换: 对端 / 算例 / 阶段 ▾</text>
+
+  <!-- Log body with line numbers -->
+  <text x="48" y="1622" class="mono" font-size="10" fill="#64748B">0411</text><text x="96" y="1622" class="mono" font-size="10" fill="#CBD5E1">T/V                N    NB     P     Q               Time                 Gflops</text>
+  <text x="48" y="1644" class="mono" font-size="10" fill="#64748B">0412</text><text x="96" y="1644" class="mono" font-size="10" fill="#475569">--------------------------------------------------------------------------------</text>
+  <text x="48" y="1666" class="mono" font-size="10" fill="#64748B">0413</text><text x="96" y="1666" class="mono" font-size="10" fill="#86EFAC">WR00L2L2      184320   256     2     2             462.14             8.2512e+04</text>
+  <text x="48" y="1688" class="mono" font-size="10" fill="#64748B">0414</text><text x="96" y="1688" class="mono" font-size="10" fill="#475569">--------------------------------------------------------------------------------</text>
+  <text x="48" y="1710" class="mono" font-size="10" fill="#64748B">0415</text><text x="96" y="1710" class="mono" font-size="10" fill="#CBD5E1">||Ax-b||_oo/(eps*(||A||_oo*||x||_oo+||b||_oo)*N)=   </text><rect x="520" y="1696" width="110" height="19" rx="3" fill="#7F1D1D"/><text x="526" y="1710" class="mono" font-size="10" font-weight="700" fill="#FCA5A5">2.011e-09</text><text x="640" y="1710" class="mono" font-size="10" fill="#FDE68A">  ...... PASSED (但与 R1=1.842e-09 文本不一致)</text>
+  <text x="48" y="1732" class="mono" font-size="10" fill="#64748B">0416</text><text x="96" y="1732" class="mono" font-size="10" fill="#94A3B8">[cluskit] archived raw log: /var/lib/cluskit/bench/tasks/t_0012/nodes/p2c0/run.log</text>
+  <text x="48" y="1754" class="mono" font-size="10" fill="#64748B">0417</text><text x="96" y="1754" class="mono" font-size="10" fill="#60A5FA">[info] 对应 Cluskit2-MCP: bench_raw_log.go / result_raw_logs.go / runc supervisor nodes/*/run.log</text>
+
+  <!-- Subtle dark scrollbar -->
+  <rect x="2152" y="1604" width="6" height="218" rx="3" fill="#1E293B"/><rect x="2152" y="1648" width="6" height="72" rx="3" fill="#475569"/>
+
+  <!-- Footer bar -->
+  <line x1="28" y1="1834" x2="2172" y2="1834" stroke="#334155"/>
+  <text x="48" y="1858" class="mono" font-size="9.5" fill="#94A3B8">总计 418 行 · 32.4 KB · UTF-8 · 只读归档</text>
+  <text x="2152" y="1858" text-anchor="end" class="sans" font-size="9" fill="#93C5FD">提示：16 (RCCL) · 17 (OSU/IBPerf/HSL/ROCm) · 18 (runc) 的 [原始日志] 按钮均统一唤起本查看器</text>
+</svg>

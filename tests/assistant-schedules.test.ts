@@ -238,7 +238,7 @@ it.each([false,true])('keeps a deterministic resume from blocking other tasks in
  f.schedules.publish({...cfg,scheduleId:'unowned',requestKey:'unowned'})
  const a=f.newTask().taskId
  f.store.writeTx(d=>TaskControl.controlIn(d,a,'pause',1,'暂停 A',t-1000))
- f.store.writeTx(d=>stagePolicy(d,sessionId,'deterministic_only',1,t-999))
+ f.store.writeTx(d=>d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('cluskit-assistant-pending','无模型','staged_routing',NULL,NULL,0,2,?)").run(t-999))
  f.at(t-998)
  f.store.writeTx(d=>TaskControl.controlIn(d,a,'run',2,'仅确定性，不允许模型',t-998))
  const resume=()=>f.rows('task_runs').find(r=>r.cause_kind==='control_resume')
@@ -247,7 +247,11 @@ it.each([false,true])('keeps a deterministic resume from blocking other tasks in
  expect(resume()).toMatchObject({state:'queued',model_ref:null,policy_revision:2})
  expect(f.rows('run_assignments')).toHaveLength(0)
 
- f.store.writeTx(d=>stagePolicy(d,sessionId,'single_model',2,t-500))
+ f.store.writeTx(d=>{
+  const orig=d.prepare('SELECT worker_model_ref FROM model_routing_policies WHERE is_active_assistant=1').get()?.worker_model_ref??null
+  stagePolicy(d,sessionId,'single_model',2,t-500)
+  d.prepare("UPDATE model_routing_policies SET worker_model_ref=? WHERE policy_id='cluskit-assistant-pending'").run(orig)
+ })
  f.store.writeTx(d=>beginRouterPolicyIn(d,sessionId,3,t-400))
  function accept(id:string){
   const input=f.inbox.admit({sessionId,clientMessageId:id,content:id})

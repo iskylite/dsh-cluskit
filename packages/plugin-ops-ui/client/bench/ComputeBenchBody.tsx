@@ -1,0 +1,131 @@
+import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {useState} from 'react'
+import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
+import './bench-views.css'
+
+export interface HplRoundRow {
+ round:number
+ node:string
+ gflops:number
+ residualText:string
+ passed:boolean
+}
+
+export interface HplProgressPoint {
+ fractionPct:number
+ gflops:number
+}
+
+export interface StreamOpRow {
+ operator:'Copy'|'Scale'|'Add'|'Triad'|'Fill'
+ bwGBs:number
+ baseline?:number
+ passed:boolean
+}
+
+export interface GemmPrecisionRow {
+ precision:'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8'
+ tflops:number
+ baseline?:number
+ passed:boolean
+}
+
+export interface ComputeBenchBodyProps {
+ hplSingle?:{finalGflops:number;unit:string;cardArg?:string;rounds:readonly HplRoundRow[]}
+ hplMp?:{groupLabel:string;progress:readonly HplProgressPoint[];streamStatus?:string;finalGflops?:number}
+ streamOps?:readonly StreamOpRow[]
+ gemmRows?:readonly GemmPrecisionRow[]
+ rawLogs?:readonly RawLogSource[]
+}
+
+/**
+ * ComputeBenchBody (UI_V2/15):
+ * - Single-node HPL final score + multi-round strict residual equality warning + single-card -S
+ * - STREAM 5 operators (Copy/Scale/Add/Triad/Fill)
+ * - GEMM 7 precisions (FP64/FP32/TF32/FP16/BF16/FP8/INT8)
+ * - Online MP HPL real-time CLUSKIT_HPL_PROGRESS bar curve + task_stream status (no removed MMP/group_size)
+ */
+export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}:ComputeBenchBodyProps){
+ const [tab,setTab]=useState<'hpl'|'stream'|'gemm'|'mp'>(hplMp?'mp':'hpl')
+ const logBtn=<RawLogButton sources={rawLogs} title="算力基准原始日志（run.log）"/>
+
+ // Check strict residual string equality across rounds
+ const residualEqualWarning=(()=>{
+  if(!hplSingle||hplSingle.rounds.length<2)return false
+  const first=hplSingle.rounds[0]!.residualText
+  return hplSingle.rounds.every(r=>r.residualText===first)
+ })()
+
+ const maxMp=Math.max(1,...(hplMp?.progress.map(p=>p.gflops)??[1]))
+
+ return <div className="ck-bb-stack" data-testid="compute-bench-body">
+  <SegmentedTabs size="sm" label="算力基准视图" value={tab} onChange={v=>setTab(v as typeof tab)} items={[
+   {id:'ck-tab-'+String('hpl'),value:'hpl',label:'HPL 单机',panelId:'ck-panel-'+String('hpl')},
+   {id:'ck-tab-'+String('mp'),value:'mp',label:'HPL 联机',panelId:'ck-panel-'+String('mp')},
+   {id:'ck-tab-'+String('stream'),value:'stream',label:'STREAM (5)',panelId:'ck-panel-'+String('stream')},
+   {id:'ck-tab-'+String('gemm'),value:'gemm',label:'GEMM (7)',panelId:'ck-panel-'+String('gemm')},
+  ]}/>
+  {tab==='hpl'&&<DomainCardFrame title="单机 HPL 基准" subtitle={hplSingle?.cardArg?`参数 ${hplSingle.cardArg}`:undefined} headerActions={logBtn} testId="compute-hpl-card">
+   {!hplSingle?<div className="ck-db-empty">暂无单机 HPL 数据</div>:<>
+    <div className="ck-db-kv-row">
+     <span>终值算力</span>
+     <strong className="mono">{hplSingle.finalGflops.toFixed(2)} {hplSingle.unit}</strong>
+    </div>
+    {residualEqualWarning&&<div className="ck-bb-warn-box" role="alert">
+     ⚠ 检测到多轮残差文本严格相等（可能存在缓存复用或参数未变化），建议查看原始日志核验。
+    </div>}
+    <table className="ck-db-table">
+     <thead><tr><th>轮次 / 节点</th><th>算力</th><th>残差文本</th><th>结果</th></tr></thead>
+     <tbody>{hplSingle.rounds.map(r=><tr key={`${r.node}-${r.round}`}>
+      <td className="mono">R{r.round} · {r.node}</td>
+      <td className="mono">{r.gflops.toFixed(1)}</td>
+      <td className="mono ck-db-small">{r.residualText}</td>
+      <td><DshTag tone={r.passed?'success':'danger'}>{r.passed?'通过':'异常'}</DshTag></td>
+     </tr>)}</tbody>
+    </table>
+   </>}
+  </DomainCardFrame>}
+  {tab==='mp'&&<DomainCardFrame title="联机 MP HPL 实时进度" subtitle={hplMp?.groupLabel} headerActions={logBtn} testId="compute-mp-card">
+   {!hplMp?<div className="ck-db-empty">暂无联机 MP HPL 数据</div>:<>
+    <div className="ck-db-kv-row">
+     <span>task_stream</span>
+     <DshTag tone="info">{hplMp.streamStatus??'已同步'}</DshTag>
+    </div>
+    {hplMp.finalGflops!==undefined&&<div className="ck-db-kv-row">
+     <span>联机终值</span>
+     <strong className="mono">{hplMp.finalGflops.toFixed(2)} Gflop/s</strong>
+    </div>}
+    <div className="ck-bb-progress-list" aria-label="CLUSKIT_HPL_PROGRESS 进度曲线">
+     {hplMp.progress.map(p=><div key={p.fractionPct} className="ck-bb-progress-row">
+      <span className="mono">{p.fractionPct}%</span>
+      <div className="ck-db-bar-track"><div className="ck-db-bar-fill" style={{width:`${Math.max(3,Math.round(p.gflops/maxMp*100))}%`}}/></div>
+      <span className="mono">{p.gflops.toFixed(0)}</span>
+     </div>)}
+    </div>
+   </>}
+  </DomainCardFrame>}
+  {tab==='stream'&&<DomainCardFrame title="STREAM 内存带宽（5 算子）" headerActions={logBtn} testId="compute-stream-card">
+   {!streamOps?.length?<div className="ck-db-empty">暂无 STREAM 数据</div>:<table className="ck-db-table">
+    <thead><tr><th>算子</th><th>实测 (GB/s)</th><th>基线</th><th>结果</th></tr></thead>
+    <tbody>{streamOps.map(s=><tr key={s.operator}>
+     <td className="mono">{s.operator}</td>
+     <td className="mono">{s.bwGBs.toFixed(1)}</td>
+     <td className="mono ck-td-muted">{s.baseline!==undefined?s.baseline.toFixed(1):'—'}</td>
+     <td><DshTag tone={s.passed?'success':'warning'}>{s.passed?'达标':'偏低'}</DshTag></td>
+    </tr>)}</tbody>
+   </table>}
+  </DomainCardFrame>}
+  {tab==='gemm'&&<DomainCardFrame title="GEMM 算力（7 精度）" headerActions={logBtn} testId="compute-gemm-card">
+   {!gemmRows?.length?<div className="ck-db-empty">暂无 GEMM 数据</div>:<table className="ck-db-table">
+    <thead><tr><th>精度</th><th>实测 (TFLOPS)</th><th>基线</th><th>结果</th></tr></thead>
+    <tbody>{gemmRows.map(g=><tr key={g.precision}>
+     <td className="mono">{g.precision}</td>
+     <td className="mono">{g.tflops.toFixed(1)}</td>
+     <td className="mono ck-td-muted">{g.baseline!==undefined?g.baseline.toFixed(1):'—'}</td>
+     <td><DshTag tone={g.passed?'success':'warning'}>{g.passed?'达标':'偏低'}</DshTag></td>
+    </tr>)}</tbody>
+   </table>}
+  </DomainCardFrame>}
+ </div>
+}

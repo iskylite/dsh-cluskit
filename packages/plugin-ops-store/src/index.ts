@@ -10,7 +10,7 @@ import { restore, releaseQuarantine, type RecoveryApproval } from './restore.ts'
 import { parseResetScopesArg, resetPluginData } from './reset.ts'
 import { OpsDatabase } from './db.ts'
 import { AssistantInbox } from './assistant-inbox.ts'
-import {TaskRuntime,reportMessageId,taskMessageIn} from './task-runs.ts'
+import {TaskRuntime,reportMessageId,taskMessageIn,MAX_RUNTIME_CONCURRENCY,defaultCpuConcurrency} from './task-runs.ts'
 import {TaskFlowStore} from './task-flows.ts'
 import {acquireRuntimeOwner} from './runtime-owner.ts'
 import {startRuntimeHealth} from './runtime-health.ts'
@@ -19,7 +19,9 @@ import {RouterContext,querySnapshotReply} from './router-context.ts'
 import {configurationQueryReply,type ConfigurationVerdictReader} from './configuration-query.ts'
 import {discoveryQueryReply,localReceiptKey} from './discovery-hint.ts'
 export {discoveryQueryReply,localReceiptKey,receiptOnly,discoveryHint,discoveryCounts,discoveryReference,type DockDiscovery,type DockDiscoveryCounts} from './discovery-hint.ts'
-export {discoveryScope,draftDescription} from './discovery-drafts.ts'
+export {discoveryScope,resolveDiscoveryScope,draftDescription} from './discovery-drafts.ts'
+export * from './limits.ts'
+export * from './nodeset.ts'
 import {ActionAuthority} from './action-authority.ts'
 import {AssistantIdentity,assistantObjectScopeSql} from './assistant-identity.ts'
 import {AssistantSchedules,startAssistantSchedules} from './assistant-schedules.ts'
@@ -34,7 +36,7 @@ export {assertArtifactOriginIn,reportArtifactId} from './artifact-origin.ts'
 export { AssistantEntryError } from './assistant-inbox.ts'
 export { AssistantInbox }
 export {validateAssistantFragments,inlineAnswerQuestions,isIndependentNewGoal,type AssistantFragment,type AssistantIntentDecision,type ChatJob} from './assistant-inbox.ts'
-export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn}
+export {TaskRuntime,acquireRuntimeOwner,reportMessageId,taskMessageIn,MAX_RUNTIME_CONCURRENCY,defaultCpuConcurrency}
 export {TaskFlowStore,type TaskFlowPattern,type TaskFlowStatus,type TaskFlowNodeKind,type TaskFlowDomain,type TaskFlowJoinPolicy,type TaskFlowNodeStatus,type TaskFlowEdgeKind,type ConditionExpr,type TargetOutcome,type TaskFlowNodeInput,type TaskFlowEdgeInput,type CreateTaskFlowInput,type TaskFlowNodeRecord,type TaskFlowEdgeRecord,type TaskFlowView} from './task-flows.ts'
 export {taskCompletionPolicy,type CompletionPolicy} from './task-runs.ts'
 export {deriveTaskDisplayState,reconcileGhostWaitingStateIn,type TaskDomain,type UnifiedDisplayStatus,type DisplayTone,type PendingActionDescriptor,type WatchdogAlertView,type TaskDiagnosticView,type TaskDisplayState} from './task-display-state.ts'
@@ -73,6 +75,7 @@ export interface OpsStore {
   getRuntimeState:OpsDatabase['getRuntimeState']
   releaseQuarantine:(generation:number,note:string,approval?:RecoveryApproval)=>ReturnType<typeof releaseQuarantine>
   tasks:TaskControl
+  rawDb?:OpsDatabase
 }
 declare module '@deepseek-ai/cordis' {interface Context {cluskitDb:OpsStore}}
 export const name='cluskit-ops-store'
@@ -203,10 +206,11 @@ export function apply(ctx:Context, config:{offline?:boolean}={}){
   })
   const readTx=db.readTx.bind(db)
   ctx.effect(()=>{embeddedOwners.set(readTx,owner);return ()=>{embeddedOwners.delete(readTx)}})
-  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,taskFlows,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx,writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks})
+  ctx.provide('cluskitDb',{actionAuthority,assistantIdentity,runtime,taskFlows,router,routerContext,assistantInbox,bindConfigurationVerdict,assistantSchedules:new AssistantSchedules(db),sourceSubscriptions,controlPlane:store.controlPlane,readTx,writeTx:db.writeTx.bind(db),onWriteCommit:db.onWriteCommit.bind(db),getRuntimeState:db.getRuntimeState.bind(db),releaseQuarantine:(g,n,a)=>releaseQuarantine(db,g,n,a,storeHome),tasks,rawDb:db})
 }
 
 export { backup, readManifest, type OfflineStoreGuard } from './backup.ts'
+export { exportHotArchive, inspectArchive, importAndRestore, listSnapshots, deleteSnapshot, resolveSnapshotPath, backupsDir, executeOnlineReset, type HotExportResult, type ArchiveInspection, type SnapshotInfo, type HotRestoreResult } from './hot-backup.ts'
 export { acquireStoreOwner } from './inspect.ts'
 export { disjoint } from './archive-files.ts'
 export { recoveryReviewIn, type RecoveryApproval, restore, originalLookup, assertDispatchAllowed, releaseQuarantine } from './restore.ts'
@@ -220,6 +224,6 @@ export * from './platform-facts.ts'
 export * from './assistant-local-facts.ts'
 export * from './business-intent.ts'
 export * from './discovery-drafts.ts'
-export {projectRunIn} from './task-runs.ts'
+export {enqueueRunIn,projectRunIn} from './task-runs.ts'
 
 export * from './remote-receipt.ts'

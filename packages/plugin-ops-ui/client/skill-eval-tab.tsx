@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useState} from 'react'
-import {Button,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChevronLeftOutlineRegular,IconChevronRightOutlineRegular,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import type {DockCall} from './dock-pages.tsx'
 import {compactRef} from './plain-labels.ts'
@@ -228,8 +228,8 @@ export function DockSkillEvalPage({call,sessionId,signal,onOpenSettings}:{call:D
      onChange={v=>setCaseIdx(Number(v)||0)}
     />
     <div className="cluskit-icon-bar">
-     <Button size="sm" variant="outline" disabled={safeIdx<=0} onClick={()=>setCaseIdx(i=>Math.max(0,i-1))}>← 上一条</Button>
-     <Button size="sm" variant="outline" disabled={safeIdx>=cases.length-1} onClick={()=>setCaseIdx(i=>Math.min(cases.length-1,i+1))}>下一条 →</Button>
+     <Button size="sm" variant="outline" disabled={safeIdx<=0} onClick={()=>setCaseIdx(i=>Math.max(0,i-1))}><IconChevronLeftOutlineRegular size={12} aria-hidden/> 上一条</Button>
+     <Button size="sm" variant="outline" disabled={safeIdx>=cases.length-1} onClick={()=>setCaseIdx(i=>Math.min(cases.length-1,i+1))}>下一条 <IconChevronRightOutlineRegular size={12} aria-hidden/></Button>
     </div>
    </div>}
 
@@ -249,7 +249,7 @@ export function DockSkillEvalPage({call,sessionId,signal,onOpenSettings}:{call:D
     <div className="cluskit-skill-diff-pane is-new">
      <header>
       <strong>新版（叠加本地增强补丁 Arm C）</strong>
-      <Tag tone={currentCase.arms.C?.passed?'success':'danger'}>{currentCase.arms.C?.passed?'通过 ✓':'待改进'}</Tag>
+      <Tag tone={currentCase.arms.C?.passed?'success':'danger'}>{currentCase.arms.C?.passed?'通过':'待改进'}</Tag>
      </header>
      <pre>{[
       `场景域：${currentCase.scope}`,
@@ -268,7 +268,7 @@ export function DockSkillEvalPage({call,sessionId,signal,onOpenSettings}:{call:D
      <span><strong>用例 {i+1} · {c.scope}</strong><small>旧版：{baseOk?'通过':'未达标'} → 新版：{candOk?'通过':'未达标'}</small></span>
      <Button size="sm" variant="ghost" onClick={()=>setCaseIdx(i)}>
       <Tag tone={candOk&&!baseOk?'success':!candOk&&baseOk?'danger':'neutral'}>
-       {candOk&&!baseOk?'改善 ✓':candOk?'零回归 ✓':'待改进'}
+       {candOk&&!baseOk?'改善':candOk?'零回归':'待改进'}
       </Tag>
      </Button>
     </li>

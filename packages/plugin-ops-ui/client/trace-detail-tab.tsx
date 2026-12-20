@@ -10,6 +10,7 @@ export interface TraceDetailTabProps {
  event:AssistantActivityEvent|null
  sessionId:string
  taskId?:string|undefined
+ callId?:string|undefined
  call?:DockCall|undefined
  signal?:AbortSignal|undefined
  onOpenTab:(kind:DockKind,taskId?:string)=>void
@@ -19,7 +20,7 @@ export interface TraceDetailTabProps {
 function isErrorEvent(event:AssistantActivityEvent):boolean {
  const raw=event as unknown as Record<string,unknown>
  const status=String(raw.status??raw.outcome??raw.level??'').toLowerCase()
- if(status==='failed'||status==='error'||status==='blocked'||status==='rejected'||status==='unknown'||status==='partial')return true
+ if(status==='failed'||status==='error'||status==='blocked'||status==='rejected'||status==='unknown')return true
  const text=String(raw.summary??raw.title??raw.detail??raw.message??'').toLowerCase()
  return /\b(error|failed|timeout|denied|refused|unreachable)\b/u.test(text)||/失败|报错|超时|异常|拒绝|未能处理/u.test(text)
 }
@@ -90,7 +91,7 @@ type StepErrorAnalysis={
 }
 
 /** 独立右侧栏「步骤详情」Tab（cluskit-trace-detail）：不覆盖事项详情，支持从任务失败节点自动解析报错步骤，置顶红框错误诊断卡并支持一键复制与 AI 分析。 */
-export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTab,onLocateTrajectory}:TraceDetailTabProps){
+export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,onOpenTab,onLocateTrajectory}:TraceDetailTabProps){
  const [resolved,setResolved]=useState<AssistantActivityEvent|null>(null)
  const [loading,setLoading]=useState(false)
  const [actionNote,setActionNote]=useState('')
@@ -109,13 +110,19 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
    .then(page=>{
     if(cancelled)return
     const items=page?.items??[]
-    const best=[...items].reverse().find(isErrorEvent)??items.at(-1)??null
+    const matchesCall=(item:AssistantActivityEvent)=>{
+     if(!callId)return false
+     const itemRaw=item as unknown as Record<string,unknown>
+     if(itemRaw.callId===callId||itemRaw.call_id===callId)return true
+     return (item.details??[]).some(d=>d&&typeof d.value==='string'&&d.value.includes(callId))
+    }
+    const best=(callId?items.find(matchesCall):undefined)??[...items].reverse().find(isErrorEvent)??items.at(-1)??null
     setResolved(best)
    })
    .catch(()=>{if(!cancelled)setResolved(null)})
    .finally(()=>{if(!cancelled)setLoading(false)})
   return ()=>{cancelled=true;ctrl.abort()}
- },[event,taskId,sessionId,call,signal])
+ },[event,taskId,callId,sessionId,call,signal])
 
  useEffect(()=>{setActionNote('');setAiDiag(null);setAnalyzing(false);setAnalyzeError('')},[event?.id,resolved?.id])
 
@@ -148,6 +155,31 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
   ??rawText(raw,['stderr','rawError','errorBody','error','detail'])
  const nodes=extractNodes(rows,nodeText,[human,summary,...rows.map(row=>row.value)])
  const primaryNode=nodes[0]
+ const isToolOrMcp=active.module==='tool'||active.module==='mcp'||Boolean(raw.toolName)
+ const callIdVal=findDetail(rows,['callId','call_id','调用编号'])??rawText(raw,['callId','call_id'])??callId
+ const archivedFlag=Boolean(raw.truncated)||raw.status==='partial'||rows.some(r=>/已归档|truncated/i.test(r.label+r.value))
+ const hasRealLock=Boolean(lockText)
+ const showEvidence=failed||isToolOrMcp||Boolean(inputText)||Boolean(stderrText)
+ const [archiveBody,setArchiveBody]=useState<string|null>(null)
+ const [archiveUrl,setArchiveUrl]=useState<string|null>(null)
+ const [archiveBusy,setArchiveBusy]=useState(false)
+ useEffect(()=>{
+  if(!archiveBody){setArchiveUrl(null);return}
+  const blob=new Blob([archiveBody],{type:'application/json'})
+  const url=URL.createObjectURL(blob)
+  setArchiveUrl(url)
+  return ()=>{URL.revokeObjectURL(url)}
+ },[archiveBody])
+ async function loadArchive(){
+  if(archiveBusy||!callIdVal||!call)return
+  setArchiveBusy(true)
+  try{
+   const res=await call<{content?:string}>('cluskit.mcp/readReceipt',{callId:callIdVal,offset:0,limit:262144},signal)
+   setArchiveBody(typeof res?.content==='string'?res.content:'（归档内容为空）')
+  }catch{
+   setArchiveBody('无法读取完整归档，请确认归档文件未被 GC 清理。')
+  }finally{setArchiveBusy(false)}
+ }
 
  function openNode(node:string){
   window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{
@@ -210,7 +242,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
 
  return <div className="cluskit-trace-detail" data-testid="cluskit-trace-detail" data-session-id={sessionId}>
   {failed&&<section className="cluskit-dock-box cluskit-trace-error-card" role="alert" data-testid="cluskit-trace-error-card"
-   style={{borderColor:'var(--dsh-color-danger, #dc2626)',background:'color-mix(in srgb, var(--dsh-color-danger, #dc2626) 6%, transparent)'}}>
+   style={{borderColor:'var(--dsw-alias-state-error-primary, #dc2626)',background:'color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 6%, transparent)'}}>
    <header>
     <h3>异常与报错详情</h3>
     <Tag tone="danger">未能处理</Tag>
@@ -254,23 +286,33 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
    </div>}
   </section>}
 
-  <section className="cluskit-dock-box cluskit-trace-evidence">
-   <header><h3>脱敏入参摘要与完整报错原文（stderr / MCP 错误体）</h3></header>
+  {showEvidence&&<section className="cluskit-dock-box cluskit-trace-evidence">
+   <header>
+    <h3>{failed?'脱敏入参摘要与完整报错原文（stderr / MCP 错误体）':'调用参数与归档回执'}</h3>
+    {archivedFlag&&<Tag tone="info">已成功归档</Tag>}
+   </header>
    <div className="cluskit-trace-evidence-block">
     <h4>脱敏入参摘要</h4>
     <CodeBlock className="cluskit-trace-input" code={(inputText||'// 未记录可展示的脱敏入参')+'\n'}
      lang="json" diff={false} showHeader={false} copyLabel="复制" copiedLabel="已复制"/>
    </div>
-   <div className="cluskit-trace-evidence-block">
+   {(failed||Boolean(stderrText))&&<div className="cluskit-trace-evidence-block">
     <h4>stderr / 远端错误原文</h4>
     <pre className="cluskit-trace-stderr" aria-label="stderr 错误输出">{stderrText||'（未记录 stderr 输出）'}</pre>
-   </div>
-  </section>
+   </div>}
+   {archivedFlag&&callIdVal&&<div className="cluskit-dock-actions" style={{marginTop:8}}>
+    <Button size="sm" variant="outline" disabled={archiveBusy} onClick={()=>void loadArchive()}>{archiveBusy?'读取归档中…':'查看完整归档'}</Button>
+    {archiveUrl&&<a className="cluskit-trace-archive-link" href={archiveUrl} download={`${callIdVal??active.id}.json`}>下载 JSON</a>}
+   </div>}
+   {archiveBody&&<div className="cluskit-trace-evidence-block">
+    <CodeBlock className="cluskit-trace-input" code={archiveBody+'\n'} lang="json" diff={false} showHeader={false} copyLabel="复制" copiedLabel="已复制"/>
+   </div>}
+  </section>}
 
-  {(active.taskId||!['router','user','assistant'].includes(active.module))&&<section className="cluskit-dock-box cluskit-trace-lock">
+  {hasRealLock&&<section className="cluskit-dock-box cluskit-trace-lock">
    <header><h3>物理锁状态与恢复</h3></header>
    <dl className="cluskit-dock-fields">
-    <div><dt>物理锁状态</dt><dd>{lockText||'保持隔离锁，未自动解锁；请先核对在途作业与节点状态。'}</dd></div>
+    <div><dt>物理锁状态</dt><dd>{lockText}</dd></div>
    </dl>
    <div className="cluskit-dock-actions cluskit-trace-recovery-actions">
     <Button size="sm" variant="primary" disabled={retrying} onClick={()=>void retryStep()}>{retrying?'正在入队…':'重试任务'}</Button>
@@ -281,15 +323,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,call,signal,onOpenTa
    {actionNote&&<p className="cluskit-trace-action-note" role="status">{actionNote}</p>}
   </section>}
 
-  <section className="cluskit-dock-box">
-   <header>
-    <h3>步骤详情（单步取证与报错诊断）</h3>
-    <div className="cluskit-dock-actions">
-     <Button size="sm" variant="ghost" onClick={onCopy}>{copied?'已复制':'复制 JSON'}</Button>
-    </div>
-   </header>
-   <EventSummary item={active}/>
-  </section>
+  <EventSummary item={active}/>
 
   {active.taskId&&<section className="cluskit-dock-box">
    <header><h3>上下游关联跳转</h3></header>

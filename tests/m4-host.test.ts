@@ -198,7 +198,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     f.reviewer.review(ref,agent.session.id)
     await f.rpc('saveToolScope',{...ref,authorized:true,ordinary:false})
     expect(f.names(other)).toEqual([])
-    expect(f.names(agent)).toEqual(['mcp_load_tools'])
+    expect(f.names(agent)).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
     const loader = f.ctx.tools.get('mcp_load_tools',agent)
     const text = loader.guidance.text()
     expect(text).toContain('先加载并调用 skill_list')
@@ -213,7 +213,7 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
       await entered.promise
       expect(agent.status).toBe('running')
       await expect(loader.execute({tools:[name,'hidden']},{agent,signal})).rejects.toThrow('tool_not_authorized')
-      expect(f.names(agent)).toEqual(['mcp_load_tools'])
+      expect(f.names(agent)).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
       const calls = [{type:'tool-call',id:'load',name:'mcp_load_tools',arguments:JSON.stringify({tools:[name]})}]
       const result = await f.ctx.tools.execute({agent,calls,signal})
       expect(f.names(agent),JSON.stringify(result)).toContain(name)
@@ -240,14 +240,14 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
       f.reviewer.review(pin,owner.session.id)
       await f.rpc('saveToolScope',{...pin,authorized:true,ordinary:true,mode:'read_only'})
     }
-    expect(f.names(a)).toEqual(['mcp_load_tools'])
+    expect(f.names(a)).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
     const loader=f.ctx.tools.get('mcp_load_tools',a),text=loader.guidance.text()
     expect(text).not.toMatch(/write_sample|skill_get|read_unproven|需确认/)
     const skill=text.match(/mcp__\S+__skill_list/u)?.[0]
     expect(skill).toBeTruthy()
     await loader.execute({tools:[skill]},{agent:a,signal:new AbortController().signal})
     expect(f.names(a)).toContain(skill)
-    expect(f.names(b)).toEqual(['mcp_load_tools'])
+    expect(f.names(b)).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
     await f.rpc('setOrdinaryAccess',{connectionId,revision,enabled:false})
     expect(f.names(a)).toEqual([])
     expect(f.names(b)).toEqual([])
@@ -291,11 +291,11 @@ describe('M4 controlled MCP on the pinned DSH Host', () => {
     const ref={...c,toolName:skill.toolName,digest:skill.digest}
     f.reviewer.review(ref,agent.session.id)
     gateway.saveToolScope({...ref,authorized:true,ordinary:false,mode:'read_only'})
-    expect(f.names(agent)).toEqual(['mcp_load_tools'])
+    expect(f.names(agent)).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
     publicName=gateway.tools(agent.session.id).find(t=>t.toolName==='skill_list')!.publicName
     agent.followup(f.llm.createUserMessage({content:[{type:'text',text:'List available skills'}],source:{kind:'user'}}))
     await agent.whenIdle()
-    expect(hops[0]).toEqual(['mcp_load_tools'])
+    expect(hops[0]).toEqual(['mcp_load_tools', 'mcp_read_receipt'])
     expect(hops[1]).toContain(publicName)
     expect(hops).toHaveLength(3)
     expect(skillRead).toBe(true)

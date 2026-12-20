@@ -1,0 +1,342 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1480 1100" width="1480" height="1100">
+  <defs>
+    <filter id="popShadow" x="-4%" y="-4%" width="108%" height="108%">
+      <feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#0F1115" flood-opacity="0.09"/>
+    </filter>
+    <linearGradient id="islandGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.2"/>
+      <stop offset="65%" stop-color="#3B82F6" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#2563EB" stop-opacity="1"/>
+    </linearGradient>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+      .num { font-variant-numeric: tabular-nums; }
+    </style>
+  </defs>
+
+  <rect width="1480" height="1100" fill="#F8FAFC"/>
+  <text x="28" y="34" class="sans" font-size="18" font-weight="700" fill="#0F1115">UI_V2 · 02 顶栏三按钮展开全景（DSH 原生灵动岛 + ActivitySection 复用 + 更多菜单 + 右栏内容区）</text>
+  <rect x="28" y="46" width="84" height="20" rx="4" fill="#EEF4FF" stroke="#BFDBFE"/>
+  <text x="70" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">左侧：真实 UI</text>
+  <rect x="120" y="46" width="140" height="20" rx="4" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="190" y="60" text-anchor="middle" class="sans" font-size="11" font-weight="600" fill="#475569">右侧边栏：设计说明标注</text>
+
+  <!-- ==================== COLUMN 1: NATIVE DYNAMIC ISLAND + SESSION PANEL (x=28, y=78, w=352, h=754) ==================== -->
+  <rect x="28" y="78" width="352" height="754" rx="14" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="48" y="108" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">左钮 · 灵动岛与原生任务面板（ui-session-panel）</text>
+  <line x1="28" y1="122" x2="380" y2="122" stroke="#EAECEF"/>
+
+  <!-- Trigger Bar Preview showing DSH Native SessionPanelToggle (closed island vs open square) -->
+  <rect x="46" y="136" width="316" height="44" rx="9" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="58" y="162" class="sans" font-size="11" fill="#64748B">收起态：</text>
+  <rect x="104" y="144" width="74" height="28" rx="6" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <rect x="104" y="144" width="74" height="28" rx="6" fill="none" stroke="url(#islandGlow)" stroke-width="1.5"/>
+  <path d="M113 153h1.5M117 153h7M113 158h1.5M117 158h7M113 163h1.5M117 163h7" fill="none" stroke="#374151" stroke-width="1.3" stroke-linecap="round"/>
+  <circle cx="125" cy="152" r="2.3" fill="#2563EB"/>
+  <text x="134" y="162" class="sans" font-size="12.5" fill="#374151">任务</text>
+  <text x="163" y="162" class="sans num" font-size="12" font-weight="500" fill="#374151">2</text>
+  <text x="192" y="162" class="sans" font-size="11" fill="#64748B">展开态：</text>
+  <rect x="240" y="144" width="28" height="28" rx="6" fill="#EDEFF2"/>
+  <path d="M247.5 153h1.5M251.5 153h9M247.5 158h1.5M251.5 158h9M247.5 163h1.5M251.5 163h9" fill="none" stroke="#0F1115" stroke-width="1.4" stroke-linecap="round"/>
+  <text x="276" y="162" class="sans" font-size="10.5" fill="#64748B">回图标钮</text>
+
+  <!-- Native SessionPanel Card -->
+  <rect x="46" y="190" width="316" height="444" rx="12" fill="#FFFFFF" stroke="#ECEEF2" filter="url(#popShadow)"/>
+  <!-- Section 1: 环境 (Native EnvironmentSection + ProjectRow) -->
+  <text x="60" y="214" class="sans" font-size="12" font-weight="500" fill="#64748B">环境</text>
+  <g transform="translate(60, 226)">
+    <path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3.2l1.4 1.5H13A1.5 1.5 0 0 1 14.5 5v6.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5V3.5z" fill="none" stroke="#64748B" stroke-width="1.25"/>
+    <text x="24" y="12.5" class="sans" font-size="13" fill="#0F1115">assistant</text>
+    <text x="83" y="12.5" class="sans" font-size="13" fill="#94A3B8">· ~/.dsh/cluskit/works…</text>
+  </g>
+  <line x1="54" y1="258" x2="354" y2="258" stroke="#E5E7EB" stroke-width="0.75"/>
+
+  <!-- Section 2: 任务 (Native ActivitySection) -->
+  <text x="60" y="280" class="sans" font-size="12" font-weight="500" fill="#64748B">任务</text>
+  <rect x="90" y="268" width="20" height="16" rx="8" fill="#F1F5F9"/>
+  <text x="100" y="279.5" text-anchor="middle" class="sans num" font-size="11" font-weight="500" fill="#64748B">5</text>
+  <text x="348" y="280" text-anchor="end" class="sans" font-size="11.5" fill="#94A3B8">1 进行中 · 1 待确认</text>
+
+  <!-- Row 1: attention TaskFlow EXPANDED via item.content -->
+  <rect x="54" y="292" width="300" height="28" rx="6" fill="#F8FAFC"/>
+  <circle cx="68" cy="306" r="6.5" fill="#D97706"/>
+  <line x1="68" y1="302.5" x2="68" y2="306.5" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="68" cy="309.2" r="0.85" fill="#FFFFFF"/>
+  <text x="84" y="310.5" class="sans" font-size="13" fill="#0F1115">发现 pod2 超节点并纳管…</text>
+  <text x="306" y="310" text-anchor="end" class="sans num" font-size="12" fill="#94A3B8">1/2</text>
+  <path d="M317 310l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#64748B" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M337 308l3.5-3.5 3.5 3.5" fill="none" stroke="#64748B" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Expand Drawer (.content) -->
+  <line x1="68" y1="323" x2="68" y2="448" stroke="#E5E7EB" stroke-width="1.2"/>
+  <g transform="translate(80, 326)">
+    <circle cx="8" cy="12" r="5.5" fill="none" stroke="#15803D" stroke-width="1.2"/>
+    <path d="M5.5 12l1.8 1.8 3.2-3.2" fill="none" stroke="#15803D" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="16" class="sans" font-size="12" fill="#334155">Worker-1 · 发现超节点</text>
+    <text x="238" y="15.5" text-anchor="end" class="sans" font-size="11.5" fill="#94A3B8">已完成</text>
+    <rect x="248" y="5" width="14" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.15"/>
+    <path d="M251.5 9.5l2 1.8-2 1.8M255 13h3.5" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(80, 352)">
+    <circle cx="8" cy="12" r="5.5" fill="#D97706"/>
+    <line x1="8" y1="9" x2="8" y2="12.5" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/>
+    <circle cx="8" cy="14.7" r="0.75" fill="#FFFFFF"/>
+    <text x="20" y="16" class="sans" font-size="12" font-weight="500" fill="#0F1115">Worker-2 · 核查后纳管</text>
+    <text x="238" y="15.5" text-anchor="end" class="sans" font-size="11.5" fill="#B45309">待确认</text>
+    <rect x="248" y="5" width="14" height="12" rx="2" fill="none" stroke="#2563EB" stroke-width="1.15"/>
+    <path d="M251.5 9.5l2 1.8-2 1.8M255 13h3.5" fill="none" stroke="#2563EB" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(96, 378)">
+    <circle cx="8" cy="12" r="5" fill="none" stroke="#BFDBFE" stroke-width="1.3"/>
+    <path d="M8 7a5 5 0 0 1 5 5" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="20" y="15.5" class="sans" font-size="11.5" fill="#64748B">Sub-2a · p2c0..p2c7</text>
+    <text x="222" y="15" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">运行中</text>
+    <rect x="232" y="5" width="14" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.15"/>
+    <path d="M235.5 9.5l2 1.8-2 1.8M239 13h3.5" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(96, 402)">
+    <circle cx="8" cy="12" r="5" fill="none" stroke="#15803D" stroke-width="1.15"/>
+    <path d="M5.7 12l1.6 1.6 2.9-2.9" fill="none" stroke="#15803D" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="15.5" class="sans" font-size="11.5" fill="#64748B">Sub-2b · p2c8..p2c15</text>
+    <text x="222" y="15" text-anchor="end" class="sans" font-size="11" fill="#94A3B8">已完成</text>
+    <rect x="232" y="5" width="14" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.15"/>
+    <path d="M235.5 9.5l2 1.8-2 1.8M239 13h3.5" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(80, 428)">
+    <text x="4" y="15" class="sans" font-size="12" font-weight="500" fill="#2563EB">打开任务详情 ›</text>
+    <line x1="230" y1="7" x2="230" y2="15" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"/>
+    <line x1="234" y1="7" x2="234" y2="15" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M251.5 7.5l7 7M258.5 7.5l-7 7" stroke="#64748B" stroke-width="1.35" stroke-linecap="round"/>
+  </g>
+
+  <!-- Row 2: running -->
+  <g transform="translate(54, 458)">
+    <circle cx="14" cy="14" r="6" fill="none" stroke="#DBEAFE" stroke-width="1.5"/>
+    <path d="M14 8a6 6 0 0 1 6 6" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">核查 POD1 基线与固件…</text>
+    <text x="266" y="18" text-anchor="end" class="sans num" font-size="12" fill="#94A3B8">1分24秒</text>
+    <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Row 3: running hover -> two-press Stop -->
+  <g transform="translate(54, 488)">
+    <rect x="0" y="0" width="300" height="28" rx="6" fill="#F4F5F7"/>
+    <circle cx="14" cy="14" r="6" fill="none" stroke="#DBEAFE" stroke-width="1.5"/>
+    <path d="M14 8a6 6 0 0 1 6 6" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round"/>
+    <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">采集 p1c4 光模块日志</text>
+    <rect x="240" y="4" width="32" height="20" rx="5" fill="#FEE2E2"/>
+    <text x="256" y="17.5" text-anchor="middle" class="sans" font-size="11" font-weight="500" fill="#DC2626">停止</text>
+    <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Row 4: failed -->
+  <g transform="translate(54, 518)">
+    <rect x="0" y="0" width="300" height="28" rx="6" fill="#F4F5F7"/>
+    <circle cx="14" cy="14" r="6.3" fill="none" stroke="#DC2626" stroke-width="1.3"/>
+    <path d="M11.8 11.8l4.4 4.4M16.2 11.8l-4.4 4.4" stroke="#DC2626" stroke-width="1.3" stroke-linecap="round"/>
+    <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">发现结果无异常后纳管…</text>
+    <text x="266" y="18" text-anchor="end" class="sans num" font-size="12" fill="#94A3B8">2分钟前</text>
+    <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#64748B" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Row 5: done -->
+  <g transform="translate(54, 548)">
+    <circle cx="14" cy="14" r="6.3" fill="none" stroke="#15803D" stroke-width="1.3"/>
+    <path d="M11.2 14.2l1.8 1.8 3.8-3.8" fill="none" stroke="#15803D" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">查询已接入 MCP 能力域</text>
+    <text x="266" y="18" text-anchor="end" class="sans num" font-size="12" fill="#94A3B8">5分钟前</text>
+    <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- Native PanelFold -->
+  <g transform="translate(54, 582)">
+    <path d="M10.5 11.5L14 15l3.5-3.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="30" y="16.5" class="sans" font-size="12" fill="#94A3B8">展开</text>
+  </g>
+
+  <!-- Native HoverCard Preview (PanelDetails) -->
+  <rect x="46" y="652" width="316" height="162" rx="10" fill="#FFFFFF" stroke="#E2E8F0" filter="url(#popShadow)"/>
+  <text x="64" y="676" class="sans" font-size="11" font-weight="600" fill="#2563EB">悬停任一行时向左弹出原生 HoverCard（PanelDetails）</text>
+  <text x="64" y="702" class="sans" font-size="13" font-weight="500" fill="#0F1115">发现结果无异常后纳管 pod2 这 16 台资产</text>
+  <circle cx="71" cy="723" r="5.5" fill="none" stroke="#DC2626" stroke-width="1.25"/>
+  <path d="M69 721l4 4M73 721l-4 4" stroke="#DC2626" stroke-width="1.25" stroke-linecap="round"/>
+  <text x="83" y="727" class="sans" font-size="12" fill="#64748B">失败 · 2分钟前</text>
+  <text x="64" y="751" class="sans" font-size="12" fill="#475569">Worker 未完成本次认知段（SessionHandleClosedError）</text>
+  <text x="64" y="775" class="sans" font-size="11.5" fill="#2563EB">点击该行打开任务详情 · 展开可看实时投影</text>
+  <circle cx="70" cy="796" r="5.5" fill="none" stroke="#94A3B8" stroke-width="1.2"/>
+  <path d="M70 793v3.2l2 1.2" fill="none" stroke="#94A3B8" stroke-width="1.2" stroke-linecap="round"/>
+  <text x="80" y="800" class="sans num" font-size="11.5" fill="#94A3B8">42秒</text>
+
+  <!-- ==================== COLUMN 2: NATIVE MORE MENU (x=396, y=78, w=340, h=754) ==================== -->
+  <rect x="396" y="78" width="340" height="754" rx="14" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="416" y="108" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">中钮 · 更多操作（保留原生 · 轨迹回顶栏）</text>
+  <line x1="396" y1="122" x2="736" y2="122" stroke="#EAECEF"/>
+
+  <rect x="424" y="142" width="284" height="472" rx="12" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#popShadow)"/>
+  <!-- Native DSH Menu Items (100% preserved) -->
+  <text x="444" y="176" class="sans" font-size="13" fill="#1F2937">切换会话面板停靠 / 浮窗</text>
+  <text x="444" y="210" class="sans" font-size="13" fill="#1F2937">导出完整对话</text>
+  <text x="444" y="244" class="sans" font-size="13" fill="#1F2937">复制当前工作区路径</text>
+  <text x="444" y="278" class="sans" font-size="13" fill="#1F2937">复制会话为 Markdown</text>
+  <text x="444" y="312" class="sans" font-size="13" fill="#1F2937">下载会话日志</text>
+  <text x="444" y="346" class="sans" font-size="13" fill="#1F2937">复制会话 ID</text>
+  <line x1="440" y1="364" x2="692" y2="364" stroke="#F1F5F9"/>
+  <text x="444" y="390" class="sans" font-size="13" fill="#1F2937">打开方式</text>
+  <text x="688" y="390" text-anchor="end" class="sans" font-size="13" fill="#94A3B8">›</text>
+  <text x="444" y="424" class="sans" font-size="13" fill="#1F2937">反馈</text>
+
+  <!-- Divider + Ops Extension Items (NO 排障日志 here — Trajectory stays in topbar!) -->
+  <line x1="440" y1="442" x2="692" y2="442" stroke="#E5E7EB"/>
+  <text x="444" y="464" class="sans" font-size="11" font-weight="600" fill="#64748B">运维扩展</text>
+
+  <text x="444" y="496" class="sans" font-size="13" fill="#1F2937">全部历史运维任务</text>
+  <text x="444" y="530" class="sans" font-size="13" fill="#1F2937">导出脱敏运维诊断包</text>
+  <text x="444" y="564" class="sans" font-size="13" fill="#1F2937">跳至「设置 → Cluskit 运维」</text>
+  <text x="444" y="598" class="sans" font-size="13" fill="#1F2937">打开统一资源台账</text>
+
+  <!-- Subtle note card below menu explaining native Trajectory location -->
+  <rect x="424" y="636" width="284" height="72" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="440" y="662" class="sans" font-size="12" font-weight="600" fill="#0F1115">「轨迹」保留在原生顶栏</text>
+  <text x="440" y="684" class="sans" font-size="11.5" fill="#475569">中栏「对话 | 轨迹」一键直切（详见图 21），</text>
+  <text x="440" y="700" class="sans" font-size="11.5" fill="#475569">空间大且 100% 对齐 DSH 原生体验。</text>
+
+  <!-- ==================== COLUMN 3: NATIVE DOCKKIT START PAGE (x=752, y=78, w=380, h=754) ==================== -->
+  <rect x="752" y="78" width="380" height="754" rx="14" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="772" y="108" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">右钮 · DockKit 开始页（仅改内容区）</text>
+  <line x1="752" y1="122" x2="1132" y2="122" stroke="#EAECEF"/>
+
+  <!-- Embedded DockKit Shell -->
+  <rect x="772" y="142" width="340" height="620" rx="12" fill="#FFFFFF" stroke="#E5E7EB" filter="url(#popShadow)"/>
+  <!-- 38px Native Framework Topbar (UNMODIFIED!) -->
+  <rect x="784" y="148" width="68" height="26" rx="7" fill="#F1F5F9"/>
+  <text x="818" y="165" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F1115">开始 ×</text>
+  <text x="870" y="165" class="sans" font-size="12" fill="#64748B">任务详情</text>
+  <text x="932" y="165" class="sans" font-size="12" fill="#64748B">台账</text>
+  <text x="974" y="165" class="sans" font-size="12" fill="#64748B">+</text>
+  <!-- 3 Framework Icons -->
+  <rect x="1032" y="154" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="1038.5" y1="154" x2="1038.5" y2="167" stroke="#64748B" stroke-width="1.1"/>
+  <rect x="1056" y="154" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <rect x="1080" y="154" width="13" height="13" rx="2" fill="none" stroke="#64748B" stroke-width="1.2"/>
+  <line x1="1088" y1="154" x2="1088" y2="167" stroke="#64748B" stroke-width="1.1"/>
+  <line x1="772" y1="180" x2="1112" y2="180" stroke="#EAECEF"/>
+
+  <!-- Compass Emblem -->
+  <circle cx="942" cy="240" r="20" fill="none" stroke="#E2E8F0" stroke-width="2"/>
+  <polygon points="942,229 946,240 942,251 938,240" fill="#CBD5E1"/>
+
+  <!-- Exact Stacked Tool Cards (Rightbar content area ONLY) -->
+  <rect x="796" y="282" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="832" y="311" class="sans" font-size="13" font-weight="500" fill="#0F1115">工作区文件</text>
+  <text x="1072" y="311" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌘P</text>
+
+  <rect x="796" y="340" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="832" y="369" class="sans" font-size="13" font-weight="500" fill="#0F1115">新建终端 ⌄</text>
+  <text x="1072" y="369" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌃`</text>
+
+  <rect x="796" y="398" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="832" y="427" class="sans" font-size="13" font-weight="600" fill="#1D4ED8">统一资源台账</text>
+  <text x="1072" y="427" text-anchor="end" class="sans" font-size="11.5" fill="#64748B">14 台 ›</text>
+
+  <rect x="796" y="456" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="832" y="485" class="sans" font-size="13" font-weight="500" fill="#0F1115">任务详情与管控</text>
+  <text x="1072" y="485" text-anchor="end" class="sans" font-size="11.5" fill="#2563EB">2 运行中</text>
+
+  <rect x="796" y="514" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="832" y="543" class="sans" font-size="13" font-weight="500" fill="#0F1115">浏览器</text>
+  <text x="1072" y="543" text-anchor="end" class="mono" font-size="11.5" fill="#94A3B8">⌘T</text>
+
+  <rect x="796" y="572" width="292" height="48" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <text x="832" y="601" class="sans" font-size="13" font-weight="500" fill="#0F1115">更多工具</text>
+
+  <!-- ==================== EXTERNAL CALLOUT GUTTER (x=1152..1452) ==================== -->
+  <rect x="1152" y="78" width="300" height="754" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="1170" y="106" class="sans" font-size="13.5" font-weight="700" fill="#0F1115">设计说明标注（不属真实 UI）</text>
+  <line x1="1170" y1="118" x2="1434" y2="118" stroke="#EAECEF"/>
+
+  <circle cx="1182" cy="154" r="10" fill="#2563EB"/>
+  <text x="1182" y="158" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="1200" y="158" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">100% 复用 DSH 原生 SessionPanel</text>
+  <text x="1172" y="180" class="sans" font-size="11.5" fill="#475569">• 收起态有运行任务显示「图标+任务+N」</text>
+  <text x="1172" y="198" class="sans" font-size="11.5" fill="#475569">  灵动岛；展开态自动收为 28×28 图标钮</text>
+  <text x="1172" y="216" class="sans" font-size="11.5" fill="#475569">• 直接走 sessionPanelActivities，复用</text>
+  <text x="1172" y="234" class="sans" font-size="11.5" fill="#475569">  ActivitySection / HoverCard / 展开折叠</text>
+  <text x="1172" y="252" class="sans" font-size="11.5" fill="#475569">• 仅 TaskFlow 用 item.content 展开子树</text>
+
+  <circle cx="1182" cy="284" r="10" fill="#2563EB"/>
+  <text x="1182" y="288" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="1200" y="288" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">右栏顶栏严禁改，只改内容区</text>
+  <text x="1172" y="310" class="sans" font-size="11.5" fill="#475569">右侧 DockKit 38px 顶栏（Tab 条与分</text>
+  <text x="1172" y="328" class="sans" font-size="11.5" fill="#475569">屏/全屏/收起按钮）属 DSH 框架，插</text>
+  <text x="1172" y="346" class="sans" font-size="11.5" fill="#475569">件仅注册 Tab 标题与开始页卡片。</text>
+
+  <circle cx="1182" cy="434" r="10" fill="#2563EB"/>
+  <text x="1182" y="438" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="1200" y="438" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">「轨迹」留在原生顶栏不移走</text>
+  <text x="1172" y="460" class="sans" font-size="11.5" fill="#475569">不再把轨迹藏入 ··· 菜单；保持与 DSH</text>
+  <text x="1172" y="478" class="sans" font-size="11.5" fill="#475569">原生一致的一级「对话 | 轨迹」顶栏，</text>
+  <text x="1172" y="496" class="sans" font-size="11.5" fill="#475569">仅修复红字与结构化详情问题。</text>
+
+  <path d="M1152 284 L1106 160" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
+
+  <!-- EXTERNAL_BUTTON_SPEC_START -->
+  <g id="external-button-routing-spec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="24" y="866" width="1432" height="216" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="5 4"/>
+    <rect x="36" y="874" width="194" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+    <text x="133" y="889" text-anchor="middle" font-size="11" font-weight="700" fill="#3730A3">原型外标注 · 按钮动作与跳转路由</text>
+    <text x="242" y="889" font-size="11" fill="#64748B">不属真实 UI · 明确本图各按钮/入口的触发动作与目标页面链接</text>
+    <text x="1442" y="889" text-anchor="end" font-size="10.5" fill="#64748B">格式：[按钮]  触发动作与效果  →  跳转目标</text>
+    <line x1="36" y1="902" x2="1444" y2="902" stroke="#E2E8F0"/>
+    <line x1="740.0" y1="908" x2="740.0" y2="1072" stroke="#E2E8F0"/>
+    <rect x="40.0" y="909" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="922.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">左钮 · 任务 N 灵动岛</text>
+    <text x="176.0" y="922.5" font-size="10.3" fill="#334155">展开/收起原生 SessionPanel 任务面板</text>
+    <text x="728.0" y="922.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原生面板 (图03)</text>
+    <rect x="36.0" y="934" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="937" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="950.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">TaskFlow 行 (展开)</text>
+    <text x="176.0" y="950.5" font-size="10.3" fill="#334155">用 item.content 展开 Worker/Sub 树</text>
+    <text x="728.0" y="950.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 面板内展开子树</text>
+    <rect x="40.0" y="965" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="978.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">Worker / Sub 子行</text>
+    <text x="176.0" y="978.5" font-size="10.3" fill="#334155">直接打开对应执行单元的实时投影 Tab</text>
+    <text x="728.0" y="978.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生投影</text>
+    <rect x="36.0" y="990" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="993" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="1006.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">打开任务详情 ›</text>
+    <text x="176.0" y="1006.5" font-size="10.3" fill="#334155">在右侧栏打开该任务/任务流详情页</text>
+    <text x="728.0" y="1006.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图10 / 图12–29</text>
+    <rect x="40.0" y="1021" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="1034.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">悬停行 / 停止按钮</text>
+    <text x="176.0" y="1034.5" font-size="10.3" fill="#334155">左弹 HoverCard 看全貌；二段点停任务</text>
+    <text x="728.0" y="1034.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ HoverCard / 中止</text>
+    <rect x="36.0" y="1046" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="40.0" y="1049" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="104.0" y="1062.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">展开 (PanelFold)</text>
+    <text x="176.0" y="1062.5" font-size="10.3" fill="#334155">展开折叠的更早历史任务条目</text>
+    <text x="728.0" y="1062.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 面板内原位展开</text>
+    <rect x="750.0" y="909" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="813.5" y="922.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">中钮 ··· 原生菜单</text>
+    <text x="885.0" y="922.5" font-size="10.3" fill="#334155">切换停靠/浮窗、导出对话/日志/诊断包</text>
+    <text x="1438.0" y="922.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 原生动作 / 弹窗</text>
+    <rect x="746.0" y="934" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="750.0" y="937" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="813.5" y="950.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">全部历史运维任务</text>
+    <text x="885.0" y="950.5" font-size="10.3" fill="#334155">按全部任务筛查历史记录与审计详情</text>
+    <text x="1438.0" y="950.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 全局轨迹 (图21)</text>
+    <rect x="750.0" y="965" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="813.5" y="978.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">跳至设置 / 打开台账</text>
+    <text x="885.0" y="978.5" font-size="10.3" fill="#334155">直达 Cluskit 设置或右侧栏资源台账</text>
+    <text x="1438.0" y="978.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图26 / 图20</text>
+    <rect x="746.0" y="990" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
+    <rect x="750.0" y="993" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="813.5" y="1006.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">右钮 · DockKit 顶栏</text>
+    <text x="885.0" y="1006.5" font-size="10.3" fill="#334155">切 Tab / 新建 / 分屏 / 全屏 / 收起</text>
+    <text x="1438.0" y="1006.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ DSH 原生框架能力</text>
+    <rect x="750.0" y="1021" width="127" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
+    <text x="813.5" y="1034.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">开始页 5 张快捷卡</text>
+    <text x="885.0" y="1034.5" font-size="10.3" fill="#334155">开文件、终端、台账、任务中心、浏览器</text>
+    <text x="1438.0" y="1034.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图20 / 图10 / 原生</text>
+  </g>
+  <!-- EXTERNAL_BUTTON_SPEC_END -->
+</svg>

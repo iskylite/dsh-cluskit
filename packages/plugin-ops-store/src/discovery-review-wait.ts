@@ -28,7 +28,7 @@ export function reviewedDiscoveryIn(d:Sql,waitId:string,now:number){
    AND q.version=w.target_version AND q.state='pending' AND q.prompt=? AND q.options_json='[]' AND q.answer IS NULL
    AND q.answer_request_key IS NULL AND q.answered_at IS NULL AND q.answer_digest IS NULL
    AND q.generation=r.generation AND q.contract_revision=r.contract_revision AND q.control_revision=r.control_revision
-   AND t.session_id=? AND k.assistant_id=? AND t.task_kind='general' AND t.status='waiting_user'
+   AND t.session_id=? AND k.assistant_id=? AND t.task_kind IN ('general','discovery') AND t.status='waiting_user'
    AND t.status_reason='input_required' AND t.control_intent='run' AND r.control_revision=t.control_revision
    AND r.contract_revision=t.current_contract_revision AND r.cause_kind='admission' AND r.stage='initial'
    AND r.state='waiting' AND x.state='ended' AND x.ended_at IS NOT NULL AND x.fence=1

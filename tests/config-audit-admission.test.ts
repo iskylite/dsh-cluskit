@@ -66,7 +66,7 @@ it('offers the next step only for first admission; neither a reviewed reader nor
    identity.ingestIn(tx,{batchId:'many',receivedAt:now,observations:many})
   })
   const batch=identity.admitBatch({batchId:'many',previewDigest:identity.previewBatch('many').previewDigest,requestKey:'confirm:many'})
-  expect(pump.admissionNextStep('many',1)).toBe('split')
+  expect(pump.admissionNextStep('many',1)).toBe('select')
   await Promise.all([pump.tick(),pump.tick()])
   await pump.close()
   const reopened=daemon()

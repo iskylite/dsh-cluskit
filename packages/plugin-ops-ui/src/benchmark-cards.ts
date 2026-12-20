@@ -1,7 +1,7 @@
 import {z} from 'zod'
 import type {Context} from '@deepseek-ai/cordis'
 import type {SQLOutputValue} from 'node:sqlite'
-import {assertAssistantDisplayIn,assertTaskAssistantIn,type ActionPreview,type BenchmarkWorkPreview} from '@cluskit/plugin-ops-store'
+import {assertAssistantDisplayIn,assertTaskAssistantIn,foldNodeset,type ActionPreview,type BenchmarkWorkPreview} from '@cluskit/plugin-ops-store'
 import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards'
 
 const id=z.string().min(1).max(250),rev=z.number().int().nonnegative()
@@ -39,7 +39,9 @@ export function actionFacts(ctx:Context,preview:ActionPreview):ActionCardFields[
  const body=obj(preview.body),edges=array(body.steps),order=new Map(edges.map((edge,index)=>[String(edge.hostStepId),index+1]))
  return array(body.executions).map((raw,index)=>{
   const proposal=obj(raw.proposal),definition=obj(raw.binding),targets=array(obj(raw.targets).targets).map(t=>String(t.objectRef)),names=assetLabels(ctx,targets)
-  return {name:label(proposal.action),action:label(proposal.action),targets:targets.map(ref=>names.get(ref)??'未命名资产'),auditTargets:targets,risk:String(definition.risk??'write'),
+  const displayNames=targets.map(ref=>names.get(ref)??'未命名资产')
+  const folded=targets.length>8?foldNodeset(displayNames):undefined
+  return {name:label(proposal.action),action:label(proposal.action),targets:folded?[folded]:displayNames,...(folded?{nodeset:folded,targetCount:targets.length}:{}),auditTargets:targets.length>64?targets.slice(0,64):targets,risk:String(definition.risk??'write'),
    expectedEffect:effectLabel(proposal.expectedEffect),auditExpectedEffect:JSON.stringify(proposal.expectedEffect),args:JSON.stringify(raw.args),arguments:JSON.stringify(raw.args),
    dependsOn:Array.isArray(edges[index]?.dependsOn)?(edges[index]!.dependsOn as unknown[]).map(dep=>order.get(String(dep))??0):[],
    verification:'须按原始测量证据核验，作业退出不等于质量通过。',rollback:'当前适配器未接入自动回滚。'}

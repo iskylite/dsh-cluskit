@@ -1,0 +1,225 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 1760" width="2240" height="1760">
+  <defs>
+    <filter id="cardShadow" x="-2%" y="-2%" width="104%" height="106%">
+      <feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="#0F1115" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Monaco, monospace; }
+    </style>
+  </defs>
+
+  <rect width="2240" height="1760" fill="#F8FAFC"/>
+  <text x="28" y="38" class="sans" font-size="22" font-weight="700" fill="#0F1115">UI_V2 · 18 runc 容器算例家族（DeepEP ALL/HT/LL + 梯度扩展 &amp; 其余 4 类算例）</text>
+  <text x="28" y="61" class="sans" font-size="11.5" fill="#64748B">严格对齐 Cluskit2-MCP share/runc/cases/*/case.yaml 与 ScaleX40 Excel DeepEP 页；支持单节点到 10 节点梯度扩展视图</text>
+
+  <!-- ==================== TOP: DEEPEP FULL SPEC (ALL / HT / LL + 1→10 SCALING!) ==================== -->
+  <rect x="28" y="88" width="1816" height="820" rx="14" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.5" filter="url(#cardShadow)"/>
+  <rect x="28" y="88" width="1816" height="50" rx="14" fill="#F5F3FF"/>
+  <line x1="28" y1="138" x2="1844" y2="138" stroke="#DDD6FE"/>
+  <rect x="46" y="103" width="128" height="22" rx="11" fill="#7C3AED"/><text x="110" y="118" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#FFFFFF">runc 1 · DeepEP 专项</text>
+  <text x="188" y="119" class="mono" font-size="11.5" font-weight="700" fill="#0F1115">x40_deepep-sglang（PHASE: ALL / HT / LL）</text>
+
+  <!-- Mode Switcher [ALL | HT | LL] -->
+  <rect x="1248" y="100" width="76" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD"/><text x="1286" y="117" text-anchor="middle" class="sans" font-size="9" fill="#5B21B6">原始日志</text>
+  <rect x="1334" y="100" width="222" height="26" rx="6" fill="#DDD6FE"/>
+  <rect x="1337" y="103" width="68" height="20" rx="4" fill="#FFFFFF"/><text x="1371" y="117" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#5B21B6">ALL 全部</text>
+  <text x="1445" y="117" text-anchor="middle" class="sans" font-size="9" fill="#5B21B6">HT 高吞吐</text>
+  <text x="1518" y="117" text-anchor="middle" class="sans" font-size="9" fill="#5B21B6">LL 低延迟</text>
+  <rect x="1568" y="100" width="150" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD"/><text x="1643" y="117" text-anchor="middle" class="mono" font-size="9" fill="#5B21B6">规模: 1→10 节点 ▾</text>
+  <rect x="1728" y="100" width="98" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD"/><text x="1777" y="117" text-anchor="middle" class="sans" font-size="9" font-weight="600" fill="#5B21B6">⤢ 发观测卡</text>
+
+  <!-- Left Half: HT High Throughput (4096 tokens, EXACT EXCEL COLUMNS!) -->
+  <rect x="46" y="156" width="874" height="732" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="66" y="182" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">HT 高吞吐阶段（4096 tokens · 优选 SM · 1→10 节点梯度）</text>
+
+  <!-- HT Scaling Line Chart (top) -->
+  <rect x="64" y="198" width="838" height="296" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="80" y="220" class="mono" font-size="8.5" fill="#475569">Y: 带宽 (GB/s) · X: 节点/卡规模 (1n4c → 10n40c)</text>
+  <line x1="118" y1="248" x2="870" y2="248" stroke="#E2E8F0"/>
+  <line x1="118" y1="306" x2="870" y2="306" stroke="#E2E8F0"/>
+  <line x1="118" y1="364" x2="870" y2="364" stroke="#E2E8F0"/>
+  <line x1="118" y1="422" x2="870" y2="422" stroke="#CBD5E1"/>
+  <text x="108" y="252" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">160</text>
+  <text x="108" y="310" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">130</text>
+  <text x="108" y="368" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">100</text>
+  <text x="108" y="426" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">70</text>
+  <!-- BF16 (blue) -->
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.4" points="168,257 328,332 488,314 648,331 808,373"/>
+  <!-- FP8 (green) -->
+  <polyline fill="none" stroke="#16A34A" stroke-width="2.4" points="168,286 328,320 488,334 648,345 808,399"/>
+  <!-- Combine (purple) -->
+  <polyline fill="none" stroke="#7C3AED" stroke-width="2.4" points="168,264 328,308 488,345 648,398 808,396"/>
+  <text x="168" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">1n4c</text>
+  <text x="328" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">2n8c</text>
+  <text x="488" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">4n16c</text>
+  <text x="648" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">8n32c</text>
+  <text x="808" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">10n40c</text>
+  <text x="118" y="474" class="mono" font-size="8.5" fill="#334155">━ BF16 GB/s (蓝)   ━ FP8 GB/s (绿)   ━ Combine GB/s (紫)</text>
+
+  <!-- HT Exact Table (Excel DeepEP HT columns!) -->
+  <rect x="64" y="510" width="838" height="356" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="64" y="510" width="838" height="28" fill="#F1F5F9"/>
+  <text x="82" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">节点</text>
+  <text x="148" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">卡数</text>
+  <text x="220" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">优选 SM</text>
+  <text x="314" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">FP8 GB/s</text>
+  <text x="424" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">BF16 GB/s</text>
+  <text x="542" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">Combine GB/s</text>
+  <text x="688" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">容器/宿主 DTK</text>
+  <line x1="64" y1="538" x2="902" y2="538" stroke="#CBD5E1"/>
+
+  <text x="82" y="570" class="mono" font-size="9.5" fill="#0F1115">1</text><text x="148" y="570" class="mono" font-size="9.5" fill="#334155">4</text><text x="220" y="570" class="mono" font-size="9.5" fill="#334155">48</text><text x="314" y="570" class="mono" font-size="9.5" fill="#15803D">140.34</text><text x="424" y="570" class="mono" font-size="9.5" fill="#1D4ED8">155.45</text><text x="542" y="570" class="mono" font-size="9.5" fill="#5B21B6">151.69</text><text x="688" y="570" class="mono" font-size="8.5" fill="#64748B">26.04.1 / 26.10</text>
+  <line x1="78" y1="588" x2="888" y2="588" stroke="#F1F5F9"/>
+  <text x="82" y="616" class="mono" font-size="9.5" fill="#0F1115">2</text><text x="148" y="616" class="mono" font-size="9.5" fill="#334155">8</text><text x="220" y="616" class="mono" font-size="9.5" fill="#334155">48</text><text x="314" y="616" class="mono" font-size="9.5" fill="#15803D">122.55</text><text x="424" y="616" class="mono" font-size="9.5" fill="#1D4ED8">116.48</text><text x="542" y="616" class="mono" font-size="9.5" fill="#5B21B6">128.85</text><text x="688" y="616" class="mono" font-size="8.5" fill="#64748B">26.04.1 / 26.10</text>
+  <line x1="78" y1="634" x2="888" y2="634" stroke="#F1F5F9"/>
+  <text x="82" y="662" class="mono" font-size="9.5" fill="#0F1115">4</text><text x="148" y="662" class="mono" font-size="9.5" fill="#334155">16</text><text x="220" y="662" class="mono" font-size="9.5" fill="#334155">24</text><text x="314" y="662" class="mono" font-size="9.5" fill="#15803D">115.74</text><text x="424" y="662" class="mono" font-size="9.5" fill="#1D4ED8">125.83</text><text x="542" y="662" class="mono" font-size="9.5" fill="#5B21B6">109.77</text><text x="688" y="662" class="mono" font-size="8.5" fill="#64748B">26.04.1 / 26.10</text>
+  <line x1="78" y1="680" x2="888" y2="680" stroke="#F1F5F9"/>
+  <text x="82" y="708" class="mono" font-size="9.5" fill="#0F1115">8</text><text x="148" y="708" class="mono" font-size="9.5" fill="#334155">32</text><text x="220" y="708" class="mono" font-size="9.5" fill="#334155">24</text><text x="314" y="708" class="mono" font-size="9.5" fill="#15803D">110.06</text><text x="424" y="708" class="mono" font-size="9.5" fill="#1D4ED8">117.16</text><text x="542" y="708" class="mono" font-size="9.5" fill="#5B21B6">82.35</text><text x="688" y="708" class="mono" font-size="8.5" fill="#64748B">26.04.1 / 26.10</text>
+  <line x1="78" y1="726" x2="888" y2="726" stroke="#F1F5F9"/>
+  <text x="82" y="754" class="mono" font-size="9.5" font-weight="700" fill="#0F1115">10</text><text x="148" y="754" class="mono" font-size="9.5" fill="#334155">40</text><text x="220" y="754" class="mono" font-size="9.5" fill="#334155">48</text><text x="314" y="754" class="mono" font-size="9.5" fill="#B45309">81.97</text><text x="424" y="754" class="mono" font-size="9.5" fill="#B45309">95.34</text><text x="542" y="754" class="mono" font-size="9.5" fill="#B45309">83.42</text><text x="688" y="754" class="mono" font-size="8.5" fill="#64748B">26.04.1 / 26.10</text>
+  <text x="82" y="846" class="mono" font-size="8.5" fill="#64748B">Transport: MNVL / RDMA · EXPERTS=320 · HT_TOKENS=4096</text>
+
+  <!-- Right Half: LL Low Latency (128 tokens, 180s pressure, EXACT EXCEL COLUMNS!) -->
+  <rect x="940" y="156" width="886" height="732" rx="10" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="960" y="182" class="sans" font-size="11.5" font-weight="700" fill="#0F1115">LL 低延迟阶段（128 tokens · 180s 压测稳定性）</text>
+
+  <!-- LL 180s Pressure Curve (top) -->
+  <rect x="958" y="198" width="850" height="296" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="974" y="220" class="mono" font-size="8.5" fill="#475569">Y: 延迟 (μs) · X: 压测时间 (0 → 180s) · dispatch_combine / combine / dispatch</text>
+  <line x1="1012" y1="248" x2="1776" y2="248" stroke="#E2E8F0"/>
+  <line x1="1012" y1="306" x2="1776" y2="306" stroke="#E2E8F0"/>
+  <line x1="1012" y1="364" x2="1776" y2="364" stroke="#E2E8F0"/>
+  <line x1="1012" y1="422" x2="1776" y2="422" stroke="#CBD5E1"/>
+  <text x="1002" y="252" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">380</text>
+  <text x="1002" y="310" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">260</text>
+  <text x="1002" y="368" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">140</text>
+  <text x="1002" y="426" text-anchor="end" class="mono" font-size="8.5" fill="#64748B">60</text>
+  <polyline fill="none" stroke="#DC2626" stroke-width="2.2" points="1016,282 1140,278 1264,284 1388,280 1512,283 1636,279 1770,281"/>
+  <polyline fill="none" stroke="#D97706" stroke-width="2.2" points="1016,356 1140,354 1264,358 1388,355 1512,357 1636,354 1770,356"/>
+  <polyline fill="none" stroke="#2563EB" stroke-width="2.2" points="1016,398 1140,396 1264,399 1388,397 1512,398 1636,396 1770,398"/>
+  <text x="1016" y="444" class="mono" font-size="8.5" fill="#64748B">0s</text>
+  <text x="1393" y="444" text-anchor="middle" class="mono" font-size="8.5" fill="#64748B">90s</text>
+  <text x="1770" y="444" text-anchor="end" class="mono" font-size="8.5" fill="#15803D">180s (通过)</text>
+  <text x="1016" y="474" class="mono" font-size="8.5" fill="#334155">━ dispatch_combine (308.5 μs)   ━ combine (149.2 μs)   ━ dispatch (95.2 μs)</text>
+
+  <!-- LL Exact Table (Excel DeepEP LL columns!) -->
+  <rect x="958" y="510" width="850" height="356" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <rect x="958" y="510" width="850" height="28" fill="#F1F5F9"/>
+  <text x="974" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">节点/卡</text>
+  <text x="1062" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">操作</text>
+  <text x="1238" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">带宽 GB/s</text>
+  <text x="1370" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">延迟 μs</text>
+  <text x="1488" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">样本数</text>
+  <text x="1596" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">压测秒数</text>
+  <text x="1710" y="528" class="sans" font-size="9" font-weight="700" fill="#475569">DTK</text>
+  <line x1="958" y1="538" x2="1808" y2="538" stroke="#CBD5E1"/>
+
+  <text x="974" y="568" class="mono" font-size="9" fill="#0F1115">1 / 4</text><text x="1062" y="568" class="mono" font-size="9" fill="#DC2626">dispatch_combine</text><text x="1238" y="568" class="mono" font-size="9" fill="#334155">71.47</text><text x="1370" y="568" class="mono" font-size="9" fill="#DC2626">308.51</text><text x="1488" y="568" class="mono" font-size="9" fill="#475569">44</text><text x="1596" y="568" class="mono" font-size="9" fill="#475569">180s</text><text x="1710" y="568" class="mono" font-size="8.2" fill="#64748B">26.04.1</text>
+  <text x="974" y="604" class="mono" font-size="9" fill="#0F1115">1 / 4</text><text x="1062" y="604" class="mono" font-size="9" fill="#1D4ED8">dispatch</text><text x="1238" y="604" class="mono" font-size="9" fill="#334155">78.92</text><text x="1370" y="604" class="mono" font-size="9" fill="#1D4ED8">95.22</text><text x="1488" y="604" class="mono" font-size="9" fill="#475569">44</text><text x="1596" y="604" class="mono" font-size="9" fill="#475569">180s</text><text x="1710" y="604" class="mono" font-size="8.2" fill="#64748B">26.04.1</text>
+  <text x="974" y="640" class="mono" font-size="9" fill="#0F1115">1 / 4</text><text x="1062" y="640" class="mono" font-size="9" fill="#B45309">combine</text><text x="1238" y="640" class="mono" font-size="9" fill="#334155">97.46</text><text x="1370" y="640" class="mono" font-size="9" fill="#B45309">149.25</text><text x="1488" y="640" class="mono" font-size="9" fill="#475569">44</text><text x="1596" y="640" class="mono" font-size="9" fill="#475569">180s</text><text x="1710" y="640" class="mono" font-size="8.2" fill="#64748B">26.04.1</text>
+  <line x1="974" y1="658" x2="1794" y2="658" stroke="#E2E8F0"/>
+  <text x="974" y="688" class="mono" font-size="9" fill="#0F1115">2 / 8</text><text x="1062" y="688" class="mono" font-size="9" fill="#DC2626">dispatch_combine</text><text x="1238" y="688" class="mono" font-size="9" fill="#334155">64.77</text><text x="1370" y="688" class="mono" font-size="9" fill="#DC2626">340.42</text><text x="1488" y="688" class="mono" font-size="9" fill="#475569">104</text><text x="1596" y="688" class="mono" font-size="9" fill="#475569">180s</text><text x="1710" y="688" class="mono" font-size="8.2" fill="#64748B">26.04.1</text>
+  <text x="974" y="724" class="mono" font-size="9" fill="#0F1115">2 / 8</text><text x="1062" y="724" class="mono" font-size="9" fill="#1D4ED8">dispatch</text><text x="1238" y="724" class="mono" font-size="9" fill="#334155">73.06</text><text x="1370" y="724" class="mono" font-size="9" fill="#1D4ED8">102.88</text><text x="1488" y="724" class="mono" font-size="9" fill="#475569">104</text><text x="1596" y="724" class="mono" font-size="9" fill="#475569">180s</text><text x="1710" y="724" class="mono" font-size="8.2" fill="#64748B">26.04.1</text>
+  <text x="974" y="846" class="mono" font-size="8.5" fill="#64748B">LL_TOKENS=128 · LL_EXPERTS=320 · supervisor 超时判失败</text>
+
+  <!-- ==================== BOTTOM: 4 OTHER RUNC FAMILIES (4 × 420px VERTICAL STACKS) ==================== -->
+  <!-- runc 2: Single-node Inference (x=28, w=420) -->
+  <rect x="28" y="932" width="420" height="710" rx="12" fill="#FFFFFF" stroke="#C4B5FD" filter="url(#cardShadow)"/>
+  <rect x="28" y="932" width="420" height="38" rx="12" fill="#F5F3FF"/>
+  <text x="44" y="956" class="sans" font-size="11.5" font-weight="700" fill="#5B21B6">runc 2 · 单机推理 (sglang/vllm)</text>
+  <rect x="372" y="941" width="60" height="20" rx="4" fill="#FFFFFF" stroke="#C4B5FD"/><text x="402" y="954" text-anchor="middle" class="sans" font-size="8.2" fill="#5B21B6">原始日志</text>
+  <rect x="42" y="984" width="392" height="226" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="54" y="1004" class="mono" font-size="8" fill="#475569">柱=output_tps (tok/s) · 线=p99_ttft (ms)</text>
+  <line x1="68" y1="1156" x2="412" y2="1156" stroke="#CBD5E1"/>
+  <rect x="94" y="1104" width="60" height="52" rx="3" fill="#7C3AED"/><text x="124" y="1174" text-anchor="middle" class="mono" font-size="8" fill="#475569">B=1</text>
+  <rect x="204" y="1068" width="60" height="88" rx="3" fill="#7C3AED"/><text x="234" y="1174" text-anchor="middle" class="mono" font-size="8" fill="#475569">B=4</text>
+  <rect x="314" y="1028" width="60" height="128" rx="3" fill="#7C3AED"/><text x="344" y="1174" text-anchor="middle" class="mono" font-size="8" fill="#475569">B=16</text>
+  <polyline fill="none" stroke="#DC2626" stroke-width="2" points="124,1124 234,1088 344,1036"/>
+  <text x="54" y="1196" class="mono" font-size="8.2" fill="#DC2626">✗ B=16 p99_tpot 28.4 &gt; 25ms</text>
+  <rect x="42" y="1224" width="392" height="190" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="54" y="1250" class="mono" font-size="8.5" fill="#0F1115">output_tps: 1420 tok/s (≥1200 ✓)</text>
+  <text x="54" y="1276" class="mono" font-size="8.5" fill="#0F1115">p99_ttft_ms: 128 ms (≤150 ✓)</text>
+  <text x="54" y="1302" class="mono" font-size="8.5" fill="#DC2626">p99_tpot_ms: 28.4 ms (≤25 ✗)</text>
+  <text x="54" y="1328" class="mono" font-size="8.5" fill="#15803D">success_rate: 100%</text>
+  <text x="54" y="1364" class="mono" font-size="8" fill="#64748B">require_weights=true · qwen4-35b-fp8</text>
+
+  <!-- runc 3: PD Inference (x=472, w=420) -->
+  <rect x="472" y="932" width="420" height="710" rx="12" fill="#FFFFFF" stroke="#C4B5FD" filter="url(#cardShadow)"/>
+  <rect x="472" y="932" width="420" height="38" rx="12" fill="#F5F3FF"/>
+  <text x="488" y="956" class="sans" font-size="11.5" font-weight="700" fill="#5B21B6">runc 3 · PD 分离推理 (mode=pd)</text>
+  <rect x="816" y="941" width="60" height="20" rx="4" fill="#FFFFFF" stroke="#C4B5FD"/><text x="846" y="954" text-anchor="middle" class="sans" font-size="8.2" fill="#5B21B6">原始日志</text>
+  <rect x="486" y="984" width="392" height="226" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <rect x="502" y="1002" width="110" height="74" rx="6" fill="#EEF4FF" stroke="#93C5FD"/><text x="557" y="1028" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#1D4ED8">Prefill (P)</text><text x="557" y="1048" text-anchor="middle" class="mono" font-size="8" fill="#1E3A8A">p2c0 · Ready</text>
+  <rect x="627" y="1002" width="110" height="74" rx="6" fill="#F0FDF4" stroke="#86EFAC"/><text x="682" y="1028" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#15803D">Router (R)</text><text x="682" y="1048" text-anchor="middle" class="mono" font-size="8" fill="#166534">p2c2 · Ready</text>
+  <rect x="752" y="1002" width="110" height="74" rx="6" fill="#FFFBEB" stroke="#FCD34D"/><text x="807" y="1028" text-anchor="middle" class="sans" font-size="9" font-weight="700" fill="#B45309">Decode (D)</text><text x="807" y="1048" text-anchor="middle" class="mono" font-size="8" fill="#78350F">p2c1 · Ready</text>
+  <text x="502" y="1116" class="mono" font-size="8.5" fill="#15803D">output_tps: 2840 tok/s (+2.0x vs 单机)</text>
+  <text x="502" y="1142" class="mono" font-size="8.5" fill="#15803D">p99_ttft_ms: 94.2 ms (-26.4%)</text>
+  <text x="502" y="1168" class="mono" font-size="8.5" fill="#15803D">p99_tpot_ms: 19.6 ms (-31.0%)</text>
+  <rect x="486" y="1224" width="392" height="190" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="500" y="1254" class="mono" font-size="8.5" fill="#475569">专属字段：p_nodes · d_nodes · router_node</text>
+  <text x="500" y="1280" class="mono" font-size="8.5" fill="#475569">          pd_topology (可选文件)</text>
+
+  <!-- runc 4: Distributed Training (x=916, w=420) -->
+  <rect x="916" y="932" width="420" height="710" rx="12" fill="#FFFFFF" stroke="#C4B5FD" filter="url(#cardShadow)"/>
+  <rect x="916" y="932" width="420" height="38" rx="12" fill="#F5F3FF"/>
+  <text x="932" y="956" class="sans" font-size="11.5" font-weight="700" fill="#5B21B6">runc 4 · 分布式训练 (Megatron)</text>
+  <rect x="1260" y="941" width="60" height="20" rx="4" fill="#FFFFFF" stroke="#C4B5FD"/><text x="1290" y="954" text-anchor="middle" class="sans" font-size="8.2" fill="#5B21B6">原始日志</text>
+  <rect x="930" y="984" width="392" height="226" rx="8" fill="#F8FAFC" stroke="#CBD5E1"/>
+  <text x="942" y="1004" class="mono" font-size="8" fill="#475569">Y: Loss / GradNorm · X: Step (1→100)</text>
+  <line x1="956" y1="1156" x2="1300" y2="1156" stroke="#CBD5E1"/>
+  <polyline fill="none" stroke="#7C3AED" stroke-width="2.4" points="960,1020 1018,1066 1076,1096 1134,1118 1192,1132 1250,1140 1296,1144"/>
+  <polyline fill="none" stroke="#D97706" stroke-width="1.6" stroke-dasharray="4 3" points="960,1078 1018,1102 1076,1116 1134,1106 1192,1122 1250,1128 1296,1132"/>
+  <text x="942" y="1192" class="mono" font-size="8.2" fill="#334155">━ final_loss (2.14)  ┄ grad_norm (0.42)</text>
+  <rect x="930" y="1224" width="392" height="190" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="944" y="1250" class="mono" font-size="8.5" fill="#15803D">tokens_per_sec: 18,420 tok/s</text>
+  <text x="944" y="1276" class="mono" font-size="8.5" fill="#1D4ED8">step_time_sec: 1.42 s</text>
+  <text x="944" y="1302" class="mono" font-size="8.5" fill="#B45309">peak_mem_gib: 58.6 GiB</text>
+  <text x="944" y="1328" class="mono" font-size="8.5" fill="#475569">baseline: train:final_loss=0.01..30</text>
+
+  <!-- runc 5: Smoke & RDMA Probe (x=1360, w=484) -->
+  <rect x="1360" y="932" width="484" height="710" rx="12" fill="#FFFFFF" stroke="#C4B5FD" filter="url(#cardShadow)"/>
+  <rect x="1360" y="932" width="484" height="38" rx="12" fill="#F5F3FF"/>
+  <text x="1376" y="956" class="sans" font-size="11.5" font-weight="700" fill="#5B21B6">runc 5 · 冒烟与探针 (Smoke / RDMA)</text>
+  <rect x="1768" y="941" width="60" height="20" rx="4" fill="#FFFFFF" stroke="#C4B5FD"/><text x="1798" y="954" text-anchor="middle" class="sans" font-size="8.2" fill="#5B21B6">原始日志</text>
+  <rect x="1376" y="984" width="452" height="226" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="1392" y="1014" class="mono" font-size="9" fill="#0F1115">dcu-smoke · p2c0</text><text x="1812" y="1014" text-anchor="end" class="mono" font-size="8.5" fill="#15803D">devices=8 · 1.2ms ✓</text>
+  <line x1="1392" y1="1030" x2="1812" y2="1030" stroke="#F1F5F9"/>
+  <text x="1392" y="1062" class="mono" font-size="9" fill="#0F1115">gpu-smoke · g01</text><text x="1812" y="1062" text-anchor="end" class="mono" font-size="8.5" fill="#15803D">devices=8 · 0.9ms ✓</text>
+  <line x1="1392" y1="1078" x2="1812" y2="1078" stroke="#F1F5F9"/>
+  <text x="1392" y="1110" class="mono" font-size="9" fill="#0F1115">rdma-probe · p2c0↔p2c1</text><text x="1812" y="1110" text-anchor="end" class="mono" font-size="8.5" fill="#15803D">378.4 Gb/s (&gt;0) ✓</text>
+  <rect x="1376" y="1224" width="452" height="190" rx="8" fill="#0F172A"/>
+  <text x="1392" y="1252" class="mono" font-size="8.5" fill="#86EFAC">[verify] Detected 8 Hygon DCU devices. PASS.</text>
+  <text x="1392" y="1276" class="mono" font-size="8.5" fill="#86EFAC">[rdma] CLUS_RUNC_RDMA_READY -> 378.42 Gb/s</text>
+
+  <!-- ==================== EXTERNAL CALLOUT PANEL (x=1866..2212) ==================== -->
+  <rect x="1866" y="88" width="346" height="1554" rx="12" fill="#FFFBEB" stroke="#F59E0B" stroke-dasharray="5 3"/>
+  <text x="1886" y="118" class="sans" font-size="12" font-weight="700" fill="#92400E">原型外标注（S3 / S7）</text>
+  <text x="1886" y="152" class="sans" font-size="9.5" font-weight="700" fill="#78350F">1. DeepEP 对齐 Excel（建议 16）</text>
+  <text x="1886" y="174" class="sans" font-size="9" fill="#78350F">• 顶部显式区分 ALL / HT / LL。</text>
+  <text x="1886" y="194" class="sans" font-size="9" fill="#78350F">• HT 表列：节点/卡数/优选SM/</text>
+  <text x="1886" y="212" class="sans" font-size="9" fill="#78350F">  FP8 GB/s / BF16 GB/s / Combine。</text>
+  <text x="1886" y="232" class="sans" font-size="9" fill="#78350F">• LL 表列：节点/操作(dispatch_</text>
+  <text x="1886" y="250" class="sans" font-size="9" fill="#78350F">  combine/dispatch/combine)/带宽/</text>
+  <text x="1886" y="268" class="sans" font-size="9" fill="#78350F">  延迟μs/样本数/压测秒数(180s)。</text>
+
+  <text x="1886" y="308" class="sans" font-size="9.5" font-weight="700" fill="#78350F">2. 单节点→10节点梯度（建议 17）</text>
+  <text x="1886" y="330" class="sans" font-size="9" fill="#78350F">DeepEP、RCCL（16）、HSL</text>
+  <text x="1886" y="348" class="sans" font-size="9" fill="#78350F">（17）均内置规模梯度切换；</text>
+  <text x="1886" y="366" class="sans" font-size="9" fill="#78350F">单规模只显当前详情，多规模自动</text>
+  <text x="1886" y="384" class="sans" font-size="9" fill="#78350F">切为「扩展折线图 + 梯度宽表」。</text>
+
+  <text x="1886" y="424" class="sans" font-size="9.5" font-weight="700" fill="#78350F">3. 全部 9 个官方 runc 算例</text>
+  <text x="1886" y="446" class="mono" font-size="8" fill="#78350F">• x40_dcu-smoke</text>
+  <text x="1886" y="464" class="mono" font-size="8" fill="#78350F">• x40_gpu-smoke</text>
+  <text x="1886" y="482" class="mono" font-size="8" fill="#78350F">• x40_rdma-probe</text>
+  <text x="1886" y="500" class="mono" font-size="8" fill="#78350F">• x40_deepep-sglang</text>
+  <text x="1886" y="518" class="mono" font-size="8" fill="#78350F">• x40_qwen2.5-7b-sglang-inf</text>
+  <text x="1886" y="536" class="mono" font-size="8" fill="#78350F">• x40_qwen2.5-7b-sglang-pd</text>
+  <text x="1886" y="554" class="mono" font-size="8" fill="#78350F">• x40_qwen2.5-7b-vllm-inf</text>
+  <text x="1886" y="572" class="mono" font-size="8" fill="#78350F">• x40_qwen4-35b-fp8-tp1</text>
+  <text x="1886" y="590" class="mono" font-size="8" fill="#78350F">• x40_qwen2.5-7b-megatron</text>
+
+  <text x="1886" y="634" class="mono" font-size="9" fill="#1D4ED8">关联 → 10 ④ / 06 3D</text>
+  <text x="1886" y="654" class="mono" font-size="9" fill="#1D4ED8">日志 → 15 RawLogViewer</text>
+</svg>

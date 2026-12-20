@@ -12,6 +12,7 @@ export interface TaskChild {
 }
 export interface TaskItem {
  id:string
+ code?:string
  title:string
  titleOrdinal?:number
  status:string
@@ -27,6 +28,7 @@ export interface TaskItem {
  onceResult?:import('./dock-discovery.ts').OnceResult
  discoveryStage?:'review'|'waiting'|'ready'|'settled'
  worker?:{state:string;summary:string}
+ executionMode?:'worker'|'deterministic'
  displayState?:TaskDisplayState
  children:TaskChild[]
 }

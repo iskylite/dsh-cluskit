@@ -27,7 +27,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
   for(const tool of ['cluskit_ledger_query_assets','cluskit_ledger_query_config','cluskit_ledger_query_topology','cluskit_ops_list_recent_tasks'])expect(mcpHost).toContain(tool)
   expect(mcpHost+read('packages/plugin-ops-mcp/src/gateway.ts')).toContain('clus_domains')
   const policy=client('settings-policy.tsx')
-  for(const text of ['1. 主助手协调模型','2. 任务执行模型','3. 评测与提炼模型','4. Watchdog 监控模型','5. 报错分析模型','并发槽位与预算控制'])expect(policy).toContain(text)
+  for(const text of ['1. 主助手协调模型','2. 任务执行模型','3. 评测与提炼模型','4. Watchdog 监控 Agent','5. AI Worker 报错分析 Agent','并发槽位与执行边界'])expect(policy).toContain(text)
   const tpl=client('settings-templates.tsx')
   for(const text of ['runc_case_list','runc_exec(dry_run=true)','performanceBaseline','配置与固件基线','性能基准与 runc 容器算例'])expect(tpl).toContain(text)
   const backup=client('settings-backup.tsx')
@@ -48,7 +48,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
 
  it('aligns main conversation quote loop, header convergence, empty home and rightbar tabs',()=>{
   const bubbles=client('assistant-bubbles.tsx')
-  for(const text of ['↳ 回复「','已引用 ✓','未能处理','Turn 1','TaskFlow'])expect(bubbles).toContain(text)
+  for(const text of ['回复「','已引用','未能处理','Turn 1','TaskFlow'])expect(bubbles).toContain(text)
   const composer=client('assistant-composer.tsx')
   expect(composer).toContain('发消息或创建任务，/ 调用指令，@ 文件、资产或任务')
   expect(composer).toContain('直投该问题')
@@ -82,6 +82,6 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
   expect(doc).toContain('AC01–AC65')
   expect(doc).toContain('DEFAULT_INLINE_THRESHOLD = 12')
   const svgs=readdirSync('docs/UI_V2').filter(name=>/^\d{2}-.*\.svg$/u.test(name))
-  expect(svgs).toHaveLength(29)
+  expect(svgs).toHaveLength(30)
  })
 })

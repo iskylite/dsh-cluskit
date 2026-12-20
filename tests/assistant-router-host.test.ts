@@ -385,10 +385,11 @@ it('keeps new assistant inputs durable without inheriting the native default and
   h.host.admission.retry('assistant');await h.host.admission.whenIdle()
   expect(h.sent.map(q=>q.model)).toEqual(['manual'])
   expect(db.readTx((tx:any)=>tx.prepare('SELECT model_ref FROM task_runs').all())).toEqual([{model_ref:provider+'/worker'}])
-  await settings.save({expectedRevision:2,mode:'staged_routing',router:null,worker:null,eval:null})
+  await expect(settings.save({expectedRevision:2,mode:'staged_routing',router:null,worker:null,eval:null})).rejects.toThrow('invalid_assistant_policy')
+  db.writeTx((tx:any)=>tx.prepare("UPDATE model_routing_policies SET router_model_ref=NULL, worker_model_ref=NULL, revision=revision+1 WHERE is_active_assistant=1").run())
   h.admit('second','撤销后请保留');await h.host.admission.whenIdle()
   expect(h.sent.map(q=>q.model)).toEqual(['manual'])
-  expect(db.readTx(policyState).effectiveNext.mode).toBe('deterministic_only')
+  expect(db.readTx(policyState).effectiveNext.router).toBeNull()
  }finally{await h.close()}
 })
 

@@ -22,7 +22,7 @@ type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 function eligibleLegacyFollowup(tx:Tx,sessionId:string,next?:number){
  if(assistantId(tx)!==sessionId||tx.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine!==0)return
  const policy=policyState(tx).effectiveNext
- if(policy.mode==='deterministic_only'||!decodeRoute(policy.worker)||policy.mode==='staged_routing'&&!decodeRoute(policy.router))return
+ if(!decodeRoute(policy.worker)||policy.mode==='staged_routing'&&!decodeRoute(policy.router))return
  if(next!==undefined&&tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(sessionId,next))return
  const task=tx.prepare(`SELECT t.id,t.revision,t.control_revision FROM tasks t JOIN task_followups f ON f.task_id=t.id
    WHERE t.session_id=? AND t.status='active' AND t.control_intent='run' AND f.state='queued' AND f.expected_revision=t.revision

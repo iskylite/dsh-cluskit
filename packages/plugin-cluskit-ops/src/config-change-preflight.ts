@@ -35,14 +35,14 @@ function source(value:unknown):Source{
  return {ref:s.ref,revision:s.revision,selection:mcpPlan(s.selection)}
 }
 export function changePreflightProfiles(value:unknown):ChangePreflightProfile[]{
- if(!Array.isArray(value)||value.length>16)throw Error('invalid_configuration_change_profile')
+ if(!Array.isArray(value)||value.length>16_384)throw Error('invalid_configuration_change_profile')
  const ids=new Set<string>()
  return value.map(v=>{
   const p=closed(v,['profileId','binding','artifact','backup','drain','probe'],['rollback']),b=closed(p.binding,['bindingId','version','sha256'])
   if(!id(p.profileId)||ids.has(p.profileId)||!id(b.bindingId)||!integer(b.version)||!sha(b.sha256))throw Error('invalid_configuration_change_profile')
   ids.add(p.profileId)
   const raw=closed(p.backup,['ref','path','sha256','maxBytes','targetRefs','generation','scopeDigest'])
-  if(!Array.isArray(raw.targetRefs)||!raw.targetRefs.length||raw.targetRefs.length>16||!raw.targetRefs.every(id)||new Set(raw.targetRefs).size!==raw.targetRefs.length||!integer(raw.generation)||!sha(raw.scopeDigest))
+  if(!Array.isArray(raw.targetRefs)||!raw.targetRefs.length||raw.targetRefs.length>16_384||!raw.targetRefs.every(id)||new Set(raw.targetRefs).size!==raw.targetRefs.length||!integer(raw.generation)||!sha(raw.scopeDigest))
    throw Error('invalid_configuration_change_profile')
   const drain=source(p.drain),probe=source(p.probe)
   if(drain.ref===probe.ref||drain.selection.connectionId===probe.selection.connectionId&&drain.selection.toolName===probe.selection.toolName)throw Error('configuration_change_sources_not_independent')

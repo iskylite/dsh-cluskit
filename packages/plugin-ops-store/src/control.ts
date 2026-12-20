@@ -13,7 +13,7 @@ const allowed=(db:Sql,b:Row)=>{
   const t=task(db,String(b.task_id))
   return ['bound','running'].includes(String(b.state)) && t.status==='active' && t.control_intent==='run' && t.control_revision===b.control_revision &&
     db.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine===0 &&
-    !db.prepare("SELECT 1 FROM model_routing_policies WHERE is_active_assistant=1 AND mode='deterministic_only'").get()
+    Boolean(db.prepare("SELECT 1 FROM model_routing_policies WHERE is_active_assistant=1 AND ((mode='single_model' AND worker_model_ref IS NOT NULL) OR (mode='staged_routing' AND router_model_ref IS NOT NULL AND worker_model_ref IS NOT NULL))").get())
 }
 export class TaskControl {
   readonly db:OpsDatabase
@@ -75,7 +75,7 @@ export class TaskControl {
     const t=task(d,id)
     if(t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision)throw Error('stale_task_revision')
     if(t.status==='completed'||t.status==='cancelled')throw Error('terminal_task')
-    if(t.task_kind!=='general')throw Error('assistant_revise_requires_domain_handler')
+    if(t.task_kind!=='general'&&t.task_kind!=='discovery')throw Error('assistant_revise_requires_domain_handler')
     if(!q.requirements.trim()||Buffer.byteLength(q.requirements)>48*1024)throw Error('invalid_task_requirements')
     if(d.prepare('SELECT recovery_quarantine FROM runtime_state WHERE singleton=1').get()?.recovery_quarantine)throw Error('recovery_quarantine')
     const prior=d.prepare('SELECT * FROM task_revisions WHERE task_id=? AND revision=?').get(id,t.current_contract_revision!)

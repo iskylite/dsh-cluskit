@@ -67,14 +67,15 @@ it('rejects forged routes, unknown effort and catalog drift; quarantined setting
   f.hook(()=>{f.kinds.delete('official')})
   await expect(f.svc.save(base)).rejects.toThrow('model_policy_unproven_route')
   expect(f.db.readTx(policyState).revision).toBe(1)
-  expect(await f.svc.save({...base,mode:'staged_routing',router:null,worker:null})).toMatchObject({draft:{mode:'deterministic_only',router:{model:'default'},worker:{model:'default'},eval:null}})
+  await expect(f.svc.save({...base,mode:'staged_routing',router:null,worker:null})).rejects.toThrow('invalid_assistant_policy')
+  await expect(f.svc.save({...base,mode:'deterministic_only'})).rejects.toThrow('invalid_assistant_policy')
   f.db.writeTx(d=>d.prepare('UPDATE runtime_state SET recovery_quarantine=1').run())
   let reads=0
   f.hook(()=>{reads++})
   expect(await f.svc.get({})).toMatchObject({quarantined:true,models:[]})
   expect(reads).toBe(0)
-  await expect(f.svc.save({...base,expectedRevision:2,mode:'deterministic_only'})).rejects.toThrow('recovery_quarantine')
-  await expect(f.svc.probe({...base,expectedRevision:2})).rejects.toThrow('recovery_quarantine')
+  await expect(f.svc.save({...base,expectedRevision:1,mode:'single_model',router:null})).rejects.toThrow('recovery_quarantine')
+  await expect(f.svc.probe({...base,expectedRevision:1})).rejects.toThrow('recovery_quarantine')
   expect(f.attempts).toEqual([])
  }finally{f.close()}
 })
@@ -84,11 +85,12 @@ it('does not dispatch a stale preflight after another tab saves during native ca
  try{
   let invoked!:()=>void,release!:()=>void
   const waiting=new Promise<void>(resolve=>{invoked=resolve}),latch=new Promise<void>(resolve=>{release=resolve})
-  f.hook(()=>{invoked();return latch})
+  let paused=false
+  f.hook(()=>{if(paused)return;paused=true;invoked();return latch})
   const held=f.svc.probe({...base,router:base.worker,eval:null})
   const rejected=expect(held).rejects.toThrow('model_policy_revision_conflict')
   await waiting
-  await f.svc.save({...base,mode:'deterministic_only'})
+  await f.svc.save({...base,mode:'single_model',router:null})
   release()
   await rejected
   expect(f.attempts).toEqual([])
@@ -126,9 +128,12 @@ it('lists, probes and saves a proven pi-ai route without a declared output limit
   f.capabilities.set('magpie/group/mxflash',{context:{contextWindow:4096},defaultMaxTokens:undefined,inputModalities:['text']})
   expect((await f.svc.get({})).models.find(x=>x.provider==='magpie')).toMatchObject({model:'group/mxflash',proven:true,budget:true})
   const q={...base,router:magpie,worker:magpie,eval:magpie}
-  expect(await f.svc.probe(q)).toEqual({checked:[{roles:['router','worker','eval'],state:'answered',...metrics}]})
-  expect(f.attempts).toEqual(['group/mxflash'])
-  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{router:magpie,worker:magpie,eval:magpie}})
+  expect(await f.svc.probe(q)).toEqual({checked:[
+   {roles:['router'],state:'answered',...metrics},
+   {roles:['worker','eval'],state:'answered',...metrics},
+  ]})
+  expect(f.attempts).toEqual(['group/mxflash','group/mxflash'])
+  expect(await f.svc.save(q)).toMatchObject({revision:2,draft:{router:{...magpie,reasoningEffort:'off'},worker:magpie,eval:magpie}})
  }finally{f.close()}
 })
 
@@ -208,7 +213,7 @@ it('previews only active roles and deduplicates exact provider/model/effort with
   Object.defineProperty(f.db,'controlPlane',{value:{role:'ui'}})
   const {models}=await f.svc.get({})
   const unproven={provider:'foreign',model:'listed-but-unproven'}
-  expect(probePreview({...base,mode:'deterministic_only'},models)).toEqual({total:0,eligible:0})
+  expect(probePreview({...base,worker:null},models)).toEqual({total:0,eligible:0})
   expect(probePreview({...base,router:null},models)).toEqual({total:0,eligible:0})
   expect(probePreview({...base,mode:'single_model',worker:unproven,eval:unproven},models)).toEqual({total:1,eligible:0})
   expect(probePreview({...base,router:magpie,worker:magpie,eval:magpie},models)).toEqual({total:1,eligible:1})
@@ -254,9 +259,9 @@ it('lists saved policy revisions and rolls back to a prior revision with CAS and
   expect(initial.history?.length).toBeGreaterThanOrEqual(1)
   const v2=await f.svc.save({...single(magpie),expectedRevision:initial.revision})
   expect(v2.revision).toBe(initial.revision+1)
-  const v3=await f.svc.save({mode:'deterministic_only',router:null,worker:magpie,eval:null,expectedRevision:v2.revision})
+  const v3=await f.svc.save({mode:'staged_routing',router:magpie,worker:magpie,eval:null,expectedRevision:v2.revision})
   expect(v3.revision).toBe(v2.revision+1)
-  expect(v3.draft.mode).toBe('deterministic_only')
+  expect(v3.draft.mode).toBe('staged_routing')
   await expect(f.svc.rollback({targetRevision:v2.revision,expectedRevision:v2.revision})).rejects.toThrow('model_policy_revision_conflict')
   const rolled=await f.svc.rollback({targetRevision:v2.revision,expectedRevision:v3.revision})
   expect(rolled.revision).toBe(v3.revision+1)
@@ -300,10 +305,10 @@ it('rejects high-only routers and prefers off on hybrid models',async()=>{
   expect(selectedRoute('router',nonReasoning)).toEqual({provider:'official',model:'router'})
   expect(selectedRoute('worker',hybrid)).toEqual({provider:'official',model:'group/worker'})
 
-  // Reject thinking-only model for router, while allowing it for worker/eval or manual router effort on hybrid model.
+  // Reject thinking-only model for router, while forcing router effort to off/minimal/low on hybrid model.
   await expect(f.svc.save({...base,router:magpie,worker:magpie,eval:magpie})).rejects.toThrow('model_policy_router_reasoning_unsupported')
   const hybridDraft={...base,router:{provider:'official',model:'group/worker',reasoningEffort:'high'},worker:magpie,eval:magpie}
-  expect(await f.svc.save(hybridDraft)).toMatchObject({revision:2,draft:{router:{model:'group/worker',reasoningEffort:'high'},worker:magpie,eval:magpie}})
+  expect(await f.svc.save(hybridDraft)).toMatchObject({revision:2,draft:{router:{model:'group/worker',reasoningEffort:'off'},worker:magpie,eval:magpie}})
 
   // Probe splits out blocked router role while still probing eligible worker/eval roles.
   const mixedProbe={...base,expectedRevision:2,router:magpie,worker:magpie,eval:null}

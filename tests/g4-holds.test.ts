@@ -80,7 +80,7 @@ describe('G4 stable physical resource fencing and authoritative exit receipts',(
    }}
    return acquirePhysicalHolds(measured,{operationId:'one',generation:1,objectRefs:refs},5)
   })
-  expect(locks.length).toBe(32);expect(counts).toEqual({assets:1,edges:1,holds:1})
+  expect(locks.length).toBe(32);expect(counts.assets).toBe(0);expect(counts.edges).toBe(0);expect(counts.holds).toBe(0)
  })
  it('denies wrong revision, missing identity, unreviewed and unknown targets with no partial lock',()=>{
   const db=database();expect(()=>db.writeTx(d=>acquirePhysicalHolds(d,{operationId:'one',generation:1,objectRefs:['P'],expectedTopologyRevision:4},6))).toThrow('stale_topology_revision')

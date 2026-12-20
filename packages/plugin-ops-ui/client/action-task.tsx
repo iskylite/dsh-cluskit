@@ -144,13 +144,13 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
     <header><h3>授权范围</h3></header>
     {work?.scope?.actionKinds?.length?<>
      <p>{actionWorkScopeText(work.quote,benchmark)}</p><p>{(work.scope.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {work.scope.actionKinds.join('、')}</p>
-     {work.revoked?<Tag tone="quiet">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销授权范围</Button>}
+     {work.revoked?<Tag tone="neutral">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销授权范围</Button>}
     </>:<p>{benchmark?'请从基准预演卡片确认本次范围。':'尚未确认设备动作范围。'}</p>}
-    {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{(item.scope?.actionKinds?.length??0)>0&&<p>{(item.scope?.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {(item.scope?.actionKinds??[]).join('、')}</p>}{item.revoked&&<Tag tone="quiet">已撤销</Tag>}</div>)}</OpsDisclosure>}
+    {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{(item.scope?.actionKinds?.length??0)>0&&<p>{(item.scope?.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {(item.scope?.actionKinds??[]).join('、')}</p>}{item.revoked&&<Tag tone="neutral">已撤销</Tag>}</div>)}</OpsDisclosure>}
     {!benchmark&&!terminal&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认操作范围</Button></footer>}
    </div></section>}
    {state.reviews.map(review=><section className="cluskit-card-frame" key={review.reviewId}><div className="cluskit-business-card">
-    <header><h3>动作计划</h3><Tag tone="quiet">{states[review.state]??review.state}</Tag></header>
+    <header><h3>动作计划</h3><Tag tone="neutral">{states[review.state]??review.state}</Tag></header>
     <ol>{review.proposals.map(proposal=>{const body=object(proposal.body);return <li key={proposal.proposalId}><strong>{string(body.action)}</strong><p>{texts(body.targets).map(ref=>names.get(ref)??ref).join('、')}</p>{texts(body.dependsOn).length>0&&<p>在前置步骤完成后执行：{texts(body.dependsOn).join('、')}</p>}</li>})}</ol>
     {review.preview&&review.state!=='stopped'&&<p>已冻结整组 {review.preview.actions?.length??0} 个动作。预演有效期至 {new Date(review.preview.expiresAt).toLocaleString()}。</p>}
    <footer>
@@ -162,7 +162,7 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
    </footer>
   </div></section>)}
   {state.operations.map(item=><section className="cluskit-card-frame" key={item.operationId}><div className="cluskit-business-card">
-   <header><h3>{item.frozen.binding.action}</h3><Tag tone={item.evidenceRefs.length?'success':'quiet'}>{item.evidenceRefs.length?'已查证退出':({accepted:'请求已受理',running:'操作进行中',unknown:'操作待核对',completed:'结果待查证',failed:'未能处理待查证',cancelled:'取消待查证'} as Record<string,string>)[item.state]??'操作待核对'}</Tag></header>
+   <header><h3>{item.frozen.binding.action}</h3><Tag tone={item.evidenceRefs.length?'success':'neutral'}>{item.evidenceRefs.length?'已查证退出':({accepted:'请求已受理',running:'操作进行中',unknown:'操作待核对',completed:'结果待查证',failed:'未能处理待查证',cancelled:'取消待查证'} as Record<string,string>)[item.state]??'操作待核对'}</Tag></header>
    <p>{item.frozen.targetSnapshot.targets.map(target=>names.get(target.objectRef)??target.objectRef).join('、')}</p>
    <p>{item.evidenceRefs.length?'操作退出已有独立证据；计划验证与资源释放分别核对。':'未查证退出前，保留原操作键与资源占用，不重新发送。'}</p>
    {item.frozen.binding.capabilities.cancel.supported&&item.remoteJobId&&!item.evidenceRefs.length&&!['completed','failed'].includes(item.state)&&<>

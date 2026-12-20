@@ -45,7 +45,7 @@ it('projects the acknowledged next policy immediately and ignores superseded rea
   reads[1]!(source);await update()
   expect(store.snapshot().data).toEqual({...source,policy:receipt})
   expect(store.snapshot().data?.policy?.active.mode).toBe('staged_routing')
-  const newer={...source,policy:{...receipt,revision:3,effectiveNext:{...empty,mode:'deterministic_only' as const}}}
+  const newer={...source,policy:{...receipt,revision:3,effectiveNext:{...empty,mode:'staged_routing' as const}}}
   reads[2]!(newer);await update()
   store.policyReceipt(origin,'single_model',receipt)
   expect(store.snapshot().data).toEqual(newer)
@@ -59,7 +59,7 @@ it('never projects a policy receipt across a different session, binding, logical
   store.select('ops');await update()
   const origin=store.snapshot()
   store.policyReceipt(origin,'single_model',{...receipt,revision:3})
-  store.policyReceipt(origin,'deterministic_only',receipt)
+  store.policyReceipt(origin,'staged_routing',receipt)
   expect(store.snapshot()).toBe(origin)
   for(const changed of [{bindingRevision:5},{assistantId:'other'},{recovery:{generation:2,quarantined:false}},
    {recovery:{generation:1,quarantined:true}},{assistantSessionId:'replacement'}]){
@@ -140,10 +140,10 @@ it('M9 keeps a paused waiting task visible in the pending total without duplicat
  const task:TaskItem={id:'dual',title:'确认报告',status:'waiting_user',reason:'acceptance_required',controlIntent:'pause',
   controlRevision:4,anchorTurnId:null,revision:7,updatedAt:0,children:[]}
  expect(counts([task]).pending).toBe(1)
- expect(taskLabel(task)).toEqual({text:'已暂停',tone:'amber',secondary:'待确认'})
+ expect(taskLabel(task)).toEqual({text:'已暂停',tone:'amber'})
  expect(taskLabel({...task,children:[{id:'op',label:'远端',kind:'operation',status:'remote_running'}]})).toEqual({
-  text:'已暂停新工作 · 在途继续',tone:'amber',secondary:'待确认'})
- expect(taskLabel({...task,controlIntent:'run',reason:'input_required',discoveryStage:'settled'}).text).toBe('已处理 · 待答复')
+  text:'已暂停新工作 · 在途继续',tone:'amber'})
+ expect(taskLabel({...task,controlIntent:'run',reason:'input_required',discoveryStage:'settled'}).text).toBe('已处理 · 待补充答复')
  expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待验收',tone:'amber'})
  expect(taskLabel({...task,status:'active',reason:'running'})).toEqual({text:'已暂停',tone:'amber'})
  expect(taskLabel({...task,status:'interrupted',reason:'reconciliation_required'})).toEqual({text:'待核对',tone:'amber'})

@@ -73,7 +73,7 @@ it.each(['delegated','misclassified','structured','full','ok','confirmed','manua
      const raw=JSON.parse(o.messages.findLast((m:any)=>m.role==='user'&&m.source?.kind==='user').content[0].text)
      const input=(raw.frozenBatch??raw).inputs[0]
      const business={domain:'platform',intent:'investigate',workMode:'investigation'}
-     args={decisions:[{inputId:input.inputId,intents:[mode==='delegated'?{kind:'query',quote:input.content,querySnapshotId:'historical-task'}:mode==='misclassified'?{kind:'chat',quote:input.content}:{kind:'accept',title:'能力域',quote:input.content,...mode==='structured'?{business}:{}}]}]}
+     args={decisions:[{inputId:input.inputId,intents:[{kind:'accept',title:'能力域',quote:input.content,business}]}]}
     }else if(name==='assistant_worker_context'){args={}}else{
      if(mode==='revoked'){
       gateway.saveToolScope({...first,authorized:false,ordinary:false})
@@ -107,7 +107,7 @@ it.each(['delegated','misclassified','structured','full','ok','confirmed','manua
   expect(calls,JSON.stringify(rows)).toEqual(['assistant_router_propose','assistant_worker_context','assistant_worker_report'])
   expect(declarations).toEqual(Array.from({length:2},()=>['assistant_worker_context','assistant_worker_report']))
   const trace=db.readTx((tx:any)=>tx.prepare("SELECT reason FROM rsi_context_selections WHERE task_id IS NOT NULL").all())
-  expect(trace).toEqual([{reason:'blocked'},{reason:'blocked'}])
+  expect(trace).toEqual([{reason:'aborted'},{reason:'aborted'}])
   const charges=db.readTx((tx:any)=>tx.prepare("SELECT state FROM run_model_charges").all())
   expect(charges).toEqual([{state:'known'},{state:'known'}])
   expect(tools.every(n=>n.startsWith('assistant_'))).toBe(true)

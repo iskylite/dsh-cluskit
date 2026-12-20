@@ -14,10 +14,11 @@ type Source={
  inputId?:string
  taskId?:string
  anchorMessageId?:string
+ stageOnly?:boolean
 }
 type Snapshot=Source&{phase?:'thinking'|'responding';seq:number;time:number;text:string;status:'streaming'|'settled';truncated?:boolean;origin?:StreamOrigin}
 type Entry={worker:boolean;handoff?:boolean;view:Snapshot;scope:string;timer:NodeJS.Timeout}
-const inactive={thinking(){},handoff(){},append(_text:string){},finish(){},cancel(){}}
+const inactive={thinking(){},handoff(){},beginReport(){},append(_text:string){},finish(){},cancel(){}}
 
 // One writer per business message. Only the producing host has a write handle.
 // Reconnects get a complete revision, never a replay of token-sized records.
@@ -96,7 +97,7 @@ class DisplayStreams {
   for(const wake of this.waiters)wake()
  }
  begin(source:Source&{takeover?:boolean}){
-  const {sessionId,messageId,label,streamKind,threadKey,inputId,taskId}=source
+  const {sessionId,messageId,label,streamKind,threadKey,inputId,taskId,stageOnly}=source
   if(this.closed)return inactive
   let scope:string
   // A display move or quarantine disables previews, never the durable path.
@@ -123,7 +124,7 @@ class DisplayStreams {
   const entry:Entry={worker:!!(source.takeover||previous),scope,timer:setTimeout(remove,180_000).unref(),view:{
    sessionId,messageId,attemptId:randomUUID(),seq:previous?1:0,...previous?{phase:'thinking' as const}:{},time:Date.now(),text:'',status:'streaming',
    ...label?{label}:{},...streamKind?{streamKind}:{},...threadKey?{threadKey}:{},
-   ...inputId?{inputId}:{},...taskId?{taskId}:{},...anchorMessageId?{anchorMessageId}:{},
+   ...inputId?{inputId}:{},...taskId?{taskId}:{},...anchorMessageId?{anchorMessageId}:{},...stageOnly?{stageOnly:true}:{},
   }}
   this.rows.set(messageId,entry)
   if(previous)this.changed()
@@ -141,6 +142,13 @@ class DisplayStreams {
     entry.handoff=true
     clearTimeout(entry.timer)
     entry.timer=setTimeout(remove,10_000).unref()
+   },
+   beginReport:()=>{
+    if(!active()||!entry.view.stageOnly)return
+    const {stageOnly:_stageOnly,truncated:_truncated,...rest}=entry.view
+    entry.view={...rest,text:'',seq:entry.view.seq+1}
+    entry.timer.refresh()
+    this.changed()
    },
    append:(delta:string)=>{
     if(!active()||!delta)return
@@ -168,7 +176,7 @@ class DisplayStreams {
      if(!row||this.scope(sessionId)!==scope){remove();return}
      const origin=this.resolveOrigin(sessionId,messageId,streamKind,taskId)
      const anchor=entry.view.anchorMessageId??this.resolveAnchor(sessionId,inputId,taskId)
-     const {truncated:_drop,phase:_phase,...rest}=entry.view
+     const {truncated:_drop,phase:_phase,stageOnly:_stageOnly,...rest}=entry.view
      entry.view={...rest,status:'settled',text:String(row.content),seq:entry.view.seq+1,...origin?{origin}:{},...anchor?{anchorMessageId:anchor}:{}}
      clearTimeout(entry.timer)
      entry.timer=setTimeout(remove,10_000).unref()

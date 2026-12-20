@@ -5,7 +5,7 @@ import {loadBenchmarkDraft} from './benchmark-draft.ts'
 import {benchmarkWorkProof,makeBenchmarkWork,benchmarkTaskIn,initialBenchmarkFacts,benchmarkReceiptFacts,actionFacts} from './benchmark-cards.ts'
 import {deliveryActionSpec,readDeliveryCard} from './delivery-cards.ts'
 import {createHash} from 'node:crypto'
-import {TaskControl,stampAssistantObjectIn,riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn} from '@cluskit/plugin-ops-store'
+import {TaskControl,DISCOVERY_MAX_TARGETS,domainToTaskKind,enqueueRunIn,foldNodeset,planRolloutWaves,projectRunIn,stampAssistantObjectIn,riskTier,assertTaskAssistantIn,assertLogicalSourceIn,assertAssistantDisplayIn,type RolloutWavePolicy} from '@cluskit/plugin-ops-store'
 import type {Context} from '@deepseek-ai/cordis'
 import type {} from '@cluskit/plugin-cluster-ledger'
 import type {} from '@cluskit/plugin-cluskit-ops'
@@ -42,6 +42,8 @@ const baseKinds={
 const extendedKinds={
  'intake.template_diff':{title:'创建 / 更新运维模板确认',brief:'所有字段已通过 Cluskit2-MCP 固定枚举校验；确认发布后才生成新版本并按需绑定目标，不写节点。',verbs:{save_draft:{global:true,writes:true},cancel:{global:true},publish_and_bind:{global:true,writes:true}}},
  'intake.ledger_field_diff':{title:'资产台账字段变更确认',brief:'仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。',verbs:{confirm_apply:{global:true,writes:true},cancel:{global:true}}},
+ 'cluskit.task.acceptance':{title:'任务结论验收确认',brief:'核对任务最终结论与实测证据后确认验收或驳回返工。',verbs:{accept_report:{global:true,writes:true},reject_report:{global:true,writes:true}}},
+ 'cluskit.task.proposal':{title:'跨领域联动任务提案',brief:'仅跨领域联动流程通过提案卡发起多节点 TaskFlow，用户确认后创建。',verbs:{confirm_proposal:{global:true,writes:true},cancel:{global:true}}},
 } as const
 // Keep the historical enumerable key surface stable while still exposing the two
 // V2 intake actions; index.ts enables enumeration before registering native cards.
@@ -87,6 +89,8 @@ export const proof=z.discriminatedUnion('action',[
   performanceBaseline:z.record(z.string(),z.json()).optional(),digest:SHA}),
  z.strictObject({action:z.literal('intake.ledger_field_diff'),objectRef:ID,displayName:z.string().max(253),
   rows:z.array(z.strictObject({field:ID,label:z.string().max(120),oldValue:z.string().max(4096),newValue:z.string().max(4096)})).min(1).max(50),reason:z.string().max(500).optional(),digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.task.acceptance'),taskId:ID,reportId:ID,summary:z.string().max(256*1024).optional(),digest:SHA}),
+ z.strictObject({action:z.literal('cluskit.task.proposal'),proposalId:ID,taskId:ID.optional(),title:z.string().max(512),summary:z.string().max(16*1024).optional(),domains:z.array(z.string().max(64)).max(16).optional(),digest:SHA}),
 ])
 export type Proof=z.infer<typeof proof>
 export type CardState='open'|'settled'|'expired'|'unavailable'
@@ -254,6 +258,21 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    if(!built.exists)throw Error('unknown_asset')
    return {action,objectRef:q.objectRef,displayName:built.displayName,rows:built.rows,...(q.reason?{reason:q.reason}:{}),digest:hash([action,q.objectRef,built.rows,q.reason??null])}
   }
+  case 'cluskit.task.acceptance':{
+   fields(request,'taskId','reportId','summary')
+   const taskId=ID.parse(request.taskId),reportId=ID.parse(request.reportId)
+   const summary=typeof request.summary==='string'?request.summary.slice(0,256*1024):undefined
+   return {action,taskId,reportId,...(summary!==undefined?{summary}:{}),digest:hash([action,taskId,reportId,summary??null])}
+  }
+  case 'cluskit.task.proposal':{
+   fields(request,'proposalId','taskId','title','summary','domains')
+   const proposalId=ID.parse(request.proposalId),title=String(request.title??'').slice(0,512)
+   if(!title.trim())throw Error('invalid_ops_ui_request')
+   const taskId=request.taskId===undefined?undefined:ID.parse(request.taskId)
+   const summary=typeof request.summary==='string'?request.summary.slice(0,16*1024):undefined
+   const domains=Array.isArray(request.domains)?request.domains.filter((x):x is string=>typeof x==='string').slice(0,16):undefined
+   return {action,proposalId,...(taskId?{taskId}:{}),title,...(summary!==undefined?{summary}:{}),...(domains!==undefined?{domains}:{}),digest:hash([action,proposalId,taskId??null,title,summary??null,domains??null])}
+  }
  }
 }
 export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGeneration:number,hash:(v:unknown)=>string):Promise<CardView>{
@@ -268,7 +287,23 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    const binding=ctx.cluskitDb.readTx(d=>assertAssistantDisplayIn(d,session))
    out.subject={taskId:p.taskId,reviewId:p.reviewId}
    const destructive=executions.some(raw=>z.record(z.string(),z.json()).parse(raw.binding).risk==='destructive')
-    out.facts={steps:actionFacts(ctx,preview),expiresAt:preview.expiresAt,destructive,riskRequired:destructive,confirmationPhase:review.confirmationPhase}
+   const allTargetRefs=[...new Set(executions.flatMap(raw=>{
+    const targets=z.record(z.string(),z.json()).parse(raw.targets)
+    const list=Array.isArray(targets.targets)?targets.targets:[]
+    return list.flatMap(item=>{const rec=cardRecord(item);return rec&&typeof item.objectRef==='string'?[item.objectRef]:[]})
+   }))]
+   const rolloutPolicy:RolloutWavePolicy={
+    canaryCount:allTargetRefs.length>1?1:0,
+    waveStrategy:'fixed_batch',
+    batchSize:50,
+    maxUnavailable:50,
+    ...(cardRecord(body.rolloutPolicy)?(body.rolloutPolicy as RolloutWavePolicy):{}),
+   }
+   const nodeset=allTargetRefs.length>0?foldNodeset(allTargetRefs):(typeof body.nodeset==='string'?body.nodeset:undefined)
+   const waves=allTargetRefs.length>0?planRolloutWaves(allTargetRefs,rolloutPolicy):[]
+   out.facts={steps:actionFacts(ctx,preview),expiresAt:preview.expiresAt,destructive,riskRequired:destructive,confirmationPhase:review.confirmationPhase,
+    ...(nodeset?{nodeset}:{}),
+    ...(waves.length?{waves:waves.map(w=>({index:w.index,label:w.label,isCanary:w.isCanary,nodeset:w.nodeset,targets:w.refs})),waveCount:waves.length,maxUnavailable:rolloutPolicy.maxUnavailable??rolloutPolicy.batchSize??50}:{})}
    if(['approve','reject','withdrawn'].includes(review.state))out.state='settled'
    else if(review.state==='stopped'||review.state==='expired'||preview.previewDigest!==p.digest||preview.expiresAt<=Date.now()||body.contractRevision!==task.current_contract_revision||body.controlRevision!==task.control_revision||body.bindingRevision!==binding?.revision)out.state='expired'
    else out.actions=task.control_intent==='run'?['confirm_action','reject_action']:['reject_action']
@@ -333,7 +368,9 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
     }
    }
    if(nextStep)out.brief+=' '+nextStep
-   out.facts={...nextStep?{nextStep}:{},...autoConfigCheck?{autoConfigCheck}:{},candidates:d.items.slice(0,250).map(c=>({id:c.candidateId,...(c.forceEligible?{forceEligible:true}:c.reason==='mac_review_required'?{macBlocked:true}:{}),label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,primaryKind:c.primary.kind,primaryValue:summary(c.primary.value),...(c.conflictAssetRef?{conflictAssetRef:c.conflictAssetRef}:{}),...(c.reason?{rawReason:c.reason}:{}),...Object.fromEntries(['serial','uuid','mac','location','address'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:d.items.length}
+   const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
+   const sortedItems=[...d.items].sort((a,b)=>naturalCompare(a.displayName,b.displayName)||a.candidateId.localeCompare(b.candidateId))
+   out.facts={...nextStep?{nextStep}:{},...autoConfigCheck?{autoConfigCheck}:{},candidates:sortedItems.slice(0,250).map(c=>({id:c.candidateId,...(c.forceEligible?{forceEligible:true}:c.reason==='mac_review_required'?{macBlocked:true}:{}),label:summary(c.displayName),state:c.status,reason:discoveryReason(c.status),assetRef:c.objectRef,primaryKind:c.primary.kind,primaryValue:summary(c.primary.value),...(c.conflictAssetRef?{conflictAssetRef:c.conflictAssetRef}:{}),...(c.reason?{rawReason:c.reason}:{}),...Object.fromEntries(['serial','uuid','mac','location','address'].flatMap(k=>{const v=d.hardware.get(c.candidateId)?.[k];return typeof v==='string'?[[k,summary(v)]]:[]}))})),total:sortedItems.length}
    if(d.items.every(c=>c.status==='admitted'||(c.status==='deferred'&&!c.forceEligible&&c.reason!=='identity_unavailable')))out.state='settled'
    else if(d.previewDigest!==p.digest)out.state='expired'
    break
@@ -483,6 +520,30 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    }catch{out.state='unavailable'}
    break
   }
+  case 'cluskit.task.acceptance':{
+   const task=scopeTask(ctx,session,p.taskId)
+   const {decision,reportHash}=ctx.cluskitDb.readTx(d=>{
+    const rep=d.prepare('SELECT body_hash FROM run_results WHERE result_id=?').get(p.reportId)
+    const hashVal=typeof rep?.body_hash==='string'?rep.body_hash:null
+    const dec=d.prepare(`SELECT decision FROM task_acceptances WHERE task_id=? AND task_revision=? AND (note=? OR (? IS NOT NULL AND verified_output_sha256=?)) ORDER BY rowid DESC LIMIT 1`).get(p.taskId,task.current_contract_revision!,'runtime report '+p.reportId,hashVal,hashVal)
+    return {decision:typeof dec?.decision==='string'?dec.decision:null,reportHash:hashVal}
+   })
+   out.subject={taskId:p.taskId,reportId:p.reportId}
+   out.facts={taskId:p.taskId,reportId:p.reportId,summary:p.summary??'',...(decision?{decision}:{}),...(reportHash?{reportSha256:reportHash}:{})}
+   if(task.status==='completed'||decision==='accepted'||decision==='rejected'){out.state='settled';out.actions=[]}
+   else if(task.status!=='waiting_user'||task.status_reason!=='acceptance_required'){out.state='expired';out.actions=[]}
+   else out.actions=['accept_report','reject_report']
+   break
+  }
+  case 'cluskit.task.proposal':{
+   const found=ctx.cluskitDb.readTx(d=>findTaskProposalIn(d,p.proposalId))
+   out.subject={proposalId:p.proposalId,...(p.taskId?{taskId:p.taskId}:found?.entry.taskId?{taskId:String(found.entry.taskId)}:{})}
+   out.facts={proposalId:p.proposalId,title:p.title,summary:p.summary??'',domains:p.domains??[],...(found?.entry.createdTaskId?{createdTaskId:String(found.entry.createdTaskId)}:{})}
+   if(!found){out.state='unavailable';out.actions=[]}
+   else if(['confirmed','cancelled','dismissed'].includes(String(found.entry.state??''))){out.state='settled';out.actions=[]}
+   else out.actions=['confirm_proposal','cancel']
+   break
+  }
  }
  if(generation!==expectedGeneration&&out.state==='open')out.state='expired'
  if(quarantined&&out.state==='open')out.state='unavailable'
@@ -526,10 +587,11 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    const q=fields(payload??{},'candidateIds','reason','force')
    const force=z.boolean().optional().parse(q.force)
    if(force&&(verb!=='admit_selected'||q.reason===undefined))throw Error('card_scope_denied')
-   const ids=z.array(ID).min(1).max(250).parse(q.candidateIds)
+   const ids=z.array(ID).min(1).max(DISCOVERY_MAX_TARGETS).parse(q.candidateIds)
    if(new Set(ids).size!==ids.length)throw Error('card_selection_required')
-   const visible=z.array(z.object({id:ID,state:z.string(),forceEligible:z.boolean().optional()})).parse(snapshot.facts.candidates)
-   if(ids.some(i=>!visible.some(c=>c.id===i&&(verb==='defer'?c.state!=='admitted':c.state==='ready'||(force&&c.forceEligible)))))throw Error('card_scope_denied')
+   const fullBatch=ctx.cluskitLedger.identity.previewBatch(p.batchId)
+   const allCandidates=fullBatch.items
+   if(ids.some(i=>!allCandidates.some(c=>c.candidateId===i&&(verb==='defer'?c.status!=='admitted':c.status==='ready'||(force&&c.forceEligible)))))throw Error('card_scope_denied')
    const reason=q.reason===undefined?(verb==='defer'?'用户暂缓选定候选':'用户确认纳管选定候选'):text(q.reason,500)
    const r={batchId:p.batchId,previewDigest:p.digest,candidateIds:ids,requestKey,reason}
    if(verb==='admit_selected'){
@@ -573,6 +635,23 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
       ctx.cluskitDb.writeTx(d=>d.prepare("INSERT OR REPLACE INTO action_owner_receipts(request_key,kind,params_digest,result_json,created_at) VALUES(?,?,?,?,?)").run('auto-config-check:'+p.batchId+':'+generation,'discovery_auto_config_check_v1',p.batchId,JSON.stringify(autoCheck),Date.now()))
      }
     }
+    // V2 Patch 2 (AC91): Advance parent once-discovery task to completed when candidates are settled.
+    try{
+     const after=ctx.cluskitLedger.identity.previewBatch(p.batchId)
+     const hasRemainingReady=after.items.some(c=>c.status==='ready')
+     const hasRemainingConflict=after.items.some(c=>c.status==='conflict')
+     const hasAdmitted=after.items.some(c=>c.status==='admitted')
+     if(!hasRemainingReady&&(!hasRemainingConflict||hasAdmitted)){
+      const now=Date.now()
+      ctx.cluskitDb.writeTx(d=>{
+       const lease=d.prepare("SELECT plan_id FROM discovery_scan_leases WHERE lease_id=? AND plan_id LIKE 'once:%'").get(p.batchId)
+       if(!lease||typeof lease.plan_id!=='string')return
+       const taskId=lease.plan_id.slice(5)
+       const changed=d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=? AND task_kind='discovery' AND status IN ('waiting_user','active')").run(now,taskId)
+       if(changed.changes)projectRunIn(d,taskId,`已完成发现设备纳管确认（已纳管 ${after.items.filter(c=>c.status==='admitted').length} 台）。`,now)
+      })
+     }
+    }catch{/* best-effort task progression */}
    }else ctx.cluskitLedger.identity.deferBatch(r)
    return 'applied'
   }
@@ -747,9 +826,79 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    if(!result.saved)throw Error('ledger_save_failed')
    return 'applied'
   }
+  case 'cluskit.task.acceptance':{
+   const q=fields(payload??{},'reason')
+   const task=scopeTask(ctx,session,p.taskId)
+   const runtime=ctx.cluskitDb.runtime
+   if(!runtime)throw Error('task_runtime_unavailable')
+   if(verb==='accept_report'){
+    runtime.accept({sessionId:session,taskId:p.taskId,expectedRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),reportId:p.reportId,requestKey})
+    return 'approved'
+   }
+   if(verb==='reject_report'){
+    const binding=ctx.cluskitDb.readTx(d=>assertAssistantDisplayIn(d,session))
+    const report=ctx.cluskitDb.readTx(d=>d.prepare('SELECT body_hash FROM run_results WHERE result_id=?').get(p.reportId))
+    const reason=typeof q.reason==='string'&&q.reason.trim()?text(q.reason,2048):'用户驳回并要求返工'
+    runtime.rejectReport({sessionId:session,taskId:p.taskId,reportId:p.reportId,requestKey,expectedRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedGeneration:generation,expectedBindingRevision:binding.revision,expectedReportSha256:String(report?.body_hash??''),reason})
+    return 'rejected'
+   }
+   throw Error('card_action_not_offered')
+  }
+  case 'cluskit.task.proposal':{
+   fields(payload??{})
+   if(verb!=='cancel'&&verb!=='confirm_proposal')throw Error('card_action_not_offered')
+   return ctx.cluskitDb.writeTx(d=>{
+    const owner=assertAssistantDisplayIn(d,session)
+    const found=findTaskProposalIn(d,p.proposalId)
+    if(!found)throw Error('proposal_not_found')
+    const now=Date.now()
+    if(verb==='cancel'){
+     found.entry.state='cancelled'
+     found.entry.cancelledAt=now
+     found.list[found.index]=found.entry
+     d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
+     return 'rejected' as const
+    }
+    if(found.entry.state==='confirmed'&&typeof found.entry.createdTaskId==='string'&&found.entry.createdTaskId){
+     return {phase:'applied' as const,taskId:found.entry.createdTaskId}
+    }
+    const rawDomain=typeof found.entry.domain==='string'?found.entry.domain:undefined
+    const taskKind=domainToTaskKind(rawDomain as Parameters<typeof domainToTaskKind>[0])
+    const title=String(found.entry.title??p.title).slice(0,512)
+    const newTaskId=TaskControl.createTaskIn(d,session,title,taskKind)
+    const rev=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=1').get(newTaskId)
+    if(rev){
+     const prev=JSON.parse(String(rev.contract_json)) as Record<string,unknown>
+     const next={...prev,business:{domain:rawDomain??'general',intent:'execute',workMode:'run'},requirements:String(found.entry.objective??p.summary??title),targets:Array.isArray(found.entry.targets)?found.entry.targets:[],sourceProposalId:p.proposalId,sourceTaskId:found.entry.taskId??null}
+     const rawBody=JSON.stringify(next)
+     d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(rawBody,createHash('sha256').update(rawBody).digest('hex'),newTaskId)
+    }
+    stampAssistantObjectIn(d,'task',newTaskId,owner.assistantId)
+    enqueueRunIn(d,{taskId:newTaskId,causeKind:'admission',causeRef:p.proposalId,causeVersion:1,stage:'initial',inputIds:[]},now)
+    found.entry.state='confirmed'
+    found.entry.createdTaskId=newTaskId
+    found.entry.confirmedAt=now
+    found.list[found.index]=found.entry
+    d.prepare('INSERT OR REPLACE INTO assistant_settings VALUES(?,?)').run(found.key,JSON.stringify(found.list))
+    return {phase:'applied' as const,taskId:newTaskId}
+   })
+  }
  }
 }
 const cardRecord=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v)
+function findTaskProposalIn(d:{prepare:(sql:string)=>{all:()=>unknown[]}},proposalId:string):{key:string;list:Record<string,unknown>[];index:number;entry:Record<string,unknown>}|undefined{
+ const rows=d.prepare("SELECT key,value FROM assistant_settings WHERE key LIKE 'worker_task_proposals:%'").all() as Array<{key:unknown;value:unknown}>
+ for(const row of rows){
+  if(typeof row.key!=='string'||typeof row.value!=='string')continue
+  try{
+   const parsed=JSON.parse(row.value)
+   if(!Array.isArray(parsed))continue
+   const idx=parsed.findIndex(item=>cardRecord(item)&&item.proposalId===proposalId)
+   if(idx>=0)return {key:row.key,list:parsed as Record<string,unknown>[],index:idx,entry:parsed[idx] as Record<string,unknown>}
+  }catch{/* ignore malformed setting */}
+ }
+ return undefined
+}
 function applyTemplateDiff(ctx:Context,p:Extract<Proof,{action:'intake.template_diff'}>,publish:boolean){
  const templates=ctx.cluskitOps?.configTemplates
  if(!templates?.management)throw Error('config_templates_unavailable')

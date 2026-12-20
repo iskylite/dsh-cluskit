@@ -1,5 +1,6 @@
 import {assembleWorkingContext,skillComparisonIn} from '@cluskit/plugin-rsi-eval'
 import {SessionId} from '@deepseek-ai/dsh-session'
+import {setSandboxMode} from '@deepseek-ai/dsh-sandbox-policy'
 import type {GenerateOptions} from '@deepseek-ai/dsh-llm'
 import {assetFactsIn,deriveTaskDisplayState,reconcileGhostWaitingStateIn,validateConfigBaselineDefinition} from '@cluskit/plugin-ops-store'
 import {policyState,decodeRoute} from './policy.ts'
@@ -71,7 +72,7 @@ export class OpsUiRemote extends TypertRemoteService{
    const routeRef=()=>this.ctx.cluskitDb.readTx(tx=>{
     assertNotQuarantined(tx)
     const p=policyState(tx).active
-    return p.mode==='deterministic_only'?null:p.worker
+    return p.worker
    })
    const pin=routeRef(),route=decodeRoute(pin)
    if(!route)return ''
@@ -487,7 +488,12 @@ export class OpsUiRemote extends TypertRemoteService{
  setPermissionMode(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','mode','confirmedFullAccess')
   if(!isPermissionMode(q.mode))return fail('invalid_permission_mode')
-  return h.permission.set(id(q.sessionId),q.mode as PermissionMode,{confirmedFullAccess:q.confirmedFullAccess===true})
+  const sid=id(q.sessionId),mode=q.mode as PermissionMode
+  const res=h.permission.set(sid,mode,{confirmedFullAccess:q.confirmedFullAccess===true})
+  h.workers?.syncSandbox?.(sid,mode)
+  const live=this.ctx.agents?.get?.(SessionId(sid))
+  if(live){try{setSandboxMode(live.session,mode==='read-only'?'read-only':'workspace-write')}catch{/* ignore if session is closed or sandbox unavailable */}}
+  return res
  }
  getSensingPolicy(input:unknown){
   const h=this.owner();fields(input)
@@ -693,7 +699,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const snapshot=db.readTx(tx=>{
    assertAssistant(tx,sessionId)
    if(!focusTaskId)return null
-   const task=tx.prepare('SELECT id,title,status,status_reason,control_intent,requirements,revision,control_revision,updated_at FROM tasks WHERE id=? AND session_id=?').get(focusTaskId,sessionId)
+   const task=tx.prepare('SELECT t.id,tc.task_code AS task_code,t.task_kind,t.title,t.status,t.status_reason,t.control_intent,t.requirements,t.revision,t.control_revision,t.updated_at FROM tasks t LEFT JOIN task_codes tc ON tc.task_id=t.id WHERE t.id=? AND t.session_id=?').get(focusTaskId,sessionId)
    if(!task)return null
    const displayState=deriveTaskDisplayState(tx,focusTaskId)
    const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_display_bindings WHERE display_session_id=? ORDER BY revision DESC LIMIT 1').get(sessionId)?.revision??1)
@@ -774,10 +780,12 @@ export class OpsUiRemote extends TypertRemoteService{
   const bindingRev=Number(snapshot?.bindingRevision??1)
   return {
    lockedTaskId:requestedTaskId??null,
+   executionMode:'worker' as 'worker'|'deterministic',
    flow,
    targetNode,
    task:snapshot?.task?{
     taskId:String(snapshot.task.id),
+    ...(typeof snapshot.task.task_code==='string'&&snapshot.task.task_code?{code:snapshot.task.task_code}:{}),
     title:String(snapshot.task.title),
     status:String(snapshot.task.status),
     statusReason:String(snapshot.task.status_reason??''),

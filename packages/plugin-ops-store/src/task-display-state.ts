@@ -378,11 +378,11 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
  }
  if(pendingAction){
   const map:Record<PendingActionDescriptor['kind'],{status:UnifiedDisplayStatus;text:string}>={
-   admission:{status:'waiting_admission',text:'待确认纳管'},
-   approval:{status:'waiting_approval',text:'待审批'},
-   answer:{status:'waiting_answer',text:'待补充'},
-   acceptance:{status:'waiting_acceptance',text:'待验收'},
-   delivery:{status:'waiting_delivery',text:'待签收'},
+   admission:{status:'waiting_admission',text:'待纳管确认'},
+   approval:{status:'waiting_approval',text:'待审批确认'},
+   answer:{status:'waiting_answer',text:'待补充答复'},
+   acceptance:{status:'waiting_acceptance',text:domain==='delivery'?'待交付验收':'待验收'},
+   delivery:{status:'waiting_delivery',text:'待交付验收'},
    manual_repair:{status:'waiting_manual_repair',text:'待人工修复'},
    reconcile:{status:'interrupted',text:'待对账核实'},
   }
@@ -392,7 +392,7 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
  if(rawStatus==='waiting_user'){
   if(reason==='approval_required'){
    const hasBench=!!d.prepare('SELECT 1 FROM benchmark_plan_previews WHERE task_id=? LIMIT 1').get(taskId)||!!d.prepare('SELECT 1 FROM benchmark_runs WHERE task_id=? LIMIT 1').get(taskId)
-   if(hasBench)return {taskId,domain,status:'waiting_approval',badgeText:'待审批',tone:'amber',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+   if(hasBench)return {taskId,domain,status:'waiting_approval',badgeText:'待审批确认',tone:'amber',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
    const openIncident=domain==='incident'&&!!d.prepare("SELECT 1 FROM incidents WHERE task_id=? AND status IN ('open','maintenance','recheck_pending') LIMIT 1").get(taskId)
    const activeRun=latestRun?.state==='queued'||latestRun?.state==='running'||openIncident
    return activeRun
@@ -406,7 +406,7 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
     ?{taskId,domain,status:'running',badgeText:'执行中',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
     :{taskId,domain,status:'failed',badgeText:'执行失败',tone:'red',summary:diagnostic?.summary||latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
   }
-  return {taskId,domain,status:'waiting_answer',badgeText:'待确认',tone:'amber',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
+  return {taskId,domain,status:'waiting_answer',badgeText:'待补充答复',tone:'amber',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:false}
  }
  if(rawStatus==='interrupted'){
   if(reason==='reconciliation_required'){

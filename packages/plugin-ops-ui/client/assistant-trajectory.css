@@ -74,7 +74,17 @@
  color: var(--dsw-alias-label-secondary);
 }
 .cluskit-trajectory-task { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
-.cluskit-trajectory-title { overflow-wrap:anywhere; font-weight:400; }
+.cluskit-trajectory-title { min-width: 0; max-width: 100%; font-weight: 400; }
+.cluskit-trajectory-title-text {
+ display: -webkit-box;
+ -webkit-box-orient: vertical;
+ -webkit-line-clamp: 2;
+ line-clamp: 2;
+ overflow: hidden;
+ text-overflow: ellipsis;
+ overflow-wrap: anywhere;
+ max-width: 100%;
+}
 .cluskit-trajectory-title small { display:block; }
 .cluskit-trajectory-foot {
  bottom: var(--dsh-composer-height,0px);

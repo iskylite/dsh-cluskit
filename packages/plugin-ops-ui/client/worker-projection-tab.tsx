@@ -51,9 +51,10 @@ export interface WorkerProjectionApproval {
 
 export interface WorkerProjectionData {
  lockedTaskId:string|null
+ executionMode?:'worker'|'deterministic'
  flow:TaskFlowView|null
  targetNode:{nodeKey:string;title:string;domain:string;status:string;taskId:string|null;attempt:number} | null
- task:{taskId:string;title:string;status:string;statusReason:string;controlIntent:string;revision?:number;controlRevision?:number;updatedAt:number}|null
+ task:{taskId:string;code?:string;title:string;status:string;statusReason:string;controlIntent:string;revision?:number;controlRevision?:number;updatedAt:number}|null
  executionSessionId:string|null
  toolCalls:{callId:string;connectionName:string;toolName:string;publicName:string;status:string;durationMs:number;argsRedacted?:string|null;previewText:string;errorCode:string|null;errorDetail?:string|null;createdAt:number}[]
  displayState?:TaskDisplayState|null
@@ -80,7 +81,7 @@ export interface WorkerProjectionTabProps {
  }
 }
 
-function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|null){
+function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|null,refreshTick=0){
  const [ref,setRef]=useState<SessionReference|null>(null)
  const [state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle')
  useEffect(()=>{
@@ -97,7 +98,7 @@ function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|
    setRef(null);setState('error')
   }
   return()=>{cancelled=true;controller.abort();next?.release();setRef(null)}
- },[sessions,sessionId])
+ },[sessions,sessionId,refreshTick])
  return {ref,state}
 }
 
@@ -108,6 +109,7 @@ const tagTone=(tone:'green'|'amber'|'red'|'blue'|'gray')=>
 export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const targetTaskId=b.target.taskId
  const [projection,setProjection]=useState<WorkerProjectionData|null>(null)
+ const [refreshTick,setRefreshTick]=useState(0)
  const [flows,setFlows]=useState<TaskFlowView[]>([])
  const [activeTaskId,setActiveTaskId]=useState<string>(targetTaskId??'')
  const [selectedFlowId,setSelectedFlowId]=useState<string>('')
@@ -212,15 +214,20 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const safeFlow=flowLockedOut?null:detail
  const task=projection?.task
  const activeNode=safeFlow?.nodes.find(n=>n.taskId===lockedId)??projection?.targetNode??null
- const statusBadge=task?taskStatusZh(task.status,task.statusReason,task.controlIntent):safeFlow?flowStatusZh(safeFlow.status):{text:'等待调度',tone:'gray' as const}
+ const ds=projection?.displayState
+ const statusBadge=ds&&task?.controlIntent!=='stop'
+  ?{text:ds.badgeText,tone:ds.tone}
+  :task?taskStatusZh(task.status,task.statusReason,task.controlIntent)
+  :safeFlow?flowStatusZh(safeFlow.status)
+  :{text:'等待调度',tone:'gray' as const}
  // Only subagents backed by a real native child session can be projected here.
  const subagentList=(projection?.subagents??[]).filter(s=>Boolean((s.childSessionId??s.sessionId)?.trim()))
  const activeSubagent=selectedSubagentId?subagentList.find(s=>s.subagentId===selectedSubagentId)??null:null
  const nodeIdx=safeFlow&&activeNode?safeFlow.nodes.findIndex(n=>n.nodeKey===activeNode.nodeKey):-1
  const workerShort=activeNode?`Worker-${nodeIdx>=0?nodeIdx+1:1}`:'Worker-1'
- const workerTitle=activeNode?`${workerShort} · ${activeNode.title}`:(task?task.title:'Worker 实时投影')
+ const workerTitle=activeNode?`${workerShort}${task?.code?` · ${task.code}`:''} · ${activeNode.title}`:(task?task.title:'Worker 实时投影')
  const targetChatSessionId=activeSubagent?(activeSubagent.childSessionId??activeSubagent.sessionId??null):(projection?.executionSessionId??null)
- const retained=useRetainedWorkerSession(b.nativeChat?.sessions,targetChatSessionId)
+ const retained=useRetainedWorkerSession(b.nativeChat?.sessions,targetChatSessionId,refreshTick)
  const canRenderNativeChat=Boolean(b.nativeChat&&retained.ref&&retained.state!=='error')
  const renderNativeChat=(sessionTitle:string)=>canRenderNativeChat&&b.nativeChat&&retained.ref?(
   <div className="cluskit-wp-chat-host" data-testid="cluskit-wp-native-conversation" aria-label={sessionTitle}>
@@ -229,13 +236,29 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
    </b.nativeChat.SessionProvider>
   </div>
  ):null
- const renderUnavailable=(label:string)=>(
-  <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
+ const renderUnavailable=(label:string)=>{
+  const histEvents=projection?.sessionEvents??[]
+  const histCalls=projection?.toolCalls??[]
+  const histReports=projection?.reports??[]
+  const hasHistory=histEvents.length>0||histCalls.length>0||histReports.length>0
+  if(hasHistory){
+   return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-history-replay">
+    <p className="cluskit-dock-info" role="status">历史回放 · 原生会话已结束（origin: side），以下为持久化执行记录。</p>
+    {histReports.map((r,i)=><section key={`rep-${i}`} className="cluskit-dock-box"><header><strong>报告 · {r.kind}</strong></header><p>{r.summary}</p></section>)}
+    {histCalls.length>0&&<section className="cluskit-dock-box"><header><strong>工具调用（{histCalls.length}）</strong></header>
+     <ul className="cluskit-dock-log">{histCalls.map((c,i)=><li key={`tc-${i}`}><span className="mono">{c.toolName}</span> · <Tag tone={c.status==='ok'||c.status==='succeeded'?'success':'danger'}>{c.status}</Tag> · <span className="mono">{c.durationMs}ms</span></li>)}</ul>
+    </section>}
+    {histEvents.length>0&&<section className="cluskit-dock-box"><header><strong>会话事件（{histEvents.length}）</strong></header>
+     <ul className="cluskit-dock-log">{histEvents.map((e,i)=><li key={`ev-${i}`}><span className="mono">{e.kind}</span> · <strong>{e.title}</strong>{e.detail?` — ${e.detail}`:''}</li>)}</ul>
+    </section>}
+   </div>
+  }
+  return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
    <p className="cluskit-dock-info" role="status">
     {retained.state==='loading'?`正在连接 ${label} 原生会话流…`:retained.state==='error'?`${label} 原生会话流暂不可用，请点击右上角刷新重试。`:`${label} 尚未建立可挂载的原生会话流。`}
    </p>
   </div>
- )
+ }
 
  // Subagent 下钻投影视图（统一走 DSH 原生 SessionProvider + conversation.content，无第二套兜底 UI）
  if(activeSubagent){
@@ -253,6 +276,9 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     <Tag tone={done?'success':activeSubagent.status==='failed'||activeSubagent.status==='aborted'?'danger':'info'}>
      {done?'已完成':activeSubagent.status==='running'?'只读调查中':'已结束'}
     </Tag>
+    <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="刷新子智能体投影" onClick={()=>setRefreshTick(n=>n+1)}>
+     <IconRefreshOutlineRegular size={14}/>
+    </Button>
    </header>
 
    {subChat??renderUnavailable(activeSubagent.label)}
@@ -272,14 +298,14 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
    <nav className="cluskit-wp-lineage" aria-label="执行血缘">
     {!targetTaskId&&flows.length>1?<DshSelect className="cluskit-wp-flow-select" label="切换任务流" value={selectedFlowId}
      options={flows.map(f=>({value:f.flowId,label:f.title}))}
-     onChange={val=>{const f=flows.find(x=>x.flowId===val);if(f){setSelectedFlowId(f.flowId);setFlowDetail(f);const tid=f.nodes.find(n=>n.taskId)?.taskId??'';setActiveTaskId(tid)}}}/>:<span className="cluskit-wp-lineage-root" title={safeFlow?safeFlow.title:'独立执行任务'}>{safeFlow?safeFlow.title:'独立任务'}</span>}
+     onChange={val=>{const f=flows.find(x=>x.flowId===val);if(f){setSelectedFlowId(f.flowId);setFlowDetail(f);const tid=f.nodes.find(n=>n.taskId)?.taskId??'';setActiveTaskId(tid)}}}/>:<span className="cluskit-wp-lineage-root" title={safeFlow?safeFlow.title:(task?.code?`独立执行任务 · ${task.code}`:'独立执行任务')}>{safeFlow?safeFlow.title:(task?.code?`独立任务 · ${task.code}`:'独立任务')}</span>}
     <IconChevronRightOutlineRegular size={12}/>
     <strong className="cluskit-wp-lineage-cur" title={workerTitle}>{workerTitle}</strong>
    </nav>
    <div className="cluskit-wp-bar-actions">
     <Tag tone={tagTone(statusBadge.tone)}>{statusBadge.text}</Tag>
     <Button size="sm" variant="ghost" className="cluskit-icon-btn" title="刷新实时投影" disabled={busy}
-     onClick={()=>{if(activeTaskId)void loadProjection(activeTaskId);else void loadSessionFlows()}}>
+     onClick={()=>{setRefreshTick(n=>n+1);if(activeTaskId)void loadProjection(activeTaskId);else void loadSessionFlows()}}>
      <IconRefreshOutlineRegular size={14}/>
     </Button>
    </div>

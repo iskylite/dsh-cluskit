@@ -1,5 +1,5 @@
 import {useState} from 'react'
-import {Button,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconTerminalOutlineRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconPauseOutlineRegular,IconPlayOutlineRegular,IconTerminalOutlineRegular,IconTreeCornerRegular,StateDot,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {SessionPanelActivityItem,SessionPanelActivityItemStatus} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {TaskChild,TaskItem} from '../src/contract.ts'
@@ -141,17 +141,18 @@ export function buildSessionActivityItems(
    ?(status==='failed'?failureSummary(task.worker.summary):task.worker.summary)
    :undefined
   const description=[workerLine,hint,...childLines,summaryLine].filter((line):line is string=>Boolean(line))
+  const displayTitle=task.code?`${task.code} · ${taskName(task)}`:taskName(task)
   return {
    id:'task:'+task.id,
    status,
-   text:taskName(task),
+   text:displayTitle,
    time:status==='running'||status==='done'||status==='failed'||status==='canceled'
     ?task.updatedAt
-    :(measure??badge.secondary??null),
+    :(measure??badge.text),
    action:{kind:'goto',onClick:()=>opts.openTask(task)},
    details:{
-    title:taskName(task),
-    statusText:badge.secondary?`${badge.text} · ${badge.secondary}`:badge.text,
+    title:displayTitle,
+    statusText:badge.text,
     ...(description.length?{description}:{}),
    },
   }
@@ -186,7 +187,7 @@ export function TaskFlowActivityContent({
     const ns=nodeStatusZh(node.status)
     const linkedTask=node.taskId?byId.get(node.taskId):undefined
     const deps=flow.edges.filter(e=>e.toNodeKey===node.nodeKey).map(e=>flow.nodes.findIndex(x=>x.nodeKey===e.fromNodeKey)+1).filter(x=>x>0)
-    const rowTitle=`Worker-${idx+1} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
+    const rowTitle=`Worker-${idx+1}${linkedTask?.code?` · ${linkedTask.code}`:''} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
     const subagents=linkedTask?.children.filter(c=>c.kind==='subagent')??[]
     return <li key={node.nodeKey} className="cluskit-flow-node-item">
      <div className="cluskit-flow-node-row">
@@ -309,10 +310,10 @@ export function TaskActivities({items,flows,sessionId,open,openProjection,onFlow
      const ns=nodeStatusZh(node.status)
      const linkedTask=node.taskId?byId.get(node.taskId):undefined
      const deps=flow.edges.filter(e=>e.toNodeKey===node.nodeKey).map(e=>flow.nodes.findIndex(x=>x.nodeKey===e.fromNodeKey)+1).filter(x=>x>0)
-     const rowTitle=`Worker-${idx+1} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
+     const rowTitle=`Worker-${idx+1}${linkedTask?.code?` · ${linkedTask.code}`:''} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
      return <li key={node.nodeKey} className="cluskit-tree-l2-item">
       <div className="cluskit-tree-l2-row">
-       <span className="cluskit-tree-l2-label" title={rowTitle}>↳ {rowTitle}</span>
+       <span className="cluskit-tree-l2-label" title={rowTitle}><IconTreeCornerRegular size={12} aria-hidden/> {rowTitle}</span>
        <Tag className="cluskit-tree-node-tag" tone={ns.tone==='green'?'success':ns.tone==='red'?'danger':ns.tone==='blue'?'info':ns.tone==='amber'?'warning':'neutral'}>{ns.text}</Tag>
        {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-tree-icon-btn cluskit-tree-proj-btn" title="打开 Worker/Subagent 投影"
         onClick={()=>triggerProjection(node.taskId!)}><IconTerminalOutlineRegular size={12}/></Button>}

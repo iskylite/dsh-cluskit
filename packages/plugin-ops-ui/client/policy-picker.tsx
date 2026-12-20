@@ -1,6 +1,6 @@
 import {
  IconBranchOutlineMedium,IconBranchOutlineRegular,IconLayersOutlineMedium,IconLayersOutlineRegular,
- IconSettingsOutlineRegular,IconSlidersTwoOutlineMedium,IconSlidersTwoOutlineRegular,IconWarningOutlineRegular,Toast,
+ IconSettingsOutlineRegular,IconWarningOutlineRegular,Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {PolicyMode,PolicyState} from '../src/policy.ts'
 import {DshSelect,type DshSelectOption} from './dsh-select.tsx'
@@ -11,7 +11,6 @@ import './policy-picker.css'
 const options:readonly DshSelectOption<PolicyMode>[]=[
  {value:'staged_routing',label:policyLabels.staged_routing,icon:<IconBranchOutlineRegular/>,triggerIcon:<IconBranchOutlineMedium/>},
  {value:'single_model',label:policyLabels.single_model,icon:<IconLayersOutlineRegular/>,triggerIcon:<IconLayersOutlineMedium/>},
- {value:'deterministic_only',label:policyLabels.deterministic_only,icon:<IconSlidersTwoOutlineRegular/>,triggerIcon:<IconSlidersTwoOutlineMedium/>},
 ]
 
 type Props={

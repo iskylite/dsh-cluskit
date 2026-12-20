@@ -1,3 +1,4 @@
+import {OpsMarkdown} from './ops-markdown.tsx'
 import {ScheduleObservation} from './schedule-observation.tsx'
 import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
@@ -57,15 +58,15 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
     <Tag tone="warning">与主对话同步</Tag>
    </header>
    {hasLongPrompt&&<p className="cluskit-answer-summary">{shortHeading}</p>}
-   {question.options.length?<div className="cluskit-iq-options" role="radiogroup" aria-label="选择答复">
+   {question.options.length?<div className="cluskit-iq-options" role="group" aria-label="选择答复">
     {question.options.map((option,idx)=>{
      const active=answer===option
-     return <button key={option} type="button" role="radio" aria-checked={active} disabled={disabled||busy}
+     return <Button key={option} size="sm" variant={active?'primary':'outline'} disabled={disabled||busy}
       className={`cluskit-iq-option${active?' is-selected':''}`}
       onClick={()=>{setAnswer(option);setMessage('')}}>
       <span className="cluskit-iq-radio" aria-hidden="true"/>
       <span className="cluskit-iq-option-text"><b>{idx+1}.</b> {option}</span>
-     </button>
+     </Button>
     })}
    </div>
     :<p><label htmlFor={id+'-answer'}>补充信息</label><OpsTextArea id={id+'-answer'} name="answer" value={answer} required maxLength={2000} rows={3} readOnly={busy} disabled={disabled}
@@ -73,7 +74,7 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
    {view.task.controlIntent==='pause'&&<p>任务已暂停；答复会保存，恢复后继续。</p>}
    {waiting&&(binding?<ChildWait key={binding} {...{sessionId,scope,view,question,call,store,answer,busy}} save={(send,signal)=>void submit(send,signal)}/>:<p role="status">当前无法设置等待，请核对任务状态。</p>)}
    {hasLongPrompt&&<OpsDisclosure title="展开完整说明">
-    <p className="cluskit-dock-summary" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{question.prompt}</p>
+    <div className="cluskit-dock-summary"><OpsMarkdown text={question.prompt}/></div>
    </OpsDisclosure>}
    <footer>{(waiting||binding)&&<Button type="button" variant="outline" disabled={disabled||busy} onClick={()=>setWaiting(!waiting)}>{waiting?'返回普通答复':'等待子任务验收'}</Button>}
    {!waiting&&<Button variant="primary" type="submit" disabled={disabled||busy||!answer.trim()}>{busy?'正在保存…':'提交答复'}</Button>}</footer>
@@ -155,6 +156,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
  const [returningInput,setReturningInput]=useState<string|null>(null)
+ const [confirmHandback,setConfirmHandback]=useState<RuntimeTaskView['inputs'][number]|null>(null)
  const [liveStreams,setLiveStreams]=useState<PublicStream[]>([])
  const locked=useRef(false),requestKeys=useRef(new Map<string,string>()),alive=useRef(true)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
@@ -197,7 +199,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
  },[sessionId,taskId,scope.data,attempt,call])
  useEffect(()=>{
   if(returningInput&&view?.inputs.some(input=>input.inputId===returningInput&&input.state==='handback')){
-   setMessage('已退回主对话。');setReturningInput(null)
+   setMessage('已交回主助手重新理解并分派。');setReturningInput(null)
   }
  },[returningInput,view])
  if(!view||view.task.taskId!==taskId)return error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:<p role="status">正在读取执行记录…</p>
@@ -255,8 +257,8 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
   locked.current=true;setBusy(true);setMessage('');setReturningInput(input.inputId)
   try{
    await call('handbackAssistantInput',{sessionId,taskId,inputId:input.inputId,expectedRevision:view.task.revision,
-    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理输入退回主对话。'})
-   if(alive.current){setMessage('已退回主对话。');refresh()}
+    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理委托交回主助手重新分派。'})
+   if(alive.current){setMessage('已交回主助手重新理解并分派。');refresh()}
   }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
@@ -274,7 +276,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
  }
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
   {ready&&(!compactFocus||view.task.status!=='completed')&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
-   <p>{ready.summary}</p>
+   <div className="cluskit-dock-summary"><OpsMarkdown text={ready.summary}/></div>
    {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
     <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
     <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
@@ -282,7 +284,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    {!compactFocus&&view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
    </div>
   </section>}
-  {!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0&&<p><Tag tone="quiet">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
+  {!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0&&<p><Tag tone="neutral">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
   {!compactFocus&&currentFailure&&<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>}
   {pastFailures.length>0&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
    {pastFailures.map(r=><p key={r.reportId}>{new Date(r.storedAt).toLocaleString()} · {failureSummary(r.summary)}</p>)}
@@ -290,7 +292,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
   {liveStreams.map(stream=><section key={stream.messageId} className="cluskit-card-frame" aria-label="实时执行输出" data-testid="cluskit-task-live-stream">
    <div className="cluskit-business-card" data-status="streaming">
     <header><Tag tone="info">{stream.truncated?'实时输出中（已截断预览）':'实时输出中'}</Tag></header>
-    <p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{stream.text}</p>
+    <div className="cluskit-dock-summary"><OpsMarkdown text={stream.text} streaming/></div>
    </div>
   </section>)}
   {reviewWait&&<ChildReview key={JSON.stringify([sessionId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
@@ -300,18 +302,29 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
   {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
   {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
-  {ownInputs.length>0&&<section className="cluskit-card-frame" aria-label="原始委托内容"><div className="cluskit-business-card" aria-busy={busy}>
-   <header><h3>原始委托内容</h3></header>
-   <ul className="cluskit-card-items">{ownInputs.map(input=><li key={input.inputId}><div>
-    <p>{input.content}</p>
-    {input.state==='handback'?<Tag tone="quiet">已退回主对话</Tag>:<Button type="button" variant="ghost" size="sm" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>void returnInput(input)}>退回主对话</Button>}
-   </div></li>)}</ul>
-  </div></section>}
+  {ownInputs.length>0&&<section className="cluskit-delegation-card" aria-label="原始委托内容" aria-busy={busy}>
+   <ul className="cluskit-delegation-list">{ownInputs.map(input=><li key={input.inputId} className="cluskit-delegation-item">
+    <div className="cluskit-delegation-row">
+     <div className="cluskit-delegation-head">
+      <span className="cluskit-delegation-label">原始委托</span>
+      {input.state==='handback'
+       ?<Tag tone="neutral">已交回主助手重判</Tag>
+       :<Button type="button" variant="ghost" size="sm" className="cluskit-delegation-handback" title="将这条原始委托交回主助手重新理解并另行分派任务（不会切换当前页面）" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>setConfirmHandback(input)}>重新分派此委托</Button>}
+     </div>
+     <p className="cluskit-delegation-text" title={input.content}>{input.content}</p>
+    </div>
+   </li>)}</ul>
+  </section>}
+  {confirmHandback&&<Modal open tone="warning" title="确认重新分派此委托"
+   description="将把这条原始委托从当前任务交回主助手重新理解，可能会新建另一个任务；此操作不会切换当前页面。"
+   closeLabel="取消" onClose={()=>{if(!busy)setConfirmHandback(null)}}
+   footer={<><Button type="button" variant="outline" disabled={busy} onClick={()=>setConfirmHandback(null)}>取消</Button>
+    <Button type="button" variant="primary" disabled={busy} onClick={()=>{const target=confirmHandback;setConfirmHandback(null);void returnInput(target)}}>确认重新分派</Button></>}/>}
   {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
    <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
     {currentReview&&ready?<>
      <p>{item?taskName(item):view.task.title}</p>
-     <p>{ready.summary}</p>
+     <div className="cluskit-dock-summary"><OpsMarkdown text={ready.summary}/></div>
      <OpsDisclosure title="技术与审计详情（修订、报告编号与校验值）">
       <Fields rows={[[ '修订',String(view.task.revision)],['报告编号',<code>{ready.reportId}</code>],['SHA-256',<code>{ready.sha256}</code>]]}/>
      </OpsDisclosure>

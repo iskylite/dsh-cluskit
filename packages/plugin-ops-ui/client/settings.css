@@ -20,6 +20,7 @@
   overflow-wrap: anywhere;
 }
 .cluskit-settings-sticky {
+  container-type: inline-size;
   position: sticky;
   top: 0;
   z-index: 6;
@@ -28,8 +29,29 @@
   margin-block-end: 12px;
   border-block-end: .5px solid var(--dsw-alias-border-l2);
 }
-.cluskit-settings-tabs { margin-block: 0; }
-.cluskit-settings-tabs [role=tab] { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cluskit-settings-tabs {
+  margin-block: 0;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+.cluskit-settings-tabs [role=tab] {
+  flex: 0 0 auto;
+  min-inline-size: auto;
+  padding-inline: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  justify-content: center;
+}
+@container (max-width: 520px) {
+  .cluskit-settings-tabs [role=tab] {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
 .cluskit-settings [role=tabpanel] { min-inline-size: 0; overflow-wrap: anywhere; }
 .ck-settings-input { box-sizing: border-box; min-inline-size: 0; max-inline-size: 100%; }
 .ck-settings-input > input { inline-size: 100%; }

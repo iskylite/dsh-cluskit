@@ -83,7 +83,7 @@ function attachProgress(tx:Tx,items:TaskItem[]){
 }
 // Completion is not acceptance. Use the latest decision on this exact
 // contract, or a recorded POD acceptance that has not been downgraded.
-const projected=`SELECT t.*,${onceResultSql} AS once_result,
+const projected=`SELECT t.*,tc.task_code AS task_code,${onceResultSql} AS once_result,
   (COALESCE((SELECT a.decision FROM task_acceptances a WHERE a.task_id=t.id AND a.task_revision=t.current_contract_revision
     ORDER BY a.decided_at DESC,a.rowid DESC LIMIT 1),'')='accepted'
    OR EXISTS(SELECT 1 FROM pod_deliveries p JOIN pod_acceptance_bases b ON b.delivery_id=p.delivery_id
@@ -92,11 +92,11 @@ const projected=`SELECT t.*,${onceResultSql} AS once_result,
     SELECT 1 FROM ops_operations o WHERE o.task_id=t.id AND o.effect_state='unknown'))) AS needs_confirmation,
   (SELECT turn FROM task_turns u WHERE u.task_id=t.id AND u.session_id=t.session_id
     ORDER BY CASE WHEN CAST(u.turn AS TEXT)=t.anchor_turn_id THEN 0 ELSE 1 END,u.turn LIMIT 1) AS anchor
- FROM tasks t`
+ FROM tasks t LEFT JOIN task_codes tc ON tc.task_id=t.id`
 function item(row:Row,children:TaskChild[],displaySessionId:string):TaskItem{
  const intent=String(row.control_intent)
  if(intent!=='run'&&intent!=='pause'&&intent!=='stop')return fail('invalid_task_intent')
- return {id:String(row.id),title:bounded(row.title),status:row.once_result?'completed':String(row.status),...(row.once_result?{onceResult:JSON.parse(String(row.once_result))}:{}),accepted:row.accepted===1,reason:String(row.status_reason),controlIntent:intent,
+ return {id:String(row.id),...(typeof row.task_code==='string'&&row.task_code?{code:row.task_code}:{}),title:bounded(row.title),status:row.once_result?'completed':String(row.status),...(row.once_result?{onceResult:JSON.parse(String(row.once_result))}:{}),accepted:row.accepted===1,reason:String(row.status_reason),controlIntent:intent,
   controlRevision:Number(row.control_revision),revision:Number(row.revision),anchorTurnId:row.session_id===displaySessionId&&typeof row.anchor==='number'&&Number.isSafeInteger(row.anchor)&&row.anchor>0?String(row.anchor):null,
   updatedAt:Number(row.updated_at),children}
 }
@@ -139,9 +139,11 @@ export class OpsUiService{
    for(const task of result.items){
     const derived=deriveTaskDisplayState(tx,task.id)
     if(derived)task.displayState=derived
-    if(task.status!=='waiting_user'||task.reason!=='input_required')continue
-    const hint=discoveryHint(tx,{sessionId,taskId:task.id})
-    if(hint&&hint.state!=='blocked')task.discoveryStage=hint.state
+    if(task.status==='waiting_user'&&task.reason==='input_required'){
+     const hint=discoveryHint(tx,{sessionId,taskId:task.id})
+     if(hint&&hint.state!=='blocked')task.discoveryStage=hint.state
+    }
+    task.executionMode='worker'
    }
    result.policy=policyState(tx)
    return result

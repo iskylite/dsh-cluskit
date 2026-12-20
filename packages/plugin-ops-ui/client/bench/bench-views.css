@@ -1,0 +1,110 @@
+.ck-hm-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.ck-hm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ck-hm-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.ck-hm-summary-chip {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+}
+.ck-hm-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.ck-hm-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.ck-hm-scroll {
+  overflow-x: auto;
+  min-inline-size: 0;
+}
+.ck-hm-table {
+  border-collapse: collapse;
+  font-size: 10px;
+  min-width: 100%;
+}
+.ck-hm-table th,
+.ck-hm-table td {
+  border: 1px solid #e2e8f0;
+  padding: 3px 5px;
+  text-align: center;
+  white-space: nowrap;
+}
+.ck-hm-corner {
+  background: #f8fafc;
+  font-weight: 600;
+}
+.ck-hm-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 600;
+}
+.ck-hm-cell {
+  font-variant-numeric: tabular-nums;
+}
+/* RawLogViewer */
+.ck-rlv-root {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.ck-rlv-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ck-rlv-path {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck-rlv-pre {
+  margin: 0;
+  padding: 8px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 6px;
+  max-height: 55vh;
+  overflow: auto;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.ck-rlv-pre.is-wrap .ck-rlv-ltxt { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ck-rlv-pre.is-nowrap .ck-rlv-ltxt { white-space: pre; }
+.ck-rlv-line { display: flex; gap: 10px; }
+.ck-rlv-line.is-error { background: rgba(239, 68, 68, 0.22); color: #fecaca; }
+.ck-rlv-lnum { color: #64748b; min-width: 36px; text-align: right; user-select: none; }
+/* Bench Bodies */
+.ck-bb-stack { display: flex; flex-direction: column; gap: 10px; min-inline-size: 0; }
+.ck-bb-progress-list { display: flex; flex-direction: column; gap: 4px; }
+.ck-bb-progress-row { display: grid; grid-template-columns: 56px 1fr 78px; align-items: center; gap: 6px; font-size: 11px; }
+.ck-bb-scroll-x { overflow-x: auto; min-inline-size: 0; }
+.ck-bb-wide-table th, .ck-bb-wide-table td { white-space: nowrap; }
+.ck-bb-warn-box { padding: 6px 8px; border-radius: 6px; background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; font-size: 11.5px; }

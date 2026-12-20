@@ -14,7 +14,7 @@ import {SessionId} from '@deepseek-ai/dsh-session'
 import {z} from 'zod'
 import {fields,id} from './contract.ts'
 import {actOnCard,cardAuthority,cardSnapshot,kinds,makeProof,proof,type CardAction,type Proof,type CardView} from './cards-domains.ts'
-import {privateAccess,assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql} from '@cluskit/plugin-ops-store'
+import {privateAccess,assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql,discoveryPreviewIn,DISCOVERY_MAX_TARGETS} from '@cluskit/plugin-ops-store'
 
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
  'cluskit-card-offer':{kind:'cluskit-card-offer'}
@@ -62,7 +62,7 @@ function discoveryReceipt(ctx:Context,session:string,cardId:string,view:CardView
   .all(actionKey(session,cardId,'admit_selected'),actionKey(session,cardId,'defer')))
  if(results.length!==1)return
  const row=results[0]!,defer=row.command_kind==='defer_batch'
- const receipt=z.object({batchId:z.string(),items:z.array(z.object({candidateId:z.string(),status:z.enum(['admitted','conflict','deferred'])})).min(1).max(250)})
+ const receipt=z.object({batchId:z.string(),items:z.array(z.object({candidateId:z.string(),status:z.enum(['admitted','conflict','deferred'])})).min(1).max(DISCOVERY_MAX_TARGETS)})
   .safeParse(JSON.parse(String(row.result_json)))
  if(!receipt.success||receipt.data.batchId!==view.subject.batchId)return
  const items=receipt.data.items,byId=new Map(items.map(i=>[i.candidateId,i.status]))
@@ -340,6 +340,67 @@ export function installOpsCards(ctx:Context){
      for(const r of d.prepare(`SELECT p.id,p.target_rel_path FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id
       WHERE p.task_id=? AND b.generation=? AND p.status='pending' AND p.expires_at>? ORDER BY p.created_at DESC LIMIT 12`).all(taskId,generation,Date.now()))
       add('成果发布 · '+String(r.target_rel_path).slice(0,100),'cluskit.workspace.publish',{publicationId:String(r.id)})
+     // V2 Patch 2 (AC91): cluskit.discovery.once for un-scanned discovery drafts
+     const draftTask=d.prepare(`SELECT t.id,t.title FROM tasks t JOIN task_revisions c ON c.task_id=t.id AND c.revision=t.current_contract_revision
+      WHERE t.id=? AND t.task_kind='discovery' AND t.status='waiting_user' AND t.status_reason='input_required'
+       AND json_extract(c.contract_json,'$.oneTimeDraft') IN (1,true)
+       AND NOT EXISTS(SELECT 1 FROM discovery_scan_leases l WHERE l.plan_id='once:'||t.id AND l.settled_at IS NOT NULL)`).get(taskId)
+     if(draftTask){
+      try{discoveryPreviewIn(d,sessionId,taskId);add('一次性资产发现确认 · '+String(draftTask.title).slice(0,80),'cluskit.discovery.once',{taskId})}catch{/* missing scope or source */}
+     }
+     // V2 Patch 2 (AC93): cluskit.task.acceptance for tasks waiting on acceptance_required
+     const accRow=d.prepare(`SELECT t.id,t.title,z.result_id,z.body_json FROM tasks t
+      JOIN run_assignments a ON a.task_id=t.id JOIN run_results z ON z.assignment_id=a.assignment_id
+      WHERE t.id=? AND t.status='waiting_user' AND t.status_reason='acceptance_required'
+       AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL
+      ORDER BY z.rowid DESC LIMIT 1`).get(taskId)
+     if(accRow){
+      let sum=''
+      try{sum=String((JSON.parse(String(accRow.body_json)) as {summary?:unknown}).summary??'')}catch{}
+      add('任务结论验收 · '+String(accRow.title).slice(0,80),'cluskit.task.acceptance',{taskId:String(accRow.id),reportId:String(accRow.result_id),...(sum?{summary:sum.slice(0,16000)}:{})})
+     }
+     // V2 Patch 2 (AC93): cluskit.task.proposal for pending worker proposals on this task
+     const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
+     if(typeof propRow?.value==='string'){
+      try{
+       const list=JSON.parse(propRow.value)
+       if(Array.isArray(list))for(const item of list){
+        if(!item||typeof item!=='object'||item.state!=='proposed'||typeof item.proposalId!=='string'||typeof item.title!=='string')continue
+        const dom=typeof item.domain==='string'&&item.domain?[item.domain]:undefined
+        const sum=typeof item.objective==='string'&&item.objective?item.objective:typeof item.reason==='string'?item.reason:undefined
+        add('联动任务提案 · '+item.title.slice(0,80),'cluskit.task.proposal',{proposalId:item.proposalId,taskId,title:item.title,...(sum?{summary:sum.slice(0,16000)}:{}),...(dom?{domains:dom}:{})})
+       }
+      }catch{/* ignore malformed setting */}
+     }
+    }
+    if(!taskId){
+     // Global session-wide scan for acceptance & proposals when taskId is omitted
+     for(const accRow of d.prepare(`SELECT t.id,t.title,z.result_id,z.body_json FROM tasks t
+      JOIN run_assignments a ON a.task_id=t.id JOIN run_results z ON z.assignment_id=a.assignment_id
+      WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status='waiting_user' AND t.status_reason='acceptance_required'
+       AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL
+       AND z.rowid=(SELECT z2.rowid FROM run_results z2 JOIN run_assignments a2 ON a2.assignment_id=z2.assignment_id
+        WHERE a2.task_id=t.id AND z2.kind='ready' AND z2.applied_at IS NOT NULL AND z2.stale_reason IS NULL ORDER BY z2.rowid DESC LIMIT 1)
+      ORDER BY t.updated_at DESC LIMIT 16`).all(sessionId)){
+      let sum=''
+      try{sum=String((JSON.parse(String(accRow.body_json)) as {summary?:unknown}).summary??'')}catch{}
+      add('任务结论验收 · '+String(accRow.title).slice(0,80),'cluskit.task.acceptance',{taskId:String(accRow.id),reportId:String(accRow.result_id),...(sum?{summary:sum.slice(0,16000)}:{})})
+     }
+     for(const pRow of d.prepare(`SELECT s.key,s.value FROM assistant_settings s
+      JOIN tasks t ON s.key='worker_task_proposals:'||t.id
+      WHERE ${assistantObjectScopeSql('task','t.id')} LIMIT 32`).all(sessionId)){
+      if(typeof pRow.value!=='string')continue
+      const pTaskId=String(pRow.key).slice('worker_task_proposals:'.length)
+      try{
+       const list=JSON.parse(pRow.value)
+       if(Array.isArray(list))for(const item of list){
+        if(!item||typeof item!=='object'||item.state!=='proposed'||typeof item.proposalId!=='string'||typeof item.title!=='string')continue
+        const dom=typeof item.domain==='string'&&item.domain?[item.domain]:undefined
+        const sum=typeof item.objective==='string'&&item.objective?item.objective:typeof item.reason==='string'?item.reason:undefined
+        add('联动任务提案 · '+item.title.slice(0,80),'cluskit.task.proposal',{proposalId:item.proposalId,taskId:pTaskId,title:item.title,...(sum?{summary:sum.slice(0,16000)}:{}),...(dom?{domains:dom}:{})})
+       }
+      }catch{/* ignore malformed setting */}
+     }
     }
     for(const r of d.prepare(`SELECT l.lease_id FROM discovery_scan_leases l WHERE l.generation=? AND l.settled_at IS NOT NULL AND l.outcome_unknown=0
       AND l.remote_scan_id IS NOT NULL AND EXISTS(SELECT 1 FROM discovery_candidates c WHERE c.batch_id=l.lease_id AND c.status IN ('ready','conflict','deferred'))
@@ -381,7 +442,7 @@ export function installOpsCards(ctx:Context){
    for(const task of tasks)for(const item of sources({sessionId,taskId:String(task.id)})){
     // Rebuild business cards tied to original ids; unrelated global review
     // offers remain available through the existing explicit sources menu.
-    if(!item.request.taskId&&!item.request.draftId&&!item.request.publicationId&&!item.request.existing)continue
+    if(!item.request.taskId&&!item.request.draftId&&!item.request.publicationId&&!item.request.existing&&!item.request.proposalId)continue
     requests.set(digest(item.request),item.request)
    }
    for(const [id,request] of requests){

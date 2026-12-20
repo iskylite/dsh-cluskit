@@ -56,7 +56,7 @@ export class ConfigurationAuditControl {
     AND l.outcome_unknown=0 AND length(l.remote_scan_id)>0 AND a.lifecycle_state NOT IN ('retired','pending_admission')
     AND r.from_state='pending_admission' AND r.to_state IN ('pending_review','pending_debug') AND r.request_key GLOB 'admission:*'
     AND NOT EXISTS(SELECT 1 FROM action_owner_receipts p WHERE p.kind='configuration_admission_v1' AND json_extract(p.result_json,'$.q.objectRef')=a.object_ref)
-   ORDER BY c.candidate_id LIMIT 17`).all(batchId,generation))
+   ORDER BY c.candidate_id LIMIT 16385`).all(batchId,generation))
   if(!first.length)return null
   if(first.some(r=>r.lifecycle_state==='pending_review'))return 'review'
   if(!this.audit)return 'source'
@@ -64,7 +64,7 @@ export class ConfigurationAuditControl {
    let pin
    try{pin=this.audit.pin(profile.selection,profile.revision)}catch{continue}
    if(!first[0]!.has_baseline)return 'baseline'
-   if(first.length>16)return 'split'
+   if(first.length>16_384)return 'split'
    try{
     const scope=this.audit.freeze(pin,first.map(r=>String(r.object_ref)))
     return scope.generation===generation?'select':null
@@ -79,7 +79,7 @@ export class ConfigurationAuditControl {
  }
  enqueue(ownerId:string,q:Enqueue){
   if(!id(ownerId)||!exact(q,['profileId','targetRefs','baselineRef','requestKey','expectedGeneration'])||!id(q.profileId)||!id(q.requestKey)||!integer(q.expectedGeneration)||
-    !Array.isArray(q.targetRefs)||q.targetRefs.length<1||q.targetRefs.length>16||!q.targetRefs.every(id)||new Set(q.targetRefs).size!==q.targetRefs.length||
+    !Array.isArray(q.targetRefs)||q.targetRefs.length<1||q.targetRefs.length>16_384||!q.targetRefs.every(id)||new Set(q.targetRefs).size!==q.targetRefs.length||
     !exact(q.baselineRef,['id','version'])||!id(q.baselineRef.id)||!integer(q.baselineRef.version))throw Error('invalid_configuration_request')
   if(q.requestKey.startsWith('configuration-admission:'))throw Error('configuration_request_key_conflict')
   const entry=key(ownerId,q.requestKey),intent=digest(q)
@@ -172,7 +172,7 @@ export class ConfigurationAuditControl {
   const rows=this.store.readTx(d=>d.prepare(`SELECT o.id,o.payload_json FROM ops_outbox o
    JOIN runtime_state s ON s.singleton=1 AND s.recovery_quarantine=0
     AND s.recovery_generation=json_extract(o.payload_json,'$.scope.generation')
-   WHERE o.id GLOB 'configuration-read:*' AND o.settled_at IS NULL AND o.due_at<=? ORDER BY o.due_at,o.id LIMIT 4`).all(this.now()))
+   WHERE o.id GLOB 'configuration-read:*' AND o.settled_at IS NULL AND o.due_at<=? ORDER BY o.due_at,o.id LIMIT 64`).all(this.now()))
   for(const row of rows){
    if(this.#shutdown.signal.aborted)return
    const saved=JSON.parse(String(row.payload_json)) as Frozen

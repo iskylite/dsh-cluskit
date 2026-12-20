@@ -4,6 +4,7 @@ import type {DockReceipt,ReceiptPreviewRef} from '../src/dock-contract.ts'
 import type {DockBase} from './dock-pages.tsx'
 import {assistantOnly} from './model.ts'
 import {OpsDisclosure} from './ops-content-controls.tsx'
+import {CursorPagination} from './table-pagination.tsx'
 
 type Props={b:DockBase;row:DockReceipt}
 type Preview={text:string;sha256:string;sizeBytes:number;previewBytes:number;truncated:boolean;offset?:number}
@@ -151,13 +152,13 @@ function Original({b,row,scope}:Props&{scope:string}){
  if(original===undefined)return <p role="status">正在核对原件…</p>
  if(!original)return <p role="status">无法核对原件，请重新查看回执。</p>
  return <>
-  {offset||original.truncated?<nav className="cluskit-dock-actions" aria-label="已验收原件分页">
-   <Button type="button" variant="outline" size="sm" disabled={!offset}
-    onClick={()=>turn({offsets:page.offsets.slice(0,-1),size:original.sizeBytes})}>上一页</Button>
-   <Tag tone="neutral">{offset+1}–{offset+original.previewBytes} / {original.sizeBytes} 字节</Tag>
-   <Button type="button" variant="outline" size="sm" disabled={!original.truncated}
-    onClick={()=>turn({offsets:[...page.offsets,offset+original.previewBytes],size:original.sizeBytes})}>下一页</Button>
-  </nav>:<Tag tone="neutral">全文 · {original.previewBytes} / {original.sizeBytes} 字节</Tag>}
+  {offset||original.truncated?<CursorPagination hasPrev={Boolean(offset)} hasNext={Boolean(original.truncated)}
+   onFirst={()=>turn({offsets:[0],size:original.sizeBytes})}
+   onPrev={()=>turn({offsets:page.offsets.slice(0,-1),size:original.sizeBytes})}
+   onNext={()=>turn({offsets:[...page.offsets,offset+original.previewBytes],size:original.sizeBytes})}
+   ariaLabel="已验收原件分页"
+   summary={<Tag tone="neutral">{offset+1}–{offset+original.previewBytes} / {original.sizeBytes} 字节</Tag>}/>
+   :<Tag tone="neutral">全文 · {original.previewBytes} / {original.sizeBytes} 字节</Tag>}
   <p>完整原件 SHA-256：<code>{original.sha256}</code></p>
   <SaveOriginal b={b} row={row} scope={scope} size={original.sizeBytes}/>
   <pre className="cluskit-dock-original">{original.text}</pre>

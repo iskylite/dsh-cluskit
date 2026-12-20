@@ -2,7 +2,7 @@ import {currentAssistantIn,assertAssistantDisplayIn,type OpsStore} from '@cluski
 import {ReasoningEffortId} from '@deepseek-ai/dsh-llm'
 import type {ModelSelection} from '@deepseek-ai/dsh-agent'
 import type {Context} from '@deepseek-ai/cordis'
-export const modes=['staged_routing','single_model','deterministic_only'] as const
+export const modes=['staged_routing','single_model'] as const
 export type PolicyMode=(typeof modes)[number]
 export type WatchdogAction='alert_only'|'alert_and_abort'
 export interface PolicyView {
@@ -24,7 +24,7 @@ const detailedPolicy='下回合详细模型策略'
 const activeId='cluskit-assistant-policy',nextId='cluskit-assistant-pending'
 const missing:PolicyView={
  mode:'staged_routing',router:null,worker:null,eval:null,
- watchdogEnabled:true,watchdog:null,watchdogSilentSec:90,watchdogAction:'alert_and_abort',
+ watchdogEnabled:true,watchdog:null,watchdogSilentSec:90,watchdogAction:'alert_only',
  errorAnalystEnabled:true,errorAnalyst:null,
 }
 function view(row:ReturnType<ReturnType<Tx['prepare']>['get']>):PolicyView{
@@ -32,7 +32,7 @@ function view(row:ReturnType<ReturnType<Tx['prepare']>['get']>):PolicyView{
  if(!modes.includes(row.mode as PolicyMode))throw Error('invalid_assistant_policy')
  const ref=(s:unknown)=>typeof s==='string'?s:null
  const silent=Number(row.watchdog_silent_sec)
- const action=row.watchdog_action==='alert_only'||row.watchdog_action==='alert_and_abort'?row.watchdog_action:'alert_and_abort'
+ const action=row.watchdog_action==='alert_only'||row.watchdog_action==='alert_and_abort'?row.watchdog_action:'alert_only'
  return {
   mode:row.mode as PolicyMode,
   router:ref(row.router_model_ref),
@@ -62,7 +62,7 @@ export function policyState(tx:Tx):PolicyState{
 }
 export function unconfiguredRouterRevision(tx:Tx){
  const {effectiveNext:p,revision}=policyState(tx)
- return p.mode==='deterministic_only'||!(p.mode==='single_model'?p.worker:p.router)?revision:undefined
+ return !(p.mode==='single_model'?p.worker:p.router)?revision:undefined
 }
 export function seedPolicy(tx:Tx,model:ModelSelection|undefined,now:number){
  if(current(tx))return
@@ -81,7 +81,7 @@ function normalizePolicy(p:PolicyUpdateInput,base:PolicyView=missing){
   watchdogEnabled:p.watchdogEnabled??base.watchdogEnabled??true,
   watchdog:p.watchdog!==undefined?p.watchdog:(base.watchdog??null),
   watchdogSilentSec:p.watchdogSilentSec??base.watchdogSilentSec??90,
-  watchdogAction:p.watchdogAction??base.watchdogAction??'alert_and_abort',
+  watchdogAction:p.watchdogAction??base.watchdogAction??'alert_only',
   errorAnalystEnabled:p.errorAnalystEnabled??base.errorAnalystEnabled??true,
   errorAnalyst:p.errorAnalyst!==undefined?p.errorAnalyst:(base.errorAnalyst??null),
  }
@@ -176,7 +176,7 @@ export function beginPolicyTurn(tx:Tx,session:string,turn:number,defaultRoute:Mo
  seedPolicy(tx,defaultRoute,now)
  promotePendingIn(tx,now)
  const p=policyState(tx),bound=tx.prepare('SELECT 1 FROM task_turns WHERE session_id=? AND turn=?').get(session,turn)
- const model=p.active.mode==='deterministic_only'||p.active.mode==='staged_routing'&&(!p.active.router||!p.active.worker)?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
+ const model=p.active.mode==='staged_routing'&&(!p.active.router||!p.active.worker)?null:p.active.mode==='single_model'||bound?p.active.worker:p.active.router
  return {profile:p.active,revision:p.revision,route:decodeRoute(model)}
 }
 /** A private Router claim does not emit inbox/claimed on the display Agent.
@@ -195,7 +195,7 @@ function promotePendingIn(tx:Tx,now:number){
    watchdog_enabled=?,watchdog_model_ref=?,watchdog_silent_sec=?,watchdog_action=?,
    error_analyst_enabled=?,error_analyst_model_ref=?,revision=?,updated_at=? WHERE policy_id=? AND is_active_assistant=1`)
    .run(pending.mode!,pending.router_model_ref!,pending.worker_model_ref!,pending.eval_model_ref!,
-    pending.watchdog_enabled??1,pending.watchdog_model_ref??null,pending.watchdog_silent_sec??90,pending.watchdog_action??'alert_and_abort',
+    pending.watchdog_enabled??1,pending.watchdog_model_ref??null,pending.watchdog_silent_sec??90,pending.watchdog_action??'alert_only',
     pending.error_analyst_enabled??1,pending.error_analyst_model_ref??null,pending.revision!,now,active.policy_id!)
   if(pending.display_name===detailedPolicy){
    const selected=decodeRoute(typeof pending.eval_model_ref==='string'?pending.eval_model_ref:null)

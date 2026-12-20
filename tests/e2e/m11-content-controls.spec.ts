@@ -22,7 +22,7 @@ test('P2 native MCP multiline preserves IME and blank lines; only the explicit f
   const settings=await openSettingsPage(page,'mcp',{settleFirstRun:true})
   const panel=page.getByTestId('settings-mcp-page')
   const add=panel.getByRole('button',{name:/新增 MCP 服务/u})
-  const dialog=page.getByRole('dialog',{name:'新增受控 MCP 服务',exact:true})
+  const dialog=page.getByRole('dialog',{name:'新增 / 编辑 MCP 服务',exact:true})
   const args=dialog.getByRole('textbox',{name:'参数（每行一个，空行是空参数）',exact:true})
   const confirm=dialog.getByRole('button',{name:'保存并同步',exact:true})
   const calls:string[]=[]

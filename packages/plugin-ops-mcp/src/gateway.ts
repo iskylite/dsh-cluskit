@@ -4,7 +4,8 @@ import {ProtocolError,type Client} from '@modelcontextprotocol/client'
 import {assistantRebindReceiptIn,bindAssistantIdentityIn,rebindAssistantIdentityIn,ensureToolComponent,formatOpsError,lookupOpsError,publicToolName,riskTier,saveConnectionIdentity,type McpRisk,type McpToolMode,type OpsStore,type ActionAuthority,type ActionBindingAdapter,type ActionBindingDefinition,type ActionOriginalKey,type ActionPreparedValidator,type ActionObservation,type ActionStartPermit,type FrozenAction,type ActionTargetSnapshot,type ActionCancelPermit,type ActionCancelValidator} from '@cluskit/plugin-ops-store'
 import {previewConfig,resolveSecrets,validateStoredSecrets,type ConnectionConfig} from './config.ts'
 import {isRetryableTransportFailure,lastTransportFailure,openClient,type CheckProgress} from './transport.ts'
-import {archive,canonical,cap,compile,credentialIdentity,fail,hash,object,scrub,seal,unseal} from './security.ts'
+import {CLUSTER_MAX_TARGETS,LEDGER_QUERY_DEFAULT_LIMIT,LEDGER_QUERY_MAX_LIMIT,MCP_BUSINESS_TIMEOUT_MS,MCP_CLASSIFY_TIMEOUT_MS,MCP_CONTROL_TIMEOUT_MS,MCP_PLAN_READ_MAX_BYTES,MCP_PREVIEW_MAX_BYTES,MCP_RECEIPT_READ_DEFAULT_LIMIT,MCP_RECEIPT_READ_MAX_LIMIT} from '@cluskit/plugin-ops-store'
+import {archive,canonical,cap,compile,credentialIdentity,fail,gcArchivedReceipts,hash,object,readArchivedReceipt,scrub,seal,unseal} from './security.ts'
 import { mcpPlan,renderPlanArgs,type McpPlan,type PlanPurpose,type PlanJson,type PlanArgs } from './plan.ts'
 import {discoveryArgs,discoveryTools,type DiscoveryAuthority,type DiscoveryKind,type DiscoveryTool} from './discovery.ts'
 export type {DiscoveryAuthority,DiscoveryBinding,DiscoveryKind,DiscoveryScope} from './discovery.ts'
@@ -309,7 +310,7 @@ function classifySuggestion(category:string,statusCode:number|null){
  switch(category){
   case 'rate_limit':return '模型请求被限流（HTTP 429），请稍后重试或检查 Provider 配额。'
   case 'auth':return '模型鉴权失败，请检查 Provider 的 API Key 与权限配置。'
-  case 'timeout':return '模型响应超时（单批 8 秒），可稍后重试或切换更快的协调模型。'
+  case 'timeout':return '模型响应超时（单批 60 秒），可稍后重试或切换更快的协调模型。'
   case 'schema':return '模型输出未通过 JSON 结构校验，可重试或更换模型。'
   case 'model_unavailable':return '请先在 设置 → 模型与并发策略 配置主助手协调模型。'
   case 'not_found':return '模型或接口地址不存在，请核对 Provider / Model / Endpoint 配置。'
@@ -334,8 +335,15 @@ export class Gateway {
  private syncLocks=new Set<string>()
  private domainClassifier:DomainClassifier|undefined
  private stopped=false
+ private gcTimer:ReturnType<typeof setInterval>|undefined
  constructor(private db:Store,private home:string){
    this.backfillLegacyCluskit2()
+   this.runReceiptGc()
+   this.gcTimer=setInterval(()=>this.runReceiptGc(),6*60*60*1000)
+   this.gcTimer.unref()
+ }
+ runReceiptGc(){
+   try{return gcArchivedReceipts(this.db,this.home)}catch{return undefined}
  }
  /** 升级自 V1 的存量 Cluskit2-MCP 连接，即使当时远端暂未重连，也依据已同步工具清单离线补齐识别与 shared_base 标记。 */
  private backfillLegacyCluskit2(){
@@ -385,7 +393,7 @@ export class Gateway {
    this.drops.set(id,task)
    return task
  }
- async close(){this.stopped=true;this.observers.clear();await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id)),...this.drops.values()])}
+ async close(){this.stopped=true;clearInterval(this.gcTimer);this.gcTimer=undefined;this.observers.clear();await Promise.all([...[...this.pools.keys()].map(id=>this.drop(id)),...this.drops.values()])}
  private valuesIn(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],q:ConnectionRef){
    const c=d.prepare('SELECT * FROM mcp_connections WHERE id=? AND revision=?').get(q.connectionId,q.revision)??fail('revision_conflict')
    const cfg=previewConfig(JSON.parse(String(c.config_json))).config,stored=unseal(this.home,q.connectionId,c.secrets_ciphertext)
@@ -404,7 +412,7 @@ export class Gateway {
      const stop=new AbortController()
      // Pool establishment belongs to the pool, not to whichever caller first acquired it.
      const progress:CheckProgress={stage:'检查配置'}
-     const p=openClient(cfg,values,AbortSignal.any([AbortSignal.timeout(12000),stop.signal]),()=>{
+     const p=openClient(cfg,values,AbortSignal.any([AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS),stop.signal]),()=>{
        const entry=this.pools.get(q.connectionId)
        if(entry?.stop!==stop)return
        // A notification is not schema evidence. Invalidate in-flight snapshots;
@@ -542,7 +550,7 @@ export class Gateway {
   const definition:ActionBindingDefinition={credentialIdentity:this.actionConnectionIdentity(q),action:q.action,effect:q.effect,transportKind:'manual_sync_mcp',providerId:'mcp:'+q.connectionId,providerRevision:this.actionProviderRevision(q),connectionId:q.connectionId,connectionRevision:q.revision,
    toolName:q.toolName,toolDigest:q.digest,inputSchema,outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json)),
    argsTemplate:{kind:'identity'},targetMapping,effectMapping:{kind:'manual_sync'},
-   risk:q.effect==='read'?'read':this.providerIdentities.get(q.connectionId)?.name==='clusmcp'&&row.destructive_hint===1?'destructive':q.risk??'write',verification:'manual',capabilities,idempotency:'single_send',maxTargets:16,timeoutMs:12000}
+   risk:q.effect==='read'?'read':this.providerIdentities.get(q.connectionId)?.name==='clusmcp'&&row.destructive_hint===1?'destructive':q.risk??'write',verification:'manual',capabilities,idempotency:'single_send',maxTargets:CLUSTER_MAX_TARGETS,timeoutMs:MCP_BUSINESS_TIMEOUT_MS}
   const result=authority.reviewBinding({sessionId:q.sessionId,...q.bindingId===undefined?{}:{bindingId:q.bindingId},expectedRevision:q.expectedRevision,expectedBindingRevision:q.expectedBindingRevision,requestKey:q.requestKey,definition})
   this.changed();return result
  }
@@ -581,7 +589,7 @@ export class Gateway {
    credentialIdentity:inspected.credentialIdentity,connectionId:q.connectionId,connectionRevision:q.revision,toolName:toolName,toolDigest:route==='clusmcp_proxy'?childDigest:direct?.digest??fail('action_native_route_unavailable'),
    inputSchema:child.inputSchema as ActionBindingDefinition['inputSchema'],outputSchema:null,argsTemplate:{kind:'identity'},targetMapping:{kind:kind+'_v1'},effectMapping:{kind:kind+'_v1'},
    risk:'destructive',verification:'manual',capabilities:{start:supported(true),lookup:supported(true),status:supported(true),evidence:supported(false),cancel:supported(!!cancel),verify:supported(false),compensate:supported(false)},
-   idempotency:'original_key',maxTargets:kind==='cluskit2_serving'?1:16,timeoutMs:12000,nativeRoute}
+   idempotency:'original_key',maxTargets:kind==='cluskit2_serving'?1:CLUSTER_MAX_TARGETS,timeoutMs:MCP_BUSINESS_TIMEOUT_MS,nativeRoute}
   return {definition,previewDigest:hash(definition)}
  }
  async reviewBenchmarkAction(q:ConnectionRef&{sessionId:string;expectedBindingRevision:number;requestKey:string;bindingId?:string;expectedRevision:number;action:string},signal?:AbortSignal){
@@ -788,56 +796,81 @@ export class Gateway {
    const q=(raw??{}) as Record<string,unknown>
    const allow=(keys:string[])=>{if(Object.keys(q).some(key=>!keys.includes(key)))fail('invalid_internal_tool_arguments')}
    const textValue=(value:unknown,fallback='',max=120):string=>{if(value===undefined)return fallback;if(typeof value!=='string'||value.length>max||/[\x00-\x1f\x7f]/u.test(value))return fail('invalid_internal_tool_arguments');return value}
-   const limitValue=():number=>{if(q.limit===undefined)return 20;if(typeof q.limit!=='number'||!Number.isSafeInteger(q.limit)||q.limit<1||q.limit>50)return fail('invalid_internal_tool_arguments');return q.limit}
+   const limitValue=():number=>{if(q.limit===undefined)return LEDGER_QUERY_DEFAULT_LIMIT;if(typeof q.limit!=='number'||!Number.isSafeInteger(q.limit)||q.limit<1||q.limit>LEDGER_QUERY_MAX_LIMIT)return fail('invalid_internal_tool_arguments');return q.limit}
+   const offsetValue=():number=>{if(q.offset===undefined)return 0;if(typeof q.offset!=='number'||!Number.isSafeInteger(q.offset)||q.offset<0)return fail('invalid_internal_tool_arguments');return q.offset}
+   const pageMeta=(total:number,offset:number,limit:number,count:number)=>({total,offset,limit,hasMore:offset+count<total,nextOffset:offset+count<total?offset+count:null})
    if(name==='cluskit_ledger_query_assets'){
-    allow(['query','kind','lifecycleState','limit'])
-    const query=textValue(q.query,'',120),kind=textValue(q.kind,'',32),lifecycle=textValue(q.lifecycleState,'',32),limit=limitValue()
-    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT object_ref,kind,display_name,lifecycle_state,health_state,manual_owner,manual_note,source_mode,updated_at FROM ops_assets
-     WHERE (?='' OR instr(lower(object_ref),lower(?))>0 OR instr(lower(display_name),lower(?))>0)
-       AND (?='' OR kind=?) AND (?='' OR lifecycle_state=?)
-     ORDER BY CASE kind WHEN 'node' THEN 0 WHEN 'pod' THEN 1 ELSE 2 END,display_name,object_ref LIMIT ?`).all(query,query,query,kind,kind,lifecycle,lifecycle,limit) as Array<Record<string,unknown>>).map(row=>({
-      objectRef:String(row.object_ref),kind:String(row.kind),displayName:String(row.display_name),lifecycleState:String(row.lifecycle_state),healthState:String(row.health_state),
-      manualOwner:row.manual_owner===null||row.manual_owner===undefined?null:String(row.manual_owner),manualNote:row.manual_note===null||row.manual_note===undefined?null:String(row.manual_note),
-      sourceMode:String(row.source_mode),updatedAt:Number(row.updated_at)}))}))
+    allow(['query','kind','lifecycleState','assetRole','healthState','filter','offset','limit'])
+    const filterObj=object(q.filter)?q.filter:{}
+    const query=textValue(q.query??filterObj.query,'',120),kind=textValue(q.kind??filterObj.kind,'',32),lifecycle=textValue(q.lifecycleState??filterObj.lifecycleState,'',32),health=textValue(q.healthState??filterObj.healthState,'',32),limit=limitValue(),offset=offsetValue()
+    return this.db.readTx(d=>{
+     const total=Number((d.prepare(`SELECT COUNT(*) AS n FROM ops_assets
+      WHERE (?='' OR instr(lower(object_ref),lower(?))>0 OR instr(lower(display_name),lower(?))>0)
+        AND (?='' OR kind=?) AND (?='' OR lifecycle_state=?) AND (?='' OR health_state=?)`).get(query,query,query,kind,kind,lifecycle,lifecycle,health,health) as {n:number}).n)
+     const items=(d.prepare(`SELECT object_ref,kind,display_name,lifecycle_state,health_state,manual_owner,manual_note,source_mode,updated_at FROM ops_assets
+      WHERE (?='' OR instr(lower(object_ref),lower(?))>0 OR instr(lower(display_name),lower(?))>0)
+        AND (?='' OR kind=?) AND (?='' OR lifecycle_state=?) AND (?='' OR health_state=?)
+      ORDER BY CASE kind WHEN 'node' THEN 0 WHEN 'pod' THEN 1 ELSE 2 END,display_name,object_ref LIMIT ? OFFSET ?`).all(query,query,query,kind,kind,lifecycle,lifecycle,health,health,limit,offset) as Array<Record<string,unknown>>).map(row=>({
+       objectRef:String(row.object_ref),kind:String(row.kind),displayName:String(row.display_name),lifecycleState:String(row.lifecycle_state),healthState:String(row.health_state),
+       manualOwner:row.manual_owner===null||row.manual_owner===undefined?null:String(row.manual_owner),manualNote:row.manual_note===null||row.manual_note===undefined?null:String(row.manual_note),
+       sourceMode:String(row.source_mode),updatedAt:Number(row.updated_at)}))
+     return {tool:name,...pageMeta(total,offset,limit,items.length),items}
+    })
    }
    if(name==='cluskit_ledger_query_config'){
-    allow(['objectRef','source','limit'])
-    const objectRef=textValue(q.objectRef,'',250),source=textValue(q.source,'',32),limit=limitValue()
-    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT observation_id,object_ref,source,sampled_at,recorded_at,state,values_json FROM config_observations
-     WHERE (?='' OR object_ref=?) AND (?='' OR source=?)
-     ORDER BY sampled_at DESC,observation_id DESC LIMIT ?`).all(objectRef,objectRef,source,source,limit) as Array<Record<string,unknown>>).map(row=>{
-      let values:unknown={}
-      try{values=JSON.parse(String(row.values_json))}catch{values={}}
-      return {observationId:String(row.observation_id),objectRef:String(row.object_ref),source:String(row.source),sampledAt:Number(row.sampled_at),recordedAt:Number(row.recorded_at),state:String(row.state),values}
-    })}))
+    allow(['objectRef','source','filter','offset','limit'])
+    const filterObj=object(q.filter)?q.filter:{}
+    const objectRef=textValue(q.objectRef??filterObj.objectRef,'',250),source=textValue(q.source??filterObj.source,'',32),limit=limitValue(),offset=offsetValue()
+    return this.db.readTx(d=>{
+     const total=Number((d.prepare(`SELECT COUNT(*) AS n FROM config_observations WHERE (?='' OR object_ref=?) AND (?='' OR source=?)`).get(objectRef,objectRef,source,source) as {n:number}).n)
+     const items=(d.prepare(`SELECT observation_id,object_ref,source,sampled_at,recorded_at,state,values_json FROM config_observations
+      WHERE (?='' OR object_ref=?) AND (?='' OR source=?)
+      ORDER BY sampled_at DESC,observation_id DESC LIMIT ? OFFSET ?`).all(objectRef,objectRef,source,source,limit,offset) as Array<Record<string,unknown>>).map(row=>{
+       let values:unknown={}
+       try{values=JSON.parse(String(row.values_json))}catch{values={}}
+       return {observationId:String(row.observation_id),objectRef:String(row.object_ref),source:String(row.source),sampledAt:Number(row.sampled_at),recordedAt:Number(row.recorded_at),state:String(row.state),values}
+     })
+     return {tool:name,...pageMeta(total,offset,limit,items.length),items}
+    })
    }
    if(name==='cluskit_ledger_query_topology'){
-    allow(['relationCategory','objectRef','limit'])
-    const category=textValue(q.relationCategory,'',32),objectRef=textValue(q.objectRef,'',250),limit=limitValue()
-    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT r.relation_id,r.relation_category,r.relation_type,r.parent_ref,r.child_ref,r.metadata_json,r.updated_at,
-      p.display_name AS parent_name,c.display_name AS child_name
-      FROM asset_topology_relations r
-      LEFT JOIN ops_assets p ON p.object_ref=r.parent_ref
-      LEFT JOIN ops_assets c ON c.object_ref=r.child_ref
-      WHERE (?='' OR r.relation_category=?) AND (?='' OR r.parent_ref=? OR r.child_ref=?)
-      ORDER BY r.relation_category,r.parent_ref,r.child_ref LIMIT ?`).all(category,category,objectRef,objectRef,objectRef,limit) as Array<Record<string,unknown>>).map(row=>{
-      let metadata:unknown={}
-      try{metadata=JSON.parse(String(row.metadata_json))}catch{metadata={}}
-      return {relationId:String(row.relation_id),relationCategory:String(row.relation_category),relationType:String(row.relation_type),
-       parentRef:String(row.parent_ref),parentName:row.parent_name===null||row.parent_name===undefined?null:String(row.parent_name),
-       childRef:String(row.child_ref),childName:row.child_name===null||row.child_name===undefined?null:String(row.child_name),metadata,updatedAt:Number(row.updated_at)}
-     })}))
+    allow(['relationCategory','objectRef','filter','offset','limit'])
+    const filterObj=object(q.filter)?q.filter:{}
+    const category=textValue(q.relationCategory??filterObj.relationCategory,'',32),objectRef=textValue(q.objectRef??filterObj.objectRef,'',250),limit=limitValue(),offset=offsetValue()
+    return this.db.readTx(d=>{
+     const total=Number((d.prepare(`SELECT COUNT(*) AS n FROM asset_topology_relations r WHERE (?='' OR r.relation_category=?) AND (?='' OR r.parent_ref=? OR r.child_ref=?)`).get(category,category,objectRef,objectRef,objectRef) as {n:number}).n)
+     const items=(d.prepare(`SELECT r.relation_id,r.relation_category,r.relation_type,r.parent_ref,r.child_ref,r.metadata_json,r.updated_at,
+       p.display_name AS parent_name,c.display_name AS child_name
+       FROM asset_topology_relations r
+       LEFT JOIN ops_assets p ON p.object_ref=r.parent_ref
+       LEFT JOIN ops_assets c ON c.object_ref=r.child_ref
+       WHERE (?='' OR r.relation_category=?) AND (?='' OR r.parent_ref=? OR r.child_ref=?)
+       ORDER BY r.relation_category,r.parent_ref,r.child_ref LIMIT ? OFFSET ?`).all(category,category,objectRef,objectRef,objectRef,limit,offset) as Array<Record<string,unknown>>).map(row=>{
+       let metadata:unknown={}
+       try{metadata=JSON.parse(String(row.metadata_json))}catch{metadata={}}
+       return {relationId:String(row.relation_id),relationCategory:String(row.relation_category),relationType:String(row.relation_type),
+        parentRef:String(row.parent_ref),parentName:row.parent_name===null||row.parent_name===undefined?null:String(row.parent_name),
+        childRef:String(row.child_ref),childName:row.child_name===null||row.child_name===undefined?null:String(row.child_name),metadata,updatedAt:Number(row.updated_at)}
+     })
+     return {tool:name,...pageMeta(total,offset,limit,items.length),items}
+    })
    }
    if(name==='cluskit_ops_list_recent_tasks'){
-    allow(['status','limit'])
-    const status=textValue(q.status,'',32),limit=limitValue()
-    return this.db.readTx(d=>({tool:name,limit,items:(d.prepare(`SELECT id,session_id,task_kind,title,status,status_reason,control_intent,updated_at,created_at FROM tasks
-     WHERE (?='' OR status=?) ORDER BY updated_at DESC,id DESC LIMIT ?`).all(status,status,limit) as Array<Record<string,unknown>>).map(row=>({
-      taskId:String(row.id),sessionId:String(row.session_id),taskKind:String(row.task_kind),title:String(row.title),status:String(row.status),
-      statusReason:String(row.status_reason),controlIntent:String(row.control_intent),updatedAt:Number(row.updated_at),createdAt:Number(row.created_at)}))}))
+    allow(['status','filter','offset','limit'])
+    const filterObj=object(q.filter)?q.filter:{}
+    const status=textValue(q.status??filterObj.status,'',32),limit=limitValue(),offset=offsetValue()
+    return this.db.readTx(d=>{
+     const total=Number((d.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE (?='' OR status=?)`).get(status,status) as {n:number}).n)
+     const items=(d.prepare(`SELECT id,session_id,task_kind,title,status,status_reason,control_intent,updated_at,created_at FROM tasks
+      WHERE (?='' OR status=?) ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?`).all(status,status,limit,offset) as Array<Record<string,unknown>>).map(row=>({
+       taskId:String(row.id),sessionId:String(row.session_id),taskKind:String(row.task_kind),title:String(row.title),status:String(row.status),
+       statusReason:String(row.status_reason),controlIntent:String(row.control_intent),updatedAt:Number(row.updated_at),createdAt:Number(row.created_at)}))
+     return {tool:name,...pageMeta(total,offset,limit,items.length),items}
+    })
    }
    return fail('unknown_internal_tool')
   }
+  readReceipt(callId:string,options:{offset?:number;limit?:number;jsonPath?:string}={}){if(!callId||typeof callId!=='string'||callId.length>128)fail('invalid_mcp_request');const row=this.db.readTx(d=>d.prepare('SELECT archive_rel_path,tool_name,status FROM mcp_connection_calls WHERE call_id=?').get(callId));if(!row||typeof row.archive_rel_path!=='string'||!row.archive_rel_path)return fail('receipt_archive_unavailable');const offset=typeof options.offset==='number'&&Number.isSafeInteger(options.offset)&&options.offset>=0?options.offset:0;const limit=typeof options.limit==='number'&&Number.isSafeInteger(options.limit)&&options.limit>=1?Math.min(options.limit,MCP_RECEIPT_READ_MAX_LIMIT):MCP_RECEIPT_READ_DEFAULT_LIMIT;const res=readArchivedReceipt(this.home,row.archive_rel_path,offset,limit,options.jsonPath);return {callId,toolName:String(row.tool_name),status:String(row.status),...res}}
   private runcConnection(q:Record<string,unknown>){
    const requested=typeof q.connectionId==='string'&&q.connectionId.length>0&&q.connectionId.length<=250?q.connectionId:null
    if(q.connectionId!==undefined&&!requested)return fail('invalid_mcp_request')
@@ -852,10 +885,10 @@ export class Gateway {
    this.usable()
    const row=this.db.readTx(d=>d.prepare('SELECT input_schema_json,schema_error FROM mcp_connection_tools WHERE connection_id=? AND tool_name=?').get(q.connectionId,toolName))
    if(!row||row.schema_error)return fail(toolName==='runc_exec'?'runc_exec_unavailable':'runc_case_list_unavailable')
-   const signal=external?AbortSignal.any([external,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000)
-   const wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
-   await this.checkedCatalog(q,client,wire.signal,wire.values,toolName)
-   const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
+   const signal=external??new AbortController().signal
+   const wire=this.client(q,signal),client=await bounded(wire.client,AbortSignal.any([wire.signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)]))
+   await this.checkedCatalog(q,client,AbortSignal.any([wire.signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)]),wire.values,toolName)
+   const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
    if(result.isError===true)fail('MCP_TOOL_ERROR')
    return scrub(result,wire.values)
   }
@@ -909,7 +942,7 @@ export class Gateway {
     for(let offset=0;offset<rows.length;offset+=40){
      const batch=rows.slice(offset,offset+40)
      const metadata=this.classifyToolsFromRows(batch),started=Date.now()
-     const timeout=AbortSignal.timeout(8000),signal=options.signal?AbortSignal.any([options.signal,timeout]):timeout
+     const timeout=AbortSignal.timeout(MCP_CLASSIFY_TIMEOUT_MS),signal=options.signal?AbortSignal.any([options.signal,timeout]):timeout
      try{
       const raw=await bounded(Promise.resolve().then(()=>classifier({connectionId:q.connectionId,connectionName:name,mode,tools:metadata},signal)),signal)
       const suggestions=this.normalizeClassifyOutput(raw,metadata)
@@ -1003,7 +1036,7 @@ export class Gateway {
   }
  /** Presentation only: the model receives neither schemas nor authority fields. */
  async organizeDisplay(q:ConnectionRef,known:(name:string)=>boolean,generate:(input:string,signal:AbortSignal)=>Promise<string>){
-  const signal=AbortSignal.timeout(12000)
+  const signal=AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)
   try{
    this.usable()
    const connection=this.list().find(c=>c.connectionId===q.connectionId&&c.revision===q.revision&&c.enabled)
@@ -1040,7 +1073,7 @@ export class Gateway {
    let inspecting=this.catalogs.get(client)
    if(!inspecting){
      // A caller may cancel its wait, but it must not cancel other callers' catalog inspection.
-     const timeout=AbortSignal.any([owner.stop.signal,AbortSignal.timeout(12000)])
+     const timeout=AbortSignal.any([owner.stop.signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)])
      inspecting=this.catalog(q,client,timeout,values,owner);this.catalogs.set(client,inspecting)
      const ended=()=>{if(this.catalogs.get(client)===inspecting)this.catalogs.delete(client)}
      void inspecting.then(ended,ended)
@@ -1054,7 +1087,7 @@ export class Gateway {
    // Request explicit pages. listTools() may return a cached catalogue; callTool() may itself retry. Neither is authoritative for these gates.
    const all:CatalogTool[]=[],seen=new Set<string>(),names=new Set<string>();let cursor:string|undefined
    do{
-     const page=await bounded(client.request({method:'tools/list',params:cursor?{cursor}:{}},{signal,timeout:12000}),signal)
+     const page=await bounded(client.request({method:'tools/list',params:cursor?{cursor}:{}},{signal,timeout:MCP_CONTROL_TIMEOUT_MS}),signal)
      for(const t of page.tools){
        if(names.has(t.name)||names.size>=4096||!t.name||t.name.length>128)fail('invalid_tool_catalog')
        names.add(t.name);all.push(t)
@@ -1174,7 +1207,7 @@ export class Gateway {
  }
  /** Administrative metadata inspection never enables a domain or starts work. */
  private async inspectDirect(q:ConnectionRef,name:string,digest:string,external?:AbortSignal){
-  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
+  const signal=AbortSignal.any([AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
   await this.checkedCatalog(q,client,wire.signal,wire.values,name)
   const info=client.getServerVersion(),row=this.row({...q,toolName:name,digest})
   if(info?.name!=='clusmcp'||row.destructive_hint!==1||row.read_only_hint===1||row.schema_error)return fail('action_native_child_unverified')
@@ -1183,11 +1216,11 @@ export class Gateway {
  }
  async inspectActionMetadata(q:ConnectionRef&{schemaToolDigest:string;names:string[]},external?:AbortSignal){
   if(!Array.isArray(q.names)||!q.names.length||q.names.length>10||q.names.some(n=>typeof n!=='string'||!n||n.length>128))return fail('invalid_action_metadata_request')
-  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
+  const signal=AbortSignal.any([AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS),...(external?[external]:[])]),wire=this.client(q,signal),client=await bounded(wire.client,wire.signal)
   const version=await this.checkedCatalog(q,client,wire.signal,wire.values,'clus_tool_schema'),row=this.row({...q,toolName:'clus_tool_schema',digest:q.schemaToolDigest}),args={names:q.names}
   if(client.getServerVersion()?.name!=='clusmcp'||row.read_only_hint!==1||row.destructive_hint===1)return fail('action_native_metadata_unavailable')
   if(!compile(JSON.parse(String(row.input_schema_json)))(args)||wire.pool.catalogVersion!==version)return fail('action_metadata_schema_changed')
-  const result=await bounded(client.request({method:'tools/call',params:{name:'clus_tool_schema',arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
+  const result=await bounded(client.request({method:'tools/call',params:{name:'clus_tool_schema',arguments:args}},{signal:wire.signal,timeout:MCP_CONTROL_TIMEOUT_MS}),wire.signal)
   if(result.isError===true)return fail('action_metadata_unavailable')
   const data=this.metadataBody(result),info=client.getServerVersion(),meta=object(result._meta)?result._meta['io.modelcontextprotocol/serverInfo']:undefined
   if(!info||!object(meta)||meta.name!==info.name||meta.version!==info.version||!object(data)||!Array.isArray(data.tools)||data.tools.length!==q.names.length)return fail('action_metadata_unavailable')
@@ -1236,7 +1269,7 @@ export class Gateway {
   return {validateIn,start:permit=>{
    this.db.readTx(d=>validateIn(d,frozen))
    authority.consumeStartPermit(permit,{operationId:frozen.operationId,bindingDigest:frozen.bindingDigest})
-   const sent=client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:b.timeoutMs})
+   const sent=client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:b.timeoutMs,resetTimeoutOnProgress:true})
    return bounded(sent,wire.signal).then(result=>{
     const t=this.db.readTx(checkDefinitionIn)
     if(t.output_schema_json&&(result.structuredContent===undefined||!compile(JSON.parse(String(t.output_schema_json)))(result.structuredContent)))return fail('MCP_INVALID_RESULT')
@@ -1254,15 +1287,15 @@ export class Gateway {
   if(!b.connectionId||!b.connectionRevision||!route||route.lookupToolName!=='task_status'||(kind==='cluskit2_benchmark'?b.toolName!=='bench_run':!['clusops_online','clusops_offline'].includes(b.toolName))||b.transportKind!==kind)return fail('action_original_lookup_unavailable')
   const q={connectionId:b.connectionId!,revision:b.connectionRevision!},resolved=this.values(q)
   if(b.credentialIdentity!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),client=await openClient(resolved.cfg,resolved.values,signal,()=>{})
+  const signal=external??new AbortController().signal,client=await openClient(resolved.cfg,resolved.values,AbortSignal.any([signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)]),()=>{})
   try{
    const {all}=await this.readWireCatalog(client,signal),lookup=all.find(t=>t.name===route.lookupToolName)??fail('action_original_lookup_unavailable')
    const definition={name:lookup.name,description:lookup.description??'',input:lookup.inputSchema,output:lookup.outputSchema??null,annotations:lookup.annotations??null}
    if(hash(definition)!==route.lookupToolDigest||canonical(lookup.inputSchema)!==canonical(route.lookupInputSchema)||client.getServerVersion()?.version!==route.metadataServerVersion)return fail('action_original_lookup_changed')
    const args={idempotency_key:original.requestKey,tool:b.toolName,include_results:true}
-   if(!compile(route.lookupInputSchema)(args))return fail('MCP_INVALID_ARGUMENTS')
+   {const v=compile(route.lookupInputSchema);if(!v(args))return fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
    signal.throwIfAborted();if(b.credentialIdentity!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-   const result=await bounded(client.request({method:'tools/call',params:{name:route.lookupToolName,arguments:args}},{signal,timeout:12000}),signal)
+   const result=await bounded(client.request({method:'tools/call',params:{name:route.lookupToolName,arguments:args}},{signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),signal)
    const data=this.metadataBody(result)
    if(!object(data))return fail('MCP_INVALID_RESULT')
    return {data:JSON.parse(canonical(scrub(data,resolved.values))),isError:result.isError===true}
@@ -1279,7 +1312,7 @@ export class Gateway {
   return {credentialIdentity:this.actionConnectionIdentityIn(d,q),semanticKey:semantic?canonical([semantic.bindingRef,semantic.authorizationEpoch]):canonical(['native-read',q.connectionId,q.revision,q.toolName,q.digest,Number(row.authorization_epoch)]),inputSchema:JSON.parse(String(row.input_schema_json)),outputSchema:row.output_schema_json===null?null:JSON.parse(String(row.output_schema_json))}
  }
  async readServingTool(input:McpPlan,revision:number,bindings:Readonly<Record<string,PlanJson|undefined>>,fence:()=>void,external?:AbortSignal){
-  const plan=mcpPlan(input),deadline=AbortSignal.timeout(12000),signal=external?AbortSignal.any([external,deadline]):deadline
+  const plan=mcpPlan(input),signal=external
   return this.plannedTool(plan,'nhc',revision,renderPlanArgs(plan.argsTemplate,bindings),fence,signal,'run')
  }
  /** Pinned native result pages only. These events do not attest original log
@@ -1296,7 +1329,7 @@ export class Gateway {
   if(complete)return events
   const q={connectionId:b.connectionId,revision:b.connectionRevision},resolved=this.values(q),pin=b.credentialIdentity
   if(!pin||pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),client=await openClient(resolved.cfg,resolved.values,signal,()=>{})
+  const signal=external??new AbortController().signal,client=await openClient(resolved.cfg,resolved.values,AbortSignal.any([signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)]),()=>{})
   try{
    const {all}=await this.readWireCatalog(client,signal),tool=all.find(t=>t.name==='task_stream')??fail('benchmark_result_page_missing')
    const definition={name:tool.name,description:tool.description??'',input:tool.inputSchema,output:tool.outputSchema??null,annotations:tool.annotations??null}
@@ -1304,9 +1337,9 @@ export class Gateway {
    for(let page=0;!complete&&page<16;page++){
     if(!Number.isSafeInteger(next)||Number(next)<1)return fail('invalid_benchmark_cursor')
     const args={task_id:job,from_seq:next,limit:200,wait_ms:0,event_filter:'result|summary'}
-    if(!compile(route.evidenceInputSchema)(args))return fail('MCP_INVALID_ARGUMENTS')
+    {const v=compile(route.evidenceInputSchema);if(!v(args))return fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
     signal.throwIfAborted();if(pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-    const response=await bounded(client.request({method:'tools/call',params:{name:'task_stream',arguments:args}},{signal,timeout:12000}),signal),data=this.metadataBody(response)
+    const response=await bounded(client.request({method:'tools/call',params:{name:'task_stream',arguments:args}},{signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),signal),data=this.metadataBody(response)
     if(pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
     if(response.isError||!object(data)||data.task_id!==job||data.state!=='COMPLETE'||!Array.isArray(data.events)||data.events.length>200||!Number.isSafeInteger(data.next_seq)||Number(data.next_seq)<Number(next)||events.length+data.events.length>4096||data.next_seq===next&&(data.terminal!==true||data.events.length>0))return fail('incomplete_benchmark_stream')
     events.push(...JSON.parse(canonical(scrub(data.events,resolved.values))) as unknown[])
@@ -1327,7 +1360,7 @@ export class Gateway {
   if(!isIP(host))return out
   const q={connectionId:b.connectionId,revision:b.connectionRevision},resolved=this.values(q),pin=b.credentialIdentity
   if(!pin||pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-  const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),client=await openClient(resolved.cfg,resolved.values,signal,()=>{})
+  const signal=external??new AbortController().signal,client=await openClient(resolved.cfg,resolved.values,AbortSignal.any([signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)]),()=>{})
   try{
    const {all}=await this.readWireCatalog(client,signal),tool=all.find(t=>t.name==='task_artifacts')
    if(!tool)return fail('action_original_evidence_changed')
@@ -1339,9 +1372,9 @@ export class Gateway {
     if(s.generation!==data.remote_exit_generation||!Number.isSafeInteger(s.sequence)||s.sequence<1||s.nodes.length!==1||s.nodes[0]!==host||
       s.benchmark!=='hpl'||s.group!==undefined||s.pair!==undefined||s.deviceIndex!==undefined)continue
     const args={task_id:job,kind:'benchmark_original',result_id:s.generation+':'+s.sequence,idempotency_key:original.requestKey}
-    if(!validate(args))return fail('MCP_INVALID_ARGUMENTS')
+    if(!validate(args))return fail('MCP_INVALID_ARGUMENTS'+(validate.lastError?': '+validate.lastError:''))
     signal.throwIfAborted();if(pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-    const reply=await bounded(client.request({method:'tools/call',params:{name:tool.name,arguments:args}},{signal,timeout:12000}),signal),raw=this.metadataBody(reply)
+    const reply=await bounded(client.request({method:'tools/call',params:{name:tool.name,arguments:args}},{signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),signal),raw=this.metadataBody(reply)
     if(pin!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
     if(reply.isError||!object(raw)||raw.task_id!==job||raw.kind!==args.kind||raw.result_id!==args.result_id||raw.benchmark!==s.benchmark||raw.item!==s.item||raw.step!==s.step||
       !Array.isArray(raw.nodes)||raw.nodes.length!==1||![host,host+':22','['+host+']:22'].includes(raw.nodes[0])||
@@ -1364,7 +1397,7 @@ export class Gateway {
   if(!b.connectionId||!b.connectionRevision||!b.capabilities.cancel.supported||!frozen.remoteJobId||!route||route.cancelToolName!=='task_cancel'||!route.cancelToolDigest||!route.cancelInputSchema)return fail('action_cancel_unsupported')
   const q={connectionId:b.connectionId,revision:b.connectionRevision},resolved=this.values(q),secretPin=canonical(resolved.values)
   if(b.credentialIdentity!==this.actionConnectionIdentity(q))return fail('action_credential_identity_changed')
-  const deadline=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])]),pool=this.pools.get(q.connectionId)
+  const deadline=external??new AbortController().signal,pool=this.pools.get(q.connectionId)
   const shared=pool?.revision===q.revision&&canonical(pool.values)===secretPin?pool:undefined
   const signal=shared?AbortSignal.any([deadline,shared.stop.signal]):deadline
   const client=shared?await bounded(shared.client,signal):await openClient(resolved.cfg,resolved.values,signal,()=>{})
@@ -1373,7 +1406,7 @@ export class Gateway {
    const definition={name:tool.name,description:tool.description??'',input:tool.inputSchema,output:tool.outputSchema??null,annotations:tool.annotations??null}
    if(hash(definition)!==route.cancelToolDigest||canonical(tool.inputSchema)!==canonical(route.cancelInputSchema)||tool.annotations?.destructiveHint!==true||client.getServerVersion()?.name!=='clusmcp'||client.getServerVersion()?.version!==route.metadataServerVersion)return fail('action_original_cancel_changed')
    const args={task_id:frozen.remoteJobId,all:false,no_launch:false}
-   if(!compile(route.cancelInputSchema)(args))return fail('MCP_INVALID_ARGUMENTS')
+   {const v=compile(route.cancelInputSchema);if(!v(args))return fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
    const validateIn:ActionCancelValidator=(d,current)=>{
     if(authority!==this.db.actionAuthority)return fail('action_authority_instance_mismatch')
     if(this.stopped)return fail('gateway_closed')
@@ -1387,7 +1420,7 @@ export class Gateway {
    return {original:frozen,validateIn,...shared?{}:{close:()=>client.close()},start:permit=>{
     this.db.readTx(d=>validateIn(d,frozen))
     authority.consumeCancelPermit(permit,{operationId:frozen.operationId,bindingDigest:frozen.frozen.bindingDigest})
-    const sent=client.request({method:'tools/call',params:{name:'task_cancel',arguments:args}},{signal,timeout:12000})
+    const sent=client.request({method:'tools/call',params:{name:'task_cancel',arguments:args}},{signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS})
     return bounded(sent,signal).then(result=>{const data=this.metadataBody(result);if(!object(data))return fail('MCP_INVALID_RESULT');return {data:JSON.parse(canonical(scrub(data,resolved.values))),isError:result.isError===true}})
    }}
   }catch(error){if(!shared)await client.close();throw error}
@@ -1434,7 +1467,7 @@ export class Gateway {
   }
   const validateArgumentsIn=(d:Parameters<ActionBindingAdapter['validateBindingIn']>[0],definition:ActionBindingDefinition,args:FrozenAction['args'],snapshot:ActionTargetSnapshot)=>{
    const b=validateBindingIn(d,definition)
-   if(!object(args)||!compile(b.inputSchema)(args))return fail('MCP_INVALID_ARGUMENTS')
+   if(!object(args))return fail('MCP_INVALID_ARGUMENTS');{const v=compile(b.inputSchema);if(!v(args))return fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
    if(b.effect!=='read'){
     if(snapshot.targets.some(t=>!object(t.snapshot)||t.snapshot.kind!=='node'||!['debugging','pending_delivery'].includes(String(t.snapshot.lifecycleState))))return fail('action_write_target_lifecycle_unavailable')
     assertManualTargetArgs(manualTargetMapping(b.targetMapping),args,snapshot.targets)
@@ -1467,7 +1500,7 @@ export class Gateway {
      authority.consumeStartPermit(permit,{operationId:frozen.operationId,bindingDigest:frozen.bindingDigest})
      // No await or extensible callback between the one-shot consumption and
      // the raw request primitive. A duplicate permit cannot start again.
-     const sent=client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:b.timeoutMs})
+     const sent=client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:b.timeoutMs,resetTimeoutOnProgress:true})
      return bounded(sent,wire.signal).then(result=>response(result),error=>response({error:diagnostic(error,wire.values).code}))
     }}
    },
@@ -1493,10 +1526,9 @@ export class Gateway {
    }
    if(!ref)throw Error('mcp_plan_status_unavailable')
    const reviewed=this.row(ref)
-   if(!compile(JSON.parse(String(reviewed.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
-   const deadline=AbortSignal.timeout(purpose==='nhc'?330000:12000)
-   const wire=this.client(ref,external?AbortSignal.any([deadline,external]):deadline)
-   const get=AbortSignal.any([wire.signal,AbortSignal.timeout(12000)])
+   {const v=compile(JSON.parse(String(reviewed.input_schema_json)));if(!v(args))fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
+   const wire=this.client(ref,external??new AbortController().signal)
+   const get=AbortSignal.any([wire.signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)])
    const client=await bounded(wire.client,get)
    const catalog=await this.checkedCatalog(ref,client,get,wire.values,ref.toolName)
    this.planCatalog(selection.plan,purpose,revision)
@@ -1505,13 +1537,13 @@ export class Gateway {
    if(canonical(args)!==canonical(scrub(args,wire.values)))fail('invalid_mcp_plan_arguments')
    claim()
    const result=await bounded(client.request({method:'tools/call',params:{name:ref.toolName,arguments:args}},
-     {signal:wire.signal,timeout:purpose==='nhc'?330000:12000}),wire.signal)
+     {signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
    if(wire.pool.catalogVersion!==catalog)await this.checkedCatalog(ref,client,get,wire.values,ref.toolName)
    this.planCatalog(selection.plan,purpose,revision)
    if(reviewed.output_schema_json&&(result.structuredContent===undefined||!compile(JSON.parse(String(reviewed.output_schema_json)))(result.structuredContent)))fail('MCP_INVALID_RESULT')
    const modelData=scrub(result.structuredContent??result.content,wire.values)
    const serialized=canonical(modelData)
-   if(Buffer.byteLength(serialized)>(purpose==='benchmark'?4*1024*1024:32*1024))fail('mcp_plan_result_too_large')
+   if(Buffer.byteLength(serialized)>MCP_PLAN_READ_MAX_BYTES)fail('mcp_plan_result_too_large')
    return {data:JSON.parse(serialized) as PlanJson,isError:result.isError===true}
  }
  /** Read-only setup/plan proof. No request or process spawn. Only an owner-reviewed exact native catalogue qualifies. */
@@ -1572,24 +1604,24 @@ export class Gateway {
    this.nhcCatalog(q)
    // Native NHC permits 300 seconds per site batch (no storage check). Keep handshake bounded,
    // but do not impose a 12-second generic diagnostic deadline on actual independent checks.
-   const limit=AbortSignal.timeout(330_000),signal=external?AbortSignal.any([external,limit]):limit
-   const connectSignal=AbortSignal.any([signal,AbortSignal.timeout(12_000)])
+   const signal=external??new AbortController().signal
+   const connectSignal=AbortSignal.any([signal,AbortSignal.timeout(MCP_CONTROL_TIMEOUT_MS)])
    const wire=this.client(q,signal),client=await bounded(wire.client,connectSignal),start=Date.now()
    await this.checkedCatalog(q,client,AbortSignal.any([connectSignal,wire.signal]),wire.values,toolName)
    const latest=this.row({...q,toolName})
-   if(!compile(JSON.parse(String(latest.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
+   {const v=compile(JSON.parse(String(latest.input_schema_json)));if(!v(args))fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
    live(wire.signal);this.nhcCatalog(readBinding());fence()
    if(canonical(args)!==canonical(scrub(args,wire.values)))fail('invalid_mcp_plan_arguments')
    this.db.writeTx(d=>d.prepare("INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,status,duration_ms,created_at,outcome_unknown) VALUES(?,?,?,?,'@independent-nhc',?,'timeout',0,?,1)")
     .run(checkId,q.connectionId,q.revision,toolName,JSON.stringify(args),start))
    try{
-    const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,timeout:330_000}),wire.signal)
+    const result=await bounded(client.request({method:'tools/call',params:{name:toolName,arguments:args}},{signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
     live(wire.signal);this.nhcCatalog(readBinding());fence()
     if(!object(result.structuredContent)||latest.output_schema_json&&!compile(JSON.parse(String(latest.output_schema_json)))(result.structuredContent))fail('MCP_INVALID_RESULT')
     // Native NHC flags real alarms as an error with structured receipts; no such
     // response can ever be interpreted as healthy, but preserve its negative evidence.
     const value=scrub(result.structuredContent,wire.values) as Record<string,unknown>,isError=result.isError===true
-    const text=JSON.stringify(value),preview=cap(text,16384)
+    const text=JSON.stringify(value),preview=cap(text,MCP_PREVIEW_MAX_BYTES)
     const path=archive(this.home,checkId,text)
     this.db.writeTx(d=>d.prepare('UPDATE mcp_connection_calls SET preview_text=?,archive_rel_path=?,truncated=?,status=?,duration_ms=?,outcome_unknown=0 WHERE call_id=?')
      .run(preview.text,path,Number(preview.truncated),isError?'error':'ok',Date.now()-start,checkId))
@@ -1601,7 +1633,7 @@ export class Gateway {
    this.usable()
    const {row,pin}=this.originalDiscovery(leaseId,version)
    const saved=JSON.parse(String(row.binding_json)) as {kind:DiscoveryKind;scope:unknown;planRevision:number}
-   const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])])
+   const signal=external??new AbortController().signal
    this.discoveryCatalog(pin)
    const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
    const args={...discoveryArgs(saved.kind,saved.scope),idempotency_key:String(row.request_key),sync:false}
@@ -1631,7 +1663,7 @@ export class Gateway {
    const name=fromSeq===undefined?'task_status':'task_stream'
    if(fromSeq!==undefined&&(typeof id!=='string'||!Number.isSafeInteger(fromSeq)||fromSeq<1))fail('invalid_discovery_cursor')
    const args=fromSeq!==undefined?{task_id:id,from_seq:fromSeq,limit:200,wait_ms:0,event_filter:'result|summary'}:id?{task_id:id,include_results:true}:{idempotency_key:String(row.request_key),tool:'discover',include_results:true}
-   const signal=AbortSignal.any([AbortSignal.timeout(12000),...(external?[external]:[])])
+   const signal=external??new AbortController().signal
    // Recovery is intentionally a separate *read-only* path. Scope, provider
    // revision, original request key and accepted task id come only from the lease.
    const state=this.db.getRuntimeState(),current=this.conn(pin.connectionId,pin.revision)
@@ -1655,13 +1687,13 @@ export class Gateway {
      const def={name:t.name,description:t.description??'',input:t.inputSchema,output:t.outputSchema??null,annotations:t.annotations??null}
      if(canonical(scrub(def,values))!==canonical(def)||t.annotations?.readOnlyHint!==true||t.annotations.destructiveHint===true||hash(def)!==this.discoveryDigest(pin,name))fail('schema_drift_revoked')
      const input=compile(t.inputSchema),output=t.outputSchema===undefined?undefined:compile(t.outputSchema)
-     if(!input(args))fail('MCP_INVALID_ARGUMENTS')
+     if(!input(args))fail('MCP_INVALID_ARGUMENTS'+(input.lastError?': '+input.lastError:''))
      live(signal);this.conn(pin.connectionId,pin.revision)
      const info=client.getServerVersion()
      if(!info)return fail('action_provider_identity_unavailable')
       this.providerIdentities.set(pin.connectionId,{revision:pin.revision,name:info.name,version:info.version})
       claim()
-     const result=await bounded(client.request({method:'tools/call',params:{name,arguments:args}},{signal,timeout:12000}),signal)
+     const result=await bounded(client.request({method:'tools/call',params:{name,arguments:args}},{signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),signal)
      if(result.isError===true)fail('MCP_DISCOVERY_TOOL_ERROR')
      if(!object(result.structuredContent)||output&&!output(result.structuredContent))fail('MCP_INVALID_RESULT')
      return scrub(result.structuredContent,values) as Record<string,unknown>
@@ -1888,7 +1920,7 @@ export class Gateway {
  }
  private async execute(id:string,q:ToolRef,initialEpoch:number|undefined,args:unknown,manual:boolean,external?:AbortSignal,nativeCallId?:string,confirm?:ConfirmCall,domains?:(client?:Client)=>void):Promise<Receipt>{
    const start=Date.now(),callId=randomUUID()
-   let signal=external??AbortSignal.timeout(12000)
+   let signal=external??new AbortController().signal
    const c=this.conn(q.connectionId),connectionName=String(c.display_name??c.name)
    // Capture the historical public name from the tool registration when possible (even for a stale closure).
    const currentName=this.db.readTx(d=>publicToolName(d,q.connectionId,q.toolName))
@@ -1902,7 +1934,7 @@ export class Gateway {
      if(publicName!==currentName)fail('tool_not_authorized')
      const connection=this.values(q)
      values=connection.values
-     if(!object(args)||!compile(JSON.parse(String(r.input_schema_json)))(args))fail('MCP_INVALID_ARGUMENTS')
+     if(!object(args))fail('MCP_INVALID_ARGUMENTS: arguments 必须是对象');{const v=compile(JSON.parse(String(r.input_schema_json)));if(!v(args))fail('MCP_INVALID_ARGUMENTS'+(v.lastError?': '+v.lastError:''))}
       confirmationGeneration=Number(this.db.getRuntimeState().recovery_generation)
       const assertGeneration=()=>{
         if(this.db.getRuntimeState().recovery_generation!==confirmationGeneration)fail('mcp_confirmation_stale')
@@ -1918,8 +1950,7 @@ export class Gateway {
         approved=await bounded(confirm({risk:rowRisk(q.toolName,r),connectionName,toolName:q.toolName,endpoint:q.connectionId,argumentsJson:JSON.stringify(scrub(args,values)),phase:1},signal),signal)
         if(approved!==true)return fail('mcp_confirmation_denied')
       }
-     const wireLimit=AbortSignal.timeout(12000)
-     signal=external?AbortSignal.any([external,signal,wireLimit]):wireLimit
+     signal=external?AbortSignal.any([external,signal]):signal
      const prepare=async()=>{
        live(signal);assertGeneration();this.guard(q,id,epoch!,manual,semanticKey)
        domains?.()
@@ -1949,7 +1980,7 @@ export class Gateway {
      claimed=true
      if(domains){live(wire.signal);assertGeneration();domains(client)}
      awaitingReply=true
-     const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,timeout:12000}),wire.signal)
+     const result=await bounded(client.request({method:'tools/call',params:{name:q.toolName,arguments:args}},{signal:wire.signal,resetTimeoutOnProgress:true,timeout:MCP_BUSINESS_TIMEOUT_MS}),wire.signal)
      awaitingReply=false
      if(wire.pool.catalogVersion!==version)await this.checkedCatalog(q,client,wire.signal,values,q.toolName)
      this.guard(q,id,epoch,manual,semanticKey)
@@ -1965,6 +1996,7 @@ export class Gateway {
      value=scrub(result,values);classification='ok'
    }catch(e){
      const specific=precise(e),info=diagnostic(specific,values)
+     if(specific instanceof Error&&specific.message.startsWith('MCP_INVALID_ARGUMENTS: ')){info.code='MCP_INVALID_ARGUMENTS';info.detail=specific.message.slice('MCP_INVALID_ARGUMENTS: '.length)}
      unknown=awaitingReply&&!(e instanceof ProtocolError)
      classification=unknown?'timeout':awaitingReply||isRetryableTransportFailure(e)?'error':classification
      failed=unknown?'outcome_unknown':info.code
@@ -1972,18 +2004,22 @@ export class Gateway {
      value??={error:failed}
      if(attempted&&!signal.aborted&&isRetryableTransportFailure(specific))void this.drop(q.connectionId,attempted,'transport_closed')
    }
-   const previewLimit=q.toolName==='discover'?96*1024:16*1024
-   let text=JSON.stringify(value),preview=cap(text,previewLimit),path:string|null=null
+   const previewLimit=MCP_PREVIEW_MAX_BYTES
+   let text=JSON.stringify(value),archiveBytes=Buffer.byteLength(text,'utf8'),preview=cap(text,previewLimit),path:string|null=null
    try{path=archive(this.home,callId,text)}catch{
      // A missing archive is never a successful receipt. Keep the real call
      // status (including unknown outcomes), a bounded diagnostic and its ID.
      if(!failed){
        classification='error';failed='receipt_archive_failed'
        detail=formatOpsError(failed,{connectionName,toolName:q.toolName,callId})
-       text=JSON.stringify({error:failed});preview=cap(text,16*1024)
+       text=JSON.stringify({error:failed});archiveBytes=Buffer.byteLength(text,'utf8');preview=cap(text,MCP_PREVIEW_MAX_BYTES)
      }
    }
-   const safeArgs=classification==='blocked'?(failed==='MCP_INVALID_ARGUMENTS'?{blocked:true,args:scrub(args,values)}:{blocked:true}):scrub(args,values)
+   if(preview.truncated&&!failed){
+     const summary={truncated:true,callId,toolName:q.toolName,archiveBytes,archivePath:path,readHint:'mcp_read_receipt(callId, offset, limit, jsonPath?)',previewExcerpt:cap(text,4096).text}
+     preview={text:JSON.stringify(summary),truncated:true}
+   }
+   const safeArgs=classification==='blocked'?{blocked:true,args:scrub(args,values)}:scrub(args,values)
    if(claimed)this.db.writeTx(d=>d.prepare('UPDATE mcp_connection_calls SET preview_text=?,archive_rel_path=?,truncated=?,status=?,duration_ms=?,outcome_unknown=?,error_code=?,error_detail=? WHERE call_id=?').run(preview.text,path,Number(preview.truncated),classification,Date.now()-start,Number(unknown),failed,detail,callId))
    else this.db.writeTx(d=>d.prepare('INSERT INTO mcp_connection_calls(call_id,connection_id,connection_revision,tool_name,session_id,args_redacted_json,preview_text,archive_rel_path,truncated,status,duration_ms,created_at,outcome_unknown,error_code,error_detail,connection_name,public_name,native_call_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(callId,q.connectionId,Number.isSafeInteger(q.revision)?q.revision:Number(c.revision),q.toolName,id,JSON.stringify(safeArgs),preview.text,path,Number(preview.truncated),classification,Date.now()-start,start,Number(unknown),failed,detail,connectionName,publicName,nativeCallId??null))
    if(failed)throw Object.assign(new Error(detail!),{code:failed,callId})

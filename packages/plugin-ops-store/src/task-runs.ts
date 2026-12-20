@@ -4,6 +4,7 @@ import {taskObservationIn} from './task-observation.ts'
 import {reviewedDiscoveryIn,discoveryReviewNotice} from './discovery-review-wait.ts'
 import {assertAssistantDisplayIn,assertLogicalSourceIn,assertTaskAssistantIn,assistantObjectScopeSql} from './assistant-identity.ts'
 import {createHash,randomUUID} from 'node:crypto'
+import {availableParallelism,cpus} from 'node:os'
 import type {OpsDatabase,Row,Sql} from './db.ts'
 import {assertRuntimeOwner,type RuntimeOwner} from './runtime-owner.ts'
 import {stoppedLocalWaitsIn,childSuccessorCurrentIn,previewChildIn,type ChildWaitSelection,parkChildIn,childEvidenceIn,childConfirmationIn,bindChildIn,type ChildConfirmation,type ChildWaitRequest,createWaitsIn,validateWaitsIn,satisfyGroupIn,type RuntimeWaitSpec} from './run-waits.ts'
@@ -65,6 +66,8 @@ function hasRealExecutionEvidenceIn(d:Sql,taskId:string,runId:string,startedAt:u
   JOIN run_assignments a ON a.execution_session_id=c.session_id
   WHERE a.run_id=? AND c.created_at>=? AND c.created_at<=? LIMIT 1`).get(runId,since,now)
  if(callRow)return true
+ const discoveryLease=d.prepare("SELECT 1 FROM discovery_scan_leases WHERE plan_id=? LIMIT 1").get('once:'+taskId)
+ if(discoveryLease)return true
  const execEvent=d.prepare(`SELECT 1 FROM ops_operations o WHERE o.task_id=? LIMIT 1`).get(taskId)
  return !!execEvent
 }
@@ -98,8 +101,14 @@ export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targe
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
 export interface RuntimeTaskView {observation?:NonNullable<ReturnType<typeof taskObservationIn>>;task:{taskId:string;title:string;status:string;controlIntent:string;revision:number;controlRevision:number};runs:RuntimeRunView[];questions:RuntimeQuestion[];reports:RuntimeReportView[];waits:RuntimeWaitView[];inputs:RuntimeInputView[];budget:{calls:number;reservedTokens:number;unknown:number}}
 export interface RuntimeSettings {revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
+export const MAX_RUNTIME_CONCURRENCY=256
+export function defaultCpuConcurrency():number{
+ const raw=typeof availableParallelism==='function'?availableParallelism():cpus().length
+ return Math.max(1,Math.min(MAX_RUNTIME_CONCURRENCY,Number.isFinite(raw)&&raw>0?Math.floor(raw):4))
+}
 export const runtimeHash=(s:string)=>createHash('sha256').update(s).digest('hex')
-export function runtimeText(s:unknown,max=16384):string {if(typeof s!=='string'||!s.trim()||s.includes('\0')||Buffer.byteLength(s)>max)throw Error('invalid_runtime_input');return s}
+import {TEXT_OUTPUT_MAX_BYTES,CLUSTER_MAX_TARGETS} from './limits.ts'
+export function runtimeText(s:unknown,max=TEXT_OUTPUT_MAX_BYTES):string {if(typeof s!=='string'||!s.trim()||s.includes('\0')||Buffer.byteLength(s)>max)throw Error('invalid_runtime_input');return s}
 const page=(n:number)=>{if(!Number.isSafeInteger(n)||n<1||n>50)throw Error('invalid_runtime_page');return n}
 export function ownerSessionIn(d:Sql,sid:string){assertAssistantDisplayIn(d,sid)}
 function currentTask(d:Sql,id:string){const t=d.prepare('SELECT * FROM tasks WHERE id=?').get(id);if(!t)throw Error('task_not_found');return t}
@@ -109,19 +118,17 @@ const activePolicyIn=(d:Sql)=>d.prepare("SELECT * FROM model_routing_policies WH
 /**
  * Resolve the effective model policy for a Run. Switching between the two
  * usable modes (staged_routing <-> single_model) adopts the new model/revision
- * at claim time; deterministic_only or missing models keep the strict fence.
+ * at claim time; missing models keep the strict fence.
  * Older databases without revision history keep the original interruption.
  */
 function resolveRunPolicyIn(d:Sql,r:Row):{ok:boolean;modelRef:string|null;policyRevision:number;adopted:boolean}{
  const policy=activePolicyIn(d) as Row|undefined
  const currentRevision=Number(policy?.revision??0)
  const mode=typeof policy?.mode==='string'?policy.mode:''
- const modelRef=mode==='deterministic_only'?null:
-  typeof policy?.worker_model_ref==='string'&&policy.worker_model_ref?policy.worker_model_ref:
-  typeof policy?.router_model_ref==='string'&&policy.router_model_ref?policy.router_model_ref:null
+ const modelRef=typeof policy?.worker_model_ref==='string'&&policy.worker_model_ref?policy.worker_model_ref:null
  const runRevision=Number(r.policy_revision??0),runModel=typeof r.model_ref==='string'?r.model_ref:null
  if(runRevision===currentRevision)return {ok:true,modelRef:runModel,policyRevision:currentRevision,adopted:false}
- if(!modelRef||!runModel||mode==='deterministic_only')return {ok:false,modelRef:runModel,policyRevision:currentRevision,adopted:false}
+ if(!modelRef||!runModel)return {ok:false,modelRef:runModel,policyRevision:currentRevision,adopted:false}
  let previous:Row|undefined
  try{previous=d.prepare('SELECT mode FROM model_routing_policy_revisions WHERE revision=?').get(runRevision) as Row|undefined}catch{}
  const previousMode=previous?String(previous.mode):''
@@ -136,10 +143,10 @@ function resolveRunPolicyIn(d:Sql,r:Row):{ok:boolean;modelRef:string|null;policy
 function compactOutputRef(ref:Record<string,unknown>):Record<string,unknown>{
  const out:Record<string,unknown>={}
  for(const [key,value] of Object.entries(ref)){
-  if(typeof value==='string')out[key]=value.slice(0,2000)
+  if(typeof value==='string')out[key]=value.slice(0,16_384)
   else if(typeof value==='number'||typeof value==='boolean'||value===null)out[key]=value
-  else if(key==='subagents'&&Array.isArray(value))out[key]=value.slice(0,8)
-  else if(Array.isArray(value))out[key]=value.filter(x=>typeof x==='string').map(x=>x.slice(0,256)).slice(0,64)
+  else if(key==='subagents'&&Array.isArray(value))out[key]=value.slice(0,64)
+  else if(Array.isArray(value))out[key]=value.filter(x=>typeof x==='string').map(x=>x.slice(0,256)).slice(0,CLUSTER_MAX_TARGETS)
  }
  return out
 }
@@ -149,7 +156,7 @@ function versionPinsIn(d:Sql,sessionId:string):VersionPins{
  try{
   for(const row of d.prepare(`SELECT b.object_ref,b.template_id,b.template_version
    FROM asset_debug_bindings b JOIN debug_bundle_templates t ON t.template_id=b.template_id AND t.version=b.template_version
-   ORDER BY b.object_ref,b.template_id LIMIT 64`).all() as Row[])
+   ORDER BY b.object_ref,b.template_id LIMIT 512`).all() as Row[])
    templates.push({objectRef:String(row.object_ref),templateId:String(row.template_id),templateVersion:Number(row.template_version)})
  }catch{}
  try{
@@ -233,7 +240,7 @@ export function enqueueRunIn(d:Sql,q:{taskId:string;causeKind:string;causeRef:st
   AND EXISTS(SELECT 1 FROM assistant_decisions decision,json_each(decision.results_json) result
    WHERE json_extract(result.value,'$.kind')='accept' AND json_extract(result.value,'$.taskId')=o.task_id AND json_extract(result.value,'$.inputId')=o.input_id)`).get(q.taskId,t.current_contract_revision!))throw Error('runtime_delegation_handed_back')
  const id=randomUUID(),limits=settingsIn(d),watermark=Number(d.prepare('SELECT coalesce(max(rowid),0) AS n FROM assistant_inputs WHERE '+assistantObjectScopeSql('input','input_id')).get(t.session_id!)!.n)
- d.prepare("INSERT INTO task_runs VALUES(?,?,?,?,?,?,?,?,?,?, 'readonly_worker','queued',?,?,?,?,?,?,?)").run(id,q.taskId,t.current_contract_revision!,contract.content_digest!,t.control_revision!,s.recovery_generation!,q.causeKind,q.causeRef,q.causeVersion,q.stage,policy?.mode==='deterministic_only'?null:policy?.worker_model_ref??null,policy?.revision??0,watermark,limits.maxCalls,limits.maxTokens,now,now)
+ d.prepare("INSERT INTO task_runs VALUES(?,?,?,?,?,?,?,?,?,?, 'readonly_worker','queued',?,?,?,?,?,?,?)").run(id,q.taskId,t.current_contract_revision!,contract.content_digest!,t.control_revision!,s.recovery_generation!,q.causeKind,q.causeRef,q.causeVersion,q.stage,policy?.worker_model_ref??null,policy?.revision??0,watermark,limits.maxCalls,limits.maxTokens,now,now)
  const source=new SourceSubscriptions({readTx:fn=>fn(d),writeTx:fn=>fn(d)},()=>now)
  inputs.forEach((inputId,ordinal)=>{
   const o=d.prepare("SELECT * FROM assistant_input_ownership WHERE input_id=? AND task_id=? AND mode='own' AND state IN ('assigned','delivered','included')").get(inputId,q.taskId)
@@ -307,7 +314,7 @@ export class TaskRuntime {
  configure(q:{sessionId:string;expectedRevision:number;requestKey:string;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}):RuntimeSettings {
   const hash=runtimeHash(JSON.stringify(q));return this.db.writeTx(d=>{ownerSessionIn(d,q.sessionId);const old=receiptIn<RuntimeSettings>(d,q.requestKey,'configure',hash);if(old)return old
    if(settingsIn(d).revision!==q.expectedRevision)throw Error('runtime_settings_conflict')
-   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>32||q.maxResident<1||q.maxResident>32||q.maxCalls<1||q.maxCalls>10000||q.maxTokens<1024||q.maxTokens>1000000000)throw Error('invalid_runtime_settings')
+   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>MAX_RUNTIME_CONCURRENCY||q.maxResident<1||q.maxResident>MAX_RUNTIME_CONCURRENCY||q.maxCalls<1||q.maxCalls>10000||q.maxTokens<1024||q.maxTokens>1000000000)throw Error('invalid_runtime_settings')
    d.prepare('UPDATE runtime_limits SET revision=revision+1,model_slots=?,max_resident=?,max_calls=?,max_tokens=? WHERE singleton=1').run(q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens)
    const result=settingsIn(d);saveReceipt(d,q.requestKey,'configure',hash,result,this.now());return result
   })
@@ -601,7 +608,7 @@ export class TaskRuntime {
    return {...result,duplicate:false}
   })
  }
- checkpoint(ref:RunRef,requestKey:string,body:unknown){const json=JSON.stringify(body);runtimeText(json,16384);return this.db.writeTx(d=>{this.assertCurrentIn(d,ref);const old=d.prepare('SELECT * FROM run_checkpoints WHERE request_key=?').get(requestKey);if(old){if(old.assignment_id!==ref.assignmentId||old.body_hash!==runtimeHash(json))throw Error('request_key_conflict');return String(old.checkpoint_id)}const id=randomUUID();d.prepare('INSERT INTO run_checkpoints VALUES(?,?,?,?,?,?)').run(id,ref.assignmentId,requestKey,json,runtimeHash(json),this.now());return id})}
+ checkpoint(ref:RunRef,requestKey:string,body:unknown){const json=JSON.stringify(body);runtimeText(json,TEXT_OUTPUT_MAX_BYTES);return this.db.writeTx(d=>{this.assertCurrentIn(d,ref);const old=d.prepare('SELECT * FROM run_checkpoints WHERE request_key=?').get(requestKey);if(old){if(old.assignment_id!==ref.assignmentId||old.body_hash!==runtimeHash(json))throw Error('request_key_conflict');return String(old.checkpoint_id)}const id=randomUUID();d.prepare('INSERT INTO run_checkpoints VALUES(?,?,?,?,?,?)').run(id,ref.assignmentId,requestKey,json,runtimeHash(json),this.now());return id})}
  /** Trusted ActionAuthority handoff. No model text can create an approval member. */
  sealActionReviewIn(d:Sql,ref:RunRef,q:{reviewId:string;summary:string}){
   this.assertCurrentIn(d,ref)
@@ -626,10 +633,10 @@ export class TaskRuntime {
    if(report.publicStage!==undefined&&(report.kind!=='progress'||this.stageReport(report.publicStage).summary!==report.summary))throw Error('invalid_runtime_report')
    runtimeText(requestKey,256);runtimeText(report.summary);if(!['progress','waiting','ready','blocked','failed','dropped'].includes(report.kind))throw Error('invalid_runtime_report')
    if(report.partialFailure!==undefined&&typeof report.partialFailure!=='boolean')throw Error('invalid_runtime_report')
-  if(report.evidenceRefs&&(!Array.isArray(report.evidenceRefs)||report.evidenceRefs.length>16||report.evidenceRefs.some(x=>typeof x!=='string'||x.length>256)))throw Error('invalid_runtime_report')
+  if(report.evidenceRefs&&(!Array.isArray(report.evidenceRefs)||report.evidenceRefs.length>256||report.evidenceRefs.some(x=>typeof x!=='string'||x.length>256)))throw Error('invalid_runtime_report')
   if(report.kind==='blocked'&&report.question)report={...report,kind:'waiting'}
   if(report.kind==='waiting'&&!report.question&&!report.waits?.length)throw Error('runtime_wait_required')
-  const json=JSON.stringify(report);runtimeText(json,24576)
+  const json=JSON.stringify(report);runtimeText(json,TEXT_OUTPUT_MAX_BYTES*2)
   return this.db.writeTx(d=>{
    const a=d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(ref.assignmentId)
    const bound=a?refIn(d,a):undefined
@@ -703,9 +710,19 @@ export class TaskRuntime {
     const unbound=unboundOwnIn(d,String(r.task_id))
     if(unbound.length)enqueueRunIn(d,{taskId:String(r.task_id),causeKind:'pending_inputs',causeRef:String(unbound[0]!.input_id),causeVersion:1,stage:'followup',inputIds:unbound.map(x=>String(x.input_id))},now)
     const more=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state='queued' AND control_revision=? AND contract_revision=? LIMIT 1").get(r.task_id!,t.control_revision!,t.current_contract_revision!)
-    const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report,r.created_at,now)
-    if(auto)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:readonly_auto',updated_at=? WHERE id=?").run(now,r.task_id!)
-    else d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
+    const discoveryPending=!more&&String(t.task_kind)==='discovery'&&(()=>{
+     const lease=d.prepare("SELECT lease_id,settled_at FROM discovery_scan_leases WHERE plan_id=? ORDER BY rowid DESC LIMIT 1").get('once:'+String(r.task_id))
+     if(!lease)return false
+     if(lease.settled_at===null)return true
+     return Boolean(d.prepare("SELECT 1 FROM discovery_candidates WHERE batch_id=? AND status IN ('ready','conflict') LIMIT 1").get(String(lease.lease_id)))
+    })()
+    if(discoveryPending){
+     d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,r.task_id!)
+    }else{
+     const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report,r.created_at,now)
+     if(auto)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:readonly_auto',updated_at=? WHERE id=?").run(now,r.task_id!)
+     else d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
+    }
    }
   }
   else if(report.kind==='blocked'){state='interrupted';d.prepare("UPDATE tasks SET status='interrupted',status_reason='waiting_dependencies',updated_at=? WHERE id=?").run(now,r.task_id!)}
@@ -716,7 +733,7 @@ export class TaskRuntime {
   if(binding&&report.partialFailure&&report.kind==='ready')flows.recordNodeOutcome(binding.flow.flowId,binding.node.nodeKey,{status:'partial_completed',targetOutcome:report.targetOutcome??null})
   else if(binding)flows.syncTasks(d)
   const currentTaskRow=currentTask(d,String(r.task_id))
-  const label=report.kind==='blocked'?'处理受阻：':state==='interrupted'?'执行受阻（缺少真实工具或远端证据）：':state==='failed'?'执行失败：':report.kind==='ready'&&currentTaskRow.status_reason==='acceptance_required'?'待验收：':''
+  const label=report.kind==='blocked'?'处理受阻：':state==='interrupted'?'执行受阻（缺少真实工具或远端证据）：':state==='failed'?'执行失败：':''
   projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
   return {state,questionIds:questionIds()}
@@ -911,7 +928,7 @@ export class TaskRuntime {
  })}
  private reviewableIn(d:Sql,q:OwnerReportRef){
    const t=currentTask(d,q.taskId),s=runtimeState(d),r=d.prepare('SELECT z.*,a.run_id,r.contract_revision,r.contract_hash,r.control_revision,r.generation FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id JOIN task_runs r ON r.run_id=a.run_id WHERE z.result_id=? AND r.task_id=?').get(q.reportId,q.taskId)
-   if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||t.task_kind!=='general'||t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision||t.control_intent!=='run'||t.status!=='waiting_user'||!r||r.applied_at===null||r.stale_reason!==null||r.contract_revision!==t.current_contract_revision||r.control_revision!==t.control_revision||r.generation!==s.recovery_generation||s.recovery_quarantine!==0||(JSON.parse(String(r.body_json)) as WorkerReport).kind!=='ready')throw Error('runtime_acceptance_not_admissible')
+   if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||(t.task_kind!=='general'&&t.status_reason!=='acceptance_required')||t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision||t.control_intent!=='run'||t.status!=='waiting_user'||!r||r.applied_at===null||r.stale_reason!==null||r.contract_revision!==t.current_contract_revision||r.control_revision!==t.control_revision||r.generation!==s.recovery_generation||s.recovery_quarantine!==0||(JSON.parse(String(r.body_json)) as WorkerReport).kind!=='ready')throw Error('runtime_acceptance_not_admissible')
    // Recheck the exact bytes and the frozen contract at owner sign-off, not
    // just when the Worker finished: revision numbers alone do not prove either.
    const contract=d.prepare('SELECT content_digest,contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.contract_revision!)
