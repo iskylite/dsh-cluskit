@@ -208,17 +208,17 @@ export class DiscoveryService {
        cronExpr:String(p.cron_expr),timezone:String(p.timezone),misfirePolicy:p.misfire_policy,enabled:p.enabled===1,nextScheduledAt:p.cursor_at_utc}
    }))
  }
- scanOnce(session:string,taskId:string,digest:string,generation:number,attempt=1){
+ scanOnce(session:string,taskId:string,digest:string,generation:number,attempt=1,overrideTargets?:readonly string[]){
    // attempt 1 keeps the legacy key; a failed terminal attempt can be retried in place
    // with once:<taskId>:<attempt> under the same plan id (gateway joins once:<taskId>).
    if(!Number.isSafeInteger(attempt)||attempt<1||attempt>9999)fail('invalid_discovery_attempt')
-   const pin=this.store.readTx(d=>discoveryPreviewByDigestIn(d,session,taskId,digest))
+   const pin=this.store.readTx(d=>discoveryPreviewByDigestIn(d,session,taskId,digest,overrideTargets))
    const scope={targets:pin.targets},now=this.time(),planId=oncePlanId(taskId),key=onceRequestKey(taskId,attempt)
    discoveryArgs('inband_ssh',scope)
    this.provider.discoveryCatalog({connectionId:pin.connectionId,...pin.review})
    const lease=this.store.writeTx(d=>{
     if(current(d).recovery_generation!==generation||current(d).recovery_quarantine!==0||
-      discoveryPreviewByDigestIn(d,session,taskId,digest).digest!==digest)fail('discovery_preview_stale')
+      discoveryPreviewByDigestIn(d,session,taskId,digest,overrideTargets).digest!==digest)fail('discovery_preview_stale')
     if(d.prepare('SELECT 1 FROM discovery_scan_leases WHERE request_key=?').get(key))fail('pending_original_scan')
     const oldPlan=d.prepare(planSql).get(planId)
     if(attempt===1){

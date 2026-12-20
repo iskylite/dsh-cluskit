@@ -259,11 +259,11 @@ export function executeOnlineReset(db:OpsDatabase,home:string,scopes:readonly Re
     db.writeTx(d=>{
       const tables=d.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r=>String(r.name))
       for(const t of tables){
-        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits')continue
+        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits'||t==='task_reason_specs')continue
         try{d.exec(`DELETE FROM "${t.replaceAll('"','""')}"`)}catch{/* ignore FK order; cleared in second pass */}
       }
       for(const t of tables){
-        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits')continue
+        if(t==='schema_migrations'||t==='runtime_state'||t==='runtime_limits'||t==='task_reason_specs')continue
         try{d.exec(`DELETE FROM "${t.replaceAll('"','""')}"`)}catch{/* ignore */}
       }
       d.prepare('UPDATE runtime_state SET recovery_generation=recovery_generation+1, recovery_quarantine=0 WHERE singleton=1').run()

@@ -669,7 +669,9 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
   </>}
 
   {(action==='cluskit.task.acceptance'||action==='cluskit.task.proposal')&&<>
-   <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
+   <div className="cluskit-card-scroll-body">
+    <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
+   </div>
    {Array.isArray(f.items)&&f.items.length>0&&<ul className="cluskit-card-items">{arr(f.items).map((item,i)=><li key={i}>{val(item.label,val(item.title,'条目 '+(i+1)))}{typeof item.detail==='string'&&item.detail?` · ${item.detail}`:''}</li>)}</ul>}
    {typeof f.reason==='string'&&f.reason&&<p className="cluskit-card-note">{f.reason}</p>}
   </>}
@@ -718,7 +720,19 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
     <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-perf-chart');else fail(!open())}}>查看完整性能曲线 ›</Button>
    </>}
 
-   {!['cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.chart.metric_view'].includes(action)&&
+   {action==='cluskit.task.acceptance'&&<>
+    <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>
+    {allow&&view.actions.includes('reject_report')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject_report')}>驳回返工</Button>}
+    {allow&&view.actions.includes('accept_report')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('accept_report')}>验收这份报告</Button>}
+   </>}
+
+   {action==='cluskit.task.proposal'&&<>
+    <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>
+    {allow&&view.actions.includes('cancel')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('cancel')}>暂不采纳</Button>}
+    {allow&&view.actions.includes('confirm_proposal')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('confirm_proposal')}>确认创建联动流程</Button>}
+   </>}
+
+   {!['cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.chart.metric_view','cluskit.task.acceptance','cluskit.task.proposal'].includes(action)&&
     <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
   </footer>
   {failed&&<p role="status">右栏暂不可用，请返回原卡片重试。未执行操作。</p>}

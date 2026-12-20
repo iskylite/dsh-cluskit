@@ -1723,16 +1723,8 @@ export function DockMatterPage({b}:{b:DockBase}){
   topActions.push(<Button key="chart" size="sm" variant="outline" onClick={()=>current.open('cluskit-perf-chart')}>性能曲线 ›</Button>)
  }else if(domain==='delivery'){
   topActions.push(<Button key="ledger" size="sm" variant="outline" onClick={()=>current.open('cluskit-resource-ledger')}>交付台账 ›</Button>)
- }else if(ctl.allowed){
-  topActions.push(<Button key="ctl" size="sm" variant="outline" disabled={ctl.busy} onClick={ctl.action}>{canResume(o)?<IconPlayOutlineRegular size={12} aria-hidden="true"/>:<IconPauseOutlineRegular size={12} aria-hidden="true"/>}{actionLabel(o)}</Button>)
  }
- if(topActions.length<3&&ctl.plan&&!ctl.unknown){
-  topActions.push(<Button key="cancel" size="sm" variant="outline" className="cluskit-action-danger" disabled={ctl.busy} onClick={()=>setStopConfirmOpen(true)}><IconCloseOutlineRegular size={12} aria-hidden="true"/>取消任务</Button>)
- }
- if(topActions.length<3&&b.resume){
-  topActions.push(<Button key="resume" size="sm" variant="outline" disabled={current.synchronizing} onClick={b.resume}>在对话中追问</Button>)
- }
- if(topActions.length<3&&primaryFile&&b.openFiles){
+ if(topActions.length<2&&primaryFile&&b.openFiles){
   topActions.push(<Button key="file" size="sm" variant="ghost" onClick={()=>b.openFiles!(primaryFile)}>查看完整报告 ›</Button>)
  }
 
@@ -1764,20 +1756,30 @@ export function DockMatterPage({b}:{b:DockBase}){
  const discoveryStage2Done=ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='settled'
  const discoveryStage2Current=pending?.kind==='admission'||pending?.kind==='answer'||o.discovery?.state==='ready'
  return <div className="cluskit-dock-general" data-testid="cluskit-matter-detail-v2">
-  {/* ① 头部摘要 + 单一权威状态徽章 + 紧凑 ⋯ 收归标题行（取消独立悬浮按钮行） */}
-  <header className="cluskit-dock-heading cluskit-dock-heading-split">
-   <div className="cluskit-dock-heading-main">
-    <h2>{heading.title}</h2>
-    <small>{heading.meta}</small>
+  {/* ① 头部摘要 + 第一行右上 [⏸][✕][⋯] + 第二行右侧单一权威状态徽章（对齐 UI_V2/10） */}
+  <header className="cluskit-dock-heading" style={{display:'flex',flexDirection:'column',gap:4}}>
+   <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0}}>
+    <h2 title={heading.title} style={{margin:0,minWidth:0,flex:'1 1 auto',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{heading.title}</h2>
+    <span className="cluskit-icon-bar" style={{flex:'0 0 auto'}}>
+     {ctl.allowed&&<Button size="sm" variant="outline" className="cluskit-icon-btn" disabled={ctl.busy}
+      aria-label={actionLabel(o)} title={actionLabel(o)} onClick={ctl.action}>
+      {canResume(o)?<IconPlayOutlineRegular size={13}/>:<IconPauseOutlineRegular size={13}/>}
+     </Button>}
+     {ctl.plan&&!ctl.unknown&&<Button size="sm" variant="outline" className="cluskit-icon-btn cluskit-action-danger" disabled={ctl.busy}
+      aria-label="取消任务" title="取消任务" onClick={()=>setStopConfirmOpen(true)}>
+      <IconCloseOutlineRegular size={13}/>
+     </Button>}
+     <Menu open={menuOpen} align="end" portal anchor={
+      <Button size="sm" variant="outline" className="cluskit-icon-btn" aria-label="更多操作" title="更多操作" onClick={()=>setMenuOpen(v=>!v)}>
+       <IconEllipsisOutlineRegular size={14}/>
+      </Button>
+     } items={menuItems} onClose={()=>setMenuOpen(false)} onSelect={handleMenuSelect}/>
+    </span>
    </div>
-   <span className="cluskit-icon-bar">
-    <Tag label={heading.label.text} tone={heading.label.tone}/>
-    <Menu open={menuOpen} align="end" portal anchor={
-     <Button size="sm" variant="outline" className="cluskit-icon-btn" aria-label="更多操作" title="更多操作" onClick={()=>setMenuOpen(v=>!v)}>
-      <IconEllipsisOutlineRegular size={14}/>
-     </Button>
-    } items={menuItems} onClose={()=>setMenuOpen(false)} onSelect={handleMenuSelect}/>
-   </span>
+   <small style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0}}>
+    <span title={heading.meta} style={{minWidth:0,flex:'1 1 auto',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{heading.meta}</span>
+    <span style={{flex:'0 0 auto'}}><Tag label={heading.label.text} tone={heading.label.tone}/></span>
+   </small>
   </header>
   {domain==='discovery'&&isSingleWorkerCard?<section className="cluskit-worker-card cluskit-stage-worker-card" aria-label="发现与纳管两阶段与执行单元">
    <ol className="cluskit-discovery-stages is-embedded" aria-label="发现与纳管两阶段">
@@ -1880,8 +1882,8 @@ export function DockMatterPage({b}:{b:DockBase}){
   {o.discoveryDraft&&<Box title={o.discoveryDraft.needsScope?'等待补充发现目标范围':'待确认一次性资产发现草案'} aside={<Tag label="待确认" tone="amber"/>}>
    <p className="cluskit-dock-summary">{o.discoveryDraft.summary}</p>
    <div className="cluskit-dock-actions">
-    {current.canReference&&<Button variant="primary" size="sm" disabled={current.synchronizing} onClick={current.reference}>补充目标范围</Button>}
     <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>前往资源台账</Button>
+    {current.canReference&&<Button variant="primary" size="sm" disabled={current.synchronizing} onClick={current.reference}>补充目标范围</Button>}
    </div>
   </Box>}
   {o.discovery?.state==='blocked'&&<Box title="未匹配到可执行发现计划" aside={<Tag label="受阻" tone="amber"/>}>

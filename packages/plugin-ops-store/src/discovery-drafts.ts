@@ -160,9 +160,10 @@ function discoveryDraftIn(d:Sql,session:string,taskId:string){
  return {id:String(row.id),requirements,revision:Number(row.revision),controlRevision:Number(row.control_revision),...resolveDiscoveryScope(requirements,explicitTargets),...(explicitTargets?{explicitTargets}:{})}
 }
 
-export function discoveryPreviewIn(d:Sql,session:string,taskId:string,connectionId?:string){
+export function discoveryPreviewIn(d:Sql,session:string,taskId:string,connectionId?:string,overrideTargets?:readonly string[]){
  const binding=assertAssistantDisplayIn(d,session)
- const draft=discoveryDraftIn(d,session,taskId)
+ const baseDraft=discoveryDraftIn(d,session,taskId)
+ const draft=baseDraft&&overrideTargets?.length?{...baseDraft,...resolveDiscoveryScope(baseDraft.requirements,overrideTargets),explicitTargets:[...overrideTargets]}:baseDraft
  if(!draft||draft.invalid||!draft.targets.length||(!draft.explicitTargets?.length&&/[\\*]/i.test(draft.requirements))||
    draft.targets.some(t=>isIP(t)!==4&&!/^[a-z][a-z0-9-]{0,61}\d$/i.test(t)))throw Error('discovery_scope_required')
  const rows=d.prepare(`SELECT c.id,c.name,c.revision FROM mcp_connections c JOIN mcp_connection_tools t ON c.id=t.connection_id
@@ -186,11 +187,11 @@ export function discoveryPreviewIn(d:Sql,session:string,taskId:string,connection
 }
 
 /** Recompute the exact preview pinned by a card digest, whichever reviewed source it selected. */
-export function discoveryPreviewByDigestIn(d:Sql,session:string,taskId:string,digest:string){
- const base=discoveryPreviewIn(d,session,taskId)
+export function discoveryPreviewByDigestIn(d:Sql,session:string,taskId:string,digest:string,overrideTargets?:readonly string[]){
+ const base=discoveryPreviewIn(d,session,taskId,undefined,overrideTargets)
  if(base.digest===digest)return base
  for(const source of base.sources){
-  if(source.digest===digest)return discoveryPreviewIn(d,session,taskId,source.connectionId)
+  if(source.digest===digest)return discoveryPreviewIn(d,session,taskId,source.connectionId,overrideTargets)
  }
  throw Error('discovery_preview_stale')
 }

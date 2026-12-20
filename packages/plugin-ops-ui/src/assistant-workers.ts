@@ -739,39 +739,40 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
        }
        return [...out]
       }
+      let resolvedTargets:string[]|undefined
       if(q.targets?.length||q.excludeTargets?.length){
        let targetErr:string|undefined
-       store.writeTx((d:any)=>{
+       const taskMeta=store.readTx((d:any)=>{
         const taskRow=d.prepare('SELECT current_contract_revision,requirements FROM tasks WHERE id=?').get(claim.taskId)
-        if(!taskRow){targetErr='task_not_found';return}
-        const currentRev=Number(taskRow.current_contract_revision)
-        const revRow=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,currentRev)
+        if(!taskRow){targetErr='task_not_found';return null}
+        const revRow=d.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(claim.taskId,Number(taskRow.current_contract_revision))
         let parsed:Record<string,unknown>={}
         try{if(typeof revRow?.contract_json==='string')parsed=JSON.parse(revRow.contract_json) as Record<string,unknown>}catch{}
-        let baseTargets:string[]=[]
+        return {parsed,requirements:String(taskRow.requirements??'')}
+       })
+       if(taskMeta){
         try{
-         const rawBase=q.targets?.length?q.targets:(Array.isArray(parsed.targets)?parsed.targets.map(String):[])
-         baseTargets=expandList(rawBase)
+         const rawBase=q.targets?.length?q.targets:(Array.isArray(taskMeta.parsed.targets)?taskMeta.parsed.targets.map(String):[])
+         let baseTargets=expandList(rawBase)
          if(q.excludeTargets?.length){
           const excluded=new Set(expandList(q.excludeTargets))
           baseTargets=baseTargets.filter(t=>!excluded.has(t))
          }
-        }catch{targetErr='invalid_discovery_targets';return}
-        if(baseTargets.length>DISCOVERY_MAX_TARGETS){targetErr='discovery_scope_too_large';return}
-        const nextJson=JSON.stringify({...parsed,oneTimeDraft:true,targets:baseTargets})
-        const nextDigest=createHash('sha256').update(nextJson).digest('hex')
-        d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=?').run(nextJson,nextDigest,claim.taskId,currentRev)
-        d.prepare('UPDATE task_runs SET contract_hash=? WHERE run_id=?').run(nextDigest,claim.runId)
-       })
+         if(baseTargets.length>DISCOVERY_MAX_TARGETS)targetErr='discovery_scope_too_large'
+         else if(baseTargets.length)resolvedTargets=baseTargets
+        }catch{targetErr='invalid_discovery_targets'}
+       }
        if(targetErr)return {ok:false,error:targetErr,hint:'目标范围或排除表达式无效，请向用户确认明确的主机名、IP 或 nodeset 范围。'}
       }
+      // Do NOT mutate task_revisions.contract_json or task_runs.contract_hash (guarded by immutable_run_binding trigger).
+      // Pass resolved/expanded targets directly into discoveryPreviewIn instead.
       let preview:{digest:string}|undefined
-      try{preview=store.readTx((d:any)=>discoveryPreviewIn(d,claim.sourceSessionId,claim.taskId,q.connectionId))}
+      try{preview=store.readTx((d:any)=>discoveryPreviewIn(d,claim.sourceSessionId,claim.taskId,q.connectionId,resolvedTargets))}
       catch(error){
        const code=error instanceof Error?error.message:'discovery_preview_failed'
        return {ok:false,error:code,hint:code==='discovery_scope_required'?'目标范围缺失或不明确，请调用 assistant_worker_question 向用户补充主机名/IP/nodeset 范围。':'当前没有可用的已审核只读发现 MCP 来源，请说明原因并等待处理。'}
       }
-      const discoveryService=(ctx.get('cluskitLedger') as {discovery?:{scanOnce:(s:string,t:string,d:string,g:number,a?:number)=>{leaseId:string}}}|undefined)?.discovery
+      const discoveryService=(ctx.get('cluskitLedger') as {discovery?:{scanOnce:(s:string,t:string,d:string,g:number,a?:number,overrideTargets?:readonly string[])=>{leaseId:string}}}|undefined)?.discovery
       if(!discoveryService)return {ok:false,error:'discovery_service_unavailable',hint:'发现服务当前不可用，请向用户说明并报告 blocked。'}
       const meta=store.readTx((d:any)=>({
        gen:Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1 AND recovery_quarantine=0').get()?.recovery_generation??0),
@@ -785,7 +786,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       }else{
        const attempt=meta.prevCount+1
        try{
-        const started=discoveryService.scanOnce(claim.sourceSessionId,claim.taskId,preview!.digest,meta.gen,attempt)
+        const started=discoveryService.scanOnce(claim.sourceSessionId,claim.taskId,preview!.digest,meta.gen,attempt,resolvedTargets)
         leaseId=started.leaseId
        }catch(error){
         const code=error instanceof Error?error.message:'discovery_scan_failed'

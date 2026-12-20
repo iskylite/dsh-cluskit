@@ -276,7 +276,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
  }
  return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
   {ready&&(!compactFocus||view.task.status!=='completed')&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
-   <div className="cluskit-dock-summary"><OpsMarkdown text={ready.summary}/></div>
+   <div className="cluskit-dock-summary cluskit-card-scroll-body"><OpsMarkdown text={ready.summary}/></div>
    {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
     <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
     <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
@@ -324,7 +324,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
     {currentReview&&ready?<>
      <p>{item?taskName(item):view.task.title}</p>
-     <div className="cluskit-dock-summary"><OpsMarkdown text={ready.summary}/></div>
+     <div className="cluskit-dock-summary cluskit-card-scroll-body"><OpsMarkdown text={ready.summary}/></div>
      <OpsDisclosure title="技术与审计详情（修订、报告编号与校验值）">
       <Fields rows={[[ '修订',String(view.task.revision)],['报告编号',<code>{ready.reportId}</code>],['SHA-256',<code>{ready.sha256}</code>]]}/>
      </OpsDisclosure>

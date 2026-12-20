@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { OpsDatabase, exportHotArchive, inspectArchive, importAndRestore, listSnapshots, deleteSnapshot, executeOnlineReset, openStore } from '../packages/plugin-ops-store/src/index.ts'
+import { verifySchema } from '../packages/plugin-ops-store/src/migrations.ts'
 
 describe('hot-backup .tar.gz online export, inspect, restore, and reset', () => {
   it('exports a sanitized .tar.gz archive, inspects manifest v3 & SHA-256, restores into quarantine, and resets cleanly', () => {
@@ -32,10 +33,11 @@ describe('hot-backup .tar.gz online export, inspect, restore, and reset', () => 
         expect(preview.summary.connections).toBe(1)
         expect(preview.dependencies[0]?.connection).toBe('c1')
 
-        // 3. Reset all scopes online
+        // 3. Reset all scopes online — must preserve static schema metadata (task_reason_specs) so reopen passes verifySchema
         executeOnlineReset(db, home, ['conversations', 'ledger', 'templates', 'mcp', 'policies'], true)
         const afterReset = db.readTx(d => Number(d.prepare('SELECT count(*) n FROM mcp_connections').get()?.n ?? 0))
         expect(afterReset).toBe(0)
+        expect(db.readTx(d => verifySchema(d))).toBeGreaterThanOrEqual(52)
 
         // 4. Restore from archive -> automatically enters quarantine & strips credentials
         const restored = importAndRestore(db, home, exported.path)

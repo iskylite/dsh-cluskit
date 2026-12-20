@@ -30,6 +30,12 @@
 .cluskit-business-card p { margin: 8px 0 0; }
 .cluskit-business-card > p:first-of-type { white-space: pre-wrap; color: var(--dsw-alias-label-secondary); }
 .cluskit-business-card > p[role="status"] { margin-top: 12px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; }
+.cluskit-card-scroll-body {
+ max-height: 200px;
+ overflow-y: auto;
+ overscroll-behavior: contain;
+ padding-right: 4px;
+}
 .cluskit-business-card footer { justify-content: flex-end; gap: 12px; margin-top: 12px; }
 .cluskit-card-items { padding: 0; list-style: none; }
 .cluskit-card-items li { padding-block: 6px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }

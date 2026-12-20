@@ -110,7 +110,7 @@
 .cluskit-dock-info,.cluskit-dock-warn{margin:6px 0;padding:7px 9px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);font-size:12px}
 .cluskit-dock-summary{margin:2px 0 4px;font-size:12px;opacity:.8}
 .cluskit-dock-warn{border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent)}
-.cluskit-dock-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:5px}
+.cluskit-dock-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;padding-top:5px}
 .cluskit-dock-lifecycle{padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px;list-style:none;margin:6px 0}
 .cluskit-dock-lifecycle li{display:inline-flex;align-items:center;gap:4px}
 .cluskit-dock-lifecycle li[aria-current=step] .cluskit-dock-tag{outline:1px solid var(--dsw-alias-state-business-primary)}
