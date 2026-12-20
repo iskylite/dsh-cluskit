@@ -75,8 +75,14 @@ function autoCompleteBlockReasonIn(d:Sql,taskId:string,runId:string):'reconcilia
  if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return 'running'
  return null
 }
-function hasPendingInteractiveCardIn(d:Sql,taskId:string,now:number):boolean{
- // 1. Unsettled action review card (cluskit.action.review) matching assistant-router.ts
+export function hasPendingInteractiveCardIn(d:Sql,taskId:string,now=Date.now()):boolean{
+ // 1. Pending discovery review card (cluskit.discovery.review) matching applyIn / assistant-router.ts
+ const t=d.prepare('SELECT task_kind FROM tasks WHERE id=?').get(taskId)
+ if(t&&String(t.task_kind)==='discovery'){
+  const lease=d.prepare('SELECT lease_id,settled_at FROM discovery_scan_leases WHERE plan_id=? ORDER BY rowid DESC LIMIT 1').get('once:'+taskId)
+  if(lease&&(lease.settled_at===null||Boolean(d.prepare("SELECT 1 FROM discovery_candidates WHERE batch_id=? AND status IN ('ready','conflict') LIMIT 1").get(String(lease.lease_id)))))return true
+ }
+ // 2. Unsettled action review card (cluskit.action.review) matching assistant-router.ts
  if(d.prepare(`SELECT 1 FROM action_reviews r
   JOIN action_previews p ON p.review_id=r.review_id
   WHERE r.task_id=? AND p.expires_at>?
@@ -84,7 +90,7 @@ function hasPendingInteractiveCardIn(d:Sql,taskId:string,now:number):boolean{
    AND NOT EXISTS(SELECT 1 FROM action_approval_withdrawals w WHERE w.review_id=r.review_id)
    AND p.rowid=(SELECT max(q.rowid) FROM action_previews q WHERE q.review_id=r.review_id)
   LIMIT 1`).get(taskId,now))return true
- // 2. Pending cross-domain task proposal card (cluskit.task.proposal) matching assistant-router.ts
+ // 3. Pending cross-domain task proposal card (cluskit.task.proposal) matching assistant-router.ts
  const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
  if(typeof propRow?.value==='string'){
   try{
@@ -655,7 +661,7 @@ export class TaskRuntime {
   })
  }
  applyResult(resultId:string){assertRuntimeOwner(this.owner);return this.db.writeTx(d=>this.applyIn(d,resultId))}
- private applyIn(d:Sql,resultId:string):{state:string;questionIds:string[];progress?:{messageId:string;label:string;text:string}}{
+ private applyIn(d:Sql,resultId:string):{state:string;questionIds:string[];projectionSuppressed?:boolean;progress?:{messageId:string;label:string;text:string}}{
   const result=d.prepare('SELECT * FROM run_results WHERE result_id=?').get(resultId);if(!result)throw Error('runtime_result_not_found')
   const a=d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(result.assignment_id!)!,r=d.prepare('SELECT * FROM task_runs WHERE run_id=?').get(a.run_id!)!,t=currentTask(d,String(r.task_id)),s=runtimeState(d)
   const questionIds=()=>d.prepare('SELECT question_id FROM run_questions WHERE run_id=?').all(r.run_id!).map(x=>String(x.question_id))
@@ -749,7 +755,7 @@ export class TaskRuntime {
   const label=report.kind==='blocked'?'处理受阻：':state==='interrupted'?'执行受阻（缺少真实工具或远端证据）：':state==='failed'?'执行失败：':''
   if(!suppressProjection)projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
-  return {state,questionIds:questionIds()}
+  return {state,questionIds:questionIds(),projectionSuppressed:suppressProjection}
  }
  endAssignment(ref:RunRef){assertRuntimeOwner(this.owner);this.db.writeTx(d=>{const a=d.prepare('SELECT * FROM run_assignments WHERE assignment_id=?').get(ref.assignmentId);if(!a||a.fence!==ref.fence||a.owner_epoch!==ref.ownerEpoch)throw Error('stale_runtime_assignment');d.prepare("UPDATE run_assignments SET state='ended',ended_at=? WHERE assignment_id=? AND state<>'ended'").run(this.now(),ref.assignmentId);const r=d.prepare('SELECT state FROM task_runs WHERE run_id=?').get(ref.runId);if(r?.state==='running'){d.prepare("UPDATE task_runs SET state='interrupted',updated_at=? WHERE run_id=?").run(this.now(),ref.runId);d.prepare("UPDATE tasks SET status='interrupted',status_reason='stream_stopped',updated_at=? WHERE id=? AND control_intent='run' AND status='active'").run(this.now(),ref.taskId)}})}
  recover(){assertRuntimeOwner(this.owner);return this.db.writeTx(d=>{

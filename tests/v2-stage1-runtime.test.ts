@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {openStore} from '../packages/plugin-ops-store/src/inspect.ts'
 import {acquireRuntimeOwner} from '../packages/plugin-ops-store/src/runtime-owner.ts'
-import {TaskRuntime,taskCompletionPolicy} from '../packages/plugin-ops-store/src/task-runs.ts'
+import {TaskRuntime,taskCompletionPolicy,hasPendingInteractiveCardIn} from '../packages/plugin-ops-store/src/task-runs.ts'
 import {createAssistantRuntime,inlineAnswerQuestions,isIndependentNewGoal,assetFactsIn,formatAssetFactsTable,platformFactsIn,platformCatalogAnswer,taskSummariesIn,formatTaskSummaries,localFactReplyIn} from '../packages/plugin-ops-store/src/index.ts'
 
 const cleanup:(()=>void)[]=[]
@@ -119,7 +119,8 @@ describe('V2 Stage 1 auto completion policy',()=>{
    d.prepare("INSERT INTO discovery_candidates(candidate_id,batch_id,primary_identity_kind,primary_identity_value,status,payload_json,created_at) VALUES('cand-1','lease-disc','serial','sn-1','ready','{}',?)").run(now)
   })
   const discStored=fDisc.runtime.storeResult(discClaim,randomUUID(),{kind:'ready',summary:'已完成扫描'})
-  fDisc.runtime.applyResult(discStored.resultId)
+  expect(fDisc.db.readTx(d=>hasPendingInteractiveCardIn(d,discTask,Date.now()))).toBe(true)
+  expect(fDisc.runtime.applyResult(discStored.resultId).projectionSuppressed).toBe(true)
   expect(fDisc.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(discTask))).toEqual({status:'waiting_user',status_reason:'discovery_result'})
   expect(replyCount(fDisc,discTask)).toBe(0)
   expect(fDisc.db.readTx(d=>d.prepare('SELECT count(*) n FROM run_results WHERE result_id=? AND applied_at IS NOT NULL').get(discStored.resultId)!.n)).toBe(1)
@@ -177,7 +178,8 @@ describe('V2 Stage 1 auto completion policy',()=>{
   const fPlain=fixture(),plainTask=fPlain.accept('纯查询 p2c0 状态','纯查询')
   const plainClaim=fPlain.runtime.claimNext()!;fPlain.deliver(plainClaim)
   const plainStored=fPlain.runtime.storeResult(plainClaim,randomUUID(),{kind:'ready',summary:'p2c0 状态正常'})
-  fPlain.runtime.applyResult(plainStored.resultId)
+  expect(fPlain.db.readTx(d=>hasPendingInteractiveCardIn(d,plainTask.taskId,Date.now()))).toBe(false)
+  expect(fPlain.runtime.applyResult(plainStored.resultId).projectionSuppressed).toBe(false)
   expect(replyCount(fPlain,plainTask.taskId)).toBe(1)
  })
 })

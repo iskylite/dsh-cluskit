@@ -22,7 +22,7 @@ import {MessageId,type UserMessage} from '@deepseek-ai/dsh-llm'
 import {SessionId,type TurnEndReason} from '@deepseek-ai/dsh-session'
 import {createWorkerWatchdogMonitor} from './worker-watchdog.ts'
 import {diagnoseWorkerFailure} from './worker-error-analyst.ts'
-import {reportMessageId,taskMessageIn,type RunRef,type WorkerClaim,type WorkerReport} from '@cluskit/plugin-ops-store'
+import {hasPendingInteractiveCardIn,reportMessageId,taskMessageIn,type RunRef,type WorkerClaim,type WorkerReport} from '@cluskit/plugin-ops-store'
 import {z} from 'zod'
 import {decodeRoute,commandPolicy,mutationPolicy,permissionModeFor,usesClusterCli,workspaceFilePolicy,type CommandPolicyResult,type PermissionMode} from './policy.ts'
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools'
@@ -429,7 +429,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      }
      item.stream.append(separator+progress.text)
     }catch{clearStream(item)}
-   }else if(report.kind!=='progress')clearStream(item,true)
+   }else if(report.kind!=='progress')clearStream(item,!receipt.projectionSuppressed)
    options.onOutput?.(item.sourceSessionId)
    return {resultId:result.resultId,stale:receipt.state==='stale',...receipt}
   }
@@ -1201,6 +1201,15 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
     maxBytes:TEXT_OUTPUT_MAX_BYTES,
     onEmit:delta=>{
      if(closed||item.terminalReport||entry!.cancelled)return
+     if(name==='assistant_worker_report'&&entry!.kind!=='failed'&&entry!.kind!=='blocked'){
+      try{
+       if(store.readTx(tx=>hasPendingInteractiveCardIn(tx,claim.taskId,Date.now()))){
+        entry!.cancelled=true
+        sanitizer.cancel()
+        return
+       }
+      }catch{/* continue streaming if guard check unavailable */}
+     }
      try{
       assert(claim)
       if(item.stream&&item.stageStream){

@@ -637,15 +637,65 @@ export function activityFacts(tx:Tx,assistantId:string){
   if(link)event('23'+r.wire_attempt_id,r.created_at,'worker',r.state==='unknown'?'unknown':'registered','执行模型用量登记',
    r.state==='unknown'?'实际用量未确认。':r.state==='known'?'已有用量记录。':'仅登记了预算。',link,assignedRuns.get(String(r.assignment_id)))
  }
- for(const r of tx.prepare(`SELECT p.result_id,p.assignment_id,p.stored_at,p.kind,p.stale_reason IS NOT NULL AS stale
+ for(const r of tx.prepare(`SELECT p.result_id,p.assignment_id,p.stored_at,p.kind,p.body_json,p.stale_reason IS NOT NULL AS stale
    FROM run_results p JOIN run_assignments a ON a.assignment_id=p.assignment_id
    JOIN assistant_task_owners o ON o.task_id=a.task_id WHERE o.assistant_id=?`).all(assistantId)){
   const link=workers.get(String(r.assignment_id))
   if(!link)continue
   const status=r.stale||r.kind==='dropped'?'cancelled':r.kind==='waiting'||r.kind==='blocked'?'waiting':
    r.kind==='failed'?'failed':r.kind==='progress'?'running':'received'
-  event('29'+r.result_id,r.stored_at,'worker',status,'执行单元回报',
-   status==='cancelled'?'结果未采用。':status==='waiting'?'等待处理。':status==='failed'?'执行单元报告失败。':status==='running'?'收到进度。':'已收到执行结果，尚不代表验收通过。',link,assignedRuns.get(String(r.assignment_id)))
+  const parsed=parseJson(r.body_json)
+  const reportSummary=parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?visible((parsed as Record<string,unknown>).summary,''):''
+  const summaryText=status==='cancelled'?'结果未采用。':
+   status==='waiting'?(reportSummary?'等待处理：'+reportSummary:'等待处理。'):
+   status==='failed'?(reportSummary?'执行失败：'+reportSummary:'执行单元报告失败。'):
+   status==='running'?'收到进度。':
+   (reportSummary||'已收到执行结果。')
+  event('29'+r.result_id,r.stored_at,'worker',status,'执行单元回报',summaryText,link,assignedRuns.get(String(r.assignment_id)))
+ }
+ const leaseTasks=new Map<string,string>()
+ for(const r of tx.prepare(`SELECT l.lease_id,t.id AS task_id,l.scheduled_at_utc,l.settled_at
+   FROM discovery_scan_leases l
+   JOIN tasks t ON l.plan_id='once:'||t.id
+   JOIN assistant_task_owners o ON o.task_id=t.id
+   WHERE o.assistant_id=?`).all(assistantId)){
+  const taskId=String(r.task_id),leaseId=String(r.lease_id)
+  if(!tasks.has(taskId))continue
+  leaseTasks.set(leaseId,taskId)
+  const counts=tx.prepare(`SELECT
+    count(*) AS total,
+    sum(CASE WHEN status='ready' THEN 1 ELSE 0 END) AS ready,
+    sum(CASE WHEN status='conflict' THEN 1 ELSE 0 END) AS conflict,
+    sum(CASE WHEN status='admitted' THEN 1 ELSE 0 END) AS admitted,
+    sum(CASE WHEN status='deferred' THEN 1 ELSE 0 END) AS deferred
+   FROM discovery_candidates WHERE batch_id=?`).get(leaseId)
+  const total=Number(counts?.total??0),ready=Number(counts?.ready??0),conflict=Number(counts?.conflict??0)
+  const admitted=Number(counts?.admitted??0),deferred=Number(counts?.deferred??0)
+  const at=Number(r.settled_at??r.scheduled_at_utc??0)
+  const isSettled=r.settled_at!==null
+  const scanStatus=isSettled?(ready+conflict>0?'waiting':'completed'):'running'
+  const scanSummary=isSettled
+   ?`扫描完成：共 ${total} 台（${ready} 台就绪待纳管、${conflict} 台冲突、${admitted} 台已纳管、${deferred} 台暂缓）。`
+   :'正在执行只读资产发现扫描。'
+  event('34'+leaseId,at,'tool',scanStatus,'资产发现扫描',scanSummary,{source:'unknown',...task(taskId)})
+ }
+ if(leaseTasks.size>0){
+  for(const r of tx.prepare(`SELECT request_key,command_kind,result_json,created_at
+    FROM asset_identity_commands WHERE command_kind IN ('admit_batch','defer_batch')`).all()){
+   const parsed=parseJson(r.result_json)
+   if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))continue
+   const body=parsed as Record<string,unknown>
+   if(typeof body.batchId!=='string'||!Array.isArray(body.items))continue
+   const taskId=leaseTasks.get(body.batchId)
+   if(!taskId||!tasks.has(taskId))continue
+   const isAdmit=String(r.command_kind)==='admit_batch'
+   const count=body.items.filter(item=>item&&typeof item==='object'&&!Array.isArray(item)&&
+    String((item as Record<string,unknown>).status)===(isAdmit?'admitted':'deferred')).length
+   event('35'+String(r.request_key),Number(r.created_at),'runtime',isAdmit?'accepted':'waiting',
+    isAdmit?'确认纳管资产':'暂缓纳管资产',
+    isAdmit?`已确认纳管 ${count} 台设备。`:`已暂缓处理 ${count} 台候选设备。`,
+    {source:'user',...task(taskId)})
+  }
  }
  for(const r of tx.prepare(`SELECT p.proposal_id,p.assignment_id,p.task_id,p.created_at FROM action_proposals p
    JOIN assistant_task_owners o ON o.task_id=p.task_id WHERE o.assistant_id=?`).all(assistantId)){

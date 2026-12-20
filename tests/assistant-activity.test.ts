@@ -311,3 +311,47 @@ it('projects router proposal and committed decision conclusions and redacted dat
  expect(budgetDecision.details).toContainEqual({label:'错误码',value:'router_budget_exhausted'})
  expect(budgetDecision.summary).toContain('maxTokens')
 })
+
+it('records discovery scan, redacted worker report summary, and admission receipt in trajectory even when chat reply is suppressed',()=>{
+ const {db,inbox,runtime,page,at}=fixture()
+ db.writeTx(d=>d.prepare("INSERT OR IGNORE INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('policy-disc','test','single_model','fixture/model','fixture/model',1,1,1)").run())
+ at(2000)
+ const input=inbox.admit({sessionId:'A',clientMessageId:'disc-act-1',content:'发现 p2c[0-1] 并纳管'})
+ const taskId=inbox.commit({sessionId:'A',requestKey:'disc-act-commit',decisions:[{
+  inputId:input.inputId,kind:'accept',title:'发现 p2c[0-1]',quote:'发现 p2c[0-1] 并纳管',
+  business:{domain:'discovery',intent:'prepare',workMode:'draft'},
+ }]}).results[0]!.taskId!
+ const claim=runtime.claimNext()!
+ for(const msg of runtime.deliveries(claim)){runtime.markDelivered(claim,msg.messageId,2);runtime.markIncluded(claim,msg.messageId,1)}
+ db.writeTx(d=>{
+  const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
+  d.prepare("INSERT OR IGNORE INTO mcp_connections(id,name,transport,config_json,enabled,revision,handshake_state,created_at,updated_at) VALUES('conn-1','mock','stdio','{}',1,1,'healthy',2000,2000)").run()
+  d.prepare("INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at) VALUES(?,'一次性发现','inband_ssh','conn-1','{}','','UTC','skip',0,2000)").run('once:'+taskId)
+  d.prepare("INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,binding_json,settled_at) VALUES('lease-act-1',?,?,?,0,60000,'conn-1',1,2000,'{}',2100)").run('once:'+taskId,'once:'+taskId,gen)
+  d.prepare("INSERT INTO discovery_candidates(candidate_id,batch_id,primary_identity_kind,primary_identity_value,status,payload_json,created_at) VALUES('c1','lease-act-1','serial','SN-1','ready','{}',2100)").run()
+  d.prepare("INSERT INTO discovery_candidates(candidate_id,batch_id,primary_identity_kind,primary_identity_value,status,payload_json,created_at) VALUES('c2','lease-act-1','serial','SN-2','admitted','{}',2100)").run()
+ })
+ at(2200)
+ const stored=runtime.storeResult(claim,'disc-ready',{kind:'ready',summary:'已完成发现扫描，token=super-secret-value 共 2 台。'})
+ const applied=runtime.applyResult(stored.resultId)
+ expect(applied.projectionSuppressed).toBe(true)
+ db.writeTx(d=>{
+  d.prepare("INSERT INTO asset_identity_commands(request_key,command_kind,request_digest,result_json,created_at) VALUES('admit-req-1','admit_batch','d1',?,2300)").run(
+   JSON.stringify({batchId:'lease-act-1',items:[{candidateId:'c2',status:'admitted'}]}),
+  )
+ })
+ const items=page({filter:{taskId}}).items
+ const reportEvent=items.find(e=>e.title==='执行单元回报')
+ expect(reportEvent).toBeTruthy()
+ expect(reportEvent!.summary).toContain('已完成发现扫描')
+ expect(reportEvent!.summary).not.toContain('super-secret-value')
+ expect(reportEvent!.summary).not.toContain('尚不代表验收通过')
+ const scanEvent=items.find(e=>e.title==='资产发现扫描')
+ expect(scanEvent).toMatchObject({module:'tool',status:'waiting'})
+ expect(scanEvent!.summary).toContain('共 2 台')
+ expect(scanEvent!.summary).toContain('1 台就绪待纳管')
+ expect(scanEvent!.summary).toContain('1 台已纳管')
+ const admitEvent=items.find(e=>e.title==='确认纳管资产')
+ expect(admitEvent).toMatchObject({module:'runtime',status:'accepted'})
+ expect(admitEvent!.summary).toBe('已确认纳管 1 台设备。')
+})
