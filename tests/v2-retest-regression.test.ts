@@ -122,7 +122,7 @@ describe('V2 desktop retest P0/P1 anti-regression',()=>{
   expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason,completed_by FROM tasks WHERE id=?').get(t3.taskId))).toEqual({
    status:'completed',
    status_reason:'accepted',
-   completed_by:'policy:readonly_auto',
+   completed_by:'policy:auto_complete',
   })
  })
 

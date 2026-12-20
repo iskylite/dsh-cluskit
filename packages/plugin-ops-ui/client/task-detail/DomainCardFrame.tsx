@@ -17,13 +17,14 @@ export interface DomainCardFrameProps {
   onPageChange:(page:number)=>void
  }
  children:ReactNode
+ fullscreenChildren?:ReactNode
  testId?:string
 }
 
 /**
  * S5-compliant domain card container:
  * - Auto-height up to max-height: 260px with internal vertical/horizontal scrolling
- * - Top auxiliary action slot + [⤢放大] fullscreen Modal with identical children
+ * - Top auxiliary action slot + [⤢放大] fullscreen Modal with optional expanded children
  * - Complete pagination bar when paginated
  */
 export function DomainCardFrame({
@@ -35,6 +36,7 @@ export function DomainCardFrame({
  fullscreenEnabled=true,
  pagination,
  children,
+ fullscreenChildren,
  testId,
 }:DomainCardFrameProps){
  const [fullscreen,setFullscreen]=useState(false)
@@ -63,12 +65,17 @@ export function DomainCardFrame({
     <div className="ck-td-footer-right">{footerRight}</div>
    </footer>}
   </section>
-  {fullscreenEnabled&&<Modal open={fullscreen} title={title} closeLabel="关闭" onClose={()=>setFullscreen(false)}>
+  {fullscreenEnabled&&<Modal open={fullscreen} title={title} closeLabel="关闭" className="ck-td-fullscreen-modal" contentClassName="ck-td-fullscreen-modal-content" onClose={()=>setFullscreen(false)}>
    <div className="ck-td-fullscreen-body">
-    {headerActions&&<div className="ck-td-fullscreen-toolbar">{headerActions}</div>}
-    {children}
-    {pagination&&pagination.totalItems>0&&<TablePagination page={Math.max(0,pagination.page-1)} totalPages={pagination.totalPages} summary={`第 ${pagination.page}/${pagination.totalPages} 页 · 共 ${pagination.totalItems} 条`}
-     onPageChange={p=>pagination.onPageChange(p+1)}/>}
+    {(subtitle||headerActions)&&<div className="ck-td-fullscreen-toolbar">
+     {subtitle&&<small className="ck-td-muted">{subtitle}</small>}
+     {headerActions&&<div className="ck-td-fullscreen-toolbar-right">{headerActions}</div>}
+    </div>}
+    <div className="ck-td-fullscreen-scroll">{fullscreenChildren??children}</div>
+    {pagination&&pagination.totalItems>0&&<div className="ck-td-fullscreen-pagination">
+     <TablePagination page={Math.max(0,pagination.page-1)} totalPages={pagination.totalPages} summary={`第 ${pagination.page}/${pagination.totalPages} 页 · 共 ${pagination.totalItems} 条`}
+      onPageChange={p=>pagination.onPageChange(p+1)}/>
+    </div>}
    </div>
   </Modal>}
  </>

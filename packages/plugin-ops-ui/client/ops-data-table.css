@@ -1,0 +1,160 @@
+/* Unified OpsDataTable styles: single-line cells, overflow-aware sticky first column, sticky header. */
+.ck-ot-wrap {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  gap: 0;
+}
+
+.ck-ot-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  position: relative;
+}
+
+.ck-ot-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  text-align: left;
+}
+
+.ck-ot-table th,
+.ck-ot-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2, #e2e8f0);
+  vertical-align: middle;
+  white-space: nowrap;
+  background: transparent;
+}
+
+.ck-ot-table thead th {
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
+  color: var(--dsw-alias-label-secondary, #64748b);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.ck-ot-table tbody tr {
+  background: var(--dsw-alias-bg-layer-1, #fff);
+}
+
+.ck-ot-table tbody tr:last-child td,
+.ck-ot-table tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.ck-ot-table tbody tr.is-selected {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 7%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-table tbody tr.is-overlay {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 5%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-table tbody tr.is-runc-row {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 6%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-scroll[data-sticky-header="true"] .ck-ot-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.ck-ot-scroll[data-sticky-first="true"] .ck-ot-table :is(th, td):first-child:not(.ck-ot-empty) {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--dsw-alias-bg-layer-1, #fff);
+  border-right: 1px solid var(--dsw-alias-border-l2, #e2e8f0);
+}
+
+.ck-ot-scroll[data-sticky-first="true"] .ck-ot-table tbody tr.is-selected :is(th, td):first-child:not(.ck-ot-empty) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 7%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-scroll[data-sticky-first="true"] .ck-ot-table tbody tr.is-overlay :is(th, td):first-child:not(.ck-ot-empty) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 5%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-scroll[data-sticky-first="true"] .ck-ot-table tbody tr.is-runc-row :is(th, td):first-child:not(.ck-ot-empty) {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 6%, var(--dsw-alias-bg-layer-1, #fff));
+}
+
+.ck-ot-scroll[data-sticky-first="true"] .ck-ot-table thead th:first-child:not(.ck-ot-empty) {
+  z-index: 4;
+  background: var(--dsw-alias-bg-layer-2, #f8fafc);
+}
+
+.ck-ot-scroll[data-sticky-first="true"][data-scrolled-x="true"] .ck-ot-table :is(th, td):first-child:not(.ck-ot-empty) {
+  box-shadow: 6px 0 10px -6px color-mix(in srgb, #0f172a 18%, transparent);
+}
+
+.ck-ot-scroll.is-compact .ck-ot-table {
+  font-size: 11.5px;
+}
+
+.ck-ot-scroll.is-compact .ck-ot-table th,
+.ck-ot-scroll.is-compact .ck-ot-table td {
+  padding: 5px 8px;
+}
+
+.ck-ot-scroll.is-compact .ck-ot-table thead th {
+  font-size: 11px;
+}
+
+.ck-ot-align-center {
+  text-align: center !important;
+}
+
+.ck-ot-align-right {
+  text-align: right !important;
+}
+
+.ck-ot-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.ck-ot-wrap-cell {
+  white-space: normal !important;
+  overflow-wrap: break-word;
+}
+
+.ck-ot-cell-ellipsis {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ck-ot-empty {
+  padding: 14px 12px !important;
+  text-align: center !important;
+  color: var(--dsw-alias-label-secondary, #64748b);
+  font-size: 12px;
+}
+
+.ck-ot-pager {
+  width: 100%;
+  min-width: 0;
+}
+
+.ck-ot-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -15,3 +15,10 @@ it.each([
  expect(reply).toContain(hint)
  expect(reply).not.toContain('chat_worker_')
 })
+
+it('explains ops_context_budget_exceeded without internal codes',()=>{
+ const reply=safeFailureReply('ops_context_budget_exceeded')
+ expect(reply).toContain('上下文')
+ expect(reply).toContain('长度限制')
+ expect(reply).not.toContain('ops_context_budget_exceeded')
+})

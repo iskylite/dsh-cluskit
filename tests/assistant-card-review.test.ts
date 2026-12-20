@@ -211,7 +211,7 @@ vi.mock('../packages/plugin-ops-ui/node_modules/@deepseek-ai/dsh-client-ui-primi
   PermissionIconWorkspaceWriteRegular:'i',PermissionIconWorkspaceWriteMedium:'i',
   PermissionIconFullAccessRegular:'i',PermissionIconFullAccessMedium:'i',
   PermissionIconAutoReviewRegular:'i',PermissionIconAutoReviewMedium:'i',
-  IconSearchOutlineRegular:'i',Modal:'div',
+  IconSearchOutlineRegular:'i',IconFullscreenOutlineRegular:'i',Modal:'div',
   DisclosureRow:({title}:{title:string})=>createElement('span',null,title)}
 })
 async function renderer(){

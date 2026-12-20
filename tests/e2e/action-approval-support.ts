@@ -415,25 +415,21 @@ export async function exerciseActions(page:Page,context:BrowserContext,info:Test
    expect(audit(db=>Number(db.prepare('SELECT count(*) n FROM action_hold_usages WHERE operation_id=?').get(original.operationId)!.n))).toBe(1)
    expect(audit(db=>Number(db.prepare('SELECT count(*) n FROM action_hold_usage_settlements WHERE operation_id=?').get(original.operationId)!.n))).toBe(1)
    expect(audit(db=>Number(db.prepare('SELECT count(*) n FROM physical_holds WHERE released_at IS NULL').get()!.n))).toBe(1)
-   const runView=await rpc<RuntimeTaskView>('cluskit.ui/runtimeTask',{sessionId,taskId}),ready=runView.reports.find(item=>item.summary===report)!
-   const premature=await envelope('cluskit.ui/acceptRuntimeReport',{sessionId,taskId,reportId:ready.reportId,expectedRevision:runView.task.revision,expectedControlRevision:runView.task.controlRevision,requestKey:'must-not-accept-before-release'})
-   expect(premature.result?.ok).toBe(false);expect(JSON.stringify(premature)).toMatch(/runtime_action_reservation_unsettled/u)
    const resourceCard=actions.locator('section.cluskit-card-frame').filter({has:page.getByRole('heading',{name:'计划资源',exact:true})})
    await resourceCard.scrollIntoViewIfNeeded()
    await screenshot('actions-exit-with-resource-retained.png')
-   checks.push({phase,taskId,preview,lost,committed,sameCard,differentKey,settled,premature})
-   phase='explicit evidence-based owner release and native report acceptance'
+   checks.push({phase,taskId,preview,lost,committed,sameCard,differentKey,settled})
+   phase='explicit evidence-based owner release and direct task completion'
    await actions.getByRole('button',{name:'释放已验证资源',exact:true}).click()
    const release=page.getByRole('dialog',{name:'释放已验证资源',exact:true})
    await release.getByRole('button',{name:'释放已验证资源',exact:true}).click();await expect(release).toHaveCount(0)
    await expect.poll(async()=>(await taskState(taskId)).reservations[0]?.released).toBe(true)
    const releaseEvidence=audit(db=>JSON.parse(String(db.prepare('SELECT body_json FROM action_reservation_releases WHERE reservation_id=?').get(settled.reservations[0]!.reservationId)!.body_json)))
    expect(releaseEvidence.evidenceRefs).toEqual([...original.evidenceRefs].sort())
-   await page.getByTestId('cluskit-runtime-task').getByRole('button',{name:'验收这份报告',exact:true}).click()
+   await expect(page.getByTestId('cluskit-runtime-task').getByRole('button',{name:'验收这份报告',exact:true})).toHaveCount(0)
    await expect.poll(async()=>(await taskState(taskId)).tasks[0]!.status).toBe('completed')
    const beforeReload=calls.length
    await page.reload();await page.getByRole('button',{name:'运维助手',exact:true}).click();
-   await expect(page.getByText('「'+name+'」已验收该任务报告。',{exact:true})).toBeVisible()
    await expect(page.getByTestId('cluskit-todo-panel').getByRole('button',{name:'查看详情：'+name,exact:true})).toHaveCount(0)
    const restored=await taskState(taskId)
    expect(restored.tasks[0]!.status).toBe('completed')

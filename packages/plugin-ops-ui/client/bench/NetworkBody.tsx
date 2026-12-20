@@ -1,6 +1,7 @@
-import {useEffect,useId,useRef,useState} from 'react'
+import {useEffect,useId,useMemo,useRef,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import {MatrixHeatmapView,type HslSummaryMetrics,type MatrixDataSet} from './MatrixHeatmapView.tsx'
 import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
 import './bench-views.css'
@@ -60,6 +61,24 @@ export function NetworkBody({
  const [anchor,setAnchor]=useState(hslAnchors[0]??'')
  const effectiveAnchor=anchor&&hslAnchors.includes(anchor)?anchor:(hslAnchors[0]??'')
  const logBtn=<RawLogButton sources={rawLogs} title="网络基准原始日志（run.log）"/>
+ const osuCols=useMemo<OpsTableColumn<OsuRow>[]>(()=>[
+  {key:'test',header:'测项',mono:true,render:r=>r.test},
+  {key:'size',header:'Size',mono:true,render:r=>r.size},
+  {key:'latency',header:'延迟 (μs)',mono:true,render:r=>r.latencyUs??'—'},
+  {key:'bw',header:'带宽 (MB/s)',mono:true,render:r=>r.bwMBs??'—'},
+ ],[])
+ const osuCollCols=useMemo<OpsTableColumn<OsuRow>[]>(()=>[
+  {key:'test',header:'算子',mono:true,render:r=>r.test},
+  {key:'size',header:'Size',mono:true,render:r=>r.size},
+  {key:'latency',header:'延迟 (μs)',mono:true,render:r=>r.latencyUs??'—'},
+  {key:'bw',header:'带宽 (MB/s)',mono:true,render:r=>r.bwMBs??'—'},
+ ],[])
+ const ibCols=useMemo<OpsTableColumn<IbPerfRow>[]>(()=>[
+  {key:'tool',header:'工具',mono:true,render:r=>r.tool},
+  {key:'pair',header:'链路对端',mono:true,render:r=>r.pair},
+  {key:'bw',header:'带宽 (Gb/s)',mono:true,render:r=>r.bwGb.toFixed(1)},
+  {key:'status',header:'状态',render:r=><DshTag tone={r.status==='ok'?'success':'warning'}>{r.status==='ok'?'达标':'偏低'}</DshTag>},
+ ],[])
 
  return <div className="ck-bb-stack" data-testid="network-body">
   <SegmentedTabs size="sm" label="网络测试视图" value={tab} onChange={v=>{userPicked.current=true;setTab(v as typeof tab)}} items={[
@@ -70,33 +89,44 @@ export function NetworkBody({
   ]}/>
   {tab==='pt2pt'&&<>
    <DomainCardFrame title="OSU 点对点" headerActions={logBtn} testId="net-osu-pt2pt-card">
-    <table className="ck-db-table">
-     <thead><tr><th>测项</th><th>Size</th><th>延迟 (μs)</th><th>带宽 (MB/s)</th></tr></thead>
-     <tbody>{osuPt2Pt.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 OSU 点对点数据</td></tr>:osuPt2Pt.map((r,i)=><tr key={i}>
-      <td className="mono">{r.test}</td><td className="mono">{r.size}</td>
-      <td className="mono">{r.latencyUs??'—'}</td><td className="mono">{r.bwMBs??'—'}</td>
-     </tr>)}</tbody>
-    </table>
+    <OpsDataTable
+     columns={osuCols}
+     rows={osuPt2Pt}
+     getRowKey={(r,i)=>`${r.test}:${r.size}:${i}`}
+     tableClassName="ck-db-table"
+     emptyText="暂无 OSU 点对点数据"
+     compact
+     freezeFirstColumn="auto"
+     pageSize={10}
+     paginationAriaLabel="OSU 点对点分页"
+    />
    </DomainCardFrame>
    <DomainCardFrame title="IBPerf 吞吐" headerActions={logBtn} testId="net-ibperf-card">
-    <table className="ck-db-table">
-     <thead><tr><th>工具</th><th>链路对端</th><th>带宽 (Gb/s)</th><th>状态</th></tr></thead>
-     <tbody>{ibPerf.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 IBPerf 数据</td></tr>:ibPerf.map((r,i)=><tr key={i}>
-      <td className="mono">{r.tool}</td><td className="mono">{r.pair}</td>
-      <td className="mono">{r.bwGb.toFixed(1)}</td>
-      <td><DshTag tone={r.status==='ok'?'success':'warning'}>{r.status==='ok'?'达标':'偏低'}</DshTag></td>
-     </tr>)}</tbody>
-    </table>
+    <OpsDataTable
+     columns={ibCols}
+     rows={ibPerf}
+     getRowKey={(r,i)=>`${r.tool}:${r.pair}:${i}`}
+     tableClassName="ck-db-table"
+     emptyText="暂无 IBPerf 数据"
+     compact
+     freezeFirstColumn="auto"
+     pageSize={10}
+     paginationAriaLabel="IBPerf 分页"
+    />
    </DomainCardFrame>
   </>}
   {tab==='coll'&&<DomainCardFrame title="OSU 集合通信" headerActions={logBtn} testId="net-osu-coll-card">
-   <table className="ck-db-table">
-    <thead><tr><th>算子</th><th>Size</th><th>延迟 (μs)</th><th>带宽 (MB/s)</th></tr></thead>
-    <tbody>{osuColl.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无 OSU 集合通信数据</td></tr>:osuColl.map((r,i)=><tr key={i}>
-     <td className="mono">{r.test}</td><td className="mono">{r.size}</td>
-     <td className="mono">{r.latencyUs??'—'}</td><td className="mono">{r.bwMBs??'—'}</td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={osuCollCols}
+    rows={osuColl}
+    getRowKey={(r,i)=>`${r.test}:${r.size}:${i}`}
+    tableClassName="ck-db-table"
+    emptyText="暂无 OSU 集合通信数据"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+    paginationAriaLabel="OSU 集合分页"
+   />
   </DomainCardFrame>}
   {tab==='hsl'&&<MatrixHeatmapView mode="hsl" title="HSL 联机卡×卡热力图" matrices={hslMatrices}
    anchorOptions={hslAnchors} selectedAnchor={effectiveAnchor} onAnchorChange={setAnchor} hslSummary={hslSummary} headerActions={logBtn}/>}

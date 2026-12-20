@@ -86,7 +86,6 @@ export function taskStatusZh(status?: string | null, reason?: string | null, con
     case 'partial_completed':
       return { text: '部分完成', tone: 'amber' }
     case 'waiting_user':
-      if (reason === 'acceptance_required') return { text: '待验收', tone: 'amber' }
       if (reason === 'approval_required') return { text: '待审批确认', tone: 'amber' }
       if (reason === 'delivery_required') return { text: '待交付验收', tone: 'amber' }
       return { text: '待补充答复', tone: 'amber' }

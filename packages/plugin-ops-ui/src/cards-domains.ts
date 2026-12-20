@@ -40,7 +40,6 @@ const baseKinds={
 const extendedKinds={
  'intake.template_diff':{title:'创建 / 更新运维模板确认',brief:'所有字段已通过 Cluskit2-MCP 固定枚举校验；确认发布后才生成新版本并按需绑定目标，不写节点。',verbs:{save_draft:{global:true,writes:true},cancel:{global:true},publish_and_bind:{global:true,writes:true}}},
  'intake.ledger_field_diff':{title:'资产台账字段变更确认',brief:'仅更新本机资源台账并记审计日志，不修改远端设备；若后续实测冲突将标黄提示。',verbs:{confirm_apply:{global:true,writes:true},cancel:{global:true}}},
- 'cluskit.task.acceptance':{title:'任务结论验收确认',brief:'核对任务最终结论与实测证据后确认验收或驳回返工。',verbs:{accept_report:{global:true,writes:true},reject_report:{global:true,writes:true}}},
  'cluskit.task.proposal':{title:'跨领域联动任务提案',brief:'仅跨领域联动流程通过提案卡发起多节点 TaskFlow，用户确认后创建。',verbs:{confirm_proposal:{global:true,writes:true},cancel:{global:true}}},
 } as const
 // Keep the historical enumerable key surface stable while still exposing the two
@@ -86,7 +85,6 @@ export const proof=z.discriminatedUnion('action',[
   performanceBaseline:z.record(z.string(),z.json()).optional(),digest:SHA}),
  z.strictObject({action:z.literal('intake.ledger_field_diff'),objectRef:ID,displayName:z.string().max(253),
   rows:z.array(z.strictObject({field:ID,label:z.string().max(120),oldValue:z.string().max(4096),newValue:z.string().max(4096)})).min(1).max(50),reason:z.string().max(500).optional(),digest:SHA}),
- z.strictObject({action:z.literal('cluskit.task.acceptance'),taskId:ID,reportId:ID,summary:z.string().max(256*1024).optional(),digest:SHA}),
  z.strictObject({action:z.literal('cluskit.task.proposal'),proposalId:ID,taskId:ID.optional(),title:z.string().max(512),summary:z.string().max(16*1024).optional(),domains:z.array(z.string().max(64)).max(16).optional(),digest:SHA}),
 ])
 export type Proof=z.infer<typeof proof>
@@ -249,12 +247,6 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    const built=ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,session);return buildLedgerFieldDiffRows(tx,q.objectRef,q.patch)})
    if(!built.exists)throw Error('unknown_asset')
    return {action,objectRef:q.objectRef,displayName:built.displayName,rows:built.rows,...(q.reason?{reason:q.reason}:{}),digest:hash([action,q.objectRef,built.rows,q.reason??null])}
-  }
-  case 'cluskit.task.acceptance':{
-   fields(request,'taskId','reportId','summary')
-   const taskId=ID.parse(request.taskId),reportId=ID.parse(request.reportId)
-   const summary=typeof request.summary==='string'?request.summary.slice(0,256*1024):undefined
-   return {action,taskId,reportId,...(summary!==undefined?{summary}:{}),digest:hash([action,taskId,reportId,summary??null])}
   }
   case 'cluskit.task.proposal':{
    fields(request,'proposalId','taskId','title','summary','domains')
@@ -478,21 +470,6 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
     if(!same)out.state='expired'
     else out.actions=['confirm_apply','cancel']
    }catch{out.state='unavailable'}
-   break
-  }
-  case 'cluskit.task.acceptance':{
-   const task=scopeTask(ctx,session,p.taskId)
-   const {decision,reportHash}=ctx.cluskitDb.readTx(d=>{
-    const rep=d.prepare('SELECT body_hash FROM run_results WHERE result_id=?').get(p.reportId)
-    const hashVal=typeof rep?.body_hash==='string'?rep.body_hash:null
-    const dec=d.prepare(`SELECT decision FROM task_acceptances WHERE task_id=? AND task_revision=? AND (note=? OR (? IS NOT NULL AND verified_output_sha256=?)) ORDER BY rowid DESC LIMIT 1`).get(p.taskId,task.current_contract_revision!,'runtime report '+p.reportId,hashVal,hashVal)
-    return {decision:typeof dec?.decision==='string'?dec.decision:null,reportHash:hashVal}
-   })
-   out.subject={taskId:p.taskId,reportId:p.reportId}
-   out.facts={taskId:p.taskId,reportId:p.reportId,summary:p.summary??'',...(decision?{decision}:{}),...(reportHash?{reportSha256:reportHash}:{})}
-   if(task.status==='completed'||decision==='accepted'||decision==='rejected'){out.state='settled';out.actions=[]}
-   else if(task.status!=='waiting_user'||task.status_reason!=='acceptance_required'){out.state='expired';out.actions=[]}
-   else out.actions=['accept_report','reject_report']
    break
   }
   case 'cluskit.task.proposal':{
@@ -775,24 +752,6 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    const result=ctx.cluskitDb.writeTx(tx=>{assertAssistant(tx,session);return applyLedgerFieldPatchIn(tx,p.objectRef,patch,{reason:p.reason??'对话内确认修改资产台账字段',source:'conversation_card'})})
    if(!result.saved)throw Error('ledger_save_failed')
    return 'applied'
-  }
-  case 'cluskit.task.acceptance':{
-   const q=fields(payload??{},'reason')
-   const task=scopeTask(ctx,session,p.taskId)
-   const runtime=ctx.cluskitDb.runtime
-   if(!runtime)throw Error('task_runtime_unavailable')
-   if(verb==='accept_report'){
-    runtime.accept({sessionId:session,taskId:p.taskId,expectedRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),reportId:p.reportId,requestKey})
-    return 'approved'
-   }
-   if(verb==='reject_report'){
-    const binding=ctx.cluskitDb.readTx(d=>assertAssistantDisplayIn(d,session))
-    const report=ctx.cluskitDb.readTx(d=>d.prepare('SELECT body_hash FROM run_results WHERE result_id=?').get(p.reportId))
-    const reason=typeof q.reason==='string'&&q.reason.trim()?text(q.reason,2048):'用户驳回并要求返工'
-    runtime.rejectReport({sessionId:session,taskId:p.taskId,reportId:p.reportId,requestKey,expectedRevision:Number(task.revision),expectedControlRevision:Number(task.control_revision),expectedGeneration:generation,expectedBindingRevision:binding.revision,expectedReportSha256:String(report?.body_hash??''),reason})
-    return 'rejected'
-   }
-   throw Error('card_action_not_offered')
   }
   case 'cluskit.task.proposal':{
    fields(payload??{})

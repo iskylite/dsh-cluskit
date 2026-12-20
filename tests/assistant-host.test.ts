@@ -212,8 +212,6 @@ it('exposes runtime limits and task records only to the owner, keeps followups o
    turns:tx.prepare('SELECT count(*) n FROM task_turns WHERE task_id=?').get(taskId).n,
   }))
   expect(counts).toEqual({inputs:2,oldFollowups:0,turns:0})
-  await expect(h.send('acceptRuntimeReport',{sessionId:'assistant',taskId,expectedRevision:1,expectedControlRevision:1,reportId:'invented-ready',requestKey:'rpc-no-proof'},h.guest)).rejects.toThrow()
-  await expect(h.send('acceptRuntimeReport',{sessionId:'assistant',taskId,expectedRevision:1,expectedControlRevision:1,reportId:'invented-ready',requestKey:'rpc-no-proof'})).rejects.toThrow('runtime_acceptance_not_admissible')
   expect((await h.send('runtimeTask',{sessionId:'assistant',taskId})).task.status).toBe('active')
  }finally{await h.close()}
 })

@@ -122,7 +122,6 @@
   <rect x="1146" y="128" width="136" height="24" rx="12" fill="#FEE2E2" stroke="#FCA5A5"/><text x="1214" y="144" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#DC2626">待审批 · [✕][⋯]</text>
 
   <rect x="530" y="162" width="140" height="24" rx="12" fill="#EEF4FF" stroke="#60A5FA"/><text x="600" y="178" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#1D4ED8">待答复 · [✕][⋯]</text>
-  <rect x="682" y="162" width="140" height="24" rx="12" fill="#FEF3C7" stroke="#F59E0B"/><text x="752" y="178" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#92400E">待验收 · [✕][⋯]</text>
   <rect x="834" y="162" width="140" height="24" rx="12" fill="#FFF7ED" stroke="#FB923C"/><text x="904" y="178" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#C2410C">待核对 · [✕][⋯]</text>
   <rect x="986" y="162" width="148" height="24" rx="12" fill="#DCFCE7" stroke="#86EFAC"/><text x="1060" y="178" text-anchor="middle" class="sans" font-size="9.5" font-weight="600" fill="#15803D">已完成 · [⋯]</text>
   <rect x="1146" y="162" width="136" height="24" rx="12" fill="#F1F5F9" stroke="#CBD5E1"/><text x="1214" y="178" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">已取消 · [⋯]</text>
@@ -253,7 +252,7 @@
 
   <!-- 4. waiting_acceptance (clickable evidence receipts) -->
   <rect x="1344" y="644" width="888" height="202" rx="9" fill="#FFFBEB" stroke="#F59E0B"/>
-  <text x="1360" y="666" class="sans" font-size="11" font-weight="700" fill="#92400E">4. 待人工验收</text>
+  <text x="1360" y="666" class="sans" font-size="11" font-weight="700" fill="#15803D">4. 已完成（踩/赞反馈）</text>
   <rect x="1360" y="678" width="856" height="30" rx="6" fill="#FFFFFF" stroke="#FDE68A"/>
   <text x="1374" y="697" class="mono" font-size="9.5" fill="#0F1115">📄 p1c3-verify-report.json · 18/18 一致…</text>
   <text x="2202" y="697" text-anchor="end" class="sans" font-size="9" font-weight="700" fill="#1D4ED8">右侧查看 ›</text>

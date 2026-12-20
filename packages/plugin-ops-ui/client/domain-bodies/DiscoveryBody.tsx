@@ -1,6 +1,7 @@
 import {useId,useMemo,useState} from 'react'
 import {Button,SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import './domain-bodies.css'
 
 export interface DiscoveryCandidateRow {
@@ -67,6 +68,28 @@ export function DiscoveryBody({candidates,completed=false,onOpenNode}:DiscoveryB
   {key:'existing',label:'已在台账',count:counts.existing,cls:'is-neutral'},
  ]
 
+ const columns=useMemo<OpsTableColumn<DiscoveryCandidateRow>[]>(()=>[
+  {key:'name',header:'节点',render:r=>onOpenNode
+   ?<Button size="sm" variant="ghost" className="ck-db-link" onClick={()=>onOpenNode(r.id)}>{r.name}</Button>
+   :<strong>{r.name}</strong>},
+  {key:'ip',header:'管理地址',mono:true,render:r=>r.ip},
+  {key:'pod',header:'POD',render:r=>r.pod||'—'},
+  {key:'sn',header:'SN',mono:true,render:r=>r.sn||'—'},
+  {key:'mac',header:'MAC',mono:true,render:r=>r.mac||'—'},
+  {key:'bmcIp',header:'BMC',mono:true,render:r=>r.bmcIp||'—'},
+  {key:'status',header:'分类',render:r=><DshTag tone={statusMeta[r.status].tone}>{statusMeta[r.status].label}</DshTag>},
+ ],[onOpenNode])
+
+ const wideTable=<OpsDataTable
+  columns={columns}
+  rows={pageRows}
+  getRowKey={r=>r.id}
+  tableClassName="ck-db-table ck-db-table-wide"
+  emptyText="暂无匹配设备"
+  freezeFirstColumn="auto"
+  paginationMode="none"
+ />
+
  return <div className="ck-db-stack" data-testid="discovery-body">
   <div className="ck-db-kpi-grid" role="group" aria-label="发现分类统计">
    {kpis.map(k=><Button key={k.key} size="sm" variant={filter===k.key?'primary':'outline'}
@@ -90,25 +113,23 @@ export function DiscoveryBody({candidates,completed=false,onOpenNode}:DiscoveryB
    headerActions={<SegmentedTabs size="sm" label="展示模式" value={viewMode} onChange={v=>setViewMode(v as 'detail'|'summary')}
     items={[{id:`${uid}-tab-summary`,value:'summary',label:'摘要',panelId:`${uid}-panel-summary`},{id:`${uid}-tab-detail`,value:'detail',label:'详情',panelId:`${uid}-panel-detail`}]}/>}
    {...(viewMode==='detail'?{pagination:{page:safePage,totalPages,totalItems:filtered.length,pageSize:PAGE_SIZE,onPageChange:setPage}}:{})}
+   fullscreenChildren={viewMode==='detail'?wideTable:undefined}
    testId="discovery-candidates-card">
    {viewMode==='summary'
     ?<div className="ck-db-summary-text">
      扫描共识别 <strong>{counts.all}</strong> 台设备：可直接纳管 <strong>{counts.ready}</strong>、待人工核验 <strong>{counts.manual}</strong>、身份冲突 <strong>{counts.conflict}</strong>、已在台账 <strong>{counts.existing}</strong>。
      {filter!=='all'&&<Button size="sm" variant="ghost" onClick={()=>setFilter('all')}>清除筛选</Button>}
     </div>
-    :<table className="ck-db-table">
-     <thead><tr><th>节点 / IP</th><th>SN / MAC</th><th>分类</th></tr></thead>
-     <tbody>{pageRows.length===0?<tr><td colSpan={3} className="ck-db-empty">暂无匹配设备</td></tr>:pageRows.map(r=><tr key={r.id}>
-      <td>
-       <div className="ck-db-cell-main">
-        {onOpenNode?<Button size="sm" variant="ghost" className="ck-db-link" onClick={()=>onOpenNode(r.id)}>{r.name}</Button>:<strong>{r.name}</strong>}
-        <small className="mono ck-td-muted">{r.ip}{r.pod?` · ${r.pod}`:''}</small>
-       </div>
-      </td>
-      <td className="mono ck-db-small">{r.sn||'—'}{r.mac?<div className="ck-td-muted">{r.mac}</div>:null}</td>
-      <td><DshTag tone={statusMeta[r.status].tone}>{statusMeta[r.status].label}</DshTag></td>
-     </tr>)}</tbody>
-    </table>}
+    :<OpsDataTable
+     columns={columns}
+     rows={pageRows}
+     getRowKey={r=>r.id}
+     tableClassName="ck-db-table"
+     emptyText="暂无匹配设备"
+     compact
+     freezeFirstColumn="auto"
+     paginationMode="none"
+    />}
   </DomainCardFrame>
  </div>
 }

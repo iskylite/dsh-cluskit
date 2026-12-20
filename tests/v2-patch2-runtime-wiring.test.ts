@@ -314,8 +314,8 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
     expect(db.readTx(d => d.prepare("SELECT content FROM assistant_projection_outbox WHERE kind='reply'").all())).toHaveLength(0)
   })
 
-  it('Scenario B: cluskit.task.acceptance accept_report & reject_report persist task_acceptances and settle cardSnapshot', async () => {
-    const { db, runtime, inbox, identity } = setupCoreDb('assistant')
+  it('Scenario B: tasks complete directly on ready report without manual acceptance card, and legacy acceptance_required heals cleanly', async () => {
+    const { db, runtime, inbox } = setupCoreDb('assistant')
     const admitted = inbox.admit({
       sessionId: 'assistant',
       clientMessageId: 'msg-acc-1',
@@ -333,62 +333,20 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
       runtime.markIncluded(claim, del.messageId, 1)
     }
     const stored = runtime.storeResult(claim, 'res-1', { kind: 'ready', summary: '已完成排查，建议清理风道。', evidenceRefs: ['obs:1'] })
-    runtime.applyResult(stored.resultId)
-    db.writeTx(d => d.prepare("UPDATE tasks SET status='waiting_user', status_reason='acceptance_required' WHERE id=?").run(taskId))
-
-    const ctx = makeFakeCardCtx(db, runtime, identity)
-    const p = await makeProof(
-      ctx,
-      'assistant',
-      'cluskit.task.acceptance',
-      { taskId, reportId: stored.resultId, summary: '已完成排查，建议清理风道。' },
-      hash,
-    )
-    const openSnap = await cardSnapshot(ctx, 'assistant', p, 1, hash)
-    expect(openSnap.state).toBe('open')
-    expect(openSnap.actions).toEqual(['accept_report', 'reject_report'])
-
-    // Test reject_report first on a separate task
-    const admitted2 = inbox.admit({ sessionId: 'assistant', clientMessageId: 'msg-acc-2', content: '生成第二份报告' })
-    const taskId2 = inbox.commit({
-      sessionId: 'assistant',
-      requestKey: 'router:acc-2',
-      decisions: [{ inputId: admitted2.inputId, kind: 'accept', title: '报告 2', quote: '生成第二份报告' }],
-    }).results[0]!.taskId!
-    const claim2 = runtime.claimNext({ maxActive: 2 })!
-    for (const del of runtime.deliveries(claim2)) {
-      runtime.markDelivered(claim2, del.messageId, 1)
-      runtime.markIncluded(claim2, del.messageId, 1)
-    }
-    const stored2 = runtime.storeResult(claim2, 'res-2', { kind: 'ready', summary: '初版报告。', evidenceRefs: ['obs:2'] })
-    runtime.applyResult(stored2.resultId)
-    db.writeTx(d => d.prepare("UPDATE tasks SET status='waiting_user', status_reason='acceptance_required' WHERE id=?").run(taskId2))
-
-    const p2 = await makeProof(ctx, 'assistant', 'cluskit.task.acceptance', { taskId: taskId2, reportId: stored2.resultId, summary: '初版报告。' }, hash)
-    const snap2 = await cardSnapshot(ctx, 'assistant', p2, 1, hash)
-    const rejectRes = await actOnCard(ctx, 'assistant', p2, 'reject_report', { reason: '缺少风扇转速曲线' }, snap2, 'req-rej-2', 1)
-    expect(rejectRes).toBe('rejected')
-    expect(db.readTx(d => d.prepare('SELECT status, status_reason FROM tasks WHERE id=?').get(taskId2))).toMatchObject({
-      status: 'active',
-      status_reason: 'queued',
-    })
-    expect(db.readTx(d => d.prepare('SELECT decision, note FROM task_acceptances WHERE task_id=?').get(taskId2))).toMatchObject({
-      decision: 'rejected',
-      note: '缺少风扇转速曲线',
-    })
-    expect((await cardSnapshot(ctx, 'assistant', p2, 1, hash)).state).toBe('settled')
-
-    // Now accept_report on task 1
-    const acceptRes = await actOnCard(ctx, 'assistant', p, 'accept_report', {}, openSnap, 'req-acc-1', 1)
-    expect(acceptRes).toBe('approved')
+    expect(runtime.applyResult(stored.resultId).state).toBe('completed')
     expect(db.readTx(d => d.prepare('SELECT status, status_reason FROM tasks WHERE id=?').get(taskId))).toMatchObject({
       status: 'completed',
       status_reason: 'accepted',
     })
-    expect(db.readTx(d => d.prepare('SELECT decision FROM task_acceptances WHERE task_id=?').get(taskId))).toMatchObject({
-      decision: 'accepted',
+
+    // Legacy waiting_user/acceptance_required row heals to completed
+    db.writeTx(d => d.prepare("UPDATE tasks SET status='waiting_user', status_reason='acceptance_required' WHERE id=?").run(taskId))
+    const { reconcileGhostWaitingStateIn } = await import('@cluskit/plugin-ops-store')
+    expect(db.writeTx(d => reconcileGhostWaitingStateIn(d, taskId))).toBe(true)
+    expect(db.readTx(d => d.prepare('SELECT status, status_reason FROM tasks WHERE id=?').get(taskId))).toMatchObject({
+      status: 'completed',
+      status_reason: 'accepted',
     })
-    expect((await cardSnapshot(ctx, 'assistant', p, 1, hash)).state).toBe('settled')
   })
 
   it('Scenario C: cluskit.task.proposal confirm_proposal creates & enqueues real task; cancel marks proposal cancelled', async () => {

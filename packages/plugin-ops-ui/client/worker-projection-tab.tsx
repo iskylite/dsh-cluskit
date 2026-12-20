@@ -15,6 +15,7 @@ import type {TaskDisplayState,TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {DockBase,DockKind} from './dock-pages.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
+import {OpsMarkdown} from './ops-markdown.tsx'
 import {waitForProjection} from './model.ts'
 import {flowStatusZh,nodeStatusZh,taskStatusZh} from './plain-labels.ts'
 
@@ -136,7 +137,7 @@ export function WorkerHistoryReplay({
   <p className="cluskit-dock-info" role="status">历史回放 · 原生会话已结束（origin: side），以下为结构化执行记录。</p>
   {reports.map((r,i)=><section key={`rep-${i}`} className="cluskit-dock-box" data-testid="cluskit-wp-replay-report">
    <header><strong>报告 · {r.kind}</strong><small>{new Date(r.storedAt).toLocaleTimeString('zh-CN',{hour12:false})}</small></header>
-   <p className="cluskit-dock-summary">{r.summary}</p>
+   <div className="cluskit-dock-summary"><OpsMarkdown text={r.summary}/></div>
   </section>)}
   {items.length>0&&<section className="cluskit-dock-box" data-testid="cluskit-wp-replay-timeline">
    <header><strong>执行过程回放（{items.length}）</strong></header>

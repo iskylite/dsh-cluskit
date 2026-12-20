@@ -47,7 +47,7 @@ export const opsErrorCatalog={
  ops_physical_wire_unavailable:copy('模型未就绪或配置有误','当前所选模型尚未完成配置、缺少有效密钥，或相关服务尚未就绪。','请在「设置 → 模型」检查接口和密钥，再到「Cluskit 运维 → 模型策略」测试连通性。'),
  assistant_already_bound:copy('运维助手已绑定','另一个会话已关联为运维助手。','请打开已有助手，或检查会话绑定设置。'),
  assistant_event_conflict:copy('消息编号已被使用','相同消息编号对应的原文或任务引用不同；原输入与冲突记录已保留。','请核对原消息，不要用同一编号提交另一条内容。'),
- assistant_rebind_pending:copy('当前助手还有未完成的事项','仍有待处理消息、运行中任务、待答复问题或待验收报告，切换会话会失去处理入口。','请先结清或停止这些待办事项，再更换助手会话。'),
+ assistant_rebind_pending:copy('当前助手还有未完成的事项','仍有待处理消息、运行中任务或待答复问题，切换会话会失去处理入口。','请先结清或停止这些待办事项，再更换助手会话。'),
  assistant_stopped_input_requires_new_event:copy('原任务已停止','释放的旧输入不能自动恢复已停止任务或重新创建委托。','如需继续，请明确重新委托并提交一条新消息。'),
  invalid_assistant_input:copy('助手输入不符合要求','消息、编号、任务版本或附件引用不符合受理条件；单条原文最多 48 KiB。','请检查内容大小和任务引用后重新提交。'),
  assistant_binding_conflict:copy('助手展示已变化','这次操作使用的展示绑定版本已经过期。','请刷新当前助手，再按最新版本操作。'),

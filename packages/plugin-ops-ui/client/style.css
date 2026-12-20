@@ -125,7 +125,7 @@
 .cluskit-task-facts .cluskit-quiet { font-size: 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cluskit-children { display: grid; gap: 3px; padding: 4px 0 2px 10px; border-inline-start: 1px solid var(--dsw-alias-border-default, #e5e7eb); margin-inline-start: 6px; font-size: 11px; }
 .cluskit-children li { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-.cluskit-activity-tree > ul { display: grid; gap: 8px; }
+.cluskit-activity-tree > ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .cluskit-activity-tree > ul > li { padding-block: 5px; min-width: 0; }
 .cluskit-error { color: #bb3434; }
 .cluskit-recovery {

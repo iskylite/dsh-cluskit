@@ -8,7 +8,7 @@ export interface RouterContextScope {sessionId:string;epochId:string;batchId:str
 export type RouterReferenceKind='task'|'contract'|'report'|'question'|'trigger'|'thread'|'operation'|'object'|'projection'|'checkpoint'
 export interface RouterReadRef {kind:RouterReferenceKind;id:string;taskId?:string;depth?:number;viaSnapshotId?:string}
 export interface RouterContextReference extends RouterReadRef {depth:number;sha256:string;bytes:number;progress?:string;contractRevision?:number;controlRevision?:number;revision?:number}
-type TaskFilter='all'|'waiting_user'|'acceptance_required'
+type TaskFilter='all'|'waiting_user'
 export interface RouterSearchItem {taskId:string;title:string;status:string;contractRevision:number;controlRevision:number;ref:RouterContextReference}
 export interface RouterSearchResult {snapshotId:string;items:RouterSearchItem[];matchedBy:'id'|'title'|'filter';continuation?:boolean;nextCursor?:string}
 export interface RouterLink {relation:string;summary:string;ref:RouterContextReference}
@@ -70,7 +70,6 @@ function taskProgress(d:Sql,task:Row){
  if(task.status==='cancelled')return '已停止'
  if(task.control_intent==='pause')return '已暂停'
  if(task.status_reason==='queued')return '待处理'
- if(task.status_reason==='acceptance_required')return '待验收'
  if(task.status_reason==='approval_required')return '待审批'
  if(task.status_reason==='input_required'){
   const pending=d.prepare(`SELECT q.prompt FROM run_questions q JOIN run_wait_members w ON w.wait_id=q.wait_id JOIN run_wait_groups g ON g.group_id=w.group_id
@@ -164,12 +163,11 @@ function utf8End(buffer:Buffer,end:number){while(end>0&&end<buffer.length&&(buff
  * source writes do not invalidate a query; changed membership or a changed
  * continuation boundary does, including a previously empty result. */
 function searchPage(d:Sql,scope:RouterContextScope,query:string,after:number,limit:number,filter?:TaskFilter){
- const condition=filter==='acceptance_required'?" AND status='waiting_user' AND status_reason='acceptance_required'":
-  filter==='waiting_user'?" AND status='waiting_user'":''
+ const condition=filter==='waiting_user'?" AND status='waiting_user'":''
  const scoped='SELECT rowid AS cursor_rowid,* FROM tasks WHERE '+assistantObjectScopeSql('task','id')
  const exact=query&&after===0?d.prepare(scoped+' AND id=?').get(scope.sessionId,query):undefined
  if(exact){
-  const matched=filter==='acceptance_required'?exact.status==='waiting_user'&&exact.status_reason==='acceptance_required':filter!=='waiting_user'||exact.status==='waiting_user'
+  const matched=filter!=='waiting_user'||exact.status==='waiting_user'
   return {rows:matched?[exact]:[],matchedBy:'id' as const}
  }
  const escaped=query.replace(/[\\%_]/gu,character=>'\\'+character)
@@ -271,7 +269,7 @@ export class RouterContext {
   return this.searchIn(scope,q,'produce')
  }
  private searchIn(scope:RouterContextScope,q:{requestKey:string;query?:string;filter?:TaskFilter;cursor?:string;limit?:number},mode:'produce'|'refresh',inTx?:Sql):RouterSearchResult {
-  if(q.filter!==undefined&&!['all','waiting_user','acceptance_required'].includes(q.filter))fail('invalid_router_context_request')
+  if(q.filter!==undefined&&!['all','waiting_user'].includes(q.filter))fail('invalid_router_context_request')
   if(q.query===undefined?!q.filter:typeof q.query!=='string'||!q.query.trim()||Buffer.byteLength(q.query)>512)fail('invalid_router_context_request')
   const limit=positive(q.limit??16,1,16),query=q.query?.trim()??''
   const make=(d:Sql,id:string)=>{

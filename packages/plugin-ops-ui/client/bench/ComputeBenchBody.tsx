@@ -1,6 +1,7 @@
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
-import {useEffect,useId,useRef,useState} from 'react'
+import {useEffect,useId,useMemo,useRef,useState} from 'react'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
 import './bench-views.css'
 
@@ -66,6 +67,25 @@ export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}
  })()
 
  const maxMp=Math.max(1,...(hplMp?.progress.map(p=>p.gflops)??[1]))
+ const hplCols=useMemo<OpsTableColumn<HplRoundRow>[]>(()=>[
+  {key:'node',header:'节点',mono:true,render:r=>r.node},
+  {key:'round',header:'轮次',mono:true,render:r=>`R${r.round}`},
+  {key:'gflops',header:'算力',mono:true,render:r=>r.gflops.toFixed(1)},
+  {key:'residual',header:'残差文本',mono:true,render:r=>r.residualText},
+  {key:'passed',header:'结果',render:r=><DshTag tone={r.passed?'success':'danger'}>{r.passed?'通过':'异常'}</DshTag>},
+ ],[])
+ const streamCols=useMemo<OpsTableColumn<StreamOpRow>[]>(()=>[
+  {key:'operator',header:'算子',mono:true,render:s=>s.operator},
+  {key:'bw',header:'实测 (GB/s)',mono:true,render:s=>s.bwGBs.toFixed(1)},
+  {key:'baseline',header:'基线',mono:true,render:s=>s.baseline!==undefined?s.baseline.toFixed(1):'—'},
+  {key:'passed',header:'结果',render:s=><DshTag tone={s.passed?'success':'warning'}>{s.passed?'达标':'偏低'}</DshTag>},
+ ],[])
+ const gemmCols=useMemo<OpsTableColumn<GemmPrecisionRow>[]>(()=>[
+  {key:'precision',header:'精度',mono:true,render:g=>g.precision},
+  {key:'tflops',header:'实测 (TFLOPS)',mono:true,render:g=>g.tflops.toFixed(1)},
+  {key:'baseline',header:'基线',mono:true,render:g=>g.baseline!==undefined?g.baseline.toFixed(1):'—'},
+  {key:'passed',header:'结果',render:g=><DshTag tone={g.passed?'success':'warning'}>{g.passed?'达标':'偏低'}</DshTag>},
+ ],[])
 
  return <div className="ck-bb-stack" data-testid="compute-bench-body">
   <SegmentedTabs size="sm" label="算力基准视图" value={tab} onChange={v=>{userPicked.current=true;setTab(v as typeof tab)}} items={[
@@ -83,15 +103,16 @@ export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}
     {residualEqualWarning&&<div className="ck-bb-warn-box" role="alert">
      ⚠ 检测到多轮残差文本严格相等（可能存在缓存复用或参数未变化），建议查看原始日志核验。
     </div>}
-    <table className="ck-db-table">
-     <thead><tr><th>轮次 / 节点</th><th>算力</th><th>残差文本</th><th>结果</th></tr></thead>
-     <tbody>{hplSingle.rounds.map(r=><tr key={`${r.node}-${r.round}`}>
-      <td className="mono">R{r.round} · {r.node}</td>
-      <td className="mono">{r.gflops.toFixed(1)}</td>
-      <td className="mono ck-db-small">{r.residualText}</td>
-      <td><DshTag tone={r.passed?'success':'danger'}>{r.passed?'通过':'异常'}</DshTag></td>
-     </tr>)}</tbody>
-    </table>
+    <OpsDataTable
+     columns={hplCols}
+     rows={hplSingle.rounds}
+     getRowKey={r=>`${r.node}-${r.round}`}
+     tableClassName="ck-db-table"
+     compact
+     freezeFirstColumn="auto"
+     pageSize={10}
+     paginationAriaLabel="HPL 轮次分页"
+    />
    </>}
   </DomainCardFrame>}
   {tab==='mp'&&<DomainCardFrame title="联机 MP HPL 实时进度" subtitle={hplMp?.groupLabel} headerActions={logBtn} testId="compute-mp-card">
@@ -114,26 +135,26 @@ export function ComputeBenchBody({hplSingle,hplMp,streamOps,gemmRows,rawLogs=[]}
    </>}
   </DomainCardFrame>}
   {tab==='stream'&&<DomainCardFrame title="STREAM 内存带宽（5 算子）" headerActions={logBtn} testId="compute-stream-card">
-   {!streamOps?.length?<div className="ck-db-empty">暂无 STREAM 数据</div>:<table className="ck-db-table">
-    <thead><tr><th>算子</th><th>实测 (GB/s)</th><th>基线</th><th>结果</th></tr></thead>
-    <tbody>{streamOps.map(s=><tr key={s.operator}>
-     <td className="mono">{s.operator}</td>
-     <td className="mono">{s.bwGBs.toFixed(1)}</td>
-     <td className="mono ck-td-muted">{s.baseline!==undefined?s.baseline.toFixed(1):'—'}</td>
-     <td><DshTag tone={s.passed?'success':'warning'}>{s.passed?'达标':'偏低'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>}
+   {!streamOps?.length?<div className="ck-db-empty">暂无 STREAM 数据</div>:<OpsDataTable
+    columns={streamCols}
+    rows={streamOps}
+    getRowKey={s=>s.operator}
+    tableClassName="ck-db-table"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+   />}
   </DomainCardFrame>}
   {tab==='gemm'&&<DomainCardFrame title="GEMM 算力（7 精度）" headerActions={logBtn} testId="compute-gemm-card">
-   {!gemmRows?.length?<div className="ck-db-empty">暂无 GEMM 数据</div>:<table className="ck-db-table">
-    <thead><tr><th>精度</th><th>实测 (TFLOPS)</th><th>基线</th><th>结果</th></tr></thead>
-    <tbody>{gemmRows.map(g=><tr key={g.precision}>
-     <td className="mono">{g.precision}</td>
-     <td className="mono">{g.tflops.toFixed(1)}</td>
-     <td className="mono ck-td-muted">{g.baseline!==undefined?g.baseline.toFixed(1):'—'}</td>
-     <td><DshTag tone={g.passed?'success':'warning'}>{g.passed?'达标':'偏低'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>}
+   {!gemmRows?.length?<div className="ck-db-empty">暂无 GEMM 数据</div>:<OpsDataTable
+    columns={gemmCols}
+    rows={gemmRows}
+    getRowKey={g=>g.precision}
+    tableClassName="ck-db-table"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+   />}
   </DomainCardFrame>}
  </div>
 }

@@ -6,13 +6,13 @@ export interface TaskSummaryFact {taskId:string;title:string;taskKind:string;sta
 export interface TaskSummaryResult {query:string;fallback:boolean;rows:TaskSummaryFact[]}
 
 const statusLabels:Record<string,string>={active:'进行中',waiting_user:'等待处理',interrupted:'已中断',completed:'已完成',cancelled:'已停止'}
-const reasonLabels:Record<string,string>={accepted:'已接受',acceptance_required:'待验收',approval_required:'待审批',input_required:'等待答复',queued:'排队中',running:'执行中',run_failed:'执行失败',stream_stopped:'执行中断',waiting_dependencies:'等待依赖',reconciliation_required:'待核对',budget_exhausted:'超出读取上限',requirements_changed:'要求已更新',paused:'已暂停'}
-const completionLabels:Record<string,string>={auto_readonly:'只读自动完成',manual_acceptance:'人工验收'}
+const reasonLabels:Record<string,string>={accepted:'已完成',acceptance_required:'已完成',approval_required:'待审批',input_required:'等待答复',queued:'排队中',running:'执行中',run_failed:'执行失败',stream_stopped:'执行中断',waiting_dependencies:'等待依赖',reconciliation_required:'待核对',budget_exhausted:'超出读取上限',requirements_changed:'要求已更新',paused:'已暂停'}
+const completionLabels:Record<string,string>={auto_readonly:'自动完成'}
 export function taskSummariesIn(d:Sql,sessionId:string,query=''):TaskSummaryResult{
  assertAssistantDisplayIn(d,sessionId)
  const q=query.trim().slice(0,120)
  const select=`SELECT id,title,task_kind,status,status_reason,completion_policy,completed_by,updated_at,created_at FROM tasks WHERE ${assistantObjectScopeSql('task','id')}`
- const toFact=(r:Record<string,unknown>):TaskSummaryFact=>({taskId:String(r.id),title:String(r.title),taskKind:String(r.task_kind),status:String(r.status),statusReason:String(r.status_reason),completionPolicy:String(r.completion_policy??'manual_acceptance'),completedBy:typeof r.completed_by==='string'?r.completed_by:null,updatedAt:Number(r.updated_at),createdAt:Number(r.created_at)})
+ const toFact=(r:Record<string,unknown>):TaskSummaryFact=>({taskId:String(r.id),title:String(r.title),taskKind:String(r.task_kind),status:String(r.status),statusReason:String(r.status_reason),completionPolicy:String(r.completion_policy??'auto_readonly'),completedBy:typeof r.completed_by==='string'?r.completed_by:null,updatedAt:Number(r.updated_at),createdAt:Number(r.created_at)})
  let rows:TaskSummaryFact[]=[]
  let fallback=false
  if(q){
@@ -29,7 +29,7 @@ export function formatTaskSummaries(result:TaskSummaryResult){
  lines.push('| 任务 | 状态 | 完成方式 | 更新时间 | 最近情况 |','| --- | --- | --- | --- | --- |',...result.rows.map(r=>{
   const state=statusLabels[r.status]??r.status
   const reason=reasonLabels[r.statusReason]??r.statusReason
-  const completion=r.completedBy==='policy:readonly_auto'?'只读自动完成':completionLabels[r.completionPolicy]??r.completionPolicy
+  const completion=r.completedBy==='policy:readonly_auto'||r.completedBy==='policy:auto_complete'?'自动完成':completionLabels[r.completionPolicy]??'自动完成'
   const cell=(v:string)=>v.replace(/\|/gu,'／').replace(/[\r\n]+/gu,' ').slice(0,120)||'—'
   return `| ${cell(r.title)} | ${cell(state+(reason&&reason!==state?'（'+reason+'）':''))} | ${cell(completion)} | ${new Date(r.updatedAt).toISOString()} | ${cell(reason)} |`
  }))

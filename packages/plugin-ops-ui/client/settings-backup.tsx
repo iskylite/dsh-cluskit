@@ -3,6 +3,7 @@ import { ALL_RESET_SCOPES, type ArchivePreviewReceipt, type BackupReviewJob, typ
 import { Button, Checkbox, Modal, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { DshSelect } from './dsh-select.tsx'
 import { SettingsDisclosure, SettingsInput } from './settings-controls.tsx'
+import { OpsDataTable, type OpsTableColumn } from './ops-data-table.tsx'
 import './settings-backup.css'
 
 export type BackupSettingsCall = <T>(method: BackupSettingsMethod, request: object, signal?: AbortSignal) => Promise<T>
@@ -296,13 +297,13 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           <p>含 UModel、TaskFlow、模板、Skill 与记忆；自动脱敏，不导出明文凭据。在线热快照（SQLite VACUUM INTO），无需退出应用。</p>
         </div>
         <div className="cluskit-backup-hero-actions">
-          <Button size="sm" variant="outline" disabled={busy} data-testid="cluskit-backup-import-btn"
-            onClick={() => fileInputRef.current?.click()}>
-            导入备份恢复…
-          </Button>
           <Button size="sm" variant="primary" disabled={busy} data-testid="cluskit-backup-export-btn"
             onClick={() => void handleExportHot()}>
             立即导出备份…
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} data-testid="cluskit-backup-import-btn"
+            onClick={() => fileInputRef.current?.click()}>
+            导入备份恢复…
           </Button>
         </div>
       </div>
@@ -311,7 +312,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
         <div className="cluskit-backup-progress-track"><div className="cluskit-backup-progress-fill" style={{ width: `${exportProgress.pct}%` }} /></div>
       </div>}
       {lastExport && <div className="cluskit-backup-receipt" data-testid="cluskit-backup-receipt">
-        <span>✓ 已导出 <strong className="mono">{lastExport.filename}</strong>（{formatBytes(lastExport.sizeBytes)} · SHA256 ok）</span>
+        <span>已导出 <strong className="mono">{lastExport.filename}</strong>（{formatBytes(lastExport.sizeBytes)} · SHA256 ok）</span>
         <div className="cluskit-backup-receipt-actions">
           <Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(lastExport.path)}>复制路径</Button>
         </div>
@@ -333,19 +334,26 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
             onChange={enabled => void saveScheduleConfig({ ...scheduleConfig, enabled })} />
         </div>
       </div>
-      {snapshots.length > 0 && <table className="cluskit-backup-snap-table" data-testid="cluskit-backup-snapshots">
-        <thead><tr><th>快照文件</th><th>大小 / 校验</th><th style={{ textAlign: 'right' }}>操作</th></tr></thead>
-        <tbody>{snapshots.slice(0, 10).map(s => <tr key={s.name}>
-          <td className="mono">{s.name}</td>
-          <td className="mono">{formatBytes(s.sizeBytes)} · ✓</td>
-          <td>
+      {snapshots.length > 0 && <OpsDataTable
+        columns={[
+          { key: 'name', header: '快照文件', mono: true, render: s => s.name },
+          { key: 'size', header: '大小', mono: true, render: s => formatBytes(s.sizeBytes) },
+          { key: 'check', header: '校验', align: 'center', render: () => '✓' },
+          { key: 'actions', header: '操作', align: 'right', render: s => (
             <div className="cluskit-backup-snap-actions">
               <Button size="sm" variant="ghost" onClick={() => window.location.assign(`/cluskit/backup/export?snapshot=${encodeURIComponent(s.name)}`)}>下载</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void handleDeleteSnapshot(s.name)}>删除</Button>
             </div>
-          </td>
-        </tr>)}</tbody>
-      </table>}
+          ) },
+        ] satisfies OpsTableColumn<SnapshotItem>[]}
+        rows={snapshots}
+        getRowKey={s => s.name}
+        tableClassName="cluskit-backup-snap-table"
+        tableTestId="cluskit-backup-snapshots"
+        freezeFirstColumn="auto"
+        pageSize={10}
+        paginationAriaLabel="备份快照分页"
+      />}
     </section>
 
     {/* Card 3: Quarantine (only when quarantined) */}

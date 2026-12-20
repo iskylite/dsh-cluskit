@@ -23,7 +23,7 @@ const deferredLabels={
  unavailable:'未能处理，原文已保存。',
  budget:'内容或附件超出当前模型长度上限，原文已保存。请精简或拆分后再发。',
 }
-const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:'等待你验收，请查看任务详情',question:'等待你答复，请查看任务详情',
+const waitLabels={approval:'等待你确认，请查看任务详情',question:'等待你答复，请查看任务详情',
  time:'等待预定时间',dependency:'等待依赖任务',external_operation:'等待外部回执',resource:'等待资源',pending:'等待推进'}
 interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
@@ -446,7 +446,6 @@ export function RecoveryDetails(props:Source&{requests:AssistantRecoveryRequests
 
 const waitingShortLabels:Partial<Record<keyof typeof waitLabels,string>>={
  approval:'待确认',
- acceptance:'待验收',
  question:'等待你答复',
 }
 const noopStoreSubscribe=()=>()=>{}

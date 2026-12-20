@@ -2,6 +2,7 @@ import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react'
 import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,Modal,SegmentedControl,SegmentedTabs,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import './settings-templates.css'
 
 export type TemplatesCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
@@ -56,7 +57,6 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
  const [runcCatalog,setRuncCatalog]=useState<RuncCatalogCase[]>([])
  const [runcOpen,setRuncOpen]=useState(false),[runcLoading,setRuncLoading]=useState(false),[runcMessage,setRuncMessage]=useState('')
  const [runcPreflight,setRuncPreflight]=useState<Record<string,{busy?:boolean;ok?:boolean;text:string}>>({})
- const [expandAllConfig,setExpandAllConfig]=useState(false)
  const [showMetaEditor,setShowMetaEditor]=useState(false)
  const modeSwitchId=useId()
 
@@ -201,7 +201,6 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
  const linkedBaselineVersion=Number(defObj.configBaselineVersion??1)
  const linkedBaseline=bList.find(x=>x.specId===linkedBaselineSpecId&&x.version===linkedBaselineVersion)
  const linkedEntries=linkedBaseline?.definition.entries??[]
- const visibleConfigEntries=expandAllConfig?linkedEntries:linkedEntries.slice(0,5)
  const baselineEntryCount=(t:Template)=>bList.find(x=>x.specId===t.configBaselineSpecId&&x.version===t.configBaselineVersion)?.definition.entries.length??0
  const templateRuncCount=(t:Template)=>Array.isArray((t.performanceBaseline as AnyRecord|undefined)?.runcCases)?((t.performanceBaseline as AnyRecord).runcCases as unknown[]).length:0
  const notices=<>{error&&<p className="cluskit-tpl-alert" role="alert">{error}</p>}{note&&<p className="cluskit-tpl-status" role="status">{note}</p>}</>
@@ -230,7 +229,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
        <Button variant="outline"
         className={`cluskit-tpl-nav-card${selected?' is-selected':''}${isDraft?' is-draft':''}`}
         data-selected={selected?'true':'false'}
-        onClick={()=>{beginEditTemplate(t);setEditorTab('config');setExpandAllConfig(false)}}>
+        onClick={()=>{beginEditTemplate(t);setEditorTab('config')}}>
         <div className="cluskit-tpl-nav-top">
          <strong>{t.name}</strong>
          <span className={`cluskit-tpl-pill ${isDraft?'is-draft':t.isDefault?'is-default':'is-published'}`}>
@@ -304,27 +303,33 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
         {linkedBaseline?<Button size="sm" variant="outline" disabled={busy||quarantined} onClick={()=>beginEditBaseline(linkedBaseline)}>编辑关联配置基线</Button>:
          <Button size="sm" variant="outline" disabled={locked} onClick={beginNewBaseline}>+ 新建配置基线</Button>}
        </div>:<>
-        <div className="cluskit-tpl-table-scroll"><table className="cluskit-tpl-table" aria-label="Cluskit2 配置与固件基线">
-         <thead><tr><th>Cluskit2 真实配置项</th><th>生效动作</th><th>模板期望值（可编辑）</th><th>包路径（仅固件/驱动/软件包必填）</th><th className="cluskit-tpl-col-end">启用</th></tr></thead>
-         <tbody>{visibleConfigEntries.map((e,i)=>{
-          const instStr=String(e.instance??'')
-          const isParamOnly=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu.test(instStr)&&!/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(instStr)
-          const isPkg=!isParamOnly&&(/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(`${String(e.group??'')}.${instStr}`)||e.itemKind==='firmware'||e.itemKind==='driver'||e.itemKind==='package')
-          const pkgPath=typeof e.packagePath==='string'&&e.packagePath.trim()?e.packagePath.trim():''
-          return <tr key={i}>
-          <td><strong className="cluskit-tpl-item-title">{String(e.instance)}</strong><span className="cluskit-tpl-item-sub">{String(e.group??'')}</span></td>
-          <td><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag></td>
-          <td><span className="cluskit-tpl-want-pill">{typeof e.want==='string'?e.want:JSON.stringify(e.want??'')}</span></td>
-          <td>{isPkg?(pkgPath?<span className="cluskit-tpl-mono" title={pkgPath}>{pkgPath}</span>:<Tag tone="warning">缺包路径</Tag>):<span className="cluskit-tpl-item-sub">—（无需文件）</span>}</td>
-          <td className="cluskit-tpl-col-end"><Switch checked={e.enabled!==false} disabled label={'启用 '+String(e.instance)} onChange={()=>{}}/></td>
-         </tr>})}</tbody>
-        </table></div>
+        <OpsDataTable
+         columns={[
+          {key:'instance',header:'配置项',mono:true,render:e=><strong className="cluskit-tpl-item-title">{String(e.instance??'')}</strong>},
+          {key:'group',header:'配置域',render:e=><span className="cluskit-tpl-item-sub">{String(e.group??'—')}</span>},
+          {key:'action',header:'生效动作',render:e=><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag>},
+          {key:'want',header:'模板期望值',mono:true,render:e=><span className="cluskit-tpl-want-pill">{typeof e.want==='string'?e.want:JSON.stringify(e.want??'')}</span>},
+          {key:'pkg',header:'包路径',mono:true,maxWidth:220,render:e=>{
+           const instStr=String(e.instance??'')
+           const isParamOnly=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu.test(instStr)&&!/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(instStr)
+           const isPkg=!isParamOnly&&(/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(`${String(e.group??'')}.${instStr}`)||e.itemKind==='firmware'||e.itemKind==='driver'||e.itemKind==='package')
+           const pkgPath=typeof e.packagePath==='string'&&e.packagePath.trim()?e.packagePath.trim():''
+           return isPkg?(pkgPath?<span className="cluskit-tpl-mono" title={pkgPath}>{pkgPath}</span>:<Tag tone="warning">缺包路径</Tag>):<span className="cluskit-tpl-item-sub">—（无需文件）</span>
+          }},
+          {key:'enabled',header:'启用',align:'right',render:e=><Switch checked={e.enabled!==false} disabled label={'启用 '+String(e.instance??'')} onChange={()=>{}}/>},
+         ] satisfies OpsTableColumn<AnyRecord>[]}
+         rows={linkedEntries}
+         getRowKey={(e,i)=>`${String(e.group??'')}:${String(e.instance??'')}:${i}`}
+         scrollClassName="cluskit-tpl-table-scroll"
+         tableClassName="cluskit-tpl-table"
+         ariaLabel="Cluskit2 配置与固件基线"
+         freezeFirstColumn="auto"
+         pageSize={10}
+         paginationAriaLabel="模板配置项分页"
+        />
         <div className="cluskit-tpl-table-foot">
          <p>严格限定在 Cluskit2-MCP 声明的配置对象（bmc.yaml / base.yaml / global.yaml），不支持自定义脚本。</p>
          <div className="cluskit-tpl-table-foot-row">
-          {linkedEntries.length>5&&<Button size="sm" variant="ghost" className="cluskit-tpl-link" onClick={()=>setExpandAllConfig(v=>!v)}>
-           {expandAllConfig?<>收起至前 5 项 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>其余 {linkedEntries.length-5} 项已折叠 · 展开全部 {linkedEntries.length} 项 <IconChevronDownOutlineRegular size={12} aria-hidden/></>}
-          </Button>}
           {linkedBaseline&&<Button size="sm" variant="ghost" className="cluskit-tpl-link" disabled={busy||quarantined} onClick={()=>beginEditBaseline(linkedBaseline)}>编辑关联基线 <IconChevronRightOutlineRegular size={12} aria-hidden/></Button>}
          </div>
         </div>
@@ -336,38 +341,44 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
        <div className="cluskit-tpl-table-card-head">
         <h4>配套性能基准与 runc 容器算例（对齐 bench_list + runc_case_list 动态目录）</h4>
        </div>
-       <div className="cluskit-tpl-table-scroll"><table className="cluskit-tpl-table" aria-label="性能基准与 runc 算例">
-        <thead><tr><th>测项 / 算例名称</th><th>类型与口径</th><th>达标阈值（标杆/手工）</th><th className="cluskit-tpl-col-end">必测</th></tr></thead>
-        <tbody>
-         {coreBenchmarks.map(item=><tr key={item.name}>
-          <td><strong className="cluskit-tpl-mono">{item.name}</strong></td>
-          <td>{item.type}</td>
-          <td className="cluskit-tpl-mono-ok">{item.threshold}</td>
-          <td className="cluskit-tpl-col-end">必测</td>
-         </tr>)}
-         {tplRuncCases.map((row,index)=>{
-          const preflightState=row.caseId?runcPreflight[row.caseId]:undefined
-          return <tr key={row.caseId+':'+index} className="is-runc-row">
-           <td><strong className="cluskit-tpl-mono is-runc">{row.name||row.caseId}</strong><span className="cluskit-tpl-item-sub">{row.caseId}{row.image?' · '+row.image:''}{row.cards?' · '+row.cards+'×DCU':''}</span></td>
-           <td><Tag tone="info">{row.kind==='training'?'runc 训练算例':'runc 推理算例'}</Tag></td>
-           <td>
-            <div className="cluskit-tpl-thresholds">
-             <SettingsInput aria-label={(row.caseId||'runc')+' Tokens/s'} value={row.thresholds?.tokensPerSec??''} onChange={e=>updateRuncThreshold(index,'tokensPerSec',e.target.value)} placeholder="≥ 1,800 tok/s"/>
-             <SettingsInput aria-label={(row.caseId||'runc')+' TTFT'} value={row.thresholds?.ttftSec??''} onChange={e=>updateRuncThreshold(index,'ttftSec',e.target.value)} placeholder="TTFT ≤ 0.4s"/>
-            </div>
-            {preflightState&&<span className={preflightState.ok?'cluskit-tpl-preflight ok':'cluskit-tpl-preflight'}>{preflightState.text}</span>}
-           </td>
-           <td className="cluskit-tpl-col-end">
-            <div className="cluskit-tpl-runc-cell">
-             <Checkbox label={(row.caseId||'runc')+' 必测'} checked={row.required!==false} disabled={locked} onChange={next=>updateRuncCase(index,{required:next})}/>
-             <Button size="sm" variant="ghost" className="cluskit-tpl-link" disabled={locked||!!preflightState?.busy} onClick={()=>void preflightRunc(row)}>{preflightState?.busy?'预检中…':'预检'}</Button>
-             <Button size="sm" variant="ghost" className="cluskit-tpl-link is-muted" disabled={locked} onClick={()=>removeRuncCase(index)}>移除</Button>
-            </div>
-           </td>
-          </tr>
-         })}
-        </tbody>
-       </table></div>
+       <OpsDataTable
+        columns={[
+         {key:'name',header:'测项 / 算例',mono:true,render:r=>r.kind==='core'?<strong className="cluskit-tpl-mono">{r.item.name}</strong>:<strong className="cluskit-tpl-mono is-runc">{r.row.name||r.row.caseId}</strong>},
+         {key:'type',header:'类型与口径',render:r=>r.kind==='core'?r.item.type:<Tag tone="info">{r.row.kind==='training'?'runc 训练算例':'runc 推理算例'}</Tag>},
+         {key:'threshold',header:'达标阈值',render:r=>{
+          if(r.kind==='core')return <span className="cluskit-tpl-mono-ok">{r.item.threshold}</span>
+          const preflightState=r.row.caseId?runcPreflight[r.row.caseId]:undefined
+          return <>
+           <div className="cluskit-tpl-thresholds">
+            <SettingsInput aria-label={(r.row.caseId||'runc')+' Tokens/s'} value={r.row.thresholds?.tokensPerSec??''} onChange={e=>updateRuncThreshold(r.index,'tokensPerSec',e.target.value)} placeholder="≥ 1,800 tok/s"/>
+            <SettingsInput aria-label={(r.row.caseId||'runc')+' TTFT'} value={r.row.thresholds?.ttftSec??''} onChange={e=>updateRuncThreshold(r.index,'ttftSec',e.target.value)} placeholder="TTFT ≤ 0.4s"/>
+           </div>
+           {preflightState&&<span className={preflightState.ok?'cluskit-tpl-preflight ok':'cluskit-tpl-preflight'}>{preflightState.text}</span>}
+          </>
+         }},
+         {key:'required',header:'必测',align:'right',render:r=>{
+          if(r.kind==='core')return '必测'
+          const preflightState=r.row.caseId?runcPreflight[r.row.caseId]:undefined
+          return <div className="cluskit-tpl-runc-cell">
+           <Checkbox label={(r.row.caseId||'runc')+' 必测'} checked={r.row.required!==false} disabled={locked} onChange={next=>updateRuncCase(r.index,{required:next})}/>
+           <Button size="sm" variant="ghost" className="cluskit-tpl-link" disabled={locked||!!preflightState?.busy} onClick={()=>void preflightRunc(r.row)}>{preflightState?.busy?'预检中…':'预检'}</Button>
+           <Button size="sm" variant="ghost" className="cluskit-tpl-link is-muted" disabled={locked} onClick={()=>removeRuncCase(r.index)}>移除</Button>
+          </div>
+         }},
+        ] satisfies OpsTableColumn<{kind:'core';item:typeof coreBenchmarks[number]}|{kind:'runc';row:RuncCaseItem;index:number}>[]}
+        rows={[
+         ...coreBenchmarks.map(item=>({kind:'core' as const,item})),
+         ...tplRuncCases.map((row,index)=>({kind:'runc' as const,row,index})),
+        ]}
+        getRowKey={r=>r.kind==='core'?`core:${r.item.name}`:`runc:${r.row.caseId}:${r.index}`}
+        rowClassName={r=>r.kind==='runc'?'is-runc-row':undefined}
+        scrollClassName="cluskit-tpl-table-scroll"
+        tableClassName="cluskit-tpl-table"
+        ariaLabel="性能基准与 runc 算例"
+        freezeFirstColumn="auto"
+        pageSize={10}
+        paginationAriaLabel="性能基准与算例分页"
+       />
        <div className="cluskit-tpl-table-foot">
         <div className="cluskit-tpl-actions">
          <Button size="sm" variant="outline" className="cluskit-tpl-source-btn is-inline is-primary" disabled={locked||runcLoading} onClick={()=>void loadRuncCatalog()}>{runcLoading?'正在拉取…':'+ 从 runc_case_list 添加算例'}</Button>
@@ -465,15 +476,22 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
     <div className="cluskit-tpl-filters">
      {([['all','全部'],['changed','有变化'],['missing','未采到'],['blank','仅勾选空白与新增项']] as const).map(([v,l])=><Button key={v} size="sm" variant={stepFilter===v?'primary':'outline'} onClick={()=>{if(v==='blank')setSeeding(s=>s?{...s,diffs:(s.diffs??[]).map(d=>({...d,selected:d.change==='new'})),candidates:s.candidates.map(c=>{const x=(s.diffs??[]).find(d=>d.key===c.instance);return {...c,selected:!!x&&x.change==='new'}})}:s);setStepFilter(v)}}>{l}</Button>)}
     </div>
-    <div className="cluskit-tpl-table-scroll"><table className="cluskit-tpl-table">
-     <thead><tr><th>覆盖</th><th>基线字段 / 测项</th><th>当前草稿原值 → 本次采回/提取值</th><th>变化</th></tr></thead>
-     <tbody>{visibleDiffs.map(d=><tr key={d.key}>
-      <td><Checkbox label={'覆盖 '+d.instance} checked={d.selected} onChange={v=>toggleDiff(d.key,v)}/></td>
-      <td>{d.instance}</td>
-      <td>{d.current===null||d.current===undefined||d.current===''?'（空白）':String(d.current)} → {String(d.incoming)}</td>
-      <td>{d.change==='new'?'新增':d.change==='changed'?'有变化':d.change==='missing'?'未采到':'一致'}</td>
-     </tr>)}</tbody>
-    </table></div>
+    <OpsDataTable
+     columns={[
+      {key:'pick',header:'覆盖',align:'center',render:d=><Checkbox label={'覆盖 '+d.instance} checked={d.selected} onChange={v=>toggleDiff(d.key,v)}/>},
+      {key:'instance',header:'基线字段',mono:true,render:d=>d.instance},
+      {key:'current',header:'当前草稿值',mono:true,render:d=>d.current===null||d.current===undefined||d.current===''?'（空白）':String(d.current)},
+      {key:'incoming',header:'采回值',mono:true,render:d=>String(d.incoming)},
+      {key:'change',header:'变化',render:d=>d.change==='new'?'新增':d.change==='changed'?'有变化':d.change==='missing'?'未采到':'一致'},
+     ] satisfies OpsTableColumn<DraftDiff>[]}
+     rows={visibleDiffs}
+     getRowKey={d=>d.key}
+     scrollClassName="cluskit-tpl-table-scroll"
+     tableClassName="cluskit-tpl-table"
+     freezeFirstColumn="auto"
+     pageSize={10}
+     paginationAriaLabel="采回差异分页"
+    />
    </>}
    {wizard===3&&seeding&&<>
     <h4>向导 Step 3 · 填入编辑器草稿（而非跳过审查直接覆盖线上版）</h4>

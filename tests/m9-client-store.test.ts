@@ -88,7 +88,7 @@ it('M9 reconciled status copy distinguishes in-flight cancellation, paused remot
  expect(failureSummary('token: private')).not.toContain('private')
  expect(islandStatus(task({controlIntent:'pause',children:[child]}))).toBe('running')
  expect(taskLabel(task({status:'completed'})).text).toBe('已完成')
- expect(taskLabel(task({status:'completed',accepted:true})).text).toBe('已验收')
+ expect(taskLabel(task({status:'completed',accepted:true})).text).toBe('已完成')
  expect(taskLabel(task({controlIntent:'stop'})).text).toBe('正在停止')
  expect(childLabel(child)).toEqual({text:'远端运行中',tone:'blue'})
  expect(childLabel({...child,status:'ended'}).text).toBe('已结束')
@@ -144,10 +144,10 @@ it('M9 keeps a paused waiting task visible in the pending total without duplicat
  expect(taskLabel({...task,children:[{id:'op',label:'远端',kind:'operation',status:'remote_running'}]})).toEqual({
   text:'已暂停新工作 · 在途继续',tone:'amber'})
  expect(taskLabel({...task,controlIntent:'run',reason:'input_required',discoveryStage:'settled'}).text).toBe('已处理 · 待补充答复')
- expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待验收',tone:'amber'})
+ expect(taskLabel({...task,controlIntent:'run'})).toEqual({text:'待补充答复',tone:'amber'})
  expect(taskLabel({...task,status:'active',reason:'running'})).toEqual({text:'已暂停',tone:'amber'})
  expect(taskLabel({...task,status:'interrupted',reason:'reconciliation_required'})).toEqual({text:'待核对',tone:'amber'})
- expect(taskLabel({...task,status:'completed',accepted:true})).toEqual({text:'已验收',tone:'green'})
+ expect(taskLabel({...task,status:'completed',accepted:true})).toEqual({text:'已完成',tone:'green'})
  expect(taskLabel({...task,status:'cancelled'})).toEqual({text:'已取消',tone:'gray'})
 })
 

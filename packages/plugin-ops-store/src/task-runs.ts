@@ -32,28 +32,10 @@ interface OwnerReportRef {sessionId:string;taskId:string;expectedRevision:number
 interface ReworkRequest extends OwnerReportRef {expectedBindingRevision:number;expectedGeneration:number;expectedReportSha256:string;reason:string}
 const rejectionKind='runtime_report_reject_v1'
 export type CompletionPolicy='auto_readonly'|'manual_acceptance'
-const readonlyPolicyMarker=/(?:查询|查一下|查下|查看|看下|看一下|看看|检查|核对|巡检|诊断|排查|调查|分析|梳理|盘点|统计|列出|清单|目录|台账|状态|信息|详情|资料|摘要|汇总|概览|对比|比较|只读|阅读|审查|审阅|了解)/u
-const readonlyPolicyUnsafe=new RegExp([
- '(?:帮我|帮忙|请|麻烦|给我|开始|执行|发起|去)\\s*(?:发现|扫描|探查)',
- '(?:发现|扫描|探查)(?:一下|下|节点|资产|设备|主机|范围|计划|p\\d)',
- '(?<!已|目前|当前|已经)接入',
- '纳管|迁移|配置(?:更新|修改|变更|下发|应用|修复|生效|部署)|更新配置|修改配置|配置修改|下发|应用配置|配置到|写入|写文件|保存|设置|绑定|解绑|删除|移除|清理|清空|重装|重启|关机|开机|下电|上电|启动|停止|取消|执行|提交|部署|上线|下线|升级|降级|回滚|重置|修复|自愈|隔离|维护|压测(?!结果|记录|历史|报告)|压力测试|基准测试|跑分|交付|签收|验收|审批|批准|确认执行|安装|卸载|创建|新建|生成|改写|改动|更新|变更|修改|部分失败'
-].join('|'),'u')
-/** Explicit, conservative safety gate for policy-only completion. Anything
- * ambiguous (write, delivery, discovery, benchmark, partial failure, or a
- * non-general task) stays manual; the database default is manual too. */
-export function taskCompletionPolicy(input:{business?:BusinessIntent|null;title?:string;requirements?:string;taskKind?:string}):CompletionPolicy{
- if(input.taskKind&&input.taskKind!=='general')return 'manual_acceptance'
- const text=[input.title??'',input.requirements??''].join('\n').trim()
- if(!text)return 'manual_acceptance'
- if(readonlyPolicyUnsafe.test(text)||!/[\u4e00-\u9fffA-Za-z0-9]/u.test(text))return 'manual_acceptance'
- if(!readonlyPolicyMarker.test(text))return 'manual_acceptance'
- const business=input.business
- if(business){
-  if(!['query','investigate','summarize'].includes(business.intent))return 'manual_acceptance'
-  if(!['instant','investigation'].includes(business.workMode))return 'manual_acceptance'
-  if(['discovery','benchmark','delivery'].includes(business.domain))return 'manual_acceptance'
- }
+/** Tasks complete automatically once a Worker produces a valid ready report.
+ * Returns 'auto_readonly' to satisfy existing schema CHECK constraints without
+ * a destructive migration. */
+export function taskCompletionPolicy(_input:{business?:BusinessIntent|null;title?:string;requirements?:string;taskKind?:string}):CompletionPolicy{
  return 'auto_readonly'
 }
 const NON_EXECUTION_REPORT_RE=/(?:未调用远端|无法读取|未执行(?:远端|任何|工具)|未实际调用|无法直接读取|未进行远端探测|无法连接|尚未调用|没有可用.{0,12}(?:工具|MCP)|未能(?:获取|读取|查询)远端|not\s+executed|tool(?:s)?\s+unavailable)/iu
@@ -82,19 +64,6 @@ function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,n
  const needsRemote=REMOTE_VERIFICATION_INTENT_RE.test(text)||hasEnabledMcp
  if(!needsRemote)return undefined
  return hasEnabledMcp?'未检测到任何真实工具或 MCP 调用回执':'未提供真实远端或工具核查证据'
-}
-function autoAcceptBlockedIn(d:Sql,taskId:string,runId:string,report:WorkerReport,startedAt?:unknown,now?:number){
- if(report.partialFailure===true||/部分失败|部分未完成|partial[\s_-]?fail/iu.test(report.summary))return true
- if(!hasRealExecutionEvidenceIn(d,taskId,runId,startedAt,now??Date.now(),report)&&NON_EXECUTION_REPORT_RE.test(report.summary))return true
- if(d.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND effect_state IN ('prepared','dispatched','unknown')").get(taskId))return true
- if(d.prepare('SELECT 1 FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE o.task_id=? AND w.closed_at IS NULL').get(taskId))return true
- if(d.prepare('SELECT 1 FROM action_reservations r JOIN action_plans p ON p.plan_id=r.plan_id WHERE p.task_id=? AND NOT EXISTS(SELECT 1 FROM action_reservation_releases x WHERE x.reservation_id=r.reservation_id)').get(taskId))return true
- if(d.prepare("SELECT 1 FROM action_plans p JOIN action_plan_steps z ON z.plan_id=p.plan_id AND z.version=p.head_revision LEFT JOIN action_operation_links l ON l.step_execution_id=z.step_execution_id LEFT JOIN ops_operations o ON o.operation_id=l.operation_id WHERE p.task_id=? AND (o.operation_id IS NULL OR o.effect_state<>'completed') AND NOT EXISTS(SELECT 1 FROM action_reservations a JOIN action_reservation_releases r ON r.reservation_id=a.reservation_id WHERE a.plan_id=p.plan_id AND json_extract(r.body_json,'$.kind')='owner_handoff')").get(taskId))return true
- if(d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND run_id<>? AND state IN ('queued','running','result_pending','waiting') LIMIT 1").get(taskId,runId))return true
- if(d.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending'").get(taskId))return true
- if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return true
- if(d.prepare("SELECT 1 FROM assistant_input_ownership WHERE task_id=? AND mode='own' AND state NOT IN ('handled','released','handback')").get(taskId))return true
- return false
 }
 export interface RuntimeReportView {reportId:string;sha256:string;runId:string;kind:WorkerReport['kind'];summary:string;storedAt:number;appliedAt:number|null;staleReason:string|null}
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
@@ -718,10 +687,12 @@ export class TaskRuntime {
     })()
     if(discoveryPending){
      d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,r.task_id!)
+    }else if(more){
+     d.prepare("UPDATE tasks SET status='active',status_reason='queued',updated_at=? WHERE id=?").run(now,r.task_id!)
     }else{
-     const auto=!more&&t.completion_policy==='auto_readonly'&&!autoAcceptBlockedIn(d,String(r.task_id),String(r.run_id),report,r.created_at,now)
-     if(auto)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:readonly_auto',updated_at=? WHERE id=?").run(now,r.task_id!)
-     else d.prepare('UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=?').run(more?'active':'waiting_user',more?'queued':'acceptance_required',now,r.task_id!)
+     const hasCompletedBy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completed_by')
+     if(hasCompletedBy)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:auto_complete',updated_at=? WHERE id=?").run(now,r.task_id!)
+     else d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=?").run(now,r.task_id!)
     }
    }
   }
@@ -888,12 +859,12 @@ export class TaskRuntime {
    })
    if(!runId)throw Error('discovery_wait_not_current')
    const assignment=randomUUID(),result=randomUUID(),report=JSON.stringify({kind:'ready',
-    summary:'已核对 1 个目标，确认纳管 1 台。请验收本次发现报告。',evidenceRefs:[evidence,'admission-receipt:'+pin.proof]})
+    summary:'已核对 1 个目标，确认纳管 1 台。',evidenceRefs:[evidence,'admission-receipt:'+pin.proof]})
    d.prepare("INSERT INTO run_assignments VALUES(?,?,?,?,?,1,'ended',?,?)").run(assignment,runId,task,epoch,'host:discovery:'+runId,now,now)
    d.prepare(`INSERT INTO run_results SELECT ?,?,?,'ready',?,?,input_watermark,?,NULL,NULL FROM task_runs WHERE run_id=?`)
     .run(result,assignment,'host:discovery:'+pin.proof,report,runtimeHash(report),now,runId)
    const resultState=this.applyIn(d,result).state,source=currentTask(d,task)
-   if(resultState!=='completed'||source.status_reason!=='acceptance_required')throw Error('discovery_wait_not_current')
+   if(resultState!=='completed'||source.status!=='completed'||source.status_reason!=='accepted')throw Error('discovery_wait_not_current')
    return String(source.session_id)
   })
  }
@@ -936,7 +907,8 @@ export class TaskRuntime {
  })}
  private reviewableIn(d:Sql,q:OwnerReportRef){
    const t=currentTask(d,q.taskId),s=runtimeState(d),r=d.prepare('SELECT z.*,a.run_id,r.contract_revision,r.contract_hash,r.control_revision,r.generation FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id JOIN task_runs r ON r.run_id=a.run_id WHERE z.result_id=? AND r.task_id=?').get(q.reportId,q.taskId)
-   if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||(t.task_kind!=='general'&&t.status_reason!=='acceptance_required')||t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision||t.control_intent!=='run'||t.status!=='waiting_user'||!r||r.applied_at===null||r.stale_reason!==null||r.contract_revision!==t.current_contract_revision||r.control_revision!==t.control_revision||r.generation!==s.recovery_generation||s.recovery_quarantine!==0||(JSON.parse(String(r.body_json)) as WorkerReport).kind!=='ready')throw Error('runtime_acceptance_not_admissible')
+   const statusOk=(t.status==='waiting_user'&&t.status_reason==='acceptance_required')||(t.status==='completed'&&t.status_reason==='accepted')
+   if(!d.prepare('SELECT 1 FROM assistant_task_owners WHERE task_id=? AND assistant_id=?').get(t.id!,assertAssistantDisplayIn(d,q.sessionId).assistantId)||t.revision!==q.expectedRevision||t.control_revision!==q.expectedControlRevision||t.control_intent!=='run'||!statusOk||!r||r.applied_at===null||r.stale_reason!==null||r.contract_revision!==t.current_contract_revision||r.control_revision!==t.control_revision||r.generation!==s.recovery_generation||s.recovery_quarantine!==0||(JSON.parse(String(r.body_json)) as WorkerReport).kind!=='ready')throw Error('runtime_acceptance_not_admissible')
    // Recheck the exact bytes and the frozen contract at owner sign-off, not
    // just when the Worker finished: revision numbers alone do not prove either.
    const contract=d.prepare('SELECT content_digest,contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.contract_revision!)

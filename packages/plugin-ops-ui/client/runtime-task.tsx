@@ -1,6 +1,7 @@
 import {OpsMarkdown} from './ops-markdown.tsx'
+import {normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
 import {ScheduleObservation} from './schedule-observation.tsx'
-import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react'
+import {useLayoutEffect,useEffect,useId,useRef,useState,useSyncExternalStore,type ReactNode} from 'react'
 import {Button,Modal,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import type {RuntimeQuestion,RuntimeTaskView,RuntimeWaitView,TaskRuntime} from '@cluskit/plugin-ops-store'
 import {taskName,failureSummary,assistantOnly,type AssistantStore,type Snapshot} from './model.ts'
@@ -9,12 +10,11 @@ import {ConfirmAction,OpsDisclosure,OpsTextArea} from './ops-content-controls.ts
 import {ActionTaskPanel} from './action-task.tsx'
 import type {ActionTaskMethod} from './action-task-model.ts'
 import type {PublicStream,StreamSnapshot} from './assistant-live.ts'
+import {DualPromptCard} from './task-detail/DualPromptCard.tsx'
 import './biz-cards.css'
 
 function Fields({rows}:{rows:readonly [string,React.ReactNode][]}){return <dl className="cluskit-card-facts">{rows.map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
-type Review={identity:string;reason:string;error:string}
-type ReworkReceipt={taskId:string;reportId:string;successorRunId:string;state:'rework_queued';duplicate:boolean}
-type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'handbackAssistantInput'|'assistantStreams'
+type Method=ActionTaskMethod|'publishAssistantSchedule'|'disableAssistantSchedule'|'previewRuntimeChildWait'|'parkRuntimeChildWait'|'runtimeChildReconfirmation'|'reconfirmRuntimeChildWait'|'runtimeTask'|'answerRuntimeQuestion'|'wakeRuntime'|'handbackAssistantInput'|'assistantStreams'
 export type RuntimeCall=<T>(method:Method,request:object,signal?:AbortSignal)=>Promise<T>
 const runLabels:Record<string,string>={queued:'排队中',running:'执行中',waiting:'等待条件',result_pending:'结果待应用',completed:'本段已结束',failed:'未能处理',interrupted:'已暂停/等待处理',cancelled:'已停止'}
 function reason(error:unknown){
@@ -47,14 +47,15 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
   }catch(error){if(alive.current&&!signal?.aborted){setMessage(reason(error));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
- const firstLine=question.prompt.split(/\r?\n/u)[0]?.trim()||question.prompt.trim()
+ const normalizedPrompt=normalizeEscapedNewlines(question.prompt)
+ const firstLine=normalizedPrompt.split(/\r?\n/u)[0]?.trim()||normalizedPrompt.trim()
  const sentenceEnd=firstLine.search(/[。？！；]/u)
  const shortHeading=sentenceEnd>0&&sentenceEnd<=72?firstLine.slice(0,sentenceEnd+1):firstLine.length>72?firstLine.slice(0,72).replace(/[，、；：,\s（(]+$/u,'')+'…':firstLine
- const hasLongPrompt=question.prompt.length>120||question.prompt.includes('\n')
+ const hasLongPrompt=normalizedPrompt.length>120||normalizedPrompt.includes('\n')
  return <section className="cluskit-card-frame">
   <form className="cluskit-business-card cluskit-answer-focus-card" aria-labelledby={id+'-prompt'} method="post" aria-busy={busy} onSubmit={event=>{event.preventDefault();void submit()}}>
    <header className="cluskit-iq-head">
-    <h3 id={id+'-prompt'}>{hasLongPrompt?'待补充答复':question.prompt}</h3>
+    <h3 id={id+'-prompt'}>{hasLongPrompt?'待补充答复':normalizedPrompt}</h3>
     <Tag tone="warning">与主对话同步</Tag>
    </header>
    {hasLongPrompt&&<p className="cluskit-answer-summary">{shortHeading}</p>}
@@ -149,19 +150,50 @@ function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:s
  </div></section>
 }
 
-/** Only the open task and an explicitly selected child are read. The owner decides on an exact
- * question/report revision; free text in the general composer cannot accept it. */
-export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFocus=false,dispatchedPrompt}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall;compactFocus?:boolean;dispatchedPrompt?:string|undefined}){
- const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
+const EMPTY_SNAPSHOT:Snapshot={phase:'disconnected',current:null,data:null}
+const noopSubscribe=()=>()=>{}
+const emptySnapshot=()=>EMPTY_SNAPSHOT
+
+export interface RuntimeTaskController {
+ enabled:boolean
+ sessionId:string
+ taskId:string
+ store:AssistantStore|undefined
+ call:RuntimeCall
+ scope:Snapshot
+ view:RuntimeTaskView|null
+ error:boolean
+ busy:boolean
+ message:string
+ setMessage:(msg:string)=>void
+ confirmHandback:RuntimeTaskView['inputs'][number]|null
+ setConfirmHandback:(input:RuntimeTaskView['inputs'][number]|null)=>void
+ liveStreams:PublicStream[]
+ refresh:()=>void
+ disabled:boolean
+ questions:RuntimeQuestion[]
+ latest:RuntimeTaskView['runs'][number]|undefined
+ item:NonNullable<NonNullable<Snapshot['data']>['items']>[number]|undefined
+ reviewWait:RuntimeWaitView|undefined
+ ready:RuntimeTaskView['reports'][number]|undefined
+ currentFailure:RuntimeTaskView['reports'][number]|undefined
+ pastFailures:RuntimeTaskView['reports']
+ history:RuntimeTaskView['reports']
+ ownInputs:RuntimeTaskView['inputs']
+ returnInput:(input:RuntimeTaskView['inputs'][number])=>Promise<void>
+}
+
+export function useRuntimeTask({sessionId,taskId,store,call}:{sessionId:string;taskId:string;store:AssistantStore|undefined;call:RuntimeCall}):RuntimeTaskController{
+ const scope=useSyncExternalStore(store?.subscribe??noopSubscribe,store?.snapshot??emptySnapshot,store?.snapshot??emptySnapshot)
+ const enabled=Boolean(store&&sessionId&&taskId)
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
- const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
  const [returningInput,setReturningInput]=useState<string|null>(null)
  const [confirmHandback,setConfirmHandback]=useState<RuntimeTaskView['inputs'][number]|null>(null)
  const [liveStreams,setLiveStreams]=useState<PublicStream[]>([])
  const locked=useRef(false),requestKeys=useRef(new Map<string,string>()),alive=useRef(true)
  useEffect(()=>{alive.current=true;return ()=>{alive.current=false}},[])
- const refresh=()=>{setAttempt(value=>value+1);store.refresh()}
- const liveActive=view?.task.taskId===taskId&&(view.task.status==='active'||view.runs.some(r=>r.state==='running'||r.state==='result_pending'))
+ const refresh=()=>{setAttempt(value=>value+1);store?.refresh()}
+ const liveActive=enabled&&view?.task.taskId===taskId&&(view.task.status==='active'||view.runs.some(r=>r.state==='running'||r.state==='result_pending'))
  useEffect(()=>{
   if(!liveActive||!assistantOnly(scope)||scope.current!==sessionId||scope.phase!=='ready'||scope.data?.recovery.quarantined)return
   const control=new AbortController(),{signal}=control
@@ -191,102 +223,96 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
   return ()=>{control.abort();clearTimeout(timer);setLiveStreams([])}
  },[liveActive,sessionId,taskId,scope.phase,scope.current,scope.data?.recovery.quarantined,call])
  useEffect(()=>{
+  if(!enabled){setView(null);setError(false);return}
   const controller=new AbortController()
   void call<RuntimeTaskView>('runtimeTask',{sessionId,taskId,limit:20},controller.signal).then(result=>{
    if(!controller.signal.aborted){setView(result);setError(false)}
   },()=>{if(!controller.signal.aborted)setError(true)})
   return ()=>controller.abort()
- },[sessionId,taskId,scope.data,attempt,call])
+ },[enabled,sessionId,taskId,scope.data,attempt,call])
  useEffect(()=>{
   if(returningInput&&view?.inputs.some(input=>input.inputId===returningInput&&input.state==='handback')){
    setMessage('已交回主助手重新理解并分派。');setReturningInput(null)
   }
  },[returningInput,view])
- if(!view||view.task.taskId!==taskId)return error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:<p role="status">正在读取执行记录…</p>
+ const activeView=enabled&&view?.task.taskId===taskId?view:null
  const disabled=scope.phase==='disconnected'||scope.data?.recovery.quarantined===true
- const questions=view.questions.filter(question=>question.state==='pending')
- const latest=view.runs[0]
+ const questions=activeView?activeView.questions.filter(question=>question.state==='pending'):[]
+ const latest=activeView?.runs[0]
  // The server returns reports in append order. Neither Run timestamps nor
  // result clocks identify the current version after a clock correction.
- const reports=view.reports.filter(r=>r.kind!=='progress'&&r.appliedAt!==null&&r.staleReason===null)
+ const reports=activeView?activeView.reports.filter(r=>r.kind!=='progress'&&r.appliedAt!==null&&r.staleReason===null):[]
  const item=scope.data?.items?.find(task=>task.id===taskId)
- const childWaits=view.waits.filter(w=>w.kind==='dependency'&&w.state==='open'&&w.waitId.startsWith('child-result:'))
- const reviewWait=childWaits.length===1&&!questions.length&&view.budget.unknown===0&&!disabled&&!error&&scope.phase==='ready'&&
+ const childWaits=activeView?activeView.waits.filter(w=>w.kind==='dependency'&&w.state==='open'&&w.waitId.startsWith('child-result:')):[]
+ const reviewWait=activeView&&childWaits.length===1&&!questions.length&&activeView.budget.unknown===0&&!disabled&&!error&&scope.phase==='ready'&&
   !!scope.data?.assistantId&&Number.isSafeInteger(scope.data.bindingRevision)&&Number.isSafeInteger(scope.data.recovery.generation)&&
   scope.current===sessionId&&assistantOnly(scope)&&item?.status==='waiting_user'&&item.reason==='input_required'&&item.controlIntent==='run'&&
-  view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&item.controlRevision===view.task.controlRevision&&item.revision===view.task.revision&&
-  view.runs.some(r=>r.state==='interrupted')?childWaits[0]:undefined
- const ready=reports[0]?.kind==='ready'&&['waiting_user','completed'].includes(view.task.status)&&
-  !questions.length&&reports[0].reportId!==returned?.reportId?reports[0]:undefined
+  activeView.task.status==='waiting_user'&&activeView.task.controlIntent==='run'&&item.controlRevision===activeView.task.controlRevision&&item.revision===activeView.task.revision&&
+  activeView.runs.some(r=>r.state==='interrupted')?childWaits[0]:undefined
+ const ready=activeView&&reports[0]?.kind==='ready'&&['waiting_user','completed'].includes(activeView.task.status)&&
+  !questions.length?reports[0]:undefined
  const failures=reports.filter(r=>['failed','blocked','dropped'].includes(r.kind))
- const currentFailure=view.task.status==='interrupted'&&failures.find(r=>r.runId===latest?.runId&&r===reports[0])
+ const currentFailure=activeView?.task.status==='interrupted'?failures.find(r=>r.runId===latest?.runId&&r===reports[0]):undefined
  const pastFailures=failures.filter(r=>r!==currentFailure)
  const history=reports.filter(report=>report.kind==='ready'&&report!==ready)
- const reference=ready&&{sessionId,taskId,reportId:ready.reportId,expectedReportSha256:ready.sha256,
-  expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,
-  expectedGeneration:scope.data?.recovery.generation,expectedBindingRevision:scope.data?.bindingRevision}
- const identity=JSON.stringify(reference)
- const reviewable=!!reference&&assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!disabled&&!error&&
-  item?.revision===view.task.revision&&item.controlRevision===view.task.controlRevision&&item.status==='waiting_user'&&item.reason==='acceptance_required'&&item.accepted!==true&&
-  view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&item.controlIntent==='run'&&
-  Number.isSafeInteger(reference.expectedGeneration)&&Number.isSafeInteger(reference.expectedBindingRevision)&&/^[a-f0-9]{64}$/u.test(reference.expectedReportSha256)
- const currentReview=reviewable&&review?.identity===identity
- const instruction=review?.reason.trim()??''
- const oversized=new TextEncoder().encode(instruction).byteLength>2048
- const canReturn=currentReview&&!!instruction&&!instruction.includes('\0')&&!oversized
- const reject=async()=>{
-  if(!review||!reference||!canReturn||locked.current)return
-  const fingerprint=JSON.stringify(['reject',identity,instruction])
-  let requestKey=requestKeys.current.get(fingerprint)
-  if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
-  locked.current=true;setBusy(true);setMessage('')
-  try{
-   const result=await call<ReworkReceipt>('rejectRuntimeReport',{...reference,requestKey,reason:instruction})
-   if(result?.state!=='rework_queued'||result.taskId!==taskId||result.reportId!==reference.reportId||
-    typeof result.duplicate!=='boolean'||typeof result.successorRunId!=='string'||!result.successorRunId.trim())throw Error('invalid_rework_receipt')
-   if(alive.current){setReturned(result);setReview(null);refresh()}
-  }catch(caught){if(alive.current){setReview({...review,error:reason(caught)});refresh()}}
-  finally{locked.current=false;if(alive.current)setBusy(false)}
- }
- const ownInputs=view.inputs.filter(input=>input.mode==='own'&&(input.state==='handback'||(!['completed','cancelled'].includes(view.task.status)&&['assigned','delivered','included'].includes(input.state))))
+ const ownInputs=activeView?activeView.inputs.filter(input=>input.mode==='own'&&(input.state==='handback'||(!['completed','cancelled'].includes(activeView.task.status)&&['assigned','delivered','included'].includes(input.state)))):[]
  const returnInput=async(input:RuntimeTaskView['inputs'][number])=>{
-  if(locked.current||disabled||input.mode!=='own'||!['assigned','delivered','included'].includes(input.state))return
-  const fingerprint=JSON.stringify(['return-input',taskId,input.inputId,input.ownershipRevision,view.task.revision,view.task.controlRevision])
+  if(!activeView||locked.current||disabled||input.mode!=='own'||!['assigned','delivered','included'].includes(input.state))return
+  const fingerprint=JSON.stringify(['return-input',taskId,input.inputId,input.ownershipRevision,activeView.task.revision,activeView.task.controlRevision])
   let requestKey=requestKeys.current.get(fingerprint)
   if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
   locked.current=true;setBusy(true);setMessage('');setReturningInput(input.inputId)
   try{
-   await call('handbackAssistantInput',{sessionId,taskId,inputId:input.inputId,expectedRevision:view.task.revision,
-    expectedControlRevision:view.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理委托交回主助手重新分派。'})
+   await call('handbackAssistantInput',{sessionId,taskId,inputId:input.inputId,expectedRevision:activeView.task.revision,
+    expectedControlRevision:activeView.task.controlRevision,expectedOwnershipRevision:input.ownershipRevision,requestKey,reason:'用户在事项详情将这条未处理委托交回主助手重新分派。'})
    if(alive.current){setMessage('已交回主助手重新理解并分派。');refresh()}
   }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
  }
- const accept=async()=>{
-  if(!ready||locked.current||!reviewable||review)return
-  const fingerprint=JSON.stringify([taskId,ready.reportId,view.task.revision,view.task.controlRevision])
-  let requestKey=requestKeys.current.get(fingerprint)
-  if(!requestKey){requestKey=crypto.randomUUID();requestKeys.current.set(fingerprint,requestKey)}
-  locked.current=true;setBusy(true);setMessage('')
-  try{
-   await call('acceptRuntimeReport',{sessionId,taskId,reportId:ready.reportId,expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,requestKey})
-   if(alive.current){setMessage('已记录你的验收决定。');refresh()}
-  }catch(caught){if(alive.current){setMessage(reason(caught));refresh()}}
-  finally{locked.current=false;if(alive.current)setBusy(false)}
+ return {enabled,sessionId,taskId,store,call,scope,view:activeView,error,busy,message,setMessage,confirmHandback,setConfirmHandback,liveStreams,refresh,disabled,questions,latest,item,reviewWait,ready,currentFailure,pastFailures,history,ownInputs,returnInput}
+}
+
+function HandbackModal({runtime}:{runtime:RuntimeTaskController}){
+ const {confirmHandback,setConfirmHandback,busy,returnInput}=runtime
+ if(!confirmHandback)return null
+ return <Modal open tone="warning" title="确认重新分派此委托"
+  description="将把这条原始委托从当前任务交回主助手重新理解，可能会新建另一个任务；此操作不会切换当前页面。"
+  closeLabel="取消" onClose={()=>{if(!busy)setConfirmHandback(null)}}
+  footer={<><Button type="button" variant="outline" disabled={busy} onClick={()=>setConfirmHandback(null)}>取消</Button>
+   <Button type="button" variant="primary" disabled={busy} onClick={()=>{const target=confirmHandback;setConfirmHandback(null);void returnInput(target)}}>确认重新分派</Button></>}/>
+}
+
+function HandbackControl({input,runtime}:{input:RuntimeTaskView['inputs'][number];runtime:RuntimeTaskController}){
+ if(input.state==='handback')return <Tag tone="neutral">已交回主助手重判</Tag>
+ const disabled=runtime.disabled||runtime.busy||!runtime.view||['completed','cancelled'].includes(runtime.view.task.status)
+ return <Button type="button" variant="ghost" size="sm" className="cluskit-delegation-handback" title="将这条原始委托交回主助手重新理解并另行分派任务（不会切换当前页面）" disabled={disabled} onClick={()=>runtime.setConfirmHandback(input)}>重新分派此委托</Button>
+}
+
+export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTaskController;compactFocus?:boolean}){
+ const {enabled,sessionId,taskId,store,call,scope,view,error,busy,message,liveStreams,refresh,disabled,questions,latest,item,reviewWait,ready,currentFailure,pastFailures,history}=runtime
+ if(!enabled||!store)return null
+ if(!view){
+  return error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:null
  }
- return <section aria-label="任务执行" data-testid="cluskit-runtime-task">
-  {ready&&(!compactFocus||view.task.status!=='completed')&&<section className="cluskit-card-frame" aria-label={view.task.status==='completed'?'报告':'待验收报告'}><div className="cluskit-business-card" aria-busy={busy}>
+ const hasReport=Boolean(ready&&(!compactFocus||view.task.status!=='completed'))
+ const hasWaiting=Boolean(!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0)
+ const hasFailure=Boolean(!compactFocus&&currentFailure)
+ const hasPastFailures=pastFailures.length>0
+ const hasStreams=liveStreams.length>0
+ const hasReviewWait=Boolean(reviewWait)
+ const hasObservation=Boolean(view.observation)
+ const hasQuestions=questions.length>0
+ const hasInputHint=Boolean(view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus)
+ const hasHistory=Boolean(!compactFocus&&history.length>0)
+ const hasContent=hasReport||hasWaiting||hasFailure||hasPastFailures||hasStreams||hasReviewWait||hasObservation||hasQuestions||hasInputHint||hasHistory||Boolean(message)||error
+ return <section aria-label="任务执行" data-testid="cluskit-runtime-task" style={hasContent?undefined:{display:'contents'}}>
+  {hasReport&&ready&&<section className="cluskit-card-frame" aria-label="报告"><div className="cluskit-business-card" aria-busy={busy}>
    <div className="cluskit-dock-summary cluskit-card-scroll-body"><OpsMarkdown text={ready.summary}/></div>
-   {view.task.status==='waiting_user'&&view.task.controlIntent==='run'&&<footer>
-    <Button type="button" variant="outline" disabled={!reviewable||busy||!!review} onClick={()=>setReview({identity,reason:'',error:''})}>驳回返工</Button>
-    <Button type="button" variant="primary" disabled={!reviewable||busy||!!review} onClick={()=>void accept()}>{busy&&!review?'正在记录…':'验收这份报告'}</Button>
-   </footer>}
-   {!compactFocus&&view.task.status==='completed'&&item?.status==='completed'&&item.reason==='accepted'&&<p><Tag tone="success">已验收</Tag></p>}
    </div>
   </section>}
-  {!compactFocus&&latest&&view.waits.filter(wait=>wait.state==='open').length>0&&<p><Tag tone="neutral">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
-  {!compactFocus&&currentFailure&&<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>}
-  {pastFailures.length>0&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
+  {hasWaiting&&latest&&<p><Tag tone="neutral">{runLabels[latest.state]??latest.state}</Tag> · 等待中的条件尚未全部满足</p>}
+  {hasFailure&&currentFailure&&<p role="status" className="cluskit-task-failure"><Tag tone="danger">未能处理</Tag> {failureSummary(currentFailure.summary)}</p>}
+  {hasPastFailures&&<OpsDisclosure title={'历史未能处理记录（'+pastFailures.length+'）'}>
    {pastFailures.map(r=><p key={r.reportId}>{new Date(r.storedAt).toLocaleString()} · {failureSummary(r.summary)}</p>)}
   </OpsDisclosure>}
   {liveStreams.map(stream=><section key={stream.messageId} className="cluskit-card-frame" aria-label="实时执行输出" data-testid="cluskit-task-live-stream">
@@ -300,16 +326,64 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    sessionId={sessionId} view={view} wait={reviewWait} scope={scope} store={store} call={call} refresh={refresh}/>}
   {view.observation&&<ScheduleObservation key={JSON.stringify([sessionId,taskId,scope.data?.assistantId,scope.data?.bindingRevision,scope.data?.recovery.generation,
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
-  {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
-  {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
-  {ownInputs.length>0&&<section className="cluskit-delegation-card" aria-label={compactFocus?'委托分派操作':'原始委托内容'} aria-busy={busy}>
-   <ul className="cluskit-delegation-list">{ownInputs.map(input=><li key={input.inputId} className="cluskit-delegation-item">
+  {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{runtime.setMessage('答复已保存。');refresh()}}/>)}
+  {hasInputHint&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
+  {hasHistory&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
+   {history.map(report=><div key={report.reportId} className="cluskit-business-card">
+    <div className="cluskit-dock-summary"><OpsMarkdown text={report.summary}/></div><OpsDisclosure title="技术与审计详情（报告编号与校验值）"><Fields rows={[[ '报告编号',<code>{report.reportId}</code>],['SHA-256',<code>{report.sha256}</code>]]}/></OpsDisclosure>
+   </div>)}
+  </OpsDisclosure>}
+  {message&&<p role="status">{message}</p>}
+  {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
+  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+ </section>
+}
+
+export function RuntimeDelegationCard({runtime,userPrompt,workerPrompt,defaultOpen=false}:{runtime:RuntimeTaskController;userPrompt:string;workerPrompt?:string;defaultOpen?:boolean}){
+ const normalizedUser=userPrompt.trim()
+ const primaryMatch=runtime.ownInputs.find(input=>{
+  const trimmed=input.content.trim()
+  return trimmed===normalizedUser||(normalizedUser.length>=8&&(trimmed.startsWith(normalizedUser)||normalizedUser.startsWith(trimmed)))
+ })
+ const extraInputs=primaryMatch?runtime.ownInputs.filter(input=>input.inputId!==primaryMatch.inputId):runtime.ownInputs
+ return <>
+  <DualPromptCard
+   userPrompt={userPrompt}
+   {...(workerPrompt!==undefined?{workerPrompt}:{})}
+   defaultOpen={defaultOpen}
+   headerRight={primaryMatch?<HandbackControl input={primaryMatch} runtime={runtime}/>:undefined}
+   extraDelegations={extraInputs.length>0?<ul className="cluskit-delegation-list">{extraInputs.map(input=><li key={input.inputId} className="cluskit-delegation-item">
+    <div className="cluskit-delegation-row">
+     <div className="cluskit-delegation-head">
+      <span className="cluskit-delegation-label">补充委托</span>
+      <HandbackControl input={input} runtime={runtime}/>
+     </div>
+     <p className="cluskit-delegation-text" title={input.content}>{input.content}</p>
+    </div>
+   </li>)}</ul>:undefined}
+  />
+  <HandbackModal runtime={runtime}/>
+ </>
+}
+
+export function RuntimeTaskProgress({runtime,progress}:{runtime:RuntimeTaskController;progress?:((view:RuntimeTaskView)=>ReactNode)|undefined}){
+ if(!progress||!runtime.view||!assistantOnly(runtime.scope)||runtime.scope.current!==runtime.sessionId||runtime.scope.phase!=='ready'||runtime.error)return null
+ return <>{progress(runtime.view)}</>
+}
+
+/** Only the open task and an explicitly selected child are read. The owner decides on an exact
+ * question/report revision; free text in the general composer cannot accept it. */
+export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFocus=false,dispatchedPrompt}:{progress?:(view:RuntimeTaskView)=>ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall;compactFocus?:boolean;dispatchedPrompt?:string|undefined}){
+ const runtime=useRuntimeTask({sessionId,taskId,store,call})
+ if(!runtime.view)return runtime.error?<p role="status">执行记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={runtime.refresh}>重试</Button></p>:<p role="status">正在读取执行记录…</p>
+ return <>
+  <RuntimeTaskFocus runtime={runtime} compactFocus={compactFocus}/>
+  {runtime.ownInputs.length>0&&<section className="cluskit-delegation-card" aria-label={compactFocus?'委托分派操作':'原始委托内容'} aria-busy={runtime.busy}>
+   <ul className="cluskit-delegation-list">{runtime.ownInputs.map(input=><li key={input.inputId} className="cluskit-delegation-item">
     <div className="cluskit-delegation-row">
      <div className="cluskit-delegation-head">
       <span className="cluskit-delegation-label">{compactFocus?'委托分派':'原始委托'}</span>
-      {input.state==='handback'
-       ?<Tag tone="neutral">已交回主助手重判</Tag>
-       :<Button type="button" variant="ghost" size="sm" className="cluskit-delegation-handback" title="将这条原始委托交回主助手重新理解并另行分派任务（不会切换当前页面）" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>setConfirmHandback(input)}>重新分派此委托</Button>}
+      <HandbackControl input={input} runtime={runtime}/>
      </div>
      {!compactFocus&&<p className="cluskit-delegation-text" title={input.content}>{input.content}</p>}
     </div>
@@ -318,39 +392,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
     <pre className="ck-td-pre" data-testid="dispatched-worker-prompt">{dispatchedPrompt}</pre>
    </OpsDisclosure>}
   </section>}
-  {confirmHandback&&<Modal open tone="warning" title="确认重新分派此委托"
-   description="将把这条原始委托从当前任务交回主助手重新理解，可能会新建另一个任务；此操作不会切换当前页面。"
-   closeLabel="取消" onClose={()=>{if(!busy)setConfirmHandback(null)}}
-   footer={<><Button type="button" variant="outline" disabled={busy} onClick={()=>setConfirmHandback(null)}>取消</Button>
-    <Button type="button" variant="primary" disabled={busy} onClick={()=>{const target=confirmHandback;setConfirmHandback(null);void returnInput(target)}}>确认重新分派</Button></>}/>}
-  {review&&<Modal open title="驳回报告并返工" closeLabel="关闭" className="cluskit-business-modal" contentClassName="cluskit-business-modal-content" onClose={()=>{if(!busy)setReview(null)}}>
-   <form method="post" aria-busy={busy} className="cluskit-business-card" onSubmit={event=>{event.preventDefault();void reject()}}>
-    {currentReview&&ready?<>
-     <p>{item?taskName(item):view.task.title}</p>
-     <div className="cluskit-dock-summary cluskit-card-scroll-body"><OpsMarkdown text={ready.summary}/></div>
-     <OpsDisclosure title="技术与审计详情（修订、报告编号与校验值）">
-      <Fields rows={[[ '修订',String(view.task.revision)],['报告编号',<code>{ready.reportId}</code>],['SHA-256',<code>{ready.sha256}</code>]]}/>
-     </OpsDisclosure>
-     <p>保留原报告，安排一次只读返工。新报告需单独验收，不会自动发布或外发。</p>
-    </>:<p role="status">当前报告或授权已变化，请关闭后重新核对。</p>}
-    <p><label htmlFor={reasonId}>返工要求</label>
-     <OpsTextArea id={reasonId} rows={3} data-modal-autofocus required readOnly={busy||!currentReview}
-      value={review.reason} aria-invalid={oversized} onChange={event=>setReview({...review,reason:event.target.value,error:''})}/></p>
-    {oversized&&<p role="status">返工要求请控制在 2048 字节以内。</p>}
-    {review.error&&<p role="status">{review.error}</p>}
-    <footer><Button type="button" variant="outline" disabled={busy} onClick={()=>setReview(null)}>取消</Button>
-     <Button type="submit" variant="primary" disabled={!canReturn||busy}>{busy?'正在提交…':'确认返工'}</Button></footer>
-   </form>
-  </Modal>}
-  {returned&&returned.taskId===taskId&&<div className="cluskit-business-card"><p role="status">已驳回原报告，返工已入队。{returned.duplicate?'已核对原回执。':''}</p><OpsDisclosure title="技术与审计详情（报告与返工编号）"><Fields rows={[[ '原报告编号',<code>{returned.reportId}</code>],['返工编号',<code>{returned.successorRunId}</code>]]}/></OpsDisclosure></div>}
-  {!compactFocus&&history.length>0&&<OpsDisclosure title={'历史报告（'+history.length+'）'}>
-   {history.map(report=><div key={report.reportId} className="cluskit-business-card">
-    <p>{report.summary}</p><OpsDisclosure title="技术与审计详情（报告编号与校验值）"><Fields rows={[[ '报告编号',<code>{report.reportId}</code>],['SHA-256',<code>{report.sha256}</code>]]}/></OpsDisclosure>
-   </div>)}
-  </OpsDisclosure>}
-  {message&&<p role="status">{message}</p>}
-  {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
-  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
-  {assistantOnly(scope)&&scope.current===sessionId&&scope.phase==='ready'&&!error&&progress?.(view)}
- </section>
+  <HandbackModal runtime={runtime}/>
+  <RuntimeTaskProgress runtime={runtime} progress={progress}/>
+ </>
 }

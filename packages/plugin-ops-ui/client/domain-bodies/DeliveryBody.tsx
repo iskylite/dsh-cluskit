@@ -1,6 +1,7 @@
 import {useMemo,useState} from 'react'
 import {Button,Input,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import './domain-bodies.css'
 
 export interface DeliveryNodeRow {
@@ -58,6 +59,20 @@ export function DeliveryBody({nodes,artifacts,toolCalls}:DeliveryBodyProps){
  const totalPages=Math.max(1,Math.ceil(filtered.length/pageSize))
  const safePage=Math.min(page,totalPages)
 
+ const nodeCols=useMemo<OpsTableColumn<DeliveryNodeRow>[]>(()=>[
+  {key:'node',header:'节点',mono:true,render:n=><strong>{n.node}</strong>},
+  {key:'pod',header:'POD',render:n=>n.pod||'—'},
+  {key:'config',header:'配置覆盖',mono:true,render:n=>n.configCoverage},
+  {key:'bench',header:'压测覆盖',mono:true,render:n=>n.benchCoverage},
+  {key:'status',header:'状态',render:n=><DshTag tone={n.status==='passed'?'success':n.status==='blocked'?'danger':'warning'}>{n.status==='passed'?'通过':n.status==='blocked'?'阻塞':'待检'}</DshTag>},
+ ],[])
+ const toolCols=useMemo<OpsTableColumn<DeliveryToolCallRow>[]>(()=>[
+  {key:'tool',header:'工具',mono:true,render:t=>t.tool},
+  {key:'target',header:'目标',mono:true,render:t=>t.target},
+  {key:'duration',header:'耗时',mono:true,render:t=>t.duration},
+  {key:'status',header:'结果',render:t=><DshTag tone={t.status==='ok'?'success':'danger'}>{t.status==='ok'?'成功':'失败'}</DshTag>},
+ ],[])
+
  return <div className="ck-db-stack" data-testid="delivery-body">
   <DomainCardFrame
    title="交付节点清单"
@@ -73,14 +88,16 @@ export function DeliveryBody({nodes,artifacts,toolCalls}:DeliveryBodyProps){
      </Button>)}
     </div>
    </div>
-   <table className="ck-db-table">
-    <thead><tr><th>节点 / POD</th><th>配置/压测</th><th>状态</th></tr></thead>
-    <tbody>{filtered.length===0?<tr><td colSpan={3} className="ck-db-empty">无匹配节点</td></tr>:filtered.slice((safePage-1)*pageSize,safePage*pageSize).map(n=><tr key={n.id}>
-     <td><strong className="mono">{n.node}</strong><div className="ck-td-muted">{n.pod}</div></td>
-     <td className="mono ck-db-small">{n.configCoverage} · {n.benchCoverage}</td>
-     <td><DshTag tone={n.status==='passed'?'success':n.status==='blocked'?'danger':'warning'}>{n.status==='passed'?'通过':n.status==='blocked'?'阻塞':'待检'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={nodeCols}
+    rows={filtered.slice((safePage-1)*pageSize,safePage*pageSize)}
+    getRowKey={n=>n.id}
+    tableClassName="ck-db-table"
+    emptyText="无匹配节点"
+    compact
+    freezeFirstColumn="auto"
+    paginationMode="none"
+   />
   </DomainCardFrame>
   <DomainCardFrame title="交付产物清单" fullscreenEnabled={false} testId="delivery-artifacts-card">
    {artifacts.length===0?<div className="ck-db-empty">暂无交付产物</div>:artifacts.map(a=><div key={a.id} className="ck-db-kv-row">
@@ -92,14 +109,17 @@ export function DeliveryBody({nodes,artifacts,toolCalls}:DeliveryBodyProps){
    </div>)}
   </DomainCardFrame>
   <DomainCardFrame title="工具调用明细" fullscreenEnabled={false} testId="delivery-tools-card">
-   <table className="ck-db-table">
-    <thead><tr><th>工具</th><th>目标</th><th>耗时/结果</th></tr></thead>
-    <tbody>{toolCalls.length===0?<tr><td colSpan={3} className="ck-db-empty">暂无工具调用</td></tr>:toolCalls.map(t=><tr key={t.id}>
-     <td className="mono ck-db-small">{t.tool}</td>
-     <td className="mono ck-db-small">{t.target}</td>
-     <td><DshTag tone={t.status==='ok'?'success':'danger'}>{t.duration}</DshTag></td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={toolCols}
+    rows={toolCalls}
+    getRowKey={t=>t.id}
+    tableClassName="ck-db-table"
+    emptyText="暂无工具调用"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+    paginationAriaLabel="工具调用分页"
+   />
   </DomainCardFrame>
  </div>
 }

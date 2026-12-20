@@ -37,7 +37,7 @@ describe('V2 Patch 2 Phase 4 (AC92-AC93)', () => {
 
   it('AC92: plain-labels avoid generic 待确认 fallback', () => {
     expect(taskStatusZh('waiting_user', 'input_required').text).toBe('待补充答复')
-    expect(taskStatusZh('waiting_user', 'acceptance_required').text).toBe('待验收')
+    expect(taskStatusZh('waiting_user', 'approval_required').text).toBe('待审批确认')
     expect(flowStatusZh('waiting_user').text).toBe('待补充答复')
   })
 })

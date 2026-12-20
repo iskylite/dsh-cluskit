@@ -287,7 +287,7 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 
 为消除人为硬截断并对齐宿主内核（`@deepseek-ai/dsh*` `0.3.0-rc.2`）设计，已统一以下参数与机制：
 
-1. **输出 `maxTokens` 交由模型默认值与父子继承**：主助手、Router、Chat Worker、Task Worker 及 Subagent 均移除写死的 `maxTokens: 4096`，对齐 `dsh-llm` `prepareCall`（回退模型 `defaultMaxTokens`）与 `dsh-subagent`（子继承父）；`policy-output-reserve.ts` 上限由 `16_384` 对齐为 `65_536`，`worker-manifest.ts` 与 `router-manifest.ts` 的 `rawReserve` 回退采用 `Math.max(4096, Math.min(65_536, Math.floor(window * 0.25)))` 并保留安全夹逼。
+1. **输出 `maxTokens` 交由模型默认值与父子继承**：主助手、Router、Chat Worker、Task Worker 及 Subagent 均移除写死的 `maxTokens: 4096`，对齐 `dsh-llm` `prepareCall`（回退模型 `defaultMaxTokens`）与 `dsh-subagent`（子继承父）；`policy-output-reserve.ts` 上限由 `16_384` 对齐为 `65_536`，`worker-manifest.ts` 与 `router-manifest.ts` 的 `rawReserve` 回退采用 `Math.max(4096, Math.min(65_536, Math.floor(window * 0.25)))` 并保留安全夹逼；`streamAssistantChat` 同步对齐 DSH 原生可选 `maxTokens` 语义，将 `undefined` 与非正/非法 `maxTokens` 统一交由 `turnBudget(kind, declared, explicitMaxTokens ?? info.defaultMaxTokens)` 计算本地预留与 `envelopeProof`，且不修改发往模型的 `o.maxTokens`。
 2. **全 Agent 接入自动压缩**：
    - 主助手：`PrivateCompaction`（已有）；Router：`CheckpointCompaction`（已有）；
    - Task Worker：挂载隔离 `PrivateCompaction({ auto: false })` 并在 `agent/pre-step` 达到 `0.8` 阈值时主动触发；
@@ -328,6 +328,13 @@ Watchdog 采用 **「零成本活动探针初筛 + Watchdog Agent 智能确认�
 ### 13.4 增量验收点
 - **AC79**：将 Router 绑定到 `contextWindow: 1000000`、`maxTokens: 393216` 的模型时，单次 `estimated_tokens + output_reservation > 131072` 的请求正常准入记账并发送，不再触发 `router_budget_exhausted`；单批调用次数达到 `8` 次时仍触发防循环保护。
 - **AC80**：打开历史或新产生的路由失败步骤详情（含「路由提案 · 未产生有效提案」与「未能处理」），可见真实错误码、脱敏入参摘要与底层发送诊断；点击 **「AI 分析原因」** 可就地输出结构化根因分析或明确回退摘要。
+
+### 13.5 补充修复：Chat Worker `streamAssistantChat` 对齐 DSH 原生可选 `maxTokens`（AC81）
+- **问题现象**：`pi-ai` 路由（如 `magpie`）未显式配置 `maxTokens` 时，`dsh-llm` `prepareCall` 与 `dsh-llm-pi-ai` 保持 `req.maxTokens === undefined`；旧版 `streamAssistantChat` 对 `o.maxTokens` 执行强制 `pos(maxTokens)` 检查，直接抛出 `ops_context_budget_exceeded`，且 `assistant-chat-workers.ts` 的 `safeFailureReply` 未映射该错误码，导致 UI 仅显示「消息已保存，但未能生成完整回复。请重试。」。
+- **对齐方案**：
+  1. `packages/plugin-rsi-eval/src/context-manifest.ts` 的 `streamAssistantChat` 将非法或缺失的 `o.maxTokens`（非正安全整数 / `undefined`）统一视为 `undefined`，复用 `turnBudget(kind, declared, explicitMaxTokens ?? info.defaultMaxTokens)` 计算本地预算预留 `reserve` 与 `envelopeProof.maxTokens`，同时**不改写 `o.maxTokens`**（避免触发 `dsh-llm` 的 `callConfigEquals` 校验错误，也不强制截断上游响应）。
+  2. `packages/plugin-ops-ui/src/assistant-chat-workers.ts` 保持 `ctx.llm.prepareCall({ ...route }, signal)` 不变，并在 `safeFailureReply` 中显式映射 `ops_context_budget_exceeded` 为面向用户的上下文超限提示。
+- **AC81**：在 `pi-ai` 路由且 `o.maxTokens` 为 `undefined` 或非法值（`0` / `-1` / `NaN` / 小数）、`info.defaultMaxTokens` 未声明时，`streamAssistantChat` 正常放行且不改写 `o.maxTokens`（`envelopeProof.maxTokens` 按 `turnBudget` 推算为 `65536`）；有效显式 `o.maxTokens` 保留原值作为预留；超出窗口容量上限时仍抛出 `ops_context_budget_exceeded`，并由 `safeFailureReply` 映射为明确提示。
 
 
 ---

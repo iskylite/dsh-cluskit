@@ -125,7 +125,9 @@ it('rebinds an active task, question and Source through owner RPC without redisp
   h.setReady();await h.send('answerRuntimeQuestion',{sessionId:current,questionId:questions[0].questionId,expectedVersion:1,expectedRevision:1,expectedControlRevision:1,requestKey:'new-answer',answer:'原任务报告标题'})
   await h.ctx.cluskitUi.workers.whenIdle();await h.ctx.cluskitUi.admission.whenIdle()
   const completed=await h.send('runtimeTask',{sessionId:current,taskId}),ready=completed.reports.find((r:any)=>r.kind==='ready')
-  await h.send('acceptRuntimeReport',{sessionId:current,taskId,reportId:ready.reportId,expectedRevision:1,expectedControlRevision:1,requestKey:'new-accept'})
+  expect(ready).toBeTruthy()
+  expect(completed.task.status).toBe('completed')
+  await expect(h.send('acceptRuntimeReport',{sessionId:current,taskId,reportId:ready.reportId,expectedRevision:1,expectedControlRevision:1,requestKey:'new-accept'})).rejects.toThrow('no active Remote method exports this endpoint')
   expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT session_id,status FROM tasks WHERE id=?').get(taskId))).toEqual({session_id:'assistant',status:'completed'})
   expect(h.sent).toHaveLength(4)
  }finally{await h.close()}
@@ -212,7 +214,7 @@ it.each(['stop','pending input'])('stops a recovery batch after %s without repla
  }finally{await h.close()}
 })
 
-it('only the owner can reject an exact ready report and request one read-only rework through the native gateway',async()=>{
+it('auto-completes a ready report and no longer exports legacy accept/reject RPCs',async()=>{
  const h=await fixture()
  try{
   h.setReady()
@@ -222,37 +224,16 @@ it('only the owner can reject an exact ready report and request one read-only re
   await idle()
   const state=await h.send('state',{sessionId}),view=await h.send('runtimeTask',{sessionId,taskId}),ready=view.reports[0]
   expect(ready.kind).toBe('ready')
+  expect(view.task.status).toBe('completed')
   const q={sessionId,taskId,reportId:ready.reportId,expectedReportSha256:ready.sha256,expectedRevision:view.task.revision,
    expectedControlRevision:view.task.controlRevision,expectedBindingRevision:state.bindingRevision,expectedGeneration:state.recovery.generation,
    requestKey:'owner-reject',reason:'补齐每个节点的原件引用'}
-  await expect(h.send('rejectRuntimeReport',q,h.guest)).rejects.toThrow('access denied')
-  await expect(h.send('rejectRuntimeReport',{...q,expectedReportSha256:'f'.repeat(64)})).rejects.toThrow('runtime_report_changed')
-  await expect(h.send('rejectRuntimeReport',{...q,expectedGeneration:q.expectedGeneration+1})).rejects.toThrow('stale_recovery_generation')
-  await expect(h.send('rejectRuntimeReport',{...q,expectedBindingRevision:q.expectedBindingRevision+1})).rejects.toThrow('assistant_scope_denied')
-  await expect(h.send('rejectRuntimeReport',{...q,reason:' '})).rejects.toThrow('invalid_ops_ui_request')
-  const result=await h.send('rejectRuntimeReport',q)
-  expect(result).toMatchObject({state:'rework_queued',taskId,reportId:ready.reportId,duplicate:false})
-  await idle()
-  const after=await h.send('runtimeTask',{sessionId,taskId})
-  expect(after.task.status).toBe('waiting_user')
-  expect(after.runs).toHaveLength(2)
-  const [revised,original]=after.reports
-  expect(original.reportId).toBe(ready.reportId)
-  expect(revised.runId).toBe(result.successorRunId)
-  expect(revised.reportId).not.toBe(ready.reportId)
-  const delivery=h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT d.content,r.purpose FROM task_runs r JOIN run_assignments a ON a.run_id=r.run_id JOIN run_deliveries d ON d.assignment_id=a.assignment_id WHERE r.run_id=?').get(revised.runId))
-  expect(delivery.purpose).toBe('readonly_worker')
-  expect(JSON.parse(delivery.content)).toMatchObject({previousReport:{reportId:q.reportId},ownerRework:{reportId:q.reportId,reason:q.reason,reportSha256:q.expectedReportSha256}})
-  expect(JSON.stringify(h.sent.slice(2))).toContain(q.reason)
-  expect(await h.send('rejectRuntimeReport',q)).toEqual({...result,duplicate:true})
-  await expect(h.send('rejectRuntimeReport',{...q,reason:'改写驳回理由'})).rejects.toThrow('request_key_conflict')
-  await expect(h.send('rejectRuntimeReport',{...q,requestKey:'replay-old'})).rejects.toThrow('runtime_report_superseded')
+  await expect(h.send('rejectRuntimeReport',q,h.guest)).rejects.toThrow('no active Remote method exports this endpoint')
+  await expect(h.send('rejectRuntimeReport',q)).rejects.toThrow('no active Remote method exports this endpoint')
   const acceptance={sessionId,taskId,reportId:ready.reportId,expectedRevision:1,expectedControlRevision:1,requestKey:'sign-report'}
-  await expect(h.send('acceptRuntimeReport',acceptance)).rejects.toThrow('runtime_report_superseded')
-  await h.send('acceptRuntimeReport',{...acceptance,reportId:revised.reportId})
-  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT decision FROM task_acceptances WHERE task_id=? ORDER BY rowid').all(taskId))).toEqual([{decision:'rejected'},{decision:'accepted'}])
-  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT (SELECT count(*) FROM publications) outbound,(SELECT count(*) FROM ops_operations) effects,(SELECT count(*) FROM task_runs) runs').get())).toEqual({outbound:0,effects:0,runs:2})
-  expect(h.sent).toHaveLength(4)
+  await expect(h.send('acceptRuntimeReport',acceptance)).rejects.toThrow('no active Remote method exports this endpoint')
+  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT (SELECT count(*) FROM publications) outbound,(SELECT count(*) FROM ops_operations) effects,(SELECT count(*) FROM task_runs) runs').get())).toEqual({outbound:0,effects:0,runs:1})
+  expect(h.sent).toHaveLength(2)
  }finally{await h.close()}
 })
 

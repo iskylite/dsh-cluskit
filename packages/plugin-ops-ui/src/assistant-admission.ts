@@ -154,7 +154,7 @@ export function installAssistantAdmission(ctx:Context){
   // A waiting run is not necessarily waiting on the operator. Only expose
   // an actionable question from the still-open group of the current contract.
   const waiting=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,
-    CASE WHEN t.status_reason='approval_required' THEN 'approval' WHEN t.status_reason='acceptance_required' THEN 'acceptance'
+    CASE WHEN t.status_reason='approval_required' THEN 'approval'
      ELSE coalesce((SELECT CASE w.kind WHEN 'user_input' THEN 'question' ELSE w.kind END
       FROM task_runs r JOIN run_wait_groups g ON g.origin_run_id=r.run_id
       JOIN run_wait_members w ON w.group_id=g.group_id JOIN runtime_state s ON s.singleton=1

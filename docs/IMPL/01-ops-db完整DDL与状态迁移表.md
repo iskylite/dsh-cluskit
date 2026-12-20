@@ -89,7 +89,7 @@ INSERT OR IGNORE INTO task_reason_specs (code, description, migration_only) VALU
   ('waiting_dependencies', '等待前置依赖完成', 0),
   ('input_required', '等待用户补充输入', 0),
   ('delivery_required', '等待确认交付', 0),
-  ('acceptance_required', '等待最终验收', 0),
+  ('acceptance_required', '等待最终验收（已废弃，仅兼容旧库自动自愈）', 0),
   ('approval_required', '等待人工授权批准', 0),
   ('file_writing', '等待工作区原子写入', 0),
   ('reconciliation_required', '控制面失联待对账核实', 0),

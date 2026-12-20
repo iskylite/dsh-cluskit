@@ -372,7 +372,7 @@ function Filters({ value, options, onChange, panelId }: Props) {
         if (term !== (value.search ?? '')) onChange(optional(value, 'search', term || undefined))
       }}/>
     <Checkbox label="隐藏用量流水" checked={value.hideModelUsage !== false}
-      onChange={checked => onChange(optional(value, 'hideModelUsage', checked ? true : undefined))}/>
+      onChange={checked => onChange(optional(value, 'hideModelUsage', checked))}/>
     {(Object.keys(value).some(k => k !== 'hideModelUsage') || value.hideModelUsage === false || search) && <Button variant="ghost" size="sm" onClick={() => {
       setSearch(''); setPreset(undefined); onChange({ hideModelUsage: true })
     }}>重置筛选</Button>}

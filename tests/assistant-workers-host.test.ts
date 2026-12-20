@@ -137,7 +137,7 @@ it('consumes new accepted tasks in isolated real DSH Worker Sessions, waits with
   expect(Math.max(...h.slots)).toBe(1)
   for(const taskId of taskIds){
    const snapshot=runtime.snapshot('assistant',taskId)
-   expect(snapshot.task.status).toBe('waiting_user')
+   expect(snapshot.task.status).toBe('completed')
    expect(snapshot.runs).toHaveLength(2)
    expect(snapshot.runs.every((r:any)=>r.state==='completed')).toBe(true)
    const ready=snapshot.reports.find((r:any)=>r.kind==='ready')
@@ -195,7 +195,7 @@ it('delivers authenticated context in the actual native request and acknowledges
   expect(h.ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT count(*) n FROM assistant_input_ownership WHERE input_id=?').get(context.input_id).n)).toBe(0)
   expect(sources.subscriptions('assistant',taskId)[0]).toMatchObject({deliveredSequence:1,ackSequence:1})
   const view=h.ctx.cluskitDb.runtime.snapshot('assistant',taskId)
-  expect(view.task).toMatchObject({status:'waiting_user',revision:1,controlRevision:3})
+  expect(view.task).toMatchObject({status:'completed',revision:1,controlRevision:3})
   expect(view.inputs.some((i:any)=>i.mode==='context'&&i.state==='handled'&&i.ownershipRevision===0)).toBe(true)
   const ready=view.reports.find((r:any)=>r.kind==='ready')
   expect(h.ctx.cluskitDb.runtime.accept({sessionId:'assistant',taskId,reportId:ready.reportId,expectedRevision:1,expectedControlRevision:3,requestKey:'accept-context-report'})).toMatchObject({state:'completed'})

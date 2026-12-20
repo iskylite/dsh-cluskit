@@ -17,7 +17,13 @@
    - **S2 · 左文右钮单行省略 + Hover 全文**：同行左文右钮时，左侧文本必须单行溢出省略（`…`）+ Hover Tooltip 全文，不得挤压右侧按钮或换行错位。
    - **S3 · 纯 UI 与外置虚线标注分离**：原型框内严禁夹杂设计备注、`※/注：`；说明统一放在外置虚线标注区。
    - **S4 · 全分支/全状态显式落地**：弹窗、下拉菜单、参数/阈值编辑态、测试项变体均须画出真实 UI 线框。
-   - **S5 · 表格列宽自适应与卡片限高滚动**：卡片与表格高度随内容自适应至 `max-height: 260px` 启用内部滚动，严禁固定大空白框。
+   - **S5 · 统一表格规范（`OpsDataTable`）、单列单语义、动态首列冻结与分页**：
+     - 卡片与表格高度随内容自适应至 `max-height: 260px` 启用内部滚动，严禁固定大空白框。
+     - **统一组件**：全部业务表格一律复用通用组件 `OpsDataTable`（`packages/plugin-ops-ui/client/ops-data-table.tsx` + `ops-data-table.css`），严禁各处手写散装 `<table>` 与重复表格样式。
+     - **单列单语义**：严禁把多个独立字段拼进同一列（禁止 `状态 / 健康`、`带内 / 带外地址`、`节点 / IP`、`SN / MAC` 等混列）；单元格默认单行不挤压（`white-space: nowrap`），长文本列通过 `maxWidth` 做省略截断并提供 Hover `title` 全文。
+     - **自适应横向滚动与动态首列冻结**：表格采用 `width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0;`。通过 `ResizeObserver` + `scroll` 监听动态判断实际横向溢出（`scrollWidth > clientWidth`）：仅在超宽时激活首列冻结（`data-sticky-first="true"`）并允许其余列左右滚动，横向滚动后显示右侧阴影（`data-scrolled-x="true"`）；容器够宽时不冻结、不显示多余竖线或阴影。
+     - **统一分页**：默认内置 `TablePagination`（默认每页 `10` 条），总行数 `<= pageSize` 时自动隐藏分页条；严禁使用 `.slice(0, 10)` 等硬截断丢数据。
+     - **合规约束**：滚动与尺寸监听统一通过 `ref` + `useEffect` 命令式绑定，不在原生 HTML 元素上挂 JSX DOM 事件，所有交互控件统一复用 DSH 原生组件。
    - **S6 · 真实视口宽度、竖向排布与自然宽 Tab**：右栏 `420px` 多图/多表一律上下竖向排布；设置页插件内容区 `680px` 宽且顶部 `SegmentedTabs` 按内容自然宽度左对齐（等字号 `12px`、等内边距，严禁 `flex: 1 1 0%` 撑满）。
    - **S7 · 严格对齐 `Cluskit2-MCP` 真实实现**：
      - 保持已移除 `MMP`/`group_size` 与 `deterministic_only` 的架构约束；

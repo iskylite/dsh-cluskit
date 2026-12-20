@@ -48,44 +48,42 @@ describe('V2 Stage 1 task summaries',()=>{
  })
 })
 
-describe('V2 Stage 1 readonly completion policy',()=>{
- it('is explicit and conservative',()=>{
+describe('V2 Stage 1 auto completion policy',()=>{
+ it('always returns auto_readonly without task-level manual acceptance',()=>{
   expect(taskCompletionPolicy({title:'查询 p1c9 资产信息',requirements:'只读查询 p1c9 的资产信息'})).toBe('auto_readonly')
   expect(taskCompletionPolicy({business:{domain:'platform',intent:'investigate',workMode:'investigation'},title:'调查已接入的 MCP 能力',requirements:'看下目前接入的 MCP'})).toBe('auto_readonly')
-  expect(taskCompletionPolicy({title:'更新配置',requirements:'更新 p1c9 的配置'})).toBe('manual_acceptance')
-  expect(taskCompletionPolicy({title:'一次性资产发现 POD1',requirements:'发现 POD1 节点'})).toBe('manual_acceptance')
-  expect(taskCompletionPolicy({title:'交付报告',requirements:'交付本次压测报告'})).toBe('manual_acceptance')
-  expect(taskCompletionPolicy({title:'未知',requirements:'处理一下'})).toBe('manual_acceptance')
-  expect(taskCompletionPolicy({title:'查询资产',requirements:'查询 p1c9 并修改配置'})).toBe('manual_acceptance')
+  expect(taskCompletionPolicy({title:'更新配置',requirements:'更新 p1c9 的配置'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({title:'一次性资产发现 POD1',requirements:'发现 POD1 节点'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({title:'交付报告',requirements:'交付本次压测报告'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({title:'未知',requirements:'处理一下'})).toBe('auto_readonly')
+  expect(taskCompletionPolicy({title:'查询资产',requirements:'查询 p1c9 并修改配置'})).toBe('auto_readonly')
  })
- it('auto-completes a valid readonly ready report without acceptance rows or work mandates',()=>{
+ it('auto-completes a valid ready report without acceptance rows or work mandates',()=>{
   const f=fixture(),{taskId}=f.accept('只读查询 p1c9 的资产信息','查询 p1c9 资产信息')
   expect(f.db.readTx(d=>d.prepare('SELECT completion_policy FROM tasks WHERE id=?').get(taskId))).toEqual({completion_policy:'auto_readonly'})
   expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM work_mandates WHERE task_id=?').get(taskId)!.n)).toBe(0)
   const claim=f.runtime.claimNext()!;f.deliver(claim)
   const stored=f.runtime.storeResult(claim,randomUUID(),{kind:'ready',summary:'p1c9 只读资产信息如下'})
   expect(f.runtime.applyResult(stored.resultId).state).toBe('completed')
-  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason,completed_by FROM tasks WHERE id=?').get(taskId))).toEqual({status:'completed',status_reason:'accepted',completed_by:'policy:readonly_auto'})
+  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason,completed_by FROM tasks WHERE id=?').get(taskId))).toEqual({status:'completed',status_reason:'accepted',completed_by:'policy:auto_complete'})
   expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM task_acceptances WHERE task_id=?').get(taskId)!.n)).toBe(0)
   expect(f.runtime.snapshot('assistant',taskId).task.status).toBe('completed')
-  expect(()=>f.runtime.accept({sessionId:'assistant',taskId,expectedRevision:1,expectedControlRevision:1,reportId:stored.resultId,requestKey:'auto-accept'})).toThrow('runtime_acceptance_not_admissible')
   const summaries=f.db.readTx(d=>taskSummariesIn(d,'assistant','p1c9'))
-  expect(summaries.rows[0]).toMatchObject({taskId,status:'completed',completedBy:'policy:readonly_auto'})
-  expect(formatTaskSummaries(summaries)).toContain('只读自动完成')
+  expect(summaries.rows[0]).toMatchObject({taskId,status:'completed',completedBy:'policy:auto_complete'})
+  expect(formatTaskSummaries(summaries)).toContain('自动完成')
  })
- it('keeps write tasks, delivery and partial failure in manual acceptance',()=>{
+ it('completes write tasks and partial failure directly without blocking on manual acceptance',()=>{
   const f=fixture(),manual=f.accept('更新 p1c9 的配置','更新配置')
-  expect(f.db.readTx(d=>d.prepare('SELECT completion_policy FROM tasks WHERE id=?').get(manual.taskId))).toEqual({completion_policy:'manual_acceptance'})
+  expect(f.db.readTx(d=>d.prepare('SELECT completion_policy FROM tasks WHERE id=?').get(manual.taskId))).toEqual({completion_policy:'auto_readonly'})
   expect(f.db.readTx(d=>d.prepare('SELECT count(*) n FROM work_mandates WHERE task_id=?').get(manual.taskId)!.n)).toBe(0)
   const claim=f.runtime.claimNext()!,ready=(claim:any)=>{f.deliver(claim);return f.runtime.storeResult(claim,randomUUID(),{kind:'ready',summary:'变更已完成'})}
   const stored=ready(claim);f.runtime.applyResult(stored.resultId)
-  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(manual.taskId))).toEqual({status:'waiting_user',status_reason:'acceptance_required'})
-  expect(f.runtime.accept({sessionId:'assistant',taskId:manual.taskId,expectedRevision:1,expectedControlRevision:1,reportId:stored.resultId,requestKey:'manual-accept'})).toMatchObject({state:'completed'})
+  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(manual.taskId))).toEqual({status:'completed',status_reason:'accepted'})
   const f2=fixture(),readonly=f2.accept('只读查询 p1c9 的资产信息','查询 p1c9 资产信息')
   const c2=f2.runtime.claimNext()!;f2.deliver(c2)
   const partial=f2.runtime.storeResult(c2,randomUUID(),{kind:'ready',summary:'部分失败',partialFailure:true})
   f2.runtime.applyResult(partial.resultId)
-  expect(f2.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(readonly.taskId))).toEqual({status:'waiting_user',status_reason:'acceptance_required'})
+  expect(f2.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(readonly.taskId))).toEqual({status:'completed',status_reason:'accepted'})
  })
 })
 

@@ -5,6 +5,8 @@ import type {TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {TaskChild,TaskItem} from '../src/contract.ts'
 import {taskName,failedTask,failureSummary,childLabel,taskLabel} from './model.ts'
 import {compactRef,flowStatusZh,nodeStatusZh,patternZh} from './plain-labels.ts'
+import {OpsMarkdown} from './ops-markdown.tsx'
+import {normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
 import './assistant-activities.css'
 
 // Keep the ledger ordinal visible even when a narrow panel elides the title.
@@ -36,7 +38,7 @@ function ExecutionRecord({title,report,worker=false,onOpen}:{title:string;report
    <span>{title}</span>
    {onOpen&&<IconChevronRightOutlineRegular size={11}/>}
   </Button>
-  {!onOpen&&expanded&&<p>{report}</p>}
+  {!onOpen&&expanded&&<div className="cluskit-dock-summary"><OpsMarkdown text={report}/></div>}
  </>
 }
 export function TaskExecutors({task,sessionId,openProjection}:{task:TaskItem;sessionId?:string|undefined;openProjection?:((taskId:string)=>void)|undefined}){
@@ -137,8 +139,9 @@ export function buildSessionActivityItems(
   const workerLine=task.worker?'Worker Agent · '+(workerStates[task.worker.state]??'未知'):undefined
   const childLines=task.children.slice(0,4).map(child=>
    (child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label)+' · '+childLabel(child).text)
-  const summaryLine=task.worker?.summary
-   ?(status==='failed'?failureSummary(task.worker.summary):task.worker.summary)
+  const normalizedSummary=task.worker?.summary?normalizeEscapedNewlines(task.worker.summary):undefined
+  const summaryLine=normalizedSummary
+   ?(status==='failed'?failureSummary(normalizedSummary):normalizedSummary.replace(/\s+/gu,' ').trim())
    :undefined
   const description=[workerLine,hint,...childLines,summaryLine].filter((line):line is string=>Boolean(line))
   const displayTitle=task.code?`${task.code} · ${taskName(task)}`:taskName(task)

@@ -1,9 +1,0 @@
-{
-  "scope": "formal /opt/cluskit metadata only; no jobs, writes, logs or model calls",
-  "at": "2026-12-11T07:49:02.866Z",
-  "calls": [],
-  "status": "failed",
-  "error": "ssh_transport_failed:ECONNRESET 跳板机 (jump) · host=10.2.209.202:22 · code=ECONNRESET · level=client-socket · read ECONNRESET",
-  "clientClosed": true,
-  "finishedAt": "2026-12-11T07:49:02.975Z"
-}

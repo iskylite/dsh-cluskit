@@ -10,7 +10,6 @@ export type UnifiedDisplayStatus=
  |'waiting_admission'
  |'waiting_approval'
  |'waiting_answer'
- |'waiting_acceptance'
  |'waiting_delivery'
  |'waiting_manual_repair'
  |'watchdog_alert'
@@ -25,7 +24,6 @@ export type PendingActionDescriptor=
  |{kind:'admission';batchId:string;idempotencyKey:string;pendingCount:number;conflictCount:number;label:string}
  |{kind:'approval';idempotencyKey:string;reviewId?:string;proposalId?:string;previewDigest?:string;targetCount?:number;rebootRequired?:boolean;summary:string;label:string}
  |{kind:'answer';idempotencyKey:string;questionId:string;prompt:string;options:string[];label:string}
- |{kind:'acceptance';idempotencyKey:string;reportId:string;summary:string;label:string}
  |{kind:'delivery';idempotencyKey:string;deliveryId?:string;label:string}
  |{kind:'manual_repair';idempotencyKey:string;target?:string;label:string}
  |{kind:'reconcile';idempotencyKey:string;label:string}
@@ -101,8 +99,7 @@ export function reconcileGhostWaitingStateIn(d:Sql,taskId:string,now=Date.now())
  const t=d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)
  if(!t||t.status!=='waiting_user')return false
  const reason=String(t.status_reason??'')
- // 1. Acceptance already recorded on current contract revision -> mark completed;
- //    or no ready unaccepted report exists -> reconcile ghost waiting_acceptance.
+ // 1. Legacy acceptance_required rows heal directly to completed when a ready report exists.
  if(reason==='acceptance_required'){
   const acc=d.prepare("SELECT 1 FROM task_acceptances WHERE task_id=? AND task_revision=? AND decision='accepted' LIMIT 1").get(taskId,t.current_contract_revision!)
   if(acc){
@@ -110,17 +107,21 @@ export function reconcileGhostWaitingStateIn(d:Sql,taskId:string,now=Date.now())
    return true
   }
   const hasReady=d.prepare("SELECT 1 FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL LIMIT 1").get(taskId)
-  if(!hasReady){
-   const activeRun=d.prepare("SELECT state FROM task_runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1").get(taskId)
-   if(activeRun?.state==='queued'||activeRun?.state==='running'){
-    d.prepare("UPDATE tasks SET status='active',status_reason='queued',updated_at=? WHERE id=?").run(now,taskId)
-    return true
-   }
-   const latestResult=d.prepare("SELECT z.kind FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.stale_reason IS NULL ORDER BY z.rowid DESC LIMIT 1").get(taskId)
-   const nextReason=latestResult?.kind==='failed'||latestResult?.kind==='blocked'?'run_failed':'execution_failed'
-   d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=?").run(nextReason,now,taskId)
+  if(hasReady){
+   const hasCompletedBy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completed_by')
+   if(hasCompletedBy)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:auto_complete',updated_at=? WHERE id=?").run(now,taskId)
+   else d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=?").run(now,taskId)
    return true
   }
+  const activeRun=d.prepare("SELECT state FROM task_runs WHERE task_id=? ORDER BY rowid DESC LIMIT 1").get(taskId)
+  if(activeRun?.state==='queued'||activeRun?.state==='running'){
+   d.prepare("UPDATE tasks SET status='active',status_reason='queued',updated_at=? WHERE id=?").run(now,taskId)
+   return true
+  }
+  const latestResult=d.prepare("SELECT z.kind FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.stale_reason IS NULL ORDER BY z.rowid DESC LIMIT 1").get(taskId)
+  const nextReason=latestResult?.kind==='failed'||latestResult?.kind==='blocked'?'run_failed':'execution_failed'
+  d.prepare("UPDATE tasks SET status='interrupted',status_reason=?,updated_at=? WHERE id=?").run(nextReason,now,taskId)
+  return true
  }
  // 2. Once-discovery batch with candidates where 0 ready/conflict remain and at least 1 admitted/deferred.
  if(reason==='input_required'||reason==='discovery_result'){
@@ -181,7 +182,9 @@ export function reconcileGhostWaitingStateIn(d:Sql,taskId:string,now=Date.now())
    }
    const latestReport=d.prepare("SELECT z.kind FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL ORDER BY z.rowid DESC LIMIT 1").get(taskId)
    if(latestReport?.kind==='ready'){
-    d.prepare("UPDATE tasks SET status='waiting_user',status_reason='acceptance_required',updated_at=? WHERE id=?").run(now,taskId)
+    const hasCompletedBy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completed_by')
+    if(hasCompletedBy)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:auto_complete',updated_at=? WHERE id=?").run(now,taskId)
+    else d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=?").run(now,taskId)
     return true
    }
   }
@@ -298,23 +301,6 @@ function readPendingAction(d:Sql,t:Row,domain:TaskDomain):PendingActionDescripto
   }
  }
 
- // Pending report acceptance
- if(reason==='acceptance_required'){
-  const latestReport=d.prepare(`SELECT z.result_id,z.body_json FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id
-   WHERE a.task_id=? AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL ORDER BY z.rowid DESC LIMIT 1`).get(taskId)
-  if(latestReport){
-   let summary=''
-   try{summary=String((JSON.parse(String(latestReport.body_json)) as {summary?:string}).summary??'')}catch{}
-   return {
-    kind:'acceptance',
-    idempotencyKey:`accept:${taskId}:${String(latestReport.result_id)}`,
-    reportId:String(latestReport.result_id),
-    summary,
-    label:'确认验收完成',
-   }
-  }
- }
-
  // Pending delivery acceptance
  if(domain==='delivery'||reason==='delivery_required'){
   const delivery=d.prepare("SELECT delivery_id,stage FROM pod_deliveries WHERE task_id=? AND stage NOT IN ('accepted','activated') ORDER BY rowid DESC LIMIT 1").get(taskId)
@@ -368,7 +354,7 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
   return c.total>0&&c.ready===0&&c.conflict===0&&(c.admitted>0||c.deferred>0)
  })()
  if(accepted||rawStatus==='completed'||discoverySettled){
-  return {taskId,domain,status:'completed',badgeText:accepted?'已验收':'已完成',tone:'green',summary:latestSummary,pendingAction:null,watchdogAlert:null,diagnostic:null,reconciled:false}
+  return {taskId,domain,status:'completed',badgeText:'已完成',tone:'green',summary:latestSummary,pendingAction:null,watchdogAlert:null,diagnostic:null,reconciled:false}
  }
  if(intent==='pause'||reason==='paused'||reason==='pause_requested'){
   return {taskId,domain,status:'paused',badgeText:'已暂停',tone:'amber',summary:latestSummary,pendingAction,watchdogAlert,diagnostic,reconciled:false}
@@ -381,7 +367,6 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
    admission:{status:'waiting_admission',text:'待纳管确认'},
    approval:{status:'waiting_approval',text:'待审批确认'},
    answer:{status:'waiting_answer',text:'待补充答复'},
-   acceptance:{status:'waiting_acceptance',text:domain==='delivery'?'待交付验收':'待验收'},
    delivery:{status:'waiting_delivery',text:'待交付验收'},
    manual_repair:{status:'waiting_manual_repair',text:'待人工修复'},
    reconcile:{status:'interrupted',text:'待对账核实'},
@@ -401,6 +386,8 @@ export function deriveTaskDisplayState(d:Sql,taskId:string):TaskDisplayState|nul
   }
   if(reason==='delivery_required')return {taskId,domain,status:'completed',badgeText:'已完成',tone:'green',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
   if(reason==='acceptance_required'){
+   const hasReady=!!d.prepare("SELECT 1 FROM run_results z JOIN run_assignments a ON a.assignment_id=z.assignment_id WHERE a.task_id=? AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL LIMIT 1").get(taskId)
+   if(hasReady)return {taskId,domain,status:'completed',badgeText:'已完成',tone:'green',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}
    const activeRun=latestRun?.state==='queued'||latestRun?.state==='running'
    return activeRun
     ?{taskId,domain,status:'running',badgeText:'执行中',tone:'blue',summary:latestSummary,pendingAction:null,watchdogAlert,diagnostic,reconciled:true}

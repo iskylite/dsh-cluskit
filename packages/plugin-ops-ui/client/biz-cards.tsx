@@ -18,7 +18,7 @@ import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx
 import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
 import {LocalRsiActions} from './assistant-bubbles.tsx'
 import {OpsMarkdown} from './ops-markdown.tsx'
-import {TablePagination} from './table-pagination.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import './biz-cards.css'
 
 type Call=<T>(method:BenchmarkDraftMethod|'cardView'|'offerCard'|'cardSources'|'dockChart'|'actCard',request:object,signal?:AbortSignal)=>Promise<T>
@@ -31,14 +31,14 @@ const labels={
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
  'intake.gaps':'立项前缺漏检查','intake.template':'模板选单','intake.batch_precheck':'批量目标与 D-17 预检','intake.seed_confirm':'标杆采集确认','intake.seed_review':'回填草案审校与发布','intake.diff_actions':'配置检查差异与下一步','intake.dual_sync':'历史卡已同步',
  'intake.template_diff':'创建 / 更新运维模板确认','intake.ledger_field_diff':'资产台账字段变更确认',
- 'cluskit.task.acceptance':'任务结论验收确认','cluskit.task.proposal':'跨领域联动任务提案',
+ 'cluskit.task.proposal':'跨领域联动任务提案',
 } satisfies Record<CardAction,string>
 const verbs:Record<string,string>={
  authorize_benchmark_work:'授权并预演本次基准',approve_benchmark_work:'批准并启动这组基准动作',reject_benchmark_work:'拒绝这组基准动作',
  confirm_action:'确认并启动这组动作',reject_action:'拒绝',
  scan_once:'确认一次性只读发现',admit_selected:'确认纳管选中设备',defer:'暂缓处理',request_revise:'调整测项 ›',
  accept_only:'签署交付验收',activate_in_service:'签署交付并上线',rehandshake:'重新握手校验',save_authorized_tools:'保存授权',
- accept_report:'验收通过',reject_report:'驳回返工',confirm_proposal:'确认创建联动流程',
+ confirm_proposal:'确认创建联动流程',
  confirm_publish:'确认保存报告',reject:'拒绝写入',refresh_snapshot:'刷新快照',
  waive_diff:'豁免只读差异并跑基准',preview_update:'预演更新',incident_ticket:'转故障单',publish_seed:'确认生成基线与组合模板 v1',save_seed_draft:'存草稿并去设置精修 ›',confirm_seed:'确认开始只读采集',confirm_selection:'确认所选目标立项',open_mcp_settings:'若缺只读授权点此去设置 ›',open_template_settings:'查看/编辑',start_seed_flow:'+ 从节点采集建模板',choose_template:'选择模板',edit_template:'查看/编辑',seed_template:'+ 从节点采集建模板',save_draft:'存草稿去设置精修 ›',cancel:'取消',publish_and_bind:'确认发布并绑定',confirm_apply:'确认修改',
 }
@@ -234,29 +234,38 @@ export function AdaptiveA2uiTable({
   return [...counts.entries()].sort((a,b)=>naturalCompare(a[0],b[0])).slice(0,8)
  },[rows,effectivePageSize])
  const isWide=columns.length>=8
- const table=(full=false)=>{
-  const list=full?rows:pagedRows
-  return <div className="cluskit-a2ui-table-scroll">
-  <table className={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}>
-   <thead>
-    <tr>{columns.map((c,idx)=><th key={c.key} title={c.title} className={c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined}>
-     {idx===0&&selectAllControl?selectAllControl:c.header}
-    </th>)}</tr>
-   </thead>
-   <tbody>
-    {list.map(r=><tr key={r.key}>{columns.map(c=>{
-     const cls=c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined
-     return <td key={c.key} data-label={c.header} className={cls}>
-      {r.cells[c.key]}
-      {c.role==='primary'&&!full&&r.subLines&&r.subLines.length>0&&<div className="cluskit-a2ui-subcell">
-       {r.subLines.map((line,i)=><div key={i}>{line}</div>)}
-      </div>}
-     </td>
-    })}</tr>)}
-   </tbody>
-  </table>
-  </div>
- }
+ const tableCols=useMemo<OpsTableColumn<AdaptiveA2uiRow>[]>(()=>columns.map((c,idx)=>{
+  const cls=c.role==='secondary'?'cluskit-col-secondary':c.role==='status'?'is-status':c.role==='action'?'is-action':c.role==='primary'?'is-primary':undefined
+  return {
+   key:c.key,
+   header:idx===0&&selectAllControl?selectAllControl:c.header,
+   title:c.title,
+   className:cls,
+   render:r=><>
+    {r.cells[c.key]}
+    {c.role==='primary'&&r.subLines&&r.subLines.length>0&&<div className="cluskit-a2ui-subcell">
+     {r.subLines.map((line,i)=><div key={i}>{line}</div>)}
+    </div>}
+   </>,
+  }
+ }),[columns,selectAllControl])
+ const renderTable=(full=false)=><OpsDataTable
+  columns={tableCols}
+  rows={rows}
+  getRowKey={r=>r.key}
+  scrollClassName="cluskit-a2ui-table-scroll"
+  tableClassName={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}
+  freezeFirstColumn="auto"
+  maxHeight={full?'min(58vh, 520px)':260}
+  paginationMode={full?'client':'controlled'}
+  page={full?undefined:safePage}
+  totalItems={rows.length}
+  pageSize={effectivePageSize}
+  onPageChange={full?undefined:setPage}
+  paginationAriaLabel="表格分页"
+  paginationSummary={({page:p,totalPages:tp,totalItems:ti})=><>第 {p+1} / {tp} 页 · 共 <span className="mono">{ti}</span> 条（翻页保留已勾选）</>}
+  ariaLabel={title}
+ />
  return <>
   {(isWide||podGroups)&&rows.length>0&&<div className="cluskit-a2ui-table-headbar">
    {podGroups&&<div className="cluskit-icon-bar" aria-label="POD 分组统计">
@@ -270,12 +279,26 @@ export function AdaptiveA2uiTable({
    {selectAllControl}
    <span>已选 <span className="mono">{selectedInSelectable}</span> / <span className="mono">{selection!.selectableKeys.length}</span></span>
   </div>}
-  {table(false)}
-  {rows.length>effectivePageSize&&<TablePagination page={safePage} totalPages={totalPages} onPageChange={setPage} ariaLabel="表格分页"
-   summary={<>第 {safePage+1} / {totalPages} 页 · 共 <span className="mono">{rows.length}</span> 条（翻页保留已勾选）</>}/>}
+  <OpsDataTable
+   columns={tableCols}
+   rows={pagedRows}
+   getRowKey={r=>r.key}
+   scrollClassName="cluskit-a2ui-table-scroll"
+   tableClassName={['cluskit-a2ui-table',isWide?'is-wide':'',className].filter(Boolean).join(' ')}
+   freezeFirstColumn="auto"
+   maxHeight={260}
+   paginationMode="controlled"
+   page={safePage}
+   totalItems={rows.length}
+   pageSize={effectivePageSize}
+   onPageChange={setPage}
+   paginationAriaLabel="表格分页"
+   paginationSummary={({page:p,totalPages:tp,totalItems:ti})=><>第 {p+1} / {tp} 页 · 共 <span className="mono">{ti}</span> 条（翻页保留已勾选）</>}
+   ariaLabel={title}
+  />
   {isWide&&<Modal open={fullOpen} title={title??'宽表详情'} closeLabel="关闭" onClose={()=>setFullOpen(false)} className="cluskit-business-modal cluskit-wide-modal" contentClassName="cluskit-business-modal-content"
    footer={<Button variant="outline" onClick={()=>setFullOpen(false)}>关闭</Button>}>
-   {table(true)}
+   {renderTable(true)}
   </Modal>}
  </>
 }
@@ -535,6 +558,7 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
 }){
  const {action,state,facts:f,subject}=view
  const [failed,fail]=useState(false)
+ const [fullscreen,setFullscreen]=useState(false)
  const [busy,setBusy]=useState(false)
  const [riskChecked,setRiskChecked]=useState(false)
  const [online,setOnline]=useState(false)
@@ -597,16 +621,7 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
   cardState(view)
  const badgeTone=state==='open'&&action==='cluskit.benchmark.preview'&&f.destructive===true?'amber':
   state==='open'?'blue':state==='settled'?'green':'amber'
- return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-card-action={action} data-cluskit-session-ui>
-  <header>
-   <h3>{view.title}</h3>
-   <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:'0 0 auto'}}>
-    {['cluskit.discovery.review','cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.mcp.tool_review','cluskit.task.acceptance','cluskit.task.proposal'].includes(action)&&
-     <Button type="button" variant="ghost" size="sm" title="全屏浮窗查看与操作" onClick={()=>fail(!open())}>⤢ 全屏浮窗</Button>}
-    <Tag label={badgeLabel} tone={badgeTone}/>
-   </span>
-  </header>
-
+ const bodyContent=<>
   {action==='cluskit.action.review'&&<>
    <p>{view.brief}</p>
    {(typeof f.nodeset==='string'||Array.isArray(f.waves))&&<OpsDisclosure title={`目标范围与滚动波次${typeof f.nodeset==='string'?' · '+f.nodeset:''}`}>
@@ -690,7 +705,7 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
    {call&&sessionId&&taskId&&state!=='unavailable'&&state!=='expired'&&<Chart target={{sessionId,taskId,...(subject.operationId?{operationId:subject.operationId}:{})}} call={call}/>}
   </>}
 
-  {(action==='cluskit.task.acceptance'||action==='cluskit.task.proposal')&&<>
+  {action==='cluskit.task.proposal'&&<>
    <div className="cluskit-card-scroll-body">
     <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
    </div>
@@ -705,59 +720,76 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
    uncertain?<p role="status">{notice}<Button type="button" variant="outline" size="sm" onClick={()=>onRefresh?.()}>核对原回执</Button></p>:
    notice?<p role="status">{notice}</p>:
    phase?<p role="status">{nativeCardPhaseFeedback(phase)}</p>:null}
-
-  <footer aria-busy={busy}>
+ </>
+ const renderFooter=(inModal:boolean)=>{
+  const closeIfModal=()=>{if(inModal)setFullscreen(false)}
+  return <footer aria-busy={busy}>
+   {inModal&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setFullscreen(false)}>关闭</Button>}
    {action==='cluskit.action.review'&&<>
-    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
-    {allow&&view.actions.includes('reject_action')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject_action')}>拒绝</Button>}
-    {allow&&view.actions.includes('confirm_action')&&<Button type="button" variant="primary" size="sm" disabled={busy||(f.destructive===true&&!riskChecked)} onClick={()=>void submit('confirm_action',f.destructive===true?{riskAcknowledged:true}:undefined)}>确认并启动这组动作</Button>}
+    {!inModal&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>}
+    {allow&&view.actions.includes('reject_action')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('reject_action')}}>拒绝</Button>}
+    {allow&&view.actions.includes('confirm_action')&&<Button type="button" variant="primary" size="sm" disabled={busy||(f.destructive===true&&!riskChecked)} onClick={()=>{closeIfModal();void submit('confirm_action',f.destructive===true?{riskAcknowledged:true}:undefined)}}>确认并启动这组动作</Button>}
    </>}
 
    {action==='cluskit.benchmark.preview'&&<>
     {allow&&view.actions.includes('publish_benchmark_provider')&&typeof provider.previewDigest==='string'?<>
-     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
-     <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('publish_benchmark_provider',{previewDigest:String(provider.previewDigest)})}>确认并发布基准执行端</Button>
+     {!inModal&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>}
+     <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('publish_benchmark_provider',{previewDigest:String(provider.previewDigest)})}}>确认并发布基准执行端</Button>
     </>:<>
-     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(allow&&view.actions.includes('request_revise'))void submit('request_revise').then(ok=>{if(ok&&sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise')});else if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise');else fail(!open())}}>调整测项 ›</Button>
-     {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(view.actions.includes('reject_benchmark_work'))void submit('reject_benchmark_work');else fail(!open())}}>取消</Button>}
-     {allow&&<Button type="button" variant="primary" size="sm" disabled={busy||!riskChecked} onClick={()=>void submitBenchmark()}>确认并启动压测</Button>}
-     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>
+     <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();if(allow&&view.actions.includes('request_revise'))void submit('request_revise').then(ok=>{if(ok&&sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise')});else if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-bench-revise');else fail(!open())}}>调整测项 ›</Button>
+     {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();if(view.actions.includes('reject_benchmark_work'))void submit('reject_benchmark_work');else fail(!open())}}>取消</Button>}
+     {allow&&<Button type="button" variant="primary" size="sm" disabled={busy||!riskChecked} onClick={()=>{closeIfModal();void submitBenchmark()}}>确认并启动压测</Button>}
+     {!inModal&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>查看详情</Button>}
     </>}
    </>}
 
    {(action==='cluskit.pod.delivery_gate'||action==='cluskit.delivery.gate')&&<>
-    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-matter-detail');else fail(!open())}}>查看交付报告 ›</Button>
-    {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>fail(!open())}>驳回并补充</Button>}
-    {allow&&(view.actions.includes('accept_only')||view.actions.includes('activate_in_service'))&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit(online&&f.servingAvailable===true&&view.actions.includes('activate_in_service')?'activate_in_service':'accept_only')}>{online&&f.servingAvailable===true?'签署交付并上线':'签署交付验收'}</Button>}
+    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-matter-detail');else fail(!open())}}>查看交付报告 ›</Button>
+    {allow&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();fail(!open())}}>驳回并补充</Button>}
+    {allow&&(view.actions.includes('accept_only')||view.actions.includes('activate_in_service'))&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit(online&&f.servingAvailable===true&&view.actions.includes('activate_in_service')?'activate_in_service':'accept_only')}}>{online&&f.servingAvailable===true?'签署交付并上线':'签署交付验收'}</Button>}
    </>}
 
    {action==='cluskit.workspace.publish'&&<>
-    {allow&&view.actions.includes('reject')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject')}>拒绝写入</Button>}
-    {allow&&view.actions.includes('confirm_publish')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('confirm_publish')}>确认保存报告</Button>}
-    {!allow&&<Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
+    {allow&&view.actions.includes('reject')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('reject')}}>拒绝写入</Button>}
+    {allow&&view.actions.includes('confirm_publish')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('confirm_publish')}}>确认保存报告</Button>}
+    {!allow&&!inModal&&<Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
    </>}
 
    {action==='cluskit.chart.metric_view'&&<>
     {allow&&view.actions.includes('refresh_snapshot')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('refresh_snapshot')}>刷新快照</Button>}
-    <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-perf-chart');else fail(!open())}}>查看完整性能曲线 ›</Button>
-   </>}
-
-   {action==='cluskit.task.acceptance'&&<>
-    <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>
-    {allow&&view.actions.includes('reject_report')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('reject_report')}>驳回返工</Button>}
-    {allow&&view.actions.includes('accept_report')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('accept_report')}>验收这份报告</Button>}
+    <Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{closeIfModal();if(sessionId&&taskId)openDock(sessionId,taskId,'cluskit-perf-chart');else fail(!open())}}>查看完整性能曲线 ›</Button>
    </>}
 
    {action==='cluskit.task.proposal'&&<>
-    <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>
-    {allow&&view.actions.includes('cancel')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>void submit('cancel')}>暂不采纳</Button>}
-    {allow&&view.actions.includes('confirm_proposal')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>void submit('confirm_proposal')}>确认创建联动流程</Button>}
+    {!inModal&&<Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
+    {allow&&view.actions.includes('cancel')&&<Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('cancel')}}>暂不采纳</Button>}
+    {allow&&view.actions.includes('confirm_proposal')&&<Button type="button" variant="primary" size="sm" disabled={busy} onClick={()=>{closeIfModal();void submit('confirm_proposal')}}>确认创建联动流程</Button>}
    </>}
 
-   {!['cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.chart.metric_view','cluskit.task.acceptance','cluskit.task.proposal'].includes(action)&&
+   {!inModal&&!['cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.chart.metric_view','cluskit.task.proposal'].includes(action)&&
     <Button type="button" variant="outline" size="sm" onClick={()=>fail(!open())}>查看详情</Button>}
   </footer>
+ }
+ return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-card-action={action} data-cluskit-session-ui>
+  <header>
+   <h3>{view.title}</h3>
+   <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:'0 0 auto'}}>
+    {['cluskit.discovery.review','cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.mcp.tool_review','cluskit.task.proposal'].includes(action)&&
+     <Button type="button" variant="ghost" size="sm" title="全屏浮窗查看与操作" onClick={()=>setFullscreen(true)}>
+      <IconFullscreenOutlineRegular size={12} aria-hidden/> 全屏浮窗
+     </Button>}
+    <Tag label={badgeLabel} tone={badgeTone}/>
+   </span>
+  </header>
+  {bodyContent}
+  {renderFooter(false)}
   {failed&&<p role="status">右栏暂不可用，请返回原卡片重试。未执行操作。</p>}
+  <Modal open={fullscreen} title={view.title} closeLabel="关闭" className="cluskit-business-modal cluskit-wide-modal" contentClassName="cluskit-business-modal-content" onClose={()=>setFullscreen(false)}>
+   <div className="cluskit-business-card" data-card-action={action}>
+    {bodyContent}
+    {renderFooter(true)}
+   </div>
+  </Modal>
  </div>
 }
 
@@ -969,7 +1001,7 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
    <strong>{val(t.name)}</strong> <small>{!t.allowed?'待复核':t.risk==='destructive'?'破坏性 · 同卡确认':t.risk==='write'?'写入 · 按权限确认':'只读'} · {t.authorized?'已授权':'未授权'}</small>
    {allow&&t.allowed&&view.actions.includes('save_authorized_tools')&&<Button type="button" variant="outline" size="sm" disabled={inFlight} onClick={()=>void run('save_authorized_tools',{toolName:val(t.name),digest:val(t.digest),authorized:!t.authorized})}>{t.authorized?'撤销授权':'授权此工具'}</Button>}
   </li>)}</ul></>}
-  {(action==='cluskit.task.acceptance'||action==='cluskit.task.proposal')&&<>
+  {action==='cluskit.task.proposal'&&<>
    <OpsMarkdown text={typeof f.summary==='string'&&f.summary?f.summary:view.brief}/>
    {typeof f.reason==='string'&&f.reason&&<p className="cluskit-card-note">{f.reason}</p>}
   </>}

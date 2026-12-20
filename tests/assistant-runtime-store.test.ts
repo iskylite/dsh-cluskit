@@ -235,7 +235,7 @@ describe('persistent owned readonly Worker runtime',()=>{
   expect(()=>runtime.markIncluded(c,delivery.messageId,1)).toThrow('runtime_delivery_not_delivered')
   runtime.markDelivered(c,delivery.messageId,2);runtime.markIncluded(c,delivery.messageId,1)
   const done=report(runtime,c,{kind:'ready',summary:'只读检查报告'})
-  expect(runtime.snapshot('assistant',task.taskId).task.status).toBe('waiting_user')
+  expect(runtime.snapshot('assistant',task.taskId).task.status).toBe('completed')
   expect(()=>runtime.assertCurrent(c)).toThrow('stale_runtime_assignment')
   runtime.endAssignment(c)
   const q={sessionId:'assistant',taskId:task.taskId,expectedRevision:1,expectedControlRevision:1,reportId:done.resultId,requestKey:'accept-1'}
@@ -308,13 +308,14 @@ describe('persistent owned readonly Worker runtime',()=>{
   const changed=JSON.stringify({requirements:'替换验收条件'})
   db.writeTx(d=>d.prepare('UPDATE task_revisions SET contract_json=?,content_digest=? WHERE task_id=? AND revision=1').run(changed,createHash('sha256').update(changed).digest('hex'),task.taskId))
   expect(()=>runtime.accept({sessionId:'assistant',taskId:task.taskId,expectedRevision:1,expectedControlRevision:1,reportId:ready.resultId,requestKey:'drift'})).toThrow('runtime_contract_changed')
-  expect(runtime.snapshot('assistant',task.taskId).task.status).toBe('waiting_user')
+  expect(runtime.snapshot('assistant',task.taskId).task.status).toBe('completed')
   expect(db.readTx(d=>d.prepare('SELECT 1 FROM task_acceptances WHERE task_id=?').get(task.taskId))).toBeUndefined()
   expect(db.readTx(d=>d.prepare('SELECT 1 FROM run_owner_actions WHERE request_key=?').get('drift'))).toBeUndefined()
  })
  it('commits one immutable rework command atomically with its rejection, outbox and resumable read-only Run',()=>{
   const {runtime,create,db,home,owner,closeStore}=setup(),task=create(),first=runtime.claimNext()!
   const ready=report(runtime,first,{kind:'ready',summary:'第一版原文'})
+  db.writeTx(d=>d.prepare("UPDATE tasks SET status='waiting_user',status_reason='acceptance_required' WHERE id=?").run(task.taskId))
   runtime.endAssignment(first)
   const view=runtime.snapshot('assistant',task.taskId),q={sessionId:'assistant',taskId:task.taskId,reportId:ready.resultId,
    expectedBindingRevision:1,expectedRevision:1,expectedControlRevision:1,expectedGeneration:1,expectedReportSha256:view.reports[0]!.sha256,
@@ -515,7 +516,7 @@ describe('persistent owned readonly Worker runtime',()=>{
  it('carries included but unhandled supplement context and its exact material into an explicitly resumed Run',()=>{
   const {db,runtime,tasks,inbox,create}=setup(),t=create()
   db.writeTx(d=>d.prepare("INSERT INTO materials VALUES('included-material','assistant','included.txt','text/plain',1,'digest',1)").run())
-  const c=runtime.claimNext()!;report(runtime,c,{kind:'ready',summary:'处理初始段'});runtime.endAssignment(c)
+  const c=runtime.claimNext()!;report(runtime,c,{kind:'progress',summary:'处理初始段'});runtime.endAssignment(c)
   tasks.control(t.taskId,'pause',1,'等待补充');inbox.admit({sessionId:'assistant',clientMessageId:'included-followup',taskId:t.taskId,expectedRevision:1,expectedControlRevision:2,content:'已经读过但尚未处置的补充标记',materialIds:['included-material']})
   tasks.control(t.taskId,'run',2,'处理补充');const active=runtime.claimNext()!,delivery=runtime.deliveries(active)[0]!
   runtime.markDelivered(active,delivery.messageId,5);runtime.markIncluded(active,delivery.messageId,1)
@@ -523,7 +524,7 @@ describe('persistent owned readonly Worker runtime',()=>{
   const resumed=runtime.claimNext()!,body=JSON.parse(resumed.inputs[0]!.content) as {inputs:{inputDisposition:string;content:string}[]}
   expect(body.inputs).toEqual(expect.arrayContaining([expect.objectContaining({inputDisposition:'included_context',content:'已经读过但尚未处置的补充标记'})]))
   expect(resumed.inputs[0]!.materialIds).toContain('included-material')
-  expect(db.readTx(d=>d.prepare('SELECT context_mode FROM run_inputs WHERE run_id=?').all(resumed.runId))).toEqual([{context_mode:'included_context'}])
+  expect(db.readTx(d=>d.prepare('SELECT DISTINCT context_mode FROM run_inputs WHERE run_id=?').all(resumed.runId))).toEqual([{context_mode:'included_context'}])
  })
  it('fairly scans a due wait after fifty pending user questions without making a cursor write busy loop',()=>{
   const h=setup();let clock=1000;const rt=new TaskRuntime(h.db,h.owner,()=>clock)
@@ -601,6 +602,7 @@ it.each(['success','quarantine','generation','parent-stop','child-stop','child-r
   expect(()=>r.observeWait(signal)).toThrow('runtime_wait_evidence_required')
   const ref={sessionId:'assistant',taskId:c.taskId,expectedRevision:1,expectedControlRevision:1,reportId:ready.resultId,requestKey:'accept-result'}
   if(scenario==='child-rework'){
+   db.writeTx(d=>d.prepare("UPDATE tasks SET status='waiting_user',status_reason='acceptance_required' WHERE id=?").run(c.taskId))
    const result=r.snapshot('assistant',c.taskId).reports[0]!
    r.rejectReport({...ref,expectedBindingRevision:1,expectedGeneration:1,expectedReportSha256:result.sha256,reason:'需要另一份成果'})
    const next=r.claimNext()!,replacement=report(r,next,{kind:'ready',summary:'该子项的完整结果'})

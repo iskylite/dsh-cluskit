@@ -507,23 +507,21 @@ exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)}
   expect(query('SELECT status FROM tasks')).toEqual([{status:'waiting_user'}])
   if(outcome==='receipt-close'){
    phase='receipt is final; close the exact original Wait but never accept on the owner’s behalf'
-   await expect.poll(()=>query('SELECT status_reason FROM tasks')).toEqual([{status_reason:'acceptance_required'}])
+   await expect.poll(()=>query('SELECT status,status_reason FROM tasks')).toEqual([{status:'completed',status_reason:'accepted'}])
    expect(query('SELECT state,answer,answered_at,answer_request_key FROM run_questions')).toEqual([{state:'superseded',answer:null,answered_at:null,answer_request_key:null}])
    expect(query("SELECT decision FROM task_acceptances")).toEqual([])
    expect(query("SELECT source FROM run_wait_receipts")).toEqual([{source:'ledger:discovery_admission'}])
    expect(query("SELECT kind FROM run_results WHERE kind<>'progress' ORDER BY rowid")).toEqual([{kind:'waiting'},{kind:'ready'}])
-   const bubble=page.locator('.cluskit-bubble').filter({hasText:'请验收本次发现报告。'})
+   const bubble=page.locator('.cluskit-bubble').filter({hasText:'已核对 1 个目标，确认纳管 1 台。'})
    await expect(bubble).toHaveCount(1,{timeout:10_000})
    await expect(bubble).toBeVisible()
-   await expect(bubble).toContainText('待验收：已核对 1 个目标，确认纳管 1 台。请验收本次发现报告。')
    await expect.poll(()=>query(`SELECT count(*) n FROM assistant_projection_outbox p JOIN assistant_projection_deliveries d
     ON p.projection_id=d.projection_id AND p.message_id=d.message_id AND p.session_id=d.display_session_id
-    WHERE p.kind='reply' AND p.content LIKE '%请验收本次发现报告。%' AND p.projected_at IS NOT NULL AND d.projected_at IS NOT NULL`)).toEqual([{n:1}])
+    WHERE p.kind='reply' AND p.content LIKE '%已核对 1 个目标，确认纳管 1 台。%' AND p.projected_at IS NOT NULL AND d.projected_at IS NOT NULL`)).toEqual([{n:1}])
    expect(query('SELECT decision FROM task_acceptances')).toEqual([])
    await openSessionTask(page,'synthetic 只读发现')
    await expect(right.getByRole('button',{name:'提交答复'})).toHaveCount(0)
-   await right.getByRole('button',{name:'验收这份报告'}).click({timeout:10_000})
-   await expect.poll(()=>query('SELECT status,status_reason FROM tasks')).toEqual([{status:'completed',status_reason:'accepted'}])
+   await expect(right.getByRole('button',{name:'验收这份报告'})).toHaveCount(0)
    expect(query('SELECT lifecycle_state FROM ops_assets')).toEqual([{lifecycle_state:'pending_debug'}])
    expect(peer.calls.map(c=>c.name)).toEqual(['assistant_router_propose','assistant_worker_question'])
    expect((await readFile(wire,'utf8')).trim().split('\n').filter(Boolean)).toHaveLength(calls.length)

@@ -9,6 +9,11 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
+@container (width < 360px) {
+  .ck-db-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .ck-db-kpi-btn {
   display: flex;
   flex-direction: column;
@@ -34,7 +39,7 @@
 }
 .ck-db-pod-row {
   display: grid;
-  grid-template-columns: 72px 1fr 28px;
+  grid-template-columns: 72px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 6px;
   font-size: 11px;
@@ -51,24 +56,25 @@
   border-radius: 99px;
 }
 .ck-db-table {
-  width: 100%;
-  border-collapse: collapse;
   font-size: 11.5px;
 }
 .ck-db-table th,
 .ck-db-table td {
-  text-align: left;
   padding: 5px 6px;
   border-bottom: 1px solid var(--dsw-alias-border-l2, #f1f5f9);
-  vertical-align: top;
 }
 .ck-db-table th {
-  position: sticky;
-  top: 0;
   background: var(--dsw-alias-bg-layer-2, #f8fafc);
   font-weight: 600;
   font-size: 11px;
   color: var(--dsw-alias-label-secondary, #475569);
+}
+.ck-db-table-wide {
+  font-size: 12px;
+}
+.ck-db-table-wide th,
+.ck-db-table-wide td {
+  padding: 7px 10px;
 }
 .ck-db-cell-main {
   display: flex;
@@ -141,7 +147,7 @@
 }
 .ck-db-step {
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;

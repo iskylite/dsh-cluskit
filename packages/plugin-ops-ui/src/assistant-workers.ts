@@ -30,6 +30,7 @@ import {resolve as resolvePath,dirname,basename,sep as pathSep} from 'node:path'
 import {realpathSync} from 'node:fs'
 import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
 import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer.ts'
+import {normalizeEscapedNewlines} from './markdown-normalize.ts'
 import {dualSync} from './assistant-intake.ts'
 import {dualSyncCard} from './assistant-intake-cards.ts'
 import {createSubagentManager,selectToolAssemblyMode,persistSubagentRecord,readPersistedSubagents,type SubagentRecord} from './worker-subagents.ts'
@@ -313,7 +314,7 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
 }
 
 function capabilityPrompt(plan:WorkerCapabilityPlan){
- const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解（如“刚才纳管的节点”“POD2 的机器”，可先用 assistant_worker_facts / history 查询核实）、范围核对、排除过滤（如“排除 p2c3”）与缺参追问（调用 assistant_worker_question）均由你（Worker）自行完成。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
+ const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解与缺项核实（如“这三个 POD”“按上次方案”“刚生成的日志”“刚才纳管的节点”等，必须先综合查阅资产台账、assistant_worker_facts / history、工作区文件、附件、模板/基线、Skill 与 MCP 工具核实）、范围核对、排除过滤（如“排除 p2c3”）均由你（Worker）自行完成；只有查完所有可用来源后仍明确缺少必要信息或存在歧义时，才调用 assistant_worker_question 向用户追问。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
  const nudge=plan.softNudge!==false?'已启用集群 MCP 时，首次用本机 bash 执行 ssh/scp/ipmitool 会返回一次软纠偏提示；':'当前已关闭 MCP 软纠偏，本机 bash 直接按当前权限模式审批；'
  const discoveryGuidance=plan.domain==='discovery'?'【发现与纳管执行 SOP】请直接基于用户原始提问（quote）自主推理目标范围：若含指代（如“刚才纳管的节点”“POD2 的机器”），先调用 assistant_worker_facts / history 查出精确节点；若含排除条件（如“排除/除了/跳过某台节点”），调用 assistant_worker_discovery_scan 时传入 excludeTargets。当目标范围明确时直接调用 assistant_worker_discovery_scan（只返回精简计数摘要，明细已落库供前端 A2UI 确认卡分页展示）；若目标范围缺失、有歧义或非法，直接调用 assistant_worker_question 向用户追问补充信息，答复后自动续办。禁止静默纳管入库；扫描完成后必须调用 assistant_worker_report(kind="ready", summary=..., evidenceRefs=["discovery:<leaseId>"])，交由运行时弹出阶段二人工纳管确认卡。面向用户的 summary 禁止出现 leaseId UUID 或 running/pending 等内部英文状态码（仅放在 evidenceRefs 字段）。':''
  const benchmarkGuidance=plan.domain==='benchmark'?'【基准与即席测试 SOP】单点/多测项测试（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / runc）不要求 benchmark_profiles 存在；多测项优先使用 Cluskit2-MCP 的 bench_run（支持 bench_configs 等同 -c 或多步提交），baseline 非必要。有基准按基准阈值判定 PASS/FAIL；无基准照常运行，输出实测数据/矩阵/曲线/run.log 并明确标注「无基线标准 · 仅实测」。【测试能力 3 级路由】① L1 MCP 原生直跑（bench_list/bench_run/runc_exec）→ ② L2 Skill 指南驱动（MCP 无原生工具时查 skill_list/skill_get 与本地 skill_bundles 按指南执行）→ ③ L3 AI 分析 + 用户确认（均无则先调用 assistant_worker_question 给出方案与风险，待用户确认后再执行）。【安全红线】压测/RCCL/HSL 仅允许在实测 hy-smi --showpids 确认 0 计算进程的空闲节点上执行！':''
@@ -409,7 +410,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     }
    if(normalized.kind==='ready'&&receipt.state==='completed'){
     try{
-     const final=store.readTx(d=>d.prepare("SELECT 1 FROM tasks WHERE id=? AND ((status='waiting_user' AND status_reason='acceptance_required') OR (status='completed' AND completed_by='policy:readonly_auto'))").get(item.ref.taskId))
+     const final=store.readTx(d=>d.prepare("SELECT 1 FROM tasks WHERE id=? AND status='completed'").get(item.ref.taskId))
      // V2 Patch 2 (AC93): Persist dedupe lock only (withStream=false) — do NOT open a duplicate random-UUID temp stream.
      if(final)workerConclusionSync(store,item.sourceSessionId,'worker:'+item.ref.taskId+':'+result.resultId,report.summary,false,item.ref.taskId)
     }catch{ctx.logger.warn('Worker conclusion sync unavailable')}
@@ -983,7 +984,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      .get(claim.taskId,claim.runId,candidate.inputId,claim.sourceSessionId,'assistant:'+claim.sourceSessionId,candidate.content))
    const scopeAdvice=reviewOnly?`这是单次人工复核委托。先用 assistant_worker_context({}) 核读原话，再只用 assistant_worker_question 请用户复核计划来源、版本和目标。prompt 只写“${discoveryReview}”，不用选项。计划是宿主保存的记录，不是附件；材料为空不代表缺少计划。不要索要计划原文、地址、路径或摘要。不得代选目标、批准、扫描或断言已匹配，不报 blocked 或 ready。答复问题不批准扫描。`:'先核对本次原始要求；只给了节点、连接或限制条件，却没有说明要查询什么时，请简短询问缺少的查询项。不能为了补齐要求自动套用场景、替用户指定目标或把连接别名当作版本号。'
    if(!domains)agentCtx.systemPrompt.section({name:'cluskit-task-worker',order:20,text:`你是独立运维任务 Worker，只负责 task=${claim.taskId}，run=${claim.runId}。
-原始要求与获准输入由本次固定消息及 assistant_worker_context 提供；不得读取或猜测其他任务、个人总时间线或现场事实。
+原始要求与获准输入由本次固定消息及 assistant_worker_context 提供；不得自行猜测未提供的其他任务或现场事实；若上下文中【同会话近期任务结论（只读背景）】已明确给出用户本轮指代的目标集合或前序排查结论，优先直接基于该结论衔接执行，不要退化到未指定目标时的默认资产子图重复排查（仅在时效不明、对象有歧义或用户明确要求重新核实时才复核对应目标）。
 先读取本任务上下文，按已有证据工作。${capability?capabilityPrompt(capability):'你没有 shell、设备写入、外部网络或任意文件工具。'}
 ${scopeAdvice}
 需要资料或人工决定时调用 assistant_worker_question，它会持久等待并释放执行资源；不得反复询问或自造答案。
@@ -996,7 +997,8 @@ frozenInputs中的inputMode=context仅为只读背景，没有归属权，不能
 无法经办own输入时可调用assistant_worker_handback并给出原因，它会安全结束本次Run；不得对context归还，归还后不要继续工作或重报成果。
 checkpoint、report、question、ack、handback的requestKey使用本Run内稳定且简短的唯一键；同键重试必须同参。ready报告仍会兼容确认本次真实纳入上下文的输入。
 assistant_worker_context 仅接受 materialId、offset、limit，可用空对象首次读取，不传 requestKey。只能引用实际获得的证据。
-本次索引的skills仅为按需查阅的只读参考（固定版本，不授予设备权限）；不要在任务开始时盲目通读所有Skill，仅在确实需要查阅特定SOP或操作规范时，再用assistant_worker_skill按skillId/offset/limit分段读取（limit最多32768字节，按nextOffset续读并核sha256）；不得猜测其他Skill或改用未列出的版本。`})
+本次索引的skills仅为按需查阅的只读参考（固定版本，不授予设备权限）；不要在任务开始时盲目通读所有Skill，仅在确实需要查阅特定SOP或操作规范时，再用assistant_worker_skill按skillId/offset/limit分段读取（limit最多32768字节，按nextOffset续读并核sha256）；不得猜测其他Skill或改用未列出的版本。
+输出格式：报告 summary 支持标准 Markdown；多条同构数据、多维属性或对比结果优先使用 Markdown 表格展示，简短结论放表格前后，纯叙述或单条信息保持自然段落或列表。`})
    if(inventory)agentCtx.systemPrompt.section({name:'cluskit-dcu-inventory',order:22,text:'本次只查询用户明确指定节点的 DCU 硬件。先调用 assistant_worker_context({}) 读取原始要求，再调用 assistant_worker_report({requestKey:"inventory",kind:"request_dcu_inventory"}) 提交只读提案。不得传入节点、连接、工具参数或结论。'})
    else if(domains)agentCtx.systemPrompt.section({name:'cluskit-domain-proposal',order:22,text:'本次是用户独立委托的能力域只读查询。只允许先调用 assistant_worker_context({}) 读取上下文，再调用 assistant_worker_report({requestKey:"domains",kind:"request_domains"}) 提交提案。宿主核对授权并生成报告。不得填写连接、参数、摘要或推测结果。'})
    if(!domains){
@@ -1045,8 +1047,9 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       const q=proposalSchema.parse(raw)
       if(Buffer.byteLength(JSON.stringify(q))>24*1024)throw Error('assistant_worker_proposal_too_large')
       assert(claim);await reconcile(claim,agent);assert(claim)
+      const normJsonText=<T,>(v:T):T=>typeof v==='string'?normalizeEscapedNewlines(v) as T:v
       const semantic=(s:z.infer<typeof proposalActionSchema>)=>({action:s.action,targets:s.targets,args:s.args,
-       evidenceRefs:s.evidence,expectedEffect:s.expected_effect,verify:s.verify,rollback:s.rollback})
+       evidenceRefs:s.evidence,expectedEffect:normJsonText(s.expected_effect),verify:normJsonText(s.verify),rollback:normJsonText(s.rollback)})
       const result='steps' in q?actions.proposePlan(claim,{requestKey:claim.assignmentId+':'+q.requestKey,
        steps:q.steps.map(step=>({localKey:step.localKey,dependsOn:step.dependsOn,proposal:semantic(step.proposal)}))}):
        actions.propose(claim,{requestKey:claim.assignmentId+':'+q.requestKey,...semantic(q)})
@@ -1104,9 +1107,9 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
     async execute(raw){const q=ackSchema.parse(raw);if(!item.terminalReport)await reconcile(claim,agent);return runtime.ackInput(claim,{...q,requestKey:claim.assignmentId+':'+q.requestKey})}})
    if(!domains)agentCtx.tools.register({name:'assistant_worker_handback',description:'归还一个本Run已纳入上下文但无法经办的own输入；核对所有权版本，保存原因并停止本Run后续模型。context背景不能归还。',
     parameters:{type:'object',properties:{requestKey:{type:'string'},inputId:{type:'string'},expectedOwnershipRevision:{type:'integer',minimum:1},reason:{type:'string'}},required:['requestKey','inputId','expectedOwnershipRevision','reason'],additionalProperties:false},output:jsonOutput,
-    async execute(raw){const q=handbackSchema.parse(raw);if(!item.terminalReport)await reconcile(claim,agent);const result=runtime.handbackInput(claim,{...q,requestKey:claim.assignmentId+':'+q.requestKey});clearStream(item);item.terminalReport=true;options.onOutput?.(item.sourceSessionId);return result}})
+    async execute(raw){const q=handbackSchema.parse(raw);if(!item.terminalReport)await reconcile(claim,agent);const result=runtime.handbackInput(claim,{...q,reason:normalizeEscapedNewlines(q.reason),requestKey:claim.assignmentId+':'+q.requestKey});clearStream(item);item.terminalReport=true;options.onOutput?.(item.sourceSessionId);return result}})
    if(!domains)agentCtx.tools.register({name:'assistant_worker_checkpoint',description:'保存本 Run 的持久检查点；不改变要求、授权或任务终态。',parameters:{type:'object',properties:{requestKey:{type:'string'},body:{type:'string'}},required:['requestKey','body'],additionalProperties:false},output:jsonOutput,
-    async execute(raw){const q=checkpointSchema.parse(raw);assert(claim);return {checkpointId:runtime.checkpoint(claim,claim.assignmentId+':'+q.requestKey,q.body)}}})
+    async execute(raw){const q=checkpointSchema.parse(raw);assert(claim);return {checkpointId:runtime.checkpoint(claim,claim.assignmentId+':'+q.requestKey,normalizeEscapedNewlines(q.body))}}})
    if(domains){
     const requestKind=inventory?'request_dcu_inventory':'request_domains'
     // This single-purpose report proposal replaces free-form reports only
@@ -1123,15 +1126,15 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       domainReportApplied=!receipt.stale
       return receipt
      }})
-   }else agentCtx.tools.register({name:'assistant_worker_report',description:'提交结构化阶段报告。ready表示待人工验收；waiting必须包含可核对的Wait引用，否则请用question工具。',
+   }else agentCtx.tools.register({name:'assistant_worker_report',description:'提交结构化阶段报告。ready表示任务已完成并交付报告；waiting必须包含可核对的Wait引用，否则请用question工具。',
     parameters:{type:'object',oneOf:[
      {type:'object',properties:{requestKey:{type:'string'},kind:{type:'string',const:'progress'},publicStage:{type:'string',enum:[...stages]}},required:['requestKey','kind','publicStage'],additionalProperties:false},
-     {type:'object',properties:{requestKey:{type:'string'},kind:{type:'string',enum:['progress','waiting','ready','blocked','failed','dropped']},summary:{type:'string'},evidenceRefs:{type:'array',items:{type:'string'}},partialFailure:{type:'boolean'},targetOutcome:{type:'object',properties:{ok:{type:'array',items:{type:'string'}},failed:{type:'array',items:{type:'string'}}},required:['ok','failed']},waits:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['external_operation','dependency','time']},targetRef:{type:'string'},targetVersion:{type:'integer'},deadlineAt:{type:'integer'}},required:['kind','targetRef','targetVersion'],additionalProperties:false}}},required:['requestKey','kind','summary'],additionalProperties:false}]},output:jsonOutput,
+     {type:'object',properties:{requestKey:{type:'string'},kind:{type:'string',enum:['progress','waiting','ready','blocked','failed','dropped']},summary:{type:'string',description:'面向用户的阶段报告正文，支持标准 Markdown；多条同构数据、多维属性或对比结果优先使用 Markdown 表格展示'},evidenceRefs:{type:'array',items:{type:'string'}},partialFailure:{type:'boolean'},targetOutcome:{type:'object',properties:{ok:{type:'array',items:{type:'string'}},failed:{type:'array',items:{type:'string'}}},required:['ok','failed']},waits:{type:'array',items:{type:'object',properties:{kind:{type:'string',enum:['external_operation','dependency','time']},targetRef:{type:'string'},targetVersion:{type:'integer'},deadlineAt:{type:'integer'}},required:['kind','targetRef','targetVersion'],additionalProperties:false}}},required:['requestKey','kind','summary'],additionalProperties:false}]},output:jsonOutput,
     async execute(raw){
      const stage=stageSchema.safeParse(raw)
      if(stage.success)return persistReport(item,stage.data.requestKey,runtime.stageReport(stage.data.publicStage))
      const q=reportSchema.parse(raw)
-     const report:WorkerReport={kind:q.kind,summary:q.summary,...q.targetOutcome?{targetOutcome:q.targetOutcome}:{},...q.evidenceRefs===undefined?{}:{evidenceRefs:q.evidenceRefs},...q.partialFailure===undefined?{}:{partialFailure:q.partialFailure},
+     const report:WorkerReport={kind:q.kind,summary:normalizeEscapedNewlines(q.summary),...q.targetOutcome?{targetOutcome:q.targetOutcome}:{},...q.evidenceRefs===undefined?{}:{evidenceRefs:q.evidenceRefs},...q.partialFailure===undefined?{}:{partialFailure:q.partialFailure},
       ...q.waits===undefined?{}:{waits:q.waits.map(w=>({kind:w.kind,targetRef:w.targetRef,targetVersion:w.targetVersion,...w.deadlineAt===undefined?{}:{deadlineAt:w.deadlineAt}}))}}
      return persistReport(item,q.requestKey,report)
     }})
@@ -1140,7 +1143,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
      const q=questionSchema.parse(raw)
      // Keep the original tool event in the native execution log. User-facing
      // review copy and choices must not imply a grant or request a file upload.
-     const question=reviewOnly?{prompt:discoveryReview}:{prompt:q.prompt,...q.options===undefined?{}:{options:q.options}}
+     const question=reviewOnly?{prompt:discoveryReview}:{prompt:normalizeEscapedNewlines(q.prompt),...q.options===undefined?{}:{options:q.options}}
      return persistReport(item,q.requestKey,{kind:'waiting',summary:'等待用户决定：'+question.prompt,question})
     }})
    try{

@@ -1,6 +1,7 @@
-import {useState} from 'react'
+import {useMemo,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import {RawLogButton,type RawLogSource} from './RawLogViewer.tsx'
 import './bench-views.css'
 
@@ -40,6 +41,19 @@ export function RuncBody({deepEpRows=[],otherCases=[],rawLogs=[]}:RuncBodyProps)
 
  const visibleEp=epMode==='all'?deepEpRows:deepEpRows.filter(r=>r.mode===epMode)
  const catCases=otherCases.filter(c=>c.category===tab)
+ const epCols=useMemo<OpsTableColumn<DeepEpRow>[]>(()=>[
+  {key:'mode',header:'模式',mono:true,render:r=>r.mode},
+  {key:'nodes',header:'节点',mono:true,render:r=>`${r.nodes}N`},
+  {key:'dispatch',header:'Dispatch',mono:true,render:r=>`${r.dispatchGBs.toFixed(1)} GB/s`},
+  {key:'combine',header:'Combine',mono:true,render:r=>`${r.combineGBs.toFixed(1)} GB/s`},
+  {key:'status',header:'状态',render:r=><DshTag tone={r.status==='ok'?'success':r.status==='warn'?'warning':'danger'}>{r.status==='ok'?'达标':r.status==='warn'?'偏低':'异常'}</DshTag>},
+ ],[])
+ const caseCols=useMemo<OpsTableColumn<RuncCaseRow>[]>(()=>[
+  {key:'name',header:'算例',mono:true,render:c=>c.name},
+  {key:'metric',header:'指标',render:c=>c.metric},
+  {key:'value',header:'实测值',mono:true,render:c=><strong>{c.value}</strong>},
+  {key:'status',header:'状态',render:c=><DshTag tone={c.status==='ok'?'success':c.status==='warn'?'warning':'danger'}>{c.status==='ok'?'通过':c.status==='warn'?'偏低':'失败'}</DshTag>},
+ ],[])
 
  return <div className="ck-bb-stack" data-testid="runc-body">
   <SegmentedTabs size="sm" label="runc 算例分类" value={tab} onChange={v=>setTab(v as typeof tab)} items={[
@@ -58,27 +72,30 @@ export function RuncBody({deepEpRows=[],otherCases=[],rawLogs=[]}:RuncBodyProps)
     {logBtn}
    </>}
    testId="runc-deepep-card">
-   <table className="ck-db-table">
-    <thead><tr><th>模式</th><th>节点</th><th>Dispatch</th><th>Combine</th><th>状态</th></tr></thead>
-    <tbody>{visibleEp.length===0?<tr><td colSpan={5} className="ck-db-empty">暂无 DeepEP 数据</td></tr>:visibleEp.map((r,i)=><tr key={i}>
-     <td className="mono">{r.mode}</td>
-     <td className="mono">{r.nodes}N</td>
-     <td className="mono">{r.dispatchGBs.toFixed(1)} GB/s</td>
-     <td className="mono">{r.combineGBs.toFixed(1)} GB/s</td>
-     <td><DshTag tone={r.status==='ok'?'success':r.status==='warn'?'warning':'danger'}>{r.status==='ok'?'达标':r.status==='warn'?'偏低':'异常'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={epCols}
+    rows={visibleEp}
+    getRowKey={(r,i)=>`${r.mode}:${r.nodes}:${i}`}
+    tableClassName="ck-db-table"
+    emptyText="暂无 DeepEP 数据"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+    paginationAriaLabel="DeepEP 分页"
+   />
   </DomainCardFrame>}
   {tab!=='deepep'&&<DomainCardFrame title={`runc 算例 · ${tab==='inference'?'单机推理':tab==='pd'?'PD 分离':tab==='train'?'训练':'Smoke/RDMA'}`} headerActions={logBtn} testId={`runc-${tab}-card`}>
-   <table className="ck-db-table">
-    <thead><tr><th>算例</th><th>指标</th><th>实测值</th><th>状态</th></tr></thead>
-    <tbody>{catCases.length===0?<tr><td colSpan={4} className="ck-db-empty">暂无此类算例数据</td></tr>:catCases.map(c=><tr key={c.id}>
-     <td className="mono">{c.name}</td>
-     <td>{c.metric}</td>
-     <td className="mono"><strong>{c.value}</strong></td>
-     <td><DshTag tone={c.status==='ok'?'success':c.status==='warn'?'warning':'danger'}>{c.status==='ok'?'通过':c.status==='warn'?'偏低':'失败'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={caseCols}
+    rows={catCases}
+    getRowKey={c=>c.id}
+    tableClassName="ck-db-table"
+    emptyText="暂无此类算例数据"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+    paginationAriaLabel="runc 算例分页"
+   />
   </DomainCardFrame>}
  </div>
 }

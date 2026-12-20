@@ -5,6 +5,7 @@ import {unverifiedHost,type ConnectionRow} from './settings-mcp-model.ts'
 import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,IconEditOutlineRegular,IconPlayOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import './settings-discovery.css'
 
 const sources={inband_ssh:'带内 SSH',outband_redfish:'带外 Redfish',mcp_source:'联合发现（SSH 与 Redfish）'} satisfies Record<DiscoveryKind,string>
@@ -511,22 +512,28 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
      </div>
      {err&&<p role="alert">{err}</p>}
      {rows.length===0?<p className="cluskit-dock-info">暂未配置定时发现或巡检计划，点击右上角「+ 新建计划」添加。</p>
-      :<div className="cluskit-policy-table-scroll"><table className="cluskit-policy-table" data-testid="cluskit-schedule-table">
-       <thead><tr><th>计划名称与作用范围</th><th>执行周期</th><th>策略与最近结果</th><th>启用</th><th>操作</th></tr></thead>
-       <tbody>{rows.map(row=><tr key={row.id}>
-        <td><strong>{row.name}</strong><span className="cluskit-sched-sub">{row.scopeText}</span></td>
-        <td>{row.cycleText}</td>
-        <td>{row.policyAndRecent}</td>
-        <td><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/></td>
-        <td>
-         <div className="cluskit-sched-actions">
-          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
-          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
-          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
-         </div>
-        </td>
-       </tr>)}</tbody>
-      </table></div>}
+      :<OpsDataTable
+       columns={[
+        {key:'name',header:'计划名称',render:row=><strong>{row.name}</strong>},
+        {key:'scope',header:'作用范围',maxWidth:220,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},
+        {key:'cycle',header:'执行周期',mono:true,render:row=>row.cycleText},
+        {key:'policy',header:'策略与最近结果',maxWidth:240,render:row=>row.policyAndRecent},
+        {key:'enabled',header:'启用',align:'center',render:row=><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/>},
+        {key:'actions',header:'操作',align:'center',render:row=><div className="cluskit-sched-actions">
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
+         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
+        </div>},
+       ] satisfies OpsTableColumn<typeof rows[number]>[]}
+       rows={rows}
+       getRowKey={row=>row.id}
+       scrollClassName="cluskit-policy-table-scroll"
+       tableClassName="cluskit-policy-table"
+       tableTestId="cluskit-schedule-table"
+       freezeFirstColumn="auto"
+       pageSize={10}
+       paginationAriaLabel="定时计划分页"
+      />}
     </div>
    </div>}
   </div>

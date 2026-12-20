@@ -17,6 +17,7 @@ import type {
 } from '../src/dock-contract.ts'
 import {emptyPoll,pollProfiles,startDockPoll,type PollReading} from './dock-poll.ts'
 import {CursorPagination,TablePagination} from './table-pagination.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {BenchmarkChartView,ClusterTrendCharts} from './chart-view.tsx'
 import type {TrendChartData} from './chart-data.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
@@ -24,7 +25,7 @@ import {localStop} from './local-stop.ts'
 import {taskName,assistantOnly,failureSummary,taskLabel} from './model.ts'
 import type {AssistantStore} from './model.ts'
 import type {TaskItem} from '../src/contract.ts'
-import {RuntimeTaskPanel,type RuntimeCall} from './runtime-task.tsx'
+import {RuntimeDelegationCard,RuntimeTaskFocus,RuntimeTaskProgress,useRuntimeTask,type RuntimeCall} from './runtime-task.tsx'
 import type {ConditionExpr,RuntimeTaskView,TaskFlowNodeRecord} from '@cluskit/plugin-ops-store'
 import {taskProgress} from './task-progress.ts'
 import {runtimeDockCall} from './dock-runtime-call.ts'
@@ -41,7 +42,6 @@ import {RcclBody} from './bench/RcclBody.tsx'
 import {NetworkBody} from './bench/NetworkBody.tsx'
 import {RuncBody} from './bench/RuncBody.tsx'
 import {RawLogButton} from './bench/RawLogViewer.tsx'
-import {DualPromptCard} from './task-detail/DualPromptCard.tsx'
 import './task-detail/task-detail.css'
 export type DockKind='cluskit-matter-detail'|'cluskit-asset-topology'|'cluskit-perf-chart'|'cluskit-bench-revise'|'cluskit-trace-detail'|'cluskit-resource-ledger'|'cluskit-worker-projection'|'cluskit-skill-eval'
 // V2 right-side tabs: exactly five pure categories are registered.
@@ -53,7 +53,7 @@ export const dockKindV2Labels:Partial<Record<DockKind,string>>={
  'cluskit-matter-detail':'任务详情','cluskit-trace-detail':'步骤详情',
  'cluskit-worker-projection':'Worker/Subagent 投影','cluskit-resource-ledger':'统一资源台账','cluskit-skill-eval':'Skill 评测',
 }
-type UiMethod='ledgerNodes'|'forceReleasePhysicalHold'|'saveLedgerNode'|'skillComparison'|'assistantActivity'|'analyzeActivityStep'|'getSensingPolicy'|'setSensingPolicy'|'getAssistantPreferences'|'setAssistantPreferences'|'getPermissionMode'|'setPermissionMode'|'listTaskFlows'|'getTaskFlow'|'workerProjection'|'activeUserWorksCount'|'pauseTaskFlow'|'resumeTaskFlow'|'cancelTaskFlow'|'retryTaskFlowNode'|'excludeTaskFlowFailed'|'approveTaskFlowNode'|'previewAction'|'decideAction'|'assistantActions'|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'acceptRuntimeReport'|'rejectRuntimeReport'|'wakeRuntime'|'assistantStreams'|'configTemplatesState'|'configUpdatePreview'|'configUpdateApprove'|'configUpdateVerify'|'configDiffWaive'|'configAssetView'|'configAssetBindTemplate'|'configAssetUnbindTemplate'|'configAssetStageSwitches'|'configTemplateCandidates'|'configAssetAddresses'|'configAssetDirectMonitor'|'configAssetPromoteIdentity'|'configGatherLive'|'configObservationList'|'configSeedingDraft'|'configSeedingCommit'|'acknowledgeWatchdog'|'admitDiscoveryBatch'|'submitFollowup'
+type UiMethod='ledgerNodes'|'forceReleasePhysicalHold'|'saveLedgerNode'|'skillComparison'|'assistantActivity'|'analyzeActivityStep'|'getSensingPolicy'|'setSensingPolicy'|'getAssistantPreferences'|'setAssistantPreferences'|'getPermissionMode'|'setPermissionMode'|'listTaskFlows'|'getTaskFlow'|'workerProjection'|'activeUserWorksCount'|'pauseTaskFlow'|'resumeTaskFlow'|'cancelTaskFlow'|'retryTaskFlowNode'|'excludeTaskFlowFailed'|'approveTaskFlowNode'|'previewAction'|'decideAction'|'assistantActions'|'benchmarkDraftOptions'|'prepareBenchmarkDraft'|'dockOverview'|'dockOperations'|'dockPoll'|'dockCoverage'|'dockReceipts'|'dockTopology'|'dockRevision'|'dockChart'|'dockOriginal'|'control'|'offerCard'|'runtimeTask'|'answerRuntimeQuestion'|'wakeRuntime'|'assistantStreams'|'configTemplatesState'|'configUpdatePreview'|'configUpdateApprove'|'configUpdateVerify'|'configDiffWaive'|'configAssetView'|'configAssetBindTemplate'|'configAssetUnbindTemplate'|'configAssetStageSwitches'|'configTemplateCandidates'|'configAssetAddresses'|'configAssetDirectMonitor'|'configAssetPromoteIdentity'|'configGatherLive'|'configObservationList'|'configSeedingDraft'|'configSeedingCommit'|'acknowledgeWatchdog'|'admitDiscoveryBatch'|'submitFollowup'
 type BenchMethod='reconcileUnknown'|'previewRevision'|'reviseAccepted'|'skipStep'
 type PodMethod='runNhc'|'activate'|'accept'
 type IncidentMethod='create'|'manualRepairOptions'|'previewManualRepair'|'beginManualRepair'|'reportManualRepair'|'manualRepairStatus'|'retryDrainSample'|'detail'|'advanceStep'|'recheck'|'addHypothesis'|'recordReplacement'|'retainRequalification'|'closeAfterServing'
@@ -471,9 +471,25 @@ function WorkerExecutorHead({b,o,projection}:{b:DockBase;o:DockOverview;projecti
    <span className="cluskit-worker-meta">· {projection?.toolCalls.length?`主执行器 · ${projection.toolCalls.length} 次调用`:'主执行器'}</span>
   </div>
   <div className="cluskit-worker-card-links">
+   {b.canReference&&<Button size="sm" variant="outline" className="cluskit-worker-ask-btn" onClick={b.reference} title="引用当前任务在对话中追问">追问</Button>}
    <Button size="sm" variant="ghost" className="cluskit-worker-proj-btn" onClick={()=>b.open('cluskit-worker-projection')} title="打开 Worker 实时投影">实时投影 ↗</Button>
    {o.task.status==='interrupted'&&<Button size="sm" variant="ghost" onClick={()=>b.open('cluskit-trace-detail')} title="查看报错步骤详情">查看报错 ›</Button>}
   </div>
+ </div>
+}
+function WorkerSubagentsList({b,subagents}:{b:DockBase;subagents:WorkerProjectionData['subagents']|undefined}){
+ if(!subagents?.length)return null
+ return <div className="cluskit-worker-subagents">
+  <OpsDisclosure title={`${subagents.length} 个只读 Subagent`}>
+   <ul className="cluskit-worker-subagent-rows">{subagents.map(sub=>{
+    const st=nodeStatusZh(sub.status)
+    return <li key={sub.subagentId}>
+     <span className="cluskit-worker-subagent-label" title={sub.objective||sub.label}>{sub.label||sub.subagentId}</span>
+     <Tag label={st.text} tone={st.tone}/>
+     <Button size="sm" variant="ghost" className="cluskit-worker-proj-btn" onClick={()=>b.open('cluskit-worker-projection')} title="在投影中查看 Subagent">投影 ↗</Button>
+    </li>
+   })}</ul>
+  </OpsDisclosure>
  </div>
 }
 function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOverview;projection:WorkerProjectionData|null;onRefresh:()=>void;actions?:ReactNode[]|undefined}){
@@ -500,6 +516,7 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
  if(!flow||flow.nodes.length===0){
   return <section className="cluskit-worker-card" aria-label="执行单元与实时投影">
    <WorkerExecutorHead b={b} o={o} projection={projection}/>
+   <WorkerSubagentsList b={b} subagents={projection?.subagents}/>
    {actions&&actions.length>0&&<div className="cluskit-worker-card-actions">{actions}</div>}
   </section>
  }
@@ -600,7 +617,7 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
       宿主条件求值：{describeCondition(node.conditionExpr)} {branchMatched===undefined?'（待上游产出）':branchMatched?'= 是':'= 否'}
      </div>}
      <div className="cluskit-flow-worker-row">
-      <span className="cluskit-worker-chip"><IconBranchOutlineRegular size={12}/> {isGate?'人工验收门禁':isBranch?'宿主条件节点（无 Worker）':node.taskId?`Worker-${idx+1}`:'待分配 Worker'}</span>
+      <span className="cluskit-worker-chip"><IconBranchOutlineRegular size={12}/> {isGate?'人工确认门禁':isBranch?'宿主条件节点（无 Worker）':node.taskId?`Worker-${idx+1}`:'待分配 Worker'}</span>
       <div className="cluskit-icon-bar">
        {canRetry&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="重试此节点" disabled={flowBusy||b.quarantined}
         onClick={()=>void flowAct('cluskit.ui/retryTaskFlowNode',{flowId:flow.flowId,nodeKey:node.nodeKey,failedOnly:node.status==='partial_completed'},'已重新排队此节点。')}><IconRefreshOutlineRegular size={13}/></Button>}
@@ -630,41 +647,48 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
    })}
   </ol>
   </div>
-  <div className="cluskit-dock-table-scroll"><table className="cluskit-flow-table">
-   <thead><tr><th>节点</th><th>智能体</th><th>依赖</th><th>状态</th><th>操作</th></tr></thead>
-   <tbody>
-    {flow.nodes.map((node,idx)=>{
-     const ns=nodeStatusZh(node.status)
-     const deps=depsFor(node.nodeKey)
-     const canRetry=node.status==='failed'||node.status==='partial_completed'
+  <OpsDataTable
+   columns={[
+    {key:'node',header:'节点',render:(node,idx)=>`${idx+1} · ${node.title}`},
+    {key:'agent',header:'智能体',render:(node,idx)=>{
      const isGate=node.nodeKind==='approval_gate'
      const isBranch=node.nodeKind==='condition_branch'
-     const gateReady=isGate&&(node.status==='waiting_user'||node.status==='queued')
+     return `${isGate?'门禁':isBranch?'宿主求值':node.taskId?`Worker-${idx+1}`:'待分配'}${node.taskId&&!isGate&&!isBranch&&projection?.subagents?.length?' + Sub':''}`
+    }},
+    {key:'deps',header:'依赖',render:node=>{
+     const deps=depsFor(node.nodeKey)
      const out=node.outputRef??{}
      const excludedCount=Array.isArray(out.excludedTargets)?out.excludedTargets.length:0
-     return <tr key={node.nodeKey} data-node-key={node.nodeKey}>
-      <td>{idx+1} · {node.title}</td>
-      <td>{isGate?'门禁':isBranch?'宿主求值':node.taskId?`Worker-${idx+1}`:'待分配'}{node.taskId&&!isGate&&!isBranch&&projection?.subagents?.length?` + Sub`:''}</td>
-      <td>{deps.length?`节点 ${deps.join(',')}`:'无'}{excludedCount?`（排除 ${excludedCount}）`:''}</td>
-      <td><Tag label={ns.text} tone={ns.tone}/></td>
-      <td>
-       <div className="cluskit-icon-bar">
-        {canRetry&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="重试此节点" disabled={flowBusy||b.quarantined}
-         onClick={()=>void flowAct('cluskit.ui/retryTaskFlowNode',{flowId:flow.flowId,nodeKey:node.nodeKey,failedOnly:node.status==='partial_completed'},'已重排节点。')}><IconRefreshOutlineRegular size={12}/></Button>}
-        {(node.status==='partial_completed'||node.status==='failed')&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="剔除异常继续下游" disabled={flowBusy||b.quarantined}
-         onClick={()=>void flowAct('cluskit.ui/excludeTaskFlowFailed',{flowId:flow.flowId,nodeKey:node.nodeKey},'已剔除失败项并继续。')}><IconChevronRightOutlineRegular size={12} aria-hidden/></Button>}
-        {node.status==='running'&&flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="暂停任务流" disabled={flowBusy||b.quarantined}
-         onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}><IconPauseOutlineRegular size={12}/></Button>}
-        {gateReady&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="批准审批门并推进下游" disabled={flowBusy||b.quarantined}
-         onClick={()=>approveGate(node.nodeKey)}><IconCheckOutlineRegular size={12} aria-hidden/></Button>}
-        {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="打开 Worker 实时投影"
-         onClick={()=>openProjection(node.taskId!)}><IconTerminalOutlineRegular size={12}/></Button>}
-       </div>
-      </td>
-     </tr>
-    })}
-   </tbody>
-  </table></div>
+     return `${deps.length?`节点 ${deps.join(',')}`:'无'}${excludedCount?`（排除 ${excludedCount}）`:''}`
+    }},
+    {key:'status',header:'状态',render:node=>{const ns=nodeStatusZh(node.status);return <Tag label={ns.text} tone={ns.tone}/>}},
+    {key:'actions',header:'操作',align:'center',render:node=>{
+     const canRetry=node.status==='failed'||node.status==='partial_completed'
+     const isGate=node.nodeKind==='approval_gate'
+     const gateReady=isGate&&(node.status==='waiting_user'||node.status==='queued')
+     return <div className="cluskit-icon-bar">
+      {canRetry&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="重试此节点" disabled={flowBusy||b.quarantined}
+       onClick={()=>void flowAct('cluskit.ui/retryTaskFlowNode',{flowId:flow.flowId,nodeKey:node.nodeKey,failedOnly:node.status==='partial_completed'},'已重排节点。')}><IconRefreshOutlineRegular size={12}/></Button>}
+      {(node.status==='partial_completed'||node.status==='failed')&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="剔除异常继续下游" disabled={flowBusy||b.quarantined}
+       onClick={()=>void flowAct('cluskit.ui/excludeTaskFlowFailed',{flowId:flow.flowId,nodeKey:node.nodeKey},'已剔除失败项并继续。')}><IconChevronRightOutlineRegular size={12} aria-hidden/></Button>}
+      {node.status==='running'&&flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="暂停任务流" disabled={flowBusy||b.quarantined}
+       onClick={()=>void flowAct('cluskit.ui/pauseTaskFlow',{flowId:flow.flowId},'已暂停任务流。')}><IconPauseOutlineRegular size={12}/></Button>}
+      {gateReady&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="批准审批门并推进下游" disabled={flowBusy||b.quarantined}
+       onClick={()=>approveGate(node.nodeKey)}><IconCheckOutlineRegular size={12} aria-hidden/></Button>}
+      {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-icon-btn cluskit-flow-icon-btn" title="打开 Worker 实时投影"
+       onClick={()=>openProjection(node.taskId!)}><IconTerminalOutlineRegular size={12}/></Button>}
+     </div>
+    }},
+   ] satisfies OpsTableColumn<TaskFlowNodeRecord>[]}
+   rows={flow.nodes}
+   getRowKey={node=>node.nodeKey}
+   scrollClassName="cluskit-dock-table-scroll"
+   tableClassName="cluskit-flow-table"
+   compact
+   freezeFirstColumn="auto"
+   pageSize={10}
+   paginationAriaLabel="任务流节点分页"
+  />
   <OpsDisclosure title="技术与审计详情">
    <Fields rows={[
     ['流编号',<code>{flow.flowId}</code>],
@@ -674,16 +698,6 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
    ]}/>
   </OpsDisclosure>
  </Box>
-}
-
-function TaskRuntimeSection({b,o,refresh,current,runtimeCall}:{b:DockBase;o:DockOverview;refresh:()=>void;current:{updatedAt?:number}|undefined;runtimeCall:RuntimeCall}){
- void refresh
- if(!b.assistantStore)return null
- return <RuntimeTaskPanel compactFocus key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
-  progress={view=>view.task.taskId===o.task.id&&b.visible&&<OpsDisclosure title="任务进程">
-   <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
-   <TaskProgress b={b} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,current?.updatedAt])}/>
-  </OpsDisclosure>}/>
 }
 
 const opCopy:Record<DockOperation['state'],[string,string]>={
@@ -989,10 +1003,21 @@ function Trends({b}:{b:DockBase}){
   <DshSelect className="cluskit-dock-choice" label="查询范围" value={range} onChange={setRange}
    options={[{value:'24h',label:'近 24 小时'},{value:'7d',label:'近 7 天'},{value:'30d',label:'近 30 天'}]}/>
   {read.value?<><Info>只按台账实际观测计算；无覆盖时显示未知，不填补空缺。</Info><ClusterTrendCharts data={read.value}/>
-   <OpsDisclosure title="查看趋势数据"><div className="cluskit-dock-table-scroll"><table className="cluskit-dock-table"><thead><tr><th>时间</th><th>在役率</th><th>故障节点</th></tr></thead>
-    <tbody>{read.value.buckets.map(row=><tr key={row.start}><th scope="row">{time(row.start)}</th>
-     <td>{row.in_service_percent===null?'未知':row.in_service_percent.toFixed(1)+'%'}</td><td>{row.unknown_nodes===row.total_nodes?'未知':row.fault_nodes}</td></tr>)}</tbody>
-   </table></div></OpsDisclosure></>:<Wait read={read}/>}
+   <OpsDisclosure title="查看趋势数据"><OpsDataTable
+    columns={[
+     {key:'time',header:'时间',mono:true,render:row=>time(row.start)},
+     {key:'rate',header:'在役率',mono:true,render:row=>row.in_service_percent===null?'未知':row.in_service_percent.toFixed(1)+'%'},
+     {key:'fault',header:'故障节点',mono:true,render:row=>row.unknown_nodes===row.total_nodes?'未知':row.fault_nodes},
+    ]}
+    rows={read.value.buckets}
+    getRowKey={row=>String(row.start)}
+    scrollClassName="cluskit-dock-table-scroll"
+    tableClassName="cluskit-dock-table"
+    compact
+    freezeFirstColumn="auto"
+    pageSize={10}
+    paginationAriaLabel="趋势数据分页"
+   /></OpsDisclosure></>:<Wait read={read}/>}
  </Box>
 }
 const kindName:Record<string,string>={cluster:'集群',pod:'POD',rack:'机架',node:'计算节点',accelerator:'加速卡',switch:'交换节点'}
@@ -1581,9 +1606,23 @@ function ConfigurationSection({b,o,onRefresh}:{b:DockBase;o:DockOverview;onRefre
   setVerifyReceipt('复核仍有差异'+(remain?'：'+remain:'')+'。')
  }
  const effectTag=(r:ConfigViewRow)=><DshTag tone={r.capability==='check_only'?'info':r.postaction==='REBOOT'?'danger':r.postaction==='RESET'?'warning':'info'}>{r.capability==='check_only'?'仅检查':r.postaction==='REBOOT'?'BIOS 需重启主机':r.postaction==='RESET'?'BMC 仅复位 BMC':'即时更新'}</DshTag>
- const renderRows=(rs:ConfigViewRow[])=><div className="cluskit-dock-table-scroll"><table className="cluskit-dock-config-table"><thead><tr><th>配置项</th><th>影响边界</th><th>期望 / 实测</th></tr></thead><tbody>
-  {rs.map(r=><tr key={r.instance}><td>{r.instance}</td><td>{effectTag(r)}</td><td>{r.status==='match'?'一致（'+String(r.expected)+'）':(r.status==='missing'?`${String(r.expected)} / 未采到`:`${String(r.expected)} ≠ ${String(r.observed)}`)}</td></tr>)}
- </tbody></table></div>
+ const renderRows=(rs:ConfigViewRow[],ps=10)=><OpsDataTable
+  columns={[
+   {key:'instance',header:'配置项',mono:true,render:r=>r.instance},
+   {key:'effect',header:'影响边界',render:r=>effectTag(r)},
+   {key:'expected',header:'期望值',mono:true,render:r=>String(r.expected??'—')},
+   {key:'observed',header:'实测值',mono:true,render:r=>r.status==='missing'?'未采到':String(r.observed??'—')},
+   {key:'status',header:'状态',render:r=><DshTag tone={r.status==='match'?'success':r.status==='missing'?'neutral':'warning'}>{r.status==='match'?'一致':r.status==='missing'?'未采到':'有差异'}</DshTag>},
+  ] satisfies OpsTableColumn<ConfigViewRow>[]}
+  rows={rs}
+  getRowKey={r=>r.instance}
+  scrollClassName="cluskit-dock-table-scroll"
+  tableClassName="cluskit-dock-config-table"
+  compact
+  freezeFirstColumn="auto"
+  pageSize={ps}
+  paginationAriaLabel="配置比对分页"
+ />
  if(!objectRef)return <Box title="配置与固件基线比对"><Info>当前任务尚未绑定具体物理节点，可在台账中绑定组合模板并重采对比。</Info></Box>
  return <Box title="配置与固件基线比对" aside={<Button size="sm" variant="outline" disabled={b.quarantined||c.busy} onClick={gather}>实时重采</Button>}>
   {v&&<div className="cluskit-dock-config-binding">
@@ -1611,7 +1650,7 @@ function ConfigurationSection({b,o,onRefresh}:{b:DockBase;o:DockOverview;onRefre
   </div>}
   <Feedback value={c.message}/>
   {full&&<Modal open title="完整配置对比宽表" closeLabel="关闭" onClose={close}>
-   {renderRows(rows)}
+   {renderRows(rows,20)}
   </Modal>}
  </Box>
 }
@@ -1668,6 +1707,7 @@ export function DockMatterPage({b}:{b:DockBase}){
  const receipts=useRead<DockReceipts>(b,'cluskit.ui/dockReceipts',b.target,receiptVersion)
  const heading=useMemo(()=>o?taskHeading(o,task):undefined,[o,task])
  const runtimeCall=useMemo(()=>runtimeDockCall(<T,>(method:Parameters<RuntimeCall>[0],request:object,signal?:AbortSignal)=>b.call<T>('cluskit.ui/'+method as `cluskit.ui/${UiMethod}`,request,signal),refresh,change=>setWrites(value=>value+change)),[b.call,refresh])
+ const runtime=useRuntimeTask({sessionId:b.target.sessionId,taskId:b.target.taskId,store:b.assistantStore,call:runtimeCall})
  const ctl=useTaskControl(current,o??{task:{id:b.target.taskId,title:'',kind:'general',status:'active',reason:'',accepted:false,revision:1,controlRevision:1,controlIntent:'run',scope:'global'},recoveryGeneration:0},refresh)
 
  if(!o||!heading)return <Wait read={read}/>
@@ -1804,7 +1844,7 @@ export function DockMatterPage({b}:{b:DockBase}){
  const discoveryStage1Label=discoveryStage1Done?'已完成':isCancelled?'已取消':isFailed?'未完成':ds?.status==='running'?'进行中':'待扫描'
  const discoveryStage2Label=discoveryStage2Done?'已完成':isCancelled?'已取消':isFailed?'未完成':discoveryStage2Current?'待确认':'待进入'
  return <div className="cluskit-dock-general" data-testid="cluskit-matter-detail-v2">
-  {/* ① 头部摘要 + 第一行右上 [⏸][✕][⋯] + 第二行右侧单一权威状态徽章（对齐 UI_V2/10） */}
+  {/* ① 头部摘要 + 第一行右上 [暂停/继续][取消][更多] + 第二行右侧单一权威状态徽章（对齐 UI_V2/10） */}
   <header className="cluskit-dock-heading" style={{display:'flex',flexDirection:'column',gap:4}}>
    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0}}>
     <h2 title={heading.title} style={{margin:0,minWidth:0,flex:'1 1 auto',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{heading.title}</h2>
@@ -1843,6 +1883,7 @@ export function DockMatterPage({b}:{b:DockBase}){
     </li>
    </ol>
    <WorkerExecutorHead b={current} o={o} projection={proj.value}/>
+   <WorkerSubagentsList b={current} subagents={proj.value?.subagents}/>
    {foldActionsIntoWorker&&<div className="cluskit-worker-card-actions">{topActions.slice(0,3)}</div>}
   </section>:domain==='discovery'&&<ol className="cluskit-discovery-stages" aria-label="发现与纳管两阶段">
    <li className={discoveryStage1Done?'is-done':!isCancelled&&!isFailed&&ds?.status==='running'?'is-current':''}>
@@ -1864,7 +1905,10 @@ export function DockMatterPage({b}:{b:DockBase}){
    footer={<><Button variant="outline" data-modal-autofocus onClick={()=>setStopConfirmOpen(false)}>返回</Button>
     <Button variant="primary" onClick={()=>{setStopConfirmOpen(false);void ctl.stop()}}>确认取消</Button></>}/>}
 
-  {/* ② 状态焦点卡（就地确认 / Watchdog 告警 / 红框诊断）+ TaskFlow DAG */}
+  {/* ② 执行单元 / DAG 编排（所有领域统一放在 Slot ③ 焦点卡之前，对齐 UI_V2/10） */}
+  {!(domain==='discovery'&&isSingleWorkerCard)&&<TaskFlowSection b={current} o={o} projection={proj.value} onRefresh={refresh} actions={foldActionsIntoWorker?topActions.slice(0,3):undefined}/>}
+
+  {/* ③ 状态焦点卡（就地确认 / Watchdog 告警 / 红框诊断 / Worker 提问） */}
   {(ds?.status==='failed'||(diagnostic&&ds?.status==='interrupted'))&&<section className="cluskit-dock-diagnostic-card" role="alert" data-testid="cluskit-error-diagnostic-card">
    <header>
     <h3>异常诊断与原生退出详情</h3>
@@ -1937,7 +1981,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    <Info>没有匹配的计划。{o.discovery.reason==='version'?'版本不符，请先核对已保存的计划版本。':o.discovery.reason==='scope'?'目标不符，请列出已审核计划清单中的全部目标，不要增减。':o.discovery.reason==='format'?'请写明计划名称、版本和完整目标。':'请核对名称、版本、已审来源和定时状态。'}定时停用时，请说「第 N 版单次核对资产 目标」。批量仅支持 2 至 10 个 IPv4 地址，用顿号分隔。未发起新发现。</Info>
   </Box>}
 
-  {!(domain==='discovery'&&isSingleWorkerCard)&&<TaskFlowSection b={current} o={o} projection={proj.value} onRefresh={refresh} actions={foldActionsIntoWorker?topActions.slice(0,3):undefined}/>}
+  <RuntimeTaskFocus runtime={runtime} compactFocus/>
 
   {/* ④ 领域核心业务区（严格对齐 UI_V2/10 6 段顺序） */}
   {domain==='discovery'&&<>
@@ -1997,7 +2041,7 @@ export function DockMatterPage({b}:{b:DockBase}){
   </>}
 
   {domain==='general'&&<>
-   {readyReport&&<Box title="执行结论与成果" aside={<Button size="sm" variant="ghost" onClick={copySummary}>复制结论</Button>}>
+   {readyReport&&!(runtime.ready&&runtime.view?.task.status==='waiting_user')&&<Box title="执行结论与成果" aside={<Button size="sm" variant="ghost" onClick={copySummary}>复制结论</Button>}>
     <div className="cluskit-dock-summary"><OpsMarkdown text={readyReport.summary}/></div>
     {primaryFile&&b.openFiles&&<div className="cluskit-dock-actions">
      <Button size="sm" variant="outline" onClick={()=>b.openFiles!(primaryFile)}>在原生文件 Tab 查看完整报告 ›</Button>
@@ -2019,35 +2063,33 @@ export function DockMatterPage({b}:{b:DockBase}){
    </Box>}
   </>}
 
-  {/* ⑤ 原始委托 + 实际下发 Worker 提示词（严格对齐 UI_V2/10） */}
-  <DualPromptCard userPrompt={o.userPrompt??o.task.title} {...(o.dispatchedPrompt?{workerPrompt:o.dispatchedPrompt}:{})}/>
+  {/* ⑤ 原始委托（标题栏「重新分派此委托」+ 用户原始提示词 + 执行上下文 / 下发摘要，对齐 UI_V2/10） */}
+  <RuntimeDelegationCard runtime={runtime} userPrompt={o.userPrompt??o.task.title} {...(o.dispatchedPrompt?{workerPrompt:o.dispatchedPrompt}:{})}/>
 
-  {/* ⑥ 折叠任务进程、调用摘要与技术审计（统一 ck-td-audit 卡片边框，对齐 UI_V2/10） */}
+  {/* ⑥ 统一折叠区：任务进程 / 调用摘要 / 技术信息与历史审计（单一 ck-td-audit 卡片边框，对齐 UI_V2/10） */}
   <section className="ck-td-card ck-td-audit">
-   <OpsDisclosure title={`任务进程与调用摘要${calls.length?`（${calls.length} 次调用）`:''}`} defaultOpen={false}>
-    <TaskRuntimeSection b={current} o={o} refresh={refresh} current={task} runtimeCall={runtimeCall}/>
-    {calls.length>0&&<Box title={`执行调用与过程摘要（${calls.length} 次）`} aside={<Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/>}>
-     {failedCalls.map(c=><div key={c.callId} className="cluskit-dock-call-err">
-      <div className="cluskit-dock-call-err-head">
-       <strong>{c.toolName}</strong>
-       <Button size="sm" variant="outline" onClick={()=>{
-        window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-trace-detail',taskId:o.task.id,callId:c.callId},cancelable:true}))
-       }}>步骤详情 ›</Button>
-      </div>
-      <small>{c.errorDetail||c.errorCode||'调用返回异常'} · {c.durationMs}ms</small>
-     </div>)}
-     {okCalls.length>0&&<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`}>
-      <ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
-       <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
-       <Tag label="成功" tone="green"/>
-      </li>)}</ul>
-     </OpsDisclosure>}
-    </Box>}
-   </OpsDisclosure>
-  </section>
-
-  {/* 底部折叠历史与审计（单层箭头，统一卡片边框） */}
-  <section className="ck-td-card ck-td-audit">
+   <RuntimeTaskProgress runtime={runtime} progress={view=>view.task.taskId===o.task.id&&b.visible&&<OpsDisclosure title="任务进程">
+    <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
+    <TaskProgress b={current} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,task?.updatedAt])}/>
+   </OpsDisclosure>}/>
+   {calls.length>0&&<OpsDisclosure title={`执行调用与过程摘要（${calls.length} 次）`} defaultOpen={false}>
+    <div className="cluskit-dock-calls-status"><Tag label={failedCalls.length?`${failedCalls.length} 项异常`:'全部成功'} tone={failedCalls.length?'red':'green'}/></div>
+    {failedCalls.map(c=><div key={c.callId} className="cluskit-dock-call-err">
+     <div className="cluskit-dock-call-err-head">
+      <strong>{c.toolName}</strong>
+      <Button size="sm" variant="outline" onClick={()=>{
+       window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-trace-detail',taskId:o.task.id,callId:c.callId},cancelable:true}))
+      }}>步骤详情 ›</Button>
+     </div>
+     <small>{c.errorDetail||c.errorCode||'调用返回异常'} · {c.durationMs}ms</small>
+    </div>)}
+    {okCalls.length>0&&<OpsDisclosure title={`展开其余 ${okCalls.length} 次正常调用`}>
+     <ul className="cluskit-dock-rows">{okCalls.map(c=><li key={c.callId}>
+      <span><strong>{c.toolName}</strong><small> · {c.connectionName} · {c.durationMs}ms</small></span>
+      <Tag label="成功" tone="green"/>
+     </li>)}</ul>
+    </OpsDisclosure>}
+   </OpsDisclosure>}
    <OpsDisclosure title="技术信息与历史审计">
     <Fields rows={[
      ['任务编号',o.task.code??task?.code??compactRef(o.task.id)],
@@ -2065,10 +2107,10 @@ export function DockMatterPage({b}:{b:DockBase}){
     {(publications.length>0||allReceipts.length>0)&&<OpsDisclosure title={`回执与产出文件（${allReceipts.length} 条）`}>
      <ReceiptItems b={current} read={receipts} rows={allReceipts} version={receiptVersion} emptyText="暂无产出或回执。" showWorkspaceFallback={false}/>
     </OpsDisclosure>}
-    {b.locateActivity&&<div className="cluskit-dock-actions">
-     <Button size="sm" variant="ghost" onClick={b.locateActivity}>在全局轨迹中查看全部 ›</Button>
-    </div>}
-   </OpsDisclosure>
+     {b.locateActivity&&<div className="cluskit-dock-actions">
+      <Button size="sm" variant="ghost" onClick={b.locateActivity}>在全局轨迹中查看全部 ›</Button>
+     </div>}
+    </OpsDisclosure>
   </section>
  </div>
 }

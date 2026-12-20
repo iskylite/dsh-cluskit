@@ -545,6 +545,69 @@ function deriveTaskAnchors(tx: Tx, input: WorkingContextInput): string[] {
   return refs
 }
 
+function readRecentSessionTaskConclusions(
+  tx: Tx,
+  sessionId: string,
+  excludeTaskId?: string,
+  limit = 5,
+): string[] {
+  const rows = safeAll(
+    tx,
+    `SELECT t.id, t.title, t.status, t.updated_at,
+            (SELECT z.body_json FROM run_results z
+             JOIN run_assignments a ON a.assignment_id = z.assignment_id
+             WHERE a.task_id = t.id
+               AND z.applied_at IS NOT NULL
+               AND z.stale_reason IS NULL
+               AND z.kind <> 'progress'
+             ORDER BY z.stored_at DESC, z.rowid DESC
+             LIMIT 1) AS report_body_json
+     FROM tasks t
+     WHERE t.session_id = ? AND (? IS NULL OR t.id <> ?)
+       AND t.status IN ('completed', 'waiting_user', 'active')
+       AND EXISTS (
+         SELECT 1 FROM run_results z
+         JOIN run_assignments a ON a.assignment_id = z.assignment_id
+         WHERE a.task_id = t.id
+           AND z.applied_at IS NOT NULL
+           AND z.stale_reason IS NULL
+           AND z.kind <> 'progress'
+       )
+     ORDER BY t.updated_at DESC, t.id DESC
+     LIMIT ?`,
+    sessionId,
+    excludeTaskId ?? null,
+    excludeTaskId ?? null,
+    limit,
+  )
+  const lines: string[] = []
+  for (const row of rows) {
+    const body = parseJsonObject(row.report_body_json)
+    const summary = typeof body?.summary === 'string' ? concise(body.summary, 420) : null
+    if (!summary) continue
+    const id = String(row.id ?? '')
+    const title = concise(row.title, 80) ?? '未命名'
+    const status = String(row.status ?? 'unknown')
+    const outcome =
+      body?.targetOutcome && typeof body.targetOutcome === 'object' && !Array.isArray(body.targetOutcome)
+        ? (body.targetOutcome as Record<string, unknown>)
+        : null
+    const ok = Array.isArray(outcome?.ok)
+      ? outcome.ok.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      : []
+    const failed = Array.isArray(outcome?.failed)
+      ? outcome.failed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+      : []
+    const outcomeBits = [
+      ok.length ? ` [ok=${ok.join(',')}]` : '',
+      failed.length ? ` [failed=${failed.join(',')}]` : '',
+    ].join('')
+    const line = concise(`- ${id} 「${title}」[${status}]: ${summary}${outcomeBits}`, 520)
+    if (line) lines.push(line)
+  }
+  return lines
+}
+
 function buildWorkerArchive(
   tx: Tx,
   input: WorkingContextInput,
@@ -1370,6 +1433,14 @@ export function assembleWorkingContext(
       return accepted
     }
 
+    const recentConclusions = readRecentSessionTaskConclusions(tx, input.sessionId, input.taskId, 5)
+    if (recentConclusions.length) addSource('run_results')
+    const isFallbackAssets = seedLookup.length === 0
+    const assetSectionHeader = isFallbackAssets
+      ? '【本地资产子图（未指定目标时的近期台账参考，非显式目标范围）】'
+      : '【本地资产子图】'
+    const conclusionSectionHeader = '【同会话近期任务结论（只读背景）】'
+
     const assetLines = umodelSubgraph.map((a) => {
       const idBits = [
         a.identity.mainboardSn && `SN=${a.identity.mainboardSn}`,
@@ -1388,7 +1459,12 @@ export function assembleWorkingContext(
         420,
       )!
     })
-    appendSection('【本地资产子图】', assetLines, true)
+    if (isFallbackAssets) {
+      if (recentConclusions.length) appendSection(conclusionSectionHeader, recentConclusions, true)
+      appendSection(assetSectionHeader, assetLines, !recentConclusions.length)
+    } else {
+      appendSection(assetSectionHeader, assetLines, true)
+    }
 
     const topologyLines = topology.slice(0, limit * 2).map((edge) =>
       concise(`- ${edge.parentRef} -[${edge.relationCategory}/${edge.relationType}]-> ${edge.childRef}`, 260)!,
@@ -1445,6 +1521,9 @@ export function assembleWorkingContext(
         )
       }
       appendSection('【Worker 持久档案袋】', archiveLines)
+    }
+    if (!isFallbackAssets && recentConclusions.length) {
+      appendSection(conclusionSectionHeader, recentConclusions)
     }
 
     if (capabilities) {

@@ -168,10 +168,10 @@
   <text x="1286" y="750" class="sans" font-size="11.5" fill="#334155">全领域门禁</text>
 
   <rect x="704" y="774" width="728" height="52" rx="6" fill="#FFFFFF"/>
-  <text x="718" y="795" class="sans" font-size="11.5" fill="#DC2626">只读任务强卡「人工验收」</text>
-  <text x="718" y="813" class="sans" font-size="11" fill="#94A3B8">查完信息还要点结单</text>
-  <text x="954" y="795" class="sans" font-size="12" font-weight="600" fill="#0F1115">只读确定性自动完成 · 故障自愈必人工确认</text>
-  <text x="954" y="813" class="sans" font-size="11" fill="#475569">严格区分自动完成与用户人工签收审计</text>
+  <text x="718" y="795" class="sans" font-size="11.5" fill="#DC2626">查完信息还要手动点结单 / 待验收</text>
+  <text x="718" y="813" class="sans" font-size="11" fill="#94A3B8">每个任务多一次无意义签收阻塞</text>
+  <text x="954" y="795" class="sans" font-size="12" font-weight="600" fill="#0F1115">有效 ready 报告即完成（踩/赞反馈）</text>
+  <text x="954" y="813" class="sans" font-size="11" fill="#475569">取消任务级人工验收 · 正式交付保留独立门禁</text>
   <text x="1286" y="804" class="sans" font-size="11.5" fill="#334155">状态机闭环</text>
 
   <rect x="704" y="828" width="728" height="52" rx="6" fill="#F8FAFC"/>
@@ -179,7 +179,7 @@
   <text x="718" y="867" class="sans" font-size="11" fill="#94A3B8">实机对话链路仍可能卡死</text>
   <text x="954" y="849" class="sans" font-size="12" font-weight="600" fill="#DC2626">两道门禁：单测 + 真实桌面端 App 自然语言实测</text>
   <text x="954" y="867" class="sans" font-size="11" fill="#475569">须挂载真实 Cluskit2-MCP 与模型留存截图/录屏证据</text>
-  <text x="1286" y="858" class="sans" font-size="11.5" fill="#334155">最终验收门禁</text>
+  <text x="1286" y="858" class="sans" font-size="11.5" fill="#334155">交付确认门禁</text>
 
   <!-- Footer Banner -->
   <rect x="704" y="902" width="728" height="50" rx="8" fill="#0F1115"/>

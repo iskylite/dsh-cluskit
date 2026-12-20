@@ -242,7 +242,7 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
  }
 
  return <div className="cluskit-trace-detail" data-testid="cluskit-trace-detail" data-session-id={sessionId}>
-  <header className="cluskit-dock-heading" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:8}}>
+  <header className="cluskit-dock-heading" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,minWidth:0,marginBottom:8}}>
    <div style={{minWidth:0,flex:'1 1 auto'}}>
     <h2 title={summary} style={{margin:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tool?`${tool} · ${summary}`:summary}</h2>
     <small>{activityLabel(active)}{callIdVal?` · ${callIdVal.slice(0,24)}`:''}</small>

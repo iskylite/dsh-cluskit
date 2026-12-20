@@ -2,7 +2,7 @@ import {useState,type ReactNode} from 'react'
 import {Button,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {MultilineField} from '../multiline-field.tsx'
 
-export type FocusSlotState='waiting_answer'|'pending_approval'|'pending_acceptance'|'failed_diagnostic'|'running_watchdog'
+export type FocusSlotState='waiting_answer'|'pending_approval'|'failed_diagnostic'|'running_watchdog'
 
 export interface FocusEvidenceItem {
  id:string
@@ -30,7 +30,6 @@ export interface TaskFocusSlotProps {
 const stateMeta:Record<FocusSlotState,{badge:string;tone:'warning'|'danger'|'info'|'success'}>={
  waiting_answer:{badge:'待补充答复',tone:'warning'},
  pending_approval:{badge:'待审批确认',tone:'warning'},
- pending_acceptance:{badge:'待人工验收',tone:'info'},
  failed_diagnostic:{badge:'异常诊断',tone:'danger'},
  running_watchdog:{badge:'Watchdog 告警',tone:'warning'},
 }
@@ -61,8 +60,8 @@ export function TaskFocusSlot({
  const [expanded,setExpanded]=useState(false)
  const [replyText,setReplyText]=useState('')
  const meta=stateMeta[state]
- const effectiveSubmit=submitLabel??(state==='waiting_answer'?'发送答复':state==='pending_approval'?'确认执行':state==='pending_acceptance'?'验收通过':'确认')
- const effectiveCancel=cancelLabel??(state==='pending_acceptance'?'驳回并补充':state==='pending_approval'?'暂不执行':undefined)
+ const effectiveSubmit=submitLabel??(state==='waiting_answer'?'发送答复':state==='pending_approval'?'确认执行':'确认')
+ const effectiveCancel=cancelLabel??(state==='pending_approval'?'暂不执行':undefined)
 
  return <section className={`ck-td-card ck-td-focus is-${state}`} data-testid="task-focus-slot" data-state={state}>
   <header className="ck-td-card-head">
@@ -94,7 +93,7 @@ export function TaskFocusSlot({
     onClick={()=>{const text=replyText.trim();if(!text)return;onSubmitReply(text);setReplyText('')}}>
     {effectiveSubmit}
    </Button>}
-   {(state==='pending_approval'||state==='pending_acceptance')&&onApprove&&<Button size="sm" variant="primary" disabled={busy} onClick={onApprove}>{effectiveSubmit}</Button>}
+   {state==='pending_approval'&&onApprove&&<Button size="sm" variant="primary" disabled={busy} onClick={onApprove}>{effectiveSubmit}</Button>}
   </footer>
  </section>
 }

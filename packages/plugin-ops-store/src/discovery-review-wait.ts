@@ -131,9 +131,7 @@ export function reviewedDiscoveryHistoryIn(d:Sql,sessionId:string,taskId:string,
    WHERE t.id=? AND t.session_id=? AND t.control_intent='run' AND k.assistant_id=? AND r.generation=?
     AND t.current_contract_revision=r.contract_revision AND t.control_revision=r.control_revision
     AND r.cause_kind='admission' AND r.state='completed' AND r.stage='initial'
-    AND ((t.status='waiting_user' AND t.status_reason='acceptance_required') OR
-     (t.status='completed' AND t.status_reason='accepted' AND EXISTS(SELECT 1 FROM task_acceptances ac
-       WHERE ac.task_id=t.id AND ac.decision='accepted' AND ac.task_revision=r.contract_revision AND ac.verified_output_sha256=f.body_hash)))
+    AND (t.status='completed' AND t.status_reason='accepted')
     AND NOT EXISTS(SELECT 1 FROM task_runs x WHERE x.task_id=t.id AND x.run_id NOT IN (r.run_id,y.run_id))
     AND p.enabled=0 AND p.source_kind='inband_ssh' AND p.updated_at<=tr.received_at
     AND NOT EXISTS(SELECT 1 FROM discovery_mcp_plans m WHERE m.plan_id=p.id)

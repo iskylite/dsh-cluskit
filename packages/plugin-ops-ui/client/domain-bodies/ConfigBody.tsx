@@ -1,6 +1,7 @@
 import {useId,useMemo,useState} from 'react'
 import {SegmentedTabs,Tag as DshTag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DomainCardFrame} from '../task-detail/DomainCardFrame.tsx'
+import {OpsDataTable,type OpsTableColumn} from '../ops-data-table.tsx'
 import './domain-bodies.css'
 
 export interface ConfigCheckItem {
@@ -61,6 +62,16 @@ export function ConfigBody({items}:ConfigBodyProps){
   return [...m.entries()]
  },[items])
 
+ const configCols=useMemo<OpsTableColumn<ConfigCheckItem>[]>(()=>[
+  {key:'item',header:'配置项',maxWidth:200,render:i=>i.item},
+  {key:'node',header:'节点',mono:true,render:i=>i.node},
+  {key:'channel',header:'通道',render:i=><DshTag tone={i.channel==='outband'?'info':'neutral'}>{i.channel==='outband'?'带外':'带内'}</DshTag>},
+  {key:'actual',header:'实测值',mono:true,render:i=>i.actual},
+  {key:'target',header:'目标值',mono:true,render:i=>i.target},
+  {key:'effect',header:'生效影响',render:i=>i.resetAction==='bmc_reset'?<DshTag tone="warning">仅复位 BMC</DshTag>:i.resetAction==='host_reboot'?<DshTag tone="danger">需重启主机</DshTag>:'—'},
+  {key:'status',header:'状态',render:i=><DshTag tone={i.status==='match'?'success':i.status==='drift'?'warning':'danger'}>{i.status==='match'?'一致':i.status==='drift'?'偏差':'失败'}</DshTag>},
+ ],[])
+
  return <div className="ck-db-stack" data-testid="config-body">
   <SegmentedTabs size="sm" label="配置视图" value={tab} onChange={v=>{setTab(v as typeof tab);setPage(1)}} items={[
    {id:`${uid}-tab-anomalies`,value:'anomalies',label:`异常 (${anomalies.length})`,panelId:`${uid}-panel-anomalies`},
@@ -72,24 +83,16 @@ export function ConfigBody({items}:ConfigBodyProps){
    title={tab==='anomalies'?'配置异常清单':'完整配置核对表'}
    pagination={{page:safePage,totalPages,totalItems:activeList.length,pageSize,onPageChange:setPage}}
    testId="config-items-card">
-   <table className="ck-db-table">
-    <thead><tr><th>配置项 / 通道</th><th>实测 → 目标</th><th>状态</th></tr></thead>
-    <tbody>{activeList.length===0?<tr><td colSpan={3} className="ck-db-empty">全部配置项已达标</td></tr>:activeList.slice((safePage-1)*pageSize,safePage*pageSize).map(i=><tr key={i.id}>
-     <td>
-      <div className="ck-db-cell-main">
-       <span className="ck-db-ellipsis" title={`${i.node} · ${i.item}`}>{i.item}</span>
-       <small className="ck-db-inline-tags">
-        <span className="mono ck-td-muted">{i.node}</span>
-        <DshTag tone={i.channel==='outband'?'info':'neutral'}>{i.channel==='outband'?'带外':'带内'}</DshTag>
-        {i.resetAction==='bmc_reset'&&<DshTag tone="warning">仅复位 BMC</DshTag>}
-        {i.resetAction==='host_reboot'&&<DshTag tone="danger">需重启主机</DshTag>}
-       </small>
-      </div>
-     </td>
-     <td className="mono ck-db-small">{i.actual} → {i.target}</td>
-     <td><DshTag tone={i.status==='match'?'success':i.status==='drift'?'warning':'danger'}>{i.status==='match'?'一致':i.status==='drift'?'偏差':'失败'}</DshTag></td>
-    </tr>)}</tbody>
-   </table>
+   <OpsDataTable
+    columns={configCols}
+    rows={activeList.slice((safePage-1)*pageSize,safePage*pageSize)}
+    getRowKey={i=>i.id}
+    tableClassName="ck-db-table"
+    emptyText="全部配置项已达标"
+    compact
+    freezeFirstColumn="auto"
+    paginationMode="none"
+   />
   </DomainCardFrame>}
   {tab==='firmware'&&<DomainCardFrame title="固件与驱动分组" testId="config-firmware-card">
    {firmwareGroups.length===0?<div className="ck-db-empty">无固件/驱动核对项</div>:firmwareGroups.map(([g,list])=>{

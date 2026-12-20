@@ -98,7 +98,7 @@
   padding-inline-start: 2px;
   line-height: calc(24px + var(--dsh-content-font-delta,0px));
 }
-.cluskit-bubble-actions > .cluskit-bubble-sep {
+.cluskit-bubble-actions > .cluskit-bubble-time-sep {
   margin-inline-start: auto;
 }
 .cluskit-bubble-actions .cluskit-bubble-action-btn {
@@ -203,24 +203,16 @@
   font-size: 11.5px;
 }
 .cluskit-asset-answer-table {
-  width: 100%;
-  min-width: 100%;
-  border-collapse: collapse;
   font-size: 12px;
 }
 .cluskit-asset-answer-table th {
   padding: 8px 12px;
-  text-align: left;
   font-weight: 600;
   color: var(--dsw-alias-label-secondary, #64748b);
   background: var(--dsw-alias-bg-layer-2, #f8fafc);
-  white-space: nowrap;
 }
 .cluskit-asset-answer-table td {
   padding: 8px 12px;
-  border-top: 1px solid var(--dsw-alias-border-l1, #f1f5f9);
-  vertical-align: middle;
-  overflow-wrap: break-word;
 }
 .cluskit-node-chip {
   height: 22px;

@@ -16,6 +16,9 @@ import {LiveReplies,replyPositions,replaySiblings,type Pins,type PublicStream,ty
 import {ReplyPhases,TaskStages,OriginPending,useRefreshProgress,useReplyOrigins,useDeliveries} from './assistant-recovery.tsx'
 import {quoteAssistantReply} from './assistant-composer.tsx'
 import {nodeStatusZh,patternZh,flowStatusZh} from './plain-labels.ts'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
+import {OpsMarkdown} from './ops-markdown.tsx'
+import {formatMarkdownForDisplay,normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
 import './assistant-bubbles.css'
 
 export type UserBubbleDeliveryState='sending'|'delivered_main'|'routed_task'|'created_task'|'waiting_confirm'|'delivery_failed'
@@ -420,14 +423,15 @@ export function UserQuoteAnchor({inputId}:{inputId:string}){
 }
 
 type ParsedAssetTable={header:string[];rows:string[][];intro:string;footer:string}
-function parseAssetAnswerTable(text:string):ParsedAssetTable|null{
+const CANONICAL_ASSET_HEADERS=['节点','生命周期','健康','带内 IP','带外 IP','CPU','内存','系统内核','操作']
+export function parseAssetAnswerTable(text:string):ParsedAssetTable|null{
  const lines=text.split(/\r?\n/u)
  const headerIdx=lines.findIndex(line=>/^\|\s*节点\s*\|/.test(line.trim()))
  if(headerIdx<0)return null
  const cells=(line:string)=>line.trim().replace(/^\|/u,'').replace(/\|$/u,'').split('|').map(c=>c.trim())
- const header=cells(lines[headerIdx]!)
- if(header.length<6||!header.includes('系统内核'))return null
- const rows:string[][]=[]
+ const rawHeader=cells(lines[headerIdx]!)
+ if(rawHeader.length<6||!rawHeader.includes('系统内核'))return null
+ const rawRows:string[][]=[]
  let end=headerIdx+1
  for(let i=headerIdx+1;i<lines.length;i++){
   const line=lines[i]!.trim()
@@ -435,10 +439,23 @@ function parseAssetAnswerTable(text:string):ParsedAssetTable|null{
   end=i+1
   const parts=cells(line)
   if(parts.every(c=>/^:?-{2,}:?$/u.test(c)))continue
-  if(parts.length!==header.length)return null
-  rows.push(parts)
+  if(parts.length!==rawHeader.length)return null
+  rawRows.push(parts)
  }
- if(!rows.length)return null
+ if(!rawRows.length)return null
+ let header=rawHeader
+ let rows=rawRows
+ if(rawHeader.length===6){
+  header=CANONICAL_ASSET_HEADERS
+  rows=rawRows.map(r=>{
+   const [lifecycle='—',health='—']=(r[1]??'').split(/\s*·\s*/u)
+   const [inbandIp='—',outbandIp='缺带外']=(r[2]??'').split(/\s*\/\s*/u)
+   const specParts=(r[3]??'').split(/\s*\/\s*/u)
+   const cpu=specParts.length>1?specParts.slice(0,-1).join(' / ').trim()||'—':(specParts[0]||'—')
+   const memory=specParts.length>1?specParts[specParts.length-1]!.trim()||'—':'—'
+   return [r[0]??'',lifecycle.trim()||'—',health.trim()||'—',inbandIp.trim()||'—',outbandIp.trim()||'缺带外',cpu,memory,r[4]??'—',r[5]??'查看']
+  })
+ }
  const before=lines.slice(0,headerIdx).join('\n').trim()
  const after=lines.slice(end).join('\n').trim()
  return {header,rows,intro:before,footer:after}
@@ -448,27 +465,52 @@ function openAssetInLedger(sessionId:string|undefined,nodeName:string){
  window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',...(sessionId?{sessionId}:{}),objectRef:name},cancelable:true}))
  window.dispatchEvent(new CustomEvent('cluskit-ui:ledger-focus',{detail:{...(sessionId?{sessionId}:{}),objectRef:name,query:name}}))
 }
-// Turn 1 资产直答卡：六列表格 + 可点击 @node 芯片直达右栏统一资源台账。
-function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:string|undefined}){
+// Turn 1 资产直答卡：单语义列 + 分页 + 超宽自动冻结首列，点击 @node 芯片直达右栏统一资源台账。
+export function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessionId:string|undefined}){
  const lastIndex=table.header.length-1
  const sortedRows=useMemo(()=>{
   const naturalCompare=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'}).compare
   return [...table.rows].sort((a,b)=>naturalCompare((a[0]??'').replace(/^@/u,''),(b[0]??'').replace(/^@/u,'')))
  },[table.rows])
+ const columns=useMemo<OpsTableColumn<string[]>[]>(()=>table.header.map((h,j)=>{
+  if(j===0)return {
+   key:'node',
+   header:h,
+   render:row=>{const name=(row[0]??'').replace(/^@/u,'');return <Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button>},
+  }
+  if(j===lastIndex)return {
+   key:'actions',
+   header:h,
+   align:'center' as const,
+   render:row=><span className="cluskit-icon-bar">
+    <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
+    <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
+   </span>,
+  }
+  const isMono=/IP|内存|内核|SN|UUID|MAC/iu.test(h)
+  const isWideText=/CPU|内核/iu.test(h)
+  return {
+   key:`col-${j}`,
+   header:h,
+   mono:isMono,
+   maxWidth:isWideText?220:undefined,
+   render:row=>row[j]??'—',
+  }
+ }),[table.header,lastIndex,sessionId])
  return <div className="cluskit-asset-answer-card" data-testid="cluskit-asset-answer-card" data-kind="资产直答">
-  {table.intro&&<p className="cluskit-asset-answer-intro">{table.intro}</p>}
-  <table className="cluskit-asset-answer-table">
-   <thead><tr>{table.header.map((h,i)=><th key={i}>{h}</th>)}</tr></thead>
-   <tbody>{sortedRows.map((row,i)=><tr key={i}>{row.map((cell,j)=>{
-    if(j===0){const name=cell.replace(/^@/u,'');return <td key={j}><Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button></td>}
-    if(j===lastIndex)return <td key={j}><span className="cluskit-icon-bar">
-     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
-     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
-    </span></td>
-    return <td key={j} className={j===2||j===4?'mono':undefined}>{cell}</td>
-   })}</tr>)}</tbody>
-  </table>
-  {table.footer&&<p className="cluskit-asset-answer-foot">{table.footer}</p>}
+  {table.intro&&<div className="cluskit-asset-answer-intro"><OpsMarkdown text={table.intro}/></div>}
+  <OpsDataTable
+   columns={columns}
+   rows={sortedRows}
+   getRowKey={(row,i)=>`${(row[0]??'').replace(/^@/u,'')}:${i}`}
+   tableClassName="cluskit-asset-answer-table"
+   ariaLabel="资产台账直答表"
+   pageSize={10}
+   freezeFirstColumn="auto"
+   paginationAriaLabel="资产直答分页"
+   paginationSummary={({page,totalPages,totalItems})=><>第 {page+1} / {totalPages} 页 · 共 <span className="ck-ot-mono">{totalItems}</span> 台</>}
+  />
+  {table.footer&&<div className="cluskit-asset-answer-foot"><OpsMarkdown text={table.footer}/></div>}
  </div>
 }
 const noopSubscribe=()=>()=>{}
@@ -656,8 +698,10 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   // quoted text verbatim, including on replay without a transient label.
   const label='label' in node.data&&typeof node.data.label==='string'?node.data.label:undefined
   const prefix=label&&'「'+label+'」'
-  const bodyText=prefix&&!streaming&&block.text.startsWith(prefix)?block.text.slice(prefix.length):block.text
-  const display=bodyText===block.text?node:{...node,data:{...node.data,blocks:[{kind:'text',text:bodyText}]}}
+  const rawBodyText=prefix&&!streaming&&block.text.startsWith(prefix)?block.text.slice(prefix.length):block.text
+  const bodyText=normalizeEscapedNewlines(rawBodyText)
+  const renderedBodyText=formatMarkdownForDisplay(bodyText)
+  const display=renderedBodyText===block.text?node:{...node,data:{...node.data,blocks:[{kind:'text',text:renderedBodyText}]}}
   const quoteSessionId=liveMeta?.sessionId??delivery?.sessionId??feedbackCtx?.sessionId
   const bubbleTaskId=liveMeta?.taskId??delivery?.taskId
   const assetTable=!streaming?parseAssetAnswerTable(bodyText):null
@@ -689,7 +733,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId} source={source} explicitFlowText={explicitFlowText}/>}
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">
-    <Copy text={block.text}/>
+    <Copy text={normalizeEscapedNewlines(block.text)}/>
     {bubbleTaskId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
      icon={<IconTerminalOutlineRegular size={14}/>}
      onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>Worker 投影</Button>}
@@ -706,8 +750,8 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
       ...questionId?{questionId}:{},
       ...bubbleTaskId?{taskId:bubbleTaskId}:{},
      })}}>{quoted?<><IconCheckOutlineRegular size={12}/> 已引用</>:'引用回复'}</Button>}
-    <LocalRsiActions messageId={node.id} text={block.text}/>
-    {!label&&<><span className="cluskit-bubble-sep" aria-hidden/><time>{time}</time></>}
+    <LocalRsiActions messageId={node.id} text={normalizeEscapedNewlines(block.text)}/>
+    {!label&&<><span className="cluskit-bubble-sep cluskit-bubble-time-sep" aria-hidden/><time>{time}</time></>}
    </div>}
    {!streaming&&activeCorrection?.rating==='correction'&&feedbackCtx&&(
     <CorrectionProposalSection

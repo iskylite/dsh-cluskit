@@ -199,10 +199,16 @@ describe('stable multi-intent admission and atomic mixed decisions',()=>{
  })
  it('does not accept an old ready report after a requirement revision',()=>{
   const h=setup(),task=h.create('原要求'),c=h.runtime.claimNext()!
-  const ready=h.runtime.storeResult(c,'ready-old',{kind:'ready',summary:'原要求的报告'});h.runtime.applyResult(ready.resultId);h.runtime.endAssignment(c)
+  const ready=h.runtime.storeResult(c,'ready-old',{kind:'ready',summary:'原要求的报告'})
   const a=h.admit('改成新要求');h.commit({inputId:a.inputId,kind:'revise',taskId:task,expectedRevision:1,expectedControlRevision:1,requirements:'新要求'})
+  expect(h.runtime.applyResult(ready.resultId).state).toBe('stale')
   expect(()=>h.runtime.accept({sessionId:'assistant',taskId:task,expectedRevision:2,expectedControlRevision:2,reportId:ready.resultId,requestKey:'old-accept'})).toThrow('runtime_acceptance_not_admissible')
   expect(h.db.readTx(d=>d.prepare('SELECT count(*) AS n FROM task_acceptances').get()?.n)).toBe(0)
+  // An already auto-completed task rejects further revision as terminal.
+  const h2=setup(),t2=h2.create('原要求'),c2=h2.runtime.claimNext()!
+  const ready2=h2.runtime.storeResult(c2,'ready-done',{kind:'ready',summary:'原要求的报告'})
+  expect(h2.runtime.applyResult(ready2.resultId).state).toBe('completed');h2.runtime.endAssignment(c2)
+  const a2=h2.admit('改成新要求');expect(()=>h2.commit({inputId:a2.inputId,kind:'revise',taskId:t2,expectedRevision:1,expectedControlRevision:1,requirements:'新要求'})).toThrow('terminal_task')
  })
  it('projects only verified query facts and atomically rejects a model-written replacement answer',()=>{
   const h=setup(),task=h.create('Task A'),a=h.admit('查询A')

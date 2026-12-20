@@ -128,7 +128,7 @@ export function taskLabel(t:TaskItem):TaskLabel {
   const s=t.displayState
   return {text:s.badgeText,tone:s.tone}
  }
- if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
+ if(t.status==='completed')return {text:'已完成',tone:'green'}
  if(t.reason==='reconciliation_required'&&!(t.status==='waiting_user'&&t.controlIntent==='pause'))return {text:'待核对',tone:'amber'}
  if(t.controlIntent==='pause'){
   const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停'
@@ -137,7 +137,7 @@ export function taskLabel(t:TaskItem):TaskLabel {
   return {text,tone:'amber'}
  }
  if(t.status==='waiting_user'){
-  const text=t.reason==='acceptance_required'?'待验收':t.discoveryStage?
+  const text=t.discoveryStage?
    ({review:'待核对计划',waiting:'等待扫描回执',ready:'待纳管确认',settled:'已处理 · 待补充答复'})[t.discoveryStage]:'待补充答复'
   return {text,tone:'amber'}
  }

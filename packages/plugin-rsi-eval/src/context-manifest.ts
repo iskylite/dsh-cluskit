@@ -525,20 +525,25 @@ export function installManifest(ctx:Context,materialsRoot:string|((session:Sessi
         o.messages.some(m=>!['user','assistant'].includes(m.role)||!m.content.length||m.content.some(b=>b.type!=='text')))
       throw Error('chat_worker_text_only')
      const info=await ctx.llm.resolveModelInfo(o.provider,o.model,signal)
-     const declared=info.context?.contextWindow,maxTokens=o.maxTokens
-     if(!pos(maxTokens)||declared!==undefined&&(!pos(declared)||kind==='pi-ai'&&declared<4096))
+     const declared=info.context?.contextWindow
+     if(declared!==undefined&&(!pos(declared)||kind==='pi-ai'&&declared<4096))
       throw Error('ops_context_budget_exceeded')
      if(info.inputModalities&&!info.inputModalities.includes('text'))throw Error('model_policy_unproven_capabilities')
-     const {window}=turnBudget(kind,declared,maxTokens)
+     const explicitMaxTokens=pos(o.maxTokens)?o.maxTokens:undefined
+     const {window,reserve}=turnBudget(kind,declared,explicitMaxTokens??info.defaultMaxTokens)
      const m=measureEnvelope(o)
-     if(m.unknown||m.bytes>contextByteCeiling(window)||m.estimated+maxTokens>Math.floor(window*.9))
+     if(m.unknown||m.bytes>contextByteCeiling(window)||m.estimated+reserve>Math.floor(window*.9))
       throw Error('ops_context_budget_exceeded')
      yield* wire.stream({provider:o.provider,model:o.model,signal,byteCeiling:contextByteCeiling(window),abort:reason=>stop.abort(Error(reason)),
-      envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens},check:proof=>{
+      envelopeProof:{bytes:m.bytes,sha256:m.sha,estimatedTokens:m.estimated,maxTokens:reserve},check:proof=>{
        signal.throwIfAborted();check()
        if(wire.routeKind(o.provider)!==kind)fail('ops_physical_wire_unavailable')
        if(proof&&proof.sequence!==1)fail('chat_worker_retry_blocked')
-       if(proof&&(proof.maxTokens!==maxTokens||opsContextPressure({estimated:proof.estimatedTokens,reserve:maxTokens,window,bytes:budgetedBytes(proof)}).exceeded.length))fail('ops_context_budget_exceeded')
+       if(proof){
+        const expectedReserve=explicitMaxTokens??(kind==='pi-ai'?reserve:proof.maxTokens)
+        if(proof.maxTokens!==expectedReserve||opsContextPressure({estimated:proof.estimatedTokens,reserve:proof.maxTokens,window,bytes:budgetedBytes(proof)}).exceeded.length)
+         fail('ops_context_budget_exceeded')
+       }
        if(proof&&measureEnvelope(o).sha!==m.sha)fail('ops_context_envelope_changed')
       }},next)
     }finally{stop.abort();release()}

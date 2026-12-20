@@ -180,16 +180,19 @@ export function formatAssetFactsTable(result:AssetFactResult){
   const pairs:[string,string][]=[['名称',r.name],['类型',kindLabels[r.kind]??r.kind],['生命周期',lifecycleLabels[r.lifecycle]??r.lifecycle],['健康',healthStateLabels[r.health]??r.health],['带内IP',r.inbandIp??'—'],['带外IP',r.outbandIp??'—'],['CPU',r.cpu??'—'],['内存',fmtMemory(r.memoryKiB)],['系统内核',r.kernel??'—'],['SN',r.serial??'—'],['UUID',fmtUuid(r.uuid)],['MAC',fmtMac(r.macs)],['绑定模板',r.template??'未绑定'],['来源',r.source],['最近采集时间',fmtTime(r.sampledAt)]]
   return ['| 字段 | 值 |','| --- | --- |',...pairs.map(([k,v])=>`| ${k} | ${escapeCell(v)} |`)].join('\n')
  }
- const header='| 节点 | 状态 / 健康 | 带内 / 带外地址 | 规格（CPU / 内存） | 系统内核 | 操作 |'
+ const header='| 节点 | 生命周期 | 健康 | 带内 IP | 带外 IP | CPU | 内存 | 系统内核 | 操作 |'
  const latest=result.rows.reduce((max,r)=>Math.max(max,r.sampledAt??0),0)
- return [header,'| --- | --- | --- | --- | --- | --- |',...result.rows.map(r=>{
-  const status=(lifecycleLabels[r.lifecycle]??r.lifecycle)+' · '+(healthStateLabels[r.health]??r.health)
-  const ips=`${r.inbandIp??'—'} / ${r.outbandIp??'缺带外'}`
-  const spec=`${r.cpu??'—'} / ${fmtMemory(r.memoryKiB)}`
+ return [header,'| --- | --- | --- | --- | --- | --- | --- | --- | --- |',...result.rows.map(r=>{
+  const lifecycle=lifecycleLabels[r.lifecycle]??r.lifecycle
+  const health=healthStateLabels[r.health]??r.health
+  const inband=r.inbandIp??'—'
+  const outband=r.outbandIp??'缺带外'
+  const cpu=r.cpu??'—'
+  const memory=fmtMemory(r.memoryKiB)
   const kernel=r.kernel??'—'
   const chip=`@${r.name}`
-  return `| ${[chip,status,ips,spec,kernel,'查看'].map(escapeCell).join(' | ')} |`
- }),'',`共 ${result.rows.length} 台（示 ${Math.min(result.rows.length,10)} 台）· 来源：统一资源台账 · 最近采集：${fmtTime(latest||null)}`].join('\n')
+  return `| ${[chip,lifecycle,health,inband,outband,cpu,memory,kernel,'查看'].map(escapeCell).join(' | ')} |`
+ }),'',`共 ${result.rows.length} 台 · 来源：统一资源台账 · 最近采集：${fmtTime(latest||null)}`].join('\n')
 }
 export function assetAnswerIn(d:Sql,sessionId:string,key:string){
  const result=assetFactsIn(d,sessionId,key)

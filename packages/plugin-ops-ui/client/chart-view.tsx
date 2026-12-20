@@ -5,6 +5,7 @@ import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {makeChartTiles,trendPlots,type TrendChartData,type BenchmarkChartSnapshot,type ChartTile} from './chart-data.ts'
 import {AssistantChartView,ChartMenuPortal,alignedRows,measured,type ChartBaseline} from './chart-plot.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {convertUnit,type Plot} from './chart-model.ts'
 
 /** A portal with a changing destination remounts its children. Keep one
@@ -138,20 +139,30 @@ function KeyPointTable({tile,baseline}:{tile:ChartTile;baseline?:ChartBaseline|u
  const rows=alignedRows(model)
  if(!rows.length)return <p className="cluskit-muted" role="status">尚无可汇总的关键档位测量记录。</p>
  const baselineText=baseline?'验收基线 '+measured(baseline.value)+' '+(baseline.unit??model.unit):''
- return <div className="cluskit-chart-scroll cluskit-chart-detail-table">
-  <table>
-   <caption className="cluskit-chart-sr">关键档位测量明细与达标结论{baselineText?'（'+baselineText+'）':''}</caption>
-   <thead><tr><th scope="col">{model.xLabel}</th>
-    {model.series.map(series=><th scope="col" key={series.label}>{series.label}（{series.unit??model.unit}）</th>)}
-    <th scope="col">达标结论{baselineText?' · '+baselineText:''}</th></tr></thead>
-   <tbody>{rows.map(row=>{
-    const verdict=verdictFor(model,row,baseline)
-    return <tr key={row.key}><th scope="row">{pointLabel(model,row)}</th>
-     {row.values.map((value,index)=><td key={index}>{measured(value)}</td>)}
-     <td className={'cluskit-chart-verdict cluskit-chart-verdict--'+verdict.tone}>{verdict.text}</td></tr>
-   })}</tbody>
-  </table>
- </div>
+ const columns:OpsTableColumn<typeof rows[number]>[]=[
+  {key:'x',header:model.xLabel,mono:true,render:row=>pointLabel(model,row)},
+  ...model.series.map((series,index):OpsTableColumn<typeof rows[number]>=>({
+   key:`s-${index}`,
+   header:`${series.label}（${series.unit??model.unit}）`,
+   mono:true,
+   render:row=>measured(row.values[index]??null),
+  })),
+  {key:'verdict',header:`达标结论${baselineText?' · '+baselineText:''}`,render:row=>{
+   const verdict=verdictFor(model,row,baseline)
+   return <span className={'cluskit-chart-verdict cluskit-chart-verdict--'+verdict.tone}>{verdict.text}</span>
+  }},
+ ]
+ return <OpsDataTable
+  columns={columns}
+  rows={rows}
+  getRowKey={row=>row.key}
+  scrollClassName="cluskit-chart-scroll cluskit-chart-detail-table"
+  caption={`关键档位测量明细与达标结论${baselineText?'（'+baselineText+'）':''}`}
+  compact
+  freezeFirstColumn="auto"
+  pageSize={10}
+  paginationAriaLabel="关键档位分页"
+ />
 }
 
 /** The loader belongs to the owner-scoped Dock/Card. All controls below are local display only. */

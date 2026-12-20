@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { type ComponentProps, isValidElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { Button, Menu, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, Menu, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
 import { expect, it, vi } from 'vitest'
 import { AssistantTrajectoryFilters } from './client/assistant-trajectory-filters.tsx'
 import {
@@ -125,4 +125,21 @@ it('keeps duplicate titles and occurrence ids tied to their actual owner; no fab
   expect(empty.change).toHaveBeenLastCalledWith({ view: 'exception' })
   empty.tasks.onSelect!('task:T2')
   expect(empty.change).toHaveBeenCalledOnce()
+})
+
+it('toggles hideModelUsage explicitly between true and false and shows reset when false', () => {
+  const checked = render({ hideModelUsage: true })
+  const onBox = vi.mocked(Checkbox).mock.calls[0]![0]
+  expect(onBox.checked).toBe(true)
+  onBox.onChange!(false)
+  expect(checked.change).toHaveBeenLastCalledWith({ hideModelUsage: false })
+  expect(vi.mocked(Button).mock.calls.some(([props]) => props.children === '重置筛选')).toBe(false)
+
+  const unchecked = render({ hideModelUsage: false })
+  const offBox = vi.mocked(Checkbox).mock.calls[0]![0]
+  expect(offBox.checked).toBe(false)
+  offBox.onChange!(true)
+  expect(unchecked.change).toHaveBeenLastCalledWith({ hideModelUsage: true })
+  const reset = vi.mocked(Button).mock.calls.find(([props]) => props.children === '重置筛选')?.[0]
+  expect(reset).toBeDefined()
 })

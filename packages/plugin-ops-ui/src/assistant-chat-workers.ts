@@ -9,7 +9,7 @@ import {createStreamSanitizer} from './stream-sanitizer.ts'
 import {decodeRoute} from './policy.ts'
 
 const chatSystem=`你是用户的个人运维助手。请用用户的语言直接、清晰地回答当前消息。
-正常回答就是正文，支持 Markdown、代码块和 JSON 示例，无需分类标签或工具调用。
+正常回答就是正文，支持标准 Markdown、表格、代码块和 JSON 示例，无需分类标签或工具调用；多条同构数据、多维属性或对比结果优先使用 Markdown 表格展示，纯叙述或单条信息保持自然段落或列表。
 当前对话通道不直接执行工具，这不代表平台没有接入 MCP、不能派发任务或不支持设备查询。不要猜测平台能力或编造执行回执。
 涉及实际操作时说明本轮未执行，只在消息区追问必要的目标信息，不索要密码，不要求预建计划。
 不要向用户展示内部字段、工具名、会话标识或推理过程。`
@@ -43,6 +43,7 @@ export function safeFailureReply(code:string){
  if(code==='chat_worker_incomplete')return '消息已保存，但模型未返回完整内容。请重试。'
  if(code==='ops_physical_wire_unavailable'||code==='ops_physical_wire_detached')
   return '消息已保存，但所选模型尚未配置完成或凭证不可用。请前往「设置 → 模型」检查密钥，并在「模型策略」核对。'
+ if(code==='ops_context_budget_exceeded')return '消息已保存，但本轮对话内容超出模型上下文长度限制。请精简输入或切换上下文更大的模型后重试。'
  if(code==='chat_worker_timeout'||code==='TimeoutError'||code==='AbortError')
   return '消息已保存，回复生成超时，请重试。'
  return '消息已保存，但未能生成完整回复。请重试。'

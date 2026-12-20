@@ -7,6 +7,7 @@ import {NhcSourceControl} from './settings-nhc.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {catalogDiff,toolPurpose,toolSummary} from './mcp-catalog.ts'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
+import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
 import {builtinReview,configSummary,connectionHealth,emptyDraft,fromConnection,internalLedgerToolDefs,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolDomainLabel,toolDomainSourceLabel,toolDomainTags,toolEligibility,unverifiedHost,
@@ -743,46 +744,46 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
     {synced&&<SyncResult diff={report.diff}/>}
     {!row.tools.length&&row.enabled&&<p className="ckm-help">{synced?'服务未返回工具，请检查服务配置。':'点击「同步并 AI 识别域」拉取工具并接入运维助手。'}</p>}
     {row.tools.length>0&&<>
-     <div className="ckm-table-scroll ckm-matrix-wrap"><table className="ckm-table ckm-matrix-table" aria-label={row.name+' 工具矩阵'}>
-      <thead><tr>
-       <th scope="col">工具名称与中文摘要</th>
-       <th scope="col">性质</th>
-       <th scope="col">归属 Domain（手动指定永不覆盖）</th>
-       <th scope="col" className="ckm-col-center">运维助手</th>
-       <th scope="col" className="ckm-col-center">普通会话</th>
-      </tr></thead>
-      <tbody>{row.tools.map(t=>{
-       const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
-       const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
-       const status=t.schemaError?'异常':!row.enabled||row.handshakeState!=='healthy'?'未连':trust.risk==='destructive'?'高风险':trust.risk==='read'?'只读':'写入'
-       const tone=t.schemaError||trust.risk==='destructive'||trust.risk!=='read'?'danger':'success'
-       const sourceLabel=toolDomainSourceLabel(t)
-       const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)
-       return <tr key={t.toolName}>
-        <td>
-         <div className="ckm-tool-name-row">
-          <strong className="ckm-mono">{t.toolName}</strong>
-          {domainUpdated&&<Tag tone="warning">定义已更新</Tag>}
-         </div>
-         <span className="ckm-help">{toolSummary(t)||t.aiSummaryZh||t.description||''}</span>
-        </td>
-        <td><Tag tone={tone}>{status}</Tag></td>
-        <td className="ckm-domain-cell">
-         <DshSelect label={t.toolName+' 归属 Domain'} value={(t.domainTag??'general') as ToolDomainTag}
-          options={domainOptions.map(o=>o.value===(t.domainTag??'general')?{...o,label:`${o.label} · ${sourceLabel}`}:o)}
-          disabled={blocked||stale||domainSaving===t.toolName} onChange={tag=>void saveToolDomain(row,t,tag as ToolDomainTag)}/>
-        </td>
-        <td className="ckm-col-center">
-         <Checkbox className="ckm-check-icon" label={t.toolName+' 接入运维助手'} checked={assistantOn} disabled={blocked||stale||!trust.allowed}
-          onChange={next=>stage(row,t,{authorized:next,ordinary:draft.ordinary,mode:next?(trust.risk==='read'?'read_only':'confirmed'):'manual_debug_only'})}/>
-        </td>
-        <td className="ckm-col-center">
-         <Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={connOrdinary&&draft.ordinary} disabled={blocked||stale||!trust.allowed||!connOrdinary}
-          onChange={next=>stage(row,t,{ordinary:next})}/>
-        </td>
-       </tr>
-      })}</tbody>
-     </table></div>
+     <OpsDataTable
+      columns={[
+       {key:'name',header:'工具名称',mono:true,render:t=>{
+        const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)
+        return <div className="ckm-tool-name-row"><strong>{t.toolName}</strong>{domainUpdated&&<Tag tone="warning">定义已更新</Tag>}</div>
+       }},
+       {key:'summary',header:'中文摘要',maxWidth:240,render:t=><span className="ckm-help">{toolSummary(t)||t.aiSummaryZh||t.description||'—'}</span>},
+       {key:'risk',header:'性质',render:t=>{
+        const trust=toolEligibility(row,t)
+        const status=t.schemaError?'异常':!row.enabled||row.handshakeState!=='healthy'?'未连':trust.risk==='destructive'?'高风险':trust.risk==='read'?'只读':'写入'
+        const tone=t.schemaError||trust.risk==='destructive'||trust.risk!=='read'?'danger':'success'
+        return <Tag tone={tone}>{status}</Tag>
+       }},
+       {key:'domain',header:'归属 Domain',cellClassName:'ckm-domain-cell',render:t=>{
+        const sourceLabel=toolDomainSourceLabel(t)
+        return <DshSelect label={t.toolName+' 归属 Domain'} value={(t.domainTag??'general') as ToolDomainTag}
+         options={domainOptions.map(o=>o.value===(t.domainTag??'general')?{...o,label:`${o.label} · ${sourceLabel}`}:o)}
+         disabled={blocked||stale||domainSaving===t.toolName} onChange={tag=>void saveToolDomain(row,t,tag as ToolDomainTag)}/>
+       }},
+       {key:'assistant',header:'运维助手',align:'center',render:t=>{
+        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
+        const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
+        return <Checkbox className="ckm-check-icon" label={t.toolName+' 接入运维助手'} checked={assistantOn} disabled={blocked||stale||!trust.allowed}
+         onChange={next=>stage(row,t,{authorized:next,ordinary:draft.ordinary,mode:next?(trust.risk==='read'?'read_only':'confirmed'):'manual_debug_only'})}/>
+       }},
+       {key:'ordinary',header:'普通会话',align:'center',render:t=>{
+        const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
+        return <Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={connOrdinary&&draft.ordinary} disabled={blocked||stale||!trust.allowed||!connOrdinary}
+         onChange={next=>stage(row,t,{ordinary:next})}/>
+       }},
+      ] satisfies OpsTableColumn<ToolRow>[]}
+      rows={row.tools}
+      getRowKey={t=>t.toolName}
+      scrollClassName="ckm-table-scroll ckm-matrix-wrap"
+      tableClassName="ckm-table ckm-matrix-table"
+      ariaLabel={row.name+' 工具矩阵'}
+      freezeFirstColumn="auto"
+      pageSize={15}
+      paginationAriaLabel={row.name+' 工具矩阵分页'}
+     />
      {stale&&<p className="ckm-alert" role="alert">工具或连接修订已变化，旧草稿不会自动执行。
       <Button variant="outline" onClick={()=>discardDraft(row)}>清除旧策略草稿</Button></p>}
      <footer className="ckm-card-foot">

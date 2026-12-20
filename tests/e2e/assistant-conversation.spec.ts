@@ -340,8 +340,8 @@ test('native conversation stays task-free; only an explicit right-panel answer r
   }
   await page.getByRole('button',{name:'取消引用'}).click()
   await pickTask()
-  await send('进度如何？','待验收')
-  const answer=page.locator('.cluskit-bubble').filter({hasText:'节点编号示例'}).filter({hasText:'待验收'})
+  await send('进度如何？','已完成')
+  const answer=page.locator('.cluskit-bubble').filter({hasText:'节点编号示例'}).filter({hasText:'已完成'})
   await expect(answer).toBeVisible({timeout:25000})
   await expect(answer.getByText('任务回执',{exact:true})).toBeVisible()
   expect(calls.slice(beforeReload.length)).toEqual(['assistant_router_search','assistant_router_propose'])

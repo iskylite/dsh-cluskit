@@ -103,16 +103,23 @@ describe('discovery & worker UI closure', () => {
     expect(taskLabel(cancelled).text).not.toBe('本地已停止')
   })
 
-  it('labels DualPromptCard second section truthfully as 执行上下文 / 下发摘要', () => {
+  it('labels DualPromptCard second section truthfully as 执行上下文 / 下发摘要 inside unified 原始委托 card', () => {
     const html = renderToStaticMarkup(
       createElement(DualPromptCard, {
         userPrompt: '发现 p1c0',
         workerPrompt: 'domain=discovery · targets=p1c0',
         defaultOpen: true,
+        headerRight: createElement('button', { type: 'button' }, '重新分派此委托'),
       }),
     )
+    expect(html).toContain('原始委托')
+    expect(html).toContain('重新分派此委托')
+    expect(html).toContain('用户原始提示词')
+    expect(html).toContain('ck-td-prompt-block is-user')
+    expect(html).toContain('ck-td-prompt-block is-worker')
     expect(html).toContain('执行上下文 / 下发摘要')
     expect(html).not.toContain('实际下发 Worker 提示词')
+    expect(html).not.toContain('原始提示词与执行摘要')
   })
 
   it('renders structured collapsible tool call replay instead of raw JSON <li> walls', () => {

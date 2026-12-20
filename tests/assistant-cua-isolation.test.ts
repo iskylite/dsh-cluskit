@@ -128,7 +128,7 @@ it('blocks child-scope and global tools, non-whitelisted prompt sections, and th
   expect(ctx.cluskitDb.assistantInbox.timeline('assistant').map((i:any)=>i.content)).toContain('我是你的个人运维助手，可以协助排查与委托受控运维任务。')
   const tasks=ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT id,status FROM tasks').all())
   expect(tasks).toHaveLength(1)
-  expect(tasks[0].status).toBe('waiting_user')
+  expect(tasks[0].status).toBe('completed')
   const reports=ctx.cluskitDb.readTx((tx:any)=>tx.prepare('SELECT body_json FROM run_results').all()).map((r:any)=>JSON.parse(r.body_json))
   expect(reports).toMatchObject([{kind:'ready',summary:'已完成隔离检查并形成结果报告'}])
   for(const scope of childScopes.reverse())await scope.dispose()

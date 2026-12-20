@@ -21,7 +21,7 @@
 | **`14`** | [docs/UI_V2/14-settings-mcp-add-and-model-policy.svg](./UI_V2/14-settings-mcp-add-and-model-policy.svg) | Watchdog 监控 Agent 默认处置动作改为 **「仅告警提醒」（`alert_only`）**，不再默认中止 Worker；**Role 1 主助手协调模型（Router）隐藏「推理强度」选择器，系统强制锁定不思考并自动回填 `off → minimal → low → undefined`** |
 | **`19`** | [docs/UI_V2/19-assistant-a2ui-resize-and-receipt.svg](./UI_V2/19-assistant-a2ui-resize-and-receipt.svg) | A2UI 大表支持「按 POD 分组」切换 + 服务端分页与搜索筛选，跨页与调宽均保留已勾选状态（禁 `.slice(0,60)`） |
 | **`20`** | [docs/UI_V2/20-troubleshooting-logs-overview-and-filters.svg](./UI_V2/20-troubleshooting-logs-overview-and-filters.svg) | 步骤详情条件渲染（非错误/非工具事件隐藏 `stderr` 与物理锁）；字段级凭据打码保留 UUID；透出 Ajv 具体未知参数名；大输出（183 KB+）标「已归档」不标红报错 |
-| **`24`** | [docs/UI_V2/24-reply-quote-and-message-states.svg](./UI_V2/24-reply-quote-and-message-states.svg) | 用户气泡状态单行原位演进（`已创建任务` → `执行中` → `待纳管确认 · 查看任务详情 ›` / `待验收 ›`），禁止折行 |
+| **`24`** | [docs/UI_V2/24-reply-quote-and-message-states.svg](./UI_V2/24-reply-quote-and-message-states.svg) | 用户气泡状态单行原位演进（`已创建任务` → `执行中` → `待纳管确认 · 查看任务详情 ›`），禁止折行 |
 | **`27`** | [docs/UI_V2/27-rightbar-general-task-and-watchdog-diagnostics.svg](./UI_V2/27-rightbar-general-task-and-watchdog-diagnostics.svg) | 通用探索三态统一 `⋯` 收归标题行（4 项去重），取消独立悬浮按钮行，主动作收归第②段焦点卡/结论卡；Watchdog 豁免在途异步作业 |
 | **`28`** | [docs/UI_V2/28-rightbar-discovery-and-config-task-detail.svg](./UI_V2/28-rightbar-discovery-and-config-task-detail.svg) | 发现与纳管单任务两阶段 + 配置固件域统一 `⋯` 收归标题行；万卡规模按 POD 聚合与分页下钻；大结果 `.json.zst` 完整归档；配置域支持金丝雀+滚动波次与熔断 |
 | **`29`** | [docs/UI_V2/29-rightbar-benchmark-incident-delivery-task-detail.svg](./UI_V2/29-rightbar-benchmark-incident-delivery-task-detail.svg) | 基准压测、故障排查、交付验收三域统一 `⋯` 收归标题行，主动作内聚到各自核心卡；压测按波次加锁；故障支持按交换机/POD 聚合；交付徽章统一 `待交付验收` |
@@ -160,12 +160,12 @@
    - 移除 `model.ts:122-127` 无条件附加 `secondary = '待确认'` 的逻辑；
    - 统一 `assistant-activities.tsx:81-90,148-156,345`、`index.tsx:432,492`、`assistant-frame.tsx:99`、`biz-cards.tsx:82`、`plain-labels.ts:130,144-146` 全部唯一消费 `deriveTaskDisplayState().badgeText`。
 2. **用户气泡单行可点状态（单槽互斥 + 合入 Worker 阶段进度）**：
-   - 合并 `assistant-recovery.tsx` 中并列的 `<UserDelivery>` 与 `<InputStatus>` 为单一状态槽，原位替换（`已创建任务` → `正在核对任务要求 / 正在比对已有资料 / 正在整理报告` → `待确认 / 等待你答复 / 待验收 · 查看任务详情 ›`），统一蓝色/琥珀色可点样式与 `›` 箭头；补齐 `↳ 回复「…」` 锚点。
+   - 合并 `assistant-recovery.tsx` 中并列的 `<UserDelivery>` 与 `<InputStatus>` 为单一状态槽，原位替换（`已创建任务` → `正在核对任务要求 / 正在比对已有资料 / 正在整理报告` → `待确认 / 等待你答复 · 查看任务详情 ›`），统一蓝色/琥珀色可点样式与 `›` 箭头；补齐 `↳ 回复「…」` 锚点。
    - **Worker 公开阶段合入状态行**：后端为 `publicStage` 临时流标记 `stageOnly: true`（不暴露 `publicStage` 字段名，Worker 开始输出真实报告/提问时通过 `beginReport()` 切换并清空阶段前缀）；前端 `LiveReplies` 将 `stageOnly` 流路由至 `taskStages` 上下文而非主对话占位气泡，主对话消息区助手气泡**仅保留最终结论与待用户决策交互**；同一用户消息拆出多个并发任务时，状态行聚合显示为 `N 个任务执行中 · <最新阶段> · 查看任务详情 ›`。
-   - **5 级单槽互斥优先级**（严禁与「思考中…」共存）：`① 异常/重试/投递中/超限` > `② 主路由思考中/正在回复` > `③ 等待用户介入（待确认/等待你答复/待验收）` > `④ Worker 执行阶段（核对/比对/整理）` > `⑤ 静态投递结果（已创建任务/已投递到任务/已直答）`；消除旧实现中 `InputStatus` 提前拦截 `waiting` 导致 `UserDelivery` 的 `waiting_confirm` 可点链接被短路的割裂问题。
+   - **5 级单槽互斥优先级**（严禁与「思考中…」共存）：`① 异常/重试/投递中/超限` > `② 主路由思考中/正在回复` > `③ 等待用户介入（待确认/等待你答复）` > `④ Worker 执行阶段（核对/比对/整理）` > `⑤ 静态投递结果（已创建任务/已投递到任务/已直答）`；消除旧实现中 `InputStatus` 提前拦截 `waiting` 导致 `UserDelivery` 的 `waiting_confirm` 可点链接被短路的割裂问题。
 3. **消息区 A2UI 全覆盖**：
    - 自动推送 `cluskit.action.review`、`cluskit.delivery.gate`、`cluskit.pod.delivery_gate`、`cluskit.discovery.once`；
-   - 仅针对通用探索任务新增 `cluskit.task.acceptance`、跨领域联动新增 `cluskit.task.proposal`；删除 `task-runs.ts:719` 硬拼 `'待验收：'` 前缀。
+   - 跨领域联动新增 `cluskit.task.proposal`；普通任务完成即结束，不再弹出任务结论验收卡（反馈统一使用消息区踩/赞）。
 4. **消除「助手记录」与双气泡**：
    - `assistant-admission.ts:129-152` 正确标识 Worker 结论来源（不再兜底 `'record'` 贴「助手记录」）；
    - 删除 `assistant-workers.ts:352-356` 中 `workerConclusionSync` 重复起随机 UUID 临时流且永不 `finish()` 的逻辑。
@@ -284,7 +284,7 @@ DSH 原生沙箱（macOS `seatbelt` / Linux `bwrap` 或 `landlock` / Windows `wi
 | **AC90** | 备份与归档 GC | `.json.zst` 按日分片 + TTL/配额 GC；控制面备份解耦易失回执且无 16 MB manifest 阻断 |
 | **AC91** | 对话发起「发现 `p[2,6,7]c[0-9]` 然后纳管」 | 创建 `task_kind='discovery'` 单任务两阶段，零 `general` 错分、零 `propose_task` 拆分；落盘 `discovery_candidates` 并双端同步出 `待纳管确认` |
 | **AC92** | 全界面任务状态与用户气泡 | 灵动岛、对话气泡、A2UI 卡、右栏头部 100% 一致；气泡下方单行可点原位替换不换行 |
-| **AC93** | 消息区 A2UI 与气泡洁净度 | 所有拍板操作在消息区直出 A2UI 卡；无「助手记录」伪标签、无生成中双气泡、无 `待验收：` 硬拼文本 |
+| **AC93** | 消息区 A2UI 与气泡洁净度 | 所有拍板操作在消息区直出 A2UI 卡；无「助手记录」伪标签、无生成中双气泡、无任务结论验收卡 |
 | **AC94** | 已结束 Worker 投影 & 步骤详情 | `origin:'side'` 结束后仍可回放历史投影且刷新有效；正常回复隐藏 `stderr`/物理锁、保留 UUID 不隐为「内容已隐藏」、`partial` 不标红报错、Ajv 透出未知字段名 |
 | **AC95** | 全领域右栏任务详情 & Composer 贴底 | 图 12–30 统一 `⋯` 收归标题行去重 4 项、取消独立悬浮按钮行；空 `[data-composer-dock]` 占高 `0`，贴底仅留 `12px` |
 | **AC96** | 万卡级前端交互与回复容量 | 报告/回复支持 `256 KB` 且含 UUID 正常显示；A2UI 发现卡按 POD 聚合分页，拓扑 >48 台自动聚合可下钻，台账点模板开预览抽屉 |

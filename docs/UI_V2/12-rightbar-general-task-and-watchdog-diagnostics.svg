@@ -185,7 +185,7 @@
 
   <!-- [3] Complete Un-truncated Markdown Conclusion -->
   <rect x="924" y="182" width="388" height="306" rx="10" fill="#FFFFFF" stroke="#86EFAC"/>
-  <text x="938" y="204" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">结论摘要（若需人工验收，第②段显示琥珀验收卡）</text>
+  <text x="938" y="204" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">结论摘要（任务结束即完成，可用踩/赞反馈）</text>
   <rect x="1220" y="190" width="78" height="19" rx="9.5" fill="#DCFCE7"/>
   <text x="1259" y="203" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#15803D">已查实证据</text>
   <line x1="924" y1="216" x2="1312" y2="216" stroke="#F1F5F9"/>

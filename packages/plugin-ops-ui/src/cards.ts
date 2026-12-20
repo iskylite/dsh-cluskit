@@ -347,17 +347,6 @@ export function installOpsCards(ctx:Context){
      for(const r of d.prepare(`SELECT p.id,p.target_rel_path FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id
       WHERE p.task_id=? AND b.generation=? AND p.status='pending' AND p.expires_at>? ORDER BY p.created_at DESC LIMIT 12`).all(taskId,generation,Date.now()))
       add('成果发布 · '+String(r.target_rel_path).slice(0,100),'cluskit.workspace.publish',{publicationId:String(r.id)})
-     // V2 Patch 2 (AC93): cluskit.task.acceptance for tasks waiting on acceptance_required
-     const accRow=d.prepare(`SELECT t.id,t.title,z.result_id,z.body_json FROM tasks t
-      JOIN run_assignments a ON a.task_id=t.id JOIN run_results z ON z.assignment_id=a.assignment_id
-      WHERE t.id=? AND t.status='waiting_user' AND t.status_reason='acceptance_required'
-       AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL
-      ORDER BY z.rowid DESC LIMIT 1`).get(taskId)
-     if(accRow){
-      let sum=''
-      try{sum=String((JSON.parse(String(accRow.body_json)) as {summary?:unknown}).summary??'')}catch{}
-      add('任务结论验收 · '+String(accRow.title).slice(0,80),'cluskit.task.acceptance',{taskId:String(accRow.id),reportId:String(accRow.result_id),...(sum?{summary:sum.slice(0,16000)}:{})})
-     }
      // V2 Patch 2 (AC93): cluskit.task.proposal for pending worker proposals on this task
      const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
      if(typeof propRow?.value==='string'){
@@ -373,18 +362,7 @@ export function installOpsCards(ctx:Context){
      }
     }
     if(!taskId){
-     // Global session-wide scan for acceptance & proposals when taskId is omitted
-     for(const accRow of d.prepare(`SELECT t.id,t.title,z.result_id,z.body_json FROM tasks t
-      JOIN run_assignments a ON a.task_id=t.id JOIN run_results z ON z.assignment_id=a.assignment_id
-      WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status='waiting_user' AND t.status_reason='acceptance_required'
-       AND z.kind='ready' AND z.applied_at IS NOT NULL AND z.stale_reason IS NULL
-       AND z.rowid=(SELECT z2.rowid FROM run_results z2 JOIN run_assignments a2 ON a2.assignment_id=z2.assignment_id
-        WHERE a2.task_id=t.id AND z2.kind='ready' AND z2.applied_at IS NOT NULL AND z2.stale_reason IS NULL ORDER BY z2.rowid DESC LIMIT 1)
-      ORDER BY t.updated_at DESC LIMIT 16`).all(sessionId)){
-      let sum=''
-      try{sum=String((JSON.parse(String(accRow.body_json)) as {summary?:unknown}).summary??'')}catch{}
-      add('任务结论验收 · '+String(accRow.title).slice(0,80),'cluskit.task.acceptance',{taskId:String(accRow.id),reportId:String(accRow.result_id),...(sum?{summary:sum.slice(0,16000)}:{})})
-     }
+     // Global session-wide scan for proposals when taskId is omitted
      for(const pRow of d.prepare(`SELECT s.key,s.value FROM assistant_settings s
       JOIN tasks t ON s.key='worker_task_proposals:'||t.id
       WHERE ${assistantObjectScopeSql('task','t.id')} LIMIT 32`).all(sessionId)){
