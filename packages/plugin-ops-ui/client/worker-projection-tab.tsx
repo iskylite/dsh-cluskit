@@ -376,17 +376,22 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
    </b.nativeChat.SessionProvider>
   </div>
  ):null
- const renderUnavailable=(label:string)=>{
+ const renderUnavailable=(label:string,isSubagent=false)=>{
+  if(retained.state==='loading'){
+   return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
+    <p className="cluskit-dock-info" role="status">正在连接 {label} 原生会话流…</p>
+   </div>
+  }
   const histEvents=projection?.sessionEvents??[]
   const histCalls=projection?.toolCalls??[]
   const histReports=projection?.reports??[]
   const hasHistory=histEvents.length>0||histCalls.length>0||histReports.length>0
-  if(hasHistory){
+  if(!isSubagent&&retained.state==='error'&&hasHistory){
    return <WorkerHistoryReplay events={histEvents} toolCalls={histCalls} reports={histReports}/>
   }
   return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
    <p className="cluskit-dock-info" role="status">
-    {retained.state==='loading'?`正在连接 ${label} 原生会话流…`:retained.state==='error'?`${label} 原生会话流暂不可用，请点击右上角刷新重试。`:`${label} 尚未建立可挂载的原生会话流。`}
+    {retained.state==='error'?`${label} 原生会话流暂不可用，请点击右上角刷新重试。`:`${label} 尚未建立可挂载的原生会话流。`}
    </p>
   </div>
  }
@@ -412,7 +417,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     </Button>
    </header>
 
-   {subChat??renderUnavailable(activeSubagent.label)}
+   {subChat??renderUnavailable(activeSubagent.label,true)}
 
    <footer className="cluskit-wp-readonly-composer" role="status">
     <span><strong>{done?'一次性子智能体记录':'子智能体只读视图'}</strong> · 仅展示执行过程，不支持直接输入</span>

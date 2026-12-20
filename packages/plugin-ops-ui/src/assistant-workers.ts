@@ -350,6 +350,41 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
    if(found?.included!==undefined&&d.state!=='included')runtime.markIncluded(ref,d.messageId,found.included)
   }
  }
+ async function publishRetainedSummary(sid:string,fallback:{cwd?:string;origin:'side'|'subagent';parentSessionId?:string}){
+  const emit=(ctx as {emit?:(event:string,...args:unknown[])=>void}).emit
+  if(typeof emit!=='function')return
+  const sessionId=SessionId(sid)
+  try{
+   const saved=await ctx.sessionQuery?.readSession(sessionId)
+   if(saved){
+    const lastEvent=saved.events.at(-1)
+    const updatedAt=Number((typeof lastEvent?.time==='number'?lastEvent.time:undefined)??saved.session.createdAt??0)
+    emit.call(ctx,'api-session/added',{
+     sessionId,
+     updatedAt,
+     agentAvailable:false,
+     formatStatus:'current' as const,
+     running:false,
+     blank:saved.events.length===0,
+     origin:saved.session.origin??fallback.origin,
+     ...(saved.session.cwd?{cwd:saved.session.cwd}:fallback.cwd?{cwd:fallback.cwd}:{}),
+     ...(saved.session.parentSession?{parentSessionId:saved.session.parentSession}:fallback.parentSessionId?{parentSessionId:SessionId(fallback.parentSessionId)}:{}),
+    })
+    return
+   }
+  }catch{/* Fall through to static fallback summary below. */}
+  emit.call(ctx,'api-session/added',{
+   sessionId,
+   updatedAt:Date.now(),
+   agentAvailable:false,
+   formatStatus:'current' as const,
+   running:false,
+   blank:false,
+   origin:fallback.origin,
+   ...(fallback.cwd?{cwd:fallback.cwd}:{}),
+   ...(fallback.parentSessionId?{parentSessionId:SessionId(fallback.parentSessionId)}:{}),
+  })
+ }
  function clearStream(item:Resident,settled=false){
   const stream=item.stream
   delete item.stream
@@ -585,7 +620,10 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       return {summary:summary||('子智能体已完成对 '+req.targetSubset.join('、')+' 的只读调查。'),stopReason:'completed'}
      }finally{
       req.signal.removeEventListener('abort',onAbort)
-      if(handle)await handle.dispose().catch(()=>{})
+      if(handle){
+       await handle.dispose().catch(()=>{})
+       await publishRetainedSummary(req.childSessionId,{cwd,origin:'side',parentSessionId:agent.session.id}).catch(()=>{})
+      }
      }
     }
     const subagentsSvc=ctx.get('subagents')
@@ -1252,6 +1290,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
  async function consume(claim:WorkerClaim,item:Resident){
   if(!runtime)return
   let phase='admission'
+  let workerCwd:string|undefined
   let watchdog:ReturnType<typeof createWorkerWatchdogMonitor>|undefined
   let lastRequestError:{code?:string;message?:string;provider?:string}|undefined
   let lastAgentError:{code?:string;message?:string}|undefined
@@ -1262,6 +1301,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    if(!route){persistReport(item,'host:no-model',{kind:'blocked',summary:'当前任务尚未配置可用的 Worker 模型。'});return}
    phase='workspace'
    const cwd=await workerDirectory(claim)
+   workerCwd=cwd
    assert(claim)
    const agentOptions={agentOptions:{...route},setup:setup(claim,item,cwd)}
    let exists=false
@@ -1352,7 +1392,11 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    for(const off of offWatchEvents)try{off()}catch{}
    watchdog?.[Symbol.dispose]()
    clearStream(item)
-   try{await item.handle?.dispose()}finally{
+   const disposedHandle=item.handle
+   try{await disposedHandle?.dispose()}finally{
+    if(disposedHandle){
+     await publishRetainedSummary(claim.executionSessionId,{...(workerCwd?{cwd:workerCwd}:{}),origin:'side'}).catch(()=>{})
+    }
     // Releasing residency is strictly after native owned work and its writer
     // have drained. It does not prove any external Operation has exited.
     runtime.endAssignment(claim)
