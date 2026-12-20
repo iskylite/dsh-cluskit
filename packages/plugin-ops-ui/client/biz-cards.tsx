@@ -26,7 +26,6 @@ type Body=ActionCardBodyProps<'actionCards'>
 type Json=ActionCardFields[string]
 const labels={
  'cluskit.action.review':'动作预演与批准',
- 'cluskit.discovery.once':'一次性资产发现确认',
  'cluskit.discovery.review':'发现设备纳管确认','cluskit.benchmark.preview':'基准测试预演','cluskit.pod.delivery_gate':'POD 交付确认',
  'cluskit.delivery.gate':'交付确认',
  'cluskit.mcp.tool_review':'MCP 工具审查','cluskit.workspace.publish':'工作区成果发布','cluskit.chart.metric_view':'运维查询与图表',
@@ -808,25 +807,24 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
  const ready=view.state==='open'&&!uncertain&&!!view.subject.batchId&&
   rows.length>0&&new Set(rows.map(r=>r.id)).size===rows.length&&rows.every(r=>
    typeof r.id==='string'&&r.id&&typeof r.label==='string'&&r.label&&typeof r.state==='string'&&Object.hasOwn(candidates,r.state))
- const once=action==='cluskit.discovery.once'
  const force=rows.some(r=>r.forceEligible===true&&selected.includes(val(r.id)))
- const can=(verb:string)=>once?view.state==='open'&&!uncertain&&!locked.current&&verb==='scan_once'&&view.actions.includes(verb):ready&&!locked.current&&view.actions.includes(verb)&&selected.length>0&&
+ const can=(verb:string)=>ready&&!locked.current&&view.actions.includes(verb)&&selected.length>0&&
   selected.every(id=>rows.some(row=>row.id===id&&(row.state==='ready'||(verb==='admit_selected'&&row.forceEligible===true)||(verb==='defer'&&row.state!=='admitted'))))
  const submit=async(verb:string)=>{
   if(!can(verb))return
   locked.current=true;wait(true)
   try{
-   const result=await review.act(verb,once?undefined:{candidateIds:selected,...force&&verb==='admit_selected'?{force:true,reason:'人工确认纳管'}:{}})
+   const result=await review.act(verb,{candidateIds:selected,...force&&verb==='admit_selected'?{force:true,reason:'人工确认纳管'}:{}})
    if(result?.status!=='refused'&&result?.status!=='unconfirmed')notifyDockRefresh(sessionId,view.subject.taskId)
-   feedback(result.status==='refused'?'依据或授权已变化，请重新复核。':'')
+   if(result.status==='refused'){
+    const code=typeof (result as {reason?:unknown}).reason==='string'?(result as {reason:string}).reason:'unavailable'
+    if(/^(?:unavailable|preview_digest_mismatch|discovery_preview_stale|revision_conflict|card_owner_required|quarantine_active)$/u.test(code))feedback('依据或授权已变化，请重新复核。')
+    else if(code==='discovery_no_candidates')feedback('当前批次没有可处理的候选设备，请刷新查看最新状态。')
+    else feedback(`操作执行失败（${code}），请查看服务端日志或重试。`)
+   }else feedback('')
   }catch{feedback('未收到明确回执，请先核对原卡片。')}
   finally{locked.current=false;wait(false);set(undefined);reload(n=>n+1)}
  }
- if(once)return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-cluskit-session-ui>
-  <h3>{view.title}</h3><p>{val(view.facts.summary,'依据或授权已变化，请重新核对发现范围。')}</p>
-  <p role="status">{uncertain?'结果待核对，请勿重复发送。':notice}</p>
-  {can('scan_once')&&<Button type="button" variant="primary" disabled={pending} onClick={()=>void submit('scan_once')}>{verbs.scan_once}</Button>}
- </div>
  const openReview=view.state==='open'&&view.actions.length>0
  const receiptObj=obj(view.facts.receipt)
  return <div className="cluskit-business-card cluskit-discovery-surface" data-cluskit-session-ui>
@@ -915,7 +913,6 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
     <Checkbox label="我已核对目标与影响，确认执行以上破坏性动作" checked={riskChecked} disabled={inFlight} onChange={on=>setRiskChecked(on)}/>
    </>}
   </>}
-  {action==='cluskit.discovery.once'&&<p>{val(f.summary)}</p>}
   {action==='cluskit.discovery.review'&&<>
    <DiscoveryTierTable rows={rows} openReview={allow} ready={!inFlight&&!current.uncertain} pending={inFlight} selected={checked} onSelect={choose}
     onInspect={()=>openLedger(sessionId)} deferReceipt={obj(f.receipt).defer===true} receiptMode={Boolean(f.receipt)}/>
@@ -1041,7 +1038,7 @@ export function installBusinessCards(ctx:Context,store:AssistantStore,call:Call,
    const key=JSON.stringify([p.sessionId,p.proposal.cardId,action,snap.data?.assistantId,snap.data?.bindingRevision,
     snap.data?.recovery.generation,snap.data?.recovery.quarantined,snap.phase])
    return <div className="cluskit-a2ui-card" data-cluskit-surface={p.proposal.cardId} key={key}>
-    {action==='cluskit.discovery.review'||action==='cluskit.discovery.once'?
+    {action==='cluskit.discovery.review'?
      <DiscoverySurface gate={gate} source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action}}
       phase={p.decision?.phase} open={open} watch={watch} call={call}/>:
      action.startsWith('intake.')?<IntakeSurface source={{sessionId:p.sessionId,cardId:p.proposal.cardId,action:action as CardAction}} open={open} call={call}/>:

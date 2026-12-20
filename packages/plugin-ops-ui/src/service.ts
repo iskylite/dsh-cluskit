@@ -1,4 +1,4 @@
-import {discoveryHint,onceResultSql} from './dock-discovery.ts'
+import {discoveryHint} from './dock-discovery.ts'
 import {assertAssistantDisplayIn,currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,deriveTaskDisplayState,type OpsStore} from '@cluskit/plugin-ops-store'
 import {assistantId,assertAssistant,assertNotQuarantined,policyState,stagePolicy,type PolicyMode} from './policy.ts'
 import {fail,type ControlInput,type FollowupInput,type TaskChild,type TaskItem,type UiState} from './contract.ts'
@@ -83,7 +83,7 @@ function attachProgress(tx:Tx,items:TaskItem[]){
 }
 // Completion is not acceptance. Use the latest decision on this exact
 // contract, or a recorded POD acceptance that has not been downgraded.
-const projected=`SELECT t.*,tc.task_code AS task_code,${onceResultSql} AS once_result,
+const projected=`SELECT t.*,tc.task_code AS task_code,
   (COALESCE((SELECT a.decision FROM task_acceptances a WHERE a.task_id=t.id AND a.task_revision=t.current_contract_revision
     ORDER BY a.decided_at DESC,a.rowid DESC LIMIT 1),'')='accepted'
    OR EXISTS(SELECT 1 FROM pod_deliveries p JOIN pod_acceptance_bases b ON b.delivery_id=p.delivery_id
@@ -96,7 +96,7 @@ const projected=`SELECT t.*,tc.task_code AS task_code,${onceResultSql} AS once_r
 function item(row:Row,children:TaskChild[],displaySessionId:string):TaskItem{
  const intent=String(row.control_intent)
  if(intent!=='run'&&intent!=='pause'&&intent!=='stop')return fail('invalid_task_intent')
- return {id:String(row.id),...(typeof row.task_code==='string'&&row.task_code?{code:row.task_code}:{}),title:bounded(row.title),status:row.once_result?'completed':String(row.status),...(row.once_result?{onceResult:JSON.parse(String(row.once_result))}:{}),accepted:row.accepted===1,reason:String(row.status_reason),controlIntent:intent,
+ return {id:String(row.id),...(typeof row.task_code==='string'&&row.task_code?{code:row.task_code}:{}),title:bounded(row.title),status:String(row.status),accepted:row.accepted===1,reason:String(row.status_reason),controlIntent:intent,
   controlRevision:Number(row.control_revision),revision:Number(row.revision),anchorTurnId:row.session_id===displaySessionId&&typeof row.anchor==='number'&&Number.isSafeInteger(row.anchor)&&row.anchor>0?String(row.anchor):null,
   updatedAt:Number(row.updated_at),children}
 }
@@ -111,7 +111,7 @@ export class OpsUiService{
    if(!assistantSessionId)return result
    if(sessionId!==assistantSessionId){
     result.pendingCount=Number(tx.prepare(`SELECT count(*) AS n FROM tasks t WHERE ${assistantObjectScopeSql('task','t.id')} AND
-     ((t.status='waiting_user' AND (${onceResultSql}) IS NULL) OR (t.status IN ('active','interrupted') AND EXISTS(
+     (t.status='waiting_user' OR (t.status IN ('active','interrupted') AND EXISTS(
       SELECT 1 FROM ops_operations o WHERE o.task_id=t.id AND o.effect_state='unknown')))`).get(assistantSessionId)?.n??0)
     return result
    }
@@ -124,14 +124,14 @@ export class OpsUiService{
     SELECT
     (SELECT coalesce(sum(accepted),0) FROM s) AS accepted,
     (SELECT coalesce(sum(status='active' AND needs_confirmation=0 AND accepted=0),0) FROM standalone) AS running,
-    (SELECT coalesce(sum(needs_confirmation AND once_result IS NULL),0) FROM standalone) AS pending`).get(sessionId)!
+    (SELECT coalesce(sum(needs_confirmation),0) FROM standalone) AS pending`).get(sessionId)!
    const flowRunning=hasFlows?Number(tx.prepare(`SELECT count(*) AS n FROM task_flows WHERE session_id=? AND status IN ('running','paused','blocked_upstream')`).get(sessionId)?.n??0):0
    const flowPending=hasFlows?Number(tx.prepare(`SELECT count(*) AS n FROM task_flows WHERE session_id=? AND status='waiting_user'`).get(sessionId)?.n??0):0
    result.counts={accepted:Number(totals.accepted),running:flowRunning+Number(totals.running),pending:flowPending+Number(totals.pending)}
    result.pendingCount=result.counts.pending
    const order=` WHERE ${assistantObjectScopeSql('task','t.id')} AND t.status `,p=` ORDER BY t.priority DESC,t.updated_at DESC,t.id LIMIT 80`
-   const active=tx.prepare(projected+order+"IN ('active','waiting_user','interrupted') AND once_result IS NULL"+p).all(sessionId)
-   const recent=tx.prepare(projected+order+"IN ('completed','cancelled','waiting_user') AND (t.status!='waiting_user' OR once_result IS NOT NULL) ORDER BY t.updated_at DESC,t.id LIMIT 20").all(sessionId)
+   const active=tx.prepare(projected+order+"IN ('active','waiting_user','interrupted')"+p).all(sessionId)
+   const recent=tx.prepare(projected+order+"IN ('completed','cancelled') ORDER BY t.updated_at DESC,t.id LIMIT 20").all(sessionId)
    result.items=[...active,...recent].map(row=>item(row,[...childrenFor(tx,String(row.id)),...this.subagents(String(row.id))],sessionId))
    attachTitleOrdinals(tx,result.items,sessionId)
    attachMessageAnchors(tx,result.items,sessionId)

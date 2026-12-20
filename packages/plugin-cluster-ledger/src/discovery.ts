@@ -21,6 +21,21 @@ export interface DiscoveryPlanInput{
 export interface ToolDiscoveryPlanInput extends Omit<DiscoveryPlanInput,'review'|'connectionId'> { selection:McpPlan }
 export interface ScanNowInput{planId:string;requestKey:string;revision?:number}
 const tickMillis=5_000,leaseMillis=30_000
+const maxPreSendRetries=2,preSendBackoffBaseMillis=1_500
+const maxReconcileVersions=12,maxReconcileMillis=10*60_000
+const nonRetryablePreSendCodes=/^(?:schema_drift_revoked|unknown_tool|mcp_plan_tool_unavailable|mcp_plan_tool_risk|mcp_plan_status_unavailable|revision_conflict|unknown_connection|connection_disabled|source_unavailable|MCP_INVALID_ARGUMENTS|discovery_scope_mismatch|invalid_discovery_request|invalid_discovery_scope|action_provider_identity_unavailable)/u
+function sanitizeDiscoveryError(error:unknown):string{
+ const raw=error instanceof Error?error.message:typeof error==='string'?error:''
+ if(!raw)return 'dispatch_failed'
+ const scrubbed=raw
+  .replace(/(?:bearer\s+|(?:password|passwd|token|api[_-]?key|secret|credential)\s*[:=]\s*)[^\s,;]+/giu,'[REDACTED]')
+  .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]+/giu,'[URL]')
+  .replace(/[\x00-\x1f\x7f]+/gu,' ')
+  .trim()
+ const codeMatch=/^([a-zA-Z][a-zA-Z0-9_.:-]{1,119})/.exec(scrubbed)
+ if(codeMatch)return codeMatch[1]!.slice(0,120)
+ return scrubbed?scrubbed.slice(0,120):'dispatch_failed'
+}
 const fail=(code:string):never=>{throw new Error(code)}
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&v<=8_640_000_000_000_000
@@ -71,6 +86,7 @@ function notice(d:Tx,generation:number,planId:string,kind:'mapping'|'needs_revie
 }
 export class DiscoveryService {
  private replay=new Map<string,Promise<void>>()
+ private preSendRetries=new Map<string,{attempts:number;nextAt:number}>()
  private stopping=new AbortController()
  private timer:ReturnType<typeof setTimeout>|undefined
  private report:(error:unknown)=>void=()=>console.warn('discovery_background_persistence_failure')
@@ -280,41 +296,109 @@ export class DiscoveryService {
    if(this.stopping.signal.aborted||this.replay.has(id))return
    const waiter=Promise.resolve().then(fn).finally(()=>this.replay.delete(id))
    this.replay.set(id,waiter)
-   // Do not log raw exceptions (may include endpoints/arguments). The durable lease
-   // stays unresolved; report genuine local failures instead of swallowing them.
-   void waiter.catch(()=>this.report(new Error('discovery_background_persistence_failure')))
+   // Do not log raw exceptions (may include endpoints/arguments). Preserve a
+   // sanitized error code instead of swallowing every failure behind one label.
+   void waiter.catch(err=>this.report(new Error('discovery_background_error:'+sanitizeDiscoveryError(err))))
+ }
+ private settleTerminalOnceLease(d:Tx,lease:Row,now:number){
+   const planId=String(lease.plan_id)
+   if(!planId.startsWith('once:'))return false
+   const taskId=planId.slice(5)
+   const task=d.prepare('SELECT status FROM tasks WHERE id=?').get(taskId)
+   if(!task||!['cancelled','completed','failed'].includes(String(task.status)))return false
+   const id=String(lease.lease_id),version=Number(lease.version)
+   if(lease.submitted_at===null){
+     const updated=d.prepare('UPDATE discovery_scan_leases SET settled_at=?,outcome_unknown=0,coverage=NULL WHERE lease_id=? AND version=? AND submitted_at IS NULL AND settled_at IS NULL').run(now,id,version)
+     if(updated.changes)d.prepare("UPDATE discovery_occurrences SET status='skipped',reason='task_terminal',finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(now,id)
+   }else{
+     const updated=d.prepare('UPDATE discovery_scan_leases SET settled_at=? WHERE lease_id=? AND version=? AND settled_at IS NULL').run(now,id,version)
+     if(updated.changes)d.prepare("UPDATE discovery_occurrences SET status='skipped',reason='task_terminal',finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(now,id)
+   }
+   this.preSendRetries.delete(id)
+   return true
  }
  private async dispatch(lease:Row){
    const id=String(lease.lease_id),version=Number(lease.version),signal=this.stopping.signal
    if(signal.aborted)return
    if(this.store.controlPlane?.role==='ui')throw Error('control_plane_daemon_required')
-   if(!this.store.writeTx(d=>d.prepare(`UPDATE discovery_occurrences SET status='running' WHERE lease_id=? AND status='queued'
-     AND EXISTS(SELECT 1 FROM discovery_scan_leases l JOIN runtime_state s ON s.singleton=1
-       WHERE l.lease_id=? AND l.version=? AND l.generation=s.recovery_generation AND s.recovery_quarantine=0 AND l.settled_at IS NULL)`).run(id,id,version)).changes)return
+   if(!this.store.writeTx(d=>{
+     const live=d.prepare(leaseSql).get(id)
+     if(!live||live.version!==version||live.settled_at!==null)return false
+     if(this.settleTerminalOnceLease(d,live,this.time()))return false
+     return d.prepare(`UPDATE discovery_occurrences SET status='running' WHERE lease_id=? AND status='queued'
+       AND EXISTS(SELECT 1 FROM discovery_scan_leases l JOIN runtime_state s ON s.singleton=1
+         WHERE l.lease_id=? AND l.version=? AND l.generation=s.recovery_generation AND s.recovery_quarantine=0 AND l.settled_at IS NULL)`).run(id,id,version).changes>0
+   }))return
    const generic=JSON.parse(String(lease.binding_json)) as Partial<ThirdPartyBinding>
    if(generic.selection)return this.dispatchGeneric(lease,generic as ThirdPartyBinding,false)
    try{
      const result=await this.provider.dispatchDiscoveryLease(id,version,signal)
      const remote=remoteDiscoveryId(result.task_id)
      if(!remote)fail('incomplete_discovery_acceptance')
+     this.preSendRetries.delete(id)
      this.store.writeTx(d=>d.prepare('UPDATE discovery_scan_leases SET remote_scan_id=? WHERE lease_id=? AND version=? AND settled_at IS NULL AND remote_scan_id IS NULL').run(remote!,id,version))
      await this.observe(id,version)
    }catch(error){
-     // A local CAS refusal before the dispatch claim is positive evidence the scan
-     // never crossed the boundary. A timeout or lost peer reply is NOT such evidence.
-     if(error instanceof Error&&error.message==='discovery_claim_not_current'){
-       const closed=this.store.writeTx(d=>{
-         const at=this.time()
-         const update=d.prepare('UPDATE discovery_scan_leases SET settled_at=?,outcome_unknown=0,coverage=NULL WHERE lease_id=? AND version=? AND submitted_at IS NULL AND settled_at IS NULL').run(at,id,version)
-         if(update.changes)d.prepare("UPDATE discovery_occurrences SET status='skipped',reason='review_superseded',finished_at=? WHERE lease_id=?").run(at,id)
-         return !!update.changes
-       })
-       if(closed)return
+     const code=sanitizeDiscoveryError(error)
+     const now=this.time()
+     const snap=this.store.readTx(d=>d.prepare(leaseSql).get(id))
+     if(!snap||snap.settled_at!==null||Number(snap.version)!==version){
+       this.preSendRetries.delete(id)
+       return
      }
+     // Positive local proof the request never crossed the network boundary:
+     // submitted_at IS NULL must NEVER enter outcome_unknown=1 polling loops.
+     if(snap.submitted_at===null){
+       if(error instanceof Error&&error.message==='discovery_claim_not_current'){
+         this.preSendRetries.delete(id)
+         const closed=this.store.writeTx(d=>{
+           const update=d.prepare('UPDATE discovery_scan_leases SET settled_at=?,outcome_unknown=0,coverage=NULL WHERE lease_id=? AND version=? AND submitted_at IS NULL AND settled_at IS NULL').run(now,id,version)
+           if(update.changes)d.prepare("UPDATE discovery_occurrences SET status='skipped',reason='review_superseded',finished_at=? WHERE lease_id=?").run(now,id)
+           return !!update.changes
+         })
+         if(closed)return
+       }
+       const closedTerminal=this.store.writeTx(d=>{
+         const live=d.prepare(leaseSql).get(id)
+         if(!live||live.settled_at!==null||Number(live.version)!==version)return true
+         return this.settleTerminalOnceLease(d,live,now)
+       })
+       if(closedTerminal)return
+       const isDrift=error instanceof Error&&driftCodes.test(error.message)
+       if(isDrift)this.store.writeTx(d=>{
+         this.updateNativeReview(d,String(lease.plan_id),Number(generic.planRevision),Number(lease.generation),false,true)
+       })
+       // During recovery quarantine, retain legacy unresolved leases as unknown
+       // instead of settling them away while the principal/connection is suspended.
+       const quarantined=this.store.readTx(d=>current(d).recovery_quarantine!==0)
+       if(quarantined){
+         this.preSendRetries.delete(id)
+         this.unknown(id,version,code)
+         return
+       }
+       const prev=this.preSendRetries.get(id)?.attempts??0
+       const retryable=!isDrift&&!nonRetryablePreSendCodes.test(code)&&prev<maxPreSendRetries
+       if(retryable){
+         const nextAttempts=prev+1
+         this.preSendRetries.set(id,{attempts:nextAttempts,nextAt:now+preSendBackoffBaseMillis*nextAttempts})
+         this.store.writeTx(d=>{
+           const stillUnsent=d.prepare('SELECT 1 FROM discovery_scan_leases WHERE lease_id=? AND version=? AND submitted_at IS NULL AND settled_at IS NULL').get(id,version)
+           if(stillUnsent)d.prepare("UPDATE discovery_occurrences SET status='queued',reason=? WHERE lease_id=? AND status IN ('queued','running')").run(code,id)
+         })
+         return
+       }
+       this.preSendRetries.delete(id)
+       this.store.writeTx(d=>{
+         const update=d.prepare('UPDATE discovery_scan_leases SET settled_at=?,outcome_unknown=0,coverage=NULL WHERE lease_id=? AND version=? AND submitted_at IS NULL AND settled_at IS NULL').run(now,id,version)
+         if(update.changes)d.prepare("UPDATE discovery_occurrences SET status='failed',reason=?,finished_at=? WHERE lease_id=?").run(code,now,id)
+       })
+       return
+     }
+     this.preSendRetries.delete(id)
      if(error instanceof Error&&driftCodes.test(error.message))this.store.writeTx(d=>{
        this.updateNativeReview(d,String(lease.plan_id),Number(generic.planRevision),Number(lease.generation),false,true)
      })
-     this.unknown(id,version)
+     this.unknown(id,version,code)
    }
  }
  private updateNativeReview(d:Tx,id:string,rev:number,generation:number,success:boolean,immediate=false){
@@ -512,10 +596,13 @@ export class DiscoveryService {
        this.updateNativeReview(d,String(l.plan_id),Number(generic.planRevision),Number(l.generation),receipt.success)
        d.prepare('UPDATE discovery_scan_leases SET outcome_unknown=0,coverage=?,settled_at=? WHERE lease_id=? AND version=?').run(receipt.coverage===null?null:receipt.coverage*100,now,id,version)
        d.prepare('UPDATE discovery_occurrences SET status=?,reason=?,observation_count=?,finished_at=? WHERE lease_id=?').run(receipt.success?'completed':'failed',receipt.reason,registered.observationCount,now,id)
-        if(once&&runtime.recovery_generation===l.generation&&runtime.recovery_quarantine===0){
+       if(once&&runtime.recovery_generation===l.generation&&runtime.recovery_quarantine===0){
          const taskId=String(l.plan_id).startsWith('once:')?String(l.plan_id).slice(5):String(l.request_key).slice(5)
-        const updated=d.prepare("UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run'").run(receipt.success?'waiting_user':'interrupted',receipt.success?'discovery_result':'run_failed',now,taskId)
-        if(updated.changes)projectRunIn(d,taskId,(receipt.success?receipt.reason==='partial_results'?'部分目标发现成功':'已收到发现结果':'远端发现未成功')+`，共 ${registered.observationCount} 条观察记录。未自动纳管。`,now)
+         const activeWorker=d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND state IN ('queued','running','result_pending') LIMIT 1").get(taskId)
+         if(!activeWorker){
+           const updated=d.prepare("UPDATE tasks SET status=?,status_reason=?,updated_at=? WHERE id=? AND status='active' AND control_intent='run'").run(receipt.success?'waiting_user':'interrupted',receipt.success?'discovery_result':'run_failed',now,taskId)
+           if(updated.changes)projectRunIn(d,taskId,(receipt.success?receipt.reason==='partial_results'?'部分目标发现成功':'已收到发现结果':'远端发现未成功')+`，共 ${registered.observationCount} 条观察记录。未自动纳管。`,now)
+         }
        }
        if(Object.hasOwn(generic,'originGeneration'))retainNativeReceiptIn(d,id,events,state)
      })
@@ -534,6 +621,19 @@ export class DiscoveryService {
      ORDER BY lease_expires_at LIMIT 50`).all(now,Number(this.store.controlPlane?.role!=='ui')))
    for(const l of eligible){
      const id=String(l.lease_id);if(this.replay.has(id))continue
+     const stopped=this.store.writeTx(d=>{
+       const live=d.prepare(leaseSql).get(id)
+       if(!live||live.settled_at!==null)return true
+       if(this.settleTerminalOnceLease(d,live,now))return true
+       if(current(d).recovery_quarantine===0&&(Number(live.version)>=maxReconcileVersions||(Number(live.version)>=2&&now-Number(live.scheduled_at_utc)>=maxReconcileMillis))){
+         const closed=d.prepare('UPDATE discovery_scan_leases SET settled_at=? WHERE lease_id=? AND version=? AND settled_at IS NULL').run(now,id,live.version!)
+         if(closed.changes)d.prepare("UPDATE discovery_occurrences SET status='failed',reason='reconcile_timeout',finished_at=? WHERE lease_id=? AND status IN ('queued','running')").run(now,id)
+         this.preSendRetries.delete(id)
+         return true
+       }
+       return false
+     })
+     if(stopped)continue
      const v=this.store.writeTx(d=>{
        const r=d.prepare('UPDATE discovery_scan_leases SET lease_expires_at=?,version=version+1,generation=? WHERE lease_id=? AND version=? AND settled_at IS NULL AND lease_expires_at<=?').run(now+leaseMillis,current(d).recovery_generation!,id,l.version!,now)
        return r.changes?Number(l.version)+1:undefined
@@ -548,7 +648,17 @@ export class DiscoveryService {
      JOIN discovery_occurrences o USING(lease_id) JOIN runtime_state r ON r.singleton=1
      WHERE o.status='queued' AND l.submitted_at IS NULL AND l.settled_at IS NULL AND r.recovery_quarantine=0
      AND l.generation=r.recovery_generation ORDER BY o.started_at LIMIT 50`).all())
-   for(const l of pending)this.run(String(l.lease_id),()=>this.dispatch(l))
+   for(const l of pending){
+     const id=String(l.lease_id)
+     const closedTerminal=this.store.writeTx(d=>{
+       const live=d.prepare(leaseSql).get(id)
+       return live?this.settleTerminalOnceLease(d,live,now):true
+     })
+     if(closedTerminal)continue
+     const retry=this.preSendRetries.get(id)
+     if(retry&&now<retry.nextAt)continue
+     this.run(id,()=>this.dispatch(l))
+   }
    this.reconcilePending(now)
    const list=this.store.readTx(d=>d.prepare('SELECT * FROM discovery_plans WHERE enabled=1 AND cursor_at_utc IS NOT NULL AND cursor_at_utc<=? ORDER BY cursor_at_utc,id LIMIT 100').all(now))
    for(const p of list){

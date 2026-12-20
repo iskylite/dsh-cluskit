@@ -438,7 +438,7 @@ export class Gateway {
            }
          }
        }
-     },()=>{if(this.pools.get(q.connectionId)===entry)this.pools.delete(q.connectionId)})
+     },()=>{if(this.pools.get(q.connectionId)===entry){this.pools.delete(q.connectionId);stop.abort(new Error('transport_open_failed'))}})
 
    }
    return {pool,client:pool.client,values:pool.values,signal:AbortSignal.any([signal,pool.stop.signal])}
@@ -1635,9 +1635,11 @@ export class Gateway {
    const saved=JSON.parse(String(row.binding_json)) as {kind:DiscoveryKind;scope:unknown;planRevision:number}
    const signal=external??new AbortController().signal
    this.discoveryCatalog(pin)
-   const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
+   const wire=this.client(pin,signal)
    const args={...discoveryArgs(saved.kind,saved.scope),idempotency_key:String(row.request_key),sync:false}
-   return this.discoveryWire(pin,client,wire.values,wire.signal,'discover',args,()=>{
+   try{
+    const client=await bounded(wire.client,wire.signal)
+    return await this.discoveryWire(pin,client,wire.values,wire.signal,'discover',args,()=>{
      this.usable();this.discoveryCatalog(pin)
      // Bind the one-shot claim to the unchanged owner-reviewed plan, exact connection
      // and runtime generation after all waiting and immediately before network send.
@@ -1655,6 +1657,11 @@ export class Gateway {
        AND EXISTS(SELECT 1 FROM discovery_plans p WHERE p.id=discovery_scan_leases.plan_id AND p.connection_id=discovery_scan_leases.provider_id AND p.revision=? AND (?=0 OR p.enabled=1))`).run(Date.now(),leaseId,version,saved.planRevision,String(row.request_key).startsWith('schedule:')?1:0).changes})
      if(!changes)fail('discovery_claim_not_current')
    })
+   }catch(e){
+    const msg=e instanceof Error?e.message:''
+    if(wire.signal.aborted||!/^(?:discovery_claim_not_current|MCP_INVALID_ARGUMENTS|schema_drift_revoked|MCP_DISCOVERY_TOOL_ERROR|MCP_INVALID_RESULT)/u.test(msg))void this.drop(pin.connectionId,wire.pool)
+    throw e
+   }
  }
  async observeDiscoveryLease(leaseId:string,version:number,fromSeq?:number,external?:AbortSignal){
    if(this.stopped)fail('gateway_closed')
@@ -1672,8 +1679,15 @@ export class Gateway {
    // unresolved/outcome_unknown for the owner instead of manufacturing success.
    if(current.enabled!==1||current.handshake_state!=='healthy')fail('connection_requires_sync')
    if(state.recovery_quarantine===0){
-     const wire=this.client(pin,signal),client=await bounded(wire.client,wire.signal)
-     return this.discoveryWire(pin,client,wire.values,wire.signal,name,args,()=>{this.originalDiscovery(leaseId,version)})
+     const wire=this.client(pin,signal)
+     try{
+       const client=await bounded(wire.client,wire.signal)
+       return await this.discoveryWire(pin,client,wire.values,wire.signal,name,args,()=>{this.originalDiscovery(leaseId,version)})
+     }catch(e){
+       const msg=e instanceof Error?e.message:''
+       if(wire.signal.aborted||!/^(?:discovery_claim_not_current|MCP_INVALID_ARGUMENTS|schema_drift_revoked|MCP_DISCOVERY_TOOL_ERROR|MCP_INVALID_RESULT)/u.test(msg))void this.drop(pin.connectionId,wire.pool)
+       throw e
+     }
    }
    const {cfg,values}=this.values(pin)
    const client=await openClient(cfg,values,signal,()=>{})

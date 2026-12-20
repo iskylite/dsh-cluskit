@@ -69,7 +69,7 @@ test('right pane local stop: owner, escape, cancel, old draft and dropped receip
   expect(requests).toHaveLength(0)
   await openStop();await modal.getByRole('button',{name:'确认取消'}).click()
   await expect.poll(()=>fixtureTaskState(profile.home,taskId)).toEqual({task:{intent:'stop',revision:2},followups:[]})
-  await expect(pane.getByText('本地已停止',{exact:true}).first()).toBeVisible()
+  await expect(pane.getByText('已取消',{exact:true}).first()).toBeVisible()
   await expect(pane.getByText('远端待核对',{exact:true}).first()).toBeVisible()
   await expect(draft).toHaveCount(0)
   await openMenu().click()

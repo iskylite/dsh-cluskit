@@ -1,4 +1,3 @@
-import {onceResultIn} from './dock-discovery.ts'
 import {discoveryPreviewIn,discoveryPreviewByDigestIn} from '@cluskit/plugin-ops-store'
 import {providerReviewPin,providerReviewSchema,providerStateIn,publishProvider} from './benchmark-provider-review.ts'
 import {loadBenchmarkDraft} from './benchmark-draft.ts'
@@ -23,7 +22,6 @@ import {assertAssistant} from './policy.ts'
 
 const baseKinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后一次确认；破坏性动作须在同一张卡内勾选确认风险。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
- 'cluskit.discovery.once':{title:'一次性资产发现确认',brief:'仅通过 SSH 只读发现列出的节点，不修改设备。纳管须另行确认。',verbs:{scan_once:{global:true,writes:true}}},
  'cluskit.discovery.review':{title:'发现设备纳管确认',brief:'确认纳管已核验的候选设备，或暂缓处理。',verbs:{admit_selected:{global:true,writes:true},defer:{global:true,writes:true}}},
  'cluskit.benchmark.preview':{title:'基准测试预演',brief:'核对资源、测项和预演摘要后一次确认；破坏性动作须在同一张卡内勾选确认风险。',verbs:{publish_benchmark_provider:{global:true,writes:true},authorize_benchmark_work:{global:true,writes:true},approve_benchmark_work:{global:true,writes:true},approve_benchmark_work_final:{global:true,writes:true},reject_benchmark_work:{global:true,writes:true},request_revise:{global:true}}},
  'cluskit.pod.delivery_gate':{title:'POD 交付确认',brief:'核对交付依据后签署交付验收；未接入真实上线 MCP 时实际服务状态为未知，不冒充业务上线。',verbs:{accept_only:{global:true,writes:true},activate_in_service:{global:true,writes:true}}},
@@ -68,7 +66,6 @@ type Revision=Parameters<Context['cluskitOps']['revisions']['previewRevision']>[
 const benchInput=z.union([z.strictObject({admission}),z.strictObject({revision}),z.strictObject({draftId:ID}),z.strictObject({existing:z.strictObject({taskId:ID,runId:ID})})])
 export const proof=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('cluskit.action.review'),taskId:ID,reviewId:ID,digest:SHA}),
- z.strictObject({action:z.literal('cluskit.discovery.once'),taskId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.discovery.review'),batchId:ID,digest:SHA}),
  z.strictObject({action:z.literal('cluskit.benchmark.preview'),input:benchInput,digest:SHA,work:benchmarkWorkProof.optional(),providerReview:providerReviewSchema.optional()}),
  z.strictObject({action:z.literal('cluskit.pod.delivery_gate'),taskId:ID,podRef:ID,revision:Rev,stage:z.enum(['debugging','accepted','review_required','activated'])}),
@@ -186,11 +183,6 @@ export async function makeProof(ctx:Context,session:string,action:CardAction,req
    if(!review?.preview||review.taskId!==taskId)throw Error('action_preview_not_found')
    return {action,taskId,reviewId,digest:review.preview.previewDigest}
   }
-  case 'cluskit.discovery.once':{
-   const q=fields(request,'taskId','connectionId'),taskId=id(q.taskId),connectionId=q.connectionId===undefined?undefined:id(q.connectionId)
-   const {digest}=ctx.cluskitDb.readTx(d=>discoveryPreviewIn(d,session,taskId,connectionId))
-   return {action,taskId,digest}
-  }
   case 'cluskit.discovery.review':{
    const q=fields(request,'batchId'),p=discovery(ctx,id(q.batchId),generation)
    return {action,batchId:p.batchId,digest:p.previewDigest}
@@ -307,38 +299,6 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
    if(['approve','reject','withdrawn'].includes(review.state))out.state='settled'
    else if(review.state==='stopped'||review.state==='expired'||preview.previewDigest!==p.digest||preview.expiresAt<=Date.now()||body.contractRevision!==task.current_contract_revision||body.controlRevision!==task.control_revision||body.bindingRevision!==binding?.revision)out.state='expired'
    else out.actions=task.control_intent==='run'?['confirm_action','reject_action']:['reject_action']
-   break
-  }
-  case 'cluskit.discovery.once':{
-   scopeTask(ctx,session,p.taskId)
-   out.subject={taskId:p.taskId}
-   // Attempts share plan_id=once:<taskId>; request_key keeps the legacy
-   // once:<taskId> for attempt 1 and once:<taskId>:<attempt> afterwards.
-   const lease=ctx.cluskitDb.readTx(d=>d.prepare(`SELECT l.settled_at,l.outcome_unknown,l.request_key,o.status,o.observation_count FROM discovery_scan_leases l JOIN discovery_occurrences o USING(lease_id) WHERE l.plan_id=? AND l.generation=? ORDER BY l.scheduled_at_utc DESC,l.lease_id DESC LIMIT 1`).get('once:'+p.taskId,generation))
-   if(lease){
-    const failed=lease.settled_at!==null&&lease.outcome_unknown===0&&lease.status==='failed'
-    if(failed){
-     try{ctx.cluskitDb.readTx(d=>discoveryPreviewByDigestIn(d,session,p.taskId,p.digest))}catch{out.state='expired';break}
-     out.facts={summary:'上一次发现未成功，可原位重新扫描（保留原任务与已核验来源）；未确认的结果不会盲目重发。',attempt:onceAttempt(lease.request_key)+1}
-     break
-    }
-    out.state='settled'
-    const result=ctx.cluskitDb.readTx(d=>onceResultIn(d,p.taskId))
-    out.facts={summary:result?`发现已处理：候选 ${result.total} 台，已纳管 ${result.admitted} 台，暂缓 ${result.deferred} 台。`:lease.outcome_unknown||!lease.settled_at?'已登记扫描请求，尚无确定结果，请勿重复发送。':lease.status==='completed'?`发现回执：${lease.observation_count} 条观察记录，纳管须另行确认。`:'发现未成功，请核对调用回执。'}
-    break
-   }
-   try{
-    const pin=ctx.cluskitDb.readTx(d=>discoveryPreviewByDigestIn(d,session,p.taskId,p.digest))
-    try{ctx.opsMcp.discoveryCatalog({connectionId:pin.connectionId,...pin.review})}
-    catch(error){
-     out.state='unavailable'
-     out.facts={summary:error instanceof Error&&error.message.includes('mcp_semantics_review_required')?
-      '尚未扫描。请在 MCP 设置中审核 discover、task_status、task_stream 的只读语义，再回到消息区继续刚才的发现。':
-      '尚未扫描。无法核验发现来源，请检查 MCP 连接和工具授权后继续刚才的发现。'}
-     break
-    }
-    out.facts={summary:`${pin.name} · discover · SSH 带内只读。${pin.pods.join('、')} 共 ${pin.targets.length} 个目标：${pin.targets.join('、')}。不修改设备，纳管须另行确认。`}
-   }catch{out.state='expired'}
    break
   }
   case 'cluskit.discovery.review':{
@@ -572,16 +532,6 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
     reviewId:p.reviewId,previewDigest:p.digest,actionRef:preview.actionRef,actionRefs:preview.actions,decision:approve?'approve':'reject',
     ...approve?{confirmationPhase:1 as const}:{}})
    return result.decision==='approve'?'approved':result.decision==='reject'?'rejected':'confirm_required'
-  }
-  case 'cluskit.discovery.once':{
-   fields(payload??{})
-   if(verb!=='scan_once')throw Error('card_action_not_offered')
-   const attempt=ctx.cluskitDb.readTx(d=>{
-    const lease=d.prepare(`SELECT l.request_key,l.settled_at,l.outcome_unknown,o.status FROM discovery_scan_leases l JOIN discovery_occurrences o USING(lease_id) WHERE l.plan_id=? ORDER BY l.scheduled_at_utc DESC,l.lease_id DESC LIMIT 1`).get('once:'+p.taskId)
-    return lease&&lease.settled_at!==null&&lease.outcome_unknown===0&&lease.status==='failed'?onceAttempt(lease.request_key)+1:1
-   })
-   ctx.cluskitLedger.discovery.scanOnce(session,p.taskId,p.digest,generation,attempt)
-   return 'applied'
   }
   case 'cluskit.discovery.review':{
    const q=fields(payload??{},'candidateIds','reason','force')

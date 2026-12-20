@@ -185,7 +185,7 @@ it('preserves independent discovery drafts through checkpoint, rotation and reop
  }finally{reopened.close()}
 })
 
-it('binds the once-only card to reviewed tools and exact targets without authorizing enrollment',async()=>{
+it('rejects removed V1 cluskit.discovery.once card action and validates V2 task state directly',async()=>{
  const {db,inbox}=fixture()
  const {inputId}=inbox.admit({sessionId:'assistant',clientMessageId:'once',content:'发现 POD1 节点 p1c[0-9]和p1s[0-3]'})
  const taskId=inbox.commit({sessionId:'assistant',requestKey:'discovery-draft:'+inputId,decisions:[{inputId,kind:'reply',reply:'未扫描'}]}).results[0]!.taskId!
@@ -194,50 +194,11 @@ it('binds the once-only card to reviewed tools and exact targets without authori
   for(const name of ['discover','task_status','task_stream'])d.prepare("INSERT INTO mcp_connection_tools(connection_id,tool_name,description,input_schema_json,read_only_hint,destructive_hint,definition_digest,authorized,authorized_mode,authorized_at_revision,authorized_digest,schema_error) VALUES('c1',?,'','{}',1,0,?,1,'read_only',1,?,NULL)").run(name,'a'.repeat(64),'a'.repeat(64))
  })
  const store={readTx:db.readTx.bind(db),writeTx:db.writeTx.bind(db),controlPlane:{role:'ui'}}
- let reviewed=false
- const opsMcp={discoveryCatalog:()=>{if(!reviewed)throw Error('mcp_semantics_review_required')}}
+ const opsMcp={discoveryCatalog:()=>{}}
  const discovery=new DiscoveryService(store as never,opsMcp as never,{} as never)
  const ctx={cluskitDb:db,opsMcp,cluskitLedger:{discovery}} as unknown as Parameters<typeof makeProof>[0]
- const generation=db.readTx(d=>Number(d.prepare('SELECT recovery_generation FROM runtime_state').get()!.recovery_generation))
- const proof=()=>makeProof(ctx,'assistant','cluskit.discovery.once',{taskId},JSON.stringify)
- const p=await proof()
- const blocked=await cardSnapshot(ctx,'assistant',p,generation,JSON.stringify)
- expect(blocked).toMatchObject({state:'unavailable',actions:[]})
- expect(blocked.facts.summary).toContain('只读语义')
- reviewed=true
- const view=await cardSnapshot(ctx,'assistant',p,generation,JSON.stringify)
- expect(view.actions).toEqual(['scan_once'])
- for(const token of ['POD1','Cluskit2-MCP','discover','14 个','p1c9','p1s3','只读','纳管须另行确认'])expect(view.facts.summary).toContain(token)
- const count=()=>db.readTx(d=>d.prepare('SELECT count(*) n FROM discovery_scan_leases').get()!.n)
- expect(count()).toBe(0)
- const act=(pin:typeof p)=>actOnCard(ctx,'assistant',pin,'scan_once',undefined,view,'once-key',generation)
- db.writeTx(d=>d.prepare("UPDATE mcp_connection_tools SET authorized=0,authorization_epoch=authorization_epoch+1 WHERE tool_name='discover'").run())
- await expect(act(p)).rejects.toThrow()
- db.writeTx(d=>d.prepare("UPDATE mcp_connection_tools SET authorized=1 WHERE tool_name='discover'").run())
- await expect(act(p)).rejects.toThrow('discovery_preview_stale')
- expect(count()).toBe(0)
- const next=await proof()
- await act(next);await expect(act(next)).rejects.toThrow()
- expect(count()).toBe(1)
- expect(discovery.listPlans()).toEqual([])
- expect(db.readTx(d=>d.prepare('SELECT count(*) n FROM ops_assets').get()!.n)).toBe(0)
- // Historical once-only tasks had no run question, just the lease and card receipt.
+ expect(await makeProof(ctx,'assistant','cluskit.discovery.once' as never,{taskId},JSON.stringify)).toBeUndefined()
  const ui=new OpsUiService(db as never)
- const batch=db.writeTx(d=>{
-  const id=String(d.prepare('SELECT lease_id FROM discovery_scan_leases').get()!.lease_id)
-  d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result' WHERE id=?").run(taskId)
-  d.prepare("UPDATE discovery_scan_leases SET remote_scan_id='job',settled_at=20,outcome_unknown=0 WHERE lease_id=?").run(id)
-  d.prepare("UPDATE discovery_occurrences SET status='completed',observation_count=14,finished_at=20 WHERE lease_id=?").run(id)
-  for(let n=0;n<14;n++)d.prepare(`INSERT INTO discovery_candidates(candidate_id,batch_id,primary_identity_kind,primary_identity_value,status,payload_json,created_at)
-   VALUES(?,?,'serial',?,?,?,20)`).run('node'+n,id,'serial'+n,n?'deferred':'admitted',JSON.stringify(n?{reason:'mac_review_required'}:{}))
-  return id
- })
- expect(ui.state('assistant').pendingCount).toBe(1)
- db.writeTx(d=>d.prepare("INSERT INTO asset_identity_commands VALUES('card:test','admit_batch','digest',?,21)").run(JSON.stringify({batchId:batch,items:[{candidateId:'node0',status:'admitted'}]})))
- expect(ui.state('assistant')).toMatchObject({pendingCount:0,counts:{pending:0,running:0,accepted:0},items:[{status:'completed',accepted:false,onceResult:{total:14,admitted:1,deferred:13}}]})
- expect(ui.state('other').pendingCount).toBe(0)
- expect(new DockDataService(db as never).overview({sessionId:'assistant',taskId})).toMatchObject({task:{status:'completed',accepted:false},onceResult:{total:14,admitted:1,deferred:13}})
- expect((await cardSnapshot(ctx,'assistant',next,generation,JSON.stringify)).facts.summary).toContain('候选 14 台，已纳管 1 台，暂缓 13 台')
- db.writeTx(d=>d.prepare("UPDATE discovery_candidates SET status='ready' WHERE candidate_id='node1'").run())
- expect(ui.state('assistant').pendingCount).toBe(1)
+ expect(ui.state('assistant')).toMatchObject({pendingCount:1})
+ expect(new DockDataService(db as never).overview({sessionId:'assistant',taskId})).toMatchObject({task:{status:'waiting_user'}})
 })

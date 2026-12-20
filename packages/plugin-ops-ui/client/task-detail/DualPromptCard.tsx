@@ -7,18 +7,18 @@ export interface DualPromptCardProps {
 }
 
 /**
- * Displays both the user's original prompt and the actual prompt dispatched to the Worker.
+ * Displays both the user's original prompt and the execution context / dispatch summary.
  */
 export function DualPromptCard({userPrompt,workerPrompt,defaultOpen=false}:DualPromptCardProps){
  return <section className="ck-td-card" data-testid="dual-prompt-card">
-  <OpsDisclosure title="原始提示词与下发指令" defaultOpen={defaultOpen}>
+  <OpsDisclosure title="原始提示词与执行摘要" defaultOpen={defaultOpen}>
    <div className="ck-td-dual-prompt">
     <div className="ck-td-prompt-block">
      <strong>用户原始提示词</strong>
      <pre className="ck-td-pre">{userPrompt||'（无记录）'}</pre>
     </div>
     {workerPrompt!==undefined&&<div className="ck-td-prompt-block">
-     <strong>实际下发 Worker 提示词</strong>
+     <strong>执行上下文 / 下发摘要</strong>
      <pre className="ck-td-pre">{workerPrompt||'（无记录）'}</pre>
     </div>}
    </div>

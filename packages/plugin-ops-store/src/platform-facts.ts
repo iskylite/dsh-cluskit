@@ -46,6 +46,38 @@ export function platformFactsIn(d:Sql,sessionId:string,now=Date.now()){
  return {source:'统一资源台账',version:1,asOf:now,connections,assets:Number(counts.assets),plans:Number(counts.plans),enabledPlans:Number(counts.enabledPlans),publishedTemplates:Number(counts.publishedTemplates)}
 }
 
+/**
+ * Slim summary view for Worker context injection: omits full per-tool definitions/descriptions
+ * unless explicitly requested (or narrowed by connectionName / domain).
+ */
+export function platformFactsSummaryIn(
+ d:Sql,
+ sessionId:string,
+ opts:{includeTools?:boolean;connectionName?:string;domain?:string;now?:number}={},
+){
+ const full=platformFactsIn(d,sessionId,opts.now??Date.now())
+ const connFilter=opts.connectionName?.trim().toLowerCase()
+ const domainFilter=opts.domain?.trim().toLowerCase()
+ const expandDetails=opts.includeTools===true||Boolean(connFilter)||Boolean(domainFilter)
+ const connections=full.connections
+  .filter(c=>!connFilter||c.name.toLowerCase().includes(connFilter))
+  .map(c=>{
+   const matchingTools=domainFilter?c.tools.filter(t=>t.domain.toLowerCase()===domainFilter):c.tools
+   const base={
+    name:c.name,health:c.health,enabled:c.enabled,adapterProfile:c.adapterProfile,clusterScope:c.clusterScope,
+    lastHandshake:c.lastHandshake,registered:c.registered,authorized:c.authorized,readonly:c.readonly,
+    confirmed:c.confirmed,available:c.available,verified:c.verified,domains:c.domains,domainTags:c.domainTags,
+    toolNames:matchingTools.filter(t=>t.valid).map(t=>t.name),
+   }
+   return expandDetails?{...base,tools:matchingTools}:base
+  })
+ return {
+  source:full.source,version:full.version,asOf:full.asOf,connections,
+  assets:full.assets,plans:full.plans,enabledPlans:full.enabledPlans,publishedTemplates:full.publishedTemplates,
+  detailed:expandDetails,
+ }
+}
+
 export function platformQuestion(text:string){
  if(!/mcp|能力域|工具目录|工具清单/i.test(text))return false
  if(!/接入|连接|授权|工具|能力域|目录|清单|健康状态|数量|服务/.test(text))return false

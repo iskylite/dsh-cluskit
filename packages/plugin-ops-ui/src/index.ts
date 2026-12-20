@@ -727,11 +727,27 @@ export class OpsUiRemote extends TypertRemoteService{
   const scrub=(v:unknown):string=>redact(v,8000)
   const scrubShort=(v:unknown):string=>redact(v,1200)
   const persistedSubagents=(()=>{if(!focusTaskId)return [];try{return readPersistedSubagents(db,focusTaskId)}catch{return []}})()
-  const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]=[]
+  const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;callId?:string;at:number}[]=[]
   if(snapshot?.execSid&&this.ctx.sessionQuery){
    try{
     const saved=await this.ctx.sessionQuery.readSession(SessionId(snapshot.execSid))
     const callNames=new Map<string,string>()
+    const extractResultText=(content:unknown):string=>{
+     if(typeof content==='string')return content
+     if(Array.isArray(content)){
+      const texts=content.map(blk=>{
+       if(typeof blk==='string')return blk
+       if(blk&&typeof blk==='object'){
+        const b=blk as {type?:unknown;text?:unknown;value?:unknown}
+        if(typeof b.text==='string')return b.text
+        if(b.value!==undefined)return typeof b.value==='string'?b.value:JSON.stringify(b.value)
+       }
+       return ''
+      }).filter(Boolean)
+      if(texts.length)return texts.join('\n')
+     }
+     return content===undefined||content===null?'':JSON.stringify(content)
+    }
     for(const ev of saved.events){
      const ts=typeof ev.time==='number'?ev.time:Date.now()
      if(ev.type==='assistant/message'){
@@ -741,15 +757,17 @@ export class OpsUiRemote extends TypertRemoteService{
       }
      }else if(ev.type==='tool/call'){
       const tName=ev.data.name
-      callNames.set(String(ev.data.callId),tName)
+      const cid=String(ev.data.callId)
+      callNames.set(cid,tName)
+      const rawArgs=typeof ev.data.arguments==='string'?ev.data.arguments:JSON.stringify(ev.data.arguments??{})
       if(tName==='assistant_worker_spawn_subagent'){
-       sessionEvents.push({kind:'subagent',title:'派发受控只读 Subagent',detail:scrub(ev.data.arguments),status:'running',at:ts})
-      }else if(tName!=='assistant_worker_context'&&tName!=='assistant_worker_ack')sessionEvents.push({kind:'tool_call',title:tName,detail:scrub(ev.data.arguments),at:ts})
+       sessionEvents.push({kind:'subagent',title:'派发受控只读 Subagent',detail:scrub(rawArgs),status:'running',callId:cid,at:ts})
+      }else if(tName!=='assistant_worker_ack')sessionEvents.push({kind:'tool_call',title:tName,detail:scrub(rawArgs),callId:cid,at:ts})
      }else if(ev.type==='tool/result'){
       const callId=String(ev.data.message.toolCallId)
       const tName=callNames.get(callId)??'tool'
-      if(tName==='assistant_worker_report'||tName==='assistant_worker_question')continue
-      sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(JSON.stringify(ev.data.message.content??'')),status:ev.data.message.isError||ev.data.error?'failed':'completed',at:ts})
+      if(tName==='assistant_worker_ack')continue
+      sessionEvents.push({kind:'tool_result',title:tName,detail:scrub(extractResultText(ev.data.message.content)),status:ev.data.message.isError||ev.data.error?'failed':'completed',callId,at:ts})
      }
     }
    }catch{/* Persisted execution session may already be pruned or still initializing; SQLite receipts remain visible. */}
@@ -780,7 +798,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const bindingRev=Number(snapshot?.bindingRevision??1)
   return {
    lockedTaskId:requestedTaskId??null,
-   executionMode:'worker' as 'worker'|'deterministic',
+   executionMode:'worker' as const,
    flow,
    targetNode,
    task:snapshot?.task?{
@@ -904,8 +922,8 @@ export class OpsUiRemote extends TypertRemoteService{
   const ledger=this.ctx.cluskitLedger??fail('discovery_ledger_unavailable')
   const batch=ledger.identity.previewBatch(batchId)
   const candidateIds=batch.items
-   .filter((item:any)=>mode==='admit_ready'?item.state==='ready':item.state!=='admitted')
-   .map((item:any)=>String(item.id))
+   .filter(item=>mode==='admit_ready'?item.status==='ready':item.status!=='admitted')
+   .map(item=>item.candidateId)
   if(!candidateIds.length)fail('discovery_no_candidates')
   const reason=mode==='admit_ready'?'用户在任务详情就地确认纳管全部可直接设备':'用户在任务详情暂缓本批候选设备'
   const res=mode==='admit_ready'

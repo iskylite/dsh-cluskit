@@ -305,7 +305,7 @@ describe('V2 desktop retest P0/P1 anti-regression',()=>{
   expect(result.map(r=>r.id)).toEqual(['flow:f1','task:t-failed','task:t-running'])
   expect(result[0]).toMatchObject({status:'attention',text:'发现 pod2 超节点并纳管',time:'1/2',action:{kind:'expand'}})
   expect(result[0]!.onStop).toBeTypeOf('function')
-  expect(result[1]).toMatchObject({status:'failed',text:'纳管 pod2',time:2000,action:{kind:'goto'}})
+  expect(result[1]).toMatchObject({status:'failed',text:'纳管 pod2',time:2000,action:{kind:'expand'}})
   expect(result[1]!.details?.description).toContain('执行请求时发生错误，本次执行未完成。')
   expect(result[2]).toMatchObject({status:'running',text:'核查 POD1 基线',time:3000,action:{kind:'goto'}})
   if(result[2]!.action?.kind==='goto')result[2]!.action.onClick()

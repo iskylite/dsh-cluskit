@@ -14,6 +14,7 @@ import {
 import type {TaskDisplayState,TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {DockBase,DockKind} from './dock-pages.tsx'
 import {DshSelect} from './dsh-select.tsx'
+import {OpsDisclosure} from './ops-content-controls.tsx'
 import {flowStatusZh,nodeStatusZh,taskStatusZh} from './plain-labels.ts'
 
 export interface WorkerProjectionSubagent {
@@ -51,7 +52,7 @@ export interface WorkerProjectionApproval {
 
 export interface WorkerProjectionData {
  lockedTaskId:string|null
- executionMode?:'worker'|'deterministic'
+ executionMode?:'worker'
  flow:TaskFlowView|null
  targetNode:{nodeKey:string;title:string;domain:string;status:string;taskId:string|null;attempt:number} | null
  task:{taskId:string;code?:string;title:string;status:string;statusReason:string;controlIntent:string;revision?:number;controlRevision?:number;updatedAt:number}|null
@@ -62,7 +63,133 @@ export interface WorkerProjectionData {
  approvals:WorkerProjectionApproval[]
  subagents?:WorkerProjectionSubagent[]
  reports:{resultId:string;kind:string;summary:string;storedAt:number;appliedAt:number|null}[]
- sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;at:number}[]
+ sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;callId?:string;at:number}[]
+}
+
+const REPLAY_TRUNCATE_LIMIT=2400
+function formatReplayPayload(raw:string):{text:string;truncated:boolean;originalLength:number}{
+ const trimmed=raw.trim()
+ if(!trimmed)return {text:'（无内容）',truncated:false,originalLength:0}
+ let formatted=trimmed
+ if((trimmed.startsWith('{')&&trimmed.endsWith('}'))||(trimmed.startsWith('[')&&trimmed.endsWith(']'))){
+  try{formatted=JSON.stringify(JSON.parse(trimmed),null,2)}catch{/* keep raw text if not valid JSON */}
+ }
+ if(formatted.length>REPLAY_TRUNCATE_LIMIT){
+  return {text:formatted.slice(0,REPLAY_TRUNCATE_LIMIT)+`\n…（已截断，共 ${formatted.length} 字符）`,truncated:true,originalLength:formatted.length}
+ }
+ return {text:formatted,truncated:false,originalLength:formatted.length}
+}
+function summarizePayloadLine(raw:string):string{
+ const s=raw.replace(/\s+/gu,' ').trim()
+ if(!s)return ''
+ return s.length>88?s.slice(0,88)+'…':s
+}
+
+type ReplayItem=
+ |{kind:'tool';key:string;title:string;status:string;args:string;result:string;at:number}
+ |{kind:'thinking'|'message'|'subagent';key:string;title:string;status?:string;detail:string;at:number}
+
+export function WorkerHistoryReplay({
+ events,
+ toolCalls,
+ reports,
+}:{
+ events:WorkerProjectionData['sessionEvents']
+ toolCalls:WorkerProjectionData['toolCalls']
+ reports:WorkerProjectionData['reports']
+}){
+ const items:ReplayItem[]=[]
+ const pendingByCallId=new Map<string,Extract<ReplayItem,{kind:'tool'}>>()
+ const pendingByName=new Map<string,Extract<ReplayItem,{kind:'tool'}>[]>()
+ events.forEach((ev,idx)=>{
+  if(ev.kind==='tool_call'){
+   const item:Extract<ReplayItem,{kind:'tool'}>={kind:'tool',key:`tc-${ev.callId??idx}`,title:ev.title,status:'called',args:ev.detail??'',result:'',at:ev.at}
+   items.push(item)
+   if(ev.callId)pendingByCallId.set(ev.callId,item)
+   const bucket=pendingByName.get(ev.title)
+   if(bucket)bucket.push(item);else pendingByName.set(ev.title,[item])
+   return
+  }
+  if(ev.kind==='tool_result'){
+   const matched=ev.callId?pendingByCallId.get(ev.callId):pendingByName.get(ev.title)?.shift()
+   if(matched){
+    matched.status=ev.status??'completed'
+    matched.result=ev.detail??''
+    if(ev.callId)pendingByCallId.delete(ev.callId)
+   }else{
+    items.push({kind:'tool',key:`tr-${ev.callId??idx}`,title:ev.title,status:ev.status??'completed',args:'',result:ev.detail??'',at:ev.at})
+   }
+   return
+  }
+  if(ev.kind==='thinking'){
+   items.push({kind:'thinking',key:`th-${idx}`,title:ev.title||'推理与规划摘要',detail:ev.detail??'',at:ev.at})
+  }else if(ev.kind==='subagent'){
+   items.push({kind:'subagent',key:`sa-${ev.callId??idx}`,title:ev.title||'派发受控只读 Subagent',...(ev.status?{status:ev.status}:{}),detail:ev.detail??'',at:ev.at})
+  }else{
+   items.push({kind:'message',key:`msg-${idx}`,title:ev.title||'Worker 输出',detail:ev.detail??'',at:ev.at})
+  }
+ })
+ const eventToolNames=new Set(items.filter((x):x is Extract<ReplayItem,{kind:'tool'}>=>x.kind==='tool').map(x=>x.title))
+ const extraMcpCalls=toolCalls.filter(c=>!eventToolNames.has(c.publicName)&&!eventToolNames.has(c.toolName))
+ return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-history-replay">
+  <p className="cluskit-dock-info" role="status">历史回放 · 原生会话已结束（origin: side），以下为结构化执行记录。</p>
+  {reports.map((r,i)=><section key={`rep-${i}`} className="cluskit-dock-box" data-testid="cluskit-wp-replay-report">
+   <header><strong>报告 · {r.kind}</strong><small>{new Date(r.storedAt).toLocaleTimeString('zh-CN',{hour12:false})}</small></header>
+   <p className="cluskit-dock-summary">{r.summary}</p>
+  </section>)}
+  {items.length>0&&<section className="cluskit-dock-box" data-testid="cluskit-wp-replay-timeline">
+   <header><strong>执行过程回放（{items.length}）</strong></header>
+   <div className="cluskit-wp-replay-list">
+    {items.map(item=>{
+     const at=new Date(item.at).toLocaleTimeString('zh-CN',{hour12:false})
+     if(item.kind==='tool'){
+      const ok=item.status==='completed'||item.status==='ok'||item.status==='succeeded'
+      const failed=item.status==='failed'||item.status==='error'
+      const statusText=failed?'失败':ok?'成功':'已调用'
+      const argsFmt=formatReplayPayload(item.args)
+      const resFmt=formatReplayPayload(item.result)
+      const preview=summarizePayloadLine(item.result||item.args)
+      const header=`${item.title} · ${statusText} · ${at}${preview?` · ${preview}`:''}`
+      return <div key={item.key} className="cluskit-wp-replay-item" data-testid="cluskit-wp-replay-tool">
+       <OpsDisclosure title={header}>
+        <div className="cluskit-wp-replay-detail">
+         <div className="cluskit-dock-actions"><Tag tone={failed?'danger':ok?'success':'neutral'}>{statusText}</Tag><small className="mono">{item.title} · {at}</small></div>
+         {item.args&&<div><strong>参数</strong><pre className="ck-td-pre">{argsFmt.text}</pre></div>}
+         {item.result&&<div><strong>结果</strong><pre className="ck-td-pre">{resFmt.text}</pre></div>}
+        </div>
+       </OpsDisclosure>
+      </div>
+     }
+     if(item.kind==='thinking'){
+      const body=formatReplayPayload(item.detail)
+      return <div key={item.key} className="cluskit-wp-replay-item" data-testid="cluskit-wp-replay-thinking">
+       <OpsDisclosure title={`${item.title} · ${at}`}>
+        <pre className="ck-td-pre">{body.text}</pre>
+       </OpsDisclosure>
+      </div>
+     }
+     if(item.kind==='subagent'){
+      const body=formatReplayPayload(item.detail)
+      return <div key={item.key} className="cluskit-wp-replay-item" data-testid="cluskit-wp-replay-subagent">
+       <OpsDisclosure title={`${item.title} · ${at}`}>
+        <pre className="ck-td-pre">{body.text}</pre>
+       </OpsDisclosure>
+      </div>
+     }
+     const msg=formatReplayPayload(item.detail)
+     return <div key={item.key} className="cluskit-wp-replay-item" data-testid="cluskit-wp-replay-message">
+      <div className="cluskit-dock-actions"><strong>{item.title}</strong><small>{at}</small></div>
+      <p className="cluskit-dock-summary">{msg.text}</p>
+     </div>
+    })}
+   </div>
+  </section>}
+  {extraMcpCalls.length>0&&<section className="cluskit-dock-box" data-testid="cluskit-wp-replay-mcp">
+   <OpsDisclosure title={`其他远端 MCP 调用（${extraMcpCalls.length}）`}>
+    <ul className="cluskit-dock-log">{extraMcpCalls.map((c,i)=><li key={`tc-${i}`}><span className="mono">{c.toolName}</span> · <Tag tone={c.status==='ok'||c.status==='succeeded'?'success':'danger'}>{c.status}</Tag> · <span className="mono">{c.durationMs}ms</span></li>)}</ul>
+   </OpsDisclosure>
+  </section>}
+ </div>
 }
 
 export interface NativeWorkerChatBridge {
@@ -215,11 +342,13 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const task=projection?.task
  const activeNode=safeFlow?.nodes.find(n=>n.taskId===lockedId)??projection?.targetNode??null
  const ds=projection?.displayState
- const statusBadge=ds&&task?.controlIntent!=='stop'
-  ?{text:ds.badgeText,tone:ds.tone}
-  :task?taskStatusZh(task.status,task.statusReason,task.controlIntent)
-  :safeFlow?flowStatusZh(safeFlow.status)
-  :{text:'等待调度',tone:'gray' as const}
+ const statusBadge=task?.status==='cancelled'
+  ?taskStatusZh('cancelled',task.statusReason,task.controlIntent)
+  :ds&&task?.controlIntent!=='stop'
+   ?{text:ds.badgeText,tone:ds.tone}
+   :task?taskStatusZh(task.status,task.statusReason,task.controlIntent)
+   :safeFlow?flowStatusZh(safeFlow.status)
+   :{text:'等待调度',tone:'gray' as const}
  // Only subagents backed by a real native child session can be projected here.
  const subagentList=(projection?.subagents??[]).filter(s=>Boolean((s.childSessionId??s.sessionId)?.trim()))
  const activeSubagent=selectedSubagentId?subagentList.find(s=>s.subagentId===selectedSubagentId)??null:null
@@ -242,16 +371,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   const histReports=projection?.reports??[]
   const hasHistory=histEvents.length>0||histCalls.length>0||histReports.length>0
   if(hasHistory){
-   return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-history-replay">
-    <p className="cluskit-dock-info" role="status">历史回放 · 原生会话已结束（origin: side），以下为持久化执行记录。</p>
-    {histReports.map((r,i)=><section key={`rep-${i}`} className="cluskit-dock-box"><header><strong>报告 · {r.kind}</strong></header><p>{r.summary}</p></section>)}
-    {histCalls.length>0&&<section className="cluskit-dock-box"><header><strong>工具调用（{histCalls.length}）</strong></header>
-     <ul className="cluskit-dock-log">{histCalls.map((c,i)=><li key={`tc-${i}`}><span className="mono">{c.toolName}</span> · <Tag tone={c.status==='ok'||c.status==='succeeded'?'success':'danger'}>{c.status}</Tag> · <span className="mono">{c.durationMs}ms</span></li>)}</ul>
-    </section>}
-    {histEvents.length>0&&<section className="cluskit-dock-box"><header><strong>会话事件（{histEvents.length}）</strong></header>
-     <ul className="cluskit-dock-log">{histEvents.map((e,i)=><li key={`ev-${i}`}><span className="mono">{e.kind}</span> · <strong>{e.title}</strong>{e.detail?` — ${e.detail}`:''}</li>)}</ul>
-    </section>}
-   </div>
+   return <WorkerHistoryReplay events={histEvents} toolCalls={histCalls} reports={histReports}/>
   }
   return <div className="cluskit-wp-fallback-scroll" data-testid="cluskit-wp-native-unavailable">
    <p className="cluskit-dock-info" role="status">

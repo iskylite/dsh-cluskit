@@ -19,19 +19,6 @@ import {nodeStatusZh,patternZh,flowStatusZh} from './plain-labels.ts'
 import './assistant-bubbles.css'
 
 export type UserBubbleDeliveryState='sending'|'delivered_main'|'routed_task'|'created_task'|'waiting_confirm'|'delivery_failed'
-export const userBubbleStateLabels:Record<UserBubbleDeliveryState,string>={
- sending:'发送中',
- delivered_main:'已送达主助手',
- routed_task:'已投递到任务',
- created_task:'已创建任务',
- waiting_confirm:'等待确认',
- delivery_failed:'\u6295\u9012\u5931\u8d25',
-}
-export function userBubbleStateLabel(state:UserBubbleDeliveryState):string {
- return userBubbleStateLabels[state]
-}
-// V2 user-facing wording. Kept separate from the historical export above so
-// existing consumers/tests that read the legacy labels stay stable.
 export const userBubbleV2Labels:Record<UserBubbleDeliveryState,string>={
  sending:'发送中',
  delivered_main:'已直答',

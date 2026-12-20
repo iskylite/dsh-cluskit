@@ -176,6 +176,7 @@ export function installAssistantAdmission(ctx:Context){
    (SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL) ORDER BY p.rowid DESC LIMIT 100`).all(sessionId,sessionId))
   const reviewFiles=db.readTx(tx=>[...new Set(origins.flatMap(o=>(o.source==='prompt'||o.source==='model')&&o.root?[o.root]:[]))].flatMap(root=>reviewChoices(tx,sessionId,root)))
   const deliveries=db.readTx(tx=>tx.prepare(`SELECT coalesce(i.parent_input_id,i.input_id) root,json_extract(j.value,'$.kind') kind,t.id taskId,tc.task_code taskCode,t.requirements requirements,
+   t.status taskStatus,t.status_reason taskStatusReason,t.control_intent taskControlIntent,
    coalesce(i.fragment_content,json_extract(tr.payload_json,'$.content'),'') inputContent,
    (SELECT q.question_id FROM run_questions q WHERE q.task_id=t.id AND q.state='pending' ORDER BY rowid DESC LIMIT 1) questionId,
    (SELECT a.assignment_id FROM run_questions q JOIN run_assignments a ON a.run_id=q.run_id WHERE q.task_id=t.id AND q.state='pending' ORDER BY q.rowid DESC,a.rowid DESC LIMIT 1) assignmentId,

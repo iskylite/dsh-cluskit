@@ -141,7 +141,7 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
     const draftReplies = db.readTx(d => d.prepare("SELECT content FROM assistant_projection_outbox WHERE kind='reply'").all())
     expect(draftReplies).toHaveLength(0)
 
-    // 3. DockDataService renders discoveryDraft even when oneTimeDraft is boolean true.
+    // 3. DockDataService suppresses the legacy discoveryDraft card once the task is active/queued.
     const dock = new DockDataService({
       readTx: db.readTx.bind(db),
       writeTx: db.writeTx.bind(db),
@@ -149,8 +149,10 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
       tasks: new TaskControl(db),
     } as never)
     const overview = dock.overview({ sessionId: 'assistant', taskId }, { isPlanAvailable: () => true })
-    expect(overview.discoveryDraft).toBeDefined()
-    expect(overview.discoveryDraft?.targets.length).toBe(30) // p2c0..9, p6c0..9, p7c0..9
+    expect(overview.discoveryDraft).toBeUndefined()
+    // Underlying discoveryPreviewIn still resolves the full 30 expanded targets.
+    const initialPreview = db.readTx(d => discoveryPreviewIn(d, 'assistant', taskId))
+    expect(initialPreview.targets.length).toBe(30) // p2c0..9, p6c0..9, p7c0..9
 
     // 4. Deterministic Stage-1 scanOnce writes discovery_scan_leases, observations, candidates.
     const sampleNodes = [
@@ -639,9 +641,7 @@ describe('V2 Patch 2 Runtime Wiring Closure (E2E)', () => {
       tasks: new TaskControl(db),
     } as never)
     const overview = dock.overview({ sessionId: 'assistant', taskId }, { isPlanAvailable: () => true })
-    expect(overview.discoveryDraft).toBeDefined()
-    expect(overview.discoveryDraft?.needsScope).toBe(false)
-    expect(overview.discoveryDraft?.targets).toHaveLength(30)
+    expect(overview.discoveryDraft).toBeUndefined()
 
     const preview = db.readTx(d => discoveryPreviewIn(d, 'assistant', taskId))
     expect(preview.targets).toHaveLength(30)

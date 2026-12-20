@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import {assertAssistantDisplayIn,assertTaskAssistantIn,deriveTaskDisplayState,resolveDiscoveryScope,draftDescription,type OpsStore} from '@cluskit/plugin-ops-store'
 import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
-import {discoveryHint,onceResultIn} from './dock-discovery.ts'
+import {discoveryHint} from './dock-discovery.ts'
 import {chartSnapshot} from './chart-projection.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
@@ -244,11 +244,11 @@ export class DockDataService{
     steps:tx.prepare('SELECT step_no,status,log_excerpt FROM incident_steps WHERE incident_id=? ORDER BY step_no').all(i.incident_id!).map(x=>({number:number(x.step_no),status:field(x.status),note:incidentNote(x.log_excerpt)}))}:undefined
    const delivery=p?{id:field(p.delivery_id),...(p.scope_kind==='node'?{targetRef:field(p.pod_ref),scopeKind:'node' as const}:{podRef:field(p.pod_ref)}),stage:field(p.stage),revision:number(p.revision),
     acceptedAt:when(p.accepted_at),activatedAt:when(p.activated_at)}:undefined
-   const onceResult=r.status_reason==='discovery_result'?onceResultIn(tx,q.taskId):undefined
    const discovery=catalog&&(r.task_kind==='discovery'||r.task_kind==='general')&&r.status==='waiting_user'?discoveryHint(tx,q):undefined
    const discoveryDraft=(()=>{
-    const draftStatusOk=(r.status==='waiting_user'&&r.status_reason==='input_required')||(r.status==='active'&&(r.status_reason==='queued'||r.status_reason==='running'))
-    if(onceResult||discovery||(r.task_kind!=='discovery'&&r.task_kind!=='general')||!draftStatusOk)return undefined
+    // Never emit a legacy "pending draft" card once a task is queued/running or already has a scan lease.
+    if(discovery||(r.task_kind!=='discovery'&&r.task_kind!=='general')||r.status!=='waiting_user'||r.status_reason!=='input_required')return undefined
+    if(tx.prepare('SELECT 1 FROM discovery_scan_leases WHERE plan_id=? LIMIT 1').get('once:'+q.taskId))return undefined
     const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
     if(!rev)return undefined
     try{
@@ -257,7 +257,8 @@ export class DockDataService{
      const reqText=String(c.requirements??r.title??'')
      const explicitTargets=Array.isArray(c.targets)?c.targets.filter((x):x is string=>typeof x==='string'):undefined
      const scope=resolveDiscoveryScope(reqText,explicitTargets)
-     return {needsScope:scope.invalid||!scope.targets.length,targets:scope.targets,summary:draftDescription(reqText,explicitTargets)}
+     if(!scope.invalid&&scope.targets.length>0)return undefined
+     return {needsScope:true,targets:scope.targets,summary:draftDescription(reqText,explicitTargets)}
     }catch{return undefined}
    })()
    const execution=executionOf(tx,q.taskId,r)
@@ -499,7 +500,7 @@ export class DockDataService{
    const created=when(r.created_at)
    const displayState=deriveTaskDisplayState(tx,q.taskId)
    const taskCode=tx.prepare('SELECT task_code FROM task_codes WHERE task_id=?').get(q.taskId)?.task_code
-   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...(userPrompt?{userPrompt}:{}),...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...(configItems?.length?{configItems}:{}),...(benchData?{benchData}:{}),...(incidentGraph?{incidentGraph}:{}),...(deliveryData?{deliveryData}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...discoveryDraft?{discoveryDraft}:{},...(userPrompt?{userPrompt}:{}),...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...(configItems?.length?{configItems}:{}),...(benchData?{benchData}:{}),...(incidentGraph?{incidentGraph}:{}),...(deliveryData?{deliveryData}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

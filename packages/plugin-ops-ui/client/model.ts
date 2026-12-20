@@ -121,14 +121,14 @@ export function failureSummary(summary:string){
 export function taskLabel(t:TaskItem):TaskLabel {
  if(t.controlIntent==='stop'){
   const pending=t.children.some(c=>c.kind==='operation'&&c.remoteJobId&&['unknown','awaiting_confirmation','dispatched','remote_running','running','queued','accepted'].includes(c.status))
-  return {text:t.status==='cancelled'?'本地已停止':'正在停止',tone:'gray',...pending?{secondary:'远端待核对' as const}:{}}
+  return {text:t.status==='cancelled'?'已取消':'正在停止',tone:'gray',...pending?{secondary:'远端待核对' as const}:{}}
  }
+ if(t.status==='cancelled')return {text:'已取消',tone:'gray'}
  if(t.displayState){
   const s=t.displayState
   return {text:s.badgeText,tone:s.tone}
  }
  if(t.status==='completed')return {text:t.accepted?'已验收':'已完成',tone:'green'}
- if(t.status==='cancelled')return {text:'已取消',tone:'gray'}
  if(t.reason==='reconciliation_required'&&!(t.status==='waiting_user'&&t.controlIntent==='pause'))return {text:'待核对',tone:'amber'}
  if(t.controlIntent==='pause'){
   const text=t.children.some(c=>['running','dispatched','remote_running'].includes(c.status))?'已暂停新工作 · 在途继续':'已暂停'

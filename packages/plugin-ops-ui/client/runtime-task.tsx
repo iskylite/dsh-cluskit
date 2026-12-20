@@ -302,19 +302,19 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
    view.task.revision,view.task.controlRevision,view.observation.revision])} {...{sessionId,view,scope,store,call,refresh}} disabled={error||busy||disabled}/>}
   {questions.map(question=><Question scope={scope} store={store} eligible={!error&&!disabled&&questions.length===1} key={question.questionId+':'+question.version} question={question} view={view} sessionId={sessionId} call={call} disabled={disabled} refresh={refresh} onSaved={()=>{setMessage('答复已保存。');refresh()}}/>)}
   {view.task.status==='waiting_user'&&item?.reason==='input_required'&&!questions.length&&!reviewWait&&!compactFocus&&<p role="status" className="cluskit-dock-info">当前等待补充具体信息；可通过「补充任务」或在主对话回复明确目标后继续。</p>}
-  {ownInputs.length>0&&<section className="cluskit-delegation-card" aria-label="原始委托内容" aria-busy={busy}>
+  {ownInputs.length>0&&<section className="cluskit-delegation-card" aria-label={compactFocus?'委托分派操作':'原始委托内容'} aria-busy={busy}>
    <ul className="cluskit-delegation-list">{ownInputs.map(input=><li key={input.inputId} className="cluskit-delegation-item">
     <div className="cluskit-delegation-row">
      <div className="cluskit-delegation-head">
-      <span className="cluskit-delegation-label">原始委托</span>
+      <span className="cluskit-delegation-label">{compactFocus?'委托分派':'原始委托'}</span>
       {input.state==='handback'
        ?<Tag tone="neutral">已交回主助手重判</Tag>
        :<Button type="button" variant="ghost" size="sm" className="cluskit-delegation-handback" title="将这条原始委托交回主助手重新理解并另行分派任务（不会切换当前页面）" disabled={disabled||busy||['completed','cancelled'].includes(view.task.status)} onClick={()=>setConfirmHandback(input)}>重新分派此委托</Button>}
      </div>
-     <p className="cluskit-delegation-text" title={input.content}>{input.content}</p>
+     {!compactFocus&&<p className="cluskit-delegation-text" title={input.content}>{input.content}</p>}
     </div>
    </li>)}</ul>
-   {dispatchedPrompt&&<OpsDisclosure title="实际下发 Worker 提示词">
+   {!compactFocus&&dispatchedPrompt&&<OpsDisclosure title="执行上下文 / 下发摘要">
     <pre className="ck-td-pre" data-testid="dispatched-worker-prompt">{dispatchedPrompt}</pre>
    </OpsDisclosure>}
   </section>}

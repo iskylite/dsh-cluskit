@@ -833,15 +833,23 @@ export class TaskRuntime {
   if(w.kind==='resource')throw Error('runtime_resource_checker_unavailable')
   let state=q.outcome??'satisfied'
   if(w.kind==='external_operation'){
-   const proof=d.prepare(`SELECT o.effect_state,r.outcome FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id
-    JOIN ops_operation_bindings b ON b.operation_id=o.operation_id JOIN ops_effect_receipts r ON r.operation_id=o.operation_id
-    WHERE w.wait_id=? AND w.closed_at IS NOT NULL AND w.version=?+1
-    AND r.provider_id=o.provider_id AND r.request_key=o.request_key AND r.remote_job_id=o.remote_job_id AND r.generation=o.generation
-    AND r.remote_exit_verified=1 AND r.remote_execution_state='EXITED' AND length(r.remote_exit_generation)=32
-    AND ((o.effect_state='completed' AND r.outcome='completed' AND w.close_reason='remote_exit_completed')
-      OR (o.effect_state='failed' AND r.outcome IN ('failed','cancelled') AND w.close_reason IN ('remote_exit_failed','remote_exit_cancelled')))
-    ORDER BY r.received_at DESC LIMIT 1`).get(w.target_ref!,q.targetVersion)
-   if(!proof)throw Error('runtime_wait_evidence_required');state=proof.outcome==='completed'?'satisfied':'failed'
+   const ref=String(w.target_ref)
+   const leaseId=ref.startsWith('discovery_lease:')?ref.slice('discovery_lease:'.length):ref
+   const lease=d.prepare('SELECT settled_at,outcome_unknown FROM discovery_scan_leases WHERE lease_id=?').get(leaseId)
+   if(lease){
+    if(lease.settled_at===null)throw Error('runtime_wait_evidence_required')
+    state='satisfied'
+   }else{
+    const proof=d.prepare(`SELECT o.effect_state,r.outcome FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id
+     JOIN ops_operation_bindings b ON b.operation_id=o.operation_id JOIN ops_effect_receipts r ON r.operation_id=o.operation_id
+     WHERE w.wait_id=? AND w.closed_at IS NOT NULL AND w.version=?+1
+     AND r.provider_id=o.provider_id AND r.request_key=o.request_key AND r.remote_job_id=o.remote_job_id AND r.generation=o.generation
+     AND r.remote_exit_verified=1 AND r.remote_execution_state='EXITED' AND length(r.remote_exit_generation)=32
+     AND ((o.effect_state='completed' AND r.outcome='completed' AND w.close_reason='remote_exit_completed')
+       OR (o.effect_state='failed' AND r.outcome IN ('failed','cancelled') AND w.close_reason IN ('remote_exit_failed','remote_exit_cancelled')))
+     ORDER BY r.received_at DESC LIMIT 1`).get(w.target_ref!,q.targetVersion)
+    if(!proof)throw Error('runtime_wait_evidence_required');state=proof.outcome==='completed'?'satisfied':'failed'
+   }
   }
   let evidence=q.evidenceRef
   if(w.kind==='dependency'&&q.waitId.startsWith('child-result:')){

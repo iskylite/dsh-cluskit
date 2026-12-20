@@ -166,7 +166,7 @@ export function discoveryPreviewIn(d:Sql,session:string,taskId:string,connection
  const draft=baseDraft&&overrideTargets?.length?{...baseDraft,...resolveDiscoveryScope(baseDraft.requirements,overrideTargets),explicitTargets:[...overrideTargets]}:baseDraft
  if(!draft||draft.invalid||!draft.targets.length||(!draft.explicitTargets?.length&&/[\\*]/i.test(draft.requirements))||
    draft.targets.some(t=>isIP(t)!==4&&!/^[a-z][a-z0-9-]{0,61}\d$/i.test(t)))throw Error('discovery_scope_required')
- const rows=d.prepare(`SELECT c.id,c.name,c.revision FROM mcp_connections c JOIN mcp_connection_tools t ON c.id=t.connection_id
+ const rows=d.prepare(`SELECT c.id,c.name,c.display_name,c.public_slug,c.revision FROM mcp_connections c JOIN mcp_connection_tools t ON c.id=t.connection_id
    WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.tool_name IN ('discover','task_status','task_stream')
   AND t.authorized=1 AND t.authorized_mode='read_only' AND t.authorized_digest=t.definition_digest AND t.schema_error IS NULL
   GROUP BY c.id HAVING count(*)=3 ORDER BY c.name,c.id`).all()
@@ -177,10 +177,18 @@ export function discoveryPreviewIn(d:Sql,session:string,taskId:string,connection
   if(tools.length!==3)return []
   const review={revision:Number(source.revision),discoverDigest:String(tools[0]!.definition_digest),statusDigest:String(tools[1]!.definition_digest),streamDigest:String(tools[2]!.definition_digest)}
   const digest=createHash('sha256').update(JSON.stringify([binding,draft,{id:source.id,name:source.name,revision:source.revision},tools,'inband_ssh'])).digest('hex')
-  return [{connectionId:String(source.id),name:String(source.name),revision:Number(source.revision),review,epochs:tools.map(t=>Number(t.authorization_epoch)),digest}]
+  const displayName=typeof source.display_name==='string'&&source.display_name.trim()?source.display_name.trim():null
+  const publicSlug=typeof source.public_slug==='string'&&source.public_slug.trim()?source.public_slug.trim():null
+  return [{connectionId:String(source.id),name:String(source.name),displayName,publicSlug,revision:Number(source.revision),review,epochs:tools.map(t=>Number(t.authorization_epoch)),digest}]
  })
  if(!sources.length)throw Error('discovery_source_required')
- const source=connectionId===undefined?sources[0]:sources.find(s=>s.connectionId===connectionId)
+ const rawSelector=typeof connectionId==='string'?connectionId.trim():undefined
+ const normSelector=rawSelector?.toLowerCase()
+ const source=rawSelector===undefined||!rawSelector?sources[0]:sources.find(s=>
+  s.connectionId===rawSelector||s.name===rawSelector||s.displayName===rawSelector||s.publicSlug===rawSelector||
+  s.connectionId.toLowerCase()===normSelector||s.name.toLowerCase()===normSelector||
+  (s.displayName!==null&&s.displayName.toLowerCase()===normSelector)||
+  (s.publicSlug!==null&&s.publicSlug.toLowerCase()===normSelector))
  if(!source)throw Error('discovery_source_required')
  return {digest:source.digest,review:source.review,epochs:source.epochs,bindingRevision:binding.revision,
   connectionId:source.connectionId,name:source.name,targets:draft.targets,pods:draft.pods,revision:draft.revision,sources}

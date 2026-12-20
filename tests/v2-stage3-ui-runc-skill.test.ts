@@ -5,7 +5,7 @@ import {
 import {
  normalizeMcpOfficialSkill,createLocalSkillOverlay,evaluateSkillOverlayDrift,evaluateMultiFileSkillEnablement,
 } from '../packages/plugin-rsi-eval/src/skill-overlay.ts'
-import {userBubbleStateLabel,userBubbleStateLabels} from '../packages/plugin-ops-ui/client/assistant-bubbles.tsx'
+import {userBubbleDisplayLabel,userBubbleV2Labels} from '../packages/plugin-ops-ui/client/assistant-bubbles.tsx'
 import {dockKinds} from '../packages/plugin-ops-ui/client/dock-pages.tsx'
 
 describe('V2 Stage 3: UI purification, clusbench.runc catalog, and Skill overlay/sync',()=>{
@@ -17,14 +17,14 @@ describe('V2 Stage 3: UI purification, clusbench.runc catalog, and Skill overlay
   expect(dockKinds['cluskit-skill-eval']).toBe('Skill 评测')
  })
 
- it('exposes all 6 user bubble delivery feedback states',()=>{
-  expect(Object.keys(userBubbleStateLabels)).toHaveLength(6)
-  expect(userBubbleStateLabel('sending')).toBe('发送中')
-  expect(userBubbleStateLabel('delivered_main')).toBe('已送达主助手')
-  expect(userBubbleStateLabel('routed_task')).toBe('已投递到任务')
-  expect(userBubbleStateLabel('created_task')).toBe('已创建任务')
-  expect(userBubbleStateLabel('waiting_confirm')).toBe('等待确认')
-  expect(userBubbleStateLabel('delivery_failed')).toBe('投递失败')
+ it('exposes all 6 V2 user bubble delivery feedback states',()=>{
+  expect(Object.keys(userBubbleV2Labels)).toHaveLength(6)
+  expect(userBubbleDisplayLabel('sending')).toBe('发送中')
+  expect(userBubbleDisplayLabel('delivered_main')).toBe('已直答')
+  expect(userBubbleDisplayLabel('routed_task')).toBe('已投递到任务')
+  expect(userBubbleDisplayLabel('created_task')).toBe('已创建任务')
+  expect(userBubbleDisplayLabel('waiting_confirm')).toBe('等待确认')
+  expect(userBubbleDisplayLabel('delivery_failed')).toBe('未能处理')
  })
 
  it('aligns firmware postaction boundaries and clusbench.runc catalog without hpc.efficiency.yaml',()=>{

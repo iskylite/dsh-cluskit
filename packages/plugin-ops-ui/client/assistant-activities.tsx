@@ -142,6 +142,7 @@ export function buildSessionActivityItems(
    :undefined
   const description=[workerLine,hint,...childLines,summaryLine].filter((line):line is string=>Boolean(line))
   const displayTitle=task.code?`${task.code} · ${taskName(task)}`:taskName(task)
+  const expandable=Boolean(task.worker||task.children.length>0)
   return {
    id:'task:'+task.id,
    status,
@@ -149,7 +150,7 @@ export function buildSessionActivityItems(
    time:status==='running'||status==='done'||status==='failed'||status==='canceled'
     ?task.updatedAt
     :(measure??badge.text),
-   action:{kind:'goto',onClick:()=>opts.openTask(task)},
+   action:expandable?{kind:'expand'}:{kind:'goto',onClick:()=>opts.openTask(task)},
    details:{
     title:displayTitle,
     statusText:badge.text,
@@ -162,10 +163,10 @@ export function buildSessionActivityItems(
 
 /**
  * Native `conversation.session.panel.activity.item.content` drawer rendered
- * when a TaskFlow activity row is expanded inside DSH `ActivitySection`.
+ * when a TaskFlow or standalone AI task activity row is expanded inside DSH `ActivitySection`.
  */
-export function TaskFlowActivityContent({
- itemId,items,flows,openTask,openProjection,onFlowAction,
+export function TaskActivityContent({
+ itemId,items,flows,openTask,openProjection,onFlowAction,onTaskAction,
 }:{
  itemId:string
  items:TaskItem[]
@@ -173,8 +174,58 @@ export function TaskFlowActivityContent({
  openTask:(task:TaskItem)=>boolean
  openProjection:(taskId:string)=>void
  onFlowAction:(action:'pause'|'resume'|'cancel',flowId:string)=>void|Promise<void>
+ onTaskAction?:(action:'pause'|'resume'|'cancel',task:TaskItem)=>void|Promise<void>
 }){
  const [failed,setFailed]=useState(false)
+ if(itemId.startsWith('task:')){
+  const taskId=itemId.slice('task:'.length)
+  const task=items.find(t=>t.id===taskId)
+  if(!task)return null
+  const label=taskLabel(task)
+  const rowTitle=`Worker-1${task.code?` · ${task.code}`:''} · ${taskName(task)}`
+  const terminal=task.status==='completed'||task.status==='cancelled'
+  const paused=task.controlIntent==='pause'
+  return <div className="cluskit-flow-drawer" data-cluskit-task-drawer={task.id}>
+   <ul className="cluskit-flow-nodes" aria-label="编排执行树">
+    <li className="cluskit-flow-node-item">
+     <div className="cluskit-flow-node-row">
+      <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[label.tone]} size={11}/></span>
+      <Button size="sm" variant="ghost" className="cluskit-flow-node-label" title={rowTitle} aria-label={'查看详情：'+taskName(task)} onClick={()=>setFailed(!openTask(task))}>{rowTitle}</Button>
+      <span className="cluskit-flow-node-state" data-tone={label.tone}>{label.text}</span>
+      <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" data-tone="blue" title="打开 Worker/Subagent 投影"
+       aria-label={`打开 ${rowTitle} 实时投影`} onClick={()=>openProjection(task.id)}>
+       <IconTerminalOutlineRegular size={12}/>
+      </Button>
+     </div>
+     {task.children.map(child=>{
+      const cs=childLabel(child)
+      const subTitle=child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label
+      return <div key={child.kind+':'+child.id} className="cluskit-flow-sub-row">
+       <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[cs.tone]} size={10}/></span>
+       <span className="cluskit-flow-node-label" title={subTitle}>{subTitle}</span>
+       <span className="cluskit-flow-node-state" data-tone={cs.tone}>{cs.text}</span>
+       <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="打开 Worker/Subagent 投影"
+        aria-label={`打开 ${subTitle} 实时投影`} onClick={()=>openProjection(task.id)}>
+        <IconTerminalOutlineRegular size={11}/>
+       </Button>
+      </div>
+     })}
+    </li>
+   </ul>
+   <div className="cluskit-flow-drawer-foot">
+    <Button size="sm" variant="ghost" className="cluskit-flow-detail-link" onClick={()=>setFailed(!openTask(task))}>打开任务详情 ›</Button>
+    {!terminal&&onTaskAction&&<span className="cluskit-flow-drawer-actions">
+     {!paused&&task.status==='active'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="暂停任务" aria-label="暂停任务"
+      onClick={()=>void onTaskAction('pause',task)}><IconPauseOutlineRegular size={12}/></Button>}
+     {paused&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="恢复任务" aria-label="恢复任务"
+      onClick={()=>void onTaskAction('resume',task)}><IconPlayOutlineRegular size={12}/></Button>}
+     <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="取消任务" aria-label="取消任务"
+      onClick={()=>void onTaskAction('cancel',task)}><IconCloseOutlineRegular size={12}/></Button>
+    </span>}
+   </div>
+   {failed&&<p className="cluskit-feedback" role="status">暂时无法打开右栏详情。</p>}
+  </div>
+ }
  if(!itemId.startsWith('flow:'))return null
  const flowId=itemId.slice('flow:'.length)
  const flow=flows.find(f=>f.flowId===flowId)
@@ -232,18 +283,17 @@ export function TaskFlowActivityContent({
 
 /**
  * Native `conversation.session.panel.activity.item.actions` row-end control:
- * - TaskFlows get a quick "open task detail" chevron button (next to native expand chevron).
- * - Standalone tasks with Worker/Subagents get a projection terminal button.
+ * - TaskFlows and expandable standalone AI tasks get a quick "open task detail" chevron button.
  * - Simple standalone tasks keep DSH's pass-through goto marker.
  */
 export function TaskActivityItemActions({
- itemId,items,flows,openTask,openProjection,dismissOverlay,
+ itemId,items,flows,openTask,dismissOverlay,
 }:{
  itemId:string
  items:TaskItem[]
  flows:TaskFlowView[]
  openTask:(task:TaskItem)=>boolean
- openProjection:(taskId:string)=>void
+ openProjection?:(taskId:string)=>void
  dismissOverlay:()=>void
 }){
  if(itemId.startsWith('flow:')){
@@ -261,9 +311,9 @@ export function TaskActivityItemActions({
   const taskId=itemId.slice('task:'.length)
   const task=items.find(t=>t.id===taskId)
   if(task&&(task.worker||task.children.length>0)){
-   return <Button size="sm" variant="ghost" title="打开 Worker/Subagent 投影" aria-label={`打开 ${taskName(task)} 实时投影`}
-    onClick={()=>{openProjection(task.id);dismissOverlay()}}>
-    <IconTerminalOutlineRegular size={13}/>
+   return <Button size="sm" variant="ghost" title="打开任务详情" aria-label={`打开 ${taskName(task)} 任务详情`}
+    onClick={()=>{if(openTask(task))dismissOverlay()}}>
+    <IconChevronRightOutlineRegular size={14}/>
    </Button>
   }
   return <span className="cluskit-activity-goto" data-activity-action="goto" aria-hidden="true">
@@ -288,7 +338,7 @@ export function TaskActivities({items,flows,sessionId,open,openProjection,onFlow
  const ended=(t:TaskItem)=>failedTask(t)||t.status==='completed'||t.status==='cancelled'
  const active=standaloneItems.filter(t=>!ended(t)),recent=items.filter(ended)
  const limit=Math.max(1,4-active.length-activeFlows.length)
- const preview=recent.filter(t=>!t.onceResult&&!t.accepted&&t.reason!=='accepted').slice(0,limit)
+ const preview=recent.filter(t=>!t.accepted&&t.reason!=='accepted').slice(0,limit)
  const shown=[...active,...(expanded?recent:preview)]
  const triggerProjection=(taskId:string)=>{
   if(openProjection)openProjection(taskId)

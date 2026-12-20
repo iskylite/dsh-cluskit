@@ -141,7 +141,14 @@ export function installOpsCards(ctx:Context){
     const draftData=receipt?.taskId?{taskId:receipt.taskId}:receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
     const d=record(agent,p,phase,draftData)
     return draftData===undefined?{status:'settled',decision:d}:{status:'settled',decision:d,...draftData} as ActionCardResult
-   }catch(err){return refuse(err instanceof Error&&/^[a-z0-9_]{2,80}$/u.test(err.message)?err.message:'unavailable')}
+   }catch(err){
+    const msg=err instanceof Error?err.message:''
+    if(/^[a-z0-9_]{2,80}$/u.test(msg))return refuse(msg)
+    if(/no such column|no such table|syntax error/iu.test(msg))return refuse('db_schema_error')
+    if(/SQLITE_CONSTRAINT|CHECK constraint|FOREIGN KEY|UNIQUE constraint/iu.test(msg))return refuse('db_constraint_error')
+    if(/SQLITE_/iu.test(msg))return refuse('db_error')
+    return refuse('internal_error')
+   }
   },
  }))
  ctx.effect(()=>()=>{for(const dispose of disposers)dispose();queued.clear()},'cluskit: retire deterministic native card handlers')
@@ -340,14 +347,6 @@ export function installOpsCards(ctx:Context){
      for(const r of d.prepare(`SELECT p.id,p.target_rel_path FROM publications p JOIN rsi_publication_bindings b ON b.publication_id=p.id
       WHERE p.task_id=? AND b.generation=? AND p.status='pending' AND p.expires_at>? ORDER BY p.created_at DESC LIMIT 12`).all(taskId,generation,Date.now()))
       add('成果发布 · '+String(r.target_rel_path).slice(0,100),'cluskit.workspace.publish',{publicationId:String(r.id)})
-     // V2 Patch 2 (AC91): cluskit.discovery.once for un-scanned discovery drafts
-     const draftTask=d.prepare(`SELECT t.id,t.title FROM tasks t JOIN task_revisions c ON c.task_id=t.id AND c.revision=t.current_contract_revision
-      WHERE t.id=? AND t.task_kind='discovery' AND t.status='waiting_user' AND t.status_reason='input_required'
-       AND json_extract(c.contract_json,'$.oneTimeDraft') IN (1,true)
-       AND NOT EXISTS(SELECT 1 FROM discovery_scan_leases l WHERE l.plan_id='once:'||t.id AND l.settled_at IS NOT NULL)`).get(taskId)
-     if(draftTask){
-      try{discoveryPreviewIn(d,sessionId,taskId);add('一次性资产发现确认 · '+String(draftTask.title).slice(0,80),'cluskit.discovery.once',{taskId})}catch{/* missing scope or source */}
-     }
      // V2 Patch 2 (AC93): cluskit.task.acceptance for tasks waiting on acceptance_required
      const accRow=d.prepare(`SELECT t.id,t.title,z.result_id,z.body_json FROM tasks t
       JOIN run_assignments a ON a.task_id=t.id JOIN run_results z ON z.assignment_id=a.assignment_id

@@ -78,11 +78,18 @@ const problem=(error:unknown)=>{
  const s=error instanceof Error?error.message:''
  if(/manual_mac_review_ineligible/u.test(s))return '该候选包含多张网卡或不满足单网卡核验条件，请改用「手工录入离线资产」或在带内补齐序列号等硬件信息后重新发现。'
  if(/manual_mac_review_conflict/u.test(s))return '该候选硬件信息与台账现有资产冲突，请核对现有资产记录。'
+ if(/discovery_no_candidates/u.test(s))return '当前批次没有可处理的候选设备，请刷新查看最新状态。'
+ if(/no such column|no such table|db_schema_error/iu.test(s))return '服务端数据库结构异常（db_schema_error），请检查迁移或查看服务端日志。'
+ if(/SQLITE_CONSTRAINT|CHECK constraint|FOREIGN KEY|UNIQUE constraint|db_constraint_error/iu.test(s))return '数据约束校验未通过（db_constraint_error），请核对关联数据或查看服务端日志。'
+ if(/SQLITE_|db_error/iu.test(s))return '服务端数据库操作失败（db_error），请稍后重试或查看服务端日志。'
  if(/conflict|stale|revision|changed|drift/u.test(s))return '记录已变化，请重新核对当前信息。'
  if(/incident_recovery_already_verified|incident_recovery_refresh_pending/u.test(s))return '当前服务核验状态已变化，请查看最新状态。'
  if(/quarantine/u.test(s))return '恢复隔离期间不能执行此操作。'
  if(/scope|forbidden|unauthor|owner/u.test(s))return '当前会话没有该事项的操作权限。'
- return '未能完成此操作。请核对依据、权限和连接后再试。'
+ if(/invalid_[a-z0-9_]+/u.test(s)){const code=/invalid_[a-z0-9_]+/u.exec(s)?.[0];return `请求参数无效（${code}），请核对输入后重试。`}
+ if(/internal_error/u.test(s))return '服务端内部执行异常（internal_error），请查看服务端日志或重试。'
+ const safeCode=/^[a-z0-9_]{2,64}$/u.test(s)?s:null
+ return safeCode?`操作未能完成（${safeCode}），请核对依据、权限和连接后再试。`:'未能完成此操作。请核对依据、权限和连接后再试。'
 }
 export const assetNames={
  pending_admission:'待纳管',pending_review:'待复核',pending_identity:'待补齐身份',pending_debug:'待调试',debugging:'调试中',
@@ -128,7 +135,7 @@ function useCommand(b:DockBase,refresh:()=>void){
  const active=useRef<AbortController|null>(null)
  const keys=useRef(new Map<string,string>())
  useLayoutEffect(()=>()=>{active.current?.abort();active.current=null},[b.visible,b.target.sessionId,b.target.taskId,b.signal])
- const run=async <T,>(route:Uri,q:object,{write=true,allowQuarantine=false,withKey=true,verify}:{write?:boolean;allowQuarantine?:boolean;withKey?:boolean;verify?:(reply:T,key:string|undefined)=>boolean}={}):Promise<T|null>=>{
+ const run=async <T,>(route:Uri,q:object,{write=true,allowQuarantine=false,withKey=true,successMessage,verify}:{write?:boolean;allowQuarantine?:boolean;withKey?:boolean;successMessage?:string|((reply:T)=>string);verify?:(reply:T,key:string|undefined)=>boolean}={}):Promise<T|null>=>{
   if(active.current||!b.visible||b.signal.aborted||write&&(b.synchronizing||b.quarantined&&!allowQuarantine))return null
   const c=new AbortController(),signal=AbortSignal.any([c.signal,b.signal]),digest=route+'\n'+JSON.stringify(q)
   let request=q
@@ -154,9 +161,12 @@ function useCommand(b:DockBase,refresh:()=>void){
     if(signal.aborted)return null
     // scanNow acknowledges a local lease, not a remote result. Only the
     // task-bound discovery view below can attest complete/partial outcomes.
-    setMessage(route==='cluskit.ledger/scanNow'
-     ?caughtUp?'发现请求已登记。':'发现请求已登记；会话列表仍在同步。'
-     :caughtUp?'已收到最新回执。':'已收到操作回执；会话列表仍在同步。')
+    const baseMsg=typeof successMessage==='function'?successMessage(result):successMessage
+    setMessage(baseMsg
+     ?(caughtUp?baseMsg:`${baseMsg}会话列表仍在同步。`)
+     :route==='cluskit.ledger/scanNow'
+      ?caughtUp?'发现请求已登记。':'发现请求已登记；会话列表仍在同步。'
+      :caughtUp?'已收到最新回执。':'已收到操作回执；会话列表仍在同步。')
     refresh()
    }
    return result
@@ -180,15 +190,22 @@ function useTaskControl(b:DockBase,o:DockOverview,refresh:()=>void){
  const unknown=!!plan&&uncertain===plan.key
  const stop=async()=>{
   if(!plan||unknown||c.busy||localStop(b.assistantStore?.snapshot(),b.target,o)?.key!==plan.key)return
-  const result=await c.run<{id:string;status:string;controlIntent:string}>('cluskit.ui/control',plan.request,{withKey:false})
+  const result=await c.run<{id:string;status:string;controlIntent:string}>('cluskit.ui/control',plan.request,{
+   withKey:false,
+   successMessage:r=>r.status==='cancelled'?'任务已取消。':'已提交取消请求。',
+  })
+  b.assistantStore?.refresh()
   if(!b.signal.aborted&&(!result||result.id!==o.task.id||result.controlIntent!=='stop'||result.status!=='cancelled')){
    mark(plan.key)
-   b.assistantStore?.refresh()
    refresh()
   }
  }
- return {...c,plan,stop,unknown,action:()=>c.run('cluskit.ui/control',{...b.target,intent:canResume(o)?'run':'pause',
-   expectedControlRevision:o.task.controlRevision,reason:canResume(o)?'用户在事项详情继续任务':'用户在事项详情暂停新工作'},{withKey:false}),
+ return {...c,plan,stop,unknown,action:()=>{
+  const resume=canResume(o)
+  return c.run('cluskit.ui/control',{...b.target,intent:resume?'run':'pause',
+   expectedControlRevision:o.task.controlRevision,reason:resume?'用户在事项详情继续任务':'用户在事项详情暂停新工作'},
+   {withKey:false,successMessage:resume?'任务已恢复推进。':'任务已暂停。'})
+ },
   allowed:!b.quarantined&&o.task.controlIntent!=='stop'&&['active','waiting_user','interrupted'].includes(o.task.status)}
 }
 const incidentStages=['1. 观测与取证','2. 根因确认','3. 维护与复检','4. 恢复关单'] as const
@@ -446,7 +463,7 @@ function TaskProgress({b,view,version}:{b:DockBase;view:RuntimeTaskView;version:
   {(view.runs.length>=20||view.reports.length>=20||read.value?.receipts.length===100)&&<small>仅显示最近读取的记录。</small>}
  </>
 }
-function WorkerExecutorHead({b,o,projection}:{b:DockBase;o:DockOverview;projection:WorkerProjectionData|null;deterministic?:boolean}){
+function WorkerExecutorHead({b,o,projection}:{b:DockBase;o:DockOverview;projection:WorkerProjectionData|null}){
  return <div className="cluskit-worker-card-head">
   <div className="cluskit-worker-card-id">
    <span className={`cluskit-worker-dot${o.task.status==='running'?' is-live':''}`} aria-hidden="true"/>
@@ -662,7 +679,7 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
 function TaskRuntimeSection({b,o,refresh,current,runtimeCall}:{b:DockBase;o:DockOverview;refresh:()=>void;current:{updatedAt?:number}|undefined;runtimeCall:RuntimeCall}){
  void refresh
  if(!b.assistantStore)return null
- return <RuntimeTaskPanel compactFocus dispatchedPrompt={o.dispatchedPrompt} key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
+ return <RuntimeTaskPanel compactFocus key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
   progress={view=>view.task.taskId===o.task.id&&b.visible&&<OpsDisclosure title="任务进程">
    <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
    <TaskProgress b={b} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,current?.updatedAt])}/>
@@ -1774,14 +1791,18 @@ export function DockMatterPage({b}:{b:DockBase}){
  const hasFocusCard=Boolean(
   ds?.status==='failed'||(diagnostic&&ds?.status==='interrupted')||watchdog
   ||pending?.kind==='admission'||pending?.kind==='approval'||pending?.kind==='reconcile'
-  ||o.discoveryDraft||o.discovery?.state==='blocked'
+  ||Boolean(o.discoveryDraft?.needsScope)||o.discovery?.state==='blocked'
  )
  const isSingleWorkerCard=!proj.value?.flow||proj.value.flow.nodes.length===0
  const foldActionsIntoWorker=isSingleWorkerCard&&!hasFocusCard&&topActions.length>0
  const needsReboot=pending?.kind==='approval'&&pending.rebootRequired
- const discoveryStage1Done=pending?.kind==='admission'||pending?.kind==='answer'||(okCalls.length>0&&o.task.status==='waiting_user')||ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='ready'||o.discovery?.state==='settled'
- const discoveryStage2Done=ds?.status==='completed'||!!o.onceResult||o.discovery?.state==='settled'
- const discoveryStage2Current=pending?.kind==='admission'||pending?.kind==='answer'||o.discovery?.state==='ready'
+ const isCancelled=o.task.status==='cancelled'||ds?.status==='cancelled'
+ const isFailed=ds?.status==='failed'||(o.task.status==='interrupted'&&ds?.status==='interrupted')
+ const discoveryStage1Done=pending?.kind==='admission'||pending?.kind==='answer'||(okCalls.length>0&&o.task.status==='waiting_user')||ds?.status==='completed'||o.discovery?.state==='ready'||o.discovery?.state==='settled'
+ const discoveryStage2Done=ds?.status==='completed'||o.discovery?.state==='settled'
+ const discoveryStage2Current=!isCancelled&&!isFailed&&(pending?.kind==='admission'||pending?.kind==='answer'||o.discovery?.state==='ready')
+ const discoveryStage1Label=discoveryStage1Done?'已完成':isCancelled?'已取消':isFailed?'未完成':ds?.status==='running'?'进行中':'待扫描'
+ const discoveryStage2Label=discoveryStage2Done?'已完成':isCancelled?'已取消':isFailed?'未完成':discoveryStage2Current?'待确认':'待进入'
  return <div className="cluskit-dock-general" data-testid="cluskit-matter-detail-v2">
   {/* ① 头部摘要 + 第一行右上 [⏸][✕][⋯] + 第二行右侧单一权威状态徽章（对齐 UI_V2/10） */}
   <header className="cluskit-dock-heading" style={{display:'flex',flexDirection:'column',gap:4}}>
@@ -1810,29 +1831,29 @@ export function DockMatterPage({b}:{b:DockBase}){
   </header>
   {domain==='discovery'&&isSingleWorkerCard?<section className="cluskit-worker-card cluskit-stage-worker-card" aria-label="发现与纳管两阶段与执行单元">
    <ol className="cluskit-discovery-stages is-embedded" aria-label="发现与纳管两阶段">
-    <li className={discoveryStage1Done?'is-done':ds?.status==='running'?'is-current':''}>
+    <li className={discoveryStage1Done?'is-done':!isCancelled&&!isFailed&&ds?.status==='running'?'is-current':''}>
      <span className="cluskit-stage-badge" aria-hidden="true">{discoveryStage1Done?<IconCheckOutlineRegular size={11}/>:'1'}</span>
      <span className="cluskit-stage-title">只读扫描发现</span>
-     <span className="cluskit-stage-state">{discoveryStage1Done?'已完成':ds?.status==='running'?'进行中':'待扫描'}</span>
+     <span className="cluskit-stage-state">{discoveryStage1Label}</span>
     </li>
     <li className={discoveryStage2Done?'is-done':discoveryStage2Current?'is-current':''}>
      <span className="cluskit-stage-badge" aria-hidden="true">{discoveryStage2Done?<IconCheckOutlineRegular size={11}/>:'2'}</span>
      <span className="cluskit-stage-title">核验与纳管确认</span>
-     <span className="cluskit-stage-state">{discoveryStage2Done?'已完成':discoveryStage2Current?'待确认':'待进入'}</span>
+     <span className="cluskit-stage-state">{discoveryStage2Label}</span>
     </li>
    </ol>
    <WorkerExecutorHead b={current} o={o} projection={proj.value}/>
    {foldActionsIntoWorker&&<div className="cluskit-worker-card-actions">{topActions.slice(0,3)}</div>}
   </section>:domain==='discovery'&&<ol className="cluskit-discovery-stages" aria-label="发现与纳管两阶段">
-   <li className={discoveryStage1Done?'is-done':ds?.status==='running'?'is-current':''}>
+   <li className={discoveryStage1Done?'is-done':!isCancelled&&!isFailed&&ds?.status==='running'?'is-current':''}>
     <span className="cluskit-stage-badge" aria-hidden="true">{discoveryStage1Done?<IconCheckOutlineRegular size={11}/>:'1'}</span>
     <span className="cluskit-stage-title">只读扫描发现</span>
-    <span className="cluskit-stage-state">{discoveryStage1Done?'已完成':ds?.status==='running'?'进行中':'待扫描'}</span>
+    <span className="cluskit-stage-state">{discoveryStage1Label}</span>
    </li>
    <li className={discoveryStage2Done?'is-done':discoveryStage2Current?'is-current':''}>
     <span className="cluskit-stage-badge" aria-hidden="true">{discoveryStage2Done?<IconCheckOutlineRegular size={11}/>:'2'}</span>
     <span className="cluskit-stage-title">核验与纳管确认</span>
-    <span className="cluskit-stage-state">{discoveryStage2Done?'已完成':discoveryStage2Current?'待确认':'待进入'}</span>
+    <span className="cluskit-stage-state">{discoveryStage2Label}</span>
    </li>
   </ol>}
   {topActions.length>0&&!foldActionsIntoWorker&&<div className="cluskit-dock-actions cluskit-dock-inline-actions">{topActions.slice(0,3)}</div>}
@@ -1905,7 +1926,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    <p className="cluskit-dock-summary">存在未确认结果的外呼作业，请先按原请求编号查证远端状态后再解锁或继续。</p>
   </section>}
 
-  {o.discoveryDraft&&<Box title={o.discoveryDraft.needsScope?'等待补充发现目标范围':'待确认一次性资产发现草案'} aside={<Tag label="待确认" tone="amber"/>}>
+  {o.discoveryDraft?.needsScope&&<Box title="等待补充发现目标范围" aside={<Tag label="待补充" tone="amber"/>}>
    <p className="cluskit-dock-summary">{o.discoveryDraft.summary}</p>
    <div className="cluskit-dock-actions">
     <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>前往资源台账</Button>
@@ -1923,7 +1944,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    {o.discoveryCandidates&&o.discoveryCandidates.length>0
     ?<DiscoveryBody candidates={o.discoveryCandidates} completed={discoveryStage2Done} onOpenNode={ref=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{sessionId:current.target.sessionId,kind:'cluskit-resource-ledger',objectRef:ref},cancelable:true}))}/>
     :<>
-     {!o.onceResult&&!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
+     {!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
       <div className="cluskit-kpi-row">
        <div><span>可直接纳管</span><strong>{pending.pendingCount} 台</strong></div>
        <div><span>身份冲突</span><strong>{pending.conflictCount} 台</strong></div>
@@ -1932,16 +1953,6 @@ export function DockMatterPage({b}:{b:DockBase}){
       <div className="cluskit-dock-actions">
        <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-asset-topology')}>逐台核对与拓扑 ›</Button>
        <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
-      </div>
-     </Box>}
-     {o.onceResult&&<Box title="资产发现与纳管结果">
-      <div className="cluskit-kpi-row">
-       <div><span>发现设备</span><strong>{o.onceResult.total} 台</strong></div>
-       <div><span>已纳管</span><strong>{o.onceResult.admitted} 台</strong></div>
-       <div><span>暂缓</span><strong>{o.onceResult.deferred} 台</strong></div>
-      </div>
-      <div className="cluskit-dock-actions">
-       <Button variant="primary" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
       </div>
      </Box>}
     </>}

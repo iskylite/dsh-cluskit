@@ -53,7 +53,11 @@ export function validateWaitsIn(d:Sql,run:Row,report:WorkerReport,now:number){
   if(w.kind==='resource')throw Error('runtime_resource_checker_unavailable')
   if(w.kind==='external_operation'){
    const op=d.prepare('SELECT w.* FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE w.wait_id=? AND o.task_id=?').get(w.targetRef,run.task_id!)
-   if(!op||op.version!==w.targetVersion)throw Error('runtime_wait_scope_denied')
+   if(!op){
+    const leaseId=w.targetRef.startsWith('discovery_lease:')?w.targetRef.slice('discovery_lease:'.length):w.targetRef
+    const lease=d.prepare('SELECT lease_id,version FROM discovery_scan_leases WHERE lease_id=? AND plan_id=?').get(leaseId,'once:'+String(run.task_id))
+    if(!lease||Number(lease.version)!==w.targetVersion)throw Error('runtime_wait_scope_denied')
+   }else if(op.version!==w.targetVersion)throw Error('runtime_wait_scope_denied')
   }
   if(w.kind==='dependency'&&!d.prepare('SELECT 1 FROM run_dependencies WHERE task_id=? AND depends_on_task_id=? AND required_contract_revision=?').get(run.task_id!,w.targetRef,w.targetVersion))throw Error('runtime_dependency_missing')
   if(w.kind==='time'&&(!Number.isSafeInteger(Number(w.targetRef))||Number(w.targetRef)<=now))throw Error('invalid_runtime_wait')

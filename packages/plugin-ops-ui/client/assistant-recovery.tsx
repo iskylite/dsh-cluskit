@@ -1,7 +1,8 @@
 import {UserDeliveryBadge,UserQuoteAnchor} from './assistant-bubbles.tsx'
 import {createContext,useContext,type ReactNode,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Button,Checkbox,IconRefreshOutlineRegular,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
-import {assistantOnly,type AssistantStore} from './model.ts'
+import {assistantOnly,taskLabel,type AssistantStore} from './model.ts'
+import {taskStatusZh} from './plain-labels.ts'
 import {reviewScope} from './card-review.ts'
 import type {ReplyPhase} from './assistant-live.ts'
 import {CursorPagination} from './table-pagination.tsx'
@@ -27,7 +28,7 @@ const waitLabels={approval:'等待你确认，请查看任务详情',acceptance:
 interface MessageState {root:string;inputId:string;reason?:keyof typeof deferredLabels;detail?:string;phase:'saved'|'responding'|'unknown'|'deferred'}
 interface ReviewFile {root:string;key:string;name:string;ordinal:number;bytes:number;eligible:boolean}
 interface RecoveryStatus {
- deliveries?:{root:string;sessionId:string;kind:string;taskId?:string;taskCode?:string;questionId?:string;questionMessageId?:string;inherited?:import('../src/cluster-scope.ts').ReplyToTarget}[]
+ deliveries?:{root:string;sessionId:string;kind:string;taskId?:string;taskCode?:string;taskStatus?:string;taskStatusReason?:string;taskControlIntent?:string;questionId?:string;questionMessageId?:string;inherited?:import('../src/cluster-scope.ts').ReplyToTarget}[]
  reviewFiles?:ReviewFile[]
  origins?:{messageId:string;root:string|null;source:'status'|'budget'|'model'|'receipt'|'prompt'|'record'}[]
  splitRoots?:string[]
@@ -147,7 +148,7 @@ function useStatus({sessionId,store,call}:Source,scope?:string|null){
 }
 
 type Notice=Source&{configure:()=>void;mounted:{subscribe:(fn:()=>void)=>()=>void;getSnapshot:()=>string|undefined};open:(sessionId:string,scope:string,focusInputId?:string)=>boolean;outstanding:(scope:string)=>boolean;requests?:(sessionId:string,scope:string)=>AssistantRecoveryRequests|null}
-const Progress=createContext<{sessionId:string;configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;retryInputs:(inputIds:readonly string[])=>Promise<boolean|undefined>;outstanding:()=>boolean;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:(focusInputId?:string)=>boolean}|null>(null)
+const Progress=createContext<{sessionId:string;store?:AssistantStore;configure:()=>void;readFile:(file:ReviewFile)=>Promise<void>;retryInputs:(inputIds:readonly string[])=>Promise<boolean|undefined>;outstanding:()=>boolean;status:RecoveryStatus|undefined;error:boolean;refresh:()=>void;open:(focusInputId?:string)=>boolean}|null>(null)
 
 /** One shared status reader for the mounted timeline, never one per bubble. */
 export function MessageProgressProvider({children,...props}:Notice&{children:ReactNode}){
@@ -187,7 +188,7 @@ export function MessageProgressProvider({children,...props}:Notice&{children:Rea
   try{return await settleQueued(requests,()=>requests.retryInputs(inputIds,live),live)}
   finally{if(live())refresh()}
  }
- return <Progress.Provider value={scope?{sessionId:props.sessionId,configure:props.configure,readFile,retryInputs,outstanding:()=>props.outstanding(scope)||!!fallback.current.get(scope)?.outstanding,status:error?undefined:status,error,refresh,open:(focusInputId?:string)=>props.open(props.sessionId,scope,focusInputId)}:null}>{children}</Progress.Provider>
+ return <Progress.Provider value={scope?{sessionId:props.sessionId,store:props.store,configure:props.configure,readFile,retryInputs,outstanding:()=>props.outstanding(scope)||!!fallback.current.get(scope)?.outstanding,status:error?undefined:status,error,refresh,open:(focusInputId?:string)=>props.open(props.sessionId,scope,focusInputId)}:null}>{children}</Progress.Provider>
 }
 
 export function useDeliveries(){return useContext(Progress)?.status?.deliveries}
@@ -448,10 +449,13 @@ const waitingShortLabels:Partial<Record<keyof typeof waitLabels,string>>={
  acceptance:'待验收',
  question:'等待你答复',
 }
+const noopStoreSubscribe=()=>()=>{}
 function UserDelivery({inputId}:{inputId:string}){
  const context=useContext(Progress),status=context?.status
  const phase=useContext(ReplyPhases).get(inputId)
  const taskStages=useContext(TaskStages)
+ const store=context?.store
+ const storeSnap=useSyncExternalStore(store?store.subscribe:noopStoreSubscribe,store?store.snapshot:()=>null,()=>null)
  const items=status?.deliveries?.filter(x=>x.root===inputId)??[]
  const item=items[0]
  const mine=status?.messageStates?.filter(x=>x.root===inputId)??[]
@@ -459,6 +463,16 @@ function UserDelivery({inputId}:{inputId:string}){
  if(phase||mine.some(x=>x.phase==='saved'||x.phase==='responding'||x.phase==='unknown'||x.phase==='deferred')||status.deliveryRoots?.includes(inputId))return null
  const openDetail=(target?:{sessionId:string;taskId?:string})=>{
   if(target?.taskId)window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{sessionId:target.sessionId,taskId:target.taskId},cancelable:true}))
+ }
+ const liveTask=item?.taskId?storeSnap?.data?.items?.find(t=>t.id===item.taskId):undefined
+ const badgeFromTone=(tone:'green'|'amber'|'red'|'blue'|'gray')=>tone==='green'?'success' as const:tone==='red'?'danger' as const:tone==='amber'?'warning' as const:'info' as const
+ if(liveTask&&(liveTask.status==='cancelled'||liveTask.status==='completed'||liveTask.status==='interrupted'||liveTask.controlIntent==='pause')){
+  const lb=taskLabel(liveTask)
+  return <UserDeliveryBadge state={item?.kind==='accept'?'created_task':'routed_task'} detailLabel={lb.text} {...(item?.taskCode?{taskCode:item.taskCode}:{})} tone={badgeFromTone(lb.tone)} taskStage={liveTask.status} onOpen={()=>openDetail(item)}/>
+ }
+ if(!liveTask&&item?.taskStatus&&(item.taskStatus==='cancelled'||item.taskStatus==='completed'||item.taskStatus==='interrupted'||item.taskControlIntent==='pause')){
+  const lb=taskStatusZh(item.taskStatus,item.taskStatusReason,item.taskControlIntent)
+  return <UserDeliveryBadge state={item.kind==='accept'?'created_task':'routed_task'} detailLabel={lb.text} {...(item.taskCode?{taskCode:item.taskCode}:{})} tone={badgeFromTone(lb.tone)} taskStage={item.taskStatus} onOpen={()=>openDetail(item)}/>
  }
  const waiting=status.waiting?.find(x=>x.root===inputId)
  if(waiting){

@@ -24,7 +24,7 @@ import {HomeSuggestions,registerAssistantAssetTrigger,registerAssistantTaskTrigg
 import {toolEligibility,type ConnectionRow} from './settings-mcp-model.ts'
 import {mountAssistantFrame,assistantTitle,type AssistantComposerEntry} from './assistant-frame.tsx'
 import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
-import {buildSessionActivityItems,TaskFlowActivityContent,TaskActivityItemActions} from './assistant-activities.tsx'
+import {buildSessionActivityItems,TaskActivityContent,TaskActivityItemActions} from './assistant-activities.tsx'
 import {installDock} from './dock.tsx'
 import {Button,IconFlatListOutlineRegular,IconAgentPresetOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {installBusinessCards} from './biz-cards.tsx'
@@ -253,10 +253,18 @@ function AssistantActivitySlotScope({sessionId,itemId,store,feed,call,dismissOve
   return <TaskActivityItemActions itemId={itemId} items={items} flows={flows} openTask={openTask}
    openProjection={openProjection} dismissOverlay={dismissOverlay??(()=>{})}/>
  }
- return <TaskFlowActivityContent itemId={itemId} items={items} flows={flows} openTask={openTask}
-  openProjection={openProjection} onFlowAction={async(action,flowId)=>{
+ return <TaskActivityContent itemId={itemId} items={items} flows={flows} openTask={openTask}
+  openProjection={openProjection}
+  onFlowAction={async(action,flowId)=>{
    const rpcMethod=action==='pause'?'pauseTaskFlow':action==='resume'?'resumeTaskFlow':'cancelTaskFlow'
    await call(rpcMethod,{flowId})
+   feed.refresh(sessionId)
+   store.refresh()
+  }}
+  onTaskAction={async(action,task)=>{
+   const intent=action==='pause'?'pause':action==='resume'?'run':'stop'
+   const reason=action==='pause'?'用户在活动面板暂停任务':action==='resume'?'用户在活动面板恢复任务':'用户在活动面板取消任务'
+   await call('control',{sessionId,taskId:task.id,intent,expectedControlRevision:task.controlRevision,reason})
    feed.refresh(sessionId)
    store.refresh()
   }}/>

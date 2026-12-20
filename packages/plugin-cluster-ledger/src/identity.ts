@@ -221,10 +221,8 @@ function group(samples: Normalized[], batchId: string): CandidateEvidence[] {
   return [...groups.values()].map(g => evidence(g.samples, g.ids))
 }
 const observationId = (batchId: string, o: Normalized) => 'obs:' + hash([batchId, o])
-/** Legacy (pre-V2) candidates only trusted serials and cross-channel corroborated UUID/MAC proofs. */
-function legacySelectProof(e: CandidateEvidence) { return e.proofs.find(p => p.kind !== 'ethernet_mac' || p.paired) }
-/** The proof that may authorize admission: V2 rows carry it explicitly; old rows use the legacy rule. */
-function admittedProof(e: CandidateEvidence) { return e.primary !== undefined ? (e.primary ?? undefined) : legacySelectProof(e) }
+/** The proof that authorizes admission under the V2 SN -> UUID -> first physical MAC ladder. */
+function admittedProof(e: CandidateEvidence) { return e.primary ?? undefined }
 export interface IdentityEvidence {
   observedSerial?: readonly string[]; observedUuid?: readonly string[]; observedMac?: readonly string[]
   reason?: string | null; primary?: { kind: string; value: string } | null
@@ -580,10 +578,10 @@ export class AssetIdentity {
             const podKey = derived.toUpperCase()
             const existingPod = tx.prepare("SELECT object_ref FROM ops_assets WHERE kind='pod' AND upper(display_name)=? LIMIT 1").get(podKey) as { object_ref?: string } | undefined
             const podRef = existingPod?.object_ref ?? createAsset(tx, 'pod', podKey, 'discovered', 'pod-group:' + hash([podKey]), '纳管自动按 POD 分组入库', now, null, 'pending_debug')
-            const hasEdge = tx.prepare("SELECT 1 FROM asset_topology_relations WHERE parent_ref=? AND child_ref=? AND relation_category='membership' LIMIT 1").get(podRef, ref)
+            const hasEdge = tx.prepare("SELECT 1 FROM asset_topology_relations WHERE child_ref=? AND relation_category='membership' LIMIT 1").get(ref)
             if (!hasEdge) {
-              tx.prepare("INSERT INTO asset_topology_relations(relation_id,relation_category,relation_type,parent_ref,child_ref,revision,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)")
-                .run(randomUUID(), 'membership', 'contains', podRef, ref, now, now)
+              tx.prepare("INSERT INTO asset_topology_relations(relation_id,relation_category,relation_type,parent_ref,child_ref,metadata_json,revision,updated_at) VALUES(?,?,?,?,?,'{}',1,?)")
+                .run(randomUUID(), 'membership', 'physical_parent', podRef, ref, now)
             }
           }
         }

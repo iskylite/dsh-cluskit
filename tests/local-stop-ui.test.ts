@@ -28,7 +28,7 @@ it('keys irreversible review to the current scope and all four owner revisions',
 it('local stop does not claim remote exit or infer a remote job from an absent identifier',()=>{
  const stopped={...item,status:'cancelled',controlIntent:'stop' as const}
  const child={id:'op',kind:'operation' as const,status:'awaiting_confirmation',label:'作业'}
- expect(taskLabel({...stopped,children:[child]})).toEqual({text:'本地已停止',tone:'gray'})
- expect(taskLabel({...stopped,children:[{...child,remoteJobId:'job'}]})).toEqual({text:'本地已停止',tone:'gray',secondary:'远端待核对'})
- expect(taskLabel({...stopped,children:[{...child,remoteJobId:'job',status:'completed'}]})).toEqual({text:'本地已停止',tone:'gray'})
+ expect(taskLabel({...stopped,children:[child]})).toEqual({text:'已取消',tone:'gray'})
+ expect(taskLabel({...stopped,children:[{...child,remoteJobId:'job'}]})).toEqual({text:'已取消',tone:'gray',secondary:'远端待核对'})
+ expect(taskLabel({...stopped,children:[{...child,remoteJobId:'job',status:'completed'}]})).toEqual({text:'已取消',tone:'gray'})
 })
