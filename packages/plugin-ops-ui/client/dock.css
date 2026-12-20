@@ -79,20 +79,25 @@
 .cluskit-skill-diff-pane.is-new{border-color:color-mix(in srgb,#16a34a 35%,transparent);background:color-mix(in srgb,#16a34a 5%,transparent)}
 .cluskit-skill-diff-pane pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:11.5px/1.45 ui-monospace,monospace}
 .cluskit-resource-ledger{width:100%;display:flex;flex-direction:column;gap:0;container-type:inline-size;container-name:ledger;min-height:100%}
-.cluskit-ledger-wide-wrap{display:block;width:100%;overflow-x:auto}
+.cluskit-ledger-wide-wrap{display:block;width:100%;overflow-x:auto;overflow-y:auto;max-height:260px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.cluskit-ledger-wide-wrap .cluskit-ledger-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
+.cluskit-ledger-wide-wrap .cluskit-ledger-table :is(th,td){white-space:nowrap;padding:6px 10px;border-bottom:0.5px solid var(--dsw-alias-border-l2);vertical-align:middle}
+.cluskit-ledger-wide-wrap .cluskit-ledger-table thead th{position:sticky;top:0;z-index:2;background:var(--dsw-alias-bg-layer-2)}
+.cluskit-ledger-wide-wrap .cluskit-ledger-table :is(th,td):first-child{position:sticky;left:0;z-index:3;background:var(--dsw-alias-bg-layer-1);border-right:0.5px solid var(--dsw-alias-border-l2);min-width:132px;max-width:180px}
+.cluskit-ledger-wide-wrap .cluskit-ledger-table thead th:first-child{z-index:4;background:var(--dsw-alias-bg-layer-2)}
+.cluskit-ledger-sticky-cell{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.cluskit-ledger-check-only{display:inline-flex;align-items:center;flex:none}
+.cluskit-ledger-check-only label{gap:0 !important}
+.cluskit-ledger-check-only [data-testid="checkbox-label"],.cluskit-ledger-check-only label > span:last-of-type{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0,0,0,0) !important;white-space:nowrap !important;border:0 !important}
 .cluskit-ledger-name-cell strong,.cluskit-nowrap-name{white-space:nowrap;display:inline-block}
 .cluskit-ledger-name-cell small{display:block;opacity:.7}
 .cluskit-ledger-badges{display:flex;flex-wrap:wrap;gap:4px}
 .cluskit-ledger-mono small{display:block;opacity:.72}
 .cluskit-topo-chips{display:flex;flex-wrap:wrap;gap:6px}
-@container ledger (max-width: 679px){
- .cluskit-ledger-wide-wrap{display:none}
- .cluskit-ledger-narrow-cards{display:grid}
-}
-@container ledger (min-width: 680px){
- .cluskit-ledger-wide-wrap{display:block}
- .cluskit-ledger-narrow-cards{display:none}
-}
+.cluskit-ledger-wide-modal{width:min(920px,calc(100vw - 48px)) !important;max-width:none !important;max-height:calc(100vh - 48px)}
+.cluskit-ledger-wide-modal .cluskit-ledger-wide-wrap{max-height:min(62vh,520px)}
+.cluskit-dock-fields>div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px;align-items:start;border-bottom:1px solid var(--dsw-alias-border-l2);padding:6px 0}
+.cluskit-dock-fields dt{opacity:.72;font-size:12px;line-height:1.45}.cluskit-dock-fields dd{margin:0;min-width:0;text-align:left;overflow-wrap:anywhere;font-size:12px;line-height:1.45}
 .cluskit-dock-nav{margin-bottom:12px; min-width:0}
 .cluskit-dock-nav [role=tab]{min-width:0;font-size:11px;white-space:normal;overflow-wrap:anywhere}
 .cluskit-dock-heading{margin:1px 0 12px;border-bottom:1px solid var(--dsw-alias-border-l2);padding-bottom:10px}
@@ -105,8 +110,6 @@
 .cluskit-dock-box h3{margin:0 0 6px;font-size:13px;font-weight:600}
 .cluskit-dock-tag{white-space:nowrap;border-radius:999px;flex:none}
 .cluskit-dock-fields{display:grid;gap:0;margin:4px 0 8px}
-.cluskit-dock-fields>div{display:grid;grid-template-columns:minmax(0,0.75fr) minmax(0,1.25fr);gap:7px;border-bottom:1px solid var(--dsw-alias-border-l2);padding:5px 0}
-.cluskit-dock-fields dt{opacity:.7}.cluskit-dock-fields dd{margin:0;min-width:0;text-align:right;overflow-wrap:anywhere}
 .cluskit-dock-info,.cluskit-dock-warn{margin:6px 0;padding:7px 9px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-module-platform);font-size:12px}
 .cluskit-dock-summary{margin:2px 0 4px;font-size:12px;opacity:.8}
 .cluskit-dock-warn{border:0.5px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 30%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 12%,transparent)}

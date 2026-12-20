@@ -6,7 +6,7 @@ import {discoveryHint,onceResultIn} from './dock-discovery.ts'
 import {chartSnapshot} from './chart-projection.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
-import type {AssetState,DockAsset,DockBenchmark,DockCoverage,DockDenominator,DockExecution,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
+import type {AssetState,DockAsset,DockBenchProjection,DockBenchmark,DockConfigItem,DockCoverage,DockDeliveryProjection,DockDenominator,DockExecution,DockIncidentGraph,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockRawLogSource,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
 
 type Store=Pick<OpsStore,'readTx'>
 type Tx=Parameters<Parameters<Store['readTx']>[0]>[0]
@@ -312,6 +312,133 @@ export class DockDataService{
      return {id:String(row.candidate_id),name,ip,...(sn?{sn}:{}),...(mac?{mac}:{}),...(bmcIp?{bmcIp}:{}),...(pod?{pod}:{}),status}
     }).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
    })()
+   const userPrompt=(()=>{
+    const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
+    let parsed:Record<string,unknown>={}
+    if(typeof rev?.contract_json==='string'){try{parsed=JSON.parse(rev.contract_json) as Record<string,unknown>}catch{}}
+    const req=typeof parsed.requirements==='string'&&parsed.requirements.trim()?parsed.requirements:String(r.requirements??r.title??'')
+    return req.slice(0,2000)
+   })()
+   const configItems=(():DockConfigItem[]|undefined=>{
+    const items:DockConfigItem[]=[]
+    const nodeName=target?.name??String(r.scope_label??'node')
+    try{
+     const obsRows=tx.prepare('SELECT object_ref,values_json FROM config_observations ORDER BY sampled_at DESC LIMIT 8').all()
+     const rel=target?.ref?obsRows.filter(x=>String(x.object_ref)===target.ref):[]
+     const sourceRows=rel.length?rel:(r.task_kind==='configuration'||/配置|固件|驱动|bios|bmc|ntp|sysctl/i.test(String(r.title??''))?obsRows.slice(0,2):[])
+     const baseRow=tx.prepare("SELECT definition_json FROM config_baseline_specs WHERE status='published' ORDER BY is_default DESC,published_at DESC LIMIT 1").get()
+     const baseDef=baseRow&&typeof baseRow.definition_json==='string'?JSON.parse(baseRow.definition_json) as {entries?:Array<{domain:string;group:string;instance:string;want:unknown;postaction?:string;packagePath?:string;itemKind?:string}>}:null
+     const baseMap=new Map<string,{domain:string;group:string;instance:string;want:unknown;postaction?:string;packagePath?:string;itemKind?:string}>()
+     for(const e of baseDef?.entries??[])baseMap.set(`${e.group}.${e.instance}`,e)
+     const classify=(key:string):DockConfigItem['group']=>/bios/i.test(key)?'bios':/bmc|ipmi|ntp|snmp/i.test(key)?'bmc':/drv|driver|vbios|rocm|shca|dcu/i.test(key)?'driver':/net|ib|eth|mtu/i.test(key)?'network':/os|kernel|sysctl/i.test(key)?'os':'other'
+     for(const row of sourceRows){
+      const vals=typeof row.values_json==='string'?JSON.parse(row.values_json) as Record<string,unknown>:{}
+      for(const [k,v] of Object.entries(vals)){
+       if(items.length>=80)break
+       const b=baseMap.get(k)
+       const actual=v===null||v===undefined?'—':typeof v==='object'?JSON.stringify(v):String(v)
+       const expected=b?((b.want===null||b.want===undefined||b.want==='')?'（未设定）':typeof b.want==='object'?JSON.stringify(b.want):String(b.want)):'（无基线）'
+       const status:DockConfigItem['status']=!b?'match':actual===expected?'match':'drift'
+       const channel:'inband'|'outband'=b?.domain==='outband'||/bmc|bios|ipmi|snmp|ntp|fw/i.test(k)?'outband':'inband'
+       const resetAction:DockConfigItem['resetAction']=b?.postaction==='REBOOT'?'host_reboot':b?.postaction==='RESET'?'bmc_reset':'none'
+       items.push({id:`${String(row.object_ref)}:${k}`,node:nodeName,item:k,channel,group:classify(k),actual,target:expected,status,resetAction,...(b?.packagePath?{packagePath:b.packagePath}:{}),...(channel==='outband'?{bmcVerified:true}:{})})
+      }
+     }
+    }catch{}
+    return items.length?items:undefined
+   })()
+   const benchData=(():DockBenchProjection|undefined=>{
+    const titleStr=`${String(r.title??'')} ${userPrompt}`
+    const isBench=r.task_kind==='benchmark'||Boolean(run)||/\b(hpl|stream|gemm|rccl|hsl|osu|ibperf|rocm|runc|deepep)\b/i.test(titleStr)
+    if(!isBench)return undefined
+    const mode:DockBenchProjection['mode']=/rccl/i.test(titleStr)?'rccl':/(hsl|osu|ibperf|rocm)/i.test(titleStr)?'network':/(runc|deepep)/i.test(titleStr)?'runc':'compute'
+    const hasBaseline=Boolean(run?.profileId)
+    const rawLogs:DockRawLogSource[]=[]
+    const streamOps:NonNullable<DockBenchProjection['streamOps']>=[]
+    const gemmRows:NonNullable<DockBenchProjection['gemmRows']>=[]
+    const rcclSweep:NonNullable<DockBenchProjection['rcclSweep']>=[]
+    const hslMatrices:NonNullable<DockBenchProjection['hslMatrices']>=[]
+    const rocmMatrices:NonNullable<DockBenchProjection['rocmMatrices']>=[]
+    const deepEpRows:NonNullable<DockBenchProjection['deepEpRows']>=[]
+    const osuPt2Pt:NonNullable<DockBenchProjection['osuPt2Pt']>=[]
+    const ibPerf:NonNullable<DockBenchProjection['ibPerf']>=[]
+    let routingTier:DockBenchProjection['routingTier']='L1'
+    try{
+     const resRows=run?tx.prepare('SELECT result_id,metrics_json,status FROM benchmark_results WHERE operation_id IN (SELECT operation_id FROM ops_operations WHERE task_id=?) LIMIT 32').all(q.taskId):[]
+     for(const rr of resRows){
+      const m=typeof rr.metrics_json==='string'?JSON.parse(rr.metrics_json) as Record<string,{value?:number;unit?:string}>:{}
+      for(const [k,mv] of Object.entries(m)){
+       const val=typeof mv?.value==='number'?mv.value:Number(mv)
+       if(!Number.isFinite(val))continue
+       if(/^(copy|scale|add|triad|fill)/i.test(k)){
+        const op=(k[0]!.toUpperCase()+k.slice(1).toLowerCase()) as 'Copy'|'Scale'|'Add'|'Triad'|'Fill'
+        if(['Copy','Scale','Add','Triad','Fill'].includes(op))streamOps.push({operator:op,bwGBs:val,passed:rr.status!=='failed'})
+       }
+      }
+     }
+     const runIds=tx.prepare('SELECT execution_session_id FROM task_runs WHERE task_id=? ORDER BY created_at DESC LIMIT 4').all(q.taskId).map(x=>String(x.execution_session_id)).filter(Boolean)
+     if(runIds.length){
+      const ph=runIds.map(()=>'?').join(',')
+      const calls=tx.prepare(`SELECT call_id,tool_name,result_summary,status FROM mcp_connection_calls WHERE session_id IN (${ph}) ORDER BY rowid DESC LIMIT 16`).all(...runIds)
+      for(const c of calls){
+       const tn=String(c.tool_name??'')
+       if(/skill_/i.test(tn))routingTier='L2'
+       const sum=typeof c.result_summary==='string'?c.result_summary:''
+       if(sum&&(/bench|stream|rccl|hsl|osu|rocm|runc|hpl|gemm|hy-smi/i.test(tn)||sum.length>20)){
+        rawLogs.push({id:String(c.call_id),label:`${tn||'call'} (${String(c.status??'ok')})`,content:sum.slice(0,4000)})
+       }
+       // Best-effort extraction of STREAM / RCCL / HSL structured JSON from result summaries
+       if(sum.trim().startsWith('{')||sum.trim().startsWith('[')){
+        try{
+         const j=JSON.parse(sum) as Record<string,unknown>
+         const details=(j.Details&&typeof j.Details==='object'?j.Details:j) as Record<string,unknown>
+         if(Array.isArray(details.DeviceHeaders)&&Array.isArray(details.BidirectionalMatrix)){
+          const headers=details.DeviceHeaders.map(String)
+          const values=(details.BidirectionalMatrix as unknown[]).map(row=>Array.isArray(row)?row.map(Number):[])
+          if(headers.length&&values.length)hslMatrices.push({id:`hsl-bi-${String(c.call_id)}`,label:'HSL 双向带宽 (Bi)',headers,values,unit:'GB/s',direction:'bi'})
+         }
+         if(Array.isArray(details.DeviceHeaders)&&Array.isArray(details.UnidirectionalMatrix)){
+          const headers=details.DeviceHeaders.map(String)
+          const values=(details.UnidirectionalMatrix as unknown[]).map(row=>Array.isArray(row)?row.map(Number):[])
+          if(headers.length&&values.length)hslMatrices.push({id:`hsl-uni-${String(c.call_id)}`,label:'HSL 单向带宽 (Uni)',headers,values,unit:'GB/s',direction:'fwd'})
+         }
+        }catch{}
+       }
+      }
+     }
+    }catch{}
+    return {mode,hasBaseline,routingTier,
+     ...(streamOps.length?{streamOps}:{}),
+     ...(gemmRows.length?{gemmRows}:{}),
+     ...(rcclSweep.length?{rcclSweep}:{}),
+     ...(hslMatrices.length?{hslMatrices}:{}),
+     ...(rocmMatrices.length?{rocmMatrices}:{}),
+     ...(deepEpRows.length?{deepEpRows}:{}),
+     ...(osuPt2Pt.length?{osuPt2Pt}:{}),
+     ...(ibPerf.length?{ibPerf}:{}),
+     rawLogs,
+    }
+   })()
+   const incidentGraph=(():DockIncidentGraph|undefined=>{
+    if(!incident)return undefined
+    return {
+     totalDuration:incident.steps.length?`${incident.steps.length} 阶段`:'—',
+     steps:incident.steps.map(s=>({step:`S${s.number}`,label:s.note||`阶段 ${s.number}`,duration:'—',status:s.status==='completed'?'done':s.status==='active'||s.status==='running'?'active':s.status==='failed'?'failed':'pending'})),
+     causalChain:[{id:'symptom',label:String(r.title??'故障现象'),kind:'symptom',...(incident.steps[0]?.note?{detail:incident.steps[0].note}:{})}],
+     locks:[],
+    }
+   })()
+   const deliveryData=(():DockDeliveryProjection|undefined=>{
+    if(!delivery)return undefined
+    const dPodRef='podRef' in delivery?delivery.podRef:undefined
+    const dTargetRef='targetRef' in delivery?delivery.targetRef:undefined
+    const targetName=target?.name??dPodRef??dTargetRef??'—'
+    return {
+     nodes:[{id:delivery.id,node:targetName,pod:dPodRef??'—',status:delivery.stage==='activated'||delivery.stage==='accepted'?'passed':delivery.stage==='review_required'?'blocked':'pending',configCoverage:'核验中',benchCoverage:'核验中'}],
+     artifacts:[],
+     toolCalls:[],
+    }
+   })()
    // Benchmark tasks keep their own evidence view; the inspection section is
    // for check/delivery/incident tasks that never carry a benchmark run.
    const inspection=run?undefined:inspectionOf(tx,r,[i?.target_ref,p?.pod_ref,target?.ref]
@@ -320,7 +447,7 @@ export class DockDataService{
    const created=when(r.created_at)
    const displayState=deriveTaskDisplayState(tx,q.taskId)
    const taskCode=tx.prepare('SELECT task_code FROM task_codes WHERE task_id=?').get(q.taskId)?.task_code
-   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...(userPrompt?{userPrompt}:{}),...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...(configItems?.length?{configItems}:{}),...(benchData?{benchData}:{}),...(incidentGraph?{incidentGraph}:{}),...(deliveryData?{deliveryData}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

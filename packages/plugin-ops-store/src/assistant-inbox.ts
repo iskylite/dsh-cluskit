@@ -514,8 +514,29 @@ export class AssistantInbox {
       own(d,actualId,task,now)
       reply='已生成基准草案，尚未执行。请核对预演卡并确认。'
      }else{
-      choice={kind:'clarify',quote:choice.quote}
-      reply='请明确一个节点或 POD 名称，以及一个已发布的基准方案名称。尚未创建任务或下发作业。'
+      // V3 rule: Single/multi-item ad-hoc benchmarks do NOT require a published benchmark_profiles entry.
+      // Fall through to a normal accept task in domain='benchmark' so the Worker runs directly (L1 MCP → L2 Skill → L3 AI confirm).
+      const title=bounded(choice.title??(bProfile?`即席测试 · ${bProfile}`:'即席基准测试'),512)
+      const resolvedKind='benchmark'
+      const targets=bTargets
+      const contractMeta={
+       ...(targets?.length?{targets}:{}),
+       ...(choice.planFirst===true?{planFirst:true}:{}),
+       ...(bProfile?{benchmarkProfile:bProfile}:{}),
+       adHocBenchmark:true,
+      }
+      const adHocBusiness=business??{domain:'benchmark' as const,intent:'execute' as const,workMode:'instant' as const}
+      const body=JSON.stringify({oneTimeDraft:false,business:adHocBusiness,requirements:choice.quote,...contractMeta,acceptance_criteria:'',scope_label:'global',delivery_filename:null,materials:materialIds})
+      taskId=randomUUID()
+      const completionPolicy=taskCompletionPolicy({business:adHocBusiness,title,requirements:choice.quote,taskKind:resolvedKind})
+      const hasCompletionPolicy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completion_policy')
+      if(hasCompletionPolicy)d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,completion_policy,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,completionPolicy,now,now)
+      else d.prepare("INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,created_at,updated_at) VALUES(?,?,?,?,?,'active','queued',?,?)").run(taskId,r.session_id!,resolvedKind,title,choice.quote,now,now)
+      stampAssistantObjectIn(d,'task',taskId,assertLogicalSourceIn(d,String(r.session_id)).assistantId)
+      d.prepare('INSERT INTO task_revisions VALUES(?,?,?,?,?,?)').run(taskId,1,1,digest(body),body,now)
+      own(d,actualId,d.prepare('SELECT * FROM tasks WHERE id=?').get(taskId)!,now)
+      enqueueRunIn(d,{taskId,causeKind:'admission',causeRef:actualId,causeVersion:1,stage:'initial',inputIds:[actualId]},now)
+      reply='未匹配已发布基准方案，已按无基线即席测试建任务并派发执行（结果标注「无基线标准 · 仅实测」）。'
      }
     }else if(choice.kind==='accept'){
      const title=bounded(choice.title,512)

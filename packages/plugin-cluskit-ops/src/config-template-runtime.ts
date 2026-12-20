@@ -66,13 +66,21 @@ export class ConfigTemplateRuntime{
  /** 查询所有已授权健康的 configmgt 只读 gather/check 工具（按域分组合并，不再 LIMIT 1）。 */
  #configTools(){
   const ph=cfgToolNames.map(()=>'?').join(',')
-  return this.store.readTx(d=>d.prepare("SELECT t.connection_id,c.revision AS connection_revision,t.tool_name,t.definition_digest,t.input_schema_json FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND (t.destructive_hint IS NOT 1) AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only')) AND (t.tool_name IN ("+ph+") OR t.tool_name LIKE 'gather_%' OR t.tool_name LIKE 'check_%' OR t.tool_name LIKE 'config_gather%' OR t.tool_name LIKE 'config_check%') ORDER BY t.tool_name,t.connection_id").all(...cfgToolNames)) as Record<string,unknown>[]
+  return this.store.readTx(d=>d.prepare("SELECT t.connection_id,c.revision AS connection_revision,t.tool_name,t.definition_digest,t.input_schema_json,t.read_only_hint FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND (t.read_only_hint=1 OR t.tool_name IN ('config_node','config_check','config_gather')) AND (t.destructive_hint IS NOT 1) AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only')) AND (t.tool_name IN ("+ph+") OR t.tool_name LIKE 'gather_%' OR t.tool_name LIKE 'check_%' OR t.tool_name LIKE 'config_gather%' OR t.tool_name LIKE 'config_check%') ORDER BY t.tool_name,t.connection_id").all(...cfgToolNames)) as Record<string,unknown>[]
+ }
+ hasReadOnlyConfigSource():boolean{
+  return this.#configTools().length>0
  }
  #toolCallArgs(t:Record<string,unknown>,objectRef:string,args:Record<string,unknown>){
   let props:string[]=[]
   try{const schema=JSON.parse(String(t.input_schema_json??'{}')) as unknown;if(isRecord(schema)&&isRecord(schema.properties))props=Object.keys(schema.properties)}catch{}
   const field=['nodes','node','target','host','hostname','objectRef'].find(k=>props.includes(k))??'node'
   const input:Record<string,unknown>={...args};delete input.domains;delete input.domain
+  if(String(t.tool_name).endsWith('config_node')){
+   if(input.operation===undefined)input.operation='gather_node'
+   input.update_baseline=false
+   delete input.ub
+  }
   if(input[field]!==undefined&&input[field]!==objectRef)throw Error('configmgt_target_mismatch')
   input[field]=objectRef
   return input

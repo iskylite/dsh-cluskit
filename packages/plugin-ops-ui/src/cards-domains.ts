@@ -360,7 +360,7 @@ export async function cardSnapshot(ctx:Context,session:string,p:Proof,expectedGe
     if(!autoConfigCheck){
      const next=ctx.cluskitOps?.configurationAudit?.admissionNextStep(p.batchId,generation)
      if(next)nextStep='首次纳管未自动发起配置核对。'+({
-      review:!ctx.cluskitOps.configurationAudit.profiles.length?'当前暂无可用的已连通只读配置核对来源，可在 MCP 连通并同步后随时发起配置核对。':
+      review:!ctx.cluskitOps.configurationAudit.profiles.length&&!ctx.cluskitOps.configTemplates?.hasReadOnlyConfigSource?.()?'当前暂无可用的已连通只读配置核对来源，可在 MCP 连通并同步后随时发起配置核对。':
        '可在信息补齐后随时发起只读配置核对。',
       source:'当前暂无可用的已连通只读配置核对来源（请检查 MCP 连接状态并同步），连通后可随时发起配置核对。',baseline:'请先发布配置基线。',
       identity:'请先复核目标身份和带内地址。',split:'每次最多选择 16 个目标，分批核对。',select:'核对配置须另行确认来源、基线版本和目标。此卡片不发起读取。',

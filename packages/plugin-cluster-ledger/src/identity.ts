@@ -569,9 +569,24 @@ export class AssetIdentity {
         }
         const receiptKey = 'admission:' + hash([key, row.candidateId])
         // V2: one valid identity tier is enough; admitted nodes are immediately usable in pending_debug.
-        const ref = resolve.ref ?? createAsset(tx, e.kind, display(e), 'discovered', receiptKey, why, now, row.candidateId, 'pending_debug')
+        const nodeName = display(e)
+        const ref = resolve.ref ?? createAsset(tx, e.kind, nodeName, 'discovered', receiptKey, why, now, row.candidateId, 'pending_debug')
         link(tx, ref, e, now)
         if (resolve.ref) promoteIdentity(tx, ref, now)
+        if (e.kind === 'node') {
+          const samplePod = e.samples.map(s => (s as { pod?: unknown }).pod).find((p): p is string => typeof p === 'string' && p.trim().length > 0)?.trim()
+          const derived = samplePod || ((/^p(\d+)/i.exec(nodeName)) ? `POD${/^p(\d+)/i.exec(nodeName)![1]}` : null)
+          if (derived) {
+            const podKey = derived.toUpperCase()
+            const existingPod = tx.prepare("SELECT object_ref FROM ops_assets WHERE kind='pod' AND upper(display_name)=? LIMIT 1").get(podKey) as { object_ref?: string } | undefined
+            const podRef = existingPod?.object_ref ?? createAsset(tx, 'pod', podKey, 'discovered', 'pod-group:' + hash([podKey]), '纳管自动按 POD 分组入库', now, null, 'pending_debug')
+            const hasEdge = tx.prepare("SELECT 1 FROM asset_topology_relations WHERE parent_ref=? AND child_ref=? AND relation_category='membership' LIMIT 1").get(podRef, ref)
+            if (!hasEdge) {
+              tx.prepare("INSERT INTO asset_topology_relations(relation_id,relation_category,relation_type,parent_ref,child_ref,revision,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)")
+                .run(randomUUID(), 'membership', 'contains', podRef, ref, now, now)
+            }
+          }
+        }
         tx.prepare("UPDATE discovery_candidates SET status='admitted',admitted_asset_ref=? WHERE candidate_id=?").run(ref, row.candidateId)
         results.push({ candidateId: row.candidateId, status: 'admitted', objectRef: ref, reason: null })
       }

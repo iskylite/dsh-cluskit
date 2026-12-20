@@ -9,6 +9,7 @@ export type ConfigCapability='check_only'|'updatable'
 export type ConfigPostAction='NONE'|'RESET'|'REBOOT'
 export type ConfigDomain='outband'|'inband'
 
+export type ConfigItemKind='param'|'firmware'|'driver'|'package'
 export interface ConfigBaselineEntry{
  domain:ConfigDomain
  group:string
@@ -17,6 +18,41 @@ export interface ConfigBaselineEntry{
  postaction:ConfigPostAction
  want:unknown
  note?:string
+ itemKind?:ConfigItemKind
+ packagePath?:string
+}
+const PARAM_ITEM_RE=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu
+const PKG_ITEM_RE=/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu
+export function inferConfigItemKind(entry:Pick<ConfigBaselineEntry,'group'|'instance'|'itemKind'>):ConfigItemKind{
+ if(entry.itemKind)return entry.itemKind
+ const key=`${entry.group}.${entry.instance}`
+ if(/(driver|drv)/iu.test(key))return 'driver'
+ if(/(pkg|package|rpm|deb|rocm)/iu.test(key))return 'package'
+ if(PARAM_ITEM_RE.test(entry.instance)&&!PKG_ITEM_RE.test(entry.instance))return 'param'
+ if(PKG_ITEM_RE.test(key))return 'firmware'
+ return 'param'
+}
+export function isPackageRequiredConfigItem(entry:Pick<ConfigBaselineEntry,'group'|'instance'|'itemKind'>):boolean{
+ return inferConfigItemKind(entry)!=='param'
+}
+export interface ConfigUpdatePrerequisiteResult{
+ ok:boolean
+ missingPackagePaths:string[]
+ missingTargetValues:string[]
+}
+export function checkConfigUpdatePrerequisites(items:Array<Pick<ConfigBaselineEntry,'group'|'instance'|'itemKind'|'packagePath'|'want'>>):ConfigUpdatePrerequisiteResult{
+ const missingPackagePaths:string[]=[]
+ const missingTargetValues:string[]=[]
+ for(const item of items){
+  const key=`${item.group}.${item.instance}`
+  if(isPackageRequiredConfigItem(item)){
+   if(typeof item.packagePath!=='string'||!item.packagePath.trim())missingPackagePaths.push(key)
+  }else{
+   const emptyWant=item.want===undefined||item.want===null||(typeof item.want==='string'&&!item.want.trim())
+   if(emptyWant)missingTargetValues.push(key)
+  }
+ }
+ return {ok:missingPackagePaths.length===0&&missingTargetValues.length===0,missingPackagePaths,missingTargetValues}
 }
 export interface ConfigBaselineDefinition{
  schema:'cluskit2-config-baseline/v1'
@@ -70,6 +106,8 @@ export function validateConfigBaselineDefinition(v:unknown):ConfigBaselineDefini
    (e.capability!=='check_only'&&e.capability!=='updatable')||(e.postaction!=='NONE'&&e.postaction!=='RESET'&&e.postaction!=='REBOOT'))throw Error('invalid_config_baseline_definition')
   if(e.capability==='check_only'&&e.postaction==='REBOOT')throw Error('check_only_cannot_require_reboot')
   if(e.capability==='check_only'&&e.postaction==='RESET')throw Error('check_only_cannot_require_reset')
+  if(e.itemKind!==undefined&&e.itemKind!=='param'&&e.itemKind!=='firmware'&&e.itemKind!=='driver'&&e.itemKind!=='package')throw Error('invalid_config_baseline_definition')
+  if(e.packagePath!==undefined&&typeof e.packagePath!=='string')throw Error('invalid_config_baseline_definition')
  }
  return v as unknown as ConfigBaselineDefinition
 }

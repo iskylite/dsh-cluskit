@@ -369,12 +369,12 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       </div>
     </section>}
 
-    {/* Card 4: Danger Zone Reset */}
+    {/* Card 3/4: Danger Zone Reset (dynamic numbering, never skip 3 when not quarantined) */}
     <section className="cluskit-backup-card cluskit-backup-reset-card">
       <header className="cluskit-backup-reset-head">
         <div>
           <div className="cluskit-backup-hero-title">
-            <h3>4. 危险操作：重置本地运维数据</h3>
+            <h3>{state?.quarantined ? 4 : 3}. 危险操作：重置本地运维数据</h3>
             <Tag tone="danger">默认全选 · 可按需保留</Tag>
           </div>
           <p>勾选需要清空的数据类别；不影响 DSH 原生账号、普通会话及远端集群设备。</p>

@@ -78,7 +78,7 @@ export function installDock(ctx:Context,store:AssistantStore,followupCall:Follow
  ctx.effect(()=>slots.inject('conversation.composer',()=>slots.register({
   name:'conversation.composer',
   priority:-5,
-  select:owner=>isWorkerProjectionSession(owner.sessionId)?{sessionId:owner.sessionId}:null,
+  select:owner=>isWorkerProjectionSession(owner.sessionId)&&owner.pendingInteraction?.kind!=='approval'?{sessionId:owner.sessionId}:null,
  },()=>null)),'Cluskit: suppress editable composer in Worker live projection')
  ctx.inject(['uiConversation'],scope=>{
   scope.effect(()=>scope.uiConversation.userText.register({

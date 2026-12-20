@@ -81,7 +81,7 @@ function rootAgent(agent:Agent){
   throw Error('card_scope_denied')
 }
 function cardText<T extends {brief:string}>(fields:T){
- return `${fields.brief}\n\n\x60\x60\x60action-card\n${JSON.stringify(fields)}\n\x60\x60\x60\n`
+ return `\x60\x60\x60action-card\n${JSON.stringify(fields)}\n\x60\x60\x60\n`
 }
 type Offer={generation:number;bindingRevision:number;messageId:ReturnType<typeof MessageId>;proof:Proof;settle:(id:string)=>void}
 export function installOpsCards(ctx:Context){

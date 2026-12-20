@@ -61,7 +61,45 @@ export interface DockDiscoveryCandidate {
  id:string;name:string;ip:string;sn?:string;mac?:string;bmcIp?:string;pod?:string
  status:'ready'|'manual'|'conflict'|'existing'
 }
-export interface DockOverview {onceResult?:import('./dock-discovery.ts').OnceResult;discoveryDraft?:DockDiscoveryDraft;dispatchedPrompt?:string;discoveryCandidates?:DockDiscoveryCandidate[];task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
+export interface DockConfigItem {
+ id:string;node:string;item:string;channel:'inband'|'outband';group:'bios'|'bmc'|'driver'|'os'|'network'|'other'
+ actual:string;target:string;status:'match'|'drift'|'error';resetAction?:'bmc_reset'|'host_reboot'|'none'
+ itemKind?:'param'|'firmware'|'driver'|'package';packagePath?:string;bmcVerified?:boolean
+}
+export interface DockRawLogSource {id:string;label:string;content:string;path?:string}
+export interface DockBenchProjection {
+ mode:'compute'|'rccl'|'network'|'runc'
+ hasBaseline:boolean
+ routingTier?:'L1'|'L2'|'L3'
+ hplSingle?:{finalGflops:number;unit:string;cardArg?:string;rounds:Array<{round:number;node:string;gflops:number;residualText:string;passed:boolean}>}
+ hplMp?:{groupLabel:string;progress:Array<{fractionPct:number;gflops:number}>;streamStatus?:string;finalGflops?:number}
+ streamOps?:Array<{operator:'Copy'|'Scale'|'Add'|'Triad'|'Fill';bwGBs:number;baseline?:number;passed:boolean}>
+ gemmRows?:Array<{precision:'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8';tflops:number;baseline?:number;passed:boolean}>
+ rcclSweep?:Array<{size:string;algBw:number;busBw:number;timeUs?:number;baselineBusBw?:number}>
+ rcclScaling?:Array<{scale:string;nodes:number;cards:number;op:string;peakBusBw:number;p50BusBw?:number;p95BusBw?:number;status:'ok'|'warn'|'fail'}>
+ osuPt2Pt?:Array<{test:string;size:string;latencyUs?:number;bwMBs?:number}>
+ osuColl?:Array<{test:string;size:string;latencyUs?:number;bwMBs?:number}>
+ ibPerf?:Array<{tool:string;pair:string;bwGb:number;msgRate?:number;status:'ok'|'warn'}>
+ hslMatrices?:Array<{id:string;label:string;headers:string[];values:number[][];unit:string;direction?:'bi'|'fwd'|'rev'}>
+ hslAnchors?:string[]
+ hslSummary?:{d2rd?:number;rd2d?:number;h2rd?:number;rd2h?:number;unit?:string}
+ rocmMatrices?:Array<{id:string;label:string;headers:string[];values:number[][];unit:string;direction?:'bi'|'fwd'|'rev'}>
+ deepEpRows?:Array<{mode:'ALL'|'HT'|'LL';nodes:number;dispatchGBs:number;combineGBs:number;latencyUs?:number;status:'ok'|'warn'|'fail'}>
+ otherCases?:Array<{id:string;category:'inference'|'pd'|'train'|'smoke_rdma';name:string;metric:string;value:string;status:'ok'|'warn'|'fail'}>
+ rawLogs?:DockRawLogSource[]
+}
+export interface DockIncidentGraph {
+ totalDuration:string
+ steps:Array<{step:string;label:string;duration:string;status:'done'|'active'|'pending'|'failed'}>
+ causalChain:Array<{id:string;label:string;kind:'symptom'|'intermediate'|'root';detail?:string;evidenceLabel?:string}>
+ locks:Array<{id:string;target:string;holder:string;expiresAt?:string;active:boolean}>
+}
+export interface DockDeliveryProjection {
+ nodes:Array<{id:string;node:string;pod:string;status:'passed'|'pending'|'blocked';configCoverage:string;benchCoverage:string}>
+ artifacts:Array<{id:string;name:string;path:string;size?:string}>
+ toolCalls:Array<{id:string;tool:string;target:string;status:'ok'|'error';duration:string}>
+}
+export interface DockOverview {onceResult?:import('./dock-discovery.ts').OnceResult;discoveryDraft?:DockDiscoveryDraft;userPrompt?:string;dispatchedPrompt?:string;discoveryCandidates?:DockDiscoveryCandidate[];configItems?:DockConfigItem[];benchData?:DockBenchProjection;incidentGraph?:DockIncidentGraph;deliveryData?:DockDeliveryProjection;task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
 export type ReceiptPreviewRef={acceptanceId:string;bindingRevision:number;generation:number;sha256:string}&(
  {kind:'artifact';publicationId:string;artifactId:string}|{kind:'report';reportId:string;runId:string})
 export interface DockReceipt {reconcileRef?:import('@cluskit/plugin-rsi-eval').PublicationCheck;previewRef?:ReceiptPreviewRef;id:string;kind:'external_review'|'effect'|'acceptance'|'publication'|'measurement'|'physical_hold';label:string;status:string;at:number;sha256?:string;path?:string;objectRef?:string;operationId?:string}

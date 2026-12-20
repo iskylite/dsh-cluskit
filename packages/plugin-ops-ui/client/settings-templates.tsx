@@ -257,9 +257,9 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
     {!edit?<div className="cluskit-tpl-empty-detail">
      <h3>选择或新建组合模板</h3>
      <p>从左侧选择已有模板查看配置与固件基线、性能基准与 runc 容器算例，或点击「+ 新建」/「① 从健康节点采集回填向导 ›」创建首版模板。</p>
-     <div className="cluskit-tpl-actions">
-      <Button size="sm" variant="primary" disabled={locked} onClick={()=>beginNewTemplate(bList)}>+ 新建组合模板</Button>
+     <div className="cluskit-tpl-actions cluskit-tpl-empty-actions">
       <Button size="sm" variant="outline" disabled={locked} onClick={()=>setWizard(1)}>① 从健康节点采集回填向导 ›</Button>
+      <Button size="sm" variant="primary" disabled={locked} onClick={()=>beginNewTemplate(bList)}>+ 新建组合模板</Button>
      </div>
     </div>:<article className="cluskit-tpl-detail" data-testid="cluskit-tpl-editor">
      <header className="cluskit-tpl-detail-head">
@@ -305,13 +305,19 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
          <Button size="sm" variant="outline" disabled={locked} onClick={beginNewBaseline}>+ 新建配置基线</Button>}
        </div>:<>
         <div className="cluskit-tpl-table-scroll"><table className="cluskit-tpl-table" aria-label="Cluskit2 配置与固件基线">
-         <thead><tr><th>Cluskit2 真实配置项</th><th>生效动作</th><th>模板期望值（可编辑）</th><th className="cluskit-tpl-col-end">启用</th></tr></thead>
-         <tbody>{visibleConfigEntries.map((e,i)=><tr key={i}>
+         <thead><tr><th>Cluskit2 真实配置项</th><th>生效动作</th><th>模板期望值（可编辑）</th><th>包路径（仅固件/驱动/软件包必填）</th><th className="cluskit-tpl-col-end">启用</th></tr></thead>
+         <tbody>{visibleConfigEntries.map((e,i)=>{
+          const instStr=String(e.instance??'')
+          const isParamOnly=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu.test(instStr)&&!/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(instStr)
+          const isPkg=!isParamOnly&&(/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(`${String(e.group??'')}.${instStr}`)||e.itemKind==='firmware'||e.itemKind==='driver'||e.itemKind==='package')
+          const pkgPath=typeof e.packagePath==='string'&&e.packagePath.trim()?e.packagePath.trim():''
+          return <tr key={i}>
           <td><strong className="cluskit-tpl-item-title">{String(e.instance)}</strong><span className="cluskit-tpl-item-sub">{String(e.group??'')}</span></td>
           <td><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag></td>
           <td><span className="cluskit-tpl-want-pill">{typeof e.want==='string'?e.want:JSON.stringify(e.want??'')}</span></td>
+          <td>{isPkg?(pkgPath?<span className="cluskit-tpl-mono" title={pkgPath}>{pkgPath}</span>:<Tag tone="warning">缺包路径</Tag>):<span className="cluskit-tpl-item-sub">—（无需文件）</span>}</td>
           <td className="cluskit-tpl-col-end"><Switch checked={e.enabled!==false} disabled label={'启用 '+String(e.instance)} onChange={()=>{}}/></td>
-         </tr>)}</tbody>
+         </tr>})}</tbody>
         </table></div>
         <div className="cluskit-tpl-table-foot">
          <p>严格限定在 Cluskit2-MCP 声明的配置对象（bmc.yaml / base.yaml / global.yaml），不支持自定义脚本。</p>
@@ -411,6 +417,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
           return <label key={f.name} className="cluskit-tpl-field"><span>{f.name}</span><SettingsInput aria-label={'条目 '+i+' '+f.name+' want'} value={Array.isArray(v)?v.join(', '):typeof v==='string'||typeof v==='number'?String(v):v===undefined||v===null?'':JSON.stringify(v)} onChange={x=>{const raw=x.target.value;if(f.type==='int')setWant(i,e,f,raw===''?'':Number(raw));else if(f.type==='list'){try{const p=JSON.parse(raw);if(Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw.split(',').map(s=>s.trim()).filter(Boolean))}else if(f.type==='hash'){try{const p=JSON.parse(raw);if(p&&typeof p==='object'&&!Array.isArray(p)){setWant(i,e,f,p);return}}catch{}setWant(i,e,f,raw)}else setWant(i,e,f,raw)}}/></label>
          })}
          {!c&&<label className="cluskit-tpl-field"><span>want</span><SettingsInput aria-label={'条目 '+i+' want'} value={typeof e.want==='string'?e.want:JSON.stringify(e.want??'')} onChange={x=>updateEntry(i,{want:x.target.value})}/></label>}
+         {(() => {const instStr=String(e.instance??'');const isParamOnly=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu.test(instStr)&&!/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(instStr);return !isParamOnly&&(/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(`${String(e.group??'')}.${instStr}`)||e.itemKind==='firmware'||e.itemKind==='driver'||e.itemKind==='package')})()&&<label className="cluskit-tpl-field"><span>包路径（必填）</span><SettingsInput aria-label={'条目 '+i+' 包路径'} placeholder="如：/opt/packages/dcu-driver.rpm" value={typeof e.packagePath==='string'?e.packagePath:''} disabled={locked} onChange={x=>updateEntry(i,{packagePath:x.target.value})}/></label>}
         </div>
        </div>
       })}

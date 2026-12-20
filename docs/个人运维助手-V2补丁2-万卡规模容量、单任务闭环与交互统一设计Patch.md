@@ -379,3 +379,15 @@ Router 结合对话上下文与本地只读事实工具（资产台账 / MCP 目
    - 存储层（`packages/plugin-ops-store/src/backup.ts`、`restore.ts`）：基于 `VACUUM INTO` 在线热快照导出，脱敏（不导出明文凭据与易失回执）并打包单文件 `.tar.gz`（含 `manifest.json` v3 与 SHA-256）；提供只读 `inspectArchive` 核验预览（MCP/模板/Skill/台账/任务数量）与 `importAndRestore`（自动生成 `pre-restore-*.tar.gz` 回滚快照 → 原子替换 + `OpsDatabase.reopen()` 重开连接 → 自动进入安全观察态）。
    - 服务层：Web 暴露 `GET /cluskit/backup/export`（流式下载）、`POST /cluskit/backup/inspect`、`POST /cluskit/backup/restore`；Desktop 接通系统原生保存/打开对话框与「在访达中显示」。
    - 前端（`settings-backup.tsx`）：移除主流程手填路径与退出跑 CLI；「2. 定期自动备份」下拉框固定足够宽度完整显示 `每日 03:00 ▾`（零截断）；旧 CLI 收归底部默认折叠 `▸ 高级：离线维护 CLI 命令`；支持 5/5 数据域在线重置回归空态。
+
+---
+
+## 附录：V3 业务规则解耦、S1–S6 全量清零与 `Cluskit2-MCP` 增强建议（2026-12 同步）
+
+- **业务规则解耦**：一键上线/POD 交付强基线门禁；单点/多测项测试（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / `runc`）解除 `benchmark_profiles` 强拦截并标注「无基线标准 · 仅实测」；测试能力 3 级路由（L1 MCP 原生 → L2 Skill 指南 → L3 AI 确认）；配置更新区分纯参数项（无需文件）与固件/驱动/软件包项（必填 `packagePath` 前置追问）；带外固件支持 BMC 只读实查名 + 包路径直更。
+- **UI 一致性与模块化**：移除 A2UI 卡片上方冗余短文本气泡；`DockMatterPage` 严格 6 段顺序（头部 → 步进/Worker → 焦点卡 → 领域核心区 → 原始委托+实际下发提示词 → 折叠进程与审计）；A2UI 写操作派发 `cluskit-ui:dock-refresh` 自动联动刷新右栏；统一资源台账在窄宽下始终保持固定首列 + 横向滚动真表格（绝不退化竖排卡片），纳管时自动按 POD 分组入库并关联 `topology.pod_ref`；实体详情接入 `EntityDetailShell`（2 列对齐 KV + SSH 终端入口 + S1 右对齐按钮）；挂载全部 10 个 V2 模块化组件至生产渲染树；备份页无隔离态动态编号 `1 → 2 → 3`；步骤详情标题置顶且入参去重。
+- **`Cluskit2-MCP` 侧 4 项后续增强建议**：
+  1. `bench_run` 支持内联 `bench_config_inline`（多测项 `-c` 免落盘）。
+  2. `config_node` / `config_check` / `config_update` 支持内联 `config_yaml`（更新时允许基线期望留空）。
+  3. `config_update(update_fw)` 支持顶层直传 `firmware_name` + `package_path`。
+  4. 将只读 `check_node` 独立或标为只读工具（`readOnlyHint: true`）。

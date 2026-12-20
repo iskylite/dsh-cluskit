@@ -241,6 +241,13 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
  }
 
  return <div className="cluskit-trace-detail" data-testid="cluskit-trace-detail" data-session-id={sessionId}>
+  <header className="cluskit-dock-heading" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:8}}>
+   <div style={{minWidth:0,flex:'1 1 auto'}}>
+    <h2 title={summary} style={{margin:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{tool?`${tool} · ${summary}`:summary}</h2>
+    <small>{activityLabel(active)}{callIdVal?` · ${callIdVal.slice(0,24)}`:''}</small>
+   </div>
+   <Tag tone={failed?'danger':'success'}>{failed?'未能处理':'执行正常'}</Tag>
+  </header>
   {failed&&<section className="cluskit-dock-box cluskit-trace-error-card" role="alert" data-testid="cluskit-trace-error-card"
    style={{borderColor:'var(--dsw-alias-state-error-primary, #dc2626)',background:'color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 6%, transparent)'}}>
    <header>
@@ -323,14 +330,14 @@ export function DockTraceDetailPage({event,sessionId,taskId,callId,call,signal,o
    {actionNote&&<p className="cluskit-trace-action-note" role="status">{actionNote}</p>}
   </section>}
 
-  <EventSummary item={active}/>
+  <EventSummary item={showEvidence?{...active,details:Array.isArray((active as {details?:unknown}).details)?((active as {details:Array<{label:string;value:string}>}).details).filter(d=>!/^(脱敏入参|脱敏入参摘要|入参摘要|stderr)$/iu.test(String(d.label??'').trim())):(active as {details?:unknown}).details} as AssistantActivityEvent:active}/>
 
   {active.taskId&&<section className="cluskit-dock-box">
    <header><h3>上下游关联跳转</h3></header>
    <div className="cluskit-dock-actions">
     <Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-matter-detail',active.taskId!)}>打开所属「任务详情」Tab ›</Button>
     <Button size="sm" variant="outline" onClick={()=>onOpenTab('cluskit-worker-projection',active.taskId!)}>打开 Worker 实时投影 ›</Button>
-    {onLocateTrajectory&&<Button size="sm" variant="ghost" onClick={()=>onLocateTrajectory(active.taskId!,active.id)}>在轨迹中定位</Button>}
+    {onLocateTrajectory&&<Button size="sm" variant="outline" onClick={()=>onLocateTrajectory(active.taskId!,active.id)}>在轨迹中定位</Button>}
    </div>
   </section>}
  </div>

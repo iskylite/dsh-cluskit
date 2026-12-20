@@ -454,6 +454,7 @@
 }
 .cluskit-tpl-empty-detail h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .cluskit-tpl-empty-detail p { margin: 0; font-size: 12px; color: #64748b; }
+.cluskit-tpl-empty-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 100%; }
 .cluskit-tpl-detail { display: grid; gap: 10px; min-inline-size: 0; }
 .cluskit-tpl-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .cluskit-tpl-detail-head h3 { margin: 0; font-size: 14px; font-weight: 700; }

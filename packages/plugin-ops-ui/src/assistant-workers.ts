@@ -207,6 +207,15 @@ function commandFromToolArgs(args:unknown):string|undefined{
  return found.sort((a,b)=>b.length-a.length)[0]
 }
 
+/** config_node 的 check_node/gather_node 在未开启基线写回时就是只读核对。 */
+export function isReadOnlyConfigNodeCall(name:string,args:unknown):boolean{
+ if(!name.endsWith('config_node'))return false
+ const outer=args&&typeof args==='object'?args as Record<string,unknown>:{}
+ const inner=outer.arguments&&typeof outer.arguments==='object'?outer.arguments as Record<string,unknown>:{}
+ const operation=outer.operation??inner.operation
+ if(operation!=='check_node'&&operation!=='gather_node')return false
+ return inner.update_baseline!==true&&inner.ub!==true&&outer.update_baseline!==true&&outer.ub!==true
+}
 const targetArgumentKeys=['nodes','node','hosts','host','target','targets','hostfile','exclude','address','addresses']
 function targetTextsFromArgs(args:unknown):string[]{
  const values=new Set<string>()
@@ -298,7 +307,7 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
   if(tool.readOnlyHint===true&&tool.destructiveHint!==true)return undefined
   return commandPreDecision(mutationPolicy(tool.destructiveHint===true?'destructive':'write',{mode:plan.mode}),commandDetail(undefined,targets))
  }
- const risk=tool.readOnlyHint===true&&tool.destructiveHint!==true?'read':tool.destructiveHint===true?'destructive':'write'
+ const risk=isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)?'read':tool.readOnlyHint===true&&tool.destructiveHint!==true?'read':tool.destructiveHint===true?'destructive':'write'
  if(risk==='read')return undefined
  return commandPreDecision(mutationPolicy(risk,{mode:plan.mode}),commandDetail(command,targets))
 }
@@ -307,8 +316,12 @@ function capabilityPrompt(plan:WorkerCapabilityPlan){
  const shared=`上游 Router 只负责前台快速分类与分拣，并原样传递用户委托（quote）；所有推理、指代消解（如“刚才纳管的节点”“POD2 的机器”，可先用 assistant_worker_facts / history 查询核实）、范围核对、排除过滤（如“排除 p2c3”）与缺参追问（调用 assistant_worker_question）均由你（Worker）自行完成。若初始上下文已包含 checkpoints、previousReport 或 answers（处于 resume 续办阶段），必须直接基于已有发现结果与用户答复继续推进，严禁无故从头重复扫描已完成的目标。注：调度信封中的 purpose="readonly_worker" 仅是历史兼容字段，真实写权限一律以当前 effectivePermissionMode 与运行时审批守卫为准。复杂单任务需要并行分片只读调查时，可调用 assistant_worker_spawn_subagent 派生受控只读子智能体（受运行时并发预算管控，仅继承本 Worker 的只读 MCP 工具与目标子集，随本 Worker 结束或取消一并回收），再用 assistant_worker_wait_subagent 等待、需要时用 assistant_worker_read_subagent_result 读取结构化摘要。遇到交互式 TTY/SSH 排查（top/vim/交互输密码/交换机 CLI/BMC SOL）不要用非交互 bash 硬跑，调用 assistant_worker_terminal_handoff 输出 ui-sidebar-terminal 右侧终端接力提示。`
  const nudge=plan.softNudge!==false?'已启用集群 MCP 时，首次用本机 bash 执行 ssh/scp/ipmitool 会返回一次软纠偏提示；':'当前已关闭 MCP 软纠偏，本机 bash 直接按当前权限模式审批；'
  const discoveryGuidance=plan.domain==='discovery'?'【发现与纳管执行 SOP】请直接基于用户原始提问（quote）自主推理目标范围：若含指代（如“刚才纳管的节点”“POD2 的机器”），先调用 assistant_worker_facts / history 查出精确节点；若含排除条件（如“排除/除了/跳过某台节点”），调用 assistant_worker_discovery_scan 时传入 excludeTargets。当目标范围明确时直接调用 assistant_worker_discovery_scan（只返回精简计数摘要，明细已落库供前端 A2UI 确认卡分页展示）；若目标范围缺失、有歧义或非法，直接调用 assistant_worker_question 向用户追问补充信息，答复后自动续办。禁止静默纳管入库；扫描完成后必须调用 assistant_worker_report(kind="ready", summary=..., evidenceRefs=["discovery:<leaseId>"])，交由运行时弹出阶段二人工纳管确认卡。':''
- if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。${discoveryGuidance}当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
- return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。${discoveryGuidance}未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform / assistant_worker_facts 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
+ const benchmarkGuidance=plan.domain==='benchmark'?'【基准与即席测试 SOP】单点/多测项测试（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / runc）不要求 benchmark_profiles 存在；多测项优先使用 Cluskit2-MCP 的 bench_run（支持 bench_configs 等同 -c 或多步提交），baseline 非必要。有基准按基准阈值判定 PASS/FAIL；无基准照常运行，输出实测数据/矩阵/曲线/run.log 并明确标注「无基线标准 · 仅实测」。【测试能力 3 级路由】① L1 MCP 原生直跑（bench_list/bench_run/runc_exec）→ ② L2 Skill 指南驱动（MCP 无原生工具时查 skill_list/skill_get 与本地 skill_bundles 按指南执行）→ ③ L3 AI 分析 + 用户确认（均无则先调用 assistant_worker_question 给出方案与风险，待用户确认后再执行）。【安全红线】压测/RCCL/HSL 仅允许在实测 hy-smi --showpids 确认 0 计算进程的空闲节点上执行！':''
+ const deliveryGuidance=plan.domain==='delivery'?'【一键上线 / POD 正式交付强基线门禁】正式上线交付必须同时核验已存在的配置基线与性能基准。若缺失任一基线，严禁直接执行交付，必须调用 assistant_worker_question 拦截并引导用户绑定组合模板或从健康节点采集建基线。':''
+ const configGuidance=plan.domain==='configuration'?'【配置检查与更新 SOP】① 配置检查：有指定/默认基线时优先用只读 config_node(operation="check_node", update_baseline=false) 或 config_check；无基线时用 config_gather / config_node(operation="gather_node", update_baseline=false) 只读采集现状或追问比对基线，严禁写入或重启。② 纯参数类更新（sysctl/NTP/SNMP Trap/BMC 时钟等）：无需文件，有基线或用户给出明确目标值即可发起审批；两者皆缺则调用 assistant_worker_question 追问。③ 固件/驱动/软件包类更新（DCU 驱动/VBIOS、IB/SHCA 驱动固件、BMC/BIOS/PCIeSW 等）：不强求基线，但必填安装包/固件包路径（packagePath）——发起前一次性预检全部条目，如有缺失路径，立即调用 assistant_worker_question 一次性追问补全后再进入审批执行。④ 带内 vs 带外边界：带内仅支持 Cluskit2 内置项；带外固件不局限于内置映射——先通过 BMC 只读查询（如 gather_fw）确认该固件名存在且支持更新，再配合用户提供的固件包路径发起审批（明确标注「仅复位 BMC」或「需重启宿主机」）。':''
+ const domainGuidance=discoveryGuidance+benchmarkGuidance+deliveryGuidance+configGuidance
+ if(fullCapabilityDomain(plan.domain))return `本任务能力域为 ${plan.domain}：可使用全部已启用 MCP 工具、工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）与本机 bash。${domainGuidance}当前权限模式为 ${plan.mode}。${nudge}如 MCP 确实未覆盖该命令，请在 bash 参数中附 fallbackReason 后重新提交，运行时会按权限模式继续审批。共享基础批处理命令、写操作和危险命令均经过运行时拦截器。${shared}`
+ return `本任务能力域为 ${plan.domain}：只可使用本域专职 MCP 工具、shared_base 批处理/探活工具（如 run/copy/star_run/tree_run，受权限模式管控）、本地只读事实工具与工作区文件工具（read/write/edit/grep/glob，根目录限于助手工作区）。${domainGuidance}未注入本机 bash；不得调用其他专职域的 MCP 工具，也不要尝试在运行期加载它们。跨领域历史事实用 assistant_worker_platform / assistant_worker_facts 查询；需要其他领域动作或发现超出本任务范围的新目标时，调用 assistant_worker_propose_task 上报主助手，由主助手动态追加节点或征求用户确认。当前权限模式为 ${plan.mode}。${shared}`
 }
 /** Owns real, isolated DSH execution Sessions. The runtime remains the sole business authority. */
 export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionId:string)=>void}={}){
@@ -846,7 +859,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const planFirst=readContract().planFirst===true||store.taskFlows?.flowForTask(claim.taskId)?.flow.pattern==='approval_gated'
      const external=claim.frozenInputs.some(i=>i.contextRefs.some(ref=>store.readTx(tx=>tx.prepare("SELECT 1 FROM source_ports WHERE source_id=? AND kind='health'").get(ref.sourceId))))
      const command=commandFromToolArgs(exec.arguments)
-     const write=tool&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
+     const readOnlyConfigNode=!!tool&&isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)
+     const write=tool&&!readOnlyConfigNode&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
       syncWorkerSandbox(agent,capability.mode)

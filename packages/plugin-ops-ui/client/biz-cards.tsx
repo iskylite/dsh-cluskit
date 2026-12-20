@@ -149,6 +149,10 @@ function Chart({target,call}:{target:Record<string,string>;call:Call}){
   <BenchmarkChartView snapshot={data}/>
  </div>
 }
+function notifyDockRefresh(sessionId?:string,taskId?:string){
+ if(typeof window==='undefined')return
+ window.dispatchEvent(new CustomEvent('cluskit-ui:dock-refresh',{detail:{sessionId,taskId}}))
+}
 function openDock(sessionId:string,taskId:string,kind:string){return !window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{cancelable:true,detail:{sessionId,taskId,kind}}))}
 function openLedger(sessionId?:string){
  if(sessionId)return !window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{cancelable:true,detail:{sessionId,kind:'cluskit-resource-ledger'}}))
@@ -399,10 +403,10 @@ function DiscoveryReceiptSummary({view,sessionId,call,onOffered}:{
   </div>}
   {receiptNote&&<p role="status">{receiptNote}</p>}
   <div className="cluskit-discovery-receipt-actions">
-   {admittedCount>0&&<Button type="button" variant="primary" size="sm" onClick={startFullFlow}>发起完整上线流 ›</Button>}
-   {admittedCount>0&&<Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>免调试入在役</Button>}
-   <Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>查看资源台账</Button>
    {pendingCount>0&&<Button type="button" variant="outline" size="sm" disabled={reopening} onClick={()=>{if(canContinue&&call&&batchId)void continueRemaining();else openLedger(sessionId)}}>继续处理剩余 {pendingCount} 台</Button>}
+   <Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>查看资源台账</Button>
+   {admittedCount>0&&<Button type="button" variant="outline" size="sm" onClick={()=>openLedger(sessionId)}>免调试入在役</Button>}
+   {admittedCount>0&&<Button type="button" variant="primary" size="sm" onClick={startFullFlow}>发起完整上线流 ›</Button>}
   </div>
  </div>
 }
@@ -424,7 +428,7 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
  const hasRebootDiff=action==='intake.diff_actions'&&rows.some(r=>r.status==='different'&&r.capability==='updatable'&&r.postaction==='REBOOT')
  const effectLabel=(r:Record<string,Json>)=>r.capability==='check_only'?'仅检查':r.postaction==='REBOOT'?'更新后需重启主机':r.postaction==='RESET'?'仅复位 BMC':'即时更新'
  const go=(target:string)=>{const sec=target==='settings.mcp'?'mcp':'templates';window.dispatchEvent(new CustomEvent('cluskit-ui:settings',{detail:{section:sec,...(target==='seed_flow'?{seedObjectRef:typeof f.objectRef==='string'&&f.objectRef?f.objectRef:'auto'}:{})},cancelable:true}))}
- const act=async(verb:string,payload?:Json):Promise<any>=>{if(busy)return undefined;setBusy(true);setNotice('');try{const a=await call<{status:string}>('actCard',{sessionId,cardId,verb,...payload===undefined?{}:{payload}});setNotice(a.status==='refused'?'当前状态已变化，请重新核对。':'已收到回执。');setRev(n=>n+1);return a}catch{setNotice('未收到回执，请核对原卡片。');return undefined}finally{setBusy(false)}}
+ const act=async(verb:string,payload?:Json):Promise<any>=>{if(busy)return undefined;setBusy(true);setNotice('');try{const a=await call<{status:string}>('actCard',{sessionId,cardId,verb,...payload===undefined?{}:{payload}});setNotice(a.status==='refused'?'当前状态已变化，请重新核对。':'已收到回执。');setRev(n=>n+1);if(a.status!=='refused')notifyDockRefresh(sessionId,view.subject.taskId);return a}catch{setNotice('未收到回执，请核对原卡片。');return undefined}finally{setBusy(false)}}
  const nav=async(verb:string)=>{if(verb==='open_mcp_settings')go('settings.mcp');else if(verb==='start_seed_flow'||verb==='seed_template')go('seed_flow');else if(verb==='open_template_settings'||verb==='edit_template'||verb==='choose_template')go('settings.templates');await act(verb)}
  return <div className="cluskit-business-card cluskit-intake-card" data-testid="cluskit-intake-card" data-intake-kind={action} data-cluskit-session-ui>
   <header><h3>{view.title}</h3><Tag label={cardState(view)} tone={view.state==='open'?'blue':view.state==='settled'?'green':'amber'}/></header>
@@ -545,6 +549,7 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
    const res=await call<{status:string;decision?:{phase?:string}}>('actCard',{sessionId,cardId,verb,...(payload===undefined?{}:{payload})})
    if(res.status==='refused'){setNotice('当前状态或授权已变化，请核对原卡片。');onRefresh?.();return false}
    setNotice(nativeCardPhaseFeedback(res.decision?.phase??verb))
+   notifyDockRefresh(sessionId,taskId)
    onRefresh?.()
    return true
   }catch{
@@ -566,6 +571,7 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
    const app=await call<{status:string;decision?:{phase?:string}}>('actCard',{sessionId,cardId,verb:'approve_benchmark_work',payload:{riskAcknowledged:true}})
    if(app.status==='refused'){setNotice('已生成基准预演，但当前状态已变化，请核对后重新启动。');onRefresh?.();return}
    setNotice(nativeCardPhaseFeedback(app.decision?.phase??'approved'))
+   notifyDockRefresh(sessionId,taskId)
    onRefresh?.()
   }catch{
    setUncertain(true)
@@ -806,6 +812,7 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
   locked.current=true;wait(true)
   try{
    const result=await review.act(verb,once?undefined:{candidateIds:selected,...force&&verb==='admit_selected'?{force:true,reason:'人工确认纳管'}:{}})
+   if(result?.status!=='refused'&&result?.status!=='unconfirmed')notifyDockRefresh(sessionId,view.subject.taskId)
    feedback(result.status==='refused'?'依据或授权已变化，请重新复核。':'')
   }catch{feedback('未收到明确回执，请先核对原卡片。')}
   finally{locked.current=false;wait(false);set(undefined);reload(n=>n+1)}
@@ -877,6 +884,7 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
    else if(verb==='request_revise'&&ack.status==='settled'&&ack.decision.phase==='revising'&&view.subject.taskId)
     notice=openDock(sessionId,view.subject.taskId,'cluskit-bench-revise')?'请在基准修订中核对方案。':'修订页暂不可用。'
    else notice=ack.status==='settled'?nativeCardPhaseFeedback(ack.decision.phase):'已收到回执。'
+   if(ack.status!=='refused'&&ack.status!=='unconfirmed')notifyDockRefresh(sessionId,view.subject.taskId)
   }catch{/* Do not replay. The pane re-reads only the original card. */}
   finally{if(mounted.current)refresh(notice)}
  }
@@ -908,8 +916,12 @@ export function ReviewBody({source,review:current,refresh,call}:CardReviewProps&
    <DiscoveryReceiptSummary view={view} sessionId={sessionId} call={call}/>
   </>}
   {action==='cluskit.benchmark.preview'&&<>
+   <div style={{display:'flex',flexWrap:'wrap',gap:6,marginBottom:8}}>
+    <Tag label={typeof f.profile==='string'?'按已发布基准判定':'无基线即席运行（支持 -c 多测项）'} tone={typeof f.profile==='string'?'blue':'amber'}/>
+    <Tag label={f.routingTier==='L2'?'L2 Skill 指南':f.routingTier==='L3'?'L3 AI 方案确认':'L1 MCP 原生'} tone="gray"/>
+   </div>
    <Facts entries={[
-    ['已发布方案',typeof f.profile==='string'?f.profile+' · v'+String(f.version):'见关联事项'],['目标范围节点',val(f.scopeNodes,'—')],
+    ['已发布方案',typeof f.profile==='string'?f.profile+' · v'+String(f.version):'无基线标准 · 仅实测'],['目标范围节点',val(f.scopeNodes,'—')],
     ...(typeof f.nodes==='number'?[['本方案选用节点',String(f.nodes)] as [string,ReactNode]]:[]),
     ...(typeof f.devices==='number'?[['选用设备',String(f.devices)] as [string,ReactNode]]:[]),
     ['测项数量',Array.isArray(f.steps)?String(f.steps.length):'—'],['必测验收项',val(f.required,'—')],

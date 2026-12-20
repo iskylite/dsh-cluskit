@@ -64,3 +64,8 @@
 .ck-ed-tabs {
   overflow-x: auto;
 }
+
+.ck-ed-kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 0; margin: 4px 0 8px; }
+.ck-ed-kv > dt { margin: 0; padding: 6px 8px 6px 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.ck-ed-kv > dd { margin: 0; padding: 6px 0; font-size: 12px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.ck-ed-footer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 10px; }

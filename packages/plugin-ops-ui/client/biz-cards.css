@@ -36,7 +36,8 @@
  overscroll-behavior: contain;
  padding-right: 4px;
 }
-.cluskit-business-card footer { justify-content: flex-end; gap: 12px; margin-top: 12px; }
+.cluskit-business-card footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.cluskit-business-card footer > span:not([data-testid]) { margin-right: auto; }
 .cluskit-card-items { padding: 0; list-style: none; }
 .cluskit-card-items li { padding-block: 6px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .cluskit-card-items small,
@@ -387,6 +388,8 @@
 .cluskit-discovery-receipt-actions {
  display: flex;
  flex-wrap: wrap;
+ justify-content: flex-end;
+ align-items: center;
  gap: 8px;
 }
 .cluskit-seed-steps {
@@ -426,7 +429,7 @@
 .cluskit-resource-ledger .cluskit-ledger-batchbar-count { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 .cluskit-resource-ledger .cluskit-ledger-batchbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .cluskit-resource-ledger .cluskit-ledger-table-scroll,
-.cluskit-resource-ledger .cluskit-ledger-wide-wrap { width: 100%; max-width: 100%; overflow-x: auto; }
+.cluskit-resource-ledger .cluskit-ledger-wide-wrap { display: block; width: 100%; max-width: 100%; overflow-x: auto; overflow-y: auto; max-height: 260px; }
 .cluskit-resource-ledger .cluskit-ledger-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .cluskit-resource-ledger .cluskit-ledger-table :is(th, td) { text-align: start; padding: 6px 6px 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); vertical-align: top; }
 .cluskit-resource-ledger .cluskit-ledger-table th { font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-secondary); white-space: nowrap; }
@@ -480,8 +483,7 @@
 .cluskit-resource-ledger .cluskit-ledger-card-ips .is-missing { color: var(--dsw-alias-state-warn-primary, #d97706); font-weight: 500; }
 .cluskit-resource-ledger .cluskit-ledger-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--dsw-alias-label-secondary); padding-inline-start: 22px; }
 @container ledger (max-width: 679px) {
- .cluskit-resource-ledger .cluskit-ledger-wide-wrap { display: none; }
- .cluskit-resource-ledger .cluskit-ledger-narrow-cards { display: grid; }
+ .cluskit-resource-ledger .cluskit-ledger-wide-wrap { display: block; }
  .cluskit-resource-ledger .cluskit-ledger-back-btn { display: inline-flex; }
  .cluskit-resource-ledger.has-detail .cluskit-ledger-top,
  .cluskit-resource-ledger.has-detail .cluskit-ledger-table-box { display: none; }

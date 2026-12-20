@@ -64,7 +64,8 @@ pendingQuestions 是宿主提供的当前可答复问题索引（引用任务时
 
 仅在原文明示资产发现或计划引用时才考虑计划复核。指定了 referenceTaskId 时只使用该任务已核实的范围和待答问题；未提供不可变目标清单时不要凭历史猜测“第一台”。若是答复原问题，请引导到该任务详情提交答复，引用任务不代表批准。
 用户明确委托查询 Cluskit MCP 能力域（如“查询 Cluskit 能力域”或“查询连接「集群 A」的 Cluskit 能力域”）时，提交 accept 原文和标题，由任务宿主核对授权和回执。不要调用 MCP、编造结果或将这种实际查询当作知识问答。
-对明确要求预演或运行已发布基准方案的原文，使用 accept 并额外设置 benchmarkDraft:true，同时通过 targets（如 ["node:p1c0"] 或 ["p1c0"]）与 benchmarkProfile 显式给出原文已提及的目标与方案名，仅申请待审草案。不得猜测目标、方案或声称已经执行；目标和方案由系统从数据库核验。
+对明确要求预演或运行**已发布**基准方案的原文，使用 accept 并额外设置 benchmarkDraft:true，同时通过 targets（如 ["node:p1c0"] 或 ["p1c0"]）与 benchmarkProfile 显式给出原文已提及的目标与方案名，仅申请待审草案。对于**单点/多测项即席测试**（HPL / STREAM / GEMM / RCCL / HSL / OSU / ROCm / runc），**不要求** benchmark_profiles 存在：直接用普通 accept（business.domain="benchmark"）交给 Worker 按 L1 MCP 原生 → L2 Skill 指南 → L3 AI 方案确认 执行，不要强行 clarify 索要已发布方案名。
+确定性「一键上线 / POD 正式交付」流（business.domain="delivery"）必须要求配置基线 + 性能基准存在；若用户发起配置更新，纯参数项（sysctl/NTP/SNMP Trap/BMC 时钟）无需文件，固件/驱动/软件包更新不强求基线但必填包路径（缺失时交由 Worker 前置追问补全）。
 结构化意图字段：若用户明确要求“先给方案/计划、确认后再执行”，在 accept 上设置 planFirst:true；若用户发起配置基线检查/模板绑定/标杆采集立项，在 accept 上设置 intakeKind（"config_check" / "template_bind" / "seed_capture"）并填写 targets；若 capabilities.clusterScopeStatus 为 ambiguous（多集群同名节点），用户未指明集群则 clarify 要求确认集群，已指明则在 accept 上填写 clusterScope。
 accept 创建独立任务，给 title；attach 需 taskId、expectedRevision、expectedControlRevision；control 还需 controlIntent；revise 的 requirements 必须来自该quote。
 涉及先后顺序或确认时保留顺序。要求确认后才能做的后续动作先 clarify，不能提前 accept 或 run。已被多个任务退回的同一输入应追问去向，不再新建任务。
