@@ -75,6 +75,28 @@ function autoCompleteBlockReasonIn(d:Sql,taskId:string,runId:string):'reconcilia
  if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return 'running'
  return null
 }
+function hasPendingInteractiveCardIn(d:Sql,taskId:string,now:number):boolean{
+ // 1. Unsettled action review card (cluskit.action.review) matching assistant-router.ts
+ if(d.prepare(`SELECT 1 FROM action_reviews r
+  JOIN action_previews p ON p.review_id=r.review_id
+  WHERE r.task_id=? AND p.expires_at>?
+   AND NOT EXISTS(SELECT 1 FROM action_review_decisions x WHERE x.review_id=r.review_id AND x.preview_digest=p.preview_digest)
+   AND NOT EXISTS(SELECT 1 FROM action_approval_withdrawals w WHERE w.review_id=r.review_id)
+   AND p.rowid=(SELECT max(q.rowid) FROM action_previews q WHERE q.review_id=r.review_id)
+  LIMIT 1`).get(taskId,now))return true
+ // 2. Pending cross-domain task proposal card (cluskit.task.proposal) matching assistant-router.ts
+ const propRow=d.prepare('SELECT value FROM assistant_settings WHERE key=?').get('worker_task_proposals:'+taskId)
+ if(typeof propRow?.value==='string'){
+  try{
+   const parsed=JSON.parse(propRow.value)
+   if(Array.isArray(parsed)&&parsed.some(item=>item&&typeof item==='object'&&!Array.isArray(item)&&
+    (item as Record<string,unknown>).state==='proposed'&&
+    typeof (item as Record<string,unknown>).proposalId==='string'&&
+    typeof (item as Record<string,unknown>).title==='string'))return true
+  }catch{/* ignore malformed proposal JSON */}
+ }
+ return false
+}
 export interface RuntimeReportView {reportId:string;sha256:string;runId:string;kind:WorkerReport['kind'];summary:string;storedAt:number;appliedAt:number|null;staleReason:string|null}
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
@@ -680,7 +702,7 @@ export class TaskRuntime {
   // different owner's work, or a context consumer's global event handled.
   const runRef=refIn(d,a),source=new SourceSubscriptions(this.db,this.now)
   for(const input of this.frozenInputsIn(d,runRef))if(inputIncludedIn(d,runRef,input.inputId))acknowledgeInputIn(d,runRef,input,source,now)
-  let state='completed'
+  let state='completed',suppressProjection=false
   if(report.kind==='waiting'){createWaitsIn(d,r,report,Number(result.stored_at));state='waiting';d.prepare("UPDATE tasks SET status='waiting_user',status_reason='input_required',updated_at=? WHERE id=?").run(now,r.task_id!)}
   else if(report.kind==='ready'){
    const unverified=unverifiedReadonlyReasonIn(d,t,String(r.run_id),r.created_at,now,report)
@@ -697,6 +719,7 @@ export class TaskRuntime {
      if(lease.settled_at===null)return true
      return Boolean(d.prepare("SELECT 1 FROM discovery_candidates WHERE batch_id=? AND status IN ('ready','conflict') LIMIT 1").get(String(lease.lease_id)))
     })()
+    suppressProjection=discoveryPending||hasPendingInteractiveCardIn(d,String(r.task_id),now)
     if(discoveryPending){
      d.prepare("UPDATE tasks SET status='waiting_user',status_reason='discovery_result',updated_at=? WHERE id=?").run(now,r.task_id!)
     }else if(more){
@@ -724,7 +747,7 @@ export class TaskRuntime {
   else if(binding)flows.syncTasks(d)
   const currentTaskRow=currentTask(d,String(r.task_id))
   const label=report.kind==='blocked'?'处理受阻：':state==='interrupted'?'执行受阻（缺少真实工具或远端证据）：':state==='failed'?'执行失败：':''
-  projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
+  if(!suppressProjection)projectRunIn(d,String(r.task_id),label+report.summary,now,reportMessageId(String(a.assignment_id)))
   d.prepare('UPDATE run_results SET applied_at=? WHERE result_id=?').run(now,resultId)
   return {state,questionIds:questionIds()}
  }

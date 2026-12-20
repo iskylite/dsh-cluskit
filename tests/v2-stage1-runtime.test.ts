@@ -101,6 +101,85 @@ describe('V2 Stage 1 auto completion policy',()=>{
   const cClaim=f2.runtime.claimNext()!;expect(cClaim?.taskId).toBe(child.taskId)
   f2.runtime.endAssignment(cClaim)
  })
+ it('suppresses duplicate reply projection when a ready report has a pending interactive card, but keeps failures and card-free reports',()=>{
+  const replyCount=(f:ReturnType<typeof fixture>,taskId:string)=>f.db.readTx(d=>
+   d.prepare("SELECT count(*) n FROM assistant_projection_outbox WHERE kind='reply' AND input_id IN (SELECT input_id FROM assistant_input_ownership WHERE task_id=?)").get(taskId)!.n)
+
+  // 1. Discovery task with pending candidates suppresses duplicate reply bubble
+  const fDisc=fixture()
+  const discInput=fDisc.admit('发现 p2c0 并纳管')
+  const discTask=fDisc.assistantInbox.commit({sessionId:'assistant',requestKey:'disc-single-primary',decisions:[{inputId:discInput.inputId,kind:'accept',title:'发现 p2c0',quote:'发现 p2c0 并纳管',business:{domain:'discovery',intent:'prepare',workMode:'draft'}}]}).results[0]!.taskId!
+  const discClaim=fDisc.runtime.claimNext()!;fDisc.deliver(discClaim)
+  fDisc.db.writeTx(d=>{
+   const now=Date.now()
+   const gen=Number(d.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()!.recovery_generation)
+   d.prepare("INSERT OR IGNORE INTO mcp_connections(id,name,transport,config_json,enabled,revision,handshake_state,created_at,updated_at) VALUES('conn-1','mock','stdio','{}',1,1,'healthy',1,1)").run()
+   d.prepare("INSERT INTO discovery_plans(id,name,source_kind,connection_id,scope_json,cron_expr,timezone,misfire_policy,enabled,updated_at) VALUES(?,'一次性发现','inband_ssh','conn-1','{}','','UTC','skip',0,?)").run('once:'+discTask,now)
+   d.prepare("INSERT INTO discovery_scan_leases(lease_id,plan_id,request_key,generation,outcome_unknown,lease_expires_at,provider_id,provider_revision,scheduled_at_utc,binding_json,settled_at) VALUES('lease-disc',?,?,?,0,?,'conn-1',1,1,'{}',?)").run('once:'+discTask,'once:'+discTask,gen,now+60_000,now)
+   d.prepare("INSERT INTO discovery_candidates(candidate_id,batch_id,primary_identity_kind,primary_identity_value,status,payload_json,created_at) VALUES('cand-1','lease-disc','serial','sn-1','ready','{}',?)").run(now)
+  })
+  const discStored=fDisc.runtime.storeResult(discClaim,randomUUID(),{kind:'ready',summary:'已完成扫描'})
+  fDisc.runtime.applyResult(discStored.resultId)
+  expect(fDisc.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(discTask))).toEqual({status:'waiting_user',status_reason:'discovery_result'})
+  expect(replyCount(fDisc,discTask)).toBe(0)
+  expect(fDisc.db.readTx(d=>d.prepare('SELECT count(*) n FROM run_results WHERE result_id=? AND applied_at IS NOT NULL').get(discStored.resultId)!.n)).toBe(1)
+
+  // 2. Pending task proposal suppresses ready reply bubble, while failed report still projects
+  const fProp=fixture(),propTask=fProp.accept('跨领域检查','提案测试')
+  const propClaim=fProp.runtime.claimNext()!;fProp.deliver(propClaim)
+  fProp.db.writeTx(d=>d.prepare('INSERT INTO assistant_settings(key,value) VALUES(?,?)').run(
+   'worker_task_proposals:'+propTask.taskId,
+   JSON.stringify([{proposalId:'prop-1',title:'追加压测任务',state:'proposed'}]),
+  ))
+  const propStored=fProp.runtime.storeResult(propClaim,randomUUID(),{kind:'ready',summary:'已生成跨领域提案'})
+  fProp.runtime.applyResult(propStored.resultId)
+  expect(replyCount(fProp,propTask.taskId)).toBe(0)
+
+  const fFail=fixture(),failTask=fFail.accept('失败任务','失败测试')
+  const failClaim=fFail.runtime.claimNext()!;fFail.deliver(failClaim)
+  fFail.db.writeTx(d=>d.prepare('INSERT INTO assistant_settings(key,value) VALUES(?,?)').run(
+   'worker_task_proposals:'+failTask.taskId,
+   JSON.stringify([{proposalId:'prop-2',title:'追加任务',state:'proposed'}]),
+  ))
+  const failStored=fFail.runtime.storeResult(failClaim,randomUUID(),{kind:'failed',summary:'连接远端失败'})
+  fFail.runtime.applyResult(failStored.resultId)
+  expect(replyCount(fFail,failTask.taskId)).toBe(1)
+
+  // 3. Pending unexpired action review suppresses ready reply bubble
+  const fRev=fixture(),revTask=fRev.accept('动作预演','审批测试')
+  const revClaim=fRev.runtime.claimNext()!;fRev.deliver(revClaim)
+  fRev.db.writeTx(d=>{
+   const now=Date.now()
+   const task=d.prepare('SELECT * FROM tasks WHERE id=?').get(revTask.taskId)!
+   const assistant=d.prepare('SELECT assistant_id FROM logical_assistants LIMIT 1').get()!
+   d.prepare("INSERT INTO run_wait_groups(group_id,origin_run_id,version,join_mode,success_stage,failure_stage,timeout_stage) VALUES('grp-rev',?,1,'all','action_verify','blocked','blocked')").run(revClaim.runId)
+   d.prepare('INSERT INTO action_bindings VALUES(?,?,?,?,?,?,?)').run('bind-1',1,'{}','bind-sha','assistant',now,now)
+   d.prepare('INSERT INTO action_reviews(review_id,task_id,created_at) VALUES(?,?,?)').run('rev-1',revTask.taskId,now)
+   d.prepare('INSERT INTO action_plans(plan_id,task_id,contract_revision,assistant_id,head_revision,primary_group_id,created_at) VALUES(?,?,?,?,?,?,?)').run('plan-1',revTask.taskId,1,assistant.assistant_id!,0,'grp-rev',now)
+   d.prepare('INSERT INTO action_plan_versions VALUES(?,?,?,?,?,?,?)').run('plan-1',1,'{}','plan-hash','assistant',now,now)
+   d.prepare('INSERT INTO work_mandates VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+    'mandate-1',revTask.taskId,assistant.assistant_id!,1,'c-hash',1,revTask.inputId,'动作预演',0,4,'{}','m-hash',task.control_revision!,1,1,now,null,
+   )
+   d.prepare('INSERT INTO action_proposals VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+    'prop-1',revTask.taskId,revClaim.assignmentId,'{}','mandate-1',1,task.control_revision!,1,'prop-key','p-hash','{}','bind-1',1,'bind-sha','{}','t-hash','rev-1',now,null,
+   )
+   d.prepare('INSERT INTO action_step_executions VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+    'step-1','plan-1',1,'host-step','occ-1','occ-key','s-hash','prop-1','{}',now,
+   )
+   d.prepare('INSERT INTO action_previews(preview_digest,review_id,proposal_id,plan_id,plan_version,step_execution_id,body_json,binding_revision,expires_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run('a'.repeat(64),'rev-1','prop-1','plan-1',1,'step-1','{}',1,now+60_000,now)
+  })
+  const revStored=fRev.runtime.storeResult(revClaim,randomUUID(),{kind:'ready',summary:'已准备动作预演'})
+  fRev.runtime.applyResult(revStored.resultId)
+  expect(replyCount(fRev,revTask.taskId)).toBe(0)
+
+  // 4. Card-free ready report still projects normally
+  const fPlain=fixture(),plainTask=fPlain.accept('纯查询 p2c0 状态','纯查询')
+  const plainClaim=fPlain.runtime.claimNext()!;fPlain.deliver(plainClaim)
+  const plainStored=fPlain.runtime.storeResult(plainClaim,randomUUID(),{kind:'ready',summary:'p2c0 状态正常'})
+  fPlain.runtime.applyResult(plainStored.resultId)
+  expect(replyCount(fPlain,plainTask.taskId)).toBe(1)
+ })
 })
 
 describe('V2 Stage 1 router resilience and inline answers',()=>{

@@ -279,19 +279,16 @@ it('reconciles three occupied claims after real process death without sending, a
  }
 },15_000)
 
-it('keeps dependent cognition queued until the required report is explicitly accepted through the owner path',async()=>{
+it('releases dependent cognition automatically once the required report auto-completes without manual acceptance',async()=>{
  const h=await fixture()
  try{
   h.setMode('ready')
   const parent=h.admit(10),child=h.admit(11),runtime=h.ctx.cluskitDb.runtime
   runtime.addDependency({sessionId:'assistant',taskId:child,dependsOnTaskId:parent,requiredContractRevision:1,requestKey:'child-dependency',expectedRevision:1,expectedControlRevision:1})
   await h.host.workers.whenIdle()
-  expect(h.sent).toHaveLength(2)
-  expect(runtime.snapshot('assistant',child).runs).toMatchObject([{state:'queued',assignmentId:null}])
-  const report=runtime.snapshot('assistant',parent).reports.find((r:any)=>r.kind==='ready')
-  runtime.accept({sessionId:'assistant',taskId:parent,expectedRevision:1,expectedControlRevision:1,reportId:report.reportId,requestKey:'accept-parent'})
-  await h.host.workers.whenIdle()
   expect(h.sent).toHaveLength(4)
+  expect(runtime.snapshot('assistant',parent).task.status).toBe('completed')
+  expect(h.ctx.cluskitDb.readTx((d:any)=>d.prepare('SELECT count(*) n FROM task_acceptances WHERE task_id=?').get(parent).n)).toBe(0)
   expect(runtime.snapshot('assistant',child).reports).toMatchObject([{kind:'ready'}])
  }finally{await h.close()}
 })
