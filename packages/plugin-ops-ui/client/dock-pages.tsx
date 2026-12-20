@@ -1715,8 +1715,7 @@ export function DockMatterPage({b}:{b:DockBase}){
   topActions.push(<Button key="rerun" size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void rerunTask()}>重新执行</Button>)
   topActions.push(<Button key="trace" size="sm" variant="outline" onClick={openTraceDetail}>查看报错步骤 ›</Button>)
  }else if(pending?.kind==='admission'){
-  if(pending.pendingCount>0)topActions.push(<Button key="admit" size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void admitBatch(pending.batchId,'admit_ready')}>确认纳管 {pending.pendingCount} 台</Button>)
-  topActions.push(<Button key="ledger" size="sm" variant="outline" onClick={()=>current.open('cluskit-resource-ledger')}>资源台账 ›</Button>)
+  // Handled inside cluskit-admission-focus-card and summary box below; avoid duplicate inline action row.
  }else if(pending?.kind==='approval'){
   topActions.push(<Button key="approve" size="sm" variant="primary" disabled={current.synchronizing||current.quarantined||(pending.rebootRequired&&!rebootAck)} onClick={()=>void approvePending(true)}>批准并执行</Button>)
  }else if(domain==='benchmark'){
@@ -1854,10 +1853,10 @@ export function DockMatterPage({b}:{b:DockBase}){
    </header>
    <p className="cluskit-dock-summary">已就地复用当前有效扫描批次，无需重复扫描；确认后将设备纳管入库为「待调试」。</p>
    <div className="cluskit-dock-actions">
-    {pending.pendingCount>0&&<Button size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void admitBatch(pending.batchId,'admit_ready')}>确认纳管全部可直接 ({pending.pendingCount})</Button>}
-    <Button size="sm" variant="outline" onClick={()=>current.open('cluskit-asset-topology')}>逐台勾选 / 冲突复核 ›</Button>
-    <Button size="sm" variant="ghost" disabled={current.synchronizing||current.quarantined} onClick={()=>void admitBatch(pending.batchId,'defer')}>暂不纳管</Button>
     <Button size="sm" variant="ghost" disabled={current.synchronizing||current.quarantined} onClick={()=>void rerunTask()}>原位重新扫描</Button>
+    <Button size="sm" variant="ghost" disabled={current.synchronizing||current.quarantined} onClick={()=>void admitBatch(pending.batchId,'defer')}>暂不纳管</Button>
+    <Button size="sm" variant="outline" onClick={()=>current.open('cluskit-asset-topology')}>逐台勾选 / 冲突复核 ›</Button>
+    {pending.pendingCount>0&&<Button size="sm" variant="primary" disabled={current.synchronizing||current.quarantined} onClick={()=>void admitBatch(pending.batchId,'admit_ready')}>确认纳管全部可直接 ({pending.pendingCount})</Button>}
    </div>
   </section>}
 

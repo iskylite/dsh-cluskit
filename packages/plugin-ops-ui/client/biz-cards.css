@@ -98,7 +98,9 @@
 .cluskit-a2ui-table-scroll {
  width: 100%;
  max-width: 100%;
- overflow-x: auto;
+ max-height: 260px;
+ overflow: auto;
+ overscroll-behavior: contain;
 }
 .cluskit-a2ui-table.is-wide th:first-child,
 .cluskit-a2ui-table.is-wide td:first-child {
@@ -190,8 +192,8 @@
  .cluskit-a2ui-table tbody tr {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 4px;
-  padding: 10px 12px;
+  gap: 2px;
+  padding: 8px 10px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1);
