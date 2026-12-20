@@ -293,20 +293,15 @@ async function runScene(remote,model){
    if(index===0)assert(report.summary.includes(first.label+'_PAUSED_INPUT'),'Resumed Worker lost the paused supplement')
    task.reportId=report.reportId
   }
-  const evidenceBeforeAccept=captureStore(host)
-  assert(evidenceBeforeAccept.task_acceptances.length===0,'A Worker automatically accepted a task')
+  const evidenceBeforeCheck=captureStore(host)
+  assert(evidenceBeforeCheck.task_acceptances.length===0,'Unexpected manual task_acceptances rows created')
   const successor=host.inspect(db=>db.prepare('SELECT r.run_id,i.input_id FROM task_runs r JOIN run_inputs i ON i.run_id=r.run_id WHERE r.task_id=? AND i.input_id=?').all(first.taskId,followup.id))
   assert(successor.length===1,'Paused supplement was not frozen into the unique successor Run')
   scene.checks.push({name:'resume_double_click_unique_successor_and_input_delivery',status:'passed',successorRunId:successor[0].run_id,inputId:followup.id})
-  scene.checks.push({name:'ready_requires_owner_acceptance',status:'passed',readyTasks:3,acceptances:0})
-  console.log(model+': three ready reports remain unaccepted; paused supplement delivered once')
-  for(const [index,view] of ready.entries()){
-   const task=scene.tasks[index],request={sessionId,taskId:task.taskId,expectedRevision:view.task.revision,expectedControlRevision:view.task.controlRevision,reportId:task.reportId,requestKey:randomUUID()}
-   const accepted=await call('acceptRuntimeReport',request),again=await call('acceptRuntimeReport',request)
-   assert(accepted.state==='completed'&&again.duplicate===true,'Owner acceptance did not persist idempotently')
-  }
+  scene.checks.push({name:'ready_auto_completes_without_manual_acceptance',status:'passed',readyTasks:3,acceptances:0})
+  console.log(model+': three ready reports auto-completed; paused supplement delivered once')
   const completed=await views()
-  assert(completed.every(view=>view.task.status==='completed'),'Explicit owner acceptance did not complete all Tasks')
+  assert(completed.every(view=>view.task.status==='completed'),'Ready reports did not auto-complete all Tasks')
   await until('Workers finish draining their execution Sessions',async()=>host.inspect(db=>db.prepare("SELECT count(*) n FROM run_assignments WHERE state<>'ended'").get().n),count=>count===0,20000)
   scene.store=captureStore(host)
   const workers=scene.requests.filter(request=>request.role==='worker'),wire=scene.store.rsi_wire_attempts.filter(attempt=>attempt.state!=='blocked'),charges=scene.store.run_model_charges

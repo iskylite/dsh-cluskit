@@ -105,7 +105,7 @@ describe('V3 decoupled business rules & UI closure',()=>{
   expect(ledger).toContain('<EntityDetailShell')
   expect(ledger).toContain('+ 新增 POD')
   expect(dockCss).toContain('position:sticky;left:0')
-  expect(dockCss).toContain('max-height:260px')
+  expect(ledger).toContain('maxHeight={260}')
   expect(bizCss).not.toContain('.cluskit-resource-ledger .cluskit-ledger-wide-wrap { display: none; }')
  })
 })

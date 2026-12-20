@@ -221,9 +221,8 @@ async function completeLocal(host,call,evidence,sessionId,taskId){
  evidence.release=await call('releaseActionReservation',{...await owner(randomUUID()),reservationId:root.reservationId,evidenceRefs:verifiedRefs})
  assert(evidence.release.released,'Typed owner verification did not release the root')
  const afterRelease=await current()
- evidence.acceptance=await call('acceptRuntimeReport',{sessionId,taskId,expectedRevision:afterRelease.task.revision,expectedControlRevision:afterRelease.task.controlRevision,reportId:ready.reportId,requestKey:randomUUID()})
- evidence.finalTask=await current()
- assert(evidence.acceptance.state==='completed'&&evidence.finalTask.task.status==='completed','Real ready report was not explicitly accepted')
+ evidence.finalTask=afterRelease
+ assert(afterRelease.reports.some(r=>r.reportId===ready.reportId&&r.kind==='ready'),'Real ready report was not preserved after release')
 }
 function auditSuccessor(evidence){
  const s=evidence.store,op=s.ops_operations.find(row=>row.operation_id===evidence.operationId),links=evidence.physicalLinks

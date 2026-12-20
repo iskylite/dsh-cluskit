@@ -14,7 +14,8 @@
 .cluskit-chart-legend span { display:inline-flex; align-items:center; gap:.3rem; overflow-wrap:anywhere; }
 .cluskit-chart-legend i { display:inline-block; width:1.15rem; border-top-width:2px; }
 .cluskit-chart-scroll { max-width:100%; overflow:auto; margin:.45rem 0; }
-.cluskit-chart-scroll table { border-collapse:separate; border-spacing:2px; width:100%; font-size:.8rem; font-variant-numeric:tabular-nums; }
+.cluskit-chart-scroll table:not(.ck-ot-table) { border-collapse:separate; border-spacing:2px; width:100%; font-size:.8rem; font-variant-numeric:tabular-nums; }
+.cluskit-chart-scroll .ck-ot-table { font-size:.8rem; font-variant-numeric:tabular-nums; }
 .cluskit-chart-scroll th,.cluskit-chart-scroll td { text-align:end; padding:.3rem; }
 .cluskit-chart-scroll th { color:var(--muted); font-weight:500; }
 .cluskit-chart-scroll th:first-child { text-align:start; }

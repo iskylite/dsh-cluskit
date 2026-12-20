@@ -58,7 +58,7 @@
 .ckm-group { padding-block: 7px; border-block-start: .5px solid var(--ckm-border); }
 .ckm-group [data-disclosure-row] { color: var(--ckm-fg); }
 .ckm-table-scroll { width: 100%; max-width: 100%; overflow-x: auto; }
-.ckm-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.ckm-table { font-size: 12px; }
 .ckm-table :is(th,td) { padding: 7px 4px; text-align: start; }
 .ckm-table th { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 34%; min-inline-size: 140px; max-inline-size: 185px; }
 .ckm-table th > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-inline-size: 100%; }

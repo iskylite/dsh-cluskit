@@ -271,7 +271,7 @@
 .cluskit-v2-switch-row h3 { margin: 0 0 4px; font-size: 13px; }
 .cluskit-v2-switch-row p { margin: 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .cluskit-policy-table-scroll { width: 100%; max-width: 100%; overflow-x: auto; }
-.cluskit-policy-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cluskit-policy-table { font-size: 12px; }
 .cluskit-policy-table th, .cluskit-policy-table td { padding: 7px 8px; text-align: left; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); vertical-align: middle; }
 .cluskit-policy-table th { white-space: nowrap; }
 .cluskit-sched-actions { display: inline-flex; align-items: center; gap: 4px; }

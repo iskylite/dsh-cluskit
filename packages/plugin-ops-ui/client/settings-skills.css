@@ -218,7 +218,8 @@
 .cluskit-sk-form > button { justify-self: end; }
 .cluskit-sk-confirm { padding-block: 12px; }
 .cluskit-sk-report { width: 100%; max-width: 100%; overflow-x: auto; }
-.cluskit-sk-report table { border-collapse: collapse; width: 100%; margin-block: 8px; }
+.cluskit-sk-report table:not(.ck-ot-table) { border-collapse: collapse; width: 100%; margin-block: 8px; }
+.cluskit-sk-report .ck-ot-table { margin-block: 8px; }
 .cluskit-sk-report th,.cluskit-sk-report td { padding: 6px; text-align: start; border-block-end: .5px solid var(--sk-border); }
 .cluskit-sk-report th { white-space: nowrap; }
 @container cluskit-skill-settings (max-width: 440px) {

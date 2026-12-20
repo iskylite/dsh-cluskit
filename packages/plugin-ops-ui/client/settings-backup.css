@@ -142,8 +142,6 @@
   flex: none;
 }
 .cluskit-backup-snap-table {
-  width: 100%;
-  border-collapse: collapse;
   font-size: 11.5px;
   margin-top: 8px;
 }

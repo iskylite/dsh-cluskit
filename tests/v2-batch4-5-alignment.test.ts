@@ -17,7 +17,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
 
  it('aligns settings MCP, policy, templates and backup with SVG 08/14/15/17/23',()=>{
   const mcp=client('settings-mcp.tsx')
-  expect(mcp).toContain('归属 Domain（手动指定永不覆盖）')
+  expect(mcp).toContain('永不覆盖人工指定')
   expect(mcp).toContain('saveToolDomain')
   expect(mcp).toContain('同步并 AI 识别域')
   expect(mcp).toContain('内部台账查询工具（向普通会话开放）')
@@ -36,7 +36,7 @@ describe('V2 Batch 4 & 5 alignment regressions',()=>{
 
  it('aligns unified resource ledger, in-conversation template and ledger diff cards',()=>{
   const ledger=client('resource-ledger-tab.tsx')
-  for(const text of ['手工录入','发现新设备','发给运维助手','批量绑模板','批量重采','导出 CSV','切维护','概览与基线','操作与变更','故障与压测','任务与轨迹','实时只读检查','免调试入在役','标杆建基线 ›','在轨迹中筛选','双来源槽位冲突','cluster_scope'])expect(ledger).toContain(text)
+  for(const text of ['手工录入','发现新设备','发给运维助手','批量绑模板','批量重采','导出 CSV','切维护','概览与基线','操作与变更','故障与压测','任务与轨迹','实时只读检查','免调试入在役','标杆建基线 ›','在轨迹中筛选','slot_conflict','冲突提示','cluster_scope'])expect(ledger).toContain(text)
   const intake=read('packages/plugin-ops-ui/src/assistant-intake-cards.ts')
   expect(intake).toContain('intake.template_diff')
   expect(intake).toContain('intake.ledger_field_diff')

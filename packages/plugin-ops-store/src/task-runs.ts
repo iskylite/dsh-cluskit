@@ -65,6 +65,16 @@ function unverifiedReadonlyReasonIn(d:Sql,t:Row,runId:string,startedAt:unknown,n
  if(!needsRemote)return undefined
  return hasEnabledMcp?'未检测到任何真实工具或 MCP 调用回执':'未提供真实远端或工具核查证据'
 }
+function autoCompleteBlockReasonIn(d:Sql,taskId:string,runId:string):'reconciliation_required'|'input_required'|'running'|null{
+ if(d.prepare("SELECT 1 FROM ops_operations WHERE task_id=? AND effect_state IN ('prepared','dispatched','unknown')").get(taskId))return 'reconciliation_required'
+ if(d.prepare('SELECT 1 FROM ops_waits w JOIN ops_operations o ON o.operation_id=w.operation_id WHERE o.task_id=? AND w.closed_at IS NULL').get(taskId))return 'reconciliation_required'
+ if(d.prepare('SELECT 1 FROM action_reservations r JOIN action_plans p ON p.plan_id=r.plan_id WHERE p.task_id=? AND NOT EXISTS(SELECT 1 FROM action_reservation_releases x WHERE x.reservation_id=r.reservation_id)').get(taskId))return 'reconciliation_required'
+ if(d.prepare("SELECT 1 FROM action_plans p JOIN action_plan_steps z ON z.plan_id=p.plan_id AND z.version=p.head_revision LEFT JOIN action_operation_links l ON l.step_execution_id=z.step_execution_id LEFT JOIN ops_operations o ON o.operation_id=l.operation_id WHERE p.task_id=? AND (o.operation_id IS NULL OR o.effect_state<>'completed') AND NOT EXISTS(SELECT 1 FROM action_reservations a JOIN action_reservation_releases r ON r.reservation_id=a.reservation_id WHERE a.plan_id=p.plan_id AND json_extract(r.body_json,'$.kind')='owner_handoff')").get(taskId))return 'reconciliation_required'
+ if(d.prepare("SELECT 1 FROM run_questions WHERE task_id=? AND state='pending'").get(taskId))return 'input_required'
+ if(d.prepare("SELECT 1 FROM task_runs WHERE task_id=? AND run_id<>? AND state IN ('queued','running','result_pending','waiting') LIMIT 1").get(taskId,runId))return 'running'
+ if(d.prepare('SELECT 1 FROM run_wait_groups g JOIN task_runs z ON z.run_id=g.origin_run_id WHERE z.task_id=? AND g.closed_at IS NULL').get(taskId))return 'running'
+ return null
+}
 export interface RuntimeReportView {reportId:string;sha256:string;runId:string;kind:WorkerReport['kind'];summary:string;storedAt:number;appliedAt:number|null;staleReason:string|null}
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
@@ -375,6 +385,8 @@ export class TaskRuntime {
      WHERE p.task_id=t.id AND g.closed_at IS NULL AND w.wait_id LIKE 'child-result:%')
     AND NOT EXISTS(SELECT 1 FROM run_dependencies dep WHERE dep.task_id=t.id AND NOT EXISTS(
      SELECT 1 FROM task_acceptances a WHERE a.task_id=dep.depends_on_task_id AND a.task_revision=dep.required_contract_revision AND a.decision='accepted')
+     AND NOT EXISTS(
+      SELECT 1 FROM tasks dt WHERE dt.id=dep.depends_on_task_id AND dt.current_contract_revision=dep.required_contract_revision AND dt.status='completed' AND dt.status_reason='accepted')
      -- A closed child-result with missing acceptance must reach the stronger
      -- proof check below and be interrupted, not wait forever as an ordinary edge.
      AND NOT EXISTS(SELECT 1 FROM run_wait_members m JOIN run_wait_groups g ON g.group_id=m.group_id
@@ -690,9 +702,16 @@ export class TaskRuntime {
     }else if(more){
      d.prepare("UPDATE tasks SET status='active',status_reason='queued',updated_at=? WHERE id=?").run(now,r.task_id!)
     }else{
-     const hasCompletedBy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completed_by')
-     if(hasCompletedBy)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:auto_complete',updated_at=? WHERE id=?").run(now,r.task_id!)
-     else d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=?").run(now,r.task_id!)
+     const blockReason=autoCompleteBlockReasonIn(d,String(r.task_id),String(r.run_id))
+     if(blockReason==='reconciliation_required'||blockReason==='input_required'){
+      d.prepare("UPDATE tasks SET status='waiting_user',status_reason=?,updated_at=? WHERE id=?").run(blockReason,now,r.task_id!)
+     }else if(blockReason==='running'){
+      d.prepare("UPDATE tasks SET status='active',status_reason='running',updated_at=? WHERE id=?").run(now,r.task_id!)
+     }else{
+      const hasCompletedBy=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='tasks'").get()?.sql??'').includes('completed_by')
+      if(hasCompletedBy)d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',completed_by='policy:auto_complete',updated_at=? WHERE id=?").run(now,r.task_id!)
+      else d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=?").run(now,r.task_id!)
+     }
     }
    }
   }
@@ -826,7 +845,7 @@ export class TaskRuntime {
   if(w.kind==='dependency'&&q.waitId.startsWith('child-result:')){
    if(state!=='satisfied')throw Error('runtime_wait_evidence_required')
    evidence=childEvidenceIn(d,w)
-  }else if(w.kind==='dependency'&&!d.prepare("SELECT 1 FROM task_acceptances WHERE task_id=? AND task_revision=? AND decision='accepted' ORDER BY decided_at DESC LIMIT 1").get(w.target_ref!,w.target_version!))throw Error('runtime_wait_evidence_required')
+  }else if(w.kind==='dependency'&&!d.prepare("SELECT 1 FROM task_acceptances WHERE task_id=? AND task_revision=? AND decision='accepted' ORDER BY decided_at DESC LIMIT 1").get(w.target_ref!,w.target_version!)&&!d.prepare("SELECT 1 FROM tasks WHERE id=? AND current_contract_revision=? AND status='completed' AND status_reason='accepted' LIMIT 1").get(w.target_ref!,w.target_version!))throw Error('runtime_wait_evidence_required')
   if(w.kind==='time'&&this.now()<Number(w.target_ref))throw Error('runtime_wait_not_due')
   d.prepare('INSERT INTO run_wait_receipts VALUES(?,?,?,?,?,?,?)').run(q.source,q.eventId,q.waitId,q.targetVersion,hash,evidence,this.now())
   d.prepare("UPDATE run_wait_members SET state=?,satisfied_at=? WHERE wait_id=? AND state='open'").run(state,this.now(),q.waitId)

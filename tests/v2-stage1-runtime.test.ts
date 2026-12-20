@@ -85,6 +85,22 @@ describe('V2 Stage 1 auto completion policy',()=>{
   f2.runtime.applyResult(partial.resultId)
   expect(f2.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(readonly.taskId))).toEqual({status:'completed',status_reason:'accepted'})
  })
+ it('blocks auto-complete while an operation is unsettled and satisfies ordinary dependencies on auto-complete',()=>{
+  const f=fixture(),{taskId}=f.accept('执行受控操作','受控操作')
+  const claim=f.runtime.claimNext()!;f.deliver(claim)
+  f.db.writeTx(d=>d.prepare("INSERT INTO ops_operations(operation_id,kind,task_id,generation,provider_id,request_key,params_digest,remote_job_id,effect_state,last_poll_at,created_at,updated_at) VALUES('op-open','benchmark_run',?,1,'fixture','req-open','digest','job-open','dispatched',1,1,1)").run(taskId))
+  const stored=f.runtime.storeResult(claim,randomUUID(),{kind:'ready',summary:'操作仍在执行中'})
+  f.runtime.applyResult(stored.resultId)
+  expect(f.db.readTx(d=>d.prepare('SELECT status,status_reason FROM tasks WHERE id=?').get(taskId))).toEqual({status:'waiting_user',status_reason:'reconciliation_required'})
+  const f2=fixture(),parent=f2.accept('前置任务','前置'),child=f2.accept('依赖任务','依赖')
+  f2.runtime.addDependency({sessionId:'assistant',taskId:child.taskId,dependsOnTaskId:parent.taskId,requiredContractRevision:1,expectedRevision:1,expectedControlRevision:1,requestKey:'dep-auto'})
+  const pClaim=f2.runtime.claimNext()!;expect(pClaim?.taskId).toBe(parent.taskId);f2.deliver(pClaim)
+  const pReady=f2.runtime.storeResult(pClaim,randomUUID(),{kind:'ready',summary:'前置已完成'})
+  expect(f2.runtime.applyResult(pReady.resultId).state).toBe('completed');f2.runtime.endAssignment(pClaim)
+  expect(f2.db.readTx(d=>d.prepare('SELECT count(*) n FROM task_acceptances WHERE task_id=?').get(parent.taskId)!.n)).toBe(0)
+  const cClaim=f2.runtime.claimNext()!;expect(cClaim?.taskId).toBe(child.taskId)
+  f2.runtime.endAssignment(cClaim)
+ })
 })
 
 describe('V2 Stage 1 router resilience and inline answers',()=>{

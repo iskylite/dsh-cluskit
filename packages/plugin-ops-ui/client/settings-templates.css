@@ -311,8 +311,6 @@
   overflow-x: auto;
 }
 .cluskit-tpl-table {
-  width: 100%;
-  border-collapse: collapse;
   font-size: 12px;
 }
 .cluskit-tpl-table :is(th, td) {

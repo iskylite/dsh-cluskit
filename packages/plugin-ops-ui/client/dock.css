@@ -48,7 +48,7 @@
 .cluskit-flow-failure p{margin:0;color:color-mix(in srgb,#b91c1c 82%,currentColor);line-height:1.45}
 .cluskit-flow-recovery{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .cluskit-dock-table-scroll{width:100%;max-width:100%;overflow-x:auto}
-.cluskit-flow-table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px}
+.cluskit-flow-table{margin-top:10px;font-size:12px}
 .cluskit-flow-table th,.cluskit-flow-table td{padding:6px 8px;text-align:left;border-bottom:1px solid color-mix(in srgb,currentColor 10%,transparent)}
 .cluskit-flow-table th{white-space:nowrap}
 .cluskit-kpi-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
@@ -136,10 +136,10 @@
 .cluskit-dock-form{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0;margin:7px 0}.cluskit-dock-form label:not(.cluskit-dock-choice){display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0;margin:4px 0}
 .cluskit-dock-choice{min-width:0;margin:5px 0;font-size:12px}
 .cluskit-dock-topology{width:100%;max-width:100%;max-height:360px;display:block;color:var(--dsw-alias-state-business-primary);padding:7px 0}
-.cluskit-dock-table{width:100%;text-align:left;border-collapse:collapse;font-size:11px}
+.cluskit-dock-table{text-align:left;font-size:11px}
 .cluskit-dock-table :is(th,td){padding:4px;border-bottom:1px solid var(--dsw-alias-border-l2)}
 .cluskit-dock-table th,.cluskit-dock-config-table th{white-space:nowrap}
-.cluskit-dock-config-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.cluskit-dock-config-table{font-size:11.5px}
 .cluskit-dock-config-table :is(th,td){padding:5px 6px;text-align:left;border-bottom:1px solid var(--dsw-alias-border-l2);vertical-align:top}
 .cluskit-dock-original{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font:11px/1.5 ui-monospace,monospace}
 

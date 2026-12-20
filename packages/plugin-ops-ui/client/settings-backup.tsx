@@ -411,12 +411,7 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
           const checked = selectedResetScopes.includes(meta.key)
           const disabled = busy || !!resetPending
           return <div key={meta.key} data-testid={`cluskit-reset-scope-${meta.key}`}
-            className={`cluskit-backup-scope-row ${checked ? 'is-clear' : 'is-keep'}${disabled ? ' is-disabled' : ''}`}
-            onClick={e => {
-              if (disabled) return
-              if ((e.target as HTMLElement | null)?.closest('.cluskit-backup-scope-check')) return
-              setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, !checked))
-            }}>
+            className={`cluskit-backup-scope-row ${checked ? 'is-clear' : 'is-keep'}${disabled ? ' is-disabled' : ''}`}>
             <span className="cluskit-backup-scope-check">
               <Checkbox className="cluskit-backup-check-icon" checked={checked} disabled={disabled} label={meta.label}
                 onChange={next => setSelectedResetScopes(prev => toggleResetScope(prev, meta.key, next))} />
