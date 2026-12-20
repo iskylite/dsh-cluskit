@@ -261,6 +261,57 @@ export class DockDataService{
     }catch{return undefined}
    })()
    const execution=executionOf(tx,q.taskId,r)
+   const dispatchedPrompt=(()=>{
+    const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
+    const latestRun=tx.prepare('SELECT stage,purpose,model_ref FROM task_runs WHERE task_id=? ORDER BY created_at DESC LIMIT 1').get(q.taskId)
+    const policy=tx.prepare('SELECT mode FROM model_routing_policies WHERE is_active_assistant=1 LIMIT 1').get()
+    const lines:string[]=[]
+    let parsed:Record<string,unknown>={}
+    if(typeof rev?.contract_json==='string'){try{parsed=JSON.parse(rev.contract_json) as Record<string,unknown>}catch{}}
+    const biz=(parsed.business&&typeof parsed.business==='object'?parsed.business:{}) as Record<string,unknown>
+    const meta=[
+     `domain=${String(biz.domain??r.task_kind)}`,
+     ...(biz.intent?[`intent=${String(biz.intent)}`]:[]),
+     ...(biz.workMode?[`workMode=${String(biz.workMode)}`]:[]),
+     ...(policy?.mode?[`policy=${String(policy.mode)}`]:[]),
+     ...(latestRun?.stage?[`stage=${String(latestRun.stage)}`]:[]),
+     ...(latestRun?.purpose?[`purpose=${String(latestRun.purpose)}`]:[]),
+     ...(latestRun?.model_ref?[`model=${String(latestRun.model_ref)}`]:[]),
+    ]
+    lines.push(meta.join(' · '))
+    if(Array.isArray(parsed.targets)&&parsed.targets.length){
+     const ts=parsed.targets.map(String)
+     lines.push(`targets=${ts.length>12?ts.slice(0,12).join(',')+'… (共 '+ts.length+' 台)':ts.join(',')}`)
+    }
+    const reqText=typeof parsed.requirements==='string'?parsed.requirements:String(r.requirements??r.title??'')
+    if(reqText)lines.push(`requirements="${reqText.slice(0,320)}"`)
+    return lines.join('\n')
+   })()
+   const discoveryCandidates=(()=>{
+    if(r.task_kind!=='discovery'&&r.task_kind!=='general')return undefined
+    const lease=tx.prepare('SELECT lease_id FROM discovery_scan_leases WHERE plan_id=? ORDER BY rowid DESC LIMIT 1').get('once:'+q.taskId)
+    if(!lease?.lease_id)return undefined
+    const rows=tx.prepare('SELECT candidate_id,primary_identity_kind,primary_identity_value,status,conflict_asset_ref,admitted_asset_ref,payload_json FROM discovery_candidates WHERE batch_id=? ORDER BY created_at,candidate_id').all(lease.lease_id)
+    if(!rows.length)return undefined
+    return rows.map(row=>{
+     let payload:{samples?:Array<{hostname?:string;address?:string;serial?:string|null;macs?:string[];pod?:string|null;bmc?:string|null}>}={}
+     try{if(typeof row.payload_json==='string')payload=JSON.parse(row.payload_json)}catch{}
+     const sample=payload.samples?.[0]
+     const name=String(sample?.hostname??row.primary_identity_value??row.candidate_id)
+     const ip=String(sample?.address??'—')
+     const podMatch=/^p(\d+)/i.exec(name)
+     const pod=typeof sample?.pod==='string'&&sample.pod.trim()?sample.pod.trim():podMatch?`POD${podMatch[1]}`:undefined
+     const sn=typeof sample?.serial==='string'&&sample.serial.trim()?sample.serial.trim():(row.primary_identity_kind==='serial'?String(row.primary_identity_value??''):undefined)
+     const mac=Array.isArray(sample?.macs)&&sample.macs[0]?String(sample.macs[0]):(row.primary_identity_kind==='ethernet_mac'?String(row.primary_identity_value??''):undefined)
+     const bmcIp=typeof sample?.bmc==='string'&&sample.bmc.trim()?sample.bmc.trim():undefined
+     const rawSt=String(row.status??'')
+     const status:'ready'|'manual'|'conflict'|'existing'=
+      row.admitted_asset_ref?'existing':
+      rawSt==='conflict'||row.conflict_asset_ref?'conflict':
+      rawSt==='ready'?'ready':'manual'
+     return {id:String(row.candidate_id),name,ip,...(sn?{sn}:{}),...(mac?{mac}:{}),...(bmcIp?{bmcIp}:{}),...(pod?{pod}:{}),status}
+    }).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+   })()
    // Benchmark tasks keep their own evidence view; the inspection section is
    // for check/delivery/incident tasks that never carry a benchmark run.
    const inspection=run?undefined:inspectionOf(tx,r,[i?.target_ref,p?.pod_ref,target?.ref]
@@ -269,7 +320,7 @@ export class DockDataService{
    const created=when(r.created_at)
    const displayState=deriveTaskDisplayState(tx,q.taskId)
    const taskCode=tx.prepare('SELECT task_code FROM task_codes WHERE task_id=?').get(q.taskId)?.task_code
-   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
+   return {...onceResult?{onceResult}:{},...discoveryDraft?{discoveryDraft}:{},...(dispatchedPrompt?{dispatchedPrompt}:{}),...(discoveryCandidates?.length?{discoveryCandidates}:{}),...discovery?{discovery}:{},...displayState?{displayState}:{},task:{id:field(r.id),...(typeof taskCode==='string'&&taskCode?{code:taskCode}:{}),title:field(r.title),kind:field(r.task_kind),status:onceResult?'completed':field(r.status),reason:field(r.status_reason),accepted:accepted(tx,r),
     revision:number(r.revision),controlRevision:number(r.control_revision),controlIntent:field(r.control_intent),scope:field(r.scope_label),...created?{createdAt:created}:{}},
     ...execution?{execution}:{},...inspection?{inspection}:{},...target?{asset:target}:{},...run?{benchmark:run}:{},...incident?{incident}:{},...delivery?{delivery}:{},...hasExternalOperations?{hasExternalOperations:true}:{},
     recoveryGeneration:number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation)}

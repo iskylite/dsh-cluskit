@@ -151,7 +151,7 @@ function ChildReview({sessionId,view,wait,scope,store,call,refresh}:{sessionId:s
 
 /** Only the open task and an explicitly selected child are read. The owner decides on an exact
  * question/report revision; free text in the general composer cannot accept it. */
-export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFocus=false}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall;compactFocus?:boolean}){
+export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFocus=false,dispatchedPrompt}:{progress?:(view:RuntimeTaskView)=>React.ReactNode;sessionId:string;taskId:string;store:AssistantStore;call:RuntimeCall;compactFocus?:boolean;dispatchedPrompt?:string|undefined}){
  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
  const [view,setView]=useState<RuntimeTaskView|null>(null),[attempt,setAttempt]=useState(0),[error,setError]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('')
  const reasonId=useId(),[review,setReview]=useState<Review|null>(null),[returned,setReturned]=useState<ReworkReceipt|null>(null)
@@ -314,6 +314,9 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
      <p className="cluskit-delegation-text" title={input.content}>{input.content}</p>
     </div>
    </li>)}</ul>
+   {dispatchedPrompt&&<OpsDisclosure title="实际下发 Worker 提示词">
+    <pre className="ck-td-pre" data-testid="dispatched-worker-prompt">{dispatchedPrompt}</pre>
+   </OpsDisclosure>}
   </section>}
   {confirmHandback&&<Modal open tone="warning" title="确认重新分派此委托"
    description="将把这条原始委托从当前任务交回主助手重新理解，可能会新建另一个任务；此操作不会切换当前页面。"

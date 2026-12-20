@@ -270,7 +270,7 @@ export function AdaptiveA2uiTable({
   {table(false)}
   {rows.length>effectivePageSize&&<TablePagination page={safePage} totalPages={totalPages} onPageChange={setPage} ariaLabel="表格分页"
    summary={<>第 {safePage+1} / {totalPages} 页 · 共 <span className="mono">{rows.length}</span> 条（翻页保留已勾选）</>}/>}
-  {isWide&&<Modal open={fullOpen} title={title??'宽表详情'} closeLabel="关闭" onClose={()=>setFullOpen(false)} className="cluskit-business-modal" contentClassName="cluskit-business-modal-content"
+  {isWide&&<Modal open={fullOpen} title={title??'宽表详情'} closeLabel="关闭" onClose={()=>setFullOpen(false)} className="cluskit-business-modal cluskit-wide-modal" contentClassName="cluskit-business-modal-content"
    footer={<Button variant="outline" onClick={()=>setFullOpen(false)}>关闭</Button>}>
    {table(true)}
   </Modal>}
@@ -300,25 +300,29 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
   return sortedRows
  },[sortedRows,filter])
  const tableRows:AdaptiveA2uiRow[]=filteredRows.map(r=>{
-  const id=val(r.id),state=val(r.state),addr=val(r.address,'—')
+  const id=val(r.id),state=val(r.state),addr=val(r.address,'—'),labelText=val(r.label)
+  const podMatch=/^p(\d+)/i.exec(labelText)
+  const pod=typeof r.pod==='string'&&r.pod.trim()?r.pod.trim():podMatch?`POD${podMatch[1]}`:'—'
   const tier=discoveryTierInfo(r)
   const tone=r.receiptState?(r.receiptState==='admitted'?'green':r.receiptState==='conflict'?'amber':'gray'):(state==='ready'?'green':state==='admitted'?'green':state==='conflict'?'amber':'gray')
   const canCheck=r.forceEligible===true||['conflict','ready'].includes(state)||(state==='deferred'&&r.rawReason==='identity_unavailable')
   return {
    key:id,
    cells:{
-    device:openReview?<Checkbox label={val(r.label)} checked={selected.includes(id)}
+    device:openReview?<Checkbox label={labelText} checked={selected.includes(id)}
      disabled={!ready||pending||!canCheck}
-     onChange={on=>onSelect(on?[...new Set([...selected,id])]:selected.filter(k=>k!==id))}/>:val(r.label),
+     onChange={on=>onSelect(on?[...new Set([...selected,id])]:selected.filter(k=>k!==id))}/>:labelText,
     address:<span title={addr}>{addr}</span>,
+    pod:<span title={pod}>{pod}</span>,
     identity:<span className="cluskit-discovery-tier-cell"><Tag label={tier.badge} tone={tier.tone}/> <small title={tier.detail}>{tier.detail}</small></span>,
     status:<Tag label={resultLabel(r)} tone={tone}/>,
-    inspect:<Button type="button" variant="ghost" size="sm" className="cluskit-icon-22" title="查看节点与台账详情" aria-label={'查看 '+val(r.label)} onClick={()=>onInspect(r)}>
+    inspect:<Button type="button" variant="ghost" size="sm" className="cluskit-icon-22" title="查看节点与台账详情" aria-label={'查看 '+labelText} onClick={()=>onInspect(r)}>
      <IconSearchOutlineRegular size={13}/>
     </Button>,
    },
    subLines:[
     <span>管理地址：{addr}</span>,
+    <span>POD：{pod}</span>,
     <span>{tier.badge} · {tier.detail}</span>,
    ],
   }
@@ -339,6 +343,7 @@ function DiscoveryTierTable({rows,openReview,ready,pending,selected,onSelect,onI
    columns={[
     {key:'device',header:'设备',role:'primary'},
     {key:'address',header:'管理地址',role:'secondary'},
+    {key:'pod',header:'POD',role:'secondary'},
     {key:'identity',header:'唯一标识 (SN/UUID/MAC)',title:'三梯队唯一标识（SN→UUID→首物理MAC）',role:'secondary'},
     {key:'status',header:receiptMode&&deferReceipt===false?'纳管结果':receiptMode?'处理结果':'判定',role:'status'},
     {key:'inspect',header:'详情',role:'action'},
@@ -583,7 +588,14 @@ export function BusinessSummary({view,phase,open,call,sessionId,cardId,onRefresh
  const badgeTone=state==='open'&&action==='cluskit.benchmark.preview'&&f.destructive===true?'amber':
   state==='open'?'blue':state==='settled'?'green':'amber'
  return <div className="cluskit-business-card" data-testid="cluskit-business-card" data-card-action={action} data-cluskit-session-ui>
-  <header><h3>{view.title}</h3><Tag label={badgeLabel} tone={badgeTone}/></header>
+  <header>
+   <h3>{view.title}</h3>
+   <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:'0 0 auto'}}>
+    {['cluskit.discovery.review','cluskit.action.review','cluskit.benchmark.preview','cluskit.pod.delivery_gate','cluskit.delivery.gate','cluskit.workspace.publish','cluskit.mcp.tool_review','cluskit.task.acceptance','cluskit.task.proposal'].includes(action)&&
+     <Button type="button" variant="ghost" size="sm" title="全屏浮窗查看与操作" onClick={()=>fail(!open())}>⤢ 全屏浮窗</Button>}
+    <Tag label={badgeLabel} tone={badgeTone}/>
+   </span>
+  </header>
 
   {action==='cluskit.action.review'&&<>
    <p>{view.brief}</p>
@@ -763,6 +775,7 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
  const [review,set]=useState<CardReview|null>(),[rev,reload]=useState(0),[notice,feedback]=useState('')
  const [pending,wait]=useState(false),locked=useRef(false)
  const [selected,choose]=useState<string[]>([])
+ const [fullscreen,setFullscreen]=useState(false)
  useLayoutEffect(()=>{
   const update:CardUpdate=r=>{if(r.cardId===cardId&&r.sessionId===sessionId&&r.action===action)reload(n=>n+1)}
   watch.add(update)
@@ -807,7 +820,12 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
  return <div className="cluskit-business-card cluskit-discovery-surface" data-cluskit-session-ui>
   <header>
    <h3>{view.title}</h3>
-   <Tag label={openReview?'待选择':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
+   <span style={{display:'inline-flex',alignItems:'center',gap:6,flex:'0 0 auto'}}>
+    <Button type="button" variant="ghost" size="sm" title="全屏浮窗查看与操作" onClick={()=>setFullscreen(true)}>
+     <IconFullscreenOutlineRegular size={12} aria-hidden/> 全屏浮窗
+    </Button>
+    <Tag label={openReview?'待选择':cardState(view)} tone={openReview?'blue':view.state==='settled'?'green':'amber'}/>
+   </span>
   </header>
   <DiscoveryTierTable rows={rows} openReview={openReview} ready={ready} pending={pending} selected={selected} onSelect={choose}
    onInspect={()=>{if(!openLedger(sessionId))open(source)}} deferReceipt={receiptObj.defer===true} receiptMode={Boolean(view.facts.receipt)}/>
@@ -822,6 +840,19 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
    {openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
     <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>void submit(v)}>{verbs[v]}</Button>)}
   </footer>
+  <Modal open={fullscreen} title={view.title} closeLabel="关闭" className="cluskit-business-modal cluskit-wide-modal" contentClassName="cluskit-business-modal-content" onClose={()=>setFullscreen(false)}>
+   <div className="cluskit-discovery-surface">
+    <DiscoveryTierTable rows={rows} openReview={openReview} ready={ready} pending={pending} selected={selected} onSelect={choose}
+     onInspect={()=>{setFullscreen(false);if(!openLedger(sessionId))open(source)}} deferReceipt={receiptObj.defer===true} receiptMode={Boolean(view.facts.receipt)}/>
+    {openReview&&<p className="cluskit-discovery-hint">按「主板 SN → 主板 UUID → 首物理以太网永久 MAC」三梯队逐级判定唯一标识；满足任一梯队即可直接纳管进入「待调试」。</p>}
+    <footer aria-busy={pending}>
+     {openReview&&<span>已选 {selected.length} 台</span>}
+     <Button type="button" variant="outline" onClick={()=>setFullscreen(false)}>关闭</Button>
+     {openReview&&['defer','admit_selected'].filter(v=>view.actions.includes(v)).map(v=>
+      <Button key={v} type="button" variant={v==='defer'?'outline':'primary'} disabled={pending||!can(v)} onClick={()=>{setFullscreen(false);void submit(v)}}>{verbs[v]}</Button>)}
+    </footer>
+   </div>
+  </Modal>
  </div>
 }
 

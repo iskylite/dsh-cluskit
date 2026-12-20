@@ -32,6 +32,8 @@ import {HealthMonitor,type HealthUri} from './health-monitor.tsx'
 import {ServingPlan,type ServingUri} from './serving-plan.tsx'
 import {IncidentWorkOrder} from './incident-work-order.tsx'
 import {IncidentInvestigation,type IncidentDetail,type InvestigationTarget} from './incident-investigation.tsx'
+import {DiscoveryBody} from './domain-bodies/DiscoveryBody.tsx'
+import './task-detail/task-detail.css'
 export type DockKind='cluskit-matter-detail'|'cluskit-asset-topology'|'cluskit-perf-chart'|'cluskit-bench-revise'|'cluskit-trace-detail'|'cluskit-resource-ledger'|'cluskit-worker-projection'|'cluskit-skill-eval'
 // V2 right-side tabs: exactly five pure categories are registered.
 export const dockKinds={
@@ -651,7 +653,7 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
 function TaskRuntimeSection({b,o,refresh,current,runtimeCall}:{b:DockBase;o:DockOverview;refresh:()=>void;current:{updatedAt?:number}|undefined;runtimeCall:RuntimeCall}){
  void refresh
  if(!b.assistantStore)return null
- return <RuntimeTaskPanel compactFocus key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
+ return <RuntimeTaskPanel compactFocus dispatchedPrompt={o.dispatchedPrompt} key={b.target.sessionId+':'+b.target.taskId} sessionId={b.target.sessionId} taskId={b.target.taskId} store={b.assistantStore} call={runtimeCall}
   progress={view=>view.task.taskId===o.task.id&&b.visible&&<OpsDisclosure title="任务进程">
    <p className="cluskit-dock-summary">当前任务 · 最近在前</p>
    <TaskProgress b={b} view={view} version={JSON.stringify([o.recoveryGeneration,view.task.revision,view.task.controlRevision,view.task.status,current?.updatedAt])}/>
@@ -1894,27 +1896,31 @@ export function DockMatterPage({b}:{b:DockBase}){
 
   {/* ③ 领域核心业务结果 */}
   {domain==='discovery'&&<>
-   {!o.onceResult&&!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
-    <div className="cluskit-kpi-row">
-     <div><span>可直接纳管</span><strong>{pending.pendingCount} 台</strong></div>
-     <div><span>身份冲突</span><strong>{pending.conflictCount} 台</strong></div>
-     <div><span>待处理合计</span><strong>{pending.pendingCount+pending.conflictCount} 台</strong></div>
-    </div>
-    <div className="cluskit-dock-actions">
-     <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-asset-topology')}>逐台核对与拓扑 ›</Button>
-     <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
-    </div>
-   </Box>}
-   {o.onceResult&&<Box title="资产发现与纳管结果">
-    <div className="cluskit-kpi-row">
-     <div><span>发现设备</span><strong>{o.onceResult.total} 台</strong></div>
-     <div><span>已纳管</span><strong>{o.onceResult.admitted} 台</strong></div>
-     <div><span>暂缓</span><strong>{o.onceResult.deferred} 台</strong></div>
-    </div>
-    <div className="cluskit-dock-actions">
-     <Button variant="primary" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
-    </div>
-   </Box>}
+   {o.discoveryCandidates&&o.discoveryCandidates.length>0
+    ?<DiscoveryBody candidates={o.discoveryCandidates} completed={discoveryStage2Done} onOpenNode={()=>current.open('cluskit-resource-ledger')}/>
+    :<>
+     {!o.onceResult&&!o.discovery&&pending?.kind==='admission'&&<Box title="候选设备核验与纳管摘要" aside={<Tag label={`批次 ${compactRef(pending.batchId)}`} tone="blue"/>}>
+      <div className="cluskit-kpi-row">
+       <div><span>可直接纳管</span><strong>{pending.pendingCount} 台</strong></div>
+       <div><span>身份冲突</span><strong>{pending.conflictCount} 台</strong></div>
+       <div><span>待处理合计</span><strong>{pending.pendingCount+pending.conflictCount} 台</strong></div>
+      </div>
+      <div className="cluskit-dock-actions">
+       <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-asset-topology')}>逐台核对与拓扑 ›</Button>
+       <Button variant="outline" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
+      </div>
+     </Box>}
+     {o.onceResult&&<Box title="资产发现与纳管结果">
+      <div className="cluskit-kpi-row">
+       <div><span>发现设备</span><strong>{o.onceResult.total} 台</strong></div>
+       <div><span>已纳管</span><strong>{o.onceResult.admitted} 台</strong></div>
+       <div><span>暂缓</span><strong>{o.onceResult.deferred} 台</strong></div>
+      </div>
+      <div className="cluskit-dock-actions">
+       <Button variant="primary" size="sm" onClick={()=>current.open('cluskit-resource-ledger')}>在统一资源台账查看 ›</Button>
+      </div>
+     </Box>}
+    </>}
    {o.discovery&&o.discovery.state!=='blocked'&&<Box title="发现计划执行摘要">
     <p>{o.discovery.name} · 第 {o.discovery.revision} 版</p>
     {'counts' in o.discovery&&<div className="cluskit-kpi-row">

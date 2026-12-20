@@ -57,7 +57,11 @@ export interface DockInspection {
  nodes:DockInspectionNode[]
 }
 export interface DockDiscoveryDraft {needsScope:boolean;targets:string[];summary:string}
-export interface DockOverview {onceResult?:import('./dock-discovery.ts').OnceResult;discoveryDraft?:DockDiscoveryDraft;task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
+export interface DockDiscoveryCandidate {
+ id:string;name:string;ip:string;sn?:string;mac?:string;bmcIp?:string;pod?:string
+ status:'ready'|'manual'|'conflict'|'existing'
+}
+export interface DockOverview {onceResult?:import('./dock-discovery.ts').OnceResult;discoveryDraft?:DockDiscoveryDraft;dispatchedPrompt?:string;discoveryCandidates?:DockDiscoveryCandidate[];task:DockTask;displayState?:TaskDisplayState;execution?:DockExecution;inspection?:DockInspection;discovery?:DockDiscovery;asset?:DockAsset;incident?:DockIncident;benchmark?:DockBenchmark;delivery?:DockDelivery;hasExternalOperations?:boolean;recoveryGeneration:number}
 export type ReceiptPreviewRef={acceptanceId:string;bindingRevision:number;generation:number;sha256:string}&(
  {kind:'artifact';publicationId:string;artifactId:string}|{kind:'report';reportId:string;runId:string})
 export interface DockReceipt {reconcileRef?:import('@cluskit/plugin-rsi-eval').PublicationCheck;previewRef?:ReceiptPreviewRef;id:string;kind:'external_review'|'effect'|'acceptance'|'publication'|'measurement'|'physical_hold';label:string;status:string;at:number;sha256?:string;path?:string;objectRef?:string;operationId?:string}

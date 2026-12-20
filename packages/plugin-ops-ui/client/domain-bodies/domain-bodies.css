@@ -73,8 +73,16 @@
 .ck-db-cell-main {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 2px;
   min-inline-size: 0;
+}
+.ck-db-link {
+  justify-content: flex-start;
+  padding-inline: 0;
+  height: auto;
+  min-height: 0;
+  font-weight: 600;
 }
 .ck-db-inline-tags {
   display: flex;
