@@ -727,10 +727,29 @@ export class OpsUiRemote extends TypertRemoteService{
   const scrub=(v:unknown):string=>redact(v,8000)
   const scrubShort=(v:unknown):string=>redact(v,1200)
   const persistedSubagents=(()=>{if(!focusTaskId)return [];try{return readPersistedSubagents(db,focusTaskId)}catch{return []}})()
+  const emitSummary=(sid:string,saved:Awaited<ReturnType<NonNullable<typeof this.ctx.sessionQuery>['readSession']>>,fallbackOrigin:'side'|'subagent')=>{
+   const emit=(this.ctx as {emit?:(event:string,...args:unknown[])=>void}).emit
+   if(typeof emit!=='function')return
+   const lastEvent=saved.events.at(-1)
+   const liveAgent=this.ctx.agents?.get(SessionId(sid))
+   const updatedAt=Number((typeof lastEvent?.time==='number'?lastEvent.time:undefined)??saved.session.createdAt??0)
+   emit.call(this.ctx,'api-session/added',{
+    sessionId:SessionId(sid),
+    updatedAt,
+    agentAvailable:Boolean(liveAgent),
+    formatStatus:'current' as const,
+    running:liveAgent?.status==='running',
+    blank:saved.events.length===0,
+    origin:saved.session.origin??fallbackOrigin,
+    ...(saved.session.cwd?{cwd:saved.session.cwd}:{}),
+    ...(saved.session.parentSession?{parentSessionId:saved.session.parentSession}:{}),
+   })
+  }
   const sessionEvents:{kind:'thinking'|'tool_call'|'tool_result'|'subagent'|'report'|'message';title:string;detail:string;status?:string;callId?:string;at:number}[]=[]
   if(snapshot?.execSid&&this.ctx.sessionQuery){
    try{
     const saved=await this.ctx.sessionQuery.readSession(SessionId(snapshot.execSid))
+    emitSummary(snapshot.execSid,saved,'side')
     const callNames=new Map<string,string>()
     const extractResultText=(content:unknown):string=>{
      if(typeof content==='string')return content
@@ -793,6 +812,15 @@ export class OpsUiRemote extends TypertRemoteService{
      tool:String(call.tool??''),targets:scrub(String(call.targets??'')),duration:String(call.duration??''),result:scrub(String(call.result??'')),
     })),
    }))
+  if(this.ctx.sessionQuery){
+   for(const sub of subagents){
+    if(!sub.childSessionId)continue
+    try{
+     const saved=await this.ctx.sessionQuery.readSession(SessionId(sub.childSessionId))
+     emitSummary(sub.childSessionId,saved,'subagent')
+    }catch{/* Persisted subagent session may already be pruned or still initializing. */}
+   }
+  }
   const taskRev=Number(snapshot?.task?.revision??1)
   const taskCtrlRev=Number(snapshot?.task?.control_revision??1)
   const bindingRev=Number(snapshot?.bindingRevision??1)

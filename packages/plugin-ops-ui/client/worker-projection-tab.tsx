@@ -15,6 +15,7 @@ import type {TaskDisplayState,TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {DockBase,DockKind} from './dock-pages.tsx'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
+import {waitForProjection} from './model.ts'
 import {flowStatusZh,nodeStatusZh,taskStatusZh} from './plain-labels.ts'
 
 export interface WorkerProjectionSubagent {
@@ -213,17 +214,27 @@ function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|
  const [state,setState]=useState<'idle'|'loading'|'ready'|'error'>('idle')
  useEffect(()=>{
   if(!sessions||!sessionId){setRef(null);setState('idle');return}
+  const id=sessionId as SessionId
   const controller=new AbortController()
   let next:SessionReference|null=null
   let cancelled=false
   setState('loading')
-  try{
-   next=sessions.retain(sessionId as SessionId,{source:'cluskitWorker',facets:{conversation:true},signal:controller.signal})
-   setRef(next)
-   void next.ready.then(()=>{if(!cancelled)setState('ready')},()=>{if(!cancelled)setState('error')})
-  }catch{
-   setRef(null);setState('error')
-  }
+  void (async()=>{
+   try{
+    if(sessions.list.getSnapshot().byId[id]===undefined){
+     await waitForProjection([sessions.list],()=>sessions.list.getSnapshot().byId[id]!==undefined,controller.signal,2500,'worker_session_unavailable')
+    }
+    if(cancelled)return
+    next=sessions.retain(id,{source:'cluskitWorker',facets:{conversation:true},signal:controller.signal})
+    setRef(next)
+    await next.ready
+    if(!cancelled)setState('ready')
+   }catch{
+    next?.release()
+    next=null
+    if(!cancelled){setRef(null);setState('error')}
+   }
+  })()
   return()=>{cancelled=true;controller.abort();next?.release();setRef(null)}
  },[sessions,sessionId,refreshTick])
  return {ref,state}

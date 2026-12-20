@@ -371,7 +371,6 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     const {progress,...receipt}=runtime.applyResult(result.resultId)
     if(normalized.kind!=='progress'){
      item.terminalReport=true
-     if(receipt.state!=='stale')queueMicrotask(()=>{try{item.handle?.agent.cancel({kind:'user'},{keepInbox:true})}catch{}})
     }
    if(normalized.kind==='ready'&&receipt.state==='completed'){
     try{
