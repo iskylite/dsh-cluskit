@@ -18,6 +18,7 @@ function open(h=temp()){
   cleanup.push(close)
   const db=handle.db;return {h,db,t:new TaskControl(db),close,path:join(h,'cluskit','ops.db')}
 }
+const seedPolicy=(db:ReturnType<typeof open>['db'])=>db.writeTx(d=>d.prepare("INSERT INTO model_routing_policies(policy_id,display_name,mode,router_model_ref,worker_model_ref,is_active_assistant,revision,updated_at) VALUES('policy','test','single_model','fixture/model','fixture/model',1,1,1)").run())
 afterEach(()=>{for(const fn of cleanup.splice(0).reverse())fn();for(const h of temps.splice(0))rmSync(h,{force:true,recursive:true})})
 const insert="INSERT INTO tasks(id,session_id,task_kind,title,status,status_reason,created_at,updated_at) VALUES(?,'s','general','task','active',?,1,1)"
 const count=(d:Sql)=>d.prepare('SELECT count(*) AS n FROM tasks').get()!.n
@@ -602,13 +603,14 @@ describe('G1: SQLite transaction, database trigger and recovery boundaries',()=>
    if(original)expect(readFileSync(file).equals(original)).toBe(true)
  })
  it('refuses a second live host owner without disturbing first host or task',()=>{
-   const s=open(),id=s.t.createTask('s','task');s.t.bindTurn(id,1,1);s.t.admit('s',1,()=>{})
+   const s=open(),id=s.t.createTask('s','task');seedPolicy(s.db);s.t.bindTurn(id,1,1);s.t.admit('s',1,()=>{})
    expect(()=>open(s.h)).toThrow(/locked/);expect(s.t.check('s',1)).toBe(true)
  })
 })
 describe('G1: target-specific control wins over incoming facts',()=>{
  it('queues paused followups without a new Turn; forbids a stale resume, stale replay and cross-target id reuse',()=>{
    const {db,t}=open(),id=t.createTask('s','A'),other=t.createTask('s','B'),cancel=vi.fn(()=>{expect(db.readTx(d=>d.prepare('SELECT control_intent FROM tasks WHERE id=?').get(id)?.control_intent)).toBe('pause')})
+   seedPolicy(db)
    t.bindTurn(id,1,1);expect(t.admit('s',1,cancel)).toEqual([])
    t.control(other,'pause',1,'other');expect(cancel).not.toHaveBeenCalled()
    t.control(id,'pause',1,'later');expect(cancel).toHaveBeenCalledOnce()

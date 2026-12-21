@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect,it} from 'vitest'
 import {OpsDatabase} from '../packages/plugin-ops-store/src/db.ts'
+import {defaultCpuConcurrency,DEFAULT_WORKER_SESSION_REUSE_SEC} from '../packages/plugin-ops-store/src/task-runs.ts'
 const directory=new URL('../packages/plugin-ops-store/migrations/',import.meta.url),sql=readFileSync(new URL('025_serving_domain.sql',directory),'utf8')
 function tableRows(d:DatabaseSync,table:string){
  const ddl=String(d.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?").get(table)!.sql)
@@ -14,6 +15,24 @@ function tableRows(d:DatabaseSync,table:string){
  return drop.length?data.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!drop.includes(key)))):data
 }
 function rows(d:DatabaseSync){return Object.fromEntries(d.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>[String(r.name),tableRows(d,String(r.name))]))}
+function assertPreserved(d:DatabaseSync,before:Record<string,Record<string,unknown>[]>,maxVersion:number,dropActionPlanCols:readonly string[]=[]){
+ const cpu=defaultCpuConcurrency()
+ for(const [table,expected] of Object.entries(before)){
+  const actual=tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=maxVersion)
+  if(table==='runtime_limits'){
+   // v53 upgrades untouched default concurrency limits (2,3) to host CPU cores,
+   // and v56 adds worker_session_reuse_sec with default 1800s.
+   expect(actual,table).toEqual(expected.map(row=>row.revision===1&&row.model_slots===2&&row.max_resident===3
+    ?{...row,model_slots:cpu,max_resident:cpu,worker_session_reuse_sec:DEFAULT_WORKER_SESSION_REUSE_SEC}
+    :{...row,worker_session_reuse_sec:DEFAULT_WORKER_SESSION_REUSE_SEC}))
+   continue
+  }
+  const normalized=table==='action_plans'&&dropActionPlanCols.length
+   ?actual.map(row=>Object.fromEntries(Object.entries(row).filter(([key])=>!dropActionPlanCols.includes(key))))
+   :actual
+  expect(normalized,table).toEqual(expected)
+ }
+}
 function fixture(version=24){const root=mkdtempSync(join(tmpdir(),'serving25-migration-')),file=join(root,'ops.db'),d=new DatabaseSync(file);d.exec('PRAGMA foreign_keys=ON')
  for(const name of readdirSync(directory).filter(n=>/^\d{3}_.*\.sql$/.test(n)&&Number(n.slice(0,3))<=version).sort()){d.exec(readFileSync(new URL(name,directory),'utf8'));d.prepare('INSERT INTO schema_migrations VALUES(?,1,?)').run(Number(name.slice(0,3)),name)}
  // Historical rows only: migration cannot manufacture a current signal/rule.
@@ -29,7 +48,7 @@ function fixture(version=24){const root=mkdtempSync(join(tmpdir(),'serving25-mig
 }
 it('upgrades a nonempty schema24 preserving exact old rows/rowids and no synthetic episode, rule or source',()=>{
  const f=fixture();try{const before=rows(f.d);f.d.close();const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
-  const d=new DatabaseSync(f.file);try{for(const [table,expected] of Object.entries(before))expect(tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=24).map(row=>table==='action_plans'?Object.fromEntries(Object.entries(row).filter(([key])=>!['serving_plan_id','configuration_plan_id'].includes(key))):row),table).toEqual(expected)
+  const d=new DatabaseSync(f.file);try{assertPreserved(d,before,24,['serving_plan_id','configuration_plan_id'])
    for(const table of ['serving_plans','serving_steps','serving_observations','serving_verifications','serving_action_steps'])expect(d.prepare('SELECT count(*) n FROM '+table).get()!.n).toBe(0)
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
    expect(()=>d.exec("UPDATE action_plans SET serving_plan_id='fake',head_revision=1 WHERE plan_id='old-action-plan'")).toThrow()
@@ -51,7 +70,7 @@ it('upgrades nonempty schema25 in place without inventing configuration evidence
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [table,expected] of Object.entries(before))expect(tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=25).map(row=>table==='action_plans'?Object.fromEntries(Object.entries(row).filter(([key])=>key!=='configuration_plan_id')):row),table).toEqual(expected)
+   assertPreserved(d,before,25,['configuration_plan_id'])
    for(const table of ['configuration_baselines','configuration_assessments'])expect(tableRows(d,table)).toEqual([])
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   }finally{d.close()}
@@ -66,7 +85,7 @@ it('upgrades nonempty schema26 without altering saved configuration draft rows o
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [table,expected] of Object.entries(before))expect(tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=26).map(row=>table==='action_plans'?Object.fromEntries(Object.entries(row).filter(([key])=>key!=='configuration_plan_id')):row),table).toEqual(expected)
+   assertPreserved(d,before,26,['configuration_plan_id'])
    expect(tableRows(d,'configuration_change_reads')).toEqual([])
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   }finally{d.close()}
@@ -83,7 +102,7 @@ it('upgrades nonempty schema27 preserving a real drain row and creates no postch
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [table,expected] of Object.entries(before))expect(tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=27).map(row=>table==='action_plans'?Object.fromEntries(Object.entries(row).filter(([key])=>key!=='configuration_plan_id')):row),table).toEqual(expected)
+   assertPreserved(d,before,27,['configuration_plan_id'])
    expect(tableRows(d,'configuration_postchecks')).toEqual([])
    expect(()=>d.prepare('INSERT INTO configuration_postchecks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
     'fake','config-draft','missing-op','missing-exit','old-node','old-physical',1,'r1','r2','sha',10,11,'{}')).toThrow('configuration_postcheck_original_unproved')
@@ -99,8 +118,7 @@ it('upgrades nonempty schema28 preserving existing ActionPlan rowids and all old
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [table,expected] of Object.entries(before))expect(tableRows(d,table).filter(row=>table!=='schema_migrations'||Number(row.version)<=28)
-    .map(row=>table==='action_plans'?Object.fromEntries(Object.entries(row).filter(([k])=>k!=='configuration_plan_id')):row),table).toEqual(expected)
+   assertPreserved(d,before,28,['configuration_plan_id'])
    expect(tableRows(d,'configuration_plans')).toEqual([])
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   }finally{d.close()}
@@ -116,7 +134,7 @@ it('upgrades a nonempty schema29 without altering existing rows or minting close
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [name,expected] of Object.entries(before))expect(tableRows(d,name).filter(row=>name!=='schema_migrations'||Number(row.version)<=29),name).toEqual(expected)
+   assertPreserved(d,before,29)
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
    expect(d.prepare('SELECT count(*) n FROM incident_commands').get()?.n).toBe(0)
   }finally{d.close()}
@@ -131,7 +149,7 @@ it('upgrades nonempty schema30 while preserving every recovery receipt and not i
   const upgraded=new OpsDatabase(f.file,false,true);expect(upgraded.schemaVersion()).toBe(latestSchemaVersion);upgraded.close()
   const d=new DatabaseSync(f.file)
   try{
-   for(const [name,expected] of Object.entries(before))expect(tableRows(d,name).filter(row=>name!=='schema_migrations'||Number(row.version)<=30),name).toEqual(expected)
+   assertPreserved(d,before,30)
    expect(d.prepare('PRAGMA foreign_key_check').all()).toEqual([])
    expect(d.prepare("SELECT count(*) n FROM serving_owner_receipts WHERE kind LIKE 'incident_recovery_probe_%'").get()?.n).toBe(0)
   }finally{d.close()}
