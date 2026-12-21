@@ -276,6 +276,36 @@ describe('Module 4: Assistant message footer hover CSS rule',()=>{
   expect(css).toContain('.cluskit-bubble-row:focus-within .cluskit-bubble-actions')
   expect(css).toContain('.cluskit-bubble-actions:has([data-active])')
  })
+
+ it('matches prefixed cluskit.conversation.chat.assistant-actions in withCardTail and renders QuoteActionButton + LocalRsiActions',()=>{
+  const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/biz-cards.tsx'),'utf8')
+  expect(src).toContain("key==='conversation.chat.assistant-actions'||key==='cluskit.conversation.chat.assistant-actions'")
+  expect(src).toContain('<QuoteActionButton messageId={owner.messageId} excerpt={cardExcerpt}/>')
+  expect(src).toContain('<LocalRsiActions messageId={owner.messageId} text={cleanText}/>')
+ })
+
+ it('uses icon-only buttons with Tooltip and aria-label for assistant bubble actions',()=>{
+  const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/assistant-bubbles.tsx'),'utf8')
+  const css=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/assistant-bubbles.css'),'utf8')
+  expect(src).toContain('export function QuoteActionButton')
+  expect(src).toContain('function ReplyQuoteIcon()')
+  expect(src).toContain('M2 7l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.3L2 7z')
+  expect(src).toContain('icon={<ReplyQuoteIcon/>}')
+  expect(src).not.toContain('icon={quoted?<IconCheckOutlineRegular size={14}/>:<IconQuoteOutlineRegular size={14}/>}')
+  expect(src).toContain('aria-label={quoted?\'已引用\':\'引用回复\'}')
+  expect(src).toContain('aria-label={current?.rating===\'correction\'?\'已标记纠正\':\'标记为纠正\'}')
+  expect(src).toContain('aria-label="Worker 投影"')
+  expect(src).toContain('aria-label="资源台账"')
+  expect(src).not.toContain('}>引用回复</Button>')
+  expect(src).not.toContain('>\n    赞\n')
+  expect(src).not.toContain('>\n    踩\n')
+  expect(src).not.toContain('>\n   {current?.rating===\'correction\'?\'已标记纠正\':\'标记为纠正\'}\n')
+  expect(src).not.toContain('>Worker 投影</Button>')
+  expect(src).not.toContain('>资源台账</Button>')
+  expect(css).toContain('.cluskit-bubble-action-btn {')
+  expect(css).toContain('width: 24px;')
+  expect(css).toContain('border: 0;')
+ })
 })
 
 describe('Module 1 follow-up: terminalReport race & main-chat approval convergence',()=>{

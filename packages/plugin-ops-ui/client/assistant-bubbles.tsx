@@ -5,7 +5,7 @@ import type {RuntimeQuestion,TaskFlowView} from '@cluskit/plugin-ops-store'
 import {
  Button,DiffBlock,type DiffBlockLabels,Modal,Tag,Toast,Tooltip,
  IconCheckOutlineRegular,IconChevronRightOutlineRegular,IconCopyOutlineRegular,IconDatabaseOutlineRegular,IconDislikeFillRegular,IconDislikeOutlineRegular,
- IconEditOutlineRegular,IconEyeOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconQuoteOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,
+ IconEditOutlineRegular,IconEyeOutlineRegular,IconLikeFillRegular,IconLikeOutlineRegular,IconRefreshOutlineRegular,IconTerminalOutlineRegular,
  IconTreeCornerRegular,IconWarningOutlineRegular,useClipboardCopy,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
@@ -214,9 +214,48 @@ function Copy({text}:{text:string}){
  const {copied,onCopy}=useClipboardCopy(text)
  return <Tooltip label={copied?'已复制':'复制'} side="bottom" portal>
   <Button size="sm" variant="ghost" aria-label={copied?'已复制':'复制'} className="cluskit-bubble-action-btn"
-   icon={copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>} onClick={onCopy}>
-   {copied?'已复制':'复制'}
-  </Button>
+   icon={copied?<IconCheckOutlineRegular size={14}/>:<IconCopyOutlineRegular size={14}/>} onClick={onCopy}/>
+ </Tooltip>
+}
+
+function ReplyQuoteIcon(){
+ return <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+  <path d="M2 7l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.3L2 7z" fill="currentColor"/>
+ </svg>
+}
+
+export function QuoteActionButton({messageId,sessionId,excerpt,questionId,taskId,inherited}:{
+ messageId:string;sessionId?:string;excerpt:string;questionId?:string;taskId?:string;
+ inherited?:Parameters<typeof quoteAssistantReply>[1] extends infer T?Partial<Omit<T,'quoteMessageId'|'quoteExcerpt'|'quoteTier'>>:never
+}){
+ const feedbackCtx=useContext(FeedbackContext)
+ const resolvedSessionId=sessionId??feedbackCtx?.sessionId
+ const [quoted,setQuoted]=useState(false)
+ useEffect(()=>{
+  const onQuote=(event:Event)=>{
+   const detail=(event as CustomEvent<{quote?:{quoteMessageId?:string}}>).detail
+   if(detail?.quote)setQuoted(detail.quote.quoteMessageId===messageId)
+  }
+  const clear=()=>setQuoted(false)
+  window.addEventListener('cluskit-ui:quote-reply',onQuote)
+  window.addEventListener('cluskit-ui:quote-cleared',clear)
+  window.addEventListener('cluskit-ui:quote-sent',clear)
+  return ()=>{window.removeEventListener('cluskit-ui:quote-reply',onQuote);window.removeEventListener('cluskit-ui:quote-cleared',clear);window.removeEventListener('cluskit-ui:quote-sent',clear)}
+ },[messageId])
+ if(!resolvedSessionId)return null
+ return <Tooltip label={quoted?'已引用':'引用回复'} side="bottom" portal>
+  <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-quote-btn"
+   data-testid="cluskit-quote-reply-btn" data-active={quoted||undefined}
+   aria-label={quoted?'已引用':'引用回复'}
+   icon={<ReplyQuoteIcon/>}
+   onClick={()=>{setQuoted(true);quoteAssistantReply(resolvedSessionId,{
+    ...inherited,
+    quoteMessageId:messageId,
+    quoteExcerpt:excerpt.slice(0,120),
+    quoteTier:questionId?1:2,
+    ...questionId?{questionId}:{},
+    ...taskId?{taskId}:{},
+   })}}/>
  </Tooltip>
 }
 
@@ -255,24 +294,21 @@ export function LocalRsiActions({messageId,text}:{messageId:string;text:string})
    <Button size="sm" variant="ghost" aria-label="赞" aria-pressed={current?.rating==='up'}
     className="cluskit-bubble-action-btn" data-active={current?.rating==='up'||undefined}
     icon={current?.rating==='up'?<IconLikeFillRegular size={14}/>:<IconLikeOutlineRegular size={14}/>}
-    onClick={()=>void ctx.submit({messageId,rating:current?.rating==='up'?'clear':'up',excerpt})}>
-    赞
-   </Button>
+    onClick={()=>void ctx.submit({messageId,rating:current?.rating==='up'?'clear':'up',excerpt})}/>
   </Tooltip>
   <Tooltip label="踩（记为需改进示例）" side="bottom" portal>
    <Button size="sm" variant="ghost" aria-label="踩" aria-pressed={current?.rating==='down'}
     className="cluskit-bubble-action-btn" data-active={current?.rating==='down'||undefined}
     icon={current?.rating==='down'?<IconDislikeFillRegular size={14}/>:<IconDislikeOutlineRegular size={14}/>}
-    onClick={()=>open('down')}>
-    踩
-   </Button>
+    onClick={()=>open('down')}/>
   </Tooltip>
   <span className="cluskit-bubble-sep" aria-hidden/>
-  <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
-   icon={current?.rating==='correction'?<IconCheckOutlineRegular size={14}/>:<IconEditOutlineRegular size={14}/>}
-   onClick={()=>open('correction')}>
-   {current?.rating==='correction'?'已标记纠正':'标记为纠正'}
-  </Button>
+  <Tooltip label={current?.rating==='correction'?'已标记纠正':'标记为纠正'} side="bottom" portal>
+   <Button size="sm" variant="ghost" aria-label={current?.rating==='correction'?'已标记纠正':'标记为纠正'}
+    className="cluskit-bubble-action-btn cluskit-bubble-correct" data-active={current?.rating==='correction'||undefined}
+    icon={current?.rating==='correction'?<IconCheckOutlineRegular size={14}/>:<IconEditOutlineRegular size={14}/>}
+    onClick={()=>open('correction')}/>
+  </Tooltip>
   <Modal open={dialog!==null} title={dialog==='correction'?'标记为纠正 · 沉淀规则优化建议':'记录改进建议（仅本机保存）'}
    closeLabel="关闭" onClose={()=>{if(!saving)setDialog(null)}}>
    <div className="cluskit-rsi-dialog">
@@ -673,18 +709,6 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const origins=useReplyOrigins()
   const origin=origins?.find(x=>x.messageId===node.id)
   const delivery=useDeliveries()?.find(x=>x.root===origin?.root&&(!liveMeta?.taskId||liveMeta.taskId===x.taskId))
-  const [quoted,setQuoted]=useState(false)
-  useEffect(()=>{
-   const onQuote=(event:Event)=>{
-    const detail=(event as CustomEvent<{quote?:{quoteMessageId?:string}}>).detail
-    if(detail?.quote)setQuoted(detail.quote.quoteMessageId===node.id)
-   }
-   const clear=()=>setQuoted(false)
-   window.addEventListener('cluskit-ui:quote-reply',onQuote)
-   window.addEventListener('cluskit-ui:quote-cleared',clear)
-   window.addEventListener('cluskit-ui:quote-sent',clear)
-   return ()=>{window.removeEventListener('cluskit-ui:quote-reply',onQuote);window.removeEventListener('cluskit-ui:quote-cleared',clear);window.removeEventListener('cluskit-ui:quote-sent',clear)}
-  },[node.id])
   const questionId=delivery?.questionMessageId===node.id?delivery?.questionId:undefined
   const timelineSource=origin?.source
   const streaming=node.data.status==='running'
@@ -739,23 +763,20 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
    </div>
    {!streaming&&<div className="cluskit-bubble-actions">
     <Copy text={normalizeEscapedNewlines(block.text)}/>
-    {bubbleTaskId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
-     icon={<IconTerminalOutlineRegular size={14}/>}
-     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}>Worker 投影</Button>}
-    {delivery?.inherited?.targetRefs?.length?<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn"
-     icon={<IconDatabaseOutlineRegular size={14}/>}
-     onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId},cancelable:true}))}>资源台账</Button>:null}
-    {quoteSessionId&&<Button size="sm" variant="ghost" className="cluskit-bubble-action-btn cluskit-bubble-quote-btn" data-testid="cluskit-quote-reply-btn" data-active={quoted||undefined}
-     icon={<IconQuoteOutlineRegular size={14}/>}
-     onClick={()=>{setQuoted(true);quoteAssistantReply(quoteSessionId,{
-      ...delivery?.inherited,
-      quoteMessageId:node.id,
-      quoteExcerpt:bodyText.slice(0,120),
-      quoteTier:questionId?1:2,
-      ...questionId?{questionId}:{},
-      ...bubbleTaskId?{taskId:bubbleTaskId}:{},
-     })}}>{quoted?<><IconCheckOutlineRegular size={12}/> 已引用</>:'引用回复'}</Button>}
+    <QuoteActionButton messageId={node.id} {...(quoteSessionId?{sessionId:quoteSessionId}:{})} excerpt={bodyText}
+     {...(questionId?{questionId}:{})} {...(bubbleTaskId?{taskId:bubbleTaskId}:{})}
+     {...(delivery?.inherited?{inherited:delivery.inherited}:{})}/>
     <LocalRsiActions messageId={node.id} text={normalizeEscapedNewlines(block.text)}/>
+    {bubbleTaskId&&<Tooltip label="打开 Worker 投影" side="bottom" portal>
+     <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" aria-label="Worker 投影"
+      icon={<IconTerminalOutlineRegular size={14}/>}
+      onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-worker-projection',sessionId:liveMeta?.sessionId??delivery?.sessionId,taskId:liveMeta?.taskId??delivery?.taskId},cancelable:true}))}/>
+    </Tooltip>}
+    {delivery?.inherited?.targetRefs?.length?<Tooltip label="查看资源台账" side="bottom" portal>
+     <Button size="sm" variant="ghost" className="cluskit-bubble-action-btn" aria-label="资源台账"
+      icon={<IconDatabaseOutlineRegular size={14}/>}
+      onClick={()=>window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-resource-ledger',sessionId:liveMeta?.sessionId??delivery?.sessionId},cancelable:true}))}/>
+    </Tooltip>:null}
     {!label&&<><span className="cluskit-bubble-sep cluskit-bubble-time-sep" aria-hidden/><time>{time}</time></>}
    </div>}
    {!streaming&&activeCorrection?.rating==='correction'&&feedbackCtx&&(

@@ -17,7 +17,7 @@ import {AssetTag,Tag} from './dock-pages.tsx'
 import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
 import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx'
 import {CardReviewGate,CardReviewLocks,type CardReview,type CardRef} from './card-review.ts'
-import {LocalRsiActions} from './assistant-bubbles.tsx'
+import {LocalRsiActions,QuoteActionButton} from './assistant-bubbles.tsx'
 import {OpsMarkdown} from './ops-markdown.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import './biz-cards.css'
@@ -1084,9 +1084,13 @@ export function withCardTail<P extends object>(View:ComponentType<P>){
   const nextNode=isCard&&closing?{...node,data:{...node.data,closing:{...closing,blocks:[{kind:'text' as const,text:cleanText}]}}}:node
   const wrappedUseAccess=(cap:string)=>cap==='session/fork'?false:(typed.useAccess?.(cap)??false)
   const wrappedRenderSlot=(key:string,...args:unknown[]):ReactNode=>{
-   if(key==='conversation.chat.assistant-actions'){
+   if(key==='conversation.chat.assistant-actions'||key==='cluskit.conversation.chat.assistant-actions'){
     const owner=args[0] as {messageId?:string}|undefined
-    return owner?.messageId?<LocalRsiActions messageId={owner.messageId} text={cleanText}/>:null
+    const cardExcerpt=cleanText.trim().slice(0,120)||'交互卡片消息'
+    return owner?.messageId?<>
+     <QuoteActionButton messageId={owner.messageId} excerpt={cardExcerpt}/>
+     <LocalRsiActions messageId={owner.messageId} text={cleanText}/>
+    </>:null
    }
    return typed.renderSlot?.(key,...args)??null
   }

@@ -117,32 +117,27 @@
     <rect x="624" y="377" width="102" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
     <text x="675" y="393" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#1D4ED8">右栏查看全部 ›</text>
 
-    <!-- Unified Assistant Reply Action Bar (All Icon + Text Buttons) (y=414) -->
+    <!-- Unified Assistant Reply Action Bar (Icon-only Buttons) (y=414) -->
     <g transform="translate(66, 414)">
-      <!-- Copy (Icon + Text) -->
-      <rect x="0" y="0" width="52" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <rect x="7" y="7" width="7" height="8" rx="1.1" fill="none" stroke="#64748B" stroke-width="1.2"/>
-      <path d="M9.5 5h6v8" fill="none" stroke="#64748B" stroke-width="1.2"/>
-      <text x="22" y="15" class="sans" font-size="10.5" fill="#475569">复制</text>
-      <!-- Quote Reply (Icon + Text, Highlighted) -->
-      <rect x="58" y="0" width="74" height="22" rx="5" fill="#EEF4FF" stroke="#93C5FD"/>
-      <path d="M65 11l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.3L65 11z" fill="#1D4ED8"/>
-      <text x="80" y="15" class="sans" font-size="10.5" font-weight="600" fill="#1D4ED8">引用回复</text>
-      <!-- Like (Icon + Text) -->
-      <rect x="138" y="0" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <path d="M145 10.5h2v5h-2zm2.5 0l2-3.5a1 1 0 0 1 1.7.7v2.3h2.2a1 1 0 0 1 1 1.2l-.7 3.3a1 1 0 0 1-1 .8h-5.2" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linejoin="round"/>
-      <text x="160" y="15" class="sans" font-size="10.5" fill="#475569">赞</text>
-      <!-- Dislike (Icon + Text) -->
-      <rect x="186" y="0" width="42" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <path d="M193 6.5h2v5h-2zm2.5 5l2 3.5a1 1 0 0 0 1.7-.7V12h2.2a1 1 0 0 0 1-1.2l-.7-3.3a1 1 0 0 0-1-.8h-5.2" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linejoin="round"/>
-      <text x="208" y="15" class="sans" font-size="10.5" fill="#475569">踩</text>
-      <line x1="236" y1="5" x2="236" y2="17" stroke="#E2E8F0" stroke-width="1"/>
-      <!-- Mark as Correction (Icon + Text) -->
-      <rect x="244" y="0" width="84" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <path d="M251 15l.7-2.6 5.2-5.2 2 2-5.2 5.2-2.7.6z" fill="none" stroke="#2563EB" stroke-width="1.1" stroke-linejoin="round"/>
-      <text x="265" y="15" class="sans" font-size="10.5" font-weight="500" fill="#2563EB">标记为纠正</text>
-      <line x1="336" y1="5" x2="336" y2="17" stroke="#E2E8F0" stroke-width="1"/>
-      <text x="345" y="15" class="sans" font-size="10.5" fill="#94A3B8">09:12 · 全员统一图标+文本按钮</text>
+      <!-- Copy -->
+      <rect x="0" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <rect x="7" y="9" width="7.5" height="8.5" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.25"/>
+      <path d="M9.8 6.5h6.5v8.5" fill="none" stroke="#64748B" stroke-width="1.25" stroke-linecap="round"/>
+      <!-- Quote Reply (Blue Accent) -->
+      <rect x="28" y="0" width="24" height="24" rx="6" fill="#EEF4FF"/>
+      <path d="M35 12l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.3L35 12z" fill="#2563EB"/>
+      <!-- Like -->
+      <rect x="56" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <path d="M63 11.5h2v5h-2zm2.5 0l2-3.5a1 1 0 0 1 1.7.7v2.3h2.2a1 1 0 0 1 1 1.2l-.7 3.3a1 1 0 0 1-1 .8h-5.2" fill="none" stroke="#64748B" stroke-width="1.15" stroke-linejoin="round"/>
+      <!-- Dislike -->
+      <rect x="84" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <path d="M91 7.5h2v5h-2zm2.5 5l2 3.5a1 1 0 0 0 1.7-.7V13h2.2a1 1 0 0 0 1-1.2l-.7-3.3a1 1 0 0 0-1-.8h-5.2" fill="none" stroke="#64748B" stroke-width="1.15" stroke-linejoin="round"/>
+      <line x1="115" y1="6" x2="115" y2="18" stroke="#E2E8F0" stroke-width="1"/>
+      <!-- Mark as Correction -->
+      <rect x="122" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <path d="M129 16.5l.7-2.6 5.2-5.2 2 2-5.2 5.2-2.7.6z" fill="none" stroke="#2563EB" stroke-width="1.15" stroke-linejoin="round"/>
+      <line x1="153" y1="6" x2="153" y2="18" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="162" y="16" class="sans" font-size="10.5" fill="#94A3B8">09:12 · 统一纯图标操作栏（悬停显示 Tooltip）</text>
     </g>
 
     <!-- User Bubble 2 + Single-Line Footer (Time + Copy + State) -->
@@ -205,16 +200,16 @@
     <rect x="644" y="708" width="82" height="26" rx="6" fill="#0F1115"/>
     <text x="685" y="725" text-anchor="middle" class="sans" font-size="11.5" font-weight="500" fill="#FFFFFF">任务详情 ›</text>
 
-    <!-- Action Bar below Bubble 2 -->
+    <!-- Action Bar below Bubble 2 (Icon-only Buttons) -->
     <g transform="translate(66, 756)">
-      <rect x="0" y="0" width="52" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <rect x="7" y="7" width="7" height="8" rx="1.1" fill="none" stroke="#64748B" stroke-width="1.2"/>
-      <path d="M9.5 5h6v8" fill="none" stroke="#64748B" stroke-width="1.2"/>
-      <text x="22" y="15" class="sans" font-size="10.5" fill="#475569">复制</text>
-      <rect x="58" y="0" width="74" height="22" rx="5" fill="#FFFFFF" stroke="#E5E7EB"/>
-      <path d="M65 11l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.2L65 11z" fill="#64748B"/>
-      <text x="80" y="15" class="sans" font-size="10.5" fill="#475569">引用回复</text>
-      <text x="142" y="15" class="sans" font-size="10.5" fill="#94A3B8">09:15 · 右上角灵动岛已承载任务清单，Composer 上方不再叠任务条</text>
+      <!-- Copy -->
+      <rect x="0" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <rect x="7" y="9" width="7.5" height="8.5" rx="1.2" fill="none" stroke="#64748B" stroke-width="1.25"/>
+      <path d="M9.8 6.5h6.5v8.5" fill="none" stroke="#64748B" stroke-width="1.25" stroke-linecap="round"/>
+      <!-- Quote Reply -->
+      <rect x="28" y="0" width="24" height="24" rx="6" fill="transparent"/>
+      <path d="M35 12l4-3.5v2.2c3.2 0 5 1.3 6 4-1.3-1.2-3-1.7-6-1.7v2.2L35 12z" fill="#64748B"/>
+      <text x="62" y="16" class="sans" font-size="10.5" fill="#94A3B8">09:15 · 右上角灵动岛已承载任务清单，Composer 上方不再叠任务条</text>
     </g>
 
     <!-- EXACT REAL DSH COMPOSER — MOVED DOWN TO BOTTOM (NO TodoPanel above, NO empty bottom dock gap!) -->
@@ -296,7 +291,7 @@
   <text x="1166" y="280" class="sans" font-size="12.5" font-weight="700" fill="#0F1115">用户气泡精细状态 + 回复引用</text>
   <text x="1138" y="302" class="sans" font-size="11.5" fill="#475569">• 用户气泡下时间、复制与状态合并</text>
   <text x="1138" y="320" class="sans" font-size="11.5" fill="#475569">  为单行展示，不再两行堆叠</text>
-  <text x="1138" y="338" class="sans" font-size="11.5" fill="#475569">• 助手底栏统一为「图标+文本」按钮</text>
+  <text x="1138" y="338" class="sans" font-size="11.5" fill="#475569">• 助手底栏统一为纯图标按钮（悬停提示）</text>
   <text x="1138" y="356" class="sans" font-size="11.5" fill="#475569">  （复制/引用回复/赞/踩/标记为纠正）</text>
   <text x="1138" y="374" class="sans" font-size="11.5" fill="#475569">• 严格区分待办直投 vs 续聊（见图 05）</text>
 

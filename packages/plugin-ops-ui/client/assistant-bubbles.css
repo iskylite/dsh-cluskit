@@ -106,28 +106,30 @@
   padding-inline-start: 2px;
   line-height: calc(24px + var(--dsh-content-font-delta,0px));
 }
-.cluskit-bubble-actions > .cluskit-bubble-time-sep {
-  margin-inline-start: auto;
-}
-.cluskit-bubble-actions .cluskit-bubble-action-btn {
-  height: 22px;
-  padding-inline: 7px;
-  gap: 4px;
-  border: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+.cluskit-bubble-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
   border-radius: 6px;
-  background: var(--dsw-alias-bg-layer-1, #fff);
-  font-size: calc(11.5px + var(--dsh-content-font-delta,0px));
-  font-weight: 400;
-  color: inherit;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #61666b);
 }
-.cluskit-bubble-actions .cluskit-bubble-action-btn[data-active] {
+.cluskit-bubble-action-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 6%, transparent));
+  color: var(--dsw-alias-label-primary, #0f1115);
+}
+.cluskit-bubble-action-btn[data-active] {
   color: var(--cluskit-stream-color);
 }
-.cluskit-bubble-actions .cluskit-bubble-correct {
-  font-weight: 500;
+.cluskit-bubble-correct {
   color: var(--dsw-alias-link, #4176e6);
 }
-.cluskit-bubble-actions .cluskit-bubble-correct[data-active] {
+.cluskit-bubble-correct[data-active] {
   color: var(--dsw-alias-state-success-primary, #15803d);
 }
 .cluskit-bubble-sep {
@@ -167,19 +169,20 @@
     pointer-events: auto;
   }
 }
-/* Quote button keeps its light-blue outlined accent when revealed. */
-.cluskit-bubble-actions .cluskit-bubble-quote-btn {
+/* Quote button matches 01 SVG: neutral when idle, blue tint on hover/active. */
+.cluskit-bubble-quote-btn {
+  color: var(--dsw-alias-label-secondary, #61666b);
+}
+.cluskit-bubble-quote-btn:hover {
+  background: #eef4ff;
   color: var(--dsw-alias-link, #2563eb);
-  border-color: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 35%, transparent);
-  background: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 6%, transparent);
 }
-.cluskit-bubble-actions .cluskit-bubble-quote-btn[data-active] {
-  background: var(--dsw-alias-state-business-primary, #2563eb);
-  color: #fff;
-  font-weight: 600;
+.cluskit-bubble-quote-btn[data-active] {
+  background: #eef4ff;
+  color: var(--dsw-alias-link, #2563eb);
 }
-.cluskit-bubble-actions .cluskit-bubble-quote-btn[data-active]:hover {
-  background: var(--dsw-alias-state-business-primary-hover, #1d4ed8);
+.cluskit-bubble-quote-btn[data-active]:hover {
+  background: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 18%, transparent);
 }
 .cluskit-user-quote-anchor {
   display: flex;
