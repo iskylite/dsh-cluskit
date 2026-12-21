@@ -553,7 +553,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      try{const definition=agentCtx.tools.get(name,agent);if(definition)inheritedNative.set(name,definition)}catch{/* ambiguous host definition is not exposed */}
     }
    }
-   agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{if(item.terminalReport)return;await reconcile(claim,agent);review?.beforeWire()},
+   agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{if(item.terminalReport)return;await reconcile(claim,agent);review?.beforeWire()},settled:()=>item.terminalReport,
     ...domains||review?{domainRead:{settled:()=>domainReportApplied}}:{},...capability?{capabilityTools:[...allowedTools]}:{}}))
    // Restrict inherited tools. Own-scope dynamic registrations are separately
    // excluded by the MCP host and still face this execution guard and RSI's

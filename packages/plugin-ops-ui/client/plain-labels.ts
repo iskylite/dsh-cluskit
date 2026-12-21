@@ -173,32 +173,54 @@ export function formatWorkerPromptText(raw: string): string {
   if (parsed.purpose !== 'readonly_worker') return raw
 
   const lines: string[] = []
+  const sessionReused = parsed.sessionReused === true
   const req = typeof parsed.requirements === 'string' ? parsed.requirements.trim() : ''
-  if (req) {
-    lines.push(req)
-  } else if (Array.isArray(parsed.inputs)) {
-    const ownText = parsed.inputs
-      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-      .filter(x => x.inputMode !== 'context' && typeof x.content === 'string' && x.content.trim())
-      .map(x => String(x.content).trim())
-      .join('\n')
-    if (ownText) lines.push(ownText)
+  if (!sessionReused) {
+    if (req) {
+      lines.push(req)
+    } else if (Array.isArray(parsed.inputs)) {
+      const ownText = parsed.inputs
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .filter(x => x.inputMode !== 'context' && typeof x.content === 'string' && x.content.trim())
+        .map(x => String(x.content).trim())
+        .join('\n')
+      if (ownText) lines.push(ownText)
+    }
+
+    const criteria = typeof parsed.acceptanceCriteria === 'string' ? parsed.acceptanceCriteria.trim() : ''
+    if (criteria && criteria !== req) lines.push(`验收标准：${criteria}`)
   }
 
-  const criteria = typeof parsed.acceptanceCriteria === 'string' ? parsed.acceptanceCriteria.trim() : ''
-  if (criteria && criteria !== req) lines.push(`验收标准：${criteria}`)
-
+  let hasDelta = false
   if (Array.isArray(parsed.answers) && parsed.answers.length > 0) {
     const ans = parsed.answers
       .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
       .map(a => (typeof a.answer === 'string' ? a.answer.trim() : ''))
       .filter(Boolean)
-    if (ans.length > 0) lines.push(`补充回答：${ans.join('；')}`)
+    if (ans.length > 0) {
+      lines.push(`补充回答：${ans.join('；')}`)
+      hasDelta = true
+    }
   }
 
   if (parsed.ownerRework && typeof parsed.ownerRework === 'object') {
     const reason = (parsed.ownerRework as Record<string, unknown>).reason
-    if (typeof reason === 'string' && reason.trim()) lines.push(`返工说明：${reason.trim()}`)
+    if (typeof reason === 'string' && reason.trim()) {
+      lines.push(`返工说明：${reason.trim()}`)
+      hasDelta = true
+    }
+  }
+
+  if (sessionReused && !hasDelta && Array.isArray(parsed.inputs)) {
+    const ownText = parsed.inputs
+      .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+      .filter(x => x.inputMode !== 'context' && typeof x.content === 'string' && x.content.trim())
+      .map(x => String(x.content).trim())
+      .join('\n')
+    if (ownText) {
+      lines.push(ownText)
+      hasDelta = true
+    }
   }
 
   if (Array.isArray(parsed.excludedTargets) && parsed.excludedTargets.length > 0) {
@@ -206,5 +228,6 @@ export function formatWorkerPromptText(raw: string): string {
     if (excluded.length > 0) lines.push(`已剔除目标：${excluded.join('、')}`)
   }
 
+  if (sessionReused && lines.length === 0) return '继续执行当前任务'
   return lines.length > 0 ? lines.join('\n') : raw
 }

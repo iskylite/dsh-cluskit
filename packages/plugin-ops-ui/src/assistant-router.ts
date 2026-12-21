@@ -886,6 +886,11 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
   // cluskitUi is provided after host installation, before the first scheduled pump.
   if(!intakeRecovered&&readUiCards(ctx)){intakeRecovered=true;recoverPendingIntake(sessionId)}
   replayStored(sessionId)
+  const hasPendingProjection=store.readTx(tx=>Boolean(tx.prepare(`SELECT 1 FROM assistant_projection_outbox p
+   WHERE ${assistantObjectScopeSql('projection','p.projection_id')}
+    AND NOT EXISTS(SELECT 1 FROM assistant_projection_deliveries x WHERE x.projection_id=p.projection_id AND x.display_session_id=? AND x.projected_at IS NOT NULL)
+   LIMIT 1`).get(sessionId,sessionId)))
+  if(hasPendingProjection)await options.project(sessionId).catch(()=>{})
   const cards=readUiCards(ctx)
   if(cards){
    let projected=false

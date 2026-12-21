@@ -58,7 +58,8 @@ export const taskCodesSql=readFileSync(new URL('../migrations/052_task_codes.sql
 export const cpuConcurrencyLimitsSql=readFileSync(new URL('../migrations/053_cpu_concurrency_limits.sql',import.meta.url),'utf8')
 export const removeDeterministicOnlySql=readFileSync(new URL('../migrations/054_remove_deterministic_only.sql',import.meta.url),'utf8')
 export const runPromptSnapshotsSql=readFileSync(new URL('../migrations/055_run_prompt_snapshots.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=55
+export const workerSessionReuseSql=readFileSync(new URL('../migrations/056_worker_session_reuse.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=56
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -115,6 +116,7 @@ const steps=[
   {version:53,sql:cpuConcurrencyLimitsSql,label:'Widen runtime concurrency slots to 256 for CPU-core defaults'},
   {version:54,sql:removeDeterministicOnlySql,label:'Remove deterministic_only mode from model routing policy tables'},
   {version:55,sql:runPromptSnapshotsSql,label:'Persist raw worker prompt snapshots per run assignment'},
+  {version:56,sql:workerSessionReuseSql,label:'Configurable same-task Worker session reuse retention and shared execution_session_id across sequential assignments'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

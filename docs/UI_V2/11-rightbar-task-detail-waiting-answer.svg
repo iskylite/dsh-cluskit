@@ -168,7 +168,22 @@
   <text x="498" y="450" class="sans" font-size="11.5" fill="#334155">• POD6 / POD7（各 8 台超节点 + 2 台 compute）</text>
   <text x="498" y="470" class="sans" font-size="11.5" fill="#64748B">已提交结构化问题与 4 项选项，等待用户选择。</text>
 
-  <text x="678" y="650" text-anchor="middle" class="sans" font-size="11" fill="#94A3B8">原生 Worker 会话流保持全高完整可见（不被待答长文压扁）</text>
+  <!-- Same-Task Session Reuse Continuation Preview -->
+  <line x1="484" y1="512" x2="872" y2="512" stroke="#93C5FD" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <rect x="518" y="501" width="320" height="22" rx="11" fill="#EFF6FF" stroke="#93C5FD"/>
+  <text x="678" y="516" text-anchor="middle" class="sans" font-size="9.8" font-weight="600" fill="#1D4ED8">同任务续跑 · 保留期内复用原会话（答复 / 追问 / 恢复）</text>
+
+  <rect x="484" y="534" width="388" height="38" rx="10" fill="#EDF3FE"/>
+  <text x="498" y="557" class="sans" font-size="11.5" fill="#0F1115">补充回答：1. 按 p2/p6/p7 三个 POD 纳管（每 POD 10 台）</text>
+
+  <rect x="484" y="582" width="388" height="32" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="498" y="602" class="sans" font-size="11.2" fill="#475569">✓ 已调用 inventory_adopt · 写入 30 台节点（同一 Session）</text>
+
+  <rect x="484" y="624" width="388" height="58" rx="12" fill="#F4F5F7"/>
+  <text x="498" y="648" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">已按确认方案完成纳管（上下文连续，无需重扫）</text>
+  <text x="498" y="668" class="sans" font-size="10.8" fill="#64748B">同任务在保留期内继续追问/恢复，同样沿用本会话。</text>
+
+  <text x="678" y="710" text-anchor="middle" class="sans" font-size="11" fill="#94A3B8">原生 Worker 会话流保持全高完整可见（不被待答长文压扁）</text>
 
   <!-- Compact Single-Row Pending Strip (replaces giant full-prompt box!) -->
   <rect x="480" y="852" width="396" height="36" rx="8" fill="#FFFBEB" stroke="#FCD34D"/>
@@ -177,9 +192,12 @@
   <text x="760" y="874" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">任务详情 ›</text>
   <text x="830" y="874" class="sans" font-size="11" font-weight="600" fill="#1D4ED8">主对话 ›</text>
 
-  <!-- Read-only Composer Footer -->
+  <!-- Read-only Composer Footer (Plan A: native DSH ModelSelect selected-state style) -->
   <rect x="480" y="896" width="396" height="40" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
-  <text x="494" y="920" class="sans" font-size="11.5" fill="#64748B"><tspan font-weight="600" fill="#0F1115">执行投影只读视图</tspan> · 实时投影执行过程，不支持直接输入</text>
+  <text x="492" y="920" class="sans" font-size="11.5" fill="#64748B"><tspan font-weight="600" fill="#0F1115">只读投影</tspan> · 不支持直接输入</text>
+  <text x="795" y="920.5" text-anchor="end" class="sans" font-size="12.5" font-weight="400"><tspan fill="#475569">deepseek-v4.1</tspan><tspan dx="4" fill="#94A3B8">高</tspan></text>
+  <line x1="805" y1="909" x2="805" y2="923" stroke="#E2E8F0"/>
+  <text x="866" y="920" text-anchor="end" class="sans" font-size="11.5" font-weight="500" fill="#334155">回主对话 ›</text>
 
   <!-- ==================== EXTERNAL CALLOUT GUTTER (x=916..1252) ==================== -->
   <rect x="916" y="78" width="336" height="874" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
@@ -214,14 +232,23 @@
   <text x="936" y="620" class="sans" font-size="11.5" fill="#475569">置在面板最底部，默认收起，确保</text>
   <text x="936" y="638" class="sans" font-size="11.5" fill="#475569">首屏聚焦决策与关键调用证据。</text>
 
+  <circle cx="946" cy="700" r="10" fill="#2563EB"/>
+  <text x="946" y="704" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="964" y="704" class="sans" font-size="12.5" font-weight="700" fill="#1D4ED8">同任务保留期内复用原会话</text>
+  <text x="936" y="726" class="sans" font-size="11.5" fill="#475569">上一段结束后即释放内存与并发槽位；</text>
+  <text x="936" y="744" class="sans" font-size="11.5" fill="#475569">默认 30 分钟内，同任务的答复、追问</text>
+  <text x="936" y="762" class="sans" font-size="11.5" fill="#475569">或恢复直接 resume 原会话续跑，投影</text>
+  <text x="936" y="780" class="sans" font-size="11.5" fill="#475569">保持连续上下文；超时或完结后新建。</text>
+
   <circle cx="946" cy="868" r="10" fill="#D97706"/>
-  <text x="946" y="872" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="946" y="872" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">6</text>
   <text x="964" y="872" class="sans" font-size="12.5" font-weight="700" fill="#92400E">投影页待答仅保留单行条</text>
   <text x="936" y="894" class="sans" font-size="11.5" fill="#475569">交互卡统一归口主对话 A2UI 与</text>
-  <text x="936" y="912" class="sans" font-size="11.5" fill="#475569">任务详情；投影页底部仅提示跳转，</text>
-  <text x="936" y="930" class="sans" font-size="11.5" fill="#475569">杜绝长文本压扁原生会话流。</text>
+  <text x="936" y="912" class="sans" font-size="11.5" fill="#475569">任务详情；底栏只读条内嵌模型与</text>
+  <text x="936" y="930" class="sans" font-size="11.5" fill="#475569">推理强度（对齐原生 DSH 选中态）。</text>
 
   <!-- Subtle connector arrows -->
+  <path d="M916 700 L902 700 L902 652 L888 652" fill="none" stroke="#2563EB" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowBlue)"/>
   <path d="M916 870 L888 870" fill="none" stroke="#D97706" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowAmber)"/>
 
   <!-- Bottom Legend Bar -->

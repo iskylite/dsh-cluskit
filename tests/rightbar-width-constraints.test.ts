@@ -72,7 +72,11 @@ describe('Rightbar width constraints and overflow containment',()=>{
  it('allows wrapping on narrow dock headers, footers, and replay blocks',()=>{
   const dock=readCss('dock.css')
   expect(ruleBody(dock,'.cluskit-wp-title-row')).toMatch(/flex-wrap\s*:\s*wrap/)
-  expect(ruleBody(dock,'.cluskit-wp-readonly-composer')).toMatch(/flex-wrap\s*:\s*wrap/)
+  const composer=ruleBody(dock,'.cluskit-wp-readonly-composer')
+  expect(composer).toMatch(/flex-wrap\s*:\s*nowrap/)
+  expect(composer).toMatch(/min-width\s*:\s*0/)
+  expect(composer).toMatch(/overflow\s*:\s*hidden/)
+  expect(ruleBody(dock,'.cluskit-wp-model-label')).toMatch(/text-overflow\s*:\s*ellipsis/)
   expect(ruleBody(dock,'.cluskit-recovery-pager')).toMatch(/flex-wrap\s*:\s*wrap/)
   expect(ruleBody(dock,'.cluskit-recovery-footer')).toMatch(/flex-wrap\s*:\s*wrap/)
   expect(ruleBody(dock,'.cluskit-dock-box header,.cluskit-dock-receipts header')).toMatch(/flex-wrap\s*:\s*wrap/)

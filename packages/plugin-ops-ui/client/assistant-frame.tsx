@@ -30,6 +30,19 @@ function activityTabs({useConversationViews}:Pick<ConversationSessionHeaderSlotP
  return {useConversationViews:project}
 }
 
+type HeaderFrameSlotProps={
+ useSession:<T>(select:(session:{blank?:boolean}|undefined)=>T,equal?:(a:T,b:T)=>boolean)=>T
+}
+
+// Keep native non-blank header geometry (76px height + bottom divider)
+// while the assistant session is blank, matching hideChrome:false below.
+function useHeaderFrameProps({useSession}:HeaderFrameSlotProps){
+ const raw=useSession(s=>s)
+ const session=useMemo(()=>(raw?.blank?{...raw,blank:false}:raw),[raw])
+ const project:HeaderFrameSlotProps['useSession']=select=>select(session)
+ return {useSession:project}
+}
+
 // This is the assistant entry label, not a title generated for a task or a new chat.
 // Scope the title override to the breadcrumb reader. The workspace list and
 // other sessions keep their actual names.
@@ -194,6 +207,7 @@ export function mountAssistantFrame(
     ...(props.renderSlotChain?{renderSlotChain:(child:string,...args:unknown[])=>props.renderSlotChain!(local(child),...args)}:{}),
     ...(key==='main.conversation'?useConversationBody(props as unknown as ConversationSlotProps,contentFactory):{}),
     ...(key==='conversation.session'?activityTabs(props as unknown as ConversationSessionSlotProps):{}),
+    ...(key==='conversation.header'?useHeaderFrameProps(props as unknown as HeaderFrameSlotProps):{}),
     ...(key==='conversation.session.header'?headerProps(props as unknown as ConversationSessionHeaderSlotProps):{}),
     ...(key==='conversation.session.header'?useActivityLocate(props as unknown as Pick<ConversationSessionHeaderSlotProps,'sessionId'|'selectView'>):{}),
     ...(key==='sidebar.right.pane.tab'&&children?.['sidebar.right.tab.guide']?guideProps(props as unknown as GuideBodyProps):{}),

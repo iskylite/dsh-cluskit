@@ -168,6 +168,16 @@
     opacity: 1;
     pointer-events: auto;
   }
+  .cluskit-conversation [data-turn-tail] [data-clock="end"] {
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+  .cluskit-conversation [data-turn-tail]:hover [data-clock="end"],
+  .cluskit-conversation [data-turn-tail]:focus-within [data-clock="end"],
+  .cluskit-conversation [data-turn-tail] [data-clock="end"]:has([data-active]),
+  .cluskit-conversation [data-turn-tail] [data-clock="end"]:has([data-action-ongoing]) {
+    opacity: 1;
+  }
 }
 /* Quote button matches 01 SVG: neutral when idle, blue tint on hover/active. */
 .cluskit-bubble-quote-btn {

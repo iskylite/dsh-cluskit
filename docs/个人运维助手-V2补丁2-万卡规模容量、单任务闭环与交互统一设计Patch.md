@@ -186,8 +186,9 @@
    - `trace-detail-tab.tsx` 对非失败/非工具事件隐藏 `stderr` 与「物理锁状态与恢复」；仅真实存在 `physical_holds` 记录时展示锁状态；
    - 从 `isErrorEvent()` 移除 `partial`，大输出归档标「已成功归档」并提供完整 JSON 查看与下载；
    - `assistant-trajectory.tsx:24-25` 按真实 `taskId` 与事件类型输出 `处置` 文案。
-3. **Worker 投影状态徽章与历史回放修复**：
+3. **Worker 投影状态徽章、执行模型/推理强度透出与历史回放修复**：
    - `worker-projection-tab.tsx` 头部状态徽章统一读取 `projection.displayState` 单一真相源（不再以原始 `waiting_user` 硬编码回退为「待补充答复」）；在 `sessions.retain()` 因 `origin: 'side'` dispose 抛 `unknown session` 时自动回退渲染后端已读出的持久化 `sessionEvents`；修复刷新按钮真正重新加载。
+   - **底栏执行模型与推理强度（方案 A，对齐原生 DSH Composer 选中态）**：后端 `workerProjection` 直接读取冻结落库的 `task_runs.model_ref` 与 `policy_revision`（零 DB 迁移），经 `decodeRoute` 解析后调用 `ctx.llm.resolveModelInfo` 补齐 `modelName`、`effortLabel` 与未显式指定时的 `defaultEffort`（区分 `explicit` / `default`）；前端 `.cluskit-wp-readonly-composer` 在 Worker 主投影与 Subagent 下钻底栏统一按原生 `ModelSelect.trigger` 选中态渲染（无图标、无下拉箭头、无边框/底色胶囊，`13px/20px/400`、`gap: 4px`、`--dsw-alias-label-secondary` 模型名 + `--dsw-alias-label-caption` 推理强度且 `flex-shrink: 1000` 窄栏优先省略强度，悬停 `title` 展示完整 `provider/model · 推理强度 · 策略 rN`），并同步至 `docs/UI_V2/11-rightbar-task-detail-waiting-answer.svg`。
 4. **Composer 底部死白归零**：
    - `assistant-frame.tsx:269`、`assistant-composer.tsx:379`、`index.tsx:413` 停止转发空 `conversation.composer.dock`，并在 `style.css` 强制隐藏空 dock 容器，贴底仅留 `12px`。
 5. **统一任务编号（`T-0001`）**：
@@ -391,3 +392,24 @@ Router 结合对话上下文与本地只读事实工具（资产台账 / MCP 目
   2. `config_node` / `config_check` / `config_update` 支持内联 `config_yaml`（更新时允许基线期望留空）。
   3. `config_update(update_fw)` 支持顶层直传 `firmware_name` + `package_path`。
   4. 将只读 `check_node` 独立或标为只读工具（`readOnlyHint: true`）。
+
+---
+
+## 附录：同任务 Worker 会话复用（Schema v56 · 2026-12-21 同步）
+
+- **背景与语义边界**：
+  - 保留现有任务终态封存规则（`completed / cancelled` 不再追加新 Run；针对已完成任务的锚定追问仍走 `pending_route` 由 Router 处理或新建任务）。
+  - 仅在**同一任务（同 `task_id`）的续跑场景**（交互答复 `wait_group`、同任务追问 `task_input / pending_inputs / source_input`、暂停恢复 `control_resume`、验收返工 `owner_rework`）下，按可配置保留时长复用原 Worker Session。
+  - 采用「**上一段结束即释放内存与并发槽位 + 磁盘保留 + 下次 `claimNext` 按需 `resume`**」机制，等待期间不占用 `maxResident` 或 `modelSlots`。
+- **Schema v56（`056_worker_session_reuse.sql`）**：
+  - `runtime_limits` 新增 `worker_session_reuse_sec INTEGER NOT NULL DEFAULT 1800`（`0` 不复用 / 正整数秒上限 `604800` / `-1` 始终复用）。
+  - `run_assignments` 移除 `execution_session_id` 全局 `UNIQUE`，改为部分唯一索引 `run_assignment_one_active_session(execution_session_id) WHERE state<>'ended'` + 普通索引 `run_assignments_session_idx(execution_session_id, claimed_at DESC)`，确保同一时刻最多一个活跃 Worker 写入同一会话。
+- **复用判定与降级策略**：
+  - 仅当 `workerSessionReuseSec !== 0`、前置 `ended` assignment 非 `host:` 虚拟会话、前置 Run 状态为 `completed / waiting`、同 `contract_revision / generation / model_ref`、处于保留窗口内（`now - ended_at <= reuseSec * 1000` 或 `-1`）且无活跃占用时才复用 `execution_session_id`；否则新建 `cluskit-worker-<uuid>`。
+  - `run_deliveries` 载荷仍保留完整兜底字段并附加 `sessionReused: true`；若磁盘原 Session 缺失/不可读，`assistant-workers.ts` 自动降级走 `ctx.agents.create` 并使用完整上下文。
+  - `identity(sessionId)` 改为 `ORDER BY (state<>'ended') DESC, claimed_at DESC, rowid DESC LIMIT 1`，始终优先命中活跃分配。
+- **安全审计、查询去重与 UI 同步**：
+  - `worker-manifest.ts`：`admittedIndex()` 与 `checkInputs()` 放行同一 `executionSessionId + taskId + contractRevision + generation` 下前序已结束 `assignment` 的 wire-admitted 历史 `runtime-context` 与 `run_deliveries`，而 `complete` 完整性校验仍严格覆盖当前分配全部输入。
+  - `dock-data.ts`、`worker-error-analyst.ts`、`trajectory-facts.ts` 对 `run_assignments × mcp_connection_calls` 关联去重，防止共享会话时 MCP 调用记录重复计数。
+  - 前端 `settings-policy.tsx` 在「并发槽位与会话复用」卡片新增「同任务 Worker 会话复用时限」下拉（默认 `30 分钟（默认）`）；`plain-labels.ts` 在 `sessionReused: true` 时仅展示增量答复/追问/返工内容，不再重复拼接原始需求。
+  - 同步更新正式图 `docs/UI_V2/25-settings-templates-policy-skills-backup.svg` 与 `docs/UI_V2/11-rightbar-task-detail-waiting-answer.svg`（后者底栏同步补充对齐原生 DSH `ModelSelect.trigger` 选中态的执行模型与推理强度展示）。

@@ -53,6 +53,16 @@ export interface WorkerProjectionApproval {
  expectedBindingRevision?:number
 }
 
+export interface WorkerExecutionModel {
+ provider:string
+ model:string
+ modelName:string
+ reasoningEffort?:string
+ effortLabel?:string
+ effortSource?:'explicit'|'default'
+ policyRevision?:number
+}
+
 export interface WorkerProjectionData {
  lockedTaskId:string|null
  executionMode?:'worker'
@@ -60,6 +70,7 @@ export interface WorkerProjectionData {
  targetNode:{nodeKey:string;title:string;domain:string;status:string;taskId:string|null;attempt:number} | null
  task:{taskId:string;code?:string;title:string;status:string;statusReason:string;controlIntent:string;revision?:number;controlRevision?:number;updatedAt:number}|null
  executionSessionId:string|null
+ executionModel?:WorkerExecutionModel|null
  toolCalls:{callId:string;connectionName:string;toolName:string;publicName:string;status:string;durationMs:number;argsRedacted?:string|null;previewText:string;errorCode:string|null;errorDetail?:string|null;createdAt:number}[]
  displayState?:TaskDisplayState|null
  questions:{questionId:string;prompt:string;state:string;answer:string|null}[]
@@ -245,6 +256,25 @@ function useRetainedWorkerSession(sessions:ISessions|undefined,sessionId:string|
 const tagTone=(tone:'green'|'amber'|'red'|'blue'|'gray')=>
  tone==='green'?'success':tone==='red'?'danger':tone==='blue'?'info':tone==='amber'?'warning':'neutral'
 
+export function formatExecutionEffort(model:WorkerExecutionModel):string|undefined{
+ if(!model.effortLabel)return undefined
+ if(model.effortSource==='default'&&!model.effortLabel.startsWith('默认'))return `默认 (${model.effortLabel})`
+ return model.effortLabel
+}
+
+export function WorkerExecutionModelReadout({model}:{model?:WorkerExecutionModel|null|undefined}){
+ if(!model)return null
+ const label=model.modelName||model.model
+ const effortText=formatExecutionEffort(model)
+ const title=`${model.provider}/${model.model}`
+  +(effortText?` · 推理强度: ${effortText}${model.reasoningEffort&&model.reasoningEffort!==model.effortLabel?` (${model.reasoningEffort})`:''}`:'')
+  +(model.policyRevision?` · 策略 r${model.policyRevision}`:'')
+ return <span className="cluskit-wp-model-readout" data-testid="cluskit-wp-execution-model" title={title}>
+  <span className="cluskit-wp-model-label">{label}</span>
+  {effortText&&<span className="cluskit-wp-model-effort">{effortText}</span>}
+ </span>
+}
+
 /** 独立右侧栏「Worker 实时投影」Tab（cluskit-worker-projection）：极简血缘栏 + 全高 DSH 原生会话（`conversation.content`）+ 只读状态条。 */
 export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
  const targetTaskId=b.target.taskId
@@ -427,8 +457,12 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
    {subChat??renderUnavailable(activeSubagent.label,true)}
 
    <footer className="cluskit-wp-readonly-composer" role="status">
-    <span><strong>{done?'一次性子智能体记录':'子智能体只读视图'}</strong> · 仅展示执行过程，不支持直接输入</span>
-    <Button size="sm" variant="ghost" onClick={()=>setSelectedSubagentId(null)}>返回 {workerShort}</Button>
+    <span className="cluskit-wp-readonly-hint" title={done?'一次性子智能体记录 · 不支持直接输入':'子智能体只读 · 不支持直接输入'}><strong>{done?'一次性子智能体记录':'子智能体只读'}</strong><span className="cluskit-wp-readonly-sub"> · 不支持直接输入</span></span>
+    <div className="cluskit-wp-readonly-right">
+     <WorkerExecutionModelReadout model={projection?.executionModel}/>
+     {projection?.executionModel&&<span className="cluskit-wp-readonly-sep" aria-hidden="true"/>}
+     <Button size="sm" variant="ghost" className="cluskit-wp-readonly-action" onClick={()=>setSelectedSubagentId(null)}>返回 {workerShort}</Button>
+    </div>
    </footer>
   </div>
  }
@@ -524,8 +558,12 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   </>}
 
   <footer className="cluskit-wp-readonly-composer" role="status">
-   <span><strong>执行投影只读视图</strong> · 实时投影执行过程，不支持直接输入</span>
-   {b.resume&&<Button size="sm" variant="ghost" onClick={b.resume}>回主对话 ›</Button>}
+   <span className="cluskit-wp-readonly-hint" title="只读投影 · 不支持直接输入"><strong>只读投影</strong><span className="cluskit-wp-readonly-sub"> · 不支持直接输入</span></span>
+   <div className="cluskit-wp-readonly-right">
+    <WorkerExecutionModelReadout model={projection?.executionModel}/>
+    {projection?.executionModel&&b.resume&&<span className="cluskit-wp-readonly-sep" aria-hidden="true"/>}
+    {b.resume&&<Button size="sm" variant="ghost" className="cluskit-wp-readonly-action" onClick={b.resume}>回主对话 ›</Button>}
+   </div>
   </footer>
  </div>
 }

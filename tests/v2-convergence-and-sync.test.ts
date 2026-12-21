@@ -277,6 +277,29 @@ describe('Module 4: Assistant message footer hover CSS rule',()=>{
   expect(css).toContain('.cluskit-bubble-actions:has([data-active])')
  })
 
+ it('gates native turn-tail card footer actions to hover/focus/active without blocking pointer events',()=>{
+  const css=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/assistant-bubbles.css'),'utf8')
+  expect(css).toContain('.cluskit-conversation [data-turn-tail] [data-clock="end"]')
+  expect(css).toContain('.cluskit-conversation [data-turn-tail]:hover [data-clock="end"]')
+  expect(css).toContain('.cluskit-conversation [data-turn-tail]:focus-within [data-clock="end"]')
+  expect(css).toContain('.cluskit-conversation [data-turn-tail] [data-clock="end"]:has([data-active])')
+  expect(css).toContain('.cluskit-conversation [data-turn-tail] [data-clock="end"]:has([data-action-ongoing])')
+  const ruleStart=css.indexOf('.cluskit-conversation [data-turn-tail] [data-clock="end"] {')
+  const ruleEnd=css.indexOf('}',ruleStart)
+  expect(ruleStart).toBeGreaterThan(-1)
+  expect(css.slice(ruleStart,ruleEnd)).not.toContain('pointer-events: none')
+ })
+
+ it('drains pending assistant_projection_outbox rows in router pump() and projects immediately after actCard()',()=>{
+  const routerSrc=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/src/assistant-router.ts'),'utf8')
+  expect(routerSrc).toContain('const hasPendingProjection=store.readTx(')
+  expect(routerSrc).toContain("FROM assistant_projection_outbox p")
+  expect(routerSrc).toContain('if(hasPendingProjection)await options.project(sessionId).catch(()=>{})')
+  const indexSrc=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/src/index.ts'),'utf8')
+  expect(indexSrc).toContain('async actCard(input:unknown){')
+  expect(indexSrc).toContain('if(sessionId)void h.admission.project(sessionId).catch(()=>{})')
+ })
+
  it('matches prefixed cluskit.conversation.chat.assistant-actions in withCardTail and renders QuoteActionButton + LocalRsiActions',()=>{
   const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/biz-cards.tsx'),'utf8')
   expect(src).toContain("key==='conversation.chat.assistant-actions'||key==='cluskit.conversation.chat.assistant-actions'")
@@ -313,7 +336,11 @@ describe('Module 1 follow-up: terminalReport race & main-chat approval convergen
   const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/src/assistant-workers.ts'),'utf8')
   expect(src).toContain('if(item.terminalReport)return \'assistant_worker_tool_scope_denied\'')
   expect(src).toContain("if(item.terminalReport)return {kind:'reject'}\n    try{assert(claim);await reconcile(claim,agent);return next()}")
+  expect(src).toContain('settled:()=>item.terminalReport')
   expect(src).toContain("if(item.terminalReport&&safeFailure(error)==='stale_runtime_assignment')return")
+  const manifestSrc=readFileSync(join(process.cwd(),'packages/plugin-rsi-eval/src/worker-manifest.ts'),'utf8')
+  expect(manifestSrc).toContain('settled?:()=>boolean')
+  expect(manifestSrc).toContain("if(binding.options.settled?.()||binding.options.domainRead?.settled())return {kind:'reject'}")
   expect(src).toContain("WHERE task_id=? AND contract_revision=? AND state='answered'")
   expect(src).toContain('hasAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision)')
   expect(src).toContain('后台 Worker 写/压测操作需在主对话区确认，请先调用 assistant_worker_question')

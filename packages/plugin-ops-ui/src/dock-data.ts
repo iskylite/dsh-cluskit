@@ -71,8 +71,8 @@ function inferScopeLabel(tx:Tx,taskId:string,r:Row):string{
  }catch{}
  try{
   const callRow=tx.prepare(`SELECT c.args_redacted_json,c.connection_name FROM mcp_connection_calls c
-   JOIN run_assignments a ON a.execution_session_id=c.session_id
-   WHERE a.task_id=? ORDER BY c.rowid DESC LIMIT 5`).all(taskId)
+   WHERE c.session_id IN (SELECT DISTINCT execution_session_id FROM run_assignments WHERE task_id=?)
+   ORDER BY c.rowid DESC LIMIT 5`).all(taskId)
   for(const cr of callRow){
    if(typeof cr.args_redacted_json==='string'){
     try{
@@ -468,8 +468,9 @@ export class DockDataService{
     try{
      const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at ASC,run_id ASC LIMIT 12').all(q.taskId)
      const calls=tx.prepare(`SELECT c.call_id,c.tool_name,c.public_name,c.status,c.duration_ms,c.preview_text,c.args_redacted_json
-      FROM mcp_connection_calls c JOIN run_assignments a ON a.execution_session_id=c.session_id
-      WHERE a.task_id=? ORDER BY c.rowid ASC LIMIT 12`).all(q.taskId)
+      FROM mcp_connection_calls c
+      WHERE c.session_id IN (SELECT DISTINCT execution_session_id FROM run_assignments WHERE task_id=?)
+      ORDER BY c.rowid ASC LIMIT 12`).all(q.taskId)
      const reports=tx.prepare(`SELECT rr.kind,json_extract(rr.body_json,'$.summary') AS summary,rr.stored_at
       FROM run_results rr JOIN run_assignments a ON a.assignment_id=rr.assignment_id
       WHERE a.task_id=? ORDER BY rr.stored_at DESC LIMIT 3`).all(q.taskId)

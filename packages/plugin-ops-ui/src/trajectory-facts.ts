@@ -764,6 +764,7 @@ export function activityFacts(tx:Tx,assistantId:string){
   const key=JSON.stringify([r.session_id,hash])
   admitted.set(key,admitted.has(key)?null:{link,start:Number(r.created_at)})
  }
+ const seenCalls=new Set<string>()
  for(const r of tx.prepare(`SELECT c.call_id,c.session_id,c.native_call_id,c.created_at,c.status,c.outcome_unknown,c.truncated,c.tool_name,c.args_redacted_json,c.error_code,c.error_detail,c.duration_ms,w.assignment_id
    FROM mcp_connection_calls c
    LEFT JOIN assistant_session_members m ON m.session_id=c.session_id
@@ -773,6 +774,9 @@ export function activityFacts(tx:Tx,assistantId:string){
    WHERE (m.assistant_id=? AND w.assignment_id IS NULL AND c.created_at>=m.created_at
      AND (retired.changed_at IS NULL OR c.created_at<retired.changed_at))
      OR (m.assistant_id IS NULL AND t.assistant_id=? AND c.created_at>=w.claimed_at AND (w.ended_at IS NULL OR c.created_at<=w.ended_at))`).all(assistantId,assistantId)){
+  const callKey=String(r.call_id)
+  if(seenCalls.has(callKey))continue
+  seenCalls.add(callKey)
   const prefix=r.tool_name==='bench_info'?'assistant-bench-info:':r.tool_name==='clus_domains'?'assistant-domains:':''
   const exact=prefix&&typeof r.native_call_id==='string'&&r.native_call_id.startsWith(prefix)?admitted.get(JSON.stringify([r.session_id,r.native_call_id.slice(prefix.length)])):undefined
   const link=r.assignment_id?workers.get(String(r.assignment_id)):exact&&ms(r.created_at)&&r.created_at>=exact.start?exact.link:undefined

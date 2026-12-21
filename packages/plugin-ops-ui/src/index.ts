@@ -111,7 +111,7 @@ export class OpsUiRemote extends TypertRemoteService{
  approveBenchmarkWork(input:unknown){return executeBenchmarkCommand(this.ctx,()=>this.owner().actions.approveBenchmark(input))}
  benchmarkWorkReceipt(input:unknown){return this.owner().actions.benchmarkReceipt(input)}
  cancelAction(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.cancel(input),{domains:['general','benchmark','delivery','incident']})}
- handoffActionReservation(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.handoff(input),{domains:['general','benchmark','delivery']})}
+ handoffActionReservation(input:unknown){return executeGeneralCommand(this.ctx,()=>{const h=this.owner(),result=h.actions.handoff(input);void h.admission.project((input as {sessionId:string}).sessionId).catch(()=>{});return result},{domains:['general','benchmark','delivery']})}
  assistantActions(input:unknown){return this.owner().actions.state(input)}
  reviewActionBinding(input:unknown){return this.owner().actions.reviewBinding(input)}
  adoptActionWork(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.adopt(input))}
@@ -167,9 +167,12 @@ export class OpsUiRemote extends TypertRemoteService{
   return runtime.settings()
  }
  configureRuntime(input:unknown){
-  const q=fields(input,'sessionId','expectedRevision','requestKey','modelSlots','maxResident','maxCalls','maxTokens'),sessionId=id(q.sessionId)
+  const q=fields(input,'sessionId','expectedRevision','requestKey','modelSlots','maxResident','maxCalls','maxTokens','workerSessionReuseSec'),sessionId=id(q.sessionId)
+  const reuseRaw=q.workerSessionReuseSec
+  const workerSessionReuseSec=reuseRaw===undefined?undefined:(typeof reuseRaw==='number'&&Number.isSafeInteger(reuseRaw)&&(reuseRaw===-1||(reuseRaw>=0&&reuseRaw<=604800))?reuseRaw:fail('invalid_runtime_settings'))
   const result=this.runtime(sessionId,true).configure({sessionId,expectedRevision:revision(q.expectedRevision),requestKey:id(q.requestKey),
-   modelSlots:revision(q.modelSlots),maxResident:revision(q.maxResident),maxCalls:revision(q.maxCalls),maxTokens:revision(q.maxTokens)})
+   modelSlots:revision(q.modelSlots),maxResident:revision(q.maxResident),maxCalls:revision(q.maxCalls),maxTokens:revision(q.maxTokens),
+   ...(workerSessionReuseSec===undefined?{}:{workerSessionReuseSec})})
   this.owner().workers.wake()
   return result
  }
@@ -188,14 +191,16 @@ export class OpsUiRemote extends TypertRemoteService{
  parkRuntimeChildWait(input:unknown){
   const q=fields(input,'sessionId','taskId','questionId','dependsOnTaskId','expectedChildRunId','expectedBindingRevision',
    'expectedRunId','expectedVersion','expectedGeneration','expectedFence','expectedRevision','expectedControlRevision',
-   'expectedChildControlRevision','requiredContractHash','requiredContractRevision','requestKey','answer')
-  const result=this.runtime(id(q.sessionId),true).answerWaitingForChild({...dockTarget(q),questionId:id(q.questionId),
+   'expectedChildControlRevision','requiredContractHash','requiredContractRevision','requestKey','answer'),sessionId=id(q.sessionId)
+  const result=this.runtime(sessionId,true).answerWaitingForChild({...dockTarget(q),questionId:id(q.questionId),
    dependsOnTaskId:id(q.dependsOnTaskId),expectedChildRunId:id(q.expectedChildRunId),expectedBindingRevision:revision(q.expectedBindingRevision),
    expectedRunId:id(q.expectedRunId),expectedVersion:revision(q.expectedVersion),expectedGeneration:revision(q.expectedGeneration),
    expectedFence:revision(q.expectedFence),expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),
    expectedChildControlRevision:revision(q.expectedChildControlRevision),requiredContractHash:id(q.requiredContractHash),
    requiredContractRevision:revision(q.requiredContractRevision),requestKey:id(q.requestKey),answer:text(q.answer,8192)})
-  if(!result.duplicate)this.owner().workers.wake()
+  const host=this.owner()
+  if(!result.duplicate)host.workers.wake()
+  void host.admission.project(sessionId).catch(()=>{})
   return result
  }
  runtimeChildReconfirmation(input:unknown){
@@ -216,8 +221,10 @@ export class OpsUiRemote extends TypertRemoteService{
   const q=fields(input,'sessionId','questionId','expectedVersion','expectedRevision','expectedControlRevision','requestKey','answer'),sessionId=id(q.sessionId)
   const result=this.runtime(sessionId,true).answer({sessionId,questionId:id(q.questionId),expectedVersion:revision(q.expectedVersion),
    expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),requestKey:id(q.requestKey),answer:text(q.answer,8192)})
-  this.owner().workers.wake()
-  this.owner().changeBus.emit({domains:['general','benchmark','discovery','configuration','delivery','incident'],sessionIds:[sessionId]})
+  const host=this.owner()
+  host.workers.wake()
+  void host.admission.project(sessionId).catch(()=>{})
+  host.changeBus.emit({domains:['general','benchmark','discovery','configuration','delivery','incident'],sessionIds:[sessionId]})
   return result
  }
  wakeRuntime(input:unknown){
@@ -424,7 +431,13 @@ export class OpsUiRemote extends TypertRemoteService{
   const h=this.owner(),q=fields(input,'sessionId','taskId','operationId')
   return h.dock.chart({...dockTarget(q),...q.operationId===undefined?{}:{operationId:id(q.operationId)}},this.ctx.invocation?.signal)
  }
- actCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).act(input)}
+ async actCard(input:unknown){
+  const h=this.owner(),cards=h.cards??fail('ops_cards_unavailable')
+  const result=await cards.act(input)
+  const sessionId=input&&typeof input==='object'&&'sessionId'in input&&typeof (input as {sessionId?:unknown}).sessionId==='string'?(input as {sessionId:string}).sessionId:undefined
+  if(sessionId)void h.admission.project(sessionId).catch(()=>{})
+  return result
+ }
  offerCard(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).offer(input)}
  dockIncidentReview(input:unknown){
   this.owner()
@@ -690,8 +703,8 @@ export class OpsUiRemote extends TypertRemoteService{
    if(!task)return null
    const displayState=deriveTaskDisplayState(tx,focusTaskId)
    const bindingRevision=Number(tx.prepare('SELECT revision FROM assistant_display_bindings WHERE display_session_id=? ORDER BY revision DESC LIMIT 1').get(sessionId)?.revision??1)
-   const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 5').all(focusTaskId)
-   const assignment=tx.prepare(`SELECT a.assignment_id,a.run_id,a.execution_session_id,a.state,a.claimed_at,a.ended_at
+   const runs=tx.prepare('SELECT run_id,state,stage,model_ref,policy_revision,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 5').all(focusTaskId)
+   const assignment=tx.prepare(`SELECT a.assignment_id,a.run_id,a.execution_session_id,a.state,a.claimed_at,a.ended_at,r.model_ref,r.policy_revision
     FROM run_assignments a JOIN task_runs r USING(run_id)
     WHERE r.task_id=? ORDER BY a.claimed_at DESC,a.fence DESC LIMIT 1`).get(focusTaskId)
    const execSid=assignment?String(assignment.execution_session_id):null
@@ -808,6 +821,56 @@ export class OpsUiRemote extends TypertRemoteService{
     }catch{/* Persisted subagent session may already be pruned or still initializing. */}
    }
   }
+  const cleanModelDisplay=(s:string)=>s.replace(/[\x00-\x1f\x7f]/gu,'').trim().slice(0,150)
+  let executionModel:{provider:string;model:string;modelName:string;reasoningEffort?:string;effortLabel?:string;effortSource:'explicit'|'default';policyRevision?:number}|null=null
+  const rawModelRef=typeof snapshot?.assignment?.model_ref==='string'&&snapshot.assignment.model_ref
+   ?snapshot.assignment.model_ref
+   :typeof snapshot?.runs?.[0]?.model_ref==='string'&&snapshot.runs[0].model_ref
+    ?snapshot.runs[0].model_ref
+    :null
+  const rawPolicyRev=snapshot?.assignment?.policy_revision??snapshot?.runs?.[0]?.policy_revision
+  const modelPolicyRev=typeof rawPolicyRev==='number'&&Number.isFinite(rawPolicyRev)&&rawPolicyRev>0
+   ?rawPolicyRev
+   :undefined
+  if(rawModelRef){
+   try{
+    const decoded=decodeRoute(rawModelRef)
+    if(decoded){
+     const {provider,model,reasoningEffort}=decoded
+     let modelName=model
+     let effectiveEffort:string|undefined=reasoningEffort
+     let effortLabel:string|undefined=reasoningEffort
+     let effortSource:'explicit'|'default'=reasoningEffort!==undefined?'explicit':'default'
+     try{
+      const info=await this.ctx.llm?.resolveModelInfo(provider,model,AbortSignal.timeout(1500))
+      if(info){
+       const resolvedName=typeof info.name==='string'?cleanModelDisplay(info.name):''
+       if(resolvedName)modelName=resolvedName
+       const efforts=info.reasoning?.efforts??[]
+       if(reasoningEffort!==undefined){
+        const matched=efforts.find(e=>e.id===reasoningEffort)
+        effortLabel=(matched?.name?cleanModelDisplay(matched.name):'')||reasoningEffort
+       }else if(info.reasoning?.defaultEffort){
+        const defId=info.reasoning.defaultEffort
+        const matched=efforts.find(e=>e.id===defId)
+        effectiveEffort=defId
+        effortLabel=(matched?.name?cleanModelDisplay(matched.name):'')||defId
+        effortSource='default'
+       }
+      }
+     }catch{/* Catalog lookup is best-effort; fall back to frozen route ids. */}
+     executionModel={
+      provider,
+      model,
+      modelName,
+      ...(effectiveEffort!==undefined?{reasoningEffort:effectiveEffort}:{}),
+      ...(effortLabel?{effortLabel}:{}),
+      effortSource,
+      ...(modelPolicyRev!==undefined?{policyRevision:modelPolicyRev}:{}),
+     }
+    }
+   }catch{/* Invalid historical model_ref must not break worker projection. */}
+  }
   const taskRev=Number(snapshot?.task?.revision??1)
   const taskCtrlRev=Number(snapshot?.task?.control_revision??1)
   const bindingRev=Number(snapshot?.bindingRevision??1)
@@ -828,6 +891,7 @@ export class OpsUiRemote extends TypertRemoteService{
     updatedAt:Number(snapshot.task.updated_at??0),
    }:null,
    executionSessionId:snapshot?.execSid??null,
+   executionModel,
    toolCalls:(snapshot?.toolCalls??[]).map(c=>({
     callId:String(c.call_id),
     connectionName:String(c.connection_name??'MCP'),

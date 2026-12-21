@@ -107,8 +107,10 @@ export interface RuntimeReportView {reportId:string;sha256:string;runId:string;k
 export interface RuntimeWaitView {waitId:string;groupId:string;kind:string;targetRef:string;targetVersion:number;state:string;deadlineAt:number|null}
 export interface RuntimeInputView {inputId:string;mode:'own'|'context';state:'assigned'|'delivered'|'included'|'handled'|'released'|'handback';ownershipRevision:number;content:string}
 export interface RuntimeTaskView {observation?:NonNullable<ReturnType<typeof taskObservationIn>>;task:{taskId:string;title:string;status:string;controlIntent:string;revision:number;controlRevision:number};runs:RuntimeRunView[];questions:RuntimeQuestion[];reports:RuntimeReportView[];waits:RuntimeWaitView[];inputs:RuntimeInputView[];budget:{calls:number;reservedTokens:number;unknown:number}}
-export interface RuntimeSettings {revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
+export interface RuntimeSettings {revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number;workerSessionReuseSec:number}
 export const MAX_RUNTIME_CONCURRENCY=256
+export const DEFAULT_WORKER_SESSION_REUSE_SEC=1800
+export const MAX_WORKER_SESSION_REUSE_SEC=604800
 export function defaultCpuConcurrency():number{
  const raw=typeof availableParallelism==='function'?availableParallelism():cpus().length
  return Math.max(1,Math.min(MAX_RUNTIME_CONCURRENCY,Number.isFinite(raw)&&raw>0?Math.floor(raw):4))
@@ -120,7 +122,7 @@ const page=(n:number)=>{if(!Number.isSafeInteger(n)||n<1||n>50)throw Error('inva
 export function ownerSessionIn(d:Sql,sid:string){assertAssistantDisplayIn(d,sid)}
 function currentTask(d:Sql,id:string){const t=d.prepare('SELECT * FROM tasks WHERE id=?').get(id);if(!t)throw Error('task_not_found');return t}
 const runtimeState=(d:Sql)=>d.prepare('SELECT * FROM runtime_state WHERE singleton=1').get()!
-const settingsIn=(d:Sql):RuntimeSettings=>{const r=d.prepare('SELECT * FROM runtime_limits WHERE singleton=1').get()!;return {revision:Number(r.revision),modelSlots:Number(r.model_slots),maxResident:Number(r.max_resident),maxCalls:Number(r.max_calls),maxTokens:Number(r.max_tokens)}}
+const settingsIn=(d:Sql):RuntimeSettings=>{const r=d.prepare('SELECT * FROM runtime_limits WHERE singleton=1').get()!;return {revision:Number(r.revision),modelSlots:Number(r.model_slots),maxResident:Number(r.max_resident),maxCalls:Number(r.max_calls),maxTokens:Number(r.max_tokens),workerSessionReuseSec:Number(r.worker_session_reuse_sec??DEFAULT_WORKER_SESSION_REUSE_SEC)}}
 const activePolicyIn=(d:Sql)=>d.prepare("SELECT * FROM model_routing_policies WHERE policy_id='cluskit-assistant-pending' AND is_active_assistant=0").get()??d.prepare('SELECT * FROM model_routing_policies WHERE is_active_assistant=1 ORDER BY policy_id LIMIT 1').get()
 /**
  * Resolve the effective model policy for a Run. Switching between the two
@@ -318,16 +320,18 @@ export class TaskRuntime {
  constructor(db:Store,owner?:RuntimeOwner,now=Date.now){this.db=db;this.owner=owner;this.now=now}
  get modelSlotLimit(){return this.settings().modelSlots}
  settings(){return this.db.readTx(settingsIn)}
- configure(q:{sessionId:string;expectedRevision:number;requestKey:string;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}):RuntimeSettings {
+ configure(q:{sessionId:string;expectedRevision:number;requestKey:string;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number;workerSessionReuseSec?:number}):RuntimeSettings {
   const hash=runtimeHash(JSON.stringify(q));return this.db.writeTx(d=>{ownerSessionIn(d,q.sessionId);const old=receiptIn<RuntimeSettings>(d,q.requestKey,'configure',hash);if(old)return old
-   if(settingsIn(d).revision!==q.expectedRevision)throw Error('runtime_settings_conflict')
-   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>MAX_RUNTIME_CONCURRENCY||q.maxResident<1||q.maxResident>MAX_RUNTIME_CONCURRENCY||q.maxCalls<1||q.maxCalls>10000||q.maxTokens<1024||q.maxTokens>1000000000)throw Error('invalid_runtime_settings')
-   d.prepare('UPDATE runtime_limits SET revision=revision+1,model_slots=?,max_resident=?,max_calls=?,max_tokens=? WHERE singleton=1').run(q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens)
+   const current=settingsIn(d)
+   if(current.revision!==q.expectedRevision)throw Error('runtime_settings_conflict')
+   const reuseSec=q.workerSessionReuseSec===undefined?current.workerSessionReuseSec:q.workerSessionReuseSec
+   if(![q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens].every(Number.isSafeInteger)||q.modelSlots<1||q.modelSlots>MAX_RUNTIME_CONCURRENCY||q.maxResident<1||q.maxResident>MAX_RUNTIME_CONCURRENCY||q.maxCalls<1||q.maxCalls>10000||q.maxTokens<1024||q.maxTokens>1000000000||!Number.isSafeInteger(reuseSec)||(reuseSec!==-1&&(reuseSec<0||reuseSec>MAX_WORKER_SESSION_REUSE_SEC)))throw Error('invalid_runtime_settings')
+   d.prepare('UPDATE runtime_limits SET revision=revision+1,model_slots=?,max_resident=?,max_calls=?,max_tokens=?,worker_session_reuse_sec=? WHERE singleton=1').run(q.modelSlots,q.maxResident,q.maxCalls,q.maxTokens,reuseSec)
    const result=settingsIn(d);saveReceipt(d,q.requestKey,'configure',hash,result,this.now());return result
   })
  }
  isManagedTask(taskId:string){return this.db.readTx(d=>!!d.prepare('SELECT 1 FROM task_runs WHERE task_id=? LIMIT 1').get(taskId))}
- identity(sessionId:string):RunRef|null {return this.db.readTx(d=>{const a=d.prepare('SELECT * FROM run_assignments WHERE execution_session_id=?').get(sessionId);return a?refIn(d,a):null})}
+ identity(sessionId:string):RunRef|null {return this.db.readTx(d=>{const a=d.prepare("SELECT * FROM run_assignments WHERE execution_session_id=? ORDER BY (state<>'ended') DESC, claimed_at DESC, rowid DESC LIMIT 1").get(sessionId);return a?refIn(d,a):null})}
  lookupSession(sessionId:string){const ref=this.identity(sessionId);if(!ref)return null;let current=true;try{this.assertCurrent(ref)}catch{current=false}return {ref,current}}
  assertCurrentIn(d:Sql,ref:RunRef){
   assertRuntimeOwner(this.owner)
@@ -458,7 +462,27 @@ export class TaskRuntime {
     d.prepare("UPDATE tasks SET status='interrupted',status_reason='input_required',updated_at=? WHERE id=?").run(this.now(),r.task_id!)
     projectRunIn(d,String(r.task_id),'输入来源或经办权限已变化，本次未发送模型请求；原输入仍保留，请核对后恢复。',this.now());return
    }
-   const id=randomUUID(),sid='cluskit-worker-'+randomUUID(),fence=Number(d.prepare('SELECT coalesce(max(fence),0)+1 AS n FROM run_assignments WHERE run_id=?').get(r.run_id!)!.n)
+   const reuseSec=settingsIn(d).workerSessionReuseSec
+   const reuseEligibleCauses=new Set(['wait_group','task_input','pending_inputs','source_input','control_resume','owner_rework'])
+   let reusedSid:string|undefined
+   if(reuseSec!==0&&reuseEligibleCauses.has(String(r.cause_kind))){
+    const prev=d.prepare(`SELECT a.execution_session_id,a.ended_at,pr.state AS prev_run_state,pr.contract_revision,pr.generation,pr.model_ref
+     FROM run_assignments a JOIN task_runs pr ON pr.run_id=a.run_id
+     WHERE a.task_id=? AND a.state='ended' AND a.ended_at IS NOT NULL
+     ORDER BY a.ended_at DESC,a.rowid DESC LIMIT 1`).get(r.task_id!)
+    const prevSid=typeof prev?.execution_session_id==='string'?prev.execution_session_id:''
+    const withinWindow=Boolean(prev)&&(reuseSec===-1||(this.now()-Number(prev!.ended_at))<=reuseSec*1000)
+    if(prev&&prevSid&&!prevSid.startsWith('host:')&&withinWindow
+     &&(prev.prev_run_state==='completed'||prev.prev_run_state==='waiting')
+     &&Number(prev.contract_revision)===Number(r.contract_revision)
+     &&Number(prev.generation)===Number(r.generation)
+     &&String(prev.model_ref??'')===String(resolvedPolicy.modelRef??'')
+     &&!d.prepare("SELECT 1 FROM run_assignments WHERE execution_session_id=? AND state<>'ended' LIMIT 1").get(prevSid)){
+     reusedSid=prevSid
+    }
+   }
+   const sessionReused=Boolean(reusedSid)
+   const id=randomUUID(),sid=reusedSid??('cluskit-worker-'+randomUUID()),fence=Number(d.prepare('SELECT coalesce(max(fence),0)+1 AS n FROM run_assignments WHERE run_id=?').get(r.run_id!)!.n)
    d.prepare("INSERT INTO run_assignments VALUES(?,?,?,?,?,?,'pending',?,NULL)").run(id,r.run_id!,r.task_id!,this.owner!.epoch,sid,fence,this.now())
    d.prepare("UPDATE task_runs SET state='running',updated_at=? WHERE run_id=?").run(this.now(),r.run_id!)
    const t=currentTask(d,String(r.task_id)),contract=d.prepare('SELECT contract_json,content_digest FROM task_revisions WHERE task_id=? AND revision=?').get(r.task_id!,r.contract_revision!)!
@@ -499,7 +523,7 @@ export class TaskRuntime {
    }catch{/* permission lookup is advisory metadata */}
    const hasApprovedAnswer=answers.length>0
    const versionPins=versionPinsIn(d,taskSession)
-   const buildContent=(checkpoints:unknown[])=>JSON.stringify({runId:r.run_id,purpose:'readonly_worker',...(effectivePermissionMode?{effectivePermissionMode}:{}),...(hasApprovedAnswer?{hasApprovedAnswer}:{}),business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint,...(checkpoints.length>1?{checkpoints}:{}),...(r.stage==='resume'&&(checkpoint!==null||previousReport)?{resumeHint:'已有阶段发现结果与检查点，请直接基于已有 checkpoints / previousReport 和用户答复继续推进，不要从头重复扫描已完成目标。'}:{}),modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
+   const buildContent=(checkpoints:unknown[])=>JSON.stringify({runId:r.run_id,purpose:'readonly_worker',...(sessionReused?{sessionReused:true}:{}),...(effectivePermissionMode?{effectivePermissionMode}:{}),...(hasApprovedAnswer?{hasApprovedAnswer}:{}),business:businessIntent(frozen.business),requirements:frozen.requirements??'',acceptanceCriteria:frozen.acceptance_criteria??'',cause:{kind:r.cause_kind,ref:ownerRework?.reportId??r.cause_ref,stage:r.stage},ownerRework,inputs:fresh.map(x=>({...x,inputDisposition:disposition.get(x.inputId),authority:x.inputMode==='context'?'readonly_background':'owned_input'})),answers,waitEvidence,previousReport:previousReport?{reportId:previousReport.result_id,report:JSON.parse(String(previousReport.body_json))}:null,checkpoint,...(checkpoints.length>1?{checkpoints}:{}),...(sessionReused?{resumeHint:'已复用原 Worker 会话（保留前序完整对话与工具输出上下文），请直接基于用户最新答复/追问/恢复指令继续推进，严禁重复扫描已完成目标。'}:r.stage==='resume'&&(checkpoint!==null||previousReport)?{resumeHint:'已有阶段发现结果与检查点，请直接基于已有 checkpoints / previousReport 和用户答复继续推进，不要从头重复扫描已完成目标。'}:{}),modelRef:resolvedPolicy.modelRef,policyRevision:resolvedPolicy.policyRevision,...(flowContext?{flowContext,upstreamOutputs:flowContext.upstreamOutputs,excludedTargets:flowContext.excludedTargets}:{}),versionPins})
    let keptCheckpoints=allCheckpoints
    let content=buildContent(keptCheckpoints)
    while(Buffer.byteLength(content)>56*1024&&keptCheckpoints.length>1){

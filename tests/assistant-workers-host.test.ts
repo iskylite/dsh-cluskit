@@ -52,13 +52,15 @@ async function fixture(split=false,existingHome?:string,withRouter=false,report?
     await new Promise<void>(done=>{if(options.signal.aborted)done();else options.signal.addEventListener('abort',()=>done(),{once:true})})
     options.signal.throwIfAborted()
    }
-   const read=options.messages.some((m:any)=>m.role==='tool'&&m.content?.some((b:any)=>b.type==='text'&&b.text.includes('nextOffset')))
+   const lastUser=options.messages.findLastIndex((m:any)=>m.role==='user'&&m.source?.kind==='user')
+   const turnMessages=lastUser>=0?options.messages.slice(lastUser+1):options.messages
+   const read=turnMessages.some((m:any)=>m.role==='tool'&&m.content?.some((b:any)=>b.type==='text'&&b.text.includes('nextOffset')))
    let name=read?(mode==='question'?'assistant_worker_question':'assistant_worker_report'):'assistant_worker_context'
    let args:any=read?(mode==='question'?{requestKey:'question-1',prompt:'请确认继续这个任务',options:['继续执行','暂停']}:mode==='wait'?{requestKey:'wait-1',kind:'waiting',summary:'等待两个分别到期的时点',waits}:{requestKey:'ready-1',kind:'ready',summary:'已根据本任务只读资料整理成果，请验收。'}):{}
    if(read&&(mode==='ack-context'||mode==='handback')){
-    const result=options.messages.filter((m:any)=>m.role==='tool').flatMap((m:any)=>m.content).filter((b:any)=>b.type==='text').map((b:any)=>{try{return JSON.parse(b.text)}catch{return null}}).find((q:any)=>q?.nextOffset)
+    const result=turnMessages.filter((m:any)=>m.role==='tool').flatMap((m:any)=>m.content).filter((b:any)=>b.type==='text').map((b:any)=>{try{return JSON.parse(b.text)}catch{return null}}).find((q:any)=>q?.nextOffset)
     const context=JSON.parse(result.text)
-    const alreadyAcked=options.messages.some((m:any)=>m.role==='tool'&&m.content.some((b:any)=>b.type==='text'&&b.text.includes('"state":"handled"')))
+    const alreadyAcked=turnMessages.some((m:any)=>m.role==='tool'&&m.content.some((b:any)=>b.type==='text'&&b.text.includes('"state":"handled"')))
     if(mode==='handback'){
      const input=context.frozenInputs.find((i:any)=>i.inputMode==='own');name='assistant_worker_handback';args={requestKey:'return-1',inputId:input.inputId,expectedOwnershipRevision:input.ownershipRevision,reason:'本次无法经办，明确交回协调'}
     }else if(!alreadyAcked){
@@ -361,6 +363,11 @@ it('recognizes managed persistence not-found errors across the real loader realm
    expect(h.created).toHaveLength(1)
    expect(h.sent).toHaveLength(2)
    expect(h.ctx.cluskitDb.runtime.snapshot('assistant',taskId).reports).toMatchObject([{kind:'ready'}])
+   const read=await h.ctx.sessionPersistence.open(h.created[0].id,'read')
+   let events:any[]
+   try{events=(await read.read()).events}finally{await read.close()}
+   const turnEnd=events.findLast((e:any)=>e.type==='turn/end')
+   expect(turnEnd?.data?.reason).toEqual({kind:'blocked'})
   }finally{spy.mockRestore()}
  }finally{await h.close()}
 })

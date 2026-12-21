@@ -331,8 +331,10 @@ export async function diagnoseWorkerFailure(input:FailureAnalysisInput):Promise<
 
 function loadRecentMcpCalls(store:OpsStore,runId:string):SurfaceToolCall[]{
  return store.readTx(d=>d.prepare(`SELECT c.tool_name,c.status,c.error_code,c.error_detail,c.args_redacted_json,c.duration_ms
-  FROM mcp_connection_calls c JOIN run_assignments a ON a.execution_session_id=c.session_id
-  WHERE a.run_id=? ORDER BY c.created_at DESC, c.rowid DESC LIMIT 10`).all(runId).reverse().map(r=>({
+  FROM mcp_connection_calls c
+  WHERE EXISTS (SELECT 1 FROM run_assignments a WHERE a.run_id=? AND a.execution_session_id=c.session_id
+   AND c.created_at>=a.claimed_at AND (a.ended_at IS NULL OR c.created_at<=a.ended_at))
+  ORDER BY c.created_at DESC, c.rowid DESC LIMIT 10`).all(runId).reverse().map(r=>({
    toolName:String(r.tool_name),
    status:String(r.status),
    errorCode:typeof r.error_code==='string'?r.error_code:null,

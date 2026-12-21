@@ -39,8 +39,8 @@ async function fixture(){
  ctx.provide('sessionController',{async resolveAgent(id:string){const agent=ctx.agents.get(id);return agent?{agent}:{error:'missing'}},async create({sessionId}:{sessionId:string}){
   created++;await ctx.agents.create({sessionId,meta:{cwd},agentOptions:{provider,model:'fixture'}});await workspace.attachSession(sessionId);return {sessionId}
  }})
- const sent:any[]=[],entered:{done?:(()=>void)}={}
- let serial=0,ready=false,holdRouter=false,release:(()=>void)|undefined
+ const sent:any[]=[],entered:{done?:(()=>void)}={},workerEntered:{done?:(()=>void)}={}
+ let serial=0,ready=false,holdRouter=false,release:(()=>void)|undefined,holdWorker=false,releaseWorker:(()=>void)|undefined
  class Adapter extends llm.LlmAdapter {
   async resolveModel(p:string,id:string){return {provider:p,id,name:id,context:{contextWindow:131072},defaultMaxTokens:4096}}
   async *stream(q:any){
@@ -53,7 +53,10 @@ async function fixture(){
     const data=JSON.parse(raw.content[0].text),batch=data.frozenBatch??data
     name='assistant_router_propose';args={decisions:batch.inputs.map((i:any)=>({inputId:i.inputId,intents:[{kind:'accept',quote:i.content,title:'换绑期间新任务'}]}))}
    }else{
-    const read=q.messages.some((m:any)=>m.role==='tool'&&m.content.some((b:any)=>b.type==='text'&&b.text.includes('nextOffset')))
+    if(holdWorker){holdWorker=false;workerEntered.done?.();await new Promise<void>(done=>{releaseWorker=done})}
+    const lastUser=q.messages.findLastIndex((m:any)=>m.role==='user'&&m.source?.kind==='user')
+    const turnMessages=lastUser>=0?q.messages.slice(lastUser+1):q.messages
+    const read=turnMessages.some((m:any)=>m.role==='tool'&&m.content.some((b:any)=>b.type==='text'&&b.text.includes('nextOffset')))
     name=read?(ready?'assistant_worker_report':'assistant_worker_question'):'assistant_worker_context'
     args=!read?{}:ready?{requestKey:'ready',kind:'ready',summary:'按原任务要求完成的报告'}:{requestKey:'question',prompt:'请确认原任务报告标题'}
    }
@@ -66,7 +69,7 @@ async function fixture(){
  await installUi(ctx)
  const {Peer}=await load('@deepseek-ai/dsh-client-connection'),owner=new Peer(ctx,{principal:{kind:'owner'}}),guest=new Peer(ctx,{principal:{kind:'non-owner'}})
  const send=(method:string,request:unknown,peer=owner)=>ctx.typertGateway.invoke({peer,namespace:'cluskit.ui',method,args:{request}})
- return {ctx,home,send,guest,sent,root:root.agent,created:()=>created,setReady:()=>{ready=true},hold:()=>{holdRouter=true;return new Promise<void>(done=>{entered.done=done})},release:()=>release?.(),async close(){release?.();await ctx.fiber.dispose();await gateway.close();if(previous===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=previous;rmSync(home,{recursive:true,force:true})}}
+ return {ctx,home,send,guest,sent,root:root.agent,created:()=>created,setReady:()=>{ready=true},hold:()=>{holdRouter=true;return new Promise<void>(done=>{entered.done=done})},release:()=>release?.(),holdWorker:()=>{holdWorker=true;return new Promise<void>(done=>{workerEntered.done=done})},releaseWorker:()=>releaseWorker?.(),async close(){release?.();releaseWorker?.();await ctx.fiber.dispose();await gateway.close();if(previous===undefined)delete process.env.DSH_HOME;else process.env.DSH_HOME=previous;rmSync(home,{recursive:true,force:true})}}
 }
 
 it('rebinds an active task, question and Source through owner RPC without redispatch, reconstructs cards, and projects each business record once',async()=>{
@@ -260,3 +263,29 @@ it('publishes and disables a UTC schedule through owner RPC; a clock alone canno
   expect(h.sent).toEqual([])
  }finally{await h.close()}
 })
+
+it('projects runtime question answer immediately before the resumed worker finishes',async()=>{
+ const h=await fixture()
+ try{
+  const sessionId='assistant'
+  const admitted=await h.send('admitAssistant',{sessionId,clientMessageId:'immediate-q',content:'需要确认后继续的任务'})
+  const taskId=h.ctx.cluskitDb.assistantInbox.commit({sessionId,requestKey:'accept-immediate-q',decisions:[{inputId:admitted.inputId,kind:'accept',title:'待确认任务'}]}).results[0].taskId
+  await h.ctx.cluskitUi.workers.whenIdle();await h.ctx.cluskitUi.admission.whenIdle()
+  const questions=await h.send('runtimeQuestions',{sessionId,taskId})
+  expect(questions).toHaveLength(1)
+  h.setReady()
+  const workerStarted=h.holdWorker()
+  await h.send('answerRuntimeQuestion',{sessionId,questionId:questions[0].questionId,expectedVersion:1,expectedRevision:1,expectedControlRevision:1,requestKey:'immediate-answer',answer:'确认执行'})
+  await workerStarted
+  await h.ctx.cluskitUi.admission.whenIdle()
+  const outputs=async()=>(await h.root.session.readEvents()).filter((e:any)=>e.type==='plugin:cluskit/assistant-output').map((e:any)=>e.data)
+  const beforeFinish=await outputs()
+  expect(beforeFinish.some((d:any)=>d.kind==='reply'&&d.content.includes('补充信息：确认执行'))).toBe(true)
+  expect(beforeFinish.some((d:any)=>d.kind==='reply'&&d.content.includes('按原任务要求完成的报告'))).toBe(false)
+  h.releaseWorker()
+  await h.ctx.cluskitUi.workers.whenIdle();await h.ctx.cluskitUi.admission.whenIdle()
+  const completed=await h.send('runtimeTask',{sessionId,taskId})
+  expect(completed.task.status).toBe('completed')
+  expect((await outputs()).some((d:any)=>d.kind==='reply'&&d.content.includes('按原任务要求完成的报告'))).toBe(true)
+ }finally{await h.close()}
+},15_000)

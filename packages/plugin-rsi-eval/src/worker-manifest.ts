@@ -17,6 +17,10 @@ import {assembleWorkingContext,type AssembledWorkingContext} from './working-con
 export type WorkerRunRef=RunRef
 export interface WorkerRegistrationOptions {
  beforeWire?:()=>Promise<void>
+ // Host-owned terminal completion gate: once a terminal report/question/proposal/handback
+ // has been committed and retired the Run, reject DSH's post-tool follow-up step cleanly
+ // instead of throwing `stale_runtime_assignment` from `assertBinding`.
+ settled?:()=>boolean
  // Host-only restriction: narrows tool exposure and can only reject a step.
  domainRead?:{settled:()=>boolean}
  // Host-admitted capability tools (MCP public names, shared_base, workspace
@@ -234,22 +238,35 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
 }
  function admittedIndex(binding:Binding,text:string,current:string){
   if(text===current)return true
-  // Native DSH retains earlier per-step context in the same isolated Run.
-  // Accept history only when its exact body was admitted by our own wire
-  // ledger for this full identity. It is data, never today's authority.
+  // Native DSH retains earlier per-step context in the same isolated Run or a
+  // reused same-task Session. Accept history only when its exact body was
+  // admitted by our own wire ledger for this session/task/contract/generation.
+  // It is data, never today's authority.
   let value:unknown
   try{value=JSON.parse(text)}catch{return false}
   if(!value||typeof value!=='object'||!('run'in value)||!value.run||typeof value.run!=='object')return false
-  const ref=value.run
-  if(Object.entries(exactRef(binding.ref)).some(([key,value])=>!(key in ref)||Reflect.get(ref,key)!==value))return false
+  const ref=value.run as Record<string,unknown>
+  if(ref.executionSessionId!==binding.ref.executionSessionId||ref.taskId!==binding.ref.taskId||
+   ref.contractRevision!==binding.ref.contractRevision||ref.generation!==binding.ref.generation||
+   ref.ownerEpoch!==binding.ref.ownerEpoch||typeof ref.runId!=='string'||typeof ref.assignmentId!=='string'||
+   typeof ref.controlRevision!=='number'||!Number.isSafeInteger(ref.controlRevision)||ref.controlRevision>binding.ref.controlRevision)return false
   return store.readTx(tx=>Boolean(tx.prepare(`SELECT 1 FROM context_manifests m
    JOIN rsi_wire_attempts w ON w.manifest_id=m.manifest_id JOIN rsi_context_selections s ON s.selection_id=w.selection_id
-   WHERE m.session_id=? AND m.task_id=? AND m.task_revision=? AND s.control_revision=?
+   WHERE m.session_id=? AND m.task_id=? AND m.task_revision=? AND s.control_revision<=?
    AND s.recovery_generation=? AND m.object_subgraph_digest=? AND s.digest=m.object_subgraph_digest AND w.state<>'blocked' LIMIT 1`)
    .get(binding.ref.executionSessionId,binding.ref.taskId,binding.ref.contractRevision,binding.ref.controlRevision,binding.ref.generation,hash(text))))
  }
  function checkInputs(binding:Binding,messages:readonly GenerateOptions['messages'][number][],body:string,complete=false){
-  const deliveries=new Map(runtime().context(binding.ref).inputs.map(input=>[input.messageId,input.content]))
+  const currentDeliveries=new Map(runtime().context(binding.ref).inputs.map(input=>[input.messageId,input.content]))
+  const priorDeliveries=store.readTx(tx=>tx.prepare(`SELECT d.message_id,d.content
+   FROM run_deliveries d JOIN run_assignments a ON a.assignment_id=d.assignment_id
+   JOIN task_runs r ON r.run_id=a.run_id
+   WHERE a.execution_session_id=? AND a.task_id=? AND a.state='ended'
+   AND r.contract_revision=? AND r.generation=?`)
+   .all(binding.ref.executionSessionId,binding.ref.taskId,binding.ref.contractRevision,binding.ref.generation))
+  const admittedDeliveries=new Map<string,string>()
+  for(const row of priorDeliveries)admittedDeliveries.set(String(row.message_id),String(row.content))
+  for(const [k,v] of currentDeliveries)admittedDeliveries.set(k,v)
   const observed=new Set<string>()
   for(const message of messages){
    if(message.role!=='user')continue
@@ -275,13 +292,13 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
     if(src.form!=='snapshot'||!message.content.every(block=>block.type==='text')||sections.some(row=>row.name==='cluskit-ops-context'||row.name==='cluskit-router-context'))
      throw Error('worker_input_not_admitted')
    }else{
-    if(message.source?.kind!=='user'||!('id' in message)||deliveries.get(String(message.id))===undefined||message.content.length!==1||
-     message.content[0]?.type!=='text'||message.content[0].text!==deliveries.get(String(message.id)))throw Error('worker_input_not_admitted')
+    if(message.source?.kind!=='user'||!('id' in message)||admittedDeliveries.get(String(message.id))===undefined||message.content.length!==1||
+     message.content[0]?.type!=='text'||message.content[0].text!==admittedDeliveries.get(String(message.id)))throw Error('worker_input_not_admitted')
     observed.add(String(message.id))
    }
   }
   const hasCompaction=(compactionCheckpoints.get(binding.agent.id)?.size??0)>0
-  if(complete&&!hasCompaction&&[...deliveries.keys()].some(id=>!observed.has(id)))throw Error('worker_frozen_input_missing')
+  if(complete&&!hasCompaction&&[...currentDeliveries.keys()].some(id=>!observed.has(id)))throw Error('worker_frozen_input_missing')
  }
  ctx.systemPrompt.context({name:section,order:951,required:true,interpolate:false,text:({agent,signal})=>{
   const frame=agent&&frames.get(agent.id);return frame&&frame.binding.agent===agent&&frame.signal===signal?frame.body:''
@@ -294,7 +311,7 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
   // DSH schedules a next step after tool calls. An already-applied
   // terminal report retires the Run; reject that extra step before trying
   // to acquire its obsolete claim. Actual stale reports never arm this gate.
-  if(binding.options.domainRead?.settled())return {kind:'reject'}
+  if(binding.options.settled?.()||binding.options.domainRead?.settled())return {kind:'reject'}
   assertBinding(binding)
   const downstream=await next()
   if(downstream.kind==='reject'||signal.aborted)return {kind:'reject'}

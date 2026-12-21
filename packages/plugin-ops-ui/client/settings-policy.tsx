@@ -21,7 +21,20 @@ const roleShortNames:Record<Role,string>={
  errorAnalyst:'AI Worker 报错分析 Agent',
 }
 
-interface RuntimeSettings{revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number}
+interface RuntimeSettings{revision:number;modelSlots:number;maxResident:number;maxCalls:number;maxTokens:number;workerSessionReuseSec:number}
+const reuseOptions=(current:number)=>{
+ const presets=[
+  {value:'0',label:'不复用（每次新建）'},
+  {value:'900',label:'15 分钟'},
+  {value:'1800',label:'30 分钟（默认）'},
+  {value:'3600',label:'1 小时'},
+  {value:'21600',label:'6 小时'},
+  {value:'86400',label:'24 小时'},
+  {value:'-1',label:'始终复用'},
+ ]
+ const cur=String(current)
+ return presets.some(p=>p.value===cur)?presets:[...presets,{value:cur,label:`${current} 秒`}]
+}
 const runtimeErrorText=(error:unknown)=>{
  const code=error instanceof Error?error.message:''
  if(code.includes('conflict'))return '并发槽位设置已被其他窗口修改，请刷新后重试。'
@@ -29,7 +42,7 @@ const runtimeErrorText=(error:unknown)=>{
  if(code.includes('assistant'))return '尚未初始化运维助手，请先初始化后再调整并发槽位。'
  return '并发槽位设置未收到确认，当前草稿已保留。'
 }
-const runtimeChanged=(a:RuntimeSettings|null,b:RuntimeSettings|null)=>!!a&&!!b&&(a.modelSlots!==b.modelSlots||a.maxResident!==b.maxResident||a.maxCalls!==b.maxCalls||a.maxTokens!==b.maxTokens)
+const runtimeChanged=(a:RuntimeSettings|null,b:RuntimeSettings|null)=>!!a&&!!b&&(a.modelSlots!==b.modelSlots||a.maxResident!==b.maxResident||a.maxCalls!==b.maxCalls||a.maxTokens!==b.maxTokens||a.workerSessionReuseSec!==b.workerSessionReuseSec)
 const routes=(p:SettingsRoute)=>JSON.stringify([p.provider,p.model])
 const samePair=(a:SettingsRoute|null|undefined,b:SettingsRoute|null|undefined)=>!!a&&!!b&&a.provider===b.provider&&a.model===b.model
 
@@ -157,7 +170,7 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
     let savedRuntime=false
     if(sessionId&&runtime&&runtimeDraft&&runtimeChanged(runtimeDraft,runtime)){
      try{
-      const configured=await call<RuntimeSettings>('cluskit.ui/configureRuntime',{sessionId,expectedRevision:runtime.revision,requestKey:crypto.randomUUID(),modelSlots:runtimeDraft.modelSlots,maxResident:runtimeDraft.maxResident,maxCalls:runtimeDraft.maxCalls,maxTokens:runtimeDraft.maxTokens},c.signal)
+      const configured=await call<RuntimeSettings>('cluskit.ui/configureRuntime',{sessionId,expectedRevision:runtime.revision,requestKey:crypto.randomUUID(),modelSlots:runtimeDraft.modelSlots,maxResident:runtimeDraft.maxResident,maxCalls:runtimeDraft.maxCalls,maxTokens:runtimeDraft.maxTokens,workerSessionReuseSec:runtimeDraft.workerSessionReuseSec},c.signal)
       if(c.signal.aborted)return
       setRuntime(configured);setRuntimeDraft(configured);savedRuntime=true
       setRuntimeNote('并发槽位已保存，仅对新任务或旧任务下一推理回合生效。')
@@ -327,10 +340,10 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
    <p className="ckp-hint">不重跑远端命令、不深挖历史；分析结果同步写入「轨迹」并置顶展示于任务详情失败卡</p>
   </article>
 
-  {/* Concurrency Slots Card */}
-  <article className="ckp-card ckp-card-concurrency" aria-label="并发槽位与执行边界">
+  {/* Concurrency & Session Reuse Card */}
+  <article className="ckp-card ckp-card-concurrency" aria-label="并发槽位与会话复用">
    <header className="ckp-concurrency-head">
-    <h3>并发槽位与执行边界（已解除 Worker 步数 / 超时 / Token 硬上限）</h3>
+    <h3>并发槽位与会话复用（已解除 Worker 步数 / 超时 / Token 硬上限）</h3>
     {runtimeDirty&&<Tag tone="warning">有未保存更改</Tag>}
    </header>
    <div className="ckp-concurrency-body">
@@ -350,8 +363,14 @@ export function PolicySettings({call,openNativeModels,onSaved}:Props){
        options={slotOptions([1,2,3,4,6,8,12,16,24,32,48,64,96,128],runtimeDraft.maxResident,'个子智能体')}
        onChange={value=>{setRuntimeDraft(d=>d?{...d,maxResident:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
      </div>
+     <div className="ckp-concurrency-row">
+      <span>同任务 Worker 会话复用时限（答复/追问/恢复复用 · 不占槽位）</span>
+      <DshSelect className="ckp-select-slot" label="同任务 Worker 会话复用时限" value={String(runtimeDraft.workerSessionReuseSec??1800)} disabled={runtimeLocked}
+       options={reuseOptions(runtimeDraft.workerSessionReuseSec??1800)}
+       onChange={value=>{setRuntimeDraft(d=>d?{...d,workerSessionReuseSec:Number(value)}:d);setRuntimeError('');setRuntimeNote('')}}/>
+     </div>
     </>}
-    <div className="ckp-green-banner" role="note"><IconCheckOutlineRegular size={13} aria-hidden/><span>默认均等于宿主机 CPU 核心数；Worker 单任务不设步数/超时/Token 截断；用量仅审计统计，异常卡死/循环交由 Watchdog 处置</span></div>
+    <div className="ckp-green-banner" role="note"><IconCheckOutlineRegular size={13} aria-hidden/><span>并发默认等于宿主机 CPU 核心数；同任务续跑会话默认保留 30 分钟按需 resume（释放内存、不占并发槽位）；异常卡死/循环交由 Watchdog 处置</span></div>
     {runtimeError&&<p role="alert">{runtimeError}</p>}
     {runtimeNote&&<p role="status">{runtimeNote}</p>}
    </div>
