@@ -1,7 +1,9 @@
 import {createHash} from 'node:crypto'
 import type {OpsStore} from '@cluskit/plugin-ops-store'
+import {STREAM_OPERATORS} from './dock-contract.ts'
 import type {BenchmarkChartSnapshot,ChartAxis,ChartBinding,ChartMatrix,ChartResidual,ChartSeries} from './chart-contract.ts'
 import {hplLines,measuredNumber,osuLines,streamLines} from './chart-parsers.ts'
+import {extractV2BenchProjection} from './bench-parser.ts'
 
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
 const obj=(x:unknown):Record<string,unknown>|null=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:null
@@ -14,7 +16,7 @@ const units={
  bandwidth:new Set(['GB/s','GBytes/s','GB/sec','MB/s','MiB/s','GiB/s','KB/s','KiB/s','B/s']),
  performance:new Set(['GFlops','TFlops','GFLOPS','TFLOPS','MFLOPS','FLOPS','GFLOP/s','TFLOP/s','MFLOP/s','FLOP/s','GOPS','TOPS']),
 }
-const stream=['Copy','Scale','Mul','Add','Triad','Dot']
+const stream:readonly string[]=STREAM_OPERATORS
 const rcc=['AlgBW','BusBW','Latency','Errors'] as const
 const id=(...parts:unknown[])=>'chart-'+createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0,32)
 function recipe(raw:string){
@@ -253,6 +255,59 @@ export function chartSnapshot(tx:Tx,{taskId,operationId}:{taskId:string;operatio
   }
  }
  out.series=[...parts.values()].filter(s=>s.points.length>0).map(s=>({...s,points:s.points.sort((a,b)=>a.x-b.x)})).sort(later)
+ if(!operationId&&out.series.length===0&&out.matrices.length===0){
+  const taskRow=tx.prepare('SELECT title,requirements,scope_label FROM tasks WHERE id=?').get(taskId)
+  const titleStr=`${String(taskRow?.title??'')} ${String(taskRow?.requirements??'')}`
+  const v2=extractV2BenchProjection(tx,taskId,titleStr,false)
+  if(v2.hasData){
+   const opId=`v2-adhoc:${taskId}`
+   const evRef=`cluskit://v2-mcp/${id(taskId,opId)}`
+   const fallbackTarget=typeof taskRow?.scope_label==='string'&&taskRow.scope_label&&taskRow.scope_label!=='global'?taskRow.scope_label:'node'
+   const v2Series:ChartSeries[]=[]
+   if(v2.streamCards.length){
+    const nodes=[...new Set(v2.streamCards.map(c=>c.node))]
+    for(const node of nodes){
+     const cards=v2.streamCards.filter(c=>c.node===node)
+     const rmaxPts=cards.map((c,idx)=>({x:idx,label:c.device,value:c.rmaxGBs,evidenceRef:evRef}))
+     v2Series.push({id:id(opId,'stream-rmax',node),operationId:opId,benchmark:'stream',metric:'Rmax',unit:'GB/s',axis:'category',scope:'node',targets:[node],source:'result_event',evidenceRef:evRef,verified:false,points:rmaxPts})
+     const rpeakPts=cards.filter(c=>c.rpeakGBs!==undefined&&c.rpeakGBs>0).map((c,idx)=>({x:idx,label:c.device,value:c.rpeakGBs!,evidenceRef:evRef}))
+     if(rpeakPts.length)v2Series.push({id:id(opId,'stream-rpeak',node),operationId:opId,benchmark:'stream',metric:'Rpeak',unit:'GB/s',axis:'category',scope:'node',targets:[node],source:'result_event',evidenceRef:evRef,verified:false,points:rpeakPts})
+    }
+   }
+   if(v2.streamOps.length){
+    for(const op of v2.streamOps){
+     v2Series.push({id:id(opId,'stream-op',op.operator),operationId:opId,benchmark:'stream',metric:op.operator,unit:'GB/s',axis:'none',scope:'node',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:[{x:0,label:op.operator,value:op.bwGBs,evidenceRef:evRef}]})
+    }
+   }
+   if(v2.gemmRows.length){
+    v2Series.push({id:id(opId,'gemm'),operationId:opId,benchmark:'gemm',metric:'GEMM',unit:'TFLOPS',axis:'category',scope:'node',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:v2.gemmRows.map((g,idx)=>({x:idx,label:g.precision,value:g.tflops,evidenceRef:evRef}))})
+   }
+   if(v2.hplSingle?.rounds.length){
+    v2Series.push({id:id(opId,'hpl'),operationId:opId,benchmark:'hpl',metric:'Rmax',unit:v2.hplSingle.unit||'Gflop/s',axis:'round',scope:'node',targets:[...new Set(v2.hplSingle.rounds.map(r=>r.node))],source:'result_event',evidenceRef:evRef,verified:false,points:v2.hplSingle.rounds.map(r=>({x:r.round,label:`${r.node} R${r.round}`,value:r.gflops,evidenceRef:evRef}))})
+   }
+   if(v2.rcclSweep.length){
+    const sizeToBytes=(s:string)=>{const m=s.match(/([\d.]+)\s*(K|M|G|T)?B?/i);if(!m)return NaN;const n=Number(m[1]);const u=(m[2]??'').toUpperCase();return n*(u==='T'?1024**4:u==='G'?1024**3:u==='M'?1024**2:u==='K'?1024:1)}
+    const pts=v2.rcclSweep.map((r,idx)=>({x:Number.isFinite(sizeToBytes(r.size))?sizeToBytes(r.size):idx,label:r.size,value:r.busBw,evidenceRef:evRef}))
+    v2Series.push({id:id(opId,'rccl-busbw'),operationId:opId,benchmark:'rccl',metric:'BusBW',unit:'GB/s',axis:'bytes',scope:'group',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:pts})
+    const algPts=v2.rcclSweep.map((r,idx)=>({x:Number.isFinite(sizeToBytes(r.size))?sizeToBytes(r.size):idx,label:r.size,value:r.algBw,evidenceRef:evRef}))
+    v2Series.push({id:id(opId,'rccl-algbw'),operationId:opId,benchmark:'rccl',metric:'AlgBW',unit:'GB/s',axis:'bytes',scope:'group',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:algPts})
+   }
+   if(v2.osuPt2Pt.length){
+    const bwPts=v2.osuPt2Pt.filter(r=>r.bwMBs!==undefined).map((r,idx)=>({x:Number(r.size)||idx,label:r.size,value:r.bwMBs!,evidenceRef:evRef}))
+    if(bwPts.length)v2Series.push({id:id(opId,'osu-bw'),operationId:opId,benchmark:'osu',metric:'Bandwidth',unit:'MB/s',axis:'bytes',scope:'pair',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:bwPts})
+    const latPts=v2.osuPt2Pt.filter(r=>r.latencyUs!==undefined).map((r,idx)=>({x:Number(r.size)||idx,label:r.size,value:r.latencyUs!,evidenceRef:evRef}))
+    if(latPts.length)v2Series.push({id:id(opId,'osu-lat'),operationId:opId,benchmark:'osu',metric:'Latency',unit:'us',axis:'bytes',scope:'pair',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:latPts})
+   }
+   if(v2.ibPerf.length){
+    v2Series.push({id:id(opId,'ibperf'),operationId:opId,benchmark:'ibperf',metric:'Bandwidth',unit:'Gb/s',axis:'category',scope:'pair',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,points:v2.ibPerf.map((r,idx)=>({x:idx,label:r.pair,value:r.bwGb,evidenceRef:evRef}))})
+   }
+   for(const hm of v2.hslMatrices){
+    out.matrices.push({id:hm.id,operationId:opId,benchmark:'hsl',metric:hm.direction==='fwd'?'UnidirectionalMatrix':'BidirectionalMatrix',unit:hm.unit,scope:'group',targets:[fallbackTarget],source:'result_event',evidenceRef:evRef,verified:false,rows:hm.headers,columns:hm.headers,cells:hm.values})
+   }
+   if(v2Series.length)out.series=v2Series
+   if(v2Series.length||out.matrices.length)warn(warnings,'当前图表展示来自 V2 即席 MCP 基准实测回执（非 V1 归档作业）。')
+  }
+ }
  out.warnings=[...warnings]
  return out
 }

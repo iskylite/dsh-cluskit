@@ -266,6 +266,14 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
    }else if((message.source as {kind?:string}|undefined)?.kind==='repeat-tool-reminder'){
     const src=message.source as {form?:unknown}
     if(src.form!=='notice'||message.content.length!==1||message.content[0]?.type!=='text')throw Error('worker_input_not_admitted')
+   }else if((message.source as {kind?:string}|undefined)?.kind==='skill-catalog'){
+    const src=message.source as {form?:unknown}
+    if(src.form!=='catalog'||!message.content.every(block=>block.type==='text'))throw Error('worker_input_not_admitted')
+   }else if((message.source as {kind?:string}|undefined)?.kind==='time-context'){
+    const src=message.source as {form?:unknown;sections?:{name:string;text:string}[]}
+    const sections=Array.isArray(src.sections)?src.sections:[]
+    if(src.form!=='snapshot'||!message.content.every(block=>block.type==='text')||sections.some(row=>row.name==='cluskit-ops-context'||row.name==='cluskit-router-context'))
+     throw Error('worker_input_not_admitted')
    }else{
     if(message.source?.kind!=='user'||!('id' in message)||deliveries.get(String(message.id))===undefined||message.content.length!==1||
      message.content[0]?.type!=='text'||message.content[0].text!==deliveries.get(String(message.id)))throw Error('worker_input_not_admitted')
@@ -425,6 +433,16 @@ const exactRef=(ref:WorkerRunRef):WorkerRunRef=>({runId:ref.runId,assignmentId:r
        tx.prepare('INSERT INTO context_manifests VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(manifest,frame!.binding.agent.id,frame!.binding.ref.taskId,
         frame!.binding.ref.contractRevision,frame!.binding.ref.controlRevision,frame!.digest,JSON.stringify({messageRefs:measured.refs,workerInputs:frame!.inputProof,actions:frame!.actionProof,workingContext:frame!.working.manifest,workingPromptDigest:hash(frame!.working.promptBlock)}),JSON.stringify(frame!.refs),'[]',JSON.stringify(frame!.skills),bytes,estimated,Number(frame!.working.manifest.truncated)||0,now)
        tx.prepare('INSERT INTO rsi_wire_attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id,frame!.selectionId,ordinal,manifest,o.provider,o.model,measured.sha,bytes,estimated,reserve,frame!.window,'admitted',null,now)
+       const joinUserBlocks=(kind:'runtime-context'|'user')=>o.messages
+        .filter(m=>m.role==='user'&&String(m.source?.kind)===kind)
+        .map(m=>m.content.filter(b=>b.type==='text').map(b=>b.text).join('\n'))
+        .filter(Boolean)
+        .join('\n\n')
+       const systemPrompt=typeof o.system==='string'?o.system:''
+       const runtimeContext=joinUserBlocks('runtime-context')
+       const userPrompt=joinUserBlocks('user')
+       tx.prepare('INSERT OR IGNORE INTO run_prompt_snapshots(assignment_id,run_id,task_id,system_prompt,runtime_context,user_prompt,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(frame!.binding.ref.assignmentId,frame!.binding.ref.runId,frame!.binding.ref.taskId,systemPrompt,runtimeContext,userPrompt,now)
        runtime().reserveWireIn(tx,frame!.binding.ref,id,estimated+reserve)
        if(proof)recordRequestProof(tx,id,proof,'armed',null,now,kind)
       })

@@ -27,17 +27,27 @@ export interface RcclScalingRow {
 export interface RcclBodyProps {
  sweepRows:readonly RcclSizeRow[]
  scalingRows:readonly RcclScalingRow[]
+ requestedMetrics?:readonly string[]
  rawLogs?:readonly RawLogSource[]
 }
 
 /**
  * RcclBody (UI_V2/16):
- * - Single-run Size sweep table
- * - 2-card -> 10-node 40-card scaling wide table
+ * Dynamically renders only RCCL tabs that have data or were explicitly requested.
+ * Hides SegmentedTabs when only a single tab is visible.
  */
-export function RcclBody({sweepRows,scalingRows,rawLogs=[]}:RcclBodyProps){
+export function RcclBody({sweepRows,scalingRows,requestedMetrics=[],rawLogs=[]}:RcclBodyProps){
  const uid=useId()
- const [tab,setTab]=useState<'sweep'|'scaling'>('sweep')
+ const hasSweep=sweepRows.length>0||requestedMetrics.includes('sweep')
+ const hasScaling=scalingRows.length>0||requestedMetrics.includes('scaling')
+ const visibleTabs=useMemo(()=>{
+  const list:Array<{key:'sweep'|'scaling';label:string}>=[]
+  if(hasSweep)list.push({key:'sweep',label:`Size 扫频 (${sweepRows.length})`})
+  if(hasScaling)list.push({key:'scaling',label:`梯度扩展 (${scalingRows.length})`})
+  return list
+ },[hasSweep,hasScaling,sweepRows.length,scalingRows.length])
+ const [tab,setTab]=useState<'sweep'|'scaling'>(sweepRows.length?'sweep':scalingRows.length?'scaling':(visibleTabs[0]?.key??'sweep'))
+ const activeTab=visibleTabs.length>0&&!visibleTabs.some(t=>t.key===tab)?visibleTabs[0]!.key:tab
  const logBtn=<RawLogButton sources={rawLogs} title="RCCL 集合通信原始日志（run.log）"/>
  const sweepCols=useMemo<OpsTableColumn<RcclSizeRow>[]>(()=>[
   {key:'size',header:'Size',mono:true,render:r=>r.size},
@@ -56,12 +66,19 @@ export function RcclBody({sweepRows,scalingRows,rawLogs=[]}:RcclBodyProps){
   {key:'status',header:'状态',render:r=><DshTag tone={r.status==='ok'?'success':r.status==='warn'?'warning':'danger'}>{r.status==='ok'?'达标':r.status==='warn'?'偏低':'异常'}</DshTag>},
  ],[])
 
+ if(!visibleTabs.length){
+  return <div className="ck-bb-stack" data-testid="rccl-body">
+   <DomainCardFrame title="RCCL 集合通信" headerActions={logBtn} testId="rccl-empty-card">
+    <div className="ck-db-empty">暂无已采集的 RCCL 数据</div>
+   </DomainCardFrame>
+  </div>
+ }
+
  return <div className="ck-bb-stack" data-testid="rccl-body">
-  <SegmentedTabs size="sm" label="RCCL 视图" value={tab} onChange={v=>setTab(v as 'sweep'|'scaling')} items={[
-   {id:`${uid}-tab-sweep`,value:'sweep',label:`Size 扫频 (${sweepRows.length})`,panelId:`${uid}-panel-sweep`},
-   {id:`${uid}-tab-scaling`,value:'scaling',label:`梯度扩展 (${scalingRows.length})`,panelId:`${uid}-panel-scaling`},
-  ]}/>
-  {tab==='sweep'&&<DomainCardFrame title="RCCL Size 扫频结果" headerActions={logBtn} testId="rccl-sweep-card">
+  {visibleTabs.length>1&&<SegmentedTabs size="sm" label="RCCL 视图" value={activeTab} onChange={v=>setTab(v as 'sweep'|'scaling')} items={
+   visibleTabs.map(t=>({id:`${uid}-tab-${t.key}`,value:t.key,label:t.label,panelId:`${uid}-panel-${t.key}`})) as [{id:string;value:'sweep'|'scaling';label:string;panelId:string},...{id:string;value:'sweep'|'scaling';label:string;panelId:string}[]]
+  }/>}
+  {activeTab==='sweep'&&<DomainCardFrame title="RCCL Size 扫频结果" headerActions={logBtn} testId="rccl-sweep-card">
    <OpsDataTable
     columns={sweepCols}
     rows={sweepRows}
@@ -74,7 +91,7 @@ export function RcclBody({sweepRows,scalingRows,rawLogs=[]}:RcclBodyProps){
     paginationAriaLabel="RCCL 扫频分页"
    />
   </DomainCardFrame>}
-  {tab==='scaling'&&<DomainCardFrame title="RCCL 梯度扩展（2卡 → 10节点40卡）" headerActions={logBtn} testId="rccl-scaling-card">
+  {activeTab==='scaling'&&<DomainCardFrame title="RCCL 梯度扩展（2卡 → 10节点40卡）" headerActions={logBtn} testId="rccl-scaling-card">
    <OpsDataTable
     columns={scalingCols}
     rows={scalingRows}

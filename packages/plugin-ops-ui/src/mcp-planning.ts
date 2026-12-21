@@ -49,7 +49,7 @@ function interactive(ctx:Context,agent:Agent,exec:ToolRunContext){
 type Cards=Pick<ReturnType<typeof installOpsCards>,'flushPending'>
 function benchmarkDefinition(ctx:Context,agent:Agent,cards?:Cards):ToolDefinition{
  return {name:names.benchmark,
-  description:'只提议基准，不运行。targetRef 使用真实资产引用或唯一的节点/POD名称；指定已发布的 profileId 和 version，省略二者时仅使用已配置默认版本。可选 MCP selection 必须匹配已配置执行端。确认草案后在本会话出示预演卡，仅用户点击“锁定并启动”才会入队。',
+  description:'[V1 预演计划专用，不用于 V2 即席压测] 只提议基于已发布基准 profile 的预演草案，不运行。即席压测请由 V2 Worker 直接调用 bench_run。targetRef 使用真实资产引用或唯一的节点/POD名称；指定已发布的 profileId 和 version，省略二者时仅使用已配置默认版本。确认草案后在本会话出示预演卡，仅用户点击“锁定并启动”才会入队。',
   parameters:{type:'object',additionalProperties:false,required:['name','targetRef'],
    properties:{name:text,targetRef:text,profileId:text,version:{type:'integer',minimum:1},selection}},
   timeoutMs:195000,output,async execute(args,exec){
@@ -99,7 +99,7 @@ function definition(ctx:Context,agent:Agent,purpose:PlanPurpose,cards?:Cards):To
  const title=purposeNames[purpose]
  const discovery=purpose==='discovery'
  return {
-  name:names[purpose],description:purpose==='nhc'?'仅审核并记录健康检查建议，不运行、不排队、不自动绑定检查源。执行需由所有者独立核验、绑定健康检查源后发起。':'从经核验的 MCP 目录提议'+title+'计划，要求用户确认，不直接执行。工具摘要和参数模板必须与实际来源一致。',
+  name:names[purpose],description:purpose==='nhc'?'[V1 预演计划专用] 仅审核并记录健康检查建议，不运行、不排队、不自动绑定检查源。执行需由所有者独立核验、绑定健康检查源后发起。':'[V1 定时/模板计划专用，不用于 V2 即席发现] 从经核验的 MCP 目录提议'+title+'周期计划，要求用户确认，不直接执行。即席发现请由 V2 Worker 直接处理。',
   parameters:{type:'object',additionalProperties:false,required:['name','selection',...(discovery?['sourceKind','scope','cronExpr','timezone','misfirePolicy']:['targetRef'])],
    properties:{name:text,selection,...discovery?{sourceKind:{type:'string',enum:['mcp_source','inband_ssh','outband_redfish']},
     scope:{type:'object',additionalProperties:false,properties:{targets:{type:'array',items:text},ipRange:{type:'array',items:text},bmcRange:{type:'array',items:text},bmcMap:{type:'object',additionalProperties:text}}},

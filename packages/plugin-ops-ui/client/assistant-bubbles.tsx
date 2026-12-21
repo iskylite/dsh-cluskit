@@ -19,6 +19,8 @@ import {nodeStatusZh,patternZh,flowStatusZh} from './plain-labels.ts'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {OpsMarkdown} from './ops-markdown.tsx'
 import {formatMarkdownForDisplay,normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
+import {InlineBenchSummaryCard} from './bench/InlineBenchSummaryCard.tsx'
+import {emitUiInvalidation} from './ui-invalidation.ts'
 import './assistant-bubbles.css'
 
 export type UserBubbleDeliveryState='sending'|'delivered_main'|'routed_task'|'created_task'|'waiting_confirm'|'delivery_failed'
@@ -39,7 +41,7 @@ const AssistantCallContext=createContext<TaskFlowCall|null>(null)
 
 export type StreamCall=<T>(method:'assistantStreams',request:object,signal?:AbortSignal)=>Promise<T>
 export type FeedbackCall=<T>(method:'recordFeedback'|'listFeedback',request:object,signal?:AbortSignal)=>Promise<T>
-export type TaskFlowCall=<T>(method:'listTaskFlows'|'runtimeQuestions'|'answerRuntimeQuestion',request:object,signal?:AbortSignal)=>Promise<T>
+export type TaskFlowCall=<T>(method:'listTaskFlows'|'runtimeQuestions'|'answerRuntimeQuestion'|'dockOverview',request:object,signal?:AbortSignal)=>Promise<T>
 type FeedbackRating='up'|'down'|'correction'
 interface FeedbackItem {messageId:string;rating:FeedbackRating;note:string;taskId:string|null}
 type SkillComparisonSummary={
@@ -371,24 +373,20 @@ function CorrectionProposalSection({feedback,sessionId,comparison,onAnnounce}:{
      <Tag tone="success">写操作已 Mock 隔离</Tag>
      <Tag tone="info">历史用例零回归门禁</Tag>
     </div>
-    <div style={{width:'100%',maxWidth:'100%',overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
-     <thead>
-      <tr>
-       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>验证用例</th>
-       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>旧版基线</th>
-       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>叠加补丁</th>
-       <th style={{textAlign:'left',padding:'4px 6px',whiteSpace:'nowrap'}}>结论</th>
-      </tr>
-     </thead>
-     <tbody>
-      <tr>
-       <td style={{padding:'4px 6px'}}>1. 本轮纠正约束（触发用例）</td>
-       <td style={{padding:'4px 6px'}}>未包含新约束</td>
-       <td style={{padding:'4px 6px'}}>已注入增量规则</td>
-       <td style={{padding:'4px 6px'}}><Tag tone="info">待验证 / 可直批</Tag></td>
-      </tr>
-     </tbody>
-    </table></div>
+    <OpsDataTable
+     columns={[
+      {key:'case',header:'验证用例',wrap:true,render:r=>r.caseName},
+      {key:'base',header:'旧版基线',render:r=>r.base},
+      {key:'patch',header:'叠加补丁',render:r=>r.patch},
+      {key:'verdict',header:'结论',fit:true,render:()=><Tag tone="info">待验证 / 可直批</Tag>},
+     ]}
+     rows={[{id:'trigger',caseName:'1. 本轮纠正约束（触发用例）',base:'未包含新约束',patch:'已注入增量规则'}]}
+     getRowKey={r=>r.id}
+     paginationMode="none"
+     compact
+     freezeFirstColumn="never"
+     stickyHeader={false}
+    />
    </div>
    <div style={{display:'flex',gap:8,flexWrap:'wrap',justifyContent:'flex-end'}}>
     <Button size="sm" variant="outline" onClick={fillChatRevision}>继续对话修改</Button>
@@ -476,12 +474,14 @@ export function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessio
   if(j===0)return {
    key:'node',
    header:h,
+   fit:true,
    render:row=>{const name=(row[0]??'').replace(/^@/u,'');return <Button size="sm" variant="ghost" className="cluskit-node-chip" onClick={()=>openAssetInLedger(sessionId,name)}>@{name}</Button>},
   }
   if(j===lastIndex)return {
    key:'actions',
    header:h,
    align:'center' as const,
+   fit:true,
    render:row=><span className="cluskit-icon-bar">
     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="查看资产详情" title="查看资产详情" onClick={()=>openAssetInLedger(sessionId,row[0]??'')}><IconEyeOutlineRegular size={12}/></Button>
     <Button size="sm" variant="outline" className="cluskit-icon-22" aria-label="实时检查" title="实时检查" onClick={()=>{const name=(row[0]??'').replace(/^@/u,'');window.dispatchEvent(new CustomEvent('cluskit-ui:draft-fill',{detail:{text:`请实时只读检查 @${name}`}}))}}><IconRefreshOutlineRegular size={12}/></Button>
@@ -493,6 +493,7 @@ export function AssetAnswerCard({table,sessionId}:{table:ParsedAssetTable;sessio
    key:`col-${j}`,
    header:h,
    mono:isMono,
+   fit:!isWideText,
    maxWidth:isWideText?220:undefined,
    render:row=>row[j]??'—',
   }
@@ -622,6 +623,7 @@ function InlineQuestionCard({sessionId,taskId,questionId,onOpenDetail}:{
     setQuestion(prev=>prev?{...prev,state:'answered',answer:effectiveAnswer}:prev)
     setNotice('答复已提交，任务将继续执行。')
     feedback?.announce('已提交选择，任务将继续推进。')
+    emitUiInvalidation({domains:['general','benchmark','discovery','configuration','delivery','incident'],sessionId,taskId})
     store?.refresh()
    }
   }catch{
@@ -664,6 +666,7 @@ function InlineQuestionCard({sessionId,taskId,questionId,onOpenDetail}:{
 export function withAssistantBubble<P extends object>(View:ComponentType<P>){
  return function AssistantBubble(props:P){
   const {node}=props as unknown as {node:Reply}
+  const bubbleCall=useContext(AssistantCallContext)
   const liveMeta=useContext(LiveMetaContext)?.(node.key)
   const feedbackCtx=useContext(FeedbackContext)
   const storeSnap=useSyncExternalStore(feedbackCtx?.store.subscribe??noopSub,feedbackCtx?.store.snapshot??noopSnap,feedbackCtx?.store.snapshot??noopSnap)
@@ -708,6 +711,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
   const explicitFlowText=/(?:动态任务流|任务流|并行任务|节点任务流)/u.test(bodyText)
   const flowCandidate=!streaming&&!assetTable&&(explicitFlowText||Boolean(bubbleTaskId))
   const questionCandidate=!streaming&&Boolean(bubbleTaskId)&&(Boolean(questionId)||bodyText.startsWith('等待用户决定：'))
+  const benchCandidate=!streaming&&Boolean(bubbleTaskId)&&Boolean(quoteSessionId)&&!questionCandidate&&source!=='prompt'&&(/stream|hpl|gemm|rccl|hsl|osu|ibperf|rocm|deepep|rmax|rpeak|gflops|tflops|gb\/s|显存|带宽|基准|压测/iu.test(bodyText))
   const time=clock.format(node.data.time)
   const openDetail=liveMeta?.taskId&&liveMeta.sessionId?()=>{
    window.dispatchEvent(new CustomEvent('cluskit-ui:task-detail',{detail:{taskId:liveMeta.taskId,sessionId:liveMeta.sessionId},cancelable:true}))
@@ -729,6 +733,7 @@ export function withAssistantBubble<P extends object>(View:ComponentType<P>){
     {source==='receipt'&&<Tag tone="neutral">任务回执</Tag>}
     {source==='prompt'&&<Tag tone="neutral">需要补充</Tag>}
     {assetTable?<AssetAnswerCard table={assetTable} sessionId={quoteSessionId}/>:<View {...props} node={display}/>}
+    {benchCandidate&&quoteSessionId&&bubbleTaskId&&<InlineBenchSummaryCard sessionId={quoteSessionId} taskId={bubbleTaskId} {...(bubbleCall?{call:bubbleCall}:{})} {...(openDetail?{onOpenDetail:openDetail}:{})} />}
     {questionCandidate&&<InlineQuestionCard sessionId={quoteSessionId} taskId={bubbleTaskId} questionId={questionId} onOpenDetail={openDetail}/>}
     {flowCandidate&&<InlineTaskFlowCard sessionId={quoteSessionId} inputId={origin?.root??delivery?.root} taskId={bubbleTaskId} source={source} explicitFlowText={explicitFlowText}/>}
    </div>

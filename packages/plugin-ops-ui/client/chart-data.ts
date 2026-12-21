@@ -1,3 +1,4 @@
+import {STREAM_OPERATORS} from '../src/dock-contract.ts'
 import {compatibleUnits,type Plot,type Heatmap} from './chart-model.ts'
 import type {BenchmarkChartSnapshot,ChartAxis,ChartBinding,ChartMatrix,ChartSeries} from '../src/chart-contract.ts'
 export type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
@@ -9,7 +10,7 @@ export const metricLabels:Record<string,string>={Rmax:'最终性能（Rmax）',R
  UnidirectionalMatrix:'单向带宽',InterDeviceAccessMatrix:'可达性',InterDeviceNumaMatrix:'NUMA 距离',
  in_service:'在役率',nhc:'节点健康',oob_alert:'带外告警',network:'网络故障',service:'服务故障',other:'其他故障'}
 const scopeLabel={node:'节点',device:'设备',pair:'有向链路',group:'联机组'}
-const streamOrder=['Copy','Scale','Mul','Add','Triad','Dot']
+const streamOrder:readonly string[]=STREAM_OPERATORS
 const seriesName=(s:ChartBinding)=>Object.hasOwn(metricLabels,s.metric)?metricLabels[s.metric]!:s.metric
 const context=(s:ChartBinding)=>[s.benchmark.toUpperCase(),scopeLabel[s.scope],s.targets.join(s.scope==='pair'?' → ':'、'),s.variant,s.round===undefined?'':`第 ${s.round} 轮`].filter(Boolean).join(' · ')
 export interface ChartTile {id:string;description:string;model:Plot|Heatmap;references:string[];verified:boolean}
@@ -21,10 +22,10 @@ const discontinuous=(s:ChartSeries)=>{
 export function makeChartTiles(snapshot:BenchmarkChartSnapshot):ChartTile[]{
  const bins=new Map<string,ChartSeries[]>()
  for(const s of snapshot.series){
-  const stream=s.benchmark==='stream'&&streamOrder.includes(s.metric)&&compatibleUnits(s.unit,'GB/s')
+  const stream=s.benchmark==='stream'&&(streamOrder.includes(s.metric)||s.metric==='Rmax'||s.metric==='Rpeak')&&compatibleUnits(s.unit,'GB/s')
   const rccl=s.benchmark.startsWith('rccl')&&(s.metric==='AlgBW'||s.metric==='BusBW')&&compatibleUnits(s.unit,'GB/s')
   const faults=s.axis==='epoch_ms'&&s.unit==='count'&&s.benchmark==='health'
-  const group=stream?'STREAM 带宽':rccl?'通信带宽':faults?'故障分布':s.metric
+  const group=stream?(s.metric==='Rmax'||s.metric==='Rpeak'?'DCU STREAM 带宽':'STREAM 带宽'):rccl?'通信带宽':faults?'故障分布':s.metric
   const key=JSON.stringify([s.operationId,s.benchmark,s.scope,s.targets,s.variant,s.round,s.axis,s.source,s.verified,group,
    stream||rccl?'GB/s':s.unit])
   const old=bins.get(key)
@@ -39,10 +40,11 @@ export function makeChartTiles(snapshot:BenchmarkChartSnapshot):ChartTile[]{
   for(const series of parts){
    const s=series[0]!,category=s.axis==='none'||s.axis==='category'
    const stream=s.benchmark==='stream'&&series.every(x=>streamOrder.includes(x.metric)&&compatibleUnits(x.unit,'GB/s'))
+   const dcuStream=s.benchmark==='stream'&&series.every(x=>(x.metric==='Rmax'||x.metric==='Rpeak')&&compatibleUnits(x.unit,'GB/s'))
    if(stream)series.sort((a,b)=>streamOrder.indexOf(a.metric)-streamOrder.indexOf(b.metric))
    const faults=s.axis==='epoch_ms'&&s.benchmark==='health'&&s.unit==='count'
    const kind=faults||category?'bar':series.some(discontinuous)||new Set(series.flatMap(x=>x.points.map(p=>p.x))).size<=1?'scatter':'line'
-   const title=stream?'STREAM 带宽':series.length===1?seriesName(s):faults?'故障分布':'RCCL 通信带宽'
+   const title=dcuStream?'DCU STREAM 带宽':stream?'STREAM 带宽':series.length===1?seriesName(s):faults?'故障分布':'RCCL 通信带宽'
    const xUnit=s.axis==='bytes'?'B':s.axis==='progress_pct'?'%':undefined
    out.push({id:parts.length===1?key:s.id,description:context(s),verified:series.every(x=>x.verified),
     model:{kind,title,xLabel:axisLabels[s.axis],...(xUnit?{xUnit}:{}),yLabel:title,xType:category?'category':'number',unit:s.unit,

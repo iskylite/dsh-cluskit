@@ -62,7 +62,7 @@ describe('V2 Patch 2 Phase 1 (AC81-AC85, AC97-AC98)', () => {
       properties: { nodes: { type: 'string' } },
     })
     expect(validate({ nodes: 'p1c0', timeout: 30 })).toBe(false)
-    expect(validate.lastError).toContain('arguments.timeout')
+    expect(validate.lastError).toContain('未知参数: timeout')
   })
 
   it('AC96: stream sanitizer allows UUIDs and replies up to 256KB, redacting credentials inline', () => {

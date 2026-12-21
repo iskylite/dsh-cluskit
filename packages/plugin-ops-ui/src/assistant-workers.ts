@@ -5,7 +5,7 @@ type DshSandboxMode = Parameters<typeof setSandboxMode>[1]
 import * as repeatToolReminder from '@deepseek-ai/dsh-repeat-tool-reminder'
 import * as toolCallTimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 import type {SubagentRun} from '@deepseek-ai/dsh-subagent'
-import {evaluateAssistantPolicy} from './assistant-permission.ts'
+import {evaluateAssistantPolicy,type AssistantActionKind} from './assistant-permission.ts'
 import {platformFactsSummaryIn,publicToolName} from '@cluskit/plugin-ops-store'
 import {discoveryReviewNotice as discoveryReview,discoveryPreviewIn,discoveryCounts,unfoldNodeset,DISCOVERY_MAX_TARGETS,MCP_BUSINESS_TIMEOUT_MS,TEXT_OUTPUT_MAX_BYTES} from '@cluskit/plugin-ops-store'
 import {discoveryReference} from './dock-discovery.ts'
@@ -26,7 +26,7 @@ import {hasPendingInteractiveCardIn,reportMessageId,taskMessageIn,type RunRef,ty
 import {z} from 'zod'
 import {decodeRoute,commandPolicy,mutationPolicy,permissionModeFor,usesClusterCli,workspaceFilePolicy,type CommandPolicyResult,type PermissionMode} from './policy.ts'
 import type {ToolDefinition} from '@deepseek-ai/dsh-tools'
-import {resolve as resolvePath,dirname,basename,sep as pathSep} from 'node:path'
+import {resolve as resolvePath,join as joinPath,dirname,basename,sep as pathSep} from 'node:path'
 import {realpathSync} from 'node:fs'
 import {internalSessionMeta,isolateAgentSurface} from './internal-sessions.ts'
 import {createJsonFieldExtractor,createStreamSanitizer} from './stream-sanitizer.ts'
@@ -233,15 +233,73 @@ function targetTextsFromArgs(args:unknown):string[]{
  walk(args,0);return [...values]
 }
 
-/** 在役生产节点识别：未匹配台账的未知目标按保守策略视为在役。 */
-function targetsInService(store:{readTx:(f:(d:any)=>any)=>any},args:unknown):boolean{
- const targets=targetTextsFromArgs(args)
- if(!targets.length)return true
- const states=store.readTx((d:any)=>targets.flatMap(value=>d.prepare("SELECT lifecycle_state FROM ops_assets WHERE kind='node' AND (display_name=? OR object_ref=? OR physical_key=?)").all(value,value,value).map((row:any)=>String(row.lifecycle_state))))
- if(!states.length)return true
- return states.some((state:string)=>state==='in_service'||state==='maintenance')
+/** bench_run 的 help_args: true 仅查询参数说明，不发起远端压测。 */
+export function isReadOnlyBenchRunCall(name:string,args:unknown):boolean{
+ if(name!=='bench_run'&&!name.endsWith('bench_run'))return false
+ const outer=args&&typeof args==='object'?args as Record<string,unknown>:{}
+ const inner=outer.arguments&&typeof outer.arguments==='object'?outer.arguments as Record<string,unknown>:{}
+ return outer.help_args===true||inner.help_args===true
 }
 
+export function isBenchmarkExecutionTool(name:string):boolean{
+ return /(?:^|_)bench_run$|benchmark/i.test(name)
+}
+
+const QUESTION_NEGATIVE_RE=/(?:先不|暂不|不跑|不要|取消|拒绝|停止|终止|放弃|另行授权|稍后再|cancel|reject|deny|abort|stop|decline|\bno\b)/iu
+const QUESTION_AFFIRMATIVE_RE=/(?:同意|批准|确认|允许|继续执行|开始执行|可以执行|立即执行|执行吧|approve|allow|confirm|proceed|\byes\b)/iu
+
+export function isAffirmativeQuestionAnswer(answer:string):boolean{
+ const s=answer.trim()
+ if(!s)return false
+ if(QUESTION_NEGATIVE_RE.test(s))return false
+ return QUESTION_AFFIRMATIVE_RE.test(s)
+}
+
+function hasAnsweredQuestionApproval(store:{readTx:(f:(d:any)=>any)=>any},taskId:string):boolean{
+ try{
+  const row=store.readTx((d:any)=>d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId))
+  return typeof row?.answer==='string'&&isAffirmativeQuestionAnswer(row.answer)
+ }catch{return false}
+}
+
+/** 在役生产节点识别：未匹配台账的未知目标按保守策略视为在役。 */
+function targetsInService(store:{readTx:(f:(d:any)=>any)=>any},args:unknown):boolean{
+ const rawTargets=targetTextsFromArgs(args)
+ if(!rawTargets.length)return true
+ const expandedSet=new Set<string>()
+ for(const raw of rawTargets){
+  let nodes:string[]=[]
+  try{nodes=unfoldNodeset(raw)}catch{nodes=[]}
+  if(nodes.length){for(const n of nodes)if(n.trim())expandedSet.add(n.trim());continue}
+  for(const part of raw.split(/[,\s]+/u)){const trimmed=part.trim();if(trimmed)expandedSet.add(trimmed)}
+ }
+ const expanded=[...expandedSet]
+ if(!expanded.length)return true
+ return store.readTx((d:any)=>{
+  const stmt=d.prepare("SELECT lifecycle_state FROM ops_assets WHERE kind='node' AND (display_name=? OR object_ref=? OR physical_key=?)")
+  for(const value of expanded){
+   const states=(stmt.all(value,value,value) as Array<{lifecycle_state?:unknown}>).map(row=>String(row.lifecycle_state))
+   if(!states.length)return true
+   if(states.some(state=>state==='in_service'||state==='maintenance'))return true
+  }
+  return false
+ })
+}
+
+async function mountStandardPreset(ctx:Context,targetCtx:Context):Promise<void>{
+ try{
+  const presets=ctx.get('agentPresets' as never) as {mount?:(c:Context,id?:string)=>Promise<unknown>}|undefined
+  await presets?.mount?.(targetCtx,'standard')
+ }catch{/* optional in minimal isolated harnesses or when standard preset is unavailable */}
+}
+function sessionSpillDir(ctx:Context,sessionId:string):string|undefined{
+ try{
+  const root=(ctx.get('spillStore' as never) as {root?:unknown}|undefined)?.root
+  if(typeof root!=='string'||!root.trim())return undefined
+  const hash=createHash('sha256').update(sessionId).digest('hex').slice(0,12)
+  return joinPath(root,`session-${hash}`)
+ }catch{return undefined}
+}
 function withinRoot(candidate:string,root:string){return candidate===root||candidate.startsWith(root+pathSep)}
 function pathWithinWorkspace(raw:string,cwd:string){
  const resolved=resolvePath(cwd,raw)
@@ -278,12 +336,13 @@ function commandDetail(command:string|undefined,targets:string[]):string|undefin
  return parts.length?parts.join('\n'):undefined
 }
 
-export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan:WorkerCapabilityPlan,state:{bashNudgeShown:boolean},cwd:string,store:{readTx:(f:(d:any)=>any)=>any}):PolicyPreDecision{
+export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan:WorkerCapabilityPlan,state:{bashNudgeShown:boolean},cwd:string,store:{readTx:(f:(d:any)=>any)=>any},extraReadRoots:readonly string[]=[]):PolicyPreDecision{
  if(exec.name==='mcp_load_tools')return undefined
  if((workspaceToolNames as readonly string[]).includes(exec.name)){
   const args=exec.arguments&&typeof exec.arguments==='object'&&!Array.isArray(exec.arguments)?exec.arguments as Record<string,unknown>:{}
   const raw=typeof args.file_path==='string'?args.file_path:typeof args.path==='string'?args.path:undefined
-  if(raw&&!pathWithinWorkspace(raw,cwd))return {kind:'deny',reason:'工作区文件工具只能访问当前任务工作区内的路径。'}
+  const allowExtra=exec.name==='read'||exec.name==='grep'
+  if(raw&&!pathWithinWorkspace(raw,cwd)&&!(allowExtra&&extraReadRoots.some(root=>pathWithinWorkspace(resolvePath(cwd,raw),root))))return {kind:'deny',reason:'工作区文件工具只能访问当前任务工作区内的路径。'}
   return workspaceFilePolicy(exec.name,plan.mode)==='deny'?{kind:'deny',reason:'仅可查看模式禁止写入或编辑工作区文件。'}:undefined
  }
  if(exec.name==='bash'){
@@ -308,7 +367,7 @@ export function capabilityToolDecision(exec:{name:string;arguments:unknown},plan
   if(tool.readOnlyHint===true&&tool.destructiveHint!==true)return undefined
   return commandPreDecision(mutationPolicy(tool.destructiveHint===true?'destructive':'write',{mode:plan.mode}),commandDetail(undefined,targets))
  }
- const risk=isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)?'read':tool.readOnlyHint===true&&tool.destructiveHint!==true?'read':tool.destructiveHint===true?'destructive':'write'
+ const risk=isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)||isReadOnlyBenchRunCall(tool.toolName,exec.arguments)?'read':tool.readOnlyHint===true&&tool.destructiveHint!==true?'read':isBenchmarkExecutionTool(tool.toolName)?'write':tool.destructiveHint===true?'destructive':'write'
  if(risk==='read')return undefined
  return commandPreDecision(mutationPolicy(risk,{mode:plan.mode}),commandDetail(command,targets))
 }
@@ -455,10 +514,12 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     capability.mcpTools=capability.mcpTools.filter(x=>ids.has(x.connectionId))
     capability.byPublic=new Map(capability.mcpTools.map(x=>[x.publicName,x]))
    }
+   if(capability)await mountStandardPreset(ctx,agentCtx)
    const deterministicDomain=Boolean(capability&&!fullCapabilityDomain(capability.domain))
    const hasNativeBash=Boolean(capability&&fullCapabilityDomain(capability.domain)&&(()=>{try{return Boolean(agentCtx.tools.get('bash',agent))}catch{return false}})())
    const terminalHandoff=Boolean(capability&&(deterministicDomain||hasNativeBash))
    const allowedTools=new Set<string>(domains||review?['assistant_worker_context','assistant_worker_report']:[...workerTools,...(actionEnabled?actionTools:[])])
+   const reservedTools=new Set<string>(allowedTools)
    if(capability){
     for(const name of workspaceToolNames)allowedTools.add(name)
     for(const suffix of ['spawn_subagent','wait_subagent','read_subagent_result'])allowedTools.add('assistant_worker_'+suffix)
@@ -468,15 +529,29 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     if(fullCapabilityDomain(capability.domain))allowedTools.add('bash')
     if(capability.mcpTools.length){allowedTools.add('mcp_load_tools');allowedTools.add('mcp_read_receipt')}
     for(const tool of capability.mcpTools)allowedTools.add(tool.publicName)
+    for(const name of allowedTools)if(!(workspaceToolNames as readonly string[]).includes(name)&&name!=='bash')reservedTools.add(name)
+   }
+   // Capture the host-native definitions before the isolated root replaces
+   // inherited tools: general domain admits all non-colliding standard/host
+   // tools, incident admits workspace + bash, deterministic domains admit workspace.
+   const inheritedNative=new Map<string,ToolDefinition>()
+   if(capability){
+    if(capability.domain==='general'){
+     try{
+      for(const definition of agentCtx.tools.getAll(agent)){
+       if(reservedTools.has(definition.name)||inheritedNative.has(definition.name))continue
+       inheritedNative.set(definition.name,definition)
+       allowedTools.add(definition.name)
+      }
+     }catch{/* fallback to explicit workspace/bash lookup when getAll is unavailable */}
+    }
+    for(const name of [...workspaceToolNames,...fullCapabilityDomain(capability.domain)?['bash']:[]]){
+     if(inheritedNative.has(name))continue
+     try{const definition=agentCtx.tools.get(name,agent);if(definition)inheritedNative.set(name,definition)}catch{/* ambiguous host definition is not exposed */}
+    }
    }
    agentCtx.effect(()=>manifest.registerWorker(agent,claim,{beforeWire:async()=>{if(item.terminalReport)return;await reconcile(claim,agent);review?.beforeWire()},
     ...domains||review?{domainRead:{settled:()=>domainReportApplied}}:{},...capability?{capabilityTools:[...allowedTools]}:{}}))
-   // Capture the host-native workspace/bash definitions before the isolated
-   // root replaces inherited tools, then admit only the Domain-approved names.
-   const inheritedNative=new Map<string,ToolDefinition>()
-   if(capability)for(const name of [...workspaceToolNames,...fullCapabilityDomain(capability.domain)?['bash']:[]]){
-    try{const definition=agentCtx.tools.get(name,agent);if(definition)inheritedNative.set(name,definition)}catch{/* ambiguous host definition is not exposed */}
-   }
    // Restrict inherited tools. Own-scope dynamic registrations are separately
    // excluded by the MCP host and still face this execution guard and RSI's
    // final request allowlist; restrict alone does not hide own-scope tools.
@@ -554,7 +629,28 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
       if(req.signal.aborted)throw Error(String(req.signal.reason??'subagent_aborted'))
       handle=await ctx.agents.create({sessionId:SessionId(req.childSessionId),meta:{cwd,origin:'side',parentSession:agent.session.id},agentOptions:{...route},signal:req.signal,
        setup:async(childCtx:Context,childAgent:Agent)=>{
+        await mountStandardPreset(ctx,childCtx)
+        const childNativeRead=new Map<string,ToolDefinition>()
+        for(const name of ['read','grep'] as const){
+         if(childToolNames.has(name))continue
+         try{const definition=childCtx.tools.get(name,childAgent);if(definition){childNativeRead.set(name,definition);childToolNames.add(name)}}catch{/* optional read/grep */}
+        }
         isolateAgentSurface(childCtx,childAgent,childToolNames)
+        for(const definition of childNativeRead.values()){
+         try{childCtx.tools.register(definition)}catch{/* duplicate stays unavailable */}
+        }
+        if(childNativeRead.size){
+         const childSpillDir=sessionSpillDir(ctx,req.childSessionId)
+         const childExtraRoots=childSpillDir?[childSpillDir]:[]
+         childCtx.on('tools/pre-execute',async(exec,next)=>{
+          if(exec.agent!==childAgent||(exec.name!=='read'&&exec.name!=='grep'))return next()
+          const args=exec.arguments&&typeof exec.arguments==='object'&&!Array.isArray(exec.arguments)?exec.arguments as Record<string,unknown>:{}
+          const raw=typeof args.file_path==='string'?args.file_path:typeof args.path==='string'?args.path:undefined
+          if(raw&&!pathWithinWorkspace(raw,cwd)&&!childExtraRoots.some(root=>pathWithinWorkspace(resolvePath(cwd,raw),root)))
+           return {kind:'deny',reason:'只读子智能体文件工具只能访问当前任务工作区或本会话溢写目录。'}
+          return next()
+         })
+        }
         try{setSandboxMode(childAgent.session,'read-only')}catch{/* subagent read-only sandbox defense-in-depth */}
         await mountNativeGuards(childCtx)
         if(childCtx.get('tokenMeter')){
@@ -563,7 +659,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
           await scoped.plugin(BasicCompactionEngine,{auto:true})
          }catch{/* compaction optional in isolated harnesses without tokenMeter */}
         }
-        childCtx.systemPrompt.section({name:'cluskit-subagent',order:20,text:'你是父 Worker 派生的受控只读子智能体：只继承父任务目标子集与只读工具，禁止写操作、禁止自签审批、禁止访问目标子集外的对象；父 Worker 结束或取消时你会被一并回收。'})
+        childCtx.systemPrompt.section({name:'cluskit-subagent',order:20,text:'你是父 Worker 派生的受控只读子智能体：只继承父任务目标子集与只读工具，禁止写操作、禁止自签审批、禁止访问目标子集外的对象；父 Worker 结束或取消时你会被一并回收。'+(childNativeRead.size?'如工具输出被溢写到本地文件，可使用 read/grep 只读检索本会话溢写目录或任务工作区。':'')})
         childCtx.tools.register({name:'history',description:'查询本子智能体获准目标子集的本地 UModel 近期活动与台账事实。',
          parameters:{type:'object',properties:{targets:{type:'array',items:{type:'string'},maxItems:64}},additionalProperties:false},output:jsonOutput,
          async execute(raw,exec){
@@ -889,7 +985,7 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      Number(b.domainTag===capability.domain)-Number(a.domainTag===capability.domain)
     ).map(tool=>tool.publicName)
     if(assembly.mode==='deferred_load'||capability.mcpTools.length>12){
-     agentCtx.systemPrompt.section({name:'cluskit-worker-catalog',order:25,text:'已直接注入核心工具（可直接调用）；其余已授权按需工具请先通过 mcp_load_tools({names:[...]}) 加载后再调用：'+names.join(', ')})
+     agentCtx.systemPrompt.section({name:'cluskit-worker-catalog',order:25,text:'已直接注入核心工具（可直接调用）；其余已授权按需工具请先通过 mcp_load_tools({tools:[...]}) 加载后再调用：'+names.join(', ')})
     }
     try{gateway?.setManagedToolScope?.(claim.executionSessionId,names)}catch{/* gateway absence keeps MCP tools hidden, never broadens scope */}
     agentCtx.effect(()=>()=>{try{gateway?.setManagedToolScope?.(claim.executionSessionId,null)}catch{/* worker disposal must not fail on an already-closed gateway */}})
@@ -915,17 +1011,40 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const planFirst=readContract().planFirst===true||store.taskFlows?.flowForTask(claim.taskId)?.flow.pattern==='approval_gated'
      const external=claim.frozenInputs.some(i=>i.contextRefs.some(ref=>store.readTx(tx=>tx.prepare("SELECT 1 FROM source_ports WHERE source_id=? AND kind='health'").get(ref.sourceId))))
      const command=commandFromToolArgs(exec.arguments)
-     const readOnlyConfigNode=!!tool&&isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)
-     const write=tool&&!readOnlyConfigNode&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
+     const readOnlyInvocation=!!tool&&(isReadOnlyConfigNodeCall(tool.toolName,exec.arguments)||isReadOnlyBenchRunCall(tool.toolName,exec.arguments))
+     const isBenchTool=!!tool&&isBenchmarkExecutionTool(tool.toolName)
+     const write=tool&&!readOnlyInvocation&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
+     let actionKind:AssistantActionKind|undefined
+     const resolveAsk=(askDecision:Extract<PolicyPreDecision,{kind:'ask'}>,kindForAsk:AssistantActionKind|undefined):PolicyPreDecision=>{
+      if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&kindForAsk!=='destructive'&&hasAnsweredQuestionApproval(store,claim.taskId))return undefined
+      const approvalPolicy=(ctx.get('approval') as {effectivePolicy?:(s:unknown)=>string}|undefined)?.effectivePolicy?.(agent.session)
+      if(approvalPolicy==='never')return {kind:'deny',reason:`${askDecision.reason}（当前后台 Worker 会话未开启交互审批弹窗，请先调用 assistant_worker_question 向用户列明目标节点与操作参数并等待确认，待用户同意后再执行）`}
+      return askDecision
+     }
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
       syncWorkerSandbox(agent,capability.mode)
-      const actionKind=external?'external_sensing_write':exec.name==='bash'||command?'shell_command':tool?.destructiveHint?'destructive':!tool?'workspace_write':/delivery.*accept|signoff/i.test(tool.toolName)?'delivery_signoff':/isolate|reboot|restart|benchmark/i.test(tool.toolName)&&targetsInService(store,exec.arguments)?'in_service_disruptive':'write_mcp'
+      actionKind=external?'external_sensing_write'
+       :exec.name==='bash'||command?'shell_command'
+       :!tool?'workspace_write'
+       :/delivery.*accept|signoff/i.test(tool.toolName)?'delivery_signoff'
+       :isBenchTool?(targetsInService(store,exec.arguments)?'in_service_disruptive':'pending_debug_batch')
+       :/isolate|reboot|restart/i.test(tool.toolName)&&targetsInService(store,exec.arguments)?'in_service_disruptive'
+       :tool.destructiveHint?'destructive'
+       :'write_mcp'
       const policy=evaluateAssistantPolicy({mode:capability.mode,userRequestedPlanFirst:planFirst,actionKind,command:command??''})
       if(policy.decision==='deny')return {kind:'deny',reason:policy.reason}
-      if(policy.decision==='confirm'&&policy.hardRedline)return {kind:'ask',reason:policy.reason,displayReason:{zh:policy.reason,en:policy.reason}}
+      if(policy.decision==='confirm'&&policy.hardRedline){
+       const resolved=resolveAsk({kind:'ask',reason:policy.reason,displayReason:{zh:policy.reason,en:policy.reason}},actionKind)
+       return resolved??next()
+      }
      }
-     const decision=capabilityToolDecision(exec,capability,nudge,cwd,store)
+     const workerSpillDir=sessionSpillDir(ctx,claim.executionSessionId)
+     const decision=capabilityToolDecision(exec,capability,nudge,cwd,store,workerSpillDir?[workerSpillDir]:[])
+     if(decision?.kind==='ask'){
+      const resolved=resolveAsk(decision,actionKind)
+      return resolved??next()
+     }
      if(decision)return decision
      return next()
     })
@@ -1347,9 +1466,24 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
       if(t)watchdog?.touch({kind:'text',signature:t.slice(0,240)})
      }
     }),
+    ctx.on('session/event',(session,ev)=>{
+     if(session!==agent.session)return
+     if(ev.type==='tool/call'){
+      const data=ev.data as {callId?:unknown;name?:unknown}
+      const cid=typeof data.callId==='string'?data.callId:String(data.callId??'')
+      const name=typeof data.name==='string'?data.name:'tool'
+      if(cid)watchdog?.toolStarted(cid,name)
+     }else if(ev.type==='tool/result'){
+      const data=ev.data as {message?:{toolCallId?:unknown}}
+      const cid=typeof data.message?.toolCallId==='string'?data.message.toolCallId:String(data.message?.toolCallId??'')
+      if(cid)watchdog?.toolFinished(cid)
+     }
+    }),
     ctx.on('tools/result',exec=>{
      if(exec.agent&&exec.agent!==agent)return
      const name=exec.name||'tool'
+     const cid=typeof (exec as {callId?:unknown}).callId==='string'?String((exec as {callId?:unknown}).callId):''
+     if(cid)watchdog?.toolFinished(cid)
      let sig=name
      try{sig=name+':'+JSON.stringify(exec.arguments??'')}catch{}
      watchdog?.touch({kind:'tool',toolName:name,signature:sig})

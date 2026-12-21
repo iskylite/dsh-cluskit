@@ -1,5 +1,6 @@
 import type { TaskChild, TaskItem, UiState } from '../src/contract.ts'
 import type { PolicyMode, PolicyState } from '../src/policy.ts'
+import { emitUiInvalidation } from './ui-invalidation.ts'
 
 export interface Snapshot {
  readonly current:string|null
@@ -17,6 +18,7 @@ export class AssistantStore {
  private controller:AbortController|undefined
  private timer:ReturnType<typeof setTimeout>|undefined
  private stopped=false
+ private lastUiChangeSeq:number|undefined
  constructor(private readonly read:StateReader,private readonly delay=4500){}
  snapshot=()=>this.snap
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn)}}
@@ -52,7 +54,15 @@ export class AssistantStore {
   const control=new AbortController(),current=this.snap.current
   this.controller=control
   void this.read(current,control.signal).then(data=>{
-   if(!control.signal.aborted&&this.controller===control)this.emit({current,data,phase:'ready'})
+   if(!control.signal.aborted&&this.controller===control){
+    const nextSeq=typeof data.uiChangeSeq==='number'?data.uiChangeSeq:undefined
+    const prevSeq=this.lastUiChangeSeq
+    if(nextSeq!==undefined)this.lastUiChangeSeq=nextSeq
+    this.emit({current,data,phase:'ready'})
+    if(prevSeq!==undefined&&nextSeq!==undefined&&nextSeq>prevSeq){
+     emitUiInvalidation({domains:['all'],...(current?{sessionId:current}:{}),seq:nextSeq})
+    }
+   }
   },()=>{
    if(!control.signal.aborted&&this.controller===control)this.emit({...this.snap,phase:'disconnected'})
   }).finally(()=>{

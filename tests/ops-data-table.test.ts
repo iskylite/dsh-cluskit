@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {createRequire} from 'node:module'
 import {describe,expect,it,vi} from 'vitest'
 
@@ -135,6 +137,48 @@ describe('OpsDataTable',()=>{
    expect(mount.querySelectorAll('tbody tr').length).toBe(10)
    expect(mount.querySelector('.ck-ot-pager')?.textContent).toContain('第 1 / 3 页')
    expect(mount.querySelector('.ck-ot-pager')?.textContent).toContain('共 30 台')
+  }finally{
+   await act(async()=>root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+
+ it('supports fit columns, cellTitle for JSX ellipsis cells, and th ellipsis when maxWidth is set',async()=>{
+  const {mount,root,createElement,act}=await setupDom()
+  const {OpsDataTable}=await import('../packages/plugin-ops-ui/client/ops-data-table.tsx')
+  const cols=[
+   {key:'status',header:'状态',fit:true,render:()=>'ok'},
+   {key:'summary',header:'非常长的摘要表头标题',maxWidth:180,cellTitle:(r:{full:string})=>r.full,render:(r:{full:string})=>createElement('span',{className:'sub'},r.full)},
+  ]
+  try{
+   await act(async()=>root.render(createElement(OpsDataTable,{columns:cols,rows:[{id:'1',full:'这是一段完整的 JSX 摘要文本'}],getRowKey:(r:any)=>r.id,paginationMode:'none'})))
+   const ths=mount.querySelectorAll('thead th')
+   const tds=mount.querySelectorAll('tbody td')
+   expect(ths[0].className).toContain('ck-ot-fit-col')
+   expect(tds[0].className).toContain('ck-ot-fit-col')
+   expect(ths[1].getAttribute('title')).toBe('非常长的摘要表头标题')
+   expect(ths[1].querySelector('.ck-ot-th-ellipsis')).toBeTruthy()
+   const ellipsisSpan=tds[1].querySelector('.ck-ot-cell-ellipsis')
+   expect(ellipsisSpan).toBeTruthy()
+   expect(ellipsisSpan?.getAttribute('title')).toBe('这是一段完整的 JSX 摘要文本')
+  }finally{
+   await act(async()=>root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+
+ it('wraps OpsMarkdown in .cluskit-ops-md and ships adaptive table overrides without touching DSH',async()=>{
+  const {mount,root,createElement,act}=await setupDom()
+  const {OpsMarkdown}=await import('../packages/plugin-ops-ui/client/ops-markdown.tsx')
+  const mdCss=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/client/ops-markdown.css'),'utf8')
+  expect(mdCss).toContain('.cluskit-ops-md .md-table-wide')
+  expect(mdCss).toContain('min-width: 0;')
+  expect(mdCss).toContain('.cluskit-conversation [data-chat-flow] table th')
+  try{
+   await act(async()=>root.render(createElement(OpsMarkdown,{text:'| POD | 节点 | 复核结果 | 证据 |\n| --- | --- | --- | --- |\n| POD2 | p2c0 | 仍空闲 | ok |'})))
+   const wrapper=mount.querySelector('.cluskit-ops-md')
+   expect(wrapper).toBeTruthy()
+   expect(wrapper?.querySelector('table')).toBeTruthy()
   }finally{
    await act(async()=>root.unmount())
    vi.unstubAllGlobals()

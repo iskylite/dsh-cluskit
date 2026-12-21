@@ -11,7 +11,7 @@ export interface DualPromptCardProps {
 
 /**
  * Displays the original delegation header, optional handback action, user prompt,
- * extra follow-up delegations, and the execution context / dispatch summary.
+ * extra follow-up delegations, and the actual dispatched Worker prompt.
  */
 export function DualPromptCard({userPrompt,workerPrompt,defaultOpen=false,headerRight,extraDelegations}:DualPromptCardProps){
  return <section className="ck-td-card ck-td-delegation" data-testid="dual-prompt-card">
@@ -26,7 +26,7 @@ export function DualPromptCard({userPrompt,workerPrompt,defaultOpen=false,header
    </div>
    {extraDelegations}
    {workerPrompt!==undefined&&<div className="ck-td-prompt-block is-worker">
-    <OpsDisclosure title="执行上下文 / 下发摘要" defaultOpen={defaultOpen}>
+    <OpsDisclosure title="实际下发 Worker 提示词" defaultOpen={defaultOpen}>
      <pre className="ck-td-pre" data-testid="dispatched-worker-prompt">{workerPrompt||'（无记录）'}</pre>
     </OpsDisclosure>
    </div>}

@@ -10,6 +10,7 @@ import {clusbenchRuncCatalog} from '../../plugin-cluskit-ops/src/config-template
 import {formatShortTime,healthZh,lifecycleZh,servingZh,taskStatusZh} from './plain-labels.ts'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import {EntityDetailShell} from './entity-detail/EntityDetailShell.tsx'
+import {emitUiInvalidation} from './ui-invalidation.ts'
 
 export interface LedgerNodeRow {
  object_ref:string
@@ -277,6 +278,7 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
   try{
    await b.call('cluskit.ui/saveLedgerNode',{sessionId,objectRef,manual_owner:owner,manual_note:note,display_name:extra?.display_name??editName,address:extra?.address??editAddress,...(extra?.inband_ip!==undefined?{inband_ip:extra.inband_ip}:{}),serial:extra?.serial??editSerial,uuid:extra?.uuid??editUuid,mac:extra?.mac??editMac,cluster_scope:extra?.cluster_scope??editScope},b.signal)
    setNotice('已保存资产台账字段（手工录入已标记并记审计日志）。')
+   emitUiInvalidation({domains:['configuration'],sessionId})
    setEditOpen(false)
    await load(objectRef)
   }catch(e){
@@ -362,6 +364,7 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
   setBusy(true);setNotice('')
   try{
    await b.call('cluskit.ui/configAssetDirectMonitor',{objectRef:chosen.object_ref,requestKey:'ledger-direct-monitor:'+crypto.randomUUID(),reason:'免调试直入在役监控'},b.signal)
+   emitUiInvalidation({domains:['delivery','configuration'],sessionId:b.sessionId})
    setNotice('已通过免调试流程进入在役监控。')
    await load(chosen.object_ref)
   }catch(e){
@@ -466,18 +469,18 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
   return [...base,...runc]
  },[perfItems])
  const ledgerBaseCols=useMemo<OpsTableColumn<LedgerNodeRow>[]>(()=>[
-  {key:'pod',header:'所属 POD',render:n=>n.topology?.parent_name||n.cluster_scope||'默认集群'},
-  {key:'lifecycle',header:'生命周期',render:n=><Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>},
-  {key:'health',header:'健康',render:n=><span className="cluskit-ledger-badges"><Tag tone={healthTone(n.health_state)}>{healthZh(n.health_state)}</Tag>{!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)&&<Tag tone="warning">冲突</Tag>}</span>},
-  {key:'inband',header:'带内 IP',mono:true,render:n=>n.inband_ip||'未采集'},
-  {key:'outband',header:'带外 IP',mono:true,render:n=>n.outband_ip||'缺带外'},
-  {key:'hw',header:'硬件标识',mono:true,maxWidth:220,render:n=>{const hw=primaryHardwareTier(n);return <span title={`${hw.tier}: ${hw.value}`}>{hw.value}</span>}},
+  {key:'pod',header:'所属 POD',fit:true,render:n=>n.topology?.parent_name||n.cluster_scope||'默认集群'},
+  {key:'lifecycle',header:'生命周期',fit:true,render:n=><Tag tone={lifecycleTone(n.lifecycle_state)}>{lifecycleZh(n.lifecycle_state)}</Tag>},
+  {key:'health',header:'健康',fit:true,render:n=><span className="cluskit-ledger-badges"><Tag tone={healthTone(n.health_state)}>{healthZh(n.health_state)}</Tag>{!!(n.field_conflicts?.length||n.identity_conflict||n.slot_conflict)&&<Tag tone="warning">冲突</Tag>}</span>},
+  {key:'inband',header:'带内 IP',mono:true,fit:true,render:n=>n.inband_ip||'未采集'},
+  {key:'outband',header:'带外 IP',mono:true,fit:true,render:n=>n.outband_ip||'缺带外'},
+  {key:'hw',header:'硬件标识',mono:true,maxWidth:220,cellTitle:n=>{const hw=primaryHardwareTier(n);return `${hw.tier}: ${hw.value}`},render:n=>{const hw=primaryHardwareTier(n);return <span title={`${hw.tier}: ${hw.value}`}>{hw.value}</span>}},
   {key:'template',header:'绑定模板',render:n=>isVirtualPod(n)
    ?<span className="cluskit-ledger-cell-note">{n.template_label||'按成员节点管理'}</span>
    :<Button size="sm" variant="outline" className="cluskit-ledger-template-btn" disabled={busy} onClick={()=>setBindTarget(n.object_ref)}>
     {n.template_label?`${n.template_label} ›`:'+ 绑定模板 ›'}
    </Button>},
-  {key:'sampledAt',header:'最近采集',mono:true,render:n=>n.sampled_at?formatShortTime(n.sampled_at):servingZh(n.serving)},
+  {key:'sampledAt',header:'最近采集',mono:true,fit:true,render:n=>n.sampled_at?formatShortTime(n.sampled_at):servingZh(n.serving)},
  ],[busy,isVirtualPod])
  const ledgerMainCols=useMemo<OpsTableColumn<LedgerNodeRow>[]>(()=>[
   {key:'node',header:<span className="cluskit-ledger-sticky-cell">
@@ -491,7 +494,7 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
     {n.manual_fields?.length?<Tag tone="outline">手工</Tag>:null}
    </div>}},
   ...ledgerBaseCols,
-  {key:'actions',header:'操作',align:'center',render:n=>{const virtualPod=isVirtualPod(n);return <div className="cluskit-icon-bar">
+  {key:'actions',header:'操作',align:'center',fit:true,render:n=>{const virtualPod=isVirtualPod(n);return <div className="cluskit-icon-bar">
    {virtualPod
     ?<Button size="sm" variant="outline" onClick={()=>{setViewMode('node');setQuery(n.display_name);setSelected('')}}>查看成员节点</Button>
     :<>
@@ -512,40 +515,40 @@ export function DockResourceLedgerPage({b,navigate,focusRequest}:{b:{call:DockCa
   ...ledgerBaseCols,
  ],[ledgerBaseCols])
  const edgeCols=useMemo<OpsTableColumn<TopologyEdgeRow>[]>(()=>[
-  {key:'type',header:'关系类型',render:e=><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag>},
+  {key:'type',header:'关系类型',fit:true,render:e=><Tag tone="info">{edgeTypeLabel[e.relation_type??'']??e.relation_type??'关联'}</Tag>},
   {key:'parent',header:'父对象',render:e=>e.parent_name??e.parent_ref??'—'},
-  {key:'parentKind',header:'父类型',render:e=>e.parent_kind??'—'},
+  {key:'parentKind',header:'父类型',fit:true,render:e=>e.parent_kind??'—'},
   {key:'child',header:'子对象',render:e=>e.child_name??e.child_ref??'—'},
-  {key:'childKind',header:'子类型',render:e=>e.child_kind??'—'},
-  {key:'category',header:'分类',render:e=>e.relation_category??'membership'},
+  {key:'childKind',header:'子类型',fit:true,render:e=>e.child_kind??'—'},
+  {key:'category',header:'分类',fit:true,render:e=>e.relation_category??'membership'},
  ],[])
  const expectationCols=useMemo<OpsTableColumn<Record<string,unknown>>[]>(()=>[
   {key:'instance',header:'配置项',mono:true,render:e=><strong>{String(e.instance??'')}</strong>},
-  {key:'group',header:'配置域',render:e=>{const inst=String(e.instance??'');return String(e.group??catalogByInstance.get(inst)?.group??'—')}},
+  {key:'group',header:'配置域',fit:true,render:e=>{const inst=String(e.instance??'');return String(e.group??catalogByInstance.get(inst)?.group??'—')}},
   {key:'desc',header:'说明',maxWidth:220,render:e=>{const inst=String(e.instance??'');return catalogByInstance.get(inst)?.description??'—'}},
   {key:'want',header:'期望值',mono:true,render:e=>fmtData(e.want)},
-  {key:'cap',header:'能力',render:e=>{const inst=String(e.instance??'');const c=String(e.capability??catalogByInstance.get(inst)?.capability??'');return c==='check_only'?'仅检查':c==='updatable'?'可更新':(c||'—')}},
-  {key:'effect',header:'生效影响',render:e=>{const inst=String(e.instance??'');const p=String(e.postaction??catalogByInstance.get(inst)?.postaction??'');return <Tag tone={p==='REBOOT'?'danger':p==='RESET'?'warning':'neutral'}>{effectOf(p)}</Tag>}},
+  {key:'cap',header:'能力',fit:true,render:e=>{const inst=String(e.instance??'');const c=String(e.capability??catalogByInstance.get(inst)?.capability??'');return c==='check_only'?'仅检查':c==='updatable'?'可更新':(c||'—')}},
+  {key:'effect',header:'生效影响',fit:true,render:e=>{const inst=String(e.instance??'');const p=String(e.postaction??catalogByInstance.get(inst)?.postaction??'');return <Tag tone={p==='REBOOT'?'danger':p==='RESET'?'warning':'neutral'}>{effectOf(p)}</Tag>}},
  ],[catalogByInstance])
  const catalogCols=useMemo<OpsTableColumn<typeof catalogRows[number]>[]>(()=>[
   {key:'instance',header:'配置项',mono:true,render:c=><strong>{c.instance}</strong>},
-  {key:'group',header:'配置域',render:c=>c.group||'—'},
+  {key:'group',header:'配置域',fit:true,render:c=>c.group||'—'},
   {key:'desc',header:'说明',maxWidth:240,render:c=>c.description??'—'},
-  {key:'cap',header:'能力',render:c=>c.capability==='check_only'?'仅检查':'可更新'},
-  {key:'effect',header:'生效影响',render:c=><Tag tone={c.postaction==='REBOOT'?'danger':c.postaction==='RESET'?'warning':'neutral'}>{effectOf(c.postaction)}</Tag>},
+  {key:'cap',header:'能力',fit:true,render:c=>c.capability==='check_only'?'仅检查':'可更新'},
+  {key:'effect',header:'生效影响',fit:true,render:c=><Tag tone={c.postaction==='REBOOT'?'danger':c.postaction==='RESET'?'warning':'neutral'}>{effectOf(c.postaction)}</Tag>},
  ],[])
  const perfCols=useMemo<OpsTableColumn<{key:string;label:string;threshold:string;note:string}>[]>(()=>[
   {key:'label',header:'性能基准 / 容器算例',render:p=><strong>{p.label}</strong>},
-  {key:'threshold',header:'阈值',mono:true,render:p=>p.threshold},
+  {key:'threshold',header:'阈值',mono:true,fit:true,render:p=>p.threshold},
   {key:'note',header:'说明',maxWidth:260,render:p=>p.note},
  ],[])
  const compareCols=useMemo<OpsTableColumn<ConfigDiffRow>[]>(()=>[
   {key:'instance',header:'配置项',mono:true,render:r=>r.instance},
-  {key:'group',header:'配置域',render:r=>r.group||'—'},
-  {key:'cap',header:'能力类型',render:r=>r.capability==='check_only'?'仅检查':effectOf(r.postaction)},
+  {key:'group',header:'配置域',fit:true,render:r=>r.group||'—'},
+  {key:'cap',header:'能力类型',fit:true,render:r=>r.capability==='check_only'?'仅检查':effectOf(r.postaction)},
   {key:'expected',header:'模板期望值',mono:true,render:r=>fmtData(r.expected)},
   {key:'observed',header:'最近实测值',mono:true,render:r=>fmtData(r.observed)},
-  {key:'status',header:'状态',render:r=><Tag tone={r.status==='match'?'success':r.status==='different'?'warning':'neutral'}>{statusZh(r.status)}</Tag>},
+  {key:'status',header:'状态',fit:true,render:r=><Tag tone={r.status==='match'?'success':r.status==='different'?'warning':'neutral'}>{statusZh(r.status)}</Tag>},
  ],[])
 
  const isEmptyLedger=viewMode!=='topology'&&nodes.length===0

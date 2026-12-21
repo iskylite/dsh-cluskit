@@ -779,17 +779,23 @@ export function activityFacts(tx:Tx,assistantId:string){
   if(!link)continue
   const status=r.outcome_unknown===1?'unknown':r.status==='ok'?r.truncated===1?'partial':'received':r.status==='error'||r.status==='blocked'||r.status==='failed'?'failed':'unknown'
   const toolName=String(r.tool_name??'tool')
+  const argsStr=typeof r.args_redacted_json==='string'?r.args_redacted_json:''
+  const isV2BenchNative=/(?:^|__|_)bench_run$|(?:^|__|_)runc_exec$/i.test(toolName)&&!/help_args["']?\s*:\s*true/i.test(argsStr)
+  const isV2BenchFallback=/(?:^|__|_)run$/i.test(toolName)&&/\bclusbench\b/i.test(argsStr)
+  const benchTierLabel=isV2BenchNative?'L1 MCP 原生基准':isV2BenchFallback?'L2 Skill/CLI 降级基准':undefined
   const errDetail=typeof r.error_detail==='string'&&r.error_detail.trim()?r.error_detail.trim():typeof r.error_code==='string'&&r.error_code.trim()?r.error_code.trim():''
   const mcpDetails:AssistantActivityDetail[]=[
    {label:'工具名称',value:toolName},
+   ...(benchTierLabel?[{label:'执行通道',value:benchTierLabel}]:[]),
    ...(typeof r.duration_ms==='number'?[{label:'耗时',value:`${r.duration_ms} ms`}]:[]),
-   ...(typeof r.args_redacted_json==='string'&&r.args_redacted_json.trim()?[{label:'脱敏入参',value:r.args_redacted_json.slice(0,2000)}]:[]),
+   ...(argsStr.trim()?[{label:'脱敏入参',value:argsStr.slice(0,2000)}]:[]),
    ...(errDetail?[{label:'错误详情',value:errDetail.slice(0,2000)}]:[]),
   ]
   const summary=status==='failed'
    ?(errDetail?`调用失败：${errDetail.slice(0,180)}`:'调用失败或未获允许。')
-   :status==='received'?'调用记录已有返回，不代表业务完成。':status==='partial'?'已返回，预览有截断。':'是否生效尚不明确。'
-  event('32'+r.call_id,r.created_at,'mcp',status,'MCP 调用 · '+toolName,summary,link,assignedRuns.get(String(r.assignment_id)),mcpDetails)
+   :status==='received'?(benchTierLabel?`${benchTierLabel}调用已完成返回。`:'调用记录已有返回，不代表业务完成。'):status==='partial'?'已返回，预览有截断。':'是否生效尚不明确。'
+  const title=benchTierLabel?`${isV2BenchNative?'V2 基准调用':'V2 降级基准'} · ${toolName}`:'MCP 调用 · '+toolName
+  event('32'+r.call_id,r.created_at,'mcp',status,title,summary,link,assignedRuns.get(String(r.assignment_id)),mcpDetails)
  }
  const hasWatchdog=!!tx.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='watchdog_events'").get()
  if(hasWatchdog){

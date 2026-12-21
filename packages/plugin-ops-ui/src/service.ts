@@ -1,6 +1,7 @@
 import {discoveryHint} from './dock-discovery.ts'
 import {assertAssistantDisplayIn,currentAssistantIn,assertTaskAssistantIn,assertMaterialAssistantIn,assistantObjectScopeSql,deriveTaskDisplayState,type OpsStore} from '@cluskit/plugin-ops-store'
 import {assistantId,assertAssistant,assertNotQuarantined,policyState,stagePolicy,type PolicyMode} from './policy.ts'
+import {globalUiChangeBus,type UiChangeBus} from './ui-change-bus.ts'
 import {fail,type ControlInput,type FollowupInput,type TaskChild,type TaskItem,type UiState} from './contract.ts'
 
 type Tx=Parameters<Parameters<OpsStore['readTx']>[0]>[0]
@@ -101,13 +102,13 @@ function item(row:Row,children:TaskChild[],displaySessionId:string):TaskItem{
   updatedAt:Number(row.updated_at),children}
 }
 export class OpsUiService{
- constructor(private readonly db:OpsStore,private readonly subagents:(taskId:string)=>TaskChild[]=()=>[],private readonly now=Date.now){}
+ constructor(private readonly db:OpsStore,private readonly subagents:(taskId:string)=>TaskChild[]=()=>[],private readonly now=Date.now,private readonly changeBus:UiChangeBus=globalUiChangeBus){}
  state(sessionId?:string):UiState{
   return this.db.readTx(tx=>{
    const assistantSessionId=assistantId(tx),state=tx.prepare('SELECT recovery_quarantine,recovery_generation FROM runtime_state WHERE singleton=1').get()
    if(!state)throw Error('runtime_state_unavailable')
    const binding=currentAssistantIn(tx)
-   const result:UiState={assistantSessionId,...binding?{assistantId:binding.assistantId,bindingRevision:binding.revision}:{},recovery:{quarantined:state.recovery_quarantine!==0,generation:Number(state.recovery_generation)},pendingCount:0}
+   const result:UiState={assistantSessionId,...binding?{assistantId:binding.assistantId,bindingRevision:binding.revision}:{},recovery:{quarantined:state.recovery_quarantine!==0,generation:Number(state.recovery_generation)},pendingCount:0,uiChangeSeq:this.changeBus.seq()}
    if(!assistantSessionId)return result
    if(sessionId!==assistantSessionId){
     result.pendingCount=Number(tx.prepare(`SELECT count(*) AS n FROM tasks t WHERE ${assistantObjectScopeSql('task','t.id')} AND

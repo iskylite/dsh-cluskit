@@ -12,6 +12,7 @@ import type {ActionCardFields} from '@deepseek-ai/dsh-action-cards/types'
 import type {CardView,CardAction} from '../src/cards-domains.ts'
 import type {BenchmarkChartSnapshot} from '../src/chart-contract.ts'
 import {BenchmarkChartView} from './chart-view.tsx'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import {AssetTag,Tag} from './dock-pages.tsx'
 import {taskOption,assistantOnly,type AssistantStore} from './model.ts'
 import {installCardReviewPane,type CardReviewProps} from './card-review-pane.tsx'
@@ -133,24 +134,60 @@ function Chart({target,call}:{target:Record<string,string>;call:Call}){
  },[target.sessionId,target.taskId,target.operationId,call])
  const kpis=useMemo(()=>{
   if(!data?.series?.length)return []
-  return data.series.slice(0,3).map(s=>{
+  type Agg={metric:string;unit:string;vals:number[];bestTarget:string;bestVal:number;targets:Set<string>;points:number}
+  const byMetric=new Map<string,Agg>()
+  const allTargets=new Set<string>()
+  let totalPoints=0
+  for(const s of data.series){
+   const key=`${s.metric}::${s.unit}`
+   const targetName=s.targets.join('、')
+   for(const t of s.targets)if(t)allTargets.add(t)
    const nums=s.points.map(p=>p.value).filter((x):x is number=>typeof x==='number'&&Number.isFinite(x))
-   const peak=nums.length?Math.max(...nums):null
-   return {label:s.metric,peak,unit:s.unit,verified:s.verified}
+   totalPoints+=nums.length
+   const prev=byMetric.get(key)??{metric:s.metric,unit:s.unit,vals:[],bestTarget:targetName,bestVal:-Infinity,targets:new Set<string>(),points:0}
+   if(targetName)prev.targets.add(targetName)
+   prev.points+=nums.length
+   for(const v of nums){
+    prev.vals.push(v)
+    if(v>prev.bestVal){prev.bestVal=v;prev.bestTarget=targetName}
+   }
+   byMetric.set(key,prev)
+  }
+  const rmax=[...byMetric.values()].find(a=>a.metric==='Rmax'&&a.vals.length>0)
+  const rpeak=[...byMetric.values()].find(a=>a.metric==='Rpeak'&&a.unit===rmax?.unit&&a.vals.length>0)
+  if(rmax&&rpeak){
+   const avgRmax=rmax.vals.reduce((a,b)=>a+b,0)/rmax.vals.length
+   const peakVal=Math.max(...rpeak.vals)
+   const avgEff=peakVal>0?avgRmax/peakVal*100:null
+   const out:Array<{key:string;label:string;value:string;sub?:string}>=[
+    {key:'rmax',label:'最高 Rmax',value:`${Number(rmax.bestVal.toFixed(2))} ${rmax.unit}`,...(rmax.targets.size>1&&rmax.bestTarget?{sub:rmax.bestTarget}:{})},
+    {key:'rpeak',label:'参考峰值 Rpeak',value:`${Number(peakVal.toFixed(2))} ${rpeak.unit}`},
+   ]
+   if(avgEff!==null)out.push({key:'eff',label:'平均效率',value:`${avgEff.toFixed(1)}%`})
+   out.push({key:'scope',label:'测试范围',value:`${allTargets.size} 节点 · ${rmax.vals.length} 项`})
+   return out
+  }
+  return [...byMetric.entries()].slice(0,4).map(([key,a])=>{
+   const max=a.vals.length?Math.max(...a.vals):null
+   return {
+    key,
+    label:a.targets.size>1?`最高 ${a.metric}`:a.metric,
+    value:max!==null?`${Number(max.toFixed(2))} ${a.unit}`:'—',
+    ...(a.targets.size>1&&a.bestTarget?{sub:a.bestTarget}:{}),
+   }
   })
  },[data])
  if(!data)return <p role="status">{err?'图表证据暂时无法读取。':'正在读取测量证据…'}</p>
  return <div className="cluskit-chart-inline">
-  {kpis.length>0&&<div className="cluskit-chart-kpi-row">{kpis.map(k=><div key={k.label} className="cluskit-chart-kpi">
-   <span>{k.label}</span>
-   <strong>{k.peak!==null?`${Number(k.peak.toFixed(2))} ${k.unit}`:'—'}</strong>
+  {kpis.length>0&&<div className="cluskit-chart-kpi-row">{kpis.map(k=><div key={k.key} className="cluskit-chart-kpi">
+   <span>{k.label}{k.sub?` · ${k.sub}`:''}</span>
+   <strong>{k.value}</strong>
   </div>)}</div>}
-  <BenchmarkChartView snapshot={data}/>
+  <BenchmarkChartView snapshot={data} inline sessionId={target.sessionId}/>
  </div>
 }
 function notifyDockRefresh(sessionId?:string,taskId?:string){
- if(typeof window==='undefined')return
- window.dispatchEvent(new CustomEvent('cluskit-ui:dock-refresh',{detail:{sessionId,taskId}}))
+ emitUiInvalidation({domains:['all'],...(sessionId?{sessionId}:{}),...(taskId?{taskId}:{})})
 }
 function openDock(sessionId:string,taskId:string,kind:string){return !window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{cancelable:true,detail:{sessionId,taskId,kind}}))}
 function openLedger(sessionId?:string){
@@ -443,6 +480,7 @@ function IntakeSurface({source,open,call}:{source:CardRef;open:(x:any)=>boolean;
  const [view,setView]=useState<CardView|null|undefined>(undefined),[rev,setRev]=useState(0),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
  const [picked,setPicked]=useState<string[]>([]),[rebootAck,setRebootAck]=useState(false)
  useEffect(()=>{const c=new AbortController();void call<CardView|null>('cardView',{sessionId,cardId},c.signal).then(v=>{if(!c.signal.aborted)setView(v)},()=>{if(!c.signal.aborted)setView(null)});return()=>c.abort()},[sessionId,cardId,rev,call])
+ useEffect(()=>subscribeUiInvalidation(()=>setRev(n=>n+1),{sessionId,domains:['configuration','discovery','general','all']}),[sessionId])
  useEffect(()=>{if(view?.action==='intake.seed_review'&&view.state==='open'){const c=Array.isArray(view.facts.candidates)?view.facts.candidates:[];setPicked(c.filter((x:any)=>x&&x.selected===true).map((x:any)=>String(x.instance)))}},[view,rev])
  useEffect(()=>{if(view?.action==='intake.batch_precheck'&&view.state==='open'){const c=Array.isArray(view.facts.targets)?view.facts.targets:[];setPicked(c.filter((x:any)=>x&&x.usable===true&&x.selected!==false).map((x:any)=>String(x.objectRef)))}},[view,rev])
  useEffect(()=>{setRebootAck(false)},[cardId,rev])
@@ -798,7 +836,8 @@ function BusinessBody({wire,sessionId,decision,open,watch,call}:{wire:Body['prop
  useEffect(()=>{
   const update:CardUpdate=source=>{if(source.sessionId===sessionId&&source.cardId===wire.cardId&&source.action===wire.action)refresh(n=>n+1)}
   watch.add(update)
-  return ()=>{watch.delete(update)}
+  const stopSync=subscribeUiInvalidation(()=>refresh(n=>n+1),{sessionId,domains:['all','discovery','configuration','benchmark','delivery','incident','general']})
+  return ()=>{watch.delete(update);stopSync()}
  },[watch,wire.cardId,wire.action,sessionId])
  useEffect(()=>{const c=new AbortController()
   void call<CardView|null>('cardView',{sessionId,cardId:wire.cardId},c.signal).then(v=>{if(!c.signal.aborted)set(v?.action===wire.action?v:null)},()=>{if(!c.signal.aborted)set(null)})
@@ -821,7 +860,8 @@ function DiscoverySurface({source,gate,open,watch,phase,call}:{
  useLayoutEffect(()=>{
   const update:CardUpdate=r=>{if(r.cardId===cardId&&r.sessionId===sessionId&&r.action===action)reload(n=>n+1)}
   watch.add(update)
-  return ()=>{watch.delete(update)}
+  const stopSync=subscribeUiInvalidation(()=>reload(n=>n+1),{sessionId,domains:['discovery','configuration','all']})
+  return ()=>{watch.delete(update);stopSync()}
  },[watch,sessionId,cardId,action])
  useLayoutEffect(()=>{
   const controller=new AbortController()

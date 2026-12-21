@@ -966,6 +966,22 @@ export function installAssistantRouter(ctx:Context,options:{project:(sessionId:s
      }catch{ctx.logger.warn('Delivery gate card awaits display availability')}
     }
    }
+   // Surface V2 ad-hoc benchmark completion chart card offer when verified bench receipts exist.
+   const v2BenchDone=store.readTx(d=>d.prepare(`SELECT t.id AS task_id FROM tasks t
+    WHERE ${assistantObjectScopeSql('task','t.id')} AND t.task_kind='benchmark' AND t.status='completed'
+     AND NOT EXISTS(SELECT 1 FROM benchmark_runs b WHERE b.task_id=t.id)
+     AND EXISTS(SELECT 1 FROM run_assignments a JOIN mcp_connection_calls c ON c.session_id=a.execution_session_id
+      WHERE a.task_id=t.id AND c.status='ok' AND (c.tool_name LIKE '%bench_run%' OR c.tool_name LIKE '%runc_exec%'))
+     AND EXISTS(SELECT 1 FROM run_assignments a JOIN run_results r ON r.assignment_id=a.assignment_id
+      WHERE a.task_id=t.id AND r.kind='ready')
+    ORDER BY t.updated_at DESC LIMIT 8`).all(sessionId))
+   for(const row of v2BenchDone){
+    const taskId=String(row.task_id),key=sessionId+':v2-chart:'+taskId
+    if(offeredDeliveryGates.has(key))continue
+    offeredDeliveryGates.add(key)
+    try{await ensureProjected();await cards.offer({sessionId,action:'cluskit.chart.metric_view',taskId})}
+    catch{ctx.logger.warn('V2 benchmark chart card awaits display availability')}
+   }
   }
   if(pendingIntake.size){await options.project(sessionId).catch(()=>{});await flushIntakeOffers(sessionId)}
   const pending=inbox.pendingForRouter(sessionId,16)

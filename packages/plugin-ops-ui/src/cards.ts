@@ -15,6 +15,8 @@ import {z} from 'zod'
 import {fields,id} from './contract.ts'
 import {actOnCard,cardAuthority,cardSnapshot,kinds,makeProof,proof,type CardAction,type Proof,type CardView} from './cards-domains.ts'
 import {privateAccess,assertAssistantDisplayIn,assertTaskAssistantIn,assistantObjectScopeSql,discoveryPreviewIn,DISCOVERY_MAX_TARGETS} from '@cluskit/plugin-ops-store'
+import {extractV2BenchProjection} from './bench-parser.ts'
+import {resolveUiChangeBus} from './ui-change-bus.ts'
 
 declare module '@deepseek-ai/dsh-llm' { interface MessageSourceMap {
  'cluskit-card-offer':{kind:'cluskit-card-offer'}
@@ -140,6 +142,17 @@ export function installOpsCards(ctx:Context){
     const phase=v.proof.action==='cluskit.mcp.tool_review'&&phase0==='applied'?'applied_tool':phase0
     const draftData=receipt?.taskId?{taskId:receipt.taskId}:receipt?.draftSpecId!==undefined&&receipt.draftVersion!==undefined?{draftSpecId:receipt.draftSpecId,draftVersion:receipt.draftVersion}:undefined
     const d=record(agent,p,phase,draftData)
+    resolveUiChangeBus(ctx).emit({
+     domains:[
+      v.proof.action.includes('discovery')?'discovery'
+      :v.proof.action.includes('benchmark')?'benchmark'
+      :v.proof.action.includes('delivery')?'delivery'
+      :v.proof.action.startsWith('intake.')?'configuration'
+      :'general',
+     ],
+     ...(draftData?.taskId?{taskIds:[draftData.taskId]}:{}),
+     sessionIds:[agent.session.id],
+    })
     return draftData===undefined?{status:'settled',decision:d}:{status:'settled',decision:d,...draftData} as ActionCardResult
    }catch(err){
     const msg=err instanceof Error?err.message:''
@@ -338,7 +351,10 @@ export function installOpsCards(ctx:Context){
        AND NOT EXISTS(SELECT 1 FROM action_approval_withdrawals w WHERE w.review_id=r.review_id)
        AND p.rowid=(SELECT max(q.rowid) FROM action_previews q WHERE q.review_id=r.review_id) ORDER BY p.created_at DESC LIMIT 16`).all(taskId,Date.now()))
       add('动作预演与批准','cluskit.action.review',{taskId,reviewId:String(review.review_id)})
-     if(d.prepare('SELECT 1 FROM benchmark_runs WHERE task_id=?').get(taskId)||d.prepare('SELECT 1 FROM ops_operations WHERE task_id=? AND generation=?').get(taskId,generation))
+     const hasV1Chart=!!(d.prepare('SELECT 1 FROM benchmark_runs WHERE task_id=?').get(taskId)||d.prepare('SELECT 1 FROM ops_operations WHERE task_id=? AND generation=?').get(taskId,generation))
+     const taskMeta=d.prepare('SELECT task_kind,title,requirements FROM tasks WHERE id=?').get(taskId)
+     const hasV2Chart=!hasV1Chart&&(taskMeta?.task_kind==='benchmark'||extractV2BenchProjection(d,taskId,`${String(taskMeta?.title??'')} ${String(taskMeta?.requirements??'')}`,false).hasData)
+     if(hasV1Chart||hasV2Chart)
       add('运维查询与图表','cluskit.chart.metric_view',{taskId})
      for(const r of d.prepare("SELECT b.target_ref,a.display_name FROM benchmark_runs b JOIN ops_assets a ON a.object_ref=b.target_ref WHERE b.task_id=? AND a.kind='pod' ORDER BY b.run_id LIMIT 1").all(taskId))
       add('POD 交付确认 · '+String(r.display_name).slice(0,100),'cluskit.pod.delivery_gate',{taskId,podRef:String(r.target_ref)})

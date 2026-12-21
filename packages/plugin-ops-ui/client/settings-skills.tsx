@@ -449,9 +449,9 @@ function ReplaySettings({shared,state,bundles,reload,preset}:{shared:Shared;stat
     <SettingsDisclosure title="逐例结果"><OpsDataTable
      columns={[
       {key:'case',header:'用例',render:c=>`${c.index+1} · ${c.scope}`},
-      {key:'A',header:'组 A',align:'center',render:c=>c.arms.A.passed?'通过':'未通过'},
-      {key:'B',header:'组 B',align:'center',render:c=>c.arms.B.passed?'通过':'未通过'},
-      {key:'C',header:'组 C',align:'center',render:c=>c.arms.C.passed?'通过':'未通过'},
+      {key:'A',header:'组 A',align:'center',fit:true,render:c=>c.arms.A.passed?'通过':'未通过'},
+      {key:'B',header:'组 B',align:'center',fit:true,render:c=>c.arms.B.passed?'通过':'未通过'},
+      {key:'C',header:'组 C',align:'center',fit:true,render:c=>c.arms.C.passed?'通过':'未通过'},
      ] satisfies OpsTableColumn<ReplayReport['cases'][number]>[]}
      rows={edition.report.cases}
      getRowKey={c=>String(c.index)}
@@ -603,15 +603,15 @@ export function SkillSettings({call,signal,quarantined=false}:SkillSettingsProps
        :r.kind==='overlay'
         ?`extends: ${r.meta?.drift?.extendsRef??'—'} · ${r.meta?.drift?.drifted?'上游已更新':'与上游同步'}`
         :`${r.b.sourceKind==='skill_bundle'?'多文件包（含只读存档）':'SKILL.md'} · ${short(r.b.sourceSha256)}`},
-      {key:'source',header:'来源',render:r=>r.kind==='official'
+      {key:'source',header:'来源',fit:true,render:r=>r.kind==='official'
        ?<Tag tone="info">MCP 官方只读</Tag>
        :r.kind==='overlay'
         ?<Tag tone="warning">本地增强补丁</Tag>
         :<Tag tone="neutral">本机个人</Tag>},
-      {key:'status',header:'状态',render:r=>r.kind==='official'
+      {key:'status',header:'状态',fit:true,render:r=>r.kind==='official'
        ?<Tag tone="success">已同步 <IconCheckOutlineRegular size={10} aria-hidden/></Tag>
        :<SkillState value={r.b.reviewState}/>},
-      {key:'actions',header:'操作',align:'right',cellClassName:'cluskit-sk-actions-cell',render:r=>r.kind==='official'
+      {key:'actions',header:'操作',align:'right',fit:true,cellClassName:'cluskit-sk-actions-cell',render:r=>r.kind==='official'
        ?<>
         <Button size="sm" variant="ghost" className="cluskit-sk-link" onClick={()=>{
          window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{kind:'cluskit-skill-eval'},cancelable:true}))

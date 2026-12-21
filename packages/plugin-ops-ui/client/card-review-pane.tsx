@@ -1,4 +1,5 @@
-import {useCallback,useRef,useLayoutEffect,useState,useSyncExternalStore,type ComponentType} from 'react'
+import {useCallback,useEffect,useRef,useLayoutEffect,useState,useSyncExternalStore,type ComponentType} from 'react'
+import {subscribeUiInvalidation} from './ui-invalidation.ts'
 import type {AssistantPanel} from './assistant-panel.tsx'
 import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {Context} from '@deepseek-ai/cordis'
@@ -26,6 +27,7 @@ function Reader({gate,source,navigation,signal,Content}:ReaderProps){
   void gate.read(navigation,active).then(v=>{if(!active.aborted)set(v)})
   return ()=>controller.abort()
  },[gate,navigation.intent,signal,version])
+ useEffect(()=>subscribeUiInvalidation(()=>reload(v=>v+1),{sessionId:source.sessionId,domains:['all','discovery','configuration','benchmark','delivery','incident','general']}),[source.sessionId])
  if(review===undefined)return <p role="status">正在核验原卡片…</p>
  if(!review)return <p role="status">无法核对原卡片，请返回原卡片重新查看。</p>
  return <>

@@ -50,13 +50,13 @@ function suggested(base:string,magnitude:number){
 }
 function Units({label,base,active,select}:{label:string;base:string;active:string;select:(v:string)=>void}){
   const options=displayUnits(base),portal=useContext(ChartMenuPortal)
-  return options.length<2?null:<DshSelect label={label} value={active} onChange={select} portal={portal} options={options.map(u=>({value:u,label:u}))}/>
+  return options.length<2?null:<DshSelect className="cluskit-chart-unit-select" label={label} value={active} onChange={select} portal={portal} options={options.map(u=>({value:u,label:u}))}/>
 }
 function ChartHeader({id,title,children}:{id:string;title:string;children?:ReactNode}){
   return <figcaption className="cluskit-chart-header"><span id={id}>{title}</span>
     {children&&<div className="cluskit-chart-header-actions">{children}</div>}</figcaption>
 }
-function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:ChartBaseline|undefined}){
+function CartesianView({m,titleID,baseline,hideTableToggle}:{m:Plot;titleID:string;baseline?:ChartBaseline|undefined;hideTableToggle?:boolean|undefined}){
   const portal=useContext(ChartMenuPortal)
   const [table,setTable]=useState(false),[offset,setOffset]=useState(0),[inspect,setInspect]=useState('')
   const [hidden,setHidden]=useState<Set<string>>(()=>new Set()),[yUnit,setYUnit]=useState(''),[xUnit,setXUnit]=useState('')
@@ -106,7 +106,7 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
   }
   return <>
     <ChartHeader id={titleID} title={m.title}><Units label="显示单位" base={m.unit} active={uy} select={setYUnit}/>
-      <Button variant="outline" size="sm" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</Button>
+      {!hideTableToggle&&<Button variant="outline" size="sm" aria-pressed={table} onClick={()=>setTable(!table)}>{table?'查看图形':'查看数据表'}</Button>}
       <Button variant="outline" size="sm" title="导出所选区间的全部可见系列（原始单位）" disabled={!visible.length||!inRange.length} onClick={()=>saveChartCsv([
         [m.xLabel+(m.xUnit?'（'+m.xUnit+'）':''),...visible.map(i=>m.series[i]!.label+'（'+(m.series[i]!.unit??m.unit)+'）')],
         ...inRange.map(r=>[m.xType==='number'&&!m.timeAxis?r.x:coord(r),...visible.map(i=>r.values[i]??null)]),
@@ -155,7 +155,7 @@ function CartesianView({m,titleID,baseline}:{m:Plot;titleID:string;baseline?:Cha
             return <Line key={s.label} {...props} type="linear" connectNulls={false} stroke={color} strokeWidth={2} {...(i%2?{strokeDasharray:'5 3'}:{})} dot={pageRows.length<80?{r:2,strokeWidth:1}:false} activeDot={{r:4}}/>
           })}
         </ComposedChart></ResponsiveContainer></div>}
-    {rows.length>1&&<OpsDisclosure className="cluskit-chart-inspect" title="查看采样点">
+    {rows.length>1&&(m.xType!=='category'||rows.length>12)&&<OpsDisclosure className="cluskit-chart-inspect" title="查看采样点">
       <DshSelect label="采样点" value={sel?.key??''} onChange={setInspect} portal={portal}
         options={[...(sel&&!pageRows.some(r=>sel.key===r.key)?[sel]:[]),...pageRows].map(r=>({value:r.key,label:coord(r)}))}/>
       {sel&&<p>{visible.map(i=>m.series[i]!.label+'：'+measured(sel.values[i]??null)+' '+(m.series[i]!.unit??m.unit)).join('；')}</p>}
@@ -208,8 +208,8 @@ function MatrixView({m,titleID}:{m:Heatmap;titleID:string}){
     <Pager page={Math.floor(ci/sizeC)} setPage={v=>setC(v*sizeC)} n={m.columns.length} step={sizeC} name="列"/>
   </>
 }
-export function AssistantChartView({model,baseline}:{model:ChartModel;baseline?:ChartBaseline|undefined}){
+export function AssistantChartView({model,baseline,hideTableToggle}:{model:ChartModel;baseline?:ChartBaseline|undefined;hideTableToggle?:boolean|undefined}){
   const title=useId()
   return <figure className="cluskit-chart" aria-labelledby={title}>
-    {model.kind==='heatmap'?<MatrixView m={model} titleID={title}/>:<CartesianView key={JSON.stringify([model.kind==='bar'?'bar':'xy',model.xType,model.xUnit,model.unit,model.xLabel,model.yLabel])} m={model} titleID={title} baseline={baseline}/>}</figure>
+    {model.kind==='heatmap'?<MatrixView m={model} titleID={title}/>:<CartesianView key={JSON.stringify([model.kind==='bar'?'bar':'xy',model.xType,model.xUnit,model.unit,model.xLabel,model.yLabel])} m={model} titleID={title} baseline={baseline} hideTableToggle={hideTableToggle}/>}</figure>
 }

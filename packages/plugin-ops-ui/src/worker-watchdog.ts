@@ -139,7 +139,19 @@ export function createWorkerWatchdogMonitor(params:{
  let alertedInCooldown=false
  let exemptedAt=0
  const window:WindowItem[]=[]
+ const inFlightTools=new Map<string,{toolName:string;startedAt:number}>()
  const startedAt=now()
+
+ function toolStarted(callId:string,toolName:string){
+  const ts=now()
+  lastActivityAt=ts
+  if(callId)inFlightTools.set(callId,{toolName:toolName||'tool',startedAt:ts})
+ }
+
+ function toolFinished(callId:string){
+  lastActivityAt=now()
+  if(callId)inFlightTools.delete(callId)
+ }
 
  function touch(activity?:WatchdogActivity){
   const ts=activity?.timestamp??now()
@@ -206,20 +218,23 @@ export function createWorkerWatchdogMonitor(params:{
      WHERE task_id=? AND effect_state IN ('prepared','dispatched') AND last_poll_at IS NOT NULL AND (? - last_poll_at) <= 60000
      ORDER BY last_poll_at DESC LIMIT 1`).get(claim.taskId,currentTs))
     const activeMcpCall=!activeRemoteOp?store.readTx(d=>d.prepare(`SELECT call_id,tool_name,created_at FROM mcp_connection_calls
-     WHERE session_id=? AND outcome_unknown=1 AND status='timeout' AND duration_ms=0 AND (? - created_at) <= 86400000
+     WHERE session_id=? AND outcome_unknown=1 AND status IN ('timeout','running','pending') AND (? - created_at) <= 86400000
      ORDER BY created_at DESC LIMIT 1`).get(claim.executionSessionId,currentTs)):undefined
-    if(activeRemoteOp||activeMcpCall){
+    const inFlightEntry=!activeRemoteOp&&!activeMcpCall?[...inFlightTools.entries()].sort((a,b)=>a[1].startedAt-b[1].startedAt)[0]:undefined
+    if(activeRemoteOp||activeMcpCall||inFlightEntry){
      if(currentTs-exemptedAt>=60_000){
       exemptedAt=currentTs
       const eventId=randomUUID()
       const reason=activeRemoteOp
        ?`远端异步作业（${String(activeRemoteOp.kind)} ${String(activeRemoteOp.remote_job_id??activeRemoteOp.operation_id)}）控制面心跳正常，豁免静默超时判定`
-       :`在途 MCP 工具调用（${String(activeMcpCall!.tool_name)} ${String(activeMcpCall!.call_id)}）仍在执行中，豁免静默超时判定`
+       :activeMcpCall
+        ?`在途 MCP 工具调用（${String(activeMcpCall.tool_name)} ${String(activeMcpCall.call_id)}）仍在执行中，豁免静默超时判定`
+        :`在途工具调用（${inFlightEntry![1].toolName} ${inFlightEntry![0]}）仍在执行中，豁免静默超时判定`
       store.writeTx(d=>{
        d.prepare(`INSERT INTO watchdog_events(event_id,task_id,run_id,session_id,kind,action_taken,silent_sec,repeat_count,evidence_json,verdict_reason,resolved_at,created_at)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         eventId,claim.taskId,claim.runId,claim.executionSessionId,'long_job_heartbeat_ok','exempted',
-        silentSec,null,JSON.stringify(activeRemoteOp?{operationId:activeRemoteOp.operation_id}:{callId:activeMcpCall!.call_id,toolName:activeMcpCall!.tool_name}),reason,currentTs,currentTs,
+        silentSec,null,JSON.stringify(activeRemoteOp?{operationId:activeRemoteOp.operation_id}:activeMcpCall?{callId:activeMcpCall.call_id,toolName:activeMcpCall.tool_name}:{callId:inFlightEntry![0],toolName:inFlightEntry![1].toolName}),reason,currentTs,currentTs,
        )
       })
      }
@@ -268,9 +283,12 @@ export function createWorkerWatchdogMonitor(params:{
 
  return {
   touch,
+  toolStarted,
+  toolFinished,
   evaluateOnce,
   [Symbol.dispose](){
    closed=true
+   inFlightTools.clear()
    clearInterval(timer)
   },
  }

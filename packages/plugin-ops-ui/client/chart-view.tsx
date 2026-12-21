@@ -120,8 +120,21 @@ function pointLabel(model:Plot,row:{x:number;label:string}){
  if(model.xUnit)return measured(row.x)+' '+model.xUnit
  return row.label
 }
+function findSeriesIndex(model:Plot,pattern:RegExp){
+ return model.series.findIndex(s=>pattern.test(s.label))
+}
 function verdictFor(model:Plot,row:{values:(number|null)[]},baseline?:ChartBaseline){
- if(!baseline)return {text:'参考档',tone:'muted' as const}
+ if(!baseline){
+  if(model.xUnit==='B')return {text:'参考档',tone:'muted' as const}
+  const rmaxIdx=findSeriesIndex(model,/Rmax|最终性能/iu)
+  const rpeakIdx=findSeriesIndex(model,/Rpeak|参考峰值/iu)
+  if(rmaxIdx>=0&&rpeakIdx>=0){
+   const rmax=convertUnit(row.values[rmaxIdx]??null,model.series[rmaxIdx]!.unit??model.unit,model.unit)
+   const rpeak=convertUnit(row.values[rpeakIdx]??null,model.series[rpeakIdx]!.unit??model.unit,model.unit)
+   if(rmax!==null&&rpeak!==null&&rpeak>0)return {text:`${(rmax/rpeak*100).toFixed(1)}%`,tone:'muted' as const}
+  }
+  return {text:'实测值',tone:'muted' as const}
+ }
  const threshold=convertUnit(baseline.value,baseline.unit??model.unit,model.unit)
  if(threshold===null||threshold<=0)return {text:'基线单位不匹配',tone:'muted' as const}
  const values=model.series.map((series,index)=>convertUnit(row.values[index]??null,series.unit??model.unit,model.unit))
@@ -133,64 +146,109 @@ function verdictFor(model:Plot,row:{values:(number|null)[]},baseline?:ChartBasel
  if(compare>=threshold)return {text:'达标（'+(delta>=0?'+':'')+delta.toFixed(1)+'%）',tone:'pass' as const}
  return {text:'未达标（'+delta.toFixed(1)+'%）',tone:'fail' as const}
 }
-function KeyPointTable({tile,baseline}:{tile:ChartTile;baseline?:ChartBaseline|undefined}){
+function tileSeriesSignature(tile:ChartTile):string{
+ const m=tile.model
+ if(m.kind==='heatmap')return `heatmap:${m.title}:${m.unit}`
+ return `plot:${m.title}:${m.unit}:${m.xLabel}:${m.xUnit??''}:${m.series.map(s=>`${s.label}(${s.unit??m.unit})`).join('|')}`
+}
+function nodeLabelFromDescription(desc:string):string{
+ const parts=desc.split(' · ').map(x=>x.trim()).filter(Boolean)
+ return parts[2]??parts[1]??desc
+}
+function KeyPointTable({tile,peers,baseline}:{tile:ChartTile;peers?:readonly ChartTile[];baseline?:ChartBaseline|undefined}){
  const model=tile.model
  if(model.kind==='heatmap')return <p className="cluskit-muted">当前指标为矩阵热力图，请在「曲线图」查看或导出完整矩阵 CSV。</p>
- const rows=alignedRows(model)
- if(!rows.length)return <p className="cluskit-muted" role="status">尚无可汇总的关键档位测量记录。</p>
+ const grouped=peers&&peers.length>1?peers:[tile]
+ const multiNode=grouped.length>1
+ const isByteSweep=model.xUnit==='B'
+ const combinedRows=grouped.flatMap((t,tIdx)=>{
+  const m=t.model
+  if(m.kind==='heatmap')return []
+  const nodeName=nodeLabelFromDescription(t.description)
+  return alignedRows(m).map(r=>({
+   ...r,
+   key:`${tIdx}:${r.key}`,
+   nodeName,
+   sourceModel:m,
+  }))
+ })
+ if(!combinedRows.length)return <p className="cluskit-muted" role="status">尚无可汇总的实测记录。</p>
  const baselineText=baseline?'验收基线 '+measured(baseline.value)+' '+(baseline.unit??model.unit):''
- const columns:OpsTableColumn<typeof rows[number]>[]=[
-  {key:'x',header:model.xLabel,mono:true,render:row=>pointLabel(model,row)},
-  ...model.series.map((series,index):OpsTableColumn<typeof rows[number]>=>({
+ const verdictHeader=baselineText
+  ?`达标结论 · ${baselineText}`
+  :isByteSweep?'达标结论'
+  :(findSeriesIndex(model,/Rmax|最终性能/iu)>=0&&findSeriesIndex(model,/Rpeak|参考峰值/iu)>=0?'效率':'状态')
+ const columns:OpsTableColumn<typeof combinedRows[number]>[]=[
+  ...(multiNode?[{key:'node',header:'节点',mono:true,render:(row:typeof combinedRows[number])=>row.nodeName}]:[]),
+  {key:'x',header:model.xLabel,mono:true,render:row=>pointLabel(row.sourceModel,row)},
+  ...model.series.map((series,index):OpsTableColumn<typeof combinedRows[number]>=>({
    key:`s-${index}`,
    header:`${series.label}（${series.unit??model.unit}）`,
    mono:true,
    render:row=>measured(row.values[index]??null),
   })),
-  {key:'verdict',header:`达标结论${baselineText?' · '+baselineText:''}`,render:row=>{
-   const verdict=verdictFor(model,row,baseline)
+  {key:'verdict',header:verdictHeader,render:row=>{
+   const verdict=verdictFor(row.sourceModel,row,baseline)
    return <span className={'cluskit-chart-verdict cluskit-chart-verdict--'+verdict.tone}>{verdict.text}</span>
   }},
  ]
+ const captionTitle=isByteSweep?'关键档位测量明细与达标结论':'实测明细'
  return <OpsDataTable
   columns={columns}
-  rows={rows}
+  rows={combinedRows}
   getRowKey={row=>row.key}
   scrollClassName="cluskit-chart-scroll cluskit-chart-detail-table"
-  caption={`关键档位测量明细与达标结论${baselineText?'（'+baselineText+'）':''}`}
+  caption={`${captionTitle}${baselineText?'（'+baselineText+'）':''}`}
   compact
   freezeFirstColumn="auto"
-  pageSize={10}
-  paginationAriaLabel="关键档位分页"
+  pageSize={16}
+  paginationAriaLabel="实测明细分页"
  />
 }
 
 /** The loader belongs to the owner-scoped Dock/Card. All controls below are local display only. */
-export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测记录。',sessionId,onBack,baseline}:{
- snapshot:BenchmarkChartSnapshot|null;emptyText?:string;sessionId?:string|undefined;onBack?:(()=>void)|undefined;baseline?:ChartBaseline|undefined}){
+export function BenchmarkChartView({snapshot,emptyText='尚无可显示的实测记录。',sessionId,onBack,baseline,inline}:{
+ snapshot:BenchmarkChartSnapshot|null;emptyText?:string;sessionId?:string|undefined;onBack?:(()=>void)|undefined;baseline?:ChartBaseline|undefined;inline?:boolean|undefined}){
  const tiles=useMemo(()=>snapshot?makeChartTiles(snapshot):[],[snapshot])
  const [selected,select]=useState(''),tile=tiles.find(t=>t.id===selected)??tiles[0]
  if(!snapshot)return <p className="cluskit-muted" role="status">{emptyText}</p>
  return <ChartViewport expandable={Boolean(tile||snapshot.residuals.length)}>
   <BenchmarkChartReport snapshot={snapshot} emptyText={emptyText} tiles={tiles} tile={tile} select={select}
-   sessionId={sessionId} onBack={onBack} baseline={baseline}/>
+   sessionId={sessionId} onBack={onBack} baseline={baseline} inline={inline}/>
  </ChartViewport>
 }
 
-function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select,sessionId,onBack,baseline}:{
+function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select,sessionId,onBack,baseline,inline}:{
  snapshot:BenchmarkChartSnapshot;emptyText:string;tiles:ReturnType<typeof makeChartTiles>;
  tile:ReturnType<typeof makeChartTiles>[number]|undefined;select:(value:string)=>void;
- sessionId?:string|undefined;onBack?:(()=>void)|undefined;baseline?:ChartBaseline|undefined;
+ sessionId?:string|undefined;onBack?:(()=>void)|undefined;baseline?:ChartBaseline|undefined;inline?:boolean|undefined;
 }){
  const portal=useContext(ChartMenuPortal)
  const uid=useId(),panelId=uid+'-panel'
  const [view,setView]=useState<'chart'|'detail'>('chart')
  const resolved=resolveBaseline(snapshot,tile,baseline)
+ const peers=useMemo(()=>{
+  if(!tile)return []
+  const sig=tileSeriesSignature(tile)
+  return tiles.filter(t=>tileSeriesSignature(t)===sig)
+ },[tiles,tile])
+ const isByteSweep=Boolean(tile&&tile.model.kind!=='heatmap'&&tile.model.xUnit==='B')
+ const detailHeading=isByteSweep?'关键档位测量明细':(peers.length>1?'全节点逐项实测明细':'实测明细')
+ const detailNote=resolved
+  ?'达标结论按验收基线 '+measured(resolved.value)+' '+(resolved.unit??tile?.model.unit??'')+' 比较；缺测不代表零，也不自动判定达标。'
+  :isByteSweep?'尚未设置验收基线，当前档位仅作参考；未测和缺失数据不补成 0。'
+  :'未设置验收基线，仅展示实测结果；未测和缺失数据不补成 0。'
  function back(){
   if(onBack)return onBack()
   if(!snapshot.taskId)return
   window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{
    kind:'cluskit-matter-detail',taskId:snapshot.taskId,...(sessionId?{sessionId}:{}),
+  },cancelable:true}))
+ }
+ function openFullChart(){
+  if(!snapshot.taskId)return
+  window.dispatchEvent(new CustomEvent('cluskit-ui:dock-open',{detail:{
+   kind:'cluskit-perf-chart',taskId:snapshot.taskId,...(sessionId?{sessionId}:{}),
   },cancelable:true}))
  }
  return <section className="cluskit-chart-report" aria-label="性能图表" data-testid="cluskit-benchmark-chart">
@@ -202,34 +260,34 @@ function BenchmarkChartReport({snapshot,emptyText,tiles,tile,select,sessionId,on
      {id:uid+'-chart',panelId,value:'chart',label:'曲线图'},
      {id:uid+'-detail',panelId,value:'detail',label:'明细表'},
     ]} value={view} onChange={setView}/>
-   {tiles.length>1&&<DshSelect label="测量指标" value={tile?.id??''} onChange={select} portal={portal}
+   {view==='chart'&&tiles.length>1&&<DshSelect label="测量指标" value={tile?.id??''} onChange={select} portal={portal}
      options={tiles.map(t=>({value:t.id,label:t.model.title+' · '+t.description}))}/>}
-   {snapshot.taskId&&<Button variant="outline" size="sm" className="cluskit-chart-back" onClick={back}>返回任务详情</Button>}
+   {snapshot.taskId&&(inline
+    ?<Button variant="outline" size="sm" className="cluskit-chart-back" onClick={openFullChart}>查看完整曲线 ›</Button>
+    :<Button variant="outline" size="sm" className="cluskit-chart-back" onClick={back}>返回任务详情</Button>)}
   </div>
   {tile&&<section key={tile.id} id={panelId} role="tabpanel" aria-labelledby={uid+'-'+(view==='chart'?'chart':'detail')} className="cluskit-chart-panel">
-   <p className="cluskit-muted">{tile.description} · {tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</p>
+   <p className="cluskit-muted">{view==='detail'&&peers.length>1?`汇总 ${peers.length} 个节点的实测记录`:tile.description} · {tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</p>
    {view==='chart'?<>
-    <AssistantChartView model={tile.model} baseline={resolved}/>
+    <AssistantChartView model={tile.model} baseline={resolved} hideTableToggle/>
     <OpsDisclosure title={`查看证据来源（${tile.references.length} 条）`}><ul>{tile.references.map(ref=><li key={ref}><small className="mono">{ref}</small></li>)}</ul></OpsDisclosure>
    </>:<div className="cluskit-chart-detail">
     <dl className="cluskit-chart-detail-meta">
      <div><dt>指标</dt><dd>{tile.model.title}</dd></div>
-     <div><dt>来源</dt><dd>{tile.description}</dd></div>
+     <div><dt>范围</dt><dd>{peers.length>1?peers.map(p=>nodeLabelFromDescription(p.description)).join('、'):tile.description}</dd></div>
      <div><dt>证据状态</dt><dd>{tile.verified?'已校验原始证据':'观测记录（不作为验收通过依据）'}</dd></div>
-     <div><dt>验收基线</dt><dd>{resolved?measured(resolved.value)+' '+(resolved.unit??tile.model.unit):'未设置验收基线（按参考档展示）'}</dd></div>
+     <div><dt>验收基线</dt><dd>{resolved?measured(resolved.value)+' '+(resolved.unit??tile.model.unit):'未设置验收基线'}</dd></div>
     </dl>
+    <section className="cluskit-chart-keypoints" aria-label={detailHeading}>
+     <header className="cluskit-chart-keypoints-head">
+      <h3>{detailHeading}</h3>
+      {resolved&&<span className="cluskit-chart-baseline-label">验收基线 {measured(resolved.value)} {resolved.unit??tile.model.unit}</span>}
+     </header>
+     <KeyPointTable tile={tile} peers={peers} baseline={resolved}/>
+     <p className="cluskit-chart-baseline-note">{detailNote}</p>
+    </section>
     <OpsDisclosure title={`查看证据来源（${tile.references.length} 条）`}><ul>{tile.references.map(ref=><li key={ref}><small className="mono">{ref}</small></li>)}</ul></OpsDisclosure>
    </div>}
-   <section className="cluskit-chart-keypoints" aria-label="关键档位测量明细">
-    <header className="cluskit-chart-keypoints-head">
-     <h3>关键档位测量明细</h3>
-     {resolved&&<span className="cluskit-chart-baseline-label">验收基线 {measured(resolved.value)} {resolved.unit??tile.model.unit}</span>}
-    </header>
-    <KeyPointTable tile={tile} baseline={resolved}/>
-    <p className="cluskit-chart-baseline-note">{resolved
-     ?'达标结论按验收基线 '+measured(resolved.value)+' '+(resolved.unit??tile.model.unit)+' 比较；缺测不代表零，也不自动判定达标。'
-     :'尚未设置验收基线，当前档位仅作参考；未测和缺失数据不补成 0。'}</p>
-   </section>
   </section>}
   {!!snapshot.residuals.length&&<section aria-label="残差与精化判定"><h3>残差与精化判定</h3>
    {snapshot.residuals.map(r=><OpsDisclosure key={r.id}

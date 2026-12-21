@@ -19,6 +19,7 @@ export {gapsCard,batchPrecheckCard,templateMenuCard,diffActionCard,seedReviewCar
 import {normalizeTemplateDiffRequest,normalizeLedgerFieldDiffRequest,buildLedgerFieldDiffRows,applyLedgerFieldPatchIn} from './assistant-intake.ts'
 import {configInstanceDef} from '@cluskit/plugin-cluskit-ops'
 import {assertAssistant} from './policy.ts'
+import {executeDiscoveryAdmitOrDefer,executeSaveLedgerFields} from './domain-commands/index.ts'
 
 const baseKinds={
  'cluskit.action.review':{title:'动作预演与批准',brief:'核对整组动作、目标和风险后一次确认；破坏性动作须在同一张卡内勾选确认风险。',verbs:{confirm_action:{global:true,writes:true},confirm_action_final:{global:true,writes:true},reject_action:{global:true,writes:true}}},
@@ -520,66 +521,17 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    const allCandidates=fullBatch.items
    if(ids.some(i=>!allCandidates.some(c=>c.candidateId===i&&(verb==='defer'?c.status!=='admitted':c.status==='ready'||(force&&c.forceEligible)))))throw Error('card_scope_denied')
    const reason=q.reason===undefined?(verb==='defer'?'用户暂缓选定候选':'用户确认纳管选定候选'):text(q.reason,500)
-   const r={batchId:p.batchId,previewDigest:p.digest,candidateIds:ids,requestKey,reason}
-   if(verb==='admit_selected'){
-    const admitted=ctx.cluskitLedger.identity.admitBatch(force?{...r,force}:r)
-    const admittedRefs=admitted.items.filter(item=>item.status==='admitted'&&typeof item.objectRef==='string').map(item=>item.objectRef!)
-    const ct=(typeof ctx.get==='function'?ctx.get('cluskitOps'):(ctx as unknown as {cluskitOps?:Context['cluskitOps']}).cluskitOps)?.configTemplates
-    if(admittedRefs.length>0&&ct){
-     const hasReadSource=ctx.cluskitDb.readTx(d=>!!d.prepare(`SELECT 1 FROM mcp_connection_tools t JOIN mcp_connections c ON c.id=t.connection_id
-      WHERE c.enabled=1 AND c.handshake_state='healthy' AND t.schema_error IS NULL AND t.read_only_hint=1 AND (t.destructive_hint IS NOT 1)
-       AND t.authorized=1 AND t.authorized_at_revision=c.revision AND t.authorized_digest=t.definition_digest
-       AND (t.authorized_mode IS NULL OR t.authorized_mode IN ('read_only','manual_debug_only'))
-       AND (t.tool_name IN ('gather_node','check_node','gather_bmc','gather_fw','gather_snmptrap','gather_ntpservice','gather_esw','gather_shca')
-            OR t.tool_name LIKE 'gather_%' OR t.tool_name LIKE 'check_%')
-      LIMIT 1`).get())
-     const boundItems=admittedRefs.flatMap(ref=>{
-      try{
-       const basis=ct.bindingBasis(ref)
-       if(basis.baseline&&basis.source!==null&&basis.source!=='latest_published')return [{ref,templateName:basis.template?.name??basis.baseline.name}]
-      }catch{/* ignore */}
-      return []
-     })
-     if(hasReadSource&&boundItems.length>0){
-      let checked=0,matched=0,different=0,missing=0,failed=0
-      for(const item of boundItems.slice(0,32)){
-       try{
-        await ct.gatherLive(item.ref)
-        const view=ct.configView(item.ref)
-        checked++
-        if(view.summary){
-         matched+=view.summary.matched??0
-         different+=view.summary.different??0
-         missing+=view.summary.missing??0
-        }
-       }catch{failed++}
-      }
-      const templateName=boundItems[0]!.templateName
-      const autoSummary=checked>0
-       ?`已自动启动纯只读配置基线核查（${checked} 台 · 模板：${templateName} · 一致 ${matched} 项 · 差异 ${different} 项${missing?` · 缺测 ${missing} 项`:''}，零写入、不重启）`
-       :`已尝试纯只读配置基线核查（通道暂不可用，${failed} 台未采回；零写入、不重启）`
-      const autoCheck={triggered:true,readOnly:true,zeroWrite:true,noReboot:true,templateName,targetCount:boundItems.length,checkedCount:checked,failedCount:failed,matched,different,missing,checkedAt:Date.now(),summary:autoSummary}
-      ctx.cluskitDb.writeTx(d=>d.prepare("INSERT OR REPLACE INTO action_owner_receipts(request_key,kind,params_digest,result_json,created_at) VALUES(?,?,?,?,?)").run('auto-config-check:'+p.batchId+':'+generation,'discovery_auto_config_check_v1',p.batchId,JSON.stringify(autoCheck),Date.now()))
-     }
-    }
-    // V2 Patch 2 (AC91): Advance parent once-discovery task to completed when candidates are settled.
-    try{
-     const after=ctx.cluskitLedger.identity.previewBatch(p.batchId)
-     const hasRemainingReady=after.items.some(c=>c.status==='ready')
-     const hasRemainingConflict=after.items.some(c=>c.status==='conflict')
-     const hasAdmitted=after.items.some(c=>c.status==='admitted')
-     if(!hasRemainingReady&&(!hasRemainingConflict||hasAdmitted)){
-      const now=Date.now()
-      ctx.cluskitDb.writeTx(d=>{
-       const lease=d.prepare("SELECT plan_id FROM discovery_scan_leases WHERE lease_id=? AND plan_id LIKE 'once:%'").get(p.batchId)
-       if(!lease||typeof lease.plan_id!=='string')return
-       const taskId=lease.plan_id.slice(5)
-       const changed=d.prepare("UPDATE tasks SET status='completed',status_reason='accepted',updated_at=? WHERE id=? AND task_kind='discovery' AND status IN ('waiting_user','active')").run(now,taskId)
-       if(changed.changes)projectRunIn(d,taskId,`已完成发现设备纳管确认（已纳管 ${after.items.filter(c=>c.status==='admitted').length} 台）。`,now)
-      })
-     }
-    }catch{/* best-effort task progression */}
-   }else ctx.cluskitLedger.identity.deferBatch(r)
+   await executeDiscoveryAdmitOrDefer(ctx,{
+    sessionId:session,
+    batchId:p.batchId,
+    previewDigest:p.digest,
+    candidateIds:ids,
+    mode:verb==='admit_selected'?'admit':'defer',
+    requestKey,
+    reason,
+    ...(force!==undefined?{force}:{}),
+    generation,
+   })
    return 'applied'
   }
   case 'cluskit.benchmark.preview':{
@@ -749,7 +701,7 @@ export async function actOnCard(ctx:Context,session:string,p:Proof,verb:string,p
    if(verb==='cancel')return 'rejected'
    if(verb!=='confirm_apply')throw Error('card_action_not_offered')
    const patch=Object.fromEntries(p.rows.map(r=>[r.field,r.newValue])) as Record<string,string>
-   const result=ctx.cluskitDb.writeTx(tx=>{assertAssistant(tx,session);return applyLedgerFieldPatchIn(tx,p.objectRef,patch,{reason:p.reason??'对话内确认修改资产台账字段',source:'conversation_card'})})
+   const result=executeSaveLedgerFields(ctx,{sessionId:session,objectRef:p.objectRef,patch,reason:p.reason??'对话内确认修改资产台账字段',source:'conversation_card'})
    if(!result.saved)throw Error('ledger_save_failed')
    return 'applied'
   }

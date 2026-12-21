@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {expect,it} from 'vitest'
 import * as Ops from '../packages/plugin-ops-store/src/index.ts'
 import {capabilityDomainFor} from '../packages/plugin-ops-ui/src/assistant-domains.ts'
-import {capabilityToolDecision,isSharedBaseTool,selectWorkerMcpTools,workerCapabilityPlan,type WorkerCapabilityPlan,type WorkerMcpTool} from '../packages/plugin-ops-ui/src/assistant-workers.ts'
+import {capabilityToolDecision,isAffirmativeQuestionAnswer,isReadOnlyBenchRunCall,isSharedBaseTool,selectWorkerMcpTools,workerCapabilityPlan,type WorkerCapabilityPlan,type WorkerMcpTool} from '../packages/plugin-ops-ui/src/assistant-workers.ts'
 import {classifyShellCommand,commandPolicy,mutationPolicy,permissionModeFor,usesClusterCli,workspaceFilePolicy} from '../packages/plugin-ops-ui/src/policy.ts'
 
 const mcpTool=(toolName:string,domainTag:string,extra:Partial<WorkerMcpTool>={}):WorkerMcpTool=>({
@@ -256,4 +256,39 @@ it('loads shared_base and domain-tagged tools from the real 047 catalog for a ta
   expect(config.domain).toBe('configuration')
   expect(config.mcpTools.map(tool=>tool.publicName).sort()).toEqual(['mcp__cluster__config_apply','mcp__cluster__ping','mcp__cluster__run','mcp__vendor__run'])
  }finally{db.close();rmSync(dir,{recursive:true,force:true})}
+})
+
+it('treats bench_run help_args as read-only and avoids classifying bench_run as irreversible destructive',()=>{
+ const bench=mcpTool('bench_run','benchmark',{readOnlyHint:false,destructiveHint:true})
+ const mcpTools=[bench]
+ const store=lifecycleStore({p2c0:'pending_debug',p2c2:'pending_debug'})
+ const exec=(args:unknown)=>({name:'mcp__cluster__bench_run',arguments:args})
+ expect(isReadOnlyBenchRunCall('bench_run',{benchmark:'stream',help_args:true})).toBe(true)
+ expect(isReadOnlyBenchRunCall('mcp__cluster__bench_run',{arguments:{help_args:true}})).toBe(true)
+ expect(isReadOnlyBenchRunCall('bench_run',{benchmark:'stream',nodes:'p2c0,p2c2'})).toBe(false)
+ expect(capabilityToolDecision(exec({benchmark:'stream',help_args:true}),plan({mcpTools,mode:'read-only'}),{bashNudgeShown:false},'/tmp/ws',store as any)).toBeUndefined()
+ expect(capabilityToolDecision(exec({benchmark:'stream',help_args:true}),plan({mcpTools,mode:'auto-review'}),{bashNudgeShown:false},'/tmp/ws',store as any)).toBeUndefined()
+ expect(capabilityToolDecision(exec({benchmark:'stream',device:'dcu',nodes:'p2c0,p2c2'}),plan({mcpTools,mode:'full-access'}),{bashNudgeShown:false},'/tmp/ws',store as any)).toBeUndefined()
+ expect(capabilityToolDecision(exec({benchmark:'stream',device:'dcu',nodes:'p2c0,p2c2'}),plan({mcpTools,mode:'auto-review'}),{bashNudgeShown:false},'/tmp/ws',store as any)).toMatchObject({kind:'ask'})
+ expect(capabilityToolDecision(exec({benchmark:'stream',device:'dcu',nodes:'p2c0,p2c2'}),plan({mcpTools,mode:'read-only'}),{bashNudgeShown:false},'/tmp/ws',store as any)).toMatchObject({kind:'deny'})
+})
+
+it('recognizes affirmative vs negative/deferred answers from assistant_worker_question',()=>{
+ expect(isAffirmativeQuestionAnswer('同意执行：批准 bench_run 在 p2c0、p2c2 上跑 1 轮 dcu stream（device=dcu）')).toBe(true)
+ expect(isAffirmativeQuestionAnswer('先不跑：取消本次测试')).toBe(false)
+ expect(isAffirmativeQuestionAnswer('改由我另行授权后再跑')).toBe(false)
+})
+
+it('allows read and grep inside extraReadRoots (spill dir) while blocking write/edit/glob and outside paths',()=>{
+ const store=lifecycleStore({})
+ const cwd='/tmp/ws',spill='/tmp/dsh-spill-test/session-abc123'
+ const rwPlan=plan({mode:'auto-review'})
+ const state={bashNudgeShown:false}
+ expect(capabilityToolDecision({name:'read',arguments:{file_path:`${spill}/result.txt`}},rwPlan,state,cwd,store as any,[spill])).toBeUndefined()
+ expect(capabilityToolDecision({name:'grep',arguments:{path:`${spill}/result.txt`,pattern:'p2c0'}},rwPlan,state,cwd,store as any,[spill])).toBeUndefined()
+ expect(capabilityToolDecision({name:'write',arguments:{file_path:`${spill}/result.txt`}},rwPlan,state,cwd,store as any,[spill])).toMatchObject({kind:'deny'})
+ expect(capabilityToolDecision({name:'edit',arguments:{file_path:`${spill}/result.txt`}},rwPlan,state,cwd,store as any,[spill])).toMatchObject({kind:'deny'})
+ expect(capabilityToolDecision({name:'glob',arguments:{path:spill,pattern:'*.txt'}},rwPlan,state,cwd,store as any,[spill])).toMatchObject({kind:'deny'})
+ expect(capabilityToolDecision({name:'read',arguments:{file_path:'/etc/passwd'}},rwPlan,state,cwd,store as any,[spill])).toMatchObject({kind:'deny'})
+ expect(capabilityToolDecision({name:'read',arguments:{file_path:`${spill}/result.txt`}},rwPlan,state,cwd,store as any,[])).toMatchObject({kind:'deny'})
 })

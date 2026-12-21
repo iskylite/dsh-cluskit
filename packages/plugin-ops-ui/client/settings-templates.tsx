@@ -3,6 +3,7 @@ import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineReg
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import './settings-templates.css'
 
 export type TemplatesCall=<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
@@ -62,11 +63,12 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
 
  const reload=useCallback(async()=>{try{setState(await call<State>('cluskit.ui/configTemplatesState',{}))}catch(e){setError(errText(e))}},[call])
  useEffect(()=>{void reload()},[reload])
+ useEffect(()=>subscribeUiInvalidation(()=>void reload(),{domains:['configuration','delivery','all']}),[reload])
  useEffect(()=>{if(seedObjectRef){setNodeRef(seedObjectRef);setWizard(1)}},[seedObjectRef])
 
  const run=async<T=unknown>(fn:()=>Promise<T>,ok?:string):Promise<T|undefined>=>{
   setBusy(true);setError('');setNote('')
-  try{const r=await fn();if(ok)setNote(ok);await reload();return r}
+  try{const r=await fn();if(ok)setNote(ok);emitUiInvalidation({domains:['configuration']});await reload();return r}
   catch(e){setError(errText(e));return undefined}
   finally{setBusy(false)}
  }
@@ -306,17 +308,17 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
         <OpsDataTable
          columns={[
           {key:'instance',header:'配置项',mono:true,render:e=><strong className="cluskit-tpl-item-title">{String(e.instance??'')}</strong>},
-          {key:'group',header:'配置域',render:e=><span className="cluskit-tpl-item-sub">{String(e.group??'—')}</span>},
-          {key:'action',header:'生效动作',render:e=><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag>},
+          {key:'group',header:'配置域',fit:true,render:e=><span className="cluskit-tpl-item-sub">{String(e.group??'—')}</span>},
+          {key:'action',header:'生效动作',fit:true,render:e=><Tag tone={postActionTone(e)}>{postActionLabel(e)}</Tag>},
           {key:'want',header:'模板期望值',mono:true,render:e=><span className="cluskit-tpl-want-pill">{typeof e.want==='string'?e.want:JSON.stringify(e.want??'')}</span>},
-          {key:'pkg',header:'包路径',mono:true,maxWidth:220,render:e=>{
+          {key:'pkg',header:'包路径',mono:true,maxWidth:220,cellTitle:e=>typeof e.packagePath==='string'&&e.packagePath.trim()?e.packagePath.trim():undefined,render:e=>{
            const instStr=String(e.instance??'')
            const isParamOnly=/(ntp|snmp|clock|timezone|sysctl|ulimit|tuned|selinux)/iu.test(instStr)&&!/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(instStr)
            const isPkg=!isParamOnly&&(/(fw|firmware|vbios|driver|drv|pciesw|pkg|package|rocm|cpld|bios_fw|bmc_fw|bios_version|bmc_version)/iu.test(`${String(e.group??'')}.${instStr}`)||e.itemKind==='firmware'||e.itemKind==='driver'||e.itemKind==='package')
            const pkgPath=typeof e.packagePath==='string'&&e.packagePath.trim()?e.packagePath.trim():''
            return isPkg?(pkgPath?<span className="cluskit-tpl-mono" title={pkgPath}>{pkgPath}</span>:<Tag tone="warning">缺包路径</Tag>):<span className="cluskit-tpl-item-sub">—（无需文件）</span>
           }},
-          {key:'enabled',header:'启用',align:'right',render:e=><Switch checked={e.enabled!==false} disabled label={'启用 '+String(e.instance??'')} onChange={()=>{}}/>},
+          {key:'enabled',header:'启用',align:'right',fit:true,render:e=><Switch checked={e.enabled!==false} disabled label={'启用 '+String(e.instance??'')} onChange={()=>{}}/>},
          ] satisfies OpsTableColumn<AnyRecord>[]}
          rows={linkedEntries}
          getRowKey={(e,i)=>`${String(e.group??'')}:${String(e.instance??'')}:${i}`}
@@ -344,7 +346,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
        <OpsDataTable
         columns={[
          {key:'name',header:'测项 / 算例',mono:true,render:r=>r.kind==='core'?<strong className="cluskit-tpl-mono">{r.item.name}</strong>:<strong className="cluskit-tpl-mono is-runc">{r.row.name||r.row.caseId}</strong>},
-         {key:'type',header:'类型与口径',render:r=>r.kind==='core'?r.item.type:<Tag tone="info">{r.row.kind==='training'?'runc 训练算例':'runc 推理算例'}</Tag>},
+         {key:'type',header:'类型与口径',fit:true,render:r=>r.kind==='core'?r.item.type:<Tag tone="info">{r.row.kind==='training'?'runc 训练算例':'runc 推理算例'}</Tag>},
          {key:'threshold',header:'达标阈值',render:r=>{
           if(r.kind==='core')return <span className="cluskit-tpl-mono-ok">{r.item.threshold}</span>
           const preflightState=r.row.caseId?runcPreflight[r.row.caseId]:undefined
@@ -356,7 +358,7 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
            {preflightState&&<span className={preflightState.ok?'cluskit-tpl-preflight ok':'cluskit-tpl-preflight'}>{preflightState.text}</span>}
           </>
          }},
-         {key:'required',header:'必测',align:'right',render:r=>{
+         {key:'required',header:'必测',align:'right',fit:true,render:r=>{
           if(r.kind==='core')return '必测'
           const preflightState=r.row.caseId?runcPreflight[r.row.caseId]:undefined
           return <div className="cluskit-tpl-runc-cell">
@@ -478,11 +480,11 @@ export function TemplatesSettings({call,seedObjectRef,draftRef,quarantined,onClo
     </div>
     <OpsDataTable
      columns={[
-      {key:'pick',header:'覆盖',align:'center',render:d=><Checkbox label={'覆盖 '+d.instance} checked={d.selected} onChange={v=>toggleDiff(d.key,v)}/>},
+      {key:'pick',header:'覆盖',align:'center',fit:true,render:d=><Checkbox label={'覆盖 '+d.instance} checked={d.selected} onChange={v=>toggleDiff(d.key,v)}/>},
       {key:'instance',header:'基线字段',mono:true,render:d=>d.instance},
       {key:'current',header:'当前草稿值',mono:true,render:d=>d.current===null||d.current===undefined||d.current===''?'（空白）':String(d.current)},
       {key:'incoming',header:'采回值',mono:true,render:d=>String(d.incoming)},
-      {key:'change',header:'变化',render:d=>d.change==='new'?'新增':d.change==='changed'?'有变化':d.change==='missing'?'未采到':'一致'},
+      {key:'change',header:'变化',fit:true,render:d=>d.change==='new'?'新增':d.change==='changed'?'有变化':d.change==='missing'?'未采到':'一致'},
      ] satisfies OpsTableColumn<DraftDiff>[]}
      rows={visibleDiffs}
      getRowKey={d=>d.key}

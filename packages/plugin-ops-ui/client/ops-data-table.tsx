@@ -12,6 +12,8 @@ export interface OpsTableColumn<T> {
  wrap?:boolean|undefined
  maxWidth?:number|string|undefined
  minWidth?:number|string|undefined
+ fit?:boolean|undefined
+ cellTitle?:((row:T,index:number)=>string|undefined)|undefined
  className?:string|undefined
  headerClassName?:string|undefined
  cellClassName?:string|undefined
@@ -154,12 +156,19 @@ export function OpsDataTable<T>({
       {columns.map(col=>{
        const thCls=[
         col.align==='center'?'ck-ot-align-center':col.align==='right'?'ck-ot-align-right':'',
+        col.fit?'ck-ot-fit-col':'',
         col.className??'',
         col.headerClassName??'',
        ].filter(Boolean).join(' ')||undefined
-       const thStyle:CSSProperties|undefined=(col.minWidth!==undefined||col.maxWidth!==undefined)
-        ?{minWidth:toCssSize(col.minWidth),maxWidth:toCssSize(col.maxWidth)}:undefined
-       return <th key={col.key} scope="col" className={thCls} style={thStyle} title={col.title}>{col.header}</th>
+       const thMaxW=toCssSize(col.maxWidth)
+       const thMinW=toCssSize(col.minWidth)
+       const thStyle:CSSProperties|undefined=(thMinW!==undefined||thMaxW!==undefined)
+        ?{minWidth:thMinW,maxWidth:thMaxW}:undefined
+       const thTitle=col.title??(thMaxW!==undefined&&typeof col.header==='string'?col.header:undefined)
+       const useThEllipsis=thMaxW!==undefined&&!col.wrap
+       return <th key={col.key} scope="col" className={thCls} style={thStyle} title={thTitle}>
+        {useThEllipsis?<span className="ck-ot-th-ellipsis" style={{maxWidth:thMaxW}}>{col.header}</span>:col.header}
+       </th>
       })}
      </tr>
     </thead>
@@ -175,6 +184,7 @@ export function OpsDataTable<T>({
          col.align==='center'?'ck-ot-align-center':col.align==='right'?'ck-ot-align-right':'',
          col.mono?'ck-ot-mono':'',
          col.wrap?'ck-ot-wrap-cell':'',
+         col.fit?'ck-ot-fit-col':'',
          col.className??'',
          col.cellClassName??'',
         ].filter(Boolean).join(' ')||undefined
@@ -183,8 +193,9 @@ export function OpsDataTable<T>({
         const tdStyle:CSSProperties|undefined=(minW!==undefined||maxW!==undefined)?{minWidth:minW,maxWidth:maxW}:undefined
         const content=col.render(row,rowIndex)
         const useEllipsis=!col.wrap&&maxW!==undefined
+        const title=useEllipsis?(col.cellTitle?.(row,rowIndex)??(typeof content==='string'?content:undefined)):undefined
         return <td key={col.key} className={tdCls} style={tdStyle}>
-         {useEllipsis?<span className="ck-ot-cell-ellipsis" style={{maxWidth:maxW}} title={typeof content==='string'?content:undefined}>{content}</span>:content}
+         {useEllipsis?<span className="ck-ot-cell-ellipsis" style={{maxWidth:maxW}} title={title}>{content}</span>:content}
         </td>
        })}
       </tr>

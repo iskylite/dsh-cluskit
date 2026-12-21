@@ -12,6 +12,7 @@ import type {} from '@cluskit/plugin-ops-mcp'
 import type {} from '@cluskit/plugin-ops-store'
 import {assistantId,assertAssistant,assertNotQuarantined,beginPolicyTurn,decodeRoute,policyState,seedPolicy} from './policy.ts'
 import {OpsUiService} from './service.ts'
+import {UiChangeBus} from './ui-change-bus.ts'
 import type {TaskChild} from './contract.ts'
 import {installAssistantAdmission} from './assistant-admission.ts'
 import {installAssistantWorkers} from './assistant-workers.ts'
@@ -39,7 +40,8 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
  const childRecords=new Map<string,{taskId:string;item:TaskChild}>()
  // A live child is classified only when its actual parent and still-open Turn
  // match a persisted task edge, never from a child title or display text.
- const service=new OpsUiService(db,taskId=>[...childRecords.values()].filter(c=>c.taskId===taskId).map(c=>c.item))
+ const changeBus=new UiChangeBus()
+ const service=new OpsUiService(db,taskId=>[...childRecords.values()].filter(c=>c.taskId===taskId).map(c=>c.item),Date.now,changeBus)
  const admission=installAssistantAdmission(ctx)
  const workers=installAssistantWorkers(ctx,{onOutput:sessionId=>{void admission.project(sessionId).catch(()=>{})}})
  function openAssistant(){
@@ -199,7 +201,7 @@ export function installOpsUiHost(ctx:Context,options:{onDisplayBound?:(sessionId
  })
  const legacyFollowups=createLegacyFollowupWaker(ctx,{isClosed:()=>closed,isReplacing:()=>replacing})
  ctx.effect(()=>()=>{closed=true;childRecords.clear();legacyFollowups.clear()})
- return {service,admission,workers,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
+ return {changeBus,service,admission,workers,openAssistant,rebindAssistant,wakeFollowup:(sessionId:string)=>{
   legacyFollowups.wakeLegacyFollowup(sessionId)
  }}
 }

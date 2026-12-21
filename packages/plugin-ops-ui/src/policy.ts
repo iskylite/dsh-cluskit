@@ -421,6 +421,18 @@ function classifyWords(words:string[],depth:number):CommandAssessment{
  if(cmd==='modprobe'||cmd==='insmod'||cmd==='rmmod')return write(cmd+' 内核模块写变更')
  if(cmd==='smartctl'){return args.some(a=>a==='-t'||a.startsWith('--test')||a==='-s'||a==='--smart'||a==='-o'||a==='--offlineauto'||a==='-S')?write('smartctl 启动测试/修改设置'):read}
  if(cmd==='ethtool'){return args.some(a=>['-s','-K','-G','-L','-A','-C','-E','-P','-r','-f','-m','-N'].includes(a))?write('ethtool 修改网卡设置'):read}
+ if(cmd==='clusbench'||cmd==='clusops'){
+  const roMeta=new Set(['--help','-h','--version','-v','-V'])
+  const roFlags=new Set(['--list','-l','--status','--help','-h','--version','-v','-V','--info','--dry-run'])
+  const roSubs=new Set(['list','status','help','version','info'])
+  if(!args.length||args.some(a=>roMeta.has(a)))return read
+  const positional=args.filter(a=>!a.startsWith('-'))
+  const hasRoFlag=args.some(a=>roFlags.has(a))
+  const hasOnlyRoFlags=args.every(a=>!a.startsWith('-')||roFlags.has(a))
+  const hasOnlyRoPos=positional.every(a=>roSubs.has(a.toLowerCase()))
+  if((hasRoFlag&&hasOnlyRoFlags&&hasOnlyRoPos)||(positional.length>0&&hasOnlyRoPos&&hasOnlyRoFlags))return read
+  return write(cmd+' 集群压测/变更执行')
+ }
  return read
 }
 

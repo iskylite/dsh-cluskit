@@ -28,6 +28,57 @@ export const inject = ['cluskitDb', 'tools', 'agents', 'typert']
 export const mcpRemoteNamespace = 'cluskit.mcp'
 const serviceKey = 'cluskitMcpRemote'
 const packageName = '@cluskit/plugin-ops-mcp'
+export const MCP_RECEIPT_TOOL_MAX_LIMIT = 32 * 1024
+
+function formatSchemaFields(props: Record<string, unknown>, required: ReadonlySet<string>): string {
+  const keys = Object.keys(props)
+  if (!keys.length) return ''
+  const shown = keys.slice(0, 12).map(k => (required.has(k) ? `${k}*` : k))
+  if (keys.length > 12) shown.push('...')
+  return shown.join(', ')
+}
+
+export function summarizeToolSchema(schema: unknown): string {
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) return ''
+  const root = schema as Record<string, unknown>
+  if (Array.isArray(root.oneOf) && root.oneOf.length) {
+    const branches: string[] = []
+    for (const raw of root.oneOf) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue
+      const br = raw as Record<string, unknown>
+      const props = typeof br.properties === 'object' && br.properties !== null && !Array.isArray(br.properties)
+        ? br.properties as Record<string, unknown>
+        : undefined
+      if (!props) continue
+      const opSchema = typeof props.operation === 'object' && props.operation !== null && !Array.isArray(props.operation)
+        ? props.operation as Record<string, unknown>
+        : undefined
+      const opName = typeof opSchema?.const === 'string'
+        ? opSchema.const
+        : Array.isArray(opSchema?.enum)
+          ? opSchema.enum.filter((v): v is string => typeof v === 'string').join('|')
+          : ''
+      const argsSchema = typeof props.arguments === 'object' && props.arguments !== null && !Array.isArray(props.arguments)
+        ? props.arguments as Record<string, unknown>
+        : undefined
+      const argsProps = typeof argsSchema?.properties === 'object' && argsSchema.properties !== null && !Array.isArray(argsSchema.properties)
+        ? argsSchema.properties as Record<string, unknown>
+        : undefined
+      const req = new Set(Array.isArray(argsSchema?.required) ? argsSchema.required.filter((v): v is string => typeof v === 'string') : [])
+      const fieldsText = argsProps ? formatSchemaFields(argsProps, req) : ''
+      if (opName) branches.push(`${opName}(${fieldsText})`)
+      else if (fieldsText) branches.push(`(${fieldsText})`)
+    }
+    if (branches.length) return branches.join(' | ')
+  }
+  const props = typeof root.properties === 'object' && root.properties !== null && !Array.isArray(root.properties)
+    ? root.properties as Record<string, unknown>
+    : undefined
+  if (!props) return ''
+  const req = new Set(Array.isArray(root.required) ? root.required.filter((v): v is string => typeof v === 'string') : [])
+  const fieldsText = formatSchemaFields(props, req)
+  return fieldsText ? `(${fieldsText})` : ''
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -460,7 +511,12 @@ export async function apply(ctx: Context): Promise<void> {
             registered.set(item.publicName, {item,dispose})
           }
         }
-        return '已加载：'+names.join('、')
+        const lines = ['已加载：' + names.join('、')]
+        for (const item of selected) {
+          const summary = summarizeToolSchema(item.inputSchema)
+          if (summary) lines.push(`- ${item.publicName}: ${summary}`)
+        }
+        return lines.join('\n')
       },
     }
     const dispose = agent.ctx.tools.register(definition)
@@ -468,7 +524,7 @@ export async function apply(ctx: Context): Promise<void> {
     try {
       disposeReadReceipt = agent.ctx.tools.register({
         name: 'mcp_read_receipt',
-        description: '分段读取已归档的 MCP 工具大输出（支持字节 offset/limit 与 jsonPath 路径提取）。',
+        description: '分段读取已归档的 MCP 工具大输出（单次上限 32KB 以防二次截断；jsonPath 仅支持点路径与数字下标如 a.b[0]，不支持 [*] 通配或过滤表达式；若输出已被溢写到本地文件，优先用 read/grep 检索该路径）。',
         parameters: {
           type: 'object',
           additionalProperties: false,
@@ -476,16 +532,17 @@ export async function apply(ctx: Context): Promise<void> {
           properties: {
             callId: { type: 'string', minLength: 1, maxLength: 128 },
             offset: { type: 'integer', minimum: 0 },
-            limit: { type: 'integer', minimum: 1, maximum: MCP_RECEIPT_READ_MAX_LIMIT },
+            limit: { type: 'integer', minimum: 1, maximum: MCP_RECEIPT_TOOL_MAX_LIMIT },
             jsonPath: { type: 'string', maxLength: 256 },
           },
         },
         output: internalOutput,
         async execute(args) {
           const q = args as { callId: string; offset?: number; limit?: number; jsonPath?: string }
+          const limit = q.limit !== undefined ? Math.min(q.limit, MCP_RECEIPT_TOOL_MAX_LIMIT) : MCP_RECEIPT_TOOL_MAX_LIMIT
           return gateway.readReceipt(q.callId, {
             ...(q.offset !== undefined ? { offset: q.offset } : {}),
-            ...(q.limit !== undefined ? { limit: q.limit } : {}),
+            limit,
             ...(q.jsonPath !== undefined ? { jsonPath: q.jsonPath } : {}),
           })
         },

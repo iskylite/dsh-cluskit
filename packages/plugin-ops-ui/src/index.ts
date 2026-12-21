@@ -33,6 +33,7 @@ import {installAssistantSources,type AssistantSourcePage} from './assistant-sour
 import {routerIntakePrecheck} from './assistant-router.ts'
 import {seedReviewCard,diffActionCard,dualSyncCard,templateDiffCard,ledgerFieldDiffCard} from './assistant-intake-cards.ts'
 import {dualSync,normalizeTemplateDiffRequest,normalizeLedgerFieldDiffRequest,buildLedgerFieldDiffRows,applyLedgerFieldPatchIn,readLedgerFieldStateIn,normalizeLedgerFieldValue,type LedgerFieldKey} from './assistant-intake.ts'
+import {executeDiscoveryAdmitOrDefer,executeSaveLedgerFields,executeConfigCommand,executeConfigCommandAsync,executeDirectMonitorAsset,executePromoteIdentity,executeBenchmarkCommand,executeGeneralCommand,executeGeneralCommandAsync} from './domain-commands/index.ts'
 import {enableExtendedKinds} from './cards-domains.ts'
 import {workerConclusionSync} from './assistant-workers.ts'
 import {readPersistedSubagents} from './worker-subagents.ts'
@@ -107,18 +108,18 @@ export class OpsUiRemote extends TypertRemoteService{
  previewConfiguredBenchmarkAction(input:unknown){return this.owner().actions.configuredBenchmarkPreview(input)}
  reviewConfiguredBenchmarkAction(input:unknown){return this.owner().actions.configuredBenchmarkReview(input)}
  previewBenchmarkWork(input:unknown){return this.owner().actions.previewBenchmark(input)}
- approveBenchmarkWork(input:unknown){return this.owner().actions.approveBenchmark(input)}
+ approveBenchmarkWork(input:unknown){return executeBenchmarkCommand(this.ctx,()=>this.owner().actions.approveBenchmark(input))}
  benchmarkWorkReceipt(input:unknown){return this.owner().actions.benchmarkReceipt(input)}
- cancelAction(input:unknown){return this.owner().actions.cancel(input)}
- handoffActionReservation(input:unknown){return this.owner().actions.handoff(input)}
+ cancelAction(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.cancel(input),{domains:['general','benchmark','delivery','incident']})}
+ handoffActionReservation(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.handoff(input),{domains:['general','benchmark','delivery']})}
  assistantActions(input:unknown){return this.owner().actions.state(input)}
  reviewActionBinding(input:unknown){return this.owner().actions.reviewBinding(input)}
- adoptActionWork(input:unknown){return this.owner().actions.adopt(input)}
- previewAction(input:unknown){return this.owner().actions.preview(input)}
- decideAction(input:unknown){return this.owner().actions.decide(input)}
- revokeActionWork(input:unknown){return this.owner().actions.revoke(input)}
- withdrawActionApproval(input:unknown){return this.owner().actions.withdraw(input)}
- releaseActionReservation(input:unknown){return this.owner().actions.release(input)}
+ adoptActionWork(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.adopt(input))}
+ previewAction(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.preview(input))}
+ decideAction(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.decide(input),{domains:['general','benchmark','delivery','configuration','incident']})}
+ revokeActionWork(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.revoke(input))}
+ withdrawActionApproval(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.withdraw(input))}
+ releaseActionReservation(input:unknown){return executeGeneralCommand(this.ctx,()=>this.owner().actions.release(input))}
  assistantSources(input:unknown):AssistantSourcePage{const h=this.owner(),q=fields(input,'sessionId','taskId','sourceCursor','subscriptionCursor','limit');return h.sources.state(id(q.sessionId),q.taskId===undefined?undefined:id(q.taskId),{
   ...q.sourceCursor===undefined?{}:{sourceCursor:id(q.sourceCursor)},...q.subscriptionCursor===undefined?{}:{subscriptionCursor:id(q.subscriptionCursor)},...q.limit===undefined?{}:{limit:revision(q.limit)},
  })}
@@ -216,6 +217,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const result=this.runtime(sessionId,true).answer({sessionId,questionId:id(q.questionId),expectedVersion:revision(q.expectedVersion),
    expectedRevision:revision(q.expectedRevision),expectedControlRevision:revision(q.expectedControlRevision),requestKey:id(q.requestKey),answer:text(q.answer,8192)})
   this.owner().workers.wake()
+  this.owner().changeBus.emit({domains:['general','benchmark','discovery','configuration','delivery','incident'],sessionIds:[sessionId]})
   return result
  }
  wakeRuntime(input:unknown){
@@ -226,31 +228,31 @@ export class OpsUiRemote extends TypertRemoteService{
  }
  buildStatus(input:unknown){this.owner();fields(input);return buildStatus()}
  policySettings(input:unknown){return this.owner().policySettings.get(input,this.ctx.invocation?.signal)}
- savePolicySettings(input:unknown){return this.owner().policySettings.save(input,this.ctx.invocation?.signal)}
- rollbackPolicySettings(input:unknown){return this.owner().policySettings.rollback(input,this.ctx.invocation?.signal)}
+ savePolicySettings(input:unknown){return executeGeneralCommandAsync(this.ctx,()=>Promise.resolve(this.owner().policySettings.save(input,this.ctx.invocation?.signal)))}
+ rollbackPolicySettings(input:unknown){return executeGeneralCommandAsync(this.ctx,()=>Promise.resolve(this.owner().policySettings.rollback(input,this.ctx.invocation?.signal)))}
  probePolicySettings(input:unknown){return this.owner().policySettings.probe(input,this.ctx.invocation?.signal)}
  private configRead(){this.owner();return this.ctx.cluskitOps.configTemplates}
  private configWrite(){this.owner();this.ctx.cluskitDb.readTx(tx=>assertNotQuarantined(tx));return this.ctx.cluskitOps.configTemplates.management}
  configTemplatesState(input:unknown){this.owner();fields(input);const r=this.ctx.cluskitOps.configTemplates;return {...r.overview(),nodeCandidates:r.seedingNodeCandidates(),defaultStageSwitches:r.defaultStageSwitches(),catalog:configmgtCatalog}}
- configStageDefaultsSave(input:unknown){this.configWrite();const q=fields(input,'outband','inband','benchmark');if(typeof q.outband!=='boolean'||typeof q.inband!=='boolean'||typeof q.benchmark!=='boolean')return fail('invalid_ops_ui_request');return this.ctx.cluskitOps.configTemplates.setDefaultStageSwitches({outband:q.outband,inband:q.inband,benchmark:q.benchmark})}
+ configStageDefaultsSave(input:unknown){this.configWrite();const q=fields(input,'outband','inband','benchmark');if(typeof q.outband!=='boolean'||typeof q.inband!=='boolean'||typeof q.benchmark!=='boolean')return fail('invalid_ops_ui_request');return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.setDefaultStageSwitches({outband:q.outband as boolean,inband:q.inband as boolean,benchmark:q.benchmark as boolean}))}
  configPerformanceHistory(input:unknown){const q=fields(input,'objectRef','marginPct');const m=q.marginPct===undefined?95:q.marginPct;if(m!==100&&m!==95&&m!==90)return fail('invalid_ops_ui_request');return this.configRead().listPerformanceHistory(q.objectRef===undefined?undefined:id(q.objectRef),m)}
  configBaselineSaveDraft(input:unknown){const m=this.configWrite();const q=fields(input,'specId','name','description','model','definition','source','baseVersion')
   const name=text(q.name,240),definition=validateConfigBaselineDefinition(q.definition)
   if(q.model!==undefined&&q.model!=='server'&&q.model!=='switch')return fail('invalid_ops_ui_request')
   if(q.source!==undefined&&!isRecordValue(q.source))return fail('invalid_ops_ui_request')
-  return m.createConfigBaselineDraft({name,definition,...q.specId===undefined?{}:{specId:id(q.specId)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.model===undefined?{}:{model:q.model},...q.source===undefined?{}:{source:q.source as Record<string,unknown>},...q.baseVersion===undefined?{}:{baseVersion:revision(q.baseVersion)}})}
+  return executeConfigCommand(this.ctx,()=>m.createConfigBaselineDraft({name,definition,...q.specId===undefined?{}:{specId:id(q.specId)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.model===undefined?{}:{model:q.model as 'server'|'switch'},...q.source===undefined?{}:{source:q.source as Record<string,unknown>},...q.baseVersion===undefined?{}:{baseVersion:revision(q.baseVersion)}}))}
  configBaselineUpdateDraft(input:unknown){const m=this.configWrite();const q=fields(input,'specId','version','name','description','definition','source')
   if(q.name===undefined&&q.description===undefined&&q.definition===undefined&&q.source===undefined)return fail('invalid_ops_ui_request')
-  return m.updateConfigBaselineDraft(id(q.specId),revision(q.version),{...q.name===undefined?{}:{name:text(q.name,240)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.definition===undefined?{}:{definition:validateConfigBaselineDefinition(q.definition)},...q.source===undefined?{}:{source:isRecordValue(q.source)?q.source as Record<string,unknown>:fail('invalid_ops_ui_request')}})}
- configBaselinePublish(input:unknown){const m=this.configWrite();const q=fields(input,'specId','version');return m.publishConfigBaselineDraft(id(q.specId),revision(q.version))}
- configBaselineSetDefault(input:unknown){const m=this.configWrite();const q=fields(input,'specId','version');return m.setDefaultConfigBaseline(id(q.specId),revision(q.version))}
+  return executeConfigCommand(this.ctx,()=>m.updateConfigBaselineDraft(id(q.specId),revision(q.version),{...q.name===undefined?{}:{name:text(q.name,240)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.definition===undefined?{}:{definition:validateConfigBaselineDefinition(q.definition)},...q.source===undefined?{}:{source:isRecordValue(q.source)?q.source as Record<string,unknown>:fail('invalid_ops_ui_request')}}))}
+ configBaselinePublish(input:unknown){const m=this.configWrite();const q=fields(input,'specId','version');return executeConfigCommand(this.ctx,()=>m.publishConfigBaselineDraft(id(q.specId),revision(q.version)))}
+ configBaselineSetDefault(input:unknown){const m=this.configWrite();const q=fields(input,'specId','version');return executeConfigCommand(this.ctx,()=>m.setDefaultConfigBaseline(id(q.specId),revision(q.version)))}
  configTemplateSaveDraft(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','name','description','configBaselineSpecId','configBaselineVersion','performanceBaseline','switches')
-  return m.createDebugBundleTemplateDraft({name:text(q.name,240),configBaselineSpecId:id(q.configBaselineSpecId),configBaselineVersion:revision(q.configBaselineVersion),...q.templateId===undefined?{}:{templateId:id(q.templateId)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.performanceBaseline===undefined?{}:{performanceBaseline:isRecordValue(q.performanceBaseline)?q.performanceBaseline as Record<string,unknown>:fail('invalid_ops_ui_request')},...q.switches===undefined?{}:{switches:isRecordValue(q.switches)?q.switches as Record<string,unknown>:fail('invalid_ops_ui_request')}})}
+  return executeConfigCommand(this.ctx,()=>m.createDebugBundleTemplateDraft({name:text(q.name,240),configBaselineSpecId:id(q.configBaselineSpecId),configBaselineVersion:revision(q.configBaselineVersion),...q.templateId===undefined?{}:{templateId:id(q.templateId)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.performanceBaseline===undefined?{}:{performanceBaseline:isRecordValue(q.performanceBaseline)?q.performanceBaseline as Record<string,unknown>:fail('invalid_ops_ui_request')},...q.switches===undefined?{}:{switches:isRecordValue(q.switches)?q.switches as Record<string,unknown>:fail('invalid_ops_ui_request')}}))}
  configTemplateUpdateDraft(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','version','name','description','configBaselineSpecId','configBaselineVersion','performanceBaseline','switches')
   if(q.name===undefined&&q.description===undefined&&q.configBaselineSpecId===undefined&&q.configBaselineVersion===undefined&&q.performanceBaseline===undefined&&q.switches===undefined)return fail('invalid_ops_ui_request')
-  return m.updateDebugBundleTemplateDraft(id(q.templateId),revision(q.version),{...q.name===undefined?{}:{name:text(q.name,240)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.configBaselineSpecId===undefined?{}:{configBaselineSpecId:id(q.configBaselineSpecId)},...q.configBaselineVersion===undefined?{}:{configBaselineVersion:revision(q.configBaselineVersion)},...q.performanceBaseline===undefined?{}:{performanceBaseline:isRecordValue(q.performanceBaseline)?q.performanceBaseline as Record<string,unknown>:fail('invalid_ops_ui_request')},...q.switches===undefined?{}:{switches:isRecordValue(q.switches)?q.switches as Record<string,unknown>:fail('invalid_ops_ui_request')}})}
- configTemplatePublish(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','version');return m.publishDebugBundleTemplate(id(q.templateId),revision(q.version))}
- configTemplateSetDefault(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','version');return m.setDefaultDebugBundleTemplate(id(q.templateId),revision(q.version))}
+  return executeConfigCommand(this.ctx,()=>m.updateDebugBundleTemplateDraft(id(q.templateId),revision(q.version),{...q.name===undefined?{}:{name:text(q.name,240)},...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.configBaselineSpecId===undefined?{}:{configBaselineSpecId:id(q.configBaselineSpecId)},...q.configBaselineVersion===undefined?{}:{configBaselineVersion:revision(q.configBaselineVersion)},...q.performanceBaseline===undefined?{}:{performanceBaseline:isRecordValue(q.performanceBaseline)?q.performanceBaseline as Record<string,unknown>:fail('invalid_ops_ui_request')},...q.switches===undefined?{}:{switches:isRecordValue(q.switches)?q.switches as Record<string,unknown>:fail('invalid_ops_ui_request')}}))}
+ configTemplatePublish(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','version');return executeConfigCommand(this.ctx,()=>m.publishDebugBundleTemplate(id(q.templateId),revision(q.version)))}
+ configTemplateSetDefault(input:unknown){const m=this.configWrite();const q=fields(input,'templateId','version');return executeConfigCommand(this.ctx,()=>m.setDefaultDebugBundleTemplate(id(q.templateId),revision(q.version)))}
  configSeedingDraft(input:unknown){const q=fields(input,'objectRef','draft');return this.configRead().seedingDraftFromObservation(id(q.objectRef),q.draft===undefined?undefined:validateConfigBaselineDefinition(q.draft))}
  configSeedingCommit(input:unknown){this.configWrite();const q=fields(input,'name','objectRef','candidates','description','performanceBaseline','publish','marginPct')
   const candidates=Array.isArray(q.candidates)?q.candidates:fail('invalid_ops_ui_request')
@@ -258,26 +260,26 @@ export class OpsUiRemote extends TypertRemoteService{
   if(q.publish!==undefined&&typeof q.publish!=='boolean')return fail('invalid_ops_ui_request')
   if(q.performanceBaseline!==undefined&&!isRecordValue(q.performanceBaseline))return fail('invalid_ops_ui_request')
   if(q.marginPct!==undefined&&q.marginPct!==100&&q.marginPct!==95&&q.marginPct!==90)return fail('invalid_ops_ui_request')
-  return this.ctx.cluskitOps.configTemplates.commitSeeding({name:text(q.name,240),objectRef:id(q.objectRef),candidates:candidates as never,...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.performanceBaseline===undefined?{}:{performanceBaseline:q.performanceBaseline as Record<string,unknown>},...q.publish===undefined?{}:{publish:q.publish},...q.marginPct===undefined?{}:{marginPct:q.marginPct as number}})}
+  return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.commitSeeding({name:text(q.name,240),objectRef:id(q.objectRef),candidates:candidates as never,...q.description===undefined?{}:{description:optionalText(q.description,2000)},...q.performanceBaseline===undefined?{}:{performanceBaseline:q.performanceBaseline as Record<string,unknown>},...q.publish===undefined?{}:{publish:q.publish as boolean},...q.marginPct===undefined?{}:{marginPct:q.marginPct as number}}))}
  configObservationList(input:unknown){const q=fields(input,'objectRef','limit');const limit=q.limit===undefined?30:revision(q.limit);if(limit>200)return fail('invalid_ops_ui_request');return this.configRead().listObservations(id(q.objectRef),limit)}
- async configGatherLive(input:unknown){this.configWrite();const q=fields(input,'objectRef','args');if(q.args!==undefined&&!isRecordValue(q.args))return fail('invalid_ops_ui_request');return this.ctx.cluskitOps.configTemplates.gatherLive(id(q.objectRef),q.args===undefined?{}:q.args as Record<string,unknown>)}
- configUpdatePreview(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey','specId','version');return this.ctx.cluskitOps.configTemplates.createUpdateGate({objectRef:id(q.objectRef),requestKey:id(q.requestKey),...q.specId===undefined?{}:{specId:id(q.specId)},...q.version===undefined?{}:{version:revision(q.version)}})}
- configUpdateApprove(input:unknown){this.configWrite();const q=fields(input,'gateId');return this.ctx.cluskitOps.configTemplates.approveUpdateGate(id(q.gateId))}
- async configUpdateVerify(input:unknown){this.configWrite();const q=fields(input,'gateId','objectRef','recheck','verifyNow');if(q.recheck!==undefined&&!isRecordValue(q.recheck))return fail('invalid_ops_ui_request');if(q.verifyNow!==undefined&&typeof q.verifyNow!=='boolean')return fail('invalid_ops_ui_request');if(q.verifyNow===true&&q.recheck===undefined)return this.ctx.cluskitOps.configTemplates.verifyUpdateGateNow(id(q.gateId),id(q.objectRef));return this.ctx.cluskitOps.configTemplates.verifyUpdateGate(id(q.gateId),id(q.objectRef),q.recheck===undefined?undefined:q.recheck as Record<string,unknown>)}
+ async configGatherLive(input:unknown){this.configWrite();const q=fields(input,'objectRef','args');if(q.args!==undefined&&!isRecordValue(q.args))return fail('invalid_ops_ui_request');return executeConfigCommandAsync(this.ctx,()=>this.ctx.cluskitOps.configTemplates.gatherLive(id(q.objectRef),q.args===undefined?{}:q.args as Record<string,unknown>))}
+ configUpdatePreview(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey','specId','version');return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.createUpdateGate({objectRef:id(q.objectRef),requestKey:id(q.requestKey),...q.specId===undefined?{}:{specId:id(q.specId)},...q.version===undefined?{}:{version:revision(q.version)}}))}
+ configUpdateApprove(input:unknown){this.configWrite();const q=fields(input,'gateId');return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.approveUpdateGate(id(q.gateId)))}
+ async configUpdateVerify(input:unknown){this.configWrite();const q=fields(input,'gateId','objectRef','recheck','verifyNow');if(q.recheck!==undefined&&!isRecordValue(q.recheck))return fail('invalid_ops_ui_request');if(q.verifyNow!==undefined&&typeof q.verifyNow!=='boolean')return fail('invalid_ops_ui_request');if(q.verifyNow===true&&q.recheck===undefined)return executeConfigCommandAsync(this.ctx,()=>this.ctx.cluskitOps.configTemplates.verifyUpdateGateNow(id(q.gateId),id(q.objectRef)));return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.verifyUpdateGate(id(q.gateId),id(q.objectRef),q.recheck===undefined?undefined:q.recheck as Record<string,unknown>))}
  configDiffWaive(input:unknown){this.configWrite();const q=fields(input,'objectRef','instances','note','requestKey')
   if(!Array.isArray(q.instances)||q.instances.length===0||q.instances.length>200)return fail('invalid_ops_ui_request')
   const instances=q.instances.map(x=>id(x))
-  return this.ctx.cluskitOps.configTemplates.waiveCheckOnlyDiff({objectRef:id(q.objectRef),instances,...q.note===undefined?{}:{note:optionalText(q.note,2048)}})}
+  return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.waiveCheckOnlyDiff({objectRef:id(q.objectRef),instances,...q.note===undefined?{}:{note:optionalText(q.note,2048)}}))}
  configAssetView(input:unknown){const q=fields(input,'objectRef');return this.configRead().configView(id(q.objectRef))}
  configAssetBindTemplate(input:unknown){const m=this.configWrite();const q=fields(input,'objectRef','templateId','templateVersion','stageSwitches','overrides')
   if(q.stageSwitches!==undefined&&!isRecordValue(q.stageSwitches)||q.overrides!==undefined&&!isRecordValue(q.overrides))return fail('invalid_ops_ui_request')
-  return m.bindAssetDebugTemplate({objectRef:id(q.objectRef),templateId:id(q.templateId),templateVersion:revision(q.templateVersion),...q.stageSwitches===undefined?{}:{stageSwitches:q.stageSwitches as Record<string,unknown>},...q.overrides===undefined?{}:{overrides:q.overrides as Record<string,unknown>}})}
- configAssetUnbindTemplate(input:unknown){this.configWrite();const q=fields(input,'objectRef');return this.ctx.cluskitOps.configTemplates.unbindAssetDebugTemplate(id(q.objectRef))}
- configAssetStageSwitches(input:unknown){this.configWrite();const q=fields(input,'objectRef','stageSwitches');if(!isRecordValue(q.stageSwitches))return fail('invalid_ops_ui_request');return this.ctx.cluskitOps.configTemplates.setAssetStageSwitches(id(q.objectRef),q.stageSwitches as Record<string,unknown>)}
+  return executeConfigCommand(this.ctx,()=>m.bindAssetDebugTemplate({objectRef:id(q.objectRef),templateId:id(q.templateId),templateVersion:revision(q.templateVersion),...q.stageSwitches===undefined?{}:{stageSwitches:q.stageSwitches as Record<string,unknown>},...q.overrides===undefined?{}:{overrides:q.overrides as Record<string,unknown>}}))}
+ configAssetUnbindTemplate(input:unknown){this.configWrite();const q=fields(input,'objectRef');return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.unbindAssetDebugTemplate(id(q.objectRef)))}
+ configAssetStageSwitches(input:unknown){this.configWrite();const q=fields(input,'objectRef','stageSwitches');if(!isRecordValue(q.stageSwitches))return fail('invalid_ops_ui_request');return executeConfigCommand(this.ctx,()=>this.ctx.cluskitOps.configTemplates.setAssetStageSwitches(id(q.objectRef),q.stageSwitches as Record<string,unknown>))}
  configTemplateCandidates(input:unknown){this.owner();fields(input);return this.ctx.cluskitOps.configTemplates.seedingNodeCandidates()}
  configAssetAddresses(input:unknown){const q=fields(input,'objectRef');return this.configRead().assetNetworkAddresses(id(q.objectRef))}
- configAssetDirectMonitor(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey','reason');return this.ctx.cluskitOps.configTemplates.directMonitorLatest(id(q.objectRef),id(q.requestKey),q.reason===undefined?'免调试直入在役监控':text(q.reason,512))}
- configAssetPromoteIdentity(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey');id(q.requestKey);return this.ctx.cluskitOps.configTemplates.promotePendingIdentity(id(q.objectRef))}
+ configAssetDirectMonitor(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey','reason');return executeDirectMonitorAsset(this.ctx,{objectRef:id(q.objectRef),requestKey:id(q.requestKey),reason:q.reason===undefined?'免调试直入在役监控':text(q.reason,512)})}
+ configAssetPromoteIdentity(input:unknown){this.configWrite();const q=fields(input,'objectRef','requestKey');id(q.requestKey);return executePromoteIdentity(this.ctx,{objectRef:id(q.objectRef)})}
  configIntakePrecheck(input:unknown){this.owner();const q=fields(input,'targets');if(q.targets!==undefined&&!Array.isArray(q.targets))return fail('invalid_ops_ui_request');const raw=q.targets===undefined?[]:q.targets as unknown[];if(raw.length>100)return fail('invalid_ops_ui_request');const targets=raw.map(t=>{if(!isRecordValue(t))return fail('invalid_ops_ui_request');fields(t,'objectRef','label','locked','state');if(typeof t.objectRef!=='string'||t.label!==undefined&&typeof t.label!=='string'||t.locked!==undefined&&typeof t.locked!=='boolean'||t.state!==undefined&&typeof t.state!=='string')return fail('invalid_ops_ui_request');return {objectRef:t.objectRef,...t.label===undefined?{}:{label:t.label},...t.locked===undefined?{}:{locked:t.locked},...t.state===undefined?{}:{state:t.state}}});return routerIntakePrecheck(this.ctx,targets)}
  configIntakeSeedCard(input:unknown){const q=fields(input,'objectRef');const d=this.configRead().seedingDraftFromObservation(id(q.objectRef));return {card:seedReviewCard(id(q.objectRef),d.candidates),draft:d}}
  configIntakeDiffCard(input:unknown){const q=fields(input,'objectRef');const v=this.configRead().configView(id(q.objectRef));const rows=v.rows.filter(r=>r.status!=='missing').map(r=>({instance:r.instance,capability:r.capability,postaction:r.postaction,status:r.status as 'match'|'different'}));return {card:diffActionCard(rows),rows,requiresReboot:rows.some(r=>r.status==='different'&&r.capability==='updatable'&&r.postaction==='REBOOT')}}
@@ -382,20 +384,21 @@ export class OpsUiRemote extends TypertRemoteService{
  stagePolicy(input:unknown){
   const h=this.owner(),q=fields(input,'sessionId','mode','expectedRevision')
   if(!modes.includes(q.mode as PolicyMode))return fail('invalid_assistant_policy')
-  return h.service.stage(id(q.sessionId),q.mode as PolicyMode,revision(q.expectedRevision,0))
+  const sessionId=id(q.sessionId)
+  return executeGeneralCommand(this.ctx,()=>h.service.stage(sessionId,q.mode as PolicyMode,revision(q.expectedRevision,0)),{sessionId})
  }
  control(input:unknown){
   const h=this.owner(),keys=['sessionId','taskId','intent','expectedControlRevision','reason']
   const q=fields(input,...keys,'expectedRevision','expectedBindingRevision','expectedGeneration')
   if(q.intent!=='run'&&q.intent!=='pause'&&q.intent!=='stop')return fail('invalid_ops_ui_request')
-  const sessionId=id(q.sessionId)
-  const target={sessionId,taskId:id(q.taskId),expectedControlRevision:revision(q.expectedControlRevision),reason:text(q.reason,512)}
-  if(q.intent==='stop')return h.service.control({...target,intent:'stop',expectedRevision:revision(q.expectedRevision),
-   expectedBindingRevision:revision(q.expectedBindingRevision),expectedGeneration:revision(q.expectedGeneration)},()=>{this.owner();return true})
+  const sessionId=id(q.sessionId),taskId=id(q.taskId)
+  const target={sessionId,taskId,expectedControlRevision:revision(q.expectedControlRevision),reason:text(q.reason,512)}
+  if(q.intent==='stop')return executeGeneralCommand(this.ctx,()=>h.service.control({...target,intent:'stop',expectedRevision:revision(q.expectedRevision),
+   expectedBindingRevision:revision(q.expectedBindingRevision),expectedGeneration:revision(q.expectedGeneration)},()=>{this.owner();return true}),{sessionId,taskId})
   fields(q,...keys)
-  const r=h.service.control({...target,intent:q.intent})
+  const r=executeGeneralCommand(this.ctx,()=>h.service.control({...target,intent:q.intent as 'run'|'pause'}),{sessionId,taskId})
   if(q.intent==='run'){
-   if(this.ctx.cluskitDb.runtime?.isManagedTask(id(q.taskId)))h.workers.wake()
+   if(this.ctx.cluskitDb.runtime?.isManagedTask(taskId))h.workers.wake()
    else h.wakeFollowup(sessionId)
   }
   return r
@@ -412,6 +415,7 @@ export class OpsUiRemote extends TypertRemoteService{
   if('admissionState' in r){
    if(r.admissionState==='assigned'&&!r.duplicate)h.workers.wake()
   }else if(r.state==='queued')h.wakeFollowup(sessionId)
+  h.changeBus.emit({domains:['general'],sessionIds:[sessionId],taskIds:[id(q.taskId)]})
   return r
  }
  cardView(input:unknown){return (this.owner().cards??fail('ops_cards_unavailable')).view(input)}
@@ -476,7 +480,7 @@ export class OpsUiRemote extends TypertRemoteService{
   const h=this.owner(),q=fields(input,'sessionId','mode','confirmedFullAccess')
   if(!isPermissionMode(q.mode))return fail('invalid_permission_mode')
   const sid=id(q.sessionId),mode=q.mode as PermissionMode
-  const res=h.permission.set(sid,mode,{confirmedFullAccess:q.confirmedFullAccess===true})
+  const res=executeGeneralCommand(this.ctx,()=>h.permission.set(sid,mode,{confirmedFullAccess:q.confirmedFullAccess===true}),{sessionId:sid})
   h.workers?.syncSandbox?.(sid,mode)
   const live=this.ctx.agents?.get?.(SessionId(sid))
   if(live){try{setSandboxMode(live.session,mode==='read-only'?'read-only':'workspace-write')}catch{/* ignore if session is closed or sandbox unavailable */}}
@@ -489,7 +493,7 @@ export class OpsUiRemote extends TypertRemoteService{
  setSensingPolicy(input:unknown){
   const h=this.owner(),q=fields(input,'level')
   if(q.level!=='off'&&q.level!=='observe'&&q.level!=='auto_readonly')return fail('invalid_external_sensing_level')
-  return h.sensing.set(q.level as ExternalSensingLevel)
+  return executeGeneralCommand(this.ctx,()=>h.sensing.set(q.level as ExternalSensingLevel))
  }
  getAssistantPreferences(input:unknown){
   this.owner();fields(input)
@@ -648,11 +652,7 @@ export class OpsUiRemote extends TypertRemoteService{
   put('address',q.address??q.outband_ip);put('inband_ip',q.inband_ip);put('serial',q.serial);put('uuid',q.uuid)
   if(q.mac!==undefined||q.macs!==undefined)put('mac',q.mac??q.macs)
   put('cluster_scope',q.cluster_scope)
-  return this.ctx.cluskitDb.writeTx(tx=>{
-   assertAssistant(tx,id(q.sessionId))
-   const result=applyLedgerFieldPatchIn(tx,id(q.objectRef),patch,{reason:typeof q.reason==='string'&&q.reason.trim()?q.reason.trim().slice(0,500):'统一资源台账手工维护',source:'ledger_tab'})
-   return {...result,node:readLedgerFieldStateIn(tx,id(q.objectRef)).current}
-  })
+  return executeSaveLedgerFields(this.ctx,{sessionId:id(q.sessionId),objectRef:id(q.objectRef),patch,reason:typeof q.reason==='string'&&q.reason.trim()?q.reason.trim().slice(0,500):'统一资源台账手工维护',source:'ledger_tab'})
  }
  skillComparison(input:unknown){
   this.owner()
@@ -886,14 +886,14 @@ export class OpsUiRemote extends TypertRemoteService{
  retryTaskFlowNode(input:unknown){
   this.owner();const q=fields(input,'flowId','nodeKey','failedOnly')
   const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
-  const flow=flows.retryNode(id(q.flowId),id(q.nodeKey),{failedOnly:q.failedOnly===true})
+  const flow=executeGeneralCommand(this.ctx,()=>flows.retryNode(id(q.flowId),id(q.nodeKey),{failedOnly:q.failedOnly===true}))
   this.ctx.cluskitUi.workers.wake()
   return flow
  }
  approveTaskFlowNode(input:unknown){
   this.owner();const q=fields(input,'flowId','nodeKey','expectedRevision','approvalDigest')
   const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
-  const flow=flows.approveNode(id(q.flowId),id(q.nodeKey),{expectedRevision:revision(q.expectedRevision),approvalDigest:id(q.approvalDigest)})
+  const flow=executeGeneralCommand(this.ctx,()=>flows.approveNode(id(q.flowId),id(q.nodeKey),{expectedRevision:revision(q.expectedRevision),approvalDigest:id(q.approvalDigest)}))
   this.ctx.cluskitUi.workers.wake()
   return flow
  }
@@ -901,19 +901,19 @@ export class OpsUiRemote extends TypertRemoteService{
   this.owner();const q=fields(input,'flowId','nodeKey','excludedTargets')
   const flows=this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')
   const excludedTargets=Array.isArray(q.excludedTargets)?q.excludedTargets.map(id):undefined
-  return flows.excludeFailedAndContinue(id(q.flowId),id(q.nodeKey),{...(excludedTargets?{excludedTargets}:{})})
+  return executeGeneralCommand(this.ctx,()=>flows.excludeFailedAndContinue(id(q.flowId),id(q.nodeKey),{...(excludedTargets?{excludedTargets}:{})}))
  }
  pauseTaskFlow(input:unknown){
   this.owner();const q=fields(input,'flowId')
-  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).pauseFlow(id(q.flowId))
+  return executeGeneralCommand(this.ctx,()=>(this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).pauseFlow(id(q.flowId)))
  }
  resumeTaskFlow(input:unknown){
   this.owner();const q=fields(input,'flowId')
-  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).resumeFlow(id(q.flowId))
+  return executeGeneralCommand(this.ctx,()=>(this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).resumeFlow(id(q.flowId)))
  }
  cancelTaskFlow(input:unknown){
   this.owner();const q=fields(input,'flowId')
-  return (this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).cancelFlow(id(q.flowId))
+  return executeGeneralCommand(this.ctx,()=>(this.ctx.cluskitDb.taskFlows??fail('task_flow_unavailable')).cancelFlow(id(q.flowId)))
  }
  activeUserWorksCount(input:unknown){
   this.owner();const q=fields(input,'sessionId')
@@ -922,18 +922,23 @@ export class OpsUiRemote extends TypertRemoteService{
  acknowledgeWatchdog(input:unknown){
   this.owner();const q=fields(input,'sessionId','eventId')
   const sessionId=id(q.sessionId),eventId=id(q.eventId),now=Date.now()
-  return this.ctx.cluskitDb.writeTx(tx=>{
+  return executeGeneralCommand(this.ctx,()=>this.ctx.cluskitDb.writeTx(tx=>{
    assertAssistant(tx,sessionId)
    tx.prepare("UPDATE watchdog_events SET action_taken=CASE WHEN action_taken='alert_only' THEN 'acknowledged' ELSE action_taken END,resolved_at=? WHERE event_id=? AND resolved_at IS NULL").run(now,eventId)
    return {ok:true,eventId,resolvedAt:now}
-  })
+  }),{sessionId})
  }
- admitDiscoveryBatch(input:unknown){
+ async admitDiscoveryBatch(input:unknown){
   const host=this.owner()
   const q=fields(input,'sessionId','taskId','batchId','mode','requestKey')
   const sessionId=id(q.sessionId),taskId=id(q.taskId),batchId=id(q.batchId),mode=id(q.mode),requestKey=id(q.requestKey)
   if(mode!=='admit_ready'&&mode!=='defer')fail('invalid_ops_ui_request')
-  this.ctx.cluskitDb.readTx(tx=>{assertAssistant(tx,sessionId);assertNotQuarantined(tx);if(!tx.prepare('SELECT 1 FROM tasks WHERE id=? AND session_id=?').get(taskId,sessionId))fail('task_not_found')})
+  const generation=this.ctx.cluskitDb.readTx(tx=>{
+   assertAssistant(tx,sessionId)
+   assertNotQuarantined(tx)
+   if(!tx.prepare('SELECT 1 FROM tasks WHERE id=? AND session_id=?').get(taskId,sessionId))fail('task_not_found')
+   return Number(tx.prepare('SELECT recovery_generation FROM runtime_state WHERE singleton=1').get()?.recovery_generation??0)
+  })
   const ledger=this.ctx.cluskitLedger??fail('discovery_ledger_unavailable')
   const batch=ledger.identity.previewBatch(batchId)
   const candidateIds=batch.items
@@ -941,13 +946,20 @@ export class OpsUiRemote extends TypertRemoteService{
    .map(item=>item.candidateId)
   if(!candidateIds.length)fail('discovery_no_candidates')
   const reason=mode==='admit_ready'?'用户在任务详情就地确认纳管全部可直接设备':'用户在任务详情暂缓本批候选设备'
-  const res=mode==='admit_ready'
-   ?ledger.identity.admitBatch({batchId,previewDigest:batch.previewDigest,candidateIds,requestKey,reason})
-   :ledger.identity.deferBatch({batchId,previewDigest:batch.previewDigest,candidateIds,requestKey,reason})
-  this.ctx.cluskitDb.writeTx(tx=>{assertAssistant(tx,sessionId);reconcileGhostWaitingStateIn(tx,taskId)})
+  const out=await executeDiscoveryAdmitOrDefer(this.ctx,{
+   sessionId,
+   taskId,
+   batchId,
+   previewDigest:batch.previewDigest,
+   candidateIds,
+   mode:mode==='admit_ready'?'admit':'defer',
+   requestKey,
+   reason,
+   generation,
+  })
   host.cards?.rebuild(sessionId)
   void host.admission.project(sessionId).catch(()=>{})
-  return {ok:true,mode,count:candidateIds.length,result:res}
+  return {ok:true,mode,count:out.count,result:out.result,...(out.autoConfigCheck?{autoConfigCheck:out.autoConfigCheck}:{})}
  }
 }
 export async function apply(ctx:Context){

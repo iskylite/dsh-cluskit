@@ -89,9 +89,12 @@ describe('V3 decoupled business rules & UI closure',()=>{
   expect(cards).not.toContain('${fields.brief}\\n\\n\\x60\\x60\\x60action-card')
 
   const bizCards=read('packages/plugin-ops-ui/client/biz-cards.tsx')
+  const uiInv=read('packages/plugin-ops-ui/client/ui-invalidation.ts')
   const dockPages=read('packages/plugin-ops-ui/client/dock-pages.tsx')
   const ledger=read('packages/plugin-ops-ui/client/resource-ledger-tab.tsx')
-  expect(bizCards).toContain("new CustomEvent('cluskit-ui:dock-refresh'")
+  expect(uiInv).toContain("new CustomEvent(DOCK_REFRESH_EVENT")
+  expect(bizCards).toContain('emitUiInvalidation(')
+  expect(bizCards).toContain('subscribeUiInvalidation(')
   expect(dockPages).toContain("addEventListener('cluskit-ui:dock-refresh'")
   expect(ledger).toContain("addEventListener('cluskit-ui:dock-refresh'")
  })

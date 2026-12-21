@@ -5,6 +5,7 @@ import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {assistantOnly,type AssistantStore} from './model.ts'
 import {ActionTaskRequests,actionCancelRequest,actionTaskCas,actionPlanRevision,actionWorkMandates,actionBenchmarkReview,actionReviewCardRequest,actionWorkScopeText,actionReservationEvidence,actionTaskError,type ActionTaskCall,type ActionTaskMethod} from './action-task-model.ts'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import './biz-cards.css'
 
 const object=(value:ActionJson):Record<string,ActionJson>=>value!==null&&typeof value==='object'&&!Array.isArray(value)?value:{}
@@ -86,7 +87,7 @@ function ScopeForm({state,sessionId,taskId,form,requests,call,onClose,onSaved,on
 
 /** Business-specific owner actions only. Layout and controls remain the native
  * Harness primitives; approvals are offered through the native ActionCard. */
-export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{scopeRequested?:boolean;sessionId:string;taskId:string;store:AssistantStore;call:ActionTaskCall}){
+export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested,scopeHint,confirmationSource}:{scopeRequested?:boolean;scopeHint?:string;confirmationSource?:string;sessionId:string;taskId:string;store:AssistantStore;call:ActionTaskCall}){
  const scope=useSyncExternalStore(store.subscribe,store.snapshot,store.snapshot)
  const [state,setState]=useState<ActionAuthorityState|null>(null),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[form,setForm]=useState<Form|null>(null)
  const requests=useRef(new ActionTaskRequests()),locked=useRef(false),alive=useRef(true)
@@ -103,6 +104,7 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
   }
   void load();return ()=>{controller.abort();if(timer!==undefined)clearTimeout(timer)}
  },[sessionId,taskId,call,current,attempt])
+ useEffect(()=>subscribeUiInvalidation(()=>setAttempt(value=>value+1),{sessionId,taskId,domains:['general','benchmark','delivery','configuration','incident','all']}),[sessionId,taskId])
  if(!current)return null
  if(!state)return failed?<p role="status">动作记录暂时无法读取。<Button type="button" variant="ghost" size="sm" onClick={refresh}>重试</Button></p>:<p role="status">正在读取动作记录…</p>
  const disabled=busy||scope.phase!=='ready'||scope.data?.recovery.quarantined===true||failed
@@ -119,7 +121,7 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
   locked.current=true;setBusy(true);setMessage('')
   try{
    const receipt=await call(method,requests.current.prepare(intent,method,body))
-   if(alive.current){setMessage('已保存。');refresh()}
+   if(alive.current){setMessage('已保存。');emitUiInvalidation({domains:['general','benchmark','delivery'],sessionId,taskId});refresh()}
    if(after&&alive.current)try{await after(receipt)}catch{if(alive.current)setMessage('预演已保存，卡片尚未出示。可在原记录中再次出示。')}
   }catch(error){if(alive.current){setMessage(actionTaskError(error));refresh()}}
   finally{locked.current=false;if(alive.current)setBusy(false)}
@@ -145,7 +147,7 @@ export function ActionTaskPanel({sessionId,taskId,store,call,scopeRequested}:{sc
     {work?.scope?.actionKinds?.length?<>
      <p>{actionWorkScopeText(work.quote,benchmark)}</p><p>{(work.scope.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {work.scope.actionKinds.join('、')}</p>
      {work.revoked?<Tag tone="neutral">已撤销</Tag>:<Button type="button" size="sm" variant="ghost" disabled={disabled||terminal} onClick={()=>setForm({kind:'revoke',workMandateId:work.workMandateId})}>撤销授权范围</Button>}
-    </>:<p>{benchmark?'请从基准预演卡片确认本次范围。':'尚未确认设备动作范围。'}</p>}
+    </>:<p>{benchmark?(state.reviews.length>0?'请从基准预演卡片确认本次范围。':`${scopeHint?`目标范围：${scopeHint} · `:''}${confirmationSource??'已通过对话确认执行（V2 即席基准）'}`):'尚未确认设备动作范围。'}</p>}
     {workHistory.length>0&&<OpsDisclosure title="范围历史">{workHistory.map(item=><div key={item.workMandateId}><p>{actionWorkScopeText(item.quote,benchmark)}</p>{(item.scope?.actionKinds?.length??0)>0&&<p>{(item.scope?.objectRefs??[]).map(ref=>names.get(ref)??ref).join('、')} · {(item.scope?.actionKinds??[]).join('、')}</p>}{item.revoked&&<Tag tone="neutral">已撤销</Tag>}</div>)}</OpsDisclosure>}
     {!benchmark&&!terminal&&<footer><Button type="button" variant="outline" size="sm" disabled={disabled||terminal} onClick={()=>setForm({kind:'scope'})}>确认操作范围</Button></footer>}
    </div></section>}

@@ -4,6 +4,7 @@ import type {CluskitOps} from '@cluskit/plugin-cluskit-ops'
 import type {Ledger} from '@cluskit/plugin-cluster-ledger'
 import {discoveryHint} from './dock-discovery.ts'
 import {chartSnapshot} from './chart-projection.ts'
+import {extractV2BenchProjection} from './bench-parser.ts'
 import type {BenchmarkChartSnapshot} from './chart-contract.ts'
 import {assertAssistant} from './policy.ts'
 import type {AssetState,DockAsset,DockBenchProjection,DockBenchmark,DockConfigItem,DockCoverage,DockDeliveryProjection,DockDenominator,DockExecution,DockIncidentGraph,DockInspection,DockOperation,DockOriginal,DockOverview,DockPoll,DockPollInput,DockRawLogSource,DockReceipt,DockReceipts,DockRevision,DockStep,DockTarget,DockTopology} from './dock-contract.ts'
@@ -45,26 +46,83 @@ function scheduleSuffix(scope:unknown){
   return safe?' · '+safe:''
  }catch{return ''}
 }
+function formatDurationMs(ms:number):string{
+ if(!Number.isFinite(ms)||ms<=0)return '—'
+ if(ms<1000)return `${Math.round(ms)}ms`
+ if(ms<60_000)return `${(ms/1000).toFixed(ms<10_000?1:0)}s`
+ const min=Math.floor(ms/60_000),sec=Math.round((ms%60_000)/1000)
+ return sec?`${min}m${sec}s`:`${min}m`
+}
+function inferScopeLabel(tx:Tx,taskId:string,r:Row):string{
+ const raw=field(r.scope_label,80).trim()
+ if(raw&&raw!=='global')return raw
+ try{
+  const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(taskId,r.current_contract_revision??1)
+  if(typeof rev?.contract_json==='string'){
+   const c=JSON.parse(rev.contract_json) as {targets?:unknown;clusterScope?:unknown;business?:{targets?:unknown};requirements?:unknown}
+   const list=Array.isArray(c.targets)?c.targets:Array.isArray(c.business?.targets)?c.business.targets:[]
+   const clean=list.map(x=>typeof x==='string'?x.trim():'').filter(Boolean)
+   if(clean.length)return field(clean.slice(0,4).join(', ')+(clean.length>4?` 等 ${clean.length} 项`:''),80)
+   if(typeof c.clusterScope==='string'&&c.clusterScope.trim()&&c.clusterScope.trim()!=='global')return field(c.clusterScope.trim(),80)
+   const reqText=`${String(c.requirements??'')} ${String(r.title??'')}`
+   const nodesetMatch=reqText.match(/\bp\[[\d,-]+\]c\[[\d,-]+\]|\bp\d+c\d+(?:[\/,-]\d+)*(?:,\s*p\d+c\d+)*/i)
+   if(nodesetMatch)return field(nodesetMatch[0],80)
+  }
+ }catch{}
+ try{
+  const callRow=tx.prepare(`SELECT c.args_redacted_json,c.connection_name FROM mcp_connection_calls c
+   JOIN run_assignments a ON a.execution_session_id=c.session_id
+   WHERE a.task_id=? ORDER BY c.rowid DESC LIMIT 5`).all(taskId)
+  for(const cr of callRow){
+   if(typeof cr.args_redacted_json==='string'){
+    try{
+     const args=JSON.parse(cr.args_redacted_json) as Record<string,unknown>
+     const tgt=args.nodes??args.targets??args.target??args.hosts??args.host??args.nodelist
+     if(typeof tgt==='string'&&tgt.trim())return field(tgt.trim(),80)
+     if(Array.isArray(tgt)&&tgt.length){
+      const s=tgt.map(x=>typeof x==='string'?x.trim():'').filter(Boolean).slice(0,4).join(', ')
+      if(s)return field(s,80)
+     }
+    }catch{}
+   }
+  }
+  const conn=callRow.find(x=>typeof x.connection_name==='string'&&x.connection_name.trim())
+  if(conn)return field(String(conn.connection_name).trim(),80)
+ }catch{}
+ return '全局'
+}
 function executionOf(tx:Tx,taskId:string,r:Row):DockExecution|undefined{
- const run=tx.prepare('SELECT cause_kind,cause_ref FROM task_runs WHERE task_id=? ORDER BY created_at DESC,run_id DESC LIMIT 1').get(taskId)
- const kind=run?field(run.cause_kind):''
- let trigger:DockExecution['trigger']='unknown',triggerLabel='未知来源',scheduleRevision:number|undefined
- if(kind==='admission'){trigger='user';triggerLabel='对话委托'}
- else if(kind==='task_input'){trigger='user';triggerLabel='对话补充'}
- else if(kind==='revision'){trigger='user';triggerLabel='任务修订'}
- else if(kind==='pending_inputs'){trigger='user';triggerLabel='待处理输入'}
- else if(kind==='source_input'){
-  const d=tx.prepare('SELECT p.kind,p.scope_json FROM source_deliveries d JOIN source_ports p ON p.source_id=d.source_id WHERE d.delivery_id=?').get(field(run?.cause_ref))
-  if(d&&field(d.kind)==='schedule'){
-   trigger='schedule';triggerLabel='定时触发'+scheduleSuffix(d.scope_json)
-   const v=tx.prepare('SELECT revision FROM assistant_schedule_versions WHERE task_id=? ORDER BY revision DESC LIMIT 1').get(taskId)
-   scheduleRevision=v?number(v.revision):undefined
-  }else if(d){trigger='external';triggerLabel='外部来源'}
+ const runs=tx.prepare('SELECT cause_kind,cause_ref FROM task_runs WHERE task_id=? ORDER BY created_at DESC,run_id DESC LIMIT 12').all(taskId)
+ const resolveTrigger=(row:Row|undefined):{trigger:DockExecution['trigger'];triggerLabel:string;scheduleRevision?:number}=>{
+  const kind=row?field(row.cause_kind):''
+  if(kind==='admission')return {trigger:'user',triggerLabel:'对话委托'}
+  if(kind==='task_input')return {trigger:'user',triggerLabel:'对话补充'}
+  if(kind==='revision')return {trigger:'user',triggerLabel:'任务修订'}
+  if(kind==='pending_inputs')return {trigger:'user',triggerLabel:'待处理输入'}
+  if(kind==='source_input'){
+   const d=tx.prepare('SELECT p.kind,p.scope_json FROM source_deliveries d JOIN source_ports p ON p.source_id=d.source_id WHERE d.delivery_id=?').get(field(row?.cause_ref))
+   if(d&&field(d.kind)==='schedule'){
+    const v=tx.prepare('SELECT revision FROM assistant_schedule_versions WHERE task_id=? ORDER BY revision DESC LIMIT 1').get(taskId)
+    return {trigger:'schedule',triggerLabel:'定时触发'+scheduleSuffix(d.scope_json),...(v?{scheduleRevision:number(v.revision)}:{})}
+   }
+   if(d)return {trigger:'external',triggerLabel:'外部来源'}
+  }
+  return {trigger:'unknown',triggerLabel:'未知来源'}
  }
- if(trigger==='unknown'&&!run)return undefined
- const scope=field(r.scope_label,80)
- return {trigger,triggerLabel,basisLabel:trigger==='schedule'&&scheduleRevision?`定时计划 · 第 ${scheduleRevision} 版`:`任务约定 · 第 ${number(r.revision)} 版`,
-  scopeLabel:scope==='global'?'全局':scope}
+ let resolved=resolveTrigger(runs[0])
+ if(resolved.trigger==='unknown'&&runs.length>1){
+  for(const prev of [...runs].reverse()){
+   const candidate=resolveTrigger(prev)
+   if(candidate.trigger!=='unknown'){resolved=candidate;break}
+  }
+ }
+ if(resolved.trigger==='unknown'&&r.session_id){
+  // V2 tasks owned by an assistant session originate from user conversation or follow-up turns.
+  resolved={trigger:'user',triggerLabel:'对话委托'}
+ }
+ const {trigger,triggerLabel,scheduleRevision}=resolved
+ const scopeLabel=inferScopeLabel(tx,taskId,r)
+ return {trigger,triggerLabel,basisLabel:trigger==='schedule'&&scheduleRevision?`定时计划 · 第 ${scheduleRevision} 版`:`任务约定 · 第 ${number(r.revision)} 版`,scopeLabel}
 }
 type NhcHealth='healthy'|'unhealthy'|'unknown'
 const nhcStatus:Record<NhcHealth,string>={healthy:'已核实',unhealthy:'未通过',unknown:'结果未知'}
@@ -263,30 +321,32 @@ export class DockDataService{
    })()
    const execution=executionOf(tx,q.taskId,r)
    const dispatchedPrompt=(()=>{
-    const rev=tx.prepare('SELECT contract_json FROM task_revisions WHERE task_id=? AND revision=?').get(q.taskId,r.current_contract_revision!)
-    const latestRun=tx.prepare('SELECT stage,purpose,model_ref FROM task_runs WHERE task_id=? ORDER BY created_at DESC LIMIT 1').get(q.taskId)
-    const policy=tx.prepare('SELECT mode FROM model_routing_policies WHERE is_active_assistant=1 LIMIT 1').get()
-    const lines:string[]=[]
-    let parsed:Record<string,unknown>={}
-    if(typeof rev?.contract_json==='string'){try{parsed=JSON.parse(rev.contract_json) as Record<string,unknown>}catch{}}
-    const biz=(parsed.business&&typeof parsed.business==='object'?parsed.business:{}) as Record<string,unknown>
-    const meta=[
-     `domain=${String(biz.domain??r.task_kind)}`,
-     ...(biz.intent?[`intent=${String(biz.intent)}`]:[]),
-     ...(biz.workMode?[`workMode=${String(biz.workMode)}`]:[]),
-     ...(policy?.mode?[`policy=${String(policy.mode)}`]:[]),
-     ...(latestRun?.stage?[`stage=${String(latestRun.stage)}`]:[]),
-     ...(latestRun?.purpose?[`purpose=${String(latestRun.purpose)}`]:[]),
-     ...(latestRun?.model_ref?[`model=${String(latestRun.model_ref)}`]:[]),
-    ]
-    lines.push(meta.join(' · '))
-    if(Array.isArray(parsed.targets)&&parsed.targets.length){
-     const ts=parsed.targets.map(String)
-     lines.push(`targets=${ts.length>12?ts.slice(0,12).join(',')+'… (共 '+ts.length+' 台)':ts.join(',')}`)
-    }
-    const reqText=typeof parsed.requirements==='string'?parsed.requirements:String(r.requirements??r.title??'')
-    if(reqText)lines.push(`requirements="${reqText.slice(0,320)}"`)
-    return lines.join('\n')
+    try{
+     const snap=tx.prepare('SELECT system_prompt, runtime_context, user_prompt FROM run_prompt_snapshots WHERE task_id=? ORDER BY created_at DESC LIMIT 1').get(q.taskId)
+     if(snap){
+      const sections:string[]=[]
+      const sys=typeof snap.system_prompt==='string'?snap.system_prompt:''
+      const ctx=typeof snap.runtime_context==='string'?snap.runtime_context:''
+      const usr=typeof snap.user_prompt==='string'?snap.user_prompt:''
+      if(sys)sections.push(`=== System Prompt ===\n${sys}`)
+      if(ctx)sections.push(`=== Runtime Context ===\n${ctx}`)
+      if(usr)sections.push(`=== User Prompt ===\n${usr}`)
+      if(sections.length)return sections.join('\n\n')
+     }
+    }catch{/* run_prompt_snapshots may be absent in older test fixtures */}
+    try{
+     const rows=tx.prepare(`SELECT d.content
+      FROM run_deliveries d
+      WHERE d.assignment_id = (
+       SELECT assignment_id FROM run_assignments WHERE task_id = ? ORDER BY claimed_at DESC, rowid DESC LIMIT 1
+      )
+      ORDER BY d.rowid ASC`).all(q.taskId)
+     if(rows.length){
+      const texts=rows.map(row=>String(row.content??'')).filter(Boolean)
+      if(texts.length)return texts.join('\n\n')
+     }
+    }catch{/* run_deliveries fallback unavailable */}
+    return undefined
    })()
    const discoveryCandidates=(()=>{
     if(r.task_kind!=='discovery'&&r.task_kind!=='general')return undefined
@@ -352,19 +412,10 @@ export class DockDataService{
     const titleStr=`${String(r.title??'')} ${userPrompt}`
     const isBench=r.task_kind==='benchmark'||Boolean(run)||/\b(hpl|stream|gemm|rccl|hsl|osu|ibperf|rocm|runc|deepep)\b/i.test(titleStr)
     if(!isBench)return undefined
-    const mode:DockBenchProjection['mode']=/rccl/i.test(titleStr)?'rccl':/(hsl|osu|ibperf|rocm)/i.test(titleStr)?'network':/(runc|deepep)/i.test(titleStr)?'runc':'compute'
     const hasBaseline=Boolean(run?.profileId)
-    const rawLogs:DockRawLogSource[]=[]
-    const streamOps:NonNullable<DockBenchProjection['streamOps']>=[]
-    const gemmRows:NonNullable<DockBenchProjection['gemmRows']>=[]
-    const rcclSweep:NonNullable<DockBenchProjection['rcclSweep']>=[]
-    const hslMatrices:NonNullable<DockBenchProjection['hslMatrices']>=[]
-    const rocmMatrices:NonNullable<DockBenchProjection['rocmMatrices']>=[]
-    const deepEpRows:NonNullable<DockBenchProjection['deepEpRows']>=[]
-    const osuPt2Pt:NonNullable<DockBenchProjection['osuPt2Pt']>=[]
-    const ibPerf:NonNullable<DockBenchProjection['ibPerf']>=[]
-    let routingTier:DockBenchProjection['routingTier']='L1'
-    let hplSingle:DockBenchProjection['hplSingle']|undefined
+    const v2=extractV2BenchProjection(tx,q.taskId,titleStr,Boolean(run))
+    const streamOps=[...v2.streamOps]
+    const gemmRows=[...v2.gemmRows]
     try{
      const resRows=tx.prepare('SELECT result_id,metrics_json,applicability FROM benchmark_results WHERE operation_id IN (SELECT operation_id FROM ops_operations WHERE task_id=?) LIMIT 32').all(q.taskId)
      for(const rr of resRows){
@@ -384,102 +435,91 @@ export class DockDataService{
        }
       }
      }
-     const runIds=tx.prepare('SELECT execution_session_id FROM run_assignments WHERE task_id=? ORDER BY claimed_at DESC LIMIT 4').all(q.taskId).map(x=>String(x.execution_session_id)).filter(Boolean)
-     if(runIds.length){
-      const ph=runIds.map(()=>'?').join(',')
-      const calls=tx.prepare(`SELECT call_id,tool_name,preview_text,archive_rel_path,truncated,status FROM mcp_connection_calls WHERE session_id IN (${ph}) ORDER BY rowid DESC LIMIT 16`).all(...runIds)
-      for(const c of calls){
-       const tn=String(c.tool_name??'')
-       if(/skill_/i.test(tn))routingTier='L2'
-       const sum=typeof c.preview_text==='string'?c.preview_text:''
-       if(sum&&(/bench|stream|rccl|hsl|osu|rocm|runc|hpl|gemm|hy-smi/i.test(tn)||sum.length>20)){
-        rawLogs.push({id:String(c.call_id),label:`${tn||'call'} (${String(c.status??'ok')})`,content:sum.slice(0,4000)})
-       }
-       const callOk=String(c.status??'ok')!=='failed'&&String(c.status??'ok')!=='error'
-       // Best-effort extraction of STREAM / GEMM / HPL / RCCL / OSU / IBPerf / HSL structured JSON from result summaries
-       if(sum.trim().startsWith('{')||sum.trim().startsWith('[')){
-        try{
-         const j=JSON.parse(sum) as Record<string,unknown>
-         const details=(j.Details&&typeof j.Details==='object'?j.Details:j) as Record<string,unknown>
-         if(Array.isArray(details.DeviceHeaders)&&Array.isArray(details.BidirectionalMatrix)){
-          const headers=details.DeviceHeaders.map(String)
-          const values=(details.BidirectionalMatrix as unknown[]).map(row=>Array.isArray(row)?row.map(Number):[])
-          if(headers.length&&values.length)hslMatrices.push({id:`hsl-bi-${String(c.call_id)}`,label:'HSL 双向带宽 (Bi)',headers,values,unit:'GB/s',direction:'bi'})
-         }
-         if(Array.isArray(details.DeviceHeaders)&&Array.isArray(details.UnidirectionalMatrix)){
-          const headers=details.DeviceHeaders.map(String)
-          const values=(details.UnidirectionalMatrix as unknown[]).map(row=>Array.isArray(row)?row.map(Number):[])
-          if(headers.length&&values.length)hslMatrices.push({id:`hsl-uni-${String(c.call_id)}`,label:'HSL 单向带宽 (Uni)',headers,values,unit:'GB/s',direction:'fwd'})
-         }
-         for(const [k,v] of Object.entries(details)){
-          const mOp=k.match(/^(copy|scale|add|triad|fill)(?:_?(?:bw|bandwidth|gbps|mbs|rate))?$/i)
-          if(mOp){
-           const n=typeof v==='number'?v:(v&&typeof v==='object'&&typeof (v as {value?:unknown}).value==='number'?(v as {value:number}).value:Number(v))
-           const op=(mOp[1]![0]!.toUpperCase()+mOp[1]!.slice(1).toLowerCase()) as 'Copy'|'Scale'|'Add'|'Triad'|'Fill'
-           if(Number.isFinite(n)&&!streamOps.some(s=>s.operator===op))streamOps.push({operator:op,bwGBs:/mbs/i.test(k)?n/1000:n,passed:callOk})
-          }
-          const mGemm=k.match(/^(fp64|fp32|tf32|fp16|bf16|fp8|int8)(?:_?tflops?)?$/i)
-          if(mGemm){
-           const n=typeof v==='number'?v:Number(v)
-           const precision=mGemm[1]!.toUpperCase() as 'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8'
-           if(Number.isFinite(n)&&!gemmRows.some(g=>g.precision===precision))gemmRows.push({precision,tflops:n,passed:callOk})
-          }
-         }
-         if(Array.isArray(details.results)){
-          for(const item of details.results as unknown[]){
-           if(!item||typeof item!=='object')continue
-           const row=item as Record<string,unknown>
-           if(typeof row.size!=='undefined'&&(typeof row.bus_bw==='number'||typeof row.busBw==='number')){
-            const alg=Number(row.alg_bw??row.algBw??0),bus=Number(row.bus_bw??row.busBw??0)
-            if(Number.isFinite(bus))rcclSweep.push({size:String(row.size),algBw:Number.isFinite(alg)?alg:0,busBw:bus,...(Number.isFinite(Number(row.time_us??row.timeUs))?{timeUs:Number(row.time_us??row.timeUs)}:{})})
-           }else if(typeof row.size!=='undefined'&&(typeof row.latency_us==='number'||typeof row.latencyUs==='number'||typeof row.bw_mbs==='number'||typeof row.bwMBs==='number')){
-            osuPt2Pt.push({test:String(row.test??tn??'osu'),size:String(row.size),...(Number.isFinite(Number(row.latency_us??row.latencyUs))?{latencyUs:Number(row.latency_us??row.latencyUs)}:{}),...(Number.isFinite(Number(row.bw_mbs??row.bwMBs))?{bwMBs:Number(row.bw_mbs??row.bwMBs)}:{})})
-           }else if(typeof row.bw_gb==='number'||typeof row.bwGb==='number'){
-            const bwGb=Number(row.bw_gb??row.bwGb)
-            if(Number.isFinite(bwGb))ibPerf.push({tool:String(row.tool??tn??'ibperf'),pair:String(row.pair??target?.name??'—'),bwGb,status:callOk?'ok':'warn'})
-           }
-          }
-         }
-         const hplVal=Number(details.gflops??details.Gflops??details.finalGflops??NaN)
-         if(Number.isFinite(hplVal)&&hplVal>0&&!hplSingle&&/hpl/i.test(tn+titleStr)){
-          hplSingle={finalGflops:hplVal,unit:String(details.unit??'Gflop/s'),rounds:[{round:1,node:target?.name??'node',gflops:hplVal,residualText:String(details.residual??'—'),passed:callOk}]}
-         }
-        }catch{}
-       }
-       // Plain-text fallback for STREAM / HPL summary lines
-       if(sum&&!streamOps.length&&/stream/i.test(tn+titleStr+sum)){
-        for(const op of ['Copy','Scale','Add','Triad','Fill'] as const){
-         const m=sum.match(new RegExp(`\\b${op}\\b\\s*[:=]?\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(GB\\/s|MB\\/s)?`,'i'))
-         if(m){
-          const val=Number(m[1])
-          if(Number.isFinite(val))streamOps.push({operator:op,bwGBs:/mb\/s/i.test(m[2]??'')?val/1000:val,passed:callOk})
-         }
-        }
-       }
-      }
-     }
     }catch{}
-    return {mode,hasBaseline,routingTier,
-     ...(hplSingle?{hplSingle}:{}),
+    const requestedMetrics=[...new Set([...v2.requestedMetrics,...(streamOps.length?['stream']:[]),...(gemmRows.length?['gemm']:[])])]
+    return {mode:v2.mode,hasBaseline,routingTier:v2.routingTier,
+     ...(requestedMetrics.length?{requestedMetrics}:{}),
+     ...(v2.hplSingle?{hplSingle:v2.hplSingle}:{}),
+     ...(v2.streamCards.length?{streamCards:v2.streamCards}:{}),
      ...(streamOps.length?{streamOps}:{}),
      ...(gemmRows.length?{gemmRows}:{}),
-     ...(rcclSweep.length?{rcclSweep}:{}),
-     ...(hslMatrices.length?{hslMatrices}:{}),
-     ...(rocmMatrices.length?{rocmMatrices}:{}),
-     ...(deepEpRows.length?{deepEpRows}:{}),
-     ...(osuPt2Pt.length?{osuPt2Pt}:{}),
-     ...(ibPerf.length?{ibPerf}:{}),
-     rawLogs,
+     ...(v2.rcclSweep.length?{rcclSweep:v2.rcclSweep}:{}),
+     ...(v2.hslMatrices.length?{hslMatrices:v2.hslMatrices}:{}),
+     ...(v2.rocmMatrices.length?{rocmMatrices:v2.rocmMatrices}:{}),
+     ...(v2.deepEpRows.length?{deepEpRows:v2.deepEpRows}:{}),
+     ...(v2.osuPt2Pt.length?{osuPt2Pt:v2.osuPt2Pt}:{}),
+     ...(v2.osuColl.length?{osuColl:v2.osuColl}:{}),
+     ...(v2.ibPerf.length?{ibPerf:v2.ibPerf}:{}),
+     ...(v2.otherCases.length?{otherCases:v2.otherCases}:{}),
+     rawLogs:v2.rawLogs,
     }
    })()
    const incidentGraph=(():DockIncidentGraph|undefined=>{
-    if(!incident)return undefined
-    return {
-     totalDuration:incident.steps.length?`${incident.steps.length} 阶段`:'—',
-     steps:incident.steps.map(s=>({step:`S${s.number}`,label:s.note||`阶段 ${s.number}`,duration:'—',status:s.status==='completed'?'done':s.status==='active'||s.status==='running'?'active':s.status==='failed'?'failed':'pending'})),
-     causalChain:[{id:'symptom',label:String(r.title??'故障现象'),kind:'symptom',...(incident.steps[0]?.note?{detail:incident.steps[0].note}:{})}],
-     locks:[],
+    if(incident){
+     return {
+      totalDuration:incident.steps.length?`${incident.steps.length} 阶段`:'—',
+      steps:incident.steps.map(s=>({step:`S${s.number}`,label:s.note||`阶段 ${s.number}`,duration:'—',status:s.status==='completed'?'done':s.status==='active'||s.status==='running'?'active':s.status==='failed'?'failed':'pending'})),
+      causalChain:[{id:'symptom',label:String(r.title??'故障现象'),kind:'symptom',...(incident.steps[0]?.note?{detail:incident.steps[0].note}:{})}],
+      locks:[],
+     }
     }
+    const isIncidentOrTroubleshoot=r.task_kind==='incident'||/排查|故障|异常|空闲|诊断|check|health|hy-smi|hang|xid|error|fault/i.test(`${String(r.title??'')} ${userPrompt}`)
+    if(!isIncidentOrTroubleshoot)return undefined
+    try{
+     const runs=tx.prepare('SELECT run_id,state,stage,created_at,updated_at FROM task_runs WHERE task_id=? ORDER BY created_at ASC,run_id ASC LIMIT 12').all(q.taskId)
+     const calls=tx.prepare(`SELECT c.call_id,c.tool_name,c.public_name,c.status,c.duration_ms,c.preview_text,c.args_redacted_json
+      FROM mcp_connection_calls c JOIN run_assignments a ON a.execution_session_id=c.session_id
+      WHERE a.task_id=? ORDER BY c.rowid ASC LIMIT 12`).all(q.taskId)
+     const reports=tx.prepare(`SELECT rr.kind,json_extract(rr.body_json,'$.summary') AS summary,rr.stored_at
+      FROM run_results rr JOIN run_assignments a ON a.assignment_id=rr.assignment_id
+      WHERE a.task_id=? ORDER BY rr.stored_at DESC LIMIT 3`).all(q.taskId)
+     if(!runs.length&&!calls.length&&!reports.length)return undefined
+     const steps:DockIncidentGraph['steps']=[]
+     if(calls.length){
+      calls.forEach((c,idx)=>{
+       const st=String(c.status??'').toLowerCase()
+       const status:'done'|'active'|'pending'|'failed'=st==='ok'||st==='succeeded'||st==='completed'?'done':st==='failed'||st==='error'?'failed':'active'
+       const toolLabel=field(c.public_name||c.tool_name||'工具调用',60)
+       let argHint=''
+       if(typeof c.args_redacted_json==='string'){
+        try{
+         const a=JSON.parse(c.args_redacted_json) as Record<string,unknown>
+         const cmd=typeof a.cmd==='string'?a.cmd:typeof a.command==='string'?a.command:''
+         const nodes=typeof a.nodes==='string'?a.nodes:typeof a.targets==='string'?a.targets:''
+         argHint=[nodes,cmd].filter(Boolean).join(' · ').slice(0,48)
+        }catch{}
+       }
+       steps.push({step:`S${idx+1}`,label:argHint?`${toolLabel} (${argHint})`:toolLabel,duration:formatDurationMs(Number(c.duration_ms??0)),status})
+      })
+     }else{
+      runs.forEach((runRow,idx)=>{
+       const st=String(runRow.state??'').toLowerCase()
+       const status:'done'|'active'|'pending'|'failed'=st==='completed'?'done':st==='failed'||st==='cancelled'?'failed':st==='running'||st==='result_pending'?'active':'pending'
+       steps.push({step:`S${idx+1}`,label:`执行阶段 · ${field(runRow.stage||'initial',32)}`,duration:formatDurationMs(number(runRow.updated_at)-number(runRow.created_at)),status})
+      })
+     }
+     const causalChain:DockIncidentGraph['causalChain']=[{id:'symptom',label:field(r.title||'排查目标',80),kind:'symptom'}]
+     if(calls.length){
+      const lastCall=calls.at(-1)!
+      const excerpt=incidentNote(lastCall.preview_text)
+      causalChain.push({id:'evidence',label:`已执行 ${calls.length} 次只读/诊断调用`,kind:'intermediate',...(excerpt?{detail:excerpt.slice(0,160)}:{})})
+     }
+     if(reports.length&&typeof reports[0]?.summary==='string'&&reports[0].summary.trim()){
+      causalChain.push({id:'conclusion',label:'排查结论',kind:'root',detail:field(reports[0].summary,220)})
+     }
+     const holds=tx.prepare(`SELECT h.hold_id,h.object_ref,h.holder_kind,h.holder_ref FROM physical_holds h
+      JOIN ops_hold_members m ON m.hold_id=h.hold_id JOIN ops_operations o ON o.operation_id=m.operation_id
+      WHERE o.task_id=? AND h.released_at IS NULL LIMIT 10`).all(q.taskId)
+     const locks:DockIncidentGraph['locks']=holds.map(h=>({id:field(h.hold_id),target:field(h.object_ref),holder:field(`${String(h.holder_kind??'')}:${String(h.holder_ref??'')}`,60),active:true}))
+     const firstAt=runs.length?Math.min(...runs.map(x=>number(x.created_at)).filter(x=>x>0)):0
+     const lastAt=Math.max(
+      ...runs.map(x=>number(x.updated_at)),
+      ...reports.map(x=>number(x.stored_at)),
+      firstAt,
+     )
+     const totalDur=firstAt>0&&lastAt>firstAt?formatDurationMs(lastAt-firstAt):`${steps.length} 步`
+     return {totalDuration:totalDur,steps,causalChain,locks}
+    }catch{return undefined}
    })()
    const deliveryData=(():DockDeliveryProjection|undefined=>{
     if(!delivery)return undefined

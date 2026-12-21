@@ -197,14 +197,21 @@ export function gcArchivedReceipts(
 export interface CompiledValidator {(v:unknown):boolean;lastError?:string|undefined}
 const compiled=new Map<string,CompiledValidator>()
 function formatAjvError(err:{keyword?:string;instancePath?:string;message?:string;params?:Record<string,unknown>}){
- const path=err.instancePath?'arguments'+err.instancePath.replace(/\//g,'.'):'arguments'
+ const path=err.instancePath?err.instancePath.replace(/^\//,'').replace(/\//g,'.'):''
  if(err.keyword==='additionalProperties'&&typeof err.params?.additionalProperty==='string'){
-  return `未知参数: ${path}.${err.params.additionalProperty}`
+  const prop=err.params.additionalProperty
+  return `未知参数: ${path?`${path}.${prop}`:prop}`
  }
  if(err.keyword==='required'&&typeof err.params?.missingProperty==='string'){
-  return `缺少必填参数: ${path}.${err.params.missingProperty}`
+  const prop=err.params.missingProperty
+  return `缺少必填参数: ${path?`${path}.${prop}`:prop}`
  }
- return `${path}: ${err.message??'invalid value'}`
+ return `${path||'input'}: ${err.message??'invalid value'}`
+}
+function formatAjvErrors(errors:unknown):string{
+ const list=Array.isArray(errors)?errors:[]
+ if(!list.length)return 'invalid value'
+ return [...new Set(list.map(e=>formatAjvError(e as {keyword?:string;instancePath?:string;message?:string;params?:Record<string,unknown>})))].join('; ')
 }
 export function compile(schema:unknown):CompiledValidator{
  if(!object(schema))return fail('invalid_schema')
@@ -225,10 +232,7 @@ export function compile(schema:unknown):CompiledValidator{
  const provider=new AjvJsonSchemaValidator({
   compile:(s:unknown)=>engine.compile(s as object) as (value:unknown)=>boolean,
   getSchema:k=>engine.getSchema(k) as ((value:unknown)=>boolean)|undefined,
-  errorsText:(errors)=>{
-   const list=Array.isArray(errors)?errors:[]
-   return list.length?list.map(e=>formatAjvError(e as {keyword?:string;instancePath?:string;message?:string;params?:Record<string,unknown>})).join('; '):'invalid value'
-  },
+  errorsText:(errors)=>formatAjvErrors(errors),
  })
  const validate=provider.getValidator(schema)
  const checkValue:CompiledValidator=(v:unknown)=>{
@@ -236,7 +240,7 @@ export function compile(schema:unknown):CompiledValidator{
   if(res.valid){delete checkValue.lastError;return true}
   const directOk=validateFn(v)
   if(!directOk&&Array.isArray(validateFn.errors)&&validateFn.errors.length){
-   checkValue.lastError=validateFn.errors.map(e=>formatAjvError(e as {keyword?:string;instancePath?:string;message?:string;params?:Record<string,unknown>})).join('; ')
+   checkValue.lastError=formatAjvErrors(validateFn.errors)
   }else{
    checkValue.lastError=res.errorMessage??'invalid value'
   }

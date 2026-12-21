@@ -297,6 +297,9 @@
   background: transparent;
   padding: 0;
 }
+.ck-td-prompt-block.is-worker .ck-td-pre {
+  max-height: 320px;
+}
 .ck-td-prompt-block strong {
   display: block;
   font-size: 11px;

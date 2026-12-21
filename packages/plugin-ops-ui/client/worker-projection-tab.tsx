@@ -13,6 +13,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {TaskDisplayState,TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {DockBase,DockKind} from './dock-pages.tsx'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import {DshSelect} from './dsh-select.tsx'
 import {OpsDisclosure} from './ops-content-controls.tsx'
 import {OpsMarkdown} from './ops-markdown.tsx'
@@ -297,6 +298,10 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
   if(activeTaskId)void loadProjection(activeTaskId)
   else setProjection(null)
  },[activeTaskId,loadProjection])
+ useEffect(()=>subscribeUiInvalidation(()=>{
+  if(activeTaskId)void loadProjection(activeTaskId)
+  else void loadSessionFlows()
+ },{sessionId:b.target.sessionId,domains:['general','benchmark','discovery','configuration','delivery','incident','all']}),[activeTaskId,b.target.sessionId,loadProjection,loadSessionFlows])
 
  const decideApproval=async(approval:WorkerProjectionApproval,decision:'approve'|'reject')=>{
   if(!projection?.task||busy||b.quarantined)return
@@ -340,6 +345,7 @@ export function DockWorkerProjectionPage({b}:WorkerProjectionTabProps){
     ...(decision==='approve'?{confirmationPhase:1}:{}),
    },b.signal)
    setNotice(decision==='approve'?'已批准执行该操作，主对话与投影已同步。':'已拒绝该操作。')
+   emitUiInvalidation({domains:['general','benchmark','delivery','configuration','incident'],sessionId:b.target.sessionId,taskId})
    if(activeTaskId)await loadProjection(activeTaskId)
   }catch(e){
    setNotice(e instanceof Error?e.message:'审批操作未能提交，请在主对话或任务详情重试。')

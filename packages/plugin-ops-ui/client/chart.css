@@ -6,7 +6,10 @@
 .cluskit-chart { container-type:inline-size; box-sizing:border-box; min-width:0; max-width:min(100%, 820px); margin:.7rem 0; padding:0 16px 12px; border:0.5px solid var(--line); border-radius:var(--dsw-radius-md); background:var(--surface); color:var(--ink); }
 .cluskit-chart-header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; padding:7px 16px; margin:0 -16px 8px; min-height:47px; border-bottom:1px solid var(--line); font-size:.95rem; font-weight:600; overflow-wrap:anywhere; }
 .cluskit-chart-header > span:first-child { min-width:0; }
-.cluskit-chart-header-actions { display:inline-flex; align-items:center; flex-wrap:wrap; min-width:0; max-width:100%; gap:8px; margin-inline-start:auto; font-size:.8rem; font-weight:400; }
+.cluskit-chart-header-actions { display:inline-flex; align-items:center; flex-wrap:nowrap; min-width:0; max-width:100%; gap:8px; margin-inline-start:auto; font-size:.8rem; font-weight:400; }
+.cluskit-chart-unit-select,
+.cluskit-chart-unit-select .cluskit-dsh-select-trigger { inline-size:auto; width:auto; flex:none; }
+@container (max-width: 360px) { .cluskit-chart-header-actions { flex-wrap:wrap; } }
 .cluskit-chart-axis-summary { margin-inline-end:auto; }
 .cluskit-chart-tools,.cluskit-chart-page,.cluskit-chart-legend { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .8rem; margin:.35rem 0; font-size:.8rem; color:var(--muted); }
 .cluskit-chart-tools,.cluskit-chart-page { justify-content:space-between; }
@@ -16,9 +19,9 @@
 .cluskit-chart-scroll { max-width:100%; overflow:auto; margin:.45rem 0; }
 .cluskit-chart-scroll table:not(.ck-ot-table) { border-collapse:separate; border-spacing:2px; width:100%; font-size:.8rem; font-variant-numeric:tabular-nums; }
 .cluskit-chart-scroll .ck-ot-table { font-size:.8rem; font-variant-numeric:tabular-nums; }
-.cluskit-chart-scroll th,.cluskit-chart-scroll td { text-align:end; padding:.3rem; }
-.cluskit-chart-scroll th { color:var(--muted); font-weight:500; }
-.cluskit-chart-scroll th:first-child { text-align:start; }
+.cluskit-chart-scroll th,.cluskit-chart-scroll td { text-align:start; padding:.35rem .5rem; }
+.cluskit-chart-scroll th { color:var(--muted); font-weight:500; white-space:nowrap; }
+.cluskit-chart-matrix th,.cluskit-chart-matrix td { text-align:center; }
 .cluskit-chart-matrix table { border-spacing:6px; }
 .cluskit-chart-matrix td { padding:0; }
 .cluskit-chart-matrix button { min-width:3.5rem; width:100%; min-height:2.2rem; border:1px solid transparent; border-radius:6px; font:inherit; font-weight:550; color:var(--ink); background:transparent; }
@@ -67,8 +70,8 @@
 .cluskit-chart-keypoints-head h3 { margin:0; font-size:.88rem; font-weight:600; }
 .cluskit-chart-baseline-label { color:#15803D; font-size:.78rem; font-weight:600; }
 .cluskit-chart-baseline-note { margin:.35rem 0 0; color:var(--muted); font-size:.78rem; }
-.cluskit-chart-detail-table table { min-width:340px; }
-.cluskit-chart-detail-table td.cluskit-chart-verdict { text-align:start; font-weight:600; white-space:nowrap; }
+.cluskit-chart-detail-table .ck-ot-table { width:100%; min-width:100%; }
+.cluskit-chart-detail-table td.cluskit-chart-verdict { text-align:start; font-weight:600; white-space:nowrap; width:1%; }
 .cluskit-chart-verdict--pass { color:#15803D; }
 .cluskit-chart-verdict--fail { color:var(--dsw-alias-state-error-primary, #dc2626); }
 .cluskit-chart-verdict--muted { color:var(--muted); font-weight:500; }

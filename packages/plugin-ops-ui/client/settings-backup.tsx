@@ -337,9 +337,9 @@ export function BackupSettings({ call, onReleased, onReview }: Props) {
       {snapshots.length > 0 && <OpsDataTable
         columns={[
           { key: 'name', header: '快照文件', mono: true, render: s => s.name },
-          { key: 'size', header: '大小', mono: true, render: s => formatBytes(s.sizeBytes) },
-          { key: 'check', header: '校验', align: 'center', render: () => '✓' },
-          { key: 'actions', header: '操作', align: 'right', render: s => (
+          { key: 'size', header: '大小', mono: true, fit: true, render: s => formatBytes(s.sizeBytes) },
+          { key: 'check', header: '校验', align: 'center', fit: true, render: () => '✓' },
+          { key: 'actions', header: '操作', align: 'right', fit: true, render: s => (
             <div className="cluskit-backup-snap-actions">
               <Button size="sm" variant="ghost" onClick={() => window.location.assign(`/cluskit/backup/export?snapshot=${encodeURIComponent(s.name)}`)}>下载</Button>
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => void handleDeleteSnapshot(s.name)}>删除</Button>

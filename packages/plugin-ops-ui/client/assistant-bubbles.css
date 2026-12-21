@@ -26,6 +26,10 @@
   width: fit-content;
   max-width: 85%;
 }
+.cluskit-conversation [data-chat-flow-kind="user"],
+.cluskit-conversation [data-chat-flow-kind="assistant-step"]:has(.cluskit-bubble-row) {
+  --dsh-chat-flow-gap: 16px;
+}
 .cluskit-conversation .cluskit-bubble {
   box-sizing: border-box;
   width: fit-content;
@@ -39,6 +43,10 @@
   color: var(--dsw-alias-label-primary);
 }
 .cluskit-bubble :is(pre,.md-table-wide) { max-width: 100%; overflow-x: auto; }
+.cluskit-bubble .md-table-wide { padding-bottom: 0; }
+.cluskit-bubble .md-table-wide > table { width: auto; min-width: 100%; max-width: none; }
+.cluskit-bubble table :is(th, td) { min-width: 0; max-width: min(55cqi, 320px); }
+.cluskit-bubble table th { white-space: nowrap; }
 .cluskit-bubble-heading {
   display: flex;
   gap: 16px;
@@ -144,7 +152,22 @@
   justify-content: flex-end;
   gap: 8px;
 }
-/* V2 Patch 2 (AC99, SVG 01/24): Bubble footer actions always visible with light-blue outlined quote button. */
+/* Restore hover visibility for assistant message footer actions while keeping normal flow.
+   Touch devices (hover: none) keep controls visible. Active states (liked/disliked/quoted/corrected) stay visible. */
+@media (hover: hover) {
+  .cluskit-conversation .cluskit-bubble-row .cluskit-bubble-actions {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+  }
+  .cluskit-conversation .cluskit-bubble-row:hover .cluskit-bubble-actions,
+  .cluskit-conversation .cluskit-bubble-row:focus-within .cluskit-bubble-actions,
+  .cluskit-conversation .cluskit-bubble-row .cluskit-bubble-actions:has([data-active]) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+/* Quote button keeps its light-blue outlined accent when revealed. */
 .cluskit-bubble-actions .cluskit-bubble-quote-btn {
   color: var(--dsw-alias-link, #2563eb);
   border-color: color-mix(in srgb, var(--dsw-alias-link, #2563eb) 35%, transparent);
@@ -334,11 +357,15 @@
   display: grid;
   gap: 6px;
 }
+button.cluskit-iq-option,
 .cluskit-iq-option {
   display: flex;
   align-items: flex-start;
+  justify-content: flex-start;
   gap: 8px;
   width: 100%;
+  height: auto;
+  min-height: 36px;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--dsw-alias-border-l2, #d8dde6);
@@ -348,17 +375,22 @@
   font-size: 13px;
   line-height: 1.45;
   text-align: left;
+  white-space: normal;
   cursor: pointer;
   transition: border-color .15s ease, background-color .15s ease;
 }
+button.cluskit-iq-option:hover:not(:disabled),
 .cluskit-iq-option:hover:not(:disabled) {
   border-color: var(--cluskit-stream-color, #4176e6);
   background: color-mix(in srgb, var(--cluskit-stream-color, #4176e6) 6%, transparent);
 }
+button.cluskit-iq-option.is-selected,
 .cluskit-iq-option.is-selected {
   border-color: var(--cluskit-stream-color, #4176e6);
   background: color-mix(in srgb, var(--cluskit-stream-color, #4176e6) 10%, transparent);
+  color: var(--dsw-alias-label-primary);
 }
+button.cluskit-iq-option:disabled,
 .cluskit-iq-option:disabled {
   opacity: .55;
   cursor: default;

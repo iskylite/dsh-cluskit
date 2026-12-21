@@ -57,7 +57,8 @@ export const scaleIndexesUmodelWatchdogSql=readFileSync(new URL('../migrations/0
 export const taskCodesSql=readFileSync(new URL('../migrations/052_task_codes.sql',import.meta.url),'utf8')
 export const cpuConcurrencyLimitsSql=readFileSync(new URL('../migrations/053_cpu_concurrency_limits.sql',import.meta.url),'utf8')
 export const removeDeterministicOnlySql=readFileSync(new URL('../migrations/054_remove_deterministic_only.sql',import.meta.url),'utf8')
-export const latestSchemaVersion=54
+export const runPromptSnapshotsSql=readFileSync(new URL('../migrations/055_run_prompt_snapshots.sql',import.meta.url),'utf8')
+export const latestSchemaVersion=55
 const steps=[
   {version:1,sql:initSql,label:'Initial Cluskit operations schema'},
   {version:2,sql:controlledMcpSql,label:'Controlled MCP proof, exposure and receipts'},
@@ -113,6 +114,7 @@ const steps=[
   {version:52,sql:taskCodesSql,label:'Unified monotonic human-readable task codes (T-0001)'},
   {version:53,sql:cpuConcurrencyLimitsSql,label:'Widen runtime concurrency slots to 256 for CPU-core defaults'},
   {version:54,sql:removeDeterministicOnlySql,label:'Remove deterministic_only mode from model routing policy tables'},
+  {version:55,sql:runPromptSnapshotsSql,label:'Persist raw worker prompt snapshots per run assignment'},
 ] as const
 export type SchemaVersion=typeof steps[number]['version']
 

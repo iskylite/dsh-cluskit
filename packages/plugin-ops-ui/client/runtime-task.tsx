@@ -49,8 +49,9 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
  }
  const normalizedPrompt=normalizeEscapedNewlines(question.prompt)
  const firstLine=normalizedPrompt.split(/\r?\n/u)[0]?.trim()||normalizedPrompt.trim()
- const sentenceEnd=firstLine.search(/[。？！；]/u)
- const shortHeading=sentenceEnd>0&&sentenceEnd<=72?firstLine.slice(0,sentenceEnd+1):firstLine.length>72?firstLine.slice(0,72).replace(/[，、；：,\s（(]+$/u,'')+'…':firstLine
+ const plainFirstLine=firstLine.replace(/`([^`]+)`/g,'$1').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1')
+ const sentenceEnd=plainFirstLine.search(/[。？！；]/u)
+ const shortHeading=sentenceEnd>0&&sentenceEnd<=72?plainFirstLine.slice(0,sentenceEnd+1):plainFirstLine.length>72?plainFirstLine.slice(0,72).replace(/[，、；：,\s（(]+$/u,'')+'…':plainFirstLine
  const hasLongPrompt=normalizedPrompt.length>120||normalizedPrompt.includes('\n')
  return <section className="cluskit-card-frame">
   <form className="cluskit-business-card cluskit-answer-focus-card" aria-labelledby={id+'-prompt'} method="post" aria-busy={busy} onSubmit={event=>{event.preventDefault();void submit()}}>
@@ -62,7 +63,7 @@ function Question({question,view,sessionId,call,disabled,refresh,onSaved,scope,s
    {question.options.length?<div className="cluskit-iq-options" role="group" aria-label="选择答复">
     {question.options.map((option,idx)=>{
      const active=answer===option
-     return <Button key={option} size="sm" variant={active?'primary':'outline'} disabled={disabled||busy}
+     return <Button key={option} type="button" size="sm" variant={active?'primary':'outline'} disabled={disabled||busy}
       className={`cluskit-iq-option${active?' is-selected':''}`}
       onClick={()=>{setAnswer(option);setMessage('')}}>
       <span className="cluskit-iq-radio" aria-hidden="true"/>
@@ -335,7 +336,7 @@ export function RuntimeTaskFocus({runtime,compactFocus=true}:{runtime:RuntimeTas
   </OpsDisclosure>}
   {message&&<p role="status">{message}</p>}
   {error&&<p role="status">执行记录未能同步，正在展示上次读到的版本。</p>}
-  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
+  <ActionTaskPanel scopeRequested={questions.some(q=>/动作卡|设备动作|授权范围|操作范围|bench\.[a-z]+/iu.test(q.prompt))} confirmationSource={questions.some(q=>q.state==='answered')?'已通过对话问答确认执行（V2 即席基准）':'按本次对话委托执行（V2 即席基准）'} key={sessionId+':'+taskId} sessionId={sessionId} taskId={taskId} store={store} call={call}/>
  </section>
 }
 
@@ -388,7 +389,7 @@ export function RuntimeTaskPanel({sessionId,taskId,store,call,progress,compactFo
      {!compactFocus&&<p className="cluskit-delegation-text" title={input.content}>{input.content}</p>}
     </div>
    </li>)}</ul>
-   {!compactFocus&&dispatchedPrompt&&<OpsDisclosure title="执行上下文 / 下发摘要">
+   {!compactFocus&&dispatchedPrompt&&<OpsDisclosure title="实际下发 Worker 提示词">
     <pre className="ck-td-pre" data-testid="dispatched-worker-prompt">{dispatchedPrompt}</pre>
    </OpsDisclosure>}
   </section>}

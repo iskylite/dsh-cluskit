@@ -67,12 +67,28 @@ export interface DockConfigItem {
  itemKind?:'param'|'firmware'|'driver'|'package';packagePath?:string;bmcVerified?:boolean
 }
 export interface DockRawLogSource {id:string;label:string;content:string;path?:string}
+export const STREAM_OPERATORS=['Copy','Scale','Mul','Add','Triad','Dot','Read','Write','Fill','Nstream'] as const
+export type StreamOperatorName=(typeof STREAM_OPERATORS)[number]
+export interface DockStreamCardRow {
+ node:string
+ device:string
+ step?:number
+ rmaxGBs:number
+ rmaxOp?:StreamOperatorName
+ operators?:Partial<Record<StreamOperatorName,number>>
+ rpeakGBs?:number
+ efficiencyPct?:number
+ passed:boolean
+ message?:string
+}
 export interface DockBenchProjection {
  mode:'compute'|'rccl'|'network'|'runc'
  hasBaseline:boolean
  routingTier?:'L1'|'L2'|'L3'
+ requestedMetrics?:string[]
  hplSingle?:{finalGflops:number;unit:string;cardArg?:string;rounds:Array<{round:number;node:string;gflops:number;residualText:string;passed:boolean}>}
  hplMp?:{groupLabel:string;progress:Array<{fractionPct:number;gflops:number}>;streamStatus?:string;finalGflops?:number}
+ streamCards?:DockStreamCardRow[]
  streamOps?:Array<{operator:'Copy'|'Scale'|'Add'|'Triad'|'Fill';bwGBs:number;baseline?:number;passed:boolean}>
  gemmRows?:Array<{precision:'FP64'|'FP32'|'TF32'|'FP16'|'BF16'|'FP8'|'INT8';tflops:number;baseline?:number;passed:boolean}>
  rcclSweep?:Array<{size:string;algBw:number;busBw:number;timeUs?:number;baselineBusBw?:number}>

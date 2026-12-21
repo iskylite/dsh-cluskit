@@ -1,0 +1,36 @@
+.cluskit-ops-md {
+  min-width: 0;
+  max-width: 100%;
+}
+.cluskit-ops-md .md-table-wide {
+  overflow-x: auto;
+  padding-bottom: 0;
+}
+.cluskit-ops-md .md-table-wide > table,
+.cluskit-ops-md table {
+  width: 100%;
+  max-width: none;
+  table-layout: auto;
+}
+.cluskit-ops-md table th,
+.cluskit-ops-md table td {
+  min-width: 0;
+  max-width: min(60cqi, 320px);
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.cluskit-ops-md table th {
+  white-space: nowrap;
+}
+.cluskit-ops-md table th:last-child,
+.cluskit-ops-md table td:last-child {
+  padding-right: 0;
+}
+.cluskit-conversation [data-chat-flow] table th,
+.cluskit-conversation [data-chat-flow] table td {
+  min-width: 0;
+  max-width: min(45cqi, 320px);
+}
+.cluskit-conversation [data-chat-flow] table th {
+  white-space: nowrap;
+}

@@ -40,6 +40,7 @@ export interface UiState {
  counts?:{accepted:number;running:number;pending:number}
  items?:TaskItem[]
  policy?:PolicyState
+ uiChangeSeq?:number
 }
 export interface FollowupInput {
  sessionId:string

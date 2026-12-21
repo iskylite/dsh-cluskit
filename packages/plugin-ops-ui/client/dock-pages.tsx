@@ -41,6 +41,7 @@ import {ComputeBenchBody} from './bench/ComputeBenchBody.tsx'
 import {RcclBody} from './bench/RcclBody.tsx'
 import {NetworkBody} from './bench/NetworkBody.tsx'
 import {RuncBody} from './bench/RuncBody.tsx'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import {RawLogButton} from './bench/RawLogViewer.tsx'
 import './task-detail/task-detail.css'
 export type DockKind='cluskit-matter-detail'|'cluskit-asset-topology'|'cluskit-perf-chart'|'cluskit-bench-revise'|'cluskit-trace-detail'|'cluskit-resource-ledger'|'cluskit-worker-projection'|'cluskit-skill-eval'
@@ -650,19 +651,19 @@ function TaskFlowSection({b,o,projection,onRefresh,actions}:{b:DockBase;o:DockOv
   <OpsDataTable
    columns={[
     {key:'node',header:'节点',render:(node,idx)=>`${idx+1} · ${node.title}`},
-    {key:'agent',header:'智能体',render:(node,idx)=>{
+    {key:'agent',header:'智能体',fit:true,render:(node,idx)=>{
      const isGate=node.nodeKind==='approval_gate'
      const isBranch=node.nodeKind==='condition_branch'
      return `${isGate?'门禁':isBranch?'宿主求值':node.taskId?`Worker-${idx+1}`:'待分配'}${node.taskId&&!isGate&&!isBranch&&projection?.subagents?.length?' + Sub':''}`
     }},
-    {key:'deps',header:'依赖',render:node=>{
+    {key:'deps',header:'依赖',fit:true,render:node=>{
      const deps=depsFor(node.nodeKey)
      const out=node.outputRef??{}
      const excludedCount=Array.isArray(out.excludedTargets)?out.excludedTargets.length:0
      return `${deps.length?`节点 ${deps.join(',')}`:'无'}${excludedCount?`（排除 ${excludedCount}）`:''}`
     }},
-    {key:'status',header:'状态',render:node=>{const ns=nodeStatusZh(node.status);return <Tag label={ns.text} tone={ns.tone}/>}},
-    {key:'actions',header:'操作',align:'center',render:node=>{
+    {key:'status',header:'状态',fit:true,render:node=>{const ns=nodeStatusZh(node.status);return <Tag label={ns.text} tone={ns.tone}/>}},
+    {key:'actions',header:'操作',align:'center',fit:true,render:node=>{
      const canRetry=node.status==='failed'||node.status==='partial_completed'
      const isGate=node.nodeKind==='approval_gate'
      const gateReady=isGate&&(node.status==='waiting_user'||node.status==='queued')
@@ -1005,9 +1006,9 @@ function Trends({b}:{b:DockBase}){
   {read.value?<><Info>只按台账实际观测计算；无覆盖时显示未知，不填补空缺。</Info><ClusterTrendCharts data={read.value}/>
    <OpsDisclosure title="查看趋势数据"><OpsDataTable
     columns={[
-     {key:'time',header:'时间',mono:true,render:row=>time(row.start)},
-     {key:'rate',header:'在役率',mono:true,render:row=>row.in_service_percent===null?'未知':row.in_service_percent.toFixed(1)+'%'},
-     {key:'fault',header:'故障节点',mono:true,render:row=>row.unknown_nodes===row.total_nodes?'未知':row.fault_nodes},
+     {key:'time',header:'时间',mono:true,fit:true,render:row=>time(row.start)},
+     {key:'rate',header:'在役率',mono:true,fit:true,render:row=>row.in_service_percent===null?'未知':row.in_service_percent.toFixed(1)+'%'},
+     {key:'fault',header:'故障节点',mono:true,fit:true,render:row=>row.unknown_nodes===row.total_nodes?'未知':row.fault_nodes},
     ]}
     rows={read.value.buckets}
     getRowKey={row=>String(row.start)}
@@ -1609,10 +1610,10 @@ function ConfigurationSection({b,o,onRefresh}:{b:DockBase;o:DockOverview;onRefre
  const renderRows=(rs:ConfigViewRow[],ps=10)=><OpsDataTable
   columns={[
    {key:'instance',header:'配置项',mono:true,render:r=>r.instance},
-   {key:'effect',header:'影响边界',render:r=>effectTag(r)},
+   {key:'effect',header:'影响边界',fit:true,render:r=>effectTag(r)},
    {key:'expected',header:'期望值',mono:true,render:r=>String(r.expected??'—')},
    {key:'observed',header:'实测值',mono:true,render:r=>r.status==='missing'?'未采到':String(r.observed??'—')},
-   {key:'status',header:'状态',render:r=><DshTag tone={r.status==='match'?'success':r.status==='missing'?'neutral':'warning'}>{r.status==='match'?'一致':r.status==='missing'?'未采到':'有差异'}</DshTag>},
+   {key:'status',header:'状态',fit:true,render:r=><DshTag tone={r.status==='match'?'success':r.status==='missing'?'neutral':'warning'}>{r.status==='match'?'一致':r.status==='missing'?'未采到':'有差异'}</DshTag>},
   ] satisfies OpsTableColumn<ConfigViewRow>[]}
   rows={rs}
   getRowKey={r=>r.instance}
@@ -1747,6 +1748,7 @@ export function DockMatterPage({b}:{b:DockBase}){
     materialIds:[],
    })
    setNotice('已入队重新执行。')
+   emitUiInvalidation({domains:['general'],sessionId:b.target.sessionId,taskId:b.target.taskId})
    refresh()
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
@@ -1762,6 +1764,7 @@ export function DockMatterPage({b}:{b:DockBase}){
     requestKey:`dock-${mode}:${b.target.taskId}:${batchId}`,
    })
    setNotice(mode==='admit_ready'?'已完成批量纳管，台账已转为「待调试」。':'已暂缓本批候选，双端待确认状态已同步关闭。')
+   emitUiInvalidation({domains:['discovery','configuration'],sessionId:b.target.sessionId,taskId:b.target.taskId})
    refresh()
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
@@ -1781,6 +1784,7 @@ export function DockMatterPage({b}:{b:DockBase}){
     riskAcknowledged:rebootAck,
    })
    setNotice(approve?'已批准执行。':'已拒绝本次变更。')
+   emitUiInvalidation({domains:['general','benchmark','delivery','configuration','incident'],sessionId:b.target.sessionId,taskId:b.target.taskId})
    refresh()
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
@@ -1791,6 +1795,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    if(abortNow&&ctl.plan)await ctl.stop()
    await b.call('cluskit.ui/acknowledgeWatchdog',{sessionId:b.target.sessionId,eventId:watchdog.eventId})
    setNotice(abortNow?'已中止卡死 Worker 并记录事件。':'已确认知晓 Watchdog 告警，继续观察执行。')
+   emitUiInvalidation({domains:['general'],sessionId:b.target.sessionId,taskId:b.target.taskId})
    refresh()
   }catch(e){setNotice(problem(e))}finally{setBusy(false)}
  }
@@ -2030,10 +2035,10 @@ export function DockMatterPage({b}:{b:DockBase}){
      <Tag label={o.benchData.hasBaseline?'按基线阈值判定':'无基线标准 · 仅实测'} tone={o.benchData.hasBaseline?'blue':'amber'}/>
      <Tag label={o.benchData.routingTier==='L2'?'L2 Skill 指南':o.benchData.routingTier==='L3'?'L3 AI 方案确认':'L1 MCP 原生'} tone="gray"/>
     </div>
-    {o.benchData.mode==='compute'&&<ComputeBenchBody key={o.task.id} {...(o.benchData.hplSingle?{hplSingle:o.benchData.hplSingle}:{})} {...(o.benchData.hplMp?{hplMp:o.benchData.hplMp}:{})} {...(o.benchData.streamOps?{streamOps:o.benchData.streamOps}:{})} {...(o.benchData.gemmRows?{gemmRows:o.benchData.gemmRows}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='rccl'&&<RcclBody key={o.task.id} sweepRows={o.benchData.rcclSweep??[]} scalingRows={o.benchData.rcclScaling??[]} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='network'&&<NetworkBody key={o.task.id} {...(o.benchData.osuPt2Pt?{osuPt2Pt:o.benchData.osuPt2Pt}:{})} {...(o.benchData.osuColl?{osuColl:o.benchData.osuColl}:{})} {...(o.benchData.ibPerf?{ibPerf:o.benchData.ibPerf}:{})} {...(o.benchData.hslMatrices?{hslMatrices:o.benchData.hslMatrices}:{})} {...(o.benchData.hslAnchors?{hslAnchors:o.benchData.hslAnchors}:{})} {...(o.benchData.hslSummary?{hslSummary:o.benchData.hslSummary}:{})} {...(o.benchData.rocmMatrices?{rocmMatrices:o.benchData.rocmMatrices}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
-    {o.benchData.mode==='runc'&&<RuncBody key={o.task.id} {...(o.benchData.deepEpRows?{deepEpRows:o.benchData.deepEpRows}:{})} {...(o.benchData.otherCases?{otherCases:o.benchData.otherCases}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='compute'&&<ComputeBenchBody key={o.task.id} {...(o.benchData.hplSingle?{hplSingle:o.benchData.hplSingle}:{})} {...(o.benchData.hplMp?{hplMp:o.benchData.hplMp}:{})} {...(o.benchData.streamCards?{streamCards:o.benchData.streamCards}:{})} {...(o.benchData.streamOps?{streamOps:o.benchData.streamOps}:{})} {...(o.benchData.gemmRows?{gemmRows:o.benchData.gemmRows}:{})} {...(o.benchData.requestedMetrics?{requestedMetrics:o.benchData.requestedMetrics}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='rccl'&&<RcclBody key={o.task.id} sweepRows={o.benchData.rcclSweep??[]} scalingRows={o.benchData.rcclScaling??[]} {...(o.benchData.requestedMetrics?{requestedMetrics:o.benchData.requestedMetrics}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='network'&&<NetworkBody key={o.task.id} {...(o.benchData.osuPt2Pt?{osuPt2Pt:o.benchData.osuPt2Pt}:{})} {...(o.benchData.osuColl?{osuColl:o.benchData.osuColl}:{})} {...(o.benchData.ibPerf?{ibPerf:o.benchData.ibPerf}:{})} {...(o.benchData.hslMatrices?{hslMatrices:o.benchData.hslMatrices}:{})} {...(o.benchData.hslAnchors?{hslAnchors:o.benchData.hslAnchors}:{})} {...(o.benchData.hslSummary?{hslSummary:o.benchData.hslSummary}:{})} {...(o.benchData.rocmMatrices?{rocmMatrices:o.benchData.rocmMatrices}:{})} {...(o.benchData.requestedMetrics?{requestedMetrics:o.benchData.requestedMetrics}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
+    {o.benchData.mode==='runc'&&<RuncBody key={o.task.id} {...(o.benchData.deepEpRows?{deepEpRows:o.benchData.deepEpRows}:{})} {...(o.benchData.otherCases?{otherCases:o.benchData.otherCases}:{})} {...(o.benchData.requestedMetrics?{requestedMetrics:o.benchData.requestedMetrics}:{})} {...(o.benchData.rawLogs?{rawLogs:o.benchData.rawLogs}:{})}/>}
    </div>}
    {o.deliveryData&&<DeliveryBody nodes={o.deliveryData.nodes} artifacts={o.deliveryData.artifacts} toolCalls={o.deliveryData.toolCalls}/>}
    {(o.benchmark||o.delivery||(!o.benchData&&(domain==='benchmark'||domain==='delivery'))||o.benchData?.hasBaseline)&&<Coverage b={current} o={o} refresh={refresh}/>}
@@ -2063,7 +2068,7 @@ export function DockMatterPage({b}:{b:DockBase}){
    </Box>}
   </>}
 
-  {/* ⑤ 原始委托（标题栏「重新分派此委托」+ 用户原始提示词 + 执行上下文 / 下发摘要，对齐 UI_V2/10） */}
+  {/* ⑤ 原始委托（标题栏「重新分派此委托」+ 用户原始提示词 + 实际下发 Worker 提示词，对齐 UI_V2/10） */}
   <RuntimeDelegationCard runtime={runtime} userPrompt={o.userPrompt??o.task.title} {...(o.dispatchedPrompt?{workerPrompt:o.dispatchedPrompt}:{})}/>
 
   {/* ⑥ 统一折叠区：任务进程 / 调用摘要 / 技术信息与历史审计（单一 ck-td-audit 卡片边框，对齐 UI_V2/10） */}

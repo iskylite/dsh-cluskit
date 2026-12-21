@@ -515,11 +515,11 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
       :<OpsDataTable
        columns={[
         {key:'name',header:'计划名称',render:row=><strong>{row.name}</strong>},
-        {key:'scope',header:'作用范围',maxWidth:220,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},
-        {key:'cycle',header:'执行周期',mono:true,render:row=>row.cycleText},
+        {key:'scope',header:'作用范围',maxWidth:220,cellTitle:row=>row.scopeText,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},
+        {key:'cycle',header:'执行周期',mono:true,fit:true,render:row=>row.cycleText},
         {key:'policy',header:'策略与最近结果',maxWidth:240,render:row=>row.policyAndRecent},
-        {key:'enabled',header:'启用',align:'center',render:row=><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/>},
-        {key:'actions',header:'操作',align:'center',render:row=><div className="cluskit-sched-actions">
+        {key:'enabled',header:'启用',align:'center',fit:true,render:row=><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/>},
+        {key:'actions',header:'操作',align:'center',fit:true,render:row=><div className="cluskit-sched-actions">
          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
          <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>

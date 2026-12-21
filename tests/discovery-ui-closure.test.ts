@@ -27,6 +27,7 @@ import { taskLabel } from '../packages/plugin-ops-ui/client/model.ts'
 import { taskStatusZh } from '../packages/plugin-ops-ui/client/plain-labels.ts'
 import { DualPromptCard } from '../packages/plugin-ops-ui/client/task-detail/DualPromptCard.tsx'
 import { WorkerHistoryReplay } from '../packages/plugin-ops-ui/client/worker-projection-tab.tsx'
+import { DockDataService } from '../packages/plugin-ops-ui/src/dock-data.ts'
 import type { TaskItem } from '../packages/plugin-ops-ui/src/contract.ts'
 
 const req = createRequire(new URL('../packages/plugin-ops-ui/package.json', import.meta.url))
@@ -103,11 +104,11 @@ describe('discovery & worker UI closure', () => {
     expect(taskLabel(cancelled).text).not.toBe('本地已停止')
   })
 
-  it('labels DualPromptCard second section truthfully as 执行上下文 / 下发摘要 inside unified 原始委托 card', () => {
+  it('labels DualPromptCard second section truthfully as 实际下发 Worker 提示词 inside unified 原始委托 card', () => {
     const html = renderToStaticMarkup(
       createElement(DualPromptCard, {
         userPrompt: '发现 p1c0',
-        workerPrompt: 'domain=discovery · targets=p1c0',
+        workerPrompt: '=== System Prompt ===\n你是独立运维任务 Worker',
         defaultOpen: true,
         headerRight: createElement('button', { type: 'button' }, '重新分派此委托'),
       }),
@@ -117,9 +118,60 @@ describe('discovery & worker UI closure', () => {
     expect(html).toContain('用户原始提示词')
     expect(html).toContain('ck-td-prompt-block is-user')
     expect(html).toContain('ck-td-prompt-block is-worker')
-    expect(html).toContain('执行上下文 / 下发摘要')
-    expect(html).not.toContain('实际下发 Worker 提示词')
+    expect(html).toContain('实际下发 Worker 提示词')
+    expect(html).not.toContain('执行上下文 / 下发摘要')
     expect(html).not.toContain('原始提示词与执行摘要')
+  })
+
+  it('returns verbatim raw worker prompt from run_prompt_snapshots, falls back to run_deliveries, or undefined', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cluskit-raw-prompt-'))
+    temps.push(dir)
+    const db = new OpsDatabase(join(dir, 'ops.db'), true)
+    const now = 1_700_000_000_000
+    const digest = 'd'.repeat(64)
+    db.writeTx(d => {
+      bindAssistantIdentityIn(d, 'assistant')
+      d.prepare('UPDATE runtime_state SET recovery_quarantine=0, recovery_generation=1 WHERE singleton=1').run()
+      const seedTask = (taskId: string) => {
+        d.prepare(`INSERT INTO tasks(id,session_id,task_kind,title,requirements,status,status_reason,control_intent,control_revision,revision,current_contract_revision,created_at,updated_at)
+          VALUES(?,?,'incident',?,?,'active','running','run',1,1,1,?,?)`).run(taskId, 'assistant', '排查节点', '排查节点', now, now)
+        d.prepare(`INSERT INTO task_revisions(task_id,revision,canonical_version,contract_json,content_digest,created_at)
+          VALUES(?,1,1,?,?,?)`).run(taskId, JSON.stringify({ business: { domain: 'incident', intent: 'investigate', workMode: 'instant' }, requirements: '排查节点' }), digest, now)
+      }
+      seedTask('task-snap')
+      d.prepare(`INSERT INTO task_runs(run_id,task_id,contract_revision,contract_hash,control_revision,generation,cause_kind,cause_ref,cause_version,stage,purpose,state,model_ref,policy_revision,input_watermark,call_limit,token_limit,created_at,updated_at)
+        VALUES('run-snap','task-snap',1,?,1,1,'owner_accept','req-snap',1,'initial','readonly_worker','running','test-model',1,0,10,10000,?,?)`).run(digest, now, now)
+      d.prepare(`INSERT INTO run_assignments(assignment_id,run_id,task_id,owner_epoch,execution_session_id,fence,state,claimed_at,ended_at)
+        VALUES('asg-snap','run-snap','task-snap','epoch-1','sess-snap',1,'running',?,NULL)`).run(now)
+      d.prepare(`INSERT INTO run_deliveries(assignment_id,source_ref,input_id,message_id,content,material_ids_json,state)
+        VALUES('asg-snap','run-start:run-snap',NULL,'msg-snap','{"fallback":"should-not-win"}','[]','delivered')`).run()
+      d.prepare(`INSERT INTO run_prompt_snapshots(assignment_id,run_id,task_id,system_prompt,runtime_context,user_prompt,created_at)
+        VALUES('asg-snap','run-snap','task-snap',?,?,?,?)`).run('你是独立运维任务 Worker', '实时上下文块', '{"purpose":"readonly_worker","requirements":"排查节点"}', now)
+
+      seedTask('task-deliv')
+      d.prepare(`INSERT INTO task_runs(run_id,task_id,contract_revision,contract_hash,control_revision,generation,cause_kind,cause_ref,cause_version,stage,purpose,state,model_ref,policy_revision,input_watermark,call_limit,token_limit,created_at,updated_at)
+        VALUES('run-deliv','task-deliv',1,?,1,1,'owner_accept','req-deliv',1,'initial','readonly_worker','running','test-model',1,0,10,10000,?,?)`).run(digest, now, now)
+      d.prepare(`INSERT INTO run_assignments(assignment_id,run_id,task_id,owner_epoch,execution_session_id,fence,state,claimed_at,ended_at)
+        VALUES('asg-deliv','run-deliv','task-deliv','epoch-1','sess-deliv',1,'running',?,NULL)`).run(now)
+      d.prepare(`INSERT INTO run_deliveries(assignment_id,source_ref,input_id,message_id,content,material_ids_json,state)
+        VALUES('asg-deliv','run-start:run-deliv',NULL,'msg-deliv','{"raw":"delivery-json"}','[]','delivered')`).run()
+
+      seedTask('task-empty')
+    })
+
+    const dock = new DockDataService(db)
+    const snapOverview = dock.overview({ sessionId: 'assistant', taskId: 'task-snap' })
+    expect(snapOverview.dispatchedPrompt).toBe(
+      '=== System Prompt ===\n你是独立运维任务 Worker\n\n=== Runtime Context ===\n实时上下文块\n\n=== User Prompt ===\n{"purpose":"readonly_worker","requirements":"排查节点"}',
+    )
+    expect(snapOverview.dispatchedPrompt).not.toContain('domain=incident · intent=investigate')
+
+    const delivOverview = dock.overview({ sessionId: 'assistant', taskId: 'task-deliv' })
+    expect(delivOverview.dispatchedPrompt).toBe('{"raw":"delivery-json"}')
+
+    const emptyOverview = dock.overview({ sessionId: 'assistant', taskId: 'task-empty' })
+    expect(emptyOverview.dispatchedPrompt).toBeUndefined()
+    db.close()
   })
 
   it('renders structured collapsible tool call replay instead of raw JSON <li> walls', () => {

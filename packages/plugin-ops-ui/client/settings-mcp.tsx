@@ -10,6 +10,7 @@ import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-cont
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {ConnectionConfig} from '@cluskit/plugin-ops-mcp'
+import {emitUiInvalidation,subscribeUiInvalidation} from './ui-invalidation.ts'
 import {builtinReview,configSummary,connectionHealth,emptyDraft,fromConnection,internalLedgerToolDefs,makeSave,message,publicDraft,scopeCurrent,stamp,toolDraft,toolDomainLabel,toolDomainSourceLabel,toolDomainTags,toolEligibility,unverifiedHost,
  type ConnectionRow,type Draft,type EndpointDraft,type InternalLedgerToolView,type ScopeDraft,type SecretField,type ToolDomainTag,type ToolRow} from './settings-mcp-model.ts'
 import './settings-mcp.css'
@@ -506,6 +507,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   catch(e){if(!c.signal.aborted)setError(message(e));return undefined}
  },[invoke])
  useEffect(()=>{void refresh();return ()=>{current.current?.abort();mutation.current?.abort()}},[refresh])
+ useEffect(()=>subscribeUiInvalidation(()=>void refresh(),{domains:['general','configuration','all']}),[refresh])
  useEffect(()=>{
   const c=new AbortController()
   void invoke<{tools:InternalLedgerToolView[]}>('internalTools',{},c.signal).then(result=>{
@@ -518,6 +520,7 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
   const c=new AbortController();mutation.current=c;setDomainSaving(tool.toolName);setError('');setNote('')
   try{
    await invoke('saveToolDomain',{connectionId:row.connectionId,revision:row.revision,toolName:tool.toolName,digest:tool.digest,domainTag},c.signal)
+   emitUiInvalidation({domains:['general','configuration']})
    if(c.signal.aborted)return
    await refresh()
    if(!c.signal.aborted)setNote(`已将「${tool.toolName}」归属设为「${toolDomainLabel(domainTag)}」；之后自动同步永不覆盖人工指定。`)
@@ -750,8 +753,8 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
         const domainUpdated=t.schemaChangedSinceManual===true||(t.domainSource==='manual'&&!!t.classifiedDigest&&t.classifiedDigest!==t.digest)
         return <div className="ckm-tool-name-row"><strong>{t.toolName}</strong>{domainUpdated&&<Tag tone="warning">定义已更新</Tag>}</div>
        }},
-       {key:'summary',header:'中文摘要',maxWidth:240,render:t=><span className="ckm-help">{toolSummary(t)||t.aiSummaryZh||t.description||'—'}</span>},
-       {key:'risk',header:'性质',render:t=>{
+       {key:'summary',header:'中文摘要',maxWidth:240,cellTitle:t=>toolSummary(t)||t.aiSummaryZh||t.description||undefined,render:t=><span className="ckm-help">{toolSummary(t)||t.aiSummaryZh||t.description||'—'}</span>},
+       {key:'risk',header:'性质',fit:true,render:t=>{
         const trust=toolEligibility(row,t)
         const status=t.schemaError?'异常':!row.enabled||row.handshakeState!=='healthy'?'未连':trust.risk==='destructive'?'高风险':trust.risk==='read'?'只读':'写入'
         const tone=t.schemaError||trust.risk==='destructive'||trust.risk!=='read'?'danger':'success'
@@ -763,13 +766,13 @@ export function McpSettings({connection,connectionId}:{connection:ConnectionHand
          options={domainOptions.map(o=>o.value===(t.domainTag??'general')?{...o,label:`${o.label} · ${sourceLabel}`}:o)}
          disabled={blocked||stale||domainSaving===t.toolName} onChange={tag=>void saveToolDomain(row,t,tag as ToolDomainTag)}/>
        }},
-       {key:'assistant',header:'运维助手',align:'center',render:t=>{
+       {key:'assistant',header:'运维助手',align:'center',fit:true,render:t=>{
         const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
         const assistantOn=draft.authorized&&draft.mode!=='manual_debug_only'
         return <Checkbox className="ckm-check-icon" label={t.toolName+' 接入运维助手'} checked={assistantOn} disabled={blocked||stale||!trust.allowed}
          onChange={next=>stage(row,t,{authorized:next,ordinary:draft.ordinary,mode:next?(trust.risk==='read'?'read_only':'confirmed'):'manual_debug_only'})}/>
        }},
-       {key:'ordinary',header:'普通会话',align:'center',render:t=>{
+       {key:'ordinary',header:'普通会话',align:'center',fit:true,render:t=>{
         const trust=toolEligibility(row,t),saved=toolDraft(row,t),draft=scopes[scopeKey(saved)]??saved
         return <Checkbox className="ckm-check-icon" label={t.toolName+' 开放给普通会话'} checked={connOrdinary&&draft.ordinary} disabled={blocked||stale||!trust.allowed||!connOrdinary}
          onChange={next=>stage(row,t,{ordinary:next})}/>
