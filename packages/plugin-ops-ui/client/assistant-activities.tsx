@@ -3,7 +3,7 @@ import {Button,IconChevronRightOutlineRegular,IconCloseOutlineRegular,IconPauseO
 import type {SessionPanelActivityItem,SessionPanelActivityItemStatus} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {TaskFlowView} from '@cluskit/plugin-ops-store'
 import type {TaskChild,TaskItem} from '../src/contract.ts'
-import {taskName,failedTask,failureSummary,childLabel,taskLabel} from './model.ts'
+import {taskName,failedTask,failureSummary,childLabel,taskLabel,type TaskTone} from './model.ts'
 import {compactRef,flowStatusZh,nodeStatusZh,patternZh} from './plain-labels.ts'
 import {OpsMarkdown} from './ops-markdown.tsx'
 import {normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
@@ -22,6 +22,14 @@ export function TaskCaption({task,reference=false}:{task:TaskItem;reference?:boo
 const workerStates:Record<string,string>={
  queued:'排队中',running:'运行中',waiting:'等待中',result_pending:'提交结果中',
  completed:'已完成',failed:'未能处理',interrupted:'已中断',cancelled:'已取消',
+}
+function workerLabel(state?:string):{text:string;tone:TaskTone}{
+ if(state==='completed')return {text:workerStates.completed!,tone:'green'}
+ if(state==='running'||state==='result_pending')return {text:workerStates[state]!,tone:'blue'}
+ if(state==='waiting')return {text:workerStates.waiting!,tone:'amber'}
+ if(state==='failed'||state==='interrupted')return {text:workerStates[state]!,tone:'red'}
+ if(state==='queued'||state==='cancelled')return {text:workerStates[state]!,tone:'gray'}
+ return {text:'未知',tone:'gray'}
 }
 const toneDots={green:'done',amber:'warning',blue:'ongoing',red:'error',gray:'idle'} as const
 
@@ -169,14 +177,14 @@ export function buildSessionActivityItems(
  * when a TaskFlow or standalone AI task activity row is expanded inside DSH `ActivitySection`.
  */
 export function TaskActivityContent({
- itemId,items,flows,openTask,openProjection,onFlowAction,onTaskAction,
+ itemId,items,flows,openTask,openProjection,
 }:{
  itemId:string
  items:TaskItem[]
  flows:TaskFlowView[]
  openTask:(task:TaskItem)=>boolean
  openProjection:(taskId:string)=>void
- onFlowAction:(action:'pause'|'resume'|'cancel',flowId:string)=>void|Promise<void>
+ onFlowAction?:(action:'pause'|'resume'|'cancel',flowId:string)=>void|Promise<void>
  onTaskAction?:(action:'pause'|'resume'|'cancel',task:TaskItem)=>void|Promise<void>
 }){
  const [failed,setFailed]=useState(false)
@@ -184,10 +192,8 @@ export function TaskActivityContent({
   const taskId=itemId.slice('task:'.length)
   const task=items.find(t=>t.id===taskId)
   if(!task)return null
-  const label=taskLabel(task)
+  const label=task.worker?workerLabel(task.worker.state):taskLabel(task)
   const rowTitle=`Worker-1${task.code?` · ${task.code}`:''} · ${taskName(task)}`
-  const terminal=task.status==='completed'||task.status==='cancelled'
-  const paused=task.controlIntent==='pause'
   return <div className="cluskit-flow-drawer" data-cluskit-task-drawer={task.id}>
    <ul className="cluskit-flow-nodes" aria-label="编排执行树">
     <li className="cluskit-flow-node-item">
@@ -215,17 +221,6 @@ export function TaskActivityContent({
      })}
     </li>
    </ul>
-   <div className="cluskit-flow-drawer-foot">
-    <Button size="sm" variant="ghost" className="cluskit-flow-detail-link" onClick={()=>setFailed(!openTask(task))}>打开任务详情 ›</Button>
-    {!terminal&&onTaskAction&&<span className="cluskit-flow-drawer-actions">
-     {!paused&&task.status==='active'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="暂停任务" aria-label="暂停任务"
-      onClick={()=>void onTaskAction('pause',task)}><IconPauseOutlineRegular size={12}/></Button>}
-     {paused&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="恢复任务" aria-label="恢复任务"
-      onClick={()=>void onTaskAction('resume',task)}><IconPlayOutlineRegular size={12}/></Button>}
-     <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="取消任务" aria-label="取消任务"
-      onClick={()=>void onTaskAction('cancel',task)}><IconCloseOutlineRegular size={12}/></Button>
-    </span>}
-   </div>
    {failed&&<p className="cluskit-feedback" role="status">暂时无法打开右栏详情。</p>}
   </div>
  }
@@ -234,12 +229,11 @@ export function TaskActivityContent({
  const flow=flows.find(f=>f.flowId===flowId)
  if(!flow)return null
  const byId=new Map(items.map(t=>[t.id,t]))
- const primaryTask=flow.nodes.map(n=>n.taskId?byId.get(n.taskId):undefined).find((t):t is TaskItem=>Boolean(t))
  return <div className="cluskit-flow-drawer" data-cluskit-flow-drawer={flow.flowId}>
   <ul className="cluskit-flow-nodes" aria-label="编排执行树">
    {flow.nodes.map((node,idx)=>{
-    const ns=nodeStatusZh(node.status)
     const linkedTask=node.taskId?byId.get(node.taskId):undefined
+    const ns=linkedTask?.worker?workerLabel(linkedTask.worker.state):nodeStatusZh(node.status)
     const deps=flow.edges.filter(e=>e.toNodeKey===node.nodeKey).map(e=>flow.nodes.findIndex(x=>x.nodeKey===e.fromNodeKey)+1).filter(x=>x>0)
     const rowTitle=`Worker-${idx+1}${linkedTask?.code?` · ${linkedTask.code}`:''} · ${node.title}${deps.length?`（等节点 ${deps.join(',')}）`:''}`
     const subagents=linkedTask?.children.filter(c=>c.kind==='subagent')??[]
@@ -269,17 +263,6 @@ export function TaskActivityContent({
     </li>
    })}
   </ul>
-  <div className="cluskit-flow-drawer-foot">
-   {primaryTask?<Button size="sm" variant="ghost" className="cluskit-flow-detail-link" onClick={()=>setFailed(!openTask(primaryTask))}>打开任务详情 ›</Button>:<span/>}
-   {flow.status!=='completed'&&flow.status!=='cancelled'&&<span className="cluskit-flow-drawer-actions">
-    {flow.status==='running'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="暂停任务流" aria-label="暂停任务流"
-     onClick={()=>void onFlowAction('pause',flow.flowId)}><IconPauseOutlineRegular size={12}/></Button>}
-    {flow.status==='paused'&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="恢复任务流" aria-label="恢复任务流"
-     onClick={()=>void onFlowAction('resume',flow.flowId)}><IconPlayOutlineRegular size={12}/></Button>}
-    <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="取消任务流" aria-label="取消任务流"
-     onClick={()=>void onFlowAction('cancel',flow.flowId)}><IconCloseOutlineRegular size={12}/></Button>
-   </span>}
-  </div>
   {failed&&<p className="cluskit-feedback" role="status">暂时无法打开右栏详情。</p>}
  </div>
 }

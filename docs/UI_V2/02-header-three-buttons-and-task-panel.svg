@@ -72,7 +72,7 @@
   <path d="M337 308l3.5-3.5 3.5 3.5" fill="none" stroke="#64748B" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
 
   <!-- Expand Drawer (.content) -->
-  <line x1="68" y1="323" x2="68" y2="448" stroke="#E5E7EB" stroke-width="1.2"/>
+  <line x1="68" y1="323" x2="68" y2="424" stroke="#E5E7EB" stroke-width="1.2"/>
   <g transform="translate(80, 326)">
     <circle cx="8" cy="12" r="5.5" fill="none" stroke="#15803D" stroke-width="1.2"/>
     <path d="M5.5 12l1.8 1.8 3.2-3.2" fill="none" stroke="#15803D" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -82,11 +82,10 @@
     <path d="M251.5 9.5l2 1.8-2 1.8M255 13h3.5" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g transform="translate(80, 352)">
-    <circle cx="8" cy="12" r="5.5" fill="#D97706"/>
-    <line x1="8" y1="9" x2="8" y2="12.5" stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round"/>
-    <circle cx="8" cy="14.7" r="0.75" fill="#FFFFFF"/>
+    <circle cx="8" cy="12" r="5" fill="none" stroke="#BFDBFE" stroke-width="1.3"/>
+    <path d="M8 7a5 5 0 0 1 5 5" fill="none" stroke="#2563EB" stroke-width="1.4" stroke-linecap="round"/>
     <text x="20" y="16" class="sans" font-size="12" font-weight="500" fill="#0F1115">Worker-2 · 核查后纳管</text>
-    <text x="238" y="15.5" text-anchor="end" class="sans" font-size="11.5" fill="#B45309">待确认</text>
+    <text x="238" y="15.5" text-anchor="end" class="sans" font-size="11.5" fill="#2563EB">运行中</text>
     <rect x="248" y="5" width="14" height="12" rx="2" fill="none" stroke="#2563EB" stroke-width="1.15"/>
     <path d="M251.5 9.5l2 1.8-2 1.8M255 13h3.5" fill="none" stroke="#2563EB" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
@@ -106,15 +105,9 @@
     <rect x="232" y="5" width="14" height="12" rx="2" fill="none" stroke="#64748B" stroke-width="1.15"/>
     <path d="M235.5 9.5l2 1.8-2 1.8M239 13h3.5" fill="none" stroke="#64748B" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <g transform="translate(80, 428)">
-    <text x="4" y="15" class="sans" font-size="12" font-weight="500" fill="#2563EB">打开任务详情 ›</text>
-    <line x1="230" y1="7" x2="230" y2="15" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"/>
-    <line x1="234" y1="7" x2="234" y2="15" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"/>
-    <path d="M251.5 7.5l7 7M258.5 7.5l-7 7" stroke="#64748B" stroke-width="1.35" stroke-linecap="round"/>
-  </g>
 
   <!-- Row 2: running -->
-  <g transform="translate(54, 458)">
+  <g transform="translate(54, 434)">
     <circle cx="14" cy="14" r="6" fill="none" stroke="#DBEAFE" stroke-width="1.5"/>
     <path d="M14 8a6 6 0 0 1 6 6" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round"/>
     <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">核查 POD1 基线与固件…</text>
@@ -122,7 +115,7 @@
     <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <!-- Row 3: running hover -> two-press Stop -->
-  <g transform="translate(54, 488)">
+  <g transform="translate(54, 464)">
     <rect x="0" y="0" width="300" height="28" rx="6" fill="#F4F5F7"/>
     <circle cx="14" cy="14" r="6" fill="none" stroke="#DBEAFE" stroke-width="1.5"/>
     <path d="M14 8a6 6 0 0 1 6 6" fill="none" stroke="#2563EB" stroke-width="1.6" stroke-linecap="round"/>
@@ -132,7 +125,7 @@
     <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <!-- Row 4: failed -->
-  <g transform="translate(54, 518)">
+  <g transform="translate(54, 494)">
     <rect x="0" y="0" width="300" height="28" rx="6" fill="#F4F5F7"/>
     <circle cx="14" cy="14" r="6.3" fill="none" stroke="#DC2626" stroke-width="1.3"/>
     <path d="M11.8 11.8l4.4 4.4M16.2 11.8l-4.4 4.4" stroke="#DC2626" stroke-width="1.3" stroke-linecap="round"/>
@@ -141,7 +134,7 @@
     <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#64748B" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <!-- Row 5: done -->
-  <g transform="translate(54, 548)">
+  <g transform="translate(54, 524)">
     <circle cx="14" cy="14" r="6.3" fill="none" stroke="#15803D" stroke-width="1.3"/>
     <path d="M11.2 14.2l1.8 1.8 3.8-3.8" fill="none" stroke="#15803D" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="30" y="18.5" class="sans" font-size="13" fill="#0F1115">查询已接入 MCP 能力域</text>
@@ -149,7 +142,7 @@
     <path d="M281.5 18l5-5m0 0h-3.8m3.8 0v3.8" fill="none" stroke="#94A3B8" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <!-- Native PanelFold -->
-  <g transform="translate(54, 582)">
+  <g transform="translate(54, 558)">
     <path d="M10.5 11.5L14 15l3.5-3.5" fill="none" stroke="#94A3B8" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
     <text x="30" y="16.5" class="sans" font-size="12" fill="#94A3B8">展开</text>
   </g>
@@ -303,7 +296,7 @@
     <text x="728.0" y="978.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 右栏·原生投影</text>
     <rect x="36.0" y="990" width="698.0" height="26" rx="5" fill="#F8FAFC"/>
     <rect x="40.0" y="993" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>
-    <text x="104.0" y="1006.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">打开任务详情 ›</text>
+    <text x="104.0" y="1006.5" text-anchor="middle" font-size="10.2" font-weight="600" fill="#0F172A">行尾 › 按钮</text>
     <text x="176.0" y="1006.5" font-size="10.3" fill="#334155">在右侧栏打开该任务/任务流详情页</text>
     <text x="728.0" y="1006.5" text-anchor="end" font-size="10.2" font-weight="600" fill="#1D4ED8">→ 图10 / 图12–29</text>
     <rect x="40.0" y="1021" width="128" height="20" rx="5" fill="#F1F5F9" stroke="#CBD5E1"/>

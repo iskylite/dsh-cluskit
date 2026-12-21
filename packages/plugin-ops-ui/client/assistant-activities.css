@@ -124,34 +124,6 @@ button.cluskit-flow-node-label:hover {
 }
 .cluskit-flow-icon-btn[data-tone="blue"] { color: var(--dsw-alias-link, #2563eb); }
 
-.cluskit-flow-drawer-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 2px;
-  padding-top: 4px;
-}
-.cluskit-flow-detail-link {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-link, #2563eb);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.cluskit-flow-detail-link:hover { text-decoration: underline; }
-.cluskit-flow-drawer-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
 /* Dock fallback task list (used in rightbar when no taskId param is selected) */
 .cluskit-activity-tree > ul { gap: 2px; }
 .cluskit-activity-tree > ul > li { padding: 0 0 4px; border-radius: 8px; }

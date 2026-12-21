@@ -81,9 +81,11 @@ describe('discovery & worker UI closure', () => {
     )
     expect(contentHtml).toContain('Worker-1')
     expect(contentHtml).toContain('Sub-1')
-    expect(contentHtml).toContain('打开任务详情')
-    expect(contentHtml).toContain('暂停任务')
-    expect(contentHtml).toContain('取消任务')
+    expect(contentHtml).toContain('运行中')
+    expect(contentHtml).not.toContain('打开任务详情')
+    expect(contentHtml).not.toContain('暂停任务')
+    expect(contentHtml).not.toContain('取消任务')
+    expect(contentHtml).not.toContain('cluskit-flow-drawer-foot')
 
     const actionsHtml = renderToStaticMarkup(
       createElement(TaskActivityItemActions, {
@@ -95,6 +97,31 @@ describe('discovery & worker UI closure', () => {
       }),
     )
     expect(actionsHtml).toContain('打开任务详情')
+  })
+
+  it('shows worker execution state rather than task-level 待纳管确认 inside Worker-1 row', () => {
+    const task = makeTask({
+      status: 'waiting_user',
+      reason: 'awaiting_confirmation',
+      discoveryStage: 'ready',
+      worker: { state: 'completed', summary: '已发现 30 台设备' },
+      children: [],
+    })
+    expect(taskLabel(task).text).toBe('待纳管确认')
+
+    const contentHtml = renderToStaticMarkup(
+      createElement(TaskActivityContent, {
+        itemId: 'task:' + task.id,
+        items: [task],
+        flows: [],
+        openTask: () => true,
+        openProjection: () => {},
+      }),
+    )
+    expect(contentHtml).toContain('Worker-1')
+    expect(contentHtml).toContain('data-tone="green"')
+    expect(contentHtml).toContain('已完成')
+    expect(contentHtml).not.toContain('待纳管确认')
   })
 
   it('unifies cancelled status wording to 已取消 everywhere', () => {
