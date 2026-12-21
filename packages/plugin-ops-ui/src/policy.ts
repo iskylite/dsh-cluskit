@@ -415,7 +415,29 @@ function classifyWords(words:string[],depth:number):CommandAssessment{
  if(cmd==='wget'){return args.some(a=>a==='--spider'||a==='-O'||a.startsWith('--output'))?read:write('wget 下载写入文件')}
  if(cmd==='curl'){return args.some(a=>a==='-o'||a==='-O'||a==='--remote-name'||a.startsWith('--output'))?write('curl 下载写入文件'):read}
  if(cmd==='git'){const sub=args.find(a=>!a.startsWith('-'))??'';return ['pull','fetch','checkout','reset','clean','commit','push','apply','merge','rebase','stash','add','rm','mv'].includes(sub)?write('git '+sub):read}
- if(cmd==='tar'){if(args.some(a=>a==='--list'||a==='-t'))return read;if(args.some(a=>a==='--extract'||a==='--create'||a==='--append'||a==='--update'))return write('tar 解包/打包写入');const flags=args.find(a=>a.startsWith('-'))??args[0]??'';return flags.startsWith('--')?read:/[cxru]/u.test(flags)&&!/t/u.test(flags)?write('tar 解包/打包写入'):read}
+ if(cmd==='tar'){
+  if(args.some(a=>a==='--list'||a==='-t'))return read
+  if(args.some(a=>a==='--create'||a==='--append'||a==='--update'))return write('tar 解包/打包写入')
+  let shortFlags=''
+  for(let i=0;i<args.length;i++){
+   const a=args[i]!
+   if(a==='--')break
+   if(a.startsWith('--')){if(a==='--file'||a==='--directory')i++;continue}
+   const token=a.startsWith('-')?a.slice(1):i===0?a:''
+   if(!token)continue
+   for(let j=0;j<token.length;j++){
+    const ch=token[j]!
+    shortFlags+=ch
+    if(ch==='f'||ch==='C'){if(j===token.length-1)i++;break}
+   }
+  }
+  if(/[cru]/u.test(shortFlags)&&!/t/u.test(shortFlags))return write('tar 解包/打包写入')
+  if(args.some(a=>a==='--extract')||/x/u.test(shortFlags)){
+   if(args.some(a=>a==='--to-stdout')||/O/u.test(shortFlags))return read
+   return write('tar 解包/打包写入')
+  }
+  return read
+ }
  if(cmd==='dmesg'){return args.some(a=>a==='-c'||a==='-C'||a==='--clear'||a==='--read-clear')?write('dmesg 清空日志'):read}
  if(cmd==='journalctl'){return args.some(a=>a.startsWith('--vacuum')||a==='--rotate'||a==='--flush')?write('journalctl 日志清理写变更'):read}
  if(cmd==='modprobe'||cmd==='insmod'||cmd==='rmmod')return write(cmd+' 内核模块写变更')

@@ -499,7 +499,19 @@ export async function apply(ctx: Context): Promise<void> {
         if (!Array.isArray(names) || !names.length || names.length > 20 || new Set(names).size !== names.length) throw Error('invalid_tool_selection')
         const live = visible(agent)
         const selected = names.map(name => {
-          const pinned = grants.get(name), item = live.get(name)
+          let pinned = grants.get(name), item = live.get(name)
+          if (!pinned && !item) {
+            const grantMatches = [...grants.values()].filter(t => t.toolName === name)
+            if (grantMatches.length === 1) {
+              const candidate = grantMatches[0]!
+              pinned = candidate
+              item = live.get(candidate.publicName)
+            } else if (grantMatches.length > 1) {
+              throw Error('tool_name_ambiguous: 请改用完整公共名: ' + grantMatches.map(t => t.publicName).join(', '))
+            } else if (grants.size > 0) {
+              throw Error(`tool_not_authorized: "${name}" 不在当前会话授权目录中，请使用完整公共名（如 mcp__<连接名>__<工具名>）`)
+            }
+          }
           if (!pinned || !item || !sameGrant(pinned,item)) throw Error('tool_not_authorized')
           return item
         })
@@ -511,7 +523,8 @@ export async function apply(ctx: Context): Promise<void> {
             registered.set(item.publicName, {item,dispose})
           }
         }
-        const lines = ['已加载：' + names.join('、')]
+        const loadedNames = selected.map(item => item.publicName)
+        const lines = ['已加载：' + loadedNames.join('、')]
         for (const item of selected) {
           const summary = summarizeToolSchema(item.inputSchema)
           if (summary) lines.push(`- ${item.publicName}: ${summary}`)
