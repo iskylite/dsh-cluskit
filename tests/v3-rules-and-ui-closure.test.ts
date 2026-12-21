@@ -80,7 +80,7 @@ describe('V3 decoupled business rules & UI closure',()=>{
   const identity=read('packages/plugin-cluster-ledger/src/identity.ts')
   expect(identity).toContain("createAsset(tx, 'pod', podKey")
   expect(identity).toContain("INSERT INTO asset_topology_relations")
-  expect(identity).toContain("'membership', 'contains'")
+  expect(identity).toContain("'membership', 'physical_parent'")
  })
 
  it('removes redundant brief bubble above A2UI cards and wires dock-refresh',()=>{

@@ -277,3 +277,16 @@ describe('Module 4: Assistant message footer hover CSS rule',()=>{
   expect(css).toContain('.cluskit-bubble-actions:has([data-active])')
  })
 })
+
+describe('Module 1 follow-up: terminalReport race & main-chat approval convergence',()=>{
+ it('checks terminalReport before assert(claim), ignores post-terminal stale_runtime_assignment, routes resolveAsk to assistant_worker_question, and scopes approval answers by contract_revision',()=>{
+  const src=readFileSync(join(process.cwd(),'packages/plugin-ops-ui/src/assistant-workers.ts'),'utf8')
+  expect(src).toContain('if(item.terminalReport)return \'assistant_worker_tool_scope_denied\'')
+  expect(src).toContain("if(item.terminalReport)return {kind:'reject'}\n    try{assert(claim);await reconcile(claim,agent);return next()}")
+  expect(src).toContain("if(item.terminalReport&&safeFailure(error)==='stale_runtime_assignment')return")
+  expect(src).toContain("WHERE task_id=? AND contract_revision=? AND state='answered'")
+  expect(src).toContain('hasAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision)')
+  expect(src).toContain('后台 Worker 写/压测操作需在主对话区确认，请先调用 assistant_worker_question')
+  expect(src).not.toContain("if(approvalPolicy==='never')return {kind:'deny'")
+ })
+})

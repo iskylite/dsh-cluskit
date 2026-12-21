@@ -255,9 +255,11 @@ export function isAffirmativeQuestionAnswer(answer:string):boolean{
  return QUESTION_AFFIRMATIVE_RE.test(s)
 }
 
-function hasAnsweredQuestionApproval(store:{readTx:(f:(d:any)=>any)=>any},taskId:string):boolean{
+function hasAnsweredQuestionApproval(store:{readTx:(f:(d:any)=>any)=>any},taskId:string,contractRevision?:number):boolean{
  try{
-  const row=store.readTx((d:any)=>d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId))
+  const row=store.readTx((d:any)=>contractRevision!==undefined
+   ?d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND contract_revision=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId,contractRevision)
+   :d.prepare("SELECT answer FROM run_questions WHERE task_id=? AND state='answered' ORDER BY answered_at DESC LIMIT 1").get(taskId))
   return typeof row?.answer==='string'&&isAffirmativeQuestionAnswer(row.answer)
  }catch{return false}
 }
@@ -995,7 +997,10 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
     // A self-interrupting handback can replay only its stored receipt. Its
     // runtime method verifies the complete historical Assignment plus live
     // owner/generation; every new action still requires a current Run.
-    if(exec.name!=='assistant_worker_ack'&&exec.name!=='assistant_worker_handback')assert(claim)
+    if(exec.name!=='assistant_worker_ack'&&exec.name!=='assistant_worker_handback'){
+     if(item.terminalReport)return 'assistant_worker_tool_scope_denied'
+     assert(claim)
+    }
    })
    if(capability){
     const nudge={bashNudgeShown:false}
@@ -1016,10 +1021,8 @@ export function installAssistantWorkers(ctx:Context,options:{onOutput?:(sessionI
      const write=tool&&!readOnlyInvocation&&(tool.destructiveHint||!tool.readOnlyHint&&!sharedBaseReadOnlyTools.has(tool.toolName))
      let actionKind:AssistantActionKind|undefined
      const resolveAsk=(askDecision:Extract<PolicyPreDecision,{kind:'ask'}>,kindForAsk:AssistantActionKind|undefined):PolicyPreDecision=>{
-      if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&kindForAsk!=='destructive'&&hasAnsweredQuestionApproval(store,claim.taskId))return undefined
-      const approvalPolicy=(ctx.get('approval') as {effectivePolicy?:(s:unknown)=>string}|undefined)?.effectivePolicy?.(agent.session)
-      if(approvalPolicy==='never')return {kind:'deny',reason:`${askDecision.reason}（当前后台 Worker 会话未开启交互审批弹窗，请先调用 assistant_worker_question 向用户列明目标节点与操作参数并等待确认，待用户同意后再执行）`}
-      return askDecision
+      if(capability.mode!=='read-only'&&!external&&kindForAsk!=='delivery_signoff'&&kindForAsk!=='destructive'&&hasAnsweredQuestionApproval(store,claim.taskId,claim.contractRevision))return undefined
+      return {kind:'deny',reason:`${askDecision.reason}（后台 Worker 写/压测操作需在主对话区确认，请先调用 assistant_worker_question 向用户列明目标节点与操作参数并等待确认，待用户同意后再执行）`}
      }
      if(write||tool&&command||exec.name==='bash'||['write','edit'].includes(exec.name)){
       capability.mode=permissionModeFor(ctx,claim.sourceSessionId)
@@ -1183,7 +1186,8 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
    }
    agentCtx.on('agent/pre-step',async(frame,next)=>{
     if(frame.agent!==agent)return {kind:'reject'}
-    try{assert(claim);if(item.terminalReport)return {kind:'reject'};await reconcile(claim,agent);return next()}
+    if(item.terminalReport)return {kind:'reject'}
+    try{assert(claim);await reconcile(claim,agent);return next()}
     catch{return {kind:'reject'}}
    })
    agentCtx.tools.register({name:'assistant_worker_context',description:'读取当前任务的冻结要求、输入、检查点、问题答案和证据索引。首次可传空对象；仅接受materialId/offset/limit，不传requestKey。materialId只能是本任务已获准材料。',
@@ -1531,6 +1535,7 @@ assistant_worker_propose_action 可提交单动作 requestKey/action/targets/arg
     }catch{/* A paused, replaced or late assignment has no authority to change the current Run. */}
    }
   }catch(error){
+   if(item.terminalReport&&safeFailure(error)==='stale_runtime_assignment')return
    ctx.logger.warn('Cluskit Worker lifecycle stopped: '+phase+' '+safeFailure(error))
    try{persistReport(item,'host:failure',{kind:'failed',summary:'Worker 异常终止（'+phase+'）：'+safeFailure(error)})}catch{/* Original state and unknown execution remain available for recovery. */}
   }finally{
