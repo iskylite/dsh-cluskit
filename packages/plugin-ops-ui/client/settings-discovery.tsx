@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react'
 import type {ConnectionHandle} from '@deepseek-ai/dsh-client-connection/client'
 import type {DiscoveryBinding,DiscoveryKind,DiscoveryScope,McpPlan} from '@cluskit/plugin-ops-mcp'
 import {unverifiedHost,type ConnectionRow} from './settings-mcp-model.ts'
-import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronRightOutlineRegular,IconChevronUpOutlineRegular,IconEditOutlineRegular,IconPlayOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
+import {Button,Checkbox,IconChevronDownOutlineRegular,IconChevronUpOutlineRegular,IconEditOutlineRegular,IconPlayOutlineRegular,IconTrashOutlineRegular,Modal,Switch,Tag} from '@deepseek-ai/dsh-client-ui-primitives'
 import {DshSelect} from './dsh-select.tsx'
 import {SettingsDisclosure,SettingsInput,SettingsTextarea} from './settings-controls.tsx'
 import {OpsDataTable,type OpsTableColumn} from './ops-data-table.tsx'
@@ -230,7 +230,7 @@ export function DiscoverySettings({connection}:{connection:ConnectionHandle}){
 type SensingMode='off'|'observe'|'auto_readonly'
 const sensingOptions:[SensingMode,string,string][]=[
  ['off','关闭主动响应','外部告警仅写轨迹不弹窗，不影响定时巡检与在途回执。'],
- ['observe','观察提醒（推荐 · 默认）','对话内温和提醒并附「立即排查」按钮，不打断当前对话。'],
+ ['observe','观察提醒（推荐）','对话内温和提醒并附「立即排查」按钮，不打断当前对话。'],
  ['auto_readonly','仅自动只读排查','自动派只读 Worker 采样定位，进入自愈须人工确认。'],
 ]
 const sensingShort:Record<SensingMode,string>={off:'关闭主动响应',observe:'观察提醒模式',auto_readonly:'仅自动只读排查'}
@@ -282,6 +282,7 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
  const [defaultPerm,setDefaultPerm]=useState<DefaultPermission>('auto-review')
  const [softNudge,setSoftNudge]=useState(true)
  const [plans,setPlans]=useState<ListedPlan[]>([])
+ const [dualCount,setDualCount]=useState(0)
  const [nhcRules,setNhcRules]=useState<HealthRuleItem[]>([])
  const [connections,setConnections]=useState<ConnectionRow[]>([])
  const [saving,setSaving]=useState(false)
@@ -478,8 +479,8 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
  return <div className="cluskit-v2-sensing-stack" data-testid="cluskit-external-sensing-picker">
   <div className="ckd-card-disclosure" data-testid="cluskit-disclosure-sensing">
    <Button variant="ghost" className="ckd-disclosure-bar" aria-expanded={openSensing} onClick={()=>setOpenSensing(v=>!v)}>
-    <span className="ckd-disclosure-title">{openSensing?<IconChevronDownOutlineRegular size={13} aria-hidden/>:<IconChevronRightOutlineRegular size={13} aria-hidden/>} 外部感知与定时巡检策略（当前：{sensingShort[mode]} · {rows.length} 个定时计划）</span>
-    <span className="ckd-disclosure-action">{openSensing?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronRightOutlineRegular size={12} aria-hidden/></>}</span>
+    <span className="ckd-disclosure-title"><span>外部感知与定时巡检策略</span><span className="ckd-disclosure-summary">（当前：{sensingShort[mode]} · {dualCount+rows.length} 个定时计划）</span></span>
+    <span className="ckd-disclosure-action">{openSensing?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronDownOutlineRegular size={12} aria-hidden/></>}</span>
    </Button>
    {openSensing&&<div className="ckd-disclosure-panel">
     <div className="cluskit-policy-section">
@@ -494,56 +495,57 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
       {sensingOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
        disabled={disabled} className={`cluskit-v2-choice-card ${mode===value?'is-active':''}`}
        onClick={()=>void changeSensing(value)}>
-       <strong className="ckd-radio-heading">
+       <span className="ckd-choice-head">
+        <strong>{label}</strong>
         <span className={`ckd-radio-dot${mode===value?' is-checked':''}`} aria-hidden="true"/>
-        {label}
-       </strong>
-       <span>{desc}</span>
+       </span>
+       <span className="ckd-choice-desc">{desc}</span>
       </Button>)}
      </div>
     </div>
 
     <div className="cluskit-policy-section">
+     {err&&<p role="alert">{err}</p>}
+     <DualModeSchedulePanel call={call as never} connections={connections} disabled={disabled} onCountChange={setDualCount}/>
+    </div>
+
+    {rows.length>0&&<div className="cluskit-policy-section">
      <div className="cluskit-policy-head">
       <div>
-       <h3>定时发现与定时巡检计划（严格只读 · 压测/重启期间自动静默顺延）</h3>
-       <p>集中管理定时资产发现与 NHC 健康巡检；节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
+       <h3>历史只读发现 / NHC 巡检计划</h3>
+       <p>节点处于重启或压测独占锁期间自动静默顺延，杜绝假故障单。</p>
       </div>
-      <Button size="sm" variant="primary" disabled={disabled} onClick={()=>openEditor()}>+ 新建计划</Button>
      </div>
-     {err&&<p role="alert">{err}</p>}
-     {rows.length===0?<p className="cluskit-dock-info">暂未配置定时发现或巡检计划，点击右上角「+ 新建计划」添加。</p>
-      :<OpsDataTable
-       columns={[
-        {key:'name',header:'计划名称',render:row=><strong>{row.name}</strong>},
-        {key:'scope',header:'作用范围',maxWidth:220,cellTitle:row=>row.scopeText,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},
-        {key:'cycle',header:'执行周期',mono:true,fit:true,render:row=>row.cycleText},
-        {key:'policy',header:'策略与最近结果',maxWidth:240,render:row=>row.policyAndRecent},
-        {key:'enabled',header:'启用',align:'center',fit:true,render:row=><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/>},
-        {key:'actions',header:'操作',align:'center',fit:true,render:row=><div className="cluskit-sched-actions">
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
-         <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
-        </div>},
-       ] satisfies OpsTableColumn<typeof rows[number]>[]}
-       rows={rows}
-       getRowKey={row=>row.id}
-       scrollClassName="cluskit-policy-table-scroll"
-       tableClassName="cluskit-policy-table"
-       tableTestId="cluskit-schedule-table"
-       freezeFirstColumn="auto"
-       pageSize={10}
-       paginationAriaLabel="定时计划分页"
-      />}
-     <DualModeSchedulePanel call={call as never} connections={connections} disabled={disabled}/>
-    </div>
+     <OpsDataTable
+      columns={[
+       {key:'name',header:'计划名称',render:row=><strong>{row.name}</strong>},
+       {key:'scope',header:'作用范围',maxWidth:220,cellTitle:row=>row.scopeText,render:row=><span className="cluskit-sched-sub">{row.scopeText}</span>},
+       {key:'cycle',header:'执行周期',mono:true,fit:true,render:row=>row.cycleText},
+       {key:'policy',header:'策略与最近结果',maxWidth:240,render:row=>row.policyAndRecent},
+       {key:'enabled',header:'启用',align:'center',fit:true,render:row=><Switch checked={row.enabled} disabled={disabled} label={`启用 ${row.name}`} onChange={v=>void toggleRowEnabled(row,v)}/>},
+       {key:'actions',header:'操作',align:'center',fit:true,render:row=><div className="cluskit-sched-actions">
+        <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title="立即运行一次" aria-label={`立即运行 ${row.name}`} disabled={disabled} onClick={()=>void runOnce(row)}><IconPlayOutlineRegular size={12} aria-hidden/></Button>
+        <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'编辑计划':'请在节点详情调整 NHC 参数'} aria-label={`编辑 ${row.name}`} disabled={disabled||row.kind!=='discovery'||!row.discovery||!('review' in row.discovery)} onClick={()=>{if(row.discovery&&'review' in row.discovery)openEditor(row.discovery)}}><IconEditOutlineRegular size={12}/></Button>
+        <Button size="sm" variant="ghost" className="cluskit-sched-icon-btn" title={row.kind==='discovery'?'删除计划':'停用规则'} aria-label={`删除 ${row.name}`} disabled={disabled} onClick={()=>void deleteRow(row)}><IconTrashOutlineRegular size={12}/></Button>
+       </div>},
+      ] satisfies OpsTableColumn<typeof rows[number]>[]}
+      rows={rows}
+      getRowKey={row=>row.id}
+      scrollClassName="cluskit-policy-table-scroll"
+      tableClassName="cluskit-policy-table"
+      tableTestId="cluskit-schedule-table"
+      freezeFirstColumn="auto"
+      pageSize={10}
+      paginationAriaLabel="定时计划分页"
+     />
+    </div>}
    </div>}
   </div>
 
   <div className="ckd-card-disclosure" data-testid="cluskit-disclosure-defaults">
    <Button variant="ghost" className="ckd-disclosure-bar" aria-expanded={openDefaults} onClick={()=>setOpenDefaults(v=>!v)}>
-    <span className="ckd-disclosure-title">{openDefaults?<IconChevronDownOutlineRegular size={13} aria-hidden/>:<IconChevronRightOutlineRegular size={13} aria-hidden/>} 运维助手新会话默认权限模式与 MCP 优先策略（当前：{permissionShort[defaultPerm]}）</span>
-    <span className="ckd-disclosure-action">{openDefaults?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronRightOutlineRegular size={12} aria-hidden/></>}</span>
+    <span className="ckd-disclosure-title"><span>运维助手新会话默认权限模式与 MCP 优先策略</span><span className="ckd-disclosure-summary">（当前：{permissionShort[defaultPerm]}）</span></span>
+    <span className="ckd-disclosure-action">{openDefaults?<>收起配置 <IconChevronUpOutlineRegular size={12} aria-hidden/></>:<>展开配置 <IconChevronDownOutlineRegular size={12} aria-hidden/></>}</span>
    </Button>
    {openDefaults&&<div className="ckd-disclosure-panel">
     <div className="cluskit-policy-section">
@@ -557,9 +559,11 @@ export function ExternalSensingAndDefaults({call,connection,quarantined}:{
       {permissionOptions.map(([value,label,desc])=><Button key={value} size="sm" variant="outline"
        disabled={disabled} className={`cluskit-v2-choice-card ${defaultPerm===value?'is-active':''}`}
        onClick={()=>void savePrefs({defaultPermissionMode:value})}>
-       <strong>{label}</strong>
-       <span>{desc}</span>
-       {defaultPerm===value&&<span className="ckd-default-pill">当前默认</span>}
+       <span className="ckd-choice-head">
+        <strong>{label}</strong>
+        <span className={`ckd-radio-dot${defaultPerm===value?' is-checked':''}`} aria-hidden="true"/>
+       </span>
+       <span className="ckd-choice-desc">{desc}</span>
       </Button>)}
      </div>
     </div>

@@ -160,6 +160,12 @@
   min-width: 0;
 }
 
+.ck-ot-pager .cluskit-table-pager {
+  margin-top: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--dsw-alias-border-l2, #e5e7eb);
+}
+
 .ck-ot-sr {
   position: absolute;
   width: 1px;

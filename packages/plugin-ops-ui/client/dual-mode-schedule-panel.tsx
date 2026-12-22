@@ -36,6 +36,7 @@ export interface DualModeSchedulePanelProps{
  call:<T>(route:string,request:object,signal?:AbortSignal)=>Promise<T>
  connections:ConnectionRow[]
  disabled?:boolean
+ onCountChange?:(count:number)=>void
 }
 
 const TEMPLATE_PRESETS:Record<DualModeScheduleRow['templateKind'],{label:string;name:string;prompt:string}>={
@@ -98,7 +99,7 @@ function smartFillArgsFromSchema(schema:unknown):Record<string,unknown>{
  * Mode A (AI-driven default) + Mode B (Zero-Token dynamic inputSchema deterministic invocation)
  * with unified TriggerScheduleEditor, all 10 SVG 31 dropdowns, and A <-> B solidify/fallback loop.
  */
-export function DualModeSchedulePanel({call,connections,disabled}:DualModeSchedulePanelProps){
+export function DualModeSchedulePanel({call,connections,disabled,onCountChange}:DualModeSchedulePanelProps){
  const [rows,setRows]=useState<DualModeScheduleRow[]>([])
  const [open,setOpen]=useState(false)
  const [editingId,setEditingId]=useState<string|undefined>()
@@ -132,6 +133,7 @@ export function DualModeSchedulePanel({call,connections,disabled}:DualModeSchedu
  },[call])
 
  useEffect(()=>{void load()},[load])
+ useEffect(()=>{onCountChange?.(rows.length)},[onCountChange,rows.length])
 
  const healthyMcps=connections.filter(c=>c.enabled&&c.handshakeState==='healthy')
  const selectedConn=connections.find(c=>c.connectionId===toolConnId)
@@ -235,13 +237,13 @@ export function DualModeSchedulePanel({call,connections,disabled}:DualModeSchedu
   </div>},
  ]
 
- return <div data-testid="dual-mode-schedule-panel" style={{marginTop:14,display:'flex',flexDirection:'column',gap:8}}>
-  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+ return <div data-testid="dual-mode-schedule-panel" style={{display:'grid',gap:10}}>
+  <div className="cluskit-policy-head">
    <div>
-    <h4 style={{margin:0,fontSize:13}}>双模统一定时任务（AI 主力 + 无 AI 确定性直调）</h4>
-    <small style={{color:'var(--dsh-text-muted,#6b7280)'}}>支持任意已启用 MCP；维护窗 / host_rebooting / 压测锁静默避让（bmc_resetting 不阻塞带内采样）</small>
+    <h3>双模统一定时任务（AI 主力 + 无 AI 确定性直调）</h3>
+    <p>支持任意已启用 MCP；维护窗 / host_rebooting / 压测锁静默避让（bmc_resetting 不阻塞带内采样）</p>
    </div>
-   <Button size="sm" variant="primary" disabled={disabled} onClick={openCreate}>+ 新建双模计划</Button>
+   <Button size="sm" variant="primary" disabled={disabled} onClick={openCreate}>+ 新建计划</Button>
   </div>
   {notice&&<div role="status" style={{fontSize:12,color:'var(--dsh-text-muted,#4b5563)'}}>{notice}</div>}
   <OpsDataTable
@@ -250,7 +252,7 @@ export function DualModeSchedulePanel({call,connections,disabled}:DualModeSchedu
    getRowKey={r=>r.scheduleId}
    pageSize={10}
    freezeFirstColumn="auto"
-   emptyText="暂无双模定时任务，点击「+ 新建双模计划」创建 NHC 巡检 / 资产发现 / 日报。"
+   emptyText="暂无定时任务，点击右上角「+ 新建计划」创建 NHC 巡检 / 资产发现 / 日报。"
   />
 
   {open&&<Modal open title={editingId?'编辑双模定时任务':'新建定时任务'} closeLabel="关闭" onClose={()=>setOpen(false)}>

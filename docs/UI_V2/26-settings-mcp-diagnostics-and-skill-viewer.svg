@@ -207,13 +207,15 @@
     <text x="518" y="958" class="mono" font-size="11" fill="#64748B">cluskit_ops_list_recent_tasks</text>
 
     <!-- Bottom Disclosure Rows -->
-    <rect x="52" y="992" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
-    <text x="72" y="1016" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 外部感知与双模定时任务（当前：观察提醒 · 4 个定时计划）</text>
-    <text x="888" y="1016" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置 ›</text>
+    <rect x="52" y="992" width="852" height="40" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="1016" class="sans" font-size="12" font-weight="600" fill="#0F1115">外部感知与双模定时任务<tspan font-weight="400" fill="#64748B">（当前：观察提醒 · 4 个定时计划）</tspan></text>
+    <rect x="814" y="1000" width="74" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="851" y="1016" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">展开配置 ▾</text>
 
-    <rect x="52" y="1038" width="852" height="38" rx="8" fill="#F8FAFC" stroke="#BFDBFE"/>
-    <text x="72" y="1062" class="sans" font-size="12" font-weight="600" fill="#0F1115">▸ 运维助手新会话默认权限模式与 MCP 优先策略（当前：自动审查 · 推荐）</text>
-    <text x="888" y="1062" text-anchor="end" class="sans" font-size="11.5" font-weight="600" fill="#1D4ED8">展开配置 ›</text>
+    <rect x="52" y="1040" width="852" height="40" rx="10" fill="#FFFFFF" stroke="#E5E7EB"/>
+    <text x="72" y="1064" class="sans" font-size="12" font-weight="600" fill="#0F1115">运维助手新会话默认权限模式与 MCP 优先策略<tspan font-weight="400" fill="#64748B">（当前：自动审查 · 推荐）</tspan></text>
+    <rect x="814" y="1048" width="74" height="24" rx="6" fill="#FFFFFF" stroke="#D1D5DB"/>
+    <text x="851" y="1064" text-anchor="middle" class="sans" font-size="11.5" fill="#1F2937">展开配置 ▾</text>
   </g>
 
   <!-- ==================== EXTERNAL CALLOUT GUTTER (x=948..1252) ==================== -->
