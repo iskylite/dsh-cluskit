@@ -67,33 +67,33 @@
   <rect x="332" y="346" width="86" height="19" rx="9.5" fill="#FFFFFF" stroke="#FCD34D"/>
   <text x="375" y="359" text-anchor="middle" class="sans" font-size="10" font-weight="600" fill="#B45309">与主对话同步</text>
   <text x="58" y="382" class="sans" font-size="11.5" fill="#78350F">已完成 30 台资产只读发现（无失败），请确认 POD 口径与纳管方案。</text>
+  <text x="58" y="398" class="sans" font-size="11" font-weight="500" fill="#B45309">展开全文</text>
 
   <!-- Option 1 (Selected example) -->
-  <rect x="58" y="396" width="360" height="44" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.25"/>
-  <circle cx="76" cy="418" r="6.5" fill="none" stroke="#2563EB" stroke-width="1.5"/>
-  <circle cx="76" cy="418" r="3" fill="#2563EB"/>
-  <text x="90" y="415" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">1. 按 p2/p6/p7 三个 POD 纳管（每 POD 10 台）</text>
-  <text x="90" y="431" class="sans" font-size="10.5" fill="#64748B">标注 node_type / superpod 标签，批准写操作</text>
+  <rect x="58" y="408" width="360" height="40" rx="8" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.25"/>
+  <circle cx="76" cy="428" r="6.5" fill="none" stroke="#2563EB" stroke-width="1.5"/>
+  <circle cx="76" cy="428" r="3" fill="#2563EB"/>
+  <text x="90" y="424" class="sans" font-size="11.5" font-weight="600" fill="#0F1115">1. 按 p2/p6/p7 三个 POD 纳管（每 POD 10 台）</text>
+  <text x="90" y="439" class="sans" font-size="10.5" fill="#64748B">标注 node_type / superpod 标签，批准写操作</text>
 
   <!-- Option 2 -->
-  <rect x="58" y="446" width="360" height="44" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
-  <circle cx="76" cy="468" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
-  <text x="90" y="465" class="sans" font-size="11.5" fill="#1F2937">2. 按超节点拆分纳管（超节点 16 台 + compute 14 台）</text>
-  <text x="90" y="481" class="sans" font-size="10.5" fill="#64748B">分为三组独立记录，批准写操作</text>
+  <rect x="58" y="454" width="360" height="40" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <circle cx="76" cy="474" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="90" y="470" class="sans" font-size="11.5" fill="#1F2937">2. 按超节点拆分纳管（超节点 16 台 + compute 14 台）</text>
+  <text x="90" y="485" class="sans" font-size="10.5" fill="#64748B">分为三组独立记录，批准写操作</text>
 
   <!-- Option 3 -->
-  <rect x="58" y="496" width="360" height="36" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
-  <circle cx="76" cy="514" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
-  <text x="90" y="518" class="sans" font-size="11.5" fill="#1F2937">3. 先仅输出发现清单与分组结果，暂不纳管</text>
+  <rect x="58" y="500" width="360" height="34" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <circle cx="76" cy="517" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="90" y="521" class="sans" font-size="11.5" fill="#1F2937">3. 先仅输出发现清单与分组结果，暂不纳管</text>
 
   <!-- Option 4 -->
-  <rect x="58" y="538" width="360" height="36" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
-  <circle cx="76" cy="556" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
-  <text x="90" y="560" class="sans" font-size="11.5" fill="#1F2937">4. 需要补充 BMC/Redfish 带外信息后再纳管</text>
+  <rect x="58" y="540" width="360" height="34" rx="8" fill="#FFFFFF" stroke="#E5E7EB"/>
+  <circle cx="76" cy="557" r="6.5" fill="none" stroke="#94A3B8" stroke-width="1.4"/>
+  <text x="90" y="561" class="sans" font-size="11.5" fill="#1F2937">4. 需要补充 BMC/Redfish 带外信息后再纳管</text>
 
-  <!-- Card Footer: expand full prompt left, submit right -->
+  <!-- Card Footer: submit right -->
   <line x1="58" y1="584" x2="418" y2="584" stroke="#FDE68A"/>
-  <text x="58" y="611" class="sans" font-size="11.5" font-weight="500" fill="#B45309">▾ 展开完整发现说明</text>
   <rect x="330" y="594" width="88" height="28" rx="7" fill="#0F1115"/>
   <text x="374" y="612" text-anchor="middle" class="sans" font-size="11.5" font-weight="600" fill="#FFFFFF">提交答复</text>
 
@@ -216,7 +216,7 @@
   <text x="964" y="310" class="sans" font-size="12.5" font-weight="700" fill="#92400E">执行单元置顶 + 紧接焦点卡</text>
   <text x="936" y="332" class="sans" font-size="11.5" fill="#475569">「执行单元与实时投影」放在交互卡</text>
   <text x="936" y="350" class="sans" font-size="11.5" fill="#475569">上方，紧接「待补充答复」琥珀卡；</text>
-  <text x="936" y="368" class="sans" font-size="11.5" fill="#475569">左「展开说明」/ 右「提交答复」。</text>
+  <text x="936" y="368" class="sans" font-size="11.5" fill="#475569">顶部原地「展开全文/收起」，底栏「提交答复」。</text>
 
   <circle cx="946" cy="436" r="10" fill="#2563EB"/>
   <text x="946" y="440" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
@@ -252,8 +252,9 @@
   <path d="M916 870 L888 870" fill="none" stroke="#D97706" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arrowAmber)"/>
 
   <!-- Bottom Legend Bar -->
-  <rect x="28" y="974" width="1224" height="78" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="5 4"/>
-  <rect x="44" y="988" width="188" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
-  <text x="138" y="1003" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#3730A3">双端同步契约（同一问题版本）</text>
-  <text x="44" y="1032" class="sans" font-size="11.5" fill="#334155">主对话 A2UI 选择卡（InlineQuestionCard）  ⟷  右栏「任务详情」待补充答复焦点卡（共享 questionId + version）；任意一端提交答复后，另一端实时定格为「已答复」并唤醒 Worker 继续推进。</text>
+  <rect x="28" y="974" width="1224" height="94" rx="12" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.1" stroke-dasharray="5 4"/>
+  <rect x="44" y="986" width="228" height="22" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text x="158" y="1001" text-anchor="middle" class="sans" font-size="11" font-weight="700" fill="#3730A3">双端同步契约（问题 / 联动提案）</text>
+  <text x="44" y="1028" class="sans" font-size="11.5" fill="#334155">1) 待补充答复：主对话 A2UI 选择卡（InlineQuestionCard） ⟷ 右栏焦点卡（共享 questionId + version）；任意一端提交答复后，另一端实时定格并唤醒 Worker 继续推进。</text>
+  <text x="44" y="1050" class="sans" font-size="11.5" fill="#334155">2) 跨领域联动提案：存在未决 cluskit.task.proposal 时，右栏优先渲染同步提案卡（徽章「待确认联动」）并隐藏冗余追问框；确认/暂不采纳时自动核销原任务挂起问题。</text>
 </svg>

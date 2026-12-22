@@ -287,3 +287,32 @@ CREATE TABLE assistant_attachments (
 | **P1 · 分层准入与资产表直导** | `057_assistant_attachments.sql`、准入分流、解除 Router `readAttachment` 强绑、`assistant_worker_parse_asset_table` | `sn-ip.xlsx (2.0MB)` +「导入资产直接纳管」→ 不报错、不误触发总结 → 确定性解析并弹出分页纳管确认卡；既有 `materials` 备份/恢复测试全绿 |
 | **P2 · Office 通用读写创编** | `extraReadRoots` 精确只读映射、按需放行 `skill(office)` / `document_*` / `load_workspace_dependencies` | 支持读取/增量更新 `.xlsx`（保留原格式并重算公式）及生成 `.docx`/`.pptx` 输出到工作区预览 |
 | **P3 · 远端投递、管理与轨迹** | `stageLocalFile`（SFTP + 秒传 + `.part` + `2×` 预检）、A2UI 投递卡、右栏「任务文件」/「文件与暂存」Tab、轨迹 5 类里程碑 + 「步骤详情」 | 固件 `.bin` 经 SFTP 原子落盘并填入 `packagePath`；轨迹无 200ms 进度帧刷屏；`pnpm-lock.yaml` 零新增依赖且 `.noarch.tgz` 体积保持 ~1.8 MB |
+
+---
+
+### 7.2 跨领域联动任务提案双端闭环与资产表多行表头解析
+
+#### 7.2.1 问题根因
+在专职域隔离架构下，当 Worker（例如 `discovery` 遇到两行合并表头 Excel 解析失败）同时调用 `assistant_worker_propose_task` 与 `assistant_worker_question` 时，会出现左右割裂：
+1. **单一真相源缺失提案态**：`task-display-state.ts` 的 `readPendingAction()` 未读取 `assistant_settings` 中的 `worker_task_proposals:<taskId>`；
+2. **双端各说各话**：主对话弹出 `cluskit.task.proposal` 提案卡，而右栏任务详情只渲染 `run_questions`（待补充答复），「与主对话同步」徽章易被误读为同步提案卡；
+3. **操作不闭环**：在主对话点击「确认创建联动流程」或「暂不采纳」不会核销原任务挂起的 `run_questions`，原任务持续僵死在 `waiting_user`；
+4. **表头解析过死**：`parseAssetTableFile` 与 `readXlsxFileRows` 默认只将第 1 行视为表头且未覆盖 `ipv4_addr` 等常见列名别名。
+
+#### 7.2.2 改造契约
+1. **状态单一真相源（`task-display-state.ts`）**：
+   - `PendingActionDescriptor` 新增 `kind: 'proposal'`（含 `proposalId` / `title` / `summary` / `domains`），读取优先级高于普通 `answer`（`run_questions`），在任务非终态下映射为 `waiting_approval` / 徽章 **`待确认联动`**。
+2. **双端同步焦点卡与防重抑制（`dock-pages.tsx` / `runtime-task.tsx` / `index.ts`）**：
+   - 新增 RPC `cluskit.ui/decideTaskProposal`，右栏 `DockMatterPage` 在 `pending.kind === 'proposal'` 时就地渲染 `cluskit-proposal-focus-card`（`与主对话同步` 徽章 + `暂不采纳` / `确认创建联动流程`）；
+   - 同任务存在未决提案时，向 `RuntimeTaskFocus` 传入 `hideQuestions={true}`，折叠/隐藏冗余的兜底「待补充答复」输入框。
+3. **提案决策原子闭环原任务（`cards-domains.ts`）**：
+   - 抽取共享事务函数 `resolveTaskProposalIn`（同时供主对话 `cluskit.task.proposal` 卡片与右栏 RPC 复用）：
+     - `confirm_proposal`：创建联动新任务后，自动通过 `answerRuntimeQuestionIn` 核销原任务 `pending` 问题并注入新任务 ID 回执；
+     - `cancel`：标记提案 `cancelled` 后，自动核销原任务 `pending` 问题并通知 Worker 改走替代方案或收尾，随即触发 `uiChangeBus` 刷新与 `workers.wake()`。
+4. **Worker `propose_task` 边界收紧（`assistant-workers.ts`）**：
+   - 明确 `assistant_worker_propose_task` 仅用于真正的跨运维领域协作，禁止将域内表格解析/参数缺失包装成联动提案；
+   - 返回 `hint` 明确运行时已自动双端同步提案审批卡，禁止同回合再重复调用 `assistant_worker_question`。
+5. **资产表多行/合并表头自动探测（`asset-table-parser.ts`）**：
+   - `COLUMN_PATTERNS.inbandIp` 补充 `ipv4` / `ipv4_addr` / `ipv4_address` / `ip_addr` / `ip_address` 等常见别名；
+   - 新增 `selectHeaderRow`（支持显式 1-based `headerRow` 覆盖或前 10 行自动评分探测），统一覆盖 CSV/TSV、`officeKit`、纯 Node `.xlsx` 与 Python `openpyxl` 四条解析路径；
+   - 输出准确的 1-based 源行号 `rowNumber`、`headerRow` 与 `autoDetectedHeaderRow`。
