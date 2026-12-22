@@ -1,7 +1,69 @@
 import {useLayoutEffect,useState,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
+import type {Context} from '@deepseek-ai/cordis'
+import type {SessionId} from '@deepseek-ai/dsh-session/types'
 import type {SessionReference} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {PropsRenderSlots} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+
+type SidebarRightBridgeTarget=Pick<Context['sidebarRight'],'mounted'|'openResource'|'openTab'|'close'>
+ &Partial<Pick<Context['sidebarRight'],'openResourceIn'|'openTabIn'|'closeIn'>>
+
+// While the assistant panel is active, DSH sets sidebarRight.mounted to undefined
+// because layout.panelInfo.activePanelId !== null. Route native sidebarRight actions
+// (e.g. clicking a file link inside ChatView) into the assistant's retained rightbar.
+export function bridgeAssistantSidebarRight(
+ sidebar:SidebarRightBridgeTarget,
+ resolveAssistantSession:()=>SessionId|undefined,
+):()=>void{
+ const keys=['openResource','openTab','close'] as const
+ const ownDescriptors=new Map<(typeof keys)[number],PropertyDescriptor|undefined>()
+ for(const key of keys)ownDescriptors.set(key,Object.getOwnPropertyDescriptor(sidebar,key))
+
+ const origOpenResource=sidebar.openResource
+ const origOpenTab=sidebar.openTab
+ const origClose=sidebar.close
+
+ const targetSession=():SessionId|undefined=>
+  sidebar.mounted.getSnapshot()===undefined?resolveAssistantSession():undefined
+
+ const openResource:SidebarRightBridgeTarget['openResource']=(address,options)=>{
+  const sid=targetSession()
+  if(sid!==undefined&&typeof sidebar.openResourceIn==='function'){
+   sidebar.openResourceIn(sid,address,options)
+   return
+  }
+  origOpenResource.call(sidebar,address,options)
+ }
+ const openTab:SidebarRightBridgeTarget['openTab']=(kind,options)=>{
+  const sid=targetSession()
+  if(sid!==undefined&&typeof sidebar.openTabIn==='function'){
+   sidebar.openTabIn(sid,kind,options)
+   return
+  }
+  origOpenTab.call(sidebar,kind,options)
+ }
+ const close:SidebarRightBridgeTarget['close']=(tabId)=>{
+  const sid=targetSession()
+  if(sid!==undefined&&typeof sidebar.closeIn==='function'){
+   sidebar.closeIn(sid,tabId)
+   return
+  }
+  origClose.call(sidebar,tabId)
+ }
+
+ Object.defineProperty(sidebar,'openResource',{value:openResource,configurable:true,writable:true,enumerable:false})
+ Object.defineProperty(sidebar,'openTab',{value:openTab,configurable:true,writable:true,enumerable:false})
+ Object.defineProperty(sidebar,'close',{value:close,configurable:true,writable:true,enumerable:false})
+
+ return ()=>{
+  for(const key of keys){
+   const desc=ownDescriptors.get(key)
+   if(desc)Object.defineProperty(sidebar,key,desc)
+   else delete (sidebar as Record<string,unknown>)[key]
+  }
+ }
+}
 
 // The main rightbar follows the selected workspace. Keep the assistant's
 // navigation grants tied to its retained SessionProvider instead.

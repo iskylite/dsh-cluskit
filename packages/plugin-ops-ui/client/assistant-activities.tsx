@@ -6,6 +6,7 @@ import type {TaskChild,TaskItem} from '../src/contract.ts'
 import {taskName,failedTask,failureSummary,childLabel,taskLabel,type TaskTone} from './model.ts'
 import {compactRef,flowStatusZh,nodeStatusZh,patternZh} from './plain-labels.ts'
 import {OpsMarkdown} from './ops-markdown.tsx'
+import {OverflowTooltip} from './overflow-tooltip.tsx'
 import {normalizeEscapedNewlines} from '../src/markdown-normalize.ts'
 import './assistant-activities.css'
 
@@ -199,7 +200,9 @@ export function TaskActivityContent({
     <li className="cluskit-flow-node-item">
      <div className="cluskit-flow-node-row">
       <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[label.tone]} size={11}/></span>
-      <Button size="sm" variant="ghost" className="cluskit-flow-node-label" title={rowTitle} aria-label={'查看详情：'+taskName(task)} onClick={()=>setFailed(!openTask(task))}>{rowTitle}</Button>
+      <OverflowTooltip label={rowTitle}>
+       <Button size="sm" variant="ghost" className="cluskit-flow-node-label" data-cluskit-overflow-managed="" aria-label={'查看详情：'+taskName(task)} onClick={()=>setFailed(!openTask(task))}><span className="cluskit-flow-node-label-text">{rowTitle}</span></Button>
+      </OverflowTooltip>
       <span className="cluskit-flow-node-state" data-tone={label.tone}>{label.text}</span>
       <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" data-tone="blue" title="打开 Worker/Subagent 投影"
        aria-label={`打开 ${rowTitle} 实时投影`} onClick={()=>openProjection(task.id)}>
@@ -211,7 +214,9 @@ export function TaskActivityContent({
       const subTitle=child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label
       return <div key={child.kind+':'+child.id} className="cluskit-flow-sub-row">
        <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[cs.tone]} size={10}/></span>
-       <span className="cluskit-flow-node-label" title={subTitle}>{subTitle}</span>
+       <OverflowTooltip label={subTitle}>
+        <span className="cluskit-flow-node-label" data-cluskit-overflow-managed="">{subTitle}</span>
+       </OverflowTooltip>
        <span className="cluskit-flow-node-state" data-tone={cs.tone}>{cs.text}</span>
        <Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="打开 Worker/Subagent 投影"
         aria-label={`打开 ${subTitle} 实时投影`} onClick={()=>openProjection(task.id)}>
@@ -240,7 +245,7 @@ export function TaskActivityContent({
     return <li key={node.nodeKey} className="cluskit-flow-node-item">
      <div className="cluskit-flow-node-row">
       <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[ns.tone]} size={11}/></span>
-      {linkedTask?<Button size="sm" variant="ghost" className="cluskit-flow-node-label" title={rowTitle} aria-label={'查看详情：'+taskName(linkedTask)} onClick={()=>setFailed(!openTask(linkedTask))}>{rowTitle}</Button>:<span className="cluskit-flow-node-label" title={rowTitle}>{rowTitle}</span>}
+      {linkedTask?<OverflowTooltip label={rowTitle}><Button size="sm" variant="ghost" className="cluskit-flow-node-label" data-cluskit-overflow-managed="" aria-label={'查看详情：'+taskName(linkedTask)} onClick={()=>setFailed(!openTask(linkedTask))}><span className="cluskit-flow-node-label-text">{rowTitle}</span></Button></OverflowTooltip>:<OverflowTooltip label={rowTitle}><span className="cluskit-flow-node-label" data-cluskit-overflow-managed="">{rowTitle}</span></OverflowTooltip>}
       <span className="cluskit-flow-node-state" data-tone={ns.tone}>{ns.text}</span>
       {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" data-tone="blue" title="打开 Worker/Subagent 投影"
        aria-label={`打开 ${rowTitle} 实时投影`} onClick={()=>openProjection(node.taskId!)}>
@@ -252,7 +257,9 @@ export function TaskActivityContent({
       const subTitle=child.remoteJobId?'远端作业 '+compactRef(child.remoteJobId):child.label
       return <div key={child.kind+':'+child.id} className="cluskit-flow-sub-row">
        <span className="cluskit-flow-node-dot" aria-hidden="true"><StateDot state={toneDots[cs.tone]} size={10}/></span>
-       <span className="cluskit-flow-node-label" title={subTitle}>{subTitle}</span>
+       <OverflowTooltip label={subTitle}>
+        <span className="cluskit-flow-node-label" data-cluskit-overflow-managed="">{subTitle}</span>
+       </OverflowTooltip>
        <span className="cluskit-flow-node-state" data-tone={cs.tone}>{cs.text}</span>
        {node.taskId&&<Button size="sm" variant="ghost" className="cluskit-flow-icon-btn" title="打开 Worker/Subagent 投影"
         aria-label={`打开 ${subTitle} 实时投影`} onClick={()=>openProjection(node.taskId!)}>

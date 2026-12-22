@@ -23,8 +23,9 @@ import {PolicyPicker} from './policy-picker.tsx'
 import {HomeSuggestions,registerAssistantAssetTrigger,registerAssistantTaskTrigger,type AssistantDraft,type TaskTriggerRegistrar} from './assistant-composer.tsx'
 import {toolEligibility,type ConnectionRow} from './settings-mcp-model.ts'
 import {mountAssistantFrame,assistantTitle,type AssistantComposerEntry} from './assistant-frame.tsx'
-import {AssistantPanel,AssistantRightbar} from './assistant-panel.tsx'
+import {AssistantPanel,AssistantRightbar,bridgeAssistantSidebarRight} from './assistant-panel.tsx'
 import {buildSessionActivityItems,TaskActivityContent,TaskActivityItemActions} from './assistant-activities.tsx'
+import {OverflowTooltipHost} from './overflow-tooltip.tsx'
 import {installDock} from './dock.tsx'
 import {Button,IconFlatListOutlineRegular,IconAgentPresetOutlineRegular,IconChevronRightOutlineRegular,IconWarningTriangleOutlineRegular} from '@deepseek-ai/dsh-client-ui-primitives'
 import {installBusinessCards} from './biz-cards.tsx'
@@ -330,6 +331,10 @@ export function apply(ctx:Context){
  installAssistantMenu(ctx,store,goSettings,call)
  installNewSessionNavigation(ctx,slots,sessions,store,()=>ctx.get('workspaces')?.list,PANEL)
  const details=new AssistantPanel()
+ ctx.effect(()=>bridgeAssistantSidebarRight(
+  ctx.sidebarRight,
+  ()=>ctx.layout.panelInfo.getSnapshot().activePanelId===PANEL?details.mounted.getSnapshot():undefined,
+ ),'cluskit: route sidebarRight actions to assistant panel')
  const activityDock=installDock(ctx,store,call,details)
  const recovery=installRecoveryPane(ctx,store,call,details)
  installBusinessCards(ctx,store,call,details)
@@ -434,13 +439,13 @@ export function apply(ctx:Context){
  },'cluskit: release conversation data')
  store.select(null)
  slots.inject('sidebar.panellist',()=>slots.register({name:'sidebar.panellist',id:PANEL,order:-100,label:assistantTitle},
-  ({size}:PropsRuntime<'sidebar.panellist'>)=><span data-testid="cluskit-assistant-entry" className="cluskit-side-glyph"><IconAgentPresetOutlineRegular size={size}/></span>))
+  ({size}:PropsRuntime<'sidebar.panellist'>)=><span data-testid="cluskit-assistant-entry" className="cluskit-side-glyph"><IconAgentPresetOutlineRegular size={size}/><OverflowTooltipHost/></span>))
  slots.inject('sidebar.panellist.trailing',()=>slots.register({name:'sidebar.panellist.trailing',id:PANEL},
   ({wide}:PropsRuntime<'sidebar.panellist.trailing'>)=>{const count=useData(store).data?.pendingCount??0
    return count>0?<span className="cluskit-pending" data-wide={wide} aria-label={`${count} 项待处理`}>{wide?count:null}</span>:null}))
  slots.inject('main',()=>slots.register({name:'main',key:PANEL,
   children:{'cluskit.conversation':{kind:'single',scope:'session'},'cluskit.rightbar':{kind:'single',scope:'session'}},
- },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/>))
+ },(props:PropsRuntime<'main'>&PropsRenderSlots<'cluskit.conversation'|'cluskit.rightbar'>)=><><Opening {...props} open={open} progress={{...recovery,store,call,configure:()=>goSettings('policy')}}/><OverflowTooltipHost/></>))
  // Reuse DSH native SessionPanel ActivitySection + SessionPanelToggle island.
  const idle:readonly SessionPanelActivityItem[]=[]
  const flowFeed=new FlowFeed(call)

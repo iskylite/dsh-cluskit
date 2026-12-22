@@ -1,0 +1,33 @@
+.cluskit-overflow-tip {
+  position: fixed;
+  z-index: 1100;
+  pointer-events: none;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow: hidden;
+  padding: 3px 7px;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: var(--dsw-alias-tooltip-bg, #1f2329);
+  color: var(--dsw-alias-tooltip-label, #ffffff);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-line;
+  overflow-wrap: break-word;
+  animation: cluskit-overflow-tip-in 150ms var(--ds-ease-in-out, ease);
+}
+
+:global(:where(html[data-platform='darwin'])) .cluskit-overflow-tip {
+  -webkit-app-region: no-drag;
+}
+
+@keyframes cluskit-overflow-tip-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cluskit-overflow-tip {
+    animation: none;
+  }
+}

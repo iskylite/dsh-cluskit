@@ -491,6 +491,7 @@ function UserDelivery({inputId}:{inputId:string}){
   const first=activeStages[0]!
   return <UserDeliveryBadge state="created_task" detailLabel={`${activeStages.length} 个任务执行中 · ${first.stage}`} tone="info" taskStage="active" onOpen={()=>openDetail(first.item)}/>
  }
+ if(!item&&!status.origins?.some(o=>o.root===inputId))return null
  const state=item?.kind==='accept'?'created_task':item?.taskId?'routed_task':'delivered_main'
  return <UserDeliveryBadge state={state} {...(item?.taskCode?{taskCode:item.taskCode}:{})} onOpen={()=>openDetail(item)}/>
 }
