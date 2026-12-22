@@ -22,9 +22,8 @@ const activityView='cluskit-activity'
 function activityTabs({useConversationViews}:Pick<ConversationSessionHeaderSlotProps,'useConversationViews'>){
  const native=useConversationViews(value=>value)
  const tabs=useMemo<readonly ViewTab[]>(()=>{
-  const rest=native.filter(t=>t.id!=='trajectory'&&t.id!==activityView)
-  rest.splice(Math.max(0,rest.findIndex(t=>t.id==='chat')+1),0,{id:activityView,label:'轨迹'})
-  return rest
+  const chat=native.find(t=>t.id==='chat')
+  return [...(chat?[chat]:[]),{id:activityView,label:'轨迹'}]
  },[native])
  const project:typeof useConversationViews=select=>select(tabs)
  return {useConversationViews:project}
